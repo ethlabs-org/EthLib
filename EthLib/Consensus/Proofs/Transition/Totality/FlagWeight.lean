@@ -36,6 +36,10 @@ def FlagsWithinActive (config : Config) (state : BeaconState preset fork) : Prop
   --
   -- That reward is at most the rise of this weight, over 448.
   --
+  -- The 448 is `(64 - 8) * 64 / 8`, from the weights 8 and 64.
+  --
+  -- The weights: Altair beacon chain specification, §Constants, Incentivization weights.
+  --
   -- Within an epoch the base reward per increment stays.
   --
   -- So these rises add up to at most the weight at the end of the epoch.
@@ -58,16 +62,20 @@ def FlagsWithinActive (config : Config) (state : BeaconState preset fork) : Prop
       activeBalanceAt state (getCurrentEpoch state) / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
       blockPerIncrement preset config state * flagWeightTotal fork
 
-/-- From Altair, the weight of the flags is that of the previous plus that of the current epoch.
-
-Each epoch weighs its flags by the base reward of each position at the given reward per increment.
--/
-private theorem flagRewardWeight_eq (altair : .altair ≤ fork) (perIncrement : Nat)
+/-- From Altair, the weight of the flags is that of the previous plus that of the current epoch. -/
+private theorem flagRewardWeight_eq
+    -- The fork is Altair or later.
+    (altair : .altair ≤ fork)
+    -- A base reward per increment, and a state.
+    (perIncrement : Nat)
     (state : BeaconState preset fork) :
+    -- The weight at that reward per increment is a sum over the two epochs.
     flagRewardWeight preset perIncrement state =
+      -- The previous epoch weighs its flags by the base reward of each position.
       flagSumOf (fun j => ((state.validators.data[j]?).map (·.effectiveBalance.toNat)).getD 0 /
           preset.EFFECTIVE_BALANCE_INCREMENT.toNat * perIncrement)
           state.validators.data.size (state.previousEpochParticipation altair) +
+        -- The current epoch weighs its flags by the base reward of each position.
         flagSumOf (fun j => ((state.validators.data[j]?).map (·.effectiveBalance.toNat)).getD 0 /
           preset.EFFECTIVE_BALANCE_INCREMENT.toNat * perIncrement)
           state.validators.data.size (state.currentEpochParticipation altair) := by
@@ -85,16 +93,21 @@ private theorem hasFlag_zero (flag : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
 
 /-- Each marked increment counts at most once per flag.
 
-That reward counts once per whole increment of the marked effective balances.
-
-Each position with a flag set must be marked. -/
-private theorem weigh_le (perIncrement : Nat) (state : BeaconState preset fork)
+The weights before PQ: Altair beacon chain specification, §Constants, Incentivization weights. -/
+private theorem weigh_le
+    -- A base reward per increment, a state, the flags of one epoch and a mark per position.
+    (perIncrement : Nat) (state : BeaconState preset fork)
     (participation : EpochParticipation preset fork) (marks : Array Bool)
+    -- Each registered position with a flag set is marked.
     (marked : ∀ (j : Nat) (flags : ParticipationFlags), participation.data[j]? = some flags →
       flags ≠ 0 → j < state.validators.data.size → (marks[j]?).getD false = true) :
+    -- The weight of the flags of that epoch, at the base reward of each position, is bounded.
     flagSumOf (fun j => ((state.validators.data[j]?).map (·.effectiveBalance.toNat)).getD 0 /
         preset.EFFECTIVE_BALANCE_INCREMENT.toNat * perIncrement)
         state.validators.data.size participation ≤
+      -- The bound is the total weight of the flags, 54 before PQ, times the reward.
+      --
+      -- The reward counts once per whole increment of the marked balances.
       sumMarked state.validators.data marks / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
         perIncrement * flagWeightTotal fork := by
   set inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
@@ -156,21 +169,19 @@ private theorem sumMarked_active (state : BeaconState preset fork) (epoch : Epoc
   cases state.validators.data[j]? <;> simp
 
 /-- The weight of the flags is within the active balances when only active validators have flags.
-
-From Altair, each validator with a flag set in an epoch must be active at that epoch.
-
-Attestations set flags only for committee members, who are active at the epoch of their target.
-
-That invariant is not proved here. -/
+-/
 theorem FlagsWithinActive.of_active {state : BeaconState preset fork}
+    -- From Altair, each validator with a flag set in the previous epoch is active at that epoch.
     (previous : ∀ altair : .altair ≤ fork, ∀ (j : Nat) (flags : ParticipationFlags),
       (state.previousEpochParticipation altair).data[j]? = some flags → flags ≠ 0 →
       ∀ validator, state.validators.data[j]? = some validator →
         isActiveValidator validator (getPreviousEpoch state))
+    -- From Altair, each validator with a flag set in the current epoch is active at that epoch.
     (current : ∀ altair : .altair ≤ fork, ∀ (j : Nat) (flags : ParticipationFlags),
       (state.currentEpochParticipation altair).data[j]? = some flags → flags ≠ 0 →
       ∀ validator, state.validators.data[j]? = some validator →
         isActiveValidator validator (getCurrentEpoch state)) :
+    -- The weight of the flags is within the active balances of the two recent epochs.
     FlagsWithinActive config state := by
   unfold FlagsWithinActive
   by_cases altair : .altair ≤ fork
@@ -202,18 +213,24 @@ theorem FlagsWithinActive.of_active {state : BeaconState preset fork}
     · exact Nat.zero_le _
 
 /-- An empty slot that does not end an epoch keeps the flags, the registry and the active balance.
-
-It keeps the epoch too.
-
-So it keeps the base reward of one increment, and the weight of the flags at any base reward. -/
+-/
 theorem advanceSlot_flagsKept {state after : BeaconState preset fork}
+    -- An empty slot takes `state` to `after`.
     (computed : advanceSlot config checks state = .ok after)
+    -- The next slot is not the first slot of an epoch.
     (inside : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat ≠ 0) :
-    after.validators = state.validators ∧ getCurrentEpoch after = getCurrentEpoch state ∧
+    -- The registry stays.
+    after.validators = state.validators ∧
+      -- The current epoch stays.
+      getCurrentEpoch after = getCurrentEpoch state ∧
+      -- The flags of the previous and the current epoch stay.
       after.previousEpochParticipation = state.previousEpochParticipation ∧
       after.currentEpochParticipation = state.currentEpochParticipation ∧
+      -- The total active balance stays.
       getTotalActiveBalance after = getTotalActiveBalance state ∧
+      -- The base reward of one increment stays.
       blockPerIncrement preset config after = blockPerIncrement preset config state ∧
+      -- The weight of the flags stays at any base reward per increment.
       ∀ perIncrement, flagRewardWeight preset perIncrement after =
         flagRewardWeight preset perIncrement state := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
@@ -224,7 +241,7 @@ theorem advanceSlot_flagsKept {state after : BeaconState preset fork}
     rw [UInt64.toNat_mod, run.next_toNat] at this
     exact inside this
   have epochOk := run.epochedOk
-  rw [epochIfLast_of_inside notZero, Except.ok.injEq, cachedEq] at epochOk
+  rw [processEpochIfLastSlot_of_inside notZero, Except.ok.injEq, cachedEq] at epochOk
   -- Without the epoch step, the state after the slot is the cached state at the next slot.
   rw [AdvanceSlotRun.result, ← epochOk]
   have epoch : computeEpochAtSlot preset run.next = computeEpochAtSlot preset state.slot := by

@@ -2,7 +2,7 @@
 
 # Rules of the method and of its configuration.
 #
-# ethereum/execution-apis, src/engine/paris.md, commit 32fae20be73cdecc8881559682f533ec371e17d3.
+# ethereum/execution-apis, src/engine/paris.md, commit 074c220c6a19b89f5c75642c23a44e036c35a60c.
 # ethereum/EIPs, EIPS/eip-3675.md, commit edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d.
 
 import copy

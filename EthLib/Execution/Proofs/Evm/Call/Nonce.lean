@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Execution.Proofs.Evm.Call.Parent
+public import EthLib.Execution.Proofs.Evm.Call.BlockState
 
 /-!
 # Proofs: no message lowers a nonce
@@ -13,7 +13,7 @@ The deletions at the end of a transaction are not part of a message, so they are
 namespace EthLib.Execution.Evm
 
 open EthLib.Base (Address Bytes32 Fork U256 toAddressMasked)
-open EthLib.Execution.State (Account StateError TransactionState)
+open EthLib.Execution.State (Account MAX_NONCE StateError TransactionState)
 
 variable {fork : Fork} {Meter : Type} [GasMeter Meter]
 
@@ -24,18 +24,18 @@ def NonceLe (tx tx' : TransactionState) : Prop :=
   ∀ address, (tx.getAccount address).nonce ≤ (tx'.getAccount address).nonce
 
 /-- A state has every nonce of itself. -/
-theorem NonceLe.refl (tx : TransactionState) : NonceLe tx tx := fun _ => Nat.le_refl _
+theorem NonceLe.refl (tx : TransactionState) : NonceLe tx tx := fun _ => UInt64.le_refl _
 
 /-- Two steps that each keep or raise every nonce keep or raise them together. -/
 theorem NonceLe.trans {a b c : TransactionState} (hab : NonceLe a b) (hbc : NonceLe b c) :
     NonceLe a c :=
-  fun address => Nat.le_trans (hab address) (hbc address)
+  fun address => UInt64.le_trans (hab address) (hbc address)
 
 /-- A state with the accounts of another has its nonces. -/
 theorem NonceLe.of_getAccountOptional {tx tx' : TransactionState}
     (h : ∀ address, tx'.getAccountOptional address = tx.getAccountOptional address) :
     NonceLe tx tx' :=
-  fun address => by unfold TransactionState.getAccount; rw [h]; exact Nat.le_refl _
+  fun address => by unfold TransactionState.getAccount; rw [h]; exact UInt64.le_refl _
 
 /-- A state that reads as another at every address has its nonces. -/
 theorem NonceLe.of_sameOutside {tx tx' : TransactionState}
@@ -48,9 +48,9 @@ theorem StaticStep.nonceLe {a b : Evm fork Meter} (h : StaticStep a b) :
     NonceLe a.state b.state :=
   NonceLe.of_sameOutside h.state
 
-/-- A rollback to a snapshot of the same block lowers no nonce of the snapshot. -/
+/-- A rollback to a snapshot on the same block state lowers no nonce of the snapshot. -/
 theorem nonceLe_restoreTxState {tx snapshot : TransactionState}
-    (h : tx.parent = snapshot.parent) : NonceLe snapshot (tx.restoreTxState snapshot) :=
+    (h : tx.blockState = snapshot.blockState) : NonceLe snapshot (tx.restoreTxState snapshot) :=
   NonceLe.of_getAccountOptional (TransactionState.getAccountOptional_restoreTxState h)
 
 /-! ## The writes of the state
@@ -63,30 +63,31 @@ A transfer of ether, a new code and a write of storage keep every nonce.
 From Paris, a change that leaves an account empty deletes it, but that account had nonce 0. -/
 theorem nonceLe_modifyState {tx tx' : TransactionState} {address : Address}
     {f : Account → Except StateError Account}
-    (hf : ∀ account account', f account = .ok account' → account.nonce ≤ account'.nonce)
+    (hf : ∀ account', f (tx.getAccount address) = .ok account' →
+      (tx.getAccount address).nonce ≤ account'.nonce)
     (h : tx.modifyState fork address f = .ok tx') : NonceLe tx tx' := by
   obtain ⟨account, hfa, hself, hother⟩ := TransactionState.modifyState_eq_ok h
   intro other
   by_cases hne : other = address
   · subst hne
     rw [hself]
-    exact hf _ _ hfa
+    exact hf _ hfa
   · rw [hother other hne]
-    exact Nat.le_refl _
+    exact UInt64.le_refl _
 
 /-- A debit keeps the nonce. -/
 theorem nonce_le_debit {address : Address} {amount : U256} {account account' : Account}
     (h : Account.debit address amount account = .ok account') :
     account.nonce ≤ account'.nonce := by
   rw [Account.debit_frame h]
-  exact Nat.le_refl _
+  exact UInt64.le_refl _
 
 /-- A credit keeps the nonce. -/
 theorem nonce_le_credit {address : Address} {amount : U256} {account account' : Account}
     (h : Account.credit address amount account = .ok account') :
     account.nonce ≤ account'.nonce := by
   rw [Account.credit_frame h]
-  exact Nat.le_refl _
+  exact UInt64.le_refl _
 
 /-- A move of ether lowers no nonce. -/
 theorem nonceLe_moveEther {tx tx' : TransactionState} {sender recipient : Address}
@@ -94,23 +95,28 @@ theorem nonceLe_moveEther {tx tx' : TransactionState} {sender recipient : Addres
     NonceLe tx tx' := by
   unfold TransactionState.moveEther at h
   obtain ⟨mid, h1, h2⟩ := Base.bind_ok_iff.mp h
-  exact (nonceLe_modifyState (fun _ _ => nonce_le_debit) h1).trans
-    (nonceLe_modifyState (fun _ _ => nonce_le_credit) h2)
+  exact (nonceLe_modifyState (fun _ => nonce_le_debit) h1).trans
+    (nonceLe_modifyState (fun _ => nonce_le_credit) h2)
 
 /-- A creation of ether lowers no nonce. -/
 theorem nonceLe_createEther {tx tx' : TransactionState} {address : Address} {amount : U256}
     (h : tx.createEther fork address amount = .ok tx') : NonceLe tx tx' :=
-  nonceLe_modifyState (fun _ _ => nonce_le_credit) h
+  nonceLe_modifyState (fun _ => nonce_le_credit) h
 
 /-- A new balance lowers no nonce. -/
 theorem nonceLe_setAccountBalance {tx tx' : TransactionState} {address : Address}
     {amount : U256} (h : tx.setAccountBalance fork address amount = .ok tx') : NonceLe tx tx' :=
-  nonceLe_modifyState (fun _ _ hf => by cases hf; exact Nat.le_refl _) h
+  nonceLe_modifyState (fun _ hf => by cases hf; exact UInt64.le_refl _) h
 
 /-- A raise of one nonce keeps or raises every nonce. -/
 theorem nonceLe_incrementNonce {tx tx' : TransactionState} {address : Address}
+    -- The nonce of the address is not the greatest nonce of EIP-2681.
+    (guard : (tx.getAccount address).nonce ≠ MAX_NONCE)
     (h : tx.incrementNonce fork address = .ok tx') : NonceLe tx tx' :=
-  nonceLe_modifyState (fun _ _ hf => by cases hf; exact Nat.le_succ _) h
+  nonceLe_modifyState (fun _ hf => by
+    cases hf
+    rw [UInt64.le_iff_toNat_le, State.nonce_add_one_toNat guard]
+    exact Nat.le_succ _) h
 
 /-- A new code lowers no nonce. -/
 theorem nonceLe_setCode {tx tx' : TransactionState} {address : Address} {code : ByteArray}
@@ -120,10 +126,10 @@ theorem nonceLe_setCode {tx tx' : TransactionState} {address : Address} {code : 
   by_cases hne : other = address
   · subst hne
     rw [hself]
-    exact Nat.le_refl _
+    exact UInt64.le_refl _
   · unfold TransactionState.getAccount
     rw [hother other hne]
-    exact Nat.le_refl _
+    exact UInt64.le_refl _
 
 /-- A write of storage lowers no nonce. -/
 theorem nonceLe_setStorage {tx tx' : TransactionState} {address : Address} {key : Bytes32}
@@ -137,43 +143,38 @@ theorem nonceLe_touchAccount (tx : TransactionState) (address : Address) :
   by_cases hne : other = address
   · subst hne
     rw [TransactionState.getAccount_touchAccount_self]
-    exact Nat.le_refl _
+    exact UInt64.le_refl _
   · rw [TransactionState.getAccount_touchAccount hne]
-    exact Nat.le_refl _
+    exact UInt64.le_refl _
 
 /-- A successful move of the balance of a destroyed account lowers no nonce. -/
 theorem nonceLe_selfdestructTransfer {tx tx' : TransactionState}
     {originator beneficiary : Address}
     (h : selfdestructTransfer fork tx originator beneficiary = .ok tx') : NonceLe tx tx' := by
-  unfold selfdestructTransfer at h
-  split at h
-  · obtain ⟨mid, h1, h⟩ := Base.bind_ok_iff.mp h
-    split at h
-    · exact (nonceLe_moveEther h1).trans (nonceLe_setAccountBalance h)
-    · cases h
-      exact nonceLe_moveEther h1
-  · obtain ⟨mid, h1, h⟩ := Base.bind_ok_iff.mp h
-    exact (nonceLe_createEther h1).trans (nonceLe_setAccountBalance h)
+  rcases selfdestructTransfer_eq_ok h with ⟨-, mid, h1, ⟨-, h⟩ | ⟨-, rfl⟩⟩ | ⟨-, mid, h1, h⟩
+  · exact (nonceLe_moveEther h1).trans (nonceLe_setAccountBalance h)
+  · exact nonceLe_moveEther h1
+  · exact (nonceLe_createEther h1).trans (nonceLe_setAccountBalance h)
 
 /-- A successful preparation of a creation keeps or raises every nonce. -/
 theorem nonceLe_prepareCreation {tx tx' : TransactionState} {address : Address}
+    -- The nonce of the new address is not the greatest nonce of EIP-2681.
+    (guard : (tx.getAccount address).nonce ≠ MAX_NONCE)
     (h : prepareCreation fork tx address = .ok tx') : NonceLe tx tx' := by
-  unfold prepareCreation at h
   have h0 : NonceLe tx ((tx.destroyStorage address).markAccountCreated address) :=
     NonceLe.of_getAccountOptional fun _ => rfl
-  split at h
+  rcases prepareCreation_eq_ok h with ⟨-, h⟩ | ⟨-, rfl⟩
   -- From Spurious Dragon, a creation raises the nonce of the new account.
-  · exact h0.trans (nonceLe_incrementNonce (Base.mapError_ok_iff.mp h))
-  · cases h
-    exact h0
+  · exact h0.trans (nonceLe_incrementNonce guard h)
+  · exact h0
 
 omit [GasMeter Meter] in
 /-- The end of a successful SELFDESTRUCT lowers no nonce. -/
 theorem nonceLe_finishSelfdestruct {beneficiary : Address} {refund : Nat}
     {evm after : Evm fork Meter} (h : finishSelfdestruct fork beneficiary refund evm = .ok after) :
     NonceLe evm.state after.state := by
-  obtain ⟨-, st, hst, rfl⟩ := finishSelfdestruct_eq_ok h
-  exact nonceLe_selfdestructTransfer hst
+  obtain ⟨run, rfl⟩ := finishSelfdestruct_steps h
+  exact nonceLe_selfdestructTransfer run.stateOk
 
 /-! ## A step -/
 
@@ -187,7 +188,7 @@ theorem stepRules_nonceLe :
   log _ hs _ _ _ := by rw [hs]; exact NonceLe.refl _
   selfdestruct _ _ h := nonceLe_finishSelfdestruct h
   -- A creation raises the nonce of the creator.
-  incrementNonce _ _ _ h := nonceLe_incrementNonce h
+  incrementNonce _ _ hn h := nonceLe_incrementNonce hn h
   incorporate h := by rw [state_incorporateChild]; exact h
 
 /-- A result of a step from `evm` that keeps or raises every nonce.
@@ -230,9 +231,9 @@ theorem nonceLe_runFrame [LawfulGasMeter Meter] {bound : Nat}
 
 /-- A successful deposit of code keeps or raises every nonce of the state before the creation.
 
-The frame that ends the init code must have those nonces and the block of that state. -/
+The frame that ends the init code must have those nonces and the same block state. -/
 theorem nonceLe_depositCode {snapshot : TransactionState} {evm after : Evm fork Meter}
-    (hle : NonceLe snapshot evm.state) (hp : evm.state.parent = snapshot.parent)
+    (hle : NonceLe snapshot evm.state) (hp : evm.state.blockState = snapshot.blockState)
     (h : depositCode fork snapshot evm = .ok after) : NonceLe snapshot after.state := by
   rcases (depositCode_cases h).2.2 with hs | hs | hs
   · rw [hs]
@@ -244,73 +245,84 @@ theorem nonceLe_depositCode {snapshot : TransactionState} {evm after : Evm fork 
 /-- The state that a message starts its frame from has every nonce of the state it is sent from. -/
 theorem nonceLe_startState (message : Message fork) (state : TransactionState) :
     NonceLe state (startState fork message state) := by
-  unfold startState
-  split
+  rcases startState_cases message state with ⟨-, hs⟩ | ⟨-, hs⟩ <;> rw [hs]
   · exact nonceLe_touchAccount _ _
   · exact NonceLe.refl _
 
 /-- A call that keeps or raises every nonce of the state it enters still does so after its rollback.
 
-It must also keep the block of that state.
+It must also keep that block state.
 
-The call then keeps the block and lowers no nonce from the state it is sent from. -/
+The call then keeps the block state and lowers no nonce from the state it is sent from. -/
 theorem nonceLe_rollbackOnError {message : Message fork} {state entry : TransactionState}
     {substate entrySubstate : Substate} {ended : Evm fork Meter}
     (hentry : Entered fork message state substate entry entrySubstate)
-    (hrun : NonceLe entry ended.state ∧ ended.state.parent = entry.parent) :
+    (hrun : NonceLe entry ended.state ∧ ended.state.blockState = entry.blockState) :
     NonceLe state (rollbackOnError state ended).state ∧
-      (rollbackOnError state ended).state.parent = state.parent := by
-  have h1 : NonceLe state entry ∧ entry.parent = state.parent := by
-    refine ⟨?_, parent_entered hentry⟩
+      (rollbackOnError state ended).state.blockState = state.blockState := by
+  have h1 : NonceLe state entry ∧ entry.blockState = state.blockState := by
+    refine ⟨?_, blockState_entered hentry⟩
     rcases hentry with ⟨-, rfl, -⟩ | ⟨-, hm, -⟩
     · exact nonceLe_startState message state
     · exact (nonceLe_startState message state).trans (nonceLe_moveEther hm)
   obtain ⟨hle, hpar⟩ := hrun
-  have hp : ended.state.parent = state.parent := hpar.trans h1.2
-  refine ⟨?_, (parent_rollbackOnError state ended).trans hp⟩
-  unfold rollbackOnError
-  split
+  have hp : ended.state.blockState = state.blockState := hpar.trans h1.2
+  refine ⟨?_, (blockState_rollbackOnError state ended).trans hp⟩
+  rcases rollbackOnError_cases state ended with ⟨-, hr⟩ | ⟨-, hr⟩ <;> rw [hr]
   -- A frame that fails rolls back to its snapshot, whose nonces are those at its start.
   · exact nonceLe_restoreTxState hp
   · exact h1.1.trans hle
 
 /-- A creation whose init code keeps or raises every nonce does so after its deposit of code.
 
-The init code must also keep the block of the state it runs from.
+The init code must also keep the block state it runs from.
 
-The creation then keeps the block and lowers no nonce from the state it is sent from. -/
+The creation then keeps the block state and lowers no nonce from the state it is sent from. -/
 theorem nonceLe_prepareCreation_depositCode {state prepared : TransactionState}
     {address : Address} {evm after : Evm fork Meter}
+    -- The nonce of the new address is not the greatest nonce of EIP-2681.
+    (guard : (state.getAccount address).nonce ≠ MAX_NONCE)
     (hp : prepareCreation fork state address = .ok prepared)
-    (hm : NonceLe prepared evm.state ∧ evm.state.parent = prepared.parent)
+    (hm : NonceLe prepared evm.state ∧ evm.state.blockState = prepared.blockState)
     (hd : depositCode fork state evm = .ok after) :
-    NonceLe state after.state ∧ after.state.parent = state.parent :=
-  ⟨nonceLe_depositCode ((nonceLe_prepareCreation hp).trans hm.1)
-      (hm.2.trans (parent_prepareCreation hp)) hd,
-    (parent_depositCode hd).trans (hm.2.trans (parent_prepareCreation hp))⟩
+    NonceLe state after.state ∧ after.state.blockState = state.blockState :=
+  ⟨nonceLe_depositCode ((nonceLe_prepareCreation guard hp).trans hm.1)
+      (hm.2.trans (blockState_prepareCreation hp)) hd,
+    (blockState_depositCode hd).trans (hm.2.trans (blockState_prepareCreation hp))⟩
 
-/-- Every successful call and creation keeps or raises every nonce, at every fork.
-
-The proof is by strong induction on the gas of the message, for calls and creations together. -/
-theorem processMessage_nonceLe [LawfulGasMeter Meter] (n : Nat) :
+/-- Every successful call and creation keeps or raises every nonce, at every fork. -/
+theorem processMessage_nonceLe [LawfulGasMeter Meter]
+    -- The gas of the messages, for a strong induction on calls and creations together.
+    (n : Nat) :
+    -- First, take a call with any state, substate and meter.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
+      -- The meter holds at most the gas of the message, and the message has `n` gas.
       (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
+      -- The call returns the frame `ended`.
       ∀ ended, processMessage fork message state substate meter held = .ok ended →
+        -- Every address has in the state of `ended` a nonce at least its starting nonce.
         NonceLe state ended.val.state) ∧
+    -- Second, take a creation with any state, substate and meter.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
+      -- The meter holds at most the gas of the message, and the message has `n` gas.
       (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
+      -- The creation returns the frame `ended`.
       ∀ ended, processCreateMessage fork message state substate meter held = .ok ended →
+        -- The nonce of its new address is not the greatest nonce of EIP-2681.
+        (state.getAccount message.currentTarget).nonce ≠ MAX_NONCE →
+        -- Every address has in the state of `ended` a nonce at least its starting nonce.
         NonceLe state ended.val.state) := by
-  have both := (stepRules_nonceLe (fork := fork) (Meter := Meter)).and stepRules_parent
-    |>.processMessage
-    (M := fun _ state _ _ ended => NonceLe state ended.state ∧ ended.state.parent = state.parent)
+  have both := (stepRules_nonceLe (fork := fork) (Meter := Meter)).and stepRules_blockState
+    |>.processMessage_guarded
+    (M := fun _ state _ _ ended => NonceLe state ended.state ∧ ended.state.blockState =
+      state.blockState)
     (fun hentry hrun => nonceLe_rollbackOnError hentry hrun)
-    (fun hp hm hd => nonceLe_prepareCreation_depositCode hp hm hd)
+    (fun guard hp hm hd => nonceLe_prepareCreation_depositCode guard hp hm hd)
     (fun h => h) n
   exact ⟨fun message state substate meter held hn ended h =>
       (both.1 message state substate meter held hn ended h).1,
-    fun message state substate meter held hn ended h =>
-      (both.2 message state substate meter held hn ended h).1⟩
+    fun message state substate meter held hn ended h guard =>
+      (both.2 message state substate meter held hn ended h guard).1⟩
 
 /-- A call that returns a frame keeps or raises the nonce of every address, at every fork.
 
@@ -324,13 +336,17 @@ theorem nonce_le_processMessage [LawfulGasMeter Meter] {message : Message fork}
 
 /-- A creation that returns a frame keeps or raises the nonce of every address, at every fork.
 
+The nonce of its new address must not be the greatest.
+
 That holds whether or not the frame ends with an error. -/
 theorem nonce_le_processCreateMessage [LawfulGasMeter Meter] {message : Message fork}
     {state : TransactionState} {substate : Substate} {meter : Meter}
     {held : GasMeter.gasHeld meter ≤ message.gas} {ended}
+    -- The nonce of the new address is not the greatest nonce of EIP-2681.
+    (guard : (state.getAccount message.currentTarget).nonce ≠ MAX_NONCE)
     (h : processCreateMessage fork message state substate meter held = .ok ended)
     (address : Address) :
     (state.getAccount address).nonce ≤ (ended.val.state.getAccount address).nonce :=
-  (processMessage_nonceLe message.gas).2 message state substate meter held rfl ended h address
+  (processMessage_nonceLe message.gas).2 message state substate meter held rfl ended h guard address
 
 end EthLib.Execution.Evm

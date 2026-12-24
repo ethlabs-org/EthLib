@@ -19,7 +19,7 @@ That is the rule of the section libp2p Data in Handshake Messages of noise-libp2
 
 Protobuf fields follow the [wire format][protobuf].
 
-[libp2p]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/noise/README.md#the-noise-handshake
+[libp2p]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/noise/README.md#the-noise-handshake
 [protobuf]: https://protobuf.dev/programming-guides/encoding/
 -/
 
@@ -37,12 +37,14 @@ structure Payload where
 
 /-- The bytes that the identity key signs: a domain prefix, then the Noise static public key.
 
-The rule is in the section The libp2p Handshake Payload of noise-libp2p. -/
+The rule is in [§The libp2p Handshake Payload][payload] of noise-libp2p.
+
+[payload]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/noise/README.md#the-libp2p-handshake-payload -/
 def signedStatic (staticKey : Key) : ByteArray :=
   -- The UTF-8 string `noise-libp2p-static-key:`, then the static public key.
   --
   -- That key is encoded by RFC 7748 §5, as its 32 bytes.
-  "noise-libp2p-static-key:".toUTF8 ++ EthLib.Base.packBytes staticKey
+  "noise-libp2p-static-key:".toUTF8 ++ EthLib.Base.bytesOfVector staticKey
 
 /-- Serialize the payload, from the section The libp2p Handshake Payload of noise-libp2p. -/
 def encodePayload (p : Payload) : Except NoiseError ByteArray := do
@@ -54,12 +56,13 @@ def encodePayload (p : Payload) : Except NoiseError ByteArray := do
   -- The optional extensions field, number 4, only when the payload has extensions.
   let extension := match p.extensions with
     | none => []
-    | some value => [⟨4, .len value⟩]
+    | some value => [{ field := 4, value := .len value }]
   -- The identity key, field 1, then the identity signature, field 2, as length-delimited bytes.
   --
   -- EthLib always writes both, in field order.
   let encoded := Encoding.Protobuf.serialize
-    (⟨1, .len p.publicKey⟩ :: ⟨2, .len p.signature⟩ :: extension)
+    ({ field := 1, value := .len p.publicKey } ::
+      { field := 2, value := .len p.signature } :: extension)
   -- The payload must fit in one Noise message of at most 65535 bytes.
   if encoded.size ≤ 65535 then return encoded else throw (.messageTooLong encoded.size)
 
@@ -104,7 +107,7 @@ def makePayload (identitySecret : Fn) (staticKey : Key)
   -- It follows the signing rules of the peer-IDs specification.
   let signature ← (Libp2p.sign identitySecret (signedStatic staticKey)).mapError identitySecretError
   -- The extensions go in the payload as they are, without alteration.
-  encodePayload ⟨publicKey, signature, extensions⟩
+  encodePayload { publicKey, signature, extensions }
 
 /-- The authenticated remote: its Noise static key and the identity that signed it.
 
@@ -113,14 +116,14 @@ structure Remote where
   /-- The static public key that the remote's encrypted token carries. -/
   staticKey : Key
   /-- The secp256k1 identity key of the payload. -/
-  key : Cryptography.Secp256k1.Point
+  identityKey : Cryptography.Secp256k1.Point
   /-- The DER signature by that key over the prefixed static key. -/
   signature : ByteArray
   /-- The opaque libp2p extensions of the payload, if any. -/
   extensions : Option ByteArray
 
 /-- The protobuf of the identity key, peer-IDs "Keys". -/
-def Remote.publicKey (remote : Remote) : ByteArray := Libp2p.encodePublicKey remote.key
+def Remote.publicKey (remote : Remote) : ByteArray := Libp2p.encodePublicKey remote.identityKey
 
 /-- Decode a payload, and verify it against the static key read from the encrypted token.
 
@@ -134,7 +137,8 @@ def authenticatePayload (staticKey : Key) (bytes : ByteArray) : Except NoiseErro
   -- EthLib verifies first, and that check decodes the key itself.
   if Libp2p.verify p.publicKey (signedStatic staticKey) p.signature then
     match Libp2p.decodePublicKey p.publicKey with
-    | .ok key => return ⟨staticKey, key, p.signature, p.extensions⟩
+    | .ok identityKey =>
+      return { staticKey, identityKey, signature := p.signature, extensions := p.extensions }
     -- A verified signature implies that the key decodes, so this branch never runs.
     | .error _ => throw .identity
   -- An invalid signature: the connection MUST be terminated immediately.
@@ -150,7 +154,7 @@ structure Libp2pState where
 noise-libp2p sets no prologue, so this specification uses the empty one. -/
 def initializeLibp2p (initiator : Bool) (staticKey ephemeralKey : Key) : Libp2pState :=
   -- The pattern XX, under the protocol name Noise_XX_25519_ChaChaPoly_SHA256.
-  ⟨initializeHandshake initiator staticKey ephemeralKey .empty, none⟩
+  { handshake := initializeHandshake initiator staticKey ephemeralKey .empty, remote := none }
 
 /-- The authenticated remote and the send and receive ciphers, after all three messages.
 
@@ -184,7 +188,7 @@ def writeLibp2p (s : Libp2pState) (identitySecret : Fn)
   -- Message 1: the initiator MUST NOT send extensions in its first message.
   --
   -- EthLib sends an empty payload: only messages 2 and 3 carry the handshake payload.
-  let payload ← if s.handshake.step = 0 then
+  let payload ← if s.handshake.messageIndex = 0 then
       if extensions.isSome then throw .firstMessageExtensions else pure .empty
     -- Messages 2 and 3: the payload signs the sender's own static public key.
     else makePayload identitySecret (Cryptography.X25519.publicKey s.handshake.staticKey) extensions
@@ -198,16 +202,16 @@ The first message carries no static key, so it leaves no remote. -/
 def readLibp2p (s : Libp2pState) (message : ByteArray) : Except NoiseError Libp2pState := do
   let (handshake, payload) ← readMessage s.handshake message
   -- Message 1 carries no identity.
-  if handshake.step = 1 then
+  if handshake.messageIndex = 1 then
     -- The receiving side of the rule that message 1 carries no extensions.
     --
     -- EthLib reads its payload as a protobuf and rejects extensions there.
     let first ← decodePayload payload
     if first.extensions.isSome then throw .firstMessageExtensions
-    return ⟨handshake, none⟩
+    return { handshake, remote := none }
   else
     -- Messages 2 and 3: the payload is checked against the static key received in the handshake.
     let staticKey ← requireKey handshake.remoteStatic
-    return ⟨handshake, some (← authenticatePayload staticKey payload)⟩
+    return { handshake, remote := some (← authenticatePayload staticKey payload) }
 
 end EthLib.Networking.Noise

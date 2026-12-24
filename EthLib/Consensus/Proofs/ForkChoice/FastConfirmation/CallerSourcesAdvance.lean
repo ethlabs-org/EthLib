@@ -27,7 +27,7 @@ public theorem HeldHeadAdvanceInputs.nearWindowCounts {start : RunStart} {step :
     {limits : BlockLimits} {budget epochs lastEpoch : ℕ} {horizon : Epoch} {limit : ℕ}
     (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
       limit)
-    (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
+    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     {u : ValidatorIndex} (caller : u ∈ J) (parentRoot : Root) (parent : BeaconBlock preset fork)
     (n : ℕ) (callerHead : Root) :

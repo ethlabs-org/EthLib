@@ -36,17 +36,35 @@ theorem responseDesc_isSome (mem : id ∈ protocolIds fork) (chunkFork : Fork) :
     split_ifs at hv <;> simp only [List.mem_cons, List.mem_nil_iff, or_false] at hv <;>
       rcases hv with rfl | rfl | rfl | rfl <;> rfl
 
-/-- A decoded chunk is one that the chunk decoder accepts at the bounds of the fork it returns.
+/-- The bounds of a fork read exactly when it is at or after the first fork of the protocol.
 
-That fork is the one that the bytes and the fork of the exchange name. -/
+They are then the response bounds of that fork. -/
+theorem forkChunkBounds_eq_ok_iff {chunkFork : Fork} {bounds : LengthBounds} :
+    forkChunkBounds preset config id chunkFork = .ok bounds ↔
+      id.protocol.firstChunkFork ≤ chunkFork ∧
+        responseBounds preset config chunkFork id = some bounds := by
+  unfold forkChunkBounds
+  by_cases first : id.protocol.firstChunkFork ≤ chunkFork
+  · cases responseBounds preset config chunkFork id
+    · simp [first, throw, throwThe, MonadExceptOf.throw]
+    · simp [first, pure, Except.pure]
+  · simp [first, bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
+
+/-- A decoded chunk is one that the chunk decoder accepts at the bounds of the fork it returns. -/
 theorem decodeChunkAtFork_eq_ok {bs : ByteArray} {chunkFork' : Fork} {chunk : ResponseChunk}
+    -- The bytes decode, at the fork of the exchange, to the chunk `chunk` at fork `chunkFork'`.
     (h : decodeChunkAtFork preset config genesisValidatorsRoot fork id bs =
       .ok (chunkFork', chunk)) :
+    -- The protocol is one of the fork of the exchange.
     id ∈ protocolIds fork ∧
+      -- The fork `chunkFork'` is the one that the bytes and the fork of the exchange name.
       responseChunkFork config genesisValidatorsRoot fork id bs = .ok chunkFork' ∧
+      -- That fork is at or after the first fork of the protocol.
       id.protocol.firstChunkFork ≤ chunkFork' ∧
-      ∃ low high, responseBounds preset config chunkFork' id = some (low, high) ∧
-        decodeResponseChunk config.MAX_PAYLOAD_SIZE id.contextBytes low high bs = .ok chunk := by
+      -- At that fork, the protocol has bounds `typeBounds` on a response.
+      ∃ typeBounds, responseBounds preset config chunkFork' id = some typeBounds ∧
+        -- The chunk decoder accepts the bytes at those bounds, and gives the chunk.
+        decodeResponseChunk config.MAX_PAYLOAD_SIZE id.contextBytes typeBounds bs = .ok chunk := by
   unfold decodeChunkAtFork at h
   by_cases mem : (protocolIds fork).contains id
   · simp only [mem, ↓reduceIte, bind, Except.bind] at h
@@ -54,30 +72,30 @@ theorem decodeChunkAtFork_eq_ok {bs : ByteArray} {chunkFork' : Fork} {chunk : Re
     | error e => simp [hf] at h
     | ok found =>
       simp only [hf] at h
-      -- The digest names a fork at or after the first one of the protocol.
-      by_cases first : id.protocol.firstChunkFork ≤ found
-      swap
-      · simp [first, throw, throwThe, MonadExceptOf.throw] at h
-      simp only [first, ↓reduceIte] at h
-      cases hb : responseBounds preset config found id with
-      | none => simp [hb, throw, throwThe, MonadExceptOf.throw] at h
-      | some bounds =>
-        obtain ⟨low, high⟩ := bounds
-        cases hd : decodeResponseChunk config.MAX_PAYLOAD_SIZE id.contextBytes low high bs with
+      -- The digest names a fork at or after the first one of the protocol, with bounds.
+      cases hb : forkChunkBounds preset config id found with
+      | error e => simp [hb] at h
+      | ok bounds =>
+        obtain ⟨first, hr⟩ := forkChunkBounds_eq_ok_iff.mp hb
+        cases hd : decodeResponseChunk config.MAX_PAYLOAD_SIZE id.contextBytes bounds bs with
         | error e => simp [hb, hd, Except.mapError] at h
         | ok decoded =>
           simp only [hb, hd, Except.mapError, pure, Except.pure, Except.ok.injEq,
             Prod.mk.injEq] at h
           obtain ⟨rfl, rfl⟩ := h
-          exact ⟨List.contains_iff_mem.mp mem, rfl, first, low, high, hb, hd⟩
+          exact ⟨List.contains_iff_mem.mp mem, rfl, first, bounds, hr, hd⟩
   · have notMem : id ∉ protocolIds fork := fun m => mem (List.contains_iff_mem.mpr m)
     simp [notMem, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
 
 /-- A protocol that sends no digest keeps the fork of the exchange. -/
 theorem responseChunkFork_of_sendsDigest_false {bs : ByteArray} (h : id.sendsDigest = false) :
     responseChunkFork config genesisValidatorsRoot fork id bs = .ok fork := by
-  unfold responseChunkFork
-  split <;> simp [h, pure, Except.pure]
+  unfold responseChunkFork contextFork
+  split
+  · split
+    · split <;> simp [h, pure, Except.pure]
+    · rfl
+  · rfl
 
 /-- An error chunk keeps the fork of the exchange. -/
 theorem responseChunkFork_of_error {b : UInt8} {rest : ByteArray}
@@ -102,22 +120,22 @@ theorem responseChunkFork_success {digest : ForkDigest} {rest : ByteArray}
   obtain ⟨⟨d⟩, hd⟩ := digest
   match d, hd with
   | [d₀, d₁, d₂, d₃], _ =>
-    unfold responseChunkFork
-    simp [sends, ResponseCode.toByte, ResponseCode.ofByte]
+    unfold responseChunkFork contextFork
+    simp [sends, ResponseCode.toByte, ResponseCode.ofByte, ProtocolId.contextBytes]
 
 /-- The fork of a successful chunk whose digest an epoch other than the far future one has.
 
 At PQ the protocol version must allow a PQ digest. -/
 theorem responseChunkFork_digest {digest : ForkDigest} {rest : ByteArray} {start : Epoch}
     (sends : id.sendsDigest = true)
-    (found : forkOfDigest config genesisValidatorsRoot digest = some start)
+    (found : firstEpochOfDigest config genesisValidatorsRoot digest = some start)
     (scheduled : start ≠ FAR_FUTURE_EPOCH)
-    (supported : .pq ≤ config.forkAtEpoch start → id.allowsPqDigest = true) :
+    (supported : .pq ≤ config.consensusForkAtEpoch start → id.allowsPqDigest = true) :
     responseChunkFork config genesisValidatorsRoot fork id
       (⟨#[ResponseCode.success.toByte]⟩ ++ ⟨digest.toArray⟩ ++ rest) =
-      .ok (config.forkAtEpoch start) := by
+      .ok (config.consensusForkAtEpoch start) := by
   rw [responseChunkFork_success sends]
-  have allowed : ¬ (.pq ≤ config.forkAtEpoch start ∧ id.allowsPqDigest = false) :=
+  have allowed : ¬ (.pq ≤ config.consensusForkAtEpoch start ∧ id.allowsPqDigest = false) :=
     fun ⟨pq, refused⟩ => by simp [supported pq] at refused
   simp only [forkOfScheduledDigest, found, scheduled, allowed, ↓reduceIte, pure, Except.pure,
     Except.mapError]
@@ -127,7 +145,7 @@ theorem responseChunkFork_digest {digest : ForkDigest} {rest : ByteArray} {start
 The protocol sends a digest. -/
 theorem responseChunkFork_unscheduled {digest : ForkDigest} {rest : ByteArray}
     (sends : id.sendsDigest = true)
-    (found : forkOfDigest config genesisValidatorsRoot digest = some FAR_FUTURE_EPOCH) :
+    (found : firstEpochOfDigest config genesisValidatorsRoot digest = some FAR_FUTURE_EPOCH) :
     responseChunkFork config genesisValidatorsRoot fork id
       (⟨#[ResponseCode.success.toByte]⟩ ++ ⟨digest.toArray⟩ ++ rest) =
       .error (.bounds (.unscheduledDigest digest)) := by
@@ -140,7 +158,7 @@ theorem responseChunkFork_unscheduled {digest : ForkDigest} {rest : ByteArray}
 The fork of the exchange defines the protocol version, which sends a digest. -/
 theorem decodeChunkAtFork_unscheduled {digest : ForkDigest} {rest : ByteArray}
     (mem : id ∈ protocolIds fork) (sends : id.sendsDigest = true)
-    (found : forkOfDigest config genesisValidatorsRoot digest = some FAR_FUTURE_EPOCH) :
+    (found : firstEpochOfDigest config genesisValidatorsRoot digest = some FAR_FUTURE_EPOCH) :
     decodeChunkAtFork preset config genesisValidatorsRoot fork id
         (⟨#[ResponseCode.success.toByte]⟩ ++ ⟨digest.toArray⟩ ++ rest) =
       .error (.bounds (.unscheduledDigest digest)) := by
@@ -163,24 +181,30 @@ theorem decodeChunkAtFork_fork_of_error {bs : ByteArray} {found : Fork} {chunk :
     (h : decodeChunkAtFork preset config genesisValidatorsRoot fork id bs = .ok (found, chunk))
     (error : chunk.code ≠ .success) :
     found = fork := by
-  obtain ⟨-, hf, -, low, high, -, hd⟩ := decodeChunkAtFork_eq_ok h
+  obtain ⟨-, hf, -, typeBounds, -, hd⟩ := decodeChunkAtFork_eq_ok h
   obtain ⟨hc, -, p, rfl, -⟩ := decodeResponseChunk_eq_ok_iff.mp hd
   rw [ByteArray.append_assoc, responseChunkFork_of_error (by rw [hc]; exact error)] at hf
   cases hf
   rfl
 
-/-- On a chain whose digests identify their forks, a successful chunk has the fork of its digest.
-
-That is the fork of the epoch whose digest the chunk carries. -/
+/-- On a chain whose digests identify their forks, a successful chunk has the fork of its digest. -/
 theorem decodeChunkAtFork_fork_of_digest {bs : ByteArray} {found : Fork} {chunk : ResponseChunk}
     {epoch : Epoch} {digest : ForkDigest}
+    -- The digests of the chain identify their forks.
     (identify : digestsIdentify config genesisValidatorsRoot = true)
+    -- The digest of the epoch `epoch` is `digest`.
     (computed : computeForkDigest config genesisValidatorsRoot epoch = .ok digest)
+    -- The protocol sends a digest with each chunk.
     (sends : id.sendsDigest = true)
+    -- The bytes decode to the chunk `chunk` at fork `found`.
     (h : decodeChunkAtFork preset config genesisValidatorsRoot fork id bs = .ok (found, chunk))
-    (success : chunk.code = .success) (context : chunk.context = ⟨digest.toArray⟩) :
-    found = config.forkAtEpoch epoch := by
-  obtain ⟨-, hf, -, low, high, -, hd⟩ := decodeChunkAtFork_eq_ok h
+    -- The chunk is a success.
+    (success : chunk.code = .success)
+    -- The chunk carries the digest `digest`.
+    (context : chunk.context = ⟨digest.toArray⟩) :
+    -- The fork `found` is the fork of the epoch.
+    found = config.consensusForkAtEpoch epoch := by
+  obtain ⟨-, hf, -, typeBounds, -, hd⟩ := decodeChunkAtFork_eq_ok h
   obtain ⟨-, -, p, rfl, -⟩ := decodeResponseChunk_eq_ok_iff.mp hd
   rw [success, context] at hf
   -- The fork of the chunk is the fork that the digest names.
@@ -192,44 +216,59 @@ theorem decodeChunkAtFork_fork_of_digest {bs : ByteArray} {found : Fork} {chunk 
     subst hf
     exact Proofs.ReqResp.Bounds.forkOfScheduledDigest_eq_ok_of_computed identify computed hs
 
-/-- A served value decodes at the fork of the epoch whose digest it carries, and reads back.
-
-The digests identify the forks, and the value fits the network's cap and the protocol's limit.
-
-The fork of the epoch is at or after the first fork of the protocol.
-
-The epoch is not the far future one, and at PQ the protocol version must allow a PQ digest. -/
+/-- A served value decodes at the fork of the epoch whose digest it carries, and reads back. -/
 theorem decodeChunkAtFork_response {α : Type} [SszType α] [LawfulSszType α] {a : α}
     {data : ByteArray} {epoch : Epoch} {digest : ForkDigest}
+    -- The payload cap of the network is below `2^63`.
     (hcap : config.MAX_PAYLOAD_SIZE.toNat < 2 ^ 63)
+    -- The digests of the chain identify their forks.
     (identify : digestsIdentify config genesisValidatorsRoot = true)
+    -- The digest of the epoch `epoch` is `digest`.
     (computed : computeForkDigest config genesisValidatorsRoot epoch = .ok digest)
-    (mem : id ∈ protocolIds fork) (sends : id.sendsDigest = true)
-    (first : id.protocol.firstChunkFork ≤ config.forkAtEpoch epoch)
+    -- The protocol is one of the fork of the exchange.
+    (mem : id ∈ protocolIds fork)
+    -- The protocol sends a digest with each chunk.
+    (sends : id.sendsDigest = true)
+    -- The fork of the epoch is at or after the first fork of the protocol.
+    (first : id.protocol.firstChunkFork ≤ config.consensusForkAtEpoch epoch)
+    -- The epoch is not the far future one, which no slot has.
     (scheduled : epoch ≠ FAR_FUTURE_EPOCH)
-    (supported : .pq ≤ config.forkAtEpoch epoch → id.allowsPqDigest = true)
-    (h : responseDesc preset config (config.forkAtEpoch epoch) id = some (SszType.desc α))
-    (wrote : SszType.serialize a = .ok data) (within : data.size ≤ config.MAX_PAYLOAD_SIZE.toNat)
-    (hlimit : ∀ limit, id.protocol.sizeLimit preset config (config.forkAtEpoch epoch) =
+    -- At PQ, the protocol version allows a PQ digest.
+    (supported : .pq ≤ config.consensusForkAtEpoch epoch → id.allowsPqDigest = true)
+    -- At the fork of the epoch, the protocol responds with values of the type `α`.
+    (h : responseDesc preset config (config.consensusForkAtEpoch epoch) id = some (SszType.desc α))
+    -- The value `a` serializes to the bytes `data`.
+    (wrote : SszType.serialize a = .ok data)
+    -- The bytes fit the payload cap of the network.
+    (within : data.size ≤ config.MAX_PAYLOAD_SIZE.toNat)
+    -- The bytes fit the size limit of the protocol at the fork of the epoch, if it has one.
+    (hlimit : ∀ limit, id.protocol.sizeLimit preset config (config.consensusForkAtEpoch epoch) =
       some limit → data.size ≤ limit.toNat) :
+    -- The successful chunk of the digest and the bytes decodes to itself at the fork of the epoch.
     decodeChunkAtFork preset config genesisValidatorsRoot fork id
-        (encodeResponseChunk ⟨.success, ⟨digest.toArray⟩, data⟩) =
-      .ok (config.forkAtEpoch epoch, ⟨.success, ⟨digest.toArray⟩, data⟩) ∧
+        (encodeResponseChunk { code := .success, context := ⟨digest.toArray⟩, payload := data }) =
+      .ok (config.consensusForkAtEpoch epoch,
+          { code := .success, context := ⟨digest.toArray⟩, payload := data }) ∧
+      -- The bytes read back as the value `a`.
       SszType.deserialize α data = .ok a := by
-  obtain ⟨start, low, high, found, same, bounds, decoded, read⟩ :=
-    decodeResponseChunk_forkOfDigest hcap identify computed h wrote within hlimit
+  obtain ⟨start, typeBounds, found, same, bounds, decoded, read⟩ :=
+    decodeResponseChunk_firstEpochOfDigest hcap identify computed h wrote within hlimit
   have four : id.contextBytes = 4 := by simp [ProtocolId.contextBytes, sends]
-  have early := forkOfDigest_ne_farFuture computed scheduled found
+  have early := firstEpochOfDigest_ne_farFuture computed scheduled found
   refine ⟨?_, read⟩
   unfold decodeChunkAtFork
   -- The chunk is the code of a success, then the digest, then the payload.
   have bytes : encodeResponseChunk ⟨.success, ⟨digest.toArray⟩, data⟩ =
       ⟨#[ResponseCode.success.toByte]⟩ ++ ⟨digest.toArray⟩ ++ encodePayload data := rfl
   rw [bytes] at decoded ⊢
+  -- The fork of the digest is at or after the first fork of the protocol, and has bounds.
+  have hfb :
+      forkChunkBounds preset config id (config.consensusForkAtEpoch epoch) = .ok typeBounds :=
+    forkChunkBounds_eq_ok_iff.mpr ⟨first, by rw [← same]; exact bounds⟩
   simp only [List.contains_iff_mem.mpr mem, ↓reduceIte,
-    responseChunkFork_digest sends found early (same.symm ▸ supported), same ▸ bounds, four,
+    responseChunkFork_digest sends found early (same.symm ▸ supported), hfb, four,
     decoded, bind, Except.bind,
-    Except.mapError, pure, Except.pure, same, first]
+    Except.mapError, pure, Except.pure, same]
 
 /-- The payload of a successful chunk is within the bounds of the type of its fork. -/
 theorem withinBounds_of_decodeChunkAtFork {bs : ByteArray} {found : Fork} {chunk : ResponseChunk}
@@ -238,7 +277,7 @@ theorem withinBounds_of_decodeChunkAtFork {bs : ByteArray} {found : Fork} {chunk
     (success : chunk.code = .success) (typed : responseDesc preset config found id = some shape) :
     shape.minSize ≤ chunk.payload.size ∧
       ∀ bound, shape.maxSize = some bound → chunk.payload.size ≤ bound := by
-  obtain ⟨-, -, -, low, high, bounds, decoded⟩ := decodeChunkAtFork_eq_ok h
+  obtain ⟨-, -, -, typeBounds, bounds, decoded⟩ := decodeChunkAtFork_eq_ok h
   exact withinBounds_of_decodeResponseChunk hcap typed bounds decoded success
 
 end EthLib.Consensus.Proofs.ReqResp.Chunk

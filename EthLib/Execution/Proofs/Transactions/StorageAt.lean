@@ -69,39 +69,30 @@ theorem rel_foldlM_applyAuthorization (refl : ∀ s, R s s)
     (fun a => refl a.state) trans
     (fun _ _ _ h => rel_applyAuthorization refl trans read modify code h)
 
-/-- The first frame of a message keeps a relation of states that holds of each write it makes.
-
-The relation must be reflexive and transitive, and hold of each record of a read.
-
-It must hold of each change of an account and each new code.
-
-Only the authorizations write; the rest records reads. -/
-theorem rel_prepareFirstFrame (refl : ∀ s, R s s) (trans : ∀ {a b c}, R a b → R b c → R a c)
+/-- The first frame of a message keeps a relation of states that holds of each write it makes. -/
+theorem rel_prepareFirstFrame
+    -- The relation is reflexive.
+    (refl : ∀ s, R s s)
+    -- The relation is transitive.
+    (trans : ∀ {a b c}, R a b → R b c → R a c)
+    -- The relation holds of each record of a read.
     (read : ∀ s a, R s (s.recordAccountRead a))
+    -- The relation holds of each change of an account.
     (modify : ∀ {s s' a f}, s.modifyState fork a f = .ok s' → R s s')
-    (code : ∀ {s s' a c}, s.setCode fork a c = .ok s' → R s s') {chainId : Nat}
+    -- The relation holds of each new code.
+    (code : ∀ {s s' a c}, s.setCode fork a c = .ok s' → R s s')
+    -- Take the chain, the message, its states, the authorizations, the paid writes and the frame.
+    {chainId : Nat}
     {message : Message fork} {state : State.TransactionState} {substate : Substate}
     {auths : List Authorization} {paid : Std.ExtTreeSet Address} {first : FirstFrame fork Meter}
+    -- The preparation of the first frame succeeds with `first`.
     (h : prepareFirstFrame (Meter := Meter) chainId message state substate auths paid =
       .ok first) :
-    R state first.state := by
-  cases htarget : message.target with
-  | none =>
-    obtain ⟨-, -, -, rfl⟩ := prepareFirstFrame_create_eq_ok htarget h
-    exact read _ _
-  | some target =>
-    obtain ⟨done, hdone, read0, _, _, hread, -, -, hframe⟩ := prepareFirstFrame_call_eq_ok htarget h
-    have hauth : R state done.state :=
-      rel_foldlM_applyAuthorization refl trans read modify code hdone
-    -- After the authorizations, the first frame only records reads.
-    have base : R state read0 := by
-      rw [hread]
-      split
-      · exact trans hauth (read _ _)
-      · exact hauth
-    rcases hframe with ⟨-, rfl⟩ | ⟨_, _, _, -, -, -, rfl⟩
-    · exact trans base (read _ _)
-    · exact trans (trans base (read _ _)) (read _ _)
+    -- The relation holds from `state` to the state of the first frame.
+    R state first.state :=
+  prepareFirstFrame_state_of (P := R state) (refl _)
+    (fun _ hdone => rel_foldlM_applyAuthorization refl trans read modify code hdone)
+    (fun _ _ v => trans v (read _ _)) h
 
 end Rel
 
@@ -137,57 +128,32 @@ theorem keptOrWiped_settleGas {env : BlockEnvironment fork} {state settled : Sta
   have credit : ∀ {s s' : State.TransactionState} {other : Address} {amount : Nat},
       creditEther fork s other amount = .ok s' → KeptOrWiped address s s' := by
     intro s s' other amount hc
-    unfold creditEther at hc
-    split at hc
-    · exact keptOrWiped_createEther hc
-    · cases hc
-  unfold settleGas at h
-  obtain ⟨mid, h1, h⟩ := bind_ok_iff.mp h
-  obtain ⟨paid, h2, h⟩ := bind_ok_iff.mp h
-  cases h
+    exact keptOrWiped_createEther (creditEther_eq_ok hc).2
+  obtain ⟨mid, h1, h2, rfl⟩ := settleGas_eq_ok_iff.mp h
   refine (credit h1).trans ?_
-  unfold payBeneficiary at h2
-  split at h2
-  · cases h2
-    split
+  rcases payBeneficiary_eq_ok_iff.mp h2 with ⟨-, -, -, rfl⟩ | ⟨-, h2⟩
+  · split
     · exact keptOrWiped_destroyAccount _
     · exact .refl _ _
   · exact credit h2
 
 /-- The deletions at the end of a transaction keep or wipe every storage. -/
 theorem keptOrWiped_deleteAccounts {state state' : State.TransactionState} {output : CallOutput}
-    (h : deleteAccounts fork state output = .ok state') : KeptOrWiped address state state' := by
-  have fold : ∀ (l : List Address) (init final : State.TransactionState),
-      l.foldlM (fun state address =>
-        if fork ≥ .glamsterdam then state.clearAccountPreservingBalance fork address
-        else pure (state.destroyAccount address)) init = .ok final →
-      KeptOrWiped address init final := by
-    intro l
-    induction l with
-    | nil =>
-      intro init final h
-      cases h
-      exact .refl _ _
-    | cons other rest ih =>
-      intro init final h
-      obtain ⟨mid, hmid, h⟩ := bind_ok_iff.mp h
-      refine KeptOrWiped.trans ?_ (ih mid final h)
-      split at hmid
-      · exact keptOrWiped_clearAccountPreservingBalance hmid
-      · cases hmid
-        exact keptOrWiped_destroyAccount _
-  unfold deleteAccounts at h
-  obtain ⟨deleted, hdeleted, h⟩ := bind_ok_iff.mp h
-  cases h
-  rw [Std.ExtTreeSet.foldlM_eq_foldlM_toList] at hdeleted
-  exact (fold _ _ _ hdeleted).trans (keptOrWiped_destroyTouchedEmptyAccounts _)
+    (h : deleteAccounts fork state output = .ok state') : KeptOrWiped address state state' :=
+  deleteAccounts_invariant (KeptOrWiped address state) h
+    (.refl _ _) (fun _ _ _ _ hs hc => hs.trans (keptOrWiped_clearAccountPreservingBalance hc))
+    (fun _ other _ hs => hs.trans (keptOrWiped_destroyAccount other))
 
 /-- The purchase of gas keeps the storage of `address`, or wipes an empty account.
 
 The sender ends with a nonce, and the account at `address` keeps its code. -/
 theorem keptOrWipedEmpty_buyGas {env : BlockEnvironment fork}
     {state bought : State.TransactionState} {sender : Address} {tx : Transaction}
-    {lifted : LiftedRules} (h : buyGas env state sender tx lifted = .ok bought) :
+    {lifted : LiftedRules}
+    -- The nonce of the sender is not the greatest nonce of EIP-2681.
+    (guard : (state.getAccount sender).nonce ≠ State.MAX_NONCE)
+    -- The sender buys the gas, which gives the state `bought`.
+    (h : buyGas env state sender tx lifted = .ok bought) :
     KeptOrWipedEmpty address state bought ∧ (bought.getAccount sender).nonce ≠ 0 ∧
       (bought.getAccount address).codeHash = (state.getAccount address).codeHash := by
   unfold buyGas at h
@@ -195,7 +161,7 @@ theorem keptOrWipedEmpty_buyGas {env : BlockEnvironment fork}
   -- The rise of the nonce leaves the sender with a nonce.
   have hmid : mid.getAccount sender =
       { state.getAccount sender with nonce := (state.getAccount sender).nonce + 1 } :=
-    getAccount_modifyState_of_nonce h1 rfl (by simp)
+    getAccount_modifyState_of_nonce h1 rfl (State.nonce_add_one_ne_zero guard)
   -- The fee keeps that nonce.
   obtain ⟨account, hf, -⟩ := modifyState_eq_ok_iff.mp h2
   have hfee : account.nonce = (mid.getAccount sender).nonce ∧
@@ -206,9 +172,9 @@ theorem keptOrWipedEmpty_buyGas {env : BlockEnvironment fork}
     · cases hf
   have hn : account.nonce ≠ 0 := by
     rw [hfee.1, hmid]
-    simp
+    exact State.nonce_add_one_ne_zero guard
   have hbought := getAccount_modifyState_of_nonce h2 hf hn
-  refine ⟨(keptOrWipedEmpty_incrementNonce h1).trans
+  refine ⟨(keptOrWipedEmpty_incrementNonce guard h1).trans
     (keptOrWipedEmpty_modifyState h2 fun hs account' hf' hn' _ _ => ?_), ?_, ?_⟩
   · subst hs
     rw [hf] at hf'
@@ -234,19 +200,11 @@ theorem keptOrWipedEmpty_settleGas {env : BlockEnvironment fork}
   have credit : ∀ {s s' : State.TransactionState} {other : Address} {amount : Nat},
       creditEther fork s other amount = .ok s' → KeptOrWipedEmpty address s s' := by
     intro s s' other amount hc
-    unfold creditEther at hc
-    split at hc
-    · exact keptOrWipedEmpty_createEther hc
-    · cases hc
-  unfold settleGas at h
-  obtain ⟨mid, h1, h⟩ := bind_ok_iff.mp h
-  obtain ⟨paid, h2, h⟩ := bind_ok_iff.mp h
-  cases h
+    exact keptOrWipedEmpty_createEther (creditEther_eq_ok hc).2
+  obtain ⟨mid, h1, h2, rfl⟩ := settleGas_eq_ok_iff.mp h
   refine (credit h1).trans ?_
-  unfold payBeneficiary at h2
-  split at h2
-  · cases h2
-    split
+  rcases payBeneficiary_eq_ok_iff.mp h2 with ⟨-, -, -, rfl⟩ | ⟨-, h2⟩
+  · split
     · rename_i hx
       exact keptOrWipedEmpty_destroyAccount fun ho => ho ▸ emptyAt_of_accountExistsAndIsEmpty hx
     · exact .refl _ _
@@ -258,51 +216,9 @@ They wipe it only from an empty account, if the transaction does not mark the ac
 theorem keptOrWipedEmpty_deleteAccounts {state state' : State.TransactionState}
     {output : CallOutput} (h : deleteAccounts fork state output = .ok state')
     (unmarked : address ∉ output.accountsToDelete) : KeptOrWipedEmpty address state state' := by
-  have fold : ∀ (l : List Address), address ∉ l → ∀ (init final : State.TransactionState),
-      l.foldlM (fun state other =>
-        if fork ≥ .glamsterdam then state.clearAccountPreservingBalance fork other
-        else pure (state.destroyAccount other)) init = .ok final →
-      KeptOrWipedEmpty address init final := by
-    intro l
-    induction l with
-    | nil =>
-      intro _ init final h
-      cases h
-      exact .refl _ _
-    | cons other rest ih =>
-      intro hl init final h
-      obtain ⟨mid, hmid, h⟩ := bind_ok_iff.mp h
-      have hout : address ∉ [other] := fun hx => hl (by simp_all)
-      refine KeptOrWipedEmpty.trans ?_ (ih (fun hx => hl (List.mem_cons_of_mem _ hx)) mid final h)
-      split at hmid
-      · exact .of_sameOutside (sameOutside_clearAccountPreservingBalance hmid) hout
-      · cases hmid
-        exact .of_sameOutside (sameOutside_destroyAccount _ _) hout
-  unfold deleteAccounts at h
-  obtain ⟨deleted, hdeleted, h⟩ := bind_ok_iff.mp h
-  cases h
-  rw [Std.ExtTreeSet.foldlM_eq_foldlM_toList] at hdeleted
-  exact (fold _ (by simpa using unmarked) _ _ hdeleted).trans
+  obtain ⟨deleted, same, rfl⟩ := deleteAccounts_eq_ok h
+  exact (KeptOrWipedEmpty.of_sameOutside same (by simpa using unmarked)).trans
     (keptOrWipedEmpty_destroyTouchedEmptyAccounts _)
-
-/-- The settlement of gas keeps every read. -/
-theorem readsLe_settleGas {env : BlockEnvironment fork} {state settled : State.TransactionState}
-    {sender : Address} {tx : Transaction} {gasLeft refundCounter gasUsed : Nat}
-    {lifted : LiftedRules}
-    (h : settleGas env state sender tx gasLeft refundCounter lifted = .ok (settled, gasUsed)) :
-    state.ReadsLe settled := by
-  unfold settleGas at h
-  obtain ⟨mid, h1, h⟩ := bind_ok_iff.mp h
-  obtain ⟨paid, h2, h⟩ := bind_ok_iff.mp h
-  cases h
-  refine (readsLe_creditEther h1).trans ?_
-  unfold payBeneficiary at h2
-  split at h2
-  · cases h2
-    split
-    · exact readsLe_destroyAccount _ _
-    · exact .refl _
-  · exact readsLe_creditEther h2
 
 /-- An assumption: an authorization from `address` at nonce 0 finds no code there in `state`.
 
@@ -320,30 +236,37 @@ At `address`, the account must hold no code while its nonce is 0. -/
 theorem keptOrWipedEmpty_delegate {state state' : State.TransactionState} {refund : Nat}
     {authority : Address} {auth : Authorization}
     (h : delegate fork state authority auth = .ok (state', refund))
+    -- The nonce of the authority is not the greatest nonce of EIP-2681.
+    (guard : (state.getAccount authority).nonce ≠ State.MAX_NONCE)
     (keeps : authority = address → (state.getAccount address).nonce = 0 →
       (state.getAccount address).codeHash = State.EMPTY_CODE_HASH) :
     KeptOrWipedEmpty address state state' := by
   obtain ⟨coded, hcode, h⟩ := bind_ok_iff.mp h
   obtain ⟨bumped, hnonce, h⟩ := bind_ok_iff.mp h
   cases h
-  exact (keptOrWipedEmpty_setCode hcode keeps).trans (keptOrWipedEmpty_incrementNonce hnonce)
+  have guard' : (coded.getAccount authority).nonce ≠ State.MAX_NONCE := by
+    rw [(getAccount_setCode hcode).1]
+    exact guard
+  exact (keptOrWipedEmpty_setCode hcode keeps).trans (keptOrWipedEmpty_incrementNonce guard' hnonce)
 
-/-- An authorization keeps the storage of `address`, or wipes an empty account.
-
-The account at `address` must be as in `start`, or have a nonce, and it stays so.
-
-An authorization from `address` at nonce 0 must find no code in `start`. -/
+/-- An authorization keeps the storage of `address`, or wipes an empty account. -/
 theorem keptOrWipedEmpty_applyAuthorization {chainId : Nat} {start : State.TransactionState}
+    -- Take the delegations before and after the authorization, and the authorization.
     {done done' : Delegations Meter} {auth : Authorization}
+    -- The authorization applies, from `done` to `done'`.
     (h : applyAuthorization fork chainId done auth = .ok done')
+    -- An authorization from `address` at nonce 0 finds no code at `address` in `start`.
     (codeless : recoverAuthority auth = some address → auth.nonce = 0 →
       (start.getAccount address).codeHash = State.EMPTY_CODE_HASH)
+    -- The account at `address` is as in `start`, or has a nonce other than 0.
     (same : done.state.getAccount address = start.getAccount address ∨
       (done.state.getAccount address).nonce ≠ 0) :
+    -- The storage is kept or wiped empty, and an account empty after was empty before.
     KeptOrWipedEmpty address done.state done'.state ∧
+      -- The account at `address` stays as in `start`, or with a nonce other than 0.
       (done'.state.getAccount address = start.getAccount address ∨
         (done'.state.getAccount address).nonce ≠ 0) := by
-  rcases applyAuthorization_cases h with rfl | ⟨authority, -, hrec, ⟨-, rfl⟩ |
+  rcases applyAuthorization_cases h with rfl | ⟨authority, hscope, hrec, ⟨-, rfl⟩ |
     ⟨hacc, paid, state, refund, hpay, hdelegate, rfl⟩⟩
   · exact ⟨.refl _ _, same⟩
   · exact ⟨.of_eq rfl fun _ => rfl, same⟩
@@ -352,18 +275,24 @@ theorem keptOrWipedEmpty_applyAuthorization {chainId : Nat} {start : State.Trans
     dsimp only at hdelegate
     obtain ⟨-, hself, hother⟩ := delegate_eq_ok hdelegate
     have hn := nonce_of_authorityAccepts hacc
+    -- The nonce of the authority is that of the authorization, below the greatest nonce.
+    have guard : (done.state.getAccount authority).nonce ≠ State.MAX_NONCE := by
+      rw [hn]
+      exact UInt64.ne_of_lt (nonce_lt_of_authorizationInScope hscope)
+    have guardR : ((done.state.recordAccountRead authority).getAccount authority).nonce ≠
+        State.MAX_NONCE := by
+      rw [getAccount_recordAccountRead]
+      exact guard
     have read : KeptOrWipedEmpty address done.state (done.state.recordAccountRead authority) :=
       .of_eq (getAccount_recordAccountRead _ _ _) fun _ => rfl
     refine ⟨read.trans
-      (keptOrWipedEmpty_delegate hdelegate fun ha h0 => ?_), ?_⟩
+      (keptOrWipedEmpty_delegate hdelegate guardR fun ha h0 => ?_), ?_⟩
     · -- An authority at nonce 0 is still as in `start`, which holds no code there.
       subst ha
       rw [getAccount_recordAccountRead] at h0 ⊢
       rcases same with hs | hs
       · rw [hs]
-        refine codeless hrec (UInt64.toNat_inj.mp ?_)
-        rw [← hn, h0]
-        rfl
+        exact codeless hrec (hn.symm.trans h0)
       · exact absurd h0 hs
     · -- The authority ends with a nonce, and every other account stays.
       by_cases ha : authority = address
@@ -371,7 +300,7 @@ theorem keptOrWipedEmpty_applyAuthorization {chainId : Nat} {start : State.Trans
         right
         dsimp only
         rw [hself]
-        simp
+        exact State.nonce_add_one_ne_zero guardR
       · dsimp only
         have hacc' : state.getAccount address = done.state.getAccount address := by
           unfold State.TransactionState.getAccount
@@ -380,17 +309,21 @@ theorem keptOrWipedEmpty_applyAuthorization {chainId : Nat} {start : State.Trans
         rw [hacc']
         exact same
 
-/-- Authorizations that succeed keep the storage of `address`, or wipe an empty account.
-
-The account at `address` must be as in `start`, or have a nonce, and it stays so. -/
+/-- Authorizations that succeed keep the storage of `address`, or wipe an empty account. -/
 theorem keptOrWipedEmpty_foldlM_applyAuthorization {chainId : Nat}
     {start : State.TransactionState} :
+    -- Take the authorizations and the delegations before and after them.
     ∀ {auths : List Authorization} {first done : Delegations Meter},
+      -- An authorization from `address` at nonce 0 finds no code at `address` in `start`.
       CodelessAtZero address start auths →
+      -- The authorizations apply, from `first` to `done`.
       auths.foldlM (applyAuthorization fork chainId) first = .ok done →
+      -- The account at `address` is as in `start`, or has a nonce other than 0.
       (first.state.getAccount address = start.getAccount address ∨
         (first.state.getAccount address).nonce ≠ 0) →
+      -- The storage is kept or wiped empty, and an account empty after was empty before.
       KeptOrWipedEmpty address first.state done.state ∧
+        -- The account at `address` stays as in `start`, or with a nonce other than 0.
         (done.state.getAccount address = start.getAccount address ∨
           (done.state.getAccount address).nonce ≠ 0)
   | [], _, _, _, h, same => by
@@ -404,16 +337,19 @@ theorem keptOrWipedEmpty_foldlM_applyAuthorization {chainId : Nat}
       (fun a ha => codeless a (List.mem_cons_of_mem _ ha)) h same'
     exact ⟨k.trans k', same''⟩
 
-/-- The first frame of a message keeps the storage of `address`, or wipes an empty account.
-
-The account at `address` is as before, or has a nonce. -/
+/-- The first frame of a message keeps the storage of `address`, or wipes an empty account. -/
 theorem keptOrWipedEmpty_prepareFirstFrame {chainId : Nat} {message : Message fork}
+    -- Take the states, the authorizations, the paid first writes and the first frame.
     {state : State.TransactionState} {substate : Substate} {auths : List Authorization}
     {paid : Std.ExtTreeSet Address} {first : FirstFrame fork Meter}
+    -- The preparation of the first frame succeeds with `first`.
     (h : prepareFirstFrame (Meter := Meter) chainId message state substate auths paid =
       .ok first)
+    -- An authorization from `address` at nonce 0 finds no code at `address` in `state`.
     (codeless : CodelessAtZero address state auths) :
+    -- The storage is kept or wiped empty, and an account empty after was empty before.
     KeptOrWipedEmpty address state first.state ∧
+      -- The account at `address` is as before, or has a nonce other than 0.
       (first.state.getAccount address = state.getAccount address ∨
         (first.state.getAccount address).nonce ≠ 0) := by
   have hr := prepareFirstFrame_reads h
@@ -426,25 +362,46 @@ theorem keptOrWipedEmpty_prepareFirstFrame {chainId : Nat} {message : Message fo
     rw [hsame.getAccount_eq List.not_mem_nil]
     exact same
 
-/-- The first frame of a message keeps the sender, the value and the transfer flag of the message.
-
-A creation keeps its code address. -/
+/-- The first frame of a message keeps its sender, its value and its transfer flag. -/
 theorem transfer_prepareFirstFrame {chainId : Nat} {message : Message fork}
+    -- Take the states, the authorizations, the paid first writes and the first frame.
+    {state : State.TransactionState} {substate : Substate} {auths : List Authorization}
+    {paid : Std.ExtTreeSet Address} {first : FirstFrame fork Meter}
+    -- The preparation of the first frame succeeds with `first`.
+    (h : prepareFirstFrame (Meter := Meter) chainId message state substate auths paid =
+      .ok first) :
+    -- The first frame keeps the sender.
+    first.message.caller = message.caller ∧
+      -- The first frame keeps the value.
+      first.message.value = message.value ∧
+      -- The first frame keeps the transfer flag.
+      first.message.shouldTransferValue = message.shouldTransferValue ∧
+      -- A creation keeps its code address.
+      (message.target = none → first.message.codeAddress = message.codeAddress) := by
+  obtain ⟨⟨_, _, _, hm⟩, -, hcode⟩ := prepareFirstFrame_fields h
+  refine ⟨?_, ?_, ?_, fun hnone => by rw [(hcode hnone).1]⟩ <;> rw [hm]
+
+/-- The first frame of a message keeps every word before the transaction.
+
+Only its authorizations change accounts or codes, and such a change keeps those words. -/
+theorem getStorageOriginal_prepareFirstFrame {chainId : Nat} {message : Message fork}
     {state : State.TransactionState} {substate : Substate} {auths : List Authorization}
     {paid : Std.ExtTreeSet Address} {first : FirstFrame fork Meter}
     (h : prepareFirstFrame (Meter := Meter) chainId message state substate auths paid =
       .ok first) :
-    first.message.caller = message.caller ∧ first.message.value = message.value ∧
-      first.message.shouldTransferValue = message.shouldTransferValue ∧
-      (message.target = none → first.message.codeAddress = message.codeAddress) := by
-  cases htarget : message.target with
-  | none =>
-    obtain ⟨-, -, -, rfl⟩ := prepareFirstFrame_create_eq_ok htarget h
-    exact ⟨rfl, rfl, rfl, fun _ => rfl⟩
-  | some _ =>
-    obtain ⟨_, -, _, _, _, -, -, -, ⟨-, rfl⟩ | ⟨_, _, _, -, -, -, rfl⟩⟩ :=
-      prepareFirstFrame_call_eq_ok htarget h <;>
-    exact ⟨rfl, rfl, rfl, nofun⟩
+    first.state.getStorageOriginal = state.getStorageOriginal :=
+  rel_prepareFirstFrame (R := fun s s' => s'.getStorageOriginal = s.getStorageOriginal)
+    (fun _ => rfl) (fun hab hbc => hbc.trans hab) (fun _ _ => rfl) getStorageOriginal_modifyState
+    getStorageOriginal_setCode h
+
+/-- The purchase of gas keeps every word before the transaction. -/
+theorem getStorageOriginal_buyGas {env : BlockEnvironment fork}
+    {state bought : State.TransactionState} {sender : Address} {tx : Transaction}
+    {lifted : LiftedRules} (h : buyGas env state sender tx lifted = .ok bought) :
+    bought.getStorageOriginal = state.getStorageOriginal := by
+  unfold buyGas at h
+  obtain ⟨mid, h1, h2⟩ := bind_ok_iff.mp h
+  exact (getStorageOriginal_modifyState h2).trans (getStorageOriginal_modifyState h1)
 
 /-! ## The message and the transaction -/
 
@@ -460,35 +417,23 @@ theorem keptOrRead_processMessageCall {chainId : Nat} {message : Message fork}
     (h : processMessageCall (Meter := Meter) chainId message state substate auths paid =
       .ok output) :
     KeptOrRead address state output.state := by
-  have ofFrame : ∀ (evm : Evm fork Meter) (refund : Nat) (touched : Std.ExtTreeSet Address),
-      (CallOutput.ofFrame evm refund touched).state = evm.state := by
-    intro evm refund touched
-    unfold CallOutput.ofFrame
-    split <;> rfl
-  rw [processMessageCall_unfold] at h
-  split at h
+  rcases processMessageCall_ok_cases h with
+    ⟨_, _, _, _, hs⟩ | ⟨first, hfirst, hcase⟩
   · -- A halt before the first frame keeps the state, up to its reads.
-    split at h
-    · cases h
-    · cases h
-      exact .inl (.of_eq fun _ => rfl)
-  · rename_i first hfirst
-    have hstart : KeptOrWiped address state first.state :=
-      keptOrWiped_prepareFirstFrame hfirst
-    -- The first frame runs at the recipient, which its preparation reads.
-    have hread : first.message.currentTarget = address → address ∈ first.state.accountReads :=
-      fun hat => by
-        rw [← hat, (substate_prepareFirstFrame hfirst).2.2.2]
-        exact currentRead_prepareFirstFrame recipient hfirst
-    split at h
-    · obtain ⟨⟨evm, _⟩, hrun, h⟩ := bind_ok_iff.mp h
-      cases h
-      rw [ofFrame]
-      exact .of_keptOrWiped hstart (keptOrRead_processCreateMessage hrun hread)
-    · obtain ⟨⟨evm, _⟩, hrun, h⟩ := bind_ok_iff.mp h
-      cases h
-      rw [ofFrame]
-      exact .of_keptOrWiped hstart (keptOrRead_processMessage hrun hread)
+    rw [hs]
+    exact .inl (.of_eq fun _ => rfl)
+  have hstart : KeptOrWiped address state first.state :=
+    keptOrWiped_prepareFirstFrame hfirst
+  -- The first frame runs at the recipient, which its preparation reads.
+  have hread : first.message.currentTarget = address → address ∈ first.state.accountReads :=
+    fun hat => by
+      rw [← hat, (substate_prepareFirstFrame hfirst).2.2.2]
+      exact currentRead_prepareFirstFrame recipient hfirst
+  rcases hcase with ⟨_, evm, _, hrun, hs⟩ | ⟨_, _, evm, _, hrun, hs⟩
+  · rw [hs, state_ofFrame]
+    exact .of_keptOrWiped hstart (keptOrRead_processCreateMessage hrun hread)
+  · rw [hs, state_ofFrame]
+    exact .of_keptOrWiped hstart (keptOrRead_processMessage hrun hread)
 
 /-- A transaction keeps or wipes the storage of `address`, unless it reads the account.
 
@@ -503,19 +448,9 @@ theorem keptOrRead_runTransaction {env : BlockEnvironment fork} {block : State.B
     hsettle, hdelete⟩ := runTransaction_eq_ok h
   have hlast := (readsLe_settleGas hsettle).trans (readsLe_deleteAccounts hdelete)
   -- The message of a transaction runs at its recipient.
-  have recipient : ∀ to, ({ message with
-      reservoir := (allocateGas fork tx included.intrinsicGas).reservoir } : Message fork).target =
-        some to → to = ({ message with
-          reservoir := (allocateGas fork tx included.intrinsicGas).reservoir } :
-            Message fork).currentTarget := by
-    intro to hto
-    obtain ⟨hmt, hmc⟩ := target_transactionMessage hmessage
-    dsimp only at hto ⊢
-    rw [hmc]
-    rw [hmt] at hto
-    unfold messageTarget at htarget
-    rw [hto] at htarget
-    exact Except.ok.inj htarget
+  let msg := { message with reservoir := (allocateGas fork tx included.intrinsicGas).reservoir }
+  have recipient : ∀ t, msg.target = some t → t = msg.currentTarget :=
+    recipient_of_transactionMessage (message := message) htarget hmessage
   exact KeptOrRead.trans (.of_keptOrWiped (keptOrWiped_buyGas hbought)
     (keptOrRead_processMessageCall recipient houtput))
     (.inl ((keptOrWiped_settleGas hsettle).trans (keptOrWiped_deleteAccounts hdelete))) hlast
@@ -559,29 +494,25 @@ def CallAway (address : Address) (chainId : Nat) (message : Message fork)
   CallAll (Meter := Meter) (fun reached => reached.message.currentTarget ≠ address) chainId message
     state substate auths paid
 
-/-- The message of a transaction keeps the storage of `address`, or wipes an empty account.
-
-No frame of the message may run at `address`.
-
-A move of value from `address` must start where the account has a nonce.
-
-A creation must run the code of no account.
-
-An authorization from `address` at nonce 0 must find no code there.
-
-An account empty at the end was empty at the start.
-
-The message marks the account for deletion only if it was marked at the start. -/
+/-- The message of a transaction keeps the storage of `address`, or wipes an empty account. -/
 theorem keptOrWipedEmpty_processMessageCall_of_away {chainId : Nat} {message : Message fork}
+    -- Take the states, the authorizations, the paid first writes and the output.
     {state : State.TransactionState} {substate : Substate} {auths : List Authorization}
     {paid : Std.ExtTreeSet Address} {output : CallOutput}
+    -- The message call gives `output`.
     (h : processMessageCall (Meter := Meter) chainId message state substate auths paid =
       .ok output)
+    -- No frame of the message runs at `address`.
     (away : CallAway (Meter := Meter) address chainId message state substate auths paid)
+    -- A move of value from `address` starts where the account has a nonce other than 0.
     (funded : SenderHasNonce address message state)
+    -- A creation runs the code of no account.
     (creates : message.target = none → message.codeAddress = none)
+    -- An authorization from `address` at nonce 0 finds no code at `address` in `state`.
     (codeless : CodelessAtZero address state auths) :
+    -- The storage is kept or wiped empty, and an account empty at the end was empty at the start.
     KeptOrWipedEmpty address state output.state ∧
+      -- The message marks the account for deletion only if it was marked at the start.
       (address ∉ substate.accountsToDelete → address ∉ output.accountsToDelete) := by
   rw [processMessageCall_unfold] at h
   split at h
@@ -660,13 +591,16 @@ It runs with the gas meter `Meter`. -/
 theorem keptOrWipedEmpty_runTransaction_of_away {env : BlockEnvironment fork}
     {block : State.BlockState} {included : Included} {tx : Transaction} {out : TransactionOutput}
     (h : runTransaction Meter env block included tx = .ok out)
+    -- The nonce of the sender is not the greatest nonce of EIP-2681.
+    (guard : ((State.TransactionState.ofBlock block).getAccount included.sender).nonce ≠
+      State.MAX_NONCE)
     (away : TransactionAway Meter address env block included tx out)
     (codeless : CodelessAtZero address (.ofBlock block) tx.authorizations) :
     KeptOrWipedEmpty address (.ofBlock block) out.state := by
   obtain ⟨target, bought, message, output, settled, run⟩ := runTransaction_eq_ok h
   have far := away run
   obtain ⟨-, hbought, hmessage, houtput, -, hsettle, hdelete⟩ := run
-  obtain ⟨kb, hnonce, hcode⟩ := keptOrWipedEmpty_buyGas hbought
+  obtain ⟨kb, hnonce, hcode⟩ := keptOrWipedEmpty_buyGas guard hbought
   -- The message comes from the sender, which has a nonce once it pays for gas.
   have hfunded : SenderHasNonce address
       { message with reservoir := (allocateGas fork tx included.intrinsicGas).reservoir }
@@ -685,30 +619,30 @@ theorem keptOrWipedEmpty_runTransaction_of_away {env : BlockEnvironment fork}
   exact kb.trans (km.trans ((keptOrWipedEmpty_settleGas hsettle).trans
     (keptOrWipedEmpty_deleteAccounts hdelete hmarks)))
 
-/-- A transaction keeps the storage of `address`, or wipes it from an account empty at its start.
-
-No frame of its message may run at `address`.
-
-An authorization from `address` at nonce 0 must find no code there.
-
-An account empty at the end was empty at the start.
-
-It runs with the gas meter of its fork. -/
+/-- A transaction keeps the storage of `address`, or wipes it from an account empty at its start. -/
 theorem keptOrWipedEmpty_processTransaction_of_away {env : BlockEnvironment fork}
     {block : State.BlockState} {included : Included} {tx : Transaction} {out : TransactionOutput}
+    -- The transaction runs to the output `out`.
     (h : processTransaction env block included tx = .ok out)
+    -- The nonce of the sender is not the greatest nonce of EIP-2681.
+    (guard : ((State.TransactionState.ofBlock block).getAccount included.sender).nonce ≠
+      State.MAX_NONCE)
+    -- Before Glamsterdam, with the plain gas meter, no frame of its message runs at `address`.
     (away : fork < .glamsterdam → TransactionAway Nat address env block included tx out)
+    -- From Glamsterdam, with the state gas meter, no frame of its message is at `address`.
     (awayState : .glamsterdam ≤ fork →
       TransactionAway StateGasMeter address env block included tx out)
+    -- An authorization from `address` at nonce 0 finds no code at `address` in the block state.
     (codeless : CodelessAtZero address (.ofBlock block) tx.authorizations) :
+    -- The storage is kept or wiped empty, and an account empty at the end was empty at the start.
     KeptOrWipedEmpty address (.ofBlock block) out.state := by
   by_cases hhegota : .hegota ≤ fork
   · rw [processTransaction_of_hegota_le hhegota] at h
     cases h
   by_cases hglam : .glamsterdam ≤ fork
   · rw [processTransaction_of_glamsterdam hglam (Nat.lt_of_not_le hhegota)] at h
-    exact keptOrWipedEmpty_runTransaction_of_away h (awayState hglam) codeless
+    exact keptOrWipedEmpty_runTransaction_of_away h guard (awayState hglam) codeless
   · rw [processTransaction_of_lt_glamsterdam (Nat.lt_of_not_le hglam)] at h
-    exact keptOrWipedEmpty_runTransaction_of_away h (away (Nat.lt_of_not_le hglam)) codeless
+    exact keptOrWipedEmpty_runTransaction_of_away h guard (away (Nat.lt_of_not_le hglam)) codeless
 
 end EthLib.Execution.Transactions

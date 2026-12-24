@@ -183,7 +183,6 @@ def dividePolynomialcoeff (a b : PolynomialCoeff) :
     let (_, o) := (Array.finRange steps).foldl
       (init := (a.toVector, (Array.empty : PolynomialCoeff)))
       fun (r, o) t =>
-        have ht : t.val < a.size + 1 - b.size := by have := t.isLt; omega
         -- Step `t` reads coefficient `m = |a| - 1 - t` of the remainder, and `d = m - (|b| - 1)`.
         let apos := a.size - 1 - t.val
         let diff := apos - bpos
@@ -241,12 +240,21 @@ def evaluatePolynomialcoeff
   -- From `y = 0`, `y := y z + c_k` for `k` from the last index down to 0.
   polynomialCoeff.foldr (init := Fr.zero) fun c y => y * z + c
 
-/-- Convert evaluation form to coefficient form via inverse FFT. -/
-def polynomialEvalToCoeff (polynomial : Polynomial) : PolynomialCoeff :=
+/-- Convert evaluation form to coefficient form via inverse FFT.
+
+The polynomial has 4096 values. -/
+def polynomialEvalToCoeff (polynomial : Polynomial)
+    (hsize : polynomial.size = FIELD_ELEMENTS_PER_BLOB) : PolynomialCoeff :=
   -- The 4096-th roots of unity, in their natural order.
   let roots := computeRootsOfUnity FIELD_ELEMENTS_PER_BLOB
   -- The values go from bit-reversed to natural order, then the inverse FFT gives the coefficients.
-  fftField (bitReversalPermutation polynomial) roots (inv := true)
+  fftField (bitReversalPermutation polynomial (by rw [hsize]; decide)) roots (inv := true)
+
+/-- The coefficient form has as many coefficients as the polynomial has values. -/
+@[simp] theorem size_polynomialEvalToCoeff (polynomial : Polynomial)
+    (hsize : polynomial.size = FIELD_ELEMENTS_PER_BLOB) :
+    (polynomialEvalToCoeff polynomial hsize).size = polynomial.size := by
+  simp [polynomialEvalToCoeff, bitReversalPermutation]
 
 
 /-! ## Blob <-> Polynomial -/
@@ -260,12 +268,16 @@ def blobToPolynomial (blob : Blob) : Except KzgError Polynomial :=
 
 /-! ## Evaluating a polynomial in evaluation form -/
 
-/-- The bit-reversed `size`-th roots of unity. Recomputed on every call. -/
-def rootsOfUnityBrp (size : Nat) : Array Fr :=
-  bitReversalPermutation (computeRootsOfUnity size)
+/-- The bit-reversed `size`-th roots of unity. Recomputed on every call.
 
-@[simp] theorem size_rootsOfUnityBrp (size : Nat) :
-    (rootsOfUnityBrp size).size = size := by
+The size is zero or a power of two, as the permutation needs.
+
+When the proof is left out, `decide` supplies it, which works for a literal size. -/
+def rootsOfUnityBrp (size : Nat) (hsize : IsBitReversalSize size := by decide) : Array Fr :=
+  bitReversalPermutation (computeRootsOfUnity size) (by rwa [size_computeRootsOfUnity])
+
+@[simp] theorem size_rootsOfUnityBrp (size : Nat) {hsize : IsBitReversalSize size} :
+    (rootsOfUnityBrp size hsize).size = size := by
   simp [rootsOfUnityBrp, bitReversalPermutation]
 
 /-- Evaluation of an evaluation-form polynomial, over an explicit domain.

@@ -151,7 +151,7 @@ theorem pinJointWithin_of_run {anchor : Store preset fork} {g : ForkedBeaconStat
   have toFinA : Nonempty (Run config checks ⟨.pq, anchorState⟩ ⟨.pq, fin⟩) := by
     by_cases later : getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch
     · exact forward.reachable.nonempty_run_of_blockState forward.blockStatesFromParents
-        (fun next member => by simp [Config.nextFork] at member) (finHeld later)
+        (fun next member => by simp [Config.nextConsensusFork] at member) (finHeld later)
     · rw [finAnchor (UInt64.not_lt.mp later)]
       exact ⟨.nil⟩
   obtain ⟨anchorToFin⟩ := toFinA

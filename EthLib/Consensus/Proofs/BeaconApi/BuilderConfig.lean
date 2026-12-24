@@ -6,15 +6,15 @@ public import EthLib.Consensus.Proofs.Containers.BuilderApi
 public import EthLib.Serialization.Proofs.Ssz.Typed.Text
 
 /-!
-# Proofs: a builder configuration reads back from its JSON
+# Proofs: builder entries, configurations and preferences entries read back from JSON
 
-A builder entry and a builder configuration decode back from their untyped values.
+Builder entries, configurations and preferences entries decode back from untyped values.
 
 The JSON writer never fails on them, and the reader gives back what it wrote.
 
 Their URL is text, so SSZ bytes that are not UTF-8 fit their declaration and are refused.
 
-So the two types are not lawful, and these theorems stand in for the general ones.
+So the three types are not lawful, and these theorems stand in for the general ones.
 -/
 
 @[expose] public section
@@ -22,13 +22,6 @@ So the two types are not lawful, and these theorems stand in for the general one
 namespace EthLib.Consensus.BeaconApi
 
 open Lean Base Cryptography.Bls Serialization.Ssz SszType
-
-/-- A head that reads back, before fields that read back, reads back with them. -/
-private theorem ofValues_pair {α β : Type} [SszType α] [SszFields β] (a : α) (b : β)
-    (head : ofValue (toValue a) = .ok a)
-    (tail : SszFields.ofValues (SszFields.toValues b) = .ok b) :
-    SszFields.ofValues (SszFields.toValues (a, b)) = .ok (a, b) := by
-  simp [SszFields.toValues, SszFields.ofValues, head, tail, bind, Except.bind, pure, Except.pure]
 
 /-- The SSZ type of a builder entry is well formed. -/
 theorem BuilderEntry.wellFormed : (desc BuilderEntry).wellFormed = .ok () := by
@@ -65,7 +58,7 @@ theorem BuilderEntry.ofValue_toValue (entry : BuilderEntry) :
       (entry.url, entry.auth, entry.builderPubkeys, entry.maxExecutionPayment, entry.minBid,
         entry.builderBoostFactor)) = .ok (entry.url, entry.auth, entry.builderPubkeys,
         entry.maxExecutionPayment, entry.minBid, entry.builderBoostFactor) := by
-    exact ofValues_pair _ _ (SszString.ofValue_toValue _) rest
+    exact SszFields.ofValues_toValues_prod (SszString.ofValue_toValue _) rest
   change (fun (url, auth, builderPubkeys, maxExecutionPayment, minBid, builderBoostFactor) =>
     (⟨url, auth, builderPubkeys, maxExecutionPayment, minBid, builderBoostFactor⟩ :
       BuilderEntry)) <$> SszFields.ofValues (SszFields.toValues (entry.url, entry.auth,
@@ -114,10 +107,11 @@ theorem BuilderConfig.ofValue_toValue (config : BuilderConfig) :
     rw [items]
     simp [bind, Except.bind, config.builders.bound]
     rfl
-  have tail := ofValues_pair (α := UInt64) config.builderBoostFactor config.builders
-    (LawfulSszType.ofValue_toValue _) (by simpa [SszFields.toValues, SszFields.ofValues] using list)
-  have whole := ofValues_pair (α := Gwei) config.minBid (config.builderBoostFactor, config.builders)
-    (LawfulSszType.ofValue_toValue _) tail
+  have tail := SszFields.ofValues_toValues_prod (α := UInt64) (a := config.builderBoostFactor)
+    (b := config.builders) (LawfulSszType.ofValue_toValue _)
+    (by simpa [SszFields.toValues, SszFields.ofValues] using list)
+  have whole := SszFields.ofValues_toValues_prod (α := Gwei) (a := config.minBid)
+    (b := (config.builderBoostFactor, config.builders)) (LawfulSszType.ofValue_toValue _) tail
   change (fun (minBid, builderBoostFactor, builders) =>
     (⟨minBid, builderBoostFactor, builders⟩ : BuilderConfig)) <$>
       SszFields.ofValues (SszFields.toValues (config.minBid, config.builderBoostFactor,
@@ -151,5 +145,58 @@ theorem BuilderConfig.ofApiJson_toApiJson {config : BuilderConfig} {document : J
     (BuilderConfig.fits config) wrote
   simp only [ofApiJson, back]
   exact BuilderConfig.ofValue_toValue config
+
+/-- The SSZ type of a builder preferences entry is well formed. -/
+theorem BuilderPreferencesEntry.wellFormed :
+    (desc BuilderPreferencesEntry).wellFormed = .ok () := by
+  have names : ["proposer_pubkey", "url", "auth", "max_execution_payment"].Nodup := by decide
+  have tail := LawfulSszFields.allWellFormed (β := SignedBuilderRequestAuth × Gwei)
+  have key : (desc BLSPubkey).wellFormed = .ok () := LawfulSszType.wellFormed
+  simp [desc, SszFields.descs, Desc.wellFormed, MAX_BUILDER_URL_SIZE, names,
+    Desc.allWellFormed, bind, Except.bind] at tail key ⊢
+  exact tail
+
+/-- A builder preferences entry stands for a value that its SSZ type admits. -/
+theorem BuilderPreferencesEntry.fits (entry : BuilderPreferencesEntry) :
+    Fits (desc BuilderPreferencesEntry) (toValue entry) := by
+  obtain ⟨count, each⟩ := LawfulSszFields.fits (β := SignedBuilderRequestAuth × Gwei)
+    (entry.auth, entry.maxExecutionPayment)
+  refine .container (by simp [desc, toValue, SszFields.descs, SszFields.toValues]) ?_
+  intro pair mem
+  change pair ∈ (_ :: _ :: _).zip (_ :: _ :: _) at mem
+  rcases List.mem_cons.mp mem with rfl | mem
+  · exact LawfulSszType.fits entry.proposerPubkey
+  rcases List.mem_cons.mp mem with rfl | mem
+  · exact SszString.fits entry.url
+  · exact each pair mem
+
+/-- Decoding the untyped value of a builder preferences entry gives back the entry. -/
+theorem BuilderPreferencesEntry.ofValue_toValue (entry : BuilderPreferencesEntry) :
+    ofValue (toValue entry) = .ok entry := by
+  have rest := LawfulSszFields.ofValues_toValues (β := SignedBuilderRequestAuth × Gwei)
+    (entry.auth, entry.maxExecutionPayment)
+  have withUrl := SszFields.ofValues_toValues_prod (SszString.ofValue_toValue entry.url) rest
+  have whole := SszFields.ofValues_toValues_prod
+    (LawfulSszType.ofValue_toValue entry.proposerPubkey) withUrl
+  change (fun (proposerPubkey, url, auth, maxExecutionPayment) =>
+    (⟨proposerPubkey, url, auth, maxExecutionPayment⟩ : BuilderPreferencesEntry)) <$>
+      SszFields.ofValues (SszFields.toValues (entry.proposerPubkey, entry.url, entry.auth,
+        entry.maxExecutionPayment)) = _
+  rw [whole]
+  rfl
+
+/-- The JSON writer never fails on a builder preferences entry. -/
+theorem BuilderPreferencesEntry.toApiJson_total (entry : BuilderPreferencesEntry) :
+    ∃ document, toApiJson entry = .ok document :=
+  jsonOf_ok BuilderPreferencesEntry.wellFormed (BuilderPreferencesEntry.fits entry) _
+
+/-- The reader gives back every builder preferences entry that the writer writes. -/
+theorem BuilderPreferencesEntry.ofApiJson_toApiJson {entry : BuilderPreferencesEntry}
+    {document : Json} (wrote : toApiJson entry = .ok document) :
+    ofApiJson BuilderPreferencesEntry document = .ok entry := by
+  have back := valueOf_jsonOf _ BuilderPreferencesEntry.wellFormed _ _ document
+    (BuilderPreferencesEntry.fits entry) wrote
+  simp only [ofApiJson, back]
+  exact BuilderPreferencesEntry.ofValue_toValue entry
 
 end EthLib.Consensus.BeaconApi

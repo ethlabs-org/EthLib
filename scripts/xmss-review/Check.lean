@@ -12,7 +12,7 @@ def check (dir label : String) (fork : Fork) (expected : Bool) : IO Unit := do
   let i ← fromE (SszType.deserialize (IndexedAttestation Preset.minimal fork) bytes)
   let encoded ← fromE (SszType.serialize i)
   let root ← fromE (SszType.hashTreeRoot i)
-  unless encoded == bytes && packBytes root == (← IO.FS.readBinFile (base ++ ".root")) do
+  unless encoded == bytes && bytesOfVector root == (← IO.FS.readBinFile (base ++ ".root")) do
     throw (IO.userError s!"{label}: SSZ mismatch")
   let valid ← fromE (isValidIndexedAttestation Config.minimal SignatureChecks.bls s i)
   unless valid == expected do throw (IO.userError s!"{label}: expected {expected}, got {valid}")

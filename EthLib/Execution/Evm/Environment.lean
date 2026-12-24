@@ -34,7 +34,7 @@ The EIPs that add a field:
 [eip4399]: https://eips.ethereum.org/EIPS/eip-4399#specification
 [eip4788]: https://eips.ethereum.org/EIPS/eip-4788#specification
 [eip4844]: https://eips.ethereum.org/EIPS/eip-4844#parameters
-[eip7843]: https://eips.ethereum.org/EIPS/eip-7843#specification
+[eip7843]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7843.md#specification
 [eip7892]: https://eips.ethereum.org/EIPS/eip-7892#execution-layer-configuration
 -/
 
@@ -46,7 +46,13 @@ open EthLib.Base (Address BlobSchedule Bytes32 Fork Hash32 Since U256)
 
 /-- The block that runs the code, at fork `fork`. -/
 structure BlockEnvironment (fork : Fork) where
-  /-- The identifier of the chain, a 64-bit number. -/
+  /-- The identifier of the chain, held in 64 bits.
+
+  The width is EthLib's bound: no EIP fixes one, and a chain ID of 2^64 or more is invalid.
+
+  [EIP-1344, §Specification][eip1344] makes the chain ID a 256-bit value.
+
+  [eip1344]: https://eips.ethereum.org/EIPS/eip-1344#specification -/
   chainId : UInt64
   /-- The address that receives the fees of the block. -/
   coinbase : Address
@@ -74,7 +80,7 @@ structure BlockEnvironment (fork : Fork) where
   slotNumber : Since .glamsterdam fork UInt64
   /-- The blob schedule of the block, from Dencun.
 
-  A chain can set its own, and by default it is the schedule of the fork. -/
+  A chain can set its own, and by default it is the blob schedule of the fork. -/
   blobSchedule : Since .dencun fork BlobSchedule := Fees.BlobBaseFee.blobSchedule fork
   /-- The base fee per blob gas that a simulation sets, if any.
 
@@ -90,7 +96,7 @@ def BlockEnvironment.blobBaseFee {fork : Fork} (env : BlockEnvironment fork)
   --
   -- Else the base fee per blob gas of EIP-4844, with the update fraction of the blob schedule.
   --
-  -- EIP-7892 makes that schedule part of the chain configuration.
+  -- EIP-7892 makes that blob schedule part of the chain configuration.
   env.blobGasPrice.getD
     (Fees.BlobBaseFee.getBaseFeePerBlobGas (env.blobSchedule h) (env.excessBlobGas h).toNat)
 

@@ -65,6 +65,8 @@ eth_access_lists_answer(
   lean_object* expected
 );
 
+extern lean_object* eth_verify_cells(lean_object* args);
+
 extern lean_object*
 eth_check_partial_receipts(
   lean_object* gas_limits,
@@ -73,21 +75,6 @@ eth_check_partial_receipts(
 );
 
 /* ---- Wrappers --------------------------------------------------------- */
-
-/* Copy the Python `bytes` object `obj` into a Lean `ByteArray`, or set a TypeError naming it. */
-static int
-parse_bytes(
-  PyObject* obj,
-  const char* name,
-  lean_object** out
-) {
-  if (!PyBytes_Check(obj)) {
-    PyErr_Format(PyExc_TypeError, "%s must be bytes", name);
-    return 1;
-  }
-  *out = mk_bytearray((const uint8_t*) PyBytes_AS_STRING(obj), (size_t) PyBytes_GET_SIZE(obj));
-  return 0;
-}
 
 PyObject*
 py_eth_message_decode(
@@ -260,4 +247,12 @@ py_eth_session(
   PyObject* args
 ) {
   return call_pyvalue_export(eth_session, args, 5, ETH_WIRE_ERROR);
+}
+
+PyObject*
+py_eth_verify_cells(
+  PyObject* self,
+  PyObject* args
+) {
+  return call_pyvalue_export(eth_verify_cells, args, 3, ETH_WIRE_ERROR);
 }

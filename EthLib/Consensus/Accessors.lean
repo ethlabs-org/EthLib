@@ -108,6 +108,8 @@ inductive AccessorError where
 
   That is spec 0272625d3, pq/beacon-chain.md:1252. -/
   | emptyCore
+  /-- From Altair: a participation flag index of 8 or more, which no bit of a byte can hold. -/
+  | flagIndexOutOfRange (flagIndex : UInt64)
   deriving DecidableEq, Repr
 
 /-- Whether a validator is active in an epoch: from its activation epoch, before its exit epoch. -/
@@ -501,7 +503,9 @@ def beaconCommitteeOf (preset : Preset) (slot : Slot) (index : CommitteeIndex) (
 
 /-- The active validators of an epoch, and their shuffle for the beacon committees.
 
-It fails as the shuffle does, for more than `2^40` active validators.
+It fails as the shuffle does, above 256 rounds, or above `2^40` active validators with a round.
+
+Above 256 rounds it fails even with no active validator, where the rule shuffles nothing.
 
 It also fails at an active position or an active count of `2^64` or more. -/
 def attesterShuffle (state : BeaconState preset fork) (epoch : Epoch) :
@@ -517,14 +521,24 @@ def attesterShuffle (state : BeaconState preset fork) (epoch : Epoch) :
 
 The committees of an epoch are numbered across its slots, in the order of the slots.
 
-It fails as the shuffle does, for more than `2^40` active validators. -/
+It shuffles only for a nonempty committee, so an empty one never fails as the shuffle does. -/
 def getBeaconCommittee (state : BeaconState preset fork) (slot : Slot) (index : CommitteeIndex) :
     Except AccessorError (Array ValidatorIndex) := do
-  -- The shuffle of the epoch of the slot, then the committee cut from it.
+  -- The epoch of the slot, and the count of committees in each of its slots.
   let epoch := computeEpochAtSlot preset slot
-  let (active, shuffled) ← attesterShuffle state epoch
-  beaconCommitteeOf preset slot index (← getCommitteeCountPerSlotChecked state epoch) active
-    shuffled
+  let active ← getActiveValidatorIndicesChecked state epoch
+  let perSlot := committeeCountOf preset (← liftArith (ofNatChecked active.length))
+  -- The seed of the epoch for attesters.
+  let seed ← getSeed state epoch DOMAIN_BEACON_ATTESTER
+  -- Let `s` be the slot, `i` the index and `c` the count of committees per slot.
+  --
+  -- With `P = SLOTS_PER_EPOCH`, it is committee `(s mod P) * c + i` of the `c * P` of the epoch.
+  --
+  -- Both are checked before the committee, so an overflow comes before any error of the shuffle.
+  let position ← liftArith do
+    addChecked (← mulChecked (slot % preset.SLOTS_PER_EPOCH) perSlot) index
+  let count ← liftArith (mulChecked perSlot preset.SLOTS_PER_EPOCH)
+  (computeCommittee preset active.toArray seed position count).mapError .shuffle
 
 /-- The members of the beacon committees of a slot, committee after committee.
 
@@ -618,29 +632,32 @@ def drawAccepts (preset : Preset) (fork : Base.Fork) (random : Bytes32) (i : Nat
 /-- Whether the draw for candidate number `i` accepts a candidate of an effective balance.
 
 It reads the hash of the block of the draw. -/
-def proposerDraw (preset : Preset) (fork : Base.Fork) (seed : Bytes32) (i : Nat)
+def proposerDrawAccepts (preset : Preset) (fork : Base.Fork) (seed : Bytes32) (i : Nat)
     (effectiveBalance : Gwei) : Except AccessorError Bool :=
   -- Draw `i` reads the hash of its block of draws.
   drawAccepts preset fork (drawHash fork seed i) i effectiveBalance
 
-/-- The search for a proposer, from candidate number `i` on.
+/-- The first candidate accepted from draw `i` on.
 
-Candidate `i` is the index at position `order (i mod n)`, among `n` indices.
+The search fails when it reaches a position outside the candidates.
 
-The counter is a 64-bit integer, so the search fails when it would reach `2^64`.
-
-No bound below that is proved, since each draw depends on a hash.
-
-The default index is never read when each position of the order is in range. -/
+It also fails when the counter would reach `2^64`, since the counter is a 64-bit integer. -/
 def proposerSearch (preset : Preset) (fork : Base.Fork) (validators : Array Validator)
     (indices : Array ValidatorIndex) (order : Nat → Nat) (seed : Bytes32) (i : Nat) :
     Except AccessorError ValidatorIndex := do
-  -- Candidate `i` is the index at the shuffled position of `i mod n`, among `n` indices.
-  let candidate := indices.getD (order (i % indices.size)) 0
+  -- Candidate `i` is the index at position `order (i mod n)`, among `n` indices.
+  let position := order (i % indices.size)
+  -- On a failed read, the count is at most the position, so it fits whenever the position fits.
+  let some candidate := indices[position]? |
+    throw (if position < 2 ^ 64 then
+      .shuffle (.indexOutOfRange position.toUInt64 indices.size.toUInt64)
+    else .arith .overflow)
   let some validator := validators[candidate.toNat]? | throw (.indexOutOfRange candidate)
   -- It is the proposer if draw `i` accepts its effective balance.
-  if ← proposerDraw preset fork seed i validator.effectiveBalance then return candidate
-  -- Else the search moves to candidate `i + 1`.
+  if ← proposerDrawAccepts preset fork seed i validator.effectiveBalance then return candidate
+  -- A rejected draw advances the counter unless it would reach `2^64`.
+  --
+  -- No smaller bound on the number of draws is proved, since each draw depends on a hash.
   if next : i + 1 < 2 ^ 64 then proposerSearch preset fork validators indices order seed (i + 1)
   else throw (.arith .overflow)
 termination_by 2 ^ 64 - i
@@ -651,13 +668,18 @@ The draw walks the indices in shuffled order, and each candidate passes a weight
 
 It shuffles only the positions that it reads, so no candidate costs more for more indices.
 
-It fails as the shuffle does, for more than `2^40` indices. -/
+It fails as the shuffle does, above 256 rounds, or above `2^40` indices with a round. -/
 def computeProposerIndex (state : BeaconState preset fork) (indices : Array ValidatorIndex)
     (seed : Bytes32) : Except AccessorError ValidatorIndex := do
-  -- There is at least one candidate, and the count is below `2^64` and at most `2^40`.
+  -- There is at least one candidate, and the count is below `2^64`.
   if indices.size = 0 then throw .noCandidates
   unless indices.size < 2 ^ 64 do throw (.arith .overflow)
-  if 2 ^ 40 < indices.size then throw (.shuffle (.countTooLarge indices.size.toUInt64))
+  -- The count is at most `2^40` when a round runs, so that each bucket number fits in 4 bytes.
+  if preset.SHUFFLE_ROUND_COUNT ≠ 0 ∧ 2 ^ 40 < indices.size then
+    throw (.shuffle (.countTooLarge indices.size.toUInt64))
+  -- At most 256 rounds, so that each round number fits in one byte.
+  if 256 < preset.SHUFFLE_ROUND_COUNT.toNat then
+    throw (.shuffle (.roundCountTooLarge preset.SHUFFLE_ROUND_COUNT))
   -- The pivots depend only on the preset, the seed and the count, so the candidates share them.
   let pivots := Shuffle.pivots preset.SHUFFLE_ROUND_COUNT.toNat seed indices.size
   proposerSearch preset fork state.validators.data indices
@@ -720,18 +742,18 @@ def getCommitteeIndices {n : Nat} (bits : Bitvector n) : List CommitteeIndex :=
 
 /-- The members of a committee whose bit is set, with the committee's bits from an offset.
 
-Each member needs a bit, so the bits must reach past the offset by the size of the committee.
-
-The default bit is never read, since each position is then below the number of bits. -/
+It fails exactly when the committee is nonempty and the bits stop before its last member. -/
 def committeeAttesters (bits : Array Bool) (offset : Nat) (committee : Array ValidatorIndex) :
     Except AccessorError (List ValidatorIndex) :=
-  -- A nonempty committee needs bits up to `o + m`, for the offset `o` and `m` members.
-  if 0 < committee.size ∧ bits.size < offset + committee.size then
+  -- A nonempty committee of `m` members needs `m` bits from offset `o`.
+  if short : 0 < committee.size ∧ bits.size < offset + committee.size then
     .error (.bitOutOfRange (max offset bits.size))
   else
-    -- Member `j` attests when bit `o + j` is set.
-    .ok (committee.toList.zipIdx.filterMap fun (member, position) =>
-      if bits.getD (offset + position) false then some member else none)
+    .ok (committee.toList.zipIdx.attach.filterMap fun ⟨(member, seat), inside⟩ =>
+      -- Each seat `j < m` gives `o + j < o + m`, and the bits reach the end of the committee.
+      have below : seat < committee.size := by simpa using (List.mem_zipIdx' inside).1
+      -- Member `j` attests when bit `o + j` is set.
+      if bits[offset + seat]'(by omega) then some member else none)
 
 /-- From Electra: the attesters of each committee in a list, whose bits follow one another.
 
@@ -749,6 +771,21 @@ def committeesAttestersOf (preset : Preset) (slot : Slot) (bits : Array Bool) (p
     -- The offset then grows by the size of the committee.
     return here ++ (← committeesAttestersOf preset slot bits perSlot active shuffled rest
       (offset + committee.size))
+
+/-- From Electra: the attesters of each committee in a list, each committee read alone.
+
+The bits of the committees follow one another.
+
+A committee with no member reads no shuffle. -/
+def committeesAttesters (state : BeaconState preset fork) (slot : Slot) (bits : Array Bool) :
+    List CommitteeIndex → Nat → Except AccessorError (List ValidatorIndex)
+  | [], _ => .ok []
+  | index :: rest, offset => do
+    -- The attesters of each committee, its bits from the offset.
+    let committee ← getBeaconCommittee state slot index
+    let here ← committeeAttesters bits offset committee
+    -- The offset then grows by the size of the committee.
+    return here ++ (← committeesAttesters state slot bits rest (offset + committee.size))
 
 /-- The validators that an attestation shows as signers, cut from a given shuffle, as a set.
 
@@ -774,7 +811,11 @@ def attestingIndicesOf (attestation : Attestation preset fork) (perSlot : UInt64
 
 From Electra, the bits run over each committee of the committee bits, as [EIP-7549] specifies.
 
-The committees share one shuffle of the epoch of the slot, computed once.
+Those committees share one shuffle of the epoch of the slot, computed once.
+
+Without that shuffle, each committee is read alone.
+
+Before Electra, its one committee is read alone.
 
 From Electra, an attestation that names no committee computes no shuffle.
 
@@ -785,28 +826,39 @@ def getAttestingIndices (state : BeaconState preset fork) (attestation : Attesta
   -- The rule reads no committee for an empty list, so it reads no shuffle either.
   if ∃ electra : .pectra ≤ fork, getCommitteeIndices (attestation.committeeBits electra) = [] then
     .ok []
-  else do
+  else if electra : .pectra ≤ fork then
     let epoch := computeEpochAtSlot preset attestation.data.slot
-    -- Each committee alone reads the shuffle before its cut, so reading it first changes no error.
-    let (active, shuffled) ← attesterShuffle state epoch
-    attestingIndicesOf attestation (← getCommitteeCountPerSlotChecked state epoch) active
-      shuffled
+    match attesterShuffle state epoch with
+    -- The committees share the shuffle of the epoch when it has a value.
+    | .ok (active, shuffled) =>
+      attestingIndicesOf attestation (getCommitteeCountPerSlot state epoch) active shuffled
+    -- Without it each committee is read alone, since an empty one reads no shuffle.
+    | .error _ => do
+      let committees := getCommitteeIndices (attestation.committeeBits electra)
+      return sortedSet (← committeesAttesters state attestation.data.slot
+        attestation.aggregationBits.bits committees 0)
+  else do
+    -- Before Electra, the attesters of the committee of its index, as a set.
+    let committee ← getBeaconCommittee state attestation.data.slot attestation.data.index
+    return sortedSet (← committeeAttesters attestation.aggregationBits.bits 0 committee)
 
 /-- An attestation with the given indices of its signers in place of its bits.
 
 The indices keep their given order.
 
-A list of indices past its limit is an error, at every fork. -/
+A list of indices past its limit is an error. -/
 def indexedAttestationOf (attestation : Attestation preset fork) (indices : List ValidatorIndex) :
     Except AccessorError (IndexedAttestation preset fork) := do
   -- The indices, the data and the signature, with the indices within the limit.
   if fits : indices.length ≤ maxAttesters preset fork then
-    return ⟨⟨indices.toArray, by simpa using fits⟩, attestation.data, attestation.signature⟩
+    return { attestingIndices := .ofSszList ⟨indices.toArray, by simpa using fits⟩
+             data := attestation.data
+             signature := attestation.signature }
   else throw (.tooManyAttesters indices.length (maxAttesters preset fork))
 
 /-- An attestation with the sorted indices of its signers in place of its bits.
 
-The list of indices has a limit at every fork. -/
+The list of indices has a limit, which a list of signers of one slot stays within. -/
 def getIndexedAttestation (state : BeaconState preset fork)
     (attestation : Attestation preset fork) :
     Except AccessorError (IndexedAttestation preset fork) := do

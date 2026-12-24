@@ -92,7 +92,7 @@ theorem not_mem_orbit_of_mem_core {attestingSet : AttestingSet preset}
 /-- No fork follows PQ, so no upgrade is due at a PQ state. -/
 theorem upgradeDue_pq (state : BeaconState preset .pq) :
     upgradeDue config ⟨.pq, state⟩ = false := by
-  simp [upgradeDue, Config.nextFork]
+  simp [upgradeDue, Config.nextConsensusFork]
 
 /-- The honest vote data of two slots of the epoch before a state differ but have one root. -/
 def VoteDataCollide (payloadVote : Slot → UInt64) (state : BeaconState preset .pq) : Prop :=
@@ -127,7 +127,7 @@ structure PqProposalConditions (config : Config) (honest : Finset ValidatorIndex
       preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64 ∧
     (∃ (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32)
       (leafIndex : UInt64),
-      packBytes (getValidatorXmssPubkey state (by decide) proposer) =
+      bytesOfVector (getValidatorXmssPubkey state (by decide) proposer) =
           Cryptography.Xmss.SingleTree.encodePublicKey
             (Cryptography.Xmss.SingleTree.publicKey privkey leaves) ∧
       ∀ block : BeaconBlock preset .pq, HonestBlock config state (key proposer) block →
@@ -382,12 +382,12 @@ theorem justificationTargetIndices_ok_of_advance {z after : ForkedBeaconState pr
     (late : GENESIS_EPOCH + 1 < getCurrentEpoch z.state) :
     ∃ indices, justificationTargetIndices z.state (getCurrentEpoch z.state) = .ok indices := by
   obtain ⟨cached, justified, computed, epoch, -, -, targets, -⟩ :=
-    advanceSlotAcross_justification altair advanced last
+    advanceSlotAcross_justification advanced last
   rcases processJustificationAndFinalization_reads computed with ⟨early, -⟩ |
     ⟨-, -, current, -, -, -, -, currentOk, -⟩
   · rw [epoch] at early
     exact absurd late (UInt64.not_lt.mpr early)
-  · exact ⟨current, by rw [← targets, ← epoch]; exact currentOk⟩
+  · exact ⟨current, by rw [← targets altair, ← epoch]; exact currentOk⟩
 
 /-- From the counted honest core, the core's timely-target stake meets the test. -/
 theorem coreTargetQuorum_of_counted {z : ForkedBeaconState preset} {counted : Finset ValidatorIndex}

@@ -25,13 +25,13 @@ FIPS 202 §3.1.2 views the 1600-bit state as a 5 x 5 array of lanes, each of `w 
 Lane `(x, y)` has the index `x + 5 * y`, so the 25 lanes run row by row.
 -/
 
-/-- Lanes in the state: 1600 bits of 64-bit lanes. -/
+/-- Lanes in the state: the 5-by-5 lanes `(x, y)` of FIPS 202 §3.1.2, each `w = 64` bits wide. -/
 def LANES : Nat := 25
 
-/-- The parameter `l` of FIPS 202 §3.1, with lane width `w = 2^l = 64`. -/
+/-- The parameter `l` of FIPS 202 §3.1, Table 1, with lane width `w = 2^l = 64`. -/
 def L : Nat := 6
 
-/-- The lane width `w = 2^l` of FIPS 202 §3.1, in bits. -/
+/-- The lane width `w = 2^l` of FIPS 202 §3.1, Table 1, in bits. -/
 def W : Nat := 2 ^ L
 
 /-- Rounds in Keccak-f[1600]: 24 rounds over a 1600-bit state.
@@ -427,20 +427,28 @@ The padding and the absorbing below take the rate `r` in bytes. -/
 
 /-- The rate of Keccak-256 in bytes: `r = 1600 - c = 1088` bits, with capacity `c = 512` bits.
 
+The rate `1600 - c` is that of Keccak[c] in FIPS 202 §5.2.
+
 Each permutation absorbs this many message bytes.
 
 The Keccak reference, version 3.0, calls Keccak-256 Keccak[r = 1088, c = 512]. -/
 def RATE_256 : Nat := 136
 
-/-- The digest length of Keccak-256 in bytes: `d = 256` bits. -/
+/-- The digest length of Keccak-256 in bytes: `d = 256` bits.
+
+FIPS 202 §5.2 defines Keccak[512](N, d); Keccak-256 takes `d = 256`. -/
 def DIGEST_LEN_256 : Nat := 32
 
 /-- The rate of Keccak-512 in bytes: `r = 1600 - c = 576` bits, with capacity `c = 1024` bits.
 
+The rate `1600 - c` is that of Keccak[c] in FIPS 202 §5.2.
+
 The Keccak reference, version 3.0, calls Keccak-512 Keccak[r = 576, c = 1024]. -/
 def RATE_512 : Nat := 72
 
-/-- The digest length of Keccak-512 in bytes: `d = 512` bits. -/
+/-- The digest length of Keccak-512 in bytes: `d = 512` bits.
+
+FIPS 202 §5.2 defines Keccak[1024](N, d); Keccak-512 takes `d = 512`. -/
 def DIGEST_LEN_512 : Nat := 64
 
 /-- Byte `i` of the padding of a message of `len` bytes, at a rate of `rate` bytes.
@@ -757,7 +765,7 @@ end Internal
 
 /-- The 16 bytes at an offset of a buffer, as two lanes; bytes past its end read as zero. -/
 def Lanes2.read (bytes : ByteArray) (offset : Nat) : Lanes2 :=
-  ⟨Internal.laneAt bytes offset, Internal.laneAt bytes (offset + 8)⟩
+  { lo := Internal.laneAt bytes offset, hi := Internal.laneAt bytes (offset + 8) }
 
 /-- The 32 bytes at an offset of a buffer, as four lanes; bytes past its end read as zero. -/
 def Lanes4.read (bytes : ByteArray) (offset : Nat) : Lanes4 :=
@@ -777,11 +785,14 @@ A caller that hashes many messages differing only in their last block can share 
 
 The rate must be positive, below 200 bytes and a multiple of 8 bytes, as for the absorbing phase.
 
+It assumes the byte `suffix` is at most 6 suffix bits, then the first 1 bit of pad10*1.
+
 The message `N` has `len` bytes, and `read p` is its lane of bytes `p` to `p + 7`, for `8 ∣ p`.
 
 Its bytes from `len` on must read as zero, as `P` holds the padding there. -/
 @[specialize] def Internal.stateBeforeLastPermutation {m : Type → Type} [Monad m]
-    (f : State → m State) (rate len : Nat) (read : Nat → UInt64) : m State := do
+    (f : State → m State) (rate : Nat) (suffix : UInt8) (len : Nat) (read : Nat → UInt64) :
+    m State := do
   -- There are n - 1 = len(N) / r blocks before the last one, since n = len(N) / r + 1.
   --
   -- Steps 1 and 2: the k = n - 1 blocks of P = N || pad(r, len(N)) before the last are in N.
@@ -792,8 +803,16 @@ Its bytes from `len` on must read as zero, as `P` holds the padding there. -/
   --
   -- The last block P_{n-1} starts with the rest of N, read in place; bytes past N read as zero.
   let S := Internal.absorbBlock rate S read (rate * k)
-  -- The first 1 bit of the padding is bit 0 of byte len(N) mod r of the last block.
-  let S := Internal.xorBlockByte rate S (len % rate) 0x01
+  -- The suffix byte is byte len(N) mod r of the last block.
+  --
+  -- It holds the suffix bits of FIPS 202 §6.2 from bit 0 on, then the first 1 bit of the padding.
+  --
+  -- Keccak-256 and Keccak-512 have no suffix bits, so their byte is 0x01.
+  --
+  -- SHAKE has the suffix 1111, so its byte is 0x1F, as in FIPS 202 Appendix B.2, Table 6.
+  --
+  -- With at most 6 suffix bits, bit 7 stays free for the final 1 bit when both share a byte.
+  let S := Internal.xorBlockByte rate S (len % rate) suffix
   -- The final 1 bit is bit 7 of byte r - 1; with one padding byte, both bits share it.
   return Internal.xorBlockByte rate S (rate - 1) 0x80
 
@@ -806,7 +825,9 @@ Its bytes from `len` on must read as zero, as `P` holds the padding there. -/
 5. Let `S = 0^b`.
 6. For `i` from 0 to `n - 1`, let `S = f(S ^ (P_i || 0^c))`.
 
-Here `N` is the message, `b = 1600`, and `pad` is pad10*1.
+Here `N` is the message followed by its suffix bits, `b = 1600`, and `pad` is pad10*1.
+
+It assumes the byte `suffix` is at most 6 suffix bits, then the first 1 bit of pad10*1.
 
 The rate must be positive and below 200 bytes, since FIPS 202 §4 asks `0 < r < b`.
 
@@ -820,13 +841,13 @@ The permutation is a computation in a monad, so a proof can pass a query to a ra
 
 The sponge never calls the inverse of the permutation.
 
-The message `N` has `len` bytes, read a lane at a time, with zero bytes from `len` on. -/
+The message has `len` bytes before its suffix, read a lane at a time, and zero bytes after. -/
 @[specialize] def Internal.spongeAbsorb {m : Type → Type} [Monad m] (f : State → m State)
-    (rate len : Nat) (read : Nat → UInt64) : m State := do
+    (rate : Nat) (suffix : UInt8) (len : Nat) (read : Nat → UInt64) : m State := do
   -- The absorbing phase ends with the last permutation of step 6.
   --
   -- So it is that permutation applied to the state just before it.
-  f (← Internal.stateBeforeLastPermutation f rate len read)
+  f (← Internal.stateBeforeLastPermutation f rate suffix len read)
 
 /-- Keccak-256 of a message read a lane at a time, `KECCAK[512](N, 256)` of FIPS 202 §5.2.
 
@@ -852,7 +873,7 @@ A reader that breaks those conditions gives no Keccak-256 digest, so this is int
   -- Steps 7 to 9: the digest is Trunc_256(S), as d = 256 ≤ r = 1088, with no further call of f.
   --
   -- The digest is the four lanes of Trunc_256(S): lanes 0 to 3, bits 0 to 255 of the state.
-  Internal.squeezeLanes256 <$> Internal.spongeAbsorb f RATE_256 len read
+  Internal.squeezeLanes256 <$> Internal.spongeAbsorb f RATE_256 0x01 len read
 
 /-- Keccak-256 of a string of lanes over a permutation `f` in a monad.
 
@@ -906,49 +927,8 @@ def keccak512 (msg : ByteArray) : Vector UInt8 DIGEST_LEN_512 :=
   --
   -- Steps 7 to 9: the digest is Trunc_512(S), as d = 512 ≤ r = 576.
   Internal.squeeze512
-    (Id.run (Internal.spongeAbsorb (fun S => pure (keccakF S)) RATE_512 msg.size
+    (Id.run (Internal.spongeAbsorb (fun S => pure (keccakF S)) RATE_512 0x01 msg.size
       (Internal.laneAt msg)))
-
-/-- SHAKE256 of a byte string, with `n` bytes of output (FIPS 202 §6.2).
-
-SHAKE256 appends four domain bits before `pad10*1` and uses a 136-byte rate. -/
-def shake256 (msg : ByteArray) (n : Nat) : Vector UInt8 n :=
-  -- Set the domain bits without disturbing either bit of Keccak's existing padding.
-  let pad := (padding RATE_256 msg.size).data.mapIdx fun i byte =>
-    if i = 0 then byte ||| 0x1e else byte
-  let padded := msg ++ ⟨pad⟩
-  let state := (Internal.absorbBlocks (m := Id) keccakF RATE_256
-    (Internal.laneAt padded) (padded.size / RATE_256) 0 State.zero).run
-  -- Algorithm 8 first reads the rate, then permutes once for each further block.
-  let blocks := (n + RATE_256 - 1) / RATE_256
-  let bytes := squeeze blocks state #v[]
-  -- The rounded-up block count always covers `n` bytes.
-  have fits : n ≤ blocks * RATE_256 := by
-    dsimp [blocks, RATE_256]
-    omega
-  (bytes.extract 0 n).cast (by simp [Nat.min_eq_left fits])
-where
-  squeeze {done : Nat} : (count : Nat) → State → Vector UInt8 done →
-      Vector UInt8 (done + count * RATE_256)
-    | 0, _, out => out
-    | k + 1, s, out =>
-      let lanes := #v[s.a0, s.a1, s.a2, s.a3, s.a4, s.a5, s.a6, s.a7, s.a8,
-        s.a9, s.a10, s.a11, s.a12, s.a13, s.a14, s.a15, s.a16]
-      -- Byte `i` is byte `i mod 8` of lane `i / 8`, least significant first.
-      let block : Vector UInt8 RATE_256 := Vector.ofFn fun i =>
-        (lanes[i.val / 8]'(by have := i.isLt; unfold RATE_256 at this; omega) >>>
-          (8 * (i.val % 8)).toUInt64).toUInt8
-      let next := if k = 0 then s else keccakF s
-      (squeeze k next (out ++ block)).cast (by
-        rw [Nat.add_assoc, Nat.add_comm RATE_256, Nat.succ_mul])
-
-/-! ## Incremental hashing
-
-A hasher absorbs a message in pieces, for a digest of all the pieces so far.
-
-It keeps the state after the whole blocks, and the bytes of the block not yet full.
-
-The digest pads those bytes and absorbs the last block, without changing the hasher. -/
 
 /-- A Keccak-256 hasher: the state after the whole blocks so far, and the bytes after them. -/
 structure Hasher256 where
@@ -960,7 +940,7 @@ structure Hasher256 where
 namespace Hasher256
 
 /-- The hasher of the empty message. -/
-def empty : Hasher256 := ⟨State.zero, .empty⟩
+def empty : Hasher256 := { state := State.zero, pending := .empty }
 
 /-- Absorb more bytes: FIPS 202 §4, Algorithm 8, step 6, on every block they complete.
 
@@ -973,10 +953,10 @@ def absorb (h : Hasher256) (data : ByteArray) : Hasher256 :=
   -- The number of whole blocks of r = 136 bytes among them.
   let count := bytes.size / RATE_256
   -- Step 6 on each whole block: S = f(S ^ (P_i || 0^c)).
-  ⟨Id.run (Internal.absorbBlocks (fun S => pure (keccakF S)) RATE_256 (Internal.laneAt bytes)
-      count 0 h.state),
+  { state := Id.run (Internal.absorbBlocks (fun S => pure (keccakF S)) RATE_256
+      (Internal.laneAt bytes) count 0 h.state)
     -- The rest, fewer than r bytes, waits.
-    bytes.extract (RATE_256 * count) bytes.size⟩
+    pending := bytes.extract (RATE_256 * count) bytes.size }
 
 /-- The Keccak-256 digest of every byte absorbed so far, FIPS 202 §4, Algorithm 8.
 

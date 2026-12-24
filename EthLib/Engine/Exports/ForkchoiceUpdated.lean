@@ -6,7 +6,7 @@ public import EthLib.Engine.ForkchoiceUpdated
 /-!
 # `Exports.ForkchoiceUpdated`
 
-The C export of `engine_forkchoiceUpdated`, versions 1 to 5.
+The C export of `engine_forkchoiceUpdated`, versions 1 to 4.
 
 The configuration, the payload tree, the finalized block and the request cross as Python values.
 
@@ -25,7 +25,7 @@ open Lean (Json)
 open EthLib.Exports (Result PyValue UnreadArgument pyExport rejectArgument toResult)
 open EthLib.Base
 open EthLib.Base.ChainConfig.Exports (configOfJson)
-open EthLib.Serialization.JsonRpc (dataJson fixed uint)
+open EthLib.Serialization.JsonRpc (dataJson fixedBytes uint)
 
 /-- One block of the tree: its block hash, parent hash, validity, number and timestamp.
 
@@ -38,7 +38,7 @@ def knownOfJson (j : Json) : Result (Hash32 × KnownPayload) := do
   let unread (e : String) : UnreadArgument :=
     ⟨s!"tree: {reprStr (EngineError.invalidParams e)}"⟩
   let hash (name : String) : Result Hash32 :=
-    toResult none ((fixed name 32 (j.getObjValD name)).mapError unread)
+    toResult none ((fixedBytes name 32 (j.getObjValD name)).mapError unread)
   -- The number and the timestamp of the block are quantities.
   let number (name : String) : Result Nat :=
     toResult none ((uint name (j.getObjValD name)).mapError unread)
@@ -57,7 +57,11 @@ def knownOfJson (j : Json) : Result (Hash32 × KnownPayload) := do
     | none, none => pure none
     | _, _ => rejectArgument none "tree: one total difficulty without the other"
   return (← hash "blockHash",
-    ⟨← hash "parentHash", valid, ← number "number", ← number "timestamp", pow⟩)
+    { parentHash := ← hash "parentHash"
+      valid
+      number := ← number "number"
+      timestamp := ← number "timestamp"
+      powTotalDifficulty := pow })
 
 /-- The version of a method name `engine_forkchoiceUpdatedV1` to `engine_forkchoiceUpdatedV4`. -/
 def forkchoiceUpdatedVersion (method : String) : Option Nat :=
@@ -85,7 +89,7 @@ def forkchoiceUpdatedOf (args : PyValue × PyValue × PyValue × Nat × PyValue)
   let finalized := finalized.toJson
   -- The known finalized block is an input that the export reads itself, so its errors have code 0.
   let finalized : Option Hash32 ← if finalized.isNull then pure none else
-    some <$> toResult none ((fixed "finalized" 32 finalized).mapError fun e =>
+    some <$> toResult none ((fixedBytes "finalized" 32 finalized).mapError fun e =>
       UnreadArgument.mk s!"finalized: {reprStr (EngineError.invalidParams e)}")
   -- The request is a JSON-RPC request object, with its method and its parameters.
   let request := request.toJson
@@ -103,8 +107,8 @@ def forkchoiceUpdatedOf (args : PyValue × PyValue × PyValue × Nat × PyValue)
   -- Step 8: valid attributes on an applied valid head start a build, named by its ID.
   --
   -- The payload ID is that of the build, from the head and the attributes, and else `null`.
-  let (status, id) := forkchoiceUpdatedResponse result
-  return .ofJson (forkchoiceUpdatedResponseJson status none id)
+  let response := forkchoiceUpdatedResponse result
+  return .ofJson (forkchoiceUpdatedResponseJson response.payloadStatus none response.payloadId)
 
 /-- A forkchoice response read from its JSON: the status name, the hash, the error, the ID.
 

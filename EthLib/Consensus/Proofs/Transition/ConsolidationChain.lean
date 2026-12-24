@@ -108,19 +108,19 @@ def start : BeaconState Preset.minimal .pq where
   eth1Data := fun h => absurd h (by decide)
   eth1DataVotes := fun h => absurd h (by decide)
   eth1DepositIndex := fun h => absurd h (by decide)
-  validators := RootedForkList.ofData validators fun h => absurd h (by decide)
-  balances := ⟨balances, fun h => absurd h (by decide)⟩
+  validators := RootedForkList.ofData validators (by decide)
+  balances := ⟨balances, by decide⟩
   randaoMixes := RootedVector.ofVector (Vector.replicate _ default)
   slashings := RootedVector.ofVector (Vector.replicate _ 0)
   previousEpochAttestations := fun h => absurd h (by decide)
   currentEpochAttestations := fun h => absurd h (by decide)
-  previousEpochParticipation := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
-  currentEpochParticipation := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  previousEpochParticipation := fun _ => ⟨#[], withinBound_zero _⟩
+  currentEpochParticipation := fun _ => ⟨#[], withinBound_zero _⟩
   justificationBits := ⟨Vector.replicate _ false⟩
   previousJustifiedCheckpoint := ⟨0, default⟩
   currentJustifiedCheckpoint := ⟨0, default⟩
   finalizedCheckpoint := ⟨0, default⟩
-  inactivityScores := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  inactivityScores := fun _ => ⟨#[], withinBound_zero _⟩
   currentSyncCommittee := fun h => absurd h (by decide)
   nextSyncCommittee := fun h => absurd h (by decide)
   latestExecutionPayloadHeader := fun h => absurd h (by decide)
@@ -134,9 +134,9 @@ def start : BeaconState Preset.minimal .pq where
   earliestExitEpoch := fun _ => 0
   consolidationBalanceToConsume := fun _ => 0
   earliestConsolidationEpoch := fun _ => 0
-  pendingDeposits := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
-  pendingPartialWithdrawals := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
-  pendingConsolidations := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
+  pendingDeposits := fun _ => ⟨#[], withinBound_zero _⟩
+  pendingPartialWithdrawals := fun _ => ⟨#[], withinBound_zero _⟩
+  pendingConsolidations := fun _ => ⟨#[], withinBound_zero _⟩
   proposerLookahead := fun _ => Vector.replicate _ 0
   builders := fun _ => ⟨#[]⟩
   nextWithdrawalBuilderIndex := fun _ => 0
@@ -145,8 +145,8 @@ def start : BeaconState Preset.minimal .pq where
     RootedVector.ofVector (Vector.replicate _ BuilderPendingPayment.empty)
   builderPendingWithdrawals := fun _ => ⟨#[]⟩
   latestExecutionPayloadBid := fun _ =>
-    ⟨default, default, default, default, default, 0, 0, 0, 0, 0, ⟨#[], Nat.zero_le _⟩, default⟩
-  payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
+    ⟨default, default, default, default, default, 0, 0, 0, 0, 0, ⟨#[], withinBound_zero _⟩, default⟩
+  payloadExpectedWithdrawals := fun _ => ⟨#[], withinBound_zero _⟩
   ptcWindow := fun _ => RootedVector.ofVector (Vector.replicate _ (Vector.replicate _ 0))
   validatorPqRegistrations := fun h => absurd h (by decide)
   builderPqRegistrations := fun h => absurd h (by decide)

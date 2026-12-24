@@ -96,54 +96,51 @@ theorem quorumDrift_le_quorumReserve
     -- The call's state and the later state both follow the middle state.
     (tailP : Run config checks ⟨fork, middle⟩ ⟨fork, pulled⟩)
     (tailS : Run config checks ⟨fork, middle⟩ ⟨fork, state⟩)
-    -- The counting state's registry is within the limit.
-    --
-    -- From Gloas the type of the registry does not give it.
-    --
-    -- An assumption on the run: its fork is Altair or later.
-    --
-    -- The bounds read the epoch transition from Altair on.
-    (within : state.RegistryWithinLimit) (altair : .altair ≤ fork)
+    -- The later state's registry is within the limit, which its type does not ensure from Gloas.
+    (within : state.RegistryWithinLimit)
+    -- The least inclusion delay is positive, as on mainnet and minimal.
+    (inclusionDelay : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
     -- The run is before PQ; `quorumDrift_le_quorumReserve_of_pq` covers PQ.
     (early : fork < .pq)
     -- From Izar the upgrade delays fit.
     (delays : .izar ≤ fork → config.UpgradeDelayFits)
+    -- The increment is positive and at most the upward band of hysteresis.
     (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawal delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    -- The seed lookahead covers at least one epoch.
-    --
-    -- So activity in the next epoch is fixed in the current.
-    (caps : CapOrder preset) (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The seed lookahead covers at least one epoch, so activity in the next epoch is fixed now.
+    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- The bands of hysteresis hold at the boundary state.
-    --
+    (hysteresis : Hysteresis boundary)
     -- At most one block lies between the boundary state and the middle state.
-    (hysteresis : Hysteresis boundary) (single : edge.blockCount ≤ 1)
+    (single : edge.blockCount ≤ 1)
     -- The blocks from the boundary state to the call's state number at most one per slot.
     (counted : edge.blockCount + tailP.blockCount ≤
       pulled.slot.toNat - currentEpochStart pulled + 1)
-    -- The middle state holds the queue of partial withdrawals of the ancestor.
-    --
-    -- The reserve reads the ancestor's state.
+    -- The middle state holds the ancestor's queue of partial withdrawals, which the reserve reads.
     (queue : ∀ electra : .pectra ≤ fork,
       middle.pendingPartialWithdrawals electra = anc.pendingPartialWithdrawals electra)
+    -- The middle state is in the epoch of the boundary state.
     (middleEpoch : getCurrentEpoch middle = getCurrentEpoch boundary)
-    -- The call's state is in the epoch of a boundary state.
-    --
-    -- The boundary state is right after its epoch transition.
+    -- The call's state is in the epoch of the boundary state.
     (callEpoch : getCurrentEpoch pulled = getCurrentEpoch boundary)
-    -- The later state is in the call's epoch or the next one.
+    -- The later state is in the call's epoch or after it.
     (later : getCurrentEpoch pulled ≤ getCurrentEpoch state)
+    -- The later state is at most one epoch after the call's epoch.
     (near : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
     {voters : Finset ValidatorIndex} {total pulledTotal : Gwei}
     -- Take voters that are active at the call's state and not slashed at the later state.
     (voting : ∀ v ∈ voters,
       v ∈ activeVoters pulled ∧ (slashedFlagAt state v.toNat).getD false = false)
+    -- The total active balance of the later state is `total`.
     (totalOk : getTotalActiveBalance state = .ok total)
+    -- The total active balance of the call's state is `pulledTotal`.
     (pulledOk : getTotalActiveBalance pulled = .ok pulledTotal) :
-    -- Twice the later total and three times their stake at the call add up to at most a bound.
-    --
-    -- That bound is twice the total at the call, three times their later stake, and the reserve.
+    -- Twice the later total and three times the voters' stake at the call are at most a bound.
     2 * total.toNat + 3 * stake (fun v => balanceAt pulled v.toNat) voters ≤
+      -- The bound is twice the call's total, three times their later stake, and the reserve.
       2 * pulledTotal.toNat + 3 * stake (fun v => balanceAt state v.toNat) voters +
         quorumReserve config pulled anc := by
   -- The reserve reads the queue of the ancestor, which the middle state holds.
@@ -240,7 +237,7 @@ theorem quorumDrift_le_quorumReserve
     Nat.mul_one, Nat.zero_add]
   extract_lets epoch inc slots p positions validator effective actual cap capMax current upcoming
     before recent slashed totalGwei' total' baseTotal base num den flagWeight seatReward seats sync
-    depositChurn score delay inactivity credit penalty syncProposer proposerCredit
+    depositChurn score delay inactivity credit penalty syncProposer proposerCredit includerCredit
     whistleblower depositCredit due dueStake proposers depositRecipients recipients nP debited
     transfers depositGain slashBack syncP blockDeposits creditedP creditMax joining crossing
     headroom gain partials fall syncPMax whistleblowerP maskBudget loss
@@ -290,7 +287,7 @@ theorem quorumDrift_le_quorumReserve
         transfers + depositGain) := by
     have bound := effectiveRise_le genesis history (edge.append tailP) (edge.append tailS) caps
       withdrawDelay
-      bands maxLookahead hysteresis within altair early delays callEpoch next (.refl _)
+      bands maxLookahead hysteresis within inclusionDelay early delays callEpoch next (.refl _)
       (n := nP) debitedKeys
       (debitedCard.trans (Nat.mul_le_mul_left _ blocksLe))
       (fun v off => by
@@ -380,7 +377,6 @@ theorem quorumDrift_le_quorumReserve
       have largest := Finset.le_sup (f := fun i => if current i = true then syncP i else 0)
         position
       simp only [active, ↓reduceIte] at largest
-      have most : syncP v.toNat ≤ syncPMax := largest
       simp only [member, ↓reduceIte]
       omega
   have voterSum := Finset.sum_le_sum each

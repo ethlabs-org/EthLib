@@ -17,7 +17,7 @@ namespace EthLib.Execution.Transactions
 
 open EthLib.Base
 open EthLib.Execution.Evm
-open EthLib.Execution.State (TransactionState)
+open EthLib.Execution.State (MAX_NONCE TransactionState)
 
 /-- With the default map, a message calls the precompile at the address of its code, if any. -/
 theorem precompileAddress_of_default {fork : Fork} {message : Message fork}
@@ -30,44 +30,43 @@ theorem precompileAddress_of_default {fork : Fork} {message : Message fork}
   rw [h]
   cases message.codeAddress <;> rfl
 
-/-- For a sender that passes the rule on its code, the check gives the same result signed or not.
--/
+/-- A sender that passes the rule on its code gets the same check result, signed or not. -/
 theorem checkSender_unsigned {fork : Fork} {state : TransactionState} {sender : Address}
     {tx : Transaction}
-    -- The sender passes the rule on its code.
-    --
-    -- It has no code, or from Pectra only a delegation indicator.
+    -- The state holds some code `code` at the code hash of the sender.
     (hCode : ∃ code, state.getCode (state.getAccount sender).codeHash = .ok code ∧
+      -- The sender has no code, or from Pectra only a delegation indicator.
       ((state.getAccount sender).codeHash = State.EMPTY_CODE_HASH ∨
         (fork ≥ .pectra ∧ Evm.isValidDelegation code = true))) :
+    -- The check of an unsigned sender gives the same result as the check of a signed one.
     checkSender fork state sender tx false = checkSender fork state sender tx := by
   obtain ⟨code, hc, hr⟩ := hCode
   have hRule : (do
-      let code ← (state.getCode (state.getAccount sender).codeHash).mapError fun _ =>
+      let code ← (state.getAccountCode sender).mapError fun _ =>
         InclusionError.missingCode (state.getAccount sender).codeHash
       failIf (decide ((state.getAccount sender).codeHash ≠ State.EMPTY_CODE_HASH ∧
         !(fork ≥ .pectra ∧ isValidDelegation code))) (.senderNotEoa sender)) =
       (pure () : Except InclusionError Unit) := by
-    rw [hc]
+    rw [TransactionState.getAccountCode, hc]
     rcases hr with hr | ⟨hp, hd⟩
     · simp [Except.mapError, failIf, hr]; rfl
     · simp [Except.mapError, failIf, hp, hd, bind, Except.bind]; rfl
   simp only [checkSender, Bool.false_eq_true, ↓reduceIte, hRule]
 
-/-- The check of a transaction gives the same result with its sender given or recovered.
-
-The signature must name that sender and the chain, and the sender must pass the rule on its code.
--/
+/-- The check of a transaction gives the same result with its sender given or recovered. -/
 theorem checkInclusion_of_knownSender {fork : Fork} {chainId : UInt64}
     {env : BlockEnvironment fork} {used : BlockGas} {state : TransactionState}
-    {tx : Transaction} {sender : Address} (hChain : checkChainId fork chainId tx = .ok ())
+    {tx : Transaction} {sender : Address}
+    -- The transaction passes the check of its chain against the chain `chainId`.
+    (hChain : checkChainId fork chainId tx = .ok ())
+    -- The signature of the transaction names the sender `sender`.
     (hSender : recoverSender fork tx = .ok sender)
-    -- The sender passes the rule on its code.
-    --
-    -- It has no code, or from Pectra only a delegation indicator.
+    -- The state holds some code `code` at the code hash of the sender.
     (hCode : ∃ code, state.getCode (state.getAccount sender).codeHash = .ok code ∧
+      -- The sender has no code, or from Pectra only a delegation indicator.
       ((state.getAccount sender).codeHash = State.EMPTY_CODE_HASH ∨
         (fork ≥ .pectra ∧ Evm.isValidDelegation code = true))) :
+    -- The check with the sender given gives the same result as the check that recovers it.
     checkInclusion chainId env used state tx (some sender) =
       checkInclusion chainId env used state tx := by
   -- A known sender changes the check only by skipping the rule on its code.
@@ -75,6 +74,25 @@ theorem checkInclusion_of_knownSender {fork : Fork} {chainId : UInt64}
   by_cases hg : fork ≥ .glamsterdam <;>
     simp [hg, bind, Except.bind, pure, Except.pure, hChain, hSender, Except.mapError,
       checkSender_unsigned hCode]
+
+/-- A check of inclusion that is given the sender keeps that sender in its result. -/
+theorem checkInclusion_sender_of_some {fork : Fork} {chainId : UInt64}
+    {env : BlockEnvironment fork} {used : BlockGas} {state : TransactionState}
+    {tx : Transaction} {inc : Included} {sender : Address} {lifted : LiftedRules}
+    -- The check, given the sender `sender`, passes with the result `inc`.
+    (h : checkInclusion chainId env used state tx (some sender) lifted = .ok inc) :
+    -- The result keeps the given sender.
+    inc.sender = sender := by
+  unfold checkInclusion at h
+  by_cases hg : fork ≥ .glamsterdam
+  · simp only [hg, ↓reduceIte, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
+      Except.ok.injEq] at h
+    obtain ⟨_, -, _, rfl, _, -, _, -, _, -, _, rfl, _, -, _, -, rfl⟩ := h
+    rfl
+  · simp only [hg, ↓reduceIte, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
+      Except.ok.injEq] at h
+    obtain ⟨_, -, _, -, _, -, _, rfl, _, -, _, -, _, rfl, _, -, _, -, rfl⟩ := h
+    rfl
 
 /-- Without a price that a simulation sets, the excess blob gas gives the base fee per blob gas. -/
 theorem blobBaseFee_of_none {fork : Fork} {env : BlockEnvironment fork} (hd : .dencun ≤ fork)
@@ -123,11 +141,29 @@ theorem paidBaseFee_of_zeroFee {fork : Fork} (env : BlockEnvironment fork) {tx :
     paidBaseFee env tx lifted = 0 := by
   simp [paidBaseFee, h, hFee]
 
+/-- Unless the fee rule is lifted, a transaction pays for blob gas at the block's price. -/
+theorem paidBlobGasPrice_default {fork : Fork} (env : BlockEnvironment fork) (tx : Transaction)
+    {lifted : LiftedRules} (h : lifted.zeroFee = false) :
+    paidBlobGasPrice env tx lifted = blobGasPriceOf env := by
+  simp [paidBlobGasPrice, h]
+
+/-- With the fee rule lifted, a transaction with a blob fee cap of 0 pays nothing for blob gas. -/
+theorem paidBlobGasPrice_of_zeroFee {fork : Fork} (env : BlockEnvironment fork) {tx : Transaction}
+    {lifted : LiftedRules} (h : lifted.zeroFee = true) (hFee : tx.maxFeePerBlobGas = 0) :
+    paidBlobGasPrice env tx lifted = 0 := by
+  simp [paidBlobGasPrice, h, hFee]
+
+/-- A nonzero blob fee cap leaves the paid price equal to the price of the block. -/
+theorem paidBlobGasPrice_of_nonzeroCap {fork : Fork} (env : BlockEnvironment fork)
+    {tx : Transaction} (lifted : LiftedRules) (hFee : tx.maxFeePerBlobGas ≠ 0) :
+    paidBlobGasPrice env tx lifted = blobGasPriceOf env := by
+  simp [paidBlobGasPrice, hFee]
+
 /-- With the nonce check skipped, a sender at the nonce limit of EIP-2681 still fails. -/
 theorem checkSender_of_skipNonce {fork : Fork} {state : TransactionState} {sender : Address}
-    {tx : Transaction} {signed : Bool} (h : (state.getAccount sender).nonce = 2 ^ 64 - 1) :
+    {tx : Transaction} {signed : Bool} (h : (state.getAccount sender).nonce = MAX_NONCE) :
     checkSender fork state sender tx signed true =
-      .error (.transaction (.nonceOverflow (2 ^ 64 - 1))) := by
+      .error (.transaction (.nonceOverflow MAX_NONCE.toNat)) := by
   simp [checkSender, h, failIf, bind, Except.bind]
 
 /-- With the sender given, the checks of the sender never reject it for its code. -/
@@ -138,8 +174,7 @@ private theorem checkSender_unsigned_ne_senderNotEoa {fork : Fork} {state : Tran
   simp only [Bool.false_eq_true, ↓reduceIte, bind, Except.bind]
   repeat' split
   all_goals first
-    | (rename_i h; unfold failIf at h; split at h <;> cases h <;> simp; done)
-    | (unfold failIf; split <;> simp [pure, Except.pure]; done)
+    | (rename_i h; unfold failIf at h; split at h <;> cases h; simp; done)
     | simp_all [pure, Except.pure]
 
 /-- The check of the gas a transaction takes from its block never rejects a sender for its code.
@@ -151,9 +186,8 @@ private theorem checkBlockGas_ne_senderNotEoa {fork : Fork} {env : BlockEnvironm
   simp only [bind, Except.bind]
   repeat' split
   all_goals first
-    | (rename_i h; unfold failIf at h; split at h <;> cases h <;> simp; done)
+    | (rename_i h; unfold failIf at h; split at h <;> cases h; simp; done)
     | (unfold failIf; split <;> simp; done)
-    | simp_all
 
 /-- With the sender given, as a simulation gives it, no check rejects the sender for its code.
 
@@ -170,8 +204,7 @@ theorem checkInclusion_ne_senderNotEoa {fork : Fork} {chainId : UInt64}
     | (rename_i h; obtain ⟨_, -, rfl⟩ := EthLib.Base.mapError_eq_error h; nofun)
     | (rename_i h; rintro ⟨⟩; exact checkBlockGas_ne_senderNotEoa address h)
     | (rename_i h; rintro ⟨⟩; exact checkSender_unsigned_ne_senderNotEoa address h)
-    | (rename_i h; unfold failIf at h; split at h <;> cases h <;> simp; done)
-    | (unfold failIf; split <;> simp [pure, Except.pure]; done)
+    | (rename_i h; unfold failIf at h; split at h <;> cases h; simp; done)
     | (rename_i h; split at h
        · cases h
        · obtain ⟨_, -, rfl⟩ := EthLib.Base.mapError_eq_error h; nofun)

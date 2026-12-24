@@ -144,12 +144,12 @@ theorem PqDepositCredited.balanceSum {state after : BeaconState preset fork}
 
 /-- A record that a deposit creates from Izar takes the execution address of its credentials. -/
 private theorem recordAddress (pq : .izar ≤ fork) (deposit : PendingDeposit) :
-    (getValidatorFromDeposit preset fork
+    (validatorOfDeposit preset fork
       (validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials)
       deposit.withdrawalCredentials deposit.amount (depositRecordKeys fork deposit).1
       (depositRecordKeys fork deposit).2).executionAddress =
         depositExecutionAddress deposit.withdrawalCredentials := by
-  simp [getValidatorFromDeposit, pq]
+  simp [validatorOfDeposit, validatorOfRounded, pq]
 
 /-- **From Izar a pending deposit is credited, or it is in case (c) and changes nothing.**
 

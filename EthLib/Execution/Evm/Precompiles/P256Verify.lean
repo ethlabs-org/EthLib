@@ -21,29 +21,23 @@ namespace EthLib.Execution.Evm.Precompiles.P256Verify
 open EthLib.Base (ByteOrder.ofBE)
 open EthLib.Cryptography.Secp256r1
 
-/-- The size of the call data: the hash, the signature and the public key, 32 bytes each. -/
+/-- The size of the call data, 160: the hash, `r`, `s`, `qx` and `qy`, 32 bytes each.
+
+The input of the ABI of [EIP-7951][eip-7951] states it.
+
+[eip-7951]: https://eips.ethereum.org/EIPS/eip-7951#input -/
 def INPUT_BYTES : Nat := 160
 
-/-- The price of every call, from EIP-7951, Gas Schedule. -/
+/-- The price of every call, 6900 gas, by the gas schedule of [EIP-7951][eip-7951].
+
+[eip-7951]: https://eips.ethereum.org/EIPS/eip-7951#gas-schedule -/
 def GAS_P256VERIFY : Nat := 6900
 
 /-- Why a P256VERIFY call fails. -/
 inductive P256VerifyError where
   /-- The gas given was below the price. -/
   | outOfGas (cost gas : Nat)
-  deriving DecidableEq
-
-/-- A constructor of the error, named in full, applied to its arguments. -/
-def p256VerifyErrorFormat (name : String) (args : List Std.Format) (prec : Nat) : Std.Format :=
-  constructorFormat
-    ("EthLib.Execution.Evm.Precompiles.P256Verify.P256VerifyError." ++ name) args prec
-
-/-- The form of the error in Lean syntax, with each value named. -/
-def P256VerifyError.reprPrec : P256VerifyError → Nat → Std.Format
-  | .outOfGas cost gas, p =>
-    p256VerifyErrorFormat "outOfGas" [namedArg "cost" cost, namedArg "gas" gas] p
-
-instance : Repr P256VerifyError := ⟨P256VerifyError.reprPrec⟩
+  deriving DecidableEq, ErrorRepr
 
 /-- The stable code of an error, one per constructor.
 
@@ -53,7 +47,9 @@ A new constructor takes a new code, so that each code keeps its meaning. -/
 def P256VerifyError.code : P256VerifyError → UInt32
   | .outOfGas .. => 1
 
-/-- The output for a valid signature: 1 as a 32-byte word. -/
+/-- The output for a valid signature: 1 as a 32-byte word, by the output of [EIP-7951][eip-7951].
+
+[eip-7951]: https://eips.ethereum.org/EIPS/eip-7951#output -/
 def VALID : ByteArray := ⟨(List.replicate 31 (0 : UInt8) ++ [1]).toArray⟩
 
 /-- Whether the call data holds a valid signature, by the checks and the algorithm of EIP-7951. -/

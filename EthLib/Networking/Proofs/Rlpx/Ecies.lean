@@ -66,7 +66,7 @@ theorem split_parts {α : Type} (a b c d : List α) (ha : a.length = EPHEMERAL_K
 /-- The tag is one HMAC-SHA-256 output, 32 bytes. -/
 theorem size_tag (macKey : ByteArray) (iv : Aes.Block) (c sharedMac : ByteArray) :
     (tag macKey iv c sharedMac).size = TAG_SIZE :=
-  Hash.Hmac.hmac_size _ _
+  Hash.Hmac.hmacSha256Bytes_size _ _
 
 /--
 How the recipient reads `R || iv || c || d`, for a point `R` other than `O`.
@@ -107,7 +107,7 @@ theorem exists_deriveKeys_eq_ok (secret : Vector UInt8 32) :
     ∃ keys, deriveKeys secret = .ok keys := by
   have hsize : (ByteArray.mk secret.toArray).size = 32 := by simp [ByteArray.size]
   simp [deriveKeys, Hash.ConcatKdf.concatKdf, Hash.ConcatKdf.HASH_LEN,
-    Hash.Sha256.DIGEST_SIZE_BYTES, hsize, Except.mapError,
+    Hash.Sha256.DIGEST_SIZE_BYTES, hsize, Except.mapError, Nat.ceilDiv,
     bind, Except.bind, pure, Except.pure]
 
 /-- The derived keys are the two halves of the 32-byte KDF output.

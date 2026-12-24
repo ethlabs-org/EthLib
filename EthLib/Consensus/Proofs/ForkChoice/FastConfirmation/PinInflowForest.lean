@@ -796,7 +796,7 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
         t.validators.data[i]? = some u ∧ u.withdrawalCredentials = w.withdrawalCredentials ∧
           u.maxEffectiveBalance = w.maxEffectiveBalance ∧ u.slashed = w.slashed ∧
           u.effectiveBalance.toNat ≤ max w.effectiveBalance.toNat (min (actualBalanceAt ⟨fork, n⟩ i)
-            (withdrawalMaxEffectiveBalance preset fork w).toNat) := by
+            (maxEffectiveBalanceAtFork preset fork w).toNat) := by
     refine tail3.transport
       (R := fun x y : BeaconState preset fork =>
         y.balances = x.balances ∧ y.pendingConsolidations = x.pendingConsolidations ∧
@@ -805,13 +805,13 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
               u.maxEffectiveBalance = w.maxEffectiveBalance ∧
               u.slashed = w.slashed ∧ u.effectiveBalance.toNat ≤
                 max w.effectiveBalance.toNat (min (actualBalanceAt ⟨fork, x⟩ i)
-                  (withdrawalMaxEffectiveBalance preset fork w).toNat))
+                  (maxEffectiveBalanceAtFork preset fork w).toNat))
       (fun x => ⟨rfl, rfl, fun i w found => ⟨w, found, rfl, rfl, rfl, Nat.le_max_left _ _⟩⟩)
       (fun one two => ⟨two.1.trans one.1, two.2.1.trans one.2.1, fun i w found => by
         obtain ⟨u, uFound, c1, m1, s1, e1⟩ := one.2.2 i w found
         obtain ⟨u', uFound', c2, m2, s2, e2⟩ := two.2.2 i u uFound
         refine ⟨u', uFound', c2.trans c1, m2.trans m1, s2.trans s1, ?_⟩
-        rw [withdrawalMaxEffectiveBalance_of_credentials c1 fun _ => m1] at e2
+        rw [maxEffectiveBalanceAtFork_of_credentials c1 fun _ => m1] at e2
         simp only [actualBalanceAt, one.1] at e1 e2 ⊢
         omega⟩) ?_
     intro k member x y step
@@ -901,7 +901,7 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
     unfold actualBalanceAt at balance
     dsimp only at balance
     simp only [found, wFound, Option.map_some, Option.getD_some, effective,
-      withdrawalMaxEffectiveBalance_of_credentials credentials fun _ => stored]
+      maxEffectiveBalanceAtFork_of_credentials credentials fun _ => stored]
     omega
   -- The stages after the pass raise no mass of a source.
   have potentialT : inflowPotential counted t (t.pendingConsolidations electra).data.toList ≤
@@ -932,7 +932,7 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
     unfold actualBalanceAt at balance balanceT effective
     dsimp only at balance balanceT effective
     simp only [uFound, rFound, Option.map_some, Option.getD_some,
-      withdrawalMaxEffectiveBalance_of_credentials credentials fun _ => stored]
+      maxEffectiveBalanceAtFork_of_credentials credentials fun _ => stored]
     omega
   have sums : (((c.pendingConsolidations electra).data.toList).map fun e =>
         if e.targetIndex.toNat = T then consolidationGain c (getCurrentEpoch c + 1) e else 0) =

@@ -15,7 +15,7 @@ Each code that a call or a creation writes was written before it, or meets the r
 
 [eip170]: https://eips.ethereum.org/EIPS/eip-170#specification
 [eip3541]: https://eips.ethereum.org/EIPS/eip-3541#specification
-[eip7954]: https://eips.ethereum.org/EIPS/eip-7954#specification
+[eip7954]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7954.md#specification
 -/
 
 @[expose] public section
@@ -86,20 +86,15 @@ end KeepsCodeRules
 /-! ## Steps of a frame -/
 
 /-- The move of the balance of a self-destructing account keeps the written codes. -/
-private theorem codeWrites_selfdestructTransfer {tx tx' : TransactionState}
+theorem codeWrites_selfdestructTransfer {tx tx' : TransactionState}
     {originator beneficiary : Address}
     (h : selfdestructTransfer fork tx originator beneficiary = .ok tx') :
     tx'.codeWrites = tx.codeWrites := by
-  unfold Evm.selfdestructTransfer at h
-  split at h
-  · obtain ⟨mid, h1, h⟩ := Base.bind_ok_iff.mp h
-    split at h
-    · exact (codeWrites_modifyState h).trans
-        (codeWrites_moveEther h1)
-    · cases h
-      exact codeWrites_moveEther h1
-  · obtain ⟨mid, h1, h⟩ := Base.bind_ok_iff.mp h
-    exact (codeWrites_modifyState h).trans
+  rcases selfdestructTransfer_eq_ok h with ⟨-, mid, h1, ⟨-, h⟩ | ⟨-, rfl⟩⟩ | ⟨-, mid, h1, h⟩
+  · exact (codeWrites_modifyState h).trans
+      (codeWrites_moveEther h1)
+  · exact codeWrites_moveEther h1
+  · exact (codeWrites_modifyState h).trans
       (codeWrites_modifyState h1)
 
 /-- Each write of a step keeps the rules of the written codes, for every predicate. -/
@@ -114,8 +109,8 @@ theorem stepRules_keepsCodeRules (P : ByteArray → Prop) :
   tstore _ _ _ _ := .of_codeWrites rfl
   log _ hs _ _ _ := by rw [hs]; exact .refl _
   selfdestruct _ _ h := by
-    obtain ⟨-, st, hst, rfl⟩ := finishSelfdestruct_eq_ok h
-    exact .of_codeWrites (codeWrites_selfdestructTransfer hst)
+    obtain ⟨run, rfl⟩ := finishSelfdestruct_steps h
+    exact .of_codeWrites (codeWrites_selfdestructTransfer run.stateOk)
   incrementNonce _ _ _ h := .of_codeWrites (codeWrites_modifyState h)
   incorporate h := by rw [state_incorporateChild]; exact h
 
@@ -127,10 +122,8 @@ private theorem codeWrites_entered {message : Message fork}
     (hentry : Entered fork message state substate entry entrySubstate) :
     entry.codeWrites = state.codeWrites := by
   have hstart : (startState fork message state).codeWrites = state.codeWrites := by
-    unfold startState
-    split
+    rcases startState_cases message state with ⟨-, hs⟩ | ⟨-, hs⟩ <;> rw [hs]
     · exact codeWrites_touchAccount state message.currentTarget
-    · rfl
   rcases hentry with ⟨-, rfl, -⟩ | ⟨-, hm, -⟩
   · exact hstart
   · exact (codeWrites_moveEther hm).trans hstart
@@ -140,8 +133,7 @@ private theorem keepsCodeRules_rollbackOnError {P : ByteArray → Prop}
     {snapshot : TransactionState} {ended : Evm fork Meter}
     (hk : KeepsCodeRules P snapshot ended.state) :
     KeepsCodeRules P snapshot (rollbackOnError snapshot ended).state := by
-  unfold rollbackOnError
-  split
+  rcases rollbackOnError_cases snapshot ended with ⟨-, hr⟩ | ⟨-, hr⟩ <;> rw [hr]
   -- A rollback puts back the written codes of a snapshot, so it writes no new code.
   · exact .of_codeWrites (sameWrites_restoreTxState ended.state snapshot).codeWrites
   · exact hk
@@ -150,14 +142,10 @@ private theorem keepsCodeRules_rollbackOnError {P : ByteArray → Prop}
 private theorem codeWrites_prepareCreation {state prepared : TransactionState}
     {address : Address} (hp : prepareCreation fork state address = .ok prepared) :
     prepared.codeWrites = state.codeWrites := by
-  unfold prepareCreation at hp
-  dsimp only at hp
-  split at hp
-  · have hn := Base.mapError_ok_iff.mp hp
-    unfold TransactionState.incrementNonce at hn
+  rcases prepareCreation_eq_ok hp with ⟨-, hn⟩ | ⟨-, rfl⟩
+  · unfold TransactionState.incrementNonce at hn
     exact (codeWrites_modifyState hn).trans rfl
-  · cases hp
-    rfl
+  · rfl
 
 /-- A deposit of code puts back the state before the creation, keeps the state, or writes code.
 
@@ -214,14 +202,28 @@ private theorem keepsCodeRules_depositCode {state prepared : TransactionState}
   · exact (hprep.trans hk).trans (.setCode hrules hs)
 
 /-- By induction on gas, calls and creations keep the rules of the written codes. -/
-private theorem keepsCodeRules_induction [LawfulGasMeter Meter] (n : Nat) :
+private theorem keepsCodeRules_induction [LawfulGasMeter Meter]
+    -- The gas of the message.
+    (n : Nat) :
+    -- The first part covers every call, with any message, state, substate and meter.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
-      (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
+      -- The meter holds at most the gas of the message.
+      (held : GasMeter.gasHeld meter ≤ message.gas),
+      -- The message has the gas `n`.
+      message.gas = n →
+      -- The call ends with `ended`.
       ∀ ended, processMessage fork message state substate meter held = .ok ended →
+        -- Each code written at the end was written before, or meets the rules of the fork.
         KeepsCodeRules (CodeRules fork) state ended.val.state) ∧
+    -- The second part covers every creation, with any message, state, substate and meter.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
-      (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
+      -- The meter holds at most the gas of the message.
+      (held : GasMeter.gasHeld meter ≤ message.gas),
+      -- The message has the gas `n`.
+      message.gas = n →
+      -- The creation ends with `ended`.
       ∀ ended, processCreateMessage fork message state substate meter held = .ok ended →
+        -- Each code written at the end was written before, or meets the rules of the fork.
         KeepsCodeRules (CodeRules fork) state ended.val.state) :=
   (stepRules_keepsCodeRules (CodeRules fork)).processMessage
     (M := fun _ state _ _ ended => KeepsCodeRules (CodeRules fork) state ended.state)

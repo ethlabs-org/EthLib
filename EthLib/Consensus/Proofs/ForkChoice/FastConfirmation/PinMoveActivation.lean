@@ -182,7 +182,7 @@ theorem joins_after {g x y : ForkedBeaconState preset} (genesis : Genesis config
         rw [cachedEq]
         exact ih
       suffices epoched : JoinsAfter x.state.validators.data.size E run.epoched from epoched
-      rcases epochIfLast_cases run.epochedOk with ⟨-, epochOk⟩ | ⟨-, same⟩
+      rcases processEpochIfLastSlot_cases run.epochedOk with ⟨-, epochOk⟩ | ⟨-, same⟩
       · refine cached.epoch pqM small ?_ epochOk
         have same : getCurrentEpoch run.cached = getCurrentEpoch m.state := by rw [cachedEq]; rfl
         rw [same]

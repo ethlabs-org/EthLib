@@ -39,6 +39,14 @@ When the code and the specification disagree, the code is wrong until someone sh
 Cite the exact document and section in the code that implements it.
 For example: `RFC 9380 §5.3.1`, or `EIP-4844` with the name of its section.
 
+A Final EIP changes only to correct errata and add non-normative clarifications, so a link to a Final EIP may point to `eips.ethereum.org`.
+A Draft, Review, Last Call or Stagnant EIP can still change its rules, and a Living EIP is updated continually.
+In a Lean file, a link to an EIP in any status other than Final points to its file in `ethereum/EIPs`, at the commit that `tests/sources.toml` pins under `ethereum/EIPs`, such as `https://github.com/ethereum/EIPs/blob/<commit>/EIPS/eip-7928.md#specification`.
+This includes a Withdrawn EIP, although EIP-1 gives that status finality under its number.
+A Moved EIP is an ERC whose file left `ethereum/EIPs`, so link it in `ethereum/ERCs` instead.
+So the link shows the text that the code follows, and a bump of the pin is one diff of every cited EIP.
+When an EIP becomes Final, its links move back to `eips.ethereum.org`.
+
 EthLib is a formal specification.
 `ethereum/execution-specs` and `ethereum/consensus-specs` are reference points, not formal specifications, so the code never cites them as the authority for a rule.
 You can read them to understand a rule and to check your work.
@@ -80,53 +88,12 @@ A step comment is formal, short and precise, like the text of an RFC or a FIPS s
 
 Step comments never trace `ethereum/consensus-specs` or `ethereum/execution-specs`, and never name them or their functions.
 Where one of those texts is the only one that states a rule, the step comments state each step formally, in EthLib's own terms.
-A defect found while reading them is reported upstream, as [Defects found upstream](#defects-found-upstream) says, not copied into the code.
+A defect found while reading them is not copied into the code; record the divergence in `SOUNDNESS.md`.
 
 Where EthLib departs from the steps of its source, the comment says how and why.
 Examples are a fork branch folded into one function, an overflow check, a loop bound, or a value computed once and reused.
 In the RFC 6979 code, one comment above the shared value says that steps d and f reuse it.
 When the step comments describe a step-by-step procedure, the doc comment of the definition states what the procedure computes and does not repeat its steps.
-
-## Defects found upstream
-
-Formal work often finds defects in the documents that EthLib specifies.
-A proof that does not close, a vector that disagrees, or a definition that contradicts its source can show a bug in an EIP, a specification, an API or a test suite.
-Such a defect must never stay only in EthLib: report it to the repository that owns the document.
-
-- Confirm the defect first.
-  Reproduce it at the head of the target repository's default branch, and search its open and closed issues and pull requests.
-- If the fix is clear, open one small pull request in the target repository for each defect, in that repository's style.
-  A minor defect, such as a wrong example or a broken constant, gets a pull request too.
-- If the fix needs a design decision, open an issue there with a concrete example instead.
-- If the defect is a security vulnerability, do not disclose it in public.
-  Report it privately through the target repository's security policy, or through the [Ethereum bug bounty program](https://ethereum.org/bug-bounty/) for the protocol specifications.
-- Describe the defect from the documents alone: never name an implementation.
-- Link the upstream pull request or issue from the related EthLib issue, and record any divergence that remains in `SOUNDNESS.md`.
-
-Bugs come from EthLib's own work.
-Do not search the upstream repositories for bugs outside of it.
-
-### Implementations of an affected rule
-
-EthLib is a specification, and no implementation of the protocol is a source for its rules, as [Sources of truth](#sources-of-truth) says.
-Their code is worth reading as a check on EthLib's own work.
-A defect in a specification often lives on in the code built from it.
-An edge case that an implementation handles with care can point to a proof or a test vector that EthLib lacks.
-
-When EthLib work finds a defect, or a rule with a subtle edge case, look at how the implementations of that rule handle it.
-For the protocol, these are the consensus and execution clients in production on Ethereum mainnet.
-For a shared component, such as libp2p, BLS signatures or KZG commitments, they are the libraries that those clients depend on for it.
-No other project is in scope.
-Look only at the implementations of the rule that the work touches: do not scan their repositories for other bugs.
-
-- If the flaw is a security vulnerability, do not disclose it in public.
-  Report it privately through the security policy of that repository, or through the [Ethereum bug bounty program](https://ethereum.org/bug-bounty/) when the program covers it.
-- Otherwise, confirm the flaw at the head of the default branch of that repository, and search its open and closed issues and pull requests.
-  Then open a pull request or an issue there, in its style, as for a defect in a document.
-- If an implementation shows a case that EthLib does not prove or test, open an EthLib issue for the missing proof or vector.
-  Take the expected result from the specification, never from the implementation.
-  Describe the case from the documents alone: EthLib's own issues, pull requests and code never name an implementation.
-- Keep reports to an implementation out of EthLib: a link to one names the implementation, and a link to a private report discloses it.
 
 ## Layout
 
@@ -153,7 +120,9 @@ Its law module lives under `Base/Proofs/Exports/` and enters the exports through
 Code that a `meta import` makes runnable must not reach the specification.
 `scripts/check_layers.py` allows one exception: a specification module whose own imports are all in the Lean toolchain.
 Such a module runs no other specification code, so the conversion core can share it, as it shares the hex reader of `Base/HexDigits.lean`.
-That module is a root of `PythonConversions`, so the exports link no code of the `EthLib` library.
+The hex reader is a root of `PythonConversions`, so the conversion core links no code of the `EthLib` library.
+The Python extension still links the specification.
+`setup.py` follows only ordinary imports from `EthLib.Exports` and links each module of the package on that walk.
 
 These four libraries form one package, `EthLib`.
 A property or a model may import Mathlib, Batteries or VCVio, and it goes in `EthLib/<Domain>/Proofs/<Module>/` like any other property.
@@ -176,6 +145,11 @@ The specification and the exports import nothing beyond the Lean toolchain.
 - Reject malformed input at the boundary with a typed error.
   Do not truncate or pad it, and do not replace it silently with a default.
 - Put invariants in types, such as `Vector` lengths and `Fin` bounds.
+- In a definition or a theorem statement, build a structure with its named fields, so that the reader sees which value goes in which field.
+  Write `{ level := height, index := 0 }`, not the anonymous constructor `⟨height, 0⟩`.
+  Proofs can keep `⟨…⟩`.
+  So can a pair, a dependent pair, a value with its proof, and a wrapper of a single field.
+  So can a structure whose field names only number its positions, such as the lanes of a Keccak state.
 - Avoid `partial def` in new code.
   A function the kernel cannot unfold is a function nobody can prove anything about.
 - Do not use `panic!` or the `!` accessors, such as `xs[i]!`, `get!` and `set!`.
@@ -442,11 +416,42 @@ The comment above each line gives the size and the order of the field that the l
 /-- Encode one layer's signature: 1156 bytes on a lower layer, 1188 on the top one. -/
 def encodeLayerSignature {layer : Layer} (sig : LayerSignature layer) : ByteArray :=
   -- The counter `BE_32(c)`, a big-endian 32-bit word: 4 bytes.
-  packBytes (toByte COUNTER_LEN sig.counter.toNat)
+  bytesOfVector (toByte COUNTER_LEN sig.counter.toNat)
     -- The 64 chain values, in chain order: 1024 bytes.
     ++ packDigests sig.chainValues
     -- The `h` siblings, from the leaf up to the root: `16 h` bytes.
     ++ packDigests sig.path
+```
+
+#### Statement comments
+
+A long theorem statement is hard to read, on the site as in the source.
+So a statement of eight lines or more has a `--` comment above each hypothesis and each part of its conclusion.
+
+- Each comment is one line, and it says in words what the line below it states.
+- A part of the conclusion that holds several facts is split, one fact per line.
+- A group of plain binders, such as the variables of the stack, can share one comment.
+- The doc comment then stays one line: it says what the theorem states as a whole.
+
+The layout check flags a long statement that the branch changes and that holds no comment.
+
+```lean
+/-- The step of CALLCODE that a low balance or the depth limit stops sends no message. -/
+theorem callStep_callcode_value_skip
+    -- The fork is Berlin or later, so the access of EIP-2929 is priced.
+    (hfork : .berlin ≤ fork)
+    ...
+    -- The balance is below the value, or one more frame would pass the depth limit, static or not.
+    (hskip : (evm.state.getAccount evm.message.currentTarget).balance < v ∨
+      STACK_DEPTH_LIMIT < evm.message.depth + 1)
+    ...
+    -- The step succeeds and the frame goes on with a state `after`.
+    ∃ after, callStep .callcode evm = .ok (.next after) ∧
+      -- The counter moves to the next instruction.
+      after.pc = evm.pc + 1 ∧
+      -- The seven operands are replaced by 0, since no message is sent.
+      after.stack.val = 0 :: rest ∧
+      ...
 ```
 
 In each changed Lean file, the writing check flags a long header or doc comment, as [Writing](#writing) describes.
@@ -554,6 +559,30 @@ It fails when, at some fork, a rule of the execution layer computes a value othe
 The [README](tests/execution/history/README.md) next to that file says how to update it.
 
 When you change the tool, also run `scripts/test_rule_history.sh`.
+
+Then check the Lean names that the documents cite:
+
+```bash
+lake build doc-names
+uv run --no-project --python 3.12 python scripts/check_doc_names.py
+```
+
+It reads the names in backticks of `README.md`, `ARCHITECTURE.md`, `SOUNDNESS.md` and the READMEs under `EthLib/`.
+It reads each name whose file the text gives, and each name with a dot whose first part is capitalized.
+It also reads each name shaped like a theorem: parts joined by underscores, one of them in camel case.
+A name in lower case with underscores is read when one of its parts is a word that the script lists, such as `eq`, `of`, `iff`, `le` or `mem`.
+Each name must end the full name of a declaration, a namespace or a module of the compiled code, part by part.
+The text gives the file of a name as in "`name` (`Proofs/A.lean`)", "(`name`, `Proofs/A.lean`)" or "`name` in `Proofs/A.lean`".
+That file must declare the name, or for a namespace, a name in it.
+A name that only Lean or a library declares, such as `UInt64`, has no file to check.
+Lists of names and of files pair up in order, as in "`a` and `b` (`A.lean` and `B.lean`)".
+After a list of names, with fewer files than names, the files go with the last names, and the names before them have no file to check.
+Inside parentheses, as in "(`a`, `b`, `A.lean`)", each name before a file is checked against it.
+With more files than names, each name must be declared in one of the files.
+A failure names the document and the line.
+`scripts/check_doc_names.py` lists the exceptions, each with its reason.
+
+When you change the check, also run `scripts/test_doc_names.sh` and `uv run --no-project --python 3.12 python -m unittest discover -s scripts -p 'test_check_doc_names.py'`.
 
 Then check which theorems the specification keeps:
 
@@ -709,6 +738,40 @@ So a new vector directory, or a new library in the tests, comes with its generat
 The check downloads no archive.
 With `ETHLIB_ARCHIVES` set, it also checks the groups of each archive against the member list in that cache.
 
+Run this check when you link an EIP in a Lean file.
+
+```bash
+uv run --no-project --python 3.12 python scripts/check_eip_links.py
+```
+
+The check scans each Lean file under `EthLib/` that git tracks or would add.
+For links to `eips.ethereum.org/EIPS/eip-<number>` and to `EIPS/eip-<number>.md` in `ethereum/EIPs`, it reads each EIP's status from `scripts/check_eip_links_statuses.tsv`.
+The check fails on a missing status, even for a Final EIP, until `--refresh` adds it.
+
+For an EIP that is not Final, each GitHub link to `EIPS/eip-<number>.md` must name the full commit that `tests/sources.toml` pins.
+If the link names another revision, the check gives the file, line and replacement link, with the same query and fragment.
+
+Only website links to EIPs that are not Final count towards `scripts/check_eip_links_baseline.txt`.
+The check counts links to `eips.ethereum.org/EIPS/eip-<number>` per file and EIP.
+If the count exceeds the baseline, the check fails and gives the replacement for the first link.
+
+The table records the status of each linked EIP at the pinned commit of `ethereum/EIPs`.
+The check fails when the commit in the table differs from the pin.
+When you change the pin, rebuild the table from a git repository of `ethereum/EIPs` that holds the new commit.
+
+```bash
+uv run --no-project --python 3.12 python scripts/check_eip_links.py --refresh path/to/EIPs
+```
+
+`--refresh` reads each status from the file at the pinned commit, not from the working tree, and fails when the repository does not hold that commit or when a linked EIP is Moved.
+
+`scripts/check_eip_links_baseline.txt` lists, for each file, how many links to each EIP that is not Final remain to pin.
+Lower or remove its entries only: a new link to an EIP that is not Final is pinned, never added to the list.
+The check compares counts, so it passes an entry that a pull request raises, and the review keeps the list from growing.
+A pull request that pins listed links lowers or removes their entries, or the check fails on the stale entry.
+
+When you change the check, also run `uv run --no-project --python 3.12 python -m unittest discover -s scripts -p 'test_check_eip_links.py'`.
+
 Then check the layout of the Lean lines that your branch changes:
 
 ```bash
@@ -722,8 +785,29 @@ Lines that your branch does not change are not checked.
 A Lean file that git does not track yet counts as changed on every line.
 
 With `--all` in place of `--base`, the check reads every line of every Lean file that git tracks.
-`--rule wrap` runs only the check of wrapped sentences; the other rules are `length` and `touching`.
+`--rule wrap` runs only the check of wrapped sentences; the other rules are `length`, `statement` and `touching`.
 CI also runs `--all --rule wrap`, so no Lean file in the tree may hold a wrapped sentence.
+
+Then check that the definitions and theorem statements that your branch adds build structures with named fields:
+
+```bash
+lake build named-fields
+uv run --no-project --python 3.12 python scripts/check_named_fields.py --base origin/master
+```
+
+Run it after `lake build`, because the tool elaborates each changed file under `EthLib/` that adds a `⟨` again.
+So it knows what each anonymous constructor builds.
+It fails on an anonymous constructor that starts on an added line and builds a structure of the library.
+It reads theorem statements and the bodies of `def`, `abbrev`, `instance` and `opaque`, inside a `mutual` block too.
+Proofs, proof terms inside a definition, tactic blocks and patterns can keep `⟨…⟩`.
+It skips the cases that [Library code](#library-code) allows: a value with its proof, a dependent pair and a wrapper of a single field.
+It skips fields that only number their positions when there are four or more, numbered from 0, such as `a0` to `a24`.
+It also skips an instance of a class, and `⟨p.a, p.b⟩`, which rebuilds `p` itself.
+A constructor whose text the branch also removes, as when it moves or rewraps a line, does not count.
+`scripts/check_named_fields.py` lists the files that it skips, each with its reason.
+With file paths in place of `--base`, it reads every line of those files.
+
+When you change the check, also run `scripts/test_named_fields.sh` and `uv run --no-project --python 3.12 python -m unittest discover -s scripts -p 'test_check_named_fields.py'`.
 
 These commands use uv and Python 3.12, with only the standard library.
 See [prerequisites](README.md#prerequisites) for setup.
@@ -750,7 +834,7 @@ ETHLIB_ARCHIVES=~/.cache/ethlib/archives uv run --no-sync pytest -m archive
 
 The first run downloads each archive that the tests name, and checks its size and digest.
 Each test then unpacks only the paths that it reads.
-The `vectors-slow` workflow runs these tests every Monday.
+`ci.yml` runs some of these tests on each change, and the `vectors-slow` workflow runs most of the others every Monday.
 
 The parity tests in `bindings/python/tests/parity` are archive tests too.
 They run every case of execution-spec-tests and consensus-spec-tests at the forks in scope.
@@ -804,8 +888,10 @@ uv run --no-sync python -m unittest discover -s scripts
 
 A test expects an exception through `raises` of `bindings/python/tests/raising.py`, which matches the whole message.
 Where the decoder computes a number from malformed bytes, `raises_shape` matches the whole message with any number at each `{n}` of its template.
-`scripts/check_raises.py` fails on any other use of `pytest.raises`, except a bare call in a function that `scripts/check_raises_allowlist.txt` lists with its reason.
-It also fails on a template with `|`, `.*`, a brace or a backslash outside `{n}`.
+`scripts/check_raises.py` fails on any other use of `pytest.raises`, except a bare call in the body of a function that `scripts/check_raises_allowlist.txt` lists with its reason.
+A bare call is `pytest.raises` with one positional argument, the expected exception, and no keyword.
+The list names the function with each enclosing class and function, as in `Runner.run_case`.
+`scripts/check_raises.py` also fails on a template with `|`, `.*`, a brace or a backslash outside `{n}`.
 
 A test may pass an argument of a type that the stub does not admit, to check what the extension does with it at run time.
 It silences the type checker on the one line that the checker reports, with `# ty: ignore[<rule>]` naming the reported rule.

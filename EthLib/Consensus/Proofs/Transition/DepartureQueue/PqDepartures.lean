@@ -47,7 +47,7 @@ private structure PqExitPartials (config : Config) {fork : Fork} (electra : .pec
     DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
       (calls.map (·.call)) (t.earliestExitEpoch electra) (t.exitBalanceToConsume electra) ∧
     DepartureCoverage s t calls ∧ PartialsAppended electra s t calls ∧
-      ∀ called ∈ calls, exitChurnLimit config s = .ok called.call.rate ∧
+      ∀ called ∈ calls, exitChurnLimitAtFork config s = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first
 
 private theorem PqExitPartials.of_queues {fork : Fork} {electra : .pectra ≤ fork}
@@ -257,7 +257,7 @@ private theorem parentPayload_partials_calls_pq {fork : Fork}
         (s.consolidationBalanceToConsume electra) (cons.map (·.call))
         (parented.earliestConsolidationEpoch electra)
         (parented.consolidationBalanceToConsume electra) ∧
-      (∀ called ∈ exits, exitChurnLimit config s = .ok called.call.rate ∧
+      (∀ called ∈ exits, exitChurnLimitAtFork config s = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first) ∧
       (∀ called ∈ cons, getConsolidationChurnLimit config s = .ok called.call.rate) := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
@@ -375,7 +375,7 @@ private theorem block_departures_partials_pq {fork : Fork} (pq : .pq ≤ fork)
         (consolidations.map (·.call))
         (t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
         (t.consolidationBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
-      (∀ called ∈ exits, exitChurnLimit config s = .ok called.call.rate ∧
+      (∀ called ∈ exits, exitChurnLimitAtFork config s = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first) ∧
       (∀ called ∈ consolidations, getConsolidationChurnLimit config s = .ok called.call.rate) ∧
       ∃ removed : List PendingPartialWithdrawal,
@@ -518,7 +518,7 @@ private theorem epoch_departures_partials {fork : Fork} {s t : BeaconState prese
         (calls.map (·.call)) (t.earliestExitEpoch electra) (t.exitBalanceToConsume electra) ∧
       t.earliestConsolidationEpoch electra = s.earliestConsolidationEpoch electra ∧
       t.consolidationBalanceToConsume electra = s.consolidationBalanceToConsume electra ∧
-      ∀ called ∈ calls, exitChurnLimit config s = .ok called.call.rate ∧
+      ∀ called ∈ calls, exitChurnLimitAtFork config s = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first := by
   obtain ⟨rewarded, registered, head, entriesOk, tail⟩ := processEpoch_registryCut ok
   -- The stages before the registry pass keep the slot, the registry, the queues and the sets.
@@ -627,7 +627,7 @@ private theorem epoch_departures_partials {fork : Fork} {s t : BeaconState prese
     have total := total_of_sitePrefix (toRewarded.trans kept) (frameRewarded.trans held.2)
     refine ⟨?_, ?_⟩
     · rw [← rate]
-      simp only [exitChurnLimit, getExitChurnLimit, getActivationExitChurnLimit,
+      simp only [exitChurnLimitAtFork, getExitChurnLimit, getActivationExitChurnLimit,
         getBalanceChurnLimit, total]
     · have epoch : getCurrentEpoch site = getCurrentEpoch s := by
         simp only [getCurrentEpoch, slot, headKept.1]
@@ -677,7 +677,7 @@ private theorem step_departures_partials_pq {x y : ForkedBeaconState preset}
         (x.state.consolidationBalanceToConsume electra) (consolidations.map (·.call))
         (y.state.earliestConsolidationEpoch targetElectra)
         (y.state.consolidationBalanceToConsume targetElectra) ∧
-      (∀ called ∈ exits, exitChurnLimit config x.state = .ok called.call.rate ∧
+      (∀ called ∈ exits, exitChurnLimitAtFork config x.state = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch x.state) = .ok called.call.first) ∧
       (∀ called ∈ consolidations,
         getConsolidationChurnLimit config x.state = .ok called.call.rate) ∧
@@ -692,7 +692,7 @@ private theorem step_departures_partials_pq {x y : ForkedBeaconState preset}
     obtain rfl := processUpgrades_eq_of_pq (forked := ⟨x.fork, advanced⟩) pq upgraded
     obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
     obtain ⟨writes, cachedEq⟩ := processSlot_ok run.cachedOk
-    obtain ⟨_, epoched⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epoched⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · rw [cachedEq] at epoched
       have cachedIndexable : (writes.apply x.state).RegistryIndexable := indexable
       obtain ⟨exits, covered, appended, exitTrace, consEpoch, consBalance, exitRates⟩ :=
@@ -747,7 +747,7 @@ private theorem run_departures_partials_pq {x y : ForkedBeaconState preset}
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :

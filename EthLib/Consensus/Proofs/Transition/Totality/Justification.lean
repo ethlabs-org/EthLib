@@ -103,13 +103,15 @@ A recent epoch is the previous or the current one.
 
 The registry must stay within its limit.
 
-The lists of flags must have one entry for each validator.
+The lists of flags must have one entry for each validator, and the flag index must be below 8.
+
+The flags are one byte in the Altair beacon chain specification, §Types.
 
 From PQ the members of each attesting set must be registry positions.
 
 From PQ the attesting set of the epoch must also be held. -/
 theorem getUnslashedParticipatingIndices_exists_ok (within : state.RegistryWithinLimit)
-    (altair : .altair ≤ fork) (flagIndex : UInt64) {epoch : Epoch}
+    (altair : .altair ≤ fork) (flagIndex : UInt64) (small : flagIndex < 8) {epoch : Epoch}
     (recent : epoch = getPreviousEpoch state ∨ epoch = getCurrentEpoch state)
     (sized : ParticipationMatches state) (inRange : AttestingSetsInRange state)
     (held : AttestingSetHeld state epoch) :
@@ -143,7 +145,38 @@ theorem getUnslashedParticipatingIndices_exists_ok (within : state.RegistryWithi
   have found : getValidator state index = .ok state.validators.data[index.toNat] :=
     getValidator_eq_ok_iff.mpr (Array.getElem?_eq_getElem lt)
   rw [Array.getElem?_eq_getElem (by omega)]
-  exact ⟨_, by simp only [found]; rfl⟩
+  exact ⟨_, by simp only [UInt64.not_le.mpr small, ↓reduceIte, found]; rfl⟩
+
+/-- From Altair, at a flag index of 8 or more, the lookup of participants fails with that index.
+
+The epoch must be recent and have an active validator, under the hypotheses of success.
+
+The flags are one byte in the Altair beacon chain specification, §Types. -/
+theorem getUnslashedParticipatingIndices_eq_error_of_eight_le (within : state.RegistryWithinLimit)
+    (altair : .altair ≤ fork) {flagIndex : UInt64} (large : 8 ≤ flagIndex) {epoch : Epoch}
+    (recent : epoch = getPreviousEpoch state ∨ epoch = getCurrentEpoch state)
+    (sized : ParticipationMatches state) (active : getActiveValidatorIndices state epoch ≠ []) :
+    getUnslashedParticipatingIndices state altair flagIndex epoch =
+      .error (.flagIndexOutOfRange flagIndex) := by
+  unfold getUnslashedParticipatingIndices
+  dsimp only
+  rw [ite_eq_left_of_eq_true _ _ (eq_true recent)]
+  rw [getActiveValidatorIndicesChecked_of_within within]
+  simp only [bind, Except.bind]
+  have sizedAt : (if epoch = getCurrentEpoch state then
+      (state.currentEpochParticipation altair).data
+      else (state.previousEpochParticipation altair).data).size =
+        state.validators.data.size := by
+    split
+    · exact (sized altair).2
+    · exact (sized altair).1
+  generalize (if epoch = getCurrentEpoch state then (state.currentEpochParticipation altair).data
+    else (state.previousEpochParticipation altair).data) = participation at sizedAt ⊢
+  -- The first active validator has its flags, and then fails on the flag index.
+  obtain ⟨first, rest, listed⟩ := List.exists_cons_of_ne_nil active
+  have lt := lt_size_of_mem_getActiveValidatorIndices (listed ▸ List.mem_cons_self)
+  rw [listed, List.mapM_cons, Array.getElem?_eq_getElem (by omega)]
+  simp only [large, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
 
 /-- Before PQ the validators with a flag in a recent epoch succeed, and are in the registry. -/
 theorem getUnslashedParticipatingIndices_exists_ok_of_lt (before : fork < .pq)
@@ -182,20 +215,25 @@ private theorem finalizes_exists_ok {source gap : Epoch}
   · exact ⟨source + gap == currentEpoch, by simp [addChecked_of_lt fits, liftArith, liftAccessor,
       Except.mapError, bind, Except.bind, pure, Except.pure]⟩
 
-/-- The votes are weighed when the products fit, the roots succeed and the sums of epochs fit.
-
-The roots are those of the first blocks of the previous and the current epoch.
-
-The products are the target balances times three and the active balance times two.
-
-The sums are the previous justified epoch plus three and the current one plus two. -/
-private theorem weighJustificationAndFinalization_exists_ok {total previous current : Gwei}
+/-- The votes are weighed when the products fit, the roots succeed and the sums of epochs fit. -/
+private theorem weighJustificationAndFinalization_exists_ok
+    -- The active balance, and the target balances of the previous and the current epoch.
+    {total previous current : Gwei}
+    -- The root of the first block of the previous epoch is read.
     (previousRoot : ∃ root, getBlockRoot state (getPreviousEpoch state) = .ok root)
+    -- The root of the first block of the current epoch is read.
     (currentRoot : ∃ root, getBlockRoot state (getCurrentEpoch state) = .ok root)
-    (totalFits : total.toNat * 2 < 2 ^ 64) (previousFits : previous.toNat * 3 < 2 ^ 64)
+    -- The active balance times two is below `2^64`.
+    (totalFits : total.toNat * 2 < 2 ^ 64)
+    -- The target balance of the previous epoch times three is below `2^64`.
+    (previousFits : previous.toNat * 3 < 2 ^ 64)
+    -- The target balance of the current epoch times three is below `2^64`.
     (currentFits : current.toNat * 3 < 2 ^ 64)
+    -- The previous justified epoch plus three is below `2^64`.
     (oldPrevious : state.previousJustifiedCheckpoint.epoch.toNat + 3 < 2 ^ 64)
+    -- The current justified epoch plus two is below `2^64`.
     (oldCurrent : state.currentJustifiedCheckpoint.epoch.toNat + 2 < 2 ^ 64) :
+    -- Weighing the votes succeeds.
     ∃ after, weighJustificationAndFinalization state total previous current = .ok after := by
   unfold weighJustificationAndFinalization
   dsimp only
@@ -244,19 +282,17 @@ theorem getUnslashedAttestingIndices_exists_ok (early : fork < .pq)
   rw [listsOk]
   exact bind_ok_iff.mpr ⟨_, rfl, unslashedOk⟩
 
-/-- Before Altair, the balance of the signers of some pending attestations succeeds.
-
-The signers of each attestation must succeed.
-
-The sum of the effective balances must be below 2^64.
-
-The balance is then at most one increment or that sum, whichever is larger. -/
-private theorem getAttestingBalance_exists_ok (early : fork < .pq)
+/-- The balance of the signers of some pending attestations succeeds. -/
+theorem getAttestingBalance_exists_ok (early : fork < .pq)
+    -- The sum of the effective balances is below 2^64.
     (summed : effectiveBalanceSum state < 2 ^ 64)
     {attestations : Array (PendingAttestation preset)}
+    -- The signers of each attestation succeed.
     (resolved : ∀ attestation ∈ attestations,
       ∃ signers, getPendingAttestingIndices state attestation = .ok signers) :
+    -- The balance succeeds with `total`.
     ∃ total, getAttestingBalance state attestations = .ok total ∧
+      -- It is at most one increment or the sum of the effective balances, whichever is larger.
       total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) := by
   obtain ⟨attesters, attestersOk, inside⟩ := getUnslashedAttestingIndices_exists_ok early resolved
   obtain ⟨total, totalOk, bounded⟩ := getTotalBalance_exists_ok inside summed
@@ -312,33 +348,31 @@ theorem getMatchingTargetAttestations_exists_ok (before : fork < .altair) {epoch
       fun attestation member => Array.mem_of_mem_filter member⟩
     simp [empty, read, liftAccessor, Except.mapError, bind, Except.bind, pure, Except.pure]
 
-/-- Justification and finalization succeed at the last slot of an epoch, under bounds on the state.
-
-From Altair each list of participation flags must have one entry for each validator.
-
-Before Altair the committee and the signers of each recent pending attestation must succeed.
-
-The invariant of the state transition does not carry either of these two yet. -/
+/-- Justification and finalization succeed at the last slot of an epoch, under bounds. -/
 theorem processJustificationAndFinalization_total
-    -- An epoch of the preset must have two slots at least.
-    --
-    -- Its buffer of block roots must reach the epoch before.
+    -- An epoch of the preset has two slots at least, and its root buffer reaches the epoch before.
     (roots : preset.RootsReachPreviousEpoch)
     -- The step runs at the last slot of an epoch.
     (last : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
     -- The slot plus the length of that buffer must be below 2^64.
     (room : state.slot.toNat + preset.SLOTS_PER_HISTORICAL_ROOT.toNat < 2 ^ 64)
-    -- The registry must stay within its limit, and the checkpoints must be in order.
-    (within : state.RegistryWithinLimit) (ordered : CheckpointsOrdered state)
+    -- The registry must hold at most the number of validators that the preset allows.
+    (within : state.RegistryWithinLimit)
+    -- The finalized, previous justified and current justified epochs must be in order.
+    (ordered : CheckpointsOrdered state)
     -- The current justified checkpoint must be at most the previous epoch.
     (settled : JustifiedSettled state)
     -- Three times the sum of one increment and all effective balances must be below 2^64.
     (summed : 3 * (preset.EFFECTIVE_BALANCE_INCREMENT.toNat + effectiveBalanceSum state) < 2 ^ 64)
-    (sized : ParticipationMatches state) (resolved : PendingResolved state)
+    -- From Altair, each list of participation flags must have one entry for each validator.
+    (sized : ParticipationMatches state)
+    -- Before Altair, the committee and the signers of each recent pending attestation succeed.
+    (resolved : PendingResolved state)
     -- From PQ the recent attesting sets must be held, with members in the registry.
     (inRange : AttestingSetsInRange state)
     (held : AttestingSetHeld state (getCurrentEpoch state))
     (heldPrevious : AttestingSetHeld state (getPreviousEpoch state)) :
+    -- Justification and finalization succeed.
     ∃ after, processJustificationAndFinalization state = .ok after := by
   by_cases early : getCurrentEpoch state ≤ GENESIS_EPOCH + 1
   · by_cases altair : .altair ≤ fork
@@ -394,9 +428,9 @@ theorem processJustificationAndFinalization_total
     --
     -- The step sums the balances that vote for the previous and the current targets.
     obtain ⟨previous, previousOk, previousIn⟩ := getUnslashedParticipatingIndices_exists_ok
-      within altair TIMELY_TARGET_FLAG_INDEX (.inl rfl) sized inRange heldPrevious
+      within altair TIMELY_TARGET_FLAG_INDEX (by decide) (.inl rfl) sized inRange heldPrevious
     obtain ⟨current, currentOk, currentIn⟩ := getUnslashedParticipatingIndices_exists_ok
-      within altair TIMELY_TARGET_FLAG_INDEX (.inr rfl) sized inRange held
+      within altair TIMELY_TARGET_FLAG_INDEX (by decide) (.inr rfl) sized inRange held
     -- Ring spec `613c2731b`, `process_justification_and_finalization`:
     -- each target is filtered by its epoch's core; both tests read the current core total.
     by_cases pq : .pq ≤ fork

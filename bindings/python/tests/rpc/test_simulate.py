@@ -10,16 +10,24 @@ from typing import Any, Final
 import pytest
 
 from ethlib.execution import rpc
+from ethlib.serialization import rlp
 from ethlib.state import state_root
+from json_values import as_int, as_list, as_object, as_str, parse
 from raising import raises
+from rlp_items import as_list as rlp_list
 
 from .chain import (
     FIXTURES,
+    ReplayChain,
+    answers_of,
     block_hash,
+    fixture_answers,
     genesis_block,
     genesis_state,
     read_fixture,
     replay_chain,
+    scalar,
+    synthetic_genesis,
 )
 
 # The vendored fixtures of the method.
@@ -38,9 +46,9 @@ def _answer_codes(requests: list[str]) -> list[int | None]:
     codes: list[int | None] = []
     for text in replay_chain().serve(requests):
         assert text is not None
-        response = json.loads(text)
+        response = as_object(parse(text))
         assert set(response) in ({"jsonrpc", "id", "error"}, {"jsonrpc", "id", "result"})
-        codes.append(response["error"]["code"] if "error" in response else RESULT)
+        codes.append(as_int(response, "error", "code") if "error" in response else RESULT)
     return codes
 
 
@@ -70,17 +78,20 @@ def _request(payload: Mapping[str, Any], *block: str) -> str:
 
 def test_every_fixture_is_vendored() -> None:
     """The suite holds every fixture of the method at the pinned commit."""
-    assert len(SIMULATE) == 105
+    assert len(SIMULATE) == 107
+
+
+@pytest.fixture(scope="module")
+def answers() -> dict[str, dict[str, Any]]:
+    """The response of the chain to each request of the fixtures, by its text."""
+    return fixture_answers(SIMULATE)
 
 
 @pytest.mark.parametrize("path", SIMULATE, ids=lambda path: path.stem)
-def test_fixture(path: Path) -> None:
+def test_fixture(path: Path, answers: dict[str, dict[str, Any]]) -> None:
     """The view answers the code or the blocks of each request; the source fixes no message."""
-    exchanges = read_fixture(path).exchanges
-    texts = replay_chain().serve([exchange.request for exchange in exchanges])
-    for exchange, text in zip(exchanges, texts, strict=True):
-        assert text is not None
-        response = json.loads(text)
+    for exchange in read_fixture(path).exchanges:
+        response = answers[exchange.request]
         if "error" in exchange.response:
             assert response["error"]["code"] == exchange.response["error"]["code"]
         else:
@@ -97,13 +108,180 @@ RETURN_42: Final = "0x602a60005260206000f3"
 WORD_42: Final = f"0x{42:064x}"
 
 
-def _return_data(overrides: Mapping[str, Any], targets: list[str]) -> list[str]:
-    """The data that a call with the input 0x1234 to each target returns, after the overrides."""
-    calls = [{"from": CALLER, "to": target, "input": "0x1234"} for target in targets]
-    payload = {"blockStateCalls": [{"stateOverrides": overrides, "calls": calls}]}
-    (text,) = replay_chain().serve([_request(payload)])
-    assert text is not None
-    return [call["returnData"] for call in json.loads(text)["result"][0]["calls"]]
+# Two withdrawals to the same address, of 2 and 3 Gwei.
+WITHDRAWALS: Final = [
+    {
+        "index": f"0x{i:x}",
+        "validatorIndex": f"0x{i + 1:x}",
+        "address": MOVED,
+        "amount": f"0x{i + 2:x}",
+    }
+    for i in range(2)
+]
+
+
+@pytest.mark.parametrize(
+    ("withdrawals", "credited"),
+    [(None, 17), ([], 17), (WITHDRAWALS, 5_000_000_017)],
+    ids=["omitted", "empty", "credit"],
+)
+def test_simulate_withdrawals_override(
+    withdrawals: list[dict[str, str]] | None, credited: int
+) -> None:
+    """A withdrawal override credits its address after the calls of its block."""
+    call = {"from": CALLER, "to": MOVED, "gas": "0x186a0"}
+    # SELFBALANCE, then store and return the 32-byte word.
+    first: dict[str, Any] = {
+        "stateOverrides": {MOVED: {"balance": hex(17), "code": "0x475f5260205ff3"}},
+        "calls": [call],
+    }
+    if withdrawals is not None:
+        first["blockOverrides"] = {"withdrawals": withdrawals}
+    request = _request({"blockStateCalls": [first, {"calls": [call]}]})
+    blocks = as_list(answers_of([request])[request], "result")
+    assert [as_list(block, "withdrawals") for block in blocks] == [withdrawals or [], []]
+    # EIP-4895 credits 10^9 wei per Gwei, after the calls of the block.
+    for block, balance in zip(blocks, (17, credited), strict=True):
+        assert as_str(block, "calls", 0, "status") == "0x1"
+        assert as_str(block, "calls", 0, "returnData") == f"0x{balance:064x}"
+
+
+@pytest.mark.parametrize("validation", [None, False, True])
+def test_simulate_reports_blob_base_fee(validation: bool | None) -> None:
+    """BLOBBASEFEE reads the computed blob price even if validation is absent or off."""
+    # BLOBBASEFEE; store and return the 32-byte word.
+    block: dict[str, Any] = {
+        "stateOverrides": {MOVED: {"code": "0x4a5f5260205ff3"}},
+        "calls": [{"from": CALLER, "to": MOVED, "gas": "0x186a0"}],
+    }
+    payload: dict[str, Any] = {"blockStateCalls": [block]}
+    if validation is not None:
+        payload["validation"] = validation
+    if validation is True:
+        block["stateOverrides"][CALLER] = {"balance": "0x1000000000000000"}
+        block["calls"][0]["maxFeePerGas"] = "0x1000000000"
+    request = _request(payload)
+    call = as_object(answers_of([request])[request], "result", 0, "calls", 0)
+    assert as_str(call, "status") == "0x1"
+    # This chain's next block has zero excess blob gas, so EIP-4844 gives 1 wei.
+    assert as_str(call, "returnData") == f"0x{1:064x}"
+
+
+@pytest.mark.parametrize(
+    ("prague", "excess_blobs", "blob_fee"),
+    [(False, 77, 20), (True, 74, 6)],
+    ids=["cancun", "prague-activation"],
+)
+def test_simulate_uses_the_child_blob_schedule(
+    prague: bool, excess_blobs: int, blob_fee: int
+) -> None:
+    """A block at the Prague activation uses the new target and update fraction."""
+    # The fixture gives the request queue contracts that Prague calls.
+    state = replay_chain().state
+    config = {
+        "chainId": 1,
+        "depositContractAddress": "0x" + "00" * 20,
+        "activations": [["dencun", "block", 0]],
+    }
+    if prague:
+        config["activations"].append(["pectra", "time", 112])
+    gas_per_blob = 2**17
+    block = rlp_list(rlp.decode(synthetic_genesis("dencun", state)))
+    header = rlp_list(block[0])
+    # The parent has an excess of 80 blobs and uses no blob gas.
+    header[18] = scalar(80 * gas_per_blob)
+    block[0] = header
+    head = ("dencun", rlp.encode(block))
+    chain = ReplayChain(
+        config=config,
+        state=state,
+        blocks=(head,),
+        forkchoice=(block_hash(head), bytes(32), bytes(32)),
+        network_id=1,
+    )
+    request = _request(
+        {
+            "blockStateCalls": [
+                {
+                    "stateOverrides": {MOVED: {"code": "0x4a5f5260205ff3"}},
+                    "calls": [{"from": CALLER, "to": MOVED, "gas": "0x186a0"}],
+                }
+            ]
+        },
+        "latest",
+    )
+    (answer,) = chain.serve([request])
+    assert answer is not None
+    simulated = as_object(parse(answer), "result", 0)
+    assert as_str(simulated, "timestamp") == "0x70"
+    # EIP-4844 subtracts three blobs and uses 3338477 in Cancun.
+    # EIP-7691 subtracts six blobs and uses 5007716 at Prague.
+    assert as_str(simulated, "excessBlobGas") == hex(excess_blobs * gas_per_blob)
+    assert as_str(simulated, "calls", 0, "status") == "0x1"
+    assert as_str(simulated, "calls", 0, "returnData") == f"0x{blob_fee:064x}"
+
+
+@pytest.mark.parametrize(
+    ("validation", "cap"),
+    [
+        (False, None),
+        (False, "0x0"),
+        (False, "0x1"),
+        (False, "0x2"),
+        (False, "0x5"),
+        (True, "0x0"),
+        (True, "0x2"),
+    ],
+)
+def test_simulate_applies_blob_fee_cap(validation: bool, cap: str | None) -> None:
+    """Without validation a zero or omitted cap waives the blob fee; other caps meet the price."""
+    tx: dict[str, Any] = {
+        "from": CALLER,
+        "to": MOVED,
+        "gas": "0x186a0",
+        "blobVersionedHashes": ["0x01" + "00" * 31],
+    }
+    if cap is not None:
+        tx["maxFeePerBlobGas"] = cap
+    if validation:
+        tx["maxFeePerGas"] = "0x1"
+    request = _request(
+        {
+            "validation": validation,
+            "blockStateCalls": [
+                {
+                    "blockOverrides": {"blobBaseFee": "0x2", "baseFeePerGas": "0x0"},
+                    "stateOverrides": {
+                        CALLER: {"balance": "0x100000"},
+                        # Return BLOBBASEFEE and the caller's balance after buying gas.
+                        MOVED: {"code": "0x4a5f52333160205260405ff3"},
+                    },
+                    "calls": [tx],
+                },
+            ],
+        }
+    )
+    response = answers_of([request])[request]
+    capped = int(cap or "0x0", 16)
+    # Without validation, a cap of 0 or none is waived; any other cap meets the price.
+    if capped < 2 and (validation or capped != 0):
+        # EthLib's code for a rule that the method's error list leaves out.
+        assert as_int(response, "error", "code") == -32602
+        assert as_str(response, "error", "message").endswith(
+            f"maximum fee per blob gas {capped} is below the blob gas price 2"
+        )
+        return
+    call = as_object(response, "result", 0, "calls", 0)
+    assert as_str(call, "status") == "0x1"
+    # A checked cap pays the block's price for one blob of 2^17 blob gas, not the cap.
+    paid = 2 * 131_072 if capped else 0
+    assert as_str(call, "returnData") == f"0x{2:064x}{0x100000 - paid:064x}"
+
+
+def _precompile_request(overrides: Mapping[str, Any]) -> str:
+    """The request that sends 0x1234 to the identity address and to its destination."""
+    calls = [{"from": CALLER, "to": target, "input": "0x1234"} for target in (IDENTITY, MOVED)]
+    return _request({"blockStateCalls": [{"stateOverrides": overrides, "calls": calls}]})
 
 
 # The state override schema moves a precompile before it sets code, and code replaces it.
@@ -127,9 +305,12 @@ PRECOMPILE_CODE = [
 
 
 @pytest.mark.parametrize(("overrides", "data"), PRECOMPILE_CODE)
-def test_precompile_code(overrides: Mapping[str, Any], data: list[str]) -> None:
+def test_precompile_code(
+    overrides: Mapping[str, Any], data: list[str], override_answers: dict[str, dict[str, Any]]
+) -> None:
     """Calls to the identity address and to its destination run the code or the precompile."""
-    assert _return_data(overrides, [IDENTITY, MOVED]) == data
+    calls = as_list(override_answers[_precompile_request(overrides)], "result", 0, "calls")
+    assert [as_str(call, "returnData") for call in calls] == data
 
 
 # An account that delegates to the SHA-256 precompile, and a proxy whose code calls that account.
@@ -142,20 +323,16 @@ CALL_DELEGATOR: Final = f"0x6000600060006000600073{DELEGATOR[2:]}5af1503d6000600
 SHA256_1234: Final = f"0x{hashlib.sha256(bytes.fromhex('1234')).hexdigest()}"
 
 
-def _delegation_data(overrides: list[Mapping[str, Any]]) -> list[list[str]]:
-    """The return data of calls to the delegator, to the proxy and to SHA-256 in each block.
-
-    The first block also sets the delegation of the delegator and the code of the proxy.
-    """
+def _delegation_request(overrides: list[Mapping[str, Any]]) -> str:
+    """The request that calls the delegator, the proxy and SHA-256 in each block."""
+    # The first block also sets the delegation of the delegator and the code of the proxy.
     accounts = {DELEGATOR: {"code": DELEGATION}, PROXY: {"code": CALL_DELEGATOR}}
     calls = [{"from": CALLER, "to": to, "input": "0x1234"} for to in (DELEGATOR, PROXY, SHA256)]
     blocks = [
         {"stateOverrides": {**(accounts if number == 0 else {}), **override}, "calls": calls}
         for number, override in enumerate(overrides)
     ]
-    (text,) = replay_chain().serve([_request({"blockStateCalls": blocks})])
-    assert text is not None
-    return [[call["returnData"] for call in block["calls"]] for block in json.loads(text)["result"]]
+    return _request({"blockStateCalls": blocks})
 
 
 # Code replaces a precompile only in its block, and the code stays in the state after it.
@@ -170,21 +347,42 @@ DELEGATION_TO_PRECOMPILE = [
 ]
 
 
+@pytest.fixture(scope="module")
+def override_answers() -> dict[str, dict[str, Any]]:
+    """The responses to both sets of precompile overrides, from one replay."""
+    requests = []
+    for case in PRECOMPILE_CODE:
+        accounts = case.values[0]
+        assert isinstance(accounts, dict)
+        requests.append(_precompile_request(accounts))
+    for case in DELEGATION_TO_PRECOMPILE:
+        blocks = case.values[0]
+        assert isinstance(blocks, list)
+        requests.append(_delegation_request(blocks))
+    return answers_of(requests)
+
+
 @pytest.mark.parametrize(("overrides", "data"), DELEGATION_TO_PRECOMPILE)
 def test_delegation_to_precompile(
-    overrides: list[Mapping[str, Any]], data: list[list[str]]
+    overrides: list[Mapping[str, Any]],
+    data: list[list[str]],
+    override_answers: dict[str, dict[str, Any]],
 ) -> None:
     """A delegation to a precompile runs the code that replaces it in its block, else empty code.
 
     This holds for the first frame and for an inner CALL, also when an earlier block set the code.
     """
-    assert _delegation_data(overrides) == data
+    blocks = as_list(override_answers[_delegation_request(overrides)], "result")
+    assert [
+        [as_str(call, "returnData") for call in as_list(block, "calls")] for block in blocks
+    ] == data
 
 
 # Requests that pass every check before the execution, and requests that fail one.
 CHECKS = [
     pytest.param({"blockStateCalls": [{}]}, RESULT, id="one-empty-block"),
-    pytest.param({"blockStateCalls": []}, RESULT, id="no-block"),
+    # The schema asks for at least one block.
+    pytest.param({"blockStateCalls": []}, -32602, id="no-block"),
     # A gap counts toward the limit of 256 blocks: 256 blocks fit, 257 do not.
     pytest.param(
         {"blockStateCalls": [{"blockOverrides": {"number": hex(HEAD_NUMBER + 256)}}]},
@@ -253,10 +451,23 @@ CHECKS = [
 ]
 
 
+@pytest.fixture(scope="module")
+def check_codes() -> dict[str, int | None]:
+    """The error code of each validation case, or None for a result, by request text."""
+    requests = []
+    for case in CHECKS:
+        payload = case.values[0]
+        assert isinstance(payload, dict)
+        requests.append(_request(payload))
+    return dict(zip(requests, _answer_codes(requests), strict=True))
+
+
 @pytest.mark.parametrize(("payload", "code"), CHECKS)
-def test_checks(payload: Mapping[str, Any], code: int | None) -> None:
+def test_checks(
+    payload: Mapping[str, Any], code: int | None, check_codes: dict[str, int | None]
+) -> None:
     """A request on the head gets the code of the first check that it fails."""
-    assert _answer_codes([_request(payload)]) == [code]
+    assert check_codes[_request(payload)] == code
 
 
 def test_item_cap_with_validation() -> None:
@@ -425,6 +636,41 @@ def test_default_time_above_uint64_message() -> None:
     }
 
 
+def test_gap_time_at_uint64_bound() -> None:
+    """A gap block at the time 2^64 - 2 runs, and a gap block that would reach 2^64 gets -38021."""
+    # The notes of the method reject a gap block whose time passes 2^64 - 1, with -38021.
+    # The first block takes the number after the head, and the second skips one number.
+    # A first block at 2^64 - 14 puts the gap block 12 seconds later, at 2^64 - 2.
+    # A gap block needs a later block, so 2^64 - 2 is the latest time that it can take.
+    # A first block at 2^64 - 12 puts the gap block at 2^64, which no 64-bit time holds.
+    # The next block then cannot be later either, which the order of times answers with -38021 too.
+    limit = 2**64
+    requests = [
+        _request(
+            {
+                "blockStateCalls": [
+                    {"blockOverrides": {"time": hex(first_time)}},
+                    {"blockOverrides": {"number": hex(HEAD_NUMBER + 3), "time": hex(limit - 1)}},
+                ]
+            }
+        )
+        for first_time in (limit - 14, limit - 12)
+    ]
+    valid, invalid = replay_chain().serve(requests)
+    assert valid is not None and invalid is not None
+    result = json.loads(valid)["result"]
+    assert [int(block["number"], 16) for block in result] == [
+        HEAD_NUMBER + 1,
+        HEAD_NUMBER + 2,
+        HEAD_NUMBER + 3,
+    ]
+    assert [int(block["timestamp"], 16) for block in result] == [limit - 14, limit - 2, limit - 1]
+    # The source lists the code and this message, and EthLib appends the two times that it compares.
+    error = json.loads(invalid)["error"]
+    assert error["code"] == -38021
+    assert error["message"].startswith("Block timestamp in sequence did not increase")
+
+
 # A call of each kind with a large nonce, and the error that the request gets.
 # A set-code call holds its nonce in 64 bits, so its conversion refuses a nonce of 2^64.
 # Every other nonce reaches the rule of EIP-2681, which simulation answers as an internal error.
@@ -483,12 +729,14 @@ def test_gap_block_times() -> None:
         ]
     )
     assert text is not None
-    time = int(json.loads(text)["result"]["timestamp"], 16)
+    time = int(as_str(parse(text), "result", "timestamp"), 16)
     # On block 59, block 61 leaves a gap of one block, 12 seconds after block 59.
-    for offset, code in ((12, -38021), (13, RESULT)):
+    requests = []
+    for offset in (12, 13):
         overrides = {"number": hex(HEAD_NUMBER + 1), "time": hex(time + offset)}
         payload = {"blockStateCalls": [{"blockOverrides": overrides}]}
-        assert _answer_codes([_request(payload, base)]) == [code]
+        requests.append(_request(payload, base))
+    assert _answer_codes(requests) == [-38021, RESULT]
 
 
 # An account with a nonce, a balance, code and two slots, and the address of another account.
@@ -553,6 +801,31 @@ def test_override_creates_account() -> None:
     assert rpc.apply_overrides(state, {absent: {"nonce": "0x2"}}) == _root(created)
     moved = {absent: {"movePrecompileToAddress": OTHER}}
     assert rpc.apply_overrides(state, moved) == _root(ALLOC)
+
+
+# An address that has no account on the test chain.
+ABSENT: Final = f"0x{0xC3:040x}"
+
+
+def _absent_override(override: Mapping[str, Any]) -> tuple[str, str]:
+    """The state root and the hash of a simulated block that overrides the absent account."""
+    payload = {"blockStateCalls": [{"stateOverrides": {ABSENT: override}}]}
+    (text,) = replay_chain().serve([_request(payload)])
+    assert text is not None
+    (block,) = json.loads(text)["result"]
+    root, hash_ = block["stateRoot"], block["hash"]
+    assert isinstance(root, str)
+    assert isinstance(hash_, str)
+    return root, hash_
+
+
+@pytest.mark.parametrize("field", ["state", "stateDiff"])
+def test_zero_slots_create_no_account(field: str) -> None:
+    """An override of only zero slots at an address without an account leaves no account."""
+    untouched = _absent_override({})
+    # From Spurious Dragon, an override removes an account that it creates and leaves empty.
+    assert _absent_override({"state": {}}) == untouched
+    assert _absent_override({field: {_slot(1): _slot(0), _slot(2): _slot(0)}}) == untouched
 
 
 REJECTED = [

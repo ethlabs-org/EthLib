@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.Trace
 import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoadBlock
+import EthLib.Consensus.Proofs.Transition.ValidatorRoom
 import EthLib.Consensus.Proofs.Containers.State
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 
@@ -30,54 +31,33 @@ variable {preset : Preset} {fork : Fork} {config : Config}
   {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
   {store : Store preset fork}
 
-/-- In a reachable store, each block state is at or after the anchor state. -/
-theorem Store.Reachable.anchorSlot_le_of_blockState
-    (reachable : Store.Reachable config anchorState anchorBlock store) {root : Root}
-    {state : BeaconState preset fork} (found : store.blockStates[root]? = some state) :
-    anchorState.slot ≤ state.slot :=
-  reachable.blockState_induction reachable.blockStatesFromParents
-    (fun _ state => anchorState.slot ≤ state.slot) (fun _ _ => UInt64.le_refl _)
-    (fun _ _ _ _ _ _ _ _ _ _ _ _ _ transition previous => by
-      obtain ⟨lower, atBlock⟩ := stateTransition_slot transition
-      exact UInt64.le_trans previous (UInt64.le_of_lt (atBlock ▸ lower)))
-    found
-
-/-- In a reachable store, each known block is at or after the anchor block.
-
-The anchor block must not be after the anchor state. -/
-theorem Store.Reachable.anchorSlot_le
-    (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
-    (reachable : Store.Reachable config anchorState anchorBlock store) {root : Root}
-    {block : BeaconBlock preset fork} (found : store.blocks[root]? = some block) :
-    anchorBlock.slot ≤ block.slot := by
-  obtain ⟨_, -, -, notAnchor⟩ := reachable.blockStatesFromParents found
-  by_cases same : block = anchorBlock
-  · rw [same]
-    exact UInt64.le_refl _
-  · obtain ⟨parentState, checks, engine, signed, -, message, parentFound, transition⟩ :=
-      notAnchor same
-    obtain ⟨lower, -⟩ := stateTransition_slot transition
-    rw [message] at lower
-    exact UInt64.le_trans anchorSlot (UInt64.le_trans
-      (reachable.anchorSlot_le_of_blockState parentFound) (UInt64.le_of_lt lower))
-
-/-- The ancestor traversal composes a relation along the block transitions of the store.
-
-The relation needs to hold only for the transitions run with an allowed setting of the checks. -/
+/-- The ancestor traversal composes a relation along the block transitions of the store. -/
 private theorem Store.Reachable.relation_of_getAncestor_with {allowed : SignatureChecks → Prop}
+    -- A relation between two states.
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
+    -- The relation is reflexive.
     (refl : ∀ s, R s s)
+    -- The relation is transitive.
     (trans : ∀ {s m t}, R s m → R m t → R s t)
+    -- It relates each state to the state after a block, run with an allowed setting of the checks.
     (edge : ∀ {s t : BeaconState preset fork} {checks : SignatureChecks}
       {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork},
       allowed checks → stateTransition config checks engine s signed true = .ok t → R s t)
+    -- The slot of the anchor block is at most the slot of the anchor state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    -- The store is reachable from the anchor state and block.
     (reachable : Store.Reachable config anchorState anchorBlock store)
+    -- Each known block has a state: the anchor state, or the one after it with an allowed setting.
     (imported : store.BlockStatesFromParents config allowed anchorState anchorBlock)
+    -- A node, the ancestor that the walk reaches, and their states.
     {node ancestor : ForkChoiceNode} {slot : Slot} {state ancestorState : BeaconState preset fork}
+    -- The walk back from `node` to `slot` reaches `ancestor`.
     (walk : store.getAncestor node slot = .ok ancestor)
+    -- The store holds `state` at the root of `node`.
     (stateFound : store.blockStates[node.root]? = some state)
+    -- The store holds `ancestorState` at the root of `ancestor`.
     (ancestorFound : store.blockStates[ancestor.root]? = some ancestorState) :
+    -- The relation holds from `ancestorState` to `state`.
     R ancestorState state := by
   induction walk using Store.getAncestor_ok_induction generalizing state with
   | stop node block blockFound le =>
@@ -96,50 +76,69 @@ private theorem Store.Reachable.relation_of_getAncestor_with {allowed : Signatur
 
 /-- The existing ancestor traversal composes a relation along actual block transitions. -/
 theorem Store.Reachable.relation_of_getAncestor
+    -- A relation between two states.
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
+    -- The relation is reflexive.
     (refl : ∀ s, R s s)
+    -- The relation is transitive.
     (trans : ∀ {s m t}, R s m → R m t → R s t)
+    -- It relates each state to the state after a block, run with any setting of the checks.
     (edge : ∀ {s t : BeaconState preset fork} {checks : SignatureChecks}
       {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork},
       stateTransition config checks engine s signed true = .ok t → R s t)
+    -- The slot of the anchor block is at most the slot of the anchor state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    -- The store is reachable from the anchor state and block.
     (reachable : Store.Reachable config anchorState anchorBlock store)
+    -- A node, the ancestor that the walk reaches, and their states.
     {node ancestor : ForkChoiceNode} {slot : Slot} {state ancestorState : BeaconState preset fork}
+    -- The walk back from `node` to `slot` reaches `ancestor`.
     (walk : store.getAncestor node slot = .ok ancestor)
+    -- The store holds `state` at the root of `node`.
     (stateFound : store.blockStates[node.root]? = some state)
+    -- The store holds `ancestorState` at the root of `ancestor`.
     (ancestorFound : store.blockStates[ancestor.root]? = some ancestorState) :
+    -- The relation holds from `ancestorState` to `state`.
     R ancestorState state :=
   reachable.relation_of_getAncestor_with R refl trans (fun _ ok => edge ok) anchorSlot
     reachable.blockStatesFromParents walk stateFound ancestorFound
 
-/-- In a reachable store, a walk back from a block gives a run to its state.
-
-The run starts at the state of the ancestor that the walk reaches.
-
-The anchor block must not be after the anchor state. -/
+/-- In a reachable store, a walk back from a block gives a run to its state. -/
 theorem Store.Reachable.runKept_of_getAncestor
+    -- The slot of the anchor block is at most the slot of the anchor state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    -- The store is reachable from the anchor state and block.
     (reachable : Store.Reachable config anchorState anchorBlock store)
+    -- A node, the ancestor that the walk reaches, and their states.
     {node ancestor : ForkChoiceNode} {slot : Slot} {state ancestorState : BeaconState preset fork}
+    -- The walk back from `node` to `slot` reaches `ancestor`.
     (walk : store.getAncestor node slot = .ok ancestor)
+    -- The store holds `state` at the root of `node`.
     (stateFound : store.blockStates[node.root]? = some state)
+    -- The store holds `ancestorState` at the root of `ancestor`.
     (ancestorFound : store.blockStates[ancestor.root]? = some ancestorState) :
+    -- The state `state` can follow `ancestorState` by slots and blocks.
     RunKept ancestorState state :=
   reachable.relation_of_getAncestor RunKept RunKept.refl (fun one two => one.trans two)
     (fun ok => runKept_stateTransition ok) anchorSlot walk stateFound ancestorFound
 
-/-- A walk back stays at a block at or below the slot.
-
-Otherwise it ends at the parent of a block above the slot.
-
-The walk to the slot of that block reaches it. -/
+/-- A walk back stays at a block at or below the slot, or ends at the parent of one above it. -/
 private theorem Store.getAncestor_last {node ancestor : ForkChoiceNode} {slot : Slot}
+    -- The store holds `block` at the root of `node`.
     {block : BeaconBlock preset fork} (found : store.blocks[node.root]? = some block)
+    -- The walk back from `node` to `slot` reaches `ancestor`.
     (walk : store.getAncestor node slot = .ok ancestor) :
+    -- The block is at or below `slot`, and the walk stays at `node`.
     (block.slot ≤ slot ∧ ancestor = node) ∨
+      -- Or the store holds a block `childBlock` at the root of a node `child`.
       ∃ child childBlock, store.blocks[child.root]? = some childBlock ∧
-        childBlock.slot ≤ block.slot ∧ slot < childBlock.slot ∧
+        -- That block is at or below the slot of `block`.
+        childBlock.slot ≤ block.slot ∧
+        -- It is above `slot`.
+        slot < childBlock.slot ∧
+        -- Its parent is the root of `ancestor`.
         childBlock.parentRoot = ancestor.root ∧
+        -- The walk back from `node` to the slot of that block reaches `child`.
         store.getAncestor node childBlock.slot = .ok child := by
   induction walk using Store.getAncestor_ok_induction generalizing block with
   | stop node block' blockFound le =>
@@ -159,31 +158,45 @@ private theorem Store.getAncestor_last {node ancestor : ForkChoiceNode} {slot : 
       rw [Store.getAncestor_step found (UInt64.not_le.mpr childLower) parentFound lower]
       exact childWalk
 
-/-- Construct the actual checkpoint prefix and compose a relation through its descendants.
-
-The relation needs to hold only for the transitions run with the store's setting of the checks. -/
+/-- Construct the actual checkpoint prefix and compose a relation through its descendants. -/
 theorem Store.ForwardReachableWith.relation_of_checkpointPrefix_with {checks : SignatureChecks}
+    -- A relation between two states.
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
+    -- The relation is reflexive.
     (refl : ∀ s, R s s)
+    -- The relation is transitive.
     (trans : ∀ {s m t}, R s m → R m t → R s t)
+    -- It relates each state to the state after a block, run with the setting `checks`.
     (edge : ∀ {s t : BeaconState preset fork}
       {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork},
       stateTransition config checks engine s signed true = .ok t → R s t)
+    -- It relates `s` processed to a slot `middle` to the state after a block at or after `middle`.
     (fromPrefix : ∀ {s mid t : BeaconState preset fork} {middle : Slot}
       {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork},
       processSlots config checks s middle = .ok mid → middle ≤ signed.message.slot →
       stateTransition config checks engine s signed true = .ok t → R mid t)
+    -- The slot of the anchor block is at most the slot of the anchor state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    -- The store is built from the anchor with one setting `checks` of the signature checks.
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
     {checkpoint : Checkpoint} {root : Root} {block : BeaconBlock preset fork} {start : Slot}
     {base state : BeaconState preset fork}
+    -- The checkpoint block of `root` at the epoch of `checkpoint` is the root of `checkpoint`.
     (target : store.getCheckpointBlock root checkpoint.epoch = .ok checkpoint.root)
+    -- The store holds `block` at `root`.
     (found : store.blocks[root]? = some block)
+    -- The start slot of the epoch of `checkpoint` is `start`.
     (startOk : computeStartSlotAtEpoch preset checkpoint.epoch = .ok start)
+    -- The block is at or after `start`.
     (atOrAfter : start ≤ block.slot)
+    -- The store holds the state `base` at the root of `checkpoint`.
     (baseFound : store.blockStates[checkpoint.root]? = some base)
+    -- The store holds `state` at `root`.
     (stateFound : store.blockStates[root]? = some state) :
-    ∃ boundary, lookaheadState config checks base start = .ok boundary ∧ R boundary state := by
+    -- The lookahead of `base` to `start` gives a state `boundary`.
+    ∃ boundary, lookaheadState config checks base start = .ok boundary ∧
+      -- The relation holds from `boundary` to `state`.
+      R boundary state := by
   have reachable := reached.reachable
   have edge' : ∀ {s t : BeaconState preset fork} {checks' : SignatureChecks}
       {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork},
@@ -200,7 +213,7 @@ theorem Store.ForwardReachableWith.relation_of_checkpointPrefix_with {checks : S
   swap
   · refine ⟨base, ?_, reachable.relation_of_getAncestor_with R refl trans edge'
       anchorSlot reached.blockStatesFromParents walk stateFound baseFound⟩
-    simp [lookaheadState, below, pure, Except.pure]
+    exact lookaheadState_eq_ok_iff.mpr (.inr ⟨UInt64.not_lt.mp below, rfl⟩)
   rcases Store.getAncestor_last found walk with ⟨le, rfl⟩ | ⟨child, childBlock, childFound,
       -, above, parentRoot, childWalk⟩
   · have := reachable.slot_le_of_blockState anchorSlot found baseFound
@@ -221,56 +234,86 @@ theorem Store.ForwardReachableWith.relation_of_checkpointPrefix_with {checks : S
     (fromPrefix prefixOk (message ▸ UInt64.le_of_lt above) transition)
     (reachable.relation_of_getAncestor_with R refl trans edge' anchorSlot
       reached.blockStatesFromParents childWalk stateFound childStateFound)⟩
-  simp [lookaheadState, below, prefixOk, Except.mapError]
+  exact lookaheadState_eq_ok_iff.mpr (.inl ⟨below, prefixOk⟩)
 
 /-- Construct the actual checkpoint prefix and compose a relation through its descendants. -/
 theorem Store.ForwardReachableWith.relation_of_checkpointPrefix {checks : SignatureChecks}
+    -- A relation between two states.
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
+    -- The relation is reflexive.
     (refl : ∀ s, R s s)
+    -- The relation is transitive.
     (trans : ∀ {s m t}, R s m → R m t → R s t)
+    -- It relates each state to the state after a block, run with any setting of the checks.
     (edge : ∀ {s t : BeaconState preset fork} {checks' : SignatureChecks}
       {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork},
       stateTransition config checks' engine s signed true = .ok t → R s t)
+    -- It relates `s` processed to a slot `middle` to the state after a block at or after `middle`.
     (fromPrefix : ∀ {s mid t : BeaconState preset fork} {middle : Slot}
       {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork},
       processSlots config checks s middle = .ok mid → middle ≤ signed.message.slot →
       stateTransition config checks engine s signed true = .ok t → R mid t)
+    -- The slot of the anchor block is at most the slot of the anchor state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    -- The store is built from the anchor with one setting `checks` of the signature checks.
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
     {checkpoint : Checkpoint} {root : Root} {block : BeaconBlock preset fork} {start : Slot}
     {base state : BeaconState preset fork}
+    -- The checkpoint block of `root` at the epoch of `checkpoint` is the root of `checkpoint`.
     (target : store.getCheckpointBlock root checkpoint.epoch = .ok checkpoint.root)
+    -- The store holds `block` at `root`.
     (found : store.blocks[root]? = some block)
+    -- The start slot of the epoch of `checkpoint` is `start`.
     (startOk : computeStartSlotAtEpoch preset checkpoint.epoch = .ok start)
+    -- The block is at or after `start`.
     (atOrAfter : start ≤ block.slot)
+    -- The store holds the state `base` at the root of `checkpoint`.
     (baseFound : store.blockStates[checkpoint.root]? = some base)
+    -- The store holds `state` at `root`.
     (stateFound : store.blockStates[root]? = some state) :
-    ∃ boundary, lookaheadState config checks base start = .ok boundary ∧ R boundary state :=
+    -- The lookahead of `base` to `start` gives a state `boundary`.
+    ∃ boundary, lookaheadState config checks base start = .ok boundary ∧
+      -- The relation holds from `boundary` to `state`.
+      R boundary state :=
   reached.relation_of_checkpointPrefix_with R refl trans (fun ok => edge ok) fromPrefix
     anchorSlot target found startOk atOrAfter baseFound stateFound
 
 /-- Compose a relation from a checkpoint's actual slot prefix through its descendant blocks. -/
 theorem Store.ForwardReachableWith.relation_of_checkpointState {checks : SignatureChecks}
+    -- A relation between two states.
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
+    -- The relation is reflexive.
     (refl : ∀ s, R s s)
+    -- The relation is transitive.
     (trans : ∀ {s m t}, R s m → R m t → R s t)
+    -- It relates each state to the state after a block, run with any setting of the checks.
     (edge : ∀ {s t : BeaconState preset fork} {checks' : SignatureChecks}
       {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork},
       stateTransition config checks' engine s signed true = .ok t → R s t)
+    -- It relates `s` processed to a slot `middle` to the state after a block at or after `middle`.
     (fromPrefix : ∀ {s mid t : BeaconState preset fork} {middle : Slot}
       {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork},
       processSlots config checks s middle = .ok mid → middle ≤ signed.message.slot →
       stateTransition config checks engine s signed true = .ok t → R mid t)
+    -- The slot of the anchor block is at most the slot of the anchor state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    -- The store is built from the anchor with one setting `checks` of the signature checks.
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
     {checkpoint : Checkpoint} {root : Root} {block : BeaconBlock preset fork} {start : Slot}
     {checkpointState state : BeaconState preset fork}
+    -- The checkpoint block of `root` at the epoch of `checkpoint` is the root of `checkpoint`.
     (target : store.getCheckpointBlock root checkpoint.epoch = .ok checkpoint.root)
+    -- The store holds `block` at `root`.
     (found : store.blocks[root]? = some block)
+    -- The start slot of the epoch of `checkpoint` is `start`.
     (startOk : computeStartSlotAtEpoch preset checkpoint.epoch = .ok start)
+    -- The block is at or after `start`.
     (atOrAfter : start ≤ block.slot)
+    -- The store caches `checkpointState` as the state of `checkpoint`.
     (checkpointFound : store.checkpointStates[checkpoint]? = some checkpointState)
+    -- The store holds `state` at `root`.
     (stateFound : store.blockStates[root]? = some state) :
+    -- The relation holds from `checkpointState` to `state`.
     R checkpointState state := by
   obtain ⟨base, start', baseFound, startOk', fromBlock⟩ :=
     reached.checkpointStatesFromBlocks checkpointFound
@@ -280,28 +323,31 @@ theorem Store.ForwardReachableWith.relation_of_checkpointState {checks : Signatu
     fromPrefix anchorSlot target found startOk atOrAfter baseFound stateFound
   have cached : lookaheadState config checks base start = .ok checkpointState := by
     rcases fromBlock with ⟨le, rfl⟩ | ⟨below, checks', rfl, slotsOk⟩
-    · simp [lookaheadState, UInt64.not_lt.mpr le, pure, Except.pure]
-    · simp [lookaheadState, below, slotsOk, Except.mapError]
+    · exact lookaheadState_eq_ok_iff.mpr (.inr ⟨le, rfl⟩)
+    · exact lookaheadState_eq_ok_iff.mpr (.inl ⟨below, slotsOk⟩)
   exact (Except.ok.inj (prefixOk.symm.trans cached)) ▸ related
 
-/-- In a store built with one setting of the checks, a checkpoint state runs on to a block state.
-
-The checkpoint block must be the ancestor of that block at the start of the epoch.
-
-The block must be at or after that start.
-
-The anchor block must not be after the anchor state. -/
+/-- In a store built with one setting of the checks, a checkpoint state runs on to a block state. -/
 theorem Store.ForwardReachableWith.runKept_of_checkpointState {checks : SignatureChecks}
+    -- The slot of the anchor block is at most the slot of the anchor state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
+    -- The store is built from the anchor with one setting `checks` of the signature checks.
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
     {checkpoint : Checkpoint} {root : Root} {block : BeaconBlock preset fork} {start : Slot}
     {checkpointState state : BeaconState preset fork}
+    -- The checkpoint block of `root` at the epoch of `checkpoint` is the root of `checkpoint`.
     (target : store.getCheckpointBlock root checkpoint.epoch = .ok checkpoint.root)
+    -- The store holds `block` at `root`.
     (found : store.blocks[root]? = some block)
+    -- The start slot of the epoch of `checkpoint` is `start`.
     (startOk : computeStartSlotAtEpoch preset checkpoint.epoch = .ok start)
+    -- The block is at or after `start`.
     (atOrAfter : start ≤ block.slot)
+    -- The store caches `checkpointState` as the state of `checkpoint`.
     (checkpointFound : store.checkpointStates[checkpoint]? = some checkpointState)
+    -- The store holds `state` at `root`.
     (stateFound : store.blockStates[root]? = some state) :
+    -- The state `state` can follow `checkpointState` by slots and blocks.
     RunKept checkpointState state :=
   reached.relation_of_checkpointState RunKept RunKept.refl (fun one two => one.trans two)
     (fun ok => runKept_stateTransition ok)
@@ -318,19 +364,22 @@ private theorem growth_trans {a b c ea eb ec perEpoch : ℕ} (first : ea ≤ eb)
     omega
   omega
 
-/-- From Gloas, the registry of a reachable store grows only by its epochs of pending deposits.
-
-Each held block state and checkpoint state starts from the anchor's validators.
-
-Each epoch since the anchor adds at most the pending deposits of one epoch. -/
-theorem Store.Reachable.validators_size_le_of_gloas (gloas : .glamsterdam ≤ fork)
+/-- From Gloas, the registry of a reachable store grows only by its epochs of pending deposits. -/
+theorem Store.Reachable.validators_size_le_of_gloas
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    -- The store is reachable from the anchor state and block.
     (reachable : Store.Reachable config anchorState anchorBlock store) :
+    -- Each block state that the store holds is bounded as below.
     (∀ (root : Root) (state : BeaconState preset fork), store.blockStates[root]? = some state →
+      -- Its registry exceeds the anchor's by at most one epoch of pending deposits per epoch since.
       state.validators.data.size ≤ anchorState.validators.data.size +
         preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
           ((getCurrentEpoch state).toNat - (getCurrentEpoch anchorState).toNat)) ∧
+    -- Each checkpoint state that the store caches is bounded as below.
     (∀ (checkpoint : Checkpoint) (state : BeaconState preset fork),
       store.checkpointStates[checkpoint]? = some state →
+      -- Its registry exceeds the anchor's by at most one epoch of pending deposits per epoch since.
       state.validators.data.size ≤ anchorState.validators.data.size +
         preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
           ((getCurrentEpoch state).toNat - (getCurrentEpoch anchorState).toNat)) := by
@@ -374,6 +423,92 @@ def AnchorRegistryRoom (preset : Preset) (anchorState : BeaconState preset fork)
       (horizon.toNat - (getCurrentEpoch anchorState).toNat) ≤
     preset.VALIDATOR_REGISTRY_LIMIT.toNat
 
+/-- An assumption on a state and a horizon: its validators leave room under the registry limit.
+
+The state is meant as the first state of a run, but any state fits.
+
+The room covers one epoch of pending deposits for each epoch up to the horizon.
+
+It also covers `MAX_DEPOSITS` for each slot from slot zero to the end of the horizon's epoch. -/
+def GenesisRegistryRoom {first : Fork} (preset : Preset) (genesis : BeaconState preset first)
+    (horizon : ℕ) : Prop :=
+  genesis.validators.data.size + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat * horizon +
+      preset.MAX_DEPOSITS.toNat * ((horizon + 1) * preset.SLOTS_PER_EPOCH.toNat) ≤
+    preset.VALIDATOR_REGISTRY_LIMIT.toNat
+
+/-- The anchor's registry room follows from the room of the first state of a run to the anchor. -/
+theorem anchorRegistryRoom_of_run {checks : SignatureChecks} {g : ForkedBeaconState preset}
+    -- A run with the setting `checks` goes from the state of `g` to the anchor state.
+    {anchorState : BeaconState preset fork} (pre : Run config checks g ⟨fork, anchorState⟩)
+    -- An epoch has at least one slot, and the horizon is a natural number.
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) {horizon : ℕ}
+    -- The anchor's epoch is at most the horizon.
+    (anchorInHorizon : (getCurrentEpoch anchorState).toNat ≤ horizon)
+    -- The first state of the run leaves room under the registry limit through the horizon.
+    (room : GenesisRegistryRoom preset g.state horizon) :
+    -- The anchor's registry plus the pending deposit cap per epoch to the horizon fits the limit.
+    anchorState.validators.data.size + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+        (horizon - (getCurrentEpoch anchorState).toNat) ≤
+      preset.VALIDATOR_REGISTRY_LIMIT.toNat := by
+  have grown := validators_le_of_chainSteps pre.chainSteps
+  dsimp only at grown
+  -- The anchor's slot is before the end of the horizon's epoch.
+  have slot : anchorState.slot.toNat < ((getCurrentEpoch anchorState).toNat + 1) *
+      preset.SLOTS_PER_EPOCH.toNat := by
+    rw [getCurrentEpoch_toNat]
+    exact Nat.lt_mul_of_div_lt (Nat.lt_succ_self _) positive
+  have slots := Nat.mul_le_mul_left preset.MAX_DEPOSITS.toNat
+    (Nat.le_trans (Nat.sub_le anchorState.slot.toNat g.state.latestBlockHeader.slot.toNat)
+      (Nat.le_trans (Nat.le_of_lt slot)
+        (Nat.mul_le_mul_right _ (Nat.add_le_add_right anchorInHorizon 1))))
+  have pending : ((getCurrentEpoch anchorState).toNat - (getCurrentEpoch g.state).toNat) *
+        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat +
+      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+        (horizon - (getCurrentEpoch anchorState).toNat) ≤
+      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat * horizon := by
+    rw [Nat.mul_comm, ← Nat.mul_add]
+    exact Nat.mul_le_mul_left _ (by omega)
+  unfold GenesisRegistryRoom at room
+  rw [Nat.mul_comm (anchorState.slot.toNat - _)] at grown
+  omega
+
+/-- On mainnet, the room of a run's first state reads only its registry and the horizon.
+
+An epoch adds at most 16 validators of pending deposits and 32 blocks of 16 deposits each.
+
+The extra 512 is the blocks of the horizon's own epoch.
+
+The Phase 0 beacon chain specification sets 32 slots, §Presets, Time parameters.
+
+It sets 16 deposits a block, §Presets, Max operations per block.
+
+The Electra beacon chain specification sets 16 pending deposits an epoch.
+
+It does so in §Presets, Pending deposits processing. -/
+theorem genesisRegistryRoom_mainnet_iff {first : Fork}
+    {genesis : BeaconState Preset.mainnet first} {horizon : ℕ} :
+    GenesisRegistryRoom Preset.mainnet genesis horizon ↔
+      genesis.validators.data.size + 528 * horizon + 512 ≤ 2 ^ 40 := by
+  unfold GenesisRegistryRoom
+  have pending : Preset.mainnet.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat = 16 := by decide
+  have deposits : Preset.mainnet.MAX_DEPOSITS.toNat = 16 := by decide
+  have slots : Preset.mainnet.SLOTS_PER_EPOCH.toNat = 32 := by decide
+  have limit : Preset.mainnet.VALIDATOR_REGISTRY_LIMIT.toNat = 2 ^ 40 := by decide
+  simp only [pending, deposits, slots, limit]
+  omega
+
+/-- On mainnet, a state with at most `2^20` validators leaves room for horizons up to 2082406399.
+
+That is about 25,000 years at 12-second slots.
+
+The Phase 0 beacon chain specification sets 32 slots an epoch, §Presets, Time parameters.
+
+It sets slots of 12000 ms, §Configs, Time parameters. -/
+theorem genesisRegistryRoom_mainnet {first : Fork} {genesis : BeaconState Preset.mainnet first}
+    (small : genesis.validators.data.size ≤ 2 ^ 20) {horizon : ℕ}
+    (inHorizon : horizon ≤ 2082406399) : GenesisRegistryRoom Preset.mainnet genesis horizon :=
+  genesisRegistryRoom_mainnet_iff.mpr (by omega)
+
 /-- Every held block state of a store has its registry within the limit of the preset. -/
 def HeldRegistriesWithinLimit (store : Store preset fork) : Prop :=
   ∀ (root : Root) (state : BeaconState preset fork),
@@ -405,11 +540,7 @@ theorem registryWithinLimit_of_anchorRoom {anchor state : BeaconState preset for
 
 /-- From Gloas, a step that keeps the fork adds at most one epoch of pending deposits per epoch.
 
-A slot runs no upgrade, since the fork is kept.
-
-A block adds no validator: from Gloas it has no legacy deposits, and its deposit requests queue.
-
-Builder deposits join the registry of builders, not that of validators. -/
+Such a step is a chain step, whose bound applies. -/
 private theorem step_validators_size_le_of_gloas {checks : SignatureChecks}
     {m y : ForkedBeaconState preset}
     (step : Step config checks m y) (gloas : .glamsterdam ≤ m.fork) (same : y.fork ≤ m.fork) :
@@ -417,27 +548,12 @@ private theorem step_validators_size_le_of_gloas {checks : SignatureChecks}
       y.state.validators.data.size ≤ m.state.validators.data.size +
         ((getCurrentEpoch y.state).toNat - (getCurrentEpoch m.state).toNat) *
           preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
-  cases step with
-  | slot ok =>
-    obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
-    have kept := processUpgrades_eq_of_fork_le upgraded same
-    subst kept
-    refine ⟨?_, advanceSlot_validators_size_le advancedOk⟩
-    rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, advanceSlot_slot advancedOk]
-    exact Nat.div_le_div_right (Nat.le_succ _)
-  | block engine signed _ ok =>
-    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-    have blockOk := blockRun.processedOk
-    have grow := processBlock_validators_size_le blockOk
-    have none : blockDepositCount signed.message.body = 0 := by
-      unfold blockDepositCount
-      exact dite_eq_right_of_eq_false (eq_false (Nat.not_lt_of_le gloas))
-    have sameEpoch : getCurrentEpoch _ = getCurrentEpoch _ :=
-      congrArg (computeEpochAtSlot preset) (processBlock_slot blockOk)
-    -- The result of the run is the state after the block.
-    dsimp only [ApplySignedBlockRun.result] at sameEpoch ⊢
-    rw [sameEpoch]
-    exact ⟨Nat.le_refl _, by omega⟩
+  have chain := step.chainStep
+  obtain ⟨_, _⟩ := m
+  obtain ⟨_, _⟩ := y
+  -- The fork never moves back, so both ends are at the same fork.
+  obtain rfl := Fork.ctorIdx_injective (Nat.le_antisymm same chain.fork_le)
+  exact ChainStep.validators_size_le_of_gloas gloas chain
 
 /-- From Gloas, a run that keeps its fork adds at most one epoch of pending deposits per epoch. -/
 theorem run_validators_size_le_of_gloas {checks : SignatureChecks}

@@ -89,15 +89,19 @@ def getSyncSubcommitteePubkeys (committee : SyncCommittee preset) (subcommitteeI
   -- The slice of the subcommittee in the committee.
   return syncSubcommitteePubkeys committee subcommitteeIndex.toNat
 
+/-- From Altair: the subnet of the subcommittee that holds a seat of the sync committee. -/
+-- Reducible, so the statements about the subnets of a key keep the division they state.
+abbrev syncSubnetOfSeat (preset : Preset) (seat : Nat) : UInt64 :=
+  -- Let `k` be the size of a subcommittee: the seat `p` gives the subnet `floor(p / k)`.
+  (seat / syncSubcommitteeSize preset).toUInt64
+
 /-- From Altair: the subnets of the subcommittees that hold a key, each once.
 
 A key can hold several seats in a committee, and so belong to several subcommittees. -/
 def syncSubnetsOfPubkey (committee : SyncCommittee preset) (pubkey : BLSPubkey) : List UInt64 :=
-  -- Let `k` be the size of a subcommittee.
-  --
-  -- Each position `p` of the key in the committee gives the subnet `floor(p / k)`.
+  -- Each position of the key in the committee gives the subnet of that seat.
   (committee.pubkeys.toList.zipIdx.filterMap fun (key, position) =>
-    if key = pubkey then some (position / syncSubcommitteeSize preset).toUInt64 else none).eraseDups
+    if key = pubkey then some (syncSubnetOfSeat preset position) else none).eraseDups
 
 /-- From Altair: whether a selection proof makes its signer an aggregator of a subcommittee.
 
@@ -110,7 +114,7 @@ def isSyncCommitteeAggregator (preset : Preset) (signature : BLSSignature) : Boo
     (preset.SYNC_COMMITTEE_SIZE / SYNC_COMMITTEE_SUBNET_COUNT /
       TARGET_AGGREGATORS_PER_SYNC_SUBCOMMITTEE)
   -- Let `h` be the SHA-256 hash of the proof.
-  let hash := Cryptography.Hash.Sha256.hash32 (packBytes signature)
+  let hash := Cryptography.Hash.Sha256.hash32 (bytesOfVector signature)
   -- The integer of the first 8 bytes of `h`, read little-endian, is a multiple of the modulus.
   UInt64.ofNat (ByteOrder.ofLE (Vector.ofFn fun i : Fin 8 => hash[i.val])) % modulo == 0
 
@@ -136,7 +140,7 @@ def isValidContributionSignature (config : Config) (checks : SignatureChecks)
     (some (computeEpochAtSlot preset contribution.slot))).mapError .accessor
   let signingRoot ← (computeSigningRoot contribution.beaconBlockRoot domain).mapError .ssz
   -- The participants signed the block root, as one aggregate signature.
-  return syncAggregateVerify checks participants.toArray (packBytes signingRoot)
+  return syncAggregateVerify checks participants.toArray (bytesOfVector signingRoot)
     contribution.signature
 
 /-! ## Sync committee messages -/

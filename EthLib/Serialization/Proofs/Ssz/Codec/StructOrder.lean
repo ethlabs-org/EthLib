@@ -12,7 +12,7 @@ namespace EthLib.Serialization.Ssz
 
 /-- Every field written in place decodes when every field decodes from the slice it was cut to. -/
 private theorem checkInline_of_takeSlots (data : Bytes) :
-    ∀ (fields : List Desc) (slots : List Slot) (spans : List Nat) (slices : List Bytes)
+    ∀ (fields : List Desc) (slots : List FixedPartSlot) (spans : List Nat) (slices : List Bytes)
       (values : List Value),
       takeSlots data slots spans = .ok slices →
       deserializeFields fields slices = .ok values →
@@ -36,8 +36,8 @@ private theorem checkInline_of_takeSlots (data : Bytes) :
         obtain ⟨others, decoded, -⟩ := checksPassed decoded
         rw [checkInline, head]
         exact ih slots spans rest others tail decoded
-      -- A body slot is skipped, and the field it holds is left to the later fields.
-      | body start =>
+      -- A slot behind an offset is skipped, and the field it holds is left to the later fields.
+      | offset start =>
         cases spans with
         | nil => simp [takeSlots] at taken
         | cons span spans =>

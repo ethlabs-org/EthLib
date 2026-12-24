@@ -217,7 +217,7 @@ theorem upgradeBalanceReplay_of_pq {s : ForkedBeaconState preset} (pq : .pq ≤ 
     dsimp only at pq
     cases fork <;> first
       | exact absurd pq (by decide)
-      | simp [upgradeDue, Config.nextFork]
+      | simp [upgradeDue, Config.nextConsensusFork]
   unfold upgradeBalanceReplay
   simp [due, pure, Except.pure]
 
@@ -238,7 +238,7 @@ theorem slot_level {z y : ForkedBeaconState preset}
   have cachedBalance : actualBalanceAt z i = actualBalanceAt ⟨z.fork, run.cached⟩ i := by
     rw [cachedEq]
     rfl
-  rcases epochIfLast_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
   · obtain ⟨middle, -, recorded, replayOk, -, -, balancesEq, beforeOk⟩ :=
       epochBalanceReplay_result_before run.cached run.epoched epochOk
     have stepEvents := Step.balanceEvents_epoch_slot ok run.cachedOk run.liftedNextOk last replayOk

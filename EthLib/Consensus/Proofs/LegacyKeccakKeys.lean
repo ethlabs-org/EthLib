@@ -55,12 +55,12 @@ theorem ne_computeLegacyXmssPubkey_of_extract_tail_ne {pubkey : XMSSPubkey}
 
 /-- The derived XMSS key hashes the key bytes and the domain byte 0x00. -/
 theorem computeLegacyXmssPubkey_eq (key : Vector UInt8 48) :
-    computeLegacyXmssPubkey key = keccakBytes40 ((packBytes key).push LEGACY_XMSS_PUBKEY_DOMAIN) :=
+    computeLegacyXmssPubkey key = keccakBytes40 ((bytesOfVector key).push LEGACY_XMSS_PUBKEY_DOMAIN) :=
   rfl
 
 /-- The derived VRF root hashes the key bytes and the domain byte 0x01. -/
 theorem computeLegacyVrfRoot_eq (key : Vector UInt8 48) :
-    computeLegacyVrfRoot key = keccakBytes40 ((packBytes key).push LEGACY_VRF_ROOT_DOMAIN) :=
+    computeLegacyVrfRoot key = keccakBytes40 ((bytesOfVector key).push LEGACY_VRF_ROOT_DOMAIN) :=
   rfl
 
 /-- The key of a deposit that names an XMSS key in request form is that key. -/

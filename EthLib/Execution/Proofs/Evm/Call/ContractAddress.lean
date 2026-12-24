@@ -64,12 +64,7 @@ theorem createPreimage_size_le {sender : Address} {nonce : Nat} {preimage : Byte
     have hs : (⟨sender.toArray⟩ : ByteArray).size = 20 := by simp [ByteArray.size]
     have := encode_bytes_size_le (data := ⟨sender.toArray⟩) (by omega) h1
     omega
-  have s2 : e2.size ≤ 33 := by
-    have pow : (256 : Nat) ^ 32 = 2 ^ 256 := by
-      rw [show (256 : Nat) = 2 ^ 8 from rfl, ← Nat.pow_mul]
-    have hb : (bigEndian nonce).size ≤ 32 := bigEndian_size_le nonce 32 (pow ▸ small)
-    have := encode_bytes_size_le (data := bigEndian nonce) (by omega) h2
-    omega
+  have s2 : e2.size ≤ 33 := encode_scalar_size_le (k := 32) (by simpa using small) (by omega) h2
   have hsize : (e1 ++ (e2 ++ ByteArray.empty)).size < 56 := by
     simp only [ByteArray.size_append, ByteArray.size_empty]
     omega
@@ -85,11 +80,8 @@ theorem createPreimage_ok (sender : Address) {nonce : Nat} (small : nonce < 2 ^ 
   have hs : (⟨sender.toArray⟩ : ByteArray).size = 20 := by simp [ByteArray.size]
   obtain ⟨e1, h1⟩ := (encode_bytes_succeeds_iff ⟨sender.toArray⟩).2 (by omega)
   have s1 := encode_bytes_size_le (by omega) h1
-  have pow : (256 : Nat) ^ 32 = 2 ^ 256 := by
-    rw [show (256 : Nat) = 2 ^ 8 from rfl, ← Nat.pow_mul]
-  have hb : (bigEndian nonce).size ≤ 32 := bigEndian_size_le nonce 32 (pow ▸ small)
   obtain ⟨e2, h2⟩ := encode_scalar_succeeds nonce small
-  have s2 := encode_bytes_size_le (data := bigEndian nonce) (by omega) h2
+  have s2 := encode_scalar_size_le (k := 32) (by simpa using small) (by omega) h2
   have hJoin : joinEncodings [Codec.toItem sender, Codec.toItem nonce] =
       .ok (e1 ++ (e2 ++ .empty)) := by
     rw [joinEncodings_cons, joinEncodings_cons]
@@ -103,7 +95,7 @@ theorem createPreimage_ok (sender : Address) {nonce : Nat} (small : nonce < 2 ^ 
 theorem createAddress_ok (sender : Address) {nonce : Nat} (small : nonce < 2 ^ 256) :
     ∃ address, createAddress sender nonce = .ok address := by
   obtain ⟨preimage, h⟩ := createPreimage_ok sender small
-  exact ⟨addressOfHash (Cryptography.Hash.Keccak.keccak256 preimage),
+  exact ⟨Address.ofHash (Cryptography.Hash.Keccak.keccak256 preimage),
     by simp [createAddress, h, bind, Except.bind, pure, Except.pure]⟩
 
 /-- The CREATE2 preimage has 85 bytes: one, then 20, then 32, then 32. -/

@@ -83,21 +83,26 @@ theorem excessBlobGas_isSome_iff_of_anyPayload {j : Lean.Json} {p : AnyPayload}
     (h : anyPayload j = .ok p) : p.excessBlobGas.isSome ↔ 3 ≤ p.version :=
   (shape_of_anyPayload h).2.2.2
 
-/-- A payload of version 4 decodes exactly when it has the fields of version 4 and each decodes.
-
-Fields whose value is null count as absent.
-
-The object without the access list and the slot must decode as a payload of version 1, 2 or 3.
-
-The access list must decode as a byte string, and the slot as a 64-bit number. -/
+/-- A payload of version 4 decodes exactly when it has the fields of version 4 and each decodes. -/
 theorem payloadV4_eq_ok_iff {j : Lean.Json} {p : AnyPayload} {blockAccessList : ByteArray}
+    -- A slot number.
     {slotNumber : UInt64} :
+    -- The value decodes as `p`, the access list and the slot exactly when the parts below hold.
     payloadV4 j = .ok (p, blockAccessList, slotNumber) ↔
-      ∃ fs, fields "payload" j = .ok fs ∧ hasExactly fs payloadFieldsV4 = true ∧
+      -- The value is an object, and `fs` are its fields whose value is not `null`.
+      ∃ fs, fields "payload" j = .ok fs ∧
+        -- These fields are exactly those of version 4.
+        hasExactly fs payloadFieldsV4 = true ∧
+        -- Without the access list and the slot, they decode as a payload `p` of version 1, 2 or 3.
         anyPayload (Lean.Json.mkObj
           (fs.filter fun (name, _) => !amsterdamFields.contains name)) = .ok p ∧
-        ∃ list slot, fs.lookup "blockAccessList" = some list ∧ fs.lookup "slotNumber" = some slot ∧
+        -- The field of the access list holds a value `list`.
+        ∃ list slot, fs.lookup "blockAccessList" = some list ∧
+          -- The field of the slot holds a value `slot`.
+          fs.lookup "slotNumber" = some slot ∧
+          -- The value `list` decodes as a byte string, the access list.
           bytes "blockAccessList" list = .ok blockAccessList ∧
+          -- The value `slot` decodes as a 64-bit number, the slot.
           uint64 "slotNumber" slot = .ok slotNumber := by
   unfold payloadV4
   simp only [bind_ok_iff, liftM_eq_ok_iff]
@@ -126,25 +131,26 @@ section Since
 variable {fork : Fork}
 
 /-- A field from fork `f` decodes exactly when its presence agrees with `f ≤ fork`. -/
-theorem exists_since_iff {α : Type} {f : Fork} {what : String} {o : Option α} :
-    (∃ x : Since f fork α, since what o = .ok x) ↔ (o.isSome ↔ f ≤ fork) := by
+theorem exists_sinceOfOption_iff {α : Type} {f : Fork} {what : String} {o : Option α} :
+    (∃ x : Since f fork α, sinceOfOption what o = .ok x) ↔ (o.isSome ↔ f ≤ fork) := by
   -- Each of the four cases either succeeds or fails with an invalid parameter.
-  cases o <;> unfold since <;> by_cases h : f ≤ fork <;> simp [h, pure, Except.pure] <;>
+  cases o <;> unfold sinceOfOption <;> by_cases h : f ≤ fork <;> simp [h, pure, Except.pure] <;>
     exact ⟨_, rfl⟩
 
 /-- Reading back a decoded field from a fork gives the option it was decoded from. -/
-theorem sinceValue_of_since {α : Type} {f : Fork} {what : String} {o : Option α}
-    {x : Since f fork α} (h : since what o = .ok x) : sinceValue x = o := by
+theorem sinceValue_of_sinceOfOption {α : Type} {f : Fork} {what : String} {o : Option α}
+    {x : Since f fork α} (h : sinceOfOption what o = .ok x) : sinceValue x = o := by
   -- The two cases that fail cannot give the field, and the other two give back the option.
-  cases o <;> unfold since at h <;> by_cases hf : f ≤ fork <;> simp [hf, pure, Except.pure] at h
+  cases o <;> unfold sinceOfOption at h <;> by_cases hf : f ≤ fork <;> simp
+      [hf, pure, Except.pure] at h
   · simp [sinceValue, hf]
   · cases h
     simp [sinceValue, hf]
 
 /-- Decoding the value of a field from a fork gives back the field. -/
-theorem since_sinceValue {α : Type} {f : Fork} {what : String} (x : Since f fork α) :
-    since what (sinceValue x) = .ok x := by
-  unfold sinceValue since
+theorem sinceOfOption_sinceValue {α : Type} {f : Fork} {what : String} (x : Since f fork α) :
+    sinceOfOption what (sinceValue x) = .ok x := by
+  unfold sinceValue sinceOfOption
   by_cases hf : f ≤ fork
   · simp only [hf, dite_true, ite_true]
     exact congrArg Except.ok (Since.eq_const hf x).symm
@@ -152,9 +158,9 @@ theorem since_sinceValue {α : Type} {f : Fork} {what : String} (x : Since f for
     exact congrArg Except.ok (Since.eq_of_not_le hf _ _)
 
 /-- A field from a fork decodes from an option exactly when reading it back gives that option. -/
-theorem since_eq_ok_iff {α : Type} {f : Fork} {what : String} {o : Option α}
-    {x : Since f fork α} : since what o = .ok x ↔ sinceValue x = o :=
-  ⟨sinceValue_of_since, fun h => h ▸ since_sinceValue x⟩
+theorem sinceOfOption_eq_ok_iff {α : Type} {f : Fork} {what : String} {o : Option α}
+    {x : Since f fork α} : sinceOfOption what o = .ok x ↔ sinceValue x = o :=
+  ⟨sinceValue_of_sinceOfOption, fun h => h ▸ sinceOfOption_sinceValue x⟩
 
 end Since
 
@@ -267,7 +273,8 @@ private theorem anyPayload_of_perm {fork : Fork} (p : ExecutionPayload fork)
       simp only [hfs, liftM_ok, Base.ok_bind, pure_bind]
       rw [ite_eq_right ne1, ite_eq_right ne2, ite_eq_left hex]
       simp only [r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15, r16, r17,
-        liftM_ok, Base.ok_bind, fixed_dataJson, address_dataJson, uint64_toDigits, quantity_baseFee,
+        liftM_ok, Base.ok_bind, fixedBytes_dataJson, address_dataJson, uint64_toDigits,
+            quantity_baseFee,
         bytesMax_dataJson _ _ _ extra, array_bytes_listJson, ge_iff_le, Nat.reduceLeDiff,
         reduceIte, map_ok, Execution.Rpc.array_withdrawal_listJson, hbase, sinceValue, h1, h2,
         dite_true]
@@ -286,7 +293,8 @@ private theorem anyPayload_of_perm {fork : Fork} (p : ExecutionPayload fork)
       simp only [hfs, liftM_ok, Base.ok_bind, pure_bind]
       rw [ite_eq_right ne1, ite_eq_left hex]
       simp only [r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14, r15,
-        liftM_ok, Base.ok_bind, fixed_dataJson, address_dataJson, uint64_toDigits, quantity_baseFee,
+        liftM_ok, Base.ok_bind, fixedBytes_dataJson, address_dataJson, uint64_toDigits,
+            quantity_baseFee,
         bytesMax_dataJson _ _ _ extra, array_bytes_listJson, ge_iff_le, Nat.reduceLeDiff,
         reduceIte, map_ok, Execution.Rpc.array_withdrawal_listJson, hbase, sinceValue, h1, h2,
         dite_true, dite_false]
@@ -302,14 +310,15 @@ private theorem anyPayload_of_perm {fork : Fork} (p : ExecutionPayload fork)
       simp only [hfs, liftM_ok, Base.ok_bind, pure_bind]
       rw [ite_eq_left hex]
       simp only [r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14,
-        liftM_ok, Base.ok_bind, fixed_dataJson, address_dataJson, uint64_toDigits, quantity_baseFee,
+        liftM_ok, Base.ok_bind, fixedBytes_dataJson, address_dataJson, uint64_toDigits,
+            quantity_baseFee,
         bytesMax_dataJson _ _ _ extra, array_bytes_listJson, ge_iff_le, Nat.reduceLeDiff,
         reduceIte, hbase, sinceValue, h1, h2, dite_false]
       rfl
   obtain ⟨v, hv⟩ := key
   refine ⟨_, hv, ?_⟩
   -- Each optional field reads back from the value that the payload gives for its fork.
-  simp only [AnyPayload.atFork, since_sinceValue, Base.ok_bind]
+  simp only [AnyPayload.atFork, sinceOfOption_sinceValue, Base.ok_bind]
   rfl
 
 /-- The decoder of payloads of versions 1 to 3 reads back the JSON of a payload, at its fork.
@@ -321,20 +330,24 @@ theorem anyPayload_executionPayloadJson {fork : Fork} (p : ExecutionPayload fork
   obtain ⟨fs, hfs, hp⟩ := fields_mkObj "payload" (names_distinct p) (fields_present p)
   exact anyPayload_of_perm p extra hfs hp
 
-/-- The object of a payload of version 4 from Dencun on, and that object without its two new fields.
-
-The first holds the pairs of the payload, then the access list and the slot.
-
-The second holds the pairs of the payload alone. -/
+/-- The object of a payload of version 4 from Dencun on, and that object without its new fields. -/
 private theorem fields_executionPayloadV4Json {fork : Fork} (p : ExecutionPayload fork)
-    (blockAccessList : ByteArray) (slotNumber : UInt64) (dencun : .dencun ≤ fork) :
+    -- An access list and a slot number.
+    (blockAccessList : ByteArray) (slotNumber : UInt64)
+    -- The fork is Dencun or later.
+    (dencun : .dencun ≤ fork) :
+    -- The JSON of version 4 is an object, and `fs` are its fields whose value is not `null`.
     ∃ fs, fields "payload" (executionPayloadV4Json p blockAccessList slotNumber) = .ok fs ∧
+      -- In some order, they are the pairs of the payload, then the access list and the slot.
       fs.Perm (executionPayloadFields p ++ [("blockAccessList",
         dataJson blockAccessList.data.toList), ("slotNumber", quantityJson slotNumber.toNat)]) ∧
+      -- The names of these pairs are distinct.
       (executionPayloadFields p ++ [("blockAccessList", dataJson blockAccessList.data.toList),
         ("slotNumber", quantityJson slotNumber.toNat)]).Pairwise (fun a b => a.1 ≠ b.1) ∧
+      -- That object without the access list and the slot is an object with the fields `fs'`.
       ∃ fs', fields "payload" (Lean.Json.mkObj
           (fs.filter fun (name, _) => !amsterdamFields.contains name)) = .ok fs' ∧
+        -- In some order, they are the pairs of the payload alone.
         fs'.Perm (executionPayloadFields p) := by
   have h1 : Fork.shapella ≤ fork := Std.le_trans (by decide) dencun
   have hn : (executionPayloadFields p).map Prod.fst = payloadFieldsV3 := by
@@ -502,7 +515,7 @@ theorem payloadStatusOfJson_json (s : PayloadStatus) (e : Option String) :
   have hs : string "status" (.str s.status.name) = .ok s.status.name := rfl
   simp only [hfs, liftM_ok, Base.ok_bind, hall, ite_true, hf, l2, l3, hs, statusOfName_name]
   obtain ⟨st, lvh⟩ := s
-  cases lvh <;> cases e <;> simp [lift, fixed_dataJson, string, Option.mapM]
+  cases lvh <;> cases e <;> simp [lift, fixedBytes_dataJson, string, Option.mapM]
   all_goals rfl
 
 /-- A name reads as a status exactly when it is the name that the Engine API writes for it. -/
@@ -568,7 +581,7 @@ theorem payloadStatusOfJson_eq_ok_iff {j : Lean.Json} {s : PayloadStatus} {e : O
         cases h
       | some st' =>
         rw [hn] at h
-        simp only [bind_ok_iff, lift_mapM_eq_ok_iff fun _ _ => fixed_false_eq_ok_iff,
+        simp only [bind_ok_iff, lift_mapM_eq_ok_iff fun _ _ => fixedBytes_false_eq_ok_iff,
           lift_mapM_eq_ok_iff fun _ _ => string_eq_ok_iff] at h
         obtain ⟨l, hl, v, hv, h⟩ := h
         cases h
@@ -577,7 +590,7 @@ theorem payloadStatusOfJson_eq_ok_iff {j : Lean.Json} {s : PayloadStatus} {e : O
     · rintro ⟨hs, hl, he⟩
       refine ⟨_, hs, st.name, rfl, ?_⟩
       rw [statusOfName_name]
-      simp only [bind_ok_iff, lift_mapM_eq_ok_iff fun _ _ => fixed_false_eq_ok_iff,
+      simp only [bind_ok_iff, lift_mapM_eq_ok_iff fun _ _ => fixedBytes_false_eq_ok_iff,
         lift_mapM_eq_ok_iff fun _ _ => string_eq_ok_iff]
       exact ⟨lvh, hl, e, he, rfl⟩
   -- A member of another name fails with an invalid parameter, never with a status.

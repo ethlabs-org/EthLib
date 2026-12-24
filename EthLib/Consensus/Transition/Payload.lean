@@ -34,7 +34,7 @@ A node checks an envelope against the state after its block, before it trusts th
 
 [EIP-7732] adds the bid, the envelope and the builder domain.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#beacon-chain-changes
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#beacon-chain-changes
 -/
 
 @[expose] public section
@@ -64,7 +64,7 @@ def verifyExecutionPayloadBidSignature (config : Config) (checks : SignatureChec
     return checks.xmssVerify key (pqSigningMessage signingRoot) (signed.xmssSignature izar)
   else
     let builder ← liftAccessor (getBuilder state gloas signed.message.builderIndex)
-    return checks.verify builder.pubkey (packBytes signingRoot)
+    return checks.verify builder.pubkey (bytesOfVector signingRoot)
       (signed.signature (Nat.lt_of_not_le izar))
 
 /-- The key that signs an envelope. -/
@@ -100,7 +100,7 @@ def verifyExecutionPayloadEnvelopeSignature (config : Config) (checks : Signatur
     -- The signature verifies under the key of the signer, in the current epoch.
     let pubkey ← envelopeSignerKey state gloas signed.message.builderIndex
     let signingRoot ← builderSigningRoot config state signed.message
-    return checks.verify pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le izar))
+    return checks.verify pubkey (bytesOfVector signingRoot) (signed.signature (Nat.lt_of_not_le izar))
 
 /-- From Gloas: the payload request of an envelope, for the execution layer.
 
@@ -147,7 +147,7 @@ def executionPayloadEnvelopeMatchesBlock (gloas : .glamsterdam ≤ fork)
 
 [EIP-7732] makes this a pure check: the beacon state changes only at the next block.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#state-transition
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#state-transition
 -/
 def verifyExecutionPayloadEnvelope (config : Config) (checks : SignatureChecks)
     (engine : ExecutionEngine preset fork) (state : BeaconState preset fork)
@@ -273,7 +273,11 @@ def checkExecutionPayloadBid (config : Config) (checks : SignatureChecks)
 /-- The payment that a bid with a value owes to the proposer of its block. -/
 def bidPayment (bid : ExecutionPayloadBid preset fork) (proposer : ValidatorIndex) :
     BuilderPendingPayment :=
-  ⟨0, ⟨bid.feeRecipient, bid.value, bid.builderIndex⟩, proposer⟩
+  { weight := 0
+    withdrawal := { feeRecipient := bid.feeRecipient
+                    amount := bid.value
+                    builderIndex := bid.builderIndex }
+    proposerIndex := proposer }
 
 /-- The state with the payment of a bid recorded, when the bid has a value. -/
 def recordBidPayment (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)

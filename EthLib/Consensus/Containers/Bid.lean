@@ -17,7 +17,7 @@ The builder later reveals the payload and its requests in a signed envelope.
 
 [EIP-7732] adds these containers; on 2026-11-03 the EIP was in Last Call.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#new-containers
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#new-containers
 -/
 
 @[expose] public section
@@ -28,9 +28,10 @@ open Base Cryptography.Bls Cryptography.Kzg Serialization.Ssz
 
 /-- From Deneb: the commitments to the blobs of a block.
 
-From Gloas the list is progressive, as EIP-7688 specifies, and keeps its limit. -/
+From Gloas the list is progressive, as EIP-7688 specifies, and it keeps its limit. -/
 abbrev BlobKZGCommitments (preset : Preset) (fork : Fork) :=
-  LimitedForkList .glamsterdam fork KZGCommitment preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+  ForkList .glamsterdam fork KZGCommitment preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat
+    (some preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat)
 
 /-- The offer of a builder to give the payload of a slot for a value. -/
 structure ExecutionPayloadBid (preset : Preset) (fork : Fork) where
@@ -79,8 +80,18 @@ instance {preset : Preset} {fork : Fork} : SszType (ExecutionPayloadBid preset f
     (fun (parentBlockHash, parentBlockRoot, blockHash, prevRandao, feeRecipient, gasLimit,
         builderIndex, slot, value, executionPayment, blobKzgCommitments,
         executionRequestsRoot) =>
-      ⟨parentBlockHash, parentBlockRoot, blockHash, prevRandao, feeRecipient, gasLimit,
-        builderIndex, slot, value, executionPayment, blobKzgCommitments, executionRequestsRoot⟩)
+      { parentBlockHash
+        parentBlockRoot
+        blockHash
+        prevRandao
+        feeRecipient
+        gasLimit
+        builderIndex
+        slot
+        value
+        executionPayment
+        blobKzgCommitments
+        executionRequestsRoot })
 
 end ExecutionPayloadBid
 
@@ -95,7 +106,7 @@ structure SignedExecutionPayloadBid (preset : Preset) (fork : Fork) where
 
 instance {preset : Preset} {fork : Fork} : SszType (SignedExecutionPayloadBid preset fork) :=
   .container ["message", "signature"] (fun s => (s.message, s.signature, s.xmssSignature))
-    (fun (message, signature, xmssSignature) => ⟨message, signature, xmssSignature⟩)
+    (fun (message, signature, xmssSignature) => { message, signature, xmssSignature })
 
 /-- The payload of a beacon block, with its requests, as its builder reveals them. -/
 structure ExecutionPayloadEnvelope (preset : Preset) (fork : Fork) where
@@ -125,7 +136,7 @@ instance {preset : Preset} {fork : Fork} : SszType (ExecutionPayloadEnvelope pre
     (fun e => (e.payload, e.executionRequests, e.builderIndex, e.beaconBlockRoot,
       e.parentBeaconBlockRoot))
     (fun (payload, executionRequests, builderIndex, beaconBlockRoot, parentBeaconBlockRoot) =>
-      ⟨payload, executionRequests, builderIndex, beaconBlockRoot, parentBeaconBlockRoot⟩)
+      { payload, executionRequests, builderIndex, beaconBlockRoot, parentBeaconBlockRoot })
 
 end ExecutionPayloadEnvelope
 
@@ -144,6 +155,6 @@ structure SignedExecutionPayloadEnvelope (preset : Preset) (fork : Fork) where
 instance {preset : Preset} {fork : Fork} :
     SszType (SignedExecutionPayloadEnvelope preset fork) :=
   .container ["message", "signature"] (fun s => (s.message, s.signature, s.xmssSignature))
-    (fun (message, signature, xmssSignature) => ⟨message, signature, xmssSignature⟩)
+    (fun (message, signature, xmssSignature) => { message, signature, xmssSignature })
 
 end EthLib.Consensus

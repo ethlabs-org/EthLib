@@ -31,6 +31,8 @@ open EthLib.Exports (UnreadArgument ExportError Result PyValue pyExport rejectAr
 
 /-- The deepest nesting of types or values that the exports read.
 
+It is EthLib's choice: SSZ bounds no nesting, and the reading of an argument needs a bound.
+
 From Python the converter bounds the nesting first, at 64 levels below an argument. -/
 def MAX_NESTING : Nat := 256
 
@@ -133,21 +135,21 @@ def descOf : Nat → PyValue → Except String Desc
 
 A type that `descOf` reads has one spelling for each declaration it holds. -/
 def spellingOf : Nat → PyValue → Spelling
-  | 0, _ => .opaque
+  | 0, _ => .unmarked
   | fuel + 1, document =>
     match tagged document with
     | .ok ("byte", _) => .byte
     | .ok ("vector", body) | .ok ("list", body) | .ok ("progressive_list", body) =>
       match pair body with
       | .ok (element, _) => .plain [spellingOf fuel element]
-      | .error _ => .opaque
+      | .error _ => .unmarked
     | .ok ("container", body) =>
       match itemsOf body with
       | .ok entries => .plain (entries.toList.map fun entry =>
           match pair entry with
           | .ok (_, type) => spellingOf fuel type
-          | .error _ => .opaque)
-      | .error _ => .opaque
+          | .error _ => .unmarked)
+      | .error _ => .unmarked
     | .ok ("progressive_container", body) =>
       match pair body with
       | .ok (_, fields) =>
@@ -155,17 +157,17 @@ def spellingOf : Nat → PyValue → Spelling
         | .ok entries => .plain (entries.toList.map fun entry =>
             match pair entry with
             | .ok (_, type) => spellingOf fuel type
-            | .error _ => .opaque)
-        | .error _ => .opaque
-      | .error _ => .opaque
+            | .error _ => .unmarked)
+        | .error _ => .unmarked
+      | .error _ => .unmarked
     | .ok ("compatible_union", body) =>
       match itemsOf body with
       | .ok entries => .plain (entries.toList.map fun entry =>
           match pair entry with
           | .ok (_, type) => spellingOf fuel type
-          | .error _ => .opaque)
-      | .error _ => .opaque
-    | _ => .opaque
+          | .error _ => .unmarked)
+      | .error _ => .unmarked
+    | _ => .unmarked
 
 /-- The value that a tagged value writes, reading at most `fuel` levels of nesting.
 

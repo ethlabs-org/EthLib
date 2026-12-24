@@ -47,7 +47,7 @@ theorem setsKept_initiateValidatorExit {index : ValidatorIndex}
   · exact .refl _
   · -- The queue writes its own fields, then the exit writes the validator.
     have queued : SetsKept state queued := by
-      unfold exitQueue at queue
+      unfold exitEpochAndUpdateChurnAtFork at queue
       split at queue
       · obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps queue
         exact .of_eq
@@ -67,7 +67,7 @@ theorem setsKept_addValidatorToRegistry {pubkey : BLSPubkey} {credentials : Byte
   split at computed
   · simp only [addValidatorToRegistryAltair, bind_ok_iff, liftAccessor_ok,
       pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
     exact .of_eq
   · split at computed <;> cases computed
     exact .of_eq

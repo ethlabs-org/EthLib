@@ -9,7 +9,7 @@ public import EthLib.Consensus.Proofs.Transition.BuilderDebt
 
 [EIP-7732] adds the builder payments and their epoch step.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#beacon-chain-changes
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#beacon-chain-changes
 -/
 
 @[expose] public section
@@ -25,26 +25,7 @@ private theorem owedBy_shiftPayments {index : BuilderIndex}
     owedBy index ((shiftPayments payments).elements.toList.map (·.withdrawal)) =
       owedBy index ((payments.elements.toList.drop preset.SLOTS_PER_EPOCH.toNat).map
         (·.withdrawal)) := by
-  have split : (shiftPayments payments).elements.toList =
-      payments.elements.toList.drop preset.SLOTS_PER_EPOCH.toNat ++
-        List.replicate preset.SLOTS_PER_EPOCH.toNat BuilderPendingPayment.empty := by
-    apply List.ext_getElem (by simp; omega)
-    intro position inside _
-    simp only [Vector.length_toList] at inside
-    rw [Vector.getElem_toList, List.getElem_append]
-    split
-    · rename_i early
-      simp only [List.length_drop, Vector.length_toList] at early
-      have := getElem_shiftPayments_early payments
-        (by omega : position < preset.SLOTS_PER_EPOCH.toNat)
-      simp only [List.getElem_drop, Vector.getElem_toList,
-        Nat.add_comm preset.SLOTS_PER_EPOCH.toNat position]
-      exact this
-    · rename_i late
-      simp only [List.length_drop, Vector.length_toList] at late
-      simp only [List.getElem_replicate]
-      exact getElem_shiftPayments_late payments (by omega) inside
-  rw [split, List.map_append, owedBy_append]
+  rw [shiftPayments_elements_toList, List.map_append, owedBy_append]
   simp [owedBy, BuilderPendingPayment.empty]
 
 private theorem saturatingSub_succ {epoch : UInt64} (noWrap : epoch + 1 ≠ 0) :
@@ -65,7 +46,6 @@ private theorem saturatingSub_ne_succ {epoch : UInt64} (noWrap : epoch + 1 ≠ 0
 
 private theorem ne_add_one (epoch : UInt64) : epoch ≠ epoch + 1 := by
   intro same
-  have bound := epoch.toNat_lt
   have value := congrArg UInt64.toNat same
   simp only [UInt64.toNat_add, UInt64.toNat_one] at value
   omega

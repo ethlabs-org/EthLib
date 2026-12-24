@@ -15,6 +15,8 @@ Only the logs of the call results read that choice.
 Take a simulation whose blocks are each from Glamsterdam or without transactions.
 
 It gives the same answer with transfers traced or not.
+
+Before Glamsterdam, tracing can insert transfer logs from `0xee…ee` among the logs of each call.
 -/
 
 @[expose] public section
@@ -113,6 +115,29 @@ theorem simulateBlock_json_trace {chain chain' : BlockChain} {base : RecentBlock
     rw [same]
   · simp [throw, throwThe, MonadExceptOf.throw] at h
 
+/-- A call of a simulated block reports its untraced logs, in order, among its traced ones.
+
+Tracing inserts only transfer logs from `0xee…ee`, and only before Glamsterdam. -/
+theorem simulateBlock_callLogs {chain chain' : BlockChain} {base : RecentBlock} {fork : Fork}
+    {number time : Nat} {request : BlockStateCall} {validation : Bool} {budget budget' : Nat}
+    {b : SimulatedBlock}
+    -- The block simulates to `b`.
+    (h : simulateBlock chain base fork number time request validation budget =
+      .ok (chain', budget', b)) :
+    -- Each result's logs with traced transfers extend those without, at the same position.
+    List.Forall₂ (fun (result : TransactionResult) (receipt : _ × Receipt b.record.fork) =>
+        Evm.SimulatedLogsExtend b.record.fork (callLogs true receipt.2 result)
+          (callLogs false receipt.2 result))
+      b.results b.record.receipts := by
+  simp only [simulateBlock] at h
+  split at h
+  · simp only [bind_ok_iff, mapError_ok_iff] at h
+    obtain ⟨-, -, _, -, -, -, -, -, -, -, _, -, res, hres, _, -, hEq⟩ := h
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at hEq
+    obtain ⟨-, -, rfl⟩ := hEq
+    simpa only [callLogs, ↓reduceIte, Bool.false_eq_true] using runBody_simulatedLogsExtend hres
+  · simp [throw, throwThe, MonadExceptOf.throw] at h
+
 /-- A block without transactions has an empty list of call results, with transfers traced or not. -/
 theorem callsJson_nil {b : SimulatedBlock} (h : b.record.block.transactions = []) (trace : Bool) :
     b.callsJson trace = .ok (.arr #[]) := by
@@ -188,21 +213,77 @@ theorem simulate_traceTransfers_of_plan {v : ChainView} {payload : SimulatePaylo
   simulate_traceTransfers_of_glamsterdam_le_or_nil
     (simulateBlocks_glamsterdam_le_or_nil hCalls) trace
 
-/-- A simulation gives the same answer with transfers traced or not.
-
-It needs the active fork at the header of the base block to be Glamsterdam or later.
-
-A failed simulation gives the same error both ways. -/
+/-- A simulation gives the same answer with transfers traced or not. -/
 theorem simulate_traceTransfers_of_base {v : ChainView} {payload : SimulatePayload}
+    -- Take the block parameter and the choices of the node.
     {p : BlockParam} {choices : SimulateChoices}
+    -- The active fork at the header of the base block of each plan is Glamsterdam or later.
     (hBase : ∀ plan, v.planSimulate payload p choices = .ok plan →
       ∃ fork, v.config.activeFork plan.base.block.header.number
         plan.base.block.header.timestamp.toNat = some fork ∧ .glamsterdam ≤ fork)
+    -- Whether transfers are traced.
     (trace : Bool) :
+    -- The answer is the same either way, and a failed simulation gives the same error.
     v.simulate { payload with traceTransfers := trace } p choices =
       v.simulate payload p choices :=
   simulate_traceTransfers_of_plan (fun plan h x hx =>
     let ⟨_, hFork, hGlamsterdam⟩ := hBase plan h
     .inl (Nat.le_trans hGlamsterdam (planSimulate_fork_le h hFork x hx))) trace
+
+/-- With ordered forks, all call blocks are from Glamsterdam exactly when the first, if any, is. -/
+private theorem glamsterdam_le_or_nil_iff_first {blocks : List (PlannedBlock × Fork)}
+    -- The forks never decrease along the list.
+    (ordered : blocks.Pairwise (fun a b => a.2 ≤ b.2)) :
+    -- Every block is from Glamsterdam or has no calls.
+    (∀ x ∈ blocks, .glamsterdam ≤ x.2 ∨ x.1.request.calls = []) ↔
+      -- The first block with calls, if any, is from Glamsterdam.
+      ∀ first ∈ blocks.find? (fun x => !x.1.request.calls.isEmpty), .glamsterdam ≤ first.2 := by
+  induction blocks with
+  | nil => simp
+  | cons head rest ih =>
+    obtain ⟨headLe, tailOrder⟩ := List.pairwise_cons.mp ordered
+    by_cases noCalls : head.1.request.calls = []
+    · simpa [noCalls] using ih tailOrder
+    · have nonempty : head.1.request.calls.isEmpty = false := by simpa using noCalls
+      simp only [List.find?_cons, nonempty, Bool.not_false, Option.mem_def, Option.some.injEq,
+        forall_eq']
+      constructor
+      · intro every
+        exact (every head (by simp)).resolve_right noCalls
+      · intro start x member
+        rcases List.mem_cons.mp member with rfl | later
+        · exact .inl start
+        · exact .inl (Nat.le_trans start (headLe x later))
+
+/-- In a plan, all call blocks are from Glamsterdam exactly when the first, if any, is. -/
+theorem planSimulate_glamsterdam_le_or_nil_iff_first {v : ChainView} {payload : SimulatePayload}
+    -- Take the block parameter, the choices of the node and the plan.
+    {p : BlockParam} {choices : SimulateChoices} {plan : SimulatePlan}
+    -- Planning the simulation gives `plan`.
+    (h : v.planSimulate payload p choices = .ok plan) :
+    -- Every block of the plan is from Glamsterdam or has no calls.
+    (∀ x ∈ plan.blocks, .glamsterdam ≤ x.2 ∨ x.1.request.calls = []) ↔
+      -- The first planned block with calls, if any, is from Glamsterdam.
+      ∀ first ∈ plan.blocks.find? (fun x => !x.1.request.calls.isEmpty),
+        .glamsterdam ≤ first.2 :=
+  glamsterdam_le_or_nil_iff_first (planSimulate_forks_pairwise h)
+
+/-- A simulation gives the same answer with transfers traced or not.
+
+It needs the first planned block with calls, if any, to be from Glamsterdam. -/
+theorem simulate_traceTransfers_of_first_calls {v : ChainView} {payload : SimulatePayload}
+    -- Take the block parameter and the choices of the node.
+    {p : BlockParam} {choices : SimulateChoices}
+    -- In each plan, the first planned block with calls, if any, is from Glamsterdam.
+    (firstCalls : ∀ plan, v.planSimulate payload p choices = .ok plan →
+      ∀ first ∈ plan.blocks.find? (fun x => !x.1.request.calls.isEmpty),
+        .glamsterdam ≤ first.2)
+    -- Whether transfers are traced.
+    (trace : Bool) :
+    -- The answer is the same either way, and a failed simulation gives the same error.
+    v.simulate { payload with traceTransfers := trace } p choices =
+      v.simulate payload p choices :=
+  simulate_traceTransfers_of_plan (fun plan h =>
+    (planSimulate_glamsterdam_le_or_nil_iff_first h).mpr (firstCalls plan h)) trace
 
 end EthLib.Execution.Rpc

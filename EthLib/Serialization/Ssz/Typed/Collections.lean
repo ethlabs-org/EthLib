@@ -17,9 +17,9 @@ Progressive lists and bitlists follow [EIP-7916][eip7916].
 
 Their optional limit follows the reference, for [lists][collections] and [bitlists][bitfields].
 
-[eip7916]: https://github.com/ethereum/EIPs/blob/875fcf6d084c096195fec170310514444f537133/EIPS/eip-7916.md#progressivelisttype-and-progressivebitlist
-[collections]: https://github.com/ethereum/ssz-specs/blob/8bdebc44a091bd19a6e33df6cddea14aeb623aa9/src/ssz/collections.py#L678
-[bitfields]: https://github.com/ethereum/ssz-specs/blob/8bdebc44a091bd19a6e33df6cddea14aeb623aa9/src/ssz/bitfields.py#L612
+[eip7916]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7916.md#progressivelisttype-and-progressivebitlist
+[collections]: https://github.com/ethereum/ssz-specs/blob/ce349963b90f029d510a28279b5042ed199c3bc6/src/ssz/collections.py#L678
+[bitfields]: https://github.com/ethereum/ssz-specs/blob/ce349963b90f029d510a28279b5042ed199c3bc6/src/ssz/bitfields.py#L612
 -/
 
 @[expose] public section
@@ -144,6 +144,11 @@ instance {α : Type} [SszType α] {length : Nat} : SszType (Vector α length) wh
   encode v :=
     if (desc α).isFixed then encodeFixedElements v.toArray
     else Ssz.serialize (.vector (desc α) length) (.seq (v.toList.map toValue))
+
+/-- A vector has a fixed count, so it mixes in only the counts of its elements. -/
+instance {α : Type} [SszType α] [CountsBounded α] {length : Nat} :
+    CountsBounded (Vector α length) :=
+  ⟨CountsBounded.bounded (α := α)⟩
 
 instance {α : Type} [SszType α] {limit : Nat} : SszType (SszList α limit) where
   desc := .list (desc α) limit

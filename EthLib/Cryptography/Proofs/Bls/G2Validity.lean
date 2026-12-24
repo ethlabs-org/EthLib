@@ -40,7 +40,7 @@ def isOnTwist (p : G2) : Bool :=
 
 /-- A triple with `z = 1` whose coordinates solve the affine equation is on the twist. -/
 theorem isOnTwist_of_z_one {x y : Fp2} (h : y * y = x * x * x + bTwist) :
-    isOnTwist ⟨x, y, Fp2.one⟩ = true := by
+    isOnTwist { x, y, z := Fp2.one } = true := by
   unfold isOnTwist
   have hinf : (⟨x, y, Fp2.one⟩ : G2).isInfinity = false := Fp2.one_isZero
   rw [ite_eq_right (by rw [hinf]; decide)]
@@ -58,24 +58,10 @@ theorem isOnTwist_generator : isOnTwist generator = true :=
 
 /-- `32` is not a cube modulo `Fp.modulus`, checked via Euler's cubic criterion. -/
 private theorem cube_ne_32_zmod (n : ZMod Fp.modulus) :
-    n * n * n ≠ 32 := by
-  intro h
-  -- Rewrite `n^3 = 32` over `Nat` cast so Fermat's little theorem factors through `3 * ((p - 1) / 3)`.
-  have h3 : n ^ 3 = ((32 : Nat) : ZMod Fp.modulus) := by
-    have h32 : (32 : ZMod Fp.modulus) = ((32 : Nat) : ZMod Fp.modulus) := by decide
-    rw [← h32]
-    linear_combination h
-  have hn : n ≠ 0 := by
-    intro hn0
-    rw [hn0] at h
-    revert h; decide
-  have hfermat : n ^ (Fp.modulus - 1) = 1 :=
-    ZMod.pow_card_sub_one_eq_one hn
-  rw [show Fp.modulus - 1 = 3 * ((Fp.modulus - 1) / 3) by decide,
-    pow_mul, h3] at hfermat
+    n * n * n ≠ 32 := fun h =>
   -- The kernel evaluates `32^((p - 1) / 3) mod p` and confirms it is not `1`.
-  exact PowMod.natCast_pow_div_ne_one Fp.modulus 32 3
-    (by decide +kernel) hfermat
+  PowMod.pow_ne_natCast 3 32 (by decide) (by decide) (by decide +kernel) n
+    (by rw [Nat.cast_ofNat, ← h]; ring)
 
 /-- The twist right-hand side `x^3 + bTwist` never vanishes in `Fp2`.
 
@@ -103,7 +89,7 @@ theorem cube_add_bTwist_ne_zero (x : Fp2) :
 -- So every affine solution `(x, y)` has `y ≠ 0`, and its derivative `2 y` in `y` is nonzero.
 /-- Because `x^3 + bTwist` has no root, any affine solution has `2 * y ≠ 0` and is nonsingular. -/
 theorem valid_of_affine_equation {x y : Fp2}
-    (h : y * y = x * x * x + bTwist) : Valid ⟨x, y, Fp2.one⟩ := by
+    (h : y * y = x * x * x + bTwist) : Valid { x, y, z := Fp2.one } := by
   -- Because `x^3 + bTwist ≠ 0`, `y` cannot be zero.
   have hy : y ≠ 0 := by
     intro hy

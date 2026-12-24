@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Execution.Proofs.State.Frame
+import EthLib.Base.Except
 
 /-!
 # Proofs: code availability under changes of state
@@ -26,7 +27,7 @@ def HasCodes (state : TransactionState) : Prop :=
 
 /-- Whether the state holds the code of every account before the transaction.
 
-It asks this of each account in the parent block view. -/
+It asks this of each account in the block state. -/
 def HasPreCodes (state : TransactionState) : Prop :=
   ∀ address, ∃ code, state.getCode (state.getPreStateAccount address).codeHash = .ok code
 
@@ -46,11 +47,11 @@ theorem hasCodes_of_getCode {state state' : TransactionState}
 /-- Keeping the block and every code keeps the code of every pre-transaction account available. -/
 theorem hasPreCodes_of_getCode {state state' : TransactionState}
     (code : ∀ hash, state'.getCode hash = state.getCode hash)
-    (parent : state'.parent = state.parent) (available : HasPreCodes state) :
+    (sameBlockState : state'.blockState = state.blockState) (available : HasPreCodes state) :
     HasPreCodes state' := by
   intro address
   have account : state'.getPreStateAccount address = state.getPreStateAccount address := by
-    simp only [getPreStateAccount, getPreStateAccountOptional, parent]
+    simp only [getPreStateAccount, getPreStateAccountOptional, sameBlockState]
   rw [account, code]
   exact available address
 
@@ -94,7 +95,8 @@ theorem hasCodes_touchAccount {state : TransactionState} (address : Address)
 /-- A touch of an account keeps the code of every pre-transaction account available. -/
 theorem hasPreCodes_touchAccount {state : TransactionState} (address : Address)
     (available : HasPreCodes state) : HasPreCodes (state.touchAccount address) :=
-  hasPreCodes_of_getCode (getCode_touchAccount state address) (parent_touchAccount state address)
+  hasPreCodes_of_getCode (getCode_touchAccount state address)
+    (blockState_touchAccount state address)
     available
 
 /-- A storage write keeps the code of every current account available. -/
@@ -109,7 +111,7 @@ theorem hasCodes_setStorage {state state' : TransactionState} {address : Address
 theorem hasPreCodes_setStorage {state state' : TransactionState} {address : Address}
     {key : Bytes32} {value : U256} (h : state.setStorage address key value = .ok state')
     (available : HasPreCodes state) : HasPreCodes state' :=
-  hasPreCodes_of_getCode (getCode_setStorage h) (parent_setStorage h) available
+  hasPreCodes_of_getCode (getCode_setStorage h) (blockState_setStorage h) available
 
 /-- Writing code preserves successful lookup at every code hash. -/
 theorem exists_getCode_setCode {fork : Fork} {state state' : TransactionState}
@@ -151,7 +153,7 @@ theorem hasPreCodes_modifyState {fork : Fork} {state state' : TransactionState}
     HasPreCodes state' := by
   intro other
   have account : state'.getPreStateAccount other = state.getPreStateAccount other := by
-    simp only [getPreStateAccount, getPreStateAccountOptional, parent_modifyState h]
+    simp only [getPreStateAccount, getPreStateAccountOptional, blockState_modifyState h]
   rw [account, getCode_modifyState h]
   exact available other
 
@@ -161,10 +163,7 @@ theorem hasCodes_moveEther {fork : Fork} {state state' : TransactionState}
     (h : state.moveEther fork sender recipient amount = .ok state') (available : HasCodes state) :
     HasCodes state' := by
   unfold moveEther at h
-  cases debited : state.modifyState fork sender (Account.debit sender amount) with
-  | error e => simp [debited, bind, Except.bind] at h
-  | ok mid =>
-  simp only [debited, bind, Except.bind] at h
+  obtain ⟨mid, debited, h⟩ := Base.bind_ok_iff.mp h
   -- The debit and the credit keep every code hash.
   exact hasCodes_modifyState h
     (hasCodes_modifyState debited available fun _ hf => .inl (by rw [Account.debit_frame hf]))
@@ -176,10 +175,7 @@ theorem hasPreCodes_moveEther {fork : Fork} {state state' : TransactionState}
     (h : state.moveEther fork sender recipient amount = .ok state')
     (available : HasPreCodes state) : HasPreCodes state' := by
   unfold moveEther at h
-  cases debited : state.modifyState fork sender (Account.debit sender amount) with
-  | error e => simp [debited, bind, Except.bind] at h
-  | ok mid =>
-  simp only [debited, bind, Except.bind] at h
+  obtain ⟨mid, debited, h⟩ := Base.bind_ok_iff.mp h
   exact hasPreCodes_modifyState h (hasPreCodes_modifyState debited available)
 
 /-- New ether at an address keeps the code of every current account available. -/
@@ -234,27 +230,27 @@ theorem hasPreCodes_setCode {fork : Fork} {state state' : TransactionState} {add
     (available : HasPreCodes state) : HasPreCodes state' := by
   intro other
   have account : state'.getPreStateAccount other = state.getPreStateAccount other := by
-    simp only [getPreStateAccount, getPreStateAccountOptional, parent_setCode h]
+    simp only [getPreStateAccount, getPreStateAccountOptional, blockState_setCode h]
   rw [account]
   exact exists_getCode_setCode h (available other)
 
-/-- Rolling back to a snapshot of the same parent restores the snapshot's code availability. -/
+/-- Rolling back to a snapshot on the same block state restores the snapshot's code availability. -/
 theorem hasCodes_restoreTxState {state snapshot : TransactionState}
-    (parent : state.parent = snapshot.parent) (available : HasCodes snapshot) :
+    (sameBlockState : state.blockState = snapshot.blockState) (available : HasCodes snapshot) :
     HasCodes (state.restoreTxState snapshot) := by
   intro address
-  rw [getCode_restoreTxState parent]
-  simpa only [getAccount, getAccountOptional_restoreTxState parent] using available address
+  rw [getCode_restoreTxState sameBlockState]
+  simpa only [getAccount, getAccountOptional_restoreTxState sameBlockState] using available address
 
-/-- Rolling back to a snapshot of the same parent restores its pre-transaction availability. -/
+/-- Rolling back to a snapshot on the same block state restores its pre-transaction availability. -/
 theorem hasPreCodes_restoreTxState {state snapshot : TransactionState}
-    (parent : state.parent = snapshot.parent) (available : HasPreCodes snapshot) :
+    (sameBlockState : state.blockState = snapshot.blockState) (available : HasPreCodes snapshot) :
     HasPreCodes (state.restoreTxState snapshot) := by
   intro address
   have account : (state.restoreTxState snapshot).getPreStateAccount address =
       snapshot.getPreStateAccount address := by
-    simp only [getPreStateAccount, getPreStateAccountOptional, restoreTxState, parent]
-  rw [account, getCode_restoreTxState parent]
+    simp only [getPreStateAccount, getPreStateAccountOptional, restoreTxState, sameBlockState]
+  rw [account, getCode_restoreTxState sameBlockState]
   exact available address
 
 /-- Incorporation keeps the code of every account in the new transaction available. -/

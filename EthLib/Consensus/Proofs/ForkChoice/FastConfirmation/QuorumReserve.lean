@@ -17,9 +17,9 @@ A later state that counts the same voters can hold a different total and differe
 
 The reserves use only the call's states to account for changes in the quorum.
 
-The quorum reserve covers a later state on the call's own chain, from Altair.
+The quorum reserve covers a later state on the call's own chain, at every fork.
 
-The pin reserve also covers a counting state on another branch, from Electra to before Gloas.
+The pin reserve also covers a counting state on another branch, from Altair, at every fork.
 -/
 
 @[expose] public section
@@ -112,7 +112,7 @@ theorem attesterScaleAt_of_lt_pq (early : fork < .pq) (state : BeaconState prese
 
 /-- The stake by which the quorum of a call can drift from its state to a later state of its chain.
 
-It bounds the drift from Altair. -/
+It bounds the drift at every fork. -/
 def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) : ℕ :=
   -- From PQ the quorum total is the core's balance.
   --
@@ -136,7 +136,7 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
   let effective (i : ℕ) := balanceAt state i
   let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
   let cap (i : ℕ) :=
-    ((validator i).map fun v => (withdrawalMaxEffectiveBalance preset fork v).toNat).getD 0
+    ((validator i).map fun v => (maxEffectiveBalanceAtFork preset fork v).toNat).getD 0
   -- Each fork's largest effective balance: from Izar, `MAX_EFFECTIVE_BALANCE_IZAR`.
   let capMax := if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
     else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
@@ -166,7 +166,7 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
         (validator i).any (·.pubkey == key)).length
     else 0
   let sync (i : ℕ) := seats i * seatReward
-  let depositChurn := ((depositChurnLimit config state).toOption.getD 0).toNat
+  let depositChurn := ((depositChurnLimitAtFork config state).toOption.getD 0).toNat
   let score (i : ℕ) := if altair : .altair ≤ fork then
       (((state.inactivityScores altair).data[i]?).map (·.toNat)).getD 0 else 0
   let delay := ((getFinalityDelay state).toOption.getD 0).toNat
@@ -199,6 +199,9 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
   -- From PQ a proposer's reward reads each orbit attester's scaled base reward.
   let proposerCredit := (∑ i ∈ positions with recent i, base i * attesterScaleAt state i) +
     syncProposer
+  -- Before Altair the end of the epoch pays the includers a proposer share of each base reward.
+  let includerCredit := if .altair ≤ fork then 0 else
+    ∑ i ∈ positions with before i, base i / preset.PROPOSER_REWARD_QUOTIENT.toNat
   let whistleblower := (∑ i ∈ positions with (validator i).any (fun v =>
       v.activationEpoch ≤ epoch && epoch < v.withdrawableEpoch), effective i) /
     p.WHISTLEBLOWER_REWARD_QUOTIENT.toNat
@@ -210,14 +213,15 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
           v.slashed || decide (v.withdrawableEpoch ≤ epoch + 1)).getD false
     else []
   let dueStake := (due.map fun c => effective c.sourceIndex.toNat).sum
-  let proposers := if .altair ≤ fork then slots else 2 * slots
+  -- The proposers of the epoch's blocks, and before Altair the includers of two epochs.
+  let proposers := if .altair ≤ fork then slots else 3 * slots
   let depositRecipients := if .pectra ≤ fork then preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat
     else slots * preset.MAX_DEPOSITS.toNat
   let recipients := (if .pectra ≤ fork then depositRecipients else 0) + due.length + proposers
   let nP := state.slot.toNat - epoch.toNat * slots + 1
   let debited := ((if .shapella ≤ fork then preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat else 0) +
     (if .pectra ≤ fork then preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat else 0)) * nP
-  let transfers := depositCredit + dueStake + proposerCredit + whistleblower
+  let transfers := depositCredit + dueStake + proposerCredit + includerCredit + whistleblower
   let depositGain := if .pectra ≤ fork then 0 else depositRecipients * capMax
   let slashBack (i : ℕ) :=
     if slashed i then effective i / p.MIN_SLASHING_PENALTY_QUOTIENT.toNat else 0
@@ -268,13 +272,16 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
 /-- A key's cap at a state, `0` past the registry. -/
 def PinTerms.capAt (z : ForkedBeaconState preset) (i : ℕ) : ℕ :=
   ((z.state.validators.data[i]?).map fun v =>
-    (withdrawalMaxEffectiveBalance preset z.fork v).toNat).getD 0
+    (maxEffectiveBalanceAtFork preset z.fork v).toNat).getD 0
 
-/-- The amounts of the queued partial withdrawals of a key that are due by a cutoff epoch. -/
-def PinTerms.dueAmount (state : BeaconState preset fork) (electra : .pectra ≤ fork) (i : ℕ)
-    (cutoff : ℕ) : ℕ :=
-  (((state.pendingPartialWithdrawals electra).data.toList.filter fun w =>
-    w.validatorIndex.toNat = i ∧ w.withdrawableEpoch.toNat ≤ cutoff).map (·.amount.toNat)).sum
+/-- The amounts of the queued partial withdrawals of a key that are due by a cutoff epoch.
+
+Before Electra there is no queue, so the amount is zero. -/
+def PinTerms.dueAmount (state : BeaconState preset fork) (i : ℕ) (cutoff : ℕ) : ℕ :=
+  if electra : .pectra ≤ fork then
+    (((state.pendingPartialWithdrawals electra).data.toList.filter fun w =>
+      w.validatorIndex.toNat = i ∧ w.withdrawableEpoch.toNat ≤ cutoff).map (·.amount.toNat)).sum
+  else 0
 
 /-- The envelope of one sync seat's reward per slot, at three halves of a total.
 
@@ -290,6 +297,14 @@ def PinTerms.syncEnvelope (preset : Preset) (total : ℕ) : ℕ :=
 def PinTerms.wide (state : BeaconState preset fork) : ℕ :=
   3 * ((getTotalActiveBalance state).toOption.getD 0).toNat / 2
 
+/-- From Gloas, the exit churn of an epoch at a total `wide`, rounded down to an increment.
+
+It is the exit churn of EIP-8061: a share of the total, raised to the least churn of Electra. -/
+def PinTerms.exitChurnGloas (preset : Preset) (config : Config) (wide : ℕ) : ℕ :=
+  let churn := max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+    (wide / config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat)
+  churn - churn % preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+
 /-- Whether a key of the call's state is unslashed and exits by the next epoch.
 
 It must also not be withdrawable by the finalized epoch of the call's ancestor. -/
@@ -299,6 +314,16 @@ def PinTerms.exitedSlashable (anc pulled : BeaconState preset fork) (i : ℕ) : 
       decide (v.exitEpoch.toNat ≤ (getCurrentEpoch pulled).toNat + 1)).getD false = true ∧
     ((pulled.validators.data[i]?).any fun v =>
       decide (anc.finalizedCheckpoint.epoch.toNat < v.withdrawableEpoch.toNat)) = true)
+
+/-- The cap of an exited, slashable key before Electra, and zero from Electra or for another key.
+
+Before Electra, a block deposit can top up such a key on another branch, up to this cap.
+
+From Electra, a deposit to an exited key waits in the queue. -/
+def PinTerms.exitedCap (anc pulled : BeaconState preset fork) (i : ℕ) : ℕ :=
+  if .pectra ≤ fork then 0
+  else if PinTerms.exitedSlashable anc pulled i = true then PinTerms.capAt ⟨fork, pulled⟩ i
+  else 0
 
 /-- The largest initial slashing penalty at a fork before Izar.
 
@@ -467,7 +492,14 @@ def pinTerms (config : Config) (state ancestor finalizedState : BeaconState pres
   -- The flag reward of an amount over one epoch, at the pin's rate, in whole increments.
   let gainOf (amount : ℕ) := amount / inc * perIncrement *
     (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum / WEIGHT_DENOMINATOR.toNat
-  let depositChurn := config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat
+  -- The deposit churn of an epoch is at most a fixed cap.
+  --
+  -- Before Gloas it is the cap of the churn that activations and exits share.
+  --
+  -- From Gloas the pending deposits take the exit churn up to the cap of EIP-8061.
+  let depositChurn := if .glamsterdam ≤ fork then
+      config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat
+    else config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat
   -- The exit and consolidation churns are bounded at three halves of the call's total.
   --
   -- A counting state on another branch can spend churn at a total up to that much.
@@ -482,7 +514,6 @@ def pinTerms (config : Config) (state ancestor finalizedState : BeaconState pres
   --
   -- The pin derives that band from the guard, and does not assume it.
   let wide := PinTerms.wide state
-  let round (amount : ℕ) := amount - amount % inc
   let depthFin := epoch.toNat + 2 - (getCurrentEpoch finalizedState).toNat
   -- Before Electra, the exit churn is a count of keys.
   --
@@ -494,14 +525,12 @@ def pinTerms (config : Config) (state ancestor finalizedState : BeaconState pres
   let countBound := DirectSafety.Apriori.activeCountPath config
     (DirectSafety.activeCount finalizedState +
       DirectSafety.Apriori.scheduledActivationCount ⟨fork, finalizedState⟩) depthFin
-  let exitChurn := if .glamsterdam ≤ fork then
-      round (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
-        (wide / config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat))
+  let exitChurn := if .glamsterdam ≤ fork then PinTerms.exitChurnGloas preset config wide
     else if .pectra ≤ fork then DirectSafety.Apriori.activationExitChurn preset config wide
     else max 1 (DirectSafety.cohortCap config countBound) * preset.MAX_EFFECTIVE_BALANCE.toNat
   -- Before Electra, there are no consolidations.
   let consolidationChurn := if .glamsterdam ≤ fork then
-      round (wide / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat)
+      DirectSafety.Apriori.gloasConsolidationChurn preset config wide
     else if .pectra ≤ fork then DirectSafety.Apriori.consolidationChurn preset config wide
     else 0
   -- Another branch's consolidation carry was set from one epoch's churn, possibly before finality.
@@ -509,12 +538,21 @@ def pinTerms (config : Config) (state ancestor finalizedState : BeaconState pres
   -- So it is charged at the larger of the finalized block's carry and the churn here.
   let consolidationCarry := max (if electra : .pectra ≤ fork then
       (finalizedState.consolidationBalanceToConsume electra).toNat else 0) consolidationChurn
-  -- From Electra, the exit carry is charged at the larger of the cap and `depositChurn`.
+  -- From Electra to Gloas, the exit carry is charged at the larger of the cap and `depositChurn`.
   --
   -- Before Gloas, the carry is at most one epoch's exit churn, at most `depositChurn`.
   --
+  -- From Gloas the exit churn has no cap.
+  --
+  -- So the carry is the larger of the finalized block's carry and `exitChurn`.
+  --
+  -- The consolidation carry is read the same way.
+  --
   -- Before Electra, there is no exit carry.
-  let exitCarry := if .pectra ≤ fork then max capMax depositChurn else 0
+  let exitCarry := if .glamsterdam ≤ fork then
+      max (if electra : .pectra ≤ fork then
+        (finalizedState.exitBalanceToConsume electra).toNat else 0) exitChurn
+    else if .pectra ≤ fork then max capMax depositChurn else 0
   -- A deposit postponed at the head of the queue lets the deposits behind it spend the carry.
   --
   -- So the deposits applied from the finalized block's state are at most its carry and the churn.
@@ -582,10 +620,8 @@ def pinTerms (config : Config) (state ancestor finalizedState : BeaconState pres
   let syncDebitMax := depthFin * slots * preset.SYNC_COMMITTEE_SIZE.toNat * syncEnvelope
   let syncLeak := 3 * depthFin * (2 * perIncrement * (2 * syncDebitMax / (inc - 1) + 1) +
     leakMax (2 * syncDebitMax) + 1)
-  let partialsR (i : ℕ) := if electra : .pectra ≤ fork then
-      PinTerms.dueAmount state electra i (epoch.toNat + 1) else 0
-  let partialsX (i : ℕ) := if electra : .pectra ≤ fork then
-      PinTerms.dueAmount finalizedState electra i (epoch.toNat + 1) else 0
+  let partialsR (i : ℕ) := PinTerms.dueAmount state i (epoch.toNat + 1)
+  let partialsX (i : ℕ) := PinTerms.dueAmount finalizedState i (epoch.toNat + 1)
   -- The rates are read at a computed envelope of the key's effective balance on any branch.
   --
   -- That is at least its effective balance here and at the finalized block's state.
@@ -718,7 +754,7 @@ def pinTerms (config : Config) (state ancestor finalizedState : BeaconState pres
   let consolidationsX := if depthFin ≤ partialDelay then
       (if electra : .pectra ≤ fork then
         ((consolidationSourcesX electra).map fun v =>
-          (withdrawalMaxEffectiveBalance preset fork v).toNat).sum
+          (maxEffectiveBalanceAtFork preset fork v).toNat).sum
       else 0)
     else 0
   -- Each entry of `consolidationsX` can raise its target by one more increment.
@@ -1009,6 +1045,8 @@ def pinTerms (config : Config) (state ancestor finalizedState : BeaconState pres
   --
   -- A key's whistleblower base is the larger of its envelope and its effective balance plus rise.
   --
+  -- Before Electra, an exited key that another branch can slash is read at its cap too.
+  --
   -- A slashing here adds its increments to the envelope.
   --
   -- So the base counts once more for each of them.
@@ -1033,7 +1071,8 @@ def pinTerms (config : Config) (state ancestor finalizedState : BeaconState pres
   -- The leak of one increment over the window, at the largest score of the finalized state.
   let slashLeak := depthFin * (2 * perIncrement + leakMax inc + 1)
   let otherCredits := 3 * ((slashUnits + 1) * ((∑ i ∈ positions,
-          max (max (ebUp i) (effective i + rise i)) (bF i)) +
+          max (max (max (ebUp i) (effective i + rise i)) (bF i))
+            (PinTerms.exitedCap ancestor state i)) +
         (11 * (depositCap +
           consolidationsX + depth * proposerCredit +
           -- The proposer share of the shared segment's seat rewards.
@@ -1340,7 +1379,7 @@ def reserveGainLoss (config : Config) (state ancestor : BeaconState preset fork)
   let effective (i : ℕ) := balanceAt state i
   let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
   let cap (i : ℕ) :=
-    ((validator i).map fun v => (withdrawalMaxEffectiveBalance preset fork v).toNat).getD 0
+    ((validator i).map fun v => (maxEffectiveBalanceAtFork preset fork v).toNat).getD 0
   -- Each fork's largest effective balance: from Izar, `MAX_EFFECTIVE_BALANCE_IZAR`.
   let capMax := if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
     else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
@@ -1360,7 +1399,7 @@ def reserveGainLoss (config : Config) (state ancestor : BeaconState preset fork)
         (validator i).any (·.pubkey == key)).length
     else 0
   let sync (i : ℕ) := seats i * seatReward
-  let depositChurn := ((depositChurnLimit config state).toOption.getD 0).toNat
+  let depositChurn := ((depositChurnLimitAtFork config state).toOption.getD 0).toNat
   -- The rewards and penalties of an epoch enter as upper bounds on those of its end.
   --
   -- From PQ a flag pays `b * w * P / (N * 64)`, with `N` the previous attesting set's balance.

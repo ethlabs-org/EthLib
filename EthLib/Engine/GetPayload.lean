@@ -15,21 +15,21 @@ The Engine API names Shanghai, Cancun, Prague, Osaka and Amsterdam by their exec
 
 They are Shapella, Dencun, Pectra, Fusaka and Glamsterdam here.
 
-Sources, at commit `1ca0818` of execution-apis:
+Sources, at commit `074c220` of execution-apis:
 
 - versions [1][v1], [2][v2], [3][v3], [4][v4], [5][v5] and [6][v6] of the method
 - the updates by [Cancun][c], [Prague][p], [Osaka][o] and [Amsterdam][a]: bounds of versions 2 to 5
 
-[v1]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/paris.md#engine_getpayloadv1
-[v2]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/shanghai.md#engine_getpayloadv2
-[v3]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/cancun.md#engine_getpayloadv3
-[v4]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/prague.md#engine_getpayloadv4
-[v5]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/osaka.md#engine_getpayloadv5
-[v6]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/amsterdam.md#engine_getpayloadv6
-[c]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/cancun.md#update-the-methods-of-previous-forks
-[p]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/prague.md#update-the-methods-of-previous-forks
-[o]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/osaka.md#update-the-methods-of-previous-forks
-[a]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/amsterdam.md#update-the-methods-of-previous-forks
+[v1]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#engine_getpayloadv1
+[v2]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/shanghai.md#engine_getpayloadv2
+[v3]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#engine_getpayloadv3
+[v4]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/prague.md#engine_getpayloadv4
+[v5]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/osaka.md#engine_getpayloadv5
+[v6]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#engine_getpayloadv6
+[c]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#update-the-methods-of-previous-forks
+[p]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/prague.md#update-the-methods-of-previous-forks
+[o]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/osaka.md#update-the-methods-of-previous-forks
+[a]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#update-the-methods-of-previous-forks
 -/
 
 @[expose] public section
@@ -40,7 +40,8 @@ open EthLib.Base
 open EthLib.Cryptography.Kzg
 open EthLib.Execution.Blocks (Block MAX_EXTRA_DATA_BYTES)
 open EthLib.Execution.Transactions
-open EthLib.Serialization.JsonRpc (dataJson fixed paramsArray fields hasExactly field array bytes
+open EthLib.Serialization.JsonRpc
+    (dataJson fixedBytes paramsArray fields hasExactly field array bytes
   quantity quantityJson listJson bool)
 
 /-- The blobs, commitments and proofs of the payload's network blob transactions, in order. -/
@@ -54,8 +55,9 @@ structure BlobsBundle where
 
 /-- Join the sidecars of the network transactions in payload order. -/
 def BlobsBundle.ofNetwork (transactions : List NetworkBlobTransaction) : BlobsBundle :=
-  ⟨transactions.flatMap (·.blobs), transactions.flatMap (·.commitments),
-    transactions.flatMap (·.proofs)⟩
+  { blobs := transactions.flatMap (·.blobs)
+    commitments := transactions.flatMap (·.commitments)
+    proofs := transactions.flatMap (·.proofs) }
 
 /-- A completed build, with the fields that the method returns beside its payload. -/
 structure StoredPayload where
@@ -128,7 +130,7 @@ def acceptsGetPayloadFork (version : Nat) (fork : Fork) : Bool :=
   | _ => false
 
 /-- Whether requests have the shape of their fork: none before Pectra, valid lists from it. -/
-def requestsOfFork (fork : Fork) (requests : List ByteArray) : Bool :=
+def requestsFitFork (fork : Fork) (requests : List ByteArray) : Bool :=
   -- Version 4, step 2: from Pectra, each element has over 1 byte, in ascending order of type.
   --
   -- Each type appears at most once, so the types strictly increase.
@@ -140,7 +142,7 @@ def requestsOfFork (fork : Fork) (requests : List ByteArray) : Bool :=
 
 It keeps the bounds of [its type][p] in the Engine API.
 
-[p]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/paris.md#executionpayloadv1 -/
+[p]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#executionpayloadv1 -/
 def payloadOfBlock {fork : Fork} (block : Block fork Transaction) :
     Option (ExecutionPayload fork) :=
   if h : .paris ≤ fork then
@@ -185,7 +187,7 @@ def getPayload (config : ChainConfig) (setup : TrustedSetup) (store : PayloadSto
   -- Version 4, step 2: the requests are in ascending order of unique types, each over 1 byte long.
   --
   -- The method checks the stored requests by their shape, since it does not run the block again.
-  unless requestsOfFork stored.fork stored.built.requests do throw .requests
+  unless requestsFitFork stored.fork stored.built.requests do throw .requests
   -- Version 2: `blockValue` is a `QUANTITY` of 256 bits.
   --
   -- Version 2, step 1 leaves its computation to the client, so the snapshot supplies it.
@@ -212,13 +214,13 @@ def getPayload (config : ChainConfig) (setup : TrustedSetup) (store : PayloadSto
   if 3 ≤ version then
     (validateBlobs setup stored.fork block.blobVersionedHashes
       stored.bundle.blobs stored.bundle.commitments stored.bundle.proofs).mapError .bundle
-  return ⟨stored, payload⟩
+  return { stored, payload }
 
 /-- The single eight-byte payload ID of the request. -/
 def getPayloadParams (params : Lean.Json) : Json.Decode PayloadId := do
   match ← paramsArray params with
   -- Version 1, request: one parameter, `payloadId`, `DATA` of 8 bytes, in every version.
-  | [id] => fixed "payloadId" 8 id
+  | [id] => fixedBytes "payloadId" 8 id
   -- The source names no error for another count, and EthLib gives `-32602`, invalid params.
   | values => Json.invalid s!"params: got {values.length}, expected 1"
 
@@ -241,8 +243,8 @@ def BlobsBundle.proofsPerBlob (version : Nat) : Nat :=
 
 They are those of [BlobsBundleV1][v1] and [BlobsBundleV2][v2].
 
-[v1]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/cancun.md#blobsbundlev1
-[v2]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/osaka.md#blobsbundlev2 -/
+[v1]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#blobsbundlev1
+[v2]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/osaka.md#blobsbundlev2 -/
 def BlobsBundle.lengthsHold (version : Nat) (b : BlobsBundle) : Bool :=
   -- `BlobsBundleV1`: the three arrays have one length.
   --
@@ -259,7 +261,12 @@ def blobsBundleJson (b : BlobsBundle) : Lean.Json :=
     ("commitments", listJson (dataJson ·.bytes.toList) b.commitments),
     ("proofs", listJson (dataJson ·.bytes.toList) b.proofs)]
 
-/-- The three fields of a blobs bundle. -/
+/-- The three fields of a blobs bundle.
+
+They are those of [`BlobsBundleV1`][b1] and of [`BlobsBundleV2`][b2].
+
+[b1]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#blobsbundlev1
+[b2]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/osaka.md#blobsbundlev2 -/
 def blobsBundleFields : List String := ["blobs", "commitments", "proofs"]
 
 /-- A blobs bundle of a version, 1 or 2, which must pass the length rules of that version. -/
@@ -272,10 +279,11 @@ def blobsBundleOfJson (version : Nat) (j : Lean.Json) : Json.Decode BlobsBundle 
   let get := field "blobsBundle" fs
   let bundle : BlobsBundle := {
     -- Each blob is `FIELD_ELEMENTS_PER_BLOB * BYTES_PER_FIELD_ELEMENT = 4096 * 32 = 131072` bytes.
-    blobs := ← array "blobs" (fixed "blob" _) (← get "blobs")
+    blobs := ← array "blobs" (fixedBytes "blob" _) (← get "blobs")
     -- Each commitment and each proof is 48 bytes.
-    commitments := (← array "commitments" (fixed "commitment" 48) (← get "commitments")).map .mk
-    proofs := (← array "proofs" (fixed "proof" 48) (← get "proofs")).map .mk }
+    commitments := (← array "commitments" (fixedBytes "commitment" 48)
+        (← get "commitments")).map .mk
+    proofs := (← array "proofs" (fixedBytes "proof" 48) (← get "proofs")).map .mk }
   -- The length rules of the version of the bundle.
   unless bundle.lengthsHold version do Json.invalid "blobsBundle: lengths do not match"
   return bundle
@@ -364,8 +372,8 @@ def resultPayloadOfJson (v4 : Bool) (fork : Fork) (j : Lean.Json) :
   -- So version 1 before Shanghai, 2 from it, and 3 from Cancun.
   --
   -- The access list and the slot number are present exactly from Glamsterdam.
-  return (← any.atFork fork, ← Json.since "blockAccessList" (amsterdam.map (·.1)),
-    ← Json.since "slotNumber" (amsterdam.map (·.2)))
+  return (← any.atFork fork, ← Json.sinceOfOption "blockAccessList" (amsterdam.map (·.1)),
+    ← Json.sinceOfOption "slotNumber" (amsterdam.map (·.2)))
 
 /-- The result of a version of the method, for a payload of a fork that the version serves.
 
@@ -373,9 +381,9 @@ The consensus layer reads it as JSON, at the fork of the payload.
 
 It reads the response of each version, as [version 1][v1], [version 4][v4] and [version 6][v6] say.
 
-[v1]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/paris.md#engine_getpayloadv1
-[v4]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/prague.md#engine_getpayloadv4
-[v6]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/amsterdam.md#engine_getpayloadv6 -/
+[v1]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#engine_getpayloadv1
+[v4]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/prague.md#engine_getpayloadv4
+[v6]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#engine_getpayloadv6 -/
 def getPayloadResultOfJson (version : Nat) (fork : Fork) (j : Lean.Json) :
     Json.Decode (GetPayloadResult fork) := do
   -- Step 1 of versions 3 to 6, and the updates: the version serves the fork of the payload.
@@ -384,7 +392,13 @@ def getPayloadResultOfJson (version : Nat) (fork : Fork) (j : Lean.Json) :
   -- Version 1: the result is `ExecutionPayloadV1`.
   if version = 1 then
     let (payload, blockAccessList, slotNumber) ← resultPayloadOfJson false fork j
-    return ⟨payload, blockAccessList, slotNumber, none, none, none, none⟩
+    return { payload
+             blockAccessList
+             slotNumber
+             blockValue := none
+             blobsBundle := none
+             shouldOverrideBuilder := none
+             executionRequests := none }
   -- From version 2: an object with the fields of the version.
   --
   -- Not in the source: EthLib rejects any other member.
@@ -411,7 +425,12 @@ def getPayloadResultOfJson (version : Nat) (fork : Fork) (j : Lean.Json) :
   -- Version 4, step 2: each element is longer than 1 byte, in ascending order of unique types.
   if let some requests := executionRequests then
     unless validRequests requests do Json.invalid "executionRequests: out of order or too short"
-  return ⟨payload, blockAccessList, slotNumber, some blockValue, blobsBundle,
-    shouldOverrideBuilder, executionRequests⟩
+  return { payload
+           blockAccessList
+           slotNumber
+           blockValue := some blockValue
+           blobsBundle
+           shouldOverrideBuilder
+           executionRequests }
 
 end EthLib.Engine

@@ -13,6 +13,8 @@ Setting the flag bit turns a builder index into an index that names a builder.
 
 No index below 2^40 names a builder, so below 2^40 a builder index gives a distinct index.
 
+The Gloas beacon chain specification sets the flag to 2^40, §Constants, Index flags.
+
 The other theorems state the rules on debts and bids, the payment quorum, exits and settling.
 -/
 
@@ -22,7 +24,9 @@ namespace EthLib.Consensus
 
 open Base Uint64 Serialization.Ssz
 
-/-- The flag is the single bit 40. -/
+/-- The flag is the single bit 40.
+
+The Gloas beacon chain specification sets it to 2^40, §Constants, Index flags. -/
 theorem toBitVec_BUILDER_INDEX_FLAG : BUILDER_INDEX_FLAG.toBitVec = BitVec.twoPow 64 40 := by
   rfl
 
@@ -132,7 +136,11 @@ theorem convertValidatorIndexToBuilderIndex_eq_iff {named : ValidatorIndex} {ind
   · intro same
     rw [same, convertValidatorIndexToBuilderIndex_convertBuilderIndexToValidatorIndex small]
 
-/-- The registry limit of both presets is 2^40. -/
+/-- The registry limit of both presets is 2^40.
+
+The Phase 0 beacon chain specification sets it, §Presets, State list lengths.
+
+The minimal Phase 0 preset sets the same value. -/
 theorem registryLimit_presets :
     Preset.mainnet.VALIDATOR_REGISTRY_LIMIT.toNat = 2 ^ 40 ∧
       Preset.minimal.VALIDATOR_REGISTRY_LIMIT.toNat = 2 ^ 40 := by
@@ -275,19 +283,17 @@ theorem Preset.PaymentQuorumPositive.slotsPerEpoch_bounds
     have := Nat.mul_le_mul_right preset.SLOTS_PER_EPOCH.toNat two
     omega
 
-/-- The quorum of a payment is computed exactly when the total active balance `T` and a product are.
-
-The product is the share of one slot `floor(T / SLOTS_PER_EPOCH)` times the numerator.
-
-It must be below `2^64`.
-
-The quorum is then that product over the denominator, rounded down. -/
+/-- The quorum of a payment is computed exactly when the total active balance and a product are. -/
 theorem getBuilderPaymentQuorumThreshold_eq_ok_iff {state : BeaconState preset fork}
     {quorum : Gwei} :
+    -- The quorum of the state is `quorum` exactly when the three facts below hold.
     getBuilderPaymentQuorumThreshold state = .ok quorum ↔
+      -- The total active balance `T` is computed.
       ∃ total, getTotalActiveBalance state = .ok total ∧
+        -- The share of one slot `floor(T / SLOTS_PER_EPOCH)` times the numerator is below `2 ^ 64`.
         (total / preset.SLOTS_PER_EPOCH).toNat * BUILDER_PAYMENT_THRESHOLD_NUMERATOR.toNat <
           2 ^ 64 ∧
+        -- The quorum is that product over the denominator, rounded down.
         quorum = total / preset.SLOTS_PER_EPOCH * BUILDER_PAYMENT_THRESHOLD_NUMERATOR /
           BUILDER_PAYMENT_THRESHOLD_DENOMINATOR := by
   simp only [getBuilderPaymentQuorumThreshold, bind_ok_iff, liftArith, mapError_ok_iff,
@@ -371,16 +377,17 @@ theorem removeBuilderPqRegistration_of_pq (izar : .izar ≤ fork) (state : Beaco
 
 /-- A builder exit succeeds exactly when the index names a builder and the epoch fits.
 
-The epoch is the current epoch plus the delay, and must be below `2^64`.
-
-The state then holds that builder with that withdrawable epoch.
-
-Nothing else changes: the builder keeps the PQ registration of its key. -/
+The builder keeps the PQ registration of its key. -/
 theorem initiateBuilderExit_eq_ok_iff {config : Config} {state after : BeaconState preset fork}
+    -- The fork is Gloas or later, so the state holds the registry of builders of EIP-7732.
     {gloas : .glamsterdam ≤ fork} {index : BuilderIndex} :
+    -- The exit of the builder at `index` gives `after` exactly when the three facts below hold.
     initiateBuilderExit config state gloas index = .ok after ↔
+      -- The index names a builder of the registry.
       ∃ inside : index.toNat < (state.builders gloas).data.size,
+        -- The current epoch plus the withdrawability delay is below `2 ^ 64`.
         (getCurrentEpoch state).toNat + config.MIN_BUILDER_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 ∧
+          -- In `after`, that sum is the withdrawable epoch of the builder, and nothing else moves.
           after = state.putBuilder gloas index.toNat inside
             { (state.builders gloas).data[index.toNat] with
               withdrawableEpoch :=
@@ -467,15 +474,18 @@ theorem isActiveBuilder_initiateBuilderExit {config : Config}
     omega
   simp [isActiveBuilder, exited, bind, Except.bind, pure, Except.pure, far]
 
-/-- Settling a payment empties its position and queues its withdrawal if its amount is positive.
-
-The position must be one of the pending payments. -/
+/-- Settling a payment empties its position and queues its withdrawal if its amount is positive. -/
 theorem settleBuilderPayment_spec {state after : BeaconState preset fork}
+    -- The fork is Gloas or later, so the state holds the builder payments of EIP-7732.
     {gloas : .glamsterdam ≤ fork} {paymentIndex : UInt64}
+    -- Settling the payment at `paymentIndex` succeeds with the state `after`.
     (computed : settleBuilderPayment state gloas paymentIndex = .ok after) :
+    -- The position is one of the `2 * SLOTS_PER_EPOCH` pending payments.
     ∃ inRange : paymentIndex.toNat < 2 * preset.SLOTS_PER_EPOCH.toNat,
+      -- In `after`, that position holds the payment of no bid, and the other payments stay.
       after.builderPendingPayments gloas =
           (state.builderPendingPayments gloas).set paymentIndex.toNat .empty inRange ∧
+        -- Its withdrawal joins the end of the builder withdrawals when its amount is positive.
         (after.builderPendingWithdrawals gloas).data.toList =
           (state.builderPendingWithdrawals gloas).data.toList ++
             let payment := (state.builderPendingPayments gloas)[paymentIndex.toNat]
@@ -486,6 +496,26 @@ theorem settleBuilderPayment_spec {state after : BeaconState preset fork}
     cases computed
     refine ⟨inRange, rfl, ?_⟩
     split <;> simp_all
+  · cases computed
+
+/-- Settling a payment again at the same position leaves the settled state as it is. -/
+theorem settleBuilderPayment_idem {state after : BeaconState preset fork}
+    {gloas : .glamsterdam ≤ fork} {paymentIndex : UInt64}
+    (computed : settleBuilderPayment state gloas paymentIndex = .ok after) :
+    settleBuilderPayment after gloas paymentIndex = .ok after := by
+  unfold settleBuilderPayment at computed
+  split at computed
+  · rename_i inRange
+    cases computed
+    -- The second write of the empty payment changes nothing.
+    have twice : ((state.builderPendingPayments gloas).set paymentIndex.toNat .empty
+        inRange).set paymentIndex.toNat .empty inRange =
+        (state.builderPendingPayments gloas).set paymentIndex.toNat .empty inRange :=
+      Serialization.Ssz.RootedVector.ext (by simp)
+    unfold settleBuilderPayment
+    rw [dite_eq_left inRange]
+    simp only [twice]
+    simp [BuilderPendingPayment.empty]
   · cases computed
 
 /-- The sum owed after one entry of a list is replaced. -/

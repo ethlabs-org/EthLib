@@ -3,6 +3,8 @@ module
 public import Batteries.Data.List.Basic
 public import EthLib.Serialization.Proofs.Rlp.Canonical
 import EthLib.Base.Proofs.Bytes
+import EthLib.Base.Proofs.List
+import EthLib.Base.Proofs.MapM
 
 /-!
 # Proofs: the encodings of the items of a list
@@ -14,6 +16,8 @@ So an item paired with its slice of the bytes is paired with its own encoding.
 Pairing items with encodings succeeds exactly when the two lists have one length.
 
 An item that keeps its own encoding splits into its items, each with its own encoding.
+
+Bytes decode to a list of items exactly when they split into slices that decode to those items.
 -/
 
 @[expose] public section
@@ -41,11 +45,19 @@ private theorem readHead_of_decodeItem {input : ByteArray} {pos stop next : Nat}
 
 /-- The splitter steps over one item whose head ends at `next`. -/
 private theorem splitItems_step {input : ByteArray} {pos stop next : Nat}
-    {bounded : stop ≤ input.size} {done : Array ByteArray} (hPos : pos < stop)
+    -- The range ends within the input.
+    {bounded : stop ≤ input.size}
+    -- `done` holds the items split so far.
+    {done : Array ByteArray}
+    -- Some byte is left before `stop`.
+    (hPos : pos < stop)
+    -- The head at `pos` reads as a byte string that ends at `next`.
     (hHead : (∃ value after within,
         readHead input pos stop bounded = .ok (.bytes value next after within))
+      -- Or it reads as a list that ends at `next`.
       ∨ ∃ start after ordered within,
         readHead input pos stop bounded = .ok (.list start next after ordered within)) :
+    -- The splitter goes on from `next`, with the bytes from `pos` to `next` added.
     splitItems input pos stop bounded done =
       splitItems input next stop bounded (done.push (input.extract pos next)) := by
   rw [splitItems, ite_eq_left hPos]
@@ -230,13 +242,6 @@ theorem Encoded.item_of_parts {e : Encoded} {kept : List Encoded} (h : e.parts =
     · cases h
     · rw [(Encoded.zip_eq_ok_iff.mp h).1]
 
-/-- Lists related item by item have one length. -/
-private theorem length_of_forall₂ {items : List Item} {encodings : List ByteArray} :
-    List.Forall₂ (fun item e => encode item = .ok e) items encodings →
-    items.length = encodings.length
-  | .nil => rfl
-  | .cons _ hRest => by simp [length_of_forall₂ hRest]
-
 /-- A list that keeps its own encoding has parts: its items, each with its own encoding. -/
 theorem Encoded.parts_of_encode {e : Encoded} {items : List Item}
     (h : encode e.item = .ok e.bytes) (hl : e.item = .list items) :
@@ -244,7 +249,7 @@ theorem Encoded.parts_of_encode {e : Encoded} {items : List Item}
       ∀ k ∈ kept, encode k.item = .ok k.bytes := by
   obtain ⟨encodings, -, hAll⟩ := listEncodings_of_encode (hl ▸ h)
   -- Each item is paired with its own encoding.
-  have hLen := length_of_forall₂ hAll
+  have hLen := EthLib.Base.length_eq_of_forall₂ hAll
   have hItems := map_item_zipWith hLen
   have hBytes := map_bytes_zipWith hLen
   have hEach : ∀ k ∈ List.zipWith Encoded.mk items encodings, encode k.item = .ok k.bytes :=
@@ -264,5 +269,102 @@ theorem payloadEncodings_of_encode {first : Item} {items : List Item} {data : By
     | cons hPayload hNil =>
       cases hNil
       exact ⟨_, hPayload, by simp [payloadEncodings, hList, bind, Except.bind]⟩
+
+/-- Joined back up, the slices of the splitter are the slices so far, then the bytes it walked. -/
+private theorem splitItems_foldl_append (input : ByteArray) (pos stop : Nat)
+    (bound : stop ≤ input.size) (acc out : Array ByteArray)
+    (splitOk : splitItems input pos stop bound acc = .ok out) :
+    out.toList.foldl (· ++ ·) .empty =
+      acc.toList.foldl (· ++ ·) .empty ++ input.extract pos stop := by
+  rw [splitItems] at splitOk
+  by_cases inside : pos < stop
+  · rw [ite_eq_left inside] at splitOk
+    generalize readHead input pos stop bound = head at splitOk
+    rcases head with _ | ⟨_, next, _, within⟩ | ⟨_, next, _, _, within⟩
+    · cases splitOk
+    -- A byte string or a list: either way, its slice runs from `pos` to `next`.
+    all_goals
+      simpa [Array.toList_push, List.foldl_append, ByteArray.append_assoc,
+        ← ByteArray.extract_eq_extract_append_extract next (by omega : pos ≤ next) within]
+        using splitItems_foldl_append input next stop bound _ out splitOk
+  · rw [ite_eq_right inside] at splitOk
+    cases splitOk
+    rw [ByteArray.extract_eq_empty_iff.mpr (by omega), ByteArray.append_empty]
+termination_by stop - pos
+
+/-- Items that byte strings decode to encode as those byte strings, appended onto `start`. -/
+private theorem joinEncodingsFrom_of_mapM_decode {bs : List ByteArray} {xs : List Item}
+    (read : bs.mapM decode = .ok xs) (start : ByteArray) :
+    joinEncodingsFrom xs start = .ok (bs.foldl (· ++ ·) start) := by
+  induction bs generalizing xs start with
+  | nil =>
+    cases read
+    rfl
+  | cons b bs ih =>
+    obtain ⟨x, tail, hx, ht, rfl⟩ := EthLib.Base.mapM_cons_ok.mp read
+    rw [joinEncodingsFrom, encode_decode _ _ hx]
+    exact ih ht _
+
+/-- Decoding each encoding of a list of items recovers the items in order. -/
+private theorem mapM_decode_of_forall₂_encode {xs : List Item} {bs : List ByteArray}
+    (encoded : List.Forall₂ (fun x b => encode x = .ok b) xs bs) :
+    bs.mapM decode = .ok xs := by
+  induction encoded with
+  | nil => rfl
+  | cons one _ ih => exact EthLib.Base.mapM_cons_ok.mpr ⟨_, _, decode_encode _ _ one, ih, rfl⟩
+
+/-- Once a list encoding splits into slices, it decodes to items exactly when the slices do. -/
+private theorem decode_eq_ok_list_iff_of_listEncodings {data : ByteArray}
+    {slices : List ByteArray} {items : List Item} (listed : listEncodings data = .ok slices) :
+    decode data = .ok (.list items) ↔ slices.mapM decode = .ok items := by
+  constructor
+  · intro full
+    obtain ⟨other, splitOk, encoded⟩ := listEncodings_of_encode (encode_decode _ _ full)
+    obtain rfl := Except.ok.inj (splitOk.symm.trans listed)
+    exact mapM_decode_of_forall₂_encode encoded
+  · intro parts
+    unfold listEncodings at listed
+    generalize headEq : readHead data 0 data.size = head at listed
+    cases head with
+    | error _ => cases listed
+    | ok h =>
+      cases h with
+      | bytes _ _ _ _ => cases listed
+      | list start next _ _ _ =>
+        dsimp only at listed
+        by_cases last : next = data.size
+        · rw [ite_eq_left last] at listed
+          cases splitEq : splitItems data start next (by omega) #[] with
+          | error _ => simp [splitEq, Except.map] at listed
+          | ok out =>
+            have outEq : out.toList = slices := by simpa [splitEq, Except.map] using listed
+            have bytes := splitItems_foldl_append data start next (by omega) #[] out splitEq
+            -- The payload is the slices one after another, which is how the items encode.
+            have contents : decodeItems data start next = .ok items := by
+              apply (decodeItems_eq_ok_iff (by omega)).mpr
+              rw [joinEncodings_eq, joinEncodingsFrom_of_mapM_decode parts, ← outEq, bytes]
+              simp [ByteArray.empty_append]
+            subst next
+            simp [decode, decodeItem, headEq, contents, bind, Except.bind]
+        · rw [ite_eq_right last] at listed
+          cases listed
+
+/-- Bytes decode to a list of items exactly when they split into slices that decode to them.
+
+A decoder that splits, then decodes each slice, finds a list exactly as the whole decoder does. -/
+theorem decode_eq_ok_list_iff {data : ByteArray} {items : List Item} :
+    -- Decoding the whole bytes yields the list of `items` exactly when
+    decode data = .ok (.list items) ↔
+      -- the bytes split into slices, and the slices decode, in order, to `items`.
+      (listEncodings data >>= (·.mapM decode)) = .ok items := by
+  cases listed : listEncodings data with
+  | error err =>
+    -- A list that decodes always splits, so a failed split means no list.
+    simp only [bind, Except.bind, reduceCtorEq, iff_false]
+    intro full
+    obtain ⟨_, splitOk, -⟩ := listEncodings_of_encode (encode_decode _ _ full)
+    rw [listed] at splitOk
+    cases splitOk
+  | ok slices => exact decode_eq_ok_list_iff_of_listEncodings listed
 
 end EthLib.Serialization.Rlp

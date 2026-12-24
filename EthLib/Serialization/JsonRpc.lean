@@ -12,15 +12,15 @@ The JSON form of the base types that the Engine API and the execution JSON-RPC A
 
 Sources:
 
-- [`base-types.yaml`][types], at commit `32fae20` of execution-apis: the patterns the steps quote
+- [`base-types.yaml`][types], at commit `074c220` of execution-apis: the patterns the steps quote
 - step 1 of [`engine_newPayloadV3`][v3], at the same commit: the rules of the object readers
 - section 4.2 of [JSON-RPC 2.0][params]: the parameters of a request
 - section 5.1 of [JSON-RPC 2.0][rpc]: the error object of a failed request
 
-[v3]: https://github.com/ethereum/execution-apis/blob/32fae20be73cdecc8881559682f533ec371e17d3/src/engine/cancun.md#specification
+[v3]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#specification
 [params]: https://www.jsonrpc.org/specification#parameter_structures
 [rpc]: https://www.jsonrpc.org/specification#error_object
-[types]: https://github.com/ethereum/execution-apis/blob/32fae20be73cdecc8881559682f533ec371e17d3/src/schemas/base-types.yaml
+[types]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/base-types.yaml
 -/
 
 @[expose] public section
@@ -39,7 +39,7 @@ abbrev Read := Except String
 def reject {α : Type} (reason : String) : Read α := throw reason
 
 /-- The value of a hex digit, given as its ASCII byte; uppercase only when `upper` allows it. -/
-def hexValue (upper : Bool) (c : UInt8) : Option UInt8 :=
+def asciiHexValue (upper : Bool) (c : UInt8) : Option UInt8 :=
   -- The base types: the digits `0-9` and `a-f`, and `A-F` only in the address pattern.
   Base.hexValue? (Char.ofUInt8 c) upper
 
@@ -69,7 +69,7 @@ def bytesOf (what : String) (upper : Bool) (j : Json) : Read ByteArray := do
 def bytes (what : String) (j : Json) : Read ByteArray := bytesOf what false j
 
 /-- A byte string of exactly `n` bytes. -/
-def fixed (what : String) (n : Nat) (j : Json) (upper : Bool := false) :
+def fixedBytes (what : String) (n : Nat) (j : Json) (upper : Bool := false) :
     Read (Vector UInt8 n) := do
   -- bytesN and hash32: exactly `n` bytes, `2n` digits, as `^0x[0-9a-f]{2n}$` asks.
   --
@@ -77,14 +77,14 @@ def fixed (what : String) (n : Nat) (j : Json) (upper : Bool := false) :
   exactBytes n (← bytesOf what upper j) fun size => s!"{what}: {size} bytes, not {n}"
 
 /-- An address of 20 bytes, whose hex digits may be uppercase, as `^0x[0-9a-fA-F]{40}$` allows. -/
-def address (what : String) (j : Json) : Read Address := fixed what 20 j (upper := true)
+def address (what : String) (j : Json) : Read Address := fixedBytes what 20 j (upper := true)
 
 /-- The number that hex digits write, the most significant first.
 
 A code that is not a hex digit counts as the digit 0. -/
 def hexNumber (digits : ByteArray) : Nat :=
   -- The digits are read by halves, so `n` digits cost `n log n` bit operations, not `n^2`.
-  ofHexDigits (digits.data.toList.map fun c => ((hexValue false c).getD 0).toNat)
+  ofHexDigits (digits.data.toList.map fun c => ((asciiHexValue false c).getD 0).toNat)
 
 /-- The digits of a number of any size: at least one, lowercase, and without leading zeros. -/
 def uintDigits (what : String) (j : Json) : Read ByteArray := do
@@ -92,7 +92,7 @@ def uintDigits (what : String) (j : Json) : Read ByteArray := do
   -- uint: `^0x(0|[1-9a-f][0-9a-f]*)$`, so at least one digit, and `0` leads only in `0x0`.
   if digits.size = 0 then reject s!"{what}: no digits" else
   if digits.size > 1 ∧ digits[0]? = some 48 then reject s!"{what}: leading zero" else
-  if digits.data.all fun c => (hexValue false c).isSome then pure digits
+  if digits.data.all fun c => (asciiHexValue false c).isSome then pure digits
   else reject s!"{what}: not a hex digit"
 
 /-- A number of any size, without leading zeros. -/
@@ -250,7 +250,7 @@ The code and the message are those of section 5.1 of [JSON-RPC 2.0][rpc], then t
 The [error groups][groups] of the execution API allow no data that the source does not declare.
 
 [rpc]: https://www.jsonrpc.org/specification#error_object
-[groups]: https://github.com/ethereum/execution-apis/blob/32fae20be73cdecc8881559682f533ec371e17d3/src/error-groups/README.md#error-data -/
+[groups]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/error-groups/README.md#error-data -/
 def RpcError.invalidParams (reason : String) : RpcError :=
   { code := -32602, message := s!"Invalid params: {reason}" }
 
@@ -290,7 +290,7 @@ def rpcErrorOfJson : Json → Read RpcError
     -- Section 5.1: data, a Primitive or Structured value that may be omitted.
     --
     -- A data member set to null holds the value null, so it is kept rather than dropped.
-    return ⟨code, message, members.lookup "data"⟩
+    return { code, message, data := members.lookup "data" }
   | _ => reject "error: not an object"
 
 end EthLib.Serialization.JsonRpc

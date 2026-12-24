@@ -453,7 +453,7 @@ theorem activatedEligible_advanceSlot_prePq (before : fork < .pq)
   obtain ⟨_, cached⟩ := processSlot_ok run.cachedOk
   have first : ActivatedEligible run.cached := qOfData (by rw [cached]) held
   have second : ActivatedEligible run.epoched := by
-    obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, crossed⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact activatedEligible_processEpoch_prePq before cachedHolds.ordered
         cachedHolds.settled crossed first
     · rw [same]

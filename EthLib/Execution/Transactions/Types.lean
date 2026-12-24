@@ -38,8 +38,8 @@ Source: [`Paper.tex` at `efc5f9a`][yp].
 
 [yp]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex
 [eip1559]: https://eips.ethereum.org/EIPS/eip-1559#specification
-[eip7825]: https://eips.ethereum.org/EIPS/eip-7825#specification
-[eip8037]: https://eips.ethereum.org/EIPS/eip-8037#transaction-validation
+[eip7825]: https://eips.ethereum.org/EIPS/eip-7825#gas-cap
+[eip8037]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8037.md#transaction-validation
 -/
 
 @[expose] public section
@@ -253,37 +253,76 @@ inductive Transaction where
   | setCode (tx : SetCodeTransaction)
   deriving DecidableEq
 
-/-- The fork that adds the typed transactions of type `type`, or none for a type that no fork has.
+/-- The type of a transaction, legacy or one of the EIP-2718 types. -/
+inductive TxType where
+  /-- A legacy transaction, which has no type byte. -/
+  | legacy
+  /-- The type 1 of EIP-2930. -/
+  | accessList
+  /-- The type 2 of EIP-1559. -/
+  | feeMarket
+  /-- The type 3 of EIP-4844. -/
+  | blob
+  /-- The type 4 of EIP-7702. -/
+  | setCode
+  deriving DecidableEq, Repr
 
-The type is the first byte of a typed transaction. -/
-def typeFork (type : UInt8) : Option Fork :=
+namespace TxType
+
+/-- The byte of a type, its EIP-2718 `TransactionType`, and 0 for the legacy type.
+
+The [Yellow Paper][yp], §4.2, gives 0 to a legacy transaction.
+
+Types 1 and 2 come from [EIP-2930][eip-2930] and [EIP-1559][eip-1559].
+
+Types 3 and 4 come from [EIP-4844][eip-4844] and [EIP-7702][eip-7702].
+
+[yp]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex
+[eip-2930]: https://eips.ethereum.org/EIPS/eip-2930#definitions
+[eip-1559]: https://eips.ethereum.org/EIPS/eip-1559#specification
+[eip-4844]: https://eips.ethereum.org/EIPS/eip-4844#parameters
+[eip-7702]: https://eips.ethereum.org/EIPS/eip-7702#parameters -/
+def toByte : TxType → UInt8
+  -- Yellow Paper §4.2: `T_x = 0` for a legacy transaction.
+  | .legacy => 0
+  -- EIP-2930, Definitions: the `TransactionType` 1.
+  | .accessList => 1
+  -- EIP-1559, Specification: the `TransactionType` 2.
+  | .feeMarket => 2
+  -- EIP-4844, Parameters: `BLOB_TX_TYPE`, the type `0x03`.
+  | .blob => 3
+  -- EIP-7702, Parameters: `SET_CODE_TX_TYPE`, the type `0x04`.
+  | .setCode => 4
+
+/-- The type whose byte is a given byte, or none for a byte of no type. -/
+def ofByte? (byte : UInt8) : Option TxType :=
+  -- The first of the five types whose byte matches, so the inverse of the byte of a type.
+  [.legacy, .accessList, .feeMarket, .blob, .setCode].find? (·.toByte = byte)
+
+/-- The fork that adds a type, Frontier for the legacy type. -/
+def since : TxType → Fork
+  -- The legacy transaction, type 0 by Yellow Paper §4.2, exists from Frontier on.
+  | .legacy => .frontier
   -- EIP-2930 adds type 1 at Berlin.
-  if type = 1 then some .berlin
+  | .accessList => .berlin
   -- EIP-1559 adds type 2 at London.
-  else if type = 2 then some .london
+  | .feeMarket => .london
   -- EIP-4844 adds type 3, at Dencun by EIP-7569.
-  else if type = 3 then some .dencun
+  | .blob => .dencun
   -- EIP-7702 adds type 4, at Pectra by EIP-7600.
-  else if type = 4 then some .pectra
-  else none
+  | .setCode => .pectra
+
+end TxType
 
 namespace Transaction
 
-/-- The type of a transaction: 0 for a legacy transaction, else its EIP-2718 type. -/
-def type : Transaction → UInt8
-  -- Yellow Paper §4.2: `T_x = 0` for a legacy transaction.
-  | .legacy _ => 0
-  | .accessList _ => 1
-  | .feeMarket _ => 2
-  | .blob _ => 3
-  | .setCode _ => 4
-
-/-- The fork that adds the kind of a transaction.
-
-A legacy transaction exists from Frontier. -/
-def fork (t : Transaction) : Fork :=
-  -- No EIP adds a typed transaction 0, the type of a legacy transaction, so its fork is Frontier.
-  (typeFork t.type).getD .frontier
+/-- The type of a transaction. -/
+def type : Transaction → TxType
+  | .legacy _ => .legacy
+  | .accessList _ => .accessList
+  | .feeMarket _ => .feeMarket
+  | .blob _ => .blob
+  | .setCode _ => .setCode
 
 /-- The versioned hashes of the blobs of a transaction, empty unless it carries blobs. -/
 def blobHashes : Transaction → List Cryptography.Kzg.VersionedHash
@@ -337,42 +376,7 @@ inductive TransactionError where
   | emptyAuthorizationList
   /-- The intrinsic gas or the floor, `gas`, is above the limit of the gas of a transaction. -/
   | intrinsicGasAboveLimit (gas : Nat)
-  deriving DecidableEq
-
-/-- A transaction error constructor, named in full, applied to its arguments. -/
-def transactionErrorFormat (name : String) (args : List Std.Format) (prec : Nat) : Std.Format :=
-  constructorFormat ("EthLib.Execution.Transactions.TransactionError." ++ name) args prec
-
-/-- The form of a transaction error in Lean syntax, with its arguments.
-
-Each value has its name, and each hash is in hex. -/
-def TransactionError.reprPrec : TransactionError → Nat → Std.Format
-  | .emptyTransaction, p => transactionErrorFormat "emptyTransaction" [] p
-  | .unsupportedType type, p => transactionErrorFormat "unsupportedType" [namedArg "type" type] p
-  | .decoding error, p => transactionErrorFormat "decoding" [reprArg error] p
-  | .encoding error, p => transactionErrorFormat "encoding" [reprArg error] p
-  | .invalidSignature, p => transactionErrorFormat "invalidSignature" [] p
-  | .insufficientGas needed gas, p =>
-    transactionErrorFormat "insufficientGas" [namedArg "needed" needed, namedArg "gas" gas] p
-  | .initCodeTooLarge size, p => transactionErrorFormat "initCodeTooLarge" [namedArg "size" size] p
-  | .gasLimitExceeded gas, p => transactionErrorFormat "gasLimitExceeded" [namedArg "gas" gas] p
-  | .nonceOverflow nonce, p => transactionErrorFormat "nonceOverflow" [namedArg "nonce" nonce] p
-  | .priorityFeeGreaterThanMaxFee priorityFee maxFee, p =>
-    transactionErrorFormat "priorityFeeGreaterThanMaxFee"
-      [namedArg "priorityFee" priorityFee, namedArg "maxFee" maxFee] p
-  | .wrongChainId expected actual, p =>
-    transactionErrorFormat "wrongChainId" [namedArg "expected" expected, namedArg "actual" actual] p
-  | .noBlobData, p => transactionErrorFormat "noBlobData" [] p
-  | .blobCountExceeded count, p =>
-    transactionErrorFormat "blobCountExceeded" [namedArg "count" count] p
-  | .invalidBlobVersionedHash index hash, p =>
-    transactionErrorFormat "invalidBlobVersionedHash"
-      [namedArg "index" index, namedArg "hash" hash.bytes] p
-  | .emptyAuthorizationList, p => transactionErrorFormat "emptyAuthorizationList" [] p
-  | .intrinsicGasAboveLimit gas, p =>
-    transactionErrorFormat "intrinsicGasAboveLimit" [namedArg "gas" gas] p
-
-instance : Repr TransactionError := ⟨TransactionError.reprPrec⟩
+  deriving DecidableEq, ErrorRepr
 
 /-- The stable code of an error, one per constructor, for the C exports.
 

@@ -120,6 +120,20 @@ theorem bufferRead_zero_size (data : ByteArray) :
     simp [bufferRead_eq, EthLib.Base.byteAtOrZero_eq_getD, Array.getD_eq_getD_getElem?,
       Array.getElem?_eq_getElem hi]
 
+/-- A read that starts at or past the end of a buffer gives only zeros. -/
+theorem bufferRead_of_size_le {data : ByteArray} {start : Nat} (size : Nat)
+    (h : data.size ≤ start) :
+    bufferRead data start size = List.replicate size 0 := by
+  simp +contextual [bufferRead_eq, List.eq_replicate_iff, byteAtOrZero_of_size_le,
+    Nat.le_add_right_of_le h]
+
+/-- A read from the start of a buffer, at least as long as it, gives its bytes, then zeros. -/
+theorem bufferRead_eq_append_zeros {data : ByteArray} {size : Nat} (h : data.size ≤ size) :
+    bufferRead data 0 size = data.data.toList ++ List.replicate (size - data.size) 0 := by
+  obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le h
+  rw [bufferRead_add, bufferRead_zero_size, Nat.zero_add, bufferRead_of_size_le _ (Nat.le_refl _),
+    Nat.add_sub_cancel_left]
+
 /-- A write is the bytes before the range, then the value, then the bytes after the range. -/
 theorem memoryWrite_eq (memory : ByteArray) (start : Nat) (value : ByteArray) :
     memoryWrite memory start value = if value.size = 0 then memory
@@ -248,6 +262,27 @@ theorem ceil32_add_expandBy_mod (currentSize : Nat) (extensions : List (U256 × 
         rw [ceil32_of_mod (ceil32_mod _)] at rest
         omega
 
+/-- The price of the grown size is the old price plus the price of the growth. -/
+theorem memoryGasCost_add_expandBy (currentSize : Nat) (extensions : List (U256 × U256)) :
+    memoryGasCost (currentSize + (extendMemory currentSize extensions).expandBy) =
+      memoryGasCost currentSize + (extendMemory currentSize extensions).cost := by
+  have cost := extendMemory_cost currentSize extensions
+  have aligned := ceil32_add_expandBy_mod currentSize extensions
+  have above := le_ceil32 currentSize
+  have below : ceil32 currentSize < currentSize + 32 := by
+    unfold ceil32 wordCount Nat.ceilDiv WORD_BYTES
+    omega
+  -- The growth is a multiple of 32, so the grown size rounds up to the rounded size plus it.
+  have round : ceil32 (currentSize + (extendMemory currentSize extensions).expandBy) =
+      ceil32 currentSize + (extendMemory currentSize extensions).expandBy := by
+    unfold ceil32 wordCount Nat.ceilDiv WORD_BYTES at *
+    omega
+  have := memoryGasCost_mono (Nat.le_add_right (ceil32 currentSize)
+    (extendMemory currentSize extensions).expandBy)
+  rw [← memoryGasCost_ceil32 (currentSize + _), round]
+  rw [memoryGasCost_ceil32 currentSize] at this
+  omega
+
 /-- Memory whose size is a multiple of 32 keeps that property when it grows for a list of ranges. -/
 theorem size_memoryExtend_mod {memory : ByteArray} (h : memory.size % 32 = 0)
     (extensions : List (U256 × U256)) :
@@ -302,6 +337,14 @@ theorem byteAtOrZero_memoryReadBytes {memory : ByteArray} {start size : Nat}
     exact byteAtOrZero_of_size_le (by simp)
   · rw [byteAtOrZero_extract, Nat.min_eq_left h]
     split <;> split <;> first | rfl | omega
+
+/-- A read that ends within memory gives the same bytes as a read that pads with zeros. -/
+theorem memoryReadBytes_eq_bufferBytes {memory : ByteArray} {start size : Nat}
+    (h : start + size ≤ memory.size) :
+    memoryReadBytes memory start size = bufferBytes memory start size := by
+  apply eq_of_byteAtOrZero (by rw [size_memoryReadBytes h, size_bufferBytes])
+  intro i
+  rw [byteAtOrZero_memoryReadBytes h, byteAtOrZero_bufferBytes]
 
 /-- A buffer of a read holds the bytes of the read, and zero past its size. -/
 theorem byteAtOrZero_bufferRead (data : ByteArray) (offset size j : Nat) :

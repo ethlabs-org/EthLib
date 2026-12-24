@@ -14,11 +14,7 @@ The transition fails in three ways: the block is invalid, the run aborts, or the
 
 An error of the state is a missing account, a missing code, a short balance or an overflow.
 
-Five hypotheses exclude every abort and every error of the state.
-
-One of them bounds every nonce by `2^64 - 1`, as [EIP-2681][e2681] does.
-
-[e2681]: https://eips.ethereum.org/EIPS/eip-2681#specification
+Four hypotheses exclude every abort and every error of the state.
 -/
 
 @[expose] public section
@@ -31,23 +27,22 @@ open EthLib.Execution.Transactions (Transaction)
 
 variable {fork : Fork}
 
-/-- Before Hegotá, the transition of a block fails only with an error that makes it invalid.
-
-A root or a parent with a field of `2^64` bytes or more also counts as an invalid block. -/
+/-- Before Hegotá, the transition of a block fails only with an error that makes it invalid. -/
 theorem stateTransition_eq_error_invalid {chain : BlockChain} {block : Block fork Transaction}
     -- The fork is before Hegotá, whose rules are not yet specified.
     {checkSeal : Bool} {e : BlockError} (before : fork < .hegota)
-    -- Every nonce of the state is at most `2^64 - 1`, by EIP-2681.
-    --
     -- The state holds the code of every account.
-    (hfit : chain.state.NoncesFit) (available : chain.state.HasCodes)
+    (available : chain.state.HasCodes)
     -- The supply plus the ether that the block creates leaves room for every credit.
     (room : SupplyRoom fork (chain.state.supply + createdWei block))
     -- The numbers of the header that an instruction pushes as words are below `2^256`.
     (hwords : ∀ hashes, (blockEnvironment chain.config hashes block.header).WordsFit)
+    -- The transition of the block fails with the error `e`.
     (h : stateTransition chain block checkSeal = .error e) :
-    -- The transition neither aborts nor fails with an error of the state.
-    (∀ error, e ≠ .aborted error) ∧ (∀ error, e ≠ .state error) ∧
+    -- The transition never aborts, even on a root or a parent with a field of `2^64` bytes or more.
+    (∀ error, e ≠ .aborted error) ∧
+      -- The transition does not fail with an error of the state.
+      (∀ error, e ≠ .state error) ∧
       -- A system call that must succeed fails only with an error that does not abort, on any state.
       (∀ address error, e = .systemCallFailed address error → error.aborts = false) ∧
       -- The state holds the code of every sender, so no transaction is invalid for a missing code.
@@ -73,7 +68,7 @@ theorem stateTransition_eq_error_invalid {chain : BlockChain} {block : Block for
     fun index codeHash he => ?_⟩
   -- Under the hypotheses, an abort can only be an error of the state, which cannot occur.
   · subst he
-    obtain ⟨s, rfl⟩ := stateTransition_aborted before hfit hwords h
+    obtain ⟨s, rfl⟩ := stateTransition_aborted before hwords h
     exact (noState s).1 rfl
   · subst he
     exact stateTransition_systemCallFailed h

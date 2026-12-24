@@ -6,7 +6,9 @@ public import EthLib.Execution.Blocks.BlockAccessList
 public import EthLib.Execution.Blocks.Bloom
 public import EthLib.Execution.Blocks.DaoFork
 public import EthLib.Execution.Blocks.Difficulty
+public import EthLib.Execution.Blocks.Errors
 public import EthLib.Execution.Blocks.Genesis
+public import EthLib.Execution.Blocks.GenesisFile
 public import EthLib.Execution.Blocks.Header
 public import EthLib.Execution.Evm.Log
 public import EthLib.Execution.Blocks.Ommers
@@ -15,9 +17,10 @@ public import EthLib.Execution.Blocks.Receipt
 public import EthLib.Execution.Blocks.Rewards
 public import EthLib.Execution.Blocks.Requests
 public import EthLib.Execution.Blocks.Roots
+public import EthLib.Execution.Blocks.Size
 public import EthLib.Execution.Blocks.SystemCall
 public import EthLib.Execution.Blocks.Transition
-public import EthLib.Execution.Blocks.Validate
+public import EthLib.Execution.Blocks.Validity
 public import EthLib.Execution.Blocks.Withdrawal
 
 /-!

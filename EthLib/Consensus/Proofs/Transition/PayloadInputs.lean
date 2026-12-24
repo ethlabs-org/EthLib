@@ -13,6 +13,14 @@ import EthLib.Consensus.Proofs.Transition.RegistryWrites
 The checks of a payload and of a bid read a few fields of the state.
 
 Most steps of a block keep all of these fields, when they succeed.
+
+From Gloas, the steps of a block after its withdrawals keep what it records for the payload.
+
+The latest bid after a block from Gloas has a block hash other than its parent hash.
+
+A block from Gloas on an empty parent builds its bid on the latest block hash before it.
+
+From Gloas, the step on the parent's payload sets only the availability bit of a full parent.
 -/
 
 @[expose] public section
@@ -87,10 +95,10 @@ theorem payloadInputs_decreaseBalance {index : ValidatorIndex} {delta : Gwei}
     (computed : decreaseBalance state index delta = .ok after) : PayloadInputs state after :=
   .of_writes (writesRegistry_decreaseBalance computed)
 
-theorem payloadInputs_exitQueue {exitBalance : Gwei} {exitEpoch : Epoch}
-    (computed : exitQueue config state exitBalance = .ok (after, exitEpoch)) :
+theorem payloadInputs_exitEpochAndUpdateChurnAtFork {exitBalance : Gwei} {exitEpoch : Epoch}
+    (computed : exitEpochAndUpdateChurnAtFork config state exitBalance = .ok (after, exitEpoch)) :
     PayloadInputs state after :=
-  .of_writes (writesRegistry_exitQueue computed)
+  .of_writes (writesRegistry_exitEpochAndUpdateChurnAtFork computed)
 
 theorem payloadInputs_initiateValidatorExit {index : ValidatorIndex}
     (computed : initiateValidatorExit config state index = .ok after) :
@@ -274,22 +282,30 @@ theorem payloadInputs_settleParentPayment
   rw [settleParentPayment_eq computed]
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- The payment and the request folds through builder exits keep the inputs of a payload. -/
-private theorem payloadInputs_parentSteps {requests : ExecutionRequests preset fork}
+/-- The payment and the requests of a full parent keep the inputs of a payload. -/
+theorem payloadInputs_parentSteps {requests : ExecutionRequests preset fork}
+    -- The states between the steps on the parent payload.
     {settled deposited withdrawn consolidated builderDeposited exited : BeaconState preset fork}
+    -- From Gloas, settling the payment of the parent takes `state` to `settled`.
     (settledOk : settleParentPayment state gloas = .ok settled)
+    -- The deposit requests take `settled` to `deposited`.
     (depositsOk : requests.deposits.data.toList.foldlM
       (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
+    -- The withdrawal requests take `deposited` to `withdrawn`.
     (withdrawalsOk : requests.withdrawals.data.toList.foldlM
       (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
       .ok withdrawn)
+    -- The consolidation requests take `withdrawn` to `consolidated`.
     (consolidationsOk : requests.consolidations.data.toList.foldlM
       (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
       .ok consolidated)
+    -- The builder deposit requests take `consolidated` to `builderDeposited`.
     (buildersOk : (requests.builderDeposits gloas).data.toList.foldlM
       (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
+    -- The builder exit requests take `builderDeposited` to `exited`.
     (exitsOk : (requests.builderExits gloas).data.toList.foldlM
       (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
+    -- The inputs of a payload are the same in `state` and `exited`.
     PayloadInputs state exited :=
   (payloadInputs_settleParentPayment settledOk).trans <|
     (PayloadInputs.foldlM (fun _ _ _ ok => payloadInputs_processDepositRequest ok)
@@ -408,16 +424,16 @@ theorem payloadInputs_processAttestation {attestation : Attestation preset fork}
     PayloadInputs state after := by
   by_cases altair : Fork.altair ≤ fork
   · rw [processAttestation_of_altair altair] at computed
-    obtain ⟨_, _, _, raised, raisedOk, written⟩ := processAttestationAltair_writes computed
-    have last : PayloadInputs raised after := by
-      rw [written]
+    obtain ⟨run, rfl⟩ := processAttestationAltair_steps computed
+    have last : PayloadInputs run.raised run.result := by
+      rw [run.result_writes]
       exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     have flags : ∀ (current : Bool) (participation : EpochParticipation preset fork),
         PayloadInputs state (setEpochParticipation state current participation) := by
       intro current participation
-      unfold setEpochParticipation
-      split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    exact (flags _ _).trans ((payloadInputs_increaseBalance raisedOk).trans last)
+      rw [setEpochParticipation_eq]
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    exact (flags _ _).trans ((payloadInputs_increaseBalance run.raisedOk).trans last)
   obtain ⟨_, _, _, _, _, recorded, _⟩ :=
     processAttestation_records (Nat.lt_of_not_le altair) computed
   have kept := recordPendingAttestation_ok recorded
@@ -466,41 +482,42 @@ theorem processBlock_header_of_lt_gloas (before : fork < .glamsterdam)
     {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     ∃ headed, processBlockHeader state block = .ok headed := by
-  obtain ⟨_, _, started, -⟩ := processBlock_operationsInput computed
-  obtain ⟨run, -⟩ := started.exists_run
+  obtain ⟨run, -⟩ := processBlock_ok computed
   -- Before Gloas no parent payload runs, so the header runs on the state before the block.
-  have headedOk := run.headedOk
-  rw [run.parentedBefore before] at headedOk
-  exact ⟨run.headed, headedOk⟩
+  have headedOk := run.input.headedOk
+  rw [run.input.parentedBefore before] at headedOk
+  exact ⟨run.input.headed, headedOk⟩
 
 /-! ## A block from Capella to Fulu -/
 
-/-- From Capella to Fulu, a block step that succeeds runs its header, withdrawal and payload steps.
-
-The header step runs on the state before the block.
-
-Each later step runs on the state that the step before it returns.
-
-The withdrawal step reads the payload of the block. -/
-theorem processBlock_steps_of_lt_gloas (capella : .shapella ≤ fork) (before : fork < .glamsterdam)
+/-- From Capella to Fulu, a successful block runs its header, withdrawal and payload steps. -/
+theorem processBlock_steps_of_lt_gloas
+    -- The fork is Capella or later.
+    (capella : .shapella ≤ fork)
+    -- The fork is before Gloas.
+    (before : fork < .glamsterdam)
     {block : BeaconBlock preset fork}
+    -- The block takes `state` to `after`.
     (computed : processBlock config checks engine state block = .ok after) :
+    -- The states after the three steps exist.
     ∃ headed withdrawn paid,
+      -- The header runs on `state` and gives `headed`.
       processBlockHeader state block = .ok headed ∧
+      -- The withdrawals, read from the payload of the block, take `headed` to `withdrawn`.
       processWithdrawals headed capella
         (fun _ => block.body.executionPayload ⟨Nat.le_trans (by decide) capella, before⟩) =
         .ok withdrawn ∧
+      -- The payload takes `withdrawn` to `paid`.
       processExecutionPayload config engine withdrawn block.body
         ⟨Nat.le_trans (by decide) capella, before⟩ = .ok paid := by
   have bellatrix : .bellatrix ≤ fork := Nat.le_trans (by decide) capella
-  obtain ⟨_, _, started, -⟩ := processBlock_operationsInput computed
-  obtain ⟨run, -⟩ := started.exists_run
+  obtain ⟨run, -⟩ := processBlock_ok computed
   -- Before Gloas no parent step comes first.
-  have headedOk := run.headedOk
-  rw [run.parentedBefore before] at headedOk
+  have headedOk := run.input.headedOk
+  rw [run.input.parentedBefore before] at headedOk
   -- From Capella the withdrawals precede the payload.
-  obtain ⟨execution, -⟩ := processBlockExecution_ok (run.executedOk bellatrix)
-  exact ⟨run.headed, execution.withdrawn, execution.result, headedOk,
+  obtain ⟨execution, -⟩ := run.exists_execution bellatrix
+  exact ⟨run.input.headed, execution.withdrawn, execution.result, headedOk,
     execution.withdrawnOk capella, execution.payloadOk _ (.inl capella)⟩
 
 /-! ## A block from Gloas -/
@@ -542,72 +559,89 @@ theorem randaoMixes_processBlockExecution {body : BeaconBlockBody preset fork}
     (fun one two => two.trans one) (fun ok => (payloadInputs_processWithdrawals ok).randaoMixes)
     (fun _ _ => rfl) computed
 
-/-- From Gloas, a block that succeeds runs each of its steps, each on the state of the last one.
-
-The parent payload runs first, then the header, the withdrawals, the bid and the RANDAO reveal.
-
-The operations come last, followed by the sync aggregate only before Izar. -/
-theorem processBlock_gloas_ok (gloas : .glamsterdam ≤ fork) {block : BeaconBlock preset fork}
+/-- From Gloas, a block that succeeds runs each of its steps, each on the state of the last one. -/
+theorem processBlock_gloas_ok
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    {block : BeaconBlock preset fork}
+    -- The block takes `state` to `after`.
     (computed : processBlock config checks engine state block = .ok after) :
+    -- The states after the steps, and the payload the withdrawals read, exist.
     ∃ parented headed withdrawn bidded revealed voted operated, ∃ payload,
+      -- The step on the parent payload runs first and takes `state` to `parented`.
       processParentExecutionPayload config checks state gloas block.body = .ok parented ∧
+      -- The header takes `parented` to `headed`.
       processBlockHeader parented block = .ok headed ∧
+      -- The withdrawals take `headed` to `withdrawn`.
       processWithdrawals headed (Nat.le_trans (by decide) gloas) payload = .ok withdrawn ∧
+      -- The bid of the block takes `withdrawn` to `bidded`.
       processExecutionPayloadBid config checks withdrawn gloas
         (block.body.signedExecutionPayloadBid gloas) = .ok bidded ∧
+      -- The RANDAO reveal takes `bidded` to `revealed`.
       processRandao config checks bidded block.body = .ok revealed ∧
-      -- Before Heze the vote on the deposit contract follows.
+      -- Before Heze the vote on the deposit contract takes `revealed` to `voted`.
       (∀ before : fork < .hegota, processEth1Data before revealed block.body = .ok voted) ∧
       -- From Heze no step runs in its place.
       (.hegota ≤ fork → voted = revealed) ∧
-      -- The operations read the slot of the parent from the latest block header before the block.
+      -- The operations, with the latest header slot of `state`, take `voted` to `operated`.
       processOperations config checks voted block.body state.latestBlockHeader.slot =
         .ok operated ∧
+      -- Before Izar the sync aggregate runs last, and from Izar no step follows.
       (if during : .altair ≤ fork ∧ fork < .izar then
         processSyncAggregate config checks operated during (block.body.syncAggregate during)
        else pure operated) = .ok after := by
   have bellatrix : .bellatrix ≤ fork := Nat.le_trans (by decide) gloas
-  obtain ⟨_, operated, started, operatedOk, -, synced⟩ := processBlock_operationsInput computed
-  obtain ⟨run, rfl⟩ := started.exists_run
+  obtain ⟨run, rfl⟩ := processBlock_ok computed
   -- The execution part runs the withdrawals, then the bid step, which gives its result.
-  obtain ⟨execution, executed⟩ := processBlockExecution_ok (run.executedOk bellatrix)
-  have revealedOk := run.revealedOk
-  rw [executed] at revealedOk
-  exact ⟨run.parented, run.headed, execution.withdrawn, execution.result, run.revealed, run.voted,
-    operated, _, run.parentedOk gloas, run.headedOk, execution.withdrawnOk _,
-    execution.bidOk gloas, revealedOk, run.votedOk, run.votedSkipped, operatedOk, synced⟩
+  obtain ⟨execution, -, revealedOk⟩ := run.exists_execution bellatrix
+  exact ⟨run.input.parented, run.input.headed, execution.withdrawn, execution.result,
+    run.input.revealed, run.input.voted, run.operated, _, run.input.parentedOk gloas,
+    run.input.headedOk, execution.withdrawnOk _, execution.bidOk gloas, revealedOk,
+    run.input.votedOk, run.input.votedSkipped, run.operatedOk,
+    run.syncAggregate_ok⟩
 
-/-- From Gloas, a block runs its parent, header, withdrawal and bid steps in that order.
-
-The steps after the bid keep the slot, the latest block header, the latest block hash and bid. -/
-theorem processBlock_steps (gloas : .glamsterdam ≤ fork) {block : BeaconBlock preset fork}
+/-- From Gloas, a block runs its parent, header, withdrawal and bid steps in that order. -/
+theorem processBlock_steps
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    {block : BeaconBlock preset fork}
+    -- The block takes `state` to `after`.
     (computed : processBlock config checks engine state block = .ok after) :
+    -- The states after the steps, and the payload the withdrawals read, exist.
     ∃ parented headed withdrawn bidded, ∃ payload,
+      -- The step on the parent payload takes `state` to `parented`.
       processParentExecutionPayload config checks state gloas block.body = .ok parented ∧
+      -- The header takes `parented` to `headed`.
       processBlockHeader parented block = .ok headed ∧
+      -- The withdrawals take `headed` to `withdrawn`.
       processWithdrawals headed (Nat.le_trans (by decide) gloas) payload = .ok withdrawn ∧
+      -- The bid of the block takes `withdrawn` to `bidded`.
       processExecutionPayloadBid config checks withdrawn gloas
         (block.body.signedExecutionPayloadBid gloas) = .ok bidded ∧
-      after.slot = bidded.slot ∧ after.latestBlockHeader = bidded.latestBlockHeader ∧
+      -- The slot of `after` is that of `bidded`.
+      after.slot = bidded.slot ∧
+      -- The latest block header of `after` is that of `bidded`.
+      after.latestBlockHeader = bidded.latestBlockHeader ∧
+      -- The latest block hash of `after` is that of `bidded`.
       after.latestBlockHash = bidded.latestBlockHash ∧
+      -- The latest bid of `after` is that of `bidded`.
       after.latestExecutionPayloadBid = bidded.latestExecutionPayloadBid := by
-  obtain ⟨parented, headed, withdrawn, bidded, revealed, voted, operated, _, parentOk, headedOk,
-    withdrawnOk, biddedOk, revealedOk, votedOk, kept, operatedOk, synced⟩ :=
-    processBlock_gloas_ok gloas computed
+  have bellatrix : .bellatrix ≤ fork := Nat.le_trans (by decide) gloas
+  obtain ⟨run, rfl⟩ := processBlock_ok computed
+  -- The execution part runs the withdrawals, then the bid step, which gives its result.
+  obtain ⟨execution, -, revealedOk⟩ := run.exists_execution bellatrix
   have randao := payloadInputs_processRandao revealedOk
-  have voting : PayloadInputs revealed voted := by
+  have voting : PayloadInputs run.input.revealed run.input.voted := by
     by_cases before : fork < .hegota
-    · exact payloadInputs_processEth1Data (votedOk before)
-    · rw [kept (Nat.le_of_not_lt before)]
+    · exact payloadInputs_processEth1Data (run.input.votedOk before)
+    · rw [run.input.votedSkipped (Nat.le_of_not_lt before)]
       exact PayloadInputs.refl _
-  have syncInputs : PayloadInputs operated after := by
-    split at synced
-    · exact payloadInputsLaws.processSyncAggregate synced
-    · simp only [pure, Except.pure, Except.ok.injEq] at synced
-      subst synced
-      exact .refl _
-  have rest := voting.trans <| (payloadInputs_processOperations operatedOk).trans syncInputs
-  exact ⟨parented, headed, withdrawn, bidded, _, parentOk, headedOk, withdrawnOk, biddedOk,
+  have rest := voting.trans <| (payloadInputs_processOperations run.operatedOk).trans <|
+    -- The sync aggregate, which runs before Izar, keeps the inputs too.
+    run.syncedStep_of PayloadInputs PayloadInputs.refl fun _ ok =>
+      payloadInputsLaws.processSyncAggregate ok
+  exact ⟨run.input.parented, run.input.headed, execution.withdrawn, execution.result, _,
+    run.input.parentedOk gloas, run.input.headedOk, execution.withdrawnOk _, execution.bidOk gloas,
     rest.slot.trans randao.slot, rest.latestBlockHeader.trans randao.latestBlockHeader,
     rest.latestBlockHash.trans randao.latestBlockHash,
     rest.latestExecutionPayloadBid.trans randao.latestExecutionPayloadBid⟩
@@ -645,6 +679,192 @@ theorem latestBlockHash_processBlock (gloas : .glamsterdam ≤ fork)
   rw [hash, kept, latestExecutionPayloadBid_processExecutionPayloadBid bid, parentHash]
   exact congrFun (payloadInputs_processExecutionPayloadBid bid).latestBlockHash gloas
 
+/-- From Gloas, the latest bid after a block has a block hash other than its parent hash. -/
+theorem blockHash_ne_parentBlockHash_processBlock (gloas : .glamsterdam ≤ fork)
+    {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    (after.latestExecutionPayloadBid gloas).blockHash ≠
+      (after.latestExecutionPayloadBid gloas).parentBlockHash := by
+  obtain ⟨_, _, _, _, _, -, -, -, bid, -, -, -, -⟩ := processBlock_steps gloas computed
+  -- The bid step rejects a bid whose block hash repeats its parent hash.
+  obtain ⟨-, -, -, -, -, distinct, -⟩ :=
+    checkExecutionPayloadBid_ok_iff.mp (processExecutionPayloadBid_ok bid).1
+  rw [latestExecutionPayloadBid_processBlock gloas computed]
+  exact distinct
+
+/-- From Gloas, a block on an empty parent builds its bid on the latest block hash before it.
+
+The parent is empty when the bid of the block does not build on the block hash of the latest bid. -/
+theorem latestBlockHash_of_parentEmpty_processBlock (gloas : .glamsterdam ≤ fork)
+    {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after)
+    (empty : (block.body.signedExecutionPayloadBid gloas).message.parentBlockHash ≠
+      (state.latestExecutionPayloadBid gloas).blockHash) :
+    state.latestBlockHash gloas =
+      (block.body.signedExecutionPayloadBid gloas).message.parentBlockHash := by
+  obtain ⟨_, _, _, _, _, parentOk, headedOk, withdrawnOk, bidOk, -⟩ :=
+    processBlock_steps gloas computed
+  -- The bid step asks the bid to build on the latest block hash.
+  obtain ⟨-, -, -, -, parentHash, -⟩ :=
+    checkExecutionPayloadBid_ok_iff.mp (processExecutionPayloadBid_ok bidOk).1
+  -- On an empty parent the parent step leaves the state as it is.
+  rcases processParentExecutionPayload_ok parentOk with ⟨-, -, rfl⟩ | ⟨full, -⟩
+  · rw [parentHash]
+    exact (congrFun (payloadInputs_processBlockHeader headedOk).latestBlockHash gloas).symm.trans
+      (congrFun (payloadInputs_processWithdrawals withdrawnOk).latestBlockHash gloas).symm
+  · exact absurd full empty
+
+/-- Two states with one record of the withdrawals that the next payload must carry. -/
+private def ExpectedWithdrawalsKept (state after : BeaconState preset fork) : Prop :=
+  after.payloadExpectedWithdrawals = state.payloadExpectedWithdrawals
+
+private theorem ExpectedWithdrawalsKept.of_writes (step : WritesRegistry state after) :
+    ExpectedWithdrawalsKept state after :=
+  step.keeps fun _ _ => rfl
+
+/-- Only the withdrawal step writes the record of the expected withdrawals.
+
+So the record satisfies the frame laws of the epoch steps. -/
+private theorem expectedWithdrawalsKeptLaws :
+    EpochFrameBaseLaws (@ExpectedWithdrawalsKept preset fork) where
+  refl _ := rfl
+  trans one two := two.trans one
+  setValidatorAt set _ _ _ _ _ := .of_writes (writesRegistry_setValidatorAt set)
+  increaseBalance computed := .of_writes (writesRegistry_increaseBalance computed)
+  decreaseBalance computed := .of_writes (writesRegistry_decreaseBalance computed)
+  initiateValidatorExit computed := .of_writes (writesRegistry_initiateValidatorExit computed)
+  bookConsolidation _ _ _ _ _ _ _ _ _ := rfl
+  coreEntryBalance _ _ := rfl
+  attestingSets _ _ := rfl
+  eth1DataVotes _ _ := rfl
+  inactivityScores _ _ := rfl
+  slashings _ _ := rfl
+  historicalRoots _ _ := rfl
+  historicalSummaries _ _ := rfl
+  participationRecords _ := rfl
+  pendingConsolidations _ _ := rfl
+  syncCommittees _ _ _ := rfl
+  ptcWindow _ _ := rfl
+  addValidatorToRegistry added _ := .of_writes (writesRegistry_addValidatorToRegistry added)
+  pendingDeposits _ _ _ := rfl
+
+/-- The operations of a block keep the record of the expected withdrawals, at every fork. -/
+private theorem expectedWithdrawalsKept_processOperations {body : BeaconBlockBody preset fork}
+    {parentSlot : Slot}
+    (computed : processOperations config checks state body parentSlot = .ok after) :
+    ExpectedWithdrawalsKept state after := by
+  have laws := expectedWithdrawalsKeptLaws (preset := preset) (fork := fork)
+  obtain ⟨_, _, _, proposersOk, attestersOk, attestedOk, rest⟩ :=
+    processOperations_folds_of ExpectedWithdrawalsKept laws.refl (fun one two => laws.trans one two)
+      (fun ok => .of_writes (writesRegistry_processDeposit ok))
+      (fun ok => laws.processVoluntaryExit ok) (fun ok => laws.processBlsToExecutionChange ok)
+      (fun ok => .of_writes (writesRegistry_processExecutionRequests ok)) computed
+  -- A proposer slashing slashes one validator.
+  have proposers := laws.foldlM (fun _ _ _ ok =>
+    .of_writes (writesRegistry_slashValidator (slashValidator_of_processProposerSlashing ok)))
+    proposersOk
+  -- An attester slashing slashes each validator that it can, in turn.
+  have attesters := laws.foldlM (fun s _ _ ok => by
+    have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
+    exact foldlM_ok_invariant (fun step => ExpectedWithdrawalsKept s step.1)
+      (fun step _ _ before stepOk => by
+        obtain ⟨_, slashedAny⟩ := step
+        obtain ⟨run, rfl⟩ := slashIfSlashable_steps stepOk
+        exact laws.trans before (run.result_of slashedAny (laws.refl _) fun _ _ slashed =>
+          .of_writes (writesRegistry_slashValidator slashed)))
+      (show ExpectedWithdrawalsKept s (s, false).1 from laws.refl s) folded) attestersOk
+  -- An attestation writes flags and a reward from Altair, and a pending attestation before.
+  have attested := laws.foldlM (fun s attestation _ ok => by
+    by_cases altair : Fork.altair ≤ fork
+    · rw [processAttestation_of_altair altair] at ok
+      obtain ⟨run, rfl⟩ := processAttestationAltair_steps ok
+      have last : ExpectedWithdrawalsKept run.raised run.result := by
+        rw [run.result_writes]
+        rfl
+      have flags : ∀ (current : Bool) (participation : EpochParticipation preset fork),
+          ExpectedWithdrawalsKept s (setEpochParticipation s current participation) := by
+        intro current participation
+        rw [setEpochParticipation_eq]
+        rfl
+      exact laws.trans (flags _ _) (laws.trans (laws.increaseBalance run.raisedOk) last)
+    obtain ⟨_, _, _, _, _, recorded, _⟩ :=
+      processAttestation_records (Nat.lt_of_not_le altair) ok
+    have kept := recordPendingAttestation_ok recorded
+    split at kept <;>
+    · obtain ⟨_, rest⟩ := kept
+      rw [← rest]
+      rfl) attestedOk
+  exact laws.trans proposers (laws.trans attesters (laws.trans attested rest))
+
+/-- From Gloas, a block keeps what its withdrawal step records for the payload. -/
+theorem payloadExpectedWithdrawals_processBlock
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    {block : BeaconBlock preset fork}
+    -- The block takes `state` to `after`.
+    (computed : processBlock config checks engine state block = .ok after) :
+    -- The states after the steps, and the payload the withdrawals read, exist.
+    ∃ parented headed withdrawn, ∃ payload,
+      -- The step on the parent payload takes `state` to `parented`.
+      processParentExecutionPayload config checks state gloas block.body = .ok parented ∧
+      -- The header takes `parented` to `headed`.
+      processBlockHeader parented block = .ok headed ∧
+      -- The withdrawals take `headed` to `withdrawn`.
+      processWithdrawals headed (Nat.le_trans (by decide) gloas) payload = .ok withdrawn ∧
+      -- The slot of `after` is that of `withdrawn`.
+      after.slot = withdrawn.slot ∧
+      -- The genesis time of `after` is that of `withdrawn`.
+      after.genesisTime = withdrawn.genesisTime ∧
+      -- The withdrawals recorded for the payload are those of `withdrawn`.
+      after.payloadExpectedWithdrawals = withdrawn.payloadExpectedWithdrawals := by
+  have laws := expectedWithdrawalsKeptLaws (preset := preset) (fork := fork)
+  obtain ⟨parented, headed, withdrawn, bidded, revealed, voted, operated, payload, parentOk,
+    headedOk, withdrawnOk, bidOk, revealedOk, votedOk, votedSkipped, operatedOk, syncedOk⟩ :=
+    processBlock_gloas_ok gloas computed
+  -- Before Izar the sync aggregate runs last, and it keeps the record and the inputs.
+  have synced : ExpectedWithdrawalsKept operated after ∧ PayloadInputs operated after := by
+    split at syncedOk
+    · exact ⟨laws.processSyncAggregate syncedOk,
+        payloadInputsLaws.processSyncAggregate syncedOk⟩
+    · cases syncedOk
+      exact ⟨laws.refl _, PayloadInputs.refl _⟩
+  -- The bid step records the bid and the payment of its builder.
+  have bidKept : ExpectedWithdrawalsKept withdrawn bidded := by
+    obtain ⟨_, recorded, recordedOk, rfl⟩ := processExecutionPayloadBid_ok bidOk
+    by_cases paid : 0 < (block.body.signedExecutionPayloadBid gloas).message.value
+    · obtain ⟨_, _, _, _, rfl⟩ := recordBidPayment_of_pos paid recordedOk
+      rfl
+    · simp only [recordBidPayment, paid, ↓reduceIte, pure, Except.pure, Except.ok.injEq]
+        at recordedOk
+      subst recordedOk
+      rfl
+  -- The RANDAO step writes a mix.
+  have randaoKept : ExpectedWithdrawalsKept bidded revealed := by
+    obtain ⟨_, rfl⟩ := processRandao_eq revealedOk
+    rfl
+  -- Before Heze the vote on the deposit contract writes the votes and the deposit data.
+  have voteKept : ExpectedWithdrawalsKept revealed voted := by
+    by_cases before : fork < .hegota
+    · obtain ⟨_, _, rest⟩ := processEth1Data_eq (votedOk before)
+      rw [← rest]
+      rfl
+    · rw [votedSkipped (Nat.le_of_not_lt before)]
+      exact laws.refl _
+  have kept := laws.trans bidKept <| laws.trans randaoKept <| laws.trans voteKept <|
+    laws.trans (expectedWithdrawalsKept_processOperations operatedOk) synced.1
+  -- The same steps keep the slot and the genesis time, which the inputs of a payload include.
+  have bidInputs := payloadInputs_processExecutionPayloadBid bidOk
+  have randaoInputs := payloadInputs_processRandao revealedOk
+  have voteInputs : PayloadInputs revealed voted := by
+    by_cases before : fork < .hegota
+    · exact payloadInputs_processEth1Data (votedOk before)
+    · rw [votedSkipped (Nat.le_of_not_lt before)]
+      exact PayloadInputs.refl _
+  have rest := voteInputs.trans <| (payloadInputs_processOperations operatedOk).trans synced.2
+  exact ⟨parented, headed, withdrawn, payload, parentOk, headedOk, withdrawnOk,
+    rest.slot.trans (randaoInputs.slot.trans bidInputs.slot),
+    rest.genesisTime.trans (randaoInputs.genesisTime.trans bidInputs.genesisTime), kept⟩
+
 /-- The execution part of a block keeps the latest block header. -/
 private theorem latestBlockHeader_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}
@@ -673,30 +893,29 @@ private theorem processBlock_header_split {block : BeaconBlock preset fork}
     exact ⟨parented, headed, kept.slot, kept.latestBlockHeader, headedOk,
       header.trans ((payloadInputs_processExecutionPayloadBid bid).latestBlockHeader.trans
         (payloadInputs_processWithdrawals withdrawnOk).latestBlockHeader)⟩
-  · obtain ⟨_, last, started, operatedOk, -, synced⟩ := processBlock_operationsInput computed
-    obtain ⟨run, rfl⟩ := started.exists_run
+  · obtain ⟨run, rfl⟩ := processBlock_ok computed
     -- Before Gloas no parent payload runs, so the header runs on the state before the block.
-    have headedOk := run.headedOk
-    rw [run.parentedBefore (Nat.lt_of_not_le gloas)] at headedOk
+    have headedOk := run.input.headedOk
+    rw [run.input.parentedBefore (Nat.lt_of_not_le gloas)] at headedOk
     -- Before Bellatrix no execution part runs.
-    have executedKept : run.executed.latestBlockHeader = run.headed.latestBlockHeader := by
+    have executedKept :
+        run.input.executed.latestBlockHeader = run.input.headed.latestBlockHeader := by
       by_cases bellatrix : .bellatrix ≤ fork
-      · exact latestBlockHeader_processBlockExecution (run.executedOk bellatrix)
-      · rw [run.executedBefore (Nat.lt_of_not_le bellatrix)]
+      · exact latestBlockHeader_processBlockExecution (run.input.executedOk bellatrix)
+      · rw [run.input.executedBefore (Nat.lt_of_not_le bellatrix)]
     -- From Heze no vote runs.
-    have votedKept : run.voted.latestBlockHeader = run.revealed.latestBlockHeader := by
+    have votedKept : run.input.voted.latestBlockHeader = run.input.revealed.latestBlockHeader := by
       by_cases early : fork < .hegota
-      · exact (payloadInputs_processEth1Data (run.votedOk early)).latestBlockHeader
-      · rw [run.votedSkipped (Nat.le_of_not_lt early)]
-    -- Before Altair no sync aggregate runs.
-    have syncedKept : after.latestBlockHeader = last.latestBlockHeader := by
-      split at synced
-      · exact (payloadInputsLaws.processSyncAggregate synced).latestBlockHeader
-      · cases synced
-        rfl
-    exact ⟨state, run.headed, rfl, rfl, headedOk, syncedKept.trans <|
-      (payloadInputs_processOperations operatedOk).latestBlockHeader.trans <| votedKept.trans <|
-        (payloadInputs_processRandao run.revealedOk).latestBlockHeader.trans executedKept⟩
+      · exact (payloadInputs_processEth1Data (run.input.votedOk early)).latestBlockHeader
+      · rw [run.input.votedSkipped (Nat.le_of_not_lt early)]
+    -- The sync aggregate, when one runs, keeps the header.
+    have syncedKept : run.result.latestBlockHeader = run.operated.latestBlockHeader :=
+      run.syncedStep_of (fun s t => t.latestBlockHeader = s.latestBlockHeader) (fun _ => rfl)
+        fun _ ok => (payloadInputsLaws.processSyncAggregate ok).latestBlockHeader
+    exact ⟨state, run.input.headed, rfl, rfl, headedOk, syncedKept.trans <|
+      (payloadInputs_processOperations run.operatedOk).latestBlockHeader.trans <|
+        votedKept.trans <|
+          (payloadInputs_processRandao run.input.revealedOk).latestBlockHeader.trans executedKept⟩
 
 /-- At every fork, a block leaves its header as the latest block header.
 
@@ -726,5 +945,69 @@ theorem processBlock_parentRoot {block : BeaconBlock preset fork}
   obtain ⟨atSlot, newer, -, parent, -⟩ := processBlockHeader_checks headedOk
   rw [header] at newer parent
   exact ⟨atSlot.trans slot, newer, parent⟩
+
+/-- A full parent's payload writes the bit of its slot; the payment and requests keep the record. -/
+private theorem applyParentExecutionPayload_writeAvailability
+    {requests : ExecutionRequests preset fork}
+    (computed : applyParentExecutionPayload config checks state gloas requests = .ok after) :
+    writeCircular (state.executionPayloadAvailability gloas).bits
+      state.latestBlockHeader.slot true = .ok (after.executionPayloadAvailability gloas).bits := by
+  obtain ⟨settled, _, _, _, _, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
+    consolidationsOk, buildersOk, exitsOk, -, written, rfl⟩ :=
+    applyParentExecutionPayload_ok computed
+  let laws := KeptLaws.eq (σ := BeaconState preset fork) BeaconState.executionPayloadAvailability
+  -- A step that writes only the registry keeps the record of payload availability.
+  have viaRegistry : ∀ {s t : BeaconState preset fork}, WritesRegistry s t →
+      t.executionPayloadAvailability = s.executionPayloadAvailability :=
+    fun step => step.keeps (R := fun s t => t.executionPayloadAvailability =
+      s.executionPayloadAvailability) fun _ _ => rfl
+  -- The payment keeps the record, and so does each list of requests in turn.
+  have kept : exited.executionPayloadAvailability = state.executionPayloadAvailability :=
+    laws.trans (show settled.executionPayloadAvailability = state.executionPayloadAvailability by
+      rw [settleParentPayment_eq settledOk]) <|
+    laws.trans (laws.foldlM (fun _ _ _ s => by
+      obtain ⟨_, rfl⟩ := processDepositRequest_ok s; rfl) depositsOk) <|
+    laws.trans (laws.foldlM (fun _ _ _ s => viaRegistry (writesRegistry_processWithdrawalRequest s))
+      withdrawalsOk) <|
+    laws.trans (laws.foldlM (fun _ _ _ s =>
+      viaRegistry (writesRegistry_processConsolidationRequest s)) consolidationsOk) <|
+    laws.trans (laws.foldlM (fun _ _ _ s => by
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders s; rfl) buildersOk)
+    (laws.foldlM (fun _ _ _ s => by
+      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders s; rfl) exitsOk)
+  exact kept ▸ written
+
+/-- From Gloas, the step on the parent payload sets the bit of the slot of a full parent. -/
+theorem processParentExecutionPayload_executionPayloadAvailability
+    {body : BeaconBlockBody preset fork}
+    -- The step on the parent payload takes `state` to `after`.
+    (computed : processParentExecutionPayload config checks state gloas body = .ok after)
+    -- Any slot.
+    (query : Slot) :
+    -- The bit of `after` at the slot, taken modulo the length of the record, is as follows.
+    (after.executionPayloadAvailability gloas).bits[
+        (query % preset.SLOTS_PER_HISTORICAL_ROOT).toNat]? =
+      -- The bit is set when the bid of the body builds on the payload of the parent.
+      if (body.signedExecutionPayloadBid gloas).message.parentBlockHash =
+          (state.latestExecutionPayloadBid gloas).blockHash ∧
+        -- And the slot of the parent sits at the same position as the slot.
+        state.latestBlockHeader.slot % preset.SLOTS_PER_HISTORICAL_ROOT =
+          query % preset.SLOTS_PER_HISTORICAL_ROOT then some true
+      -- Otherwise the bit keeps its value.
+      else (state.executionPayloadAvailability gloas).bits[
+        (query % preset.SLOTS_PER_HISTORICAL_ROOT).toNat]? := by
+  unfold processParentExecutionPayload at computed
+  dsimp only at computed
+  split at computed
+  · next empty =>
+    obtain ⟨_, _, done⟩ := bind_ok_iff.mp computed
+    simp only [pure, Except.pure, Except.ok.injEq] at done
+    subst after
+    rw [ite_eq_right (fun agrees => empty agrees.1)]
+  · next notEmpty =>
+    simp only [bind_ok_iff, ensure_ok_iff] at computed
+    obtain ⟨_, _, _, _, applied⟩ := computed
+    rw [getElem?_writeCircular_eq_ite (applyParentExecutionPayload_writeAvailability applied)]
+    simp only [Decidable.of_not_not notEmpty, true_and]
 
 end EthLib.Consensus

@@ -27,7 +27,8 @@ theorem hkdf_eq_error_iff {salt ikm info : ByteArray} {length : Nat} {e : HkdfEr
     hkdf salt ikm info length = .error e ↔
       e = .outputTooLong length ∧ 255 * HASH_LEN < length := by
   unfold hkdf expand extract
-  simp only [hmac_size, HASH_LEN, Sha256.DIGEST_SIZE_BYTES, show ¬ 32 < 32 by decide, ite_false]
+  simp only [hmacSha256Bytes_size, HASH_LEN, Sha256.DIGEST_SIZE_BYTES, show ¬ 32 < 32 by decide,
+    ite_false]
   by_cases long : 255 * 32 < length
   · simp [long, eq_comm]
   · simp [long]
@@ -39,7 +40,7 @@ theorem hkdf_eq_error_iff {salt ikm info : ByteArray} {length : Nat} {e : HkdfEr
 `T(0)` is empty, and `T(i)` is `HMAC(PRK, T(i - 1) | info | i)`. -/
 def block (prk info : ByteArray) : Nat → ByteArray
   | 0 => ByteArray.empty
-  | i + 1 => hmac prk (block prk info i ++ info ++ ⟨#[UInt8.ofNat (i + 1)]⟩)
+  | i + 1 => hmacSha256Bytes prk (block prk info i ++ info ++ ⟨#[UInt8.ofNat (i + 1)]⟩)
 
 /-- The concatenation `T(1) | ... | T(n)` of the first `n` blocks. -/
 def blocks (prk info : ByteArray) : Nat → ByteArray
@@ -54,7 +55,8 @@ theorem blocks_append_expandBlocks (prk info : ByteArray) (i count : Nat) :
   | zero => simp [expandBlocks]
   | succ count ih =>
     rw [expandBlocks,
-      show hmac prk (block prk info i ++ info ++ ⟨#[UInt8.ofNat (i + 1)]⟩) = block prk info (i + 1)
+      show hmacSha256Bytes prk (block prk info i ++ info ++ ⟨#[UInt8.ofNat (i + 1)]⟩) =
+          block prk info (i + 1)
         from rfl, ← ByteArray.append_assoc,
       show blocks prk info i ++ block prk info (i + 1) = blocks prk info (i + 1) from rfl, ih,
       Nat.add_right_comm, Nat.add_assoc]
@@ -70,7 +72,7 @@ theorem blocks_size (prk info : ByteArray) (n : Nat) :
   induction n with
   | zero => rfl
   | succ n ih =>
-    rw [blocks, ByteArray.size_append, ih, block, hmac_size, Nat.mul_succ]
+    rw [blocks, ByteArray.size_append, ih, block, hmacSha256Bytes_size, Nat.mul_succ]
     rfl
 
 /-- The first `n` blocks begin the first `n + k` blocks. -/
@@ -91,7 +93,7 @@ Here `N = ceil(L / HashLen)`, the key has at least `HashLen` bytes, and `L <= 25
 theorem expand_eq {prk info : ByteArray} {length : Nat} (hprk : HASH_LEN ≤ prk.size)
     (hlength : length ≤ 255 * HASH_LEN) :
     expand prk info length =
-      .ok ((blocks prk info ((length + HASH_LEN - 1) / HASH_LEN)).extract 0 length) := by
+      .ok ((blocks prk info (length.ceilDiv HASH_LEN)).extract 0 length) := by
   unfold expand
   simp only [Nat.not_lt.mpr hprk, Nat.not_lt.mpr hlength, ↓reduceIte, expandBlocks_empty]
 
@@ -119,14 +121,14 @@ theorem expand_prefix {prk info okm okm' : ByteArray} {length length' : Nat}
   rw [expand_eq hprk hL, Except.ok.injEq] at h
   rw [expand_eq hprk hL', Except.ok.injEq] at h'
   subst h h'
-  have hn : (length + HASH_LEN - 1) / HASH_LEN ≤ (length' + HASH_LEN - 1) / HASH_LEN :=
+  have hn : length.ceilDiv HASH_LEN ≤ length'.ceilDiv HASH_LEN :=
     Nat.div_le_div_right (by omega)
-  obtain ⟨tail, ht⟩ := blocks_add prk info ((length + HASH_LEN - 1) / HASH_LEN)
-    ((length' + HASH_LEN - 1) / HASH_LEN - (length + HASH_LEN - 1) / HASH_LEN)
+  obtain ⟨tail, ht⟩ := blocks_add prk info (length.ceilDiv HASH_LEN)
+    (length'.ceilDiv HASH_LEN - length.ceilDiv HASH_LEN)
   rw [Nat.add_sub_cancel' hn] at ht
   -- The first blocks cover the shorter output, so the tail adds none of its bytes.
-  have hsize : length ≤ (blocks prk info ((length + HASH_LEN - 1) / HASH_LEN)).size := by
-    rw [blocks_size, HASH_LEN, Sha256.DIGEST_SIZE_BYTES]
+  have hsize : length ≤ (blocks prk info (length.ceilDiv HASH_LEN)).size := by
+    rw [blocks_size, HASH_LEN, Sha256.DIGEST_SIZE_BYTES, Nat.ceilDiv]
     omega
   rw [ht, ByteArray.extract_extract, ByteArray.extract_append, Nat.zero_add, Nat.zero_add,
     Nat.min_eq_left hle, Nat.sub_eq_zero_of_le hsize]
@@ -138,7 +140,7 @@ theorem expand_prefix {prk info okm okm' : ByteArray} {length length' : Nat}
 theorem extract_empty (ikm : ByteArray) :
     extract ByteArray.empty ikm = extract ⟨Array.replicate HASH_LEN 0⟩ ikm := by
   unfold extract
-  rw [← hmac_append_zeros (key := ByteArray.empty) (n := HASH_LEN) (by decide),
+  rw [← hmacSha256Bytes_append_zeros (key := ByteArray.empty) (n := HASH_LEN) (by decide),
     ByteArray.empty_append]
 
 /-! ## HKDF -/
@@ -151,8 +153,8 @@ The key is `HashLen` bytes, so only the output length can be rejected.
 -/
 theorem hkdf_eq {salt ikm info : ByteArray} {length : Nat} (h : length ≤ 255 * HASH_LEN) :
     hkdf salt ikm info length =
-      .ok ((blocks (hmac salt ikm) info
-        ((length + HASH_LEN - 1) / HASH_LEN)).extract 0 length) :=
+      .ok ((blocks (hmacSha256Bytes salt ikm) info
+        (length.ceilDiv HASH_LEN)).extract 0 length) :=
   -- The key `HMAC-Hash(salt, IKM)` is `HashLen` bytes, so it is never too short.
   expand_eq (by simp [extract, HASH_LEN, Sha256.DIGEST_SIZE_BYTES]) h
 
@@ -168,11 +170,11 @@ theorem hkdf_ok {salt ikm info : ByteArray} {length : Nat} (h : length ≤ 255 *
 
 /-- An output of whole blocks is the first `n` blocks, with no byte cut, for `n <= 255`. -/
 theorem hkdf_hashLen_mul {salt ikm info : ByteArray} {n : Nat} (hn : n ≤ 255) :
-    hkdf salt ikm info (HASH_LEN * n) = .ok (blocks (hmac salt ikm) info n) := by
-  have hcount : (HASH_LEN * n + HASH_LEN - 1) / HASH_LEN = n := by
-    simp only [HASH_LEN, Sha256.DIGEST_SIZE_BYTES]; omega
+    hkdf salt ikm info (HASH_LEN * n) = .ok (blocks (hmacSha256Bytes salt ikm) info n) := by
+  have hcount : (HASH_LEN * n).ceilDiv HASH_LEN = n := by
+    simp only [HASH_LEN, Sha256.DIGEST_SIZE_BYTES, Nat.ceilDiv]; omega
   rw [hkdf_eq (by simp only [HASH_LEN, Sha256.DIGEST_SIZE_BYTES]; omega), hcount,
-    ← blocks_size (hmac salt ikm) info n, ByteArray.extract_zero_size]
+    ← blocks_size (hmacSha256Bytes salt ikm) info n, ByteArray.extract_zero_size]
 
 /-! ## Error codes -/
 

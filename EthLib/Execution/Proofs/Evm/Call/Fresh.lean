@@ -22,7 +22,7 @@ The proofs about transactions use them for the sender, which has a nonce once it
 namespace EthLib.Execution.Evm
 
 open EthLib.Base (Address Fork U256)
-open EthLib.Execution.State (EMPTY_CODE_HASH TransactionState)
+open EthLib.Execution.State (EMPTY_CODE_HASH MAX_NONCE TransactionState)
 
 variable {fork : Fork} {Meter : Type} [GasMeter Meter]
 
@@ -87,15 +87,10 @@ private theorem noNewCode_selfdestructTransfer {tx tx' : TransactionState}
   have hset : ∀ {a b : TransactionState} {address : Address} {amount : U256},
       a.setAccountBalance fork address amount = .ok b → NoNewCode a b :=
     fun h => noNewCode_modifyState (fun _ _ hf => by cases hf; rfl) h
-  unfold selfdestructTransfer at h
-  split at h
-  · obtain ⟨mid, h1, h⟩ := Base.bind_ok_iff.mp h
-    split at h
-    · exact (noNewCode_moveEther h1).trans (hset h)
-    · cases h
-      exact noNewCode_moveEther h1
-  · obtain ⟨mid, h1, h⟩ := Base.bind_ok_iff.mp h
-    exact (noNewCode_modifyState (fun _ _ hf => by rw [State.Account.credit_frame hf]) h1).trans
+  rcases selfdestructTransfer_eq_ok h with ⟨-, mid, h1, ⟨-, h⟩ | ⟨-, rfl⟩⟩ | ⟨-, mid, h1, h⟩
+  · exact (noNewCode_moveEther h1).trans (hset h)
+  · exact noNewCode_moveEther h1
+  · exact (noNewCode_modifyState (fun _ _ hf => by rw [State.Account.credit_frame hf]) h1).trans
       (hset h)
 
 omit [GasMeter Meter] in
@@ -103,8 +98,8 @@ omit [GasMeter Meter] in
 private theorem noNewCode_finishSelfdestruct {beneficiary : Address} {refund : Nat}
     {evm after : Evm fork Meter} (h : finishSelfdestruct fork beneficiary refund evm = .ok after) :
     NoNewCode evm.state after.state := by
-  obtain ⟨-, st, hst, rfl⟩ := finishSelfdestruct_eq_ok h
-  exact noNewCode_selfdestructTransfer hst
+  obtain ⟨run, rfl⟩ := finishSelfdestruct_steps h
+  exact noNewCode_selfdestructTransfer run.stateOk
 
 /-- Each write of a step keeps the created accounts of its transaction.
 
@@ -129,7 +124,7 @@ structure CreatesFresh (allowed : Address → Prop) (tx tx' : TransactionState) 
   /-- No nonce drops. -/
   nonce : NonceLe tx tx'
   /-- The block stays. -/
-  parent : tx'.parent = tx.parent
+  blockState : tx'.blockState = tx.blockState
   /-- Every account created in the first state stays created. -/
   created : CreatedLe tx tx'
   /-- Each new created account had nonce 0 and no code, or is allowed. -/
@@ -160,7 +155,7 @@ theorem CreatesFresh.trans {allowed allowed' : Address → Prop} {a b c : Transa
         allowed address) :
     CreatesFresh allowed a c where
   nonce := hab.nonce.trans hbc.nonce
-  parent := hbc.parent.trans hab.parent
+  blockState := hbc.blockState.trans hab.blockState
   created address h := hbc.created address (hab.created address h)
   fresh address hc ha := by
     by_cases hb : address ∈ b.createdAccounts
@@ -169,7 +164,10 @@ theorem CreatesFresh.trans {allowed allowed' : Address → Prop} {a b c : Transa
       · -- An account without code in the middle state had none in the first, unless allowed.
         by_cases ha : allowed address
         · exact .inr ha
-        · exact .inl ⟨Nat.le_zero.mp (h.1 ▸ hab.nonce address), hab.kept address ha h.2⟩
+        · exact .inl ⟨Classical.byContradiction fun ne =>
+            UInt64.pos_iff_ne_zero.mp (UInt64.lt_of_lt_of_le (UInt64.pos_iff_ne_zero.mpr ne)
+              (hab.nonce address)) h.1,
+            hab.kept address ha h.2⟩
       · exact hallowed address h
   code address hc h :=
     hbc.code address hc (hab.code address (fun hb => hc (hbc.created address hb)) h)
@@ -182,10 +180,10 @@ theorem CreatesFresh.trans {allowed allowed' : Address → Prop} {a b c : Transa
 
 /-- A run that keeps the created accounts and which accounts have code creates only fresh ones. -/
 theorem CreatesFresh.of_noNewCode {allowed : Address → Prop} {a b : TransactionState}
-    (hn : NonceLe a b) (hp : b.parent = a.parent) (h : NoNewCode a b) :
+    (hn : NonceLe a b) (hp : b.blockState = a.blockState) (h : NoNewCode a b) :
     CreatesFresh allowed a b where
   nonce := hn
-  parent := hp
+  blockState := hp
   created address hx := by rw [h.1]; exact hx
   fresh address hx hnot := absurd (h.1 ▸ hx) hnot
   code address _ hc := (h.2 address).mpr hc
@@ -194,10 +192,11 @@ theorem CreatesFresh.of_noNewCode {allowed : Address → Prop} {a b : Transactio
 /-- Each write of a step creates only fresh accounts. -/
 theorem stepRules_createsFresh :
     StepRules fork (fun a b : Evm fork Meter => CreatesFresh (fun _ => False) a.state b.state) :=
-  have T := ((stepRules_nonceLe (fork := fork) (Meter := Meter)).and stepRules_parent).and
+  have T := ((stepRules_nonceLe (fork := fork) (Meter := Meter)).and stepRules_blockState).and
     stepRules_noNewCode
   have conv : ∀ {a b : Evm fork Meter},
-      (NonceLe a.state b.state ∧ b.state.parent = a.state.parent) ∧ NoNewCode a.state b.state →
+      (NonceLe a.state b.state ∧ b.state.blockState = a.state.blockState) ∧ NoNewCode a.state
+        b.state →
         CreatesFresh (fun _ => False) a.state b.state :=
     fun h => .of_noNewCode h.1.1 h.1.2 h.2
   { trans := fun hab hbc => hab.trans hbc fun _ h => h.elim
@@ -217,13 +216,11 @@ theorem stepRules_createsFresh :
 private theorem noNewCode_startState (message : Message fork) (state : TransactionState) :
     NoNewCode state (startState fork message state) := by
   refine .of_getAccount (createdAccounts_startState message state) fun address => ?_
-  unfold startState
-  split
+  rcases startState_cases message state with ⟨-, hs⟩ | ⟨-, hs⟩ <;> rw [hs]
   · by_cases hne : address = message.currentTarget
     · subst hne
       exact TransactionState.getAccount_touchAccount_self _ _
     · exact TransactionState.getAccount_touchAccount hne
-  · rfl
 
 /-- The state that a message enters creates nothing from the state it is sent from.
 
@@ -233,10 +230,10 @@ theorem createsFresh_entered {message : Message fork} {state entry : Transaction
     (hentry : Entered fork message state substate entry entrySubstate) :
     CreatesFresh (fun _ => False) state entry := by
   rcases hentry with ⟨-, rfl, -⟩ | ⟨-, hm, -⟩
-  · exact .of_noNewCode (nonceLe_startState message state) (parent_startState message state)
+  · exact .of_noNewCode (nonceLe_startState message state) (blockState_startState message state)
       (noNewCode_startState message state)
   · exact .of_noNewCode ((nonceLe_startState message state).trans (nonceLe_moveEther hm))
-      ((TransactionState.parent_moveEther hm).trans (parent_startState message state))
+      ((TransactionState.blockState_moveEther hm).trans (blockState_startState message state))
       ((noNewCode_startState message state).trans (noNewCode_moveEther hm))
 
 /-- A call that creates only fresh accounts from the state it enters does so from its sender.
@@ -248,21 +245,19 @@ theorem createsFresh_rollbackOnError {message : Message fork} {state entry : Tra
     (hrun : CreatesFresh (fun _ => False) entry ended.state) :
     CreatesFresh (fun _ => False) state (rollbackOnError state ended).state := by
   have h := (createsFresh_entered hentry).trans hrun fun _ h => h.elim
-  obtain ⟨hn, hp⟩ := nonceLe_rollbackOnError hentry ⟨hrun.nonce, hrun.parent⟩
+  obtain ⟨hn, hp⟩ := nonceLe_rollbackOnError hentry ⟨hrun.nonce, hrun.blockState⟩
   have hc := (createdAccounts_rollbackOnError state ended).1
   refine ⟨hn, hp, fun x hx => hc ▸ h.created x hx, fun x hx hnot => h.fresh x (hc ▸ hx) hnot,
     fun x hx hcode => ?_, fun x hx hcode => ?_⟩
   · rw [hc] at hx
-    unfold rollbackOnError
-    split
+    rcases rollbackOnError_cases state ended with ⟨-, hr⟩ | ⟨-, hr⟩ <;> rw [hr]
     · unfold TransactionState.getAccount
-      rw [TransactionState.getAccountOptional_restoreTxState h.parent]
+      rw [TransactionState.getAccountOptional_restoreTxState h.blockState]
       exact hcode
     · exact h.code x hx hcode
-  · unfold rollbackOnError at hcode
-    split at hcode
+  · rcases rollbackOnError_cases state ended with ⟨-, hr⟩ | ⟨-, hr⟩ <;> rw [hr] at hcode
     · unfold TransactionState.getAccount at hcode
-      rw [TransactionState.getAccountOptional_restoreTxState h.parent] at hcode
+      rw [TransactionState.getAccountOptional_restoreTxState h.blockState] at hcode
       exact hcode
     · exact h.kept x hx hcode
 
@@ -273,25 +268,25 @@ private theorem prepareCreation_eq {state prepared : TransactionState} {address 
     (hp : prepareCreation fork state address = .ok prepared) :
     prepared.createdAccounts = state.createdAccounts.insert address ∧
       ∀ other, other ≠ address → prepared.getAccount other = state.getAccount other := by
-  unfold prepareCreation at hp
-  split at hp
-  · have h := Base.mapError_ok_iff.mp hp
-    obtain ⟨_, -, -, hother⟩ := TransactionState.modifyState_eq_ok h
+  rcases prepareCreation_eq_ok hp with ⟨-, h⟩ | ⟨-, rfl⟩
+  · obtain ⟨_, -, -, hother⟩ := TransactionState.modifyState_eq_ok h
     exact ⟨TransactionState.createdAccounts_modifyState h,
       fun other hne => (hother other hne).trans rfl⟩
-  · cases hp
-    exact ⟨rfl, fun _ _ => rfl⟩
+  · exact ⟨rfl, fun _ _ => rfl⟩
 
 /-- A preparation of a creation creates only its own address.
 
 It changes no other account. -/
 theorem createsFresh_prepareCreation {state prepared : TransactionState} {address : Address}
+    -- The nonce of the new address is not the greatest nonce of EIP-2681.
+    (guard : (state.getAccount address).nonce ≠ MAX_NONCE)
     (hp : prepareCreation fork state address = .ok prepared) :
     CreatesFresh (· = address) state prepared ∧
       ∀ other, other ≠ address → prepared.getAccount other = state.getAccount other := by
   obtain ⟨hc, hother⟩ := prepareCreation_eq hp
-  refine ⟨⟨nonceLe_prepareCreation hp, parent_prepareCreation hp, createdLe_prepareCreation hp,
-    fun x hx hnot => ?_, fun x hx hcode => ?_, fun x hx hcode => ?_⟩, hother⟩
+  refine ⟨⟨nonceLe_prepareCreation guard hp, blockState_prepareCreation hp,
+    createdLe_prepareCreation hp, fun x hx hnot => ?_, fun x hx hcode => ?_,
+    fun x hx hcode => ?_⟩, hother⟩
   · rw [hc, Std.ExtTreeSet.mem_insert] at hx
     rcases hx with hx | hx
     · exact .inr (Std.LawfulEqCmp.eq_of_compare hx).symm
@@ -311,13 +306,15 @@ The init code runs at the address of the creation.
 That holds after its deposit of code, whether or not it ends with an error. -/
 theorem createsFresh_depositCode {state prepared : TransactionState} {address : Address}
     {evm after : Evm fork Meter}
+    -- The nonce of the new address is not the greatest nonce of EIP-2681.
+    (guard : (state.getAccount address).nonce ≠ MAX_NONCE)
     (hp : prepareCreation fork state address = .ok prepared)
     (hm : CreatesFresh (fun _ => False) prepared evm.state)
     (htarget : evm.message.currentTarget = address)
     (hd : depositCode fork state evm = .ok after) :
     CreatesFresh (· = address) state after.state := by
-  have h := (createsFresh_prepareCreation hp).1.trans hm fun _ h => h.elim
-  obtain ⟨hn, hpar⟩ := nonceLe_prepareCreation_depositCode hp ⟨hm.nonce, hm.parent⟩ hd
+  have h := (createsFresh_prepareCreation guard hp).1.trans hm fun _ h => h.elim
+  obtain ⟨hn, hpar⟩ := nonceLe_prepareCreation_depositCode guard hp ⟨hm.nonce, hm.blockState⟩ hd
   have hc := (createdAccounts_depositCode hd).1
   refine ⟨hn, hpar, fun x hx => hc ▸ h.created x hx, fun x hx hnot => h.fresh x (hc ▸ hx) hnot,
     fun x hx hcode => ?_, fun x hx hcode => ?_⟩
@@ -325,7 +322,7 @@ theorem createsFresh_depositCode {state prepared : TransactionState} {address : 
     rcases (depositCode_cases hd).2.2 with hs | hs | hs
     · rw [hs]
       unfold TransactionState.getAccount
-      rw [TransactionState.getAccountOptional_restoreTxState h.parent]
+      rw [TransactionState.getAccountOptional_restoreTxState h.blockState]
       exact hcode
     · rw [hs]
       exact h.code x hx hcode
@@ -341,7 +338,7 @@ theorem createsFresh_depositCode {state prepared : TransactionState} {address : 
   · rcases (depositCode_cases hd).2.2 with hs | hs | hs
     · rw [hs] at hcode
       unfold TransactionState.getAccount at hcode
-      rw [TransactionState.getAccountOptional_restoreTxState h.parent] at hcode
+      rw [TransactionState.getAccountOptional_restoreTxState h.blockState] at hcode
       exact hcode
     · rw [hs] at hcode
       exact h.kept x hx hcode
@@ -353,19 +350,25 @@ theorem createsFresh_depositCode {state prepared : TransactionState} {address : 
       rw [(TransactionState.getAccount_setCode hs).2 x hne] at hcode
       exact h.kept x hx hcode
 
-/-- The frame that resumes after a message creates only fresh accounts from the frame that sends it.
-
-The caller must do so, and the child from the caller, a creation apart from its own address.
-
-The step that sends a creation checks that its address has nonce 0 and no code. -/
-theorem createsFresh_resume {evm caller child after : Evm fork Meter} {message : Message fork}
+/-- After a message, the resumed frame creates only fresh accounts from the frame that sent it. -/
+theorem createsFresh_resume
+    -- The frame, the caller, the child, the resumed frame, the message and the resume function.
+    {evm caller child after : Evm fork Meter} {message : Message fork}
     {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (h : step fork evm = .ok (.child caller message resume)) (resumed : resume child = .ok after)
+    -- The step sends `message` from the frame `caller`.
+    (h : step fork evm = .ok (.child caller message resume))
+    -- The caller resumes with the child and gives the frame `after`.
+    (resumed : resume child = .ok after)
+    -- The caller creates only fresh accounts from the frame.
     (hcaller : CreatesFresh (fun _ => False) evm.state caller.state)
+    -- A call child creates only fresh accounts from the caller, and a creation also its address.
     (hchild : ChildRelByKind (Meter := Meter)
+      -- A call creates only fresh accounts.
       (fun _ state _ _ ended => CreatesFresh (fun _ => False) state ended.state)
+      -- A creation creates only fresh accounts and its own address.
       (fun message state _ _ ended => CreatesFresh (· = message.currentTarget) state ended.state)
       caller message child) :
+    -- The resumed frame creates only fresh accounts from the frame.
     CreatesFresh (fun _ => False) evm.state after.state := by
   have hs : after.state = child.state :=
     (sameContext_of_step_eq_child h resumed).state.trans (state_incorporateChild caller child)
@@ -380,19 +383,29 @@ theorem createsFresh_resume {evm caller child after : Evm fork Meter} {message :
   · simp only [ht] at hchild
     exact hcaller.trans hchild fun _ h => h.elim
 
-/-- The frame that resumes after a message keeps the message and the code of the frame before.
-
-It creates only fresh accounts from that frame, under the conditions of the theorem before. -/
-theorem createsFresh_messageCode_resume {evm caller child after : Evm fork Meter}
+/-- The frame that resumes after a message keeps the message and the code of the frame before. -/
+theorem createsFresh_messageCode_resume
+    -- The frame, the caller, the child, the resumed frame, the message and the resume function.
+    {evm caller child after : Evm fork Meter}
     {message : Message fork} {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (h : step fork evm = .ok (.child caller message resume)) (resumed : resume child = .ok after)
+    -- The step sends `message` from the frame `caller`.
+    (h : step fork evm = .ok (.child caller message resume))
+    -- The caller resumes with the child and gives the frame `after`.
+    (resumed : resume child = .ok after)
+    -- The caller creates only fresh accounts from the frame.
     (hcaller : CreatesFresh (fun _ => False) evm.state caller.state ∧
+      -- The caller keeps the message and the code of the frame.
       caller.message = evm.message ∧ caller.code = evm.code)
+    -- A call child creates only fresh accounts from the caller, and a creation also its address.
     (hchild : ChildRelByKind (Meter := Meter)
+      -- A call creates only fresh accounts.
       (fun _ state _ _ ended => CreatesFresh (fun _ => False) state ended.state)
+      -- A creation creates only fresh accounts and its own address.
       (fun message state _ _ ended => CreatesFresh (· = message.currentTarget) state ended.state)
       caller message child) :
+    -- The resumed frame creates only fresh accounts from the frame.
     CreatesFresh (fun _ => False) evm.state after.state ∧
+      -- The resumed frame keeps the message and the code of the frame.
       after.message = evm.message ∧ after.code = evm.code := by
   have same := sameContext_of_step_eq_child h resumed
   refine ⟨createsFresh_resume h resumed hcaller.1 hchild, ?_, ?_⟩
@@ -401,20 +414,27 @@ theorem createsFresh_messageCode_resume {evm caller child after : Evm fork Meter
   · rw [same.code, code_incorporateChild]
     exact hcaller.2.2
 
-/-- Every call that returns a frame creates only fresh accounts, a creation also its own address.
-
-That holds at every fork.
-
-The proof is by strong induction on the gas of the message, for calls and creations together. -/
-theorem createsFresh_processMessage_induction [LawfulGasMeter Meter] (n : Nat) :
+/-- At every fork, a successful call creates only fresh accounts, a creation also its address. -/
+theorem createsFresh_processMessage_induction [LawfulGasMeter Meter]
+    -- The gas that the messages below carry.
+    (n : Nat) :
+    -- Take a call message with gas `n`, its start state and substate, and a meter it can hold.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
       (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
+      -- The call runs and ends with the frame `ended`.
       ∀ ended, processMessage fork message state substate meter held = .ok ended →
+        -- The call creates only fresh accounts.
         CreatesFresh (fun _ => False) state ended.val.state) ∧
+    -- Take a creation message with gas `n`, its start state and substate, and a meter it can hold.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
       (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
+      -- The creation runs and ends with the frame `ended`.
       ∀ ended, processCreateMessage fork message state substate meter held = .ok ended →
+        -- The nonce of its new address is not the greatest nonce of EIP-2681.
+        (state.getAccount message.currentTarget).nonce ≠ MAX_NONCE →
+        -- The creation creates only fresh accounts and its own address.
         CreatesFresh (· = message.currentTarget) state ended.val.state) := by
+  -- The proof is by strong induction on the gas of the message, for calls and creations together.
   have T := (stepRules_createsFresh (fork := fork) (Meter := Meter)).and stepRules_messageCode
   have steps : ∀ {evm : Evm fork Meter} {result : StepResult fork Meter}, True →
       step fork evm = .ok result →
@@ -434,7 +454,7 @@ theorem createsFresh_processMessage_induction [LawfulGasMeter Meter] (n : Nat) :
     | child caller message resume =>
       exact ⟨r.1, fun child after hres hc => createsFresh_messageCode_resume h hres r.1
         (hc.mono (fun _ _ _ _ _ h => h.1) (fun _ _ _ _ _ h => h))⟩
-  have both := processMessage_rel_byKind (fork := fork) (Meter := Meter)
+  have both := processMessage_rel_guarded_byKind (fork := fork) (Meter := Meter)
     (R := fun a b => CreatesFresh (fun _ => False) a.state b.state ∧
       b.message = a.message ∧ b.code = a.code)
     (Inv := fun _ => True)
@@ -450,7 +470,8 @@ theorem createsFresh_processMessage_induction [LawfulGasMeter Meter] (n : Nat) :
     (fun {_ state _ _ _ _ ended} hentry hrun =>
       ⟨createsFresh_rollbackOnError hentry (hrun trivial).1,
         (message_rollbackOnError state ended).trans (hrun trivial).2.1⟩)
-    (fun hp hm hd => createsFresh_depositCode hp hm.1 (congrArg (·.currentTarget) hm.2) hd)
+    (fun guard hp hm hd =>
+      createsFresh_depositCode guard hp hm.1 (congrArg (·.currentTarget) hm.2) hd)
     n
   exact ⟨fun message state substate meter held hn ended h =>
       (both.1 message state substate meter held hn ended h).1,
@@ -475,13 +496,17 @@ It gives code to no account without code that it does not create.
 
 It takes code from no account but its own address.
 
+The nonce of its new address must not be the greatest.
+
 That holds at every fork, whether or not the creation ends with an error. -/
 theorem createsFresh_processCreateMessage [LawfulGasMeter Meter] {message : Message fork}
     {state : TransactionState} {substate : Substate} {meter : Meter}
     {held : GasMeter.gasHeld meter ≤ message.gas} {ended}
+    -- The nonce of the new address is not the greatest nonce of EIP-2681.
+    (guard : (state.getAccount message.currentTarget).nonce ≠ MAX_NONCE)
     (h : processCreateMessage fork message state substate meter held = .ok ended) :
     CreatesFresh (· = message.currentTarget) state ended.val.state :=
   (createsFresh_processMessage_induction message.gas).2 message state substate meter held rfl
-    ended h
+    ended h guard
 
 end EthLib.Execution.Evm

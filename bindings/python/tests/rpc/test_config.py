@@ -9,12 +9,12 @@ from typing import Any
 
 import pytest
 
-from ethlib.execution import blocks, rpc
+from ethlib.execution import rpc
 from ethlib.serialization import rlp
 from raising import raises
 from rlp_items import as_list
 
-from .chain import FIXTURES, ReplayChain, block_hash, replay_chain, with_detail
+from .chain import FIXTURES, ReplayChain, block_hash, replay_chain, synthetic_genesis, with_detail
 
 # The fixture pin and licence are in fixtures/README.md.
 # Other expectations apply EIP-7910 at EIPs commit edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d.
@@ -141,10 +141,10 @@ def test_bpo_configurations() -> None:
 def test_chain_blob_schedule_at_fork() -> None:
     """A chain blob schedule at a fork time sets the blob parameters of that configuration."""
     chain = at_block(54)
-    schedule = ["time", 570, 14, 22, 11684671]
+    blob_schedule = ["time", 570, 14, 22, 11684671]
     chain = replace(
         chain,
-        config={**chain.config, "blobSchedules": [*chain.config["blobSchedules"], schedule]},
+        config={**chain.config, "blobSchedules": [*chain.config["blobSchedules"], blob_schedule]},
     )
     report = answer(chain)["result"]
     assert report["current"]["blobSchedule"]["max"] == 21
@@ -154,29 +154,14 @@ def test_chain_blob_schedule_at_fork() -> None:
 
 
 def test_chain_blob_schedule_without_fork() -> None:
-    """EIP-7892 ties each blob schedule to a fork, so a schedule at no fork time is refused."""
+    """EIP-7892 ties each blob schedule to a fork, so a blob schedule at no fork time is refused."""
     chain = at_block(54)
-    schedule = ["time", 555, 14, 22, 11684671]
+    blob_schedule = ["time", 555, 14, 22, 11684671]
     chain = replace(
         chain,
-        config={**chain.config, "blobSchedules": [*chain.config["blobSchedules"], schedule]},
+        config={**chain.config, "blobSchedules": [*chain.config["blobSchedules"], blob_schedule]},
     )
     assert error(chain) == with_detail(INTERNAL_ERROR, "eth_config: blob schedule without a fork")
-
-
-def synthetic_genesis(fork: str, state: bytes) -> bytes:
-    """An empty genesis block of a fork at time 100."""
-    return blocks.genesis_block(
-        fork,
-        state,
-        timestamp=100,
-        coinbase=bytes(20),
-        difficulty=0,
-        gas_limit=30000000,
-        extra_data=b"",
-        mix_hash=ZERO,
-        nonce=bytes(8),
-    )
 
 
 def genesis_chain() -> ReplayChain:
@@ -374,8 +359,8 @@ def test_pending_fork_block() -> None:
 def test_blob_schedule_by_block() -> None:
     """EIP-7892 ties each blob schedule to a fork, so one at a block after genesis is refused."""
     chain = genesis_chain()
-    schedules = [["block", 10, 3, 6, 3338477]]
-    chain = replace(chain, config={**chain.config, "blobSchedules": schedules})
+    blob_schedules = [["block", 10, 3, 6, 3338477]]
+    chain = replace(chain, config={**chain.config, "blobSchedules": blob_schedules})
     assert error(chain) == with_detail(INTERNAL_ERROR, "eth_config: blob schedule without a fork")
 
 

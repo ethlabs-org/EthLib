@@ -13,7 +13,7 @@ The steps that pay a bid assume a few facts on the state, which each step of a c
 
 [EIP-7732] adds the builders, their bids and their payments.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#beacon-chain-changes
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#beacon-chain-changes
 -/
 
 @[expose] public section
@@ -127,7 +127,7 @@ private theorem WeightedPaymentsFunded.processBuilderPendingPayments
     exact absurd weighted (UInt64.lt_irrefl 0)
 
 /-- The payment of the parent and its requests keep each payment, or empty it. -/
-private theorem paymentAt_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
+theorem paymentAt_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after)
     (position : Nat) :
@@ -173,7 +173,7 @@ private theorem WeightedPaymentsFunded.processOperations {gloas : .glamsterdam �
     (fun first second => WeightedPaymentsFunded first gloas → WeightedPaymentsFunded second gloas)
     (fun one two kept => two (one kept)) (fun frame kept => kept.of_frame frame)
     (fun slashed kept => kept.of_writes (paymentWrites_slashValidator slashed))
-    (fun weighed kept => kept.recordPaymentWeight weighed) computed holds
+    (fun _ _ weighed kept => kept.recordPaymentWeight weighed) computed holds
 
 /-- The upgrade to Gloas starts with an amount for each payment with weight, as none has weight. -/
 theorem weightedPaymentsFunded_upgradeToGloas {pre : BeaconState preset .fusaka}
@@ -323,7 +323,7 @@ private theorem GenesisFirstHalfEmpty.processOperations {gloas : .glamsterdam �
     (fun first second => GenesisFirstHalfEmpty first gloas → GenesisFirstHalfEmpty second gloas)
     (fun one two kept => two (one kept)) (fun frame kept => kept.of_frame frame)
     (fun slashed kept => kept.of_writes (paymentWrites_slashValidator slashed))
-    (fun weighed kept genesis position early =>
+    (fun _ _ weighed kept genesis position early =>
       paymentAt_recordPaymentWeight_empty weighed (kept (by
         rwa [getCurrentEpoch, congrArg BeaconState.slot (recordPaymentWeight_eq weighed)]
           at genesis) position early))

@@ -304,17 +304,25 @@ private theorem KeepsRoots.processSlot {cached : BeaconState preset fork}
   rw [Nat.sub_mul, Nat.one_mul] at lo
   exact Nat.mod_ne_of_sub_lt (by omega) (by omega) same'
 
-/-- The slots up to the first slot of the next epoch end as justification on the original state.
-
-The last of them runs the epoch transition, on a state that reads the same values. -/
+/-- The slots up to the first slot of the next epoch end as justification on the original state. -/
 private theorem advanceSlots_outcome
+    -- The ring of block roots holds at least two epochs of slots.
     (window : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
+    -- Justification and finalization on `state` give `tip`.
     (pulled : processJustificationAndFinalization state = .ok tip) :
+    -- For a count and two states, `moved` is `state` but for its slot and the fields a slot caches.
     ∀ {count : Nat} {moved after : BeaconState preset fork}, Moved state moved →
-      KeepsRoots state moved → state.slot.toNat ≤ moved.slot.toNat →
+      -- Before the slot of `state`, from its previous epoch on, it reads the same block roots.
+      KeepsRoots state moved →
+      -- Its slot is the slot of `state` or later.
+      state.slot.toNat ≤ moved.slot.toNat →
+      -- Its slot plus `count + 1` is the first slot of the next epoch of `state`.
       moved.slot.toNat + count + 1 =
         ((getCurrentEpoch state).toNat + 1) * preset.SLOTS_PER_EPOCH.toNat →
-      advanceSlots config checks (count + 1) moved = .ok after → SameOutcome tip after
+      -- Advancing it by `count + 1` slots gives `after`.
+      advanceSlots config checks (count + 1) moved = .ok after →
+      -- The state `after` has the three checkpoints and the justification bits of `tip`.
+      SameOutcome tip after
   | count, moved, after, same, keeps, low, total, computed => by
     simp only [advanceSlots, bind_ok_iff] at computed
     obtain ⟨stepped, steppedOk, rest⟩ := computed
@@ -329,6 +337,7 @@ private theorem advanceSlots_outcome
       apply UInt64.toNat_inj.mp
       rw [getCurrentEpoch_toNat run.cached, cachedSlot]
       exact Nat.div_eq_of_lt_le (by omega) (by rw [Nat.add_mul, Nat.one_mul]; omega)
+    -- The last slot runs the epoch transition, on a state that reads the same values.
     cases count with
     | zero =>
       simp only [advanceSlots, pure, Except.pure, Except.ok.injEq] at rest
@@ -340,7 +349,7 @@ private theorem advanceSlots_outcome
             rw [Nat.add_mul, Nat.one_mul]; omega]
         exact Nat.mul_mod_left _ _
       have epochedOk := run.epochedOk
-      rw [epochIfLast_of_boundary boundary] at epochedOk
+      rw [processEpochIfLastSlot_of_boundary boundary] at epochedOk
       obtain ⟨justified, justifiedOk, frame⟩ := processEpoch_frame epochedOk
       obtain ⟨current, previous, finalized, justificationBits⟩ :=
         justification_eq cachedSame epoch (sameRoots_of cachedKeeps) pulled justifiedOk
@@ -356,7 +365,7 @@ private theorem advanceSlots_outcome
           (by omega) (by rw [Nat.add_mul, Nat.one_mul]; omega), Nat.mul_comm] at split
         omega
       have epochedOk := run.epochedOk
-      rw [epochIfLast_of_inside notBoundary, Except.ok.injEq] at epochedOk
+      rw [processEpochIfLastSlot_of_inside notBoundary, Except.ok.injEq] at epochedOk
       -- Without the epoch step, the rest of the run starts from the cached state at the next slot.
       rw [AdvanceSlotRun.result, ← epochedOk] at rest
       have sum := run.next_toNat
@@ -365,23 +374,21 @@ private theorem advanceSlots_outcome
 
 end Helpers
 
-/-- Advance a state to the first slot of the next epoch, with no block on the way.
-
-Its justified and finalized checkpoints are then those of the state after justification. -/
+/-- A state advanced to the next epoch has the checkpoints of its justification step. -/
 theorem processSlots_checkpoints_eq_of_justification
-    -- The block roots of the history must cover two epochs, as both presets do.
-    --
-    -- The bound is on natural numbers, since twice the slots of an epoch could overflow 64 bits.
+    -- The block roots of the history cover two epochs, as both presets do, compared as naturals.
     (window : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
     -- Justification and finalization on the state give the tip.
-    --
-    -- That step reads the same participation, balances and block roots as the epoch transition.
     (pulled : processJustificationAndFinalization state = .ok tip)
+    -- The first slot of the epoch after that of the state is `next`.
     (start : computeStartSlotAtEpoch preset (getCurrentEpoch state + 1) = .ok next)
     -- With no other block before the next epoch, the slot advance runs the same step at its end.
     (advanced : processSlots config checks state next = .ok after) :
+    -- The current justified checkpoint of the advanced state is that of the tip.
     after.currentJustifiedCheckpoint = tip.currentJustifiedCheckpoint ∧
+      -- Its previous justified checkpoint is that of the tip.
       after.previousJustifiedCheckpoint = tip.previousJustifiedCheckpoint ∧
+      -- Its finalized checkpoint is that of the tip.
       after.finalizedCheckpoint = tip.finalizedCheckpoint ∧
       -- Its justification bits are also those of the tip.
       after.justificationBits = tip.justificationBits := by
@@ -401,27 +408,30 @@ theorem processSlots_checkpoints_eq_of_justification
   obtain ⟨count, counted⟩ : ∃ count, next.toNat - state.slot.toNat = count + 1 :=
     ⟨next.toNat - state.slot.toNat - 1, by omega⟩
   rw [counted] at advanced
+  -- The tip step reads the same participation, balances and block roots as the epoch transition.
   exact advanceSlots_outcome (moved := state) window pulled
     ⟨state.slot, ⟨state.stateRoots, state.blockRoots, state.latestBlockHeader,
       state.executionPayloadAvailability⟩, rfl⟩
     (fun _ _ _ => rfl) (Nat.le_refl _) (by omega) advanced
 
-/-- The pulled-up tip of a block records the justified checkpoint of the next epoch.
-
-This holds also when the block slashed validators.
-
-The store records no finalized checkpoint for each block; the previous theorem covers that one. -/
+/-- The pulled-up tip of a block records the justified checkpoint of the next epoch. -/
 theorem Store.computePulledUpTip_unrealizedJustification {checks : SignatureChecks}
     {store pulledStore : Store preset fork}
     {root : Root}
     -- The block roots of the history must cover two epochs, as both presets do.
     (window : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
+    -- The pulled-up tip of the block at `root` gives the store `pulledStore`.
     (pulled : store.computePulledUpTip config root checks = .ok pulledStore)
+    -- The store holds the state `state` of that block.
     (stateOk : store.blockState root = .ok state)
+    -- The first slot of the epoch after that of the state is `next`.
     (start : computeStartSlotAtEpoch preset (getCurrentEpoch state + 1) = .ok next)
     -- The state of the block must advance to the first slot of the next epoch.
     (advanced : processSlots config checks state next = .ok after) :
-    pulledStore.unrealizedJustifications[root]? = some after.currentJustifiedCheckpoint := by
+    -- The new store records at `root` the justified checkpoint of `after`, even after slashings.
+    pulledStore.unrealizedJustifications[root]? =
+      -- That is the current justified checkpoint of `after`; no finalized one is kept per block.
+      some after.currentJustifiedCheckpoint := by
   unfold computePulledUpTip at pulled
   simp only [bind_ok_iff] at pulled
   obtain ⟨found, foundOk, tip, weighed, block, -, epoch, -, pulled⟩ := pulled

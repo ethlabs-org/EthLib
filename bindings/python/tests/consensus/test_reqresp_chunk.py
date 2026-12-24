@@ -57,10 +57,11 @@ def test_phase0_block_at_version_2() -> None:
 
 # The epoch at which each fork of mainnet starts, and the two entries of its blob schedule.
 # EthLib names Capella `shapella`, Deneb `dencun`, Electra `pectra` and Fulu `fusaka`.
+# It names Gloas `glamsterdam`.
 #
 # File: configs/mainnet.yaml
 # Repository: ethereum/consensus-specs
-# Commit: 36888ee87b0faa6ad7804b017a0184e8e6e6a1c6
+# Commit: 2c9db45badf116acf6b96fb256cdeb47c04a9b1a
 MAINNET_DIGEST_FORKS = [
     (0, "phase0"),
     (74240, "altair"),
@@ -71,6 +72,7 @@ MAINNET_DIGEST_FORKS = [
     (411392, "fusaka"),
     (412672, "fusaka"),
     (419072, "fusaka"),
+    (505600, "glamsterdam"),
 ]
 
 
@@ -166,7 +168,8 @@ def test_digest_of_a_scheduled_fork(exchange: str) -> None:
 
 @pytest.mark.parametrize("exchange", ["fusaka", "glamsterdam", "hegota"])
 def test_unscheduled_digest(exchange: str) -> None:
-    # Mainnet leaves Gloas, Heze and PQ unscheduled. PQ supplies the far-future version.
+    # Mainnet leaves Heze, Izar and PQ at the far future epoch.
+    # So no epoch but the far future one has its digest, which uses the version of PQ.
     # No slot has that epoch, so no payload has that digest, whatever the fork of the exchange.
     digest = consensus.compute_fork_digest("mainnet", ROOT, FAR_FUTURE_EPOCH)
     assert consensus.fork_of_digest("mainnet", ROOT, digest) == (FAR_FUTURE_EPOCH, "pq")
@@ -188,7 +191,7 @@ LAST_FORKS_CONFIG = {
 
 
 def test_digest_of_the_last_scheduled_fork() -> None:
-    # On a chain that schedules every fork, the far future epoch has the digest of the last one.
+    # On a chain that gives each fork an epoch, the far future epoch has the digest of the last one.
     config = LAST_FORKS_CONFIG
     heze = consensus.compute_fork_digest("mainnet", ROOT, 600000, config)
     assert consensus.fork_of_digest("mainnet", ROOT, heze, config) == (600000, "hegota")

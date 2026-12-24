@@ -12,7 +12,7 @@ The C export of an execution node that runs a script of Engine API requests.
 
 The node starts from one block, valid, as its head, with the state after it.
 
-The result has one object per request, with the response and the forkchoice state of the node.
+For each request, the result has the response, and the forkchoice state and custody of the node.
 
 An unknown Engine API method, an argument that Lean cannot read, or an answer with no JSON, raises.
 
@@ -27,7 +27,7 @@ open Lean (Json)
 open EthLib.Exports (Result PyValue UnreadArgument pyExport rejectArgument toResult)
 open EthLib.Base
 open EthLib.Cryptography.Kzg (TrustedSetup)
-open EthLib.Serialization.JsonRpc (rpcErrorJson)
+open EthLib.Serialization.JsonRpc (dataJson optionJson rpcErrorJson)
 
 /-- The response to a request: its result, or the error object of its Engine API error. -/
 def responseJson (answer : Except EngineError Json) : Json :=
@@ -52,12 +52,15 @@ def nodeCall (setup : TrustedSetup) (node : Node) (request : Json) : Result (Jso
   -- The methods are `engine_newPayload`, `engine_forkchoiceUpdated` and `engine_getPayload`.
   if let some version := newPayloadVersion method then
     let (answer, next) := node.newPayloadStep version params
-    let answer := answer.map fun (status, reason) => statusJson status reason
+    let answer := answer.map fun result => statusJson result.payloadStatus result.reason
     return (responseJson answer, next)
   -- An update that starts a build stores it, and a request for its ID returns it.
+  --
+  -- From version 4 the node also adopts the custody columns of the update.
   if let some version := forkchoiceUpdatedVersion method then
-    let (answer, next) := node.forkchoiceUpdatedBuildStep exportBuilder version params
-    let answer := answer.map fun (status, id) => forkchoiceUpdatedResponseJson status none id
+    let (answer, next) := node.forkchoiceUpdatedCustodyStep exportBuilder version params
+    let answer := answer.map fun response =>
+      forkchoiceUpdatedResponseJson response.payloadStatus none response.payloadId
     return (responseJson answer, next)
   if let some version := getPayloadVersion method then
     let answer ← match getPayloadParams params with
@@ -72,7 +75,7 @@ def nodeCall (setup : TrustedSetup) (node : Node) (request : Json) : Result (Jso
   --
   -- Its network ID is the chain ID, and a node that gives no chain view raises.
   if method.startsWith "eth_" then
-    let some view := node.view node.config.chainId.toNat setup
+    let some view := node.chainView node.config.chainId.toNat setup
       | rejectArgument none "the node gives no chain view"
     -- Its response is the whole response object of that API.
     --
@@ -102,7 +105,7 @@ def runNodeOf (args : PyValue × ByteArray × (String × ByteArray × List ByteA
   -- Its header must also commit to its ommers.
   --
   -- An empty body is no transaction and, from Shapella, no withdrawal.
-  let some node := Node.start chain.config transition block chain.state totalDifficulty
+  let some node := Node.ofAnchor chain.config transition block chain.state totalDifficulty
     | rejectArgument none
         "anchor: no hash, a body that is not empty, or a total below the difficulty"
   let .arr requests := requests.toJson | rejectArgument none "requests: not an array"
@@ -116,8 +119,11 @@ def runNodeOf (args : PyValue × ByteArray × (String × ByteArray × List ByteA
     -- The response has the result of the method, or its error object with the negative code.
     --
     -- The forkchoice state is that of the node after the request.
+    --
+    -- So are the custody columns, as 16 bytes of data, or `null` before the node adopts any.
     return (next, out.push (Json.mkObj [("response", response),
-      ("forkchoice", forkchoiceStateJson next.forkchoice)]))
+      ("forkchoice", forkchoiceStateJson next.forkchoice),
+      ("custodyColumns", optionJson (dataJson ·.toList) next.custody)]))
   return .ofJson (.arr out)
 
 /-- The responses to a script of Engine API requests, from a node that knows one block.
@@ -126,7 +132,7 @@ The arguments are the configuration, the state after the block and the block.
 
 Then come the two totals and the requests.
 
-The result has the response and the forkchoice state of the node after each request. -/
+The result has the response, the forkchoice state and the custody columns after each request. -/
 @[export eth_engine_run_node]
 def runNodeExport (args : PyValue) : Result PyValue := pyExport runNodeOf args
 

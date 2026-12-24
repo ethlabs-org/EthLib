@@ -29,14 +29,12 @@ The preamble is a little-endian varint (§1). -/
 theorem readPreamble_encode {n : Nat} (rest : List UInt8) (hn : n ≤ maxUncompressedLength) :
     readPreamble (EthLib.Networking.Encoding.Varint.encodeAux n preambleMaxLength ++ rest) =
       .ok (n, rest) := by
-  have hn' : n < Encoding.Varint.groupSize ^ preambleMaxLength := by
+  have hn' : n < Encoding.Varint.radix ^ preambleMaxLength := by
     simp only [maxUncompressedLength] at hn
-    simp only [Encoding.Varint.groupSize, Encoding.Varint.payloadBits, preambleMaxLength]
+    simp only [Encoding.Varint.radix, Encoding.Varint.payloadBits, preambleMaxLength]
     omega
   have hlen := Encoding.Varint.length_encodeAux_le n preambleMaxLength
   have hidx := Encoding.Varint.findIdx_encodeAux rest (by decide) hn' hlen
-  have hpos : 0 < (Encoding.Varint.encodeAux n preambleMaxLength).length :=
-    List.length_pos_iff.mpr (Encoding.Varint.encodeAux_ne_nil (by decide))
   -- The last byte of the encoding lies inside the five-byte window.
   have hw : ((Encoding.Varint.encodeAux n preambleMaxLength ++ rest).take
       preambleMaxLength).findIdx (·.toNat < Encoding.Varint.continuation) <
@@ -81,6 +79,38 @@ theorem readPreamble_take {bs rest : List UInt8} {len : Nat}
       exact ⟨_, rfl⟩
   · split at h <;> cases h
 
+/-- The preamble gives the same length or error from the first six bytes as from all of them.
+
+A sixth byte tells a preamble that runs past five bytes from one that the input cuts short. -/
+theorem readPreamble_map_fst_take (bs : List UInt8) :
+    (readPreamble (bs.take (preambleMaxLength + 1))).map (·.1) = (readPreamble bs).map (·.1) := by
+  have window : (bs.take (preambleMaxLength + 1)).take preambleMaxLength =
+      bs.take preambleMaxLength := by
+    rw [List.take_take, Nat.min_eq_left (Nat.le_succ _)]
+  simp only [readPreamble, window]
+  split
+  · -- The varint ends inside the window, so the first six bytes hold all of it.
+    have last : (bs.take preambleMaxLength).findIdx (·.toNat < Encoding.Varint.continuation) + 1 ≤
+        preambleMaxLength + 1 := by
+      have := List.length_take_le preambleMaxLength bs
+      omega
+    rw [List.take_take, Nat.min_eq_left last]
+    split <;> rfl
+  · -- A sixth byte follows the window exactly when the input has one.
+    have sixth : preambleMaxLength < (bs.take (preambleMaxLength + 1)).length ↔
+        preambleMaxLength < bs.length := by
+      rw [List.length_take]
+      omega
+    simp only [sixth]
+
+/-- The length read from the first six bytes of a block is the length its preamble declares.
+
+The two agree on every input, errors included. -/
+theorem declaredLength_eq_readPreamble (bs : ByteArray) :
+    declaredLength bs = (readPreamble bs.toList).map (·.1) := by
+  rw [declaredLength, Base.toList_extract]
+  simpa [List.extract] using readPreamble_map_fst_take bs.toList
+
 /-! ## Copies (§2.2) -/
 
 /-- A successful copy of `n` bytes lengthens the output by `n`. -/
@@ -96,21 +126,21 @@ theorem copyBytes_size {out out' : ByteArray} {offset n : Nat}
         omega
       · cases h
 
-/-- A copy that reaches back no further than the output succeeds, and writes what §2.2 describes.
-
-The result `r`:
-
-- starts with the output `o` it was given,
-- is `n` bytes longer,
-- has each new byte equal to the byte `offset` places before it.
--/
+/-- A copy that reaches back no further than the output succeeds, and writes what §2.2 describes. -/
 theorem copyBytes_spec {o : List UInt8} {offset : Nat} (n : Nat)
-    (hpos : 0 < offset) (hle : offset ≤ o.length) :
-    ∃ r, copyBytes o.toByteArray offset n = .ok r.toByteArray ∧ r.length = o.length + n ∧ o <+: r ∧
+    -- The offset is positive.
+    (hpos : 0 < offset)
+    -- The offset reaches back no further than the start of the output `o`.
+    (hle : offset ≤ o.length) :
+    -- The copy of `n` bytes succeeds with a result `r`.
+    ∃ r, copyBytes o.toByteArray offset n = .ok r.toByteArray ∧
+      -- The result `r` is `n` bytes longer than the output `o`.
+      r.length = o.length + n ∧
+      -- The result `r` starts with the output `o` it was given.
+      o <+: r ∧
+      -- The parts below hold at each new place `j` of the result `r`.
       ∀ (j : Nat) (hj : o.length ≤ j) (hjr : j < r.length),
-        -- Each new byte is read from `r` itself, so it may be one that this copy wrote.
-        --
-        -- So a copy longer than its offset repeats itself.
+        -- The byte at `j` is the byte `offset` places back, so a copy longer than that repeats.
         r[j] = r[j - offset]'(by omega) := by
   induction n generalizing o with
   | zero => exact ⟨o, rfl, rfl, List.prefix_refl o, fun j hj hjr => by omega⟩
@@ -170,7 +200,6 @@ theorem decompressElements_succ_fuel (declared : Nat) (input : List UInt8) (out 
       | nil => rfl
       | cons tag rest =>
           simp only [List.length_cons] at h
-          have hr : rest.length ≤ fuel := by omega
           -- Every recursive call reads a suffix of the rest.
           simp (disch := simp only [List.length_drop]; omega) only [decompressElements, ih]
           congr
@@ -327,12 +356,8 @@ theorem decompressElements_literal {declared : Nat} {data : List UInt8} (hne : d
 theorem declaredLength_of_decompress {bs out : ByteArray} (h : decompress bs = .ok out) :
     declaredLength bs = .ok out.size := by
   obtain ⟨rest, hpre⟩ := decompress_size_eq_declared h
-  obtain ⟨rest', h'⟩ := readPreamble_take hpre
-  have hl : (bs.extract 0 preambleMaxLength).toList = bs.toList.take preambleMaxLength := by
-    rw [Base.toList_eq_data_toList, Base.toList_eq_data_toList, ByteArray.data_extract,
-      Array.toList_extract]
-    simp [List.extract]
-  simp [declaredLength, hl, h', Except.map]
+  rw [declaredLength_eq_readPreamble, hpre]
+  rfl
 
 /-! ## Error codes -/
 

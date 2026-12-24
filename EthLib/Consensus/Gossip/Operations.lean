@@ -16,7 +16,11 @@ Each topic runs its checks in a fixed order, and the first check that fails give
 
 The checks that read the chain read the state after the head.
 
-An operation that a block could not include is rejected.
+An operation that a block could not include is rejected, except in two cases for a voluntary exit.
+
+An exit is ignored when its validator has already initiated an exit.
+
+From Electra, an exit is also ignored when its validator has a pending partial withdrawal.
 
 A duplicate of a valid operation is ignored, as is an operation that the clock does not yet allow.
 
@@ -47,7 +51,7 @@ def isValidVoluntaryExitSignature (config : Config) (checks : SignatureChecks)
   let domain ← (voluntaryExitDomain config state signed.message.epoch).mapError .transition
   -- The key signed the signing root of the exit under that domain.
   let signingRoot ← (computeSigningRoot signed.message domain).mapError .ssz
-  return checks.verify pubkey (packBytes signingRoot) signed.signature
+  return checks.verify pubkey (bytesOfVector signingRoot) signed.signature
 
 /-- Whether the BLS key in a change of credentials signed it, on the chain of the state.
 
@@ -62,7 +66,7 @@ def isValidBlsToExecutionChangeSignature (config : Config) (checks : SignatureCh
     (genesisValidatorsRoot := state.genesisValidatorsRoot)).mapError .ssz
   -- The BLS key of the change signed the signing root of the change under that domain.
   let signingRoot ← (computeSigningRoot signed.message domain).mapError .ssz
-  return checks.verify signed.message.fromBlsPubkey (packBytes signingRoot)
+  return checks.verify signed.message.fromBlsPubkey (bytesOfVector signingRoot)
     signed.signature
 
 /-! ## Attester slashings -/
@@ -117,30 +121,44 @@ def indexedAttestationStructure (pq : .pq ≤ fork) (number : Nat)
   rejectUnless (decide ((attestation.signature.xmss pq).data.size = indices.length))
     s!"indexed attestation {number} has the wrong number of signatures"
 
-/-- Whether the gossip clock is in the EIP-8560 pause, including its start but excluding Izar.
+/-- Whether the topic still takes attester slashings, at a time in milliseconds.
 
-Both comparisons allow the maximum gossip clock disparity.
+From Fulu, it does while `ATTESTER_SLASHINGS_DISABLED_EPOCH` is still in the future by the clock.
 
-See `validate_attester_slashing_gossip` in `specs/izar/p2p-interface.md` at `8a27297a9`. -/
-def Store.attesterSlashingsPaused (config : Config) (store : Store preset fork)
-    (currentTimeMs : UInt64) : Except ForkChoiceError Bool := do
-  if ← store.isFutureEpoch config config.ATTESTER_SLASHINGS_DISABLED_EPOCH currentTimeMs then
-    return false
-  store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs
+From Izar, it does again once `IZAR_FORK_EPOCH` is no longer in the future.
+
+The networking specification adds `MAXIMUM_GOSSIP_CLOCK_DISPARITY` to the clock.
+
+So the pause starts that much early.
+
+Before Fulu it reads no clock.
+
+EIP-8560, §Attester Slashings Outside Blocks.
+
+The Fulu networking specification, §Modified `attester_slashing`. -/
+def attesterSlashingsOpen (config : Config) (store : Store preset fork) (currentTimeMs : UInt64) :
+    Except ForkChoiceError Bool :=
+  if .fusaka ≤ fork then do
+    let early ← store.isFutureEpoch config config.ATTESTER_SLASHINGS_DISABLED_EPOCH currentTimeMs
+    -- The pause of an Izar topic ends when Izar starts; the pause of an earlier topic has no end.
+    if early = false ∧ .izar ≤ fork then
+      return !(← store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs)
+    return early
+  else pure true
 
 /-- The checks of an attester slashing on its topic, at a time in milliseconds.
 
-From PQ the first check ignores a slashing during the EIP-8560 pause.
+From Fulu they first read the clock, against `ATTESTER_SLASHINGS_DISABLED_EPOCH`.
 
-The next one rejects a slashing with more signatures than a block can carry.
+From PQ a slashing with more signatures than a block can carry is rejected next.
 
 From PQ the structure of both indexed attestations is checked before the slashable validator. -/
 def validateAttesterSlashing (config : Config) (checks : SignatureChecks) (seen : Seen)
     (store : Store preset fork) (slashing : AttesterSlashing preset fork)
     (currentTimeMs : UInt64) : Except ForkChoiceError ValidationResult := do
-  -- From PQ, IGNORE during the pause.
-  let paused ← if .pq ≤ fork then store.attesterSlashingsPaused config currentTimeMs else pure false
-  (ignoreUnless (!paused) "attester slashings are disabled").andThenM fun _ =>
+  -- From Fulu, IGNORE while attester slashings are disabled.
+  let opened ← attesterSlashingsOpen config store currentTimeMs
+  (ignoreUnless opened "attester slashings are disabled").andThenM fun _ =>
   -- The validators that both attestations name.
   let slashable := slashableIndices slashing
   -- From PQ, REJECT when both attestations together carry more signatures than a block can.

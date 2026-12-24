@@ -21,16 +21,32 @@ namespace EthLib.Execution.Evm.Precompiles.Bls12381
 open EthLib.Base (ByteOrder.ofBE ByteOrder.toBE)
 open EthLib.Cryptography.Bls (Fp Fp2 G1 G2 G2.zero)
 
-/-- The size of a field element without its padding. -/
+/-- The size of a field element without its padding.
+
+It is the 64 bytes of an Fp less the top 16, by the field element encoding of [EIP-2537][eip-2537].
+
+[eip-2537]: https://eips.ethereum.org/EIPS/eip-2537#field-elements-encoding -/
 def FP_BYTES : Nat := 48
 
-/-- `ZERO_PAD`: the number of zero bytes in front of each field element. -/
+/-- The number of zero bytes in front of each field element: the top 16 of its 64 bytes.
+
+The field elements encoding of [EIP-2537][eip-2537] states them.
+
+[eip-2537]: https://eips.ethereum.org/EIPS/eip-2537#field-elements-encoding -/
 def PAD_BYTES : Nat := 16
 
-/-- The size of an encoded G1 point: two padded field elements. -/
+/-- The size of an encoded G1 point, 128: two padded field elements.
+
+The encoding of points of [EIP-2537][eip-2537] states it.
+
+[eip-2537]: https://eips.ethereum.org/EIPS/eip-2537#encoding-of-points-in-g1g2 -/
 def G1_BYTES : Nat := 128
 
-/-- The size of an encoded G2 point: four padded field elements. -/
+/-- The size of an encoded G2 point, 256: four padded field elements.
+
+The encoding of points of [EIP-2537][eip-2537] states it.
+
+[eip-2537]: https://eips.ethereum.org/EIPS/eip-2537#encoding-of-points-in-g1g2 -/
 def G2_BYTES : Nat := 256
 
 /-- The 48 bytes of a padded field element, once its 16 leading bytes are checked to be zero. -/
@@ -76,7 +92,7 @@ def bytesToFq2 (raw : List UInt8) : Except Bls12381Error Fp2 := do
   -- `el = c0 + c1 * v` is encoded as `encode(c0) || encode(c1)`.
   let c0 ← bytesToFieldElement (raw.take 48)
   let c1 ← bytesToFieldElement (raw.drop 48)
-  return ⟨c0, c1⟩
+  return { c0, c1 }
 
 /-- Whether an affine G1 point is on `y^2 = x^3 + 4`. -/
 def onCurveG1 (x y : Fp) : Bool :=
@@ -101,7 +117,7 @@ def bytesToG1 (raw : List UInt8) (subgroupCheck : Bool) : Except Bls12381Error G
   -- Error case: an input is neither a point on the curve nor the infinity point.
   if !onCurveG1 x y then
     throw (.notOnCurve ⟨raw.toArray⟩)
-  let point : G1 := ⟨x, y, Fp.one⟩
+  let point : G1 := { x, y, z := Fp.one }
   -- Subgroup checks: MSMs and pairings MUST perform a subgroup check.
   if subgroupCheck && !G1.inSubgroup point then
     throw (.notInSubgroup ⟨raw.toArray⟩)
@@ -118,7 +134,7 @@ def bytesToG2 (raw : List UInt8) (subgroupCheck : Bool) : Except Bls12381Error G
   -- Error case: an input is neither a point on the curve nor the infinity point.
   if !onCurveG2 x y then
     throw (.notOnCurve ⟨raw.toArray⟩)
-  let point : G2 := ⟨x, y, Fp2.one⟩
+  let point : G2 := { x, y, z := Fp2.one }
   -- Subgroup checks: MSMs and pairings MUST perform a subgroup check.
   if subgroupCheck && !G2.inSubgroup point then
     throw (.notInSubgroup ⟨raw.toArray⟩)

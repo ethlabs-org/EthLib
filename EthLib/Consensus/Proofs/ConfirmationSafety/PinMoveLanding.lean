@@ -80,7 +80,7 @@ theorem slot_landings_le {g m n : ForkedBeaconState preset} (genesis : Genesis c
     · subst none
       obtain ⟨_, _, epoch, _, _, split⟩ := funding_epoch_site beforeOk replayOk
       simp at split
-    · rcases epochIfLast_cases run.epochedOk with ⟨last, -⟩ | ⟨-, -⟩
+    · rcases processEpochIfLastSlot_cases run.epochedOk with ⟨last, -⟩ | ⟨-, -⟩
       · exact inside (nextEq ▸ last)
       · have yEq : n = ⟨m.fork, advanced⟩ := processUpgrades_eq_of_pq pq upgraded
         subst yEq

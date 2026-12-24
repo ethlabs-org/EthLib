@@ -23,9 +23,8 @@ CASE_NAMES = {
     "execution_block_hash_merkle_proof",
 }
 
-# The forks that have a light client and whose proofs EthLib runs.
-# The Heze cases of the release prove fields of a body whose bid holds EIP-7805, which Heze dropped.
-SPECIFIED = ["altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas"]
+# The forks that have a light client.
+SPECIFIED = ["altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas", "heze"]
 
 
 def _cases(base: Path) -> list[tuple[str, str, str, Path]]:
@@ -70,8 +69,10 @@ def test_every_case_is_a_known_case():
 
 
 def test_every_preset_and_fork_has_cases():
+    # The directory keeps no Heze case, so the weekly run of the archives alone reads them.
     found = {(preset, fork) for preset, fork, _, _ in _cases(FILES)}
-    assert found == {(preset, fork) for preset in ("minimal", "mainnet") for fork in SPECIFIED}
+    forks = [fork for fork in SPECIFIED if fork != "heze"]
+    assert found == {(preset, fork) for preset in ("minimal", "mainnet") for fork in forks}
 
 
 @pytest.mark.parametrize(
@@ -85,8 +86,8 @@ def test_case(preset, fork, container, case):
 
 # The release archives that hold every case, one for each preset.
 ARCHIVES = {
-    "minimal": "consensus-specs/v1.7.0-beta.5/minimal",
-    "mainnet": "consensus-specs/v1.7.0-beta.5/mainnet",
+    "minimal": "consensus-specs/v1.7.0/minimal",
+    "mainnet": "consensus-specs/v1.7.0/mainnet",
 }
 
 
@@ -131,8 +132,10 @@ def test_archive_case(preset, fork, container, case):
 )
 def test_vendored_cases_are_copies(preset):
     # Each vendored file is the file of the release, byte for byte.
-    base = _unpack(preset)
     vendored = [path for path in (FILES / preset).rglob("*") if path.is_file()]
     assert vendored
+    # The vendored directories hold more than the proofs, so each of them is unpacked.
+    dirs = {Path(*path.relative_to(FILES).parts[:4]).as_posix() for path in vendored}
+    base = archives.unpack(ARCHIVES[preset], *(f"tests/{d}" for d in sorted(dirs))) / "tests"
     for path in vendored:
         assert path.read_bytes() == (base / path.relative_to(FILES)).read_bytes(), path

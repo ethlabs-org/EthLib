@@ -72,7 +72,7 @@ private theorem Credit.of_fields {u : BeaconState preset fork} {amount : Gwei}
     have law : capBoundAt preset fork v = capBoundAt preset fork w := by
       by_cases izar : .izar ≤ fork
       · simp only [capBoundAt, izar, ↓reduceIte]
-      · simp only [capBoundAt, withdrawalMaxEffectiveBalance, izar, ↓reduceIte]
+      · simp only [capBoundAt, maxEffectiveBalanceAtFork, izar, ↓reduceIte]
         unfold getMaxEffectiveBalance hasCompoundingWithdrawalCredential
         rw [same.2]
     rw [law, ← same.1]
@@ -123,7 +123,7 @@ private theorem kin_add {d : PendingDeposit} {pubkey : Cryptography.Bls.BLSPubke
     (ok : addValidatorToRegistry s pubkey d.withdrawalCredentials d.amount xmssPubkey vrfRoot =
       .ok t) :
     Kin s t d.amount := by
-  have small : (getValidatorFromDeposit preset fork pubkey d.withdrawalCredentials
+  have small : (validatorOfDeposit preset fork pubkey d.withdrawalCredentials
       d.amount xmssPubkey vrfRoot).effectiveBalance ≤ d.amount := UInt64.le_trans Std.min_le_left
     (UInt64.sub_le (Base.Uint64.mod_le _ _))
   have pushed := addValidatorToRegistry_validators_eq_push ok
@@ -143,7 +143,7 @@ private theorem credit_add {d : PendingDeposit} (altair : .altair ≤ fork)
     (c : EffectiveBalancesCapped s) : Credit s t d.amount := by
   obtain ⟨vs, bs⟩ := addValidatorToRegistry_push ok m
   have size : t.validators.data.size = s.validators.data.size + 1 := by rw [vs, Array.size_push]
-  let new := getValidatorFromDeposit preset fork pubkey d.withdrawalCredentials d.amount xmssPubkey
+  let new := validatorOfDeposit preset fork pubkey d.withdrawalCredentials d.amount xmssPubkey
     vrfRoot
   have small : new.effectiveBalance ≤ d.amount := UInt64.le_trans Std.min_le_left
     (UInt64.sub_le (Base.Uint64.mod_le _ _))
@@ -151,7 +151,7 @@ private theorem credit_add {d : PendingDeposit} (altair : .altair ≤ fork)
     by simp [balanceSum, bs], ?_, ?_, addValidatorToRegistry_slot ok⟩
   · simp only [addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,
       liftAccessor_ok, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨i, index, _, _, _, _, _, pr, _, cu, _, _, rfl⟩ := ok
+    obtain ⟨i, index, _, _, _, _, _, _, _, pr, _, cu, _, _, rfl⟩ := ok
     have endIndex := (getIndexForNewValidator_ok_iff.mp index).2
     intro h
     obtain ⟨one, two⟩ := p h
@@ -159,14 +159,14 @@ private theorem credit_add {d : PendingDeposit} (altair : .altair ≤ fork)
       (setOrAppendList_size cu).trans (by rw [two, endIndex, ite_eq_left rfl, size])⟩
   · simp only [addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,
       liftAccessor_ok, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨i, index, _, _, _, _, _, _, _, _, _, sc, rfl⟩ := ok
+    obtain ⟨i, index, _, _, _, _, _, _, _, _, _, _, _, sc, rfl⟩ := ok
     intro h
     exact (setOrAppendList_size sc).trans (by rw [a h, (getIndexForNewValidator_ok_iff.mp index).2,
       ite_eq_left rfl, size])
   · intro v mem; rw [vs] at mem
     rcases Array.mem_push.mp mem with old | rfl
     · exact c v old
-    · exact UInt64.le_trans Std.min_le_right (withdrawalMaxEffectiveBalance_le_capBoundAt
+    · exact UInt64.le_trans Std.min_le_right (maxEffectiveBalanceAtFork_le_capBoundAt
         fun izar => getValidatorFromDeposit_maxEffectiveBalance_le_izar izar (pubkey := pubkey)
           (amount := d.amount) (xmssPubkey := xmssPubkey) (vrfRoot := vrfRoot))
   · simp only [effectiveBalanceSum, vs, Array.toList_push, List.map_append, List.sum_append,
@@ -174,7 +174,7 @@ private theorem credit_add {d : PendingDeposit} (altair : .altair ≤ fork)
     exact Nat.add_le_add_left (UInt64.le_iff_toNat_le.mp small) _
   · simp only [addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,
       liftAccessor_ok, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := ok
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := ok
     exact fun _ => rfl
 
 /-- From Altair, a successful pending deposit grows the registry by at most one validator.

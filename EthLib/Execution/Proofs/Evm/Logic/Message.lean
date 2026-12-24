@@ -3,7 +3,7 @@ module
 public import EthLib.Execution.Proofs.Evm.Logic.Loop
 public import EthLib.Execution.Proofs.Evm.Logic.Wp
 public import EthLib.Execution.Proofs.Evm.Call.MessageCall
-public import EthLib.Execution.Proofs.Evm.Call.Parent
+public import EthLib.Execution.Proofs.Evm.Call.BlockState
 
 /-!
 # Proofs: the frames that a frame reaches through its messages
@@ -251,17 +251,6 @@ structure Meets (callee : Evm fork Meter → Message fork → Evm fork Meter →
   /-- The runner fails only with an error that aborts the run. -/
   aborts : ∀ caller message lt e, runChild caller message lt = .error e → e.aborts = true
 
-/-- The runner of the messages of the code of a message: a call or a creation, under any bound.
-
-It runs each message from the state and the substate of its caller. -/
-abbrev processRunner (fork : Fork) {Meter : Type} [GasMeter Meter] [LawfulGasMeter Meter]
-    (bound : Nat) :
-    MessageRunner fork Meter bound :=
-  fun caller child _ =>
-    match child.target with
-    | some _ => processMessage fork child caller.state caller.substate.child
-    | none => processCreateMessage fork child caller.state caller.substate.child
-
 /-- The runner of the messages of a frame of a message meets the assumption that always holds.
 
 It runs a call or a creation, as the code of a message runs them, for every bound on their gas.
@@ -275,18 +264,18 @@ theorem meets_process [LawfulGasMeter Meter] (fork : Fork) (bound : Nat) :
   · exact (aborts_of_process_eq_error message.gas message rfl).1 _ _ _ _ _ h
   · exact (aborts_of_process_eq_error message.gas message rfl).2 _ _ _ _ _ h
 
-/-- The runner of the messages of a frame of a message keeps the block of the state.
+/-- The runner of the messages of a frame of a message keeps the block state.
 
-It ends each call or creation that succeeds with the block of its caller.
+It ends each call or creation that succeeds with the block state of its caller.
 
 That holds for every bound on the gas of messages. -/
-theorem keepsParent_processRunner [LawfulGasMeter Meter] (fork : Fork) (bound : Nat) :
-    KeepsParent (processRunner fork (Meter := Meter) bound) := by
+theorem keepsBlockState_processRunner [LawfulGasMeter Meter] (fork : Fork) (bound : Nat) :
+    KeepsBlockState (processRunner fork (Meter := Meter) bound) := by
   intro caller message _ ended h
   unfold processRunner at h
   split at h
-  · exact parent_processMessage h
-  · exact parent_processCreateMessage h
+  · exact blockState_processMessage h
+  · exact blockState_processCreateMessage h
 
 /-- Under every runner that meets the assumption, each frame of `P` reaches a frame of `Q`.
 
@@ -346,18 +335,21 @@ theorem of_hoare {P Q : Evm fork Meter → Prop} (h : Hoare fork P Q) :
   let ⟨after, hreach, hq⟩ := h evm hp
   ⟨after, hreach.mono fun hs => .step hs, .inl hq⟩
 
-/-- A step that sends a message, to a frame of `Q` from every frame that ends it.
-
-From each frame of `P`, the step asks for a message. -/
+/-- A step that sends a message, to a frame of `Q` from every frame that ends it. -/
 theorem of_child [LawfulGasMeter Meter] {P Q : Evm fork Meter → Prop}
+    -- Each frame of `P` is running, with a caller, a message and a resume.
     (h : ∀ evm, P evm → evm.running = true ∧ ∃ caller message resume,
+      -- Its step asks for the message, from the caller, to go on with the resume.
       step fork evm = .ok (.child caller message resume) ∧
       -- Each frame that ends the message with at most its gas, and meets the assumption, resumes.
       ∀ child, GasMeter.gasHeld child.gas ≤ message.gas → callee caller message child →
         -- The resume gives a frame of `Q`.
         (∃ after, resume child = .ok after ∧ Q after) ∨
-          -- Or it fails with an error that does not abort, and the exceptional halt is in `Q`.
-          ∃ e, resume child = .error e ∧ e.aborts = false ∧ Q (exceptionalHalt evm e)) :
+          -- Or it fails with an error `e` that does not abort.
+          ∃ e, resume child = .error e ∧ e.aborts = false ∧
+            -- The frame `evm` halted on `e` is in `Q`.
+            Q (exceptionalHalt evm e)) :
+    -- Under the assumption, each frame of `P` reaches a frame of `Q`, or one whose run aborts.
     HoareUnder fork callee P Q := by
   intro bound runChild meets evm hp within
   obtain ⟨running, caller, message, resume, sent, hresume⟩ := h evm hp

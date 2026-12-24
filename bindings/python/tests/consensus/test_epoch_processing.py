@@ -1,7 +1,6 @@
 """The steps of the epoch transition of EthLib against the epoch_processing vectors."""
 
 import hashlib
-import struct
 from pathlib import Path
 
 import pytest
@@ -18,8 +17,7 @@ from .test_data_column import replacements
 FILES = Path(__file__).resolve().parents[4] / "tests" / "consensus" / "epoch_processing"
 
 # The forks at which EthLib runs each handler.
-# No case runs at Heze: the Heze states of the pinned release hold EIP-7805, which Heze dropped.
-HANDLERS = {
+HANDLERS: dict[str, tuple[str, ...]] = {
     "justification_and_finalization": (
         "phase0",
         "altair",
@@ -29,6 +27,7 @@ HANDLERS = {
         "electra",
         "fulu",
         "gloas",
+        "heze",
     ),
     "inactivity_updates": (
         "altair",
@@ -38,6 +37,7 @@ HANDLERS = {
         "electra",
         "fulu",
         "gloas",
+        "heze",
     ),
     "rewards_and_penalties": (
         "phase0",
@@ -48,6 +48,7 @@ HANDLERS = {
         "electra",
         "fulu",
         "gloas",
+        "heze",
     ),
     "registry_updates": (
         "phase0",
@@ -58,6 +59,7 @@ HANDLERS = {
         "electra",
         "fulu",
         "gloas",
+        "heze",
     ),
     "slashings": (
         "phase0",
@@ -68,7 +70,9 @@ HANDLERS = {
         "electra",
         "fulu",
         "gloas",
+        "heze",
     ),
+    # Heze removes the reset of the deposit votes.
     "eth1_data_reset": (
         "phase0",
         "altair",
@@ -88,6 +92,7 @@ HANDLERS = {
         "electra",
         "fulu",
         "gloas",
+        "heze",
     ),
     "slashings_reset": (
         "phase0",
@@ -98,6 +103,7 @@ HANDLERS = {
         "electra",
         "fulu",
         "gloas",
+        "heze",
     ),
     "randao_mixes_reset": (
         "phase0",
@@ -108,9 +114,10 @@ HANDLERS = {
         "electra",
         "fulu",
         "gloas",
+        "heze",
     ),
     "historical_roots_update": ("phase0", "altair", "bellatrix"),
-    "historical_summaries_update": ("capella", "deneb", "electra", "fulu", "gloas"),
+    "historical_summaries_update": ("capella", "deneb", "electra", "fulu", "gloas", "heze"),
     "participation_record_updates": ("phase0",),
     "participation_flag_updates": (
         "altair",
@@ -120,6 +127,7 @@ HANDLERS = {
         "electra",
         "fulu",
         "gloas",
+        "heze",
     ),
     "sync_committee_updates": (
         "altair",
@@ -129,13 +137,14 @@ HANDLERS = {
         "electra",
         "fulu",
         "gloas",
+        "heze",
     ),
-    "ptc_window": ("gloas",),
-    "builder_pending_payments": ("gloas",),
-    "proposer_lookahead": ("fulu", "gloas"),
-    "pending_deposits": ("electra", "fulu", "gloas"),
-    "pending_deposits_churn": ("gloas",),
-    "pending_consolidations": ("electra", "fulu", "gloas"),
+    "ptc_window": ("gloas", "heze"),
+    "builder_pending_payments": ("gloas", "heze"),
+    "proposer_lookahead": ("fulu", "gloas", "heze"),
+    "pending_deposits": ("electra", "fulu", "gloas", "heze"),
+    "pending_deposits_churn": ("gloas", "heze"),
+    "pending_consolidations": ("electra", "fulu", "gloas", "heze"),
 }
 
 # A mainnet sync committee period is 256 epochs, so the release has no mainnet case of its update.
@@ -143,8 +152,8 @@ MINIMAL_ONLY = {"sync_committee_updates"}
 
 # The release archives that hold the cases.
 ARCHIVES = {
-    "minimal": "consensus-specs/v1.7.0-beta.5/minimal",
-    "mainnet": "consensus-specs/v1.7.0-beta.5/mainnet",
+    "minimal": "consensus-specs/v1.7.0/minimal",
+    "mainnet": "consensus-specs/v1.7.0/mainnet",
 }
 
 
@@ -246,6 +255,38 @@ def test_archive_case(preset, fork, handler, case):
     run_case(preset, fork, handler, case)
 
 
+@pytest.mark.parametrize("epochs_past_limit", [-1, 0, 1], ids=["below", "at", "above"])
+def test_ptc_window_checks_exclusive_end(epochs_past_limit: int):
+    # Take the pre-state from the pinned Gloas window shift vector.
+    case = (
+        FILES
+        / "minimal/gloas/epoch_processing/ptc_window/pyspec_tests"
+        / "process_ptc_window__shifts_all_epochs"
+    )
+    pre = snappy.decompress((case / "pre.ssz_snappy").read_bytes())
+    preset = consensus.preset("minimal")
+    slots_per_epoch = preset["SLOTS_PER_EPOCH"]
+    # The drawn epoch starts after the lookahead and ends one epoch later.
+    end = 2**64 + epochs_past_limit * slots_per_epoch
+    slot = end - (preset["MIN_SEED_LOOKAHEAD"] + 2) * slots_per_epoch
+    # The slot follows the 8-byte genesis time and 32-byte genesis validators root.
+    state = pre[:40] + slot.to_bytes(8, "little") + pre[48:]
+
+    if end < 2**64:
+        after = consensus.process_epoch("minimal", FORKS["gloas"], "ptc_window", state)
+        assert after != state
+    else:
+        with raises(
+            consensus.TransitionError,
+            (
+                "EthLib.Consensus.TransitionError.accessor "
+                "(EthLib.Consensus.AccessorError.arith (EthLib.Base.ArithError.overflow))"
+            ),
+        ) as error:
+            consensus.process_epoch("minimal", FORKS["gloas"], "ptc_window", state)
+        assert error.value.code == 1
+
+
 def test_step_before_gloas():
     # Before Gloas, the state has no window of payload committees.
     with raises(
@@ -263,41 +304,3 @@ def test_unknown_step():
     ) as info:
         consensus.process_epoch("minimal", "glamsterdam", "no_such_step", b"")
     assert info.value.code == 0
-
-
-# The minimal preset has 8 slots per epoch and a seed lookahead of 1.
-#
-# The step draws the epoch two after the current one.
-#
-# That epoch ends at slot 2^64 - 1 when the current epoch is 2^64 / 8 - 3.
-EDGE_EPOCH = 2**64 // 8 - 3
-
-
-def at_slot(state: bytes, slot: int) -> bytes:
-    """The state with its slot replaced; the slot follows the genesis time and the root."""
-    return state[:40] + struct.pack("<Q", slot) + state[48:]
-
-
-def test_ptc_window_needs_the_end_of_the_drawn_epoch():
-    # The spec fills the window with `range(start_slot, start_slot + SLOTS_PER_EPOCH)`.
-    #
-    # Its end, the slot after the drawn epoch, is a 64-bit sum, so it must be below 2^64.
-    case = FILES / "minimal/gloas/epoch_processing/ptc_window/pyspec_tests"
-    pre = snappy.decompress(
-        (case / "process_ptc_window__shifts_all_epochs/pre.ssz_snappy").read_bytes()
-    )
-    # One epoch earlier, the drawn epoch ends 8 slots below 2^64, so the step runs.
-    consensus.process_epoch(
-        "minimal", "glamsterdam", "ptc_window", at_slot(pre, (EDGE_EPOCH - 1) * 8)
-    )
-    with raises(
-        consensus.TransitionError,
-        (
-            "EthLib.Consensus.TransitionError.accessor "
-            "(EthLib.Consensus.AccessorError.arith (EthLib.Base.ArithError.overflow))"
-        ),
-    ) as error:
-        consensus.process_epoch(
-            "minimal", "glamsterdam", "ptc_window", at_slot(pre, EDGE_EPOCH * 8)
-        )
-    assert error.value.code == 1

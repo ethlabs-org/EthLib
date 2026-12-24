@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
 public import EthLib.Consensus.Proofs.Transition.Totality.ProposerLookahead
 public import EthLib.Consensus.Proofs.Transition.Totality.PtcWindow
 public import EthLib.Consensus.Proofs.Transition.Upgrade
+import EthLib.Consensus.Proofs.Transition.HelperReads
 
 /-!
 # Proofs: the upgrades of the beacon state succeed under bounds
@@ -28,9 +29,9 @@ Where an upgrade draws, it also needs assumptions on its draws.
 
 [EIP-8282] keeps that onboarding.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#fork-transition
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#fork-transition
 [EIP-7917]: https://eips.ethereum.org/EIPS/eip-7917#specification
-[EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#fork-transition-onboarding
+[EIP-8282]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8282.md#fork-transition-onboarding
 -/
 
 @[expose] public section
@@ -41,21 +42,22 @@ open Base
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- The upgrade to Fulu succeeds when the first lookahead of proposers can be drawn.
-
-It draws the proposers of the current epoch and of each epoch of the seed lookahead.
-
-In each of these epochs the draws must end: an assumption, not a bound.
-
-The bounds are those of the first lookahead, read on the Electra state. -/
-theorem upgradeToFulu_ok {pre : BeaconState preset .pectra}
+/-- The upgrade to Fulu succeeds when the first lookahead of proposers can be drawn. -/
+theorem upgradeToFulu_ok
+    -- The Electra state before the upgrade, on which the bounds of the first lookahead are read.
+    {pre : BeaconState preset .pectra}
+    -- The current epoch, plus the seed lookahead, plus the history of mixes, is below `2^64`.
     (seedRoom : (getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat +
       preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    -- The seed lookahead is shorter than the history of mixes.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The slots up to the end of the last epoch of the lookahead number at most `2^64`.
     (slotRoom : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
+    -- In the current epoch and each epoch of the seed lookahead, the proposers can be drawn.
     (drawable : ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
       ProposersDrawable pre (getCurrentEpoch pre + offset.toUInt64)) :
+    -- The upgrade succeeds.
     ∃ post, upgradeToFulu config pre = .ok post := by
   -- The bounds of each draw are stated on the state before the upgrade.
   --
@@ -77,26 +79,14 @@ theorem upgradeToFulu_ok {pre : BeaconState preset .pectra}
   simp only [upgradeToFulu, liftAccessor, drawn, Except.mapError, bind, Except.bind, pure,
     Except.pure]
 
-/-- A short-circuit test over a list succeeds when the test of each element succeeds. -/
-private theorem anyM_exists_ok {α ε : Type} {test : α → Except ε Bool}
-    (total : ∀ x, ∃ b, test x = .ok b) : ∀ xs : List α, ∃ b, xs.anyM test = .ok b
-  | [] => ⟨false, by rw [List.anyM_nil]; rfl⟩
-  | x :: rest => by
-    obtain ⟨b, tested⟩ := total x
-    obtain ⟨c, restOk⟩ := anyM_exists_ok total rest
-    cases b
-    · exact ⟨c, by simp [List.anyM_cons, tested, restOk, bind, Except.bind]⟩
-    · exact ⟨true, by simp [List.anyM_cons, tested, bind, Except.bind, pure, Except.pure]⟩
-
 /-- The search of the queue for a pending validator with a key never fails. -/
 private theorem isPendingValidator_total (pending : List PendingDeposit)
     (pubkey : Cryptography.Bls.BLSPubkey) :
-    ∃ found, isPendingValidator config checks pending pubkey = .ok found := by
-  unfold isPendingValidator
-  refine anyM_exists_ok (fun deposit => ?_) pending
-  split
-  · exact isValidDepositSignature_exists_ok config checks _ _ _ _
-  · exact ⟨false, rfl⟩
+    ∃ found, isPendingValidator config checks pending pubkey = .ok found :=
+  ⟨decide (∃ deposit ∈ pending, deposit.pubkey = pubkey ∧
+      isValidDepositSignature config checks deposit.pubkey deposit.withdrawalCredentials
+        deposit.amount deposit.signature = .ok true),
+    isPendingValidator_eq_ok_iff.mpr (by simp)⟩
 
 /-- The index for a new builder is at most the size of the registry. -/
 private theorem getIndexForNewBuilder_le (state : BeaconState preset .glamsterdam) :
@@ -216,33 +206,34 @@ theorem onboardBuildersFromPendingDeposits_ok {state : BeaconState preset .glams
   rw [foldedOk]
   exact ⟨_, rfl⟩
 
-/-- The upgrade to Gloas succeeds when the first window of payload committees can be drawn.
-
-It draws the committees of the current epoch and of each epoch of the seed lookahead.
-
-In each of these epochs the draws must end: an assumption, not a bound.
-
-The bounds of the draw are those of the first window, read on the Fulu state. -/
-theorem upgradeToGloas_ok {pre : BeaconState preset .fusaka}
+/-- The upgrade to Gloas succeeds when the first window of payload committees can be drawn. -/
+theorem upgradeToGloas_ok
+    -- The Fulu state before the upgrade, on which the bounds of the first window are read.
+    {pre : BeaconState preset .fusaka}
+    -- The current epoch, plus the seed lookahead, plus the history of mixes, is below `2^64`.
     (seedRoom : (getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat +
       preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    -- The seed lookahead is shorter than the history of mixes.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The slots up to the end of the last epoch of the lookahead number at most `2^64`.
     (slotRoom : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
     -- An epoch must have at least one slot.
     (perEpoch : preset.SLOTS_PER_EPOCH ≠ 0)
+    -- In the current epoch and each epoch of the seed lookahead, the committees can be drawn.
     (drawable : ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
       PtcDrawable pre (getCurrentEpoch pre + offset.toUInt64))
     -- The pending deposits must also hold less than `2^64` Gwei.
     (funded : pendingAmount (pre.pendingDeposits (by decide)).data.toList < 2 ^ 64) :
+    -- The upgrade succeeds.
     ∃ post, upgradeToGloas config checks pre = .ok post := by
   -- The root of the empty requests never fails.
   obtain ⟨root, rooted⟩ := Serialization.Ssz.SszType.hashTreeRoot_total
     (ExecutionRequests.sized_empty (preset := preset) (fork := .glamsterdam))
   -- The upgrade keeps the registry, the mixes and the slot, so the draws read the same values.
-  have epoch : getCurrentEpoch (upgradeFields config pre root) = getCurrentEpoch pre := rfl
+  have epoch : getCurrentEpoch (upgradeGloasFields config pre root) = getCurrentEpoch pre := rfl
   -- The upgrade to Gloas computes the first window of payload timeliness committees.
-  obtain ⟨window, windowOk⟩ := initializePtcWindow_ok (state := upgradeFields config pre root)
+  obtain ⟨window, windowOk⟩ := initializePtcWindow_ok (state := upgradeGloasFields config pre root)
     (by rw [epoch]; exact seedRoom) lookahead (by rw [epoch]; exact slotRoom) perEpoch
     (fun offset le => by
       rw [epoch]
@@ -255,8 +246,8 @@ theorem upgradeToGloas_ok {pre : BeaconState preset .fusaka}
   -- The checks of the deposit signatures never fail.
   obtain ⟨post, onboarded⟩ := onboardBuildersFromPendingDeposits_ok (config := config)
     (checks := checks)
-    (state := { upgradeFields config pre root with ptcWindow := fun _ => window }) rfl
-    (Nat.lt_of_le_of_lt ((pre.pendingDeposits (by decide)).bound (by decide))
+    (state := { upgradeGloasFields config pre root with ptcWindow := fun _ => window }) rfl
+    (Nat.lt_of_le_of_lt ((pre.pendingDeposits (by decide)).size_le (by decide))
       preset.PENDING_DEPOSITS_LIMIT.toNat_lt)
     funded
   refine ⟨post, ?_⟩
@@ -265,15 +256,20 @@ theorem upgradeToGloas_ok {pre : BeaconState preset .fusaka}
   exact onboarded
 
 /-- Setting the earned flags of some attesters never fails when each attester is in range. -/
-private theorem foldlM_addFlags_ok {fork : Fork} (flags : List UInt64) :
+private theorem foldlM_addFlags_ok
+    -- A fork and the earned flags.
+    {fork : Fork} (flags : List UInt64) :
+    -- For each list of attesters and flags of an epoch.
     ∀ (attesters : List ValidatorIndex) (participation : EpochParticipation preset fork),
+      -- Each attester is a position of the flags.
       (∀ index ∈ attesters, index.toNat < participation.data.size) →
+      -- Setting the earned flags of each attester, in order, gives some `out`.
       ∃ out, attesters.foldlM (m := Except TransitionError) (init := participation)
         (fun participation index => do
           if inside : index.toNat < participation.data.size then
             let old := participation.data[index.toNat]
             return ⟨participation.data.set index.toNat (flags.foldl addFlag old) inside,
-              fun before => by simpa using participation.bound before⟩
+              by simpa using participation.bound⟩
           else throw (.accessor (.indexOutOfRange index))) = .ok out := by
   intro attesters participation inside
   -- Each step sets one entry, so the size stays that of the start and each attester is in range.
@@ -284,14 +280,20 @@ private theorem foldlM_addFlags_ok {fork : Fork} (flags : List UInt64) :
   simpa [here, pure, Except.pure] using sized
 
 /-- One pending attestation translates when its flags and attesters read, each attester in range. -/
-private theorem translateAttestation_exists_ok {state : BeaconState preset .altair}
+private theorem translateAttestation_exists_ok
+    -- An Altair state, a pending attestation, its flags and its attesters.
+    {state : BeaconState preset .altair}
     {attestation : PendingAttestation preset} {flags : List UInt64}
     {attesters : List ValidatorIndex}
+    -- The flags that the attestation earns read as `flags`.
     (flagsOk : getAttestationParticipationFlagIndices state attestation.data
       attestation.inclusionDelay state.latestBlockHeader.slot = .ok flags)
+    -- The attesters of the attestation read as `attesters`.
     (attestersOk : getPendingAttestingIndices state attestation = .ok attesters)
+    -- Each attester is a position of the flags of the previous epoch.
     (inside : ∀ index ∈ attesters,
       index.toNat < (state.previousEpochParticipation (by decide)).data.size) :
+    -- The translation succeeds.
     ∃ after, translateAttestation state (by decide) attestation = .ok after := by
   obtain ⟨out, folded⟩ := foldlM_addFlags_ok flags attesters _ inside
   rw [translateAttestation]
@@ -299,27 +301,26 @@ private theorem translateAttestation_exists_ok {state : BeaconState preset .alta
   rw [folded]
   exact ⟨_, rfl⟩
 
-/-- The upgrade to Altair succeeds when the pending attestations read and the draw has its bounds.
-
-The sync committee is drawn under the bounds of the draw, read on the state before the upgrade. -/
-theorem upgradeToAltair_exists_ok {pre : BeaconState preset .phase0}
+/-- The upgrade to Altair succeeds when the pending attestations read and the draw has bounds. -/
+theorem upgradeToAltair_exists_ok
+    -- The Phase 0 state before the upgrade, on which the bounds of the draw are read.
+    {pre : BeaconState preset .phase0}
+    -- The epoch after the current one, plus the length of the history of mixes, is below `2^64`.
     (epochRoom : (getCurrentEpoch pre).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat <
       2 ^ 64)
+    -- The seed lookahead is shorter than the history of mixes.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The sync committee is not empty.
     (members : preset.SYNC_COMMITTEE_SIZE ≠ 0)
-    -- The draw also needs valid keys.
-    --
-    -- It must end.
-    --
-    -- Those are assumptions.
+    -- The keys are valid, at most `2^40` validators, and the draw ends: an assumption.
     (drawable : SyncDrawable pre)
-    -- Each pending attestation of the previous epoch must give its flags and its attesters.
-    --
-    -- That is an assumption on the pending attestations, not a bound.
+    -- Each pending attestation of the previous epoch gives its flags: an assumption, not a bound.
     (translated : ∀ attestation ∈ (pre.previousEpochAttestations (by decide)).data.toList,
       (∃ flags, getAttestationParticipationFlagIndices pre attestation.data
           attestation.inclusionDelay pre.latestBlockHeader.slot = .ok flags) ∧
+        -- It gives its attesters too.
         ∃ attesters, getPendingAttestingIndices pre attestation = .ok attesters) :
+    -- The upgrade succeeds.
     ∃ post, upgradeToAltair config pre = .ok post := by
   -- The upgrade to Altair turns the pending attestations into flags and draws the sync committee.
   let carried := carryFields config .altair pre (by decide) (by decide)
@@ -366,29 +367,26 @@ theorem upgradeToAltair_exists_ok {pre : BeaconState preset .phase0}
     pure, Except.pure]
   exact ⟨_, rfl⟩
 
-/-- An append to a list with room gives the list with the item at its end. -/
-private theorem appendWithinLimit_of_fits {fork switch : Fork} {α : Type} {limit : Nat}
-    {list : Serialization.Ssz.ForkList switch fork α limit}
-    (fits : fork < switch → list.data.size + 1 ≤ limit)
-    (item : α) :
-    appendWithinLimit list item =
-      .ok ⟨list.data.push item, fun before => by simpa using fits before⟩ :=
-  dite_eq_left_of_eq_true (eq_true fits)
-
-/-- A validator in the registry waits as a pending deposit when the queue has room.
-
-The queue grows by at most one deposit. -/
-private theorem queuePreActivation_exists_ok {state : BeaconState preset .pectra}
-    {index : ValidatorIndex} (matched : BalancesMatch state)
+/-- A validator in the registry waits as a pending deposit when the queue has room. -/
+private theorem queuePreActivation_exists_ok
+    -- An Electra state and the index of a validator.
+    {state : BeaconState preset .pectra}
+    {index : ValidatorIndex}
+    -- The registry and the balances have one entry for each validator.
+    (matched : BalancesMatch state)
+    -- The index is a position of the registry.
     (inside : index.toNat < state.validators.data.size)
+    -- The queue of pending deposits has room for one more.
     (room : (state.pendingDeposits (by decide)).data.size + 1 ≤
       preset.PENDING_DEPOSITS_LIMIT.toNat) :
+    -- The queueing succeeds.
     ∃ after, queuePreActivation state (by decide) index = .ok after ∧
+      -- The queue grows by at most one deposit.
       (after.pendingDeposits (by decide)).data.size ≤
         (state.pendingDeposits (by decide)).data.size + 1 := by
   have balanceInside : index.toNat < state.balances.data.size := matched ▸ inside
-  have fits : Fork.pectra < .glamsterdam → (state.pendingDeposits (by decide)).data.size + 1 ≤
-      preset.PENDING_DEPOSITS_LIMIT.toNat := fun _ => room
+  have fits := Serialization.Ssz.withinBound_forkLimit_none (switch := .glamsterdam)
+    (fork := .pectra) (count := (state.pendingDeposits (by decide)).data.size + 1) fun _ => room
   have stillInside :
       index.toNat < (state.putBalance index.toNat balanceInside 0).validators.data.size := inside
   simp only [queuePreActivation, getValidator, getBalance, Array.getElem?_eq_getElem inside,
@@ -415,7 +413,7 @@ private theorem queueCompoundingExcess_exists_ok {state : BeaconState preset .pe
     split
     · have inside := (Array.getElem?_eq_some_iff.mp found).1
       have small : index < 2 ^ 64 := Nat.lt_of_lt_of_le inside
-        (Nat.le_trans (state.validators.bound (by decide))
+        (Nat.le_trans (state.validators.size_le (by decide))
           (Nat.le_of_lt preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt))
       have converted : index.toUInt64.toNat = index := by
         simpa using Nat.mod_eq_of_lt small
@@ -425,9 +423,9 @@ private theorem queueCompoundingExcess_exists_ok {state : BeaconState preset .pe
       have validatorInside : index.toUInt64.toNat < state.validators.data.size := by
         rw [converted]
         exact inside
-      have fits : Fork.pectra < .glamsterdam →
-          (state.pendingDeposits (by decide)).data.size + 1 ≤
-            preset.PENDING_DEPOSITS_LIMIT.toNat := fun _ => room
+      have fits := Serialization.Ssz.withinBound_forkLimit_none (switch := .glamsterdam)
+        (fork := .pectra) (count := (state.pendingDeposits (by decide)).data.size + 1)
+        fun _ => room
       -- A run reads the balance and the record, appends within the limit and lowers the balance.
       have read := getBalance_eq_ok_iff.mpr (Array.getElem?_eq_getElem balanceInside)
       have found := getValidator_eq_ok_iff.mpr (Array.getElem?_eq_getElem validatorInside)
@@ -447,19 +445,25 @@ private theorem queueCompoundingExcess_exists_ok {state : BeaconState preset .pe
     · exact ⟨_, rfl, Nat.le_succ _⟩
   · exact ⟨_, rfl, Nat.le_succ _⟩
 
-/-- The queueing of some validators of the registry succeeds when the queue has room for all.
-
-It keeps the registry size and one balance for each validator.
-
-It adds at most one pending deposit for each validator queued. -/
+/-- The queueing of some validators of the registry succeeds when the queue has room for all. -/
 private theorem foldlM_queuePreActivation_exists_ok :
+    -- The result holds for every list of validator indices and every Electra state.
     ∀ (indices : List ValidatorIndex) (state : BeaconState preset .pectra),
-      BalancesMatch state → (∀ index ∈ indices, index.toNat < state.validators.data.size) →
+      -- The registry and the balances have one entry for each validator.
+      BalancesMatch state →
+      -- Each listed index is a position of the registry.
+      (∀ index ∈ indices, index.toNat < state.validators.data.size) →
+      -- The pending deposits plus one for each index are at most `PENDING_DEPOSITS_LIMIT`.
       (state.pendingDeposits (by decide)).data.size + indices.length ≤
         preset.PENDING_DEPOSITS_LIMIT.toNat →
+      -- The queueing of the listed validators, in order, succeeds with some `after`.
       ∃ after, indices.foldlM (fun state index => queuePreActivation state (by decide) index)
           state = .ok after ∧
-        BalancesMatch after ∧ after.validators.data.size = state.validators.data.size ∧
+        -- It keeps one balance for each validator.
+        BalancesMatch after ∧
+        -- It keeps the size of the registry.
+        after.validators.data.size = state.validators.data.size ∧
+        -- It adds at most one pending deposit for each validator queued.
         (after.pendingDeposits (by decide)).data.size ≤
           (state.pendingDeposits (by decide)).data.size + indices.length
   | [], state, matched, _, _ => ⟨state, rfl, matched, rfl, Nat.le_refl _⟩
@@ -500,18 +504,25 @@ private theorem preActivationIndices_bounds {fork : Fork} (state : BeaconState p
     rw [Nat.mod_eq_of_lt (by omega)]
     exact inside
 
-/-- The queueing of the validators not yet active succeeds when the queue has room for the registry.
-
-It keeps the registry size and one balance for each validator.
-
-It adds at most one pending deposit for each validator. -/
-private theorem queuePreActivations_exists_ok (state : BeaconState preset .pectra)
-    (matched : BalancesMatch state) (small : state.validators.data.size < 2 ^ 64)
+/-- Queueing the validators not yet active succeeds when the queue has room for the registry. -/
+private theorem queuePreActivations_exists_ok
+    -- An Electra state.
+    (state : BeaconState preset .pectra)
+    -- The registry and the balances have one entry for each validator.
+    (matched : BalancesMatch state)
+    -- The registry holds fewer than `2^64` validators.
+    (small : state.validators.data.size < 2 ^ 64)
+    -- The queue of pending deposits has room for one more for each validator.
     (room : (state.pendingDeposits (by decide)).data.size + state.validators.data.size ≤
       preset.PENDING_DEPOSITS_LIMIT.toNat) :
+    -- The queueing of the validators not yet active succeeds.
     ∃ after, (preActivationIndices state).foldlM
         (fun state index => queuePreActivation state (by decide) index) state = .ok after ∧
-      BalancesMatch after ∧ after.validators.data.size = state.validators.data.size ∧
+      -- It keeps one balance for each validator.
+      BalancesMatch after ∧
+      -- It keeps the registry size.
+      after.validators.data.size = state.validators.data.size ∧
+      -- It adds at most one pending deposit for each validator.
       (after.pendingDeposits (by decide)).data.size ≤
         (state.pendingDeposits (by decide)).data.size + state.validators.data.size := by
   obtain ⟨count, inside⟩ := preActivationIndices_bounds state small
@@ -584,44 +595,46 @@ private theorem foldl_latestExit_lt (validators : List Validator) {start : Epoch
 
 The registry is within its limit, and the effective balances sum below `2^64`.
 
-The churn quotient is not 0. -/
+The churn quotient and the increment are not 0. -/
 private theorem churns_exists_ok {state : BeaconState preset .pectra}
     (quotient : config.CHURN_LIMIT_QUOTIENT ≠ 0)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64) :
     (∃ churn, getActivationExitChurnLimit config state = .ok churn) ∧
       ∃ churn, getConsolidationChurnLimit config state = .ok churn := by
   obtain ⟨total, totalOk, -⟩ := getTotalActiveBalance_exists_ok_of_lt (by decide) within summed
+  -- Both churns are parts of the whole churn, which computes with these divisors.
+  have wholeOk := getBalanceChurnLimit_ok_iff.mpr
+    ⟨total, totalOk, quotient, roundToIncrement_ok_iff.mpr ⟨increment, rfl⟩⟩
   refine ⟨?_, ?_⟩ <;>
-    simp only [getActivationExitChurnLimit, getConsolidationChurnLimit, getBalanceChurnLimit,
-      totalOk, show ¬Fork.glamsterdam ≤ Fork.pectra from by decide, ↓reduceIte, liftArith,
-      Uint64.divChecked, quotient, Except.mapError, bind, Except.bind, pure, Except.pure] <;>
+    simp only [getActivationExitChurnLimit, getConsolidationChurnLimit, wholeOk,
+      show ¬Fork.glamsterdam ≤ Fork.pectra from by decide, ↓reduceIte, ok_bind] <;>
     exact ⟨_, rfl⟩
 
-/-- The upgrade to Electra succeeds under bounds on the registry, the epoch and the deposit queue.
-
-The end of the exit queue needs no bound: a finite exit epoch is below the far future epoch. -/
-theorem upgradeToElectra_exists_ok {pre : BeaconState preset .dencun}
+/-- The upgrade to Electra succeeds under bounds on the registry, the epoch and the deposits. -/
+theorem upgradeToElectra_exists_ok
+    -- The Deneb state before the upgrade.
+    {pre : BeaconState preset .dencun}
     -- The churn quotient must not be 0, for the churns.
     (quotient : config.CHURN_LIMIT_QUOTIENT ≠ 0)
+    -- Neither must the increment, since the churns are rounded down to it.
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     -- The registry must have one balance for each validator.
-    --
+    (matched : BalancesMatch pre)
     -- The effective balances must sum below `2^64`, for the churns.
-    (matched : BalancesMatch pre) (summed : effectiveBalanceSum pre < 2 ^ 64)
+    (summed : effectiveBalanceSum pre < 2 ^ 64)
     -- The first epoch at which an exit can start, plus one, must be below `2^64`.
     (activationRoom : (getCurrentEpoch pre).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat + 1 <
       2 ^ 64)
-    -- Each validator queues at most two pending deposits.
-    --
-    -- So twice the registry must fit in that queue.
-    --
-    -- That bound is not tight, since a validator queued before activation has no excess left.
+    -- Twice the registry fits in the queue of pending deposits, at most two per validator.
     (queueRoom : 2 * pre.validators.data.size ≤ preset.PENDING_DEPOSITS_LIMIT.toNat) :
+    -- The upgrade succeeds.
     ∃ post, upgradeToElectra config pre = .ok post := by
   -- The upgrade to Electra starts the churns of exits and consolidations.
   --
   -- It also starts the queue of deposits.
   have small : pre.validators.data.size < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt (pre.validators.bound (by decide)) (UInt64.toNat_lt _)
+    Nat.lt_of_le_of_lt (pre.validators.size_le (by decide)) (UInt64.toNat_lt _)
   have epochOne : (getCurrentEpoch pre).toNat + (1 : UInt64).toNat < 2 ^ 64 := by
     change _ + 1 < _
     omega
@@ -639,6 +652,7 @@ theorem upgradeToElectra_exists_ok {pre : BeaconState preset .dencun}
     rw [Uint64.toNat_add_of_lt epochLookahead, Uint64.toNat_add_of_lt epochOne]
     change _ + 1 + _ < _
     omega
+  -- The end of the exit queue needs no bound: a finite exit epoch is below the far future epoch.
   have latest := foldl_latestExit_lt pre.validators.data.toList activationFinite
   rw [Array.foldl_toList] at latest
   unfold upgradeToElectra
@@ -647,15 +661,18 @@ theorem upgradeToElectra_exists_ok {pre : BeaconState preset .dencun}
     (Uint64.addChecked_of_lt (b := 1) (by change _ + 1 < _; omega)))) ?_
   dsimp only
   refine bind_exists_ok_of (P := fun _ => True) ?_ fun _ _ => ?_
-  · refine ((churns_exists_ok (config := config) quotient ?_ ?_).1).imp
+  · refine ((churns_exists_ok (config := config) quotient increment ?_ ?_).1).imp
       fun _ ok => ⟨mapError_ok_iff.mpr ok, trivial⟩
-    · exact pre.validators.bound (by decide)
+    · exact pre.validators.size_le (by decide)
     · exact summed
   refine bind_exists_ok_of (P := fun _ => True) ?_ fun _ _ => ?_
-  · refine ((churns_exists_ok (config := config) quotient ?_ ?_).2).imp
+  · refine ((churns_exists_ok (config := config) quotient increment ?_ ?_).2).imp
       fun _ ok => ⟨mapError_ok_iff.mpr ok, trivial⟩
-    · exact pre.validators.bound (by decide)
+    · exact pre.validators.size_le (by decide)
     · exact summed
+  -- Each validator queues at most two pending deposits, so twice the registry must fit there.
+  --
+  -- That bound is not tight, since a validator queued before activation has no excess left.
   refine bind_exists_ok_of (queuePreActivations_exists_ok _ ?_ ?_ ?_)
     fun middle ⟨matchedMiddle, sized, pending⟩ => ?_
   · exact matched

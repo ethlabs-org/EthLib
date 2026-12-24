@@ -38,7 +38,7 @@ open GasCosts
 
 variable {fork : Fork} {Meter : Type} [GasMeter Meter]
 
-/-- Whether an access to an address is cold, and the frame after the access.
+/-- The kind of an access to an address, and the frame after the access.
 
 From Berlin, the access is cold when the transaction has not yet accessed the address.
 
@@ -46,22 +46,15 @@ A cold access costs more.
 
 It then adds the address to the accessed addresses, so later accesses are warm.
 
-Before Berlin, no access is cold, and the frame stays as it is.
+Before Berlin, every access is warm, and the frame stays as it is.
 
 So before Berlin, the price does not depend on earlier accesses. -/
-def accessAddress (evm : Evm fork Meter) (address : Address) : Bool × Evm fork Meter :=
+def accessAddress (evm : Evm fork Meter) (address : Address) : AccessKind × Evm fork Meter :=
   if fork ≥ .berlin then
     let accessed := evm.substate.accessedAddresses
-    (address ∉ accessed,
+    (AccessKind.of address accessed,
       { evm with substate := { evm.substate with accessedAddresses := accessed.insert address } })
-  else (false, evm)
-
-/-- The code of the account at an address, or empty for an address with no account. -/
-def accountCode (evm : Evm fork Meter) (address : Address) : Except EvmError ByteArray :=
-  -- From Pectra, the code of a delegated account is its delegation indicator, by EIP-7702.
-  --
-  -- The instructions read that indicator as the code.
-  (evm.state.getCode (evm.state.getAccount address).codeHash).mapError .state
+  else (.warm, evm)
 
 /-- BALANCE: replace an address with the balance of its account. -/
 def balanceStep (evm : Evm fork Meter) : Except EvmError (Evm fork Meter) := do
@@ -71,9 +64,9 @@ def balanceStep (evm : Evm fork Meter) : Except EvmError (Evm fork Meter) := do
   -- EIP-2929: an address not in the accessed set is a cold access, and joins the set.
   --
   -- It joins before the charge; a halt discards the set either way.
-  let (cold, evm) := accessAddress evm address
+  let (access, evm) := accessAddress evm address
   -- From Berlin, the price of a cold or warm access; before, a price set by the fork alone.
-  let evm ← chargeGas evm (balanceCost fork cold)
+  let evm ← chargeGas evm (balanceCost fork access)
   -- The read of the account, which the block access list of EIP-7928 records once paid.
   let evm := recordAccountRead evm address
   -- `mu'_s[0] = sigma[mu_s[0] mod 2^160]_b`, or 0 for an address with no account.
@@ -88,13 +81,13 @@ def extcodesizeStep (evm : Evm fork Meter) : Except EvmError (Evm fork Meter) :=
   -- EIP-2929: an address not in the accessed set is a cold access, and joins the set.
   --
   -- It joins before the charge; a halt discards the set either way.
-  let (cold, evm) := accessAddress evm address
+  let (access, evm) := accessAddress evm address
   -- The price of the access, and from Glamsterdam a warm access more for the code, by EIP-8038.
-  let evm ← chargeGas evm (externalBaseCost fork cold)
+  let evm ← chargeGas evm (externalBaseCost fork access)
   -- The read of the account, which the block access list of EIP-7928 records once paid.
   let evm := recordAccountRead evm address
   -- `mu'_s[0] = ||b||`, the size of the code `b` of the account.
-  let code ← accountCode evm address
+  let code ← (evm.state.getAccountCode address).mapError .state
   let evm ← pushWord evm (BitVec.ofNat 256 code.size)
   return advance evm
 
@@ -111,16 +104,16 @@ def extcodecopyStep (evm : Evm fork Meter) : Except EvmError (Evm fork Meter) :=
   -- EIP-2929: an address not in the accessed set is a cold access, and joins the set.
   --
   -- It joins before the charge; a halt discards the set either way.
-  let (cold, evm) := accessAddress evm address
+  let (access, evm) := accessAddress evm address
   -- The price of the access, plus `G_copy` per word copied, plus the growth of memory.
-  let cost := externalBaseCost fork cold + OPCODE_COPY_PER_WORD * wordCount size.toNat
+  let cost := externalBaseCost fork access + OPCODE_COPY_PER_WORD * wordCount size.toNat
   let evm ← chargeGasAndMemory evm cost [(start, size)]
   -- The read of the account, which the block access list of EIP-7928 records once paid.
   let evm := recordAccountRead evm address
   -- `mu'_m[mu_s[1] ... mu_s[1] + mu_s[3] - 1] = b[mu_s[2] ... mu_s[2] + mu_s[3] - 1]`.
   --
   -- A byte of `b` past its end reads as 0.
-  let code ← accountCode evm address
+  let code ← (evm.state.getAccountCode address).mapError .state
   let value := bufferBytes code offset.toNat size.toNat
   return advance { evm with memory := memoryWrite evm.memory start.toNat value }
 
@@ -138,9 +131,9 @@ def extcodehashStep (evm : Evm fork Meter) : Except EvmError (Evm fork Meter) :=
   -- EIP-2929: an address not in the accessed set is a cold access, and joins the set.
   --
   -- It joins before the charge; a halt discards the set either way.
-  let (cold, evm) := accessAddress evm address
+  let (access, evm) := accessAddress evm address
   -- From Berlin, the price of a cold or warm access; before, a price set by the fork alone.
-  let evm ← chargeGas evm (extcodehashCost fork cold)
+  let evm ← chargeGas evm (extcodehashCost fork access)
   -- The read of the account, which the block access list of EIP-7928 records once paid.
   let evm := recordAccountRead evm address
   -- EIP-1052: the Keccak-256 hash of the code of the account.

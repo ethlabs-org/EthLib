@@ -2,7 +2,7 @@ module
 
 public import EthLib.Base.ByHash
 public import EthLib.Base.ByteOrder
-public import EthLib.Base.ChainConfig
+public import EthLib.Base.ChainConfig.Basic
 public import EthLib.Cryptography.Hash.Keccak
 public import EthLib.Engine.Json
 public import EthLib.Engine.TransitionConfiguration
@@ -13,21 +13,21 @@ public import EthLib.Execution.Blocks.Withdrawal
 
 The choice of the head in `engine_forkchoiceUpdated`, versions 1 to 4, without a payload build.
 
-Sources, at commit `1ca0818` of execution-apis:
+Sources, at commit `074c220` of execution-apis:
 
 - versions [1][v1], [2][v2], [3][v3] and [4][v4], and their [OpenRPC description][rpc]
 - the updates of earlier versions by [Cancun][v2-cancun], [Prague][v3-prague] and [Osaka][osaka]
 - the update of version 3 by [Amsterdam][v3-amsterdam]
 
-[v1]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/paris.md#engine_forkchoiceupdatedv1
-[v2]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/shanghai.md#engine_forkchoiceupdatedv2
-[v3]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/cancun.md#engine_forkchoiceupdatedv3
-[v4]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/amsterdam.md#engine_forkchoiceupdatedv4
-[v2-cancun]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/cancun.md#update-the-methods-of-previous-forks
-[v3-prague]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/prague.md#update-the-methods-of-previous-forks
-[osaka]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/osaka.md#update-the-methods-of-previous-forks
-[v3-amsterdam]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/amsterdam.md#update-the-methods-of-previous-forks
-[rpc]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/openrpc/methods/forkchoice.yaml
+[v1]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#engine_forkchoiceupdatedv1
+[v2]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/shanghai.md#engine_forkchoiceupdatedv2
+[v3]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#engine_forkchoiceupdatedv3
+[v4]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#engine_forkchoiceupdatedv4
+[v2-cancun]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#update-the-methods-of-previous-forks
+[v3-prague]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/prague.md#update-the-methods-of-previous-forks
+[osaka]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/osaka.md#update-the-methods-of-previous-forks
+[v3-amsterdam]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#update-the-methods-of-previous-forks
+[rpc]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/openrpc/methods/forkchoice.yaml
 -/
 
 @[expose] public section
@@ -85,7 +85,7 @@ def ancestors (tree : PayloadTree) : Nat → Hash32 → List Hash32
   -- The fuel bounds the walk, so a tree whose parents form a cycle still ends.
   | 0, _ => []
   | fuel + 1, hash =>
-    match tree.lookup hash with
+    match tree[hash]? with
     -- A held block, then the ancestors of its parent.
     | some p => hash :: ancestors tree fuel p.parentHash
     -- The chain stops at the first block that the tree does not hold.
@@ -99,11 +99,12 @@ def chainOf (tree : PayloadTree) (hash : Hash32) : List Hash32 :=
 /-- The first answer of `test` on the chain of a block, from the block down, within `fuel` blocks.
 
 It stops at that answer, so it reads no block below it. -/
-def findOnChain {β : Type} (tree : PayloadTree) (test : Hash32 → KnownPayload → Option β) :
-    Nat → Hash32 → Option β
+def findOnChain {β : Type} (tree : PayloadTree)
+    (test : (block : Hash32) → (payload : KnownPayload) → Option β) :
+    (fuel : Nat) → (hash : Hash32) → Option β
   | 0, _ => none
   | fuel + 1, hash =>
-    match tree.lookup hash with
+    match tree[hash]? with
     | some p =>
       match test hash p with
       | some answer => some answer
@@ -114,20 +115,21 @@ def findOnChain {β : Type} (tree : PayloadTree) (test : Hash32 → KnownPayload
 
 /-- Whether a block is on the chain of another: that block or one of its known ancestors. -/
 def onChainOf (tree : PayloadTree) (top hash : Hash32) : Bool :=
-  (findOnChain tree (fun h _ => if h = hash then some () else none) tree.size top).isSome
+  (findOnChain tree (fun block _payload => if block = hash then some () else none)
+    tree.size top).isSome
 
 /-- The most recent valid block on the chain of a block, if any. -/
-def latestValid (tree : PayloadTree) (hash : Hash32) : Option Hash32 :=
+def latestValidOnChain (tree : PayloadTree) (hash : Hash32) : Option Hash32 :=
   -- Payload validation, step 3: the ancestor that is `VALID`, below ancestors that are `INVALID`.
   --
   -- The chain runs from the block down, so its first valid block is that ancestor.
-  findOnChain tree (fun h p => if p.valid then some h else none) tree.size hash
+  findOnChain tree (fun block payload => if payload.valid then some block else none) tree.size hash
 
 /-- The latest valid hash of an invalid block: the latest valid block of its chain.
 
 It follows step 3 of the [payload validation][validation] of Paris.
 
-[validation]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/paris.md#payload-validation
+[validation]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#payload-validation
 -/
 def latestValidHash (tree : PayloadTree) (hash : Hash32) : Option Hash32 :=
   -- Payload validation, step 3: the latest valid hash is the block hash of that ancestor.
@@ -135,7 +137,7 @@ def latestValidHash (tree : PayloadTree) (hash : Hash32) : Option Hash32 :=
   -- It is `0x00..00` when that ancestor is a PoW block.
   --
   -- It is `null` when no such ancestor is known.
-  (latestValid tree hash).map fun v => if (tree.lookup v).any (·.isPow) then ZERO_HASH else v
+  (latestValidOnChain tree hash).map fun v => if (tree[v]?).any (·.isPow) then ZERO_HASH else v
 
 /-- The totals of the most recent block of proof of work on the chain of a block, if any. -/
 def latestPow (tree : PayloadTree) (hash : Hash32) : Option (Nat × Nat) :=
@@ -144,13 +146,13 @@ def latestPow (tree : PayloadTree) (hash : Hash32) : Option (Nat × Nat) :=
   -- Payload validation, step 2, reads the most recent PoW block among the ancestors of a payload.
   --
   -- Step 3 reads the head when it is a PoW block, so the block itself counts here.
-  findOnChain tree (fun _ p => p.powTotalDifficulty) tree.size hash
+  findOnChain tree (fun _block payload => payload.powTotalDifficulty) tree.size hash
 
 /-- Whether the chain of a block passes the terminal block check.
 
 It reads the [definitions][eip3675] of EIP-3675, for a terminal block of proof of work.
 
-[eip3675]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-3675.md#definitions
+[eip3675]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-3675.md#definitions
 -/
 def chainPassesTerminalCheck (transition : TransitionConfiguration) (tree : PayloadTree)
     (hash : Hash32) : Bool :=
@@ -167,7 +169,7 @@ def chainPassesTerminalCheck (transition : TransitionConfiguration) (tree : Payl
 
 The finalized hash of the request does not count. -/
 def transitionFinalized (tree : PayloadTree) (finalized : Option Hash32) : Bool :=
-  match finalized.bind (tree.lookup ·) with
+  match finalized.bind (tree[·]?) with
   -- EIP-3675: `TRANSITION_BLOCK` is the earliest PoS block of the canonical chain.
   --
   -- A finalized PoS block is that block or a descendant of it, so that block is finalized too.
@@ -183,7 +185,7 @@ def zeroAfterTransition (tree : PayloadTree) (finalized : Option Hash32)
     (state.safeBlockHash == ZERO_HASH || state.finalizedBlockHash == ZERO_HASH)
 
 /-- Whether a block of the forkchoice state is zero or on the chain of the head. -/
-def onChain (tree : PayloadTree) (head hash : Hash32) : Bool :=
+def zeroOrOnChainOf (tree : PayloadTree) (head hash : Hash32) : Bool :=
   -- A zero hash passes here, and the check of zero hashes after the transition runs apart.
   --
   -- Otherwise the block is the head or one of the ancestors of the head that the tree holds.
@@ -199,20 +201,29 @@ def belowFinalized (tree : PayloadTree) (finalized : Option Hash32) (hash : Hash
   -- Step 2 needs a known finalized block.
   | none => false
 
+/-- The answer of a forkchoice update: its payload status, and the head that it applies. -/
+structure ForkchoiceUpdate where
+  /-- The payload status that the update answers. -/
+  payloadStatus : PayloadStatus
+  /-- The head that the state is updated to, or none when the state is not updated. -/
+  head : Option Hash32
+  deriving DecidableEq, Repr
+
 /-- The status of a forkchoice update, and the new head when it changes. -/
 def forkchoiceUpdated (transition : TransitionConfiguration) (tree : PayloadTree)
     (finalized : Option Hash32) (state : ForkchoiceState) :
-    Except EngineError (PayloadStatus × Option Hash32) :=
+    Except EngineError ForkchoiceUpdate :=
   -- The consensus layer names a head, a safe block and a finalized block.
   --
   -- The execution layer knows the blocks of the tree, and the finalized block of an earlier update.
   --
   -- Its configuration of the transition gives the terminal total difficulty.
-  match tree.lookup state.headBlockHash with
+  match tree[state.headBlockHash]? with
   -- Steps 1 and 9: an unknown head is `SYNCING`, with a `null` latest valid hash.
   --
   -- Step 1 lets the client start a sync, which EthLib leaves out.
-  | none => pure (⟨.syncing, none⟩, none)
+  | none =>
+    pure { payloadStatus := { status := .syncing, latestValidHash := none }, head := none }
   | some head =>
     -- Step 3: a PoW head satisfies the terminal block conditions of EIP-3675.
     --
@@ -226,20 +237,28 @@ def forkchoiceUpdated (transition : TransitionConfiguration) (tree : PayloadTree
     --
     -- The check runs first, since a chain that fails it is not `VALID`, as step 2 below needs.
     if !chainPassesTerminalCheck transition tree state.headBlockHash then
-      pure (⟨.invalid, some ZERO_HASH⟩, none)
+      pure
+        { payloadStatus := { status := .invalid, latestValidHash := some ZERO_HASH }
+          head := none }
     -- Step 4: the head must be `VALID`, or the state is not updated.
     --
     -- Step 9: an `INVALID` head has the `validHash` of payload validation, step 3.
     --
     -- The tree holds the result of payload validation, which EthLib does not run.
-    else if !head.valid then pure (⟨.invalid, latestValidHash tree state.headBlockHash⟩, none)
+    else if !head.valid then
+      pure
+        { payloadStatus := { status := .invalid
+                             latestValidHash := latestValidHash tree state.headBlockHash }
+          head := none }
     -- Step 2: a `VALID` ancestor of the known finalized block is `VALID`, with its own hash.
     --
     -- The client may skip the update, and EthLib skips it, so the checks of the state do not run.
     --
     -- No payload build begins, since no head is applied.
     else if belowFinalized tree finalized state.headBlockHash then
-      pure (⟨.valid, some state.headBlockHash⟩, none)
+      pure
+        { payloadStatus := { status := .valid, latestValidHash := some state.headBlockHash }
+          head := none }
     -- `ForkchoiceStateV1`, note: the safe and the finalized hash may be `0x00..00`.
     --
     -- They may be so unless the transition block is finalized.
@@ -250,8 +269,8 @@ def forkchoiceUpdated (transition : TransitionConfiguration) (tree : PayloadTree
     else if zeroAfterTransition tree finalized state then
       throw (.invalidForkchoiceState state.safeBlockHash state.finalizedBlockHash)
     -- Step 5: the safe and the finalized block belong to the chain of the `VALID` head.
-    else if onChain tree state.headBlockHash state.safeBlockHash &&
-        onChain tree state.headBlockHash state.finalizedBlockHash then
+    else if zeroOrOnChainOf tree state.headBlockHash state.safeBlockHash &&
+        zeroOrOnChainOf tree state.headBlockHash state.finalizedBlockHash then
       -- Step 7: the head is `VALID`, and so is a nonzero finalized block, as its ancestor.
       --
       -- So the state is updated to the head.
@@ -265,7 +284,9 @@ def forkchoiceUpdated (transition : TransitionConfiguration) (tree : PayloadTree
       -- Step 6 is left out, since the source lets each client set the deepest reorg it takes.
       --
       -- Past that depth, step 6 returns `-38006`.
-      pure (⟨.valid, some state.headBlockHash⟩, some state.headBlockHash)
+      pure
+        { payloadStatus := { status := .valid, latestValidHash := some state.headBlockHash }
+          head := some state.headBlockHash }
     -- Step 5: otherwise `-38002`, invalid forkchoice state.
     else throw (.invalidForkchoiceState state.safeBlockHash state.finalizedBlockHash)
 
@@ -275,7 +296,7 @@ Its structure is [`ForkchoiceStateV1`][fcs].
 
 Its note allows zero safe and finalized hashes until the transition block is finalized.
 
-[fcs]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/paris.md#forkchoicestatev1
+[fcs]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#forkchoicestatev1
 -/
 def forkchoiceStateOfJson (j : Json) : Decode ForkchoiceState := do
   -- Version 3, step 1: the state matches `ForkchoiceStateV1`, or `-32602`.
@@ -289,9 +310,9 @@ def forkchoiceStateOfJson (j : Json) : Decode ForkchoiceState := do
   let get := field "forkchoiceState" fs
   -- `ForkchoiceStateV1`: each of the three hashes is `DATA` of 32 bytes.
   return {
-    headBlockHash := ← fixed "headBlockHash" 32 (← get "headBlockHash")
-    safeBlockHash := ← fixed "safeBlockHash" 32 (← get "safeBlockHash")
-    finalizedBlockHash := ← fixed "finalizedBlockHash" 32 (← get "finalizedBlockHash") }
+    headBlockHash := ← fixedBytes "headBlockHash" 32 (← get "headBlockHash")
+    safeBlockHash := ← fixedBytes "safeBlockHash" 32 (← get "safeBlockHash")
+    finalizedBlockHash := ← fixedBytes "finalizedBlockHash" 32 (← get "finalizedBlockHash") }
 
 /-- The forkchoice state as JSON, with its three hashes. -/
 def forkchoiceStateJson (state : ForkchoiceState) : Json :=
@@ -302,25 +323,25 @@ def forkchoiceStateJson (state : ForkchoiceState) : Json :=
 
 /-- The fields of [version 1][a1] of the payload attributes.
 
-[a1]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/paris.md#payloadattributesv1
+[a1]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#payloadattributesv1
 -/
 def attributesFieldsV1 : List String := ["timestamp", "prevRandao", "suggestedFeeRecipient"]
 
 /-- The fields of [version 2][a2]: those of version 1, and the withdrawals.
 
-[a2]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/shanghai.md#payloadattributesv2
+[a2]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/shanghai.md#payloadattributesv2
 -/
 def attributesFieldsV2 : List String := attributesFieldsV1 ++ ["withdrawals"]
 
 /-- The fields of [version 3][a3]: those of version 2, and the root of the parent beacon block.
 
-[a3]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/cancun.md#payloadattributesv3
+[a3]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#payloadattributesv3
 -/
 def attributesFieldsV3 : List String := attributesFieldsV2 ++ ["parentBeaconBlockRoot"]
 
 /-- The fields of [version 4][a4]: those of version 3, the slot number and the target gas limit.
 
-[a4]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/amsterdam.md#payloadattributesv4
+[a4]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#payloadattributesv4
 -/
 def attributesFieldsV4 : List String := attributesFieldsV3 ++ ["slotNumber", "targetGasLimit"]
 
@@ -336,7 +357,7 @@ def attributesFields : Nat → List String
 /-- The fork whose payload attributes have the fields of a version of their structure.
 
 Version 0 reads as 1, and a version above 4 reads as 4. -/
-def attributesFork : Nat → Fork
+def attributesForkOfVersion : Nat → Fork
   -- Version 1 is that of Paris, 2 of Shapella, 3 of Dencun and 4 of Glamsterdam.
   | 0 | 1 => .paris
   | 2 => .shapella
@@ -354,7 +375,7 @@ def optionalField {α : Type} (fs : List (String × Json)) (name : String)
 
 The attributes are those of the fork of that version. -/
 def payloadAttributesOfJson (version : Nat) (j : Json) :
-    Decode (PayloadAttributes (attributesFork version)) := do
+    Decode (PayloadAttributes (attributesForkOfVersion version)) := do
   -- A field whose value is `null` counts as absent.
   let fs ← fields "payloadAttributes" j
   -- The attributes match the structure of the version: each of its fields, and no other.
@@ -365,18 +386,19 @@ def payloadAttributesOfJson (version : Nat) (j : Json) :
     -- `PayloadAttributesV1`: `timestamp` is a `QUANTITY` of 64 bits.
     timestamp := ← uint64 "timestamp" (← get "timestamp")
     -- `PayloadAttributesV1`: `prevRandao` is `DATA` of 32 bytes.
-    prevRandao := ← fixed "prevRandao" 32 (← get "prevRandao")
+    prevRandao := ← fixedBytes "prevRandao" 32 (← get "prevRandao")
     -- `PayloadAttributesV1`: `suggestedFeeRecipient` is `DATA` of 20 bytes.
     suggestedFeeRecipient := ← address "suggestedFeeRecipient" (← get "suggestedFeeRecipient")
     -- `PayloadAttributesV2` adds `withdrawals`, an array of `WithdrawalV1`.
-    withdrawals := ← since "withdrawals"
+    withdrawals := ← sinceOfOption "withdrawals"
       (← optionalField fs "withdrawals" (array "withdrawals" withdrawal))
     -- `PayloadAttributesV3` adds `parentBeaconBlockRoot`, `DATA` of 32 bytes.
-    parentBeaconBlockRoot := ← since "parentBeaconBlockRoot"
-      (← optionalField fs "parentBeaconBlockRoot" (fixed "parentBeaconBlockRoot" 32))
+    parentBeaconBlockRoot := ← sinceOfOption "parentBeaconBlockRoot"
+      (← optionalField fs "parentBeaconBlockRoot" (fixedBytes "parentBeaconBlockRoot" 32))
     -- `PayloadAttributesV4` adds `slotNumber` and `targetGasLimit`, each a `QUANTITY` of 64 bits.
-    slotNumber := ← since "slotNumber" (← optionalField fs "slotNumber" (uint64 "slotNumber"))
-    targetGasLimit := ← since "targetGasLimit"
+    slotNumber := ← sinceOfOption "slotNumber"
+        (← optionalField fs "slotNumber" (uint64 "slotNumber"))
+    targetGasLimit := ← sinceOfOption "targetGasLimit"
       (← optionalField fs "targetGasLimit" (uint64 "targetGasLimit")) }
 
 /-- Payload attributes as JSON, with the fields of their fork's structure, versions 1 to 4. -/
@@ -412,7 +434,8 @@ def payloadAttributesOfVersion (version : Nat) (j : Json) :
     Except EngineError (Σ fork, PayloadAttributes fork) :=
   -- Version 3, step 2.1, and version 4, step 1.1: the attributes match the structure.
   match (attributesVersions version).findSome?
-      (fun v => (payloadAttributesOfJson v j).toOption.map fun a => ⟨attributesFork v, a⟩) with
+      (fun v => (payloadAttributesOfJson v j).toOption.map fun a =>
+          ⟨attributesForkOfVersion v, a⟩) with
   | some attributes => .ok attributes
   -- Otherwise `-38003`, and a field of the right name with a value of the wrong form fails too.
   --
@@ -431,13 +454,17 @@ def custodyColumnsOfJson : Json → Decode (Option (Vector UInt8 16))
   -- Version 4, parameter 3: `null` when the consensus layer gives no custody set.
   | .null => pure none
   -- Version 4, step 3.1: a value other than `null` is `DATA` of 16 bytes, or `-32602`.
-  | j => some <$> fixed "custodyColumns" 16 j
+  | j => some <$> fixedBytes "custodyColumns" 16 j
 
-/-- The parameters of a version of the method.
+/-- The parameters of a version of the method, with the custody columns from version 4.
 
-The result is the state, and the attributes when they are an object. -/
-def forkchoiceUpdatedParams (version : Nat) (params : Json) :
-    Decode (ForkchoiceState × Option Json) := do
+The result is the state, the attributes when they are an object, and the custody columns.
+
+Before version 4 any third value, even `null`, is `-32602`.
+
+From version 4 a `null` or absent third value gives no columns. -/
+def forkchoiceUpdatedParamsWithCustody (version : Nat) (params : Json) :
+    Decode (ForkchoiceState × Option Json × Option (Vector UInt8 16)) := do
   let params ← paramsArray params
   -- The forkchoice state and the payload attributes, then from version 4 the custody columns.
   let (state, attributes, custody) ← match params, decide (4 ≤ version) with
@@ -461,11 +488,31 @@ def forkchoiceUpdatedParams (version : Nat) (params : Json) :
     | .null => pure none
     | .obj kvs => pure (some (Json.obj kvs))
     | _ => invalid "payloadAttributes: not an object"
+  -- Version 4, parameter 3: the custody columns, which must decode.
+  let custody ← custodyColumnsOfJson custody
+  return (state, attributes, custody)
+
+/-- The parameters of a version of the method.
+
+The result is the state, and the attributes when they are an object.
+
+From version 4 the custody columns must decode, but the forkchoice update does not read them. -/
+def forkchoiceUpdatedParams (version : Nat) (params : Json) :
+    Decode (ForkchoiceState × Option Json) := do
   -- Version 4, step 3.4: the custody set updates apart from the forkchoice update.
   --
-  -- It changes the blob pool only, so columns that decode never change the answer.
-  let _ ← custodyColumnsOfJson custody
+  -- So the update reads the state and the attributes, and columns that decode never change it.
+  let (state, attributes, _) ← forkchoiceUpdatedParamsWithCustody version params
   return (state, attributes)
+
+/-- The custody columns that a request gives, when its parameters decode, and none otherwise.
+
+From version 4 they are its third parameter, and `null` gives none. -/
+def forkchoiceUpdatedCustody (version : Nat) (params : Json) : Option (Vector UInt8 16) :=
+  match forkchoiceUpdatedParamsWithCustody version params with
+  | .ok (_, _, custody) => custody
+  -- Parameters that do not decode are `-32602`, and the request gives no columns.
+  | .error _ => none
 
 /-- The parameters of a version of the method as JSON.
 
@@ -573,20 +620,28 @@ def checkAttributes (config : ChainConfig) (version : Nat) (head : KnownPayload)
   unless head.timestamp < timestamp.toNat do throw .invalidPayloadAttributes
   return ⟨fork, atFork⟩
 
+/-- The answer of a call: its payload status, its head, and the attributes of its build. -/
+structure ForkchoiceUpdatedAnswer where
+  /-- The payload status that the call answers. -/
+  payloadStatus : PayloadStatus
+  /-- The head that the state is updated to, or none when the state is not updated. -/
+  head : Option Hash32
+  /-- The payload attributes of the build that the call begins, as those of their fork, if any. -/
+  payloadAttributes : Option (Σ fork, PayloadAttributes fork)
+
 /-- A version of the method: its status, the new head, and the payload attributes of a build.
 
 Version 0 reads as 1, and a version above 4 reads as 4. -/
 def forkchoiceUpdatedCall (config : ChainConfig) (transition : TransitionConfiguration)
     (version : Nat) (tree : PayloadTree) (finalized : Option Hash32) (params : Json) :
-    Except EngineError
-      (PayloadStatus × Option Hash32 × Option (Σ fork, PayloadAttributes fork)) := do
+    Except EngineError ForkchoiceUpdatedAnswer := do
   -- The versions of the method are 1 to 4; the C export passes no other.
   --
   -- The configuration of the transition gives the terminal total difficulty.
   let (state, attributes) ← forkchoiceUpdatedParams version params
   -- Steps 1 to 5 and 7: the status, and the head when the state is updated to it.
-  let (status, head) ← forkchoiceUpdated transition tree finalized state
-  match attributes, head with
+  let update ← forkchoiceUpdated transition tree finalized state
+  match attributes, update.head with
   -- Step 8: the attributes count once the state is applied with a `VALID` head.
   | some j, some h =>
     -- The attributes fit a structure of the version, then pass the checks against the head.
@@ -596,13 +651,21 @@ def forkchoiceUpdatedCall (config : ChainConfig) (transition : TransitionConfigu
     -- EthLib holds no state, so the error carries no head.
     let decoded ← payloadAttributesOfVersion version j
     -- The update applies only a head that the tree holds, so this branch never runs.
-    let some known := tree.lookup h | return (status, head, none)
+    let some known := tree[h]? |
+      return { payloadStatus := update.payloadStatus
+               head := update.head
+               payloadAttributes := none }
     -- Step 8.2: attributes that pass every check begin a build on the head.
     --
     -- EthLib returns them, as those of the fork of their timestamp, and the response gives the ID.
-    return (status, head, some (← checkAttributes config version known decoded))
+    return { payloadStatus := update.payloadStatus
+             head := update.head
+             payloadAttributes := some (← checkAttributes config version known decoded) }
   -- Without attributes or an applied head, no build begins, so the attributes change nothing.
-  | _, _ => return (status, head, none)
+  | _, _ =>
+    return { payloadStatus := update.payloadStatus
+             head := update.head
+             payloadAttributes := none }
 
 /-- The bytes that the ID of a build hashes: the head, then the attributes of their fork.
 
@@ -632,7 +695,7 @@ def payloadIdInput (head : Hash32) (attributes : PayloadAttributes fork) : ByteA
 
 Step 5 of the [payload building][build] of Paris gives each new build its own ID.
 
-[build]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/paris.md#payload-building
+[build]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#payload-building
 -/
 def payloadId (head : Hash32) (attributes : PayloadAttributes fork) : PayloadId :=
   -- Payload building, step 5: each new build has its own ID.
@@ -654,25 +717,34 @@ def payloadId (head : Hash32) (attributes : PayloadAttributes fork) : PayloadId 
 
 /-! ## The response -/
 
+/-- The response of a call that is not an error: its payload status, and the ID of its build. -/
+structure ForkchoiceUpdatedResponse where
+  /-- The payload status that the call answers. -/
+  payloadStatus : PayloadStatus
+  /-- The ID of the build that the call begins, or none when it begins none. -/
+  payloadId : Option PayloadId
+  deriving DecidableEq, Repr
+
 /-- The response of a call, from its result: the status, and the ID of the build that it begins.
 
 These are the answers of step 9 of [`engine_forkchoiceUpdatedV1`][fcu] that are not errors.
 
-[fcu]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/paris.md#engine_forkchoiceupdatedv1 -/
-def forkchoiceUpdatedResponse
-    (result : PayloadStatus × Option Hash32 × Option (Σ fork, PayloadAttributes fork)) :
-    PayloadStatus × Option PayloadId :=
+[fcu]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#engine_forkchoiceupdatedv1 -/
+def forkchoiceUpdatedResponse (result : ForkchoiceUpdatedAnswer) : ForkchoiceUpdatedResponse :=
   -- Step 9: the payload ID names the build once it has begun, and is `null` otherwise.
   --
   -- The ID is that of the applied head and the attributes, when the call returns attributes.
-  (result.1, result.2.1.bind fun head => result.2.2.map fun a => payloadId head a.2)
+  { payloadStatus := result.payloadStatus
+    payloadId :=
+      result.head.bind fun head =>
+        result.payloadAttributes.map fun attributes => payloadId head attributes.2 }
 
 /-- Whether a status is one that a forkchoice update answers: valid, invalid or syncing.
 
 `RestrictedPayloadStatusV1` of [`payload.yaml`][schema] and [step 9][fcu] allow only these.
 
-[schema]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/openrpc/schemas/payload.yaml
-[fcu]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/paris.md#engine_forkchoiceupdatedv1 -/
+[schema]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/openrpc/schemas/payload.yaml
+[fcu]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#engine_forkchoiceupdatedv1 -/
 def Status.restricted : Status → Bool
   -- Response: the status is restricted to `VALID`, `INVALID` and `SYNCING`.
   | .valid | .invalid | .syncing => true
@@ -701,7 +773,7 @@ def forkchoiceUpdatedResponseOfJson (j : Json) :
   -- Response: the status is one of the three that the method answers.
   unless status.status.restricted do invalid "payloadStatus: not a status of the method"
   -- Response: `payloadId` is `DATA` of 8 bytes or `null`, and EthLib reads a missing one as `null`.
-  let id ← Json.lift ((fs.lookup "payloadId").mapM (fixed "payloadId" 8))
+  let id ← Json.lift ((fs.lookup "payloadId").mapM (fixedBytes "payloadId" 8))
   return (status, validationError, id)
 
 end EthLib.Engine

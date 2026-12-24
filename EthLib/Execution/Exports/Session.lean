@@ -48,7 +48,7 @@ def routeOf (args : List (ByteArray × Nat) × List (ByteArray × Nat) × Nat) :
     Result (Option (ByteArray × Nat × Nat)) := do
   let (ours, theirs, id) := args
   -- An eth or snap capability takes the IDs its version needs, and any other capability takes none.
-  let offsets := negotiate capabilityLength (capabilitiesOf ours) (capabilitiesOf theirs)
+  let offsets := sharedMessageOffsets capabilityLength (capabilitiesOf ours) (capabilitiesOf theirs)
   return (route capabilityLength offsets id).map fun (capability, relativeId) =>
     (capability.name, capability.version, relativeId)
 
@@ -75,11 +75,12 @@ def disconnectOf : List Action → Option Nat
 /-- One frame's outcome: the phase after it, what it carries, and what to send back.
 
 A message of the "p2p" capability gives its ID and its RLP data, with an empty capability. -/
-def outcomeOf (phase : Phase) (event : Option Event) (actions : List Action) :
+def outcomeOf (step : SessionStep) :
     Result (String × String × ByteArray × Nat × Nat × ByteArray × Bool × Option Nat) := do
-  let pong := actions.contains .sendPong
-  let disconnect := disconnectOf actions
-  match event with
+  let phase := step.phase
+  let pong := step.actions.contains .sendPong
+  let disconnect := disconnectOf step.actions
+  match step.event with
   | some (.p2p message) =>
     let data ← toResult none ((Serialization.Rlp.encode message.toItem).mapError fun _ =>
       UnreadArgument.mk "message does not encode")
@@ -105,10 +106,9 @@ def sessionOf (args : ByteArray × ByteArray × List ByteArray) :
   let mut phase := Phase.awaitHello remote
   let mut outcomes := #[]
   for (frame, index) in frames.zipIdx do
-    let (next, event, actions) ←
-      toResult s!"frame {index}" (receive capabilityLength ours phase frame)
-    phase := next
-    outcomes := outcomes.push (← outcomeOf next event actions)
+    let step ← toResult s!"frame {index}" (receiveFrame capabilityLength ours phase frame)
+    phase := step.phase
+    outcomes := outcomes.push (← outcomeOf step)
   return outcomes.toList
 
 /-- The outcomes of the frames a session receives in turn, from before the peer's Hello.
@@ -152,10 +152,10 @@ Each event says whether this node sends it, then gives its message ID and its RL
 Each outcome is the verdict on the message and the number of pending requests after it. -/
 def ethSessionOf (args : Nat × ByteArray × Nat × Nat × List (Bool × Nat × ByteArray)) :
     Result (List (String × Nat)) := do
-  let (version, schedule, number, timestamp, events) := args
+  let (version, forkSchedule, number, timestamp, events) := args
   let some v := EthVersion.ofNumber? version
     | rejectArgument none s!"eth/{version} is not a version that EthLib specifies"
-  let s ← Networking.Devp2p.Exports.readSchedule schedule
+  let s ← Networking.Devp2p.Exports.readForkSchedule forkSchedule
   let mut session := EthSession.init v
   let mut outcomes := #[]
   -- The eth session takes its messages as events, each sent or received, in order.
@@ -165,20 +165,20 @@ def ethSessionOf (args : Nat × ByteArray × Nat × Nat × List (Bool × Nat × 
       match sendEth session m with
       | some next =>
         session := next
-        outcomes := outcomes.push ("sent", session.pending.length)
-      | none => outcomes := outcomes.push ("refused", session.pending.length)
+        outcomes := outcomes.push ("sent", session.pendingRequests.length)
+      | none => outcomes := outcomes.push ("refused", session.pendingRequests.length)
     else
       let (next, verdict) ← toResult s!"event {index}" (receiveEth s number timestamp session m)
       session := next
       let name := match verdict with
         | .accept => "accept"
         | .discard => "discard"
-      outcomes := outcomes.push (name, session.pending.length)
+      outcomes := outcomes.push (name, session.pendingRequests.length)
   return outcomes.toList
 
 /-- The outcomes of the eth messages that a session sends and receives in turn.
 
-The session runs on an eth version, for a node with a schedule and a head block.
+The session runs on an eth version, for a node with a fork schedule and a head block.
 
 Each event says whether this node sends it, then gives its message ID and its RLP data.
 

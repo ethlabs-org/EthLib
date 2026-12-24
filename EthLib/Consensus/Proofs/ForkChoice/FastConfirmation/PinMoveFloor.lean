@@ -41,7 +41,7 @@ theorem block_floor_of_later {fork : Fork} (pq : .pq ≤ fork)
       (Nat.le_trans (by decide) pq) engine s block = .ok (t, events))
     {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
     (later : getCurrentEpoch s < val.withdrawableEpoch)
-    (L : Nat) (limit : L ≤ (withdrawalMaxEffectiveBalance preset fork val).toNat)
+    (L : Nat) (limit : L ≤ (maxEffectiveBalanceAtFork preset fork val).toNat)
     -- An exit that the block assigns comes after the epoch.
     (fresh : ∀ w, t.validators.data[v.toNat]? = some w → val.exitEpoch = FAR_FUTURE_EPOCH →
       w.exitEpoch ≠ FAR_FUTURE_EPOCH → getCurrentEpoch s < w.exitEpoch) :
@@ -106,8 +106,8 @@ theorem block_floor_of_later {fork : Fork} (pq : .pq ≤ fork)
   obtain ⟨w, foundT, same⟩ := BlockLedger.processOperations_maxEffectiveBalance gloas operatedOk
     (show run.result.validators.data[v.toNat]? = some wp by rw [inputValidators]; exact foundP)
   have capT : capAt ⟨fork, last⟩ v.toNat =
-      (withdrawalMaxEffectiveBalance preset fork wp).toNat := by
-    simp [capAt, foundT, withdrawalMaxEffectiveBalance, izar, same]
+      (maxEffectiveBalanceAtFork preset fork wp).toNat := by
+    simp [capAt, foundT, maxEffectiveBalanceAtFork, izar, same]
   have sizeP := (effectiveKept_parentPayload paid).2
   have slotP := (frame_processParentExecutionPayload paid).slot
   have headedWithin : run.headed.RegistryWithinLimit := by
@@ -125,7 +125,7 @@ theorem block_floor_of_later {fork : Fork} (pq : .pq ≤ fork)
       actualBalanceAt ⟨fork, run.headed⟩ v.toNat = actualBalanceAt ⟨fork, run.parented⟩ v.toNat :=
     (congrArg (fun st => actualBalanceAt ⟨fork, st⟩ v.toNat) headedEq).trans rfl
   have executionFloor := processBlockExecution_floor headedWithin (run.executedOk bellatrix)
-    headedFound headedLater (withdrawalMaxEffectiveBalance preset fork wp).toNat (.inr le_rfl)
+    headedFound headedLater (maxEffectiveBalanceAtFork preset fork wp).toNat (.inr le_rfl)
   -- The replay of the block runs the same steps and records their passes.
   unfold gloasBlockBalanceReplay at replayed
   simp only [bind_ok_iff, notHeze, notBefore, ↓reduceDIte] at replayed
@@ -184,7 +184,7 @@ theorem block_floor_of_later {fork : Fork} (pq : .pq ≤ fork)
     simp only [actualBalanceAt, this]
   rw [headedBalance] at executionFloor
   have minLe := Nat.min_le_left (queuePaidOf run.headed v)
-    ((withdrawalMaxEffectiveBalance preset fork wp).toNat - preset.MIN_ACTIVATION_BALANCE.toNat)
+    ((maxEffectiveBalanceAtFork preset fork wp).toNat - preset.MIN_ACTIVATION_BALANCE.toNat)
   omega
 
 end EthLib.Consensus.StakeFall

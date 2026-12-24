@@ -16,9 +16,9 @@ Each word of the key schedule is a key word or follows the recurrence of FIPS 19
 
 That recurrence needs a key of at least one word.
 
-AES-128 and AES-256 equal a model of FIPS 197, for every key and every block.
+AES-128 and AES-256 and their inverses equal a model of FIPS 197, for every key and every block.
 
-The model has its own multiplication in GF(2^8), its own S-box and its own key schedule.
+The model has its own multiplication in GF(2^8), its own S-boxes and its own key schedule.
 
 EthLib has no AES-192, so no theorem here covers it.
 -/
@@ -116,7 +116,8 @@ theorem xtimes_xor (a b : UInt8) : xtimes (a ^^^ b) = xtimes a ^^^ xtimes b := b
   unfold xtimes
   rw [xor_and, xor_shiftLeft]
   rcases top a with ha | ha <;> rcases top b with hb | hb <;>
-    simp [ha, hb] <;> ac_nf <;> simp only [← UInt8.xor_assoc, UInt8.xor_self, UInt8.zero_xor]
+    simp [ha, hb] <;> ac_nf
+  simp only [← UInt8.xor_assoc, UInt8.xor_self, UInt8.zero_xor]
 
 theorem mulAux_xor (n : Nat) (b c c' : UInt8) :
     mulAux n b (c ^^^ c') = mulAux n b c ^^^ mulAux n b c' := by
@@ -133,7 +134,8 @@ theorem mulAux_xor (n : Nat) (b c c' : UInt8) :
   | succ n ih =>
     simp only [mulAux, xor_and, xor_shiftRight, ih]
     rcases low c with hc | hc <;> rcases low c' with hc' | hc' <;>
-      simp [hc, hc'] <;> ac_nf <;> simp only [← UInt8.xor_assoc, UInt8.xor_self, UInt8.zero_xor]
+      simp [hc, hc'] <;> ac_nf
+    simp only [← UInt8.xor_assoc, UInt8.xor_self, UInt8.zero_xor]
 
 /-- Multiplication by a fixed byte is additive in the other factor. -/
 theorem mul_xor (a c c' : UInt8) : mul a (c ^^^ c') = mul a c ^^^ mul a c' :=
@@ -167,7 +169,7 @@ theorem mulWord_xor (a u v : Word) :
       List.getElem_cons_succ]
     ac_rfl
 
-/-- The eight one-bit bytes. -/
+/-- The eight one-bit bytes, a proof helper with no external source. -/
 def bits : List UInt8 := [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80]
 
 /-- A byte is the sum of its bits. -/
@@ -340,81 +342,82 @@ theorem ciphInv_ciph (k : KeySize) (key : Key k) (x : Block) : ciphInv k key (ci
 
 The code builds the key schedule in an array and reads it back with a default for a missing word.
 
-The two theorems below state Algorithm 2 on the schedule itself, so the default plays no part. -/
+The two theorems below state Algorithm 2 on the array itself, so the default plays no part. -/
 
 /-- The array of the key expansion after the first `m` passes of its second loop. -/
-private def schedule (Nk : Nat) (key : Vector UInt8 (4 * Nk)) (m : Nat) : Array Word :=
+private def keySchedule (Nk : Nat) (key : Vector UInt8 (4 * Nk)) (m : Nat) : Array Word :=
   (List.range' Nk m).foldl
     (fun w i => w.push (nextWord Nk i (w.getD (i - 1) default) (w.getD (i - Nk) default)))
     (Array.ofFn fun i : Fin Nk => Vector.ofFn fun j : Fin 4 => key[4 * i.val + j.val]'(by omega))
 
-private theorem keyExpansion_eq_schedule (Nk Nr : Nat) (key : Vector UInt8 (4 * Nk)) :
+private theorem keyExpansion_eq_keySchedule (Nk Nr : Nat) (key : Vector UInt8 (4 * Nk)) :
     keyExpansion Nk Nr key =
-      Vector.ofFn fun i => (schedule Nk key (4 * (Nr + 1) - Nk)).getD i.val default :=
+      Vector.ofFn fun i => (keySchedule Nk key (4 * (Nr + 1) - Nk)).getD i.val default :=
   rfl
 
-private theorem schedule_succ (Nk : Nat) (key : Vector UInt8 (4 * Nk)) (m : Nat) :
-    schedule Nk key (m + 1) =
-      (schedule Nk key m).push (nextWord Nk (Nk + m)
-        ((schedule Nk key m).getD (Nk + m - 1) default) ((schedule Nk key m).getD m default)) := by
-  simp only [schedule, List.range'_concat, List.foldl_append, List.foldl_cons, List.foldl_nil,
+private theorem keySchedule_succ (Nk : Nat) (key : Vector UInt8 (4 * Nk)) (m : Nat) :
+    keySchedule Nk key (m + 1) =
+      (keySchedule Nk key m).push (nextWord Nk (Nk + m)
+        ((keySchedule Nk key m).getD (Nk + m - 1) default)
+        ((keySchedule Nk key m).getD m default)) := by
+  simp only [keySchedule, List.range'_concat, List.foldl_append, List.foldl_cons, List.foldl_nil,
     Nat.one_mul, Nat.add_sub_cancel_left]
 
-private theorem size_schedule (Nk : Nat) (key : Vector UInt8 (4 * Nk)) (m : Nat) :
-    (schedule Nk key m).size = Nk + m := by
+private theorem size_keySchedule (Nk : Nat) (key : Vector UInt8 (4 * Nk)) (m : Nat) :
+    (keySchedule Nk key m).size = Nk + m := by
   induction m with
-  | zero => simp [schedule]
-  | succ m ih => rw [schedule_succ, Array.size_push, ih, Nat.add_assoc]
+  | zero => simp [keySchedule]
+  | succ m ih => rw [keySchedule_succ, Array.size_push, ih, Nat.add_assoc]
 
 -- Later passes only push, so they keep every word already in the array.
-private theorem getElem?_schedule_add (Nk : Nat) (key : Vector UInt8 (4 * Nk)) (m k i : Nat)
-    (hi : i < Nk + m) : (schedule Nk key (m + k))[i]? = (schedule Nk key m)[i]? := by
+private theorem getElem?_keySchedule_add (Nk : Nat) (key : Vector UInt8 (4 * Nk)) (m k i : Nat)
+    (hi : i < Nk + m) : (keySchedule Nk key (m + k))[i]? = (keySchedule Nk key m)[i]? := by
   induction k with
   | zero => rfl
   | succ k ih =>
-    rw [← Nat.add_assoc, schedule_succ, Array.getElem?_push, size_schedule,
+    rw [← Nat.add_assoc, keySchedule_succ, Array.getElem?_push, size_keySchedule,
       ite_eq_right_iff.mpr (fun h => by omega), ih]
 
-private theorem getElem?_schedule_of_lt (Nk : Nat) (key : Vector UInt8 (4 * Nk)) (m i : Nat)
+private theorem getElem?_keySchedule_of_lt (Nk : Nat) (key : Vector UInt8 (4 * Nk)) (m i : Nat)
     (hi : i < Nk) :
-    (schedule Nk key m)[i]? =
+    (keySchedule Nk key m)[i]? =
       some (Vector.ofFn fun j : Fin 4 => key[4 * i + j.val]'(by omega)) := by
-  rw [show m = 0 + m by omega, getElem?_schedule_add Nk key 0 m i (by omega)]
-  simp [schedule, hi]
+  rw [show m = 0 + m by omega, getElem?_keySchedule_add Nk key 0 m i (by omega)]
+  simp [keySchedule, hi]
 
-private theorem getElem?_schedule_of_le (Nk : Nat) (key : Vector UInt8 (4 * Nk)) (hNk : 0 < Nk)
+private theorem getElem?_keySchedule_of_le (Nk : Nat) (key : Vector UInt8 (4 * Nk)) (hNk : 0 < Nk)
     (m i : Nat) (hk : Nk ≤ i) (hi : i < Nk + m) :
-    (schedule Nk key m)[i]? = some (nextWord Nk i ((schedule Nk key m)[i - 1]?.getD default)
-      ((schedule Nk key m)[i - Nk]?.getD default)) := by
+    (keySchedule Nk key m)[i]? = some (nextWord Nk i ((keySchedule Nk key m)[i - 1]?.getD default)
+      ((keySchedule Nk key m)[i - Nk]?.getD default)) := by
   obtain ⟨n, rfl⟩ : ∃ n, i = Nk + n := ⟨i - Nk, by omega⟩
   obtain ⟨k, rfl⟩ : ∃ k, m = n + 1 + k := ⟨m - (n + 1), by omega⟩
-  rw [getElem?_schedule_add Nk key (n + 1) k _ (by omega),
-    getElem?_schedule_add Nk key (n + 1) k _ (by omega),
-    getElem?_schedule_add Nk key (n + 1) k _ (by omega), schedule_succ]
-  simp only [Array.getElem?_push, size_schedule, Array.getD_eq_getD_getElem?,
+  rw [getElem?_keySchedule_add Nk key (n + 1) k _ (by omega),
+    getElem?_keySchedule_add Nk key (n + 1) k _ (by omega),
+    getElem?_keySchedule_add Nk key (n + 1) k _ (by omega), keySchedule_succ]
+  simp only [Array.getElem?_push, size_keySchedule, Array.getD_eq_getD_getElem?,
     show Nk + n - 1 ≠ Nk + n by omega, show n ≠ Nk + n by omega,
     Nat.add_sub_cancel_left, ↓reduceIte]
 
-/-- Word `i < Nk` of the schedule is word `i` of the key, as lines 2 to 6 of Algorithm 2 state.
+/-- Word `i < Nk` of the key schedule is word `i` of the key, as lines 2 to 6 of Algorithm 2 state.
 
 Algorithm 2 is in FIPS 197 §5.2, and word `i` of the key is its bytes `4i` to `4i + 3`. -/
 theorem getElem_keyExpansion_of_lt (Nk Nr : Nat) (key : Vector UInt8 (4 * Nk)) (i : Nat)
     (hi : i < 4 * (Nr + 1)) (hk : i < Nk) :
     (keyExpansion Nk Nr key)[i] = Vector.ofFn fun j : Fin 4 => key[4 * i + j.val]'(by omega) := by
-  rw [keyExpansion_eq_schedule, Vector.getElem_ofFn, Array.getD_eq_getD_getElem?,
-    getElem?_schedule_of_lt Nk key _ i hk, Option.getD_some]
+  rw [keyExpansion_eq_keySchedule, Vector.getElem_ofFn, Array.getD_eq_getD_getElem?,
+    getElem?_keySchedule_of_lt Nk key _ i hk, Option.getD_some]
 
 /-- Each word `i >= Nk` comes from words `i - 1` and `i - Nk`, by lines 8 to 14 of Algorithm 2.
 
-Both are words of the schedule itself, so neither read of the code returns the default.
+Both are words of the key schedule itself, so neither read of the code returns the default.
 
 A key of no words has no word `i - Nk` below `i`, so the key needs at least one word. -/
 theorem getElem_keyExpansion_of_le (Nk Nr : Nat) (key : Vector UInt8 (4 * Nk)) (hNk : 0 < Nk)
     (i : Nat) (hi : i < 4 * (Nr + 1)) (hk : Nk ≤ i) :
     (keyExpansion Nk Nr key)[i] =
       nextWord Nk i (keyExpansion Nk Nr key)[i - 1] (keyExpansion Nk Nr key)[i - Nk] := by
-  simp only [keyExpansion_eq_schedule, Vector.getElem_ofFn, Array.getD_eq_getD_getElem?]
-  rw [getElem?_schedule_of_le Nk key hNk _ i hk (by omega), Option.getD_some]
+  simp only [keyExpansion_eq_keySchedule, Vector.getElem_ofFn, Array.getD_eq_getD_getElem?]
+  rw [getElem?_keySchedule_of_le Nk key hNk _ i hk (by omega), Option.getD_some]
 
 /-! ## The model
 
@@ -422,7 +425,7 @@ The model follows FIPS 197 over the state `s[r, c]` of §3.4, kept as a function
 
 It multiplies bytes as polynomials reduced modulo `m(x)` (§4.2), with no XTIMES.
 
-Its S-box is the inverse `b^254` of (4.11), then the affine transformation (5.3), with no table.
+Its S-boxes come from the inverse `b^254` of (4.11) and the affine map (5.3), with no table.
 
 Its key schedule is the recurrence of Algorithm 2, defined for every index.
 
@@ -560,6 +563,72 @@ def cipher (Nr : Nat) (w : Nat → Word) (input : Vector UInt8 16) : Vector UInt
 def ciph : (k : KeySize) → Key k → Block → Block
   | .aes128, key, input => cipher 10 (keyExpansion 4 (by decide) key) input
   | .aes256, key, input => cipher 14 (keyExpansion 8 (by decide) key) input
+
+/-- The inverse of the affine transformation (5.3) of FIPS 197 §5.1.1, with indices mod 8.
+
+FIPS 197 gives no formula for this map.
+
+Its constant `d = {05}` makes it send `c = {63}` to `{00}`.
+
+Bit `i` of the result is the XOR of bits `i + 2`, `i + 5` and `i + 7` of `b` and bit `i` of `d`. -/
+def invAffine (b : UInt8) : UInt8 :=
+  let bit (i : Nat) : Bool := b.toNat.testBit (i % 8)
+  let d : Nat := 0x05
+  ((List.range 8).foldl (fun acc i =>
+    if bit (i + 2) ^^ bit (i + 5) ^^ bit (i + 7) ^^ d.testBit i then acc + 2 ^ i
+    else acc) 0).toUInt8
+
+/-- The inverse S-box of the model: the inverse of the affine transformation, then `b^254`.
+
+FIPS 197 §5.3.2 defines INVSBOX as the inverse of SBOX, and prints it as Table 6.
+
+The 2001 edition of FIPS 197 builds it the same way, in the text of its §5.3.2.
+
+As (5.2) does, it maps the byte `{00}`, which has no inverse in GF(2^8), to `{00}`. -/
+def invSbox (b : UInt8) : UInt8 :=
+  let t := invAffine b
+  if t = 0 then 0 else inv t
+
+/-- INVSHIFTROWS of FIPS 197 §5.3.1 (5.12): `s'[r, c] = s[r, (c - r) mod 4]`.
+
+The difference of two `Fin 4` values is taken mod 4. -/
+def invShiftRows (s : State) : State :=
+  fun r c => s r (c - r)
+
+/-- INVSUBBYTES of FIPS 197 §5.3.2: the inverse S-box on each byte of the state. -/
+def invSubBytes (s : State) : State :=
+  fun r c => invSbox (s r c)
+
+/-- INVMIXCOLUMNS of FIPS 197 §5.3.3, byte by byte as (5.15) writes it. -/
+def invMixColumns (s : State) : State :=
+  fun r c =>
+    match r with
+    | 0 => mul 0x0e (s 0 c) ^^^ mul 0x0b (s 1 c) ^^^ mul 0x0d (s 2 c) ^^^ mul 0x09 (s 3 c)
+    | 1 => mul 0x09 (s 0 c) ^^^ mul 0x0e (s 1 c) ^^^ mul 0x0b (s 2 c) ^^^ mul 0x0d (s 3 c)
+    | 2 => mul 0x0d (s 0 c) ^^^ mul 0x09 (s 1 c) ^^^ mul 0x0e (s 2 c) ^^^ mul 0x0b (s 3 c)
+    | 3 => mul 0x0b (s 0 c) ^^^ mul 0x0d (s 1 c) ^^^ mul 0x09 (s 2 c) ^^^ mul 0x0e (s 3 c)
+
+/-- INVCIPHER of FIPS 197 §5.3, Algorithm 3, over `Nr` rounds with key schedule `w`. -/
+def invCipher (Nr : Nat) (w : Nat → Word) (input : Vector UInt8 16) : Vector UInt8 16 :=
+  -- Line 2: `s[r, c] = in[r + 4c]`, (3.6).
+  let state : State := fun r c => input[r.val + 4 * c.val]
+  -- Line 3: the round key of round `Nr`.
+  let state := addRoundKey state w Nr
+  -- Lines 4 to 9: rounds `Nr - 1` down to `1`.
+  let state := (List.range' 1 (Nr - 1)).reverse.foldl
+    (fun state round => invMixColumns (addRoundKey (invSubBytes (invShiftRows state)) w round))
+    state
+  -- Lines 10 to 12: the last step has no INVMIXCOLUMNS.
+  let state := addRoundKey (invSubBytes (invShiftRows state)) w 0
+  -- Line 13: `out[r + 4c] = s[r, c]`, (3.7).
+  Vector.ofFn fun i => state ⟨i.val % 4, by omega⟩ ⟨i.val / 4, by omega⟩
+
+/-- The inverse of AES-128 and AES-256: FIPS 197 (5.1) with INVCIPHER for CIPHER.
+
+`Nk` and `Nr` are those of Table 3. -/
+def ciphInv : (k : KeySize) → Key k → Block → Block
+  | .aes128, key, input => invCipher 10 (keyExpansion 4 (by decide) key) input
+  | .aes256, key, input => invCipher 14 (keyExpansion 8 (by decide) key) input
 
 end Spec
 
@@ -700,18 +769,7 @@ private theorem mul_eq_spec (b c : UInt8) : mul b c = Spec.mul b c := by
     (fixLeft 0 List.mem_cons_self c) (fun m hm => fixLeft m (List.mem_cons_of_mem _ hm) c) b
 
 private theorem inv_eq_spec (b : UInt8) : Internal.inv b = Spec.inv b := by
-  have go : ∀ (l : List Bool) (acc : UInt8),
-      l.foldl (fun acc bit => if bit then mul (mul acc acc) b else mul acc acc) acc =
-        l.foldl (fun acc bit => if bit then Spec.mul (Spec.mul acc acc) b else Spec.mul acc acc)
-          acc := by
-    intro l
-    induction l with
-    | nil => intro acc; rfl
-    | cons bit rest ih =>
-      intro acc
-      cases bit <;> simp only [List.foldl_cons, ↓reduceIte, Bool.false_eq_true, mul_eq_spec] <;>
-        exact ih _
-  exact go _ 1
+  simp only [Internal.inv, Spec.inv, mul_eq_spec]
 
 /-- One pass over Table 4 computes each inverse of the model once and checks both affine maps. -/
 private theorem sbox_check (b : UInt8) :
@@ -746,6 +804,18 @@ theorem sbox_eq (b : UInt8) : sbox b = Internal.sbox b := by
   simp only [Bool.and_eq_true, beq_iff_eq] at h
   rw [Internal.sbox, inv_eq_spec]
   exact h.2.2
+
+/-- Table 6 is the inverse S-box of the model, entry by entry.
+
+The kernel computes the inverse affine map and the inverse `b^254` of each of the 256 bytes. -/
+theorem invSbox_eq_spec (b : UInt8) : invSbox b = Spec.invSbox b := by
+  have h := forall_of_zipIdx (v := INV_SBOX) (p := fun x b => x == Spec.invSbox b)
+    (by decide +kernel) b
+  simpa [invSbox] using h
+
+/-- The model's inverse S-box undoes its S-box, as FIPS 197 §5.3.2 defines INVSBOX. -/
+theorem Spec.invSbox_sbox (b : UInt8) : Spec.invSbox (Spec.sbox b) = b := by
+  rw [← sbox_eq_spec, ← invSbox_eq_spec, Aes.invSbox_sbox]
 
 /-- Multiplication by `{01}` leaves a byte unchanged. -/
 theorem one_mul (c : UInt8) : mul 0x01 c = c := by
@@ -870,17 +940,32 @@ theorem toState_round (s : Block) {Nr : Nat} (w : Vector Word (4 * (Nr + 1)))
   rw [round, toState_addRoundKey _ w W hw, toState_mixColumns, toState_shiftRows,
     toState_subBytes]
 
-theorem toState_foldl_round {Nr : Nat} (w : Vector Word (4 * (Nr + 1))) (W : Nat → Spec.Word)
-    (hw : ∀ i (hi : i < 4 * (Nr + 1)), toWord w[i] = W i) (l : List { r : Nat // r ≤ Nr })
-    (s : Block) :
-    toState (l.foldl (fun s r => round s (roundKey w r.val r.property)) s) =
-      (l.map Subtype.val).foldl
-        (fun state r =>
-          Spec.addRoundKey (Spec.mixColumns (Spec.shiftRows (Spec.subBytes state))) W r)
-        (toState s) := by
+/-- If one step of the code maps to one step of the model, a fold of the steps does too. -/
+theorem toState_foldl {Nr : Nat} (step : Block → { r : Nat // r ≤ Nr } → Block)
+    (specStep : Spec.State → Nat → Spec.State)
+    (hstep : ∀ s r, toState (step s r) = specStep (toState s) r.val)
+    (l : List { r : Nat // r ≤ Nr }) (s : Block) :
+    toState (l.foldl step s) = (l.map Subtype.val).foldl specStep (toState s) := by
   induction l generalizing s with
   | nil => rfl
-  | cons r l ih => simp only [List.foldl_cons, List.map_cons, ih, toState_round _ w W hw]
+  | cons r l ih => simp only [List.foldl_cons, List.map_cons, ih, hstep]
+
+theorem toState_foldl_round
+    -- A number of rounds, the words of the key schedule, and the words of the model.
+    {Nr : Nat} (w : Vector Word (4 * (Nr + 1))) (W : Nat → Spec.Word)
+    -- Each word of the key schedule maps to the model's word of the same index.
+    (hw : ∀ i (hi : i < 4 * (Nr + 1)), toWord w[i] = W i)
+    -- A list of round numbers, each at most `Nr`, and a block.
+    (l : List { r : Nat // r ≤ Nr })
+    (s : Block) :
+    -- Folding the rounds of the code over the block maps to folding the model's rounds.
+    toState (l.foldl (fun s r => round s (roundKey w r.val r.property)) s) =
+      (l.map Subtype.val).foldl
+        -- A round of the model substitutes bytes, shifts rows, mixes columns, adds the round key.
+        (fun state r =>
+          Spec.addRoundKey (Spec.mixColumns (Spec.shiftRows (Spec.subBytes state))) W r)
+        (toState s) :=
+  toState_foldl _ _ (fun s r => toState_round s w W hw r.val r.property) l s
 
 theorem map_val_middleRounds (Nr : Nat) :
     (middleRounds Nr).map Subtype.val = List.range' 1 (Nr - 1) := by
@@ -912,12 +997,81 @@ theorem ciph_eq_spec (k : KeySize) (key : Key k) (x : Block) :
   · exact cipher_eq_spec _ _ _ (toWord_keyExpansion 4 10 (by decide) key) x
   · exact cipher_eq_spec _ _ _ (toWord_keyExpansion 8 14 (by decide) key) x
 
-/-- The inverse cipher undoes the model's cipher, for AES-128 and AES-256.
-
-No theorem compares the inverse cipher with a model of FIPS 197 §5.3, Algorithm 3. -/
+/-- The inverse cipher undoes the model's cipher, for AES-128 and AES-256. -/
 theorem ciphInv_spec_ciph (k : KeySize) (key : Key k) (x : Block) :
     ciphInv k key (Spec.ciph k key x) = x := by
   -- The inverse cipher undoes the cipher, so it also undoes the model's cipher.
   rw [← ciph_eq_spec, ciphInv_ciph]
+
+/-! ## The inverse cipher against the model -/
+
+theorem toState_invSubBytes (s : Block) :
+    toState (invSubBytes s) = Spec.invSubBytes (toState s) := by
+  funext r c
+  simp [toState, invSubBytes, Spec.invSubBytes, invSbox_eq_spec]
+
+theorem toState_invShiftRows (s : Block) :
+    toState (invShiftRows s) = Spec.invShiftRows (toState s) := by
+  funext r c
+  simp only [toState, invShiftRows, Spec.invShiftRows, Vector.getElem_ofFn, Fin.sub_def]
+  congr 1
+  omega
+
+theorem toState_invMixColumns (s : Block) :
+    toState (invMixColumns s) = Spec.invMixColumns (toState s) := by
+  funext r c
+  simp only [toState, invMixColumns, getElem_mixColumnsWith]
+  have hc : (r.val + 4 * c.val) / 4 = c.val := by omega
+  have hr : (r.val + 4 * c.val) % 4 = r.val := by omega
+  simp only [hc, hr]
+  match r with
+  | 0 | 1 | 2 | 3 =>
+    simp [Spec.invMixColumns, mulWord, column, toState, mul_eq_spec,
+      show ((3 : Fin 4) : Nat) = 3 from rfl]
+
+theorem toState_invRound (s : Block) {Nr : Nat} (w : Vector Word (4 * (Nr + 1)))
+    (W : Nat → Spec.Word) (hw : ∀ i (hi : i < 4 * (Nr + 1)), toWord w[i] = W i) (r : Nat)
+    (h : r ≤ Nr) :
+    toState (invRound s (roundKey w r h)) =
+      Spec.invMixColumns
+        (Spec.addRoundKey (Spec.invSubBytes (Spec.invShiftRows (toState s))) W r) := by
+  rw [invRound, toState_invMixColumns, toState_addRoundKey _ w W hw, toState_invSubBytes,
+    toState_invShiftRows]
+
+theorem toState_foldl_invRound
+    -- A number of rounds, the words of the key schedule, and the words of the model.
+    {Nr : Nat} (w : Vector Word (4 * (Nr + 1)))
+    (W : Nat → Spec.Word)
+    -- Each word of the key schedule maps to the model's word of the same index.
+    (hw : ∀ i (hi : i < 4 * (Nr + 1)), toWord w[i] = W i)
+    -- A list of round numbers, each at most `Nr`, and a block.
+    (l : List { r : Nat // r ≤ Nr }) (s : Block) :
+    -- Folding the inverse rounds of the code over the block maps to folding those of the model.
+    toState (l.foldl (fun s r => invRound s (roundKey w r.val r.property)) s) =
+      (l.map Subtype.val).foldl
+        -- An inverse round undoes the shift and the substitution, adds the key, undoes the mix.
+        (fun state r =>
+          Spec.invMixColumns
+            (Spec.addRoundKey (Spec.invSubBytes (Spec.invShiftRows state)) W r))
+        (toState s) :=
+  toState_foldl _ _ (fun s r => toState_invRound s w W hw r.val r.property) l s
+
+/-- INVCIPHER is the model's INVCIPHER, for every number of rounds and every block.
+
+It holds for every key schedule whose words are the model's words of the same index. -/
+theorem invCipher_eq_spec (Nr : Nat) (w : Vector Word (4 * (Nr + 1))) (W : Nat → Spec.Word)
+    (hw : ∀ i (hi : i < 4 * (Nr + 1)), toWord w[i] = W i) (x : Block) :
+    invCipher Nr w x = Spec.invCipher Nr W x := by
+  rw [eq_ofFn_toState (invCipher Nr w x)]
+  simp only [invCipher, Spec.invCipher, toState_addRoundKey _ w W hw, toState_invShiftRows,
+    toState_invSubBytes, toState_foldl_invRound w W hw, List.map_reverse, map_val_middleRounds]
+  rfl
+
+/-- The inverse ciphers of AES-128 and AES-256 are the model's, for every key and every block. -/
+theorem ciphInv_eq_spec (k : KeySize) (key : Key k) (x : Block) :
+    ciphInv k key x = Spec.ciphInv k key x := by
+  cases k
+  · exact invCipher_eq_spec _ _ _ (toWord_keyExpansion 4 10 (by decide) key) x
+  · exact invCipher_eq_spec _ _ _ (toWord_keyExpansion 8 14 (by decide) key) x
 
 end EthLib.Cryptography.Aes

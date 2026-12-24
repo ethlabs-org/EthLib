@@ -3,6 +3,7 @@ module
 public import EthLib.Execution.Proofs.Evm.Logic.Known
 public import EthLib.Execution.Proofs.Evm.Logic.Copy
 public import EthLib.Execution.Proofs.State.Tracker
+public import EthLib.Execution.Proofs.Evm.Gas.Prices
 
 /-!
 # Proofs: frames that know a few slots of storage
@@ -11,7 +12,7 @@ A specification often cares about a few slots of storage, not about the rest.
 
 A fact of a slot gives its account, its key, its word before the transaction, and its word now.
 
-It also says whether the slot is warm.
+It also says whether the slot is cold or warm.
 
 A frame of this kind knows ranges of memory, the facts of some slots, and the refund counter.
 
@@ -38,8 +39,8 @@ structure SlotFact where
   original : U256
   /-- The word of the slot now. -/
   current : U256
-  /-- Whether the slot is warm: the transaction has accessed it, by EIP-2929. -/
-  warm : Bool
+  /-- The kind of the next access to the slot: warm once the transaction accessed it (EIP-2929). -/
+  access : AccessKind
 
 /-- The account and the key of the slot of a fact. -/
 def SlotFact.slot (fact : SlotFact) : Address × U256 := (fact.address, fact.key)
@@ -48,15 +49,15 @@ def SlotFact.slot (fact : SlotFact) : Address × U256 := (fact.address, fact.key
 def SlotFact.Holds (fact : SlotFact) (state : TransactionState) (substate : Substate) : Prop :=
   state.getStorageOriginal fact.address (U256.toBeBytes fact.key) = fact.original ∧
     state.getStorage fact.address (U256.toBeBytes fact.key) = fact.current ∧
-    decide (U256.toBeBytes fact.key ∈ substate.accessedStorageKeys.getD fact.address ∅) =
-      fact.warm
+    AccessKind.of (U256.toBeBytes fact.key) (substate.accessedStorageKeys.getD fact.address ∅) =
+      fact.access
 
 /-- No slot of the list is the slot at `key` of `address`. -/
 def Untouched (touched : List (Address × U256)) (address : Address) (key : Bytes32) : Prop :=
   ∀ slot ∈ touched, slot.1 ≠ address ∨ U256.toBeBytes slot.2 ≠ key
 
 /-- The nonce and the code hash of an account, which are all of it but its balance. -/
-def nonceAndCode (account : Account) : Nat × Hash32 := (account.nonce, account.codeHash)
+def nonceAndCode (account : Account) : UInt64 × Hash32 := (account.nonce, account.codeHash)
 
 /-- A state and its accessed keys agree with a base state and base keys outside some slots.
 
@@ -87,7 +88,7 @@ structure Agrees (touched : List (Address × U256)) (moved remade : List Address
   code : ∀ address, address ∉ remade → state.getCode (state.getAccount address).codeHash =
     base.getCode (base.getAccount address).codeHash
   /-- The block is that of the base state. -/
-  parent : state.parent = base.parent
+  blockState : state.blockState = base.blockState
 
 namespace Agrees
 
@@ -113,7 +114,7 @@ theorem mono (h : Agrees touched moved remade base accessed state keys)
     fun address hm hr => h.account address (fun hm' => hm (subMoved address hm'))
       fun hr' => hr (subRemade address hr'),
     fun address hr => h.shape address fun hr' => hr (subRemade address hr'),
-    fun address hr => h.code address fun hr' => hr (subRemade address hr'), h.parent⟩
+    fun address hr => h.code address fun hr' => hr (subRemade address hr'), h.blockState⟩
 
 /-- Agreement composes, outside both lists of slots and both lists of addresses of each kind. -/
 theorem trans (h : Agrees touched moved remade base accessed state keys)
@@ -136,7 +137,7 @@ theorem trans (h : Agrees touched moved remade base accessed state keys)
       (h.shape address fun hr' => hr (List.mem_append_right _ hr')),
     fun address hr => (h'.code address fun hr' => hr (List.mem_append_left _ hr')).trans
       (h.code address fun hr' => hr (List.mem_append_right _ hr')),
-    h'.parent.trans h.parent⟩
+    h'.blockState.trans h.blockState⟩
 
 /-- Outside the remade addresses, an account exists exactly when it does in the base state. -/
 theorem isSome (h : Agrees touched moved remade base accessed state keys) {address : Address}
@@ -280,20 +281,27 @@ theorem untouched_of_touch {fact' : SlotFact} {address : Address} {key : Bytes32
   · exact h fact.slot (List.mem_map_of_mem
       (List.mem_cons_of_mem _ (List.mem_filter.mpr ⟨hfact, by simpa using heq⟩)))
 
-/-- After an access to the slot of `fact'`, the state still agrees with the base.
-
-The access changes only the word and the warmth of that slot. -/
+/-- After an access that changes only the slot of `fact'`, the state still agrees with the base. -/
 theorem Agrees.touch {fact' : SlotFact} {moved remade : List Address}
+    -- Take the states before and after the access, and their accessed keys.
     {state state' : TransactionState} {keys keys' : Std.ExtTreeMap Address (Std.ExtTreeSet Bytes32)}
+    -- Before the access, the state agrees with the base outside the slots of the facts.
     (h : Agrees (slots.map SlotFact.slot) moved remade base accessed state keys)
+    -- Each word outside the slot of `fact'` reads the same in `state'` as in `state`.
     (hread : ∀ address key, fact'.address ≠ address ∨ U256.toBeBytes fact'.key ≠ key →
       state'.getStorage address key = state.getStorage address key)
+    -- Each other slot is warm in `keys'` exactly when it is warm in `keys`.
     (hwarm : ∀ address key, fact'.address ≠ address ∨ U256.toBeBytes fact'.key ≠ key →
       (key ∈ keys'.getD address ∅ ↔ key ∈ keys.getD address ∅))
+    -- The words before the transaction stay.
     (horiginal : state'.getStorageOriginal = state.getStorageOriginal)
+    -- Every account stays.
     (haccount : ∀ address, state'.getAccountOptional address = state.getAccountOptional address)
+    -- The code of every hash stays.
     (hcode : ∀ hash, state'.getCode hash = state.getCode hash)
-    (hparent : state'.parent = state.parent) :
+    -- The block stays.
+    (hblockState : state'.blockState = state.blockState) :
+    -- After the access, the state agrees with the base outside the slots of the new facts.
     Agrees ((touch fact' slots).map SlotFact.slot) moved remade base accessed state' keys' :=
   ⟨fun address key hu => by
       obtain ⟨hhead, hrest⟩ := untouched_of_touch hu
@@ -308,32 +316,35 @@ theorem Agrees.touch {fact' : SlotFact} {moved remade : List Address}
     fun address hr => by
       rw [TransactionState.getAccount, haccount, hcode]
       exact h.code address hr,
-    hparent.trans h.parent⟩
+    hblockState.trans h.blockState⟩
 
-/-- From Berlin, SLOAD of the key of a fact of the account of the frame pushes its word now.
-
-It makes the slot warm, and pays 2100 for a cold slot and 100 for a warm one, by EIP-2929. -/
-theorem sload_stored (hfork : .berlin ≤ fork) {fact : SlotFact} {rest : List U256}
-    (hlt : pc < code.size) (hbyte : code[pc] = 0x54) (hfact : fact ∈ slots)
+/-- From Berlin, SLOAD of the key of a fact of the account of the frame pushes its word now. -/
+theorem sload_stored
+    -- The fork is Berlin or later, so the access of EIP-2929 is priced.
+    (hfork : .berlin ≤ fork) {fact : SlotFact} {rest : List U256}
+    -- The counter is inside the code.
+    (hlt : pc < code.size)
+    -- The byte there is SLOAD.
+    (hbyte : code[pc] = 0x54)
+    -- The fact is one of the facts of the frame.
+    (hfact : fact ∈ slots)
+    -- The fact names a slot of the account of the frame.
     (haddress : fact.address = message.currentTarget)
-    (hgas : (if fact.warm then 100 else 2100) ≤ gas) :
+    -- The frame has 100 gas for a warm slot, or 2100 for a cold one, by EIP-2929.
+    (hgas : (if fact.access = .cold then 2100 else 100) ≤ gas) :
+    -- From a frame with the key of the fact on top of its stack, the run reaches a later frame.
     Hoare fork (Stored code message pc (fact.key :: rest) size facts gas slots refund base accessed
         returnData)
+      -- That frame is one byte on, with the word now of the slot in place of the key.
       (Stored code message (pc + 1) (fact.current :: rest) size facts
-        (gas - if fact.warm then 100 else 2100) (touch { fact with warm := true } slots) refund
-        base accessed returnData) := by
+        -- It pays the price of the access, and the slot is now warm.
+        (gas - if fact.access = .cold then 2100 else 100)
+        (touch { fact with access := .warm } slots) refund base accessed returnData) := by
   rintro evm ⟨⟨hat, hsize, hmod, hall⟩, hslots, hrefund, hagree⟩
   obtain ⟨ho, hc, hw⟩ := hslots fact hfact
   rw [haddress] at ho hc hw
-  have hprice : (if (!fact.warm) = true then 2100 else 100) = if fact.warm then 100 else 2100 := by
-    cases fact.warm <;> rfl
-  have hcold : decide (U256.toBeBytes fact.key ∉
-      evm.substate.accessedStorageKeys.getD message.currentTarget ∅) = !fact.warm := by
-    rw [← hw]
-    simp
-  obtain ⟨after, hreach, hat'⟩ :=
-    sload hfork hlt hbyte hcold (by rw [hprice]; exact hgas) evm hat
-  rw [hc, hprice] at hat'
+  obtain ⟨after, hreach, hat'⟩ := sload hfork hlt hbyte hw hgas evm hat
+  rw [hc] at hat'
   have hm := hat'.2.2.2.2.2.1
   refine ⟨after, hreach, stored_of_known
     (state := evm.state.recordStorageRead message.currentTarget (U256.toBeBytes fact.key))
@@ -343,10 +354,10 @@ theorem sload_stored (hfork : .berlin ≤ fork) {fact : SlotFact} {rest : List U
           (U256.toBeBytes fact.key)) })
     ⟨by rw [hm]; exact hat', by rw [hm]; exact hsize, hmod, by rw [hm]; exact hall⟩
     (holds_touch hslots ⟨by rw [haddress]; exact ho, by rw [haddress]; exact hc,
-        by simp [haddress]⟩
+        by simp [haddress, AccessKind.of]⟩
       fun other _ hne hold => ⟨hold.1, hold.2.1, by
           rw [← hold.2.2]
-          refine decide_eq_decide.mpr
+          refine AccessKind.of_congr
             (mem_insert_getD_of_ne evm.substate (Or.imp Ne.symm Ne.symm ?_))
           rcases SlotFact.ne_of_slot_ne hne with h | h
           · exact .inl (by rw [← haddress]; exact Ne.symm h)
@@ -357,39 +368,46 @@ theorem sload_stored (hfork : .berlin ≤ fork) {fact : SlotFact} {rest : List U
       (fun _ => rfl) rfl)⟩
 
 /-- From Berlin to before Glamsterdam, SSTORE to the key of a fact of the account writes it. -/
-theorem sstore_stored (hfork : .berlin ≤ fork) (hglam : fork < .glamsterdam) {fact : SlotFact}
-    {new : U256} {rest : List U256} (hlt : pc < code.size) (hbyte : code[pc] = 0x55)
+theorem sstore_stored
+    -- The fork is Berlin or later, so the access of EIP-2929 is priced.
+    (hfork : .berlin ≤ fork)
+    -- The fork is before Glamsterdam.
+    (hglam : fork < .glamsterdam) {fact : SlotFact} {new : U256} {rest : List U256}
+    -- The counter is inside the code.
+    (hlt : pc < code.size)
+    -- The byte there is SSTORE.
+    (hbyte : code[pc] = 0x55)
     -- The frame is not static, so it may change the state.
-    (hstatic : message.isStatic = false) (hfact : fact ∈ slots)
+    (hstatic : message.isStatic = false)
+    -- The fact is one of the facts of the frame.
+    (hfact : fact ∈ slots)
+    -- The fact names a slot of the account of the frame.
     (haddress : fact.address = message.currentTarget)
     -- The account of the frame exists in the base state.
     (hbase : (base.getAccountOptional message.currentTarget).isSome = true)
     -- The frame holds more than the stipend of 2300 gas, by EIP-2200.
     (hstipend : CALL_STIPEND < gas)
-    -- The frame pays the price of the write from the facts of the slot.
-    --
-    -- That price is that of EIP-2200, with the prices of EIP-2929.
-    (hgas : sstoreCost fork fact.original fact.current new (!fact.warm) ≤ gas) :
+    -- The frame has the price of the write by EIP-2200 and EIP-2929, from the facts of the slot.
+    (hgas : sstoreCost fork fact.original fact.current new fact.access ≤ gas) :
+    -- From a frame with the key of the fact and the word `new` on its stack, the run goes on.
     Hoare fork
       (Stored code message pc (fact.key :: new :: rest) size facts gas slots refund base accessed
         returnData)
+      -- It reaches the frame one byte on, with both words popped.
       (Stored code message (pc + 1) rest size facts
-        (gas - sstoreCost fork fact.original fact.current new (!fact.warm))
-        -- It makes the slot warm.
-        (touch { fact with current := new, warm := true } slots)
+        -- It pays the price of the write.
+        (gas - sstoreCost fork fact.original fact.current new fact.access)
+        -- The slot now holds `new` and is warm, and the facts of the other slots stay.
+        (touch { fact with current := new, access := .warm } slots)
         -- It adds the refund of the write, from the same facts, to the refund counter.
         (refund + sstoreRefund fork fact.original fact.current new) base accessed returnData) := by
   rintro evm ⟨⟨hat, hsize, hmod, hall⟩, hslots, hrefund, hagree⟩
   obtain ⟨ho, hc, hw⟩ := hslots fact hfact
   rw [haddress] at ho hc hw
-  have hcold : decide (U256.toBeBytes fact.key ∉
-      evm.substate.accessedStorageKeys.getD message.currentTarget ∅) = !fact.warm := by
-    rw [← hw]
-    simp
   have hacc : (evm.state.getAccountOptional message.currentTarget).isSome = true := by
     rw [hagree.isSome (List.not_mem_nil)]; exact hbase
-  obtain ⟨state', hnew, hothers, horig, haccount, hcode, hparent, hrule⟩ := sstore_of_account
-    hfork hlt hbyte hstatic hcold hstipend
+  obtain ⟨state', hnew, hothers, horig, haccount, hcode, hblockState, hrule⟩ := sstore_of_account
+    hfork hlt hbyte hstatic hw hstipend
     (by rw [sstoreTotalCost_of_lt hglam, ho, hc]; exact hgas) hacc
   rw [sstoreTotalCost_of_lt hglam] at hrule
   obtain ⟨after, hreach, hat'⟩ := hrule evm hat
@@ -404,7 +422,7 @@ theorem sstore_stored (hfork : .berlin ≤ fork) (hglam : fork < .glamsterdam) {
         sstoreRefund fork fact.original fact.current new })
     ⟨by rw [hm]; exact hat', by rw [hm]; exact hsize, hmod, by rw [hm]; exact hall⟩
     (holds_touch hslots ⟨by rw [haddress, horig]; exact ho, by rw [haddress]; exact hnew,
-        by simp [haddress]⟩
+        by simp [haddress, AccessKind.of]⟩
       fun other _ hne hold => by
         have hne' : message.currentTarget ≠ other.address ∨
             U256.toBeBytes fact.key ≠ U256.toBeBytes other.key := by
@@ -415,14 +433,14 @@ theorem sstore_stored (hfork : .berlin ≤ fork) (hglam : fork < .glamsterdam) {
         · rw [hothers _ _ (hne'.imp Ne.symm Ne.symm)]
           exact hold.2.1
         · rw [← hold.2.2]
-          exact decide_eq_decide.mpr
+          exact AccessKind.of_congr
             (mem_insert_getD_of_ne evm.substate (hne'.imp Ne.symm Ne.symm)))
     (by rw [← hrefund])
     (hagree.touch (fun address key h => hothers address key (by
         rw [← haddress]; exact h.imp Ne.symm Ne.symm))
       (fun _ _ h => mem_insert_getD_of_ne evm.substate
         ((by rw [← haddress]; exact h : _ ∨ _).imp Ne.symm Ne.symm))
-      horig haccount hcode hparent)⟩
+      horig haccount hcode hblockState)⟩
 
 /-- From Byzantium, RETURNDATASIZE pushes the size of the return data, for 2 gas.
 
@@ -434,24 +452,33 @@ theorem returndatasize_stored (hfork : .byzantium ≤ fork) (hlt : pc < code.siz
         (gas - 2) slots refund base accessed returnData) :=
   Stored.of_at fun _ _ _ => returndatasize hfork hlt hbyte hgas hstack
 
-/-- From Byzantium, RETURNDATACOPY of a range of the return data writes a fact.
-
-The range ends within the return data.
-
-It keeps the facts of memory apart from the range, the return data and every fact of a slot.
-
-It pays 3, 3 gas a word and the growth of memory, which depends on its size. -/
-theorem returndatacopy_stored (hfork : .byzantium ≤ fork) {start offset length : U256}
-    {rest : List U256} (hlt : pc < code.size) (hbyte : code[pc] = 0x3e) (hz : length ≠ 0)
+/-- From Byzantium, RETURNDATACOPY of a range of the return data writes a fact of memory. -/
+theorem returndatacopy_stored
+    -- The fork is Byzantium or later, which has RETURNDATACOPY.
+    (hfork : .byzantium ≤ fork) {start offset length : U256} {rest : List U256}
+    -- The counter is inside the code.
+    (hlt : pc < code.size)
+    -- The byte there is RETURNDATACOPY.
+    (hbyte : code[pc] = 0x3e)
+    -- The length of the range is not zero.
+    (hz : length ≠ 0)
+    -- The range ends within the return data.
     (fit : offset.toNat + length.toNat ≤ returnData.size)
+    -- The frame has 3 gas, 3 gas a word, and the price of the growth of memory from its size.
     (hgas : 3 + 3 * wordCount length.toNat + (extendMemory size [(start, length)]).cost ≤ gas) :
+    -- From a frame with the start, the offset and the length on its stack, the run goes on.
     Hoare fork
       (Stored code message pc (start :: offset :: length :: rest) size facts gas slots refund base
         accessed returnData)
+      -- It reaches the frame one byte on, with the three words popped and memory grown.
       (Stored code message (pc + 1) rest (size + (extendMemory size [(start, length)]).expandBy)
+        -- Memory holds the range of the return data at the start.
         ((start.toNat, memoryReadBytes returnData offset.toNat length.toNat) ::
+          -- The facts of memory apart from the written range stay.
           facts.filter (Apart start.toNat length.toNat))
+        -- It pays the price.
         (gas - (3 + 3 * wordCount length.toNat + (extendMemory size [(start, length)]).cost))
+        -- The facts of the slots, the refund counter and the return data stay.
         slots refund base accessed returnData) :=
   Stored.of_known fun _ _ => returndatacopy_known hfork hlt hbyte hz fit hgas
 

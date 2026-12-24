@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.Nat
 public import EthLib.Cryptography.Bls.Fp
 public import EthLib.Cryptography.Bls.Fr
 public import EthLib.Cryptography.ScalarProduct
@@ -48,34 +49,40 @@ section BaseField
 
 variable {F : Type} [BaseField F]
 
-/-- The x-coordinate of the generator of G1, as an integer. -/
+/-- The x-coordinate of the generator of G1, as an integer.
+
+It is `x` of the base point `BP` in the [pairing-friendly curves draft, §4.2.1][pfc].
+
+[pfc]: https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-pairing-friendly-curves-11#section-4.2.1
+-/
 def generatorX : Nat :=
   0x17f1d3a73197d7942695638c4fa9ac0fc3688c4f9774b905a14e3a3f171bac586c55e83ff97a1aeffb3af00adb22c6bb
 
-/-- The y-coordinate of the generator of G1, as an integer. -/
+/-- The y-coordinate of the generator of G1, as an integer: `y` of `BP`, draft §4.2.1. -/
 def generatorY : Nat :=
   0x08b3f481e3aaa0f1a09e30ed741d8ae4fcf5e095d5d00af600db18cb2c04b3edd03cc744a2888ae40caa232946c5e7e1
 
 /-- Affine generator of G1, embedded with `z = 1`. -/
-def generator : G1 F := ⟨BaseField.ofNat generatorX, BaseField.ofNat generatorY, BaseField.one⟩
+def generator : G1 F :=
+  { x := BaseField.ofNat generatorX, y := BaseField.ofNat generatorY, z := BaseField.one }
 
 end BaseField
 
 variable {F : Type} [FieldOps F]
 
 /-- The point at infinity. -/
-def zero : G1 F := ⟨FieldOps.one, FieldOps.one, FieldOps.zero⟩
+def zero : G1 F := { x := FieldOps.one, y := FieldOps.one, z := FieldOps.zero }
 
 @[inline] def isInfinity (p : G1 F) : Bool := FieldOps.isZero p.z
 
 /-- Jacobian point doubling for `a = 0` curves, from `A = X1^2`, `B = Y1^2` and `E = 3*A`.
 
-These are the `dbl-2009-l` formulas of the explicit-formulas database, for a finite point.
+`A`, `B` and `E` must be those of the point itself, and the doubling does not check this.
 
-Other values of `A`, `B` and `E` give no meaningful point, and the point at infinity is not tested.
+These are the `dbl-2009-l` formulas of the explicit-formulas database.
 
 Each product by 2 or 8 is written as additions, which are cheaper than a multiplication. -/
-def doubleOf (p : G1 F) (A B E : F) : G1 F :=
+def doubleFromSquares (p : G1 F) (A B E : F) : G1 F :=
   -- dbl-2009-l: `C = B^2`.
   let C := FieldOps.square B
   -- `D = 2*((X1+B)^2-A-C)`.
@@ -91,7 +98,7 @@ def doubleOf (p : G1 F) (A B E : F) : G1 F :=
   let y' := E * (D - x') - (C4 + C4)
   -- `Z3 = 2*Y1*Z1`.
   let z' := (p.y + p.y) * p.z
-  ⟨x', y', z'⟩
+  { x := x', y := y', z := z' }
 
 /-- Jacobian point doubling for `a = 0` curves.
 
@@ -101,10 +108,10 @@ def double (p : G1 F) : G1 F :=
   if FieldOps.isZero p.z then p else
     -- dbl-2009-l: `A = X1^2`, `B = Y1^2`, `E = 3*A`, with the product by 3 as two additions.
     let A := FieldOps.square p.x
-    doubleOf p A (FieldOps.square p.y) (A + A + A)
+    doubleFromSquares p A (FieldOps.square p.y) (A + A + A)
 
 /-- Negation: `(x, y, z) ↦ (x, −y, z)`. -/
-@[inline] def neg (p : G1 F) : G1 F := ⟨p.x, -p.y, p.z⟩
+@[inline] def neg (p : G1 F) : G1 F := { x := p.x, y := -p.y, z := p.z }
 
 /-- `p + q` for two finite points, by the `add-2007-bl` formulas of the explicit-formulas database.
 
@@ -140,7 +147,7 @@ def addGeneral (p q : G1 F) : G1 F :=
     let y' := r * (v - x') - (s1 + s1) * j
     -- `Z3 = ((Z1+Z2)^2-Z1Z1-Z2Z2)*H`.
     let z' := (FieldOps.square (p.z + q.z) - z1z1 - z2z2) * h
-    ⟨x', y', z'⟩
+    { x := x', y := y', z := z' }
 
 /-- `p + q` for finite points where `q` has `z = 1`, by the `madd-2007-bl` formulas.
 
@@ -174,7 +181,7 @@ def addMixed (p q : G1 F) : G1 F :=
     let y' := r * (v - x') - (p.y + p.y) * j
     -- `Z3 = (Z1+H)^2-Z1Z1-HH`, which is `2*Z1*H`, computed as such.
     let z' := (p.z + p.z) * h
-    ⟨x', y', z'⟩
+    { x := x', y := y', z := z' }
 
 /-- Jacobian addition. Handles all special cases (infinity, doubling, opposite-sign points).
 
@@ -217,7 +224,7 @@ Here `t` is the BLS parameter, and `|t|` has 64 bits, six of them set.
 So the four products by `|t|` take at most 256 doublings and 24 additions.
 
 One product by `r` would take at most 255 doublings and 60 additions. -/
-def mulModulus (p : G1 F) : G1 F :=
+def mulGroupOrder (p : G1 F) : G1 F :=
   let a := mulNat (mulNat p blsX) blsX
   add (mulNat (mulNat (add a (neg p)) blsX) blsX) p
 
@@ -227,7 +234,11 @@ variable {F : Type} [BaseField F]
 
 /-- A cube root of unity in the base field, other than `1`.
 
-Of the two such roots, it is the one for which the map below acts as `[-t^2]` on `G1`. -/
+Of the two such roots, it is the one for which the map below acts as `[-t^2]` on `G1`.
+
+No standard states it: it is derived from `p`.
+
+The proofs check that it is a cube root of unity other than `1`. -/
 def beta : F :=
   BaseField.ofNat
     0x5f19672fdf76ce51ba69c6076a0f77eaddb3a93be6f89688de17d813620a00022e01fffffffefffe
@@ -237,7 +248,7 @@ def beta : F :=
 It keeps a point on `y^2 = x^3 + 4`, since `β^3 = 1`.
 
 In Jacobian coordinates it scales `X` alone, since `x = X / Z^2`. -/
-@[inline] def sigma (p : G1 F) : G1 F := ⟨beta * p.x, p.y, p.z⟩
+@[inline] def sigma (p : G1 F) : G1 F := { x := beta * p.x, y := p.y, z := p.z }
 
 end BaseField
 
@@ -331,7 +342,7 @@ def msm (points : Array (G1 F)) (scalars : Array Fr) : G1 F :=
   if n = 0 then zero
   else if msmMaxBits vals = 0 then zero
   else
-    let nW := (msmMaxBits vals + 8 - 1) / 8
+    let nW := (msmMaxBits vals).ceilDiv 8
     -- Each scalar is split into its windows once, for all the windows.
     let digits := vals.map (msmDigits nW)
     let windows := List.finRange nW

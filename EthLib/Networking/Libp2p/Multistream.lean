@@ -17,7 +17,7 @@ The two peers of a negotiation follow the section multistream-select of [libp2p 
 The dialer also follows the section Implementation Recommendations of [multistream-select][rec].
 
 [mss]: https://github.com/multiformats/multistream-select/blob/9a1fbe8edadebea223f47102f1913b8026c23a1c/README.md#protocol
-[conn]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/connections/README.md#multistream-select
+[conn]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/connections/README.md#multistream-select
 [rec]: https://github.com/multiformats/multistream-select/blob/9a1fbe8edadebea223f47102f1913b8026c23a1c/README.md#implementation-recommendations
 -/
 
@@ -27,13 +27,21 @@ namespace EthLib.Networking.Libp2p.Multistream
 
 open EthLib.Networking.Encoding
 
-/-- The name of multistream-select 1.0, which both peers send first. -/
+/-- The name of multistream-select 1.0, which both peers send first, from [§Protocol][protocol].
+
+[protocol]: https://github.com/multiformats/multistream-select/blob/9a1fbe8edadebea223f47102f1913b8026c23a1c/README.md#protocol -/
 def protocolId : ByteArray := "/multistream/1.0.0".toUTF8
 
-/-- The answer to a protocol that the peer does not support: "not available". -/
+/-- The answer to a protocol that the peer does not support: "not available".
+
+It is the `na` error of [§Protocol][protocol].
+
+[protocol]: https://github.com/multiformats/multistream-select/blob/9a1fbe8edadebea223f47102f1913b8026c23a1c/README.md#protocol -/
 def notAvailable : ByteArray := "na".toUTF8
 
-/-- The newline byte that ends every message. -/
+/-- The newline byte that ends every message, by Note 2 of [§Protocol][protocol].
+
+[protocol]: https://github.com/multiformats/multistream-select/blob/9a1fbe8edadebea223f47102f1913b8026c23a1c/README.md#protocol -/
 def newline : UInt8 := 0x0a
 
 /-- Why the message at the start of an input was refused. -/
@@ -70,12 +78,13 @@ def decode (bytes : List UInt8) : Except MultistreamError (ByteArray × List UIn
   let (length, rest) ← (Uvarint.decode bytes).mapError .length
   -- Not in the sources: a length of zero leaves no room for the newline, so it is refused.
   if length = 0 then throw .empty
-  -- The bytes that the length counts.
-  let (body, after) ← ByteReader.bytes (.truncated length) length rest
-  -- Messages are always followed by a newline, the last byte that the length counts.
-  if body[length - 1]? ≠ some newline then throw (.missingNewline (body[length - 1]?.getD 0))
+  -- Note 2: the length includes the newline, so the message has one fewer byte.
+  let (body, tail) ← ByteReader.bytes (.truncated length) (length - 1) rest
+  -- Without a final byte, the input ends after the body, one byte short.
+  let last :: after := tail | throw (.truncated length (length - 1))
+  if last ≠ newline then throw (.missingNewline last)
   -- Messages are sent as UTF-8, but the framing reads any bytes, and leaves the name to the caller.
-  return (⟨(body.take (length - 1)).toArray⟩, after)
+  return (⟨body.toArray⟩, after)
 
 /-- The answer to a proposed protocol: the protocol itself if supported, else `na`. -/
 def respond (supported : List ByteArray) (proposal : ByteArray) : ByteArray :=
@@ -172,7 +181,8 @@ def dial : Dialer → ByteArray → Dialer × List ByteArray
 The first list holds the messages to the listener, the second those to the dialer, oldest first.
 
 Each peer reads its own messages in order, and the listener reads first. -/
-def exchange : Nat → Dialer → Listener → List ByteArray → List ByteArray → Dialer × Listener
+def exchange : (fuel : Nat) → (dialer : Dialer) → (listener : Listener) →
+    (toListener toDialer : List ByteArray) → Dialer × Listener
   | 0, dialer, listener, _, _ => (dialer, listener)
   | fuel + 1, dialer, listener, message :: toListener, toDialer =>
     let (listener, sent) := listen listener message

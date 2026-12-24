@@ -319,7 +319,7 @@ theorem advanceSlot_core_leak (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_L
     exact (Nat.mod_eq_of_lt size).symm
   have boundary : run.next % preset.SLOTS_PER_EPOCH = 0 := nextEq ▸ ends
   have epoch : processEpoch config checks run.cached = .ok run.epoched := by
-    rcases epochIfLast_cases run.epochedOk with ⟨-, ok⟩ | ⟨off, -⟩
+    rcases processEpochIfLastSlot_cases run.epochedOk with ⟨-, ok⟩ | ⟨off, -⟩
     · exact ok
     · exact absurd boundary off
   -- The caching keeps the slot, the finalized checkpoint, the ring and the registry.
@@ -798,7 +798,7 @@ theorem twoThirds_of_leakRun_core (pq : .pq ≤ fork)
     -- Each absent validator keeps its own key and its own largest effective balance over the run.
     (capped : ∀ j ∈ absents, ∀ t < epochs, ∀ validator,
       (states t).validators.data[j]? = some validator →
-        withdrawalMaxEffectiveBalance preset fork validator = largest j)
+        maxEffectiveBalanceAtFork preset fork validator = largest j)
     -- While the effective balance of one is above the threshold, it misses the target.
     (missing : ∀ j ∈ absents, ∀ t < epochs, ∀ validator,
       (states t).validators.data[j]? = some validator →
@@ -977,7 +977,7 @@ theorem twoThirds_of_coreTarget_leakRun (pq : .pq ≤ fork)
         consolidation.targetIndex.toNat ∉ offline)
     (capped : ∀ j ∈ offline, ∀ t < epochs, ∀ validator,
       (states t).validators.data[j]? = some validator →
-        withdrawalMaxEffectiveBalance preset fork validator = largest j)
+        maxEffectiveBalanceAtFork preset fork validator = largest j)
     (missing : ∀ j ∈ offline, ∀ t < epochs, ∀ validator,
       (states t).validators.data[j]? = some validator →
         threshold < validator.effectiveBalance.toNat →
@@ -1016,7 +1016,7 @@ theorem twoThirds_of_coreTarget_leakRun (pq : .pq ≤ fork)
       (states 0).validators.data[v.toNat]? = some validator ∧ validator.pubkey = voterKeys v ∧
       (states 0).balances.data[v.toNat]? = some balance ∧
       stake v ≤ min validator.effectiveBalance.toNat
-        (cappedFloor preset (withdrawalMaxEffectiveBalance preset fork validator) balance))
+        (cappedFloor preset (maxEffectiveBalanceAtFork preset fork validator) balance))
     -- In the final state each online member is in the previous epoch's core and voted its target.
     (stays : ∀ final, getAttestingSet (states epochs) pq (getPreviousEpoch (states epochs)) =
       .ok final → ∀ v ∈ online, v ∈ final.core.data.toList)

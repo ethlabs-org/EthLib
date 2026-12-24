@@ -9,11 +9,11 @@ The consensus encodings of the objects of a chain, which the raw getters return.
 
 Sources:
 
-- [`getters.yaml`][getters], at commit `1ca0818` of execution-apis: the getters
+- [`getters.yaml`][getters], at commit `074c220` of execution-apis: the getters
 - [EIP-2718][eip2718]: a transaction as its bytes, and a legacy one as its RLP form
 
-[getters]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/debug/getters.yaml
-[eip2718]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-2718.md
+[getters]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/debug/getters.yaml
+[eip2718]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-2718.md
 -/
 
 @[expose] public section
@@ -56,7 +56,7 @@ end BlockRecord
 namespace ChainView
 
 /-- The error of a block or a transaction that the node does not hold. -/
-def unknown (what : String) : RpcError :=
+def unknownResourceError (what : String) : RpcError :=
   resourceNotFound.toRpcError (some s!"unknown {what}")
 
 /-- A value of the block that a parameter names, or the error of an unknown block. -/
@@ -68,7 +68,7 @@ def ofBlock {α : Type} (v : ChainView) (p : BlockParam) (f : BlockRecord → Ex
   -- Of the getters, only that of a block access list names this error, and requires its code.
   --
   -- EIP-1898 recommends it for a block not found, and EthLib gives it for every getter.
-  | none => throw (unknown "block")
+  | none => throw (unknownResourceError "block")
   | some r => f r
 
 -- No result schema of the raw getters allows null.
@@ -93,7 +93,7 @@ def rawReceipts (v : ChainView) (p : BlockParam) : Except RpcError (List ByteArr
 def rawTransaction (v : ChainView) (hash : Hash32) : Except RpcError ByteArray :=
   match v.findTransaction hash with
   -- An unknown transaction: code -32001, EthLib's choice.
-  | none => .error (unknown "transaction")
+  | none => .error (unknownResourceError "transaction")
   -- One byte string, as the result schema says, though the summary names an array.
   | some (_, tx, _) =>
     (encodeTransaction tx).mapError fun _ => BlockRecord.encodingError "transaction"

@@ -3003,7 +3003,7 @@ private theorem xmssKeysKept_initiateValidatorExit {index : ValidatorIndex}
     initiateValidatorExit_ok computed
   · exact XmssKeysKept.refl _
   -- The queue and the registration removal keep the registry, so the read is the same.
-  obtain ⟨_, _, queuedEq⟩ := exitQueue_eq queue
+  obtain ⟨_, _, queuedEq⟩ := exitEpochAndUpdateChurnAtFork_eq queue
   have first : XmssKeysKept s queued := by rw [queuedEq]; rfl
   have found' : getValidator queued index = .ok validator := by rw [queuedEq]; exact found
   exact first.trans (xmssKeysKept_setValidator found' set rfl)

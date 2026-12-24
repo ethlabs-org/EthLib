@@ -43,23 +43,7 @@ inductive AltBn128Error where
 
   It holds the bytes `point` read from the call data, with zeros past its end. -/
   | notInSubgroup (point : ByteArray)
-  deriving DecidableEq
-
-/-- A constructor of the error, named in full, applied to its arguments. -/
-def altBn128ErrorFormat (name : String) (args : List Std.Format) (prec : Nat) : Std.Format :=
-  constructorFormat ("EthLib.Execution.Evm.Precompiles.AltBn128.AltBn128Error." ++ name) args prec
-
-/-- The form of the error in Lean syntax, with each value named and each byte string in hex. -/
-def AltBn128Error.reprPrec : AltBn128Error → Nat → Std.Format
-  | .outOfGas cost gas, p =>
-    altBn128ErrorFormat "outOfGas" [namedArg "cost" cost, namedArg "gas" gas] p
-  | .invalidFieldElement value, p =>
-    altBn128ErrorFormat "invalidFieldElement" [namedArg "value" value] p
-  | .notOnCurve point, p => altBn128ErrorFormat "notOnCurve" [namedArg "point" point] p
-  | .invalidInputLength size, p => altBn128ErrorFormat "invalidInputLength" [namedArg "size" size] p
-  | .notInSubgroup point, p => altBn128ErrorFormat "notInSubgroup" [namedArg "point" point] p
-
-instance : Repr AltBn128Error := ⟨AltBn128Error.reprPrec⟩
+  deriving DecidableEq, ErrorRepr
 
 /-- The stable code of an error, one per constructor.
 
@@ -73,19 +57,28 @@ def AltBn128Error.code : AltBn128Error → UInt32
   | .invalidInputLength .. => 4
   | .notInSubgroup _ => 5
 
-/-- The price of an addition: 500 from EIP-196, and 150 from Istanbul by EIP-1108. -/
-def ecaddGas (fork : Fork) : Nat :=
-  (gasSchedule fork).PRECOMPILE_ECADD
+/-- The price of an addition: 500 by EIP-196 §Gas costs.
 
-/-- The price of a multiplication: 40000 from EIP-196, and 6000 from Istanbul by EIP-1108. -/
+From Istanbul, 150 by the table of EIP-1108 §Specification. -/
+def ecaddGas (fork : Fork) : Nat :=
+  -- 150 from Istanbul (EIP-1108, Specification), 500 before (EIP-196, Gas costs).
+  if fork ≥ .istanbul then 150 else 500
+
+/-- The price of a multiplication: 40000 by EIP-196 §Gas costs.
+
+From Istanbul, 6000 by the table of EIP-1108 §Specification. -/
 def ecmulGas (fork : Fork) : Nat :=
-  (gasSchedule fork).PRECOMPILE_ECMUL
+  -- 6000 from Istanbul (EIP-1108, Specification), 40000 before (EIP-196, Gas costs).
+  if fork ≥ .istanbul then 6000 else 40000
 
 /-- The price of a pairing check on `size` bytes, with one pair per whole 192 bytes.
 
-EIP-197 charges 100000, plus 80000 per pair.
+[EIP-197][eip-197] charges 100000, plus 80000 per pair: `80 000 * k + 100 000` of its gas costs.
 
-From Istanbul, EIP-1108 charges 45000, plus 34000 per pair. -/
+From Istanbul, the table of [EIP-1108][eip-1108] charges 45000, plus 34000 per pair.
+
+[eip-197]: https://eips.ethereum.org/EIPS/eip-197#gas-costs
+[eip-1108]: https://eips.ethereum.org/EIPS/eip-1108#specification -/
 def ecpairingGas (fork : Fork) (size : Nat) : Nat :=
   -- EIP-197: `80 000 * k + 100 000`; EIP-1108: `34 000 * k + 45 000`, here from Istanbul.
   --
@@ -155,10 +148,10 @@ def bytesToG2 (raw : List UInt8) : Except AltBn128Error Point2 := do
   let x0 ← bytesToFp ((raw.drop 32).take 32)
   let y1 ← bytesToFp ((raw.drop 64).take 32)
   let y0 ← bytesToFp (raw.drop 96)
-  let x : Fp2 := ⟨x0, x1⟩
-  let y : Fp2 := ⟨y0, y1⟩
+  let x : Fp2 := { c0 := x0, c1 := x1 }
+  let y : Fp2 := { c0 := y0, c1 := y1 }
   -- The point at infinity is encoded as `(0, 0)`.
-  if x = ⟨0, 0⟩ ∧ y = ⟨0, 0⟩ then
+  if x = { c0 := 0, c1 := 0 } ∧ y = { c0 := 0, c1 := 0 } then
     return .infinity
   let point := Point2.affine x y
   -- Not an element of `G_2` if not on the curve `Y^2 = X^3 + 3/(i+9)`.
@@ -183,7 +176,7 @@ So only the point of the twist has its order checked.
 
 Source: [EIP-197][eip197], section Specification.
 
-[eip197]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-197.md#specification
+[eip197]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-197.md#specification
 -/
 def decodePair (data : ByteArray) (index : Nat) : Except AltBn128Error (Point × Point2) := do
   -- Input pair `(aj, bj)` of `(G_1 x G_2)^k`, 64 then 128 bytes.

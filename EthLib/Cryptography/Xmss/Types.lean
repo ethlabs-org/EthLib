@@ -84,13 +84,13 @@ def digestLanes {n : Nat} (ds : Vector Digest n) : Array UInt64 :=
 
 /-! ## Crossing to and from untyped bytes -/
 
-export EthLib.Base (packBytes readBytes)
+export EthLib.Base (bytesOfVector readBytes)
 export EthLib.Cryptography.HashSig (unpackBytes?)
 
 /-- The bytes of a list of digests, in order. -/
 def packDigests {n : Nat} (ds : Vector Digest n) : ByteArray :=
   -- Digest `i` lands at bytes `16i` to `16i + 15`.
-  packBytes (ds.map (·.bytes)).flatten
+  bytesOfVector (ds.map (·.bytes)).flatten
 
 /-- Cut the `16 n` bytes at an offset of a buffer into consecutive digests. -/
 def splitDigests (n : Nat) (bytes : ByteArray) (offset : Nat) : Vector Digest n :=

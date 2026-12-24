@@ -75,19 +75,19 @@ theorem checkBlockGas_ok_iff {fork : Fork} {env : BlockEnvironment fork} {used :
   simp only [checkBlockGas, bind_ok_iff, failIf_ok_iff, decide_eq_false_iff_not, Nat.not_lt,
     not_and, exists_const]
 
-/-- A sender may send a transaction exactly when it passes the nonce, balance and code rules.
-
-The nonce is the sender's.
-
-The balance covers the most that its gas and blobs can cost, and the value.
-
-The code of the sender exists, and it is empty or, from Pectra, a delegation indicator. -/
+/-- A sender may send a transaction exactly when it passes the nonce, balance and code rules. -/
 theorem checkSender_ok_iff {fork : Fork} {state : TransactionState} {sender : Address}
+    -- The transaction and the unit value of a check that passes.
     {tx : Transaction} {u : Unit} :
+    -- The check of the sender passes exactly when the parts below hold.
     checkSender fork state sender tx = .ok u ↔
-      tx.nonce.toNat = (state.getAccount sender).nonce ∧
+      -- The nonce of the transaction is the sender's.
+      tx.nonce.toNat = (state.getAccount sender).nonce.toNat ∧
+        -- The balance covers the most that its gas and blobs can cost, and the value.
         tx.maxGasFee + tx.value.toNat ≤ (state.getAccount sender).balance.toNat ∧
+        -- The code of the sender exists, as `code`.
         ∃ code, state.getCode (state.getAccount sender).codeHash = .ok code ∧
+          -- Its code hash is that of empty code, or, from Pectra, `code` is a delegation indicator.
           ((state.getAccount sender).codeHash = State.EMPTY_CODE_HASH ∨
             (fork ≥ .pectra ∧ Evm.isValidDelegation code = true)) := by
   simp only [checkSender, Bool.false_eq_true, ↓reduceIte, bind_ok_iff, failIf_ok_iff,
@@ -96,37 +96,196 @@ theorem checkSender_ok_iff {fork : Fork} {state : TransactionState} {sender : Ad
   · rintro ⟨hLow, hHigh, hBal, code, hCode, hEoa⟩
     refine ⟨by omega, hBal, code, ?_, ?_⟩
     · cases hc : state.getCode (state.getAccount sender).codeHash with
-      | error e => simp [hc, Except.mapError] at hCode
-      | ok c => simp_all [Except.mapError]
+      | error e => simp [hc, Except.mapError, TransactionState.getAccountCode] at hCode
+      | ok c => simp_all [Except.mapError, TransactionState.getAccountCode]
     · by_cases hEmpty : (state.getAccount sender).codeHash = State.EMPTY_CODE_HASH
       · exact .inl hEmpty
       · right
         simpa [hEmpty] using hEoa
   · rintro ⟨hNonce, hBal, code, hCode, hEoa⟩
-    refine ⟨by omega, by omega, hBal, code, by simp [hCode, Except.mapError], ?_⟩
+    refine ⟨by omega, by omega, hBal, code,
+      by simp [hCode, Except.mapError, TransactionState.getAccountCode], ?_⟩
     rcases hEoa with hempty | ⟨hp, hd⟩
     · simp [hempty]
     · simp [hp, hd]
 
-/-- A transaction may enter its block exactly when it passes every rule of the check.
+/-! ## The checks of a transaction that may enter its block -/
 
-The result then holds the sender, the intrinsic gas, the price per gas and the blob gas. -/
+/-- The values and facts of a check that passes, with the sender recovered and no rule lifted.
+
+The fields take the order from Glamsterdam, but the blobs and authorizations follow the base fee. -/
+structure CheckInclusionRun {fork : Fork} (chainId : UInt64) (env : BlockEnvironment fork)
+    (used : BlockGas) (state : TransactionState) (tx : Transaction) where
+  /-- The transaction signs no chain, or the chain `chainId`. -/
+  chainOk :
+    -- EIP-155 and the typed transactions of EIP-2718 sign a chain.
+    checkChainId fork chainId tx = .ok ()
+  /-- The sender of the transaction. -/
+  sender : Address
+  /-- The signature of the transaction names the sender. -/
+  senderOk : recoverSender fork tx = .ok sender
+  /-- The intrinsic gas of the transaction. -/
+  intrinsicGas : Nat
+  /-- The rules that need no state, with the sender, pass and give the intrinsic gas. -/
+  intrinsicGasOk :
+    -- Before Glamsterdam, the check runs them with a stand-in sender, which they do not read.
+    validateTransaction fork sender tx = .ok intrinsicGas
+  /-- The gas limit, capped from Glamsterdam, fits in the execution gas left. -/
+  gasOk :
+    -- The cap is `2^24`, the limit of EIP-7825, which EIP-8037 sets on execution gas.
+    executionCapacity fork tx ≤ env.gasLimit - used.execution
+  /-- From Glamsterdam, the gas limit also fits in the state gas left. -/
+  stateGasOk :
+    -- The state gas is that of EIP-8037.
+    fork ≥ .glamsterdam → tx.gas.toNat ≤ env.gasLimit - used.state
+  /-- The blob gas of the transaction fits in the blob gas left. -/
+  blobGasOk :
+    -- The blob gas is that of EIP-4844.
+    --
+    -- Before Dencun, the block has no blob gas, and the transaction carries no blob.
+    calculateTotalBlobGas tx ≤ maxBlobGasPerBlock env - used.blob
+  /-- The maximum fee per gas is at least the base fee of the block. -/
+  baseFeeOk :
+    -- That base fee is the one of EIP-1559 from London, and 0 before.
+    baseFeeOf env ≤ tx.maxFeePerGas
+  /-- The blobs, from Dencun, and the authorizations, from Pectra, pass their rules. -/
+  contentsOk :
+    -- The blobs are those of EIP-4844, and the authorizations those of EIP-7702.
+    --
+    -- From Glamsterdam, the check reads this from the rules that need no state.
+    checkContents fork tx = .ok ()
+  /-- With blob gas, the maximum fee per blob gas is at least its base fee. -/
+  blobFeeOk :
+    -- That base fee is the base fee per blob gas of EIP-4844.
+    --
+    -- Before Dencun, the base fee per blob gas is 0, and the transaction carries no blob.
+    0 < calculateTotalBlobGas tx → blobGasPriceOf env ≤ tx.maxFeePerBlobGas
+  /-- The nonce of the transaction is the nonce of the sender in `state`. -/
+  nonceOk : tx.nonce.toNat = (state.getAccount sender).nonce.toNat
+  /-- The balance of the sender in `state` is at least the most that the transaction can cost. -/
+  balanceOk :
+    -- That cost is the maximum fee of its gas and, by EIP-4844, of its blobs, plus its value.
+    tx.maxGasFee + tx.value.toNat ≤ (state.getAccount sender).balance.toNat
+  /-- The code of the sender. -/
+  code : ByteArray
+  /-- The read of the code of the sender, under its code hash in `state`, succeeds. -/
+  codeOk : state.getCode (state.getAccount sender).codeHash = .ok code
+  /-- The sender has no code, or, from Pectra, a delegation indicator. -/
+  eoaOk :
+    -- No code is the rule of EIP-3607 at every fork, and the indicator is that of EIP-7702.
+    (state.getAccount sender).codeHash = State.EMPTY_CODE_HASH ∨
+    (fork ≥ .pectra ∧ Evm.isValidDelegation code = true)
+
+/-- What the check returns: the sender, the intrinsic gas, the price per gas and the blob gas. -/
+abbrev CheckInclusionRun.result {fork : Fork} {chainId : UInt64} {env : BlockEnvironment fork}
+    {used : BlockGas} {state : TransactionState} {tx : Transaction}
+    (run : CheckInclusionRun chainId env used state tx) : Included :=
+  -- The sender and the intrinsic gas of the run, and the blob gas of the transaction.
+  --
+  -- The price per gas is the effective gas price at the base fee of the block.
+  ⟨run.sender, run.intrinsicGas, effectiveGasPrice (baseFeeOf env) tx, calculateTotalBlobGas tx⟩
+
+/-- The gas and the blob gas of the transaction fit in what the block has left. -/
+theorem CheckInclusionRun.checkBlockGas_ok {fork : Fork} {chainId : UInt64}
+    {env : BlockEnvironment fork} {used : BlockGas} {state : TransactionState} {tx : Transaction}
+    (run : CheckInclusionRun chainId env used state tx) : checkBlockGas env used tx = .ok () :=
+  checkBlockGas_ok_iff.mpr ⟨run.gasOk, run.stateGasOk, run.blobGasOk⟩
+
+/-- The nonce, the balance and the code of the sender pass their rules in `state`. -/
+theorem CheckInclusionRun.checkSender_ok {fork : Fork} {chainId : UInt64}
+    {env : BlockEnvironment fork} {used : BlockGas} {state : TransactionState} {tx : Transaction}
+    (run : CheckInclusionRun chainId env used state tx) :
+    checkSender fork state run.sender tx = .ok () :=
+  checkSender_ok_iff.mpr ⟨run.nonceOk, run.balanceOk, run.code, run.codeOk, run.eoaOk⟩
+
+/-- Before Glamsterdam, the rules that need no state give the intrinsic gas with any sender. -/
+theorem CheckInclusionRun.validateTransaction_of_lt_glamsterdam {fork : Fork} {chainId : UInt64}
+    {env : BlockEnvironment fork} {used : BlockGas} {state : TransactionState} {tx : Transaction}
+    (run : CheckInclusionRun chainId env used state tx) (before : fork < .glamsterdam)
+    (standIn : Address) : validateTransaction fork standIn tx = .ok run.intrinsicGas := by
+  -- Before Glamsterdam the rules read no sender.
+  rw [validateTransaction_sender_of_lt_glamsterdam before standIn run.sender]
+  exact run.intrinsicGasOk
+
+/-- A transaction that may enter its block gives a run whose result is what the check returns.
+
+The check recovers the sender and lifts no rule. -/
+theorem checkInclusion_steps {fork : Fork} {chainId : UInt64} {env : BlockEnvironment fork}
+    {used : BlockGas} {state : TransactionState} {tx : Transaction} {inc : Included}
+    (h : checkInclusion chainId env used state tx = .ok inc) :
+    ∃ run : CheckInclusionRun chainId env used state tx, inc = run.result := by
+  obtain ⟨sender, intrinsic, gasPrice, blobGas⟩ := inc
+  unfold checkInclusion at h
+  -- The sender is recovered, so the chain, the signature and the code of the sender are checked.
+  simp only [Option.isNone_none, Option.isSome_none, Bool.false_and, Bool.false_eq_true,
+    ↓reduceIte] at h
+  by_cases hg : fork ≥ .glamsterdam
+  · simp only [hg, ↓reduceIte, bind_ok_iff, mapError_ok_iff, checkBlockGas_ok_iff,
+      checkSender_ok_iff, failIf_ok_iff, decide_eq_false_iff_not, Nat.not_lt, not_and,
+      pure, Except.pure, Except.ok.injEq, Included.mk.injEq, exists_eq_left', exists_const] at h
+    obtain ⟨⟨⟩, hc, a, hs, i, hv, ⟨hGas, hState, hBlob⟩, hFee, hBlobFee,
+      ⟨hNonce, hBal, code, hCode, hEoa⟩, rfl, rfl, rfl, rfl⟩ := h
+    -- From Glamsterdam, the rules that need no state give the fact of the contents.
+    exact ⟨⟨hc, _, hs, _, hv, hGas, fun _ => hState trivial, hBlob, hFee,
+      ((validateTransaction_eq_ok_iff.mp hv).2.2.2.2.2.1 hg).2.2, hBlobFee, hNonce, hBal, code,
+      hCode, hEoa⟩, rfl⟩
+  · simp only [hg, ↓reduceIte, bind_ok_iff, mapError_ok_iff, checkBlockGas_ok_iff,
+      checkSender_ok_iff, failIf_ok_iff, decide_eq_false_iff_not, Nat.not_lt, not_and,
+      pure, Except.pure, Except.ok.injEq, Included.mk.injEq, exists_eq_left', exists_const] at h
+    obtain ⟨i, hv, ⟨hGas, hState, hBlob⟩, ⟨⟩, hc, a, hs, hFee, ⟨⟩, hk, hBlobFee,
+      ⟨hNonce, hBal, code, hCode, hEoa⟩, rfl, rfl, rfl, rfl⟩ := h
+    -- Before Glamsterdam the rules that need no state read no sender, so any sender gives them.
+    rw [validateTransaction_sender_of_lt_glamsterdam (Nat.lt_of_not_le hg) default a] at hv
+    exact ⟨⟨hc, _, hs, _, hv, hGas, fun now => absurd now hg, hBlob, hFee, hk, hBlobFee, hNonce,
+      hBal, code, hCode, hEoa⟩, rfl⟩
+
+/-- Given a run, the check of the transaction succeeds and returns its result.
+
+The check recovers the sender and lifts no rule. -/
+theorem checkInclusion_eq_result {fork : Fork} {chainId : UInt64} {env : BlockEnvironment fork}
+    {used : BlockGas} {state : TransactionState} {tx : Transaction}
+    (run : CheckInclusionRun chainId env used state tx) :
+    checkInclusion chainId env used state tx = .ok run.result := by
+  unfold checkInclusion
+  -- The sender is recovered, so the chain, the signature and the code of the sender are checked.
+  simp only [Option.isNone_none, Option.isSome_none, Bool.false_and, Bool.false_eq_true,
+    ↓reduceIte]
+  by_cases hg : fork ≥ .glamsterdam
+  · simp only [hg, ↓reduceIte, bind_ok_iff, mapError_ok_iff, failIf_ok_iff,
+      decide_eq_false_iff_not, Nat.not_lt, not_and, pure, Except.pure, Except.ok.injEq,
+      Included.mk.injEq, exists_eq_left', exists_const]
+    -- From Glamsterdam the rules that need no state read the sender and check the contents.
+    refine ⟨(), run.chainOk, run.sender, run.senderOk, run.intrinsicGas, run.intrinsicGasOk, (),
+      run.checkBlockGas_ok, run.baseFeeOk, run.blobFeeOk, (), run.checkSender_ok, ?_⟩
+    simp
+  · simp only [hg, ↓reduceIte, bind_ok_iff, mapError_ok_iff, failIf_ok_iff,
+      decide_eq_false_iff_not, Nat.not_lt, not_and, pure, Except.pure, Except.ok.injEq,
+      Included.mk.injEq, exists_eq_left', exists_const]
+    -- Before Glamsterdam the check runs the rules that need no state with a stand-in sender.
+    refine ⟨run.intrinsicGas,
+      run.validateTransaction_of_lt_glamsterdam (Nat.lt_of_not_le hg) default, (),
+      run.checkBlockGas_ok, (), run.chainOk, run.sender, run.senderOk, run.baseFeeOk, (),
+      run.contentsOk, run.blobFeeOk, (), run.checkSender_ok, ?_⟩
+    simp
+
+/-- A transaction may enter its block exactly when it passes every rule of the check. -/
 theorem checkInclusion_eq_ok_iff {fork : Fork} {chainId : UInt64}
+    -- The block environment, the gas used so far, the state, the transaction and a result.
     {env : BlockEnvironment fork} {used : BlockGas} {state : TransactionState}
     {tx : Transaction} {inc : Included} :
+    -- The check succeeds with the result `inc` exactly when the parts below hold.
     checkInclusion chainId env used state tx = .ok inc ↔
       -- It signs no chain or the chain of the network.
       checkChainId fork chainId tx = .ok () ∧
       -- Its signature names the sender.
       recoverSender fork tx = .ok inc.sender ∧
-      -- It passes the gas, nonce and fee rules.
+      -- It passes the gas, nonce and fee rules, which give the intrinsic gas of the result.
       validateTransaction fork inc.sender tx = .ok inc.intrinsicGas ∧
-      -- Its gas, capped at 2^24 from Glamsterdam, fits in the gas left of the block.
-      --
-      -- From Glamsterdam, the gas left of the block is execution gas.
+      -- Its gas, capped at 2^24 from Glamsterdam, fits in the gas left, execution gas from then on.
       executionCapacity fork tx ≤ env.gasLimit - used.execution ∧
       -- From Glamsterdam, its gas limit also fits in the state gas left.
       (fork ≥ .glamsterdam → tx.gas.toNat ≤ env.gasLimit - used.state) ∧
+      -- The blob gas of the result is the blob gas of the transaction.
       inc.blobGasUsed = calculateTotalBlobGas tx ∧
       -- Its blob gas fits in the blob gas left.
       inc.blobGasUsed ≤ maxBlobGasPerBlock env - used.blob ∧
@@ -136,81 +295,94 @@ theorem checkInclusion_eq_ok_iff {fork : Fork} {chainId : UInt64}
       checkContents fork tx = .ok () ∧
       -- When it uses blob gas, its maximum fee per blob gas covers the price per blob gas.
       (0 < inc.blobGasUsed → blobGasPriceOf env ≤ tx.maxFeePerBlobGas) ∧
+      -- The price per gas of the result is the effective gas price at the base fee.
       inc.gasPrice = effectiveGasPrice (baseFeeOf env) tx ∧
       -- Its nonce is the sender's.
-      tx.nonce.toNat = (state.getAccount inc.sender).nonce ∧
+      tx.nonce.toNat = (state.getAccount inc.sender).nonce.toNat ∧
       -- The sender holds its cost.
       tx.maxGasFee + tx.value.toNat ≤ (state.getAccount inc.sender).balance.toNat ∧
-      -- The code of the sender exists, and it is empty or, from Pectra, a delegation indicator.
+      -- The code of the sender exists, as `code`.
       ∃ code, state.getCode (state.getAccount inc.sender).codeHash = .ok code ∧
+        -- Its code hash is that of empty code, or, from Pectra, `code` is a delegation indicator.
         ((state.getAccount inc.sender).codeHash = State.EMPTY_CODE_HASH ∨
           (fork ≥ .pectra ∧ Evm.isValidDelegation code = true)) := by
-  obtain ⟨sender, intrinsic, gasPrice, blobGas⟩ := inc
-  dsimp only
-  unfold checkInclusion
-  simp only [Option.isNone_none, Option.isSome_none, Bool.false_and, Bool.false_eq_true,
-    ↓reduceIte]
-  by_cases hg : fork ≥ .glamsterdam
-  · simp only [hg, ↓reduceIte, bind_ok_iff, mapError_ok_iff, checkBlockGas_ok_iff,
-      checkSender_ok_iff, failIf_ok_iff, decide_eq_false_iff_not, Nat.not_lt, not_and,
-      pure, Except.pure, Except.ok.injEq, Included.mk.injEq, exists_eq_left', exists_const]
-    constructor
-    · rintro ⟨⟨⟩, hc, a, hs, i, hv, ⟨hGas, hState, hBlob⟩, hFee, hBlobFee, hSender, rfl, rfl, rfl,
-        rfl⟩
-      -- From Glamsterdam the gas, nonce and fee rules check the contents.
-      exact ⟨hc, hs, hv, hGas, hState, rfl, hBlob, hFee,
-        ((validateTransaction_eq_ok_iff.mp hv).2.2.2.2.2.1 hg).2.2, hBlobFee, rfl, hSender⟩
-    · rintro ⟨hc, hs, hv, hGas, hState, rfl, hBlob, hFee, -, hBlobFee, rfl, hSender⟩
-      exact ⟨(), hc, sender, hs, intrinsic, hv, ⟨hGas, hState, hBlob⟩, hFee, hBlobFee, hSender,
-        rfl, rfl, rfl, rfl⟩
-  · rw [validateTransaction_sender_of_lt_glamsterdam (Nat.lt_of_not_le hg) default sender]
-    simp only [hg, ↓reduceIte, bind_ok_iff, mapError_ok_iff, checkBlockGas_ok_iff,
-      checkSender_ok_iff, failIf_ok_iff, decide_eq_false_iff_not, Nat.not_lt, not_and,
-      pure, Except.pure, Except.ok.injEq, Included.mk.injEq, exists_eq_left', exists_const]
-    constructor
-    · rintro ⟨i, hv, ⟨hGas, hState, hBlob⟩, ⟨⟩, hc, a, hs, hFee, ⟨⟩, hk, hBlobFee, hSender, rfl,
-        rfl, rfl, rfl⟩
-      exact ⟨hc, hs, hv, hGas, hState, rfl, hBlob, hFee, hk, hBlobFee, rfl, hSender⟩
-    · rintro ⟨hc, hs, hv, hGas, hState, rfl, hBlob, hFee, hk, hBlobFee, rfl, hSender⟩
-      exact ⟨intrinsic, hv, ⟨hGas, hState, hBlob⟩, (), hc, sender, hs, hFee, (), hk, hBlobFee,
-        hSender, rfl, rfl, rfl, rfl⟩
+  constructor
+  · intro h
+    obtain ⟨run, rfl⟩ := checkInclusion_steps h
+    exact ⟨run.chainOk, run.senderOk, run.intrinsicGasOk, run.gasOk, run.stateGasOk, rfl,
+      run.blobGasOk, run.baseFeeOk, run.contentsOk, run.blobFeeOk, rfl, run.nonceOk,
+      run.balanceOk, run.code, run.codeOk, run.eoaOk⟩
+  · rintro ⟨hc, hs, hv, hGas, hState, hBlobGas, hBlob, hFee, hk, hBlobFee, hPrice, hNonce, hBal,
+      code, hCode, hEoa⟩
+    obtain ⟨sender, intrinsic, gasPrice, blobGas⟩ := inc
+    -- The price per gas and the blob gas are those of the result.
+    dsimp only at hBlobGas hPrice
+    subst hBlobGas hPrice
+    exact checkInclusion_eq_result ⟨hc, sender, hs, intrinsic, hv, hGas, hState, hBlob, hFee, hk,
+      hBlobFee, hNonce, hBal, code, hCode, hEoa⟩
 
-/-- What a transaction that may enter its block satisfies, in terms of its block and the state.
+/-- A transaction that may enter its block passes the rules that need no state, with its sender.
 
-It passes the rules that need no state. -/
-theorem checkInclusion_ok {fork : Fork} {chainId : UInt64} {env : BlockEnvironment fork}
-    {used : BlockGas} {state : TransactionState} {tx : Transaction} {inc : Included}
+They give the intrinsic gas that the check returns. -/
+theorem checkInclusion_validateTransaction {fork : Fork} {chainId : UInt64}
+    {env : BlockEnvironment fork} {used : BlockGas} {state : TransactionState}
+    {tx : Transaction} {inc : Included}
     (h : checkInclusion chainId env used state tx = .ok inc) :
-    -- Its signature names the sender.
-    recoverSender fork tx = .ok inc.sender ∧
-      validateTransaction fork inc.sender tx = .ok inc.intrinsicGas ∧
-      -- Its gas, capped at 2^24 from Glamsterdam, fits in the gas left of the block.
-      --
-      -- From Glamsterdam, the gas left of the block is execution gas.
-      executionCapacity fork tx ≤ env.gasLimit - used.execution ∧
-      inc.blobGasUsed = calculateTotalBlobGas tx ∧
-      -- Its blob gas fits in the blob gas left.
-      inc.blobGasUsed ≤ maxBlobGasPerBlock env - used.blob ∧
-      -- Its maximum fee per gas covers the base fee.
-      baseFeeOf env ≤ tx.maxFeePerGas ∧
-      -- When it uses blob gas, its maximum fee per blob gas covers the price per blob gas.
-      (0 < inc.blobGasUsed → blobGasPriceOf env ≤ tx.maxFeePerBlobGas) ∧
-      inc.gasPrice = effectiveGasPrice (baseFeeOf env) tx ∧
-      -- Its nonce is the nonce of the sender.
-      tx.nonce.toNat = (state.getAccount inc.sender).nonce ∧
-      -- The sender holds the most that its gas and blobs can cost, and its value.
-      tx.maxGasFee + tx.value.toNat ≤ (state.getAccount inc.sender).balance.toNat ∧
-      -- From Glamsterdam, the gas limit also fits in the state gas left.
-      (fork ≥ .glamsterdam → tx.gas.toNat ≤ env.gasLimit - used.state) := by
-  obtain ⟨-, hs, hv, hGas, hState, hBlobEq, hBlob, hFee, -, hBlobFee, hPrice, hNonce, hBal, -⟩ :=
-    checkInclusion_eq_ok_iff.mp h
-  exact ⟨hs, hv, hGas, hBlobEq, hBlob, hFee, hBlobFee, hPrice, hNonce, hBal, hState⟩
+    validateTransaction fork inc.sender tx = .ok inc.intrinsicGas := by
+  obtain ⟨run, rfl⟩ := checkInclusion_steps h
+  exact run.intrinsicGasOk
+
+/-- A sender that passes the check of its nonce, balance and code does not hold the greatest nonce.
+
+The nonce of the transaction is below `2^64 - 1`.
+
+It either equals that of the sender or is skipped. -/
+private theorem checkSender_nonce_ne {fork : Fork} {state : TransactionState} {sender : Address}
+    {tx : Transaction} {signed skipNonce : Bool} {u : Unit}
+    -- The check of the sender passes, with the nonce skipped or not.
+    (h : checkSender fork state sender tx signed skipNonce = .ok u)
+    -- The nonce of the transaction is below the greatest nonce.
+    (lt : tx.nonce.toNat < State.MAX_NONCE.toNat) :
+    (state.getAccount sender).nonce ≠ State.MAX_NONCE := by
+  intro heq
+  have hn := congrArg UInt64.toNat heq
+  simp only [State.MAX_NONCE_toNat] at hn lt
+  cases skipNonce
+  · simp only [checkSender, Bool.false_eq_true, ↓reduceIte, bind_ok_iff, failIf_ok_iff,
+      decide_eq_false_iff_not, Nat.not_lt] at h
+    omega
+  · simp only [checkSender, ↓reduceIte, bind_ok_iff, failIf_ok_iff,
+      decide_eq_false_iff_not] at h
+    obtain ⟨_, h1, -⟩ := h
+    exact h1 (heq ▸ UInt64.le_refl _)
+
+/-- The sender of a transaction that may enter its block does not hold the greatest nonce.
+
+The nonce of the transaction is below `2^64 - 1` by EIP-2681, and it is the nonce of the sender.
+
+A simulation may name the sender and lift rules, and still the sender does not hold it. -/
+theorem checkInclusion_sender_nonce_ne {fork : Fork} {chainId : UInt64}
+    {env : BlockEnvironment fork} {used : BlockGas} {state : TransactionState}
+    {tx : Transaction} {inc : Included} {knownSender : Option Address} {lifted : LiftedRules}
+    (h : checkInclusion chainId env used state tx knownSender lifted = .ok inc) :
+    (state.getAccount inc.sender).nonce ≠ State.MAX_NONCE := by
+  obtain ⟨sender, intrinsic, gasPrice, blobGas⟩ := inc
+  unfold checkInclusion at h
+  by_cases hg : fork ≥ .glamsterdam
+  · simp only [hg, ↓reduceIte, bind_ok_iff, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
+      Included.mk.injEq] at h
+    obtain ⟨_, -, _, -, _, hv, _, -, _, -, _, rfl, _, -, _, hs, rfl, -, -, -⟩ := h
+    exact checkSender_nonce_ne hs (validateTransaction_nonce_lt hv)
+  · simp only [hg, ↓reduceIte, bind_ok_iff, mapError_ok_iff, pure, Except.pure, Except.ok.injEq,
+      Included.mk.injEq] at h
+    obtain ⟨_, hv, _, -, _, -, _, -, _, -, _, -, _, rfl, _, -, _, hs, rfl, -, -, -⟩ := h
+    exact checkSender_nonce_ne hs (validateTransaction_nonce_lt hv)
 
 /-- A transaction that may enter its block has a type that exists at the fork of the block. -/
-theorem checkInclusion_fork_le {fork : Fork} {chainId : UInt64} {env : BlockEnvironment fork}
+theorem checkInclusion_type_since_le {fork : Fork} {chainId : UInt64} {env : BlockEnvironment fork}
     {used : BlockGas} {state : TransactionState} {tx : Transaction} {inc : Included}
-    (h : checkInclusion chainId env used state tx = .ok inc) : tx.fork ≤ fork :=
-  validateTransaction_fork_le (checkInclusion_ok h).2.1
+    (h : checkInclusion chainId env used state tx = .ok inc) : tx.type.since ≤ fork :=
+  validateTransaction_type_since_le (checkInclusion_validateTransaction h)
 
 /-! ## What a passing transaction pays -/
 
@@ -219,16 +391,16 @@ theorem checkInclusion_baseFee_le {fork : Fork} {chainId : UInt64} {env : BlockE
     {used : BlockGas} {state : TransactionState} {tx : Transaction} {inc : Included}
     (h : checkInclusion chainId env used state tx = .ok inc) :
     baseFeeOf env ≤ inc.gasPrice := by
-  obtain ⟨-, -, -, -, -, hFee, -, hPrice, -⟩ := checkInclusion_ok h
-  exact hPrice ▸ le_effectiveGasPrice hFee
+  obtain ⟨run, rfl⟩ := checkInclusion_steps h
+  exact le_effectiveGasPrice run.baseFeeOk
 
 /-- A transaction that may enter its block pays at most its maximum fee per gas. -/
 theorem checkInclusion_gasPrice_le {fork : Fork} {chainId : UInt64} {env : BlockEnvironment fork}
     {used : BlockGas} {state : TransactionState} {tx : Transaction} {inc : Included}
     (h : checkInclusion chainId env used state tx = .ok inc) :
     inc.gasPrice ≤ tx.maxFeePerGas := by
-  obtain ⟨-, -, -, -, -, hFee, -, hPrice, -⟩ := checkInclusion_ok h
-  exact hPrice ▸ effectiveGasPrice_le_maxFeePerGas hFee
+  obtain ⟨run, rfl⟩ := checkInclusion_steps h
+  exact effectiveGasPrice_le_maxFeePerGas run.baseFeeOk
 
 /-- A transaction that may enter its block cannot overdraw its sender.
 
@@ -239,16 +411,32 @@ theorem checkInclusion_no_overdraw {fork : Fork} {chainId : UInt64}
     (h : checkInclusion chainId env used state tx = .ok inc) :
     tx.gas.toNat * inc.gasPrice + inc.blobGasUsed * blobGasPriceOf env + tx.value.toNat ≤
       (state.getAccount inc.sender).balance.toNat := by
-  obtain ⟨-, -, -, hBlobGas, -, -, hBlobFee, -, -, hBal, -⟩ := checkInclusion_ok h
   have hPrice := checkInclusion_gasPrice_le h
-  have hGas : tx.gas.toNat * inc.gasPrice ≤ tx.gas.toNat * tx.maxFeePerGas :=
+  obtain ⟨run, rfl⟩ := checkInclusion_steps h
+  have hBal := run.balanceOk
+  have hGas : tx.gas.toNat * run.result.gasPrice ≤ tx.gas.toNat * tx.maxFeePerGas :=
     Nat.mul_le_mul_left _ hPrice
-  have hBlob : inc.blobGasUsed * blobGasPriceOf env ≤ inc.blobGasUsed * tx.maxFeePerBlobGas := by
-    rcases Nat.eq_zero_or_pos inc.blobGasUsed with h0 | hPos
+  have hBlob : calculateTotalBlobGas tx * blobGasPriceOf env ≤
+      calculateTotalBlobGas tx * tx.maxFeePerBlobGas := by
+    rcases Nat.eq_zero_or_pos (calculateTotalBlobGas tx) with h0 | hPos
     · simp [h0]
-    · exact Nat.mul_le_mul_left _ (hBlobFee hPos)
+    · exact Nat.mul_le_mul_left _ (run.blobFeeOk hPos)
   unfold Transaction.maxGasFee at hBal
-  rw [← hBlobGas] at hBal
+  -- The result is the sender of the run, with the gas price and blob gas of the transaction.
+  dsimp only [CheckInclusionRun.result] at hGas ⊢
   omega
+
+
+/-- The blob fee is at most the blob gas times the maximum fee per blob gas in exactly two cases.
+
+The transaction has no blob gas, or the base fee per blob gas is at most that maximum fee. -/
+theorem calculateDataFee_le_calculateTotalBlobGas_mul_iff (blobSchedule : BlobSchedule)
+    (excessBlobGas : Nat) (tx : Transaction) :
+    calculateDataFee blobSchedule excessBlobGas tx ≤
+        calculateTotalBlobGas tx * tx.maxFeePerBlobGas ↔
+      calculateTotalBlobGas tx = 0 ∨
+        getBaseFeePerBlobGas blobSchedule excessBlobGas ≤ tx.maxFeePerBlobGas := by
+  rw [← Nat.sub_eq_zero_iff_le, calculateDataFee, ← Nat.mul_sub_left_distrib]
+  simp only [Nat.mul_eq_zero, Nat.sub_eq_zero_iff_le]
 
 end EthLib.Execution.Transactions

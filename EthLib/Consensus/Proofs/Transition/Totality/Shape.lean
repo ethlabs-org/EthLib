@@ -96,13 +96,22 @@ private theorem Sized.of_kept {s t : BeaconState preset fork} (sized : Sized s)
   exact sized.inside
 
 /-- A step that keeps every list that the facts read keeps the facts. -/
-private theorem Sized.of_eq {s t : BeaconState preset fork} (sized : Sized s)
+private theorem Sized.of_eq
+    -- The state before the step has the facts.
+    {s t : BeaconState preset fork} (sized : Sized s)
+    -- The registry stays.
     (validators : t.validators = s.validators := by rfl)
+    -- The balances stay.
     (balances : t.balances = s.balances := by rfl)
+    -- The participation flags of the previous epoch stay.
     (previous : t.previousEpochParticipation = s.previousEpochParticipation := by rfl)
+    -- The participation flags of the current epoch stay.
     (current : t.currentEpochParticipation = s.currentEpochParticipation := by rfl)
+    -- The inactivity scores stay.
     (scores : t.inactivityScores = s.inactivityScores := by rfl)
+    -- The queue of pending consolidations stays.
     (consolidations : t.pendingConsolidations = s.pendingConsolidations := by rfl) :
+    -- The state after the step has the facts.
     Sized t :=
   sized.of_kept validators
     (fun matched => by unfold BalancesMatch; rw [validators, balances]; exact matched)
@@ -387,7 +396,7 @@ theorem advanceSlot_shaped (computed : advanceSlot config checks state = .ok aft
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   have epochedSized : Sized run.epoched := by
-    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · rw [cachedEq] at epochedOk
       exact processEpoch_sized epochedOk shaped.sized.of_eq
     · rw [same, cachedEq]
@@ -397,36 +406,44 @@ theorem advanceSlot_shaped (computed : advanceSlot config checks state = .ok aft
 /-- A run of slots within one fork keeps the shape of the state. -/
 theorem advanceSlots_shaped {count : Nat}
     (computed : advanceSlots config checks count state = .ok after)
-    (shaped : Shaped state) : Shaped after := by
-  induction count generalizing state with
-  | zero =>
-    simp only [advanceSlots, pure, Except.pure, Except.ok.injEq] at computed
-    exact computed ▸ shaped
-  | succ count ih =>
-    simp only [advanceSlots, bind_ok_iff] at computed
-    obtain ⟨next, nextOk, rest⟩ := computed
-    exact ih rest (advanceSlot_shaped nextOk shaped)
+    (shaped : Shaped state) : Shaped after :=
+  invariant_of_advanceSlots Shaped (fun shaped ok => advanceSlot_shaped ok shaped) shaped computed
 
-/-- An upgrade from a fork at or after Altair keeps the shape.
-
-It must carry the registry, the flags and the scores.
-
-Each queued consolidation after it must name validators of the registry before it. -/
-private theorem Shaped.of_carried_inside {f h : Fork} {s : BeaconState preset f}
-    {t : BeaconState preset h} (shaped : Shaped s) (capped : EffectiveBalancesCapped t)
+/-- An upgrade from a fork at or after Altair keeps the shape. -/
+private theorem Shaped.of_carried_inside
+    -- The state before the upgrade and the state after it, at two forks.
+    {f h : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h}
+    -- The state before has the shape.
+    (shaped : Shaped s)
+    -- Each effective balance after is within its cap.
+    (capped : EffectiveBalancesCapped t)
+    -- From Izar, each stored maximum after is within Izar's largest effective balance.
     (stored : .izar ≤ h → ∀ v ∈ t.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (matched : BalancesMatch t) (altair : .altair ≤ f) (forward : f ≤ h)
+    -- The balances after have one entry for each validator.
+    (matched : BalancesMatch t)
+    -- The fork before is Altair or later.
+    (altair : .altair ≤ f)
+    -- The fork after is not before the fork before.
+    (forward : f ≤ h)
+    -- The size of the registry stays.
     (validators : t.validators.data.size = s.validators.data.size)
+    -- The participation flags of the previous epoch stay.
     (previous : (t.previousEpochParticipation (Nat.le_trans altair forward)).data =
       (s.previousEpochParticipation altair).data)
+    -- The participation flags of the current epoch stay.
     (current : (t.currentEpochParticipation (Nat.le_trans altair forward)).data =
       (s.currentEpochParticipation altair).data)
+    -- The inactivity scores stay.
     (scores : (t.inactivityScores (Nat.le_trans altair forward)).data =
       (s.inactivityScores altair).data)
+    -- Each queued consolidation after the upgrade names validators of the registry before it.
     (consolidations : ∀ (electra : .pectra ≤ h), ∀ c ∈ (t.pendingConsolidations electra).data,
       c.sourceIndex.toNat < s.validators.data.size ∧
-        c.targetIndex.toNat < s.validators.data.size) : Shaped t := by
+        c.targetIndex.toNat < s.validators.data.size) :
+    -- The state after has the shape.
+    Shaped t := by
   refine ⟨matched, fun _ => ⟨?_, ?_⟩, fun _ => ?_, capped, stored, fun electra c member => ?_⟩
   · rw [validators, ← (shaped.participationMatches altair).1]
     exact congrArg Array.size previous
@@ -437,24 +454,39 @@ private theorem Shaped.of_carried_inside {f h : Fork} {s : BeaconState preset f}
   · rw [validators]
     exact consolidations electra c member
 
-/-- An upgrade from a fork at or after Altair keeps the shape.
-
-It must carry the registry, the flags and the scores.
-
-Each queued consolidation after it must be one queued before it. -/
-private theorem Shaped.of_carried {f h : Fork} {s : BeaconState preset f}
-    {t : BeaconState preset h} (shaped : Shaped s) (capped : EffectiveBalancesCapped t)
+/-- An upgrade from a fork at or after Altair to a fork before Izar keeps the shape. -/
+private theorem Shaped.of_carried
+    -- The state before the upgrade and the state after it, at two forks.
+    {f h : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h}
+    -- The state before has the shape.
+    (shaped : Shaped s)
+    -- Each effective balance after is within its cap.
+    (capped : EffectiveBalancesCapped t)
+    -- The fork after is before Izar.
     (early : h < .izar)
-    (matched : BalancesMatch t) (altair : .altair ≤ f) (forward : f ≤ h)
+    -- The balances after have one entry for each validator.
+    (matched : BalancesMatch t)
+    -- The fork before is Altair or later.
+    (altair : .altair ≤ f)
+    -- The fork after is not before the fork before.
+    (forward : f ≤ h)
+    -- The size of the registry stays.
     (validators : t.validators.data.size = s.validators.data.size)
+    -- The participation flags of the previous epoch stay.
     (previous : (t.previousEpochParticipation (Nat.le_trans altair forward)).data =
       (s.previousEpochParticipation altair).data)
+    -- The participation flags of the current epoch stay.
     (current : (t.currentEpochParticipation (Nat.le_trans altair forward)).data =
       (s.currentEpochParticipation altair).data)
+    -- The inactivity scores stay.
     (scores : (t.inactivityScores (Nat.le_trans altair forward)).data =
       (s.inactivityScores altair).data)
+    -- Each queued consolidation after the upgrade was queued before it.
     (consolidations : ∀ (electra : .pectra ≤ h), ∀ c ∈ (t.pendingConsolidations electra).data,
-      ∃ early : .pectra ≤ f, c ∈ (s.pendingConsolidations early).data) : Shaped t :=
+      ∃ early : .pectra ≤ f, c ∈ (s.pendingConsolidations early).data) :
+    -- The state after has the shape.
+    Shaped t :=
   shaped.of_carried_inside capped (fun izar => absurd izar (Nat.not_le.mpr early))
     matched altair forward validators previous current scores
     fun electra c member =>
@@ -483,24 +515,16 @@ private theorem QueueKept.foldlM {α ε : Type} {step : BeaconState preset fork 
 private theorem QueueKept.queuePreActivation {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {index : ValidatorIndex}
     (computed : queuePreActivation s electra index = .ok t) : QueueKept s t := by
-  simp only [Consensus.queuePreActivation, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-    Except.ok.injEq] at computed
-  obtain ⟨_, _, _, _, _, _, _, set₁, _, set₂, rfl⟩ := computed
-  obtain ⟨_, rfl⟩ := setBalance_ok set₁
+  obtain ⟨_, _, _, _, _, _, _, _, set₂, rfl⟩ := Consensus.queuePreActivation_steps computed
   obtain ⟨_, rfl⟩ := setValidator_ok set₂
   exact ⟨(sameSizes_putValidator _ _ _).1, rfl, rfl, rfl, rfl⟩
 
 private theorem QueueKept.queueCompoundingExcess {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {index : Nat}
     (computed : queueCompoundingExcess s electra index = .ok t) : QueueKept s t := by
-  unfold Consensus.queueCompoundingExcess at computed
-  split at computed
-  · split at computed
-    · obtain ⟨_, rfl⟩ := queueExcessActiveBalance_writes (liftAccessor_ok.mp computed)
-      exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-    · cases computed
-      exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-  · cases computed
+  rcases queueCompoundingExcess_cases computed with rfl | ⟨_, -, -, queued⟩
+  · exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  · obtain ⟨_, rfl⟩ := queueExcessActiveBalance_writes queued
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 open IzarUpgrade in
@@ -625,12 +649,9 @@ theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
     · simpa [carryFields, carryList, electra] using member
   · obtain ⟨_, upgraded, rfl⟩ := computed
     dsimp only at shaped capped matched ⊢
-    unfold upgradeToGloas at upgraded
-    obtain ⟨root, -, rest⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
-    obtain ⟨⟨builders, pending, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
+    obtain ⟨root, window, builders, pending, rfl, -⟩ := upgradeToGloas_steps upgraded
     obtain ⟨validators, -, -, -, consolidations, -⟩ :=
-      upgradeFields_lists (config := config) state root
+      upgradeGloasFields_lists (config := config) state root
     exact shaped.of_carried capped (by decide) matched (by decide) (by decide)
       (congrArg Array.size validators) rfl rfl rfl
       (fun _ c member => ⟨by decide, consolidations ▸ member⟩)

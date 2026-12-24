@@ -43,14 +43,40 @@ open RuleHistoryTest.Base
 /-- A constant: one line, with `-` for the fork. -/
 def limit : Nat := 24576
 
+/-- A constant of type `UInt64`: one line, with its value as a number. -/
+def maxCount : UInt64 := 18446744073709551615
+
 /-- One line per fork: 50, 200 and 200. -/
 def cost : Fork → Nat
   | .early => 50
   | _ => 200
 
-/-- Two lines per fork, one for each `Bool`: 800, 2100 and 2100 cold, and 100 warm. -/
+/-- Two lines per fork, one for each `Bool`: 100 when true, and 800, 2100 and 2100 when false. -/
 def access (fork : Fork) (warm : Bool) : Nat :=
   if warm then 100 else if fork = .early then 800 else 2100
+
+/-- An enumeration with three constructors, in an order that is not alphabetical. -/
+inductive Size where
+  | small
+  | large
+  | medium
+
+/-- Three lines per fork, one per constructor in the order of the type: 1, 3 and 2. -/
+def weight (_ : Fork) : Size → Nat
+  | .small => 1
+  | .large => 3
+  | .medium => 2
+
+/-- An inductive whose constructor has a field, so it is not an enumeration. -/
+inductive Tagged where
+  | tag (n : Nat)
+
+/-- No line: the argument is not an enumeration. -/
+def tagged (_ : Fork) : Tagged → Nat
+  | .tag n => n
+
+/-- No line: a second fork is not an enumeration argument. -/
+def between (a b : Fork) : Nat := a.toNat + b.toNat
 
 /-- One line per fork, `none` where the rule has no value: none, none and `some 6`. -/
 def target : Fork → Option Nat
@@ -58,7 +84,7 @@ def target : Fork → Option Nat
   | _ => none
 
 /-- Two fields of type `Nat`, one of type `UInt64`, and one of another type, which is skipped. -/
-structure Schedule where
+structure GasSchedule where
   base : Nat
   refund : Nat
   cap : UInt64
@@ -67,12 +93,12 @@ structure Schedule where
 /-- One line per fork for each field of type `Nat` or `UInt64`.
 
 Base is 21000, refund is 15000, 4800 and 4800, and cap is 6, 9 and 9. -/
-def schedule : Fork → Schedule
+def gasSchedule : Fork → GasSchedule
   | .early => ⟨21000, 15000, 6, false⟩
   | _ => ⟨21000, 4800, 9, true⟩
 
 /-- From `middle` on: base none, 6 and 9, refund none, 0 and 1, and cap none, 8 and 12. -/
-def blobs : (fork : Fork) → Since .middle fork Schedule
+def blobs : (fork : Fork) → Since .middle fork GasSchedule
   | .late, _ => ⟨9, 1, 12, true⟩
   | _, _ => ⟨6, 0, 8, true⟩
 
@@ -85,7 +111,7 @@ def label : Fork → String
   | _ => "later"
 
 /-- An instance: skipped. -/
-instance : Inhabited Schedule := ⟨schedule .early⟩
+instance : Inhabited GasSchedule := ⟨gasSchedule .early⟩
 
 /-- A theorem: skipped. -/
 theorem cost_late : cost .late = 200 := rfl

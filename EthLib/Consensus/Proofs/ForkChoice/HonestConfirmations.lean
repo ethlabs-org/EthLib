@@ -93,31 +93,37 @@ abbrev honestConfirming : Protocol ValidatorIndex (Message preset fork)
 
 variable {config checks sources genesisTimeMs anchorState anchorBlock assignment}
 
-/-- A move of an honest validator keeps the store of the rule and the slot of its last run.
-
-Or it runs the rule, at the start of a slot later than the last one, and records that slot.
-
-A run has a store of the fork choice that is up to date, with its clock in that slot.
-
-The run is then one fast confirmation, whose confirmed block another proof splits into four cases.
--/
+/-- A move of an honest validator keeps the rule's store and last slot, or runs the rule. -/
 theorem ConfirmingMoves.fcr_eq_or {time : ℕ} {view : Set (Message preset fork)}
     {s after : ConfirmingState preset fork}
+    -- The validator moves from `s` to `after`, at the time `time` and with the view `view`.
     (moved : ConfirmingMoves config checks sources genesisTimeMs time view s after) :
-    after.fcr = s.fcr ∧ after.lastSlot = s.lastSlot ∨ ∃ slot,
-      IsSlotStart config genesisTimeMs slot time ∧ (∀ last, s.lastSlot = some last → last < slot) ∧
-      s.store.genesisTimeMs = genesisTimeMs ∧ UpToDate config checks sources time view s.store ∧
-      s.store.getCurrentSlot config = .ok slot ∧ after.store = s.store ∧
+    -- The move keeps the store of the rule.
+    after.fcr = s.fcr ∧
+      -- The move keeps the slot of the last run.
+      after.lastSlot = s.lastSlot ∨
+      -- Or the move runs the rule, and the time is the start of a slot `slot`.
+      ∃ slot, IsSlotStart config genesisTimeMs slot time ∧
+      -- That slot is later than the slot of the last run, if any.
+      (∀ last, s.lastSlot = some last → last < slot) ∧
+      -- The store of the fork choice has the time of genesis of the protocol.
+      s.store.genesisTimeMs = genesisTimeMs ∧
+      -- That store is up to date with the view.
+      UpToDate config checks sources time view s.store ∧
+      -- The clock of that store is in the slot.
+      s.store.getCurrentSlot config = .ok slot ∧
+      -- The move keeps the store of the fork choice.
+      after.store = s.store ∧
+      -- The new store of the rule comes from one fast confirmation, on some optimistic store.
       (∃ optimistic, s.store.onFastConfirmation config optimistic s.fcr = .ok after.fcr) ∧
+      -- The move records the slot as the slot of the last run.
       after.lastSlot = some slot := by
   cases moved with
   | handles _ => exact .inl ⟨rfl, rfl⟩
   | confirms start fresh genesis upToDate current confirmed =>
     exact .inr ⟨_, start, fresh, genesis, upToDate, current, rfl, ⟨_, confirmed⟩, rfl⟩
 
-/-- A property of the state of each honest validator holds along an execution of the protocol.
-
-Its case of a run gives the result of the run, which another theorem splits into four cases. -/
+/-- A property of the state of each honest validator holds along an execution of the protocol. -/
 theorem Execution.confirmingInduction {J : Set ValidatorIndex}
     (e : Execution (honestConfirming config checks sources genesisTimeMs anchorState anchorBlock
       assignment) J) {I : ValidatorIndex → ConfirmingState preset fork → Prop}
@@ -125,14 +131,19 @@ theorem Execution.confirmingInduction {J : Set ValidatorIndex}
     (start : ∀ v ∈ J, I v (e.start v))
     -- Every move of a store of the fork choice keeps it.
     (handles : ∀ v ∈ J, ∀ time view s after, I v s →
-      Handles config checks sources time view s.store after → I v ⟨after, s.fcr, s.lastSlot⟩)
+      Handles config checks sources time view s.store after →
+          I v { store := after, fcr := s.fcr, lastSlot := s.lastSlot })
     -- Every run of the rule keeps it, given the conditions of an honest run.
     (confirms : ∀ v ∈ J, ∀ time view s slot fcr optimistic, I v s →
       IsSlotStart config genesisTimeMs slot time → (∀ last, s.lastSlot = some last → last < slot) →
       s.store.genesisTimeMs = genesisTimeMs → UpToDate config checks sources time view s.store →
       s.store.getCurrentSlot config = .ok slot →
-      s.store.onFastConfirmation config optimistic s.fcr = .ok fcr → I v ⟨s.store, fcr, some slot⟩)
-    (n : ℕ) : ∀ v ∈ J, I v ((e.world n).state v) :=
+      -- If the run returns `fcr`, split in four cases elsewhere, the property holds after it.
+      s.store.onFastConfirmation config optimistic s.fcr = .ok fcr →
+          I v { store := s.store, fcr, lastSlot := some slot })
+    (n : ℕ) :
+    -- At every event, the property holds of the state of each honest validator.
+    ∀ v ∈ J, I v ((e.world n).state v) :=
   e.state_induction start (fun v honest time view s _ holds moved => by
     cases moved with
     | handles handled => exact handles v honest time view s _ holds handled
@@ -153,7 +164,7 @@ variable {ν μ : Type*}
 
 /-- The world of the fork choice inside a world of the rule: each state keeps only its store. -/
 def World.stores (w : World ν μ (ConfirmingState preset fork)) : World ν μ (Store preset fork) :=
-  ⟨w.time, w.sent, w.view, fun v => (w.state v).store⟩
+  { time := w.time, sent := w.sent, view := w.view, state := fun v => (w.state v).store }
 
 open Classical in
 /-- The event of the fork choice that an event of the rule stands for, in a world.
@@ -320,32 +331,43 @@ private theorem getForkchoiceStore_unrealizedJustification
     {store : Store preset fork}
     (made : getForkchoiceStore config anchorState anchorBlock = .ok store)
     {anchorRoot : Root} (hashed : SszType.hashTreeRoot anchorBlock = .ok anchorRoot) :
-    store.unrealizedJustification anchorRoot = .ok ⟨getCurrentEpoch anchorState, anchorRoot⟩ := by
+    store.unrealizedJustification anchorRoot =
+        .ok { epoch := getCurrentEpoch anchorState, root := anchorRoot } := by
   obtain ⟨_, blockRoot, justifications⟩ := getForkchoiceStore_unrealizedJustifications made
   rw [blockRoot, Except.ok.injEq] at hashed
   subst hashed
   simp [Store.unrealizedJustification, justifications, pure, Except.pure]
 
-/-- Before Gloas, the rule runs on a store that holds only an anchor block at slot zero.
-
-The store of the rule starts from the finalized checkpoint of the store, the anchor. -/
+/-- Before Gloas, the rule runs on a store that holds only an anchor block at slot zero. -/
 theorem onFastConfirmation_anchor {store : Store preset fork}
+    -- The rule reads any optimistic store.
     (optimistic : OptimisticStore preset fork)
+    -- The store is the one built from the anchor state and the anchor block.
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok store)
-    (stateZero : anchorState.slot = 0) (blockZero : anchorBlock.slot = 0)
+    -- The anchor state is at slot zero.
+    (stateZero : anchorState.slot = 0)
+    -- The anchor block is at slot zero.
+    (blockZero : anchorBlock.slot = 0)
+    -- The fork is before Gloas.
     (before : fork < .glamsterdam)
+    -- The parent root of the anchor block is not its own root.
     (parent : ∀ root, SszType.hashTreeRoot anchorBlock = .ok root → anchorBlock.parentRoot ≠ root)
+    -- A slot lasts at least one millisecond.
     (slots : 0 < config.SLOT_DURATION_MS) :
+    -- The rule succeeds from the store of the rule at the finalized checkpoint, the anchor.
     ∃ fcr,
       store.onFastConfirmation config optimistic (getFastConfirmationStore store) = .ok fcr := by
   obtain ⟨anchorRoot, blockRooted, blocks, states⟩ := getForkchoiceStore_maps anchored
-  obtain ⟨anchorRoot', blockRooted', -, -, justified, finalized, unrealized, -⟩ :=
-    getForkchoiceStore_anchor anchored
-  rw [blockRooted, Except.ok.injEq] at blockRooted'
-  subst blockRooted'
+  obtain ⟨anchorRun⟩ := getForkchoiceStore_ok anchored
+  have justified := anchorRun.justifiedCheckpointOk
+  have finalized := anchorRun.finalizedCheckpointOk
+  have unrealized := anchorRun.unrealizedJustifiedCheckpointOk
   have epochZero : getCurrentEpoch anchorState = 0 := by
     simp [getCurrentEpoch, computeEpochAtSlot, stateZero]
-  rw [epochZero] at justified finalized unrealized
+  -- The root of the anchor run is the root that the hashing of the anchor block gives.
+  --
+  -- The epoch of the anchor state is zero.
+  rw [anchorRun.anchorRoot_eq blockRooted, epochZero] at justified finalized unrealized
   have justification := getForkchoiceStore_unrealizedJustification anchored blockRooted
   rw [epochZero] at justification
   have current : store.getCurrentSlot config = .ok 0 :=
@@ -421,7 +443,10 @@ variable {ν μ : Type*}
 /-- A world of the fork choice, with the store of the rule and the slot of each last run. -/
 private def liftWorld (extra : ν → FastConfirmationStore × Option Slot)
     (w : World ν μ (Store preset fork)) : World ν μ (ConfirmingState preset fork) :=
-  ⟨w.time, w.sent, w.view, fun u => ⟨w.state u, (extra u).1, (extra u).2⟩⟩
+  { time := w.time
+    sent := w.sent
+    view := w.view
+    state := fun u => { store := w.state u, fcr := (extra u).1, lastSlot := (extra u).2 } }
 
 /-- An event of the fork choice, where a move keeps the store of the rule and the last run. -/
 private def liftEvent (extra : ν → FastConfirmationStore × Option Slot) :
@@ -429,7 +454,8 @@ private def liftEvent (extra : ν → FastConfirmationStore × Option Slot) :
   | .wait time => .wait time
   | .send sender message => .send sender message
   | .deliver received => .deliver received
-  | .move validator state => .move validator ⟨state, (extra validator).1, (extra validator).2⟩
+  | .move validator state =>
+    .move validator { store := state, fcr := (extra validator).1, lastSlot := (extra validator).2 }
 
 /-- A first event, then the events of the fork choice with the extra fields. -/
 private def liftEvents (extra : ν → FastConfirmationStore × Option Slot)
@@ -488,40 +514,62 @@ private theorem VoteAt.transfer
       genesisTimeMs) J} {v : ValidatorIndex} {slot : Slot} {committeeIndex : CommitteeIndex}
     {time n m : ℕ} {attestation : Attestation preset fork}
     {indexed : IndexedAttestation preset fork}
+    -- The `n`-th event of `e` is a vote of `v`, as its duty asks.
     (vote : VoteAt e v slot committeeIndex time n attestation indexed)
-    (world : e'.world m = e.world n) (event : e'.events m = e.events n) :
+    -- The world at the `m`-th event of `e'` is the world at the `n`-th event of `e`.
+    (world : e'.world m = e.world n)
+    -- The `m`-th event of `e'` is the `n`-th event of `e`.
+    (event : e'.events m = e.events n) :
+    -- The `m`-th event of `e'` is the same vote.
     VoteAt e' v slot committeeIndex time m attestation indexed := by
   obtain ⟨sends, atTime, genesis, upToDate, honestData, reads, alone⟩ := vote
   refine ⟨event.trans sends, ?_, ?_, ?_, ?_, ?_, alone⟩ <;> rw [world] <;> assumption
 
-/-- Honest validators that vote and run the rule have an execution, with one honest validator.
-
-The hypotheses are those of the execution where the validator only votes. -/
+/-- Honest validators that vote and run the rule have an execution, with one honest validator. -/
 theorem exists_votes_and_confirmations_execution {store : Store preset fork}
+    -- As in the execution where the validator only votes, the store starts from an anchor.
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok store)
-    (stateZero : anchorState.slot = 0) (blockZero : anchorBlock.slot = 0)
+    -- The state of the anchor sits at slot zero.
+    (stateZero : anchorState.slot = 0)
+    -- The block of the anchor sits at slot zero.
+    (blockZero : anchorBlock.slot = 0)
+    -- The fork is before Electra.
     (before : fork < .pectra)
+    -- The anchor block does not name its own root as its parent.
     (parent : ∀ root, SszType.hashTreeRoot anchorBlock = .ok root → anchorBlock.parentRoot ≠ root)
     {committee : Array ValidatorIndex}
+    -- The committee is the first committee of slot zero, in the anchor state.
     (committeeOk : getBeaconCommittee anchorState 0 0 = .ok committee) {v : ValidatorIndex}
-    (first : committee[0]? = some v) (small : committee.size ≤ maxAttesters preset fork)
+    -- The validator `v` holds the first seat of that committee.
+    (first : committee[0]? = some v)
+    -- That committee fits in the bits of an attestation.
+    (small : committee.size ≤ maxAttesters preset fork)
+    -- The slot duration is positive.
     (slots : 0 < config.SLOT_DURATION_MS) {due : UInt64}
-    (dueOk : getAttestationDueMs config fork = .ok due) (inSlot : due < config.SLOT_DURATION_MS)
-    (fits : store.genesisTimeMs.toNat + due.toNat < 2 ^ 64) {Δ : ℕ} (positive : 0 < Δ) :
+    -- The attestation deadline is `due` milliseconds into a slot.
+    (dueOk : getAttestationDueMs config fork = .ok due)
+    -- That deadline falls inside the slot.
+    (inSlot : due < config.SLOT_DURATION_MS)
+    -- The deadline of slot zero fits in 64 bits.
+    (fits : store.genesisTimeMs.toNat + due.toNat < 2 ^ 64) {Δ : ℕ}
+    -- The delay `Δ` is positive.
+    (positive : 0 < Δ) :
+    -- Signature checks accept every signature, as the consensus test vectors with placeholders do.
     ∃ e : Execution (honestConfirming config .acceptAll sources store.genesisTimeMs anchorState
+        -- The assignment puts the only honest validator `v` in that committee, at slot zero only.
         anchorBlock (Assignment.single v 0 0)) {v},
+      -- The execution starts at the time of the anchor.
       e.startTime = store.timeMs.toNat ∧
-      e.start = (fun _ => ⟨store, getFastConfirmationStore store, none⟩) ∧
-      -- The store of the rule of the validator starts from the finalized checkpoint.
-      --
-      -- That checkpoint is the one of its store of the fork choice.
+      -- Every validator starts with the anchor store, the rule's store from it, and no last run.
+      e.start = (fun _ => { store, fcr := getFastConfirmationStore store, lastSlot := none }) ∧
+      -- The store of the rule starts from the finalized checkpoint of the fork-choice store.
       (∀ u, (e.start u).Initial) ∧
       -- The validator does its duty to vote.
-      --
+      Votes 0 e.toForkChoice ∧
       -- It does its duty to run the rule for the set of only slot zero.
-      --
+      Confirms {0} 0 e ∧
       -- The execution is synchronous for every positive delay.
-      Votes 0 e.toForkChoice ∧ Confirms {0} 0 e ∧ e.Synchronous Δ ∧
+      e.Synchronous Δ ∧
       -- The store of the fork choice of the validator stays reachable from the anchor.
       ∀ n, Store.Reachable config anchorState anchorBlock ((e.world n).state v).store := by
   obtain ⟨e₀, startTime₀, start₀, -, votes₀, ⟨-, unbounded₀, deliver₀⟩, reachable₀⟩ :=

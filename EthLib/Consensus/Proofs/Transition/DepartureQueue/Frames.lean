@@ -68,12 +68,20 @@ private def DepartureCoverage {f h : Fork} (s : BeaconState preset f) (t : Beaco
 /-- Accessor-level matching covers every existing index of a registry with 64-bit positions. -/
 private theorem DepartureCoverage.of_accessor {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} {calls : List (IndexedDepartureCall preset config)}
+    -- Each position of the registry of `s` fits a 64-bit validator index.
     (indexable : s.RegistryIndexable)
+    -- Each validator index read as `old` in `s` and `next` in `t`, newly exiting, has a call.
     (covered : ∀ other old next, getValidator s other = .ok old →
       getValidator t other = .ok next → old.exitEpoch = FAR_FUTURE_EPOCH →
       next.exitEpoch ≠ FAR_FUTURE_EPOCH → ∃ called ∈ calls,
-        called.index = some other.toNat ∧ called.call.epoch = next.exitEpoch ∧
-          called.call.amount = old.effectiveBalance) : DepartureCoverage s t calls := by
+        -- The call of `calls` is tagged with the position of the validator index.
+        called.index = some other.toNat ∧
+          -- The call gives the exit epoch of `next`.
+          called.call.epoch = next.exitEpoch ∧
+          -- The call spends the effective balance of `old`.
+          called.call.amount = old.effectiveBalance) :
+    -- The calls cover every newly assigned exit from `s` to `t`.
+    DepartureCoverage s t calls := by
   intro i old next before after unset assigned
   have inside := (Array.getElem?_eq_some_iff.mp before).1
   have small : i < 2 ^ 64 := Nat.lt_of_lt_of_le inside indexable
@@ -89,10 +97,18 @@ private theorem DepartureCoverage.of_accessor {f h : Fork} {s : BeaconState pres
 private theorem DepartureCoverage.append {f h k : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} {u : BeaconState preset k}
     {first second : List (IndexedDepartureCall preset config)}
-    (one : DepartureCoverage s t first) (two : DepartureCoverage t u second)
-    (lifeOne : RegistryLifecycle s t) (lifeTwo : RegistryLifecycle t u)
+    -- The calls `first` cover the new exits from `s` to `t`.
+    (one : DepartureCoverage s t first)
+    -- The calls `second` cover the new exits from `t` to `u`.
+    (two : DepartureCoverage t u second)
+    -- From `s` to `t`, each validator stays at its position, with its assigned epochs.
+    (lifeOne : RegistryLifecycle s t)
+    -- From `t` to `u`, each validator stays at its position, with its assigned epochs.
+    (lifeTwo : RegistryLifecycle t u)
+    -- From `s` to `t`, each validator of `s` keeps its effective balance.
     (balances : ∀ (i : Nat) (old next : Validator), s.validators.data[i]? = some old →
       t.validators.data[i]? = some next → next.effectiveBalance = old.effectiveBalance) :
+    -- The calls `first`, then `second`, cover the new exits from `s` to `u`.
     DepartureCoverage s u (first ++ second) := by
   intro i old last before after unset assigned
   obtain ⟨middle, middleFound, _⟩ := lifeOne.validators i old before
@@ -113,10 +129,18 @@ private theorem DepartureCoverage.append {f h k : Fork} {s : BeaconState preset 
 private theorem DepartureCoverage.append_of_effectiveKept {f h k : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} {u : BeaconState preset k}
     {first second : List (IndexedDepartureCall preset config)}
-    (one : DepartureCoverage s t first) (two : DepartureCoverage t u second)
-    (lifeOne : RegistryLifecycle s t) (lifeTwo : RegistryLifecycle t u)
+    -- The calls `first` cover the new exits from `s` to `t`.
+    (one : DepartureCoverage s t first)
+    -- The calls `second` cover the new exits from `t` to `u`.
+    (two : DepartureCoverage t u second)
+    -- From `s` to `t`, each validator stays at its position, with its assigned epochs.
+    (lifeOne : RegistryLifecycle s t)
+    -- From `t` to `u`, each validator stays at its position, with its assigned epochs.
+    (lifeTwo : RegistryLifecycle t u)
+    -- From `s` to `t`, each position of the registry of `s` keeps its effective balance.
     (balances : ∀ i, i < s.validators.data.size →
       effectiveAt ⟨h, t⟩ i = effectiveAt ⟨f, s⟩ i) :
+    -- The calls `first`, then `second`, cover the new exits from `s` to `u`.
     DepartureCoverage s u (first ++ second) := by
   apply one.append two lifeOne lifeTwo
   intro i old next before after
@@ -287,38 +311,35 @@ private theorem preActivation_departureQueues {fork : Fork} {s t : BeaconState p
     (electra : .pectra ≤ fork) {index : ValidatorIndex}
     (ok : queuePreActivation s electra index = .ok t) :
     departureQueues electra t = departureQueues electra s := by
-  simp only [queuePreActivation, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, _, setBalance, _, setValidator, rfl⟩ := ok
-  obtain ⟨_, rfl⟩ := setValidator_ok setValidator
-  obtain ⟨_, rfl⟩ := setBalance_ok setBalance
+  obtain ⟨_, _, _, rfl⟩ := queuePreActivation_writes ok
   rfl
 
 private theorem compoundingExcess_departureQueues {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) {index : Nat}
     (ok : queueCompoundingExcess s electra index = .ok t) :
     departureQueues electra t = departureQueues electra s := by
-  unfold queueCompoundingExcess at ok
-  split at ok
-  · split at ok
-    · exact queueExcess_departureQueues electra (liftAccessor_ok.mp ok)
-    · cases ok; rfl
-  · cases ok; rfl
+  rcases queueCompoundingExcess_cases ok with rfl | ⟨_, -, -, queueOk⟩
+  · rfl
+  · exact queueExcess_departureQueues electra queueOk
 
-/-- The Electra upgrade sets both departure queues and an empty queue of partial withdrawals.
-
-Its two folds keep all five fields. -/
+/-- The Electra upgrade sets both departure queues and an empty queue of partial withdrawals. -/
 private theorem electra_departure_initialization {s : BeaconState preset .dencun}
+    -- The upgrade to Electra takes `s` to `t`.
     {t : BeaconState preset .pectra} (ok : upgradeToElectra config s = .ok t) :
+    -- Some epochs `first`, `exitEpoch` and some balances `exitRate`, `consolidationRate`.
     ∃ first exitEpoch exitRate consolidationRate,
+      -- The epoch `first` is the activation exit epoch of the current epoch of `s`.
       computeActivationExitEpoch preset (getCurrentEpoch s) = .ok first ∧
+      -- The epoch `exitEpoch` is one past the max of `first` and the assigned exit epochs of `s`.
       Uint64.addChecked (s.validators.data.foldl (init := first) fun latest validator =>
         if validator.exitEpoch = FAR_FUTURE_EPOCH then latest else max latest validator.exitEpoch)
         1 = .ok exitEpoch ∧
+      -- The fields are `exitEpoch`, `exitRate`, `first`, `consolidationRate` and an empty queue.
       departureQueues (by decide) t = (exitEpoch, exitRate, first, consolidationRate, #[]) := by
   simp only [upgradeToElectra, bind_ok_iff, liftAccessor_ok, liftArith, mapError_ok_iff] at ok
   obtain ⟨first, firstOk, exitEpoch, exitOk, exitRate, _, consolidationRate, _, middle,
     queued, compounded⟩ := ok
+  -- The two folds keep all five fields.
   have one := foldlM_ok_invariant
     (fun u => departureQueues (by decide) u = (exitEpoch, exitRate, first, consolidationRate, #[]))
     (fun a i b kept step => (preActivation_departureQueues (by decide) step).trans kept)
@@ -372,9 +393,7 @@ private theorem processPendingConsolidations_departureQueues {fork : Fork}
     {s t : BeaconState preset fork} (electra : .pectra ≤ fork)
     (ok : processPendingConsolidations s electra = .ok t) :
     departureQueues electra t = departureQueues electra s := by
-  simp only [processPendingConsolidations, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨epoch, _, ⟨passed, read⟩, processed, rfl⟩ := ok
+  obtain ⟨-, _, _, _, processed, -, rfl⟩ := processPendingConsolidations_eq ok
   exact passPendingConsolidations_departureQueues electra processed
 
 private theorem inactivity_departureQueues {fork : Fork} {s t : BeaconState preset fork}
@@ -548,29 +567,22 @@ private theorem registryEntry_departureQueues {fork : Fork} {s t : BeaconState p
     (ok : updateRegistryEntryElectra config activation s index = .ok t) :
     departureQueues electra t = departureQueues electra s ∨
       ∃ validatorIndex, initiateValidatorExit config s validatorIndex = .ok t := by
-  simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨validator, _, ok⟩ := ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor_ok] at ok
-    obtain ⟨epoch, _, set⟩ := ok
-    obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+  obtain ⟨_, -, ⟨-, _, -, set⟩ | ⟨-, -, i, -, exited⟩ | ⟨-, -, -, set⟩ | ⟨-, -, -, rfl⟩⟩ :=
+    updateRegistryEntryElectra_steps ok
+  · obtain ⟨_, rfl⟩ := setValidatorAt_ok set
     exact .inl rfl
-  · split at ok
-    · simp only [bind_ok_iff, liftAccessor_ok] at ok
-      obtain ⟨validatorIndex, _, exited⟩ := ok
-      exact .inr ⟨validatorIndex, exited⟩
-    · split at ok
-      · obtain ⟨_, rfl⟩ := setValidatorAt_ok (liftAccessor_ok.mp ok)
-        exact .inl rfl
-      · cases ok
-        exact .inl rfl
+  · exact .inr ⟨i, exited⟩
+  · obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+    exact .inl rfl
+  · exact .inl rfl
 
 /-- Before Gloas every successful exit rate is bounded by the configured shared cap. -/
-private theorem exitChurnLimit_le_cap {fork : Fork} {s : BeaconState preset fork} {rate : Gwei}
-    (early : fork < .glamsterdam) (ok : exitChurnLimit config s = .ok rate) :
+private theorem exitChurnLimitAtFork_le_cap {fork : Fork} {s : BeaconState preset fork}
+    {rate : Gwei}
+    (early : fork < .glamsterdam) (ok : exitChurnLimitAtFork config s = .ok rate) :
     rate.toNat ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat := by
   have notGloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt early
-  simp only [exitChurnLimit, notGloas, ↓reduceIte, getActivationExitChurnLimit,
+  simp only [exitChurnLimitAtFork, notGloas, ↓reduceIte, getActivationExitChurnLimit,
     bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
   obtain ⟨whole, _, rfl⟩ := ok
   exact UInt64.le_iff_toNat_le.mp Std.min_le_left
@@ -578,13 +590,13 @@ private theorem exitChurnLimit_le_cap {fork : Fork} {s : BeaconState preset fork
 /-- The exit churn limit of a state is at most a bound, whenever it is computed. -/
 private def ExitRateBelow (config : Config) {fork : Fork} (exitCap : Nat)
     (s : BeaconState preset fork) : Prop :=
-  ∀ rate : Gwei, exitChurnLimit config s = .ok rate → rate.toNat ≤ exitCap
+  ∀ rate : Gwei, exitChurnLimitAtFork config s = .ok rate → rate.toNat ≤ exitCap
 
 /-- Before Gloas, every state keeps its exit churn limit below the shared cap. -/
 private theorem ExitRateBelow.of_max {fork : Fork} (early : fork < .glamsterdam)
     (s : BeaconState preset fork) :
     ExitRateBelow config config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat s :=
-  fun _ ok => exitChurnLimit_le_cap early ok
+  fun _ ok => exitChurnLimitAtFork_le_cap early ok
 
 private theorem exitUpdate_consolidationFrame {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) {amount : Gwei} {epoch : Epoch}
@@ -601,8 +613,8 @@ private theorem initiateExit_consolidationFrame {fork : Fork} {s t : BeaconState
     initiateValidatorExit_ok ok
   · rw [unchanged.2]
   · have called : computeExitEpochAndUpdateChurn config s electra v.effectiveBalance =
-        .ok (queued, epoch) := by
-      simpa only [exitQueue, electra, ↓reduceDIte] using scheduled
+        .ok (queued, epoch) := by simpa only
+          [exitEpochAndUpdateChurnAtFork, electra, ↓reduceDIte] using scheduled
     obtain ⟨_, rfl⟩ := setValidator_ok set
     change (departureQueues electra queued).2.2 = (departureQueues electra s).2.2
     exact (exitUpdate_consolidationFrame electra called :)
@@ -641,7 +653,7 @@ private theorem ExitRateBelow.of_prefix {fork : Fork} {s t : BeaconState preset 
   intro rate computed
   apply below rate
   rw [← computed]
-  simp only [exitChurnLimit, getExitChurnLimit, getActivationExitChurnLimit,
+  simp only [exitChurnLimitAtFork, getExitChurnLimit, getActivationExitChurnLimit,
     getBalanceChurnLimit, total]
 
 /-- A state with the same registry and slot has the same exit churn limit. -/
@@ -653,18 +665,22 @@ private theorem ExitRateBelow.of_validators {fork : Fork} {s t : BeaconState pre
     ⟨Nat.le_of_eq (congrArg Array.size validators).symm,
       ActiveStep.of_validators validators slot, effectiveKept_data validators⟩ below
 
-/-- From Electra, upgrades carry both departure queues and the registry.
-
-The upgrades are those to Fulu, Gloas and Heze.
-
-Gloas onboards builders, which changes only the builders and the pending deposits. -/
+/-- From Electra, the upgrades to Fulu, Gloas and Heze carry the departure queues and registry. -/
 private theorem upgrades_departureQueues {s t : ForkedBeaconState preset}
+    -- The fork of `s` is Electra or later.
     (electra : .pectra ≤ s.fork)
-    (ok : processUpgrades config checks s = .ok t) (targetElectra : .pectra ≤ t.fork)
+    -- The upgrades due take `s` to `t`.
+    (ok : processUpgrades config checks s = .ok t)
+    -- The fork of `t` is Electra or later.
+    (targetElectra : .pectra ≤ t.fork)
     (early : t.fork < .izar) :
+    -- The departure queues and the partial withdrawals stay.
     departureQueues targetElectra t.state = departureQueues electra s.state ∧
+      -- The registry stays.
       t.state.validators.data = s.state.validators.data ∧
+      -- The balances stay.
       t.state.balances.data = s.state.balances.data ∧
+      -- The pending consolidations stay.
       (t.state.pendingConsolidations targetElectra).data =
         (s.state.pendingConsolidations electra).data := by
   fun_induction processUpgrades config checks s generalizing t with
@@ -701,10 +717,8 @@ private theorem upgrades_departureQueues {s t : ForkedBeaconState preset}
       obtain ⟨_, upgraded, rfl⟩ := nextOk
       refine ⟨?_, (upgradeToGloas_spec upgraded).1, (upgradeToGloas_spec upgraded).2.1,
         (upgradeToGloas_kept upgraded).2.1⟩
-      unfold upgradeToGloas at upgraded
-      obtain ⟨root, -, rest⟩ := bind_ok_iff.mp upgraded
-      obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
-      obtain ⟨⟨builders, pending, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
+      -- The upgrade carries the departure queues of the Fulu state.
+      obtain ⟨root, window, builders, pending, rfl, -⟩ := upgradeToGloas_steps upgraded
       rfl
     · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
       obtain ⟨_, upgraded, rfl⟩ := nextOk
@@ -745,7 +759,8 @@ private theorem sitePrefixPreRequestLaws {fork : Fork} :
     intro a _ _ old new address found written _ credentials
     subst new
     have active : ∀ epoch ≤ activityFixedEpoch a,
-        isActiveValidator { old with withdrawalCredentials := executionCredentials address } epoch =
+        isActiveValidator
+          { old with withdrawalCredentials := eth1WithdrawalCredentials address } epoch =
           isActiveValidator old epoch := by
       intro _ _
       simp only [isActiveValidator]
@@ -830,15 +845,12 @@ private theorem withdrawalRequest_consolidationFrame {fork : Fork}
   · rfl
   · have frame := initiateExit_consolidationFrame electra initiated
     rw [frame]
-  · simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok] at paid
-    obtain ⟨_, _, _, _, paid⟩ := paid
-    split at paid
-    · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at paid
-      obtain ⟨⟨queued, epoch⟩, called, _, _, _, _, rfl⟩ := paid
-      have frame := exitUpdate_consolidationFrame electra called
+  · rcases requestPartialWithdrawal_steps paid with
+        rfl | ⟨_, queued, epoch, _, _, called, -, -, rfl⟩
+    · rfl
+    · have frame := exitUpdate_consolidationFrame electra called
       change ((departureQueues electra queued).2.2.1, (departureQueues electra queued).2.2.2.1) = _
       rw [frame]
-    · cases paid; rfl
 
 private theorem epoch_consolidationFrame {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork)
@@ -873,22 +885,31 @@ private theorem slot_consolidationFrame {fork : Fork} {s t : BeaconState preset 
     obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
     exact cachedEq ▸ rfl
   change (departureQueues electra run.epoched).2.2 = (departureQueues electra s).2.2
-  obtain ⟨_, advance⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨_, advance⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
   · exact (epoch_consolidationFrame electra advance).trans cachedFrame
   · rw [same]
     exact cachedFrame
 
-/-- Before Gloas, the input step keeps the registry.
-
-The sync aggregate keeps the registry and the queues. -/
-private theorem block_departure_parts {fork : Fork} (electra : .pectra ≤ fork)
+/-- Before Gloas, a block keeps the registry outside its operations, and its sync the queues. -/
+private theorem block_departure_parts {fork : Fork}
+    -- The fork is Electra or later.
+    (electra : .pectra ≤ fork)
+    -- The fork is before Gloas.
     (early : fork < .glamsterdam) {engine : ExecutionEngine preset fork}
     {s t : BeaconState preset fork} {block : BeaconBlock preset fork}
+    -- The block takes `s` to `t`.
     (ok : processBlock config checks engine s block = .ok t) :
+    -- Some states `voted` and `operated` sit between the stages.
     ∃ voted operated,
+      -- The input stage takes `s` to `voted`.
       OperationsInput config checks engine s block voted ∧
+      -- The operations take `voted` to `operated`.
       processOperations config checks voted block.body s.latestBlockHeader.slot = .ok operated ∧
-      voted.validators = s.validators ∧ t.validators = operated.validators ∧
+      -- The input stage keeps the registry.
+      voted.validators = s.validators ∧
+      -- The sync aggregate keeps the registry.
+      t.validators = operated.validators ∧
+      -- The sync aggregate keeps the departure queues and the partial withdrawals.
       departureQueues electra t = departureQueues electra operated := by
   obtain ⟨voted, operated, started, operations, -, head, -, finish⟩ :=
     processBlock_parts_of
@@ -930,11 +951,18 @@ The upgrade to Izar assigns the validators by role.
 `computeValidators_spec`, `upgradePqValidator_eq` and `computeValidators_kept` state it. -/
 theorem processUpgrades_retained_data {preset : Preset} {config : Config}
     {checks : SignatureChecks} {s t : ForkedBeaconState preset}
+    -- The fork of `s` is Electra or later.
     (electra : .pectra ≤ s.fork)
-    (ok : processUpgrades config checks s = .ok t) (targetElectra : .pectra ≤ t.fork)
+    -- The upgrades due take `s` to `t`.
+    (ok : processUpgrades config checks s = .ok t)
+    -- The fork of `t` is Electra or later.
+    (targetElectra : .pectra ≤ t.fork)
     (early : t.fork < .izar) :
+    -- The registry stays.
     t.state.validators.data = s.state.validators.data ∧
+      -- The balances stay.
       t.state.balances.data = s.state.balances.data ∧
+      -- The pending consolidations stay.
       (t.state.pendingConsolidations targetElectra).data =
         (s.state.pendingConsolidations electra).data :=
   (upgrades_departureQueues electra ok targetElectra early).2

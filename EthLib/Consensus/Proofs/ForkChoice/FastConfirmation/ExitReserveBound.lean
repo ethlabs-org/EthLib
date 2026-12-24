@@ -97,7 +97,7 @@ theorem trace_window_selected_carry_le {α : Type} {earliest last : Epoch}
         · exact Nat.zero_le _
       -- It leaves at most a churn and the carry above it in its epoch.
       have leftLe : (f x).left.toNat ≤ cap + X := by
-        obtain ⟨placed, spent, exact⟩ := churnQueue_spend (f x).computed
+        obtain ⟨placed, spent, exact⟩ := placeInChurnQueue_spend (f x).computed
         have rate := rates x (by simp)
         rcases exact with same | below
         · rw [← same, Nat.sub_self, Nat.zero_mul, Nat.add_zero] at spent
@@ -296,12 +296,12 @@ private theorem consolidationShare_le (order : ExitChurnOrder config) {fork : Fo
 theorem exitChurnLimit_le_exitCapAt (order : ExitChurnOrder config) {fork : Fork}
     {s : BeaconState preset fork} {T rate : Gwei}
     (totals : ∀ total, getTotalActiveBalance s = .ok total → total.toNat ≤ T.toNat)
-    (computed : exitChurnLimit config s = .ok rate) : rate.toNat ≤ exitCapAt config preset T := by
+    (computed : exitChurnLimitAtFork config s = .ok rate) : rate.toNat ≤ exitCapAt config preset T := by
   by_cases gloas : .glamsterdam ≤ fork
-  · simp only [exitChurnLimit, gloas, ↓reduceIte] at computed
+  · simp only [exitChurnLimitAtFork, gloas, ↓reduceIte] at computed
     obtain ⟨total, totalOk, -, rfl⟩ := getExitChurnLimit_ok_iff.mp computed
     exact share_le (totals total totalOk) (Nat.le_refl _) order.exitPositive _
-  · simp only [exitChurnLimit, gloas, ↓reduceIte, getActivationExitChurnLimit, bind_ok_iff,
+  · simp only [exitChurnLimitAtFork, gloas, ↓reduceIte, getActivationExitChurnLimit, bind_ok_iff,
       pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨balance, balanceOk, rfl⟩ := computed
     rw [UInt64.toNat_min]
@@ -566,9 +566,9 @@ private theorem exit_kept {g x y : ForkedBeaconState preset}
 
 Izar is one upgrade, from Heze to the tag `.pq`. -/
 private theorem nextFork_epochs {f g : Fork} {e : Epoch}
-    (scheduled : config.nextFork f = some (g, e)) :
+    (scheduled : config.nextConsensusFork f = some (g, e)) :
     (g = .pectra → e = config.ELECTRA_FORK_EPOCH) ∧ (g = .pq → e = config.IZAR_FORK_EPOCH) := by
-  cases f <;> simp only [Config.nextFork, Option.some.injEq, Prod.mk.injEq,
+  cases f <;> simp only [Config.nextConsensusFork, Option.some.injEq, Prod.mk.injEq,
     reduceCtorEq] at scheduled <;> obtain ⟨rfl, rfl⟩ := scheduled <;> simp
 
 /-- When Electra starts before Izar, the step that reaches Electra ends before Izar.
@@ -592,7 +592,7 @@ theorem crossing_before_izar {u w : ForkedBeaconState preset}
       (fun {pre post} due held next => by
         have slot := (upgradeFrame_upgradeNext next).slot
         have reached := upgradeNext_fork next
-        cases scheduled : config.nextFork pre.fork with
+        cases scheduled : config.nextConsensusFork pre.fork with
         | none => simp [scheduled] at reached
         | some entry =>
           obtain ⟨g, e⟩ := entry
@@ -608,7 +608,7 @@ theorem crossing_before_izar {u w : ForkedBeaconState preset}
                 rw [← reached] at still
                 obtain ⟨fork, state⟩ := pre
                 simp only at early scheduled
-                cases fork <;> simp only [Config.nextFork, Option.some.injEq, Prod.mk.injEq,
+                cases fork <;> simp only [Config.nextConsensusFork, Option.some.injEq, Prod.mk.injEq,
                   reduceCtorEq] at scheduled <;>
                   obtain ⟨rfl, rfl⟩ := scheduled <;>
                   first | rfl | (exfalso; revert early; decide) | (exfalso; revert still; decide)
@@ -621,7 +621,7 @@ theorem crossing_before_izar {u w : ForkedBeaconState preset}
               rw [← reached] at late
               obtain ⟨fork, state⟩ := pre
               simp only at early scheduled
-              cases fork <;> simp only [Config.nextFork, Option.some.injEq, Prod.mk.injEq,
+              cases fork <;> simp only [Config.nextConsensusFork, Option.some.injEq, Prod.mk.injEq,
                 reduceCtorEq] at scheduled <;>
                 obtain ⟨rfl, rfl⟩ := scheduled <;>
                 first | rfl | (exfalso; revert late; decide)
@@ -731,7 +731,7 @@ private theorem Step.new_exits_unassigned_beforeElectra {m n : ForkedBeaconState
     obtain ⟨run, rfl⟩ := advanceSlot_steps slotOk
     obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
     have epoched : run.epoched.validators.data.size = m.state.validators.data.size := by
-      obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+      obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
       · rw [processEpoch_size_beforeElectra early epochedOk, cachedEq]
       · rw [same, cachedEq]
     have upgraded : n.state.validators.data.size = m.state.validators.data.size :=
@@ -863,7 +863,7 @@ private theorem applyPendingDeposit_exits {f : Fork} {s t : BeaconState preset f
     split at read
     · rename_i at_
       cases read
-      exact .inr ⟨by omega, .inl (by simp [getValidatorFromDeposit])⟩
+      exact .inr ⟨by omega, .inl (by simp [validatorOfDeposit, validatorOfRounded])⟩
     · exact .inl ⟨w, read, rfl⟩
 
 /-- From Izar the pending deposits of an epoch keep every exit.
@@ -992,7 +992,7 @@ private theorem advanceSlot_exitFar {f : Fork} {s t : BeaconState preset f}
   obtain ⟨writes, cachedEq⟩ := processSlot_ok run.cachedOk
   have sizeEq : run.cached.validators.data.size = s.validators.data.size := by
     rw [cachedEq]
-  obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
   · have atEpoched := PinDrift.Internal.ExitFarFrom.of_epoch electra before epochedOk
       (Nat.le_of_eq sizeEq)
     exact fun i v large found => atEpoched i v large found
@@ -1012,7 +1012,7 @@ private theorem advanceSlot_exits_izar {f : Fork} {s t : BeaconState preset f}
     rw [cachedEq]; rfl
   have sizeEq : run.cached.validators.data.size = s.validators.data.size := by
     rw [cachedEq]
-  obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
   · have bound := processEpoch_exits_izar pq epochedOk
     rw [cachedEpoch, sizeEq] at bound
     exact fun i v large found => bound i v large found

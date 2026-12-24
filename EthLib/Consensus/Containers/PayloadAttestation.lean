@@ -15,7 +15,7 @@ The state records, for each recent slot, whether its block has a payload.
 
 [EIP-7732] adds them; on 2026-11-03 the EIP was in Last Call.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#new-containers
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#new-containers
 -/
 
 @[expose] public section
@@ -40,7 +40,7 @@ instance : SszType PayloadAttestationData :=
   .container ["beacon_block_root", "slot", "payload_present", "blob_data_available"]
     (fun d => (d.beaconBlockRoot, d.slot, d.payloadPresent, d.blobDataAvailable))
     (fun (beaconBlockRoot, slot, payloadPresent, blobDataAvailable) =>
-      ⟨beaconBlockRoot, slot, payloadPresent, blobDataAvailable⟩)
+      { beaconBlockRoot, slot, payloadPresent, blobDataAvailable })
 
 /-- The vote of one member of the committee, with its signature.
 
@@ -60,8 +60,7 @@ structure PayloadAttestationMessage (fork : Fork) where
 instance {fork : Fork} : SszType (PayloadAttestationMessage fork) :=
   .container ["validator_index", "data", "signature"]
     (fun m => (m.validatorIndex, m.data, m.signature, m.xmssSignature))
-    (fun (validatorIndex, data, signature, xmssSignature) =>
-      ⟨validatorIndex, data, signature, xmssSignature⟩)
+    (fun (validatorIndex, data, signature, xmssSignature) => { validatorIndex, data, signature, xmssSignature })
 
 /-- The size of one slot's payload committee at the fork. -/
 def ptcSize (preset : Preset) (fork : Fork) : UInt64 :=
@@ -110,9 +109,9 @@ def PayloadAttestation.activeFields : List Bool := [true, true, true]
 instance {preset : Preset} : SszType (PayloadAttestation preset) :=
   .progressiveContainer PayloadAttestation.activeFields ["aggregation_bits", "data", "signature"]
     (fun a => (a.aggregationBits, a.data, a.signature))
-    (fun (aggregationBits, data, signature) => ⟨aggregationBits, data, signature⟩)
+    (fun (aggregationBits, data, signature) => { aggregationBits, data, signature })
 
-/-- The aggregated votes that a beacon block includes. -/
+/-- The aggregated votes that a beacon block includes, a progressive list with a limit. -/
 abbrev PayloadAttestations (preset : Preset) :=
   LimitedProgressiveList (PayloadAttestation preset) preset.MAX_PAYLOAD_ATTESTATIONS.toNat
 
@@ -132,6 +131,6 @@ instance {preset : Preset} : SszType (IndexedPayloadAttestation preset) :=
   .progressiveContainer IndexedPayloadAttestation.activeFields
     ["attesting_indices", "data", "signature"]
     (fun a => (a.attestingIndices, a.data, a.signature))
-    (fun (attestingIndices, data, signature) => ⟨attestingIndices, data, signature⟩)
+    (fun (attestingIndices, data, signature) => { attestingIndices, data, signature })
 
 end EthLib.Consensus

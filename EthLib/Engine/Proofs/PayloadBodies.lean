@@ -268,7 +268,7 @@ theorem bodiesByHashParams_eq_ok_iff {params : Lean.Json} {hashes : List Hash32}
     | [] => simp [bind, Except.bind, pure, Except.pure]
     | [h] =>
       simp only [Lean.Json.arr.injEq, Array.mk.injEq, List.cons.injEq, and_true,
-        ← Serialization.JsonRpc.array_fixed_false_eq_ok_iff (what := "hashes")
+        ← Serialization.JsonRpc.array_fixedBytes_false_eq_ok_iff (what := "hashes")
           (w := "block hash")]
       simp [bind, Except.bind, pure, Except.pure]
     | _ :: _ :: _ => simp [bind, Except.bind, pure, Except.pure]
@@ -280,7 +280,7 @@ The first is the start, and the second is the count.
 
 Each is `0x` and its lowercase hex digits, without leading zeros. -/
 theorem bodiesByRangeParams_eq_ok_iff {params : Lean.Json} {start count : UInt64} :
-    bodiesByRangeParams params = .ok (start, count) ↔
+    bodiesByRangeParams params = .ok { start, count } ↔
       params = .arr #[Serialization.JsonRpc.quantityJson start.toNat,
         Serialization.JsonRpc.quantityJson count.toNat] := by
   cases params with
@@ -310,7 +310,7 @@ theorem bodiesByHashParams_json (hashes : List Hash32) :
 
 /-- The decoder of a request by range reads back the start and the count that the writer writes. -/
 theorem bodiesByRangeParams_json (start count : UInt64) :
-    bodiesByRangeParams (bodiesByRangeParamsJson start count) = .ok (start, count) :=
+    bodiesByRangeParams (bodiesByRangeParamsJson start count) = .ok { start, count } :=
   bodiesByRangeParams_eq_ok_iff.mpr rfl
 
 /-! ## The answer as JSON -/

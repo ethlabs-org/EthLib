@@ -26,7 +26,9 @@ namespace EthLib.Networking.Encoding.Protobuf
 
 open EthLib.Networking.Encoding.Varint (VarintError)
 
-/-- The largest field number. -/
+/-- The largest field number, `536,870,911`, of [§Assigning Field Numbers][fields] of proto2.
+
+[fields]: https://github.com/protocolbuffers/protocolbuffers.github.io/blob/7712b0c36f911534ef07b755900aa142efc39b9f/content/programming-guides/proto2.md#assigning-field-numbers-assigning -/
 def maxField : Nat := 2 ^ 29 - 1
 
 /-- Every way reading records can fail. -/
@@ -73,7 +75,11 @@ inductive Value where
   | i32 (bytes : Vector UInt8 4)
   deriving DecidableEq
 
-/-- The wire type of a value; a group is written with its start type. -/
+/-- The wire type of a value; a group is written with its start type.
+
+The IDs are those of the table of wire types in [§Message Structure][structure].
+
+[structure]: https://github.com/protocolbuffers/protocolbuffers.github.io/blob/7712b0c36f911534ef07b755900aa142efc39b9f/content/programming-guides/encoding.md#message-structure-structure -/
 def Value.wireType : Value → Nat
   | .varint _ => 0
   | .i64 _ => 1
@@ -205,9 +211,9 @@ def readRecord (fuel : Nat) (bytes : List UInt8) : Except ProtobufError (Record 
   --
   -- The caller gives the budget, so the bytes after the tag are never counted.
   if wire = 3 then
-    return (⟨field, .group⟩, ← skipGroup fuel [field] rest)
+    return ({ field, value := .group }, ← skipGroup fuel [field] rest)
   let (value, rest) ← readScalar wire rest
-  return (⟨field, value⟩, rest)
+  return ({ field, value }, rest)
 
 /-- The records of a message, in the order of the input. -/
 def records (bytes : List UInt8) : Except ProtobufError (List Record) :=
@@ -236,7 +242,7 @@ def valuesOf (rs : List Record) (field : Nat) : List Value :=
 /-! ## Writing -/
 
 /-- A length-delimited record. -/
-def lenRecord (field : Nat) (bytes : ByteArray) : Record := ⟨field, .len bytes⟩
+def lenRecord (field : Nat) (bytes : ByteArray) : Record := { field, value := .len bytes }
 
 /-- A string record, in UTF-8. -/
 def stringRecord (field : Nat) (s : String) : Record := lenRecord field s.toUTF8

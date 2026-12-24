@@ -22,6 +22,17 @@ open Base
 variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
   {state after : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
 
+/-- From Gloas, a payload holds no request exactly when each of its lists is empty.
+
+The last conjunct counts the PQ registrations, which exist from Heze. -/
+theorem ExecutionRequests.isEmpty_iff {requests : ExecutionRequests preset fork} :
+    requests.isEmpty gloas = true ↔
+      requests.deposits.data = #[] ∧ requests.withdrawals.data = #[] ∧
+        requests.consolidations.data = #[] ∧ (requests.builderDeposits gloas).data = #[] ∧
+        (requests.builderExits gloas).data = #[] ∧ requests.pqCount = 0 := by
+  simp only [ExecutionRequests.isEmpty, Bool.and_eq_true, Array.isEmpty_iff, beq_iff_eq,
+    and_assoc]
+
 /-- An empty parent leaves the state as it is when the block carries no request. -/
 theorem processParentExecutionPayload_of_empty {body : BeaconBlockBody preset fork}
     (empty : (body.signedExecutionPayloadBid gloas).message.parentBlockHash ≠
@@ -40,7 +51,7 @@ theorem processParentExecutionPayload_of_empty_requests {body : BeaconBlockBody 
       .error (.parentRequestsNotEmpty ((body.parentExecutionRequests gloas).count gloas)) := by
   simp [processParentExecutionPayload, empty, requests, ensure, bind, Except.bind]
 
-/-- A parent payload step succeeds only when four lists of requests fit their limits.
+/-- A parent payload step succeeds only when its lists of requests fit their limits.
 
 An empty parent takes no request, and the types of the lists bound the counts of a full parent. -/
 theorem processParentExecutionPayload_counts {body : BeaconBlockBody preset fork}
@@ -72,8 +83,8 @@ theorem processParentExecutionPayload_counts {body : BeaconBlockBody preset fork
     simp only [heze, ↓reduceDIte] at registrations
     omega
   -- For a full parent, the type of each list of requests bounds its count.
-  · exact ⟨(body.parentExecutionRequests gloas).withdrawals.bound,
-      (body.parentExecutionRequests gloas).consolidations.bound,
+  · exact ⟨(body.parentExecutionRequests gloas).withdrawals.size_le_limit,
+      (body.parentExecutionRequests gloas).consolidations.size_le_limit,
       ((body.parentExecutionRequests gloas).builderDeposits gloas).bound,
       ((body.parentExecutionRequests gloas).builderExits gloas).bound,
       fun heze => ⟨((body.parentExecutionRequests gloas).validatorPqRegistrations heze).bound,
@@ -107,41 +118,50 @@ theorem parentRequestsRoot_of_not_before {parentBid : ExecutionPayloadBid preset
       liftSsz (Serialization.Ssz.SszType.hashTreeRoot requests) := by
   exact ite_eq_right fun ⟨⟨heze, _⟩, before⟩ => late ⟨heze, before⟩
 
-/-- From Gloas, a full parent settles the builder payment, then runs its requests.
-
-The checks of the counts of the requests come before, and are left out here. -/
-theorem applyParentExecutionPayload_ok {requests : ExecutionRequests preset fork}
+/-- A full parent settles its builder payment, then runs each list of its requests in order. -/
+theorem applyParentExecutionPayload_ok
+    -- The requests have counts that their types bound, so no step checks them.
+    {requests : ExecutionRequests preset fork}
+    -- The payload of the parent, with the requests `requests`, takes `state` to `after`.
     (computed : applyParentExecutionPayload config checks state gloas requests = .ok after) :
+    -- The states between the steps, and the new availability bits, exist.
     ∃ settled deposited withdrawn consolidated builderDeposited exited validatorRegistrations
       builderRegistrations bits,
+      -- Settling the payment of the builder of the parent takes `state` to `settled`.
       settleParentPayment state gloas = .ok settled ∧
-      -- The deposits run first, then the withdrawals and the consolidations.
+      -- The deposit requests run first and take `settled` to `deposited`.
       requests.deposits.data.toList.foldlM
         (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited ∧
+      -- The withdrawal requests then take `deposited` to `withdrawn`.
       requests.withdrawals.data.toList.foldlM
         (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
         .ok withdrawn ∧
+      -- The consolidation requests then take `withdrawn` to `consolidated`.
       requests.consolidations.data.toList.foldlM
         (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
         .ok consolidated ∧
-      -- The requests of builders run last.
+      -- The deposit requests of builders then take `consolidated` to `builderDeposited`.
       (requests.builderDeposits gloas).data.toList.foldlM
         (processBuilderDepositRequest config checks · gloas ·) consolidated =
         .ok builderDeposited ∧
+      -- The exit requests of builders then take `builderDeposited` to `exited`.
       (requests.builderExits gloas).data.toList.foldlM
         (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited ∧
       -- At Heze the PQ registrations of validators, then those of builders, run.
       processParentPqRegistrations exited requests = .ok { exited with
         validatorPqRegistrations := validatorRegistrations
         builderPqRegistrations := builderRegistrations } ∧
-      -- It then marks the slot of the parent as having a payload.
+      -- The slot of the parent is then marked as having a payload, which gives the bits `bits`.
       writeCircular (exited.executionPayloadAvailability gloas).bits
         state.latestBlockHeader.slot true = .ok bits ∧
-      -- The hash of the parent bid becomes the latest block hash.
+      -- The state `after` is `exited` with these fields replaced.
       after = { exited with
+        -- At Heze the registrations are those that the last requests give.
         validatorPqRegistrations := validatorRegistrations
         builderPqRegistrations := builderRegistrations
+        -- The availability bits are `bits`.
         executionPayloadAvailability := fun _ => ⟨bits⟩
+        -- The latest block hash is the block hash of the parent bid.
         latestBlockHash := fun _ => (state.latestExecutionPayloadBid gloas).blockHash } := by
   simp only [bind_ok_iff, applyParentExecutionPayload, processParentRequests, pure, Except.pure,
     Except.ok.injEq, ← Array.foldlM_toList] at computed
@@ -156,48 +176,56 @@ theorem applyParentExecutionPayload_ok {requests : ExecutionRequests preset fork
 
 /-- A parent payload step that succeeds finds the parent empty or full.
 
-An empty parent takes no request and leaves the state as it is.
-
-A full parent settles the payment of its builder, then runs each list of its requests in order.
-
 The check of the root of the requests comes before, and is left out here. -/
 theorem processParentExecutionPayload_ok {body : BeaconBlockBody preset fork}
+    -- The payload of the parent, as the body names it, takes `state` to `after`.
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    -- Either the parent is empty: the bid of the block does not build on the parent bid.
     ((body.signedExecutionPayloadBid gloas).message.parentBlockHash ≠
         (state.latestExecutionPayloadBid gloas).blockHash ∧
+      -- The block then carries no request, and the state stays as it is.
       (body.parentExecutionRequests gloas).isEmpty gloas = true ∧ after = state) ∨
+    -- Or the parent is full: the bid of the block builds on the block hash of the parent bid.
     ((body.signedExecutionPayloadBid gloas).message.parentBlockHash =
         (state.latestExecutionPayloadBid gloas).blockHash ∧
+      -- The states between the steps exist; the check of the root is left out.
       ∃ settled deposited withdrawn consolidated builderDeposited exited validatorRegistrations
         builderRegistrations bits,
+        -- Settling the payment of the builder of the parent takes `state` to `settled`.
         settleParentPayment state gloas = .ok settled ∧
-        -- The deposits run first, then the withdrawals and the consolidations.
+        -- The deposit requests run first and take `settled` to `deposited`.
         (body.parentExecutionRequests gloas).deposits.data.toList.foldlM
           (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited ∧
+        -- The withdrawal requests then take `deposited` to `withdrawn`.
         (body.parentExecutionRequests gloas).withdrawals.data.toList.foldlM
           (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
           .ok withdrawn ∧
+        -- The consolidation requests then take `withdrawn` to `consolidated`.
         (body.parentExecutionRequests gloas).consolidations.data.toList.foldlM
           (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
           .ok consolidated ∧
-        -- The requests of builders run last.
+        -- The deposit requests of builders then take `consolidated` to `builderDeposited`.
         ((body.parentExecutionRequests gloas).builderDeposits gloas).data.toList.foldlM
           (processBuilderDepositRequest config checks · gloas ·) consolidated =
           .ok builderDeposited ∧
+        -- The exit requests of builders then take `builderDeposited` to `exited`.
         ((body.parentExecutionRequests gloas).builderExits gloas).data.toList.foldlM
           (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited ∧
         -- At Heze the PQ registrations of validators, then those of builders, run.
         processParentPqRegistrations exited (body.parentExecutionRequests gloas) = .ok { exited with
           validatorPqRegistrations := validatorRegistrations
           builderPqRegistrations := builderRegistrations } ∧
-        -- It then marks the slot of the parent as having a payload.
+        -- The slot of the parent is then marked as having a payload, which gives the bits `bits`.
         writeCircular (exited.executionPayloadAvailability gloas).bits
           state.latestBlockHeader.slot true = .ok bits ∧
-        -- The hash of the parent bid becomes the latest block hash.
+        -- The state `after` is `exited` with these fields replaced.
         after = { exited with
+          -- At Heze the registrations are those that the last requests give.
           validatorPqRegistrations := validatorRegistrations
           builderPqRegistrations := builderRegistrations
+          -- The availability bits are `bits`.
           executionPayloadAvailability := fun _ => ⟨bits⟩
+          -- The latest block hash is the block hash of the parent bid.
           latestBlockHash := fun _ => (state.latestExecutionPayloadBid gloas).blockHash }) := by
   unfold processParentExecutionPayload at computed
   dsimp only at computed
@@ -300,5 +328,75 @@ theorem settleParentPayment_payments
 theorem settleParentPayment_builders (computed : settleParentPayment state gloas = .ok after) :
     after.builders = state.builders := by
   rw [settleParentPayment_eq computed]
+
+/-- Settling again at the parent's payment position leaves the settled state as it is. -/
+theorem settleParentPayment_idem_of_isSome
+    (located : (parentPaymentPosition state).isSome)
+    (computed : settleParentPayment state gloas = .ok after) :
+    settleParentPayment after gloas = .ok after := by
+  obtain ⟨position, located⟩ := Option.isSome_iff_exists.mp located
+  have samePosition : parentPaymentPosition after = some position := by
+    rw [settleParentPayment_eq computed]
+    exact located
+  simp only [settleParentPayment, located] at computed
+  simp only [settleParentPayment, samePosition]
+  exact liftAccessor_ok.mpr (settleBuilderPayment_idem (liftAccessor_ok.mp computed))
+
+/-- Settling a zero bid outside the payment window leaves the state as it is. -/
+theorem settleParentPayment_of_none_of_zero
+    (outside : parentPaymentPosition state = none)
+    (zero : (state.latestExecutionPayloadBid gloas).value = 0) :
+    settleParentPayment state gloas = .ok state := by
+  simp [settleParentPayment, outside, zero]
+
+/-- Settling a positive bid outside the payment window appends its withdrawal to the queue. -/
+theorem settleParentPayment_of_none_of_pos
+    -- From Gloas, the parent has no payment position in the window.
+    (outside : parentPaymentPosition state = none)
+    -- The value of the latest bid is positive.
+    (positive : 0 < (state.latestExecutionPayloadBid gloas).value) :
+    -- Settling the payment of the parent appends one builder withdrawal to the queue.
+    settleParentPayment state gloas = .ok { state with
+      builderPendingWithdrawals := fun _ =>
+        ⟨(state.builderPendingWithdrawals gloas).data.push
+          -- The withdrawal pays the value of the bid to its fee recipient, from its builder.
+          { feeRecipient := (state.latestExecutionPayloadBid gloas).feeRecipient
+            amount := (state.latestExecutionPayloadBid gloas).value
+            builderIndex := (state.latestExecutionPayloadBid gloas).builderIndex }⟩ } := by
+  unfold settleParentPayment
+  rw [outside]
+  simp only [positive, ↓reduceIte]
+
+/-- Settling again keeps the settled state, unless a positive bid is outside the payment window. -/
+theorem settleParentPayment_idem_iff (computed : settleParentPayment state gloas = .ok after) :
+    settleParentPayment after gloas = .ok after ↔
+      (parentPaymentPosition state = none →
+        (state.latestExecutionPayloadBid gloas).value = 0) := by
+  cases located : parentPaymentPosition state with
+  | some _ =>
+    simp only [reduceCtorEq, false_implies, iff_true]
+    exact settleParentPayment_idem_of_isSome (by simp [located]) computed
+  | none =>
+    simp only [true_implies]
+    by_cases zero : (state.latestExecutionPayloadBid gloas).value = 0
+    · rw [settleParentPayment_of_none_of_zero located zero, Except.ok.injEq] at computed
+      subst computed
+      exact iff_of_true (settleParentPayment_of_none_of_zero located zero) zero
+    · have positive := UInt64.pos_iff_ne_zero.mpr zero
+      refine iff_of_false ?_ zero
+      -- The settled state is still outside the window, with the same positive bid.
+      have outsideAfter : parentPaymentPosition after = none := by
+        rw [settleParentPayment_eq computed]
+        exact located
+      have positiveAfter : 0 < (after.latestExecutionPayloadBid gloas).value := by
+        rw [settleParentPayment_eq computed]
+        exact positive
+      rw [settleParentPayment_of_none_of_pos outsideAfter positiveAfter, Except.ok.injEq]
+      -- So settling it again makes its queue of withdrawals one longer.
+      intro same
+      have sizes := congrArg
+        (fun s : BeaconState preset fork => (s.builderPendingWithdrawals gloas).data.size) same
+      simp only [Array.size_push] at sizes
+      omega
 
 end EthLib.Consensus

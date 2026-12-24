@@ -113,7 +113,7 @@ def expandMessageXmd
   if dst.size = 0 then
     throw .expandMessageEmptyDst
   -- Step 1: `ell = ceil(len_in_bytes / b_in_bytes)`, with `b_in_bytes = 32` for SHA-256.
-  let ell := (lenInBytes + Hash.Sha256.DIGEST_SIZE_BYTES - 1) / Hash.Sha256.DIGEST_SIZE_BYTES
+  let ell := lenInBytes.ceilDiv Hash.Sha256.DIGEST_SIZE_BYTES
   -- Step 2: abort if `len_in_bytes > 65535`, since step 5 writes it in two bytes.
   if lenInBytes > 65535 then
     throw (.expandMessageOutputTooLong lenInBytes)
@@ -173,6 +173,30 @@ def fpFromBytesL (b : ByteArray) : F :=
   -- The big-endian integer of the bytes, reduced mod `p` by the field.
   BaseField.ofNat (Base.ByteOrder.ofBE b.data.toList)
 
+/-- Steps 3 to 9 of the hash to the field of [RFC 9380 §5.2][h2f]: `count` elements from bytes.
+
+The bytes are the expansion of the message, `count * m * L = 128 count` bytes long.
+
+[h2f]: https://www.rfc-editor.org/rfc/rfc9380#section-5.2
+-/
+def elementsFromUniform (uniform : ByteArray) (count : Nat) : Vector (Fp2 F) count :=
+  -- `L = 64` bytes per base-field element, from §8.8.2.
+  let l := 64
+  -- `m = 2` base-field elements per element of `Fp2`.
+  let m := 2
+  -- Step 3: for `i` from 0 to `count - 1`.
+  Vector.ofFn fun i =>
+    -- Steps 4 and 5: `elm_offset = L * (j + i * m)`, for `j = 0` and `j = 1`.
+    let off0 := l * (i.val * m)
+    let off1 := l * (i.val * m + 1)
+    -- Steps 6 and 7: `e_j = OS2IP(substr(uniform_bytes, elm_offset, L)) mod p`.
+    let c0 := fpFromBytesL (uniform.extract off0 (off0 + l))
+    let c1 := fpFromBytesL (uniform.extract off1 (off1 + l))
+    -- Step 8: `u_i = (e_0, e_1)`, the element `e_0 + e_1 * I`.
+    --
+    -- Step 9 returns `(u_0, ..., u_(count - 1))`, the vector that this builds.
+    { c0, c1 }
+
 /-- The hash to the field of [RFC 9380 §5.2][h2f]: `count` elements of `Fp2` from the message.
 
 The suite `BLS12381G2_XMD:SHA-256_SSWU_RO_` of [§8.8.2][suite] fixes the parameters:
@@ -184,7 +208,7 @@ The suite `BLS12381G2_XMD:SHA-256_SSWU_RO_` of [§8.8.2][suite] fixes the parame
 
 Each element reads `m * L = 128` bytes of the expansion.
 
-Each step of the RFC is marked in the body by its number.
+Each step of the RFC is marked by its number, in this body and in the reading of the elements.
 
 It fails on an empty tag, which [§3.1][tags] forbids.
 
@@ -195,25 +219,12 @@ It fails on an empty tag, which [§3.1][tags] forbids.
 def hashToFieldFp2
     (msg : ByteArray) (dst : ByteArray) (count : Nat)
     : Except BlsError (Vector (Fp2 F) count) := do
-  -- `L = 64` bytes per base-field element, from §8.8.2.
-  let l := 64
-  -- `m = 2` base-field elements per element of `Fp2`.
-  let m := 2
-  -- Step 1: `len_in_bytes = count * m * L`.
-  let lenInBytes := count * m * l
+  -- Step 1: `len_in_bytes = count * m * L`, with `m = 2` and `L = 64`.
+  --
   -- Step 2: `uniform_bytes` is the expansion of `msg` under `DST` to `len_in_bytes` bytes.
-  let uniform ← expandMessageXmd msg dst lenInBytes
-  -- Step 3: for `i` from 0 to `count - 1`.
-  return Vector.ofFn fun i =>
-    -- Steps 4 and 5: `elm_offset = L * (j + i * m)`, for `j = 0` and `j = 1`.
-    let off0 := l * (i.val * m)
-    let off1 := l * (i.val * m + 1)
-    -- Steps 6 and 7: `e_j = OS2IP(substr(uniform_bytes, elm_offset, L)) mod p`.
-    let c0 := fpFromBytesL (uniform.extract off0 (off0 + l))
-    let c1 := fpFromBytesL (uniform.extract off1 (off1 + l))
-    -- Step 8: `u_i = (e_0, e_1)`, the element `e_0 + e_1 * I`.
-    -- Step 9 returns `(u_0, ..., u_(count - 1))`, the vector that this builds.
-    ⟨c0, c1⟩
+  let uniform ← expandMessageXmd msg dst (count * 2 * 64)
+  -- Steps 3 to 9 read the elements from those bytes.
+  return elementsFromUniform uniform count
 
 /-! ## SSWU map onto the 3-isogenous curve `E'` (RFC 9380 §6.6.3)
 
@@ -231,13 +242,13 @@ The constants are those of the suite `BLS12381G2_XMD:SHA-256_SSWU_RO_`, [§8.8.2
 
 [suite]: https://www.rfc-editor.org/rfc/rfc9380#section-8.8.2
 -/
-def Z : Fp2 F := ⟨-(BaseField.ofNat 2), -BaseField.one⟩
+def Z : Fp2 F := { c0 := -(BaseField.ofNat 2), c1 := -BaseField.one }
 
 /-- `A' = 240 * I`, the coefficient of `x` in `E'`, [RFC 9380 §8.8.2][suite].
 
 [suite]: https://www.rfc-editor.org/rfc/rfc9380#section-8.8.2
 -/
-def Aprime : Fp2 F := ⟨BaseField.zero, BaseField.ofNat 240⟩
+def Aprime : Fp2 F := { c0 := BaseField.zero, c1 := BaseField.ofNat 240 }
 
 /-- `B' = 1012 * (1 + I)`, the constant term of `E'`, [RFC 9380 §8.8.2][suite].
 
@@ -245,7 +256,11 @@ def Aprime : Fp2 F := ⟨BaseField.zero, BaseField.ofNat 240⟩
 -/
 def Bprime : Fp2 F := Fp2.ofNats 1012 1012
 
-/-- A square root of `-N(Z) = -5` in the base field, where `N(Z)` is the norm of `Z`. -/
+/-- A square root of `-N(Z) = -5` in the base field, where `N(Z)` is the norm of `Z`.
+
+No standard states it: it is derived from `Z` of RFC 9380 §8.8.2.
+
+The proofs check its square. -/
 def sqrtNegNormZ : F := BaseField.ofNat
   0x186417302d5a65347a88b0f999ab2b504614aa5e2eebdeb1a014c40bceb7d2306c12a6d436befcf94d39c9db7b263cd4
 
@@ -254,14 +269,19 @@ def sqrtNegNormZ : F := BaseField.ofNat
 - If `u / v` is a square, it returns `true` and a square root of `u / v`.
 - Otherwise it returns `false` and a square root of `Z u / v`.
 
-That is the output of Appendix F.2.1.1, and [§4][utils] fixes no root, since the map sets the sign.
+The output is that of Appendix F.2.1.1, but the steps follow the [complex method][adj], Algorithm 8.
 
-It takes one power of the base field for the norms, then the root of the complex method.
+[§4][utils] fixes no root, since the map sets the sign.
 
 [ratio]: https://www.rfc-editor.org/rfc/rfc9380#appendix-F.2.1
 [utils]: https://www.rfc-editor.org/rfc/rfc9380#section-4
+[adj]: https://eprint.iacr.org/2012/685
 -/
 def sqrtRatio (u v : Fp2 F) : Bool × Fp2 F :=
+  -- Steps 4 to 8: `u v` is a square of `Fp2` exactly when its norm is a square of the base field.
+  --
+  -- Steps 10 to 17 then give the root from a root of the norm.
+  --
   -- The norms `N(u)` and `N(v)`, in the base field.
   let nu := u.c0 * u.c0 + u.c1 * u.c1
   let nv := v.c0 * v.c0 + v.c1 * v.c1
@@ -332,67 +352,67 @@ The constant `kIJ` is the coefficient `k_(I,J)` of the RFC, written as `c0 + c1 
 [iso]: https://www.rfc-editor.org/rfc/rfc9380#appendix-E.3
 -/
 
-/-- `k_(1,0)`, the constant term of `x_num`. -/
+/-- `k_(1,0)`, the constant term of `x_num`, RFC 9380 Appendix E.3. -/
 def k10 : Fp2 F := Fp2.ofNats
   0x5c759507e8e333ebb5b7a9a47d7ed8532c52d39fd3a042a88b58423c50ae15d5c2638e343d9c71c6238aaaaaaaa97d6
   0x5c759507e8e333ebb5b7a9a47d7ed8532c52d39fd3a042a88b58423c50ae15d5c2638e343d9c71c6238aaaaaaaa97d6
 
-/-- `k_(1,1)`, the coefficient of `x'` in `x_num`. -/
+/-- `k_(1,1)`, the coefficient of `x'` in `x_num`, RFC 9380 Appendix E.3. -/
 def k11 : Fp2 F := Fp2.ofNats
   0
   0x11560bf17baa99bc32126fced787c88f984f87adf7ae0c7f9a208c6b4f20a4181472aaa9cb8d555526a9ffffffffc71a
 
-/-- `k_(1,2)`, the coefficient of `x'^2` in `x_num`. -/
+/-- `k_(1,2)`, the coefficient of `x'^2` in `x_num`, RFC 9380 Appendix E.3. -/
 def k12 : Fp2 F := Fp2.ofNats
   0x11560bf17baa99bc32126fced787c88f984f87adf7ae0c7f9a208c6b4f20a4181472aaa9cb8d555526a9ffffffffc71e
   0x8ab05f8bdd54cde190937e76bc3e447cc27c3d6fbd7063fcd104635a790520c0a395554e5c6aaaa9354ffffffffe38d
 
-/-- `k_(1,3)`, the coefficient of `x'^3` in `x_num`. -/
+/-- `k_(1,3)`, the coefficient of `x'^3` in `x_num`, RFC 9380 Appendix E.3. -/
 def k13 : Fp2 F := Fp2.ofNats
   0x171d6541fa38ccfaed6dea691f5fb614cb14b4e7f4e810aa22d6108f142b85757098e38d0f671c7188e2aaaaaaaa5ed1
   0
 
-/-- `k_(2,0)`, the constant term of `x_den`. -/
+/-- `k_(2,0)`, the constant term of `x_den`, RFC 9380 Appendix E.3. -/
 def k20 : Fp2 F := Fp2.ofNats
   0
   0x1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaa63
 
-/-- `k_(2,1)`, the coefficient of `x'` in `x_den`. -/
+/-- `k_(2,1)`, the coefficient of `x'` in `x_den`, RFC 9380 Appendix E.3. -/
 def k21 : Fp2 F := Fp2.ofNats
   0xc
   0x1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaa9f
 
-/-- `k_(3,0)`, the constant term of `y_num`. -/
+/-- `k_(3,0)`, the constant term of `y_num`, RFC 9380 Appendix E.3. -/
 def k30 : Fp2 F := Fp2.ofNats
   0x1530477c7ab4113b59a4c18b076d11930f7da5d4a07f649bf54439d87d27e500fc8c25ebf8c92f6812cfc71c71c6d706
   0x1530477c7ab4113b59a4c18b076d11930f7da5d4a07f649bf54439d87d27e500fc8c25ebf8c92f6812cfc71c71c6d706
 
-/-- `k_(3,1)`, the coefficient of `x'` in `y_num`. -/
+/-- `k_(3,1)`, the coefficient of `x'` in `y_num`, RFC 9380 Appendix E.3. -/
 def k31 : Fp2 F := Fp2.ofNats
   0
   0x5c759507e8e333ebb5b7a9a47d7ed8532c52d39fd3a042a88b58423c50ae15d5c2638e343d9c71c6238aaaaaaaa97be
 
-/-- `k_(3,2)`, the coefficient of `x'^2` in `y_num`. -/
+/-- `k_(3,2)`, the coefficient of `x'^2` in `y_num`, RFC 9380 Appendix E.3. -/
 def k32 : Fp2 F := Fp2.ofNats
   0x11560bf17baa99bc32126fced787c88f984f87adf7ae0c7f9a208c6b4f20a4181472aaa9cb8d555526a9ffffffffc71c
   0x8ab05f8bdd54cde190937e76bc3e447cc27c3d6fbd7063fcd104635a790520c0a395554e5c6aaaa9354ffffffffe38f
 
-/-- `k_(3,3)`, the coefficient of `x'^3` in `y_num`. -/
+/-- `k_(3,3)`, the coefficient of `x'^3` in `y_num`, RFC 9380 Appendix E.3. -/
 def k33 : Fp2 F := Fp2.ofNats
   0x124c9ad43b6cf79bfbf7043de3811ad0761b0f37a1e26286b0e977c69aa274524e79097a56dc4bd9e1b371c71c718b10
   0
 
-/-- `k_(4,0)`, the constant term of `y_den`. -/
+/-- `k_(4,0)`, the constant term of `y_den`, RFC 9380 Appendix E.3. -/
 def k40 : Fp2 F := Fp2.ofNats
   0x1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffa8fb
   0x1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffa8fb
 
-/-- `k_(4,1)`, the coefficient of `x'` in `y_den`. -/
+/-- `k_(4,1)`, the coefficient of `x'` in `y_den`, RFC 9380 Appendix E.3. -/
 def k41 : Fp2 F := Fp2.ofNats
   0
   0x1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffa9d3
 
-/-- `k_(4,2)`, the coefficient of `x'^2` in `y_den`. -/
+/-- `k_(4,2)`, the coefficient of `x'^2` in `y_den`, RFC 9380 Appendix E.3. -/
 def k42 : Fp2 F := Fp2.ofNats
   0x12
   0x1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaa99
@@ -431,10 +451,14 @@ def isoMapG2 (p : Fp2 F × Fp2 F × Fp2 F) : G2 F :=
   --
   -- `x_den` is monic of degree 2, and `y_den` is monic of degree 3.
   if xDen.isZero || yDen.isZero then G2.zero else
-    -- Appendix G.1: `(X, Y, Z) = (xn * xd * yd^2, yn * yd^2 * xd^3, xd * yd)`.
+    -- Appendix G.1 calls these four values `xn`, `xd`, `yn` and `yd`.
+    --
+    -- The `xn` and `xd` above are the input point instead.
+    --
+    -- Appendix G.1: `(X, Y, Z) = (xNum * xDen * yDen^2, yNum * yDen^2 * xDen^3, xDen * yDen)`.
     let yDen2 := FieldOps.square yDen
     let z := xDen * yDen
-    ⟨xNum * xDen * yDen2, yNum * yDen2 * (FieldOps.square xDen * xDen), z⟩
+    { x := xNum * xDen * yDen2, y := yNum * yDen2 * (FieldOps.square xDen * xDen), z }
 
 /-! ## Cofactor clearing (RFC 9380 Appendix G.3)
 
@@ -462,7 +486,7 @@ It lies in `Fp`, and the map multiplies `x` by it as an element of `Fp2`.
 def c1Psi2 : Fp2 F :=
   let two : F := BaseField.ofNat 2
   let v : F := BaseField.inverse (BaseField.powNat two ((Fp.modulus - 1) / 3))
-  ⟨v, BaseField.zero⟩
+  { c0 := v, c1 := BaseField.zero }
 
 /-- `psi2(P) = (c1 * x, -y)`, the map `psi` applied twice, [RFC 9380 Appendix G.3][g3].
 
@@ -476,7 +500,7 @@ def psi2 (P : G2 F) : G2 F :=
   -- The point at infinity maps to itself.
   if P.z.isZero then P else
     -- `X / Z^2` maps to `c1 X / Z^2`, and `Y / Z^3` to `-Y / Z^3`, with no inversion.
-    ⟨c1Psi2 * P.x, -P.y, P.z⟩
+    { x := c1Psi2 * P.x, y := -P.y, z := P.z }
 
 /-- `[c1] P`, with `c1 = -0xd201000000010000` the BLS parameter, [RFC 9380 Appendix G.3][g3].
 

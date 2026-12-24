@@ -321,7 +321,7 @@ theorem RingHolds.of_advanceSlot
   have resultEpoch : (getCurrentEpoch run.result).toNat = run.next.toNat /
       preset.SLOTS_PER_EPOCH.toNat := getCurrentEpoch_toNat _
   have stateEpoch := getCurrentEpoch_toNat state
-  obtain ⟨last, epochedOk⟩ | ⟨notLast, same⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨last, epochedOk⟩ | ⟨notLast, same⟩ := processEpochIfLastSlot_cases run.epochedOk
   · have moved := RingHolds.of_processEpoch lookahead three pq epochedOk
       (RingHolds.window_eq (by simp only [getCurrentEpoch, cachedSlot]) cached)
     refine RingHolds.window_eq ?_ (moved.of_setsKept (after := run.result) .of_eq)

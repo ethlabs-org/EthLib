@@ -33,8 +33,8 @@ The block carries the requests of the parent payload, which must match the root 
 
 The first block of Heze may build on a full parent of Gloas, whose bid commits to Gloas requests.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#beacon-chain-changes
-[EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#consensus-layer-processing
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#beacon-chain-changes
+[EIP-8282]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8282.md#consensus-layer-processing
 [EIP-8483]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8483.md#consensus-layer
 -/
 
@@ -42,7 +42,7 @@ The first block of Heze may build on a full parent of Gloas, whose bid commits t
 
 namespace EthLib.Consensus
 
-open Base Serialization.Ssz.SszType
+open Base Serialization.Ssz Serialization.Ssz.SszType
 
 variable {preset : Preset} {fork : Base.Fork}
 
@@ -74,7 +74,8 @@ def ExecutionRequests.count (requests : ExecutionRequests preset fork)
 /-- From Gloas: the requests in the form of Gloas, without the lists that Heze adds. -/
 def ExecutionRequests.toGloas (requests : ExecutionRequests preset fork)
     (gloas : .glamsterdam ≤ fork) : ExecutionRequests preset .glamsterdam where
-  deposits := ⟨requests.deposits.data, fun before => absurd before (by decide)⟩
+  deposits := ⟨requests.deposits.data,
+    withinBound_forkLimit_none fun before => absurd before (by decide)⟩
   withdrawals := requests.withdrawals.cast .glamsterdam
   consolidations := requests.consolidations.cast .glamsterdam
   builderDeposits := fun _ => requests.builderDeposits gloas
@@ -116,7 +117,9 @@ def settleParentPayment (state : BeaconState preset fork) (gloas : .glamsterdam 
     -- If its bid has a value, that value joins the builder withdrawals directly.
     if 0 < parentBid.value then
       let withdrawal : BuilderPendingWithdrawal :=
-        ⟨parentBid.feeRecipient, parentBid.value, parentBid.builderIndex⟩
+        { feeRecipient := parentBid.feeRecipient
+          amount := parentBid.value
+          builderIndex := parentBid.builderIndex }
       let withdrawals := (state.builderPendingWithdrawals gloas).data.push withdrawal
       .ok { state with builderPendingWithdrawals := fun _ => ⟨withdrawals⟩ }
     else .ok state
@@ -149,7 +152,7 @@ def processParentRequests (config : Config) (checks : SignatureChecks)
   let state ← requests.withdrawals.data.foldlM (processWithdrawalRequest config · electra ·) state
   let state ←
     requests.consolidations.data.foldlM (processConsolidationRequest config · electra ·) state
-  -- The builder deposit requests follow, then the builder exit requests, as EIP-7732 specifies.
+  -- The builder deposit requests follow, then the builder exit requests, as EIP-8282 specifies.
   let state ← (requests.builderDeposits gloas).data.foldlM
     (processBuilderDepositRequest config checks · gloas ·) state
   let state ←
@@ -206,7 +209,7 @@ def parentRequestsRoot (config : Config) (parentBid : ExecutionPayloadBid preset
 
 [EIP-7732] specifies this step.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#state-transition
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#state-transition
 -/
 def processParentExecutionPayload (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)

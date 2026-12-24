@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Base.ByteOrder
+public import EthLib.Base.ListChain
 
 /-!
 # Distinguished Encoding Rules reader
@@ -49,14 +50,15 @@ structure Value where
   content : ByteArray
   encoded : ByteArray
 
-/-- The tag of one value, and where it lies in its input.
-
-The value starts at `offset`, its contents at `start`, and it ends before `stop`. -/
+/-- The tag of one value, and where it lies in its input. -/
 structure Header where
   tag : UInt8
-  offset : Nat
-  start : Nat
-  stop : Nat
+  /-- The offset of the first octet of the encoding of the value, its identifier octet. -/
+  encodingStart : Nat
+  /-- The offset of the first octet of its contents. -/
+  contentStart : Nat
+  /-- The offset after the last octet of its contents, where the value ends. -/
+  contentEnd : Nat
 
 /-- Read the low-tag-number tag and the length at offset `pos` (X.690 §§8.1.2, 8.1.3, 10.1).
 
@@ -103,12 +105,17 @@ def headerAt (input : ByteArray) (pos stop : Nat) : Except Error Header := do
           pure (length, 2 + count)
     -- §8.1.1.1 and §8.1.3.3: the contents octets follow the length octets, as many as it gives.
     if left < header + length then throw (.truncated (header + length) left)
-    return ⟨tag, pos, pos + header, pos + header + length⟩
+    return { tag
+             encodingStart := pos
+             contentStart := pos + header
+             contentEnd := pos + header + length }
   else throw (.truncated 2 left)
 
 /-- The value that a header describes, with its contents and its whole encoding. -/
 def Header.value (header : Header) (input : ByteArray) : Value :=
-  ⟨header.tag, input.extract header.start header.stop, input.extract header.offset header.stop⟩
+  { tag := header.tag
+    content := input.extract header.contentStart header.contentEnd
+    encoded := input.extract header.encodingStart header.contentEnd }
 
 /-- Read the low-tag-number tag, length and value at offset `pos` (X.690 §§8.1.2, 8.1.3, 10.1).
 
@@ -116,7 +123,7 @@ It gives the value and the offset after it. -/
 def readAt (input : ByteArray) (pos : Nat) : Except Error (Value × Nat) := do
   let header ← headerAt input pos input.size
   -- Only the value is cut from the input, so a read costs its own size, not the input's.
-  return (header.value input, header.stop)
+  return (header.value input, header.contentEnd)
 
 /-- Read one low-tag-number tag, length and value, and give the bytes after it.
 
@@ -154,7 +161,7 @@ where
       else match headerAt input pos stop with
         | .error e => .error e
         -- The loop is a tail call, so a long list of siblings takes no stack.
-        | .ok header => go fuel header.stop (header :: read)
+        | .ok header => go fuel header.contentEnd (header :: read)
 
 /-- Read siblings, with at most one value per input byte. -/
 def children (input : ByteArray) : Except Error (List Value) := do
@@ -186,16 +193,12 @@ where
         else if b < a then false
         else go n (i + 1) (k + 1)
 
-/-- Whether the encodings of the siblings come in ascending order (X.690 §11.6).
-
-Each sibling is compared with the next only, since the order is transitive. -/
-def ascending (input : ByteArray) : List Header → Bool
-  | [] => true
-  | first :: rest =>
-    match rest with
-    | [] => true
-    | second :: _ =>
-      encodingLe input first.offset first.stop second.offset second.stop && ascending input rest
+/-- Whether one encoding comes before another, or equals it, octet by octet with a prefix first. -/
+def Header.encodingLe (input : ByteArray) (a b : Header) : Bool :=
+  -- The encoding of a value runs from its identifier octet to the end of its contents.
+  --
+  -- Both encodings end within the input for this order to be that of their octets.
+  Der.encodingLe input a.encodingStart a.contentEnd b.encodingStart b.contentEnd
 
 /-- A DER INTEGER, rejecting redundant sign octets (X.690 §8.3). -/
 def integer (value : Value) : Except Error Int := do
@@ -295,7 +298,7 @@ def fixedString (width : Nat) (bytes : List UInt8) : Bool :=
 /-- Validate one value of the certificate subset that has no components.
 
 Every other tag is rejected, among them the constructed strings that X.690 §10.2 forbids. -/
-def primitive (value : Value) : Except Error Unit :=
+def validatePrimitive (value : Value) : Except Error Unit :=
   match value.tag.toNat with
   -- BOOLEAN, §8.2 and §11.1.
   | 1 => do let _ ← boolean value; pure ()
@@ -345,7 +348,9 @@ def components (input : ByteArray) (tag : UInt8) (start stop : Nat) :
   -- The tag 0x31 also marks a SET, whose components §10.3 orders by their tags instead.
   --
   -- EthLib asks the order of §11.6 of every value of that tag.
-  if tag = 49 ∧ ascending input found = false then throw .value
+  --
+  -- The order is transitive, so each component is compared with the next only.
+  if tag = 49 ∧ EthLib.Base.isChain (Header.encodingLe input) found = false then throw .value
   return found
 
 /-- Validate the certificate subset of DER values, including values inside a Name.
@@ -360,7 +365,7 @@ def validate (value : Value) : Except Error Unit :=
   if value.tag = 48 ∨ value.tag = 49 then do
     let found ← components value.content value.tag 0 value.content.size
     walk value.content (value.content.size + 1) found
-  else primitive value
+  else validatePrimitive value
 where
   /-- Validate the values that remain, first to last, each one's components before the next. -/
   walk (input : ByteArray) : Nat → List Header → Except Error Unit
@@ -369,14 +374,14 @@ where
     | 0, _ :: _ => .error .value
     | fuel + 1, header :: rest =>
       if header.tag = 48 ∨ header.tag = 49 then
-        match components input header.tag header.start header.stop with
+        match components input header.tag header.contentStart header.contentEnd with
         | .error e => .error e
         -- The components go before the values that remain, so the walk keeps the order.
         --
         -- The walk is a tail call, so a deep nesting takes no stack.
         | .ok found => walk input fuel (found ++ rest)
       else
-        match primitive (header.value input) with
+        match validatePrimitive (header.value input) with
         | .error e => .error e
         | .ok () => walk input fuel rest
 

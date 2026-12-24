@@ -32,14 +32,29 @@ theorem Run.retired_validator {x y : ForkedBeaconState preset}
 
 /-- A block keeps the exit and withdrawal epochs of an unslashed retired validator. -/
 theorem processBlock_retired_validator {f : Fork} {s t : BeaconState preset f}
+    -- An engine and a block.
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f}
+    -- The least activation balance is at most the largest effective balance of Electra.
     (caps : CapOrder preset)
     (delay : .izar ≤ f → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The block takes `s` to `t`.
     (ok : processBlock config checks engine s block = .ok t)
+    -- The position `i` holds `v` before the block.
     (i : Nat) (v w : Validator) (before : s.validators.data[i]? = some v)
-    (after : t.validators.data[i]? = some w) (exited : v.exitEpoch ≤ getCurrentEpoch s)
-    (clean : v.slashed = false) (withdrawn : v.withdrawableEpoch ≤ getCurrentEpoch s) :
-    w.slashed = false ∧ w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch :=
+    -- The position `i` holds `w` after the block.
+    (after : t.validators.data[i]? = some w)
+    -- The exit epoch of `v` is at or before the current epoch.
+    (exited : v.exitEpoch ≤ getCurrentEpoch s)
+    -- The validator `v` is not slashed.
+    (clean : v.slashed = false)
+    -- The withdrawable epoch of `v` is at or before the current epoch.
+    (withdrawn : v.withdrawableEpoch ≤ getCurrentEpoch s) :
+    -- The validator `w` is not slashed.
+    w.slashed = false ∧
+      -- It keeps the exit epoch.
+      w.exitEpoch = v.exitEpoch ∧
+      -- It keeps the withdrawable epoch.
+      w.withdrawableEpoch = v.withdrawableEpoch :=
   (CapStep.block caps ok).1.retired ⟨delay, .refl _⟩ i v w before after exited clean withdrawn
 
 end EthLib.Consensus

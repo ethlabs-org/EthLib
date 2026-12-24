@@ -13,7 +13,7 @@ import EthLib.Consensus.Proofs.Transition.UpgradePq
 /-!
 # Proofs: the state transition across a fork boundary
 
-An upgrade moves the state to the next consensus fork of the schedule.
+An upgrade moves the state to the next consensus fork of the fork schedule.
 
 Before the first slot of the next fork epoch, the slots and blocks run as in one fork.
 
@@ -38,18 +38,16 @@ open Base
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- An upgrade moves the state to the next consensus fork of the schedule. -/
+/-- An upgrade moves the state to the next consensus fork of the fork schedule. -/
 theorem upgradeNext_fork {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) :
-    (config.nextFork pre.fork).map Prod.fst = some post.val.fork := by
+    (config.nextConsensusFork pre.fork).map Prod.fst = some post.val.fork := by
   obtain ⟨fork, state⟩ := pre
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at computed <;>
-    first
-      | (obtain ⟨_, -, rfl⟩ := computed; rfl)
-      | (subst computed; rfl)
+    (obtain ⟨_, -, rfl⟩ := computed; rfl)
 
 /-- An upgrade moves the state to a consensus fork. -/
 theorem upgradeNext_consensus {pre : ForkedBeaconState preset}
@@ -104,11 +102,11 @@ theorem processUpgrades_eq_of_fork_le {forked after : ForkedBeaconState preset}
 
 /-- Before the first slot of the next fork epoch, no upgrade is due. -/
 theorem upgradeDue_of_before {forked : ForkedBeaconState preset}
-    (before : ∀ next ∈ config.nextFork forked.fork,
+    (before : ∀ next ∈ config.nextConsensusFork forked.fork,
       forked.state.slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat) :
     upgradeDue config forked = false := by
   unfold upgradeDue
-  cases scheduled : config.nextFork forked.fork with
+  cases scheduled : config.nextConsensusFork forked.fork with
   | none => simp
   | some next =>
     have early := before next scheduled
@@ -123,7 +121,7 @@ theorem upgradeDue_of_before {forked : ForkedBeaconState preset}
 
 /-- Before the first slot of the next fork epoch, one slot runs as in the fork of the state. -/
 theorem advanceSlotAcross_of_before {fork : Fork} {state : BeaconState preset fork}
-    (before : ∀ next ∈ config.nextFork fork,
+    (before : ∀ next ∈ config.nextConsensusFork fork,
       state.slot.toNat + 1 < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat) :
     advanceSlotAcross config checks ⟨fork, state⟩ =
       (advanceSlot config checks state).map (ForkedBeaconState.mk fork) := by
@@ -140,7 +138,7 @@ theorem advanceSlotAcross_of_before {fork : Fork} {state : BeaconState preset fo
 /-- Before the first slot of the next fork epoch, the slots run as in the fork of the state. -/
 theorem processSlotsAcross_of_before {fork : Fork} {state : BeaconState preset fork}
     {slot : Slot}
-    (before : ∀ next ∈ config.nextFork fork,
+    (before : ∀ next ∈ config.nextConsensusFork fork,
       slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat) :
     processSlotsAcross config checks ⟨fork, state⟩ slot =
       (processSlots config checks state slot).map (ForkedBeaconState.mk fork) := by
@@ -169,14 +167,52 @@ theorem processSlotsAcross_of_before {fork : Fork} {state : BeaconState preset f
       loop (slot.toNat - state.slot.toNat) state (by omega)]
   · simp [ensure, later, bind, Except.bind, Except.map]
 
+/-- Some count of slots with their upgrades keeps a relation that each such slot keeps. -/
+theorem relation_of_advanceSlotsAcross
+    (R : ForkedBeaconState preset → ForkedBeaconState preset → Prop) (refl : ∀ s, R s s)
+    (trans : ∀ {s m t}, R s m → R m t → R s t)
+    (slot : ∀ {s t : ForkedBeaconState preset}, advanceSlotAcross config checks s = .ok t →
+      R s t) :
+    ∀ {count : Nat} {forked after : ForkedBeaconState preset},
+      advanceSlotsAcross config checks count forked = .ok after → R forked after
+  | 0, forked, after, computed => by
+    simp only [advanceSlotsAcross, pure, Except.pure, Except.ok.injEq] at computed
+    exact computed ▸ refl forked
+  | count + 1, forked, after, computed => by
+    simp only [advanceSlotsAcross, bind_ok_iff] at computed
+    obtain ⟨next, nextOk, rest⟩ := computed
+    exact trans (slot nextOk) (relation_of_advanceSlotsAcross R refl trans slot rest)
+
+/-- Some count of slots with their upgrades keeps a property that each such slot keeps. -/
+theorem invariant_of_advanceSlotsAcross (P : ForkedBeaconState preset → Prop)
+    (slot : ∀ {s t : ForkedBeaconState preset}, P s → advanceSlotAcross config checks s = .ok t →
+      P t)
+    {count : Nat} {forked after : ForkedBeaconState preset} (holds : P forked)
+    (computed : advanceSlotsAcross config checks count forked = .ok after) : P after :=
+  relation_of_advanceSlotsAcross (fun s t => P s → P t) (fun _ => id) (fun one two => two ∘ one)
+    (fun ok held => slot held ok) computed holds
+
+/-- Moving across forks gives a state exactly when the slot is later and the slot steps give it. -/
+theorem processSlotsAcross_ok_iff {forked after : ForkedBeaconState preset} {slot : Slot} :
+    processSlotsAcross config checks forked slot = .ok after ↔
+      forked.state.slot < slot ∧
+        advanceSlotsAcross config checks (slot.toNat - forked.state.slot.toNat) forked =
+          .ok after := by
+  simp only [processSlotsAcross, bind_ok_iff, ensure_ok_iff]
+  exact ⟨fun ⟨_, later, advanced⟩ => ⟨later, advanced⟩,
+    fun ⟨later, advanced⟩ => ⟨(), later, advanced⟩⟩
+
 /-- A valid block ran on the state of its own fork, advanced to its slot. -/
 theorem stateTransitionAcross_ok {fork : Fork} {engine : ExecutionEngine preset fork}
     {forked : ForkedBeaconState preset} {signed : SignedBeaconBlock preset fork}
     {validateResult : Bool} {after : BeaconState preset fork}
+    -- The transition across fork boundaries applies the block to `forked` and gives `after`.
     (computed :
       stateTransitionAcross config checks engine forked signed validateResult = .ok after) :
+    -- The slots up to the slot of the block, with their upgrades, reach a state at its fork.
     ∃ advanced, processSlotsAcross config checks forked signed.message.slot =
         .ok ⟨fork, advanced⟩ ∧
+      -- The block applies to that state and gives `after`.
       applySignedBlock config checks engine advanced signed validateResult = .ok after := by
   simp only [stateTransitionAcross, bind_ok_iff] at computed
   obtain ⟨⟨fork', advanced⟩, slotsOk, applied⟩ := computed
@@ -205,7 +241,7 @@ theorem stateTransitionAcross_consensus {fork : Fork} {engine : ExecutionEngine 
 theorem stateTransitionAcross_of_before {fork : Fork} {engine : ExecutionEngine preset fork}
     {state : BeaconState preset fork} {signed : SignedBeaconBlock preset fork}
     {validateResult : Bool} (consensus : fork.consensus = fork)
-    (before : ∀ next ∈ config.nextFork fork,
+    (before : ∀ next ∈ config.nextConsensusFork fork,
       signed.message.slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat) :
     stateTransitionAcross config checks engine ⟨fork, state⟩ signed validateResult =
       stateTransition config checks engine state signed validateResult := by
@@ -631,7 +667,7 @@ theorem upgradeToIzar1880_effective_le {pre : BeaconState preset .hegota}
     have keep := (same i hi inside (hv inside)).2.1
     have limit := updated_le_max (inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
       (down := down.toNat) (up := up.toNat)
-      (cap := (withdrawalMaxEffectiveBalance preset .pq out[i]).toNat)
+      (cap := (maxEffectiveBalanceAtFork preset .pq out[i]).toNat)
       (old := out[i].effectiveBalance.toNat) (bal := bal.toNat)
     rw [← rEq] at limit
     rw [balanceKept] at *
@@ -748,7 +784,9 @@ theorem upgradeFrame_upgradeNext {pre : ForkedBeaconState preset}
   case altair | bellatrix | shapella =>
     simp only [upgradeNext, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
-    refine upgradeFrame_carryFields state ?_ ?_ <;> (dsimp only; decide)
+    refine upgradeFrame_carryFields state _ ?_
+    dsimp only
+    decide
   case dencun =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
@@ -923,10 +961,11 @@ theorem upgradeNext_eq_pq_of_crossing {pre : ForkedBeaconState preset}
     (late : .izar ≤ post.val.fork) : pre.fork = .hegota ∧ post.val.fork = .pq := by
   -- The schedule alone decides the two forks, whatever the states.
   have scheduled (source target : Fork) (early : source < .izar) (late : .izar ≤ target)
-      (next : (config.nextFork source).map Prod.fst = some target) :
+      (next : (config.nextConsensusFork source).map Prod.fst = some target) :
       source = .hegota ∧ target = .pq := by
     cases source <;> try exact absurd early (by decide)
-    all_goals simp only [Config.nextFork, Option.map, Option.some.injEq, reduceCtorEq] at next
+    all_goals
+      simp only [Config.nextConsensusFork, Option.map, Option.some.injEq, reduceCtorEq] at next
     all_goals subst target <;> first | exact ⟨rfl, rfl⟩ | exact absurd late (by decide)
   exact scheduled _ _ early late (upgradeNext_fork computed)
 
@@ -936,9 +975,10 @@ theorem upgradeNext_pq_of_izar_le {pre : ForkedBeaconState preset}
     (computed : upgradeNext config checks pre = .ok post) (late : .izar ≤ post.val.fork) :
     .pq ≤ post.val.fork := by
   have scheduled (source target : Fork) (late : .izar ≤ target)
-      (next : (config.nextFork source).map Prod.fst = some target) : .pq ≤ target := by
+      (next : (config.nextConsensusFork source).map Prod.fst = some target) : .pq ≤ target := by
     cases source
-    all_goals simp only [Config.nextFork, Option.map, Option.some.injEq, reduceCtorEq] at next
+    all_goals
+      simp only [Config.nextConsensusFork, Option.map, Option.some.injEq, reduceCtorEq] at next
     all_goals subst target <;> first | exact Nat.le_refl _ | exact absurd late (by decide)
   exact scheduled _ _ late (upgradeNext_fork computed)
 
@@ -1015,12 +1055,87 @@ theorem processUpgrades_induction_within_izar {property : ForkedBeaconState pres
     ⟨Nat.le_refl _, fun _ => holds⟩ computed
   exact carried within
 
+/-- An upgrade keeps a property of the states from Gloas that each upgrade from Gloas keeps. -/
+private theorem upgradeNext_fromGloas
+    -- A property of the states from Gloas.
+    {property : (fork : Base.Fork) → BeaconState preset fork → .glamsterdam ≤ fork → Prop}
+    -- The upgrade to Gloas establishes it.
+    (toGloas : ∀ {pre : BeaconState preset .fusaka} {post : BeaconState preset .glamsterdam},
+      upgradeToGloas config checks pre = .ok post → property _ post (by decide))
+    -- The upgrade to Heze keeps it.
+    (toHeze : ∀ {pre : BeaconState preset .glamsterdam} {post : BeaconState preset .hegota},
+      property _ pre (by decide) → upgradeToHeze config pre = .ok post →
+        property _ post (by decide))
+    -- The upgrade to Izar keeps it.
+    (toIzar : ∀ {pre : BeaconState preset .hegota} {post : BeaconState preset .pq},
+      property _ pre (by decide) → upgradeToIzar1880 config pre = .ok post →
+        property _ post (by decide))
+    -- The state `pre` is of any fork.
+    {pre : ForkedBeaconState preset}
+    -- The state `post` is of a later fork than `pre`.
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    -- The property holds at `pre` if its fork is Gloas or later.
+    (holds : ∀ gloas : .glamsterdam ≤ pre.fork, property _ pre.state gloas)
+    -- The next upgrade takes `pre` to `post`.
+    (computed : Consensus.upgradeNext config checks pre = .ok post) :
+    -- The property holds at `post` if its fork is Gloas or later.
+    ∀ gloas : .glamsterdam ≤ post.val.fork, property _ post.val.state gloas := by
+  obtain ⟨fork, state⟩ := pre
+  cases fork <;>
+    simp only [Consensus.upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
+      throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
+  -- Only the upgrades to Gloas, Heze and Izar reach a fork that has builders.
+  all_goals first
+    | (subst computed; intro gloas; dsimp only at gloas; exact absurd gloas (by decide))
+    | (obtain ⟨_, upgraded, rfl⟩ := computed
+       first
+        | (intro gloas; dsimp only at gloas; exact absurd gloas (by decide))
+        | exact fun _ => toGloas upgraded
+        | exact fun _ => toHeze (holds (Nat.le_refl _)) upgraded
+        | exact fun _ => toIzar (holds (show Fork.glamsterdam ≤ Fork.hegota by decide)) upgraded)
+
+/-- The upgrades due at a slot keep a property of the states from Gloas. -/
+theorem processUpgrades_fromGloas
+    -- A property of the states from Gloas.
+    {property : (fork : Base.Fork) → BeaconState preset fork → .glamsterdam ≤ fork → Prop}
+    -- The upgrade to Gloas establishes it.
+    (toGloas : ∀ {pre : BeaconState preset .fusaka} {post : BeaconState preset .glamsterdam},
+      upgradeToGloas config checks pre = .ok post → property _ post (by decide))
+    -- The upgrade to Heze keeps it.
+    (toHeze : ∀ {pre : BeaconState preset .glamsterdam} {post : BeaconState preset .hegota},
+      property _ pre (by decide) → upgradeToHeze config pre = .ok post →
+        property _ post (by decide))
+    -- The upgrade to Izar keeps it.
+    (toIzar : ∀ {pre : BeaconState preset .hegota} {post : BeaconState preset .pq},
+      property _ pre (by decide) → upgradeToIzar1880 config pre = .ok post →
+        property _ post (by decide))
+    {forked after : ForkedBeaconState preset}
+    -- The property holds at `forked` if its fork is Gloas or later.
+    (holds : ∀ gloas : .glamsterdam ≤ forked.fork, property _ forked.state gloas)
+    -- The upgrades due at the slot of `forked` take it to `after`.
+    (computed : Consensus.processUpgrades config checks forked = .ok after) :
+    -- The property holds at `after` if its fork is Gloas or later.
+    ∀ gloas : .glamsterdam ≤ after.fork, property _ after.state gloas :=
+  processUpgrades_induction
+    (property := fun upgraded => ∀ gloas : .glamsterdam ≤ upgraded.fork,
+      property _ upgraded.state gloas)
+    (fun held stepOk => upgradeNext_fromGloas toGloas toHeze toIzar held stepOk) holds
+    computed
 /-- The upgrades due at a slot keep the slot. -/
 theorem processUpgrades_slot {forked after : ForkedBeaconState preset}
     (computed : processUpgrades config checks forked = .ok after) :
     after.state.slot = forked.state.slot :=
   processUpgrades_induction (property := fun state => state.state.slot = forked.state.slot)
     (fun same stepOk => (upgradeFrame_upgradeNext stepOk).slot.trans same) rfl computed
+
+/-- The upgrades due at a slot keep the number of validators. -/
+theorem processUpgrades_validators_size {forked after : ForkedBeaconState preset}
+    (computed : processUpgrades config checks forked = .ok after) :
+    after.state.validators.data.size = forked.state.validators.data.size :=
+  processUpgrades_induction
+    (property := fun upgraded =>
+      upgraded.state.validators.data.size = forked.state.validators.data.size)
+    (fun same stepOk => (upgradeNext_validators_size_eq stepOk).trans same) rfl computed
 
 /-- The upgrades due at a slot keep the invariant and the finalized checkpoint. -/
 theorem processUpgrades_invariant {forked after : ForkedBeaconState preset}
@@ -1054,17 +1169,16 @@ theorem advanceSlotsAcross_invariant :
     ∀ {count : Nat} {forked after : ForkedBeaconState preset}, Invariant forked.state →
       advanceSlotsAcross config checks count forked = .ok after →
       Invariant after.state ∧
-        forked.state.finalizedCheckpoint.epoch ≤ after.state.finalizedCheckpoint.epoch
-  | 0, forked, after, holds, computed => by
-    simp only [advanceSlotsAcross, pure, Except.pure, Except.ok.injEq] at computed
-    subst computed
-    exact ⟨holds, UInt64.le_refl _⟩
-  | count + 1, forked, after, holds, computed => by
-    simp only [advanceSlotsAcross, bind_ok_iff] at computed
-    obtain ⟨next, nextOk, rest⟩ := computed
-    obtain ⟨nextHolds, first⟩ := advanceSlotAcross_invariant holds nextOk
-    obtain ⟨afterHolds, second⟩ := advanceSlotsAcross_invariant nextHolds rest
-    exact ⟨afterHolds, UInt64.le_trans first second⟩
+        forked.state.finalizedCheckpoint.epoch ≤ after.state.finalizedCheckpoint.epoch :=
+  fun holds computed =>
+    relation_of_advanceSlotsAcross (fun s t => Invariant s.state → Invariant t.state ∧
+        s.state.finalizedCheckpoint.epoch ≤ t.state.finalizedCheckpoint.epoch)
+      (fun _ holds => ⟨holds, UInt64.le_refl _⟩)
+      (fun one two holds =>
+        let ⟨middleHolds, first⟩ := one holds
+        let ⟨lastHolds, second⟩ := two middleHolds
+        ⟨lastHolds, UInt64.le_trans first second⟩)
+      (fun ok holds => advanceSlotAcross_invariant holds ok) computed holds
 
 /-- Advancing to a later slot, with the upgrades on the way, keeps the invariant.
 
@@ -1073,10 +1187,8 @@ theorem processSlotsAcross_invariant {forked after : ForkedBeaconState preset} {
     (holds : Invariant forked.state)
     (computed : processSlotsAcross config checks forked slot = .ok after) :
     Invariant after.state ∧
-      forked.state.finalizedCheckpoint.epoch ≤ after.state.finalizedCheckpoint.epoch := by
-  simp only [processSlotsAcross, bind_ok_iff, ensure_ok_iff] at computed
-  obtain ⟨_, _, advanced⟩ := computed
-  exact advanceSlotsAcross_invariant holds advanced
+      forked.state.finalizedCheckpoint.epoch ≤ after.state.finalizedCheckpoint.epoch :=
+  advanceSlotsAcross_invariant holds (processSlotsAcross_ok_iff.mp computed).2
 
 /-- Each valid block keeps the invariant, from a state that may be of an earlier fork.
 
@@ -1119,9 +1231,9 @@ The next fork of the state they reach does not start at that epoch.
 
 So the upgrades do not stop early when several forks share the epoch.
 -/
-theorem processUpgrades_nextFork_ne {forked after : ForkedBeaconState preset} {next : Fork}
+theorem processUpgrades_nextConsensusFork_ne {forked after : ForkedBeaconState preset} {next : Fork}
     {epoch : Epoch} (computed : processUpgrades config checks forked = .ok after)
-    (scheduled : config.nextFork after.fork = some (next, epoch))
+    (scheduled : config.nextConsensusFork after.fork = some (next, epoch))
     (first : forked.state.slot % preset.SLOTS_PER_EPOCH = 0) :
     computeEpochAtSlot preset forked.state.slot ≠ epoch := by
   have done := processUpgrades_upgradeDue computed

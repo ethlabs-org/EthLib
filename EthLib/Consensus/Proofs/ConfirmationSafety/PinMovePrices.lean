@@ -110,7 +110,7 @@ theorem score_run {x y : ForkedBeaconState preset} (run : Run config checks x y)
             config.INACTIVITY_SCORE_BIAS.toNat := by
         rw [cachedEq]
         exact ih altair
-      obtain ⟨first, epochedOk⟩ | ⟨-, same⟩ := epochIfLast_cases run.epochedOk
+      obtain ⟨first, epochedOk⟩ | ⟨-, same⟩ := processEpochIfLastSlot_cases run.epochedOk
       swap
       · exact (cached s (by simpa [AdvanceSlotRun.result, same] using found)).trans
           (Nat.add_le_add_left (Nat.mul_le_mul_right _ (by dsimp only at mz ⊢; omega)) _)

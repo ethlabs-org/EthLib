@@ -141,16 +141,22 @@ theorem consolidationChurnCeiling_le_bound {config : Config} {state : BeaconStat
 
 /-- The queue succeeds when its churn is positive and an amount plus one churn is at most `2^64`.
 
-The later of the two epochs plus the amount in churns, plus one, must fit too. -/
-theorem churnQueue_exists_ok
+-/
+theorem placeInChurnQueue_exists_ok
+    -- The earliest epoch of the queue, the first epoch allowed, the churn, what is left, an amount.
     {earliestEpoch firstEpoch perEpochChurn churnLeft amount : UInt64}
+    -- The churn per epoch is positive.
     (positive : 0 < perEpochChurn.toNat)
+    -- The later of the two epochs plus the amount in churns, plus one, is below `2^64`.
     (epochRoom : (max earliestEpoch firstEpoch).toNat + amount.toNat / perEpochChurn.toNat + 1 <
       2 ^ 64)
+    -- The amount plus one churn is at most `2^64`.
     (churnRoom : amount.toNat + perEpochChurn.toNat ≤ 2 ^ 64) :
+    -- Placing the amount in the queue succeeds, with an epoch and the churn left.
     ∃ epoch left,
-      churnQueue earliestEpoch firstEpoch perEpochChurn churnLeft amount = .ok (epoch, left) := by
-  unfold churnQueue
+      placeInChurnQueue { epoch := earliestEpoch, churnLeft } firstEpoch perEpochChurn amount =
+        .ok { epoch := epoch, churnLeft := left } := by
+  unfold placeInChurnQueue
   dsimp only
   generalize max earliestEpoch firstEpoch = first at epochRoom ⊢
   generalize (if earliestEpoch < first then perEpochChurn else churnLeft) = available
@@ -200,40 +206,47 @@ theorem churnQueue_exists_ok
       addChecked_of_lt sumFits, bind, Except.bind, pure, Except.pure]
     exact ⟨_, _, rfl⟩
 
-/-- The churn of exits succeeds within the registry limit, with effective balances that fit.
-
-It is at least one increment, and at most the bound of the exit churn. -/
-private theorem exitChurnLimit_exists_ok {config : Config} {state : BeaconState preset fork}
+/-- The churn of exits succeeds within the registry limit, with effective balances that fit. -/
+private theorem exitChurnLimitAtFork_exists_ok {config : Config} {state : BeaconState preset fork}
     -- The churn quotient of exits is not 0.
     (quotient : (if .glamsterdam ≤ fork then config.CHURN_LIMIT_QUOTIENT_GLOAS
       else config.CHURN_LIMIT_QUOTIENT) ≠ 0)
-    (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64)
+    -- The registry is within its limit.
+    (within : state.RegistryWithinLimit)
+    -- The sum of the effective balances is below `2^64`.
+    (summed : effectiveBalanceSum state < 2 ^ 64)
+    -- The increment of the effective balances is positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
+    -- The least churn per epoch is at least one increment.
     (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
     -- Before Gloas the shared churn caps the exit churn, so it must be at least one increment.
     (maximum : fork < .glamsterdam →
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
     -- From PQ the total reads the attesting set of the current epoch.
-    (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state)) :
-    ∃ churn, exitChurnLimit config state = .ok churn ∧
+    (inRange : AttestingSetsInRange state)
+    (held : AttestingSetHeld state (getCurrentEpoch state)) :
+    -- The churn of exits succeeds.
+    ∃ churn, exitChurnLimitAtFork config state = .ok churn ∧
+      -- It is at least one increment.
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ churn.toNat ∧
+      -- It is at most the bound of the exit churn.
       churn.toNat ≤ exitChurnCeiling config state := by
   obtain ⟨total, totalOk, -, totalLe⟩ := getTotalActiveBalance_exists_ok within summed inRange held
   have totalLe :
       total.toNat ≤ preset.EFFECTIVE_BALANCE_INCREMENT.toNat + effectiveBalanceSum state := by
     rcases totalLe with rfl | le <;> omega
-  unfold exitChurnLimit exitChurnCeiling
+  -- The share of the total, rounded down to an increment, computes since the increment is positive.
+  have rounded (share : Gwei) := (roundToIncrement_ok_iff (amount := share)).mpr
+    ⟨(UInt64.ne_of_lt increment).symm, rfl⟩
+  unfold exitChurnLimitAtFork exitChurnCeiling
   split <;> rename_i gloas <;> simp only [gloas, ↓reduceIte] at quotient
-  · obtain ⟨lower, upper⟩ := roundToIncrement_share_bounds (config := config) total
-      config.CHURN_LIMIT_QUOTIENT_GLOAS increment minimum
-    refine ⟨_, by simp only [getExitChurnLimit, totalOk, liftArith, divChecked,
-      quotient, ↓reduceIte, Except.mapError, bind, Except.bind, pure,
-      Except.pure], lower, by omega⟩
-  · obtain ⟨lower, upper⟩ := roundToIncrement_share_bounds (config := config) total
-      config.CHURN_LIMIT_QUOTIENT increment minimum
-    refine ⟨_, by simp only [getActivationExitChurnLimit, getBalanceChurnLimit, totalOk,
-      liftArith, divChecked, quotient, ↓reduceIte, Except.mapError, bind,
-      Except.bind, pure, Except.pure]; rfl, ?_⟩
+  · obtain ⟨lower, upper⟩ := roundToIncrement_share_bounds minimum (rounded _) (total := total)
+      (quotient := config.CHURN_LIMIT_QUOTIENT_GLOAS)
+    exact ⟨_, getExitChurnLimit_ok_iff.mpr ⟨total, totalOk, quotient, rounded _⟩, lower, by omega⟩
+  · obtain ⟨lower, upper⟩ := roundToIncrement_share_bounds minimum (rounded _) (total := total)
+      (quotient := config.CHURN_LIMIT_QUOTIENT)
+    refine ⟨_, bind_ok_iff.mpr
+      ⟨_, getBalanceChurnLimit_ok_iff.mpr ⟨total, totalOk, quotient, rounded _⟩, rfl⟩, ?_⟩
     rw [UInt64.toNat_min]
     have maximum := UInt64.le_iff_toNat_le.mp (maximum (Nat.lt_of_not_le gloas))
     omega
@@ -303,33 +316,48 @@ private theorem Kept.held {config : Config} {electra : .pectra ≤ fork}
   rw [kept.epoch, kept.2.2.2.2.2.2 pq]
   exact held pq
 
-/-- An exit of an amount up to the sum of the effective balances spends churn within the bounds.
-
-The new end of the queue is at most the ceiling plus the amount in increments, plus one.
-
-The churn left over stays within its bound. -/
-private theorem computeExitEpochAndUpdateChurn_kept {config : Config} {electra : .pectra ≤ fork}
+/-- An exit of at most the sum of the effective balances spends churn within the bounds. -/
+private theorem computeExitEpochAndUpdateChurn_kept {config : Config}
+    -- The fork is Electra or later.
+    {electra : .pectra ≤ fork}
+    -- The start of the pass, the current state, a bound on the exit epochs and an amount.
     {start state : BeaconState preset fork} {bound : Nat} {amount : Gwei}
     -- The churn quotient of exits is not 0.
     (quotient : (if .glamsterdam ≤ fork then config.CHURN_LIMIT_QUOTIENT_GLOAS
       else config.CHURN_LIMIT_QUOTIENT) ≠ 0)
-    (within : start.RegistryWithinLimit) (summed : effectiveBalanceSum start < 2 ^ 64)
+    -- The registry of the start is within its limit.
+    (within : start.RegistryWithinLimit)
+    -- The effective balances of the start sum below `2^64`.
+    (summed : effectiveBalanceSum start < 2 ^ 64)
+    -- The increment is positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
+    -- The least churn per epoch is at least one increment.
     (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
     -- Before Gloas the shared churn caps the exit churn, so it must be at least one increment.
     (maximum : fork < .glamsterdam →
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
+    -- The bound covers the first epoch of a new exit.
     (first : (getCurrentEpoch start).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ bound)
+    -- The churn left over at the start plus three churn bounds is below `2^64`.
     (carried : (start.exitBalanceToConsume electra).toNat + 3 * exitChurnCeiling config start <
       2 ^ 64)
+    -- The bounds of the pass hold for `state`, from the start, within `bound`.
     (kept : Kept config electra start state bound)
-    (inRange : AttestingSetsInRange start) (held : AttestingSetHeld start (getCurrentEpoch start))
+    -- From PQ each member of an attesting set of the start is a position of the registry.
+    (inRange : AttestingSetsInRange start)
+    -- From PQ the start holds the attesting set of the current epoch.
+    (held : AttestingSetHeld start (getCurrentEpoch start))
+    -- The amount is at most the sum of the effective balances of the start.
     (amountLe : amount.toNat ≤ effectiveBalanceSum start)
+    -- The bound plus the amount in increments, plus one, is below `2^64`.
     (room : bound + (amount.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) < 2 ^ 64) :
+    -- The exit epoch is computed, and it sets the churn left and the end of the queue.
     ∃ epoch left, computeExitEpochAndUpdateChurn config state electra amount =
         .ok ({ state with
           exitBalanceToConsume := fun _ => left, earliestExitEpoch := fun _ => epoch }, epoch) ∧
+      -- The new end of the queue is at most the bound plus the amount in increments, plus one.
       epoch.toNat ≤ bound + (amount.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) ∧
+      -- The churn left over stays within its bound.
       left.toNat ≤
         max (start.exitBalanceToConsume electra).toNat (exitChurnCeiling config start) := by
   have boundLt : bound < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_right _ _) room
@@ -337,7 +365,8 @@ private theorem computeExitEpochAndUpdateChurn_kept {config : Config} {electra :
     unfold BeaconState.RegistryWithinLimit
     rw [kept.size]
     exact within
-  obtain ⟨churn, churnOk, churnLower, churnUpper⟩ := exitChurnLimit_exists_ok (config := config)
+  obtain ⟨churn, churnOk, churnLower, churnUpper⟩ := exitChurnLimitAtFork_exists_ok
+    (config := config)
     quotient stateWithin (kept.sum ▸ summed) increment minimum maximum (kept.inRange inRange)
     (kept.held held)
   have ceilingSame : exitChurnCeiling config state = exitChurnCeiling config start := by
@@ -365,11 +394,11 @@ private theorem computeExitEpochAndUpdateChurn_kept {config : Config} {electra :
   have shares : amount.toNat / churn.toNat ≤
       amount.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
     Nat.div_le_div_left churnLower positive
-  obtain ⟨epoch, left, queueOk⟩ := churnQueue_exists_ok
+  obtain ⟨epoch, left, queueOk⟩ := placeInChurnQueue_exists_ok
     (earliestEpoch := state.earliestExitEpoch electra) (firstEpoch := firstEpoch)
     (perEpochChurn := churn) (churnLeft := state.exitBalanceToConsume electra) (amount := amount)
     (by omega) (by omega) (by omega)
-  obtain ⟨placed, spent, last⟩ := churnQueue_spend queueOk
+  obtain ⟨placed, spent, last⟩ := placeInChurnQueue_spend queueOk
   have availableLe : (if state.earliestExitEpoch electra <
       max (state.earliestExitEpoch electra) firstEpoch then churn
       else state.exitBalanceToConsume electra).toNat ≤
@@ -466,33 +495,49 @@ private theorem putValidator_getElem?_ne {state : BeaconState preset fork} {inde
   simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set]
   exact Array.getElem?_set_ne inside (Ne.symm different)
 
-/-- An exit started within the bounds keeps the bound plus the cost at its position.
-
-The validator stops owing its cost, and the bound grows by at most that cost.
-
-It changes no other validator. -/
-private theorem initiateValidatorExit_kept {config : Config} {electra : .pectra ≤ fork}
+/-- An exit started within the bounds never raises the bound plus the cost at its position. -/
+private theorem initiateValidatorExit_kept {config : Config}
+    -- The fork is Electra or later.
+    {electra : .pectra ≤ fork}
+    -- The start of the pass, the current state, a bound on the exit epochs and an index.
     {start state : BeaconState preset fork} {bound : Nat} {index : ValidatorIndex}
     -- The churn quotient of exits is not 0.
     (quotient : (if .glamsterdam ≤ fork then config.CHURN_LIMIT_QUOTIENT_GLOAS
       else config.CHURN_LIMIT_QUOTIENT) ≠ 0)
-    (within : start.RegistryWithinLimit) (summed : effectiveBalanceSum start < 2 ^ 64)
+    -- The registry of the start is within its limit.
+    (within : start.RegistryWithinLimit)
+    -- The effective balances of the start sum below `2^64`.
+    (summed : effectiveBalanceSum start < 2 ^ 64)
+    -- The increment is positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
+    -- The least churn per epoch is at least one increment.
     (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
     -- Before Gloas the shared churn caps the exit churn, so it must be at least one increment.
     (maximum : fork < .glamsterdam →
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
+    -- The bound covers the first epoch of a new exit.
     (first : (getCurrentEpoch start).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ bound)
+    -- The churn left over at the start plus three churn bounds is below `2^64`.
     (carried : (start.exitBalanceToConsume electra).toNat + 3 * exitChurnCeiling config start <
       2 ^ 64)
+    -- The bounds of the pass hold for `state`, from the start, within `bound`.
     (kept : Kept config electra start state bound)
-    (inRange : AttestingSetsInRange start) (held : AttestingSetHeld start (getCurrentEpoch start))
+    -- From PQ each member of an attesting set of the start is a position of the registry.
+    (inRange : AttestingSetsInRange start)
+    -- From PQ the start holds the attesting set of the current epoch.
+    (held : AttestingSetHeld start (getCurrentEpoch start))
+    -- The index is in the registry.
     (inside : index.toNat < state.validators.data.size)
+    -- The bound plus the cost of the validator plus the withdrawal delay is below `2^64 - 1`.
     (room : bound + exitCostOf preset state.validators.data[index.toNat] +
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 - 1) :
+    -- The exit succeeds with some `after`.
     ∃ after, initiateValidatorExit config state index = .ok after ∧
+      -- The bounds of the pass hold for `after` within a bound `later`, no less than `bound`.
       ∃ later, bound ≤ later ∧ Kept config electra start after later ∧
+        -- The bound grows by at most the cost the validator stops owing.
         later + exitCostAt after [index.toNat] ≤ bound + exitCostAt state [index.toNat] ∧
+        -- No other validator changes.
         ∀ other, other ≠ index.toNat →
           after.validators.data[other]? = state.validators.data[other]? := by
   let validator := state.validators.data[index.toNat]
@@ -535,8 +580,9 @@ private theorem initiateValidatorExit_kept {config : Config} {electra : .pectra 
       Kept.putValidator (state := queued) (validator := changed) inside queuedKept
         (Nat.le_refl _) rfl (fun _ => epochLe), ?_,
       fun _ different => putValidator_getElem?_ne (state := queued) inside changed different⟩
-    · have queue : exitQueue config state validator.effectiveBalance = .ok (queued, epoch) := by
-        simp [exitQueue, electra, queueOk, queued]
+    · have queue : exitEpochAndUpdateChurnAtFork config state validator.effectiveBalance =
+          .ok (queued, epoch) := by
+        simp [exitEpochAndUpdateChurnAtFork, electra, queueOk, queued]
       simp only [initiateValidatorExit, found, far, bne_self_eq_false, queue, liftArith,
         addChecked_of_lt delayFits, Except.mapError, bind, Except.bind, Bool.false_eq_true,
         ↓reduceIte]
@@ -549,33 +595,49 @@ private theorem initiateValidatorExit_kept {config : Config} {electra : .pectra 
   · refine ⟨state, ?_, bound, Nat.le_refl _, kept, Nat.le_refl _, fun _ _ => rfl⟩
     simp [initiateValidatorExit, found, far, bind, Except.bind, pure, Except.pure]
 
-/-- One registry update from Electra keeps the bound plus the cost at its position.
-
-Only a validator that starts to exit raises the bound, by the cost it stops owing.
-
-It changes no other validator. -/
-private theorem updateRegistryEntryElectra_kept {config : Config} {electra : .pectra ≤ fork}
+/-- One registry update from Electra never raises the bound plus the cost at its position. -/
+private theorem updateRegistryEntryElectra_kept {config : Config}
+    -- The fork is Electra or later.
+    {electra : .pectra ≤ fork}
+    -- The start of the pass, the current state, a bound, a position and the activation epoch.
     {start state : BeaconState preset fork} {bound index : Nat} {activationEpoch : Epoch}
     -- The churn quotient of exits is not 0.
     (quotient : (if .glamsterdam ≤ fork then config.CHURN_LIMIT_QUOTIENT_GLOAS
       else config.CHURN_LIMIT_QUOTIENT) ≠ 0)
-    (within : start.RegistryWithinLimit) (summed : effectiveBalanceSum start < 2 ^ 64)
+    -- The registry of the start is within its limit.
+    (within : start.RegistryWithinLimit)
+    -- The effective balances of the start sum below `2^64`.
+    (summed : effectiveBalanceSum start < 2 ^ 64)
+    -- The increment is positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
+    -- The least churn per epoch is at least one increment.
     (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
     -- Before Gloas the shared churn caps the exit churn, so it must be at least one increment.
     (maximum : fork < .glamsterdam →
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
+    -- The bound covers the first epoch of a new exit.
     (first : (getCurrentEpoch start).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ bound)
+    -- The churn left over at the start plus three churn bounds is below `2^64`.
     (carried : (start.exitBalanceToConsume electra).toNat + 3 * exitChurnCeiling config start <
       2 ^ 64)
+    -- The bounds of the pass hold for `state`, from the start, within `bound`.
     (kept : Kept config electra start state bound)
-    (inRange : AttestingSetsInRange start) (held : AttestingSetHeld start (getCurrentEpoch start))
+    -- From PQ each member of an attesting set of the start is a position of the registry.
+    (inRange : AttestingSetsInRange start)
+    -- From PQ the start holds the attesting set of the current epoch.
+    (held : AttestingSetHeld start (getCurrentEpoch start))
+    -- The position is in the registry.
     (inside : index < state.validators.data.size)
+    -- The bound plus the cost of the validator plus the withdrawal delay is below `2^64 - 1`.
     (room : bound + exitCostOf preset state.validators.data[index] +
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 - 1) :
+    -- The update succeeds with some `after`.
     ∃ after, updateRegistryEntryElectra config activationEpoch state index = .ok after ∧
+      -- The bounds of the pass hold for `after` within a bound `later`, no less than `bound`.
       ∃ later, bound ≤ later ∧ Kept config electra start after later ∧
+        -- The bound grows by at most the cost that the validator stops owing.
         later + exitCostAt after [index] ≤ bound + exitCostAt state [index] ∧
+        -- No other validator changes.
         ∀ other, other ≠ index →
           after.validators.data[other]? = state.validators.data[other]? := by
   let validator := state.validators.data[index]
@@ -693,32 +755,49 @@ private theorem exitCostAt_update {state other : BeaconState preset fork} {index
       have := exitCostAt_update same distinct inRest
       omega
 
-/-- The pass from Electra keeps the bounds, and never raises the bound plus the cost still owed.
-
-The cost is counted over a fixed list of distinct positions that holds the positions visited. -/
+/-- The pass from Electra keeps the bounds and never raises the bound plus the cost still owed. -/
 private theorem foldlM_updateRegistryEntryElectra_kept {config : Config}
-    {electra : .pectra ≤ fork} {start : BeaconState preset fork} {activationEpoch : Epoch}
+    -- The fork is Electra or later.
+    {electra : .pectra ≤ fork}
+    -- The start of the pass and the activation epoch.
+    {start : BeaconState preset fork} {activationEpoch : Epoch}
+    -- A fixed list of distinct positions, over which the cost is counted.
     {positions : List Nat} (distinct : positions.Nodup)
     -- The churn quotient of exits is not 0.
     (quotient : (if .glamsterdam ≤ fork then config.CHURN_LIMIT_QUOTIENT_GLOAS
       else config.CHURN_LIMIT_QUOTIENT) ≠ 0)
-    (within : start.RegistryWithinLimit) (summed : effectiveBalanceSum start < 2 ^ 64)
+    -- The registry of the start is within its limit.
+    (within : start.RegistryWithinLimit)
+    -- The effective balances of the start sum below `2^64`.
+    (summed : effectiveBalanceSum start < 2 ^ 64)
+    -- The increment is positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
+    -- The least churn per epoch is at least one increment.
     (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
     -- Before Gloas the shared churn caps the exit churn, so it must be at least one increment.
     (maximum : fork < .glamsterdam →
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
+    -- The churn left over at the start plus three churn bounds is below `2^64`.
     (carried : (start.exitBalanceToConsume electra).toNat + 3 * exitChurnCeiling config start <
       2 ^ 64)
     (inRange : AttestingSetsInRange start) (held : AttestingSetHeld start (getCurrentEpoch start)) :
+    -- For the positions to visit, a state and a bound on the exit epochs.
     ∀ (indices : List Nat) (state : BeaconState preset fork) (bound : Nat),
+      -- Each position to visit is in the registry and in the fixed list.
       (∀ index ∈ indices, index < state.validators.data.size ∧ index ∈ positions) →
+      -- The bound covers the first epoch of a new exit.
       (getCurrentEpoch start).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ bound →
+      -- The bounds of the pass hold for `state`, from the start, within `bound`.
       Kept config electra start state bound →
+      -- The bound plus the cost over the list plus the withdrawal delay is below `2^64 - 1`.
       bound + exitCostAt state positions + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
         2 ^ 64 - 1 →
+      -- The updates at the positions to visit, in order, succeed with some `after`.
       ∃ after, indices.foldlM (updateRegistryEntryElectra config activationEpoch) state =
-          .ok after ∧ ∃ later, Kept config electra start after later ∧
+          .ok after ∧
+        -- The bounds of the pass hold for `after` within a bound `later`.
+        ∃ later, Kept config electra start after later ∧
+        -- The bound plus the cost over the list does not grow.
         later + exitCostAt after positions ≤ bound + exitCostAt state positions
   | [], state, bound, _, _, kept, _ => ⟨state, rfl, bound, kept, Nat.le_refl _⟩
   | index :: rest, state, bound, inside, first, kept, room => by
@@ -741,32 +820,34 @@ private theorem foldlM_updateRegistryEntryElectra_kept {config : Config}
     refine ⟨after, ?_, later, afterKept, by omega⟩
     simp only [List.foldlM_cons, step, folded, bind, Except.bind]
 
-/-- From Electra, registry updates succeed under a ceiling on the exit queue and room above it.
+/-- From Electra until PQ, registry updates succeed under a ceiling on the exit queue.
 
-Afterwards the end of the queue plus the cost still owed is within the ceiling plus the old cost.
-
-The churn left over stays at most the larger of its old value and one churn bound.
-
-The step keeps the slot, the balances and every effective balance.
-
-The theorem holds before PQ, where no attesting set is read.
+There must be room above the ceiling.
 
 Its bound `fork < .pq` stands for premises on the attesting set: from PQ an ejection reads it.
 
 From PQ see `foldlM_updateRegistryEntryElectra_total`. -/
 theorem processRegistryUpdates_total_of_electra {config : Config}
-    (state : BeaconState preset fork) (electra : .pectra ≤ fork) (beforePq : fork < .pq)
+    (state : BeaconState preset fork)
+    -- The fork is Electra or later.
+    (electra : .pectra ≤ fork)
+    -- The fork is before PQ.
+    (beforePq : fork < .pq)
     -- The churn quotient of exits is not 0.
     (quotient : (if .glamsterdam ≤ fork then config.CHURN_LIMIT_QUOTIENT_GLOAS
       else config.CHURN_LIMIT_QUOTIENT) ≠ 0)
-    -- The registry must be within its limit, and the sum of its effective balances below `2^64`.
-    (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64)
+    -- The registry must be within its limit.
+    (within : state.RegistryWithinLimit)
+    -- The sum of the effective balances must be below `2^64`.
+    (summed : effectiveBalanceSum state < 2 ^ 64)
     -- The increment must be positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
-    -- The least churn and the largest shared churn must each be at least one increment.
+    -- The least churn must be at least one increment.
     (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
+    -- The largest churn shared by activations and exits must be at least one increment.
     (maximum :
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
+    -- A ceiling on the exit epochs.
     (ceiling : Nat)
     -- The ceiling bounds the first epoch an exit may take.
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ ceiling)
@@ -775,23 +856,26 @@ theorem processRegistryUpdates_total_of_electra {config : Config}
     -- It bounds each exit epoch.
     (exits : ∀ validator ∈ state.validators.data, validator.exitEpoch ≠ FAR_FUTURE_EPOCH →
       validator.exitEpoch.toNat ≤ ceiling)
-    -- Add to the ceiling the cost of the exits not yet started, and the withdrawability delay.
-    --
-    -- The sum must stay below the far future epoch, so that no new exit lands on it.
+    -- The ceiling, the cost of the exits not yet started and the delay sum below the far future.
     (room : ceiling + exitCost preset state + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
       2 ^ 64 - 1)
     -- The churn left over plus three churn bounds must fit too.
     (carried : (state.exitBalanceToConsume electra).toNat + 3 * exitChurnCeiling config state <
       2 ^ 64) :
+    -- The registry updates succeed with some `after`.
     ∃ after, processRegistryUpdates config state = .ok after ∧
+      -- The end of the queue plus the cost still owed is within the ceiling plus the old cost.
       (after.earliestExitEpoch electra).toNat + exitCost preset after ≤
         ceiling + exitCost preset state ∧
       -- The same holds for each exit epoch.
       (∀ validator ∈ after.validators.data, validator.exitEpoch ≠ FAR_FUTURE_EPOCH →
         validator.exitEpoch.toNat + exitCost preset after ≤ ceiling + exitCost preset state) ∧
+      -- The churn left over stays at most the larger of its old value and one churn bound.
       (after.exitBalanceToConsume electra).toNat ≤
         max (state.exitBalanceToConsume electra).toNat (exitChurnCeiling config state) ∧
+      -- The slot and the balances stay.
       after.slot = state.slot ∧ after.balances = state.balances ∧
+      -- Every effective balance stays.
       after.validators.data.map (·.effectiveBalance) =
         state.validators.data.map (·.effectiveBalance) := by
   have inRange := AttestingSetsInRange.of_lt beforePq state
@@ -897,36 +981,43 @@ theorem foldlM_updateRegistryEntryElectra_exits {config : Config}
   have := afterExits validator member finite
   omega
 
-/-- From Electra, starting the exit of a validator in the registry succeeds.
-
-A bound covers the first epoch of a new exit, the end of the exit queue and each set exit epoch.
-
-The bound plus the cost still owed plus the withdrawal delay is below `2^64 - 1`. -/
+/-- From Electra, starting the exit of a validator in the registry succeeds. -/
 theorem initiateValidatorExit_total_of_electra {config : Config}
+    -- A state, an index and a bound on the exit epochs.
     {state : BeaconState preset fork} {index : ValidatorIndex} {bound : Nat}
+    -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
     -- The churn quotient of exits is not 0, which a new exit needs.
     (quotient : (if .glamsterdam ≤ fork then config.CHURN_LIMIT_QUOTIENT_GLOAS
       else config.CHURN_LIMIT_QUOTIENT) ≠ 0)
-    -- The registry is within its limit, and its effective balances sum below `2^64`.
+    -- The registry is within its limit.
     (within : state.RegistryWithinLimit)
+    -- The effective balances of the registry sum below `2^64`.
     (summed : effectiveBalanceSum state < 2 ^ 64)
-    -- The increment is positive, and at most the least churn and the largest churn.
+    -- The increment is positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
+    -- The increment is at most the least churn.
     (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
+    -- The increment is at most the largest churn.
     (maximum :
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
+    -- The index is in the registry.
     (inside : index.toNat < state.validators.data.size)
+    -- The bound covers the first epoch of a new exit.
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ bound)
+    -- It covers the end of the exit queue.
     (queue : (state.earliestExitEpoch electra).toNat ≤ bound)
+    -- It covers each exit epoch that is set.
     (exits : ExitsBelow state bound)
     -- The churn carried plus three times the exit churn ceiling is below `2^64`.
     (carried : (state.exitBalanceToConsume electra).toNat + 3 * exitChurnCeiling config state <
       2 ^ 64)
     -- From PQ the exit churn reads the attesting set of the current epoch.
     (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
+    -- The bound plus the cost still owed plus the withdrawal delay is below `2^64 - 1`.
     (room : bound + exitCost preset state + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
       2 ^ 64 - 1) :
+    -- The exit succeeds.
     ∃ after, initiateValidatorExit config state index = .ok after := by
   -- The cost at the position of the validator is at most the cost still owed.
   have cost : exitCostOf preset state.validators.data[index.toNat] ≤ exitCost preset state := by

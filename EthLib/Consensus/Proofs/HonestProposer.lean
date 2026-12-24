@@ -95,19 +95,21 @@ theorem mostVoted_spec {votes : List Eth1Data} (nonempty : votes ≠ []) (defaul
   · exact firstLe
   · exact restLe vote mem
 
-/-- A vote to consider is the Eth1 data of a candidate block of the chain.
-
-Its deposit count is at least that of the state.
-
-Each such block gives one. -/
+/-- A vote to consider is the Eth1 data of a candidate block of the chain with enough deposits. -/
 theorem mem_votesToConsider_iff {Block : Type} {config : Config} {state : BeaconState preset fork}
+    -- The fork is before Heze.
     {before : fork < .hegota} {timestamp : Block → UInt64} {getEth1Data : Block → Eth1Data}
     {periodStart : UInt64} :
+    -- This holds for every chain of blocks and every list of votes.
     ∀ {eth1Chain : List Block} {votes : List Eth1Data},
+      -- The votes to consider of the chain, from the start of the voting period, are `votes`.
       votesToConsider config state before timestamp getEth1Data periodStart eth1Chain =
         .ok votes →
+      -- A vote is among them exactly when it is the Eth1 data of a block of the chain.
       ∀ vote, vote ∈ votes ↔ ∃ block ∈ eth1Chain, getEth1Data block = vote ∧
+        -- That block is a candidate block for the voting period.
         isCandidateBlock config (timestamp block) periodStart = .ok true ∧
+        -- The deposit count of the vote is at least that of the state.
         (state.eth1Data before).depositCount ≤ vote.depositCount
   | [], votes, made, vote => by
     simp only [votesToConsider, pure, Except.pure, Except.ok.injEq] at made
@@ -144,6 +146,14 @@ theorem mem_votesToConsider_iff {Block : Type} {config : Config} {state : Beacon
           exact absurd ⟨isCandidate, named ▸ counted⟩ dropped
         · exact ⟨other, mem, named, isCandidate, counted⟩
 
+/-- From Fulu, the vote is the data of the state, whatever the Eth1 chain. -/
+theorem getEth1Vote_of_fulu {Block : Type} {config : Config} {state : BeaconState preset fork}
+    {before : fork < .hegota} {timestamp : Block → UInt64} {getEth1Data : Block → Eth1Data}
+    {eth1Chain : List Block} (fulu : .fusaka ≤ fork) :
+    getEth1Vote config state before timestamp getEth1Data eth1Chain =
+      .ok (state.eth1Data before) := by
+  simp [getEth1Vote, fulu, pure, Except.pure]
+
 /-- From Electra, once the deposits of the contract are all processed, the vote is the state's. -/
 theorem getEth1Vote_of_done {Block : Type} {config : Config} {state : BeaconState preset fork}
     {before : fork < .hegota} {timestamp : Block → UInt64} {getEth1Data : Block → Eth1Data}
@@ -151,44 +161,66 @@ theorem getEth1Vote_of_done {Block : Type} {config : Config} {state : BeaconStat
     (done : state.eth1DepositIndex before = state.depositRequestsStartIndex ⟨electra, before⟩) :
     getEth1Vote config state before timestamp getEth1Data eth1Chain =
       .ok (state.eth1Data before) := by
-  simp [getEth1Vote, electra, done, pure, Except.pure]
+  by_cases fulu : Fork.fusaka ≤ fork
+  · exact getEth1Vote_of_fulu fulu
+  · simp [getEth1Vote, fulu, electra, done, pure, Except.pure]
 
-/-- Otherwise the vote is the most voted of the votes of the state that are votes to consider.
+/-- Before Fulu, with deposits of the contract left, the vote is the most voted vote to consider.
 
-With none of them, it is the last vote to consider, or the data of the state without one. -/
+With no vote of the state among the votes to consider, it is the last vote to consider.
+
+Without a vote to consider, it is the data of the state. -/
 theorem getEth1Vote_of_not_done {Block : Type} {config : Config}
+    -- The fork is before Heze.
     {state : BeaconState preset fork} {before : fork < .hegota} {timestamp : Block → UInt64}
     {getEth1Data : Block → Eth1Data} {eth1Chain : List Block}
+    -- The fork is before Fulu.
+    (beforeFulu : fork < .fusaka)
+    -- From Electra, the deposits of the contract are not all processed.
     (notDone : ∀ electra : .pectra ≤ fork,
       state.eth1DepositIndex before ≠ state.depositRequestsStartIndex ⟨electra, before⟩) :
+    -- The vote reads the start of the voting period and the votes to consider from it.
     getEth1Vote config state before timestamp getEth1Data eth1Chain = (do
       let periodStart ← votingPeriodStartTime config state
       let votes ← votesToConsider config state before timestamp getEth1Data periodStart eth1Chain
+      -- It is the most voted of the votes of the state that are votes to consider.
       return mostVoted ((state.eth1DataVotes before).data.toList.filter (· ∈ votes))
+        -- With none, it is the last vote to consider, or the data of the state without one.
         (votes.getLast?.getD (state.eth1Data before))) := by
+  have notFulu : ¬Fork.fusaka ≤ fork := fun fulu =>
+    Nat.lt_irrefl _ (Nat.lt_of_lt_of_le beforeFulu fulu)
   unfold getEth1Vote
   by_cases electra : Fork.pectra ≤ fork
-  · simp [electra, notDone electra]
-  · simp [electra]
+  · simp [notFulu, electra, notDone electra]
+  · simp [notFulu, electra]
 
-/-- The Eth1 vote is the data of the state, or the Eth1 data of a candidate block of the chain.
-
-That data has at least the deposit count of the state. -/
+/-- The Eth1 vote is the data of the state, or the Eth1 data of a candidate block of the chain. -/
 theorem getEth1Vote_eq_or_candidate {Block : Type} {config : Config}
+    -- The fork is before Heze.
     {state : BeaconState preset fork} {before : fork < .hegota} {timestamp : Block → UInt64}
     {getEth1Data : Block → Eth1Data} {eth1Chain : List Block} {vote : Eth1Data}
+    -- The Eth1 vote is `vote`.
     (voted : getEth1Vote config state before timestamp getEth1Data eth1Chain = .ok vote) :
-    vote = state.eth1Data before ∨ ∃ periodStart,
-      votingPeriodStartTime config state = .ok periodStart ∧ ∃ block ∈ eth1Chain,
-        getEth1Data block = vote ∧
+    -- The vote is the Eth1 data of the state.
+    vote = state.eth1Data before ∨
+      -- Or the voting period starts at some time.
+      ∃ periodStart, votingPeriodStartTime config state = .ok periodStart ∧
+        -- The vote is the Eth1 data of a block of the chain.
+        ∃ block ∈ eth1Chain, getEth1Data block = vote ∧
+        -- That block is a candidate block for the voting period.
         isCandidateBlock config (timestamp block) periodStart = .ok true ∧
+        -- The deposit count of the vote is at least that of the state.
         (state.eth1Data before).depositCount ≤ vote.depositCount := by
+  by_cases fulu : Fork.fusaka ≤ fork
+  · rw [getEth1Vote_of_fulu fulu, Except.ok.injEq] at voted
+    exact .inl voted.symm
   by_cases done : ∃ electra : .pectra ≤ fork,
       state.eth1DepositIndex before = state.depositRequestsStartIndex ⟨electra, before⟩
   · obtain ⟨electra, done⟩ := done
     rw [getEth1Vote_of_done electra done, Except.ok.injEq] at voted
     exact .inl voted.symm
-  · rw [getEth1Vote_of_not_done (fun electra eq => done ⟨electra, eq⟩)] at voted
+  · rw [getEth1Vote_of_not_done (Nat.lt_of_not_le fulu) (fun electra eq => done ⟨electra, eq⟩)]
+      at voted
     obtain ⟨periodStart, started, voted⟩ := bind_ok_iff.mp voted
     obtain ⟨votes, considered, voted⟩ := bind_ok_iff.mp voted
     simp only [pure, Except.pure, Except.ok.injEq] at voted
@@ -218,25 +250,40 @@ theorem depositCount_le_of_getEth1Vote {Block : Type} {config : Config}
   · exact UInt64.le_refl _
   · exact counted
 
-/-- When a vote of the state is a vote to consider, the Eth1 vote is one of them.
+/-- Before Fulu, with deposits of the contract left, let a vote of the state be a vote to consider.
+
+Then the Eth1 vote is also a vote of the state and a vote to consider.
 
 No vote to consider has more copies among the votes of the state. -/
 theorem getEth1Vote_most_voted {Block : Type} {config : Config}
+    -- The fork is before Heze.
     {state : BeaconState preset fork} {before : fork < .hegota} {timestamp : Block → UInt64}
     {getEth1Data : Block → Eth1Data} {eth1Chain : List Block} {vote : Eth1Data}
     {periodStart : UInt64} {votes : List Eth1Data}
+    -- The fork is before Fulu.
+    (beforeFulu : fork < .fusaka)
+    -- From Electra, the deposits of the contract are not all processed.
     (notDone : ∀ electra : .pectra ≤ fork,
       state.eth1DepositIndex before ≠ state.depositRequestsStartIndex ⟨electra, before⟩)
+    -- The voting period starts at `periodStart`.
     (started : votingPeriodStartTime config state = .ok periodStart)
+    -- The votes to consider are `votes`.
     (considered :
       votesToConsider config state before timestamp getEth1Data periodStart eth1Chain = .ok votes)
+    -- The Eth1 vote is `vote`.
     (voted : getEth1Vote config state before timestamp getEth1Data eth1Chain = .ok vote)
+    -- Some vote `other` is a vote to consider.
     {other : Eth1Data} (otherMem : other ∈ votes)
+    -- That vote `other` is also a vote of the state.
     (otherVoted : other ∈ (state.eth1DataVotes before).data.toList) :
-    vote ∈ votes ∧ vote ∈ (state.eth1DataVotes before).data.toList ∧
+    -- The Eth1 vote is a vote to consider.
+    vote ∈ votes ∧
+      -- The Eth1 vote is a vote of the state.
+      vote ∈ (state.eth1DataVotes before).data.toList ∧
+      -- Among the votes of the state that are votes to consider, `other` has at most its copies.
       let valid := (state.eth1DataVotes before).data.toList.filter (· ∈ votes)
       valid.count other ≤ valid.count vote := by
-  rw [getEth1Vote_of_not_done notDone] at voted
+  rw [getEth1Vote_of_not_done beforeFulu notDone] at voted
   simp only [started, considered, bind, Except.bind, pure, Except.pure, Except.ok.injEq] at voted
   subst voted
   have otherValid : other ∈ (state.eth1DataVotes before).data.toList.filter (· ∈ votes) :=
@@ -279,7 +326,8 @@ theorem computeNewStateRoot_eq_ok_iff {config : Config} {checks : SignatureCheck
     {block : BeaconBlock preset fork} {root : Root} :
     computeNewStateRoot config checks engine state block = .ok root ↔
       ∃ post, stateTransition config checks engine state
-        ⟨block, fun _ => Vector.replicate 96 0, fun _ => Vector.replicate _ 0⟩ false =
+          { message := block, signature := fun _ => Vector.replicate 96 0
+            xmssSignature := fun _ => Vector.replicate _ 0 } false =
         .ok post ∧ SszType.hashTreeRoot post = .ok root := by
   unfold computeNewStateRoot
   simp only [bind_ok_iff, mapError_ok_iff]
@@ -293,21 +341,21 @@ theorem processBlock_stateRoot (config : Config) (checks : SignatureChecks)
   cases block
   rfl
 
-/-- A block that carries the new state root passes the full state transition, checks included.
-
-Its signature must pass the check of the block signature, on the state at the slot of the block.
-
-The state after it is the state whose root the block carries. -/
+/-- A block that carries the new state root passes the full state transition, checks included. -/
 theorem stateTransition_of_computeNewStateRoot {config : Config} {checks : SignatureChecks}
     {engine : ExecutionEngine preset fork} {state : BeaconState preset fork}
     {block : BeaconBlock preset fork} {root : Root}
+    -- The new state root of the block is `root`.
     (computed : computeNewStateRoot config checks engine state block = .ok root)
     {signature : Until .izar fork BLSSignature} {xmssSignature : Since .izar fork XMSSSignature}
+    -- The signature passes the check of the block signature, on the state at the slot of the block.
     (signed : ∀ slotted, processSlots config checks state block.slot = .ok slotted →
       verifyBlockSignature config checks slotted
-        ⟨{ block with stateRoot := root }, signature, xmssSignature⟩ = .ok true) :
+        { message := { block with stateRoot := root }, signature, xmssSignature } = .ok true) :
+    -- The block with that root and the signature passes the transition, to a state `post`.
     ∃ post, stateTransition config checks engine state
-        ⟨{ block with stateRoot := root }, signature, xmssSignature⟩ = .ok post ∧
+        { message := { block with stateRoot := root }, signature, xmssSignature } = .ok post ∧
+      -- The root of `post` is the root that the block carries.
       SszType.hashTreeRoot post = .ok root := by
   obtain ⟨post, transitioned, rooted⟩ := computeNewStateRoot_eq_ok_iff.mp computed
   obtain ⟨run, rfl⟩ := stateTransition_steps transitioned
@@ -317,11 +365,12 @@ theorem stateTransition_of_computeNewStateRoot {config : Config} {checks : Signa
     (validateResult := true)
     { advanced := run.advanced
       advancedOk := run.advancedOk
-      signatureOk := fun _ => signed run.advanced run.advancedOk
-      processed := run.processed
-      processedOk :=
-        (processBlock_stateRoot config checks engine run.advanced block root).trans run.processedOk
-      rootOk := fun _ => rooted }, rooted⟩
+      block :=
+        { signatureOk := fun _ => signed run.advanced run.advancedOk
+          processed := run.result
+          processedOk := (processBlock_stateRoot config checks engine run.advanced block root).trans
+            run.block.processedOk
+          rootOk := fun _ => rooted } }, rooted⟩
 
 /-! ## The on-chain aggregate -/
 
@@ -344,6 +393,62 @@ theorem committeeOfAggregate_eq_ok_iff {electra : .pectra ≤ fork}
   · rename_i none_
     simp [none_]
 
+/-- The indices of the set bits from a start increase strictly, and are at least the start. -/
+theorem filterMap_zipIdx_increasing (bits : List Bool) (start : Nat)
+    (small : start + bits.length ≤ 2 ^ 64) :
+    ((bits.zipIdx start).filterMap fun (bit, index) =>
+        if bit then some index.toUInt64 else none).Pairwise (· < ·) ∧
+      ∀ index ∈ (bits.zipIdx start).filterMap (fun (bit, index) =>
+        if bit then some index.toUInt64 else none), start ≤ index.toNat := by
+  induction bits generalizing start with
+  | nil => simp
+  | cons bit rest ih =>
+    obtain ⟨increasing, above⟩ := ih (start + 1) (by simp at small; omega)
+    have startNat : start.toUInt64.toNat = start := by
+      have lt : start < 2 ^ 64 := by simp at small; omega
+      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' lt]
+    rw [List.zipIdx_cons, List.filterMap_cons]
+    cases bit with
+    | false =>
+      refine ⟨increasing, fun index member => ?_⟩
+      have := above index member
+      omega
+    | true =>
+      refine ⟨List.pairwise_cons.mpr ⟨fun index member => ?_, increasing⟩, fun index member => ?_⟩
+      · rw [UInt64.lt_iff_toNat_lt, startNat]
+        have := above index member
+        omega
+      · rcases List.mem_cons.mp member with rfl | member
+        · rw [startNat]
+        · have := above index member
+          omega
+
+/-- Joining arrays from an accumulator gives the accumulator, then each array in turn. -/
+theorem foldl_append_toList {α β : Type} (f : α → Array β) (l : List α) (acc : Array β) :
+    ((l.map f).foldl (· ++ ·) acc).toList = acc.toList ++ l.flatMap fun x => (f x).toList := by
+  induction l generalizing acc with
+  | nil => simp
+  | cons x rest ih => simp [ih]
+
+/-- From Electra, the committees that committee bits name are below their number. -/
+theorem lt_of_mem_getCommitteeIndices {count : Nat}
+    {bits : Serialization.Ssz.Bitvector count} {index : CommitteeIndex}
+    (member : index ∈ getCommitteeIndices bits) : index.toNat < count := by
+  unfold getCommitteeIndices at member
+  simp only [List.mem_filterMap, Option.ite_none_right_eq_some, Option.some.injEq,
+    List.mem_zipIdx_iff_getElem?, Prod.exists] at member
+  obtain ⟨bit, position, found, -, rfl⟩ := member
+  have inside := (List.getElem?_eq_some_iff.mp found).1
+  simp only [Vector.length_toList] at inside
+  rw [Nat.toUInt64_eq, UInt64.toNat_ofNat']
+  exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) inside
+
+/-- The committees that committee bits name increase strictly. -/
+theorem getCommitteeIndices_sorted {count : Nat} (bits : Serialization.Ssz.Bitvector count)
+    (small : count ≤ 2 ^ 64) : (getCommitteeIndices bits).Pairwise (· < ·) := by
+  unfold getCommitteeIndices
+  exact (filterMap_zipIdx_increasing _ 0 (by simpa using small)).1
+
 /-- The order of the aggregates by their committee is transitive. -/
 theorem committee_le_trans (a b c : CommitteeIndex × Attestation preset fork)
     (ab : decide (a.1 ≤ b.1) = true) (bc : decide (b.1 ≤ c.1) = true) : decide (a.1 ≤ c.1) = true :=
@@ -354,29 +459,30 @@ theorem committee_le_total (a b : CommitteeIndex × Attestation preset fork) :
     (decide (a.1 ≤ b.1) || decide (b.1 ≤ a.1)) = true := by
   rcases UInt64.le_total a.1 b.1 with le | le <;> simp [le]
 
-/-- The on-chain aggregate joins the network aggregates in the order of their committees.
-
-There is an order of the aggregates, each with its first committee, sorted by that committee.
-
-The aggregation bits are those of each aggregate in that order.
-
-The signature is the aggregate of their signatures in that order, and the data is the first one's.
-
-That signature is not the point at infinity.
--/
-theorem computeOnChainAggregate_spec {electra : .pectra ≤ fork ∧ fork < .izar}
+/-- The on-chain aggregate joins the network aggregates in the order of their committees. -/
+theorem computeOnChainAggregate_spec
+    -- The fork is Electra or later.
+    {electra : .pectra ≤ fork ∧ fork < .izar}
     {networkAggregates : List (Attestation preset fork)} {attestation : Attestation preset fork}
+    -- The on-chain aggregate of the network aggregates is `attestation`.
     (joined : computeOnChainAggregate electra networkAggregates = .ok (some attestation)) :
+    -- Some order of the aggregates, each with a committee, is a permutation of them.
     ∃ ordered : List (CommitteeIndex × Attestation preset fork),
       (ordered.map (·.2)).Perm networkAggregates ∧
+      -- The order is sorted by the committee.
       ordered.Pairwise (fun a b => a.1 ≤ b.1) ∧
+      -- The committee of each aggregate is the first committee that its bits name.
       (∀ keyed ∈ ordered,
         (getCommitteeIndices (keyed.2.committeeBits electra.1)).head? = some keyed.1) ∧
+      -- The aggregation bits are those of each aggregate, in that order.
       attestation.aggregationBits.bits =
         (ordered.map (·.2.aggregationBits.bits)).foldl (· ++ ·) #[] ∧
+      -- The signature is the aggregate of their signatures, in that order.
       Signatures.aggregate (ordered.map fun entry => entry.2.signature.bls electra.2).toArray =
         .ok (attestation.signature.bls electra.2) ∧
+      -- That signature is not the point at infinity.
       attestation.signature.bls electra.2 ≠ Signatures.G2_POINT_AT_INFINITY ∧
+      -- The data is the data of the first aggregate of the order.
       ∃ first, ordered.head? = some first ∧ attestation.data = first.2.data := by
   unfold computeOnChainAggregate at joined
   obtain ⟨keyed, keyedOk, joined⟩ := bind_ok_iff.mp joined
@@ -413,17 +519,19 @@ theorem computeOnChainAggregate_spec {electra : .pectra ≤ fork ∧ fork < .iza
       · simp [throw, throwThe, MonadExceptOf.throw] at joined
     · simp [throw, throwThe, MonadExceptOf.throw] at joined
 
-/-- From Electra, the on-chain aggregate is none only at the point at infinity.
-
-There is then an order of the aggregates, sorted by their first committee.
-
-Their signatures in that order aggregate to the point at infinity. -/
-theorem computeOnChainAggregate_eq_ok_none {electra : .pectra ≤ fork ∧ fork < .izar}
+/-- From Electra, the on-chain aggregate is none only at the point at infinity. -/
+theorem computeOnChainAggregate_eq_ok_none
+    -- The fork is Electra or later.
+    {electra : .pectra ≤ fork ∧ fork < .izar}
     {networkAggregates : List (Attestation preset fork)}
+    -- The network aggregates give no on-chain aggregate.
     (joined : computeOnChainAggregate electra networkAggregates = .ok none) :
+    -- Some order of the aggregates, each with a committee, is a permutation of them.
     ∃ ordered : List (CommitteeIndex × Attestation preset fork),
       (ordered.map (·.2)).Perm networkAggregates ∧
+      -- The order is sorted by the committee.
       ordered.Pairwise (fun a b => a.1 ≤ b.1) ∧
+      -- Their signatures, in that order, aggregate to the point at infinity.
       Signatures.aggregate (ordered.map fun entry => entry.2.signature.bls electra.2).toArray =
         .ok Signatures.G2_POINT_AT_INFINITY := by
   unfold computeOnChainAggregate at joined
@@ -448,15 +556,19 @@ theorem computeOnChainAggregate_eq_ok_none {electra : .pectra ≤ fork ∧ fork 
       · simp [throw, throwThe, MonadExceptOf.throw] at joined
     · simp [throw, throwThe, MonadExceptOf.throw] at joined
 
-/-- The committee bits of the on-chain aggregate mark the committees of the network aggregates.
-
-A bit is set exactly when it is the first committee bit set by some network aggregate. -/
-theorem committeeBits_computeOnChainAggregate {electra : .pectra ≤ fork ∧ fork < .izar}
+/-- The committee bits of the on-chain aggregate mark the committees of the network aggregates. -/
+theorem committeeBits_computeOnChainAggregate
+    -- The fork is Electra or later.
+    {electra : .pectra ≤ fork ∧ fork < .izar}
     {networkAggregates : List (Attestation preset fork)} {attestation : Attestation preset fork}
+    -- The on-chain aggregate of the network aggregates is `attestation`.
     (joined : computeOnChainAggregate electra networkAggregates = .ok (some attestation))
+    -- A committee position below the most committees per slot.
     (index : Fin preset.MAX_COMMITTEES_PER_SLOT.toNat) :
+    -- The committee bit at the position is set exactly when a network aggregate names it first.
     (attestation.committeeBits electra.1).bits[index] = true ↔
       ∃ aggregate ∈ networkAggregates,
+        -- The first committee that the bits of the aggregate name is at the position.
         (getCommitteeIndices (aggregate.committeeBits electra.1)).head? =
           some index.val.toUInt64 := by
   unfold computeOnChainAggregate at joined
@@ -484,37 +596,55 @@ theorem committeeBits_computeOnChainAggregate {electra : .pectra ≤ fork ∧ fo
     · simp [throw, throwThe, MonadExceptOf.throw] at joined
   · simp [throw, throwThe, MonadExceptOf.throw] at joined
 
+/-- From Electra, the on-chain aggregate of network aggregates of one data has that data. -/
+theorem computeOnChainAggregate_data {electra : .pectra ≤ fork}
+    {networkAggregates : List (Attestation preset fork)} {attestation : Attestation preset fork}
+    {data : AttestationData}
+    -- Assume that the network aggregates share the data.
+    (sameData : ∀ aggregate ∈ networkAggregates, aggregate.data = data)
+    (joined : computeOnChainAggregate electra networkAggregates = .ok (some attestation)) :
+    attestation.data = data := by
+  obtain ⟨_, perm, -, -, -, -, -, first, firstHead, firstData⟩ :=
+    computeOnChainAggregate_spec joined
+  -- The first entry is one of the network aggregates.
+  have member : first.2 ∈ networkAggregates :=
+    perm.subset (List.mem_map_of_mem (List.mem_of_mem_head? firstHead))
+  rw [firstData, sameData _ member]
+
 /-! ## The sync aggregate -/
 
-/-- From Altair, the sync aggregate of contributions, from what it is built of.
-
-Each contribution names a subcommittee below the number of subnets, and no two name the same one.
-
-The signatures of the contributions, in their order, aggregate.
-
-When that aggregate is not the point at infinity, it is the signature of the sync aggregate.
-
-A bit is then set exactly when the contribution of its subcommittee sets the bit of its seat there.
-
-At the point at infinity, the sync aggregate sets no bit and has that point as its signature. -/
+/-- From Altair, the sync aggregate of contributions, from what it is built of. -/
 theorem processSyncCommitteeContributions_spec
     {contributions : List (SyncCommitteeContribution preset)} {aggregate : SyncAggregate preset}
+    -- The contributions give the sync aggregate `aggregate`.
     (built : processSyncCommitteeContributions contributions = .ok aggregate) :
+    -- Each contribution names a subcommittee below the number of subnets.
     (∀ contribution ∈ contributions,
       contribution.subcommitteeIndex.toNat < Networking.Enr.SYNC_COMMITTEE_SUBNET_COUNT) ∧
+    -- No two contributions name the same subcommittee.
     (contributions.map (·.subcommitteeIndex)).Nodup ∧
+    -- Either a bit of the sync aggregate is set exactly when a contribution sets it.
     ((∀ participant : Fin preset.SYNC_COMMITTEE_SIZE.toNat,
         aggregate.syncCommitteeBits.bits[participant.val] = true ↔
+          -- Some contribution has some seat in its subcommittee.
           ∃ contribution ∈ contributions, ∃ seat : Fin (syncSubcommitteeSize preset),
+            -- The participant is that seat, counted from the first bit of its subcommittee.
             participant.val =
               contribution.subcommitteeIndex.toNat * syncSubcommitteeSize preset + seat.val ∧
+            -- The contribution sets the bit of that seat.
             contribution.aggregationBits.bits[seat.val] = true) ∧
+      -- The signatures of the contributions, in their order, aggregate to its signature.
       Signatures.aggregate (contributions.map (·.signature)).toArray =
         .ok aggregate.syncCommitteeSignature ∧
+      -- That signature is not the point at infinity.
       aggregate.syncCommitteeSignature ≠ Signatures.G2_POINT_AT_INFINITY ∨
+    -- Or the signatures of the contributions aggregate to the point at infinity.
     Signatures.aggregate (contributions.map (·.signature)).toArray =
         .ok Signatures.G2_POINT_AT_INFINITY ∧
-      aggregate = ⟨⟨Vector.replicate _ false⟩, Signatures.G2_POINT_AT_INFINITY⟩) := by
+      -- The sync aggregate then sets no bit and has that point as its signature.
+      aggregate =
+        { syncCommitteeBits := ⟨Vector.replicate _ false⟩
+          syncCommitteeSignature := Signatures.G2_POINT_AT_INFINITY }) := by
   unfold processSyncCommitteeContributions at built
   split at built
   · simp [throw, throwThe, MonadExceptOf.throw] at built
@@ -580,27 +710,6 @@ theorem extract_one_cons_append (type : UInt8) (data : ByteArray) :
     (ByteArray.mk #[type] ++ data).extract 1 (ByteArray.mk #[type] ++ data).size = data := by
   exact ByteArray.extract_append_eq_right (by rfl) ByteArray.size_append
 
-/-- Bytes with a first byte are that byte followed by the rest. -/
-theorem cons_append_extract_one {request : ByteArray} {type : UInt8}
-    (first : request.data[0]? = some type) :
-    ByteArray.mk #[type] ++ request.extract 1 request.size = request := by
-  cases request with
-  | mk bytes =>
-    have positive : 0 < bytes.size := by
-      cases bytes with
-      | mk list => cases list with
-        | nil => simp at first
-        | cons _ _ => exact Nat.succ_pos _
-    have whole := firstByte_append_tail ⟨bytes⟩ positive
-    -- The first byte is the type, read through the array that holds the bytes.
-    have named : (ByteArray.mk bytes)[0]?.getD 0 = type := by
-      change bytes[0]? = some type at first
-      rw [getElem?_pos (ByteArray.mk bytes) 0 positive, getElem?_pos bytes 0 positive] at *
-      cases first
-      rfl
-    rw [named] at whole
-    exact whole
-
 /-- Two lists of bytes, each strictly increasing, with the same members are equal. -/
 theorem eq_of_pairwise_lt_of_mem_iff :
     ∀ {l₁ l₂ : List UInt8}, l₁.Pairwise (· < ·) → l₂.Pairwise (· < ·) →
@@ -663,7 +772,9 @@ def requestSlot (requests : ExecutionRequests preset fork) (type : UInt8) :
 /-- The lists of the requests, by type: the list of each request type in turn. -/
 theorem typedLists_eq_map (requests : ExecutionRequests preset fork) :
     requests.typedLists = (requestTypes fork).map fun type =>
-      ⟨#v[type], (requestSlot requests type).1, (requestSlot requests type).2⟩ := by
+      { type := #v[type]
+        count := (requestSlot requests type).1
+        bytes := (requestSlot requests type).2 } := by
   unfold ExecutionRequests.typedLists requestTypes
   by_cases gloas : Fork.glamsterdam ≤ fork
   · by_cases heze : Fork.hegota ≤ fork
@@ -689,21 +800,15 @@ theorem getExecutionRequestsList_eq (requests : ExecutionRequests preset fork) :
 theorem requestSlot_empty (type : UInt8) :
     requestSlot (ExecutionRequests.empty preset fork) type = (0, .ok .empty) := by
   unfold requestSlot
-  have forkList : ∀ {α : Type} [SszType α] [LawfulSszType α] {limit : Nat},
-      SszType.serialize (⟨#[], fun _ => Nat.zero_le _⟩ : ForkList .glamsterdam fork α limit) =
-        .ok .empty := fun {_ _ _ _} => SszType.serialize_deserialize deserialize_forkList_empty
-  have progressive : ∀ {α : Type} [SszType α] [LawfulSszType α],
-      SszType.serialize (⟨#[]⟩ : ProgressiveList α) = .ok .empty :=
-    fun {_ _ _} => SszType.serialize_deserialize deserialize_progressiveList_empty
-  have limitedFork : ∀ {α : Type} [SszType α] [LawfulSszType α] {limit : Nat},
+  have forkList : ∀ {α : Type} [SszType α] [LawfulSszType α] {limit : Nat}
+      {progressive : Option Nat},
       SszType.serialize
-          (⟨#[], Nat.zero_le _⟩ : LimitedForkList .glamsterdam fork α limit) = .ok .empty :=
-    fun {_ _ _ _} => SszType.serialize_deserialize deserialize_limitedForkList_empty
-  -- A limited progressive list has the bytes of the same elements without a limit.
-  have limited : ∀ {α : Type} [SszType α] [LawfulSszType α] {limit : Nat},
+          (⟨#[], withinBound_zero _⟩ : ForkList .glamsterdam fork α limit progressive) =
+        .ok .empty := fun {_ _ _ _ _} => SszType.serialize_deserialize deserialize_forkList_empty
+  have progressive : ∀ {α : Type} [SszType α] [LawfulSszType α] {limit : Nat},
       SszType.serialize (⟨#[], Nat.zero_le _⟩ : LimitedProgressiveList α limit) = .ok .empty :=
-    fun {_ _ _ _} => progressive
-  simp [ExecutionRequests.empty, forkList, limitedFork, limited]
+    fun {_ _ _ _} => SszType.serialize_deserialize deserialize_limitedProgressiveList_empty
+  simp [ExecutionRequests.empty, forkList, progressive]
 
 /-- Setting the deposit requests keeps the slot of every other type. -/
 private theorem requestSlot_setDeposits (requests : ExecutionRequests preset fork)
@@ -793,7 +898,7 @@ theorem setRequestList_slot {requests updated : ExecutionRequests preset fork} {
     simp only [pure, Except.pure, Except.ok.injEq] at made
     subst made
     have wrote := SszType.serialize_deserialize (mapError_ok_iff.mp read)
-    refine ⟨fun other ne => ?_, fun _ => ⟨_, limitedForkList_size_eq_zero_iff wrote, ?_⟩⟩
+    refine ⟨fun other ne => ?_, fun _ => ⟨_, forkList_size_eq_zero_iff wrote, ?_⟩⟩
     · exact requestSlot_setWithdrawals _ _ fun hit => ne (hit.trans withdrawal.symm)
     · simp [requestSlot, DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE,  withdrawal, wrote]
   rw [ite_eq_right withdrawal] at set
@@ -803,7 +908,7 @@ theorem setRequestList_slot {requests updated : ExecutionRequests preset fork} {
     simp only [pure, Except.pure, Except.ok.injEq] at made
     subst made
     have wrote := SszType.serialize_deserialize (mapError_ok_iff.mp read)
-    refine ⟨fun other ne => ?_, fun _ => ⟨_, limitedForkList_size_eq_zero_iff wrote, ?_⟩⟩
+    refine ⟨fun other ne => ?_, fun _ => ⟨_, forkList_size_eq_zero_iff wrote, ?_⟩⟩
     · exact requestSlot_setConsolidations _ _ fun hit => ne (hit.trans consolidation.symm)
     · simp [requestSlot, DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE, CONSOLIDATION_REQUEST_TYPE,
         consolidation, wrote]
@@ -824,7 +929,7 @@ theorem setRequestList_slot {requests updated : ExecutionRequests preset fork} {
     simp only [pure, Except.pure, Except.ok.injEq] at made
     subst made
     have wrote := SszType.serialize_deserialize (mapError_ok_iff.mp read)
-    refine ⟨fun other ne => ?_, fun _ => ⟨_, progressiveList_size_eq_zero_iff wrote, ?_⟩⟩
+    refine ⟨fun other ne => ?_, fun _ => ⟨_, limitedProgressiveList_size_eq_zero_iff wrote, ?_⟩⟩
     · exact requestSlot_setBuilderDeposits _ _ fun hit => ne (hit.trans builderDeposit.symm)
     · simp [requestSlot, DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE, CONSOLIDATION_REQUEST_TYPE,
         BUILDER_DEPOSIT_REQUEST_TYPE, builderDeposit, gloas, wrote]
@@ -835,7 +940,7 @@ theorem setRequestList_slot {requests updated : ExecutionRequests preset fork} {
     simp only [pure, Except.pure, Except.ok.injEq] at made
     subst made
     have wrote := SszType.serialize_deserialize (mapError_ok_iff.mp read)
-    refine ⟨fun other ne => ?_, fun _ => ⟨_, progressiveList_size_eq_zero_iff wrote, ?_⟩⟩
+    refine ⟨fun other ne => ?_, fun _ => ⟨_, limitedProgressiveList_size_eq_zero_iff wrote, ?_⟩⟩
     · exact requestSlot_setBuilderExits _ _ fun hit => ne (hit.trans builderExit.symm)
     · simp [requestSlot, DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE, CONSOLIDATION_REQUEST_TYPE,
         BUILDER_DEPOSIT_REQUEST_TYPE, BUILDER_EXIT_REQUEST_TYPE, builderExit, gloas, wrote]
@@ -855,7 +960,7 @@ theorem setRequestList_slot {requests updated : ExecutionRequests preset fork} {
     simp only [pure, Except.pure, Except.ok.injEq] at made
     subst made
     have wrote := SszType.serialize_deserialize (mapError_ok_iff.mp read)
-    refine ⟨fun other ne => ?_, fun _ => ⟨_, progressiveList_size_eq_zero_iff wrote, ?_⟩⟩
+    refine ⟨fun other ne => ?_, fun _ => ⟨_, limitedProgressiveList_size_eq_zero_iff wrote, ?_⟩⟩
     · exact requestSlot_setValidatorPqRegistrations _ _ fun hit => ne (hit.trans validatorPq.symm)
     · simp [requestSlot, DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE, CONSOLIDATION_REQUEST_TYPE,
         BUILDER_DEPOSIT_REQUEST_TYPE, BUILDER_EXIT_REQUEST_TYPE,
@@ -867,7 +972,7 @@ theorem setRequestList_slot {requests updated : ExecutionRequests preset fork} {
     simp only [pure, Except.pure, Except.ok.injEq] at made
     subst made
     have wrote := SszType.serialize_deserialize (mapError_ok_iff.mp read)
-    refine ⟨fun other ne => ?_, fun _ => ⟨_, progressiveList_size_eq_zero_iff wrote, ?_⟩⟩
+    refine ⟨fun other ne => ?_, fun _ => ⟨_, limitedProgressiveList_size_eq_zero_iff wrote, ?_⟩⟩
     · exact requestSlot_setBuilderPqRegistrations _ _ fun hit => ne (hit.trans builderPq.symm)
     · simp [requestSlot, DEPOSIT_REQUEST_TYPE, WITHDRAWAL_REQUEST_TYPE, CONSOLIDATION_REQUEST_TYPE,
         BUILDER_DEPOSIT_REQUEST_TYPE, BUILDER_EXIT_REQUEST_TYPE,
@@ -882,16 +987,19 @@ theorem setRequestList_slot {requests updated : ExecutionRequests preset fork} {
     CONSOLIDATION_REQUEST_TYPE, BUILDER_DEPOSIT_REQUEST_TYPE, BUILDER_EXIT_REQUEST_TYPE,
     VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, BUILDER_PQ_REGISTRATION_REQUEST_TYPE]
 
-/-- One step of reading the requests succeeds exactly when its checks pass and its list decodes.
-
-The entry needs a request type after the type before it, and data after its type byte. -/
+/-- One step of reading the requests succeeds exactly when its checks pass and its list decodes. -/
 theorem getExecutionRequestsFrom_cons_eq_ok_iff {previous : Option UInt8}
     {requests result : ExecutionRequests preset fork} {request : ByteArray}
     {rest : List ByteArray} :
+    -- Reading the entries from `request` on succeeds with `result` exactly when these hold.
     getExecutionRequestsFrom previous requests (request :: rest) = .ok result ↔
+      -- The first byte of the entry is a type, which is a request type.
       ∃ type updated, request.data[0]? = some type ∧ type ∈ requestTypes fork ∧
+        -- Data follows the type byte, and the type comes after the type before it.
         (request.extract 1 request.size).size ≠ 0 ∧ (∀ p, previous = some p → p < type) ∧
+        -- The data decodes as the list of that type, which gives `updated`.
         setRequestList requests type (request.extract 1 request.size) = .ok updated ∧
+        -- Reading the other entries from `updated` gives `result`.
         getExecutionRequestsFrom (some type) updated rest = .ok result := by
   rw [getExecutionRequestsFrom]
   generalize request.extract 1 request.size = data
@@ -909,22 +1017,23 @@ theorem getExecutionRequestsFrom_cons_eq_ok_iff {previous : Option UInt8}
           · simp [member, empty, lt, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
     · simp [member, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
 
-/-- What reading the requests gives, when it succeeds.
-
-The types of the entries strictly increase, and each entry has a request type and data.
-
-The slot of each entry's type holds its data, with a nonzero count.
-
-The slot of every other type is unchanged. -/
+/-- What reading the requests gives, when it succeeds. -/
 theorem getExecutionRequestsFrom_spec :
+    -- This holds for every list of entries, previous type, start `requests` and result.
     ∀ {list : List ByteArray} {previous : Option UInt8}
       {requests result : ExecutionRequests preset fork},
+      -- Reading the entries from `requests` gives `result`.
       getExecutionRequestsFrom previous requests list = .ok result →
+      -- The types of the entries strictly increase.
       (list.map (·.data[0]?.getD 0)).Pairwise (· < ·) ∧
+      -- Each entry starts with a request type.
       (∀ request ∈ list, ∃ type, request.data[0]? = some type ∧ type ∈ requestTypes fork ∧
+        -- It comes after the type before the list, and data follows the type byte.
         (∀ p, previous = some p → p < type) ∧ (request.extract 1 request.size).size ≠ 0 ∧
+        -- The slot of that type holds its data, with a nonzero count.
         ∃ count, count ≠ 0 ∧
           requestSlot result type = (count, .ok (request.extract 1 request.size))) ∧
+      -- The slot of every other type is unchanged.
       (∀ type, type ∉ list.map (·.data[0]?.getD 0) →
         requestSlot result type = requestSlot requests type)
   | [], _, _, _, read => by
@@ -1019,11 +1128,11 @@ theorem requestSlot_bytes_of_count_eq_zero {requests : ExecutionRequests preset 
   · generalize requests.withdrawals = list at zero ⊢
     obtain ⟨data, bound⟩ := list
     obtain rfl : data = #[] := zero
-    exact serialize_limitedForkList_empty
+    exact serialize_forkList_empty
   · generalize requests.consolidations = list at zero ⊢
     obtain ⟨data, bound⟩ := list
     obtain rfl : data = #[] := zero
-    exact serialize_limitedForkList_empty
+    exact serialize_forkList_empty
   · generalize requests.builderDeposits gloas = list at zero ⊢
     obtain ⟨data, bound⟩ := list
     obtain rfl : data = #[] := zero
@@ -1112,8 +1221,8 @@ theorem requestSlot_count_eq_zero_iff {requests : ExecutionRequests preset fork}
       BUILDER_DEPOSIT_REQUEST_TYPE, BUILDER_EXIT_REQUEST_TYPE,
       VALIDATOR_PQ_REGISTRATION_REQUEST_TYPE, BUILDER_PQ_REGISTRATION_REQUEST_TYPE, *] at bytes ⊢
   · simpa using forkList_size_eq_zero_iff bytes
-  · simpa using limitedForkList_size_eq_zero_iff bytes
-  · simpa using limitedForkList_size_eq_zero_iff bytes
+  · simpa using forkList_size_eq_zero_iff bytes
+  · simpa using forkList_size_eq_zero_iff bytes
   · simpa using limitedProgressiveList_size_eq_zero_iff bytes
   · simpa using limitedProgressiveList_size_eq_zero_iff bytes
   · simpa using limitedProgressiveList_size_eq_zero_iff bytes
@@ -1121,12 +1230,17 @@ theorem requestSlot_count_eq_zero_iff {requests : ExecutionRequests preset fork}
 
 /-- The bytes of the slots of some request types, in increasing order, read back. -/
 theorem getExecutionRequestsFrom_exists {requests : ExecutionRequests preset fork} :
+    -- This holds for every list of types, list of entries, previous type and start.
     ∀ {types : List UInt8} {list : List ByteArray} {previous : Option UInt8}
       {start : ExecutionRequests preset fork},
+      -- Each entry is its type byte, then the nonempty bytes of the slot of that type.
       List.Forall₂ (fun type request => ∃ data, (requestSlot requests type).2 = .ok data ∧
         data.size ≠ 0 ∧ request = ⟨#[type]⟩ ++ data) types list →
+      -- The types strictly increase.
       types.Pairwise (· < ·) →
+      -- Each type is a request type, after the type before the list.
       (∀ type ∈ types, type ∈ requestTypes fork ∧ ∀ p, previous = some p → p < type) →
+      -- Reading the entries succeeds.
       ∃ result, getExecutionRequestsFrom previous start list = .ok result
   | [], [], _, start, .nil, _, _ => ⟨start, rfl⟩
   | type :: types, request :: list, previous, start, .cons head tail, sorted, known => by
@@ -1179,7 +1293,7 @@ theorem getExecutionRequests_eq_ok_iff {list : List ByteArray}
     obtain ⟨type, first, -, -, -, count, -, slot⟩ := each request mem
     simp only [Function.comp, first, Option.getD_some, slot, bind, Except.bind, pure, Except.pure,
       id]
-    rw [cons_append_extract_one first]
+    rw [Base.byteArray_singleton_append_extract_one first]
   · intro wrote
     rw [getExecutionRequestsList_eq] at wrote
     generalize filtered : (requestTypes fork).filter
@@ -1230,82 +1344,67 @@ theorem getExecutionRequests_eq_ok_iff {list : List ByteArray}
 
 /-! ## Custody -/
 
-/-- Adding effective balances to a start succeeds exactly when two conditions hold.
-
-Every index names a validator, and the start plus their effective balances is below 2^64.
-
-It then gives that sum, with a repeated index counted again. -/
+/-- Checking each addition gives the same result as checking the final sum. -/
 private theorem foldlM_addEffectiveBalance {state : BeaconState preset fork} :
-    ∀ (validatorIndices : List ValidatorIndex) (start total : Gwei),
-      validatorIndices.foldlM (fun sum index => do
-          let validator ← (getValidator state index).mapError ProposerError.accessor
-          (addChecked sum validator.effectiveBalance).mapError ProposerError.arith) start =
-          .ok total ↔
-        (∀ index ∈ validatorIndices, index.toNat < state.validators.data.size) ∧
-          start.toNat + (validatorIndices.map fun index =>
-            ((state.validators.data[index.toNat]?).map (·.effectiveBalance.toNat)).getD 0).sum <
-              2 ^ 64 ∧
-          total.toNat = start.toNat + (validatorIndices.map fun index =>
-            ((state.validators.data[index.toNat]?).map (·.effectiveBalance.toNat)).getD 0).sum
-  | [], start, total => by
-    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq, List.not_mem_nil,
-      false_imp_iff, implies_true, List.map_nil, List.sum_nil, Nat.add_zero, true_and]
-    constructor
-    · rintro rfl
-      exact ⟨UInt64.toNat_lt_size start, rfl⟩
-    · rintro ⟨-, same⟩
-      exact (UInt64.toNat_inj.mp same).symm
-  | index :: rest, start, total => by
-    rw [List.foldlM_cons, bind_ok_iff]
-    cases found : state.validators.data[index.toNat]? with
+    -- The list of indices and the initial balance.
+    ∀ (validatorIndices : List ValidatorIndex) (start : Gwei),
+      -- Add each effective balance to the running total, checking for overflow at every step.
+      validatorIndices.foldlM (fun sum index =>
+          match state.validators.data[index.toNat]? with
+          | none => pure sum
+          | some validator =>
+            (addChecked sum validator.effectiveBalance).mapError ProposerError.arith) start =
+        -- Sum the balances as natural numbers, then check the total once.
+        Except.mapError ProposerError.arith (ofNatChecked (start.toNat +
+          (validatorIndices.map fun index =>
+            ((state.validators.data[index.toNat]?).map (·.effectiveBalance.toNat)).getD 0).sum))
+  | [], start => by
+    simp only [List.foldlM_nil, List.map_nil, List.sum_nil, Nat.add_zero, ofNatChecked_toNat]
+    rfl
+  | index :: rest, start => by
+    rw [List.foldlM_cons, List.map_cons, List.sum_cons]
+    cases state.validators.data[index.toNat]? with
     | none =>
-      have outside : state.validators.data.size ≤ index.toNat :=
-        Array.getElem?_eq_none_iff.mp found
-      simp only [bind_ok_iff, mapError_ok_iff, getValidator, found, reduceCtorEq, false_and,
-        exists_false, false_iff, List.forall_mem_cons]
-      rintro ⟨⟨inside, -⟩, -⟩
-      omega
+      -- An index outside the registry leaves the running total unchanged.
+      simp only [Option.map_none, Option.getD_none, Nat.zero_add]
+      exact foldlM_addEffectiveBalance rest start
     | some validator =>
-      have inside : index.toNat < state.validators.data.size :=
-        (Array.getElem?_eq_some_iff.mp found).1
-      -- The step adds the effective balance of the validator at the index.
-      have step : ∀ middle : Gwei, (do
-          let validator ← (getValidator state index).mapError ProposerError.accessor
-          (addChecked start validator.effectiveBalance).mapError ProposerError.arith) =
-            Except.ok middle ↔
-          start.toNat + validator.effectiveBalance.toNat < 2 ^ 64 ∧
-            middle.toNat = start.toNat + validator.effectiveBalance.toNat := by
-        intro middle
-        simp only [bind_ok_iff, mapError_ok_iff, getValidator, found, Except.ok.injEq,
-          exists_eq_left', addChecked_ok_iff]
-      simp only [step, foldlM_addEffectiveBalance rest, List.map_cons, List.sum_cons, found,
-        Option.map_some, Option.getD_some, List.forall_mem_cons]
-      constructor
-      · rintro ⟨middle, ⟨-, middleSum⟩, restInside, below, totalSum⟩
-        exact ⟨⟨inside, restInside⟩, by omega, by omega⟩
-      · rintro ⟨⟨-, restInside⟩, below, totalSum⟩
-        have added : (start + validator.effectiveBalance).toNat =
-            start.toNat + validator.effectiveBalance.toNat := toNat_add_of_lt (by omega)
-        exact ⟨start + validator.effectiveBalance, ⟨by omega, added⟩, restInside, by omega,
-          by omega⟩
+      simp only [Option.map_some, Option.getD_some, ← Nat.add_assoc]
+      cases added : addChecked start validator.effectiveBalance with
+      | ok middle =>
+        -- The rest starts at the exact sum of the first two terms.
+        rw [mapError_ok_bind, foldlM_addEffectiveBalance, (addChecked_ok_iff.mp added).2]
+      | error fault =>
+        -- Once a partial sum overflows, the final sum is at least as large.
+        obtain ⟨rfl, large⟩ := addChecked_error_iff.mp added
+        rw [ofNatChecked_error_iff.mpr ⟨rfl, Nat.le_trans large (Nat.le_add_right _ _)⟩]
+        rfl
 
-/-- The sum of the effective balances of some validators exists exactly when two conditions hold.
+/-- Checking each addition gives the same value or error as checking the sum once.
 
-Every index names a validator, and the sum of their effective balances is below 2^64.
+Each occurrence of an index counts, and an index outside the registry contributes zero. -/
+theorem sumEffectiveBalances_eq (state : BeaconState preset fork)
+    (validatorIndices : List ValidatorIndex) :
+    sumEffectiveBalances state validatorIndices =
+      Except.mapError ProposerError.arith (ofNatChecked (validatorIndices.map fun index =>
+        ((state.validators.data[index.toNat]?).map (·.effectiveBalance.toNat)).getD 0).sum) := by
+  -- The sum starts at zero, so the running total is the sum of the balances alone.
+  refine (foldlM_addEffectiveBalance (state := state) validatorIndices 0).trans ?_
+  rw [UInt64.toNat_zero, Nat.zero_add]
 
-It is then that sum, with a repeated index counted again. -/
-theorem totalEffectiveBalance_eq_ok_iff {state : BeaconState preset fork}
+/-- The sum of the effective balances of some validators exists exactly when it is below 2^64. -/
+theorem sumEffectiveBalances_eq_ok_iff {state : BeaconState preset fork}
     {validatorIndices : List ValidatorIndex} {total : Gwei} :
-    totalEffectiveBalance state validatorIndices = .ok total ↔
-      (∀ index ∈ validatorIndices, index.toNat < state.validators.data.size) ∧
-        (validatorIndices.map fun index =>
+    -- The sum of the effective balances of the validators is `total` exactly when these hold.
+    sumEffectiveBalances state validatorIndices = .ok total ↔
+      -- The sum is below `2^64`, an index outside the registry adding 0.
+      (validatorIndices.map fun index =>
           ((state.validators.data[index.toNat]?).map (·.effectiveBalance.toNat)).getD 0).sum <
             2 ^ 64 ∧
+        -- The value `total` is that sum, with a repeated index counted again.
         total.toNat = (validatorIndices.map fun index =>
           ((state.validators.data[index.toNat]?).map (·.effectiveBalance.toNat)).getD 0).sum := by
-  unfold totalEffectiveBalance
-  simpa only [UInt64.toNat_zero, Nat.zero_add] using
-    foldlM_addEffectiveBalance (state := state) validatorIndices 0 total
+  rw [sumEffectiveBalances_eq, mapError_ok_iff, ofNatChecked_ok_iff]
 
 /-- The custody requirement is the count of balance increments, held between its two bounds.
 
@@ -1313,7 +1412,7 @@ It succeeds when the sum of the effective balances has a value and the increment
 theorem getValidatorsCustodyRequirement_eq_ok_iff {config : Config}
     {state : BeaconState preset fork} {validatorIndices : List ValidatorIndex} {count : UInt64} :
     getValidatorsCustodyRequirement config state validatorIndices = .ok count ↔
-      ∃ total, totalEffectiveBalance state validatorIndices = .ok total ∧
+      ∃ total, sumEffectiveBalances state validatorIndices = .ok total ∧
         config.BALANCE_PER_ADDITIONAL_CUSTODY_GROUP ≠ 0 ∧
         count = min (max (total / config.BALANCE_PER_ADDITIONAL_CUSTODY_GROUP)
           config.VALIDATOR_CUSTODY_REQUIREMENT) config.NUMBER_OF_CUSTODY_GROUPS := by
@@ -1333,7 +1432,7 @@ theorem getValidatorsCustodyRequirement_eq_ok_iff {config : Config}
 
 /-- The custody requirement is at most the number of custody groups.
 
-It is at least the minimum for a node with validators, when that minimum is at most the number. -/
+It is at least the validator custody minimum, when that minimum is at most the number. -/
 theorem getValidatorsCustodyRequirement_bounds {config : Config}
     {state : BeaconState preset fork} {validatorIndices : List ValidatorIndex} {count : UInt64}
     (made : getValidatorsCustodyRequirement config state validatorIndices = .ok count) :
@@ -1343,6 +1442,16 @@ theorem getValidatorsCustodyRequirement_bounds {config : Config}
   obtain ⟨total, -, -, rfl⟩ := getValidatorsCustodyRequirement_eq_ok_iff.mp made
   refine ⟨Std.min_le_right, fun within => ?_⟩
   exact Std.le_min_iff.mpr ⟨Std.right_le_max, within⟩
+
+/-- The order of the attached validators does not change the custody requirement or its error. -/
+theorem getValidatorsCustodyRequirement_perm (config : Config) (state : BeaconState preset fork)
+    -- Two lists with the same indices, each repeated as often.
+    {first second : List ValidatorIndex} (reordered : first.Perm second) :
+    -- Both give the same count, or the same error.
+    getValidatorsCustodyRequirement config state first =
+      getValidatorsCustodyRequirement config state second := by
+  -- The sum on natural numbers is the same, so both checks give the same result.
+  simp only [getValidatorsCustodyRequirement, sumEffectiveBalances_eq, (reordered.map _).sum_nat]
 
 section Advertise
 
@@ -1409,17 +1518,22 @@ theorem advertiseCustody_earliestAvailableSlot {metadata' : MetaData config fork
       obtain ⟨-, rfl⟩ := advertised
       rw [ite_eq_left (UInt64.not_le.mp within)]
 
-/-- An increase followed by a requirement at most the first keeps the higher count.
-
-It also keeps the slot of the increase. -/
+/-- An increase followed by a requirement at most the first keeps the higher count. -/
 theorem advertiseCustody_increase_then_decrease {requirement' : UInt64} {slot' : Slot}
     {metadata₁ metadata₂ : MetaData config fork} {status₁ status₂ : Status fork}
+    -- The first update, at `slot`, gives `metadata₁` and `status₁`.
     (first : advertiseCustody metadata status fulu requirement slot = .ok (metadata₁, status₁))
+    -- The second update, from those, gives `metadata₂` and `status₂`.
     (second :
       advertiseCustody metadata₁ status₁ fulu requirement' slot' = .ok (metadata₂, status₂))
+    -- The first requirement is above the advertised count.
     (increase : metadata.custodyGroupCount fulu < requirement)
+    -- The second requirement is at most the first.
     (atMost : requirement' ≤ requirement) :
-    metadata₂.custodyGroupCount fulu = requirement ∧ status₂.earliestAvailableSlot fulu = slot := by
+    -- The advertised count is the first requirement.
+    metadata₂.custodyGroupCount fulu = requirement ∧
+      -- The earliest available slot is the slot of the increase.
+      status₂.earliestAvailableSlot fulu = slot := by
   have count₁ := advertiseCustody_custodyGroupCount first
   rw [max_eq_right_of_le (UInt64.le_of_lt increase)] at count₁
   have within : requirement' ≤ metadata₁.custodyGroupCount fulu := count₁ ▸ atMost
@@ -1448,37 +1562,44 @@ theorem advertiseCustody_eq_error_iff {e : ProposerError} :
       simp [advertiseCustody, within, addChecked, bind, Except.bind, Except.mapError, above, full,
         eq_comm]
 
-/-- Once Fulu has an epoch, a node record written with the advertised count holds the higher count.
-
-The record is built from the consensus entries of the node, with the count of the new metadata. -/
+/-- Once Fulu has an epoch, a record written with the advertised count holds the higher count. -/
 theorem lookup_cgc_of_advertiseCustody {metadata' : MetaData config fork}
     {status' : Status fork}
+    -- The update gives `metadata'` and `status'`.
     (advertised :
       advertiseCustody metadata status fulu requirement slot = .ok (metadata', status'))
-    {genesisValidatorsRoot : Root} {epoch : Epoch} {count : UInt64}
-    {attnets : Networking.Enr.Attnets count} {syncnets : Networking.Enr.Syncnets}
+    {genesisValidatorsRoot : Root} {epoch : Epoch}
+    {attnets : Networking.Enr.Attnets config.ATTESTATION_SUBNET_COUNT}
+    {syncnets : Networking.Enr.Syncnets}
     {pairs : List (ByteArray × Serialization.Rlp.Item)} {nfd : ForkDigest}
     {sk : Cryptography.Secp256k1.Fn} {seq : UInt64} {record : Networking.Enr.Enr}
+    -- The consensus entries of the node are written with the count of `metadata'`.
     (written : consensusPairs config genesisValidatorsRoot epoch attnets syncnets
       (metadata'.custodyGroupCount fulu) = .ok pairs)
+    -- The digest of the next fork is `nfd`.
     (next : nextForkDigest config genesisValidatorsRoot epoch = .ok nfd)
+    -- The node record is built from those entries.
     (signed : Networking.Enr.makeRecordV4 sk seq pairs = .ok record)
+    -- Fulu has an epoch.
     (scheduled : config.FULU_FORK_EPOCH ≠ FAR_FUTURE_EPOCH) :
+    -- The record holds the larger of the old count and the requirement.
     Networking.Enr.lookup record .cgc =
       some (.scalar (max (metadata.custodyGroupCount fulu) requirement).toNat) := by
   rw [lookup_cgc_of_consensusPairs written next signed scheduled,
     advertiseCustody_custodyGroupCount advertised]
 
-/-- A node that advertises the requirement of its validators advertises at most every group.
-
-That needs an advertised count within the number of groups before the update. -/
+/-- A node that advertises the requirement of its validators advertises at most every group. -/
 theorem advertiseCustody_custodyGroupCount_le {metadata' : MetaData config fork}
     {status' : Status fork} {state : BeaconState preset fork}
     {validatorIndices : List ValidatorIndex}
+    -- The custody requirement of the validators is `requirement`.
     (computed : getValidatorsCustodyRequirement config state validatorIndices = .ok requirement)
+    -- The advertised count is at most the number of custody groups before the update.
     (within : metadata.custodyGroupCount fulu ≤ config.NUMBER_OF_CUSTODY_GROUPS)
+    -- The update gives `metadata'` and `status'`.
     (advertised :
       advertiseCustody metadata status fulu requirement slot = .ok (metadata', status')) :
+    -- The advertised count is at most the number of custody groups after it.
     metadata'.custodyGroupCount fulu ≤ config.NUMBER_OF_CUSTODY_GROUPS := by
   rw [advertiseCustody_custodyGroupCount advertised, UInt64.max_def]
   split

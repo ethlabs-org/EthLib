@@ -43,7 +43,7 @@ The [`types` files] of the API fix these forms.
 
 Examples are `Transaction` in `primitive.yaml` and `altair/epoch_participation.yaml`.
 
-[`types` files]: https://github.com/ethereum/beacon-APIs/tree/2178c8426a92d514d179a8c5ef7e00e948da3a50/types
+[`types` files]: https://github.com/ethereum/beacon-APIs/tree/0145e001d497de23313ea9263469f43077067afd/types
 -/
 
 @[expose] public section
@@ -59,14 +59,14 @@ def fieldSpelling (shape : Desc) (marks : List (String × Spelling)) : Spelling 
   match shape with
   -- Each named field takes its mark, and every other field the spelling that marks nothing.
   | .container names _ | .progressiveContainer _ names _ =>
-    .plain (names.map fun name => (marks.lookup name).getD .opaque)
-  | _ => .opaque
+    .plain (names.map fun name => (marks.lookup name).getD .unmarked)
+  | _ => .unmarked
 
 namespace ApiSpelling
 
 /-- The spelling that marks nothing: bytes as hex, and integers as decimal strings. -/
 @[instance_reducible]
-def unmarked {α : Type} : ApiSpelling α := ⟨.opaque⟩
+def unmarked {α : Type} : ApiSpelling α := ⟨.unmarked⟩
 
 /-- The spelling of a container, from the spelling of each named field. -/
 @[instance_reducible]
@@ -142,6 +142,11 @@ instance : ApiSpelling (BuilderSubmitNewBlockRequest preset fork) :=
 --
 -- Its SSZ form is the UTF-8 bytes of the URL, exactly as in JSON.
 instance : ApiSpelling BuilderEntry := .ofFields BuilderEntry [("url", .text)]
+
+/-- The URL of a builder preferences entry is text. -/
+-- The source types that URL as a string, with its UTF-8 bytes in SSZ, as for a builder entry.
+instance : ApiSpelling BuilderPreferencesEntry :=
+  .ofFields BuilderPreferencesEntry [("url", .text)]
 
 /-- A builder configuration holds builder entries. -/
 instance : ApiSpelling BuilderConfig :=

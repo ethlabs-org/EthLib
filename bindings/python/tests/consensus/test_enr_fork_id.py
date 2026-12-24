@@ -1,4 +1,4 @@
-"""The eth2 and nfd entries that a node writes into its record, on mainnet."""
+"""The eth2 and nfd entries that a node writes into its record, on mainnet and with 10 subnets."""
 
 from typing import Any
 
@@ -11,11 +11,14 @@ from ethlib.consensus import (
     enr_record,
     next_fork_digest,
 )
+from ethlib.errors import SszError
 from ethlib.networking import enr
+from raising import raises
 
 from .test_fork_digest import (
     FAR_FUTURE_EPOCH,
     GENESIS_ARCHIVE,
+    GLOAS_EPOCH,
     MAINNET_RECORD,
     _eth2,
     _mainnet_root,
@@ -24,13 +27,14 @@ from .test_fork_digest import (
 # The fork epochs, versions and blob schedule of mainnet are those that test_fork_digest.py pins.
 # Fulu starts at epoch 411392, with version 0x06000000.
 # The blob schedule changes the digest at the BPO epochs 412672 and 419072.
-# Gloas is left at the far future, so no fork follows epoch 419072.
+# Gloas starts at epoch 505600, with version 0x07000000, and no fork follows it.
 #
 # The digests are those of the fork digest export, which test_fork_digest.py checks.
 # Any root works for the rules here, so most tests use the zero root.
 
 ROOT = bytes(32)
 FULU_VERSION = bytes.fromhex("06000000")
+GLOAS_VERSION = bytes.fromhex("07000000")
 
 
 def test_before_a_bpo_epoch() -> None:
@@ -42,10 +46,19 @@ def test_before_a_bpo_epoch() -> None:
 
 
 def test_after_the_last_bpo_epoch() -> None:
-    # No fork is planned: the far future epoch, the current version and four zero bytes.
+    # The next fork is Gloas, with its own version.
     digest = compute_fork_digest("mainnet", ROOT, 419100)
-    assert enr_fork_id("mainnet", ROOT, 419100) == (digest, FULU_VERSION, FAR_FUTURE_EPOCH)
-    assert next_fork_digest("mainnet", ROOT, 419100) == bytes(4)
+    assert enr_fork_id("mainnet", ROOT, 419100) == (digest, GLOAS_VERSION, GLOAS_EPOCH)
+    gloas = compute_fork_digest("mainnet", ROOT, GLOAS_EPOCH)
+    assert next_fork_digest("mainnet", ROOT, 419100) == gloas
+    assert gloas != digest
+
+
+def test_after_gloas() -> None:
+    # No fork is planned: the far future epoch, the current version and four zero bytes.
+    digest = compute_fork_digest("mainnet", ROOT, GLOAS_EPOCH)
+    assert enr_fork_id("mainnet", ROOT, GLOAS_EPOCH) == (digest, GLOAS_VERSION, FAR_FUTURE_EPOCH)
+    assert next_fork_digest("mainnet", ROOT, GLOAS_EPOCH) == bytes(4)
 
 
 def test_before_fulu() -> None:
@@ -68,7 +81,7 @@ def test_at_bpo_epochs() -> None:
     _, version, epoch = enr_fork_id("mainnet", ROOT, 412672)
     assert (version, epoch) == (FULU_VERSION, 419072)
     _, version, epoch = enr_fork_id("mainnet", ROOT, 419072)
-    assert (version, epoch) == (FULU_VERSION, FAR_FUTURE_EPOCH)
+    assert (version, epoch) == (GLOAS_VERSION, GLOAS_EPOCH)
 
 
 def test_fork_after_an_unplanned_fork() -> None:
@@ -133,3 +146,30 @@ def test_record_before_fulu_carries_cgc_and_nfd() -> None:
 def test_phase0_record_has_no_syncnets() -> None:
     record = enr_record("mainnet", ROOT, 0, SECRET_KEY, 1, ATTNETS, SYNCNETS, 0)
     assert enr.consensus_entries("altair", record).syncnets is None
+
+
+# A configuration with 10 attestation subnets, so its subnets fill 2 bytes and 6 padding bits.
+TEN_SUBNETS = {"ATTESTATION_SUBNET_COUNT": 10}
+
+
+def test_record_with_the_subnet_count_of_its_configuration() -> None:
+    record = enr_record("mainnet", ROOT, 0, SECRET_KEY, 1, bytes([1, 2]), SYNCNETS, 0, TEN_SUBNETS)
+    assert enr.verify_v4(record)
+
+
+@pytest.mark.parametrize(
+    ("config", "attnets", "error"),
+    [
+        # One byte on mainnet, which expects 8.
+        (None, bytes(1), "scope 8 1"),
+        # Bitvector[64] with 10 subnets.
+        (TEN_SUBNETS, ATTNETS, "scope 2 8"),
+        # A padding bit set above the 10 subnets.
+        (TEN_SUBNETS, bytes([1, 6]), "paddingBits 6"),
+    ],
+)
+def test_record_rejects_subnets_of_another_count(
+    config: dict[str, Any] | None, attnets: bytes, error: str
+) -> None:
+    with raises(SszError, f"attnets rejected: EthLib.Serialization.Ssz.Err.{error}"):
+        enr_record("mainnet", ROOT, 0, SECRET_KEY, 1, attnets, SYNCNETS, 0, config)

@@ -114,14 +114,14 @@ theorem departureQueues_decrease {fork : Fork} {s t : BeaconState preset fork}
 
 /-- Applying reward deltas keeps both departure queues. -/
 theorem allDeltas_departureQueues {fork : Fork} {s t : BeaconState preset fork}
-    (electra : .pectra ≤ fork) {deltas : Array Gwei × Array Gwei}
+    (electra : .pectra ≤ fork) {deltas : RewardsAndPenalties}
     (ok : applyAllDeltas s deltas = .ok t) :
     departureQueues electra t = departureQueues electra s := by
   refine foldlM_ok_invariant (fun t => departureQueues electra t = departureQueues electra s)
     ?_ rfl ok
   intro a index b kept stepped
   simp only [applyDeltas, liftAccessor_ok, bind_ok_iff] at stepped
-  obtain ⟨_, _, raised, increase, decrease⟩ := stepped
+  obtain ⟨_, _, _, _, raised, increase, _, _, decrease⟩ := stepped
   exact (departureQueues_decrease electra decrease).trans
     ((departureQueues_increase electra increase).trans kept)
 
@@ -136,7 +136,7 @@ theorem rewards_departureQueues {fork : Fork} {s t : BeaconState preset fork}
   · cases ok; rfl
   obtain ⟨_, _, ok⟩ := bind_ok_iff.mp ok
   -- From PQ each flag's deltas are scaled for the orbit before they are applied.
-  have applied : ∀ {flagDeltas : List (Array Gwei × Array Gwei)},
+  have applied : ∀ {flagDeltas : List RewardsAndPenalties},
       (do
         let inactivityDeltas ← getInactivityPenaltyDeltas config s
         (flagDeltas ++ [inactivityDeltas]).foldlM applyAllDeltas s) = Except.ok t →
@@ -154,24 +154,10 @@ theorem rewards_departureQueues {fork : Fork} {s t : BeaconState preset fork}
 /-- Epoch slashing penalties debit balances without spending departure capacity. -/
 theorem slashingPenalties_departureQueues {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) (ok : processSlashings s = .ok t) :
-    departureQueues electra t = departureQueues electra s := by
-  simp only [processSlashings, electra, ↓reduceIte, bind_ok_iff] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, folded⟩ := ok
-  refine foldlM_ok_invariant (fun t => departureQueues electra t = departureQueues electra s)
-    ?_ rfl folded
-  intro a index b kept stepped
-  unfold applySlashingPenaltyElectra at stepped
-  simp only [bind_ok_iff] at stepped
-  obtain ⟨_, _, stepped⟩ := stepped
-  split at stepped
-  · simp only [bind_ok_iff] at stepped
-    obtain ⟨_, _, stepped⟩ := stepped
-    split at stepped
-    · simp only [bind_ok_iff] at stepped
-      obtain ⟨_, _, _, _, decreased⟩ := stepped
-      exact (departureQueues_decrease electra (liftAccessor_ok.mp decreased)).trans kept
-    · cases stepped; exact kept
-  · cases stepped; exact kept
+    departureQueues electra t = departureQueues electra s :=
+  processSlashings_rel
+    (fun first last => departureQueues electra last = departureQueues electra first)
+    (fun _ => rfl) (fun one two => two.trans one) (departureQueues_decrease electra) ok
 
 /-- Adding a validator keeps both departure queues. -/
 theorem addValidator_departureQueues {fork : Fork} {s t : BeaconState preset fork}
@@ -180,11 +166,7 @@ theorem addValidator_departureQueues {fork : Fork} {s t : BeaconState preset for
     {credentials : Bytes32} {amount : Gwei}
     (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
     departureQueues electra t = departureQueues electra s := by
-  have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
-  simp only [addValidatorToRegistry, altair, ↓reduceDIte,
-    addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff,
-    pure, Except.pure, Except.ok.injEq] at ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := ok
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok ok
   rfl
 
 /-- Applying a deposit keeps both departure queues. -/
@@ -212,7 +194,7 @@ theorem depositRequest_departureQueues {fork : Fork} {s t : BeaconState preset f
     (electra : .pectra ≤ fork) {request : DepositRequest}
     (ok : processDepositRequest s electra request = .ok t) :
     departureQueues electra t = departureQueues electra s := by
-  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields ok
+  obtain ⟨_, rfl⟩ := processDepositRequest_ok ok
   rfl
 
 /-- From Electra, attestation processing preserves departure queues.
@@ -225,13 +207,13 @@ theorem attestation_departureQueues {fork : Fork} {s t : BeaconState preset fork
     departureQueues electra t = departureQueues electra s := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
   rw [processAttestation_of_altair altair] at ok
-  obtain ⟨_, _, _, raised, raisedOk, written⟩ := processAttestationAltair_writes ok
-  have last : departureQueues electra t = departureQueues electra raised := by
-    rw [written]
+  obtain ⟨run, rfl⟩ := processAttestationAltair_steps ok
+  have last : departureQueues electra run.result = departureQueues electra run.raised := by
+    rw [run.result_writes]
     rfl
-  rw [last, departureQueues_increase electra raisedOk]
-  unfold setEpochParticipation
-  split <;> rfl
+  rw [last, departureQueues_increase electra run.raisedOk]
+  rw [setEpochParticipation_eq]
+  rfl
 
 /-- Changing withdrawal credentials leaves both departure queues unchanged. -/
 theorem credentials_departureQueues {fork : Fork} {s t : BeaconState preset fork}
@@ -327,20 +309,25 @@ private theorem applyExpected_departureQueues {fork : Fork} {s t : BeaconState p
     (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
     (fun early _ => absurd electra early) ok
 
-/-- From Electra, paying withdrawals removes the queued partial withdrawals that were read.
-
-It resets neither departure queue.
-
-From Gloas a block whose parent has no payload pays no withdrawals, and keeps the state. -/
+/-- From Electra, paying withdrawals removes the queued partial withdrawals that were read. -/
 theorem withdrawals_departureQueues {fork : Fork} {s t : BeaconState preset fork}
+    -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
+    -- The fork is Capella or later, and the payload carries the withdrawals before Gloas.
     {capella : .shapella ≤ fork} {payload : Until .glamsterdam fork (ExecutionPayload preset fork)}
+    -- The withdrawals take `s` to `t`.
     (ok : processWithdrawals s capella payload = .ok t) :
+    -- From Gloas, the parent block is full.
     ((∀ gloas : .glamsterdam ≤ fork, isParentBlockFull s gloas = true) ∧
+        -- Then `s` expects the withdrawals `expected`.
         ∃ expected, getExpectedWithdrawals s capella = .ok expected ∧
+          -- The departure queues of `t` are those of `s` without the partials that were read.
           departureQueues electra t = departureQueues electra
             (updatePendingPartialWithdrawals s electra expected.processedPartialWithdrawalsCount)) ∨
-      ∃ gloas : .glamsterdam ≤ fork, isParentBlockFull s gloas = false ∧ t = s := by
+      -- Or, from Gloas, the parent block is not full.
+      ∃ gloas : .glamsterdam ≤ fork, isParentBlockFull s gloas = false ∧
+        -- Then the state is unchanged.
+        t = s := by
   by_cases gloas : .glamsterdam ≤ fork
   · cases full : isParentBlockFull s gloas
     · rw [processWithdrawals_of_parentEmpty payload gloas full, Except.ok.injEq] at ok
@@ -353,21 +340,25 @@ theorem withdrawals_departureQueues {fork : Fork} {s t : BeaconState preset fork
     exact .inl ⟨fun later => absurd later gloas, expected, expectedOk,
       applyExpected_departureQueues electra applied⟩
 
-/-- From Electra, the execution part of a block keeps both departure queues.
-
-From Gloas a block whose parent has no payload pays no withdrawals.
-
-With a full parent, or before Gloas, the queue loses the prefix that its withdrawals read. -/
+/-- From Electra, the execution part of a block keeps both departure queues. -/
 theorem blockExecution_departureQueues {fork : Fork}
     {engine : ExecutionEngine preset fork} {s t : BeaconState preset fork}
+    -- The fork is Bellatrix or later.
     {body : BeaconBlockBody preset fork} {bellatrix : .bellatrix ≤ fork}
+    -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
+    -- The execution part of the block takes `s` to `t`.
     (ok : processBlockExecution config checks engine s body bellatrix = .ok t) :
+    -- From Gloas, the parent block is full.
     ((∀ gloas : .glamsterdam ≤ fork, isParentBlockFull s gloas = true) ∧
+        -- Then `s` expects the withdrawals `expected`.
         ∃ expected, getExpectedWithdrawals s (Nat.le_trans (by decide) electra) = .ok expected ∧
+          -- The departure queues of `t` are those of `s` without the partials that were read.
           departureQueues electra t = departureQueues electra
             (updatePendingPartialWithdrawals s electra expected.processedPartialWithdrawalsCount)) ∨
+      -- Or, from Gloas, the parent block is not full.
       ∃ gloas : .glamsterdam ≤ fork, isParentBlockFull s gloas = false ∧
+        -- Then the departure queues stay.
         departureQueues electra t = departureQueues electra s := by
   have capella : .shapella ≤ fork := Nat.le_trans (by decide) electra
   obtain ⟨run, rfl⟩ := processBlockExecution_ok ok
@@ -380,14 +371,23 @@ theorem blockExecution_departureQueues {fork : Fork}
   · exact .inr ⟨gloas, empty, written.trans (congrArg (departureQueues electra) same)⟩
 
 /-- The head of a block moves only the partial withdrawals among the departure queues. -/
-theorem blockHead_departureQueues {fork : Fork} (electra : .pectra ≤ fork)
+theorem blockHead_departureQueues {fork : Fork}
+    -- The fork is Electra or later.
+    (electra : .pectra ≤ fork)
+    -- The states between the steps of the head of a block.
     {s headed executed revealed voted : BeaconState preset fork}
+    -- A block, the fork before Heze, and a count `taken` of partials read.
     {block : BeaconBlock preset fork} {before : fork < .hegota} {taken : UInt64}
+    -- The header takes `s` to `headed`.
     (headedOk : processBlockHeader s block = .ok headed)
+    -- The execution part leaves the queues of `headed` without the first `taken` partials.
     (executedFrame : departureQueues electra executed =
       departureQueues electra (updatePendingPartialWithdrawals headed electra taken))
+    -- The RANDAO reveal takes `executed` to `revealed`.
     (revealedOk : processRandao config checks executed block.body = .ok revealed)
+    -- The vote on the eth1 data takes `revealed` to `voted`.
     (votedOk : processEth1Data before revealed block.body = .ok voted) :
+    -- The departure queues of `voted` are those of `s` without the first `taken` partials.
     departureQueues electra voted =
       departureQueues electra (updatePendingPartialWithdrawals s electra taken) := by
   have voteFrame := congrArg (departureQueues electra) (processEth1Data_eq votedOk).2.2
@@ -407,11 +407,11 @@ theorem slashValidator_departureQueues {fork : Fork} {s t : BeaconState preset f
     ∃ exited, initiateValidatorExit config s index = .ok exited ∧
       departureQueues electra t = departureQueues electra exited := by
   obtain ⟨run, done⟩ := slashValidator_ok ok
-  have cancelled : departureQueues electra t = departureQueues electra run.last := by
+  have cancelled : departureQueues electra t = departureQueues electra run.whistleblowerPaid := by
     rw [done, run.result_writes]
     rfl
   refine ⟨run.exited, run.exitedOk, ?_⟩
-  rw [cancelled, departureQueues_increase electra run.lastOk,
+  rw [cancelled, departureQueues_increase electra run.whistleblowerPaidOk,
     departureQueues_increase electra run.raisedOk, departureQueues_decrease electra run.loweredOk]
   obtain ⟨_, marked⟩ := setValidator_ok run.markedOk
   rw [marked]
@@ -425,33 +425,14 @@ theorem passPendingConsolidations_departureQueues {fork : Fork}
       departureQueues electra result.1 = departureQueues electra s
   | [], _, _, ok => by cases ok; rfl
   | item :: rest, s, result, ok => by
-    unfold passPendingConsolidations at ok
-    simp only [bind, Except.bind, pure, Except.pure] at ok
-    split at ok
-    · cases ok
-    split at ok
-    · split at ok
-      · cases ok
-      rename_i recur
-      cases ok
-      exact (passPendingConsolidations_departureQueues electra recur :)
-    split at ok
-    · cases ok; rfl
-    split at ok
-    · cases ok
-    split at ok
-    · cases ok
-    rename_i lowered loweredOk
-    split at ok
-    · cases ok
-    rename_i raised raisedOk
-    have credited := (departureQueues_increase electra (liftAccessor_ok.mp raisedOk)).trans
-      (departureQueues_decrease electra (liftAccessor_ok.mp loweredOk))
-    split at ok
-    · cases ok
-    rename_i recur
-    cases ok
-    exact (passPendingConsolidations_departureQueues electra recur).trans credited
+    obtain ⟨_, -, ⟨-, _, _, recur, rfl⟩ | ⟨-, -, rfl⟩ |
+      ⟨-, -, _, _, _, _, _, -, loweredOk, raisedOk, recur, rfl⟩⟩ :=
+      passPendingConsolidations_steps ok
+    · exact (passPendingConsolidations_departureQueues electra recur :)
+    · rfl
+    exact (passPendingConsolidations_departureQueues electra recur).trans
+      ((departureQueues_increase electra raisedOk).trans
+        (departureQueues_decrease electra loweredOk))
 
 /-- Queueing the excess balance keeps both departure queues. -/
 theorem queueExcess_departureQueues {fork : Fork} {s t : BeaconState preset fork}
@@ -491,7 +472,7 @@ theorem justification_departureQueues {fork : Fork} {s t : BeaconState preset fo
     departureQueues electra t = departureQueues electra s := by
   obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok ok
   · rfl
-  · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+  · have rest := weighJustificationAndFinalization_frame weighed
     rw [← rest]
     rfl
 
@@ -504,22 +485,33 @@ theorem updatePendingPartialWithdrawals_toList {fork : Fork} (state : BeaconStat
   simp only [updatePendingPartialWithdrawals, Array.toList_extract, List.extract_eq_take_drop]
   exact List.take_of_length_le (by simp)
 
-/-- The partials that the expected withdrawals read are the ones the plan counts.
-
-Before Gloas the read has no prior withdrawals and starts at the next withdrawal index.
-
-From Gloas it follows the queued builder withdrawals, and starts at the index after them. -/
+/-- The partials that the expected withdrawals read are the ones the plan counts. -/
 theorem getExpectedWithdrawals_partials {fork : Fork} {state : BeaconState preset fork}
+    -- From Capella, some expected withdrawals.
     {capella : .shapella ≤ fork} {expected : ExpectedWithdrawals}
+    -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
+    -- The state expects the withdrawals `expected`.
     (ok : getExpectedWithdrawals state capella = .ok expected) :
+    -- Prior withdrawals, the partials read, and two withdrawal indices exist.
     ∃ (prior partials : Array Withdrawal) (start next : WithdrawalIndex),
+      -- From `start` after `prior`, the read takes as many partials as `expected` counts.
       getPendingPartialWithdrawals state electra start prior =
-        .ok (partials, next, expected.processedPartialWithdrawalsCount.toNat) ∧
-      ((fork < .glamsterdam ∧ prior = #[] ∧ start = state.nextWithdrawalIndex capella) ∨
+        .ok
+          { withdrawals := partials
+            withdrawalIndex := next
+            processedCount := expected.processedPartialWithdrawalsCount.toNat } ∧
+      -- The fork is before Gloas.
+      ((fork < .glamsterdam ∧
+         -- There is no prior withdrawal.
+         prior = #[] ∧
+         -- The read starts at the next withdrawal index.
+         start = state.nextWithdrawalIndex capella) ∨
+        -- Or, from Gloas, the prior withdrawals are the queued builder withdrawals.
         ∃ (gloas : .glamsterdam ≤ fork) (count : Nat),
+          -- Read from the next withdrawal index, they end at the index `start`.
           getBuilderWithdrawals state gloas (state.nextWithdrawalIndex capella) #[] =
-            .ok (prior, start, count)) := by
+            .ok { withdrawals := prior, withdrawalIndex := start, processedCount := count }) := by
   unfold getExpectedWithdrawals at ok
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, liftCount_ok_iff] at ok
   obtain ⟨⟨builders, index1, count1⟩, buildersOk, ⟨partials, index2, count2⟩, partialsOk,
@@ -529,7 +521,7 @@ theorem getExpectedWithdrawals_partials {fork : Fork} {state : BeaconState prese
   by_cases gloas : .glamsterdam ≤ fork
   · simp only [gloas, ↓reduceDIte] at buildersOk
     exact ⟨builders, partials, index1, index2, partialsOk, .inr ⟨gloas, count1, buildersOk⟩⟩
-  · simp only [gloas, ↓reduceDIte, Except.ok.injEq, Prod.mk.injEq] at buildersOk
+  · simp only [gloas, ↓reduceDIte, Except.ok.injEq] at buildersOk
     obtain ⟨rfl, rfl, -⟩ := buildersOk
     exact ⟨#[], partials, _, index2, partialsOk, .inl ⟨Nat.lt_of_not_le gloas, rfl, rfl⟩⟩
 

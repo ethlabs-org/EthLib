@@ -19,7 +19,9 @@ A parent with no state failed validation, and a parent whose payload is invalid 
 
 From Gloas a block carries the bid of a builder in place of a payload.
 
-Its lists of operations and the requests of its parent payload must then be within their limits.
+The counts of its operations and of the requests of its parent payload are not checked here.
+
+Their types bound them, so a message past a bound does not decode.
 
 A block on the full parent needs the parent payload verified, and its bid must name its parent.
 
@@ -176,6 +178,9 @@ def validateGloasBeaconBlock (config : Config) (checks : SignatureChecks) (seen 
   -- IGNORE unless it is the first valid block of its proposer at its slot.
   (ignoreUnless (!seen.proposerSlots.contains (block.slot, block.proposerIndex))
     "block is not the first valid block for this slot and proposer").andThenM fun _ => do
+  -- REJECT a block of `ATTESTER_SLASHINGS_DISABLED_EPOCH` or later with an attester slashing.
+  (rejectUnless (attesterSlashingsAllowed config block)
+    "block contains attester slashings").andThenM fun _ => do
   -- IGNORE unless its slot starts at most `MAXIMUM_GOSSIP_CLOCK_DISPARITY` after the clock.
   let future ← store.isFutureSlot config block.slot currentTimeMs
   (ignoreUnless (!future) "block is from a future slot").andThenM fun _ => do
@@ -232,7 +237,7 @@ def validateGloasBeaconBlock (config : Config) (checks : SignatureChecks) (seen 
     "finalized checkpoint is not an ancestor of block").andThenM fun _ =>
   -- REJECT unless the bid commits to at most the most blobs per block of the blob schedule.
   --
-  -- The schedule is read at the epoch of the block.
+  -- The blob schedule is read at the epoch of the block.
   (rejectUnless (bid.blobKzgCommitments.data.size ≤
       (config.getBlobParameters (computeEpochAtSlot preset block.slot)).maxBlobsPerBlock.toNat)
     "too many blob kzg commitments").andThenM fun _ =>
@@ -267,6 +272,9 @@ def validateBeaconBlock (config : Config) (checks : SignatureChecks) (seen : See
   -- IGNORE unless it is the first valid block of its proposer at its slot.
   (ignoreUnless (!seen.proposerSlots.contains (block.slot, block.proposerIndex))
     "block is not the first valid block for this slot and proposer").andThenM fun _ => do
+  -- From Fulu, REJECT a block of the disabled epoch or later with an attester slashing.
+  (rejectUnless (attesterSlashingsAllowed config block)
+    "block contains attester slashings").andThenM fun _ => do
   -- IGNORE unless its slot starts at most `MAXIMUM_GOSSIP_CLOCK_DISPARITY` after the clock.
   let future ← store.isFutureSlot config block.slot currentTimeMs
   (ignoreUnless (!future) "block is from a future slot").andThenM fun _ => do

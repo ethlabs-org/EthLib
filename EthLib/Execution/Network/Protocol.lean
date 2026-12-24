@@ -7,17 +7,21 @@ public import EthLib.Networking.Devp2p.P2p
 
 The versions of the eth capability, and the message IDs that each version uses.
 
-The source is [`caps/eth.md`][eth] of the devp2p specifications, with its change log.
+The source is [`execution/eth.md`][eth] of the devp2p specifications, with its change log.
 
-[eth]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md
+[eth]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md
 
 EthLib specifies the versions from eth/68 on, which nodes of every current fork speak.
 
 - eth/68, [EIP-5793](https://eips.ethereum.org/EIPS/eip-5793), status Final.
 - eth/69, [EIP-7642](https://eips.ethereum.org/EIPS/eip-7642), status Final.
-- eth/70, [EIP-7975](https://eips.ethereum.org/EIPS/eip-7975), status Last Call.
-- eth/71, [EIP-8159](https://eips.ethereum.org/EIPS/eip-8159), status Last Call.
-- eth/72, [EIP-8070](https://eips.ethereum.org/EIPS/eip-8070), status Last Call.
+- eth/70, [EIP-7975][eip-7975], status Last Call.
+- eth/71, [EIP-8159][eip-8159], status Last Call.
+- eth/72, [EIP-8070][eip-8070], status Last Call.
+
+[eip-7975]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7975.md
+[eip-8159]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8159.md
+[eip-8070]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8070.md
 -/
 
 @[expose] public section
@@ -52,7 +56,11 @@ instance (a b : EthVersion) : Decidable (a < b) := Nat.decLt _ _
 
 instance (a b : EthVersion) : Decidable (a ≤ b) := Nat.decLe _ _
 
-/-- The version number, as a node announces it in Hello and in Status. -/
+/-- The version number, as a node announces it in Hello and in Status.
+
+The numbers are the headings eth/68 to eth/72 of [§Change Log][log].
+
+[log]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#change-log -/
 def number : EthVersion → Nat
   | eth68 => 68
   | eth69 => 69
@@ -76,6 +84,13 @@ The number of message IDs of a version: its highest message ID plus one.
 - eth/69 adds BlockRangeUpdate (0x11), and eth/70 adds no message.
 - eth/71 adds GetBlockAccessLists (0x12) and BlockAccessLists (0x13).
 - eth/72 adds GetCells (0x14) and Cells (0x15).
+
+The IDs are the headings of [§Protocol Messages][messages].
+
+The versions are in [§Change Log][log].
+
+[messages]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#protocol-messages
+[log]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#change-log
 -/
 def messageCount : EthVersion → Nat
   | eth68 => 0x11
@@ -85,11 +100,13 @@ def messageCount : EthVersion → Nat
 
 end EthVersion
 
-/-- The name of the capability, `eth` in ASCII. -/
+/-- The name of the capability, `eth` in ASCII, from the first paragraph of [`eth.md`][eth].
+
+[eth]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#ethereum-wire-protocol-eth -/
 def ETH_NAME : ByteArray := ⟨#[0x65, 0x74, 0x68]⟩
 
 /-- The capability of a version, as a node lists it in Hello. -/
-def EthVersion.capability (v : EthVersion) : Capability := ⟨ETH_NAME, v.number⟩
+def EthVersion.capability (v : EthVersion) : Capability := { name := ETH_NAME, version := v.number }
 
 /-- The number of message IDs of a capability, for the multiplexing of RLPx.
 

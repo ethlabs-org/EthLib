@@ -227,7 +227,7 @@ theorem processEffectiveBalanceUpdates_keeps {fork : Fork} {s t : BeaconState pr
   · exact holds w old
   · refine keeps v r ?_ (holds v (Array.mem_of_getElem? found))
     obtain ⟨down, up, -, -, rEq⟩ := IzarEffectiveBalance.updatedEffectiveBalance_toNat computed
-    simp only [withdrawalMaxEffectiveBalance, izar, ↓reduceIte] at rEq
+    simp only [maxEffectiveBalanceAtFork, izar, ↓reduceIte] at rEq
     rcases ConsolidationRounding.updated_cases (inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
       (down := down.toNat) (up := up.toNat) (cap := v.maxEffectiveBalance.toNat)
       (old := v.effectiveBalance.toNat) (bal := _) with same | lower

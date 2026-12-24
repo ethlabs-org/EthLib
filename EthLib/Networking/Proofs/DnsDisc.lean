@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Cryptography.Hash.Collision
 public import EthLib.Networking.DnsDisc
 public import EthLib.Networking.Proofs.Encoding.Base32
 public import EthLib.Base.Proofs.Base64
@@ -9,6 +10,7 @@ public import EthLib.Networking.Proofs.Enr.Record
 public import EthLib.Networking.Proofs.Rlpx.Handshake
 public import Std.Data.String.ToNat
 import EthLib.Base.Proofs.CodeInjective
+import Batteries.Data.List.Lemmas
 
 /-!
 # Proofs: the entries of a node list
@@ -16,6 +18,8 @@ import EthLib.Base.Proofs.CodeInjective
 The text of an entry and the entry determine each other.
 
 Two resolvers that serve one root, and whose lists both resolve, give the same list.
+
+Each node record of a resolved list verifies, and the root of node records reaches its hash.
 -/
 
 @[expose] public section
@@ -23,8 +27,10 @@ Two resolvers that serve one root, and whose lists both resolve, give the same l
 namespace EthLib.Networking.DnsDisc
 
 open EthLib.Base
+open EthLib.Cryptography.Hash (IsCollision)
 open EthLib.Networking.Encoding
 open EthLib.Cryptography.Secp256k1
+open List (append_eq_of_isPrefixOf?_eq_some)
 
 /-- The entries for which the text round trip holds.
 
@@ -53,34 +59,34 @@ theorem URL_PREFIX_eq : URL_PREFIX = ['e', 'n', 'r', 't', 'r', 'e', 'e', ':', '/
   decide
 
 /-- A branch does not start with the prefix of a root. -/
-theorem dropPrefix_root_branch (cs : List Char) :
-    dropPrefix? ROOT_PREFIX (BRANCH_PREFIX ++ cs) = none := by
-  simp [ROOT_PREFIX_eq, BRANCH_PREFIX_eq, dropPrefix?]
+theorem isPrefixOf?_root_branch (cs : List Char) :
+    List.isPrefixOf? ROOT_PREFIX (BRANCH_PREFIX ++ cs) = none := by
+  simp [ROOT_PREFIX_eq, BRANCH_PREFIX_eq, List.isPrefixOf?]
 
 /-- A link does not start with the prefix of a root. -/
-theorem dropPrefix_root_url (cs : List Char) :
-    dropPrefix? ROOT_PREFIX (URL_PREFIX ++ cs) = none := by
-  simp [ROOT_PREFIX_eq, URL_PREFIX_eq, dropPrefix?]
+theorem isPrefixOf?_root_url (cs : List Char) :
+    List.isPrefixOf? ROOT_PREFIX (URL_PREFIX ++ cs) = none := by
+  simp [ROOT_PREFIX_eq, URL_PREFIX_eq, List.isPrefixOf?]
 
 /-- A link does not start with the prefix of a branch. -/
-theorem dropPrefix_branch_url (cs : List Char) :
-    dropPrefix? BRANCH_PREFIX (URL_PREFIX ++ cs) = none := by
-  simp [BRANCH_PREFIX_eq, URL_PREFIX_eq, dropPrefix?]
+theorem isPrefixOf?_branch_url (cs : List Char) :
+    List.isPrefixOf? BRANCH_PREFIX (URL_PREFIX ++ cs) = none := by
+  simp [BRANCH_PREFIX_eq, URL_PREFIX_eq, List.isPrefixOf?]
 
 /-- A record does not start with the prefix of a root. -/
-theorem dropPrefix_root_enr (cs : List Char) :
-    dropPrefix? ROOT_PREFIX (Enr.TEXT_PREFIX ++ cs) = none := by
-  simp [ROOT_PREFIX_eq, Enr.TEXT_PREFIX, dropPrefix?]
+theorem isPrefixOf?_root_enr (cs : List Char) :
+    List.isPrefixOf? ROOT_PREFIX (Enr.TEXT_PREFIX ++ cs) = none := by
+  simp [ROOT_PREFIX_eq, Enr.TEXT_PREFIX, List.isPrefixOf?]
 
 /-- A record does not start with the prefix of a branch. -/
-theorem dropPrefix_branch_enr (cs : List Char) :
-    dropPrefix? BRANCH_PREFIX (Enr.TEXT_PREFIX ++ cs) = none := by
-  simp [BRANCH_PREFIX_eq, Enr.TEXT_PREFIX, dropPrefix?]
+theorem isPrefixOf?_branch_enr (cs : List Char) :
+    List.isPrefixOf? BRANCH_PREFIX (Enr.TEXT_PREFIX ++ cs) = none := by
+  simp [BRANCH_PREFIX_eq, Enr.TEXT_PREFIX, List.isPrefixOf?]
 
 /-- A record does not start with the prefix of a link. -/
-theorem dropPrefix_url_enr (cs : List Char) :
-    dropPrefix? URL_PREFIX (Enr.TEXT_PREFIX ++ cs) = none := by
-  simp [URL_PREFIX_eq, Enr.TEXT_PREFIX, dropPrefix?]
+theorem isPrefixOf?_url_enr (cs : List Char) :
+    List.isPrefixOf? URL_PREFIX (Enr.TEXT_PREFIX ++ cs) = none := by
+  simp [URL_PREFIX_eq, Enr.TEXT_PREFIX, List.isPrefixOf?]
 
 /-! ## Fields -/
 
@@ -109,15 +115,15 @@ theorem Hash.toText_of_ofText {cs : List Char} {h : Hash} (hh : Hash.ofText cs =
     rw [Hash.toText, same, Base32.encodeList_of_decodeList hd]
 
 /-- A signature reads back from its base64 text. -/
-theorem signatureOf_encodeList (sig : Vector UInt8 65) :
-    signatureOf (Base64.encodeList sig.toList) = .ok sig := by
-  simp [signatureOf, Base64.decodeList_encodeList, Except.mapError, bind, Except.bind,
+theorem parseSignature_encodeList (sig : Vector UInt8 65) :
+    parseSignature (Base64.encodeList sig.toList) = .ok sig := by
+  simp [parseSignature, Base64.decodeList_encodeList, Except.mapError, bind, Except.bind,
     Vector.toList]
 
 /-- The base64 text of a signature is the only text that reads as that signature. -/
-theorem encodeList_of_signatureOf {cs : List Char} {sig : Vector UInt8 65}
-    (h : signatureOf cs = .ok sig) : Base64.encodeList sig.toList = cs := by
-  simp only [signatureOf, bind_ok_iff] at h
+theorem encodeList_of_parseSignature {cs : List Char} {sig : Vector UInt8 65}
+    (h : parseSignature cs = .ok sig) : Base64.encodeList sig.toList = cs := by
+  simp only [parseSignature, bind_ok_iff] at h
   obtain ⟨bytes, hb, hx⟩ := h
   cases hd : Base64.decodeList 0 cs with
   | error e => simp [hd, Except.mapError] at hb
@@ -129,18 +135,18 @@ theorem encodeList_of_signatureOf {cs : List Char} {sig : Vector UInt8 65}
     rw [same, Base64.encodeList_decodeList _ _ hd]
 
 /-- A sequence number reads back from its decimal text. -/
-theorem seqOf_repr (n : Nat) : seqOf (Nat.repr n).toList = .ok n := by
+theorem parseSeq_repr (n : Nat) : parseSeq (Nat.repr n).toList = .ok n := by
   -- The digits of the decimal form give back the number.
   have digits : Nat.ofDigitChars 10 (Nat.repr n).toList 0 = n := by
     rw [Nat.toList_repr]
     exact Nat.ofDigitChars_toDigits (by decide) (by decide)
-  simp only [seqOf, digits, ↓reduceIte]
+  simp only [parseSeq, digits, ↓reduceIte]
   rfl
 
 /-- The decimal text of a sequence number is the only text that reads as that number. -/
-theorem repr_of_seqOf {cs : List Char} {n : Nat} (h : seqOf cs = .ok n) :
+theorem repr_of_parseSeq {cs : List Char} {n : Nat} (h : parseSeq cs = .ok n) :
     (Nat.repr n).toList = cs := by
-  unfold seqOf at h
+  unfold parseSeq at h
   by_cases same : Nat.toDigits 10 (Nat.ofDigitChars 10 cs 0) = cs
   · simp only [Nat.toList_repr, same, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at h
     rw [← h, Nat.toList_repr]
@@ -150,11 +156,11 @@ theorem repr_of_seqOf {cs : List Char} {n : Nat} (h : seqOf cs = .ok n) :
 /-! ## Roots -/
 
 /-- The text of a root after its prefix. -/
-theorem Root.dropPrefix_toText (r : Root) :
-    dropPrefix? ROOT_PREFIX r.toText = some (r.enrRoot.toText ++ " l=".toList ++
+theorem Root.isPrefixOf?_toText (r : Root) :
+    List.isPrefixOf? ROOT_PREFIX r.toText = some (r.enrRoot.toText ++ " l=".toList ++
       r.linkRoot.toText ++ " seq=".toList ++ (Nat.repr r.seq).toList ++ " sig=".toList ++
       Base64.encodeList r.signature.toList) := by
-  simp only [Root.toText, signedText, List.append_assoc, dropPrefix?_append]
+  simp only [Root.toText, signedText, List.append_assoc, isPrefixOf?_append]
 
 /-- A root reads back from its text after its prefix. -/
 theorem Root.parseFields_toText (r : Root) :
@@ -172,8 +178,8 @@ theorem Root.parseFields_toText (r : Root) :
     have : " sig=".toList.length = 5 := by decide
     omega
   simp only [Root.parseFields, List.append_assoc, List.take_left' he, List.drop_left' he,
-    Hash.ofText_toText, dropPrefix?_append, List.take_left' hl, List.drop_left' hl, bind,
-    Except.bind, hlen, List.take_left', List.drop_left', seqOf_repr, signatureOf_encodeList]
+    Hash.ofText_toText, isPrefixOf?_append, List.take_left' hl, List.drop_left' hl, bind,
+    Except.bind, hlen, List.take_left', List.drop_left', parseSeq_repr, parseSignature_encodeList]
   rfl
 
 /-- The text after the prefix of a root that reads as a root is the rest of its text. -/
@@ -198,10 +204,10 @@ theorem Root.toText_of_parseFields {rest : List Char} {r : Root}
   cases h
   -- Each field is the text that it reads from, and the separators are between them.
   rw [← List.take_append_drop HASH_TEXT_SIZE rest, ← Hash.toText_of_ofText he,
-    eq_append_of_dropPrefix? h2, ← List.take_append_drop HASH_TEXT_SIZE rest2,
-    ← Hash.toText_of_ofText hl, eq_append_of_dropPrefix? h3,
-    ← List.take_append_drop tail rest3, ← repr_of_seqOf hs, eq_append_of_dropPrefix? h4,
-    ← encodeList_of_signatureOf hg]
+    ← append_eq_of_isPrefixOf?_eq_some h2, ← List.take_append_drop HASH_TEXT_SIZE rest2,
+    ← Hash.toText_of_ofText hl, ← append_eq_of_isPrefixOf?_eq_some h3,
+    ← List.take_append_drop tail rest3, ← repr_of_parseSeq hs,
+    ← append_eq_of_isPrefixOf?_eq_some h4, ← encodeList_of_parseSignature hg]
   simp only [Root.toText, signedText, List.append_assoc]
 
 /-! ## URLs -/
@@ -253,11 +259,11 @@ theorem hashesText_eq_nil {hs : List Hash} (h : hashesText hs = []) : hs = [] :=
   | _ :: _ :: _, h => simp [hashesText] at h
 
 /-- A non-empty list of hashes reads back from its text. -/
-theorem hashesOf_hashesText : (hs : List Hash) → hs ≠ [] → hashesOf (hashesText hs) = .ok hs
+theorem parseHashes_hashesText : (hs : List Hash) → hs ≠ [] → parseHashes (hashesText hs) = .ok hs
   | [], h => absurd rfl h
   | [x], _ => by
     have hx := Hash.length_toText x
-    rw [hashesOf]
+    rw [parseHashes]
     simp only [hashesText, List.take_of_length_le (Nat.le_of_eq hx), Hash.ofText_toText]
     split
     · rfl
@@ -267,10 +273,10 @@ theorem hashesOf_hashesText : (hs : List Hash) → hs ≠ [] → hashesOf (hashe
       exact absurd (List.drop_of_length_le (Nat.le_of_eq hx)) other
   | x :: y :: more, _ => by
     have hx := Hash.length_toText x
-    have ih := hashesOf_hashesText (y :: more) (by simp)
+    have ih := parseHashes_hashesText (y :: more) (by simp)
     have ht : hashesText (x :: y :: more) = x.toText ++ ',' :: hashesText (y :: more) := by
       simp [hashesText]
-    rw [hashesOf]
+    rw [parseHashes]
     simp only [ht, List.take_left' hx, Hash.ofText_toText]
     split
     · rename_i hd
@@ -283,9 +289,9 @@ theorem hashesOf_hashesText : (hs : List Hash) → hs ≠ [] → hashesOf (hashe
       exact absurd (by rw [ht, List.drop_left' hx]) (other _)
 
 /-- A text that reads as hashes reads as at least one. -/
-theorem ne_nil_of_hashesOf {cs : List Char} {hs : List Hash} (h : hashesOf cs = .ok hs) :
+theorem ne_nil_of_parseHashes {cs : List Char} {hs : List Hash} (h : parseHashes cs = .ok hs) :
     hs ≠ [] := by
-  rw [hashesOf, bind_ok_iff] at h
+  rw [parseHashes, bind_ok_iff] at h
   obtain ⟨x, -, h⟩ := h
   split at h
   · cases h
@@ -297,9 +303,9 @@ theorem ne_nil_of_hashesOf {cs : List Char} {hs : List Hash} (h : hashesOf cs = 
   · cases h
 
 /-- The text of hashes is the only text that reads as those hashes. -/
-theorem hashesText_of_hashesOf {cs : List Char} {hs : List Hash} (h : hashesOf cs = .ok hs) :
+theorem hashesText_of_parseHashes {cs : List Char} {hs : List Hash} (h : parseHashes cs = .ok hs) :
     hashesText hs = cs := by
-  rw [hashesOf, bind_ok_iff] at h
+  rw [parseHashes, bind_ok_iff] at h
   obtain ⟨x, hx, h⟩ := h
   have first := Hash.toText_of_ofText hx
   split at h
@@ -315,8 +321,8 @@ theorem hashesText_of_hashesOf {cs : List Char} {hs : List Hash} (h : hashesOf c
       have := congrArg List.length hd
       simp only [List.length_drop, List.length_cons] at this
       omega
-    have tail := hashesText_of_hashesOf hmore
-    obtain ⟨y, ys, rfl⟩ := List.exists_cons_of_ne_nil (ne_nil_of_hashesOf hmore)
+    have tail := hashesText_of_parseHashes hmore
+    obtain ⟨y, ys, rfl⟩ := List.exists_cons_of_ne_nil (ne_nil_of_parseHashes hmore)
     -- The first hash, a comma, and the text of the others.
     rw [← List.take_append_drop HASH_TEXT_SIZE cs, hd, ← first, ← tail]
     simp [hashesText]
@@ -324,22 +330,22 @@ theorem hashesText_of_hashesOf {cs : List Char} {hs : List Hash} (h : hashesOf c
 termination_by cs.length
 
 /-- The hashes of a branch read back from their text. -/
-theorem branchOf_hashesText (hs : List Hash) : branchOf (hashesText hs) = .ok hs := by
+theorem parseBranch_hashesText (hs : List Hash) : parseBranch (hashesText hs) = .ok hs := by
   by_cases empty : hs = []
   · subst empty
     rfl
   · have text : hashesText hs ≠ [] := fun h => empty (hashesText_eq_nil h)
-    simp only [branchOf, text, ↓reduceIte, hashesOf_hashesText hs empty]
+    simp only [parseBranch, text, ↓reduceIte, parseHashes_hashesText hs empty]
 
 /-- The text of the hashes of a branch is the only text that reads as those hashes. -/
-theorem hashesText_of_branchOf {cs : List Char} {hs : List Hash} (h : branchOf cs = .ok hs) :
+theorem hashesText_of_parseBranch {cs : List Char} {hs : List Hash} (h : parseBranch cs = .ok hs) :
     hashesText hs = cs := by
-  unfold branchOf at h
+  unfold parseBranch at h
   split at h
   · rename_i empty
     cases h
     simp [hashesText, empty]
-  · exact hashesText_of_hashesOf h
+  · exact hashesText_of_parseHashes h
 
 /-- The name of an entry has 26 characters. -/
 theorem length_subdomain (text : String) : (subdomain text).length = HASH_TEXT_SIZE := by
@@ -354,20 +360,21 @@ theorem Entry.parse_toText {e : Entry} {text : String} (h : e.toText = .ok text)
   | root r =>
     simp only [Entry.toText, pure, Except.pure, Except.ok.injEq] at h
     subst h
-    simp only [Entry.parse, String.toList_ofList, Root.dropPrefix_toText,
+    simp only [Entry.parse, String.toList_ofList, Root.isPrefixOf?_toText,
       Root.parseFields_toText]
     rfl
   | branch hashes =>
     simp only [Entry.toText, pure, Except.pure, Except.ok.injEq] at h
     subst h
-    simp only [Entry.parse, String.toList_ofList, dropPrefix_root_branch, dropPrefix?_append,
-      branchOf_hashesText]
+    simp only [Entry.parse, String.toList_ofList, isPrefixOf?_root_branch, isPrefixOf?_append,
+      parseBranch_hashesText]
     rfl
   | link url =>
     simp only [Entry.toText, pure, Except.pure, Except.ok.injEq] at h
     subst h
     simp only [Entry.parse, String.toList_ofList, Url.toText, List.append_assoc,
-      dropPrefix_root_url, dropPrefix_branch_url, dropPrefix?_append, Url.parseFields_toText valid]
+      isPrefixOf?_root_url, isPrefixOf?_branch_url, isPrefixOf?_append,
+      Url.parseFields_toText valid]
     rfl
   | enr record =>
     simp only [Entry.toText] at h
@@ -385,8 +392,8 @@ theorem Entry.parse_toText {e : Entry} {text : String} (h : e.toText = .ok text)
     have back := Enr.fromText_toText record t bytes hb ht size sorted id
     have chars : t.toList = Enr.TEXT_PREFIX ++ (Base64.encode bytes).toList := by
       rw [← hs, String.toList_append, String.toList_ofList]
-    simp only [Entry.parse, chars, dropPrefix_root_enr, dropPrefix_branch_enr,
-      dropPrefix_url_enr, dropPrefix?_append, back]
+    simp only [Entry.parse, chars, isPrefixOf?_root_enr, isPrefixOf?_branch_enr,
+      isPrefixOf?_url_enr, isPrefixOf?_append, back]
     rfl
 
 /-- The text of an entry is the only text that reads as that entry.
@@ -402,17 +409,17 @@ theorem Entry.toText_of_parse {text : String} {e : Entry} (h : Entry.parse text 
     | ok r =>
       simp only [hp, Functor.map, Except.map, Except.ok.injEq] at h
       subst h
-      simp only [Entry.toText, Root.toText_of_parseFields hp, ← eq_append_of_dropPrefix? hd,
+      simp only [Entry.toText, Root.toText_of_parseFields hp, append_eq_of_isPrefixOf?_eq_some hd,
         String.ofList_toList]
       rfl
   split at h
   · rename_i rest hd
-    cases hp : branchOf rest with
+    cases hp : parseBranch rest with
     | error err => simp [hp, Functor.map, Except.map] at h
     | ok hashes =>
       simp only [hp, Functor.map, Except.map, Except.ok.injEq] at h
       subst h
-      simp only [Entry.toText, hashesText_of_branchOf hp, ← eq_append_of_dropPrefix? hd,
+      simp only [Entry.toText, hashesText_of_parseBranch hp, append_eq_of_isPrefixOf?_eq_some hd,
         String.ofList_toList]
       rfl
   split at h
@@ -422,7 +429,7 @@ theorem Entry.toText_of_parse {text : String} {e : Entry} (h : Entry.parse text 
     | ok url =>
       simp only [hp, Functor.map, Except.map, Except.ok.injEq] at h
       subst h
-      simp only [Entry.toText, Url.toText_of_parseFields hp, ← eq_append_of_dropPrefix? hd,
+      simp only [Entry.toText, Url.toText_of_parseFields hp, append_eq_of_isPrefixOf?_eq_some hd,
         String.ofList_toList]
       rfl
   split at h
@@ -437,7 +444,7 @@ theorem Entry.toText_of_parse {text : String} {e : Entry} (h : Entry.parse text 
 /-- A URL reads back from its text, when its key is a point of the curve. -/
 theorem Url.parse_toText {url : Url} (valid : (Point.decode ⟨url.key.toArray⟩).toBool = true) :
     Url.parse (String.ofList url.toText) = .ok url := by
-  simp only [Url.parse, String.toList_ofList, Url.toText, List.append_assoc, dropPrefix?_append]
+  simp only [Url.parse, String.toList_ofList, Url.toText, List.append_assoc, isPrefixOf?_append]
   exact Url.parseFields_toText valid
 
 /-- The text of a URL is the only text that reads as that URL. -/
@@ -446,7 +453,7 @@ theorem Url.toText_of_parse {text : String} {url : Url} (h : Url.parse text = .o
   unfold Url.parse at h
   split at h
   · rename_i rest hd
-    rw [Url.toText_of_parseFields h, ← eq_append_of_dropPrefix? hd, String.ofList_toList]
+    rw [Url.toText_of_parseFields h, append_eq_of_isPrefixOf?_eq_some hd, String.ofList_toList]
   · cases h
 
 /-- A root signed with a private key verifies under the compressed public key of that key. -/
@@ -483,7 +490,7 @@ theorem walk_binds {lookup1 lookup2 : String → Option String} {domain : String
       walk lookup1 domain budget pending visited found = .ok found1 →
       walk lookup2 domain budget pending visited found = .ok found2 →
       found1 = found2 ∨ ∃ pair, walkCollision lookup1 lookup2 domain budget pending visited =
-        some pair ∧ IsCollision pair := by
+        some pair ∧ IsCollision hashOf pair := by
   intro budget
   induction budget with
   | zero =>
@@ -535,11 +542,17 @@ theorem walk_binds {lookup1 lookup2 : String → Option String} {domain : String
 /-- A resolved list comes from a signed root at its domain and from the walk of its subtrees. -/
 theorem resolve_ok {lookup : String → Option String} {key : Vector UInt8 33} {seenSeq : Nat}
     {domain : String} {budget : Nat} {list : Nat × Found}
+    -- The resolution of the domain gives `list`.
     (h : resolve lookup key seenSeq domain budget = .ok list) :
+    -- The domain has a text that parses to a root entry,
     ∃ text root found, lookup domain = some text ∧ Entry.parse text = .ok (.root root) ∧
+      -- whose signature verifies under the key, and whose sequence number is at least `seenSeq`,
       root.verify key = true ∧ seenSeq ≤ root.seq ∧
-      walk lookup domain budget [(.records, root.enrRoot), (.links, root.linkRoot)] [] ⟨[], []⟩ =
-        .ok found ∧ list = (root.seq, found) := by
+      -- the walk of its two subtrees finds `found`,
+      walk lookup domain budget [(.records, root.enrRoot), (.links, root.linkRoot)] []
+          { records := [], links := [] } = .ok found ∧
+      -- and the list is the sequence number of the root with what the walk found.
+      list = (root.seq, found) := by
   unfold resolve at h
   rcases hl : lookup domain with _ | text
   · simp [hl, throw, throwThe, MonadExceptOf.throw] at h
@@ -593,7 +606,7 @@ theorem resolve_binds {lookup1 lookup2 : String → Option String} {key : Vector
     (h1 : resolve lookup1 key seenSeq domain budget = .ok list1)
     (h2 : resolve lookup2 key seenSeq domain budget = .ok list2) :
     list1 = list2 ∨ ∃ pair, findCollision lookup1 lookup2 domain budget = some pair ∧
-      IsCollision pair := by
+      IsCollision hashOf pair := by
   obtain ⟨text1, root1, found1, hl1, hp1, -, -, hw1, rfl⟩ := resolve_ok h1
   obtain ⟨text2, root2, found2, hl2, hp2, -, -, hw2, rfl⟩ := resolve_ok h2
   -- Both lookups give one root fields, so the two walks start from one state.
@@ -616,7 +629,7 @@ theorem isCollision_of_walkCollision {lookup1 lookup2 : String → Option String
     {domain : String} {pair : String × String} :
     (budget : Nat) → (pending : List (Subtree × Hash)) → (visited : List (Subtree × Hash)) →
       walkCollision lookup1 lookup2 domain budget pending visited = some pair →
-      IsCollision pair := by
+      IsCollision hashOf pair := by
   intro budget
   induction budget with
   | zero => intro pending visited h; cases pending <;> cases h
@@ -642,7 +655,7 @@ theorem isCollision_of_walkCollision {lookup1 lookup2 : String → Option String
 /-- A pair that the search finds is a collision, with no other condition. -/
 theorem isCollision_of_findCollision {lookup1 lookup2 : String → Option String} {domain : String}
     {budget : Nat} {pair : String × String}
-    (h : findCollision lookup1 lookup2 domain budget = some pair) : IsCollision pair := by
+    (h : findCollision lookup1 lookup2 domain budget = some pair) : IsCollision hashOf pair := by
   unfold findCollision at h
   split at h
   · exact isCollision_of_walkCollision _ _ _ h
@@ -673,6 +686,104 @@ theorem verify_of_resolve {lookup : String → Option String} {key : Vector UInt
       root.verify key = true ∧ root.seq = list.1 := by
   obtain ⟨text, root, -, hl, hp, hv, -, -, rfl⟩ := resolve_ok h
   exact ⟨text, root, hl, hp, hv, rfl⟩
+
+/-- A walk that does not run out of budget gives the same result at any larger budget.
+
+It holds for a resolved list and for every error other than running out of budget. -/
+theorem walk_eq_of_le
+    -- The DNS lookup and the domain of the list.
+    {lookup : String → Option String} {domain : String}
+    -- Two budgets of hashes, the second at least the first.
+    {budget budget' : Nat} (budget_le : budget ≤ budget')
+    -- The hashes still to read and those already read, each with its subtree.
+    {pending visited : List (Subtree × Hash)}
+    -- The records and links found so far.
+    {found : Found}
+    -- The walk at the smaller budget does not run out of budget.
+    (within_budget : walk lookup domain budget pending visited found ≠ .error .tooManyEntries) :
+    -- The walk at the larger budget gives the same outcome.
+    walk lookup domain budget' pending visited found =
+      walk lookup domain budget pending visited found := by
+  induction budget generalizing budget' pending visited found with
+  | zero =>
+    cases pending with
+    | nil => cases budget' <;> rfl
+    | cons _ _ => exact absurd rfl within_budget
+  | succ budget ih =>
+    obtain ⟨larger, rfl⟩ : ∃ larger, budget' = larger + 1 := ⟨budget' - 1, by omega⟩
+    have budget_le' : budget ≤ larger := by omega
+    cases pending with
+    | nil => rfl
+    | cons head rest =>
+      rcases head with ⟨tree, hash⟩
+      by_cases hv : (tree, hash) ∈ visited
+      · simp only [walk, hv, ↓reduceIte] at within_budget ⊢
+        exact ih budget_le' within_budget
+      · simp only [walk, hv, ↓reduceIte] at within_budget ⊢
+        cases hl : lookup (nameOf hash domain) with
+        | none => rfl
+        | some text =>
+          simp only [hl] at within_budget ⊢
+          by_cases hh : hashOf text = hash
+          · simp only [hh, ↓reduceIte] at within_budget ⊢
+            cases hp : Entry.parse text with
+            | error _ => rfl
+            | ok entry =>
+              simp only [hp, bind, Except.bind] at within_budget ⊢
+              cases entry with
+              | root _ => rfl
+              | branch _ => exact ih budget_le' within_budget
+              | enr record =>
+                cases tree with
+                | records =>
+                  by_cases hr : Enr.verifyV4 record = true
+                  · simp only [hr, ↓reduceIte] at within_budget ⊢
+                    exact ih budget_le' within_budget
+                  · simp [hr, throw, throwThe, MonadExceptOf.throw]
+                | links => rfl
+              | link _ =>
+                cases tree with
+                | records => rfl
+                | links => exact ih budget_le' within_budget
+          · simp [hh, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
+
+/-- Resolving a list without running out of budget gives the same result at any larger budget.
+
+It holds for a resolved list and for every error other than running out of budget. -/
+theorem resolve_eq_of_le
+    -- The DNS lookup, the public key of the list, the last sequence number seen and the domain.
+    {lookup : String → Option String} {key : Vector UInt8 33} {seenSeq : Nat} {domain : String}
+    -- Two budgets of hashes, the second at least the first.
+    {budget budget' : Nat} (budget_le : budget ≤ budget')
+    -- Resolving at the smaller budget does not run out of budget.
+    (within_budget : resolve lookup key seenSeq domain budget ≠ .error .tooManyEntries) :
+    -- Resolving at the larger budget gives the same outcome.
+    resolve lookup key seenSeq domain budget' = resolve lookup key seenSeq domain budget := by
+  unfold resolve at within_budget ⊢
+  cases hl : lookup domain with
+  | none => rfl
+  | some text =>
+    simp only [hl] at within_budget ⊢
+    cases hp : Entry.parse text with
+    | error _ => rfl
+    | ok entry =>
+      simp only [hp, bind, Except.bind] at within_budget ⊢
+      cases entry with
+      | root root =>
+        by_cases hv : root.verify key = true
+        · by_cases hs : seenSeq ≤ root.seq
+          · simp only [hv, hs, ↓reduceIte] at within_budget ⊢
+            have walk_within_budget :
+                walk lookup domain budget [(.records, root.enrRoot), (.links, root.linkRoot)]
+                  [] { records := [], links := [] } ≠ .error .tooManyEntries := by
+              intro hit
+              simp [hit] at within_budget
+            rw [walk_eq_of_le budget_le walk_within_budget]
+          · simp [hv, hs, throw, throwThe, MonadExceptOf.throw]
+        · simp [hv, throw, throwThe, MonadExceptOf.throw]
+      | branch _ => rfl
+      | enr _ => rfl
+      | link _ => rfl
 
 /-! ## The subtree of each entry -/
 
@@ -864,5 +975,157 @@ theorem links_of_resolve {lookup : String → Option String} {key : Vector UInt8
   rw [hpe] at hp2
   cases hp2
   cases e <;> simp_all [Subtree.Holds]
+
+/-! ## The node records of a list -/
+
+/-- What a hash of a branch reaches, the hash of the branch reaches too. -/
+theorem Reaches.cons {lookup : String → Option String} {domain : String} {top first : Hash}
+    {text : String} {hashes : List Hash}
+    -- The name of the hash serves a branch,
+    (hl : lookup (nameOf top domain) = some text) (hp : Entry.parse text = .ok (.branch hashes))
+    -- and one of its hashes reaches a hash.
+    (hn : first ∈ hashes) {hash : Hash} (reach : Reaches lookup domain first hash) :
+    -- Then the hash of the branch reaches it too.
+    Reaches lookup domain top hash := by
+  induction reach with
+  | top => exact .branch .top hl hp hn
+  | branch _ hl2 hp2 hn2 ih => exact .branch ih hl2 hp2 hn2
+
+/-- Each node record that a walk adds verifies under its own v4 key.
+
+It sits at a hash reached from a hash of node records still to read.
+
+That hash is the hash of its text. -/
+theorem mem_records_of_walk {lookup : String → Option String} {domain : String} :
+    -- Take any budget, hashes still to read and already read, and what is found so far.
+    (budget : Nat) → (pending visited : List (Subtree × Hash)) → (found : Found) →
+      {outcome : Found} →
+      -- The walk succeeds.
+      walk lookup domain budget pending visited found = .ok outcome →
+      -- Take any record of the outcome:
+      ∀ record ∈ outcome.records,
+        -- it was already found,
+        record ∈ found.records ∨
+          -- or it verifies under its own v4 key,
+          Enr.verifyV4 record = true ∧
+            -- and a hash of node records still to read reaches a hash whose name serves a text,
+            ∃ start hash text, (.records, start) ∈ pending ∧
+              Reaches lookup domain start hash ∧ lookup (nameOf hash domain) = some text ∧
+              -- and the text has that hash and parses to the record.
+              hashOf text = hash ∧ Entry.parse text = .ok (.enr record) := by
+  intro budget
+  induction budget with
+  | zero =>
+    intro pending visited found outcome h record mem
+    cases pending with
+    | nil =>
+      simp only [walk, pure, Except.pure, Except.ok.injEq] at h
+      exact .inl (h ▸ mem)
+    | cons _ _ => simp [walk, throw, throwThe, MonadExceptOf.throw] at h
+  | succ budget ih =>
+    intro pending visited found outcome h record mem
+    rcases pending with _ | ⟨⟨tree, hash⟩, pending⟩
+    · simp only [walk, pure, Except.pure, Except.ok.injEq] at h
+      exact .inl (h ▸ mem)
+    -- A record that some of the hashes still to read reach is reached from all of them.
+    have later : ∀ {next : List (Subtree × Hash)} {found0 : Found},
+        (∀ p ∈ next, p ∈ (tree, hash) :: pending) →
+        (record ∈ found0.records ∨ Enr.verifyV4 record = true ∧
+          ∃ start spot served, (.records, start) ∈ next ∧
+            Reaches lookup domain start spot ∧ lookup (nameOf spot domain) = some served ∧
+            hashOf served = spot ∧ Entry.parse served = .ok (.enr record)) →
+        record ∈ found0.records ∨ Enr.verifyV4 record = true ∧
+          ∃ start spot served, (.records, start) ∈ (tree, hash) :: pending ∧
+            Reaches lookup domain start spot ∧ lookup (nameOf spot domain) = some served ∧
+            hashOf served = spot ∧ Entry.parse served = .ok (.enr record) := by
+      intro next found0 sub step
+      rcases step with old | ⟨hv, start, spot, served, hs, rest⟩
+      · exact .inl old
+      · exact .inr ⟨hv, start, spot, served, sub _ hs, rest⟩
+    by_cases hv : (tree, hash) ∈ visited
+    · simp only [walk, hv, ↓reduceIte] at h
+      exact later (fun _ m => List.mem_cons_of_mem _ m) (ih pending visited found h record mem)
+    simp only [walk, hv, ↓reduceIte] at h
+    rcases hl : lookup (nameOf hash domain) with _ | text
+    · simp [hl, throw, throwThe, MonadExceptOf.throw] at h
+    by_cases hh : hashOf text = hash
+    swap
+    · simp [hl, hh, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
+    simp only [hl, hh, ↓reduceIte, bind, Except.bind] at h
+    rcases hp : Entry.parse text with _ | entry
+    · simp [hp] at h
+    simp only [hp] at h
+    cases entry with
+    | root _ => cases tree <;> simp [throw, throwThe, MonadExceptOf.throw] at h
+    | branch hashes =>
+      rcases ih _ _ found h record mem with old | ⟨hr, start, spot, served, hs, reach, rest⟩
+      · exact .inl old
+      rcases List.mem_append.mp hs with hs | hs
+      · -- A hash of this branch reaches the record, so the hash of the branch does too.
+        obtain ⟨first, hn, he⟩ := List.mem_map.mp hs
+        cases he
+        exact .inr ⟨hr, hash, spot, served, List.mem_cons_self, Reaches.cons hl hp hn reach, rest⟩
+      · exact .inr ⟨hr, start, spot, served, List.mem_cons_of_mem _ hs, reach, rest⟩
+    | enr added =>
+      cases tree with
+      | links => simp [throw, throwThe, MonadExceptOf.throw] at h
+      | records =>
+        by_cases hr : Enr.verifyV4 added = true
+        swap
+        · simp [hr, throw, throwThe, MonadExceptOf.throw] at h
+        simp only [hr, ↓reduceIte] at h
+        rcases later (fun _ m => List.mem_cons_of_mem _ m) (ih _ _ _ h record mem) with old | new
+        · rcases List.mem_append.mp old with old | old
+          · exact .inl old
+          · -- The record added here sits at the hash just read.
+            obtain rfl := List.mem_singleton.mp old
+            exact .inr ⟨hr, hash, hash, text, List.mem_cons_self, .top, hl, hh, hp⟩
+        · exact .inr new
+    | link url =>
+      cases tree with
+      | records => simp [throw, throwThe, MonadExceptOf.throw] at h
+      | links => exact later (fun _ m => List.mem_cons_of_mem _ m) (ih _ _ _ h record mem)
+
+/-- Every node record of a resolved list verifies under its own v4 key. -/
+theorem verifyV4_of_mem_resolve {lookup : String → Option String} {key : Vector UInt8 33}
+    {seenSeq : Nat} {domain : String} {budget : Nat} {list : Nat × Found}
+    -- Resolving the domain returns the list,
+    (h : resolve lookup key seenSeq domain budget = .ok list)
+    -- and the record is one of its node records.
+    {record : Enr.Enr} (mem : record ∈ list.2.records) :
+    -- Then the record verifies under its own v4 key.
+    Enr.verifyV4 record = true := by
+  obtain ⟨_, _, found, -, -, -, -, hw, rfl⟩ := resolve_ok h
+  rcases mem_records_of_walk _ _ _ _ hw record mem with old | ⟨hr, -⟩
+  · cases old
+  · exact hr
+
+/-- Every node record of a resolved list sits at a hash that the subtree of node records reaches.
+
+The root is the one at the domain of the list, and the text of the record has that hash. -/
+theorem reaches_of_mem_resolve {lookup : String → Option String} {key : Vector UInt8 33}
+    {seenSeq : Nat} {domain : String} {budget : Nat} {list : Nat × Found} {text : String}
+    {root : Root}
+    -- Resolving the domain returns the list,
+    (h : resolve lookup key seenSeq domain budget = .ok list)
+    -- from the root that the domain serves,
+    (hl : lookup domain = some text) (hp : Entry.parse text = .ok (.root root))
+    -- and the record is one of its node records.
+    {record : Enr.Enr} (mem : record ∈ list.2.records) :
+    -- The subtree of node records reaches a hash whose name serves a text,
+    ∃ hash entryText, Reaches lookup domain root.enrRoot hash ∧
+      lookup (nameOf hash domain) = some entryText ∧
+      -- and the text has that hash and parses to the record.
+      hashOf entryText = hash ∧ Entry.parse entryText = .ok (.enr record) := by
+  obtain ⟨text2, root2, found, hl2, hp2, -, -, hw, rfl⟩ := resolve_ok h
+  obtain rfl : text2 = text := Option.some.inj (hl2.symm.trans hl)
+  rw [hp] at hp2
+  cases hp2
+  rcases mem_records_of_walk _ _ _ _ hw record mem with old | ⟨-, start, hash, rest⟩
+  · cases old
+  · obtain ⟨entryText, hs, reach, rest⟩ := rest
+    -- The only hash of node records that the walk starts from is the one of the root.
+    obtain rfl : start = root.enrRoot := by simpa using hs
+    exact ⟨hash, entryText, reach, rest⟩
 
 end EthLib.Networking.DnsDisc

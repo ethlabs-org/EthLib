@@ -6,13 +6,11 @@ public import EthLib.Execution.Proofs.Evm.Call.SimulatedLogsErase
 public import EthLib.Execution.Proofs.Transactions.Deletion
 
 /-!
-# Proofs: from Glamsterdam, a simulation reports the logs of each transaction
+# Proofs: a simulation reports the logs of each transaction, with transfer logs inserted
 
-A transaction starts with no log in either list.
+A transaction starts with no log in either list, and a message that fails or never runs adds none.
 
-From Glamsterdam, its message then ends with equal lists.
-
-A message that fails, or never runs, has no log in either list.
+Its simulated logs are its logs with transfer logs from `0xee…ee` inserted before Glamsterdam.
 
 At every fork, the simulated logs that a message starts with change nothing else that it computes.
 -/
@@ -26,23 +24,6 @@ open EthLib.Execution.Evm
 open EthLib.Execution.State (BlockState)
 
 variable {fork : Fork} {Meter : Type} [GasMeter Meter]
-
-/-- The first frame of a transaction keeps both lists of logs of the substate it is given. -/
-private theorem logs_prepareFirstFrame {chainId : Nat} {message : Message fork}
-    {state : State.TransactionState} {substate : Substate} {auths : List Authorization}
-    {paid : Std.ExtTreeSet Address} {first : FirstFrame fork Meter}
-    (h : prepareFirstFrame (Meter := Meter) chainId message state substate auths paid =
-      .ok first) :
-    first.substate.logs = substate.logs ∧
-      first.substate.simulatedLogs = substate.simulatedLogs := by
-  cases htarget : message.target with
-  | none =>
-    obtain ⟨-, -, -, rfl⟩ := prepareFirstFrame_create_eq_ok htarget h
-    exact ⟨rfl, rfl⟩
-  | some _ =>
-    obtain ⟨_, -, _, _, _, -, -, -, ⟨-, rfl⟩ | ⟨_, _, _, -, -, -, rfl⟩⟩ :=
-      prepareFirstFrame_call_eq_ok htarget h <;>
-    exact ⟨rfl, rfl⟩
 
 /-- The first frame of a transaction keeps the simulated logs of the substate it is given.
 
@@ -61,16 +42,19 @@ private theorem prepareFirstFrame_simulatedLogs (logs : Array Blocks.Log) (chain
     | simp only [map_bind, map_pure]
     | split)
 
-/-- Outputs read from two runs differ only in their simulated logs when the frames do.
-
-The output must read the frame only outside its simulated logs. -/
+/-- Outputs read from two runs differ only in their simulated logs when the frames do. -/
 private theorem erase_bind_output {bound : Nat}
+    -- Take two runs, each a failure or a frame whose held gas is at most `bound`.
     (x y : Except EvmError { evm : Evm fork Meter // GasMeter.gasHeld evm.gas ≤ bound })
+    -- `output` reads the output of a frame.
     (output : Evm fork Meter → CallOutput)
+    -- The output reads the frame only outside its simulated logs.
     (reads : ∀ evm, { output evm with simulatedLogs := #[] } =
       { output evm.eraseSimulatedLogs with simulatedLogs := #[] })
+    -- The two runs are equal once the simulated logs of their frames are erased.
     (h : (fun ended => ended.val.eraseSimulatedLogs) <$> x =
       (fun ended => ended.val.eraseSimulatedLogs) <$> y) :
+    -- The outputs of the two runs are equal once their simulated logs are erased.
     (fun out => { out with simulatedLogs := #[] }) <$> (x >>= fun e => pure (output e.val)) =
       (fun out => { out with simulatedLogs := #[] }) <$> (y >>= fun e => pure (output e.val)) := by
   cases x <;> cases y <;> simp only [Functor.map, Except.map, Except.error.injEq,
@@ -79,12 +63,14 @@ private theorem erase_bind_output {bound : Nat}
   · show Except.ok _ = Except.ok _
     rw [reads, h, ← reads]
 
-/-- Two messages that differ only in the simulated logs they start with differ only in them.
-
-Both fail with the same error, or both give the same output but for its simulated logs. -/
-theorem processMessageCall_eraseSimulatedLogs [LawfulGasMeter Meter] (logs : Array Blocks.Log)
+/-- Two messages that differ only in the simulated logs they start with differ only in them. -/
+theorem processMessageCall_eraseSimulatedLogs [LawfulGasMeter Meter]
+    -- The simulated logs that the first message starts with.
+    (logs : Array Blocks.Log)
+    -- Take the chain, the message, its states, the authorizations and the paid first writes.
     (chainId : Nat) (message : Message fork) (state : State.TransactionState)
     (substate : Substate) (auths : List Authorization) (paid : Std.ExtTreeSet Address) :
+    -- Both fail with the same error, or give the same output but for its simulated logs.
     (fun output => { output with simulatedLogs := #[] }) <$>
         processMessageCall (Meter := Meter) chainId message state
           { substate with simulatedLogs := logs } auths paid =
@@ -117,46 +103,54 @@ theorem processMessageCall_eraseSimulatedLogs [LawfulGasMeter Meter] (logs : Arr
     unfold CallOutput.ofFrame Evm.eraseSimulatedLogs
     by_cases h : evm.error.isSome = true <;> simp [h]
 
-/-- From Glamsterdam, a message call that starts with equal lists of logs ends with equal lists. -/
-theorem simulatedLogs_processMessageCall [LawfulGasMeter Meter] (hfork : fork ≥ .glamsterdam)
+/-! ## At every fork, the simulated logs extend the logs -/
+
+/-- At every fork, a message call whose simulated logs extend its logs ends with an extension. -/
+theorem simulatedLogsExtend_processMessageCall [LawfulGasMeter Meter]
+    -- Take the chain, the message, its states, the authorizations and the paid first writes.
     {chainId : Nat} {message : Message fork} {state : State.TransactionState}
     {substate : Substate} {auths : List Authorization} {paid : Std.ExtTreeSet Address}
+    -- Take the output of the message call.
     {output : CallOutput}
+    -- The message call gives `output`.
     (h : processMessageCall (Meter := Meter) chainId message state substate auths paid =
       .ok output)
-    (start : substate.simulatedLogs = substate.logs) :
-    output.simulatedLogs = output.logs := by
+    -- The simulated logs of the substate extend its logs.
+    (start : SimulatedLogsExtend fork substate.simulatedLogs.toList substate.logs.toList) :
+    -- The simulated logs of the output extend its logs.
+    SimulatedLogsExtend fork output.simulatedLogs.toList output.logs.toList := by
   rw [processMessageCall_unfold] at h
   split at h
   · split at h
     · cases h
     · cases h
-      rfl
+      exact .refl _
   rename_i first hfirst
-  obtain ⟨hlogs, hsim⟩ := logs_prepareFirstFrame hfirst
-  have equal : first.substate.simulatedLogs = first.substate.logs := by
-    rw [hlogs, hsim, start]
+  have startExtends : SimulatedLogsExtend fork first.substate.simulatedLogs.toList
+      first.substate.logs.toList := by
+    obtain ⟨-, ⟨_, hs⟩, -⟩ := prepareFirstFrame_fields hfirst
+    rw [hs]
+    exact start
   split at h
   · obtain ⟨⟨evm, used⟩, hrun, h⟩ := bind_ok_iff.mp h
     cases h
     unfold CallOutput.ofFrame
     split
-    · rfl
-    · exact simulatedLogs_processCreateMessage hfork hrun equal
+    · exact .refl _
+    · exact simulatedLogsExtend_processCreateMessage hrun startExtends
   · obtain ⟨⟨evm, used⟩, hrun, h⟩ := bind_ok_iff.mp h
     cases h
     unfold CallOutput.ofFrame
     split
-    · rfl
-    · exact simulatedLogs_processMessage hfork hrun equal
+    · exact .refl _
+    · exact simulatedLogsExtend_processMessage hrun startExtends
 
-/-- From Glamsterdam, a run of a transaction reports the logs of the transaction. -/
-private theorem simulatedLogs_runTransaction [LawfulGasMeter Meter]
-    (hfork : fork ≥ .glamsterdam) {env : BlockEnvironment fork} {block : BlockState}
-    {included : Included} {tx : Transaction} {precompiles : Address → Option Address}
-    {lifted : LiftedRules} {out : TransactionOutput}
+/-- At every fork, the simulated logs of a run of a transaction extend its logs. -/
+private theorem simulatedLogsExtend_runTransaction [LawfulGasMeter Meter]
+    {env : BlockEnvironment fork} {block : BlockState} {included : Included} {tx : Transaction}
+    {precompiles : Address → Option Address} {lifted : LiftedRules} {out : TransactionOutput}
     (h : runTransaction Meter env block included tx precompiles lifted = .ok out) :
-    out.simulatedLogs = out.logs := by
+    SimulatedLogsExtend fork out.simulatedLogs.toList out.logs.toList := by
   rw [runTransaction_unfold] at h
   obtain ⟨target, -, h⟩ := bind_ok_iff.mp h
   obtain ⟨bought, -, h⟩ := bind_ok_iff.mp h
@@ -165,17 +159,53 @@ private theorem simulatedLogs_runTransaction [LawfulGasMeter Meter]
   obtain ⟨⟨settled, used⟩, -, h⟩ := bind_ok_iff.mp h
   obtain ⟨deleted, -, h⟩ := bind_ok_iff.mp h
   cases h
-  exact simulatedLogs_processMessageCall hfork hcall rfl
+  exact simulatedLogsExtend_processMessageCall hcall (.refl _)
+
+/-- At every fork, a simulation reports the logs of a transaction, with transfer logs inserted.
+
+The inserted logs are transfer logs from `0xee…ee`, before Glamsterdam only.
+
+The logs keep their order. -/
+theorem simulatedLogsExtend_processTransaction
+    {env : BlockEnvironment fork} {block : BlockState} {included : Included} {tx : Transaction}
+    {precompiles : Address → Option Address} {lifted : LiftedRules} {out : TransactionOutput}
+    -- The transaction gives `out`.
+    (h : processTransaction env block included tx precompiles lifted = .ok out) :
+    -- The simulated logs of `out` extend its logs.
+    SimulatedLogsExtend fork out.simulatedLogs.toList out.logs.toList := by
+  rw [processTransaction_unfold] at h
+  split at h
+  · cases h
+  split at h <;> exact simulatedLogsExtend_runTransaction h
+
+/-! ## From Glamsterdam, a simulation reports the logs of each transaction -/
+
+/-- From Glamsterdam, a message call that starts with equal lists of logs ends with equal lists. -/
+theorem simulatedLogs_processMessageCall [LawfulGasMeter Meter]
+    -- The fork is Glamsterdam or later.
+    (hfork : fork ≥ .glamsterdam)
+    -- Take the chain, the message, its states, the authorizations and the paid first writes.
+    {chainId : Nat} {message : Message fork} {state : State.TransactionState}
+    {substate : Substate} {auths : List Authorization} {paid : Std.ExtTreeSet Address}
+    -- Take the output of the message call.
+    {output : CallOutput}
+    -- The message call gives `output`.
+    (h : processMessageCall (Meter := Meter) chainId message state substate auths paid =
+      .ok output)
+    -- The substate starts with simulated logs equal to its logs.
+    (start : substate.simulatedLogs = substate.logs) :
+    -- The output ends with simulated logs equal to its logs.
+    output.simulatedLogs = output.logs := by
+  refine Array.toList_inj.mp ((simulatedLogsExtend_processMessageCall h ?_).eq_of_glamsterdam hfork)
+  rw [start]
+  exact .refl _
 
 /-- From Glamsterdam, a simulation reports the logs of a transaction and nothing more. -/
 theorem simulatedLogs_processTransaction (hfork : fork ≥ .glamsterdam)
     {env : BlockEnvironment fork} {block : BlockState} {included : Included} {tx : Transaction}
     {precompiles : Address → Option Address} {lifted : LiftedRules} {out : TransactionOutput}
     (h : processTransaction env block included tx precompiles lifted = .ok out) :
-    out.simulatedLogs = out.logs := by
-  rw [processTransaction_unfold] at h
-  split at h
-  · cases h
-  exact simulatedLogs_runTransaction hfork h
+    out.simulatedLogs = out.logs :=
+  Array.toList_inj.mp ((simulatedLogsExtend_processTransaction h).eq_of_glamsterdam hfork)
 
 end EthLib.Execution.Transactions

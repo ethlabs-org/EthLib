@@ -163,7 +163,8 @@ theorem getBalance_eq_getBalanceAt (state : BeaconState preset fork) (index : Va
 
 /-- Raising a balance sets a balance. -/
 theorem increaseBalance_ok {state after : BeaconState preset fork} {index : ValidatorIndex}
-    {delta : Gwei} (computed : increaseBalance state index delta = .ok after) :
+    {delta : Gwei}
+    (computed : increaseBalance state index delta = .ok after) :
     ∃ balance, state.setBalance index balance = .ok after := by
   simp only [increaseBalance, bind_ok_iff, liftArith, mapError_ok_iff] at computed
   obtain ⟨_, _, balance, _, set⟩ := computed
@@ -171,7 +172,8 @@ theorem increaseBalance_ok {state after : BeaconState preset fork} {index : Vali
 
 /-- Lowering a balance sets a balance. -/
 theorem decreaseBalance_ok {state after : BeaconState preset fork} {index : ValidatorIndex}
-    {delta : Gwei} (computed : decreaseBalance state index delta = .ok after) :
+    {delta : Gwei}
+    (computed : decreaseBalance state index delta = .ok after) :
     ∃ balance, state.setBalance index balance = .ok after := by
   simp only [decreaseBalance, bind_ok_iff] at computed
   obtain ⟨_, _, set⟩ := computed
@@ -224,6 +226,17 @@ theorem increaseBalance_eq_error_of_overflow {state : BeaconState preset fork}
   simp [increaseBalance, getBalance, inside, addChecked, Nat.not_lt.mpr overflows, liftArith,
     bind, Except.bind, Except.mapError]
 
+/-- Raising a balance never divides by zero. -/
+theorem increaseBalance_ne_divisionByZero {state : BeaconState preset fork}
+    {index : ValidatorIndex} {delta : Gwei} :
+    increaseBalance state index delta ≠ .error (.arith .divisionByZero) := by
+  by_cases inside : index.toNat < state.balances.data.size
+  · by_cases fits : state.balances.data[index.toNat].toNat + delta.toNat < 2 ^ 64
+    · rw [increaseBalance_eq_ok_iff.mpr ⟨inside, fits, rfl⟩]
+      simp
+    · simp [increaseBalance_eq_error_of_overflow inside (Nat.not_lt.mp fits)]
+  · simp [increaseBalance_eq_error_of_le delta (Nat.not_lt.mp inside)]
+
 /-- Lowering a balance at an index past the balances fails with that index. -/
 theorem decreaseBalance_eq_error_of_le {state : BeaconState preset fork}
     {index : ValidatorIndex} (delta : Gwei) (outside : state.balances.data.size ≤ index.toNat) :
@@ -232,24 +245,27 @@ theorem decreaseBalance_eq_error_of_le {state : BeaconState preset fork}
 
 /-- Raising a balance keeps the sizes. -/
 theorem sameSizes_increaseBalance {state after : BeaconState preset fork}
-    {index : ValidatorIndex} {delta : Gwei} (computed : increaseBalance state index delta = .ok after) :
+    {index : ValidatorIndex} {delta : Gwei}
+    (computed : increaseBalance state index delta = .ok after) :
     SameSizes state after := by
   obtain ⟨_, set⟩ := increaseBalance_ok computed
   exact sameSizes_setBalance set
 
 /-- Lowering a balance keeps the sizes. -/
 theorem sameSizes_decreaseBalance {state after : BeaconState preset fork}
-    {index : ValidatorIndex} {delta : Gwei} (computed : decreaseBalance state index delta = .ok after) :
+    {index : ValidatorIndex} {delta : Gwei}
+    (computed : decreaseBalance state index delta = .ok after) :
     SameSizes state after := by
   obtain ⟨_, set⟩ := decreaseBalance_ok computed
   exact sameSizes_setBalance set
 
 /-- The exit queue changes neither the registry nor the balances. -/
-theorem exitQueue_validators {config : Config} {state after : BeaconState preset fork}
+theorem exitEpochAndUpdateChurnAtFork_validators {config : Config}
+    {state after : BeaconState preset fork}
     {exitBalance : Gwei} {exitEpoch : Epoch}
-    (computed : exitQueue config state exitBalance = .ok (after, exitEpoch)) :
+    (computed : exitEpochAndUpdateChurnAtFork config state exitBalance = .ok (after, exitEpoch)) :
     after.validators = state.validators ∧ after.balances = state.balances := by
-  unfold exitQueue at computed
+  unfold exitEpochAndUpdateChurnAtFork at computed
   split at computed
   · exact (computeExitEpochAndUpdateChurn_earliest computed).2
   · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
@@ -259,12 +275,12 @@ theorem exitQueue_validators {config : Config} {state after : BeaconState preset
 /-- The exit queue changes the state only in its exit churn, which exists from Electra.
 
 Before Electra it keeps the state. -/
-theorem exitQueue_eq {config : Config} {state after : BeaconState preset fork}
+theorem exitEpochAndUpdateChurnAtFork_eq {config : Config} {state after : BeaconState preset fork}
     {exitBalance : Gwei} {exitEpoch : Epoch}
-    (computed : exitQueue config state exitBalance = .ok (after, exitEpoch)) :
+    (computed : exitEpochAndUpdateChurnAtFork config state exitBalance = .ok (after, exitEpoch)) :
     ∃ left earliest,
       after = { state with exitBalanceToConsume := left, earliestExitEpoch := earliest } := by
-  unfold exitQueue at computed
+  unfold exitEpochAndUpdateChurnAtFork at computed
   split at computed
   · -- The result is a pair, so the equation is taken apart by its components.
     obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps computed
@@ -282,26 +298,35 @@ theorem setValidator_validatorPqRegistrations {state after : BeaconState preset 
   rfl
 
 /-- From Heze, the exit queue keeps the PQ registrations of validators. -/
-theorem exitQueue_validatorPqRegistrations {config : Config} {state : BeaconState preset fork}
+theorem exitEpochAndUpdateChurnAtFork_validatorPqRegistrations {config : Config}
+    {state : BeaconState preset fork}
     {exitBalance : Gwei} {queued : BeaconState preset fork × Epoch}
-    (computed : exitQueue config state exitBalance = .ok queued) :
+    (computed : exitEpochAndUpdateChurnAtFork config state exitBalance = .ok queued) :
     queued.1.validatorPqRegistrations = state.validatorPqRegistrations := by
   obtain ⟨_, _⟩ := queued
-  obtain ⟨_, _, rfl⟩ := exitQueue_eq computed
+  obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq computed
   rfl
 
-/-- The steps of an exit.
-
-A validator that has started to exit stays the same.
-
-Otherwise the exit queue gives its exit epoch, and its withdrawable epoch follows a delay later. -/
+/-- The steps of an exit. -/
 theorem initiateValidatorExit_ok {config : Config} {state after : BeaconState preset fork}
+    -- The exit of the validator at `index` takes `state` to `after`.
     {index : ValidatorIndex} (computed : initiateValidatorExit config state index = .ok after) :
+    -- The registry holds a validator at the index.
     ∃ validator, getValidator state index = .ok validator ∧
-      ((validator.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ after = state) ∨
-        (validator.exitEpoch = FAR_FUTURE_EPOCH ∧ ∃ queued exitEpoch withdrawableEpoch,
-          exitQueue config state validator.effectiveBalance = .ok (queued, exitEpoch) ∧
+      -- Either the validator has started to exit.
+      ((validator.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+        -- The state then stays the same.
+        after = state) ∨
+        -- Or the validator has not started to exit.
+        (validator.exitEpoch = FAR_FUTURE_EPOCH ∧
+          -- The exit then gives a state `queued` and two epochs.
+          ∃ queued exitEpoch withdrawableEpoch,
+          -- The exit queue gives the exit epoch, with the churn updated in `queued`.
+          exitEpochAndUpdateChurnAtFork config state validator.effectiveBalance = .ok
+            (queued, exitEpoch) ∧
+          -- The withdrawable epoch is the exit epoch plus the delay, with no overflow.
           addChecked exitEpoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY = .ok withdrawableEpoch ∧
+          -- The validator gets both epochs in `queued`, which gives `after`.
           queued.setValidator index { validator with exitEpoch, withdrawableEpoch } =
             .ok after)) := by
   simp only [initiateValidatorExit, bind_ok_iff] at computed
@@ -324,7 +349,8 @@ theorem initiateValidatorExit_validatorPqRegistrations {config : Config}
     after.validatorPqRegistrations = state.validatorPqRegistrations := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · rfl
-  · rw [setValidator_validatorPqRegistrations set, exitQueue_validatorPqRegistrations queue]
+  · rw [setValidator_validatorPqRegistrations set,
+      exitEpochAndUpdateChurnAtFork_validatorPqRegistrations queue]
 
 /-- Starting an exit keeps the sizes. -/
 theorem sameSizes_initiateValidatorExit {config : Config} {state after : BeaconState preset fork}
@@ -333,7 +359,7 @@ theorem sameSizes_initiateValidatorExit {config : Config} {state after : BeaconS
   obtain ⟨validator, _, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact SameSizes.refl _
-  · obtain ⟨validators, balances⟩ := exitQueue_validators queue
+  · obtain ⟨validators, balances⟩ := exitEpochAndUpdateChurnAtFork_validators queue
     refine (?_ : SameSizes state queued).trans (sameSizes_setValidator set)
     exact ⟨by rw [validators], by rw [balances]⟩
 
@@ -363,7 +389,7 @@ structure SlashValidatorRun (config : Config) (state : BeaconState preset fork)
   /-- The state after the proposer is paid. -/
   raised : BeaconState preset fork
   /-- The state after the whistleblower is paid. -/
-  last : BeaconState preset fork
+  whistleblowerPaid : BeaconState preset fork
   /-- The validator exits. -/
   exitedOk : initiateValidatorExit config state slashedIndex = .ok exited
   /-- Its record in the exited state is read. -/
@@ -395,9 +421,13 @@ structure SlashValidatorRun (config : Config) (state : BeaconState preset fork)
   /-- The proposer is paid. -/
   raisedOk : increaseBalance lowered proposer reward = .ok raised
   /-- The whistleblower, the proposer unless one is given, is paid the rest. -/
-  lastOk : increaseBalance raised (whistleblowerIndex.getD proposer)
+  whistleblowerPaidOk : increaseBalance raised (whistleblowerIndex.getD proposer)
     (validator.effectiveBalance / (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT -
-      reward) = .ok last
+      reward) = .ok whistleblowerPaid
+  /-- The quotient of the first penalty is not zero. -/
+  penaltyQuotient : (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT ≠ 0
+  /-- The quotient of the whistleblower reward is not zero. -/
+  rewardQuotient : (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT ≠ 0
 
 /-- The result of a successful slashing.
 
@@ -406,22 +436,40 @@ abbrev SlashValidatorRun.result {config : Config} {state : BeaconState preset fo
     {slashedIndex : ValidatorIndex} {whistleblowerIndex : Option ValidatorIndex}
     (run : SlashValidatorRun config state slashedIndex whistleblowerIndex) :
     BeaconState preset fork :=
-  if gloas : .glamsterdam ≤ fork then cancelProposerPayments run.last gloas slashedIndex
-  else run.last
+  if gloas : .glamsterdam ≤ fork then
+    cancelProposerPayments run.whistleblowerPaid gloas slashedIndex
+  else run.whistleblowerPaid
+
+/-- The whistleblower reward is the effective balance over the reward quotient of the fork.
+
+It fails exactly when that quotient is zero. -/
+theorem whistleblowerReward_eq_ok_iff {validator : Validator} {reward : Gwei} :
+    whistleblowerReward preset fork validator = .ok reward ↔
+      (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT ≠ 0 ∧
+        validator.effectiveBalance / (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT =
+          reward := by
+  unfold whistleblowerReward divChecked
+  split <;> simp_all [liftArith, Except.mapError]
 
 /-- The steps of a successful slashing, in order. -/
 theorem slashValidator_ok {config : Config} {state after : BeaconState preset fork}
     {slashedIndex : ValidatorIndex} {whistleblowerIndex : Option ValidatorIndex}
     (computed : slashValidator config state slashedIndex whistleblowerIndex = .ok after) :
     ∃ run : SlashValidatorRun config state slashedIndex whistleblowerIndex, after = run.result := by
-  simp only [slashValidator, bind_ok_iff, liftArith, mapError_ok_iff] at computed
+  simp only [slashValidator, whistleblowerReward_eq_ok_iff, bind_ok_iff, liftArith, mapError_ok_iff]
+    at computed
   obtain ⟨exited, exitedOk, validator, found, withdrawable, delay, marked, markedOk, slashed,
-    slashedOk, total, totalOk, slashings, slashingsOk, lowered, loweredOk, proposer, proposerOk,
-    reward, rewardOk, raised, raisedOk, last, lastOk, done⟩ := computed
+    slashedOk, total, totalOk, slashings, slashingsOk, penalty, penaltyOk, lowered, loweredOk,
+    proposer, proposerOk, _, ⟨rewardQuotient, rfl⟩, reward, rewardOk, raised, raisedOk,
+    whistleblowerPaid, whistleblowerPaidOk, done⟩ := computed
+  -- A quotient that is not zero gives the penalty that the run states.
+  obtain ⟨penaltyQuotient, penaltyValue⟩ := divChecked_ok_iff.mp penaltyOk
+  obtain rfl : penalty = _ := UInt64.toNat_inj.mp (penaltyValue.trans (UInt64.toNat_div _ _).symm)
   simp only [pure, Except.pure, Except.ok.injEq] at done
   exact ⟨⟨exited, validator, withdrawable, marked, slashed, total, slashings, lowered, proposer,
-    reward, raised, last, exitedOk, found, delay, markedOk, slashedOk, totalOk, slashingsOk,
-    loweredOk, proposerOk, rewardOk, raisedOk, lastOk⟩, done.symm⟩
+    reward, raised, whistleblowerPaid, exitedOk, found, delay, markedOk, slashedOk, totalOk,
+    slashingsOk, loweredOk, proposerOk, rewardOk, raisedOk, whistleblowerPaidOk, penaltyQuotient,
+    rewardQuotient⟩, done.symm⟩
 
 /-- The fields that a slashing writes after the whistleblower is paid. -/
 structure SlashValidatorWrites (preset : Preset) (fork : Base.Fork) where
@@ -448,7 +496,7 @@ Every other field of the result is that of the last state of the run. -/
 theorem SlashValidatorRun.result_writes {config : Config} {state : BeaconState preset fork}
     {slashedIndex : ValidatorIndex} {whistleblowerIndex : Option ValidatorIndex}
     (run : SlashValidatorRun config state slashedIndex whistleblowerIndex) :
-    run.result = run.writes.apply run.last := by
+    run.result = run.writes.apply run.whistleblowerPaid := by
   unfold SlashValidatorRun.writes SlashValidatorRun.result
   split
   -- From Gloas the result is the last state with the payments of the slashed validator cancelled.
@@ -457,11 +505,11 @@ theorem SlashValidatorRun.result_writes {config : Config} {state : BeaconState p
   · rfl
 
 /-- Before Gloas, the result of a successful slashing is the last state of its run. -/
-theorem SlashValidatorRun.result_eq_last_of_lt_gloas {config : Config}
+theorem SlashValidatorRun.result_eq_whistleblowerPaid_of_lt_gloas {config : Config}
     {state : BeaconState preset fork} {slashedIndex : ValidatorIndex}
     {whistleblowerIndex : Option ValidatorIndex}
     (run : SlashValidatorRun config state slashedIndex whistleblowerIndex)
-    (early : fork < .glamsterdam) : run.result = run.last := by
+    (early : fork < .glamsterdam) : run.result = run.whistleblowerPaid := by
   unfold SlashValidatorRun.result
   exact dite_eq_right (Nat.not_le_of_lt early)
 
@@ -472,7 +520,8 @@ theorem SlashValidatorRun.writes_of_gloas {config : Config} {state : BeaconState
     {slashedIndex : ValidatorIndex} {whistleblowerIndex : Option ValidatorIndex}
     (run : SlashValidatorRun config state slashedIndex whistleblowerIndex)
     (gloas : .glamsterdam ≤ fork) :
-    run.writes = ⟨(cancelProposerPayments run.last gloas slashedIndex).builderPendingPayments⟩ := by
+    run.writes = ⟨(cancelProposerPayments run.whistleblowerPaid gloas
+      slashedIndex).builderPendingPayments⟩ := by
   unfold SlashValidatorRun.writes SlashValidatorRun.result
   simp only [gloas, ↓reduceDIte]
 
@@ -480,14 +529,14 @@ theorem SlashValidatorRun.writes_of_gloas {config : Config} {state : BeaconState
 theorem SlashValidatorRun.validators_result {config : Config} {state : BeaconState preset fork}
     {slashedIndex : ValidatorIndex} {whistleblowerIndex : Option ValidatorIndex}
     (run : SlashValidatorRun config state slashedIndex whistleblowerIndex) :
-    run.result.validators = run.last.validators := by
+    run.result.validators = run.whistleblowerPaid.validators := by
   rw [run.result_writes]
 
 /-- The result of a successful slashing has the balances of the last state of its run. -/
 theorem SlashValidatorRun.balances_result {config : Config} {state : BeaconState preset fork}
     {slashedIndex : ValidatorIndex} {whistleblowerIndex : Option ValidatorIndex}
     (run : SlashValidatorRun config state slashedIndex whistleblowerIndex) :
-    run.result.balances = run.last.balances := by
+    run.result.balances = run.whistleblowerPaid.balances := by
   rw [run.result_writes]
 
 /-- Slashing a validator keeps the sizes. -/
@@ -497,12 +546,14 @@ theorem sameSizes_slashValidator {config : Config} {state after : BeaconState pr
     SameSizes state after := by
   obtain ⟨run, done⟩ := slashValidator_ok computed
   -- The writes after the whistleblower is paid keep the registry and the balances.
-  have cancelled : after.validators = run.last.validators ∧ after.balances = run.last.balances := by
+  have cancelled : after.validators = run.whistleblowerPaid.validators ∧
+      after.balances = run.whistleblowerPaid.balances := by
     rw [done]
     exact ⟨run.validators_result, run.balances_result⟩
   refine (sameSizes_initiateValidatorExit run.exitedOk).trans (SameSizes.trans ?_
     ((sameSizes_decreaseBalance run.loweredOk).trans ((sameSizes_increaseBalance run.raisedOk).trans
-      ((sameSizes_increaseBalance run.lastOk).trans ⟨by rw [cancelled.1], by rw [cancelled.2]⟩))))
+      ((sameSizes_increaseBalance run.whistleblowerPaidOk).trans
+        ⟨by rw [cancelled.1], by rw [cancelled.2]⟩))))
   exact (sameSizes_setValidator run.markedOk).trans ⟨rfl, rfl⟩
 
 /-- The running maximum of the exit epochs is at least its start and each exit epoch it reads. -/
@@ -515,9 +566,11 @@ theorem le_foldl_maxExitEpoch (validators : List Validator) (start : Epoch) :
   | nil => exact ⟨UInt64.le_refl _, by simp⟩
   | cons first rest ih =>
     obtain ⟨startLe, restLe⟩ := ih (max start first.exitEpoch)
-    have leMax : start ≤ max start first.exitEpoch ∧ first.exitEpoch ≤ max start first.exitEpoch := by
+    have leMax : start ≤ max start first.exitEpoch ∧
+        first.exitEpoch ≤ max start first.exitEpoch := by
       simp only [max]
-      split <;> simp_all [UInt64.le_iff_toNat_le] <;> omega
+      split <;> simp_all [UInt64.le_iff_toNat_le]
+      omega
     have trans : ∀ a b c : UInt64, a ≤ b → b ≤ c → a ≤ c := fun a b c ab bc => by
       rw [UInt64.le_iff_toNat_le] at *; omega
     refine ⟨trans _ _ _ leMax.1 startLe, fun validator mem => ?_⟩
@@ -607,18 +660,21 @@ So results that hold at each position of the registry read the flag here. -/
 def slashedFlagAt (state : BeaconState preset fork) (position : Nat) : Option Bool :=
   (state.validators.data[position]?).map (·.slashed)
 
-/-- A fold changes no slashed flag at a position that none of its inputs names.
-
-Each step may change slashed flags only at the positions of the indices that its input names.
-
-The fold may thread more than a state, as the steps of an attester slashing do. -/
-theorem slashedFlagAt_foldlM {β α ε : Type} (toState : β → BeaconState preset fork)
+/-- A fold changes no slashed flag at a position that none of its inputs names. -/
+theorem slashedFlagAt_foldlM {β α ε : Type}
+    -- Each value that the fold threads holds a state, which this map reads.
+    (toState : β → BeaconState preset fork)
+    -- The step of the fold, and the indices that each input names.
     {step : β → α → Except ε β} (named : α → List ValidatorIndex)
+    -- Each step may change slashed flags only at the positions of the indices its input names.
     (kept : ∀ b x b', step b x = .ok b' → ∀ position,
       (∀ index ∈ named x, index.toNat ≠ position) →
         slashedFlagAt (toState b') position = slashedFlagAt (toState b) position)
+    -- The fold over `items` takes `start` to `done`.
     {items : List α} {start done : β} (computed : items.foldlM step start = .ok done)
+    -- No input names the position.
     (position : Nat) (outside : ∀ x ∈ items, ∀ index ∈ named x, index.toNat ≠ position) :
+    -- The slashed flag at the position stays.
     slashedFlagAt (toState done) position = slashedFlagAt (toState start) position :=
   foldlM_ok_invariant_of_mem
     (fun b => slashedFlagAt (toState b) position = slashedFlagAt (toState start) position)
@@ -657,15 +713,18 @@ theorem getValidator_setValidator_of_ne {state after : BeaconState preset fork}
   obtain ⟨inside, rfl⟩ := setValidator_ok set
   exact getValidator_putValidator_of_ne inside distinct validator
 
-/-- A validator that starts to exit may withdraw a fixed delay after its exit epoch.
-
-The sum does not wrap, since an exit whose sum reaches `2^64` fails. -/
+/-- A validator that starts to exit may withdraw a fixed delay after its exit epoch. -/
 theorem initiateValidatorExit_withdrawableEpoch {config : Config}
     {state after : BeaconState preset fork} {index : ValidatorIndex} {validator : Validator}
+    -- The registry holds `validator` at the index.
     (found : getValidator state index = .ok validator)
+    -- The validator has not started to exit.
     (notExiting : validator.exitEpoch = FAR_FUTURE_EPOCH)
+    -- The exit of the validator takes `state` to `after`.
     (computed : initiateValidatorExit config state index = .ok after) :
+    -- The registry of `after` holds a validator `exited` at the index.
     ∃ exited, getValidator after index = .ok exited ∧
+      -- Its withdrawable epoch is its exit epoch plus the delay, with no wrap at `2^64`.
       exited.withdrawableEpoch.toNat =
         exited.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
   obtain ⟨read, readOk, ⟨started, _⟩ | ⟨_, queued, exitEpoch, withdrawableEpoch, queue, summed,
@@ -677,7 +736,7 @@ theorem initiateValidatorExit_withdrawableEpoch {config : Config}
     cases readOk
     have sum := (addChecked_ok_iff.mp summed).2
     refine ⟨{ validator with exitEpoch, withdrawableEpoch }, ?_, sum⟩
-    rw [← getValidator_of_validators_eq (exitQueue_validators queue).1] at found
+    rw [← getValidator_of_validators_eq (exitEpochAndUpdateChurnAtFork_validators queue).1] at found
     exact getValidator_setValidator_self set
 
 /-- Raising a balance changes only the balances. -/
@@ -740,6 +799,123 @@ theorem balance_decreaseBalance {state after : BeaconState preset fork}
       by simp [toNat_saturatingSub]⟩
   · exact ⟨balance, by simp [BeaconState.putBalance, same, found], by simp [same]⟩
 
+/-- A successful raise of a balance, then a lowering by the same amount, restores the state. -/
+theorem decreaseBalance_of_increaseBalance {state after : BeaconState preset fork}
+    {index : ValidatorIndex} {delta : Gwei}
+    (increased : increaseBalance state index delta = .ok after) :
+    decreaseBalance after index delta = .ok state := by
+  obtain ⟨inside, fits, rfl⟩ := increaseBalance_eq_ok_iff.mp increased
+  refine decreaseBalance_eq_ok_iff.mpr ⟨by simpa [BeaconState.putBalance] using inside, ?_⟩
+  have restored : saturatingSub (state.balances.data[index.toNat] + delta) delta =
+      state.balances.data[index.toNat] :=
+    UInt64.toNat_inj.mp (by rw [toNat_saturatingSub, toNat_add_of_lt fits]; omega)
+  simp [BeaconState.putBalance, restored]
+
+/-- After a lowering of a balance, a raise by the same amount always succeeds.
+
+The balance becomes the larger of the original balance and the amount. -/
+theorem increaseBalance_of_decreaseBalance {state after : BeaconState preset fork}
+    {index : ValidatorIndex} {delta : Gwei}
+    (decreased : decreaseBalance state index delta = .ok after) :
+    ∃ inside : index.toNat < state.balances.data.size,
+      increaseBalance after index delta =
+        .ok (state.putBalance index.toNat inside (max state.balances.data[index.toNat] delta)) := by
+  obtain ⟨inside, rfl⟩ := decreaseBalance_eq_ok_iff.mp decreased
+  have := state.balances.data[index.toNat].toNat_lt_size
+  have := delta.toNat_lt_size
+  have sum :
+      (saturatingSub state.balances.data[index.toNat] delta).toNat + delta.toNat < 2 ^ 64 := by
+    rw [toNat_saturatingSub]
+    simp only [UInt64.size] at *
+    omega
+  refine ⟨inside, increaseBalance_eq_ok_iff.mpr ⟨by simpa [BeaconState.putBalance] using inside,
+    by simpa [BeaconState.putBalance] using sum, ?_⟩⟩
+  have value : saturatingSub state.balances.data[index.toNat] delta + delta =
+      max state.balances.data[index.toNat] delta := by
+    apply UInt64.toNat_inj.mp
+    rw [toNat_add_of_lt sum, toNat_saturatingSub, UInt64.max_def]
+    split <;> rename_i order <;> rw [UInt64.le_iff_toNat_le] at order <;> omega
+  simp [BeaconState.putBalance, value]
+
+/-- A raise by the same amount undoes a lowering exactly when the amount is at most the balance. -/
+theorem increaseBalance_eq_ok_self_iff_of_decreaseBalance {state after : BeaconState preset fork}
+    {index : ValidatorIndex} {delta : Gwei}
+    (decreased : decreaseBalance state index delta = .ok after)
+    (inside : index.toNat < state.balances.data.size) :
+    increaseBalance after index delta = .ok state ↔ delta ≤ state.balances.data[index.toNat] := by
+  obtain ⟨_, restored⟩ := increaseBalance_of_decreaseBalance decreased
+  rw [restored, Except.ok.injEq]
+  have value : max state.balances.data[index.toNat] delta = state.balances.data[index.toNat] ↔
+      delta ≤ state.balances.data[index.toNat] := by
+    rw [UInt64.max_def]
+    split <;> rename_i order <;> rw [UInt64.le_iff_toNat_le] at order
+    · rw [← UInt64.toNat_inj, UInt64.le_iff_toNat_le]
+      omega
+    · rw [UInt64.le_iff_toNat_le]
+      simp only [true_iff]
+      omega
+  constructor
+  · intro same
+    have := congrArg (fun s : BeaconState preset fork => s.balances.data[index.toNat]?) same
+    simp [BeaconState.putBalance, inside] at this
+    exact value.mp this
+  · intro le
+    simp [BeaconState.putBalance, value.mpr le]
+
+/-- Two successful raises also succeed in the other order, with the same state.
+
+The two indices may be equal. -/
+theorem increaseBalance_comm {state first second : BeaconState preset fork}
+    {index other : ValidatorIndex} {delta otherDelta : Gwei}
+    (firstOk : increaseBalance state index delta = .ok first)
+    (secondOk : increaseBalance first other otherDelta = .ok second) :
+    ∃ swapped, increaseBalance state other otherDelta = .ok swapped ∧
+      increaseBalance swapped index delta = .ok second := by
+  obtain ⟨inside, fits, rfl⟩ := increaseBalance_eq_ok_iff.mp firstOk
+  obtain ⟨otherInside, otherFits, rfl⟩ := increaseBalance_eq_ok_iff.mp secondOk
+  by_cases distinct : other.toNat ≠ index.toNat
+  · simp only [BeaconState.putBalance, Array.size_set, Array.getElem_set, Ne.symm distinct,
+      ite_false] at otherInside otherFits ⊢
+    refine ⟨_, increaseBalance_eq_ok_iff.mpr ⟨otherInside, otherFits, rfl⟩,
+      increaseBalance_eq_ok_iff.mpr ⟨by simpa [BeaconState.putBalance] using inside, ?_, ?_⟩⟩
+    · simpa [BeaconState.putBalance, Array.getElem_set, distinct, Ne.symm distinct] using fits
+    · simp [BeaconState.putBalance, Array.getElem_set, distinct, Array.set_comm _ _ distinct]
+  · obtain rfl : other = index := UInt64.toNat_inj.mp (Classical.not_not.mp distinct)
+    simp only [BeaconState.putBalance, Array.getElem_set_self, toNat_add_of_lt fits]
+      at otherFits ⊢
+    have swappedFits :
+        state.balances.data[other.toNat].toNat + otherDelta.toNat < 2 ^ 64 := by
+      omega
+    refine ⟨_, increaseBalance_eq_ok_iff.mpr ⟨inside, swappedFits, rfl⟩,
+      increaseBalance_eq_ok_iff.mpr ⟨by simpa [BeaconState.putBalance] using inside, ?_, ?_⟩⟩
+    · simp only [BeaconState.putBalance, Array.getElem_set_self, toNat_add_of_lt swappedFits]
+      omega
+    · simp [BeaconState.putBalance, UInt64.add_assoc, UInt64.add_comm delta]
+
+/-- Two lowerings of balances give the same state in either order.
+
+The two indices may be equal. -/
+theorem decreaseBalance_comm {state first second : BeaconState preset fork}
+    {index other : ValidatorIndex} {delta otherDelta : Gwei}
+    (firstOk : decreaseBalance state index delta = .ok first)
+    (secondOk : decreaseBalance first other otherDelta = .ok second) :
+    ∃ swapped, decreaseBalance state other otherDelta = .ok swapped ∧
+      decreaseBalance swapped index delta = .ok second := by
+  obtain ⟨inside, rfl⟩ := decreaseBalance_eq_ok_iff.mp firstOk
+  obtain ⟨otherInside, rfl⟩ := decreaseBalance_eq_ok_iff.mp secondOk
+  simp only [BeaconState.putBalance, Array.size_set] at otherInside
+  refine ⟨_, decreaseBalance_eq_ok_iff.mpr ⟨otherInside, rfl⟩,
+    decreaseBalance_eq_ok_iff.mpr ⟨by simpa [BeaconState.putBalance] using inside, ?_⟩⟩
+  by_cases distinct : other.toNat ≠ index.toNat
+  · simp [BeaconState.putBalance, Array.getElem_set, distinct, Ne.symm distinct,
+      Array.set_comm _ _ distinct]
+  · obtain rfl : other = index := UInt64.toNat_inj.mp (Classical.not_not.mp distinct)
+    have swapped : saturatingSub (saturatingSub state.balances.data[other.toNat] delta)
+          otherDelta =
+        saturatingSub (saturatingSub state.balances.data[other.toNat] otherDelta) delta :=
+      UInt64.toNat_inj.mp (by simp only [toNat_saturatingSub]; omega)
+    simp [BeaconState.putBalance, swapped]
+
 /-- Equal slashed flags at the position of an index give equal reads of the flag at that index. -/
 theorem slashedFlag_eq_of_slashed {state after : BeaconState preset fork} {index : ValidatorIndex}
     (same : slashedFlagAt after index.toNat = slashedFlagAt state index.toNat) :
@@ -773,7 +949,7 @@ theorem slashedFlagAt_initiateValidatorExit {config : Config}
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · rfl
-  have same := (exitQueue_validators queue).1
+  have same := (exitEpochAndUpdateChurnAtFork_validators queue).1
   rw [← getValidator_of_validators_eq same, getValidator_eq_getValidatorAt] at found
   rw [setValidator_eq_setValidatorAt] at set
   rw [slashedFlagAt_setValidatorAt found set rfl, slashedFlagAt, same]
@@ -788,10 +964,10 @@ theorem slashValidator_slashedFlag {config : Config} {state after : BeaconState 
         slashedFlagAt after position = slashedFlagAt state position := by
   obtain ⟨run, done⟩ := slashValidator_ok computed
   -- The writes after the whistleblower is paid keep the registry.
-  have cancelled : after.validators = run.last.validators := by
+  have cancelled : after.validators = run.whistleblowerPaid.validators := by
     rw [done, run.validators_result]
   -- The balance steps keep the registry in which the validator is marked slashed.
-  have same := cancelled.trans ((increaseBalance_validators run.lastOk).trans
+  have same := cancelled.trans ((increaseBalance_validators run.whistleblowerPaidOk).trans
     ((increaseBalance_validators run.raisedOk).trans (decreaseBalance_validators run.loweredOk)))
   replace same : after.validators = run.marked.validators := same
   refine ⟨?_, fun position distinct => ?_⟩
@@ -801,6 +977,23 @@ theorem slashValidator_slashedFlag {config : Config} {state after : BeaconState 
     rw [slashedFlagAt, same, marked, BeaconState.putValidator,
       Serialization.Ssz.RootedForkList.data_set, Array.getElem?_set_ne _ (Ne.symm distinct)]
     exact slashedFlagAt_initiateValidatorExit run.exitedOk position
+
+/-- Slashing a validator keeps the record of every other validator. -/
+theorem getValidator_slashValidator_of_ne {config : Config} {state after : BeaconState preset fork}
+    {index other : ValidatorIndex} {whistleblower : Option ValidatorIndex}
+    (computed : slashValidator config state index whistleblower = .ok after)
+    (distinct : other ≠ index) :
+    getValidator after other = getValidator state other := by
+  obtain ⟨run, done⟩ := slashValidator_ok computed
+  -- The balance steps and the last step keep the registry in which the validator is marked.
+  have same : after.validators = run.marked.validators := by
+    rw [done, run.validators_result, increaseBalance_validators run.whistleblowerPaidOk,
+      increaseBalance_validators run.raisedOk, decreaseBalance_validators run.loweredOk]
+  rw [getValidator_of_validators_eq same, getValidator_setValidator_of_ne run.markedOk distinct]
+  obtain ⟨_, _, ⟨_, exited⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok run.exitedOk
+  · rw [exited]
+  · rw [getValidator_setValidator_of_ne set distinct,
+      getValidator_of_validators_eq (exitEpochAndUpdateChurnAtFork_validators queue).1]
 
 /-! ## The builder payments of a slashing -/
 
@@ -823,11 +1016,12 @@ theorem decreaseBalance_payments {state after : BeaconState preset fork}
   rfl
 
 /-- The exit queue leaves the builder payments. -/
-theorem exitQueue_payments {config : Config} {state after : BeaconState preset fork}
+theorem exitEpochAndUpdateChurnAtFork_payments {config : Config}
+    {state after : BeaconState preset fork}
     {exitBalance : Gwei} {exitEpoch : Epoch}
-    (computed : exitQueue config state exitBalance = .ok (after, exitEpoch)) :
+    (computed : exitEpochAndUpdateChurnAtFork config state exitBalance = .ok (after, exitEpoch)) :
     after.builderPendingPayments = state.builderPendingPayments := by
-  unfold exitQueue at computed
+  unfold exitEpochAndUpdateChurnAtFork at computed
   split at computed
   · obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps computed
     rfl
@@ -841,7 +1035,7 @@ theorem initiateValidatorExit_payments {config : Config} {state after : BeaconSt
     after.builderPendingPayments = state.builderPendingPayments := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · rfl
-  · have kept := exitQueue_payments queue
+  · have kept := exitEpochAndUpdateChurnAtFork_payments queue
     obtain ⟨_, rfl⟩ := setValidator_ok set
     exact kept
 
@@ -860,7 +1054,7 @@ theorem slashValidator_payments {config : Config} {state after : BeaconState pre
   obtain ⟨run, done⟩ := slashValidator_ok computed
   rw [done, run.result_writes, run.writes_of_gloas gloas]
   simp only [cancelProposerPayments]
-  rw [increaseBalance_payments run.lastOk, increaseBalance_payments run.raisedOk,
+  rw [increaseBalance_payments run.whistleblowerPaidOk, increaseBalance_payments run.raisedOk,
     decreaseBalance_payments run.loweredOk]
   have kept := initiateValidatorExit_payments run.exitedOk
   obtain ⟨inside, marked⟩ := setValidator_ok run.markedOk
@@ -879,13 +1073,21 @@ theorem getBalance_setBalance_self {state after : BeaconState preset fork}
 
 /-- An append within the limit adds the element at the end. -/
 theorem appendWithinLimit_data {switch : Base.Fork} {α : Type} {limit : Nat}
-    {list after : ForkList switch fork α limit} {item : α}
+    {progressive : Option Nat} {list after : ForkList switch fork α limit progressive} {item : α}
     (computed : appendWithinLimit list item = .ok after) : after.data = list.data.push item := by
   unfold appendWithinLimit at computed
   split at computed
   · cases computed
     rfl
   · cases computed
+
+/-- An append to a list with room gives the list with the item at its end. -/
+theorem appendWithinLimit_of_fits {switch : Base.Fork} {α : Type} {limit : Nat}
+    {progressive : Option Nat} {list : ForkList switch fork α limit progressive}
+    (fits : withinBound (forkLimit switch fork limit progressive) (list.data.size + 1))
+    (item : α) :
+    appendWithinLimit list item = .ok ⟨list.data.push item, by simpa using fits⟩ :=
+  dite_eq_left_of_eq_true (eq_true fits)
 
 /-- A pending deposit added to the queue changes no other field of the state. -/
 theorem addPendingDeposit_eq {state after : BeaconState preset fork} {electra : .pectra ≤ fork}
@@ -1087,19 +1289,21 @@ theorem QueueExcessActiveBalanceRun.getElem?_balances_result {state : BeaconStat
     · simp [same, read]
     · simp [same]
 
-/-- The balance above the activation balance moves to the end of the pending deposits.
-
-The balance keeps at most the activation balance.
-
-The new balance and the amounts added to the queue add up to the old balance. -/
+/-- The balance above the activation balance moves to the end of the pending deposits. -/
 theorem queueExcessActiveBalance_balance {state after : BeaconState preset fork}
+    -- The fork is Electra or later.
     {electra : .pectra ≤ fork} {index : ValidatorIndex} {balance : Gwei}
+    -- The balance at the index is `balance`.
     (found : getBalance state index = .ok balance)
+    -- Queueing the excess balance of the index takes `state` to `after`.
     (computed : queueExcessActiveBalance state electra index = .ok after) :
+    -- The balance keeps at most the activation balance.
     getBalance after index = .ok (min balance preset.MIN_ACTIVATION_BALANCE) ∧
+      -- Some deposits `added` go to the end of the pending deposits.
       ∃ added : List PendingDeposit,
         (after.pendingDeposits electra).data.toList =
           (state.pendingDeposits electra).data.toList ++ added ∧
+        -- The amounts added and the new balance add up to the old balance.
         (added.map (·.amount.toNat)).sum + (min balance preset.MIN_ACTIVATION_BALANCE).toNat =
           balance.toNat := by
   obtain ⟨run, rfl⟩ := queueExcessActiveBalance_steps computed
@@ -1156,7 +1360,9 @@ structure SwitchToCompoundingValidatorRun (state : BeaconState preset fork)
   validatorOk : getValidator state index = .ok validator
   /-- The state with the new credentials, from which the excess balance is queued. -/
   switched : BeaconState preset fork
-  /-- Byte 0 of the credentials becomes the compounding prefix `0x02`, and the rest stays. -/
+  /-- Byte 0 of the credentials becomes the compounding prefix `0x02`, and the rest stays.
+
+  The Electra beacon chain specification gives this step, §Beacon state mutators. -/
   switchedOk : state.setValidator index
     { validator with
       withdrawalCredentials :=
@@ -1224,11 +1430,12 @@ From Altair it is one eighth of the reward.
 
 From Altair it fails exactly when eight times the reward reaches `2^64`.
 
-Before Altair it is the reward over the proposer reward quotient of the preset, and never fails. -/
+Before Altair it is the reward over the proposer reward quotient, and fails if that is zero. -/
 theorem proposerShare_eq_ok_iff {reward share : Gwei} :
     proposerShare preset fork reward = .ok share ↔
       if .altair ≤ fork then reward.toNat * 8 < 2 ^ 64 ∧ share.toNat = reward.toNat / 8
-      else share.toNat = reward.toNat / preset.PROPOSER_REWARD_QUOTIENT.toNat := by
+      else preset.PROPOSER_REWARD_QUOTIENT ≠ 0 ∧
+        share.toNat = reward.toNat / preset.PROPOSER_REWARD_QUOTIENT.toNat := by
   unfold proposerShare
   split
   · have weight : PROPOSER_WEIGHT.toNat = 8 := rfl
@@ -1246,17 +1453,35 @@ theorem proposerShare_eq_ok_iff {reward share : Gwei} :
       · rw [← UInt64.toNat_inj, UInt64.toNat_div, UInt64.toNat_mul, weight, Nat.mod_eq_of_lt fits,
           denominator, value]
         omega
-  · simp only [pure, Except.pure, Except.ok.injEq]
-    rw [eq_comm, ← UInt64.toNat_inj, UInt64.toNat_div]
+  · rw [liftArith, mapError_ok_iff, divChecked_ok_iff]
+
+/-- The proposer share divides by zero exactly when the proposer reward quotient is zero.
+
+That holds only before Altair, since from Altair the share does not read that quotient. -/
+theorem proposerShare_eq_divisionByZero_iff {reward : Gwei} :
+    proposerShare preset fork reward = .error (.arith .divisionByZero) ↔
+      fork < .altair ∧ preset.PROPOSER_REWARD_QUOTIENT = 0 := by
+  unfold proposerShare
+  split
+  · rename_i altair
+    refine ⟨fun failed => ?_, fun ⟨before, _⟩ => absurd altair (Nat.not_le_of_lt before)⟩
+    -- From Altair the denominator is a constant, so only the product can fail, by an overflow.
+    simp only [liftArith, bind_eq_error_iff, mapError_eq_error_iff, mulChecked_error_iff, pure,
+      Except.pure, reduceCtorEq, and_false, exists_false, or_false] at failed
+    obtain ⟨_, ⟨rfl, -⟩, other⟩ := failed
+    cases other
+  · rename_i before
+    simp only [liftArith, mapError_eq_error_iff, divChecked_error_iff, AccessorError.arith.injEq]
+    exact ⟨fun ⟨_, ⟨_, zero⟩, _⟩ => ⟨Nat.lt_of_not_le before, zero⟩,
+      fun ⟨_, zero⟩ => ⟨_, ⟨rfl, zero⟩, rfl⟩⟩
 
 /-- The share of a whistleblower reward that goes to the proposer is at most the reward. -/
 theorem proposerShare_le {reward share : Gwei}
     (computed : proposerShare preset fork reward = .ok share) : share.toNat ≤ reward.toNat := by
   have value := proposerShare_eq_ok_iff.mp computed
   split at value
-  · rw [value.2]
-    exact Nat.div_le_self _ _
-  · rw [value]
+  all_goals
+    rw [value.2]
     exact Nat.div_le_self _ _
 
 /-- Starting an exit keeps the balances. -/
@@ -1266,7 +1491,7 @@ theorem balances_initiateValidatorExit {config : Config} {state after : BeaconSt
     after.balances = state.balances := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · rfl
-  · obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  · obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
     obtain ⟨_, rfl⟩ := setValidator_ok set
     rfl
 
@@ -1276,19 +1501,24 @@ theorem slashings_initiateValidatorExit {config : Config} {state after : BeaconS
     after.slashings = state.slashings := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · rfl
-  · obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  · obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
     obtain ⟨_, rfl⟩ := setValidator_ok set
     rfl
 
-/-- Starting an exit keeps the balances, the slot and the proposer lookahead.
-
-It keeps the effective balance of the validator that exits. -/
+/-- Starting an exit keeps the balances, the slot and the proposer lookahead. -/
 theorem effectiveBalance_initiateValidatorExit {config : Config}
     {state after : BeaconState preset fork} {index : ValidatorIndex} {validator : Validator}
+    -- The registry holds `validator` at the index.
     (found : getValidator state index = .ok validator)
+    -- The exit of the validator takes `state` to `after`.
     (computed : initiateValidatorExit config state index = .ok after) :
-    after.balances = state.balances ∧ after.slot = state.slot ∧
+    -- The balances stay.
+    after.balances = state.balances ∧
+      -- The slot stays.
+      after.slot = state.slot ∧
+      -- The proposer lookahead stays.
       after.proposerLookahead = state.proposerLookahead ∧
+      -- The validator that exits keeps its effective balance.
       ∃ exited, getValidator after index = .ok exited ∧
         exited.effectiveBalance = validator.effectiveBalance := by
   obtain ⟨read, readOk, ⟨_, rfl⟩ | ⟨_, queued, exitEpoch, withdrawableEpoch, queue, _, set⟩⟩ :=
@@ -1297,34 +1527,104 @@ theorem effectiveBalance_initiateValidatorExit {config : Config}
   · rw [found] at readOk
     cases readOk
     have self := getValidator_setValidator_self set
-    obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+    obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
     obtain ⟨_, rfl⟩ := setValidator_ok set
     exact ⟨rfl, rfl, rfl, _, self, rfl⟩
 
-/-- The balances after a slashing, with a whistleblower that is by default the proposer.
+/-- The share that the proposer of a slashing earns, of the reward for the slashed validator.
 
-From Fulu the index that gains the proposer's share is the proposer of the slot.
+That reward is the effective balance, read in the state before the slashing, over its quotient. -/
+theorem SlashValidatorRun.proposerShare_ok {config : Config} {state : BeaconState preset fork}
+    {slashedIndex : ValidatorIndex} {whistleblowerIndex : Option ValidatorIndex}
+    {validator : Validator} (run : SlashValidatorRun config state slashedIndex whistleblowerIndex)
+    (found : getValidator state slashedIndex = .ok validator) :
+    proposerShare preset fork
+      (validator.effectiveBalance / (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT) =
+        .ok run.reward := by
+  -- The exit keeps the effective balance of the validator.
+  obtain ⟨-, -, -, exitedValidator, exitedFound, effective⟩ :=
+    effectiveBalance_initiateValidatorExit found run.exitedOk
+  rw [run.validatorOk, Except.ok.injEq] at exitedFound
+  subst exitedFound
+  exact effective ▸ run.rewardOk
 
-That proposer is read in the state before the slashing.
+/-- The balances after a slashing, read from the values of its run. -/
+theorem SlashValidatorRun.balance_result {config : Config} {state : BeaconState preset fork}
+    {slashedIndex : ValidatorIndex} {whistleblowerIndex : Option ValidatorIndex}
+    {validator : Validator} {j : Nat} {balance : Gwei}
+    (run : SlashValidatorRun config state slashedIndex whistleblowerIndex)
+    -- The slashed validator is `validator`, read in the state before the slashing.
+    (found : getValidator state slashedIndex = .ok validator)
+    -- The balance at position `j` before the slashing is `balance`.
+    (held : state.balances.data[j]? = some balance) :
+    -- The balance at position `j` after the run is some `paid`.
+    ∃ paid, run.result.balances.data[j]? = some paid ∧
+      -- The amount `paid` is the sum of the three terms below.
+      paid.toNat =
+        -- The slashed validator first loses a penalty, and its balance stops at zero.
+        (if slashedIndex.toNat = j then balance.toNat -
+          -- The penalty is its effective balance over the slashing penalty quotient.
+          (validator.effectiveBalance /
+            (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT).toNat
+        -- Every other balance stays.
+        else balance.toNat) +
+        -- The proposer of the run then gains its share of the reward.
+        (if run.proposer.toNat = j then run.reward.toNat else 0) +
+        -- The whistleblower gains the rest.
+        (if (whistleblowerIndex.getD run.proposer).toNat = j then
+          -- The reward is the effective balance of the slashed validator over its quotient.
+          (validator.effectiveBalance /
+            (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT).toNat - run.reward.toNat
+        else 0) := by
+  -- The exit keeps the balances and the effective balance of the validator.
+  obtain ⟨balances, -, -, exitedValidator, exitedFound, effective⟩ :=
+    effectiveBalance_initiateValidatorExit found run.exitedOk
+  rw [run.validatorOk, Except.ok.injEq] at exitedFound
+  subst exitedFound
+  have paidOk := run.whistleblowerPaidOk
+  have loweredOk := run.loweredOk
+  have bound := UInt64.le_iff_toNat_le.mpr (proposerShare_le run.rewardOk)
+  rw [effective] at paidOk loweredOk bound
+  obtain ⟨_, markedEq⟩ := setValidator_ok run.markedOk
+  have start : ({ run.marked with slashings := run.slashings } :
+      BeaconState preset fork).balances.data[j]? = some balance := by
+    show run.marked.balances.data[j]? = _
+    rw [markedEq]
+    show run.exited.balances.data[j]? = _
+    rw [balances]
+    exact held
+  obtain ⟨penalized, penalizedAt, penalizedValue⟩ := balance_decreaseBalance loweredOk start
+  obtain ⟨rewarded, rewardedAt, rewardedValue⟩ := balance_increaseBalance run.raisedOk penalizedAt
+  obtain ⟨paid, paidAt, paidValue⟩ := balance_increaseBalance paidOk rewardedAt
+  -- The writes after the whistleblower is paid keep the balances.
+  refine ⟨paid, by rw [run.balances_result]; exact paidAt, ?_⟩
+  rw [paidValue, rewardedValue, penalizedValue, UInt64.toNat_sub_of_le _ _ bound]
 
-Before Fulu this theorem does not say which index it is. -/
+/-- The balances after a slashing, with a whistleblower that is by default the proposer. -/
 theorem balance_slashValidator {config : Config} {state after : BeaconState preset fork}
     {slashedIndex : ValidatorIndex} {whistleblowerIndex : Option ValidatorIndex}
+    -- The slashed validator is `validator`, read in the state before the slashing.
     {validator : Validator} (found : getValidator state slashedIndex = .ok validator)
+    -- Slashing that validator, with the given whistleblower, takes `state` to `after`.
     (computed : slashValidator config state slashedIndex whistleblowerIndex = .ok after) :
+    -- An index `proposer` gains a share `share`; before Fulu, nothing here says which index.
     ∃ proposer share,
+      -- From Fulu, `proposer` is the proposer of the slot, read in the state before the slashing.
       (.fusaka ≤ fork → getBeaconProposerIndex state = .ok proposer) ∧
-      -- The reward is the validator's effective balance over the whistleblower reward quotient.
+      -- The proposer's share of the reward is `share`.
       proposerShare preset fork
+        -- The reward is the validator's effective balance over the whistleblower reward quotient.
         (validator.effectiveBalance / (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT) =
           .ok share ∧
+      -- The rest holds at each position `j` that has a balance `balance` before the slashing.
       ∀ j balance, state.balances.data[j]? = some balance →
+        -- The balance at position `j` after the slashing is some `paid`.
         ∃ paid, after.balances.data[j]? = some paid ∧
+          -- The amount `paid` is the sum of the three terms below.
           paid.toNat =
-            -- The validator first loses its effective balance over the slashing penalty quotient.
-            --
-            -- Its balance stops at zero.
+            -- The slashed validator first loses a penalty, and its balance stops at zero.
             (if slashedIndex.toNat = j then balance.toNat -
+              -- The penalty is its effective balance over the slashing penalty quotient.
               (validator.effectiveBalance /
                 (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT).toNat
             -- Every other balance stays.
@@ -1336,38 +1636,15 @@ theorem balance_slashValidator {config : Config} {state after : BeaconState pres
               (validator.effectiveBalance /
                 (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT).toNat - share.toNat
             else 0) := by
-  obtain ⟨run, done⟩ := slashValidator_ok computed
-  obtain ⟨balances, slot, lookahead, exitedValidator, exitedFound, effective⟩ :=
-    effectiveBalance_initiateValidatorExit found run.exitedOk
-  rw [run.validatorOk, Except.ok.injEq] at exitedFound
-  subst exitedFound
-  have shareOk := run.rewardOk
-  have lastOk := run.lastOk
-  have loweredOk := run.loweredOk
-  rw [effective] at shareOk lastOk loweredOk
-  have bound := UInt64.le_iff_toNat_le.mpr (proposerShare_le shareOk)
-  -- The writes after the whistleblower is paid keep the balances.
-  have kept : after.balances = run.last.balances := by
-    rw [done, run.balances_result]
+  obtain ⟨run, rfl⟩ := slashValidator_ok computed
+  obtain ⟨-, slot, lookahead, -⟩ := effectiveBalance_initiateValidatorExit found run.exitedOk
   obtain ⟨_, markedEq⟩ := setValidator_ok run.markedOk
-  refine ⟨run.proposer, run.reward, fun fulu => ?_, shareOk, fun j balance held => ?_⟩
-  · obtain ⟨_, set⟩ := decreaseBalance_ok loweredOk
-    obtain ⟨_, lowered⟩ := setBalance_ok set
-    rw [← run.proposerOk, lowered]
-    simp only [getBeaconProposerIndex, fulu, ↓reduceDIte]
-    simp only [BeaconState.putBalance, markedEq, BeaconState.putValidator, slot, lookahead]
-  · have start : ({ run.marked with slashings := run.slashings } :
-        BeaconState preset fork).balances.data[j]? = some balance := by
-      show run.marked.balances.data[j]? = _
-      rw [markedEq]
-      show run.exited.balances.data[j]? = _
-      rw [balances]
-      exact held
-    obtain ⟨penalized, penalizedAt, penalizedValue⟩ := balance_decreaseBalance loweredOk start
-    obtain ⟨rewarded, rewardedAt, rewardedValue⟩ :=
-      balance_increaseBalance run.raisedOk penalizedAt
-    obtain ⟨paid, paidAt, paidValue⟩ := balance_increaseBalance lastOk rewardedAt
-    refine ⟨paid, by rw [kept]; exact paidAt, ?_⟩
-    rw [paidValue, rewardedValue, penalizedValue, UInt64.toNat_sub_of_le _ _ bound]
+  refine ⟨run.proposer, run.reward, fun fulu => ?_, run.proposerShare_ok found,
+    fun _ _ held => run.balance_result found held⟩
+  obtain ⟨_, set⟩ := decreaseBalance_ok run.loweredOk
+  obtain ⟨_, lowered⟩ := setBalance_ok set
+  rw [← run.proposerOk, lowered]
+  simp only [getBeaconProposerIndex, fulu, ↓reduceDIte]
+  simp only [BeaconState.putBalance, markedEq, BeaconState.putValidator, slot, lookahead]
 
 end EthLib.Consensus

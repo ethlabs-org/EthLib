@@ -173,7 +173,7 @@ private theorem card_le_of_charged {x y : ForkedBeaconState preset} (tail : Run 
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap)
@@ -325,7 +325,7 @@ theorem Run.candidates_decay {x y : ForkedBeaconState preset} (tail : Run config
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
@@ -384,7 +384,7 @@ theorem Run.candidates_decay_elapsed {x y : ForkedBeaconState preset}
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
@@ -465,7 +465,7 @@ theorem Run.openCandidates_decay {x y : ForkedBeaconState preset} (tail : Run co
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
@@ -564,7 +564,7 @@ theorem Run.candidatesFill_of_decay {x y : ForkedBeaconState preset}
     (fits : y.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
@@ -604,7 +604,7 @@ theorem Run.coreEntrant_of_decay {x y : ForkedBeaconState preset}
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap)

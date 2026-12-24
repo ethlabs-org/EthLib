@@ -8,7 +8,9 @@ import EthLib.Base.Proofs.Nat
 
 The chain leaks when the finalized epoch is over four epochs behind the previous one, on mainnet.
 
-Then the update of the inactivity scores runs, and then the rewards and penalties.
+The Phase 0 beacon chain specification sets that delay of four, §Presets, Time parameters.
+
+In such an epoch the update of the inactivity scores runs, and then the rewards and penalties.
 
 These proofs state what the two steps do to each validator in such an epoch.
 
@@ -22,11 +24,19 @@ A validator pays the weight of each of the source and target flags that it did n
 
 That weight is a share of its base reward, 14/64 for the source and 26/64 for the target.
 
+The Altair beacon chain specification sets these weights, §Constants, Incentivization weights.
+
 A validator that did not set the target flag also pays an inactivity penalty.
 
 That penalty is its effective balance times its new score, over the score bias times a quotient.
 
+The Altair beacon chain specification sets the bias 4 on mainnet, §Configs, Inactivity penalties.
+
 The quotient is `3 * 2^24` at Altair and `2^24` from Bellatrix, on mainnet.
+
+The Altair beacon chain specification sets `3 * 2^24`, §Presets, Rewards and penalties.
+
+The Bellatrix beacon chain specification sets `2^24` in the same section.
 
 So the divisor is `3 * 2^26` at Altair and `2^26` from Bellatrix.
 
@@ -68,12 +78,17 @@ variable {preset : Preset} {fork : Base.Fork} {state scored after : BeaconState 
 
 From Bellatrix it is `2^26`.
 
-The divisor is the score bias times the penalty quotient of the fork. -/
+The divisor is the score bias times the penalty quotient of the fork.
+
+The Altair beacon chain specification sets `3 * 2^24`, §Presets, Rewards and penalties.
+
+The Bellatrix beacon chain specification sets `2^24` in the same section.
+
+The Altair beacon chain specification sets the bias 4 on mainnet, §Configs, Inactivity penalties. -/
 theorem scoreBias_mul_inactivityPenaltyQuotient_mainnet (altair : .altair ≤ fork) :
     Config.mainnet.INACTIVITY_SCORE_BIAS.toNat *
         (parameters Preset.mainnet fork).INACTIVITY_PENALTY_QUOTIENT.toNat =
       if .bellatrix ≤ fork then 2 ^ 26 else 3 * 2 ^ 26 := by
-  have notPhase0 : ¬ fork < .altair := Nat.not_lt_of_le altair
   -- The quotient is `3 * 2^24` at Altair and `2^24` from Bellatrix, on mainnet.
   --
   -- The score bias is 4 on mainnet.
@@ -250,10 +265,11 @@ private theorem scaleOrbit_one {values out : Array Gwei} {index : ValidatorIndex
 /-- `scaleOrbitDeltas` applies `orbitScaleAt` to the rewards and to the penalties.
 
 So it applies `y ↦ y * C / K` once for each occurrence of an unslashed position in the orbit. -/
-theorem scaleOrbitDeltas_getD {pq : .pq ≤ fork} {deltas scaled : Array Gwei × Array Gwei}
+theorem scaleOrbitDeltas_getD {pq : .pq ≤ fork} {deltas scaled : RewardsAndPenalties}
     (ok : scaleOrbitDeltas state pq deltas = .ok scaled) (j : Nat) :
-    (scaled.1.getD j 0).toNat = orbitScaleAt state j (deltas.1.getD j 0).toNat ∧
-      (scaled.2.getD j 0).toNat = orbitScaleAt state j (deltas.2.getD j 0).toNat := by
+    (scaled.rewards.getD j 0).toNat = orbitScaleAt state j (deltas.rewards.getD j 0).toNat ∧
+      (scaled.penalties.getD j 0).toNat =
+        orbitScaleAt state j (deltas.penalties.getD j 0).toNat := by
   unfold scaleOrbitDeltas at ok
   obtain ⟨set, read, folded⟩ := bind_ok_iff.mp ok
   clear ok
@@ -313,11 +329,12 @@ It also holds when the candidate count equals the orbit size.
 Each step `y * C / K` then returns `y`. -/
 theorem scaleOrbitDeltas_le_of_cap {pq : .pq ≤ fork} {set : AttestingSet preset}
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
-    {raw scaled : Array Gwei × Array Gwei} (ok : scaleOrbitDeltas state pq raw = .ok scaled)
-    (j limit : Nat) (r : (raw.1.getD j 0).toNat ≤ limit) (p : (raw.2.getD j 0).toNat ≤ limit)
+    {raw scaled : RewardsAndPenalties} (ok : scaleOrbitDeltas state pq raw = .ok scaled)
+    (j limit : Nat) (r : (raw.rewards.getD j 0).toNat ≤ limit)
+    (p : (raw.penalties.getD j 0).toNat ≤ limit)
     (cap : (2^64-1) / set.orbit.data.size ≤ limit ∨
       set.orbitCandidateCount.toNat = set.orbit.data.size) :
-    (scaled.1.getD j 0).toNat ≤ limit ∧ (scaled.2.getD j 0).toNat ≤ limit := by
+    (scaled.rewards.getD j 0).toNat ≤ limit ∧ (scaled.penalties.getD j 0).toNat ≤ limit := by
   unfold scaleOrbitDeltas at ok
   simp only [read, liftAccessor, Except.mapError, ok_bind] at ok
   rw [← Array.foldlM_toList] at ok
@@ -357,89 +374,80 @@ The divisor is the orbit size.
 Repeated positions do not weaken the bound. -/
 theorem scaleOrbitDeltas_le {pq : .pq ≤ fork} {set : AttestingSet preset}
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
-    {raw scaled : Array Gwei × Array Gwei} (ok : scaleOrbitDeltas state pq raw = .ok scaled)
-    (j limit : Nat) (r : (raw.1.getD j 0).toNat ≤ limit) (p : (raw.2.getD j 0).toNat ≤ limit)
+    {raw scaled : RewardsAndPenalties} (ok : scaleOrbitDeltas state pq raw = .ok scaled)
+    (j limit : Nat) (r : (raw.rewards.getD j 0).toNat ≤ limit)
+    (p : (raw.penalties.getD j 0).toNat ≤ limit)
     (cap : (2^64-1) / set.orbit.data.size ≤ limit) :
-    (scaled.1.getD j 0).toNat ≤ limit ∧ (scaled.2.getD j 0).toNat ≤ limit :=
+    (scaled.rewards.getD j 0).toNat ≤ limit ∧ (scaled.penalties.getD j 0).toNat ≤ limit :=
   scaleOrbitDeltas_le_of_cap read ok j limit r p (Or.inl cap)
 
-/-- One epoch of a leak from Altair: the update of the scores, then the rewards and penalties.
-
-This holds when both steps succeed, for a registry within its limit.
-
-The leak test is that of the state before the score update, after justification and finalization.
-
-- A validator that is not eligible keeps its balance and its score.
-- An eligible validator that set the target flag loses one point of score, stopping at zero.
-- Any other eligible validator gains the score bias.
-
-No eligible validator earns a reward.
-
-It pays the weight of the source flag in its base reward if it did not set that flag.
-
-It pays the weight of the target flag in its base reward if it did not set that flag.
-
-From PQ the orbit of the previous epoch scales those two weights (`orbitScaleAt`).
-
-In that case it also pays its effective balance times its new score.
-
-That product is divided by the score bias times the penalty quotient of the fork.
-
-Each quotient rounds down, and the balance stops at zero.
-
-The flags are those of the previous epoch, set by an unslashed active validator. -/
-theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair ≤ fork)
-    -- On mainnet the chain leaks when the finalized epoch is over four behind the previous epoch.
-    (within : state.RegistryWithinLimit) (leak : isInInactivityLeak state = .ok true)
+/-- One epoch of a leak from Altair: the update of the scores, then the rewards and penalties. -/
+theorem processRewardsAndPenalties_of_leak {config : Config}
+    -- The fork is Altair or later.
+    (altair : .altair ≤ fork)
+    -- The registry is within its limit.
+    (within : state.RegistryWithinLimit)
+    -- `state` leaks: on mainnet its finalized epoch is over four behind its previous epoch.
+    --
+    -- The four: Phase 0 beacon chain specification, §Presets, Time parameters.
+    (leak : isInInactivityLeak state = .ok true)
+    -- The score update succeeds on `state`, taken after justification and finalization.
     (updated : processInactivityUpdates config state altair = .ok scored)
+    -- The rewards and penalties then succeed on the scored state.
     (computed : processRewardsAndPenalties config scored = .ok after) :
-    -- From PQ the base reward reads the active and reserve balances together.
+    -- The base reward total of `state` is `total`: from PQ active and reserve balances together.
     ∃ total source target, getBaseRewardTotal config state = .ok total ∧
+      -- `source` holds the unslashed active validators of the previous epoch with the source flag.
       getUnslashedParticipatingIndices state altair TIMELY_SOURCE_FLAG_INDEX
         (getPreviousEpoch state) = .ok source ∧
+      -- `target` holds the unslashed active validators of the previous epoch with the target flag.
       getUnslashedParticipatingIndices state altair TIMELY_TARGET_FLAG_INDEX
         (getPreviousEpoch state) = .ok target ∧
+      -- Each validator `j` of the registry has an eligibility `eligible`.
       ∀ j (inside : j < state.validators.data.size), ∃ eligible,
+        -- `eligible` says whether validator `j` earns rewards and penalties for the previous epoch.
         eligibleAtPosition state state.validators.data[j] j = eligible ∧
         -- A validator that is not eligible keeps its balance and its score.
         (eligible = false → after.balances.data[j]? = state.balances.data[j]? ∧
           (after.inactivityScores altair).data[j]? = (state.inactivityScores altair).data[j]?) ∧
+        -- An eligible validator has a base reward, balances and scores before and after.
         (eligible = true → ∃ base balance balance' score score',
+          -- Its base reward for `total` is `base`.
           getBaseReward state total j.toUInt64 = .ok base ∧
+          -- Its balance is `balance` before and `balance'` after.
           state.balances.data[j]? = some balance ∧ after.balances.data[j]? = some balance' ∧
+          -- Its score is `score` before.
           (state.inactivityScores altair).data[j]? = some score ∧
+          -- Its score is `score'` after.
           (after.inactivityScores altair).data[j]? = some score' ∧
           -- An eligible validator that set the target flag loses one point of score, stopping at 0.
-          --
-          -- Any other eligible validator gains the score bias, 4 on mainnet.
           score'.toNat = (if j.toUInt64 ∈ target then score.toNat - 1
+            -- Any other eligible validator gains the score bias, 4 on mainnet.
+            --
+            -- The bias: Altair beacon chain specification, §Configs, Inactivity penalties.
             else score.toNat + config.INACTIVITY_SCORE_BIAS.toNat) ∧
-          -- No eligible validator earns a reward.
-          --
-          -- The weights are 14/64 of the base reward for the source, and 26/64 for the target.
-          --
-          -- It pays the weight of the source flag in its base reward if it did not set that flag.
-          --
-          -- It pays the weight of the target flag in its base reward if it did not set that flag.
-          --
-          -- In that case it also pays its effective balance times its new score.
-          --
-          -- That product is divided by the score bias times the penalty quotient of the fork.
-          --
-          -- Each quotient rounds down, and the balance stops at zero.
+          -- No eligible validator earns a reward, and its balance stops at zero.
           --
           -- From PQ the orbit of the previous epoch scales the two flag weights (`orbitScaleAt`).
           --
           -- From PQ it does not scale the inactivity penalty.
           balance'.toNat = balance.toNat -
+            -- A validator outside `source` pays the source weight of its base reward.
             (orbitScaleAt state j (if j.toUInt64 ∈ source then 0
+                -- The source weight of the fork is over 64, and the quotient rounds down.
+                --
+                -- Weights: Altair beacon chain specification, §Constants, Incentivization weights.
                 else base.toNat * (participationFlagWeight fork ⟨0, by decide⟩).toNat /
                   WEIGHT_DENOMINATOR.toNat) +
+              -- A validator outside `target` pays the target weight of its base reward.
               (orbitScaleAt state j (if j.toUInt64 ∈ target then 0
+                  -- The target weight of the fork is over 64, and the quotient rounds down.
                   else base.toNat * (participationFlagWeight fork ⟨1, by decide⟩).toNat /
                     WEIGHT_DENOMINATOR.toNat) +
+                -- Such a validator also pays its effective balance times its new score.
                 (if j.toUInt64 ∈ target then 0
                   else state.validators.data[j].effectiveBalance.toNat * score'.toNat /
+                    -- The product is over the score bias times the penalty quotient, rounded down.
                     (config.INACTIVITY_SCORE_BIAS.toNat *
                       (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat))))) := by
   -- Each step of the rule changes one field: the scores, then the balances.
@@ -459,13 +467,13 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
     targetOk, _, ⟨⟨headRewards, headPenalties⟩, headOk, _, rfl, rfl⟩, rfl⟩, rfl⟩ := flagged
   -- From PQ each flag's deltas are scaled for the orbit, once per occurrence; before, they stay.
   obtain ⟨sourceScaled, targetScaled, headScaled, rfl, sourceAt, targetAt, headAt⟩ :
-      ∃ a b c : Array Gwei × Array Gwei, flagDeltas = [a, b, c] ∧
-        (∀ j, (a.1.getD j 0).toNat = orbitScaleAt state j (sourceRewards.getD j 0).toNat ∧
-          (a.2.getD j 0).toNat = orbitScaleAt state j (sourcePenalties.getD j 0).toNat) ∧
-        (∀ j, (b.1.getD j 0).toNat = orbitScaleAt state j (targetRewards.getD j 0).toNat ∧
-          (b.2.getD j 0).toNat = orbitScaleAt state j (targetPenalties.getD j 0).toNat) ∧
-        (∀ j, (c.1.getD j 0).toNat = orbitScaleAt state j (headRewards.getD j 0).toNat ∧
-          (c.2.getD j 0).toNat = orbitScaleAt state j (headPenalties.getD j 0).toNat) := by
+      ∃ a b c : RewardsAndPenalties, flagDeltas = [a, b, c] ∧
+        (∀ j, (a.rewards.getD j 0).toNat = orbitScaleAt state j (sourceRewards.getD j 0).toNat ∧
+          (a.penalties.getD j 0).toNat = orbitScaleAt state j (sourcePenalties.getD j 0).toNat) ∧
+        (∀ j, (b.rewards.getD j 0).toNat = orbitScaleAt state j (targetRewards.getD j 0).toNat ∧
+          (b.penalties.getD j 0).toNat = orbitScaleAt state j (targetPenalties.getD j 0).toNat) ∧
+        (∀ j, (c.rewards.getD j 0).toNat = orbitScaleAt state j (headRewards.getD j 0).toNat ∧
+          (c.penalties.getD j 0).toNat = orbitScaleAt state j (headPenalties.getD j 0).toNat) := by
     by_cases pq : .pq ≤ fork
     · have mapped := scaledOk pq
       simp only [List.mapM_cons, List.mapM_nil, bind_ok_iff, pure, Except.pure,
@@ -593,6 +601,8 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
     -- A missed target also costs the inactivity penalty of the new score.
     --
     -- On mainnet its divisor is `3 * 2^26` at Altair and `2^26` from Bellatrix.
+    --
+    -- Quotients: Altair and Bellatrix beacon chain specifications, §Presets, Rewards and penalties.
     have inactivityDelta : (inactivityPenalties.getD j 0).toNat =
         if j.toUInt64 ∈ target then 0
         else state.validators.data[j].effectiveBalance.toNat * score'.toNat /
@@ -614,22 +624,32 @@ theorem processRewardsAndPenalties_of_leak {config : Config} (altair : .altair �
       headDelta.2, inactivityDelta, orbitScaleAt_zero]
     split <;> omega
 
-/-- In a leak epoch from Altair, a validator with the source and target flags keeps its balance.
-
-This holds when both steps succeed, for a registry within its limit.
-
-The flags are those of the previous epoch, set by an unslashed active validator. -/
-theorem processRewardsAndPenalties_of_leak_voter {config : Config} (altair : .altair ≤ fork)
-    (within : state.RegistryWithinLimit) (leak : isInInactivityLeak state = .ok true)
+/-- In a leak epoch from Altair, a validator with the source and target flags keeps its balance. -/
+theorem processRewardsAndPenalties_of_leak_voter {config : Config}
+    -- The fork is Altair or later.
+    (altair : .altair ≤ fork)
+    -- The registry is within its limit.
+    (within : state.RegistryWithinLimit)
+    -- The state is in an inactivity leak.
+    (leak : isInInactivityLeak state = .ok true)
+    -- The inactivity updates take `state` to `scored`.
     (updated : processInactivityUpdates config state altair = .ok scored)
+    -- The rewards and penalties take `scored` to `after`.
     (computed : processRewardsAndPenalties config scored = .ok after)
     {source target : List ValidatorIndex}
+    -- The unslashed active validators with the source flag of the previous epoch are `source`.
     (sourced : getUnslashedParticipatingIndices state altair TIMELY_SOURCE_FLAG_INDEX
       (getPreviousEpoch state) = .ok source)
+    -- The unslashed active validators with the target flag of the previous epoch are `target`.
     (targeted : getUnslashedParticipatingIndices state altair TIMELY_TARGET_FLAG_INDEX
       (getPreviousEpoch state) = .ok target)
-    {j : Nat} (inside : j < state.validators.data.size) (voted : j.toUInt64 ∈ source)
+    -- The position `j` is in the registry.
+    {j : Nat} (inside : j < state.validators.data.size)
+    -- The validator at `j` has the source flag.
+    (voted : j.toUInt64 ∈ source)
+    -- The validator at `j` has the target flag.
     (hit : j.toUInt64 ∈ target) :
+    -- The balance at `j` after both steps is the balance before them.
     after.balances.data[j]? = state.balances.data[j]? := by
   obtain ⟨total, source', target', _, sourceOk, targetOk, facts⟩ :=
     processRewardsAndPenalties_of_leak altair within leak updated computed

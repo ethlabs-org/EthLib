@@ -30,14 +30,29 @@ theorem gindex_prefix_depth (index turns spine : Nat) (positive : 0 < spine)
     Nat.pow_add]
   constructor <;> omega
 
-private theorem progressive_selection : ∀ chunk depth spine start count,
-    0 < spine → start + chunk < count →
+/-- A chunk below the leaf count is reached by a spine walk that turns off the spine. -/
+private theorem progressive_selection :
+    -- The statement holds for every chunk, level depth, spine index, first leaf and leaf count.
+    ∀ chunk depth spine start count,
+    -- The spine index is at least 1.
+    0 < spine →
+    -- Leaf `start + chunk` is less than the leaf count.
+    start + chunk < count →
+    -- There are some turns and a stop of the spine walk.
     ∃ turns stop,
+      -- At least one turn is taken.
       0 < turns ∧
+      -- Dropping those turns from the chunk index gives back `spine`.
       progressiveChunkGindex chunk depth spine >>> turns = spine ∧
+      -- The spine walk of the chunk index, from a level of `2 ^ depth` leaves, stops at `stop`.
       spineWalk count (progressiveChunkGindex chunk depth spine) turns start (2 ^ depth) = .ok stop ∧
-      stop.turnedLeft = true ∧ stop.capacity = 2 ^ stop.depth ∧
+      -- The walk turns off the spine.
+      stop.turnedLeft = true ∧
+      -- The level reached holds `2 ^ stop.depth` leaves.
+      stop.capacity = 2 ^ stop.depth ∧
+      -- The last turns of the chunk index pick leaf `start + chunk` in that level.
       stop.leavesFrom + gindexBelow (progressiveChunkGindex chunk depth spine) stop.depth = start + chunk ∧
+      -- The level reached starts before the leaf count.
       stop.leavesFrom < count := by
   -- Skip complete spine levels until the chunk lies in the current level's bounded tree.
   intro chunk
@@ -55,7 +70,7 @@ private theorem progressive_selection : ∀ chunk depth spine start count,
         simp [Nat.add_div width, Nat.div_eq_of_lt fits, Nat.mod_eq_of_lt fits, Nat.two_pow_pos]
         exact fits
       have ancestor : (spine * 2 * 2 ^ depth + chunk) >>> (depth + 1) = spine := by
-        rw [shiftRight_succ, Nat.shiftRight_eq_div_pow, parent]
+        rw [Nat.shiftRight_succ, Nat.shiftRight_eq_div_pow, parent]
         omega
       have turn : gindexBit (spine * 2 * 2 ^ depth + chunk) depth = false := by
         simp [gindexBit, Nat.testBit_eq_decide_div_mod_eq, parent]
@@ -74,7 +89,7 @@ private theorem progressive_selection : ∀ chunk depth spine start count,
       have turn : gindexBit (progressiveChunkGindex chunk depth spine) turns = true := by
         rw [gindexBit_parity, index, ancestor]; simp
       refine ⟨turns + 1, stop, by omega, ?_, ?_, left, capacity, ?_, reached⟩
-      · rw [index, shiftRight_succ, ancestor]
+      · rw [index, Nat.shiftRight_succ, ancestor]
         omega
       · rw [spineWalk]
         simp only [show ¬start ≥ count by omega, ite_false, turn, Bool.not_true, Bool.false_eq_true]

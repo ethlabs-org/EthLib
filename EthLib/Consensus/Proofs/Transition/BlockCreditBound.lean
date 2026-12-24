@@ -738,7 +738,7 @@ theorem Run.balance_le_band_creditBound {g e : ForkedBeaconState preset}
     (within : getCurrentEpoch s.state = getCurrentEpoch e.state)
     {i : Nat} {v w : Validator} {b : Gwei} (band : UpdateHysteresisAt e.state i)
     (atStart : e.state.validators.data[i]? = some v)
-    (below : v.effectiveBalance < withdrawalMaxEffectiveBalance preset e.fork v)
+    (below : v.effectiveBalance < maxEffectiveBalanceAtFork preset e.fork v)
     (found : s.state.validators.data[i]? = some w) (read : s.state.balances.data[i]? = some b) :
     w.effectiveBalance = v.effectiveBalance ∧
       b.toNat ≤ w.effectiveBalance.toNat + preset.upwardBand +
@@ -831,7 +831,7 @@ theorem Run.balance_le_band_creditBound_of_fit {g e : ForkedBeaconState preset}
     (within : getCurrentEpoch s.state = getCurrentEpoch e.state)
     {i : Nat} {v w : Validator} {b : Gwei} (band : UpdateHysteresisAt e.state i)
     (atStart : e.state.validators.data[i]? = some v)
-    (below : v.effectiveBalance < withdrawalMaxEffectiveBalance preset e.fork v)
+    (below : v.effectiveBalance < maxEffectiveBalanceAtFork preset e.fork v)
     (found : s.state.validators.data[i]? = some w) (read : s.state.balances.data[i]? = some b) :
     w.effectiveBalance = v.effectiveBalance ∧
       b.toNat ≤ w.effectiveBalance.toNat + preset.upwardBand +

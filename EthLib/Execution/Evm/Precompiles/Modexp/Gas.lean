@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Base.Fork
+public import EthLib.Base.Nat
 public import EthLib.Execution.Evm.Precompiles.Modexp.Constants
 
 /-!
@@ -10,9 +11,17 @@ The gas charged by MODEXP, which Byzantium adds.
 
 Three EIPs set the price, each from its fork:
 
-- EIP-198, from Byzantium: the complexity times the iterations, over 20.
-- EIP-2565, from Berlin: a new complexity, over 3, and at least 200.
-- EIP-7883, from Fusaka: a higher complexity, twice the iterations per exponent byte, at least 500.
+- [EIP-198][eip-198], from Byzantium: the complexity times the iterations, over `GQUADDIVISOR`, 20.
+- [EIP-2565][eip-2565], from Berlin: a new complexity, over 3, and at least 200.
+- [EIP-7883][eip-7883], from Fusaka: a higher complexity, twice the iterations, at least 500.
+
+EIP-198 sets 20 in its parameters and the formula in its specification.
+
+EIP-2565 and EIP-7883 set theirs in the pseudocode of their specification.
+
+[eip-198]: https://eips.ethereum.org/EIPS/eip-198#parameters
+[eip-2565]: https://eips.ethereum.org/EIPS/eip-2565#specification
+[eip-7883]: https://eips.ethereum.org/EIPS/eip-7883#specification
 -/
 
 @[expose] public section
@@ -25,7 +34,7 @@ open EthLib.Base (Fork)
 def complexity (fork : Fork) (baseLen modLen : Nat) : Nat :=
   let maxLength := max baseLen modLen
   -- The 8-byte words of the longer length, rounded up.
-  let words := (maxLength + WORD_BYTES - 1) / WORD_BYTES
+  let words := maxLength.ceilDiv WORD_BYTES
   if fork ≥ .fusaka then
     -- EIP-7883: a flat 16 up to 32 bytes, and twice the square of the words above.
     if maxLength > SMALL_LENGTH_BYTES then 2 * words ^ 2 else MIN_COMPLEXITY

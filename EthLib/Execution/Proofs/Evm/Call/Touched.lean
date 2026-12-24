@@ -33,7 +33,7 @@ theorem touchedAccounts_finishSelfdestruct (hfork : .paris ≤ fork) {beneficiar
     {refund : Nat} {evm after : Evm fork Meter}
     (h : finishSelfdestruct fork beneficiary refund evm = .ok after) :
     after.substate.touchedAccounts = evm.substate.touchedAccounts := by
-  obtain ⟨-, st, -, rfl⟩ := finishSelfdestruct_eq_ok h
+  obtain ⟨_, rfl⟩ := finishSelfdestruct_steps h
   dsimp only
   split
   · rename_i hc
@@ -69,18 +69,23 @@ theorem stepRules_touchedLe (hfork : .paris ≤ fork) :
 
 /-- From Paris, every call and creation that returns a frame touches no new account.
 
-Each account touched in that frame was touched in the substate the message started from.
-
 The proof is by strong induction on the gas of the message, for calls and creations together. -/
-theorem touchedAccounts_processMessage_induction [LawfulGasMeter Meter] (hfork : .paris ≤ fork)
+theorem touchedAccounts_processMessage_induction [LawfulGasMeter Meter]
+    -- The fork is Paris or later.
+    (hfork : .paris ≤ fork)
+    -- The gas of the message.
     (n : Nat) :
+    -- A call with gas `n` that returns a frame is considered.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
       (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
       ∀ ended, processMessage fork message state substate meter held = .ok ended →
+        -- Each account touched in that frame was touched in the substate it started from.
         TouchedSubset ended.val.substate.touchedAccounts substate.touchedAccounts) ∧
+    -- A creation with gas `n` that returns a frame is considered.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
       (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
       ∀ ended, processCreateMessage fork message state substate meter held = .ok ended →
+        -- Each account touched in that frame was touched in the substate it started from.
         TouchedSubset ended.val.substate.touchedAccounts substate.touchedAccounts) :=
   (stepRules_touchedLe hfork).processMessage
     (M := fun _ _ substate _ ended =>

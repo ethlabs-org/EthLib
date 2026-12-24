@@ -40,35 +40,56 @@ The specification raises an error on a division by zero and on a remainder by ze
 
 In Lean a division of 64-bit integers by zero returns zero, and a remainder returns the dividend.
 
-So with a zero divisor a step can succeed in Lean where the specification fails.
+Some of these divisions are checked and fail on zero, as the specification does.
+
+Others are not, so with a zero divisor a step can succeed in Lean where the specification fails.
+
+Either way, a proof that a step succeeds needs the divisor positive.
 
 The lengths of the circular buffers are not listed here.
 
 A read or a write fails on a zero length, so the proofs take them as separate hypotheses. -/
 structure Preset.DivisorsPositive (preset : Preset) : Prop where
-  -- The run computes epochs from slots, and effective balances in increments.
+  -- The run computes epochs from slots.
   slotsPerEpoch : preset.SLOTS_PER_EPOCH ≠ 0
+  -- It also counts balances in increments, as the slashings do at every fork.
+  --
+  -- Rounding a churn or a balance down to an increment takes a remainder by it.
   increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0
   -- The update of an effective balance divides the increment by the hysteresis quotient.
   hysteresis : preset.HYSTERESIS_QUOTIENT ≠ 0
-  -- The run also starts the periods of deposit votes, of history and of sync committees.
+  -- The reset of the deposit votes fails on a period of no epoch, as the specification does.
+  --
+  -- So a proof that the reset succeeds needs the period positive.
   votingPeriod : preset.EPOCHS_PER_ETH1_VOTING_PERIOD ≠ 0
+  -- The update of the history fails on a span of no epoch, as the specification does.
+  --
+  -- So a proof that the update succeeds needs the span positive.
   historicalPeriod : preset.SLOTS_PER_HISTORICAL_ROOT / preset.SLOTS_PER_EPOCH ≠ 0
+  -- The run also starts the periods of sync committees.
   syncPeriod : preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD ≠ 0
   -- The count of committees is the active validators of a slot over the target committee size.
   committeeSize : preset.TARGET_COMMITTEE_SIZE ≠ 0
-  -- The base rewards divide by the quotient of the proposer reward.
+  -- The proposer share of a base reward divides by the quotient of the proposer reward.
   proposerReward : preset.PROPOSER_REWARD_QUOTIENT ≠ 0
   -- The inactivity penalty divides by the quotient of its fork.
   --
-  -- From Altair that division is checked, so the specification and Lean agree there.
-  --
-  -- A checked division fails on zero in both, but a proof that a step succeeds needs it positive.
-  --
-  -- So a proof that the penalty succeeds still needs the quotient positive.
+  -- That division fails on zero, so a proof that the penalty succeeds needs the quotient positive.
   inactivityPenalty : preset.INACTIVITY_PENALTY_QUOTIENT ≠ 0
   inactivityPenaltyAltair : preset.INACTIVITY_PENALTY_QUOTIENT_ALTAIR ≠ 0
   inactivityPenaltyBellatrix : preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX ≠ 0
+
+/-- The inactivity penalty quotient of each fork is positive. -/
+theorem Preset.DivisorsPositive.inactivityQuotient {preset : Preset} {fork : Base.Fork}
+    (positive : preset.DivisorsPositive) :
+    (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT ≠ 0 := by
+  unfold parameters
+  dsimp only
+  split
+  · exact positive.inactivityPenaltyBellatrix
+  · split
+    · exact positive.inactivityPenaltyAltair
+    · exact positive.inactivityPenalty
 
 /-- Each divisor of the mainnet preset is positive. -/
 theorem Preset.divisorsPositive_mainnet : Preset.mainnet.DivisorsPositive := by
@@ -183,12 +204,12 @@ theorem drawCap_eq_capMaxAt (preset : Preset) (fork : Base.Fork) :
   · split <;> rfl
 
 /-- Before Izar, the cap of a validator at a fork is at most the largest cap of that fork. -/
-theorem withdrawalMaxEffectiveBalance_le_capMaxAt {preset : Preset} (caps : CapOrder preset)
+theorem maxEffectiveBalanceAtFork_le_capMaxAt {preset : Preset} (caps : CapOrder preset)
     {fork : Base.Fork} (early : fork < .izar) (validator : Validator) :
-    withdrawalMaxEffectiveBalance preset fork validator ≤ capMaxAt preset fork := by
+    maxEffectiveBalanceAtFork preset fork validator ≤ capMaxAt preset fork := by
   have before : ¬ Fork.izar ≤ fork := Nat.not_le_of_lt early
   have activation := UInt64.le_iff_toNat_le.mp caps.compounding
-  unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance capMaxAt
+  unfold maxEffectiveBalanceAtFork getMaxEffectiveBalance capMaxAt
   simp only [before, ↓reduceIte]
   rw [UInt64.le_iff_toNat_le]
   split
@@ -196,11 +217,11 @@ theorem withdrawalMaxEffectiveBalance_le_capMaxAt {preset : Preset} (caps : CapO
   · exact Nat.le_refl _
 
 /-- From Izar, a stored cap of at most `MAX_EFFECTIVE_BALANCE_IZAR` is within the largest cap. -/
-theorem withdrawalMaxEffectiveBalance_le_capMaxAt_of_izar {preset : Preset} {fork : Base.Fork}
+theorem maxEffectiveBalanceAtFork_le_capMaxAt_of_izar {preset : Preset} {fork : Base.Fork}
     (izar : .izar ≤ fork) {validator : Validator}
     (stored : validator.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
-    withdrawalMaxEffectiveBalance preset fork validator ≤ capMaxAt preset fork := by
-  simpa only [withdrawalMaxEffectiveBalance, capMaxAt, izar, ↓reduceIte] using stored
+    maxEffectiveBalanceAtFork preset fork validator ≤ capMaxAt preset fork := by
+  simpa only [maxEffectiveBalanceAtFork, capMaxAt, izar, ↓reduceIte] using stored
 
 /-- The bound that the steps keep on an effective balance.
 
@@ -209,19 +230,19 @@ Before Izar it is the cap of the validator.
 From Izar it is `MAX_EFFECTIVE_BALANCE_IZAR`, the largest cap of the fork, for every validator. -/
 def capBoundAt (preset : Preset) (fork : Base.Fork) (validator : Validator) : Gwei :=
   if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
-  else withdrawalMaxEffectiveBalance preset fork validator
+  else maxEffectiveBalanceAtFork preset fork validator
 
 /-- Before Izar the bound is the cap. -/
 theorem capBoundAt_of_lt_izar {preset : Preset} {fork : Base.Fork} (early : fork < .izar)
     (validator : Validator) :
-    capBoundAt preset fork validator = withdrawalMaxEffectiveBalance preset fork validator := by
+    capBoundAt preset fork validator = maxEffectiveBalanceAtFork preset fork validator := by
   have before : ¬Fork.izar ≤ fork := Nat.not_le_of_lt early
   simp only [capBoundAt, before, ↓reduceIte]
 
 /-- Before Izar, without compounding credentials, the bound is the cap. -/
 theorem capBoundAt_of_not_compounding {preset : Preset} {fork : Base.Fork} {validator : Validator}
     (early : fork < .izar) (_other : hasCompoundingWithdrawalCredential validator = false) :
-    capBoundAt preset fork validator = withdrawalMaxEffectiveBalance preset fork validator :=
+    capBoundAt preset fork validator = maxEffectiveBalanceAtFork preset fork validator :=
   capBoundAt_of_lt_izar early validator
 
 /-- From Izar the bound is `MAX_EFFECTIVE_BALANCE_IZAR`, whatever the validator. -/
@@ -233,12 +254,12 @@ theorem capBoundAt_of_izar {preset : Preset} {fork : Base.Fork} (izar : .izar �
 /-- The cap of a validator is at most its bound.
 
 From Izar this needs the validator's stored cap to be at most `MAX_EFFECTIVE_BALANCE_IZAR`. -/
-theorem withdrawalMaxEffectiveBalance_le_capBoundAt {preset : Preset} {fork : Base.Fork}
+theorem maxEffectiveBalanceAtFork_le_capBoundAt {preset : Preset} {fork : Base.Fork}
     {validator : Validator}
     (stored : .izar ≤ fork → validator.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
-    withdrawalMaxEffectiveBalance preset fork validator ≤ capBoundAt preset fork validator := by
+    maxEffectiveBalanceAtFork preset fork validator ≤ capBoundAt preset fork validator := by
   by_cases izar : Fork.izar ≤ fork
-  · simpa only [withdrawalMaxEffectiveBalance, capBoundAt, izar, ↓reduceIte] using stored izar
+  · simpa only [maxEffectiveBalanceAtFork, capBoundAt, izar, ↓reduceIte] using stored izar
   · simp only [capBoundAt, izar, ↓reduceIte]
     exact UInt64.le_refl _
 
@@ -246,8 +267,8 @@ theorem withdrawalMaxEffectiveBalance_le_capBoundAt {preset : Preset} {fork : Ba
 
 From Izar the bound is constant. -/
 theorem capBoundAt_mono {preset : Preset} {fork : Base.Fork} {v w : Validator}
-    (rises : withdrawalMaxEffectiveBalance preset fork v ≤
-      withdrawalMaxEffectiveBalance preset fork w)
+    (rises : maxEffectiveBalanceAtFork preset fork v ≤
+      maxEffectiveBalanceAtFork preset fork w)
     (_kept : hasCompoundingWithdrawalCredential v = true →
       hasCompoundingWithdrawalCredential w = true) :
     capBoundAt preset fork v ≤ capBoundAt preset fork w := by
@@ -257,15 +278,15 @@ theorem capBoundAt_mono {preset : Preset} {fork : Base.Fork} {v w : Validator}
   · exact rises
 
 /-- Before Izar a validator's bound is its own cap. -/
-theorem capBoundAt_eq_withdrawalMaxEffectiveBalance {preset : Preset} {fork : Base.Fork}
+theorem capBoundAt_eq_maxEffectiveBalanceAtFork {preset : Preset} {fork : Base.Fork}
     (early : fork < .izar) (v : Validator) :
-    capBoundAt preset fork v = withdrawalMaxEffectiveBalance preset fork v :=
+    capBoundAt preset fork v = maxEffectiveBalanceAtFork preset fork v :=
   capBoundAt_of_lt_izar early v
 
 /-- Two validators with one cap and the same compounding test have one bound. -/
 theorem capBoundAt_congr {preset : Preset} {fork : Base.Fork} {v w : Validator}
-    (cap : withdrawalMaxEffectiveBalance preset fork w =
-      withdrawalMaxEffectiveBalance preset fork v)
+    (cap : maxEffectiveBalanceAtFork preset fork w =
+      maxEffectiveBalanceAtFork preset fork v)
     (_compounding : hasCompoundingWithdrawalCredential w = hasCompoundingWithdrawalCredential v) :
     capBoundAt preset fork w = capBoundAt preset fork v := by
   simp only [capBoundAt, cap]
@@ -277,7 +298,7 @@ theorem capBoundAt_le_capMaxAt {preset : Preset} (caps : CapOrder preset) (fork 
   · simp only [capBoundAt, capMaxAt, izar, ↓reduceIte]
     exact UInt64.le_refl _
   · rw [capBoundAt_of_lt_izar (Nat.lt_of_not_le izar)]
-    exact withdrawalMaxEffectiveBalance_le_capMaxAt caps (Nat.lt_of_not_le izar) validator
+    exact maxEffectiveBalanceAtFork_le_capMaxAt caps (Nat.lt_of_not_le izar) validator
 
 /-- A fold of checked sums succeeds when the start and the list sum below 2^64.
 
@@ -294,7 +315,6 @@ theorem foldlM_addChecked_exists_ok (list : List UInt64) (start : UInt64)
     obtain ⟨sum, computed, value⟩ := ih (start + head) (by rw [toNat_add_of_lt (by omega)]; omega)
     exact ⟨sum, by rw [List.foldlM_cons, step]; exact computed,
       by rw [value, toNat_add_of_lt (by omega)]; omega⟩
-
 
 variable {preset : Preset} {fork : Base.Fork}
 
@@ -494,7 +514,7 @@ structure WithinBudget (budget scoreBound : Nat) (state : BeaconState preset for
   matched : BalancesMatch state
   -- Each effective balance is at most the largest one of its validator.
   capped : ∀ validator ∈ state.validators.data,
-    validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator
+    validator.effectiveBalance ≤ maxEffectiveBalanceAtFork preset fork validator
   -- The budget covers the pending deposits.
   --
   -- It also covers the larger of each balance and its effective balance.

@@ -26,16 +26,8 @@ theorem writesRegistry_addValidatorToRegistry {pubkey : BLSPubkey} {credentials 
     (computed : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot
       = .ok after) :
     WritesRegistry state after := by
-  unfold addValidatorToRegistry at computed
-  split at computed
-  · simp only [addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
-    exact .of_eq
-  split at computed
-  · cases computed
-    exact .of_eq
-  · cases computed
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok computed
+  exact .of_eq
 
 theorem writesRegistry_applyPendingDeposit {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
@@ -72,24 +64,18 @@ theorem writesRegistry_processDepositRequest {electra : .pectra ≤ fork} {reque
     (beforePq : fork < .izar)
     (computed : processDepositRequest state electra request = .ok after) :
     WritesRegistry state after := by
-  obtain ⟨-, -, -, _, _, rfl⟩ := processDepositRequest_ok beforePq computed
+  obtain ⟨_, rfl⟩ := processDepositRequest_ok beforePq computed
   exact .of_eq
 
 theorem writesRegistry_requestPartialWithdrawal {electra : .pectra ≤ fork}
     {index : ValidatorIndex} {validator : Validator} {amount owed : Gwei}
     (computed : requestPartialWithdrawal config state electra index validator amount owed =
       .ok after) : WritesRegistry state after := by
-  simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok, pure, Except.pure]
-    at computed
-  obtain ⟨_, _, _, _, computed⟩ := computed
-  split at computed
-  · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at computed
-    obtain ⟨⟨_, _⟩, churned, _, _, _, _, rfl⟩ := computed
-    -- The result is a pair, so the equation is taken apart by its components.
+  rcases requestPartialWithdrawal_steps computed with rfl | ⟨_, _, _, _, _, churned, -, -, rfl⟩
+  · exact .refl _
+  · -- The result is a pair, so the equation is taken apart by its components.
     obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps churned
     exact .of_eq
-  · cases computed
-    exact .refl _
 
 theorem writesRegistry_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}

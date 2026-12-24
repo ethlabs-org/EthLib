@@ -1,6 +1,8 @@
 module
 
+public import EthLib.Base.Proofs.ErrorsMeet
 public import EthLib.Execution.Evm.Interpreter
+import EthLib.Execution.Proofs.Evm.Instructions.Errors
 
 /-!
 # Proofs: `Evm.Interpreter`
@@ -9,6 +11,8 @@ This file proves what a step does at each byte of the code.
 
 It also proves how the loop runs steps until the frame stops.
 
+It lifts a property of the errors of each instruction to a step.
+
 No opcode lacks an instruction, so a step never fails at its dispatch for want of one.
 -/
 
@@ -16,7 +20,7 @@ No opcode lacks an instruction, so a step never fails at its dispatch for want o
 
 namespace EthLib.Execution.Evm
 
-open EthLib.Base (Fork)
+open EthLib.Base (ErrorsMeet Fork)
 
 variable {fork : Fork} {Meter : Type} [GasMeter Meter]
 
@@ -67,8 +71,8 @@ theorem instruction_or_messageInstruction_isSome {op : Op} (h : op.since ≤ for
     simp [instruction, messageInstruction, stackOnlyStep, controlFlowStep, memoryDataStep,
       returnOpStep, environmentStep, accountStep, storageStep, transientStorageStep, logOpStep,
       selfdestructOpStep, callInstruction, callInstructionFor, createInstruction, h,
-      HOrElse.hOrElse, OrElse.orElse, Option.orElse] <;>
-    by_cases hp : Fork.paris ≤ fork <;> simp [hp]
+      HOrElse.hOrElse, OrElse.orElse, Option.orElse]
+  by_cases hp : Fork.paris ≤ fork <;> simp [hp]
 
 /-- A byte decodes at a fork only to an opcode that the fork has. -/
 theorem since_le_of_ofByte_eq_some {b : UInt8} {op : Op} (h : Op.ofByte fork b = some op) :
@@ -94,6 +98,118 @@ theorem step_of_ofByte_eq_some {evm : Evm fork Meter} {op : Op} (h : evm.pc < ev
       obtain ⟨run, hrun⟩ := Option.isSome_iff_exists.mp hm
       exact .inr ⟨run, rfl, hrun, step_of_messageInstruction h decoded hi hrun⟩
 
+/-- A step succeeds exactly when it stops past the end of the code, or runs the opcode it reads.
+
+If that opcode has an instruction, the instruction gives the next frame.
+
+With no instruction, its call or creation gives the result. -/
+theorem step_eq_ok_iff {evm : Evm fork Meter} {result : StepResult fork Meter} :
+    -- The step of the frame succeeds with `result` exactly when
+    step fork evm = .ok result ↔
+      -- past the end of the code, the frame stops as STOP does and moves past the end,
+      (evm.code.size ≤ evm.pc ∧ result = .next (advance { evm with running := false })) ∨
+        -- or, inside the code, the byte at the counter decodes to the opcode `op`,
+        ∃ (_ : evm.pc < evm.code.size) (op : Op), Op.ofByte fork evm.code[evm.pc] = some op ∧
+          -- and its instruction gives the next frame `after`,
+          ((∃ run after, instruction fork op = some run ∧ run evm = .ok after ∧
+              result = .next after) ∨
+            -- or it has no instruction, and its call or creation gives `result`.
+            ∃ run, instruction (Meter := Meter) fork op = none ∧
+              messageInstruction fork op = some run ∧ run evm = .ok result) := by
+  constructor
+  · intro h
+    by_cases within : evm.pc < evm.code.size
+    · cases decoded : Op.ofByte fork evm.code[evm.pc] with
+      | none =>
+        rw [step_of_ofByte_eq_none within decoded] at h
+        cases h
+      | some op =>
+        refine .inr ⟨within, op, decoded, ?_⟩
+        rcases step_of_ofByte_eq_some within decoded with
+          ⟨run, hrun, he⟩ | ⟨run, hnone, hrun, he⟩
+        · rw [he] at h
+          obtain ⟨after, hr, rfl⟩ := Base.map_ok_iff.mp h
+          exact .inl ⟨run, after, hrun, hr, rfl⟩
+        · rw [he] at h
+          exact .inr ⟨run, hnone, hrun, h⟩
+    · rw [step_of_size_le (Nat.not_lt.mp within)] at h
+      cases h
+      exact .inl ⟨Nat.not_lt.mp within, rfl⟩
+  · rintro (⟨hle, rfl⟩ |
+      ⟨within, op, decoded, ⟨run, after, hrun, hr, rfl⟩ | ⟨run, hnone, hrun, hr⟩⟩)
+    · exact step_of_size_le hle
+    · rw [step_of_instruction within decoded hrun, hr]
+      rfl
+    · rw [step_of_messageInstruction within decoded hnone hrun, hr]
+
+/-! ## A property of the errors of a step -/
+
+/-- An instruction that gives the next frame meets a property of its errors.
+
+It needs the property of each error that halts only the frame.
+
+Only four groups of instructions need their own proof. -/
+theorem errorsMeet_instruction [LawfulGasMeter Meter] {P : EvmError → Prop}
+    -- Each error that halts only the frame meets the property.
+    (noAbort : ∀ e : EvmError, e.aborts = false → P e)
+    {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    -- The instruction of the opcode is `run`.
+    {op : Op} (hrun : instruction fork op = some run) {evm : Evm fork Meter}
+    -- Each instruction of the environment meets the property at `evm`.
+    (environment : ∀ {groupRun}, environmentStep fork op = some groupRun →
+      ErrorsMeet P (groupRun evm))
+    -- So does each instruction that reads another account.
+    (account : ∀ {groupRun}, accountStep fork op = some groupRun →
+      ErrorsMeet P (groupRun evm))
+    -- So does each instruction of storage.
+    (storage : ∀ {groupRun}, storageStep op = some groupRun →
+      ErrorsMeet P (groupRun evm))
+    -- So does SELFDESTRUCT.
+    (selfdestruct : ∀ {groupRun}, selfdestructOpStep fork op = some groupRun →
+      ErrorsMeet P (groupRun evm)) :
+    -- Then the instruction meets it at `evm`.
+    ErrorsMeet P (run evm) := by
+  -- The errors of each other group of instructions halt only the frame.
+  apply instruction_cases hrun <;> intro hf
+  · exact (errorsMeet_stackOnlyStep hf evm).imp noAbort
+  · exact (errorsMeet_controlFlowStep hf evm).imp noAbort
+  · exact (errorsMeet_memoryDataStep hf evm).imp noAbort
+  · exact (errorsMeet_returnOpStep hf evm).imp noAbort
+  · exact environment hf
+  · exact account hf
+  · exact storage hf
+  · exact (errorsMeet_transientStorageStep hf evm).imp noAbort
+  · exact (errorsMeet_logOpStep hf evm).imp noAbort
+  · exact selfdestruct hf
+
+/-- A step meets a property of its errors when the instruction of every opcode meets it.
+
+The property must also hold of the error of a byte that is no opcode.
+
+No hypothesis covers an unspecified opcode: every opcode of a fork has an instruction there. -/
+theorem errorsMeet_step {P : EvmError → Prop}
+    -- The error of a byte that is no opcode meets the property.
+    (invalid : ∀ byte, P (.invalidOpcode byte)) {evm : Evm fork Meter}
+    -- Each instruction that gives the next frame meets it at `evm`.
+    (next : ∀ {op run}, instruction fork op = some run → ErrorsMeet P (run evm))
+    -- So does each instruction that may send a message.
+    (message : ∀ {op run}, messageInstruction fork op = some run → ErrorsMeet P (run evm)) :
+    -- Then the step meets it.
+    ErrorsMeet P (step fork evm) := by
+  by_cases inCode : evm.pc < evm.code.size
+  · cases decoded : Op.ofByte fork evm.code[evm.pc] with
+    | none =>
+      rw [step_of_ofByte_eq_none inCode decoded]
+      exact ErrorsMeet.error (invalid _)
+    | some op =>
+      rcases step_of_ofByte_eq_some inCode decoded with ⟨run, hrun, h⟩ | ⟨run, -, hrun, h⟩
+      · rw [h]
+        exact ErrorsMeet.map _ (next hrun)
+      · rw [h]
+        exact message hrun
+  · rw [step_of_size_le (Nat.le_of_not_lt inCode)]
+    exact ErrorsMeet.ok _
+
 /-- A step that gives charges ran the message instruction of the opcode at the program counter.
 -/
 private theorem stepWithCharges_of_charge {evm : Evm fork Meter} {c : StepCharge}
@@ -118,12 +234,18 @@ private theorem stepWithCharges_of_charge {evm : Evm fork Meter} {c : StepCharge
 
 /-- A step that gives call charges ran a CALL-family opcode, and its call step gave them. -/
 theorem stepWithCharges_charge {evm : Evm fork Meter} {charge : CallCharge}
+    -- The step gives the charges `charge` of a call.
     (h : (stepWithCharges fork evm).2 = some (.call charge)) :
+    -- The counter is inside the code, and the step has an opcode, a kind of call and a result.
     ∃ (inCode : evm.pc < evm.code.size) (op : Op) (kind : CallKind)
       (result : StepResult fork Meter),
+      -- The byte at the counter is that opcode at the fork.
       Op.ofByte fork evm.code[evm.pc] = some op ∧
+        -- The opcode runs the call step of that kind, with charges.
         callInstructionWithCharges (Meter := Meter) fork op = some (callStepWithCharges kind) ∧
+        -- That call step succeeds with the result and gives `charge`.
         callStepWithCharges kind evm = .ok (result, some charge) ∧
+        -- The step gives that result.
         (stepWithCharges fork evm).1 = .ok result := by
   obtain ⟨inCode, op, run, decoded, hm, he⟩ := stepWithCharges_of_charge h
   rw [he] at h ⊢
@@ -160,13 +282,19 @@ theorem stepWithCharges_charge {evm : Evm fork Meter} {charge : CallCharge}
 /-- A step that gives a collision ran CREATE or CREATE2, whose creation step gave that collision.
 -/
 theorem stepWithCharges_collision {evm : Evm fork Meter} {address : Base.Address} {burned : Nat}
+    -- The step gives a collision at `address` that burns `burned` gas.
     (h : (stepWithCharges fork evm).2 = some (.collision address burned)) :
-    ∃ (inCode : evm.pc < evm.code.size) (op : Op) (create2 : Bool)
+    -- The counter is inside the code, and the step has an opcode, a creation kind and a result.
+    ∃ (inCode : evm.pc < evm.code.size) (op : Op) (kind : CreateKind)
       (result : StepResult fork Meter),
+      -- The byte at the counter is that opcode at the fork.
       Op.ofByte fork evm.code[evm.pc] = some op ∧
+        -- The opcode runs the creation step of that kind, with charges.
         createInstructionWithCharges (Meter := Meter) fork op =
-          some (createStepWithCharges create2) ∧
-        createStepWithCharges create2 evm = .ok (result, some (address, burned)) ∧
+          some (createStepWithCharges kind) ∧
+        -- That creation step succeeds with the result and gives the collision.
+        createStepWithCharges kind evm = .ok (result, some (address, burned)) ∧
+        -- The step gives that result.
         (stepWithCharges fork evm).1 = .ok result := by
   obtain ⟨inCode, op, run, decoded, hm, he⟩ := stepWithCharges_of_charge h
   rw [he] at h ⊢
@@ -186,13 +314,13 @@ theorem stepWithCharges_collision {evm : Evm fork Meter} {address : Base.Address
     cases hcr : createInstructionWithCharges (Meter := Meter) fork op with
     | none => simp [hc, hcr, HOrElse.hOrElse, OrElse.orElse, Option.orElse] at hm
     | some crun =>
-      obtain ⟨create2, rfl⟩ : ∃ create2, crun = createStepWithCharges create2 := by
+      obtain ⟨kind, rfl⟩ : ∃ kind, crun = createStepWithCharges kind := by
         cases op <;> simp [createInstructionWithCharges] at hcr <;>
           first | exact ⟨_, hcr.symm⟩ | exact ⟨_, hcr.2.symm⟩
       simp only [hc, hcr, Option.map_none, Option.map_some, HOrElse.hOrElse, OrElse.orElse,
         Option.orElse, Option.some.injEq] at hm
       subst hm
-      cases hr : createStepWithCharges create2 evm with
+      cases hr : createStepWithCharges kind evm with
       | error e => simp [hr] at h
       | ok p =>
         obtain ⟨result, collided⟩ := p
@@ -202,7 +330,7 @@ theorem stepWithCharges_collision {evm : Evm fork Meter} {address : Base.Address
           obtain ⟨address', burned'⟩ := collided
           simp only [hr, Option.map_some, Option.some.injEq, StepCharge.collision.injEq] at h
           obtain ⟨rfl, rfl⟩ := h
-          exact ⟨create2, result, decoded, rfl, hr, by simp [hr]⟩
+          exact ⟨kind, result, decoded, rfl, hr, by simp [hr]⟩
 
 section Loop
 
@@ -213,33 +341,118 @@ variable {step : Evm fork Meter → Except EvmError (StepResult fork Meter)}
   {runChild : MessageRunner fork Meter bound}
   [LawfulGasMeter Meter]
 
-/-- The loop with no observer unfolds to one step of the loop in the monad of errors.
+/-- Over the error monad, an observed frame run gives the same result under two gas bounds.
 
-A stopped frame stays as it is.
+It needs the same observer, step and frame, and runners of messages that agree below both bounds. -/
+theorem runFrameWith_bound_congr
+    -- The observer of both runs.
+    {observe : RunObserver (Except EvmError) fork Meter}
+    -- A second gas bound, with its own runner of messages.
+    {bound' : Nat} {runChild' : MessageRunner fork Meter bound'}
+    -- The two runners give the same result on each message below both bounds.
+    (sameChild : ∀ caller message (lt : message.gas < bound) (lt' : message.gas < bound'),
+      runChild' caller message lt' = runChild caller message lt)
+    -- The frame that both runs start from.
+    {evm : Evm fork Meter}
+    -- The frame holds at most `bound` gas.
+    (within : GasMeter.gasHeld evm.gas ≤ bound)
+    -- The frame holds at most `bound'` gas.
+    (within' : GasMeter.gasHeld evm.gas ≤ bound') :
+    -- Both runs return the same final frame or error.
+    Subtype.val <$> runFrameWith observe step decreases bound' runChild' evm within' =
+      Subtype.val <$> runFrameWith observe step decreases bound runChild evm within := by
+  induction h : measure evm using Nat.strongRecOn generalizing evm within within' with
+  | _ n ih =>
+    subst h
+    by_cases running : evm.running = true
+    · cases hs : step evm with
+      | error e =>
+        rw [runFrameWith, runFrameWith, dite_eq_left running, dite_eq_left running]
+        split <;> rename_i hs1 <;> (rw [hs] at hs1; cases hs1)
+        cases observe (.step evm (.error e)) with
+        | error e' => rfl
+        | ok _ =>
+          by_cases ab : e.aborts = true <;>
+            simp [ab, bind, Except.bind, Functor.map, Except.map, pure,
+              Except.pure, throw, throwThe, MonadExceptOf.throw]
+      | ok result =>
+        cases result with
+        | next after =>
+          rw [runFrameWith, runFrameWith, dite_eq_left running, dite_eq_left running]
+          split <;> rename_i hs1 <;> (rw [hs] at hs1; cases hs1)
+          cases observe (.step evm (.ok (.next after))) with
+          | error e => rfl
+          | ok _ => exact ih _ (decreases running hs) _ _ rfl
+        | child caller message resume =>
+          rw [runFrameWith, runFrameWith, dite_eq_left running, dite_eq_left running]
+          split <;> rename_i hs1 <;> (rw [hs] at hs1; cases hs1)
+          -- The second runner gives what the first gives on the message of the step.
+          have lt := Nat.lt_of_lt_of_le (decreases running hs).1 within
+          simp only [show ∀ lt', runChild' caller message lt' = runChild caller message lt from
+            fun lt' => sameChild caller message lt lt']
+          cases observe (.step evm (.ok (.child caller message resume))) with
+          | error e => rfl
+          | ok _ =>
+            dsimp only [bind, Except.bind]
+            cases runChild caller message lt with
+            | error e => rfl
+            | ok child =>
+              obtain ⟨child, used⟩ := child
+              dsimp only
+              cases observe (.ended child) with
+              | error e => rfl
+              | ok _ =>
+                dsimp only
+                have hcases : (∃ e, resume child = .error e) ∨
+                    ∃ after, resume child = .ok after := by
+                  cases h : resume child with
+                  | error e => exact Or.inl ⟨e, rfl⟩
+                  | ok after => exact Or.inr ⟨after, rfl⟩
+                rcases hcases with ⟨e, hres⟩ | ⟨after, hres⟩
+                · split <;> rename_i hres1 <;> (rw [hres] at hres1; cases hres1)
+                  by_cases ab : e.aborts = true <;>
+                    simp [ab, Functor.map, Except.map, pure, Except.pure,
+                      throw, throwThe, MonadExceptOf.throw]
+                · split <;> rename_i hres1 <;> (rw [hres] at hres1; cases hres1)
+                  exact ih _ ((decreases running hs).2 child _ used hres) _ _ rfl
+    · rw [runFrameWith, runFrameWith, dite_eq_right running, dite_eq_right running]
+      rfl
 
-A step that fails halts the frame or aborts the run.
-
-A step that succeeds lets the loop go on, after the message that it sends, if any. -/
-theorem runFrame_unfold (evm : Evm fork Meter) (within : GasMeter.gasHeld evm.gas ≤ bound) :
+/-- The loop with no observer unfolds to one step of the loop in the monad of errors. -/
+theorem runFrame_unfold
+    -- Let `evm` be a frame.
+    (evm : Evm fork Meter)
+    -- The frame holds at most `bound` gas.
+    (within : GasMeter.gasHeld evm.gas ≤ bound) :
+    -- The run from the frame is one step of the loop, then the rest of the run.
     runFrame step decreases bound runChild evm within =
+      -- A running frame takes a step.
       if running : evm.running then
         match result : step evm with
+        -- A step that fails aborts the run if its error aborts, and halts the frame otherwise.
         | .error e => if e.aborts then .error e else .ok (exceptionalHalt evm e)
+        -- A step that gives the next frame lets the loop go on from it.
         | .ok (.next after) =>
           have lower : measure after < measure evm := decreases running result
           runFrame step decreases bound runChild after
             (Nat.le_trans (gasHeld_le_of_measure_lt lower) within)
+        -- A step that sends a message has the runner run it.
         | .ok (.child caller message resume) =>
           have lower := decreases running result
           match runChild caller message (Nat.lt_of_lt_of_le lower.1 within) with
+          -- A runner that fails makes the run fail with its error.
           | .error e => .error e
+          -- A runner that gives the frame `child` lets the step resume on it.
           | .ok ⟨child, used⟩ =>
             match resumed : resume child with
+            -- A resume that fails aborts the run or halts the frame, as a failed step does.
             | .error e => if e.aborts then .error e else .ok (exceptionalHalt evm e)
+            -- A resume that gives a frame lets the loop go on from it.
             | .ok after =>
               have lower : measure after < measure evm := lower.2 child after used resumed
               runFrame step decreases bound runChild after
                 (Nat.le_trans (gasHeld_le_of_measure_lt lower) within)
+      -- A stopped frame stays as it is.
       else .ok evm := by
   unfold runFrame
   rw [runFrameWith]
@@ -303,15 +516,25 @@ theorem runFrame_of_step_eq_next {evm after : Evm fork Meter}
   split <;> rename_i heq <;> rw [next] at heq <;> cases heq
   rfl
 
-/-- A step that sends a message, whose resume gives a frame, lets the loop go on from that frame.
-
-The runner runs the message to the frame `child`. -/
+/-- A step that sends a message, whose resume gives a frame, lets the loop go on from that frame. -/
 theorem runFrame_of_step_eq_child {evm caller after : Evm fork Meter} {message : Message fork}
+    -- Let `resume` go on from the frame that the message gives.
     {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    -- Let `child` be a frame that holds at most the gas of the message.
     {child : { child : Evm fork Meter // GasMeter.gasHeld child.gas ≤ message.gas }}
-    {within : GasMeter.gasHeld evm.gas ≤ bound} (running : evm.running = true)
-    (sent : step evm = .ok (.child caller message resume)) (lt : message.gas < bound)
-    (ran : runChild caller message lt = .ok child) (resumed : resume child.1 = .ok after) :
+    -- The frame holds at most `bound` gas.
+    {within : GasMeter.gasHeld evm.gas ≤ bound}
+    -- The frame is running.
+    (running : evm.running = true)
+    -- The step sends a message, with the frame `caller` and a resume.
+    (sent : step evm = .ok (.child caller message resume))
+    -- The message has less gas than `bound`.
+    (lt : message.gas < bound)
+    -- The runner runs the message to the frame `child`.
+    (ran : runChild caller message lt = .ok child)
+    -- The resume on `child` gives the frame `after`.
+    (resumed : resume child.1 = .ok after) :
+    -- The run from the frame is the run from `after`.
     runFrame step decreases bound runChild evm within =
       runFrame step decreases bound runChild after
         (Nat.le_trans (gasHeld_le_of_measure_lt
@@ -327,16 +550,29 @@ theorem runFrame_of_step_eq_child {evm caller after : Evm fork Meter} {message :
     split <;> rename_i hresume <;> rw [resumed] at hresume <;> cases hresume
     rfl
 
-/-- A step that sends a message, whose resume fails with an error that does not abort, halts.
-
-The frame halts exceptionally with that error. -/
+/-- A step that sends a message, whose resume fails with an error that does not abort, halts. -/
 theorem runFrame_of_step_eq_child_error {evm caller : Evm fork Meter} {message : Message fork}
+    -- Let `resume` go on from the frame that the message gives.
     {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    -- Let `child` be a frame that holds at most the gas of the message.
     {child : { child : Evm fork Meter // GasMeter.gasHeld child.gas ≤ message.gas }}
-    {within : GasMeter.gasHeld evm.gas ≤ bound} {e : EvmError} (running : evm.running = true)
-    (sent : step evm = .ok (.child caller message resume)) (lt : message.gas < bound)
-    (ran : runChild caller message lt = .ok child) (failed : resume child.1 = .error e)
+    -- The frame holds at most `bound` gas.
+    {within : GasMeter.gasHeld evm.gas ≤ bound}
+    -- Let `e` be an error.
+    {e : EvmError}
+    -- The frame is running.
+    (running : evm.running = true)
+    -- The step sends a message, with the frame `caller` and a resume.
+    (sent : step evm = .ok (.child caller message resume))
+    -- The message has less gas than `bound`.
+    (lt : message.gas < bound)
+    -- The runner runs the message to the frame `child`.
+    (ran : runChild caller message lt = .ok child)
+    -- The resume on `child` fails with `e`.
+    (failed : resume child.1 = .error e)
+    -- The error does not abort the run.
     (halts : e.aborts = false) :
+    -- The run gives the frame halted exceptionally with that error.
     runFrame step decreases bound runChild evm within = .ok (exceptionalHalt evm e) := by
   rw [runFrame_unfold]
   simp only [running, dite_true]
@@ -349,16 +585,29 @@ theorem runFrame_of_step_eq_child_error {evm caller : Evm fork Meter} {message :
     split <;> rename_i hresume <;> rw [failed] at hresume <;> cases hresume
     simp [halts]
 
-/-- A step that sends a message, whose resume fails with an error that aborts, makes the run fail.
-
-The run fails with that error. -/
+/-- A step that sends a message, whose resume fails with an aborting error, makes the run fail. -/
 theorem runFrame_of_step_eq_child_abort {evm caller : Evm fork Meter} {message : Message fork}
+    -- Let `resume` go on from the frame that the message gives.
     {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    -- Let `child` be a frame that holds at most the gas of the message.
     {child : { child : Evm fork Meter // GasMeter.gasHeld child.gas ≤ message.gas }}
-    {within : GasMeter.gasHeld evm.gas ≤ bound} {e : EvmError} (running : evm.running = true)
-    (sent : step evm = .ok (.child caller message resume)) (lt : message.gas < bound)
-    (ran : runChild caller message lt = .ok child) (failed : resume child.1 = .error e)
+    -- The frame holds at most `bound` gas.
+    {within : GasMeter.gasHeld evm.gas ≤ bound}
+    -- Let `e` be an error.
+    {e : EvmError}
+    -- The frame is running.
+    (running : evm.running = true)
+    -- The step sends a message, with the frame `caller` and a resume.
+    (sent : step evm = .ok (.child caller message resume))
+    -- The message has less gas than `bound`.
+    (lt : message.gas < bound)
+    -- The runner runs the message to the frame `child`.
+    (ran : runChild caller message lt = .ok child)
+    -- The resume on `child` fails with `e`.
+    (failed : resume child.1 = .error e)
+    -- The error aborts the run.
     (aborts : e.aborts = true) :
+    -- The run fails with that error.
     runFrame step decreases bound runChild evm within = .error e := by
   rw [runFrame_unfold]
   simp only [running, dite_true]
@@ -386,10 +635,9 @@ theorem runFrame_of_runChild_eq_error {evm caller : Evm fork Meter} {message : M
   split <;> rename_i hchild <;> rw [failed] at hchild <;> cases hchild
   rfl
 
-/-- Induction on the loop with no observer, with each case given the value of the run.
-
-It has the cases of the loop, in its order. -/
+/-- Induction on the loop with no observer: its cases in order, each given the value of the run. -/
 theorem runFrame_induct
+    -- Let `motive` be a property of a frame, its bound on held gas and the result of its run.
     (motive : (evm : Evm fork Meter) → GasMeter.gasHeld evm.gas ≤ bound →
       Except EvmError (Evm fork Meter) → Prop)
     -- A step aborts.
@@ -444,7 +692,11 @@ theorem runFrame_induct
               (Nat.le_trans (gasHeld_le_of_measure_lt lower) within)))
     -- Or the frame is stopped.
     (case8 : ∀ evm within, ¬evm.running = true → motive evm within (.ok evm))
-    (evm : Evm fork Meter) (within : GasMeter.gasHeld evm.gas ≤ bound) :
+    -- Let `evm` be a frame.
+    (evm : Evm fork Meter)
+    -- The frame holds at most `bound` gas.
+    (within : GasMeter.gasHeld evm.gas ≤ bound) :
+    -- The property holds of the frame and its run.
     motive evm within (runFrame step decreases bound runChild evm within) := by
   induction h : measure evm using Nat.strongRecOn generalizing evm with
   | _ n ih =>
@@ -521,19 +773,25 @@ theorem running_runFrame {evm after : Evm fork Meter} {within : GasMeter.gasHeld
     | (rename_i ih; exact ih h)
     | (cases h; simp_all)
 
-/-- A run keeps the size of memory a multiple of 32 when each of its steps keeps it.
-
-A step that gives a message must give a resume that keeps it too. -/
+/-- A run keeps the size of memory a multiple of 32 when each of its steps keeps it. -/
 theorem size_runFrame_mod
+    -- A step that gives the next frame keeps the size of memory a multiple of 32.
     (next : ∀ {evm after : Evm fork Meter}, evm.memory.size % 32 = 0 →
       step evm = .ok (.next after) → after.memory.size % 32 = 0)
+    -- A step that gives a message gives a resume whose frame keeps it a multiple of 32 too.
     (resumes : ∀ {evm caller child after : Evm fork Meter} {message : Message fork}
       {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}, evm.memory.size % 32 = 0 →
       step evm = .ok (.child caller message resume) → resume child = .ok after →
       after.memory.size % 32 = 0)
-    {evm after : Evm fork Meter} {within : GasMeter.gasHeld evm.gas ≤ bound}
+    -- Let `evm` and `after` be frames.
+    {evm after : Evm fork Meter}
+    -- The frame holds at most `bound` gas.
+    {within : GasMeter.gasHeld evm.gas ≤ bound}
+    -- The size of memory of the frame is a multiple of 32.
     (hmod : evm.memory.size % 32 = 0)
+    -- The run from the frame gives `after`.
     (h : runFrame step decreases bound runChild evm within = .ok after) :
+    -- The size of memory of `after` is a multiple of 32.
     after.memory.size % 32 = 0 := by
   revert hmod h
   refine runFrame_induct (motive := fun evm _ r => evm.memory.size % 32 = 0 → r = .ok after →

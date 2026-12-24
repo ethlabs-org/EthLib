@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.AnchorApriori
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Basic
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CallerSourcesAdvance
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowReads
@@ -10,6 +11,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedCalls
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedCallStep
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedRoot
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedWalk
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Contexts
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreChain
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreReserves
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreSpend
@@ -32,6 +34,8 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.IncludedVotes
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Indicators
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginFall
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginRise
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginSlashedRise
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBalanceDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBranchDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinUpgradeWindow
@@ -101,6 +105,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.StakeCeiling
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.StakeCeilingPq
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Supporters
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetCount
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetScore
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetVotes
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowCapacity
 public import EthLib.Consensus.Proofs.ConfirmationSafety.FastConfirmationSafety

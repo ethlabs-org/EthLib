@@ -116,7 +116,7 @@ def zeroBytes (data : ByteArray) : Nat :=
 def dataCharges (fork : Fork) (data : ByteArray) : Nat × Nat :=
   let zeros := zeroBytes data
   -- Group `sum_{i in T_i, T_d} (G_txdatazero if i = 0, G_txdatanonzero otherwise)` by byte kind.
-  (TX_DATA_PER_ZERO * zeros, (gasSchedule fork).TX_DATA_PER_NON_ZERO * (data.size - zeros))
+  (TX_DATA_PER_ZERO * zeros, txDataNonZeroCost fork * (data.size - zeros))
 
 /-- The price of call data at `fork`: 4 gas per zero byte, and a price per nonzero byte.
 
@@ -129,19 +129,20 @@ def dataCost (fork : Fork) (data : ByteArray) : Nat :=
 
 /-- The gas for the addresses and the storage keys of an access list, in that order. -/
 def accessListCharges (fork : Fork) (accessList : List Access) : Nat × Nat :=
-  let schedule := gasSchedule fork
   -- Group `sum_j (G_accesslistaddress + ||T_A[j]_s|| G_accessliststorage)` by kind of entry.
-  (schedule.TX_ACCESS_LIST_ADDRESS * accessList.length,
-    schedule.TX_ACCESS_LIST_STORAGE_KEY * (accessList.map fun a => a.slots.length).sum)
+  (accessListAddressCost fork * accessList.length,
+    accessListStorageKeyCost fork * (accessList.map fun a => a.slots.length).sum)
 
 /-- The price of an access list at `fork`, per address and per storage key.
 
 [EIP-2930][eip-2930] adds it at Berlin, at 2400 and 1900 gas.
 
+They are its `ACCESS_LIST_ADDRESS_COST` and `ACCESS_LIST_STORAGE_KEY_COST`.
+
 [EIP-8038][eip-8038] raises them to 2900 and 2000 at Glamsterdam.
 
-[eip-2930]: https://eips.ethereum.org/EIPS/eip-2930#specification
-[eip-8038]: https://eips.ethereum.org/EIPS/eip-8038#parameters -/
+[eip-2930]: https://eips.ethereum.org/EIPS/eip-2930#parameters
+[eip-8038]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8038.md#parameters -/
 def accessListCost (fork : Fork) (accessList : List Access) : Nat :=
   let (addresses, keys) := accessListCharges fork accessList
   addresses + keys
@@ -155,7 +156,7 @@ def accessListBytes (accessList : List Access) : Nat :=
 
 [EIP-7981][eip-7981] adds it to the intrinsic gas and to the floor.
 
-[eip-7981]: https://eips.ethereum.org/EIPS/eip-7981#specification -/
+[eip-7981]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7981.md#specification -/
 def accessListDataCost (fork : Fork) (accessList : List Access) : Nat :=
   if fork ≥ .glamsterdam then
     -- EIP-7981: 64 gas per byte of the access list.
@@ -163,7 +164,7 @@ def accessListDataCost (fork : Fork) (accessList : List Access) : Nat :=
     -- The 64 is 4 floor tokens per byte, as in EIP-7976, times 16 gas per floor token.
     --
     -- The 4 per byte reuses the gas price of a token, which is also 4.
-    TX_DATA_TOKEN_STANDARD * (gasSchedule fork).TX_DATA_TOKEN_FLOOR * accessListBytes accessList
+    TX_DATA_TOKEN_STANDARD * txDataTokenFloor fork * accessListBytes accessList
   else 0
 
 /-- The rule that sets the base of the intrinsic gas. -/
@@ -173,7 +174,7 @@ inductive BaseCostCase where
   /-- A contract creation. -/
   | creation
   /-- A call to the sender. -/
-  | self
+  | selfCall
   /-- A call to another address with zero value. -/
   | otherNoValue
   /-- A call to another address with nonzero value. -/
@@ -182,20 +183,20 @@ inductive BaseCostCase where
 
 /-- The rule that sets the base, by fork, recipient and value, under [EIP-2780][eip-2780].
 
-[eip-2780]: https://eips.ethereum.org/EIPS/eip-2780#intrinsic-gas-costs -/
+[eip-2780]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-2780.md#intrinsic-gas-costs -/
 def baseCostCase (fork : Fork) (sender : Address) (tx : Transaction) : BaseCostCase :=
   if fork ≥ .glamsterdam then
     match tx.to with
     | none => .creation
     | some to =>
-      if to = sender then .self
+      if to = sender then .selfCall
       else if tx.value = 0 then .otherNoValue
       else .otherValue
   else .fixed
 
 /-- The gas for each base case under [EIP-2780][eip-2780].
 
-[eip-2780]: https://eips.ethereum.org/EIPS/eip-2780#intrinsic-gas-costs -/
+[eip-2780]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-2780.md#intrinsic-gas-costs -/
 def BaseCostCase.cost (baseCase : BaseCostCase) (fork : Fork) : Nat :=
   match baseCase with
   -- `G_transaction`, a term of `g_0`: 21000.
@@ -205,11 +206,11 @@ def BaseCostCase.cost (baseCase : BaseCostCase) (fork : Fork) : Nat :=
   -- A creation pays `CREATE_ACCESS`, 12000 gas, which also covers the write of its value.
   | .creation => TX_BASE_COST + CREATE_ACCESS
   -- A call to the sender pays only for the sender, even if it sends value.
-  | .self => TX_BASE_COST
+  | .selfCall => TX_BASE_COST
   -- A call to another account pays `COLD_ACCOUNT_ACCESS`, 3000 gas.
-  | .otherNoValue => TX_BASE_COST + (gasSchedule fork).COLD_ACCOUNT_ACCESS
+  | .otherNoValue => TX_BASE_COST + accountAccessCost fork .cold
   -- For a call to another account with nonzero value, add `TX_VALUE_COST`, 6000 gas.
-  | .otherValue => TX_BASE_COST + ((gasSchedule fork).COLD_ACCOUNT_ACCESS + TX_VALUE_COST)
+  | .otherValue => TX_BASE_COST + (accountAccessCost fork .cold + TX_VALUE_COST)
 
 /-- The base of the intrinsic gas of a transaction from `sender`, at `fork`.
 
@@ -223,14 +224,17 @@ def baseCost (fork : Fork) (sender : Address) (tx : Transaction) : Nat :=
 
 [EIP-8037][eip-8037] lowers it to 7816 at Glamsterdam, and charges the rest at run time.
 
-[eip-8037]: https://eips.ethereum.org/EIPS/eip-8037#parameter-changes -/
+[eip-8037]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8037.md#parameter-changes -/
 def authorizationCost (fork : Fork) : Nat :=
-  (gasSchedule fork).TX_AUTHORIZATION
+  -- From Glamsterdam, `EXECUTION_PER_AUTH_BASE_COST`, 7816 (EIP-8037, Parameter changes).
+  if fork ≥ .glamsterdam then EXECUTION_PER_AUTH_BASE_COST
+  -- `PER_EMPTY_ACCOUNT_COST`, 25000 (EIP-7702, Parameters).
+  else AUTH_PER_EMPTY_ACCOUNT
 
 /-- The creation charge and the init code charge of a contract creation, in that order. -/
 def creationCharges (fork : Fork) (size : Nat) : Nat × Nat :=
   -- `G_txcreate` is dropped from Glamsterdam, where the base holds `CREATE_ACCESS`.
-  (if fork ≥ .glamsterdam then 0 else (gasSchedule fork).TX_CREATE,
+  (if fork ≥ .glamsterdam then 0 else txCreateCost fork,
     -- `R(x) = G_initcodeword * ceil(x / 32)`, which EIP-3860 adds at Shapella.
     --
     -- That is 2 gas per 32-byte word of init code.
@@ -242,9 +246,11 @@ It is 32000 from Homestead, by [EIP-2](https://eips.ethereum.org/EIPS/eip-2#spec
 
 From Shapella, [EIP-3860][eip-3860] adds the price of init code.
 
+It is `INITCODE_WORD_COST`, 2 gas, per 32-byte word of init code.
+
 From Glamsterdam, the base holds the price of the deployment, so only the init code remains.
 
-[eip-3860]: https://eips.ethereum.org/EIPS/eip-3860#rules -/
+[eip-3860]: https://eips.ethereum.org/EIPS/eip-3860#parameters -/
 def createCost (fork : Fork) (size : Nat) : Nat :=
   -- `G_txcreate + R(||T_i||)` if `T_t = {}`, a term of `g_0`; the caller checks `T_t = {}`.
   let (creation, initcode) := creationCharges fork size
@@ -311,7 +317,7 @@ def intrinsicGas (fork : Fork) (sender : Address) (tx : Transaction) : Nat :=
   (intrinsicGasBreakdown fork sender tx).total
 
 /-- The tokens of call data: 1 per zero byte and 4 per nonzero byte. -/
-def tokens (data : ByteArray) : Nat :=
+def calldataTokens (data : ByteArray) : Nat :=
   -- EIP-7623: the tokens are the zero bytes plus 4 times the nonzero bytes.
   zeroBytes data + 4 * (data.size - zeroBytes data)
 
@@ -321,14 +327,14 @@ Before Glamsterdam they are the tokens.
 
 From Glamsterdam, [EIP-7976][eip-7976] counts 4 tokens for every byte.
 
-[eip-7976]: https://eips.ethereum.org/EIPS/eip-7976#specification -/
+[eip-7976]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7976.md#specification -/
 def floorTokens (fork : Fork) (data : ByteArray) : Nat :=
   -- EIP-7976 counts 4 floor tokens for every byte, zero or not.
   --
   -- The 4 per byte reuses the gas price of a token, which is also 4.
   --
   -- Before, the floor counts the tokens of EIP-7623.
-  if fork ≥ .glamsterdam then TX_DATA_TOKEN_STANDARD * data.size else tokens data
+  if fork ≥ .glamsterdam then TX_DATA_TOKEN_STANDARD * data.size else calldataTokens data
 
 /-- The call data floor of a transaction from `sender`, at `fork`.
 
@@ -343,7 +349,7 @@ def calldataFloor (fork : Fork) (sender : Address) (tx : Transaction) : Nat :=
   -- EIP-7623: 21000 plus the floor price per token times the tokens.
   --
   -- The base stands for 21000, and EIP-7981 adds the data price of the access list.
-  baseCost fork sender tx + (gasSchedule fork).TX_DATA_TOKEN_FLOOR * floorTokens fork tx.data +
+  baseCost fork sender tx + txDataTokenFloor fork * floorTokens fork tx.data +
     accessListDataCost fork tx.accesses
 
 /-- The least gas limit of a transaction at `fork`: its intrinsic gas, and from Pectra the floor. -/
@@ -378,18 +384,21 @@ def checkContents (fork : Fork) : Transaction → Except TransactionError Unit
     else if fork ≥ .fusaka ∧ MAX_BLOBS_PER_TRANSACTION < tx.blobVersionedHashes.length then
       .error (.blobCountExceeded tx.blobVersionedHashes.length)
     -- It fails when the first byte of a versioned hash is not the KZG version `0x01`.
-    else if tx.blobVersionedHashes.any
-        (fun h => h.bytes[0] != Cryptography.Kzg.VERSIONED_HASH_VERSION_KZG) then
-      -- Some hash has the wrong version, so the first such hash has an index below the length.
-      let index := tx.blobVersionedHashes.findIdx
-        (fun h => h.bytes[0] != Cryptography.Kzg.VERSIONED_HASH_VERSION_KZG)
-      .error (.invalidBlobVersionedHash index (tx.blobVersionedHashes.getD index ⟨0⟩))
-    else .ok ()
+    else checkVersions tx.blobVersionedHashes 0
   -- A set code transaction fails without an authorization, as EIP-7702 asks.
   --
   -- A blob or set code transaction always has a recipient here, so a check of it is moot.
   | .setCode tx => if tx.authorizations.isEmpty then .error .emptyAuthorizationList else .ok ()
   | _ => .ok ()
+where
+  /-- Report the first hash with the wrong version and its position, counted from a start. -/
+  checkVersions : List Cryptography.Kzg.VersionedHash → Nat → Except TransactionError Unit
+    | [], _ => .ok ()
+    | hash :: rest, index =>
+      -- EIP-4844 (Execution layer validation) requires the KZG version byte `0x01`.
+      if hash.bytes[0] = Cryptography.Kzg.VERSIONED_HASH_VERSION_KZG then
+        checkVersions rest (index + 1)
+      else .error (.invalidBlobVersionedHash index hash)
 
 /-- The rules of a transaction that a simulation lifts.
 
@@ -397,8 +406,8 @@ By default every rule holds, as in a real block.
 
 [EIP-7825][eip-7825] caps the gas limit, and [EIP-8037][eip-8037] adds the two caps on the gas.
 
-[eip-7825]: https://eips.ethereum.org/EIPS/eip-7825#specification
-[eip-8037]: https://eips.ethereum.org/EIPS/eip-8037#transaction-validation -/
+[eip-7825]: https://eips.ethereum.org/EIPS/eip-7825#gas-cap
+[eip-8037]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8037.md#transaction-validation -/
 structure LiftedRules where
   /-- Skip the check that the nonce of the transaction is the nonce of its sender. -/
   nonce : Bool := false
@@ -410,9 +419,9 @@ structure LiftedRules where
   gasCap : Bool := false
   /-- Lift the cap at `2^32 - 1` on the gas limit, which a simulation does in both modes. -/
   totalGasCap : Bool := false
-  /-- Let a transaction with a maximum fee per gas of 0 pay for its gas at a base fee of 0.
+  /-- Waive the fee for gas, or for blob gas, whose own fee cap is 0.
 
-  It then passes the check of the base fee, and pays nothing for its gas. -/
+  The check of that cap against its price passes, and the transaction pays nothing for that gas. -/
   zeroFee : Bool := false
   deriving DecidableEq, Repr
 
@@ -449,8 +458,8 @@ Sources: [EIP-7825][eip-7825], [EIP-8037][eip-8037], [EIP-2681][eip-2681], [EIP-
 [eip-2930]: https://eips.ethereum.org/EIPS/eip-2930#specification
 [eip-4844]: https://eips.ethereum.org/EIPS/eip-4844#blob-transaction
 [eip-7702]: https://eips.ethereum.org/EIPS/eip-7702#set-code-transaction
-[eip-7825]: https://eips.ethereum.org/EIPS/eip-7825#specification
-[eip-8037]: https://eips.ethereum.org/EIPS/eip-8037#transaction-validation
+[eip-7825]: https://eips.ethereum.org/EIPS/eip-7825#gas-cap
+[eip-8037]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8037.md#transaction-validation
 [eip-2681]: https://eips.ethereum.org/EIPS/eip-2681#specification
 [eip-1559]: https://eips.ethereum.org/EIPS/eip-1559#specification -/
 def validateTransaction (fork : Fork) (sender : Address) (tx : Transaction)
@@ -460,20 +469,18 @@ def validateTransaction (fork : Fork) (sender : Address) (tx : Transaction)
   -- The gas limit covers the larger of the intrinsic gas and the floor.
   let minimum := minimumGas fork sender tx
   let coversMinimum := ensure (minimum ≤ tx.gas.toNat) (.insufficientGas minimum tx.gas.toNat)
-  -- From Shapella, the init code of a creation is at most the largest init code size of the fork.
-  --
-  -- EIP-7954 raises that bound at Glamsterdam.
-  let initCodeFits := ensure (fork ≥ .shapella → tx.to = none → tx.data.size ≤ maxInitCodeSize fork)
+  -- The init code of a creation fits the bound of the fork, which exists from Shapella (EIP-3860).
+  let initCodeFits := ensure (tx.to = none → (maxInitCodeSize fork).all (tx.data.size ≤ ·))
     (.initCodeTooLarge tx.data.size)
   -- The nonce is below `2^64 - 1`.
-  let nonceFits := ensure (tx.nonce.toNat < 2 ^ 64 - 1) (.nonceOverflow tx.nonce.toNat)
+  let nonceFits := ensure (tx.nonce.toNat < State.MAX_NONCE.toNat) (.nonceOverflow tx.nonce.toNat)
   -- The priority fee per gas is at most the maximum fee per gas, for a fee market transaction.
   let feesOrdered := ensure (feesInverted tx = false)
     (.priorityFeeGreaterThanMaxFee (feeCaps tx).1 (feeCaps tx).2)
   -- First at every fork: the type exists at the fork.
   --
   -- Decoding rejects an unknown type too.
-  ensure (tx.fork ≤ fork) (.unsupportedType tx.type)
+  ensure (tx.type.since ≤ fork) (.unsupportedType tx.type.toByte)
   if fork ≥ .glamsterdam then
     -- From Glamsterdam: the nonce, the init code, then the gas limit is at most `2^32 - 1`.
     nonceFits

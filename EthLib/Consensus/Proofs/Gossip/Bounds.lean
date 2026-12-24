@@ -31,7 +31,7 @@ theorem sizeLimit_of_lt_gloas (early : ¬ .glamsterdam ≤ fork) :
     topic.sizeLimit preset config fork = none := by
   cases topic <;> simp [GossipTopic.sizeLimit.eq_def, early]
 
-/-- Only the data column sidecar topics have a size limit, from Gloas. -/
+/-- Only the topic of data column sidecars has a size limit, from Gloas. -/
 theorem sizeLimit_ne_none_iff :
     topic.sizeLimit preset config fork ≠ none ↔
       .glamsterdam ≤ fork ∧ ∃ subnet, topic = .dataColumnSidecar subnet := by
@@ -48,40 +48,43 @@ theorem sizeLimit_dataColumnSidecar {subnet : Networking.Gossip.SubnetID}
 /-- The bound of a topic without a size limit is the bound of its type.
 
 That is the largest payload length of the type, held to the cap. -/
-theorem topicBound_eq {shape : Desc} (h : topicDesc preset config fork topic = some shape)
+theorem topicPayloadBound_eq {shape : Desc}
+    (h : topicMessageDesc preset config fork topic = some shape)
     (unlimited : topic.sizeLimit preset config fork = none) :
-    topicBound preset config fork topic = some (payloadBounds config.MAX_PAYLOAD_SIZE shape).2 := by
-  simp [topicBound, h, unlimited]
+    topicPayloadBound preset config fork topic = some
+        (payloadBounds config.MAX_PAYLOAD_SIZE shape).maxLength := by
+  simp [topicPayloadBound, h, unlimited]
 
 /-- The bound of a topic with a size limit is the lower of the limit and the bound of its type. -/
-theorem topicBound_eq_min {shape : Desc} {limit : UInt64}
-    (h : topicDesc preset config fork topic = some shape)
+theorem topicPayloadBound_eq_min {shape : Desc} {limit : UInt64}
+    (h : topicMessageDesc preset config fork topic = some shape)
     (limited : topic.sizeLimit preset config fork = some limit) :
-    topicBound preset config fork topic =
-      some (min (payloadBounds config.MAX_PAYLOAD_SIZE shape).2 limit) := by
-  simp [topicBound, h, limited]
+    topicPayloadBound preset config fork topic =
+      some (min (payloadBounds config.MAX_PAYLOAD_SIZE shape).maxLength limit) := by
+  simp [topicPayloadBound, h, limited]
 
 /-- The bound of a topic is the payload bound of a type with the same largest size.
 
 That holds without a size limit, or with a limit that is the largest size of the other type. -/
-private theorem topicBound_of_maxSize {shape other : Desc}
-    (h : topicDesc preset config fork topic = some shape)
+private theorem topicPayloadBound_of_maxSize {shape other : Desc}
+    (h : topicMessageDesc preset config fork topic = some shape)
     (same : (topic.sizeLimit preset config fork).elim (shape.maxSize == other.maxSize)
       (fun limit => other.maxSize == some limit.toNat &&
         decide (limit.toNat ≤ shape.maxSize.getD limit.toNat)) = true) :
-    topicBound preset config fork topic = some (payloadBounds config.MAX_PAYLOAD_SIZE other).2 := by
+    topicPayloadBound preset config fork topic = some
+        (payloadBounds config.MAX_PAYLOAD_SIZE other).maxLength := by
   have := config.MAX_PAYLOAD_SIZE.toNat_lt
   cases hl : topic.sizeLimit preset config fork with
   | none =>
     rw [hl] at same
     simp only [Option.elim, beq_iff_eq] at same
-    rw [topicBound_eq h hl]
+    rw [topicPayloadBound_eq h hl]
     simp [payloadBounds, same]
   | some limit =>
     rw [hl] at same
     simp only [Option.elim, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at same
     obtain ⟨hother, hle⟩ := same
-    rw [topicBound_eq_min h hl, Option.some.injEq]
+    rw [topicPayloadBound_eq_min h hl, Option.some.injEq]
     apply UInt64.toNat_inj.mp
     rw [UInt64.toNat_min, toNat_payloadBounds_snd, toNat_payloadBounds_snd, hother,
       Option.getD_some]
@@ -99,13 +102,13 @@ From Izar an attester slashing carries no signature, and from PQ XMSS ones, so i
 From Izar a subnet carries the XMSS single attestation.
 
 This holds for the mainnet and minimal presets. -/
-theorem topicBound_eq_pectra (named : preset = .mainnet ∨ preset = .minimal)
+theorem topicPayloadBound_eq_pectra (named : preset = .mainnet ∨ preset = .minimal)
     (electra : .pectra ≤ fork) (before : fork < .izar)
     (attesting : topic = .beaconAggregateAndProof ∨ (∃ subnet, topic = .beaconAttestation subnet) ∨
       topic = .attesterSlashing) :
-    topicBound preset config fork topic =
-      (topicDesc preset config .pectra topic).map fun shape =>
-        (payloadBounds config.MAX_PAYLOAD_SIZE shape).2 := by
+    topicPayloadBound preset config fork topic =
+      (topicMessageDesc preset config .pectra topic).map fun shape =>
+        (payloadBounds config.MAX_PAYLOAD_SIZE shape).maxLength := by
   -- The topic lists before Izar use the same attestation subnets.
   have listed : topic ∈ config.gossipTopics fork ↔ topic ∈ config.gossipTopics .pectra := by
     have prePq : ¬ .pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
@@ -114,22 +117,23 @@ theorem topicBound_eq_pectra (named : preset = .mainnet ∨ preset = .minimal)
       ite_eq_right (show ¬ .pq ≤ Base.Fork.pectra by decide),
       ite_eq_right (show ¬ .izar ≤ Base.Fork.pectra by decide)]
     rcases attesting with rfl | ⟨subnet, rfl⟩ | rfl <;>
-      simp [subnetTopics, GossipTopic.gloas]
+      simp [subnetTopics, GossipTopic.gloasTopics]
   -- Their size limits do not read the configuration.
   have sizeLimit_eq : ∀ fork, topic.sizeLimit preset config fork =
       topic.sizeLimit preset Config.mainnet fork := by
     rcases attesting with rfl | ⟨subnet, rfl⟩ | rfl <;> intro <;> rfl
   by_cases member : topic ∈ config.gossipTopics .pectra
-  · have atPectra : topicDesc preset config .pectra topic =
+  · have atPectra : topicMessageDesc preset config .pectra topic =
         some (topic.messageDesc preset .pectra) := by
-      simp [topicDesc, member]
-    have atFork : topicDesc preset config fork topic = some (topic.messageDesc preset fork) := by
-      simp [topicDesc, listed.mpr member]
+      simp [topicMessageDesc, member]
+    have atFork : topicMessageDesc preset config fork topic = some
+        (topic.messageDesc preset fork) := by
+      simp [topicMessageDesc, listed.mpr member]
     rw [atPectra, Option.map_some]
     -- These topics have no size limit, so the bound depends only on the largest sizes.
     --
     -- Those are closed terms.
-    apply topicBound_of_maxSize atFork
+    apply topicPayloadBound_of_maxSize atFork
     rw [sizeLimit_eq]
     rcases attesting with rfl | ⟨subnet, rfl⟩ | rfl
     · rcases named with rfl | rfl <;> cases fork <;>
@@ -148,30 +152,60 @@ theorem topicBound_eq_pectra (named : preset = .mainnet ∨ preset = .minimal)
     · rcases named with rfl | rfl <;> cases fork <;>
         first | exact absurd electra (by decide) | exact absurd before (by decide) |
           decide +kernel
-  · simp [topicBound, topicDesc, member, mt listed.mp member]
+  · simp [topicPayloadBound, topicMessageDesc, member, mt listed.mp member]
+
+/-- From Electra to Heze, an attestation subnet in range has the size of a `SingleAttestation`.
+
+That size is capped, and from Izar the topic carries another message.
+
+A subnet out of range has no bound. -/
+theorem topicPayloadBound_beaconAttestation_of_electra {subnet : Networking.Gossip.SubnetID}
+    (electra : .pectra ≤ fork) (early : fork < .izar) :
+    topicPayloadBound preset config fork (.beaconAttestation subnet) =
+      if subnet < config.ATTESTATION_SUBNET_COUNT then some (min 240 config.MAX_PAYLOAD_SIZE)
+      else none := by
+  have beforeIzar : ¬.izar ≤ fork := Nat.not_le_of_lt early
+  have beforePq : ¬.pq ≤ fork := fun pq => beforeIzar (Nat.le_trans (by decide) pq)
+  have listed := Topics.beaconAttestation_mem_gossipTopics_iff (config := config) (fork := fork)
+    (subnet := subnet)
+  rw [ite_eq_right beforePq] at listed
+  by_cases below : subnet < config.ATTESTATION_SUBNET_COUNT
+  · have single : topicMessageDesc preset config fork (.beaconAttestation subnet) =
+        some (SszType.desc SingleAttestation) := by
+      simp [topicMessageDesc, listed.mpr below, GossipTopic.messageDesc, electra, beforeIzar]
+    -- The topic has no further size limit, even from Gloas.
+    rw [ite_eq_left below, topicPayloadBound_eq single rfl, Option.some.injEq]
+    apply UInt64.toNat_inj.mp
+    -- Two 8-byte indices, 128 bytes of attestation data and a 96-byte signature.
+    have size : (SszType.desc SingleAttestation).maxSize = some 240 := rfl
+    rw [toNat_payloadBounds_snd, size, Option.getD_some, UInt64.toNat_min]
+    rfl
+  · have absent : .beaconAttestation subnet ∉ config.gossipTopics fork :=
+      mt listed.mp below
+    simp [topicPayloadBound, topicMessageDesc, absent, below]
 
 /-- A payload that the gossip decoder accepts at its topic's bound is within the largest size. -/
 theorem size_le_of_decodePayload {shape : Desc} {bound : UInt64} {data payload : ByteArray}
     (hcap : config.MAX_PAYLOAD_SIZE.toNat ≤ Networking.Snappy.maxUncompressedLength)
-    (h : topicDesc preset config fork topic = some shape)
-    (hb : topicBound preset config fork topic = some bound)
+    (h : topicMessageDesc preset config fork topic = some shape)
+    (hb : topicPayloadBound preset config fork topic = some bound)
     (hd : Networking.Gossip.decodePayload config.MAX_PAYLOAD_SIZE bound data = .ok payload) :
     ∀ largest, shape.maxSize = some largest → payload.size ≤ largest := by
   intro largest hm
   -- A size limit only lowers the bound, so the bound is within that of the type.
-  have hle : bound ≤ (payloadBounds config.MAX_PAYLOAD_SIZE shape).2 := by
+  have hle : bound ≤ (payloadBounds config.MAX_PAYLOAD_SIZE shape).maxLength := by
     cases hl : topic.sizeLimit preset config fork with
     | none =>
-      rw [topicBound_eq h hl, Option.some.injEq] at hb
+      rw [topicPayloadBound_eq h hl, Option.some.injEq] at hb
       subst hb
       exact UInt64.le_refl _
     | some limit =>
-      rw [topicBound_eq_min h hl, Option.some.injEq] at hb
+      rw [topicPayloadBound_eq_min h hl, Option.some.injEq] at hb
       subst hb
       exact Std.min_le_left
   have := (Networking.Proofs.Gossip.Payload.decodePayload_eq_ok_iff hcap |>.mp hd).2.2
   have hmin : (min bound config.MAX_PAYLOAD_SIZE).toNat ≤
-      (payloadBounds config.MAX_PAYLOAD_SIZE shape).2.toNat :=
+      (payloadBounds config.MAX_PAYLOAD_SIZE shape).maxLength.toNat :=
     UInt64.le_iff_toNat_le.mp (UInt64.le_trans Std.min_le_left hle)
   rw [toNat_payloadBounds_snd, hm, Option.getD_some] at hmin
   omega
@@ -180,39 +214,46 @@ theorem size_le_of_decodePayload {shape : Desc} {bound : UInt64} {data payload :
 theorem size_le_sizeLimit_of_decodePayload {limit bound : UInt64} {data payload : ByteArray}
     (hcap : config.MAX_PAYLOAD_SIZE.toNat ≤ Networking.Snappy.maxUncompressedLength)
     (limited : topic.sizeLimit preset config fork = some limit)
-    (hb : topicBound preset config fork topic = some bound)
+    (hb : topicPayloadBound preset config fork topic = some bound)
     (hd : Networking.Gossip.decodePayload config.MAX_PAYLOAD_SIZE bound data = .ok payload) :
     payload.size ≤ limit.toNat := by
   obtain ⟨shape, h, -⟩ := Option.map_eq_some_iff.mp hb
-  rw [topicBound_eq_min h limited, Option.some.injEq] at hb
+  rw [topicPayloadBound_eq_min h limited, Option.some.injEq] at hb
   subst hb
   have := (Networking.Proofs.Gossip.Payload.decodePayload_eq_ok_iff hcap |>.mp hd).2.2
   -- The decoder holds the bound to the cap, and the bound is at most the limit.
-  have hmin : (min (min (payloadBounds config.MAX_PAYLOAD_SIZE shape).2 limit)
+  have hmin : (min (min (payloadBounds config.MAX_PAYLOAD_SIZE shape).maxLength limit)
       config.MAX_PAYLOAD_SIZE).toNat ≤ limit.toNat :=
     UInt64.le_iff_toNat_le.mp (UInt64.le_trans Std.min_le_left Std.min_le_right)
   omega
 
-/-- A message that a node serializes, within the payload cap, passes the decoder once compressed.
-
-It must also be within the size limit of its topic, if the topic has one.
-
-Its payload then reads back as the message. -/
+/-- A message that a node serializes passes the gossip decoder once compressed, and reads back. -/
 theorem decodePayload_message {α : Type} [SszType α] [LawfulSszType α] {a : α}
+    -- The bytes that the node writes.
     {data : ByteArray}
+    -- The payload cap is at most the largest length that a Snappy block may declare.
     (hcap : config.MAX_PAYLOAD_SIZE.toNat ≤ Networking.Snappy.maxUncompressedLength)
-    (h : topicDesc preset config fork topic = some (SszType.desc α))
-    (wrote : SszType.serialize a = .ok data) (within : data.size ≤ config.MAX_PAYLOAD_SIZE.toNat)
+    -- The fork lists the topic, and its message has the SSZ type of `a`.
+    (h : topicMessageDesc preset config fork topic = some (SszType.desc α))
+    -- The node serializes the message `a` to `data`.
+    (wrote : SszType.serialize a = .ok data)
+    -- The serialized message is within the payload cap.
+    (within : data.size ≤ config.MAX_PAYLOAD_SIZE.toNat)
+    -- If the topic has a size limit, the serialized message is within it.
     (hlimit : ∀ limit, topic.sizeLimit preset config fork = some limit → data.size ≤ limit.toNat) :
-    ∃ bound, topicBound preset config fork topic = some bound ∧
+    -- The topic has a payload bound `bound`.
+    ∃ bound, topicPayloadBound preset config fork topic = some bound ∧
+      -- At that bound, the decoder accepts the compressed bytes and returns `data`.
       Networking.Gossip.decodePayload config.MAX_PAYLOAD_SIZE bound
         (Networking.Snappy.compress data) = .ok data ∧
+      -- The bytes deserialize back to the message `a`.
       SszType.deserialize α data = .ok a := by
   have untyped := SszType.serialize_ok_iff.mp wrote
   have hsize : data.size = data.data.size := rfl
   obtain ⟨-, hhigh⟩ := withinBounds_of_serialize (LawfulSszType.fits a) untyped
   -- The length is within the type's largest size and the cap, so within their minimum.
-  have hbound : data.size ≤ (payloadBounds config.MAX_PAYLOAD_SIZE (SszType.desc α)).2.toNat := by
+  have hbound :
+      data.size ≤ (payloadBounds config.MAX_PAYLOAD_SIZE (SszType.desc α)).maxLength.toNat := by
     rw [toNat_payloadBounds_snd]
     cases hm : (SszType.desc α).maxSize with
     | none => simp only [Option.getD_none, Nat.min_self]; exact within
@@ -221,13 +262,13 @@ theorem decodePayload_message {α : Type} [SszType α] [LawfulSszType α] {a : �
       simp only [Option.getD_some]
       omega
   -- A size limit of the topic holds the length too, so the bound of the topic admits it.
-  obtain ⟨bound, hb, fits⟩ : ∃ bound, topicBound preset config fork topic = some bound ∧
+  obtain ⟨bound, hb, fits⟩ : ∃ bound, topicPayloadBound preset config fork topic = some bound ∧
       data.size ≤ bound.toNat := by
     cases hl : topic.sizeLimit preset config fork with
-    | none => exact ⟨_, topicBound_eq h hl, hbound⟩
+    | none => exact ⟨_, topicPayloadBound_eq h hl, hbound⟩
     | some limit =>
       have := hlimit limit hl
-      refine ⟨_, topicBound_eq_min h hl, ?_⟩
+      refine ⟨_, topicPayloadBound_eq_min h hl, ?_⟩
       rw [UInt64.min_def]
       split <;> omega
   refine ⟨bound, hb, ?_, SszType.deserialize_serialize wrote⟩

@@ -59,11 +59,11 @@ def requestXmssPubkey (key : Vector UInt8 48) : XMSSPubkey :=
 
 /-- PQ `compute_legacy_xmss_pubkey`: the XMSS key derived from a BLS key. -/
 def computeLegacyXmssPubkey (key : Vector UInt8 48) : XMSSPubkey :=
-  keccakBytes40 ((packBytes key).push LEGACY_XMSS_PUBKEY_DOMAIN)
+  keccakBytes40 ((bytesOfVector key).push LEGACY_XMSS_PUBKEY_DOMAIN)
 
 /-- PQ `compute_legacy_vrf_root`: the VRF root derived from a BLS key. -/
 def computeLegacyVrfRoot (key : Vector UInt8 48) : VRFRoot :=
-  keccakBytes40 ((packBytes key).push LEGACY_VRF_ROOT_DOMAIN)
+  keccakBytes40 ((bytesOfVector key).push LEGACY_VRF_ROOT_DOMAIN)
 
 /-- Izar `compute_deposit_pubkey`, at 1880af939: the XMSS key of a validator or builder deposit.
 
@@ -79,7 +79,7 @@ An XMSS key named in request form is read back, whatever the credentials. -/
 def computeValidatorDepositPubkey (key : Vector UInt8 48) (withdrawalCredentials : Bytes32) :
     XMSSPubkey :=
   if isLegacyPubkey key then
-    keccakBytes40 ((packBytes (key ++ withdrawalCredentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN)
+    keccakBytes40 ((bytesOfVector (key ++ withdrawalCredentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN)
   else requestXmssPubkey key
 
 /-- PQ `compute_deposit_vrf_root`: the VRF root of the validator that a deposit creates.

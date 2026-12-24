@@ -15,6 +15,8 @@ Each container has distinct field names at every fork, and converts to and from 
 So its bytes decode back to it, at every fork.
 
 The upgrade of each container to Gloas keeps all its contents, so it loses nothing.
+
+An indexed attestation carries to any fork whose bound fits its indices.
 -/
 
 @[expose] public section
@@ -35,6 +37,24 @@ theorem maxAttesters_of_le (after : .pectra ≤ fork) :
     maxAttesters preset fork =
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat := by
   simp [maxAttesters, after]
+
+/-- The bound on the attesters does not shrink from one fork to a later one.
+
+Assume the preset allows at least one committee per slot. -/
+theorem maxAttesters_mono {post : Fork} (later : fork ≤ post)
+    (committeesPositive : 0 < preset.MAX_COMMITTEES_PER_SLOT) :
+    maxAttesters preset fork ≤ maxAttesters preset post := by
+  have positive : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat :=
+    UInt64.lt_iff_toNat_lt.mp committeesPositive
+  by_cases electra : Fork.pectra ≤ fork
+  · rw [maxAttesters_of_le electra, maxAttesters_of_le (Nat.le_trans electra later)]
+    exact Nat.le_refl _
+  · rw [maxAttesters_of_lt (Nat.lt_of_not_le electra)]
+    by_cases electraPost : Fork.pectra ≤ post
+    · rw [maxAttesters_of_le electraPost]
+      exact Nat.le_mul_of_pos_right _ positive
+    · rw [maxAttesters_of_lt (Nat.lt_of_not_le electraPost)]
+      exact Nat.le_refl _
 
 /-- The field names of an attestation are distinct at every fork. -/
 theorem Attestation.names_nodup : (Attestation.names fork).Nodup := by
@@ -147,6 +167,26 @@ theorem IndexedAttestation.upgradeToGloas_injective :
   have sameSignature : signatureA = signatureB :=
     funext fun signed => by simpa using congrFun signature (.inl (by decide))
   subst sameSignature
+  rfl
+
+/-- An indexed attestation in the form of another fork, with the same indices, data and signature.
+
+Both forks are before Izar, where the signature is one aggregate BLS signature.
+
+Its indices must fit the bound of the other fork. -/
+def IndexedAttestation.atFork {post : Fork} (indexed : IndexedAttestation preset fork)
+    (before : fork < .izar) (after : post < .izar)
+    (fits : indexed.attestingIndices.data.size ≤ maxAttesters preset post) :
+    IndexedAttestation preset post where
+  attestingIndices := ⟨indexed.attestingIndices.data, withinBound_forkLimit_same fits⟩
+  data := indexed.data
+  signature := AttestationSignature.ofBls after (indexed.signature.bls before)
+
+/-- The upgrade of an indexed attestation to Gloas is its form at Gloas. -/
+theorem IndexedAttestation.upgradeToGloas_eq_atFork (pre : IndexedAttestation preset .fusaka) :
+    pre.upgradeToGloas =
+      pre.atFork (post := .glamsterdam) (by decide) (by decide)
+        pre.attestingIndices.size_le_limit :=
   rfl
 
 /-- The upgrade of an attester slashing to Gloas upgrades each of its two attestations. -/

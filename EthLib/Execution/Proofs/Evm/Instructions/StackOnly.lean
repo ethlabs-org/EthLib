@@ -61,14 +61,23 @@ theorem swapN_of_length_le {n : Fin 16} {evm : Evm fork Meter} {gas : Meter}
 
 /-- SWAP(n + 1) on a stack with `top` on top and `x` at depth `n + 1`: pay, then exchange them. -/
 theorem swapN_of_getElem? {n : Fin 16} {evm : Evm fork Meter} {top x : U256} {rest : List U256}
-    (h : evm.stack.val = top :: rest) (hx : rest[n.val]? = some x) :
+    -- The stack holds `top` on top of `rest`.
+    (h : evm.stack.val = top :: rest)
+    -- The word at depth `n` of `rest` is `x`.
+    (hx : rest[n.val]? = some x) :
+    -- The step charges the price of SWAP, and on success it gives the frame below.
     swapN n evm = (GasMeter.charge evm.gas OPCODE_SWAP).map fun gas =>
       { evm with
+        -- The stack holds `x` on top, and `top` in place of `x`.
         stack := ⟨x :: rest.set n.val top, by
+          -- The new stack is as long as the old one, so it stays within the limit.
           have := evm.stack.property
           rw [h] at this
           simpa using this⟩,
-        gas, pc := evm.pc + 1 } := by
+        -- The gas is what remains after the charge.
+        gas,
+        -- The program counter moves past the opcode.
+        pc := evm.pc + 1 } := by
   have hstack : evm.stack = ⟨top :: rest, h ▸ evm.stack.property⟩ := Subtype.ext h
   rcases hc : GasMeter.charge evm.gas OPCODE_SWAP with _ | _ <;>
     simp [hc, swapN, chargeGas, bind, Except.bind, pure, Except.pure, Except.map, hstack, hx,
@@ -76,33 +85,40 @@ theorem swapN_of_getElem? {n : Fin 16} {evm : Evm fork Meter} {top x : U256} {re
 
 /-- POP on a stack with `x` on top: pay, then drop `x`. -/
 theorem popStep_cons {evm : Evm fork Meter} {x : U256} {rest : List U256}
+    -- The stack holds `x` on top of `rest`.
     (h : evm.stack.val = x :: rest) :
+    -- The step charges the price of POP, and on success it gives the frame below.
     popStep evm = (GasMeter.charge evm.gas OPCODE_POP).map fun gas =>
       { evm with
+        -- The stack is `rest`.
         stack := ⟨rest, by
+          -- The new stack is shorter than the old one, so it stays within the limit.
           have := evm.stack.property
           rw [h, List.length_cons] at this
           omega⟩,
+        -- The gas is what remains after the charge.
+        gas,
         -- The program counter moves past the opcode.
-        gas, pc := evm.pc + 1 } := by
+        pc := evm.pc + 1 } := by
   have hstack : evm.stack = ⟨x :: rest, h ▸ evm.stack.property⟩ := Subtype.ext h
   simp only [popStep, popWord, chargeGas, hstack, Stack.pop]
   rcases hc : GasMeter.charge evm.gas OPCODE_POP with _ | _ <;>
     simp [hc, bind, Except.bind, pure, Except.pure, Except.map, advance]
 
-/-- PUSHn, for each width from 0 to 32, on a stack with room: pay, then push the next `n` bytes.
-
-PUSH0 pays the price of PUSH0, and the other widths the price of PUSH.
-
-The program counter moves past the opcode and its `n` bytes. -/
+/-- PUSHn, for each width from 0 to 32, on a stack with room: pay, then push the next `n` bytes. -/
 theorem pushN_of_length_lt {n : Fin 33} {evm : Evm fork Meter}
+    -- The stack holds fewer words than the limit.
     (room : evm.stack.val.length < STACK_LIMIT) :
+    -- PUSH0 pays the price of PUSH0, the other widths the price of PUSH, then the frame below.
     pushN n evm = (GasMeter.charge evm.gas (if n.val = 0 then OPCODE_PUSH0 else OPCODE_PUSH)).map
       fun gas =>
         { evm with
           -- The next `n` bytes of code are pushed as one big-endian word.
           stack := ⟨pushData evm.code evm.pc n :: evm.stack.val, room⟩,
-          gas, pc := evm.pc + (1 + n) } := by
+          -- The gas is what remains after the charge.
+          gas,
+          -- The program counter moves past the opcode and its `n` bytes.
+          pc := evm.pc + (1 + n) } := by
   have full : ¬evm.stack.val.length = STACK_LIMIT := Nat.ne_of_lt room
   unfold pushN
   generalize (if n.val = 0 then OPCODE_PUSH0 else OPCODE_PUSH) = price
@@ -112,14 +128,22 @@ theorem pushN_of_length_lt {n : Fin 33} {evm : Evm fork Meter}
 
 /-- EXP pays its base price and its price per byte of the exponent, which the fork sets. -/
 theorem expStep_of_cons {fork : Fork} {evm : Evm fork Meter} {base exponent : U256}
-    {rest : List U256} (h : evm.stack.val = base :: exponent :: rest) :
+    -- Let `rest` be the words below the operands.
+    {rest : List U256}
+    -- The stack holds the base and the exponent on top of `rest`.
+    (h : evm.stack.val = base :: exponent :: rest) :
+    -- The step charges the base price and the price per byte of the exponent of the fork.
     expStep fork evm = (GasMeter.charge evm.gas
-      (OPCODE_EXP_BASE + (gasSchedule fork).OPCODE_EXP_PER_BYTE * exponentBytes exponent)).map
+      (OPCODE_EXP_BASE + expPerByteCost fork * exponentBytes exponent)).map
         fun gas =>
       { evm with
+        -- The two operands are replaced by the base raised to the exponent.
         stack := ⟨exp base exponent :: rest,
           length_cons_le (dropped := [base, exponent]) h (by simp)⟩,
-        gas, pc := evm.pc + 1 } := by
+        -- The gas is what remains after the charge.
+        gas,
+        -- The program counter moves past the opcode.
+        pc := evm.pc + 1 } := by
   have hstack : evm.stack = ⟨base :: exponent :: rest, h ▸ evm.stack.property⟩ := Subtype.ext h
   have room : ¬(rest.length = STACK_LIMIT) := by
     have := length_cons_le (x := base) (dropped := [base, exponent]) h (by simp)
@@ -127,7 +151,7 @@ theorem expStep_of_cons {fork : Fork} {evm : Evm fork Meter} {base exponent : U2
     omega
   simp only [expStep, popWord, chargeGas, pushWord, advance, hstack, Stack.pop, Stack.push]
   rcases hc : GasMeter.charge evm.gas
-      (OPCODE_EXP_BASE + (gasSchedule fork).OPCODE_EXP_PER_BYTE * exponentBytes exponent) with
+      (OPCODE_EXP_BASE + expPerByteCost fork * exponentBytes exponent) with
     _ | _ <;>
     simp [hc, bind, Except.bind, pure, Except.pure, Except.map, room]
 
@@ -139,24 +163,31 @@ theorem expStep_cons {fork : Fork} (hfork : fork ≥ .spuriousDragon) {evm : Evm
         stack := ⟨exp base exponent :: rest,
           length_cons_le (dropped := [base, exponent]) h (by simp)⟩,
         gas, pc := evm.pc + 1 } := by
-  have price : OPCODE_EXP_BASE + (gasSchedule fork).OPCODE_EXP_PER_BYTE * exponentBytes exponent =
+  have price : OPCODE_EXP_BASE + expPerByteCost fork * exponentBytes exponent =
       10 + 50 * exponentBytes exponent := by
-    simp [OPCODE_EXP_BASE, gasSchedule, hfork]
+    simp [OPCODE_EXP_BASE, expPerByteCost, hfork]
   rw [expStep_of_cons h, price]
 
 /-- KECCAK256 pays its price on the hashed bytes, plus the growth of memory to hold them. -/
 theorem keccak256Step_cons {evm : Evm fork Meter} {start size : U256} {rest : List U256}
+    -- The stack holds the start and the size of the range on top of `rest`.
     (h : evm.stack.val = start :: size :: rest) :
+    -- KECCAK256 runs as below.
     keccak256Step evm =
       -- The step pays 30 gas, 6 gas per hashed word and the growth of memory.
       (GasMeter.charge evm.gas (keccak256Cost size +
         (extendMemory evm.memory.size [(start, size)]).cost)).map fun gas =>
+        -- The new memory `memory` is the old one grown for the range.
         let memory :=
           memoryExtend evm.memory (extendMemory evm.memory.size [(start, size)]).expandBy
         { evm with
+          -- The two operands are replaced by the hash of the range in `memory`.
           stack := ⟨keccak (memoryReadBytes memory start.toNat size.toNat) :: rest,
             length_cons_le (dropped := [start, size]) h (by simp)⟩,
-          memory, gas, pc := evm.pc + 1 } := by
+          -- The frame takes `memory` and the gas that remains after the charge.
+          memory, gas,
+          -- The program counter moves past the opcode.
+          pc := evm.pc + 1 } := by
   have hstack : evm.stack = ⟨start :: size :: rest, h ▸ evm.stack.property⟩ := Subtype.ext h
   have room : ¬(rest.length = STACK_LIMIT) := by
     have := length_cons_le (x := start) (dropped := [start, size]) h (by simp)
@@ -168,134 +199,128 @@ theorem keccak256Step_cons {evm : Evm fork Meter} {start size : U256} {rest : Li
       (extendMemory evm.memory.size [(start, size)]).cost) with _ | _ <;>
     simp [hc, bind, Except.bind, pure, Except.pure, Except.map, room]
 
-/-- After DUP succeeds, the state has updated gas and stack, and its PC advances by one. -/
-private theorem dupN_eq_ok {n : Fin 16} {evm after : Evm fork Meter}
-    (h : dupN n evm = .ok after) :
-    ∃ stack gas, after = advance { evm with gas, stack } := by
-  obtain ⟨_, hc, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨gas, -, rfl⟩ := chargeGas_eq_ok_iff_charge.mp hc
-  split at h <;> try contradiction
-  obtain ⟨_, hp, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨stack, -, hp⟩ := Base.bind_ok_iff.mp hp
-  cases hp
-  cases h
-  exact ⟨stack, gas, rfl⟩
+/-- KECCAK256 on a range that needs no growth pays only its price and keeps memory. -/
+theorem keccak256Step_of_extendMemory_eq_zero {evm : Evm fork Meter} {start size : U256}
+    -- Let `rest` be the words below the operands.
+    {rest : List U256}
+    -- The stack holds the start and the size of the range on top of `rest`.
+    (h : evm.stack.val = start :: size :: rest)
+    -- The growth of memory for the range costs nothing and adds no bytes.
+    (noGrowth : extendMemory evm.memory.size [(start, size)] = ⟨0, 0⟩) :
+    -- KECCAK256 runs as below.
+    keccak256Step evm =
+      -- The step pays 30 gas and 6 gas per hashed word, and on success gives the frame below.
+      (GasMeter.charge evm.gas (keccak256Cost size)).map fun gas =>
+        { evm with
+          -- The two operands are replaced by the hash of the range in the old memory.
+          stack := ⟨keccak (memoryReadBytes evm.memory start.toNat size.toNat) :: rest,
+            length_cons_le (dropped := [start, size]) h (by simp)⟩,
+          -- The gas is what remains after the charge.
+          gas,
+          -- The program counter moves past the opcode.
+          pc := evm.pc + 1 } := by
+  rw [keccak256Step_cons h, noGrowth]
+  simp only [Nat.add_zero, memoryExtend_zero]
 
-/-- After SWAP succeeds, the state has updated gas and stack, and its PC advances by one. -/
-private theorem swapN_eq_ok {n : Fin 16} {evm after : Evm fork Meter}
-    (h : swapN n evm = .ok after) :
-    ∃ stack gas, after = advance { evm with gas, stack } := by
-  obtain ⟨_, hc, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨gas, -, rfl⟩ := chargeGas_eq_ok_iff_charge.mp hc
-  split at h <;> try contradiction
-  split at h <;> cases h
-  exact ⟨_, gas, rfl⟩
+namespace ContextRules
+
+variable {R : Evm fork Meter → Evm fork Meter → Prop}
+
+/-- POP keeps the relation. -/
+theorem popStep_keeps (rules : ContextRules R) {evm after : Evm fork Meter}
+    (h : popStep evm = .ok after) : R evm after := by
+  obtain ⟨⟨_, _⟩, h1, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨_, h2, h⟩ := Base.bind_ok_iff.mp h
+  cases h
+  exact rules.post (rules.trans (rules.popWord_keeps h1) (rules.charge h2))
+
+/-- PUSHn keeps the relation. -/
+theorem pushN_keeps (rules : ContextRules R) {n : Fin 33} {evm after : Evm fork Meter}
+    (h : pushN n evm = .ok after) : R evm after := by
+  obtain ⟨_, h1, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨_, h2, h⟩ := Base.bind_ok_iff.mp h
+  cases h
+  exact rules.post (rules.trans (rules.charge h1) (rules.pushWord_keeps h2))
+
+/-- DUPn keeps the relation. -/
+theorem dupN_keeps (rules : ContextRules R) {n : Fin 16} {evm after : Evm fork Meter}
+    (h : dupN n evm = .ok after) : R evm after := by
+  obtain ⟨_, h1, h⟩ := Base.bind_ok_iff.mp h
+  split at h
+  · cases h
+  · obtain ⟨_, h2, h⟩ := Base.bind_ok_iff.mp h
+    cases h
+    exact rules.post (rules.trans (rules.charge h1) (rules.pushWord_keeps h2))
+
+/-- SWAPn keeps the relation. -/
+theorem swapN_keeps (rules : ContextRules R) {n : Fin 16} {evm after : Evm fork Meter}
+    (h : swapN n evm = .ok after) : R evm after := by
+  obtain ⟨_, h1, h⟩ := Base.bind_ok_iff.mp h
+  split at h <;> (try split at h) <;> cases h
+  exact rules.post (rules.charge h1)
+
+/-- EXP keeps the relation. -/
+theorem expStep_keeps (rules : ContextRules R) {evm after : Evm fork Meter}
+    (h : expStep fork evm = .ok after) : R evm after := by
+  obtain ⟨⟨_, _⟩, h1, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨⟨_, _⟩, h2, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨_, h3, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨_, h4, h⟩ := Base.bind_ok_iff.mp h
+  cases h
+  exact rules.post (rules.trans (rules.popWord_keeps h1) (rules.trans (rules.popWord_keeps h2)
+    (rules.trans (rules.charge h3) (rules.pushWord_keeps h4))))
+
+end ContextRules
+
+namespace MemoryRules
+
+variable {R : Evm fork Meter → Evm fork Meter → Prop}
+
+/-- KECCAK256 keeps the relation. -/
+theorem keccak256Step_keeps (rules : MemoryRules R) {evm after : Evm fork Meter}
+    (h : keccak256Step evm = .ok after) : R evm after := by
+  obtain ⟨⟨_, _⟩, h1, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨⟨_, _⟩, h2, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨_, h3, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨_, h4, h⟩ := Base.bind_ok_iff.mp h
+  cases h
+  exact rules.post (rules.trans (rules.popWord_keeps h1) (rules.trans (rules.popWord_keeps h2)
+    (rules.trans (rules.grow h3) (rules.pushWord_keeps h4))))
+
+/-- Each instruction that reads and writes only the stack, and KECCAK256, keeps the relation. -/
+theorem stackOnlyStep_keeps (rules : MemoryRules R) {op : Op}
+    {f : Evm fork Meter → Except EvmError (Evm fork Meter)} {evm after : Evm fork Meter}
+    (hf : stackOnlyStep fork op = some f) (h : f evm = .ok after) : R evm after := by
+  cases op <;> simp only [stackOnlyStep, reduceCtorEq] at hf <;> (try split at hf) <;>
+    cases hf <;> first
+    | exact rules.binaryOp_keeps h
+    | exact rules.unaryOp_keeps h
+    | exact rules.ternaryOp_keeps h
+    | exact rules.expStep_keeps h
+    | exact rules.keccak256Step_keeps h
+    | exact rules.popStep_keeps h
+    | exact rules.pushN_keeps h
+    | exact rules.dupN_keeps h
+    | exact rules.swapN_keeps h
+    | exact rules.dupnStep_keeps h
+    | exact rules.swapnStep_keeps h
+    | exact rules.exchangeStep_keeps h
+
+end MemoryRules
 
 /-- Each stack instruction, and KECCAK256, keeps the message, state, substate and code. -/
 theorem stackOnlyStep_sameContext {op : Op}
     {step : Evm fork Meter → Except EvmError (Evm fork Meter)}
     (hstep : stackOnlyStep fork op = some step) {evm after : Evm fork Meter}
-    (h : step evm = .ok after) : SameContext evm after := by
-  cases op <;> simp only [stackOnlyStep, Option.some.injEq, reduceCtorEq] at hstep
-  all_goals (try split at hstep) <;> (try simp only [Option.some.injEq, reduceCtorEq] at hstep) <;>
-    (try subst hstep)
-  all_goals first
-    | cases hstep
-    | exact dupnStep_sameContext h
-    | exact swapnStep_sameContext h
-    | exact exchangeStep_sameContext h
-    | exact unaryOp_sameContext h
-    | exact binaryOp_sameContext h
-    | exact ternaryOp_sameContext h
-    | skip
-  case exp | keccak256 =>
-    simp only [expStep, keccak256Step] at h
-    obtain ⟨⟨_, _⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨⟨_, _⟩, h2, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨_, h3, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨_, h4, h⟩ := Base.bind_ok_iff.mp h
-    cases h
-    first
-      | exact ((((popWord_sameContext h1).trans (popWord_sameContext h2)).trans
-          (chargeGas_sameContext h3)).trans (pushWord_sameContext h4)).advance
-      | exact ((((popWord_sameContext h1).trans (popWord_sameContext h2)).trans
-          (chargeGasAndMemory_sameContext h3)).trans (pushWord_sameContext h4)).advance
-  case pop =>
-    obtain ⟨⟨_, _⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨_, h2, h⟩ := Base.bind_ok_iff.mp h
-    cases h
-    exact ((popWord_sameContext h1).trans (chargeGas_sameContext h2)).advance
-  case push =>
-    obtain ⟨_, h1, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨_, h2, h⟩ := Base.bind_ok_iff.mp h
-    cases h
-    exact ((chargeGas_sameContext h1).trans (pushWord_sameContext h2)).advance _
-  case dup =>
-    obtain ⟨_, _, rfl⟩ := dupN_eq_ok h
-    exact ⟨rfl, rfl, rfl, rfl⟩
-  case swap =>
-    obtain ⟨_, _, rfl⟩ := swapN_eq_ok h
-    exact ⟨rfl, rfl, rfl, rfl⟩
+    (h : step evm = .ok after) : SameContext evm after :=
+  MemoryRules.sameContext.stackOnlyStep_keeps hstep h
 
 /-- Each stack instruction, and KECCAK256, keeps the size of memory a multiple of 32. -/
 theorem size_stackOnlyStep_mod {op : Op}
     {step : Evm fork Meter → Except EvmError (Evm fork Meter)}
     (hstep : stackOnlyStep fork op = some step) {evm after : Evm fork Meter}
     (hmod : evm.memory.size % 32 = 0) (h : step evm = .ok after) :
-    after.memory.size % 32 = 0 := by
-  suffices keep : op ≠ .keccak256 → after.memory = evm.memory by
-    by_cases hk : op = .keccak256
-    · subst hk
-      simp only [stackOnlyStep, Option.some.injEq] at hstep
-      subst hstep
-      obtain ⟨⟨_, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-      obtain ⟨⟨_, e2⟩, h2, h⟩ := Base.bind_ok_iff.mp h
-      obtain ⟨e3, h3, h⟩ := Base.bind_ok_iff.mp h
-      obtain ⟨_, h4, h⟩ := Base.bind_ok_iff.mp h
-      cases h
-      simp only [advance, memory_pushWord h4]
-      refine size_chargeGasAndMemory_mod ?_ h3
-      rw [(popWord_eq_ok h2).2.1, (popWord_eq_ok h1).2.1]
-      exact hmod
-    · rw [keep hk]
-      exact hmod
-  intro hk
-  cases op <;> simp only [stackOnlyStep, Option.some.injEq, reduceCtorEq] at hstep
-  all_goals (try split at hstep) <;> (try simp only [Option.some.injEq, reduceCtorEq] at hstep) <;>
-    (try subst hstep)
-  all_goals first
-    | cases hstep
-    | exact absurd rfl hk
-    | exact memory_dupnStep h
-    | exact memory_swapnStep h
-    | exact memory_exchangeStep h
-    | exact memory_unaryOp h
-    | exact memory_binaryOp h
-    | exact memory_ternaryOp h
-    | skip
-  case exp =>
-    obtain ⟨⟨_, _⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨⟨_, _⟩, h2, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨_, h3, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨_, h4, h⟩ := Base.bind_ok_iff.mp h
-    cases h
-    simp only [advance, memory_pushWord h4, memory_chargeGas h3, (popWord_eq_ok h2).2.1,
-      (popWord_eq_ok h1).2.1]
-  case pop =>
-    obtain ⟨⟨_, _⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨_, h2, h⟩ := Base.bind_ok_iff.mp h
-    cases h
-    simp only [advance, memory_chargeGas h2, (popWord_eq_ok h1).2.1]
-  case push =>
-    obtain ⟨_, h1, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨_, h2, h⟩ := Base.bind_ok_iff.mp h
-    cases h
-    simp only [advance, memory_pushWord h2, memory_chargeGas h1]
-  case dup =>
-    obtain ⟨_, _, rfl⟩ := dupN_eq_ok h
-    rfl
-  case swap =>
-    obtain ⟨_, _, rfl⟩ := swapN_eq_ok h
-    rfl
+    after.memory.size % 32 = 0 :=
+  MemoryRules.alignedMemorySize.stackOnlyStep_keeps hstep h hmod
 
 end EthLib.Execution.Evm

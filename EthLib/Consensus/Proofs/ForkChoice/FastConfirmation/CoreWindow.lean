@@ -272,7 +272,7 @@ theorem getAttestingSet_advanceSlot_next {config : Config} {checks : SignatureCh
   have cached : SetsKept state run.cached := by rw [cachedEq]; exact .of_eq
   have nextSlot := run.next_toNat
   have resultSlot : run.result.slot = run.next := rfl
-  obtain ⟨last, epochedOk⟩ | ⟨-, same⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨last, epochedOk⟩ | ⟨-, same⟩ := processEpochIfLastSlot_cases run.epochedOk
   · -- The epoch ran, so the result's epoch is one more than the state's.
     have divides : preset.SLOTS_PER_EPOCH.toNat ∣ run.next.toNat := by
       have := congrArg UInt64.toNat last
@@ -823,7 +823,7 @@ theorem Run.update_of_epoch_lt {config : Config} {checks : SignatureChecks}
         have resultEpoch := getCurrentEpoch_toNat slotRun.result
         have midEpochNat := getCurrentEpoch_toNat m
         dsimp only at past
-        obtain ⟨-, epochedOk⟩ | ⟨notLast, same⟩ := epochIfLast_cases slotRun.epochedOk
+        obtain ⟨-, epochedOk⟩ | ⟨notLast, same⟩ := processEpochIfLastSlot_cases slotRun.epochedOk
         · have altair : .altair ≤ f := Nat.le_trans (by decide) pq
           obtain ⟨update, next, head, updated, tail⟩ :=
             processEpoch_cut .attestingSetUpdate epochedOk

@@ -182,6 +182,8 @@ def UpgradeReady (config : Config) (forked : ForkedBeaconState preset) : Prop :=
 theorem upgradeNext_exists_ok {forked : ForkedBeaconState preset}
     -- The upgrade to Electra divides by the churn quotient.
     (quotient : forked.fork = .dencun → config.CHURN_LIMIT_QUOTIENT ≠ 0)
+    -- It also rounds the churns down to an increment.
+    (increment : forked.fork = .dencun → preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (ready : UpgradeReady config forked) : ∃ next, upgradeNext config checks forked = .ok next := by
   obtain ⟨fork, pre⟩ := forked
   cases fork with
@@ -196,8 +198,8 @@ theorem upgradeNext_exists_ok {forked : ForkedBeaconState preset}
   | shapella => exact ⟨_, rfl⟩
   | dencun =>
     obtain ⟨matched, summed, room, queue⟩ := ready
-    obtain ⟨post, ok⟩ := upgradeToElectra_exists_ok (config := config) (quotient rfl) matched summed
-      room queue
+    obtain ⟨post, ok⟩ := upgradeToElectra_exists_ok (config := config) (quotient rfl)
+      (increment rfl) matched summed room queue
     exact ⟨⟨⟨.pectra, post⟩, (by decide : Fork.dencun < .pectra)⟩, by simp [upgradeNext, ok]⟩
   | pectra =>
     obtain ⟨seedRoom, look, slotRoom, drawable⟩ := ready
@@ -242,25 +244,31 @@ theorem processUpgrades_exists_ok {property : ForkedBeaconState preset → Prop}
   | case2 forked notDue =>
     exact ⟨forked, rfl, holds⟩
 
-/-- Before Altair, one slot keeps or rotates the two lists of pending attestations.
-
-Inside an epoch it keeps both lists.
-
-At an epoch boundary the current list becomes the previous one, and the current list is emptied. -/
-theorem advanceSlot_pending {fork : Fork} {state after : BeaconState preset fork}
-    (before : fork < .altair) (computed : advanceSlot config checks state = .ok after) :
+/-- Before Altair, one slot keeps or rotates the two lists of pending attestations. -/
+theorem advanceSlot_pending
+    -- A fork, and the states before and after the slot.
+    {fork : Fork} {state after : BeaconState preset fork}
+    -- The fork is before Altair.
+    (before : fork < .altair)
+    -- One slot takes `state` to `after`.
+    (computed : advanceSlot config checks state = .ok after) :
+    -- Either the slot stays inside the epoch.
     ((getCurrentEpoch after).toNat = (getCurrentEpoch state).toNat ∧
+      -- Then it keeps both lists.
       after.previousEpochAttestations before = state.previousEpochAttestations before ∧
       after.currentEpochAttestations before = state.currentEpochAttestations before) ∨
+    -- Or the slot crosses an epoch boundary.
     ((getCurrentEpoch after).toNat = (getCurrentEpoch state).toNat + 1 ∧
+      -- Then the current list becomes the previous one.
       after.previousEpochAttestations before = state.currentEpochAttestations before ∧
+      -- And the current list is emptied.
       (after.currentEpochAttestations before).data = #[]) := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   have stateEpoch := getCurrentEpoch_toNat state
   have afterEpoch := getCurrentEpoch_toNat run.result
   dsimp only at afterEpoch
-  obtain ⟨boundary, epochedOk⟩ | ⟨inside, kept⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨boundary, epochedOk⟩ | ⟨inside, kept⟩ := processEpochIfLastSlot_cases run.epochedOk
   · obtain ⟨rotated, emptied⟩ := processEpoch_pendingRotation before epochedOk
     refine Or.inr ⟨?_, ?_, emptied⟩
     · rw [afterEpoch, stateEpoch]
@@ -275,24 +283,31 @@ theorem advanceSlot_pending {fork : Fork} {state after : BeaconState preset fork
     · show run.epoched.currentEpochAttestations before = _
       rw [kept, cachedEq]
 
-/-- Before Altair, a run of slots acts on the two lists of pending attestations by its epoch gap.
-
-Within one epoch it keeps both lists.
-
-One epoch later it has rotated them once.
-
-Two or more epochs later both lists are empty. -/
-private theorem advanceSlots_pending {fork : Fork} (before : fork < .altair) :
+/-- Before Altair, a run of slots acts on the two lists of pending attestations by its epoch gap. -/
+private theorem advanceSlots_pending {fork : Fork}
+    -- The fork is before Altair.
+    (before : fork < .altair) :
+    -- The result holds for every count of slots and every pair of states.
     ∀ (count : Nat) {state after : BeaconState preset fork},
+      -- The run of `count` slots takes `state` to `after`.
       advanceSlots config checks count state = .ok after →
+      -- Within one epoch, the run keeps both lists.
       ((getCurrentEpoch after).toNat = (getCurrentEpoch state).toNat →
+        -- The list of the previous epoch stays.
         after.previousEpochAttestations before = state.previousEpochAttestations before ∧
+        -- The list of the current epoch stays.
         after.currentEpochAttestations before = state.currentEpochAttestations before) ∧
+      -- One epoch later, the run has rotated the lists once.
       ((getCurrentEpoch after).toNat = (getCurrentEpoch state).toNat + 1 →
+        -- The list of the previous epoch is the old list of the current epoch.
         after.previousEpochAttestations before = state.currentEpochAttestations before ∧
+        -- The list of the current epoch is empty.
         (after.currentEpochAttestations before).data = #[]) ∧
+      -- Two or more epochs later, both lists are empty.
       ((getCurrentEpoch state).toNat + 2 ≤ (getCurrentEpoch after).toNat →
+        -- The list of the previous epoch is empty.
         (after.previousEpochAttestations before).data = #[] ∧
+        -- The list of the current epoch is empty.
         (after.currentEpochAttestations before).data = #[])
   | 0, state, after, computed => by
     simp only [advanceSlots, pure, Except.pure, Except.ok.injEq] at computed

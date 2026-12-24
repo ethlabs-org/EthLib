@@ -10,47 +10,67 @@ yamux carries many streams over one connection, with flow control for each strea
 
 The source is the section Framing of [yamux][yamux].
 
-[yamux]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/yamux/README.md#framing
+[yamux]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/yamux/README.md#framing
 -/
 
 @[expose] public section
 
 namespace EthLib.Networking.Libp2p.Yamux
 
-/-- The name of yamux in multistream-select. -/
+/-- The name of yamux in multistream-select, from [§Specification][specification].
+
+[specification]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/yamux/README.md#specification -/
 def protocolId : ByteArray :=
   -- Specification: the protocol string of yamux for multistream-select.
   "/yamux/1.0.0".toUTF8
 
-/-- The size of a header in bytes. -/
+/-- The size of a header in bytes, from [§Framing][framing].
+
+[framing]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/yamux/README.md#framing -/
 def headerSize : Nat :=
   -- Framing: 8 + 8 + 16 + 32 + 32 bits, so each header has a 12 byte overhead.
   12
 
-/-- The window of a new stream in bytes, from the section Flow Control. -/
+/-- The window of a new stream in bytes, from [§Flow Control][flow-control].
+
+[flow-control]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/yamux/README.md#flow-control -/
 def initialWindow : Nat :=
   -- Flow Control: each stream starts with a window of 256KiB, that is `2^18` bytes.
   262144
 
-/-- The flag that starts a stream, from the section Flag Field. -/
+/-- The flag that starts a stream, SYN of [§Flag Field][flag-field].
+
+[flag-field]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/yamux/README.md#flag-field -/
 def syn : UInt16 := 0x1
 
-/-- The flag that acknowledges the start of a stream. -/
+/-- The flag that acknowledges the start of a stream, ACK of [§Flag Field][flag-field].
+
+[flag-field]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/yamux/README.md#flag-field -/
 def ack : UInt16 := 0x2
 
-/-- The flag that closes a stream for writing. -/
+/-- The flag that closes a stream for writing, FIN of [§Flag Field][flag-field].
+
+[flag-field]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/yamux/README.md#flag-field -/
 def fin : UInt16 := 0x4
 
-/-- The flag that resets a stream. -/
+/-- The flag that resets a stream, RST of [§Flag Field][flag-field].
+
+[flag-field]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/yamux/README.md#flag-field -/
 def rst : UInt16 := 0x8
 
-/-- The go-away code of a normal termination, from the section Session termination. -/
+/-- The go-away code of a normal termination, from [§Session termination][session-termination].
+
+[session-termination]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/yamux/README.md#session-termination -/
 def goAwayNormal : UInt32 := 0
 
-/-- The go-away code of a protocol error. -/
+/-- The go-away code of a protocol error, from [§Session termination][session-termination].
+
+[session-termination]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/yamux/README.md#session-termination -/
 def goAwayProtocolError : UInt32 := 1
 
-/-- The go-away code of an internal error. -/
+/-- The go-away code of an internal error, from [§Session termination][session-termination].
+
+[session-termination]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/yamux/README.md#session-termination -/
 def goAwayInternalError : UInt32 := 2
 
 /-- The type of a frame, which says what its length means. -/
@@ -65,7 +85,9 @@ inductive Kind where
   | goAway
   deriving Repr, DecidableEq
 
-/-- The byte of a type. -/
+/-- The byte of a type, from [§Type Field][type-field].
+
+[type-field]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/yamux/README.md#type-field -/
 def Kind.toUInt8 : Kind → UInt8
   -- Type Field: 0x0 Data, 0x1 Window Update, 0x2 Ping, 0x3 Go Away.
   | .data => 0
@@ -143,26 +165,28 @@ def encode (frame : Frame) : List UInt8 :=
     frame.data.data.toList
 
 /-- The frame at the start of the input, and the bytes after it. -/
-def decode (bytes : List UInt8) : Except YamuxError (Frame × List UInt8) := do
+def decode (bytes : List UInt8) : Except YamuxError (Frame × List UInt8) :=
   -- Framing: the 12 bytes of the header.
   let header := bytes.take headerSize
-  if header.length < headerSize then throw (.shortHeader header.length)
-  let rest := bytes.drop headerSize
-  -- Version Field: always set to 0.
-  let version := header.getD 0 0
-  if version ≠ 0 then throw (.version version)
-  -- Type Field: one of 0x0 to 0x3.
-  let kindByte := header.getD 1 0
-  let some kind := Kind.ofUInt8? kindByte | throw (.unknownKind kindByte)
-  -- Flags (16 bits), big endian; bits other than SYN, ACK, FIN and RST are kept, not checked.
-  let flags := (Base.ByteOrder.ofBE ((header.drop 2).take 2)).toUInt16
-  -- StreamID (32 bits), big endian.
-  let streamId := (Base.ByteOrder.ofBE ((header.drop 4).take 4)).toUInt32
-  -- Length (32 bits), big endian.
-  let length := (Base.ByteOrder.ofBE (header.drop 8)).toUInt32
-  -- Length Field: a Data frame has that many bytes after the header, and other types none.
-  let size := if kind = .data then length.toNat else 0
-  let (body, after) ← Encoding.ByteReader.bytes (.truncated size) size rest
-  return (⟨kind, flags, streamId, length, ⟨body.toArray⟩⟩, after)
+  if short : header.length < headerSize then .error (.shortHeader header.length)
+  else do
+    have full : 12 ≤ header.length := Nat.le_of_not_lt short
+    let rest := bytes.drop headerSize
+    -- Version Field: always set to 0.
+    let version := header[0]
+    if version ≠ 0 then throw (.version version)
+    -- Type Field: one of 0x0 to 0x3.
+    let kindByte := header[1]
+    let some kind := Kind.ofUInt8? kindByte | throw (.unknownKind kindByte)
+    -- Flags (16 bits), big endian; bits other than SYN, ACK, FIN and RST are kept, not checked.
+    let flags := (Base.ByteOrder.ofBE ((header.drop 2).take 2)).toUInt16
+    -- StreamID (32 bits), big endian.
+    let streamId := (Base.ByteOrder.ofBE ((header.drop 4).take 4)).toUInt32
+    -- Length (32 bits), big endian.
+    let length := (Base.ByteOrder.ofBE (header.drop 8)).toUInt32
+    -- Length Field: a Data frame has that many bytes after the header, and other types none.
+    let size := if kind = .data then length.toNat else 0
+    let (body, after) ← Encoding.ByteReader.bytes (.truncated size) size rest
+    return ({ kind, flags, streamId, length, data := ⟨body.toArray⟩ }, after)
 
 end EthLib.Networking.Libp2p.Yamux

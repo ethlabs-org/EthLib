@@ -156,7 +156,7 @@ theorem recordKept_initiateValidatorExit {state after : BeaconState preset fork}
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨-, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact .refl _
-  · have same := (exitQueue_validators queue).1
+  · have same := (exitEpochAndUpdateChurnAtFork_validators queue).1
     exact (RecordKept.of_validators same).trans <|
       .setValidator ((getValidator_of_validators_eq same index).trans found) set rfl rfl
 
@@ -697,9 +697,9 @@ theorem applyPendingDeposit_registry_izar (izar : .izar ≤ fork)
     obtain ⟨added, addedOk, ⟨-, rfl⟩ | ⟨-, index, validator, withdrawable, position, read, -,
       written⟩⟩ := applyPendingDeposit_new_pq izar located bls computed
     · exact .inr ⟨rfl, _, addValidatorToRegistry_validators_eq_push addedOk, rfl,
-        by simp only [getValidatorFromDeposit, izar, ↓reduceIte, and_self]⟩
+        by simp only [validatorOfDeposit, validatorOfRounded, izar, ↓reduceIte, and_self]⟩
     · exact .inr ⟨rfl, _, (exitAtOnce_spec addedOk position read written).1, rfl,
-        by simp only [getValidatorFromDeposit, izar, ↓reduceIte, and_self]⟩
+        by simp only [validatorOfDeposit, validatorOfRounded, izar, ↓reduceIte, and_self]⟩
 
 /-- A walk along the deposits that a pass reads.
 

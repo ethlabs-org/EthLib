@@ -187,7 +187,7 @@ theorem advanceSlot_reachedExitsKept (computed : advanceSlot config checks state
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   have epoched : ReachedExitsKept (getCurrentEpoch state).toNat state run.epoched := by
-    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · have kept := processEpoch_reachedExitsKept epochedOk
       rw [cachedEq] at kept
       exact kept

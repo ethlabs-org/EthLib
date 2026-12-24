@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Consensus.Proofs.Transition.Schedule
+public import EthLib.Consensus.Proofs.Transition.OnForkSchedule
 public import EthLib.Consensus.Proofs.Transition.Totality.CandidateDraws
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRun
 import EthLib.Consensus.Proofs.Transition.ActiveKept
@@ -323,7 +323,7 @@ A slot books an exit after its epoch plus `MAX_SEED_LOOKAHEAD`, after `F + 4` wi
 A slot slashes no validator, so they stay candidates. -/
 theorem CandidatesFillAtEnds.of_upgradeToPq {pre : BeaconState preset .hegota}
     (ordered : config.ForkEpochsOrdered)
-    (on : OnSchedule config (⟨.hegota, pre⟩ : ForkedBeaconState preset))
+    (on : OnForkSchedule config (⟨.hegota, pre⟩ : ForkedBeaconState preset))
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     -- An exit that a slot of `F` books lands after `F + 4`.
     (exits : preset.MIN_SEED_LOOKAHEAD.toNat + 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -338,7 +338,7 @@ theorem CandidatesFillAtEnds.of_upgradeToPq {pre : BeaconState preset .hegota}
   have reachedSlot := advanceSlotsAcross_slot steps reachedOk
   simp only at reachedSlot
   -- The reached state is at Izar, so it is in `F` or later.
-  have reachedOn := advanceSlotsAcross_onSchedule ordered on reachedOk
+  have reachedOn := advanceSlotsAcross_onForkSchedule ordered on reachedOk
   have maximal : ∀ f : Fork, .pq ≤ f → f = .pq := by
     intro f
     cases f <;> decide
@@ -365,8 +365,8 @@ theorem CandidatesFillAtEnds.of_upgradeToPq {pre : BeaconState preset .hegota}
   have firstSlot := advanceSlotsAcross_slot _ stepOk
   simp only at lastSlot firstSlot
   -- The last Heze slot is before `F`, and the first slot of `F` is at Izar.
-  have lastOn := advanceSlotsAcross_onSchedule ordered on lastOk
-  have firstOn := advanceSlotsAcross_onSchedule ordered lastOn stepOk
+  have lastOn := advanceSlotsAcross_onForkSchedule ordered on lastOk
+  have firstOn := advanceSlotsAcross_onForkSchedule ordered lastOn stepOk
   have lastEarly : last.fork ≠ .pq := by
     rw [lastOn, Ne, Config.forkAtEpoch_eq_pq_iff, UInt64.le_iff_toNat_le]
     simp only [computeEpochAtSlot, UInt64.toNat_div]
@@ -455,7 +455,7 @@ theorem ChainHolds.processSlotsAcross_upgradeToPq
     (fits : startEpoch + epochs ≤ lastEpoch) (delays : config.UpgradeDelayFits)
     (orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat)
     (ordered : config.ForkEpochsOrdered)
-    (on : OnSchedule config (⟨.hegota, pre⟩ : ForkedBeaconState preset))
+    (on : OnForkSchedule config (⟨.hegota, pre⟩ : ForkedBeaconState preset))
     (holds : ChainHolds config start step budget startEpoch blocks pre)
     -- An exit that a slot of `F` books lands after `F + 4`, as on both presets.
     (exits : preset.MIN_SEED_LOOKAHEAD.toNat + 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -517,7 +517,7 @@ theorem ChainHolds.processSlotsAcross_upgradeToPq
     (fun _ _ _ _ _ => izarAligned (by decide))
   refine ⟨after, ok, ?_, afterHolds⟩
   -- The run stays on the schedule, and its last slot is in `F` or later.
-  have scheduled := processSlotsAcross_onSchedule ordered on ok
+  have scheduled := processSlotsAcross_onForkSchedule ordered on ok
   have reached : after.state.slot = slot := by
     simp only [processSlotsAcross, bind_ok_iff, ensure_ok_iff] at ok
     obtain ⟨_, _, advanced⟩ := ok

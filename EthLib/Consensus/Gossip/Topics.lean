@@ -95,14 +95,14 @@ def GossipTopic.name : GossipTopic → String
   | .proposerPreferences => "proposer_preferences"
 
 /-- The topics with no subnet, each with its name. -/
-def GossipTopic.global : List GossipTopic :=
+def GossipTopic.globalTopics : List GossipTopic :=
   [.beaconBlock, .beaconAggregateAndProof, .voluntaryExit, .proposerSlashing, .attesterSlashing,
     .syncCommitteeContributionAndProof, .lightClientFinalityUpdate,
     .lightClientOptimisticUpdate, .blsToExecutionChange, .executionPayloadBid, .executionPayload,
     .payloadAttestationMessage, .proposerPreferences]
 
 /-- The topics that Gloas adds, as EIP-7732 lists them in its section "P2P changes". -/
-def GossipTopic.gloas : List GossipTopic :=
+def GossipTopic.gloasTopics : List GossipTopic :=
   [.executionPayloadBid, .executionPayload, .payloadAttestationMessage, .proposerPreferences]
 
 /-- The topics with a subnet, each with its base name. -/
@@ -113,7 +113,7 @@ def GossipTopic.subnetBases : List (String × (SubnetID → GossipTopic)) :=
 /-- The topic with a name, if one has it. -/
 def GossipTopic.ofName? (name : String) : Option GossipTopic :=
   -- A topic with no subnet has the name itself.
-  match GossipTopic.global.find? (·.name == name) with
+  match GossipTopic.globalTopics.find? (·.name == name) with
   | some topic => some topic
   -- A subnet topic has a base name, an underscore, and a subnet ID in decimal below `2^64`.
   --
@@ -121,7 +121,9 @@ def GossipTopic.ofName? (name : String) : Option GossipTopic :=
   | none => GossipTopic.subnetBases.findSome? fun (base, topic) =>
     (Networking.Gossip.parseSubnetTopicName base name).map topic
 
-/-- The number of sync committee subnets. -/
+/-- The number of sync committee subnets.
+
+The Altair honest validator specification sets it, §Constants, Misc. -/
 def SYNC_COMMITTEE_SUBNET_COUNT : UInt64 := Networking.Enr.SYNC_COMMITTEE_SUBNET_COUNT.toUInt64
 
 /--
@@ -149,7 +151,7 @@ def Config.gossipTopics (config : Config) (fork : Fork) : List GossipTopic :=
   -- Ring PQ p2p-interface at `bc90a2e25` drops the BLS-era topics and uses one subnet.
   if .pq ≤ fork then
     [.beaconBlock, .beaconAttestation 0, .proposerSlashing, .attesterSlashing] ++
-      subnetTopics config.DATA_COLUMN_SIDECAR_SUBNET_COUNT .dataColumnSidecar ++ GossipTopic.gloas
+      subnetTopics config.DATA_COLUMN_SIDECAR_SUBNET_COUNT .dataColumnSidecar ++ GossipTopic.gloasTopics
   -- Izar removes the aggregate, exit, sync committee and credential change topics.
   --
   -- That is izar p2p-interface at 9950691c4 (lines 139-149, 253-337, 742-747).
@@ -160,7 +162,7 @@ def Config.gossipTopics (config : Config) (fork : Fork) : List GossipTopic :=
   else if .izar ≤ fork then
     [.beaconBlock] ++ subnetTopics config.ATTESTATION_SUBNET_COUNT .beaconAttestation ++
       [.proposerSlashing, .attesterSlashing] ++
-      subnetTopics config.DATA_COLUMN_SIDECAR_SUBNET_COUNT .dataColumnSidecar ++ GossipTopic.gloas
+      subnetTopics config.DATA_COLUMN_SIDECAR_SUBNET_COUNT .dataColumnSidecar ++ GossipTopic.gloasTopics
   else
   -- Phase 0 has the block and aggregate topics, and `ATTESTATION_SUBNET_COUNT` attestation subnets.
   [.beaconBlock, .beaconAggregateAndProof] ++
@@ -184,7 +186,7 @@ def Config.gossipTopics (config : Config) (fork : Fork) : List GossipTopic :=
     subnetTopics config.DATA_COLUMN_SIDECAR_SUBNET_COUNT .dataColumnSidecar
   else []) ++
   -- Gloas adds the bid, payload, payload attestation and preference topics, as EIP-7732 specifies.
-  (if .glamsterdam ≤ fork then GossipTopic.gloas else [])
+  (if .glamsterdam ≤ fork then GossipTopic.gloasTopics else [])
 
 /--
 The subnet of an attestation, from the committees per slot, its slot and its committee index.
@@ -197,7 +199,7 @@ def computeSubnetForAttestation (preset : Preset) (config : Config)
     (committeesPerSlot : UInt64) (slot : Slot) (committeeIndex : CommitteeIndex) :
     Except (SubnetError ShuffleError) SubnetID := do
   -- At ring PQ `bc90a2e25` attestations have one subnet.
-  let count := if .pq ≤ config.forkAtEpoch (computeEpochAtSlot preset slot) then 1
+  let count := if .pq ≤ config.consensusForkAtEpoch (computeEpochAtSlot preset slot) then 1
     else config.ATTESTATION_SUBNET_COUNT
   -- A zero count of attestation subnets is an error.
   if count = 0 then throw .zeroSubnetCount
@@ -245,7 +247,7 @@ def computeSubscribedSubnets (preset : Preset) (config : Config)
   --
   -- PQ spec `2536cc1d6` subscribes to `SUBNETS_PER_NODE_PQ` subnets, one index each.
   let params := config.toSubnetParameters
-  let params := if .pq ≤ config.forkAtEpoch epoch then
+  let params := if .pq ≤ config.consensusForkAtEpoch epoch then
       { params with ATTESTATION_SUBNET_COUNT := 1, SUBNETS_PER_NODE := config.SUBNETS_PER_NODE_PQ }
     else params
   -- The rule of the network layer, with the shuffle of the preset as its permutation.

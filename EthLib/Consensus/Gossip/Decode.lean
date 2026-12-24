@@ -48,7 +48,7 @@ def decodeGossipAtTopic (preset : Preset) (config : Config) (genesisValidatorsRo
     .bounds
   -- The name must be that of a topic of the fork, and only such a topic has a bound.
   let some topic := GossipTopic.ofName? name | throw (.bounds (.topicNotAtFork name fork))
-  let some bound := topicBound preset config fork topic
+  let some bound := topicPayloadBound preset config fork topic
     | throw (.bounds (.topicNotAtFork name fork))
   -- The data is the Snappy block of a payload within the payload cap and the bound of the topic.
   let payload ← (decodePayload config.MAX_PAYLOAD_SIZE bound data).mapError .payload

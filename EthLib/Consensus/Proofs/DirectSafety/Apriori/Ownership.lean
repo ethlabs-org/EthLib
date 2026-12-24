@@ -24,15 +24,20 @@ noncomputable section
 
 abbrev ix (x u : ForkedBeaconState preset) :=
   (getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat
-theorem penalties_monotone (x : ForkedBeaconState preset) (high : Nat) :
-    Monotone (windowPenalties (config := config) x high) := by
+/-- The window penalties grow with the number of epochs, with either value of the Gloas flag. -/
+theorem penalties_monotoneWith (gloas : Bool) (x : ForkedBeaconState preset) (high : Nat) :
+    Monotone (windowPenaltiesWith (config := config) gloas x high) := by
   intro a b less
-  unfold windowPenalties windowPenaltiesWith
+  unfold windowPenaltiesWith
   have included : List.range a <+: List.range b := by
     obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le less
     rw [List.range_add]
     exact List.prefix_append _ _
   exact (included.sublist.map _).sum_le_sum (fun _ _ => Nat.zero_le _)
+
+theorem penalties_monotone (x : ForkedBeaconState preset) (high : Nat) :
+    Monotone (windowPenalties (config := config) x high) :=
+  penalties_monotoneWith false x high
 
 def commonSlashed (x y : ForkedBeaconState preset) (c : Finset BLSPubkey) :=
   Models.stake (effectiveWeight x.state) (c.filter (SlashedAt y.state ·))
@@ -125,10 +130,17 @@ def FreshTags (queue : List TaggedEntry) (calls : List (IndexedDepartureCall pre
 def Cutoff (x : ForkedBeaconState preset) (high : Nat) (selected : List SelectedCharge) : Prop :=
   ∀ c ∈ selected, c.epoch + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤ c.paidAt ∧
     c.paidAt ≤ horizonEnd x high
-def SelectedCapacity (x : ForkedBeaconState preset) (high : Nat)
+/-- The selected charges fit the due consolidation carry and the consolidation transfers.
+
+The transfers are those of the Gloas flag `gloas`. -/
+def SelectedCapacityWith (gloas : Bool) (x : ForkedBeaconState preset) (high : Nat)
     (selected : List SelectedCharge) : Prop :=
   (selected.map (·.amount)).sum ≤ dueConsolidationCarry (config := config) x high +
-      consolidationTransfers (config := config) x high
+      consolidationTransfersWith (config := config) gloas x high
+/-- The selected charges fit the due consolidation carry and the transfers without Gloas. -/
+abbrev SelectedCapacity (x : ForkedBeaconState preset) (high : Nat)
+    (selected : List SelectedCharge) : Prop :=
+  SelectedCapacityWith (config := config) false x high selected
 structure OwnedRelease where
   baseline : Nat
   external : Nat
@@ -147,9 +159,8 @@ def ActualPaymentCoverage (events : List (BalanceEvent preset))
       !initial.any (fun c => c.sourceIndex.toNat == p.source)
 
 def initialTags (queue : List PendingConsolidation) : List TaggedEntry :=
-  (queue.zipIdx).map fun (entry, position) => ⟨entry, .initial position, 0, 0⟩
-def pendingQueue (s : ForkedBeaconState preset) : List PendingConsolidation :=
-  if electra : .pectra ≤ s.fork then (s.state.pendingConsolidations electra).data.toList else []
+  (queue.zipIdx).map fun (entry, position) =>
+    { entry, tag := .initial position, amount := 0, epoch := 0 }
 inductive TaggedPass {fork : Fork} (next : Epoch) :
     BeaconState preset fork → List TaggedEntry → BeaconState preset fork →
     List TaggedEntry → List TaggedEntry → List (TaggedEntry × Payment preset) → Prop where
@@ -187,8 +198,10 @@ def TagEvent (e : BalanceEvent preset) (position : Nat)
       called.call.left = t.consolidationBalanceToConsume electra ∧
       computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first ∧
       getConsolidationChurnLimit config s = .ok called.call.rate ∧
-      after = before ++ [⟨⟨sourceIndex, targetIndex⟩, .fresh position,
-        called.call.amount.toNat, called.call.epoch.toNat⟩] ∧
+      after = before ++ [{ entry := { sourceIndex, targetIndex }
+                           tag := .fresh position
+                           amount := called.call.amount.toNat
+                           epoch := called.call.epoch.toNat }] ∧
       consumed = [] ∧ payments = [] ∧ calls = [called]) ∨
     (∃ fork, ∃ s t u : BeaconState preset fork, ∃ electra : .pectra ≤ fork, ∃ next,
       e.source = .consolidations ∧ e.before = ⟨fork, s⟩ ∧ e.after = ⟨fork, t⟩ ∧
@@ -420,7 +433,7 @@ def initialPot (x : ForkedBeaconState preset) (high pot index : Nat) : Nat × Na
         if v.withdrawableEpoch.toNat ≤ horizonEnd x high then
           if pot = 2 then min (actualBalanceAt x i) v.effectiveBalance.toNat
           else if pot = 3 && !isActiveValidator v (getCurrentEpoch x.state) then
-            min (actualBalanceAt x i) (withdrawalMaxEffectiveBalance preset x.fork v).toNat -
+            min (actualBalanceAt x i) (maxEffectiveBalanceAtFork preset x.fork v).toNat -
               v.effectiveBalance.toNat
           else 0
         else 0).getD 0)
@@ -465,17 +478,17 @@ def ReserveCut (x : ForkedBeaconState preset) (high : Nat)
       initial.exitEpoch ≠ FAR_FUTURE_EPOCH → u.state.validators.data[i]? = some v →
       (∃ epoch, demandEpoch ≤ epoch ∧ SupportedAt epoch v) →
       max (effectiveAt u i)
-        (min (actualBalanceAt u i) (withdrawalMaxEffectiveBalance preset u.fork v).toNat) ≤
+        (min (actualBalanceAt u i) (maxEffectiveBalanceAtFork preset u.fork v).toNat) ≤
           effectiveAt x i + (held o i ∩ o.endpoint).card) ∧
     (∀ i, InitialPending x high i → i ∉ o.retired →
       FundingRelevant u demandEpoch suffix i → ∀ v,
       u.state.validators.data[i]? = some v →
-      min (actualBalanceAt u i) (withdrawalMaxEffectiveBalance preset u.fork v).toNat ≤
+      min (actualBalanceAt u i) (maxEffectiveBalanceAtFork preset u.fork v).toNat ≤
         (held o i).card) ∧
     (∀ c ∈ suffix, ∀ v, u.state.validators.data[c.sourceIndex.toNat]? = some v →
       v.withdrawableEpoch ≤ demandEpoch → ¬ NewReference x c.sourceIndex.toNat →
       min (actualBalanceAt u c.sourceIndex.toNat)
-        (withdrawalMaxEffectiveBalance preset u.fork v).toNat ≤
+        (maxEffectiveBalanceAtFork preset u.fork v).toNat ≤
           (held o c.sourceIndex.toNat).card) ∧
     (∀ i v, u.state.validators.data[i]? = some v → ¬ NewReference x i →
       (¬ ∃ c ∈ pendingQueue x, c.sourceIndex.toNat = i) →
@@ -486,13 +499,13 @@ def ReserveCut (x : ForkedBeaconState preset) (high : Nat)
         (∃ c ∈ suffix, c.sourceIndex.toNat = i) ∧
           (¬ ∃ c ∈ pendingQueue x, c.sourceIndex.toNat = i)) →
       max (effectiveAt u i)
-        (min (actualBalanceAt u i) (withdrawalMaxEffectiveBalance preset u.fork v).toNat) ≤
+        (min (actualBalanceAt u i) (maxEffectiveBalanceAtFork preset u.fork v).toNat) ≤
           (held o i).card) ∧
     (∀ i, InitialPending x high i → ∀ v initial,
       u.state.validators.data[i]? = some v → x.state.validators.data[i]? = some initial →
       isActiveValidator initial (getCurrentEpoch x.state) → i ∉ o.retired →
       FundingRelevant u demandEpoch suffix i →
-      min (actualBalanceAt u i) (withdrawalMaxEffectiveBalance preset u.fork v).toNat ≤
+      min (actualBalanceAt u i) (maxEffectiveBalanceAtFork preset u.fork v).toNat ≤
         effectiveAt x i + (held o i ∩ o.endpoint).card ∧
       effectiveAt u i ≤ effectiveAt x i + (held o i ∩ o.endpoint).card) ∧
     (∀ i v, u.state.validators.data[i]? = some v → SupportedAt demandEpoch v →
@@ -614,6 +627,23 @@ inductive FrameStep (config : Config) (checks : SignatureChecks) :
       (electra : .pectra ≤ fork)
       (ok : processWithdrawalRequest config s electra request = .ok t) :
       FrameStep config checks ⟨fork, s⟩ ⟨fork, t⟩
+  | settle {fork : Fork} {s t : BeaconState preset fork} (gloas : .glamsterdam ≤ fork)
+      (ok : settleParentPayment s gloas = .ok t) : FrameStep config checks ⟨fork, s⟩ ⟨fork, t⟩
+  | builderDeposit {fork : Fork} {s t : BeaconState preset fork} {request : BuilderDepositRequest}
+      (gloas : .glamsterdam ≤ fork)
+      (ok : processBuilderDepositRequest config checks s gloas request = .ok t) :
+      FrameStep config checks ⟨fork, s⟩ ⟨fork, t⟩
+  | builderExit {fork : Fork} {s t : BeaconState preset fork} {request : BuilderExitRequest}
+      (gloas : .glamsterdam ≤ fork)
+      (ok : processBuilderExitRequest config s gloas request = .ok t) :
+      FrameStep config checks ⟨fork, s⟩ ⟨fork, t⟩
+  | payloadRecord {fork : Fork} {s : BeaconState preset fork} (gloas : .glamsterdam ≤ fork)
+      {bits : Vector Bool preset.SLOTS_PER_HISTORICAL_ROOT.toNat}
+      (written : writeCircular (s.executionPayloadAvailability gloas).bits
+        s.latestBlockHeader.slot true = .ok bits) :
+      FrameStep config checks ⟨fork, s⟩ ⟨fork, { s with
+        executionPayloadAvailability := fun _ => ⟨bits⟩
+        latestBlockHash := fun _ => (s.latestExecutionPayloadBid gloas).blockHash }⟩
 inductive FramePath (config : Config) (checks : SignatureChecks) :
     ForkedBeaconState preset → ForkedBeaconState preset → Prop where
   | nil : FramePath config checks s s
@@ -710,7 +740,8 @@ theorem ReservedFrame.trans
 private theorem reserveCut_slot {fork : Fork} {s : BeaconState preset fork}
     (reserve : ReserveCut x high ⟨fork, s⟩ epoch suffix owned) :
     ReserveCut x high ⟨fork, { s with slot := next }⟩ epoch suffix owned := by
-  simpa only [ReserveCut, potential, FundingRelevant, effectiveAt, actualBalanceAt, pendingQueue]
+  simpa only [ReserveCut, potential, FundingRelevant, effectiveAt, actualBalanceAt, pendingQueue,
+    fundingSources]
     using reserve
 theorem reservedFrame_slot {fork : Fork} {s : BeaconState preset fork}
     (checked : addChecked s.slot 1 = .ok next)
@@ -730,17 +761,17 @@ private theorem reserveCut_cache {fork : Fork} {s t : BeaconState preset fork}
     ReserveCut x high ⟨fork, t⟩ epoch suffix owned := by
   obtain ⟨_, rfl⟩ := processSlot_ok ok
   simpa only [ReserveCut, potential, FundingRelevant, effectiveAt, actualBalanceAt,
-    getCurrentEpoch, pendingQueue] using reserve
+    getCurrentEpoch, pendingQueue, fundingSources] using reserve
 private theorem reserveCut_justification {fork : Fork} {s t : BeaconState preset fork}
     (ok : processJustificationAndFinalization s = .ok t)
     (reserve : ReserveCut x high ⟨fork, s⟩ epoch suffix owned) :
     ReserveCut x high ⟨fork, t⟩ epoch suffix owned := by
   obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok ok
   · exact reserve
-  · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+  · have rest := weighJustificationAndFinalization_frame weighed
     rw [← rest] at reserve
     simpa only [ReserveCut, potential, FundingRelevant, effectiveAt, actualBalanceAt,
-      getCurrentEpoch, pendingQueue] using reserve
+      getCurrentEpoch, pendingQueue, fundingSources] using reserve
 private theorem reserveCut_inactivity {fork : Fork} {s t : BeaconState preset fork}
     {altair : .altair ≤ fork} (ok : processInactivityUpdates config s altair = .ok t)
     (reserve : ReserveCut x high ⟨fork, s⟩ epoch suffix owned) :
@@ -752,7 +783,7 @@ private theorem reserveCut_inactivity {fork : Fork} {s t : BeaconState preset fo
   · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
     obtain ⟨_, _, _, _, rfl⟩ := ok
     simpa only [ReserveCut, potential, FundingRelevant, effectiveAt, actualBalanceAt,
-      getCurrentEpoch, pendingQueue] using reserve
+      getCurrentEpoch, pendingQueue, fundingSources] using reserve
 theorem reservedFrame_cache {fork : Fork} {s t : BeaconState preset fork}
     (ok : processSlot s = .ok t)
     (reserve : ReserveCut x high ⟨fork, s⟩ epoch (queue.map (·.entry)) owned)
@@ -769,18 +800,24 @@ theorem reservedFrame_cache {fork : Fork} {s t : BeaconState preset fork}
   exact ⟨.cons (.cache ok) .nil, UInt64.le_refl _, identity, assignment, assignment,
     erasure, sameQueue ▸ erasure, reserve, reserveCut_cache ok reserve⟩
 private theorem reservedFrame_advanceSlot_nonlast {fork : Fork} {s t : BeaconState preset fork}
+    -- Processing one slot takes the state `s` to the state `t`.
     (ok : advanceSlot config checks s = .ok t)
+    -- The next slot starts no epoch, so no epoch processing runs.
     (nonlast : ∀ next, addChecked s.slot 1 = .ok next →
       next % preset.SLOTS_PER_EPOCH ≠ 0)
+    -- The reserve cut of `owned` holds at `s`, from the epoch `epoch`, for the tagged queue.
     (reserve : ReserveCut x high ⟨fork, s⟩ epoch (queue.map (·.entry)) owned)
+    -- Each fresh tag of the queue bounds the original of its source by its amount and rounding.
     (assignment : AssignmentCut rounding queue owned)
+    -- The tagged queue is the queue of pending consolidations of `s`.
     (erasure : QueueErasure queue (pendingQueue ⟨fork, s⟩)) :
+    -- The slot is a reserved frame that keeps `owned` and the epoch `epoch`.
     ReservedFrame (config := config) (checks := checks) x high rounding
       ⟨fork, s⟩ ⟨fork, t⟩ epoch epoch queue owned owned := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
   -- Inside an epoch the epoch step keeps the cached state.
   have epochedEq := run.epochedOk
-  rw [epochIfLast_of_inside (nonlast run.next run.nextOk), Except.ok.injEq] at epochedEq
+  rw [processEpochIfLastSlot_of_inside (nonlast run.next run.nextOk), Except.ok.injEq] at epochedEq
   have checked : addChecked run.cached.slot 1 = .ok run.next := by
     rw [processSlot_slot run.cachedOk]
     exact run.nextOk
@@ -791,12 +828,18 @@ private theorem reservedFrame_advanceSlot_nonlast {fork : Fork} {s t : BeaconSta
   rw [AdvanceSlotRun.result, ← epochedEq]
   exact first.trans last
 theorem reservedFrame_advanceSlot_inside {fork : Fork} {s t : BeaconState preset fork}
+    -- Processing one slot takes the state `s` to the state `t`.
     (ok : advanceSlot config checks s = .ok t)
+    -- The next slot starts no epoch, so no epoch processing runs.
     (nonlast : ∀ next, addChecked s.slot 1 = .ok next →
       next % preset.SLOTS_PER_EPOCH ≠ 0)
+    -- The reserve cut of `owned` holds at `s`, from its current epoch, for the tagged queue.
     (reserve : ReserveCut x high ⟨fork, s⟩ (getCurrentEpoch s) (queue.map (·.entry)) owned)
+    -- Each fresh tag of the queue bounds the original of its source by its amount and rounding.
     (assignment : AssignmentCut rounding queue owned)
+    -- The tagged queue is the queue of pending consolidations of `s`.
     (erasure : QueueErasure queue (pendingQueue ⟨fork, s⟩)) :
+    -- The slot is a reserved frame from the epoch of `s` to the epoch of `t` that keeps `owned`.
     ReservedFrame (config := config) (checks := checks) x high rounding
       ⟨fork, s⟩ ⟨fork, t⟩ (getCurrentEpoch s) (getCurrentEpoch t) queue owned owned := by
   have sameEpoch : getCurrentEpoch t = getCurrentEpoch s := by
@@ -816,7 +859,7 @@ theorem reservedFrame_justification {fork : Fork} {s t : BeaconState preset fork
   have sameQueue : pendingQueue ⟨fork, t⟩ = pendingQueue ⟨fork, s⟩ := by
     obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok ok
     · rfl
-    · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+    · have rest := weighJustificationAndFinalization_frame weighed
       rw [← rest]
       rfl
   have identity : OwnedFrame owned owned :=
@@ -917,12 +960,18 @@ theorem ReservedReplay.paired_rounds
   | nil => exact .nil
   | cons _ _ event _ ih => exact List.rel_append event.paired_rounds ih
 theorem ReservedPayments.paired_releases
+    -- The paid entries, each with its tag and its payment.
     {tagged : List (TaggedEntry × Payment preset)}
+    -- `history` is a reserved pass of the pending consolidations that pays `tagged`.
     (history : ReservedPayments x high rounding next position s queue t
       suffix tagged allocations before after) :
+    -- Each paid entry and its allocation, in order, satisfy the facts below.
     List.Forall₂ (fun pair allocation => (match pair.1.tag with
+      -- A source already in the queue at the start releases no baseline.
       | .initial _ => allocation.baseline = 0
+      -- A fresh source releases a baseline of at most its charged amount plus its rounding.
       | .fresh _ => allocation.baseline ≤ pair.1.amount + allocation.sourceRound) ∧
+        -- The payment is the moved external units plus the released baseline.
         pair.2.amount = allocation.external + allocation.baseline)
       tagged allocations := by
   induction history with
@@ -933,12 +982,18 @@ theorem ReservedPayments.paired_releases
     refine .cons ⟨?_, moved.2.2.choose_spec.choose_spec.2.2.2.2.2.1⟩ ih
     split <;> simp_all
 theorem ReservedEvent.paired_releases
+    -- The paid entries, each with its tag and its payment.
     {tagged : List (TaggedEntry × Payment preset)}
+    -- `event` is a reserved balance event that pays `tagged` with `allocations`.
     (event : ReservedEvent x high eventPosition paymentPosition rounding e
       queue suffix tagged allocations before after) :
+    -- Each paid entry and its allocation, in order, satisfy the facts below.
     List.Forall₂ (fun pair allocation => (match pair.1.tag with
+      -- A source already in the queue at the start releases no baseline.
       | .initial _ => allocation.baseline = 0
+      -- A fresh source releases a baseline of at most its charged amount plus its rounding.
       | .fresh _ => allocation.baseline ≤ pair.1.amount + allocation.sourceRound) ∧
+        -- The payment is the moved external units plus the released baseline.
         pair.2.amount = allocation.external + allocation.baseline)
       tagged allocations := by
   by_cases consolidation : e.source = .consolidations
@@ -952,36 +1007,54 @@ theorem ReservedEvent.paired_releases
     rw [empty.1, empty.2.1]
     exact .nil
 theorem ReservedReplay.paired_releases
+    -- The paid entries, each with its tag and its payment.
     {tagged : List (TaggedEntry × Payment preset)}
+    -- `history` is a reserved replay of the events that pays `tagged` with `allocations`.
     (history : ReservedReplay (config := config) (checks := checks) x high rounding
       start startEpoch finish finishEpoch eventPosition paymentPosition callPosition
       events queue final tagged allocations calls before after) :
+    -- Each paid entry and its allocation, in order, satisfy the facts below.
     List.Forall₂ (fun pair allocation => (match pair.1.tag with
+      -- A source already in the queue at the start releases no baseline.
       | .initial _ => allocation.baseline = 0
+      -- A fresh source releases a baseline of at most its charged amount plus its rounding.
       | .fresh _ => allocation.baseline ≤ pair.1.amount + allocation.sourceRound) ∧
+        -- The payment is the moved external units plus the released baseline.
         pair.2.amount = allocation.external + allocation.baseline)
       tagged allocations := by
   induction history with
   | nil => exact .nil
   | cons _ _ event _ ih => exact List.rel_append event.paired_releases ih
 theorem ReservedReplay.paired_baselines
+    -- The paid entries, each with its tag and its payment.
     {tagged : List (TaggedEntry × Payment preset)}
+    -- `history` is a reserved replay of the events that pays `tagged` with `allocations`.
     (history : ReservedReplay (config := config) (checks := checks) x high rounding
       start startEpoch finish finishEpoch eventPosition paymentPosition callPosition
       events queue final tagged allocations calls before after) :
+    -- Each paid entry and its allocation, in order, satisfy the fact below.
     List.Forall₂ (fun pair allocation => match pair.1.tag with
+      -- A source already in the queue at the start releases no baseline.
       | .initial _ => allocation.baseline = 0
+      -- A fresh source releases a baseline of at most its charged amount plus its rounding.
       | .fresh _ => allocation.baseline ≤ pair.1.amount + allocation.sourceRound)
       tagged allocations :=
   history.paired_releases.imp fun _ _ both => both.1
 private theorem ReservedReplay.source_once
+    -- The paid entries, each with its tag and its payment.
     {tagged : List (TaggedEntry × Payment preset)}
+    -- `history` is a reserved replay of the events that pays `tagged` with `allocations`.
     (history : ReservedReplay (config := config) (checks := checks) x high rounding
       start startEpoch finish finishEpoch eventPosition paymentPosition callPosition
       events queue final tagged allocations calls before after) :
+    -- No source is paid twice.
     (tagged.map (fun pair => pair.2.source)).Nodup ∧
+      -- Every key retired before the replay stays retired after it.
       before.retired ⊆ after.retired ∧
-      ∀ pair ∈ tagged, pair.2.source ∉ before.retired ∧ pair.2.source ∈ after.retired := by
+      -- Each paid source is not retired before the replay.
+      ∀ pair ∈ tagged, pair.2.source ∉ before.retired ∧
+        -- Each paid source is retired after the replay.
+        pair.2.source ∈ after.retired := by
   induction history with
   | nil frame =>
     have retired := frame.2.2.1.2.2.2.2.2.1
@@ -1018,14 +1091,20 @@ private theorem source_round_sum_le (sources : List Nat) (carrier : Finset Nat) 
   rw [List.toFinset_card_of_nodup (unique.filter _)] at count
   exact Nat.mul_le_mul_left increment count
 private theorem ReservedReplay.selected_allocation_round_sum_le
+    -- The paid entries, each with its tag and its payment.
     {tagged : List (TaggedEntry × Payment preset)}
+    -- `history` is a reserved replay of the events that pays `tagged` with `allocations`.
     (history : ReservedReplay (config := config) (checks := checks) x high rounding
       start startEpoch finish finishEpoch eventPosition paymentPosition callPosition
       events queue final tagged allocations calls before after)
+    -- `select` picks some of the paid entries with their allocations.
     (select : (TaggedEntry × Payment preset) × OwnedRelease → Bool)
+    -- The sources that may round, and the amount each of them rounds by.
     (carrier : Finset Nat) (increment : Nat)
+    -- Each selected allocation rounds by `increment` if its source is in `carrier`, else by 0.
     (rounds : ∀ pair ∈ (tagged.zip allocations).filter select,
       pair.2.sourceRound = if pair.1.2.source ∈ carrier then increment else 0) :
+    -- The selected rounds sum to at most `increment` times the size of `carrier`.
     (((tagged.zip allocations).filter select).map fun pair => pair.2.sourceRound).sum ≤
       increment * carrier.card := by
   -- The first items of the zip are a prefix of the tagged entries.
@@ -1039,14 +1118,20 @@ private theorem ReservedReplay.selected_allocation_round_sum_le
   rw [same]
   exact count
 theorem ReservedReplay.selected_round_sum_le
+    -- The paid entries, each with its tag and its payment.
     {tagged : List (TaggedEntry × Payment preset)}
+    -- The sources that round, and the amount each of them rounds by.
     (carrier : Finset Nat) (increment : Nat)
+    -- `history` is a reserved replay whose rounding is `increment` in `carrier` and 0 elsewhere.
     (history : ReservedReplay (config := config) (checks := checks) x high
       (fun i => if i ∈ carrier then increment else 0)
       start startEpoch finish finishEpoch eventPosition paymentPosition callPosition
       events queue final tagged allocations calls before after)
+    -- `select` picks some of the paid entries with their allocations.
     (select : (TaggedEntry × Payment preset) × OwnedRelease → Bool) :
+    -- Each paid entry has one allocation.
     tagged.length = allocations.length ∧
+      -- The selected rounds sum to at most `increment` times the size of `carrier`.
       (((tagged.zip allocations).filter select).map fun pair => pair.2.sourceRound).sum ≤
         increment * carrier.card := by
   refine ⟨history.paired_rounds.length_eq,
@@ -1058,7 +1143,8 @@ def EndpointDemand (x y : ForkedBeaconState preset) (o : Ownership) : Prop :=
     ∃ i, y.state.validators.data[i]?.any (fun v => v.pubkey == k) ∧
       effectiveWeight y.state k - Models.supported (unslashedKeys x.state)
         (effectiveWeight x.state) k ≤ (held o i ∩ o.endpoint).card
-def CumulativeFunding (x y : ForkedBeaconState preset) (high : Nat)
+/-- The cumulative funding of a branch, with the budgets of the Gloas flag `gloas`. -/
+def CumulativeFundingWith (gloas : Bool) (x y : ForkedBeaconState preset) (high : Nat)
     (events : List (BalanceEvent preset)) (selected : List SelectedCharge)
     (allocations : List OwnedRelease) (before after : Ownership) : Prop :=
   let initial := after.issued.filter (·.isInitial)
@@ -1070,30 +1156,48 @@ def CumulativeFunding (x y : ForkedBeaconState preset) (high : Nat)
     releases.card = (allocations.map (·.baseline)).sum ∧
     (events.map funding_deposit_credit).sum + fundingCarry y ≤
       fundingCarry x +
-          ((List.range (driftHorizon x high + 1)).map (exitFlowAt (config := config) x high)).sum ∧
+          ((List.range (driftHorizon x high + 1)).map
+            (exitFlowAtWith (config := config) gloas x high)).sum ∧
     sourceCredits .rewards events + sourceCredits .sync events ≤
-        windowIssuance (config := config) x high ∧
-    (events.map otherCredit).sum ≤ whistleblowerAllowanceAt (config := config) x high ∧
+        windowIssuanceWith (config := config) gloas x high ∧
+    (events.map otherCredit).sum ≤ whistleblowerAllowanceAtWith (config := config) gloas x high ∧
     (selected.map (·.amount)).sum ≤ dueConsolidationCarry (config := config) x high +
-        consolidationTransfers (config := config) x high ∧
-    releases.card ≤ (selected.map (·.amount)).sum + roundingBudget (config := config) x high ∧
+        consolidationTransfersWith (config := config) gloas x high ∧
+    releases.card ≤ (selected.map (·.amount)).sum +
+      roundingBudgetWith (config := config) gloas x high ∧
     after.issued.card = initial.card + credits.card + releases.card
-theorem cumulativeFunding_bound
+
+/-- The cumulative funding of a branch, with the budgets without Gloas. -/
+abbrev CumulativeFunding (x y : ForkedBeaconState preset) (high : Nat)
+    (events : List (BalanceEvent preset)) (selected : List SelectedCharge)
+    (allocations : List OwnedRelease) (before after : Ownership) : Prop :=
+  CumulativeFundingWith (config := config) false x y high events selected allocations before after
+
+/-- From Electra, the tokens that a cumulative funding issues fit the gain budget.
+
+The budgets are those of the Gloas flag `gloas`. -/
+theorem cumulativeFunding_boundWith {gloas : Bool}
     (electra : .pectra ≤ x.fork) (initial : OwnedInitial x high before)
-    (funding : CumulativeFunding (config := config) x y high events selected allocations before
-          after) :
-    after.issued.card ≤ gainBudget (config := config) x high := by
+    (funding : CumulativeFundingWith (config := config) gloas x y high events selected
+      allocations before after) :
+    after.issued.card ≤ gainBudgetWith (config := config) gloas x high := by
   obtain ⟨same, credit, _released, deposits, rewards, other, charges, release, total⟩ := funding
   have start := initial.2.2.1
-  unfold gainBudget gainBudgetWith activationBudgetWith creditBudgetWith
-  simp only [ite_eq_left electra, ← exitFlowAt.eq_1, ← windowIssuance.eq_1,
-    ← whistleblowerAllowanceAt.eq_1, ← consolidationTransfers.eq_1, ← roundingBudget.eq_1]
+  unfold gainBudgetWith activationBudgetWith creditBudgetWith
+  simp only [ite_eq_left electra]
   have noCrossing : preElectraEpochs config x high = 0 := by
     have notBefore : ¬ x.fork < .pectra := Nat.not_lt_of_ge electra
     simp only [preElectraEpochs, notBefore, ↓reduceIte]
   simp only [noCrossing, Nat.lt_irrefl, ↓reduceIte, Nat.add_zero]
   rw [same] at total
   omega
+
+theorem cumulativeFunding_bound
+    (electra : .pectra ≤ x.fork) (initial : OwnedInitial x high before)
+    (funding : CumulativeFunding (config := config) x y high events selected allocations before
+          after) :
+    after.issued.card ≤ gainBudget (config := config) x high :=
+  cumulativeFunding_boundWith electra initial funding
 def TerminalAllocation (x y : ForkedBeaconState preset) (o : Ownership)
     (tokens : BLSPubkey → Finset TokenOrigin) : Prop :=
     (∀ k ∈ recentKeys y.state \ previousOnly x,
@@ -1109,15 +1213,27 @@ def TerminalAllocation (x y : ForkedBeaconState preset) (o : Ownership)
       (∑ k ∈ (recentKeys y.state \ previousOnly x) \ unslashedKeys x.state,
         (tokens k).card) ≤ o.issued.card
 theorem new_reference_loss_boundary_le
+    -- A set `U` and three more sets of indices, and the amounts `e`, `w`, `a` and `d` per index.
     (U supported boundary departed : Finset Nat) (e w a d : Nat → Nat)
-    (boundary_supported : boundary ⊆ supported) (boundary_U : boundary ⊆ U)
+    -- Every boundary index is supported.
+    (boundary_supported : boundary ⊆ supported)
+    -- Every boundary index lies in `U`.
+    (boundary_U : boundary ⊆ U)
+    -- Every departed index lies in `U`.
     (departed_U : departed ⊆ U)
+    -- Inside `U`, the departed indices are exactly those that are not supported.
     (departed_iff : ∀ i ∈ U, i ∈ departed ↔ i ∉ supported)
+    -- At a boundary or departed index, `e` is at most `a` plus `d`.
     (stopped : ∀ i ∈ boundary ∪ departed, e i ≤ a i + d i)
+    -- At a supported index of `U` off the boundary, `e` is at most `w` plus `d`.
     (retained : ∀ i ∈ U, i ∈ supported → i ∉ boundary → e i ≤ w i + d i) :
+    -- The left side adds the excess of `e` over `w` on `U`, with `w` as 0 where unsupported.
     (∑ i ∈ U, (e i - (if i ∈ supported then w i else 0))) +
+      -- It adds `w` on the boundary, and it is at most the right side.
       (∑ i ∈ boundary, w i) ≤
+    -- The right side adds `a` on the boundary and departed indices, and `d` on all of `U`.
     (∑ i ∈ boundary ∪ departed, a i) + (∑ i ∈ U, d i) +
+      -- It also adds the excess of `w` over `e` on the boundary.
       (∑ i ∈ boundary, (w i - e i)) := by
   have subset : boundary ∪ departed ⊆ U := Finset.union_subset boundary_U departed_U
   have pointwise : ∀ i ∈ U,
@@ -1238,7 +1354,7 @@ private theorem advanceSlot_exitsFall (computed : advanceSlot config checks stat
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   have epoched : ExitsFall state run.epoched := by
-    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · have life := (processEpoch_trace epochedOk).transport FiniteExitLifecycle .refl
         (fun one two => one.trans two) fun _ _ _ _ ok =>
           (EpochStage.action_cases.mp ok).finiteExitLifecycle

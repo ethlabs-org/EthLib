@@ -55,10 +55,10 @@ private theorem total_of_prefix {fork : Fork} {s u : BeaconState preset fork}
 /-- Such a prefix keeps the exit churn and the consolidation churn. -/
 private theorem churns_of_prefix {fork : Fork} {s u : BeaconState preset fork}
     (kept : SitePrefix s u) (frame : SiteFrame s u) :
-    exitChurnLimit config u = exitChurnLimit config s ∧
+    exitChurnLimitAtFork config u = exitChurnLimitAtFork config s ∧
       getConsolidationChurnLimit config u = getConsolidationChurnLimit config s := by
   have total := total_of_prefix kept frame
-  exact ⟨by simp only [exitChurnLimit, getExitChurnLimit, getActivationExitChurnLimit,
+  exact ⟨by simp only [exitChurnLimitAtFork, getExitChurnLimit, getActivationExitChurnLimit,
       getBalanceChurnLimit, total],
     by simp only [getConsolidationChurnLimit, getActivationExitChurnLimit, getBalanceChurnLimit,
       total]⟩
@@ -84,7 +84,7 @@ private structure PqExitSites (config : Config) {fork : Fork} (electra : .pectra
   calls : ∃ calls : List (IndexedDepartureCall preset config),
     DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
       (calls.map (·.call)) (t.earliestExitEpoch electra) (t.exitBalanceToConsume electra) ∧
-    DepartureCoverage s t calls ∧ ∀ called ∈ calls, exitChurnLimit config s = .ok called.call.rate
+    DepartureCoverage s t calls ∧ ∀ called ∈ calls, exitChurnLimitAtFork config s = .ok called.call.rate
 
 private theorem PqExitSites.of_queues {fork : Fork} {electra : .pectra ≤ fork}
     {s t : BeaconState preset fork} (life : RegistryLifecycle s t) (kept : SitePrefix s t)
@@ -332,7 +332,7 @@ private theorem parentPayload_calls_pq {fork : Fork}
         (s.consolidationBalanceToConsume electra) (cons.map (·.call))
         (parented.earliestConsolidationEpoch electra)
         (parented.consolidationBalanceToConsume electra) ∧
-      (∀ called ∈ exits, exitChurnLimit config s = .ok called.call.rate) ∧
+      (∀ called ∈ exits, exitChurnLimitAtFork config s = .ok called.call.rate) ∧
       (∀ called ∈ cons, getConsolidationChurnLimit config s = .ok called.call.rate) := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
     ⟨-, settled, deposited, withdrawn, consolidated, builderDeposited, exited,
@@ -438,7 +438,7 @@ private theorem block_seats_pq {fork : Fork} (pq : .izar ≤ fork)
         (consolidations.map (·.call))
         (t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
         (t.consolidationBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
-      (∀ called ∈ exits, exitChurnLimit config s = .ok called.call.rate) ∧
+      (∀ called ∈ exits, exitChurnLimitAtFork config s = .ok called.call.rate) ∧
       (∀ called ∈ consolidations, getConsolidationChurnLimit config s = .ok called.call.rate) := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq

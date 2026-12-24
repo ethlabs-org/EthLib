@@ -66,7 +66,7 @@ private theorem slot_keeps {x y : ForkedBeaconState preset} (pq : .pq ≤ x.fork
   -- No upgrade follows PQ.
   obtain rfl := processUpgrades_eq_of_pq (forked := ⟨x.fork, advanced⟩) pq upgraded
   obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
-  rcases epochIfLast_cases run.epochedOk with ⟨boundary, _⟩ | ⟨_, epoched⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨boundary, _⟩ | ⟨_, epoched⟩
   · -- A step to the first slot of an epoch moves the epoch on by one.
     have next := nextSlot_epoch_of_boundary run.next_toNat boundary
     have epochs := congrArg UInt64.toNat same
@@ -126,7 +126,7 @@ theorem Run.balance_le_band_of_epochStart {e s : ForkedBeaconState preset} (pq :
     (run : Run config checks e s) (within : getCurrentEpoch s.state = getCurrentEpoch e.state)
     {i : Nat} {v w : Validator} {b : Gwei} (band : UpdateHysteresisAt e.state i)
     (atStart : e.state.validators.data[i]? = some v)
-    (below : v.effectiveBalance < withdrawalMaxEffectiveBalance preset e.fork v)
+    (below : v.effectiveBalance < maxEffectiveBalanceAtFork preset e.fork v)
     (found : s.state.validators.data[i]? = some w) (read : s.state.balances.data[i]? = some b) :
     w.effectiveBalance = v.effectiveBalance ∧
       b.toNat ≤ w.effectiveBalance.toNat + preset.upwardBand + run.blockGain i := by

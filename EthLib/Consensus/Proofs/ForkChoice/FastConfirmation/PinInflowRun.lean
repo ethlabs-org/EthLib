@@ -228,7 +228,7 @@ theorem Run.pinInflow_le_share {g fin y : ForkedBeaconState preset}
             (sRun.epoched.pendingConsolidations electraM).data.toList := by
         simp only [inflowPotentialAt, electraM, ↓reduceDIte]
         rfl
-      rcases epochIfLast_cases sRun.epochedOk with ⟨boundary, epochOk⟩ | ⟨inside, same⟩
+      rcases processEpochIfLastSlot_cases sRun.epochedOk with ⟨boundary, epochOk⟩ | ⟨inside, same⟩
       · rw [cachedEq] at epochOk
         -- The epoch ends no later than the call's epoch.
         have epochNext :

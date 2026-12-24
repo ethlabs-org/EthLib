@@ -1,7 +1,7 @@
 """The decoders of engine_getPayloadBodies and engine_getBlobs results, on the OpenRPC examples."""
 
 # Rules: ethereum/execution-apis, src/engine/{shanghai,cancun,osaka,amsterdam}.md.
-# Commit: 32fae20be73cdecc8881559682f533ec371e17d3.
+# Commit: 074c220c6a19b89f5c75642c23a44e036c35a60c.
 
 import copy
 import json

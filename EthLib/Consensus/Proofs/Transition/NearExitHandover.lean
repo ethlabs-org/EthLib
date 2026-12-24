@@ -241,8 +241,8 @@ theorem nearExitKept_initiateValidatorExit {electra : .pectra ≤ fork}
   obtain ⟨v, found, ⟨_, rfl⟩ | ⟨far, queued, exitEpoch, withdrawable, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok step
   · exact .refl _
-  have later := exitQueue_lt queue
-  obtain ⟨_, _, queuedEq⟩ := exitQueue_eq queue
+  have later := exitEpochAndUpdateChurnAtFork_lt queue
+  obtain ⟨_, _, queuedEq⟩ := exitEpochAndUpdateChurnAtFork_eq queue
   have first : NearExitKept electra s queued := by
     rw [queuedEq]
     exact .of_validators rfl rfl rfl

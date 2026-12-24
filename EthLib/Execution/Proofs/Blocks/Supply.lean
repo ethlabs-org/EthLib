@@ -16,7 +16,7 @@ The sources are these:
 
 [e1559]: https://eips.ethereum.org/EIPS/eip-1559#specification
 [e4844]: https://eips.ethereum.org/EIPS/eip-4844#gas-accounting
-[e8246]: https://eips.ethereum.org/EIPS/eip-8246#specification
+[e8246]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8246.md#specification
 -/
 
 @[expose] public section
@@ -45,19 +45,18 @@ def headerBurnedWei (env : BlockEnvironment fork) (header : Header fork) : Nat :
 
 /-! ## The body -/
 
-/-- After the body of a block, the supply plus its burned fees is at most the supply before.
-
-To the supply before, it adds the ether that the block creates.
-
-From Glamsterdam, the two are equal.
-
-Before Paris, the block must have at most two ommers, as the checks of the block enforce. -/
+/-- After the body of a block, the supply plus its burned fees is at most the supply before. -/
 theorem applyBody_supply {config : ChainConfig} {env : BlockEnvironment fork}
+    -- The block, the block state at the start of its body, and its output.
     {block : Block fork Transaction} {start : BlockState} {output : BlockOutput fork}
+    -- Before Paris, the block has at most two ommers, as the checks of the block enforce.
     (hOmmers : fork < .paris → block.ommers.length ≤ 2)
+    -- The body of the block runs from the start state to the output.
     (h : applyBody config env block start = .ok output) :
+    -- The supply after plus the burned fees is at most the supply before plus the created ether.
     (TransactionState.ofBlock output.block).supply + burnedWei env output.toBodyOutput ≤
         (TransactionState.ofBlock start).supply + createdWei block ∧
+      -- From Glamsterdam, the two are equal.
       (.glamsterdam ≤ fork → (TransactionState.ofBlock output.block).supply +
         burnedWei env output.toBodyOutput = (TransactionState.ofBlock start).supply +
           createdWei block) := by
@@ -100,36 +99,49 @@ theorem applyBody_supply_of_glamsterdam {config : ChainConfig} {env : BlockEnvir
 
 /-! ## The state transition -/
 
-/-- After a block that passes the transition, the supply plus its burned fees is at most before.
-
-To the supply before, it adds the ether that the block creates.
-
-The bound holds at every fork that the transition runs, which fails from Hegotá.
-
-The fees come from the body that the transition runs. -/
+/-- After a block that passes the transition, the supply plus its burned fees is at most before. -/
 theorem stateTransition_supply_le {chain : BlockChain} {block : Block fork Transaction}
-    {checkSeal : Bool} {post : State} (h : stateTransition chain block checkSeal = .ok post) :
+    -- The seal flag, and the state after the block.
+    {checkSeal : Bool} {post : State}
+    -- The block passes its transition to `post`, so the fork is before Hegotá, where it fails.
+    (h : stateTransition chain block checkSeal = .ok post) :
+    -- There are hashes of recent blocks and an output of the body.
     ∃ hashes output,
+      -- The chain gives those hashes of its recent blocks.
       recentHashes chain.recent = .ok hashes ∧
+      -- The body that the transition runs gives that output, from the state before the block.
       applyBody chain.config (blockEnvironment chain.config hashes block.header) block
-        ⟨chain.state, ∅, ∅, ∅, ∅⟩ = .ok output ∧
+        { preState := chain.state
+          accountWrites := ∅
+          storageWrites := ∅
+          codeWrites := ∅
+          storageClears := ∅ } = .ok output ∧
+      -- The supply after plus those fees is at most the supply before plus the created ether.
       post.supply + burnedWei (blockEnvironment chain.config hashes block.header)
           output.toBodyOutput ≤ chain.state.supply + createdWei block := by
   obtain ⟨hashes, output, _, hHashes, hOutput, -, hSupply⟩ := stateTransition_supply_eq h
   exact ⟨hashes, output, hHashes, hOutput, by omega⟩
 
-/-- From Glamsterdam, a block that passes the transition changes the supply by exactly its terms.
-
-It adds its created ether and removes its burned fees.
-
-The fees come from the body that the transition runs. -/
+/-- From Glamsterdam, a block that passes the transition changes the supply by exactly its terms. -/
 theorem stateTransition_supply_of_glamsterdam {chain : BlockChain}
+    -- The block, the seal flag, and the state after the block.
     {block : Block fork Transaction} {checkSeal : Bool} {post : State}
-    (hFork : .glamsterdam ≤ fork) (h : stateTransition chain block checkSeal = .ok post) :
+    -- The fork is Glamsterdam or later.
+    (hFork : .glamsterdam ≤ fork)
+    -- The block passes its transition, with the state `post` after it.
+    (h : stateTransition chain block checkSeal = .ok post) :
+    -- There are hashes of recent blocks and an output of the body.
     ∃ hashes output,
+      -- The chain gives those hashes of its recent blocks.
       recentHashes chain.recent = .ok hashes ∧
+      -- The body that the transition runs gives that output, from the state before the block.
       applyBody chain.config (blockEnvironment chain.config hashes block.header) block
-        ⟨chain.state, ∅, ∅, ∅, ∅⟩ = .ok output ∧
+        { preState := chain.state
+          accountWrites := ∅
+          storageWrites := ∅
+          codeWrites := ∅
+          storageClears := ∅ } = .ok output ∧
+      -- The supply after plus the fees of that body equals the supply before plus created ether.
       post.supply + burnedWei (blockEnvironment chain.config hashes block.header)
           output.toBodyOutput = chain.state.supply + createdWei block := by
   obtain ⟨hashes, output, _, hHashes, hOutput, certificate, hSupply⟩ :=
@@ -151,23 +163,21 @@ theorem stateTransition_supply_le_of_lt_glamsterdam {chain : BlockChain}
       post.supply + headerBurnedWei (blockEnvironment chain.config hashes block.header)
           block.header ≤ chain.state.supply + createdWei block := by
   obtain ⟨hashes, output, hHashes, hOutput, hle⟩ := stateTransition_supply_le h
-  obtain ⟨-, -, -, hashes', output', _, hHashes', hOutput', -, hChecks, -⟩ :=
-    stateTransition_eq_ok h
+  obtain ⟨transitionRun, -⟩ := stateTransition_steps h
+  obtain ⟨hashes', hHashes', hOutput', -⟩ := runBody_eq_ok.mp transitionRun.bodyOk
   cases Except.ok.inj (hHashes'.symm.trans hHashes)
-  cases Except.ok.inj (hOutput'.symm.trans hOutput)
+  -- The transition ran the same body, so its output checks hold of the same output.
+  have hChecks := transitionRun.outputChecksOk
+  rw [Except.ok.inj (hOutput'.symm.trans hOutput)] at hChecks
   refine ⟨hashes, hHashes, ?_⟩
   suffices burned : burnedWei (blockEnvironment chain.config hashes block.header)
       output.toBodyOutput = headerBurnedWei (blockEnvironment chain.config hashes block.header)
         block.header by
     rwa [← burned]
-  -- The gas of the body is the gas used that its receipts add up, with no state gas.
-  obtain ⟨-, _, txs, -, -, -, -, hTxs, -, -, -, -, -, -, hGas, hCumulative⟩ :=
-    applyBody_eq_ok hOutput
-  have hExecution := applyTransactions_execution_of_lt hFork hTxs
-  have hState := applyTransactions_state_of_lt hFork hTxs
-  have hUsed : output.cumulativeGasUsed = block.header.gasUsed := by
-    rw [← (of_outputChecks hChecks).1, BlockGas.gasUsed, hGas, hState, hExecution, hCumulative]
-    exact (Nat.max_eq_left (Nat.zero_le _)).symm
+  obtain ⟨bodyRun, rfl⟩ := applyBody_steps hOutput
+  -- The header records the gas used that the receipts add up, with no state gas.
+  have hUsed : bodyRun.result.cumulativeGasUsed = block.header.gasUsed :=
+    (applyTransactions_gasUsed_of_lt hFork bodyRun.txsOk).symm.trans (of_outputChecks hChecks).1
   -- The burned fees are the base fee per gas times the gas used after the refunds.
   --
   -- They add the base fee per blob gas times the blob gas, by EIP-1559 and EIP-4844.

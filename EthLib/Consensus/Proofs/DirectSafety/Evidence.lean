@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.Block
 public import EthLib.Consensus.Proofs.Transition.TargetUpgrades
 import EthLib.Consensus.Proofs.Transition.EffectiveKept
+import EthLib.Consensus.Proofs.Transition.SlashedNames
 
 /-!
 # Slashed validators come from evidence on the selected history
@@ -100,24 +101,28 @@ private theorem SlashedKept.foldlM {fork : Fork} {α ε : Type}
     (ok : items.foldlM step state = .ok after) : SlashedKept state after :=
   foldlM_ok_rel SlashedKept SlashedKept.refl SlashedKept.trans keeps ok
 
-/-- A step keeps the keys before it and changes slashed flags only at its targets.
-
-Each target inside the registry after the step was inside it in a second state.
-
-The step keeps the keys of that state, and the key at each target there has evidence.
-
-If each slashed key before the step has evidence, so does each slashed key after it. -/
+/-- If each slashed key before a step has evidence, so does each slashed key after it. -/
 private theorem SlashedBacked.of_flags {fork post : Fork} {origin state : BeaconState preset fork}
-    {after : BeaconState preset post} {evidence : BLSPubkey → Prop} (target : Nat → Prop)
+    {after : BeaconState preset post} {evidence : BLSPubkey → Prop}
+    -- The positions in the registry that the step targets.
+    (target : Nat → Prop)
+    -- The step keeps the keys before it, as a prefix of the keys after it.
     (kept : validatorKeys state <+: validatorKeys after)
+    -- The step also keeps the keys of a second state `origin`.
     (keptOrigin : validatorKeys origin <+: validatorKeys after)
+    -- The step changes slashed flags only at its targets.
     (flags : ∀ position, ¬ target position →
       slashedFlagAt after position = slashedFlagAt state position)
+    -- Each target inside the registry after the step was inside the registry of `origin`.
     (inside : ∀ position, target position → position < after.validators.data.size →
       position < origin.validators.data.size)
+    -- The key at each target in `origin` has evidence.
     (selected : ∀ position, target position → ∀ old,
       origin.validators.data[position]? = some old → evidence old.pubkey)
-    (backed : SlashedBacked evidence state) : SlashedBacked evidence after := by
+    -- Each slashed key before the step has evidence.
+    (backed : SlashedBacked evidence state) :
+    -- Each slashed key after the step has evidence.
+    SlashedBacked evidence after := by
   intro v member slashed
   obtain ⟨position, found⟩ := List.mem_iff_getElem?.mp member
   rw [Array.getElem?_toList] at found
@@ -251,7 +256,7 @@ private theorem advanceSlot (ok : Consensus.advanceSlot config checks state = .o
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   have first : SlashedKept state run.cached := of_validators (by rw [cachedEq])
   have second : SlashedKept run.cached run.epoched := by
-    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact processEpoch epochedOk
     · rw [same]
       exact refl _
@@ -306,16 +311,24 @@ private theorem slashedKept_operationsInput {fork : Fork}
 
 private theorem block_backed {fork : Fork} {state after : BeaconState preset fork}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    -- The block is processed from `state` to `after`.
     (ok : processBlock config checks engine state block = .ok after)
-    (evidence : BLSPubkey → Prop) (backed : SlashedBacked evidence state)
+    -- A predicate of evidence on public keys.
+    (evidence : BLSPubkey → Prop)
+    -- Each slashed key before the block has evidence.
+    (backed : SlashedBacked evidence state)
+    -- The key of the proposer of each proposer slashing, before the block, has evidence.
     (proposers : ∀ sl ∈ block.body.proposerSlashings.data.toList, ∀ old,
       state.validators.data[sl.signedHeader1.message.proposerIndex.toNat]? = some old →
         evidence old.pubkey)
+    -- The key at each index in both attestations of each attester slashing has evidence.
     (attesters : ∀ sl ∈ block.body.attesterSlashings.data.toList,
       ∀ i ∈ slashingIndices sl, ∀ old,
       state.validators.data[i.toNat]? = some old → evidence old.pubkey) :
+    -- Each slashed key after the block has evidence.
     SlashedBacked evidence after := by
-  obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput ok
+  obtain ⟨run, rfl⟩ := processBlock_ok ok
+  have started := OperationsInput.of_run run.input
   obtain ⟨keptInput, sizeInput⟩ := slashedKept_operationsInput started
   -- The operations after the attestations keep the slashed flags.
   obtain ⟨proposed, slashed, attested, proposersOk, attestersOk, attestations, tail⟩ :=
@@ -323,22 +336,11 @@ private theorem block_backed {fork : Fork} {state after : BeaconState preset for
       (fun one two => one.trans two) (SlashedKept.slashedKeptLaws.processDeposit SlashedKept.keep)
       SlashedKept.slashedKeptLaws.processVoluntaryExit
       SlashedKept.slashedKeptLaws.processBlsToExecutionChange
-      (SlashedKept.slashedKeptLaws.processExecutionRequests SlashedKept.keep) operated
+      (SlashedKept.slashedKeptLaws.processExecutionRequests SlashedKept.keep) run.operatedOk
   -- The slashings of the block change flags only at the positions that they name.
-  let Named (position : Nat) : Prop :=
-    (∃ sl ∈ block.body.proposerSlashings.data.toList,
-      sl.signedHeader1.message.proposerIndex.toNat = position) ∨
-    ∃ sl ∈ block.body.attesterSlashings.data.toList, ∃ i ∈ slashingIndices sl, i.toNat = position
-  have flags (position : Nat) (outside : ¬ Named position) :
-      slashedFlagAt slashed position = slashedFlagAt input position :=
-    (slashedFlagAt_foldlM id slashingIndices
-      (fun _ _ _ ok position => slashedFlagAt_processAttesterSlashing ok position) attestersOk
-      position fun sl member i named equal => outside (.inr ⟨sl, member, i, named, equal⟩)).trans
-    (slashedFlagAt_foldlM id (fun sl => [sl.signedHeader1.message.proposerIndex])
-      (fun _ _ _ ok position outside =>
-        slashedFlagAt_processProposerSlashing ok position (outside _ List.mem_cons_self))
-      proposersOk position fun sl member i named equal =>
-        outside (.inl ⟨sl, member, List.mem_singleton.mp named ▸ equal⟩))
+  have flags (position : Nat) (outside : ¬ block.SlashingNames position) :
+      slashedFlagAt slashed position = slashedFlagAt run.input.result position :=
+    slashedFlagAt_slashings proposersOk attestersOk outside
   have kept := ((BlockFrame.foldlM (fun _ _ _ ok => frame_processProposerSlashing ok)
     proposersOk).trans (BlockFrame.foldlM (fun _ _ _ ok => frame_processAttesterSlashing ok)
       attestersOk)).pubkeysPrefix
@@ -349,7 +351,7 @@ private theorem block_backed {fork : Fork} {state after : BeaconState preset for
         (fun _ _ _ ok => sameSizes_processProposerSlashing ok) proposersOk).1, sizeInput]
   -- The evidence of the block names validators before it, whose keys the block keeps.
   have slashedBacked : SlashedBacked evidence slashed :=
-    .of_flags (origin := state) Named kept
+    .of_flags (origin := state) block.SlashingNames kept
       ((frame_operationsInput started).pubkeysPrefix.trans kept)
       flags (fun _ _ small => size ▸ small)
       (fun position named old found => named.elim
@@ -363,10 +365,9 @@ private theorem block_backed {fork : Fork} {state after : BeaconState preset for
     attestations
   have operatedBacked := (attestedKept.trans tail) evidence slashedBacked
   -- From Altair the sync aggregate follows, and it keeps the slashed flags.
-  split at synced
-  · exact SlashedKept.slashedKeptLaws.processSyncAggregate synced evidence operatedBacked
-  · cases synced
-    exact operatedBacked
+  exact run.syncedStep_of SlashedKept SlashedKept.refl
+    (fun _ synced => SlashedKept.slashedKeptLaws.processSyncAggregate synced) evidence
+    operatedBacked
 
 /-- A validator of the state with the key is slashed. -/
 def SlashedAt {fork : Fork} (state : BeaconState preset fork) (key : BLSPubkey) : Prop :=
@@ -412,28 +413,33 @@ theorem _root_.EthLib.Consensus.Run.slashed_evidence {x a : ForkedBeaconState pr
             Or.inr ⟨sl, member, i, inIndices, old, found, rfl⟩⟩
   exact backed v member slashed
 
-/-- A block of the run that applied an attester slashing checked both of its attestations.
-
-Both checks accepted, and the data of the two attestations are slashable.
-
-Take an index of the slashing and its validator in the registry before the block.
-
-Each attestation then has an index that holds the key of that validator at the state of the check.
--/
+/-- A block of the run that applied an attester slashing checked both of its attestations. -/
 theorem _root_.EthLib.Consensus.Run.attestationChecks_of_attesterSlashing
+    -- A run, and a signed block of `fork` with the states `before` and `after`.
     {g a : ForkedBeaconState preset}
     {run : Run config checks g a} {fork : Fork} {before after : BeaconState preset fork}
     {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork}
+    -- No fork upgrade is due at the state `before`.
     {due : upgradeDue config ⟨fork, before⟩ = false}
+    -- The block, with its signature checked, applies to `before` and gives `after`.
     {applied : applySignedBlock config checks engine before signed true = .ok after}
+    -- The step of that block is in the run.
     (member : run.Contains (.block engine signed due applied))
     {slashing : AttesterSlashing preset fork}
+    -- The block includes the attester slashing.
     (included : slashing ∈ signed.message.body.attesterSlashings.data.toList)
-    {i : ValidatorIndex} (named : i ∈ slashingIndices slashing) {v : Validator}
+    {i : ValidatorIndex}
+    -- The index `i` is in both attestations of the slashing.
+    (named : i ∈ slashingIndices slashing) {v : Validator}
+    -- The validator `v` is at `i` in the registry before the block.
     (found : before.validators.data[i.toNat]? = some v) :
+    -- Two checks accepted, each with an index that holds the key of `v` at the state of the check.
     ∃ one two : AttestationCheck run v.pubkey,
+      -- The first check is of the data of the first attestation.
       one.indexed.data = slashing.attestation1.data ∧
+      -- The second check is of the data of the second attestation.
       two.indexed.data = slashing.attestation2.data ∧
+      -- The data of the two attestations are slashable.
       isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data =
         true := by
   obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps applied
@@ -465,23 +471,28 @@ theorem _root_.EthLib.Consensus.Run.attestationChecks_of_attesterSlashing
       slashing.attestation2, site _ (.inr rfl),
       ⟨i, inSecond, current, foundCurrent, currentKey⟩, twoOk⟩, rfl, rfl, conflict⟩
 
-/-- A block of the run that applied a proposer slashing checked both of its headers.
-
-The checks are for the key of the proposer in the registry before the block, and accepted.
-
-The two headers conflict. -/
+/-- A block of the run that applied a proposer slashing checked both of its headers. -/
 theorem _root_.EthLib.Consensus.Run.headerCheck_of_proposerSlashing
+    -- A run, and a signed block of `fork` with the states `before` and `after`.
     {g a : ForkedBeaconState preset}
     {run : Run config checks g a} {fork : Fork} {before after : BeaconState preset fork}
     {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork}
+    -- No fork upgrade is due at the state `before`.
     {due : upgradeDue config ⟨fork, before⟩ = false}
+    -- The block, with its signature checked, applies to `before` and gives `after`.
     {applied : applySignedBlock config checks engine before signed true = .ok after}
+    -- The step of that block is in the run.
     (member : run.Contains (.block engine signed due applied))
     {slashing : ProposerSlashing fork}
+    -- The block includes the proposer slashing.
     (included : slashing ∈ signed.message.body.proposerSlashings.data.toList) {v : Validator}
+    -- The validator `v` is the proposer of the first header, in the registry before the block.
     (found : before.validators.data[slashing.signedHeader1.message.proposerIndex.toNat]? =
       some v) :
-    ∃ c : HeaderCheck run v.pubkey, HEq c.slashing slashing ∧ ProposerConflict c.slashing := by
+    -- Both header checks of the slashing are for the key of `v`, and accepted.
+    ∃ c : HeaderCheck run v.pubkey, HEq c.slashing slashing ∧
+      -- The two headers conflict.
+      ProposerConflict c.slashing := by
   obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps applied
   have processed := blockRun.processedOk
   obtain ⟨input, _, _, _, started, proposers, -⟩ := processBlock_folds processed

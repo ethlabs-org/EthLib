@@ -123,7 +123,7 @@ private theorem drawn_run (setup : Setup history state) {y : ForkedBeaconState p
       have cached : Drawn _ _ _ run.cached := prior.of_kept (by rw [cachedEq]; exact .of_eq)
       suffices epoched : Drawn _ _ _ run.epoched from
         epoched.of_kept (after := run.result) .of_eq
-      obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+      obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
       swap
       · exact same ▸ cached
       have altair : .altair ≤ m.fork := Nat.le_trans (by decide) pqM

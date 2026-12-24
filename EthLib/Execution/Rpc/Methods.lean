@@ -2,6 +2,7 @@ module
 
 public import EthLib.Execution.Rpc.Account
 public import EthLib.Execution.Rpc.Block
+public import EthLib.Execution.Rpc.Capabilities
 public import EthLib.Execution.Rpc.Estimate
 public import EthLib.Execution.Rpc.Config
 public import EthLib.Execution.Rpc.Fees
@@ -22,10 +23,10 @@ The methods of the execution JSON-RPC API that the node serves, each a function 
 Sources:
 
 - [JSON-RPC 2.0][rpc], sections 4, 5.1 and 6: requests and notifications, error codes, batches
-- the schemas in [`src/eth`][eth], at commit `1ca0818` of execution-apis: the parameters
+- the schemas in [`src/eth`][eth], at commit `074c220` of execution-apis: the parameters
 
 [rpc]: https://www.jsonrpc.org/specification
-[eth]: https://github.com/ethereum/execution-apis/tree/1ca0818569467cff85b7f41372f22e728d5daa14/src/eth
+[eth]: https://github.com/ethereum/execution-apis/tree/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth
 -/
 
 @[expose] public section
@@ -142,7 +143,7 @@ The node answers a request by the method that it names.
 A transaction whose sender or hash the node cannot compute gets `-32603`.
 
 So does a block whose RLP form, or the hash of one of its ommers, the node cannot compute. -/
-def call (v : ChainView) (method : String) (params : List Json) : Except RpcError Json :=
+def dispatchMethod (v : ChainView) (method : String) (params : List Json) : Except RpcError Json :=
   match method with
   | "eth_blockNumber" => noParams params v.blockNumber
   | "eth_chainId" => noParams params v.chainId
@@ -174,7 +175,7 @@ def call (v : ChainView) (method : String) (params : List Json) : Except RpcErro
     let block ← readParam (blockNumberOrTagOrHash "block") b
     optionJson (listJson receiptInfoJson) <$> v.blockReceipts block
   | "eth_getLogs" => oneParam params fun f => do
-    listJson logInfoJson <$> v.getLogs (← readParam filterOfJson f)
+    listJson (logInfoJson false) <$> v.getLogs (← readParam filterOfJson f)
   | "eth_getBalance" => match params with
     | a :: rest => do
       quantityJson <$> (·.toNat) <$>
@@ -224,6 +225,8 @@ def call (v : ChainView) (method : String) (params : List Json) : Except RpcErro
     | [] | [_] | [_, _] => .error (RpcError.invalidParams "missing parameter")
     | _ => .error (RpcError.invalidParams "the method takes three parameters")
   | "eth_baseFee" => noParams params (quantityJson v.baseFee)
+  | "eth_blobBaseFee" => noParams params (quantityJson v.blobBaseFee)
+  | "eth_capabilities" => noParams params (capabilitiesJson v.capabilities)
   | "eth_estimateGas" => match params with
     | t :: rest => do
       let tx ← readParam genericTransaction t
@@ -290,7 +293,7 @@ def call (v : ChainView) (method : String) (params : List Json) : Except RpcErro
 
 /-- The response of the view to a request. -/
 def answer (v : ChainView) (r : Request) : Response :=
-  { id := r.id, outcome := v.call r.method r.params }
+  { id := r.id, outcome := v.dispatchMethod r.method r.params }
 
 /-- The identifier of a JSON value that is not a valid request, if it has one, else `null`. -/
 def idOf : Json → RequestId
@@ -315,41 +318,62 @@ def isNotification : Json → Bool
       | _ => false
   | _ => false
 
-/-- The response of the view to one JSON value, or none for a notification.
+/-- An object with the identifier `null`, which stands in for the missing one of a notification. -/
+def withNullId : Json → Json
+  | .obj kvs => .obj (kvs.insert "id" .null)
+  | j => j
+
+/-- The response to one JSON value, given how to answer a request, or none for a notification.
 
 A notification, a request without an identifier, gets no response, by JSON-RPC 2.0, section 4.1. -/
-def answerJson (v : ChainView) (j : Json) : Option Json :=
-  if isNotification j then none
-  else some <| responseJson <| match request j with
+def answerJsonWith {m : Type → Type} [Monad m] (answer : Request → m Response) (j : Json) :
+    m (Option Json) :=
+  if isNotification j then
+    -- JSON-RPC 2.0, section 4.1: the server still runs a notification, and only sends no reply.
+    --
+    -- The reader of requests asks for an identifier.
+    match request (withNullId j) with
+    | .ok r => (fun _ => none) <$> answer r
+    | .error _ => pure none
+  else (some ∘ responseJson) <$> match request j with
     -- A value that is not a request has the error `-32600`.
     --
     -- So do parameters by name, a request of JSON-RPC 2.0 that this API never uses.
     --
     -- The response carries the identifier of the request if it can be read, else `null`.
-    | .error reason => { id := idOf j, outcome := .error (RpcError.invalidRequest reason) }
-    | .ok r => v.answer r
+    | .error reason => pure { id := idOf j, outcome := .error (RpcError.invalidRequest reason) }
+    | .ok r => answer r
 
-/-- The response of the view to a request or a batch, as JSON, or none.
+/-- The response to a request or a batch, given how to answer a request, as JSON, or none.
 
 The request is the JSON that its text holds, or the reason that the text is not JSON.
 
-A batch, an array of requests, gets the array of the responses to its requests.
+A batch, an array of requests, gets the array of the responses to its requests, in order.
 
 Section 6 of JSON-RPC 2.0 says so, and gives no response when all its requests are notifications. -/
-def serve (v : ChainView) (request : Except String Json) : Option Json :=
+def serveWith {m : Type → Type} [Monad m] (answer : Request → m Response)
+    (request : Except String Json) : m (Option Json) :=
   match request with
   -- A text that is not JSON has the error `-32700`.
-  | .error reason => some <| responseJson
+  | .error reason => pure <| some <| responseJson
       { id := .null, outcome := .error (parseError.toRpcError (some reason)) }
   | .ok (.arr items) =>
     -- An empty batch is an invalid request.
     if items.isEmpty then
-      some <| responseJson
+      pure <| some <| responseJson
         { id := .null, outcome := .error (RpcError.invalidRequest "batch: empty array") }
-    else
-      let responses := items.toList.filterMap v.answerJson
-      if responses.isEmpty then none else some (.arr responses.toArray)
-  | .ok j => v.answerJson j
+    else do
+      let responses ← items.toList.filterMapM (answerJsonWith answer)
+      return if responses.isEmpty then none else some (.arr responses.toArray)
+  | .ok j => answerJsonWith answer j
+
+/-- The response of the view to one JSON value, or none for a notification. -/
+def answerJson (v : ChainView) (j : Json) : Option Json :=
+  answerJsonWith (m := Id) (fun r => pure (v.answer r)) j
+
+/-- The response of the view to a request or a batch, as JSON, or none. -/
+def serve (v : ChainView) (request : Except String Json) : Option Json :=
+  serveWith (m := Id) (fun r => pure (v.answer r)) request
 
 end ChainView
 

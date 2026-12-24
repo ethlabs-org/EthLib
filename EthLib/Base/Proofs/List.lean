@@ -1,6 +1,8 @@
 module
 
+public import Batteries.Data.List.Basic
 public import EthLib.Base.List
+import Batteries.Data.List.Lemmas
 import Std.Data.TreeMap.Lemmas
 import Std.Data.TreeSet.Lemmas
 
@@ -15,117 +17,63 @@ They also read a list joined from pieces of one length.
 
 They also split a list at the first element that fails a test, and join the two parts back.
 
-They also invert the readers of a prefix and of a suffix.
+They also read a prefix or a suffix off a list that starts or ends with it.
 
 The prefix reader is also a test of the prefix, then a drop of its length.
 
-A table with a key set reads that value at the key, and the old values at the other keys.
+They also read an index as a split of a list, and place each element after a merge sort.
 -/
 
 @[expose] public section
 
 namespace EthLib.Base
 
-/-- A table with a key set reads the value it was set to at that key. -/
-theorem lookup_replaceKey_self {κ α : Type} [BEq κ] [LawfulBEq κ] (pairs : List (κ × α))
-    (key : κ) (value : α) : (replaceKey pairs key value).lookup key = some value := by
-  unfold replaceKey
-  by_cases h : pairs.any (·.1 == key) = true
-  · simp only [h, ↓reduceIte]
-    induction pairs with
-    | nil => simp at h
-    | cons e t ih =>
-      by_cases he : e.1 = key
-      · simp [he]
-      · have hb : (e.1 == key) = false := by simpa using he
-        simp only [List.any_cons, hb, Bool.false_or] at h
-        have he' : (key == e.1) = false := by simpa using Ne.symm he
-        simp [List.lookup, he, he', ih h]
-  · simp only [h, Bool.false_eq_true, ↓reduceIte]
-    induction pairs with
-    | nil => simp
-    | cons e t ih =>
-      by_cases he : e.1 = key
-      · simp [he] at h
-      · have hb : (e.1 == key) = false := by simpa using he
-        simp only [List.any_cons, hb, Bool.false_or] at h
-        have he' : (key == e.1) = false := by simpa using Ne.symm he
-        simp [List.lookup, he', ih h]
+/-- An element of lists joined by a separator is in the separator or in one of the lists. -/
+theorem mem_intercalate {α : Type} {c : α} {sep : List α} {ls : List (List α)}
+    (h : c ∈ sep.intercalate ls) : c ∈ sep ∨ ∃ l ∈ ls, c ∈ l := by
+  match ls, h with
+  | [], h => simp at h
+  | [l], h => exact .inr ⟨l, by simp, by simpa using h⟩
+  | l :: l' :: ls, h =>
+    rw [List.intercalate_cons_cons] at h
+    simp only [List.mem_append] at h
+    rcases h with (h | h) | h
+    · exact .inr ⟨l, by simp, h⟩
+    · exact .inl h
+    · rcases mem_intercalate h with h | ⟨m, hm, h⟩
+      · exact .inl h
+      · exact .inr ⟨m, List.mem_cons_of_mem _ hm, h⟩
 
-/-- A table with a key set reads as before at every other key. -/
-theorem lookup_replaceKey_of_ne {κ α : Type} [BEq κ] [LawfulBEq κ] (pairs : List (κ × α))
-    {key other : κ} (value : α) (ne : other ≠ key) :
-    (replaceKey pairs key value).lookup other = pairs.lookup other := by
-  unfold replaceKey
-  have hk : (other == key) = false := by simpa using ne
-  by_cases hc : pairs.any (·.1 == key) = true
-  · simp only [hc, ↓reduceIte]
-    clear hc
-    induction pairs with
-    | nil => simp
-    | cons e t ih =>
-      by_cases he : e.1 = key
-      · simp [List.lookup, he, hk, ih]
-      · by_cases ho : other = e.1
-        · simp [List.lookup, he, ho]
-        · have ho' : (other == e.1) = false := by simpa using ho
-          simp [List.lookup, he, ho', ih]
-  · simp only [hc, Bool.false_eq_true, ↓reduceIte]
-    clear hc
-    induction pairs with
-    | nil => simp [List.lookup, hk]
-    | cons e t ih =>
-      by_cases ho : other = e.1
-      · simp [List.lookup, ho]
-      · have ho' : (other == e.1) = false := by simpa using ho
-        simp [List.lookup, ho', ih]
+/-- Lists joined by one separator are the first list, then the separator before each other one. -/
+theorem intercalate_singleton_cons {α : Type} (sep : α) :
+    ∀ (l : List α) (ls : List (List α)), [sep].intercalate (l :: ls) = l ++ ls.flatMap (sep :: ·) :=
+  fun
+  | l, [] => by simp
+  | l, l' :: ls => by
+    rw [List.intercalate_cons_cons, intercalate_singleton_cons sep l' ls]
+    simp
 
 /-- A list that starts with a prefix leaves what follows the prefix. -/
-theorem dropPrefix?_append {α : Type} [DecidableEq α] :
-    (pre rest : List α) → dropPrefix? pre (pre ++ rest) = some rest
+theorem isPrefixOf?_append {α : Type} [BEq α] [ReflBEq α] :
+    (pre rest : List α) → pre.isPrefixOf? (pre ++ rest) = some rest
   | [], _ => rfl
-  | c :: pre, rest => by simp [dropPrefix?, dropPrefix?_append pre rest]
-
-/-- A list from which a prefix leaves a rest is that prefix, then the rest. -/
-theorem eq_append_of_dropPrefix? {α : Type} [DecidableEq α] :
-    {pre cs rest : List α} → dropPrefix? pre cs = some rest → cs = pre ++ rest
-  | [], cs, rest, h => by
-    simp only [dropPrefix?, Option.some.injEq] at h
-    simp [h]
-  | c :: pre, d :: cs, rest, h => by
-    simp only [dropPrefix?] at h
-    split at h
-    · rename_i same
-      simp [same, eq_append_of_dropPrefix? h]
-    · cases h
-  | _ :: _, [], _, h => by simp [dropPrefix?] at h
+  | c :: pre, rest => by simp [List.isPrefixOf?, isPrefixOf?_append pre rest]
 
 /-- The rest after a prefix, read as a test of the prefix, then a drop of its length. -/
-theorem dropPrefix?_eq {α : Type} [DecidableEq α] :
-    (pre cs : List α) → dropPrefix? pre cs =
+theorem isPrefixOf?_eq_ite {α : Type} [BEq α] :
+    (pre cs : List α) → pre.isPrefixOf? cs =
       if pre.isPrefixOf cs then some (cs.drop pre.length) else none
-  | [], cs => by simp [dropPrefix?]
-  | _ :: _, [] => by simp [dropPrefix?]
+  | [], cs => by simp [List.isPrefixOf?]
+  | _ :: _, [] => by simp [List.isPrefixOf?]
   | p :: pre, c :: cs => by
-    by_cases h : p = c
-    · subst h
-      simp [dropPrefix?, dropPrefix?_eq pre cs]
-    · simp [dropPrefix?, h]
+    by_cases h : (p == c) = true
+    · simp [List.isPrefixOf?, List.isPrefixOf, h, isPrefixOf?_eq_ite pre cs]
+    · simp [List.isPrefixOf?, List.isPrefixOf, h]
 
 /-- A list that ends with a suffix gives back the start. -/
-theorem dropSuffix?_append {α : Type} [DecidableEq α] (start suf : List α) :
-    dropSuffix? suf (start ++ suf) = some start := by
-  simp [dropSuffix?]
-
-/-- A list that gives back a start is the start followed by the suffix. -/
-theorem eq_append_of_dropSuffix? {α : Type} [DecidableEq α] {suf cs start : List α}
-    (h : dropSuffix? suf cs = some start) : cs = start ++ suf := by
-  unfold dropSuffix? at h
-  split at h
-  · rename_i hs
-    cases h
-    exact (List.suffix_iff_eq_append.mp (List.isSuffixOf_iff_suffix.mp hs)).symm
-  · cases h
+theorem isSuffixOf?_append {α : Type} [BEq α] [LawfulBEq α] (start suf : List α) :
+    suf.isSuffixOf? (start ++ suf) = some start :=
+  List.isSuffixOf?_eq_some_iff_append_eq.mpr rfl
 
 /-- Removing the duplicates of a list leaves a list in which each element comes once. -/
 theorem nodup_eraseDups {α : Type} [BEq α] [LawfulBEq α] (l : List α) : l.eraseDups.Nodup := by
@@ -148,6 +96,12 @@ theorem nodup_eraseDups {α : Type} [BEq α] [LawfulBEq α] (l : List α) : l.er
         simp at mem
       · exact Nat.le_trans (List.length_filter_le _ _) (by simpa using short)
 
+/-- Removing the duplicates of a list with one more last element adds it at the end if it is new. -/
+theorem eraseDups_append_singleton {α : Type} [BEq α] [LawfulBEq α] (l : List α) (a : α) :
+    (l ++ [a]).eraseDups = if a ∈ l then l.eraseDups else l.eraseDups ++ [a] := by
+  rw [List.eraseDups_append]
+  by_cases mem : a ∈ l <;> simp [List.removeAll, mem, List.eraseDups_cons]
+
 /-- Removing the duplicates of a list by a test keeps a part of it, in order. -/
 theorem eraseDupsBy_sublist {α : Type} (r : α → α → Bool) :
     ∀ l : List α, (l.eraseDupsBy r).Sublist l
@@ -157,6 +111,12 @@ theorem eraseDupsBy_sublist {α : Type} (r : α → α → Bool) :
     exact ((eraseDupsBy_sublist r _).trans List.filter_sublist).cons_cons head
 termination_by l => l.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le _ _)
+
+/-- Two lists related item by item have the same length. -/
+theorem length_eq_of_forall₂ {α β : Type} {R : α → β → Prop} :
+    ∀ {xs : List α} {ys : List β}, List.Forall₂ R xs ys → xs.length = ys.length
+  | _, _, .nil => rfl
+  | _, _, .cons _ rest => congrArg (· + 1) (length_eq_of_forall₂ rest)
 
 /-- The first items of a zip are a prefix of the first list. -/
 theorem map_fst_zip_prefix {α β : Type} (xs : List α) (ys : List β) :
@@ -419,6 +379,57 @@ theorem sum_map_ite_eq_sum_filter {α : Type} (test : α → Prop) [DecidablePre
   | nil => rfl
   | cons entry rest ih => by_cases passes : test entry <;> simp [passes, ih]
 
+/-- A sum of one at each entry that passes a test, and zero elsewhere, counts those entries. -/
+theorem sum_map_ite_one_zero_eq_countP {α : Type} (test : α → Bool) :
+    ∀ entries : List α, (entries.map fun entry => if test entry then 1 else 0).sum =
+      entries.countP test
+  | [] => rfl
+  | entry :: rest => by
+    cases passes : test entry <;>
+      simp [passes, sum_map_ite_one_zero_eq_countP test rest, Nat.add_comm]
+
+/-- Two sums over lists commute. -/
+theorem sum_map_sum_comm {α β : Type} (l : List α) (m : List β) (f : α → β → Nat) :
+    (l.map fun a => (m.map (f a)).sum).sum = (m.map fun b => (l.map fun a => f a b).sum).sum := by
+  induction m with
+  | nil => simp [List.map_const']
+  | cons b rest ih => simp only [List.map_cons, List.sum_cons, sum_map_add, ih]
+
+/-- The quotients by `k` of the `k` numbers from `n` to `n + k - 1` sum to `n`.
+
+This is Hermite's identity for a natural number. -/
+theorem sum_map_range_add_div {k : Nat} (positive : 0 < k) (n : Nat) :
+    ((List.range k).map fun i => (n + i) / k).sum = n := by
+  induction n with
+  | zero =>
+    rw [List.map_congr_left (g := fun _ => 0)
+      (fun i hi => by rw [Nat.zero_add, Nat.div_eq_of_lt (List.mem_range.mp hi)])]
+    simp [List.map_const']
+  | succ n ih =>
+    -- Moving the window up by one adds the quotient at its top and drops the one at its bottom.
+    have shifted : ((List.range (k + 1)).map fun i => (n + i) / k).sum = n + 1 + n / k := by
+      rw [List.range_succ, List.map_append, List.sum_append, ih]
+      have top : (n + k) / k = n / k + 1 := by simpa using Nat.add_mul_div_left n 1 positive
+      simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, top]
+      omega
+    rw [List.range_succ_eq_map, List.map_cons, List.sum_cons, List.map_map] at shifted
+    simp only [Nat.add_zero] at shifted
+    rw [List.map_congr_left (l := List.range k) (g := fun i => (n + 1 + i) / k)
+      (fun i _ => by simp only [Function.comp_apply]; congr 1; omega)] at shifted
+    omega
+
+/-- The steps of a sequence that never decreases, plus its first term, sum to its last term. -/
+theorem sum_map_range_sub_add {f : Nat → Nat} :
+    ∀ {n : Nat}, (∀ j < n, f j ≤ f (j + 1)) →
+      ((List.range n).map fun j => f (j + 1) - f j).sum + f 0 = f n
+  | 0, _ => by simp
+  | n + 1, step => by
+    have before := sum_map_range_sub_add (n := n) fun j hj => step j (by omega)
+    have last := step n (by omega)
+    simp only [List.range_succ, List.map_append, List.sum_append, List.map_cons, List.map_nil,
+      List.sum_cons, List.sum_nil, Nat.add_zero]
+    omega
+
 /-- A prefix that a predicate keeps is the first elements, as many as it keeps. -/
 theorem _root_.List.takeWhile_eq_take {α : Type} (p : α → Bool) :
     ∀ l : List α, l.takeWhile p = l.take (l.takeWhile p).length
@@ -428,6 +439,35 @@ theorem _root_.List.takeWhile_eq_take {α : Type} (p : α → Bool) :
     · simp [h]
     · simp only [List.takeWhile_cons, h, ↓reduceIte, List.length_cons, List.take_succ_cons]
       exact congrArg _ (List.takeWhile_eq_take p l)
+
+/-- A run that a predicate keeps, then an element that it does not keep: the kept prefix is the run.
+
+The same holds when nothing follows the run. -/
+theorem _root_.List.takeWhile_append_of_head? {α : Type} {p : α → Bool} {run tail : List α}
+    (all : ∀ a ∈ run, p a = true) (stop : ∀ a ∈ tail.head?, p a = false) :
+    (run ++ tail).takeWhile p = run := by
+  rw [List.takeWhile_append_of_pos all]
+  rcases tail with _ | ⟨a, tail⟩
+  · simp
+  · simp [List.takeWhile_cons_of_neg (by simpa using stop a rfl : ¬p a = true)]
+
+/-- A run that a predicate keeps, then an element that it does not keep: dropping leaves the rest.
+
+The same holds when nothing follows the run. -/
+theorem _root_.List.dropWhile_append_of_head? {α : Type} {p : α → Bool} {run tail : List α}
+    (all : ∀ a ∈ run, p a = true) (stop : ∀ a ∈ tail.head?, p a = false) :
+    (run ++ tail).dropWhile p = tail := by
+  rw [List.dropWhile_append_of_pos all]
+  rcases tail with _ | ⟨a, tail⟩
+  · simp
+  · simp [List.dropWhile_cons_of_neg (by simpa using stop a rfl : ¬p a = true)]
+
+/-- The run of copies of `a` at the front of a list is that many copies of `a`. -/
+theorem _root_.List.takeWhile_beq_eq_replicate {α : Type} [BEq α] [LawfulBEq α] (a : α)
+    (l : List α) : l.takeWhile (· == a) = List.replicate (l.takeWhile (· == a)).length a := by
+  apply List.eq_replicate_iff.mpr
+  refine ⟨rfl, fun b hb => ?_⟩
+  simpa using List.all_eq_true.mp (List.all_takeWhile (p := (· == a)) (l := l)) b hb
 
 /-- The loop of a split adds the elements that pass, then stops at the first that fails. -/
 private theorem span_loop_append_cons {α : Type} {p : α → Bool} {c : α} {r : List α}
@@ -462,6 +502,40 @@ theorem _root_.List.span_append_cons {α : Type} {p : α → Bool} {l r : List �
   rw [span_loop_append_cons hc l [] hl]
   simp
 
+/-- The loop of a split keeps every element when all of them pass. -/
+private theorem span_loop_of_forall {α : Type} {p : α → Bool} :
+    ∀ (l acc : List α), (∀ a ∈ l, p a = true) → List.span.loop p l acc = (acc.reverse ++ l, [])
+  | [], acc, _ => by simp [List.span.loop]
+  | a :: l, acc, h => by
+    simp only [List.span.loop, h a List.mem_cons_self]
+    rw [span_loop_of_forall l (a :: acc) fun b hb => h b (List.mem_cons_of_mem _ hb)]
+    simp
+
+/-- A split keeps the whole list when every element passes the predicate.
+
+Mathlib states it too, and this module imports no Mathlib. -/
+theorem _root_.List.span_of_forall {α : Type} {p : α → Bool} {l : List α}
+    (hl : ∀ a ∈ l, p a = true) : l.span p = (l, []) := by
+  unfold List.span
+  rw [span_loop_of_forall l [] hl]
+  simp
+
+/-- The loop of a split keeps the run that passes, after the reversed accumulator. -/
+private theorem span_loop_eq_takeWhile_dropWhile {α : Type} (p : α → Bool) :
+    ∀ (l acc : List α),
+      List.span.loop p l acc = (acc.reverse ++ l.takeWhile p, l.dropWhile p)
+  | [], acc => by simp [List.span.loop]
+  | a :: l, acc => by
+    cases h : p a <;> simp [List.span.loop, h, span_loop_eq_takeWhile_dropWhile p l]
+
+/-- Every element of the first part of a split passes the predicate. -/
+theorem _root_.List.of_mem_span_fst {α : Type} {p : α → Bool} {l : List α} {x : α}
+    (mem : x ∈ (l.span p).1) : p x = true := by
+  have split : l.span p = (l.takeWhile p, l.dropWhile p) := by
+    simpa [List.span] using span_loop_eq_takeWhile_dropWhile p l []
+  rw [split] at mem
+  exact List.all_eq_true.mp List.all_takeWhile x mem
+
 /-- What a predicate drops from the front is the rest after the prefix it keeps. -/
 theorem _root_.List.dropWhile_eq_drop {α : Type} (p : α → Bool) :
     ∀ l : List α, l.dropWhile p = l.drop (l.takeWhile p).length
@@ -483,6 +557,42 @@ theorem _root_.List.isSome_lookup_cons {α β : Type} [DecidableEq α] (a : α) 
   · simp only [List.lookup, h, decide_false, Bool.false_or]
     split <;> simp_all
 
+/-- A pair put in front keeps the keys distinct when the list gives its key no value. -/
+theorem _root_.List.nodup_map_fst_cons_of_lookup_eq_none {α β : Type} [BEq α] [LawfulBEq α]
+    {l : List (α × β)} {a : α} (b : β) (h : l.lookup a = none) (hl : (l.map (·.1)).Nodup) :
+    (((a, b) :: l).map (·.1)).Nodup := by
+  refine List.nodup_cons.2 ⟨fun hm => ?_, hl⟩
+  obtain ⟨x, hx, hxa⟩ := List.mem_map.1 hm
+  have := List.lookup_eq_none_iff.1 h x hx
+  simp_all
+
+/-- A list gives no value to a key once the pairs with that key are filtered out. -/
+theorem _root_.List.lookup_filter_bne_self {α β : Type} [BEq α] [LawfulBEq α]
+    (l : List (α × β)) (k : α) : (l.filter (·.1 != k)).lookup k = none := by
+  rw [List.lookup_eq_none_iff]
+  intro x hx
+  rw [bne_comm]
+  exact (List.mem_filter.1 hx).2
+
+/-- A list gives a key the same value once the pairs with another key are filtered out. -/
+theorem _root_.List.lookup_filter_bne_of_ne {α β : Type} [BEq α] [LawfulBEq α]
+    (l : List (α × β)) {k k' : α} (h : k' ≠ k) :
+    (l.filter (·.1 != k)).lookup k' = l.lookup k' := by
+  induction l with
+  | nil => rfl
+  | cons x l ih =>
+    obtain ⟨a, b⟩ := x
+    by_cases ha : a = k
+    · subst ha
+      have : (k' == a) = false := by simpa using h
+      simp [List.lookup, List.filter, ih, this]
+    · have h1 : (a != k) = true := by simpa using ha
+      by_cases hk : k' = a
+      · subst hk
+        simp [List.lookup, List.filter, h1]
+      · have : (k' == a) = false := by simpa using hk
+        simp [List.lookup, List.filter, h1, ih, this]
+
 /-- In a list without repeats, the first index of the element at `j` is `j`. -/
 theorem _root_.List.findIdx?_eq_of_nodup {α : Type} [DecidableEq α] {l : List α}
     (hl : l.Nodup) {j : Nat} (hj : j < l.length) : l.findIdx? (· = l[j]) = some j := by
@@ -492,6 +602,133 @@ theorem _root_.List.findIdx?_eq_of_nodup {α : Type} [DecidableEq α] {l : List 
   intro h
   have := hl.eq_of_getElem_eq (by omega) hj h
   omega
+
+/-- An index holds an element exactly when the list splits there around that element. -/
+theorem _root_.List.getElem?_eq_some_iff_append {α : Type} {xs : List α} {i : Nat} {x : α} :
+    xs[i]? = some x ↔ ∃ left right, xs = left ++ x :: right ∧ i = left.length := by
+  constructor
+  · intro found
+    obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp found
+    refine ⟨xs.take i, xs.drop (i + 1), ?_, (List.length_take_of_le (Nat.le_of_lt hi)).symm⟩
+    rw [← List.drop_eq_getElem_cons hi, List.take_append_drop]
+  · rintro ⟨left, right, rfl, rfl⟩
+    simp
+
+/-- A filtered list holds a kept element at the count of the kept elements before it. -/
+theorem _root_.List.getElem?_filter_eq_some_iff {α : Type} {xs : List α} {p : α → Bool}
+    {i : Nat} {x : α} :
+    (xs.filter p)[i]? = some x ↔
+      ∃ left right, xs = left ++ x :: right ∧ p x = true ∧ i = (left.filter p).length := by
+  rw [List.getElem?_eq_some_iff_append]
+  constructor
+  · rintro ⟨front, back, split, rfl⟩
+    obtain ⟨a, b, rfl, rfl, rest⟩ := List.filter_eq_append_iff.mp split
+    obtain ⟨skip, tail, rfl, rejects, keep, rfl⟩ := List.filter_eq_cons_iff.mp rest
+    refine ⟨a ++ skip, tail, (List.append_assoc ..).symm, keep, ?_⟩
+    rw [List.filter_append, List.filter_eq_nil_iff.mpr rejects, List.append_nil]
+  · rintro ⟨left, right, rfl, keep, rfl⟩
+    exact ⟨left.filter p, right.filter p, by
+      rw [List.filter_append, List.filter_cons_of_pos keep], rfl⟩
+
+/-- Merge sort by a total preorder commutes with a filter. -/
+theorem _root_.List.mergeSort_filter {α : Type} {le : α → α → Bool}
+    (trans : ∀ a b c, le a b → le b c → le a c) (total : ∀ a b, le a b || le b a)
+    (keep : α → Bool) (l : List α) :
+    (l.filter keep).mergeSort le = (l.mergeSort le).filter keep := by
+  -- Each step inserts the head after the sorted tail elements that must come before it.
+  have split (a : α) (l : List α) : ∃ front back, l.mergeSort le = front ++ back ∧
+      (a :: l).mergeSort le = front ++ a :: back ∧
+      (∀ b ∈ front, (!le a b) = true) ∧ ∀ b ∈ back, (!le a b) = false := by
+    obtain ⟨front, back, sorted, rest, before⟩ := List.mergeSort_cons trans total a l
+    have ordered := List.pairwise_mergeSort trans total (a :: l)
+    rw [sorted, List.pairwise_append, List.pairwise_cons] at ordered
+    exact ⟨front, back, rest, sorted, before, fun b hb => by simp [ordered.2.1.1 b hb]⟩
+  induction l with
+  | nil => simp
+  | cons a l ih =>
+    obtain ⟨front, back, rest, sorted, before, after⟩ := split a l
+    rw [sorted, List.filter_append]
+    by_cases kept : keep a
+    · obtain ⟨front', back', rest', sorted', before', after'⟩ := split a (l.filter keep)
+      rw [ih, rest, List.filter_append] at rest'
+      -- Both splits end their front at the first element that may follow the head.
+      have fronts : front' = front.filter keep := by
+        rw [← List.takeWhile_append_of_head? before' fun b hb =>
+            after' b (List.mem_of_mem_head? hb), ← rest',
+          List.takeWhile_append_of_head? (fun b hb => before b (List.mem_filter.mp hb).1)
+            fun b hb => after b (List.mem_filter.mp (List.mem_of_mem_head? hb)).1]
+      subst fronts
+      rw [List.filter_cons_of_pos kept, sorted', List.filter_cons_of_pos kept,
+        List.append_cancel_left rest'.symm]
+    · rw [List.filter_cons_of_neg kept, List.filter_cons_of_neg kept, ih, rest, List.filter_append]
+
+/-- In a sorted list, an element sits after the strictly earlier ones and its ties to its left. -/
+private theorem getElem?_eq_some_iff_of_pairwise {α : Type} {R : α → α → Prop} {xs : List α}
+    (ordered : xs.Pairwise R) {i : Nat} {x : α} {earlier tied : α → Bool}
+    -- The element ties with itself.
+    (self : tied x = true)
+    -- The element is not strictly earlier than itself.
+    (strict : earlier x = false)
+    -- An element ordered before it is either strictly earlier or tied, not both.
+    (before : ∀ y, R y x → earlier y = !tied y)
+    -- An element ordered after it is not strictly earlier.
+    (after : ∀ y, R x y → earlier y = false) :
+    -- The index holds the element exactly when the element has a place among its ties.
+    xs[i]? = some x ↔
+      -- The index counts the strictly earlier elements, then the ties before that place.
+      ∃ k, (xs.filter tied)[k]? = some x ∧ i = (xs.filter earlier).length + k := by
+  have rank (left right : List α) (split : xs = left ++ x :: right) :
+      (xs.filter earlier).length + (left.filter tied).length = left.length := by
+    rw [split, List.pairwise_append] at ordered
+    have front : left.filter earlier = left.filter (fun y => !tied y) :=
+      List.filter_congr fun y hy => before y (ordered.2.2 y hy x List.mem_cons_self)
+    have back : right.filter earlier = [] :=
+      List.filter_eq_nil_iff.mpr fun y hy =>
+        Bool.eq_false_iff.mp (after y ((List.pairwise_cons.mp ordered.2.1).1 y hy))
+    rw [split, List.filter_append, List.filter_cons_of_neg (Bool.eq_false_iff.mp strict),
+      front, back, List.append_nil, Nat.add_comm, ← List.length_append]
+    exact (List.filter_append_perm tied left).length_eq
+  constructor
+  · intro found
+    obtain ⟨left, right, split, rfl⟩ := List.getElem?_eq_some_iff_append.mp found
+    exact ⟨_, List.getElem?_filter_eq_some_iff.mpr ⟨left, right, split, self, rfl⟩,
+      (rank left right split).symm⟩
+  · rintro ⟨k, found, rfl⟩
+    obtain ⟨left, right, split, _, rfl⟩ := List.getElem?_filter_eq_some_iff.mp found
+    exact List.getElem?_eq_some_iff_append.mpr ⟨left, right, split, rank left right split⟩
+
+/-- Merge sort puts an element after those that must precede it and after its ties to its left. -/
+theorem _root_.List.getElem?_mergeSort_eq_some_iff {α : Type} {le : α → α → Bool}
+    (trans : ∀ a b c, le a b → le b c → le a c) (total : ∀ a b, le a b || le b a)
+    {l : List α} {i : Nat} {x : α} :
+    -- The index holds the element exactly when it splits the input there.
+    (l.mergeSort le)[i]? = some x ↔
+      ∃ left right, l = left ++ x :: right ∧
+        -- The index counts the elements that must precede it, then its ties to its left.
+        i = (l.filter fun y => !le x y).length +
+          (left.filter fun y => le x y && le y x).length := by
+  have reflexive : le x x = true := by simpa using total x x
+  -- The ties of the element are sorted already, so the sort keeps them in place.
+  have ties : (l.mergeSort le).filter (fun y => le x y && le y x) =
+      l.filter fun y => le x y && le y x := by
+    rw [← List.mergeSort_filter trans total]
+    apply List.mergeSort_of_pairwise
+    rw [List.pairwise_filter]
+    exact List.pairwise_of_forall fun a b first second => by
+      simp only [Bool.and_eq_true] at first second
+      exact trans a x b first.2 second.1
+  rw [getElem?_eq_some_iff_of_pairwise (List.pairwise_mergeSort trans total l)
+      (earlier := fun y => !le x y) (tied := fun y => le x y && le y x)
+      (by simp [reflexive]) (by simp [reflexive]) (fun y hy => by simp [hy])
+      fun y hy => by simp [hy],
+    ((List.mergeSort_perm l le).filter _).length_eq, ties]
+  constructor
+  · rintro ⟨k, found, rfl⟩
+    obtain ⟨left, right, split, -, rfl⟩ := List.getElem?_filter_eq_some_iff.mp found
+    exact ⟨left, right, split, rfl⟩
+  · rintro ⟨left, right, split, rfl⟩
+    exact ⟨_, List.getElem?_filter_eq_some_iff.mpr
+      ⟨left, right, split, by simp [reflexive], rfl⟩, rfl⟩
 
 /-- Dropping the front where a test holds keeps each member that fails the test. -/
 theorem mem_dropWhile_of_eq_false {α : Type} {test : α → Bool} {member : α}
@@ -536,33 +773,45 @@ theorem _root_.Array.findIdx?_of_prefix {α : Type} {u s : Array α} {p : α →
   · rw [← get k inside lt]; exact hit
   · rw [← get j (Nat.lt_trans lt' inside) (Nat.lt_trans lt' lt)]; exact earlier j lt'
 
-/-- If pieces of one nonzero length determine their values, so do the joined pieces. -/
-theorem flatMap_inj_of_length {α β : Type} {f : α → List β} {n : Nat} (pos : 0 < n)
-    (length : ∀ x, (f x).length = n) (inj : ∀ x y, f x = f y → x = y) :
-    ∀ {l l' : List α}, l.flatMap f = l'.flatMap f → l = l' := by
+/-- Pieces of one nonzero length that determine the items passing a test determine their lists. -/
+theorem flatMap_inj_of_length_of_forall_mem {α β : Type} {f : α → List β} {test : α → Prop}
+    {n : Nat} (pos : 0 < n) (length : ∀ x, test x → (f x).length = n)
+    (inj : ∀ x y, test x → test y → f x = f y → x = y) :
+    ∀ {l l' : List α}, (∀ x ∈ l, test x) → (∀ y ∈ l', test y) →
+      l.flatMap f = l'.flatMap f → l = l' := by
   intro l
   induction l with
   | nil =>
-    intro l' h
+    intro l' _ hl' h
     cases l' with
     | nil => rfl
     | cons y l' =>
       have := congrArg List.length h
       simp only [List.flatMap_nil, List.flatMap_cons, List.length_nil, List.length_append,
-        length] at this
+        length y (hl' y List.mem_cons_self)] at this
       omega
   | cons x l ih =>
-    intro l' h
+    intro l' hl hl' h
     cases l' with
     | nil =>
       have := congrArg List.length h
       simp only [List.flatMap_nil, List.flatMap_cons, List.length_nil, List.length_append,
-        length] at this
+        length x (hl x List.mem_cons_self)] at this
       omega
     | cons y l' =>
+      have hx := hl x List.mem_cons_self
+      have hy := hl' y List.mem_cons_self
       simp only [List.flatMap_cons] at h
-      obtain ⟨hxy, hl⟩ := List.append_inj h (by rw [length, length])
-      rw [inj x y hxy, ih hl]
+      obtain ⟨hxy, hrest⟩ := List.append_inj h (by rw [length x hx, length y hy])
+      rw [inj x y hx hy hxy, ih (fun z hz => hl z (List.mem_cons_of_mem x hz))
+        (fun z hz => hl' z (List.mem_cons_of_mem y hz)) hrest]
+
+/-- If pieces of one nonzero length determine their values, so do the joined pieces. -/
+theorem flatMap_inj_of_length {α β : Type} {f : α → List β} {n : Nat} (pos : 0 < n)
+    (length : ∀ x, (f x).length = n) (inj : ∀ x y, f x = f y → x = y) :
+    ∀ {l l' : List α}, l.flatMap f = l'.flatMap f → l = l' :=
+  fun h => flatMap_inj_of_length_of_forall_mem (test := fun _ => True) pos
+    (fun x _ => length x) (fun x y _ _ => inj x y) (fun _ _ => trivial) (fun _ _ => trivial) h
 
 /-- The set built by the pass that finds a repeated element holds exactly the list's elements. -/
 private theorem foldr_later_contains {α : Type} [Ord α] [Std.TransOrd α] [Std.LawfulEqOrd α]
@@ -715,15 +964,22 @@ private theorem idxOf?_push {α : Type} [BEq α] [LawfulBEq α] (d : Array α) (
 /-- From a tree that agrees with the search, the one pass gives what the search gives. -/
 private theorem distinctPlaces_foldl {α : Type} [Ord α] [Std.TransOrd α] [Std.LawfulEqOrd α]
     [BEq α] [LawfulBEq α] (l : List α) (distinct : Array α) (places : Array Nat)
+    -- The tree `seen` gives each element the index that a search of `distinct` gives.
     (seen : Std.TreeMap α Nat) (h : ∀ y, seen.get? y = distinct.idxOf? y) :
+    -- The pass over `l` that looks each element up in the tree gives elements and places.
     (fun r => (r.1, r.2.1)) (l.foldl (init := (distinct, places, seen))
       fun (distinct, places, seen) x =>
         match seen.get? x with
+        -- An element the tree holds at `j` adds `j` to the places.
         | some j => (distinct, places.push j, seen)
+        -- A new element joins the elements, its index joins the places, and the tree records it.
         | none => (distinct.push x, places.push distinct.size, seen.insert x distinct.size)) =
+    -- They are those of the pass that searches the array of elements instead.
     l.foldl (fun acc x =>
       match acc.1.idxOf? x with
+      -- An element found at `j` adds `j` to the places.
       | some j => (acc.1, acc.2.push j)
+      -- A new element joins the elements, and its index joins the places.
       | none => (acc.1.push x, acc.2.push acc.1.size)) (distinct, places) := by
   induction l generalizing distinct places seen with
   | nil => rfl
@@ -769,6 +1025,29 @@ theorem le_foldl_min_iff {α : Type} (f : α → Nat) (n : Nat) :
   | entry :: rest, start => by
     simp only [List.foldl_cons, le_foldl_min_iff f n rest, List.forall_mem_cons, Nat.le_min]
     exact and_assoc
+
+/-- Folding by the maximum never goes below the starting value. -/
+theorem le_foldl_max (values : List Nat) (initial : Nat) : initial ≤ values.foldl max initial := by
+  induction values generalizing initial with
+  | nil => exact Nat.le_refl _
+  | cons head rest ih => exact Nat.le_trans (Nat.le_max_left _ _) (ih _)
+
+/-- Folding by the maximum bounds every value folded. -/
+theorem member_le_foldl_max {values : List Nat} {value : Nat} (member : value ∈ values)
+    (initial : Nat) : value ≤ values.foldl max initial := by
+  induction values generalizing initial with
+  | nil => simp at member
+  | cons head rest ih =>
+    rcases List.mem_cons.mp member with rfl | member
+    · exact Nat.le_trans (Nat.le_max_right initial value) (le_foldl_max rest _)
+    · exact ih member _
+
+/-- A left fold of `max` is at most a bound exactly when the start and every entry are. -/
+theorem foldl_max_le_iff (l : List Nat) (start c : Nat) :
+    l.foldl max start ≤ c ↔ start ≤ c ∧ ∀ a ∈ l, a ≤ c := by
+  induction l generalizing start with
+  | nil => simp
+  | cons head tail ih => simp [List.foldl, ih, Nat.max_le, and_assoc]
 
 /-- A fold of minimums does not depend on the order of its terms. -/
 theorem foldl_min_perm {α : Type} (f : α → Nat) {l l' : List α} (hperm : l.Perm l')

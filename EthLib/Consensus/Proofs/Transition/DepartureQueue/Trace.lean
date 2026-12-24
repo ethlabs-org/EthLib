@@ -12,7 +12,7 @@ import Batteries.Data.UInt
 
 A trace links each churn call to its output queue.
 
-Its spends fit the capacity of a window of epochs.
+Its spends fit the capacity of a window of epochs, and of one epoch.
 
 The balance queues are specified by [EIP-7251].
 
@@ -36,7 +36,8 @@ structure DepartureQueueCall where
   amount : Gwei
   epoch : Epoch
   left : Gwei
-  computed : churnQueue earliest first rate available amount = .ok (epoch, left)
+  computed : placeInChurnQueue { epoch := earliest, churnLeft := available } first rate amount =
+      .ok { epoch := epoch, churnLeft := left }
 
 /-- The capacity still usable through a fixed last epoch. -/
 private def departureQueuePotential (high cap : Nat) (epoch : Epoch) (left : Gwei) : Nat :=
@@ -45,7 +46,7 @@ private def departureQueuePotential (high cap : Nat) (epoch : Epoch) (left : Gwe
 /-- A call exits at or after the open queue epoch and at or after its first epoch. -/
 private theorem DepartureQueueCall.epoch_ge (call : DepartureQueueCall) :
     call.earliest.toNat ≤ call.epoch.toNat ∧ call.first.toNat ≤ call.epoch.toNat := by
-  have placed := UInt64.le_iff_toNat_le.mp (churnQueue_spend call.computed).1
+  have placed := UInt64.le_iff_toNat_le.mp (placeInChurnQueue_spend call.computed).1
   rw [UInt64.toNat_max] at placed
   exact ⟨by omega, by omega⟩
 
@@ -62,7 +63,8 @@ private theorem DepartureQueueCall.window_spend (call : DepartureQueueCall) (hig
   have ordered := call.epoch_mono
   by_cases inside : call.epoch.toNat ≤ high
   · have before : call.earliest.toNat ≤ high := by omega
-    obtain ⟨_, spent⟩ := churnQueue_window_le cap [(call.first, call.rate, call.amount)]
+    obtain ⟨_, spent⟩ := placeInChurnQueue_window_le cap
+      [{ firstEpoch := call.first, perEpochChurn := call.rate, amount := call.amount }]
       call.earliest call.available call.epoch call.left
       (by intro c member; simpa using List.mem_singleton.mp member ▸ rateBound)
       (by simpa using call.computed)
@@ -138,16 +140,24 @@ private theorem DepartureCallsFrom.append {start : Nat}
 
 /-- A first call that opens a fresh queue epoch spends at most the cap per epoch from `start`. -/
 private theorem DepartureQueueTrace.window_le_of_reset {call : DepartureQueueCall}
+    -- The calls `rest` after the first call, and the queue `epoch`, `left` they end with.
     {rest : List DepartureQueueCall} {epoch : Epoch} {left : Gwei}
-    (tail : DepartureQueueTrace call.epoch call.left rest epoch left) (start high cap : Nat)
+    -- The calls after the first form a trace from the queue that the first call leaves.
+    (tail : DepartureQueueTrace call.epoch call.left rest epoch left)
+    -- A start epoch `start`, a last epoch `high` and a cap `cap` per epoch.
+    (start high cap : Nat)
+    -- Every call has a rate of at most `cap`.
     (rates : ∀ c ∈ call :: rest, c.rate.toNat ≤ cap)
+    -- The first call opens an epoch later than the earliest open epoch of its queue.
     (reset : call.earliest < max call.earliest call.first)
+    -- The epoch it opens is at or after `start`.
     (opened : start ≤ max call.earliest.toNat call.first.toNat) :
+    -- The calls that exit by `high` spend at most `cap` for each epoch from `start` to `high`.
     (((call :: rest).filter fun c => c.epoch.toNat ≤ high).map fun c => c.amount.toNat).sum ≤
       (high + 1 - start) * cap := by
   have later := tail.window_le high cap (fun c member => rates c (List.mem_cons_of_mem _ member))
   by_cases inside : call.epoch.toNat ≤ high
-  · obtain ⟨placed, spent, _⟩ := churnQueue_spend call.computed
+  · obtain ⟨placed, spent, _⟩ := placeInChurnQueue_spend call.computed
     have placed := UInt64.le_iff_toNat_le.mp placed
     rw [ite_eq_left reset, UInt64.toNat_max] at spent
     rw [UInt64.toNat_max] at placed
@@ -168,16 +178,22 @@ private theorem DepartureQueueTrace.window_le_of_reset {call : DepartureQueueCal
     simp only [List.filter_cons, decide_eq_false inside, Bool.false_eq_true, ↓reduceIte]
     omega
 
-/-- A first-epoch bound discards capacity in idle epochs before the chosen window.
-
-The capacity of each epoch counts only from the later of the start and the earliest open epoch. -/
+/-- A first-epoch bound discards capacity in idle epochs before the chosen window. -/
 private theorem DepartureQueueTrace.window_le_from {earliest epoch : Epoch} {available left : Gwei}
     {calls : List DepartureQueueCall}
-    (trace : DepartureQueueTrace earliest available calls epoch left) (start high cap : Nat)
+    -- The calls form a trace from one queue to another.
+    (trace : DepartureQueueTrace earliest available calls epoch left)
+    -- A start epoch `start`, a last epoch `high` and a cap `cap` per epoch.
+    (start high cap : Nat)
+    -- Every call has a rate of at most `cap`.
     (rates : ∀ call ∈ calls, call.rate.toNat ≤ cap)
+    -- Every call has a first epoch at or after `start`.
     (firsts : ∀ call ∈ calls, start ≤ call.first.toNat) :
+    -- The calls that exit by `high` spend at most a bound.
     ((calls.filter fun call => call.epoch.toNat ≤ high).map fun call => call.amount.toNat).sum ≤
+      -- The bound is the churn left of the first queue, if its epoch is at most `high`.
       (if earliest.toNat ≤ high then available.toNat else 0) +
+        -- It adds `cap` for each epoch to `high` from the later of `start` and `earliest`.
         (high + 1 - max start earliest.toNat) * cap := by
   cases trace with
   | nil => simp
@@ -248,10 +264,17 @@ theorem DepartureQueueTrace.append {a b c : Epoch} {x y z : Gwei}
 
 private theorem DepartureQueueTrace.window_le_initialized
     {earliest epoch : Epoch} {available left : Gwei} {calls : List DepartureQueueCall}
-    (trace : DepartureQueueTrace earliest available calls epoch left) (start high cap : Nat)
+    -- The calls form a trace from one queue to another.
+    (trace : DepartureQueueTrace earliest available calls epoch left)
+    -- A start epoch `start`, a last epoch `high` and a cap `cap` per epoch.
+    (start high cap : Nat)
+    -- The first queue opens after `start`.
     (later : start < earliest.toNat)
+    -- Every call has a rate of at most `cap`.
     (rates : ∀ call ∈ calls, call.rate.toNat ≤ cap)
+    -- For each call, the first queue holds at most `cap`, or opens before the call's first epoch.
     (startup : ∀ call ∈ calls, available.toNat ≤ cap ∨ earliest < call.first) :
+    -- The calls that exit by `high` spend at most `cap` for each epoch from `start` to `high`.
     ((calls.filter fun call => call.epoch.toNat ≤ high).map fun call => call.amount.toNat).sum ≤
       (high + 1 - start) * cap := by
   cases trace with
@@ -278,7 +301,7 @@ private theorem DepartureQueueTrace.window_le_initialized
 /-- A call leaves at most the larger of the capacity it found and its rate. -/
 private theorem DepartureQueueCall.left_le (call : DepartureQueueCall) :
     call.left.toNat ≤ max call.available.toNat call.rate.toNat := by
-  obtain ⟨-, spent, last⟩ := churnQueue_spend call.computed
+  obtain ⟨-, spent, last⟩ := placeInChurnQueue_spend call.computed
   have avail : (if call.earliest < max call.earliest call.first then call.rate
       else call.available).toNat ≤ max call.available.toNat call.rate.toNat := by
     split <;> omega
@@ -290,7 +313,7 @@ private theorem DepartureQueueCall.left_le (call : DepartureQueueCall) :
 /-- A call that moves the open queue epoch leaves at most its rate. -/
 private theorem DepartureQueueCall.left_le_rate_of_moved (call : DepartureQueueCall)
     (moved : call.earliest.toNat < call.epoch.toNat) : call.left.toNat ≤ call.rate.toNat := by
-  obtain ⟨placed, spent, last⟩ := churnQueue_spend call.computed
+  obtain ⟨placed, spent, last⟩ := placeInChurnQueue_spend call.computed
   rcases last with same | below
   · -- The call opened a new epoch, which starts with the full rate.
     have opened : call.earliest < max call.earliest call.first :=
@@ -303,7 +326,7 @@ private theorem DepartureQueueCall.left_le_rate_of_moved (call : DepartureQueueC
 private theorem DepartureQueueCall.left_le_of_kept (call : DepartureQueueCall)
     (kept : call.epoch.toNat ≤ call.earliest.toNat) :
     call.left.toNat ≤ call.available.toNat := by
-  obtain ⟨placed, spent, -⟩ := churnQueue_spend call.computed
+  obtain ⟨placed, spent, -⟩ := placeInChurnQueue_spend call.computed
   have placedN := UInt64.le_iff_toNat_le.mp placed
   rw [UInt64.toNat_max] at placedN
   -- The epoch stays, so no new epoch opens and no epoch is added.
@@ -393,7 +416,7 @@ private theorem call_opened_envelope (call : DepartureQueueCall) (envelope : Nat
     call.amount.toNat + call.left.toNat ≤ call.available.toNat +
       ∑ epoch ∈ Finset.Ico (call.earliest.toNat + 1) (call.epoch.toNat + 1),
         envelope epoch := by
-  obtain ⟨placed, spent, _⟩ := churnQueue_spend call.computed
+  obtain ⟨placed, spent, _⟩ := placeInChurnQueue_spend call.computed
   have placed := UInt64.le_iff_toNat_le.mp placed
   rw [UInt64.toNat_max] at placed
   by_cases reset : call.earliest < max call.earliest call.first
@@ -450,12 +473,17 @@ private theorem call_window_envelope (call : DepartureQueueCall) (envelope : Nat
 
 private theorem trace_window_envelope {earliest epoch : Epoch} {available left : Gwei}
     {calls : List DepartureQueueCall}
+    -- The calls form a trace from one queue to another.
     (trace : DepartureQueueTrace earliest available calls epoch left)
+    -- A capacity `envelope` for each epoch, and a last epoch `high`.
     (envelope : Nat → Nat) (high : Nat)
+    -- Each call has a rate within the capacity of each epoch it opens, up to its exit epoch.
     (rates : ∀ call ∈ calls, ∀ n, call.first.toNat ≤ n → call.earliest.toNat < n →
       n ≤ call.epoch.toNat → call.rate.toNat ≤ envelope n) :
+    -- The calls that exit by `high`, plus the capacity the last queue keeps through `high`.
     ((calls.filter fun call => call.epoch.toNat ≤ high).map (·.amount.toNat)).sum +
       queueEnvelopePotential envelope high epoch left ≤
+      -- They are at most the capacity the first queue keeps through `high`.
       queueEnvelopePotential envelope high earliest available := by
   induction trace with
   | nil => simp
@@ -493,14 +521,23 @@ private theorem queue_capacity_truncate (envelope : Nat → Nat) (lower first la
 /-- Queue spending through a horizon fits the initial carry and opened capacity. -/
 theorem trace_window_envelope_from {earliest epoch : Epoch} {available left : Gwei}
     {calls : List DepartureQueueCall}
+    -- The calls form a trace from one queue to another.
     (trace : DepartureQueueTrace earliest available calls epoch left)
+    -- A capacity `envelope` for each epoch, a lower epoch `lower` and a last epoch `high`.
     (envelope : Nat → Nat) (lower high : Nat)
+    -- Every call has a first epoch at or after `lower`.
     (starts : ∀ call ∈ calls, lower ≤ call.first.toNat)
+    -- Each call has a rate within the capacity of each epoch it opens, up to its exit epoch.
     (rates : ∀ call ∈ calls, ∀ n, call.first.toNat ≤ n → call.earliest.toNat < n →
       n ≤ call.epoch.toNat → call.rate.toNat ≤ envelope n) :
+    -- The calls that exit by `high` spend at most a bound.
     ((calls.filter fun call => call.epoch.toNat ≤ high).map (·.amount.toNat)).sum ≤
+      -- If the first queue opens by `high`, the bound is its churn left plus some capacity.
       if earliest.toNat ≤ high then available.toNat +
-        ∑ n ∈ Finset.Ico (max lower (earliest.toNat + 1)) (high + 1), envelope n else 0 := by
+        -- That capacity is of each epoch after the first queue and from `lower`, through `high`.
+        ∑ n ∈ Finset.Ico (max lower (earliest.toNat + 1)) (high + 1), envelope n
+      -- Else the bound is 0.
+      else 0 := by
   have bound := trace_window_envelope trace
     (fun n => if lower ≤ n then envelope n else 0) high (by
       intro call member n first after before
@@ -521,5 +558,98 @@ theorem DepartureQueueTrace.earliest_le {earliest epoch : Epoch} {available left
     rcases List.mem_cons.mp member with rfl | later
     · exact DepartureQueueCall.epoch_mono c
     · exact Nat.le_trans (DepartureQueueCall.epoch_mono call) (ih c later)
+
+/-! ## The spend of one epoch -/
+
+/-- What a queue state still lets the calls landing at epoch `target` spend, in their weights.
+
+Before `target` it is one churn `cap` and one straddling call of weight at most `big`.
+
+At `target` it is the churn left there, and after it nothing. -/
+private def epochPotential (target cap big : Nat) (earliest : Epoch) (available : Gwei) : Nat :=
+  if earliest.toNat < target then cap + big
+  else if earliest.toNat = target then available.toNat else 0
+
+/-- One call spends its weight at `target` out of the potential of its input queue. -/
+private theorem DepartureQueueCall.epoch_spend (call : DepartureQueueCall)
+    (target cap big weight : Nat) (rate : call.rate.toNat ≤ cap)
+    (light : weight ≤ call.amount.toNat) (small : weight ≤ big) :
+    (if call.epoch.toNat = target then weight else 0) +
+      epochPotential target cap big call.epoch call.left ≤
+        epochPotential target cap big call.earliest call.available := by
+  obtain ⟨placed, spent, last⟩ := placeInChurnQueue_spend call.computed
+  have placed := UInt64.le_iff_toNat_le.mp placed
+  rw [UInt64.toNat_max] at placed
+  unfold epochPotential
+  by_cases landed : call.epoch.toNat = target
+  · subst landed
+    by_cases opened : call.earliest.toNat < call.epoch.toNat
+    · -- The queue moved to the epoch: one churn is left at most, after one straddling call.
+      simp only [↓reduceIte, opened, Nat.lt_irrefl]
+      rcases last with same | below
+      · -- The call opened its epoch with a full churn and spends within it.
+        have reset : call.earliest < max call.earliest call.first := by
+          rw [← same]
+          exact UInt64.lt_iff_toNat_lt.mpr opened
+        rw [ite_eq_left reset, ← same, Nat.sub_self, Nat.zero_mul, Nat.add_zero] at spent
+        omega
+      · omega
+    · -- The queue was already at the epoch: the call spends the churn left there.
+      have equal : call.earliest.toNat = call.epoch.toNat := by
+        have := call.epoch_ge.1
+        omega
+      have unopened : ¬call.earliest < max call.earliest call.first := by
+        rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_max]
+        omega
+      rw [ite_eq_right unopened, UInt64.toNat_max,
+        show max call.earliest.toNat call.first.toNat = call.epoch.toNat by omega,
+        Nat.sub_self, Nat.zero_mul, Nat.add_zero] at spent
+      simp only [↓reduceIte, Nat.lt_irrefl, equal]
+      omega
+  · simp only [landed, ↓reduceIte, Nat.zero_add]
+    have ordered := call.epoch_ge.1
+    by_cases before : call.epoch.toNat < target
+    · simp only [before, ↓reduceIte, show call.earliest.toNat < target by omega, Nat.le_refl]
+    · simp only [before, ↓reduceIte]
+      exact Nat.zero_le _
+
+/-- The weighted calls of a trace that land at one epoch spend at most its queue's potential. -/
+theorem DepartureQueueTrace.epoch_le_weighted (target cap big : Nat) :
+    -- Calls `items` with weights, and the queues `earliest`, `available` and `epoch`, `left`.
+    ∀ (items : List (DepartureQueueCall × Nat)) {earliest epoch : Epoch} {available left : Gwei},
+      -- The calls form a trace from the first queue to the second.
+      DepartureQueueTrace earliest available (items.map (·.1)) epoch left →
+      -- Each rate is at most `cap`.
+      (∀ item ∈ items, item.1.rate.toNat ≤ cap ∧
+        -- Each weight is at most the amount of its call.
+        item.2 ≤ item.1.amount.toNat ∧
+        -- Each weight is at most `big`.
+        item.2 ≤ big) →
+      -- The weights of the calls that exit at `target` are at most a bound.
+      ((items.filter fun item => item.1.epoch.toNat = target).map (·.2)).sum ≤
+        -- The bound is `cap + big` if the first queue opens before `target`.
+        if earliest.toNat < target then cap + big
+        -- It is the churn left of the first queue if that queue opens at `target`, and else 0.
+        else if earliest.toNat = target then available.toNat else 0 := by
+  intro items
+  induction items with
+  | nil => intro _ _ _ _ _ _; simp
+  | cons item rest ih =>
+    intro earliest epoch available left trace bounds
+    rw [List.map_cons] at trace
+    cases trace with
+    | cons call tail =>
+      obtain ⟨rate, light, small⟩ := bounds item (List.mem_cons_self)
+      have spend := DepartureQueueCall.epoch_spend item.1 target cap big item.2 rate light small
+      have later := ih tail fun other member => bounds other (List.mem_cons_of_mem _ member)
+      unfold epochPotential at spend
+      by_cases landed : item.1.epoch.toNat = target
+      · simp only [List.filter_cons, landed, decide_true, ↓reduceIte, List.map_cons,
+          List.sum_cons]
+        rw [ite_eq_left landed] at spend
+        omega
+      · simp only [List.filter_cons, landed, decide_false, Bool.false_eq_true, ↓reduceIte]
+        rw [ite_eq_right landed] at spend
+        omega
 
 end EthLib.Consensus.DirectSafety

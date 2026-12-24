@@ -30,8 +30,8 @@ Whatever leaf the signature carries, a leaf below `2^15` included, the answer is
 -/
 theorem leanXmssVerify_eq_verify {pubkey : XMSSPubkey} {message : Vector UInt8 40}
     {signature : XMSSSignature} {key : PublicKey} {decoded : Signature}
-    (keyOk : decodePublicKey (packBytes pubkey) = some key)
-    (signatureOk : decodeSignature (packBytes signature) = some decoded) :
+    (keyOk : decodePublicKey (bytesOfVector pubkey) = some key)
+    (signatureOk : decodeSignature (bytesOfVector signature) = some decoded) :
     leanXmssVerify pubkey message signature = verify key message decoded := by
   unfold leanXmssVerify
   rw [keyOk, signatureOk]
@@ -41,7 +41,7 @@ theorem leanXmssVerify_eq_verify {pubkey : XMSSPubkey} {message : Vector UInt8 4
 The key must be the encoding of that public key. Any leaf of the key verifies. -/
 theorem leanXmssVerify_xmssSign {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64}
     {message : Vector UInt8 40} {signature : XMSSSignature} {pubkey : XMSSPubkey}
-    (registered : packBytes pubkey = encodePublicKey (publicKey privkey leaves))
+    (registered : bytesOfVector pubkey = encodePublicKey (publicKey privkey leaves))
     (signed : xmssSign leaves privkey leafIndex message = .ok signature) :
     leanXmssVerify pubkey message signature = true := by
   unfold xmssSign at signed
@@ -51,7 +51,7 @@ theorem leanXmssVerify_xmssSign {leaves : KeyLeaves} {privkey : Bytes32} {leafIn
       cases signed
       unfold leanXmssVerify
       -- The key and the signature decode to what the signer made.
-      have bytes : packBytes ((signatureBytes sig).cast (by decide) : XMSSSignature) =
+      have bytes : bytesOfVector ((signatureBytes sig).cast (by decide) : XMSSSignature) =
           encodeSignature sig := by
         rw [← packBytes_signatureBytes]
         rfl
@@ -70,7 +70,7 @@ The slot of the block must be in the epoch of the state. Any leaf of the key ver
 theorem honestXmssBlockSignature_of_getBlockXmssSignature {config : Config}
     {state : BeaconState preset fork} {block : BeaconBlock preset fork} {leaves : KeyLeaves}
     {privkey : Bytes32} {leafIndex : UInt64} {signature : XMSSSignature} (pq : .izar ≤ fork)
-    (registered : packBytes (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
+    (registered : bytesOfVector (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
       block.proposerIndex) = encodePublicKey (publicKey privkey leaves))
     (current : computeEpochAtSlot preset block.slot = getCurrentEpoch state)
     (signed : getBlockXmssSignature config state pq block leaves privkey leafIndex =

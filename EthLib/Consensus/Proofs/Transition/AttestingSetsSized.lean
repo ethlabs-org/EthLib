@@ -371,7 +371,7 @@ theorem AttestingSetsSized.of_advanceSlot (pq : .pq ≤ fork)
   have cached : AttestingSetsSized config run.cached :=
     sized.of_kept (by rw [cachedEq]; exact .of_eq)
   have epoched : AttestingSetsSized config run.epoched := by
-    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact cached.of_processEpoch pq epochedOk
     · exact same ▸ cached
   exact epoched.of_kept (state := run.epoched) (after := run.result) .of_eq
@@ -511,7 +511,7 @@ theorem AttestingSetsNodup.of_advanceSlot (pq : .pq ≤ fork)
   have cached : AttestingSetsNodup run.cached :=
     nodup.of_kept (by rw [cachedEq]; exact .of_eq)
   have epoched : AttestingSetsNodup run.epoched := by
-    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact cached.of_processEpoch pq epochedOk
     · exact same ▸ cached
   exact epoched.of_kept (state := run.epoched) (after := run.result) .of_eq

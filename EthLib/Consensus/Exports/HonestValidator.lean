@@ -61,7 +61,8 @@ def getCommitteeAssignmentOf
   let _ ← configWithValue name replacements
   let state ← decodeInput (BeaconState preset fork) state
   let assignment ← toResult none (getCommitteeAssignment state epoch validatorIndex)
-  return assignment.map fun (committee, index, slot) => (committee.toList, index, slot)
+  return assignment.map fun assigned =>
+    (assigned.committee.toList, assigned.committeeIndex, assigned.slot)
 
 /-- The committee assignment of a validator in an epoch, if it has one.
 
@@ -166,7 +167,7 @@ def blsDutySignatureOf {preset : Preset} {fork : Fork} (config : Config)
       toResult none (getProposerPreferencesSignature config state
         (← decodeInput ProposerPreferences object) key)
     | other => rejectArgument none s!"unknown duty {other}"
-  return packBytes signature
+  return bytesOfVector signature
 
 /-- From Izar: the leanXMSS signature of a duty's object, by the key of a 32-byte seed at a leaf.
 
@@ -202,7 +203,7 @@ def xmssDutySignatureOf {preset : Preset} {fork : Fork} (config : Config)
         (← decodeInput ProposerPreferences object) leaves privkey leafIndex)
     -- Izar removes aggregation and sync committees, and its RANDAO reveal is a VRF proof.
     | other => rejectArgument none s!"no duty {other} signs with leanXMSS at {fork.name}"
-  return packBytes signature
+  return bytesOfVector signature
 
 /-- The signature of the object of a duty: BLS before PQ, leanXMSS from Izar. -/
 def getValidatorSignatureOf

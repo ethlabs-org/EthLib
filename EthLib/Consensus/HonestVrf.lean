@@ -31,9 +31,9 @@ def VRF_SECRET_DOMAIN : ByteArray := "VRF_SECRET".toUTF8
 def computeVrfSecret (vrfSeed : Bytes32) (index : UInt64) : Vector UInt8 40 :=
   let batch := index.toNat / 1024
   let offset := 40 * (index.toNat % 1024)
-  let data := VRF_SECRET_DOMAIN ++ packBytes vrfSeed ++ packBytes (ByteOrder.toLE 8 batch)
+  let data := VRF_SECRET_DOMAIN ++ bytesOfVector vrfSeed ++ bytesOfVector (ByteOrder.toLE 8 batch)
   -- Read only through the end of the requested secret.
-  let secrets := Cryptography.Hash.Keccak.shake256 data (offset + 40)
+  let secrets := Cryptography.Hash.Keccak.shake256Vector data (offset + 40)
   Vector.ofFn fun i => secrets[offset + i.val]'(Nat.add_lt_add_left i.isLt offset)
 
 /-- The leaves of the tree of a seed: leaf `j` commits to the secret at `j`.

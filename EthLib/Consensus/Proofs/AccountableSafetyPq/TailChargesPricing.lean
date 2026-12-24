@@ -60,7 +60,7 @@ theorem slot_events_pq_before {checks : SignatureChecks} {z y : ForkedBeaconStat
   have crossed := StakeFall.upgradeBalanceReplay_of_pq (config := config) (checks := checks)
     (s := ⟨z.fork, advanced⟩) pq
   subst yEq
-  rcases epochIfLast_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, _⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, _⟩
   · obtain ⟨middle, -, recorded, replayOk, -, -, -, beforeOk⟩ :=
       epochBalanceReplay_result_before run.cached run.epoched epochOk
     have stepEvents := Step.balanceEvents_epoch_slot ok run.cachedOk run.liftedNextOk last replayOk
@@ -480,7 +480,7 @@ theorem replayRewards_credit_cases {f : Fork} (pq : .pq ≤ f) {state : BeaconSt
   obtain ⟨total, totalOk⟩ : ∃ total, getBaseRewardTotal config state = .ok total := by
     have read := sourceOk
     simp only [getFlagIndexDeltas, bind_ok_iff] at read
-    obtain ⟨_, _, _, _, _, _, total, totalOk, _⟩ := read
+    obtain ⟨_, _, _, _, total, totalOk, _⟩ := read
     exact ⟨total, liftAccessor_ok.mp totalOk⟩
   simp only [OrbitScaled, pq, ↓reduceDIte] at sourceScaled
   unfold scaleOrbitDeltas at sourceScaled
@@ -832,7 +832,7 @@ theorem slot_deposits_pq {checks : SignatureChecks} {m n : ForkedBeaconState pre
   have crossed := StakeFall.upgradeBalanceReplay_of_pq (config := config) (checks := checks)
     (s := ⟨m.fork, advanced⟩) pq
   subst nEq
-  rcases epochIfLast_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
   · obtain ⟨middle, -, recorded, replayOk, -, -, -, beforeOk⟩ :=
       epochBalanceReplay_result_before run.cached run.epoched epochOk
     have stepEvents := Step.balanceEvents_epoch_slot ok run.cachedOk run.liftedNextOk last replayOk
@@ -1032,7 +1032,7 @@ theorem slot_depositCredits_le_of_unwithdrawn {checks : SignatureChecks}
   obtain ⟨credit, -, -, -, rises, processed, churnBound, -, sumBound⟩ :=
     rise_pendingDeposits_processed passOk matched
   obtain ⟨_, churn, _, _, _, _, churnOk, _⟩ := processPendingDeposits_pass passOk
-  have capped := depositChurnLimit_le_cap churnOk
+  have capped := depositChurnLimitAtFork_le_cap churnOk
   have used := churnBound churn churnOk
   have credited : ∀ j, depositCredits j events =
       actualBalanceAt ⟨m.fork, deposited⟩ j - actualBalanceAt ⟨m.fork, reset⟩ j := by
@@ -1862,7 +1862,7 @@ theorem Run.scoresAtMost_leak {checks : SignatureChecks} {x y : ForkedBeaconStat
         intro altair
         rw [cachedEq]
         exact ih altair
-      obtain ⟨first, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+      obtain ⟨first, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
       swap
       · refine grow _ fun altair score member => cached altair score ?_
         simpa [AdvanceSlotRun.result, same] using member

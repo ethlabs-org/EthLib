@@ -331,7 +331,7 @@ private theorem seatStep_of_lt {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (electra : .pectra ≤ x.fork)
     (targetElectra : .pectra ≤ y.fork) (targetEarly : y.fork < .izar) (cap exitCap : Nat)
     (indexable : x.state.RegistryIndexable)
-    (exitRates : ∀ rate : Gwei, exitChurnLimit config x.state = .ok rate → rate.toNat ≤ exitCap)
+    (exitRates : ∀ rate : Gwei, exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap)
     (rates : ∀ rate : Gwei,
       getConsolidationChurnLimit config x.state = .ok rate → rate.toNat ≤ cap) :
     SeatStep (config := config) exitCap cap step electra targetElectra := by
@@ -340,7 +340,7 @@ private theorem seatStep_of_lt {x y : ForkedBeaconState preset}
     step_indexedTrace_sites_cap step electra indexable targetElectra targetEarly cap exitCap
       exitRates (fun site member _ rate computed => by
         obtain ⟨u, w, found, contained, -, same⟩ :=
-          consolidationSite_rate_beforePq (Run.nil.snoc step) site
+          consolidationSite_rate_any_fork (Run.nil.snoc step) site
             (by simpa [Run.consolidationSites] using member)
         cases contained with
         | last => exact rates rate (same rate computed)
@@ -361,7 +361,7 @@ private theorem slot_lt_form {x y : ForkedBeaconState preset}
     (upgraded : processUpgrades config checks ⟨x.fork, advanced⟩ = .ok y)
     (step : Step config checks x y) (exitCap : Nat)
     (indexable : x.state.RegistryIndexable)
-    (exitRates : ∀ rate : Gwei, exitChurnLimit config x.state = .ok rate → rate.toNat ≤ exitCap) :
+    (exitRates : ∀ rate : Gwei, exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap) :
     ∃ calls : List (IndexedDepartureCall preset config),
       ChargesCovered step.departureCharges calls (getCurrentEpoch y.state).toNat ∧
       (∀ called ∈ calls, called.call.rate.toNat ≤ exitCap) ∧
@@ -422,7 +422,7 @@ private theorem seatStep_slot_lt {x y : ForkedBeaconState preset}
     (upgraded : processUpgrades config checks ⟨x.fork, advanced⟩ = .ok y)
     (step : Step config checks x y) (targetElectra : .pectra ≤ y.fork) (cap exitCap : Nat)
     (indexable : x.state.RegistryIndexable)
-    (exitRates : ∀ rate : Gwei, exitChurnLimit config x.state = .ok rate → rate.toNat ≤ exitCap) :
+    (exitRates : ∀ rate : Gwei, exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap) :
     SeatStep (config := config) exitCap cap step electra targetElectra := by
   obtain ⟨calls, covered, rates, trace, epochField, balanceField, _, e₂, b₂, -, cases⟩ :=
     slot_lt_form electra early advancedOk upgraded step exitCap indexable exitRates
@@ -468,7 +468,7 @@ private def CrossStep (exitCap : Nat) {x y : ForkedBeaconState preset}
 private theorem crossStep_of_step {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (electra : .pectra ≤ x.fork) (early : x.fork < .izar)
     (crossing : .izar ≤ y.fork) (exitCap : Nat) (indexable : x.state.RegistryIndexable)
-    (exitRates : ∀ rate : Gwei, exitChurnLimit config x.state = .ok rate → rate.toNat ≤ exitCap) :
+    (exitRates : ∀ rate : Gwei, exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap) :
     CrossStep (config := config) exitCap step electra := by
   cases step with
   | slot ok =>
@@ -504,7 +504,7 @@ private def EpochSeats (config : Config) (checks : SignatureChecks) (fork : Fork
         (consolidations.map (·.call))
         (t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
         (t.consolidationBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
-      (∀ called ∈ exits, exitChurnLimit config s = .ok called.call.rate) ∧
+      (∀ called ∈ exits, exitChurnLimitAtFork config s = .ok called.call.rate) ∧
       (∀ called ∈ consolidations, getConsolidationChurnLimit config s = .ok called.call.rate)
 
 /-- The epoch case from Izar holds: an epoch calls only the exit queue (`epoch_departures`). -/
@@ -531,7 +531,7 @@ private theorem seatStep_slot_pq {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (electra : .pectra ≤ x.fork)
     (targetElectra : .pectra ≤ y.fork) (cap exitCap : Nat)
     (indexable : x.state.RegistryIndexable)
-    (exitRates : ∀ rate : Gwei, exitChurnLimit config x.state = .ok rate → rate.toNat ≤ exitCap)
+    (exitRates : ∀ rate : Gwei, exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap)
     (rates : ∀ rate : Gwei,
       getConsolidationChurnLimit config x.state = .ok rate → rate.toNat ≤ cap) :
     SeatStep (config := config) exitCap cap step electra targetElectra := by
@@ -544,7 +544,7 @@ private theorem seatStep_slot_pq {x y : ForkedBeaconState preset}
       (getCurrentEpoch (run.result (config := config) (checks := checks))).toNat :=
     UInt64.le_iff_toNat_le.mp
       (epochY ▸ currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
-  obtain ⟨_, epoched⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨_, epoched⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
   · rw [cachedEq] at epoched
     have cachedIndexable : (writes.apply x.state).RegistryIndexable := indexable
     obtain ⟨exits, consolidations, covered, exitTrace, consolidationTrace,
@@ -592,7 +592,7 @@ private theorem seatStep_block_pq {fork : Fork} {before after : BeaconState pres
     (ok : applySignedBlock config checks engine before signed true = .ok after)
     (electra : .pectra ≤ fork) (cap exitCap : Nat)
     (indexable : before.RegistryIndexable)
-    (exitRates : ∀ rate : Gwei, exitChurnLimit config before = .ok rate → rate.toNat ≤ exitCap)
+    (exitRates : ∀ rate : Gwei, exitChurnLimitAtFork config before = .ok rate → rate.toNat ≤ exitCap)
     (rates : ∀ rate : Gwei,
       getConsolidationChurnLimit config before = .ok rate → rate.toNat ≤ cap) :
     SeatStep (config := config) (x := ⟨fork, before⟩) (y := ⟨fork, after⟩) exitCap cap
@@ -611,7 +611,7 @@ private theorem seatStep_of_step {x y : ForkedBeaconState preset}
     (targetElectra : .pectra ≤ y.fork) (cap exitCap : Nat)
     (across : ¬ (x.fork < .izar ∧ .izar ≤ y.fork))
     (indexable : x.state.RegistryIndexable)
-    (exitRates : ∀ rate : Gwei, exitChurnLimit config x.state = .ok rate → rate.toNat ≤ exitCap)
+    (exitRates : ∀ rate : Gwei, exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap)
     (rates : ∀ rate : Gwei,
       getConsolidationChurnLimit config x.state = .ok rate → rate.toNat ≤ cap) :
     SeatStep (config := config) exitCap cap step electra targetElectra := by
@@ -813,7 +813,7 @@ theorem Run.departureCallTraces_seatsLowered {x y : ForkedBeaconState preset}
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
@@ -883,7 +883,7 @@ theorem Run.departureCallTraces_seats {x y : ForkedBeaconState preset}
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :

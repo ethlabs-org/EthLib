@@ -93,9 +93,9 @@ theorem getActivationChurnLimit_eq_activationChurnAt {config : Config}
 theorem depositChurnLimit_eq_activationChurnAt {config : Config}
     {state : BeaconState preset fork} {total churn : Gwei} (gloas : .glamsterdam ≤ fork)
     (totalOk : getTotalActiveBalance state = .ok total)
-    (computed : depositChurnLimit config state = .ok churn) :
+    (computed : depositChurnLimitAtFork config state = .ok churn) :
     churn.toNat = activationChurnAt config preset total := by
-  rw [depositChurnLimit_of_gloas gloas] at computed
+  rw [depositChurnLimitAtFork_of_gloas gloas] at computed
   exact getActivationChurnLimit_eq_activationChurnAt totalOk computed
 
 /-- The core entry churn of a state is its function at the total that it reads. -/
@@ -169,9 +169,9 @@ theorem getConsolidationChurnLimit_le_consolidationChurnAt {config : Config}
 theorem depositChurnLimit_le_activationChurnAt {config : Config}
     {state : BeaconState preset fork} {T churn : Gwei} (gloas : .glamsterdam ≤ fork)
     (totals : ∀ total, getTotalActiveBalance state = .ok total → total.toNat ≤ T.toNat)
-    (computed : depositChurnLimit config state = .ok churn) :
+    (computed : depositChurnLimitAtFork config state = .ok churn) :
     churn.toNat ≤ activationChurnAt config preset T := by
-  rw [depositChurnLimit_of_gloas gloas] at computed
+  rw [depositChurnLimitAtFork_of_gloas gloas] at computed
   have totalOk : ∃ total, getTotalActiveBalance state = .ok total := by
     simp only [getActivationChurnLimit, bind_ok_iff] at computed
     obtain ⟨exit, exitOk, -⟩ := computed

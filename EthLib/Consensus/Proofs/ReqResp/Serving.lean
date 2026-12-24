@@ -4,6 +4,7 @@ public import EthLib.Base.Proofs.Uint64
 public import EthLib.Consensus.Proofs.ReqResp.Validity
 public import EthLib.Consensus.Proofs.Time
 public import EthLib.Consensus.ReqResp.Serving
+import Mathlib.Data.List.Chain
 import Mathlib.Data.List.TakeWhile
 
 /-!
@@ -11,7 +12,7 @@ import Mathlib.Data.List.TakeWhile
 
 A node never serves a block below its earliest available slot.
 
-When its blocks are in increasing order of slot, it serves the first blocks of the range it holds.
+When its blocks are in increasing order of slot, it serves those of the range, up to the limit.
 
 When they also form a chain, its answer is a valid response.
 
@@ -20,6 +21,10 @@ A request from the slot that its status gives never gets ResourceUnavailable.
 A backfill forms a chain in increasing order of slot up to the anchor block.
 
 Each of its blocks but the genesis block carries the signature of its proposer.
+
+A backfill in batches fails at the first rejected batch, else it goes on below that batch.
+
+Blocks added below the earliest available slot leave the answers from that slot unchanged.
 -/
 
 @[expose] public section
@@ -32,58 +37,15 @@ variable {preset : Preset} {fork : Base.Fork}
 
 /-! ## Adjacent pairs of a part of a list -/
 
-/-- The check of adjacent pairs passes on the tail of a list where it passes. -/
-theorem allAdjacent_tail {α : Type} {r : α → α → Bool} {a : α} {tail : List α}
-    (adjacent : allAdjacent r (a :: tail) = true) : allAdjacent r tail = true := by
-  cases tail with
-  | nil => simp [allAdjacent]
-  | cons b rest =>
-    simp only [allAdjacent, Bool.and_eq_true] at adjacent
-    exact adjacent.2
-
-/-- The check of adjacent pairs passes on the first part of a list where it passes. -/
-theorem allAdjacent_append_left {α : Type} {r : α → α → Bool} :
-    ∀ {first second : List α}, allAdjacent r (first ++ second) = true →
-      allAdjacent r first = true
-  | [], _, _ => by simp [allAdjacent]
-  | [_], _, _ => by simp [allAdjacent]
-  | a :: b :: rest, second, adjacent => by
-    simp only [List.cons_append, allAdjacent, Bool.and_eq_true] at adjacent ⊢
-    exact ⟨adjacent.1, allAdjacent_append_left (first := b :: rest) adjacent.2⟩
-
-/-- The check of adjacent pairs passes on the second part of a list where it passes. -/
-theorem allAdjacent_append_right {α : Type} {r : α → α → Bool} :
-    ∀ {first second : List α}, allAdjacent r (first ++ second) = true →
-      allAdjacent r second = true
-  | [], _, adjacent => adjacent
-  | _ :: rest, _, adjacent => allAdjacent_append_right (first := rest) (allAdjacent_tail adjacent)
-
-/-- The check of adjacent pairs passes on a list with one more item, related to the last one. -/
-theorem allAdjacent_append_pair {α : Type} {r : α → α → Bool} {x y : α} :
-    ∀ {items : List α}, allAdjacent r (items ++ [x]) = true → r x y = true →
-      allAdjacent r (items ++ [x, y]) = true
-  | [], _, related => by simp [allAdjacent, related]
-  | [a], adjacent, related => by
-    simp only [List.cons_append, List.nil_append, allAdjacent, Bool.and_eq_true] at adjacent ⊢
-    exact ⟨adjacent.1, related, trivial⟩
-  | a :: b :: rest, adjacent, related => by
-    simp only [List.cons_append, allAdjacent, Bool.and_eq_true] at adjacent ⊢
-    exact ⟨adjacent.1, allAdjacent_append_pair (items := b :: rest) adjacent.2 related⟩
-
 /-- The check of adjacent pairs passes on the served part of a list where it passes.
 
 That part is a prefix of a suffix of the list. -/
-private theorem allAdjacent_served {α : Type} {r : α → α → Bool} {items : List α}
-    {skip keep : α → Bool} {count : Nat} (adjacent : allAdjacent r items = true) :
-    allAdjacent r (((items.dropWhile skip).takeWhile keep).take count) = true := by
-  have suffix : allAdjacent r (items.dropWhile skip) = true := by
-    rw [← List.takeWhile_append_dropWhile (p := skip) (l := items)] at adjacent
-    exact allAdjacent_append_right adjacent
-  have prefixed : allAdjacent r ((items.dropWhile skip).takeWhile keep) = true := by
-    rw [← List.takeWhile_append_dropWhile (p := keep) (l := items.dropWhile skip)] at suffix
-    exact allAdjacent_append_left suffix
-  rw [← List.take_append_drop count ((items.dropWhile skip).takeWhile keep)] at prefixed
-  exact allAdjacent_append_left prefixed
+private theorem isChain_served {α : Type} {r : α → α → Bool} {items : List α}
+    {skip keep : α → Bool} {count : Nat} (adjacent : isChain r items = true) :
+    isChain r (((items.dropWhile skip).takeWhile keep).take count) = true :=
+  isChain_eq_true.mpr ((isChain_eq_true.mp adjacent).infix
+    ((List.take_prefix _ _).isInfix.trans
+      ((List.takeWhile_prefix _).isInfix.trans (List.dropWhile_suffix _).isInfix)))
 
 /-! ## Serving blocks by range -/
 
@@ -205,6 +167,185 @@ theorem head?_serveBlocksByRange {config : Config} {fork : Base.Fork}
   ⟨_, serveBlocksByRange_eq_filter ascending notBelow, by
     rw [List.head?_take, ite_eq_right (Nat.pos_iff_ne_zero.mp positive)]⟩
 
+/-- Splitting a strictly increasing list at a cut keeps its order. -/
+private theorem filter_lt_append_filter_ge {α : Type} (key : α → Nat) (cut : Nat) (xs : List α)
+    (sorted : xs.Pairwise fun a b => key a < key b) :
+    xs.filter (key · < cut) ++ xs.filter (cut ≤ key ·) = xs := by
+  induction xs with
+  | nil => rfl
+  | cons head tail ih =>
+    obtain ⟨ltTail, tailSorted⟩ := List.pairwise_cons.mp sorted
+    by_cases first : key head < cut
+    · rw [List.filter_cons_of_pos (by simpa using first),
+        List.filter_cons_of_neg (by simpa using first), List.cons_append, ih tailSorted]
+    · -- Every later element is above the head, so it is past the cut too.
+      have past : ∀ b ∈ tail, cut ≤ key b := fun b mem =>
+        Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.not_lt.mp first) (ltTail b mem))
+      rw [List.filter_cons_of_neg (by simpa using first),
+        List.filter_cons_of_pos (by simpa using first),
+        List.filter_eq_nil_iff.mpr fun b mem => by simpa using past b mem,
+        List.filter_eq_self.mpr fun b mem => decide_eq_true (past b mem)]
+      rfl
+
+/-- A strictly increasing list in a half-open interval of naturals has at most its width. -/
+private theorem length_le_sub_of_pairwise_lt {α : Type} (key : α → Nat) (xs : List α)
+    (lo hi : Nat) (sorted : xs.Pairwise fun a b => key a < key b)
+    (within : ∀ x ∈ xs, lo ≤ key x ∧ key x < hi) :
+    xs.length ≤ hi - lo := by
+  induction xs generalizing lo with
+  | nil => exact Nat.zero_le _
+  | cons head tail ih =>
+    obtain ⟨ltTail, tailSorted⟩ := List.pairwise_cons.mp sorted
+    obtain ⟨atLeast, below⟩ := within head List.mem_cons_self
+    have bound := ih (key head + 1) tailSorted (fun elem mem =>
+      ⟨ltTail elem mem, (within elem (List.mem_cons_of_mem _ mem)).2⟩)
+    rw [List.length_cons]
+    omega
+
+/-- Cutting two lists to a length, joining them and cutting again cuts their join. -/
+private theorem take_append_take_take {α : Type} (cap : Nat) (a b : List α) :
+    (a.take cap ++ b.take cap).take cap = (a ++ b).take cap := by
+  rw [List.take_append, List.take_append, List.take_take, List.take_take]
+  by_cases short : a.length ≤ cap
+  · rw [List.length_take, Nat.min_eq_right short, List.take_of_length_le short, Nat.min_comm,
+      Nat.min_eq_left (Nat.sub_le _ _), Nat.min_self, List.take_of_length_le short]
+  · have long : cap ≤ a.length := by omega
+    rw [List.length_take, Nat.min_eq_left long, Nat.sub_self, Nat.min_self, Nat.zero_min,
+      Nat.sub_eq_zero_of_le long]
+
+/-- In a slot-ordered history, a range holds at most as many blocks as its slot count. -/
+private theorem length_filter_containsSlot_le {history : BlockHistory}
+    {request : BeaconBlocksByRangeRequest}
+    (ascending : ResponseBlock.slotsAscending history.blocks = true) :
+    (history.blocks.filter (fun block => request.containsSlot block.slot)).length ≤
+      request.count.toNat := by
+  have order := Validity.pairwise_of_slotsAscending ascending
+  have within : ∀ block ∈ history.blocks.filter (fun block => request.containsSlot block.slot),
+      request.startSlot.toNat ≤ block.slot.toNat ∧
+        block.slot.toNat < request.startSlot.toNat + request.count.toNat := by
+    intro block mem
+    have yes := (List.mem_filter.mp mem).2
+    change decide (InCountRange request.startSlot request.count block.slot) = true at yes
+    exact of_decide_eq_true yes
+  have bound := length_le_sub_of_pairwise_lt (fun block : ResponseBlock => block.slot.toNat) _
+    request.startSlot.toNat (request.startSlot.toNat + request.count.toNat)
+    ((order.filter _).imp fun h => UInt64.lt_iff_toNat_lt.mp h) within
+  omega
+
+/-- A node whose blocks are in increasing order of slot serves the range up to the request limit.
+
+The count never trims the answer, since a range holds at most one block per slot. -/
+theorem serveBlocksByRange_eq_filter_take_maxRequestBlocks {config : Config} {fork : Base.Fork}
+    {history : BlockHistory} {request : BeaconBlocksByRangeRequest}
+    -- The blocks of the history are in strictly increasing order of slot.
+    (ascending : ResponseBlock.slotsAscending history.blocks = true)
+    -- The request starts at or after the earliest available slot.
+    (notBelow : history.earliestAvailableSlot ≤ request.startSlot) :
+    -- The node serves the held blocks of the range, cut only to the request limit of the fork.
+    serveBlocksByRange config fork history request =
+      .blocks ((history.blocks.filter (fun block => request.containsSlot block.slot)).take
+        (config.maxRequestBlocks fork).toNat) := by
+  rw [serveBlocksByRange_eq_filter ascending notBelow, Nat.min_comm, ← List.take_take,
+    List.take_of_length_le (length_filter_containsSlot_le ascending)]
+
+/-- A range request within the request limit returns every held block in the range. -/
+theorem serveBlocksByRange_eq_filter_of_le_maxRequestBlocks {config : Config} {fork : Base.Fork}
+    {history : BlockHistory} {request : BeaconBlocksByRangeRequest}
+    -- The blocks of the history are in strictly increasing order of slot.
+    (ascending : ResponseBlock.slotsAscending history.blocks = true)
+    -- The request starts at or after the earliest available slot.
+    (notBelow : history.earliestAvailableSlot ≤ request.startSlot)
+    -- The requested slot count does not exceed the request limit of the fork.
+    (belowCap : request.count.toNat ≤ (config.maxRequestBlocks fork).toNat) :
+    -- The node serves every held block in the range, in slot order.
+    serveBlocksByRange config fork history request =
+      .blocks (history.blocks.filter (fun block => request.containsSlot block.slot)) := by
+  rw [serveBlocksByRange_eq_filter_take_maxRequestBlocks ascending notBelow,
+    List.take_of_length_le (Nat.le_trans (length_filter_containsSlot_le ascending) belowCap)]
+
+/-- Splitting a slot-ordered range into two adjacent ranges splits its held blocks. -/
+private theorem filter_containsSlot_append {history : BlockHistory}
+    {whole left right : BeaconBlocksByRangeRequest}
+    -- The blocks of the history are in strictly increasing order of slot.
+    (ascending : ResponseBlock.slotsAscending history.blocks = true)
+    -- The left range starts where the combined range starts.
+    (start : left.startSlot = whole.startSlot)
+    -- The right range starts right after the left range.
+    (boundary : right.startSlot.toNat = left.startSlot.toNat + left.count.toNat)
+    -- The combined count is the sum of the two counts.
+    (count : whole.count.toNat = left.count.toNat + right.count.toNat) :
+    -- The held blocks of the two ranges, joined, are those of the combined range.
+    history.blocks.filter (fun block => left.containsSlot block.slot) ++
+      history.blocks.filter (fun block => right.containsSlot block.slot) =
+        history.blocks.filter (fun block => whole.containsSlot block.slot) := by
+  have startNat := congrArg UInt64.toNat start
+  let full := history.blocks.filter (fun block => whole.containsSlot block.slot)
+  have order := (Validity.pairwise_of_slotsAscending ascending).filter
+    (fun block => whole.containsSlot block.slot)
+  have parts := filter_lt_append_filter_ge (fun block : ResponseBlock => block.slot.toNat)
+    right.startSlot.toNat full (order.imp fun h => UInt64.lt_iff_toNat_lt.mp h)
+  have leftFilter : full.filter (fun block => block.slot.toNat < right.startSlot.toNat) =
+      history.blocks.filter (fun block => left.containsSlot block.slot) := by
+    dsimp [full]
+    rw [List.filter_filter]
+    congr 1
+    funext block
+    change (decide (block.slot.toNat < right.startSlot.toNat) &&
+      decide (InCountRange whole.startSlot whole.count block.slot)) =
+        decide (InCountRange left.startSlot left.count block.slot)
+    rw [← Bool.decide_and, decide_eq_decide]
+    unfold InCountRange
+    omega
+  have rightFilter : full.filter (fun block => right.startSlot.toNat ≤ block.slot.toNat) =
+      history.blocks.filter (fun block => right.containsSlot block.slot) := by
+    dsimp [full]
+    rw [List.filter_filter]
+    congr 1
+    funext block
+    change (decide (right.startSlot.toNat ≤ block.slot.toNat) &&
+      decide (InCountRange whole.startSlot whole.count block.slot)) =
+        decide (InCountRange right.startSlot right.count block.slot)
+    rw [← Bool.decide_and, decide_eq_decide]
+    unfold InCountRange
+    omega
+  rwa [leftFilter, rightFilter] at parts
+
+/-- Two adjacent range requests, joined and cut to the request limit, answer the combined range. -/
+theorem serveBlocksByRange_partition {config : Config} {fork : Base.Fork}
+    {history : BlockHistory} {whole left right : BeaconBlocksByRangeRequest}
+    {leftBlocks rightBlocks : List ResponseBlock}
+    -- The blocks of the history are in strictly increasing order of slot.
+    (ascending : ResponseBlock.slotsAscending history.blocks = true)
+    -- The left request starts where the combined request starts.
+    (start : left.startSlot = whole.startSlot)
+    -- The right request starts right after the left request.
+    (boundary : right.startSlot.toNat = left.startSlot.toNat + left.count.toNat)
+    -- The combined count is the sum of the two counts.
+    (count : whole.count.toNat = left.count.toNat + right.count.toNat)
+    -- The node serves the left request.
+    (leftServed : serveBlocksByRange config fork history left = .blocks leftBlocks)
+    -- The node serves the right request.
+    (rightServed : serveBlocksByRange config fork history right = .blocks rightBlocks) :
+    -- The combined request returns the two answers joined, cut to the request limit.
+    serveBlocksByRange config fork history whole =
+      .blocks ((leftBlocks ++ rightBlocks).take (config.maxRequestBlocks fork).toNat) := by
+  -- A served left request starts at or after the earliest available slot.
+  have leftAt : history.earliestAvailableSlot ≤ left.startSlot := by
+    refine UInt64.not_lt.mp fun below => ?_
+    rw [← serveBlocksByRange_eq_resourceUnavailable_iff (config := config) (fork := fork)] at below
+    rw [below] at leftServed
+    cases leftServed
+  have notBelow : history.earliestAvailableSlot ≤ whole.startSlot := start ▸ leftAt
+  have rightAt : history.earliestAvailableSlot ≤ right.startSlot := by
+    rw [UInt64.le_iff_toNat_le] at leftAt ⊢
+    omega
+  rw [serveBlocksByRange_eq_filter_take_maxRequestBlocks ascending leftAt] at leftServed
+  rw [serveBlocksByRange_eq_filter_take_maxRequestBlocks ascending rightAt] at rightServed
+  cases leftServed
+  cases rightServed
+  rw [serveBlocksByRange_eq_filter_take_maxRequestBlocks ascending notBelow,
+    take_append_take_take, filter_containsSlot_append ascending start boundary count]
+
 /-- The answer of a node whose blocks form a chain in increasing order of slot is valid.
 
 It is a valid response to the request for blocks by range, at the fork. -/
@@ -223,8 +364,8 @@ theorem isValidBlocksByRangeResponse_of_serveBlocksByRange {config : Config} {fo
   simp only [isValidBlocksByRangeResponse, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
     List.length_take, Bool.or_eq_true]
   refine ⟨⟨⟨⟨by omega, by omega⟩, inRange⟩, ?_⟩, .inr ?_⟩
-  · exact allAdjacent_served ascending
-  · exact allAdjacent_served linked
+  · exact isChain_served ascending
+  · exact isChain_served linked
 
 /-- The first slot whose block a node must serve, in closed form.
 
@@ -255,33 +396,37 @@ theorem requiredEarliestSlot_toNat {config : Config} {fork : Base.Fork}
 
 /-! ## Backfill -/
 
-/-- A backfilled block is the parent of the block above it, at a lower slot.
-
-Unless it is the genesis block, the signature of its proposer verifies.
-
-Before Izar the signature is BLS, under the key of the proposer in the anchor state.
-
-From Izar it is leanXMSS, under the XMSS key that the anchor state registers for the proposer index.
-
-An anchor state before Heze has no such key, so it rejects a PQ block.
-
-The domain is that of proposers at the fork version of the epoch of the block. -/
+/-- A backfilled block is the parent of the block above it, at a lower slot. -/
 theorem backfillBlock_ok {blockFork : Base.Fork} {config : Config} {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {expected : Root} {childSlot : Slot}
     {signed : SignedBeaconBlock preset blockFork} {block : ResponseBlock}
+    -- The backfill accepts the block below a block with parent root `expected` at slot `childSlot`.
     (computed : backfillBlock config checks anchorState expected childSlot signed = .ok block) :
-    ResponseBlock.ofSigned signed = .ok block ∧ block.root = expected ∧ block.slot < childSlot ∧
+    -- The block `block` is what a check reads from the signed block.
+    ResponseBlock.ofSigned signed = .ok block ∧
+      -- Its root is the parent root `expected` of the block above.
+      block.root = expected ∧
+      -- Its slot is below the slot of the block above.
+      block.slot < childSlot ∧
+      -- Unless it is at the genesis slot, the proposer, domain and signing root are found.
       (block.slot ≠ GENESIS_SLOT → ∃ proposer domain signingRoot,
+        -- The proposer is the validator of its index in the anchor state.
         getValidator anchorState signed.message.proposerIndex = .ok proposer ∧
+        -- The domain is that of proposers at the fork version of the epoch of the block.
         computeDomain config DOMAIN_BEACON_PROPOSER
           (config.computeForkVersion (computeEpochAtSlot preset signed.message.slot))
           anchorState.genesisValidatorsRoot = .ok domain ∧
+        -- The signing root is that of the block under the domain.
         computeSigningRoot signed.message domain = .ok signingRoot ∧
+        -- From Izar the block has a leanXMSS signature, and the anchor state is at Heze or later.
         if pq : .izar ≤ blockFork then ∃ heze : .hegota ≤ fork,
+          -- It verifies under the XMSS key that the anchor state registers for the proposer index.
           checks.xmssVerify (getValidatorXmssPubkey anchorState heze signed.message.proposerIndex)
             (pqSigningMessage signingRoot) (signed.xmssSignature pq) = true
-        else checks.verify proposer.pubkey (packBytes signingRoot)
-          (signed.signature (Nat.lt_of_not_le pq)) = true) := by
+        else
+          -- Before Izar the BLS signature verifies under the key of the proposer.
+          checks.verify proposer.pubkey (bytesOfVector signingRoot)
+            (signed.signature (Nat.lt_of_not_le pq)) = true) := by
   unfold backfillBlock at computed
   cases rooted : ResponseBlock.ofSigned signed with
   | error e => simp [rooted, Except.mapError, bind, Except.bind] at computed
@@ -351,7 +496,7 @@ theorem backfillBlock_ok_of_lt_pq {blockFork : Base.Fork} {config : Config}
           (config.computeForkVersion (computeEpochAtSlot preset signed.message.slot))
           anchorState.genesisValidatorsRoot = .ok domain ∧
         computeSigningRoot signed.message domain = .ok signingRoot ∧
-        checks.verify proposer.pubkey (packBytes signingRoot)
+        checks.verify proposer.pubkey (bytesOfVector signingRoot)
           (signed.signature before) = true) := by
   obtain ⟨rooted, same, lower, signs⟩ := backfillBlock_ok computed
   refine ⟨rooted, same, lower, fun notGenesis => ?_⟩
@@ -386,21 +531,24 @@ theorem mem_backfillBlocks {config : Config} {checks : SignatureChecks}
       rw [(backfillBlock_ok checked).2.1]
       exact checked
 
-/-- The backfilled blocks form a chain in increasing order of slot, below the block above them.
-
-Each block names the one before it as its parent, and the block above names the last one. -/
+/-- The backfilled blocks form a chain in increasing order of slot, below the block above them. -/
 theorem chain_backfillBlocks {config : Config} {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} :
+    -- Signed blocks, the blocks that the backfill reads from them, and a block above.
     ∀ {expected : Root} {childSlot : Slot} {signedBlocks : List ((blockFork : Base.Fork) ×
         SignedBeaconBlock preset blockFork)} {blocks : List ResponseBlock} {above : ResponseBlock},
+      -- The backfill below the parent root `expected` and the slot `childSlot` gives `blocks`.
       backfillBlocks config checks anchorState expected childSlot signedBlocks = .ok blocks →
+      -- The block above has that parent root and that slot.
       above.parentRoot = expected → above.slot = childSlot →
+      -- Each block, the block above included, names the one before it as its parent.
       ResponseBlock.parentsLinked (blocks ++ [above]) = true ∧
+        -- The slots increase along the blocks and the block above.
         ResponseBlock.slotsAscending (blocks ++ [above]) = true
   | _, _, [], _, _, computed, _, _ => by
     simp only [backfillBlocks, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
-    simp [ResponseBlock.parentsLinked, ResponseBlock.slotsAscending, allAdjacent]
+    simp [ResponseBlock.parentsLinked, ResponseBlock.slotsAscending]
   | expected, childSlot, ⟨_, signed⟩ :: older, _, above, computed, named, atSlot => by
     simp only [backfillBlocks, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨newest, checked, earlier, rest, rfl⟩ := computed
@@ -410,29 +558,63 @@ theorem chain_backfillBlocks {config : Config} {checks : SignatureChecks}
     unfold ResponseBlock.parentsLinked at linked ⊢
     unfold ResponseBlock.slotsAscending at ascending ⊢
     rw [List.append_assoc, List.singleton_append]
-    exact ⟨allAdjacent_append_pair linked (by simp [named, rooted]),
-      allAdjacent_append_pair ascending (by simp [atSlot, lower])⟩
+    exact ⟨isChain_append_pair linked (by simp [named, rooted]),
+      isChain_append_pair ascending (by simp [atSlot, lower])⟩
 
-/-- The backfill below the anchor forms a chain in increasing order of slot, up to the anchor.
-
-The anchor block has the parent root and the slot of the latest block header of the state. -/
+/-- The backfill below the anchor forms a chain in increasing order of slot, up to the anchor. -/
 theorem chain_backfillFromAnchor {config : Config} {checks : SignatureChecks}
     {anchorState : BeaconState preset fork}
     {signedBlocks : List ((blockFork : Base.Fork) × SignedBeaconBlock preset blockFork)}
     {blocks : List ResponseBlock} {anchor : ResponseBlock}
+    -- The backfill below the anchor state reads the blocks `blocks`.
     (computed : backfillFromAnchor config checks anchorState signedBlocks = .ok blocks)
+    -- The anchor block has the parent root of the latest block header of the state.
     (named : anchor.parentRoot = anchorState.latestBlockHeader.parentRoot)
+    -- The anchor block has the slot of that header.
     (atSlot : anchor.slot = anchorState.latestBlockHeader.slot) :
+    -- Each block, the anchor included, names the one before it as its parent.
     ResponseBlock.parentsLinked (blocks ++ [anchor]) = true ∧
+      -- The slots increase along the blocks and the anchor.
       ResponseBlock.slotsAscending (blocks ++ [anchor]) = true :=
   chain_backfillBlocks computed named atSlot
+
+/-- **A node whose blocks are its backfill, an anchor and a chain above serves valid lists.** -/
+theorem isValidBlocksByRangeResponse_of_backfillFromAnchor {config : Config}
+    {checks : SignatureChecks} {anchorState : BeaconState preset fork}
+    {signedBlocks : List ((blockFork : Base.Fork) × SignedBeaconBlock preset blockFork)}
+    {backfilled above : List ResponseBlock} {anchor : ResponseBlock} {servedFork : Base.Fork}
+    {history : BlockHistory} {request : BeaconBlocksByRangeRequest} {answer : List ResponseBlock}
+    -- The backfill below the anchor state reads the blocks `backfilled`.
+    (computed : backfillFromAnchor config checks anchorState signedBlocks = .ok backfilled)
+    -- The anchor block has the parent root of the anchor state's latest block header.
+    (named : anchor.parentRoot = anchorState.latestBlockHeader.parentRoot)
+    -- The anchor block has the slot of that header.
+    (atSlot : anchor.slot = anchorState.latestBlockHeader.slot)
+    -- From the anchor block up, each block above names the one before it as its parent.
+    (aboveLinked : ResponseBlock.parentsLinked (anchor :: above) = true)
+    -- From the anchor block up, the slots of the blocks above increase.
+    (aboveAscending : ResponseBlock.slotsAscending (anchor :: above) = true)
+    -- The node's blocks are exactly the backfill, the anchor block, then the blocks above.
+    (held : history.blocks = backfilled ++ anchor :: above)
+    -- At the fork `servedFork`, the node serves the list `answer` for the request by range.
+    (served : serveBlocksByRange config servedFork history request = .blocks answer) :
+    -- The list is a valid response to the request at that fork.
+    isValidBlocksByRangeResponse config servedFork request answer = true := by
+  -- The backfill forms a chain up to the anchor block.
+  obtain ⟨linked, ascending⟩ := chain_backfillFromAnchor computed named atSlot
+  -- It shares the anchor block with the chain above, so the two join into one chain.
+  refine isValidBlocksByRangeResponse_of_serveBlocksByRange ?_ ?_ served
+  · rw [held]
+    exact isChain_append_cons ascending aboveAscending
+  · rw [held]
+    exact isChain_append_cons linked aboveLinked
 
 /-! ## Backfill of envelopes -/
 
 /-- A backfilled envelope passes exactly when each check of the specification holds. -/
-theorem verifyBackfilledExecutionPayloadEnvelope_ok_iff {nextFork : Base.Fork}
-    {gloas : .glamsterdam ≤ fork} {nextGloas : .glamsterdam ≤ nextFork}
-    {block : BeaconBlock preset fork} {nextBlock : BeaconBlock preset nextFork}
+theorem verifyBackfilledExecutionPayloadEnvelope_ok_iff {nextConsensusFork : Base.Fork}
+    {gloas : .glamsterdam ≤ fork} {nextGloas : .glamsterdam ≤ nextConsensusFork}
+    {block : BeaconBlock preset fork} {nextBlock : BeaconBlock preset nextConsensusFork}
     {envelope : ExecutionPayloadEnvelope preset fork} {engine : ExecutionEngine preset fork} :
     verifyBackfilledExecutionPayloadEnvelope gloas nextGloas block nextBlock envelope engine =
         .ok () ↔
@@ -451,7 +633,6 @@ theorem verifyBackfilledExecutionPayloadEnvelope_ok_iff {nextFork : Base.Fork}
   unfold verifyBackfilledExecutionPayloadEnvelope
   simp only [bind_ok_iff, ensure_ok_iff, mapError_ok_iff, exists_const]
   tauto
-
 
 /-- A builder is original exactly when the registry holds it, with a deposit before the slot. -/
 theorem isOriginalBuilder_iff {state : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
@@ -521,7 +702,7 @@ theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_not_pq (pq :
             (config.computeForkVersion (computeEpochAtSlot preset block.slot))
             state.genesisValidatorsRoot = .ok domain ∧
           computeSigningRoot signed.message domain = .ok signingRoot ∧
-          checks.verify pubkey (packBytes signingRoot)
+          checks.verify pubkey (bytesOfVector signingRoot)
             (signed.signature (Nat.lt_of_le_of_lt later (Nat.lt_of_not_le pq))) = true := by
   by_cases unknown : signed.message.builderIndex ≠ BUILDER_INDEX_SELF_BUILD ∧
       isOriginalBuilder state (Nat.le_trans gloas later) signed.message.builderIndex
@@ -543,7 +724,7 @@ theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_not_pq (pq :
         cases rooted : computeSigningRoot signed.message domain with
         | error e => simp [rooted]
         | ok root =>
-          by_cases valid : checks.verify proposer.pubkey (packBytes root)
+          by_cases valid : checks.verify proposer.pubkey (bytesOfVector root)
               (signed.signature (Nat.lt_of_le_of_lt later (Nat.lt_of_not_le pq))) = true <;>
             simp [rooted, valid, throw, throwThe, MonadExceptOf.throw, pure, Except.pure]
   · by_cases original : isOriginalBuilder state (Nat.le_trans gloas later)
@@ -559,7 +740,7 @@ theorem verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff_of_not_pq (pq :
         cases rooted : computeSigningRoot signed.message domain with
         | error e => simp [rooted, self, deposited]
         | ok root =>
-          by_cases valid : checks.verify builder.pubkey (packBytes root)
+          by_cases valid : checks.verify builder.pubkey (bytesOfVector root)
               (signed.signature (Nat.lt_of_le_of_lt later (Nat.lt_of_not_le pq))) = true <;>
             simp [rooted, valid, self, deposited, throw, throwThe, MonadExceptOf.throw, pure,
               Except.pure]
@@ -677,5 +858,107 @@ theorem serveBlocksByRange_of_advertised {config : Config} {fork : Base.Fork}
     serveBlocksByRange config fork history request ≠ .resourceUnavailable := by
   rw [Ne, serveBlocksByRange_eq_resourceUnavailable_iff]
   exact UInt64.not_lt.mpr (UInt64.le_trans (le_advertisedEarliestSlot _ _ _) from_)
+
+/-! ## Backfill in batches -/
+
+/-- A backfill of two batches is the backfill of the newer one, resumed below its oldest block. -/
+private theorem backfillBlocks_append {config : Config} {checks : SignatureChecks}
+    {anchorState : BeaconState preset fork}
+    (expectedRoot : Root) (childSlot : Slot)
+    (newer older : List ((blockFork : Base.Fork) × SignedBeaconBlock preset blockFork)) :
+    -- The backfill of both batches is that of the newer one, then the older one below it.
+    backfillBlocks config checks anchorState expectedRoot childSlot (newer ++ older) =
+      (backfillBlocks config checks anchorState expectedRoot childSlot newer).bind
+        fun accepted =>
+          -- When the newer batch is empty, the older batch starts below the same block.
+          (backfillBlocks config checks anchorState
+            ((accepted.head?.map (·.parentRoot)).getD expectedRoot)
+            ((accepted.head?.map (·.slot)).getD childSlot) older).map (· ++ accepted) := by
+  induction newer generalizing expectedRoot childSlot with
+  | nil =>
+    show _ = Except.map (· ++ []) (backfillBlocks config checks anchorState expectedRoot childSlot
+      older)
+    cases found : backfillBlocks config checks anchorState expectedRoot childSlot older <;>
+      simp [found, Except.map]
+  | cons entry rest ih =>
+    obtain ⟨_, signed⟩ := entry
+    simp only [List.cons_append, backfillBlocks, ih]
+    cases backfillBlock config checks anchorState expectedRoot childSlot signed with
+    | error => rfl
+    | ok block =>
+      cases found : backfillBlocks config checks anchorState block.parentRoot block.slot rest with
+      | error => simp [found, bind, Except.bind]
+      | ok accepted =>
+        -- The older batch starts below the oldest block accepted so far.
+        cases accepted with
+        | nil =>
+          cases below :
+              backfillBlocks config checks anchorState block.parentRoot block.slot older <;>
+            simp [found, below, bind, Except.bind, Except.map, pure, Except.pure]
+        | cons oldest more =>
+          cases below :
+              backfillBlocks config checks anchorState oldest.parentRoot oldest.slot older <;>
+            simp [found, below, bind, Except.bind, Except.map, pure, Except.pure]
+
+/-- A rejected batch makes its backfill followed by any older batch fail with the same error. -/
+theorem backfillBlocks_append_of_error {config : Config} {checks : SignatureChecks}
+    {anchorState : BeaconState preset fork} {expectedRoot : Root} {childSlot : Slot}
+    {newer older : List ((blockFork : Base.Fork) × SignedBeaconBlock preset blockFork)}
+    {err : BackfillError}
+    -- The backfill rejects the newer batch with the error `err`.
+    (failed : backfillBlocks config checks anchorState expectedRoot childSlot newer = .error err) :
+    -- The backfill of the newer batch followed by any older one fails with that error.
+    backfillBlocks config checks anchorState expectedRoot childSlot (newer ++ older) =
+      .error err := by
+  rw [backfillBlocks_append, failed]
+  rfl
+
+/-- After an accepted batch, the backfill goes on below its oldest block, with the next batch. -/
+theorem backfillBlocks_append_of_ok {config : Config} {checks : SignatureChecks}
+    {anchorState : BeaconState preset fork} {expectedRoot : Root} {childSlot : Slot}
+    {newer older : List ((blockFork : Base.Fork) × SignedBeaconBlock preset blockFork)}
+    {oldest : ResponseBlock} {accepted : List ResponseBlock}
+    -- The backfill accepts the newer batch, with `oldest` as its oldest block.
+    (passed : backfillBlocks config checks anchorState expectedRoot childSlot newer =
+      .ok (oldest :: accepted)) :
+    -- The backfill of both batches is that of the older one below `oldest`, then the newer one.
+    backfillBlocks config checks anchorState expectedRoot childSlot (newer ++ older) =
+      (backfillBlocks config checks anchorState oldest.parentRoot oldest.slot older).map
+        (· ++ oldest :: accepted) := by
+  rw [backfillBlocks_append, passed]
+  rfl
+
+/-! ## Serving blocks by range across a backfill -/
+
+/-- Lowering the earliest slot, with blocks added below the old one, changes the answers in a gap.
+
+Those are exactly the answers to the requests that start in the gap.
+
+The gap runs from the new earliest available slot, included, to the old one, excluded. -/
+theorem serveBlocksByRange_eq_of_olderPrefix_iff {config : Config} {fork : Base.Fork}
+    {old new : BlockHistory} {older : List ResponseBlock}
+    -- The later history moves its earliest available slot earlier or leaves it unchanged.
+    (lowered : new.earliestAvailableSlot ≤ old.earliestAvailableSlot)
+    -- The later history prepends the older blocks to the earlier history.
+    (prepended : new.blocks = older ++ old.blocks)
+    -- Every prepended block lies strictly below the earliest available slot of the earlier history.
+    (strictlyOlder : ∀ block ∈ older, block.slot < old.earliestAvailableSlot)
+    -- The range request being served.
+    (request : BeaconBlocksByRangeRequest) :
+    -- Both histories give the same answer exactly when the start lies outside the gap.
+    serveBlocksByRange config fork old request = serveBlocksByRange config fork new request ↔
+      request.startSlot < new.earliestAvailableSlot ∨
+        old.earliestAvailableSlot ≤ request.startSlot := by
+  by_cases below : request.startSlot < old.earliestAvailableSlot
+  · rw [serveBlocksByRange_eq_resourceUnavailable_iff.mpr below, eq_comm,
+      serveBlocksByRange_eq_resourceUnavailable_iff, or_iff_left (UInt64.not_le.mpr below)]
+  · have avail := UInt64.not_lt.mp below
+    have present := UInt64.not_lt.mpr (UInt64.le_trans lowered avail)
+    have gone : older.dropWhile (fun block => block.slot < request.startSlot) = [] :=
+      List.dropWhile_eq_nil_iff.mpr fun block mem =>
+        decide_eq_true (UInt64.lt_of_lt_of_le (strictlyOlder block mem) avail)
+    refine iff_of_true ?_ (Or.inr avail)
+    simp only [serveBlocksByRange, below, present, ↓reduceIte, prepended, List.dropWhile_append,
+      gone, List.isEmpty_nil]
 
 end EthLib.Consensus.Proofs.ReqResp.Serving

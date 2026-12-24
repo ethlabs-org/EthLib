@@ -2,13 +2,17 @@ module
 
 public import EthLib.Base.Proofs.Except
 public import EthLib.Execution.Transactions.Validity
+import EthLib.Execution.Proofs.Evm.Gas.Prices
+import EthLib.Execution.Proofs.State.Nonce
 
 /-!
 # Proofs: the intrinsic gas and the rules of a transaction
 
-The theorems bound the intrinsic gas.
+The theorems bound the intrinsic gas, and through it the counts of the parts it prices.
 
 They also give the exact condition for a transaction to pass each of its rules.
+
+They say when the call data floor raises the least gas limit, and by how much.
 -/
 
 @[expose] public section
@@ -22,13 +26,21 @@ open EthLib.Execution.Evm.GasCosts
 /-! ## The intrinsic gas -/
 
 /-- The base is 21000 before Glamsterdam, and then it depends on the recipient and the value. -/
-theorem baseCost_eq (fork : Fork) (sender : Address) (tx : Transaction) :
+theorem baseCost_eq
+    -- The fork, the sender and the transaction are arbitrary.
+    (fork : Fork) (sender : Address) (tx : Transaction) :
+    -- The base cost of the transaction is the price below.
     baseCost fork sender tx =
+      -- From Glamsterdam, the base is the price of the sender plus a price for the recipient.
       if fork ≥ .glamsterdam then
         TX_BASE_COST + match tx.to with
+        -- A creation adds the price of the access of a creation.
         | none => CREATE_ACCESS
+        -- A call to the sender adds nothing.
         | some to => if to = sender then 0 else
-            (gasSchedule fork).COLD_ACCOUNT_ACCESS + if tx.value = 0 then 0 else TX_VALUE_COST
+            -- A call to another account adds a cold access, and a value price if it sends value.
+            accountAccessCost fork .cold + if tx.value = 0 then 0 else TX_VALUE_COST
+      -- Before Glamsterdam, the base is 21000.
       else TX_BASE := by
   by_cases hf : fork ≥ .glamsterdam
   · cases ht : tx.to with
@@ -103,7 +115,7 @@ theorem zeroBytes_append (a b : ByteArray) : zeroBytes (a ++ b) = zeroBytes a + 
 /-- The price of call data is the sum of the prices of zero and nonzero bytes. -/
 theorem dataCost_eq (fork : Fork) (data : ByteArray) :
     dataCost fork data = TX_DATA_PER_ZERO * zeroBytes data +
-      (gasSchedule fork).TX_DATA_PER_NON_ZERO * (data.size - zeroBytes data) :=
+      txDataNonZeroCost fork * (data.size - zeroBytes data) :=
   rfl
 
 /-- The price of call data adds up over concatenation. -/
@@ -126,49 +138,51 @@ theorem dataCost_le_append (fork : Fork) (a b : ByteArray) :
 /-- From Istanbul, call data costs the standard price of a token for each of its tokens.
 
 [EIP-7623](https://eips.ethereum.org/EIPS/eip-7623#specification) writes the price so. -/
-theorem dataCost_eq_tokens {fork : Fork} (h : fork ≥ .istanbul) (data : ByteArray) :
-    dataCost fork data = TX_DATA_TOKEN_STANDARD * tokens data := by
+theorem dataCost_eq_calldataTokens {fork : Fork} (h : fork ≥ .istanbul) (data : ByteArray) :
+    dataCost fork data = TX_DATA_TOKEN_STANDARD * calldataTokens data := by
   -- From Istanbul a zero byte costs 4 and a nonzero byte 16, one and four tokens of 4 gas.
-  simp only [dataCost_eq, tokens, gasSchedule, h, ite_true, TX_DATA_PER_ZERO,
+  simp only [dataCost_eq, calldataTokens, txDataNonZeroCost, h, ite_true, TX_DATA_PER_ZERO,
     TX_DATA_TOKEN_STANDARD]
   omega
 
 /-- The tokens of call data add up over concatenation. -/
-theorem tokens_append (a b : ByteArray) : tokens (a ++ b) = tokens a + tokens b := by
+theorem calldataTokens_append (a b : ByteArray) :
+    calldataTokens (a ++ b) = calldataTokens a + calldataTokens b := by
   have ha := zeroBytes_le_size a
   have hb := zeroBytes_le_size b
-  simp only [tokens, zeroBytes_append, ByteArray.size_append]
+  simp only [calldataTokens, zeroBytes_append, ByteArray.size_append]
   omega
 
 /-- Call data has at least one token per byte. -/
-theorem size_le_tokens (data : ByteArray) : data.size ≤ tokens data := by
+theorem size_le_calldataTokens (data : ByteArray) : data.size ≤ calldataTokens data := by
   have h := zeroBytes_le_size data
-  simp only [tokens]
+  simp only [calldataTokens]
   omega
 
 /-- Call data has at most four tokens per byte. -/
-theorem tokens_le_four_mul_size (data : ByteArray) : tokens data ≤ 4 * data.size := by
+theorem calldataTokens_le_four_mul_size (data : ByteArray) :
+    calldataTokens data ≤ 4 * data.size := by
   have h := zeroBytes_le_size data
-  simp only [tokens]
+  simp only [calldataTokens]
   omega
 
 /-- The floor tokens of call data add up over concatenation, at every fork. -/
 theorem floorTokens_append (fork : Fork) (a b : ByteArray) :
     floorTokens fork (a ++ b) = floorTokens fork a + floorTokens fork b := by
   unfold floorTokens
-  split <;> simp [tokens_append, ByteArray.size_append, Nat.mul_add]
+  split <;> simp [calldataTokens_append, ByteArray.size_append, Nat.mul_add]
 
 /-- The creation term beyond the base combines deployment and init code prices. -/
 theorem createCost_eq (fork : Fork) (size : Nat) :
-    createCost fork size = (if fork ≥ .glamsterdam then 0 else (gasSchedule fork).TX_CREATE) +
+    createCost fork size = (if fork ≥ .glamsterdam then 0 else txCreateCost fork) +
       (if fork ≥ .shapella then initCodeCost size else 0) :=
   rfl
 
 /-- The price of an access list sums the price of each entry and its keys. -/
 theorem accessListCost_eq_sum (fork : Fork) (accessList : List Access) :
     accessListCost fork accessList =
-      (accessList.map fun a => (gasSchedule fork).TX_ACCESS_LIST_ADDRESS +
-        (gasSchedule fork).TX_ACCESS_LIST_STORAGE_KEY * a.slots.length).sum := by
+      (accessList.map fun a => accessListAddressCost fork +
+        accessListStorageKeyCost fork * a.slots.length).sum := by
   induction accessList with
   | nil => simp [accessListCost, accessListCharges]
   | cons a rest ih =>
@@ -220,7 +234,7 @@ theorem accessListDataCost_of_glamsterdam_le {fork : Fork} (h : fork ≥ .glamst
     (accessList : List Access) :
     accessListDataCost fork accessList = 64 * accessListBytes accessList := by
   -- Four floor tokens per byte, at the floor price of 16 gas from Glamsterdam.
-  simp [accessListDataCost, h, gasSchedule, TX_DATA_TOKEN_STANDARD]
+  simp [accessListDataCost, h, txDataTokenFloor, TX_DATA_TOKEN_STANDARD]
 
 /-- The least gas limit covers the intrinsic gas. -/
 theorem intrinsicGas_le_minimumGas (fork : Fork) (sender : Address) (tx : Transaction) :
@@ -234,36 +248,233 @@ theorem calldataFloor_le_minimumGas {fork : Fork} (hFork : fork ≥ .pectra) (se
   simp only [minimumGas, hFork, ↓reduceIte]
   omega
 
+/-- A gas limit covers the least gas limit exactly when it covers each of its parts.
+
+They are the intrinsic gas and, from Pectra, the call data floor.
+
+[EIP-7623](https://eips.ethereum.org/EIPS/eip-7623#specification) rejects a lower gas limit. -/
+theorem minimumGas_le_iff
+    {fork : Fork} {sender : Address} {tx : Transaction} {gasLimit : Nat} :
+    minimumGas fork sender tx ≤ gasLimit ↔
+      -- The gas limit covers the intrinsic gas.
+      intrinsicGas fork sender tx ≤ gasLimit ∧
+        -- From Pectra, it covers the call data floor.
+        (fork ≥ .pectra → calldataFloor fork sender tx ≤ gasLimit) := by
+  by_cases hFork : fork ≥ .pectra <;> simp [minimumGas, hFork, Nat.max_le]
+
+/-- Each data byte, access list address, access list key and authorization costs at least 4 gas.
+
+So 4 times their count is at most the intrinsic gas, at every fork. -/
+theorem four_mul_itemCount_le_intrinsicGas (fork : Fork) (sender : Address) (tx : Transaction) :
+    -- Four times the count of bytes of data,
+    4 * (tx.data.size +
+      -- of addresses of the access list,
+      tx.accesses.length +
+      -- of storage keys of the access list,
+      (tx.accesses.map fun access => access.slots.length).sum +
+      -- and of authorizations, is at most the intrinsic gas.
+      tx.authorizations.length) ≤ intrinsicGas fork sender tx := by
+  -- A zero byte costs 4, `G_txdatazero` of Yellow Paper Appendix G.
+  have zeros := zeroBytes_le_size tx.data
+  -- A nonzero byte costs 68, and 16 from Istanbul (EIP-2028, Specification).
+  have nonzero : 4 ≤ txDataNonZeroCost fork := by unfold txDataNonZeroCost; split <;> omega
+  -- An address costs 2400 (EIP-2930, Parameters).
+  --
+  -- It costs 2900 from Glamsterdam (EIP-8038, Parameters).
+  have address : 4 ≤ accessListAddressCost fork := by
+    unfold accessListAddressCost
+    split
+    · rename_i glamsterdam
+      simp only [accountAccessCost, WARM_ACCESS, glamsterdam, ↓reduceIte]
+      decide
+    · omega
+  -- A storage key costs 1900 (EIP-2930, Parameters).
+  --
+  -- It costs 2000 from Glamsterdam (EIP-8038, Parameters).
+  have key : 4 ≤ accessListStorageKeyCost fork := by
+    unfold accessListStorageKeyCost
+    split
+    · decide
+    · omega
+  -- An authorization costs 25000 (EIP-7702, Parameters).
+  --
+  -- From Glamsterdam it costs `EXECUTION_PER_AUTH_BASE_COST`, 7816 (EIP-8037, Parameter changes).
+  have authorization : 4 ≤ authorizationCost fork := by unfold authorizationCost; split <;> decide
+  have := Nat.mul_le_mul_right (tx.data.size - zeroBytes tx.data) nonzero
+  have := Nat.mul_le_mul_right tx.accesses.length address
+  have := Nat.mul_le_mul_right (tx.accesses.map fun access => access.slots.length).sum key
+  have := Nat.mul_le_mul_right tx.authorizations.length authorization
+  rw [intrinsicGas_eq, dataCost_eq]
+  simp only [accessListCost, accessListCharges, TX_DATA_PER_ZERO]
+  omega
+
+/-- A gas limit that covers the least gas limit covers 4 gas for each priced item.
+
+The items are the data bytes, the access list addresses and keys, and the authorizations.
+
+So their total count is at most a quarter of the gas limit. -/
+theorem itemCount_le_div_four_of_minimumGas_le {fork : Fork} {sender : Address}
+    {tx : Transaction} {gasLimit : Nat}
+    -- The gas limit covers the least gas limit of the transaction.
+    (covers : minimumGas fork sender tx ≤ gasLimit) :
+    -- The count of bytes of data, of addresses and of storage keys of the access list,
+    tx.data.size + tx.accesses.length + (tx.accesses.map fun access => access.slots.length).sum +
+      -- and of authorizations, is at most a quarter of the gas limit.
+      tx.authorizations.length ≤ gasLimit / 4 := by
+  have := four_mul_itemCount_le_intrinsicGas fork sender tx
+  -- The least gas limit covers the intrinsic gas.
+  --
+  -- From Pectra, the floor of EIP-7623 (Specification) can only raise it.
+  have := intrinsicGas_le_minimumGas fork sender tx
+  omega
+
+/-! ## When the call data floor binds -/
+
+/-- From Pectra, before Glamsterdam, the floor balances the intrinsic gas up to a gain.
+
+The floor plus its missing charges is the intrinsic gas plus the gain, 6 gas per token.
+
+The gain is the extra price of call data at the floor.
+
+The missing charges are the creation, the price per entry of the access list and the authorizations.
+-/
+theorem calldataFloor_add_of_lt_glamsterdam {fork : Fork} (hFork : fork ≥ .pectra)
+    (hBefore : fork < .glamsterdam) (sender : Address) (tx : Transaction) :
+    calldataFloor fork sender tx + ((if tx.to.isNone then createCost fork tx.data.size else 0) +
+        accessListCost fork tx.accesses + authorizationCost fork * tx.authorizations.length) =
+      intrinsicGas fork sender tx + 6 * calldataTokens tx.data := by
+  -- A token costs 10 gas at the floor and 4 in the intrinsic gas.
+  have istanbul : fork ≥ .istanbul := Nat.le_trans (by decide) hFork
+  have early : ¬ fork ≥ .glamsterdam := Nat.not_le.mpr hBefore
+  simp only [calldataFloor, floorTokens, early, ↓reduceIte,
+    txDataTokenFloor_of_lt_glamsterdam hBefore, intrinsicGas_eq,
+    dataCost_eq_calldataTokens istanbul, accessListDataCost_of_lt_glamsterdam hBefore,
+    TX_DATA_TOKEN_STANDARD]
+  omega
+
+/-- From Glamsterdam, the floor plus its missing charges is the intrinsic gas plus a premium.
+
+The premium is the extra price of call data at the floor: 60 gas per zero byte, 48 per other byte.
+
+The missing charges are the creation, the price per entry of the access list and the authorizations.
+-/
+theorem calldataFloor_add_of_glamsterdam_le {fork : Fork} (hFork : fork ≥ .glamsterdam)
+    (sender : Address) (tx : Transaction) :
+    calldataFloor fork sender tx + ((if tx.to.isNone then createCost fork tx.data.size else 0) +
+        accessListCost fork tx.accesses + authorizationCost fork * tx.authorizations.length) =
+      intrinsicGas fork sender tx +
+        (60 * zeroBytes tx.data + 48 * (tx.data.size - zeroBytes tx.data)) := by
+  -- A byte costs 64 gas at the floor, against 4 or 16 in the intrinsic gas.
+  have istanbul : fork ≥ .istanbul := Nat.le_trans (by decide) hFork
+  have zeros := zeroBytes_le_size tx.data
+  -- The base and the data price of the access list occur on both sides.
+  simp only [calldataFloor, floorTokens, hFork, ↓reduceIte,
+    txDataTokenFloor_of_glamsterdam_le hFork, intrinsicGas_eq,
+    dataCost_eq_calldataTokens istanbul, TX_DATA_TOKEN_STANDARD, calldataTokens]
+  omega
+
+/-- From Pectra, before Glamsterdam, the floor binds exactly when its gain exceeds what it lacks.
+
+The floor binds when it exceeds the intrinsic gas.
+
+The gain is 6 gas per token. -/
+theorem intrinsicGas_lt_calldataFloor_iff_of_lt_glamsterdam {fork : Fork}
+    (hFork : fork ≥ .pectra) (hBefore : fork < .glamsterdam) (sender : Address)
+    (tx : Transaction) :
+    intrinsicGas fork sender tx < calldataFloor fork sender tx ↔
+      (if tx.to.isNone then createCost fork tx.data.size else 0) +
+          accessListCost fork tx.accesses + authorizationCost fork * tx.authorizations.length <
+        6 * calldataTokens tx.data := by
+  have := calldataFloor_add_of_lt_glamsterdam hFork hBefore sender tx
+  omega
+
+/-- From Glamsterdam, the floor binds exactly when its premium exceeds its missing charges.
+
+The floor binds when it exceeds the intrinsic gas.
+
+The premium is 60 gas per zero byte and 48 per other byte. -/
+theorem intrinsicGas_lt_calldataFloor_iff_of_glamsterdam_le {fork : Fork}
+    (hFork : fork ≥ .glamsterdam) (sender : Address) (tx : Transaction) :
+    intrinsicGas fork sender tx < calldataFloor fork sender tx ↔
+      (if tx.to.isNone then createCost fork tx.data.size else 0) +
+          accessListCost fork tx.accesses + authorizationCost fork * tx.authorizations.length <
+        60 * zeroBytes tx.data + 48 * (tx.data.size - zeroBytes tx.data) := by
+  have := calldataFloor_add_of_glamsterdam_le hFork sender tx
+  omega
+
+/-- From Pectra, before Glamsterdam, the least gas limit is the intrinsic gas plus an excess. -/
+theorem minimumGas_eq_of_lt_glamsterdam
+    -- The fork is Pectra or later.
+    {fork : Fork} (hFork : fork ≥ .pectra)
+    -- The fork is before Glamsterdam.
+    (hBefore : fork < .glamsterdam)
+    -- Take the sender and the transaction.
+    (sender : Address) (tx : Transaction) :
+    -- The least gas limit is the intrinsic gas plus an excess.
+    minimumGas fork sender tx =
+      intrinsicGas fork sender tx +
+        -- The excess is 6 gas per token less the missing charges, and 0 if those are larger.
+        (6 * calldataTokens tx.data -
+          -- The missing charges are those of a creation, the access list and the authorizations.
+          ((if tx.to.isNone then createCost fork tx.data.size else 0) +
+            accessListCost fork tx.accesses +
+            authorizationCost fork * tx.authorizations.length)) := by
+  have := calldataFloor_add_of_lt_glamsterdam hFork hBefore sender tx
+  simp only [minimumGas, hFork, ↓reduceIte]
+  omega
+
+/-- From Glamsterdam, the least gas limit is the intrinsic gas plus an excess. -/
+theorem minimumGas_eq_of_glamsterdam_le
+    -- The fork is Glamsterdam or later.
+    {fork : Fork} (hFork : fork ≥ .glamsterdam)
+    -- Take the sender and the transaction.
+    (sender : Address) (tx : Transaction) :
+    -- The least gas limit is the intrinsic gas plus an excess.
+    minimumGas fork sender tx =
+      intrinsicGas fork sender tx +
+        -- The excess is 60 gas per zero byte and 48 per other byte, less the missing charges, or 0.
+        (60 * zeroBytes tx.data + 48 * (tx.data.size - zeroBytes tx.data) -
+          -- The missing charges are those of a creation, the access list and the authorizations.
+          ((if tx.to.isNone then createCost fork tx.data.size else 0) +
+            accessListCost fork tx.accesses +
+            authorizationCost fork * tx.authorizations.length)) := by
+  have := calldataFloor_add_of_glamsterdam_le hFork sender tx
+  have hPectra : fork ≥ .pectra := Nat.le_trans (by decide) hFork
+  simp only [minimumGas, hPectra, ↓reduceIte]
+  omega
+
 /-! ## A valid transaction -/
 
 /-- A transaction passes the type, gas, nonce and fee rules exactly when it satisfies each of them.
 -/
-theorem validateTransaction_eq_ok_iff {fork : Fork} {sender : Address} {tx : Transaction}
+theorem validateTransaction_eq_ok_iff
+    -- Take the fork, the sender, the transaction and an amount of gas.
+    {fork : Fork} {sender : Address} {tx : Transaction}
     {gas : Nat} :
+    -- The transaction passes the type, gas, nonce and fee rules with `gas` exactly when these hold.
     validateTransaction fork sender tx = .ok gas ↔
       -- It then returns its intrinsic gas.
-      --
-      -- Its gas limit covers the least gas limit of the fork.
-      gas = intrinsicGas fork sender tx ∧ minimumGas fork sender tx ≤ tx.gas.toNat ∧
+      gas = intrinsicGas fork sender tx ∧
+        -- Its gas limit covers the least gas limit of the fork.
+        minimumGas fork sender tx ≤ tx.gas.toNat ∧
         -- Its nonce is below `2^64 - 1`.
-        tx.nonce.toNat < 2 ^ 64 - 1 ∧
+        tx.nonce.toNat < State.MAX_NONCE.toNat ∧
         -- From Shapella its init code has at most the size that the fork allows.
-        (fork ≥ .shapella → tx.to = none → tx.data.size ≤ maxInitCodeSize fork) ∧
+        (tx.to = none → (maxInitCodeSize fork).all (tx.data.size ≤ ·)) ∧
         -- From Fusaka to BPO5 its gas limit is at most `2^24`.
         (fork ≥ .fusaka → fork < .glamsterdam → tx.gas.toNat ≤ TX_MAX_GAS_LIMIT) ∧
+        -- From Glamsterdam, three more rules hold.
         (fork ≥ .glamsterdam →
           -- From Glamsterdam its gas limit is at most `2^32 - 1`.
-          --
-          -- Its least gas limit is then at most `2^24`.
-          tx.gas.toNat ≤ TX_MAX_TOTAL_GAS_LIMIT ∧ minimumGas fork sender tx ≤ TX_MAX_GAS_LIMIT ∧
+          tx.gas.toNat ≤ TX_MAX_TOTAL_GAS_LIMIT ∧
+            -- From Glamsterdam its least gas limit is at most `2^24`.
+            minimumGas fork sender tx ≤ TX_MAX_GAS_LIMIT ∧
             -- From Glamsterdam its blobs and its authorizations pass their rules.
             checkContents fork tx = .ok ()) ∧
-        -- Its fees are not inverted.
-        --
-        -- Its priority fee per gas is at most its maximum fee per gas.
-        --
+        -- Its fees are not inverted: its priority fee per gas is at most its maximum fee per gas.
+        validateTransaction.feesInverted tx = false ∧
         -- Its type exists at the fork.
-        validateTransaction.feesInverted tx = false ∧ tx.fork ≤ fork := by
+        tx.type.since ≤ fork := by
   unfold validateTransaction
   by_cases hg : fork ≥ .glamsterdam
   · have hlt : ¬ fork < .glamsterdam := Nat.not_lt.mpr hg
@@ -293,29 +504,49 @@ theorem validateTransaction_sender_of_lt_glamsterdam {fork : Fork} (h : fork < .
     intrinsicGas_sender_of_lt_glamsterdam h sender sender' tx]
 
 /-- What a transaction that passes the gas, nonce and fee rules satisfies. -/
-theorem validateTransaction_ok {fork : Fork} {sender : Address} {tx : Transaction} {gas : Nat}
+theorem validateTransaction_ok
+    -- Take the fork, the sender, the transaction and an amount of gas.
+    {fork : Fork} {sender : Address} {tx : Transaction} {gas : Nat}
+    -- The transaction passes the gas, nonce and fee rules and returns `gas`.
     (h : validateTransaction fork sender tx = .ok gas) :
     -- It returns its intrinsic gas.
-    --
-    -- Its gas limit covers the least gas limit of the fork.
-    gas = intrinsicGas fork sender tx ∧ minimumGas fork sender tx ≤ tx.gas.toNat ∧
+    gas = intrinsicGas fork sender tx ∧
+      -- Its gas limit covers the least gas limit of the fork.
+      minimumGas fork sender tx ≤ tx.gas.toNat ∧
       -- Its nonce is below `2^64 - 1`.
-      tx.nonce.toNat < 2 ^ 64 - 1 ∧
+      tx.nonce.toNat < State.MAX_NONCE.toNat ∧
       -- From Shapella its init code has at most the size that the fork allows.
-      (fork ≥ .shapella → tx.to = none → tx.data.size ≤ maxInitCodeSize fork) ∧
+      (tx.to = none → (maxInitCodeSize fork).all (tx.data.size ≤ ·)) ∧
       -- From Fusaka to BPO5 its gas limit is at most `2^24`.
       (fork ≥ .fusaka → fork < .glamsterdam → tx.gas.toNat ≤ TX_MAX_GAS_LIMIT) ∧
+      -- From Glamsterdam, two more rules hold.
       (fork ≥ .glamsterdam →
         -- From Glamsterdam its gas limit is at most `2^32 - 1`.
-        --
-        -- Its least gas limit is then at most `2^24`.
-        tx.gas.toNat ≤ TX_MAX_TOTAL_GAS_LIMIT ∧ minimumGas fork sender tx ≤ TX_MAX_GAS_LIMIT) := by
+        tx.gas.toNat ≤ TX_MAX_TOTAL_GAS_LIMIT ∧
+          -- From Glamsterdam its least gas limit is at most `2^24`.
+          minimumGas fork sender tx ≤ TX_MAX_GAS_LIMIT) := by
   obtain ⟨hGas, hMin, hNonce, hInit, hCap, hAfter, -⟩ := validateTransaction_eq_ok_iff.mp h
   exact ⟨hGas, hMin, hNonce, hInit, hCap, fun hg => ⟨(hAfter hg).1, (hAfter hg).2.1⟩⟩
 
+/-- A transaction that passes the rules, lifted or not, has a nonce below the greatest.
+
+No lifted rule of a simulation skips the nonce rule. -/
+theorem validateTransaction_nonce_lt {fork : Fork} {sender : Address} {tx : Transaction}
+    {lifted : LiftedRules} {gas : Nat}
+    -- The transaction passes the rules, with the rules that a simulation may lift.
+    (h : validateTransaction fork sender tx lifted = .ok gas) :
+    tx.nonce.toNat < State.MAX_NONCE.toNat := by
+  rw [State.MAX_NONCE_toNat]
+  unfold validateTransaction at h
+  by_cases hg : fork ≥ .glamsterdam
+  · by_cases a : lifted.totalGasCap <;> by_cases b : lifted.gasCap <;>
+    simp [hg, a, b, bind_unit_ok_iff, ensure_ok_iff, pure, Except.pure] at h <;> exact h.2.1
+  · by_cases b : lifted.gasCap <;>
+    simp [hg, b, bind_unit_ok_iff, ensure_ok_iff, pure, Except.pure] at h <;> grind
+
 /-- A transaction that passes the type, gas, nonce and fee rules has a type that the fork has. -/
-theorem validateTransaction_fork_le {fork : Fork} {sender : Address} {tx : Transaction}
-    {gas : Nat} (h : validateTransaction fork sender tx = .ok gas) : tx.fork ≤ fork := by
+theorem validateTransaction_type_since_le {fork : Fork} {sender : Address} {tx : Transaction}
+    {gas : Nat} (h : validateTransaction fork sender tx = .ok gas) : tx.type.since ≤ fork := by
   obtain ⟨-, -, -, -, -, -, -, hType⟩ := validateTransaction_eq_ok_iff.mp h
   exact hType
 
@@ -408,14 +639,112 @@ theorem checkChainId_eq_ok_iff {fork : Fork} {chainId : UInt64} {tx : Transactio
     | some c =>
       by_cases heq : c.toNat = chainId.toNat <;> simp [bind, Except.bind, heq]
 
-/-- The blobs and authorizations of a transaction pass exactly when three rules hold.
+/-- When reading the chain of a transaction fails, the chain check fails with the same error. -/
+theorem checkChainId_eq_error_of_chainId {fork : Fork} {chainId : UInt64} {tx : Transaction}
+    {e : TransactionError} (h : tx.chainId fork = .error e) :
+    checkChainId fork chainId tx = .error e := by
+  simp only [checkChainId, h, bind, Except.bind]
 
-Every other transaction passes. -/
+/-- Reading the chain of a transaction never fails with a wrong-chain error. -/
+private theorem chainId_ne_wrongChainId (fork : Fork) (tx : Transaction) (a b : Nat) :
+    tx.chainId fork ≠ .error (.wrongChainId a b) := by
+  cases tx
+  case legacy tx =>
+    simp only [Transaction.chainId, Functor.map, Except.map]
+    cases h : legacyRecovery fork tx.v with
+    | ok r => simp
+    | error e =>
+      unfold legacyRecovery at h
+      repeat' split at h
+      all_goals cases h
+      all_goals simp
+  all_goals simp [Transaction.chainId]
+
+/-- The chain check fails with a wrong chain exactly when the transaction signs another chain.
+
+The error holds the chain of the network, then the signed chain. -/
+theorem checkChainId_eq_wrongChainId_iff {fork : Fork} {chainId : UInt64}
+    {tx : Transaction} {expected actual : Nat} :
+    checkChainId fork chainId tx = .error (.wrongChainId expected actual) ↔
+      expected = chainId.toNat ∧ ∃ c : U256, tx.chainId fork = .ok (some c) ∧
+        actual = c.toNat ∧ c.toNat ≠ chainId.toNat := by
+  cases hChain : tx.chainId fork with
+  | error e =>
+    rw [checkChainId_eq_error_of_chainId hChain]
+    constructor
+    · intro h
+      have he := Except.error.inj h
+      exact (chainId_ne_wrongChainId fork tx expected actual (he ▸ hChain)).elim
+    · rintro ⟨_, c, h, _, _⟩
+      nomatch h
+  | ok chain =>
+    cases chain with
+    | none => simp [checkChainId, hChain, bind, Except.bind]
+    | some c =>
+      by_cases h : c.toNat = chainId.toNat
+      · simp [checkChainId, hChain, bind, Except.bind, h]
+      · simp [checkChainId, hChain, bind, Except.bind, h, eq_comm]
+
+open Cryptography.Kzg (VersionedHash VERSIONED_HASH_VERSION_KZG)
+
+private theorem checkVersions_eq_ok_iff (hashes : List VersionedHash) (start : Nat) :
+    checkContents.checkVersions hashes start = .ok () ↔
+      ∀ h ∈ hashes, h.bytes[0] = VERSIONED_HASH_VERSION_KZG := by
+  induction hashes generalizing start with
+  | nil => simp [checkContents.checkVersions]
+  | cons h hs ih =>
+    by_cases valid : h.bytes[0] = VERSIONED_HASH_VERSION_KZG <;>
+      simp [checkContents.checkVersions, valid, ih]
+
+private theorem checkVersions_eq_error_iff (hashes : List VersionedHash) (start index : Nat)
+    (hash : VersionedHash) :
+    checkContents.checkVersions hashes start = .error (.invalidBlobVersionedHash index hash) ↔
+      ∃ (i : Nat) (hi : i < hashes.length), start + i = index ∧ hashes[i] = hash ∧
+        hashes[i].bytes[0] ≠ VERSIONED_HASH_VERSION_KZG ∧
+        ∀ h ∈ hashes.take i, h.bytes[0] = VERSIONED_HASH_VERSION_KZG := by
+  induction hashes generalizing start with
+  | nil => simp [checkContents.checkVersions]
+  | cons h hs ih =>
+    -- The first bad hash is either the head or a hash in the tail after a valid head.
+    simp only [List.length_cons]
+    rw [Nat.exists_lt_succ_left']
+    by_cases valid : h.bytes[0] = VERSIONED_HASH_VERSION_KZG <;>
+      simp [checkContents.checkVersions, valid, ih, Nat.add_assoc, Nat.add_comm 1]
+
+/-- The version error names exactly the first hash with the wrong version and its index.
+
+It needs the count check to pass first. -/
+theorem checkContents_eq_invalidBlobVersionedHash_iff {fork : Fork} {b : BlobTransaction}
+    {index : Nat} {hash : VersionedHash} :
+    checkContents fork (.blob b) = .error (.invalidBlobVersionedHash index hash) ↔
+      (fork ≥ .fusaka → b.blobVersionedHashes.length ≤ MAX_BLOBS_PER_TRANSACTION) ∧
+      ∃ hi : index < b.blobVersionedHashes.length, b.blobVersionedHashes[index] = hash ∧
+        hash.bytes[0] ≠ VERSIONED_HASH_VERSION_KZG ∧
+        ∀ h ∈ b.blobVersionedHashes.take index, h.bytes[0] = VERSIONED_HASH_VERSION_KZG := by
+  simp only [checkContents]
+  split
+  · rename_i hempty
+    simp [List.isEmpty_iff.mp hempty]
+  split
+  · rename_i hcount
+    simp [hcount.1, Nat.not_le.mpr hcount.2]
+  · rename_i hcount
+    simp only [not_and, Nat.not_lt] at hcount
+    rw [and_iff_right hcount, checkVersions_eq_error_iff]
+    constructor
+    · rintro ⟨i, hi, rfl, found, bad, before⟩
+      simp only [Nat.zero_add]
+      exact ⟨hi, found, found ▸ bad, before⟩
+    · rintro ⟨hi, found, bad, before⟩
+      exact ⟨index, hi, Nat.zero_add index, found, found ▸ bad, before⟩
+
+/-- The blobs and authorizations of a transaction pass exactly when the rules of its type hold. -/
 theorem checkContents_eq_ok_iff {fork : Fork} {tx : Transaction} :
+    -- The check passes exactly when the rules below hold, so other transaction types always pass.
     checkContents fork tx = .ok () ↔
       -- A blob transaction has at least one blob.
       (∀ b, tx = .blob b → b.blobVersionedHashes ≠ [] ∧
-        -- It has at most 6 blobs from Fusaka.
+        -- From Fusaka, it has at most `MAX_BLOBS_PER_TRANSACTION` blobs, which is 6.
         (fork ≥ .fusaka → b.blobVersionedHashes.length ≤ MAX_BLOBS_PER_TRANSACTION) ∧
         -- Each of its versioned hashes starts with the KZG version byte.
         ∀ h ∈ b.blobVersionedHashes, h.bytes[0] = Cryptography.Kzg.VERSIONED_HASH_VERSION_KZG) ∧
@@ -439,16 +768,7 @@ theorem checkContents_eq_ok_iff {fork : Fork} {tx : Transaction} :
       simp only [hcount, ↓reduceIte]
       have hle : fork ≥ .fusaka → b.blobVersionedHashes.length ≤ MAX_BLOBS_PER_TRANSACTION :=
         fun hf => Nat.not_lt.mp fun hlt => hcount ⟨hf, hlt⟩
-      by_cases hhash : (b.blobVersionedHashes.any fun h =>
-          h.bytes[0] != Cryptography.Kzg.VERSIONED_HASH_VERSION_KZG) = true
-      · simp only [hhash, ↓reduceIte, reduceCtorEq, false_iff, not_and]
-        simp only [List.any_eq_true, bne_iff_ne, ne_eq] at hhash
-        obtain ⟨x, hx, hbad⟩ := hhash
-        exact fun _ _ hall => hbad (hall x hx)
-      simp only [hhash, Bool.false_eq_true, ↓reduceIte, true_iff]
-      simp only [List.any_eq_true, bne_iff_ne, ne_eq, not_exists, not_and,
-        Classical.not_not] at hhash
-      exact ⟨hne, hle, hhash⟩
+      rw [and_iff_right hne, and_iff_right hle, checkVersions_eq_ok_iff]
     simpa using key
   | setCode a =>
     have key : checkContents fork (.setCode a) = .ok () ↔ a.authorizations ≠ [] := by

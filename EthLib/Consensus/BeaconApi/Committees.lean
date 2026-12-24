@@ -22,9 +22,9 @@ The flags `execution_optimistic` and `finalized` come from the store, not from t
 
 SOUNDNESS.md records the points that the source leaves open.
 
-[committees]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/beacon/states/committee.yaml
-[sync committees]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/beacon/states/sync_committees.yaml
-[PTC]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/beacon/states/ptc.yaml
+[committees]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/states/committee.yaml
+[sync committees]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/states/sync_committees.yaml
+[PTC]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/states/ptc.yaml
 -/
 
 @[expose] public section
@@ -162,7 +162,7 @@ def syncCommitteesResponse (state : BeaconState preset fork) (epoch : Option Epo
     -- The source: the epoch of the state when no epoch is present.
     let committee ← epochSyncCommittees state altair (epoch.getD (getCurrentEpoch state))
     return { data := committee.toJson }
-  else .error (beforeFork "sync_committees" .altair)
+  else .error (beforeForkError "sync_committees" .altair)
 
 /-! ## Payload timeliness committees -/
 
@@ -176,7 +176,7 @@ structure PtcResponse (preset : Preset) (fork : Fork) where
 
 instance : SszType (PtcResponse preset fork) :=
   .container ["slot", "validators"] (fun r => (r.slot, r.validators))
-    (fun (slot, validators) => ⟨slot, validators⟩)
+    (fun (slot, validators) => { slot, validators })
 
 instance : ApiSpelling (PtcResponse preset fork) := .unmarked
 
@@ -196,7 +196,7 @@ def statePtc (config : Config) (state : BeaconState preset fork) (slot : Option 
     -- Here c is the epoch of the state and the lookahead is that of seeds.
     | .error _ => throw { code := 400, message := "Slot is outside the PTC window of the state" }
   -- The source: code 400 for a state before Gloas.
-  else throw (beforeFork "ptc" .glamsterdam)
+  else throw (beforeForkError "ptc" .glamsterdam)
 
 /-- The response of the PTC endpoint, without the two flags that come from the store. -/
 def ptcResponse (config : Config) (state : BeaconState preset fork) (slot : Option Slot) :

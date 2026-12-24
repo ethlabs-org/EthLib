@@ -126,25 +126,30 @@ private theorem four_le_five_sqrt {a T : Nat} (positive : 0 < T) (ratio : 2 * a 
       _ ≤ 5 * s * (S + 2) := Nat.mul_le_mul_right _ narrow
 
 /-- The credits of one epoch are at most twice the issuance envelope of the ceiling `a`. -/
-theorem issuance_certificate {I a T n perInc p q F G Y : Nat} (inc : 0 < I)
+theorem issuance_certificate {I a T n perInc p q F G Y : Nat}
+    -- The increment `I` is positive.
+    (inc : 0 < I)
     -- The credits are read at a total `T` of `n` whole increments `I`.
-    --
-    -- The total is at most `a` and at least two thirds of it.
-    --
-    -- So the ceiling `a` is at most three halves of the total active balance.
-    (aligned : n * I = T) (positive : 0 < T) (ratio : 2 * a ≤ 3 * T) (bounded : T ≤ a)
-    -- The base reward per increment is `perInc`.
+    (aligned : n * I = T)
+    -- The total is positive.
+    (positive : 0 < T)
+    -- The ceiling `a` is at most three halves of the total active balance.
+    (ratio : 2 * a ≤ 3 * T)
+    -- The total is at most the ceiling `a`.
+    (bounded : T ≤ a)
+    -- The base reward per increment `perInc`, times `sqrt T`, is at most `I * BASE_REWARD_FACTOR`.
     (rate : perInc * T.sqrt ≤ I * preset.BASE_REWARD_FACTOR.toNat)
-    -- `p` bounds the increments that set a flag, and `q` those that pay a proposer.
-    --
-    -- Both count over two epochs.
-    (part : p * I ≤ a) (attesters : q * I ≤ 2 * a)
+    -- `p` bounds the increments that set a flag over two epochs, which weigh at most `a`.
+    (part : p * I ≤ a)
+    -- `q` bounds the increments that pay a proposer over two epochs, which weigh at most `2 * a`.
+    (attesters : q * I ≤ 2 * a)
     -- `F` bounds the flag rewards, which the rewards pass pays for the flags of the previous epoch.
-    --
+    (flags : F * (n * 64) ≤ 54 * perInc * p ^ 2)
     -- `G` bounds the proposer credits, which the blocks pay for newly set flags.
-    (flags : F * (n * 64) ≤ 54 * perInc * p ^ 2) (proposers : G * 448 ≤ 54 * perInc * q)
+    (proposers : G * 448 ≤ 54 * perInc * q)
     -- `Y` bounds the sync credits, which the blocks pay to the sync committee for each slot.
     (sync : Y * 28 ≤ preset.epochIssuanceBeforeAltair T) :
+    -- The three credits sum to at most twice the issuance envelope of the ceiling `a`.
     F + G + Y ≤ 2 * preset.epochIssuanceBeforeAltair a := by
   -- The bound is `3439 / 1792` of the envelope, where `3439 / 1792 < 2`.
   have key := four_le_five_sqrt positive ratio
@@ -207,6 +212,10 @@ The proposer share is at most a seventh of it.
 
 The reward divides by the slots of an epoch, so a reward that exists makes them positive.
 
+The sync weight is 2 and the proposer weight 8, of 64.
+
+The Altair beacon chain specification sets them, §Constants, Incentivization weights.
+
 Before PQ only: PQ pays no sync reward and reads no slot count. -/
 theorem syncCredit_le {fork : Fork} {s : BeaconState preset fork} (before : fork < .pq)
     {reward proposer total : Gwei} (rewardOk : syncParticipantReward s = .ok reward)
@@ -235,10 +244,6 @@ theorem syncCredit_le {fork : Fork} {s : BeaconState preset fork} (before : fork
   have slot : perSlot.toNat * preset.SLOTS_PER_EPOCH.toNat ≤ perWeight.toNat := by
     rw [perSlotOk.2]
     exact Nat.div_mul_le_self _ _
-  have weight : perWeight.toNat * 32 ≤ base.toNat := by
-    rw [perWeightOk.2, weightedOk.2]
-    have := Nat.div_mul_le_self (base.toNat * 2) 64
-    omega
   have baseLe : base.toNat ≤ preset.epochIssuanceBeforeAltair total.toNat := by
     rw [baseOk.2, incrementsOk.2, Nat.mul_comm]
     exact envelope
@@ -280,11 +285,12 @@ variable {config : Config} {fork : Fork} {state scored after : BeaconState prese
 
 Its penalties are recorded with no credit. -/
 private theorem replayDeltas_credits {fork : Fork} (source : BalanceSource)
-    (deltas : Array Gwei × Array Gwei) {pre post : BalanceReplay preset fork}
+    (deltas : RewardsAndPenalties) {pre post : BalanceReplay preset fork}
     (ok : replayDeltas source deltas pre = .ok post) :
     post.1.validators = pre.1.validators ∧
       (post.2.map (·.creditLimit)).sum = (pre.2.map (·.creditLimit)).sum +
-        ((List.range pre.1.validators.data.size).map fun i => (deltas.1.getD i 0).toNat).sum := by
+        ((List.range pre.1.validators.data.size).map fun i =>
+            (deltas.rewards.getD i 0).toNat).sum := by
   unfold replayDeltas at ok
   generalize List.range pre.1.validators.data.size = indices at ok ⊢
   induction indices generalizing pre with
@@ -346,24 +352,24 @@ def rewardCredit (j : Nat) (event : BalanceEvent preset) : Nat :=
 
 /-- One pass of deltas debits a position at most its penalty and credits it at most its reward. -/
 theorem replayDeltas_flows {fork : Fork} (source : BalanceSource)
-    (deltas : Array Gwei × Array Gwei) {pre post : BalanceReplay preset fork}
+    (deltas : RewardsAndPenalties) {pre post : BalanceReplay preset fork}
     (ok : replayDeltas source deltas pre = .ok post) (j : Nat) :
     (post.2.map (penaltyDebit j)).sum ≤
-      (pre.2.map (penaltyDebit j)).sum + (deltas.2.getD j 0).toNat ∧
+      (pre.2.map (penaltyDebit j)).sum + (deltas.penalties.getD j 0).toNat ∧
     (post.2.map (rewardCredit j)).sum ≤
-      (pre.2.map (rewardCredit j)).sum + (deltas.1.getD j 0).toNat := by
+      (pre.2.map (rewardCredit j)).sum + (deltas.rewards.getD j 0).toNat := by
   unfold replayDeltas at ok
   have nodup := List.nodup_range (n := pre.1.validators.data.size)
   generalize List.range pre.1.validators.data.size = indices at ok nodup
   -- Each position of the list flows through `j` only when it is `j`, and the list holds `j` once.
   suffices bound : (post.2.map (penaltyDebit j)).sum ≤
-      (pre.2.map (penaltyDebit j)).sum + indices.count j * (deltas.2.getD j 0).toNat ∧
+      (pre.2.map (penaltyDebit j)).sum + indices.count j * (deltas.penalties.getD j 0).toNat ∧
       (post.2.map (rewardCredit j)).sum ≤
-      (pre.2.map (rewardCredit j)).sum + indices.count j * (deltas.1.getD j 0).toNat by
+      (pre.2.map (rewardCredit j)).sum + indices.count j * (deltas.rewards.getD j 0).toNat by
     obtain ⟨debit, credit⟩ := bound
-    have onceDebit := Nat.mul_le_mul_right (deltas.2.getD j 0).toNat
+    have onceDebit := Nat.mul_le_mul_right (deltas.penalties.getD j 0).toNat
       (List.nodup_iff_count_le_one.mp nodup j)
-    have onceCredit := Nat.mul_le_mul_right (deltas.1.getD j 0).toNat
+    have onceCredit := Nat.mul_le_mul_right (deltas.rewards.getD j 0).toNat
       (List.nodup_iff_count_le_one.mp nodup j)
     exact ⟨by omega, by omega⟩
   clear nodup
@@ -380,7 +386,7 @@ theorem replayDeltas_flows {fork : Fork} (source : BalanceSource)
       (ofNatChecked_ok_iff.mp (mapError_ok_iff.mp indexOk)).2
     -- The penalty event debits `j` its penalty when it names `j`, and nothing otherwise.
     have penalty : actualBalanceAt ⟨fork, raised⟩ j - actualBalanceAt ⟨fork, lowered⟩ j ≤
-        if i = j then (deltas.2.getD j 0).toNat else 0 := by
+        if i = j then (deltas.penalties.getD j 0).toNat else 0 := by
       by_cases same : i = j
       · subst same
         simp only [↓reduceIte]
@@ -390,7 +396,7 @@ theorem replayDeltas_flows {fork : Fork} (source : BalanceSource)
         simp [actualBalanceAt, BeaconState.putBalance, Ne.symm other, same]
     -- The reward event credits `j` its reward when it names `j`, and nothing otherwise.
     have reward : actualBalanceAt ⟨fork, raised⟩ j - actualBalanceAt ⟨fork, pre.1⟩ j ≤
-        if i = j then (deltas.1.getD j 0).toNat else 0 := by
+        if i = j then (deltas.rewards.getD j 0).toNat else 0 := by
       have moved := actualBalanceAt_increaseBalance raisedOk j
       rw [position] at moved
       by_cases same : i = j
@@ -433,26 +439,34 @@ theorem replayDeltas_flows {fork : Fork} (source : BalanceSource)
 
 Its reward events debit nothing, and a penalty at another position keeps this balance. -/
 private theorem replayDeltas_debits {fork : Fork} (source : BalanceSource)
-    (deltas : Array Gwei × Array Gwei) {pre post : BalanceReplay preset fork}
+    (deltas : RewardsAndPenalties) {pre post : BalanceReplay preset fork}
     (ok : replayDeltas source deltas pre = .ok post) (j : Nat) :
     (post.2.map (penaltyDebit j)).sum ≤
-      (pre.2.map (penaltyDebit j)).sum + (deltas.2.getD j 0).toNat :=
+      (pre.2.map (penaltyDebit j)).sum + (deltas.penalties.getD j 0).toNat :=
   (replayDeltas_flows source deltas ok j).1
 
-/-- From Altair and after the first epoch, the replay of the rewards runs four passes of deltas.
-
-They are the passes of the source, target and head flags, and then the inactivity pass. -/
-theorem replayRewards_passes (altair : .altair ≤ fork) (before : fork < .pq)
-    (later : getCurrentEpoch state ≠ GENESIS_EPOCH) {post : BalanceReplay preset fork}
+/-- From Altair and after the first epoch, the replay of the rewards runs four passes of deltas. -/
+theorem replayRewards_passes
+    -- The fork is Altair or later.
+    (altair : .altair ≤ fork) (before : fork < .pq)
+    -- The current epoch of the state is not the genesis epoch.
+    (later : getCurrentEpoch state ≠ GENESIS_EPOCH)
+    {post : BalanceReplay preset fork}
+    -- The replay of the rewards, from the state and no events, ends at `post`.
     (replayed : replayRewards (config := config) (state, []) = .ok post) :
+    -- The deltas of the source, target and head flags read, and so do the inactivity deltas.
     ∃ source target head inactivity first second third,
       getFlagIndexDeltas config state altair ⟨0, by decide⟩ = .ok source ∧
       getFlagIndexDeltas config state altair ⟨1, by decide⟩ = .ok target ∧
       getFlagIndexDeltas config state altair ⟨2, by decide⟩ = .ok head ∧
       getInactivityPenaltyDeltas config state = .ok inactivity ∧
+      -- The pass of the source flag runs first, from the state and no events.
       replayDeltas .penalties source (state, []) = .ok first ∧
+      -- The pass of the target flag follows.
       replayDeltas .penalties target first = .ok second ∧
+      -- The pass of the head flag follows.
       replayDeltas .penalties head second = .ok third ∧
+      -- The inactivity pass ends the replay, its debits marked as inactivity.
       replayDeltas .inactivity inactivity third = .ok post := by
   unfold replayRewards at replayed
   split at replayed
@@ -481,18 +495,28 @@ theorem replayRewards_passes (altair : .altair ≤ fork) (before : fork < .pq)
     inactivityOk, firstOk, secondOk, thirdOk, last⟩
 
 /-- A rewards replay pays nothing at genesis, otherwise the sum of its three flag rewards. -/
-theorem replayRewards_credit_sum (altair : .altair ≤ fork) (before : fork < .pq)
+theorem replayRewards_credit_sum
+    -- The fork is Altair or later.
+    (altair : .altair ≤ fork) (before : fork < .pq)
     {events : List (BalanceEvent preset)}
+    -- The replay of the rewards, from the state and no events, ends at `after` with `events`.
     (replayed : replayRewards (config := config) (state, []) = .ok (after, events)) :
-    (getCurrentEpoch state = GENESIS_EPOCH ∧ (events.map (·.creditLimit)).sum = 0) ∨
-      ∃ source target head : Array Gwei × Array Gwei,
+    -- Either the current epoch is the genesis epoch and the events credit nothing.
+    (getCurrentEpoch state = GENESIS_EPOCH ∧
+        (events.map (·.creditLimit)).sum = 0) ∨
+      -- Or the deltas of the source, target and head flags read.
+      ∃ source target head : RewardsAndPenalties,
         getFlagIndexDeltas config state altair ⟨0, by decide⟩ = .ok source ∧
         getFlagIndexDeltas config state altair ⟨1, by decide⟩ = .ok target ∧
         getFlagIndexDeltas config state altair ⟨2, by decide⟩ = .ok head ∧
+        -- The events then credit the sum of the rewards of the three flags over the registry.
         (events.map (·.creditLimit)).sum =
-          ((List.range state.validators.data.size).map fun i => (source.1.getD i 0).toNat).sum +
-          ((List.range state.validators.data.size).map fun i => (target.1.getD i 0).toNat).sum +
-          ((List.range state.validators.data.size).map fun i => (head.1.getD i 0).toNat).sum := by
+          ((List.range state.validators.data.size).map fun i =>
+              (source.rewards.getD i 0).toNat).sum +
+          ((List.range state.validators.data.size).map fun i =>
+              (target.rewards.getD i 0).toNat).sum +
+          ((List.range state.validators.data.size).map fun i =>
+              (head.rewards.getD i 0).toNat).sum := by
   by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
   · simp only [replayRewards, genesis, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
       Prod.mk.injEq] at replayed
@@ -506,7 +530,7 @@ theorem replayRewards_credit_sum (altair : .altair ≤ fork) (before : fork < .p
   obtain ⟨-, thirdSum⟩ := replayDeltas_credits _ _ thirdOk
   obtain ⟨-, lastSum⟩ := replayDeltas_credits _ _ last
   have noReward : ((List.range third.1.validators.data.size).map fun i =>
-      (inactivity.1.getD i 0).toNat).sum = 0 := by
+      (inactivity.rewards.getD i 0).toNat).sum = 0 := by
     simp [getInactivityPenaltyDeltas_rewards inactivityOk]
   refine .inr ⟨source, target, head, sourceOk, targetOk, headOk, ?_⟩
   rw [lastSum, noReward, thirdSum, secondSum, firstSum, secondSize, firstSize]
@@ -525,33 +549,46 @@ theorem participationFlagWeight_of_lt {fork : Fork} (before : fork < .pq)
   unfold participationFlagWeight
   simp only [show ¬Fork.pq ≤ fork from Nat.not_le_of_lt before, ↓reduceIte]
 
-/-- The credits of the rewards pass, from Altair, are its three flag rewards.
+/-- The credits of the rewards pass, from Altair, are its three flag rewards, each bounded.
 
-Each flag pays at most `w * perInc * p^2 / (n * 64)`.
+The source, target and head weights, 14, 26 and 14 of 64, sum to 54.
 
-There `w` is its weight, `p` its increments and `n` the active increments.
-
-The weights sum to `54`, and `P` bounds the balance that sets each flag. -/
-theorem replayRewards_credits_le (altair : .altair ≤ fork) (before : fork < .pq)
-    (indexable : state.RegistryIndexable) {events : List (BalanceEvent preset)}
+The Altair beacon chain specification sets them, §Constants, Incentivization weights. -/
+theorem replayRewards_credits_le
+    -- The fork is Altair or later.
+    (altair : .altair ≤ fork) (before : fork < .pq)
+    -- Each position of the registry fits a 64-bit validator index.
+    (indexable : state.RegistryIndexable)
+    {events : List (BalanceEvent preset)}
+    -- The replay of the rewards, from the state and no events, ends at `after` with `events`.
     (replayed : replayRewards (config := config) (state, []) = .ok (after, events))
-    (active : getTotalActiveBalance state = .ok total) {perIncrement : Gwei}
-    (per : getBaseRewardPerIncrement preset total = .ok perIncrement) (P : Nat)
+    -- The total active balance of the state reads `total`.
+    (active : getTotalActiveBalance state = .ok total)
+    {perIncrement : Gwei}
+    -- The base reward of one increment of effective balance reads `perIncrement`.
+    (per : getBaseRewardPerIncrement preset total = .ok perIncrement)
+    -- A bound on the balance that sets each flag.
+    (P : Nat)
+    -- For each flag, the unslashed keys that set it in the previous epoch hold at most `P`.
     (participating : ∀ flag participating (balance : Gwei),
       getUnslashedParticipatingIndices state altair flag (getPreviousEpoch state) =
         .ok participating →
       getTotalBalance state participating = .ok balance → balance.toNat ≤ P) :
+    -- The credits, counted `64` times for each increment of the total, are at most the bound below.
     (events.map (·.creditLimit)).sum *
         (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64) ≤
+      -- The bound is `54` base rewards per increment, times the square of the increments of `P`.
       54 * perIncrement.toNat * (P / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2 := by
   rcases replayRewards_credit_sum altair before replayed with ⟨_, zero⟩ |
     ⟨source, target, head, sourceOk, targetOk, headOk, creditSum⟩
   · rw [zero, Nat.zero_mul]
     exact Nat.zero_le _
-  -- Each flag pays at most its weight times the square of its increments.
-  have flag {index : Fin PARTICIPATION_FLAG_WEIGHTS.length} {deltas : Array Gwei × Array Gwei}
+  -- Each flag pays at most `w * perIncrement * p ^ 2 / (n * 64)`, with `w` its weight.
+  --
+  -- There `p` counts the increments of `P`, and `n` the increments of the total.
+  have flag {index : Fin PARTICIPATION_FLAG_WEIGHTS.length} {deltas : RewardsAndPenalties}
       (computed : getFlagIndexDeltas config state altair index = .ok deltas) :
-      ((List.range state.validators.data.size).map fun i => (deltas.1.getD i 0).toNat).sum *
+      ((List.range state.validators.data.size).map fun i => (deltas.rewards.getD i 0).toNat).sum *
           (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64) ≤
         PARTICIPATION_FLAG_WEIGHTS[index].toNat * perIncrement.toNat *
           (P / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2 := by
@@ -573,6 +610,7 @@ theorem replayRewards_credits_le (altair : .altair ≤ fork) (before : fork < .p
   have one := flag sourceOk
   have two := flag targetOk
   have three := flag headOk
+  -- The weights sum to `54`, so the three flags pay at most that bound with `w = 54`.
   have weights : PARTICIPATION_FLAG_WEIGHTS[(⟨0, by decide⟩ : Fin 3)].toNat +
       PARTICIPATION_FLAG_WEIGHTS[(⟨1, by decide⟩ : Fin 3)].toNat +
       PARTICIPATION_FLAG_WEIGHTS[(⟨2, by decide⟩ : Fin 3)].toNat = 54 := rfl
@@ -595,14 +633,14 @@ Before PQ nothing is scaled, and the forms below read as the forms above.
 /-- The deltas that the rewards pass applies for raw flag deltas.
 
 From PQ they are the orbit scaling of the raw deltas; before PQ they are the raw deltas. -/
-def OrbitScaled (state : BeaconState preset fork) (raw scaled : Array Gwei × Array Gwei) : Prop :=
+def OrbitScaled (state : BeaconState preset fork) (raw scaled : RewardsAndPenalties) : Prop :=
   if pq : .pq ≤ fork then scaleOrbitDeltas state pq raw = .ok scaled else scaled = raw
 
 /-- Each entry that the pass applies is `orbitScaleAt` of the raw entry. -/
-theorem OrbitScaled.getD {raw scaled : Array Gwei × Array Gwei}
+theorem OrbitScaled.getD {raw scaled : RewardsAndPenalties}
     (scaledOk : OrbitScaled state raw scaled) (j : Nat) :
-    (scaled.1.getD j 0).toNat = orbitScaleAt state j (raw.1.getD j 0).toNat ∧
-      (scaled.2.getD j 0).toNat = orbitScaleAt state j (raw.2.getD j 0).toNat := by
+    (scaled.rewards.getD j 0).toNat = orbitScaleAt state j (raw.rewards.getD j 0).toNat ∧
+      (scaled.penalties.getD j 0).toNat = orbitScaleAt state j (raw.penalties.getD j 0).toNat := by
   unfold OrbitScaled at scaledOk
   split at scaledOk
   · exact scaleOrbitDeltas_getD scaledOk j
@@ -685,17 +723,17 @@ theorem replayRewards_credit_sum_orbit (altair : .altair ≤ fork)
     {events : List (BalanceEvent preset)}
     (replayed : replayRewards (config := config) (state, []) = .ok (after, events)) :
     (getCurrentEpoch state = GENESIS_EPOCH ∧ (events.map (·.creditLimit)).sum = 0) ∨
-      ∃ source target head : Array Gwei × Array Gwei,
+      ∃ source target head : RewardsAndPenalties,
         getFlagIndexDeltas config state altair ⟨0, by decide⟩ = .ok source ∧
         getFlagIndexDeltas config state altair ⟨1, by decide⟩ = .ok target ∧
         getFlagIndexDeltas config state altair ⟨2, by decide⟩ = .ok head ∧
         (events.map (·.creditLimit)).sum =
           ((List.range state.validators.data.size).map fun i =>
-            orbitScaleAt state i (source.1.getD i 0).toNat).sum +
+            orbitScaleAt state i (source.rewards.getD i 0).toNat).sum +
           ((List.range state.validators.data.size).map fun i =>
-            orbitScaleAt state i (target.1.getD i 0).toNat).sum +
+            orbitScaleAt state i (target.rewards.getD i 0).toNat).sum +
           ((List.range state.validators.data.size).map fun i =>
-            orbitScaleAt state i (head.1.getD i 0).toNat).sum := by
+            orbitScaleAt state i (head.rewards.getD i 0).toNat).sum := by
   by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
   · simp only [replayRewards, genesis, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
       Prod.mk.injEq] at replayed
@@ -709,13 +747,13 @@ theorem replayRewards_credit_sum_orbit (altair : .altair ≤ fork)
   obtain ⟨-, thirdSum⟩ := replayDeltas_credits _ _ thirdOk
   obtain ⟨-, lastSum⟩ := replayDeltas_credits _ _ last
   have noReward : ((List.range third.1.validators.data.size).map fun i =>
-      (inactivity.1.getD i 0).toNat).sum = 0 := by
+      (inactivity.rewards.getD i 0).toNat).sum = 0 := by
     simp [getInactivityPenaltyDeltas_rewards inactivityOk]
   -- The applied rewards are the raw ones, scaled.
-  have scaledSum : ∀ {raw scaled : Array Gwei × Array Gwei}, OrbitScaled state raw scaled →
-      ((List.range state.validators.data.size).map fun i => (scaled.1.getD i 0).toNat).sum =
+  have scaledSum : ∀ {raw scaled : RewardsAndPenalties}, OrbitScaled state raw scaled →
+      ((List.range state.validators.data.size).map fun i => (scaled.rewards.getD i 0).toNat).sum =
         ((List.range state.validators.data.size).map fun i =>
-          orbitScaleAt state i (raw.1.getD i 0).toNat).sum := fun scaledOk =>
+          orbitScaleAt state i (raw.rewards.getD i 0).toNat).sum := fun scaledOk =>
     congrArg List.sum (List.map_congr_left fun i _ => (scaledOk.getD i).1)
   refine .inr ⟨rawSource, rawTarget, rawHead, sourceOk, targetOk, headOk, ?_⟩
   rw [lastSum, noReward, thirdSum, secondSum, firstSum, secondSize, firstSize,
@@ -731,16 +769,17 @@ private theorem replayRewards_penalty_entries_orbit (altair : .altair ≤ fork)
     {rewarded : BalanceReplay preset fork}
     (replayed : replayRewards (config := config) (state, []) = .ok rewarded) :
     (∀ j, (rewarded.2.map (penaltyDebit j)).sum = 0) ∨
-      ∃ (total : Gwei) (source target head inactivity : Array Gwei × Array Gwei),
+      ∃ (total : Gwei) (source target head inactivity : RewardsAndPenalties),
         getBaseRewardTotal config state = .ok total ∧
         getFlagIndexDeltas config state altair ⟨0, by decide⟩ = .ok source ∧
         getFlagIndexDeltas config state altair ⟨1, by decide⟩ = .ok target ∧
         getFlagIndexDeltas config state altair ⟨2, by decide⟩ = .ok head ∧
         getInactivityPenaltyDeltas config state = .ok inactivity ∧
         ∀ j, (rewarded.2.map (penaltyDebit j)).sum ≤
-          orbitScaleAt state j (source.2.getD j 0).toNat +
-          orbitScaleAt state j (target.2.getD j 0).toNat +
-          orbitScaleAt state j (head.2.getD j 0).toNat + (inactivity.2.getD j 0).toNat := by
+          orbitScaleAt state j (source.penalties.getD j 0).toNat +
+          orbitScaleAt state j (target.penalties.getD j 0).toNat +
+          orbitScaleAt state j (head.penalties.getD j 0).toNat +
+          (inactivity.penalties.getD j 0).toNat := by
   by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
   · simp only [replayRewards, genesis, ↓reduceIte, pure, Except.pure, Except.ok.injEq]
       at replayed
@@ -753,7 +792,7 @@ private theorem replayRewards_penalty_entries_orbit (altair : .altair ≤ fork)
   obtain ⟨total, totalOk⟩ : ∃ total, getBaseRewardTotal config state = .ok total := by
     have read := sourceOk
     simp only [getFlagIndexDeltas, bind_ok_iff] at read
-    obtain ⟨_, _, _, _, _, _, total, totalOk, _⟩ := read
+    obtain ⟨_, _, _, _, total, totalOk, _⟩ := read
     exact ⟨total, liftAccessor_ok.mp totalOk⟩
   refine .inr ⟨total, rawSource, rawTarget, rawHead, inactivity, totalOk, sourceOk, targetOk,
     headOk, inactivityOk, ?_⟩
@@ -774,19 +813,27 @@ theorem sum_div_le {ι : Type} (s : Finset ι) (f : ι → Nat) (d : Nat) :
   simpa only [Finset.sum_map_toList] using sum_map_div_le f d s.toList
 
 /-- A rewards pass has zero genesis debits, otherwise its debits are bounded by four entries. -/
-private theorem replayRewards_penalty_entries (altair : .altair ≤ fork) (before : fork < .pq)
+private theorem replayRewards_penalty_entries
+    -- The fork is Altair or later.
+    (altair : .altair ≤ fork) (before : fork < .pq)
     {rewarded : BalanceReplay preset fork}
+    -- The replay of the rewards, from the state and no events, ends at `rewarded`.
     (replayed : replayRewards (config := config) (state, []) = .ok rewarded) :
+    -- Either the penalty events of the pass debit no position, as at genesis.
     (∀ j, (rewarded.2.map (penaltyDebit j)).sum = 0) ∨
-      ∃ (total : Gwei) (source target head inactivity : Array Gwei × Array Gwei),
+      -- Or the total active balance reads.
+      ∃ (total : Gwei) (source target head inactivity : RewardsAndPenalties),
         getBaseRewardTotal config state = .ok total ∧
+        -- The deltas of the source, target and head flags read.
         getFlagIndexDeltas config state altair ⟨0, by decide⟩ = .ok source ∧
         getFlagIndexDeltas config state altair ⟨1, by decide⟩ = .ok target ∧
         getFlagIndexDeltas config state altair ⟨2, by decide⟩ = .ok head ∧
+        -- The inactivity deltas read.
         getInactivityPenaltyDeltas config state = .ok inactivity ∧
+        -- Each position is debited at most its four penalty entries.
         ∀ j, (rewarded.2.map (penaltyDebit j)).sum ≤
-          (source.2.getD j 0).toNat + (target.2.getD j 0).toNat +
-          (head.2.getD j 0).toNat + (inactivity.2.getD j 0).toNat := by
+          (source.penalties.getD j 0).toNat + (target.penalties.getD j 0).toNat +
+          (head.penalties.getD j 0).toNat + (inactivity.penalties.getD j 0).toNat := by
   by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
   · simp only [replayRewards, genesis, ↓reduceIte, pure, Except.pure, Except.ok.injEq]
       at replayed
@@ -798,9 +845,9 @@ private theorem replayRewards_penalty_entries (altair : .altair ≤ fork) (befor
   -- The flag pass reads the total that the base reward reads.
   obtain ⟨total, totalOk⟩ : ∃ total, getBaseRewardTotal config state = .ok total := by
     have read := sourceOk
-    simp only [getFlagIndexDeltas, bind_ok_iff] at read
-    obtain ⟨_, _, _, _, _, _, total, totalOk, _⟩ := read
-    exact ⟨total, liftAccessor_ok.mp totalOk⟩
+    simp only [getFlagIndexDeltas, bind_ok_iff, liftAccessor_ok] at read
+    obtain ⟨_, _, _, _, total, totalOk, _⟩ := read
+    exact ⟨total, totalOk⟩
   refine .inr ⟨total, source, target, head, inactivity, totalOk, sourceOk, targetOk, headOk,
     inactivityOk, ?_⟩
   intro j
@@ -834,63 +881,48 @@ theorem replayRewards_penalty_scalar_cases (altair : .altair ≤ fork)
   rcases penaltyEntries_le altair indexable totalOk sourceOk targetOk headOk inactivityOk
     (inside j member) with zero | ⟨base, _, baseOk, _⟩
   · -- Every raw entry is zero, and the scaling keeps zero.
-    have sourceZero : (source.2.getD j 0).toNat = 0 := by omega
-    have targetZero : (target.2.getD j 0).toNat = 0 := by omega
-    have headZero : (head.2.getD j 0).toNat = 0 := by omega
-    have inactivityZero : (inactivity.2.getD j 0).toNat = 0 := by omega
+    have sourceZero : (source.penalties.getD j 0).toNat = 0 := by omega
+    have targetZero : (target.penalties.getD j 0).toNat = 0 := by omega
+    have headZero : (head.penalties.getD j 0).toNat = 0 := by omega
+    have inactivityZero : (inactivity.penalties.getD j 0).toNat = 0 := by omega
     have bound := entries j
     rw [sourceZero, targetZero, headZero, inactivityZero, orbitScaleAt_zero] at bound
     exact Nat.eq_zero_of_le_zero bound
-  · simp only [getBaseReward, altair, ↓reduceIte, bind_ok_iff] at baseOk
-    obtain ⟨_, _, perIncrement, per, _⟩ := baseOk
+  · obtain ⟨_, perIncrement, -, per, -⟩ := getBaseReward_eq_mul_of_altair altair baseOk
     exact (reads ⟨perIncrement, per⟩).elim
 
 /-- The penalty debits of one rewards pass, from Altair, over a set `S` of keys.
 
-`E` is the eligible effective stake of `S` at the input of the pass.
-
-`T` is the base reward total there: the active balance, plus from PQ the reserve balance.
-
-```text
-debits of S <= (W_source + W_target) * BASE_REWARD_FACTOR * E / (WEIGHT_DENOMINATOR * isqrt T)
-               + E * maxScore / (INACTIVITY_SCORE_BIAS * INACTIVITY_PENALTY_QUOTIENT)
-```
--/
-theorem passPenalties_le (altair : .altair ≤ fork) (before : fork < .pq)
+`T` is the base reward total: the active balance, plus from PQ the reserve balance. -/
+theorem passPenalties_le
+    -- The fork is Altair or later, and before PQ.
+    (altair : .altair ≤ fork) (before : fork < .pq)
+    -- Each position of the registry fits a 64-bit validator index.
     (indexable : state.RegistryIndexable)
     {rewarded : BalanceReplay preset fork}
     -- The pass is replayed from `state`, after the update of the inactivity scores.
     (replayed : replayRewards (config := config) (state, []) = .ok rewarded)
+    -- The total active balance of the state reads `total`.
     (active : getBaseRewardTotal config state = .ok total) (S : Finset Nat)
+    -- Each key of `S` is a position of the registry of `state`.
     (inside : ∀ j ∈ S, j < state.validators.data.size) {maxScore : Nat}
     -- Each score of `S` must be at most `maxScore`.
     (capped : ∀ j ∈ S, ∀ score : UInt64,
       (state.inactivityScores altair).data[j]? = some score → score.toNat ≤ maxScore) :
-    -- The pass pays the weight of the source flag and of the target flag, each when it is missing.
-    --
-    -- The base reward times the weight is divided by the weight denominator, rounding down.
-    --
-    -- It also pays the inactivity penalty when the target flag is missing.
-    --
-    -- That penalty is the effective balance times the new score.
-    --
-    -- It is divided by the score bias times the quotient.
-    --
-    -- A missing head flag costs nothing, and the rewards only raise the balance.
-    --
-    -- The sync committee penalties are not part of this pass.
-    --
-    -- The processing of the sync aggregate applies them in each block.
+    -- The penalty debits of the pass at the keys of `S` are at most the sum of two bounds.
     ∑ j ∈ S, (rewarded.2.map (penaltyDebit j)).sum ≤
+      -- The flag bound is the source and target weights, times the base reward factor.
       (TIMELY_SOURCE_WEIGHT.toNat + TIMELY_TARGET_WEIGHT.toNat) *
+          -- That product is multiplied by the eligible effective stake of `S` at the pass input.
           preset.BASE_REWARD_FACTOR.toNat * (∑ j ∈ S, eligibleWeight state j) /
+          -- It is divided by the weight denominator times the square root of `total`.
           (WEIGHT_DENOMINATOR.toNat * total.toNat.sqrt) +
+        -- The inactivity bound is that eligible stake times `maxScore`.
         (∑ j ∈ S, eligibleWeight state j) * maxScore /
+          -- It is divided by the score bias times the inactivity penalty quotient of the fork.
           (config.INACTIVITY_SCORE_BIAS.toNat *
             (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat) := by
-  -- Each key rounds down on its own.
-  --
-  -- The sum of those quotients is at most the quotient of the sum.
+  -- Each block applies the sync penalties; here a missing head flag and the rewards add no debit.
   rcases replayRewards_penalty_entries altair before replayed with quiet |
     ⟨_, source, target, head, inactivity, _, sourceOk, targetOk, headOk,
       inactivityOk, entries⟩
@@ -924,6 +956,7 @@ theorem passPenalties_le (altair : .altair ≤ fork) (before : fork < .pq)
         weight j * maxScore / quotient := by
     intro j member
     have position := inside j member
+    -- A missing source or target flag costs the base reward times its weight, over the denominator.
     rcases penaltyEntries_le altair indexable active sourceOk targetOk headOk inactivityOk
       position with zero | ⟨base, eligible, baseOk, bound⟩
     · exact (entries j).trans ((Nat.le_of_eq zero).trans (Nat.zero_le _))
@@ -931,6 +964,7 @@ theorem passPenalties_le (altair : .altair ≤ fork) (before : fork < .pq)
         (by
           rw [toNat_toUInt64_of_indexable indexable position]
           exact Array.getElem?_eq_getElem position)
+      -- A missing target flag also costs the effective balance times the new score over `quotient`.
       have scoreLe : ((state.inactivityScores altair).data[j]?.map UInt64.toNat).getD 0 ≤
           maxScore := by
         rcases found : (state.inactivityScores altair).data[j]? with _ | score
@@ -953,6 +987,7 @@ theorem passPenalties_le (altair : .altair ≤ fork) (before : fork < .pq)
   change _ ≤ weights * factor * (∑ j ∈ S, weight j) / (denominator * root) +
     (∑ j ∈ S, weight j) * maxScore / quotient
   generalize hsum : ∑ j ∈ S, weight j = eligible at increments ⊢
+  -- Each key rounds down on its own, and the sum of quotients is at most the quotient of the sum.
   have rewardsPart : ∑ j ∈ S,
       weight j / increment * (increment * factor / root) * weights / denominator ≤
         weights * factor * eligible / (denominator * root) := by
@@ -1012,22 +1047,24 @@ Its inactivity penalty is at most that of its score, and its head penalty is zer
 This is `penaltyEntries_le` with the flag part and the inactivity part bounded apart. -/
 private theorem penaltyEntries_le_split (altair : .altair ≤ fork)
     (indexable : state.RegistryIndexable) (based : getBaseRewardTotal config state = .ok total)
-    {source target head inactivity : Array Gwei × Array Gwei}
+    {source target head inactivity : RewardsAndPenalties}
     (sourceOk : getFlagIndexDeltas config state altair ⟨0, by decide⟩ = .ok source)
     (targetOk : getFlagIndexDeltas config state altair ⟨1, by decide⟩ = .ok target)
     (headOk : getFlagIndexDeltas config state altair ⟨2, by decide⟩ = .ok head)
     (inactivityOk : getInactivityPenaltyDeltas config state = .ok inactivity)
     {j : Nat} (inside : j < state.validators.data.size) :
-    (source.2.getD j 0).toNat + (target.2.getD j 0).toNat + (head.2.getD j 0).toNat +
-        (inactivity.2.getD j 0).toNat = 0 ∨
+    (source.penalties.getD j 0).toNat + (target.penalties.getD j 0).toNat +
+        (head.penalties.getD j 0).toNat +
+        (inactivity.penalties.getD j 0).toNat = 0 ∨
       ∃ base,
         eligibleAtPosition state state.validators.data[j] j = true ∧
         getBaseReward state total j.toUInt64 = .ok base ∧
-        (source.2.getD j 0).toNat + (target.2.getD j 0).toNat + (head.2.getD j 0).toNat ≤
+        (source.penalties.getD j 0).toNat + (target.penalties.getD j 0).toNat +
+            (head.penalties.getD j 0).toNat ≤
           base.toNat * ((participationFlagWeight fork ⟨0, by decide⟩).toNat +
               (participationFlagWeight fork ⟨1, by decide⟩).toNat) /
             WEIGHT_DENOMINATOR.toNat ∧
-        (inactivity.2.getD j 0).toNat ≤
+        (inactivity.penalties.getD j 0).toNat ≤
           state.validators.data[j].effectiveBalance.toNat *
             (((state.inactivityScores altair).data[j]?.map UInt64.toNat).getD 0) /
             (config.INACTIVITY_SCORE_BIAS.toNat *
@@ -1260,10 +1297,10 @@ private theorem passPenalties_le_pq_of_altair (altair : .altair ≤ fork) (pq : 
     have bound := entries j
     rcases penaltyEntries_le_split altair indexable active sourceOk targetOk headOk inactivityOk
       position with zero | ⟨base, eligible, baseOk, flagLe, inactivityLe⟩
-    · have s0 : (source.2.getD j 0).toNat = 0 := by omega
-      have t0 : (target.2.getD j 0).toNat = 0 := by omega
-      have h0 : (head.2.getD j 0).toNat = 0 := by omega
-      have i0 : (inactivity.2.getD j 0).toNat = 0 := by omega
+    · have s0 : (source.penalties.getD j 0).toNat = 0 := by omega
+      have t0 : (target.penalties.getD j 0).toNat = 0 := by omega
+      have h0 : (head.penalties.getD j 0).toNat = 0 := by omega
+      have i0 : (inactivity.penalties.getD j 0).toNat = 0 := by omega
       rw [s0, t0, h0, i0, orbitScaleAt_zero] at bound
       exact bound.trans (Nat.zero_le _)
     have baseLe := toNat_getBaseReward_le altair baseOk
@@ -1280,12 +1317,13 @@ private theorem passPenalties_le_pq_of_altair (altair : .altair ≤ fork) (pq : 
     rw [hincrement, hfactor, hroot] at baseLe
     have weightIs := heligible j position eligible
     -- The flag part of the key is at most `F j`, and the inactivity part at most its score's.
-    have flagF : (source.2.getD j 0).toNat + (target.2.getD j 0).toNat +
-        (head.2.getD j 0).toNat ≤ F j := by
+    have flagF : (source.penalties.getD j 0).toNat + (target.penalties.getD j 0).toNat +
+        (head.penalties.getD j 0).toNat ≤ F j := by
       refine flagLe.trans ?_
       simp only [F, weightIs]
       exact Nat.div_le_div_right (Nat.mul_le_mul_right _ baseLe)
-    have inactivityPart : (inactivity.2.getD j 0).toNat ≤ weight j * maxScore / quotient := by
+    have inactivityPart : (inactivity.penalties.getD j 0).toNat ≤
+        weight j * maxScore / quotient := by
       rw [weightIs]
       exact inactivityLe.trans (Nat.div_le_div_right (Nat.mul_le_mul_left _ scoreLe))
     by_cases orbit : j ∈ O
@@ -1300,16 +1338,17 @@ private theorem passPenalties_le_pq_of_altair (altair : .altair ≤ fork) (pq : 
         orbitScaleAt_of_mem read nodup orbit slashed,
         orbitScaleAt_of_mem read nodup orbit slashed, hcount, hsize] at bound
       -- Each scaled entry is the entry plus its uplift.
-      have s1 := mul_div_le_add_uplift (source.2.getD j 0).toNat C K
-      have t1 := mul_div_le_add_uplift (target.2.getD j 0).toNat C K
-      have h1 := mul_div_le_add_uplift (head.2.getD j 0).toNat C K
-      have one := Nat.div_add_div_le_add_div (x := (source.2.getD j 0).toNat * (C - K))
-        (y := (target.2.getD j 0).toNat * (C - K)) (z := K)
+      have s1 := mul_div_le_add_uplift (source.penalties.getD j 0).toNat C K
+      have t1 := mul_div_le_add_uplift (target.penalties.getD j 0).toNat C K
+      have h1 := mul_div_le_add_uplift (head.penalties.getD j 0).toNat C K
+      have one := Nat.div_add_div_le_add_div (x := (source.penalties.getD j 0).toNat * (C - K))
+        (y := (target.penalties.getD j 0).toNat * (C - K)) (z := K)
       have two := Nat.div_add_div_le_add_div
-        (x := (source.2.getD j 0).toNat * (C - K) + (target.2.getD j 0).toNat * (C - K))
-        (y := (head.2.getD j 0).toNat * (C - K)) (z := K)
-      have uplift : ((source.2.getD j 0).toNat + (target.2.getD j 0).toNat +
-          (head.2.getD j 0).toNat) * (C - K) / K ≤ F j * (C - K) / K :=
+        (x := (source.penalties.getD j 0).toNat * (C - K) +
+          (target.penalties.getD j 0).toNat * (C - K))
+        (y := (head.penalties.getD j 0).toNat * (C - K)) (z := K)
+      have uplift : ((source.penalties.getD j 0).toNat + (target.penalties.getD j 0).toNat +
+          (head.penalties.getD j 0).toNat) * (C - K) / K ≤ F j * (C - K) / K :=
         Nat.div_le_div_right (Nat.mul_le_mul_right _ flagF)
       simp only [orbit, ↓reduceIte]
       rw [Nat.add_mul, Nat.add_mul] at uplift
@@ -1367,7 +1406,7 @@ An ineligible position earns nothing. -/
 private theorem flagReward_le (altair : .altair ≤ fork) (pq : .pq ≤ fork)
     (indexable : state.RegistryIndexable) (based : getBaseRewardTotal config state = .ok total)
     {flag : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
-    (ok : getFlagIndexDeltas config state altair flag = .ok (rewards, penalties))
+    (ok : getFlagIndexDeltas config state altair flag = .ok { rewards, penalties })
     {j : Nat} (inside : j < state.validators.data.size) :
     (eligibleAtPosition state state.validators.data[j] j = false ∧
         (rewards.getD j 0).toNat = 0) ∨
@@ -1402,15 +1441,15 @@ private theorem replayRewards_reward_entries_orbit (altair : .altair ≤ fork)
     {rewarded : BalanceReplay preset fork}
     (replayed : replayRewards (config := config) (state, []) = .ok rewarded) :
     (∀ j, (rewarded.2.map (rewardCredit j)).sum = 0) ∨
-      ∃ (total : Gwei) (source target head : Array Gwei × Array Gwei),
+      ∃ (total : Gwei) (source target head : RewardsAndPenalties),
         getBaseRewardTotal config state = .ok total ∧
         getFlagIndexDeltas config state altair ⟨0, by decide⟩ = .ok source ∧
         getFlagIndexDeltas config state altair ⟨1, by decide⟩ = .ok target ∧
         getFlagIndexDeltas config state altair ⟨2, by decide⟩ = .ok head ∧
         ∀ j, (rewarded.2.map (rewardCredit j)).sum ≤
-          orbitScaleAt state j (source.1.getD j 0).toNat +
-          orbitScaleAt state j (target.1.getD j 0).toNat +
-          orbitScaleAt state j (head.1.getD j 0).toNat := by
+          orbitScaleAt state j (source.rewards.getD j 0).toNat +
+          orbitScaleAt state j (target.rewards.getD j 0).toNat +
+          orbitScaleAt state j (head.rewards.getD j 0).toNat := by
   by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
   · simp only [replayRewards, genesis, ↓reduceIte, pure, Except.pure, Except.ok.injEq]
       at replayed
@@ -1422,7 +1461,7 @@ private theorem replayRewards_reward_entries_orbit (altair : .altair ≤ fork)
   obtain ⟨total, totalOk⟩ : ∃ total, getBaseRewardTotal config state = .ok total := by
     have read := sourceOk
     simp only [getFlagIndexDeltas, bind_ok_iff] at read
-    obtain ⟨_, _, _, _, _, _, total, totalOk, _⟩ := read
+    obtain ⟨_, _, _, _, total, totalOk, _⟩ := read
     exact ⟨total, liftAccessor_ok.mp totalOk⟩
   refine .inr ⟨total, rawSource, rawTarget, rawHead, totalOk, sourceOk, targetOk, headOk, ?_⟩
   intro j
@@ -1542,8 +1581,8 @@ theorem passRewards_le_pq (pq : .pq ≤ fork)
     rw [← Nat.mul_add, ← Nat.mul_add, hweights, hdenominator] at two
     rw [← Nat.mul_add, hdenominator] at one
     rw [hdenominator] at sourceLe targetLe headLe
-    have flagLe : (source.1.getD j 0).toNat + (target.1.getD j 0).toNat +
-        (head.1.getD j 0).toNat ≤ base₃.toNat * weights / denominator := by
+    have flagLe : (source.rewards.getD j 0).toNat + (target.rewards.getD j 0).toNat +
+        (head.rewards.getD j 0).toNat ≤ base₃.toNat * weights / denominator := by
       omega
     have baseLe := toNat_getBaseReward_le altair baseOk
       (by
@@ -1551,8 +1590,8 @@ theorem passRewards_le_pq (pq : .pq ≤ fork)
         exact Array.getElem?_eq_getElem position)
     rw [hincrement, hfactor, hroot] at baseLe
     have weightIs := heligible j position eligible
-    have flagF : (source.1.getD j 0).toNat + (target.1.getD j 0).toNat +
-        (head.1.getD j 0).toNat ≤ F j := by
+    have flagF : (source.rewards.getD j 0).toNat + (target.rewards.getD j 0).toNat +
+        (head.rewards.getD j 0).toNat ≤ F j := by
       refine flagLe.trans ?_
       simp only [F, weightIs]
       exact Nat.div_le_div_right (Nat.mul_le_mul_right _ baseLe)
@@ -1566,16 +1605,16 @@ theorem passRewards_le_pq (pq : .pq ≤ fork)
       rw [orbitScaleAt_of_mem read nodup orbit slashed,
         orbitScaleAt_of_mem read nodup orbit slashed,
         orbitScaleAt_of_mem read nodup orbit slashed, hcount, hsize] at bound
-      have s1 := mul_div_le_add_uplift (source.1.getD j 0).toNat C K
-      have t1 := mul_div_le_add_uplift (target.1.getD j 0).toNat C K
-      have h1 := mul_div_le_add_uplift (head.1.getD j 0).toNat C K
-      have one := Nat.div_add_div_le_add_div (x := (source.1.getD j 0).toNat * (C - K))
-        (y := (target.1.getD j 0).toNat * (C - K)) (z := K)
+      have s1 := mul_div_le_add_uplift (source.rewards.getD j 0).toNat C K
+      have t1 := mul_div_le_add_uplift (target.rewards.getD j 0).toNat C K
+      have h1 := mul_div_le_add_uplift (head.rewards.getD j 0).toNat C K
+      have one := Nat.div_add_div_le_add_div (x := (source.rewards.getD j 0).toNat * (C - K))
+        (y := (target.rewards.getD j 0).toNat * (C - K)) (z := K)
       have two := Nat.div_add_div_le_add_div
-        (x := (source.1.getD j 0).toNat * (C - K) + (target.1.getD j 0).toNat * (C - K))
-        (y := (head.1.getD j 0).toNat * (C - K)) (z := K)
-      have uplift : ((source.1.getD j 0).toNat + (target.1.getD j 0).toNat +
-          (head.1.getD j 0).toNat) * (C - K) / K ≤ F j * (C - K) / K :=
+        (x := (source.rewards.getD j 0).toNat * (C - K) + (target.rewards.getD j 0).toNat * (C - K))
+        (y := (head.rewards.getD j 0).toNat * (C - K)) (z := K)
+      have uplift : ((source.rewards.getD j 0).toNat + (target.rewards.getD j 0).toNat +
+          (head.rewards.getD j 0).toNat) * (C - K) / K ≤ F j * (C - K) / K :=
         Nat.div_le_div_right (Nat.mul_le_mul_right _ flagF)
       simp only [orbit, ↓reduceIte]
       rw [Nat.add_mul, Nat.add_mul] at uplift
@@ -1641,9 +1680,9 @@ private theorem replayRewards_credits_le_pq_of_altair (altair : .altair ≤ fork
       getTotalBalance state participating = .ok balance → balance.toNat ≤ P)
     -- Each raw reward of a flag to a member of the previous orbit is at most `r` of that flag.
     {r : Fin PARTICIPATION_FLAG_WEIGHTS.length → Nat}
-    (bounded : ∀ flag (d : Array Gwei × Array Gwei),
+    (bounded : ∀ flag (d : RewardsAndPenalties),
       getFlagIndexDeltas config state altair flag = .ok d →
-      ∀ i ∈ set.orbit.data, (d.1.getD i.toNat 0).toNat ≤ r flag) :
+      ∀ i ∈ set.orbit.data, (d.rewards.getD i.toNat 0).toNat ≤ r flag) :
     (events.map (·.creditLimit)).sum *
         (flagTotal.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64) ≤
       56 * perIncrement.toNat * (P / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2 +
@@ -1665,13 +1704,14 @@ private theorem replayRewards_credits_le_pq_of_altair (altair : .altair ≤ fork
   obtain ⟨-, thirdSum⟩ := replayDeltas_credits _ _ thirdOk
   obtain ⟨-, lastSum⟩ := replayDeltas_credits _ _ last
   have noReward : ((List.range third.1.validators.data.size).map fun i =>
-      (inactivity.1.getD i 0).toNat).sum = 0 := by
+      (inactivity.rewards.getD i 0).toNat).sum = 0 := by
     simp [getInactivityPenaltyDeltas_rewards inactivityOk]
   -- One flag: the scaled rewards are the raw ones plus the orbit's uplift, at most `(C - K) * r`.
-  have flag {index : Fin PARTICIPATION_FLAG_WEIGHTS.length} {raw scaled : Array Gwei × Array Gwei}
+  have flag {index : Fin PARTICIPATION_FLAG_WEIGHTS.length} {raw scaled : RewardsAndPenalties}
       (computed : getFlagIndexDeltas config state altair index = .ok raw)
       (scaledOk : OrbitScaled state raw scaled) :
-      ((List.range state.validators.data.size).map fun i => (scaled.1.getD i 0).toNat).sum * D ≤
+      ((List.range state.validators.data.size).map fun i =>
+          (scaled.rewards.getD i 0).toNat).sum * D ≤
         (participationFlagWeight fork index).toNat * perIncrement.toNat *
           (P / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2 +
         D * ((set.orbitCandidateCount.toNat - set.orbit.data.size) * r index) := by
@@ -1694,7 +1734,7 @@ private theorem replayRewards_credits_le_pq_of_altair (altair : .altair ≤ fork
     let C := set.orbitCandidateCount.toNat
     let K := set.orbit.data.size
     -- Each applied reward is the raw one, plus on the orbit its uplift.
-    have point : ∀ i ∈ List.range state.validators.data.size, (scaled.1.getD i 0).toNat ≤
+    have point : ∀ i ∈ List.range state.validators.data.size, (scaled.rewards.getD i 0).toNat ≤
         (rewards.getD i 0).toNat +
           if i ∈ O then (rewards.getD i 0).toNat * (C - K) / K else 0 := by
       intro i _
@@ -1756,14 +1796,14 @@ private theorem passPenalties_le_pq_entries_of_altair (altair : .altair ≤ fork
     {rewarded : BalanceReplay preset fork}
     (replayed : replayRewards (config := config) (state, []) = .ok rewarded)
     (active : getBaseRewardTotal config state = .ok total) (S : Finset Nat)
-    (inside : ∀ j ∈ S, j < state.validators.data.size) {deltas : Array Gwei × Array Gwei}
+    (inside : ∀ j ∈ S, j < state.validators.data.size) {deltas : RewardsAndPenalties}
     (inactive : getInactivityPenaltyDeltas config state = .ok deltas) :
     ∑ j ∈ S, (rewarded.2.map (penaltyDebit j)).sum ≤
       ((participationFlagWeight fork ⟨0, by decide⟩).toNat +
           (participationFlagWeight fork ⟨1, by decide⟩).toNat) *
           preset.BASE_REWARD_FACTOR.toNat * (∑ j ∈ S, eligibleWeight state j) /
           (WEIGHT_DENOMINATOR.toNat * total.toNat.sqrt) +
-        ∑ j ∈ S, (deltas.2.getD j 0).toNat +
+        ∑ j ∈ S, (deltas.penalties.getD j 0).toNat +
         (set.orbitCandidateCount.toNat - set.orbit.data.size) *
           (((participationFlagWeight fork ⟨0, by decide⟩).toNat +
               (participationFlagWeight fork ⟨1, by decide⟩).toNat) *
@@ -1807,16 +1847,16 @@ private theorem passPenalties_le_pq_entries_of_altair (altair : .altair ≤ fork
     simp only [weight, eligibleWeight, Array.getElem?_eq_getElem inside, passes]
   -- Each key's debits: its flag part, its inactivity part, and on the orbit its scaled flag part.
   have point : ∀ j ∈ S, (rewarded.2.map (penaltyDebit j)).sum ≤
-      F j + (inactivity.2.getD j 0).toNat + (if j ∈ O then F j * (C - K) / K else 0) := by
+      F j + (inactivity.penalties.getD j 0).toNat + (if j ∈ O then F j * (C - K) / K else 0) := by
     intro j member
     have position := inside j member
     have bound := entries j
     rcases penaltyEntries_le_split altair indexable active sourceOk targetOk headOk inactivityOk
       position with zero | ⟨base, eligible, baseOk, flagLe, inactivityLe⟩
-    · have s0 : (source.2.getD j 0).toNat = 0 := by omega
-      have t0 : (target.2.getD j 0).toNat = 0 := by omega
-      have h0 : (head.2.getD j 0).toNat = 0 := by omega
-      have i0 : (inactivity.2.getD j 0).toNat = 0 := by omega
+    · have s0 : (source.penalties.getD j 0).toNat = 0 := by omega
+      have t0 : (target.penalties.getD j 0).toNat = 0 := by omega
+      have h0 : (head.penalties.getD j 0).toNat = 0 := by omega
+      have i0 : (inactivity.penalties.getD j 0).toNat = 0 := by omega
       rw [s0, t0, h0, i0, orbitScaleAt_zero] at bound
       exact bound.trans (Nat.zero_le _)
     have baseLe := toNat_getBaseReward_le altair baseOk
@@ -1827,8 +1867,8 @@ private theorem passPenalties_le_pq_entries_of_altair (altair : .altair ≤ fork
     rw [hincrement, hfactor, hroot] at baseLe
     have weightIs := heligible j position eligible
     -- The flag part of the key is at most `F j`, and the inactivity part at most its score's.
-    have flagF : (source.2.getD j 0).toNat + (target.2.getD j 0).toNat +
-        (head.2.getD j 0).toNat ≤ F j := by
+    have flagF : (source.penalties.getD j 0).toNat + (target.penalties.getD j 0).toNat +
+        (head.penalties.getD j 0).toNat ≤ F j := by
       refine flagLe.trans ?_
       simp only [F, weightIs]
       exact Nat.div_le_div_right (Nat.mul_le_mul_right _ baseLe)
@@ -1844,16 +1884,17 @@ private theorem passPenalties_le_pq_entries_of_altair (altair : .altair ≤ fork
         orbitScaleAt_of_mem read nodup orbit slashed,
         orbitScaleAt_of_mem read nodup orbit slashed, hcount, hsize] at bound
       -- Each scaled entry is the entry plus its uplift.
-      have s1 := mul_div_le_add_uplift (source.2.getD j 0).toNat C K
-      have t1 := mul_div_le_add_uplift (target.2.getD j 0).toNat C K
-      have h1 := mul_div_le_add_uplift (head.2.getD j 0).toNat C K
-      have one := Nat.div_add_div_le_add_div (x := (source.2.getD j 0).toNat * (C - K))
-        (y := (target.2.getD j 0).toNat * (C - K)) (z := K)
+      have s1 := mul_div_le_add_uplift (source.penalties.getD j 0).toNat C K
+      have t1 := mul_div_le_add_uplift (target.penalties.getD j 0).toNat C K
+      have h1 := mul_div_le_add_uplift (head.penalties.getD j 0).toNat C K
+      have one := Nat.div_add_div_le_add_div (x := (source.penalties.getD j 0).toNat * (C - K))
+        (y := (target.penalties.getD j 0).toNat * (C - K)) (z := K)
       have two := Nat.div_add_div_le_add_div
-        (x := (source.2.getD j 0).toNat * (C - K) + (target.2.getD j 0).toNat * (C - K))
-        (y := (head.2.getD j 0).toNat * (C - K)) (z := K)
-      have uplift : ((source.2.getD j 0).toNat + (target.2.getD j 0).toNat +
-          (head.2.getD j 0).toNat) * (C - K) / K ≤ F j * (C - K) / K :=
+        (x := (source.penalties.getD j 0).toNat * (C - K) +
+          (target.penalties.getD j 0).toNat * (C - K))
+        (y := (head.penalties.getD j 0).toNat * (C - K)) (z := K)
+      have uplift : ((source.penalties.getD j 0).toNat + (target.penalties.getD j 0).toNat +
+          (head.penalties.getD j 0).toNat) * (C - K) / K ≤ F j * (C - K) / K :=
         Nat.div_le_div_right (Nat.mul_le_mul_right _ flagF)
       simp only [orbit, ↓reduceIte]
       rw [Nat.add_mul, Nat.add_mul] at uplift
@@ -1882,9 +1923,10 @@ private theorem passPenalties_le_pq_entries_of_altair (altair : .altair ≤ fork
     exact Nat.div_le_div_right (Nat.mul_le_mul_right _
       (flagPart_le S orbitWeight increment factor root weights denominator))
   calc ∑ j ∈ S, (rewarded.2.map (penaltyDebit j)).sum
-      ≤ ∑ j ∈ S, (F j + (inactivity.2.getD j 0).toNat + (if j ∈ O then F j * (C - K) / K else 0)) :=
+      ≤ ∑ j ∈ S, (F j + (inactivity.penalties.getD j 0).toNat +
+          (if j ∈ O then F j * (C - K) / K else 0)) :=
         Finset.sum_le_sum point
-    _ = ∑ j ∈ S, F j + ∑ j ∈ S, (inactivity.2.getD j 0).toNat +
+    _ = ∑ j ∈ S, F j + ∑ j ∈ S, (inactivity.penalties.getD j 0).toNat +
           ∑ j ∈ S, (if j ∈ O then F j * (C - K) / K else 0) := by
         rw [Finset.sum_add_distrib, Finset.sum_add_distrib]
     _ ≤ _ := Nat.add_le_add (Nat.add_le_add flagSum (Nat.le_refl _)) orbitPart
@@ -1897,14 +1939,14 @@ theorem passPenalties_le_pq_entries (pq : .pq ≤ fork)
     {rewarded : BalanceReplay preset fork}
     (replayed : replayRewards (config := config) (state, []) = .ok rewarded)
     (active : getBaseRewardTotal config state = .ok total) (S : Finset Nat)
-    (inside : ∀ j ∈ S, j < state.validators.data.size) {deltas : Array Gwei × Array Gwei}
+    (inside : ∀ j ∈ S, j < state.validators.data.size) {deltas : RewardsAndPenalties}
     (inactive : getInactivityPenaltyDeltas config state = .ok deltas) :
     ∑ j ∈ S, (rewarded.2.map (penaltyDebit j)).sum ≤
       ((participationFlagWeight fork ⟨0, by decide⟩).toNat +
           (participationFlagWeight fork ⟨1, by decide⟩).toNat) *
           preset.BASE_REWARD_FACTOR.toNat * (∑ j ∈ S, eligibleWeight state j) /
           (WEIGHT_DENOMINATOR.toNat * total.toNat.sqrt) +
-        ∑ j ∈ S, (deltas.2.getD j 0).toNat +
+        ∑ j ∈ S, (deltas.penalties.getD j 0).toNat +
         (set.orbitCandidateCount.toNat - set.orbit.data.size) *
           (((participationFlagWeight fork ⟨0, by decide⟩).toNat +
               (participationFlagWeight fork ⟨1, by decide⟩).toNat) *
@@ -1971,9 +2013,9 @@ theorem replayRewards_credits_le_pq (pq : .pq ≤ fork)
       getTotalBalance state participating = .ok balance → balance.toNat ≤ P)
     -- Each raw reward of a flag to a member of the previous orbit is at most `r` of that flag.
     {r : Fin PARTICIPATION_FLAG_WEIGHTS.length → Nat}
-    (bounded : ∀ flag (d : Array Gwei × Array Gwei),
+    (bounded : ∀ flag (d : RewardsAndPenalties),
       getFlagIndexDeltas config state (Nat.le_trans (by decide) pq) flag = .ok d →
-      ∀ i ∈ set.orbit.data, (d.1.getD i.toNat 0).toNat ≤ r flag) :
+      ∀ i ∈ set.orbit.data, (d.rewards.getD i.toNat 0).toNat ≤ r flag) :
     (events.map (·.creditLimit)).sum *
         (flagTotal.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64) ≤
       56 * perIncrement.toNat * (P / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2 +
@@ -1998,9 +2040,9 @@ theorem replayRewards_credits_le_pq_of_registry (pq : .pq ≤ fork)
           (getPreviousEpoch state) = .ok participating →
       getTotalBalance state participating = .ok balance → balance.toNat ≤ P)
     {r : Fin PARTICIPATION_FLAG_WEIGHTS.length → Nat}
-    (bounded : ∀ flag (d : Array Gwei × Array Gwei),
+    (bounded : ∀ flag (d : RewardsAndPenalties),
       getFlagIndexDeltas config state (Nat.le_trans (by decide) pq) flag = .ok d →
-      ∀ j < state.validators.data.size, (d.1.getD j 0).toNat ≤ r flag) :
+      ∀ j < state.validators.data.size, (d.rewards.getD j 0).toNat ≤ r flag) :
     (events.map (·.creditLimit)).sum *
         (flagTotal.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64) ≤
       56 * perIncrement.toNat * (P / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2 +

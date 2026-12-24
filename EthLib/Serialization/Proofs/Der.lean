@@ -4,7 +4,9 @@ public import EthLib.Serialization.Der
 public import EthLib.Base.Except
 public import EthLib.Base.Proofs.MapM
 public import EthLib.Base.Proofs.ByteOrder
+import EthLib.Base.Proofs.ListChain
 import EthLib.Base.Proofs.Bytes
+import EthLib.Base.Proofs.ByteList
 
 /-!
 # DER reader checks
@@ -13,7 +15,9 @@ This module proves what the DER reader accepts, value by value and type by type.
 
 The reader is stated against X.690 itself, in terms of octets and numbers.
 
-The ECDSA signature codec is checked against its own encoder, not against X.690.
+For r and s in [1, 2 ^ 256), the ECDSA encoder gives the unique DER signature of `(r, s)`.
+
+The ECDSA decoder accepts exactly these encodings, which the general reader reads as r and s.
 -/
 
 @[expose] public section
@@ -25,7 +29,7 @@ open EthLib.Base
 
 /-- A header moved `a` octets later. -/
 private def shift (a : Nat) (h : Header) : Header :=
-  ⟨h.tag, h.offset + a, h.start + a, h.stop + a⟩
+  ⟨h.tag, h.encodingStart + a, h.contentStart + a, h.contentEnd + a⟩
 
 /-- A header at an offset is the header at the start of the bytes from there, shifted back. -/
 private theorem headerAt_shift {input : ByteArray} {stop : Nat} (pos : Nat)
@@ -44,8 +48,8 @@ private theorem headerAt_shift {input : ByteArray} {stop : Nat} (pos : Nat)
     generalize input[pos] = tag
     generalize input[pos + 1] = first
     by_cases hc : stop - pos - 2 < first.toNat - 128
-    · by_cases c1 : tag.toNat % 32 = 31 ∨ tag = 0 <;> simp only [c1, ite_true, ite_false] <;>
-        by_cases c2 : first.toNat < 128 <;> simp only [c2, hc, ite_true, ite_false] <;>
+    · by_cases c1 : tag.toNat % 32 = 31 ∨ tag = 0 <;> simp only [c1, ite_true, ite_false]
+      by_cases c2 : first.toNat < 128 <;> simp only [c2, hc, ite_true, ite_false] <;>
         repeat (split <;> (try simp_all [shift, Nat.add_comm, Nat.add_assoc]))
     · rw [show min (pos + (2 + (first.toNat - 128))) stop = pos + 2 + (first.toNat - 128) by
         omega]
@@ -57,30 +61,47 @@ private theorem headerAt_shift {input : ByteArray} {stop : Nat} (pos : Nat)
   · rw [dite_eq_right_of_eq_false (by simp; omega), dite_eq_right_of_eq_false (by simp; omega)]
     simp [throw, throwThe, MonadExceptOf.throw, Functor.map, Except.map]
 
-/-- The reader at offset 0 in its form on the list of the input's octets.
-
-It reads the value at the start, then hands back a copy of the bytes after it. -/
-theorem read_eq (input : ByteArray) : read input = (do
+/-- The reader at offset 0 in its form on the list of the input's octets. -/
+theorem read_eq (input : ByteArray) :
+    -- The reader on `input` runs as the program below on the list of its octets.
+    read input = (do
     match input.data.toList with
+    -- The input starts with an identifier octet and an initial length octet.
     | tag :: first :: rest =>
+      -- A high tag number, or the end-of-contents octet 0, is rejected.
       if tag.toNat % 32 = 31 ∨ tag = 0 then throw (.tag none tag)
+      -- The reader computes the length of the content and the count of octets before it.
       let (length, header) ←
+        -- An initial octet below 128 is the length itself, and the content starts after two octets.
         if first.toNat < 128 then pure (first.toNat, 2)
         else do
+          -- Otherwise its low seven bits count the length octets that follow.
           let count := first.toNat - 128
+          -- The indefinite form and the reserved initial octet 255 are rejected.
           if count = 0 ∨ count = 127 then throw (.length first)
+          -- The input must hold that many length octets.
           if rest.length < count then throw (.truncated (2 + count) input.size)
+          -- The length octets are the first `count` octets of the rest.
           let bytes := rest.take count
           match bytes with
+          -- An empty list of length octets is rejected as a bad length.
           | [] => throw (.length first)
           | head :: _ =>
+            -- A leading zero octet is rejected.
             if head = 0 then throw (.length first)
+            -- The length is the big-endian value of those octets.
             let length := EthLib.Base.ByteOrder.ofBE bytes
+            -- A length below 128 must take the short form, so it is rejected here.
             if length < 128 then throw (.length first)
+            -- The content starts after the two octets and the length octets.
             pure (length, 2 + count)
+      -- The input must hold the whole content.
       if input.size < header + length then throw (.truncated (header + length) input.size)
+      -- The value holds its tag and its content.
       return (⟨tag, input.extract header (header + length),
+        -- It also holds its whole encoding, and a copy of the bytes after it comes back with it.
         input.extract 0 (header + length)⟩, input.extract (header + length) input.size)
+    -- An input of fewer than two octets is truncated.
     | _ => throw (.truncated 2 input.size)
   : Except Error (Value × ByteArray)) := by
   unfold EthLib.Serialization.Der.read readAt headerAt
@@ -109,8 +130,8 @@ theorem read_eq (input : ByteArray) : read input = (do
 /-- A header that the reader returns starts at its offset, and ends after its contents. -/
 private theorem headerAt_ok {input : ByteArray} {pos stop : Nat} {h : Header}
     (hh : headerAt input pos stop = .ok h) :
-    h.offset = pos ∧ pos + 2 ≤ h.start ∧ h.start ≤ h.stop ∧ h.stop ≤ stop ∧
-      stop ≤ input.size := by
+    h.encodingStart = pos ∧ pos + 2 ≤ h.contentStart ∧ h.contentStart ≤ h.contentEnd ∧
+      h.contentEnd ≤ stop ∧ stop ≤ input.size := by
   unfold headerAt at hh
   split at hh
   · simp only [throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure,
@@ -143,7 +164,7 @@ private theorem headers_go_acc (input : ByteArray) (stop : Nat) :
       | ok h =>
         simp only
         rw [ih _ (h :: acc), ih _ [h]]
-        cases headers.go input stop fuel h.stop [] <;> simp [Functor.map, Except.map]
+        cases headers.go input stop fuel h.contentEnd [] <;> simp [Functor.map, Except.map]
 
 /-- The headers of siblings are the same for any fuel that covers the octets left. -/
 private theorem headers_go_fuel (input : ByteArray) (stop : Nat) :
@@ -207,20 +228,21 @@ private theorem headers_go_shift {input : ByteArray} {stop a : Nat} (hs : stop �
       cases hH : headerAt (input.extract a stop) (pos - a) (stop - a) with
       | error e => rfl
       | ok h =>
-        have := ih (h.stop + a) (h :: acc) (by omega)
-        rw [show h.stop + a - a = h.stop by omega] at this
+        have := ih (h.contentEnd + a) (h :: acc) (by omega)
+        rw [show h.contentEnd + a - a = h.contentEnd by omega] at this
         exact this
 
 /-- Where a header lies: from `pos`, with a header of two octets or more, and ending by `stop`. -/
 private def Within (pos stop : Nat) (h : Header) : Prop :=
-  pos ≤ h.offset ∧ h.offset + 2 ≤ h.start ∧ h.start ≤ h.stop ∧ h.stop ≤ stop
+  pos ≤ h.encodingStart ∧ h.encodingStart + 2 ≤ h.contentStart ∧ h.contentStart ≤ h.contentEnd ∧
+    h.contentEnd ≤ stop
 
 /-- The total length of the encodings of some headers. -/
-private def span (hs : List Header) : Nat := (hs.map fun h => h.stop - h.offset).sum
+private def span (hs : List Header) : Nat := (hs.map fun h => h.contentEnd - h.encodingStart).sum
 
 /-- The span of a header and more is its length and the span of the rest. -/
 private theorem span_cons (h : Header) (hs : List Header) :
-    span (h :: hs) = (h.stop - h.offset) + span hs := by
+    span (h :: hs) = (h.contentEnd - h.encodingStart) + span hs := by
   simp [span]
 
 /-- The span of two lists of headers is the sum of their spans. -/
@@ -253,7 +275,7 @@ private theorem headers_go_within {input : ByteArray} {stop : Nat} :
       | ok h =>
         simp only [hH] at hg
         rw [headers_go_acc] at hg
-        cases hr : headers.go input stop fuel h.stop [] with
+        cases hr : headers.go input stop fuel h.contentEnd [] with
         | error e => simp [hr, Functor.map, Except.map] at hg
         | ok rs =>
           simp only [hr, Functor.map, Except.map, List.reverse_cons, List.reverse_nil,
@@ -272,7 +294,7 @@ private theorem headers_go_within {input : ByteArray} {stop : Nat} :
 
 /-- The value of a shifted header is the value of the header in the bytes from the shift on. -/
 private theorem value_shift {input : ByteArray} {a stop : Nat} {h : Header}
-    (hh : h.stop + a ≤ stop) :
+    (hh : h.contentEnd + a ≤ stop) :
     (shift a h).value input = h.value (input.extract a stop) := by
   simp only [Header.value, shift, ByteArray.extract_extract, Nat.add_comm a]
   rw [Nat.min_eq_left hh]
@@ -305,20 +327,20 @@ theorem children_eq (input : ByteArray) :
     | error e => rfl
     | ok h =>
       obtain ⟨-, h1, h2, h3, -⟩ := headerAt_ok hH
-      have hR : (input.extract h.stop input.size).size = input.size - h.stop := by
+      have hR : (input.extract h.contentEnd input.size).size = input.size - h.contentEnd := by
         simp [ByteArray.size_extract]
-      have key : headers.go input input.size (input.size - 1) h.stop [] =
-          List.map (shift h.stop) <$> headers.go (input.extract h.stop input.size)
-            (input.size - h.stop) (input.size - h.stop) 0 [] := by
-        rw [headers_go_fuel input input.size (input.size - 1) (input.size - h.stop) h.stop []
-          (by omega) (by omega)]
-        have := headers_go_shift (a := h.stop) (Nat.le_refl input.size) (input.size - h.stop)
-          h.stop [] (Nat.le_refl _)
+      have key : headers.go input input.size (input.size - 1) h.contentEnd [] =
+          List.map (shift h.contentEnd) <$> headers.go (input.extract h.contentEnd input.size)
+            (input.size - h.contentEnd) (input.size - h.contentEnd) 0 [] := by
+        rw [headers_go_fuel input input.size (input.size - 1) (input.size - h.contentEnd)
+          h.contentEnd [] (by omega) (by omega)]
+        have := headers_go_shift (a := h.contentEnd) (Nat.le_refl input.size)
+          (input.size - h.contentEnd) h.contentEnd [] (Nat.le_refl _)
         simpa using this
       simp only [bind, Except.bind, pure, Except.pure]
       rw [children_eq_headers, hR, headers_go_acc, key]
-      cases hr : headers.go (input.extract h.stop input.size) (input.size - h.stop)
-          (input.size - h.stop) 0 [] with
+      cases hr : headers.go (input.extract h.contentEnd input.size) (input.size - h.contentEnd)
+          (input.size - h.contentEnd) 0 [] with
       | error e => rfl
       | ok rs =>
         simp only [Functor.map, Except.map, List.reverse_cons, List.reverse_nil, List.nil_append,
@@ -368,32 +390,29 @@ theorem integer_redundant_zero (next : UInt8) (rest : List UInt8)
 
 /-! ## The length octets -/
 
-/-- The bytes of a slice are the bytes after its start, up to its end. -/
-private theorem toList_extract (b : ByteArray) (x y : Nat) :
-    (b.extract x y).data.toList = (b.data.toList.drop x).take (y - x) := by
-  rw [ByteArray.data_extract, Array.toList_extract, List.extract_eq_take_drop]
-
-/-- A read gives `value` and `rest` exactly when the input is the encoding of `value`, then `rest`.
-
-The length is definite and on the fewest octets (X.690 §§8.1.3, 10.1). -/
+/-- A read gives `value` and `rest` exactly when the input encodes `value` in DER, then `rest`. -/
 theorem read_ok_iff {input rest : ByteArray} {value : Value} :
+    -- The read succeeds with `value` and `rest` exactly when the facts below hold.
     read input = .ok (value, rest) ↔
       -- The identifier is one octet whose five low bits are not all set (X.690 §8.1.2).
-      --
+      value.tag.toNat % 32 ≠ 31 ∧
       -- It is not zero, the identifier of the end-of-contents octets (X.690 §8.1.5).
-      value.tag.toNat % 32 ≠ 31 ∧ value.tag ≠ 0 ∧
+      value.tag ≠ 0 ∧
+      -- The input is the encoding of `value`, then `rest`.
       input.data.toList = value.encoded.data.toList ++ rest.data.toList ∧
-      -- A content of fewer than 128 octets has its length in one octet.
+      -- A content of fewer than 128 octets has its length in one octet (X.690 §8.1.3.4).
       ((value.content.size < 128 ∧ value.encoded.data.toList =
           value.tag :: UInt8.ofNat value.content.size :: value.content.data.toList) ∨
-        -- A longer content has an octet `129 + k`, then its length on `k + 1` big-endian octets.
-        --
-        -- Its length lies in `[256 ^ k, 256 ^ (k + 1))`, so the first of those octets is not zero.
-        --
-        -- `k` is below 126, because the initial octet 255 is reserved.
-        ∃ k, 256 ^ k ≤ value.content.size ∧ value.content.size < 256 ^ (k + 1) ∧ k < 126 ∧
-          128 ≤ value.content.size ∧ value.encoded.data.toList =
+        -- Or the length lies in `[256 ^ k, 256 ^ (k + 1))`, so its first length octet is not zero.
+        ∃ k, 256 ^ k ≤ value.content.size ∧ value.content.size < 256 ^ (k + 1) ∧
+          -- `k` is less than 126, because the initial octet 255 is reserved.
+          k < 126 ∧
+          -- The length is at least 128, so the short form does not fit it (X.690 §10.1).
+          128 ≤ value.content.size ∧
+          -- The encoding is the tag and an initial octet `129 + k`, of the definite long form.
+          value.encoded.data.toList =
             value.tag :: UInt8.ofNat (129 + k) ::
+              -- Then come the length on `k + 1` big-endian octets, and the content.
               ((ByteOrder.toBE (k + 1) value.content.size).toList
                 ++ value.content.data.toList)) := by
   constructor
@@ -418,7 +437,7 @@ theorem read_ok_iff {input rest : ByteArray} {value : Value} :
       simp only [Except.ok.injEq, Prod.mk.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
       simp only [List.length_cons] at hsz
-      simp only [toList_extract, hL, hsize, hsz]
+      simp only [extract_toList_eq_take_drop, hL, hsize, hsz]
       have hm : min (2 + first.toNat) (more.length + 1 + 1) - 2 = first.toNat := by omega
       have e : 2 + first.toNat = first.toNat + 1 + 1 := by omega
       rw [hm, e]
@@ -452,7 +471,7 @@ theorem read_ok_iff {input rest : ByteArray} {value : Value} :
       simp only [Except.ok.injEq, Prod.mk.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
       simp only [List.length_cons] at hsz
-      simp only [toList_extract, hL, hsize, hsz]
+      simp only [extract_toList_eq_take_drop, hL, hsize, hsz]
       -- The length octets: `c` bytes, the first nonzero, worth `n`.
       have hlen : (head :: tail).length = first.toNat - 128 := by
         rw [← htake, List.length_take]; omega
@@ -497,7 +516,7 @@ theorem read_ok_iff {input rest : ByteArray} {value : Value} :
     generalize hR : rest.data.toList = R at *
     have hext : ∀ x y,
         (input.extract x y).data.toList = (input.data.toList.drop x).take (y - x) :=
-      fun x y => toList_extract input x y
+      fun x y => extract_toList_eq_take_drop input x y
     -- Run the reader on the encoding, in the short form and then in the long form.
     rcases hcases with ⟨hs, he⟩ | ⟨k, hlo, hhi, hk, h128, he⟩
     · rw [he] at hin
@@ -669,15 +688,19 @@ private theorem emod_cases {i M : Int} (lo : -M ≤ 2 * i) (hi : 2 * i < M) :
   · refine .inr ⟨by omega, ?_⟩
     rw [Int.emod_eq_add_self_emod, Int.emod_eq_of_lt (by omega) (by omega)]
 
-/-- Bytes with no redundant sign octet read as `i` exactly when they hold `i` on the fewest octets.
--/
+/-- Bytes with no redundant sign octet read as `i` exactly when they hold `i` on fewest octets. -/
 private theorem twos_complement_iff (first : UInt8) (rest : List UInt8) (i : Int) :
+    -- The second octet, if any, does not make a first octet 0 or 255 redundant.
     ((∀ next tail, rest = next :: tail →
         ¬ ((first = 0 ∧ next.toNat < 128) ∨ (first = 255 ∧ 128 ≤ next.toNat))) ∧
+      -- The octets read as `i` in two's complement: a first octet of 128 or more is negative.
       i = if first.toNat < 128 then (ByteOrder.ofBE (first :: rest) : Int)
         else ByteOrder.ofBE (first :: rest) - 256 ^ (rest.length + 1)) ↔
+    -- That holds exactly when `i` lies in `[-(128 * 256 ^ k), 128 * 256 ^ k)` for some `k`.
     ∃ k : Nat, -(128 * 256 ^ k : Int) ≤ i ∧ i < 128 * 256 ^ k ∧
+      -- No smaller `j` has `i` in its range, so `k + 1` is the fewest octets.
       (∀ j < k, i < -(128 * 256 ^ j : Int) ∨ 128 * 256 ^ j ≤ i) ∧
+      -- The octets are `i` modulo `256 ^ (k + 1)` on `k + 1` big-endian octets.
       first :: rest = (ByteOrder.toBE (k + 1) (i % 256 ^ (k + 1)).toNat).toList := by
   have hN := ByteOrder.ofBE_cons first rest
   have hR := ByteOrder.ofBE_lt rest
@@ -773,18 +796,17 @@ private theorem twos_complement_iff (first : UInt8) (rest : List UInt8) (i : Int
       · have := mulQ 128 first.toNat (by omega)
         rcases hcase with ⟨h0, h⟩ | ⟨h0, h⟩ <;> rw [h] at hval <;> omega
 
-/-- An INTEGER reads as `i` exactly when its tag is 2 and its content is `i` on the fewest octets.
-
-The octets are two's complement (X.690 §8.3.3). -/
+/-- An INTEGER reads as `i` exactly when its tag is 2 and it holds `i` on the fewest octets. -/
 theorem integer_ok_iff {value : Value} {i : Int} :
-    integer value = .ok i ↔ value.tag = 2 ∧ ∃ k : Nat,
+    -- The INTEGER reads as `i` exactly when the facts below hold.
+    integer value = .ok i ↔
+      -- The tag is 2, and some `k` gives the facts that follow.
+      value.tag = 2 ∧ ∃ k : Nat,
       -- `i` lies in `[-(128 * 256 ^ k), 128 * 256 ^ k)`, the range of `k + 1` octets.
       -(128 * 256 ^ k : Int) ≤ i ∧ i < 128 * 256 ^ k ∧
-      -- No shorter content holds `i`.
-      --
-      -- So a first octet 0 or 255 is never redundant (X.690 §8.3.2).
+      -- No shorter content holds `i`, so a first octet 0 or 255 is never redundant (X.690 §8.3.2).
       (∀ j < k, i < -(128 * 256 ^ j : Int) ∨ 128 * 256 ^ j ≤ i) ∧
-      -- The content is `i` modulo `256 ^ (k + 1)` on `k + 1` big-endian octets.
+      -- The content is `i` in two's complement on `k + 1` big-endian octets (X.690 §8.3.3).
       value.content.data.toList = (ByteOrder.toBE (k + 1) (i % 256 ^ (k + 1)).toNat).toList := by
   unfold integer
   generalize hc : value.content.data.toList = c
@@ -857,7 +879,6 @@ theorem natural_ok_iff {value : Value} {n : Nat} :
   simp only [natCast_pow_256]
   refine and_congr_right fun _ => exists_congr fun k => ?_
   -- A nonnegative value below `256 ^ (k + 1)` is its own residue.
-  have hpow : 0 < 256 ^ k := Nat.pow_pos (by decide)
   constructor
   · rintro ⟨-, hi, hmin, hc⟩
     refine ⟨by omega, fun j hj => ?_, ?_⟩
@@ -1234,17 +1255,26 @@ private theorem foldlM_oidStep (c : List UInt8) :
           Except.pure, bind, Except.bind, decide_false, ih.2, false_or, true_and,
           ne_eq, not_false_eq_true]
 
-/-- An OBJECT IDENTIFIER reads as `bytes` exactly when its tag is 6 and `bytes` is its content.
-
-The first subidentifier combines two arcs, and any value of it names a valid pair (§8.19.4). -/
+/-- An OBJECT IDENTIFIER reads as `bytes` exactly when its tag is 6 and `bytes` is its content. -/
 theorem oid_ok_iff {value : Value} {bytes : ByteArray} :
-    oid value = .ok bytes ↔ value.tag = 6 ∧ bytes = value.content ∧
+    -- The OBJECT IDENTIFIER reads as `bytes` exactly when the facts below hold.
+    oid value = .ok bytes ↔
+      -- The tag is 6.
+      value.tag = 6 ∧
+      -- The result is the content.
+      bytes = value.content ∧
       -- The content must be one or more subidentifiers (X.690 §8.19.2).
       ∃ parts : List (List UInt8), parts ≠ [] ∧ value.content.data.toList = parts.flatten ∧
-        -- The first octet of a subidentifier is not 80, so that it takes the fewest octets.
-        ∀ p ∈ parts, p.head? ≠ some 0x80 ∧ ∃ init last, p = init ++ [last] ∧
-          -- Bit 8 is set on each octet of a subidentifier but the last, and clear on the last.
-          (∀ b ∈ init, 0x80 ≤ b.toNat) ∧ last.toNat < 0x80 := by
+        -- Each one has this form, and any first one names a valid pair of arcs (X.690 §8.19.4).
+        ∀ p ∈ parts,
+          -- The first octet of a subidentifier is not 0x80, so that it takes the fewest octets.
+          p.head? ≠ some 0x80 ∧
+          -- The subidentifier is some octets `init`, then a last octet `last`.
+          ∃ init last, p = init ++ [last] ∧
+          -- Bit 8 is set on each octet of `init`.
+          (∀ b ∈ init, 0x80 ≤ b.toNat) ∧
+          -- Bit 8 is clear on `last`.
+          last.toNat < 0x80 := by
   rw [oid_eq]
   change _ ↔ _ ∧ _ ∧ ∃ parts : List (List UInt8), parts ≠ [] ∧
     value.content.data.toList = parts.flatten ∧ ∀ p ∈ parts, Sub p
@@ -1297,13 +1327,14 @@ theorem oid_ok_iff {value : Value} {bytes : ByteArray} :
 /-! ## The certificate subset -/
 
 /-- A value of a tag other than 48 and 49 is validated by the primitive check. -/
-private theorem validate_eq_primitive {value : Value} (h : value.tag ≠ 48 ∧ value.tag ≠ 49) :
-    validate value = primitive value := by
+private theorem validate_eq_validatePrimitive {value : Value}
+    (h : value.tag ≠ 48 ∧ value.tag ≠ 49) :
+    validate value = validatePrimitive value := by
   rw [validate, ite_eq_right (fun h' => h'.elim h.1 h.2)]
 
 /-- A value of tag 1 passes the primitive check exactly when its content is 00 or FF. -/
-private theorem primitive_boolean_ok_iff {value : Value} (tag : value.tag = 1) :
-    primitive value = .ok () ↔
+private theorem validatePrimitive_boolean_ok_iff {value : Value} (tag : value.tag = 1) :
+    validatePrimitive value = .ok () ↔
       value.content.data.toList = [0x00] ∨ value.content.data.toList = [0xFF] := by
   have hb : (∃ b, boolean value = .ok b) ↔
       value.content.data.toList = [0x00] ∨ value.content.data.toList = [0xFF] := by
@@ -1314,69 +1345,69 @@ private theorem primitive_boolean_ok_iff {value : Value} (tag : value.tag = 1) :
     · rintro (h | h)
       · exact ⟨false, by simp [h]⟩
       · exact ⟨true, by simp [h]⟩
-  rw [← hb, primitive, tag]
+  rw [← hb, validatePrimitive, tag]
   cases boolean value <;> simp [bind, Except.bind, pure, Except.pure]
 
 /-- A value of tag 3 passes the primitive check exactly when its contents do. -/
-private theorem primitive_bitString {value : Value} (tag : value.tag = 3) :
-    primitive value = validBits value.content := by
-  rw [primitive, tag]
+private theorem validatePrimitive_bitString {value : Value} (tag : value.tag = 3) :
+    validatePrimitive value = validBits value.content := by
+  rw [validatePrimitive, tag]
   rfl
 
 /-- A value of tag 30 passes the primitive check exactly when it writes scalar values.
 
 Each takes two octets. -/
-private theorem primitive_bmpString_ok_iff {value : Value} (tag : value.tag = 30) :
-    primitive value = .ok () ↔ ∃ chars : List Nat,
+private theorem validatePrimitive_bmpString_ok_iff {value : Value} (tag : value.tag = 30) :
+    validatePrimitive value = .ok () ↔ ∃ chars : List Nat,
       (∀ c ∈ chars, c < 256 ^ 2 ∧ c ≤ 0x10FFFF ∧ (c < 0xD800 ∨ 0xDFFF < c)) ∧
       value.content.data.toList = chars.flatMap (fun x => (ByteOrder.toBE 2 x).toList) := by
-  rw [← fixedString_eq_true_iff (by decide), primitive, tag]
+  rw [← fixedString_eq_true_iff (by decide), validatePrimitive, tag]
   split <;> simp_all [pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
 
 /-- A value of tag 28 passes the primitive check exactly when it writes scalar values.
 
 Each takes four octets. -/
-private theorem primitive_universalString_ok_iff {value : Value} (tag : value.tag = 28) :
-    primitive value = .ok () ↔ ∃ chars : List Nat,
+private theorem validatePrimitive_universalString_ok_iff {value : Value} (tag : value.tag = 28) :
+    validatePrimitive value = .ok () ↔ ∃ chars : List Nat,
       (∀ c ∈ chars, c < 256 ^ 4 ∧ c ≤ 0x10FFFF ∧ (c < 0xD800 ∨ 0xDFFF < c)) ∧
       value.content.data.toList = chars.flatMap (fun x => (ByteOrder.toBE 4 x).toList) := by
-  rw [← fixedString_eq_true_iff (by decide), primitive, tag]
+  rw [← fixedString_eq_true_iff (by decide), validatePrimitive, tag]
   split <;> simp_all [pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
 
 /-- A value of tag 1 passes validation exactly when its content is the octet 00 or the octet FF. -/
 theorem validate_boolean_ok_iff {value : Value} (tag : value.tag = 1) :
     validate value = .ok () ↔
       value.content.data.toList = [0x00] ∨ value.content.data.toList = [0xFF] := by
-  rw [validate_eq_primitive (by simp [tag])]
-  exact primitive_boolean_ok_iff tag
+  rw [validate_eq_validatePrimitive (by simp [tag])]
+  exact validatePrimitive_boolean_ok_iff tag
 
 /-- A value of tag 3 passes validation exactly when its contents are those of a BIT STRING. -/
 theorem validate_bitString {value : Value} (tag : value.tag = 3) :
     validate value = validBits value.content := by
-  rw [validate_eq_primitive (by simp [tag])]
-  exact primitive_bitString tag
+  rw [validate_eq_validatePrimitive (by simp [tag])]
+  exact validatePrimitive_bitString tag
 
 /-- A BMPString passes validation exactly when it writes Unicode scalar values, two octets each. -/
 theorem validate_bmpString_ok_iff {value : Value} (tag : value.tag = 30) :
     validate value = .ok () ↔ ∃ chars : List Nat,
       (∀ c ∈ chars, c < 256 ^ 2 ∧ c ≤ 0x10FFFF ∧ (c < 0xD800 ∨ 0xDFFF < c)) ∧
       value.content.data.toList = chars.flatMap (fun x => (ByteOrder.toBE 2 x).toList) := by
-  rw [validate_eq_primitive (by simp [tag])]
-  exact primitive_bmpString_ok_iff tag
+  rw [validate_eq_validatePrimitive (by simp [tag])]
+  exact validatePrimitive_bmpString_ok_iff tag
 
 /-- A UniversalString passes validation exactly when it writes scalar values, four octets each. -/
 theorem validate_universalString_ok_iff {value : Value} (tag : value.tag = 28) :
     validate value = .ok () ↔ ∃ chars : List Nat,
       (∀ c ∈ chars, c < 256 ^ 4 ∧ c ≤ 0x10FFFF ∧ (c < 0xD800 ∨ 0xDFFF < c)) ∧
       value.content.data.toList = chars.flatMap (fun x => (ByteOrder.toBE 4 x).toList) := by
-  rw [validate_eq_primitive (by simp [tag])]
-  exact primitive_universalString_ok_iff tag
+  rw [validate_eq_validatePrimitive (by simp [tag])]
+  exact validatePrimitive_universalString_ok_iff tag
 
 /-- A value of tag 6 passes the primitive check exactly when it is subidentifiers.
 
 Each has bit 8 set on all its octets but the last, and a first octet other than 80. -/
-private theorem primitive_oid_ok_iff {value : Value} (tag : value.tag = 6) :
-    primitive value = .ok () ↔
+private theorem validatePrimitive_oid_ok_iff {value : Value} (tag : value.tag = 6) :
+    validatePrimitive value = .ok () ↔
       ∃ parts : List (List UInt8), parts ≠ [] ∧ value.content.data.toList = parts.flatten ∧
         ∀ p ∈ parts, p.head? ≠ some 0x80 ∧ ∃ init last, p = init ++ [last] ∧
           (∀ b ∈ init, 0x80 ≤ b.toNat) ∧ last.toNat < 0x80 := by
@@ -1385,26 +1416,26 @@ private theorem primitive_oid_ok_iff {value : Value} (tag : value.tag = 6) :
         ∃ init last, p = init ++ [last] ∧ (∀ b ∈ init, 0x80 ≤ b.toNat) ∧
           last.toNat < 0x80 := by
     simp only [oid_ok_iff, tag, true_and, exists_eq_left]
-  rw [← ho, primitive, tag]
+  rw [← ho, validatePrimitive, tag]
   cases oid value <;> simp [bind, Except.bind, pure, Except.pure]
 
 /-- A value of tag 5 passes the primitive check exactly when its content is empty.
 
 That is the NULL of X.690 §8.8.2. -/
-private theorem primitive_null_ok_iff {value : Value} (tag : value.tag = 5) :
-    primitive value = .ok () ↔ value.content.data.toList = [] := by
+private theorem validatePrimitive_null_ok_iff {value : Value} (tag : value.tag = 5) :
+    validatePrimitive value = .ok () ↔ value.content.data.toList = [] := by
   have hsize : value.content.size = value.content.data.toList.length := by
     rw [Array.length_toList]
     rfl
-  rw [primitive, tag]
+  rw [validatePrimitive, tag]
   simp only [ByteArray.isEmpty, hsize, beq_iff_eq, List.length_eq_zero_iff]
   split <;> simp_all [pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
 
 /-- A value of tag 12 passes the primitive check exactly when it is UTF-8 characters.
 
 That is the UTF8String of X.690 §8.23.10. -/
-private theorem primitive_utf8String_ok_iff {value : Value} (tag : value.tag = 12) :
-    primitive value = .ok () ↔
+private theorem validatePrimitive_utf8String_ok_iff {value : Value} (tag : value.tag = 12) :
+    validatePrimitive value = .ok () ↔
       ∃ chars : List Char, value.content = chars.utf8Encode := by
   have hv : (String.fromUTF8? value.content).isSome = true ↔
       ∃ chars : List Char, value.content = chars.utf8Encode := by
@@ -1415,7 +1446,7 @@ private theorem primitive_utf8String_ok_iff {value : Value} (tag : value.tag = 1
     · simp only [String.fromUTF8?, h, dite_false, Option.isSome_none, Bool.false_eq_true,
         false_iff, not_exists]
       exact fun chars hc => h ⟨chars, hc⟩
-  rw [← hv, primitive, tag]
+  rw [← hv, validatePrimitive, tag]
   split <;> simp_all [pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
 
 /-- The marks of PrintableString besides the letters and digits (X.680 §41.4). -/
@@ -1440,14 +1471,14 @@ private theorem printable_iff (b : UInt8) :
 /-- A value of tag 19 passes the primitive check exactly when it is PrintableString.
 
 Each octet is then a Latin letter, a digit, a space or one of `'()+,-./:=?` (X.680 §41.4). -/
-private theorem primitive_printableString_ok_iff {value : Value}
+private theorem validatePrimitive_printableString_ok_iff {value : Value}
     (tag : value.tag = 19) :
-    primitive value = .ok () ↔ ∀ b ∈ value.content.data.toList,
+    validatePrimitive value = .ok () ↔ ∀ b ∈ value.content.data.toList,
       (Char.ofNat b.toNat).isAlphanum ∨
         Char.ofNat b.toNat ∈ [' ', '\'', '(', ')', '+', ',', '-', '.', '/', ':', '=', '?'] := by
   simp only [show [' ', '\'', '(', ')', '+', ',', '-', '.', '/', ':', '=', '?'] = printableMarks
     from rfl, ← printable_iff]
-  rw [← List.all_eq_true, primitive, tag]
+  rw [← List.all_eq_true, validatePrimitive, tag]
   split <;> simp_all [pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
 
 /-- A value of tag 2 passes the primitive check exactly when it is a DER INTEGER.
@@ -1455,12 +1486,12 @@ private theorem primitive_printableString_ok_iff {value : Value}
 Its content has one octet or more (X.690 §8.3.1).
 
 With two octets or more, its first nine bits are neither all zero nor all one (X.690 §8.3.2). -/
-private theorem primitive_integer_ok_iff {value : Value} (tag : value.tag = 2) :
-    primitive value = .ok () ↔ value.content.data.toList ≠ [] ∧
+private theorem validatePrimitive_integer_ok_iff {value : Value} (tag : value.tag = 2) :
+    validatePrimitive value = .ok () ↔ value.content.data.toList ≠ [] ∧
       ∀ first next rest, value.content.data.toList = first :: next :: rest →
         ¬(first = 0x00 ∧ next.toNat < 0x80) ∧ ¬(first = 0xFF ∧ 0x80 ≤ next.toNat) := by
-  have step : primitive value = (do let _ ← integer value; pure ()) := by
-    rw [primitive, tag]
+  have step : validatePrimitive value = (do let _ ← integer value; pure ()) := by
+    rw [validatePrimitive, tag]
     rfl
   rw [step, integer]
   simp only [tag, bne_self_eq_false, Bool.false_eq_true, ite_false]
@@ -1483,20 +1514,20 @@ private theorem primitive_integer_ok_iff {value : Value} (tag : value.tag = 2) :
       exact ⟨fun h => hr (.inl h), fun h => hr (.inr h)⟩
 
 /-- A value of tag 4 passes the primitive check whatever its content. -/
-private theorem primitive_octetString {value : Value} (tag : value.tag = 4) :
-    primitive value = .ok () := by
-  rw [primitive, tag]
+private theorem validatePrimitive_octetString {value : Value} (tag : value.tag = 4) :
+    validatePrimitive value = .ok () := by
+  rw [validatePrimitive, tag]
   rfl
 
 /-- A value of tag 22 passes the primitive check exactly when each octet is below 128.
 
 Those are the 128 characters of IA5, one octet each. -/
-private theorem primitive_ia5String_ok_iff {value : Value} (tag : value.tag = 22) :
-    primitive value = .ok () ↔ ∀ b ∈ value.content.data.toList, b.toNat < 0x80 := by
+private theorem validatePrimitive_ia5String_ok_iff {value : Value} (tag : value.tag = 22) :
+    validatePrimitive value = .ok () ↔ ∀ b ∈ value.content.data.toList, b.toNat < 0x80 := by
   have hall : (value.content.data.toList.all fun b => decide (b.toNat < 128)) = true ↔
       ∀ b ∈ value.content.data.toList, b.toNat < 0x80 := by
     simp only [List.all_eq_true, decide_eq_true_eq]
-  rw [← hall, primitive, tag]
+  rw [← hall, validatePrimitive, tag]
   split <;> simp_all [pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
 
 /-- A value of any tag outside the certificate subset fails the primitive check by its tag.
@@ -1506,11 +1537,12 @@ The subset is BOOLEAN, INTEGER, BIT STRING, OCTET STRING, NULL and OBJECT IDENTI
 It also holds the UTF8String, PrintableString, IA5String, UniversalString and BMPString.
 
 The constructed SEQUENCE and SET have identifier octets 48 and 49. -/
-private theorem primitive_eq_error_tag {value : Value}
+private theorem validatePrimitive_eq_error_tag {value : Value}
     (tag : value.tag.toNat ∉ [1, 2, 3, 4, 5, 6, 12, 19, 22, 28, 30, 48, 49]) :
-    primitive value = .error (.tag none value.tag) := by
-  rw [primitive]
-  split <;> simp_all <;> rfl
+    validatePrimitive value = .error (.tag none value.tag) := by
+  rw [validatePrimitive]
+  split <;> simp_all
+  rfl
 
 /-- A value of tag 6 passes validation exactly when its content is one or more subidentifiers.
 
@@ -1520,20 +1552,20 @@ theorem validate_oid_ok_iff {value : Value} (tag : value.tag = 6) :
       ∃ parts : List (List UInt8), parts ≠ [] ∧ value.content.data.toList = parts.flatten ∧
         ∀ p ∈ parts, p.head? ≠ some 0x80 ∧ ∃ init last, p = init ++ [last] ∧
           (∀ b ∈ init, 0x80 ≤ b.toNat) ∧ last.toNat < 0x80 := by
-  rw [validate_eq_primitive (by simp [tag])]
-  exact primitive_oid_ok_iff tag
+  rw [validate_eq_validatePrimitive (by simp [tag])]
+  exact validatePrimitive_oid_ok_iff tag
 
 /-- A NULL passes validation exactly when its content is empty (X.690 §8.8.2). -/
 theorem validate_null_ok_iff {value : Value} (tag : value.tag = 5) :
     validate value = .ok () ↔ value.content.data.toList = [] := by
-  rw [validate_eq_primitive (by simp [tag])]
-  exact primitive_null_ok_iff tag
+  rw [validate_eq_validatePrimitive (by simp [tag])]
+  exact validatePrimitive_null_ok_iff tag
 
 /-- A UTF8String passes validation exactly when it is the UTF-8 encoding of some characters. -/
 theorem validate_utf8String_ok_iff {value : Value} (tag : value.tag = 12) :
     validate value = .ok () ↔ ∃ chars : List Char, value.content = chars.utf8Encode := by
-  rw [validate_eq_primitive (by simp [tag])]
-  exact primitive_utf8String_ok_iff tag
+  rw [validate_eq_validatePrimitive (by simp [tag])]
+  exact validatePrimitive_utf8String_ok_iff tag
 
 /-- A PrintableString passes validation exactly when each octet is one of its characters.
 
@@ -1542,8 +1574,8 @@ theorem validate_printableString_ok_iff {value : Value} (tag : value.tag = 19) :
     validate value = .ok () ↔ ∀ b ∈ value.content.data.toList,
       (Char.ofNat b.toNat).isAlphanum ∨
         Char.ofNat b.toNat ∈ [' ', '\'', '(', ')', '+', ',', '-', '.', '/', ':', '=', '?'] := by
-  rw [validate_eq_primitive (by simp [tag])]
-  exact primitive_printableString_ok_iff tag
+  rw [validate_eq_validatePrimitive (by simp [tag])]
+  exact validatePrimitive_printableString_ok_iff tag
 
 /-- An INTEGER passes validation exactly when its content is the fewest octets of its value.
 
@@ -1554,21 +1586,21 @@ theorem validate_integer_ok_iff {value : Value} (tag : value.tag = 2) :
     validate value = .ok () ↔ value.content.data.toList ≠ [] ∧
       ∀ first next rest, value.content.data.toList = first :: next :: rest →
         ¬(first = 0x00 ∧ next.toNat < 0x80) ∧ ¬(first = 0xFF ∧ 0x80 ≤ next.toNat) := by
-  rw [validate_eq_primitive (by simp [tag])]
-  exact primitive_integer_ok_iff tag
+  rw [validate_eq_validatePrimitive (by simp [tag])]
+  exact validatePrimitive_integer_ok_iff tag
 
 /-- An OCTET STRING passes validation whatever its content (X.690 §8.7.2). -/
 theorem validate_octetString {value : Value} (tag : value.tag = 4) : validate value = .ok () := by
-  rw [validate_eq_primitive (by simp [tag])]
-  exact primitive_octetString tag
+  rw [validate_eq_validatePrimitive (by simp [tag])]
+  exact validatePrimitive_octetString tag
 
 /-- An IA5String passes validation exactly when each octet is below 128.
 
 Those are the 128 characters of IA5, one octet each (X.680 §41.1, Table 8). -/
 theorem validate_ia5String_ok_iff {value : Value} (tag : value.tag = 22) :
     validate value = .ok () ↔ ∀ b ∈ value.content.data.toList, b.toNat < 0x80 := by
-  rw [validate_eq_primitive (by simp [tag])]
-  exact primitive_ia5String_ok_iff tag
+  rw [validate_eq_validatePrimitive (by simp [tag])]
+  exact validatePrimitive_ia5String_ok_iff tag
 
 /-- A value of a tag outside the certificate subset fails validation with a tag error.
 
@@ -1576,15 +1608,10 @@ The error names that tag, and no expected one. -/
 theorem validate_eq_error_tag {value : Value}
     (tag : value.tag.toNat ∉ [1, 2, 3, 4, 5, 6, 12, 19, 22, 28, 30, 48, 49]) :
     validate value = .error (.tag none value.tag) := by
-  rw [validate_eq_primitive ⟨fun h => tag (by simp [h]), fun h => tag (by simp [h])⟩]
-  exact primitive_eq_error_tag tag
+  rw [validate_eq_validatePrimitive ⟨fun h => tag (by simp [h]), fun h => tag (by simp [h])⟩]
+  exact validatePrimitive_eq_error_tag tag
 
 /-! ## SEQUENCE and SET OF -/
-
-/-- The size of a byte array is the length of its octet list. -/
-theorem size_eq_length (b : ByteArray) : b.size = b.data.toList.length := by
-  rw [Array.length_toList]
-  rfl
 
 /-- A value that the reader returns has an encoding longer than its content, by its header. -/
 theorem size_lt_of_read_ok {input rest : ByteArray} {v : Value}
@@ -1594,13 +1621,6 @@ theorem size_lt_of_read_ok {input rest : ByteArray} {v : Value}
   refine ⟨?_, by rw [size_eq_length, size_eq_length, size_eq_length, hin, List.length_append]⟩
   rw [size_eq_length, size_eq_length]
   rcases hv with ⟨-, hv⟩ | ⟨k, -, -, -, -, hv⟩ <;> rw [hv] <;> simp <;> omega
-
-/-- An empty byte array has no octets. -/
-theorem data_toList_eq_nil_of_isEmpty {b : ByteArray} (h : b.isEmpty = true) :
-    b.data.toList = [] := by
-  have : b.size = 0 := by simpa [ByteArray.isEmpty] using h
-  rw [size_eq_length] at this
-  exact List.eq_nil_of_length_eq_zero this
 
 /-- An input whose first value has under 128 content octets starts with that value.
 
@@ -1694,30 +1714,14 @@ theorem children_sizes {input : ByteArray} {vs : List Value} (h : children input
     simp only [Header.value, ByteArray.size_extract]
     omega
 
-/-- The octets of a nonempty range start with its first octet. -/
-private theorem extract_toList_succ {input : ByteArray} {i j : Nat} (h : i < j)
-    (hj : j ≤ input.size) :
-    (input.extract i j).data.toList =
-      input[i]?.getD 0 :: (input.extract (i + 1) j).data.toList := by
-  have hi : i < input.data.toList.length := by
-    rw [Array.length_toList]
-    exact Nat.lt_of_lt_of_le h hj
-  simp only [ByteArray.data_extract, Array.toList_extract, List.extract_eq_take_drop]
-  rw [List.drop_eq_getElem_cons hi, show j - i = (j - (i + 1)) + 1 by omega, List.take_succ_cons]
-  congr 1
-  rw [getElem?_pos input i (Nat.lt_of_lt_of_le h hj)]
-  simp [ByteArray.getElem_eq_getElem_data]
-
-/-- An empty range has no octets. -/
-private theorem extract_toList_nil {input : ByteArray} {i j : Nat} (h : j ≤ i) :
-    (input.extract i j).data.toList = [] := by
-  simp [ByteArray.data_extract, Array.toList_extract, List.extract_eq_take_drop,
-    show j - i = 0 by omega]
-
 /-- The comparison loop decides the order of the two ranges, octet by octet. -/
 private theorem encodingLe_go {input : ByteArray} {l : Nat} (hl : l ≤ input.size) :
     ∀ n i k, i + n ≤ input.size → encodingLe.go input l n i k =
       decide ((input.extract i (i + n)).data.toList ≤ (input.extract k l).data.toList) := by
+  -- The loop reads a byte with a default of zero, which a position in range never uses.
+  have head : ∀ m, m < input.size → input[m]! = input[m]?.getD 0 := fun m hm => by
+    rw [getElem!_pos input m hm, getElem?_pos input m hm]
+    rfl
   intro n
   induction n with
   | zero =>
@@ -1726,11 +1730,12 @@ private theorem encodingLe_go {input : ByteArray} {l : Nat} (hl : l ≤ input.si
   | succ n ih =>
     intro i k hi
     simp only [encodingLe.go]
-    rw [extract_toList_succ (by omega) hi]
+    rw [extract_toList_cons input i _ (by omega) hi, head i (by omega)]
     by_cases hk : l ≤ k
-    · rw [ite_eq_left hk, extract_toList_nil hk]
+    · rw [ite_eq_left hk, extract_toList_of_le input _ _ hk]
       simp
-    · rw [ite_eq_right hk, extract_toList_succ (by omega) hl, show i + (n + 1) = i + 1 + n by omega]
+    · rw [ite_eq_right hk, extract_toList_cons input k l (by omega) hl, head k (by omega),
+        show i + (n + 1) = i + 1 + n by omega]
       by_cases h1 : input[i]?.getD 0 < input[k]?.getD 0
       · simp [h1, List.cons_le_cons_iff]
       · by_cases h2 : input[k]?.getD 0 < input[i]?.getD 0
@@ -1749,38 +1754,31 @@ private theorem encodingLe_eq {input : ByteArray} {i j k l : Nat} (hj : j ≤ in
   unfold encodingLe
   by_cases hij : i ≤ j
   · rw [encodingLe_go hl (j - i) i k (by omega), show i + (j - i) = j by omega]
-  · rw [show j - i = 0 by omega, extract_toList_nil (by omega : j ≤ i)]
+  · rw [show j - i = 0 by omega, extract_toList_of_le input i j (by omega)]
     simp [encodingLe.go, List.nil_le]
 
 /-- The order check of siblings holds exactly when all their encodings come in order. -/
-private theorem ascending_iff {input : ByteArray} : ∀ hs : List Header,
-    (∀ h ∈ hs, h.stop ≤ input.size) → (ascending input hs = true ↔
-      (hs.map fun h => (input.extract h.offset h.stop).data.toList).Pairwise (· ≤ ·))
-  | [], _ => by simp [ascending]
-  | [a], _ => by simp [ascending]
-  | a :: b :: rest, hb => by
-    have ih := ascending_iff (b :: rest) (fun h hh => hb h (List.mem_cons_of_mem a hh))
-    have e : ascending input (a :: b :: rest) =
-        (encodingLe input a.offset a.stop b.offset b.stop && ascending input (b :: rest)) := rfl
-    rw [e]
-    simp only [Bool.and_eq_true, ih,
-      encodingLe_eq (hb a (by simp)) (hb b (by simp)), decide_eq_true_eq, List.map_cons,
-      List.pairwise_cons, List.mem_cons, forall_eq_or_imp]
-    constructor
-    · rintro ⟨hab, ⟨hb', hp⟩⟩
-      exact ⟨⟨hab, fun z hz => List.le_trans hab (hb' z hz)⟩, hb', hp⟩
-    · rintro ⟨⟨hab, -⟩, hb', hp⟩
-      exact ⟨hab, hb', hp⟩
+private theorem isChain_encodingLe_iff_pairwise_of_le_size {input : ByteArray} {hs : List Header}
+    -- Each sibling ends within the input.
+    (within : ∀ h ∈ hs, h.contentEnd ≤ input.size) :
+    isChain (Header.encodingLe input) hs = true ↔
+      (hs.map fun h => (input.extract h.encodingStart h.contentEnd).data.toList).Pairwise
+        (· ≤ ·) := by
+  -- Within the input, the order of two encodings is the order of their octet lists.
+  rw [← isChain_decide_iff_pairwise (R := (· ≤ ·)) fun _ _ _ => List.le_trans, isChain_map,
+    isChain_congr (r := Header.encodingLe input) fun a ha b hb =>
+      encodingLe_eq (within a ha) (within b hb)]
 
 /-- The siblings read from an input come in order exactly when their encodings do. -/
-theorem ascending_eq_true_iff {input : ByteArray} {found : List Header}
+theorem isChain_encodingLe_iff_pairwise {input : ByteArray} {found : List Header}
+    -- The siblings are read from the whole input.
     (read : headers input 0 input.size = .ok found) :
-    ascending input found = true ↔
+    isChain (Header.encodingLe input) found = true ↔
       ((found.map (·.value input)).map (·.encoded.data.toList)).Pairwise (· ≤ ·) := by
   simp only [headers, Nat.sub_zero] at read
   obtain ⟨w, -⟩ := headers_go_within _ _ _ read
   rw [List.map_map]
-  exact ascending_iff found (fun g hg => (w g hg).2.2.2)
+  exact isChain_encodingLe_iff_pairwise_of_le_size (fun g hg => (w g hg).2.2.2)
 
 /-- Components that read have read their headers. -/
 private theorem headers_of_components {input : ByteArray} {tag : UInt8} {start stop : Nat}
@@ -1813,15 +1811,16 @@ private theorem components_shift {input : ByteArray} {tag : UInt8} {start stop :
   | error e => rfl
   | ok found =>
     have w := (headers_go_within _ _ _ hr).1
-    have hasc : ascending input (found.map (shift start)) =
-        ascending (input.extract start stop) found := by
+    have hasc : isChain (Header.encodingLe input) (found.map (shift start)) =
+        isChain (Header.encodingLe (input.extract start stop)) found := by
       apply Bool.eq_iff_iff.mpr
-      rw [ascending_iff _ (fun g hg => by
+      rw [isChain_encodingLe_iff_pairwise_of_le_size (fun g hg => by
           obtain ⟨g', hg', rfl⟩ := List.mem_map.mp hg
           have := (w g' hg').2.2.2
           simp only [shift]
           omega),
-        ascending_iff _ (fun g hg => by have := (w g hg).2.2.2; omega), List.map_map]
+        isChain_encodingLe_iff_pairwise_of_le_size (fun g hg => by have := (w g hg).2.2.2; omega),
+        List.map_map]
       apply iff_of_eq
       congr 1
       apply List.map_congr_left
@@ -1852,24 +1851,29 @@ private theorem walk_ok_iff : ∀ (fuel : Nat) (input : ByteArray) (hs : List He
   · simp only [validate.walk, ite_eq_left ht]
     -- The value of the header is validated on its own contents.
     have hval : validate (h.value input) = (do
-        let found ← components (input.extract h.start h.stop) h.tag 0 (h.stop - h.start)
-        validate.walk (input.extract h.start h.stop) (h.stop - h.start + 1) found) := by
-      have hE : (input.extract h.start h.stop).size = h.stop - h.start := by
+        let found ← components (input.extract h.contentStart h.contentEnd) h.tag 0
+          (h.contentEnd - h.contentStart)
+        validate.walk (input.extract h.contentStart h.contentEnd)
+          (h.contentEnd - h.contentStart + 1) found) := by
+      have hE :
+          (input.extract h.contentStart h.contentEnd).size = h.contentEnd - h.contentStart := by
         simp [ByteArray.size_extract]
         omega
       rw [validate]
       simp [Header.value, ht, hE]
     rw [components_shift h3 h2, hval]
-    cases hc : components (input.extract h.start h.stop) h.tag 0 (h.stop - h.start) with
+    cases hc : components (input.extract h.contentStart h.contentEnd) h.tag 0
+        (h.contentEnd - h.contentStart) with
     | error e => simp [Functor.map, Except.map, bind, Except.bind]
     | ok found =>
       obtain ⟨w, sp⟩ := headers_go_within _ _ _ (headers_of_components hc)
-      have hE : (input.extract h.start h.stop).size = h.stop - h.start := by
+      have hE :
+          (input.extract h.contentStart h.contentEnd).size = h.contentEnd - h.contentStart := by
         simp [ByteArray.size_extract]
         omega
       simp only [Functor.map, Except.map, bind, Except.bind]
-      have hspan' : span (found.map (shift h.start) ++ rest) ≤ fuel := by
-        have : span (found.map (shift h.start)) = span found := by
+      have hspan' : span (found.map (shift h.contentStart) ++ rest) ≤ fuel := by
+        have : span (found.map (shift h.contentStart)) = span found := by
           simp only [span, List.map_map]
           congr 1
           apply List.map_congr_left
@@ -1886,7 +1890,7 @@ private theorem walk_ok_iff : ∀ (fuel : Nat) (input : ByteArray) (hs : List He
             exact ⟨by omega, by simp only [shift]; omega, by simp only [shift]; omega,
               by simp only [shift]; omega⟩
           · exact hrest g hg) hspan',
-        ih (h.stop - h.start + 1) (by omega) _ _ (by
+        ih (h.contentEnd - h.contentStart + 1) (by omega) _ _ (by
           intro g hg
           obtain ⟨-, a2, a3, a4⟩ := w g hg
           exact ⟨by omega, a2, a3, by omega⟩) (by omega)]
@@ -1894,17 +1898,17 @@ private theorem walk_ok_iff : ∀ (fuel : Nat) (input : ByteArray) (hs : List He
       constructor
       · intro hall
         refine ⟨fun g hg => ?_, fun g hg => hall g (.inr hg)⟩
-        rw [← value_shift (stop := h.stop) (by have := (w g hg).2.2.2; omega)]
+        rw [← value_shift (stop := h.contentEnd) (by have := (w g hg).2.2.2; omega)]
         exact hall _ (.inl ⟨g, hg, rfl⟩)
       · rintro ⟨hf, hr⟩ g (⟨g', hg', rfl⟩ | hg)
-        · rw [value_shift (stop := h.stop) (by have := (w g' hg').2.2.2; omega)]
+        · rw [value_shift (stop := h.contentEnd) (by have := (w g' hg').2.2.2; omega)]
           exact hf g' hg'
         · exact hr g hg
   · simp only [validate.walk, ite_eq_right ht]
-    have hval : validate (h.value input) = primitive (h.value input) :=
-      validate_eq_primitive (by simpa [Header.value, not_or] using ht)
+    have hval : validate (h.value input) = validatePrimitive (h.value input) :=
+      validate_eq_validatePrimitive (by simpa [Header.value, not_or] using ht)
     rw [hval]
-    cases hp : primitive (h.value input) with
+    cases hp : validatePrimitive (h.value input) with
     | error e => simp
     | ok u =>
       simp only [true_and]
@@ -1930,11 +1934,11 @@ private theorem validate_constructed_ok_iff {value : Value}
   | ok found =>
     obtain ⟨w, sp⟩ := headers_go_within _ _ _ hr
     have hwalk := walk_ok_iff (value.content.size + 1) value.content found w (by omega)
-    have hasc' := ascending_eq_true_iff (input := value.content) (found := found)
+    have hasc' := isChain_encodingLe_iff_pairwise (input := value.content) (found := found)
       (by simpa [headers] using hr)
     simp only [Functor.map, Except.map, bind, Except.bind, pure, Except.pure, Except.ok.injEq,
       exists_eq_left', List.forall_mem_map]
-    by_cases hc : value.tag = 49 ∧ ascending value.content found = false
+    by_cases hc : value.tag = 49 ∧ isChain (Header.encodingLe value.content) found = false
     · rw [ite_eq_left hc]
       simp only [throw, throwThe, MonadExceptOf.throw, reduceCtorEq, false_iff, not_and]
       intro hpw
@@ -1946,7 +1950,7 @@ private theorem validate_constructed_ok_iff {value : Value}
       constructor
       · intro h
         refine ⟨fun h49 => hasc'.mp ?_, h⟩
-        cases hb : ascending value.content found
+        cases hb : isChain (Header.encodingLe value.content) found
         · exact absurd ⟨h49, hb⟩ hc
         · rfl
       · exact fun h => h.2
@@ -2003,7 +2007,7 @@ theorem validate_set_ok_iff {value : Value} (tag : value.tag = 49) :
 
 Rule 1 of BIP 62 asks for strict DER, which its section [DER encoding][bip62der] spells out.
 
-An INTEGER content starts with `0x00` only when the next byte is `0x80` or more.
+X.690 §8.3.2 forbids a leading `0x00` before a byte below `0x80`.
 
 So a positive number gets a leading zero byte exactly when its first nonzero byte is `0x80` or more.
 
@@ -2027,6 +2031,12 @@ private theorem minimal_toBE {n i : Nat} (hn : n < 2 ^ 256) (low : 256 ^ i ≤ n
   have h256 : n < 256 ^ 32 := by simpa using hn
   rw [Nat.mod_eq_of_lt h256, ByteOrder.byteLength_eq_of_bounds low high]
 
+/-- `128 * 256 ^ k` is `2 ^ (8 * (k + 1) - 1)`.
+
+A nonnegative INTEGER of `k + 1` octets is below it. -/
+private theorem signedBound_eq (k : Nat) : 128 * 256 ^ k = 2 ^ (8 * (k + 1) - 1) := by
+  rw [show 8 * (k + 1) - 1 = 7 + 8 * k by omega, Nat.pow_add, Nat.pow_mul]
+
 /-- The DER INTEGER of a number below `2 ^ 256`, as BIP 62 spells out strict DER.
 
 Its content is the number on `k` big-endian bytes, for the `k` that meets two bounds.
@@ -2039,14 +2049,10 @@ theorem ecdsaInteger_eq {n k : Nat} (hn : n < 2 ^ 256) (high : n < 2 ^ (8 * k - 
     ecdsaInteger n = [0x02, UInt8.ofNat k] ++ (ByteOrder.toBE k n).toList := by
   obtain _ | j := k
   · simp at high low; omega
-  have hhigh : n < 128 * 256 ^ j := by
-    rw [show 8 * (j + 1) - 1 = 7 + 8 * j by omega, Nat.pow_add, Nat.pow_mul] at high
-    simpa using high
-  have h256 : n < 256 ^ 32 := by simpa using hn
+  have hhigh : n < 128 * 256 ^ j := signedBound_eq j ▸ high
   -- With the two bounds, the first content byte is below `0x80`.
   by_cases hj : 256 ^ j ≤ n
-  · have hj32 : j < 32 := (Nat.pow_lt_pow_iff_right (a := 256) (by decide)).mp (by omega)
-    have hdiv : n / 256 ^ j < 128 :=
+  · have hdiv : n / 256 ^ j < 128 :=
       (Nat.div_lt_iff_lt_mul (Nat.pow_pos (by decide))).mpr (by omega)
     have hdrop := minimal_toBE (i := j) hn hj (by rw [Nat.pow_succ]; omega)
     rw [toBE_succ_eq_cons j n] at hdrop ⊢
@@ -2064,7 +2070,7 @@ theorem ecdsaInteger_eq {n k : Nat} (hn : n < 2 ^ 256) (high : n < 2 ^ (8 * k - 
     · have hlow : 128 * 256 ^ i ≤ n := by
         rcases low with h | h
         · omega
-        · rw [show 8 * (i + 1 + 1 - 1) - 1 = 7 + 8 * i by omega, Nat.pow_add, Nat.pow_mul] at h
+        · rw [signedBound_eq]
           simpa using h
       have hdrop := minimal_toBE (n := n) (i := i) hn (by omega) (by omega)
       have hdiv : 128 ≤ n / 256 ^ i :=
@@ -2102,6 +2108,66 @@ theorem exists_derByteCount {n : Nat} (hn : n < 2 ^ 256) :
     · exact ⟨k + 1, h1, h33, high, .inr hlow⟩
     · exact ih (by omega) (by omega)
         (by rw [show 8 * k - 1 = 8 * (k + 1 - 1) - 1 by omega]; omega)
+
+/-- The minimal DER INTEGER content of `n` (X.690 §8.3), for EthLib's range `0 < n < 2 ^ 256`. -/
+def IsScalarContent (n : Nat) (bytes : List UInt8) : Prop :=
+  0 < n ∧ n < 2 ^ 256 ∧ ByteOrder.ofBE bytes = n ∧
+    -- `n` is below `2 ^ (8 * length - 1)`, so the first content bit is 0.
+    --
+    -- One octet fewer would not hold `n` with that bit clear.
+    --
+    -- The two length bounds follow from the rest, and keep every length octet visibly short.
+    1 ≤ bytes.length ∧ bytes.length ≤ 33 ∧ n < 2 ^ (8 * bytes.length - 1) ∧
+    (bytes.length = 1 ∨ 2 ^ (8 * (bytes.length - 1) - 1) ≤ n)
+
+/-- The complete DER encoding of two positive 256-bit scalars (RFC 3279 §2.2.3). -/
+def IsEcdsaSignature (r s : Nat) (signature : ByteArray) : Prop :=
+  ∃ rb sb : List UInt8, IsScalarContent r rb ∧ IsScalarContent s sb ∧
+    -- Each INTEGER adds a tag and a short length, four octets in all (X.690 §§8.1, 8.9.2).
+    --
+    -- The SEQUENCE length is at most 70 and each INTEGER length at most 33.
+    --
+    -- So all three lengths use the short form (X.690 §§8.1.3.4, 10.1).
+    signature = ⟨([0x30, UInt8.ofNat (rb.length + sb.length + 4), 0x02, UInt8.ofNat rb.length]
+      ++ rb ++ [0x02, UInt8.ofNat sb.length] ++ sb).toArray⟩
+
+/-- The INTEGER encoder writes exactly the given minimal content after its tag and length. -/
+private theorem ecdsaInteger_eq_of_isScalarContent {n : Nat} {bytes : List UInt8}
+    (h : IsScalarContent n bytes) :
+    ecdsaInteger n = [0x02, UInt8.ofNat bytes.length] ++ bytes := by
+  obtain ⟨_, hn, rfl, _, _, high, low⟩ := h
+  rw [ecdsaInteger_eq hn high low, ByteOrder.toList_toBE_ofBE]
+
+/-- Every scalar in range has a minimal signed representation. -/
+private theorem exists_isScalarContent {n : Nat} (pos : 0 < n) (hn : n < 2 ^ 256) :
+    ∃ bytes, IsScalarContent n bytes := by
+  obtain ⟨k, hk, hk33, high, low⟩ := exists_derByteCount hn
+  have fits : n < 256 ^ k := by
+    rw [show (256 : Nat) = 2 ^ 8 by rfl, ← Nat.pow_mul]
+    exact Nat.lt_of_lt_of_le high (Nat.pow_le_pow_right (by decide) (by omega))
+  refine ⟨(ByteOrder.toBE k n).toList, pos, hn, ByteOrder.ofBE_toBE_of_lt fits, ?_⟩
+  simpa only [ByteOrder.length_toList_toBE] using And.intro hk ⟨hk33, high, low⟩
+
+/-- The SEQUENCE encoder writes the two minimal contents with their tags and lengths. -/
+private theorem encodeEcdsaSignature_eq_of_content {r s : Nat} {rb sb : List UInt8}
+    (hr : IsScalarContent r rb) (hs : IsScalarContent s sb) :
+    encodeEcdsaSignature r s = ⟨([0x30, UInt8.ofNat (rb.length + sb.length + 4),
+      0x02, UInt8.ofNat rb.length] ++ rb ++ [0x02, UInt8.ofNat sb.length] ++ sb).toArray⟩ := by
+  simp [encodeEcdsaSignature, ecdsaInteger_eq_of_isScalarContent hr,
+    ecdsaInteger_eq_of_isScalarContent hs, List.append_assoc, Nat.add_comm, Nat.add_left_comm,
+    Nat.add_assoc]
+
+/-- For positive scalars below `2 ^ 256`, the encoder gives the unique DER signature. -/
+theorem isEcdsaSignature_iff {r s : Nat} {signature : ByteArray}
+    (hr : 0 < r) (hr256 : r < 2 ^ 256) (hs : 0 < s) (hs256 : s < 2 ^ 256) :
+    IsEcdsaSignature r s signature ↔ encodeEcdsaSignature r s = signature := by
+  constructor
+  · rintro ⟨rb, sb, hrc, hsc, rfl⟩
+    exact encodeEcdsaSignature_eq_of_content hrc hsc
+  · rintro rfl
+    obtain ⟨rb, hrc⟩ := exists_isScalarContent hr hr256
+    obtain ⟨sb, hsc⟩ := exists_isScalarContent hs hs256
+    exact ⟨rb, sb, hrc, hsc, encodeEcdsaSignature_eq_of_content hrc hsc⟩
 
 /-- Every number below `2 ^ 256` has its DER INTEGER on at most 33 content bytes. -/
 private theorem exists_ecdsaInteger_eq {n : Nat} (hn : n < 2 ^ 256) :
@@ -2172,5 +2238,137 @@ theorem decodeEcdsaScalars_eq_some_iff {signature : ByteArray} {r s : Nat} :
       ByteOrder.ofBE_toBE_of_lt hrk, ByteOrder.ofBE_toBE_of_lt hsk]
     simp only [hcond, and_self, ite_true]
     simp
+
+/-- The decoder returns `(r, s)` exactly when the input is the DER encoding of that pair. -/
+theorem decodeEcdsaScalars_eq_some_iff_isEcdsaSignature {signature : ByteArray} {r s : Nat} :
+    decodeEcdsaScalars signature = some (r, s) ↔ IsEcdsaSignature r s signature := by
+  rw [decodeEcdsaScalars_eq_some_iff]
+  constructor
+  · rintro ⟨hr, hr256, hs, hs256, h⟩
+    exact (isEcdsaSignature_iff hr hr256 hs hs256).mpr h
+  · rintro ⟨_, _, hr, hs, rfl⟩
+    exact ⟨hr.1, hr.2.1, hs.1, hs.2.1, encodeEcdsaSignature_eq_of_content hr hs⟩
+
+/-- A DER signature encodes one pair only. -/
+theorem IsEcdsaSignature.unique {r s r' s' : Nat} {signature : ByteArray}
+    (h : IsEcdsaSignature r s signature) (h' : IsEcdsaSignature r' s' signature) :
+    r = r' ∧ s = s' := by
+  -- The decoder is a function, and it returns each pair whose encoding the input is.
+  have e := (decodeEcdsaScalars_eq_some_iff_isEcdsaSignature.mpr h).symm.trans
+    (decodeEcdsaScalars_eq_some_iff_isEcdsaSignature.mpr h')
+  cases e
+  exact ⟨rfl, rfl⟩
+
+/-! ## The ECDSA signature and the general reader -/
+
+/-- The SEQUENCE of two INTEGERs, with its length octet spelled as the reader computes it. -/
+private theorem ecdsaSequence_eq (rb sb : List UInt8) :
+    [0x30, UInt8.ofNat (rb.length + sb.length + 4), 0x02, UInt8.ofNat rb.length] ++ rb ++
+        [0x02, UInt8.ofNat sb.length] ++ sb =
+      0x30 :: UInt8.ofNat (0x02 :: UInt8.ofNat rb.length ::
+        (rb ++ 0x02 :: UInt8.ofNat sb.length :: sb)).length ::
+          0x02 :: UInt8.ofNat rb.length :: (rb ++ 0x02 :: UInt8.ofNat sb.length :: sb) := by
+  have len : (0x02 :: UInt8.ofNat rb.length :: (rb ++ 0x02 :: UInt8.ofNat sb.length :: sb)).length
+      = rb.length + sb.length + 4 := by
+    simp only [List.length_cons, List.length_append]
+    omega
+  rw [len]
+  simp only [List.cons_append, List.nil_append, List.append_assoc]
+
+/-- For n in [1, 2 ^ 256), a value reads as n exactly when two facts hold.
+
+Its tag is 2, and its content is the minimal content of n. -/
+private theorem natural_ok_iff_isScalarContent {value : Value} {n : Nat} (pos : 0 < n)
+    (hn : n < 2 ^ 256) :
+    natural value = .ok n ↔ value.tag = 2 ∧ IsScalarContent n value.content.data.toList := by
+  rw [natural_ok_iff]
+  refine and_congr_right fun _ => ?_
+  constructor
+  · rintro ⟨k, high, low, content⟩
+    have fits : n < 256 ^ (k + 1) := by
+      rw [Nat.pow_succ]
+      omega
+    -- 34 octets or more would need `n` at least `2 ^ 263`, above `2 ^ 256`.
+    have short : k ≤ 32 := Nat.le_of_not_lt fun big => by
+      have least := low 32 big
+      omega
+    rw [content]
+    refine ⟨pos, hn, ByteOrder.ofBE_toBE_of_lt fits, ?_⟩
+    simp only [ByteOrder.length_toList_toBE]
+    refine ⟨by omega, by omega, signedBound_eq k ▸ high, ?_⟩
+    rcases k with _ | k
+    · exact .inl rfl
+    · exact .inr (by simpa only [Nat.add_sub_cancel, signedBound_eq] using low k (by omega))
+  · rintro ⟨-, -, value_eq, one, -, high, low⟩
+    obtain ⟨k, hk⟩ : ∃ k, value.content.data.toList.length = k + 1 :=
+      ⟨_, (Nat.succ_pred_eq_of_pos one).symm⟩
+    rw [hk] at high low
+    rw [Nat.add_sub_cancel] at low
+    refine ⟨k, signedBound_eq k ▸ high, fun j lt => ?_, ?_⟩
+    · obtain _ | i := k
+      · omega
+      rcases low with single | low
+      · omega
+      calc 128 * 256 ^ j ≤ 128 * 256 ^ i :=
+            Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by decide) (by omega))
+        _ ≤ n := signedBound_eq i ▸ low
+    · rw [← hk, ← value_eq, ByteOrder.toList_toBE_ofBE]
+
+/-- The ECDSA byte specification agrees with the general reader of the module.
+
+A signature of `(r, s)` has r and s in [1, 2 ^ 256).
+
+It reads, with no octet left over, as one SEQUENCE of two INTEGERs that read as r and s.
+
+Conversely, such a read with r and s in [1, 2 ^ 256) gives the signature of `(r, s)`. -/
+theorem isEcdsaSignature_iff_exact {r s : Nat} {signature : ByteArray} :
+    IsEcdsaSignature r s signature ↔ 0 < r ∧ r < 2 ^ 256 ∧ 0 < s ∧ s < 2 ^ 256 ∧
+      ∃ sequence first second, exact 0x30 signature = .ok sequence ∧
+        children sequence.content = .ok [first, second] ∧
+        natural first = .ok r ∧ natural second = .ok s := by
+  constructor
+  · rintro ⟨rb, sb, hr, hs, rfl⟩
+    refine ⟨hr.1, hr.2.1, hs.1, hs.2.1, ?_⟩
+    have rShort := hr.2.2.2.2.1
+    have sShort := hs.2.2.2.2.1
+    -- Each INTEGER, then the SEQUENCE, has a length below 128, so it takes the short form.
+    have rRead := read_eq_ok_of_length_lt (tag := 2) (content := rb)
+      (rest := 0x02 :: UInt8.ofNat sb.length :: sb) (by decide) (by decide) (by omega)
+    have sRead := read_eq_ok_of_length_lt (tag := 2) (content := sb) (rest := [])
+      (by decide) (by decide) (by omega)
+    have seqRead := read_eq_ok_of_length_lt (tag := 0x30)
+      (content := 0x02 :: UInt8.ofNat rb.length :: (rb ++ 0x02 :: UInt8.ofNat sb.length :: sb))
+      (rest := []) (by decide) (by decide)
+      (by simp only [List.length_cons, List.length_append]; omega)
+    rw [ecdsaSequence_eq]
+    rw [List.append_nil] at sRead seqRead
+    refine ⟨_, _, _, exact_ok_iff.mpr ⟨_, readTag_ok_iff.mpr ⟨seqRead, rfl⟩, rfl⟩,
+      children_eq_ok_cons_of_read rRead (children_eq_ok_cons_of_read sRead children_empty),
+      (natural_ok_iff_isScalarContent hr.1 hr.2.1).mpr ⟨rfl, hr⟩,
+      (natural_ok_iff_isScalarContent hs.1 hs.2.1).mpr ⟨rfl, hs⟩⟩
+  · rintro ⟨hr, hr256, hs, hs256, sequence, first, second, exactly, kids, rNat, sNat⟩
+    obtain ⟨rest, tagged, empty⟩ := exact_ok_iff.mp exactly
+    obtain ⟨whole, seqTag⟩ := readTag_ok_iff.mp tagged
+    obtain ⟨middle, last, firstRead, secondRead, lastEmpty⟩ :=
+      exists_read_of_children_eq_ok_pair kids
+    obtain ⟨firstTag, hrc⟩ := (natural_ok_iff_isScalarContent hr hr256).mp rNat
+    obtain ⟨secondTag, hsc⟩ := (natural_ok_iff_isScalarContent hs hs256).mp sNat
+    have rShort := hrc.2.2.2.2.1
+    have sShort := hsc.2.2.2.2.1
+    -- Each INTEGER, then the SEQUENCE, is short, so each read has its short form.
+    have secondBytes := data_toList_eq_of_read_ok secondRead rfl (by omega)
+    rw [data_toList_eq_nil_of_isEmpty lastEmpty, List.append_nil, secondTag] at secondBytes
+    have firstBytes := data_toList_eq_of_read_ok firstRead rfl (by omega)
+    rw [secondBytes, firstTag] at firstBytes
+    have seqBytes := data_toList_eq_of_read_ok whole rfl
+      (by rw [firstBytes]; simp only [List.length_cons, List.length_append]; omega)
+    rw [data_toList_eq_nil_of_isEmpty empty, List.append_nil, seqTag, firstBytes] at seqBytes
+    refine ⟨_, _, hrc, hsc, ?_⟩
+    cases signature with
+    | mk data =>
+      congr 1
+      apply Array.toList_inj.mp
+      simp only at seqBytes
+      rw [seqBytes, ecdsaSequence_eq]
 
 end EthLib.Serialization.Proofs.Der

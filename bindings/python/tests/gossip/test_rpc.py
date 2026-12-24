@@ -8,7 +8,7 @@ from hypothesis import given, strategies as st
 from ethlib.networking.gossip import rpc
 from raising import raises
 
-# The schemas are in libp2p/specs at commit dbb98ec63ed3e371e56151dfea694319ab65ed87.
+# The schemas are in libp2p/specs at commit 5f432e114507f910297e3c1093c0b9e0eed9a1f6.
 # RPC and Message are in pubsub/README.md, sections "The RPC" and "The Message".
 # The control messages are in "Protobuf" of pubsub/gossipsub/gossipsub-v1.0.md and v1.1.md.
 # The IDONTWANT message is in "Protobuf Extension" of pubsub/gossipsub/gossipsub-v1.2.md.
@@ -846,7 +846,7 @@ def test_experimental_extension_fields_are_skipped() -> None:
     )
 
 
-# The consensus-specs pin is v1.7.0-beta.5, file specs/phase0/p2p-interface.md.
+# The consensus-specs pin is v1.7.0, file specs/phase0/p2p-interface.md.
 # Its section "Gossipsub size limits" makes clients reject an RPC above the largest message size.
 # The protobuf framing counts, but the length prefix of the stream is not part of the RPC.
 # Its section "Maximum message sizes" derives that size from the worst-case compression of the cap.

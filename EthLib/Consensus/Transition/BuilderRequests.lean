@@ -30,8 +30,8 @@ A 64-bit overflow is an error.
 
 [EIP-8282] adds the two requests to [EIP-7732].
 
-[EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#consensus-layer-processing
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#beacon-chain-changes
+[EIP-8282]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8282.md#consensus-layer-processing
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#beacon-chain-changes
 [prefix]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8282.md#consensus-layer-processing
 -/
 
@@ -50,11 +50,11 @@ def isValidDepositMessageSignature (config : Config) (checks : SignatureChecks)
     (domainType : DomainType) (pubkey : BLSPubkey) (withdrawalCredentials : Bytes32)
     (amount : Gwei) (signature : BLSSignature) : Except TransitionError Bool := do
   -- The message is the key, the withdrawal credentials and the amount.
-  let message : DepositMessage := ⟨pubkey, withdrawalCredentials, amount⟩
+  let message : DepositMessage := { pubkey, withdrawalCredentials, amount }
   -- The domain at the genesis fork version, with a zero validators root.
   let domain ← liftSsz (computeDomain config domainType)
   let signingRoot ← liftSsz (computeSigningRoot message domain)
-  return checks.verify pubkey (packBytes signingRoot) signature
+  return checks.verify pubkey (bytesOfVector signingRoot) signature
 
 /-- Whether a validator deposit carries the signature of its key, under the deposit domain. -/
 def isValidDepositSignature (config : Config) (checks : SignatureChecks) (pubkey : BLSPubkey)
@@ -96,8 +96,12 @@ def addBuilderToRegistry (state : BeaconState preset fork) (gloas : .glamsterdam
     Except TransitionError (BeaconState preset fork) := do
   -- Its deposit epoch is the epoch of the slot, and its withdrawable epoch `FAR_FUTURE_EPOCH`.
   let builder : Builder :=
-    ⟨pubkey, version, executionAddress, amount, computeEpochAtSlot preset slot,
-      FAR_FUTURE_EPOCH, xmssPubkey⟩
+    { pubkey
+      version
+      executionAddress
+      balance := amount
+      depositEpoch := computeEpochAtSlot preset slot
+      withdrawableEpoch := FAR_FUTURE_EPOCH, xmssPubkey }
   let builders := (state.builders gloas).data
   let index := getIndexForNewBuilder state gloas
   let _ ← liftAccessor (liftArith (ofNatChecked index))
@@ -189,7 +193,7 @@ A request that fails one of its conditions changes nothing.
 
 Izar ignores legacy keys before lookup (1880af939, beacon-chain.md:3953–3957).
 
-[EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#consensus-layer-processing
+[EIP-8282]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8282.md#consensus-layer-processing
 -/
 def processBuilderExitRequest (config : Config) (state : BeaconState preset fork)
     (gloas : .glamsterdam ≤ fork) (request : BuilderExitRequest) :

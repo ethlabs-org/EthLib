@@ -3,6 +3,7 @@ module
 public import EthLib.Cryptography.Proofs.Bls.Security.Game
 public import VCVio.OracleComp.SimSemantics.StateT.UntilBad
 public import VCVio.OracleComp.Constructions.UniformFinMeasure
+import VCVio.OracleComp.SimSemantics.StateT.StateSeparating
 
 /-!
 # Proofs: a BLS forger solves co-CDH
@@ -16,6 +17,8 @@ So a forger that wins with probability `ε` gives a solver that wins with at lea
 The source's theorem has the factor `e * (qS + 1)` instead, for `qS` signing requests.
 
 The module also describes one hash call, or a list of them, on any part of a larger state.
+
+It relates runs through a map of their outputs, and reads a hash table as a map.
 -/
 
 @[expose] public section
@@ -63,6 +66,14 @@ theorem lookup_append_of_some {x : M} {v : ℕ × F} :
     · obtain ⟨w, hw, rfl⟩ := Option.map_eq_some_iff.mp h
       rw [lookup_append_of_some r hw]
       rfl
+
+/-- Appending another message keeps the lookup of a message. -/
+theorem lookup_append_of_ne {m x : M} (t : F) (h : m ≠ x) :
+    ∀ l : List (M × F), lookup m (l ++ [(x, t)]) = lookup m l
+  | [] => by simp [lookup, Ne.symm h]
+  | (y, s) :: rest => by
+    simp only [List.cons_append, lookup]
+    rw [lookup_append_of_ne t h rest]
 
 omit [DecidableEq M] in
 /-- Mapping table values preserves lookup indices and applies the map to the stored value. -/
@@ -234,17 +245,30 @@ theorem mem_support_hash {g₂ : G₂} {m : M} {st : State F M} {z : G₂ × Sta
     exact ⟨⟨_, t, lookup_append_of_none h t, rfl⟩, Or.inr ⟨_, rfl⟩, rfl, rfl⟩
 
 omit [DecidableEq M] in
-/-- A hash call on one part of a state answers the scalar of `x` in its table, times `g2`.
-
-The table only grows, the call count goes up by one, and the rest of the state is kept. -/
-theorem mem_support_hash_on {S α β : Type} [DecidableEq α]
+/-- A hash call on one part of a state answers the scalar of `x` in its table, times `g2`. -/
+theorem mem_support_hash_on
+    -- Types of states, of hash inputs and of the rest of the state.
+    {S α β : Type} [DecidableEq α]
+    -- A generator `g2`, an input `x` and a state `st`.
     {g₂ : G₂} {x : α} {st : S}
+    -- A part of the state with its update, and the rest of the state.
     (get : S → State F α) (set : S → State F α → S) (other : S → β)
-    (hget : ∀ s h, get (set s h) = h) (hother : ∀ s h, other (set s h) = other s)
+    -- Reading the part after an update gives the new part.
+    (hget : ∀ s h, get (set s h) = h)
+    -- An update of the part keeps the rest of the state.
+    (hother : ∀ s h, other (set s h) = other s)
+    -- An outcome `w` of the hash call of `x` on that part of `st`.
     {w : G₂ × S} (hw : w ∈ support ((fun z => (z.1, set st z.2)) <$> hash g₂ x (get st))) :
-    (∃ i s, lookup x (get w.2).table = some (i, s) ∧ w.1 = s • g₂) ∧
+    -- The final table holds `x` with a scalar `s`.
+    (∃ i s, lookup x (get w.2).table = some (i, s) ∧
+      -- The answer is `s • g2`.
+      w.1 = s • g₂) ∧
+      -- The table only grows.
       (∃ r, (get w.2).table = (get st).table ++ r) ∧
-      other w.2 = other st ∧ (get w.2).calls = (get st).calls + 1 := by
+      -- The rest of the state is kept.
+      other w.2 = other st ∧
+      -- The call count goes up by one.
+      (get w.2).calls = (get st).calls + 1 := by
   simp only [support_map, Set.mem_image] at hw
   obtain ⟨z, hz, rfl⟩ := hw
   obtain ⟨hl, htable, -, hcalls⟩ := mem_support_hash (st := get st) hz
@@ -254,26 +278,38 @@ theorem mem_support_hash_on {S α β : Type} [DecidableEq α]
   · exact ⟨[e], by rw [hget, h]⟩
 
 omit [DecidableEq M] [SampleableType F] in
-/-- Queries that each act as one hash call answer a list with each item's scalar times `g2`.
-
-The scalars are those of the final table, which holds every item.
-
-Over the list, the table only grows, the rest of the state is kept, and each item adds one call. -/
+/-- Queries that each act as one hash call answer a list with each item's scalar times `g2`. -/
 theorem mem_support_mapM_hash {ι : Type} {spec : OracleSpec ι} {S α β γ : Type}
     [DecidableEq α]
+    -- The value `impl` implements the queries on states of type `S`.
     (impl : QueryImpl spec (StateT S ProbComp))
+    -- Each item `k` has the query `mkQuery k` and hash input `keyOf k`; `g2` is a generator.
     (mkQuery : γ → OracleComp spec G₂) (keyOf : γ → α) (g₂ : G₂)
+    -- The function `get` reads the hash part of the state, and `other` reads the rest.
     (get : S → State F α) (other : S → β)
+    -- Each query acts as one hash call of the input of its item, as follows.
     (hstep : ∀ k st w, w ∈ support ((simulateQ impl (mkQuery k)).run st) →
+      -- The final table holds the input with a scalar `s`, and the answer is `s • g2`.
       (∃ i s, lookup (keyOf k) (get w.2).table = some (i, s) ∧ w.1 = s • g₂) ∧
+        -- The table only grows.
         (∃ r, (get w.2).table = (get st).table ++ r) ∧
-        other w.2 = other st ∧ (get w.2).calls = (get st).calls + 1) :
+        -- The rest of the state is kept.
+        other w.2 = other st ∧
+        -- The call count goes up by one.
+        (get w.2).calls = (get st).calls + 1) :
+    -- The claim is for every list `l` of items, start state `st` and outcome `p` of its queries.
     ∀ (l : List γ) (st : S) (p : List G₂ × S),
       p ∈ support ((simulateQ impl (l.mapM mkQuery)).run st) →
+      -- The answers are the scalars of the inputs in the final table, times `g2`.
       p.1 = l.map (fun k => scalarLookup (keyOf k) (get p.2).table • g₂) ∧
+        -- The final table holds the input of every item of `l`.
         (∀ k ∈ l, ∃ i s, lookup (keyOf k) (get p.2).table = some (i, s)) ∧
+        -- The table only grows.
         (∃ r, (get p.2).table = (get st).table ++ r) ∧
-        other p.2 = other st ∧ (get p.2).calls = (get st).calls + l.length
+        -- The rest of the state is kept.
+        other p.2 = other st ∧
+        -- The call count goes up by the length of `l`.
+        (get p.2).calls = (get st).calls + l.length
   | [], st, p, hp => by
     simp at hp
     subst hp
@@ -477,6 +513,135 @@ theorem prEvent_reduction (g₂ : G₂) (adversary : Adversary G₁ G₂ M) (n :
   let mx := embedRun (F := F) g₂ X₂ Y j adversary X₁
   change Pr{let g ← mx >>= fun x => pure (extract X₂ j x.1.1 x.1.2.1 x.2)}[g = T] = _
   rw [bind_pure_comp, prEvent_map]
+
+/-! ## Runs of oracle computations -/
+
+/-- Coins lifted into a game whose oracles pass coins through leave the state alone. -/
+theorem run_simulateQ_liftM_of_coins {ι σ α : Type} {spec : OracleSpec ι}
+    (so : QueryImpl (unifSpec + spec) (StateT σ ProbComp))
+    (hso : ∀ k s, (so (.inl k)).run s =
+      (·, s) <$> (query (spec := unifSpec) k : ProbComp (Fin (k + 1))))
+    (p : ProbComp α) (st : σ) :
+    (simulateQ so (liftM p : OracleComp (unifSpec + spec) α)).run st = (·, st) <$> p := by
+  rw [← OracleComp.liftComp_eq_liftM]
+  refine QueryImpl.Stateful.simulateQ_liftComp_run_of_query _ (fun t s => ?_) p st
+  rw [liftComp_query]
+  change (simulateQ so (liftM ((unifSpec + spec).query (.inl t)))).run s = _
+  rw [simulateQ_spec_query]
+  exact hso t s
+
+/-- Continuations whose runs have the same law after each answer give runs with the same law. -/
+theorem run_simulateQ_bind_evalDistEq {ι σ α β : Type} {spec : OracleSpec ι}
+    (so : QueryImpl spec (StateT σ ProbComp)) (mx : OracleComp spec α)
+    {f g : α → OracleComp spec β}
+    (h : ∀ x s, (simulateQ so (f x)).run s =ᵈ (simulateQ so (g x)).run s) (s : σ) :
+    (simulateQ so (mx >>= f)).run s =ᵈ (simulateQ so (mx >>= g)).run s := by
+  rw [simulateQ_bind, simulateQ_bind, StateT.run_bind, StateT.run_bind]
+  exact EvalDistEq.bind_right _ fun p => h p.1 p.2
+
+/-- Runs related by a map of outputs: an event that implies one on the mapped output is no likelier.
+
+The runs `A k` and `B k` follow a common draw `k`, and `f` maps each output of `A k` to `B k`. -/
+theorem prEvent_bind_le_of_map_eq {K X Y : Type} (draw : ProbComp K) {A : K → ProbComp X}
+    {B : K → ProbComp Y} {f : X → Y} (hf : ∀ k, f <$> A k = B k) {W : K → X → Prop}
+    {V : K → Y → Prop} (hW : ∀ k x, W k x → V k (f x)) :
+    prEvent (draw >>= fun k => W k <$> A k) ≤ prEvent (draw >>= fun k => V k <$> B k) := by
+  let : MeasurableSpace K := ⊤
+  rw [prEvent_bind_of_discrete, prEvent_bind_of_discrete]
+  refine MeasureTheory.lintegral_mono fun k => ?_
+  rw [← hf k, Functor.map_map]
+  exact prEvent_mono _ _ _ fun x hx => hW k x hx
+
+/-- A property holds on every output of the mapped run exactly when it holds mapped on the run. -/
+theorem forall_mem_support_iff_of_map_eq {X Y : Type} {A : ProbComp X} {B : ProbComp Y}
+    {f : X → Y} (hf : f <$> A = B) (P : Y → Prop) :
+    (∀ y ∈ support B, P y) ↔ ∀ x ∈ support A, P (f x) := by
+  rw [← hf, support_map, Set.forall_mem_image]
+
+/-! ## Hash tables read as maps -/
+
+/-- The hash table read as a map from inputs to scalars, with its count of calls.
+
+The map forgets the order in which the inputs were first hashed. -/
+def State.view (st : State F M) : (M → Option F) × ℕ :=
+  (fun y => (lookup y st.table).map Prod.snd, st.calls)
+
+/-- The hash on the map: a new input gets a fresh scalar, and a repeated one its scalar. -/
+def State.viewHash (g₂ : G₂) (x : M) : StateT ((M → Option F) × ℕ) ProbComp G₂ := fun v =>
+  match v.1 x with
+  | some t => pure (t • g₂, (v.1, v.2 + 1))
+  | none => (fun t => (t • g₂, (Function.update v.1 x (some t), v.2 + 1))) <$> ($ᵗ F)
+
+/-- A hash call, read as a map, is the hash on the map. -/
+theorem State.map_view_hash (g₂ : G₂) (x : M) (st : State F M) :
+    Prod.map id State.view <$> hash g₂ x st = State.viewHash g₂ x st.view := by
+  cases h : lookup x st.table with
+  | some e =>
+    obtain ⟨k, t⟩ := e
+    have hv : st.view.1 x = some t := by simp [State.view, h]
+    rw [hash_of_lookup_some h, map_pure]
+    simp only [State.viewHash, hv]
+    rfl
+  | none =>
+    have hv : st.view.1 x = none := by simp [State.view, h]
+    rw [hash_of_lookup_none h, Functor.map_map]
+    simp only [State.viewHash, hv]
+    refine congrArg (· <$> _) (funext fun t => ?_)
+    change (t • g₂,
+        State.view { st with table := st.table ++ [(x, t)], calls := st.calls + 1 }) =
+      (t • g₂, (Function.update st.view.1 x (some t), st.view.2 + 1))
+    refine congrArg (t • g₂, ·) (Prod.ext (funext fun y => ?_) rfl)
+    by_cases hy : y = x
+    · subst hy
+      simp [State.view, lookup_append_of_none h]
+    · simp [State.view, Function.update_of_ne hy, lookup_append_of_ne t hy]
+
+/-- Two hashes on the map give the same law in either order. -/
+theorem State.viewHash_comm
+    -- A generator `g2`, two inputs, and a map from inputs to scalars with its count of calls.
+    (g₂ : G₂) (x y : M) (v : (M → Option F) × ℕ) :
+    -- The first program hashes `x` then `y`, and returns both answers and the final map and count.
+    (do
+      let p ← State.viewHash g₂ x v
+      let q ← State.viewHash g₂ y p.2
+      pure ((p.1, q.1), q.2)) =ᵈ
+    -- Its law equals the law of the second program, which hashes in the other order.
+    (do
+      -- The second program hashes `y` first.
+      let q ← State.viewHash g₂ y v
+      -- The second program then hashes `x` on the map after `y`.
+      let p ← State.viewHash g₂ x q.2
+      -- The second program returns the answer for `x`, then for `y`, and the final map and count.
+      pure ((p.1, q.1), p.2)) := by
+  obtain ⟨m, c⟩ := v
+  by_cases hxy : x = y
+  · subst hxy
+    cases hx : m x <;> simp [State.viewHash, hx]
+  have hyx : y ≠ x := Ne.symm hxy
+  cases hx : m x <;> cases hy : m y
+  · -- Two new inputs draw two independent scalars, in either order.
+    calc _ = ($ᵗ F >>= fun t => $ᵗ F >>= fun u => (pure ((t • g₂, u • g₂),
+            (Function.update (Function.update m x (some t)) y (some u), c + 1 + 1)) :
+              ProbComp (_ × (M → Option F) × ℕ))) := by
+          simp [State.viewHash, hx, hy, Function.update_of_ne hyx]
+      _ =ᵈ ($ᵗ F >>= fun u => $ᵗ F >>= fun t => (pure ((t • g₂, u • g₂),
+            (Function.update (Function.update m x (some t)) y (some u), c + 1 + 1)) :
+              ProbComp (_ × (M → Option F) × ℕ))) :=
+          EvalDistEq.bind_bind_swap _ _ _
+      _ = _ := by
+          simp [State.viewHash, hx, hy, Function.update_of_ne hxy, Function.update_comm hxy]
+  all_goals
+    simp [State.viewHash, hx, hy, Function.update_of_ne hxy, Function.update_of_ne hyx]
+
+omit [CommRing F] [SampleableType F] in
+/-- A table with one input, after one hash call, read as a map. -/
+theorem State.view_singleton (x : M) (t : F) :
+    (⟨[(x, t)], [], 1⟩ : State F M).view = (Function.update (fun _ => none) x (some t), 1) := by
+  refine Prod.ext (funext fun y => ?_) rfl
+  by_cases hy : y = x
+  · subst hy
+    simp [State.view, lookup]
+  · simp [State.view, lookup, Function.update_of_ne hy, Ne.symm hy]
 
 variable [AddCommGroup G₁] [Module F G₁]
 

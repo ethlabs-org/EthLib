@@ -84,7 +84,7 @@ theorem applyPendingDeposit_forkActiveAt {s t : BeaconState preset fork} {d : Pe
       by_cases atEnd : p = a.validators.data.size
       · subst atEnd
         have newInactive {epoch : Epoch} : isActiveValidator
-            (getValidatorFromDeposit preset fork pk wc am xk vr) epoch =
+            (validatorOfDeposit preset fork pk wc am xk vr) epoch =
               false :=
           active_false_of_far (fork := fork) rfl
         simp [newInactive]

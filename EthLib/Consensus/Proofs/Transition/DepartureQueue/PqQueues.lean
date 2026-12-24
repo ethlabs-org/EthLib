@@ -49,7 +49,7 @@ private structure PqPartialSites (config : Config) {fork : Fork} (electra : .pec
     DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
       (calls.map (·.call)) (t.earliestExitEpoch electra) (t.exitBalanceToConsume electra) ∧
     PartialsAppended electra s t calls ∧
-    ∀ called ∈ calls, exitChurnLimit config s = .ok called.call.rate ∧
+    ∀ called ∈ calls, exitChurnLimitAtFork config s = .ok called.call.rate ∧
       computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first
 
 private theorem PqPartialSites.of_queues {fork : Fork} {electra : .pectra ≤ fork}
@@ -276,7 +276,7 @@ private theorem block_partials_pq {fork : Fork} (pq : .izar ≤ fork)
         (s.exitBalanceToConsume (Nat.le_trans (by decide) pq)) (exits.map (·.call))
         (t.earliestExitEpoch (Nat.le_trans (by decide) pq))
         (t.exitBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
-      (∀ called ∈ exits, exitChurnLimit config s = .ok called.call.rate ∧
+      (∀ called ∈ exits, exitChurnLimitAtFork config s = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first) ∧
       removed ++ (t.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList =
         (s.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList ++
@@ -402,7 +402,7 @@ private theorem epoch_partials {fork : Fork} {s t : BeaconState preset fork}
       DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
         (calls.map (·.call)) (t.earliestExitEpoch electra) (t.exitBalanceToConsume electra) ∧
       PartialsAppended electra s t calls ∧
-      ∀ called ∈ calls, exitChurnLimit config s = .ok called.call.rate ∧
+      ∀ called ∈ calls, exitChurnLimitAtFork config s = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first := by
   obtain ⟨rewarded, registered, head, entriesOk, tail⟩ := processEpoch_registryCut ok
   -- The stages before the registry pass keep the slot, the registry, the queues and the sets.
@@ -497,7 +497,7 @@ private theorem epoch_partials {fork : Fork} {s t : BeaconState preset fork}
     have total := total_of_sitePrefix (toRewarded.trans kept) (frameRewarded.trans held.2)
     refine ⟨?_, ?_⟩
     · rw [← rate]
-      simp only [exitChurnLimit, getExitChurnLimit, getActivationExitChurnLimit,
+      simp only [exitChurnLimitAtFork, getExitChurnLimit, getActivationExitChurnLimit,
         getBalanceChurnLimit, total]
     · have epoch : getCurrentEpoch site = getCurrentEpoch s := by
         simp only [getCurrentEpoch, slot, headKept.1]
@@ -513,11 +513,11 @@ private theorem slot_partials {fork : Fork} {s t : BeaconState preset fork}
       DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
         (calls.map (·.call)) (t.earliestExitEpoch electra) (t.exitBalanceToConsume electra) ∧
       PartialsAppended electra s t calls ∧
-      ∀ called ∈ calls, exitChurnLimit config s = .ok called.call.rate ∧
+      ∀ called ∈ calls, exitChurnLimitAtFork config s = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
   obtain ⟨writes, cachedEq⟩ := processSlot_ok run.cachedOk
-  obtain ⟨_, epoched⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨_, epoched⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
   · rw [cachedEq] at epoched
     have cachedIndexable : (writes.apply s).RegistryIndexable := indexable
     obtain ⟨calls, trace, appended, sites⟩ := epoch_partials electra cachedIndexable epoched
@@ -547,7 +547,7 @@ private theorem step_partials_pq {x y : ForkedBeaconState preset}
       DepartureQueueTrace (x.state.earliestExitEpoch electra)
         (x.state.exitBalanceToConsume electra) (exits.map (·.call))
         (y.state.earliestExitEpoch targetElectra) (y.state.exitBalanceToConsume targetElectra) ∧
-      (∀ called ∈ exits, exitChurnLimit config x.state = .ok called.call.rate ∧
+      (∀ called ∈ exits, exitChurnLimitAtFork config x.state = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch x.state) = .ok called.call.first) ∧
       removed ++ (y.state.pendingPartialWithdrawals targetElectra).data.toList =
         (x.state.pendingPartialWithdrawals electra).data.toList ++ exits.filterMap (·.entry) ∧
@@ -574,7 +574,7 @@ private theorem run_partials_pq {x y : ForkedBeaconState preset} (tail : Run con
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap) :
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap) :
     ∃ (removed : List PendingPartialWithdrawal)
       (exits : List (IndexedDepartureCall preset config)),
       removed ++ (y.state.pendingPartialWithdrawals targetElectra).data.toList =
@@ -637,7 +637,7 @@ theorem _root_.EthLib.Consensus.Run.partialQueue_pq {x y : ForkedBeaconState pre
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap) :
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap) :
     ∃ (removed : List PendingPartialWithdrawal)
       (exits : List (IndexedDepartureCall preset config)),
       removed ++ (y.state.pendingPartialWithdrawals (Nat.le_trans (Nat.le_trans (by decide) pq)

@@ -1,0 +1,253 @@
+module
+
+public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Bound
+
+import EthLib.Consensus.Proofs.DirectSafety.Apriori.BlockFold
+
+/-!
+# The a priori drift bound at every fork before Izar
+
+The drift of a branch is at most the a priori drift with the Gloas flag, also past Gloas.
+
+With the flag that the window itself sets, no fork premise is left but the registry room.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus.DirectSafety
+
+open Apriori Apriori.Internal
+
+variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+
+/-- The drift of one branch is at most the a priori drift of its window with the Gloas flag. -/
+theorem stateDrift_le_driftWith {g x y : ForkedBeaconState preset}
+    -- A run from `g` reaches `x`, and a branch continues it to `y`.
+    (shared : Run config checks g x) (tail : Run config checks x y)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis (config := config) (checks := checks) g)
+    -- The preset meets the parameters of the bound.
+    (parameters : Parameters preset)
+    -- The preset orders its caps.
+    (caps : CapOrder preset)
+    -- The largest effective balances of the preset are whole numbers of increments.
+    (aligned : MaxEffectiveBalancesAligned preset)
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The flag `gloas` says whether the bound takes the churns of Gloas.
+    (gloas : Bool)
+    -- With the flag off, the branch ends before Gloas.
+    (flag : gloas = false → y.fork < .glamsterdam)
+    -- The state `y` is before Izar.
+    (beforeIzar : y.fork < .izar)
+    -- From Gloas, the registry at `y` has at most `2^40` keys, so no index has the builder flag.
+    (room : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40) {high : Nat}
+    -- The current epoch of `y` is at most `high + 1`.
+    (window : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    -- The guard with the flag holds at `x` and `high`.
+    (guard : aprioriGuardAtWith config gloas x high) :
+    -- The drift from `x` to `y` is at most the a priori drift of the window with the flag.
+    stateDrift x y ≤ driftWith (config := config) gloas x high :=
+  stateProducer_provedWith gloas g x y shared tail high
+    ⟨genesis, parameters, caps, aligned, flag, window, guard, room, beforeIzar⟩ twoSlots
+
+/-- The drift of one branch is at most the a priori drift of its window, before Izar. -/
+theorem stateDrift_le_forkDrift {g x y : ForkedBeaconState preset}
+    -- A run from `g` reaches `x`, and a branch continues it to `y`.
+    (shared : Run config checks g x) (tail : Run config checks x y)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis (config := config) (checks := checks) g)
+    -- The preset meets the parameters of the bound.
+    (parameters : Parameters preset)
+    -- The preset orders its caps.
+    (caps : CapOrder preset)
+    -- The largest effective balances of the preset are whole numbers of increments.
+    (aligned : MaxEffectiveBalancesAligned preset)
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The state `y` is before Izar.
+    (beforeIzar : y.fork < .izar)
+    -- From Gloas, the registry at `y` has at most `2^40` keys, so no index has the builder flag.
+    (room : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40) {high : Nat}
+    -- The current epoch of `y` is at most `high + 1`.
+    (window : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    -- The guard of the window holds at `x` and `high`.
+    (guard : forkGuardAt config x high) :
+    -- The drift from `x` to `y` is at most the a priori drift, with the flag the window sets.
+    stateDrift x y ≤ forkDrift (config := config) x high :=
+  stateDrift_le_driftWith shared tail genesis parameters caps aligned twoSlots _
+    (fork_lt_glamsterdam_of_not_reachesGloas tail window) beforeIzar room window guard
+
+/-- The observed drift of a branch is at most the a priori drift of its window with the flag. -/
+theorem derivedDrift_le_driftWith {g x y : ForkedBeaconState preset}
+    -- A run from `g` reaches `x`, and a branch continues it to `y`.
+    (shared : Run config checks g x) (tail : Run config checks x y)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis (config := config) (checks := checks) g)
+    -- The preset meets the parameters of the bound.
+    (parameters : Parameters preset)
+    -- The preset orders its caps.
+    (caps : CapOrder preset)
+    -- The largest effective balances of the preset are whole numbers of increments.
+    (aligned : MaxEffectiveBalancesAligned preset)
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The flag `gloas` says whether the bound takes the churns of Gloas.
+    (gloas : Bool)
+    -- With the flag off, the branch ends before Gloas.
+    (flag : gloas = false → y.fork < .glamsterdam)
+    -- The state `y` is before Izar.
+    (beforeIzar : y.fork < .izar)
+    -- From Gloas, the registry at `y` has at most `2^40` keys, so no index has the builder flag.
+    (room : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40) {high : Nat}
+    -- The current epoch of `x` is at most `high + 1`.
+    (startEpoch : (getCurrentEpoch x.state).toNat ≤ high + 1)
+    -- The guard with the flag holds at `x` and `high`.
+    (guard : aprioriGuardAtWith config gloas x high) :
+    -- The drift observed through epoch `high + 1` is at most the a priori drift with the flag.
+    derivedDrift high tail ≤ driftWith (config := config) gloas x high :=
+  derivedProducer_of_stateWith (fun {u} => stateProducer_provedWith gloas g x u) shared tail
+    genesis parameters caps aligned twoSlots flag room beforeIzar high startEpoch guard
+
+/-- The observed drift of a branch is at most the a priori drift of its window, before Izar. -/
+theorem derivedDrift_le_forkDrift {g x y : ForkedBeaconState preset}
+    -- A run from `g` reaches `x`, and a branch continues it to `y`.
+    (shared : Run config checks g x) (tail : Run config checks x y)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis (config := config) (checks := checks) g)
+    -- The preset meets the parameters of the bound.
+    (parameters : Parameters preset)
+    -- The preset orders its caps.
+    (caps : CapOrder preset)
+    -- The largest effective balances of the preset are whole numbers of increments.
+    (aligned : MaxEffectiveBalancesAligned preset)
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The state `y` is before Izar.
+    (beforeIzar : y.fork < .izar)
+    -- From Gloas, the registry at `y` has at most `2^40` keys.
+    (room : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40) {high : Nat}
+    -- The current epoch of `x` is at most `high + 1`.
+    (startEpoch : (getCurrentEpoch x.state).toNat ≤ high + 1)
+    -- The guard of the window holds at `x` and `high`.
+    (guard : forkGuardAt config x high) :
+    -- The drift observed through epoch `high + 1` is at most the a priori drift of the window.
+    derivedDrift high tail ≤ forkDrift (config := config) x high :=
+  -- Each state of the window has the registry room, since the registry only grows.
+  derivedDrift_le_of_prefixes high startEpoch (fun _ => forkDrift (config := config) x high)
+    (fun _ _ _ => Nat.le_refl _)
+    (fun pre post within => stateDrift_le_forkDrift shared pre genesis parameters caps aligned
+      twoSlots (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) beforeIzar)
+      (fun later => (registryGrows_of_chainSteps post.chainSteps).trans
+        (room (Nat.le_trans later (fork_le_of_chainSteps post.chainSteps)))) within guard)
+    tail
+
+open Classical in
+/-- Direct-safety evidence from `x` gives the bound with the a priori drift with the flag. -/
+theorem AccountableOrHashEvidence.aprioriWith {g x a b : ForkedBeaconState preset}
+    {shared : Run config checks g x} {left : Run config checks x a}
+    {right : Run config checks x b} {high : Nat}
+    -- Two runs from `x` give the direct-safety bound up to `high`, or hash evidence.
+    (evidence : AccountableOrHashEvidence shared left right high)
+    -- The shared run starts at a genesis state `g`.
+    (genesis : Genesis (config := config) (checks := checks) g)
+    -- The preset meets the parameters of the bound.
+    (parameters : Parameters preset)
+    -- The preset orders its caps.
+    (caps : CapOrder preset)
+    -- The largest effective balances of the preset are whole numbers of increments.
+    (aligned : MaxEffectiveBalancesAligned preset)
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The flag `gloas` says whether the bound takes the churns of Gloas.
+    (gloas : Bool)
+    -- With the flag off, the left run ends before Gloas.
+    (flagA : gloas = false → a.fork < .glamsterdam)
+    -- With the flag off, the right run ends before Gloas.
+    (flagB : gloas = false → b.fork < .glamsterdam)
+    -- The left run ends before Izar.
+    (earlyA : a.fork < .izar)
+    -- The right run ends before Izar.
+    (earlyB : b.fork < .izar)
+    -- From Gloas, the registry at the end `a` of the left run has at most `2^40` keys.
+    (roomA : .glamsterdam ≤ a.fork → a.state.validators.data.size ≤ 2 ^ 40)
+    -- From Gloas, the registry at the end `b` of the right run has at most `2^40` keys.
+    (roomB : .glamsterdam ≤ b.fork → b.state.validators.data.size ≤ 2 ^ 40)
+    -- The current epoch of `x` is at most `high + 1`.
+    (startEpoch : (getCurrentEpoch x.state).toNat ≤ high + 1) :
+    -- The unslashed stake at `x` is at most three times the accountable stake plus twice the drift.
+    Models.stake (effectiveWeight x.state) (unslashedKeys x.state) ≤
+        3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
+          -- The drift is the a priori drift of the window with the flag.
+          2 * driftWith (config := config) gloas x high ∨
+      -- Or the two runs from `g` together contain hash evidence.
+      HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) := by
+  by_cases guard : aprioriGuardAtWith config gloas x high
+  · rcases evidence with bound | hashes
+    · -- Each observed drift is at most the a priori drift of the window.
+      have driftA := derivedDrift_le_driftWith shared left genesis parameters caps aligned
+        twoSlots gloas flagA earlyA roomA startEpoch guard
+      have driftB := derivedDrift_le_driftWith shared right genesis parameters caps aligned
+        twoSlots gloas flagB earlyB roomB startEpoch guard
+      -- Before PQ the reference voters are the unslashed active keys.
+      rw [refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps)
+        (Nat.lt_trans earlyA (by decide)))] at bound
+      exact .inl (bound.trans
+        (Nat.add_le_add_left (Nat.mul_le_mul_left 2 (max_le driftA driftB)) _))
+    · exact .inr hashes
+  · -- When the guard fails, the drift is the unslashed stake at `x`, so the bound is trivial.
+    have small := stake_eq_driftWith_of_not_guard gloas x high guard
+    exact .inl (by omega)
+
+open Classical in
+/-- Direct-safety evidence from `x` gives the bound with the a priori drift, before Izar. -/
+theorem AccountableOrHashEvidence.aprioriFork {g x a b : ForkedBeaconState preset}
+    {shared : Run config checks g x} {left : Run config checks x a}
+    {right : Run config checks x b} {high : Nat}
+    -- Two runs from `x` give the direct-safety bound up to `high`, or hash evidence.
+    (evidence : AccountableOrHashEvidence shared left right high)
+    -- The shared run starts at a genesis state `g`.
+    (genesis : Genesis (config := config) (checks := checks) g)
+    -- The preset meets the parameters of the bound.
+    (parameters : Parameters preset)
+    -- The preset orders its caps.
+    (caps : CapOrder preset)
+    -- The largest effective balances of the preset are whole numbers of increments.
+    (aligned : MaxEffectiveBalancesAligned preset)
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The left run ends before Izar.
+    (earlyA : a.fork < .izar)
+    -- The right run ends before Izar.
+    (earlyB : b.fork < .izar)
+    -- From Gloas, the registry at the end `a` of the left run has at most `2^40` keys.
+    (roomA : .glamsterdam ≤ a.fork → a.state.validators.data.size ≤ 2 ^ 40)
+    -- From Gloas, the registry at the end `b` of the right run has at most `2^40` keys.
+    (roomB : .glamsterdam ≤ b.fork → b.state.validators.data.size ≤ 2 ^ 40)
+    -- The current epoch of `x` is at most `high + 1`.
+    (startEpoch : (getCurrentEpoch x.state).toNat ≤ high + 1) :
+    -- The unslashed stake at `x` is at most three times the accountable stake plus twice the drift.
+    Models.stake (effectiveWeight x.state) (unslashedKeys x.state) ≤
+        3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
+          -- The drift is that of the window, with the Gloas flag that the window sets.
+          2 * forkDrift (config := config) x high ∨
+      -- Or the two runs from `g` together contain hash evidence.
+      HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) := by
+  by_cases guard : forkGuardAt config x high
+  · rcases evidence with bound | hashes
+    · -- Each observed drift is at most the a priori drift of the window.
+      have driftA := derivedDrift_le_forkDrift shared left genesis parameters caps aligned
+        twoSlots earlyA roomA startEpoch guard
+      have driftB := derivedDrift_le_forkDrift shared right genesis parameters caps aligned
+        twoSlots earlyB roomB startEpoch guard
+      -- Before PQ the reference voters are the unslashed active keys.
+      rw [refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps)
+        (Nat.lt_trans earlyA (by decide)))] at bound
+      exact .inl (bound.trans
+        (Nat.add_le_add_left (Nat.mul_le_mul_left 2 (max_le driftA driftB)) _))
+    · exact .inr hashes
+  · -- When the guard fails, the drift is the unslashed stake at `x`, so the bound is trivial.
+    have small := stake_eq_driftWith_of_not_guard (reachesGloas config x high) x high guard
+    exact .inl (by unfold forkDrift; omega)
+
+end EthLib.Consensus.DirectSafety

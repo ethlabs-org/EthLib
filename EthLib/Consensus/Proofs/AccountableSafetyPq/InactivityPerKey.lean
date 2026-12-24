@@ -187,7 +187,7 @@ theorem Run.scoreAt_le_scoreBound {checks : SignatureChecks} {x y : ForkedBeacon
       have slotNat := advanceSlot_slot afterOk
       have altair : .altair ≤ middle.fork := Nat.le_trans (by decide) pqM
       rw [unfoldBound]
-      obtain ⟨first, epochedOk⟩ | ⟨notLast, same⟩ := epochIfLast_cases run.epochedOk
+      obtain ⟨first, epochedOk⟩ | ⟨notLast, same⟩ := processEpochIfLastSlot_cases run.epochedOk
       swap
       · -- No epoch runs: the scores stay, and so does the epoch, so the step does not recover.
         have sameEpoch : epochAt ⟨middle.fork, run.result⟩ = epochAt middle := by
@@ -297,7 +297,7 @@ def inactivityEntryAt {f : Fork} (config : Config) (cached : BeaconState preset 
       match processInactivityUpdates config just altair with
       | .ok pass =>
         match getInactivityPenaltyDeltas config pass with
-        | .ok deltas => (deltas.2.getD j 0).toNat
+        | .ok deltas => (deltas.penalties.getD j 0).toNat
         | .error _ => 0
       | .error _ => 0
     | .error _ => 0
@@ -332,7 +332,7 @@ theorem passPenalties_le_priced_entries {f : Fork} (pq : .pq ≤ f) {state : Bea
     {rewarded : BalanceReplay preset f}
     (replayed : replayRewards (config := config) (state, []) = .ok rewarded) {total : Gwei}
     (active : getBaseRewardTotal config state = .ok total) (S : Finset Nat)
-    (inside : ∀ j ∈ S, j < state.validators.data.size) {deltas : Array Gwei × Array Gwei}
+    (inside : ∀ j ∈ S, j < state.validators.data.size) {deltas : RewardsAndPenalties}
     (inactive : getInactivityPenaltyDeltas config state = .ok deltas)
     {E O T U : Nat} (weight : ∑ j ∈ S, eligibleWeight state j ≤ E)
     (orbitLe : orbitWeight state set S ≤ O) (floor : T ≤ total.toNat)
@@ -344,7 +344,7 @@ theorem passPenalties_le_priced_entries {f : Fork} (pq : .pq ≤ f) {state : Bea
         (U - 1) * (((participationFlagWeight f ⟨0, by decide⟩).toNat +
           (participationFlagWeight f ⟨1, by decide⟩).toNat) *
           preset.BASE_REWARD_FACTOR.toNat * O / (WEIGHT_DENOMINATOR.toNat * T.sqrt)) +
-        ∑ j ∈ S, (deltas.2.getD j 0).toNat := by
+        ∑ j ∈ S, (deltas.penalties.getD j 0).toNat := by
   have kernel := passPenalties_le_pq_entries pq indexable wellFormed read replayed active S inside
     inactive
   -- Each flag price at the pass is at most the price of its bound at `T`.
@@ -460,7 +460,7 @@ theorem epochReplay_penaltyDebits_entries {f : Fork} {checks : SignatureChecks} 
   have justOk : processJustificationAndFinalization cached = .ok just := justified
   have updateOk : processInactivityUpdates config just altair = .ok pass := by
     simpa only [EpochStage.Edge, altair, ↓reduceDIte] using updated
-  have entries : ∀ j, inactivityEntryAt config cached j = (inactivity.2.getD j 0).toNat :=
+  have entries : ∀ j, inactivityEntryAt config cached j = (inactivity.penalties.getD j 0).toNat :=
     fun j => by simp [inactivityEntryAt, altair, justOk, updateOk, inactiveOk]
   simp only [entries]
   exact passPenalties_le_priced_entries pq (indexKept indexable) (wellKept wellFormed) read

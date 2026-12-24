@@ -32,10 +32,10 @@ The EIPs that change the instruction define it:
 [eip2929]: https://eips.ethereum.org/EIPS/eip-2929#selfdestruct-changes
 [eip3529]: https://eips.ethereum.org/EIPS/eip-3529#specification
 [eip6780]: https://eips.ethereum.org/EIPS/eip-6780#specification
-[eip7708]: https://eips.ethereum.org/EIPS/eip-7708#specification
-[eip8037]: https://eips.ethereum.org/EIPS/eip-8037#gas-accounting-for-new-accounts
-[eip8038]: https://eips.ethereum.org/EIPS/eip-8038#selfdestruct
-[eip8246]: https://eips.ethereum.org/EIPS/eip-8246#specification
+[eip7708]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7708.md#specification
+[eip8037]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8037.md#gas-accounting-for-new-accounts
+[eip8038]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8038.md#selfdestruct
+[eip8246]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8246.md#specification
 -/
 
 @[expose] public section
@@ -50,16 +50,17 @@ variable {fork : Fork} {Meter : Type} [GasMeter Meter]
 /-- The price of SELFDESTRUCT at fork `fork`, for a cold or warm beneficiary.
 
 `createsAccount` says whether the beneficiary gets an account it lacks. -/
-def selfdestructCost (fork : Fork) (cold createsAccount : Bool) : Nat :=
-  let schedule := gasSchedule fork
-  -- The base, 5000 from Tangerine Whistle and nothing before.
-  --
+def selfdestructCost (fork : Fork) (access : AccessKind) (createsAccount : Bool) : Nat :=
   -- From Berlin, a cold beneficiary costs the price of a cold access more.
-  schedule.OPCODE_SELFDESTRUCT_BASE + (if cold then schedule.COLD_ACCOUNT_ACCESS else 0) +
+  let coldSurcharge := match access with
+    | .cold => accountAccessCost fork .cold
+    | .warm => 0
+  -- The base, 5000 from Tangerine Whistle and nothing before.
+  selfdestructBaseCost fork + coldSurcharge +
     -- From Tangerine Whistle, a beneficiary that gets an account costs 25000 more.
     --
     -- From Glamsterdam, it costs 9000, the write of an account, by EIP-8038.
-    (if createsAccount then schedule.OPCODE_SELFDESTRUCT_NEW_ACCOUNT else 0)
+    (if createsAccount then selfdestructNewAccountCost fork else 0)
 
 /-- The state gas of SELFDESTRUCT at fork `fork`.
 
@@ -166,13 +167,13 @@ def selfdestructStep (fork : Fork) (evm : Evm fork Meter) : Except EvmError (Evm
   -- EIP-2929: a beneficiary not in the accessed set costs a cold access more, and joins the set.
   --
   -- It joins before the gas check, whether or not ether moves; a halt discards the set either way.
-  let (cold, evm) := accessAddress evm beneficiary
+  let (access, evm) := accessAddress evm beneficiary
   -- From Glamsterdam, the frame must first hold the price for a beneficiary with an account.
   --
   -- Only then does it read the beneficiary.
   --
   -- EIP-7928 asks for both.
-  checkGas evm (selfdestructCost fork cold false)
+  checkGas evm (selfdestructCost fork access false)
   -- The read of the beneficiary, which EIP-7928 records, and which stays even on a halt.
   let evm := recordAccountRead evm beneficiary
   keepReads evm id do
@@ -188,9 +189,9 @@ def selfdestructStep (fork : Fork) (evm : Evm fork Meter) : Except EvmError (Evm
     -- So the refund is for an account that this frame and its callers do not yet delete.
     let refund :=
       if originator ∈ evm.substate.accountsToDelete then 0
-      else (gasSchedule fork).REFUND_SELF_DESTRUCT
+      else selfdestructRefund fork
     -- The price: the base, a cold access, and a new account, by EIP-150, EIP-2929 and EIP-8038.
-    let evm ← chargeGas evm (selfdestructCost fork cold createsAccount)
+    let evm ← chargeGas evm (selfdestructCost fork access createsAccount)
     -- From Glamsterdam, the state gas of a new account, after the execution gas, by EIP-8037.
     let evm ← chargeStateGas evm (selfdestructStateGas fork createsAccount)
     finishSelfdestruct fork beneficiary refund evm

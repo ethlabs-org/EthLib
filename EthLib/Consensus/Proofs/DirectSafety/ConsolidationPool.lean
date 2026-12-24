@@ -21,6 +21,10 @@ open Base
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
+/-- The pending consolidations of a state of any fork, and none before Electra. -/
+abbrev pendingQueue (s : ForkedBeaconState preset) : List PendingConsolidation :=
+  fundingSources s.state
+
 /-- The keys whose balance a consolidation event of the list lowers. -/
 def consolidationSources : List (BalanceEvent preset) → Finset Nat
   | [] => ∅
@@ -34,6 +38,19 @@ def consolidationSources : List (BalanceEvent preset) → Finset Nat
 /-- The credits of the consolidation events of the list, each at its credit limit. -/
 def consolidationCredits (events : List (BalanceEvent preset)) : Nat :=
   (events.map fun e => if e.source = .consolidations then e.creditLimit else 0).sum
+
+/-- The consolidation credits of two lists add up. -/
+theorem consolidationCredits_append (one two : List (BalanceEvent preset)) :
+    consolidationCredits (one ++ two) = consolidationCredits one + consolidationCredits two := by
+  simp [consolidationCredits]
+
+/-- A list with no consolidation event has no consolidation credit. -/
+theorem consolidationCredits_eq_zero {events : List (BalanceEvent preset)}
+    (none : ∀ e ∈ events, e.source ≠ .consolidations) : consolidationCredits events = 0 := by
+  unfold consolidationCredits
+  refine List.sum_eq_zero fun x member => ?_
+  obtain ⟨e, inside, rfl⟩ := List.mem_map.mp member
+  simp [none e inside]
 
 /-- The balance that the sources of the consolidation events can pay out.
 
@@ -129,26 +146,25 @@ private theorem lt_size_of_ne_zero {s : ForkedBeaconState preset} {i : Nat}
   by_contra outside
   exact nonzero (by simp [actualBalanceAt, Array.getElem?_eq_none (Nat.le_of_not_lt outside)])
 
-/-- The consolidation events credit a set of keys at most the pool of their sources.
-
-Three facts about the events suffice.
-
-Over all the events, each key loses at most its balance at `x` plus what it gains.
-
-Each consolidation event credits exactly what it debits.
-
-No consolidation event lowers the balance of a key of the set. -/
-theorem consolidation_credits_le_pool_of_conserved (x : ForkedBeaconState preset)
+/-- From three facts, the consolidation events credit a set at most the pool of their sources. -/
+theorem consolidation_credits_le_pool_of_conserved
+    -- The balances start at the state `x`, and `S` is a set of keys.
+    (x : ForkedBeaconState preset)
     (events : List (BalanceEvent preset)) (S : Finset Nat)
+    -- Over all the events, each key loses at most its balance at `x` plus what it gains.
     (conserved : ∀ i,
       (events.map fun e => actualBalanceAt e.before i - actualBalanceAt e.after i).sum ≤
         actualBalanceAt x i +
           (events.map fun e => actualBalanceAt e.after i - actualBalanceAt e.before i).sum)
+    -- Each consolidation event credits exactly what it debits.
     (transfers : ∀ e ∈ events, e.source = .consolidations → e.credits = e.debits)
+    -- No consolidation event lowers the balance of a key of the set.
     (outside : ∀ e ∈ events, e.source = .consolidations →
       ∀ i ∈ S, actualBalanceAt e.before i ≤ actualBalanceAt e.after i) :
+    -- Sum, over the consolidation events, the increases of the keys of `S`.
     (events.map fun e => if e.source = .consolidations then
       ∑ i ∈ S, (actualBalanceAt e.after i - actualBalanceAt e.before i) else 0).sum ≤
+      -- The sum is at most the balances of the sources at `x` and their other credits.
       consolidationPool x events := by
   -- No source is a key of the set.
   have disjoint : Disjoint S (consolidationSources events) := by
@@ -209,19 +225,25 @@ theorem consolidation_credits_le_pool_of_conserved (x : ForkedBeaconState preset
   unfold consolidationPool
   omega
 
-/-- Over the events of a replay, each balance ends at its start plus its credits less its debits.
-
-The events cover the run in order, and each one starts where the one before it ends. -/
+/-- Over the events of a replay, each balance ends at its start plus its credits less its debits. -/
 theorem _root_.EthLib.Consensus.Run.balanceEvents_conserved {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (early : y.fork < .glamsterdam) (high : Nat)
+    -- A run leads from `x` to `y`, and `high` is an epoch.
+    (run : Run config checks x y) (high : Nat)
+    -- The run ends by epoch `high + 1`, so the replay keeps each of its steps.
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    -- The replay of the run through `high` gives the events `events`.
     {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events)
+    -- The balance is read at a position `i`.
     (i : Nat) :
+    -- Add to the balance at `y` the debits at `i` over all the events.
     actualBalanceAt y i +
         (events.map fun e => actualBalanceAt e.before i - actualBalanceAt e.after i).sum =
+      -- The result equals the balance at `x` plus the credits at `i` over all the events.
       actualBalanceAt x i +
         (events.map fun e => actualBalanceAt e.after i - actualBalanceAt e.before i).sum := by
   -- The events run in order from the start of the run to its end.
+  --
+  -- Each event starts where the one before it ends.
   have chained : ∀ {a : ForkedBeaconState preset} {list : List (BalanceEvent preset)},
       BalanceChain a y list →
       actualBalanceAt y i +
@@ -236,7 +258,7 @@ theorem _root_.EthLib.Consensus.Run.balanceEvents_conserved {x y : ForkedBeaconS
       have later := ih chain.2
       simp only [List.map_cons, List.sum_cons]
       omega
-  exact chained (run_balanceChain_prefixes run early high endEpoch replayed).1
+  exact chained (run_balanceChain_prefixes run high endEpoch replayed).1
 
 /-- A pass of pending consolidations keeps the size and the total of the balances. -/
 private theorem pass_total {fork : Fork} (epoch : Epoch) (n : Nat) :
@@ -253,77 +275,76 @@ private theorem pass_total {fork : Fork} (epoch : Epoch) (n : Nat) :
     exact ⟨size, rfl⟩
   | cons c cs ih =>
     intro s t read ok size
-    simp only [passPendingConsolidations, bind_ok_iff, liftAccessor_ok] at ok
-    obtain ⟨v, found, ok⟩ := ok
-    split at ok
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-      obtain ⟨⟨u, m⟩, rest, rfl, rfl⟩ := ok
-      exact ih s u m rest size
-    · split at ok
-      · cases ok
-        exact ⟨size, rfl⟩
-      · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq,
-          Prod.mk.injEq] at ok
-        obtain ⟨balance, readBalance, lowered, lower, raised, raise, ⟨u, m⟩, rest, rfl, rfl⟩ := ok
-        have size1 := (sameSizes_decreaseBalance lower).2
-        have size2 := (sameSizes_increaseBalance raise).2
-        have later := ih raised u m rest (by omega)
-        refine ⟨later.1, later.2.trans ?_⟩
-        have located : s.balances.data[c.sourceIndex.toNat]? = some balance := by
-          unfold getBalance at readBalance
-          split at readBalance <;> cases readBalance
-          assumption
-        have sourceIn : c.sourceIndex.toNat < n := by
-          rw [← size]
-          exact (Array.getElem?_eq_some_iff.mp located).1
-        have targetIn : c.targetIndex.toNat < n := by
-          obtain ⟨inside, _⟩ := increaseBalance_eq_ok_iff.mp raise
-          omega
-        -- The source holds at least the amount that moves.
-        have cap : (balance ⊓ v.effectiveBalance).toNat ≤
-            actualBalanceAt ⟨fork, s⟩ c.sourceIndex.toNat := by
-          simp [actualBalanceAt, located, UInt64.toNat_min]
-        let moved := (balance ⊓ v.effectiveBalance).toNat
-        have raisedAt (j : Nat) : actualBalanceAt ⟨fork, raised⟩ j =
-            actualBalanceAt ⟨fork, lowered⟩ j + if c.targetIndex.toNat = j then moved else 0 :=
-          actualBalanceAt_increaseBalance raise j
-        have loweredAt (j : Nat) : actualBalanceAt ⟨fork, lowered⟩ j +
-            (if c.sourceIndex.toNat = j then moved else 0) = actualBalanceAt ⟨fork, s⟩ j := by
-          rw [actualBalanceAt_decreaseBalance lower]
-          split_ifs with one
-          · subst one
-            omega
-          · omega
-        have up := Finset.sum_congr rfl fun j (_ : j ∈ Finset.range n) => raisedAt j
-        have down := Finset.sum_congr rfl fun j (_ : j ∈ Finset.range n) => loweredAt j
-        rw [Finset.sum_add_distrib, Finset.sum_ite_eq] at up down
-        simp only [Finset.mem_range, sourceIn, targetIn, ↓reduceIte] at up down
-        exact up.trans down
+    obtain ⟨v, found, ⟨-, _, m, rest, ⟨⟩⟩ | ⟨-, -, ⟨⟩⟩ |
+      ⟨-, -, balance, lowered, raised, _, m, readBalance, lower, raise, rest, ⟨⟩⟩⟩ :=
+      passPendingConsolidations_steps ok
+    · exact ih s t m rest size
+    · exact ⟨size, rfl⟩
+    have size1 := (sameSizes_decreaseBalance lower).2
+    have size2 := (sameSizes_increaseBalance raise).2
+    have later := ih raised t m rest (by omega)
+    refine ⟨later.1, later.2.trans ?_⟩
+    have located : s.balances.data[c.sourceIndex.toNat]? = some balance :=
+      getBalance_eq_ok_iff.mp readBalance
+    have sourceIn : c.sourceIndex.toNat < n := by
+      rw [← size]
+      exact (Array.getElem?_eq_some_iff.mp located).1
+    have targetIn : c.targetIndex.toNat < n := by
+      obtain ⟨inside, _⟩ := increaseBalance_eq_ok_iff.mp raise
+      omega
+    -- The source holds at least the amount that moves.
+    have cap : (balance ⊓ v.effectiveBalance).toNat ≤
+        actualBalanceAt ⟨fork, s⟩ c.sourceIndex.toNat := by
+      simp [actualBalanceAt, located, UInt64.toNat_min]
+    let moved := (balance ⊓ v.effectiveBalance).toNat
+    have raisedAt (j : Nat) : actualBalanceAt ⟨fork, raised⟩ j =
+        actualBalanceAt ⟨fork, lowered⟩ j + if c.targetIndex.toNat = j then moved else 0 :=
+      actualBalanceAt_increaseBalance raise j
+    have loweredAt (j : Nat) : actualBalanceAt ⟨fork, lowered⟩ j +
+        (if c.sourceIndex.toNat = j then moved else 0) = actualBalanceAt ⟨fork, s⟩ j := by
+      rw [actualBalanceAt_decreaseBalance lower]
+      split_ifs with one
+      · subst one
+        omega
+      · omega
+    have up := Finset.sum_congr rfl fun j (_ : j ∈ Finset.range n) => raisedAt j
+    have down := Finset.sum_congr rfl fun j (_ : j ∈ Finset.range n) => loweredAt j
+    rw [Finset.sum_add_distrib, Finset.sum_ite_eq] at up down
+    simp only [Finset.mem_range, sourceIn, targetIn, ↓reduceIte] at up down
+    exact up.trans down
 
 /-- A pass of pending consolidations credits exactly what it debits. -/
 private theorem consolidations_exact {fork : Fork} {s t : BeaconState preset fork}
-    {electra : .pectra ≤ fork} (ok : processPendingConsolidations s electra = .ok t)
+    -- The fork is Electra or later.
+    {electra : .pectra ≤ fork}
+    -- The pass of pending consolidations takes `s` to `t`.
+    (ok : processPendingConsolidations s electra = .ok t)
+    -- The event has any credit limit `credit` and debit limit `debit`.
     (credit debit : Nat) :
-    (⟨.consolidations, ⟨fork, s⟩, ⟨fork, t⟩, credit, debit⟩ : BalanceEvent preset).credits =
-      (⟨.consolidations, ⟨fork, s⟩, ⟨fork, t⟩, credit, debit⟩ :
-        BalanceEvent preset).debits := by
-  obtain ⟨⟨u, n⟩, processed, balances, -⟩ := processPendingConsolidations_pass ok
-  have facts := pass_total _ s.balances.data.size _ s u n processed rfl
-  have sizeT : t.balances.data.size = s.balances.data.size := by
-    rw [balances]
-    exact facts.1
-  have pointT (j : Nat) : actualBalanceAt ⟨fork, t⟩ j = actualBalanceAt ⟨fork, u⟩ j := by
-    simp [actualBalanceAt, balances]
+    -- Take the balance gains of the event of the pass from `s` to `t` with those limits.
+    ({ source := .consolidations
+       before := ⟨fork, s⟩
+       after := ⟨fork, t⟩
+       creditLimit := credit
+       debitLimit := debit } : BalanceEvent preset).credits =
+      -- They equal the balance losses of the same event.
+      ({ source := .consolidations
+         before := ⟨fork, s⟩
+         after := ⟨fork, t⟩
+         creditLimit := credit
+         debitLimit := debit } : BalanceEvent preset).debits := by
+  obtain ⟨-, passed, read, -, pass, -, rfl⟩ := processPendingConsolidations_eq ok
+  have facts := pass_total _ s.balances.data.size _ s passed read pass rfl
   -- At each key, the credit and the start balance equal the debit and the end balance.
   have key (j : Nat) :
-      (actualBalanceAt ⟨fork, t⟩ j - actualBalanceAt ⟨fork, s⟩ j) + actualBalanceAt ⟨fork, s⟩ j =
-        (actualBalanceAt ⟨fork, s⟩ j - actualBalanceAt ⟨fork, t⟩ j) +
-          actualBalanceAt ⟨fork, u⟩ j := by
-    rw [← pointT]
+      (actualBalanceAt ⟨fork, passed⟩ j - actualBalanceAt ⟨fork, s⟩ j) +
+          actualBalanceAt ⟨fork, s⟩ j =
+        (actualBalanceAt ⟨fork, s⟩ j - actualBalanceAt ⟨fork, passed⟩ j) +
+          actualBalanceAt ⟨fork, passed⟩ j := by
     omega
   have both := Finset.sum_congr rfl fun j (_ : j ∈ Finset.range s.balances.data.size) => key j
   rw [Finset.sum_add_distrib, Finset.sum_add_distrib, facts.2] at both
-  simp only [BalanceEvent.credits, BalanceEvent.debits, sizeT]
+  simp only [BalanceEvent.credits, BalanceEvent.debits, actualBalanceAt, facts.1] at both ⊢
   omega
 
 /-- Each consolidation event of the list credits exactly what it debits. -/
@@ -360,59 +381,6 @@ private theorem exact_carry {fork : Fork}
   simp only [carryBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
   obtain ⟨_, _, rfl⟩ := ok
   exact initial
-
-/-- The replay of a block records no consolidation event. -/
-private theorem exact_block {fork : Fork} {s : BeaconState preset fork}
-    (early : fork < .glamsterdam) (engine : ExecutionEngine preset fork)
-    (block : BeaconBlock preset fork) {post : BalanceReplay preset fork}
-    (ok : blockBalanceReplay (config := config) (checks := checks)
-      early engine s block = .ok post) : ConsolidationsExact post.2 := by
-  unfold blockBalanceReplay at ok
-  obtain ⟨headed, headedOk, rest⟩ := bind_ok_iff.mp ok
-  have headedExact := exact_carry (fun _ member => by cases member) headedOk
-  by_cases bellatrix : .bellatrix ≤ fork
-  case' pos =>
-    simp only [bellatrix, ↓reduceDIte] at rest
-    obtain ⟨executed, executedOk, rest⟩ := bind_ok_iff.mp rest
-    have executedExact := exact_record (by decide) headedExact executedOk
-  case' neg =>
-    simp only [bellatrix, ↓reduceDIte, pure, Except.pure, bind_ok_iff,
-      Except.ok.injEq, exists_eq_left'] at rest
-    have executedExact := headedExact
-  all_goals
-    try simp only [bind_ok_iff] at rest
-    obtain ⟨randao, randaoOk, voted, votedOk, expected, _, _, _,
-      proposed, proposedOk, attested, attestedOk, rewarded, rewardedOk, deposited, depositOk,
-      exited, exitOk, changed, changedOk, rest⟩ := rest
-    have randaoExact := exact_carry executedExact randaoOk
-    have votedExact := exact_carry randaoExact votedOk
-    have proposedExact := foldlM_ok_invariant (fun p => ConsolidationsExact p.2)
-      (fun _ _ _ h ok => exact_record (by decide) h ok) votedExact proposedOk
-    have attestedExact := foldlM_ok_invariant (fun p => ConsolidationsExact p.2)
-      (fun _ _ _ h ok => exact_record (by decide) h ok) proposedExact attestedOk
-    have rewardedExact := foldlM_ok_invariant (fun p => ConsolidationsExact p.2)
-      (fun _ _ _ h ok => exact_record (by decide) h ok) attestedExact rewardedOk
-    have depositedExact := foldlM_ok_invariant (fun p => ConsolidationsExact p.2)
-      (fun _ _ _ h ok => exact_record (by decide) h ok) rewardedExact depositOk
-    have exitedExact := exact_carry depositedExact exitOk
-    have changedExact := exact_carry exitedExact changedOk
-    by_cases electra : .pectra ≤ fork
-    case' pos =>
-      simp only [electra, ↓reduceDIte, bind_ok_iff] at rest
-      obtain ⟨deposits, depositRequestOk, withdrawals, withdrawalOk,
-        requested, consolidations, rest⟩ := rest
-      have depositsExact := exact_carry changedExact depositRequestOk
-      have withdrawalsExact := exact_carry depositsExact withdrawalOk
-      have requestedExact := foldlM_ok_invariant (fun p => ConsolidationsExact p.2)
-        (fun _ _ _ h ok => exact_record (by decide) h ok) withdrawalsExact consolidations
-    case' neg =>
-      simp only [electra, ↓reduceDIte, pure, Except.pure, bind_ok_iff,
-        Except.ok.injEq, exists_eq_left'] at rest
-      have requestedExact := changedExact
-    all_goals
-      split at rest
-      · exact exact_record (by decide) requestedExact rest
-      · cases rest; exact requestedExact
 
 /-- In the replay of an epoch, the pass of pending consolidations credits what it debits. -/
 private theorem exact_epoch {fork : Fork} {s : BeaconState preset fork}
@@ -455,38 +423,32 @@ private theorem exact_epoch {fork : Fork} {s : BeaconState preset fork}
     · cases step; exact held
   all_goals simp [EpochStage.prefixStages] at member
 
-/-- The events of a step before Gloas credit what they debit at each consolidation. -/
+/-- The events of a step credit what they debit at each consolidation. -/
 private theorem exact_step {x y : ForkedBeaconState preset} (step : Step config checks x y)
-    (early : y.fork < .glamsterdam) {events : List (BalanceEvent preset)}
+    {events : List (BalanceEvent preset)}
     (replayed : step.balanceEvents = .ok events) : ConsolidationsExact events := by
-  have before : x.fork < .glamsterdam := Nat.lt_of_le_of_lt step.chainStep.fork_le early
   cases step with
   | block engine signed due ok =>
-    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
-    obtain ⟨recorded, replay⟩ := blockBalanceReplay_result _ _ before engine signed.message
-      run.processedOk
-    simp only [Step.balanceEvents, before, ↓reduceDIte, replay, bind, Except.bind,
-      pure, Except.pure, Except.ok.injEq] at replayed
-    subst events
-    exact exact_block before engine signed.message replay
+    -- At every fork, a block records no consolidation event.
+    exact fun e member source =>
+      absurd source (Step.block_balanceEvents_no_consolidations replayed e member)
   | slot ok =>
     obtain ⟨advanced, cached, crossings, -, -, -, crossingOk, split⟩ :=
-      Step.balanceEvents_slot ok early replayed
+      Step.balanceEvents_slot_any_fork ok replayed
     -- The upgrades record only crossings.
     have crossed : ConsolidationsExact crossings := by
       intro e member sourceEq
       have crossing := upgradeBalanceReplay_crossing crossingOk e member
       rw [sourceEq] at crossing
       cases crossing
-    rcases split with ⟨-, rfl⟩ | ⟨middle, -, recorded, recordOk, -, -, -, rfl, -⟩
+    rcases split with ⟨-, rfl⟩ | ⟨middle, -, -, recorded, recordOk, -, -, -, -, -, -, -, rfl, -⟩
     · exact crossed
     · exact exact_append (exact_epoch recordOk) crossed
 
-/-- Each consolidation event of a replay credits exactly what it debits. -/
-theorem _root_.EthLib.Consensus.Run.consolidation_credits_eq_debits
-    {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (early : y.fork < .glamsterdam) (high : Nat) {events : List (BalanceEvent preset)}
-    (replayed : run.balanceEvents high = .ok events) :
+/-- Each consolidation event of a replay credits exactly what it debits, at every fork. -/
+theorem _root_.EthLib.Consensus.Run.consolidation_credits_eq_debits_any_fork
+    {x y : ForkedBeaconState preset} (run : Run config checks x y) (high : Nat)
+    {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events) :
     ∀ e ∈ events, e.source = .consolidations → e.credits = e.debits := by
   induction run generalizing events with
   | nil =>
@@ -495,12 +457,20 @@ theorem _root_.EthLib.Consensus.Run.consolidation_credits_eq_debits
   | @snoc middle last pre step ih =>
     simp only [Run.balanceEvents, bind_ok_iff] at replayed
     obtain ⟨prior, priorOk, rest⟩ := replayed
-    have priorExact := ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early) priorOk
+    have priorExact := ih priorOk
     split at rest
     · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
       obtain ⟨added, addedOk, rfl⟩ := rest
-      exact exact_append priorExact (exact_step step early addedOk)
+      exact exact_append priorExact (exact_step step addedOk)
     · cases rest
       exact priorExact
+
+/-- Each consolidation event of a replay credits exactly what it debits. -/
+theorem _root_.EthLib.Consensus.Run.consolidation_credits_eq_debits
+    {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (_early : y.fork < .glamsterdam) (high : Nat) {events : List (BalanceEvent preset)}
+    (replayed : run.balanceEvents high = .ok events) :
+    ∀ e ∈ events, e.source = .consolidations → e.credits = e.debits :=
+  run.consolidation_credits_eq_debits_any_fork high replayed
 
 end EthLib.Consensus.DirectSafety

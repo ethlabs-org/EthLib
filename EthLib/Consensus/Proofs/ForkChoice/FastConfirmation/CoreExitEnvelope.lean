@@ -89,7 +89,7 @@ theorem Run.scheduledCap_kept {g : ForkedBeaconState preset} {s : BeaconState pr
       obtain ⟨slot, rfl⟩ := advanceSlot_steps advancedOk
       obtain ⟨_, cachedEq⟩ := processSlot_ok slot.cachedOk
       have cached : slot.cached.validators.data[i.toNat]? = some m := by rw [cachedEq]; exact read
-      obtain ⟨_, epoch⟩ | ⟨_, unchanged⟩ := epochIfLast_cases slot.epochedOk
+      obtain ⟨_, epoch⟩ | ⟨_, unchanged⟩ := processEpochIfLastSlot_cases slot.epochedOk
       · have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
         simp only [processEpoch, altair, ↓reduceDIte] at epoch
         obtain ⟨w, written, -⟩ := processEpochAltair_credentials epoch cached
@@ -209,7 +209,7 @@ private theorem balanceAt_split_le_capAt {g : ForkedBeaconState preset}
   have readP : pulled.validators.data[i.toNat]? = some w := readW
   have own := UInt64.le_iff_toNat_le.mp (pre.effectiveBalance_le_maxEffectiveBalance genesis caps
     izar v (Array.mem_of_getElem? read))
-  simpa [balanceAt, PinTerms.capAt, read, readP, withdrawalMaxEffectiveBalance, izar, same]
+  simpa [balanceAt, PinTerms.capAt, read, readP, maxEffectiveBalanceAtFork, izar, same]
     using own
 
 /-- **Within depth four, a core member that exits on a branch is outside the call's next core.**

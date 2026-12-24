@@ -3,6 +3,8 @@ module
 public import EthLib.Execution.Trie.Proof
 public import EthLib.Execution.Proofs.Trie.Order
 public import EthLib.Serialization.Proofs.Rlp.Canonical
+import EthLib.Base.Except
+import EthLib.Base.Proofs.MapM
 import EthLib.Base.Proofs.CodeInjective
 
 /-!
@@ -24,7 +26,38 @@ namespace EthLib.Execution.Trie
 open EthLib.Base
 open EthLib.Serialization.Rlp
 
-/-! ## The plain-hash instances -/
+/-! ## The proof below a node, recomputed from the keys -/
+
+/-- The proof below the node of `obj` at `level`, for the rest `path` of a key.
+
+It recomposes each node on the path from the keys, and it is the form that the theorems state. -/
+def proofBelow (hash : ByteArray → Hash32) :
+    (fuel : Nat) → (obj : List (List Nibble × ByteArray)) → (level : Nat) → (path : List Nibble) →
+      Except RlpError (List ByteArray)
+  -- The budget counts the nodes on the path, and one more than the length of `path` is enough.
+  | 0, _, _, _ => pure []
+  | fuel + 1, obj, level, path => do
+    -- The proof of the child that the path enters, the keys `sub` at `deeper`.
+    let child (sub : List (List Nibble × ByteArray)) (deeper : Nat) (restOfPath : List Nibble) := do
+      let encoded ← encode (unencoded (← patricialize hash sub deeper))
+      let below ← proofBelow hash fuel sub deeper restOfPath
+      -- A child with `||RLP(c(𝔍, i))|| < 32` sits inside its parent, so the proof lists no node.
+      return (if encoded.size < 32 then [] else [encoded]) ++ below
+    match ← patricialize hash obj level with
+    -- An extension that the path follows, then its child.
+    | some (.extension keySegment _) =>
+      if keySegment = path.take keySegment.length then
+        child obj (level + keySegment.length) (path.drop keySegment.length)
+      else
+        return []
+    -- A branch, then the child `u(j)` of the next nibble `j`.
+    | some (.branch _ _) =>
+      match path with
+      | [] => return []
+      | nibble :: restOfPath =>
+        child (obj.filter fun (key, _) => key[level]? = some nibble) (level + 1) restOfPath
+    -- No node or a leaf: the path ends here.
+    | _ => return []
 
 /-- A budget of zero gives an empty proof. -/
 theorem proofBelow_zero (hash : ByteArray → Hash32) (obj : List (List Nibble × ByteArray))
@@ -33,42 +66,54 @@ theorem proofBelow_zero (hash : ByteArray → Hash32) (obj : List (List Nibble �
 
 /-- One more unit of budget follows the child that the path enters, with a plain hash. -/
 theorem proofBelow_succ (hash : ByteArray → Hash32) (fuel : Nat)
+    -- The statement holds for all keys `obj`, node level `level` and rest `path` of the key's path.
     (obj : List (List Nibble × ByteArray)) (level : Nat) (path : List Nibble) :
+    -- The proof with one more unit of budget is the computation below.
     proofBelow hash (fuel + 1) obj level path = (do
+      -- The proof of a child, from the keys `sub` at level `deeper`, is computed as below.
       let child (sub : List (List Nibble × ByteArray)) (deeper : Nat) (restOfPath : List Nibble) :=
         do
         let encoded ← encode (unencoded (← patricialize hash sub deeper))
         let below ← proofBelow hash fuel sub deeper restOfPath
+        -- A child of fewer than 32 encoded bytes sits inside its parent, so it adds no node.
         return (if encoded.size < 32 then [] else [encoded]) ++ below
       match ← patricialize hash obj level with
+      -- The extension that the path follows leads to its child; else the proof ends.
       | some (.extension keySegment _) =>
         if keySegment = path.take keySegment.length then
           child obj (level + keySegment.length) (path.drop keySegment.length)
         else
           return []
+      -- A branch leads to the child of the next nibble, if the path has one.
       | some (.branch _ _) =>
         match path with
         | [] => return []
         | nibble :: restOfPath =>
           child (obj.filter fun (key, _) => key[level]? = some nibble) (level + 1) restOfPath
-      | _ => return [] : Except RlpError _) := by
-  simp only [proofBelow, proofBelowM, ExceptT.run, exceptT_id_bind, exceptT_id_pure,
-    exceptT_id_monadLift, except_bind_eq]
+      -- With no node or a leaf, the path ends here.
+      | _ => return [] : Except RlpError _) :=
   rfl
 
-/-- Below an extension that the path follows, the proof holds the child, then the proof below it.
-
-It holds the child only when the child is held by hash. -/
+/-- Below an extension that the path follows, the proof holds the child, then the proof below it. -/
 theorem proofBelow_extension {hash : ByteArray → Hash32} {fuel : Nat}
+    -- The keys, the level of the node, the rest of the key's path and the extension's segment.
     {obj : List (List Nibble × ByteArray)} {level : Nat} {path keySegment : List Nibble}
+    -- The extension's child item, the child node, its encoding and the proof below the node.
     {subnode : Item} {child : Option InternalNode} {encoded : ByteArray} {below : List ByteArray}
+    -- The node of the keys at `level` is an extension with the segment `keySegment`.
     (hnode : patricialize hash obj level = .ok (some (.extension keySegment subnode)))
+    -- The node of the keys after the segment is `child`.
     (hchild : patricialize hash obj (level + keySegment.length) = .ok child)
+    -- The child encodes as `encoded`.
     (hencode : encode (unencoded child) = .ok encoded)
+    -- The path starts with the segment, so it follows the extension.
     (hfollow : keySegment = path.take keySegment.length)
+    -- With one more unit of budget, the proof below the node is `below`.
     (h : proofBelow hash (fuel + 1) obj level path = .ok below) :
+    -- The proof below the child, after the segment, is some `below'`.
     ∃ below', proofBelow hash fuel obj (level + keySegment.length)
         (path.drop keySegment.length) = .ok below' ∧
+      -- The proof holds the child, only when the child is held by hash, then `below'`.
       below = (if encoded.size < 32 then [] else [encoded]) ++ below' := by
   simp only [proofBelow_succ, hnode, Bind.bind, Except.bind] at h
   rw [ite_eq_left_of_eq_true _ _ (eq_true hfollow)] at h
@@ -80,20 +125,27 @@ theorem proofBelow_extension {hash : ByteArray → Hash32} {fuel : Nat}
     simp only [hrest, pure, Except.pure, Except.ok.injEq] at h
     exact ⟨below', rfl, h.symm⟩
 
-/-- Below a branch, the proof holds the child of the next nibble, then the proof below it.
-
-It holds the child only when the child is held by hash. -/
+/-- Below a branch, the proof holds the child of the next nibble, then the proof below it. -/
 theorem proofBelow_branch {hash : ByteArray → Hash32} {fuel : Nat}
+    -- The keys, the level of the node, the next nibble and the rest of the key's path.
     {obj : List (List Nibble × ByteArray)} {level : Nat} {nibble : Nibble} {path : List Nibble}
+    -- The branch's children and value, and the child node of the nibble.
     {subnodes : Vector Item 16} {value : ByteArray} {child : Option InternalNode}
+    -- The child's encoding and the proof below the node.
     {encoded : ByteArray} {below : List ByteArray}
+    -- The node of the keys at `level` is a branch.
     (hnode : patricialize hash obj level = .ok (some (.branch subnodes value)))
+    -- The node of the keys whose nibble at `level` is `nibble`, one level down, is `child`.
     (hchild : patricialize hash (obj.filter fun entry => decide (entry.1[level]? = some nibble))
       (level + 1) = .ok child)
+    -- The child encodes as `encoded`.
     (hencode : encode (unencoded child) = .ok encoded)
+    -- With one more unit of budget, the proof below the node for the path is `below`.
     (h : proofBelow hash (fuel + 1) obj level (nibble :: path) = .ok below) :
+    -- The proof below the child, for the rest of the path, is some `below'`.
     ∃ below', proofBelow hash fuel (obj.filter fun entry => decide (entry.1[level]? = some nibble))
         (level + 1) path = .ok below' ∧
+      -- The proof holds the child, only when the child is held by hash, then `below'`.
       below = (if encoded.size < 32 then [] else [encoded]) ++ below' := by
   simp only [proofBelow_succ, hnode, Bind.bind, Except.bind] at h
   simp only [hchild, hencode] at h
@@ -104,34 +156,6 @@ theorem proofBelow_branch {hash : ByteArray → Hash32} {fuel : Nat}
     simp only [hrest, pure, Except.pure, Except.ok.injEq] at h
     exact ⟨below', rfl, h.symm⟩
 
-/-- The proof of a key, with a plain hash. -/
-theorem getProof_eq (hash : ByteArray → Hash32) (trie : Trie) (key : ByteArray) :
-    getProof hash trie key = do
-      let obj ← prepareData hash trie.data trie.secured
-      let path := keyPath hash trie.secured key
-      let encoded ← (encode (unencoded (← (patricialize hash obj 0).mapError .rlp))).mapError .rlp
-      let below ← (proofBelow hash (path.length + 1) obj 0 path).mapError .rlp
-      return encoded :: below := by
-  simp only [getProof, getProofM, prepareProofM, ProofTrie.proofM, ExceptT.run, exceptT_id_bind,
-    exceptT_id_adapt, exceptT_id_monadLift, exceptT_id_lift, except_bind_eq, prepareData,
-    patricialize, keyPath, proofBelow, ExceptT.run]
-  cases prepareDataM (m := Id) hash trie.data trie.secured with
-  | error => rfl
-  | ok obj =>
-    simp only [Except.bind, Except.mapError]
-    cases patricializeM (m := Id) hash obj 0 with
-    | error => rfl
-    | ok node =>
-      dsimp only
-      cases encode (unencoded node) <;> rfl
-
-/-- The proof of a key is the proof that the prepared trie gives. -/
-theorem getProof_of_prepareProof {hash : ByteArray → Hash32} {trie : Trie} {t : ProofTrie}
-    (h : prepareProof hash trie = .ok t) (key : ByteArray) :
-    getProof hash trie key = t.proof hash key := by
-  simp only [prepareProof, ExceptT.run] at h
-  simp only [getProof, getProofM, ExceptT.run, exceptT_id_bind, h, ProofTrie.proof, Except.bind]
-
 /-! ## Decoding inverts `unencoded` -/
 
 /-- A leaf decodes from its item. -/
@@ -139,25 +163,71 @@ theorem decodeNode_leaf (restOfKey : List Nibble) (value : ByteArray) :
     decodeNode (unencoded (some (.leaf restOfKey value))) = .ok (.leaf restOfKey value) := by
   simp only [unencoded, decodeNode, compactToNibbleList_nibbleListToCompact]
 
-/-- An extension that consumes at least one nibble decodes from its item. -/
-theorem decodeNode_extension {keySegment : List Nibble} (hsegment : keySegment ≠ []) (subnode : Item) :
-    decodeNode (unencoded (some (.extension keySegment subnode))) = .ok (.extension keySegment subnode) := by
+/-- An extension decodes from its item when it consumes a nibble and holds a branch or a hash. -/
+theorem decodeNode_extension {keySegment : List Nibble} (hsegment : keySegment ≠ [])
+    {subnode : Item}
+    -- The child passes the size check of the extension.
+    (hcheck : checkReference subnode = .ok ())
+    -- The child is a branch inside the extension, or a reference of some bytes.
+    (hchild : isBranchItem subnode = true ∨ ∃ digest, subnode = .bytes digest ∧ digest.size ≠ 0) :
+    -- The item of the extension decodes as the extension.
+    decodeNode (unencoded (some (.extension keySegment subnode)))
+      = .ok (.extension keySegment subnode) := by
   match keySegment, hsegment with
-  | _ :: _, _ => simp only [unencoded, decodeNode, compactToNibbleList_nibbleListToCompact]
+  | _ :: _, _ =>
+    simp only [unencoded, decodeNode, compactToNibbleList_nibbleListToCompact, hcheck,
+      Bind.bind, Except.bind]
+    rcases hchild with hbranch | ⟨digest, rfl, hdigest⟩
+    · cases subnode with
+      | list => simp [hbranch, pure, Except.pure]
+      | bytes => cases hbranch
+    · simp [hdigest, pure, Except.pure]
 
-/-- A list of 17 items decodes as a branch when its last item is a byte string. -/
+/-- A list of 17 items decodes as a branch when its last item is a byte string.
+
+The branch must hold short children inside it, and set two of its children and its value. -/
 theorem decodeNode_seventeen (items : List Item) (hlength : items.length = 17) :
+    -- The list decodes by its last item.
     decodeNode (.list items)
       = match items[16] with
-        | .bytes value => .ok (.branch ⟨(items.take 16).toArray, by simp [hlength]⟩ value)
+        -- A byte string: the value of a branch, whose children pass the checks of a branch.
+        | .bytes value => do
+          (items.take 16).forM checkReference
+          let children := (items.take 16).countP fun child => child ≠ .bytes .empty
+          let set := children + if value.size = 0 then 0 else 1
+          if set < 2 then throw .sparseBranch
+          return .branch ⟨(items.take 16).toArray, by simp [hlength]⟩ value
+        -- A list: no node.
         | .list _ => .error .invalidNode := by
   match items, hlength with
   | _ :: _ :: _ :: _, hlength =>
     simp only [decodeNode, hlength, ↓reduceDIte]
     rfl
 
-/-- A branch decodes from its item. -/
-theorem decodeNode_branch (subnodes : Vector Item 16) (value : ByteArray) :
+/-- The checks of a branch on its children and its value pass, so it gives its node. -/
+theorem branch_checks_ok {children : List Item} {value : ByteArray} {node : InternalNode}
+    -- The children pass the size check of the branch.
+    (hchecks : ∀ child ∈ children, checkReference child = .ok ())
+    -- At least two of the children and the value are set.
+    (hset : 2 ≤ children.countP (fun child => child ≠ .bytes .empty) +
+      if value.size = 0 then 0 else 1) :
+    -- The checks of the branch pass, and it gives `node`.
+    (do
+      children.forM checkReference
+      let set := children.countP (fun child => child ≠ .bytes .empty) +
+        if value.size = 0 then 0 else 1
+      if set < 2 then throw ProofError.sparseBranch
+      return node : Except ProofError InternalNode) = .ok node := by
+  rw [forM_ok_iff.mpr hchecks]
+  simp only [Bind.bind, Except.bind, Nat.not_lt.mpr hset, ↓reduceIte, pure, Except.pure]
+
+/-- A branch decodes from its item when it holds short children inside and sets two slots. -/
+theorem decodeNode_branch (subnodes : Vector Item 16) (value : ByteArray)
+    -- The children pass the size check of the branch.
+    (hchecks : ∀ child ∈ subnodes.toList, checkReference child = .ok ())
+    -- At least two of its children and its value are set.
+    (hset : 2 ≤ subnodes.toList.countP (fun child => child ≠ .bytes .empty) +
+      if value.size = 0 then 0 else 1) :
     decodeNode (unencoded (some (.branch subnodes value))) = .ok (.branch subnodes value) := by
   have hlength : (subnodes.toList ++ [Item.bytes value]).length = 17 := by simp
   simp only [unencoded]
@@ -168,10 +238,124 @@ theorem decodeNode_branch (subnodes : Vector Item 16) (value : ByteArray) :
     simp
   simp only [hlast]
   -- The first 16 items are the children.
-  have htake : (subnodes.toList ++ [Item.bytes value]).take 16 = subnodes.toList := List.take_left' (by simp)
-  congr 3
-  rw [htake]
-  rfl
+  have htake : (subnodes.toList ++ [Item.bytes value]).take 16 = subnodes.toList :=
+    List.take_left' (by simp)
+  simp only [htake]
+  exact branch_checks_ok hchecks hset
+
+/-- An item decodes as the node `node` exactly when it is its RLP structure and passes the checks.
+
+A leaf may have an empty path.
+
+The checks read each child for its size and its shape only, and do not decode it. -/
+theorem decodeNode_eq_ok_iff (item : Item) (node : InternalNode) :
+    decodeNode item = .ok node ↔
+      -- The item is the RLP structure of the node.
+      item = unencoded (some node) ∧
+        -- An extension consumes at least one nibble.
+        (∀ segment child, node = .extension segment child → segment ≠ [] ∧
+          -- It holds its child inside it only when the child encodes in fewer than 32 bytes.
+          checkReference child = .ok () ∧
+          -- The child is a branch inside it, or a reference of some bytes.
+          (isBranchItem child = true ∨ ∃ digest, child = .bytes digest ∧ digest.size ≠ 0)) ∧
+        -- A branch holds each child inside it only when it encodes in fewer than 32 bytes.
+        ∀ children value, node = .branch children value →
+          (∀ child ∈ children.toList, checkReference child = .ok ()) ∧
+          -- At least two of its children and its value are set.
+          2 ≤ children.toList.countP (fun child => child ≠ .bytes .empty) +
+            if value.size = 0 then 0 else 1 := by
+  constructor
+  · intro h
+    match item with
+    | .bytes _ => cases h
+    | .list items =>
+      by_cases hpair : ∃ compact second, items = [.bytes compact, second]
+      · obtain ⟨compact, second, rfl⟩ := hpair
+        cases hc : compactToNibbleList compact with
+        | error e => simp [decodeNode, hc] at h
+        | ok decoded =>
+          obtain ⟨path, isLeaf⟩ := decoded
+          have hcompact := (compactToNibbleList_eq_ok_iff compact path isLeaf).mp hc
+          cases isLeaf with
+          | true =>
+            cases second with
+            | bytes value =>
+              simp only [decodeNode, hc, Except.ok.injEq] at h
+              subst h
+              simp [unencoded, hcompact]
+            | list _ => simp [decodeNode, hc] at h
+          | false =>
+            cases path with
+            | nil => simp [decodeNode, hc] at h
+            | cons nibble rest =>
+              simp only [decodeNode, hc] at h
+              -- The child passes the size check, and is a branch or a reference.
+              cases hcheck : checkReference second with
+              | error => simp [hcheck, Bind.bind, Except.bind] at h
+              | ok =>
+                simp only [hcheck, Bind.bind, Except.bind] at h
+                have ⟨hchild, hnode⟩ : (isBranchItem second = true ∨
+                    ∃ digest, second = .bytes digest ∧ digest.size ≠ 0) ∧
+                    node = .extension (nibble :: rest) second := by
+                  cases second with
+                  | list items =>
+                    cases hbranch : isBranchItem (.list items)
+                    · simp [hbranch] at h
+                    · simp only [hbranch] at h
+                      exact ⟨.inl rfl, by simpa [pure, Except.pure] using h.symm⟩
+                  | bytes digest =>
+                    by_cases hzero : digest.size = 0
+                    · simp [hzero] at h
+                    · simp only [hzero, ↓reduceIte] at h
+                      exact ⟨.inr ⟨digest, rfl, hzero⟩, by simpa [pure, Except.pure] using h.symm⟩
+                subst hnode
+                refine ⟨by simp [unencoded, hcompact], ?_, by simp⟩
+                rintro segment child ⟨⟩
+                exact ⟨by simp, hcheck, hchild⟩
+      · by_cases hlen : items.length = 17
+        · have hdrop : items.drop 16 = [items[16]] := by
+            rw [List.drop_eq_getElem_cons (by omega), List.drop_eq_nil_of_le (by omega)]
+          rw [decodeNode_seventeen items hlen] at h
+          generalize items[16] = last at h hdrop
+          cases last with
+          | list _ => cases h
+          | bytes value =>
+            -- The children pass the size check, and at least two slots are set.
+            cases hchecks : (items.take 16).forM checkReference with
+            | error => simp [hchecks, Bind.bind, Except.bind] at h
+            | ok =>
+              simp only [hchecks, Bind.bind, Except.bind] at h
+              by_cases hset : (items.take 16).countP (fun child => child ≠ .bytes .empty) +
+                  (if value.size = 0 then 0 else 1) < 2
+              · simp only [hset, ↓reduceIte] at h
+                cases h
+              · simp only [hset, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at h
+                subst h
+                refine ⟨?_, by simp, ?_⟩
+                · simp only [unencoded, Vector.toList_mk, Item.list.injEq]
+                  rw [← hdrop]
+                  exact (List.take_append_drop 16 items).symm
+                · rintro children value' ⟨⟩
+                  refine ⟨?_, by simpa using hset⟩
+                  simpa using forM_ok_iff.mp hchecks
+        · exfalso
+          unfold decodeNode at h
+          split at h
+          · rename_i compact second heq
+            exact hpair ⟨compact, second, by injection heq⟩
+          · rename_i _ items' _ heq
+            cases heq
+            simp [hlen] at h
+          · cases h
+  · rintro ⟨rfl, hextension, hbranch⟩
+    cases node with
+    | leaf restOfKey value => exact decodeNode_leaf restOfKey value
+    | extension keySegment subnode =>
+      obtain ⟨hsegment, hcheck, hchild⟩ := hextension keySegment subnode rfl
+      exact decodeNode_extension hsegment hcheck hchild
+    | branch subnodes value =>
+      obtain ⟨hchecks, hset⟩ := hbranch subnodes value rfl
+      exact decodeNode_branch subnodes value hchecks hset
 
 /-! ## Following a reference -/
 
@@ -198,20 +382,38 @@ theorem unencoded_some_ne_empty (node : InternalNode) : unencoded (some node) �
   · cases node <;> cases h
 
 /-- A node held inside its parent is followed without a proof node. -/
-theorem resolve_unencoded (hash : ByteArray → Hash32) (node : Option InternalNode) (proof : List ByteArray) :
-    resolve hash (unencoded node) proof = .ok (unencoded node, proof) := by
+theorem resolve_unencoded (hash : ByteArray → Hash32) (node : Option InternalNode)
+    (proof : List ByteArray) {isRoot : Bool} :
+    resolve hash (unencoded node) proof isRoot = .ok (unencoded node, proof) := by
   rcases unencoded_shape node with ⟨items, h⟩ | h <;> rw [h] <;> rfl
+
+/-- A node held by hash that encodes in fewer than 32 bytes is rejected, unless it is the root. -/
+theorem resolve_eq_hashedNode (hash : ByteArray → Hash32) {digest encoded : ByteArray}
+    -- The reference has 32 bytes, the hash of the next proof node.
+    (hdigest : digest.size = 32) (hhash : (hash encoded).toList = digest.data.toList)
+    -- That node encodes in fewer than 32 bytes.
+    (hsize : encoded.size < 32) (rest : List ByteArray) :
+    resolve hash (.bytes digest) (encoded :: rest) = .error (.hashedNode encoded.size) := by
+  simp [resolve, hdigest, hhash, Nat.not_le.mpr hsize, Bind.bind, Except.bind]
+  rfl
 
 /-- The bytes of a hash have 32 bytes. -/
 theorem size_hashBytes (digest : Hash32) : (⟨digest.toArray⟩ : ByteArray).size = 32 := by
   simp [ByteArray.size]
 
-/-- A node held by hash is followed through its encoding, the next node of the proof. -/
+/-- A node held by hash is followed through its encoding, the next node of the proof.
+
+It must encode in 32 bytes or more, unless it is the root. -/
 theorem resolve_hash (hash : ByteArray → Hash32) {node : Option InternalNode} {encoded : ByteArray}
-    (h : encode (unencoded node) = .ok encoded) (rest : List ByteArray) :
-    resolve hash (.bytes ⟨(hash encoded).toArray⟩) (encoded :: rest) = .ok (unencoded node, rest) := by
+    (h : encode (unencoded node) = .ok encoded) {isRoot : Bool}
+    (hsize : isRoot = true ∨ 32 ≤ encoded.size) (rest : List ByteArray) :
+    resolve hash (.bytes ⟨(hash encoded).toArray⟩) (encoded :: rest) isRoot
+      = .ok (unencoded node, rest) := by
   have hdecode : decode encoded = .ok (unencoded node) := (decode_eq_ok_iff _ _).mpr h
-  simp [resolve, size_hashBytes, hdecode, Except.mapError, Bind.bind, Except.bind, pure, Except.pure, Vector.toList]
+  have hcheck : (isRoot || decide (32 ≤ encoded.size)) = true := by
+    rcases hsize with hsize | hsize <;> simp [hsize]
+  simp [resolve, size_hashBytes, hdecode, hcheck, Except.mapError, Bind.bind, Except.bind, pure,
+    Except.pure, Vector.toList]
 
 /-! ## The nodes that `patricialize` builds -/
 
@@ -338,6 +540,219 @@ theorem built_of_patricialize (hash : ByteArray → Hash32) {obj : List (List Ni
           · rw [← hfits _ _ (by omega) (longestPath_filter_le _ _), hc]
           · simpa using hentry
 
+/-! ## Proofs from a prepared trie -/
+
+/-- The build at any budget gives the node composition at that budget, with the same errors. -/
+private theorem proofTreeAux_fst (hash : ByteArray → Hash32) (fuel : Nat)
+    (obj : List (List Nibble × ByteArray)) (level : Nat) :
+    ((proofTreeAuxM (m := Id) hash fuel obj level).run).map Prod.fst =
+      patricializeAux hash fuel obj level := by
+  induction fuel generalizing obj level with
+  | zero => exact composeStep_fst hash _ _ _ _ obj level
+  | succ fuel ih =>
+    rw [proofTreeAuxM, composeStep_fst, patricializeAux_add_one]
+    exact congrArg (fun f => patricializeStep hash f obj level) (funext fun sub => funext (ih sub))
+
+/-- The tree gives the proof below its node for every path with enough budget. -/
+private def Walks (hash : ByteArray → Hash32) (obj : List (List Nibble × ByteArray))
+    (level : Nat) (tree : ProofNode) : Prop :=
+  ∀ fuel path, path.length < fuel →
+    proofBelow hash fuel obj level path = .ok (tree.proofBelow path)
+
+/-- A child held by hash keeps its encoding, and a child held inline keeps none. -/
+private theorem encodeChild_ok {hash : ByteArray → Hash32} {node : Option InternalNode}
+    {held : Item × Option ByteArray} (h : (encodeChildM (m := Id) hash node).run = .ok held) :
+    ∃ bytes, encode (unencoded node) = .ok bytes ∧
+      (if bytes.size < 32 then [] else [bytes]) = held.2.toList := by
+  simp only [encodeChildM, ExceptT.run, exceptT_id_bind, exceptT_id_monadLift] at h
+  cases he : encode (unencoded node) with
+  | error => simp [he, Except.bind] at h
+  | ok bytes =>
+    simp only [he, Except.bind] at h
+    split at h <;> rename_i size <;> cases h <;> exact ⟨bytes, rfl, by simp [size]⟩
+
+/-- Each child that a build step enters supplies its node and the proof below it. -/
+private theorem walks_composeStep {hash : ByteArray → Hash32}
+    -- The build of a child from its keys and its level, as a node and a proof tree.
+    {recurse : (obj : List (List Nibble × ByteArray)) → (level : Nat) →
+      ExceptT RlpError Id (Option InternalNode × ProofNode)}
+    -- The keys, the level of the node and the pair that the step builds.
+    {obj : List (List Nibble × ByteArray)} {level : Nat} {pair : Option InternalNode × ProofNode}
+    -- A child build after `level`, up to the longest path, gives the node and a tree that walks.
+    (hext : ∀ i, level < i → i ≤ longestPath obj → ∀ p, (recurse obj i).run = .ok p →
+      patricialize hash obj i = .ok p.1 ∧ Walks hash obj i p.2)
+    -- A child build of the keys with nibble `n` at `level` gives the node and a tree that walks.
+    (hbranch : ∀ n : Nibble, let sub := obj.filter fun (k, _) => k[level]? = some n
+      ∀ p, (recurse sub (level + 1)).run = .ok p →
+        patricialize hash sub (level + 1) = .ok p.1 ∧ Walks hash sub (level + 1) p.2)
+    -- The build step, with the proof-tree builders, gives `pair`.
+    (hb : (composeStepM hash .terminal .extension .ofChildren recurse obj level).run = .ok pair)
+    -- The node of the keys at `level` is the node of `pair`.
+    (hn : patricialize hash obj level = .ok pair.1) :
+    -- The tree of `pair` gives the proof below the node for every path shorter than the budget.
+    Walks hash obj level pair.2 := by
+  intro budget path hbudget
+  obtain ⟨fuel, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : budget ≠ 0)
+  rw [proofBelow_succ, hn]
+  match obj with
+  | [] | [_] => cases hb; rfl
+  | (key, value) :: second :: rest =>
+    simp only [composeStepM, ExceptT.run, exceptT_id_bind, exceptT_id_pure, mapMVector_run,
+      ← except_bind_eq] at hb
+    -- The common run ends within the first key.
+    let obj := (key, value) :: second :: rest
+    let run := fun (n : Nat) (e : List Nibble × ByteArray) =>
+      min n (commonPrefixLength (key.drop level) (e.1.drop level))
+    let len := obj.foldl run (key.drop level).length
+    have hle : len ≤ (key.drop level).length := foldl_min_le obj _ _
+    have hkey : key.length ≤ longestPath obj :=
+      (longestPath_le_iff obj _).mp (Nat.le_refl _) (key, value) List.mem_cons_self
+    have hseg : ((key.drop level).take len).length = len := by
+      rw [List.length_take, Nat.min_eq_left hle]
+    by_cases hpos : 0 < len
+    · rw [ite_eq_left hpos] at hb
+      obtain ⟨p, hp, hb⟩ := bind_ok_iff.mp hb
+      obtain ⟨held, he, hpair⟩ := bind_ok_iff.mp hb
+      cases Except.ok.inj hpair
+      have ⟨hchild, hwalk⟩ := hext (level + len) (by omega)
+        (by change level + len ≤ longestPath obj; simp only [List.length_drop] at hle; omega) p hp
+      have ⟨bytes, hbytes, hentry⟩ := encodeChild_ok he
+      simp only [Bind.bind, Except.bind, ProofNode.proofBelow]
+      rw [hseg]
+      by_cases hf : (key.drop level).take len = path.take len
+      · have hlength := congrArg List.length hf
+        rw [hseg, List.length_take] at hlength
+        have hrest : (path.drop len).length < fuel := by simp only [List.length_drop]; omega
+        rw [ite_eq_left hf, ite_eq_left hf, hchild]
+        simp only [hbytes]
+        rw [hwalk _ _ hrest, hentry]
+        rfl
+      · rw [ite_eq_right hf, ite_eq_right hf]
+        rfl
+    · rw [ite_eq_right hpos] at hb
+      obtain ⟨children, hchildren, hpair⟩ := bind_ok_iff.mp hb
+      cases Except.ok.inj hpair
+      cases path with
+      | nil => rfl
+      | cons nibble restOfPath =>
+        -- The child at the next nibble came from that nibble's recursive call.
+        have hentry := mapMVector_ok _ hchildren nibble.val (by simp)
+        simp only [List.getElem_finRange, Fin.cast_mk, Fin.eta] at hentry
+        obtain ⟨p, hp, he⟩ := bind_ok_iff.mp hentry
+        obtain ⟨held, he, hheld⟩ := bind_ok_iff.mp he
+        have ⟨hchild, hwalk⟩ := hbranch nibble p hp
+        have ⟨bytes, hbytes, hentryBytes⟩ := encodeChild_ok he
+        have hrest : restOfPath.length < fuel := by simpa using hbudget
+        simp only [Bind.bind, Except.bind, hchild, hbytes, hwalk _ _ hrest, hentryBytes]
+        simp [ProofNode.proofBelow, ProofNode.ofChildren, ← Except.ok.inj hheld, pure, Except.pure]
+
+/-- A build with enough budget gives the node composition and keeps the proof of every path. -/
+private theorem walks_proofTreeAux (hash : ByteArray → Hash32) (fuel : Nat)
+    (obj : List (List Nibble × ByteArray)) (level : Nat) (pair : Option InternalNode × ProofNode)
+    (hfits : longestPath obj < level + fuel)
+    (hb : (proofTreeAuxM (m := Id) hash fuel obj level).run = .ok pair) :
+    patricialize hash obj level = .ok pair.1 ∧ Walks hash obj level pair.2 := by
+  have hn : patricialize hash obj level = .ok pair.1 := by
+    rw [← patricializeAux_eq_patricialize hash hfits, ← proofTreeAux_fst, hb]
+    rfl
+  refine ⟨hn, ?_⟩
+  induction fuel generalizing obj level pair with
+  | zero =>
+    apply walks_composeStep _ _ hb hn
+    · intro i hi hle
+      omega
+    · intro n
+      -- Past the longest path, every child of a branch is empty.
+      have hempty : (obj.filter fun (k, _) => k[level]? = some n) = [] := by
+        rw [List.filter_eq_nil_iff]
+        intro entry hmem
+        have := (longestPath_le_iff obj _).mp (Nat.le_refl _) entry hmem
+        simp [List.getElem?_eq_none (show entry.1.length ≤ level by omega)]
+      simp only [hempty]
+      intro p hp
+      cases hp
+      refine ⟨rfl, ?_⟩
+      intro budget path h
+      cases budget <;> rfl
+  | succ fuel ih =>
+    apply walks_composeStep _ _ hb hn
+    · intro i hi _ p hp
+      have hfit : longestPath obj < i + fuel := by omega
+      have hc := proofTreeAux_fst hash fuel obj i
+      rw [hp, patricializeAux_eq_patricialize hash hfit] at hc
+      exact ⟨hc.symm, ih _ _ _ hfit hp hc.symm⟩
+    · intro n sub p hp
+      have hle := longestPath_filter_le obj (fun (k, _) => decide (k[level]? = some n))
+      have hfit : longestPath _ < level + 1 + fuel := Nat.lt_of_le_of_lt hle (by omega)
+      have hc := proofTreeAux_fst hash fuel sub (level + 1)
+      rw [hp, patricializeAux_eq_patricialize hash hfit] at hc
+      exact ⟨hc.symm, ih _ _ _ hfit hp hc.symm⟩
+
+/-- The proof of a key, with a plain hash. -/
+theorem getProof_eq (hash : ByteArray → Hash32) (trie : Trie) (key : ByteArray) :
+    -- The proof of the key is the computation below.
+    getProof hash trie key = do
+      -- Each key of the trie becomes its path, with its value; an empty value is an error.
+      let obj ← prepareData hash trie.data trie.secured
+      -- The path of the key.
+      let path := keyPath hash trie.secured key
+      -- The encoding of the root node, with an encoding error as a trie error.
+      let encoded ← (encode (unencoded (← (patricialize hash obj 0).mapError .rlp))).mapError .rlp
+      -- The proof below the root node, with a budget of one more than the path's length.
+      let below ← (proofBelow hash (path.length + 1) obj 0 path).mapError .rlp
+      -- The proof is the encoding of the root node, then the proof below it.
+      return encoded :: below := by
+  simp only [getProof, getProofM, prepareProofM, ProofTrie.proofM, ExceptT.run, exceptT_id_bind,
+    exceptT_id_adapt, exceptT_id_monadLift, exceptT_id_lift, except_bind_eq, prepareData, keyPath]
+  cases prepareDataM (m := Id) hash trie.data trie.secured with
+  | error => rfl
+  | ok obj =>
+    have hfst := proofTreeAux_fst hash (longestPath obj + 1) obj 0
+    rw [patricializeAux_eq_patricialize hash (by omega)] at hfst
+    simp only [Except.bind, Except.mapError]
+    cases hb : proofTreeAuxM (m := Id) hash (longestPath obj + 1) obj 0 with
+    | error e =>
+      rw [ExceptT.run, hb] at hfst
+      rw [← hfst]
+      rfl
+    | ok pair =>
+      have ⟨hn, hw⟩ := walks_proofTreeAux hash _ obj 0 pair (by omega) hb
+      rw [hn]
+      dsimp only
+      cases encode (unencoded pair.1) with
+      | error => rfl
+      | ok encoded =>
+        rw [hw _ _ (Nat.lt_succ_self _)]
+        rfl
+
+/-- The proof of a key is the proof that the prepared trie gives. -/
+theorem getProof_of_prepareProof {hash : ByteArray → Hash32} {trie : Trie} {t : ProofTrie}
+    (h : prepareProof hash trie = .ok t) (key : ByteArray) :
+    getProof hash trie key = t.proof hash key := by
+  simp only [prepareProof, ExceptT.run] at h
+  simp only [getProof, getProofM, ExceptT.run, exceptT_id_bind, h, ProofTrie.proof, Except.bind]
+
+/-- The root of a trie is the hash of the encoded root node that the prepared trie stores.
+
+The equation covers errors: the root fails exactly when the preparation fails.
+
+Both then give the same error. -/
+theorem root_eq_map_prepareProof (hash : ByteArray → Hash32) (trie : Trie) :
+    root hash trie = (prepareProof hash trie).map fun t => hash t.encodedRoot := by
+  simp only [root_eq, prepareProof, prepareProofM, ExceptT.run, exceptT_id_bind,
+    exceptT_id_adapt, exceptT_id_monadLift, except_bind_eq, prepareData]
+  cases prepareDataM (m := Id) hash trie.data trie.secured with
+  | error => rfl
+  | ok obj =>
+    have hfits : longestPath obj < 0 + (longestPath obj + 1) := by omega
+    simp only [Except.bind, Except.mapError]
+    rw [← patricializeAux_eq_patricialize hash hfits, ← proofTreeAux_fst, ExceptT.run]
+    cases proofTreeAuxM (m := Id) hash (longestPath obj + 1) obj 0 with
+    | error e => rfl
+    | ok pair =>
+      simp only [Except.map, pure, Except.pure]
+      cases encode (unencoded pair.1) <;> rfl
+
 /-! ## The value at the end of a path -/
 
 /-- The value of the key whose path, after its first `level` nibbles, is `path`. -/
@@ -448,9 +863,16 @@ theorem lookupAt_branch_nil {obj : List (List Nibble × ByteArray)} {level : Nat
 /-! ## One step of the walk -/
 
 /-- Follow a reference with the proof, then walk on from the node it points to. -/
-def follow (hash : ByteArray → Hash32) (fuel : Nat) (reference : Item) (path : List Nibble) (proof : List ByteArray) :
+def follow (hash : ByteArray → Hash32) (fuel : Nat) (reference : Item) (path : List Nibble)
+    (proof : List ByteArray) (isRoot : Bool := false) :
     Except ProofError (Option ByteArray × List ByteArray) :=
-  (resolve hash reference proof).bind fun next => walk hash fuel next.1 path next.2
+  (resolve hash reference proof isRoot).bind fun next => walk hash fuel next.1 path next.2
+
+/-- Follow the child of an extension, which must be a branch, then walk on from it. -/
+def followBranch (hash : ByteArray → Hash32) (fuel : Nat) (reference : Item) (path : List Nibble)
+    (proof : List ByteArray) : Except ProofError (Option ByteArray × List ByteArray) :=
+  (resolve hash reference proof).bind fun next =>
+    if isBranchItem next.1 then walk hash fuel next.1 path next.2 else .error .extensionChild
 
 /-- No node: the key is not set, and no proof node is used. -/
 theorem walk_none (hash : ByteArray → Hash32) (fuel : Nat) (path : List Nibble) (proof : List ByteArray) :
@@ -458,13 +880,22 @@ theorem walk_none (hash : ByteArray → Hash32) (fuel : Nat) (path : List Nibble
 
 /-- One step of the walk on a node that decodes. -/
 theorem walk_decoded (hash : ByteArray → Hash32) (fuel : Nat) {items : List Item} {decoded : InternalNode}
-    (hdecode : decodeNode (.list items) = .ok decoded) (path : List Nibble) (proof : List ByteArray) :
+    -- The list of items decodes as the node `decoded`.
+    (hdecode : decodeNode (.list items) = .ok decoded)
+    -- The rest of the key's path and the rest of the proof.
+    (path : List Nibble) (proof : List ByteArray) :
+    -- One more step of the walk on the items goes by the decoded node.
     walk hash (fuel + 1) (.list items) path proof
       = match decoded with
-        | .leaf restOfKey value => .ok (if restOfKey = path then some value else none, proof)
+        -- A leaf gives its value when its rest of key is the path and the value is not empty.
+        | .leaf restOfKey value =>
+          .ok (if restOfKey = path ∧ value.size ≠ 0 then some value else none, proof)
+        -- An extension that the path starts with is followed to a branch, else the key is not set.
         | .extension keySegment subnode =>
-          if keySegment = path.take keySegment.length then follow hash fuel subnode (path.drop keySegment.length) proof
+          if keySegment = path.take keySegment.length then
+            followBranch hash fuel subnode (path.drop keySegment.length) proof
           else .ok (none, proof)
+        -- A branch gives its value, if set, when the path ends, else the next nibble's child.
         | .branch subnodes value =>
           match path with
           | [] => .ok (if value.size = 0 then none else some value, proof)
@@ -480,34 +911,55 @@ theorem walk_decoded (hash : ByteArray → Hash32) (fuel : Nat) {items : List It
     simp only [walk, hdecode, Bind.bind, Except.bind]
     cases path <;> rfl
 
-/-- A leaf: its value when the path is the rest of its key. -/
+/-- A leaf: its value when the path is the rest of its key, unless that value is empty. -/
 theorem walk_leaf (hash : ByteArray → Hash32) (fuel : Nat) (restOfKey : List Nibble) (value : ByteArray)
     (path : List Nibble) (proof : List ByteArray) :
     walk hash (fuel + 1) (unencoded (some (.leaf restOfKey value))) path proof
-      = .ok (if restOfKey = path then some value else none, proof) :=
+      = .ok (if restOfKey = path ∧ value.size ≠ 0 then some value else none, proof) :=
   walk_decoded hash fuel (decodeNode_leaf restOfKey value) path proof
 
-/-- An extension: the node after it when the path follows it, and no value otherwise. -/
-theorem walk_extension (hash : ByteArray → Hash32) (fuel : Nat) {keySegment : List Nibble} (hsegment : keySegment ≠ [])
-    (subnode : Item) (path : List Nibble) (proof : List ByteArray) :
+/-- An extension: the branch after it when the path follows it, and no value otherwise. -/
+theorem walk_extension (hash : ByteArray → Hash32) (fuel : Nat) {keySegment : List Nibble}
+    -- The extension consumes at least one nibble.
+    (hsegment : keySegment ≠ []) {subnode : Item}
+    -- The child passes the size check of the extension.
+    (hcheck : checkReference subnode = .ok ())
+    -- The child is a branch inside the extension, or a reference of some bytes.
+    (hchild : isBranchItem subnode = true ∨ ∃ digest, subnode = .bytes digest ∧ digest.size ≠ 0)
+    -- The rest of the key's path and the rest of the proof.
+    (path : List Nibble) (proof : List ByteArray) :
+    -- The walk follows the extension to a branch when the path starts with its run.
     walk hash (fuel + 1) (unencoded (some (.extension keySegment subnode))) path proof
-      = if keySegment = path.take keySegment.length then follow hash fuel subnode (path.drop keySegment.length) proof
+      = if keySegment = path.take keySegment.length then
+          followBranch hash fuel subnode (path.drop keySegment.length) proof
         else .ok (none, proof) :=
-  walk_decoded hash fuel (decodeNode_extension hsegment subnode) path proof
+  walk_decoded hash fuel (decodeNode_extension hsegment hcheck hchild) path proof
 
 /-- A branch at the end of the path: its value, unless that value is empty. -/
-theorem walk_branch_nil (hash : ByteArray → Hash32) (fuel : Nat) (subnodes : Vector Item 16) (value : ByteArray)
+theorem walk_branch_nil (hash : ByteArray → Hash32) (fuel : Nat) {subnodes : Vector Item 16}
+    {value : ByteArray}
+    -- The children pass the size check of the branch.
+    (hchecks : ∀ child ∈ subnodes.toList, checkReference child = .ok ())
+    -- At least two of its children and its value are set.
+    (hset : 2 ≤ subnodes.toList.countP (fun child => child ≠ .bytes .empty) +
+      if value.size = 0 then 0 else 1)
     (proof : List ByteArray) :
     walk hash (fuel + 1) (unencoded (some (.branch subnodes value))) [] proof
       = .ok (if value.size = 0 then none else some value, proof) :=
-  walk_decoded hash fuel (decodeNode_branch subnodes value) [] proof
+  walk_decoded hash fuel (decodeNode_branch subnodes value hchecks hset) [] proof
 
 /-- A branch inside the path: the child of the next nibble. -/
-theorem walk_branch_cons (hash : ByteArray → Hash32) (fuel : Nat) (subnodes : Vector Item 16) (value : ByteArray)
+theorem walk_branch_cons (hash : ByteArray → Hash32) (fuel : Nat) {subnodes : Vector Item 16}
+    {value : ByteArray}
+    -- The children pass the size check of the branch.
+    (hchecks : ∀ child ∈ subnodes.toList, checkReference child = .ok ())
+    -- At least two of its children and its value are set.
+    (hset : 2 ≤ subnodes.toList.countP (fun child => child ≠ .bytes .empty) +
+      if value.size = 0 then 0 else 1)
     (nibble : Nibble) (path : List Nibble) (proof : List ByteArray) :
     walk hash (fuel + 1) (unencoded (some (.branch subnodes value))) (nibble :: path) proof
       = follow hash fuel subnodes[nibble] path proof :=
-  walk_decoded hash fuel (decodeNode_branch subnodes value) (nibble :: path) proof
+  walk_decoded hash fuel (decodeNode_branch subnodes value hchecks hset) (nibble :: path) proof
 
 /-! ## Following a child -/
 
@@ -522,24 +974,533 @@ theorem encode_of_encodeInternalNode {hash : ByteArray → Hash32} {node : Optio
     rw [encodeInternalNode_of_encode hencode] at h
     exact ⟨encoded, rfl, (Except.ok.inj h).symm⟩
 
-/-- The walk follows a child with the honest proof as it walks the child itself.
+/-- A child that a parent holds passes the size check of the parent. -/
+theorem checkReference_of_encodeInternalNode {hash : ByteArray → Hash32}
+    {node : Option InternalNode} {reference : Item}
+    (h : encodeInternalNode hash node = .ok reference) : checkReference reference = .ok () := by
+  obtain ⟨encoded, hencode, rfl⟩ := encode_of_encodeInternalNode h
+  split
+  · rename_i hsize
+    rcases unencoded_shape node with ⟨items, hitems⟩ | hempty
+    · rw [hitems] at hencode ⊢
+      simp [checkReference, hencode, Except.mapError, hsize, Bind.bind, Except.bind, pure,
+        Except.pure]
+    · rw [hempty]
+      simp [checkReference, pure, Except.pure]
+  · simp [checkReference, size_hashBytes, pure, Except.pure]
 
-It gives the child's value and leaves the rest of the proof. -/
+/-- The walk follows a child with the honest proof as it walks the child itself. -/
 theorem follow_child (hash : ByteArray → Hash32) {fuel : Nat} {child : Option InternalNode} {encoded : ByteArray}
+    -- The rest of the path, the proof below the child and the child's value.
     {path : List Nibble} {below : List ByteArray} {value : Option ByteArray}
+    -- The child encodes as `encoded`.
     (hencode : encode (unencoded child) = .ok encoded)
+    -- The walk of the child with `below`, then any rest, gives `value` and leaves that rest.
     (hcomplete : ∀ rest, walk hash fuel (unencoded child) path (below ++ rest) = .ok (value, rest))
-    (rest : List ByteArray) :
+    -- The rest of the proof after the child's part, and whether the child is the root.
+    (rest : List ByteArray) {isRoot : Bool} :
+    -- The walk follows the child, inline when short, else by its hash.
     follow hash fuel
       (if encoded.size < 32 then unencoded child else .bytes ⟨(hash encoded).toArray⟩) path
-      (((if encoded.size < 32 then [] else [encoded]) ++ below) ++ rest) = .ok (value, rest) := by
+      -- The proof lists the child's encoding only when held by hash, then `below` and the rest.
+      (((if encoded.size < 32 then [] else [encoded]) ++ below) ++ rest) isRoot =
+        -- It gives the child's value and leaves the rest of the proof.
+        .ok (value, rest) := by
   split
   · -- Held inside its parent: no proof node.
     simp only [List.nil_append, follow, resolve_unencoded, Except.bind]
     exact hcomplete rest
-  · -- Held by hash: the next proof node is the encoding of the child.
-    simp only [follow, List.cons_append, resolve_hash hash hencode, Except.bind]
+  · -- Held by hash: the next proof node is the encoding of the child, of 32 bytes or more.
+    rename_i hlong
+    simp only [follow, List.nil_append, List.cons_append,
+      resolve_hash hash hencode (.inr (Nat.not_lt.mp hlong)), Except.bind]
     exact hcomplete rest
+
+/-- The walk follows the child of an extension as any child, when that child is a branch. -/
+theorem followBranch_of_follow {hash : ByteArray → Hash32} {fuel : Nat} {reference : Item}
+    {path : List Nibble} {proof : List ByteArray}
+    {outcome : Option ByteArray × List ByteArray}
+    -- The walk follows the child with the outcome `outcome`.
+    (h : follow hash fuel reference path proof = .ok outcome)
+    -- The item that the reference points to is a branch.
+    (hbranch : ∀ item rest, resolve hash reference proof = .ok (item, rest) →
+      isBranchItem item = true) :
+    -- The walk follows the branch with the same outcome.
+    followBranch hash fuel reference path proof = .ok outcome := by
+  unfold follow at h
+  unfold followBranch
+  cases hresolve : resolve hash reference proof with
+  | error => simp [hresolve, Except.bind] at h
+  | ok next =>
+    simp only [hresolve, Except.bind] at h ⊢
+    rw [hbranch next.1 next.2 hresolve, ite_eq_left rfl]
+    exact h
+
+/-- The walk follows the branch child of an extension with the honest proof as it walks it. -/
+theorem followBranch_child (hash : ByteArray → Hash32) {fuel : Nat}
+    {child : Option InternalNode} {encoded : ByteArray}
+    -- The rest of the path, the proof below the child and the child's value.
+    {path : List Nibble} {below : List ByteArray} {value : Option ByteArray}
+    -- The child encodes as `encoded`.
+    (hencode : encode (unencoded child) = .ok encoded)
+    -- The child is a branch.
+    (hbranch : isBranchItem (unencoded child) = true)
+    -- The walk of the child with `below`, then any rest, gives `value` and leaves that rest.
+    (hcomplete : ∀ rest, walk hash fuel (unencoded child) path (below ++ rest) = .ok (value, rest))
+    -- The rest of the proof after the child's part.
+    (rest : List ByteArray) :
+    -- The walk follows the child, inline when short, else by its hash.
+    followBranch hash fuel
+      (if encoded.size < 32 then unencoded child else .bytes ⟨(hash encoded).toArray⟩) path
+      -- The proof lists the child's encoding only when held by hash, then `below` and the rest.
+      (((if encoded.size < 32 then [] else [encoded]) ++ below) ++ rest) =
+        -- It gives the child's value and leaves the rest of the proof.
+        .ok (value, rest) := by
+  split
+  · -- Held inside its parent: no proof node.
+    simp only [List.nil_append, followBranch, resolve_unencoded, Except.bind, hbranch, ↓reduceIte]
+    exact hcomplete rest
+  · -- Held by hash: the next proof node is the encoding of the child, of 32 bytes or more.
+    rename_i hlong
+    simp only [followBranch, List.nil_append, List.cons_append,
+      resolve_hash hash hencode (.inr (Nat.not_lt.mp hlong)), Except.bind, hbranch, ↓reduceIte]
+    exact hcomplete rest
+
+/-! ## The nodes that honest keys build -/
+
+/-- Paths that agree on their first `n` nibbles, with `n` at most the length of one, share `n`. -/
+theorem le_commonPrefixLength_of_take_eq : (n : Nat) → (a b : List Nibble) → n ≤ a.length →
+    a.take n = b.take n → n ≤ commonPrefixLength a b
+  | 0, _, _, _, _ => Nat.zero_le _
+  | _ + 1, [], _, hlength, _ => by simp at hlength
+  | _ + 1, _ :: _, [], _, htake => by simp at htake
+  | n + 1, x :: restA, y :: restB, hlength, htake => by
+    simp only [List.take_succ_cons, List.cons.injEq] at htake
+    simp only [commonPrefixLength, htake.1, ↓reduceIte]
+    have := le_commonPrefixLength_of_take_eq n restA restB (by simpa using hlength) htake.2
+    omega
+
+/-- Right after the longest run that every path shares from `level`, no nibble is shared. -/
+theorem not_shared_after_run {obj : List (List Nibble × ByteArray)}
+    {first : List Nibble × ByteArray} (hfirst : first ∈ obj) (level : Nat) :
+    ¬∃ nibble, ∀ entry ∈ obj, entry.1[level + obj.foldl (fun length entry =>
+        min length (commonPrefixLength (first.1.drop level) (entry.1.drop level)))
+        (first.1.drop level).length]? = some nibble := by
+  rintro ⟨nibble, hshared⟩
+  generalize hrun : obj.foldl _ _ = run at hshared
+  have hprefix := (le_foldl_min_iff (fun entry : List Nibble × ByteArray =>
+    commonPrefixLength (first.1.drop level) (entry.1.drop level)) run obj
+    (first.1.drop level).length).mp (Nat.le_of_eq hrun.symm)
+  -- The first path has a nibble right after the run.
+  have hlength : run + 1 ≤ (first.1.drop level).length := by
+    have := (List.getElem?_eq_some_iff.mp (hshared first hfirst)).1
+    simp only [List.length_drop]
+    omega
+  -- So every path shares one more nibble with the first, and the run is longer than itself.
+  have hlonger := (le_foldl_min_iff (fun entry : List Nibble × ByteArray =>
+    commonPrefixLength (first.1.drop level) (entry.1.drop level)) (run + 1) obj
+    (first.1.drop level).length).mpr ⟨hlength, fun entry hmem => by
+      apply le_commonPrefixLength_of_take_eq (run + 1) _ _ hlength
+      rw [List.take_add_one, List.take_add_one,
+        take_eq_of_le_commonPrefixLength run _ _ (hprefix.2 entry hmem), List.getElem?_drop,
+        List.getElem?_drop, hshared first hfirst, hshared entry hmem]⟩
+  omega
+
+/-- Keys build an extension or a branch only from two keys or more.
+
+Right after the run of the extension, or at the branch, no nibble is shared by every key. -/
+theorem patricialize_unshared (hash : ByteArray → Hash32) {obj : List (List Nibble × ByteArray)}
+    {level : Nat} {node : InternalNode}
+    -- The keys build `node` at `level`.
+    (h : patricialize hash obj level = .ok (some node)) (run : Nat)
+    -- The node is an extension over `run` nibbles, or a branch with `run = 0`.
+    (hrun : (∃ segment subnode, node = .extension segment subnode ∧ run = segment.length) ∨
+      ∃ subnodes value, node = .branch subnodes value ∧ run = 0) :
+    -- There are two keys or more.
+    2 ≤ obj.length ∧
+      -- No nibble right after the run is shared by every key.
+      ¬∃ nibble, ∀ entry ∈ obj, entry.1[level + run]? = some nibble := by
+  have hstep : patricialize hash obj level =
+      patricializeStep hash (patricializeAux hash (longestPath obj)) obj level := rfl
+  rw [hstep] at h
+  match obj, h with
+  | [], h => simp [patricializeStep_nil] at h
+  | [(key, value)], h =>
+    simp only [patricializeStep_singleton, Except.ok.injEq, Option.some.injEq] at h
+    subst h
+    rcases hrun with ⟨_, _, h, _⟩ | ⟨_, _, h, _⟩ <;> cases h
+  | (key₁, value₁) :: second :: rest, h =>
+    refine ⟨by simp, ?_⟩
+    have hshared := not_shared_after_run (List.mem_cons_self (a := (key₁, value₁))
+      (l := second :: rest)) level
+    simp only [patricializeStep_cons_cons] at h
+    generalize hp : List.foldl (fun length (x : List Nibble × ByteArray) =>
+        min length (commonPrefixLength (List.drop level key₁) (List.drop level x.1)))
+        (List.drop level key₁).length ((key₁, value₁) :: second :: rest) = p at h hshared
+    have hle : p ≤ (key₁.drop level).length := hp ▸ foldl_min_le _ _ _
+    split at h
+    · -- An extension over the run of `p` nibbles.
+      obtain ⟨child, -, h⟩ := bind_ok_iff.mp h
+      obtain ⟨subnode, -, h⟩ := bind_ok_iff.mp h
+      simp only [pure, Except.pure, Except.ok.injEq, Option.some.injEq] at h
+      subst h
+      rcases hrun with ⟨segment, _, hnode, rfl⟩ | ⟨_, _, hnode, _⟩
+      · cases hnode
+        rw [List.length_take, Nat.min_eq_left hle]
+        exact hshared
+      · cases hnode
+    · -- A branch, where `p = 0`.
+      obtain ⟨subnodes, -, h⟩ := bind_ok_iff.mp h
+      simp only [pure, Except.pure, Except.ok.injEq, Option.some.injEq] at h
+      subst h
+      rcases hrun with ⟨_, _, hnode, _⟩ | ⟨_, _, _, rfl⟩
+      · cases hnode
+      · rename_i hzero
+        rw [show p = 0 by omega] at hshared
+        exact hshared
+
+/-- The child of an extension that keys build is a branch. -/
+theorem patricialize_extension_child (hash : ByteArray → Hash32)
+    {obj : List (List Nibble × ByteArray)} {level : Nat} {segment : List Nibble} {subnode : Item}
+    {child : Option InternalNode}
+    -- The keys build an extension at `level`.
+    (h : patricialize hash obj level = .ok (some (.extension segment subnode)))
+    -- The same keys build `child` after its run.
+    (hchild : patricialize hash obj (level + segment.length) = .ok child) :
+    -- That child is a branch.
+    ∃ subnodes value, child = some (.branch subnodes value) := by
+  obtain ⟨hlength, hunshared⟩ := patricialize_unshared hash h _ (.inl ⟨_, _, rfl, rfl⟩)
+  cases built_of_patricialize hash hchild with
+  | none hobj => simp [hobj] at hlength
+  | leaf _ _ hobj => simp [hobj] at hlength
+  | extension run _ _ hrun hcommon _ _ =>
+    -- An extension there would share its first nibble across every key.
+    obtain ⟨nibble, tail, rfl⟩ := List.exists_cons_of_ne_nil hrun
+    refine absurd ⟨nibble, fun entry hmem => ?_⟩ hunshared
+    have := congrArg (fun l => l[0]?) (hcommon entry hmem)
+    simpa using this
+  | branch subnodes _ value _ => exact ⟨subnodes, value, rfl⟩
+
+/-- A list has two entries that satisfy `p` when two of its places do. -/
+theorem two_le_countP {α : Type} {p : α → Bool} :
+    {l : List α} → {i j : Nat} → (hi : i < l.length) → (hj : j < l.length) → i ≠ j →
+      p l[i] = true → p l[j] = true → 2 ≤ l.countP p
+  | [], _, _, hi, _, _, _, _ => absurd hi (Nat.not_lt_zero _)
+  | _ :: _, 0, 0, _, _, hne, _, _ => absurd rfl hne
+  | _ :: rest, 0, j + 1, _, hj, _, hpi, hpj => by
+    have : 0 < rest.countP p :=
+      List.countP_pos_iff.mpr ⟨rest[j]'(by simpa using hj), List.getElem_mem _, hpj⟩
+    simp only [List.getElem_cons_zero] at hpi
+    rw [List.countP_cons_of_pos hpi]
+    omega
+  | _ :: rest, i + 1, 0, hi, _, _, hpi, hpj => by
+    have : 0 < rest.countP p :=
+      List.countP_pos_iff.mpr ⟨rest[i]'(by simpa using hi), List.getElem_mem _, hpi⟩
+    simp only [List.getElem_cons_zero] at hpj
+    rw [List.countP_cons_of_pos hpj]
+    omega
+  | _ :: rest, i + 1, j + 1, hi, hj, hne, hpi, hpj => by
+    have := two_le_countP (l := rest) (Nat.lt_of_succ_lt_succ hi) (Nat.lt_of_succ_lt_succ hj)
+      (fun h => hne (congrArg (· + 1) h)) hpi hpj
+    rw [List.countP_cons]
+    omega
+
+/-- The child that an extension of keys holds passes its checks: a short branch, or a hash. -/
+theorem patricialize_extension_checks (hash : ByteArray → Hash32)
+    {obj : List (List Nibble × ByteArray)} {level : Nat} {segment : List Nibble} {subnode : Item}
+    (h : patricialize hash obj level = .ok (some (.extension segment subnode))) :
+    -- The child passes the size check of the extension.
+    checkReference subnode = .ok () ∧
+      -- The child is a branch inside the extension, or a reference of some bytes.
+      (isBranchItem subnode = true ∨ ∃ digest, subnode = .bytes digest ∧ digest.size ≠ 0) := by
+  cases built_of_patricialize hash h with
+  | extension _ _ child _ _ hchild hsubnode =>
+    refine ⟨checkReference_of_encodeInternalNode hsubnode, ?_⟩
+    obtain ⟨subnodes, value, rfl⟩ := patricialize_extension_child hash h hchild
+    obtain ⟨encoded, -, rfl⟩ := encode_of_encodeInternalNode hsubnode
+    split
+    · left
+      simp [unencoded, isBranchItem]
+    · exact .inr ⟨_, rfl, by rw [size_hashBytes]; decide⟩
+
+/-- A child of a branch that keys build is set when some key goes on with its nibble. -/
+theorem patricialize_branch_child_set (hash : ByteArray → Hash32)
+    {obj : List (List Nibble × ByteArray)} {level : Nat} {nibble : Nibble}
+    {child : Option InternalNode} {reference : Item}
+    -- The keys that go on with `nibble` build `child`.
+    (hchild : patricialize hash (obj.filter fun (key, _) => key[level]? = some nibble) (level + 1)
+      = .ok child)
+    -- The branch holds that child as `reference`.
+    (hreference : encodeInternalNode hash child = .ok reference)
+    -- Some key goes on with `nibble`.
+    (hkey : ∃ entry ∈ obj, entry.1[level]? = some nibble) :
+    -- The child is set.
+    reference ≠ .bytes .empty := by
+  obtain ⟨entry, hmem, hnext⟩ := hkey
+  cases child with
+  | none =>
+    cases built_of_patricialize hash hchild with
+    | none hobj =>
+      have : entry ∈ obj.filter fun (key, _) => key[level]? = some nibble :=
+        List.mem_filter.mpr ⟨hmem, by simpa using hnext⟩
+      simp [hobj] at this
+  | some node =>
+    obtain ⟨encoded, -, rfl⟩ := encode_of_encodeInternalNode hreference
+    split
+    · exact unencoded_some_ne_empty node
+    · intro hempty
+      have := congrArg (fun item => match item with | .bytes data => data.size | .list _ => 0)
+        hempty
+      simp only [size_hashBytes, ByteArray.size_empty] at this
+      cases this
+
+/-- A branch that honest keys build passes its checks.
+
+It holds short children inside it, and sets at least two of its 16 children and its value. -/
+theorem patricialize_branch_checks (hash : ByteArray → Hash32)
+    {obj : List (List Nibble × ByteArray)} {level : Nat} {subnodes : Vector Item 16}
+    {value : ByteArray}
+    -- The paths are distinct after `level`, and at least `level` long.
+    (hdistinct : Distinct obj level) (hlong : ∀ entry ∈ obj, level ≤ entry.1.length)
+    -- A key that ends at `level` has a value that is set.
+    (hfull : ∀ entry ∈ obj, entry.1.length = level → entry.2.size ≠ 0)
+    -- The keys build a branch at `level`.
+    (h : patricialize hash obj level = .ok (some (.branch subnodes value))) :
+    -- The children pass the size check of the branch.
+    (∀ child ∈ subnodes.toList, checkReference child = .ok ()) ∧
+      -- At least two of its children and its value are set.
+      2 ≤ subnodes.toList.countP (fun child => child ≠ .bytes .empty) +
+        if value.size = 0 then 0 else 1 := by
+  obtain ⟨hlength, hunshared⟩ := patricialize_unshared hash h 0 (.inr ⟨_, _, rfl, rfl⟩)
+  simp only [Nat.add_zero] at hunshared
+  cases built_of_patricialize hash h with
+  | branch _ hchildren _ hvalue =>
+  -- The child of a nibble that some key goes on with is set.
+  have hset : ∀ nibble : Nibble, (∃ entry ∈ obj, entry.1[level]? = some nibble) →
+      (fun child => decide (child ≠ Item.bytes .empty)) subnodes.toList[nibble.val] = true := by
+    intro nibble hkey
+    obtain ⟨child, hchild, hreference⟩ := hchildren nibble
+    simpa using patricialize_branch_child_set hash hchild hreference hkey
+  refine ⟨fun child hmem => ?_, ?_⟩
+  · obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hmem
+    have hi' : i < 16 := by simpa using hi
+    obtain ⟨_, _, hreference⟩ := hchildren ⟨i, hi'⟩
+    have : subnodes.toList[i] = subnodes[(⟨i, hi'⟩ : Fin 16)] := by simp
+    rw [this]
+    exact checkReference_of_encodeInternalNode hreference
+  · -- At most one key ends here, so some key goes on with a nibble `first`.
+    have hgoes : ∃ entry ∈ obj, level < entry.1.length := by
+      refine Classical.byContradiction fun hnone => ?_
+      have hall : obj.filter (fun (key, _) => key.length = level) = obj := by
+        rw [List.filter_eq_self]
+        intro entry hmem
+        have := hlong entry hmem
+        have : ¬level < entry.1.length := fun hlt => hnone ⟨entry, hmem, hlt⟩
+        simp only [decide_eq_true_eq]
+        omega
+      have := hdistinct.length_filter_le_one
+      rw [hall] at this
+      omega
+    obtain ⟨entry, hmem, hlt⟩ := hgoes
+    have hfirst : entry.1[level]? = some entry.1[level] := List.getElem?_eq_getElem hlt
+    generalize entry.1[level] = first at hfirst
+    by_cases hends : ∃ ending ∈ obj, ending.1.length = level
+    · -- A key ends here, so the value is set, beside the child of `first`.
+      have hvalueSet : value.size ≠ 0 := by
+        obtain ⟨ending, hmemEnding, hlength⟩ := hends
+        -- The value is that of the last key that ends here.
+        have hlast := foldl_last (fun entry : List Nibble × ByteArray =>
+          decide (entry.1.length = level)) Prod.snd obj .empty
+        simp only [decide_eq_true_eq] at hlast
+        rw [← hvalue] at hlast
+        cases hget : (obj.filter fun entry => decide (entry.1.length = level)).getLast? with
+        | none =>
+          have hnil := List.getLast?_eq_none_iff.mp hget
+          have : ending ∈ obj.filter fun entry => decide (entry.1.length = level) :=
+            List.mem_filter.mpr ⟨hmemEnding, by simpa using hlength⟩
+          rw [hnil] at this
+          cases this
+        | some last =>
+          have hmemLast := List.mem_of_getLast? hget
+          obtain ⟨hmemLast, hlengthLast⟩ := List.mem_filter.mp hmemLast
+          rw [hget] at hlast
+          simp only [Option.map_some, Option.getD_some] at hlast
+          rw [hlast]
+          exact hfull last hmemLast (by simpa using hlengthLast)
+      have : 0 < subnodes.toList.countP (fun child => child ≠ .bytes .empty) :=
+        List.countP_pos_iff.mpr ⟨_, List.getElem_mem (by simp),
+          hset first ⟨entry, hmem, hfirst⟩⟩
+      simp only [hvalueSet, ↓reduceIte]
+      omega
+    · -- No key ends here, and not every key goes on with `first`: two children are set.
+      have hother : ∃ other ∈ obj, other.1[level]? ≠ some first :=
+        Classical.byContradiction fun hall =>
+          hunshared ⟨first, fun other hother => Classical.byContradiction fun hne =>
+            hall ⟨other, hother, hne⟩⟩
+      obtain ⟨other, hmemOther, hne⟩ := hother
+      have hltOther : level < other.1.length := by
+        have := hlong other hmemOther
+        have : other.1.length ≠ level := fun heq => hends ⟨other, hmemOther, heq⟩
+        omega
+      have hsecond : other.1[level]? = some other.1[level] := List.getElem?_eq_getElem hltOther
+      generalize other.1[level] = second at hsecond
+      have hdistinct : first.val ≠ second.val := fun heq => hne (by rw [hsecond, Fin.ext heq])
+      have := two_le_countP (l := subnodes.toList) (p := fun child => child ≠ .bytes .empty)
+        (by simp) (by simp) hdistinct
+        (hset first ⟨entry, hmem, hfirst⟩) (hset second ⟨other, hmemOther, hsecond⟩)
+      omega
+
+/-! ## The node of keys of a known shape
+
+From the shape of the keys, the node that they build.
+
+For keys whose paths part, this reverses the extension and branch cases of the built shape. -/
+
+/-- A minimum fold is at most the value at each entry. -/
+private theorem foldl_min_le_of_mem {α : Type} (f : α → Nat) {l : List α} {e : α} (he : e ∈ l)
+    (start : Nat) : l.foldl (fun length entry => min length (f entry)) start ≤ f e :=
+  ((le_foldl_min_iff f _ l start).mp (Nat.le_refl _)).2 e he
+
+/-- Two paths that share `n + 1` nibbles from `level` agree at `level + n`. -/
+private theorem getElem?_eq_of_lt_commonPrefixLength {a b : List Nibble} {level n : Nat}
+    (h : n < commonPrefixLength (a.drop level) (b.drop level)) :
+    a[level + n]? = b[level + n]? := by
+  have := take_eq_of_le_commonPrefixLength (n + 1) _ _ h
+  have := congrArg (fun l => l[n]?) this
+  simpa [List.getElem?_take, List.getElem?_drop] using this
+
+/-- The run that every path shares, when two keys part at `level + run`. -/
+private theorem foldl_run_eq {obj : List (List Nibble × ByteArray)}
+    {first : List Nibble × ByteArray} {level run : Nat}
+    -- Every path shares the run with the first path.
+    (hshare : ∀ e ∈ obj, (first.1.drop level).take run = (e.1.drop level).take run)
+    -- The first path holds the whole run.
+    (hlen : run ≤ (first.1.drop level).length)
+    -- Two keys of the list.
+    {a b : List Nibble × ByteArray} (ha : a ∈ obj) (hb : b ∈ obj)
+    -- They part right after the run.
+    (hab : a.1[level + run]? ≠ b.1[level + run]?) :
+    -- The shortest common prefix with the first path is the run.
+    obj.foldl (fun length entry =>
+      min length (commonPrefixLength (first.1.drop level) (entry.1.drop level)))
+        (first.1.drop level).length = run := by
+  apply Nat.le_antisymm
+  · apply Nat.le_of_not_lt
+    intro hgt
+    have hfa := foldl_min_le_of_mem (fun entry : List Nibble × ByteArray =>
+      commonPrefixLength (first.1.drop level) (entry.1.drop level)) ha
+      (first.1.drop level).length
+    have hfb := foldl_min_le_of_mem (fun entry : List Nibble × ByteArray =>
+      commonPrefixLength (first.1.drop level) (entry.1.drop level)) hb
+      (first.1.drop level).length
+    have h1 := getElem?_eq_of_lt_commonPrefixLength (a := first.1) (b := a.1)
+      (level := level) (n := run) (by omega)
+    have h2 := getElem?_eq_of_lt_commonPrefixLength (a := first.1) (b := b.1)
+      (level := level) (n := run) (by omega)
+    exact hab (h1.symm.trans h2)
+  · rw [le_foldl_min_iff]
+    exact ⟨hlen, fun e he => le_commonPrefixLength_of_take_eq run _ _ hlen (hshare e he)⟩
+
+/-- Keys that go on from `level` with one nonempty segment and part after it build an extension.
+
+The extension holds the node of the same keys at the end of the segment. -/
+theorem patricialize_extension (hash : ByteArray → Hash32)
+    {obj : List (List Nibble × ByteArray)} {level : Nat} {segment : List Nibble}
+    -- The segment is not empty.
+    (hsegment : segment ≠ [])
+    -- Every path goes on from `level` with the segment.
+    (hcommon : ∀ e ∈ obj, (e.1.drop level).take segment.length = segment)
+    -- Two keys of the list.
+    {a b : List Nibble × ByteArray} (ha : a ∈ obj) (hb : b ∈ obj)
+    -- They part right after the segment, or one of them ends there.
+    (hab : a.1[level + segment.length]? ≠ b.1[level + segment.length]?)
+    -- The node of the keys at the end of the segment.
+    {child : Option InternalNode}
+    -- The composition builds that node.
+    (hchild : patricialize hash obj (level + segment.length) = .ok child)
+    -- How a parent holds that node.
+    {sub : Item} (hsub : encodeInternalNode hash child = .ok sub) :
+    -- An extension over the segment, which holds that node.
+    patricialize hash obj level = .ok (some (.extension segment sub)) := by
+  have hstep : patricialize hash obj level =
+      patricializeStep hash (patricializeAux hash (longestPath obj)) obj level := rfl
+  rw [hstep]
+  match obj, ha, hb, hcommon, hchild with
+  | [], ha, _, _, _ => simp at ha
+  | [x], ha, hb, _, _ =>
+    simp only [List.mem_singleton] at ha hb
+    subst ha hb
+    exact absurd rfl hab
+  | first :: second :: rest, ha, hb, hcommon, hchild =>
+    rw [patricializeStep_cons_cons]
+    have hfirst := hcommon first List.mem_cons_self
+    have hlen : segment.length ≤ (first.1.drop level).length := by
+      have := congrArg List.length hfirst
+      simp only [List.length_take] at this
+      omega
+    have hfold := foldl_run_eq (run := segment.length)
+      (fun e he => hfirst.trans (hcommon e he).symm) hlen ha hb hab
+    have hpos : 0 < segment.length := List.length_pos_iff.mpr hsegment
+    simp only [hfold, hpos, ↓reduceIte]
+    have hfuel : patricializeAux hash (longestPath (first :: second :: rest))
+        (first :: second :: rest) (level + segment.length) =
+          patricialize hash (first :: second :: rest) (level + segment.length) :=
+      patricializeAux_eq_patricialize hash (by omega)
+    rw [hfuel, hchild]
+    simp only [bind, Except.bind, hsub, pure, Except.pure, hfirst]
+
+/-- The vector map succeeds with `g` of each entry when `f` gives `g` on every entry. -/
+private theorem mapMVector_eq_ok {α β ε : Type} {f : α → Except ε β} {g : α → β} :
+    (xs : List α) → (∀ x ∈ xs, f x = .ok (g x)) →
+      mapMVector f xs = .ok ⟨(xs.map g).toArray, by simp⟩
+  | [], _ => rfl
+  | x :: rest, h => by
+    simp only [mapMVector, h x List.mem_cons_self,
+      mapMVector_eq_ok rest fun y hy => h y (List.mem_cons_of_mem x hy)]
+    rfl
+
+/-- Keys, two of which part at `level`, build a branch.
+
+Its child for each nibble holds the node of the keys that go on with that nibble.
+
+Its value is the value of the last key that ends at `level`, or empty when none does. -/
+theorem patricialize_branch (hash : ByteArray → Hash32)
+    {obj : List (List Nibble × ByteArray)} {level : Nat}
+    -- Two keys of the list.
+    {a b : List Nibble × ByteArray} (ha : a ∈ obj) (hb : b ∈ obj)
+    -- They part at `level`, or one of them ends at or before it.
+    (hab : a.1[level]? ≠ b.1[level]?)
+    -- For each nibble, how the branch holds its child.
+    (children : Fin 16 → Item)
+    -- That child is the node of the keys that go on with the nibble.
+    (hchildren : ∀ nibble : Nibble, ∃ child,
+      patricialize hash (obj.filter fun (key, _) => key[level]? = some nibble) (level + 1) =
+        .ok child ∧ encodeInternalNode hash child = .ok (children nibble)) :
+    -- A branch of those children, with the value of the last key that ends at `level`.
+    patricialize hash obj level = .ok (some (.branch (Vector.ofFn children)
+      (obj.foldl (fun value (key, keyValue) => if key.length = level then keyValue else value)
+        .empty))) := by
+  have hstep : patricialize hash obj level =
+      patricializeStep hash (patricializeAux hash (longestPath obj)) obj level := rfl
+  rw [hstep]
+  match obj, ha, hb, hchildren with
+  | [], ha, _, _ => simp at ha
+  | [x], ha, hb, _ =>
+    simp only [List.mem_singleton] at ha hb
+    subst ha hb
+    exact absurd rfl hab
+  | first :: second :: rest, ha, hb, hchildren =>
+    rw [patricializeStep_cons_cons]
+    have hfold := foldl_run_eq (first := first) (run := 0) (by simp) (Nat.zero_le _) ha hb
+      (by simpa using hab)
+    simp only [hfold, Nat.lt_irrefl, ↓reduceIte]
+    rw [mapMVector_eq_ok (g := children) _ (fun nibble _ => ?_)]
+    · congr 3
+    · obtain ⟨child, hc, hi⟩ := hchildren nibble
+      have hfuel := longestPath_filter_le (first :: second :: rest)
+        (fun x => decide (x.fst[level]? = some nibble))
+      rw [patricializeAux_eq_patricialize hash (by omega)]
+      simp only [bind, Except.bind, hc, hi]
 
 /-! ## The induction down the path -/
 
@@ -598,8 +1559,13 @@ theorem walk_honest (hash : ByteArray → Hash32) :
       subst hstep hobj
       intro rest
       rw [walk_leaf, lookupAt_single]
-      simp
+      -- An honest value is never empty.
+      have hfull := honest.full _ List.mem_cons_self
+      simp [hfull]
     | extension keySegment subnode child hsegment hcommon hchild hsubnode =>
+      -- The extension passes its checks, and its child is a branch.
+      obtain ⟨hcheck, hchildRef⟩ := patricialize_extension_checks hash hnode
+      obtain ⟨children, branchValue, hbranch⟩ := patricialize_extension_child hash hnode hchild
       obtain ⟨encoded, hencode, rfl⟩ := encode_of_encodeInternalNode hsubnode
       by_cases hfollow : keySegment = path.take keySegment.length
       · -- The path follows the extension: the child, after the segment.
@@ -615,8 +1581,9 @@ theorem walk_honest (hash : ByteArray → Hash32) :
           hchild hrest
         rw [lookupAt_extension hcommon hfollow]
         intro rest
-        rw [walk_extension hash fuel hsegment, ite_eq_left_of_eq_true _ _ (eq_true hfollow)]
-        exact follow_child hash hencode ih rest
+        rw [walk_extension hash fuel hsegment hcheck hchildRef,
+          ite_eq_left_of_eq_true _ _ (eq_true hfollow)]
+        exact followBranch_child hash hencode (by simp [hbranch, unencoded, isBranchItem]) ih rest
       · -- The path leaves the extension: no proof node, and the key is not set.
         dsimp only at hstep
         rw [ite_eq_right_of_eq_false _ _ (eq_false hfollow)] at hstep
@@ -624,9 +1591,13 @@ theorem walk_honest (hash : ByteArray → Hash32) :
         subst hstep
         rw [lookupAt_extension_none hcommon hfollow]
         intro rest
-        rw [walk_extension hash fuel hsegment, ite_eq_right_of_eq_false _ _ (eq_false hfollow)]
+        rw [walk_extension hash fuel hsegment hcheck hchildRef,
+          ite_eq_right_of_eq_false _ _ (eq_false hfollow)]
         rfl
     | branch subnodes hchildren value hvalue =>
+      -- The branch passes its checks.
+      obtain ⟨hchecks, hset⟩ := patricialize_branch_checks hash honest.distinct honest.long
+        (fun entry hmem _ => honest.full entry hmem) hnode
       match path with
       | [] =>
         -- The path ends here: no proof node, and the branch's value.
@@ -635,7 +1606,7 @@ theorem walk_honest (hash : ByteArray → Hash32) :
         subst hstep hvalue
         rw [lookupAt_branch_nil honest]
         intro rest
-        rw [walk_branch_nil]
+        rw [walk_branch_nil hash fuel hchecks hset]
         rfl
       | nibble :: restOfPath =>
         -- The path continues: the child of its next nibble.
@@ -648,7 +1619,7 @@ theorem walk_honest (hash : ByteArray → Hash32) :
           hchild hrest
         rw [lookupAt_branch]
         intro rest
-        rw [walk_branch_cons, hreference]
+        rw [walk_branch_cons hash fuel hchecks hset, hreference]
         exact follow_child hash hencode ih rest
 
 /-! ## Building a proof -/
@@ -732,16 +1703,31 @@ def valueAt (hash : ByteArray → Hash32) (trie : Trie) (key : ByteArray) : Opti
 
 /-- The facts that completeness takes from a trie with a root and a proof. -/
 theorem honest_root {hash : ByteArray → Hash32} {trie : Trie} {key : ByteArray} {root' : Hash32}
+    -- The proof that the trie builds for the key.
     {honestProof : List ByteArray}
-    (hroot : root hash trie = .ok root') (hproof : getProof hash trie key = .ok honestProof)
+    -- The trie has the root `root'`.
+    (hroot : root hash trie = .ok root')
+    -- The trie builds the proof `honestProof` of the key.
+    (hproof : getProof hash trie key = .ok honestProof)
+    -- The paths of the trie's keys are distinct.
     (hpaths : (trie.data.map fun entry => keyPath hash trie.secured entry.1).Nodup) :
+    -- There are a root node, its encoding and the proof below it.
     ∃ rootNode encoded below,
+      -- The entries, as paths and values, compose to the root node at level 0.
       patricialize hash (trie.data.map fun entry => (keyPath hash trie.secured entry.1, entry.2)) 0 = .ok rootNode ∧
-      encode (unencoded rootNode) = .ok encoded ∧ root' = hash encoded ∧ honestProof = encoded :: below ∧
+      -- The root node encodes as `encoded`.
+      encode (unencoded rootNode) = .ok encoded ∧
+      -- The root is the hash of that encoding.
+      root' = hash encoded ∧
+      -- The proof is that encoding, then `below`.
+      honestProof = encoded :: below ∧
+      -- The proof below the root node for the key's path, with a budget of one more, is `below`.
       proofBelow hash ((keyPath hash trie.secured key).length + 1)
         (trie.data.map fun entry => (keyPath hash trie.secured entry.1, entry.2)) 0 (keyPath hash trie.secured key)
           = .ok below ∧
+      -- The entries have distinct paths and no empty value.
       Honest (trie.data.map fun entry => (keyPath hash trie.secured entry.1, entry.2)) 0 ∧
+      -- The value at the key's path among the entries is the trie's value of the key.
       lookupAt (trie.data.map fun entry => (keyPath hash trie.secured entry.1, entry.2)) 0
         (keyPath hash trie.secured key) = valueAt hash trie key := by
   -- A trie with a root has no empty value, so its entries become their paths and values.
@@ -790,8 +1776,8 @@ theorem verifyProof_getProof (hash : ByteArray → Hash32) {trie : Trie} {key : 
   have hwalk :=
     walk_honest hash _ _ honest (Nat.lt_succ_self _) (Nat.lt_succ_self _) hnode hbelow []
   simp only [List.append_nil] at hwalk
-  simp only [verifyProof, readNodes, resolve_hash hash hencode, Bind.bind, Except.bind, hwalk,
-    hlookup]
+  simp only [verifyProof, readNodes, resolve_hash hash hencode (.inl rfl), Bind.bind, Except.bind,
+    hwalk, hlookup]
   rfl
 
 /-! ## The empty trie -/
@@ -816,7 +1802,7 @@ theorem verifyProof_emptyTrieRoot_encoding (hash : ByteArray → Hash32) (secure
     verifyProof hash (emptyTrieRoot hash) secured key [⟨#[0x80]⟩] = .ok none := by
   -- The root node of the empty trie is no node, whose encoding is `0x80`.
   have hencode : encode (unencoded none) = .ok ⟨#[0x80]⟩ := rfl
-  simp only [verifyProof, emptyTrieRoot, readNodes, resolve_hash hash hencode, Bind.bind,
+  simp only [verifyProof, emptyTrieRoot, readNodes, resolve_hash hash hencode (.inl rfl), Bind.bind,
     Except.bind, walk_none]
   rfl
 
@@ -840,16 +1826,89 @@ theorem verifyProof_nil_eq_ok_iff {hash : ByteArray → Hash32} {root : Hash32} 
   · -- Any other root needs its node, which the proof does not hold.
     simp [verifyProof, readNodes, hroot, resolve, size_hashBytes, Bind.bind, Except.bind]
 
+/-- A value that the walk gives is never the empty byte string. -/
+theorem walk_value_ne_empty (hash : ByteArray → Hash32) :
+    (fuel : Nat) → (node : Item) → (path : List Nibble) → {proof rest : List ByteArray} →
+      {value : ByteArray} → walk hash fuel node path proof = .ok (some value, rest) →
+      value.size ≠ 0
+  | 0, _, _, _, _, _, h => by cases h
+  | fuel + 1, .bytes data, path, proof, rest, value, h => by
+    simp only [walk] at h
+    split at h <;> simp_all
+  | fuel + 1, .list items, path, proof, rest, value, h => by
+    cases hdecode : decodeNode (.list items) with
+    | error => simp [walk, hdecode, Bind.bind, Except.bind] at h
+    | ok decoded =>
+      -- A child that the walk follows gives a value only from a walk below it.
+      have hfollow : ∀ (reference : Item) (restOfPath : List Nibble),
+          follow hash fuel reference restOfPath proof = .ok (some value, rest) →
+            value.size ≠ 0 := by
+        intro reference restOfPath hfollow
+        simp only [follow] at hfollow
+        cases hresolve : resolve hash reference proof with
+        | error => simp [hresolve, Except.bind] at hfollow
+        | ok next =>
+          simp only [hresolve, Except.bind] at hfollow
+          exact walk_value_ne_empty hash fuel _ _ hfollow
+      rw [walk_decoded hash fuel hdecode] at h
+      cases decoded with
+      | leaf restOfKey leafValue =>
+        -- A leaf gives only a value that is not empty.
+        simp only [Except.ok.injEq, Prod.mk.injEq] at h
+        split at h <;> simp_all
+      | extension keySegment subnode =>
+        dsimp only at h
+        split at h
+        · -- The child of an extension gives a value only from a walk below it.
+          simp only [followBranch] at h
+          cases hresolve : resolve hash subnode proof with
+          | error => simp [hresolve, Except.bind] at h
+          | ok next =>
+            simp only [hresolve, Except.bind] at h
+            split at h
+            · exact walk_value_ne_empty hash fuel _ _ h
+            · cases h
+        · simp at h
+      | branch subnodes branchValue =>
+        cases path with
+        | nil =>
+          -- A branch gives only a value that is not empty.
+          simp only [Except.ok.injEq, Prod.mk.injEq] at h
+          split at h <;> simp_all
+        | cons nibble restOfPath => exact hfollow _ _ h
+
+/-- A value that a proof verifies is never the empty byte string, so no bytes can mean no value. -/
+theorem verifyProof_value_ne_empty (hash : ByteArray → Hash32) {root : Hash32} {secured : Bool}
+    {key : ByteArray} {proof : List ByteArray} {value : ByteArray}
+    (h : verifyProof hash root secured key proof = .ok (some value)) : value.size ≠ 0 := by
+  simp only [verifyProof, Bind.bind, Except.bind] at h
+  cases hresolve : resolve hash (.bytes ⟨root.toArray⟩) (readNodes hash root proof) true with
+  | error => simp [hresolve] at h
+  | ok next =>
+    simp only [hresolve] at h
+    cases hwalk : walk hash ((keyPath hash secured key).length + 1) next.1
+        (keyPath hash secured key) next.2 with
+    | error => simp [hwalk] at h
+    | ok outcome =>
+      simp only [hwalk] at h
+      split at h
+      · simp only [pure, Except.pure, Except.ok.injEq] at h
+        obtain ⟨found, unused⟩ := outcome
+        dsimp only at h
+        subst h
+        exact walk_value_ne_empty hash _ _ _ hwalk
+      · cases h
+
 /-- In a plain trie, the value that a proof gives is the value of the key itself, which `trieGet` reads. -/
 theorem valueAt_plain (hash : ByteArray → Hash32) (data : List (ByteArray × ByteArray)) (key : ByteArray) :
-    valueAt hash ⟨false, data⟩ key = (data.find? fun entry => sameBytes entry.1 key).map Prod.snd := by
+    valueAt hash ⟨false, data⟩ key = (data.find? fun entry => entry.1 == key).map Prod.snd := by
   unfold valueAt
   congr 1
   apply find?_congr
   intro entry _
   -- Two keys have the same nibbles exactly when they are the same bytes.
   simp only [keyPath_eq, Bool.false_eq_true, ↓reduceIte]
-  rw [Bool.eq_iff_iff, decide_eq_true_iff, sameBytes_iff]
+  rw [Bool.eq_iff_iff, decide_eq_true_iff, beq_iff_eq]
   constructor
   · intro h
     exact bytesToNibbleList_injective h
@@ -862,14 +1921,14 @@ No other key of the trie may share the hash of the key. -/
 theorem valueAt_secured (hash : ByteArray → Hash32) {data : List (ByteArray × ByteArray)}
     {key : ByteArray} (hkey : ∀ other ∈ data.map Prod.fst, other ≠ key → hash other ≠ hash key) :
     valueAt hash ⟨true, data⟩ key =
-      (data.find? fun entry => sameBytes entry.1 key).map Prod.snd := by
+      (data.find? fun entry => entry.1 == key).map Prod.snd := by
   unfold valueAt
   congr 1
   apply find?_congr
   intro entry hmem
   -- One path means one hash, and no other key has the hash of the key.
   simp only [keyPath_eq, ↓reduceIte]
-  rw [Bool.eq_iff_iff, decide_eq_true_iff, sameBytes_iff]
+  rw [Bool.eq_iff_iff, decide_eq_true_iff, beq_iff_eq]
   refine ⟨fun h => ?_, fun h => by rw [h]⟩
   have hhash := hashBytes_injective (bytesToNibbleList_injective h)
   exact Decidable.byContradiction fun hne => hkey entry.1 (List.mem_map_of_mem hmem) hne hhash

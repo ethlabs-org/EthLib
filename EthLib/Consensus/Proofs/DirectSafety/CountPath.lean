@@ -76,6 +76,21 @@ theorem countPath_monotone (config : Config) (start : Nat) :
     Monotone (activeCountPath config start) :=
   monotone_nat_of_le_succ fun _ => Nat.le_add_right _ _
 
+/-- The count path from a larger start stays larger. -/
+theorem countPath_start_mono (config : Config) {a b : Nat} (le : a ≤ b) (t : Nat) :
+    activeCountPath config a t ≤ activeCountPath config b t := by
+  induction t with
+  | zero => exact le
+  | succ t ih =>
+    exact Nat.add_le_add ih (max_le_max_left _ (Nat.div_le_div_right ih))
+
+/-- The active keys at `x` are at most the active validators at `x`. -/
+theorem referenceCount_le_activeCount (x : ForkedBeaconState preset) :
+    referenceCount x ≤ activeCount x.state := by
+  classical
+  unfold referenceCount activeKeys keysAt activeCount
+  exact (List.toFinset_card_le _).trans (List.length_filterMap_le _ _)
+
 /-- The active validators of a state are at most its active keys, if no two of them share a key.
 
 The active indices must not repeat, and each must be a position of the registry.
@@ -169,19 +184,23 @@ theorem activeCount_le_refCount_minimal {g x : ForkedBeaconState Preset.minimal}
   -- The same fact as `Preset.seedLookahead_minimal`.
   activeCount_le_refCount_of_lookahead (by decide) shared genesis possessed keys
 
-/-- Before Electra, the validators given an activation epoch in the window follow `A_t`.
-
-They are counted at the end `z` of a run from `x`, without those already exited at `x`.
-
-`A_t` is the count path from the active and scheduled validators at `x`, after `t` epochs. -/
+/-- Before Electra, the validators given an activation epoch in the window follow `A_t`. -/
 theorem windowActivations_le_countPath {g x z : ForkedBeaconState preset}
-    (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    -- A run leads from `g` to `x`.
+    (shared : Run config checks g x)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis (config := config) (checks := checks) g)
+    -- A second run goes on from `x` to `z`, and the fork of `z` is before Electra.
     (tail : Run config checks x z) (early : z.fork < .pectra) :
+    -- The validators given an activation epoch are counted at the end `z` of the run from `x`.
     ((Finset.range z.state.validators.data.size).filter fun i =>
       (z.state.validators.data[i]?).any (·.activationEpoch != FAR_FUTURE_EPOCH) &&
+        -- Those already exited at `x` are left out.
         (x.state.validators.data[i]?).all fun w => w.activationEpoch == FAR_FUTURE_EPOCH ||
           decide (getCurrentEpoch x.state < w.exitEpoch)).card ≤
+      -- `A_t` is the count path from the active and scheduled validators at `x`.
       activeCountPath config (referenceCount x + scheduledActivationCount x)
+        -- Here `t` is the number of epochs from `x` to `z`.
         ((getCurrentEpoch z.state).toNat - (getCurrentEpoch x.state).toNat) :=
   have xIzar : x.fork < .izar := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps)
     (Nat.lt_trans early (by decide))
@@ -204,7 +223,7 @@ theorem activeCount_le_countPath {g x z : ForkedBeaconState preset}
     (tail : Run config checks x z) (early : z.fork < .pectra) :
     activeCount z.state ≤ activeCountPath config (referenceCount x + scheduledActivationCount x)
       ((getCurrentEpoch z.state).toNat - (getCurrentEpoch x.state).toNat) := by
-  have within := z.state.validators.bound (Nat.lt_trans early (by decide))
+  have within := z.state.validators.size_le (Nat.lt_trans early (by decide))
   have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
   have later := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
   have life := tail.registryLifecycle (Nat.lt_trans early (by decide))
@@ -279,17 +298,26 @@ theorem countPath_growth_window (config : Config) (start elapsed horizon : Nat)
   have bound := (mono within).trans (countPath_growth_le config start horizon)
   omega
 
-/-- Before Electra, the keys active at `x` and those recent at the end of a branch follow `A_t`.
-
-The keys active only at the previous epoch of `x` are left out. -/
+/-- Before Electra, the keys active at `x` or recent at the end of a branch follow `A_t`. -/
 theorem active_recent_window_keys {g x y : ForkedBeaconState preset}
-    (shared : Run config checks g x) (tail : Run config checks x y)
+    -- A run leads from `g` to `x`.
+    (shared : Run config checks g x)
+    -- A second run goes on from `x` to `y`.
+    (tail : Run config checks x y)
+    -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
-    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (early : y.fork < .pectra) :
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The fork of `y` is before Electra.
+    (early : y.fork < .pectra) :
+    -- Count the keys active at `x` and the keys recent at `y`.
     (activeKeys x.state ∪ (recentKeys y.state \
+      -- The keys active only at the previous epoch of `x` are left out.
       (keysAt x.state (getActiveValidatorIndices x.state (getPreviousEpoch x.state)) \
         activeKeys x.state))).card ≤
+      -- The count is at most `A_t`, the count path from the active and scheduled validators at `x`.
       activeCountPath config (referenceCount x + scheduledActivationCount x)
+        -- Here `t` is the number of epochs from `x` to `y`.
         ((getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat) := by
   classical
   let indices := (Finset.range y.state.validators.data.size).filter fun i =>
@@ -371,7 +399,6 @@ theorem active_recent_window_keys {g x y : ForkedBeaconState preset}
           have exitAssigned := finiteBelow finiteX exitLe
           have exitSame := kept.exitEpoch exitAssigned
           have epochSame : getCurrentEpoch y.state = getCurrentEpoch x.state := by
-            have prevX := getPreviousEpoch_toNat x.state
             have prevY := getPreviousEpoch_toNat y.state
             have le := UInt64.le_iff_toNat_le.mp later
             have exitNat := UInt64.le_iff_toNat_le.mp exitLe
@@ -453,18 +480,29 @@ theorem newRecent_card_le {g x y : ForkedBeaconState preset}
   unfold referenceCount at whole ⊢
   omega
 
-/-- Before Electra, the stake that becomes recent over a branch is at most `T` per key of `A_t - N`.
-
-Here `T` is `MAX_EFFECTIVE_BALANCE`, the largest effective balance before Electra. -/
+/-- Before Electra, the stake newly recent over a branch is at most the cap per key of `A_t - N`. -/
 theorem newRecent_stake_le {g x y : ForkedBeaconState preset}
-    (shared : Run config checks g x) (tail : Run config checks x y)
+    -- A run leads from `g` to `x`.
+    (shared : Run config checks g x)
+    -- A second run goes on from `x` to `y`.
+    (tail : Run config checks x y)
+    -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
-    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (caps : CapOrder preset)
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The preset orders its effective-balance caps.
+    (caps : CapOrder preset)
+    -- The fork of `y` is before Electra.
     (early : y.fork < .pectra) :
+    -- The keys recent at `y` but not at `x` weigh at most a bound.
     Models.stake (effectiveWeight y.state) (recentKeys y.state \ recentKeys x.state) ≤
+      -- The cap is the largest effective balance before Electra.
       preset.MAX_EFFECTIVE_BALANCE.toNat *
+        -- The count path `A_t` starts from the active and scheduled validators at `x`.
         (activeCountPath config (referenceCount x + scheduledActivationCount x)
+          -- Here `t` is the number of epochs from `x` to `y`.
           ((getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat) -
+            -- The `N` keys active at `x` are taken away.
             referenceCount x) := by
   unfold Models.stake
   calc

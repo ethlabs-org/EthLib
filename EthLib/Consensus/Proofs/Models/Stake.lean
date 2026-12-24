@@ -47,6 +47,20 @@ theorem stake_union_le [DecidableEq ν] (S T : Finset ν) :
     Finset.sum_union_inter
   omega
 
+/-- The honest stake left after a removal keeps two thirds of the active stake and a margin.
+
+Assume `removed` bounds the honest stake removed, and the bound holds with three times it added. -/
+theorem two_mul_stake_add_le_three_mul_stake_sdiff [DecidableEq ν]
+    {honest active excluded : Finset ν} {margin removed : ℕ}
+    (removedLe : stake w (honest ∩ excluded) ≤ removed)
+    -- Assume twice the active stake, the margin and three removals fit three honest stakes.
+    (strong : 2 * stake w active + margin + 3 * removed ≤ 3 * stake w honest) :
+    2 * stake w active + margin ≤ 3 * stake w (honest \ excluded) := by
+  -- The honest set splits into what the removal takes and what stays.
+  have split := Finset.sum_inter_add_sum_sdiff honest excluded w
+  unfold stake at *
+  omega
+
 /-- A set and what it lacks of another weigh as much as the other and what it lacks of the set. -/
 theorem stake_add_stake_sdiff [DecidableEq ν] (s t : Finset ν) :
     stake w s + stake w (t \ s) = stake w t + stake w (s \ t) := by
@@ -122,19 +136,24 @@ theorem two_mul_stake_le_add_weightChange {w₀ : ν → ℕ} {L A : Finset ν} 
   unfold weightChange
   omega
 
-/-- Two quorums up to slacks of two validator sets share stake, up to the change between the sets.
-
-With no slack, this is the bound in the proof of Gasper Theorem 8.3, times three. -/
+/-- Two quorums up to slacks of two validator sets share stake, up to the change between them. -/
 theorem two_mul_stake_le_stake_inter_add_slack [DecidableEq ν] {L R A B : Finset ν}
-    -- The stake of `L \ V₀` and `V₀ \ R` measures that change against any reference set `V₀`.
-    (V₀ : Finset ν) {a b : ℕ} (hA : A ⊆ L) (hB : B ⊆ R)
+    -- The stake of `L \ V₀` and `V₀ \ R` measures the change against any reference set `V₀`.
+    (V₀ : Finset ν) {a b : ℕ}
+    -- The quorum `A` is a subset of `L`.
+    (hA : A ⊆ L)
+    -- The quorum `B` is a subset of `R`.
+    (hB : B ⊆ R)
     -- The quorum `A` holds two thirds of the stake of `L`, up to a slack `a`.
-    --
-    -- The quorum `B` holds the same share of the stake of `R`, up to a slack `b`.
-    (hA' : 2 * stake w L ≤ 3 * stake w A + a) (hB' : 2 * stake w R ≤ 3 * stake w B + b) :
+    (hA' : 2 * stake w L ≤ 3 * stake w A + a)
+    -- The quorum `B` holds two thirds of the stake of `R`, up to a slack `b`.
+    (hB' : 2 * stake w R ≤ 3 * stake w B + b) :
+    -- Twice the stake of `L` is at most a sum: three times the stake of `A ∩ B`, and that of `R`.
     2 * stake w L ≤ 3 * stake w (A ∩ B) + stake w R +
-      -- The bound loses each slack once.
-      3 * (stake w (L \ V₀) + stake w (V₀ \ R)) + (a + b) := by
+      -- The sum adds three times the stake of `L \ V₀` and `V₀ \ R`, the change between the sets.
+      3 * (stake w (L \ V₀) + stake w (V₀ \ R)) +
+      -- Each slack counts once; with none, it is thrice the bound in the Gasper Theorem 8.3 proof.
+      (a + b) := by
   have hsum : stake w (A ∪ B) + stake w (A ∩ B) = stake w A + stake w B :=
     Finset.sum_union_inter
   -- A validator of `L` outside `R` either joined after `V₀` or left `V₀` before `R`.
@@ -176,6 +195,12 @@ theorem stake_inter [DecidableEq ν] {V A B : Finset ν} (hA : A ⊆ V) (hB : B 
 def supported [DecidableEq ν] (S : Finset ν) (w : ν → ℕ) (v : ν) : ℕ :=
   if v ∈ S then w v else 0
 
+/-- A weight supported on `S` gives a set the stake of its part inside `S`. -/
+theorem stake_supported [DecidableEq ν] (S T : Finset ν) :
+    stake (supported S w) T = stake w (T ∩ S) := by
+  unfold stake supported
+  rw [Finset.sum_ite_mem]
+
 private theorem sum_supported [DecidableEq ν] (S U : Finset ν) (w : ν → ℕ)
     (inside : S ⊆ U) : (∑ v ∈ U, supported S w v) = stake w S := by
   unfold stake
@@ -184,26 +209,41 @@ private theorem sum_supported [DecidableEq ν] (S U : Finset ν) (w : ν → ℕ
   · intro v _ hv
     simp [supported, hv]
 
-/-- Transfer two quorums together, excluding accountable validators from the weight loss.
-
-Gains cost once, losses twice, and support outside each active denominator costs twice.
-
-Bounding each quorum on its own would also charge the losses of accountable keys. -/
+/-- Transfer two quorums together, excluding accountable validators from the weight loss. -/
 theorem stake_le_accountable_add_change [DecidableEq ν]
+    -- The sets `reference`, `accountable`, `active₁`, `active₂`, `s₁`, `s₂`, `q₁` and `q₂`.
     (reference active₁ active₂ s₁ s₂ q₁ q₂ accountable : Finset ν)
+    -- Weights `old w₁ w₂`, and bounds `loss₁ loss₂ gain₁ gain₂ outside₁ outside₂`.
     (old w₁ w₂ : ν → ℕ) (loss₁ loss₂ gain₁ gain₂ outside₁ outside₂ : ℕ)
-    (activeInside₁ : active₁ ⊆ s₁) (activeInside₂ : active₂ ⊆ s₂)
-    (votersInside₁ : q₁ ⊆ s₁) (votersInside₂ : q₂ ⊆ s₂)
+    -- The first active set is inside the first support.
+    (activeInside₁ : active₁ ⊆ s₁)
+    -- The second active set is inside the second support.
+    (activeInside₂ : active₂ ⊆ s₂)
+    -- The first quorum is inside the first support.
+    (votersInside₁ : q₁ ⊆ s₁)
+    -- The second quorum is inside the second support.
+    (votersInside₂ : q₂ ⊆ s₂)
+    -- The first quorum holds two thirds of the first active stake, under `w₁`.
     (quorum₁ : 2 * stake w₁ active₁ ≤ 3 * stake w₁ q₁)
+    -- The second quorum holds two thirds of the second active stake, under `w₂`.
     (quorum₂ : 2 * stake w₂ active₂ ≤ 3 * stake w₂ q₂)
+    -- Each validator in both quorums is accountable.
     (overlap : q₁ ∩ q₂ ⊆ accountable)
+    -- The reference outside the accountable set loses at most `loss₁` of old weight in `s₁`.
     (lossOne : (∑ k ∈ reference \ accountable, (old k - supported s₁ w₁ k)) ≤ loss₁)
+    -- The same part of the reference loses at most `loss₂` of old weight in `s₂`.
     (lossTwo : (∑ k ∈ reference \ accountable, (old k - supported s₂ w₂ k)) ≤ loss₂)
+    -- The weight that `s₁` gains over the old weight on the reference is at most `gain₁`.
     (gainOne : (∑ k ∈ s₁, (w₁ k - supported reference old k)) ≤ gain₁)
+    -- The weight that `s₂` gains over the old weight on the reference is at most `gain₂`.
     (gainTwo : (∑ k ∈ s₂, (w₂ k - supported reference old k)) ≤ gain₂)
+    -- The stake of `s₁` outside the first active set is at most `outside₁`.
     (outsideOne : stake w₁ (s₁ \ active₁) ≤ outside₁)
+    -- The stake of `s₂` outside the second active set is at most `outside₂`.
     (outsideTwo : stake w₂ (s₂ \ active₂) ≤ outside₂) :
+    -- The old stake of the reference is at most three times its accountable stake, plus a slack.
     stake old reference ≤ 3 * stake old (reference ∩ accountable) +
+      -- The slack is twice the losses, plus the gains, plus twice the stake outside.
       2 * (loss₁ + loss₂) + (gain₁ + gain₂) + 2 * (outside₁ + outside₂) := by
   let u := reference ∪ s₁ ∪ s₂
   have refU : reference ⊆ u := by intro k hk; simp [u, hk]
@@ -479,6 +519,28 @@ theorem three_mul_nonvoters_le [DecidableEq ν] (reference cur Q : Finset ν) (o
     exact stake_mono (Finset.union_subset Finset.inter_subset_left
       (Finset.sdiff_subset.trans Finset.inter_subset_left))
   omega
+
+/-- With reference weights zero outside the reference, the change term is a gain and a loss.
+
+It counts once the gain of the set over the reference weights.
+
+It counts twice the loss of the reference against the weights of the set. -/
+theorem stake_add_weightChange_supported [DecidableEq ν] (V₀ V : Finset ν) (w₀ w : ν → ℕ) :
+    stake (supported V₀ w₀) (V \ V₀) + 2 * stake (supported V₀ w₀) (V₀ \ V) +
+        weightChange (supported V₀ w₀) w V =
+      (∑ v ∈ V, (w v - supported V₀ w₀ v)) + 2 * ∑ v ∈ V₀, (w₀ v - supported V w v) := by
+  have over (S : Finset ν) (f : ν → ℕ) (inside : S ⊆ V₀ ∪ V) :
+      ∑ v ∈ S, f v = ∑ v ∈ V₀ ∪ V, supported S f v :=
+    (sum_supported S (V₀ ∪ V) f inside).symm
+  have left : V \ V₀ ⊆ V₀ ∪ V := fun v h => Finset.mem_union_right _ (Finset.mem_sdiff.mp h).1
+  have right : V₀ \ V ⊆ V₀ ∪ V := fun v h => Finset.mem_union_left _ (Finset.mem_sdiff.mp h).1
+  unfold weightChange stake
+  rw [over _ _ left, over _ _ right, over V _ Finset.subset_union_right,
+    over V (fun v => supported V₀ w₀ v - w v) Finset.subset_union_right,
+    over V₀ _ Finset.subset_union_left]
+  simp only [Finset.mul_sum, ← Finset.sum_add_distrib]
+  refine Finset.sum_congr rfl fun v _ => ?_
+  by_cases a : v ∈ V₀ <;> by_cases b : v ∈ V <;> simp [supported, a, b]
 
 /-- The Byzantine validators of `V` hold at most the fraction `num / den` of its stake.
 

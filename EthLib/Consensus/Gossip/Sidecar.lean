@@ -141,7 +141,7 @@ def validateBlobSidecar (config : Config) (checks : SignatureChecks) (setup : Tr
   (ignoreUnless (!seen.blobSidecarTuples.contains (blobSidecarKey sidecar))
     "already seen blob sidecar from this proposer for this slot and index").andThenM fun _ =>
   -- Reject it unless `i < MAX_BLOBS_PER_BLOCK`, or `i < MAX_BLOBS_PER_BLOCK_ELECTRA` from Electra.
-  (rejectUnless (sidecar.index < blobSidecarLimit config fork)
+  (rejectUnless (sidecar.index < maxBlobSidecarsPerBlock config fork)
     "blob index out of range").andThenM fun _ => do
   -- Reject it unless it is on subnet `i mod n`, for the number `n` of blob sidecar subnets.
   let subnet ← (computeSubnetForBlobSidecar config fork sidecar.index).mapError
@@ -217,7 +217,7 @@ def Seen.recordDataColumnSidecar (seen : Seen) (before : fork < .glamsterdam)
 
 The sidecar is checked against the commitments of the bid of its block, as [EIP-7732] specifies.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#p2p-changes
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#p2p-changes
 -/
 def validateGloasDataColumnSidecar (config : Config) (setup : TrustedSetup) (seen : Seen)
     (store : Store preset fork) (gloas : .glamsterdam ≤ fork)

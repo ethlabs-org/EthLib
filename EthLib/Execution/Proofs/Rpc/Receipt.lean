@@ -6,6 +6,7 @@ public import EthLib.Execution.Proofs.Rpc.Raw
 public import EthLib.Execution.Proofs.Blocks.Receipt
 public import EthLib.Execution.Proofs.Transactions.Inclusion
 public import EthLib.Execution.Proofs.Transactions.Process
+import EthLib.Execution.Proofs.Blocks.BodyGas
 import EthLib.Execution.Proofs.Evm.Call.ContractAddress
 
 /-!
@@ -42,20 +43,31 @@ private theorem map_zipIdx_snd {α : Type} (l : List α) (f : Nat → Nat) :
   rw [List.map_map, List.range_eq_range'] at *
   exact this
 
-/-- The object of a receipt has the index and type of the transaction, and the gas of the receipt.
-
-It also has the Bloom filter, logs and outcome of the receipt, and the price of the transaction.
-
-Its logs are those of the receipt, numbered from the given first log on. -/
+/-- The fields of a receipt object come from its transaction, its receipt and the block. -/
 theorem receiptInfo_eq_ok {r : BlockRecord} {config : ChainConfig}
+    -- Take the index of the transaction, the gas and the count of logs before it, and its receipt.
     {index before firstLog : Nat} {tx : Transaction} {receipt : Receipt r.fork}
-    {info : ReceiptInfo} (h : r.receiptInfo config index before firstLog tx receipt = .ok info) :
-    info.transactionIndex = index ∧ info.type = tx.type ∧
+    -- Take the receipt object.
+    {info : ReceiptInfo}
+    -- The object is built for the transaction at `index` and its receipt.
+    (h : r.receiptInfo config index before firstLog tx receipt = .ok info) :
+    -- The object has the index of the transaction.
+    info.transactionIndex = index ∧
+      -- It has the type of the transaction.
+      info.type = tx.type ∧
+      -- Its cumulative gas is that of the receipt.
       info.cumulativeGasUsed = receipt.cumulativeGasUsed ∧
-      info.gasUsed = receipt.cumulativeGasUsed - before ∧ info.logsBloom = receipt.bloom ∧
+      -- Its gas is the cumulative gas of the receipt minus the gas `before`.
+      info.gasUsed = receipt.cumulativeGasUsed - before ∧
+      -- Its Bloom filter is that of the receipt.
+      info.logsBloom = receipt.bloom ∧
+      -- Its logs are those of the receipt, in order.
       info.logs.map (·.log) = receipt.logs ∧
+      -- The logs are numbered from `firstLog` on, one after the other.
       info.logs.map (·.logIndex) = (List.range receipt.logs.length).map (firstLog + ·) ∧
+      -- Its outcome is that of the receipt.
       info.outcome = outcomeOf receipt.outcome ∧
+      -- Its effective gas price is that of the transaction at the base fee of the block.
       info.effectiveGasPrice = effectiveGasPrice r.baseFee tx := by
   unfold receiptInfo logInfos at h
   obtain ⟨ti, hti, h⟩ := bind_ok_iff.mp h
@@ -69,13 +81,22 @@ theorem receiptInfo_eq_ok {r : BlockRecord} {config : ChainConfig}
 
 /-- The objects of some receipts are one for each, built with the gas and logs of those before. -/
 private theorem receiptInfosFrom_eq_ok {r : BlockRecord} {config : ChainConfig} :
+    -- Any transactions with their receipts, any objects, and any start index, gas and log count.
     ∀ {l : List (Transaction × Receipt r.fork)} {infos : List ReceiptInfo}
       {index before firstLog : Nat},
+      -- The objects are built for the pairs, from those starts.
       r.receiptInfosFrom config index before firstLog l = .ok infos →
-      infos.length = l.length ∧ ∀ k (hk : k < infos.length), ∃ tx receipt,
+      -- There are as many objects as pairs.
+      infos.length = l.length ∧
+      -- Each position `k` of the objects has a transaction and a receipt.
+      ∀ k (hk : k < infos.length), ∃ tx receipt,
+        -- They are the pair at position `k`.
         l[k]? = some (tx, receipt) ∧
+        -- Object `k` is the object of that pair at the index `index + k`.
         r.receiptInfo config (index + k)
+          -- The gas before is the cumulative gas of the last earlier pair, or `before` if none.
           (((l.take k).map (·.2.cumulativeGasUsed)).getLast?.getD before)
+          -- The first log is `firstLog` plus the count of logs of the earlier pairs.
           (firstLog + ((l.take k).map (·.2.logs.length)).sum) tx receipt = .ok infos[k] := by
   intro l
   induction l with
@@ -147,9 +168,12 @@ private theorem receiptInfo_transactionInfo {r : BlockRecord} {config : ChainCon
 /-- The object of a receipt has blob fields exactly for a blob transaction. -/
 theorem receiptInfo_blob {r : BlockRecord} {config : ChainConfig}
     {index before firstLog : Nat} {tx : Transaction} {receipt : Receipt r.fork}
-    {info : ReceiptInfo} (h : r.receiptInfo config index before firstLog tx receipt = .ok info) :
+    {info : ReceiptInfo}
+    -- The receipt object of the transaction and its receipt is `info`.
+    (h : r.receiptInfo config index before firstLog tx receipt = .ok info) :
+    -- The blob fields of the object depend on the type of the transaction, as below.
     info.blob = match tx with
-      -- Its blob gas is `2^17` for each versioned hash of the transaction.
+      -- A blob transaction has a blob gas of `2^17` for each of its versioned hashes.
       | .blob t => some (2 ^ 17 * t.blobVersionedHashes.length,
           -- From Dencun, its price is the base fee per blob gas at the header's excess blob gas.
           if hd : .dencun ≤ r.fork then
@@ -160,6 +184,7 @@ theorem receiptInfo_blob {r : BlockRecord} {config : ChainConfig}
               (r.block.header.excessBlobGas hd).toNat
           -- Before Dencun, the definition sets the price to 0.
           else 0)
+      -- Any other transaction has no blob fields.
       | _ => none := by
   unfold receiptInfo at h
   obtain ⟨ti, -, h⟩ := bind_ok_iff.mp h
@@ -207,6 +232,30 @@ theorem receiptInfos_eq_ok {r : BlockRecord} {config : ChainConfig} {infos : Lis
       simpa [List.map_map, Function.comp_def] using this
     rw [e1, e2] at hri
     simpa [gasBefore, logsBefore] using hri
+
+/-- Each log object of a receipt object of a block has the hash of that block. -/
+theorem receiptInfo_blockHash {r : BlockRecord} {config : ChainConfig}
+    {index before firstLog : Nat} {tx : Transaction} {receipt : Receipt r.fork}
+    {info : ReceiptInfo} (h : r.receiptInfo config index before firstLog tx receipt = .ok info) :
+    ∀ l ∈ info.logs, l.blockHash = r.hash := by
+  unfold receiptInfo logInfos at h
+  obtain ⟨ti, hti, h⟩ := bind_ok_iff.mp h
+  obtain ⟨sender, hash, -, -, rfl⟩ := transactionInfo_eq_ok.mp hti
+  cases hto : tx.to <;> simp only [hto] at h <;>
+    obtain ⟨address, -, h⟩ := bind_ok_iff.mp h <;> cases Except.ok.inj h
+  all_goals
+    simp only [List.mem_map, Prod.exists]
+    rintro l ⟨x, i, -, rfl⟩
+    rfl
+
+/-- Each log object of the receipt objects of a block has the hash of that block. -/
+theorem receiptInfos_blockHash {r : BlockRecord} {config : ChainConfig}
+    {infos : List ReceiptInfo} (h : r.receiptInfos config = .ok infos) :
+    ∀ info ∈ infos, ∀ l ∈ info.logs, l.blockHash = r.hash := by
+  intro info hi
+  obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hi
+  obtain ⟨_, _, _, _, hri⟩ := (receiptInfos_eq_ok h).2.2 k hk
+  exact receiptInfo_blockHash hri
 
 /-- The object of a receipt is built when its transaction has a hash and a sender.
 
@@ -294,8 +343,7 @@ private theorem logIndex_receiptInfosFrom {r : BlockRecord} {config : ChainConfi
     obtain ⟨rest, hrest, h⟩ := bind_ok_iff.mp h
     have h : info :: rest = infos := by simpa [pure, Except.pure] using h
     subst h
-    obtain ⟨-, -, -, -, -, hlog, hidx, -⟩ := receiptInfo_eq_ok hinfo
-    have hlen : info.logs.length = receipt.logs.length := by simpa using congrArg List.length hlog
+    obtain ⟨-, -, -, -, -, -, hidx, -⟩ := receiptInfo_eq_ok hinfo
     simp only [List.flatMap_cons, List.map_append, hidx, ih hrest, List.map_cons, List.sum_cons,
       List.range_add, List.map_map]
     congr 1
@@ -374,6 +422,53 @@ theorem sum_gasUsed_receiptInfos {r : BlockRecord} {config : ChainConfig}
     exact ⟨fun _ _ => Nat.zero_le _, hmono⟩)
   simpa using this
 
+/-- The conversion to receipt objects keeps the cumulative gas of each receipt, in order. -/
+private theorem map_cumulativeGasUsed_receiptInfos {r : BlockRecord} {config : ChainConfig}
+    {infos : List ReceiptInfo} (h : r.receiptInfos config = .ok infos) :
+    infos.map (·.cumulativeGasUsed) = r.receipts.map (·.2.cumulativeGasUsed) := by
+  obtain ⟨hlen, -, hall⟩ := receiptInfos_eq_ok h
+  refine List.ext_getElem (by simp [hlen]) fun k hk _ => ?_
+  obtain ⟨_, _, -, hrec, hinfo⟩ := hall k (by simpa using hk)
+  obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.mp hrec
+  obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hp
+  rw [List.getElem_map, List.getElem_map, (receiptInfo_eq_ok hinfo).2.2.1]
+
+/-- The gas of the receipt objects of a block is the growth of the cumulative gas of its receipts.
+
+That is the weight of each tip in the fee history. -/
+theorem map_gasUsed_receiptInfos {r : BlockRecord} {config : ChainConfig}
+    {infos : List ReceiptInfo} (h : r.receiptInfos config = .ok infos) :
+    infos.map (·.gasUsed) = r.gasUsedList := by
+  obtain ⟨hlen, -, hk⟩ := receiptInfos_eq_ok h
+  refine List.ext_getElem (by simp [gasUsedList, hlen]) fun k hk1 _ => ?_
+  have hk' : k < infos.length := by simpa using hk1
+  obtain ⟨tx, receipt, -, hrec, hinfo⟩ := hk k hk'
+  rw [List.getElem_map, (receiptInfo_eq_ok hinfo).2.2.2.1]
+  have hkr : k < r.receipts.length := hlen ▸ hk'
+  rw [List.getElem?_eq_getElem hkr, Option.map_some, Option.some.injEq] at hrec
+  subst hrec
+  cases k with
+  | zero => simp [gasUsedList, gasBefore]
+  | succ j =>
+    simp [gasUsedList, gasBefore, List.getLast?_take,
+      List.getElem?_eq_getElem (show j < r.receipts.length by omega)]
+
+/-- The tips of a block, as the fee history weighs them, come from its receipt objects.
+
+Each is the effective gas price of an object minus the base fee of the block, with its gas. -/
+theorem tips_eq_of_receiptInfos {r : BlockRecord} {config : ChainConfig}
+    {infos : List ReceiptInfo} (h : r.receiptInfos config = .ok infos) :
+    r.tips = infos.map fun info => (info.effectiveGasPrice - r.baseFee, info.gasUsed) := by
+  obtain ⟨hlen, htx, hk⟩ := receiptInfos_eq_ok h
+  -- The price of each object is the effective gas price of its transaction.
+  have hprice : r.block.transactions.map (fun tx => effectiveGasPrice r.baseFee tx - r.baseFee) =
+      infos.map (·.effectiveGasPrice - r.baseFee) := by
+    refine List.ext_getElem (by simp [hlen, htx]) fun k _ hk2 => ?_
+    obtain ⟨tx, receipt, htxk, -, hinfo⟩ := hk k (by simpa using hk2)
+    obtain ⟨_, htxk⟩ := List.getElem?_eq_some_iff.mp htxk
+    simp [htxk, (receiptInfo_eq_ok hinfo).2.2.2.2.2.2.2.2]
+  rw [tips, hprice, ← map_gasUsed_receiptInfos h, List.zip_map']
+
 end BlockRecord
 
 /-- From Byzantium, the outcome of a receipt is a status.
@@ -396,20 +491,22 @@ theorem outcomeOf_of_lt_byzantium {fork : Fork} (h : fork < .byzantium) (o : Out
   | postState before root => exact ⟨root, rfl, rfl⟩
   | status since succeeded => exact absurd (Nat.lt_of_lt_of_le h since) (Nat.lt_irrefl _)
 
-/-- The effective gas price agrees with the formula of the description, in integers.
-
-The formula holds when the base fee is at most the maximum fee. -/
+/-- The effective gas price agrees with the formula of the description, in integers. -/
 theorem effectiveGasPrice_description {baseFee : Nat} {tx : Transaction}
+    -- The base fee is at most the maximum fee per gas of the transaction.
     (h : baseFee ≤ tx.maxFeePerGas) :
+    -- The effective gas price, as an integer, follows the type of the transaction, as below.
     (effectiveGasPrice baseFee tx : Int) = match (generalizing := false) tx with
       -- A legacy or EIP-2930 transaction pays its gas price.
       | .legacy t | .accessList t => t.gasPrice.toNat
       -- Any other transaction pays the base fee plus a priority part.
       | .feeMarket t | .blob t | .setCode t =>
-        -- The priority part is the least of two amounts.
-        --
-        -- They are the maximum fee minus the base fee, and the maximum priority fee.
-        baseFee + min ((t.maxFeePerGas.toNat : Int) - baseFee) t.maxPriorityFeePerGas.toNat := by
+        -- The priority part is the least of the two amounts below.
+        baseFee + min
+          -- The first amount is the maximum fee minus the base fee.
+          ((t.maxFeePerGas.toNat : Int) - baseFee)
+          -- The second amount is the maximum priority fee.
+          t.maxPriorityFeePerGas.toNat := by
   rcases tx with t | t | t | t | t <;>
     simp only [Transaction.maxFeePerGas] at h <;>
     simp only [effectiveGasPrice, effectiveGasPrice.feeMarket] <;> omega
@@ -464,7 +561,7 @@ theorem blockReceipts_of_resolve {v : ChainView} {p : BlockParam} {r : BlockReco
 Each of its receipts has the Bloom filter of its logs. -/
 theorem Valid.bloom_receipts {v : ChainView} {checkSeal : Bool} (hv : v.Valid checkSeal) {i : Nat}
     (hi : i + 1 < v.canonical.length) :
-    ∀ p : UInt8 × Receipt v.canonical[i + 1].fork, p ∈ v.canonical[i + 1].receipts →
+    ∀ p : TxType × Receipt v.canonical[i + 1].fork, p ∈ v.canonical[i + 1].receipts →
       p.2.bloom = logsBloom p.2.logs := by
   obtain ⟨env, body, txs, htxs, hr⟩ := hv.receipts_run hi
   rw [← hr]
@@ -491,9 +588,9 @@ theorem Valid.baseFee_le_maxFeePerGas {v : ChainView} {checkSeal : Bool}
   obtain ⟨index, hindex, hget⟩ := List.getElem_of_mem htx
   obtain ⟨hashes, -, -, before, next, -, -, -, -, hnext⟩ :=
     hv.applyTransaction_at hi (List.getElem?_eq_some_iff.mpr ⟨hindex, hget⟩)
-  obtain ⟨inc, -, hinc, -⟩ := Blocks.applyTransaction_eq_ok hnext
-  have h1 := checkInclusion_baseFee_le hinc
-  have h2 := checkInclusion_gasPrice_le hinc
+  obtain ⟨txRun, -⟩ := Blocks.applyTransaction_steps hnext
+  have h1 := checkInclusion_baseFee_le txRun.includedOk
+  have h2 := checkInclusion_gasPrice_le txRun.includedOk
   have hbf := BlockRecord.baseFee_eq_baseFeeOf v.canonical[i + 1] v.config hashes
   rw [hbf]
   exact Nat.le_trans h1 h2
@@ -524,19 +621,55 @@ theorem Valid.sum_gasUsed {v : ChainView} {checkSeal : Bool} (hv : v.Valid check
     (infos.map (·.gasUsed)).sum = ((infos.map (·.cumulativeGasUsed)).getLast?).getD 0 :=
   BlockRecord.sum_gasUsed_receiptInfos h (hv.cumulativeGasUsed_receipts hi)
 
-/-- In a valid view, take a canonical block after the lowest.
+/-- Before Glamsterdam, the gas of the receipt objects adds up to the gas in the block header. -/
+theorem Valid.sum_gasUsed_eq_header_of_lt_glamsterdam {v : ChainView} {checkSeal : Bool}
+    -- The view follows the state transition, with or without the seal check.
+    (hv : v.Valid checkSeal) {i : Nat}
+    -- The block is canonical and comes after the lowest block in the view.
+    (hi : i + 1 < v.canonical.length)
+    -- The block comes before Glamsterdam: no state gas, and refunds lower the block gas.
+    (hFork : v.canonical[i + 1].fork < .glamsterdam)
+    -- The conversion of the block to receipt objects succeeds with `infos`.
+    {infos : List ReceiptInfo} (h : v.canonical[i + 1].receiptInfos v.config = .ok infos) :
+    -- The sum equals the gas in the header.
+    (infos.map (·.gasUsed)).sum = v.canonical[i + 1].block.header.gasUsed := by
+  obtain ⟨hst, result, hbody, hreceipts, -⟩ := hv.follows i hi
+  obtain ⟨run, -⟩ := stateTransition_steps hst
+  -- The transition checked the same body that gave the view its receipts.
+  obtain rfl : run.body = result := Except.ok.inj (run.bodyOk.symm.trans hbody)
+  obtain ⟨_, -, hApply, -⟩ := runBody_eq_ok.mp hbody
+  obtain ⟨body, hOutput⟩ := applyBody_steps hApply
+  -- Read both the last cumulative gas and the header gas from that run.
+  rw [hv.sum_gasUsed hi h, BlockRecord.map_cumulativeGasUsed_receiptInfos h, ← hreceipts,
+    ← (of_outputChecks run.outputChecksOk).1, hOutput]
+  exact (applyTransactions_last_cumulativeGasUsed body.txsOk).trans
+    (applyTransactions_gasUsed_of_lt hFork body.txsOk).symm
 
-Each of its receipt objects has the effective gas price of the formula of the description.
-
-The formula reads in integers at the base fee of the block, which is at most the maximum fee. -/
+/-- In a valid view, a receipt object has the effective gas price that the description gives. -/
 theorem Valid.effectiveGasPrice_receiptInfos {v : ChainView} {checkSeal : Bool}
-    (hv : v.Valid checkSeal) {i : Nat} (hi : i + 1 < v.canonical.length)
-    {infos : List ReceiptInfo} (h : v.canonical[i + 1].receiptInfos v.config = .ok infos)
+    -- The view follows the state transition, with the seal checked or not.
+    (hv : v.Valid checkSeal)
+    -- Take the position of the block before, in the canonical chain.
+    {i : Nat}
+    -- The block at position `i + 1` is a canonical block after the lowest.
+    (hi : i + 1 < v.canonical.length)
+    -- Take the receipt objects of the block.
+    {infos : List ReceiptInfo}
+    -- The receipt objects of that block are built.
+    (h : v.canonical[i + 1].receiptInfos v.config = .ok infos)
+    -- Take a position in the block, its transaction and its receipt object.
     {k : Nat} {tx : Transaction} {info : ReceiptInfo}
-    (htx : v.canonical[i + 1].block.transactions[k]? = some tx) (hinfo : infos[k]? = some info) :
+    -- The block has the transaction `tx` at position `k`.
+    (htx : v.canonical[i + 1].block.transactions[k]? = some tx)
+    -- The receipt object at position `k` is `info`.
+    (hinfo : infos[k]? = some info) :
+    -- As an integer, the effective gas price of the object follows the type of the transaction.
     (info.effectiveGasPrice : Int) = match (generalizing := false) tx with
+      -- A legacy or access-list transaction pays its gas price.
       | .legacy t | .accessList t => t.gasPrice.toNat
+      -- A fee-market, blob or set-code transaction pays the base fee of the block plus a tip.
       | .feeMarket t | .blob t | .setCode t => v.canonical[i + 1].baseFee +
+          -- The tip is the smaller of the maximum fee minus the base fee and the priority fee.
           min ((t.maxFeePerGas.toNat : Int) - v.canonical[i + 1].baseFee)
             t.maxPriorityFeePerGas.toNat := by
   obtain ⟨hk', hinfo'⟩ := List.getElem?_eq_some_iff.mp hinfo
@@ -547,20 +680,39 @@ theorem Valid.effectiveGasPrice_receiptInfos {v : ChainView} {checkSeal : Bool}
   obtain ⟨-, -, -, -, -, -, -, -, hprice⟩ := BlockRecord.receiptInfo_eq_ok hri
   cases hinfo'
   rw [hprice]
+  -- The formula reads in integers at the base fee of the block, which is at most the maximum fee.
   exact effectiveGasPrice_description (hv.baseFee_le_maxFeePerGas hi tx (List.mem_of_getElem? htx))
 
-/-- In a valid view, take a canonical block after the lowest, and a receipt object of it.
-
-The sender of its transaction buys its gas at the prices of the object. -/
+/-- In a valid view, a sender buys the gas of a transaction at the prices of its receipt object. -/
 theorem Valid.buyGas_receiptInfos {v : ChainView} {checkSeal : Bool}
-    (hv : v.Valid checkSeal) {i : Nat} (hi : i + 1 < v.canonical.length)
-    {infos : List ReceiptInfo} (h : v.canonical[i + 1].receiptInfos v.config = .ok infos)
+    -- The view follows the state transition, with the seal checked or not.
+    (hv : v.Valid checkSeal)
+    -- Take the position of the block before, in the canonical chain.
+    {i : Nat}
+    -- The block at position `i + 1` is a canonical block after the lowest.
+    (hi : i + 1 < v.canonical.length)
+    -- Take the receipt objects of the block.
+    {infos : List ReceiptInfo}
+    -- The receipt objects of that block are built.
+    (h : v.canonical[i + 1].receiptInfos v.config = .ok infos)
+    -- Take a position in the block, its transaction and its receipt object.
     {k : Nat} {tx : Transaction} {info : ReceiptInfo}
-    (htx : v.canonical[i + 1].block.transactions[k]? = some tx) (hinfo : infos[k]? = some info) :
+    -- The block has the transaction `tx` at position `k`.
+    (htx : v.canonical[i + 1].block.transactions[k]? = some tx)
+    -- The receipt object at position `k` is `info`.
+    (hinfo : infos[k]? = some info) :
+    -- Some hashes, a start state, a body, the output `before` and the state `bought` exist.
     ∃ hashes state body, ∃ before : BodyOutput v.canonical[i + 1].fork, ∃ bought,
+      -- The hashes come from the recent blocks of the chain that the block runs on.
       recentHashes (v.chainAt i (by omega)).recent = .ok hashes ∧
+      -- The start state is the state after block `i`, after the DAO transfer if it runs there.
       daoTransfer v.config v.canonical[i + 1].fork v.canonical[i + 1].block.header.number
-        ⟨v.canonical[i].state, ∅, ∅, ∅, ∅⟩ = .ok state ∧
+        { preState := v.canonical[i].postState
+          accountWrites := ∅
+          storageWrites := ∅
+          codeWrites := ∅
+          storageClears := ∅ } = .ok state ∧
+      -- The system calls at the start of the block lead from that state to `body`.
       startSystemCalls (blockEnvironment v.config hashes v.canonical[i + 1].block.header)
         v.canonical[i + 1].block.header.parentHash (.init state) = .ok body ∧
       -- The run of the block reached its transaction after those before it.
@@ -569,11 +721,11 @@ theorem Valid.buyGas_receiptInfos {v : ChainView} {checkSeal : Bool}
       -- On the state that the transaction starts from, the sender can buy its gas.
       buyGas (blockEnvironment v.config hashes v.canonical[i + 1].block.header)
         (.ofBlock before.block) info.sender tx = .ok bought ∧
-      -- Buying lowers the balance by exactly the gas limit times the object's effective gas price.
-      --
-      -- A blob transaction adds the blob gas of the object times its price per blob gas.
+      -- Buying lowers the balance by the gas limit times the object's effective gas price.
       (bought.getAccount info.sender).balance.toNat + tx.gas.toNat * info.effectiveGasPrice +
+          -- A blob transaction adds the blob gas of the object times its price per blob gas.
           (info.blob.map fun (used, price) => used * price).getD 0 =
+        -- The sum is exactly the balance of the sender before buying.
         ((State.TransactionState.ofBlock before.block).getAccount info.sender).balance.toNat := by
   obtain ⟨hk', hinfo'⟩ := List.getElem?_eq_some_iff.mp hinfo
   obtain ⟨-, -, hall⟩ := BlockRecord.receiptInfos_eq_ok h
@@ -589,9 +741,12 @@ theorem Valid.buyGas_receiptInfos {v : ChainView} {checkSeal : Bool}
   dsimp only at hsender
   obtain ⟨hashes, state, body, before, next, hrec, hdao, hstart, hbefore, hnext⟩ :=
     hv.applyTransaction_at hi htx
-  obtain ⟨inc, out, hinc, hout, -⟩ := Blocks.applyTransaction_eq_ok hnext
-  have hincs : inc.sender = sender := Except.ok.inj ((checkInclusion_ok hinc).1.symm.trans hs)
-  obtain ⟨bought, hbought⟩ := processTransaction_buyGas hout
+  obtain ⟨txRun, -⟩ := Blocks.applyTransaction_steps hnext
+  have hincs : txRun.included.sender = sender := by
+    obtain ⟨run, hrun⟩ := checkInclusion_steps txRun.includedOk
+    rw [hrun]
+    exact Except.ok.inj (run.senderOk.symm.trans hs)
+  obtain ⟨bought, hbought⟩ := processTransaction_buyGas txRun.outOk
   rw [hincs] at hbought
   rw [hsender]
   refine ⟨hashes, state, body, before, bought, hrec, hdao, hstart, hbefore, hbought, ?_⟩
@@ -600,11 +755,11 @@ theorem Valid.buyGas_receiptInfos {v : ChainView} {checkSeal : Bool}
       (info.blob.map fun (used, price) => used * price).getD 0 =
       tx.gas.toNat * effectiveGasPrice (baseFeeOf (blockEnvironment v.config hashes
         v.canonical[i + 1].block.header)) tx +
-      Fees.BlobBaseFee.calculateTotalBlobGas tx * blobGasPriceOf (blockEnvironment v.config hashes
+      Transactions.calculateTotalBlobGas tx * blobGasPriceOf (blockEnvironment v.config hashes
         v.canonical[i + 1].block.header) := by
     rw [hprice, hbase, hblob]
     rcases tx with t | t | t | t | t <;>
-      simp [Fees.BlobBaseFee.calculateTotalBlobGas, Fees.BlobBaseFee.GAS_PER_BLOB,
+      simp [Transactions.calculateTotalBlobGas, GAS_PER_BLOB,
         blobGasPriceOf, blockEnvironment, Evm.BlockEnvironment.blobBaseFee]
   obtain ⟨hle, hbal, -⟩ := buyGas_sender hfee hbought
   omega

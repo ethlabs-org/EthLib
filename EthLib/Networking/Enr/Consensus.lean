@@ -21,7 +21,7 @@ A node reads only the entries of its fork, and it ignores the others.
 
 [EIP-7892][eip-7892] adds the next fork digest, in its section ENR.
 
-[eip-7892]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-7892.md#enr
+[eip-7892]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7892.md#enr
 -/
 
 @[expose] public section
@@ -42,15 +42,21 @@ structure EnrForkId where
   nextForkEpoch : UInt64
   deriving DecidableEq, Repr
 
-/-- `eth2` is the SSZ container of its three fields, 16 bytes in all. -/
+/-- `eth2` is the SSZ container of its three fields, 16 bytes in all.
+
+The 16-byte value is `ENRForkID`, in §`eth2` field of the Phase 0 networking specification. -/
 instance : SszType EnrForkId :=
   -- The fields in order: the fork digest and the next fork version, 4 bytes each.
   --
   -- Then the next fork epoch, a `uint64` of 8 bytes.
   .container ["fork_digest", "next_fork_version", "next_fork_epoch"]
-    (fun e => (e.forkDigest, e.nextForkVersion, e.nextForkEpoch)) (fun (d, v, e) => ⟨d, v, e⟩)
+    (fun e => (e.forkDigest, e.nextForkVersion, e.nextForkEpoch))
+    (fun (forkDigest, nextForkVersion, nextForkEpoch) =>
+      { forkDigest, nextForkVersion, nextForkEpoch })
 
-/-- The number of sync committee subnets. -/
+/-- The number of sync committee subnets.
+
+The Altair honest validator specification sets it, §Constants, Misc. -/
 def SYNC_COMMITTEE_SUBNET_COUNT : Nat := 4
 
 /-- The attestation subnets of a node, one bit for each of the `count` subnets.
@@ -77,7 +83,11 @@ inductive ConsensusKey where
 
 namespace ConsensusKey
 
-/-- The key in the record, as ASCII bytes. -/
+/-- The key in the record, as ASCII bytes.
+
+The Phase 0 networking specification names `eth2` and `attnets` in §ENR structure.
+
+The Altair one names `syncnets`, and the Fulu one `cgc` and `nfd`, each in §ENR structure. -/
 def name : ConsensusKey → String
   | .eth2 => "eth2"
   | .attnets => "attnets"
@@ -137,7 +147,7 @@ def EntryError.code : EntryError → UInt32
 /-- The value of a key in a record, if the record has the key. -/
 def lookup (r : Enr) (key : ConsensusKey) : Option Rlp.Item :=
   -- Each key is an ASCII name, whose UTF-8 bytes are its ASCII bytes.
-  (r.pairs.find? (·.1 = key.name.toUTF8)).map (·.2)
+  r.get key.name.toUTF8
 
 /-- The bytes of a key in a record, if the record has the key. -/
 def lookupBytes (r : Enr) (key : ConsensusKey) : Except EntryError (Option ByteArray) :=
@@ -199,7 +209,7 @@ def readRequiredAt {α : Type} (fork : Fork) (key : ConsensusKey)
   else return none
 
 /-- The consensus entries of a record at a fork, with `count` attestation subnets. -/
-def readEntries (count : UInt64) (fork : Fork) (r : Enr) :
+def readConsensusEntries (count : UInt64) (fork : Fork) (r : Enr) :
     Except EntryError (ConsensusEntries count) := do
   -- Every record carries `eth2` at every fork, the SSZ encoding of its three fields.
   let some eth2 ← readSsz EnrForkId r .eth2 | throw (.missing .eth2)
@@ -227,6 +237,6 @@ def readEntries (count : UInt64) (fork : Fork) (r : Enr) :
   --
   -- That comparison is left to the caller, which knows its own next fork.
   let nfd ← readRequiredAt fork .nfd (readSsz (Vector UInt8 4) r .nfd)
-  return ⟨eth2, attnets, syncnets, cgc, nfd⟩
+  return { eth2, attnets, syncnets, cgc, nfd }
 
 end EthLib.Networking.Enr

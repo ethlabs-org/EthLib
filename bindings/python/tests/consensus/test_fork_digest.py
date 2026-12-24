@@ -17,22 +17,25 @@ from raising import raises
 
 FAR_FUTURE_EPOCH = 2**64 - 1
 
-GENESIS_ARCHIVE = "eth-clients/mainnet@8cad4805/genesis.ssz"
+GENESIS_ARCHIVE = "eth-clients/mainnet@3a84741f/genesis.ssz"
 
 # The fork epochs and the blob schedule of mainnet.
 # EthLib's configuration "mainnet" holds them, so the tests pass no replacement.
 #
 # File: metadata/config.yaml
 # Repository: eth-clients/mainnet
-# Commit: 8cad4805e9cb5aa5e8e74d30e3f5029a7f133372
-MAINNET_EPOCHS = [0, 74240, 144896, 194048, 269568, 364032, 411392, 412672, 419072]
+# Commit: 3a84741ff96881da10c59bc120a3636a3a6a5ecc
+MAINNET_EPOCHS = [0, 74240, 144896, 194048, 269568, 364032, 411392, 412672, 419072, 505600]
+
+# The first epoch of Gloas on mainnet, the last fork epoch above.
+GLOAS_EPOCH = MAINNET_EPOCHS[-1]
 
 # A bootnode record of mainnet whose eth2 entry holds the digest of Phase 0.
 # Its next fork is Altair, at epoch 74240.
 #
 # File: metadata/bootstrap_nodes.yaml
 # Repository: eth-clients/mainnet
-# Commit: 8cad4805e9cb5aa5e8e74d30e3f5029a7f133372
+# Commit: 3a84741ff96881da10c59bc120a3636a3a6a5ecc
 MAINNET_RECORD = (
     "enr:-Le4QPUXJS2BTORXxyx2Ia-9ae4YqA_JWX3ssj4E_J-3z1A-HmFGrU8BpvpqhNabayXeOZ2Nq_sbeDgtzMJp"
     "LLnXFgAChGV0aDKQtTA_KgEAAAAAIgEAAAAAAIJpZIJ2NIJpcISsaa0Zg2lwNpAkAIkHAAAAAPA8kv_-awoTiXNl"
@@ -84,7 +87,7 @@ SEPOLIA_RECORD = (
     "MjU2azGhA17lsUg60R776rauYMdrAz383UUgESoaHEzMkvm4K6k6iHN5bmNuZXRzD4N0Y3CCIyiDdWRwgiMo"
 )
 
-# The fork versions, epochs and schedules of Hoodi, as replacements of the configuration "mainnet".
+# The fork versions and epochs and the blob schedule of Hoodi, replacing those of "mainnet".
 # Heze is not in the file, so it keeps the far future of "mainnet".
 #
 # File: metadata/config.yaml

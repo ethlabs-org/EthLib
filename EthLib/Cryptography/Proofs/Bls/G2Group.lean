@@ -51,12 +51,6 @@ Singular triples map to `0`, so group homomorphisms require `Valid` inputs.
 noncomputable def toPoint (P : G2) : curve.toAffine.Point :=
   WeierstrassCurve.Jacobian.Point.toAffine curve (rep P)
 
-/-! ## Boolean-test bridges -/
-
-theorem isZero_iff {a : Fp2} : a.isZero = true ↔ a = 0 := Fp2.isZero_iff
-
-theorem beq_iff {a b : Fp2} : a.beq b = true ↔ a = b := Fp2.beq_iff_eq
-
 private theorem two_ne_zero' : (2 : Fp2) ≠ 0 := by decide_eq_at_model []
 
 /-! ## The group law, from the formulas over any field -/
@@ -73,7 +67,7 @@ theorem rep_neg (P : G2) : rep (neg P) = curve.neg (rep P) :=
 open WeierstrassCurve.Jacobian in
 /-- A triple `(Z^2 a, Z^3 b, Z)` is the affine point `(a, b)` scaled by `Z`. -/
 theorem rep_eq_smul (X Y Z a b : Fp2) (hX : X = Z ^ 2 * a) (hY : Y = Z ^ 3 * b) :
-    rep ⟨X, Y, Z⟩ = Z • rep ⟨a, b, Fp2.one⟩ := by
+    rep { x := X, y := Y, z := Z } = Z • rep { x := a, y := b, z := Fp2.one } := by
   subst hX hY
   rw [smul_fin3]
   simp only [rep_x, rep_y, rep_z, Fp2.one_eq_one, mul_one]
@@ -88,7 +82,7 @@ theorem toAffine_eq_mul_inv (P : G2) (hz : P.z.isZero = false) :
 open WeierstrassCurve.Jacobian in
 /-- A finite point is its affine form scaled by `Z`. -/
 theorem rep_eq_smul_toAffine (P : G2) (hz : P.z.isZero = false) :
-    rep P = P.z • rep ⟨P.toAffine.1, P.toAffine.2, Fp2.one⟩ := by
+    rep P = P.z • rep { x := P.toAffine.1, y := P.toAffine.2, z := Fp2.one } := by
   have hz0 : P.z ≠ 0 := fun h0 => by rw [Fp2.isZero_iff.mpr h0] at hz; cases hz
   have hc := mul_inv_cancel₀ hz0
   rw [toAffine_eq_mul_inv P hz]
@@ -138,5 +132,10 @@ theorem toPoint_mul {P : G2} (h : Valid P) (s : Fr) :
 
 theorem valid_mul {P : G2} (h : Valid P) (s : Fr) : Valid (mul P s) :=
   valid_mulNat h s.val
+
+/-- Two valid points with the same group element have the same affine coordinates. -/
+theorem toAffine_congr {P Q : G2} (hP : G2.Valid P) (hQ : G2.Valid Q)
+    (h : G2.toPoint P = G2.toPoint Q) : P.isInfinity = Q.isInfinity ∧ P.toAffine = Q.toAffine :=
+  G1.Law.toAffine_congr Fp2.embedding bTwist hP hQ h
 
 end EthLib.Cryptography.Bls.G2

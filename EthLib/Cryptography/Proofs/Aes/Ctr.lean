@@ -21,15 +21,12 @@ namespace EthLib.Cryptography.Aes
 /-! ## Blocks as integers -/
 
 /-- A block is worth less than `2^128`. -/
-theorem blockToNat_lt (A : Block) : blockToNat A < 2 ^ 128 := by
-  have h := Base.ByteOrder.ofBE_lt A.toList
-  rw [Vector.length_toList] at h
-  exact lt_of_lt_of_eq h (by decide)
+theorem blockToNat_lt (A : Block) : blockToNat A < 2 ^ 128 :=
+  lt_of_lt_of_eq (Base.ByteOrder.ofBE_toList_lt A) (by decide)
 
 /-- Two blocks with the same integer are equal. -/
-theorem blockToNat_injective : Function.Injective blockToNat := by
-  intro A B h
-  exact Vector.toList_inj.mp (Base.ByteOrder.ofBE_inj (by simp) h)
+theorem blockToNat_injective : Function.Injective blockToNat :=
+  Base.ByteOrder.ofBE_toList_injective
 
 /-- An integer below `2^128` survives the round trip through a block. -/
 theorem blockToNat_blockOfNat {z : Nat} (hz : z < 2 ^ 128) : blockToNat (blockOfNat z) = z :=
@@ -119,7 +116,7 @@ theorem size_ctr (ciph : Block → Block) (m : Nat) (T : Block) (data : ByteArra
     (ctr ciph m T data).size = data.size := by
   simp only [ctr, ByteArray.size]
   simp only [List.size_toArray]
-  rw [length_xorKeystream _ _ _ _ _ (by simp; omega)]
+  rw [length_xorKeystream _ _ _ _ _ (by simp [Nat.ceilDiv]; omega)]
   simp
 
 /-- CTR decryption of SP 800-38A §6.5 undoes CTR encryption with the same cipher and counters.
@@ -129,11 +126,12 @@ theorem ctr_ctr (ciph : Block → Block) (m : Nat) (T : Block) (data : ByteArray
     ctr ciph m T (ctr ciph m T data) = data := by
   apply ByteArray.ext
   -- The outer call cuts the output of the inner one into as many blocks as the data.
-  show (xorKeystream ciph m (((ctr ciph m T data).size + 15) / 16) T
+  show (xorKeystream ciph m ((ctr ciph m T data).size.ceilDiv 16) T
     (ctr ciph m T data).data.toList).toArray = data.data
   rw [size_ctr]
   simp only [ctr, List.toList_toArray]
-  rw [xorKeystream_xorKeystream _ _ _ _ _ (by rw [Array.length_toList]; show data.size ≤ _; omega)]
+  rw [xorKeystream_xorKeystream _ _ _ _ _
+    (by rw [Array.length_toList]; show data.size ≤ _; unfold Nat.ceilDiv; omega)]
 
 /-- Block `j` of the output, counted from 0, is block `j` of the data XORed with a cipher output.
 
@@ -183,10 +181,11 @@ theorem ctr_block (ciph : Block → Block) (m : Nat) (T : Block) (data : ByteArr
     (((ctr ciph m T data).data.toList).drop (16 * j)).take 16
       = List.zipWith (· ^^^ ·) ((data.data.toList.drop (16 * j)).take 16)
           (ciph (Nat.repeat (inc m) j T)).toList := by
-  by_cases hj : j < (data.size + 15) / 16
+  by_cases hj : j < data.size.ceilDiv 16
   · simp only [ctr, List.toList_toArray]
     exact xorKeystream_block ciph m hj T data.data.toList
   · -- Past the last block, the data and the output have no bytes left.
+    unfold Nat.ceilDiv at hj
     have hs := size_ctr ciph m T data
     have hd : data.data.toList.length ≤ 16 * j := by
       simp only [Array.length_toList]

@@ -7,6 +7,9 @@ public import EthLib.Cryptography.Exports.Kzg
 public import EthLib.Execution.Rpc.BlockParam
 public import EthLib.Execution.Rpc.Errors
 public import EthLib.Execution.Rpc.Methods
+public import EthLib.Execution.Rpc.FilterChanges
+public import EthLib.Execution.Rpc.TxPool
+public import EthLib.Execution.Rpc.Subscribe
 public import EthLib.Execution.Rpc.Simulate
 public import EthLib.Execution.Exports.Transition
 
@@ -17,13 +20,13 @@ The C exports of the execution JSON-RPC API: its parameter readers and its error
 
 A chain view, built from its blocks, answers a list of requests at once.
 
-Sources, at commit `1ca0818` of execution-apis:
+Sources, at commit `074c220` of execution-apis:
 
 - [`base-types.yaml`][types]: the schema names of the base types
 - [`block.yaml`][block]: the schema names of a block
 
-[types]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/schemas/base-types.yaml
-[block]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/schemas/block.yaml
+[types]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/base-types.yaml
+[block]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/block.yaml
 -/
 
 @[expose] public section
@@ -170,7 +173,7 @@ open EthLib.Cryptography.Hash.Keccak (keccak256)
 
 /-- The record of a block, with its hash, from the state after it and the body that it ran. -/
 def recordOf {fork : Fork} (block : Block fork Execution.Transactions.Transaction)
-    (state : Execution.State.State) (receipts : List (UInt8 × Receipt fork))
+    (state : Execution.State.State) (receipts : List (Execution.Transactions.TxType × Receipt fork))
     (logs : List Log) (accessList : Option Blocks.BlockAccessList := none) :
     Result BlockRecord := do
   let hash ← toResult none
@@ -188,7 +191,7 @@ def nextRecord (config : ChainConfig) (checkSeal : Bool) (recent : Array RecentB
   -- Before Paris, the ommer checks read every recent block, so the chain keeps them all.
   let recent := if .paris ≤ fork then (recent.extract (recent.size - 255) recent.size).toList
     else recent.toList
-  let chain : BlockChain := ⟨config, prev.state, recent⟩
+  let chain : BlockChain := { config, state := prev.postState, recent }
   let state ← toResult s!"block {block.header.number}" (stateTransition chain block checkSeal)
   let hash ← toResult none
     (block.header.hash.mapError fun e => UnreadArgument.mk s!"block hash: {reprStr e}")
@@ -214,7 +217,13 @@ Then come the head, safe and finalized hashes, the network ID and whether to che
 abbrev ViewInputs :=
   PyValue × ByteArray × List (String × ByteArray) × (Hash32 × Hash32 × Hash32) × Nat × Bool
 
-/-- An optional numeric field of the chain configuration, below 2^64 as EIP-6122 requires. -/
+/-- An optional numeric field of the chain configuration, below 2^64.
+
+The specification of [EIP-6122][eip-6122] reads fork block numbers and timestamps as `uint64`.
+
+EthLib applies the same bound to the other numeric fields, such as the genesis time.
+
+[eip-6122]: https://eips.ethereum.org/EIPS/eip-6122#specification -/
 def configNat (j : Json) (name : String) : Result (Option Nat) := do
   match j.getObjVal? name with
   | .error _ => return none
@@ -294,7 +303,7 @@ def viewOf (inputs : ViewInputs) : Result ChainView := do
       networkId := networkId
       genesis := genesis
       mergeForkBlock := mergeForkBlock
-      setup := setup }
+      kzgSetup := setup }
     return view
 
 /-- The responses of the chain view that its inputs build, to the texts of requests, as text. -/
@@ -306,7 +315,7 @@ def serveOf (args : ViewInputs × List Nat × List String) : Result (List (Optio
   -- Each text is read by the total reader of RFC 8259.
   --
   -- A notification, or a batch of notifications, gets none.
-  return args.2.2.map fun text => (view.serve (Base.Json.ofText text)).map (·.compress)
+  return args.2.2.map fun text => (view.serve (Base.Json.ofText text)).map Base.Json.toText
 
 /-- Answer requests of the execution JSON-RPC API from the chain that the arguments build.
 
@@ -336,6 +345,94 @@ Any other bad input has code 0. -/
 @[export eth_rpc_serve]
 def serveExport (args : PyValue) : Result PyValue :=
   pyExport serveOf args
+
+/-- The responses of a node that keeps filters, to the requests of each step, as text.
+
+Each step builds its chain view, and gives the arrivals and the texts of its requests. -/
+def serveFiltersOf (steps : List (ViewInputs × List Hash32 × List String)) :
+    Result (List (List (Option String))) := do
+  -- The filters start empty, and each request reads those that the one before it left.
+  let (_, out) ← steps.foldlM (init := (({} : FilterTable), ([] : List (List (Option String)))))
+    fun (table, out) (inputs, arrivals, texts) => do
+      let view ← viewOf inputs
+      let (table, answers) := texts.foldl (init := (table, ([] : List (Option String))))
+        fun (table, answers) text =>
+          let (response, table) := table.serve view arrivals (Base.Json.ofText text)
+          (table, answers ++ [response.map Base.Json.toText])
+      return (table, out ++ [answers])
+  return out
+
+/-- Answer requests from a node that keeps filters, over a sequence of chains.
+
+Each step is a chain as the stateless export takes it, the pool arrivals, and its requests.
+
+A step must only append to the arrivals before it; nothing checks this. -/
+@[export eth_rpc_serve_filters]
+def serveFiltersExport (args : PyValue) : Result PyValue :=
+  -- The arrivals are the hashes of the transactions that entered the pool, in order.
+  --
+  -- It returns the text of each response of each step, or none for a notification.
+  --
+  -- The errors of a chain are those of the stateless export.
+  pyExport serveFiltersOf args
+
+/-- The pool transactions of texts of signed transaction objects, read at a view.
+
+Each needs a sender and a hash, which are found once, when it is read. -/
+def poolOf (view : ChainView) (texts : List String) : Result (List PoolTransaction) :=
+  -- The pool is the choice of the node, so no transaction is checked against the state.
+  texts.mapM fun text => toResult (some "pool") <|
+    (Base.Json.ofText text >>= transactionOfJson >>= view.poolTransaction).mapError readerRejection
+
+/-- The notifications and the responses of a node with subscriptions at each step, as text.
+
+Each step builds its chain view, and gives its pool arrivals and the texts of its requests. -/
+def serveSubscriptionsOf (steps : List (ViewInputs × List String × List String)) :
+    Result (List (List String × List (Option String))) := do
+  -- The table starts empty, and the first step has no view before it, so it notifies nothing.
+  let init : SubscriptionTable ×
+      Option (ChainView × List PoolTransaction × List String) ×
+      List (List String × List (Option String)) := ({}, none, [])
+  let (_, _, out) ← steps.foldlM (init := init)
+    fun (table, before, out) (inputs, arrivals, texts) => do
+      let view ← viewOf inputs
+      -- The arrivals of a step must extend those of the step before it.
+      if let some (_, _, oldTexts) := before then
+        unless oldTexts.isPrefixOf arrivals do
+          toResult (some "pool") (.error (readerRejection
+            "the arrivals do not extend those of the step before") : Except RpcError Unit)
+      let texts' := arrivals
+      -- The export refuses an arrival with no sender or no hash, even when nothing reads it.
+      --
+      -- Each step reads every arrival again, at the view of that step.
+      let arrivals ← poolOf view arrivals
+      -- The subscriptions that the table holds notify the changes since the step before.
+      let (oldView, oldArrivals, _) := before.getD (view, arrivals, texts')
+      let notes ← toResult (some "notifications")
+        (table.notifications oldView view oldArrivals arrivals)
+      -- Then the requests run in order, each on the table that the one before it left.
+      let (table, answers) := texts.foldl (init := (table, ([] : List (Option String))))
+        fun (table, answers) text =>
+          let (response, table) := table.serve view (Base.Json.ofText text)
+          (table, answers ++ [response.map Base.Json.toText])
+      return (table, some (view, arrivals, texts'), out ++ [(notes.map Base.Json.toText, answers)])
+  return out
+
+/-- Answer requests from a node with subscriptions, over a sequence of chains and pool arrivals.
+
+Each step is a chain as the stateless export takes it, the pool arrivals, and its requests. -/
+@[export eth_rpc_serve_subscriptions]
+def serveSubscriptionsExport (args : PyValue) : Result PyValue :=
+  -- A pool transaction is the text of a signed transaction object.
+  --
+  -- One that does not read, or has no sender or no hash, has code 32602: invalid parameters.
+  --
+  -- The arrivals of a step must extend those of the step before it, or the step has code 32602.
+  --
+  -- Each step returns the notifications since the step before, then each response or none.
+  --
+  -- The errors of a chain are those of the stateless export.
+  pyExport serveSubscriptionsOf args
 
 /-- Encode a JSON access list with the same reader and RLP codec as the query methods. -/
 def encodeBlockAccessListOf (value : PyValue) : Result ByteArray := do
@@ -379,5 +476,33 @@ An object outside the schema has code 32602, the code of invalid parameters with
 @[export eth_rpc_apply_overrides]
 def applyOverridesExport (args : PyValue) : Result PyValue :=
   pyExport applyOverridesOf args
+
+/-- The responses of the chain view that its inputs build, with the methods of a pool, as text.
+
+Each transaction of the pool is the text of a signed transaction object. -/
+def servePoolOf (args : ViewInputs × List String × List String) :
+    Result (List (Option String)) := do
+  let view ← viewOf args.1
+  -- The sender and the hash of each transaction are found once, for all the requests.
+  let pool ← poolOf view args.2.1
+  -- Each text is read by the total reader of RFC 8259, and a notification gets none.
+  return args.2.2.map fun text => (view.servePool pool (Base.Json.ofText text)).map Base.Json.toText
+
+/-- Answer requests from the chain that the arguments build, with the methods of a pool.
+
+The arguments are those of the export that answers the other methods, without pruned lists.
+
+Then come the transactions of the pool, each as the text of a signed transaction object.
+
+A block that does not decode or fails its transition has the code of its block error.
+
+A pool transaction that does not read, or has no sender or no hash, has code 32602.
+
+That is the code of invalid parameters, without the sign.
+
+Any other bad input has code 0. -/
+@[export eth_rpc_serve_pool]
+def servePoolExport (args : PyValue) : Result PyValue :=
+  pyExport servePoolOf args
 
 end EthLib.Execution.Rpc.Exports

@@ -60,7 +60,7 @@ theorem processPendingDeposits_depositBalanceToConsume_le_of {config : Config}
       (state.depositBalanceToConsume electra).toNat + depositChurnCap config fork := by
   obtain ⟨_, _, _, _, _, _, _, _, churnOk, availableOk, _, _, rfl, _, carriedEq⟩ :=
     processPendingDeposits_pass_writes computed
-  have capped := depositChurnLimit_le_cap churnOk
+  have capped := depositChurnLimitAtFork_le_cap churnOk
   have value := (addChecked_ok_iff.mp (mapError_ok_iff.mp availableOk)).2
   simp only at carriedEq ⊢
   rw [carriedEq]
@@ -148,6 +148,8 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
     -- From Electra, the churn quotient of deposits must not be 0.
     (quotient : .pectra ≤ fork → (if .glamsterdam ≤ fork then config.CHURN_LIMIT_QUOTIENT_GLOAS
       else config.CHURN_LIMIT_QUOTIENT) ≠ 0)
+    -- From Electra, the increment must not be 0.
+    (increment : .pectra ≤ fork → preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (loaded : registryLoad state ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     (matched : BalancesMatch state) (sized : ParticipationMatches state)
     (scored : InactivityScoresMatch state)
@@ -187,8 +189,8 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
     obtain ⟨deposited, depositedOk, loaded', matched', sized', scored', capped', frame,
       consolidations⟩ :=
       processPendingDepositsPq_total config checks state pq
-        (by simpa only [gloas, ↓reduceIte] using quotient electra) loaded matched sized scored
-        capped inputs.funded inputs.summed (churned electra) fits finalized inputs.active
+        (by simpa only [gloas, ↓reduceIte] using quotient electra) (increment electra) loaded
+        matched sized scored capped inputs.funded inputs.summed (churned electra) fits finalized inputs.active
         inputs.held inputs.exitRoom
     -- The deposits raise the balances by at most the amounts they take from the queue.
     have sums : balanceSum deposited + pendingDepositSum deposited ≤
@@ -239,7 +241,7 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
       rw [churn]
       exact carried
   · exact processPendingBalances_total_of_beforePq config checks state (Nat.lt_of_not_le pq)
-      quotient loaded matched sized scored capped funded summed churned inside fits finalized
-      izarExitRoom
+      quotient increment loaded matched sized scored capped funded summed churned inside fits
+      finalized izarExitRoom
 
 end EthLib.Consensus

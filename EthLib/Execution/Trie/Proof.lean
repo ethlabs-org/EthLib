@@ -14,9 +14,11 @@ Source: the account and storage proofs of [EIP-1186][eip-1186].
 
 The module checks a proof, and builds the proof of a key from a trie.
 
+The check rejects a node on the path that the composition `c` of Appendix D never builds.
+
 The step comments write the trie in the notation of Appendix D of the [Yellow Paper][yp].
 
-[eip-1186]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-1186.md
+[eip-1186]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-1186.md
 [yp]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex
 -/
 
@@ -49,25 +51,17 @@ inductive ProofError where
   | emptyExtension
   /-- The proof holds `count` nodes that the path does not reach. -/
   | unusedNodes (count : Nat)
-  deriving DecidableEq
+  /-- A node held inside its parent encodes in `size` bytes, 32 or more, which `n` holds by hash. -/
+  | inlineNode (size : Nat)
+  /-- A node held by its hash encodes in `size` bytes, fewer than 32, which `n` holds inside. -/
+  | hashedNode (size : Nat)
+  /-- A branch sets fewer than two of its 16 children and its value.
 
-/-- A constructor of the error, named in full, applied to its arguments. -/
-def proofErrorFormat (name : String) (args : List Std.Format) (prec : Nat) : Std.Format :=
-  constructorFormat ("EthLib.Execution.Trie.ProofError." ++ name) args prec
-
-/-- The form of the error in Lean syntax, with each value named and each hash in hex. -/
-def ProofError.reprPrec : ProofError → Nat → Std.Format
-  | .missingNode hash, p => proofErrorFormat "missingNode" [namedArg "hash" hash] p
-  | .hashMismatch expected actual, p =>
-    proofErrorFormat "hashMismatch" [namedArg "expected" expected, namedArg "actual" actual] p
-  | .rlp error, p => proofErrorFormat "rlp" [reprArg error] p
-  | .hexPrefix error, p => proofErrorFormat "hexPrefix" [reprArg error] p
-  | .invalidNode, p => proofErrorFormat "invalidNode" [] p
-  | .invalidReference size, p => proofErrorFormat "invalidReference" [namedArg "size" size] p
-  | .emptyExtension, p => proofErrorFormat "emptyExtension" [] p
-  | .unusedNodes count, p => proofErrorFormat "unusedNodes" [namedArg "count" count] p
-
-instance : Repr ProofError := ⟨ProofError.reprPrec⟩
+  The composition `c` builds a leaf or an extension there. -/
+  | sparseBranch
+  /-- The child of an extension is not a branch, which the composition `c` never builds. -/
+  | extensionChild
+  deriving DecidableEq, ErrorRepr
 
 /-- The stable code of an error, one per constructor, for the C exports.
 
@@ -85,6 +79,27 @@ def ProofError.code : ProofError → UInt32
   | .invalidReference _ => 106
   | .emptyExtension => 107
   | .unusedNodes _ => 108
+  | .inlineNode _ => 109
+  | .hashedNode _ => 110
+  | .sparseBranch => 111
+  | .extensionChild => 112
+
+/-- Whether an item is a branch: a list of 17 items. -/
+def isBranchItem : Item → Bool
+  | .list items => items.length = 17
+  | .bytes _ => false
+
+/-- Check how a parent holds a child: inside it only when the child encodes in fewer than 32 bytes.
+
+A byte string is no child or a hash, and the walk reads the node that it points to. -/
+def checkReference : Item → Except ProofError Unit
+  -- `n(I, i) = c(I, i)` only when `||RLP(c(I, i))|| < 32`.
+  | .list items => do
+    let encoded ← (encode (.list items)).mapError .rlp
+    if encoded.size < 32 then pure () else throw (.inlineNode encoded.size)
+  -- `n(I, i)` is `()` for no key, or `KEC(RLP(c(I, i)))` of 32 bytes.
+  | .bytes digest =>
+    if digest.size = 0 ∨ digest.size = 32 then pure () else throw (.invalidReference digest.size)
 
 /-- The node that an item writes, read back as a case of the composition `c` of Appendix D. -/
 def decodeNode : Item → Except ProofError InternalNode
@@ -93,17 +108,35 @@ def decodeNode : Item → Except ProofError InternalNode
     match compactToNibbleList compact, second with
     | .error error, _ => .error (.hexPrefix error)
     -- `(HP(x, 1), I_1)`: a leaf, whose value is bytes.
-    | .ok (path, true), .bytes value => .ok (.leaf path value)
-    | .ok (_, true), .list _ => .error .invalidNode
+    | .ok { path, isLeaf := true }, .bytes value => .ok (.leaf path value)
+    | .ok { isLeaf := true, .. }, .list _ => .error .invalidNode
     -- `(HP(x, 0), n(I, j))` with `i ≠ j`: an extension consumes at least one nibble.
-    | .ok ([], false), _ => .error .emptyExtension
-    | .ok (path, false), child => .ok (.extension path child)
+    | .ok { path := [], isLeaf := false }, _ => .error .emptyExtension
+    | .ok { path, isLeaf := false }, child => do
+      -- `n(I, j)`: a child inside the extension encodes in fewer than 32 bytes.
+      checkReference child
+      -- `c(I, j)`: at least two keys go on after the run, and they part at once, so a branch.
+      --
+      -- So the child is a branch inside the extension, or the hash of one, never `()`.
+      match child with
+      | .list _ => unless isBranchItem child do throw .extensionChild
+      | .bytes digest => if digest.size = 0 then throw .extensionChild
+      return .extension path child
   -- A branch: 16 children, then its value.
   | .list items =>
     -- `(u(0), ..., u(15), v)`: 17 items, with the value `v` as bytes.
     if h : items.length = 17 then
       match items[16] with
-      | .bytes value => .ok (.branch ⟨(items.take 16).toArray, by simp [h]⟩ value)
+      | .bytes value => do
+        -- `u(j) = n(..., i + 1)`: a child inside the branch encodes in fewer than 32 bytes.
+        (items.take 16).forM checkReference
+        -- `c` builds a branch only for two keys or more that part here, or one that ends here.
+        --
+        -- So at least two of the 16 children and the value are set.
+        let children := (items.take 16).countP fun child => child ≠ .bytes .empty
+        let set := children + if value.size = 0 then 0 else 1
+        if set < 2 then throw .sparseBranch
+        return .branch ⟨(items.take 16).toArray, by simp [h]⟩ value
       | .list _ => .error .invalidNode
     else
       .error .invalidNode
@@ -114,14 +147,14 @@ def decodeNode : Item → Except ProofError InternalNode
 - The empty byte string points to no node.
 - A 32-byte string is the hash of the next proof node, which is decoded.
 - A list is a node held inside its parent, and takes no proof node. -/
-def resolve (hash : ByteArray → Hash32) (reference : Item) (proof : List ByteArray) :
-    Except ProofError (Item × List ByteArray) :=
+def resolve (hash : ByteArray → Hash32) (reference : Item) (proof : List ByteArray)
+    (isRoot : Bool := false) : Except ProofError (Item × List ByteArray) :=
   match reference with
   -- `n(I, i) = c(I, i)` when `||RLP(c(I, i))|| < 32`: a node held inside its parent.
   --
   -- A child held inside its parent is read from the parent, not from the proof.
   --
-  -- EthLib does not check that size, here or for a node held by hash: the root hash binds the node.
+  -- Its parent checked its size when it was decoded.
   | .list _ => .ok (reference, proof)
   | .bytes digest =>
     -- `n(∅, i) = ()`, no node.
@@ -133,6 +166,10 @@ def resolve (hash : ByteArray → Hash32) (reference : Item) (proof : List ByteA
       | [] => .error (.missingNode (some digest))
       | encoded :: rest =>
         if (hash encoded).toList = digest.data.toList then do
+          -- `n(I, i) = KEC(RLP(c(I, i)))` only when `||RLP(c(I, i))|| >= 32`.
+          --
+          -- The root is the exception: `TRIE(I) = KEC(RLP(c(I, 0)))` at any size.
+          unless isRoot || 32 ≤ encoded.size do throw (.hashedNode encoded.size)
           let item ← (decode encoded).mapError .rlp
           return (item, rest)
         else
@@ -155,16 +192,23 @@ def walk (hash : ByteArray → Hash32) :
     | .bytes data => if data.size = 0 then .ok (none, proof) else .error .invalidNode
     | .list _ => do
       match ← decodeNode node with
-      -- The path ends at a leaf with the rest of the key: the key is set.
+      -- The path ends at a leaf with the rest of the key and a value: the key is set.
       --
       -- A leaf holds only the key whose rest of path it stores.
       --
       -- A leaf with another rest shows the key not set, as EIP-1186 says.
-      | .leaf restOfKey value => return (if restOfKey = path then some value else none, proof)
+      --
+      -- A branch with the empty value `()` of Appendix D sets no key.
+      --
+      -- A trie with a root holds no empty value, so a leaf with an empty value sets no key either.
+      | .leaf restOfKey value =>
+        return (if restOfKey = path ∧ value.size ≠ 0 then some value else none, proof)
       | .extension keySegment subnode =>
         -- The path follows the extension when it starts with its run of nibbles.
         if keySegment = path.take keySegment.length then
           let (child, rest) ← resolve hash subnode proof
+          -- `c(I, j)`: the child of an extension is a branch.
+          unless isBranchItem child do throw .extensionChild
           walk hash fuel child (path.drop keySegment.length) rest
         else
           -- The path leaves the run of nibbles that every key below shares.
@@ -223,7 +267,8 @@ def verifyProof (hash : ByteArray → Hash32) (root : Hash32) (secured : Bool) (
   -- EIP-1186 describes a proof as the RLP-serialized nodes from the root, along the key's path.
   --
   -- EIP-1186: the proof starts with the root node, whose hash is the root.
-  let (rootNode, rest) ← resolve hash (.bytes ⟨root.toArray⟩) (readNodes hash root proof)
+  let (rootNode, rest) ←
+    resolve hash (.bytes ⟨root.toArray⟩) (readNodes hash root proof) (isRoot := true)
   -- A parent holds a short child inside its own encoding.
   --
   -- It holds a long child by the hash of its encoding.
@@ -236,50 +281,47 @@ def verifyProof (hash : ByteArray → Hash32) (root : Hash32) (secured : Bool) (
   else
     .error (.unusedNodes unused.length)
 
-/-- The proof below the node of `obj` at `level`, for the rest `path` of a key.
+/-- A node as its proofs see it: the children that a path enters, and the encodings it lists. -/
+inductive ProofNode where
+  /-- No node, or a leaf: a path ends here. -/
+  | terminal
+  /-- The run, the encoding of the child when the extension holds it by hash, and the child. -/
+  | extension (segment : List Nibble) (encoded : Option ByteArray) (child : ProofNode)
+  /-- For each next nibble: the encoding of the child when held by hash, and the child. -/
+  | branch (encoded : Fin 16 → Option ByteArray) (children : Fin 16 → ProofNode)
 
-It lists the encoding of each node on the path that its parent holds by hash.
+/-- The encodings below a node that the proof of the rest `path` of a key lists. -/
+def ProofNode.proofBelow : ProofNode → List Nibble → List ByteArray
+  | .terminal, _ => []
+  -- An extension that the path follows, then its child.
+  | .extension segment encoded child, path =>
+    if segment = path.take segment.length then
+      encoded.toList ++ child.proofBelow (path.drop segment.length)
+    else []
+  -- A branch, then the child `u(j)` of the next nibble `j`.
+  | .branch _ _, [] => []
+  | .branch encoded children, nibble :: rest =>
+    (encoded nibble).toList ++ (children nibble).proofBelow rest
 
-The budget counts the nodes on the path, and one more than the length of `path` is enough. -/
-def proofBelowM {m : Type → Type} [Monad m] (hash : ByteArray → m Hash32) :
-    Nat → List (List Nibble × ByteArray) → Nat → List Nibble → ExceptT RlpError m (List ByteArray)
-  | 0, _, _, _ => pure []
-  | fuel + 1, obj, level, path => do
-    -- The proof of the child that the path enters, the keys `sub` at `deeper`.
-    let child (sub : List (List Nibble × ByteArray)) (deeper : Nat) (restOfPath : List Nibble) := do
-      let encoded ← encode (unencoded (← patricializeM hash sub deeper))
-      let below ← proofBelowM hash fuel sub deeper restOfPath
-      -- A child with `||RLP(c(I, i))|| < 32` sits inside its parent, so the proof lists no node.
-      return (if encoded.size < 32 then [] else [encoded]) ++ below
-    match ← patricializeM hash obj level with
-    -- An extension that the path follows, then its child.
-    | some (.extension keySegment _) =>
-      if keySegment = path.take keySegment.length then
-        child obj (level + keySegment.length) (path.drop keySegment.length)
-      else
-        return []
-    -- A branch, then the child `u(j)` of the next nibble `j`.
-    | some (.branch _ _) =>
-      match path with
-      | [] => return []
-      | nibble :: restOfPath =>
-        child (obj.filter fun (key, _) => key[level]? = some nibble) (level + 1) restOfPath
-    -- No node or a leaf: the path ends here.
-    | _ => return []
+/-- A branch from the encoding held by hash, if any, and the proof node of each child. -/
+def ProofNode.ofChildren (children : Vector (Option ByteArray × ProofNode) 16) : ProofNode :=
+  .branch (fun i => children[i].1) (fun i => children[i].2)
 
-/-- The proof below a node, with a plain hash. -/
-def proofBelow (hash : ByteArray → Hash32) (fuel : Nat) (obj : List (List Nibble × ByteArray))
-    (level : Nat) (path : List Nibble) : Except RlpError (List ByteArray) :=
-  (proofBelowM (m := Id) hash fuel obj level path).run
+/-- The node composition with its proof nodes, with a budget of `fuel` levels of nested calls. -/
+def proofTreeAuxM {m : Type → Type} [Monad m] (hash : ByteArray → m Hash32) :
+    (fuel : Nat) → (obj : List (List Nibble × ByteArray)) → (level : Nat) →
+      ExceptT RlpError m (Option InternalNode × ProofNode)
+  -- As in the node composition, a nested call past the budget gives no node.
+  | 0 =>
+    composeStepM hash .terminal .extension .ofChildren fun _obj _level => pure (none, .terminal)
+  | fuel + 1 => composeStepM hash .terminal .extension .ofChildren (proofTreeAuxM hash fuel)
 
-/-- A trie ready for the proofs of its keys.
-
-Its keys are paths, and its root node is encoded, once for all the keys. -/
+/-- A trie ready for the proofs of its keys: its root encoding and its proof nodes. -/
 structure ProofTrie where
   /-- Whether the trie hashes its keys. -/
   secured : Bool
-  /-- The paths of the keys, each with its value. -/
-  obj : List (List Nibble × ByteArray)
+  /-- The root node as its proofs see it. -/
+  tree : ProofNode
   /-- `RLP(c(I, 0))`, the encoding of the root node. -/
   encodedRoot : ByteArray
 
@@ -288,9 +330,9 @@ def prepareProofM {m : Type → Type} [Monad m] (hash : ByteArray → m Hash32) 
     ExceptT TrieError m ProofTrie := do
   let obj ← prepareDataM hash trie.data trie.secured
   -- EIP-1186: each proof starts with `RLP(c(I, 0))`, the root node.
-  let rootNode ← (patricializeM hash obj 0).adapt .rlp
+  let (rootNode, tree) ← (proofTreeAuxM hash (longestPath obj + 1) obj 0).adapt .rlp
   let encoded ← ((encode (unencoded rootNode)).mapError .rlp : Except TrieError ByteArray)
-  return ⟨trie.secured, obj, encoded⟩
+  return { secured := trie.secured, tree, encodedRoot := encoded }
 
 /-- A trie ready for the proofs of its keys, with a plain hash. -/
 def prepareProof (hash : ByteArray → Hash32) (trie : Trie) : Except TrieError ProofTrie :=
@@ -301,8 +343,7 @@ def ProofTrie.proofM {m : Type → Type} [Monad m] (hash : ByteArray → m Hash3
     (key : ByteArray) : ExceptT TrieError m (List ByteArray) := do
   let path ← ExceptT.lift (keyPathM hash t.secured key)
   -- Then each node on the path of the key that its parent holds by hash.
-  let below ← (proofBelowM hash (path.length + 1) t.obj 0 path).adapt .rlp
-  return t.encodedRoot :: below
+  return t.encodedRoot :: t.tree.proofBelow path
 
 /-- The proof of one key, with a plain hash. -/
 def ProofTrie.proof (hash : ByteArray → Hash32) (t : ProofTrie) (key : ByteArray) :

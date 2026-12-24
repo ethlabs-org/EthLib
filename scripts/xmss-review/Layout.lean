@@ -17,10 +17,10 @@ def main : List String → IO Unit
       let s ← get (SszType.deserialize (BeaconState Preset.minimal .pq) bytes)
       let regs := s.validatorPreregistrations (by decide)
       unless regs.data.size == n && (← get (SszType.serialize s)) == bytes &&
-          packBytes (← get (SszType.hashTreeRoot s)) == (← IO.FS.readBinFile (base ++ ".root")) do
+          bytesOfVector (← get (SszType.hashTreeRoot s)) == (← IO.FS.readBinFile (base ++ ".root")) do
         throw (IO.userError "spec-to-Lean mismatch")
       let regs := regs.data.map fun r => { r with expiryEpoch := r.expiryEpoch + 7 }
       let changed := { s with validatorPreregistrations := fun _ => ⟨regs⟩ }
       IO.FS.writeBinFile (base ++ ".out") (← get (SszType.serialize changed))
-      IO.FS.writeBinFile (base ++ ".outroot") (packBytes (← get (SszType.hashTreeRoot changed)))
+      IO.FS.writeBinFile (base ++ ".outroot") (bytesOfVector (← get (SszType.hashTreeRoot changed)))
   | _ => throw (IO.userError "expected fixture directory")

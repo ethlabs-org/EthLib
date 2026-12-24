@@ -1,7 +1,6 @@
 module
 
 public import EthLib.Cryptography.Proofs.Bls.Security.Reduction
-import VCVio.OracleComp.SimSemantics.StateT.StateSeparating
 
 /-!
 # Proofs: BLS forgeries against several honest keys
@@ -41,11 +40,18 @@ structure MultiState (n : ℕ) (F M : Type) where
   calls : ℕ
 
 /-- The empty state, at the start of the game. -/
-def MultiState.init : MultiState n F M := ⟨[], [], 0⟩
+def MultiState.init : MultiState n F M := { table := [], signed := [], calls := 0 }
 
 /-- The state of the game against key `i` alone: the same hashes, and the requests to `i`. -/
 def MultiState.toState (i : Fin n) (st : MultiState n F M) : State F M :=
-  ⟨st.table, (st.signed.filter (·.1 = i)).map Prod.snd, st.calls⟩
+  { table := st.table, signed := (st.signed.filter (·.1 = i)).map Prod.snd, calls := st.calls }
+
+/-- The oracle's hash of a message, read from the table of a state.
+
+A message not in the table gets the zero scalar times the generator. -/
+def MultiState.tableHash [DecidableEq M] [Zero F] [SMul F G₂] (g₂ : G₂) (st : MultiState n F M)
+    (m : M) : G₂ :=
+  scalarLookup m st.table • g₂
 
 variable [DecidableEq M] [CommRing F] [SampleableType F] [AddCommGroup G₁] [Module F G₁]
   [AddCommGroup G₂] [Module F G₂]
@@ -53,7 +59,7 @@ variable [DecidableEq M] [CommRing F] [SampleableType F] [AddCommGroup G₁] [Mo
 /-- The random oracle `H` of the game against one key, on the hashes and calls of this state. -/
 def multiHash (g₂ : G₂) (m : M) : StateT (MultiState n F M) ProbComp G₂ := fun st =>
   (fun z => (z.1, { st with table := z.2.table, calls := z.2.calls })) <$>
-    hash g₂ m ⟨st.table, [], st.calls⟩
+    hash g₂ m { table := st.table, signed := [], calls := st.calls }
 
 /-- The signing oracle under the secret keys `a`: key `j` returns `a j • H(m)`. -/
 def multiSign (g₂ : G₂) (a : Fin n → F) (request : Fin n × M) :
@@ -69,6 +75,47 @@ def multiImpl (g₂ : G₂) (a : Fin n → F) :
   | .inl k => fun st => (·, st) <$> (query (spec := unifSpec) k : ProbComp (Fin (k + 1)))
   | .inr (.inl m) => (multiHash g₂ m : StateT (MultiState n F M) ProbComp G₂)
   | .inr (.inr request) => (multiSign g₂ a request : StateT (MultiState n F M) ProbComp G₂)
+
+/-- A hash call of the game is the hash call of the game against one key, on no signed message. -/
+theorem multiHash_run (g₂ : G₂) (m : M) (st : MultiState n F M) :
+    (multiHash g₂ m).run st =
+      (fun z => (z.1, { st with table := z.2.table, calls := z.2.calls })) <$>
+        hash g₂ m { table := st.table, signed := [], calls := st.calls } :=
+  rfl
+
+/-- The game answers a hash query with its hash call. -/
+theorem run_query_hash (g₂ : G₂) (a : Fin n → F) (m : M) (st : MultiState n F M) :
+    (simulateQ (multiImpl g₂ a) (query (spec := MultiSpec n M G₂) (.inr (.inl m)))).run st =
+      (multiHash g₂ m).run st := by
+  simp only [simulateQ_HasQuery_query]
+  rfl
+
+/-- A hash call of the game keeps the signed list. -/
+theorem signed_of_mem_support_multiHash {g₂ : G₂} {m : M} {st : MultiState n F M}
+    {w : G₂ × MultiState n F M} (hw : w ∈ support ((multiHash g₂ m).run st)) :
+    w.2.signed = st.signed := by
+  rw [multiHash_run, support_map] at hw
+  obtain ⟨z, -, rfl⟩ := hw
+  rfl
+
+/-- A signing request of the game is added to the signed list. -/
+theorem signed_of_mem_support_multiSign {g₂ : G₂} {a : Fin n → F} {request : Fin n × M}
+    {st : MultiState n F M} {w : G₂ × MultiState n F M}
+    (hw : w ∈ support ((multiSign g₂ a request).run st)) :
+    w.2.signed = st.signed ++ [request] := by
+  change w ∈ support ((fun z => (a request.1 • z.1,
+    { z.2 with signed := z.2.signed ++ [request] })) <$> (multiHash g₂ request.2).run st) at hw
+  rw [support_map] at hw
+  obtain ⟨z, hz, rfl⟩ := hw
+  exact congrArg (· ++ [request]) (signed_of_mem_support_multiHash hz)
+
+/-- A hash query of a message in the table answers its entry and adds one call. -/
+theorem run_query_hash_of_lookup_some (g₂ : G₂) (a : Fin n → F) {m : M} {st : MultiState n F M}
+    {i : ℕ} {s : F} (h : lookup m st.table = some (i, s)) :
+    (simulateQ (multiImpl g₂ a) (query (spec := MultiSpec n M G₂) (.inr (.inl m)))).run st =
+      pure (s • g₂, { st with calls := st.calls + 1 }) := by
+  rw [run_query_hash, multiHash_run, hash_of_lookup_some (st := ⟨st.table, [], st.calls⟩) h,
+    map_pure]
 
 /-- The adversary's run on the public keys, then the hash call that verification makes. -/
 def multiRun (adversary : MultiAdversary n G₁ G₂ M) (pks : Fin n → G₁) :
@@ -137,8 +184,9 @@ variable {F}
 
 /-- A hash call reads and writes the table and the count, and leaves the signed messages alone. -/
 theorem hash_mk (g₂ : G₂) (m : M) (T : List (M × F)) (S : List M) (c : ℕ) :
-    hash g₂ m (⟨T, S, c⟩ : State F M) =
-      (fun z => (z.1, { z.2 with signed := S })) <$> hash g₂ m (⟨T, [], c⟩ : State F M) := by
+    hash g₂ m ({ table := T, signed := S, calls := c } : State F M) =
+      (fun z => (z.1, { z.2 with signed := S })) <$>
+        hash g₂ m ({ table := T, signed := [], calls := c } : State F M) := by
   cases h : lookup m T with
   | some x =>
     rw [hash_of_lookup_some (st := ⟨T, S, c⟩) h, hash_of_lookup_some (st := ⟨T, [], c⟩) h]
@@ -146,6 +194,52 @@ theorem hash_mk (g₂ : G₂) (m : M) (T : List (M × F)) (S : List M) (c : ℕ)
   | none =>
     rw [hash_of_lookup_none (st := ⟨T, S, c⟩) h, hash_of_lookup_none (st := ⟨T, [], c⟩) h,
       Functor.map_map]
+
+omit [NeZero n] in
+/-- The hash against `n` keys, seen from key `i`, is the hash of the game for one key. -/
+theorem map_toState_multiHash (g₂ : G₂) (i : Fin n) (m : M) (st : MultiState n F M) :
+    Prod.map id (MultiState.toState i) <$> multiHash g₂ m st = hash g₂ m (st.toState i) := by
+  change Prod.map id (MultiState.toState i) <$>
+      ((fun z => (z.1, { st with table := z.2.table, calls := z.2.calls })) <$>
+        hash g₂ m (⟨st.table, [], st.calls⟩ : State F M)) =
+    hash g₂ m ⟨st.table, (st.signed.filter (·.1 = i)).map Prod.snd, st.calls⟩
+  conv_rhs => rw [hash_mk]
+  rw [Functor.map_map]
+  rfl
+
+omit [NeZero n] in
+/-- Signing by key `i` against `n` keys, seen from key `i`, is signing in the game for one key. -/
+theorem map_toState_multiSign_self (g₂ : G₂) (a : Fin n → F) (i : Fin n) (m : M)
+    (st : MultiState n F M) :
+    Prod.map id (MultiState.toState i) <$> multiSign g₂ a (i, m) st =
+      sign g₂ (a i) m (st.toState i) := by
+  change Prod.map id (MultiState.toState i) <$>
+      ((fun z => (a i • z.1, { z.2 with signed := z.2.signed ++ [(i, m)] })) <$>
+        ((fun z => (z.1, { st with table := z.2.table, calls := z.2.calls })) <$>
+          hash g₂ m (⟨st.table, [], st.calls⟩ : State F M))) =
+    (fun z => (a i • z.1, { z.2 with signed := z.2.signed ++ [m] })) <$>
+      hash g₂ m ⟨st.table, (st.signed.filter (·.1 = i)).map Prod.snd, st.calls⟩
+  conv_rhs => rw [hash_mk]
+  simp only [Functor.map_map]
+  refine congrArg (· <$> _) (funext fun z => ?_)
+  simp [MultiState.toState]
+
+omit [NeZero n] in
+/-- Signing by another key `j`, seen from key `i`, is `a j • H(m)` from one hash call. -/
+theorem map_toState_multiSign_of_ne (g₂ : G₂) (a : Fin n → F) {i j : Fin n} (hj : j ≠ i)
+    (m : M) (st : MultiState n F M) :
+    Prod.map id (MultiState.toState i) <$> multiSign g₂ a (j, m) st =
+      (fun z => (a j • z.1, z.2)) <$> hash g₂ m (st.toState i) := by
+  change Prod.map id (MultiState.toState i) <$>
+      ((fun z => (a j • z.1, { z.2 with signed := z.2.signed ++ [(j, m)] })) <$>
+        ((fun z => (z.1, { st with table := z.2.table, calls := z.2.calls })) <$>
+          hash g₂ m (⟨st.table, [], st.calls⟩ : State F M))) =
+    (fun z => (a j • z.1, z.2)) <$>
+      hash g₂ m ⟨st.table, (st.signed.filter (·.1 = i)).map Prod.snd, st.calls⟩
+  conv_rhs => rw [hash_mk]
+  simp only [Functor.map_map]
+  refine congrArg (· <$> _) (funext fun z => ?_)
+  simp [MultiState.toState, hj]
 
 omit [NeZero n] in
 /-- Each oracle of the game against `n` keys, seen from key `i`, is the guess's oracle. -/
@@ -161,39 +255,17 @@ private theorem map_toState_multiImpl (g₂ : G₂) (a : F) (i : Fin n) (b : Fin
     rw [Functor.map_map]
     rfl
   · simp only [guessImpl, simulateQ_HasQuery_query]
-    change Prod.map id (MultiState.toState i) <$>
-        ((fun z => (z.1, { st with table := z.2.table, calls := z.2.calls })) <$>
-          hash g₂ m (⟨st.table, [], st.calls⟩ : State F M)) =
-      hash g₂ m ⟨st.table, (st.signed.filter (·.1 = i)).map Prod.snd, st.calls⟩
-    conv_rhs => rw [hash_mk]
-    rw [Functor.map_map]
-    rfl
+    exact map_toState_multiHash g₂ i m st
   · by_cases hj : j = i
     · subst hj
       simp only [guessImpl, ↓reduceIte, simulateQ_HasQuery_query]
-      change Prod.map id (MultiState.toState j) <$>
-          ((fun z => (Function.update b j a j • z.1,
-              { z.2 with signed := z.2.signed ++ [(j, m)] })) <$>
-            ((fun z => (z.1, { st with table := z.2.table, calls := z.2.calls })) <$>
-              hash g₂ m (⟨st.table, [], st.calls⟩ : State F M))) =
-        (fun z => (a • z.1, { z.2 with signed := z.2.signed ++ [m] })) <$>
-          hash g₂ m ⟨st.table, (st.signed.filter (·.1 = j)).map Prod.snd, st.calls⟩
-      conv_rhs => rw [hash_mk]
-      simp only [Functor.map_map]
-      refine congrArg (· <$> _) (funext fun z => ?_)
-      simp [MultiState.toState]
+      have h := map_toState_multiSign_self g₂ (Function.update b j a) j m st
+      rw [Function.update_self] at h
+      exact h
     · simp only [guessImpl, hj, ↓reduceIte, simulateQ_map, simulateQ_HasQuery_query, StateT.run_map]
-      change Prod.map id (MultiState.toState i) <$>
-          ((fun z => (Function.update b i a j • z.1,
-              { z.2 with signed := z.2.signed ++ [(j, m)] })) <$>
-            ((fun z => (z.1, { st with table := z.2.table, calls := z.2.calls })) <$>
-              hash g₂ m (⟨st.table, [], st.calls⟩ : State F M))) =
-        (fun p => (b j • p.1, p.2)) <$>
-          hash g₂ m ⟨st.table, (st.signed.filter (·.1 = i)).map Prod.snd, st.calls⟩
-      conv_rhs => rw [hash_mk]
-      simp only [Functor.map_map]
-      refine congrArg (· <$> _) (funext fun z => ?_)
-      simp [MultiState.toState, hj]
+      have h := map_toState_multiSign_of_ne g₂ (Function.update b i a) hj m st
+      rw [Function.update_of_ne hj] at h
+      exact h
 
 omit [NeZero n] in
 /-- The game against `n` keys, seen from key `i`, is the game of the guess against key `i`. -/
@@ -205,18 +277,6 @@ private theorem map_toState_run (g₂ : G₂) (a : F) (i : Fin n) (b : Fin n →
   rw [← QueryImpl.simulateQ_compose]
   exact OracleComp.map_run_simulateQ_eq_of_query_map_eq _ _ _
     (map_toState_multiImpl g₂ a i b) oa st
-
-omit [NeZero n] in
-/-- Coins lifted into the game pass through its oracles and leave the state alone. -/
-private theorem run_simulateQ_impl_liftM (g₂ : G₂) (a : F) {α : Type} (p : ProbComp α)
-    (st : State F M) :
-    (simulateQ (impl g₂ a) (liftM p : OracleComp (Spec M G₂) α)).run st = (·, st) <$> p := by
-  rw [← OracleComp.liftComp_eq_liftM]
-  refine QueryImpl.Stateful.simulateQ_liftComp_run_of_query _ (fun t s => ?_) p st
-  rw [liftComp_query]
-  change (simulateQ (impl g₂ a) (liftM ((Spec M G₂).query (.inl t)))).run s = _
-  rw [simulateQ_spec_query]
-  rfl
 
 omit [DecidableEq M] in
 /-- The run of the guess: draw the guess and the other keys, then run the game against `n` keys. -/
@@ -238,13 +298,15 @@ private theorem gameRun_guess (g₁ : G₁) (g₂ : G₂) (adversary : MultiAdve
         (fun z => ((z.1.2.1, z.1.2.2.1, z.1.2.2.2), z.2.toState i)) <$>
           (simulateQ (multiImpl g₂ (Function.update b i a))
             (multiRun adversary fun j => Function.update b i a j • g₁)).run MultiState.init := by
+  have hcoins := fun {α : Type} (p : ProbComp α) =>
+    run_simulateQ_liftM_of_coins (impl (M := M) g₂ a) (fun _ _ => rfl) p
   have hpk : ∀ i (b : Fin n → F), Function.update (fun j => b j • g₁) i (a • g₁) =
       fun j => Function.update b i a j • g₁ := fun i b =>
     (Function.comp_update (· • g₁) b i a).symm
-  rw [gameRun, run_guess, simulateQ_bind, StateT.run_bind, run_simulateQ_impl_liftM,
+  rw [gameRun, run_guess, simulateQ_bind, StateT.run_bind, hcoins,
     bind_map_left]
   refine bind_congr fun i => ?_
-  rw [simulateQ_bind, StateT.run_bind, run_simulateQ_impl_liftM, bind_map_left]
+  rw [simulateQ_bind, StateT.run_bind, hcoins, bind_map_left]
   refine bind_congr fun b => ?_
   rw [simulateQ_map, StateT.run_map, hpk,
     show (State.init : State F M) = MultiState.toState i MultiState.init from rfl,
@@ -281,17 +343,24 @@ theorem prEvent_update_uniform (i : Fin n) (h : (Fin n → F) → ProbComp Prop)
     _ = _ := e.trans (SampleableType.evalDist_uniformSample_prod_bind_fst h)
 
 omit [DecidableEq M] [CommRing F] in
-/-- An event that always witnesses some key occurs at most `n` times as often as in the guess.
-
-The guessed one-key run draws `i` and other keys `b`, then projects the `n`-key run. -/
-theorem prEvent_multi_le_mul_guess {Y Z : Type}
+/-- An event that always witnesses some key occurs at most `n` times as often as in the guess. -/
+theorem prEvent_multi_le_mul_guess
+    -- The outcome types of the `n`-key run and of the one-key run.
+    {Y Z : Type}
+    -- A run for `n` scalars and a run for one scalar.
     (multiRunAt : (Fin n → F) → ProbComp Y) (oneRunAt : F → ProbComp Z)
+    -- The view of key `i` in an `n`-key outcome.
     (proj : Fin n → Y → Z)
+    -- The one-key run on `a` draws `i` and `b`, then views `i` in the run on `b` with `a` at `i`.
     (hguess : ∀ a, oneRunAt a = $ᵗ (Fin n) >>= fun i => $ᵗ (Fin n → F) >>= fun b =>
       proj i <$> multiRunAt (Function.update b i a))
+    -- A winning event for each game.
     (multiWin : (Fin n → F) → Y → Prop) (oneWin : F → Z → Prop)
+    -- Every `n`-key win is a one-key win for the view of some key `i`.
     (hwin : ∀ k y, multiWin k y → ∃ i, oneWin (k i) (proj i y)) :
+    -- The probability of an `n`-key win, for uniform scalars `k`, is at most the bound below.
     prEvent ($ᵗ (Fin n → F) >>= fun k => (multiWin k) <$> multiRunAt k) ≤
+      -- That bound is `n` times the probability of a one-key win, for a uniform scalar `a`.
       n * prEvent ($ᵗ F >>= fun a => (oneWin a) <$> oneRunAt a) := by
   let : MeasurableSpace F := ⊤
   let : MeasurableSpace (Fin n) := ⊤
@@ -322,14 +391,56 @@ theorem prEvent_multi_le_mul_guess {Y Z : Type}
   simpa only [Function.update_self] using hy
 
 omit [DecidableEq M] [CommRing F] in
-/-- A property of every projected `n`-key run holds on every run of the guessed one-key game. -/
-theorem forall_mem_support_of_guess {Y Z : Type}
+/-- The same bound, when each one-key run only has the same law as the guess. -/
+theorem prEvent_multi_le_mul_guess_of_evalDistEq
+    -- The outcome types of the `n`-key run and of the one-key run.
+    {Y Z : Type}
+    -- A run for `n` scalars and a run for one scalar.
     (multiRunAt : (Fin n → F) → ProbComp Y) (oneRunAt : F → ProbComp Z)
+    -- The view of key `i` in an `n`-key outcome.
     (proj : Fin n → Y → Z)
+    -- The one-key run on `a` has the law of drawing `i` and `b`, then viewing `i` with `a` at `i`.
+    (hguess : ∀ a, oneRunAt a =ᵈ ($ᵗ (Fin n) >>= fun i => $ᵗ (Fin n → F) >>= fun b =>
+      proj i <$> multiRunAt (Function.update b i a)))
+    -- A winning event for each game.
+    (multiWin : (Fin n → F) → Y → Prop) (oneWin : F → Z → Prop)
+    -- Every `n`-key win is a one-key win for the view of some key `i`.
+    (hwin : ∀ k y, multiWin k y → ∃ i, oneWin (k i) (proj i y)) :
+    -- The probability of an `n`-key win, for uniform scalars `k`, is at most the bound below.
+    prEvent ($ᵗ (Fin n → F) >>= fun k => (multiWin k) <$> multiRunAt k) ≤
+      -- That bound is `n` times the probability of a one-key win, for a uniform scalar `a`.
+      n * prEvent ($ᵗ F >>= fun a => (oneWin a) <$> oneRunAt a) := by
+  -- Replace each one-key run by the guess, whose law it has.
+  have same : ($ᵗ F >>= fun a => (oneWin a) <$> oneRunAt a) =ᵈ
+      ($ᵗ F >>= fun a => (oneWin a) <$> ($ᵗ (Fin n) >>= fun i => $ᵗ (Fin n → F) >>= fun b =>
+        proj i <$> multiRunAt (Function.update b i a))) :=
+    EvalDistEq.bind_right _ fun a => by
+      have h := hguess a
+      simp only [map_eq_bind_pure_comp] at h ⊢
+      exact EvalDistEq.bind_left h _
+  refine (prEvent_multi_le_mul_guess multiRunAt
+    (fun a => $ᵗ (Fin n) >>= fun i => $ᵗ (Fin n → F) >>= fun b =>
+      proj i <$> multiRunAt (Function.update b i a))
+    proj (fun _ => rfl) multiWin oneWin hwin).trans_eq ?_
+  rw [prEvent_def, prEvent_def, evalDistEq_iff_evalDist_eq.mp same]
+
+omit [DecidableEq M] [CommRing F] in
+/-- A property of every projected `n`-key run holds on every run of the guessed one-key game. -/
+theorem forall_mem_support_of_guess
+    -- The outcome types of the `n`-key run and of the one-key run.
+    {Y Z : Type}
+    -- A run for `n` scalars and a run for one scalar.
+    (multiRunAt : (Fin n → F) → ProbComp Y) (oneRunAt : F → ProbComp Z)
+    -- The view of key `i` in an `n`-key outcome.
+    (proj : Fin n → Y → Z)
+    -- The one-key run on `a` draws `i` and `b`, then views `i` in the run on `b` with `a` at `i`.
     (hguess : ∀ a, oneRunAt a = $ᵗ (Fin n) >>= fun i => $ᵗ (Fin n → F) >>= fun b =>
       proj i <$> multiRunAt (Function.update b i a))
+    -- A property of one-key outcomes.
     {P : Z → Prop}
+    -- The view of every key in every possible `n`-key outcome has the property.
     (hmulti : ∀ k, ∀ y ∈ support (multiRunAt k), ∀ i, P (proj i y)) :
+    -- Every possible outcome of the one-key run, for every scalar `a`, has the property.
     ∀ a, ∀ z ∈ support (oneRunAt a), P z := by
   intro a z hz
   rw [hguess a] at hz

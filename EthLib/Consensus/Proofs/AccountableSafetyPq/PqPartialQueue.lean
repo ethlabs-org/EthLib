@@ -148,7 +148,7 @@ private theorem step_partials_paid_pq {x y : ForkedBeaconState preset}
       DepartureQueueTrace (x.state.earliestExitEpoch electra)
         (x.state.exitBalanceToConsume electra) (exits.map (·.call))
         (y.state.earliestExitEpoch targetElectra) (y.state.exitBalanceToConsume targetElectra) ∧
-      (∀ called ∈ exits, exitChurnLimit config x.state = .ok called.call.rate ∧
+      (∀ called ∈ exits, exitChurnLimitAtFork config x.state = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch x.state) = .ok called.call.first) ∧
       removed ++ (y.state.pendingPartialWithdrawals targetElectra).data.toList =
         (x.state.pendingPartialWithdrawals electra).data.toList ++ exits.filterMap (·.entry) ∧
@@ -193,7 +193,7 @@ theorem Run.partialQueue_paid_pq {x y : ForkedBeaconState preset} (tail : Run co
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     {high : Nat} {events : List (BalanceEvent preset)}
     (replayed : tail.balanceEvents high = .ok events)
     (P : Finset Nat) (small : ∀ i ∈ P, i < 2 ^ 64) :
@@ -221,7 +221,7 @@ theorem Run.partialQueue_paid_pq {x y : ForkedBeaconState preset} (tail : Run co
         tail.Contains step → u.state.RegistryIndexable) →
       (∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
         tail.Contains step → ∀ rate : Gwei,
-          exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap) →
+          exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap) →
       ∀ {events : List (BalanceEvent preset)}, tail.balanceEvents high = .ok events →
       ∃ (removed : List PendingPartialWithdrawal)
         (exits : List (IndexedDepartureCall preset config)),
@@ -340,7 +340,7 @@ theorem Run.partials_le_exitChurn_pq {x y : ForkedBeaconState preset}
       tail.Contains step → u.state.RegistryIndexable)
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     {high : Nat} {events : List (BalanceEvent preset)}
     (replayed : tail.balanceEvents high = .ok events)
     (P : Finset Nat) (small : ∀ i ∈ P, i < 2 ^ 64)

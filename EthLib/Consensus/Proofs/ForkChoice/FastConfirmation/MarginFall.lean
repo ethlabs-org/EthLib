@@ -27,19 +27,29 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
   {J : Set ValidatorIndex}
 
 open Classical in
-/-- The fall at one position of the source is within the loss and the boundary part of its key.
-
-The key is that of the source's validator at the position, unslashed and active there. -/
+/-- The fall at one position of the source is within the loss and the boundary part of its key. -/
 private theorem fall_at_le {source state : BeaconState preset fork}
+    -- A run reaches `state` from `source`.
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩)
-    (sourceKeys : PubkeysDistinct source) (stateKeys : PubkeysDistinct state)
-    (within : source.RegistryWithinLimit) (withinState : state.RegistryWithinLimit)
+    -- No two validators of the source have the same public key.
+    (sourceKeys : PubkeysDistinct source)
+    -- No two validators of `state` have the same public key.
+    (stateKeys : PubkeysDistinct state)
+    -- Each position of the source registry fits a 64-bit validator index.
+    (indexable : source.RegistryIndexable)
+    -- Each position of the registry of `state` fits a 64-bit validator index.
+    (indexableState : state.RegistryIndexable)
     (sourceRange : AttestingSetsInRange source) (stateRange : AttestingSetsInRange state)
+    -- The validator index `v` is unslashed and active at the source.
     {v : ValidatorIndex} (member : v ∈ ((unslashedActiveList source).map (·.1)).toFinset)
+    -- The position `v` holds no slashed validator in `state`.
     (clean : (slashedFlagAt state v.toNat).getD false = false) :
+    -- The source holds a validator `a` at the position `v`.
     ∃ a : Validator, source.validators.data[v.toNat]? = some a ∧
+      -- Its key is unslashed and active at the source, and names no slashed validator of `state`.
       a.pubkey ∈ (DirectSafety.unslashedKeys source).filter
         (¬ DirectSafety.SlashedAt state ·) ∧
+      -- The fall at `v` is at most the loss of its key plus the part of the key on the boundary.
       unslashedActiveBalanceAt source v - unslashedActiveBalanceAt state v ≤
         (DirectSafety.effectiveWeight source a.pubkey - supported (DirectSafety.recentKeys state)
           (DirectSafety.effectiveWeight state) a.pubkey) +
@@ -47,7 +57,7 @@ private theorem fall_at_le {source state : BeaconState preset fork}
           (DirectSafety.effectiveWeight state) a.pubkey := by
   classical
   obtain ⟨a, found, active, unslashed⟩ :=
-    (mem_unslashedActiveBalances_iff within).mp (List.mem_toFinset.mp member)
+    (mem_unslashedActiveBalances_iff indexable).mp (List.mem_toFinset.mp member)
   -- The run keeps the key of the source at its position.
   obtain ⟨w, foundW, key⟩ := validators_getElem?_of_validatorKeys_prefix
     (validatorKeys_prefix_and_distinct_of_chainSteps run.chainSteps (IzarUncrossed.refl _)).1 found
@@ -65,7 +75,7 @@ private theorem fall_at_le {source state : BeaconState preset fork}
   have before : unslashedActiveBalanceAt source v = balanceAt source v.toNat := by
     simp only [unslashedActiveBalanceAt, member, ↓reduceIte]
   refine ⟨a, found, Finset.mem_filter.mpr ⟨Finset.mem_filter.mpr ⟨?_, ?_⟩, ?_⟩, ?_⟩
-  · exact (DirectSafety.mem_keysAt_epoch_of_indexable within.indexable sourceRange _ _).mpr
+  · exact (DirectSafety.mem_keysAt_epoch_of_indexable indexable sourceRange _ _).mpr
       ⟨v.toNat, a, found, rfl, by simpa using active⟩
   · exact DirectSafety.not_slashedAt sourceKeys memberA unslashed
   · exact key ▸ DirectSafety.not_slashedAt stateKeys memberW cleanW
@@ -84,7 +94,7 @@ private theorem fall_at_le {source state : BeaconState preset fork}
     have absent : a.pubkey ∉ DirectSafety.activeKeys state := by
       intro present
       obtain ⟨i, u, foundU, keyU, activeU⟩ :=
-        (DirectSafety.mem_keysAt_epoch_of_indexable withinState.indexable stateRange _ _).mp present
+        (DirectSafety.mem_keysAt_epoch_of_indexable indexableState stateRange _ _).mp present
       have same := stateKeys.index_eq foundU foundW (keyU.trans key.symm)
       subst same
       rw [foundW] at foundU
@@ -99,19 +109,26 @@ private theorem fall_at_le {source state : BeaconState preset fork}
     all_goals omega
 
 open Classical in
-/-- The honest fall of a state reached from the source is within the loss and the boundary stake.
-
-The keys are distinct, and both registries are within the preset's limit.
-
-Every validator counted is unslashed at the reached state. -/
+/-- The honest fall of a state reached from the source is within the loss and the boundary stake. -/
 private theorem fall_le_loss_add_boundary {source state : BeaconState preset fork}
+    -- A run reaches `state` from `source`.
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩)
-    (sourceKeys : PubkeysDistinct source) (stateKeys : PubkeysDistinct state)
-    (within : source.RegistryWithinLimit) (withinState : state.RegistryWithinLimit)
+    -- No two validators of the source have the same public key.
+    (sourceKeys : PubkeysDistinct source)
+    -- No two validators of `state` have the same public key.
+    (stateKeys : PubkeysDistinct state)
+    -- Each position of the source registry fits a 64-bit validator index.
+    (indexable : source.RegistryIndexable)
+    -- Each position of the registry of `state` fits a 64-bit validator index.
+    (indexableState : state.RegistryIndexable)
     (sourceRange : AttestingSetsInRange source) (stateRange : AttestingSetsInRange state)
     -- From PQ the drift charges only the core, which the unslashed active fall can exceed.
-    (early : fork < .pq) {p : Finset ValidatorIndex}
+    (early : fork < .pq)
+    -- A set `p` of validator indices.
+    {p : Finset ValidatorIndex}
+    -- No position of `p` holds a slashed validator in `state`.
     (clean : ∀ v ∈ p, (slashedFlagAt state v.toNat).getD false = false) :
+    -- The fall over `p` is at most the reference loss to `state` plus its boundary stake.
     stake (fun v => unslashedActiveBalanceAt source v - unslashedActiveBalanceAt state v) p ≤
       DirectSafety.referenceLoss ⟨fork, source⟩ ⟨fork, state⟩ +
         DirectSafety.boundaryStake ⟨fork, state⟩ := by
@@ -139,16 +156,16 @@ private theorem fall_le_loss_add_boundary {source state : BeaconState preset for
     refine Finset.sum_le_sum fun v member => ?_
     obtain ⟨inP, inU⟩ := Finset.mem_filter.mp member
     obtain ⟨a, found, -, bound⟩ :=
-      fall_at_le run sourceKeys stateKeys within withinState sourceRange stateRange inU (clean v inP)
+      fall_at_le run sourceKeys stateKeys indexable indexableState sourceRange stateRange inU (clean v inP)
     simp only [key, found, Option.map_some, Option.getD_some]
     exact bound
   -- Distinct keys of the source give distinct positions distinct keys.
   have image : ∑ k ∈ (p.filter (· ∈ U)).image key, (loss k + edge k) =
       ∑ v ∈ p.filter (· ∈ U), (loss (key v) + edge (key v)) := by
     refine Finset.sum_image fun v one w two same => ?_
-    obtain ⟨a, foundA, -⟩ := (mem_unslashedActiveBalances_iff within).mp
+    obtain ⟨a, foundA, -⟩ := (mem_unslashedActiveBalances_iff indexable).mp
       (List.mem_toFinset.mp (Finset.mem_filter.mp one).2)
-    obtain ⟨b, foundB, -⟩ := (mem_unslashedActiveBalances_iff within).mp
+    obtain ⟨b, foundB, -⟩ := (mem_unslashedActiveBalances_iff indexable).mp
       (List.mem_toFinset.mp (Finset.mem_filter.mp two).2)
     have keys : a.pubkey = b.pubkey := by
       simpa only [key, foundA, foundB, Option.map_some, Option.getD_some] using same
@@ -163,7 +180,7 @@ private theorem fall_le_loss_add_boundary {source state : BeaconState preset for
     obtain ⟨v, member, rfl⟩ := Finset.mem_image.mp reached
     obtain ⟨inP, inU⟩ := Finset.mem_filter.mp member
     obtain ⟨a, found, charged, -⟩ :=
-      fall_at_le run sourceKeys stateKeys within withinState sourceRange stateRange inU (clean v inP)
+      fall_at_le run sourceKeys stateKeys indexable indexableState sourceRange stateRange inU (clean v inP)
     simp only [key, found, Option.map_some, Option.getD_some]
     exact charged
   -- Their boundary parts sit inside the boundary stake.
@@ -177,19 +194,26 @@ private theorem fall_le_loss_add_boundary {source state : BeaconState preset for
   rw [Finset.sum_add_distrib] at image
   omega
 
-/-- The a priori drift read at the source pays twice the honest fall within four epochs.
-
-A run from a genesis state reaches the source, before Gloas.
-
-The guard of the bound holds at the source, for the window up to four epochs after it. -/
+/-- The a priori drift read at the source pays twice the honest fall within four epochs. -/
 theorem runFallWithin_of_drift {g : ForkedBeaconState preset} {source : BeaconState preset fork}
+    -- A run reaches the source from the state `g`.
     (shared : Run config checks g ⟨fork, source⟩)
+    -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
-    (parameters : DirectSafety.Parameters preset) (caps : CapOrder preset)
-    (aligned : MaxEffectiveBalancesAligned preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The preset meets the conditions of the direct-safety proof.
+    (parameters : DirectSafety.Parameters preset)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- Each largest effective balance of the preset is a whole number of increments.
+    (aligned : MaxEffectiveBalancesAligned preset)
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The fork is before Gloas.
     (early : fork < .glamsterdam)
+    -- The a priori guard holds at the source, for the window up to four epochs after it.
     (guard : DirectSafety.Apriori.aprioriGuardAt config ⟨fork, source⟩
       ((getCurrentEpoch source).toNat + 3)) :
+    -- Within four epochs, the honest fall is at most half the a priori drift read at the source.
     RunFallWithin (config := config) (checks := checks) (J := J) source
       (DirectSafety.Apriori.drift (config := config) ⟨fork, source⟩
         ((getCurrentEpoch source).toNat + 3) / 2) := by
@@ -203,9 +227,10 @@ theorem runFallWithin_of_drift {g : ForkedBeaconState preset} {source : BeaconSt
   have fall := fall_le_loss_add_boundary tail
     (shared.pubkeysDistinct genesis (Nat.lt_trans early (by decide)))
     ((shared.append tail).pubkeysDistinct genesis (Nat.lt_trans early (by decide)))
-    (BeaconState.registryWithinLimit_of_lt early source)
-    (BeaconState.registryWithinLimit_of_lt early state) (.of_lt before _) (.of_lt before _)
-    before fun v member => clean v (honest v member)
+    (BeaconState.RegistryWithinLimit.indexable (BeaconState.registryWithinLimit_of_lt early source))
+    (BeaconState.RegistryWithinLimit.indexable (BeaconState.registryWithinLimit_of_lt early state)) (.of_lt before _) (.of_lt before _)
+    before
+    fun v member => clean v (honest v member)
   unfold DirectSafety.stateDrift at bound
   omega
 

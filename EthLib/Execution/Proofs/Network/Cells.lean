@@ -12,6 +12,8 @@ A response of cells passes the check exactly when it keeps the rules of a Cells 
 A bitmap of cell indices marks each index by one bit of its 16 bytes.
 
 A subset of a bitmap counts no more indices than the bitmap that holds it.
+
+A subset that counts at least as many indices is the bitmap itself.
 -/
 
 @[expose] public section
@@ -32,9 +34,7 @@ private theorem shift_and_one (x : UInt8) {j : Nat} (hj : j < 8) :
 
 /-- A bitmap marks index `i` exactly when `i < 128` and bit `i % 8` of byte `i / 8` is set. -/
 theorem CellMask.has_eq_true_iff {mask : CellMask} {i : Nat} :
-    -- Bits count from the least significant bit.
-    --
-    -- The source fixes no bit order.
+    -- Bits count from the least significant bit: the SSZ `Bitvector[128]` order, an assumption.
     mask.has i = true ↔ ∃ h : i < 128, (mask[i / 8]'(by omega)).toNat.testBit (i % 8) = true := by
   unfold CellMask.has
   by_cases h : i < 128
@@ -69,6 +69,16 @@ theorem CellMask.subset_eq_true_iff {a b : CellMask} :
     · exact Or.inl rfl
     · exact Or.inr (H i hi)
 
+/-- Every bitmap is a subset of itself. -/
+theorem CellMask.subset_refl (mask : CellMask) : mask.subset mask = true :=
+  CellMask.subset_eq_true_iff.mpr fun _ h => h
+
+/-- The subset relation on bitmaps is transitive. -/
+theorem CellMask.subset_trans {a b c : CellMask} (hab : a.subset b = true)
+    (hbc : b.subset c = true) : a.subset c = true :=
+  CellMask.subset_eq_true_iff.mpr fun i hi =>
+    CellMask.subset_eq_true_iff.mp hbc i (CellMask.subset_eq_true_iff.mp hab i hi)
+
 /-- The count of a bitmap is the sum, over its 16 bytes, of the number of set bits of each. -/
 theorem CellMask.count_eq_sum {mask : CellMask} :
     mask.count =
@@ -76,7 +86,7 @@ theorem CellMask.count_eq_sum {mask : CellMask} :
   have hr : List.range 128 =
       (List.range 16).flatMap (fun k => (List.range 8).map (8 * k + ·)) := by
     decide
-  unfold CellMask.count
+  unfold CellMask.count CellMask.indices
   rw [CELL_INDICES, hr, ← List.countP_eq_length_filter, List.countP_flatMap]
   congr 1
   apply List.ext_getElem (by simp)
@@ -97,26 +107,77 @@ theorem CellMask.count_eq_sum {mask : CellMask} :
 /-- A subset counts no more indices than the bitmap that holds it. -/
 theorem CellMask.count_le_count_of_subset {a b : CellMask} (h : a.subset b = true) :
     a.count ≤ b.count := by
-  unfold CellMask.count
+  unfold CellMask.count CellMask.indices
   rw [← List.countP_eq_length_filter, ← List.countP_eq_length_filter]
   exact List.countP_mono_left fun i _ hi => CellMask.subset_eq_true_iff.mp h i hi
+
+/-- Two bitmaps that agree on every index below 128 are equal. -/
+theorem CellMask.ext_has {a b : CellMask} (h : ∀ i < CELL_INDICES, a.has i = b.has i) :
+    a = b := by
+  apply Vector.ext
+  intro k hk
+  apply UInt8.toBitVec_inj.mp
+  apply BitVec.eq_of_getElem_eq
+  intro j hj
+  -- Bit `j` of byte `k` has cell index `8 * k + j`.
+  have := h (8 * k + j) (by unfold CELL_INDICES; omega)
+  simp only [CellMask.has, show (8 * k + j) / 8 = k by omega, show (8 * k + j) % 8 = j by omega,
+    hk, ↓reduceDIte, shift_and_one _ hj] at this
+  simpa only [BitVec.getElem_eq_testBit_toNat, UInt8.toNat_toBitVec] using this
+
+/-- A subset that counts at least as many indices as its containing bitmap equals that bitmap. -/
+theorem CellMask.eq_of_subset_of_count_le {a b : CellMask} (hsub : a.subset b = true)
+    (hcount : b.count ≤ a.count) : a = b := by
+  -- Filtering the indices marked by `a` through `b` keeps every index.
+  have hfilter : ((List.range CELL_INDICES).filter a.has).filter b.has =
+      (List.range CELL_INDICES).filter a.has :=
+    List.filter_eq_self.mpr fun i hi =>
+      CellMask.subset_eq_true_iff.mp hsub i (List.mem_filter.mp hi).2
+  have hsublist := (List.filter_sublist (p := a.has) (l := List.range CELL_INDICES)).filter b.has
+  rw [hfilter] at hsublist
+  have hindices := hsublist.eq_of_length_le hcount
+  refine CellMask.ext_has fun i hi => ?_
+  have hmem : i ∈ (List.range CELL_INDICES).filter a.has ↔
+      i ∈ (List.range CELL_INDICES).filter b.has := by rw [hindices]
+  apply Bool.eq_iff_iff.mpr
+  simpa only [List.mem_filter, List.mem_range, hi, true_and] using hmem
+
+/-- A bitmap marks at most 128 indices. -/
+theorem CellMask.count_le (mask : CellMask) : mask.count ≤ 128 := by
+  simpa only [CellMask.count, CellMask.indices, List.length_range, CELL_INDICES] using
+    List.length_filter_le mask.has (List.range CELL_INDICES)
+
+/-- The count is zero exactly when the bitmap marks no index. -/
+theorem CellMask.count_eq_zero_iff {mask : CellMask} :
+    mask.count = 0 ↔ ∀ i, mask.has i = false := by
+  unfold CellMask.count CellMask.indices
+  rw [← List.countP_eq_length_filter, List.countP_eq_zero]
+  constructor
+  · intro h i
+    by_cases hi : i < 128
+    · exact Bool.eq_false_iff.mpr (h i (List.mem_range.mpr hi))
+    · exact CellMask.has_of_le (Nat.le_of_not_lt hi)
+  · intro h i _ hi
+    simp [h i] at hi
 
 /-- A response passes the check exactly when it keeps every rule of a Cells answer. -/
 theorem checkCells_eq_ok_iff {requested : List Hash32} {requestMask : CellMask}
     {blobs : List Nat} {hashes : List Hash32} {groups : List (List ByteArray)} {mask : CellMask} :
+    -- The check of the response passes exactly when every part below holds.
     checkCells requested requestMask blobs hashes groups mask = .ok () ↔
-      -- It marks only indices that the request asks for.
-      --
-      -- It holds requested transactions, in the order of the request.
-      --
-      -- It has one group of cells for each transaction.
-      mask.subset requestMask ∧ hashes.Sublist requested ∧ groups.length = hashes.length ∧
-        -- It has one blob count for each transaction.
+      -- The response marks only cell indices that the request asks for.
+      mask.subset requestMask ∧
+        -- The response holds requested transactions, in the order of the request.
+        hashes.Sublist requested ∧
+        -- The response has one group of cells for each transaction.
+        groups.length = hashes.length ∧
+        -- The response has one blob count for each transaction.
         blobs.length = hashes.length ∧
+        -- The two parts below hold at each transaction index `i` of the response.
         ∀ (i : Nat) (hg : i < groups.length) (hb : i < blobs.length),
           -- Each group has one cell for each blob of its transaction and each marked index.
           groups[i].length = blobs[i] * mask.count ∧
-            -- Each cell has 2048 bytes.
+            -- Each cell has `BYTES_PER_CELL` bytes, which is 2048.
             ∀ cell ∈ groups[i], cell.size = BYTES_PER_CELL := by
   unfold checkCells
   by_cases hm : mask.subset requestMask

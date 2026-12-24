@@ -11,9 +11,11 @@ A range that passes the range check gives each key between its two ends the trie
 
 A hash of any input to 32 bytes has collisions, so the theorem names a search that returns one.
 
-The source is [`caps/snap.md`][snap], sections "AccountRange (0x01)" and "StorageRanges (0x03)".
+The source is [`execution/snap.md`][snap].
 
-[snap]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/snap.md
+The relevant sections are "AccountRange (0x01)" and "StorageRanges (0x03)".
+
+[snap]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md
 -/
 
 @[expose] public section
@@ -21,6 +23,7 @@ The source is [`caps/snap.md`][snap], sections "AccountRange (0x01)" and "Storag
 namespace EthLib.Execution.Trie
 
 open EthLib.Base
+open EthLib.Cryptography.Hash (IsCollision)
 open EthLib.Serialization.Rlp
 
 /-! ## The proof of one key that a range gives -/
@@ -61,7 +64,7 @@ def rangeProofBelow (hash : ByteArray → Hash32) (nodes : List (Hash32 × ByteA
     -- On the path of an end, it takes the nodes of the range proof.
     | .boundary =>
       referencedNodes nodes reference ++
-        match (lookupNode nodes reference).bind decodeNode with
+        match (lookupNode nodes reference pre.isEmpty).bind decodeNode with
         | .ok (.extension keySegment subnode) =>
           if keySegment = path.take keySegment.length then
             rangeProofBelow hash nodes left right fuel subnode (pre ++ keySegment) entries
@@ -87,7 +90,8 @@ def rangeKeyProof (hash : ByteArray → Hash32) (root start : Hash32)
     (entries : List (Hash32 × ByteArray)) (proof : List ByteArray) (key : Hash32) :
     List ByteArray :=
   if proof.isEmpty then
-    let trie : Trie := ⟨false, entries.map fun (entryKey, value) => (⟨entryKey.toArray⟩, value)⟩
+    let trie : Trie :=
+      { secured := false, data := entries.map fun (entryKey, value) => (⟨entryKey.toArray⟩, value) }
     match getProof hash trie ⟨key.toArray⟩ with
     | .ok single => single
     | .error _ => []
@@ -141,7 +145,7 @@ theorem findRangeCollision_of_eq (hash : ByteArray → Hash32) {trie : Trie}
 theorem findRangeCollision_whole (hash : ByteArray → Hash32) (root start key : Hash32)
     (entries : List (Hash32 × ByteArray)) :
     findRangeCollision hash
-      ⟨false, entries.map fun (entryKey, value) => (⟨entryKey.toArray⟩, value)⟩
+      { secured := false, data := entries.map fun (entryKey, value) => (⟨entryKey.toArray⟩, value) }
       root start entries [] key = none := by
   simp only [findRangeCollision, rangeKeyProof, List.isEmpty_nil, ↓reduceIte]
   split
@@ -165,15 +169,6 @@ theorem mem_of_findRangeCollision (hash : ByteArray → Hash32) {trie : Trie}
 
 /-! ## Following the nodes of the range proof -/
 
-/-- An extension that decodes consumes at least one nibble. -/
-private theorem segment_ne_nil_of_decodeNode {item : Item} {keySegment : List Nibble}
-    {subnode : Item} (h : decodeNode item = .ok (.extension keySegment subnode)) :
-    keySegment ≠ [] := by
-  rintro rfl
-  unfold decodeNode at h
-  repeat' split at h
-  all_goals simp_all
-
 /-- Distinct paths that share a prefix are honest after it. -/
 private theorem honest_of_prefix {entries : List (List Nibble × ByteArray)} {pre : List Nibble}
     (hpre : ∀ entry ∈ entries, pre <+: entry.1) (hnodup : (entries.map Prod.fst).Nodup)
@@ -190,8 +185,9 @@ private theorem honest_of_prefix {entries : List (List Nibble × ByteArray)} {pr
 /-- The walk follows a reference with the node that the range check reads for it. -/
 private theorem resolve_referencedNodes (hash : ByteArray → Hash32)
     {nodes : List (Hash32 × ByteArray)} (hnodes : ∀ node ∈ nodes, node.1 = hash node.2)
-    {reference item : Item} (h : lookupNode nodes reference = .ok item) (rest : List ByteArray) :
-    resolve hash reference (referencedNodes nodes reference ++ rest) = .ok (item, rest) := by
+    {reference item : Item} {isRoot : Bool} (h : lookupNode nodes reference isRoot = .ok item)
+    (rest : List ByteArray) :
+    resolve hash reference (referencedNodes nodes reference ++ rest) isRoot = .ok (item, rest) := by
   cases reference with
   | list items =>
     simp only [lookupNode, Except.ok.injEq] at h
@@ -216,6 +212,10 @@ private theorem resolve_referencedNodes (hash : ByteArray → Hash32)
           simp only [beq_iff_eq] at hmatch hhash
           simp only [Option.map_some, Option.toList_some, List.cons_append, resolve, hsize,
             ↓reduceIte, ← hhash, hmatch]
+          -- The node passes the size check, as the check of the range reads it.
+          cases hlong : (isRoot || decide (32 ≤ encoded.size))
+          · simp [hlong] at h
+          simp only [hlong, ↓reduceIte] at h ⊢
           cases hdecode : decode encoded with
           | error => simp [hdecode, Except.mapError] at h
           | ok decoded =>
@@ -224,25 +224,40 @@ private theorem resolve_referencedNodes (hash : ByteArray → Hash32)
             rfl
       · simp [lookupNode, hempty, hsize] at h
 
-/-- The walk down the proof that a range gives one key, below one call of the range check.
-
-It gives the value that the entries of the call give the key, and leaves the nodes after the proof.
-
-The key's path continues the path of the call, and follows the first end.
-
-It precedes the last end, or the check shows no key after the range in the subtree. -/
-private theorem follow_rangeProofBelow (hash : ByteArray → Hash32)
-    {nodes : List (Hash32 × ByteArray)} (hnodes : ∀ node ∈ nodes, node.1 = hash node.2)
-    {left : List Nibble} {right : Option (List Nibble)} {full : List Nibble} (hleft : left ≤ full) :
+/-- The walk down the proof that a range gives one key, below one call of the range check. -/
+private theorem follow_rangeProofBelow
+    -- The hash and the proof nodes, each paired with a hash.
+    (hash : ByteArray → Hash32)
+    {nodes : List (Hash32 × ByteArray)}
+    -- Each proof node is paired with its own hash.
+    (hnodes : ∀ node ∈ nodes, node.1 = hash node.2)
+    -- The two ends of the range, and the full path of the key.
+    {left : List Nibble} {right : Option (List Nibble)} {full : List Nibble}
+    -- The path of the key is at least the first end.
+    (hleft : left ≤ full) :
+    -- The budget, node, path and entries of a call, its result, the rest and the walk's budget.
     (fuel : Nat) → {reference : Item} → {pre : List Nibble} →
       {entries : List (List Nibble × ByteArray)} → {path : List Nibble} → {result : Bool} →
       {fuel' : Nat} →
+      -- The range check of the subtree at the path `pre` passes with `result`.
       checkSubtree hash nodes left right fuel reference pre entries = .ok result →
-      full = pre ++ path → (right.all (full ≤ ·) ∨ result = false) →
-      (∀ entry ∈ entries, pre <+: entry.1) → (entries.map Prod.fst).Nodup →
-      (∀ entry ∈ entries, entry.2.size ≠ 0) → path.length < fuel' →
+      -- The full path of the key is `pre` followed by `path`.
+      full = pre ++ path →
+      -- The key is at most the last end, if any, or the call shows no key after it in the subtree.
+      (right.all (full ≤ ·) ∨ result = false) →
+      -- The path of each entry starts with `pre`.
+      (∀ entry ∈ entries, pre <+: entry.1) →
+      -- No two entries have one path.
+      (entries.map Prod.fst).Nodup →
+      -- No value is the empty byte string.
+      (∀ entry ∈ entries, entry.2.size ≠ 0) →
+      -- The rest of the path is shorter than the budget `fuel'` of the walk.
+      path.length < fuel' →
+      -- For any nodes `rest`, the walk follows the key's path on its proof, then `rest`.
       ∀ rest, follow hash fuel' reference path
-          (rangeProofBelow hash nodes left right fuel reference pre entries path ++ rest) =
+          (rangeProofBelow hash nodes left right fuel reference pre entries path ++ rest)
+          pre.isEmpty =
+        -- It gives the value that the entries give the key, and leaves the nodes `rest`.
         .ok (lookupAt entries pre.length path, rest)
   | 0, _, _, _, _, _, _, hcheck, _, _, _, _, _, _ => by cases hcheck
   | fuel + 1, reference, pre, entries, path, result, fuel', hcheck, hfull, hright, hpre, hnodup,
@@ -288,13 +303,13 @@ private theorem follow_rangeProofBelow (hash : ByteArray → Hash32)
             obtain ⟨encoded, hencode, rfl⟩ := encode_of_encodeInternalNode hheld
             obtain ⟨below, hbelow⟩ := proofBelow_ok hash (path.length + 1) hnode path
             simp only [hencode, hbelow, pure, Except.pure]
-            exact follow_child hash hencode (walk_honest hash fuel' (path.length + 1)
-              (honest_of_prefix hpre hnodup hvalues) hfuel (Nat.lt_succ_self _) hnode hbelow)
+            exact fun rest => follow_child hash hencode (walk_honest hash fuel' (path.length + 1)
+              (honest_of_prefix hpre hnodup hvalues) hfuel (Nat.lt_succ_self _) hnode hbelow) rest
           · simp [hnode, hheld, hsame] at hcheck
     | boundary =>
       simp only [hplace] at hcheck ⊢
       obtain ⟨fuel', rfl⟩ : ∃ n, fuel' = n + 1 := ⟨fuel' - 1, by omega⟩
-      cases hlookup : lookupNode nodes reference with
+      cases hlookup : lookupNode nodes reference pre.isEmpty with
       | error => simp [hlookup, Except.mapError, Bind.bind, Except.bind] at hcheck
       | ok item =>
         intro rest
@@ -322,6 +337,15 @@ private theorem follow_rangeProofBelow (hash : ByteArray → Hash32)
             cases decoded with
             | leaf restOfKey value =>
               dsimp only at hcheck ⊢
+              by_cases hvalue : value.size = 0
+              · -- A leaf with the empty value sets no key, so no entry lies here.
+                simp only [hvalue, ↓reduceIte] at hcheck
+                by_cases hentries : entries.isEmpty = true
+                · rw [List.isEmpty_iff] at hentries
+                  subst hentries
+                  simp [hvalue, lookupAt_nil]
+                · simp [hentries, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw] at hcheck
+              simp only [hvalue, ↓reduceIte] at hcheck
               by_cases hin : (decide (left ≤ pre ++ restOfKey) &&
                   right.all fun x => decide (pre ++ restOfKey ≤ x)) = true
               · -- A key inside the range: the one entry here.
@@ -329,6 +353,8 @@ private theorem follow_rangeProofBelow (hash : ByteArray → Hash32)
                 by_cases hentries : entries = [(pre ++ restOfKey, value)]
                 · subst hentries
                   rw [lookupAt_single, List.drop_left, List.nil_append]
+                  -- The value of the entry is not empty, so the leaf sets the key.
+                  simp [hvalues _ List.mem_cons_self]
                 · simp [hentries, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw] at hcheck
               · -- A key outside the range: no entry here, and the key is another one.
                 rw [ite_eq_right hin] at hcheck
@@ -356,7 +382,49 @@ private theorem follow_rangeProofBelow (hash : ByteArray → Hash32)
                 · simp [hentries, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw] at hcheck
             | extension keySegment subnode =>
               dsimp only at hcheck ⊢
-              have hsegment := segment_ne_nil_of_decodeNode hdecode
+              obtain ⟨hsegment, -, hchildRef⟩ :=
+                ((decodeNode_eq_ok_iff _ _).mp hdecode).2.1 _ _ rfl
+              -- The check reads the child where the proof holds it, or builds it from the entries.
+              have hsplit : (rangePlace left right (pre ++ keySegment) = .boundary →
+                    ∃ child, lookupNode nodes subnode = .ok child ∧ isBranchItem child = true) ∧
+                  (rangePlace left right (pre ++ keySegment) = .inside →
+                    ∃ subnodes value, patricialize hash entries (pre ++ keySegment).length =
+                      .ok (some (.branch subnodes value))) ∧
+                  (if (entries.all fun x => (pre ++ keySegment).isPrefixOf x.fst) = true then
+                    checkSubtree hash nodes left right fuel subnode (pre ++ keySegment) entries
+                  else throw RangeError.mismatch) = .ok result := by
+                cases hdeep : rangePlace left right (pre ++ keySegment) with
+                | boundary =>
+                  simp only [hdeep, ↓reduceIte, reduceCtorEq] at hcheck
+                  cases hl : lookupNode nodes subnode with
+                  | error => simp [hl] at hcheck
+                  | ok child =>
+                    cases hb : isBranchItem child
+                    · simp [hl, hb, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw]
+                        at hcheck
+                    · simp only [hl, hb, ↓reduceIte] at hcheck
+                      exact ⟨fun _ => ⟨child, rfl, hb⟩, nofun, hcheck⟩
+                | inside =>
+                  simp only [hdeep, ↓reduceIte, reduceCtorEq, List.length_append] at hcheck ⊢
+                  -- The check rejects an entry off the segment before it builds the child.
+                  by_cases hall : (entries.all fun x => (pre ++ keySegment).isPrefixOf x.fst)
+                  · simp only [hall, ↓reduceIte] at hcheck ⊢
+                    cases hp : patricialize hash entries (pre.length + keySegment.length) with
+                    | error => simp [hp] at hcheck
+                    | ok node =>
+                      simp only [hp] at hcheck
+                      rcases node with _ | (_ | _ | ⟨subnodes, value⟩)
+                      all_goals try simp [throw, throwThe, MonadExcept.throw,
+                        MonadExceptOf.throw] at hcheck
+                      exact ⟨nofun, fun _ => ⟨subnodes, value, rfl⟩, hcheck⟩
+                  · simp [hall, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw] at hcheck
+                | before =>
+                  simp only [hdeep, ↓reduceIte, reduceCtorEq] at hcheck
+                  exact ⟨nofun, nofun, hcheck⟩
+                | after =>
+                  simp only [hdeep, ↓reduceIte, reduceCtorEq] at hcheck
+                  exact ⟨nofun, nofun, hcheck⟩
+              obtain ⟨hboundary, hinside, hcheck⟩ := hsplit
               by_cases hprefixes :
                   (entries.all fun x => (pre ++ keySegment).isPrefixOf x.fst) = true
               · rw [ite_eq_left hprefixes] at hcheck
@@ -384,7 +452,75 @@ private theorem follow_rangeProofBelow (hash : ByteArray → Hash32)
                   have ih := follow_rangeProofBelow hash hnodes hleft fuel hcheck hfull' hright
                     hpre' hnodup hvalues (fuel' := fuel')
                     (by simp only [List.length_drop]; omega) rest
-                  rwa [List.length_append] at ih
+                  have hdeeper : (pre ++ keySegment).isEmpty = false := by simp [hsegment]
+                  rw [List.length_append, hdeeper] at ih
+                  refine followBranch_of_follow ih fun item rest' hresolve => ?_
+                  -- The child that the walk reaches is a branch, wherever its subtree lies.
+                  obtain ⟨fuel, rfl⟩ : ∃ f, fuel = f + 1 := by
+                    cases fuel with
+                    | zero => cases hcheck
+                    | succ fuel => exact ⟨fuel, rfl⟩
+                  rw [rangeProofBelow] at hresolve
+                  rw [checkSubtree] at hcheck
+                  cases hdeep : rangePlace left right (pre ++ keySegment) with
+                  | boundary =>
+                    -- The proof holds the child, which the check reads as a branch.
+                    obtain ⟨child, hl, hb⟩ := hboundary hdeep
+                    simp only [hdeep, hdeeper] at hresolve
+                    rw [List.append_assoc, resolve_referencedNodes hash hnodes hl] at hresolve
+                    cases hresolve
+                    exact hb
+                  | inside =>
+                    -- The entries build the child, a branch, which its parent holds.
+                    obtain ⟨subnodes, value, hp⟩ := hinside hdeep
+                    simp only [hdeep, hp, Bind.bind, Except.bind, Except.mapError] at hcheck
+                    cases hheld : encodeInternalNode hash (some (.branch subnodes value)) with
+                    | error => simp [hheld] at hcheck
+                    | ok held =>
+                      simp only [hheld] at hcheck
+                      by_cases hsame : held = subnode
+                      · subst hsame
+                        obtain ⟨encoded, hencode, rfl⟩ := encode_of_encodeInternalNode hheld
+                        obtain ⟨below, hbelow⟩ := proofBelow_ok hash
+                          ((path.drop keySegment.length).length + 1) hp
+                          (path.drop keySegment.length)
+                        simp only [hdeep, hp, hencode, hbelow, Bind.bind, Except.bind, pure,
+                          Except.pure, List.append_assoc] at hresolve
+                        split at hresolve
+                        · rw [List.nil_append, resolve_unencoded] at hresolve
+                          cases hresolve
+                          simp [unencoded, isBranchItem]
+                        · rename_i hlong
+                          rw [List.singleton_append,
+                            resolve_hash hash hencode (.inr (Nat.not_lt.mp hlong))] at hresolve
+                          cases hresolve
+                          simp [unencoded, isBranchItem]
+                      · simp [hsame] at hcheck
+                  | before =>
+                    -- The key is at least the first end, so it is not below the subtree.
+                    have := append_lt_of_rangePlace_before hdeep (path.drop keySegment.length)
+                    rw [← hfull'] at this
+                    exact absurd hleft (List.not_le.mpr this)
+                  | after =>
+                    -- The subtree after the range holds the child, so the key is after it too.
+                    obtain ⟨last, hlast, hlt⟩ :=
+                      lt_append_of_rangePlace_after hdeep (path.drop keySegment.length)
+                    rw [← hfull'] at hlt
+                    simp only [hdeep] at hcheck
+                    have hne : subnode ≠ .bytes .empty := by
+                      rintro rfl
+                      rcases hchildRef with h | ⟨digest, h, hsize⟩
+                      · cases h
+                      · cases h
+                        exact hsize ByteArray.size_empty
+                    by_cases hentries : entries.isEmpty = true
+                    · simp only [hentries, ↓reduceIte, Except.ok.injEq] at hcheck
+                      rcases hright with hright | hright
+                      · simp only [hlast, Option.all_some, decide_eq_true_eq] at hright
+                        exact absurd hlt (List.not_lt.mpr hright)
+                      · subst hright
+                        simp [hne] at hcheck
+                    · simp [hentries] at hcheck
                 · rw [ite_eq_right hfollow, ite_eq_right hfollow,
                     lookupAt_extension_none hcommon hfollow]
                   rfl
@@ -446,7 +582,8 @@ private theorem follow_rangeProofBelow (hash : ByteArray → Hash32)
                         ((List.filter_sublist.map _).nodup hnodup)
                         (fun entry hmem => hvalues entry (List.mem_filter.mp hmem).1)
                         (fuel' := fuel') (by simp only [List.length_cons] at hfuel; omega) rest
-                      rw [List.length_append, List.length_singleton] at ih
+                      rw [List.length_append, List.length_singleton,
+                        show (pre ++ [nibble]).isEmpty = false by simp] at ih
                       rw [lookupAt_branch]
                       exact ih
                 · simp [hlong, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw] at hcheck
@@ -456,7 +593,7 @@ private theorem follow_rangeProofBelow (hash : ByteArray → Hash32)
 private theorem verifyProof_of_follow (hash : ByteArray → Hash32) {root : Hash32}
     {key : ByteArray} {proof : List ByteArray} {value : Option ByteArray}
     (h : follow hash ((bytesToNibbleList key).length + 1) (.bytes ⟨root.toArray⟩)
-      (bytesToNibbleList key) proof = .ok (value, [])) :
+      (bytesToNibbleList key) proof true = .ok (value, [])) :
     verifyProof hash root false key proof = .ok value := by
   unfold follow at h
   -- A proof of no nodes cannot resolve the root, so the proof has a node and reads as itself.
@@ -465,7 +602,7 @@ private theorem verifyProof_of_follow (hash : ByteArray → Hash32) {root : Hash
     simp [resolve, size_hashBytes, Except.bind] at h
   simp only [verifyProof, keyPath_eq, Bool.false_eq_true, ↓reduceIte, Bind.bind,
     readNodes_of_ne_nil hash root hne]
-  cases hres : resolve hash (.bytes ⟨root.toArray⟩) proof with
+  cases hres : resolve hash (.bytes ⟨root.toArray⟩) proof true with
   | error => simp [hres, Except.bind] at h
   | ok next =>
     simp only [hres, Except.bind] at h ⊢
@@ -474,32 +611,40 @@ private theorem verifyProof_of_follow (hash : ByteArray → Hash32) {root : Hash
 
 /-! ## Soundness -/
 
-/-- The single-key check accepts the proof that an accepted range gives a key between its ends.
-
-It gives the key the value that the entries give it.
-
-When the range check shows no key after the range, the key need only follow the start. -/
-theorem verifyProof_rangeKeyProof (hash : ByteArray → Hash32) {root' start : Hash32}
-    {entries : List (Hash32 × ByteArray)} {proof : List ByteArray} {more : Bool}
-    (hverify : verifyRange hash root' start entries proof = .ok more) (key : Hash32)
+/-- The single-key check accepts the proof that an accepted range gives a key between its ends. -/
+theorem verifyProof_rangeKeyProof
+    -- The hash, the root, the starting key, the entries and the proof nodes.
+    (hash : ByteArray → Hash32) {root' start : Hash32}
+    {entries : List (Hash32 × ByteArray)} {proof : List ByteArray}
+    -- Whether the range check shows a key after the range.
+    {more : Bool}
+    -- The range check accepts the range.
+    (hverify : verifyRange hash root' start entries proof = .ok more)
+    -- A 32-byte key.
+    (key : Hash32)
+    -- The path of the key is at least the path of the starting key.
     (hstart : bytesToNibbleList ⟨start.toArray⟩ ≤ bytesToNibbleList ⟨key.toArray⟩)
+    -- The check shows no key after the range, or the key is at most the last entry, if any.
     (hlast : more = false ∨ entries.getLast?.all fun last =>
       bytesToNibbleList ⟨key.toArray⟩ ≤ bytesToNibbleList ⟨last.1.toArray⟩) :
+    -- The check of one key in a plain trie accepts the proof of the key that the range gives.
     verifyProof hash root' false ⟨key.toArray⟩ (rangeKeyProof hash root' start entries proof key) =
+      -- It gives the value of the first entry with that key, or none.
       .ok ((entries.find? fun entry => entry.1 = key).map Prod.snd) := by
   unfold verifyRange at hverify
   simp only [Bind.bind, Except.bind] at hverify
   generalize hobj : List.map (fun x : Hash32 × ByteArray =>
     (bytesToNibbleList ⟨x.fst.toArray⟩, x.snd)) entries = obj at hverify
   -- The checks that come before the proof: sorted keys after the start, with values.
-  by_cases hsorted : strictlyIncreasing (obj.map Prod.fst) = true
-  · by_cases hbefore : (obj.any fun x => decide (x.fst < bytesToNibbleList ⟨start.toArray⟩)) = true
-    · simp [hsorted, hbefore, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw] at hverify
+  by_cases hsorted : isChain (· < ·) (obj.map Prod.fst) = true
+  · have hbreak := findChainBreak?_eq_none_iff.mpr hsorted
+    by_cases hbefore : (obj.any fun x => decide (x.fst < bytesToNibbleList ⟨start.toArray⟩)) = true
+    · simp [hbreak, hbefore, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw] at hverify
     · by_cases hzero : (obj.any fun x => decide (x.snd.size = 0)) = true
-      · simp only [hsorted, hbefore, hzero, ↓reduceIte, Bool.false_eq_true] at hverify
+      · simp only [hbreak, hbefore, hzero, ↓reduceIte, Bool.false_eq_true] at hverify
         cases hverify
-      · simp only [hsorted, hbefore, hzero, ↓reduceIte, Bool.false_eq_true] at hverify
-        have hnodup := nodup_of_strictlyIncreasing hsorted
+      · simp only [hbreak, hbefore, hzero, ↓reduceIte, Bool.false_eq_true] at hverify
+        have hnodup := nodup_of_isChain_decide hsorted (fun _ _ _ => List.lt_trans) List.lt_irrefl
         have hvalues : ∀ entry ∈ obj, entry.2.size ≠ 0 := fun entry hmem hsize =>
           hzero (List.any_eq_true.mpr ⟨entry, hmem, by simpa using hsize⟩)
         unfold rangeKeyProof
@@ -532,7 +677,7 @@ theorem verifyProof_rangeKeyProof (hash : ByteArray → Hash32) {root' start : H
           apply find?_congr
           intro entry _
           simp only [Function.comp_apply]
-          rw [Bool.eq_iff_iff, sameBytes_iff, decide_eq_true_iff]
+          rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_iff]
           exact ⟨fun h => hashBytes_injective h, fun h => by rw [h]⟩
         · simp only [hempty, ↓reduceIte, Bool.false_eq_true] at hverify ⊢
           -- The walk from the root, with the proof that the range gives the key.
@@ -557,7 +702,7 @@ theorem verifyProof_rangeKeyProof (hash : ByteArray → Hash32) {root' start : H
           have hwalk := follow_rangeProofBelow hash hnodes hstart _ hverify
             (path := bytesToNibbleList ⟨key.toArray⟩) (List.nil_append _).symm hright
             (fun _ _ => List.nil_prefix) hnodup hvalues (Nat.lt_succ_self _) []
-          rw [List.append_nil] at hwalk
+          rw [List.append_nil, List.isEmpty_nil] at hwalk
           rw [verifyProof_of_follow hash hwalk, ← hobj, List.length_nil]
           -- One path means one key.
           simp only [lookupAt, List.drop_zero, List.find?_map, Option.map_map]
@@ -567,33 +712,36 @@ theorem verifyProof_rangeKeyProof (hash : ByteArray → Hash32) {root' start : H
           simp only [Function.comp_apply, decide_eq_decide]
           exact ⟨fun h => hashBytes_injective (bytesToNibbleList_injective h),
             fun h => by rw [h]⟩
-  · simp [hsorted, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw] at hverify
+  · obtain ⟨_, hbreak⟩ := Option.ne_none_iff_exists'.mp (mt findChainBreak?_eq_none_iff.mp hsorted)
+    simp [hbreak, throw, throwThe, MonadExcept.throw, MonadExceptOf.throw] at hverify
 
-/-- Soundness of a range: an accepted range gives each key between its ends the trie's value.
-
-So the range holds every 32-byte key of the trie there, and no other such key.
-
-Otherwise the search returns a collision between the two proofs of the key. -/
-theorem verifyRange_sound (hash : ByteArray → Hash32) {data : List (ByteArray × ByteArray)}
+/-- Soundness of a range: an accepted range gives each key between its ends the trie's value. -/
+theorem verifyRange_sound
+    -- The hash, the data of the trie, the root, the starting key, the entries and the proof.
+    (hash : ByteArray → Hash32) {data : List (ByteArray × ByteArray)}
     {root' start : Hash32} {entries : List (Hash32 × ByteArray)} {proof : List ByteArray}
+    -- Whether the check shows a key after the range, which the theorem does not say the trie holds.
     {more : Bool}
-    -- The trie is any plain trie with the root, with distinct keys.
-    --
-    -- Its keys are not hashed again.
-    --
-    -- Each is a 32-byte hash, as in the range.
-    (hroot : root hash ⟨false, data⟩ = .ok root') (hkeys : (data.map Prod.fst).Nodup)
-    (hverify : verifyRange hash root' start entries proof = .ok more) (key : Hash32)
+    -- The plain trie of `data`, whose keys are not hashed again, has the root `root'`.
+    (hroot : root hash { secured := false, data } = .ok root')
+    -- The keys of the trie are distinct.
+    (hkeys : (data.map Prod.fst).Nodup)
+    -- The range check accepts the range.
+    (hverify : verifyRange hash root' start entries proof = .ok more)
+    -- A key that is a 32-byte hash, as in the range.
+    (key : Hash32)
+    -- The path of the key is at least the path of the starting key.
     (hstart : bytesToNibbleList ⟨start.toArray⟩ ≤ bytesToNibbleList ⟨key.toArray⟩)
-    -- When the range check shows no key after the range, each key need only follow the start.
-    --
-    -- When it shows a key after the range, the theorem does not say that the trie holds one.
+    -- The check shows no key after the range, or the key is at most the last entry, if any.
     (hlast : more = false ∨ entries.getLast?.all fun last =>
       bytesToNibbleList ⟨key.toArray⟩ ≤ bytesToNibbleList ⟨last.1.toArray⟩) :
-    valueAt hash ⟨false, data⟩ ⟨key.toArray⟩ =
+    -- The range gives the key the trie's value, so it holds exactly the trie's 32-byte keys there.
+    valueAt hash { secured := false, data } ⟨key.toArray⟩ =
         (entries.find? fun entry => entry.1 = key).map Prod.snd ∨
-      -- Otherwise the search returns a collision between the two proofs of the key.
-      ∃ pair, findRangeCollision hash ⟨false, data⟩ root' start entries proof key = some pair ∧
+      -- Otherwise the search returns a pair from the two proofs of the key.
+      ∃ pair, findRangeCollision hash { secured := false, data } root' start entries proof key =
+          some pair ∧
+        -- That pair is a collision of the hash.
         IsCollision hash pair := by
   obtain ⟨honest, hhonest⟩ := getProof_ok hash hroot ⟨key.toArray⟩
   rcases verifyProof_sound hash hroot hhonest hkeys
@@ -606,31 +754,39 @@ theorem verifyRange_sound (hash : ByteArray → Hash32) {data : List (ByteArray 
 
 /-! ## A secured trie -/
 
-/-- Soundness of a range against a secured trie, such as a state or storage trie.
-
-The keys of the range are hashes, since the trie stores each key under its hash.
-
-An accepted range gives each hash between its ends the value of the trie's key with that hash.
-
-Otherwise a search returns a collision, in the proofs or among the keys. -/
-theorem verifyRange_sound_secured (hash : ByteArray → Hash32) {data : List (ByteArray × ByteArray)}
+/-- Soundness of a range against a secured trie, such as a state or storage trie. -/
+theorem verifyRange_sound_secured
+    -- The hash, the data of the trie, the root, the starting key, the entries and the proof.
+    (hash : ByteArray → Hash32) {data : List (ByteArray × ByteArray)}
     {root' start : Hash32} {entries : List (Hash32 × ByteArray)} {proof : List ByteArray}
+    -- Whether the range check shows a key after the range.
     {more : Bool}
+    -- The secured trie of `data`, which stores each key under its hash, has the root `root'`.
+    (hroot : root hash { secured := true, data } = .ok root')
     -- The keys of the trie must be distinct.
-    (hroot : root hash ⟨true, data⟩ = .ok root') (hkeys : (data.map Prod.fst).Nodup)
-    (hverify : verifyRange hash root' start entries proof = .ok more) (key : Hash32)
+    (hkeys : (data.map Prod.fst).Nodup)
+    -- The range check accepts the range.
+    (hverify : verifyRange hash root' start entries proof = .ok more)
+    -- A hash, as the keys of the range are hashes of the trie's keys.
+    (key : Hash32)
+    -- The path of the hash is at least the path of the starting key.
     (hstart : bytesToNibbleList ⟨start.toArray⟩ ≤ bytesToNibbleList ⟨key.toArray⟩)
-    -- When the range check shows no key after the range, each hash need only follow the start.
+    -- The check shows no key after the range, or the hash is at most the last entry, if any.
     (hlast : more = false ∨ entries.getLast?.all fun last =>
       bytesToNibbleList ⟨key.toArray⟩ ≤ bytesToNibbleList ⟨last.1.toArray⟩) :
+    -- The range gives the hash the value of the trie's first key with that hash, if any.
     (data.find? fun entry => hash entry.1 = key).map Prod.snd =
         (entries.find? fun entry => entry.1 = key).map Prod.snd ∨
-      -- Otherwise the range search returns a collision in the plain trie of the hashed keys.
+      -- Otherwise the range search returns a pair from the plain trie of the hashed keys.
       (∃ pair, findRangeCollision hash
-        ⟨false, data.map fun entry => (⟨(hash entry.1).toArray⟩, entry.2)⟩
-        root' start entries proof key = some pair ∧ IsCollision hash pair) ∨
+        { secured := false, data := data.map fun entry => (⟨(hash entry.1).toArray⟩, entry.2) }
+        root' start entries proof key = some pair ∧
+        -- That pair is a collision of the hash.
+        IsCollision hash pair) ∨
       -- Or the trie has two keys with one hash, which the key search returns.
-      ∃ pair, findPathCollision hash ⟨true, data⟩ = some pair ∧ IsCollision hash pair := by
+      ∃ pair, findPathCollision hash { secured := true, data } = some pair ∧
+        -- That pair is a collision of the hash.
+        IsCollision hash pair := by
   cases hcollision : findPathCollision hash ⟨true, data⟩ with
   | some pair => exact .inr (.inr ⟨pair, rfl, findPathCollision_valid hash hcollision⟩)
   | none =>
@@ -651,7 +807,7 @@ theorem verifyRange_sound_secured (hash : ByteArray → Hash32) {data : List (By
       apply find?_congr
       intro entry _
       simp only [Function.comp_apply]
-      rw [Bool.eq_iff_iff, sameBytes_iff, decide_eq_true_iff]
+      rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_iff]
       exact ⟨fun h => by rw [h], fun h => hashBytes_injective h⟩
     · exact .inr (.inl hfound)
 

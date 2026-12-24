@@ -1,7 +1,7 @@
 """The consensus layer: presets, configurations, containers, the shuffle, custody and networking."""
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, Literal, TypeAlias
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeAlias
 
 from ethlib.consensus._types import (
     ApiAnswer,
@@ -40,7 +40,7 @@ from ethlib.errors import (
     ValidatorDutyError,
     WeakSubjectivityError,
 )
-from ethlib.networking.reqresp import ResponseChunk
+from ethlib.networking.reqresp import ErrorCodeStop, ResponseChunk, _stream_stop
 
 # TypeIs is in typing from Python 3.13; the package supports 3.10, and only checkers read it.
 # So `typing.get_type_hints` cannot resolve the annotation of `is_store_read` at run time.
@@ -55,7 +55,7 @@ def preset(name: str) -> dict[str, int]:
 
 def config(name: str) -> dict[str, Any]:
     """The values of a configuration."""
-    # A value is an int, a str such as 0x and hex, or a list of dicts for a schedule.
+    # A value is an int, a str of 0x and hex, or a list of dicts for a blob or gas limit schedule.
     return _native.consensus_config(name)
 
 
@@ -67,6 +67,13 @@ def parameters(name: str, fork: str) -> dict[str, int]:
 def get_custody_groups(node_id: int, custody_group_count: int, name: str = "mainnet") -> list[int]:
     """The sorted custody groups of a node, or ConsensusError when they cannot be selected."""
     return _native.consensus_get_custody_groups(name, node_id, custody_group_count)
+
+
+def get_sampling_columns(
+    node_id: int, custody_group_count: int, name: str = "mainnet"
+) -> list[int]:
+    """The columns a node samples at least, at each slot, or ConsensusError if the search fails."""
+    return _native.consensus_get_sampling_columns(name, node_id, custody_group_count)
 
 
 def compute_columns_for_custody_group(custody_group: int, name: str = "mainnet") -> list[int]:
@@ -157,12 +164,11 @@ def process_bid(
     fork: str,
     state: bytes,
     signed: bytes,
-    fee_recipient: bytes,
     # `Any`, because `dict` is invariant in its values.
     config: dict[str, Any] | None = None,
 ) -> str | None:
     """None when a proposer accepts a signed bid, or the name of the rule that refuses it."""
-    return _native.consensus_process_bid(name, fork, config, state, signed, fee_recipient)
+    return _native.consensus_process_bid(name, fork, config, state, signed)
 
 
 def is_eligible_for_bid_gloas(
@@ -459,6 +465,11 @@ def reqresp_parse_protocol_id(text: str) -> tuple[str, int]:
     return _native.consensus_reqresp_parse_protocol_id(text)
 
 
+def reqresp_may_open_stream(open_streams: list[str] | tuple[str, ...], protocol: str) -> bool:
+    """Whether a requester may open one more stream for a protocol ID, given its open streams."""
+    return _native.consensus_reqresp_may_open_stream(open_streams, protocol)
+
+
 def reqresp_message(name: str, fork: str, type_name: str, data: bytes) -> tuple[bytes, bytes]:
     """The root of a req/resp message that SSZ bytes encode, and its bytes encoded again."""
     return _native.consensus_reqresp_message(name, fork, type_name, data)
@@ -508,6 +519,57 @@ def reqresp_decode_chunk(
     return chunk_fork, ResponseChunk(code, context, payload)
 
 
+# The status of a peer: fork digest, finalized root and epoch, head root and slot.
+StatusFields: TypeAlias = tuple[bytes, bytes, int, bytes, int]
+
+
+class ForkResponseStream(NamedTuple):
+    """The successful chunks of a response stream, each with its fork, and why reading stopped."""
+
+    chunks: list[tuple[str, ResponseChunk]]
+    # The name end_of_stream or requested_count, the error of an invalid chunk, or an error code.
+    stop: str | ConsensusError | ErrorCodeStop
+
+
+def reqresp_read_stream(
+    fork: str,
+    protocol: str,
+    genesis_validators_root: bytes,
+    max_chunks: int,
+    data: bytes,
+    name: str = "mainnet",
+    config: dict[str, Any] | None = None,
+) -> ForkResponseStream:
+    """The successful chunks of a response stream, each with the fork its context bytes name."""
+    chunks, stop = _native.consensus_reqresp_read_stream(
+        name, config, genesis_validators_root, fork, protocol, max_chunks, data
+    )
+    return ForkResponseStream(
+        [
+            (chunk_fork, ResponseChunk(code, context, payload))
+            for chunk_fork, code, context, payload in chunks
+        ],
+        _stream_stop(stop),
+    )
+
+
+class ForkRequestHandling(NamedTuple):
+    """The SSZ bytes of a request at a fork, or its error and the error chunk that answers it."""
+
+    request: bytes | ConsensusError
+    response: ResponseChunk | None
+
+
+def reqresp_handle_request(
+    fork: str, protocol: str, data: bytes, name: str = "mainnet"
+) -> ForkRequestHandling:
+    """What a responder does with a request at a fork: its SSZ bytes, or an InvalidRequest chunk."""
+    # The fork must define the protocol, and the payload must deserialize as its request type.
+    # A protocol without request content takes no bytes, and gives empty bytes.
+    request, response = _native.consensus_reqresp_handle_request(name, fork, protocol, data)
+    return ForkRequestHandling(request, None if response is None else ResponseChunk(*response))
+
+
 # What a response check reads from each item, field by field.
 # A block: its slot, the root of its parent and its own root.
 ResponseBlock: TypeAlias = tuple[int, bytes, bytes]
@@ -535,12 +597,20 @@ def reqresp_is_valid_response(
     items: ResponseItems,
     name: str = "mainnet",
     genesis_validators_root: bytes | None = None,
+    config: dict[str, Any] | None = None,
 ) -> bool:
     """Whether the items of a response are valid for the SSZ request of a protocol ID at a fork."""
     # The root of the genesis validators counts only for light clients, whose digests it sets.
+    # The configuration of the name holds, with the replacements that `config` gives.
     native_items: list[tuple[int | bytes, ...]] = list(items)
     return _native.consensus_reqresp_response_valid(
-        name, fork, protocol, request, native_items, genesis_validators_root
+        name,
+        config,
+        fork,
+        protocol,
+        request,
+        native_items,
+        genesis_validators_root,
     )
 
 
@@ -1031,6 +1101,32 @@ def fork_choice(
     )
 
 
+def fork_choice_with_sampling(
+    node_id: int,
+    custody_group_count: int,
+    name: str,
+    fork: str,
+    anchor_state: bytes,
+    anchor_block: bytes,
+    steps: Sequence[ForkChoiceStep],
+    verify: bool = True,
+    # `Any`, because `dict` is invariant in its values.
+    config: dict[str, Any] | None = None,
+) -> list[list[StepRead | ForkChoiceError | None]]:
+    """Replay a Fulu fork choice case that also requires each sampling column of a node."""
+    return _native.consensus_fork_choice_with_sampling(
+        node_id,
+        custody_group_count,
+        name,
+        fork,
+        anchor_state,
+        anchor_block,
+        list(steps),
+        verify,
+        config,
+    )
+
+
 def is_store_read(read: StepRead) -> "TypeIs[StoreRead]":
     """Whether a read of a fork choice step is a read of the store, and not a fast confirmation."""
     # A read of the store is the only one with a head.
@@ -1061,8 +1157,8 @@ def api_resolve(
 def api_spec(name: str, config: dict[str, Any] | None = None) -> dict[str, Any]:
     """The Beacon API spec map of a preset and the configuration of the same name."""
     # A number is a str of decimal digits, bytes are a str of 0x and lowercase hex, a name is text.
-    # A schedule is a list of dicts of decimal strs.
-    # The values are `Any`, so that a caller indexes a schedule without narrowing it.
+    # A blob or gas limit schedule is a list of dicts of decimal strs.
+    # The values are `Any`, so that a caller indexes such a list without narrowing it.
     return _native.consensus_api_spec(name, config)
 
 
@@ -1508,6 +1604,27 @@ def api_fork_choice(
     )
 
 
+def status_verdict(
+    name: str,
+    fork: str,
+    anchor_state: bytes,
+    anchor_block: bytes,
+    steps: Sequence[ForkChoiceStep],
+    local_digest: bytes,
+    peer: StatusFields,
+    *,
+    config: dict[str, Any] | None = None,
+    verify: bool = True,
+) -> tuple[Literal["keep", "other_fork", "other_finalized"], bytes | None]:
+    """What a node does with the status of a peer: keep, other_fork, other_finalized, or raise."""
+    # The store is built from the steps of a fork choice case, with its own config if it has one.
+    # A disconnect for another finalized block comes with the root of the local block.
+    # The verdict reads no field that Status v2 adds, so a peer passes its five v1 fields.
+    return _native.consensus_status_verdict(
+        name, fork, anchor_state, anchor_block, list(steps), verify, config, local_digest, *peer
+    )
+
+
 def api_chain_heads(
     name: str,
     fork: str,
@@ -1521,7 +1638,9 @@ def api_chain_heads(
 ) -> dict[str, Any]:
     """The Beacon API chain heads: the leaves of the fork choice tree, or ForkChoiceError."""
     # The store is built from the steps of a fork choice case, with its own config if it has one.
-    # Each leaf appears once by its block root; a store that cannot be read raises code 500.
+    # Each leaf node appears once, with its payload status.
+    # A leaf whose block is before Gloas is "full", in a store of any fork.
+    # A store that cannot be read raises code 500.
     return _native.consensus_api_chain_heads(
         name, fork, anchor_state, anchor_block, list(steps), verify, list(optimistic_roots), config
     )
@@ -1738,6 +1857,7 @@ def api_prefer_local_v3(
 def api_capped_bid_value(bid: dict[str, Any]) -> int:
     """The Gwei value of a candidate bid, its execution payment capped, saturated at 2**64 - 1."""
     # A bid has the keys signer, value, execution_payment and terms.
+    # It also has the keys fee_recipient, gas_limit and parent_gas_limit of its payload.
     # Its terms have the keys builder_pubkeys, max_execution_payment, min_bid, builder_boost_factor.
     return _native.consensus_api_capped_bid_value(bid)
 
@@ -1747,10 +1867,15 @@ def api_bid_accepted(bid: dict[str, Any]) -> bool:
     return _native.consensus_api_bid_accepted(bid)
 
 
-def api_select_payload(local_value: int, bids: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+def api_select_payload(
+    fee_recipient: bytes, target_gas_limit: int, local_value: int, bids: Sequence[dict[str, Any]]
+) -> dict[str, Any] | None:
     """The bid that the v4 block production rule commits to, or None for the local payload."""
+    # Only a bid that pays the fee recipient and steps its gas limit toward the target competes.
     # The local value is in Wei, as the execution layer gives it; bid values are in Gwei.
-    return _native.consensus_api_select_payload(local_value, list(bids))
+    return _native.consensus_api_select_payload(
+        fee_recipient, target_gas_limit, local_value, list(bids)
+    )
 
 
 def api_builder_config_terms(data: bytes, slot: int) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -1915,6 +2040,17 @@ def api_post(
     # A pool answer is 200, or 400 with the failed items and the reasons of gossip.
     # A publish answer is 200 if integrated, 202 if broadcast only, 400 if refused at position 0.
     # Each event is the name of its event stream topic and the text of its JSON data.
+
+    inputs = []
+    for request in requests:
+        match request:
+            case (time, endpoint, items):
+                inputs.append((time, endpoint, list(items)))
+            case (time, endpoint, items, level):
+                inputs.append((time, endpoint, list(items), level))
+            case _:
+                # Let Lean reject a request that is not a sequence of three or four fields.
+                inputs.append(request)
     return _native.consensus_api_post(
         name,
         fork,
@@ -1922,12 +2058,7 @@ def api_post(
         anchor_block,
         list(blocks or []),
         finalized,
-        [
-            (request[0], request[1], list(request[2]))
-            if len(request) == 3
-            else (request[0], request[1], list(request[2]), request[3])
-            for request in requests
-        ],
+        inputs,
         config,
         verify,
     )
@@ -2502,6 +2633,7 @@ __all__ = [
     "parameters",
     "ConsensusError",
     "get_custody_groups",
+    "get_sampling_columns",
     "get_custody_column_bits",
     "compute_columns_for_custody_group",
     "ssz_static",
@@ -2541,6 +2673,7 @@ __all__ = [
     "api_attestation_data",
     "api_payload_attestation_data",
     "api_fork_choice",
+    "status_verdict",
     "api_chain_heads",
     "api_syncing",
     "api_chain_events",
@@ -2594,6 +2727,7 @@ __all__ = [
     "compute_shuffled_index",
     "reqresp_protocol_ids",
     "reqresp_parse_protocol_id",
+    "reqresp_may_open_stream",
     "reqresp_message",
     "compute_min_epochs_for_block_requests",
     "gossip_topics",
@@ -2602,12 +2736,17 @@ __all__ = [
     "reqresp_request_bounds",
     "reqresp_response_bounds",
     "reqresp_decode_chunk",
+    "ForkResponseStream",
+    "reqresp_read_stream",
+    "ForkRequestHandling",
+    "reqresp_handle_request",
     "ResponseBlock",
     "ResponseSidecar",
     "ResponseEnvelope",
     "ResponseLightClientUpdate",
     "ResponseLightClientBootstrap",
     "ResponseItems",
+    "StatusFields",
     "reqresp_is_valid_response",
     "compute_subnet_for_attestation",
     "compute_subnet_for_blob_sidecar",
@@ -2649,6 +2788,7 @@ __all__ = [
     "ForkChoiceError",
     "ForkChoiceStep",
     "fork_choice",
+    "fork_choice_with_sampling",
     "ApiQuery",
     "ApiAnswer",
     "ApiRead",

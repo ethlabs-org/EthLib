@@ -14,7 +14,10 @@ public import EthLib.Consensus.BeaconApi.Identifiers
 public import EthLib.Consensus.BeaconApi.LightClient
 public import EthLib.Consensus.BeaconApi.Liveness
 public import EthLib.Consensus.BeaconApi.ObjectEvents
+public import EthLib.Consensus.BeaconApi.Outcome
 public import EthLib.Consensus.BeaconApi.Pool
+public import EthLib.Consensus.BeaconApi.Preparation
+public import EthLib.Consensus.BeaconApi.Preferences
 public import EthLib.Consensus.BeaconApi.Produce
 public import EthLib.Consensus.BeaconApi.Publish
 public import EthLib.Consensus.BeaconApi.Registries
@@ -65,6 +68,7 @@ public import EthLib.Consensus.DataAvailability.Column
 public import EthLib.Consensus.DataAvailability.Custody
 public import EthLib.Consensus.DataAvailability.CustodyColumns
 public import EthLib.Consensus.DataAvailability.Sampling
+public import EthLib.Consensus.DepositContract
 public import EthLib.Consensus.DepositTree
 public import EthLib.Consensus.LegacyKeccakKeys
 public import EthLib.Consensus.ForkChoice.FastConfirmation
@@ -74,6 +78,7 @@ public import EthLib.Consensus.ForkChoice.Optimistic
 public import EthLib.Consensus.ForkChoice.OptimisticSync
 public import EthLib.Consensus.ForkChoice.PayloadVotes
 public import EthLib.Consensus.ForkChoice.ProposerHead
+public import EthLib.Consensus.ForkChoice.Sampling
 public import EthLib.Consensus.ForkChoice.Store
 public import EthLib.Consensus.Enr
 public import EthLib.Consensus.ForkDigest
@@ -123,9 +128,12 @@ public import EthLib.Consensus.RemoteSigningApi.Endpoints
 public import EthLib.Consensus.RemoteSigningApi.SigningRoot
 public import EthLib.Consensus.ReqResp.Bounds
 public import EthLib.Consensus.ReqResp.Chunk
+public import EthLib.Consensus.ReqResp.Concurrency
+public import EthLib.Consensus.ReqResp.Handshake
 public import EthLib.Consensus.ReqResp.Messages
 public import EthLib.Consensus.ReqResp.ResponseBounds
 public import EthLib.Consensus.ReqResp.Serving
+public import EthLib.Consensus.ReqResp.Stream
 public import EthLib.Consensus.ReqResp.Validity
 public import EthLib.Consensus.Shuffle
 public import EthLib.Consensus.Slasher
@@ -163,5 +171,5 @@ public import EthLib.Consensus.Xmss
 /-!
 # `EthLib.Consensus`
 
-Specifications of the consensus layer: the beacon chain from Phase 0 to Fulu.
+Specifications of the consensus layer, written in Lean.
 -/

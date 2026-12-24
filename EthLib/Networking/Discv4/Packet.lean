@@ -10,7 +10,7 @@ The packets of the Node Discovery Protocol v4.
 
 The source is the section Wire Protocol of [`discv4.md`][discv4].
 
-[discv4]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/discv4.md#wire-protocol
+[discv4]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/discv4/discv4.md#wire-protocol
 
 A packet is a header, then its data, an RLP list with one form for each packet type.
 
@@ -27,10 +27,16 @@ open EthLib.Cryptography
 open EthLib.Cryptography.Secp256k1
 open EthLib.Serialization.Rlp
 
-/-- The largest packet, in bytes. -/
+/-- The largest packet, in bytes: the maximum size of 1280 bytes of [§Wire Protocol][wire].
+
+[wire]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/discv4/discv4.md#wire-protocol -/
 def MAX_PACKET_SIZE : Nat := 1280
 
-/-- The size of the hash, 32 bytes, and of the signature, 65 bytes, before the packet type. -/
+/-- The size of the hash, 32 bytes, and of the signature, 65 bytes, before the packet type.
+
+The hash is a keccak256 digest and the signature has length 65, in [§Wire Protocol][wire].
+
+[wire]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/discv4/discv4.md#wire-protocol -/
 def HEADER_SIZE : Nat := 97
 
 /-- Every way a packet can be rejected. -/
@@ -73,7 +79,7 @@ A UDP or TCP port is 16 bits, as [RFC 768] and [RFC 9293] fix it, so a larger po
 [RFC 768]: https://www.rfc-editor.org/rfc/rfc768
 [RFC 9293]: https://www.rfc-editor.org/rfc/rfc9293#section-3.1 -/
 structure Endpoint where
-  /-- The IP address: 4 bytes for IPv4, 16 for IPv6. -/
+  /-- The IP address, read at any length: `discv4.md` does not fix 4 or 16 bytes. -/
   ip : ByteArray
   /-- The UDP port of discovery. -/
   udpPort : UInt16
@@ -98,7 +104,8 @@ def Endpoint.ofItem (item : Item) : Except RlpError Endpoint := do
   --
   -- EthLib ignores them only in `packet-data`, as Wire Protocol writes, and refuses a fourth item.
   match ← item.fields 3 with
-  | [ip, u, t] => return ⟨← Codec.ofItem ip, ← Codec.ofItem u, ← Codec.ofItem t⟩
+  | [ip, u, t] =>
+    return { ip := ← Codec.ofItem ip, udpPort := ← Codec.ofItem u, tcpPort := ← Codec.ofItem t }
   | items => throw (.wrongFieldCount 3 items.length)
 
 instance : Codec Endpoint := ⟨Endpoint.toItem, Endpoint.ofItem⟩
@@ -122,7 +129,12 @@ def Node.ofItem (item : Item) : Except RlpError Node := do
   -- Exactly the four items `[ip, udp-port, tcp-port, node-id]`, with a 64-byte `node-id`.
   match ← item.fields 4 with
   | [ip, u, t, id] =>
-    return ⟨⟨← Codec.ofItem ip, ← Codec.ofItem u, ← Codec.ofItem t⟩, ← Codec.ofItem id⟩
+    return {
+      endpoint :=
+        { ip := ← Codec.ofItem ip
+          udpPort := ← Codec.ofItem u
+          tcpPort := ← Codec.ofItem t }
+      id := ← Codec.ofItem id }
   | items => throw (.wrongFieldCount 4 items.length)
 
 instance : Codec Node := ⟨Node.toItem, Node.ofItem⟩
@@ -148,7 +160,9 @@ deriving DecidableEq
 
 namespace Packet
 
-/-- The packet type. -/
+/-- The packet type, from the headings of the packet sections of [§Wire Protocol][wire].
+
+[wire]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/discovery/discv4/discv4.md#wire-protocol -/
 def type : Packet → UInt8
   -- `packet-type` is a single byte, the number in the heading of each packet section.
   | ping .. => 0x01
@@ -308,7 +322,7 @@ def readBody (hash : Vector UInt8 32) (sig : Vector UInt8 65) (type : UInt8)
   let (item, _) ← (decodeItem ⟨data.toArray⟩ 0 data.length (by simp [ByteArray.size])).mapError .rlp
   -- That value is an RLP list, whose items take the form of the packet type.
   let p ← Packet.ofItems type (← item.toItems.mapError .rlp)
-  return ⟨p, sender, hash⟩
+  return { packet := p, sender, hash }
 
 /--
 The packet in the bytes `packet`, with its sender and its hash.

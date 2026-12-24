@@ -113,7 +113,7 @@ private theorem step {L : List PendingConsolidation} {e : Epoch} {x y : ForkedBe
     obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
     have first : Inherited L e run.cached := by rw [cachedEq]; exact holds
     have kept : Inherited L e run.epoched := by
-      obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+      obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
       · exact PinConsolidationQueue.epoch epochedOk first
       · rw [same]; exact first
     exact kept

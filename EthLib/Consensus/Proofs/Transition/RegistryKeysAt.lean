@@ -163,7 +163,7 @@ private theorem validatorKeysKept_initiateValidatorExit {state after : BeaconSta
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨-, queued, _, _, queue, -, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact .refl _
-  · have same := (exitQueue_validators queue).1
+  · have same := (exitEpochAndUpdateChurnAtFork_validators queue).1
     exact (ValidatorKeysKept.of_validators same).trans <|
       .setValidator ((getValidator_of_validators_eq same index).trans found) set id
 
@@ -189,12 +189,12 @@ Its XMSS key is `compute_validator_deposit_pubkey` of the deposit.
 Its 48-byte key is the request form of that XMSS key, and its credentials are zero. -/
 private theorem keysAt_getValidatorFromDeposit (pq : .izar ≤ fork) (deposit : PendingDeposit)
     (credentials : Bytes32) (amount : Gwei) :
-    (getValidatorFromDeposit preset fork
+    (validatorOfDeposit preset fork
       (validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials) credentials
       amount (depositRecordKeys fork deposit).1
       (depositRecordKeys fork deposit).2).KeysAt fork := by
   simp only [Validator.KeysAt, pq, ↓reduceIte]
-  refine ⟨?_, by simp only [getValidatorFromDeposit, pq, ↓reduceIte]⟩
+  refine ⟨?_, by simp only [validatorOfDeposit, validatorOfRounded, pq, ↓reduceIte]⟩
   show validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials =
     requestPubkey (depositRecordKeys fork deposit).1
   simp only [validatorDepositRecordPubkey, depositRecordKeys, pq, ↓reduceIte]
@@ -301,7 +301,7 @@ private theorem validatorKeysKept_advanceSlot (pq : .izar ≤ fork)
   have first : ValidatorKeysKept state run.cached := .of_validators (by rw [cached])
   refine first.trans ?_
   change ValidatorKeysKept run.cached run.epoched
-  rcases epochIfLast_cases run.epochedOk with ⟨_, crossed⟩ | ⟨_, same⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨_, crossed⟩ | ⟨_, same⟩
   · exact validatorKeysKept_processEpoch pq crossed
   · rw [same]
     exact .refl _

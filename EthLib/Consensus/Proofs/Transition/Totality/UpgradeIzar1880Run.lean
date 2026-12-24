@@ -161,7 +161,7 @@ private theorem initiateValidatorExit {index : ValidatorIndex}
     UpgradeIndicesInside after := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · exact held
-  · obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  · obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
     exact (held.of_kept (after := { state with
       exitBalanceToConsume := _, earliestExitEpoch := _ })).setValidator set
 
@@ -742,7 +742,7 @@ private theorem addValidatorToRegistry (altair : .altair ≤ fork)
     UpgradeIndicesInside after := by
   simp only [Consensus.addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,
     liftAccessor, mapError_ok_iff, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-  obtain ⟨_, -, _, appended, _, -, _, -, _, -, _, -, rfl⟩ := computed
+  obtain ⟨_, -, _, -, _, appended, _, -, _, -, _, -, _, -, rfl⟩ := computed
   refine held.of_kept (validators := ?_)
   unfold setOrAppendRooted at appended
   repeat' split at appended
@@ -1199,7 +1199,7 @@ theorem advanceSlot (early : fork < .izar) (held : UpgradeIndicesInside state)
     · cases cachedOk
       exact held.of_kept
   suffices UpgradeIndicesInside epoched from this.of_kept
-  unfold epochIfLast at epochedOk
+  unfold processEpochIfLastSlot at epochedOk
   split at epochedOk
   · exact one.processEpoch electra early epochedOk
   · cases epochedOk

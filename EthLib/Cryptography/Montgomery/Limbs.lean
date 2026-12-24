@@ -31,7 +31,7 @@ class Limbs (n : Nat) [Words n] where
   /-- The stored limbs. -/
   T : Type
   /-- The limb at an index, and `0` past the last. -/
-  get : T → Nat → UInt64
+  get : (a : T) → (k : Nat) → UInt64
   /-- The low 32 bits of each word. -/
   pack : Words.W n → T
   /-- Equality of stored limbs. -/
@@ -55,13 +55,6 @@ def val (a : T n) : Nat := num n (get a) 0
 
 /-- Stored limbs fit. -/
 theorem fits (a : T n) (k : Nat) : Fits n (get a) k := fits_of_lt fun _ _ => get_lt a _
-
-/-- Limbs with the same integer are equal. -/
-theorem val_injective : Function.Injective (val : T n → Nat) := by
-  intro a b h
-  apply ext
-  intro k hk
-  simpa using eq_of_num_eq (fits a 0) (fits b 0) h k hk
 
 /-- The limbs of fitting words write their integer. -/
 theorem val_pack {t : Words.W n} (h : Fits n (Words.word t) 0) :

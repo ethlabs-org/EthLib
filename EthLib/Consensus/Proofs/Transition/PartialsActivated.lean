@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.EffectiveFall
+public import EthLib.Consensus.Proofs.Transition.PartialWithdrawalQueueBound
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.ValidatorStep
 -- Reuse the queue frames of the block operations.
@@ -70,9 +71,9 @@ theorem PartialsActivated.of_subset {f h : Fork} {s : BeaconState preset f}
 
 It is active now, and its exit is the far future, so its activation is not. -/
 theorem canRequest_activated {fork : Fork} {s : BeaconState preset fork} {v : Validator}
-    (allowed : canRequest config s v = .ok true) :
+    (allowed : canRequestWithdrawal config s v = .ok true) :
     v.activationEpoch ≠ FAR_FUTURE_EPOCH ∧ v.activationEpoch ≤ getCurrentEpoch s := by
-  unfold canRequest at allowed
+  unfold canRequestWithdrawal at allowed
   simp only [bind, Except.bind, pure, Except.pure] at allowed
   split at allowed
   · cases allowed
@@ -157,7 +158,7 @@ private theorem requestPartialWithdrawal_queue {fork : Fork} {s t : BeaconState 
 
 /-- **A withdrawal request keeps the invariant.**
 
-An entry it appends names the validator the request names, which `canRequest` finds active. -/
+An entry it appends names the validator the request names, which `canRequestWithdrawal` finds active. -/
 private theorem keeps_processWithdrawalRequest {fork : Fork} {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) : Keeps s t := by
@@ -401,25 +402,6 @@ private theorem upgradeToIzarMerged_partials {pre : BeaconState preset .hegota}
   subst ok
   rfl
 
-/-- The upgrade to Izar only removes entries from the queue of partial withdrawals. -/
-private theorem upgradeToIzar1880_partials {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post)
-    {entry : PendingPartialWithdrawal}
-    (member : entry ∈ (post.pendingPartialWithdrawals (by decide)).data.toList) :
-    entry ∈ (pre.pendingPartialWithdrawals (by decide)).data.toList := by
-  simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, _, -, _, -, _, -, partials, filtered, _, -, updated, updatedOk,
-    sets, setsOk, _, -, _, -, rfl⟩ := ok
-  have queue : (sets.pendingPartialWithdrawals (by decide)).data = partials := by
-    rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk]
-  change entry ∈ (sets.pendingPartialWithdrawals (by decide)).data.toList at member
-  rw [queue] at member
-  rw [← Array.toArray_toList (xs := (pre.pendingPartialWithdrawals (by decide)).data),
-    List.filterM_toArray] at filtered
-  obtain ⟨_, kept, rfl⟩ := map_ok_iff.mp filtered
-  exact mem_of_filterM_ok kept member
-
 /-- **Each upgrade carries the queue, or starts an empty one at Electra.**
 
 So no upgrade appends to the queue. -/
@@ -464,7 +446,8 @@ private theorem carried_upgradeNext {pre : ForkedBeaconState preset}
     simpa [carried] using member
   · obtain ⟨_, upgraded, rfl⟩ := ok
     intro et entry member
-    exact ⟨(by decide : Fork.pectra ≤ .hegota), upgradeToIzar1880_partials upgraded member⟩
+    exact ⟨(by decide : Fork.pectra ≤ .hegota),
+      (upgradeToIzar1880_pendingPartialWithdrawals upgraded).subset member⟩
 
 /-- **A slot keeps the invariant, across any upgrade due at it.** -/
 private theorem advanceSlotAcross_partialsActivated {x y : ForkedBeaconState preset}

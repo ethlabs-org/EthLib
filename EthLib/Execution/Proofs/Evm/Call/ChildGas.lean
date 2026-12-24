@@ -6,7 +6,7 @@ public import EthLib.Execution.Proofs.Evm.Gas.CallGas
 /-!
 # Proofs: the gas of a message is at most all but one 64th of its frame's gas, less 100
 
-From Berlin, a call or a creation pays at least 100 gas before it sends its message.
+From Tangerine Whistle, a call or a creation pays at least 100 gas before it sends its message.
 
 It then passes on at most all but one 64th of what is left, by [EIP-150][eip150].
 
@@ -41,27 +41,21 @@ theorem callStep_child_depth {kind : CallKind} {evm caller : Evm fork Meter}
     dsimp only at h
     rcases keepReads_eq_ok h with h | ⟨_, hc⟩
     · obtain ⟨⟨subCall, e5⟩, -, h⟩ := Base.bind_ok_iff.mp h
-      unfold Evm.finishCall finishCallUsing at h
-      split at h
-      · cases h
-      dsimp only at h
-      split at h
-      · obtain ⟨_, -, hc⟩ := Base.map_ok_iff.mp h; cases hc
-      · unfold Evm.genericCall at h
-        split at h
-        · obtain ⟨_, -, hc⟩ := Base.map_ok_iff.mp h; cases hc
-        · cases h; rfl
+      rcases finishCall_eq_ok h with ⟨-, ⟨_, hc, -⟩ | ⟨-, -, hc⟩⟩
+      · cases hc
+      · cases hc
+        rfl
     · cases hc
   · cases hc
 
 omit [LawfulGasMeter Meter] in
 /-- A creation that sends a message sends it one level below its caller. -/
-theorem createStep_child_depth {create2 : Bool} {evm caller : Evm fork Meter}
+theorem createStep_child_depth {kind : CreateKind} {evm caller : Evm fork Meter}
     {message : Message fork} {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (h : createStep create2 evm = .ok (.child caller message resume)) :
+    (h : createStep kind evm = .ok (.child caller message resume)) :
     message.depth = caller.message.depth + 1 := by
-  obtain ⟨_, _, _, _, _, _, -, -, -, -, -, h⟩ := createStep_eq_ok h
-  unfold Evm.launchCreate launchCreateUsing at h
+  obtain ⟨_, h⟩ := createStepUsing_run h
+  unfold launchCreateUsing at h
   dsimp only at h
   split at h
   · obtain ⟨_, -, hc⟩ := Base.map_ok_iff.mp h; cases hc
@@ -81,34 +75,13 @@ private theorem step_eq_child_cases {evm caller : Evm fork Meter} {message : Mes
     {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
     (h : step fork evm = .ok (.child caller message resume)) :
     (∃ kind, callStep kind evm = .ok (.child caller message resume)) ∨
-      ∃ create2, createStep create2 evm = .ok (.child caller message resume) := by
-  unfold Evm.step Evm.stepWith at h
-  dsimp (config := { zeta := false }) only [id] at h
-  split at h
-  · dsimp only at h
-    split at h
-    · cases h
-    · split at h
-      · obtain ⟨_, -, hc⟩ := Base.map_ok_iff.mp h; cases hc
-      · split at h
-        · rename_i hrun
-          unfold Evm.messageInstruction at hrun
-          rcases orElse_eq_some hrun with hc | hc
-          · cases ‹Op› <;> simp only [callInstruction, callInstructionFor,
-            Option.some.injEq, reduceCtorEq] at hc
-            all_goals (try split at hc) <;>
-              (try simp only [Option.some.injEq, reduceCtorEq] at hc) <;> (try subst hc)
-            all_goals first
-              | cases hc
-              | exact .inl ⟨_, h⟩
-          · cases ‹Op› <;> simp only [createInstruction, Option.some.injEq, reduceCtorEq] at hc
-            all_goals (try split at hc) <;>
-              (try simp only [Option.some.injEq, reduceCtorEq] at hc) <;> (try subst hc)
-            all_goals first
-              | cases hc
-              | exact .inr ⟨_, h⟩
-        · cases h
-  · obtain ⟨_, -, hc⟩ := Base.map_ok_iff.mp h; cases hc
+      ∃ kind, createStep kind evm = .ok (.child caller message resume) := by
+  rcases step_eq_ok_iff.mp h with ⟨-, hc⟩ | ⟨_, _, _, ⟨_, _, -, -, hc⟩ | ⟨_, -, hrun, h⟩⟩
+  · cases hc
+  · cases hc
+  · rcases messageInstruction_eq_some hrun with ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · exact .inl ⟨_, h⟩
+    · exact .inr ⟨_, h⟩
 
 /-- A message of all but one 64th of what is left after a price of at least 100 fits the bound.
 
@@ -129,24 +102,25 @@ theorem le_gasLeft_of_chargeGas
   obtain ⟨_, hc, -⟩ := Base.bind_ok_iff.mp h
   exact charge hc
 
-/-- From Tangerine Whistle, a call passes on all but one 64th of what is left after its price.
-
-The stipend of a call with value comes on top. -/
-private theorem payCall_subCall_le (hfork : fork ≥ .tangerineWhistle)
+/-- From Tangerine Whistle, a call passes on at most all but one 64th of what its price leaves. -/
+private theorem payCall_subCall_le
+    -- The fork is Tangerine Whistle or later.
+    (hfork : fork ≥ .tangerineWhistle)
+    -- A charge of execution gas that succeeds is at most the execution gas left of the meter.
     (charge : ∀ {meter after : Meter} {amount : Nat}, GasMeter.charge meter amount = .ok after →
       amount ≤ GasMeter.gasLeft meter)
+    -- The kind of call, its operands, its prices, the new account gas and the gas it passes on.
     {kind : CallKind} {call : CallOperands} {memoryCost extraGas newAccount subCall : Nat}
+    -- The frame before and after the payment.
     {evm after : Evm fork Meter}
+    -- Paying the call passes on `subCall` and leaves the frame `after`.
     (h : payCall kind call memoryCost extraGas newAccount evm = .ok (subCall, after)) :
+    -- Some amount `x` plus the extra price is at most the execution gas the frame holds.
     ∃ x, x + extraGas ≤ GasMeter.gasHeld evm.gas ∧
+      -- The gas passed on is at most all but one 64th of `x`, plus the stipend when value moves.
       subCall ≤ maxMessageCallGas x + if call.value = 0 then 0 else CALL_STIPEND := by
-  rw [payCall_eq] at h
-  split at h
-  · obtain ⟨e1, h1, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨e2, h2, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨e3, -, h⟩ := Base.bind_ok_iff.mp h
-    cases h
-    have paid := (chargeGas_pays h1).trans (chargeStateGas_pays h2)
+  rcases payCall_steps h with ⟨-, e1, e2, h1, h2, -, rfl⟩ | ⟨-, h1, rfl⟩
+  · have paid := (chargeGas_pays h1).trans (chargeStateGas_pays h2)
     have := paid.gasHeld
     have := LawfulGasMeter.gasLeft_le_gasHeld e2.gas
     refine ⟨GasMeter.gasLeft e2.gas, by omega, ?_⟩
@@ -155,16 +129,11 @@ private theorem payCall_subCall_le (hfork : fork ≥ .tangerineWhistle)
     have := Nat.min_le_right call.gas.toNat (maxMessageCallGas (GasMeter.gasLeft e2.gas - 0 - 0))
     simp only [Nat.sub_zero] at this ⊢
     omega
-  · obtain ⟨e1, h1, h⟩ := Base.bind_ok_iff.mp h
-    cases h
-    have le := le_gasLeft_of_chargeGas charge h1
+  · have le := le_gasLeft_of_chargeGas charge h1
     have := LawfulGasMeter.gasLeft_le_gasHeld evm.gas
     have enough : extraGas + memoryCost ≤ GasMeter.gasLeft evm.gas := by
       have : extraGas ≤ (messageCallGas fork call.value call.gas.toNat (GasMeter.gasLeft evm.gas)
-          memoryCost extraGas).cost := by
-        unfold messageCallGas messageCallGasUsing
-        dsimp only
-        omega
+          memoryCost extraGas).cost := extraGas_le_cost
       omega
     refine ⟨GasMeter.gasLeft evm.gas - memoryCost - extraGas, by omega, ?_⟩
     rw [messageCallGas_of_le hfork enough]
@@ -180,30 +149,28 @@ private theorem finishCall_child_gas {kind : CallKind} {call : CallOperands} {ca
     {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
     (h : finishCall kind call callee subCall newAccount expandBy evm =
       .ok (.child caller message resume)) : message.gas = subCall := by
-  unfold Evm.finishCall finishCallUsing at h
-  split at h
-  · cases h
-  dsimp only at h
-  split at h
-  · obtain ⟨_, -, hc⟩ := Base.map_ok_iff.mp h; cases hc
-  · unfold Evm.genericCall at h
-    split at h
-    · obtain ⟨_, -, hc⟩ := Base.map_ok_iff.mp h; cases hc
-    · cases h; rfl
+  rcases finishCall_eq_ok h with ⟨-, ⟨_, hc, -⟩ | ⟨-, -, hc⟩⟩
+  · cases hc
+  · cases hc
+    rfl
 
-/-- From Berlin, the extra price of a call is at least 100, and at least 9100 with value. -/
-private theorem callExtraGas_ge (hfork : .berlin ≤ fork) {kind : CallKind}
-    {state : State.TransactionState} {call : CallOperands} {cold : Bool} {callee : Callee} :
-    100 ≤ callExtraGas fork kind state call cold callee ∧
-      (call.value ≠ 0 → 9100 ≤ callExtraGas fork kind state call cold callee) := by
-  have base : 100 ≤ callBaseCost fork cold := by
+/-- From Tangerine Whistle, the extra price of a call is at least 100.
+
+With value, it is at least 9100. -/
+private theorem callExtraGas_ge (hfork : .tangerineWhistle ≤ fork) {kind : CallKind}
+    {state : State.TransactionState} {call : CallOperands} {access : AccessKind} {callee : Callee} :
+    100 ≤ callExtraGas fork kind state call access callee ∧
+      (call.value ≠ 0 → 9100 ≤ callExtraGas fork kind state call access callee) := by
+  have base : 100 ≤ callBaseCost fork access := by
     unfold callBaseCost accountAccessCost
-    simp only [ge_iff_le, hfork, ite_true]
-    split
-    · dsimp only [gasSchedule]
-      repeat' split
-      all_goals decide
-    · decide
+    by_cases berlin : .berlin ≤ fork
+    · simp only [ge_iff_le, berlin, ite_true]
+      split
+      · split <;> decide
+      · decide
+    · -- Before Berlin, the fork is Tangerine Whistle or later, so the base price is 700.
+      simp only [ge_iff_le, berlin, hfork, ite_true, ite_false]
+      decide
   have value : call.value ≠ 0 → 9000 ≤ callValueCost fork call.value := by
     intro hv
     unfold callValueCost
@@ -212,23 +179,29 @@ private theorem callExtraGas_ge (hfork : .berlin ≤ fork) {kind : CallKind}
   unfold callExtraGas
   exact ⟨by omega, fun hv => by have := value hv; omega⟩
 
-/-- From Berlin, a call that sends a message holds at least 100 gas.
-
-Its message gets at most all but one 64th of that gas, less 100. -/
-private theorem callStep_child_gas (hfork : .berlin ≤ fork)
+/-- From Tangerine Whistle, a call that sends a message holds at least 100 gas. -/
+private theorem callStep_child_gas
+    -- The fork is Tangerine Whistle or later.
+    (hfork : .tangerineWhistle ≤ fork)
+    -- A charge of execution gas that succeeds is at most the execution gas left of the meter.
     (charge : ∀ {meter after : Meter} {amount : Nat}, GasMeter.charge meter amount = .ok after →
       amount ≤ GasMeter.gasLeft meter)
+    -- The kind of call, the frame, the caller after the step and the message it sends.
     {kind : CallKind} {evm caller : Evm fork Meter} {message : Message fork}
+    -- The step that resumes the caller once the message ends.
     {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    -- The call step of the frame sends the message `message`.
     (h : callStep kind evm = .ok (.child caller message resume)) :
+    -- The frame holds at least 100 execution gas.
     100 ≤ GasMeter.gasHeld evm.gas ∧
+      -- The message gets at most all but one 64th of what is left after 100 of that gas.
       message.gas ≤ maxMessageCallGas (GasMeter.gasHeld evm.gas - 100) := by
   rw [callStep_eq] at h
   obtain ⟨⟨call, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
   dsimp only at h
   split at h
   · cases h
-  rcases hacc : accessAddress e1 call.address with ⟨cold, e2⟩
+  rcases hacc : accessAddress e1 call.address with ⟨access, e2⟩
   have p2 : Pays 0 e1 e2 := by
     have := accessAddress_pays e1 call.address
     rwa [hacc] at this
@@ -244,11 +217,9 @@ private theorem callStep_child_gas (hfork : .berlin ≤ fork)
         (recordAccountRead_pays _ call.address)).trans (accessDelegation_pays h3)
       have := paid.gasHeld
       rw [finishCall_child_gas h]
-      obtain ⟨x, hx, hs⟩ :=
-        payCall_subCall_le (Nat.le_trans (by decide : Fork.tangerineWhistle ≤ .berlin) hfork)
-          charge h4
+      obtain ⟨x, hx, hs⟩ := payCall_subCall_le hfork charge h4
       obtain ⟨base, value⟩ := callExtraGas_ge hfork (kind := kind) (state := e3.state)
-        (call := call) (cold := cold) (callee := callee)
+        (call := call) (access := access) (callee := callee)
       have bound := maxMessageCallGas_add_le (x := x) (held := GasMeter.gasHeld evm.gas)
         (stipend := if call.value = 0 then 0 else CALL_STIPEND) (by omega) base (by
           by_cases hv : call.value = 0
@@ -258,38 +229,20 @@ private theorem callStep_child_gas (hfork : .berlin ≤ fork)
     · cases hc
   · cases hc
 
-/-- From Berlin, a creation that sends a message holds at least 100 gas.
+/-- From Tangerine Whistle, a creation that sends a message holds at least 100 gas.
 
 Its message gets at most all but one 64th of that gas, less 100. -/
-private theorem createStep_child_gas (hfork : .berlin ≤ fork) {create2 : Bool}
+private theorem createStep_child_gas (hfork : .tangerineWhistle ≤ fork) {kind : CreateKind}
     {evm caller : Evm fork Meter} {message : Message fork}
     {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (h : createStep create2 evm = .ok (.child caller message resume)) :
+    (h : createStep kind evm = .ok (.child caller message resume)) :
     100 ≤ GasMeter.gasHeld evm.gas ∧
       message.gas ≤ maxMessageCallGas (GasMeter.gasHeld evm.gas - 100) := by
-  unfold createStep createStepUsing at h
-  by_cases hs : fork ≥ .glamsterdam ∧ evm.message.isStatic = true
-  · simp only [hs, and_self, ↓reduceIte] at h
-    cases h
-  simp only [hs, ↓reduceIte] at h
-  obtain ⟨⟨_, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨⟨_, e2⟩, h2, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨⟨_, e3⟩, h3, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨⟨_, e4⟩, h4, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨e5, h5, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨_, _, _, _, _, _, _, _, e5, _, h1, h2, h3, h4, h5, h⟩ := createStepUsing_steps h
   have paid := (((((popWord_pays h1).trans (popWord_pays h2)).trans (popWord_pays h3)).trans
-    (popSalt_pays h4)).trans (chargeGasAndMemory_pays h5)).mono (m := createBaseCost fork)
+    (popScheme_pays h4)).trans (chargeGasAndMemory_pays h5)).mono (m := createBaseCost fork)
     (by omega)
-  have base : 100 ≤ createBaseCost fork := by
-    unfold createBaseCost
-    dsimp only [gasSchedule]
-    repeat' split
-    all_goals decide
-  unfold genericCreateUsing at h
-  split at h
-  · cases h
-  split at h
-  · cases h
+  replace h := (genericCreateUsing_eq_ok h).2.2
   unfold launchCreateUsing at h
   dsimp only at h
   have start : Pays (createBaseCost fork) evm
@@ -310,28 +263,33 @@ private theorem createStep_child_gas (hfork : .berlin ≤ fork) {create2 : Bool}
     split at h
     · cases h
       have bound := maxMessageCallGas_add_le (x := GasMeter.gasLeft e6.gas)
-        (held := GasMeter.gasHeld evm.gas) (stipend := 0) (by omega) base (.inl rfl)
+        (held := GasMeter.gasHeld evm.gas) (stipend := 0) (by omega)
+        (Nat.le_trans (by decide) (createBaseCost_ge fork)) (.inl rfl)
       refine ⟨bound.1, ?_⟩
       show createMessageGas fork (GasMeter.gasLeft e6.gas) ≤ _
-      have tw : fork ≥ .tangerineWhistle :=
-        Nat.le_trans (by decide : Fork.tangerineWhistle ≤ .berlin) hfork
-      simp only [createMessageGas, tw, ite_true]
+      simp only [createMessageGas, ge_iff_le, hfork, ite_true]
       omega
     · obtain ⟨_, -, hc⟩ := Base.bind_ok_iff.mp h; cases hc
   · cases hc
 
-/-- From Berlin, a step that sends a message holds at least 100 gas.
+/-- From Tangerine Whistle, a step that sends a message holds at least 100 gas.
 
-Its message gets at most all but one 64th of the gas the step holds, less 100.
-
-The meter must charge execution gas only within the execution gas left, as each meter does. -/
-theorem gas_le_of_step_eq_child (hfork : .berlin ≤ fork)
+Its message gets at most all but one 64th of that gas, less 100. -/
+theorem gas_le_of_step_eq_child
+    -- The fork is Tangerine Whistle or later.
+    (hfork : .tangerineWhistle ≤ fork)
+    -- The meter charges execution gas only within the execution gas left, as each meter does.
     (charge : ∀ {meter after : Meter} {amount : Nat}, GasMeter.charge meter amount = .ok after →
       amount ≤ GasMeter.gasLeft meter)
-    {evm caller : Evm fork Meter}
-    {message : Message fork} {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    -- The frame, the caller after the step and the message it sends.
+    {evm caller : Evm fork Meter} {message : Message fork}
+    -- The step that resumes the caller once the message ends.
+    {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    -- The step of the frame sends the message `message`.
     (h : step fork evm = .ok (.child caller message resume)) :
+    -- The frame holds at least 100 execution gas.
     100 ≤ GasMeter.gasHeld evm.gas ∧
+      -- The message gets at most all but one 64th of what is left after 100 of the gas it holds.
       message.gas ≤ maxMessageCallGas (GasMeter.gasHeld evm.gas - 100) := by
   rcases step_eq_child_cases h with ⟨_, h⟩ | ⟨_, h⟩
   · exact callStep_child_gas hfork charge h

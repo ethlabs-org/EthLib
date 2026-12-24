@@ -17,8 +17,8 @@ The [builder specification] gives the rules, and [`validators.yaml`] the 200 and
 
 The rules hold at any fork, and the exports take them from Bellatrix to Fulu only.
 
-[builder specification]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/specs/bellatrix/builder.md#process_registration
-[`validators.yaml`]: https://github.com/ethereum/builder-specs/blob/4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e/apis/builder/validators.yaml
+[builder specification]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/bellatrix/builder.md#process_registration
+[`validators.yaml`]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/apis/builder/validators.yaml
 [Relay API]: https://github.com/flashbots/relay-specs/blob/a4e0a50d9d46bfe881fd74cc7e0db366371f4eed/types/responses.yaml
 -/
 
@@ -30,7 +30,11 @@ open Base Cryptography.Bls Serialization.Ssz
 
 variable {preset : Preset} {fork : Fork}
 
-/-- How far ahead of the builder's clock a registration may be, in seconds. -/
+/-- How far ahead of the builder's clock a registration may be, in seconds.
+
+The [Bellatrix builder specification][time] sets it, §Constants, Time parameters.
+
+[time]: https://github.com/ethereum/builder-specs/blob/fdd16ac22577b012460588fef7c9e3e5f816c320/specs/bellatrix/builder.md#time-parameters -/
 def MAX_REGISTRATION_LOOKAHEAD : UInt64 := 10
 
 /-- Whether a validator is pending in an epoch: its activation comes later.
@@ -69,7 +73,7 @@ inductive RegistrationError where
   /-- The signature does not verify against the validator key that the error gives. -/
   | badSignature (pubkey : BLSPubkey)
   /-- The signing root cannot be computed. -/
-  | root (fault : Err)
+  | rootFailed (fault : Err)
   deriving DecidableEq, Repr
 
 /-- The signed registrations that a builder keeps, one for each key.
@@ -97,6 +101,18 @@ def validatorOfPubkey? (state : BeaconState preset fork) (pubkey : BLSPubkey) : 
   -- The source takes the first index of the key among the keys of the validators.
   state.validators.data.toList.find? (·.pubkey = pubkey)
 
+/-- The validator of a key, when the state has it and it is active or pending.
+
+These are the first two rules of a builder, the ones that read the state. -/
+def checkRegistrationState (state : BeaconState preset fork) (pubkey : BLSPubkey) :
+    Except RegistrationError Validator := do
+  -- The key corresponds to a registered validator: a validator of the state has it.
+  let some validator := validatorOfPubkey? state pubkey | throw (.unknownValidator pubkey)
+  -- The validator is eligible: active or pending in the current epoch.
+  unless isEligibleForRegistration state validator do
+    throw (.notEligible pubkey (getCurrentEpoch state))
+  return validator
+
 /-- Whether a builder keeps a signed registration, checked at a time of its clock in seconds.
 
 The rules run in the order of the source, so the first that fails names the error. -/
@@ -104,12 +120,8 @@ def processRegistration (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (registry : Registry)
     (signed : SignedValidatorRegistrationV1) (now : UInt64) : Except RegistrationError Unit := do
   let registration := signed.message
-  -- The key corresponds to a registered validator: a validator of the state has it.
-  let some validator := validatorOfPubkey? state registration.pubkey
-    | throw (.unknownValidator registration.pubkey)
-  -- The validator is eligible: active or pending in the current epoch.
-  unless isEligibleForRegistration state validator do
-    throw (.notEligible registration.pubkey (getCurrentEpoch state))
+  -- The rules that read the state: a known key, of a validator active or pending.
+  let _ ← checkRegistrationState state registration.pubkey
   -- Not a step of its own: the source adds the lookahead to the clock in 64 bits.
   --
   -- That sum fails at 2^64 or more.
@@ -124,7 +136,7 @@ def processRegistration (config : Config) (checks : SignatureChecks)
       throw (.olderThanPrevious registration.timestamp previous.message.timestamp)
   -- The signature of the registration verifies.
   match verifyRegistrationSignature config checks signed with
-  | .error fault => throw (.root fault)
+  | .error fault => throw (.rootFailed fault)
   | .ok false => throw (.badSignature registration.pubkey)
   | .ok true => pure ()
 

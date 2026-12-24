@@ -210,7 +210,7 @@ theorem legacyRefund_neverActive {s : BeaconState preset .pq}
   obtain ⟨pushed, -⟩ := exitAtOnce_spec addedOk position read written
   have epochAdded : getCurrentEpoch added = getCurrentEpoch u := by
     simp only [getCurrentEpoch, addValidatorToRegistry_slot addedOk]
-  set refund : Validator := { getValidatorFromDeposit preset .pq
+  set refund : Validator := { validatorOfDeposit preset .pq
       (validatorDepositRecordPubkey .pq d.pubkey d.withdrawalCredentials) d.withdrawalCredentials
       d.amount (depositRecordKeys .pq d).1 (depositRecordKeys .pq d).2 with
     exitEpoch := getCurrentEpoch added, withdrawableEpoch := withdrawable } with refundEq

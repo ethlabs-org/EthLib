@@ -11,18 +11,18 @@ The method `engine_getBlobs`, versions 1 to 4, which reads blobs from the blob p
 
 A step comment names the version of the method, as in version 3, step 4.
 
-Sources, at commit `1ca0818` of execution-apis: versions [1][v1], [2][v2], [3][v3] and [4][v4].
+Sources, at commit `074c220` of execution-apis: versions [1][v1], [2][v2], [3][v3] and [4][v4].
 
 Version 1 has an [update by Osaka][v1-osaka], and the pool [samples cells][sampling] from Amsterdam.
 
 Version 4 takes its bitarray from [EIP-8070][eip8070], section Engine API extensions.
 
-[v1]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/cancun.md#engine_getblobsv1
-[v1-osaka]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/osaka.md#cancun-api
-[v2]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/osaka.md#engine_getblobsv2
-[v3]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/osaka.md#engine_getblobsv3
-[v4]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/amsterdam.md#engine_getblobsv4
-[sampling]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/amsterdam.md#engine_forkchoiceupdatedv4
+[v1]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#engine_getblobsv1
+[v1-osaka]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/osaka.md#cancun-api
+[v2]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/osaka.md#engine_getblobsv2
+[v3]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/osaka.md#engine_getblobsv3
+[v4]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#engine_getblobsv4
+[sampling]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#engine_forkchoiceupdatedv4
 [eip8070]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8070.md#engine-api-extensions
 -/
 
@@ -38,10 +38,28 @@ open EthLib.Engine.Json
 open EthLib.Serialization.JsonRpc
 open EthLib.Execution.Rpc (withdrawal versionedHash versionedHashJson)
 
-/-- The fewest versioned hashes that every pool must take in one request. -/
+/-- The fewest versioned hashes that every pool must take in one request.
+
+Each version of the method states it in its specification: "at least 128 blob versioned hashes".
+
+It is step 3 of [version 1][v1] and step 3 of [version 2][v2].
+
+It is step 4 of [version 3][v3] and step 5 of [version 4][v4].
+
+[v1]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#engine_getblobsv1
+[v2]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/osaka.md#engine_getblobsv2
+[v3]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/osaka.md#engine_getblobsv3
+[v4]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#engine_getblobsv4 -/
 def MIN_BLOBS_REQUEST_LIMIT : Nat := 128
 
-/-- The bytes of a bitarray with one bit per cell of an extended blob. -/
+/-- The bytes of a bitarray with one bit per cell of an extended blob.
+
+Parameter 2 of [version 4][v4] of the method is a bitarray of 16 bytes, one bit per cell.
+
+So is the custody set of [EIP-8070, §Engine API extensions][eip8070], of `CELLS_PER_EXT_BLOB` bits.
+
+[v4]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#engine_getblobsv4
+[eip8070]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8070.md#engine-api-extensions -/
 def CELL_BITARRAY_BYTES : Nat := CELLS_PER_EXT_BLOB / 8
 
 /-- A bitarray with one bit per cell of an extended blob. -/
@@ -102,7 +120,7 @@ def toV1 (p : PooledBlob) : Option BlobAndProofV1 := do
   -- Version 1, step 2: a missing blob is `null`.
   --
   -- EthLib also counts a blob without its blob proof as missing, since the answer needs both.
-  return ⟨← p.blob, ← p.blobProof⟩
+  return { blob := ← p.blob, proof := ← p.blobProof }
 
 /-- The proof of each cell, if the pool holds every cell. -/
 def cellProofs (p : PooledBlob) : Option (Vector KZGProof CELLS_PER_EXT_BLOB) :=
@@ -117,10 +135,10 @@ def cellProofs (p : PooledBlob) : Option (Vector KZGProof CELLS_PER_EXT_BLOB) :=
 /-- The blob and the proof of each cell, if the pool holds all of them. -/
 def toV2 (p : PooledBlob) : Option BlobAndProofV2 := do
   -- Version 2, step 2: a blob is missing when the pool lacks it or one of its cell proofs.
-  return ⟨← p.blob, ← p.cellProofs⟩
+  return { blob := ← p.blob, proofs := ← p.cellProofs }
 
 /-- Whether the pool holds one of the cells of the blob. -/
-def holdsCell (p : PooledBlob) : Bool :=
+def holdsAnyCell (p : PooledBlob) : Bool :=
   -- With the cell sampling of Amsterdam, a pool may hold only some cells of a blob.
   p.cells.toList.any Option.isSome
 
@@ -133,7 +151,7 @@ def cellsAt (p : PooledBlob) (indices : List (Fin CELLS_PER_EXT_BLOB)) :
   indices.map fun i => p.cells[i]
 
 /-- The cells at the indices, if the pool holds one of the cells of the blob. -/
-def toV4 (p : PooledBlob) (indices : List (Fin CELLS_PER_EXT_BLOB)) :
+def toCellsAndProofsV1 (p : PooledBlob) (indices : List (Fin CELLS_PER_EXT_BLOB)) :
     Option BlobCellsAndProofsV1 :=
   -- Version 4, step 4 keeps `null` cells for an otherwise available blob.
   --
@@ -142,7 +160,7 @@ def toV4 (p : PooledBlob) (indices : List (Fin CELLS_PER_EXT_BLOB)) :
   -- EthLib reads available as holding a cell, and a blob of which the pool holds none is missing.
   --
   -- So a blob held with only its blob proof is missing, as in version 2.
-  if p.holdsCell then some ⟨p.cellsAt indices⟩ else none
+  if p.holdsAnyCell then some ⟨p.cellsAt indices⟩ else none
 
 end PooledBlob
 
@@ -166,18 +184,27 @@ def getBlobsParamCount (version : Nat) : Nat :=
   -- Version 4 adds the bitarray as a second parameter.
   if version ≥ 4 then 2 else 1
 
-/-- The parameters of a version: the versioned hashes, and from version 4 the bitarray. -/
-def getBlobsParams (version : Nat) (params : Json) :
-    Decode (List VersionedHash × Option CellBitarray) := do
+/-- The parameters of a request for blobs: the versioned hashes, and from version 4 the bitarray. -/
+structure GetBlobsParams where
+  /-- The versioned hashes of the blobs. -/
+  versionedHashes : List VersionedHash
+  /-- From version 4, the bitarray of the cell indices; `none` before. -/
+  indicesBitarray : Option CellBitarray
+  deriving DecidableEq, Repr
+
+/-- Reads the parameters of a version from JSON; a wrong number of them is invalid params. -/
+def getBlobsParams (version : Nat) (params : Json) : Decode GetBlobsParams := do
   let params ← paramsArray params
   let count := getBlobsParamCount version
   match params, decide (count = 2) with
   -- Versions 1 to 3, request: one parameter, an `Array of DATA` of 32 bytes each.
-  | [hashes], false => return (← array "hashes" (versionedHash "versioned hash") hashes, none)
+  | [hashes], false =>
+    return { versionedHashes := ← array "hashes" (versionedHash "versioned hash") hashes
+             indicesBitarray := none }
   -- Version 4, request: that array, then the bitarray of cell indices, `DATA` of 16 bytes.
   | [hashes, bits], true =>
-    return (← array "hashes" (versionedHash "versioned hash") hashes,
-      some (← fixed "indices_bitarray" CELL_BITARRAY_BYTES bits))
+    return { versionedHashes := ← array "hashes" (versionedHash "versioned hash") hashes
+             indicesBitarray := some (← fixedBytes "indices_bitarray" CELL_BITARRAY_BYTES bits) }
   -- The source names no error for other parameters, and EthLib gives `-32602`, invalid params.
   | _, _ => invalid s!"params: got {params.length}, expected {count}"
 
@@ -251,7 +278,8 @@ def getBlobsV4 (pool : BlobPool) (hashes : List VersionedHash) (bits : CellBitar
     -- Step 3: `null` only at the position of each missing blob.
     --
     -- Step 7: a pruned blob is missing.
-    return some (hashes.map fun h => (pool.lookup h).bind (·.toV4 (selectedCells bits)))
+    return some (hashes.map fun h => (pool.lookup h).bind
+        (·.toCellsAndProofsV1 (selectedCells bits)))
   -- Step 6: `null` when the pool does not serve.
   else return none
 
@@ -285,7 +313,7 @@ def blobCellsJson (x : BlobCellsAndProofsV1) : Json :=
 
 /-- A KZG proof: 48 bytes, not yet checked as a point. -/
 def proofOfJson (j : Json) : Read KZGProof :=
-  KZGProof.mk <$> fixed "proof" 48 j
+  KZGProof.mk <$> fixedBytes "proof" 48 j
 
 /-- A blob and its proof: exactly the two fields. -/
 def blobAndProofV1OfJson (j : Json) : Read BlobAndProofV1 := do
@@ -296,7 +324,7 @@ def blobAndProofV1OfJson (j : Json) : Read BlobAndProofV1 := do
   unless hasExactly fs ["blob", "proof"] do reject "blobAndProof: not the fields of version 1"
   return {
     -- The blob is `FIELD_ELEMENTS_PER_BLOB * BYTES_PER_FIELD_ELEMENT = 4096 * 32 = 131072` bytes.
-    blob := ← fixed "blob" BYTES_PER_BLOB (← field "blobAndProof" fs "blob")
+    blob := ← fixedBytes "blob" BYTES_PER_BLOB (← field "blobAndProof" fs "blob")
     -- The proof is a `KZGProof` of 48 bytes.
     proof := ← proofOfJson (← field "blobAndProof" fs "proof") }
 
@@ -308,7 +336,7 @@ def blobAndProofV2OfJson (j : Json) : Read BlobAndProofV2 := do
   -- Not in the source: EthLib rejects any other member.
   unless hasExactly fs ["blob", "proofs"] do reject "blobAndProof: not the fields of version 2"
   -- The blob is `4096 * 32 = 131072` bytes.
-  let blob ← fixed "blob" BYTES_PER_BLOB (← field "blobAndProof" fs "blob")
+  let blob ← fixedBytes "blob" BYTES_PER_BLOB (← field "blobAndProof" fs "blob")
   -- Each proof is a `KZGProof` of 48 bytes.
   let proofs ← array "proofs" proofOfJson (← field "blobAndProof" fs "proofs")
   -- `proofs` contains exactly `CELLS_PER_EXT_BLOB` cell proofs.
@@ -336,7 +364,7 @@ def blobCellsOfJson (j : Json) : Read BlobCellsAndProofsV1 := do
   -- The structure gives each cell 64 field elements of 32 bytes, that is 2048 bytes.
   --
   -- That is the size of the cells of the KZG cell proofs of EthLib.
-  let cells ← array "blob_cells" (nullable (fixed "cell" BYTES_PER_CELL))
+  let cells ← array "blob_cells" (nullable (fixedBytes "cell" BYTES_PER_CELL))
     (← field "blobCells" fs "blob_cells")
   -- Each proof is a `KZGProof` of 48 bytes, or `null`.
   let proofs ← array "proofs" (nullable proofOfJson) (← field "blobCells" fs "proofs")

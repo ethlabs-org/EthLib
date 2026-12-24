@@ -9,11 +9,11 @@ public import EthLib.Networking.Devp2p.ForkId
 
 The handshake of the eth capability, Status (0x00), and the notice BlockRangeUpdate (0x11).
 
-The sources are the sections Status (0x00) and BlockRangeUpdate (0x11) of [`caps/eth.md`][eth].
+The sources are the sections Status (0x00) and BlockRangeUpdate (0x11) of [`execution/eth.md`][eth].
 
 The Status of eth/69 comes from [EIP-7642][eip-7642].
 
-[eth]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#status-0x00
+[eth]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#status-0x00
 
 - eth/68: `[version, networkid, td, blockhash, genesis, forkid]`.
 - eth/69 on: `[version, networkid, genesis, forkid, earliest, latest, latestHash]`.
@@ -29,10 +29,18 @@ open EthLib.Base
 open EthLib.Networking.Devp2p
 open EthLib.Serialization.Rlp
 
-/-- The message ID of Status. -/
+/-- The message ID of Status.
+
+It is the ID in the heading [§Status (0x00)][message].
+
+[message]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#status-0x00 -/
 def STATUS_ID : Nat := 0x00
 
-/-- The message ID of BlockRangeUpdate, from eth/69 on. -/
+/-- The message ID of BlockRangeUpdate, from eth/69 on.
+
+It is the ID in the heading [§BlockRangeUpdate (0x11)][message].
+
+[message]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#blockrangeupdate-0x11 -/
 def BLOCK_RANGE_UPDATE_ID : Nat := 0x11
 
 /-- The blocks that a node serves: `[earliest, latest, latestHash]`.
@@ -62,7 +70,8 @@ instance : Codec BlockRange where
   toItem r := .list r.items
   ofItem item := do
     match ← item.fields 3 with
-    | [e, l, h] => return ⟨← e.field 0, ← l.field 1, ← h.field 2⟩
+    | [e, l, h] =>
+      return { earliest := ← e.field 0, latest := ← l.field 1, latestHash := ← h.field 2 }
     | items => throw (.wrongFieldCount 3 items.length)
 
 /-- A range is valid when its earliest block is not after its latest block.
@@ -120,7 +129,7 @@ def ofItem (version : EthVersion) (item : Item) : Except RlpError Status :=
     match ← item.fields 7 with
     | [v, n, g, id, e, l, h] =>
       return eth69 (← v.field 0) (← n.field 1) (← g.field 2) (← id.field 3)
-        ⟨← e.field 4, ← l.field 5, ← h.field 6⟩
+        { earliest := ← e.field 4, latest := ← l.field 5, latestHash := ← h.field 6 }
     | items => throw (.wrongFieldCount 7 items.length)
 
 end Status
@@ -148,7 +157,7 @@ def StatusError.code : StatusError → UInt32
 /--
 Whether a node accepts the Status of a peer, on the negotiated version `version`.
 
-The node has the schedule `s`, and its head has a block number and a timestamp.
+The node has the fork schedule `s`, and its head has a block number and a timestamp.
 
 - The announced version must be the negotiated one.
 - The fork identifier must pass the rules of EIP-2124.
@@ -158,7 +167,7 @@ The network ID and the genesis hash are left to the node.
 
 No rule of the specification reads them.
 -/
-def checkStatus (version : EthVersion) (s : Schedule) (number timestamp : Nat)
+def checkStatus (version : EthVersion) (s : ForkSchedule) (number timestamp : Nat)
     (status : Status) : Except StatusError Unit := do
   -- eth.md, Status: the version is the current protocol version, so it must be the negotiated one.
   if status.version ≠ version.number then throw (.version status.version)
@@ -168,7 +177,7 @@ def checkStatus (version : EthVersion) (s : Schedule) (number timestamp : Nat)
   -- https://eips.ethereum.org/EIPS/eip-2364#specification
   --
   -- EIP-2364: the fork identifier passes the rules of EIP-2124, else the peer is incompatible.
-  (s.validate number timestamp status.forkId).mapError .forkId
+  (s.validatePeerForkId number timestamp status.forkId).mapError .forkId
   match status with
   -- eth/68 announces no range.
   | .eth68 .. => pure ()

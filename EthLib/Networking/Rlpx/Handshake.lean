@@ -13,13 +13,13 @@ public import EthLib.Serialization.Rlp.Codec
 
 The handshake of RLPx, from the section "Initial Handshake" of [`rlpx.md`][rlpx].
 
-[rlpx]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/rlpx.md#initial-handshake
+[rlpx]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/transport/rlpx.md#initial-handshake
 
 The initiator sends `auth`, and the recipient answers with `ack`.
 
 Each message is an RLP list encrypted with ECIES, as "Specification" of [EIP-8][eip8] fixes it.
 
-[eip8]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-8.md
+[eip8]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8.md
 
 EthLib reads only this form, and rejects the older fixed-size form of `auth` and `ack`.
 
@@ -68,7 +68,11 @@ def HandshakeError.code : HandshakeError → UInt32
   | .secp256k1 _ => 104
   | .badRecoveryId _ => 105
 
-/-- The version of the handshake messages, `auth-vsn` and `ack-vsn`. -/
+/-- The version of the handshake messages, `auth-vsn` and `ack-vsn`.
+
+Both are 4 in [§Initial Handshake][handshake].
+
+[handshake]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/transport/rlpx.md#initial-handshake -/
 def HANDSHAKE_VERSION : Nat := 4
 
 /-! ## Public keys -/
@@ -133,7 +137,11 @@ instance : Codec AuthMessage where
     match ← leadingFields 4 item with
     -- Implementations must ignore any mismatches in `auth-vsn`, so any version is read.
     | [s, p, n, v] =>
-      return ⟨← Codec.ofItem s, ← Codec.ofItem p, ← Codec.ofItem n, ← Codec.ofItem v⟩
+      return {
+        signature := ← Codec.ofItem s
+        initiatorPubkey := ← Codec.ofItem p
+        initiatorNonce := ← Codec.ofItem n
+        version := ← Codec.ofItem v }
     | items => throw (RlpError.wrongFieldCount 4 items.length)
 
 /-- `ack` as an RLP list of three items. -/
@@ -146,7 +154,11 @@ instance : Codec AckMessage where
   ofItem item := do
     match ← leadingFields 3 item with
     -- Implementations must ignore any mismatches in `ack-vsn`, so any version is read.
-    | [p, n, v] => return ⟨← Codec.ofItem p, ← Codec.ofItem n, ← Codec.ofItem v⟩
+    | [p, n, v] =>
+      return {
+        ephemeralPubkey := ← Codec.ofItem p
+        recipientNonce := ← Codec.ofItem n
+        version := ← Codec.ofItem v }
     | items => throw (RlpError.wrongFieldCount 3 items.length)
 
 /-- The message at the start of a decrypted body. -/
@@ -250,19 +262,27 @@ def makeAuth (keys : Keys) (recipient : Point) (sealing : Sealing) :
   -- `auth-body = [sig, initiator-pubk, initiator-nonce, auth-vsn]`, with `auth-vsn = 4`.
   --
   -- `initiator-pubk` is the static public key `privkey * G`.
-  let auth : AuthMessage := ⟨signatureBytes sig,
-    encodePublicKey (Point.mul keys.staticKey .generator), keys.nonce, HANDSHAKE_VERSION⟩
+  let auth : AuthMessage :=
+    { signature := signatureBytes sig
+      initiatorPubkey := encodePublicKey (Point.mul keys.staticKey .generator)
+      initiatorNonce := keys.nonce
+      version := HANDSHAKE_VERSION }
   let body ← (Codec.encode auth).mapError .rlp
   -- Step 1: the initiator sends `auth = auth-size || enc-auth-body`.
   sealPacket recipient sealing.r sealing.iv body sealing.padding
 
-/--
-What the recipient learns from `auth`: the message and two public keys of the initiator.
+/-- What the recipient learns from `auth`: the message and two public keys of the initiator. -/
+structure ReceivedAuth where
+  /-- The body of `auth`. -/
+  message : AuthMessage
+  /-- `remote-pubk`, the initiator's static public key, which `initiator-pubk` encodes. -/
+  initiatorStaticKey : Point
+  /-- `remote-ephemeral-pubk`, the initiator's ephemeral public key that the signature names. -/
+  initiatorEphemeralKey : Point
+deriving DecidableEq
 
-The first is its static key, and the second is the ephemeral key that the signature names.
--/
-def readAuth (staticKey : Fn) (packet : ByteArray) :
-    Except HandshakeError (AuthMessage × Point × Point) := do
+/-- Decrypts `auth` with the recipient's static key, and reads both keys of the initiator. -/
+def readAuth (staticKey : Fn) (packet : ByteArray) : Except HandshakeError ReceivedAuth := do
   -- Step 2: the recipient decrypts `auth` with its static key, and decodes `auth-body`.
   let auth : AuthMessage ← decodeBody (← openPacket staticKey packet)
   -- `remote-pubk` is `initiator-pubk`.
@@ -277,7 +297,10 @@ def readAuth (staticKey : Fn) (packet : ByteArray) :
   --
   -- So nothing is compared: the recovered key is the ephemeral key.
   let remoteEphemeral ← recoverSigner (xorBytes shared auth.initiatorNonce) auth.signature
-  return (auth, remoteStatic, remoteEphemeral)
+  return {
+    message := auth
+    initiatorStaticKey := remoteStatic
+    initiatorEphemeralKey := remoteEphemeral }
 
 /-- The packet `ack` of the recipient to the initiator with the static key `initiator`. -/
 def makeAck (keys : Keys) (initiator : Point) (sealing : Sealing) :
@@ -286,17 +309,27 @@ def makeAck (keys : Keys) (initiator : Point) (sealing : Sealing) :
   --
   -- `recipient-ephemeral-pubk` is `ephemeral-privkey * G`.
   let ack : AckMessage :=
-    ⟨encodePublicKey (Point.mul keys.ephemeralKey .generator), keys.nonce, HANDSHAKE_VERSION⟩
+    { ephemeralPubkey := encodePublicKey (Point.mul keys.ephemeralKey .generator)
+      recipientNonce := keys.nonce
+      version := HANDSHAKE_VERSION }
   let body ← (Codec.encode ack).mapError .rlp
   -- `ack = ack-size || ecies.encrypt(initiator-pubk, ack-body || ack-padding, ack-size)`.
   sealPacket initiator sealing.r sealing.iv body sealing.padding
 
 /-- What the initiator learns from `ack`: the message and the recipient's ephemeral key. -/
-def readAck (staticKey : Fn) (packet : ByteArray) : Except HandshakeError (AckMessage × Point) := do
+structure ReceivedAck where
+  /-- The body of `ack`. -/
+  message : AckMessage
+  /-- `remote-ephemeral-pubk`, the key that `recipient-ephemeral-pubk` encodes. -/
+  recipientEphemeralKey : Point
+deriving DecidableEq
+
+/-- Decrypts `ack` with the initiator's static key, and decodes the recipient's ephemeral key. -/
+def readAck (staticKey : Fn) (packet : ByteArray) : Except HandshakeError ReceivedAck := do
   -- Step 5: the initiator decrypts `ack` with its static key, and decodes `ack-body`.
   let ack : AckMessage ← decodeBody (← openPacket staticKey packet)
   -- `remote-ephemeral-pubk` is `recipient-ephemeral-pubk`.
-  return (ack, ← decodePublicKey ack.ephemeralPubkey)
+  return { message := ack, recipientEphemeralKey := ← decodePublicKey ack.ephemeralPubkey }
 
 /-! ## Secrets -/
 
@@ -319,9 +352,7 @@ Each side receives what the other sends, so each ingress state is the other egre
 def deriveSecrets (initiator : Bool) (ephemeralKey initiatorNonce recipientNonce : Vector UInt8 32)
     (auth ack : ByteArray) : Secrets :=
   let keccak (a b : Vector UInt8 32) := Hash.Keccak.keccak256 ⟨a.toArray ++ b.toArray⟩
-  -- `shared-secret = keccak256(ephemeral-key || keccak256(nonce || initiator-nonce))`.
-  --
-  -- `rlpx.md` leaves `nonce` undefined, and EthLib reads it as `recipient-nonce`.
+  -- `shared-secret = keccak256(ephemeral-key || keccak256(recipient-nonce || initiator-nonce))`.
   let sharedSecret := keccak ephemeralKey (keccak recipientNonce initiatorNonce)
   -- `aes-secret = keccak256(ephemeral-key || shared-secret)`.
   let aesSecret := keccak ephemeralKey sharedSecret
@@ -335,35 +366,45 @@ def deriveSecrets (initiator : Bool) (ephemeralKey initiatorNonce recipientNonce
   -- `keccak256.init((mac-secret ^ initiator-nonce) || ack)`, over the whole packet `ack`.
   let ackMac := start initiatorNonce ack
   -- Initiator: `egress-mac` is the state of `auth`, and `ingress-mac` the state of `ack`.
-  if initiator then ⟨aesSecret, macSecret, authMac, ackMac⟩
+  if initiator then { aesSecret, macSecret, egressMac := authMac, ingressMac := ackMac }
   -- Recipient: `egress-mac` is the state of `ack`, and `ingress-mac` the state of `auth`.
-  else ⟨aesSecret, macSecret, ackMac, authMac⟩
+  else { aesSecret, macSecret, egressMac := ackMac, ingressMac := authMac }
 
-/-- The recipient's answer to `auth`: the packet `ack`, the initiator's key and the secrets.
+/-- The recipient's answer to `auth`: the packet `ack`, the initiator's key and the secrets. -/
+structure AuthAnswer where
+  /-- The packet `ack` that the recipient sends. -/
+  ack : ByteArray
+  /-- The initiator's static public key, which `initiator-pubk` in `auth` encodes. -/
+  initiatorStaticKey : Point
+  /-- The recipient's secrets of the session. -/
+  secrets : Secrets
 
-The key is the static public key that `auth` names, `initiator-pubk`.
+/-- Answers `auth` with `ack`, and derives the recipient's secrets.
 
-The peer proves that it holds that key when its first frame passes the MAC of the session. -/
+The peer proves that it holds the static key of `auth` when its first frame passes the MAC. -/
 def respond (keys : Keys) (sealing : Sealing) (auth : ByteArray) :
-    Except HandshakeError (ByteArray × Point × Secrets) := do
+    Except HandshakeError AuthAnswer := do
   -- Step 2: the recipient decrypts and verifies `auth`.
-  let (msg, remoteStatic, remoteEphemeral) ← readAuth keys.staticKey auth
+  let received ← readAuth keys.staticKey auth
   -- Step 3: the recipient generates `ack`, encrypted to `initiator-pubk`.
-  let ack ← makeAck keys remoteStatic sealing
+  let ack ← makeAck keys received.initiatorStaticKey sealing
   -- `ephemeral-key = ecdh.agree(ephemeral-privkey, remote-ephemeral-pubk)`.
-  let shared ← (ecdh keys.ephemeralKey remoteEphemeral).mapError .secp256k1
+  let shared ← (ecdh keys.ephemeralKey received.initiatorEphemeralKey).mapError .secp256k1
   -- Step 4: the recipient derives the secrets; its first frame is left to the caller.
-  return (ack, remoteStatic, deriveSecrets false shared msg.initiatorNonce keys.nonce auth ack)
+  return {
+    ack
+    initiatorStaticKey := received.initiatorStaticKey
+    secrets := deriveSecrets false shared received.message.initiatorNonce keys.nonce auth ack }
 
 /-- The initiator's secrets of the session, once `ack` answers its `auth`. -/
 def finish (keys : Keys) (auth ack : ByteArray) : Except HandshakeError Secrets := do
   -- Step 5: the initiator receives `ack`.
-  let (msg, remoteEphemeral) ← readAck keys.staticKey ack
+  let received ← readAck keys.staticKey ack
   -- `ephemeral-key = ecdh.agree(ephemeral-privkey, remote-ephemeral-pubk)`.
-  let shared ← (ecdh keys.ephemeralKey remoteEphemeral).mapError .secp256k1
+  let shared ← (ecdh keys.ephemeralKey received.recipientEphemeralKey).mapError .secp256k1
   -- Step 5: the initiator derives the secrets.
   --
   -- Steps 6 to 9, the first frames of both sides, are left to the caller.
-  return deriveSecrets true shared keys.nonce msg.recipientNonce auth ack
+  return deriveSecrets true shared keys.nonce received.message.recipientNonce auth ack
 
 end EthLib.Networking.Rlpx

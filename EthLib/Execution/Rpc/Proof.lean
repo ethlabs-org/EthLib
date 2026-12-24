@@ -8,14 +8,14 @@ public import EthLib.Execution.State.AccountProof
 
 The answer of `eth_getProof`, and its JSON form.
 
-Sources, at commit `1ca0818` of execution-apis:
+Sources, at commit `074c220` of execution-apis:
 
 - the [method text][method] of [`state.yaml`][state]: the slot order and the form of each key
 - the [`AccountProof` schema][schema]: the fields of the answer
 
-[state]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/eth/state.yaml
-[method]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/eth/state.yaml#L161-L200
-[schema]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/schemas/state.yaml#L1-L63
+[state]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/state.yaml
+[method]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/state.yaml#L165-L204
+[schema]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/state.yaml#L1-L63
 -/
 
 @[expose] public section
@@ -35,7 +35,7 @@ def storageKey (what : String) (j : Json) : Read StorageKey := do
   let slot ← bytesMax32 what j
   -- The method: a key of 63 or 64 digits comes back as 32 bytes, and any other as a number.
   let digits ← hexDigits what j
-  return ⟨slot, 63 ≤ digits.size⟩
+  return { slot, asBytes := 63 ≤ digits.size }
 
 /-- The key of a slot of an answer: 32 bytes, or a quantity, as the schema of the answer allows.
 
@@ -44,9 +44,9 @@ def answerKey (what : String) (j : Json) : Read StorageKey := do
   let slot ← bytesMax32 what j
   let digits ← hexDigits what j
   -- The schema: 32 bytes for 64 digits, else a quantity without leading zeros.
-  if digits.size = 64 then return ⟨slot, true⟩
+  if digits.size = 64 then return { slot, asBytes := true }
   let _ ← quantity what 256 j
-  return ⟨slot, false⟩
+  return { slot, asBytes := false }
 
 /-- The JSON of a storage key, in the form in which the request gave it. -/
 def storageKeyJson (key : StorageKey) : Json :=
@@ -56,10 +56,14 @@ def storageKeyJson (key : StorageKey) : Json :=
 def proofNodes (what : String) (j : Json) : Read (List ByteArray) :=
   array what (bytes what) j
 
-/-- The properties of the `StorageProof` schema, which allows no other. -/
+/-- The properties of the [`StorageProof`][schema] schema, which allows no other.
+
+[schema]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/state.yaml#L41-L63 -/
 def storageProofKeys : List String := ["key", "value", "proof"]
 
-/-- The properties of the `AccountProof` schema, which allows no other. -/
+/-- The properties of the [`AccountProof`][schema] schema, which allows no other.
+
+[schema]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/state.yaml#L1-L40 -/
 def accountProofKeys : List String :=
   ["address", "accountProof", "balance", "codeHash", "nonce", "storageHash", "storageProof"]
 
@@ -68,9 +72,9 @@ def storageProofOfJson (j : Json) : Read StorageProof := do
   -- The `StorageProof` schema: `key`, `value` and `proof`, and no other property.
   onlyKeys "slot" storageProofKeys j
   let fs ← fields "slot" j
-  return ⟨← answerKey "key" (← field "slot" fs "key"),
-    BitVec.ofNat 256 (← quantity "value" 256 (← field "slot" fs "value")),
-    ← proofNodes "proof" (← field "slot" fs "proof")⟩
+  return { key := ← answerKey "key" (← field "slot" fs "key")
+           value := BitVec.ofNat 256 (← quantity "value" 256 (← field "slot" fs "value"))
+           proof := ← proofNodes "proof" (← field "slot" fs "proof") }
 
 /-- An answer of `eth_getProof`, from the value of its JSON.
 
@@ -83,14 +87,12 @@ def accountProofOfJson (j : Json) : Read AccountProof := do
   -- The schema: an address of 20 bytes, a nonce below `2^64`, and a balance below `2^256`.
   --
   -- A code hash and a storage root of 32 bytes, and each node of a proof a byte string.
-  --
-  -- The writer does not bound the nonce, so the reader takes back only a nonce below `2^64`.
   return {
     address := ← address "address" (← field "address")
-    nonce := ← quantity "nonce" 64 (← field "nonce")
+    nonce := ← uint64 "nonce" (← field "nonce")
     balance := BitVec.ofNat 256 (← quantity "balance" 256 (← field "balance"))
-    codeHash := ← fixed "codeHash" 32 (← field "codeHash")
-    storageHash := ← fixed "storageHash" 32 (← field "storageHash")
+    codeHash := ← fixedBytes "codeHash" 32 (← field "codeHash")
+    storageHash := ← fixedBytes "storageHash" 32 (← field "storageHash")
     accountProof := ← proofNodes "accountProof" (← field "accountProof")
     storageProof := ← array "storageProof" storageProofOfJson (← field "storageProof") }
 
@@ -110,15 +112,48 @@ def accountProofJson (p : AccountProof) : Json :=
     ("accountProof", proofNodesJson p.accountProof),
     ("balance", quantityJson p.balance.toNat),
     ("codeHash", dataJson p.codeHash.toList),
-    ("nonce", quantityJson p.nonce),
+    ("nonce", quantityJson p.nonce.toNat),
     ("storageHash", dataJson p.storageHash.toList),
     ("storageProof", listJson storageProofJson p.storageProof)]
+
+/-- Why an answer of `eth_getProof` fails the check against a request and a state root. -/
+inductive ProofRequestError where
+  /-- The answer names another address. -/
+  | addressMismatch
+  /-- The keys differ in number, order, slot or form. -/
+  | keysMismatch
+  /-- The answer matches the request but fails the proof check. -/
+  | proof (error : State.AccountProofError)
+  deriving DecidableEq, Repr
+
+/-- A mismatch takes a code from 601, above every code of an account proof error. -/
+def ProofRequestError.code : ProofRequestError → UInt32
+  | .addressMismatch => 601
+  | .keysMismatch => 602
+  | .proof error => error.code
+
+/-- Check an `eth_getProof` answer against the request and the state root of the chosen block.
+
+The caller supplies the trusted root. -/
+def verifyAccountProofFor (hash : ByteArray → Hash32) (stateRoot : Hash32) (a : Address)
+    (keys : List StorageKey) (answer : AccountProof) :
+    Except ProofRequestError State.AccountOutcome :=
+  -- The method asks for a proof of the requested address.
+  if answer.address = a then
+    -- One entry per key in request order, including duplicates and the return form of each key.
+    if answer.storageProof.map (·.key) = keys then
+      -- A request that matches still needs the account and every slot to hold against the root.
+      (answer.verify hash stateRoot).mapError .proof
+    else .error .keysMismatch
+  else .error .addressMismatch
 
 namespace ChainView
 
 /-- The most storage keys of one request of `eth_getProof`, an EthLib choice.
 
-The source requires a node to take at least 1024 keys, and lets it limit the number above that. -/
+The [method][method] asks a node to take at least 1024 keys, and lets it set a limit above that.
+
+[method]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/state.yaml#L177-L178 -/
 def maxProofKeys : Nat := 1024
 
 /-- The proof of an address and some of its slots after a block, as `eth_getProof` gives it.
@@ -142,7 +177,7 @@ def accountProof (v : ChainView) (a : Address) (keys : List StorageKey) (p : Blo
   else
   -- EthLib's choice: a trie of the state that the node cannot encode gets code -32603.
   v.ofBlock p fun r =>
-    (AccountProof.ofState Cryptography.Hash.Keccak.keccak256 r.state a keys).mapError fun _ =>
+    (AccountProof.ofState Cryptography.Hash.Keccak.keccak256 r.postState a keys).mapError fun _ =>
       internalError.toRpcError (some "proof: the state has no proof")
 
 end ChainView

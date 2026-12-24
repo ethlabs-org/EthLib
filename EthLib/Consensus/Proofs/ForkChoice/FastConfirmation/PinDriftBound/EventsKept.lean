@@ -70,7 +70,7 @@ theorem carryBalance_cases {f : Fork}
 
 /-- A replay of reward and penalty deltas keeps the registry and records no deposit. -/
 private theorem replayDeltas_grew {f : Fork} {source : BalanceSource}
-    {deltas : Array Gwei × Array Gwei} {p q : BalanceReplay preset f}
+    {deltas : RewardsAndPenalties} {p q : BalanceReplay preset f}
     (notDeposit : source ≠ .deposits) (ok : replayDeltas source deltas p = .ok q) : Grew p q := by
   unfold replayDeltas at ok
   refine foldlM_ok_invariant (fun r => Grew p r) (fun r i r' previous step => ?_) (Grew.refl p) ok
@@ -204,35 +204,40 @@ private theorem ExitsStay.of_data {f g : Fork} {s : BeaconState preset f} {t : B
     (same : t.validators.data = s.validators.data) : PinDrift.Internal.ExitsStay s t :=
   fun i v found => ⟨v, by rw [same]; exact found, rfl, rfl⟩
 
-/-- A slot's deposit event reads a registry that keeps the slot input's lifecycle facts.
-
-It also keeps the slot input's slashing and withdrawability facts.
-
-The event and slot inputs have the same epoch and registry size.
-
-The slot ends in a later epoch with the event input's exit and withdrawable epochs.
-
-The slot starts at or after Electra and ends before Gloas. -/
+/-- A deposit event of a slot reads a registry that keeps the facts of that slot's input. -/
 theorem Step.deposit_input {u w : ForkedBeaconState preset}
-    (ok : advanceSlotAcross config checks u = .ok w) (electra : .pectra ≤ u.fork)
-    (early : w.fork < .glamsterdam) {events : List (BalanceEvent preset)}
+    -- Processing one slot takes the state `u` to the state `w`.
+    (ok : advanceSlotAcross config checks u = .ok w)
+    -- The slot starts at or after Electra.
+    (electra : .pectra ≤ u.fork)
+    -- It ends before Izar.
+    (early : w.fork < .izar)
+    -- The balance events recorded by that slot.
+    {events : List (BalanceEvent preset)}
+    -- Replaying the slot records the list `events`.
     (replayed : (Step.slot ok : Step config checks u w).balanceEvents = .ok events) :
+    -- Every recorded event whose source is the deposits satisfies the facts below.
     ∀ e ∈ events, e.source = .deposits →
+      -- Its input keeps the lifecycle, slashing and withdrawability facts of the slot input.
       RegistryKept u.state e.before.state ∧
+      -- Its input has the registry size of the slot input.
       e.before.state.validators.data.size = u.state.validators.data.size ∧
+      -- Its input has the current epoch of the slot input.
       getCurrentEpoch e.before.state = getCurrentEpoch u.state ∧
+      -- The slot output has the exit and withdrawable epochs of the event input.
       PinDrift.Internal.ExitsStay e.before.state w.state ∧
+      -- The slot ends in a later epoch than it starts.
       (getCurrentEpoch u.state).toNat < (getCurrentEpoch w.state).toNat := by
   intro e member source
   have electraU : .pectra ≤ u.fork := electra
   obtain ⟨advanced, cached, crossings, advanceOk, upgrades, cachedOk, crossingOk, branch⟩ :=
-    Step.balanceEvents_slot ok early replayed
+    Step.balanceEvents_slot_any_fork ok replayed
   have noCrossings : crossings = [] :=
     DirectSafety.Apriori.Internal.upgradeBalanceReplay_electra_nil
       (u := ⟨u.fork, advanced⟩) electraU upgrades
       (PqUncrossed.of_lt_pq (Nat.lt_trans early (by decide))) crossingOk
-  rcases branch with ⟨_, eventsEq⟩ | ⟨middle, updated, recorded, recordOk, updatedOk,
-      validatorsEq, _, eventsEq, next, nextNat, nextSlot, nextMod, -⟩
+  rcases branch with ⟨_, eventsEq⟩ | ⟨middle, paid, updated, recorded, recordOk, -, paidValidators,
+      -, -, updatedOk, validatorsEq, _, eventsEq, next, nextNat, nextSlot, nextMod, -⟩
   · rw [eventsEq, noCrossings] at member
     cases member
   rw [eventsEq, noCrossings, List.append_nil] at member
@@ -276,7 +281,10 @@ theorem Step.deposit_input {u w : ForkedBeaconState preset}
           have consolidations : PinDrift.Internal.ExitsStay deposited consolidated :=
             PinDrift.Internal.ExitsStay.of_data (congrArg (·.data)
               ((processPendingConsolidations_fields consolidatedOk).1.1 beforePq))
-          have updates : PinDrift.Internal.ExitsStay consolidated updated := fun i v found => by
+          -- The builder payments keep the validators.
+          have payments : PinDrift.Internal.ExitsStay consolidated paid :=
+            PinDrift.Internal.ExitsStay.of_data (congrArg (·.data) paidValidators)
+          have updates : PinDrift.Internal.ExitsStay paid updated := fun i v found => by
             obtain ⟨balance, owned⟩ := processEffectiveBalanceUpdates_owned updatedOk found
             obtain ⟨_, read, -⟩ :=
               processEffectiveBalanceUpdates_effectiveBalance_eq updatedOk found owned
@@ -284,48 +292,58 @@ theorem Step.deposit_input {u w : ForkedBeaconState preset}
           have upgraded : PinDrift.Internal.ExitsStay updated w.state :=
             PinDrift.Internal.ExitsStay.of_data
             ((processUpgrades_validators_of_electra (s := ⟨u.fork, advanced⟩) electraU
-              upgrades (Nat.lt_trans early (by decide))).trans (congrArg (·.data) validatorsEq))
+              upgrades early).trans (congrArg (·.data) validatorsEq))
           have crossed : (getCurrentEpoch u.state).toNat < (getCurrentEpoch w.state).toNat := by
             rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat,
               (processUpgrades_slot upgrades).trans nextSlot,
               nextSlot_epoch_of_boundary nextNat nextMod]
             omega
           exact ⟨cachedKept.trans grew.kept, grew.size.trans cachedSize, same,
-            deposits.trans (consolidations.trans (updates.trans upgraded)), crossed⟩
+            deposits.trans (consolidations.trans (payments.trans (updates.trans upgraded))),
+            crossed⟩
       · rw [List.mem_singleton.mp last] at source
         cases source
 
-/-- Each deposit event in a slot replay keeps lifecycle and withdrawability from the run's start.
-
-Its input epoch is strictly before the run's end epoch.
-
-The run starts at a state with the state invariant, at or after Electra.
-
-The contained slot ends before Gloas. -/
-theorem Run.events_kept {x y : ForkedBeaconState preset} (holds : Invariant x.state)
-    (tail : Run config checks x y) (electra : .pectra ≤ x.fork)
+/-- Each deposit event in a slot replay keeps lifecycle and withdrawability from the run's start. -/
+theorem Run.events_kept {x y : ForkedBeaconState preset}
+    -- The run starts at a state with the state invariant.
+    (holds : Invariant x.state)
+    -- A run goes from `x` to `y`.
+    (tail : Run config checks x y)
+    -- The run starts at or after Electra.
+    (electra : .pectra ≤ x.fork)
+    -- The run ends before Izar.
+    (early : y.fork < .izar)
+    -- A slot step goes from `u` to `w`.
     {u w : ForkedBeaconState preset} (ok : advanceSlotAcross config checks u = .ok w)
-    (contained : tail.Contains (Step.slot ok)) (early : w.fork < .glamsterdam)
+    -- That slot step is a step of the run.
+    (contained : tail.Contains (Step.slot ok))
     {events : List (BalanceEvent preset)}
+    -- The replay of the slot step records the balance events `events`.
     (replayed : (Step.slot ok : Step config checks u w).balanceEvents = .ok events) :
+    -- Take each deposit event of `events`.
     ∀ e ∈ events, e.source = .deposits →
+      -- The event's start keeps each validator of the run's start, with its set epochs.
       RegistryLifecycle x.state e.before.state ∧
+      -- A set exit's withdrawable epoch at the run's start never falls, and moves only if slashed.
       WithdrawableKept x.state e.before.state ∧
+      -- The epoch at the event's start is before the epoch at the run's end.
       getCurrentEpoch e.before.state < getCurrentEpoch y.state ∧
       -- The registry at the event's start has the same size as the one at the slot step's start.
       e.before.state.validators.data.size = u.state.validators.data.size ∧
       -- A slashed key at the slot step's start is slashed at the event's start.
-      --
-      -- The epochs of the two states agree.
       SlashedPersistence u.state e.before.state ∧
+      -- The event starts in the epoch of the slot step's start.
       getCurrentEpoch e.before.state = getCurrentEpoch u.state := by
   intro e member source
   obtain ⟨pre, post, rfl⟩ := Run.contains_split tail (Step.slot ok) contained
   have electraU : .pectra ≤ u.fork := Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)
+  -- The slot ends before Izar too.
+  have earlyW : w.fork < .izar := Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early
   -- The steps of the run before the slot keep the registry.
   have run : RegistryKept x.state u.state :=
     Run.registryKept holds pre (.inl (Nat.lt_of_le_of_lt (ChainStep.slot ok).fork_le
-      (Nat.lt_trans early (by decide))))
+      earlyW))
   -- A slot step records a deposit event only for the pending deposits of its epoch pass.
   --
   -- So the event starts at the input of that pass.
@@ -336,7 +354,7 @@ theorem Run.events_kept {x y : ForkedBeaconState preset} (holds : Invariant x.st
   --
   -- Each of those stages keeps the registry.
   obtain ⟨kept, size, same, -, crossed⟩ :=
-    PinDrift.Internal.Step.deposit_input ok electraU early replayed e member source
+    PinDrift.Internal.Step.deposit_input ok electraU earlyW replayed e member source
   -- The slot ends in a later epoch, and the rest of the run does not go back.
   have later := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps post.chainSteps)
   have total := run.trans kept

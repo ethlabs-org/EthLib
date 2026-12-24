@@ -37,7 +37,7 @@ A division by a parameter of the preset assumes that it is not zero.
 
 [EIP-7732] adds the committee and its window.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#beacon-chain-changes
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#beacon-chain-changes
 -/
 
 @[expose] public section
@@ -90,9 +90,11 @@ A candidate may be drawn more than once.
 
 There must be at least one candidate, and each must name a validator.
 
-A shuffled draw takes the shuffled position of its candidate, which has no value above `2^40`.
+A shuffled draw hashes a 4-byte bucket number and a 1-byte round number in each round.
 
-So a shuffled selection fails for more than `2^40` candidates, before its first draw. -/
+So a shuffled selection of at least one member fails before its first draw in two cases.
+
+It fails for more than `2^40` candidates with a round, or for more than 256 rounds. -/
 def computeBalanceWeightedSelection (state : BeaconState preset fork)
     (indices : Array ValidatorIndex) (seed : Bytes32) (size : UInt64) (shuffleIndices : Bool) :
     Except AccessorError (Vector ValidatorIndex size.toNat) := do
@@ -101,8 +103,12 @@ def computeBalanceWeightedSelection (state : BeaconState preset fork)
   unless indices.size < 2 ^ 64 do throw (.arith .overflow)
   -- The effective balance of each candidate.
   let balances ← indices.mapM fun index => return (← getValidator state index).effectiveBalance
-  if shuffleIndices ∧ size ≠ 0 ∧ 2 ^ 40 < indices.size then
+  -- A shuffled draw needs at most `2^40` candidates when a round runs, for 4-byte bucket numbers.
+  if shuffleIndices ∧ size ≠ 0 ∧ preset.SHUFFLE_ROUND_COUNT ≠ 0 ∧ 2 ^ 40 < indices.size then
     throw (.shuffle (.countTooLarge indices.size.toUInt64))
+  -- A shuffled draw needs at most 256 rounds, so that each round number fits in one byte.
+  if shuffleIndices ∧ size ≠ 0 ∧ 256 < preset.SHUFFLE_ROUND_COUNT.toNat then
+    throw (.shuffle (.roundCountTooLarge preset.SHUFFLE_ROUND_COUNT))
   -- Each draw shuffles only its own position, so a draw costs the same at any count.
   --
   -- The pivots depend only on the seed and the count, so the draws share them.
@@ -204,8 +210,11 @@ def getIndexedPayloadAttestation (config : Config) (state : BeaconState preset f
   let committee ← getPtc config state gloas attestation.data.slot
   let attesters := ptcAttesters committee attestation.aggregationBits
   let sorted := Base.mergeSort attesters (· ≤ ·)
-  return ⟨⟨sorted.toArray, by simpa [sorted] using length_ptcAttesters_le committee _⟩,
-    attestation.data, attestation.signature⟩
+  return {
+    attestingIndices :=
+      ⟨sorted.toArray, by simpa [sorted] using length_ptcAttesters_le committee _⟩
+    data := attestation.data
+    signature := attestation.signature }
 
 /-- Whether an indexed vote of the committee has signers, in sorted order, and a valid signature.
 
@@ -224,7 +233,7 @@ def isValidIndexedPayloadAttestation (config : Config) (checks : SignatureChecks
   let domain ← liftAccessor (getDomain config state DOMAIN_PTC_ATTESTER
     (some (computeEpochAtSlot preset attestation.data.slot)))
   let signingRoot ← liftSsz (computeSigningRoot attestation.data domain)
-  return checks.fastAggregateVerify pubkeys (packBytes signingRoot)
+  return checks.fastAggregateVerify pubkeys (bytesOfVector signingRoot)
     attestation.signature
 
 /-- The state after a payload attestation of a block, which the state does not change. -/
@@ -294,19 +303,17 @@ def initializePtcWindow (state : BeaconState preset fork) :
 
 The last epoch of the window becomes the epoch after the lookahead, with its computed committees.
 
-The slot after that epoch must fit 64 bits.
+It fails on an overflow of that epoch, of its first slot or of the slot after its last one.
 -/
 def processPtcWindow (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork) :
     Except AccessorError (BeaconState preset fork) := do
   let perEpoch := preset.SLOTS_PER_EPOCH.toNat
   -- The epoch `e + MIN_SEED_LOOKAHEAD + 1`, for the current epoch `e`.
   let nextEpoch ← liftArith do
-    let next ← addChecked (← addChecked (getCurrentEpoch state) preset.MIN_SEED_LOOKAHEAD) 1
-    -- The spec draws the slots of the epoch as a range from its start slot.
-    --
-    -- The end of that range, the slot after the epoch, is computed in 64 bits.
-    discard <| addChecked (← computeStartSlotAtEpoch preset next) preset.SLOTS_PER_EPOCH
-    return next
+    let epoch ← addChecked (← addChecked (getCurrentEpoch state) preset.MIN_SEED_LOOKAHEAD) 1
+    -- The slot after the last slot of that epoch must be a 64-bit slot too.
+    let _ ← epochSlots preset epoch
+    return epoch
   -- The new committees read the same two seeds, shuffle and count, so these are computed once.
   let inputs : Except AccessorError _ := do
     return (← getSeed state nextEpoch DOMAIN_PTC_ATTESTER,

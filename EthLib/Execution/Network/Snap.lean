@@ -10,9 +10,9 @@ public import EthLib.Execution.Trie.Proof
 
 The snap capability, which a node uses to download the state of a recent block.
 
-The source is [`caps/snap.md`][snap] of the devp2p specifications.
+The source is [`execution/snap.md`][snap] of the devp2p specifications.
 
-[snap]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/snap.md
+[snap]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md
 
 - snap/1 has the IDs 0x00 to 0x07, as `snap.md` gave them at [`a1d196b`][snap1].
 - snap/2, [EIP-8189][eip-8189], status Last Call, removes GetTrieNodes (0x06) and TrieNodes (0x07).
@@ -20,7 +20,7 @@ The source is [`caps/snap.md`][snap] of the devp2p specifications.
   It adds GetBlockAccessLists (0x08) and BlockAccessLists (0x09).
 
 [snap1]: https://github.com/ethereum/devp2p/blob/a1d196b39a9ed2d16e623e1d7a2ba9f3d77ae08f/caps/snap.md
-[eip-8189]: https://eips.ethereum.org/EIPS/eip-8189
+[eip-8189]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8189.md
 -/
 
 @[expose] public section
@@ -55,18 +55,28 @@ def ofNumber? : Nat → Option SnapVersion
 
 /-- The number of message IDs of a version: its highest message ID plus one.
 
-snap/2 keeps 0x06 and 0x07 reserved, so its count reaches BlockAccessLists (0x09). -/
+snap/2 keeps 0x06 and 0x07 reserved, so its count reaches BlockAccessLists (0x09).
+
+The IDs are the headings of [§Protocol Messages][messages].
+
+The reserved IDs are in the snap/2 entry of [§Change Log][log].
+
+[messages]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#protocol-messages
+[log]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#change-log -/
 def messageCount : SnapVersion → Nat
   | snap1 => 0x08
   | snap2 => 0x0a
 
 end SnapVersion
 
-/-- The name of the capability, `snap` in ASCII. -/
+/-- The name of the capability, `snap` in ASCII, from the first paragraph of [`snap.md`][snap].
+
+[snap]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#ethereum-snapshot-protocol-snap -/
 def SNAP_NAME : ByteArray := ⟨#[0x73, 0x6e, 0x61, 0x70]⟩
 
 /-- The capability of a version, as a node lists it in Hello. -/
-def SnapVersion.capability (v : SnapVersion) : Networking.Devp2p.Capability := ⟨SNAP_NAME, v.number⟩
+def SnapVersion.capability (v : SnapVersion) : Networking.Devp2p.Capability :=
+  { name := SNAP_NAME, version := v.number }
 
 /-- The number of message IDs of a capability, for the multiplexing of RLPx.
 
@@ -74,7 +84,7 @@ It is the count of an eth or snap version that EthLib specifies, and 0 for any o
 
 The source is [RLPx][rlpx], section Message ID-based Multiplexing.
 
-[rlpx]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/rlpx.md#message-id-based-multiplexing -/
+[rlpx]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/transport/rlpx.md#message-id-based-multiplexing -/
 def capabilityLength (c : Networking.Devp2p.Capability) : Nat :=
   -- RLPx: each capability states how many message IDs it needs.
   --
@@ -90,18 +100,10 @@ An account crosses the wire in this form. -/
 def slimAccount (account : State.Account) (storageRoot : Hash32) : Item :=
   -- Data format: the fields of the account in their order, the nonce and the balance first.
   .list [Codec.toItem account.nonce, Codec.toItem account.balance,
-    -- The section Data format calls the empty root and the empty code hash an empty list.
-    --
-    -- But RLP writes an empty field as the empty string.
-    --
-    -- Its encoding is `0x80`.
-    --
-    -- EthLib reads them as that string.
-    --
-    -- Data format: the root of the empty trie becomes empty, here the empty string.
+    -- Data format: the root of the empty trie becomes the empty string, `0x80` in RLP.
     if storageRoot = Trie.emptyTrieRoot Cryptography.Hash.Keccak.keccak256 then .bytes .empty
     else Codec.toItem storageRoot,
-    -- Data format: the hash of empty code becomes empty, here the empty string as well.
+    -- Data format: the hash of empty code becomes the empty string as well.
     if account.codeHash = State.EMPTY_CODE_HASH then .bytes .empty
     else Codec.toItem account.codeHash]
 
@@ -119,7 +121,7 @@ def ofSlimAccount (item : Item) : Except RlpError (State.Account × Hash32) := d
       else r.field 2
     -- The empty string also stands for the hash of empty code.
     let code ← if c = .bytes .empty then pure State.EMPTY_CODE_HASH else c.field 3
-    return (⟨← n.field 0, ← b.field 1, code⟩, root)
+    return ({ nonce := ← n.field 0, balance := ← b.field 1, codeHash := code }, root)
   | items => throw (.wrongFieldCount 4 items.length)
 
 /-- The value of an account in the state trie, from its body in slim form.
@@ -163,7 +165,7 @@ def RangeEntry.toItem {α : Type} [Codec α] (e : RangeEntry α) : Item :=
 /-- The entry in the RLP list `[hash, data]`. -/
 def RangeEntry.ofItem {α : Type} [Codec α] (item : Item) : Except RlpError (RangeEntry α) := do
   match ← item.fields 2 with
-  | [h, d] => return ⟨← h.field 0, ← d.field 1⟩
+  | [h, d] => return { hash := ← h.field 0, data := ← d.field 1 }
   | items => throw (.wrongFieldCount 2 items.length)
 
 instance {α : Type} [Codec α] : Codec (RangeEntry α) := ⟨RangeEntry.toItem, RangeEntry.ofItem⟩
@@ -209,12 +211,14 @@ inductive SnapError where
   | unknownId (id : Nat)
   /-- The data is not RLP of the shape that the message asks for. -/
   | rlp (error : RlpError)
-  /-- A trie node path of GetTrieNodes is longer than 32 bytes. -/
+  /-- A compact trie node path of GetTrieNodes is longer than 32 bytes. -/
   | pathLength (size : Nat)
-  /-- A partial trie node path of GetTrieNodes is not a valid compact encoding. -/
+  /-- A trie node path of GetTrieNodes is not a valid compact encoding. -/
   | compactPath (error : Trie.HexPrefixError)
   /-- A list of trie node paths of GetTrieNodes is empty, so it names no account. -/
   | emptyPathGroup
+  /-- The account of a list of storage paths of GetTrieNodes does not have 32 bytes. -/
+  | accountHashLength (size : Nat)
   deriving DecidableEq, Repr
 
 /-- The stable code of an error, one per constructor, for the C exports.
@@ -228,10 +232,16 @@ def SnapError.code : SnapError → UInt32
   | .pathLength _ => 5
   | .compactPath _ => 6
   | .emptyPathGroup => 7
+  | .accountHashLength _ => 8
 
 namespace SnapMessage
 
-/-- The message ID. -/
+/-- The message ID, from the headings of [§Protocol Messages][messages].
+
+GetTrieNodes (0x06) and TrieNodes (0x07) are the headings of snap/1 at [`a1d196b`][snap1].
+
+[messages]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#protocol-messages
+[snap1]: https://github.com/ethereum/devp2p/blob/a1d196b39a9ed2d16e623e1d7a2ba9f3d77ae08f/caps/snap.md#gettrienodes-0x06 -/
 def id : SnapMessage → Nat
   | getAccountRange .. => 0x00
   | accountRange .. => 0x01
@@ -263,7 +273,7 @@ def toItem : SnapMessage → Item
   -- An access list is an RLP list.
   --
   -- So EthLib embeds each list as its item, as EIP-8189 describes the message.
-  -- https://eips.ethereum.org/EIPS/eip-8189#specification
+  -- https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8189.md#specification
   | blockAccessLists i ls => .list [Codec.toItem i, .list (ls.map (·.item))]
 
 /-- Whether a version uses a message ID: 0x06 and 0x07 on snap/1, 0x08 and 0x09 on snap/2. -/
@@ -324,7 +334,7 @@ def encode (m : SnapMessage) : Except SnapError ByteArray :=
 /-- The access lists of a message, each with the bytes it was read from.
 
 Every other message has none. -/
-def kept : SnapMessage → List Encoded
+def encodedItems : SnapMessage → List Encoded
   | blockAccessLists _ ls => ls
   | _ => []
 
@@ -392,30 +402,47 @@ def accessListsAnswer (expected : List Hash32) (lists : List Encoded) : Bool :=
 abbrev TriePath := List Trie.Nibble
 
 /--
-The path that the bytes of a GetTrieNodes request name, as [snap/1][snap1] reads them.
+The trie node path that the bytes of a GetTrieNodes request name, as [snap/1][snap1] reads them.
+
+A node path is compact encoded, so this reads every path but the account of a storage group.
 
 [snap1]: https://github.com/ethereum/devp2p/blob/a1d196b39a9ed2d16e623e1d7a2ba9f3d77ae08f/caps/snap.md#gettrienodes-0x06
 -/
 def readPath (bytes : ByteArray) : Except SnapError TriePath :=
-  -- A full path has 32 bytes, read as 64 nibbles, the high one of each byte first.
+  -- The text reads a path of fewer than 32 bytes as compact, and one of 32 bytes as full.
   --
-  -- Any 32 bytes read as a full path, though a compact path of 62 or 63 nibbles also has 32 bytes.
-  if bytes.size = 32 then .ok (Trie.bytesToNibbleList bytes)
-  -- A partial path has fewer bytes and is compact encoded.
+  -- A compact path of 62 or 63 nibbles also has 32 bytes, so the length cannot tell them apart.
   --
-  -- It is read as `HP(x, t)` of Appendix C of the Yellow Paper, and its leaf flag `t` is dropped.
-  else if bytes.size < 32 then
+  -- So this check reads by position: only the first path of a list of storage paths is full.
+  --
+  -- Every other path names a node, and a node at 64 nibbles needs two hashes that share 63.
+  --
+  -- So every path read here is compact, and up to 63 nibbles a compact path has at most 32 bytes.
+  if bytes.size ≤ 32 then
+    -- It is read as `HP(x, t)` of Appendix C of the Yellow Paper, and its flag `t` is dropped.
     match Trie.compactToNibbleList bytes with
-    | .ok (path, _) => .ok path
+    | .ok decoded => .ok decoded.path
     | .error e => .error (.compactPath e)
   -- A path of more than 32 bytes is an error.
   else .error (.pathLength bytes.size)
+
+/--
+The account that the first path of a list of storage paths names, as [snap/1][snap1] reads it.
+
+That path is the full path of the account: its hash, plain binary encoded.
+
+[snap1]: https://github.com/ethereum/devp2p/blob/a1d196b39a9ed2d16e623e1d7a2ba9f3d77ae08f/caps/snap.md#gettrienodes-0x06
+-/
+def readAccountHash (bytes : ByteArray) : Except SnapError TriePath :=
+  -- The 32 bytes read as 64 nibbles, the high one of each byte first.
+  if bytes.size = 32 then .ok (Trie.bytesToNibbleList bytes)
+  else .error (.accountHashLength bytes.size)
 
 /-- One list of paths of GetTrieNodes: an account node, or storage nodes of one account. -/
 inductive PathGroup where
   /-- The node at a path in the account trie. -/
   | account (path : TriePath)
-  /-- The nodes at some paths in the storage trie of the account at a path; at least one. -/
+  /-- The nodes at some paths in the storage trie of the account with a hash; at least one. -/
   | storage (account : TriePath) (slots : List TriePath) (nonempty : slots ≠ [])
   deriving DecidableEq
 
@@ -424,7 +451,9 @@ The group that one list of paths names.
 
 A list of one path names an account node.
 
-The first path of a longer list names an account, and the others name nodes of its storage trie.
+The first path of a longer list is the hash of an account.
+
+The others name nodes of its storage trie.
 -/
 def readGroup : List ByteArray → Except SnapError PathGroup
   | [] => .error .emptyPathGroup
@@ -432,7 +461,7 @@ def readGroup : List ByteArray → Except SnapError PathGroup
   | [path] => return .account (← readPath path)
   -- More: the first path names the account, and the others name nodes of its storage trie.
   | account :: slot :: more => do
-    let account ← readPath account
+    let account ← readAccountHash account
     let slot ← readPath slot
     let more ← more.mapM readPath
     return .storage account (slot :: more) (List.cons_ne_nil _ _)
@@ -462,6 +491,75 @@ def trieNodesAnswer (groups : List PathGroup) (nodes : List ByteArray) : Bool :=
   -- At most one node per path asked for; an empty answer passes.
   nodes.length ≤ nodeCount groups
 
+/-! ## The account range that a node sends -/
+
+/-- The accounts of the state trie under a state root, when the node has them.
+
+Each account carries its body in slim form.
+
+The rules below assume strictly increasing hashes, which the type does not enforce. -/
+abbrev AccountsByRoot : Type := (stateRoot : Hash32) → Option (List (RangeEntry Item))
+
+/--
+The accounts that a GetAccountRange request asks for, in order.
+
+They are those from the starting hash up to the limit hash, both included.
+
+The first account after the limit hash, if any, follows them.
+-/
+def accountRangeWanted (accountsAt : AccountsByRoot) (root start limit : Hash32) :
+    Option (List (RangeEntry Item)) := do
+  -- None when the node does not have the state of the root.
+  let stored ← accountsAt root
+  -- The accounts from the starting hash on, the starting hash included.
+  --
+  -- The comparison of the bytes, from the first, is the order of the keys in the trie.
+  let fromStart := stored.filter fun entry => !decide (entry.hash.toList < start.toList)
+  -- The limit hash is the account hash after which to stop serving data.
+  let inside := fromStart.filter fun entry => !decide (limit.toList < entry.hash.toList)
+  -- If no accounts exist between the two hashes, the first account after the limit hash.
+  --
+  -- EthLib's reading: a node may send that account after others too.
+  --
+  -- It shows that no account lies between the last one inside and the limit hash.
+  --
+  -- EthLib's reading: with the start past the limit hash, it is the first one from the start.
+  return inside ++ (fromStart.filter fun entry => decide (limit.toList < entry.hash.toList)).take 1
+
+/--
+Whether an AccountRange answer follows the section GetAccountRange (0x00) for its request.
+
+`accountsAt` gives, under a state root, the accounts by increasing hash with their slim bodies.
+
+Unlike the rule for storage, it reads the limit hash.
+
+It leaves the proof to the range check of the requester.
+
+The sources are the sections [GetAccountRange (0x00)][get] and [AccountRange (0x01)][range].
+
+[get]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#getaccountrange-0x00
+[range]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#accountrange-0x01
+-/
+def servesAccountRange (accountsAt : AccountsByRoot) (root start limit : Hash32)
+    (accounts : List (RangeEntry Item)) (proof : List ByteArray) : Bool :=
+  -- The rule judges one answer, so it cannot ask that the node always answers.
+  --
+  -- The proof must cover the starting hash and the last account sent.
+  --
+  -- The range check of the requester decides that, so the rule leaves the proof out.
+  --
+  -- The byte limit is soft, and the node may send less data, so a shorter answer passes.
+  match accountRangeWanted accountsAt root start limit with
+  -- Without the state of the root, the node must send the empty reply.
+  --
+  -- That reply holds no account and no proof.
+  | none => accounts.isEmpty && proof.isEmpty
+  | some wanted =>
+    -- Consecutive accounts from the starting hash, so the wanted accounts up to some point.
+    accounts.isPrefixOf wanted &&
+      -- The node must return at least one account, unless none is wanted.
+      (wanted.isEmpty || !accounts.isEmpty)
+
 /-! ## The storage ranges that a node sends -/
 
 /-- Whether ranges follow wanted ranges: whole ones in order, then a prefix of the next one. -/
@@ -475,13 +573,17 @@ def rangesPrefix {α : Type} [DecidableEq α] : List (List α) → List (List α
   -- No more ranges than wanted ones.
   | [], _ :: _ => false
 
+/-- The slots of each account by increasing hash, under a state root, when the node has them. -/
+abbrev StorageByRoot : Type :=
+  (stateRoot : Hash32) → Option ((accountHash : Hash32) → Option (List (RangeEntry ByteArray)))
+
 /--
 The slots that a GetStorageRanges request asks for, one range for each requested account.
 
 `storage` gives, under a state root, the slots of each account by increasing hash.
 -/
 def storageRangesWanted
-    (storage : Hash32 → Option (Hash32 → Option (List (RangeEntry ByteArray))))
+    (storage : StorageByRoot)
     (root : Hash32) (accounts : List Hash32) (start : Hash32) :
     Option (List (List (RangeEntry ByteArray))) := do
   -- None when the node does not have the state of the root.
@@ -511,11 +613,11 @@ The caller passes the starting hash on 32 bytes, and an empty one as the zero ha
 
 The sources are the sections [GetStorageRanges (0x02)][get] and [StorageRanges (0x03)][ranges].
 
-[get]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/snap.md#getstorageranges-0x02
-[ranges]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/snap.md#storageranges-0x03
+[get]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#getstorageranges-0x02
+[ranges]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#storageranges-0x03
 -/
 def servesStorageRanges
-    (storage : Hash32 → Option (Hash32 → Option (List (RangeEntry ByteArray))))
+    (storage : StorageByRoot)
     (root : Hash32) (accounts : List Hash32) (start : Hash32)
     (slots : List (List (RangeEntry ByteArray))) (proof : List ByteArray) : Bool :=
   -- The rule judges one answer, so it cannot ask that the node always answers.

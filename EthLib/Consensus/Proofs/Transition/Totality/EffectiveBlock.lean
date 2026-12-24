@@ -84,20 +84,20 @@ private theorem Joined.push {cap : Nat} {s t : BeaconState preset fork} {validat
 /-- A validator from a deposit has an effective balance at most `MAX_EFFECTIVE_BALANCE`.
 
 The deposit comes before Electra, or brings in no Gwei. -/
-private theorem getValidatorFromDeposit_effectiveBalance_le_max
+private theorem validatorOfDeposit_effectiveBalance_le_max
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (early : fork < .pectra ∨ amount = 0) :
-    (getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey
+    (validatorOfDeposit preset fork pubkey credentials amount xmssPubkey
       vrfRoot).effectiveBalance.toNat ≤
       preset.MAX_EFFECTIVE_BALANCE.toNat := by
-  unfold getValidatorFromDeposit
+  unfold validatorOfDeposit validatorOfRounded
   rcases early with early | rfl
   · -- Before Electra the cap of every validator is `MAX_EFFECTIVE_BALANCE`.
     have notIzar : ¬ Fork.izar ≤ fork := fun izar =>
       absurd (Nat.lt_of_le_of_lt izar early) (by decide)
     have notElectra : ¬ Fork.pectra ≤ fork := Nat.not_le.mpr early
-    simp only [withdrawalMaxEffectiveBalance, notIzar, notElectra,
+    simp only [maxEffectiveBalanceAtFork, notIzar, notElectra,
       ↓reduceIte, UInt64.toNat_min]
     exact Nat.min_le_right _ _
   · -- No Gwei gives an effective balance of zero.
@@ -117,30 +117,38 @@ private theorem joined_processDeposit {before : fork < .hegota} {deposit : Depos
   · exact Joined.of_validators rfl
   · -- From Electra a deposit with a new key adds a validator with no Gwei.
     exact Joined.push (by simpa using addValidatorToRegistry_validators_eq_push added)
-      (getValidatorFromDeposit_effectiveBalance_le_max (.inr rfl))
+      (validatorOfDeposit_effectiveBalance_le_max (.inr rfl))
   · rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans before (by decide)) applied with
       rfl | ⟨_, raised⟩ | ⟨_, added⟩
     · exact Joined.of_validators rfl
     · exact Joined.of_validators (by rw [increaseBalance_validators raised])
     · exact Joined.push (by simpa using addValidatorToRegistry_validators_eq_push added)
-        (getValidatorFromDeposit_effectiveBalance_le_max (.inl early))
+        (validatorOfDeposit_effectiveBalance_le_max (.inl early))
 
-/-- A relation holds across a block when it holds across each step that keeps the registry.
-
-Such a step keeps the size of the registry and each effective balance in it.
-
-Before Heze, the deposits of the block may sit between two parts in the relation. -/
-private theorem processBlock_cut_of (R : BeaconState preset fork → BeaconState preset fork → Prop)
-    (refl : ∀ s, R s s) (trans : ∀ {s t u}, R s t → R t u → R s u)
+/-- A relation holds across a block when it holds across each step that keeps the registry. -/
+private theorem processBlock_cut_of
+    -- A relation between two states of the fork.
+    (R : BeaconState preset fork → BeaconState preset fork → Prop)
+    -- The relation is reflexive.
+    (refl : ∀ s, R s s)
+    -- The relation is transitive.
+    (trans : ∀ {s t u}, R s t → R t u → R s u)
+    -- It holds across a step that keeps each effective balance and the size of the registry.
     (kept : ∀ {s t}, EffectiveKept s t → t.validators.data.size = s.validators.data.size → R s t)
+    -- An engine, the states before and after, and a block.
     {engine : ExecutionEngine preset fork} {state after : BeaconState preset fork}
     {block : BeaconBlock preset fork}
+    -- The block takes `state` to `after`.
     (computed : processBlock config checks engine state block = .ok after) :
+    -- The relation holds across the whole block.
     R state after ∨
+      -- Or, before Heze, it holds up to a state `attested` and from a state `deposited`.
       ∃ (before : fork < .hegota) (attested deposited : BeaconState preset fork),
         R state attested ∧
+        -- The deposits of the block take `attested` to `deposited`.
         (block.body.deposits before).data.toList.foldlM (processDeposit config checks before)
           attested = .ok deposited ∧
+        -- The relation holds from `deposited` to `after`.
         R deposited after := by
   have same {s t : BeaconState preset fork} (data : t.validators.data = s.validators.data) :
       R s t :=
@@ -148,9 +156,9 @@ private theorem processBlock_cut_of (R : BeaconState preset fork → BeaconState
   have sized {s t : BeaconState preset fork} (keeps : EffectiveKept s t) (sizes : SameSizes s t) :
       R s t :=
     kept keeps sizes.1
-  obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
-  have head : R state input :=
-    started.step_of _ refl trans
+  obtain ⟨run, rfl⟩ := processBlock_ok computed
+  have head : R state run.input.result :=
+    (OperationsInput.of_run run.input).step_of _ refl trans
       (fun _ paid => by
         obtain ⟨keeps, size⟩ := effectiveKept_parentPayload paid
         exact kept keeps size)
@@ -165,12 +173,9 @@ private theorem processBlock_cut_of (R : BeaconState preset fork → BeaconState
         obtain ⟨_, _, rest⟩ := processEth1Data_eq voted
         rw [← rest]
         exact same rfl)
-  have tail : R last after := by
-    split at synced
-    · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
-      exact same rfl
-    · cases synced
-      exact refl _
+  have tail : R run.operated run.result := run.syncedStep_of R refl fun _ synced => by
+    obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
+    exact same rfl
   rcases processOperations_cut_of R refl trans
       (fun slashed => sized (effectiveKept_proposerSlashing slashed)
         (sameSizes_processProposerSlashing slashed))
@@ -182,7 +187,7 @@ private theorem processBlock_cut_of (R : BeaconState preset fork → BeaconState
         (sameSizes_processVoluntaryExit exited))
       (fun changed => sized (effectiveKept_blsChange changed)
         (sameSizes_processBlsToExecutionChange changed))
-      operated with
+      run.operatedOk with
     ⟨-, whole⟩ | ⟨_, attested, deposited, changed, toAttested, depositedOk, toChanged, requested⟩
   · exact .inl (trans head (trans whole tail))
   refine .inr ⟨_, attested, deposited, trans head toAttested, depositedOk,

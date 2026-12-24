@@ -140,7 +140,7 @@ theorem OrbitSizes.slot {s t : BeaconState preset fork} (old : OrbitSizes config
   have cached : OrbitSizes config run.cached := old.kept (by rw [cachedEq]; exact .of_eq)
     (by rw [cachedEq]; exact Nat.le_refl _)
   have epoched : OrbitSizes config run.epoched := by
-    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact cached.epoch pq epochedOk
     · exact same ▸ cached
   exact epoched.kept (t := run.result) .of_eq (Nat.le_refl _)

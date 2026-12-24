@@ -128,22 +128,26 @@ It succeeds exactly when each step's condition holds on the start's entries.
 
 It then returns the start rewritten at those indices. -/
 private theorem foldlM_rewrite_iff {ε : Type}
-    (g : Array Gwei × Array Gwei → ValidatorIndex → Except ε (Array Gwei × Array Gwei))
+    (g : RewardsAndPenalties → ValidatorIndex → Except ε RewardsAndPenalties)
     (f : Gwei → Gwei) (fit : Gwei → Prop) (resolves : ValidatorIndex → Prop)
     (scales : ValidatorIndex → Bool)
     -- A step needs `resolves i`, and when `i` scales, both entries inside and fitting.
     -- It rewrites both entries when `i` scales, and keeps both arrays otherwise.
-    (step : ∀ (r p : Array Gwei) (i : ValidatorIndex) (out : Array Gwei × Array Gwei),
-      g (r, p) i = .ok out ↔ resolves i ∧
+    (step : ∀ (r p : Array Gwei) (i : ValidatorIndex) (out : RewardsAndPenalties),
+      g { rewards := r, penalties := p } i = .ok out ↔ resolves i ∧
         (scales i → i.toNat < r.size ∧ i.toNat < p.size ∧ fit r[i.toNat]! ∧ fit p[i.toNat]!) ∧
-        out = if scales i then (r.setIfInBounds i.toNat (f r[i.toNat]!),
-          p.setIfInBounds i.toNat (f p[i.toNat]!)) else (r, p)) :
-    ∀ (l : List ValidatorIndex) (r p : Array Gwei) (out : Array Gwei × Array Gwei), l.Nodup →
-      (l.foldlM g (r, p) = .ok out ↔ (∀ i ∈ l, resolves i) ∧
+        out = if scales i then
+          { rewards := r.setIfInBounds i.toNat (f r[i.toNat]!)
+            penalties := p.setIfInBounds i.toNat (f p[i.toNat]!) }
+        else { rewards := r, penalties := p }) :
+    ∀ (l : List ValidatorIndex) (r p : Array Gwei) (out : RewardsAndPenalties), l.Nodup →
+      (l.foldlM g { rewards := r, penalties := p } = .ok out ↔ (∀ i ∈ l, resolves i) ∧
         (∀ i ∈ l, scales i → i.toNat < r.size ∧ i.toNat < p.size ∧ fit r[i.toNat]! ∧
           fit p[i.toNat]!) ∧
-        out = (r.mapIdx fun j d => if j ∈ (l.filter scales).map (·.toNat) then f d else d,
-          p.mapIdx fun j d => if j ∈ (l.filter scales).map (·.toNat) then f d else d))
+        out =
+          { rewards := r.mapIdx fun j d => if j ∈ (l.filter scales).map (·.toNat) then f d else d
+            penalties :=
+              p.mapIdx fun j d => if j ∈ (l.filter scales).map (·.toNat) then f d else d })
   | [], r, p, out, _ => by
     have keep : ∀ a : Array Gwei, (a.mapIdx fun _ d => d) = a := fun a =>
       Array.ext (by simp) fun j _ _ => by simp
@@ -161,7 +165,7 @@ private theorem foldlM_rewrite_iff {ε : Type}
       exact apart i' member.1 same.symm
     have later := foldlM_rewrite_iff g f fit resolves scales step rest
     rw [List.foldlM_cons]
-    cases stepped : g (r, p) i with
+    cases stepped : g { rewards := r, penalties := p } i with
     | error e =>
       simp only [bind, Except.bind, reduceCtorEq, false_iff, not_and]
       intro resolved cond
@@ -208,8 +212,8 @@ So says PQ `process_rewards_and_penalties` at 1880af939, izar/beacon-chain.md:19
 theorem scaleOrbitDeltas_ok_iff (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (set : AttestingSet preset) (rewards penalties : Array Gwei)
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
-    (nodup : set.orbit.data.toList.Nodup) {out : Array Gwei × Array Gwei} :
-    scaleOrbitDeltas state pq (rewards, penalties) = .ok out ↔
+    (nodup : set.orbit.data.toList.Nodup) {out : RewardsAndPenalties} :
+    scaleOrbitDeltas state pq { rewards, penalties } = .ok out ↔
       -- Every orbit index resolves to a validator of the registry.
       (∀ i ∈ set.orbit.data, i.toNat < state.validators.data.size) ∧
       -- Each unslashed orbit index is inside both arrays, and both its deltas times `C` fit.
@@ -218,7 +222,8 @@ theorem scaleOrbitDeltas_ok_iff (state : BeaconState preset fork) (pq : .pq ≤ 
         (rewards[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64 ∧
         (penalties[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64) ∧
       -- Each unslashed orbit entry becomes `d * C / K`; slashed members and others stay.
-      out = (set.scaledAtUnslashed state rewards, set.scaledAtUnslashed state penalties) := by
+      out = { rewards := set.scaledAtUnslashed state rewards
+              penalties := set.scaledAtUnslashed state penalties } := by
   -- The pass reads the previous epoch's set itself.
   simp only [scaleOrbitDeltas, liftAccessor, read, Except.mapError, bind, Except.bind,
     ← Array.foldlM_toList]
@@ -297,8 +302,9 @@ theorem scaleOrbitDeltas_ok (state : BeaconState preset fork) (pq : .pq ≤ fork
     (fits : ∀ i ∈ set.unslashedOrbit state,
       (rewards[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64 ∧
         (penalties[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64) :
-    scaleOrbitDeltas state pq (rewards, penalties) =
-      .ok (set.scaledAtUnslashed state rewards, set.scaledAtUnslashed state penalties) :=
+    scaleOrbitDeltas state pq { rewards, penalties } =
+      .ok { rewards := set.scaledAtUnslashed state rewards
+            penalties := set.scaledAtUnslashed state penalties } :=
   (scaleOrbitDeltas_ok_iff state pq set rewards penalties read nodup).mpr
     ⟨resolves, fun i member => ⟨(inside i member).1, (inside i member).2, (fits i member).1,
       (fits i member).2⟩, rfl⟩
@@ -311,9 +317,10 @@ Its checked products give `d * C < 2^64` for each unslashed orbit delta. -/
 theorem scaleOrbitDeltas_eq_of_ok (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (set : AttestingSet preset) (rewards penalties : Array Gwei)
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
-    (nodup : set.orbit.data.toList.Nodup) {out : Array Gwei × Array Gwei}
-    (ok : scaleOrbitDeltas state pq (rewards, penalties) = .ok out) :
-    out = (set.scaledAtUnslashed state rewards, set.scaledAtUnslashed state penalties) ∧
+    (nodup : set.orbit.data.toList.Nodup) {out : RewardsAndPenalties}
+    (ok : scaleOrbitDeltas state pq { rewards, penalties } = .ok out) :
+    out = { rewards := set.scaledAtUnslashed state rewards
+            penalties := set.scaledAtUnslashed state penalties } ∧
       (∀ i ∈ set.orbit.data, i.toNat < state.validators.data.size) ∧
       ∀ i ∈ set.unslashedOrbit state, i.toNat < rewards.size ∧ i.toNat < penalties.size ∧
         (rewards[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64 ∧

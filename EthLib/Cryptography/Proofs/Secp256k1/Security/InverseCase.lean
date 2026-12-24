@@ -9,6 +9,8 @@ public import VCVio.CryptoFoundations.HardnessAssumptions.DiffieHellman
 
 This case wins at most as often as a solver of the discrete logarithm.
 
+It also compares the solver's success on a key from all scalars and on a nonzero key.
+
 It is the step from Game G2 to Game G3 of the proof of Theorem 2 of the source.
 
 Source: [Fersch, Kiltz, Poettering, CCS 2016][fkp], Theorem 2, Figure 7.
@@ -21,6 +23,124 @@ Source: [Fersch, Kiltz, Poettering, CCS 2016][fkp], Theorem 2, Figure 7.
 namespace EthLib.Cryptography.Secp256k1.Security
 
 open OracleComp OracleSpec ENNReal LazyPermutation
+
+section DLogSampling
+
+variable {F G : Type} [Field F] [DecidableEq F] [AddCommGroup G] [Module F G] [FinEnum F]
+
+/-- Draw a uniform nonzero scalar, as in Definition 1 of the source, and test the solver's guess. -/
+def dlogNonzeroExperiment (g : G)
+    (adversary : DiffieHellman.DLogAdversary F G) : ProbComp Bool := do
+  -- The list keeps `1`, so it is never empty and the default `1` is never drawn.
+  let x ← uniformOutside [0] 1
+  let guess ← adversary g (x • g)
+  return decide (guess = x)
+
+variable [SampleableType F]
+
+/-- The success probability over all scalars is the weighted sum for zero and nonzero scalars. -/
+theorem prEvent_dlogExperiment_eq (g : G) (adversary : DiffieHellman.DLogAdversary F G) :
+    Pr{let b ← DiffieHellman.dlogExperiment g adversary}[b = true] =
+      (FinEnum.card F : ℝ≥0∞)⁻¹ * Pr{let guess ← adversary g 0}[guess = 0] +
+        ((FinEnum.card F - 1 : ℕ) : ℝ≥0∞) / FinEnum.card F *
+          Pr{let b ← dlogNonzeroExperiment g adversary}[b = true] := by
+  let solve (x : F) : ProbComp Bool := do
+    let guess ← adversary g (x • g)
+    return decide (guess = x)
+  -- The sampler filters the list with the enumeration's equality test.
+  let scalars :=
+    letI : DecidableEq F := FinEnum.decEq
+    (FinEnum.toList F).filter fun x => x ∉ [0]
+  have hmem (x : F) : x ∈ scalars ↔ x ≠ 0 := by simp [scalars, FinEnum.mem_toList]
+  have hne : scalars ≠ [] := List.ne_nil_of_mem ((hmem 1).2 one_ne_zero)
+  have hlen : scalars.length = FinEnum.card F - 1 := by
+    have hfilter : scalars = (FinEnum.toList F).erase 0 := by
+      rw [FinEnum.nodup_toList.erase_eq_filter]
+      unfold scalars
+      congr 1
+      funext x
+      apply Bool.eq_iff_iff.mpr
+      simp only [List.mem_singleton, decide_eq_true_eq, bne_iff_ne]
+    rw [hfilter, List.length_erase_of_mem (FinEnum.mem_toList 0)]
+    simp [FinEnum.toList]
+  have hlength : (scalars.length : ℝ≥0∞) ≠ 0 :=
+    Nat.cast_ne_zero.2 (by simpa using hne)
+  let nonzeroSum := ∑ x : {x : F // x ≠ 0}, Pr{let b ← solve x}[b = true]
+  have hall : Pr{let b ← DiffieHellman.dlogExperiment g adversary}[b = true] =
+      (FinEnum.card F : ℝ≥0∞)⁻¹ * (Pr{let guess ← adversary g 0}[guess = 0] + nonzeroSum) := by
+    change Pr{let b ← ($ᵗ F >>= solve)}[b = true] = _
+    rw [prEvent_bind_eq_sum_fintype]
+    simp only [SampleableType.prEvent_uniformSample_eq_singleton, ← FinEnum.card_eq_fintypeCard,
+      ← Finset.mul_sum, Fintype.sum_eq_add_sum_subtype_ne _ (0 : F)]
+    simp only [nonzeroSum, solve, zero_smul, prEvent_norm, decide_eq_true_eq, mul_add]
+  have hnonzero : Pr{let b ← dlogNonzeroExperiment g adversary}[b = true] =
+      (scalars.length : ℝ≥0∞)⁻¹ * nonzeroSum := by
+    change Pr{let b ← (uniformFrom scalars 1 >>= solve)}[b = true] = _
+    dsimp only [nonzeroSum]
+    rw [prEvent_bind_eq_sum_fintype, Fintype.sum_eq_add_sum_subtype_ne _ (0 : F),
+      prEvent_uniformFrom_eq_of_notMem hne 1 (by simp [hmem]), zero_mul, zero_add,
+      Finset.mul_sum]
+    refine Finset.sum_congr rfl fun x _ => ?_
+    rw [prEvent_uniformFrom_eq_of_mem (FinEnum.nodup_toList.filter _) 1 ((hmem x).2 x.2)]
+  rw [hall, hnonzero, ← hlen, mul_add, ENNReal.div_eq_inv_mul, mul_assoc,
+    ENNReal.mul_inv_cancel_left hlength (ENNReal.natCast_ne_top _)]
+
+/-- Either success probability is at most the other plus `1 / n`, where `n` counts the scalars. -/
+private theorem prEvent_dlogExperiment_bounds (g : G)
+    (adversary : DiffieHellman.DLogAdversary F G) :
+    let all := Pr{let b ← DiffieHellman.dlogExperiment g adversary}[b = true]
+    let nonzero := Pr{let b ← dlogNonzeroExperiment g adversary}[b = true]
+    all ≤ nonzero + (FinEnum.card F : ℝ≥0∞)⁻¹ ∧
+      nonzero ≤ all + (FinEnum.card F : ℝ≥0∞)⁻¹ := by
+  let n := FinEnum.card F
+  let zeroWeight := (n : ℝ≥0∞)⁻¹
+  let nonzeroWeight := ((n - 1 : ℕ) : ℝ≥0∞) / n
+  let pNonzero := Pr{let b ← dlogNonzeroExperiment g adversary}[b = true]
+  let pZero := Pr{let guess ← adversary g 0}[guess = 0]
+  have hn : 0 < n := by
+    dsimp [n]
+    rw [FinEnum.card_eq_fintypeCard]
+    exact Fintype.card_pos
+  have hweights : zeroWeight + nonzeroWeight = 1 := by
+    dsimp [zeroWeight, nonzeroWeight]
+    rw [← one_div, ← ENNReal.add_div, ← Nat.cast_one, ← Nat.cast_add,
+      show 1 + (n - 1) = n by omega,
+      ENNReal.div_self (Nat.cast_ne_zero.2 hn.ne') (ENNReal.natCast_ne_top _), Nat.cast_one]
+  have hnonzeroWeight : nonzeroWeight ≤ 1 := calc
+    nonzeroWeight ≤ zeroWeight + nonzeroWeight := le_add_self
+    _ = 1 := hweights
+  have hzero : pZero ≤ 1 := prEvent_le_one _
+  have hnonzero : pNonzero ≤ 1 := prEvent_le_one _
+  dsimp only
+  rw [prEvent_dlogExperiment_eq]
+  change zeroWeight * pZero + nonzeroWeight * pNonzero ≤ pNonzero + zeroWeight ∧
+    pNonzero ≤ zeroWeight * pZero + nonzeroWeight * pNonzero + zeroWeight
+  constructor
+  · calc
+      zeroWeight * pZero + nonzeroWeight * pNonzero ≤ zeroWeight * 1 + 1 * pNonzero :=
+        add_le_add (mul_le_mul_right hzero _) (mul_le_mul_left hnonzeroWeight _)
+      _ = pNonzero + zeroWeight := by simp [add_comm]
+  · calc
+      pNonzero = (zeroWeight + nonzeroWeight) * pNonzero := by rw [hweights, one_mul]
+      _ = nonzeroWeight * pNonzero + zeroWeight * pNonzero := by rw [add_mul, add_comm]
+      _ ≤ (zeroWeight * pZero + nonzeroWeight * pNonzero) + zeroWeight :=
+        add_le_add le_add_self (by simpa using mul_le_mul_right hnonzero zeroWeight)
+
+/-- The success over all scalars is at most the success over nonzero scalars plus `1 / n`. -/
+theorem prEvent_dlogExperiment_le_nonzero_add_inv_card (g : G)
+    (adversary : DiffieHellman.DLogAdversary F G) :
+    Pr{let b ← DiffieHellman.dlogExperiment g adversary}[b = true] ≤
+      Pr{let b ← dlogNonzeroExperiment g adversary}[b = true] + (FinEnum.card F : ℝ≥0∞)⁻¹ :=
+  (prEvent_dlogExperiment_bounds g adversary).1
+
+/-- The success over nonzero scalars is at most the success over all scalars plus `1 / n`. -/
+theorem prEvent_dlogNonzeroExperiment_le_add_inv_card (g : G)
+    (adversary : DiffieHellman.DLogAdversary F G) :
+    Pr{let b ← dlogNonzeroExperiment g adversary}[b = true] ≤
+      Pr{let b ← DiffieHellman.dlogExperiment g adversary}[b = true] + (FinEnum.card F : ℝ≥0∞)⁻¹ :=
+  (prEvent_dlogExperiment_bounds g adversary).2
+
+end DLogSampling
 
 variable {F G A M : Type}
 
@@ -257,17 +377,23 @@ private theorem mem_of_mem_support_dlogOracle_inl (scheme : Scheme F G A M)
     obtain ⟨b, -, rfl⟩ := hz
     simp
 
-/-- A forgery that passes the check has nonzero `t`, `s` and `U = H(m) g + t X`.
-
-Its point is the point of a pair of the final cache. -/
-theorem of_mem_support_dlogImpl_keyOnlyRunQ (scheme : Scheme F G A M) (inImage : A → Bool)
+/-- A forgery that passes the check has nonzero `t`, `s` and `U = H(m) g + t X`. -/
+theorem of_mem_support_dlogImpl_keyOnlyRunQ
+    -- The scheme, the test of the image, the forger, the key `X` and a starting state `s`.
+    (scheme : Scheme F G A M) (inImage : A → Bool)
     (adversary : KeyOnlyAdversary F G A M) (X : G) (s : DLogState F A)
+    -- The value `z` is an outcome: a forgery, the result of its check, and a state.
     {z : ((M × F × F) × Bool) × DLogState F A}
+    -- The outcome `z` is possible for the run of the forger and its check, from `s`.
     (hz : z ∈ support
       ((simulateQ (dlogImpl scheme inImage) (keyOnlyRunQ scheme adversary X)).run s))
+    -- The check passes.
     (hv : z.1.2 = true) :
+    -- The scalars `t` and `s` of the forgery are nonzero.
     z.1.1.2.1 ≠ 0 ∧ z.1.1.2.2 ≠ 0 ∧
+      -- The point `U = H(m) g + t X` is nonzero.
       scheme.hash z.1.1.1 • scheme.g + z.1.1.2.1 • X ≠ 0 ∧
+      -- The forgery's point is the point of a pair of the final cache.
       forgeryPoint scheme X z.1.1 ∈ z.2.1.1.1.map Prod.fst := by
   simp only [keyOnlyRunQ, simulateQ_bind, StateT.run_bind, support_bind, Set.mem_iUnion,
     exists_prop] at hz
@@ -347,27 +473,30 @@ def inverseSolver (scheme : Scheme F G A M) (inImage : A → Bool)
 
 variable [UniformAnswerMeasure (Unit →ₒ A)] [SampleableType A] [SampleableType F]
 
-/-- **A key-only forgery on an inverse pair gives the discrete logarithm.**
-
-Draw the key, and run the forger with the outside oracle on it.
-
-Say the check passes, and the forgery's point is not in the log of new forward pairs.
-
-That happens at most as often as the solver above finds the discrete logarithm of the key.
-
-The base point must be nonzero, and `2` must be nonzero in the scalars.
-
-The encoding must be semi-injective, and opposite points must share their encoding.
-
-The test must agree with the search over all scalars. -/
-theorem prEvent_inverse_le_dlog {scheme : Scheme F G A M} {inImage : A → Bool}
+/-- **A key-only forgery on an inverse pair gives the discrete logarithm.** -/
+theorem prEvent_inverse_le_dlog
+    -- The scheme, and the test of the inverse solver.
+    {scheme : Scheme F G A M} {inImage : A → Bool}
+    -- The test agrees with the search over all scalars for a nonzero multiple of `g`.
     (hImage : ∀ α, inImage α = encodesPoint scheme α)
-    (hg : scheme.g ≠ 0) (h2 : (2 : F) ≠ 0) (hsemi : scheme.SemiInjective) (hneg : scheme.EncodeNeg)
+    -- The base point is nonzero.
+    (hg : scheme.g ≠ 0)
+    -- The element `2` is nonzero in the scalars.
+    (h2 : (2 : F) ≠ 0)
+    -- The encoding is semi-injective.
+    (hsemi : scheme.SemiInjective)
+    -- Opposite points share their encoding.
+    (hneg : scheme.EncodeNeg)
+    -- The key-only forger.
     (adversary : KeyOnlyAdversary F G A M) :
+    -- Draw the key uniformly, and run the forger with the outside oracle on it.
     Pr{let x ← liftComp ($ᵗ F : ProbComp F) (OutsideSpec A)
        let tr ← keyOnlyOutsideRun scheme adversary (x • scheme.g)}[
+      -- The check passes.
       tr.verified = true ∧
+        -- The forgery's point is not in the log of new forward pairs.
         forgeryPoint scheme (x • scheme.g) tr.forgery ∉ tr.forward.map Prod.fst] ≤
+      -- That happens at most as often as the inverse solver finds the discrete logarithm.
       Pr{let b ← DiffieHellman.dlogExperiment scheme.g (inverseSolver scheme inImage adversary)}[
         b = true] := by
   -- Their Game G3 stops with `0` in line 12 when the forgery's pair is an inverse pair.
@@ -427,5 +556,37 @@ theorem prEvent_inverse_le_dlog {scheme : Scheme F G A M} {inImage : A → Bool}
       rw [hqe, hpeq] at h3
       simp at h3
     · exact h1 _ hc0 (by rw [hpeq, forgeryPoint_smul])
+
+/-- An inverse-pair forgery's chance is at most the solver's nonzero-key success plus `1 / n`. -/
+theorem prEvent_inverse_le_dlog_nonzero
+    -- The scheme, and the test of the inverse solver.
+    {scheme : Scheme F G A M} {inImage : A → Bool}
+    -- The test agrees with the search over all scalars for a nonzero multiple of `g`.
+    (hImage : ∀ α, inImage α = encodesPoint scheme α)
+    -- The base point is nonzero.
+    (hg : scheme.g ≠ 0)
+    -- The element `2` is nonzero in the scalars.
+    (h2 : (2 : F) ≠ 0)
+    -- The encoding is semi-injective.
+    (hsemi : scheme.SemiInjective)
+    -- Opposite points share their encoding.
+    (hneg : scheme.EncodeNeg)
+    -- The key-only forger.
+    (adversary : KeyOnlyAdversary F G A M) :
+    -- Draw the key uniformly, and run the forger with the outside oracle on it.
+    Pr{let x ← liftComp ($ᵗ F : ProbComp F) (OutsideSpec A)
+       let tr ← keyOnlyOutsideRun scheme adversary (x • scheme.g)}[
+      -- The check passes.
+      tr.verified = true ∧
+        -- The forgery's point is not in the log of new forward pairs.
+        forgeryPoint scheme (x • scheme.g) tr.forgery ∉ tr.forward.map Prod.fst] ≤
+      -- That is at most the chance that the inverse solver wins on a nonzero key.
+      Pr{let b ← dlogNonzeroExperiment scheme.g (inverseSolver scheme inImage adversary)}[
+        b = true] +
+        -- Plus `1 / n`, where `n` counts all scalars.
+        (FinEnum.card F : ℝ≥0∞)⁻¹ :=
+  (prEvent_inverse_le_dlog hImage hg h2 hsemi hneg adversary).trans
+    (prEvent_dlogExperiment_le_nonzero_add_inv_card scheme.g
+      (inverseSolver scheme inImage adversary))
 
 end EthLib.Cryptography.Secp256k1.Security

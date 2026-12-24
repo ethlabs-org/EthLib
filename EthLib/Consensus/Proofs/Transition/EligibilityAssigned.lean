@@ -118,7 +118,7 @@ theorem eligibleKept_initiateValidatorExit {s t : BeaconState preset fork} {inde
     (step : initiateValidatorExit config s index = .ok t) : EligibleKept s t := by
   obtain ⟨v, found, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok step
   · exact .refl _
-  obtain ⟨_, _, queuedEq⟩ := exitQueue_eq queue
+  obtain ⟨_, _, queuedEq⟩ := exitEpochAndUpdateChurnAtFork_eq queue
   have read : getValidator queued index = .ok v := by rw [queuedEq]; exact found
   have first : EligibleKept s queued := .of_data (by rw [queuedEq])
   exact first.trans (.setValidator read set (assignedEligible_of_marks rfl rfl))
@@ -152,7 +152,7 @@ private theorem earliestLe_exit {electra : .pectra ≤ fork} {s t : BeaconState 
     EarliestLe electra s t := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok ok
   · exact earliestLe_eq rfl
-  obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
   rw [setValidator_eq_setValidatorAt] at set
   obtain ⟨_, rfl⟩ := setValidatorAt_ok set
   exact earliestLe_eq rfl
@@ -166,7 +166,7 @@ theorem earliestLe_addValidator {electra : .pectra ≤ fork} {s t : BeaconState 
   split at computed
   · simp only [addValidatorToRegistryAltair, bind_ok_iff, liftAccessor_ok,
       pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
     exact earliestLe_eq rfl
   · split at computed <;> cases computed
     exact earliestLe_eq rfl
@@ -186,7 +186,7 @@ theorem earliestLeLaws (electra : .pectra ≤ fork) :
     exact earliestLe_setBalance set
   initiateValidatorExit := earliestLe_exit
   bookConsolidation state _ _ _ _ epoch _ _ queued := by
-    have spent := (churnQueue_spend queued).1
+    have spent := (placeInChurnQueue_spend queued).1
     change state.earliestConsolidationEpoch _ ≤ epoch
     rw [UInt64.le_iff_toNat_le, UInt64.toNat_max] at spent
     rw [UInt64.le_iff_toNat_le]
@@ -271,7 +271,7 @@ private theorem updateRegistryEntryElectra_other (_pq : .pq ≤ fork) {activatio
     obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ :=
       initiateValidatorExit_ok (liftAccessor_ok.mp exited)
     · exact ⟨rfl, rfl⟩
-    obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+    obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
     rw [setValidator_eq_setValidatorAt] at set
     obtain ⟨_, rfl⟩ := setValidatorAt_ok set
     simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, indexNat,
@@ -315,7 +315,7 @@ private theorem updateRegistryEntryElectra_at (_pq : .pq ≤ fork) {activation :
     obtain ⟨x, xFound, ⟨_, rfl⟩ | ⟨_, _, exitEpoch, withdrawableEpoch, queue, _, set⟩⟩ :=
       initiateValidatorExit_ok (liftAccessor_ok.mp exited)
     · exact ⟨w, read, rfl, .inl ⟨rfl, unqueued⟩⟩
-    obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+    obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
     have xRead := getValidator_eq_ok_iff.mp xFound
     rw [indexNat, read] at xRead
     obtain rfl := Option.some.inj xRead
@@ -383,7 +383,7 @@ theorem EligibleKept.of_exitAtOnce {s a t : BeaconState preset fork}
   split at found
   · cases found
     rename_i atEnd
-    exact ⟨{ getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey vrfRoot with
+    exact ⟨{ validatorOfDeposit preset fork pubkey credentials amount xmssPubkey vrfRoot with
       exitEpoch := exit, withdrawableEpoch := withdrawable }, by simp only [atEnd, ↓reduceIte],
       assignedEligible_of_marks rfl rfl held⟩
   · rename_i notEnd
@@ -683,7 +683,7 @@ theorem checkpoints_advanceSlot {s t : BeaconState preset fork}
   show run.epoched.previousJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
     run.epoched.currentJustifiedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH ∧
     run.epoched.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH
-  obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨_, crossed⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
   · obtain ⟨justified, justifiedOk, frame⟩ := processEpoch_frame crossed
     rw [frame.toFrame.previousJustified, frame.toFrame.currentJustified,
       frame.toFrame.finalized]
@@ -732,7 +732,7 @@ theorem bookedKept_advanceSlot_of_pq (pq : .pq ≤ fork) {s t : BeaconState pres
   have first : BookedKept (Nat.le_trans (by decide) pq) s run.cached :=
     .of_kept (earliestLe_eq (by rw [cached])) (.of_data (by rw [cached]))
   have second : BookedKept (Nat.le_trans (by decide) pq) run.cached run.epoched := by
-    obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, crossed⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact bookedKept_processEpoch_of_pq pq (by rw [cached]; exact checkpoints) crossed
     · rw [same]
       exact .refl _

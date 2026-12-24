@@ -8,17 +8,18 @@ public import EthLib.Execution.Proofs.Evm.Logic.Route
 
 The rule for calls along a route covers a call whose step sends a message.
 
-The facts here cover the other outcomes of that step, for every kind of call that sends no value.
-
-They hold at every fork from Berlin, with one counter of gas, along either route.
+The facts here cover the other outcomes of that step.
 
 The outcomes are these:
 
-- A call with less gas than its price before the gas it passes on fails, or halts the frame.
-- A call at the greatest depth, with at least that price in gas, sends no message.
-- From Pectra, a call fails, or halts the frame, when the state fails to give the delegate code.
+- From Berlin, a call with no value, short of its price before the gas it passes on, fails or halts.
+- From Berlin, a call with no value at the greatest depth, and gas for that price, sends no message.
+- From Berlin, any call fails or halts under any meter if the state lacks the code at its address.
+- From Pectra, any call fails or halts under any meter if the state lacks the delegate code.
 
-Out of scope: a call that sends value, and a creation.
+The first two hold with one counter of gas.
+
+Out of scope: a creation, and the other outcomes of a call that sends value (see `Logic/Call.lean`).
 -/
 
 @[expose] public section
@@ -27,87 +28,111 @@ namespace EthLib.Execution.Evm.Logic
 
 open EthLib.Base (Fork U256 Address toAddressMasked)
 open GasCosts
+open EthLib.Execution.State (TransactionState)
 
 variable {fork : Fork}
 
-/-- The step of a call that sends no value of its own, short of its price, does not succeed.
-
-That price is the access to the address and to the delegate if any, and the growth of memory.
-
-The step fails, or halts the frame with an error.
-
-It holds at every fork from Berlin. -/
-theorem callStep_fails_of_routes (hfork : .berlin ≤ fork) {kind : CallKind}
+/-- The step of a call that sends no value of its own, short of its price, does not succeed. -/
+theorem callStep_fails_of_routes
+    -- The fork is Berlin or later, so the access of EIP-2929 is priced.
+    (hfork : .berlin ≤ fork)
+    -- The kind of the call is CALL, CALLCODE, DELEGATECALL or STATICCALL.
+    {kind : CallKind}
+    -- Take a frame, its operands, the rest of its stack and the code of the callee.
     {evm : Evm fork Nat} {g a i isz o osz : U256} {rest : List U256} {calleeCode : ByteArray}
+    -- `route` is the route from that code to the code that runs.
     {route : Route}
+    -- CALL and CALLCODE pop a value, here 0, and DELEGATECALL and STATICCALL pop none.
     (hst : evm.stack.val =
       g :: a :: ((if kind.sendsValue then [0] else []) ++ i :: isz :: o :: osz :: rest))
+    -- The code of the callee is in the state.
     (hcode : evm.state.getCode (evm.state.getAccount (toAddressMasked a)).codeHash = .ok calleeCode)
+    -- The route goes from that code to the code that runs, through an EIP-7702 delegation if any.
     (hroute : Routes fork evm.state calleeCode route)
+    -- The gas of the frame is less than the price of the call before the gas it passes on.
     (hgas : evm.gas <
-      callBaseCost fork (decide (toAddressMasked a ∉ evm.substate.accessedAddresses)) +
+      -- That price is the access to the address.
+      callBaseCost fork (AccessKind.of (toAddressMasked a) evm.substate.accessedAddresses) +
+      -- It adds the access to the delegate, if any.
       routeCost fork (evm.substate.accessedAddresses.insert (toAddressMasked a)) route +
+      -- It adds the growth of memory.
       (extendMemory evm.memory.size [(i, isz), (o, osz)]).cost) :
+    -- The step fails, or halts the frame with an error.
     StepFails (callStep kind evm) := by
   obtain ⟨stack, -, h⟩ := callStep_of_routes hfork hst hcode hroute rfl rfl rfl
   simp only at h
-  generalize callBaseCost fork (decide (toAddressMasked a ∉ evm.substate.accessedAddresses)) =
+  generalize callBaseCost fork (AccessKind.of (toAddressMasked a) evm.substate.accessedAddresses) =
     cb at h hgas
   generalize routeCost fork (evm.substate.accessedAddresses.insert (toAddressMasked a)) route =
     dc at h hgas
   generalize extendMemory evm.memory.size [(i, isz), (o, osz)] = growth at h hgas
   rw [h]
   by_cases hG : fork ≥ .glamsterdam
-  -- From Glamsterdam, a check of the gas comes before the read of the delegate.
-  --
-  -- It fails the step or halts the frame.
+  -- From Glamsterdam, a gas check before the delegate is read fails the step or halts the frame.
   · by_cases c1 : evm.gas < cb + growth.cost
     · simp only [hG, c1, and_self, ↓reduceIte]
       exact .inl ⟨_, rfl⟩
     have c2 : evm.gas < cb + growth.cost + dc := by omega
     simp only [hG, c1, c2, and_self, and_false, ↓reduceIte]
-    exact .inr ⟨_, rfl, rfl, nofun⟩
+    exact .inr ⟨_, rfl, rfl, nofun, rfl⟩
   -- Up to BPO5, the charge of the call fails and the frame halts.
-  have hle : cb + dc ≤ (messageCallGas fork 0 g.toNat evm.gas growth.cost (cb + dc)).cost := by
-    simp [messageCallGas, messageCallGasUsing]
+  have hle : cb + dc ≤ (messageCallGas fork 0 g.toNat evm.gas growth.cost (cb + dc)).cost :=
+    extraGas_le_cost
   have c3 : evm.gas <
       (messageCallGas fork 0 g.toNat evm.gas growth.cost (cb + dc)).cost + growth.cost := by omega
   simp only [hG, c3, false_and, ↓reduceIte]
-  exact .inr ⟨_, rfl, rfl, nofun⟩
+  exact .inr ⟨_, rfl, rfl, nofun, rfl⟩
 
-/-- The step of a call that sends no value of its own, at the greatest depth, sends no message.
-
-It holds at every fork from Berlin. -/
-theorem callStep_deep_of_routes (hfork : .berlin ≤ fork) {kind : CallKind}
+/-- The step of a call that sends no value of its own, at the greatest depth, sends no message. -/
+theorem callStep_deep_of_routes
+    -- The fork is Berlin or later, so the access of EIP-2929 is priced.
+    (hfork : .berlin ≤ fork)
+    -- The kind of the call is CALL, CALLCODE, DELEGATECALL or STATICCALL.
+    {kind : CallKind}
+    -- Take a frame, its operands, the rest of its stack and the code of the callee.
     {evm : Evm fork Nat} {g a i isz o osz : U256} {rest : List U256} {calleeCode : ByteArray}
+    -- `route` is the route from that code to the code that runs.
     {route : Route}
+    -- CALL and CALLCODE pop a value, here 0, and DELEGATECALL and STATICCALL pop none.
     (hst : evm.stack.val =
       g :: a :: ((if kind.sendsValue then [0] else []) ++ i :: isz :: o :: osz :: rest))
+    -- The code of the callee is in the state.
     (hcode : evm.state.getCode (evm.state.getAccount (toAddressMasked a)).codeHash = .ok calleeCode)
+    -- The route goes from that code to the code that runs, through an EIP-7702 delegation if any.
     (hroute : Routes fork evm.state calleeCode route)
+    -- One more frame would pass the limit on the depth.
     (hdeep : STACK_DEPTH_LIMIT < evm.message.depth + 1)
     -- The gas of the frame covers at least the price of the access, the route and memory.
-    (hgas : callBaseCost fork (decide (toAddressMasked a ∉ evm.substate.accessedAddresses)) +
+    (hgas : callBaseCost fork (AccessKind.of (toAddressMasked a) evm.substate.accessedAddresses) +
       routeCost fork (evm.substate.accessedAddresses.insert (toAddressMasked a)) route +
       (extendMemory evm.memory.size [(i, isz), (o, osz)]).cost ≤ evm.gas) :
+    -- The step succeeds and the frame goes on with a state `after`.
     ∃ after, callStep kind evm = .ok (.next after) ∧
-      after.code = evm.code ∧ after.validJumpDestinations = evm.validJumpDestinations ∧
-      -- The frame then pushes 0 and goes on to the next opcode, with empty return data.
-      after.message = evm.message ∧ after.pc = evm.pc + 1 ∧ after.stack.val = 0 :: rest ∧
-      after.running = evm.running ∧ after.error = evm.error ∧ after.output = evm.output ∧
+      -- The code, its jump destinations and the message stay.
+      after.code = evm.code ∧
+      after.validJumpDestinations = evm.validJumpDestinations ∧
+      after.message = evm.message ∧
+      -- The frame goes on to the next opcode.
+      after.pc = evm.pc + 1 ∧
+      -- The frame pushes 0 in place of the operands.
+      after.stack.val = 0 :: rest ∧
+      -- The frame keeps its running flag, its error and its output.
+      after.running = evm.running ∧
+      after.error = evm.error ∧
+      after.output = evm.output ∧
+      -- The return data is empty.
       after.returnData = .empty ∧
-      -- The frame pays only that price and grows its memory.
-      --
-      -- It gets back the gas that it would pass on.
+      -- The frame grows its memory to cover the input and the output ranges.
       after.memory = memoryExtend evm.memory
         (extendMemory evm.memory.size [(i, isz), (o, osz)]).expandBy ∧
+      -- The frame pays only that price, and gets back the gas that it would pass on.
       after.gas = evm.gas -
-        (callBaseCost fork (decide (toAddressMasked a ∉ evm.substate.accessedAddresses)) +
+        (callBaseCost fork (AccessKind.of (toAddressMasked a) evm.substate.accessedAddresses) +
         routeCost fork (evm.substate.accessedAddresses.insert (toAddressMasked a)) route +
         (extendMemory evm.memory.size [(i, isz), (o, osz)]).cost) := by
   obtain ⟨stack, hstack, h⟩ := callStep_of_routes hfork hst hcode hroute rfl rfl rfl
   simp only at h
-  generalize callBaseCost fork (decide (toAddressMasked a ∉ evm.substate.accessedAddresses)) =
+  generalize callBaseCost fork (AccessKind.of (toAddressMasked a) evm.substate.accessedAddresses) =
     cb at h hgas ⊢
   generalize routeCost fork (evm.substate.accessedAddresses.insert (toAddressMasked a)) route =
     dc at h hgas ⊢
@@ -146,21 +171,28 @@ theorem callStep_deep_of_routes (hfork : .berlin ≤ fork) {kind : CallKind}
     simp only [advance, hst', hstack, GasMeter.credit, GasMeter.refill, GasMeter.drain, true_and]
     omega
 
-/-- The step of a call that sends no value of its own fails when the state lacks its delegate code.
-
-From Pectra, the code of the address delegates to `d`, and the state fails to give the code of `d`.
-
-The step then fails, or halts the frame with an error.
-
-From Glamsterdam, a check of the gas may come first: the step fails with out of gas, or halts. -/
-theorem callStep_fails_of_missing {kind : CallKind}
-    {evm : Evm fork Nat} {g a i isz o osz : U256} {rest : List U256} {calleeCode : ByteArray}
+/-- A call step fails when the state lacks the code of its delegate, at any value it pops. -/
+private theorem callStep_fails_of_missing_any_value
+    -- The kind of the call is CALL, CALLCODE, DELEGATECALL or STATICCALL.
+    {kind : CallKind}
+    -- Take a meter of gas, of any kind.
+    {Meter : Type} [GasMeter Meter]
+    -- Take a frame, its operands, the rest of its stack and the code of the callee.
+    {evm : Evm fork Meter} {g a v i isz o osz : U256} {rest : List U256} {calleeCode : ByteArray}
+    -- `d` is the delegate, and `e` is the error of the state.
     {d : Address} {e : State.StateError}
+    -- CALL and CALLCODE pop the value `v`, and DELEGATECALL and STATICCALL pop none.
     (hst : evm.stack.val =
-      g :: a :: ((if kind.sendsValue then [0] else []) ++ i :: isz :: o :: osz :: rest))
+      g :: a :: ((if kind.sendsValue then [v] else []) ++ i :: isz :: o :: osz :: rest))
+    -- The code of the callee is in the state.
     (hcode : evm.state.getCode (evm.state.getAccount (toAddressMasked a)).codeHash = .ok calleeCode)
-    (hpectra : .pectra ≤ fork) (hdelegate : delegatedAddress calleeCode = some d)
+    -- The fork is Pectra or later, so the call follows an EIP-7702 delegation.
+    (hpectra : .pectra ≤ fork)
+    -- The code of the address delegates to `d`.
+    (hdelegate : delegatedAddress calleeCode = some d)
+    -- The state fails to give the code of `d`, with the error `e`.
     (hmissing : evm.state.getCode (evm.state.getAccount d).codeHash = .error e) :
+    -- The step fails, or halts the frame with an error.
     StepFails (callStep kind evm) := by
   rcases evm with ⟨pc, ⟨l, hl⟩, memory, code, valid, gas, running, message, output, returnData,
     state, substate, error⟩
@@ -172,40 +204,160 @@ theorem callStep_fails_of_missing {kind : CallKind}
     simp [hpectra, hdelegate]
   have hab : (EvmError.state e).aborts = true := rfl
   have hab' : EvmError.outOfGas.aborts = false := rfl
+  -- From Glamsterdam, a check may come first: the step fails, or halts out of gas.
   by_cases hG : fork ≥ .glamsterdam
-  · by_cases hk1 : gas <
-        callBaseCost fork (!decide (toAddressMasked a ∈ substate.accessedAddresses)) +
+  · -- CALL with a nonzero value in a static frame fails right after its pops.
+    by_cases hS : kind = .call ∧ message.isStatic = true ∧ v ≠ 0
+    · obtain ⟨rfl, hS1, hS2⟩ := hS
+      exact .inl ⟨_, callStep_of_static_value_of_glamsterdam
+        (call := ⟨g, toAddressMasked a, v, i, isz, o, osz⟩) hG rfl hS1 hS2⟩
+    have hS' : kind = .call → ¬(message.isStatic = true ∧ ¬v = 0#256) := fun hk h => hS ⟨hk, h⟩
+    -- `V` is the price of the value that the call pops, or of 0.
+    generalize hV : callValueCost fork (if kind.sendsValue then v else 0#256) = V
+    by_cases hk1 : GasMeter.gasLeft gas <
+        callBaseCost fork (AccessKind.of (toAddressMasked a) substate.accessedAddresses) + V +
         (extendMemory memory.size [(i, isz), (o, osz)]).cost
     · refine .inl ⟨.outOfGas, ?_⟩
       cases kind <;>
+      simp only [CallKind.sendsValue, Bool.false_eq_true, ↓reduceIte] at hV <;>
       simp [callStep_eq, popCallOperands, popCallValue, CallKind.sendsValue, popWord, Stack.pop,
-        bind, Except.bind, pure, Except.pure, accessAddress, hfork, checkGas, hG, callValueCost,
-        hk1, GasMeter.gasLeft, throw, throwThe, MonadExceptOf.throw]
-    · by_cases hk2 : gas <
-          callBaseCost fork (!decide (toAddressMasked a ∈ substate.accessedAddresses)) +
+        bind, Except.bind, pure, Except.pure, accessAddress, hfork, checkGas, hG, hS', hV,
+        hk1, throw, throwThe, MonadExceptOf.throw]
+    · by_cases hk2 : GasMeter.gasLeft gas <
+          callBaseCost fork (AccessKind.of (toAddressMasked a) substate.accessedAddresses) + V +
           (extendMemory memory.size [(i, isz), (o, osz)]).cost +
           accountAccessCost fork
-            (!decide (toAddressMasked a = d) && !decide (d ∈ substate.accessedAddresses))
+            (AccessKind.of d (substate.accessedAddresses.insert (toAddressMasked a)))
       · refine .inr ?_
         cases kind <;>
+        simp only [CallKind.sendsValue, Bool.false_eq_true, ↓reduceIte] at hV <;>
         simp [hab', callStep_eq, popCallOperands, popCallValue, CallKind.sendsValue, popWord,
           Stack.pop, bind, Except.bind, pure, Except.pure, accessAddress, hfork, checkGas, hG,
-          accessDelegation, bindDelegation, accountCode, recordAccountRead,
-          hcode, hdel',
-          Except.mapError, keepReads, callValueCost, hk1, hk2, GasMeter.gasLeft, exceptionalHalt,
-          throw, throwThe, MonadExceptOf.throw]
+          hS', accessDelegation, bindDelegation, TransactionState.getAccountCode,
+          recordAccountRead, hcode, hdel', Except.mapError, keepReads, hV, hk1, hk2,
+          exceptionalHalt, throw, throwThe, MonadExceptOf.throw]
       · refine .inl ⟨.state e, ?_⟩
         cases kind <;>
+        simp only [CallKind.sendsValue, Bool.false_eq_true, ↓reduceIte] at hV <;>
         simp [hab, callStep_eq, popCallOperands, popCallValue, CallKind.sendsValue, popWord,
           Stack.pop, bind, Except.bind, pure, Except.pure, accessAddress, hfork, checkGas, hG,
-          accessDelegation, bindDelegation, accountCode, recordAccountRead,
-          hcode, hdel', hmissing,
-          Except.mapError, keepReads, callValueCost, hk1, hk2, GasMeter.gasLeft]
+          hS', accessDelegation, bindDelegation, TransactionState.getAccountCode,
+          recordAccountRead, hcode, hdel', hmissing, Except.mapError, keepReads, hV, hk1, hk2]
   · refine .inl ⟨.state e, ?_⟩
     cases kind <;>
     simp [hab, callStep_eq, popCallOperands, popCallValue, CallKind.sendsValue, popWord, Stack.pop,
       bind, Except.bind, pure, Except.pure, accessAddress, hfork, checkGas, hG, accessDelegation,
-      bindDelegation, accountCode, recordAccountRead, hcode, hdel', hmissing,
+      bindDelegation, TransactionState.getAccountCode, recordAccountRead, hcode, hdel', hmissing,
+      Except.mapError, keepReads]
+
+/-- A call step with no value of its own fails when the state lacks the code of its delegate. -/
+theorem callStep_fails_of_missing
+    -- The kind of the call is CALL, CALLCODE, DELEGATECALL or STATICCALL.
+    {kind : CallKind}
+    -- Take a meter of gas, of any kind.
+    {Meter : Type} [GasMeter Meter]
+    -- Take a frame, its operands, the rest of its stack and the code of the callee.
+    {evm : Evm fork Meter} {g a i isz o osz : U256} {rest : List U256} {calleeCode : ByteArray}
+    -- `d` is the delegate, and `e` is the error of the state.
+    {d : Address} {e : State.StateError}
+    -- CALL and CALLCODE pop a value, here 0, and DELEGATECALL and STATICCALL pop none.
+    (hst : evm.stack.val =
+      g :: a :: ((if kind.sendsValue then [0] else []) ++ i :: isz :: o :: osz :: rest))
+    -- The code of the callee is in the state.
+    (hcode : evm.state.getCode (evm.state.getAccount (toAddressMasked a)).codeHash = .ok calleeCode)
+    -- The fork is Pectra or later, so the call follows an EIP-7702 delegation.
+    (hpectra : .pectra ≤ fork)
+    -- The code of the address delegates to `d`.
+    (hdelegate : delegatedAddress calleeCode = some d)
+    -- The state fails to give the code of `d`, with the error `e`.
+    (hmissing : evm.state.getCode (evm.state.getAccount d).codeHash = .error e) :
+    -- The step fails, or halts the frame with an error.
+    StepFails (callStep kind evm) :=
+  callStep_fails_of_missing_any_value (v := 0) hst hcode hpectra hdelegate hmissing
+
+/-- CALL or CALLCODE at any value fails, or halts, when the state lacks the code of its delegate. -/
+theorem callStep_fails_of_missing_of_sendsValue
+    -- The kind of the call is CALL or CALLCODE, which pop a value.
+    {kind : CallKind} (hkind : kind.sendsValue = true)
+    -- Take a meter of gas, of any kind.
+    {Meter : Type} [GasMeter Meter]
+    -- Take a frame, its operands, the rest of its stack and the code of the callee.
+    {evm : Evm fork Meter} {g a v i isz o osz : U256} {rest : List U256} {calleeCode : ByteArray}
+    -- `d` is the delegate, and `e` is the error of the state.
+    {d : Address} {e : State.StateError}
+    -- The stack holds the operands, with any value `v`, 0 included.
+    (hst : evm.stack.val = g :: a :: v :: i :: isz :: o :: osz :: rest)
+    -- The code of the callee is in the state.
+    (hcode : evm.state.getCode (evm.state.getAccount (toAddressMasked a)).codeHash = .ok calleeCode)
+    -- The fork is Pectra or later, so the call follows an EIP-7702 delegation.
+    (hpectra : .pectra ≤ fork)
+    -- The code of the address delegates to `d`.
+    (hdelegate : delegatedAddress calleeCode = some d)
+    -- The state fails to give the code of `d`, with the error `e`.
+    (hmissing : evm.state.getCode (evm.state.getAccount d).codeHash = .error e) :
+    -- The step fails, or halts the frame with an error.
+    StepFails (callStep kind evm) :=
+  callStep_fails_of_missing_any_value
+    (by simpa only [hkind, ↓reduceIte, List.cons_append, List.nil_append] using hst)
+    hcode hpectra hdelegate hmissing
+
+/-- A call step fails under any meter when the state lacks the code at its address. -/
+theorem callStep_fails_of_getCode_error
+    -- The fork is Berlin or later, so the access of EIP-2929 is priced.
+    (hfork : .berlin ≤ fork)
+    -- The kind of the call is CALL, CALLCODE, DELEGATECALL or STATICCALL.
+    {kind : CallKind}
+    -- Take a meter of gas, of any kind.
+    {Meter : Type} [GasMeter Meter]
+    -- Take a frame, its operands and the rest of its stack.
+    {evm : Evm fork Meter} {g a v i isz o osz : U256} {rest : List U256}
+    -- `e` is the error of the state.
+    {e : State.StateError}
+    -- CALL and CALLCODE pop the value `v`, and DELEGATECALL and STATICCALL pop none.
+    (hst : evm.stack.val =
+      g :: a :: ((if kind.sendsValue then [v] else []) ++ i :: isz :: o :: osz :: rest))
+    -- The state fails to give the code at the address, with the error `e`.
+    (hcode : evm.state.getCode (evm.state.getAccount (toAddressMasked a)).codeHash = .error e) :
+    -- The step fails, or halts the frame with an error.
+    StepFails (callStep kind evm) := by
+  rcases evm with ⟨pc, ⟨l, hl⟩, memory, code, valid, gas, running, message, output, returnData,
+    state, substate, error⟩
+  simp only at hst
+  subst hst
+  simp only at hcode ⊢
+  have hab : (EvmError.state e).aborts = true := rfl
+  -- From Glamsterdam, a check may come first, and the step fails out of gas.
+  by_cases hG : fork ≥ .glamsterdam
+  · -- CALL with a nonzero value in a static frame fails right after its pops.
+    by_cases hS : kind = .call ∧ message.isStatic = true ∧ v ≠ 0
+    · obtain ⟨rfl, hS1, hS2⟩ := hS
+      exact .inl ⟨_, callStep_of_static_value_of_glamsterdam
+        (call := ⟨g, toAddressMasked a, v, i, isz, o, osz⟩) hG rfl hS1 hS2⟩
+    have hS' : kind = .call → ¬(message.isStatic = true ∧ ¬v = 0#256) := fun hk h => hS ⟨hk, h⟩
+    -- `V` is the price of the value that the call pops, or of 0.
+    generalize hV : callValueCost fork (if kind.sendsValue then v else 0#256) = V
+    by_cases hk1 : GasMeter.gasLeft gas <
+        callBaseCost fork (AccessKind.of (toAddressMasked a) substate.accessedAddresses) + V +
+        (extendMemory memory.size [(i, isz), (o, osz)]).cost
+    · refine .inl ⟨.outOfGas, ?_⟩
+      cases kind <;>
+      simp only [CallKind.sendsValue, Bool.false_eq_true, ↓reduceIte] at hV <;>
+      simp [callStep_eq, popCallOperands, popCallValue, CallKind.sendsValue, popWord, Stack.pop,
+        bind, Except.bind, pure, Except.pure, accessAddress, hfork, checkGas, hG, hS', hV,
+        hk1, throw, throwThe, MonadExceptOf.throw]
+    · refine .inl ⟨.state e, ?_⟩
+      cases kind <;>
+      simp only [CallKind.sendsValue, Bool.false_eq_true, ↓reduceIte] at hV <;>
+      simp [hab, callStep_eq, popCallOperands, popCallValue, CallKind.sendsValue, popWord,
+        Stack.pop, bind, Except.bind, pure, Except.pure, accessAddress, hfork, checkGas, hG,
+        hS', accessDelegation, bindDelegation, TransactionState.getAccountCode,
+        recordAccountRead, hcode, Except.mapError, keepReads, hV, hk1]
+  -- Up to BPO5, the read of the code fails, and the failure aborts the step.
+  · refine .inl ⟨.state e, ?_⟩
+    cases kind <;>
+    simp [hab, callStep_eq, popCallOperands, popCallValue, CallKind.sendsValue, popWord, Stack.pop,
+      bind, Except.bind, pure, Except.pure, accessAddress, hfork, checkGas, hG, accessDelegation,
+      bindDelegation, TransactionState.getAccountCode, recordAccountRead, hcode,
       Except.mapError, keepReads]
 
 end EthLib.Execution.Evm.Logic

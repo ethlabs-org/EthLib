@@ -35,22 +35,19 @@ Otherwise two keys of the run to the anchor derive one legacy key at the upgrade
 That would be a collision of SHAKE256. -/
 public theorem Execution.isAncestor_getHead_of_historical_anchor_with [DecidablePred (· ∈ J)]
     {Δ : ℕ}
-    (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    {time : ℕ} (admitted : BlocksAdmitted e 0 Δ time)
+    {time : ℕ}
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
-    (votes : ValidatedDutyVotes (e := e) time) (fits : DelayFits fork config genesisTimeMs Δ)
-    (prompt : Prompt e time) (windows : AssignmentWindowAgreement (e := e) time)
+    (votes : ValidatedDutyVotes (e := e) time)
+    (dutyCtx : DutyCtx (e := e) Δ time) (windows : AssignmentWindowAgreement (e := e) time)
     {n : ℕ} {block : BeaconBlock preset fork}
     (membership : VotersInHeadWindow (e := e) block.parentRoot (e.world n).time time)
     {anchor : Store preset fork}
-    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
-    (sound : Invariant anchorState) (anchorSlot : anchorBlock.slot = anchorState.slot)
-    (anchorBoundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
-    (start : ∀ w ∈ J, e.start w = anchor) {u : ValidatorIndex} (caller : u ∈ J)
+    (anchorCtx : AnchorCtx (e := e) anchor)
+    (sound : Invariant anchorState) {u : ValidatorIndex} (caller : u ∈ J)
     (callerUpToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
     {head root : Root} {source : BeaconState preset fork}
@@ -71,12 +68,12 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
       last = .ok maximum)
     (parentParticipantsOk : ((e.world n).state u).getCommitteesBetweenSlots config head first
       beforeBlock = .ok parentParticipants)
-    {shift : ℕ} {support discount adversary : Gwei} (registry : source.RegistryWithinLimit)
+    {shift : ℕ} {support discount adversary : Gwei} (registry : source.RegistryIndexable)
     (aligned : EffectiveBalancesAligned source)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
-    (supportOk : ((e.world n).state u).scoreFromTally
-      (((e.world n).state u).tallyVotes source)
-      ⟨root, .pending⟩ = .ok support)
+    -- The caller's tally of the votes of `source` scores the block's pending node at `support`.
+    (supportOk : ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes source)
+      { root } = .ok support)
     (discountOk : ((e.world n).state u).computeEmptySlotSupportDiscount config head source root =
       .ok discount)
     (adversaryOk : ((e.world n).state u).getAdversarialWeight config head source root =
@@ -110,11 +107,13 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     (enough : HeldRunStakeFloor (e := e) pre horizon time)
     (terminal : HeldTerminalStakeFloor (e := e) horizon time)
     (rootCovers : HonestHeadsCover (e := e) root (e.world n).time time)
-    (headDescends : ((e.world n).state u).isAncestor ⟨head, .pending⟩ ⟨root, .pending⟩ = .ok true)
+    -- The caller's head descends from the block.
+    (headDescends : ((e.world n).state u).isAncestor { root := head } { root } = .ok true)
     {historical : Root} {callerEpoch historicalEpoch : Epoch} {epochStart : Slot}
     {epochStartTime : UInt64}
-    (historicalBelow : ((e.world n).state u).isAncestor ⟨block.parentRoot, .pending⟩
-      ⟨historical, .pending⟩ = .ok true)
+    -- The parent of the block descends from the block `historical`.
+    (historicalBelow : ((e.world n).state u).isAncestor { root := block.parentRoot }
+      { root := historical } = .ok true)
     (callerEpochOk : ((e.world n).state u).getCurrentStoreEpoch config = .ok callerEpoch)
     (historicalEpochOk : ((e.world n).state u).getBlockEpoch historical = .ok historicalEpoch)
     (near : callerEpoch.toNat ≤ historicalEpoch.toNat + 1)
@@ -130,8 +129,9 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     {current : Slot} {receiverEpoch : Epoch} {score : Gwei}
     {window participants : Std.TreeSet ValidatorIndex}
     (receiverHeadOk : ((e.world k).state w).getHead config = .ok receiverHead)
+    -- The receiver's head descends from the parent of the block.
     (receiverParent : ((e.world k).state w).isAncestor receiverHead
-      ⟨block.parentRoot, .pending⟩ = .ok true)
+      { root := block.parentRoot } = .ok true)
     (stateOk : ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint =
       .ok state)
     (currentOk : ((e.world k).state w).getCurrentSlot config = .ok current)
@@ -147,9 +147,10 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
       first receiverLast exitAllowance)
     (absent : AnchorParentAbsent (e := e) time) {nodes : List ForkChoiceNode}
     (tree : ((e.world k).state w).getFilteredNodeTree config = .ok nodes)
+    -- The justified block descends from the block, or the tree has it and its epoch is ≤ `bound`.
     (route : ((e.world k).state w).isAncestor
-        ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ ⟨root, .pending⟩ = .ok true ∨
-      ((⟨root, .pending⟩ : ForkChoiceNode) ∈ nodes ∧
+        { root := ((e.world k).state w).justifiedCheckpoint.root } { root } = .ok true ∨
+      (({ root } : ForkChoiceNode) ∈ nodes ∧
         ((e.world k).state w).justifiedCheckpoint.epoch ≤ bound))
     (registries : .glamsterdam ≤ fork → HonestRegistriesWithinLimit (e := e) time)
     -- From PQ, the premises of `source_surplus_or_historical_evidence_with` (SourceWindowMargin).
@@ -162,16 +163,20 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     -- `voterLossIn_le_voterLossBound` gives one such `B`.
     (lossBound : voterLossIn ((e.world n).state u) ((e.world k).state w) config source window ≤
       B) :
-    ((((e.world k).state w).isAncestor receiverHead ⟨root, .pending⟩ = .ok true ∨
+    (
+    -- The receiver's head descends from the block, or honest stores collide, or evidence exists.
+    (((e.world k).state w).isAncestor receiverHead { root } = .ok true ∨
       HonestCollision (e := e) time) ∨ HistoricalDirectSafetyEvidence (e := e) pre time) ∨
     LegacyKeyCollision pre.legacyKeys := by
   by_cases collision : LegacyKeyCollision pre.legacyKeys
   · exact .inr collision
   have keys : NoLegacyKeyCollision pre := collision
   refine .inl ?_
-  have sourceResult := (e.source_surplus_or_historical_evidence_with sync slots positive
-    minLookahead maxLookahead ring admitted half votes fits prompt windows anchored sound
-    anchorSlot anchorBoundary start caller callerUpToDate headNode slotOk beginOk timeEq blockOk
+  have ⟨sync, slots, admitted, fits, prompt⟩ := dutyCtx
+  have ⟨anchored, anchorSlot, anchorBoundary, start⟩ := anchorCtx
+  have sourceResult := (e.source_surplus_or_historical_evidence_with positive
+    minLookahead maxLookahead ring half votes dutyCtx windows anchorCtx sound caller
+    callerUpToDate headNode slotOk beginOk timeEq blockOk
     parentOk sourceOk boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk registry
     aligned increment supportOk discountOk adversaryOk margin callerTime sourceReads reserve
     bounded roots unslashed ceiling parameters genesis pre possessed heldEarly enough terminal
@@ -203,23 +208,20 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
 
 The proof needs only a ceiling below `2^64` Gwei, so that the checked total cannot overflow. -/
 public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred (· ∈ J)] {Δ : ℕ}
-    (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (preGloas : fork < .glamsterdam) {time : ℕ} (admitted : BlocksAdmitted e 0 Δ time)
+    (preGloas : fork < .glamsterdam) {time : ℕ}
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
-    (votes : ValidatedDutyVotes (e := e) time) (fits : DelayFits fork config genesisTimeMs Δ)
-    (prompt : Prompt e time) (windows : AssignmentWindowAgreement (e := e) time)
+    (votes : ValidatedDutyVotes (e := e) time)
+    (dutyCtx : DutyCtx (e := e) Δ time) (windows : AssignmentWindowAgreement (e := e) time)
     {n : ℕ} {block : BeaconBlock preset fork}
     -- The voters below the parent lie in the head's window by the window-membership premise.
     (membership : VotersInHeadWindow (e := e) block.parentRoot (e.world n).time time)
     {anchor : Store preset fork}
-    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
-    (sound : Invariant anchorState) (anchorSlot : anchorBlock.slot = anchorState.slot)
-    (anchorBoundary : isStartSlotAtEpoch preset anchorBlock.slot = .ok true)
-    (start : ∀ w ∈ J, e.start w = anchor) {u : ValidatorIndex} (caller : u ∈ J)
+    (anchorCtx : AnchorCtx (e := e) anchor)
+    (sound : Invariant anchorState) {u : ValidatorIndex} (caller : u ∈ J)
     (callerUpToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
     {head root : Root} {source : BeaconState preset fork}
@@ -240,12 +242,11 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
       last = .ok maximum)
     (parentParticipantsOk : ((e.world n).state u).getCommitteesBetweenSlots config head first
       beforeBlock = .ok parentParticipants)
-    {shift : ℕ} {support discount adversary : Gwei} (registry : source.RegistryWithinLimit)
+    {shift : ℕ} {support discount adversary : Gwei} (registry : source.RegistryIndexable)
     (aligned : EffectiveBalancesAligned source)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
-    (supportOk : ((e.world n).state u).scoreFromTally
-      (((e.world n).state u).tallyVotes source)
-      ⟨root, .pending⟩ = .ok support)
+    (supportOk : ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes source)
+      { root } = .ok support)
     (discountOk : ((e.world n).state u).computeEmptySlotSupportDiscount config head source root =
       .ok discount)
     (adversaryOk : ((e.world n).state u).getAdversarialWeight config head source root =
@@ -273,11 +274,11 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     (terminal : HeldTerminalStakeFloor (e := e) horizon time)
     -- The result extends the coverage of earlier honest heads, assumed from the call to that time.
     (rootCovers : HonestHeadsCover (e := e) root (e.world n).time time)
-    (headDescends : ((e.world n).state u).isAncestor ⟨head, .pending⟩ ⟨root, .pending⟩ = .ok true)
+    (headDescends : ((e.world n).state u).isAncestor { root := head } { root } = .ok true)
     {historical : Root} {callerEpoch historicalEpoch : Epoch} {epochStart : Slot}
     {epochStartTime : UInt64}
-    (historicalBelow : ((e.world n).state u).isAncestor ⟨block.parentRoot, .pending⟩
-      ⟨historical, .pending⟩ = .ok true)
+    (historicalBelow : ((e.world n).state u).isAncestor { root := block.parentRoot }
+      { root := historical } = .ok true)
     (callerEpochOk : ((e.world n).state u).getCurrentStoreEpoch config = .ok callerEpoch)
     (historicalEpochOk : ((e.world n).state u).getBlockEpoch historical = .ok historicalEpoch)
     (near : callerEpoch.toNat ≤ historicalEpoch.toNat + 1)
@@ -294,7 +295,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     {window participants : Std.TreeSet ValidatorIndex}
     (receiverHeadOk : ((e.world k).state w).getHead config = .ok receiverHead)
     (receiverParent : ((e.world k).state w).isAncestor receiverHead
-      ⟨block.parentRoot, .pending⟩ = .ok true)
+      { root := block.parentRoot } = .ok true)
     (stateOk : ((e.world k).state w).checkpointState ((e.world k).state w).justifiedCheckpoint =
       .ok state)
     (currentOk : ((e.world k).state w).getCurrentSlot config = .ok current)
@@ -311,24 +312,24 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     (absent : AnchorParentAbsent (e := e) time) {nodes : List ForkChoiceNode}
     (tree : ((e.world k).state w).getFilteredNodeTree config = .ok nodes)
     (route : ((e.world k).state w).isAncestor
-        ⟨((e.world k).state w).justifiedCheckpoint.root, .pending⟩ ⟨root, .pending⟩ = .ok true ∨
-      ((⟨root, .pending⟩ : ForkChoiceNode) ∈ nodes ∧
+        { root := ((e.world k).state w).justifiedCheckpoint.root } { root } = .ok true ∨
+      (({ root } : ForkChoiceNode) ∈ nodes ∧
         ((e.world k).state w).justifiedCheckpoint.epoch ≤ bound)) :
     -- The receiver's head descends from the block at the receiver's time.
     --
     -- The direct-safety evidence is relative to the anchor, and its drift counts from the anchor.
     --
     -- With enough churn since the anchor, it holds with no accountable key.
-    (((e.world k).state w).isAncestor receiverHead ⟨root, .pending⟩ = .ok true ∨
+    (((e.world k).state w).isAncestor receiverHead { root } = .ok true ∨
       ∃ a ∈ J, ∃ b ∈ J, ∃ i j, (e.world i).time ≤ time ∧ (e.world j).time ≤ time ∧
         ∃ r evidence, Store.findBlockCollision ((e.world i).state a) ((e.world j).state b) [r] =
           some evidence) ∨ HistoricalDirectSafetyEvidence (e := e) pre time := by
   -- Before Gloas no PQ premise applies.
   have noPq : ¬ Fork.pq ≤ fork := fun pq =>
     Nat.not_le_of_lt preGloas (Nat.le_trans (by decide : Fork.glamsterdam ≤ Fork.pq) pq)
-  exact (e.isAncestor_getHead_of_historical_anchor_with sync slots positive minLookahead
-    maxLookahead ring admitted half votes fits prompt windows membership anchored sound
-    anchorSlot anchorBoundary start caller callerUpToDate headNode slotOk beginOk timeEq blockOk
+  exact (e.isAncestor_getHead_of_historical_anchor_with positive minLookahead
+    maxLookahead ring half votes dutyCtx windows membership anchorCtx
+    sound caller callerUpToDate headNode slotOk beginOk timeEq blockOk
     parentOk sourceOk boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk registry
     aligned increment supportOk discountOk adversaryOk (by omega) callerTime sourceReads drift
     reads

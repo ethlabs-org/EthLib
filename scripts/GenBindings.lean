@@ -7,11 +7,11 @@ For each method of the Python extension, it reads the docstring of the operation
 
 It also reads the code of each constructor of the error types that the method can raise.
 
-It writes the C docstrings, the contract as JSON, and the type stub of the extension module.
+It writes C constructor tags and docstrings, the contract as JSON and the extension's type stub.
 
 It also writes the modules of the Python type aliases and records, which the stub imports.
 
-With `--check`, it writes nothing, and fails when a file differs from what it would write.
+With `--check`, it writes nothing, rejects stale files and checks C readers against export types.
 -/
 
 open Lean Meta
@@ -257,6 +257,7 @@ def typeModules (types : List PyType) : List String :=
 def docstringsPath : System.FilePath := "bindings/python/docstrings.h"
 def contractPath : System.FilePath := "bindings/contract/contract.json"
 def stubPath : System.FilePath := "bindings/python/ethlib/cryptography/_native.pyi"
+def tagsPath : System.FilePath := "bindings/python/constructor_tags.h"
 
 /-- The code of each constructor of an error type, read by reducing its `code` function.
 
@@ -272,6 +273,129 @@ def ctorCodes (ty : Name) : MetaM (List (Name × Option Nat)) := do
       let e := mkApp (mkConst ``UInt32.toNat) (← mkAppM code #[mkAppN (mkConst ctor) xs])
       let r ← instantiateMVars (← withTransparency .all <| whnf e)
       return (ctor, ← evalNat r)
+
+/-- The C tags of one inductive type, with the fields that its C converter expects.
+
+The order of the cases here has no effect on the tags. -/
+def constructorTags (type : Expr) (stem : String) (cases : List (Name × Array Expr)) :
+    MetaM String := do
+  let .const name levels := type.getAppFn | throwError "expected an inductive type, got {type}"
+  let info ← getConstInfoInduct name
+  unless info.ctors.length == cases.length do
+    throwError "{name} has {info.ctors.length} constructors, but C handles {cases.length}"
+  -- The compiler passes a one-field wrapper as its field and an enumeration as a number.
+  let repr ← Compiler.LCNF.nameToImpureType name
+  if (← Compiler.LCNF.hasTrivialImpureStructure? name).isSome ||
+      !(repr == Compiler.LCNF.ImpureType.object || repr == Compiler.LCNF.ImpureType.tobject) then
+    throwError "{name} has no constructor objects at run time"
+  let mut text := s!"/* {name} */\nenum \{\n"
+  for ctor in info.ctors do
+    let some (short, fields) := cases.find? (fun c => name ++ c.1 == ctor)
+      | throwError "C does not handle {ctor}"
+    -- Specialize polymorphic constructors to check the order of the fields that C reads.
+    let actual ← inferType (mkAppN (mkConst ctor levels) type.getAppArgs)
+    let expected ← mkArrowN fields type
+    unless ← isDefEq actual expected do
+      throwError "{ctor} has type {actual}, but C expects {expected}"
+    -- The compiler uses this layout to emit C allocations and projections.
+    let ⟨layout, slots⟩ ← Compiler.LCNF.getCtorLayout ctor
+    unless layout.size == fields.size && layout.usize == 0 && layout.ssize == 0 &&
+        slots.size == fields.size do
+      throwError "C expects {ctor} to hold {fields.size} object fields and nothing else"
+    -- The count above implies this order today; the loop guards against a change of layout.
+    for slot in slots, index in [:slots.size] do
+      let valid := match slot with
+        | .object i _ => i == index
+        | _ => false
+      unless valid do
+        throwError "C expects field {index} of {ctor} in object slot {index}"
+    text := text ++ s!"  {stem}_{short.toString.toUpper} = {layout.cidx},\n"
+  return text ++ "};\n\n"
+
+/-- The error code and message that C reads from every failed result. -/
+def failureType : Expr := mkApp2 (mkConst ``Prod [0, 0]) (mkConst ``UInt32) (mkConst ``String)
+
+/-- A fallible result whose success holds the given type. -/
+def resultType (value : Expr) : Expr := mkApp2 (mkConst ``Except [0, 0]) failureType value
+
+/-- Check the result type of a Lean export against the C function that reads it. -/
+def checkReader (symbol reader : String) (actual : Expr) : MetaM Unit := do
+  let result (value : Name) := resultType (mkConst value)
+  let expected := match reader with
+    | "except_into_pybytes" | "except_into_buffer" => [result ``ByteArray]
+    | "except_into_pyint" => [result ``UInt64]
+    -- Except boxes a Bool and a UInt8 alike, so lean_unbox reads either as a byte.
+    | "except_into_pybool" | "except_into_flag" => [result ``Bool, result ``UInt8]
+    | "except_into_pyitem" => [result `EthLib.Serialization.Rlp.Item]
+    | "except_into_pyvalue" | "call_pyvalue_export" => [result `EthLib.Exports.PyValue]
+    -- These read the value of a total export directly.
+    | "pybytes_of_bytearray" | "lean_sarray_cptr" | "lean_sarray_size" => [mkConst ``ByteArray]
+    | "lean_string_cstr" => [mkConst ``String]
+    | _ => []
+  if expected.isEmpty then
+    -- An unknown use of a fallible export fails, and one of a total export is not followed.
+    if (← whnf actual).isAppOf ``Except then
+      let use := if reader.isEmpty then "a use the check cannot follow" else reader
+      throwError "{symbol} returns {actual}, but C passes it to {use}, no known C result reader"
+    return
+  unless ← expected.anyM (isDefEq actual) do
+    let choices := MessageData.joinSep (expected.map toMessageData) " or "
+    throwError "{symbol} returns {actual}, but {reader} expects {choices}"
+
+/-- Check each use of a C symbol against the declaration that exports it. -/
+def checkReaders (uses : List (String × String)) : MetaM Unit := do
+  let env ← getEnv
+  -- A binding's operation gives its docstring and need not be the export.
+  let mut symbols : Std.HashMap String Name := {}
+  for (name, _) in env.constants.toList do
+    if let some symbol := getExportNameFor? env name then
+      if symbol.toString.startsWith "eth_" then
+        if symbols.contains symbol.toString then
+          throwError "more than one Lean export for C symbol {symbol}"
+        symbols := symbols.insert symbol.toString name
+  if uses.isEmpty then throwError "no uses of Lean exports found in C"
+  for (symbol, reader) in uses do
+    let some name := symbols[symbol]? | throwError "no Lean export for C symbol {symbol}"
+    let info ← getConstInfo name
+    forallTelescope info.type fun params actual => do
+      -- The generic converter calls the export on one Python value.
+      if reader == "call_pyvalue_export" then
+        let value := mkConst `EthLib.Exports.PyValue
+        unless params.size == 1 && (← isDefEq (← inferType params[0]!) value) do
+          throwError "{symbol} has type {info.type}, but {reader} passes one {value}"
+      checkReader symbol reader actual
+
+/-- Read each C use of an `eth_` name, with comments, literals and `extern` declarations removed. -/
+def readCReaders : IO (List (String × String)) := do
+  let text ← IO.Process.run { cmd := "uv", args := #["run", "--no-project", "--python", "3.12",
+    "python", "scripts/binding_readers.py"] }
+  IO.ofExcept (Json.parse text >>= fromJson?)
+
+/-- The constructor tags of the values that the Python extension builds or inspects. -/
+def constructorTagsText : MetaM String := do
+  let value := mkConst `EthLib.Exports.PyValue
+  let item := mkConst `EthLib.Serialization.Rlp.Item
+  let bytes := mkConst ``ByteArray
+  let string := mkConst ``String
+  let array := mkApp (mkConst ``Array [0])
+  let pair := mkApp2 (mkConst ``Prod [0, 0])
+  let entry := pair string value
+  let failure := failureType
+  let items := mkApp (mkConst ``List [0]) item
+  let result := resultType value
+  unless ← isDefEq (mkApp (mkConst `EthLib.Exports.Result) value) result do
+    throwError "C expects an export error to hold its code and then its message"
+  let mut out := "/* Generated by `lake exe gen-bindings` from Lean. Do not edit. */\n"
+  out := out ++ "#ifndef ETHLIB_CONSTRUCTOR_TAGS_H\n#define ETHLIB_CONSTRUCTOR_TAGS_H\n\n"
+  out := out ++ (← constructorTags value "PV" [
+    (`none, #[]), (`false, #[]), (`true, #[]), (`int, #[mkConst ``Nat]), (`bytes, #[bytes]),
+    (`str, #[string]), (`list, #[array value]), (`tuple, #[array value]),
+    (`dict, #[array entry]), (`failure, #[failure])])
+  out := out ++ (← constructorTags item "ETH_RLP" [(`bytes, #[bytes]), (`list, #[items])])
+  out := out ++ (← constructorTags items "ETH_LIST" [(`nil, #[]), (`cons, #[item, items])])
+  out := out ++ (← constructorTags entry "ETH_PROD" [(`mk, #[string, value])])
+  out := out ++ (← constructorTags result "ETH_EXCEPT" [(`error, #[failure]), (`ok, #[value])])
+  return out ++ "#endif /* ETHLIB_CONSTRUCTOR_TAGS_H */\n"
 
 /-- A string as a C string literal. -/
 def cString (s : String) : String :=
@@ -440,6 +564,7 @@ def methodJson (b : Binding) (reader : Option SequenceReader) (doc : String)
 /-- Every file that the generator writes, with its text. -/
 unsafe def outputs (env : Environment) : IO (List (System.FilePath × String)) := do
   let ctx : Core.Context := { fileName := "<gen-bindings>", fileMap := default }
+  let (tags, _) ← (constructorTagsText.run' {}).toIO ctx { env }
   let types ← readTypes env
   let imports ← readTypeImports env types
   let constants ← readConstants env
@@ -507,7 +632,7 @@ unsafe def outputs (env : Environment) : IO (List (System.FilePath × String)) :
     let text ← IO.ofExcept ((typesModuleText (types.filter (·.pyModule == m))).mapError
       fun e => IO.userError s!"{m}: {e}")
     return (modulePath m, text)
-  return [(docstringsPath, docstringsText docs), (contractPath, contract),
+  return [(tagsPath, tags), (docstringsPath, docstringsText docs), (contractPath, contract),
     (stubPath, stubText docs types imports constants)] ++ modules
 
 unsafe def run (args : List String) : IO UInt32 := do
@@ -515,6 +640,9 @@ unsafe def run (args : List String) : IO UInt32 := do
   initSearchPath (← findSysroot)
   enableInitializersExecution
   let env ← importModules #[{ module := `EthLib.Exports }] {} (loadExts := true)
+  if check then
+    let ctx : Core.Context := { fileName := "<gen-bindings>", fileMap := default }
+    let _ ← ((checkReaders (← readCReaders)).run' {}).toIO ctx { env }
   let files ← outputs env
   let mut stale := false
   -- Every `_types.py` of the package is generated, so each must be one that it writes.

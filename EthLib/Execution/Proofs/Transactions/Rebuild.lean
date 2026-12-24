@@ -114,15 +114,23 @@ private theorem rebuildState_delegate_of_plain {block : BlockState} {tx tx' : Tr
   obtain ⟨bumped, hnonce, h⟩ := bind_ok_iff.mp h
   simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
   obtain ⟨rfl, -⟩ := h
+  -- The authority has nonce 0, so it is not at the greatest nonce, before or after the code.
+  have guard : (tx.getAccount authority).nonce ≠ MAX_NONCE := by
+    rw [(not_hasNonceOrCode_iff.mp hplain).1]
+    decide
+  have guard' : (coded.getAccount authority).nonce ≠ MAX_NONCE := by
+    rw [(TransactionState.getAccount_setCode hcode).1]
+    exact guard
   have hnc_self : HasNonceOrCode bumped authority := by
     left
     rw [hself]
-    exact Nat.le_add_left 1 _
+    exact UInt64.pos_iff_ne_zero.mpr (nonce_add_one_ne_zero guard)
   have hacc : ∀ other, other ≠ authority → bumped.getAccount other = tx.getAccount other := by
     intro other hne
     simp only [TransactionState.getAccount, hother other hne]
-  have hp : bumped.parent = tx.parent :=
-    (TransactionState.parent_incrementNonce hnonce).trans (TransactionState.parent_setCode hcode)
+  have hp : bumped.blockState = tx.blockState :=
+    (TransactionState.blockState_incrementNonce hnonce).trans
+      (TransactionState.blockState_setCode hcode)
   have hcreated : bumped.createdAccounts = tx.createdAccounts :=
     (TransactionState.createdAccounts_modifyState hnonce).trans
       (TransactionState.createdAccounts_setCode hcode)
@@ -135,14 +143,15 @@ private theorem rebuildState_delegate_of_plain {block : BlockState} {tx tx' : Tr
       rcases storage_modifyState hnonce with hs | ⟨hf, -⟩
       · exact hs
       · have hn := congrArg Account.nonce (Except.ok.inj hf)
-        simp [EMPTY_ACCOUNT] at hn
+        simp only [EMPTY_ACCOUNT] at hn
+        exact absurd hn (nonce_add_one_ne_zero guard')
     rw [hbump.1, hbump.2]
     -- From Paris, setting the code deletes an account that it leaves empty, with its storage.
     exact (storage_setCode hcode).imp id fun hs => hs.2
   -- The authority had neither a nonce nor code, so the new code and the new nonce keep both.
-  refine ⟨⟨⟨hp.trans valid.parent, ?_, ?_, ?_, ?_⟩, ?_⟩,
+  refine ⟨⟨⟨hp.trans valid.blockState, ?_, ?_, ?_, ?_⟩, ?_⟩,
     (keepsNonceOrCode_setCode_of_not_hasNonceOrCode hplain hcode).trans
-      (keepsNonceOrCode_incrementNonce hnonce)⟩
+      (keepsNonceOrCode_incrementNonce guard' hnonce)⟩
   · intro hash bytes hread
     rw [TransactionState.getCode_modifyState hnonce] at hread
     exact code_setCode valid.code hcode hash bytes hread
@@ -166,7 +175,7 @@ private theorem rebuildState_delegate_of_plain {block : BlockState} {tx tx' : Tr
     have hne : other ≠ authority := by
       rintro rfl
       rw [hself] at hn
-      exact Nat.succ_ne_zero _ hn
+      exact nonce_add_one_ne_zero guard hn
     rw [hacc other hne] at hn hc ⊢
     exact valid.delegations other code hn hc hv
   · intro other hmem
@@ -180,8 +189,8 @@ private theorem not_hasNonceOrCode_of_authorityAccepts {block : BlockState}
     (valid : RebuildState block tx) (haccept : authorityAccepts tx authority auth = .ok true)
     (hn0 : (tx.getAccount authority).nonce = 0) : ¬HasNonceOrCode tx authority := by
   rintro (hn | hc)
-  · omega
-  unfold authorityAccepts at haccept
+  · exact absurd (hn0 ▸ hn) (by decide)
+  unfold authorityAccepts TransactionState.getAccountCode at haccept
   cases hcode : tx.getCode (tx.getAccount authority).codeHash with
   | error e => simp [hcode, bind, Except.bind] at haccept
   | ok code =>
@@ -205,7 +214,7 @@ private theorem applyAuthorization_rebuildState {block : BlockState} {chainId : 
     (valid : RebuildState block done.state)
     (h : applyAuthorization fork chainId done auth = .ok done') :
     RebuildState block done'.state ∧ KeepsNonceOrCode done.state done'.state := by
-  rcases applyAuthorization_cases h with rfl | ⟨authority, -, -, ⟨-, rfl⟩ |
+  rcases applyAuthorization_cases h with rfl | ⟨authority, hscope, -, ⟨-, rfl⟩ |
     ⟨haccept, paid, state, refund, hpay, hdelegate, rfl⟩⟩
   · exact ⟨valid, .refl _⟩
   · exact ⟨valid.of_sameWrites (SameWrites.recordAccountRead _ _) rfl rfl,
@@ -224,9 +233,18 @@ private theorem applyAuthorization_rebuildState {block : BlockState} {chainId : 
       simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h3
       obtain ⟨rfl, -⟩ := h3
       obtain ⟨v1, k1⟩ := vrec.setCode hn hcode
-      obtain ⟨v2, k2, -⟩ := v1.incrementNonce hnonce
+      -- The authority holds the nonce of the authorization, which is below the greatest nonce.
+      have guard : (coded.getAccount authority).nonce ≠ MAX_NONCE := by
+        rw [(TransactionState.getAccount_setCode hcode).1,
+          TransactionState.getAccount_recordAccountRead]
+        show (done.state.getAccount authority).nonce ≠ MAX_NONCE
+        rw [nonce_of_authorityAccepts haccept]
+        exact UInt64.ne_of_lt (nonce_lt_of_authorizationInScope hscope)
+      obtain ⟨v2, k2, -⟩ := v1.incrementNonce guard hnonce
       exact ⟨v2, krec.trans (k1.trans k2)⟩
-    · have hplain := not_hasNonceOrCode_of_authorityAccepts vrec haccept (by omega)
+    · have hn0 : ((done.state.recordAccountRead authority).getAccount authority).nonce = 0 :=
+      Classical.byContradiction fun h0 => hn (UInt64.pos_iff_ne_zero.mpr h0)
+      have hplain := not_hasNonceOrCode_of_authorityAccepts vrec haccept hn0
       obtain ⟨v, k⟩ := rebuildState_delegate_of_plain vrec hplain hdelegate
       exact ⟨v, krec.trans k⟩
 
@@ -260,52 +278,61 @@ theorem applyAuthorizations_rebuildState {block : BlockState} {chainId : Nat}
 
 /-! ## The message -/
 
-/-- Preparing the first frame of a message keeps the rebuild property and a caller's nonce or code.
-
-A call that runs code runs it at a target with a nonce or code. -/
+/-- Preparing the first frame keeps the rebuild property and the nonce or code of the caller. -/
 theorem prepareFirstFrame_rebuildState {block : BlockState} {chainId : Nat}
     {message : Message fork} {state : TransactionState} {substate : Substate}
     {auths : List Authorization} {paid : Std.ExtTreeSet Address} {first : FirstFrame fork Meter}
-    (valid : RebuildState block state) (hcaller : HasNonceOrCode state message.caller)
+    -- The state has the rebuild property on the block.
+    (valid : RebuildState block state)
+    -- The caller has a positive nonce or holds code.
+    (hcaller : HasNonceOrCode state message.caller)
+    -- A call runs at its recipient.
     (htarget : ∀ target, message.target = some target → message.currentTarget = target)
+    -- The first frame of the message starts as `first`.
     (h : prepareFirstFrame (Meter := Meter) chainId message state substate auths paid =
       .ok first) :
-    RebuildState block first.state ∧ HasNonceOrCode first.state first.message.caller ∧
+    -- The state of the frame has the rebuild property.
+    RebuildState block first.state ∧
+      -- The caller of the frame has a positive nonce or holds code in that state.
+      HasNonceOrCode first.state first.message.caller ∧
+      -- For a creation, a contract may be deployed at the address that the frame runs at.
       (message.target = none →
         first.state.accountDeployable first.message.currentTarget = true) ∧
+      -- A call that runs code runs it at an account with a positive nonce or code.
       (message.target ≠ none → first.message.code.size ≠ 0 →
         HasNonceOrCode first.state first.message.currentTarget) := by
   cases htgt : message.target with
   | none =>
-    obtain ⟨hdeploy, _, -, rfl⟩ := prepareFirstFrame_create_eq_ok htgt h
+    obtain ⟨run, rfl⟩ := prepareFirstFrame_create_steps htgt h
     exact ⟨valid.of_sameWrites (SameWrites.recordAccountRead _ _) rfl rfl, hcaller,
-      fun _ => hdeploy, fun hne => absurd rfl hne⟩
+      fun _ => run.deployable, fun hne => absurd rfl hne⟩
   | some target =>
     have hcur : message.currentTarget = target := htarget target htgt
-    obtain ⟨done, hdone, s1, _, code, hs1, -, hread, hframe⟩ :=
-      prepareFirstFrame_call_eq_ok htgt h
-    obtain ⟨vdone, kdone⟩ := applyAuthorizations_rebuildState valid hdone
-    have hsw1 : SameWrites s1 done.state ∧ s1.parent = done.state.parent ∧
-        s1.createdAccounts = done.state.createdAccounts := by
-      rw [hs1]
-      split
-      · exact ⟨SameWrites.recordAccountRead _ _, rfl, rfl⟩
-      · exact ⟨SameWrites.refl _, rfl, rfl⟩
-    have v1 : RebuildState block s1 := vdone.of_sameWrites hsw1.1 hsw1.2.1 hsw1.2.2
-    have k1 : KeepsNonceOrCode state s1 :=
+    obtain ⟨run, rfl⟩ := prepareFirstFrame_call_steps htgt h
+    -- Name the read of the code of the recipient, as the rest of the proof rewrites it.
+    have hread := run.codeOk
+    obtain ⟨vdone, kdone⟩ := applyAuthorizations_rebuildState valid run.doneOk
+    -- The read of the recipient, if the call makes one, keeps writes, block state and creations.
+    have hsw1 : SameWrites run.read run.done.state ∧ run.read.blockState =
+      run.done.state.blockState ∧
+        run.read.createdAccounts = run.done.state.createdAccounts :=
+      run.read_of ⟨SameWrites.recordAccountRead _ _, rfl, rfl⟩ ⟨SameWrites.refl _, rfl, rfl⟩
+    have v1 : RebuildState block run.read := vdone.of_sameWrites hsw1.1 hsw1.2.1 hsw1.2.2
+    have k1 : KeepsNonceOrCode state run.read :=
       kdone.trans (hsw1.1.keepsNonceOrCode hsw1.2.1)
-    have v2 : RebuildState block (s1.recordAccountRead target) :=
+    have v2 : RebuildState block (run.read.recordAccountRead target) :=
       v1.of_sameWrites (SameWrites.recordAccountRead _ _) rfl rfl
-    have k2 : KeepsNonceOrCode state (s1.recordAccountRead target) :=
+    have k2 : KeepsNonceOrCode state (run.read.recordAccountRead target) :=
       k1.trans ((SameWrites.recordAccountRead _ _).keepsNonceOrCode rfl)
-    have hhash : code ≠ .empty →
-        HasNonceOrCode (s1.recordAccountRead target) target := by
+    have hhash : run.code ≠ .empty →
+        HasNonceOrCode (run.read.recordAccountRead target) target := by
       intro hne
       refine .inr fun hh => hne ?_
       rw [hh] at hread
       simp only [TransactionState.getCode, ↓reduceIte, Except.ok.injEq] at hread
       exact hread.symm
-    rcases hframe with ⟨-, rfl⟩ | ⟨delegate, _, _, hdel, -, -, rfl⟩
+    -- The frame starts from the read of its code: of the recipient, or also of the delegate.
+    refine run.result_of (fun _ => ?_) fun delegate _ hdel => ?_
     · refine ⟨v2, k2.2 _ hcaller, nofun, fun _ hsize => ?_⟩
       dsimp only [FirstFrame.ofMeter]
       rw [hcur]
@@ -313,64 +340,50 @@ theorem prepareFirstFrame_rebuildState {block : BlockState} {chainId : Nat}
       dsimp only [FirstFrame.ofMeter] at hsize ⊢
       rw [hempty]
       rfl
-    · have hcode_ne : code ≠ .empty := by
+    · -- The code of the recipient names the delegate, so it is not empty.
+      have hcode_ne : run.code ≠ .empty := by
         intro hempty
         rw [hempty, delegatedAddress_empty, ite_self] at hdel
         cases hdel
-      have v3 : RebuildState block ((s1.recordAccountRead target).recordAccountRead delegate) :=
+      have v3 :
+          RebuildState block ((run.read.recordAccountRead target).recordAccountRead delegate) :=
         v2.of_sameWrites (SameWrites.recordAccountRead _ _) rfl rfl
-      have k3 : KeepsNonceOrCode (s1.recordAccountRead target)
-          ((s1.recordAccountRead target).recordAccountRead delegate) :=
+      have k3 : KeepsNonceOrCode (run.read.recordAccountRead target)
+          ((run.read.recordAccountRead target).recordAccountRead delegate) :=
         (SameWrites.recordAccountRead _ _).keepsNonceOrCode rfl
       refine ⟨v3, k3.2 _ (k2.2 _ hcaller), nofun, fun _ _ => ?_⟩
       dsimp only [FirstFrame.ofMeter]
       rw [hcur]
       exact k3.2 _ (hhash hcode_ne)
 
-/-- From Spurious Dragon, the message of a transaction keeps the rebuild property.
-
-Its caller must have a nonce or code.
-
-A call must run at its recipient, as the message of a transaction does. -/
+/-- From Spurious Dragon, the message of a transaction keeps the rebuild property. -/
 theorem processMessageCall_rebuildState [LawfulGasMeter Meter]
+    -- The fork is Spurious Dragon or later.
     (hfork : .spuriousDragon ≤ fork) {block : BlockState} {chainId : Nat}
     {message : Message fork} {state : TransactionState} {substate : Substate}
     {auths : List Authorization} {paid : Std.ExtTreeSet Address} {output : CallOutput}
-    (valid : RebuildState block state) (hcaller : HasNonceOrCode state message.caller)
+    -- The state has the rebuild property on the block.
+    (valid : RebuildState block state)
+    -- The caller has a positive nonce or holds code.
+    (hcaller : HasNonceOrCode state message.caller)
+    -- A call runs at its recipient, as the message of a transaction does.
     (htarget : ∀ target, message.target = some target → message.currentTarget = target)
+    -- The message call gives `output`.
     (h : processMessageCall (Meter := Meter) chainId message state substate auths paid =
       .ok output) :
+    -- The state after the message has the rebuild property.
     RebuildState block output.state := by
-  rw [processMessageCall_unfold] at h
-  rcases hprep : prepareFirstFrame (Meter := Meter) chainId message state substate auths paid
-    with ⟨e, read⟩ | first
-  · rw [hprep] at h
-    dsimp only at h
-    split at h
-    · cases h
-    · cases h
-      exact valid.of_sameWrites (SameWrites.withReadsOf _ _) rfl rfl
-  · rw [hprep] at h
-    dsimp only at h
-    obtain ⟨vfirst, hcf, hdep, hcode⟩ := prepareFirstFrame_rebuildState valid hcaller htarget hprep
-    have hframe : ∀ {evm : Evm fork Meter} {r : Nat} {t : Std.ExtTreeSet Address},
-        (CallOutput.ofFrame evm r t).state = evm.state := by
-      intro evm r t
-      unfold CallOutput.ofFrame
-      dsimp only
-      split <;> rfl
-    split at h
-    · rename_i hnone
-      obtain ⟨⟨evm, used⟩, hrun, h⟩ := bind_ok_iff.mp h
-      cases h
-      rw [hframe]
-      exact (processCreateMessage_rebuildState hfork vfirst (hdep hnone) (.inr hcf) hrun).1
-    · rename_i target hsome
-      obtain ⟨⟨evm, used⟩, hrun, h⟩ := bind_ok_iff.mp h
-      cases h
-      rw [hframe]
-      have hne : message.target ≠ none := by rw [hsome]; exact Option.some_ne_none _
-      exact (processMessage_rebuildState hfork vfirst (hcode hne) (.inr hcf) hrun).1
+  rcases processMessageCall_ok_cases h with
+    ⟨_, _, _, _, hs⟩ | ⟨first, hprep, hcase⟩
+  · rw [hs]
+    exact valid.of_sameWrites (SameWrites.withReadsOf _ _) rfl rfl
+  obtain ⟨vfirst, hcf, hdep, hcode⟩ := prepareFirstFrame_rebuildState valid hcaller htarget hprep
+  rcases hcase with ⟨hnone, evm, _, hrun, hs⟩ | ⟨_, hsome, evm, _, hrun, hs⟩
+  · rw [hs, state_ofFrame]
+    exact (processCreateMessage_rebuildState hfork vfirst (hdep hnone) (.inr hcf) hrun).1
+  · rw [hs, state_ofFrame]
+    have hne : message.target ≠ none := by rw [hsome]; exact Option.some_ne_none _
+    exact (processMessage_rebuildState hfork vfirst (hcode hne) (.inr hcf) hrun).1
 
 /-! ## The deletions -/
 
@@ -381,22 +394,31 @@ private theorem slot_erase (writes : StorageMap) (address other : Address) (key 
   simp only [StorageMap.slot, Std.ExtTreeMap.getElem?_erase, Std.compare_eq_iff_eq]
   split <;> rfl
 
-/-- A wipe of one account with no nonce or code in the block keeps what the end needs.
-
-The account is left with no code and no writes, and every other account and its writes stay. -/
+/-- A wipe of one account with no nonce or code in the block keeps what the end needs. -/
 private theorem _root_.EthLib.Execution.Evm.RebuildEnd.of_wipe
     {block : BlockState} {tx tx' : TransactionState}
-    {address : Address} (valid : RebuildEnd block tx)
+    {address : Address}
+    -- The state `tx` keeps what the end of a transaction needs.
+    (valid : RebuildEnd block tx)
+    -- The account at `address` has neither a positive nonce nor code in the block.
     (hblock : ¬HasNonceOrCode (TransactionState.ofBlock block) address)
-    (hp : tx'.parent = tx.parent) (hcode : tx'.getCode = tx.getCode)
+    -- The wipe keeps the block state.
+    (hp : tx'.blockState = tx.blockState)
+    -- The wipe returns the same code under each hash.
+    (hcode : tx'.getCode = tx.getCode)
+    -- Every other account stays.
     (hacc : ∀ other, other ≠ address → tx'.getAccount other = tx.getAccount other)
+    -- The account is left with no writes, and the writes of every other account stay.
     (hslot : ∀ other key, tx'.storageWrites.slot other key =
       if address = other then none else tx.storageWrites.slot other key)
+    -- The account is left with no code.
     (hhash : (tx'.getAccount address).codeHash = EMPTY_CODE_HASH)
+    -- Each storage cleared after the wipe is at `address`, or was already cleared in `tx`.
     (hclears : ∀ other, other ∈ tx'.storageClears →
       other = address ∨ other ∈ tx.storageClears) :
+    -- The state after the wipe keeps what the end needs.
     RebuildEnd block tx' := by
-  refine ⟨hp.trans valid.parent, fun hash code hread => valid.code hash code (hcode ▸ hread),
+  refine ⟨hp.trans valid.blockState, fun hash code hread => valid.code hash code (hcode ▸ hread),
     fun other hempty => ?_, fun other hmem => ?_, fun other code hn hc hv => ?_⟩
   · by_cases hne : address = other
     · subst hne
@@ -439,7 +461,7 @@ private theorem _root_.EthLib.Execution.Evm.RebuildEnd.clearAccountPreservingBal
     RebuildEnd block tx' := by
   have hm : (tx.destroyStorage address).modifyState fork address
       (fun account => .ok { account with nonce := 0, codeHash := EMPTY_CODE_HASH }) = .ok tx' := h
-  refine valid.of_wipe hblock (TransactionState.parent_clearAccountPreservingBalance h)
+  refine valid.of_wipe hblock (TransactionState.blockState_clearAccountPreservingBalance h)
     (by rw [TransactionState.getCode_modifyState hm]; rfl) (fun other hne => ?_)
     (fun other key => ?_) ?_ (fun other hmem => ?_)
   · simp only [TransactionState.getAccount,
@@ -470,80 +492,35 @@ private theorem _root_.EthLib.Execution.Evm.RebuildEnd.clearAccountPreservingBal
       · exact .inl rfl
       · exact hmid other hmem
 
-/-- The deletions of a list of accounts keep what the end needs.
-
-Each account in the list had no nonce or code in the block. -/
-private theorem foldlM_delete_rebuildEnd {block : BlockState} {l : List Address}
-    (hblock : ∀ address ∈ l, ¬HasNonceOrCode (TransactionState.ofBlock block) address) :
-    ∀ {l' : List Address} {init final : TransactionState}, l' ⊆ l →
-      l'.foldlM (fun state address =>
-        if fork ≥ .glamsterdam then state.clearAccountPreservingBalance fork address
-        else pure (state.destroyAccount address)) init = .ok final →
-      RebuildEnd block init → RebuildEnd block final
-  | [], _, _, _, h, valid => by
-    cases h
-    exact valid
-  | address :: rest, _, _, hsub, h, valid => by
-    obtain ⟨mid, hmid, h⟩ := bind_ok_iff.mp h
-    have hplain := hblock address (hsub List.mem_cons_self)
-    have vmid : RebuildEnd block mid := by
-      split at hmid
-      · exact valid.clearAccountPreservingBalance hplain hmid
-      · cases hmid
-        exact valid.destroyAccount hplain
-    exact foldlM_delete_rebuildEnd hblock (fun x hx => hsub (List.mem_cons_of_mem _ hx)) h vmid
-
-/-- Deleting the accounts of a transaction keeps what its end needs.
-
-Each account to delete must be one that the transaction created, as it is from Dencun.
-
-No account may be touched, as from Paris. -/
+/-- Deleting the accounts of a transaction keeps what its end needs. -/
 theorem deleteAccounts_rebuildEnd {block : BlockState}
-    {state state' : TransactionState} {output : CallOutput} (valid : RebuildState block state)
+    {state state' : TransactionState} {output : CallOutput}
+    -- The state has the rebuild property on the block.
+    (valid : RebuildState block state)
+    -- Each account to delete is one that the transaction created, as it is from Dencun.
     (hcreated : ∀ address ∈ output.accountsToDelete, address ∈ state.createdAccounts)
+    -- No account is touched, as from Paris.
     (htouched : ∀ address, address ∉ output.touchedAccounts)
+    -- The deletions give the state `state'`.
     (h : deleteAccounts fork state output = .ok state') :
-    -- The deletion keeps less than the rebuild property.
-    --
-    -- An account that it deletes may lose its balance.
-    --
-    -- The deletion keeps the block and each code under its hash.
-    --
-    -- Each wipe is still at an account with no nonce or code in the block.
-    --
-    -- It also keeps every account with nonce 0 off delegations.
+    -- The state after the deletions keeps what the end needs, though a balance may go.
     RebuildEnd block state' := by
-  unfold deleteAccounts at h
-  obtain ⟨deleted, hdeleted, h⟩ := bind_ok_iff.mp h
-  simp only [pure, Except.pure, Except.ok.injEq] at h
-  subst h
-  rw [Std.ExtTreeSet.foldlM_eq_foldlM_toList] at hdeleted
+  refine deleteAccounts_invariant (RebuildEnd block) h valid.toRebuildEnd ?_ ?_
   -- Each account to delete was created in the transaction.
   --
   -- So it had no nonce or code in the block.
-  have hblock : ∀ address ∈ output.accountsToDelete.toList,
-      ¬HasNonceOrCode (TransactionState.ofBlock block) address :=
-    fun address hmem => valid.created address (hcreated address (Std.ExtTreeSet.mem_toList.mp hmem))
-  have vdel := foldlM_delete_rebuildEnd hblock (List.Subset.refl _) hdeleted valid.toRebuildEnd
-  have hnil : output.touchedAccounts.toList = [] := by
-    cases hl : output.touchedAccounts.toList with
-    | nil => rfl
-    | cons x rest =>
-      have hx : x ∈ output.touchedAccounts.toList := by rw [hl]; exact List.mem_cons_self
-      exact absurd (Std.ExtTreeSet.mem_toList.mp hx) (htouched x)
-  rw [hnil]
-  unfold TransactionState.destroyTouchedEmptyAccounts
-  split
-  · exact vdel
-  · exact vdel
+  · intro _ address _ marked kept hclear
+    exact kept.clearAccountPreservingBalance
+      (valid.created address (hcreated address marked)) hclear
+  · intro _ address mem kept
+    rcases mem with marked | touched
+    · exact kept.destroyAccount (valid.created address (hcreated address marked))
+    -- No account is touched.
+    · exact absurd touched.1 (htouched address)
 
 /-! ## The transaction -/
 
-/-- A run of a transaction meets the hypotheses on the start of its message.
-
-After the purchase of gas, the state has the rebuild property and the caller has a nonce.
-
-A call of the run goes to its recipient. -/
+/-- A run of a transaction meets the hypotheses on the start of its message. -/
 theorem TransactionRun.messageReady [LawfulGasMeter Meter] {env : BlockEnvironment fork}
     {block : BlockState} {included : Included} {tx : Transaction} {out : TransactionOutput}
     {target : Address} {bought : TransactionState} {message : Message fork}
@@ -553,33 +530,44 @@ theorem TransactionRun.messageReady [LawfulGasMeter Meter] {env : BlockEnvironme
       keccak256 code = hash)
     -- That state holds no delegation indicator at an account with nonce 0.
     (delegations : DelegationsHaveNonce (.ofBlock block))
+    -- The nonce of the sender is not the greatest nonce of EIP-2681.
+    (guard : ((TransactionState.ofBlock block).getAccount included.sender).nonce ≠ MAX_NONCE)
+    -- The run takes its steps with these values.
     (h : TransactionRun Meter env block included tx out target bought message output settled) :
-    RebuildState block bought ∧ HasNonceOrCode bought message.caller ∧
+    -- After the purchase of gas, the state has the rebuild property.
+    RebuildState block bought ∧
+      -- The caller has a positive nonce or holds code in that state.
+      HasNonceOrCode bought message.caller ∧
+      -- A call of the run goes to its recipient.
       (∀ t, message.target = some t → message.currentTarget = t) := by
   obtain ⟨hTarget, hBought, hMessage, -⟩ := h
   -- Buying the gas keeps the rebuild property, and raises the nonce of the sender.
-  obtain ⟨vb, -, hnonce⟩ := buyGas_rebuildState (RebuildState.ofBlock code delegations) hBought
+  obtain ⟨vb, -, hnonce⟩ :=
+    buyGas_rebuildState (RebuildState.ofBlock code delegations) guard hBought
   refine ⟨vb, caller_transactionMessage hMessage ▸ .inl hnonce, fun t ht => ?_⟩
   -- A call of a transaction runs at its recipient.
-  obtain ⟨hto, hcur⟩ := target_transactionMessage hMessage
-  rw [hcur]
-  rw [hto] at ht
-  unfold messageTarget at hTarget
-  rw [ht] at hTarget
-  exact (Except.ok.inj hTarget).symm
+  exact (recipient_of_transactionMessage hTarget hMessage t ht).symm
 
 /-- From Dencun, a run of a transaction with any gas meter keeps what its end needs. -/
-private theorem runTransaction_rebuildEnd [LawfulGasMeter Meter] (hfork : .dencun ≤ fork)
+private theorem runTransaction_rebuildEnd [LawfulGasMeter Meter]
+    -- The fork is Dencun or later.
+    (hfork : .dencun ≤ fork)
     {env : BlockEnvironment fork} {block : BlockState} {included : Included}
     {tx : Transaction} {output : TransactionOutput}
+    -- Each code read in the block state has its Keccak-256 hash.
     (code : ∀ hash code, (TransactionState.ofBlock block).getCode hash = .ok code →
       keccak256 code = hash)
+    -- That state holds no delegation indicator at an account with nonce 0.
     (delegations : DelegationsHaveNonce (.ofBlock block))
+    -- The nonce of the sender is not the greatest nonce of EIP-2681.
+    (guard : ((TransactionState.ofBlock block).getAccount included.sender).nonce ≠ MAX_NONCE)
+    -- The run with the meter gives `output`.
     (h : runTransaction Meter env block included tx = .ok output) :
+    -- The state at the end keeps what the end of a transaction needs.
     RebuildEnd block output.state := by
   obtain ⟨target, bought, message, out, settled, hrun⟩ := runTransaction_eq_ok h
   -- Buying the gas keeps the rebuild property of the state on its block.
-  obtain ⟨vb, hcaller, htarget⟩ := hrun.messageReady code delegations
+  obtain ⟨vb, hcaller, htarget⟩ := hrun.messageReady code delegations guard
   obtain ⟨-, -, -, hOutput, -, hSettle, hDeleted⟩ := hrun
   -- So do its authorizations and its message.
   have vout := processMessageCall_rebuildState (Nat.le_trans (by decide) hfork)
@@ -612,13 +600,16 @@ theorem processTransaction_rebuildEnd (hfork : .dencun ≤ fork) {env : BlockEnv
     (code : ∀ hash code, (TransactionState.ofBlock block).getCode hash = .ok code →
       keccak256 code = hash)
     (delegations : DelegationsHaveNonce (.ofBlock block))
-    (h : processTransaction env block included tx = .ok output) :
+    -- The transaction runs to `output`.
+    (h : processTransaction env block included tx = .ok output)
+    -- The nonce of the sender is not the greatest nonce of EIP-2681.
+    (guard : ((TransactionState.ofBlock block).getAccount included.sender).nonce ≠ MAX_NONCE) :
     RebuildEnd block output.state := by
   rw [processTransaction_unfold] at h
   split at h
   · cases h
   split at h
-  · exact runTransaction_rebuildEnd hfork code delegations h
-  · exact runTransaction_rebuildEnd hfork code delegations h
+  · exact runTransaction_rebuildEnd hfork code delegations guard h
+  · exact runTransaction_rebuildEnd hfork code delegations guard h
 
 end EthLib.Execution.Transactions

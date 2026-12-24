@@ -39,6 +39,25 @@ It sees compressed keys, hashes, signatures and proofs.
 It returns bytes: keys with their proofs, a message, and an aggregate signature. -/
 abbrev ByteAdversary := Adversary ByteArray ByteArray ByteArray
 
+/-- The key hash on bytes, through the key hash `keyQuery` on multiples of `g1`.
+
+Other key bytes get a uniform multiple of `g2`, drawn by `draw` and cached on the first call. -/
+noncomputable def encodedKeyHash {ι : Type} {S : OracleSpec ι}
+    (keyQuery : G1Sub → OracleComp S G2Sub) (draw : OracleComp S Scalar) (x : ByteArray) :
+    StateT (List (ByteArray × Scalar)) (OracleComp S) ByteArray := fun cache =>
+  match decodeKey x with
+  -- Bytes that decode to a multiple of `g1` get the game's key hash of that element.
+  --
+  -- Distinct such bytes decode to distinct elements, so this is a random oracle on them.
+  | some P => (fun σ => (G2Sub.encode σ, cache)) <$> keyQuery P
+  -- Other bytes get their own lazily drawn uniform answers, from the coins of the game.
+  --
+  -- Verification never hashes them, since key validation rejects them first.
+  | none =>
+    match cache.lookup x with
+    | some t => pure (G2Sub.encode (t • g2), cache)
+    | none => (fun t => (G2Sub.encode (t • g2), cache ++ [(x, t)])) <$> draw
+
 /-- The forger's oracles, answered through the group oracles.
 
 Coins, message hashes and signing pass through, and their answers are encoded.
@@ -54,22 +73,9 @@ noncomputable def encodingImpl :
       (query (spec := GroupSpec) (.inr (.inl (.inl m))) : OracleComp GroupSpec G2Sub))
   | .inr (.inl (.inr m)) => liftM (G2Sub.encode <$>
       (query (spec := GroupSpec) (.inr (.inl (.inr m))) : OracleComp GroupSpec G2Sub))
-  | .inr (.inr x) => fun cache =>
-    match decodeKey x with
-    -- Bytes that decode to a multiple of `g1` get the game's key hash of that element.
-    --
-    -- Distinct such bytes decode to distinct elements, so this is a random oracle on them.
-    | some P => (fun σ => (G2Sub.encode σ, cache)) <$>
-        (query (spec := GroupSpec) (.inr (.inr P)) : OracleComp GroupSpec G2Sub)
-    -- Other bytes get their own lazily drawn uniform answers, from the coins of the game.
-    --
-    -- Verification never hashes them, since key validation rejects them first.
-    | none =>
-      match cache.lookup x with
-      | some t => pure (G2Sub.encode (t • g2), cache)
-      | none =>
-        (fun t => (G2Sub.encode (t • g2), cache ++ [(x, t)])) <$>
-          (liftM ($ᵗ Scalar : ProbComp Scalar) : OracleComp GroupSpec Scalar)
+  | .inr (.inr x) => encodedKeyHash
+      (fun P => (query (spec := GroupSpec) (.inr (.inr P)) : OracleComp GroupSpec G2Sub))
+      (liftM ($ᵗ Scalar : ProbComp Scalar)) x
 
 /-- Run a forger with any output on the encoded honest key and proof, through the encoded oracles.
 -/
@@ -193,12 +199,19 @@ theorem wins_of_byteWins {pk : G1Sub} {signed : List ByteArray}
   exact hdx ▸ hx
 
 /-- The group run is the byte run with the output decoded, before the same verification hashes. -/
-private theorem run_toGroup (adversary : ByteAdversary) (pk : G1Sub) (proof : G2Sub) :
+private theorem run_toGroup
+    -- A byte forger, the honest key `pk` and its proof of possession.
+    (adversary : ByteAdversary) (pk : G1Sub) (proof : G2Sub) :
+    -- The run of the decoded group forger on `pk` and `proof` is the following.
     run adversary.toGroup pk proof =
+      -- The keys, message and signature of the byte output are decoded, after the steps below.
       (fun z => ((decodeKeys z.1.1, z.1.2.1, (decodeSignature z.1.2.2).getD 0), z.2.1, z.2.2)) <$>
         (do
+          -- The byte forger runs on the encoded key and proof.
           let out ← byteMain adversary pk proof
+          -- The verification hashes the message of the output.
           let h ← query (spec := GroupSpec) (.inr (.inl (.inl out.2.1)))
+          -- It hashes each decoded key with the key hash.
           let hs ← (decodeKeys out.1).mapM fun (k : G1Sub × G2Sub) =>
             query (spec := GroupSpec) (.inr (.inr k.1))
           return (out, h, hs)) := by
@@ -258,26 +271,24 @@ theorem map_runAt_read (a : Scalar) :
     StateT.run_map, StateT.run_pure, StateT.run'_eq, map_bind, map_pure,
     bind_map_left, id]
 
-/-- A game on the run that wins only when the byte game wins is won at most as often.
-
-The byte game is that of the forger that reads its own output. -/
-theorem prEvent_runAt_le (W : G1Sub → List ByteArray → α → G2Sub → List G2Sub → Bool)
+/-- A game on the run that wins only when the byte game wins is won at most as often. -/
+theorem prEvent_runAt_le
+    -- A test on the honest key, the signed messages, the output and the verification hashes.
+    (W : G1Sub → List ByteArray → α → G2Sub → List G2Sub → Bool)
+    -- The test passes only when the byte game wins on the output that `read` reads.
     (hW : ∀ {pk signed x h hs}, W pk signed x h hs = true →
       byteWins pk signed (read x) h hs = true) :
+    -- The chance that the test passes on a run, for a uniform scalar `a` and key `a g1`.
     Pr{let z ← (do
         let a ← $ᵗ Scalar
         (fun (z : (α × G2Sub × List G2Sub) × State Scalar G1Sub ByteArray) =>
           (W (a • g1) z.2.msg.signed z.1.1 z.1.2.1 z.1.2.2, z.2)) <$>
           runAt main read a)}[z.1 = true] ≤
+      -- That is at most the advantage of the byte forger that reads its own output.
       byteForgeAdvantage ⟨fun pk proof => read <$> main pk proof⟩ := by
   unfold byteForgeAdvantage byteExperiment byteExperimentAt
-  rw [prEvent_bind_eq_lintegral_of_discrete, prEvent_bind_eq_lintegral_of_discrete]
-  apply MeasureTheory.lintegral_mono
-  intro a
-  dsimp only
-  rw [← map_runAt_read]
-  simp only [Functor.map_map]
-  exact prEvent_mono _ _ _ fun z hw => hW hw
+  simp only [map_bind, Functor.map_map]
+  exact prEvent_bind_le_of_map_eq _ (map_runAt_read main read) fun _ _ hw => hW hw
 
 /-- A game on the run ends in the same states as the byte game of the forger that reads. -/
 theorem snd_map_runAt (W : G1Sub → List ByteArray → α → G2Sub → List G2Sub → Bool) :

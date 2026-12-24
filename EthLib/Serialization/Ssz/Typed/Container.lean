@@ -11,7 +11,7 @@ The rules are stated in EthLib's own terms, one step per comment.
 
 Source: [EIP-7495][eip7495] for the layout of a progressive container.
 
-[eip7495]: https://github.com/ethereum/EIPs/blob/875fcf6d084c096195fec170310514444f537133/EIPS/eip-7495.md#progressivecontaineractive_fields
+[eip7495]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7495.md#progressivecontaineractive_fields
 -/
 
 @[expose] public section
@@ -40,7 +40,7 @@ class SszFields (β : Type) where
 
   The reader takes the bodies of the fields behind offsets, in order.
   -/
-  decodeSlots : List Slot → Except Err (List ByteArray → Except Err β)
+  decodeSlots : List FixedPartSlot → Except Err (List ByteArray → Except Err β)
 
 open SszType
 
@@ -79,7 +79,7 @@ instance {α β : Type} [SszType α] [SszFields β] : SszFields (α × β) where
       let rest ← SszFields.decodeSlots slots
       return fun bodies => return (a, ← rest bodies)
     -- A variable-size field decodes from the next body, in declaration order.
-    | .body _ :: slots => do
+    | .offset _ :: slots => do
       let rest ← SszFields.decodeSlots slots
       return fun
         | bytes :: bodies => return (← decode bytes, ← rest bodies)

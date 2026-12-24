@@ -31,7 +31,7 @@ EXAMPLE: dict[str, Any] = {
     "bpo2Time": 1767387784,
 }
 
-# The same chain in the shape of the other exports, each schedule with its fork.
+# The same chain in the shape of the other exports, each blob schedule with its fork.
 CONFIG: dict[str, Any] = {
     **BASE,
     "activations": [
@@ -52,15 +52,26 @@ CONFIG: dict[str, Any] = {
 }
 
 # The codes of the errors of the reader.
-NOT_OBJECT = 1
-SCHEDULES_NOT_OBJECT = 2
-TIME_NOT_NUMBER = 3
-SCHEDULE_MALFORMED = 4
-SCHEDULE_OUT_OF_BOUNDS = 5
-SCHEDULE_WITHOUT_TIME = 6
-NOT_ORDERED = 7
+CONFIG_NOT_OBJECT = 1
+BLOB_SCHEDULE_NOT_OBJECT = 2
+FORK_TIME_INVALID = 3
+BLOB_ENTRY_MALFORMED = 4
+BLOB_ENTRY_OUT_OF_BOUNDS = 5
+BLOB_ENTRY_WITHOUT_TIME = 6
+FORKS_NOT_ORDERED = 7
 
-PREFIX = "execution config: EthLib.Base.ExecutionConfig.ConfigError."
+PREFIX = "execution config: EthLib.Base.ChainConfig.File.Error."
+
+# The prefix of the bound that a blob schedule breaks.
+BLOB_SCHEDULE_ERROR = "EthLib.Base.BlobScheduleError."
+
+# The fault of a malformed entry of Dencun.
+MALFORMED = "blobEntryMalformed (EthLib.Base.Fork.dencun)"
+
+
+def out_of_bounds(reason: str) -> str:
+    """The fault of an entry of Dencun that breaks the bound of a blob schedule with this name."""
+    return f"blobEntryOutOfBounds (EthLib.Base.Fork.dencun) ({BLOB_SCHEDULE_ERROR}{reason})"
 
 
 def without(path: list[str]) -> dict[str, Any]:
@@ -74,7 +85,7 @@ def without(path: list[str]) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    ("timestamp", "schedule"),
+    ("timestamp", "blob_schedule"),
     [
         (0, (6, 9, 5007716)),
         (1747387400, (6, 9, 5007716)),
@@ -83,13 +94,13 @@ def without(path: list[str]) -> dict[str, Any]:
     ],
     ids=["genesis", "osaka", "bpo1", "bpo2"],
 )
-def test_example_schedule(timestamp: int, schedule: tuple[int, int, int]) -> None:
-    """At each time the schedule is the entry of the latest fork that has activated."""
-    assert chain.execution_blob_schedule(BASE, EXAMPLE, 0, timestamp) == schedule
+def test_example_blob_schedule(timestamp: int, blob_schedule: tuple[int, int, int]) -> None:
+    """At each time the blob schedule is the entry of the latest fork that has activated."""
+    assert chain.execution_blob_schedule(BASE, EXAMPLE, 0, timestamp) == blob_schedule
 
 
 def test_missing_entry_inherits() -> None:
-    """A fork with a time and no entry keeps the schedule of the fork before it."""
+    """A fork with a time and no entry keeps the blob schedule of the fork before it."""
     config = without(["blobSchedule", "bpo2"])
     assert chain.execution_blob_schedule(BASE, config, 0, 1767387784) == (10, 15, 8346193)
 
@@ -102,12 +113,12 @@ def test_prague_without_entry_inherits() -> None:
 
 
 def test_amsterdam_time_read() -> None:
-    """The time of Amsterdam comes after BPO2, and keeps the schedule of BPO2 without an entry."""
+    """Amsterdam comes after BPO2, and keeps the blob schedule of BPO2 without an entry."""
     config = {**EXAMPLE, "amsterdamTime": 1793036568}
     assert chain.execution_blob_schedule(BASE, config, 0, 1793036568) == (14, 21, 11684671)
-    with raises(chain.ChainError, f"{PREFIX}notOrdered") as error:
+    with raises(chain.ChainError, f"{PREFIX}forksNotOrdered") as error:
         chain.execution_blob_schedule(BASE, {**EXAMPLE, "amsterdamTime": 1}, 0, 0)
-    assert error.value.code == NOT_ORDERED
+    assert error.value.code == FORKS_NOT_ORDERED
 
 
 def test_prague_time_from_base() -> None:
@@ -118,44 +129,44 @@ def test_prague_time_from_base() -> None:
 
 def test_no_time_refused() -> None:
     """An entry whose fork has a time in neither the file nor the base is refused."""
-    with raises(chain.ChainError, f"{PREFIX}scheduleWithoutTime (EthLib.Base.Fork.pectra)") as e:
+    with raises(chain.ChainError, f"{PREFIX}blobEntryWithoutTime (EthLib.Base.Fork.pectra)") as e:
         chain.execution_blob_schedule(BASE, without(["pragueTime"]), 0, 0)
-    assert e.value.code == SCHEDULE_WITHOUT_TIME
+    assert e.value.code == BLOB_ENTRY_WITHOUT_TIME
 
 
 @pytest.mark.parametrize(
     ("entry", "code", "fault"),
     [
-        ({"target": 3, "max": 6}, SCHEDULE_MALFORMED, "scheduleMalformed"),
+        ({"target": 3, "max": 6}, BLOB_ENTRY_MALFORMED, MALFORMED),
         (
             {"target": "3", "max": 6, "baseFeeUpdateFraction": 1},
-            SCHEDULE_MALFORMED,
-            "scheduleMalformed",
+            BLOB_ENTRY_MALFORMED,
+            MALFORMED,
         ),
         (
             {"target": 7, "max": 6, "baseFeeUpdateFraction": 1},
-            SCHEDULE_OUT_OF_BOUNDS,
-            "scheduleOutOfBounds",
+            BLOB_ENTRY_OUT_OF_BOUNDS,
+            out_of_bounds("targetAboveMax"),
         ),
         (
             {"target": 0, "max": 0, "baseFeeUpdateFraction": 1},
-            SCHEDULE_OUT_OF_BOUNDS,
-            "scheduleOutOfBounds",
+            BLOB_ENTRY_OUT_OF_BOUNDS,
+            out_of_bounds("maxZero"),
         ),
         (
             {"target": 3, "max": 6, "baseFeeUpdateFraction": 0},
-            SCHEDULE_OUT_OF_BOUNDS,
-            "scheduleOutOfBounds",
+            BLOB_ENTRY_OUT_OF_BOUNDS,
+            out_of_bounds("fractionZero"),
         ),
         (
             {"target": 3, "max": 2**64, "baseFeeUpdateFraction": 1},
-            SCHEDULE_OUT_OF_BOUNDS,
-            "scheduleOutOfBounds",
+            BLOB_ENTRY_OUT_OF_BOUNDS,
+            out_of_bounds("maxBlobGasOverflow"),
         ),
         (
             {"target": 3, "max": 2**47, "baseFeeUpdateFraction": 1},
-            SCHEDULE_OUT_OF_BOUNDS,
-            "scheduleOutOfBounds",
+            BLOB_ENTRY_OUT_OF_BOUNDS,
+            out_of_bounds("maxBlobGasOverflow"),
         ),
     ],
     ids=[
@@ -169,42 +180,42 @@ def test_no_time_refused() -> None:
     ],
 )
 def test_bad_entry_refused(entry: dict[str, object], code: int, fault: str) -> None:
-    """An entry without three natural numbers, or out of the bounds of a schedule, is refused."""
+    """An entry without three natural numbers, or out of a blob schedule's bounds, is refused."""
     config = copy.deepcopy(EXAMPLE)
     config["blobSchedule"]["cancun"] = entry
-    with raises(chain.ChainError, f"{PREFIX}{fault} (EthLib.Base.Fork.dencun)") as error:
+    with raises(chain.ChainError, f"{PREFIX}{fault}") as error:
         chain.execution_blob_schedule(BASE, config, 0, 0)
     assert error.value.code == code
 
 
 @pytest.mark.parametrize("time", ["1747387400", 2**64], ids=["text", "2^64"])
-def test_time_not_number_refused(time: object) -> None:
+def test_fork_time_invalid_refused(time: object) -> None:
     """A time that is not a natural number below 2^64 is refused."""
-    with raises(chain.ChainError, f"{PREFIX}timeNotNumber (EthLib.Base.Fork.fusaka)") as error:
+    with raises(chain.ChainError, f"{PREFIX}forkTimeInvalid (EthLib.Base.Fork.fusaka)") as error:
         chain.execution_blob_schedule(BASE, {**EXAMPLE, "osakaTime": time}, 0, 0)
-    assert error.value.code == TIME_NOT_NUMBER
+    assert error.value.code == FORK_TIME_INVALID
 
 
-def test_schedules_not_object_refused() -> None:
+def test_blob_schedule_not_object_refused() -> None:
     """Blob schedules that are not an object are refused."""
-    with raises(chain.ChainError, f"{PREFIX}schedulesNotObject") as error:
+    with raises(chain.ChainError, f"{PREFIX}blobScheduleNotObject") as error:
         chain.execution_blob_schedule(BASE, {**EXAMPLE, "blobSchedule": []}, 0, 0)
-    assert error.value.code == SCHEDULES_NOT_OBJECT
+    assert error.value.code == BLOB_SCHEDULE_NOT_OBJECT
 
 
 def test_file_not_object_refused() -> None:
     """A file that is not an object is refused."""
-    with raises(chain.ChainError, f"{PREFIX}notObject") as error:
+    with raises(chain.ChainError, f"{PREFIX}configNotObject") as error:
         # A wrong type on purpose: the test asserts the runtime rejection.
         chain.execution_blob_schedule(BASE, [], 0, 0)  # ty: ignore[invalid-argument-type]
-    assert error.value.code == NOT_OBJECT
+    assert error.value.code == CONFIG_NOT_OBJECT
 
 
 def test_times_out_of_order_refused() -> None:
     """Prague before Cancun breaks the order of the timeline."""
-    with raises(chain.ChainError, f"{PREFIX}notOrdered") as error:
+    with raises(chain.ChainError, f"{PREFIX}forksNotOrdered") as error:
         chain.execution_blob_schedule(BASE, {**EXAMPLE, "cancunTime": 100, "pragueTime": 5}, 0, 0)
-    assert error.value.code == NOT_ORDERED
+    assert error.value.code == FORKS_NOT_ORDERED
 
 
 def test_unknown_and_early_names_ignored() -> None:
@@ -223,14 +234,14 @@ def test_write_gives_example() -> None:
 
 
 def test_write_refuses_what_a_file_cannot_hold() -> None:
-    """A schedule without a fork has no name in a file, so the writer refuses the configuration."""
+    """A blob schedule without a fork has no name in a file, so the writer refuses the config."""
     config = {**CONFIG, "blobSchedules": [*CONFIG["blobSchedules"], ["time", 1800000000, 1, 2, 3]]}
     with raises(chain.ChainError, "config: a configuration file cannot hold it whole") as error:
         chain.write_execution_config(config)
     assert error.value.code == 0
 
 
-def test_largest_schedule_read() -> None:
+def test_largest_blob_schedule_read() -> None:
     """The largest maximum whose blob gas, at 2^17 per blob, stays below 2^64 is read."""
     config = copy.deepcopy(EXAMPLE)
     config["blobSchedule"]["bpo2"] = {"target": 1, "max": 2**47 - 1, "baseFeeUpdateFraction": 1}
@@ -238,13 +249,12 @@ def test_largest_schedule_read() -> None:
 
 
 @pytest.mark.parametrize("maximum", [2**47, 2**64], ids=["blob-gas-2^64", "2^64"])
-def test_export_schedule_out_of_bounds_refused(maximum: int) -> None:
-    """The reader of the other exports refuses the schedules that the file reader refuses."""
+def test_export_blob_schedule_out_of_bounds_refused(maximum: int) -> None:
+    """The reader of the other exports refuses the blob schedules that the file reader refuses."""
     config = {**CONFIG, "blobSchedules": [["bpo2", "time", 1767387784, 1, maximum, 1]]}
     with raises(
         chain.ChainError,
-        "a blob schedule needs target ≤ max, 0 < max, "
-        "0 < update fraction and a blob gas of max below 2^64",
+        "a blob schedule breaks a bound: EthLib.Base.BlobScheduleError.maxBlobGasOverflow",
     ) as error:
         chain.write_execution_config(config)
     assert error.value.code == 0

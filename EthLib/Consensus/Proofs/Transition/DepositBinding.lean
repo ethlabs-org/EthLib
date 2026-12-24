@@ -52,11 +52,11 @@ theorem computeValidatorDepositPubkey_legacy_eq {key other : Vector UInt8 48}
     (same : computeValidatorDepositPubkey key credentials =
       computeValidatorDepositPubkey other otherCredentials) :
     (key = other ∧ credentials = otherCredentials) ∨
-      Keccak256Collision ((packBytes (key ++ credentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN)
-        ((packBytes (other ++ otherCredentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
+      Keccak256Collision ((bytesOfVector (key ++ credentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN)
+        ((bytesOfVector (other ++ otherCredentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
   simp only [computeValidatorDepositPubkey, legacy, otherLegacy, ↓reduceIte] at same
-  by_cases inputs : (packBytes (key ++ credentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN =
-      (packBytes (other ++ otherCredentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN
+  by_cases inputs : (bytesOfVector (key ++ credentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN =
+      (bytesOfVector (other ++ otherCredentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN
   · -- One input: the bytes before the domain byte are the key, then the credentials.
     have data : (key ++ credentials).toArray.push LEGACY_DEPOSIT_PUBKEY_DOMAIN =
         (other ++ otherCredentials).toArray.push LEGACY_DEPOSIT_PUBKEY_DOMAIN :=
@@ -76,9 +76,9 @@ theorem validatorDepositRecordPubkey_legacy_eq (pq : .izar ≤ fork) {one other 
       validatorDepositRecordPubkey fork other.pubkey other.withdrawalCredentials) :
     (one.pubkey = other.pubkey ∧ one.withdrawalCredentials = other.withdrawalCredentials) ∨
       Keccak256Collision
-        ((packBytes (one.pubkey.bytes ++ one.withdrawalCredentials)).push
+        ((bytesOfVector (one.pubkey.bytes ++ one.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN)
-        ((packBytes (other.pubkey.bytes ++ other.withdrawalCredentials)).push
+        ((bytesOfVector (other.pubkey.bytes ++ other.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
   simp only [validatorDepositRecordPubkey, pq, ↓reduceIte] at same
   rcases computeValidatorDepositPubkey_legacy_eq legacy otherLegacy
@@ -386,8 +386,8 @@ theorem applyPendingDeposit_legacy_refund {deposit : PendingDeposit} (pq : .izar
   have epoch : getCurrentEpoch added = getCurrentEpoch state := by
     simp only [getCurrentEpoch, addValidatorToRegistry_slot addedOk]
   refine ⟨_, pushed, by rw [balances]; exact addedBalances,
-    by simp only [getValidatorFromDeposit, pq, ↓reduceIte],
-    by simp only [getValidatorFromDeposit, pq, ↓reduceIte], rfl, epoch, ?_, ?_⟩
+    by simp only [validatorOfDeposit, validatorOfRounded, pq, ↓reduceIte],
+    by simp only [validatorOfDeposit, validatorOfRounded, pq, ↓reduceIte], rfl, epoch, ?_, ?_⟩
   · show withdrawable.toNat = _
     rw [(addChecked_ok_iff.mp delay).2, epoch]
   · intro follow samePubkey sameCredentials
@@ -396,7 +396,7 @@ theorem applyPendingDeposit_legacy_refund {deposit : PendingDeposit} (pq : .izar
         some state.validators.data.size := by
       unfold depositTargetPosition at new ⊢
       rw [samePubkey, sameCredentials, pushed, Array.findIdx?_push, new]
-      simp [getValidatorFromDeposit]
+      simp [validatorOfDeposit, validatorOfRounded]
     exact ⟨target, by simp only [applyPendingDeposit, target]⟩
 
 /-- **A zero-filled follow-on deposit to a validator not yet created is lost.**
@@ -466,7 +466,8 @@ theorem applyPendingDeposit_pq_accounting {deposit : PendingDeposit} (pq : .izar
       rw [addValidatorToRegistry_validators_eq_push addedOk, Array.getElem?_push] at found
       split at found
       · cases found
-        refine ⟨by simp only [getValidatorFromDeposit, pq, ↓reduceIte], fun legacy => ?_⟩
+        refine ⟨by simp only [validatorOfDeposit, validatorOfRounded, pq, ↓reduceIte],
+          fun legacy => ?_⟩
         rw [legacy] at notLegacy
         cases notLegacy
       · rw [Array.getElem?_eq_none outside] at found
@@ -478,7 +479,8 @@ theorem applyPendingDeposit_pq_accounting {deposit : PendingDeposit} (pq : .izar
       rw [pushed, Array.getElem?_push] at found
       split at found
       · cases found
-        exact ⟨by simp only [getValidatorFromDeposit, pq, ↓reduceIte], fun _ => epoch⟩
+        exact ⟨by simp only [validatorOfDeposit, validatorOfRounded, pq, ↓reduceIte],
+          fun _ => epoch⟩
       · rw [Array.getElem?_eq_none outside] at found
         cases found
 
@@ -505,9 +507,9 @@ theorem depositTargetPosition_refund_credentials {first deposit : PendingDeposit
       some position) :
     depositExecutionAddress deposit.withdrawalCredentials = refund.executionAddress ∨
       Keccak256Collision
-        ((packBytes (deposit.pubkey.bytes ++ deposit.withdrawalCredentials)).push
+        ((bytesOfVector (deposit.pubkey.bytes ++ deposit.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN)
-        ((packBytes (first.pubkey.bytes ++ first.withdrawalCredentials)).push
+        ((bytesOfVector (first.pubkey.bytes ++ first.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
   unfold depositTargetPosition at reached
   obtain ⟨inside, holds, -⟩ := Array.findIdx?_eq_some_iff_getElem.mp reached

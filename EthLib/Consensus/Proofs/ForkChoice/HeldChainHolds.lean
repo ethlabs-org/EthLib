@@ -270,7 +270,7 @@ theorem Store.Reachable.chainHolds_of_blockState {fork : Fork}
     -- Every block of the store was imported with the signature checks of the runs.
     (imported : store.BlockStatesFromParents config (· = checks) anchorState anchorBlock)
     -- No upgrade is due at any held slot, so the in-fork transition of the store is a run of steps.
-    (early : ∀ next ∈ config.nextFork fork, ∀ ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄,
+    (early : ∀ next ∈ config.nextConsensusFork fork, ∀ ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄,
       store.blockStates[root]? = some state →
       state.slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat)
     {start : RunStart} {step : BlockStep} {limits : BlockLimits}
@@ -335,7 +335,7 @@ theorem Store.Reachable.chainHolds_of_blockState_pqMainnet {fork : Fork} (pq : .
   obtain rfl : fork = .pq := by
     cases fork <;> first | rfl | exact absurd pq (by decide)
   exact reachable.chainHolds_of_blockState imported
-    (fun next member => by simp [Config.nextFork] at member)
+    (fun next member => by simp [Config.nextConsensusFork] at member)
     (chainConditions_pqMainnet earlyEpoch) (Nat.le_refl _)
     (fun f _ => blockStep_covers_pqMainnet startEpoch f) (by decide) (by decide)
     (fun _ => Config.upgradeDelayFits_mainnet) (fun _ => ⟨by decide, by decide⟩) rfl fresh holds

@@ -82,7 +82,7 @@ theorem churnQueue_epoch_le_iff {E f C R X x l : UInt64}
     (computed : churnQueue E f C R X = .ok (x, l)) (L : Nat) :
     x.toNat ≤ L ↔ (max E f).toNat ≤ L ∧
       X.toNat ≤ (if E < max E f then C else R).toNat + (L - (max E f).toNat) * C.toNat := by
-  obtain ⟨placed, spent, tight⟩ := churnQueue_spend computed
+  obtain ⟨placed, spent, tight⟩ := placeInChurnQueue_spend computed
   have placed := UInt64.le_iff_toNat_le.mp placed
   have tight : x.toNat = (max E f).toNat ∨ l.toNat < C.toNat :=
     tight.imp (congrArg UInt64.toNat) id
@@ -124,7 +124,7 @@ theorem churnQueue_foldlM_epoch_le_iff {f C : UInt64} :
     obtain ⟨⟨middle, middleLeft⟩, step, folded⟩ := bind_ok_iff.mp computed
     have later := churnQueue_foldlM_epoch_le_iff (amounts := next :: rest)
       (List.cons_ne_nil _ _) folded L
-    obtain ⟨placed, spent, -⟩ := churnQueue_spend step
+    obtain ⟨placed, spent, -⟩ := placeInChurnQueue_spend step
     have first := churnQueue_epoch_le_iff step L
     -- After the first amount the queue is open at its epoch, with what that one left.
     have opened : max middle f = middle := by

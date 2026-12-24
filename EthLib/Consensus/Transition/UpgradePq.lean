@@ -27,7 +27,7 @@ So does `upgrade_to_pq` at the WIP mirror of pq-fast/gloas-min-ring 0272625d3.
 
 namespace EthLib.Consensus
 
-open Base Uint64 Cryptography.Bls
+open Base Uint64 Cryptography.Bls Serialization.Ssz
 
 /-- Only finalized registrations stay.
 
@@ -419,7 +419,7 @@ def upgradeToIzarMergedLookahead (config : Config) (pre : BeaconState preset .he
     eth1Data := fun before => absurd before (by decide)
     eth1DataVotes := fun before => absurd before (by decide)
     eth1DepositIndex := fun before => absurd before (by decide)
-    validators := .ofData validators fun before => absurd before (by decide)
+    validators := .ofData validators (withinBound_forkLimit_none fun before => absurd before (by decide))
     balances := carryList (by decide) pre.balances
     randaoMixes := pre.randaoMixes
     slashings := pre.slashings
@@ -446,8 +446,10 @@ def upgradeToIzarMergedLookahead (config : Config) (pre : BeaconState preset .he
     consolidationBalanceToConsume := fun _ => pre.consolidationBalanceToConsume (by decide)
     earliestConsolidationEpoch := fun _ => pre.earliestConsolidationEpoch (by decide)
     pendingDeposits := fun _ =>
-      ⟨computePendingDepositsWith data pre, fun before => absurd before (by decide)⟩
-    pendingPartialWithdrawals := fun _ => carryList (by decide) (pre.pendingPartialWithdrawals (by decide))
+      ⟨computePendingDepositsWith data pre,
+        withinBound_forkLimit_none fun before => absurd before (by decide)⟩
+    pendingPartialWithdrawals := fun _ =>
+      carryList (by decide) (pre.pendingPartialWithdrawals (by decide))
     pendingConsolidations := fun _ => carryList (by decide) (pre.pendingConsolidations (by decide))
     -- The lookahead is drawn below, on the upgraded registry.
     proposerLookahead := fun _ => Vector.replicate _ 0
@@ -550,7 +552,8 @@ def upgradeToPqLookahead (config : Config) (pre : BeaconState preset .izar) :
     eth1Data := fun before => absurd before (by decide)
     eth1DataVotes := fun before => absurd before (by decide)
     eth1DepositIndex := fun before => absurd before (by decide)
-    validators := .ofData pre.validators.data fun before => absurd before (by decide)
+    validators := .ofData pre.validators.data
+      (withinBound_forkLimit_none fun before => absurd before (by decide))
     balances := recastList (by decide) pre.balances
     randaoMixes := pre.randaoMixes
     slashings := pre.slashings

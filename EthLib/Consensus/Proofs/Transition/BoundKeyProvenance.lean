@@ -469,7 +469,7 @@ theorem advanceSlot (carried : CarriedLegacyDeposit p d) {s t : BeaconState pres
   have cached := BoundKeyProvenance.recordsKept carried holds
     (recordsKept_processSlot run.cachedOk)
   have epoched : BoundKeyProvenance p d run.epoched izar := by
-    rcases epochIfLast_cases run.epochedOk with ⟨_, crossed⟩ | ⟨_, same⟩
+    rcases processEpochIfLastSlot_cases run.epochedOk with ⟨_, crossed⟩ | ⟨_, same⟩
     · exact BoundKeyProvenance.processEpoch carried cached crossed
     · rw [same]
       exact cached
@@ -678,7 +678,7 @@ theorem BoundKeyHolder.executionAddress_eq {pre : BeaconState preset .hegota}
     (named : v.pubkey = validatorDepositRecordPubkey .pq d.pubkey d.withdrawalCredentials) :
     v.executionAddress = depositExecutionAddress d.withdrawalCredentials ∨
       ∃ other, Keccak256Collision other
-        ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
+        ((bytesOfVector (d.pubkey.bytes ++ d.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
   have bound : validatorDepositRecordPubkey .pq d.pubkey d.withdrawalCredentials =
       requestPubkey (computeValidatorDepositPubkey d.pubkey.bytes d.withdrawalCredentials) := by
@@ -695,7 +695,7 @@ theorem BoundKeyHolder.executionAddress_eq {pre : BeaconState preset .hegota}
       -- The two inputs differ in length: 48 bytes and a domain byte, against 80 and one.
       refine .inr ⟨_, .of_keccakBytes40 (fun equal => ?_) same⟩
       have sizes := congrArg ByteArray.size equal
-      simp [packBytes, ByteArray.size] at sizes
+      simp [bytesOfVector, ByteArray.size] at sizes
   · rcases validatorDepositRecordPubkey_legacy_eq (by decide : Fork.izar ≤ .pq) legacy
         carried.legacy (record.trans named) with ⟨-, credentials⟩ | collision
     · exact .inl (credentials ▸ address)
@@ -754,7 +754,7 @@ theorem Run.carriedLegacyDeposit_cases {pre : BeaconState preset .hegota}
         u.validators.data[i]? = some v ∧
         v.executionAddress = depositExecutionAddress d.withdrawalCredentials) ∨
       ∃ other, Keccak256Collision other
-        ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
+        ((bytesOfVector (d.pubkey.bytes ++ d.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
   obtain ⟨izar, pending, postponed, view⟩ :=
     carriedLegacyDeposit_view upgraded carried input facts split reached
@@ -826,7 +826,7 @@ theorem Run.carriedLegacyDeposit_refund {pre : BeaconState preset .hegota}
         v.executionAddress = depositExecutionAddress d.withdrawalCredentials ∧
         index.toNat = i ∧ increaseBalance u index d.amount = .ok u') ∨
       ∃ other, Keccak256Collision other
-        ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
+        ((bytesOfVector (d.pubkey.bytes ++ d.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
   obtain ⟨izar, pending, postponed, view⟩ :=
     carriedLegacyDeposit_view upgraded carried input facts split reached
@@ -907,7 +907,7 @@ theorem Run.carriedLegacyDeposit_cases_of_contains {g x : ForkedBeaconState pres
         u.validators.data[i]? = some v ∧
         v.executionAddress = depositExecutionAddress d.withdrawalCredentials) ∨
       ∃ other, Keccak256Collision other
-        ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
+        ((bytesOfVector (d.pubkey.bytes ++ d.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
   obtain ⟨-, post, -⟩ := run.contains_split step member
   exact Run.carriedLegacyDeposit_cases upgraded carried separated
@@ -963,7 +963,7 @@ theorem Run.carriedLegacyDeposit_refund_of_genesis {g x : ForkedBeaconState pres
         v.executionAddress = depositExecutionAddress d.withdrawalCredentials ∧
         index.toNat = i ∧ increaseBalance u index d.amount = .ok u') ∨
       ∃ other, Keccak256Collision other
-        ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
+        ((bytesOfVector (d.pubkey.bytes ++ d.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
   obtain ⟨early, post, -⟩ := run.contains_split step member
   have matched : BalancesMatch p := reachable_balancesMatch (early.snoc step) genesis

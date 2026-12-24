@@ -117,7 +117,7 @@ theorem initiateValidatorExit_registrationsReachable {index : ValidatorIndex}
     held
   obtain ⟨v, found, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · exact held.credentialed
-  obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
   rw [getValidator_eq_getValidatorAt] at found
   rw [setValidator_eq_setValidatorAt] at set
   refine credentialed_setValidatorAt (v := v) ?_ set ?_ ?_
@@ -352,7 +352,7 @@ private theorem reachable_pendingDeposit {checks : SignatureChecks} {d : Pending
   have altair : .altair ≤ fork := Nat.le_trans (by decide) heze.1
   simp only [addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,
     liftAccessor_ok, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at added
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := added
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := added
   refine ⟨fun r mem => ?_, held.ownersDistinct⟩
   obtain ⟨v, found, compound⟩ := held.credentialed r mem
   refine ⟨v, ?_, compound⟩
@@ -449,7 +449,7 @@ theorem advanceSlot_registrationsReachable {checks : SignatureChecks}
     rw [written]
     exact held
   change RegistrationsReachable run.epoched heze
-  rcases epochIfLast_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
   · exact reachable_epoch epoch cached
   · exact same ▸ cached
 

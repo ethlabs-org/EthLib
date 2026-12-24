@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.Transition.Operations
 public import EthLib.Consensus.Transition.Operations
 import EthLib.Base.Proofs.Uint64
 import Batteries.Data.UInt
@@ -79,17 +80,17 @@ variable {pubkey : BLSPubkey} {amount : Gwei} {xmssPubkey : XMSSPubkey} {vrfRoot
 
 /-- From Izar on, the new validator stores a bounded maximum. -/
 theorem getValidatorFromDeposit_maxEffectiveBalance_le_izar (izar : .izar ≤ fork) :
-    (getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey
+    (validatorOfDeposit preset fork pubkey credentials amount xmssPubkey
       vrfRoot).maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
-  simp only [getValidatorFromDeposit, izar, ↓reduceIte]
+  simp only [validatorOfDeposit, validatorOfRounded, izar, ↓reduceIte]
   exact getDepositMaxEffectiveBalance_le_izar
 
 /-- From Izar on, the new validator stores an aligned maximum if the preset cap is aligned. -/
 theorem getValidatorFromDeposit_maxEffectiveBalance_aligned (izar : .izar ≤ fork)
     (aligned : preset.MAX_EFFECTIVE_BALANCE_IZAR % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
-    (getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey
+    (validatorOfDeposit preset fork pubkey credentials amount xmssPubkey
       vrfRoot).maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
-  simp only [getValidatorFromDeposit, izar, ↓reduceIte]
+  simp only [validatorOfDeposit, validatorOfRounded, izar, ↓reduceIte]
   exact getDepositMaxEffectiveBalance_aligned aligned
 
 private theorem mapError_ok_iff {α ε δ : Type} {result : Except ε α} {f : ε → δ} {a : α} :
@@ -110,7 +111,9 @@ theorem addValidatorToRegistry_maxEffectiveBalance_izar {state after : BeaconSta
   have altair : .altair ≤ fork := Nat.le_trans (by decide) izar
   simp only [addValidatorToRegistry, dite_eq_left altair, addValidatorToRegistryAltair,
     liftAccessor, mapError_ok_iff, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-  obtain ⟨_, indexOk, _, validatorsOk, _, _, _, _, _, _, _, _, rfl⟩ := computed
+  obtain ⟨_, indexOk, _, created, _, validatorsOk, _, _, _, _, _, _, _, _, rfl⟩ := computed
+  simp only [liftArith, mapError_ok_iff, getValidatorFromDeposit_ok_iff] at created
+  obtain ⟨-, rfl⟩ := created
   -- The new index is the registry length, so the write appends rather than replacing a member.
   simp only [getIndexForNewValidator, liftArith, mapError_ok_iff, ofNatChecked_ok_iff] at indexOk
   simp only [setOrAppendRooted, indexOk.2, ↓reduceIte] at validatorsOk

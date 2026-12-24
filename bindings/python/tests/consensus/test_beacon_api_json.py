@@ -22,7 +22,7 @@ from raising import raises, raises_shape
 from .containers import FORKS
 
 VECTORS = Path(__file__).resolve().parents[4] / "tests" / "consensus"
-# The types of ethereum/beacon-APIs at 2178c84, pinned in tests/sources.toml.
+# The types of ethereum/beacon-APIs at 0145e00, pinned in tests/sources.toml.
 # Some of them refer to others through the OpenAPI document at the top of the repository.
 BEACON_API = VECTORS / "beacon_api"
 SSZ_STATIC = VECTORS / "ssz_static"
@@ -58,7 +58,7 @@ REFERENCE_KEYWORDS = {"$ref", "description", "example", "minLength", "maxLength"
 API_NAMES = {"SyncCommitteeMessage": "SyncCommitteeSignature"}
 
 # The containers of the vendored cases that no types file defines, with what each one is.
-# Neither the types files nor the endpoints of beacon-APIs at 2178c84 name them.
+# Neither the types files nor the endpoints of beacon-APIs at 0145e00 name them.
 # A test checks that this is exactly the set of containers without a schema.
 NO_SCHEMA = {
     "SigningData": "the object whose root a signature signs",
@@ -451,11 +451,12 @@ def _shape(path: Location) -> str:
 def _cases() -> tuple[tuple[str, str, str, Path], ...]:
     """Every vendored case at a fork that the types files describe."""
     # The types files describe only the forks that have a consensus version.
+    # The cases of the suite of limits check decoding at a limit, so the JSON leaves them out.
     cases = []
     for serialized in sorted(SSZ_STATIC.rglob("serialized.ssz_snappy")):
         case = serialized.parent
         preset, fork, _, container = case.relative_to(SSZ_STATIC).parts[:4]
-        if _api_fork(fork) is not None:
+        if _api_fork(fork) is not None and case.parent.name != "ssz_limit":
             cases.append((preset, fork, container, case))
     return tuple(cases)
 

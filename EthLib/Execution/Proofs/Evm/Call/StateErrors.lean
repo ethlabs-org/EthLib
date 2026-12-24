@@ -2,6 +2,7 @@ module
 
 public import EthLib.Execution.Proofs.Evm.Call.StepRules
 public import EthLib.Execution.Proofs.Evm.Interpreter
+import EthLib.Execution.Proofs.Evm.Instructions.Errors
 
 /-!
 # Proofs: the errors of the state with which a step fails
@@ -17,7 +18,7 @@ In particular no step fails for a balance below the amount it takes.
 
 namespace EthLib.Execution.Evm
 
-open EthLib.Base (Address Fork Hash32)
+open EthLib.Base (Address ErrorsMeet Fork Hash32)
 open EthLib.Execution.State (StateError TransactionState)
 
 variable {fork : Fork} {Meter : Type} [GasMeter Meter]
@@ -35,123 +36,40 @@ private def Allowed (target : Address) (account : Option State.Account)
     ∃ address, e = .balanceOverflow address ∧ over address
 
 /-- The result fails with an error of the state only in one of the three allowed ways. -/
-private def Cls (target : Address) (account : Option State.Account)
+private abbrev Cls (target : Address) (account : Option State.Account)
     (over : Address → Prop) {α : Type} (r : Except EvmError α) : Prop :=
-  ∀ e, r = .error (.state e) → Allowed target account over e
+  ErrorsMeet (fun e => ∀ s, e = .state s → Allowed target account over s) r
 
 variable {t : Address} {o : Option State.Account} {v : Address → Prop}
 
-/-- A success is allowed. -/
-private theorem Cls.ok {α : Type} (a : α) : Cls t o v (.ok a : Except EvmError α) :=
-  fun _ h => by cases h
-
-/-- A pure result is allowed. -/
-private theorem Cls.pure {α : Type} (a : α) : Cls t o v (Pure.pure a : Except EvmError α) :=
-  fun _ h => by cases h
-
-/-- A throw of an error that is not of the state is allowed. -/
-private theorem Cls.throw {α : Type} {e : EvmError} (h : ∀ s, e ≠ .state s) :
-    Cls t o v (MonadExcept.throw e : Except EvmError α) :=
-  fun s he => (h s (by cases he; rfl)).elim
-
-/-- A failure with an error that is not of the state is allowed. -/
-private theorem Cls.error {α : Type} {e : EvmError} (h : ∀ s, e ≠ .state s) :
-    Cls t o v (.error e : Except EvmError α) :=
-  fun s he => (h s (by cases he; rfl)).elim
-
-/-- A sequence is allowed when its first part is, and its rest after it. -/
-private theorem Cls.bind {α β : Type} {x : Except EvmError α} {f : α → Except EvmError β}
-    (hx : Cls t o v x) (hf : ∀ a, x = .ok a → Cls t o v (f a)) : Cls t o v (x >>= f) := by
-  intro e h
-  rcases Base.bind_eq_error h with h | ⟨a, ha, h⟩
-  · exact hx e h
-  · exact hf a ha e h
-
-/-- A map of an allowed result is allowed. -/
-private theorem Cls.map {α β : Type} {x : Except EvmError α} (f : α → β) (hx : Cls t o v x) :
-    Cls t o v (f <$> x) := by
-  intro e h
-  cases hx' : x with
-  | error e' => rw [hx'] at h; cases h; exact hx _ hx'
-  | ok a => rw [hx'] at h; cases h
-
 /-- A write of the state is allowed when each of its failures is allowed. -/
 private theorem Cls.mapError_state {α : Type} {x : Except StateError α}
-    (h : ∀ s, x = .error s → Allowed t o v s) : Cls t o v (x.mapError EvmError.state) := by
-  intro e he
-  cases hx : x with
-  | error e' => rw [hx] at he; cases he; exact h _ hx
-  | ok a => rw [hx] at he; cases he
+    (h : ∀ s, x = .error s → Allowed t o v s) : Cls t o v (x.mapError EvmError.state) :=
+  ErrorsMeet.mapError fun _ he _ hs => by cases hs; exact h _ he
 
 /-- A failure of encoding is allowed. -/
 private theorem Cls.mapError_encoding {α : Type} (x : Except Serialization.Rlp.RlpError α) :
-    Cls t o v (x.mapError EvmError.encoding) := by
-  intro e he
-  cases hx : x with
-  | error e' => rw [hx] at he; cases he
-  | ok a => rw [hx] at he; cases he
+    Cls t o v (x.mapError EvmError.encoding) :=
+  ErrorsMeet.mapError fun _ _ => nofun
 
 /-- The rest of an instruction that keeps its reads is allowed when the rest is. -/
 private theorem Cls.keepReads {α : Type} {evm : Evm fork Meter} {halted : Evm fork Meter → α}
     {rest : Except EvmError α} (h : Cls t o v rest) : Cls t o v (keepReads evm halted rest) :=
   fun e he => h e (keepReads_eq_error.mp he).1
 
-omit [GasMeter Meter] in
-/-- A pop is allowed. -/
-private theorem cls_popWord (evm : Evm fork Meter) : Cls t o v (popWord evm) := by
-  refine Cls.bind (fun e h => ?_) fun _ _ => Cls.pure _
-  cases (Stack.pop_eq_error_iff.mp h).2
-
-omit [GasMeter Meter] in
-/-- A push is allowed. -/
-private theorem cls_pushWord (evm : Evm fork Meter) (x : Base.U256) :
-    Cls t o v (pushWord evm x) := by
-  refine Cls.bind (fun e h => ?_) fun _ _ => Cls.pure _
-  cases (Stack.push_eq_error_iff.mp h).2
-
-/-- A charge of gas is allowed. -/
-private theorem cls_chargeGas [LawfulGasMeter Meter] (evm : Evm fork Meter) (amount : Nat) :
-    Cls t o v (chargeGas evm amount) := by
-  refine Cls.bind (fun e h => ?_) fun _ _ => Cls.pure _
-  -- A lawful meter fails a charge only for lack of gas.
-  cases LawfulGasMeter.charge_error h
-
-/-- A charge of state gas is allowed. -/
-private theorem cls_chargeStateGas [LawfulGasMeter Meter] (evm : Evm fork Meter)
-    (amount : Nat) : Cls t o v (chargeStateGas evm amount) := by
-  refine Cls.bind (fun e h => ?_) fun _ _ => Cls.pure _
-  cases LawfulGasMeter.chargeState_error h
-
-/-- A charge of gas and of memory is allowed. -/
-private theorem cls_chargeGasAndMemory [LawfulGasMeter Meter] (evm : Evm fork Meter)
-    (cost : Nat) (ranges : List (Base.U256 × Base.U256)) :
-    Cls t o v (chargeGasAndMemory evm cost ranges) :=
-  Cls.bind (cls_chargeGas _ _) fun _ _ => Cls.pure _
-
-/-- A check of gas is allowed. -/
-private theorem cls_checkGas (evm : Evm fork Meter) (amount : Nat) :
-    Cls t o v (checkGas evm amount) := by
-  unfold checkGas
-  split
-  · exact Cls.throw nofun
-  · exact Cls.pure _
-
-omit [GasMeter Meter] in
-/-- The pops of the topics of a log are allowed. -/
-private theorem cls_popTopics (n : Nat) : ∀ evm : Evm fork Meter, Cls t o v (popTopics evm n) := by
-  induction n with
-  | zero => exact fun _ => Cls.pure _
-  | succ n ih =>
-    exact fun _ => Cls.bind (cls_popWord _) fun _ _ =>
-      Cls.bind (ih _) fun _ _ => Cls.pure _
+/-- A result that never aborts fails with no error of the state. -/
+private theorem Cls.of_noAbort {α : Type} {r : Except EvmError α}
+    (h : ErrorsMeet (·.aborts = false) r) : Cls t o v r := by
+  rintro e he s rfl
+  cases h _ he
 
 omit [GasMeter Meter] in
 /-- A read of code fails only for a missing code. -/
-private theorem cls_accountCode (evm : Evm fork Meter) (address : Address) :
-    Cls t o v (accountCode evm address) := by
+private theorem cls_getAccountCode (evm : Evm fork Meter) (address : Address) :
+    Cls t o v ((evm.state.getAccountCode address).mapError EvmError.state) := by
   -- A lookup of code fails when the state lacks the code of a code hash.
   refine Cls.mapError_state fun s h => .inl ?_
-  unfold State.TransactionState.getCode at h
+  unfold State.TransactionState.getAccountCode State.TransactionState.getCode at h
   split at h
   · cases h
   · split at h
@@ -177,7 +95,7 @@ private theorem cls_incrementNonce (tx : TransactionState) (address : Address) :
 /-- A move of the balance of a destroyed account fails only when a balance would overflow.
 
 It moves the whole balance that it reads, so it never lacks that amount. -/
-private theorem selfdestructTransfer_eq_error (tx : TransactionState)
+theorem selfdestructTransfer_eq_error (tx : TransactionState)
     (originator beneficiary : Address) {s : StateError}
     (h : selfdestructTransfer fork tx originator beneficiary = .error s) :
     ∃ address, s = .balanceOverflow address := by
@@ -221,8 +139,8 @@ private theorem cls_finishSelfdestruct {evm after : Evm fork Meter} (static : St
     Cls t o (Overflows evm) (finishSelfdestruct fork beneficiary refund after) := by
   unfold finishSelfdestruct
   split
-  · exact Cls.error nofun
-  refine Cls.bind (Cls.mapError_state fun s h => ?_) fun _ _ => Cls.pure _
+  · exact ErrorsMeet.error nofun
+  refine ErrorsMeet.bind (Cls.mapError_state fun s h => ?_) fun _ _ => ErrorsMeet.pure _
   obtain ⟨address, rfl⟩ := selfdestructTransfer_eq_error _ _ _ h
   rw [static.message] at h
   exact .inr (.inr ⟨address, rfl, _, _, static.state, h⟩)
@@ -230,22 +148,21 @@ private theorem cls_finishSelfdestruct {evm after : Evm fork Meter} (static : St
 /-- Walk a sequence of allowed parts. -/
 local macro "cls" : tactic =>
   `(tactic| repeat' (first
-    | exact Cls.ok _
-    | exact Cls.pure _
-    | exact cls_popWord _
-    | exact cls_pushWord _ _
-    | exact cls_chargeGas _ _
-    | exact cls_chargeStateGas _ _
-    | exact cls_chargeGasAndMemory _ _ _
-    | exact cls_checkGas _ _
-    | exact cls_popTopics _ _
-    | exact cls_accountCode _ _
+    | exact ErrorsMeet.ok _
+    | exact ErrorsMeet.pure _
+    | exact Cls.of_noAbort (errorsMeet_popWord _)
+    | exact Cls.of_noAbort (errorsMeet_pushWord _ _)
+    | exact Cls.of_noAbort (errorsMeet_chargeGas _ _)
+    | exact Cls.of_noAbort (errorsMeet_chargeStateGas _ _)
+    | exact Cls.of_noAbort (errorsMeet_chargeGasAndMemory _ _ _)
+    | exact Cls.of_noAbort (errorsMeet_checkGas _ _)
+    | exact cls_getAccountCode _ _
     | exact cls_incrementNonce _ _
     | exact Cls.mapError_encoding _
-    | exact Cls.throw nofun
-    | exact Cls.error nofun
-    | refine Cls.bind ?_ fun _ _ => ?_
-    | refine Cls.map _ ?_
+    | exact ErrorsMeet.throw nofun
+    | exact ErrorsMeet.error nofun
+    | refine ErrorsMeet.bind ?_ fun _ _ => ?_
+    | refine ErrorsMeet.map _ ?_
     | refine Cls.keepReads ?_
     | split))
 
@@ -257,14 +174,14 @@ The pops, the access, the read and the charges before the write keep that accoun
 private theorem cls_sstoreStep [LawfulGasMeter Meter] (evm : Evm fork Meter) :
     Cls evm.message.currentTarget (evm.state.getAccountOptional evm.message.currentTarget) v
       (sstoreStep evm) := by
-  intro s h
+  rintro _ h s rfl
   unfold Evm.sstoreStep at h
   split at h
   · simp [bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
   rcases Base.bind_eq_error h with h | ⟨⟨k, e1⟩, h1, h⟩
-  · exact cls_popWord evm s h
+  · exact Cls.of_noAbort (errorsMeet_popWord evm) _ h s rfl
   rcases Base.bind_eq_error h with h | ⟨⟨n, e2⟩, h2, h⟩
-  · exact cls_popWord e1 s h
+  · exact Cls.of_noAbort (errorsMeet_popWord e1) _ h s rfl
   have c2 : StaticStep evm e2 :=
     .of_sameContext ((popWord_sameContext h1).trans (popWord_sameContext h2))
   dsimp only at h
@@ -275,9 +192,9 @@ private theorem cls_sstoreStep [LawfulGasMeter Meter] (evm : Evm fork Meter) :
     (staticStep_recordStorageRead _ e2.message.currentTarget (Base.U256.toBeBytes k))
   have h := (keepReads_eq_error.mp h).1
   rcases Base.bind_eq_error h with h | ⟨e4, h4, h⟩
-  · exact cls_chargeGas _ _ s h
+  · exact Cls.of_noAbort (errorsMeet_chargeGas _ _) _ h s rfl
   rcases Base.bind_eq_error h with h | ⟨e5, h5, h⟩
-  · exact cls_chargeStateGas _ _ s h
+  · exact Cls.of_noAbort (errorsMeet_chargeStateGas _ _) _ h s rfl
   have m5 : StaticStep evm e5 :=
     ha.trans (.of_sameContext ((sameContext_refillStateGas _ _).trans
       ((chargeGas_sameContext h4).trans (chargeStateGas_sameContext h5))))
@@ -300,85 +217,25 @@ private theorem cls_sstoreStep [LawfulGasMeter Meter] (evm : Evm fork Meter) :
 
 /-! ## The instructions that give the next frame -/
 
-/-- Each instruction that only touches the stack is allowed. -/
-private theorem cls_stackOnlyStep [LawfulGasMeter Meter] {op : Op}
-    {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (hstep : stackOnlyStep fork op = some run) (evm : Evm fork Meter) : Cls t o v (run evm) := by
-  cases op <;> simp only [stackOnlyStep, Option.some.injEq, reduceCtorEq] at hstep
-  all_goals (try split at hstep) <;> (try simp only [Option.some.injEq, reduceCtorEq] at hstep) <;>
-    (try subst hstep)
-  all_goals first
-    | cases hstep
-    | (simp only [unaryOp, binaryOp, ternaryOp, expStep, keccak256Step, popStep, pushN, dupN,
-        swapN, dupnStep, swapnStep, exchangeStep]
-       cls)
-
-/-- Each instruction of control flow is allowed. -/
-private theorem cls_controlFlowStep [LawfulGasMeter Meter] {op : Op}
-    {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (hstep : controlFlowStep op = some run) (evm : Evm fork Meter) : Cls t o v (run evm) := by
-  cases op <;> simp only [controlFlowStep, Option.some.injEq, reduceCtorEq] at hstep <;>
-    subst hstep <;> simp only [stopStep, jumpStep, jumpiStep, readFrame, jumpdestStep] <;> cls
-
-/-- Each instruction of memory and of the input data is allowed. -/
-private theorem cls_memoryDataStep [LawfulGasMeter Meter] {op : Op}
-    {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (hstep : memoryDataStep op = some run) (evm : Evm fork Meter) : Cls t o v (run evm) := by
-  cases op <;> simp only [memoryDataStep, Option.some.injEq, reduceCtorEq] at hstep <;>
-    subst hstep <;>
-    simp only [mloadStep, mstoreStep, mstore8Step, mcopyStep, calldataloadStep, copyToMemory,
-      returndatacopyStep, readFrame] <;> cls
-
-/-- Each instruction that returns is allowed. -/
-private theorem cls_returnOpStep [LawfulGasMeter Meter] {op : Op}
-    {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (hstep : returnOpStep fork op = some run) (evm : Evm fork Meter) : Cls t o v (run evm) := by
-  cases op <;> simp only [returnOpStep, Option.some.injEq, reduceCtorEq] at hstep
-  all_goals (try split at hstep) <;> (try simp only [Option.some.injEq, reduceCtorEq] at hstep) <;>
-    (try subst hstep)
-  all_goals first
-    | cases hstep
-    | (simp only [returnStep, revertStep, haltWithOutput]; cls)
-
 /-- Each instruction of the environment is allowed. -/
 private theorem cls_environmentStep [LawfulGasMeter Meter] {op : Op}
     {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
     (hstep : environmentStep fork op = some run) (evm : Evm fork Meter) : Cls t o v (run evm) := by
-  cases op <;> simp only [environmentStep, Option.some.injEq, reduceCtorEq] at hstep
-  all_goals (try split at hstep) <;> (try simp only [Option.some.injEq, reduceCtorEq] at hstep) <;>
-    (try subst hstep)
-  all_goals first
-    | cases hstep
-    | (simp only [blockhashStep, blobhashStep, readNumber, readFrame]; cls)
+  cases op <;> simp only [environmentStep, reduceCtorEq] at hstep
+  all_goals (try split at hstep) <;> cases hstep
+  all_goals
+    simp only [blockhashStep, blobhashStep, readNumber, readFrame]
+    cls
 
 /-- Each instruction that reads another account is allowed. -/
 private theorem cls_accountStep [LawfulGasMeter Meter] {op : Op}
     {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
     (hstep : accountStep fork op = some run) (evm : Evm fork Meter) : Cls t o v (run evm) := by
-  cases op <;> simp only [accountStep, Option.some.injEq, reduceCtorEq] at hstep
-  all_goals (try split at hstep) <;> (try simp only [Option.some.injEq, reduceCtorEq] at hstep) <;>
-    (try subst hstep)
-  all_goals first
-    | cases hstep
-    | (simp only [balanceStep, extcodehashStep, extcodesizeStep, extcodecopyStep, readFrame]; cls)
-
-/-- Each instruction of a log is allowed. -/
-private theorem cls_logOpStep [LawfulGasMeter Meter] {op : Op}
-    {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (hstep : logOpStep op = some run) (evm : Evm fork Meter) : Cls t o v (run evm) := by
-  cases op <;> simp only [logOpStep, Option.some.injEq, reduceCtorEq] at hstep
-  subst hstep
-  simp only [logStep]
-  cls
-
-/-- Each instruction of transient storage is allowed. -/
-private theorem cls_transientStorageStep [LawfulGasMeter Meter] {op : Op}
-    {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
-    (hstep : transientStorageStep fork op = some run) (evm : Evm fork Meter) :
-    Cls t o v (run evm) := by
-  cases op <;> simp only [transientStorageStep, reduceCtorEq] at hstep <;> split at hstep <;>
-    simp only [Option.some.injEq, reduceCtorEq] at hstep <;> subst hstep <;>
-    simp only [tloadStep, tstoreStep] <;> cls
+  cases op <;> simp only [accountStep, reduceCtorEq] at hstep
+  all_goals (try split at hstep) <;> cases hstep
+  all_goals
+    simp only [balanceStep, extcodehashStep, extcodesizeStep, extcodecopyStep, readFrame]
+    cls
 
 /-- Each instruction of storage is allowed, at the target of its frame and the account there. -/
 private theorem cls_storageStep [LawfulGasMeter Meter] {op : Op}
@@ -401,15 +258,15 @@ private theorem cls_selfdestructOpStep [LawfulGasMeter Meter] {op : Op}
   subst hstep
   unfold selfdestructStep
   split
-  · exact Cls.bind (Cls.throw nofun) fun _ h => by cases h
+  · exact ErrorsMeet.bind (ErrorsMeet.throw nofun) fun _ h => by cases h
   dsimp only
-  refine Cls.bind (cls_popWord _) fun ⟨word, e1⟩ h1 => ?_
+  refine ErrorsMeet.bind (Cls.of_noAbort (errorsMeet_popWord _)) fun ⟨word, e1⟩ h1 => ?_
   have c1 : StaticStep evm (accessAddress e1 (Base.toAddressMasked word)).2 :=
     (StaticStep.of_sameContext (popWord_sameContext h1)).trans (staticStep_accessAddress _ _)
-  refine Cls.bind (cls_checkGas _ _) fun _ _ => Cls.keepReads ?_
+  refine ErrorsMeet.bind (Cls.of_noAbort (errorsMeet_checkGas _ _)) fun _ _ => Cls.keepReads ?_
   have c2 := c1.trans (staticStep_recordAccountRead _ (Base.toAddressMasked word))
-  refine Cls.bind (cls_chargeGas _ _) fun e3 h3 => ?_
-  refine Cls.bind (cls_chargeStateGas _ _) fun e4 h4 => ?_
+  refine ErrorsMeet.bind (Cls.of_noAbort (errorsMeet_chargeGas _ _)) fun e3 h3 => ?_
+  refine ErrorsMeet.bind (Cls.of_noAbort (errorsMeet_chargeStateGas _ _)) fun e4 h4 => ?_
   exact cls_finishSelfdestruct (c2.trans (.of_sameContext
     ((chargeGas_sameContext h3).trans (chargeStateGas_sameContext h4)))) _ _
 
@@ -418,27 +275,10 @@ private theorem cls_instruction [LawfulGasMeter Meter] {op : Op}
     {run : Evm fork Meter → Except EvmError (Evm fork Meter)}
     (hrun : instruction fork op = some run) (evm : Evm fork Meter) :
     Cls evm.message.currentTarget (evm.state.getAccountOptional evm.message.currentTarget)
-      (Overflows evm) (run evm) := by
-  unfold Evm.instruction at hrun
-  rcases orElse_eq_some hrun with hf | hrun
-  · exact cls_stackOnlyStep hf evm
-  rcases orElse_eq_some hrun with hf | hrun
-  · exact cls_controlFlowStep hf evm
-  rcases orElse_eq_some hrun with hf | hrun
-  · exact cls_memoryDataStep hf evm
-  rcases orElse_eq_some hrun with hf | hrun
-  · exact cls_returnOpStep hf evm
-  rcases orElse_eq_some hrun with hf | hrun
-  · exact cls_environmentStep hf evm
-  rcases orElse_eq_some hrun with hf | hrun
-  · exact cls_accountStep hf evm
-  rcases orElse_eq_some hrun with hf | hrun
-  · exact cls_storageStep hf evm
-  rcases orElse_eq_some hrun with hf | hrun
-  · exact cls_transientStorageStep hf evm
-  rcases orElse_eq_some hrun with hf | hf
-  · exact cls_logOpStep hf evm
-  · exact cls_selfdestructOpStep hf evm
+      (Overflows evm) (run evm) :=
+  errorsMeet_instruction (fun _ h _ he => by cases he; cases h) hrun
+    (cls_environmentStep · evm) (cls_accountStep · evm) (cls_storageStep · evm)
+    (cls_selfdestructOpStep · evm)
 
 /-! ## The calls and the creations -/
 
@@ -450,10 +290,11 @@ private theorem cls_callStep [LawfulGasMeter Meter] {kind : CallKind} (evm : Evm
   cls
 
 /-- A step of CREATE or CREATE2 is allowed. -/
-private theorem cls_createStep [LawfulGasMeter Meter] {create2 : Bool} (evm : Evm fork Meter) :
-    Cls t o v (createStep create2 evm) := by
-  simp only [createStep, createStepUsing, popSalt, genericCreateUsing, launchCreateUsing,
-    creationAddress, skipCall]
+private theorem cls_createStep [LawfulGasMeter Meter] {kind : CreateKind} (evm : Evm fork Meter) :
+    Cls t o v (createStep kind evm) := by
+  simp only [createStep, createStepUsing, CreateKind.popScheme, genericCreateUsing,
+    launchCreateUsing,
+    CreateScheme.address, skipCall]
   cls
 
 /-- An instruction that may send a message is allowed. -/
@@ -461,40 +302,18 @@ private theorem cls_messageInstruction [LawfulGasMeter Meter] {op : Op}
     {run : Evm fork Meter → Except EvmError (StepResult fork Meter)}
     (hrun : messageInstruction fork op = some run) (evm : Evm fork Meter) :
     Cls t o v (run evm) := by
-  unfold Evm.messageInstruction at hrun
-  rcases orElse_eq_some hrun with hc | hc
-  · cases op <;> simp only [callInstruction, callInstructionFor,
-    Option.some.injEq, reduceCtorEq] at hc
-    all_goals (try split at hc) <;> (try simp only [Option.some.injEq, reduceCtorEq] at hc) <;>
-      (try subst hc)
-    all_goals first
-      | cases hc
-      | exact cls_callStep evm
-  · cases op <;> simp only [createInstruction, Option.some.injEq, reduceCtorEq] at hc
-    all_goals (try split at hc) <;> (try simp only [Option.some.injEq, reduceCtorEq] at hc) <;>
-      (try subst hc)
-    all_goals first
-      | cases hc
-      | exact cls_createStep evm
+  rcases messageInstruction_eq_some hrun with ⟨_, rfl⟩ | ⟨_, rfl⟩
+  · exact cls_callStep evm
+  · exact cls_createStep evm
 
 /-! ## A step -/
 
 /-- A step is allowed at the target of its frame, with the overflows of SELFDESTRUCT. -/
 private theorem cls_step [LawfulGasMeter Meter] (evm : Evm fork Meter) :
     Cls evm.message.currentTarget (evm.state.getAccountOptional evm.message.currentTarget)
-      (Overflows evm) (step fork evm) := by
-  unfold step stepWith
-  dsimp (config := { zeta := false }) only [id]
-  split
-  · dsimp only
-    split
-    · exact Cls.throw nofun
-    · split
-      · exact Cls.map _ (cls_instruction (by assumption) evm)
-      · split
-        · exact cls_messageInstruction (by assumption) evm
-        · exact Cls.throw nofun
-  · exact Cls.map _ (Cls.ok _)
+      (Overflows evm) (step fork evm) :=
+  errorsMeet_step (fun _ _ => nofun) (cls_instruction · evm)
+    (cls_messageInstruction · evm)
 
 /-- A step fails with an error of the state only in three ways.
 
@@ -509,7 +328,7 @@ theorem step_eq_error_state [LawfulGasMeter Meter] {evm : Evm fork Meter} {e : S
       (e = .noAccount evm.message.currentTarget ∧
         evm.state.getAccountOptional evm.message.currentTarget = none) ∨
       ∃ address, e = .balanceOverflow address :=
-  (cls_step evm e h).imp_right (Or.imp_right fun ⟨address, he, _⟩ => ⟨address, he⟩)
+  (cls_step evm _ h e rfl).imp_right (Or.imp_right fun ⟨address, he, _⟩ => ⟨address, he⟩)
 
 /-- A step overflows a balance only in the transfer of the balance of SELFDESTRUCT.
 
@@ -519,7 +338,7 @@ theorem step_eq_balanceOverflow [LawfulGasMeter Meter] {evm : Evm fork Meter}
     ∃ tx beneficiary, TransactionState.SameOutside [] evm.state tx ∧
       selfdestructTransfer fork tx evm.message.currentTarget beneficiary =
         .error (.balanceOverflow address) := by
-  rcases cls_step evm _ h with ⟨_, he⟩ | ⟨he, -⟩ | ⟨_, he, over⟩
+  rcases cls_step evm _ h _ rfl with ⟨_, he⟩ | ⟨he, -⟩ | ⟨_, he, over⟩
   · cases he
   · cases he
   · cases he

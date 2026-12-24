@@ -92,12 +92,13 @@ def remoteSignerSignOf (args : String × String × List ByteArray × ByteArray �
   let (name, configName, keys, protection, identifier, document) := args
   let preset ← presetOf name
   let config ← configOf configName
-  let state : SignerState := ⟨← secretKeysOf keys, ← interchangeOf protection⟩
+  let state : SignerState :=
+    { keys := ← secretKeysOf keys, slashingProtection := ← interchangeOf protection }
   let (result, next) := sign preset config eip3076Policy state identifier document.toJson
   let signature := match result with
     | .signed signature => some ⟨signature.toArray⟩
     | _ => none
-  return (result.status, signature, interchangeText next.protection)
+  return (result.status, signature, interchangeText next.slashingProtection)
 
 /-- The answer of the sign endpoint of a remote signer, with the rule of EIP-3076.
 
@@ -106,6 +107,8 @@ The arguments are the preset, the configuration, the secret keys and the record.
 Then come the path and the request.
 
 The result is the status, the signature when the status is 200, and the record after the call.
+
+A block or a vote whose fork info names another chain than the record gets 412.
 
 An unknown preset or configuration has code 0.
 
@@ -116,7 +119,9 @@ def remoteSignerSignExport (args : PyValue) : Result PyValue :=
 
 /-- The answer of the public keys endpoint of a signer that holds some secret keys. -/
 def remoteSignerPublicKeysOf (keys : List ByteArray) : Result PyValue := do
-  let state : SignerState := ⟨← secretKeysOf keys, ⟨Vector.replicate 32 0, []⟩⟩
+  let state : SignerState :=
+    { keys := ← secretKeysOf keys
+      slashingProtection := { genesisValidatorsRoot := Vector.replicate 32 0, data := [] } }
   let document ← toResult none ((publicKeysJson (publicKeys state)).mapError fun fault =>
     UnreadArgument.mk s!"keys not written: {reprStr fault}")
   return PyValue.ofJson document

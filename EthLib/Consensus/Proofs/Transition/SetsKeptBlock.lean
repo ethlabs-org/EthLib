@@ -52,9 +52,9 @@ private theorem setsSame_decreaseBalance {index : ValidatorIndex} {delta : Gwei}
   rfl
 
 private theorem setsSame_exitQueue {exitBalance : Gwei} {exitEpoch : Epoch}
-    (computed : exitQueue config state exitBalance = .ok (after, exitEpoch)) :
+    (computed : exitEpochAndUpdateChurnAtFork config state exitBalance = .ok (after, exitEpoch)) :
     SetsSame state after := by
-  unfold exitQueue at computed
+  unfold exitEpochAndUpdateChurnAtFork at computed
   split at computed
   · obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps computed
     rfl
@@ -252,7 +252,7 @@ private theorem setsSame_addValidatorToRegistry {pubkey : BLSPubkey}
   split at computed
   · simp only [addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff, pure, Except.pure,
       Except.ok.injEq] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
     rfl
   split at computed
   · cases computed

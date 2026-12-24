@@ -22,6 +22,12 @@ Each index appears at most once, so the entries of an answer fix it up to order.
 
 The balances and identities answers follow the same rule, without a filter.
 
+A status filter keeps the entries of the unfiltered validators answer that pass it.
+
+The balances and identities answers are the unfiltered validators answer, cut to their fields.
+
+For the identities answer this needs a balance for every validator.
+
 The builders answer follows the same rule, with a filter on the status of a builder.
 -/
 
@@ -51,11 +57,16 @@ theorem resolveValidatorId_index {state : BeaconState preset fork} {i index : Va
 /-- A key names the first position of the registry whose validator has it as its API key. -/
 theorem resolveValidatorId_pubkey {state : BeaconState preset fork} {pubkey : ValidatorKey}
     {index : ValidatorIndex} :
+    -- The key names the index exactly when the parts below hold.
     resolveValidatorId state (.pubkey pubkey) = some index ↔
+      -- The registry holds a validator at some position.
       ∃ position validator, state.validators.data[position]? = some validator ∧
-        validator.apiKey fork = pubkey ∧
+        -- That validator holds the key.
+    validator.apiKey fork = pubkey ∧
+        -- No validator at an earlier position holds it.
         (∀ j < position, ∀ other, state.validators.data[j]? = some other →
           other.apiKey fork ≠ pubkey) ∧
+        -- The index is that position, as a 64-bit number.
         index = UInt64.ofNat position := by
   simp only [resolveValidatorId, Option.map_eq_some_iff, Array.findIdx?_eq_some_iff_getElem]
   constructor
@@ -140,19 +151,21 @@ theorem selectValidators_nodup (state : BeaconState preset fork) (ids : List Val
     (selectValidators state ids).Nodup :=
   selectIndices_nodup _ _ _
 
-/-- The validators answer holds each requested index that has a balance.
-
-Its status at the current epoch must pass the filter.
-
-Its entry has the record and the balance of the state. -/
+/-- The validators answer holds each requested index that has a balance and passes the filter. -/
 theorem stateValidators_mem {state : BeaconState preset fork} {ids : List ValidatorId}
     {filter : StatusFilter} {entry : ValidatorResponse} :
+    -- The answer holds the entry exactly when the parts below hold.
     entry ∈ stateValidators state ids filter ↔
+      -- With no identifiers, any index of the registry is requested; else one names the index.
       ((ids = [] ∧ entry.index.toNat < state.validators.data.size) ∨
           ∃ id ∈ ids, resolveValidatorId state id = some entry.index) ∧
+        -- The entry has the record of the state at its index.
         state.validators.data[entry.index.toNat]? = some entry.validator ∧
+        -- It has the balance of the state at its index.
         state.balances.data[entry.index.toNat]? = some entry.balance ∧
+        -- Its status is that of the validator at the current epoch.
         entry.status = validatorStatus entry.validator entry.balance (getCurrentEpoch state) ∧
+        -- That status passes the filter.
         filter.passes entry.status = true := by
   unfold stateValidators
   simp only [List.mem_filterMap, mem_selectValidators]
@@ -311,7 +324,13 @@ theorem StatusName.parse_group_name (group : CoarseStatus) :
     StatusName.parse group.name = .ok (.group group) := by
   cases group <;> rfl
 
-/-- More than 64 identifiers in a query string give the error with code 414. -/
+/-- More than 64 identifiers in a query string give the error with code 414.
+
+The [validators endpoint] allows 64 identifiers, and [answers 414] for too many.
+
+[validators endpoint]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/states/validators.yaml?plain=1#L23
+[answers 414]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/states/validators.yaml?plain=1#L76
+-/
 theorem readValidatorIds_too_many {fork : Fork} {texts : List String}
     (long : texts.length > MAX_QUERY_IDS) :
     readValidatorIds fork true texts =
@@ -339,16 +358,21 @@ theorem IsIdentitiesAnswer.mem_iff {state : BeaconState preset fork} {ids : List
 
 /-! ## Builders -/
 
-/-- The builders answer holds each requested builder whose status passes the filter.
-
-Its entry has the record of the state, and the status that the state gives it. -/
-theorem stateBuilders_mem {state : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
+/-- The builders answer holds each requested builder whose status passes the filter. -/
+theorem stateBuilders_mem {state : BeaconState preset fork}
+    -- The state is from Gloas.
+    {gloas : .glamsterdam ≤ fork}
     {ids : List ValidatorId} {filter : List BuilderStatus} {entry : BuilderResponse} :
+    -- The answer holds the entry exactly when the parts below hold.
     entry ∈ stateBuilders state gloas ids filter ↔
+      -- With no identifiers, any index of the registry is requested; else one names the index.
       ((ids = [] ∧ entry.index.toNat < (state.builders gloas).data.size) ∨
           ∃ id ∈ ids, resolveBuilderId state gloas id = some entry.index) ∧
+        -- The entry has the record of the state at its index.
         (state.builders gloas).data[entry.index.toNat]? = some entry.builder ∧
+        -- Its status is the one that the state gives the builder.
         builderStatus state gloas entry.index = .ok entry.status ∧
+        -- That status passes the filter.
         builderStatusPasses filter entry.status = true := by
   unfold stateBuilders
   simp only [List.mem_filterMap, mem_selectIndices]
@@ -380,6 +404,61 @@ theorem stateBuilders_nodup (state : BeaconState preset fork) (gloas : .glamster
   split at h <;> cases h
   rfl
 
+/-- A status filter keeps the entries of the unfiltered builders answer that pass it. -/
+theorem stateBuilders_eq_filter (state : BeaconState preset fork)
+    -- The state is from Gloas.
+    (gloas : .glamsterdam ≤ fork)
+    (ids : List ValidatorId) (filter : List BuilderStatus) :
+    -- The answer with the filter is the unfiltered answer, filtered on the status of each entry.
+    stateBuilders state gloas ids filter =
+      (stateBuilders state gloas ids []).filter fun entry =>
+        builderStatusPasses filter entry.status := by
+  unfold stateBuilders
+  rw [List.filter_filterMap]
+  refine filterMap_congr fun index _ => ?_
+  cases (state.builders gloas).data[index.toNat]? <;>
+    cases (builderStatus state gloas index).toOption <;>
+    simp [bind, builderStatusPasses, Option.filter]
+
+/-- Every index in range gives a builder status. -/
+private theorem exists_builderStatus_eq_ok_of_lt {state : BeaconState preset fork}
+    {gloas : .glamsterdam ≤ fork} {index : BuilderIndex}
+    (inside : index.toNat < (state.builders gloas).data.size) :
+    ∃ status, builderStatus state gloas index = .ok status := by
+  have found : getBuilder state gloas index = .ok (state.builders gloas).data[index.toNat] := by
+    simp [getBuilder, Array.getElem?_eq_getElem inside]
+  unfold builderStatus
+  simp only [found, isActiveBuilder, bind, Except.bind, pure, Except.pure]
+  split
+  · exact ⟨.exited, rfl⟩
+  · split
+    · exact ⟨.active, rfl⟩
+    · exact ⟨.pending, rfl⟩
+
+/-- With no identifier and no filter, the builders answer lists each registry index below 2^64. -/
+theorem map_index_stateBuilders_nil_nil (state : BeaconState preset fork)
+    -- The state is from Gloas.
+    (gloas : .glamsterdam ≤ fork) :
+    -- The indices of the whole answer are the initial segment of the registry fitting in 64 bits.
+    (stateBuilders state gloas [] []).map (·.index.toNat) =
+      List.range (min (state.builders gloas).data.size UInt64.size) := by
+  unfold stateBuilders selectIndices
+  simp only [List.isEmpty_nil, ↓reduceIte, List.filterMap_map, List.map_filterMap]
+  -- Each position of the range gives an entry that carries the position as its index.
+  refine (filterMap_congr fun position member => ?_).trans List.filterMap_some
+  have below : position < min (state.builders gloas).data.size UInt64.size :=
+    List.mem_range.mp member
+  have inside : position < (state.builders gloas).data.size :=
+    Nat.lt_of_lt_of_le below (Nat.min_le_left _ _)
+  have fits : position < UInt64.size :=
+    Nat.lt_of_lt_of_le below (Nat.min_le_right _ _)
+  have toNatEq : (UInt64.ofNat position).toNat = position := UInt64.toNat_ofNat_of_lt' fits
+  obtain ⟨status, computed⟩ :=
+    exists_builderStatus_eq_ok_of_lt (state := state) (gloas := gloas)
+      (index := UInt64.ofNat position) (by rwa [toNatEq])
+  simp [Function.comp, toNatEq, Array.getElem?_eq_getElem inside, computed, Except.toOption,
+    builderStatusPasses]
+
 /-- An index names a builder when it is below the size of the registry, and nothing otherwise. -/
 theorem resolveBuilderId_index {state : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
     {i index : BuilderIndex} :
@@ -397,13 +476,20 @@ theorem resolveBuilderId_index {state : BeaconState preset fork} {gloas : .glams
     intro h; subst h; omega
 
 /-- A key names the first position of the registry whose builder has it as its API key. -/
-theorem resolveBuilderId_pubkey {state : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
+theorem resolveBuilderId_pubkey {state : BeaconState preset fork}
+    -- The state is from Gloas.
+    {gloas : .glamsterdam ≤ fork}
     {pubkey : ValidatorKey} {index : BuilderIndex} :
+    -- The key names the index exactly when the parts below hold.
     resolveBuilderId state gloas (.pubkey pubkey) = some index ↔
+      -- The registry of builders holds a builder at some position.
       ∃ position builder, (state.builders gloas).data[position]? = some builder ∧
-        builder.apiKey fork = pubkey ∧
+        -- That builder holds the key.
+    builder.apiKey fork = pubkey ∧
+        -- No builder at an earlier position holds it.
         (∀ j < position, ∀ other, (state.builders gloas).data[j]? = some other →
           other.apiKey fork ≠ pubkey) ∧
+        -- The index is that position, as a 64-bit number.
         index = UInt64.ofNat position := by
   simp only [resolveBuilderId, Option.map_eq_some_iff, Array.findIdx?_eq_some_iff_getElem]
   constructor
@@ -431,7 +517,7 @@ theorem BuilderStatus.parse_name (status : BuilderStatus) :
 /-- A state before Gloas gives the error with code 400 to the builders endpoint. -/
 theorem buildersResponse_before_gloas {state : BeaconState preset fork}
     (before : ¬.glamsterdam ≤ fork) (ids : List ValidatorId) (filter : List BuilderStatus) :
-    buildersResponse state ids filter = .error (beforeFork "builders" .glamsterdam) := by
+    buildersResponse state ids filter = .error (beforeForkError "builders" .glamsterdam) := by
   simp [buildersResponse, before]
 
 /-- An answer of the builders endpoint holds the same entries as the reference list. -/
@@ -455,5 +541,93 @@ theorem lt_of_mem_selectValidators {state : BeaconState preset fork} {ids : List
       have bound := (Array.getElem?_eq_some_iff.mp found).1
       have := UInt64.toNat_ofNat_le (n := position)
       omega
+
+/-- A partial map that agrees with another wherever it gives a value keeps a sublist. -/
+private theorem filterMap_sublist_filterMap {α β : Type} {f g : α → Option β}
+    (keeps : ∀ a b, f a = some b → g a = some b) :
+    ∀ l : List α, (l.filterMap f).Sublist (l.filterMap g)
+  | [] => .slnil
+  | a :: l => by
+    rw [List.filterMap_cons, List.filterMap_cons]
+    cases emitted : f a with
+    | none =>
+      cases g a with
+      | none => exact filterMap_sublist_filterMap keeps l
+      | some b => exact (filterMap_sublist_filterMap keeps l).cons b
+    | some b =>
+      rw [keeps a b emitted]
+      exact (filterMap_sublist_filterMap keeps l).cons_cons b
+
+/-- A status filter keeps the entries of the unfiltered validators answer that pass it. -/
+theorem stateValidators_eq_filter (state : BeaconState preset fork) (ids : List ValidatorId)
+    (filter : StatusFilter) :
+    -- The answer with the filter is the unfiltered answer, filtered on the status of each entry.
+    stateValidators state ids filter =
+      (stateValidators state ids []).filter fun entry => filter.passes entry.status := by
+  unfold stateValidators
+  rw [List.filter_filterMap]
+  refine filterMap_congr fun index _ => ?_
+  cases state.validators.data[index.toNat]? <;> cases state.balances.data[index.toNat]? <;>
+    simp [bind, StatusFilter.passes, Option.filter]
+
+/-- The balances answer is the unfiltered validators answer, cut to index and balance.
+
+It holds for every state, since each selected index has a record. -/
+theorem stateBalances_eq_map_stateValidators (state : BeaconState preset fork)
+    (ids : List ValidatorId) :
+    -- The balances answer is the unfiltered validators answer cut to index and balance.
+    stateBalances state ids =
+      (stateValidators state ids []).map fun entry =>
+        { index := entry.index, balance := entry.balance } := by
+  unfold stateBalances stateValidators
+  rw [List.map_filterMap]
+  refine filterMap_congr fun index selected => ?_
+  -- A selected index has a record, so only its balance decides whether it gives an entry.
+  obtain ⟨validator, found⟩ : ∃ validator, state.validators.data[index.toNat]? = some validator :=
+    ⟨_, Array.getElem?_eq_getElem (lt_of_mem_selectValidators selected)⟩
+  cases state.balances.data[index.toNat]? <;> simp [found, bind, StatusFilter.passes]
+
+/-- The identities of the entries of a validators answer are a sublist of the identities answer.
+
+It holds for every filter and every state. -/
+theorem stateValidators_sublist_stateIdentities (state : BeaconState preset fork)
+    (ids : List ValidatorId) (filter : StatusFilter) :
+    -- The answer cut to index, key and activation epoch is a sublist of the identities answer.
+    ((stateValidators state ids filter).map fun entry =>
+        ({ index := entry.index, pubkey := entry.validator.apiKey fork,
+            activationEpoch := entry.validator.activationEpoch } :
+          ValidatorIdentityResponse)).Sublist
+      (stateIdentities state ids) := by
+  unfold stateValidators stateIdentities
+  rw [List.map_filterMap]
+  refine filterMap_sublist_filterMap ?_ _
+  intro index row emitted
+  simp only [bind, Option.map_eq_some_iff, Option.bind_eq_some_iff] at emitted ⊢
+  obtain ⟨entry, ⟨validator, found, balance, -, h⟩, rfl⟩ := emitted
+  split at h <;> cases h
+  exact ⟨validator, found, rfl⟩
+
+/-- With a balance for every validator, the identities answer is the unfiltered validators one.
+
+Each entry is cut to its index, key and activation epoch, in the same order. -/
+theorem stateIdentities_eq_map_stateValidators {state : BeaconState preset fork}
+    -- The balances reach at least as far as the registry.
+    (covered : state.validators.data.size ≤ state.balances.data.size)
+    (ids : List ValidatorId) :
+    -- The identities answer is the unfiltered validators answer cut to index, key and epoch.
+    stateIdentities state ids =
+      (stateValidators state ids []).map fun entry =>
+        { index := entry.index, pubkey := entry.validator.apiKey fork,
+          activationEpoch := entry.validator.activationEpoch } := by
+  unfold stateIdentities stateValidators
+  rw [List.map_filterMap]
+  refine filterMap_congr fun index selected => ?_
+  -- A selected index has a record, and then a balance too.
+  have inside := lt_of_mem_selectValidators selected
+  obtain ⟨validator, found⟩ : ∃ validator, state.validators.data[index.toNat]? = some validator :=
+    ⟨_, Array.getElem?_eq_getElem inside⟩
+  obtain ⟨balance, paid⟩ : ∃ balance, state.balances.data[index.toNat]? = some balance :=
+    ⟨_, Array.getElem?_eq_getElem (by omega)⟩
+  simp [found, paid, bind, StatusFilter.passes]
 
 end EthLib.Consensus.BeaconApi

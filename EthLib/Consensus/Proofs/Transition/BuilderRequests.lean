@@ -37,6 +37,16 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 def builderBalanceSum (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork) : Nat :=
   ((state.builders gloas).data.toList.map (·.balance.toNat)).sum
 
+/-- The keys of the builders, in the order of the registry. -/
+def builderKeys (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork) :
+    List BLSPubkey :=
+  (state.builders gloas).data.toList.map (·.pubkey)
+
+/-- The search for a key finds no builder exactly when no builder of the registry has the key. -/
+theorem findBuilderByPubkey_eq_none_iff {pubkey : BLSPubkey} :
+    findBuilderByPubkey state gloas pubkey = none ↔ pubkey ∉ builderKeys state gloas := by
+  simp [findBuilderByPubkey, builderKeys, Array.findFinIdx?_eq_none_iff]
+
 /-- A deposit without the builder prefix changes nothing. -/
 theorem processBuilderDepositRequest_of_not_builder {request : BuilderDepositRequest}
     (other : isBuilderWithdrawalCredential request.withdrawalCredentials = false) :
@@ -234,6 +244,23 @@ theorem processBuilderDepositRequest_of_address_mismatch {request : BuilderDepos
     simp [processBuilderDepositRequest, credential, applyBuilderDepositRequest, pq, found,
       liftAccessor, liftArith, ofNatChecked, ofNat?, small, Except.mapError, bind, Except.bind]
 
+/-- Registering a builder keeps or grows the registry of builders by at most one.
+
+The builder takes a reusable position or is appended. -/
+theorem builders_size_addBuilderToRegistry {pubkey : BLSPubkey} {version : UInt8}
+    {executionAddress : ExecutionAddress} {amount : Gwei} {slot : Slot}
+    {xmssPubkey : XMSSPubkey}
+    (computed : addBuilderToRegistry state gloas pubkey version executionAddress amount slot
+      xmssPubkey = .ok after) :
+    (state.builders gloas).data.size ≤ (after.builders gloas).data.size ∧
+      (after.builders gloas).data.size ≤ (state.builders gloas).data.size + 1 := by
+  simp only [addBuilderToRegistry, bind_ok_iff] at computed
+  obtain ⟨_, _, computed⟩ := computed
+  split at computed
+  all_goals
+    cases computed
+    simp [BeaconState.putBuilder]
+
 /-- A deposit to a new key with a valid signature adds its amount to the sum of the balances. -/
 theorem builderBalanceSum_processBuilderDepositRequest_new {request : BuilderDepositRequest}
     (before : fork < .izar)
@@ -313,19 +340,22 @@ private theorem addBuilderToRegistry_registry {pubkey : BLSPubkey} {version : UI
     (computed : addBuilderToRegistry state gloas pubkey version executionAddress amount slot
       xmssPubkey = .ok after) :
     (∃ builders, after = { state with builders }) ∧
-      (state.builders gloas).data.size ≤ (after.builders gloas).data.size := by
+      (state.builders gloas).data.size ≤ (after.builders gloas).data.size ∧
+      (after.builders gloas).data.size ≤ (state.builders gloas).data.size + 1 := by
+  refine ⟨?_, builders_size_addBuilderToRegistry computed⟩
   simp only [addBuilderToRegistry, bind_ok_iff] at computed
   obtain ⟨_, _, computed⟩ := computed
-  split at computed <;> cases computed <;> exact ⟨⟨_, rfl⟩, by simp [BeaconState.putBuilder]⟩
+  split at computed <;> cases computed <;> exact ⟨_, rfl⟩
 
 private theorem processBuilderDepositRequest_registry {request : BuilderDepositRequest}
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     (∃ builders, after = { state with builders }) ∧
-      (state.builders gloas).data.size ≤ (after.builders gloas).data.size := by
+      (state.builders gloas).data.size ≤ (after.builders gloas).data.size ∧
+      (after.builders gloas).data.size ≤ (state.builders gloas).data.size + 1 := by
   unfold processBuilderDepositRequest at computed
   split at computed
   · cases computed
-    exact ⟨⟨_, rfl⟩, Nat.le_refl _⟩
+    exact ⟨⟨_, rfl⟩, Nat.le_refl _, Nat.le_succ _⟩
   unfold applyBuilderDepositRequest at computed
   dsimp only at computed
   split at computed
@@ -343,7 +373,7 @@ private theorem processBuilderDepositRequest_registry {request : BuilderDepositR
       split at computed
       · exact addBuilderToRegistry_registry computed
       · cases computed
-        exact ⟨⟨_, rfl⟩, Nat.le_refl _⟩
+        exact ⟨⟨_, rfl⟩, Nat.le_refl _, Nat.le_succ _⟩
   · simp only [bind, Except.bind, pure, Except.pure] at computed
     repeat' split at computed
     all_goals cases computed <;> exact ⟨⟨_, rfl⟩, by simp [BeaconState.putBuilder]⟩
@@ -363,22 +393,42 @@ theorem processBuilderExitRequest_builders {request : BuilderExitRequest}
   · obtain ⟨_, _, rfl⟩ := initiateBuilderExit_pq_putBuilder exited
     exact ⟨_, rfl⟩
 
+/-- A builder deposit keeps or grows the registry of builders by at most one.
+
+A new key takes a reusable position or is appended, and a known key changes its builder in place.
+-/
+private theorem builders_size_processBuilderDepositRequest {request : BuilderDepositRequest}
+    (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
+    (state.builders gloas).data.size ≤ (after.builders gloas).data.size ∧
+      (after.builders gloas).data.size ≤ (state.builders gloas).data.size + 1 :=
+  (processBuilderDepositRequest_registry computed).2
+
 /-- A builder deposit never shrinks the registry of builders. -/
 theorem processBuilderDepositRequest_buildersGrow {request : BuilderDepositRequest}
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
     (state.builders gloas).data.size ≤ (after.builders gloas).data.size :=
-  (processBuilderDepositRequest_registry computed).2
+  (builders_size_processBuilderDepositRequest computed).1
+
+/-- A builder deposit adds at most one builder to the registry. -/
+theorem processBuilderDepositRequest_builders_le {request : BuilderDepositRequest}
+    (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
+    (after.builders gloas).data.size ≤ (state.builders gloas).data.size + 1 :=
+  (builders_size_processBuilderDepositRequest computed).2
+
+/-- A builder exit request keeps the number of builders. -/
+theorem processBuilderExitRequest_builders_size {request : BuilderExitRequest}
+    (computed : processBuilderExitRequest config state gloas request = .ok after) :
+    (after.builders gloas).data.size = (state.builders gloas).data.size := by
+  rcases processBuilderExitRequest_cases computed with rfl | ⟨_, _, _, _, _, exited⟩
+  · rfl
+  obtain ⟨_, _, rfl⟩ := initiateBuilderExit_pq_putBuilder exited
+  simp [BeaconState.putBuilder]
 
 /-- A builder exit request never shrinks the registry of builders. -/
 theorem processBuilderExitRequest_buildersGrow {request : BuilderExitRequest}
     (computed : processBuilderExitRequest config state gloas request = .ok after) :
-    (state.builders gloas).data.size ≤ (after.builders gloas).data.size := by
-  rcases processBuilderExitRequest_cases computed with rfl | ⟨_, _, _, _, _, exited⟩
-  · exact Nat.le_refl _
-  simp only [initiateBuilderExit, bind_ok_iff] at exited
-  obtain ⟨_, _, _, _, set⟩ := exited
-  obtain ⟨_, rfl⟩ := setBuilder_ok set
-  simp [BeaconState.putBuilder]
+    (state.builders gloas).data.size ≤ (after.builders gloas).data.size :=
+  Nat.le_of_eq (processBuilderExitRequest_builders_size computed).symm
 
 /-- Registering a builder rejects its chosen position when it is at least `2^64`. -/
 theorem addBuilderToRegistry_error_of_le {pubkey : BLSPubkey} {version : UInt8}

@@ -8,7 +8,7 @@ public import EthLib.Consensus.Proofs.Transition.PayloadInputs
 
 [EIP-7732] adds the cancellation of the payments and their weight.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#beacon-chain-changes
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#beacon-chain-changes
 -/
 
 @[expose] public section
@@ -207,11 +207,12 @@ theorem slashValidator_eq_cancelProposerPayments {gloas : .glamsterdam ≤ fork}
   have loweredFrame : BuilderFrame run.marked run.lowered := by
     refine BuilderFrame.trans ?_ (builderFrame_decreaseBalance run.loweredOk)
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  have frame : BuilderFrame state run.last :=
+  have frame : BuilderFrame state run.whistleblowerPaid :=
     (builderFrame_initiateValidatorExit run.exitedOk).trans <|
       (builderFrame_setValidator run.markedOk).trans <|
       loweredFrame.trans <|
-      (builderFrame_increaseBalance run.raisedOk).trans (builderFrame_increaseBalance run.lastOk)
+      (builderFrame_increaseBalance run.raisedOk).trans
+        (builderFrame_increaseBalance run.whistleblowerPaidOk)
   -- The witness is the result with the payments from before the slashing.
   refine ⟨{ after with builderPendingPayments := state.builderPendingPayments }, slashedIndex,
     ?_, ?_⟩
@@ -339,31 +340,24 @@ theorem paymentAt_recordPaymentWeight_empty {gloas : .glamsterdam ≤ fork}
   · rw [paymentAt_recordPaymentWeight_other computed weighed]
     exact empty
 
-/-- Weighing a payment reads whether the vote is for the block of its own slot. -/
-private theorem recordPaymentWeight_sameSlot {gloas : .glamsterdam ≤ fork}
-    {data : AttestationData} {current : Bool} {before updated : EpochParticipation preset fork}
-    {attesters : List ValidatorIndex}
-    (computed : recordPaymentWeight state gloas data current before updated attesters = .ok after) :
-    ∃ sameSlot, isAttestationSameSlot state data = .ok sameSlot := by
-  unfold recordPaymentWeight at computed
-  dsimp only at computed
-  split at computed
-  rotate_left
-  · cases computed
-  simp only [bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨sameSlot, sameOk, _⟩ := computed
-  exact ⟨sameSlot, sameOk⟩
-
-/-- Weighing a payment keeps the builder debt invariant once a block has run its header.
-
-A vote of the current epoch must be for a slot of that epoch. -/
-private theorem BuilderDebtCovered.recordPaymentWeight (positive : preset.PaymentQuorumPositive)
+/-- Weighing a payment keeps the builder debt invariant once a block has run its header. -/
+private theorem BuilderDebtCovered.recordPaymentWeight
+    -- The preset has a positive payment quorum.
+    (positive : preset.PaymentQuorumPositive)
+    -- The vote `data`, the flag `current` of the current epoch, two participations, the attesters.
     {gloas : .glamsterdam ≤ fork} {data : AttestationData} {current : Bool}
     {before updated : EpochParticipation preset fork} {attesters : List ValidatorIndex}
-    (header : state.latestBlockHeader.slot = state.slot) (started : state.slot ≠ 0)
+    -- The latest block header is at the slot of `state`.
+    (header : state.latestBlockHeader.slot = state.slot)
+    -- That slot is not the first slot.
+    (started : state.slot ≠ 0)
+    -- A vote of the current epoch is for a slot of that epoch.
     (epoch : current = true → computeEpochAtSlot preset data.slot = getCurrentEpoch state)
+    -- The invariant holds at `state`.
     (holds : BuilderDebtCovered state gloas)
+    -- Weighing the payment of the vote takes `state` to `after`.
     (computed : recordPaymentWeight state gloas data current before updated attesters = .ok after) :
+    -- The invariant holds at `after`.
     BuilderDebtCovered after gloas := by
   -- An attestation adds weight to the payment of the block of its slot.
   --
@@ -441,23 +435,45 @@ private theorem BuilderDebtCovered.recordPaymentWeight (positive : preset.Paymen
 private theorem builderFrame_setEpochParticipation {current : Bool}
     {participation : EpochParticipation preset fork} :
     BuilderFrame state (setEpochParticipation state current participation) := by
-  unfold setEpochParticipation
-  split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  rw [setEpochParticipation_eq]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- From Gloas, an attestation keeps the builder fields, then weighs a payment. -/
-private theorem processAttestation_eq_recordPaymentWeight {gloas : .glamsterdam ≤ fork}
+private theorem processAttestation_eq_recordPaymentWeight
+    -- The fork is Gloas or later.
+    {gloas : .glamsterdam ≤ fork}
     {parentSlot : Slot} {attestation : Attestation preset fork}
+    -- The attestation takes `state` to `after`.
     (computed : processAttestation config checks state parentSlot attestation = .ok after) :
+    -- A state `raised`, a vote `data`, a flag `current`, two participations and the attesters.
     ∃ (raised : BeaconState preset fork) (data : AttestationData) (current : Bool)
       (before updated : EpochParticipation preset fork) (attesters : List ValidatorIndex),
+      -- The step to `raised` keeps the builder fields and the two slots.
       BuilderFrame state raised ∧
+        -- The vote is for a slot before that of `raised`.
+        data.slot < raised.slot ∧
+        -- A vote of the current epoch is for a slot of that epoch.
+        (current = true → computeEpochAtSlot preset data.slot = getCurrentEpoch raised) ∧
+        -- Weighing the payment of the vote takes `raised` to `after`.
         recordPaymentWeight raised gloas data current before updated attesters = .ok after := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) gloas
-  rw [processAttestation_of_altair altair, processAttestationAltair_eq_ok_iff] at computed
-  obtain ⟨-, _, _, _, _, _, _, _, raised, -, -, -, -, -, -, -, raisedOk, recorded⟩ := computed
-  rw [dite_eq_left gloas] at recorded
-  exact ⟨raised, _, _, _, _, _,
-    builderFrame_setEpochParticipation.trans (builderFrame_increaseBalance raisedOk), recorded⟩
+  rw [processAttestation_of_altair altair] at computed
+  obtain ⟨run, rfl⟩ := processAttestationAltair_steps computed
+  have frame : BuilderFrame state run.raised :=
+    builderFrame_setEpochParticipation.trans (builderFrame_increaseBalance run.raisedOk)
+  -- The flags read the root of the block at the slot of the vote, which must be in the past.
+  have flags := run.earnedOk
+  unfold getAttestationParticipationFlagIndices at flags
+  simp only [bind_ok_iff] at flags
+  obtain ⟨_, _, _, _, _, read, -⟩ := flags
+  refine ⟨run.raised, _, _, _, _, _, frame, ?_, fun current => ?_, run.weighedOk gloas⟩
+  · rw [frame.slot]
+    exact (getBlockRootAtSlot_read read).1
+  · have epochs : getCurrentEpoch run.raised = getCurrentEpoch state := by
+      unfold getCurrentEpoch
+      rw [frame.slot]
+    rw [epochs, ← run.slotEpochOk]
+    simpa using current
 
 /-- From Gloas, an attestation keeps the builder debt invariant once a block has run its header.
 
@@ -471,19 +487,17 @@ theorem BuilderDebtCovered.processAttestation (positive : preset.PaymentQuorumPo
     (computed : processAttestation config checks state parentSlot attestation = .ok after) :
     BuilderDebtCovered after gloas := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) gloas
-  rw [processAttestation_of_altair altair, processAttestationAltair_eq_ok_iff] at computed
-  obtain ⟨⟨-, slotEpoch, -⟩, _, _, _, _, _, _, _, raised, -, -, -, -, -, -, -, raisedOk,
-    recorded⟩ := computed
-  rw [dite_eq_left gloas] at recorded
-  have frame : BuilderFrame state raised :=
-    builderFrame_setEpochParticipation.trans (builderFrame_increaseBalance raisedOk)
-  have epochs : getCurrentEpoch raised = getCurrentEpoch state := by
+  rw [processAttestation_of_altair altair] at computed
+  obtain ⟨run, rfl⟩ := processAttestationAltair_steps computed
+  have frame : BuilderFrame state run.raised :=
+    builderFrame_setEpochParticipation.trans (builderFrame_increaseBalance run.raisedOk)
+  have epochs : getCurrentEpoch run.raised = getCurrentEpoch state := by
     unfold getCurrentEpoch
     rw [frame.slot]
   refine (holds.of_frame frame).recordPaymentWeight positive
     (by rw [frame.headerSlot, frame.slot]; exact header) (by rw [frame.slot]; exact started)
-    (fun current => ?_) recorded
-  rw [epochs, ← slotEpoch]
+    (fun current => ?_) (run.weighedOk gloas)
+  rw [epochs, ← run.slotEpochOk]
   simpa using current
 
 /-! ## The operations -/
@@ -498,26 +512,35 @@ private theorem BuilderDebtCovered.slashIfSlashable {gloas : .glamsterdam ≤ fo
   obtain ⟨run, rfl⟩ := slashIfSlashable_steps computed
   exact run.result_of slashedAny holds fun _ _ slashed => holds.slashValidator slashed
 
-/-- From Gloas, a relation that each step of the operations keeps holds across them.
-
-The steps are a slashing, the weighing of a payment, and the steps that keep the builder fields.
-
-The relation must be transitive. -/
-theorem processOperations_of_steps {gloas : .glamsterdam ≤ fork}
+/-- From Gloas, a relation that each step of the operations keeps holds across them. -/
+theorem processOperations_of_steps
+    -- The fork is Gloas or later.
+    {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork} {parentSlot : Slot}
+    -- A relation between two states.
     (keeps : BeaconState preset fork → BeaconState preset fork → Prop)
+    -- The relation is transitive.
     (trans : ∀ {first second third}, keeps first second → keeps second third →
       keeps first third)
+    -- A step that keeps the builder fields and the two slots keeps the relation.
     (frame : ∀ {first second}, BuilderFrame first second → keeps first second)
+    -- A successful slashing of a validator keeps the relation.
     (slash : ∀ {first second} {slashedIndex : ValidatorIndex}
       {whistleblowerIndex : Option ValidatorIndex},
       slashValidator config first slashedIndex whistleblowerIndex = .ok second →
         keeps first second)
+    -- Weighing a payment keeps the relation, for a vote that meets two conditions.
     (weigh : ∀ {first second} {data : AttestationData} {current : Bool}
       {before updated : EpochParticipation preset fork} {attesters : List ValidatorIndex},
+      -- The vote is for a slot before that of the state.
+      data.slot < first.slot →
+      -- A vote of the current epoch is for a slot of that epoch.
+      (current = true → computeEpochAtSlot preset data.slot = getCurrentEpoch first) →
       recordPaymentWeight first gloas data current before updated attesters = .ok second →
         keeps first second)
+    -- The operations of the body take `state` to `after`.
     (computed : processOperations config checks state body parentSlot = .ok after) :
+    -- The relation holds from `state` to `after`.
     keeps state after := by
   obtain ⟨opsRun, rfl⟩ := processOperations_steps_of_gloas gloas computed
   rw [opsRun.result_eq_changed]
@@ -534,9 +557,9 @@ theorem processOperations_of_steps {gloas : .glamsterdam ≤ fork}
       proposers opsRun.attesterSlashedOk
   have attested := foldlM_ok_invariant (fun s => keeps state s)
     (fun _ _ _ kept ok => by
-      obtain ⟨_, _, _, _, _, _, framed, recorded⟩ :=
+      obtain ⟨_, _, _, _, _, _, framed, older, epoch, recorded⟩ :=
         processAttestation_eq_recordPaymentWeight (gloas := gloas) ok
-      exact trans kept (trans (frame framed) (weigh recorded))) attesters
+      exact trans kept (trans (frame framed) (weigh older epoch recorded))) attesters
     opsRun.attestedOk
   have exited := foldlM_ok_invariant (fun s => keeps state s)
     (fun _ _ _ kept ok =>
@@ -615,7 +638,7 @@ theorem processOperations_builders (gloas : .glamsterdam ≤ fork)
   processOperations_of_steps (gloas := gloas) (fun first second => second.builders = first.builders)
     (fun one two => two.trans one) (fun frame => frame.builders)
     (fun slashed => builders_slashValidator (gloas := gloas) slashed)
-    (fun weighed => by rw [recordPaymentWeight_eq weighed]) computed
+    (fun _ _ weighed => by rw [recordPaymentWeight_eq weighed]) computed
 
 /-! ## Emptied payments -/
 
@@ -644,7 +667,7 @@ theorem PaymentCancel.processOperations {gloas : .glamsterdam ≤ fork}
   processOperations_of_steps (gloas := gloas) (fun first second => PaymentCancel first second gloas)
     PaymentCancel.trans PaymentCancel.of_frame
     PaymentCancel.slashValidator
-    (fun weighed => by
+    (fun _ _ weighed => by
       have fields := recordPaymentWeight_eq weighed
       exact ⟨congrArg (·.slot) fields, congrArg (·.latestBlockHeader.slot) fields,
         congrArg (·.latestExecutionPayloadBid gloas) fields,

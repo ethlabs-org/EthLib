@@ -38,7 +38,7 @@ theorem capAt_le_izar {g u : ForkedBeaconState preset} (genesis : Genesis config
   | some v =>
     have bound := (history.shaped genesis caps fun _ => raised).storedBound izar v
       (Array.mem_of_getElem? found)
-    simpa [StakeFall.capAt, found, withdrawalMaxEffectiveBalance, izar] using
+    simpa [StakeFall.capAt, found, maxEffectiveBalanceAtFork, izar] using
       UInt64.le_iff_toNat_le.mp bound
 
 /-- **From Izar, a cap at Izar's maximum is no higher at the end of a run.** -/

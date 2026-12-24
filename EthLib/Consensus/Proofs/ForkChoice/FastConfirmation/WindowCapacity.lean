@@ -250,7 +250,7 @@ theorem Store.Reachable.attestingSetsSized_of_blockState {checks : SignatureChec
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     (reachable : Store.Reachable config anchorState anchorBlock store)
     (imported : store.BlockStatesFromParents config (· = checks) anchorState anchorBlock)
-    (early : ∀ next ∈ config.nextFork fork, ∀ ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄,
+    (early : ∀ next ∈ config.nextConsensusFork fork, ∀ ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄,
       store.blockStates[root]? = some state →
       state.slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat)
     (anchorSized : AttestingSetsSized config anchorState)
@@ -269,7 +269,7 @@ theorem Store.Reachable.attestingSetsSized_of_blockState_of_last {checks : Signa
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     (reachable : Store.Reachable config anchorState anchorBlock store)
     (imported : store.BlockStatesFromParents config (· = checks) anchorState anchorBlock)
-    (last : config.nextFork fork = none) (anchorSized : AttestingSetsSized config anchorState)
+    (last : config.nextConsensusFork fork = none) (anchorSized : AttestingSetsSized config anchorState)
     ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄ (held : store.blockStates[root]? = some state) :
     AttestingSetsSized config state :=
   reachable.attestingSetsSized_of_blockState imported

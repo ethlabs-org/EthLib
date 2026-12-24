@@ -56,7 +56,7 @@ variable {preset : Preset} {fork : Base.Fork}
 theorem aggregationBits_size_le (attestation : Attestation preset fork)
     (before : fork < .pectra) :
     attestation.aggregationBits.bits.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat := by
-  have bound := attestation.aggregationBits.bound
+  have bound := attestation.aggregationBits.size_le_limit
   have notElectra : ¬Fork.pectra ≤ fork := fun le =>
     Nat.lt_irrefl _ (Nat.lt_of_lt_of_le before le)
   simpa [maxAttesters, notElectra] using bound
@@ -133,8 +133,8 @@ def addAttesterFlags (state : BeaconState preset fork) (total : Gwei) (earned : 
     -- Each flag in order of index.
     let (flags, numerator) ← (List.finRange PARTICIPATION_FLAG_WEIGHTS.length).foldlM
       (addFlagReward state total earned target index) (participation.data[index.toNat], numerator)
-    return (⟨participation.data.set index.toNat flags inside,
-      fun before => by simpa using participation.bound before⟩, numerator)
+    return (⟨participation.data.set index.toNat flags inside, by simpa using participation.bound⟩,
+      numerator)
   else throw (.accessor (.indexOutOfRange index))
 
 /-- From Altair: the state with the flags of the current epoch, or else of the previous epoch.
@@ -187,7 +187,9 @@ def attestationCommitteesSizeOf (preset : Preset) (slot : Slot) (bits : Array Bo
 
 The bits must reach past each committee, else the attestation is invalid.
 
-The committees share one shuffle of the active validators, computed once for the list.
+When the shuffle of the active validators has a value, the committees share it, computed once.
+
+Otherwise each committee is read alone.
 
 A list that names no committee computes no shuffle. -/
 def attestationCommitteesSize (state : BeaconState preset fork) (data : AttestationData)
@@ -198,10 +200,17 @@ def attestationCommitteesSize (state : BeaconState preset fork) (data : Attestat
     -- A first index out of range fails here, before the shuffle is computed.
     ensure (index < count) (.committeeIndexOutOfRange index count)
     let epoch := computeEpochAtSlot preset data.slot
-    let (active, shuffled) ← liftAccessor (attesterShuffle state epoch)
+    match attesterShuffle state epoch with
     -- The walk checks the first index again, and that check never fails.
-    attestationCommitteesSizeOf preset data.slot bits count
-      (← liftAccessor (getCommitteeCountPerSlotChecked state epoch)) active shuffled (index :: rest) offset
+    | .ok (active, shuffled) =>
+      attestationCommitteesSizeOf preset data.slot bits count (getCommitteeCountPerSlot state epoch)
+        active shuffled (index :: rest) offset
+    -- Without that shuffle each committee is cut alone, since an empty one reads no shuffle.
+    | .error _ => do
+      let committee ← liftAccessor (getBeaconCommittee state data.slot index)
+      let attesters ← liftAccessor (committeeAttesters bits offset committee)
+      ensure (attesters ≠ []) (.noCommitteeAttester index)
+      attestationCommitteesSize state data bits rest (offset + committee.size)
 
 /-- The check that an attestation has one bit for each member of its committees.
 
@@ -210,7 +219,7 @@ From Electra its committee bits name the committees, as [EIP-7549] specifies.
 From Gloas its index is its vote on the payload, as [EIP-7732] specifies.
 
 [EIP-7549]: https://eips.ethereum.org/EIPS/eip-7549#consensus-layer
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#state-transition
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#state-transition
 -/
 def checkAttestationCommittees (state : BeaconState preset fork)
     (attestation : Attestation preset fork) : Except TransitionError Unit := do
@@ -285,7 +294,7 @@ Before Deneb it must be included at most one epoch after its slot, which [EIP-70
 From Gloas the payload vote and the weight of the builder payment follow [EIP-7732].
 
 [EIP-7045]: https://eips.ethereum.org/EIPS/eip-7045#specification
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#beacon-chain-changes
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#beacon-chain-changes
 -/
 def processAttestationAltair (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (attestation : Attestation preset fork)
@@ -380,8 +389,11 @@ def processAttestation (config : Config) (checks : SignatureChecks)
     -- The pending attestation keeps its bits, its data, its inclusion delay and the proposer.
     let proposer ← liftAccessor (getBeaconProposerIndex state)
     let pending : PendingAttestation preset :=
-      ⟨⟨bits, aggregationBits_size_le attestation (Nat.lt_trans before (by decide))⟩, data,
-        state.slot - data.slot, proposer⟩
+      { aggregationBits :=
+          ⟨bits, aggregationBits_size_le attestation (Nat.lt_trans before (by decide))⟩
+        data
+        inclusionDelay := state.slot - data.slot
+        proposerIndex := proposer }
     -- The source is the justified checkpoint that the state holds for the target epoch.
     let current := data.target.epoch == currentEpoch
     let justified :=
@@ -409,7 +421,7 @@ def getDepositMaxEffectiveBalance (preset : Preset) (credentials : Bytes32) : Gw
     preset.MAX_EFFECTIVE_BALANCE_IZAR
   else UInt64.ofNat requested
 
-/-- The validator that a deposit creates.
+/-- A new validator from an amount that is already rounded down to an increment.
 
 From Electra the largest effective balance depends on its credentials, as [EIP-7251] specifies.
 
@@ -419,8 +431,8 @@ Source: izar/beacon-chain.md:3645–3684 at 1880af939.
 
 [EIP-7251]: https://eips.ethereum.org/EIPS/eip-7251#consensus-layer-1
 -/
-def getValidatorFromDeposit (preset : Preset) (fork : Base.Fork) (pubkey : BLSPubkey)
-    (withdrawalCredentials : Bytes32) (amount : Gwei)
+def validatorOfRounded (preset : Preset) (fork : Base.Fork) (pubkey : BLSPubkey)
+    (withdrawalCredentials : Bytes32) (rounded : Gwei)
     (xmssPubkey : XMSSPubkey := Validator.zeroKey)
     (vrfRoot : VRFRoot := Validator.zeroKey) : Validator :=
   -- It is not slashed.
@@ -428,7 +440,8 @@ def getValidatorFromDeposit (preset : Preset) (fork : Base.Fork) (pubkey : BLSPu
   -- Its eligibility, activation, exit and withdrawable epochs are `FAR_FUTURE_EPOCH`.
   let validator : Validator :=
     { pubkey
-      withdrawalCredentials := if .izar ≤ fork then Validator.zeroCredentials else withdrawalCredentials
+      withdrawalCredentials :=
+        if .izar ≤ fork then Validator.zeroCredentials else withdrawalCredentials
       effectiveBalance := 0, slashed := false
       activationEligibilityEpoch := FAR_FUTURE_EPOCH, activationEpoch := FAR_FUTURE_EPOCH
       exitEpoch := FAR_FUTURE_EPOCH, withdrawableEpoch := FAR_FUTURE_EPOCH
@@ -437,16 +450,28 @@ def getValidatorFromDeposit (preset : Preset) (fork : Base.Fork) (pubkey : BLSPu
         else Validator.zeroAddress
       maxEffectiveBalance := if .izar ≤ fork then
         getDepositMaxEffectiveBalance preset withdrawalCredentials else 0 }
-  -- Its effective balance is `min(a - a mod EFFECTIVE_BALANCE_INCREMENT, M)`.
+  -- Its effective balance is `min(r, M)`, for the rounded amount `r`.
   --
-  -- Here `a` is the amount and `M` the largest effective balance.
+  -- Here `M` is the largest effective balance, by its credentials.
   { validator with
-    effectiveBalance := min (amount - amount % preset.EFFECTIVE_BALANCE_INCREMENT)
-      (withdrawalMaxEffectiveBalance preset fork validator) }
+    effectiveBalance := min rounded (maxEffectiveBalanceAtFork preset fork validator) }
+
+/-- The validator that a deposit creates.
+
+An increment of 0 is an error. -/
+def getValidatorFromDeposit (preset : Preset) (fork : Base.Fork) (pubkey : BLSPubkey)
+    (withdrawalCredentials : Bytes32) (amount : Gwei)
+    (xmssPubkey : XMSSPubkey := Validator.zeroKey)
+    (vrfRoot : VRFRoot := Validator.zeroKey) : Except ArithError Validator :=
+  -- For the amount `a`, the rounded amount is `a - a mod EFFECTIVE_BALANCE_INCREMENT`.
+  return validatorOfRounded preset fork pubkey withdrawalCredentials
+    (← roundToIncrement preset amount) xmssPubkey vrfRoot
 
 /-- From Altair: the state with a new validator at the index for a new validator.
 
-A list at its limit is an error, and so is a registry of `2^64` validators or more. -/
+A list at its limit is an error, and so is a registry of `2^64` validators or more.
+
+An increment of 0 is an error too. -/
 def addValidatorToRegistryAltair (state : BeaconState preset fork) (altair : .altair ≤ fork)
     (pubkey : BLSPubkey) (withdrawalCredentials : Bytes32) (amount : Gwei)
     (xmssPubkey : XMSSPubkey := Validator.zeroKey)
@@ -456,8 +481,8 @@ def addValidatorToRegistryAltair (state : BeaconState preset fork) (altair : .al
     -- The index is the size of the registry.
     let index ← getIndexForNewValidator state
     -- The validator and its balance go at that index.
-    let validator :=
-      getValidatorFromDeposit preset fork pubkey withdrawalCredentials amount xmssPubkey vrfRoot
+    let validator ← liftArith (getValidatorFromDeposit preset fork pubkey withdrawalCredentials
+      amount xmssPubkey vrfRoot)
     let validators ← setOrAppendRooted state.validators index validator
     let balances ← setOrAppendList state.balances index amount
     -- It has no participation flag in either epoch, and an inactivity score of 0.
@@ -474,7 +499,7 @@ def addValidatorToRegistryAltair (state : BeaconState preset fork) (altair : .al
 
 From PQ the validator holds the XMSS key and VRF root given (1747ff569 `add_validator_to_registry`).
 
-A registry at its limit is an error. -/
+A registry at its limit is an error, and so is an increment of 0. -/
 def addValidatorToRegistry (state : BeaconState preset fork) (pubkey : BLSPubkey)
     (withdrawalCredentials : Bytes32) (amount : Gwei)
     (xmssPubkey : XMSSPubkey := Validator.zeroKey)
@@ -485,17 +510,17 @@ def addValidatorToRegistry (state : BeaconState preset fork) (pubkey : BLSPubkey
     addValidatorToRegistryAltair state altair pubkey withdrawalCredentials amount xmssPubkey
       vrfRoot
   -- Before Altair the validator and its balance are appended.
-  else
+  else do
+    let validator ← liftAccessor (liftArith
+      (getValidatorFromDeposit preset fork pubkey withdrawalCredentials amount xmssPubkey
+        vrfRoot))
     if fits : state.validators.data.size < preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧
         state.balances.data.size < preset.VALIDATOR_REGISTRY_LIMIT.toNat then
       .ok { state with
         validators :=
-          state.validators.push
-            (getValidatorFromDeposit preset fork pubkey withdrawalCredentials amount xmssPubkey
-              vrfRoot)
-            fun _ => fits.1
-        balances :=
-          ⟨state.balances.data.push amount, fun _ => by simp only [Array.size_push]; omega⟩ }
+          state.validators.push validator (withinBound_forkLimit_none fun _ => fits.1)
+        balances := ⟨state.balances.data.push amount,
+          withinBound_forkLimit_none fun _ => by simp only [Array.size_push]; omega⟩ }
     else .error (.registryFull preset.VALIDATOR_REGISTRY_LIMIT.toNat)
 
 /-- The position of the first validator that a deposit reaches, if any.
@@ -586,7 +611,8 @@ def applyDepositElectra (config : Config) (checks : SignatureChecks)
     (withdrawalCredentials : Bytes32) (amount : Gwei) (signature : BLSSignature) :
     Except TransitionError (BeaconState preset fork) := do
   -- The pending deposit has the genesis slot, which tells it apart from a request.
-  let deposit : PendingDeposit := ⟨pubkey, withdrawalCredentials, amount, signature, GENESIS_SLOT⟩
+  let deposit : PendingDeposit :=
+    { pubkey, withdrawalCredentials, amount, signature, slot := GENESIS_SLOT }
   match state.validators.data.findIdx? (·.pubkey == pubkey) with
   | none =>
     -- A new key with a valid signature gets a new validator with a balance of 0.
@@ -609,7 +635,7 @@ def applyDeposit (config : Config) (checks : SignatureChecks) (state : BeaconSta
   -- Before Electra the deposit is credited at once.
   else
     applyPendingDeposit config checks state
-      ⟨pubkey, withdrawalCredentials, amount, signature, GENESIS_SLOT⟩
+      { pubkey, withdrawalCredentials, amount, signature, slot := GENESIS_SLOT }
 
 /-- The state after a deposit of a block.
 
@@ -668,7 +694,11 @@ def processDepositRequest (state : BeaconState preset fork) (electra : .pectra �
   let state := recordDepositRequestsStart state request.index
   -- The deposit joins the pending deposits, at the current slot.
   liftAccessor (addPendingDeposit state electra
-    ⟨request.pubkey, request.withdrawalCredentials, request.amount, request.signature, state.slot⟩)
+    { pubkey := request.pubkey
+      withdrawalCredentials := request.withdrawalCredentials
+      amount := request.amount
+      signature := request.signature
+      slot := state.slot })
 
 /-! ## Voluntary exits -/
 
@@ -734,7 +764,7 @@ def processVoluntaryExit (config : Config) (checks : SignatureChecks)
     -- The validator signed the exit, under the domain of a voluntary exit.
     let domain ← voluntaryExitDomain config state exit.epoch
     let signingRoot ← liftSsz (computeSigningRoot exit domain)
-    ensure (checks.verify validator.pubkey (packBytes signingRoot) signed.signature = true)
+    ensure (checks.verify validator.pubkey (bytesOfVector signingRoot) signed.signature = true)
       (.invalidExitSignature exit.validatorIndex signingRoot)
     -- The validator starts to exit.
     liftAccessor (initiateValidatorExit config state exit.validatorIndex)
@@ -829,7 +859,11 @@ def getOrbitAttestationSignatureCount (state : BeaconState preset fork) (pq : .p
 
 The requests of the execution layer run with the parent payload, as [EIP-7732] specifies.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#state-transition
+The type of each list of the body bounds its count, so decoding checks every count.
+
+Before Heze that bound leaves the deposits of a block empty.
+
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#state-transition
 -/
 def processOperationsGloas (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (body : BeaconBlockBody preset fork)

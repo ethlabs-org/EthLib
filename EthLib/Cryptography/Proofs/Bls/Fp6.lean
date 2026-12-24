@@ -165,11 +165,12 @@ theorem mulByV_eq (a : Fp6) : a.mulByV = a * v := by
 /-! ## Products with sparse elements -/
 
 /-- The product with `b0 + b1 v` is the product with that element. -/
-theorem mulBy01_eq (a : Fp6) (b0 b1 : Fp2) : a.mulBy01 b0 b1 = a * ⟨b0, b1, 0⟩ := by
+theorem mulBy01_eq (a : Fp6) (b0 b1 : Fp2) :
+    a.mulBy01 b0 b1 = a * { c0 := b0, c1 := b1, c2 := 0 } := by
   apply ext <;> simp only [mulBy01, mul_c0, mul_c1, mul_c2, Fp2.mulByOnePlusI_eq] <;> ring
 
 /-- The product with `b1 v` is the product with that element. -/
-theorem mulBy1_eq (a : Fp6) (b1 : Fp2) : a.mulBy1 b1 = a * ⟨0, b1, 0⟩ := by
+theorem mulBy1_eq (a : Fp6) (b1 : Fp2) : a.mulBy1 b1 = a * { c0 := 0, c1 := b1, c2 := 0 } := by
   apply ext <;> simp only [mulBy1, mul_c0, mul_c1, mul_c2, Fp2.mulByOnePlusI_eq] <;> ring
 
 /-! ## Norm over `Fp2` and `Fp6.inverse` soundness -/
@@ -222,23 +223,10 @@ theorem norm_xi : Fp2.norm Fp2.xi = Fp.ofNat 2 := by
   decide_eq_at_model [Fp2.norm, Fp2.xi]
 
 open scoped EthLib.Cryptography.Bls.Fp in
-private theorem cube_ne_two_zmod (z : ZMod Fp.modulus) : z * z * z ≠ 2 := by
-  -- If `z^3 = 2`, then `2^((p-1)/3) = z^(p-1) = 1`, which the kernel refutes.
-  intro h
-  have h3 : z ^ 3 = ((2 : Nat) : ZMod Fp.modulus) := by
-    have h2 : (2 : ZMod Fp.modulus) = ((2 : Nat) : ZMod Fp.modulus) := rfl
-    rw [← h2]
-    linear_combination h
-  have hz : z ≠ 0 := by
-    intro hz0
-    rw [hz0] at h
-    revert h; decide
-  have hfermat : z ^ (Fp.modulus - 1) = 1 :=
-    ZMod.pow_card_sub_one_eq_one hz
-  rw [show Fp.modulus - 1 = 3 * ((Fp.modulus - 1) / 3) by decide,
-    pow_mul, h3] at hfermat
-  exact PowMod.natCast_pow_div_ne_one Fp.modulus 2 3
-    (by decide +kernel) hfermat
+private theorem cube_ne_two_zmod (z : ZMod Fp.modulus) : z * z * z ≠ 2 := fun h =>
+  -- The kernel computes `2^((p - 1) / 3) ≠ 1`, so `2` is not a cube.
+  PowMod.pow_ne_natCast 3 2 (by decide) (by decide) (by decide +kernel) z
+    (by rw [Nat.cast_ofNat, ← h]; ring)
 
 open scoped EthLib.Cryptography.Bls.Fp in
 private theorem cube_eq_two_mul_cube_zmod {u w nxi : ZMod Fp.modulus}
@@ -313,12 +301,17 @@ theorem norm_eq_zero_iff (a : Fp6) : norm a = 0 ↔ a = 0 := by
 theorem norm_ne_zero_iff (a : Fp6) : norm a ≠ 0 ↔ a ≠ 0 :=
   not_congr (norm_eq_zero_iff a)
 
-private theorem mul_inverse_c0_aux (a0 a1 a2 xi invDet : Fp2)
+private theorem mul_inverse_c0_aux
+    -- The coordinates of an element, the constant `xi` of `v^3`, and `invDet`.
+    (a0 a1 a2 xi invDet : Fp2)
+    -- The element `invDet` is the inverse of the determinant of the element.
     (hdet : (a0 * (a0 * a0 - a1 * a2 * xi) + a2 * (a2 * a2 * xi - a0 * a1) * xi +
       a1 * (a1 * a1 - a0 * a2) * xi) * invDet = 1) :
+    -- The three cofactors of the element.
     let t0 := a0 * a0 - a1 * a2 * xi
     let t1 := a2 * a2 * xi - a0 * a1
     let t2 := a1 * a1 - a0 * a2
+    -- The first coordinate of the element times its cofactors over the determinant is 1.
     ((a1 + a2) * (t1 * invDet + t2 * invDet) - a1 * (t1 * invDet) - a2 * (t2 * invDet)) * xi +
       a0 * (t0 * invDet) = 1 := by
   linear_combination hdet
@@ -345,14 +338,15 @@ private theorem inverse_eq (a : Fp6) :
       let t0 := a.c0 * a.c0 - xi (a.c1 * a.c2)
       let t1 := xi (a.c2 * a.c2) - a.c0 * a.c1
       let t2 := a.c1 * a.c1 - a.c0 * a.c2
-      ⟨t0 * (norm a).inverse, t1 * (norm a).inverse, t2 * (norm a).inverse⟩ := rfl
+      { c0 := t0 * (norm a).inverse, c1 := t1 * (norm a).inverse, c2 := t2 * (norm a).inverse } :=
+        rfl
 
 private theorem mul_inverse_aux (a : Fp6) (invDet : Fp2) (h : norm a * invDet = 1) :
     let xi := Fp2.mulByOnePlusI
     let t0 := a.c0 * a.c0 - xi (a.c1 * a.c2)
     let t1 := xi (a.c2 * a.c2) - a.c0 * a.c1
     let t2 := a.c1 * a.c1 - a.c0 * a.c2
-    a * ⟨t0 * invDet, t1 * invDet, t2 * invDet⟩ = 1 := by
+    a * { c0 := t0 * invDet, c1 := t1 * invDet, c2 := t2 * invDet } = 1 := by
   have hdet :
       (a.c0 * (a.c0 * a.c0 - a.c1 * a.c2 * Fp2.xi)
         + a.c2 * (a.c2 * a.c2 * Fp2.xi - a.c0 * a.c1) * Fp2.xi

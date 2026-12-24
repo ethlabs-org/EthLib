@@ -11,14 +11,14 @@ namespace EthLib.Serialization.Ssz
 /-- Finite parent equations supply exactly the equations on a bounded branch. -/
 theorem ParentsAgree.branchConsistent {tree : Nat → Bytes} {height index : Nat}
     (parents : ParentsAgree tree height) (named : 1 ≤ index)
-    (bounded : levelOf index ≤ height) : BranchConsistent tree index := by
+    (bounded : gindexDepthOf index ≤ height) : BranchConsistent tree index := by
   -- Every branch step stays inside the finite height where parent equations are assumed.
   intro step below
   have positive := path_shift_positive named below
   have low : 2 ≤ index >>> step := positive
-  have bound : levelOf (index >>> step) ≤ height :=
-    Nat.le_trans (levelOf_mono (by omega) (shiftRight_le index step)) bounded
-  rw [shiftRight_succ, gindexBit_parity]
+  have bound : gindexDepthOf (index >>> step) ≤ height :=
+    Nat.le_trans (gindexDepthOf_mono (by omega) (Nat.shiftRight_le index step)) bounded
+  rw [Nat.shiftRight_succ, gindexBit_parity]
   simp only [decide_eq_true_eq]
   -- Parity decides whether this path node is the left or right child of its parent.
   rcases Nat.mod_two_eq_zero_or_one (index >>> step) with even | odd
@@ -30,8 +30,8 @@ theorem ParentsAgree.branchConsistent {tree : Nat → Bytes} {height index : Nat
   · rw [ite_eq_left odd]
     obtain ⟨-, sibling⟩ := gindexSibling_odd odd
     have side : 2 ≤ gindexSibling (index >>> step) := by omega
-    have level : levelOf (gindexSibling (index >>> step)) ≤ height :=
-      by rw [levelOf_sibling low]; exact bound
+    have level : gindexDepthOf (gindexSibling (index >>> step)) ≤ height :=
+      by rw [gindexDepthOf_sibling low]; exact bound
     have parity : gindexSibling (index >>> step) % 2 = 0 := by omega
     have adjacent : gindexSibling (index >>> step) + 1 = index >>> step := by omega
     have parent := parents _ side level parity
@@ -39,17 +39,30 @@ theorem ParentsAgree.branchConsistent {tree : Nat → Bytes} {height index : Nat
     simpa [gindexParent, gindexSibling_half] using parent
 
 /-- A claim read from a finite tree also has a valid single-branch opening. -/
-theorem multiproof_claim_verifies {tree : Nat → Bytes}
+theorem multiproof_claim_verifies
+    -- `tree` gives the node at each generalized index.
+    {tree : Nat → Bytes}
+    -- Fix the leaves, the proof nodes, the claimed indices, the helper indices and the root.
     {leaves proof : List Bytes} {indices helpers : List Nat} {root : Bytes}
+    -- Computing the helper indices of the claimed indices gives `helpers`.
     (helperIndices : getHelperIndices indices = .ok helpers)
+    -- Each leaf is the node of the tree at its claimed index.
     (leafValues : NodesAgree tree (indices.zip leaves))
+    -- Each proof node is the node of the tree at its helper index.
     (proofValues : NodesAgree tree (helpers.zip proof))
+    -- Each parent is the hash of its children, for children no deeper than the deepest given node.
     (parents : ParentsAgree tree
-      (((indices.zip leaves ++ helpers.zip proof).map fun pair => levelOf pair.1).foldl max 0))
+      (((indices.zip leaves ++ helpers.zip proof).map fun pair => gindexDepthOf
+          pair.1).foldl max 0))
+    -- Every node of the tree is one 32-byte chunk.
     (widths : ∀ index, (tree index).size = bytesPerChunk)
+    -- The multiproof is accepted against `root`.
     (accepted : verifyMerkleMultiproof leaves proof indices root = .ok true)
+    -- `index` is one of the claimed indices.
     {index : Nat} (claimed : index ∈ indices) :
+    -- Computing the branch indices of `index` gives some `branch`.
     ∃ branch, getBranchIndices index = .ok branch ∧
+      -- The node of the tree at `index`, with the tree's nodes on that branch, verifies.
       verifyMerkleProof (tree index) (branch.map tree) index root = .ok true := by
   -- The accepted multiproof fixes the root, while the selected path supplies its single-branch opening.
   have valid := (getHelperIndices_frontier helperIndices).2.1 index claimed
@@ -75,12 +88,12 @@ theorem multiproof_claim_verifies {tree : Nat → Bytes}
   -- The claim is retained in the initial node set because its value count was validated.
   have zipped : index ∈ (indices.zip leaves).map Prod.fst := by
     simpa [List.map_fst_zip, count] using claimed
-  have inside : levelOf index ∈
-      (indices.zip leaves ++ helpers.zip proof).map (fun pair => levelOf pair.1) := by
+  have inside : gindexDepthOf index ∈
+      (indices.zip leaves ++ helpers.zip proof).map (fun pair => gindexDepthOf pair.1) := by
     obtain ⟨pair, member, same⟩ := List.mem_map.mp zipped
     exact List.mem_map.mpr ⟨pair, List.mem_append_left _ member, by simp [same]⟩
   -- The selected branch never needs a parent equation above the supplied finite height.
-  have bound := member_le_foldl_max inside 0
+  have bound := Base.member_le_foldl_max inside 0
   have consistent := parents.branchConsistent (index := index) (by omega) bound
   have reconstructed := branch_rebuilds_root_on_path consistent built
   refine ⟨branch, built, (verifyMerkleProof_eq_true_iff ..).mpr ?_⟩

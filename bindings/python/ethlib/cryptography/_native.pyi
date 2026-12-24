@@ -2,16 +2,18 @@
 # Do not edit.
 
 from collections.abc import Sequence
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from ethlib.networking.noise._types import CipherState, Completion, HandshakeState, Identity, Libp2pState, Remote
 from ethlib.consensus._types import ApiAnswer, ApiQuery, ApiRead, CheckpointRead, DepositSubtree, DepositTree, DepositTreeSnapshot, Eth1Data, FastConfirmationRead, ForkChoiceStep, GossipOutcome, HeadRead, KnownUpdate, LeafRead, StepRead, StoreRead, SyncHeader, UpdateType
 from ethlib.networking.discv5._types import Challenge, FindnodeMessage, HandshakePacket, LocalNode, Message, MessagePacket, NodeState, NodesMessage, OpenedHandshake, Packet, PendingRequest, PingMessage, PongMessage, Randoms, RegconfirmationMessage, RegtopicMessage, SentChallenge, Session, TalkreqMessage, TalkrespMessage, TopicnodesMessage, TopicqueryMessage, WhoareyouPacket
+from ethlib.networking.dnsdisc._types import BranchEntry, EnrEntry, Entry, LinkEntry, RootEntry
+from ethlib.networking.libp2p._types import MplexFrameValue
 from ethlib.execution.rpc._types import BlockParam, BlockTag, SignedCode
 from ethlib.serialization.rlp._types import Item
 from ethlib._types import JsonValue
 from ethlib.engine._types import ForkchoiceStatusName, PayloadStatusName
-from ethlib.networking.gossip._types import ClientChoicesValue, ControlExtensionsValue, ControlValue, GossipCountsValue, GossipsubParametersValue, GraftValue, IDontWantValue, IHaveValue, IWantValue, MessageCacheValue, MessageValue, OutValue, PartialMessagesExtensionValue, PeerInfoValue, PruneValue, RouterStateValue, RpcValue, ScoreEvent, SeenCacheValue, StandingValue, SubOptsValue, ValidationResult
+from ethlib.networking.gossip._types import ClientChoicesValue, ControlExtensionsValue, ControlValue, GossipCountsValue, GossipsubParametersValue, GraftValue, IDontWantValue, IHaveValue, IWantValue, MessageCacheValue, MessageValue, OutValue, PartialMessagesExtensionValue, PartialMode, PeerInfoValue, PruneValue, RouterStateValue, RpcValue, ScoreEvent, SeenCacheValue, StandingValue, SubOptsValue, ValidationResult
 from ethlib.networking.quic._codec_types import Header as QuicHeader
 from ethlib.networking.quic._codec_types import Frame as QuicFrame
 from ethlib.networking.quic._codec_types import PacketType as QuicPacketType
@@ -24,6 +26,8 @@ from ethlib.networking.quic._tls_types import State as TlsState
 from ethlib.networking.quic._tls_types import Step as TlsStep
 from ethlib.networking.quic._tls_types import FlightMessage as TlsFlightMessage
 from ethlib.errors import ForkChoiceError
+from ethlib.errors import ReqRespError
+from ethlib.errors import ConsensusError
 
 
 BYTES_PER_PUBKEY: Final[int]
@@ -52,6 +56,7 @@ CHACHAPOLY_KEY_SIZE: Final[int]
 CHACHAPOLY_NONCE_SIZE: Final[int]
 CHACHAPOLY_TAG_SIZE: Final[int]
 CHACHA20_BLOCK_SIZE: Final[int]
+KECCAK_STATE_SIZE: Final[int]
 
 
 def eth_aggregate_pubkeys(pubkeys: Sequence[bytes], /) -> bytes:
@@ -100,6 +105,10 @@ def bls_aggregate(signatures: Sequence[bytes], /) -> bytes:
 
 def bls_aggregate_verify(pubkeys: Sequence[bytes], messages: Sequence[bytes], signature: bytes, /) -> bool:
     """Verify an aggregate signature on several messages under the message tag."""
+    ...
+
+def bls_batch_verify(pubkeys: Sequence[bytes], messages: Sequence[bytes], signatures: Sequence[bytes], scalars: Sequence[bytes], /) -> bool:
+    """Verify a batch of signature sets with one scalar `r_i` of `Fr` per set."""
     ...
 
 def bls_fast_aggregate_verify(pubkeys: Sequence[bytes], message: bytes, signature: bytes, /) -> bool:
@@ -218,24 +227,28 @@ def keccak512(data: bytes, /) -> bytes:
     """Keccak-512 of a byte string, `KECCAK[1024](N, 512)` of FIPS 202 §5.2:"""
     ...
 
+def shake256(data: bytes, length: int, /) -> bytes:
+    """SHAKE256 of a byte string, with `length` bytes of output, as in FIPS 202 §6.2."""
+    ...
+
 def ethash_cache_size(block_number: int, /) -> int:
-    """The bytes in the cache of the epoch of a block: `c_size` of the Yellow Paper, J.2."""
+    """The bytes in the cache of the epoch of a block: `c_size` of the Yellow Paper, J.3."""
     ...
 
 def ethash_dataset_size(block_number: int, /) -> int:
-    """The bytes in the dataset of the epoch of a block: `d_size` of the Yellow Paper, J.2."""
+    """The bytes in the dataset of the epoch of a block: `d_size` of the Yellow Paper, J.3."""
     ...
 
 def ethash_seed(block_number: int, /) -> bytes:
-    """The seed of the epoch of a block: `C_seedhash` of the Yellow Paper, J.3.1."""
+    """The seed of the epoch of a block: `C_seedhash` of the Yellow Paper, J.4.1."""
     ...
 
 def ethash_cache(block_number: int, /) -> bytes:
-    """The cache of the epoch of a block: `c` of the Yellow Paper, J.3.2."""
+    """The cache of the epoch of a block: `c` of the Yellow Paper, J.4.2."""
     ...
 
 def ethash_dataset_item(cache: bytes, index: int, /) -> bytes:
-    """The dataset item at an index, from the cache: `E_datasetitem` of the Yellow Paper, J.3.3."""
+    """The dataset item at an index, from the cache: `E_datasetitem` of the Yellow Paper, J.4.3."""
     ...
 
 def ethash_hashimoto_light(dataset_size: int, cache: bytes, header_hash: bytes, nonce: bytes, /) -> tuple[bytes, bytes]:
@@ -264,6 +277,10 @@ def trie_verify_range(root: bytes, start: bytes, entries: list[tuple[bytes, byte
 
 def trie_verify_account_proof(root: bytes, answer: dict[str, Any], /) -> list[bool] | None:
     """Check an answer of `eth_getProof` against a 32-byte state root, with Keccak-256."""
+    ...
+
+def trie_verify_account_proof_for(root: bytes, address: str, keys: list[str] | tuple[str, ...], answer: dict[str, Any], /) -> list[bool] | None:
+    """Check an `eth_getProof` result against a trusted state root and the request."""
     ...
 
 def crc32(data: bytes, /) -> bytes:
@@ -530,8 +547,16 @@ def enr_endpoints(record: bytes, /) -> tuple[tuple[bytes, int | None, int | None
     """The IPv4 and IPv6 endpoints of a record, each `None` when its address is absent."""
     ...
 
+def enr_multiaddrs(record: bytes, /) -> tuple[list[bytes], list[bytes]]:
+    """The libp2p and discovery multiaddrs of a record in binary; the signature is not checked."""
+    ...
+
 def discv5_log_distance(a: bytes, b: bytes, /) -> int:
     """The logarithmic distance: the number of bits of the distance, and 0 for equal IDs."""
+    ...
+
+def discv5_bucket_index(self_id: bytes, node_id: bytes, /) -> int | None:
+    """The k-bucket of a node ID in the table of a node, from 0 to 255, or none for its own ID."""
     ...
 
 def discv5_ecdh(secret_key: bytes, public_key: bytes, /) -> bytes:
@@ -586,6 +611,14 @@ def discv5_nodes_match(recipient: bytes, distances: list[int] | tuple[int, ...],
     """Whether records match the distances of a FINDNODE, from the node ID of its recipient."""
     ...
 
+def discv5_findnode_result(own_id: bytes, own_record: bytes, entries: list[tuple[bytes, bytes, bool]] | tuple[tuple[bytes, bytes, bool], ...], distances: list[int] | tuple[int, ...], /) -> list[bytes]:
+    """The records that a node returns for a FINDNODE, from its node ID, its record and its table."""
+    ...
+
+def discv5_split_nodes(request_id: bytes, records: list[bytes] | tuple[bytes, ...], per_message: int, /) -> list[bytes]:
+    """The NODES plaintexts that answer a FINDNODE, with a count of records in each."""
+    ...
+
 def discv5_node_step(node: LocalNode, randoms: Randoms, now: int, state: NodeState, ip: bytes, port: int, packet: bytes, /) -> tuple[NodeState, list[bytes]]:
     """A node's state after a packet from an endpoint, and the packets it sends back."""
     ...
@@ -632,6 +665,10 @@ def consensus_parameters(name: str, fork: str, /) -> dict[str, int]:
 
 def consensus_get_custody_groups(name: str, node_id: int, custody_group_count: int, /) -> list[int]:
     """The custody groups of a node ID, in increasing order, as a list."""
+    ...
+
+def consensus_get_sampling_columns(name: str, node_id: int, custody_group_count: int, /) -> list[int]:
+    """The columns that a node samples at least, at each slot, in the order of their groups."""
     ...
 
 def consensus_compute_columns_for_custody_group(name: str, custody_group: int, /) -> list[int]:
@@ -786,6 +823,10 @@ def consensus_api_fork_choice(name: str, fork: str, anchor_state: bytes, anchor_
     """The JSON response of the fork choice endpoint, as a `dict`."""
     ...
 
+def consensus_status_verdict(name: str, fork: str, anchor_state: bytes, anchor_block: bytes, steps: list[ForkChoiceStep] | tuple[ForkChoiceStep, ...], verify: bool, config: dict[str, Any] | None, local_digest: bytes, fork_digest: bytes, finalized_root: bytes, finalized_epoch: int, head_root: bytes, head_slot: int, /) -> tuple[Literal['keep', 'other_fork', 'other_finalized'], bytes | None]:
+    """The verdict on the status of a peer, against the store after the steps of a fork choice case."""
+    ...
+
 def consensus_api_chain_heads(name: str, fork: str, anchor_state: bytes, anchor_block: bytes, steps: list[ForkChoiceStep] | tuple[ForkChoiceStep, ...], verify: bool, optimistic_roots: list[bytes] | tuple[bytes, ...], config: dict[str, Any] | None, /) -> dict[str, Any]:
     """The JSON response of the heads endpoint, as a `dict`."""
     ...
@@ -838,7 +879,7 @@ def consensus_api_bid_accepted(bid: dict[str, Any], /) -> bool:
     """Whether the terms of a bid accept it."""
     ...
 
-def consensus_api_select_payload(local_value: int, bids: list[dict[str, Any]] | tuple[dict[str, Any], ...], /) -> dict[str, Any] | None:
+def consensus_api_select_payload(fee_recipient: bytes, target_gas_limit: int, local_value: int, bids: list[dict[str, Any]] | tuple[dict[str, Any], ...], /) -> dict[str, Any] | None:
     """From Gloas: the bid that the node commits to, or none for its local payload."""
     ...
 
@@ -894,7 +935,7 @@ def consensus_is_eligible_for_bid(name: str, fork: str, state: bytes, registry: 
     """Whether a builder serves a request for a bid."""
     ...
 
-def consensus_process_bid(name: str, fork: str, config: dict[str, Any] | None, state: bytes, signed: bytes, fee_recipient: bytes, /) -> str | None:
+def consensus_process_bid(name: str, fork: str, config: dict[str, Any] | None, state: bytes, signed: bytes, /) -> str | None:
     """None when a proposer accepts a signed bid, or the name of the rule that refuses it."""
     ...
 
@@ -1262,6 +1303,10 @@ def consensus_fork_choice(name: str, fork: str, anchor_state: bytes, anchor_bloc
     """The handler outcomes of each step of a fork choice case, from an anchor state and block."""
     ...
 
+def consensus_fork_choice_with_sampling(node_id: int, custody_group_count: int, name: str, fork: str, anchor_state: bytes, anchor_block: bytes, steps: list[ForkChoiceStep] | tuple[ForkChoiceStep, ...], verify: bool, config: dict[str, Any] | None, /) -> list[list[StepRead | ForkChoiceError | None]]:
+    """The handler outcomes of a Fulu fork choice case with the sampling columns of a node."""
+    ...
+
 def consensus_gossip_validation(name: str, fork: str, anchor_state: bytes, anchor_block: bytes, blocks: list[tuple[int, int | None, bytes] | tuple[int, int | None, bytes, bytes | None] | tuple[int, int | None, bytes, bytes | None, bool]] | tuple[tuple[int, int | None, bytes] | tuple[int, int | None, bytes, bytes | None] | tuple[int, int | None, bytes, bytes | None, bool], ...], finalized: tuple[int, bytes] | None, topic: str, messages: list[tuple[int, int, bytes] | tuple[int, int, bytes, str]] | tuple[tuple[int, int, bytes] | tuple[int, int, bytes, str], ...], config: dict[str, Any] | None, verify: bool, /) -> list[tuple[str, str | None]]:
     """Validate the messages of a topic in turn, against the store of an anchor and later blocks."""
     ...
@@ -1398,6 +1443,10 @@ def consensus_reqresp_parse_protocol_id(text: str, /) -> tuple[str, int]:
     """The protocol and the version that an ID names, if it names one."""
     ...
 
+def consensus_reqresp_may_open_stream(open_streams: list[str] | tuple[str, ...], protocol: str, /) -> bool:
+    """Whether a requester may open one more stream for a protocol ID, given its streams to one peer."""
+    ...
+
 def consensus_reqresp_message(name: str, fork: str, type: str, data: bytes, /) -> tuple[bytes, bytes]:
     """The root of the message that the bytes encode, and the bytes of that message, as a pair."""
     ...
@@ -1422,7 +1471,21 @@ def consensus_reqresp_decode_chunk(name: str, config: dict[str, Any] | None, gen
     """One response chunk at the bounds of its fork, with that fork, the code, context and payload."""
     ...
 
+<<<<<<< HEAD
 def consensus_reqresp_response_valid(name: str, fork: str, protocol: str, request: bytes, items: list[tuple[int | bytes, ...]] | tuple[tuple[int | bytes, ...], ...], genesis_validators_root: bytes | None, /) -> bool:
+||||||| e57de10159afd4
+def consensus_reqresp_response_valid(name: str, fork: str, protocol: str, request: bytes, items: list[tuple[int | bytes, ...]] | tuple[tuple[int | bytes, ...], ...], committee: list[int] | tuple[int, ...], genesis_validators_root: bytes | None, /) -> bool:
+=======
+def consensus_reqresp_read_stream(name: str, config: dict[str, Any] | None, genesis_validators_root: bytes, fork: str, protocol: str, max_chunks: int, data: bytes, /) -> tuple[list[tuple[str, int, bytes, bytes]], str | ConsensusError | tuple[int, bytes | ConsensusError]]:
+    """The successful chunks of a response stream, each at its fork's bounds, and why reading stopped."""
+    ...
+
+def consensus_reqresp_handle_request(name: str, fork: str, protocol: str, data: bytes, /) -> tuple[bytes | ConsensusError, tuple[int, bytes, bytes] | None]:
+    """The SSZ bytes of a request at a fork, or its error and the error chunk of the response."""
+    ...
+
+def consensus_reqresp_response_valid(name: str, config: dict[str, Any] | None, fork: str, protocol: str, request: bytes, items: list[tuple[int | bytes, ...]] | tuple[tuple[int | bytes, ...], ...], genesis_validators_root: bytes | None, /) -> bool:
+>>>>>>> 10ff91e01
     """Whether a response is valid for its request, as a Boolean."""
     ...
 
@@ -1460,6 +1523,14 @@ def reqresp_decode_payload(max_payload_size: int, type_min: int, type_bound: int
 
 def reqresp_decode_response_chunk(max_payload_size: int, context_bytes: int, type_min: int, type_bound: int, data: bytes, /) -> tuple[int, bytes, bytes]:
     """One response chunk, given the number of context bytes that the method sends."""
+    ...
+
+def reqresp_read_response_stream(max_payload_size: int, context_bytes: int, type_min: int, type_bound: int, max_chunks: int, data: bytes, /) -> tuple[list[tuple[int, bytes, bytes]], str | ReqRespError | tuple[int, bytes | ReqRespError]]:
+    """The successful chunks read from a response stream, and why reading stopped."""
+    ...
+
+def reqresp_handle_request(max_payload_size: int, bounds: tuple[int, int] | None, data: bytes, /) -> tuple[bytes | ReqRespError, tuple[int, bytes, bytes] | None]:
+    """The SSZ bytes of a request within the header and length rules, or its error and error chunk."""
     ...
 
 def reqresp_encode_payload(ssz_bytes: bytes, /) -> bytes:
@@ -1670,7 +1741,7 @@ def discv4_accept_enr_response(queried: bytes, request: bytes, response: bytes, 
     """Whether an ENRResponse packet answers an ENRRequest packet that the node sent to a key."""
     ...
 
-def dnsdisc_parse_entry(text: str, /) -> dict[str, Any]:
+def dnsdisc_parse_entry(text: str, /) -> Entry:
     """The type and the fields of an entry text, as a `dict`."""
     ...
 
@@ -1694,12 +1765,12 @@ def dnsdisc_parse_url(text: str, /) -> tuple[bytes, str]:
     """The compressed public key and the domain of a URL `enrtree://<key>@<domain>`."""
     ...
 
-def fork_id(schedule: bytes, number: int, timestamp: int, /) -> tuple[bytes, int]:
-    """The fork identifier of a node with a schedule at a head: its hash and its next fork."""
+def fork_id(fork_schedule: bytes, number: int, timestamp: int, /) -> tuple[bytes, int]:
+    """The fork identifier of a node with a fork schedule at a head: its hash and its next fork."""
     ...
 
 def fork_id_schedule(genesis_hash: bytes, genesis_time: int, merge_fork_block: int | None, forks: list[tuple[str, int, int]] | tuple[tuple[str, int, int], ...], /) -> bytes:
-    """The RLP schedule `[genesis-hash, genesis-time, merge-fork, forks]` of a chain."""
+    """The RLP fork schedule `[genesis-hash, genesis-time, merge-fork, forks]` of a chain."""
     ...
 
 def fork_id_encode(fork_hash: bytes, fork_next: int, /) -> bytes:
@@ -1710,7 +1781,7 @@ def mainnet_fork_id(number: int, timestamp: int, /) -> tuple[bytes, int]:
     """The fork identifier of a mainnet node at a head: its hash and its next fork."""
     ...
 
-def fork_id_validate(schedule: bytes, number: int, timestamp: int, remote: bytes, /) -> bool:
+def fork_id_validate(fork_schedule: bytes, number: int, timestamp: int, remote: bytes, /) -> bool:
     """Whether a node at a head accepts the fork identifier of a peer, by the rules of EIP-2124."""
     ...
 
@@ -1718,7 +1789,7 @@ def eth_message_decode(version: int, id: int, data: bytes, /) -> bytes:
     """The canonical data of the message with the ID `id` and the data `data`, on a version."""
     ...
 
-def eth_check_status(version: int, schedule: bytes, number: int, timestamp: int, data: bytes, /) -> bool:
+def eth_check_status(version: int, fork_schedule: bytes, number: int, timestamp: int, data: bytes, /) -> bool:
     """Whether a node accepts the Status of a peer, on the negotiated version `version`."""
     ...
 
@@ -1730,7 +1801,7 @@ def eth_check_pooled(version: int, request: bytes, response: bytes, /) -> bool:
     """Whether `response` is PooledTransactions that answers the GetPooledTransactions `request`."""
     ...
 
-def eth_session(version: int, schedule: bytes, number: int, timestamp: int, events: list[tuple[bool, int, bytes]] | tuple[tuple[bool, int, bytes], ...], /) -> list[tuple[str, int]]:
+def eth_session(version: int, fork_schedule: bytes, number: int, timestamp: int, events: list[tuple[bool, int, bytes]] | tuple[tuple[bool, int, bytes], ...], /) -> list[tuple[str, int]]:
     """The outcomes of the eth messages that a session sends and receives in turn."""
     ...
 
@@ -1752,6 +1823,10 @@ def eth_access_lists_answer(version: int, request: bytes, response: bytes, expec
 
 def eth_check_partial_receipts(gas_limits: bytes, block_gas_limit: int, receipts: bytes, /) -> bool:
     """The checks that EIP-7975 asks of the receipts of a block that arrive in parts."""
+    ...
+
+def eth_verify_cells(mask: bytes, groups: list[list[bytes]] | tuple[list[bytes] | tuple[bytes, ...], ...], transactions: list[tuple[list[bytes], list[bytes]]] | tuple[tuple[list[bytes] | tuple[bytes, ...], list[bytes] | tuple[bytes, ...]], ...], /) -> bool:
+    """Whether the groups of cells of a Cells response open the commitments of their transactions."""
     ...
 
 def snap_message_decode(version: int, id: int, data: bytes, /) -> bytes:
@@ -1786,6 +1861,14 @@ def era1_decode(data: bytes, /) -> tuple[int, list[tuple[bytes, bytes, bytes, in
     """The contents of an era1 file, as plain values."""
     ...
 
+def era1_encode(starting_number: int, blocks: list[tuple[bytes, bytes, bytes, int]] | tuple[tuple[bytes, bytes, bytes, int], ...], others: list[tuple[int, bytes]] | tuple[tuple[int, bytes], ...], accumulator: bytes, /) -> bytes:
+    """The bytes of an era1 file with the given contents, or why they make no file."""
+    ...
+
+def era1_accumulator_root(blocks: list[tuple[bytes, int]] | tuple[tuple[bytes, int], ...], /) -> bytes:
+    """The accumulator root of the blocks of an era1 file, or why they give none."""
+    ...
+
 def e2hs_decode(data: bytes, /) -> tuple[int, list[tuple[bytes, bytes, bytes, bytes]], list[tuple[int, bytes]]]:
     """The contents of an e2hs file, as plain values."""
     ...
@@ -1794,12 +1877,48 @@ def e2hs_file_name(network: str, data: bytes, /) -> str:
     """The name of an e2hs file on a network, or the fault of the file."""
     ...
 
+def e2hs_encode(starting_number: int, blocks: list[tuple[bytes, bytes, bytes, bytes]] | tuple[tuple[bytes, bytes, bytes, bytes], ...], others: list[tuple[int, bytes]] | tuple[tuple[int, bytes], ...], /) -> bytes:
+    """The bytes of an e2hs file with the given contents, or why they make no file."""
+    ...
+
 def ere_decode(data: bytes, /) -> tuple[int, list[int], list[tuple[bytes, bytes, bytes | None, int | None, tuple[int | None, bytes] | None, int]], list[tuple[int, bytes]], bytes | None]:
     """The contents of an ere file, as plain values."""
     ...
 
 def ere_file_name(network: str, data: bytes, /) -> str:
     """The name of an ere file on the network `network`, or the fault of the file."""
+    ...
+
+def history_frozen_accumulator_root(epochs: list[bytes] | tuple[bytes, ...], /) -> bytes:
+    """The root of the frozen accumulator whose closed epochs have the given roots."""
+    ...
+
+def history_check_mainnet_epoch_roots(epochs: list[bytes] | tuple[bytes, ...], /) -> None:
+    """Whether the roots of the closed epochs give the root of the mainnet accumulator."""
+    ...
+
+def history_verify_header_proof(network: str, epoch_roots: list[bytes] | tuple[bytes, ...], historical_roots: list[bytes] | tuple[bytes, ...], block_summary_roots: list[bytes] | tuple[bytes, ...], header: bytes, proof_type: int, proof: bytes, /) -> None:
+    """Whether a proof of the type `proofType`, as ere writes it, ties a header to the chain."""
+    ...
+
+def history_verify_ere_proof(network: str, epoch_roots: list[bytes] | tuple[bytes, ...], historical_roots: list[bytes] | tuple[bytes, ...], block_summary_roots: list[bytes] | tuple[bytes, ...], header: bytes, proof: tuple[int | None, bytes] | None, /) -> None:
+    """Whether the proof of a block of an ere file ties the header to the chain."""
+    ...
+
+def history_verify_e2hs_proof(network: str, epoch_roots: list[bytes] | tuple[bytes, ...], historical_roots: list[bytes] | tuple[bytes, ...], block_summary_roots: list[bytes] | tuple[bytes, ...], header: bytes, proof: bytes, /) -> None:
+    """Whether the proof of a header of an e2hs file ties it to the chain."""
+    ...
+
+def history_check_epoch_root(epoch_roots: list[bytes] | tuple[bytes, ...], starting_number: int, accumulator: bytes, /) -> None:
+    """Whether the accumulator root of a file is the trusted root of its epoch."""
+    ...
+
+def ere_encode(starting_number: int, blocks: list[tuple[bytes, bytes, bytes | None, int | None, tuple[int | None, bytes] | None]] | tuple[tuple[bytes, bytes, bytes | None, int | None, tuple[int | None, bytes] | None], ...], others: list[tuple[int, bytes]] | tuple[tuple[int, bytes], ...], accumulator: bytes | None, /) -> bytes:
+    """The bytes of an ere file with the given contents, or why they make no file."""
+    ...
+
+def ere_accumulator_root(blocks: list[tuple[bytes, int | None]] | tuple[tuple[bytes, int | None], ...], /) -> bytes:
+    """The accumulator root of the blocks of an ere file, or why they give none."""
     ...
 
 def era_decode(name: str, config: dict[str, Any] | None, data: bytes, /) -> tuple[str | None, list[tuple[int, list[tuple[int, str, bytes, bytes]], str, bytes, list[tuple[int, bytes]]]]]:
@@ -1974,11 +2093,11 @@ def libp2p_upgrade(dialer_yamux: bool, listener_yamux: bool, /) -> tuple[bytes, 
     """The security protocol and the multiplexer of a TCP connection between consensus nodes."""
     ...
 
-def mplex_encode(frame: dict[str, Any], /) -> bytes:
+def mplex_encode(frame: MplexFrameValue, /) -> bytes:
     """The bytes of a valid mplex frame."""
     ...
 
-def mplex_decode(data: bytes, /) -> tuple[dict[str, Any], bytes]:
+def mplex_decode(data: bytes, /) -> tuple[MplexFrameValue, bytes]:
     """The mplex frame at the start of the bytes, and the bytes after it."""
     ...
 
@@ -2026,6 +2145,30 @@ def libp2p_decode_peer_id(peer_id: bytes, /) -> bytes:
     """The key protobuf that a binary secp256k1 peer ID names."""
     ...
 
+def libp2p_peer_id_text(peer_id: bytes, /) -> str:
+    """The legacy text of a peer ID: its multihash in base58btc."""
+    ...
+
+def libp2p_peer_id_cid_text(peer_id: bytes, /) -> str:
+    """The text of a peer ID as a CIDv1 of multicodec `libp2p-key`, in lowercase base32."""
+    ...
+
+def libp2p_multihash_of_peer_id_text(text: str, /) -> bytes:
+    """The multihash that a peer ID text names, in either form, checked as a peer ID."""
+    ...
+
+def libp2p_decode_peer_id_text(text: str, /) -> bytes:
+    """The key protobuf that a secp256k1 peer ID names, in either text form."""
+    ...
+
+def libp2p_multiaddr_from_text(text: str, /) -> bytes:
+    """The binary form of the multiaddr that a text names."""
+    ...
+
+def libp2p_multiaddr_to_text(multiaddr: bytes, /) -> str:
+    """The text form of the multiaddr that a binary form names."""
+    ...
+
 def gossip_message_id(fork: str, max_payload_size: int, topic: bytes, data: bytes, /) -> bytes:
     """The message ID of a message on a topic of a fork: the first 20 bytes of a SHA-256 digest."""
     ...
@@ -2066,6 +2209,22 @@ def gossip_heartbeat(params: GossipsubParametersValue, choices: ClientChoicesVal
     """The router after one heartbeat, and the control messages it sends."""
     ...
 
+def gossip_disconnect(peer: bytes, state: RouterStateValue, /) -> tuple[RouterStateValue, OutValue]:
+    """The router after a peer disconnects, and the events of the score that it names."""
+    ...
+
+def gossip_publish_partial(params: GossipsubParametersValue, choices: ClientChoicesValue, standing: list[tuple[bytes, StandingValue]] | tuple[tuple[bytes, StandingValue], ...], now: int, topic: str, group_id: bytes, parts: list[tuple[bytes, bytes | None, bytes | None]] | tuple[tuple[bytes, bytes | None, bytes | None], ...], state: RouterStateValue, /) -> tuple[RouterStateValue, OutValue]:
+    """The router after the application publishes a partial message of a group, and where it goes."""
+    ...
+
+def gossip_report_partial(reports: list[tuple[bytes, str, ValidationResult]] | tuple[tuple[bytes, str, ValidationResult], ...], state: RouterStateValue, /) -> OutValue:
+    """The score events of the parts that the application validated, given the reports and state."""
+    ...
+
+def gossip_send_partials(params: GossipsubParametersValue, choices: ClientChoicesValue, messages: list[tuple[bytes, PartialMessagesExtensionValue]] | tuple[tuple[bytes, PartialMessagesExtensionValue], ...], state: RouterStateValue, /) -> OutValue:
+    """What the router sends of the partial messages of the application, each to its peer."""
+    ...
+
 def receipt_reencode(fork: str, receipt: bytes, /) -> bytes:
     """The bytes of a receipt, decoded at the fork and encoded again with its transaction type."""
     ...
@@ -2084,6 +2243,10 @@ def tx_type(fork: str, tx: bytes, /) -> int:
 
 def tx_hash(fork: str, tx: bytes, /) -> bytes:
     """The hash of a transaction: the Keccak-256 hash of its bytes."""
+    ...
+
+def personal_digest(message: bytes, /) -> bytes:
+    """The digest of a personal message: the Keccak-256 hash of its signed data of version `0x45`."""
     ...
 
 def tx_recover_sender(fork: str, tx: bytes, /) -> bytes:
@@ -2116,6 +2279,14 @@ def tx_run(fork: str, chain_id: int, tx: bytes, state: bytes, env: bytes, /) -> 
 
 def tx_trace_eip3155(fork: str, chain_id: int, tx: bytes, state: bytes, env: bytes, /) -> list[str]:
     """The trace of one transaction in the lines of EIP-3155: one per step, then the summary."""
+    ...
+
+def state_test(text: str, trace: bool, /) -> tuple[list[str], str, bool]:
+    """Run each post entry of each test of a state test file, given as its text."""
+    ...
+
+def t8n(fork: str, chain_id: str, alloc: str, env: str, txs: str, reward: str, /) -> tuple[str, str, str]:
+    """Run a t8n: the alloc, environment and transactions files, given as texts, at a network."""
     ...
 
 def tx_network_check(fork: str, network: bytes, /) -> bytes:
@@ -2168,6 +2339,10 @@ def state_transition(config: dict[str, Any], state: bytes, recent: list[tuple[st
 
 def genesis_block(fork: str, params: tuple[bytes, int, int, int, bytes, bytes, bytes, int, int, int], state: bytes, /) -> bytes:
     """The genesis block at a fork, in RLP form."""
+    ...
+
+def genesis_block_of_file(fork: str, file: dict[str, Any], /) -> bytes:
+    """The genesis block at a fork, in RLP form, from the genesis file of the chain."""
     ...
 
 def precompile_run(fork: str, address: int, data: bytes, gas: int, /) -> bytes:
@@ -2342,12 +2517,28 @@ def rpc_serve(view: tuple[dict[str, Any], bytes, list[tuple[str, bytes]] | tuple
     """Answer requests of the execution JSON-RPC API from the chain that the arguments build."""
     ...
 
+def rpc_serve_filters(steps: list[tuple[tuple[dict[str, Any], bytes, list[tuple[str, bytes]], tuple[bytes, bytes, bytes], int, bool], list[bytes], list[str]]] | tuple[tuple[tuple[dict[str, Any], bytes, list[tuple[str, bytes]] | tuple[tuple[str, bytes], ...], tuple[bytes, bytes, bytes], int, bool], list[bytes] | tuple[bytes, ...], list[str] | tuple[str, ...]], ...], /) -> list[list[str | None]]:
+    """Answer requests from a node that keeps filters, over a sequence of chains."""
+    ...
+
+def rpc_serve_testing(view: tuple[dict[str, Any], bytes, list[tuple[str, bytes]] | tuple[tuple[str, bytes], ...], tuple[bytes, bytes, bytes], int, bool], pruned: list[int] | tuple[int, ...], requests: list[str] | tuple[str, ...], /) -> list[str | None]:
+    """Answer requests from the chain that the arguments build, with the testing methods."""
+    ...
+
+def rpc_serve_subscriptions(steps: list[tuple[tuple[dict[str, Any], bytes, list[tuple[str, bytes]], tuple[bytes, bytes, bytes], int, bool], list[str], list[str]]] | tuple[tuple[tuple[dict[str, Any], bytes, list[tuple[str, bytes]] | tuple[tuple[str, bytes], ...], tuple[bytes, bytes, bytes], int, bool], list[str] | tuple[str, ...], list[str] | tuple[str, ...]], ...], /) -> list[tuple[list[str], list[str | None]]]:
+    """Answer requests from a node with subscriptions, over a sequence of chains and pool arrivals."""
+    ...
+
 def rpc_encode_block_access_list(value: object, /) -> bytes:
     """Encode a block access-list JSON value as its EIP-7928 RLP bytes."""
     ...
 
 def rpc_apply_overrides(state: bytes, overrides: object, /) -> bytes:
     """The state root after the account overrides of one block of `eth_simulateV1`."""
+    ...
+
+def rpc_serve_pool(view: tuple[dict[str, Any], bytes, list[tuple[str, bytes]] | tuple[tuple[str, bytes], ...], tuple[bytes, bytes, bytes], int, bool], pool: list[str] | tuple[str, ...], requests: list[str] | tuple[str, ...], /) -> list[str | None]:
+    """Answer requests from the chain that the arguments build, with the methods of a pool."""
     ...
 
 def pyvalue_echo(value: object, /) -> object:

@@ -313,8 +313,8 @@ private structure Tally (config : Config) (a s : BeaconState preset fork)
     a.validators.data[v.toNat]? = some validator →
     ∃ later, s.validators.data[v.toNat]? = some later ∧
       hasCompoundingWithdrawalCredential later = hasCompoundingWithdrawalCredential validator ∧
-      (fork < .izar → withdrawalMaxEffectiveBalance preset fork later =
-        withdrawalMaxEffectiveBalance preset fork validator)
+      (fork < .izar → maxEffectiveBalanceAtFork preset fork later =
+        maxEffectiveBalanceAtFork preset fork validator)
   pcZero : ∀ v, v ∉ props → pc v = 0
   budget : ∑ v ∈ props, pc v ≤ credits + shares + ∑ v ∈ sl, effectiveAt ⟨fork, s⟩ v.toNat /
     (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
@@ -379,12 +379,17 @@ private theorem Tally.start (a : BeaconState preset fork) (matched : BalancesMat
 /-- A slot step inside the epoch keeps the tally. -/
 private theorem Tally.slot {a s cached : BeaconState preset fork} {next : Slot} {n : ℕ}
     {path : List (ForkedBeaconState preset)}
+    -- The sets `deb`, `conv`, `props`, `sl`, `keys`, the maps `pc`, `dep` and two amounts.
     {deb conv props sl : Finset ValidatorIndex} {pc : ValidatorIndex → ℕ}
     {credits shares : ℕ} {keys : Finset ValidatorIndex} {dep : ValidatorIndex → ℕ}
+    -- The tally holds from `a` to `s` after `n` blocks.
     (tally : Tally config a s path n deb conv props sl pc credits shares keys dep)
+    -- The caching of the slot takes `s` to `cached`.
     (computed : processSlot s = .ok cached)
+    -- The slot `next` is in the current epoch of `s`.
     (epoch : getCurrentEpoch ({ cached with slot := next } : BeaconState preset fork) =
       getCurrentEpoch s) :
+    -- The same tally holds from `a` to `cached` at the slot `next`.
     Tally config a { cached with slot := next }
       (path ++ [⟨fork, s⟩, ⟨fork, { cached with slot := next }⟩]) n deb conv props sl pc credits
       shares keys dep := by
@@ -411,7 +416,7 @@ theorem Run.capAt_eq_of_izar {x y : ForkedBeaconState preset} (run : Run config 
   have found := Array.getElem?_eq_getElem inside
   obtain ⟨w, read, same⟩ := run.maxEffectiveBalance_eq izar found
   have late : Fork.izar ≤ y.fork := Nat.le_trans izar (fork_le_of_chainSteps run.chainSteps)
-  simp [capAt, found, read, withdrawalMaxEffectiveBalance, izar, late, same]
+  simp [capAt, found, read, maxEffectiveBalanceAtFork, izar, late, same]
 
 /-- From Izar, a run lowers no stored maximum: it writes one only for a validator that it adds. -/
 theorem Run.capAt_le_of_izar {x y : ForkedBeaconState preset} (run : Run config checks x y)
@@ -428,9 +433,12 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
     {n : ℕ} {deb conv props sl : Finset ValidatorIndex}
     {pc : ValidatorIndex → ℕ} {credits shares : ℕ} {keys : Finset ValidatorIndex}
     {dep : ValidatorIndex → ℕ}
+    -- The tally holds from `a` to `s` after `n` blocks.
     (tally : Tally config a s path n deb conv props sl pc credits shares keys dep)
     (wellFormed : AttestingSetsWellFormed s)
+    -- The block takes `s` to `t`.
     (computed : processBlock config checks engine s block = .ok t) :
+    -- Some sets, amounts and functions make a tally from `a` to `t` after `n + 1` blocks.
     ∃ (deb' conv' props' sl' : Finset ValidatorIndex) (pc' : ValidatorIndex → ℕ)
       (credits' shares' : ℕ) (keys' : Finset ValidatorIndex) (dep' : ValidatorIndex → ℕ),
       Tally config a t (path ++ [⟨fork, s⟩, ⟨fork, t⟩]) (n + 1) deb' conv' props' sl' pc'
@@ -692,7 +700,9 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
     obtain ⟨-, shareZero, creditZero⟩ := earlyB notAltair
     omega
 
-/-- Two participation lists cost at most twice the flag weight of the fork. -/
+/-- Two participation lists cost at most twice the flag weight of the fork.
+
+The Altair beacon chain specification sets these weights, §Constants, Incentivization weights. -/
 private theorem recentFlagSum_le (s : BeaconState preset fork) (altair : .altair ≤ fork)
     (base : ℕ → ℕ) (count : ℕ) :
     recentFlagSum s altair base count ≤
@@ -917,87 +927,107 @@ theorem Run.withdrawableKept_of_same_epoch_of_lt {x y : ForkedBeaconState preset
 
 /-! ## The branch corrections -/
 
-/-- Along a run inside one epoch, balances move by bounded amounts.
-
-Read at the last state of the run:
-
-- Off the debited validators, a balance falls by at most its slashing and sync penalties.
-- Withdrawals and conversions debit validators, at most the payload limits in each block.
-- Before Izar, off the debited validators, the largest effective balance stays.
-- A balance rises by at most the sync rewards of the blocks and its other credits.
-- The other credits go only to the proposers and the recipients of deposits.
-- From each earlier state of the run, a balance rises by at most the same credits.
-- From Electra, a block credits no deposit to a balance.
-- The credits apart from deposits sum to at most the proposer credit and whistleblower rewards.
-- The proposer credit covers attestation rewards and the proposer share of sync aggregates.
-- The whistleblower rewards are those of the validators slashed at the last state.
-- The bound also holds with only the validators slashed within the run.
-- Those validators were slashable at the first state, whose exits must be ordered.
-- Before Izar, a validator whose largest effective balance changed was converted.
-- A converted balance ends within the activation balance above its later credits.
-- Effective balances stay.
-
-The proposer credit of attestations reads a value for each recent validator.
-
-It is the larger of its attester rewards at the previous and the current epoch.
-
-Before PQ both are its base reward; from PQ each scales the base reward of an orbit member.
-
-From PQ the attesting sets of the first state must be well formed.
-
-From PQ `MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` must hold too. -/
+/-- Along a run inside one epoch, balances move by bounded amounts. -/
 theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
+    -- A run takes `x` to `y`.
     (tail : Run config checks x y)
+    -- The last state of the run is in the epoch of the first.
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state)
+    -- The first state has one balance for each validator of its registry.
+    (matched : BalancesMatch x.state)
     -- The exits of the first state must be ordered.
-    (matched : BalancesMatch x.state) (exits : ExitsOrdered x.state)
+    (exits : ExitsOrdered x.state)
+    -- From PQ, the least seed lookahead is below the largest one.
     (lookahead : .pq ≤ x.fork →
       preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- From PQ, the attesting sets of the first state must be well formed.
     (wellFormed : AttestingSetsWellFormed x.state) :
+    -- The bounds are read at the last state of the run.
     let state := y.state
+    -- An epoch has `slots` slots.
     let slots := preset.SLOTS_PER_EPOCH.toNat
+    -- The parameters are those of the fork of the last state.
     let p := parameters preset y.fork
+    -- The positions are those of the registry.
     let positions := Finset.range state.validators.data.size
+    -- The binder `validator` reads the validator at a position, if there is one.
     let validator (i : ℕ) := state.validators.data[i]?
+    -- The binder `effective` is the effective balance at a position, zero outside the registry.
     let effective (i : ℕ) := balanceAt state i
+    -- The flag `current` says whether the validator at a position is active in the current epoch.
     let current (i : ℕ) := isActiveAt state (getCurrentEpoch state) i
+    -- The flag `before` says whether the validator at a position is active in the previous epoch.
     let before (i : ℕ) := isActiveAt state (getPreviousEpoch state) i
+    -- The flag `recent` says whether it is active in the previous or the current epoch.
     let recent (i : ℕ) := before i || current i
+    -- The flag `slashed` says whether the validator at a position is slashed, false outside.
     let slashed (i : ℕ) := ((validator i).map (·.slashed)).getD false
+    -- The total `totalGwei` is the one that the base reward reads, or zero when it cannot be read.
+    --
+    -- Before PQ it is the total active balance.
     let totalGwei := (getBaseRewardTotal config state).toOption.getD 0
+    -- The binder `base` is the larger attester reward of the previous and the current epoch.
+    --
+    -- Before PQ both are the base reward, and a reward that cannot be read counts as zero.
     let base (i : ℕ) := max
       ((attesterRewardAt state totalGwei (UInt64.ofNat i) (getPreviousEpoch state)).toOption.getD
         0).toNat
       ((attesterRewardAt state totalGwei (UInt64.ofNat i) (getCurrentEpoch state)).toOption.getD
         0).toNat
+    -- From Altair and before Izar, the seat reward is the sync participant reward.
+    --
+    -- It is zero when that reward cannot be read.
     let seatReward := if .altair ≤ y.fork ∧ y.fork < .izar then
         ((syncParticipantReward state).toOption.getD 0).toNat
+      -- At the other forks, the seat reward is zero.
       else 0
+    -- From Altair, a validator's seats count the current sync committee members with its key.
     let seats (i : ℕ) := if altair : .altair ≤ y.fork then syncSeats state altair i else 0
+    -- The sync reward or penalty of a validator in one block is its seats times the seat reward.
     let sync (i : ℕ) := seats i * seatReward
+    -- From Altair and before Izar, the sync proposer credit is the proposer share over one epoch.
     let syncProposer := if .altair ≤ y.fork ∧ y.fork < .izar then
+        -- That is the proposer share of one seat, for each seat of each slot of an epoch.
         slots * preset.SYNC_COMMITTEE_SIZE.toNat *
           ((syncProposerReward (UInt64.ofNat seatReward)).toOption.getD 0).toNat
+      -- At the other forks, the sync proposer credit is zero.
       else 0
+    -- The proposer credit covers attestation rewards and the proposer share of sync aggregates.
     let proposerCredit := (∑ i ∈ positions with recent i, base i) + syncProposer
+    -- The whistleblower rewards are those of the validators slashed at the last state.
     let whistleblowerP :=
+      -- They are the effective balances of those validators, summed, over the reward quotient.
       (∑ i ∈ positions with slashed i, effective i) / p.WHISTLEBLOWER_REWARD_QUOTIENT.toNat
+    -- The binder `slashBack` gives the slashing penalty of a slashed validator, and zero otherwise.
     let slashBack (i : ℕ) :=
+      -- It is the effective balance over the minimum slashing penalty quotient.
       if slashed i then effective i / p.MIN_SLASHING_PENALTY_QUOTIENT.toNat else 0
+    -- The run has `blocks` block steps.
     let blocks := tail.blockCount
+    -- From Capella, the debit limit counts `MAX_WITHDRAWALS_PER_PAYLOAD` withdrawals per block.
     let debited := ((if .shapella ≤ y.fork then preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat else 0) +
+      -- From Electra, it adds `MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD` per block.
       (if .pectra ≤ y.fork then preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat else 0)) *
         blocks
+    -- Before Heze, the block deposits bound the deposits that the blocks credit.
     let blockDeposits := if h : y.fork < .hegota then
+        -- From Electra, the block deposits are zero.
         (if .pectra ≤ y.fork then 0
+         -- Before Electra, they are `MAX_DEPOSITS` a block, capped by the deposit index of `state`.
          else min (preset.MAX_DEPOSITS.toNat * blocks) (state.eth1DepositIndex h).toNat)
+      -- From Heze, the block deposits are zero.
       else 0
+    -- The credit limit counts the proposers and the block deposits.
     let creditedP :=
+      -- One proposer per block, or none with no proposer credit, seat reward or slashed validator.
       (if proposerCredit = 0 ∧ seatReward = 0 ∧ positions.filter (slashed ·) = ∅ then 0
         else blocks) + blockDeposits
+    -- Some debited and credited validators, other credits `pc` and deposits bound the balances.
     ∃ (debitedKeys creditedKeys : Finset ValidatorIndex) (pc deposit : ValidatorIndex → ℕ),
       -- A withdrawal or a conversion debits a validator, at most the payload limits per block.
-      debitedKeys.card ≤ debited ∧ creditedKeys.card ≤ creditedP ∧
+      debitedKeys.card ≤ debited ∧
+      -- The credited validators number at most the credit limit.
+      creditedKeys.card ≤ creditedP ∧
       -- Off the debited validators, a balance falls by at most its slashing and sync penalties.
       (∀ v, v ∉ debitedKeys → actualBalanceAt x v.toNat ≤
         actualBalanceAt y v.toNat + slashBack v.toNat + blocks * sync v.toNat) ∧
@@ -1009,49 +1039,54 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
       -- From Electra, a block credits no deposit to a balance.
       (.pectra ≤ y.fork → ∀ v, deposit v = 0) ∧
       -- Credits apart from deposits sum to at most the proposer credit and whistleblower rewards.
-      --
-      -- The proposer credit covers attestation rewards and the proposer share of sync aggregates.
-      --
-      -- The whistleblower rewards are those of the validators slashed at the last state.
       ∑ v ∈ creditedKeys, pc v ≤ proposerCredit + whistleblowerP ∧
       -- The bound also holds with only the validators slashed within the run.
       (∃ slashedNow : Finset ValidatorIndex,
-        -- Those validators were slashable at the first state.
+        -- Those validators were not slashed at the first state.
         (∀ v ∈ slashedNow, (∀ validator, x.state.validators.data[v.toNat]? = some validator →
-            validator.slashed = false) ∧ slashed v.toNat = true ∧
+            validator.slashed = false) ∧
+          -- They are slashed at the last state.
+          slashed v.toNat = true ∧
+          -- They were slashable at the first state: activated, and not yet withdrawable.
           ∃ validator, x.state.validators.data[v.toNat]? = some validator ∧
             validator.activationEpoch ≤ getCurrentEpoch x.state ∧
             getCurrentEpoch x.state < validator.withdrawableEpoch) ∧
+        -- Other credits sum to at most the proposer credit and the whistleblower rewards for those.
         ∑ v ∈ creditedKeys, pc v ≤ (∑ i ∈ positions with recent i, base i) + syncProposer +
           (∑ v ∈ slashedNow, effective v.toNat) / p.WHISTLEBLOWER_REWARD_QUOTIENT.toNat) ∧
-      -- Before Izar, a validator whose largest effective balance changed was converted.
-      --
-      -- A converted balance ends within the activation balance above its later credits.
+      -- Before Izar, the statement holds for each validator, read at the first and last states.
       (x.fork < .izar → ∀ v validator later,
         x.state.validators.data[v.toNat]? = some validator →
         y.state.validators.data[v.toNat]? = some later →
-        withdrawalMaxEffectiveBalance preset y.fork later ≠
-          withdrawalMaxEffectiveBalance preset x.fork validator →
+        -- A validator whose largest effective balance changed was converted.
+        maxEffectiveBalanceAtFork preset y.fork later ≠
+          maxEffectiveBalanceAtFork preset x.fork validator →
+        -- Its balance ends at most `MIN_ACTIVATION_BALANCE` above its later credits.
         actualBalanceAt y v.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat +
           blocks * sync v.toNat + pc v + deposit v) ∧
       -- The credited validators are the proposers and the deposit recipients.
       (∃ proposerKeys depositKeys : Finset ValidatorIndex,
         creditedKeys = proposerKeys ∪ depositKeys ∧
+        -- One proposer per block, or none with no proposer credit, seat reward or slashed one.
         proposerKeys.card ≤ (if proposerCredit = 0 ∧ seatReward = 0 ∧
           positions.filter (slashed ·) = ∅ then 0 else blocks) ∧
+        -- The deposit recipients number at most the block deposits.
         depositKeys.card ≤ blockDeposits ∧
+        -- Other credits go only to proposers, and deposits only to deposit recipients.
         (∀ v, v ∉ proposerKeys → pc v = 0) ∧ (∀ v, v ∉ depositKeys → deposit v = 0)) ∧
       -- Before Izar, the largest effective balance stays off the debited validators.
       (x.fork < .izar → ∀ v validator, v ∉ debitedKeys →
         x.state.validators.data[v.toNat]? = some validator →
         ∃ later, y.state.validators.data[v.toNat]? = some later ∧
-          withdrawalMaxEffectiveBalance preset y.fork later =
-            withdrawalMaxEffectiveBalance preset x.fork validator) ∧
+          maxEffectiveBalanceAtFork preset y.fork later =
+            maxEffectiveBalanceAtFork preset x.fork validator) ∧
       -- The same credits bound the rise from every state on the balance path of the run.
       (∀ m ∈ tail.balancePath, ∀ v : ValidatorIndex, actualBalanceAt y v.toNat ≤
         actualBalanceAt m v.toNat + blocks * sync v.toNat + pc v + deposit v) ∧
+      -- The fork stays.
+      x.fork = y.fork ∧
       -- Effective balances stay.
-      x.fork = y.fork ∧ EffectiveKept x.state y.state := by
+      EffectiveKept x.state y.state := by
   obtain ⟨F, a⟩ := x
   obtain ⟨b, rfl, deb, conv, props, sl, pc, credits, shares, keys, dep, tally⟩ :=
     Run.tally tail same matched lookahead wellFormed
@@ -1215,7 +1250,6 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
     split
     · rename_i zero
       obtain ⟨credit0, -, slash0⟩ := zero
-      have credit0' : (∑ i ∈ positions with recent i, base i) + syncProposer = 0 := credit0
       suffices empty : props = ∅ by rw [empty]; rfl
       by_contra nonempty
       rcases tally.propsPos (Finset.nonempty_iff_ne_empty.mpr nonempty) with

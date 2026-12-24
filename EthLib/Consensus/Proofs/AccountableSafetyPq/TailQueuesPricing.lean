@@ -58,7 +58,7 @@ theorem partialsOf_le_price {checks : SignatureChecks} {g x u : ForkedBeaconStat
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (exitCap : Nat)
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
     {high : Nat} {events : List (BalanceEvent preset)}
     (replayed : tail.balanceEvents high = .ok events)
     (s : ForkedBeaconState preset) (indexable : s.state.RegistryIndexable) (K : Finset BLSPubkey)
@@ -114,7 +114,7 @@ theorem Run.balanceChargesCap_le_priced_queues {checks : SignatureChecks}
     (exitCap : Nat)
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ exitCap) :
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap) :
     balanceChargesCap tail high ≤
       2 * (keysPenaltyPrice tail (refKeys x.state).card T U bound +
           (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /

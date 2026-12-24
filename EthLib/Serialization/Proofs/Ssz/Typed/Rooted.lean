@@ -3,7 +3,7 @@ module
 public import EthLib.Serialization.Ssz.Typed.Rooted
 public import EthLib.Serialization.Proofs.Ssz.Typed.Collections
 public import EthLib.Serialization.Proofs.Ssz.Typed.Root
-public import EthLib.Serialization.Proofs.Ssz.Codec.RootUnfold
+public import EthLib.Serialization.Proofs.Ssz.Codec.RootKinds
 public import EthLib.Serialization.Proofs.Ssz.Codec.RootDomain
 public import EthLib.Serialization.Proofs.Ssz.Merkle.Tree
 public import EthLib.Serialization.Proofs.Ssz.Codec.BindingPacking
@@ -31,7 +31,7 @@ theorem zeroSubtree_succ (height : Nat) :
 /-- The generic Merkle node over padded nodes, at a position, is the subtree under it. -/
 theorem node_padded_eq_subtreeAt (chunks : Array Bytes) (height index : Nat) :
     (Cryptography.Merkle.node (m := Id) (fun _ => combine) (padded zeroChunk chunks)
-        ⟨height, index⟩).run
+        { level := height, index }).run
       = subtreeAt chunks height (index * 2 ^ height) := by
   rw [Cryptography.Merkle.node_const_shift, subtreeAt_eq_subtreeRoot]
   rfl
@@ -44,7 +44,7 @@ The leaves are the nodes padded with zero, and an entry past the level reads as 
 def LevelOf (chunks : Array Bytes) (height : Nat) (level : Array Bytes) : Prop :=
   ∀ index, level[index]?.getD (zeroSubtree height)
     = (Cryptography.Merkle.node (m := Id) (fun _ => combine) (padded zeroChunk chunks)
-        ⟨height, index⟩).run
+        { level := height, index }).run
 
 /-- Entry `index` of the level at a height is the subtree of that height at its first leaf. -/
 theorem LevelOf.getD_eq {chunks level : Array Bytes} {height : Nat}
@@ -66,6 +66,7 @@ theorem getD_pairUp (height : Nat) (level : Array Bytes) (index : Nat) :
   split
   · rfl
   · -- Past the level, both children are past it too, so both are zero subtrees.
+    unfold Nat.ceilDiv at *
     rw [parentAt_eq, Array.getElem?_eq_none (by omega), Array.getElem?_eq_none (by omega)]
     exact zeroSubtree_succ height
 
@@ -202,15 +203,13 @@ theorem hashTreeRoot_vector_leafRoots [AlwaysSized α] {length : Nat}
     Ssz.hashTreeRoot (.vector (desc α) length) (.seq (elements.toList.map toValue))
       = .ok (subtreeAt (leafRoots elements.toArray) (depthFor length) 0) := by
   have rooted := mapM_hashTreeRoot_toValue elements.toList
-  rw [hashTreeRoot_unfold]
-  simp [merkleLayout, sequenceLayout, composite, MerkleLayout.nesting, leafChunks,
-    slotRoot, List.mapM_map, Function.comp_def, rooted, finishLayout, merkleizeBoundedUnchecked_eq,
+  have leaves : (elements.toList.map leafRoot).toArray = leafRoots elements.toArray := by
+    apply Array.ext_getElem?
+    intro index
+    simp [getElem?_leafRoots]
+  rw [hashTreeRoot_vector_composite _ composite _ _ (by simp)]
+  simp [List.mapM_map, Function.comp_def, rooted, leaves, merkleizeBoundedUnchecked_eq, leafRoots,
     bind, Except.bind, pure, Except.pure]
-  congr 1
-  apply Array.ext
-  · simp [leafRoots]
-  · intro index _ _
-    simp [leafRoots]
 
 /-- Taking whole parts out of parts of one width takes the same bytes out of their run. -/
 theorem extract_concatParts_run {width : Nat} :
@@ -240,7 +239,9 @@ theorem extract_concatParts_run {width : Nat} :
         have ih := extract_concatParts_run rest restWidths 0 take
         simp only [Nat.zero_mul, Nat.zero_add, Nat.zero_sub, List.drop_zero] at ih ⊢
         rw [show (take + 1) * width - width = take * width by rw [Nat.succ_mul]; omega, ih,
-          Base.byteArray_extract_eq_self_of_le (by rw [sized, Nat.succ_mul]; omega)]
+          ← Nat.max_eq_left
+            (show part.size ≤ (take + 1) * width by rw [sized, Nat.succ_mul]; omega),
+          ByteArray.extract_zero_max_size]
         simp [concatParts]
 
 section Packed
@@ -302,7 +303,7 @@ theorem packElements_elementBytes (basic : (desc α).isBasic = true) (elements :
   rw [packElements, fold_parts_eq_concat, ByteArray.empty_append]
   apply Array.ext
   · -- The bytes fill whole nodes of `per` elements each, the last one perhaps in part.
-    simp only [packBytes_size, size, packedChunks, Array.size_ofFn, hk, bytesPerChunk]
+    simp only [packBytes_size, size, packedChunks, Array.size_ofFn, hk, bytesPerChunk, Nat.ceilDiv]
     rw [← filled, ← Nat.div_div_eq_div_mul]
     congr 1
     have expand : elements.size * width + width * per - 1
@@ -334,7 +335,6 @@ theorem hashTreeRoot_vector_packed {length : Nat} (basic : (desc α).isBasic = t
     Ssz.hashTreeRoot (.vector (desc α) length) (.seq (elements.toList.map toValue))
       = .ok (subtreeAt (packedChunks elements.toArray)
           (depthFor (chunksForBytes (length * (desc α).itemLength))) 0) := by
-  rw [hashTreeRoot_unfold]
   have packed : packElements (elements.toList.map elementBytes) = packedChunks elements.toArray :=
     packElements_elementBytes basic elements.toArray
   have fit : ¬chunksForBytes (length * (desc α).itemLength) < (packedChunks elements.toArray).size
@@ -344,9 +344,9 @@ theorem hashTreeRoot_vector_packed {length : Nat} (basic : (desc α).isBasic = t
         obtain ⟨a, -, rfl⟩ := List.mem_map.mp member
         exact (serialize_elementBytes basic a).2)]
     simp [chunksForBytes]
-  simp [merkleLayout, sequenceLayout, basic, MerkleLayout.packing, leafChunks,
-    serializeEach_elementBytes basic, finishLayout, merkleizeBoundedUnchecked_eq,
-    bind, Except.bind, pure, Except.pure, packed, fit]
+  rw [hashTreeRoot_vector_basic _ basic _ _ (by simp)]
+  simp [serializeEach_elementBytes basic, merkleizeBoundedUnchecked_eq, bind, Except.bind, pure,
+    Except.pure, packed, fit]
 
 end Packed
 
@@ -355,7 +355,7 @@ namespace RootedVector
 variable {length : Nat}
 
 /-- The root of a rooted vector is the root of its elements as a vector. -/
-theorem root_eq [AlwaysSized α] (v : RootedVector α length) :
+theorem root_eq [CountsBounded α] (v : RootedVector α length) :
     root v = Ssz.hashTreeRoot (desc (RootedVector α length)) (toValue v) := by
   simp only [root, desc, toValue]
   rw [v.built, topOfLevels_eq, sequenceLeaves, leafCapacity]
@@ -368,8 +368,12 @@ end RootedVector
 
 variable [LawfulSszType α]
 
-/-- A rooted vector is lawful when its elements are, all sized, and its length is positive. -/
-instance [AlwaysSized α] {length : Nat} [NeZero length] :
+/--
+A rooted vector is lawful when its elements are lawful and bound their counts.
+
+Its length must also be positive.
+-/
+instance [CountsBounded α] {length : Nat} [NeZero length] :
     LawfulSszType (RootedVector α length) where
   wellFormed := LawfulSszType.wellFormed (α := Vector α length)
   fits v := LawfulSszType.fits (α := Vector α length) v.elements

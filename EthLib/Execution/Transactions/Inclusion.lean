@@ -35,7 +35,7 @@ These rules hold up to Glamsterdam, which changes the rule on the gas of the blo
 [eip3607]: https://eips.ethereum.org/EIPS/eip-3607#specification
 [eip4844]: https://eips.ethereum.org/EIPS/eip-4844#execution-layer-validation
 [eip7702]: https://eips.ethereum.org/EIPS/eip-7702#transaction-origination
-[eip8037]: https://eips.ethereum.org/EIPS/eip-8037#transaction-validation
+[eip8037]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8037.md#transaction-validation
 -/
 
 @[expose] public section
@@ -45,17 +45,12 @@ namespace EthLib.Execution.Transactions
 open EthLib.Base
 open EthLib.Execution.Evm (BlockEnvironment isValidDelegation)
 open EthLib.Execution.Evm.GasCosts (TX_MAX_GAS_LIMIT)
-open EthLib.Execution.State (EMPTY_CODE_HASH TransactionState)
+open EthLib.Execution.State (EMPTY_CODE_HASH MAX_NONCE TransactionState)
 open EthLib.Execution.Fees.BlobBaseFee
 
 /-! ## The fees that a transaction offers -/
 
 namespace Transaction
-
-/-- The most wei per blob gas that a transaction pays, or 0 for a transaction without blobs. -/
-def maxFeePerBlobGas : Transaction → Nat
-  | .blob tx => tx.maxFeePerBlobGas.toNat
-  | _ => 0
 
 /-- The most that the gas and the blobs of a transaction can cost, at its maximum fees. -/
 def maxGasFee (tx : Transaction) : Nat :=
@@ -118,41 +113,7 @@ inductive InclusionError where
   | senderNotEoa (sender : Address)
   /-- The state does not hold the code of the sender, whose hash is `codeHash`. -/
   | missingCode (codeHash : Hash32)
-  deriving DecidableEq
-
-/-- An inclusion error constructor, named in full, applied to its arguments. -/
-def inclusionErrorFormat (name : String) (args : List Std.Format) (prec : Nat) : Std.Format :=
-  constructorFormat ("EthLib.Execution.Transactions.InclusionError." ++ name) args prec
-
-/-- The form of an inclusion error in Lean syntax, with its arguments.
-
-Each value has its name, and each hash and address is in hex. -/
-def InclusionError.reprPrec : InclusionError → Nat → Std.Format
-  | .transaction error, p => inclusionErrorFormat "transaction" [reprArg error] p
-  | .gasAllowanceExceeded gas available, p =>
-    inclusionErrorFormat "gasAllowanceExceeded"
-      [namedArg "gas" gas, namedArg "available" available] p
-  | .blobGasLimitExceeded blobGas available, p =>
-    inclusionErrorFormat "blobGasLimitExceeded"
-      [namedArg "blobGas" blobGas, namedArg "available" available] p
-  | .insufficientMaxFeePerGas maxFee baseFee, p =>
-    inclusionErrorFormat "insufficientMaxFeePerGas"
-      [namedArg "maxFee" maxFee, namedArg "baseFee" baseFee] p
-  | .insufficientMaxFeePerBlobGas maxFee blobGasPrice, p =>
-    inclusionErrorFormat "insufficientMaxFeePerBlobGas"
-      [namedArg "maxFee" maxFee, namedArg "blobGasPrice" blobGasPrice] p
-  | .nonceTooLow expected nonce, p =>
-    inclusionErrorFormat "nonceTooLow" [namedArg "expected" expected, namedArg "nonce" nonce] p
-  | .nonceTooHigh expected nonce, p =>
-    inclusionErrorFormat "nonceTooHigh" [namedArg "expected" expected, namedArg "nonce" nonce] p
-  | .insufficientBalance balance cost, p =>
-    inclusionErrorFormat "insufficientBalance"
-      [namedArg "balance" balance, namedArg "cost" cost] p
-  | .senderNotEoa sender, p => inclusionErrorFormat "senderNotEoa" [namedArg "sender" sender] p
-  | .missingCode codeHash, p =>
-    inclusionErrorFormat "missingCode" [namedArg "codeHash" codeHash] p
-
-instance : Repr InclusionError := ⟨InclusionError.reprPrec⟩
+  deriving DecidableEq, ErrorRepr
 
 /-- The stable code of an error, one per constructor, for the C exports.
 
@@ -232,14 +193,14 @@ def checkSender (fork : Fork) (state : TransactionState) (sender : Address) (tx 
     -- A simulation can skip the check of the nonce.
     --
     -- The nonce of the sender must then still be below `2^64 - 1`, as EIP-2681 asks.
-    failIf (2 ^ 64 - 1 ≤ account.nonce) (.transaction (.nonceOverflow account.nonce))
+    failIf (MAX_NONCE ≤ account.nonce) (.transaction (.nonceOverflow account.nonce.toNat))
   else
     -- `T_n = sigma[S(T)]_n`, with one error for each side of the inequality.
     --
     -- The nonce is too low when `T_n < sigma[S(T)]_n`.
-    failIf (tx.nonce.toNat < account.nonce) (.nonceTooLow account.nonce tx.nonce.toNat)
+    failIf (tx.nonce.toNat < account.nonce.toNat) (.nonceTooLow account.nonce.toNat tx.nonce.toNat)
     -- The nonce is too high when `sigma[S(T)]_n < T_n`.
-    failIf (account.nonce < tx.nonce.toNat) (.nonceTooHigh account.nonce tx.nonce.toNat)
+    failIf (account.nonce.toNat < tx.nonce.toNat) (.nonceTooHigh account.nonce.toNat tx.nonce.toNat)
   -- `v_0 <= sigma[S(T)]_b`, with `v_0 = T_g T_p + T_v`, or `T_g T_m + T_v` for type 2.
   --
   -- EIP-4844 adds the blob fee.
@@ -251,7 +212,7 @@ def checkSender (fork : Fork) (state : TransactionState) (sender : Address) (tx 
     -- The code of the sender.
     --
     -- A state without that code gives an error of its own.
-    let code ← (state.getCode account.codeHash).mapError fun _ => .missingCode account.codeHash
+    let code ← (state.getAccountCode sender).mapError fun _ => .missingCode account.codeHash
     -- `sigma[S(T)]_c = KEC(())`, by EIP-3607, which EIP-7702 relaxes from Pectra.
     --
     -- From Pectra, a code that is a delegation indicator passes too.
@@ -292,7 +253,7 @@ def checkInclusion {fork : Fork} (chainId : UInt64) (env : BlockEnvironment fork
   --
   -- A legacy transaction with a given sender has no signature, so it names no chain.
   let checkChain : Except InclusionError Unit :=
-    if knownSender.isSome && tx.type == 0 then pure ()
+    if knownSender.isSome && tx.type == .legacy then pure ()
     else (checkChainId fork chainId tx).mapError .transaction
   let (sender, intrinsic) ←
     if fork ≥ .glamsterdam then do
@@ -322,8 +283,10 @@ def checkInclusion {fork : Fork} (chainId : UInt64) (env : BlockEnvironment fork
       (checkContents fork tx).mapError .transaction
       pure (sender, intrinsic)
   let blobGas := calculateTotalBlobGas tx
-  -- The base fee per blob gas, from the excess blob gas of the block.
-  let blobGasPrice := blobGasPriceOf env
+  -- The price per blob gas that the transaction pays: that of the block.
+  --
+  -- A simulation can lower it to 0 for a cap of 0, and the block keeps its price.
+  let blobGasPrice := paidBlobGasPrice env tx lifted
   -- From Dencun, a transaction with blobs fails when its maximum fee per blob gas is below it.
   failIf (0 < blobGas ∧ tx.maxFeePerBlobGas < blobGasPrice)
     (.insufficientMaxFeePerBlobGas tx.maxFeePerBlobGas blobGasPrice)

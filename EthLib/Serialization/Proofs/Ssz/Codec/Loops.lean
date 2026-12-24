@@ -101,6 +101,17 @@ theorem bodyWidth_cons_variable (part : Bytes) (rest : List (Bool × Bytes)) :
   rw [bodyWidth, bodyWidthFrom, bodyWidthFrom_eq]
   omega
 
+/-- Joining two runs of parts adds their body widths. -/
+theorem bodyWidth_append (front back : List (Bool × Bytes)) :
+    bodyWidth (front ++ back) = bodyWidth front + bodyWidth back := by
+  -- Each part of the front adds its own body width, whatever follows it.
+  induction front with
+  | nil => simp [bodyWidth_nil]
+  | cons slot front ih =>
+    obtain ⟨isInline, part⟩ := slot
+    cases isInline <;>
+      simp [bodyWidth_cons_inline, bodyWidth_cons_variable, ih, Nat.add_assoc]
+
 /-! ## Layout -/
 
 /-- The fixed-part loop from some bytes is the loop from none, after them. -/
@@ -246,6 +257,16 @@ theorem serializeFields_cons (field : Desc) (fields : List Desc) (value : Value)
     show serializeFieldsFrom fields values [head] = _
     rw [serializeFieldsFrom_eq, ← serializeFields_eq]
     cases serializeFields fields values <;> rfl
+
+/-- With one value per declaration, the field loop serializes each pair in order. -/
+theorem serializeFields_eq_mapM : ∀ {fields : List Desc} {values : List Value},
+    fields.length = values.length →
+    serializeFields fields values =
+      (fields.zip values).mapM fun field => serialize field.1 field.2
+  | [], [], _ => serializeFields_nil
+  | _ :: fields, _ :: values, paired => by
+    have rest : fields.length = values.length := by simpa using paired
+    rw [serializeFields_cons, serializeFields_eq_mapM rest, List.zip_cons_cons, List.mapM_cons]
 
 /-! ## Hex and byte runs -/
 

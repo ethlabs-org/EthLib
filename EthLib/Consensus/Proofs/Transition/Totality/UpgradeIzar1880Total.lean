@@ -629,7 +629,7 @@ private theorem update_ok (p : Izar1880PresetFacts preset config) {s : BeaconSta
       preset.EFFECTIVE_BALANCE_INCREMENT / preset.HYSTERESIS_QUOTIENT *
         preset.HYSTERESIS_UPWARD_MULTIPLIER)
       (by have := (mulChecked_ok_iff.mp up).2; have := p.up; omega)
-    have result : ∃ r, updatedEffectiveBalance preset (withdrawalMaxEffectiveBalance preset .pq v)
+    have result : ∃ r, updatedEffectiveBalance preset (maxEffectiveBalanceAtFork preset .pq v)
         b v.effectiveBalance = .ok r := by
       simp only [updatedEffectiveBalance, leavesBand, liftAccessor, liftArith, down, up, addDown,
         addUp, Except.mapError, bind, Except.bind, pure, Except.pure]

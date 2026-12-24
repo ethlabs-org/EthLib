@@ -86,7 +86,7 @@ theorem Run.scoresAtMost {checks : SignatureChecks} {x y : ForkedBeaconState pre
         exact held altair
       refine ⟨pqM, Nat.le_trans mono up, ?_⟩
       intro altair score member
-      obtain ⟨first, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+      obtain ⟨first, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
       · -- An epoch raises each score by at most the bias, and the epoch count by one.
         have raised := processEpoch_scoreBound altair (cached altair) epochedOk score member
         have count : epochAt middle + 1 ≤ epochAt ⟨middle.fork, run.result⟩ ∨
@@ -136,7 +136,7 @@ theorem processPendingDeposits_processed_add_carry_le {fork : Fork} {checks : Si
     {applyOne : BeaconState preset fork → PendingDeposit →
       Except TransitionError (BeaconState preset fork)}
     (computed : processPendingDeposits config checks state electra applyOne = .ok after) :
-    ∃ (churn processed : Gwei), depositChurnLimit config state = .ok churn ∧
+    ∃ (churn processed : Gwei), depositChurnLimitAtFork config state = .ok churn ∧
       processed.toNat + (after.depositBalanceToConsume electra).toNat ≤
         (state.depositBalanceToConsume electra).toNat + churn.toNat := by
   obtain ⟨_, churn, available, _, pass, _, carried, _, churnOk, availableOk, _, passOk, rfl, _,
@@ -243,7 +243,7 @@ theorem slot_events_pq {checks : SignatureChecks} {z y : ForkedBeaconState prese
   have crossed := StakeFall.upgradeBalanceReplay_of_pq (config := config) (checks := checks)
     (s := ⟨z.fork, advanced⟩) pq
   subst yEq
-  rcases epochIfLast_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, _⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, _⟩
   · obtain ⟨middle, -, recorded, replayOk, -⟩ :=
       epochBalanceReplay_result_before run.cached run.epoched epochOk
     have stepEvents := Step.balanceEvents_epoch_slot ok run.cachedOk run.liftedNextOk last replayOk
@@ -1659,18 +1659,18 @@ theorem key_rise_tight {checks : SignatureChecks} {g x u : ForkedBeaconState pre
     | some vj =>
       have bound := (history.append tail).effectiveBalance_le_maxEffectiveBalance genesis caps
         izarU vj (Array.mem_of_getElem? foundJ)
-      simpa [effectiveAt, StakeFall.capAt, capAt, foundJ, withdrawalMaxEffectiveBalance, izarU]
+      simpa [effectiveAt, StakeFall.capAt, capAt, foundJ, maxEffectiveBalanceAtFork, izarU]
         using UInt64.le_iff_toNat_le.mp bound
   -- The run keeps the stored maximum of a validator already at `x`, so the cap does not rise.
   have capSame : StakeFall.capAt u j = StakeFall.capAt x j := by
     obtain ⟨wj, foundJ, same⟩ := tail.maxEffectiveBalance_eq izarX foundX
-    simp [StakeFall.capAt, capAt, foundJ, foundX, withdrawalMaxEffectiveBalance, izarU, izarX,
+    simp [StakeFall.capAt, capAt, foundJ, foundX, maxEffectiveBalanceAtFork, izarU, izarX,
       same]
   -- The history from genesis bounds the effective balance at `x` by its cap too.
   have capX : effectiveAt x j ≤ StakeFall.capAt x j := by
     have bound := history.effectiveBalance_le_maxEffectiveBalance genesis caps izarX vx
       (Array.mem_of_getElem? foundX)
-    simpa [effectiveAt, StakeFall.capAt, capAt, foundX, withdrawalMaxEffectiveBalance, izarX]
+    simpa [effectiveAt, StakeFall.capAt, capAt, foundX, maxEffectiveBalanceAtFork, izarX]
       using UInt64.le_iff_toNat_le.mp bound
   -- So `x` has no opening sweep excess at `j`.
   have noExcess : StakeFall.openingSweepExcessAt x j = 0 := by
@@ -2040,7 +2040,7 @@ theorem slot_flagSum {checks : SignatureChecks} {z y : ForkedBeaconState preset}
         run.cached.currentEpochParticipation altair = zs.currentEpochParticipation altair := by
     rw [cachedEq]
     exact ⟨rfl, rfl⟩
-  rcases epochIfLast_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
   · -- The epoch moves the current list to the previous one and empties the current list.
     have sizedC : ParticipationMatches run.cached := by
       intro a

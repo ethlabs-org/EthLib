@@ -275,7 +275,7 @@ theorem rise_pendingDeposits_processed {f : Fork} {s t : BeaconState preset f}
       keys.card ≤ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat ∧ (∀ i ∉ keys, credit i = 0) ∧
       (∀ i < s.validators.data.size,
         actualBalanceAt ⟨f, t⟩ i ≤ actualBalanceAt ⟨f, s⟩ i + credit i) ∧
-      ∃ processed : ℕ, (∀ churn : Gwei, depositChurnLimit config s = .ok churn →
+      ∃ processed : ℕ, (∀ churn : Gwei, depositChurnLimitAtFork config s = .ok churn →
         processed + (t.depositBalanceToConsume electra).toNat ≤
           (s.depositBalanceToConsume electra).toNat + churn.toNat) ∧
       (∀ (U : Finset ℕ), (∀ i ∈ U, ∃ v, s.validators.data[i]? = some v ∧
@@ -718,7 +718,7 @@ private theorem rise_edge_carry {z z' : ForkedBeaconState preset}
             effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
               actualBalanceAt ⟨z.fork, before⟩ i ∧
             effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
-              (withdrawalMaxEffectiveBalance preset z.fork v).toNat) := by
+              (maxEffectiveBalanceAtFork preset z.fork v).toNat) := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
   have slotAfter : z'.state.slot = run.next := processUpgrades_slot upgraded
@@ -726,7 +726,7 @@ private theorem rise_edge_carry {z z' : ForkedBeaconState preset}
   have cachedOk := run.cachedOk
   have epochedOk := run.epochedOk
   rw [cachedEq] at cachedOk epochedOk
-  obtain ⟨_, epochedOk⟩ | ⟨inside, _⟩ := epochIfLast_cases epochedOk
+  obtain ⟨_, epochedOk⟩ | ⟨inside, _⟩ := processEpochIfLastSlot_cases epochedOk
   swap
   · have same := nextSlot_epoch_of_inside run.next_toNat inside
     rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, slotAfter] at next
@@ -774,9 +774,9 @@ private theorem rise_edge_carry {z z' : ForkedBeaconState preset}
   have endSame : effectiveAt ⟨z.fork, run.result⟩ i =
       effectiveAt ⟨z.fork, after⟩ i := by
     simp only [effectiveAt, validators]
-  have capSame : withdrawalMaxEffectiveBalance preset z.fork w =
-      withdrawalMaxEffectiveBalance preset z.fork v := by
-    unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
+  have capSame : maxEffectiveBalanceAtFork preset z.fork w =
+      maxEffectiveBalanceAtFork preset z.fork v := by
+    unfold maxEffectiveBalanceAtFork getMaxEffectiveBalance hasCompoundingWithdrawalCredential
     rw [sameKeys]
     split
     · rename_i izar
@@ -867,7 +867,7 @@ theorem effectiveRise_le_pq_credits
     let effective (i : ℕ) := balanceAt state i
     let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
     let cap (i : ℕ) :=
-      ((validator i).map fun v => (withdrawalMaxEffectiveBalance preset P.fork v).toNat).getD 0
+      ((validator i).map fun v => (maxEffectiveBalanceAtFork preset P.fork v).toNat).getD 0
     -- The fork's largest cap: from Izar, `MAX_EFFECTIVE_BALANCE_IZAR`.
     let capMax := (capMaxAt preset P.fork).toNat
     let current (i : ℕ) := isActiveAt state epoch i
@@ -897,7 +897,7 @@ theorem effectiveRise_le_pq_credits
           (validator i).any (·.pubkey == key)).length
       else 0
     let sync (i : ℕ) := seats i * seatReward
-    let depositChurn := ((depositChurnLimit config state).toOption.getD 0).toNat
+    let depositChurn := ((depositChurnLimitAtFork config state).toOption.getD 0).toNat
     -- From PQ a flag pays `b * w * P / (N * 64)`, with `N` the previous attesting set's balance.
     --
     -- That set holds every participant, so `P / N` is at most one.
@@ -1455,8 +1455,8 @@ theorem effectiveRise_le_pq_credits
     obtain ⟨churn, -, -, -, -, -, -, churned, -⟩ := pendingDeposits_pass depositedOk
     -- The churn reads only the total, which `P` reads too.
     have churnValue : churn.toNat = depositChurn := by
-      have same : depositChurnLimit config q = depositChurnLimit config reset := by
-        unfold depositChurnLimit getActivationChurnLimit getExitChurnLimit
+      have same : depositChurnLimitAtFork config q = depositChurnLimitAtFork config reset := by
+        unfold depositChurnLimitAtFork getActivationChurnLimit getExitChurnLimit
           getActivationExitChurnLimit getBalanceChurnLimit
         rw [totalPR, ← totalZR, ← totalResetZ]
       simp only [depositChurn, state, same, churned, Except.toOption, Option.getD_some]
@@ -1700,14 +1700,14 @@ theorem effectiveRise_le_pq_credits
   --
   -- From Izar the run keeps every stored maximum within that of Izar.
   have capLe : ∀ v ∈ zs.validators.data,
-      (withdrawalMaxEffectiveBalance preset F v).toNat ≤ capMax := by
+      (maxEffectiveBalanceAtFork preset F v).toNat ≤ capMax := by
     intro v member
     refine UInt64.le_iff_toNat_le.mp (UInt64.le_trans
-      (withdrawalMaxEffectiveBalance_le_capBoundAt fun izar => ?_)
+      (maxEffectiveBalanceAtFork_le_capBoundAt fun izar => ?_)
       (capBoundAt_le_capMaxAt caps F v))
     exact (Internal.CapStep.run histZ caps fun _ _ => order).1.stored
       (fun _ v member => UInt64.le_trans (genesis.effectiveBalance_capped v member)
-        (withdrawalMaxEffectiveBalance_le_capBoundAt fun late =>
+        (maxEffectiveBalanceAtFork_le_capBoundAt fun late =>
           absurd (genesis.phase0 ▸ late) (by decide)))
       (fun late => absurd (genesis.phase0 ▸ late) (by decide)) izar v member
   -- The crossing of each validator.
@@ -1753,7 +1753,7 @@ theorem effectiveRise_le_pq_credits
         (effective i + preset.upwardBand < actualBalanceAt ⟨F, beforeState⟩ i ∧
           effectiveAt y i - tailS.mergeGain i ≤ actualBalanceAt ⟨F, beforeState⟩ i ∧
           effectiveAt y i - tailS.mergeGain i ≤
-            (withdrawalMaxEffectiveBalance preset F vZ).toNat) := by
+            (maxEffectiveBalanceAtFork preset F vZ).toNat) := by
       rw [yEff]
       have mono : effectiveAt z' i - tailS.mergeGain i ≤
           effectiveAt z' i - (Step.slot edge).mergeGain i :=
@@ -1774,7 +1774,7 @@ theorem effectiveRise_le_pq_credits
     rw [idx, syncZeq i inside] at upI
     have blocksI : blocksZ * sync i ≤ slots * sync i := Nat.mul_le_mul_right _ blocksLe
     -- The hysteresis at `R` bounds the balance of a validator below its maximum.
-    have debitedI : effective i < (withdrawalMaxEffectiveBalance preset F vR).toNat →
+    have debitedI : effective i < (maxEffectiveBalanceAtFork preset F vR).toNat →
         actualBalanceAt ⟨F, r⟩ i ≤ effective i + preset.upwardBand := by
       intro below
       obtain ⟨balance, readBal⟩ : ∃ b, r.balances.data[i]? = some b :=
@@ -1788,10 +1788,10 @@ theorem effectiveRise_le_pq_credits
       have := capLe vZ (Array.mem_of_getElem? readZ)
       rcases upd with low | ⟨-, -, high⟩ <;> omega
     -- From Izar the runs to `z` and to `P` keep the maximum of a validator present at `R`.
-    have capZ : (withdrawalMaxEffectiveBalance preset F vZ).toNat = capAt ⟨F, r⟩ i := by
+    have capZ : (maxEffectiveBalanceAtFork preset F vZ).toNat = capAt ⟨F, r⟩ i := by
       rw [← toZ.capAt_eq_of_izar izar inside]
       simp [capAt, readZ]
-    have capR : (withdrawalMaxEffectiveBalance preset F vR).toNat = capAt ⟨F, r⟩ i := by
+    have capR : (maxEffectiveBalanceAtFork preset F vR).toNat = capAt ⟨F, r⟩ i := by
       simp [capAt, readR]
     have capP : cap i = capAt ⟨F, r⟩ i := tailP.capAt_eq_of_izar izar inside
     rw [capZ] at upd

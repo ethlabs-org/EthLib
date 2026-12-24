@@ -139,28 +139,33 @@ The review witness `PqRing.LateWriteWitness` covers only the two-step upgrade (`
 The direct upgrade at `IZAR_FORK_EPOCH` has no such example in EthLib.
 The consensus-specs fork test [test_fork_drops_unfinalized_registrations at 0a523c914](https://github.com/ethlabs-org/consensus-specs/blob/0a523c914337c6d275fbac8fed61fecace6a1ff3/tests/core/pyspec/eth_consensus_specs/test/izar/fork/test_izar_fork_finalized_registrations.py#L55-L75) covers that case: the upgrade keeps the validator registration at the finalized slot and drops the one written a slot later.
 
-## Only Izar gossip checks the configured attester slashing pause
+## Izar ends the pause of attester slashings
 
 [EIP-8560, Activation and End](https://github.com/ethereum/EIPs/blob/ac34b0a5761332f33805f910d6aab52ccc495954/EIPS/eip-8560.md#activation-and-end) sets `ATTESTER_SLASHINGS_DISABLED_EPOCH` to 501248 on mainnet, 373880 on Sepolia and 148672 on Hoodi.
-This branch provides only mainnet and minimal consensus configurations. [#6072](https://github.com/ethereum/consensus-specs/pull/6072) sets minimal to `FAR_FUTURE_EPOCH`.
-If you derive a testnet configuration from mainnet, override the pause epoch for that network.
-Izar standalone gossip ignores an attester slashing from that epoch until, but excluding, `IZAR_FORK_EPOCH`.
-Both comparisons use the clock plus the allowed gossip disparity. If the pause starts at or after Izar, it is empty.
-Izar block gossip and fork choice allow attester slashings as before.
+The configurations of the three networks hold these epochs. [#6072](https://github.com/ethereum/consensus-specs/pull/6072) sets minimal to `FAR_FUTURE_EPOCH`.
+The pause starts at that epoch and ends at `IZAR_FORK_EPOCH`, when attester slashings are accepted again.
 
-**Known difference before Izar.** EthLib omits the pause in Fulu, Gloas and Heze.
-Before Izar we follow upstream EthLib, which closed [#7151](https://github.com/ethereum/EthLib/pull/7151) without adding the pause.
+Two definitions state the rule, one for messages of the topic and one for blocks:
 
-The specification restricts four interfaces during the pause:
+| | Before Fulu | Fulu, Gloas and Heze | From Izar |
+| --- | --- | --- | --- |
+| Topic `attester_slashing` (`attesterSlashingsOpen`) | open | open before the pause starts, then closed | open before the pause starts, and again from `IZAR_FORK_EPOCH` |
+| Attester slashings in a block (`attesterSlashingsAllowed`) | allowed | allowed in a block of an epoch before the pause | allowed |
 
-- Gossip rejects blocks with attester slashings after the seen-proposer check and ignores standalone attester slashings.
-- Fork choice requires an empty attester slashing list in `on_block`.
-- Proposers must omit attester slashings.
-- The Beacon API follows those restrictions.
+- A closed topic ignores each standalone attester slashing, before any other check.
+- Block gossip rejects a block with attester slashings in the pause, right after the check for the first block of its proposer at its slot.
+- Fork choice rejects such a block in `on_block`, with `attesterSlashingsDisabled`.
+- EIP-8560 also forbids a node to produce such a block. No EthLib definition enforces that, so whoever chooses the operations of a block must leave attester slashings out in the pause.
 
-The Gloas state transition still processes attester slashings in `process_operations`.
-EthLib also processes them and its fork choice does not reject a block on that ground.
-`Run` checks signed block transitions without calling fork choice. Its prefixes can therefore include blocks that the specification's `on_block` rejects during the pause.
+The topic compares each epoch with the clock plus the allowed gossip disparity. So the pause of the topic starts, and at Izar ends, that much early.
+A block compares the epoch of its own slot, with no clock.
+
+**The pause of a Heze topic has no end.** A topic belongs to one fork, by its fork digest, and `attesterSlashingsOpen` reads `IZAR_FORK_EPOCH` only from Izar.
+So once the pause starts, the topics of Fulu, Gloas and Heze stay closed, also when Izar starts. The Izar topic takes the slashings from then on.
+If the pause would start at or after Izar, the Izar topic never closes.
+
+The state transition still processes attester slashings in `process_operations` at every fork.
+`Run` checks signed block transitions without calling fork choice. Its prefixes can therefore include blocks that `on_block` rejects during the pause.
 This applies to the shared histories of `accountable_share_direct_joint`, `accountable_share_direct_jointCap` and `plausible_liveness_pq`, and the anchor history in `AttestingSetsWellFormed.of_run_of_lt`.
 The other premises still apply. The liveness theorem's honest continuation starts at the Izar state.
 

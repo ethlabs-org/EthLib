@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.Totality.FlagsActive
 import EthLib.Consensus.Proofs.Transition.Totality.Supply
+import Mathlib.Data.Nat.ModEq
 
 /-!
 # Proofs: the validators that leave the active set, and the weight of the flags
@@ -170,15 +171,21 @@ theorem departedSince_of_activeKept {post : Fork} {bound : Epoch}
   rw [List.mem_range'_1] at member
   omega
 
-/-- A step into the next epoch adds those who leave at the epoch it ends.
-
-The step must keep activity up to the epoch it ends, and the window must start by then. -/
-theorem departedSince_of_next {post : Fork} {bound : Epoch}
+/-- A step into the next epoch adds those who leave at the epoch it ends. -/
+theorem departedSince_of_next
+    -- A bound, and the states before and after the step, perhaps at another fork.
+    {post : Fork} {bound : Epoch}
     {state : BeaconState preset fork} {after : BeaconState preset post}
+    -- The two states agree on which positions are active, in each epoch up to the bound.
     (kept : ActiveKept bound state after)
+    -- The current epoch of `after` is the one after that of `state`.
     (next : (getCurrentEpoch after).toNat = (getCurrentEpoch state).toNat + 1)
-    (le : (getCurrentEpoch state).toNat ≤ bound.toNat) {first : Nat}
+    -- The current epoch of `state` is at most the bound.
+    (le : (getCurrentEpoch state).toNat ≤ bound.toNat)
+    {first : Nat}
+    -- The window of the count starts at `first`, at or before the current epoch of `state`.
     (started : first ≤ (getCurrentEpoch state).toNat) :
+    -- The departures since `first` grow by those who leave at the current epoch of `state`.
     departedSince after first =
       departedSince state first + departingAt state (getCurrentEpoch state).toNat := by
   unfold departedSince
@@ -255,7 +262,9 @@ That cap is at least the one before Izar, so the weight does not fall at a fork.
 
 Each increment counts at the largest base reward of one.
 
-The three flags weigh 54 before PQ and 56 from PQ. -/
+The three flags weigh 54 before PQ and 56 from PQ.
+
+The Altair beacon chain specification sets these weights, §Constants, Incentivization weights. -/
 def Preset.departureWeight (preset : Preset) (fork : Fork) : Nat :=
   (max preset.largestEffectiveBalance (preset.largestCapAt fork) +
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) /
@@ -387,19 +396,6 @@ private theorem div_mul_blockPerIncrement_le {config : Config} {state : BeaconSt
           (plain.trans ((le_max_right _ _).trans budgeted))
   · simp [altair]
 
-/-- A sum over a divisor is at most the sum of the quotients plus one. -/
-private theorem add_div_le (a b c : Nat) : (a + b) / c ≤ a / c + b / c + 1 := by
-  rcases Nat.eq_zero_or_pos c with zero | positive
-  · simp [zero]
-  · have ha := Nat.div_add_mod a c
-    have hb := Nat.div_add_mod b c
-    have ra := Nat.mod_lt a positive
-    have rb := Nat.mod_lt b positive
-    refine Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul positive).mpr ?_)
-    show a + b < (a / c + b / c + 2) * c
-    rw [Nat.add_mul, Nat.add_mul, Nat.mul_comm (a / c), Nat.mul_comm (b / c)]
-    omega
-
 /-- The arithmetic of the weight bound: each departure counts its rounded-up increments. -/
 private theorem weight_arith {W Ap Ac inc D L b P F w : Nat}
     (weight : W ≤ (Ap / inc + Ac / inc) * b * w) (previous : Ap ≤ Ac + D * L)
@@ -416,7 +412,8 @@ private theorem weight_arith {W Ap Ac inc D L b P F w : Nat}
       rw [Nat.mul_left_comm] at this
       omega
   have previousLe : Ap / inc ≤ Ac / inc + D * ((L + inc - 1) / inc) + 1 :=
-    (Nat.div_le_div_right previous).trans ((add_div_le _ _ _).trans (by omega))
+    (Nat.div_le_div_right previous).trans
+      ((Nat.add_div_le_div_add_div_add_one _ _ _).trans (by omega))
   generalize Ac / inc = x at *
   generalize (L + inc - 1) / inc = c at *
   generalize Ap / inc = y at *
@@ -441,7 +438,9 @@ The factor 2 counts the previous and the current epoch.
 
 The largest base reward of one increment is added as a margin.
 
-The three flags weigh 54 before PQ and 56 from PQ. -/
+The three flags weigh 54 before PQ and 56 from PQ.
+
+The Altair beacon chain specification sets these weights, §Constants, Incentivization weights. -/
 def attestationWeightBound (preset : Preset) (fork : Fork) (budget : Nat) : Nat :=
   (2 * (preset.BASE_REWARD_FACTOR.toNat * (Nat.sqrt budget + 2)) + preset.largestPerIncrement) *
     flagWeightTotal fork

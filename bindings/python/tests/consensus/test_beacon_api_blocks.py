@@ -43,7 +43,7 @@ def _query(fork: str, query: str) -> dict[str, Any]:
     return consensus.api_block_query("minimal", FORKS[fork], _signed(fork), query)
 
 
-# The pinned release has no Heze block that EthLib reads, since its Heze bid holds EIP-7805.
+# The pinned Beacon API schema names no Heze version, so Heze has no block here.
 ALL = ["phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas"]
 
 

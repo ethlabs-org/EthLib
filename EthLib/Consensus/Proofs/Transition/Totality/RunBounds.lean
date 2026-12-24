@@ -102,6 +102,8 @@ structure RunBounded (config : Config) (start : RunStart) (budget elapsed : Nat)
     --
     -- It is 4/3 on mainnet.
     --
+    -- Quotient 4, multiplier 1 on mainnet: Phase 0 beacon chain specification, §Presets, Misc.
+    --
     -- The bound says nothing when the downward multiplier is at least the quotient.
     --
     -- An epoch sets the effective balances within that ratio of the balances.
@@ -267,7 +269,7 @@ private theorem listsKept_initiateValidatorExit {config : Config} {index : Valid
   · exact .refl _
   refine ListsKept.trans ?_
     (listsKept_setValidatorAt (by rwa [← setValidator_eq_setValidatorAt]))
-  unfold exitQueue at queue
+  unfold exitEpochAndUpdateChurnAtFork at queue
   split at queue
   · obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps queue
     exact .of_eq
@@ -284,7 +286,7 @@ private theorem listsKept_addValidatorToRegistry {pubkey withdrawalCredentials a
   split at computed
   · simp only [addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff, pure, Except.pure,
       Except.ok.injEq] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
     exact .of_eq
   split at computed
   · cases computed
@@ -932,31 +934,35 @@ theorem processBlock_lists {config : Config} {checks : SignatureChecks}
 
 In those bounds the supply of the start is raised by `extra`.
 
-That is what a PQ epoch may add beyond the issuance.
-
-The conditions of the bound on the supply must hold on the state before it. -/
+That is what a PQ epoch may add beyond the issuance. -/
 theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     {start : RunStart} {budget elapsed extra : Nat}
+    -- The state before the epoch must keep the bounds of the run after `elapsed` epochs.
     (holds : RunBounded config start budget elapsed state)
-    -- The state before it must keep the invariant of the state transition.
-    --
+    -- The state before the epoch must keep the invariant of the state transition.
+    (invariant : Invariant state)
     -- The largest effective balances of the preset must be whole numbers of increments.
-    (invariant : Invariant state) (aligned : MaxEffectiveBalancesAligned preset)
+    (aligned : MaxEffectiveBalancesAligned preset)
     -- From Izar, Izar's largest effective balance must be a whole number of increments too.
     --
     -- The increment must be below `2^48`.
     (params : IzarAlignment preset fork)
+    -- The registry must be within its limit.
     (within : state.RegistryWithinLimit)
+    -- The effective balance increment must be positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    -- The increment times the base reward factor must be below `2^64`.
     (perIncrement :
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    -- The sum of the effective balances must be below `2^64`.
     (summed : effectiveBalanceSum state < 2 ^ 64)
     -- The budget must cover one increment and the sum of the effective balances.
     (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget)
-    (sized : ParticipationMatches state) (resolved : PendingResolved state)
-    -- The signers of the previous epoch must hold at most the total active balance.
-    --
-    -- No theorem derives that condition, which a run takes as an assumption.
+    -- From Altair, the lists of participation flags must have one entry for each validator.
+    (sized : ParticipationMatches state)
+    -- Before Altair, the committee and the signers of each recent pending attestation must succeed.
+    (resolved : PendingResolved state)
+    -- As no theorem derives it, runs assume previous signers hold at most the total active balance.
     --
     -- Only the supply step before PQ reads it.
     (signers : fork < .pq → SignersWithinActive state)
@@ -997,7 +1003,9 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     -- From Izar each stored maximum is within Izar's largest effective balance.
     (storedBound : .izar ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The epoch step succeeds with a state `after`.
     (computed : processEpoch config checks state = .ok after) :
+    -- The state `after` keeps the bounds of the run after one more epoch.
     RunBounded config { start with supply := start.supply + extra } budget (elapsed + 1) after := by
   have loadLe := processEpoch_registryLoad_le computed
   have effectiveLe := processEpoch_effectiveBalanceSum_le invariant aligned params computed
@@ -1048,7 +1056,7 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
         omega
       have carriedLe := holds.exitChurn electra
       obtain ⟨bounded, churned⟩ := processEpoch_exits_of_electra electra computed within summed
-        increment minimum maximum (ceiling := start.ceilingAt preset budget elapsed + 1)
+        minimum maximum (ceiling := start.ceilingAt preset budget elapsed + 1)
         (by omega)
         ⟨holds.queue electra, fun validator member set => (holds.exits validator member set).trans
           (Nat.le_succ _)⟩ (by omega) (by omega) inRange (.of_processEpoch computed)

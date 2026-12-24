@@ -42,18 +42,22 @@ namespace Store
 
 variable {config : Config} {store : Store preset fork} {optimistic : OptimisticStore preset fork}
 
-/-- The store's adversary for a range of slots, step by step.
-
-It is the share of the committee weight, less the known equivocators of the committees. -/
+/-- The store's adversary for a range of slots, step by step. -/
 theorem computeAdversarialWeight_steps {head : Root} {balanceSource : BeaconState preset fork}
     {startSlot endSlot : Slot} {adversary : Gwei}
+    -- The store computes `adversary` for the slots from `startSlot` to `endSlot`.
     (result : store.computeAdversarialWeight config head balanceSource startSlot endSlot =
       .ok adversary) :
+    -- There are a committee weight, a share of it and a weight of equivocators.
     ∃ weight share equivocation,
+      -- The store weighs the committees of the range at `weight`.
       store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot endSlot =
         .ok weight ∧
+      -- The share is `weight / 100`, rounded down, times the threshold, within 64 bits.
       mulChecked (weight / 100) config.CONFIRMATION_BYZANTINE_THRESHOLD = .ok share ∧
+      -- The known equivocators among the members of those committees weigh `equivocation`.
       store.getEquivocationScore config head balanceSource startSlot endSlot = .ok equivocation ∧
+      -- The adversary is the share less the equivocators, or 0 when they weigh more.
       adversary = saturatingSub share equivocation := by
   simp only [computeAdversarialWeight, bind_ok_iff, mapError_ok_iff] at result
   obtain ⟨⟨weight, members⟩, pairOk, share, shareOk, rest⟩ := result
@@ -83,23 +87,22 @@ theorem computeAdversarialWeight_steps {head : Root} {balanceSource : BeaconStat
   · simp [computeCommitteeWeightBetweenSlots, pairOk, bind, Except.bind, pure, Except.pure]
   · simp [getEquivocationScore, found, equivocationOk, bind, Except.bind]
 
-/-- The store's adversary for a range of slots: its share of the weight, less the equivocators.
-
-The share is the weight of the committees divided by 100, rounded down, times the threshold.
-
-The threshold is in percent.
-
-The share is then at most the adversary plus the stake of the equivocators. -/
+/-- The store's adversary for a range of slots: its share of the weight, less the equivocators. -/
 theorem computeAdversarialWeight_share {head : Root} {balanceSource : BeaconState preset fork}
     {startSlot endSlot : Slot} {weight equivocation adversary : Gwei}
+    -- The store weighs the committees of the slots from `startSlot` to `endSlot` at `weight`.
     (weightOk :
       store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot endSlot =
       .ok weight)
+    -- The known equivocators among the members of those committees weigh `equivocation`.
     (equivocationOk :
       store.getEquivocationScore config head balanceSource startSlot endSlot = .ok equivocation)
+    -- The store computes `adversary` for the range.
     (result : store.computeAdversarialWeight config head balanceSource startSlot endSlot =
       .ok adversary) :
+    -- The share is `weight / 100`, rounded down, times the threshold in percent.
     weight.toNat / 100 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤
+      -- It is at most the adversary plus the weight of the equivocators.
       adversary.toNat + equivocation.toNat := by
   obtain ⟨e, share, q, eOk, shareOk, qOk, rfl⟩ := computeAdversarialWeight_steps result
   rw [weightOk, Except.ok.injEq] at eOk
@@ -112,35 +115,46 @@ theorem computeAdversarialWeight_share {head : Root} {balanceSource : BeaconStat
   rw [hundred]
   omega
 
-/-- The adversary of a block in a later epoch than its parent counts from the start of its epoch.
-
-The range of slots ends at the last slot before the current one. -/
+/-- The adversary of a block in a later epoch than its parent counts from the start of its epoch. -/
 theorem getAdversarialWeight_of_lt {head root : Root} {balanceSource : BeaconState preset fork}
     {currentSlot startSlot lastSlot : Slot} {block : BeaconBlock preset fork}
     {epoch parentEpoch : Epoch}
+    -- The current slot of the store is `currentSlot`.
     (slotOk : store.getCurrentSlot config = .ok currentSlot)
+    -- The store holds the block of `root`.
     (blockOk : store.block root = .ok block)
+    -- The block is of epoch `epoch`.
     (epochOk : store.getBlockEpoch root = .ok epoch)
+    -- Its parent is of epoch `parentEpoch`.
     (parentEpochOk : store.getBlockEpoch block.parentRoot = .ok parentEpoch)
+    -- The parent is of an earlier epoch than the block.
     (later : parentEpoch < epoch)
+    -- The epoch of the block starts at slot `startSlot`.
     (startOk : computeStartSlotAtEpoch preset epoch = .ok startSlot)
+    -- The range ends at `lastSlot`, the last slot before the current one.
     (lastOk : subChecked currentSlot 1 = .ok lastSlot) :
+    -- The adversary of the block is that of the slots from `startSlot` to `lastSlot`.
     store.getAdversarialWeight config head balanceSource root =
       store.computeAdversarialWeight config head balanceSource startSlot lastSlot := by
   simp [getAdversarialWeight, slotOk, blockOk, epochOk, parentEpochOk, later, startOk, lastOk,
     bind, Except.bind, Except.mapError]
 
-/-- The adversary of a block in the epoch of its parent counts from the slot of the block.
-
-The range of slots ends at the last slot before the current one. -/
+/-- The adversary of a block in the epoch of its parent counts from the slot of the block. -/
 theorem getAdversarialWeight_of_not_lt {head root : Root} {balanceSource : BeaconState preset fork}
     {currentSlot lastSlot : Slot} {block : BeaconBlock preset fork} {epoch parentEpoch : Epoch}
+    -- The current slot of the store is `currentSlot`.
     (slotOk : store.getCurrentSlot config = .ok currentSlot)
+    -- The store holds the block of `root`.
     (blockOk : store.block root = .ok block)
+    -- The block is of epoch `epoch`.
     (epochOk : store.getBlockEpoch root = .ok epoch)
+    -- Its parent is of epoch `parentEpoch`.
     (parentEpochOk : store.getBlockEpoch block.parentRoot = .ok parentEpoch)
+    -- The parent is of no earlier epoch than the block.
     (notLater : ¬parentEpoch < epoch)
+    -- The range ends at `lastSlot`, the last slot before the current one.
     (lastOk : subChecked currentSlot 1 = .ok lastSlot) :
+    -- The adversary of the block is that of the slots from the slot of the block to `lastSlot`.
     store.getAdversarialWeight config head balanceSource root =
       store.computeAdversarialWeight config head balanceSource block.slot lastSlot := by
   simp [getAdversarialWeight, slotOk, blockOk, epochOk, parentEpochOk, notLater, lastOk,
@@ -151,35 +165,38 @@ theorem computeSafetyThreshold_of_steps {head root : Root}
     {balanceSource : BeaconState preset fork} {currentSlot firstSlot lastSlot : Slot}
     {block parentBlock : BeaconBlock preset fork}
     {proposerScore maximumSupport discount adversary : Gwei}
+    -- The current slot of the store is `currentSlot`.
     (slotOk : store.getCurrentSlot config = .ok currentSlot)
+    -- The store holds the block of `root`.
     (blockOk : store.block root = .ok block)
+    -- It holds the parent of the block too.
     (parentOk : store.block block.parentRoot = .ok parentBlock)
+    -- The boost from the source of balances is `proposerScore`.
     (boostOk : computeProposerScore config balanceSource = .ok proposerScore)
+    -- The range since the parent starts at `firstSlot`, the slot after the parent.
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
+    -- It ends at `lastSlot`, the last slot before the current one.
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
+    -- The committees of that range weigh `maximumSupport`.
     (weightOk :
       store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot lastSlot =
       .ok maximumSupport)
+    -- The discount of the block for its empty slots is `discount`.
     (discountOk :
       store.computeEmptySlotSupportDiscount config head balanceSource root = .ok discount)
+    -- The adversary of the block is `adversary`.
     (adversaryOk : store.getAdversarialWeight config head balanceSource root = .ok adversary) :
-    -- The store's `Φ` is the committee weight since the parent, plus the boost.
-    --
-    -- A discount is then taken off.
-    --
-    -- The discount comes from the votes for the parent.
-    --
-    -- Those votes come from the committees of the empty slots before the block.
+    -- The store computes the safety threshold of the block as follows.
     store.computeSafetyThreshold config head root balanceSource =
       -- A discount above the committee weight since the parent is an error of the store.
       if discount > maximumSupport then .error (.supportDiscountAboveMaximum root) else do
-        -- Otherwise the threshold adds the weight, the boost and twice the adversary.
-        --
-        -- Each addition and the doubling can still fail, by leaving 64 bits.
+        -- Otherwise `Φ` is the weight plus the boost, an addition that can leave 64 bits.
         let withBoost ← (addChecked maximumSupport proposerScore).mapError .arith
+        -- The adversary is doubled, which can also fail by leaving 64 bits.
         let doubled ← (mulChecked 2 adversary).mapError .arith
+        -- The threshold adds `Φ` and twice the adversary, which can fail in the same way.
         let bound ← (addChecked withBoost doubled).mapError .arith
-        -- It takes off the discount, then halves that sum, rounding down.
+        -- It takes the discount off `Φ` in that sum, then halves it, rounding down.
         return (bound - discount) / 2 := by
   simp only [computeSafetyThreshold, slotOk, blockOk, parentOk, boostOk, firstOk, lastOk,
     weightOk, discountOk, adversaryOk, Except.mapError, bind, Except.bind]
@@ -191,19 +208,30 @@ theorem discount_le_of_computeSafetyThreshold {head root : Root}
     {balanceSource : BeaconState preset fork} {currentSlot firstSlot lastSlot : Slot}
     {block parentBlock : BeaconBlock preset fork}
     {proposerScore maximumSupport discount adversary threshold : Gwei}
+    -- The current slot of the store is `currentSlot`.
     (slotOk : store.getCurrentSlot config = .ok currentSlot)
+    -- The store holds the block of `root`.
     (blockOk : store.block root = .ok block)
+    -- It holds the parent of the block too.
     (parentOk : store.block block.parentRoot = .ok parentBlock)
+    -- The boost from the source of balances is `proposerScore`.
     (boostOk : computeProposerScore config balanceSource = .ok proposerScore)
+    -- The range since the parent starts at `firstSlot`, the slot after the parent.
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
+    -- It ends at `lastSlot`, the last slot before the current one.
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
+    -- The committees of that range weigh `maximumSupport`.
     (weightOk :
       store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot lastSlot =
       .ok maximumSupport)
+    -- The discount of the block for its empty slots is `discount`.
     (discountOk :
       store.computeEmptySlotSupportDiscount config head balanceSource root = .ok discount)
+    -- The adversary of the block is `adversary`.
     (adversaryOk : store.getAdversarialWeight config head balanceSource root = .ok adversary)
+    -- The store computes the safety threshold `threshold` of the block.
     (result : store.computeSafetyThreshold config head root balanceSource = .ok threshold) :
+    -- The discount is at most the weight of the committees since the parent.
     discount ≤ maximumSupport := by
   rw [computeSafetyThreshold_of_steps slotOk blockOk parentOk boostOk firstOk lastOk weightOk
     discountOk adversaryOk] at result
@@ -212,28 +240,36 @@ theorem discount_le_of_computeSafetyThreshold {head root : Root}
   · rename_i notAbove
     exact UInt64.not_lt.mp notAbove
 
-/-- The store's safety threshold, doubled, covers its terms, up to the discount and one Gwei.
-
-The terms are the committee weight since the parent, the boost and twice the adversary.
-
-The halving of the threshold rounds down, which loses at most one Gwei. -/
+/-- The store's safety threshold, doubled, covers its terms, up to the discount and one Gwei. -/
 theorem computeSafetyThreshold_bound {head root : Root} {balanceSource : BeaconState preset fork}
     {currentSlot firstSlot lastSlot : Slot} {block parentBlock : BeaconBlock preset fork}
     {proposerScore maximumSupport discount adversary threshold : Gwei}
+    -- The current slot of the store is `currentSlot`.
     (slotOk : store.getCurrentSlot config = .ok currentSlot)
+    -- The store holds the block of `root`.
     (blockOk : store.block root = .ok block)
+    -- It holds the parent of the block too.
     (parentOk : store.block block.parentRoot = .ok parentBlock)
+    -- The boost from the source of balances is `proposerScore`.
     (boostOk : computeProposerScore config balanceSource = .ok proposerScore)
+    -- The range since the parent starts at `firstSlot`, the slot after the parent.
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
+    -- It ends at `lastSlot`, the last slot before the current one.
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
+    -- The committees of that range weigh `maximumSupport`.
     (weightOk :
       store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot lastSlot =
       .ok maximumSupport)
+    -- The discount of the block for its empty slots is `discount`.
     (discountOk :
       store.computeEmptySlotSupportDiscount config head balanceSource root = .ok discount)
+    -- The adversary of the block is `adversary`.
     (adversaryOk : store.getAdversarialWeight config head balanceSource root = .ok adversary)
+    -- The store computes the safety threshold `threshold` of the block.
     (result : store.computeSafetyThreshold config head root balanceSource = .ok threshold) :
+    -- The weight since the parent, the boost and twice the adversary are at most the bound below.
     maximumSupport.toNat + proposerScore.toNat + 2 * adversary.toNat ≤
+      -- The bound adds twice the threshold, the discount, and one Gwei lost to rounding down.
       2 * threshold.toNat + discount.toNat + 1 := by
   rw [computeSafetyThreshold_of_steps slotOk blockOk parentOk boostOk firstOk lastOk weightOk
     discountOk adversaryOk] at result
@@ -253,25 +289,32 @@ theorem computeSafetyThreshold_bound {head root : Root} {balanceSource : BeaconS
   rw [UInt64.toNat_div, UInt64.toNat_sub_of_le _ _ le, two]
   omega
 
-/-- The terms of a safety threshold that the store computes, each from its own step.
-
-They are the current slot, the block and its parent, and the boost.
-
-They are also the first and last slots of the range since the parent, and its committee weight.
-
-They are also the discount and the adversary of the block. -/
+/-- The terms of a safety threshold that the store computes, each from its own step. -/
 theorem computeSafetyThreshold_eq_ok {head root : Root} {balanceSource : BeaconState preset fork}
     {threshold : Gwei}
+    -- The store computes the safety threshold `threshold` of the block of `root`.
     (result : store.computeSafetyThreshold config head root balanceSource = .ok threshold) :
+    -- There are the slots, blocks and weights of each step.
     ∃ currentSlot block parentBlock proposerScore firstSlot lastSlot maximumSupport
       discount adversary,
-      store.getCurrentSlot config = .ok currentSlot ∧ store.block root = .ok block ∧
+      -- The current slot of the store is `currentSlot`.
+      store.getCurrentSlot config = .ok currentSlot ∧
+      -- The store holds the block of `root`.
+      store.block root = .ok block ∧
+      -- It holds the parent of the block too.
       store.block block.parentRoot = .ok parentBlock ∧
+      -- The boost from the source of balances is `proposerScore`.
       computeProposerScore config balanceSource = .ok proposerScore ∧
-      addChecked parentBlock.slot 1 = .ok firstSlot ∧ subChecked currentSlot 1 = .ok lastSlot ∧
+      -- The range since the parent starts at `firstSlot`, the slot after the parent.
+      addChecked parentBlock.slot 1 = .ok firstSlot ∧
+      -- It ends at `lastSlot`, the last slot before the current one.
+      subChecked currentSlot 1 = .ok lastSlot ∧
+      -- The committees of that range weigh `maximumSupport`.
       store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot lastSlot =
         .ok maximumSupport ∧
+      -- The discount of the block for its empty slots is `discount`.
       store.computeEmptySlotSupportDiscount config head balanceSource root = .ok discount ∧
+      -- The adversary of the block is `adversary`.
       store.getAdversarialWeight config head balanceSource root = .ok adversary := by
   have steps := result
   simp only [computeSafetyThreshold, bind_ok_iff, mapError_ok_iff] at steps
@@ -279,19 +322,23 @@ theorem computeSafetyThreshold_eq_ok {head root : Root} {balanceSource : BeaconS
     -⟩ := steps
   exact ⟨c, b, pb, ps, f, l, m, d, a, cOk, bOk, pbOk, psOk, fOk, lOk, mOk, dOk, aOk⟩
 
-/-- The range of slots of the adversary of a block, and the adversary over it.
-
-The range ends at the last slot before the current one.
-
-It starts at the slot of the block, or at the start of the epoch of the block. -/
+/-- The range of slots of the adversary of a block, and the adversary over it. -/
 theorem getAdversarialWeight_eq_ok {head root : Root} {balanceSource : BeaconState preset fork}
     {adversary : Gwei}
+    -- The adversary of the block of `root` is `adversary`.
     (result : store.getAdversarialWeight config head balanceSource root = .ok adversary) :
+    -- There are the current slot, the block and the bounds of the range.
     ∃ currentSlot block startSlot lastSlot,
-      store.getCurrentSlot config = .ok currentSlot ∧ store.block root = .ok block ∧
+      -- The current slot of the store is `currentSlot`.
+      store.getCurrentSlot config = .ok currentSlot ∧
+      -- The store holds the block of `root`.
+      store.block root = .ok block ∧
+      -- The range ends at `lastSlot`, the last slot before the current one.
       subChecked currentSlot 1 = .ok lastSlot ∧
+      -- It starts at the slot of the block, or at the start of the epoch of the block.
       (startSlot = block.slot ∨
         computeStartSlotAtEpoch preset (computeEpochAtSlot preset block.slot) = .ok startSlot) ∧
+      -- The store computes `adversary` for the slots from `startSlot` to `lastSlot`.
       store.computeAdversarialWeight config head balanceSource startSlot lastSlot =
         .ok adversary := by
   have steps := result
@@ -307,16 +354,18 @@ theorem getAdversarialWeight_eq_ok {head root : Root} {balanceSource : BeaconSta
     obtain ⟨start, startOk, l, lOk, done⟩ := range
     exact ⟨c, b, start, l, cOk, bOk, lOk, .inl startOk.symm, done⟩
 
-/-- The terms of the store's adversary over a range of slots, each from its own step.
-
-They are the weight of the committees of the range, and the known equivocators. -/
+/-- The terms of the store's adversary over a range of slots, each from its own step. -/
 theorem computeAdversarialWeight_eq_ok {head : Root} {balanceSource : BeaconState preset fork}
     {startSlot endSlot : Slot} {adversary : Gwei}
+    -- The store computes `adversary` for the slots from `startSlot` to `endSlot`.
     (result : store.computeAdversarialWeight config head balanceSource startSlot endSlot =
       .ok adversary) :
+    -- There are a committee weight and a weight of equivocators.
     ∃ weight equivocation,
+      -- The store weighs the committees of the range at `weight`.
       store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot endSlot =
         .ok weight ∧
+      -- The known equivocators among the members of those committees weigh `equivocation`.
       store.getEquivocationScore config head balanceSource startSlot endSlot =
         .ok equivocation := by
   obtain ⟨weight, -, equivocation, weightOk, -, equivocationOk, -⟩ :=
@@ -327,7 +376,7 @@ theorem computeAdversarialWeight_eq_ok {head : Root} {balanceSource : BeaconStat
 theorem exists_threshold_lt_of_isOneConfirmed {head root : Root}
     {balanceSource : BeaconState preset fork} {tally : VoteTally}
     (confirmed : store.isOneConfirmed config optimistic head balanceSource tally root = .ok true) :
-    ∃ support threshold, store.scoreFromTally tally ⟨root, .pending⟩ = .ok support ∧
+    ∃ support threshold, store.scoreFromTally tally { root } = .ok support ∧
       store.computeSafetyThreshold config head root balanceSource = .ok threshold ∧
       threshold < support := by
   simp only [isOneConfirmed, bind_ok_iff, pure, Except.pure, Except.ok.injEq, Bool.and_eq_true,
@@ -338,20 +387,15 @@ theorem exists_threshold_lt_of_isOneConfirmed {head root : Root}
 /-- A confirmed block has support above its safety threshold. -/
 theorem threshold_lt_of_isOneConfirmed {head root : Root} {balanceSource : BeaconState preset fork}
     {tally : VoteTally} {support threshold : Gwei}
-    (supportOk : store.scoreFromTally tally ⟨root, .pending⟩ = .ok support)
-    (thresholdOk : store.computeSafetyThreshold config head root balanceSource = .ok threshold)
+    -- The support `S` of the block, from the tally, is `support`.
+    (supportOk : store.scoreFromTally tally { root } = .ok support)
+    -- The threshold is `threshold`, with `W` the committees since the block, all in rounded Gwei.
+    (thresholdOk :
+      -- `Φ` is the most weight that may vote for a sibling, plus the boost, before the discount.
+      store.computeSafetyThreshold config head root balanceSource = .ok threshold)
+    -- The rule confirms the block.
     (confirmed : store.isOneConfirmed config optimistic head balanceSource tally root = .ok true) :
-    -- The paper writes this check, in its equation (5), as `S > Φ / 2 + β W - I`.
-    --
-    -- Here `S` is the support of the block, and `I` the stake of the known equivocators.
-    --
-    -- `W` is the weight of the committees from the slot of the block to the last slot.
-    --
-    -- `Φ` is the largest weight that could still vote for a sibling, plus the boost.
-    --
-    -- A discount is taken off `Φ`.
-    --
-    -- The store computes each term in Gwei, with its own roundings.
+    -- This is the paper's equation (5), `S > Φ / 2 + β W - I`, with `I` known equivocators' stake.
     threshold.toNat < support.toNat := by
   obtain ⟨support', threshold', supportOk', thresholdOk', above⟩ :=
     exists_threshold_lt_of_isOneConfirmed confirmed
@@ -422,32 +466,32 @@ theorem ForkChoiceVotersCover.of_lt (before : fork < .pq) (state : BeaconState p
 
 /-- Ring spec `b9cc5af44`, `get_fork_choice_indices`, reads only the current core. -/
 theorem forkChoiceIndices_of_core {state : BeaconState preset fork} (pq : .pq ≤ fork)
-    {set : AttestingSet preset} (read : getAttestingSet state pq (getCurrentEpoch state) = .ok set) :
+    {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getCurrentEpoch state) = .ok set) :
     getForkChoiceIndices state pq = .ok set.core.data.toList := by
   simp [getForkChoiceIndices, read, Except.mapError, bind, Except.bind, pure, Except.pure]
 
 /-- The current core covers itself at any store time or justified checkpoint. -/
 theorem ForkChoiceVotersCover.of_onTime {state : BeaconState preset fork} (pq : .pq ≤ fork)
-    {set : AttestingSet preset} (read : getAttestingSet state pq (getCurrentEpoch state) = .ok set) :
+    {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getCurrentEpoch state) = .ok set) :
     ForkChoiceVotersCover state set.core.data.toList.toFinset := by
   intro pq' indices computed v member
   rw [forkChoiceIndices_of_core pq' read, Except.ok.injEq] at computed
   exact computed ▸ List.mem_toFinset.mp member
 
-/-- A range with a whole epoch weighs at least the total stake of the active validators.
-
-A validator weighs its effective balance in the source of balances.
-
-It is active when it is active in the current epoch of that source. -/
+/-- A range with a whole epoch weighs at least the total stake of the active validators. -/
 theorem stake_le_computeCommitteeWeightBetweenSlots_of_covered {head : Root}
     {balanceSource : BeaconState preset fork} {startSlot endSlot : Slot} {weight : Gwei}
-    (before : fork < .pq) (covered : isFullValidatorSetCovered preset startSlot endSlot = .ok true)
+    -- The fork is before PQ.
+    (before : fork < .pq)
+    -- The slots from `startSlot` to `endSlot` hold a whole epoch.
+    (covered : isFullValidatorSetCovered preset startSlot endSlot = .ok true)
+    -- The store weighs such a range by the total active balance, at least its committees' weight.
     (weightOk :
       store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot endSlot =
       .ok weight) :
-    -- The store weighs such a range by the total active balance, not by its committees.
-    --
-    -- That balance is no smaller than the weight of the committees.
+    -- The effective balances of the validators active in the source's epoch total at most `weight`.
     stake (fun v => balanceAt balanceSource v.toNat)
         (getActiveValidatorIndices balanceSource (getCurrentEpoch balanceSource)).toFinset ≤
       weight.toNat := by
@@ -457,29 +501,28 @@ theorem stake_le_computeCommitteeWeightBetweenSlots_of_covered {head : Root}
 
 /-- The store's weight of the committees of a range covers the stake of active members.
 
-A member weighs its effective balance in the source of balances.
-
-It counts when that source holds it and the store counts it:
-
-before PQ when it is active in the epoch of that source.
-
-From PQ the store counts it when it is a voter of fork choice there.
-
-Each member of the set must be in every set of members that the store reads for the range. -/
+From PQ the store counts a member when it is a voter of fork choice in the source of balances. -/
 theorem stake_le_computeCommitteeWeightBetweenSlots_of_reads {head : Root}
     {balanceSource : BeaconState preset fork} {startSlot endSlot : Slot} {weight : Gwei}
     {W : Finset ValidatorIndex}
+    -- The store weighs the committees of the slots from `startSlot` to `endSlot` at `weight`.
     (weightOk :
       store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot endSlot =
       .ok weight)
-    (inside : ∀ v ∈ W, (∀ participants,
-      store.getCommitteesBetweenSlots config head startSlot endSlot = .ok participants →
-        v ∈ participants) ∧ ∃ validator,
-      balanceSource.validators.data[v.toNat]? = some validator ∧
+    -- Each validator of `W` meets the two conditions below.
+    (inside : ∀ v ∈ W,
+      -- It is in every set of members that the store reads for the committees of the range.
+      (∀ participants,
+        store.getCommitteesBetweenSlots config head startSlot endSlot = .ok participants →
+          v ∈ participants) ∧
+      -- The source of balances holds it, active in the current epoch of that source.
+      ∃ validator,
+        balanceSource.validators.data[v.toNat]? = some validator ∧
         (fork < .pq →
           isAttestingAtFork balanceSource v validator (getCurrentEpoch balanceSource) = true) ∧
         ∀ (pq : .pq ≤ fork) indices,
           getForkChoiceIndices balanceSource pq = .ok indices → v ∈ indices) :
+    -- The stake of `W`, each by its effective balance in the source, is at most `weight`.
     stake (fun v => balanceAt balanceSource v.toNat) W ≤ weight.toNat := by
   by_cases empty : endSlot < startSlot
   · have : W = ∅ := Finset.eq_empty_of_forall_notMem fun v member => by
@@ -527,32 +570,26 @@ theorem stake_le_computeCommitteeWeightBetweenSlots_of_reads {head : Root}
 
 /-- The store's weight of the committees of a range covers the stake of their active members.
 
-A member weighs its effective balance in the source of balances.
-
-It counts when that source holds it and it counts in the active stake there.
-
-That is the active stake in the epoch of that source:
-
-before PQ it is active, from PQ it attests.
-
 From PQ the store weighs only the voters of fork choice.
 
 They must cover the claimed set `W` (`ForkChoiceVotersCover`). -/
 theorem stake_le_computeCommitteeWeightBetweenSlots {head : Root}
     {balanceSource : BeaconState preset fork} {startSlot endSlot : Slot}
     {participants : Std.TreeSet ValidatorIndex} {weight : Gwei} {W : Finset ValidatorIndex}
+    -- From PQ `W` covers the voters of fork choice.
     (cover : ForkChoiceVotersCover balanceSource W)
+    -- The members of the committees from `startSlot` to `endSlot` are `participants`.
     (participantsOk :
       store.getCommitteesBetweenSlots config head startSlot endSlot = .ok participants)
+    -- The store weighs those committees exactly, at `weight`.
     (weightOk :
       store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot endSlot =
       .ok weight)
+    -- Each validator of `W` is a member that the source of balances holds, active in its epoch.
     (inside : ∀ v ∈ W, v ∈ participants ∧ ∃ validator,
       balanceSource.validators.data[v.toNat]? = some validator ∧
         isAttestingAtFork balanceSource v validator (getCurrentEpoch balanceSource) = true) :
-    -- The store weighs the committees of a range exactly.
-    --
-    -- It reads the effective balances of their active members.
+    -- The stake of `W`, each by its effective balance in the source, is at most `weight`.
     stake (fun v => balanceAt balanceSource v.toNat) W ≤ weight.toNat := by
   refine stake_le_computeCommitteeWeightBetweenSlots_of_reads weightOk fun v member => ?_
   obtain ⟨validator, atIndex, attesting⟩ := (inside v member).2
@@ -561,20 +598,111 @@ theorem stake_le_computeCommitteeWeightBetweenSlots {head : Root}
   rw [participantsOk, Except.ok.injEq] at readOk
   exact readOk ▸ (inside v member).1
 
-/-- The store's votes for any of a list of nodes from the committees of a range are a stake.
+/-- A total less the store's weight of a range's committees is at most a stake plus an excess. -/
+theorem sub_computeCommitteeWeightBetweenSlots_le {head : Root}
+    {balanceSource : BeaconState preset fork} {startSlot endSlot : Slot}
+    {participants : Std.TreeSet ValidatorIndex} {weight : Gwei} {indices : List ValidatorIndex}
+    (total : ℕ)
+    -- The fork is before PQ, so the weight counts the active validators.
+    (before : fork < .pq)
+    -- The checked read lists the active validators, so each of them has a 64-bit index.
+    (checked : getActiveValidatorIndicesChecked balanceSource (getCurrentEpoch balanceSource) =
+      .ok indices)
+    -- The members of the committees from `startSlot` to `endSlot` are `participants`.
+    (participantsOk : store.getCommitteesBetweenSlots config head startSlot endSlot =
+      .ok participants)
+    -- The store weighs those committees at `weight`.
+    (weightOk : store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot
+      endSlot = .ok weight) :
+    -- The total less `weight` is at most the sum of two terms.
+    total - weight.toNat ≤
+      -- The first is the stake of the validators active in the source, outside the committees.
+      stake (fun v => balanceAt balanceSource v.toNat)
+          {v ∈ (getActiveValidatorIndices balanceSource (getCurrentEpoch balanceSource)).toFinset |
+            v ∉ participants} +
+        -- The second is what the total exceeds the stake of all those active validators by.
+        (total - stake (fun v => balanceAt balanceSource v.toNat)
+          (getActiveValidatorIndices balanceSource (getCurrentEpoch balanceSource)).toFinset) := by
+  -- The weight covers the active validators inside the committees, whatever the shuffling.
+  have inside := stake_le_computeCommitteeWeightBetweenSlots
+    (W := {v ∈ (getActiveValidatorIndices balanceSource (getCurrentEpoch balanceSource)).toFinset |
+      v ∈ participants}) (.of_lt before _) participantsOk weightOk fun v member => by
+    obtain ⟨active, inParticipants⟩ := Finset.mem_filter.mp member
+    exact ⟨inParticipants,
+      (mem_iff_of_getActiveValidatorIndicesChecked_ok (.of_lt before _) checked).mp
+        (by rw [getActiveValidatorIndicesChecked_ok checked]; exact List.mem_toFinset.mp active)⟩
+  -- The active validators are those inside the committees and those outside.
+  have split := Finset.sum_filter_add_sum_filter_not
+    (getActiveValidatorIndices balanceSource (getCurrentEpoch balanceSource)).toFinset
+    (· ∈ participants) (fun v => balanceAt balanceSource v.toNat)
+  simp only [stake] at inside split ⊢
+  omega
 
-With the nodes of the parent, this is the observed weight of arXiv 2405.00549v4, Definition 5. -/
+/-- A total less the store's weight of the committees so far is at most a stake plus an excess. -/
+theorem sub_computeCommitteeWeightBetweenSlots_le_remaining {head : Root}
+    {headState balanceSource : BeaconState preset fork} {epoch : Epoch}
+    {startSlot endSlot nextSlot lastSlot : Slot}
+    {participants remaining : Std.TreeSet ValidatorIndex} {weight : Gwei}
+    {indices : List ValidatorIndex} (total : ℕ)
+    -- The fork is before PQ, so the weight counts the active validators.
+    (before : fork < .pq)
+    -- The store's state of the head block is `headState`.
+    (stateOk : store.blockState head = .ok headState)
+    -- The checked read lists the active validators, so each of them has a 64-bit index.
+    (checked : getActiveValidatorIndicesChecked balanceSource (getCurrentEpoch balanceSource) =
+      .ok indices)
+    -- Each validator active in the source of balances is active in the head state in the epoch.
+    (activeIn : ∀ v ∈ getActiveValidatorIndices balanceSource (getCurrentEpoch balanceSource),
+      -- With the head state as the source and its current epoch, this holds outright.
+      v ∈ getActiveValidatorIndices headState epoch)
+    -- The members of the committees from `startSlot` to `endSlot` are `participants`.
+    (participantsOk : store.getCommitteesBetweenSlots config head startSlot endSlot =
+      .ok participants)
+    -- The store weighs those committees at `weight`.
+    (weightOk : store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot
+      endSlot = .ok weight)
+    -- The slots still to come start at `nextSlot`, the slot after the range.
+    (next : nextSlot.toNat = endSlot.toNat + 1)
+    -- Their committees up to `lastSlot` have the members `remaining`, which the rule does not read.
+    (remainingOk : store.getCommitteesBetweenSlots config head nextSlot lastSlot =
+      .ok remaining)
+    -- An epoch has at least one slot.
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    -- The range starts at or before the first slot of `epoch`.
+    (low : startSlot.toNat ≤ epoch.toNat * preset.SLOTS_PER_EPOCH.toNat)
+    -- The slots to come reach the last slot of `epoch`, so they and the range hold all its slots.
+    (high : (epoch.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat ≤ lastSlot.toNat + 1) :
+    -- The total less `weight` is at most the sum of two terms.
+    total - weight.toNat ≤
+      -- The first is the stake of the validators active in the source, in the committees to come.
+      stake (fun v => balanceAt balanceSource v.toNat)
+          {v ∈ (getActiveValidatorIndices balanceSource (getCurrentEpoch balanceSource)).toFinset |
+            v ∈ remaining} +
+        -- The second is what the total exceeds the stake of all those active validators by.
+        (total - stake (fun v => balanceAt balanceSource v.toNat)
+          (getActiveValidatorIndices balanceSource (getCurrentEpoch balanceSource)).toFinset) := by
+  refine (sub_computeCommitteeWeightBetweenSlots_le total before checked participantsOk weightOk).trans
+    (Nat.add_le_add_right (stake_mono fun v member => ?_) _)
+  obtain ⟨active, outside⟩ := Finset.mem_filter.mp member
+  -- An active validator outside the committees so far is in a committee of a slot to come.
+  exact Finset.mem_filter.mpr ⟨active, mem_getCommitteesBetweenSlots_of_not_mem before positive
+    stateOk participantsOk next remainingOk low high (activeIn v (List.mem_toFinset.mp active))
+    outside⟩
+
+/-- The store's votes for any of a list of nodes from the committees of a range are a stake. -/
 theorem exists_stake_of_getNodeSupportBetweenSlots {head : Root}
     {balanceSource : BeaconState preset fork} {nodes : List ForkChoiceNode}
     {startSlot endSlot : Slot} {support : Gwei}
+    -- The store counts the votes `support` for the nodes from the committees of the range.
     (supportOk :
+      -- With the nodes of the parent, this is the observed weight of the paper's Definition 5.
       store.getNodeSupportBetweenSlots config head balanceSource nodes startSlot endSlot =
         .ok support) :
-    -- The votes are the stake of the voters.
-    --
-    -- The voters are the members of those committees whose votes the store counts.
+    -- Some members `participants` and voters `voters` exist.
     ∃ (participants : Std.TreeSet ValidatorIndex) (voters : Finset ValidatorIndex),
+      -- The members of the committees from `startSlot` to `endSlot` are `participants`.
       store.getCommitteesBetweenSlots config head startSlot endSlot = .ok participants ∧
+      -- The voters are the members of those committees whose votes the store counts.
       (∀ v, v ∈ voters ↔ v ∈ participants ∧
         -- The source of balances holds a voter, not slashed, that the store counts there.
         --
@@ -592,7 +720,7 @@ theorem exists_stake_of_getNodeSupportBetweenSlots {head : Root}
         -- The latest message of a voter supports one of the nodes, not a descendant of one.
         ∃ message supported, store.latestMessages[v]? = some message ∧
           store.getSupportedNode message = .ok supported ∧ supported ∈ nodes) ∧
-      -- A validator weighs its effective balance in the source of balances.
+      -- The votes are the stake of the voters, each by its effective balance in the source.
       stake (fun v => balanceAt balanceSource v.toNat) voters = support.toNat := by
   classical
   -- The filter keeps the members of the committees that the source holds, not slashed and counted:
@@ -724,15 +852,17 @@ theorem getNodeSupportBetweenSlots_le {head : Root} {balanceSource : BeaconState
   exact ⟨fun long longOk => mem_getCommitteesBetweenSlots_of_le shortOk longOk le inside,
     validator, found, counted⟩
 
-/-- The steps of a discount that the store computes, given the block and its parent.
-
-This is the store's form of the discount of arXiv 2405.00549v4, Definition 5. -/
+/-- The steps of a discount that the store computes, given the block and its parent. -/
 theorem computeEmptySlotSupportDiscount_steps {head root : Root}
     {balanceSource : BeaconState preset fork} {firstSlot : Slot}
     {block parentBlock : BeaconBlock preset fork} {discount : Gwei}
+    -- The store holds the block of `root`.
     (blockOk : store.block root = .ok block)
+    -- It holds the parent of the block too.
     (parentOk : store.block block.parentRoot = .ok parentBlock)
+    -- The range since the parent starts at `firstSlot`, the slot after the parent.
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
+    -- The discount of the block for its empty slots is `discount`.
     (discountOk :
       store.computeEmptySlotSupportDiscount config head balanceSource root = .ok discount) :
     -- When the block is at the slot after its parent, the discount is zero.
@@ -741,21 +871,19 @@ theorem computeEmptySlotSupportDiscount_steps {head root : Root}
       ∃ parentNodes lastSlot parentSupport adversary,
         -- From Gloas the list holds the pending node and the block's ancestor at the parent's slot.
         (.glamsterdam ≤ fork → ∃ parentNode,
-          store.getAncestor ⟨root, .pending⟩ parentBlock.slot = .ok parentNode ∧
-            parentNodes = [⟨block.parentRoot, .pending⟩, parentNode]) ∧
+          store.getAncestor { root } parentBlock.slot = .ok parentNode ∧
+            parentNodes = [{ root := block.parentRoot }, parentNode]) ∧
         -- Before Gloas the list holds the pending node only.
-        (¬.glamsterdam ≤ fork → parentNodes = [⟨block.parentRoot, .pending⟩]) ∧
-        -- The votes and the adversary below are both over one range of slots.
-        --
-        -- It runs from the slot after the parent to the slot before the block.
+        (¬.glamsterdam ≤ fork → parentNodes = [{ root := block.parentRoot }]) ∧
+        -- The range of empty slots ends at `lastSlot`, the slot before the block.
         subChecked block.slot 1 = .ok lastSlot ∧
+        -- The votes for those nodes from `firstSlot` to `lastSlot` are `parentSupport`.
         store.getNodeSupportBetweenSlots config head balanceSource parentNodes firstSlot lastSlot =
           .ok parentSupport ∧
+        -- The adversarial weight of the same range is `adversary`.
         store.computeAdversarialWeight config head balanceSource firstSlot lastSlot =
           .ok adversary ∧
-        -- The discount is then the votes for those nodes, less the adversarial weight.
-        --
-        -- It is zero when the adversary is larger.
+        -- The discount of the paper's Definition 5 is the votes less the adversary, at least zero.
         discount = saturatingSub parentSupport adversary := by
   simp only [computeEmptySlotSupportDiscount, bind_ok_iff, mapError_ok_iff] at discountOk
   obtain ⟨b, bOk, pb, pbOk, f, fOk, discountOk⟩ := discountOk
@@ -784,27 +912,29 @@ theorem computeEmptySlotSupportDiscount_steps {head root : Root}
     simp only [before, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at nodesOk
     exact nodesOk.symm
 
-/-- The store's discount of a block is at most the weight of the committees since its parent.
-
-That needs the block at or before the current slot.
-
-The discount counts the votes for the parent from the committees of the empty slots before it.
-
-Those slots then lie in the range since the parent, which ends at the slot before the current one.
--/
+/-- The store's discount of a block is at most the weight of the committees since its parent. -/
 theorem computeEmptySlotSupportDiscount_le {head root : Root}
     {balanceSource : BeaconState preset fork} {currentSlot firstSlot lastSlot : Slot}
     {block parentBlock : BeaconBlock preset fork} {maximumSupport discount : Gwei}
+    -- The store holds the block of `root`.
     (blockOk : store.block root = .ok block)
+    -- It holds the parent of the block too.
     (parentOk : store.block block.parentRoot = .ok parentBlock)
+    -- The range since the parent starts at `firstSlot`, the slot after the parent.
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
+    -- It ends at `lastSlot`, the slot before the slot `currentSlot`.
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
+    -- The committees of that range weigh `maximumSupport`.
     (maximumOk :
       store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot lastSlot =
       .ok maximumSupport)
+    -- The discount counts the votes for the parent from the empty slots before the block.
     (discountOk :
       store.computeEmptySlotSupportDiscount config head balanceSource root = .ok discount)
-    (notFuture : block.slot ≤ currentSlot) : discount ≤ maximumSupport := by
+    -- The block is at or before the slot `currentSlot`.
+    (notFuture : block.slot ≤ currentSlot) :
+    -- The discount is at most the weight.
+    discount ≤ maximumSupport := by
   obtain ⟨-, zero⟩ | ⟨parentNodes, lastEmpty, parentSupport, adversary, -, -, lastEmptyOk,
     supportOk, -, final⟩ :=
       computeEmptySlotSupportDiscount_steps blockOk parentOk firstOk discountOk
@@ -815,6 +945,7 @@ theorem computeEmptySlotSupportDiscount_le {head root : Root}
   have le : lastEmpty ≤ lastSlot := by
     rw [UInt64.le_iff_toNat_le] at notFuture ⊢
     omega
+  -- The empty slots lie in the range since the parent.
   have bounded := getNodeSupportBetweenSlots_le supportOk maximumOk le
   rw [UInt64.le_iff_toNat_le, toNat_saturatingSub]
   omega
@@ -824,26 +955,36 @@ theorem computeSafetyThreshold_of_le_currentSlot {head root : Root}
     {balanceSource : BeaconState preset fork} {currentSlot firstSlot lastSlot : Slot}
     {block parentBlock : BeaconBlock preset fork}
     {proposerScore maximumSupport discount adversary : Gwei}
+    -- The current slot of the store is `currentSlot`.
     (slotOk : store.getCurrentSlot config = .ok currentSlot)
+    -- The store holds the block of `root`.
     (blockOk : store.block root = .ok block)
+    -- It holds the parent of the block too.
     (parentOk : store.block block.parentRoot = .ok parentBlock)
+    -- The boost from the source of balances is `proposerScore`.
     (boostOk : computeProposerScore config balanceSource = .ok proposerScore)
+    -- The range since the parent starts at `firstSlot`, the slot after the parent.
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
+    -- It ends at `lastSlot`, the last slot before the current one.
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
+    -- The committees of that range weigh `maximumSupport`.
     (weightOk :
       store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot lastSlot =
       .ok maximumSupport)
+    -- The discount of the block for its empty slots is `discount`.
     (discountOk :
       store.computeEmptySlotSupportDiscount config head balanceSource root = .ok discount)
+    -- The adversary of the block is `adversary`.
     (adversaryOk : store.getAdversarialWeight config head balanceSource root = .ok adversary)
     -- The block must be at or before the current slot, as the handler of blocks requires.
     (notFuture : block.slot ≤ currentSlot) :
+    -- The store computes the threshold with no check on the discount, as follows.
     store.computeSafetyThreshold config head root balanceSource = (do
-      -- The threshold then adds the weight since the parent, the boost and twice the adversary.
-      --
-      -- Only an addition or the doubling can still fail, by leaving 64 bits.
+      -- The threshold adds the boost to the weight since the parent, which fails only past 64 bits.
       let withBoost ← (addChecked maximumSupport proposerScore).mapError .arith
+      -- It doubles the adversary, which also fails only past 64 bits.
       let doubled ← (mulChecked 2 adversary).mapError .arith
+      -- It adds the two, which also fails only past 64 bits.
       let bound ← (addChecked withBoost doubled).mapError .arith
       -- It takes off the discount and halves the result, rounding down.
       return (bound - discount) / 2) := by
@@ -858,28 +999,28 @@ theorem computeSafetyThreshold_of_le_currentSlot {head root : Root}
     discountOk adversaryOk]
   simp only [gt_iff_lt, UInt64.not_lt.mpr le, ↓reduceIte]
 
-/-- The Byzantine share of a set of validators is at most the store's adversary and equivocators.
-
-Here the share is β of the stake, with β the threshold of the configuration, in percent.
-
-This supplies the Byzantine share in arXiv 2405.00549v4, Assumption 2 and Definition 5. -/
+/-- The Byzantine share of a set of validators is at most the store's adversary and equivocators. -/
 theorem threshold_mul_stake_le_of_computeAdversarialWeight {W : Finset ValidatorIndex}
     {head : Root} {balanceSource : BeaconState preset fork} {startSlot endSlot : Slot}
     {weight equivocation adversary : Gwei}
+    -- The store weighs the committees from `startSlot` to `endSlot` at `weight`.
     (weightOk :
       store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot endSlot =
       .ok weight)
-    -- The adversary and the equivocation score are those of that range.
+    -- The equivocation score of that range is `equivocation`.
     (equivocationOk :
       store.getEquivocationScore config head balanceSource startSlot endSlot = .ok equivocation)
+    -- The adversary of that range is `adversary`.
     (rangeOk : store.computeAdversarialWeight config head balanceSource startSlot endSlot =
       .ok adversary)
     -- The store's weight of the range of slots must cover the stake of the set.
     (weighed : stake (fun v => balanceAt balanceSource v.toNat) W ≤ weight.toNat)
     -- Each effective balance in the set must be a whole number of 100 Gwei.
     (aligned : ∀ v ∈ W, balanceAt balanceSource v.toNat % 100 = 0) :
+    -- With β the configured threshold in percent, β of the stake of `W` is at most the sum below.
     config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
         stake (fun v => balanceAt balanceSource v.toNat) W ≤
+      -- The sum is the adversary plus the equivocators, per Assumption 2 and Definition 5.
       100 * (adversary.toNat + equivocation.toNat) := by
   set w := fun v : ValidatorIndex => balanceAt balanceSource v.toNat
   have share := computeAdversarialWeight_share weightOk equivocationOk rangeOk
@@ -904,77 +1045,80 @@ theorem threshold_mul_stake_le_of_computeAdversarialWeight {W : Finset Validator
     _ = 100 * (weight.toNat / 100 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat) := by ring
     _ ≤ 100 * (adversary.toNat + equivocation.toNat) := Nat.mul_le_mul_left _ share
 
-/-- Lemmas 4 and 3 for a block that the store confirms: honest support above half of `Φ`.
-
-Here `Φ` is the store's: the committee weight since the parent, plus the boost.
-
-The discount is taken off it, and is added to the other side so that nothing truncates. -/
+/-- Lemmas 4 and 3 for a block that the store confirms: honest support above half of `Φ`. -/
 theorem lt_two_mul_honest_support_of_isOneConfirmed {J : Set ValidatorIndex}
     [DecidablePred (· ∈ J)] {W supporters equivocators : Finset ValidatorIndex} {head root : Root}
     {balanceSource : BeaconState preset fork} {tally : VoteTally}
     {currentSlot firstSlot lastSlot startSlot : Slot} {block parentBlock : BeaconBlock preset fork}
     {proposerScore maximumSupport discount adversary threshold support weight equivocation : Gwei}
+    -- The current slot of the store is `currentSlot`.
     (slotOk : store.getCurrentSlot config = .ok currentSlot)
+    -- The store holds the block of `root`.
     (blockOk : store.block root = .ok block)
+    -- It holds the parent of the block too.
     (parentOk : store.block block.parentRoot = .ok parentBlock)
+    -- The boost from the source of balances is `proposerScore`.
     (boostOk : computeProposerScore config balanceSource = .ok proposerScore)
+    -- The range since the parent starts at `firstSlot`, the slot after the parent.
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
+    -- It ends at `lastSlot`, the last slot before the current one.
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
+    -- The committees of that range weigh `maximumSupport`.
     (maximumOk :
       store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot lastSlot =
       .ok maximumSupport)
+    -- The discount of the block for its empty slots is `discount`.
     (discountOk :
       store.computeEmptySlotSupportDiscount config head balanceSource root = .ok discount)
+    -- The adversary of the block is `adversary`.
     (adversaryOk : store.getAdversarialWeight config head balanceSource root = .ok adversary)
-    -- The store's adversary over a range of slots must be its adversary for the block.
-    --
-    -- The range that the store uses for the block is one such range.
+    -- The adversary from `startSlot` to `lastSlot` is `adversary`, the adversary of the block.
     (rangeOk : store.computeAdversarialWeight config head balanceSource startSlot lastSlot =
       .ok adversary)
+    -- The store weighs the committees of that range at `weight`.
     (weightOk :
       store.computeCommitteeWeightBetweenSlots config head balanceSource startSlot lastSlot =
       .ok weight)
+    -- The equivocation score of that range is `equivocation`.
     (equivocationOk :
       store.getEquivocationScore config head balanceSource startSlot lastSlot = .ok equivocation)
+    -- The store computes the safety threshold `threshold` of the block.
     (thresholdOk : store.computeSafetyThreshold config head root balanceSource = .ok threshold)
-    (supportOk : store.scoreFromTally tally ⟨root, .pending⟩ = .ok support)
+    -- The support of the block from the tally is `support`.
+    (supportOk : store.scoreFromTally tally { root } = .ok support)
+    -- The rule confirms the block.
     (confirmed : store.isOneConfirmed config optimistic head balanceSource tally root = .ok true)
-    -- A validator weighs its effective balance in the source of balances.
-    --
-    -- The supporters are validators whose stake is the support of the block in the store.
+    -- The effective balances of the supporters in the source sum to the support of the block.
     (supportStake : stake (fun v => balanceAt balanceSource v.toNat) supporters = support.toNat)
     -- The equivocators are validators whose stake is that of the known equivocators in the store.
     (equivocationStake :
       stake (fun v => balanceAt balanceSource v.toNat) equivocators = equivocation.toNat)
-    -- Both lie in a set `W` of validators.
-    (supportersIn : supporters ⊆ W) (equivocatorsIn : equivocators ⊆ W)
+    -- The supporters lie in a set `W`, which for a whole-epoch range may be every active validator.
+    (supportersIn : supporters ⊆ W)
+    -- The equivocators lie in `W` too.
+    (equivocatorsIn : equivocators ⊆ W)
     -- The store's weight of the range of slots covers the stake of `W`.
     (weighed : stake (fun v => balanceAt balanceSource v.toNat) W ≤ weight.toNat)
     -- Each effective balance in `W` is a whole number of 100 Gwei.
-    --
-    -- The store rounds the weight down to 100 Gwei for its adversary.
-    --
-    -- With such balances, β of the stake of `W` is at most the adversary plus the equivocators.
-    --
-    -- Effective balances are whole increments, and an increment is 10^9 Gwei in the presets.
-    (aligned : ∀ v ∈ W, balanceAt balanceSource v.toNat % 100 = 0)
+    (aligned : ∀ v ∈ W,
+      -- Effective balances are whole increments, and an increment is 10^9 Gwei in the presets.
+      --
+      -- The Phase 0 beacon chain specification sets the increment, §Presets, Gwei values.
+      balanceAt balanceSource v.toNat % 100 = 0)
     -- The supporters and the equivocators are apart.
-    --
+    (apart : Disjoint supporters equivocators)
     -- No equivocator is honest.
-    (apart : Disjoint supporters equivocators) (dishonest : ∀ v ∈ equivocators, v ∉ J)
-    -- The Byzantine validators hold at most β of the stake of `W`.
-    --
-    -- Here β is the threshold of the configuration, in percent.
-    --
-    -- That is Assumption 2 when `W` is the set of active members of the committees of the range.
-    --
-    -- A range with a whole epoch may take as `W` every validator active in the source of balances.
+    (dishonest : ∀ v ∈ equivocators, v ∉ J)
+    -- Byzantine validators hold at most β of `W`'s stake, Assumption 2 for the range's committees.
     (byzantine : ByzantineStakeAtMost (fun v => balanceAt balanceSource v.toNat) W J
+      -- Here β is the threshold of the configuration, in percent.
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100) :
-    -- Twice the honest support, plus the discount, exceeds the committee weight and the boost.
+    -- The store's `Φ`, the committee weight since the parent plus the boost, is below the sum.
     maximumSupport.toNat + proposerScore.toNat <
+      -- The sum is twice the honest support plus the discount, moved here so nothing truncates.
       discount.toNat + 2 * stake (fun v => balanceAt balanceSource v.toNat)
         {v ∈ supporters | v ∈ J} := by
+  -- The store rounds the weight down to 100 Gwei for its adversary, which whole balances survive.
   set w := fun v : ValidatorIndex => balanceAt balanceSource v.toNat
   have bound := computeSafetyThreshold_bound slotOk blockOk parentOk boostOk firstOk lastOk
     maximumOk discountOk adversaryOk thresholdOk
@@ -1009,7 +1153,7 @@ theorem getCheckpointForBlock_eq_ok_iff {root : Root} {epoch : Epoch}
     {checkpoint : Checkpoint} :
     store.getCheckpointForBlock root epoch = .ok checkpoint ↔
       ∃ block, store.getCheckpointBlock root epoch = .ok block ∧
-        checkpoint = ⟨epoch, block⟩ := by
+        checkpoint = { epoch, root := block } := by
   simp only [getCheckpointForBlock, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
   exact exists_congr fun _ => and_congr_right fun _ => eq_comm
 
@@ -1017,7 +1161,8 @@ theorem getCheckpointForBlock_eq_ok_iff {root : Root} {epoch : Epoch}
 theorem getCurrentTarget_eq_ok_iff {head : Root} {checkpoint : Checkpoint} :
     store.getCurrentTarget config head = .ok checkpoint ↔
       ∃ epoch block, store.getCurrentStoreEpoch config = .ok epoch ∧
-        store.getCheckpointBlock head epoch = .ok block ∧ checkpoint = ⟨epoch, block⟩ := by
+        store.getCheckpointBlock head epoch = .ok block ∧ checkpoint =
+            { epoch, root := block } := by
   unfold getCurrentTarget
   rw [bind_ok_iff]
   simp only [getCheckpointForBlock_eq_ok_iff]
@@ -1038,19 +1183,24 @@ theorem epoch_eq_of_getCurrentTarget {head : Root} {epoch : Epoch} {checkpoint :
 
 /-- The two-thirds test accepts exactly when three times the support reaches twice the balance.
 
-It stands for the current target becoming justified, and asks for two thirds of the balance.
-
-Both products must fit in 64 bits.
-
-The pulled-up head supplies current core balance at PQ and total active balance before PQ.
--/
+The pulled-up head supplies current core balance at PQ and total active balance before PQ. -/
 theorem willCurrentTargetBeJustified_eq_ok_true_iff {head : Root} :
+    -- The test for the current target becoming justified accepts, asking two thirds of the balance.
     store.willCurrentTargetBeJustified config head = .ok true ↔
+      -- Exactly when there are a state, a balance, a support and the two products.
       ∃ state total support twice thrice,
+        -- The state of the head, pulled up to the current epoch, is `state`.
         store.getPulledUpHeadState config head = .ok state ∧
-        (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total ∧
+        -- From PQ `total` is the balance of its current core, and before PQ its active balance.
+        (if pq : .pq ≤ fork then getTotalCoreBalance state pq
+          else getTotalActiveBalance state) = .ok total ∧
+        -- The honest votes for the current target, at the least, are `support`.
         store.computeHonestFfgSupportForCurrentTarget config head = .ok support ∧
-        mulChecked 2 total = .ok twice ∧ mulChecked 3 support = .ok thrice ∧
+        -- Twice the balance fits in 64 bits.
+        mulChecked 2 total = .ok twice ∧
+        -- Three times the support fits in 64 bits.
+        mulChecked 3 support = .ok thrice ∧
+        -- Three times the support reaches twice the balance.
         twice ≤ thrice := by
   simp [willCurrentTargetBeJustified, bind_ok_iff, mapError_ok_iff, pure, Except.pure]
 
@@ -1058,7 +1208,8 @@ theorem willCurrentTargetBeJustified_eq_ok_true_iff {head : Root} :
 theorem two_mul_le_three_mul_of_willCurrentTargetBeJustified {head : Root}
     {state : BeaconState preset fork} {total support : Gwei}
     (stateOk : store.getPulledUpHeadState config head = .ok state)
-    (totalOk : (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total)
+    (totalOk : (if pq : .pq ≤ fork then getTotalCoreBalance state pq
+      else getTotalActiveBalance state) = .ok total)
     (supportOk : store.computeHonestFfgSupportForCurrentTarget config head = .ok support)
     (justified : store.willCurrentTargetBeJustified config head = .ok true) :
     2 * total.toNat ≤ 3 * support.toNat := by
@@ -1077,23 +1228,27 @@ theorem two_mul_le_three_mul_of_willCurrentTargetBeJustified {head : Root}
   rw [twiceVal, thriceVal, two, three] at above
   exact above
 
-/-- The one-third test accepts exactly in two cases.
-
-The current target is the unrealized justified checkpoint.
-
-Or three times the support exceeds the balance, and that product fits in 64 bits.
-
-The test stands for no checkpoint in conflict with the current target becoming justified.
--/
+/-- The one-third test accepts exactly in two cases. -/
 theorem willNoConflictingCheckpointBeJustified_eq_ok_true_iff {head : Root} {target : Checkpoint}
+    -- The current target of the store is `target`.
     (targetOk : store.getCurrentTarget config head = .ok target) :
+    -- The test for no checkpoint in conflict with the target becoming justified accepts.
     store.willNoConflictingCheckpointBeJustified config head = .ok true ↔
+      -- Exactly when the target is the unrealized justified checkpoint of the store.
       target = store.unrealizedJustifiedCheckpoint ∨
+        -- Or when there are a state, a balance, a support and its triple, as below.
         ∃ state total support thrice,
+          -- The state of the head, pulled up to the current epoch, is `state`.
           store.getPulledUpHeadState config head = .ok state ∧
-          (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total ∧
+          -- From PQ `total` is the balance of its current core, and before PQ its active balance.
+          (if pq : .pq ≤ fork then getTotalCoreBalance state pq
+            else getTotalActiveBalance state) = .ok total ∧
+          -- The honest votes for the current target, at the least, are `support`.
           store.computeHonestFfgSupportForCurrentTarget config head = .ok support ∧
-          mulChecked 3 support = .ok thrice ∧ total < thrice := by
+          -- Three times the support fits in 64 bits.
+          mulChecked 3 support = .ok thrice ∧
+          -- Three times the support exceeds the balance.
+          total < thrice := by
   by_cases unrealized : target = store.unrealizedJustifiedCheckpoint
   · simp [willNoConflictingCheckpointBeJustified, targetOk, unrealized, bind, Except.bind, pure,
       Except.pure]

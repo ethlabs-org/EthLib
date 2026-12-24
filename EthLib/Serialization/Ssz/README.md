@@ -11,7 +11,7 @@ Types are represented as data, so a single encoder, decoder and merkleizer cover
 
 The executable specification and the proofs about it live in two separate trees, and only the first is meant to be read.
 `EthLib/Serialization/Ssz/` holds the executable specification, and `EthLib/Serialization/Proofs/Ssz/` holds the machine-checked properties of it.
-The proofs mirror the layout of the specification: what is proved about `Ssz.Codec.Serialize` sits in `Proofs.Ssz.Codec.Serialize`.
+The proofs mirror the layout of the specification: what is proved about `Ssz.Codec.Layout` sits in `Proofs.Ssz.Codec.Layout`.
 An implementer reads `Ssz/` and stops there, and [Proven properties](#proven-properties) says in prose what the other tree establishes.
 
 The specification has four parts:
@@ -35,7 +35,7 @@ It runs this specification against the released test vectors, and against the Py
 The type universe covers unsigned integers, booleans, byte sequences, bitfields, vectors, lists, containers, progressive collections, and compatible unions.
 Legacy positional unions, including their nullable first option, are not implemented.
 
-The reference is the Python implementation in [`ethereum/ssz-specs`](https://github.com/ethereum/ssz-specs), which serves as the official specification, together with [EIP-7495](https://eips.ethereum.org/EIPS/eip-7495), [EIP-7916](https://eips.ethereum.org/EIPS/eip-7916), and [EIP-8016](https://eips.ethereum.org/EIPS/eip-8016).
+The reference is the Python implementation in [`ethereum/ssz-specs`](https://github.com/ethereum/ssz-specs), which serves as the official specification, together with [EIP-7495](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7495.md), [EIP-7916](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7916.md), and [EIP-8016](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8016.md).
 
 A type is described by a *declaration*, and the data it holds by a *value*; the two are separate pieces of data.
 A declaration that comes from outside must be checked with `Desc.wellFormed` before it is used, because the low-level operations do not repeat that check at every recursive step.
@@ -133,7 +133,8 @@ Take claims that all sit at one depth, and count the distinct nodes on their pat
 The helper count plus twice the claim count equals that node count plus two.
 Claiming a whole level therefore needs no helpers, and claiming any `k` nodes of a level of depth `d` needs at most `k * (d - log2 k)`.
 A run of `k` consecutive claims still needs at least `d - log2 k`.
-By [single claims](../Proofs/Ssz/Merkle/Singleton.lean), the helpers of one claim are its branch in the same order, and a single-item proof gets the same verdict from the multi-item verifier.
+By [single claims](../Proofs/Ssz/Merkle/Singleton.lean), the helpers of one claim are its branch in the same order.
+The single-item and multi-item verifiers then give the same Boolean verdict.
 
 [Type paths](../Proofs/Ssz/Codec/PathSelection.lean) shows that recursive selections through present fields and elements agree with the value walker across every supported type family.
 Packed elements select their containing chunk, reserved steps select mixing words, and descent into a union follows the active option.
@@ -179,6 +180,8 @@ A container takes its root over its summary: the container of its field roots, e
 So a field type may keep the tree of its values and give its root without hashing them again.
 A rooted vector does this: it keeps every level of the tree over the roots of its elements.
 Writing one element then rehashes one node per level, on the path above that element.
+A rooted vector or list requires its element type to declare a limit below 2^256 for every count that it mixes in.
+Then every element of a lawful such type has a root.
 
 The basic types, byte vectors, byte lists, bitfields, vectors, lists, progressive lists and progressive bitlists have typed values.
 A progressive list or bitlist has them with a limit too, which bounds its count but not its tree.
@@ -191,6 +194,15 @@ Collections and containers are lawful when their parts are, and fixed counts are
 A progressive container also needs a layout that ends on a set bit and sets one bit per field.
 The layout has at most 256 bits.
 A compatible union needs a legal declaration, by the same rules as an untyped one.
+
+By [typed container serialization](../Proofs/Ssz/Typed/Container.lean), serializing a lawful [container](https://github.com/ethereum/ssz-specs/blob/ce349963b90f029d510a28279b5042ed199c3bc6/src/ssz/container.py#L172-L191) or [progressive container](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7495.md#serialization) gives the same result as assembling its field encodings.
+Each declared field has one value, so serializing the fields in order gives one part per field or the first error.
+Assembly writes fixed-size fields in place and a four-byte little-endian offset for each variable-size field, then appends the bodies in order.
+Assembly rejects the encoding if its [total size](https://github.com/ethereum/ssz-specs/blob/ce349963b90f029d510a28279b5042ed199c3bc6/src/ssz/offsets.py#L9-L22), including the last body, reaches `2^32` bytes.
+
+Take a fixed-size field of two bytes followed by two variable-size fields.
+The two offsets take eight bytes, so the first body starts at offset 10.
+If that body is empty, the second offset is also 10.
 
 By [typed round trips](../Proofs/Ssz/Typed/Class.lean), a lawful value deserializes from its bytes.
 Conversely, bytes that deserialize are the bytes of the value they give.

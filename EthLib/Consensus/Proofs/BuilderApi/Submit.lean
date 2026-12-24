@@ -4,6 +4,7 @@ public import EthLib.Consensus.BuilderApi.Submit
 public import EthLib.Consensus.Proofs.BuilderApi
 public import EthLib.Consensus.Proofs.Transition.Execution
 public import EthLib.Consensus.Proofs.Transition.Invariants
+import EthLib.Consensus.Proofs.Transition.BlockRoots
 
 /-!
 # Proofs: the answer of a builder to a signed blinded block
@@ -48,33 +49,6 @@ private theorem unblind_slot {range : HasBuilderApi fork} {payload : ExecutionPa
       subst block
       rfl
 
-/-- Advancing some count of slots keeps the time of genesis. -/
-private theorem advanceSlots_genesisTime :
-    ∀ {count : Nat} {state after : BeaconState preset fork},
-      advanceSlots config checks count state = .ok after → after.genesisTime = state.genesisTime
-  | 0, state, after, computed => by
-    simp only [advanceSlots, pure, Except.pure, Except.ok.injEq] at computed
-    rw [computed]
-  | count + 1, state, after, computed => by
-    simp only [advanceSlots, bind_ok_iff] at computed
-    obtain ⟨next, nextOk, rest⟩ := computed
-    rw [advanceSlots_genesisTime rest]
-    obtain ⟨run, rfl⟩ := advanceSlot_steps nextOk
-    show run.epoched.genesisTime = state.genesisTime
-    rw [← (frame_processSlot run.cachedOk).genesisTime]
-    rcases epochIfLast_cases run.epochedOk with ⟨-, epoch⟩ | ⟨-, same⟩
-    · obtain ⟨_, justifiedOk, frame⟩ := processEpoch_frame epoch
-      exact frame.genesisTime.trans (processJustificationAndFinalization_keeps justifiedOk).1
-    · rw [same]
-
-/-- Advancing to a later slot keeps the time of genesis. -/
-private theorem processSlots_genesisTime {slot : Slot} {after : BeaconState preset fork}
-    (computed : processSlots config checks state slot = .ok after) :
-    after.genesisTime = state.genesisTime := by
-  simp only [processSlots, bind_ok_iff, ensure_ok_iff] at computed
-  obtain ⟨_, _, advanced⟩ := computed
-  exact advanceSlots_genesisTime advanced
-
 /-- A payload that runs has the timestamp of the slot of the state. -/
 private theorem processExecutionPayload_time {after : BeaconState preset fork}
     {body : BeaconBlockBody preset fork} {bellatrix : .bellatrix ≤ fork ∧ fork < .glamsterdam}
@@ -103,30 +77,17 @@ theorem payloadTimeMatches_of_stateTransition {full : SignedBeaconBlock preset f
   rw [Bool.false_or]
   obtain ⟨transitionRun, -⟩ := stateTransition_steps computed
   have genesis := processSlots_genesisTime transitionRun.advancedOk
-  have gloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt range.2
   -- The block runs its header, then its execution part, on the state at its slot.
   obtain ⟨headed, headedOk, executed, executedOk⟩ :
       ∃ headed, processBlockHeader transitionRun.advanced full.message = .ok headed ∧
         ∃ executed, processBlockExecution config checks engine headed full.message.body range.1 =
           .ok executed := by
-    have started : ∃ start,
-        stateBeforeOperations config checks engine transitionRun.advanced full.message =
-          .ok start := by
-      have blockOk := transitionRun.processedOk
-      unfold processBlock at blockOk
-      split at blockOk
-      · simp only [processBlockAltair, bind_ok_iff] at blockOk
-        obtain ⟨start, startOk, _⟩ := blockOk
-        exact ⟨start, startOk⟩
-      · simp only [bind_ok_iff] at blockOk
-        obtain ⟨start, startOk, _⟩ := blockOk
-        exact ⟨start, startOk⟩
-    obtain ⟨_, startOk⟩ := started
-    obtain ⟨run, -⟩ := stateBeforeOperations_ok startOk
+    obtain ⟨blockRun, -⟩ := processBlock_ok transitionRun.block.processedOk
     -- Before Gloas no parent payload runs, so the header runs on the state at the slot.
-    have headedOk := run.headedOk
-    rw [run.parentedBefore range.2] at headedOk
-    exact ⟨run.headed, headedOk, run.executed, run.executedOk range.1⟩
+    have headedOk := blockRun.input.headedOk
+    rw [blockRun.input.parentedBefore range.2] at headedOk
+    exact ⟨blockRun.input.headed, headedOk, blockRun.input.executed,
+      blockRun.input.executedOk range.1⟩
   have headedFrame := (frame_processBlockHeader headedOk).toFrame
   -- The payload runs on a state with the slot and the time of genesis of the advanced state.
   obtain ⟨paid, paidFrame, paidOk⟩ : ∃ paid : BeaconState preset fork, Frame headed paid ∧

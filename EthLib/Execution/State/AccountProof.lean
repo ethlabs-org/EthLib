@@ -13,18 +13,18 @@ A light client holds a state root, and asks a node for one account and some of i
 
 The client then checks every claim of the answer against the state root alone.
 
-Sources, at commit `1ca0818` of execution-apis:
+Sources, at commit `074c220` of execution-apis:
 
 - [EIP-1186][eip-1186]: the answer, and the tries and keys of its proofs
 - the [`AccountProof` schema][schema]: the fields
 - the [text of the method][method] and its [fixture][missing]: the answer for a missing account
 - the [Yellow Paper][yp], §4.1: the value under an address, `p(a)`, and under a slot, `L_I`
 
-[eip-1186]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-1186.md
+[eip-1186]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-1186.md
 [yp]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex
-[schema]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/schemas/state.yaml#L1-L63
-[method]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/eth/state.yaml#L161-L200
-[missing]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/tests/eth_getProof/get-account-proof-missing-account.io
+[schema]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/state.yaml#L1-L63
+[method]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/state.yaml#L165-L204
+[missing]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/tests/eth_getProof/get-account-proof-missing-account.io
 -/
 
 @[expose] public section
@@ -64,7 +64,7 @@ structure AccountProof where
   /-- The address of the account. -/
   address : Address
   /-- The nonce that the answer gives. -/
-  nonce : Nat
+  nonce : UInt64
   /-- The balance that the answer gives. -/
   balance : U256
   /-- The code hash that the answer gives. -/
@@ -97,27 +97,7 @@ inductive AccountProofError where
   | slotMismatch (index : Nat) (expected actual : U256)
   /-- The slot at an index, from 0, of an absent account has a proof node. -/
   | absentSlotProof (index : Nat)
-  deriving DecidableEq
-
-/-- A constructor of the error, named in full, applied to its arguments. -/
-def accountProofErrorFormat (name : String) (args : List Std.Format) (prec : Nat) : Std.Format :=
-  constructorFormat ("EthLib.Execution.State.AccountProofError." ++ name) args prec
-
-/-- The form of the error in Lean syntax, with each value named and each word in decimal. -/
-def AccountProofError.reprPrec : AccountProofError → Nat → Std.Format
-  | .account error, p => accountProofErrorFormat "account" [reprArg error] p
-  | .accountEncoding, p => accountProofErrorFormat "accountEncoding" [] p
-  | .accountMismatch, p => accountProofErrorFormat "accountMismatch" [] p
-  | .slot index error, p =>
-    accountProofErrorFormat "slot" [namedArg "index" index, reprArg error] p
-  | .slotEncoding index, p => accountProofErrorFormat "slotEncoding" [namedArg "index" index] p
-  | .slotMismatch index expected actual, p =>
-    accountProofErrorFormat "slotMismatch"
-      [namedArg "index" index, namedArg "expected" expected, namedArg "actual" actual] p
-  | .absentSlotProof index, p =>
-    accountProofErrorFormat "absentSlotProof" [namedArg "index" index] p
-
-instance : Repr AccountProofError := ⟨AccountProofError.reprPrec⟩
+  deriving DecidableEq, ErrorRepr
 
 /-- The stable code of an error, one per constructor, for the C exports.
 
@@ -152,7 +132,8 @@ inductive AccountOutcome where
 namespace AccountProof
 
 /-- The account that an answer gives, without its storage. -/
-def account (p : AccountProof) : Account := ⟨p.nonce, p.balance, p.codeHash⟩
+def account (p : AccountProof) : Account :=
+  { nonce := p.nonce, balance := p.balance, codeHash := p.codeHash }
 
 /-- Whether the fields of an answer are those of an address with no account.
 
@@ -273,20 +254,26 @@ The answer fails when a trie of the state cannot be encoded. -/
 def ofState (hash : ByteArray → Hash32) (state : State) (address : Address)
     (keys : List StorageKey) : Except TrieError AccountProof := do
   -- The proof of the address in the state trie, which shows the account or its absence.
-  let accountProof ← getProof hash ⟨true, ← stateEntries hash state⟩ ⟨address.toArray⟩
+  let accountProof ← getProof hash { secured := true, data := ← stateEntries hash state }
+      ⟨address.toArray⟩
   match state.accounts[address]? with
   -- An account: its fields, its storage root, and the proof of each slot in its storage trie.
   | some account =>
     let storage := state.storage.getD address ∅
-    let storageTrie : Trie := ⟨true, ← (storageEntries storage).mapError .rlp⟩
+    let storageTrie : Trie := { secured := true, data := ← (storageEntries storage).mapError .rlp }
     let storageHash ← root hash storageTrie
     -- The storage trie is prepared once, and each slot takes its proof from it.
     let prepared ← prepareProof hash storageTrie
     let storageProof ← keys.mapM fun key => do
       let proof ← prepared.proof hash ⟨key.slot.toArray⟩
-      return (⟨key, storage.getD key.slot 0, proof⟩ : StorageProof)
-    return ⟨address, account.nonce, account.balance, account.codeHash, storageHash, accountProof,
-      storageProof⟩
+      return ({ key, value := storage.getD key.slot 0, proof } : StorageProof)
+    return { address
+             nonce := account.nonce
+             balance := account.balance
+             codeHash := account.codeHash
+             storageHash
+             accountProof
+             storageProof }
   -- No account: the fields of a missing account, and the word 0 with no proof node for each slot.
   --
   -- For such an address, the node reads no storage.
@@ -295,8 +282,13 @@ def ofState (hash : ByteArray → Hash32) (state : State) (address : Address)
   --
   -- Its fixture also gives such an address a balance and a nonce of 0.
   | none =>
-    return ⟨address, 0, 0, Vector.replicate 32 0, Vector.replicate 32 0, accountProof,
-      keys.map fun key => ⟨key, 0, []⟩⟩
+    return { address
+             nonce := 0
+             balance := 0
+             codeHash := Vector.replicate 32 0
+             storageHash := Vector.replicate 32 0
+             accountProof
+             storageProof := keys.map fun key => { key, value := 0, proof := [] } }
 
 end AccountProof
 

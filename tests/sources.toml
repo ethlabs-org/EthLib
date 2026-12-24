@@ -21,8 +21,8 @@
 #     uv run --no-project --python 3.12 python scripts/check_fixture_pins.py
 
 [repositories."ethereum/consensus-specs"]
-commit = "36888ee87b0faa6ad7804b017a0184e8e6e6a1c6"
-release = "v1.7.0-beta.5"
+commit = "2c9db45badf116acf6b96fb256cdeb47c04a9b1a"
+release = "v1.7.0"
 directories = [
   "tests/consensus/data_columns",
   "tests/consensus/epoch_processing",
@@ -103,11 +103,12 @@ commit = "50b6e6f2f325780a527b1ca97042251d076074fb"
 directories = []
 
 [repositories."ethereum/beacon-APIs"]
-commit = "2178c8426a92d514d179a8c5ef7e00e948da3a50"
+commit = "0145e001d497de23313ea9263469f43077067afd"
+release = "v5.0.0"
 directories = ["tests/consensus/beacon_api"]
 
 [repositories."ethereum/builder-specs"]
-commit = "4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e"
+commit = "fdd16ac22577b012460588fef7c9e3e5f816c320"
 directories = ["tests/consensus/builder_api"]
 
 [repositories."flashbots/relay-specs"]
@@ -135,7 +136,8 @@ directories = ["tests/cryptography/bls"]
 commit = "c0cfeee0654850a5f407628a00381e6e685227cd"
 directories = [
   "bindings/python/tests/aes/wycheproof", "bindings/python/tests/bls/wycheproof",
-  "bindings/python/tests/hmac_kdf/wycheproof",
+  "bindings/python/tests/chacha20_poly1305/wycheproof", "bindings/python/tests/hmac_kdf/wycheproof",
+  "bindings/python/tests/x25519/wycheproof",
   "tests/cryptography/secp256k1", "tests/cryptography/secp256r1",
 ]
 
@@ -162,12 +164,16 @@ commit = "946606459314e55d029c85f9a8c46f8809467f0f"
 commit = "09453d5c20b769042492a7a19bca9d73ada3d5ad"
 
 [repositories."ethereum/devp2p"]
-commit = "277ceb399c15df86efb17d51eb58200c26879784"
+commit = "9a2eb4d5b9f652063eb28e55753fb877a311e07d"
 
 # A mainnet block after Shapella, which the check of a received body reads.
+# Headers of mainnet with their proofs, which the check of header proofs reads.
 [repositories."ethereum/portal-spec-tests"]
 commit = "938744a83d4f85dcdcf9bac12b798e15f2eac2b1"
-directories = ["bindings/python/tests/eth/portal_block_data"]
+directories = [
+  "bindings/python/tests/eth/portal_block_data",
+  "bindings/python/tests/history/header_proofs",
+]
 
 [repositories."bitcoinjs/tiny-secp256k1"]
 commit = "e1fd7a77bb0ca87fb4726fb1fd4f424f30a04db9"
@@ -177,6 +183,7 @@ directories = ["bindings/python/tests/secp256k1/tiny_secp256k1"]
 commit = "edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d"
 directories = [
   "bindings/python/tests/consensus/deposit_tree",
+  "bindings/python/tests/history/eip7643",
   "bindings/python/tests/precompile/eips",
   "bindings/python/tests/state/dao",
 ]
@@ -201,6 +208,10 @@ directories = [
   "bindings/python/tests/trie/trietests",
 ]
 
+# The RLP tests add the malformed and long cases of its tests/test_rlp.py.
+[repositories."ethereum/ethereum-rlp"]
+commit = "a3cd3db0af816b26f63d216acf1de9d484e1d99b"
+
 [repositories."ethereum/legacytests"]
 commit = "1f581b8ccdc4c63acf5f2c5c1b155c690c32a8eb"
 directories = ["tests/execution/legacytests"]
@@ -210,7 +221,7 @@ commit = "f4c156194260dc4c7cf5545a7bde16e99e9701d4"
 directories = ["bindings/python/tests/ethash/spec"]
 
 [repositories."ethereum/execution-apis"]
-commit = "32fae20be73cdecc8881559682f533ec371e17d3"
+commit = "074c220c6a19b89f5c75642c23a44e036c35a60c"
 directories = ["bindings/python/tests/rpc/fixtures", "tests/engine"]
 
 [repositories."ethereum/yellowpaper"]
@@ -228,9 +239,10 @@ directories = [
 
 [repositories."eth-clients/hoodi"]
 commit = "615af5e5c734f1515f1ee1b9f935220bb2601b50"
+directories = ["tests/consensus/hoodi", "tests/execution/hoodi"]
 
 [repositories."eth-clients/mainnet"]
-commit = "8cad4805e9cb5aa5e8e74d30e3f5029a7f133372"
+commit = "3a84741ff96881da10c59bc120a3636a3a6a5ecc"
 
 [repositories."eth-clients/sepolia"]
 commit = "7b1b9d9549787b6bbf538f943304c4cf84f7e39e"
@@ -245,7 +257,7 @@ directories = ["tests/serialization/ssz"]
 commit = "bb7900688eecd287d8723154faac6addb5e63336"
 release = "v5.3.0"
 
-# The libp2p tests read the hex examples and the key vector of these documents.
+# The libp2p tests read the examples and the key vector of these documents.
 # The mplex and yamux tests also read their frame layouts.
 [repositories."multiformats/unsigned-varint"]
 commit = "dd184f1ce89c81808503bb719b5fcb13844d08f3"
@@ -253,8 +265,14 @@ commit = "dd184f1ce89c81808503bb719b5fcb13844d08f3"
 [repositories."multiformats/multistream-select"]
 commit = "9a1fbe8edadebea223f47102f1913b8026c23a1c"
 
+[repositories."multiformats/multibase"]
+commit = "d7406cdea189b82a0b3937f5737b440f5fa92f92"
+
+[repositories."multiformats/multiaddr"]
+commit = "7a0710a4a2a425f9280a148561a3ff5af80aa2f5"
+
 [repositories."libp2p/specs"]
-commit = "dbb98ec63ed3e371e56151dfea694319ab65ed87"
+commit = "5f432e114507f910297e3c1093c0b9e0eed9a1f6"
 
 # The gossip RPC tests build their frames from the protobuf encoding guide at this commit.
 [repositories."protocolbuffers/protocolbuffers.github.io"]
@@ -267,24 +285,24 @@ url = "https://github.com/ethereum/consensus-specs/releases/download/v1.7.0-alph
 size = 169611828
 sha256 = "329f3cf58927df2614ecafbce78eb3c5258a13e8731d2f410bb31d8e4a5b9eaf"
 
-[archives."consensus-specs/v1.7.0-beta.5/minimal"]
+[archives."consensus-specs/v1.7.0/minimal"]
 repository = "ethereum/consensus-specs"
-url = "https://github.com/ethereum/consensus-specs/releases/download/v1.7.0-beta.5/minimal.tar.gz"
-size = 475996445
-sha256 = "d27cebe9faf09dc688abd6fd046434b45a13687e3b2c7bae18fe750ac58f3bc5"
+url = "https://github.com/ethereum/consensus-specs/releases/download/v1.7.0/minimal.tar.gz"
+size = 478091798
+sha256 = "54a3df7b4cb2849a2d978d1ce2dda02ba9677d6ea6b1ec0ec0df45b0f3394d21"
 
-[archives."consensus-specs/v1.7.0-beta.5/mainnet"]
+[archives."consensus-specs/v1.7.0/mainnet"]
 repository = "ethereum/consensus-specs"
-url = "https://github.com/ethereum/consensus-specs/releases/download/v1.7.0-beta.5/mainnet.tar.gz"
-size = 982016782
-sha256 = "b11803f2fbbf5a01910c06d37e7001f32e8ce9c16d52ee78d2cb60ddfe52d775"
+url = "https://github.com/ethereum/consensus-specs/releases/download/v1.7.0/mainnet.tar.gz"
+size = 990743398
+sha256 = "cfeef216c5e7a6cf65ceb4bfb8149f8344e02e70bbcd5031a21b74a4c922e3e7"
 
 # The fork choice compliance tests of the same release.
-[archives."consensus-specs/v1.7.0-beta.5/comptests"]
+[archives."consensus-specs/v1.7.0/comptests"]
 repository = "ethereum/consensus-specs"
-url = "https://github.com/ethereum/consensus-specs/releases/download/v1.7.0-beta.5/comptests.tar.gz"
-size = 326116693
-sha256 = "4d569d66cbffb7df413649e192d4b9cc67ad162db2c2c36b7113b8f95193d4c8"
+url = "https://github.com/ethereum/consensus-specs/releases/download/v1.7.0/comptests.tar.gz"
+size = 325775825
+sha256 = "8153a2e4fb9bc87753ba26b6d6197d56d6cb44e2a7c55a7bd9338aed52445fd7"
 
 [archives."bls12-381-tests/v0.1.2/bls_tests_yaml"]
 repository = "ethereum/bls12-381-tests"
@@ -347,9 +365,9 @@ size = 7356608
 sha256 = "1e3c1487db2ab229968a8de8fee80a010812ab7d1823c9c133aeb687ddb67e6e"
 
 # The genesis state of mainnet, a file used as it is, for the root of its genesis validators.
-[archives."eth-clients/mainnet@8cad4805/genesis.ssz"]
+[archives."eth-clients/mainnet@3a84741f/genesis.ssz"]
 repository = "eth-clients/mainnet"
-url = "https://raw.githubusercontent.com/eth-clients/mainnet/8cad4805e9cb5aa5e8e74d30e3f5029a7f133372/metadata/genesis.ssz"
+url = "https://raw.githubusercontent.com/eth-clients/mainnet/3a84741ff96881da10c59bc120a3636a3a6a5ecc/metadata/genesis.ssz"
 size = 5404504
 sha256 = "bbdf6fa5ffd6ead8ca6714c60a17d14d48ccaabbb18622b8485f88b58633d620"
 
@@ -363,7 +381,7 @@ sha256 = "f8e44a31ebf0a6d0734dcb301b0716e2c77f3ae18ed0cab0870fbcc2ca55616f"
 # The assets of a pinned release that no test reads, by download URL, each with its reason.
 # The release watcher fails on an asset of a pinned release that is neither here nor an archive.
 [unread_assets]
-"https://github.com/ethereum/consensus-specs/releases/download/v1.7.0-beta.5/general.tar.gz" = "Only the Altair BLS cases; the pinned general archive of v1.7.0-alpha.12 holds them too"
+"https://github.com/ethereum/consensus-specs/releases/download/v1.7.0/general.tar.gz" = "Only the Altair BLS cases, vendored in tests/cryptography/bls"
 
 # The pinned vector directories whose cases come from no repository, with their source.
 [other]
@@ -374,8 +392,12 @@ sha256 = "f8e44a31ebf0a6d0734dcb301b0716e2c77f3ae18ed0cab0870fbcc2ca55616f"
 "tests/cryptography/sha256" = "NIST CAVP SHA256ShortMsg and SHA256LongMsg, and FIPS 180-2"
 "tests/serialization/ssz_limits" = "Derived with the Python SSZ of ethereum/ssz-specs release v0.2.0"
 "tests/serialization/ssz_proofs" = "Derived with the Python SSZ of ethereum/ssz-specs release v0.2.0"
+"tests/networking/enr" = "Derived from the test vector of EIP-778 at ethereum/EIPs edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d"
 "bindings/python/tests/aes/cavp" = "KAT_AES.zip, aesmct.zip and gcmtestvectors.zip of NIST CAVP"
 "bindings/python/tests/keccak/kat" = "KeccakKAT-3.zip of the Keccak team"
 "bindings/python/tests/sha256/cavp" = "shabytetestvectors.zip of NIST CAVP"
 "bindings/python/tests/sha512/cavp" = "shabytetestvectors.zip of NIST CAVP"
+"bindings/python/tests/shake256/cavp" = "shakebytetestvectors.zip of NIST CAVP"
 "tests/serialization/ssz_generic" = "general.tar.gz of the consensus-specs release v1.7.0-alpha.13"
+"tests/consensus/fork_choice" = "minimal.tar.gz of the consensus-specs release v1.7.3, three EIP-8560 cases"
+"tests/consensus/gossip" = "minimal.tar.gz of the consensus-specs release v1.7.3, six EIP-8560 cases"

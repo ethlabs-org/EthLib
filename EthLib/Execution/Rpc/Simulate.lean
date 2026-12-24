@@ -13,9 +13,14 @@ The method runs calls in a sequence of blocks on top of a base block, `latest` b
 
 The [schemas][schema], the [notes][notes] and the fixtures fix the request and its codes.
 
-[method]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/eth/execute.yaml
-[schema]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/schemas/execute.yaml
-[notes]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/docs-api/docs/ethsimulatev1-notes.mdx
+The schema requires at least one block.
+
+The rule of 64 bits on a computed number or time follows [the notes][bounds].
+
+[method]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/execute.yaml
+[schema]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/execute.yaml
+[notes]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/docs-api/docs/ethsimulatev1-notes.mdx
+[bounds]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/docs-api/docs/ethsimulatev1-notes.mdx#L103
 -/
 
 @[expose] public section
@@ -27,7 +32,7 @@ open EthLib.Base
 open EthLib.Serialization.JsonRpc
 open EthLib.Execution.Blocks (Withdrawal)
 open EthLib.Execution.State (State Account EMPTY_ACCOUNT)
-open EthLib.Execution.Transactions (precompileAddresses)
+open EthLib.Execution.Transactions (precompileAddresses TxType)
 open EthLib.Cryptography.Hash.Keccak (keccak256)
 
 /-! ## The request -/
@@ -61,7 +66,7 @@ inductive StorageOverride where
 /-- The override of an account. -/
 structure AccountOverride where
   /-- The nonce of the account. -/
-  nonce : Option Nat := none
+  nonce : Option UInt64 := none
   /-- The balance of the account. -/
   balance : Option U256 := none
   /-- The code of the account. -/
@@ -91,12 +96,16 @@ structure SimulatePayload where
   /-- Whether the blocks carry full transactions rather than their hashes. -/
   returnFullTransactions : Bool := false
 
-/-- The keys of the schema of block overrides. -/
+/-- The keys of the schema of block overrides, the properties of [`BlockOverrides`][schema].
+
+[schema]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/execute.yaml#L104-L137 -/
 def blockOverrideKeys : List String :=
   ["number", "prevRandao", "time", "gasLimit", "feeRecipient", "baseFeePerGas", "withdrawals",
     "blobBaseFee"]
 
-/-- The keys of the schema of an account override. -/
+/-- The keys of the schema of an account override, the properties of [`AccountOverride`][schema].
+
+[schema]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/execute.yaml#L65-L96 -/
 def accountOverrideKeys : List String :=
   ["nonce", "balance", "code", "movePrecompileToAddress", "state", "stateDiff"]
 
@@ -120,7 +129,7 @@ def blockOverrides (j : Json) : Read BlockOverrides := do
 def storageSlots (what : String) (j : Json) : Read (List (Bytes32 × U256)) := do
   let .obj kvs := j | reject s!"{what}: not an object"
   let slots ← kvs.toList.mapM fun (key, value) => do
-    let key ← fixed "slot" 32 (.str key) (upper := true)
+    let key ← fixedBytes "slot" 32 (.str key) (upper := true)
     return (key, U256.fromBeBytes (← hash32 "slot value" value))
   unless (Base.firstRepeated (slots.map (·.1))).isNone do reject s!"{what}: a slot twice"
   return slots
@@ -148,7 +157,7 @@ def accountOverride (j : Json) : Read AccountOverride := do
     | none, some slots => some (StorageOverride.diff slots)
     | none, none => none
   return {
-    nonce := ← opt "nonce" fun what => quantity what 64
+    nonce := ← opt "nonce" uint64
     balance := ← opt "balance" uint256
     code := ← opt "code" bytes
     movePrecompileToAddress := ← opt "movePrecompileToAddress" address
@@ -171,13 +180,19 @@ def blockStateCall (j : Json) : Read BlockStateCall := do
     stateOverrides := ← ((fs.lookup "stateOverrides").mapM stateOverrides).map (·.getD [])
     calls := ← ((fs.lookup "calls").mapM (array "calls" genericTransaction)).map (·.getD []) }
 
-/-- The first parameter of the method, with each flag `false` when absent. -/
+/-- The first parameter of the method, with each flag `false` when absent.
+
+The block list is nonempty, as [the schema][block-list] requires.
+
+[block-list]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/execute.yaml#L29-L33
+-/
 def simulatePayload (j : Json) : Read SimulatePayload := do
   let fs ← fields "payload" j
   let flag (name : String) : Read Bool := ((fs.lookup name).mapM (bool name)).map (·.getD false)
+  let blocks ← array "blockStateCalls" blockStateCall (← field "payload" fs "blockStateCalls")
+  if blocks.isEmpty then reject "blockStateCalls: empty array"
   return {
-    blockStateCalls := ← array "blockStateCalls" blockStateCall (← field "payload" fs
-      "blockStateCalls")
+    blockStateCalls := blocks
     traceTransfers := ← flag "traceTransfers"
     validation := ← flag "validation"
     returnFullTransactions := ← flag "returnFullTransactions" }
@@ -186,25 +201,16 @@ def simulatePayload (j : Json) : Read SimulatePayload := do
 
 namespace GenericTransaction
 
-/-- The type of a call of a simulation: its own, else type 2, as the notes say. -/
-def simulateType (tx : GenericTransaction) : UInt8 :=
-  match tx.type with
-  -- The type of the call, when it has one.
-  | some t => t
-  -- Without one, this replaces the kind that a call infers from its fields.
-  --
-  -- That kind reads a blob fee cap as type 3.
-  | none =>
-    -- The source is silent on the kinds that type 2 cannot carry.
-    --
-    -- EthLib's choice: authorizations make type 4.
-    if tx.authorizationList.any (!·.isEmpty) then 4
-    -- Blob hashes make type 3, as the fixtures show, and a blob fee cap alone does not.
-    else if tx.blobVersionedHashes.any (!·.isEmpty) then 3
-    -- EthLib's choice: a gas price makes type 0, or type 1 with an access list.
-    else if tx.gasPrice.isSome then if tx.accessList.isSome then 1 else 0
-    -- Else type 2, as the notes say.
-    else 2
+/-- The type of a call of a simulation that names none, in place of the kind its fields imply. -/
+def simulateKind (tx : GenericTransaction) : TxType :=
+  -- The source is silent on the kinds that type 2 cannot carry: EthLib makes authorizations type 4.
+  if tx.authorizationList.any (!·.isEmpty) then .setCode
+  -- Blob hashes make type 3, as the fixtures show, and a blob fee cap alone does not.
+  else if tx.blobVersionedHashes.any (!·.isEmpty) then .blob
+  -- EthLib's choice: a gas price makes type 0, or type 1 with an access list.
+  else if tx.gasPrice.isSome then if tx.accessList.isSome then .accessList else .legacy
+  -- Else type 2, as the notes say.
+  else .feeMarket
 
 /-- A call of a simulation with its defaults filled in. -/
 def withDefaults (tx : GenericTransaction) (nonce gas : Nat) : GenericTransaction :=
@@ -212,8 +218,8 @@ def withDefaults (tx : GenericTransaction) (nonce gas : Nat) : GenericTransactio
   --
   -- The other fields keep their defaults of a call: no value, no data and no fee.
   { tx with
-    -- The type of a call of a simulation.
-    type := some tx.simulateType
+    -- The type of the call, else that of a simulation, as the byte of the field.
+    type := some (tx.type.getD tx.simulateKind.toByte)
     -- The nonce of the sender, its default included, after the earlier calls.
     nonce := some (tx.nonce.getD nonce)
     -- The gas that the block has left.
@@ -231,7 +237,7 @@ structure SimulateChoices where
 
   The [schema of the time][time] takes the block time of the network, 12 seconds on Mainnet.
 
-  [time]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/schemas/execute.yaml#L116-L119
+  [time]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/execute.yaml#L118-L121
   -/
   blockTime : Nat := 12
   /-- The block time is positive, so the gap blocks have increasing times. -/
@@ -304,7 +310,7 @@ def checkOrder (blockTime number time : Nat) : List PlannedBlock → Except RpcE
     -- The number increases, else code -38020.
     ensure (number < b.number)
       (blockNumberOrder.toRpcError (some s!"{b.number} <= {number}"))
-    -- EthLib's choice: a block number at or above `2^64` fails with code -38020 too.
+    -- A block number at or above `2^64` fails with code -38020 too, as the notes require.
     --
     -- An override holds 64 bits, so no number of an override follows `2^64 - 1`.
     ensure (b.number < 2 ^ 64)
@@ -312,7 +318,7 @@ def checkOrder (blockTime number time : Nat) : List PlannedBlock → Except RpcE
     -- The time is past that of the block before, the last gap block if any, else code -38021.
     let before := time + blockTime * b.gap
     ensure (before < b.time) (blockTimeOrder.toRpcError (some s!"{b.time} <= {before}"))
-    -- EthLib's choice: a time at or above `2^64`, as a default time can be, fails with -38021.
+    -- A time at or above `2^64`, as a default time can be, fails with -38021, as the notes require.
     --
     -- An override holds 64 bits, so no time of an override follows `2^64 - 1`.
     ensure (b.time < 2 ^ 64) (blockTimeOrder.toRpcError (some s!"{b.time} >= {2 ^ 64}"))
@@ -327,10 +333,12 @@ def AccountOverride.changesState (o : AccountOverride) : Bool :=
 /-- The storage of an account after an override of its slots. -/
 def StorageOverride.apply (storage : Std.ExtTreeMap Bytes32 U256) :
     StorageOverride → Std.ExtTreeMap Bytes32 U256
+  -- The slots are written as a block writes them: a slot set to zero leaves the storage.
+  --
   -- A full override replaces the whole storage.
-  | .full slots => slots.foldl (fun m (k, v) => m.insert k v) ∅
+  | .full slots => State.BlockState.applySlots ∅ (.ofList slots compare)
   -- A diff override sets its slots and keeps the others.
-  | .diff slots => slots.foldl (fun m (k, v) => m.insert k v) storage
+  | .diff slots => State.BlockState.applySlots storage (.ofList slots compare)
 
 /-- The state after the override of the account at an address.
 

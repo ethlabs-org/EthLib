@@ -3,6 +3,8 @@ module
 public import EthLib.Execution.Proofs.Evm.OpTables.Parts
 public import EthLib.Execution.Proofs.Evm.Gas.Prices
 public import EthLib.Execution.Proofs.Evm.Call.Reads
+import EthLib.Execution.Proofs.Evm.Instructions.SelfDestruct
+import EthLib.Execution.Proofs.Evm.Instructions.Storage
 
 /-!
 # Proofs: the instructions that read accounts, use storage, log and self-destruct follow the tables
@@ -25,7 +27,7 @@ variable {fork : Fork} {Meter : Type} [GasMeter Meter] [LawfulGasMeter Meter]
 
 /-- BALANCE takes a word, leaves one and pays at least its price. -/
 theorem balanceStep_moves {evm after : Evm fork Meter} (h : balanceStep evm = .ok after) :
-    Moves 1 1 (balanceCost fork false) evm after := by
+    Moves 1 1 (balanceCost fork .warm) evm after := by
   obtain ⟨⟨word, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
   obtain ⟨_, h2, h⟩ := Base.bind_ok_iff.mp h
   obtain ⟨_, h3, h⟩ := Base.bind_ok_iff.mp h
@@ -36,7 +38,7 @@ theorem balanceStep_moves {evm after : Evm fork Meter} (h : balanceStep evm = .o
 
 /-- EXTCODESIZE takes a word, leaves one and pays at least its price. -/
 theorem extcodesizeStep_moves {evm after : Evm fork Meter} (h : extcodesizeStep evm = .ok after) :
-    Moves 1 1 (externalBaseCost fork false) evm after := by
+    Moves 1 1 (externalBaseCost fork .warm) evm after := by
   obtain ⟨⟨word, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
   obtain ⟨_, h2, h⟩ := Base.bind_ok_iff.mp h
   obtain ⟨_, -, h⟩ := Base.bind_ok_iff.mp h
@@ -48,7 +50,7 @@ theorem extcodesizeStep_moves {evm after : Evm fork Meter} (h : extcodesizeStep 
 
 /-- EXTCODECOPY takes four words and pays at least its price. -/
 theorem extcodecopyStep_moves {evm after : Evm fork Meter} (h : extcodecopyStep evm = .ok after) :
-    Moves 4 0 (externalBaseCost fork false) evm after := by
+    Moves 4 0 (externalBaseCost fork .warm) evm after := by
   obtain ⟨⟨word, _⟩, h1, h⟩ := Base.bind_ok_iff.mp h
   obtain ⟨⟨_, _⟩, h2, h⟩ := Base.bind_ok_iff.mp h
   obtain ⟨⟨_, _⟩, h3, h⟩ := Base.bind_ok_iff.mp h
@@ -60,13 +62,13 @@ theorem extcodecopyStep_moves {evm after : Evm fork Meter} (h : extcodecopyStep 
     (popWord_moves h4)).trans (accessAddress_moves _ _)).trans
     (chargeGasAndMemory_moves h5)).trans
     (recordAccountRead_moves _ (Base.toAddressMasked word))).weaken (t' := 4)
-    (l' := 0) (p' := externalBaseCost fork false) (hp := by
+    (l' := 0) (p' := externalBaseCost fork .warm) (hp := by
       simp only [Nat.add_zero, Nat.zero_add]
       exact Nat.le_trans (externalBaseCost_le _ _) (Nat.le_add_right _ _))).keep rfl rfl rfl rfl
 
 /-- EXTCODEHASH takes a word, leaves one and pays at least its price. -/
 theorem extcodehashStep_moves {evm after : Evm fork Meter} (h : extcodehashStep evm = .ok after) :
-    Moves 1 1 (extcodehashCost fork false) evm after := by
+    Moves 1 1 (extcodehashCost fork .warm) evm after := by
   obtain ⟨⟨word, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
   obtain ⟨_, h2, h⟩ := Base.bind_ok_iff.mp h
   obtain ⟨_, h3, h⟩ := Base.bind_ok_iff.mp h
@@ -80,11 +82,10 @@ theorem accountStep_moves {op : Op} {f : Evm fork Meter → Except EvmError (Evm
     {evm after : Evm fork Meter} {takes leaves : Nat} {immediate : UInt8}
     (hf : accountStep fork op = some f) (hw : op.stackWords immediate = some (takes, leaves))
     (h : f evm = .ok after) : Moves takes leaves (op.constantGas fork) evm after := by
-  cases op <;> simp only [accountStep, Option.some.injEq, reduceCtorEq] at hf <;>
+  cases op <;> simp only [accountStep, reduceCtorEq] at hf <;>
     simp only [Op.stackWords, Option.some.injEq, Prod.mk.injEq] at hw <;> obtain ⟨rfl, rfl⟩ := hw
-  all_goals (repeat' split at hf) <;> (try simp only [Option.some.injEq] at hf) <;> (try subst hf)
+  all_goals (try split at hf) <;> cases hf
   all_goals first
-    | cases hf
     | exact balanceStep_moves h
     | exact extcodesizeStep_moves h
     | exact extcodecopyStep_moves h
@@ -94,10 +95,10 @@ theorem accountStep_moves {op : Op} {f : Evm fork Meter → Except EvmError (Evm
 /-! ## Storage -/
 
 /-- SSTORE costs at least its constant price, at every fork. -/
-theorem constantGas_sstore_le (fork : Fork) (original current new : U256) (cold : Bool) :
-    Op.constantGas fork .sstore ≤ sstoreCost fork original current new cold := by
+theorem constantGas_sstore_le (fork : Fork) (original current new : U256) (access : AccessKind) :
+    Op.constantGas fork .sstore ≤ sstoreCost fork original current new access := by
   unfold Op.constantGas sstoreCost sstoreCase sstoreReadCost sstoreResetCost
-  dsimp only [gasSchedule, sloadCost]
+  dsimp only [sloadCost]
   cases fork <;> simp (config := { decide := true }) only [ite_true, ite_false]
   all_goals repeat' split
   -- Before Istanbul, a write is a set or a reset, never an unchanged or a dirty slot.
@@ -107,7 +108,7 @@ theorem constantGas_sstore_le (fork : Fork) (original current new : U256) (cold 
 
 /-- SLOAD takes a word, leaves one and pays at least its price. -/
 theorem sloadStep_moves {evm after : Evm fork Meter} (h : sloadStep evm = .ok after) :
-    Moves 1 1 (sloadCost fork false) evm after := by
+    Moves 1 1 (sloadCost fork .warm) evm after := by
   obtain ⟨⟨word, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
   obtain ⟨_, h2, h⟩ := Base.bind_ok_iff.mp h
   obtain ⟨_, h3, h⟩ := Base.bind_ok_iff.mp h
@@ -120,25 +121,12 @@ theorem sloadStep_moves {evm after : Evm fork Meter} (h : sloadStep evm = .ok af
 /-- SSTORE takes two words and pays at least its price, or halts once it has read the slot. -/
 theorem sstoreStep_follows {evm after : Evm fork Meter} (h : sstoreStep evm = .ok after) :
     FollowsTables 2 0 (Op.constantGas fork .sstore) evm after := by
-  unfold sstoreStep at h
-  split at h
-  · cases h
-  obtain ⟨⟨word, _⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨⟨new, e2⟩, h2, h⟩ := Base.bind_ok_iff.mp h
-  dsimp only at h
-  split at h
-  · cases h
+  obtain ⟨-, word, _, new, e2, h1, h2, -, h⟩ := sstoreStep_eq_ok h
   have m := (((popWord_moves h1).trans (popWord_moves h2)).trans
     (accessStorageKey_moves e2 e2.message.currentTarget (U256.toBeBytes word))).trans
     (recordStorageRead_moves _ e2.message.currentTarget (U256.toBeBytes word))
-  rcases keepReads_eq_ok_halt h with h | ⟨e, -, he, rfl⟩
-  · obtain ⟨_, h3, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨_, h4, h⟩ := Base.bind_ok_iff.mp h
-    split at h
-    · cases h
-    obtain ⟨_, -, h⟩ := Base.bind_ok_iff.mp h
-    cases h
-    refine (((((m.trans (refillStateGas_moves _ _)).trans (chargeGas_moves h3)).trans
+  rcases h with ⟨_, _, _, h3, h4, -, -, rfl⟩ | ⟨e, he, rfl⟩
+  · refine (((((m.trans (refillStateGas_moves _ _)).trans (chargeGas_moves h3)).trans
       (chargeStateGas_moves h4)).weaken (t' := 2) (l' := 0) (p' := Op.constantGas fork .sstore)
       (hp := ?_)).follows rfl rfl rfl rfl)
     simp only [Nat.add_zero, Nat.zero_add]
@@ -168,6 +156,20 @@ theorem tstoreStep_moves {evm after : Evm fork Meter} (h : tstoreStep evm = .ok 
   · cases h
     exact ((((popWord_moves h1).trans (popWord_moves h2)).trans (chargeGas_moves h3)).weaken
       (t' := 2) (l' := 0) (p' := OPCODE_TSTORE)).keep rfl rfl rfl rfl
+
+/-- An instruction of transient storage takes and leaves its words.
+
+It pays at least its constant price. -/
+theorem transientStorageStep_moves {op : Op}
+    {f : Evm fork Meter → Except EvmError (Evm fork Meter)} {evm after : Evm fork Meter}
+    {takes leaves : Nat} {immediate : UInt8} (hf : transientStorageStep fork op = some f)
+    (hw : op.stackWords immediate = some (takes, leaves)) (h : f evm = .ok after) :
+    Moves takes leaves (op.constantGas fork) evm after := by
+  cases op <;> simp only [transientStorageStep, reduceCtorEq] at hf <;> split at hf <;> cases hf <;>
+    simp only [Op.stackWords, Option.some.injEq, Prod.mk.injEq] at hw <;>
+    obtain ⟨rfl, rfl⟩ := hw
+  · exact tloadStep_moves h
+  · exact tstoreStep_moves h
 
 /-! ## Logs -/
 
@@ -200,12 +202,23 @@ theorem logStep_moves {n : Nat} {evm after : Evm fork Meter} (h : logStep n evm 
       (p' := OPCODE_LOG_BASE + OPCODE_LOG_TOPIC * n) (hp := by simp only [logCost]; omega))).keep
       rfl rfl rfl rfl
 
+/-- An instruction of a log takes its words and pays at least its constant price. -/
+theorem logOpStep_moves {op : Op} {f : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    {evm after : Evm fork Meter} {takes leaves : Nat} {immediate : UInt8}
+    (hf : logOpStep op = some f) (hw : op.stackWords immediate = some (takes, leaves))
+    (h : f evm = .ok after) : Moves takes leaves (op.constantGas fork) evm after := by
+  cases op <;> simp only [logOpStep, Option.some.injEq, reduceCtorEq] at hf
+  subst hf
+  simp only [Op.stackWords, Option.some.injEq, Prod.mk.injEq] at hw
+  obtain ⟨rfl, rfl⟩ := hw
+  exact logStep_moves h
+
 /-! ## SELFDESTRUCT -/
 
 /-- SELFDESTRUCT takes a word and pays at least its price, or halts once it has read the state. -/
 theorem selfdestructStep_follows {evm after : Evm fork Meter}
     (h : selfdestructStep fork evm = .ok after) :
-    FollowsTables 1 0 (gasSchedule fork).OPCODE_SELFDESTRUCT_BASE evm after := by
+    FollowsTables 1 0 (selfdestructBaseCost fork) evm after := by
   unfold selfdestructStep at h
   by_cases hs : fork ≥ .glamsterdam ∧ evm.message.isStatic = true
   · simp only [hs, and_self, ↓reduceIte] at h
@@ -219,14 +232,11 @@ theorem selfdestructStep_follows {evm after : Evm fork Meter}
   rcases keepReads_eq_ok_halt h with h | ⟨e, -, he, rfl⟩
   · obtain ⟨e2, h2, h⟩ := Base.bind_ok_iff.mp h
     obtain ⟨e3, h3, h⟩ := Base.bind_ok_iff.mp h
-    unfold finishSelfdestruct at h
-    split at h
-    · cases h
-    · obtain ⟨_, -, h⟩ := Base.bind_ok_iff.mp h
-      cases h
-      exact ((((m.trans (chargeGas_moves h2)).trans (chargeStateGas_moves h3)).weaken (t' := 1)
-        (l' := 0) (p' := (gasSchedule fork).OPCODE_SELFDESTRUCT_BASE)
-        (hp := by simp only [selfdestructCost]; omega)).follows rfl rfl rfl rfl)
+    -- The end of SELFDESTRUCT returns a run, whose result keeps the stack, gas, code and jumps.
+    obtain ⟨_, rfl⟩ := finishSelfdestruct_steps h
+    exact ((((m.trans (chargeGas_moves h2)).trans (chargeStateGas_moves h3)).weaken (t' := 1)
+      (l' := 0) (p' := selfdestructBaseCost fork)
+      (hp := by simp only [selfdestructCost]; omega)).follows rfl rfl rfl rfl)
   · exact .halt m (Nat.le_refl _) he
 
 end EthLib.Execution.Evm

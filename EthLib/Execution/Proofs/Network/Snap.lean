@@ -143,14 +143,15 @@ theorem capabilityLength_ne_zero_iff {c : Networking.Devp2p.Capability} :
 namespace SnapMessage
 
 /-- Each access list of a message keeps the bytes of its own encoding. -/
-def Kept (m : SnapMessage) : Prop :=
-  ∀ e ∈ m.kept, Serialization.Rlp.encode e.item = .ok e.bytes
+def EncodedItemsAgree (m : SnapMessage) : Prop :=
+  ∀ e ∈ m.encodedItems, Serialization.Rlp.encode e.item = .ok e.bytes
 
 /-- A message whose ID the version uses reads back from its ID and its item.
 
 Its access lists must keep their own encodings, and `data` must encode its item. -/
 theorem ofItem_toItem {version : SnapVersion} {m : SnapMessage} {data : ByteArray}
-    (hm : usesId version m.id) (hk : m.Kept) (hd : Serialization.Rlp.encode m.toItem = .ok data) :
+    (hm : usesId version m.id) (hk : m.EncodedItemsAgree)
+    (hd : Serialization.Rlp.encode m.toItem = .ok data) :
     ofItem version m.id m.toItem data = .ok m := by
   cases m
   case blockAccessLists i ls =>
@@ -172,7 +173,7 @@ When `data` encodes the item, each access list keeps its own encoding. -/
 theorem ofItem_eq_ok_iff {version : SnapVersion} {id : Nat} {item : Item} {data : ByteArray}
     {m : SnapMessage} (hd : Serialization.Rlp.encode item = .ok data) :
     ofItem version id item data = .ok m ↔
-      id = m.id ∧ usesId version m.id ∧ item = m.toItem ∧ m.Kept := by
+      id = m.id ∧ usesId version m.id ∧ item = m.toItem ∧ m.EncodedItemsAgree := by
   constructor
   · intro h
     unfold ofItem at h
@@ -200,7 +201,7 @@ theorem ofItem_eq_ok_iff {version : SnapVersion} {id : Nat} {item : Item} {data 
           rw [Item.field_bind_eq_ok] at h
           obtain ⟨_, rfl, h⟩ := h
         cases h
-        all_goals exact ⟨rfl, hu, rfl, by simp [Kept, kept]⟩
+        all_goals exact ⟨rfl, hu, rfl, by simp [EncodedItemsAgree, encodedItems]⟩
     · simp [hu, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
   · rintro ⟨rfl, hm, rfl, hk⟩
     exact ofItem_toItem hm hk hd
@@ -221,8 +222,9 @@ theorem encode_of_decode {version : SnapVersion} {id : Nat} {data : ByteArray} {
 /-- Each access list that the decoder reads from `data` keeps the bytes of its encoding.
 
 So its hash reads those bytes, and no caller has to encode it again. -/
-theorem kept_of_decode {version : SnapVersion} {id : Nat} {data : ByteArray} {m : SnapMessage}
-    (h : decode version id data = .ok m) : m.Kept := by
+theorem encodedItemsAgree_of_decode {version : SnapVersion} {id : Nat} {data : ByteArray}
+    {m : SnapMessage}
+    (h : decode version id data = .ok m) : m.EncodedItemsAgree := by
   unfold decode at h
   cases hd : Serialization.Rlp.decode data with
   | error e => simp [hd, Except.mapError, bind, Except.bind] at h
@@ -235,7 +237,7 @@ theorem kept_of_decode {version : SnapVersion} {id : Nat} {data : ByteArray} {m 
 
 Its access lists must keep the bytes of their own encodings. -/
 theorem decode_encode {version : SnapVersion} {m : SnapMessage} {data : ByteArray}
-    (hm : usesId version m.id) (hk : m.Kept) (h : m.encode = .ok data) :
+    (hm : usesId version m.id) (hk : m.EncodedItemsAgree) (h : m.encode = .ok data) :
     decode version m.id data = .ok m := by
   -- The encoder writes the RLP item of the message, so the RLP decoder reads that item back.
   have hd : Serialization.Rlp.encode m.toItem = .ok data := by
@@ -248,8 +250,8 @@ theorem decode_encode {version : SnapVersion} {m : SnapMessage} {data : ByteArra
 
 The access lists of each must keep the bytes of their own encodings. -/
 theorem eq_of_encode_eq {version : SnapVersion} {m₁ m₂ : SnapMessage} {data : ByteArray}
-    (hm₁ : usesId version m₁.id) (hk₁ : m₁.Kept) (h₁ : m₁.encode = .ok data)
-    (hk₂ : m₂.Kept) (h₂ : m₂.encode = .ok data) (hid : m₁.id = m₂.id) : m₁ = m₂ := by
+    (hm₁ : usesId version m₁.id) (hk₁ : m₁.EncodedItemsAgree) (h₁ : m₁.encode = .ok data)
+    (hk₂ : m₂.EncodedItemsAgree) (h₂ : m₂.encode = .ok data) (hid : m₁.id = m₂.id) : m₁ = m₂ := by
   -- Both decode from the same ID and the same bytes, and decoding is a function.
   have e₂ := decode_encode (hid ▸ hm₁) hk₂ h₂
   rw [← hid, decode_encode hm₁ hk₁ h₁] at e₂
@@ -280,7 +282,7 @@ theorem messageCount_le_iff_unknownId {version : SnapVersion} {n : Nat} :
     simp [ofItem, hu, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
   · intro h
     refine Nat.not_lt.mp fun hlt => ?_
-    have last (m : SnapMessage) (hm : usesId version m.id) (hk : m.Kept)
+    have last (m : SnapMessage) (hm : usesId version m.id) (hk : m.EncodedItemsAgree)
         (hm' : ∃ data, Serialization.Rlp.encode m.toItem = .ok data)
         (hid : m.id = version.messageCount - 1) : False := by
       obtain ⟨data, hd⟩ : ∃ data, Serialization.Rlp.encode m.toItem = .ok data := hm'
@@ -288,8 +290,10 @@ theorem messageCount_le_iff_unknownId {version : SnapVersion} {n : Nat} :
       rw [ofItem_toItem hm hk hd] at this
       cases this
     cases version
-    · exact last (.trieNodes 0 []) (by decide) (by simp [Kept, kept]) ⟨_, rfl⟩ rfl
-    · exact last (.blockAccessLists 0 []) (by decide) (by simp [Kept, kept]) ⟨_, rfl⟩ rfl
+    · exact last (.trieNodes 0 []) (by decide) (by simp [EncodedItemsAgree, encodedItems])
+        ⟨_, rfl⟩ rfl
+    · exact last (.blockAccessLists 0 []) (by decide)
+        (by simp [EncodedItemsAgree, encodedItems]) ⟨_, rfl⟩ rfl
 
 /-- A response that answers a request repeats its request ID. -/
 theorem requestId_of_answers {request response : SnapMessage}
@@ -349,16 +353,74 @@ theorem of_accessListsAnswer {expected : List Hash32} {lists : List Encoded}
 
 /-! ## Trie node paths -/
 
-/-- A path of 32 bytes reads as its 64 nibbles. -/
-theorem readPath_full {bytes : ByteArray} (h : bytes.size = 32) :
-    readPath bytes = .ok (Trie.bytesToNibbleList bytes) := by
-  simp [readPath, h]
+/-- An account hash of 32 bytes reads as its 64 nibbles. -/
+theorem readAccountHash_of_size {bytes : ByteArray} (h : bytes.size = 32) :
+    readAccountHash bytes = .ok (Trie.bytesToNibbleList bytes) := by
+  simp [readAccountHash, h]
 
-/-- A compact path of fewer than 32 bytes reads as the nibbles it encodes, whatever its flag. -/
+/-- An account hash of any other length is rejected, with its length. -/
+theorem readAccountHash_of_size_ne {bytes : ByteArray} (h : bytes.size ≠ 32) :
+    readAccountHash bytes = .error (.accountHashLength bytes.size) := by
+  simp [readAccountHash, h]
+
+/-- A compact path of at most 63 nibbles reads as the nibbles it encodes, whatever its flag.
+
+Its encoding has 32 bytes at 62 and 63 nibbles, and it still reads as a compact path. -/
 theorem readPath_compact (path : TriePath) (isLeaf : Bool)
-    (h : (Trie.nibbleListToCompact path isLeaf).size < 32) :
+    -- The path has at most 63 nibbles, so its encoding has at most 32 bytes.
+    (h : path.length ≤ 63) :
     readPath (Trie.nibbleListToCompact path isLeaf) = .ok path := by
-  simp [readPath, Nat.ne_of_lt h, h, Trie.compactToNibbleList_nibbleListToCompact]
+  have hsize := Trie.size_nibbleListToCompact path isLeaf
+  simp [readPath, show (Trie.nibbleListToCompact path isLeaf).size ≤ 32 by omega,
+    Trie.compactToNibbleList_nibbleListToCompact]
+
+/-- A compact path of 64 or more nibbles exceeds 32 bytes and is rejected. -/
+theorem readPath_compact_eq_error (path : TriePath) (isLeaf : Bool)
+    -- The path has at least 64 nibbles, so its encoding has at least 33 bytes.
+    (h : 64 ≤ path.length) :
+    readPath (Trie.nibbleListToCompact path isLeaf) =
+      .error (.pathLength (path.length / 2 + 1)) := by
+  have hsize := Trie.size_nibbleListToCompact path isLeaf
+  unfold readPath
+  rw [ite_eq_right (by omega), hsize]
+
+/-- With either flag, a compact path reads back as itself exactly when it has at most 63 nibbles. -/
+theorem readPath_compact_eq_ok_iff (path : TriePath) (isLeaf : Bool) :
+    readPath (Trie.nibbleListToCompact path isLeaf) = .ok path ↔ path.length ≤ 63 := by
+  refine ⟨fun hread => Nat.le_of_not_gt fun hgt => ?_, readPath_compact path isLeaf⟩
+  -- From 64 nibbles the read fails.
+  rw [readPath_compact_eq_error path isLeaf (by omega)] at hread
+  cases hread
+
+/-- Bytes read as a path exactly when they encode it compactly and it has at most 63 nibbles.
+
+So no bytes read as a path of more than 63 nibbles. -/
+theorem readPath_eq_ok_iff (bytes : ByteArray) (path : TriePath) :
+    readPath bytes = .ok path ↔
+      -- The bytes are the compact encoding of the path, with the leaf flag or without it.
+      (Trie.nibbleListToCompact path true = bytes ∨ Trie.nibbleListToCompact path false = bytes) ∧
+        -- The path has at most 63 nibbles, so its encoding has at most 32 bytes.
+        path.length ≤ 63 := by
+  constructor
+  · intro h
+    unfold readPath at h
+    split at h
+    · split at h
+      · rename_i decoded hdec
+        obtain ⟨decodedPath, isLeaf⟩ := decoded
+        simp only [Except.ok.injEq] at h
+        subst h
+        -- The decoder accepts only encodings, and an encoding of 32 bytes has at most 63 nibbles.
+        have henc := Trie.nibbleListToCompact_of_compactToNibbleList hdec
+        have hsize := Trie.size_nibbleListToCompact decodedPath isLeaf
+        rw [henc] at hsize
+        refine ⟨?_, by omega⟩
+        cases isLeaf
+        · exact .inr henc
+        · exact .inl henc
+      · cases h
+    · cases h
+  · rintro ⟨hbytes | hbytes, hlen⟩ <;> subst hbytes <;> exact readPath_compact path _ hlen
 
 /-- A group read from a list of paths asks for one node per path after the first.
 
@@ -373,11 +435,33 @@ theorem nodeCount_readGroup {paths : List ByteArray} {group : PathGroup}
     subst h
     simp [nodeCount]
   · simp only [readGroup] at h
-    cases ha : readPath account <;> cases hs : readPath slot <;>
+    cases ha : readAccountHash account <;> cases hs : readPath slot <;>
       cases hm : more.mapM readPath <;>
       simp [ha, hs, hm, bind, Except.bind, pure, Except.pure] at h
     subst h
     simp [nodeCount, mapM_ok_length hm]
+
+/-- The account of a storage group read from a list of paths is a full path of 64 nibbles. -/
+theorem length_account_of_readGroup {paths : List ByteArray} {account : TriePath}
+    {slots : List TriePath} {nonempty : slots ≠ []}
+    -- The list reads as a storage group with this account.
+    (h : readGroup paths = .ok (.storage account slots nonempty)) :
+    account.length = 64 := by
+  rcases paths with _ | ⟨first, _ | ⟨slot, more⟩⟩
+  · cases h
+  · simp only [readGroup] at h
+    cases hr : readPath first <;> simp [hr, bind, Except.bind, pure, Except.pure] at h
+  · simp only [readGroup] at h
+    cases ha : readAccountHash first <;> cases hs : readPath slot <;>
+      cases hm : more.mapM readPath <;>
+      simp [ha, hs, hm, bind, Except.bind, pure, Except.pure] at h
+    obtain ⟨rfl, -⟩ := h
+    -- Only 32 bytes read as an account hash, and they hold 64 nibbles.
+    by_cases hsize : first.size = 32
+    · rw [readAccountHash_of_size hsize, Except.ok.injEq] at ha
+      rw [← ha, Trie.length_bytesToNibbleList, hsize]
+    · rw [readAccountHash_of_size_ne hsize] at ha
+      cases ha
 
 /-- The lists of paths read as one group each, in order. -/
 theorem length_readGroups {paths : List (List ByteArray)} {groups : List PathGroup}
@@ -466,7 +550,7 @@ private theorem length_of_mapM_eq_some {slotsOf : Hash32 → Option (List (Range
 
 /-- The request finds no state exactly when the node lacks the root or a requested account. -/
 theorem storageRangesWanted_eq_none_iff
-    {storage : Hash32 → Option (Hash32 → Option (List (RangeEntry ByteArray)))} {root : Hash32}
+    {storage : StorageByRoot} {root : Hash32}
     {accounts : List Hash32} {start : Hash32} :
     storageRangesWanted storage root accounts start = none ↔
       storage root = none ∨
@@ -483,7 +567,7 @@ theorem storageRangesWanted_eq_none_iff
 
 /-- Without the state, the only answer that follows the rule is the empty reply. -/
 theorem servesStorageRanges_of_none
-    {storage : Hash32 → Option (Hash32 → Option (List (RangeEntry ByteArray)))} {root : Hash32}
+    {storage : StorageByRoot} {root : Hash32}
     {accounts : List Hash32} {start : Hash32}
     (h : storageRangesWanted storage root accounts start = none)
     {slots : List (List (RangeEntry ByteArray))} {proof : List ByteArray} :
@@ -491,19 +575,29 @@ theorem servesStorageRanges_of_none
       slots = [] ∧ proof = [] := by
   simp [servesStorageRanges, h]
 
-/-- With the state, an answer follows the rule exactly when its ranges follow the wanted ones.
-
-It must hold a slot when one is wanted, and a range when an account is requested. -/
+/-- With the state, an answer follows the rule exactly when its ranges follow the wanted ones. -/
 theorem servesStorageRanges_of_some
-    {storage : Hash32 → Option (Hash32 → Option (List (RangeEntry ByteArray)))} {root : Hash32}
+    -- Take the slots that the node holds under each state root, the request and the wanted ranges.
+    {storage : StorageByRoot} {root : Hash32}
     {accounts : List Hash32} {start : Hash32} {wanted : List (List (RangeEntry ByteArray))}
+    -- The node has the state and every requested account, and the request wants `wanted`.
     (h : storageRangesWanted storage root accounts start = some wanted)
+    -- Take the ranges and the proof of the answer.
     {slots : List (List (RangeEntry ByteArray))} {proof : List ByteArray} :
+    -- The answer follows the rule.
     servesStorageRanges storage root accounts start slots proof = true ↔
-      (slots = [] ∨ ∃ (before : List (List (RangeEntry ByteArray)))
+      -- The answer holds no range.
+      (slots = [] ∨
+        -- Or its ranges are some ranges `before` followed by a last range `last`.
+        ∃ (before : List (List (RangeEntry ByteArray)))
           (last rest : List (RangeEntry ByteArray)),
-        slots = before ++ [last] ∧ before ++ [last ++ rest] <+: wanted) ∧
-        (wanted.flatten ≠ [] → slots.flatten ≠ []) ∧ (accounts ≠ [] → slots ≠ []) := by
+          slots = before ++ [last] ∧
+          -- And `before`, then `last` followed by some `rest`, start the wanted ranges.
+          before ++ [last ++ rest] <+: wanted) ∧
+        -- It holds a slot when one is wanted.
+        (wanted.flatten ≠ [] → slots.flatten ≠ []) ∧
+        -- It holds a range when an account is requested.
+        (accounts ≠ [] → slots ≠ []) := by
   simp only [servesStorageRanges, h, Bool.and_eq_true, rangesPrefix_iff, Bool.or_eq_true,
     List.isEmpty_iff, Bool.not_eq_true', List.isEmpty_eq_false_iff]
   constructor
@@ -515,7 +609,7 @@ theorem servesStorageRanges_of_some
 
 /-- The wanted ranges hold one range for each requested account. -/
 theorem length_storageRangesWanted
-    {storage : Hash32 → Option (Hash32 → Option (List (RangeEntry ByteArray)))} {root : Hash32}
+    {storage : StorageByRoot} {root : Hash32}
     {accounts : List Hash32} {start : Hash32} {wanted : List (List (RangeEntry ByteArray))}
     (h : storageRangesWanted storage root accounts start = some wanted) :
     wanted.length = accounts.length := by
@@ -531,7 +625,7 @@ theorem length_storageRangesWanted
 
 /-- An answer that follows the rule holds at most one range for each requested account. -/
 theorem length_le_of_servesStorageRanges
-    {storage : Hash32 → Option (Hash32 → Option (List (RangeEntry ByteArray)))} {root : Hash32}
+    {storage : StorageByRoot} {root : Hash32}
     {accounts : List Hash32} {start : Hash32} {slots : List (List (RangeEntry ByteArray))}
     {proof : List ByteArray}
     (h : servesStorageRanges storage root accounts start slots proof = true) :
@@ -548,7 +642,7 @@ theorem length_le_of_servesStorageRanges
 
 /-- With the state, the wanted ranges themselves follow the rule, with any proof. -/
 theorem servesStorageRanges_wanted
-    {storage : Hash32 → Option (Hash32 → Option (List (RangeEntry ByteArray)))} {root : Hash32}
+    {storage : StorageByRoot} {root : Hash32}
     {accounts : List Hash32} {start : Hash32} {wanted : List (List (RangeEntry ByteArray))}
     (h : storageRangesWanted storage root accounts start = some wanted) (proof : List ByteArray) :
     servesStorageRanges storage root accounts start wanted proof = true := by
@@ -562,7 +656,7 @@ theorem servesStorageRanges_wanted
 
 So the requester never reads the answer of a node with the state as that reply. -/
 theorem servesStorageRanges_nil_of_some
-    {storage : Hash32 → Option (Hash32 → Option (List (RangeEntry ByteArray)))} {root : Hash32}
+    {storage : StorageByRoot} {root : Hash32}
     {accounts : List Hash32} {start : Hash32} {wanted : List (List (RangeEntry ByteArray))}
     (h : storageRangesWanted storage root accounts start = some wanted) (hne : accounts ≠ [])
     (proof : List ByteArray) :
@@ -575,7 +669,7 @@ theorem servesStorageRanges_nil_of_some
 
 The prefix rule also keeps it from skipping a slot after the start. -/
 theorem le_of_servesStorageRanges_single
-    {storage : Hash32 → Option (Hash32 → Option (List (RangeEntry ByteArray)))} {root : Hash32}
+    {storage : StorageByRoot} {root : Hash32}
     {account start : Hash32} {slots : List (List (RangeEntry ByteArray))}
     {proof : List ByteArray}
     (h : servesStorageRanges storage root [account] start slots proof = true) :
@@ -608,16 +702,23 @@ theorem le_of_servesStorageRanges_single
       · obtain rfl : range = last := by simpa using hl
         exact hfrom (range ++ rest) (by rw [← htail]; simp) entry (by simp [hentry])
 
-/-- A node with the root but without one of two requested accounts.
-
-It must send the empty reply, so it may not send a range for the other account. -/
+/-- A node with the root but without one of two requested accounts may not send a range. -/
 theorem servesStorageRanges_missing
-    {storage : Hash32 → Option (Hash32 → Option (List (RangeEntry ByteArray)))} {root : Hash32}
-    {slotsOf : Hash32 → Option (List (RangeEntry ByteArray))} (hroot : storage root = some slotsOf)
+    -- Take the slots that the node holds under each state root, and the root.
+    {storage : StorageByRoot} {root : Hash32}
+    -- Take the slots of each account under the root.
+    {slotsOf : Hash32 → Option (List (RangeEntry ByteArray))}
+    -- The node has the state of the root.
+    (hroot : storage root = some slotsOf)
+    -- Take two requested accounts, `present` and `missing`, and a range.
     {present missing : Hash32} {range : List (RangeEntry ByteArray)}
+    -- The node does not have the account `missing`.
     (hmissing : slotsOf missing = none)
+    -- Take the starting hash and the proof of the answer.
     {start : Hash32} {proof : List ByteArray} :
+    -- One range for the other account, `present`, does not follow the rule.
     servesStorageRanges storage root [present, missing] start [range] proof = false ∧
+      -- That range followed by an empty range fails too, since the node must send the empty reply.
       servesStorageRanges storage root [present, missing] start [range, []] proof = false := by
   have hw : storageRangesWanted storage root [present, missing] start = none :=
     storageRangesWanted_eq_none_iff.mpr (.inr ⟨slotsOf, hroot, missing, by simp, hmissing⟩)
@@ -629,5 +730,176 @@ theorem servesStorageRanges_missing
   · cases hs : servesStorageRanges storage root [present, missing] start [range, []] proof
     · rfl
     · simpa using (h _).mp hs
+
+/-! ## The account range that a node sends -/
+
+/-- The request finds no state exactly when the node lacks the root. -/
+theorem accountRangeWanted_eq_none_iff {accountsAt : AccountsByRoot} {root start limit : Hash32} :
+    accountRangeWanted accountsAt root start limit = none ↔ accountsAt root = none := by
+  unfold accountRangeWanted
+  cases accountsAt root <;> simp
+
+/-- Without the state, the only answer that follows the rule is the empty reply. -/
+theorem servesAccountRange_of_none {accountsAt : AccountsByRoot} {root start limit : Hash32}
+    (h : accountRangeWanted accountsAt root start limit = none)
+    {accounts : List (RangeEntry Item)} {proof : List ByteArray} :
+    servesAccountRange accountsAt root start limit accounts proof = true ↔
+      accounts = [] ∧ proof = [] := by
+  simp [servesAccountRange, h]
+
+/-- With the state, an answer follows the rule exactly when it starts the wanted accounts.
+
+It must hold an account when one is wanted. -/
+theorem servesAccountRange_of_some {accountsAt : AccountsByRoot} {root start limit : Hash32}
+    -- Take the wanted accounts.
+    {wanted : List (RangeEntry Item)}
+    -- The node has the state of the root, and the request wants `wanted`.
+    (h : accountRangeWanted accountsAt root start limit = some wanted)
+    -- Take the accounts and the proof of the answer.
+    {accounts : List (RangeEntry Item)} {proof : List ByteArray} :
+    -- The answer follows the rule.
+    servesAccountRange accountsAt root start limit accounts proof = true ↔
+      -- Its accounts start the wanted ones.
+      accounts <+: wanted ∧
+        -- It holds an account when one is wanted.
+        (wanted ≠ [] → accounts ≠ []) := by
+  simp only [servesAccountRange, h, Bool.and_eq_true, List.isPrefixOf_iff_prefix, Bool.or_eq_true,
+    List.isEmpty_iff, Bool.not_eq_true', List.isEmpty_eq_false_iff]
+  constructor
+  · rintro ⟨hp, hw⟩
+    exact ⟨hp, fun hne => hw.resolve_left hne⟩
+  · rintro ⟨hp, hw⟩
+    exact ⟨hp, (Classical.em (wanted = [])).imp id hw⟩
+
+/-- With the state, the wanted accounts themselves follow the rule, with any proof. -/
+theorem servesAccountRange_wanted {accountsAt : AccountsByRoot} {root start limit : Hash32}
+    {wanted : List (RangeEntry Item)}
+    (h : accountRangeWanted accountsAt root start limit = some wanted)
+    (proof : List ByteArray) :
+    servesAccountRange accountsAt root start limit wanted proof = true :=
+  (servesAccountRange_of_some h).mpr ⟨List.prefix_refl _, id⟩
+
+/-- The wanted accounts, with the state: those up to the limit hash, then the first one after it. -/
+private theorem accountRangeWanted_of_some {accountsAt : AccountsByRoot}
+    -- Take the root, the two hashes and the accounts that the node holds under the root.
+    {root start limit : Hash32} {stored : List (RangeEntry Item)}
+    -- The node holds those accounts under the root.
+    (hroot : accountsAt root = some stored) :
+    -- The request wants the accounts below.
+    accountRangeWanted accountsAt root start limit =
+      -- The accounts from the starting hash up to the limit hash.
+      some ((stored.filter fun entry => !decide (entry.hash.toList < start.toList)).filter
+          (fun entry => !decide (limit.toList < entry.hash.toList)) ++
+        -- Then the first account from the starting hash on that is after the limit hash, if any.
+        ((stored.filter fun entry => !decide (entry.hash.toList < start.toList)).filter
+          fun entry => decide (limit.toList < entry.hash.toList)).take 1) := by
+  simp [accountRangeWanted, hroot]
+
+/-- With the state of an account from the starting hash on, the empty reply breaks the rule. -/
+theorem servesAccountRange_nil_of_some {accountsAt : AccountsByRoot} {root start limit : Hash32}
+    -- Take the accounts that the node holds under the root.
+    {stored : List (RangeEntry Item)} (hroot : accountsAt root = some stored)
+    -- One of them is `entry`.
+    {entry : RangeEntry Item} (hentry : entry ∈ stored)
+    -- It is at the starting hash or after it.
+    (hstart : ¬entry.hash.toList < start.toList)
+    -- Take any proof.
+    (proof : List ByteArray) :
+    -- The empty reply does not follow the rule.
+    servesAccountRange accountsAt root start limit [] proof = false := by
+  have hfrom : entry ∈ stored.filter fun entry => !decide (entry.hash.toList < start.toList) :=
+    List.mem_filter.mpr ⟨hentry, by simpa using hstart⟩
+  cases hs : servesAccountRange accountsAt root start limit [] proof
+  · rfl
+  · have hw := ((servesAccountRange_of_some (accountRangeWanted_of_some hroot)).mp hs).2
+    -- The account is wanted, inside the limit hash or as the first one after it.
+    refine absurd rfl (hw ?_)
+    by_cases hpast : limit.toList < entry.hash.toList
+    · have hmem : entry ∈
+          (stored.filter fun entry => !decide (entry.hash.toList < start.toList)).filter
+          fun entry => decide (limit.toList < entry.hash.toList) :=
+        List.mem_filter.mpr ⟨hfrom, by simpa using hpast⟩
+      intro hnil
+      have := congrArg List.length hnil
+      simp only [List.length_append, List.length_take, List.length_nil] at this
+      have := List.length_pos_of_mem hmem
+      omega
+    · have hmem : entry ∈
+          (stored.filter fun entry => !decide (entry.hash.toList < start.toList)).filter
+          fun entry => !decide (limit.toList < entry.hash.toList) :=
+        List.mem_filter.mpr ⟨hfrom, by simpa using hpast⟩
+      exact List.ne_nil_of_mem (List.mem_append_left _ hmem)
+
+/-- Every account of an answer that follows the rule is stored, at the starting hash or after. -/
+theorem mem_of_servesAccountRange {accountsAt : AccountsByRoot} {root start limit : Hash32}
+    -- Take the accounts that the node holds under the root.
+    {stored : List (RangeEntry Item)} (hroot : accountsAt root = some stored)
+    -- Take an answer and its proof.
+    {accounts : List (RangeEntry Item)} {proof : List ByteArray}
+    -- The answer follows the rule.
+    (h : servesAccountRange accountsAt root start limit accounts proof = true)
+    -- Take an account of the answer.
+    {entry : RangeEntry Item} (hentry : entry ∈ accounts) :
+    -- The node holds it, and it is not before the starting hash.
+    entry ∈ stored ∧ ¬entry.hash.toList < start.toList := by
+  have hp := ((servesAccountRange_of_some (accountRangeWanted_of_some hroot)).mp h).1
+  have hwanted := hp.subset hentry
+  -- Both parts of the wanted accounts are taken from those from the starting hash on.
+  have hfrom : entry ∈ stored.filter fun entry => !decide (entry.hash.toList < start.toList) := by
+    rcases List.mem_append.mp hwanted with hin | hafter
+    · exact (List.mem_filter.mp hin).1
+    · exact (List.mem_filter.mp (List.mem_of_mem_take hafter)).1
+  simpa using List.mem_filter.mp hfrom
+
+/-- An account of an answer that follows the rule, after the limit hash, is its last one.
+
+It is the first stored account from the starting hash on that is after the limit hash. -/
+theorem getLast_of_servesAccountRange {accountsAt : AccountsByRoot} {root start limit : Hash32}
+    -- Take the accounts that the node holds under the root.
+    {stored : List (RangeEntry Item)} (hroot : accountsAt root = some stored)
+    -- Take an answer and its proof.
+    {accounts : List (RangeEntry Item)} {proof : List ByteArray}
+    -- The answer follows the rule.
+    (h : servesAccountRange accountsAt root start limit accounts proof = true)
+    -- Take an account of the answer.
+    {entry : RangeEntry Item} (hentry : entry ∈ accounts)
+    -- That account is after the limit hash.
+    (hpast : limit.toList < entry.hash.toList) :
+    -- The answer ends with that account.
+    accounts.getLast? = some entry ∧
+      -- It is the first stored account from the starting hash on after the limit hash.
+      (stored.filter fun other => !decide (other.hash.toList < start.toList) &&
+        decide (limit.toList < other.hash.toList)).head? = some entry := by
+  have hp := ((servesAccountRange_of_some (accountRangeWanted_of_some hroot)).mp h).1
+  generalize hfrom : stored.filter (fun entry => !decide (entry.hash.toList < start.toList)) =
+    fromStart at hp
+  -- The account is after the limit hash, so it is not among those inside.
+  have hnotin : entry ∉ fromStart.filter fun entry => !decide (limit.toList < entry.hash.toList) :=
+    fun hin => by simpa [hpast] using (List.mem_filter.mp hin).2
+  -- So it is the first one after the limit hash.
+  have hfirst : (fromStart.filter fun entry => decide (limit.toList < entry.hash.toList)).head? =
+      some entry := by
+    rcases List.mem_append.mp (hp.subset hentry) with hin | hafter
+    · exact absurd hin hnotin
+    · rw [List.take_one] at hafter
+      simpa using hafter
+  refine ⟨?_, ?_⟩
+  · rw [List.take_one, hfirst] at hp
+    obtain ⟨rest, hrest⟩ := hp
+    cases rest with
+    | nil =>
+      simp only [List.append_nil, Option.toList_some] at hrest
+      rw [hrest, List.getLast?_concat]
+    | cons x xs =>
+      -- A shorter prefix lies inside the accounts up to the limit hash, which lack the account.
+      have hlength := congrArg List.length hrest
+      simp only [List.length_append, List.length_cons, Option.toList_some,
+        List.length_nil] at hlength
+      have hprefix : accounts <+: fromStart.filter fun entry =>
+          !decide (limit.toList < entry.hash.toList) :=
+        List.prefix_of_prefix_length_le ⟨_, hrest⟩ (List.prefix_append _ _) (by omega)
+      exact absurd (hprefix.subset hentry) hnotin
+  · rw [← hfrom, List.filter_filter] at hfirst
+    simpa [Bool.and_comm] using hfirst
 
 end EthLib.Execution.Network

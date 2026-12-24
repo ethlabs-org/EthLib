@@ -184,7 +184,7 @@ theorem run_floor_of_withdrawable {g R z y : ForkedBeaconState preset}
     have grows := registryGrows_of_chainSteps pre.chainSteps
     obtain ⟨val, found⟩ : ∃ val, m.state.validators.data[i]? = some val :=
       ⟨_, Array.getElem?_eq_getElem (Nat.lt_of_lt_of_le inside grows)⟩
-    have limitM : capAt m i ≤ (withdrawalMaxEffectiveBalance preset m.fork val).toNat := by
+    have limitM : capAt m i ≤ (maxEffectiveBalanceAtFork preset m.fork val).toNat := by
       simp [capAt, found]
     have unwVal := unwithdrawn_after ((Run.nil.snoc step).append after) forkM holds.exitsOrdered
       unwithdrawn found

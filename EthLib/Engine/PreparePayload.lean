@@ -45,7 +45,7 @@ The blocks are read in the order of the list, so of two blocks that both qualify
 
 The two conditions on the total difficulty are those of [EIP-3675].
 
-[EIP-3675]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-3675.md#definitions
+[EIP-3675]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-3675.md#definitions
 -/
 def getPowBlockAtTerminalTotalDifficulty (config : Config) (powChain : List PowBlock) :
     Except ProposerError (Option PowBlock) :=
@@ -160,13 +160,22 @@ def prepareExecutionPayload (config : Config) (state : BeaconState preset fork)
     -- The finalized block is the payload of the finalized beacon block.
     --
     -- The fee recipient is the one that the proposer suggests.
-    return some (⟨headBlockHash, safeBlockHash, finalizedBlockHash⟩, {
+    return some ({ headBlockHash, safeBlockHash, finalizedBlockHash }, {
       timestamp, prevRandao, suggestedFeeRecipient, withdrawals, parentBeaconBlockRoot
       -- The fields from Gloas have no value before Gloas.
       slotNumber := fun gloas => absurd gloas (Nat.not_le_of_lt bellatrix.2)
       targetGasLimit := fun gloas => absurd gloas (Nat.not_le_of_lt bellatrix.2) })
 
 /-! ## The forkchoice update of a proposer, from Gloas -/
+
+/-- From Gloas: the parent on which a proposer builds its payload. -/
+structure PayloadParent (preset : Preset) (fork : Fork) where
+  /-- The state that the payload attributes read. -/
+  state : BeaconState preset fork
+  /-- The withdrawals of the payload. -/
+  withdrawals : Array Consensus.Withdrawal
+  /-- The block hash at the head of the forkchoice update. -/
+  headBlockHash : Hash32
 
 /-- From Gloas: the parent on which a proposer builds, and the withdrawals of its payload.
 
@@ -179,7 +188,7 @@ It fails when the choice fails, or when the store holds no payload to build on.
 It also fails when that payload or its withdrawals fail. -/
 def payloadParentGloas (config : Config) (checks : SignatureChecks) (store : Store preset fork)
     (head : ForkChoiceNode) (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork) :
-    Except ProposerError (BeaconState preset fork × Array Consensus.Withdrawal × Hash32) := do
+    Except ProposerError (PayloadParent preset fork) := do
   -- The latest bid of the state, read before any payload applies.
   let parentBid := state.latestExecutionPayloadBid gloas
   -- The fork choice says, at the slot of the proposal, whether to build on the full head.
@@ -202,12 +211,13 @@ def payloadParentGloas (config : Config) (checks : SignatureChecks) (store : Sto
     let expected ←
       (getExpectedWithdrawals state (Nat.le_trans (by decide) gloas)).mapError .transition
     -- The head of the update is the block hash of the latest bid.
-    return (state, expected.withdrawals, parentBid.blockHash)
+    return { state, withdrawals := expected.withdrawals, headBlockHash := parentBid.blockHash }
   else
     -- On the empty node, the state stays, with the withdrawals that it records.
     --
     -- The head of the update is the parent block hash of the latest bid.
-    return (state, (state.payloadExpectedWithdrawals gloas).data, parentBid.parentBlockHash)
+    return { state, withdrawals := (state.payloadExpectedWithdrawals gloas).data,
+             headBlockHash := parentBid.parentBlockHash }
 
 /-- From Gloas: the forkchoice update of a proposer, with its payload attributes.
 
@@ -224,7 +234,8 @@ def prepareExecutionPayloadGloas (config : Config) (checks : SignatureChecks)
   -- The head and the withdrawals come from the parent on which the proposer builds.
   --
   -- From here the state is the one after the payload of the parent, when the proposer builds on it.
-  let (state, withdrawals, headBlockHash) ← payloadParentGloas config checks store head state gloas
+  let parent ← payloadParentGloas config checks store head state gloas
+  let state := parent.state
   -- The timestamp is the time of the slot of the state.
   let timestamp ← (computeTimeAtSlot config state.genesisTime state.slot).mapError .arith
   -- The RANDAO mix is that of the current epoch of the state.
@@ -242,10 +253,10 @@ def prepareExecutionPayloadGloas (config : Config) (checks : SignatureChecks)
   -- The update may also name the columns that the node custodies, one bit per column.
   --
   -- The guide of the proposer names none, while the fork choice says that a node should name them.
-  return (⟨headBlockHash, safeBlockHash, finalizedBlockHash⟩, {
+  return ({ headBlockHash := parent.headBlockHash, safeBlockHash, finalizedBlockHash }, {
     -- The fee recipient is the one that the proposer suggests.
     timestamp, prevRandao, suggestedFeeRecipient
-    withdrawals := fun _ => withdrawals.toList.map executionWithdrawal
+    withdrawals := fun _ => parent.withdrawals.toList.map executionWithdrawal
     parentBeaconBlockRoot := fun _ => parentBeaconBlockRoot
     -- The slot is the slot of the state.
     slotNumber := fun _ => state.slot

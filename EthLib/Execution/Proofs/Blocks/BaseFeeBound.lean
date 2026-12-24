@@ -1,23 +1,29 @@
 module
 
+public import EthLib.Execution.Proofs.Blocks.BodyGas
 public import EthLib.Execution.Proofs.Blocks.Supply
-public import EthLib.Execution.Proofs.Blocks.Validate
+public import EthLib.Execution.Proofs.Blocks.Validity
 public import EthLib.Execution.Proofs.Fees.BaseFee
 
 /-!
-# Proofs: the supply of ether bounds the base fee that a block passes on
+# Proofs: bounds on the base fee that a block passes on
 
 A block burns its base fee for each unit of gas it uses, out of the supply before it.
 
 The base fee rises only after a block above its target, so it is at most what that supply pays.
 
-So the base fee that a block passes on stays below `2^64` when its own does.
+It stays below `2^64` when its own does and that supply is small for the target.
 
-That needs the supply over the target below `2^63`.
+From Glamsterdam the burn covers at least 4/5 of the header's gas, so a form uses 5/4 of the supply.
 
-Source: [EIP-1559][eip1559], the base fee and its burn.
+It stays below `2^256` when its own does: before a rise, a sender pays it from a balance in a word.
+
+Sources: [EIP-1559][eip1559], [EIP-3529][eip3529], and [EIP-7778][eip7778] with [EIP-8037][eip8037].
 
 [eip1559]: https://eips.ethereum.org/EIPS/eip-1559#specification
+[eip3529]: https://eips.ethereum.org/EIPS/eip-3529#specification
+[eip7778]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7778.md#specification
+[eip8037]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8037.md#block-level-gas-accounting
 -/
 
 @[expose] public section
@@ -48,47 +54,205 @@ private theorem paid_of_stateTransition {chain : BlockChain} {fork : Fork}
     simp only [headerBurnedWei, Transactions.baseFeeOf, hLondon, ↓reduceDIte, blockEnvironment]
     exact Nat.le_add_right _ _
   -- A block that passes its checks uses at most its gas limit.
-  obtain ⟨parent, -, hParent, hhead⟩ := checkBlock_checkHeader (stateTransition_eq_ok h).2.2.1
-  obtain ⟨-, -, -, used, -⟩ := checkHeader_eq_ok_iff.mp hhead
-  refine ⟨used, ?_⟩
+  refine ⟨stateTransition_gasUsed_le h, ?_⟩
   rw [Nat.mul_comm]
   omega
 
-/-- The base fee that a block passes on is at most its own, or what the supply before it pays.
+/-- From London, a block burns its base fee for at least four fifths of its gas used.
 
-What the supply pays is the fee after a full block at `S / (t + 1)`.
+That burn comes out of the supply before it and what it creates.
 
-Here `S` is the supply before the block plus the ether it creates, and `t` is its target.
+It also uses at most its gas limit.
 
-The block passes the transition, from London to before Glamsterdam. -/
-theorem stateTransition_expectedBaseFee_le {chain : BlockChain} {fork : Fork}
+The block passes the transition. -/
+private theorem paid_five_fourths_of_stateTransition {chain : BlockChain} {fork : Fork}
     {block : Block fork Transaction} {checkSeal : Bool} {post : State}
-    (hLondon : .london ≤ fork) (hFork : fork < .glamsterdam)
+    (hLondon : .london ≤ fork)
     (h : stateTransition chain block checkSeal = .ok post) :
+    block.header.gasUsed ≤ block.header.gasLimit ∧
+      4 * (block.header.baseFeePerGas hLondon * block.header.gasUsed) ≤
+        5 * (chain.state.supply + createdWei block) := by
+  obtain ⟨hashes, output, hHashes, hOutput, hle⟩ := stateTransition_supply_le h
+  -- The block uses at most its gas limit.
+  refine ⟨stateTransition_gasUsed_le h, ?_⟩
+  obtain ⟨run, -⟩ := stateTransition_steps h
+  obtain ⟨hashes', hHashes', hOutput', -⟩ := runBody_eq_ok.mp run.bodyOk
+  cases Except.ok.inj (hHashes'.symm.trans hHashes)
+  -- The transition ran the same body, so its output checks hold of the same output.
+  have hChecks := run.outputChecksOk
+  rw [Except.ok.inj (hOutput'.symm.trans hOutput)] at hChecks
+  -- The gas used of the header is the larger count of the body.
+  obtain ⟨bodyRun, rfl⟩ := applyBody_steps hOutput
+  have hBound := applyTransactions_gas_le_cumulativeGasUsed bodyRun.txsOk
+  have hUsed : block.header.gasUsed = bodyRun.result.gas.gasUsed :=
+    (of_outputChecks hChecks).1.symm
+  -- The burn counts the gas used after the refunds at the base fee.
+  simp only [burnedWei, Transactions.baseFeeOf, hLondon, ↓reduceDIte, blockEnvironment] at hle
+  have hBurn : bodyRun.txs.cumulativeGasUsed * block.header.baseFeePerGas hLondon ≤
+      chain.state.supply + createdWei block :=
+    Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans (Nat.le_add_left _ post.supply) hle)
+  have hGas : 4 * block.header.gasUsed ≤ 5 * bodyRun.txs.cumulativeGasUsed := by
+    rw [hUsed]
+    show 4 * max bodyRun.txs.gas.execution bodyRun.txs.gas.state ≤ _
+    omega
+  have hMul := Nat.mul_le_mul_left (block.header.baseFeePerGas hLondon) hGas
+  -- Four fifths of the gas used at the base fee is within the burn, which the supply pays.
+  rw [Nat.mul_left_comm]
+  calc _ ≤ _ := hMul
+    _ = 5 * (bodyRun.txs.cumulativeGasUsed * block.header.baseFeePerGas hLondon) := by ac_rfl
+    _ ≤ _ := Nat.mul_le_mul_left 5 hBurn
+
+/-- From London, a block that passes its transition has the base fee that its parent gives.
+
+The parent is the last recent block of the chain. -/
+theorem stateTransition_baseFee_eq {chain : BlockChain} {fork : Fork}
+    {block : Block fork Transaction} {checkSeal : Bool} {post : State} {parent : RecentBlock}
+    (hLondon : .london ≤ fork) (h : stateTransition chain block checkSeal = .ok post)
+    (hLast : chain.recent.getLast? = some parent) :
+    block.header.baseFeePerGas hLondon = expectedBaseFeeAcross parent.header := by
+  obtain ⟨run, -⟩ := stateTransition_steps h
+  obtain ⟨parent', hLast', _, hHead⟩ := checkBlock_checkHeaderWithoutSeal run.checksOk
+  obtain ⟨-, -, -, -, -, fee, -⟩ := checkHeaderWithoutSeal_eq_ok_iff.mp hHead
+  -- The check reads the same last recent block.
+  cases hLast.symm.trans hLast'
+  exact fee hLondon
+
+/-- From London, the base fee times the gas limit of a transaction is below `2^256`.
+
+The transaction is in a block that passes its transition.
+
+Its sender holds its gas limit at a price of at least the base fee, in a balance below `2^256`. -/
+theorem stateTransition_baseFee_mul_txGas_lt {chain : BlockChain} {fork : Fork}
+    {block : Block fork Transaction} {checkSeal : Bool} {post : State}
+    (hLondon : .london ≤ fork) (h : stateTransition chain block checkSeal = .ok post) :
+    ∀ tx ∈ block.transactions, block.header.baseFeePerGas hLondon * tx.gas.toNat < 2 ^ 256 := by
+  intro tx htx
+  obtain ⟨run, -⟩ := stateTransition_steps h
+  obtain ⟨_, -, hApply, -⟩ := runBody_eq_ok.mp run.bodyOk
+  obtain ⟨_, _, _, -, -, hTxs, -⟩ := applyBody_receipts hApply
+  obtain ⟨_, state, included, hIncluded⟩ := applyTransactions_checkInclusion hTxs tx htx
+  -- The base fee of the block is the base fee that the check reads.
+  have hBase := Transactions.checkInclusion_baseFee_le hIncluded
+  simp only [Transactions.baseFeeOf, hLondon, ↓reduceDIte, blockEnvironment] at hBase
+  -- The sender holds the gas limit at the price, which is at least the base fee.
+  have hPaid := Transactions.checkInclusion_no_overdraw hIncluded
+  have hMul := Nat.mul_le_mul_right tx.gas.toNat hBase
+  rw [Nat.mul_comm included.gasPrice] at hMul
+  omega
+
+/-- The base fee that a block passes on is at most its own, or what the supply before it pays. -/
+theorem stateTransition_expectedBaseFee_le
+    -- The chain, the fork, the block, the seal flag and the post state.
+    {chain : BlockChain} {fork : Fork}
+    {block : Block fork Transaction} {checkSeal : Bool} {post : State}
+    -- The fork is London or later.
+    (hLondon : .london ≤ fork)
+    -- The fork is before Glamsterdam.
+    (hFork : fork < .glamsterdam)
+    -- The block passes the transition.
+    (h : stateTransition chain block checkSeal = .ok post) :
+    -- The base fee that the block passes on is at most the larger of two fees.
     expectedBaseFee hLondon block.header ≤
+      -- The first is the base fee of the block.
       max (block.header.baseFeePerGas hLondon)
+        -- The second is the fee after a full block at `S / (t + 1)`.
         (calculateBaseFeePerGas block.header.gasLimit block.header.gasLimit
+          -- Here `S` is the supply before the block plus the ether that the block creates.
           ((chain.state.supply + createdWei block) /
+            -- The target `t` is the gas limit over the elasticity multiplier.
             (block.header.gasLimit / ELASTICITY_MULTIPLIER + 1))) :=
   let ⟨used, paid⟩ := paid_of_stateTransition hLondon hFork h
   calculateBaseFeePerGas_le_of_mul_le used paid
 
-/-- The base fee that a block passes on is below `2^64` while the supply over the target is small.
-
-The block's own base fee is below `2^64`.
-
-The supply before it plus the ether it creates, over its target plus one, is below `2^63`.
-
-The block passes the transition, from London to before Glamsterdam. -/
-theorem stateTransition_expectedBaseFee_lt_two_pow_64 {chain : BlockChain} {fork : Fork}
+/-- The base fee a block passes on is below `2^64` while the supply over the target is small. -/
+theorem stateTransition_expectedBaseFee_lt_two_pow_64
+    -- The chain, the fork, the block, the seal flag and the post state.
+    {chain : BlockChain} {fork : Fork}
     {block : Block fork Transaction} {checkSeal : Bool} {post : State}
-    (hLondon : .london ≤ fork) (hFork : fork < .glamsterdam)
+    -- The fork is London or later.
+    (hLondon : .london ≤ fork)
+    -- The fork is before Glamsterdam.
+    (hFork : fork < .glamsterdam)
+    -- The block passes the transition.
     (h : stateTransition chain block checkSeal = .ok post)
+    -- The block's own base fee is below `2^64`.
     (fee : block.header.baseFeePerGas hLondon < 2 ^ 64)
+    -- The supply before it plus the ether it creates, over its target plus one, is below `2^63`.
     (small : (chain.state.supply + createdWei block) /
       (block.header.gasLimit / ELASTICITY_MULTIPLIER + 1) < 2 ^ 63) :
+    -- The base fee that the block passes on is below `2^64`.
     expectedBaseFee hLondon block.header < 2 ^ 64 :=
   let ⟨used, paid⟩ := paid_of_stateTransition hLondon hFork h
   calculateBaseFeePerGas_lt_two_pow_64 used paid fee small
+
+/-- From London, a block passes on at most its own base fee, or what the supply pays. -/
+theorem stateTransition_expectedBaseFee_le_five_fourths
+    -- The chain, the fork, the block, the seal flag and the post state.
+    {chain : BlockChain} {fork : Fork}
+    {block : Block fork Transaction} {checkSeal : Bool} {post : State}
+    -- The fork is London or later.
+    (hLondon : .london ≤ fork)
+    -- The block passes the transition.
+    (h : stateTransition chain block checkSeal = .ok post) :
+    -- The base fee that the block passes on is at most the larger of two fees.
+    expectedBaseFee hLondon block.header ≤
+      -- The first is the base fee of the block.
+      max (block.header.baseFeePerGas hLondon)
+        -- The second is the fee after a full block at `(5 S / 4) / (t + 1)`.
+        (calculateBaseFeePerGas block.header.gasLimit block.header.gasLimit
+          -- Here `S` is the supply before the block plus the ether that the block creates.
+          (5 * (chain.state.supply + createdWei block) / 4 /
+            -- The target `t` is the gas limit over the elasticity multiplier.
+            (block.header.gasLimit / ELASTICITY_MULTIPLIER + 1))) :=
+  let ⟨used, paid⟩ := paid_five_fourths_of_stateTransition hLondon h
+  calculateBaseFeePerGas_le_of_mul_le used (by omega)
+
+/-- From London, the base fee that a block passes on is below `2^64` while the supply is small. -/
+theorem stateTransition_expectedBaseFee_lt_two_pow_64_five_fourths
+    -- The chain, the fork, the block, the seal flag and the post state.
+    {chain : BlockChain} {fork : Fork}
+    {block : Block fork Transaction} {checkSeal : Bool} {post : State}
+    -- The fork is London or later.
+    (hLondon : .london ≤ fork)
+    -- The block passes the transition.
+    (h : stateTransition chain block checkSeal = .ok post)
+    -- The block's own base fee is below `2^64`.
+    (fee : block.header.baseFeePerGas hLondon < 2 ^ 64)
+    -- Five fourths of the supply plus the created ether, over the target plus one, is below `2^63`.
+    (small : 5 * (chain.state.supply + createdWei block) / 4 /
+      (block.header.gasLimit / ELASTICITY_MULTIPLIER + 1) < 2 ^ 63) :
+    -- The base fee that the block passes on is below `2^64`.
+    expectedBaseFee hLondon block.header < 2 ^ 64 :=
+  let ⟨used, paid⟩ := paid_five_fourths_of_stateTransition hLondon h
+  calculateBaseFeePerGas_lt_two_pow_64 used (by omega) fee small
+
+/-- From London, the base fee that a block passes on is below `2^256` when its own is.
+
+The block passes the transition. -/
+theorem stateTransition_expectedBaseFee_lt_two_pow_256 {chain : BlockChain} {fork : Fork}
+    {block : Block fork Transaction} {checkSeal : Bool} {post : State}
+    (hLondon : .london ≤ fork) (h : stateTransition chain block checkSeal = .ok post)
+    (fee : block.header.baseFeePerGas hLondon < 2 ^ 256) :
+    expectedBaseFee hLondon block.header < 2 ^ 256 := by
+  unfold expectedBaseFee
+  -- The block uses at most its gas limit.
+  have used := stateTransition_gasUsed_le h
+  rcases Nat.lt_or_ge (block.header.gasLimit / ELASTICITY_MULTIPLIER) block.header.gasUsed with
+    above | atMost
+  · -- A block above its target uses gas, so it holds a transaction.
+    obtain ⟨tx, htx⟩ : ∃ tx, tx ∈ block.transactions := by
+      cases hTxs : block.transactions with
+      | nil =>
+        rw [stateTransition_gasUsed_of_nil h hTxs] at above
+        exact absurd above (Nat.not_lt_zero _)
+      | cons tx _ => exact ⟨tx, List.mem_cons_self⟩
+    -- Its gas limit is at least 12000, so twice the base fee is below `2^256`.
+    have hPaid := stateTransition_baseFee_mul_txGas_lt hLondon h tx htx
+    have hGas := Nat.mul_le_mul_left (block.header.baseFeePerGas hLondon)
+      (stateTransition_txGas_ge h tx htx)
+    simp only [Evm.GasCosts.TX_BASE_COST] at hGas
+    exact calculateBaseFeePerGas_lt_two_pow_256 used (by omega)
+  · -- At or below its target the base fee does not rise.
+    exact Nat.lt_of_le_of_lt (calculateBaseFeePerGas_le_self _ atMost) fee
 
 end EthLib.Execution.Blocks

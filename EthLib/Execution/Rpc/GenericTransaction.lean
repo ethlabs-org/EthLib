@@ -7,9 +7,9 @@ public import EthLib.Execution.Rpc.Transaction
 
 The transaction of a call request.
 
-Source: [`transaction.yaml`][tx], at commit `1ca0818` of execution-apis: the fields and their types.
+Source: [`transaction.yaml`][tx], at commit `074c220` of execution-apis: the fields and their types.
 
-[tx]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/schemas/transaction.yaml
+[tx]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/transaction.yaml
 -/
 
 @[expose] public section
@@ -19,13 +19,13 @@ namespace EthLib.Execution.Rpc
 open Lean (Json)
 open EthLib.Base
 open EthLib.Serialization.JsonRpc
-open EthLib.Execution.Transactions (Access Authorization)
+open EthLib.Execution.Transactions (Access Authorization TxType)
 
 /-- The transaction of a call request, each field none when the request leaves it out.
 
 The methods of `execute.yaml` take it, as do the methods that sign, fill or send a transaction. -/
 structure GenericTransaction where
-  /-- The type of the transaction. -/
+  /-- The type of the transaction, the byte as the request names it. -/
   type : Option UInt8 := none
   /-- The nonce of the sender, which a call does not read. -/
   nonce : Option Nat := none
@@ -62,7 +62,9 @@ structure GenericTransaction where
   /-- The authorization list of EIP-7702. -/
   authorizationList : Option (List Authorization) := none
 
-/-- The names of the fields of the schema. -/
+/-- The names of the fields of the schema, the properties of [`GenericTransaction`][schema].
+
+[schema]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/transaction.yaml#L519-L600 -/
 def genericTransactionFields : List String :=
   ["type", "nonce", "to", "from", "gas", "value", "input", "gasPrice", "maxPriorityFeePerGas",
     "maxFeePerGas", "maxFeePerBlobGas", "accessList", "blobVersionedHashes", "blobs",
@@ -119,25 +121,26 @@ def namesFee (tx : GenericTransaction) : Bool :=
   -- A gas price, a fee cap or a priority fee, and not the blob fee cap.
   tx.gasPrice.isSome || tx.maxFeePerGas.isSome || tx.maxPriorityFeePerGas.isSome
 
-/-- The kind of the transaction: its type, else the latest kind whose own fields it has.
+/-- The kind that the fields of a request imply, EthLib's choice: the latest with its fields. -/
+def inferredKind (tx : GenericTransaction) : TxType :=
+  -- An authorization list: EIP-7702.
+  if tx.authorizationList.isSome then .setCode
+  -- Blob hashes or a blob fee cap: EIP-4844.
+  else if tx.blobVersionedHashes.isSome || tx.maxFeePerBlobGas.isSome then .blob
+  -- A fee cap or a priority fee: EIP-1559.
+  else if tx.maxFeePerGas.isSome || tx.maxPriorityFeePerGas.isSome then .feeMarket
+  -- An access list: EIP-2930.
+  else if tx.accessList.isSome then .accessList
+  -- Else a legacy transaction.
+  else .legacy
 
-A simulation fixes type 2 by default instead, and reads a blob fee cap alone as no kind. -/
-def kind (tx : GenericTransaction) : UInt8 :=
+/-- The kind of the request: its type, else the kind its fields imply; none for no type. -/
+def kind (tx : GenericTransaction) : Option TxType :=
   match tx.type with
-  -- The type of the request, when it names one.
-  | some t => t
-  -- Else EthLib's inference, since the source fixes no kind: the latest kind whose fields it has.
-  | none =>
-    -- An authorization list: type 4, EIP-7702.
-    if tx.authorizationList.isSome then 4
-    -- Blob hashes or a blob fee cap: type 3, EIP-4844.
-    else if tx.blobVersionedHashes.isSome || tx.maxFeePerBlobGas.isSome then 3
-    -- A fee cap or a priority fee: type 2, EIP-1559.
-    else if tx.maxFeePerGas.isSome || tx.maxPriorityFeePerGas.isSome then 2
-    -- An access list: type 1, EIP-2930.
-    else if tx.accessList.isSome then 1
-    -- Else a legacy transaction.
-    else 0
+  -- The type of the request, when it names one, and none for a byte of no type.
+  | some byte => TxType.ofByte? byte
+  -- Else the kind its fields imply, where a simulation takes its own default instead.
+  | none => some tx.inferredKind
 
 end GenericTransaction
 

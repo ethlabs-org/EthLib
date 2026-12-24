@@ -3,7 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.Totality.Run
 public import EthLib.Consensus.Proofs.Transition.Totality.RunFromAltair
 public import EthLib.Cryptography.Proofs.Bls.SignaturesCorrect
-import EthLib.Consensus.Proofs.Transition.Schedule
+import EthLib.Consensus.Proofs.Transition.OnForkSchedule
 import EthLib.Consensus.Proofs.ForkSchedule
 
 /-!
@@ -40,7 +40,9 @@ def witnessValidator : Validator where
 
 /-- The sync committee of the witness: its one key, at every seat.
 
-Its aggregate key is the generator times the 512 seats. -/
+Its aggregate key is the generator times the 512 seats.
+
+The Altair beacon chain specification sets 512 seats on mainnet, §Presets, Sync committee. -/
 def witnessCommittee : SyncCommittee Preset.mainnet where
   pubkeys := Vector.replicate _ witnessKey
   aggregatePubkey := Signatures.pointToPubkey (G1.mul G1.generator 512)
@@ -54,35 +56,49 @@ def altairWitnessState : BeaconState Preset.mainnet .altair where
   genesisTime := 0
   genesisValidatorsRoot := Vector.replicate 32 0
   -- The slot is the first one of epoch 74240, the Altair fork epoch.
+  --
+  -- The Altair fork logic specification sets that epoch on mainnet, §Configs.
   slot := 74240 * 32
   forkVersions :=
-    ⟨Config.mainnet.GENESIS_FORK_VERSION, Config.mainnet.ALTAIR_FORK_VERSION, 74240⟩
-  latestBlockHeader := ⟨0, 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0⟩
+    { previousVersion := Config.mainnet.GENESIS_FORK_VERSION
+      currentVersion := Config.mainnet.ALTAIR_FORK_VERSION
+      epoch := 74240 }
+  latestBlockHeader :=
+    { slot := 0
+      proposerIndex := 0
+      parentRoot := Vector.replicate 32 0
+      stateRoot := Vector.replicate 32 0
+      bodyRoot := Vector.replicate 32 0 }
   blockRoots := .ofVector (Vector.replicate _ (Vector.replicate 32 0))
   stateRoots := .ofVector (Vector.replicate _ (Vector.replicate 32 0))
   historicalRoots := ⟨#[], by simp⟩
   -- The deposit data counts one deposit.
-  eth1Data := fun _ => ⟨Vector.replicate 32 0, 1, Vector.replicate 32 0⟩
+  eth1Data := fun _ =>
+    { depositRoot := Vector.replicate 32 0, depositCount := 1, blockHash := Vector.replicate 32 0 }
   eth1DataVotes := fun _ => ⟨#[], by simp⟩
   -- The deposit index is past that one deposit.
   eth1DepositIndex := fun _ => 1
   -- The registry holds the one validator of the witness.
-  validators := .ofData #[witnessValidator] fun _ => by decide
+  validators := .ofData #[witnessValidator]
+    (Serialization.Ssz.withinBound_forkLimit_none fun _ => by decide)
   -- The validator holds `10^5` ETH.
-  balances := ⟨#[10 ^ 14], fun _ => by decide⟩
+  balances := ⟨#[10 ^ 14], Serialization.Ssz.withinBound_forkLimit_none fun _ => by decide⟩
   randaoMixes := .ofVector (Vector.replicate _ (Vector.replicate 32 0))
   slashings := .ofVector (Vector.replicate _ 0)
   previousEpochAttestations := fun before => absurd before (by decide)
   currentEpochAttestations := fun before => absurd before (by decide)
   -- No one has voted.
-  previousEpochParticipation := fun _ => ⟨#[0], fun _ => by decide⟩
-  currentEpochParticipation := fun _ => ⟨#[0], fun _ => by decide⟩
+  previousEpochParticipation := fun _ => ⟨#[0],
+    Serialization.Ssz.withinBound_forkLimit_none fun _ => by decide⟩
+  currentEpochParticipation := fun _ => ⟨#[0],
+    Serialization.Ssz.withinBound_forkLimit_none fun _ => by decide⟩
   justificationBits := ⟨Vector.replicate _ false⟩
   -- Every checkpoint is at genesis, so the chain is in the leak.
-  previousJustifiedCheckpoint := ⟨GENESIS_EPOCH, Vector.replicate 32 0⟩
-  currentJustifiedCheckpoint := ⟨GENESIS_EPOCH, Vector.replicate 32 0⟩
-  finalizedCheckpoint := ⟨GENESIS_EPOCH, Vector.replicate 32 0⟩
-  inactivityScores := fun _ => ⟨#[0], fun _ => by decide⟩
+  previousJustifiedCheckpoint := { epoch := GENESIS_EPOCH, root := Vector.replicate 32 0 }
+  currentJustifiedCheckpoint := { epoch := GENESIS_EPOCH, root := Vector.replicate 32 0 }
+  finalizedCheckpoint := { epoch := GENESIS_EPOCH, root := Vector.replicate 32 0 }
+  inactivityScores := fun _ => ⟨#[0],
+    Serialization.Ssz.withinBound_forkLimit_none fun _ => by decide⟩
   -- Both sync committees hold its key at every seat.
   currentSyncCommittee := fun _ => .of witnessCommittee
   nextSyncCommittee := fun _ => .of witnessCommittee
@@ -313,11 +329,11 @@ theorem processSlotsAcross_exists_ok_altairWitnessState {checks : SignatureCheck
       ⟨(drawFits_presets _).1, fun _ _ _ _ _ => (drawFits_presets _).1⟩) sized limit
     (fun _ _ reached reachedOk _ => Nat.lt_of_not_le fun pq => by
       -- On mainnet PQ never starts, so a run on the schedule never reaches it.
-      have on := advanceSlotsAcross_onSchedule (checks := checks)
+      have on := advanceSlotsAcross_onForkSchedule (checks := checks)
         Config.forkEpochsOrdered_mainnet (forked := ⟨.altair, altairWitnessState⟩)
-        (by unfold OnSchedule; rw [witness_slot]; decide) reachedOk
-      unfold OnSchedule at on
-      have isPq : Config.mainnet.forkAtEpoch
+        (by unfold OnForkSchedule; rw [witness_slot]; decide) reachedOk
+      unfold OnForkSchedule at on
+      have isPq : Config.mainnet.consensusForkAtEpoch
           (computeEpochAtSlot Preset.mainnet reached.state.slot) = .pq := by
         rw [← on]
         revert pq

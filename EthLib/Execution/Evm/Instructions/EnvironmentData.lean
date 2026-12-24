@@ -30,7 +30,7 @@ The EIPs that add or change an instruction define it:
 [eip4399]: https://eips.ethereum.org/EIPS/eip-4399#specification
 [eip4844]: https://eips.ethereum.org/EIPS/eip-4844#opcode-to-get-versioned-hashes
 [eip7516]: https://eips.ethereum.org/EIPS/eip-7516#specification
-[eip7843]: https://eips.ethereum.org/EIPS/eip-7843#specification
+[eip7843]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7843.md#specification
 -/
 
 @[expose] public section
@@ -164,7 +164,7 @@ def environmentStep (fork : Fork) : Op → Option (Evm fork Meter → Except Evm
       --
       -- It reaches `2^256` at an excess blob gas of about 177.4457 times the update fraction.
       --
-      -- With the mainnet schedule of Dencun, that is an excess of 592398316.
+      -- With the mainnet blob schedule of Dencun, that is an excess of 592398316.
       some (readNumber OPCODE_BLOBBASEFEE fun evm => evm.message.blockEnv.blobBaseFee h)
     else none
   | .slotnum =>

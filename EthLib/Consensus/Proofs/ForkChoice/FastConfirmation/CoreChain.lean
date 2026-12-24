@@ -763,7 +763,7 @@ abbrev coreDepartedUnslashedSum (pq : .pq ≤ fork) (updates : List (BeaconState
 
 The run contains the slot step from `mid` that runs the epoch.
 
-Its next slot starts an epoch, so `epochIfLast` ran `processEpoch` on that step.
+Its next slot starts an epoch, so `processEpochIfLastSlot` ran `processEpoch` on that step.
 
 `update` is the input of that slot's attesting-set update, and `next` its output. -/
 def Run.UpdateAt {config : Config} {checks : SignatureChecks}
@@ -998,7 +998,7 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
       have resultEpoch := getCurrentEpoch_toNat slotRun.result
       have midEpochNat := getCurrentEpoch_toNat m
       have resultSlot : slotRun.result.slot = slotRun.next := rfl
-      obtain ⟨lastSlot, epochedOk⟩ | ⟨notLast, kept⟩ := epochIfLast_cases slotRun.epochedOk
+      obtain ⟨lastSlot, epochedOk⟩ | ⟨notLast, kept⟩ := processEpochIfLastSlot_cases slotRun.epochedOk
       · have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
         obtain ⟨update, next, head, updated, tail⟩ :=
           processEpoch_cut .attestingSetUpdate epochedOk

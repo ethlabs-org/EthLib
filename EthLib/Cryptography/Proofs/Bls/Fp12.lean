@@ -175,10 +175,10 @@ It equals `a * conjugate a`, and it is the denominator of the library's inverse.
 -/
 def norm (a : Fp12) : Fp6 := a.c0 * a.c0 - (a.c1 * a.c1).mulByV
 
-theorem mul_conjugate (a : Fp12) : a * a.conjugate = ⟨norm a, 0⟩ := by
+theorem mul_conjugate (a : Fp12) : a * a.conjugate = { c0 := norm a, c1 := 0 } := by
   apply ext <;> simp [norm] <;> ring
 
-theorem conjugate_mul_self (a : Fp12) : a.conjugate * a = ⟨norm a, 0⟩ := by
+theorem conjugate_mul_self (a : Fp12) : a.conjugate * a = { c0 := norm a, c1 := 0 } := by
   rw [Fp12.mul_comm, mul_conjugate]
 
 private theorem norm_mul_aux (a0 a1 b0 b1 v : Fp6) :
@@ -198,25 +198,6 @@ theorem norm_mul (a b : Fp12) : norm (a * b) = norm a * norm b := by
 /-! ## `v` is not a square, so the norm is zero only at zero -/
 
 open scoped EthLib.Cryptography.Bls.Fp in
-private theorem sq_ne_two_zmod (z : ZMod Fp.modulus) : z * z ≠ 2 := by
-  -- If `z^2 = 2`, then `2^((p-1)/2) = z^(p-1) = 1`, which the kernel refutes.
-  intro h
-  have h2 : z ^ 2 = ((2 : Nat) : ZMod Fp.modulus) := by
-    have h2' : (2 : ZMod Fp.modulus) = ((2 : Nat) : ZMod Fp.modulus) := rfl
-    rw [← h2']
-    linear_combination h
-  have hz : z ≠ 0 := by
-    intro hz0
-    rw [hz0] at h
-    revert h; decide
-  have hfermat : z ^ (Fp.modulus - 1) = 1 :=
-    ZMod.pow_card_sub_one_eq_one hz
-  rw [show Fp.modulus - 1 = 2 * ((Fp.modulus - 1) / 2) by decide,
-    pow_mul, h2] at hfermat
-  exact PowMod.natCast_pow_div_ne_one Fp.modulus 2 2
-    (by decide +kernel) hfermat
-
-open scoped EthLib.Cryptography.Bls.Fp in
 /-- If `u^2 = 2 w^2` in `Fp`, then `w = 0`, because 2 is not a square. -/
 theorem sq_eq_two_mul_sq_zmod {u w nxi : ZMod Fp.modulus}
     (hnxi : nxi = 2) (h : u * u = w * w * nxi) : w = 0 := by
@@ -225,7 +206,7 @@ theorem sq_eq_two_mul_sq_zmod {u w nxi : ZMod Fp.modulus}
   rw [hnxi] at h
   have hsq : (u * w⁻¹) * (u * w⁻¹) = 2 := by
     linear_combination (w⁻¹ * w⁻¹) * h + 2 * (w * w⁻¹ + 1) * hinv
-  exact sq_ne_two_zmod (u * w⁻¹) hsq
+  exact Fp.sq_ne_two (u * w⁻¹) hsq
 
 private theorem sq_eq_v_mul_sq {x y : Fp6} (h : x * x = y * y * Fp6.v) : y = 0 := by
   -- Two norms, to `Fp2` and then to `Fp`, send `v` to `2`.
@@ -270,10 +251,10 @@ private theorem mul_inverse_c1_aux (a0 a1 invN : Fp6) :
   ring
 
 private theorem inverse_eq (a : Fp12) :
-    a.inverse = ⟨a.c0 * (norm a).inverse, -(a.c1 * (norm a).inverse)⟩ := rfl
+    a.inverse = { c0 := a.c0 * (norm a).inverse, c1 := -(a.c1 * (norm a).inverse) } := rfl
 
 private theorem mul_inverse_aux (a : Fp12) (invN : Fp6) (h : norm a * invN = 1) :
-    a * ⟨a.c0 * invN, -(a.c1 * invN)⟩ = 1 := by
+    a * { c0 := a.c0 * invN, c1 := -(a.c1 * invN) } = 1 := by
   have hnorm : (a.c0 * a.c0 - a.c1 * a.c1 * Fp6.v) * invN = 1 := by
     simpa only [norm, Fp6.mulByV_eq] using h
   refine ext ?_ ?_

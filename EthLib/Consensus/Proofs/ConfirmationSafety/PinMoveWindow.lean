@@ -77,7 +77,7 @@ theorem Setup.effective_le_cap (setup : Setup history state) {y : ForkedBeaconSt
   | some v =>
     have most := (history.append run).effectiveBalance_le_maxEffectiveBalance setup.genesis
       setup.caps izar v (Array.mem_of_getElem? found)
-    simpa [effectiveAt, capAt, found, withdrawalMaxEffectiveBalance, izar]
+    simpa [effectiveAt, capAt, found, maxEffectiveBalanceAtFork, izar]
       using UInt64.le_iff_toNat_le.mp most
 
 /-- An eligible weight is at most the effective balance. -/

@@ -81,10 +81,12 @@ private theorem consolidationKept_setBalance {s t : BeaconState preset fork}
   obtain ⟨_, rfl⟩ := setBalance_ok ok
   rfl
 
-private theorem consolidationKept_exitQueue {config : Config} {s t : BeaconState preset fork}
-    {amount : Gwei} {epoch : Epoch} (ok : exitQueue config s amount = .ok (t, epoch)) :
+private theorem consolidationKept_exitEpochAndUpdateChurnAtFork {config : Config}
+    {s t : BeaconState preset fork}
+    {amount : Gwei} {epoch : Epoch}
+      (ok : exitEpochAndUpdateChurnAtFork config s amount = .ok (t, epoch)) :
     ConsolidationKept s t := by
-  unfold exitQueue at ok
+  unfold exitEpochAndUpdateChurnAtFork at ok
   split at ok
   · -- The result is a pair, so the equation is taken apart by its components.
     obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps ok
@@ -99,21 +101,15 @@ private theorem consolidationKept_exit {config : Config} {s t : BeaconState pres
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok ok
   · rfl
   · exact ((consolidationKept_setValidatorAt (by rwa [← setValidator_eq_setValidatorAt])).trans
-      (consolidationKept_exitQueue queue) :)
+      (consolidationKept_exitEpochAndUpdateChurnAtFork queue) :)
 
 private theorem consolidationKept_addValidator {s t : BeaconState preset fork}
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok t) :
     ConsolidationKept s t := by
-  unfold addValidatorToRegistry at computed
-  split at computed
-  · simp only [addValidatorToRegistryAltair, bind_ok_iff, liftAccessor_ok,
-      pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
-    rfl
-  · split at computed <;> cases computed
-    rfl
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok computed
+  rfl
 
 /-- Before PQ, every write that an epoch step makes keeps the end of the consolidation queue.
 
@@ -163,7 +159,7 @@ theorem processEpoch_earliestConsolidationEpoch {config : Config} {checks : Sign
   case justification =>
     obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok edge
     · rfl
-    · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+    · have rest := weighJustificationAndFinalization_frame weighed
       rw [← rest]
   case payments =>
     split at edge
@@ -334,9 +330,10 @@ private theorem carryKept_setBalance {s t : BeaconState preset fork}
   rfl
 
 private theorem carryKept_exitQueue {config : Config} {s t : BeaconState preset fork}
-    {amount : Gwei} {epoch : Epoch} (ok : exitQueue config s amount = .ok (t, epoch)) :
+    {amount : Gwei} {epoch : Epoch}
+    (ok : exitEpochAndUpdateChurnAtFork config s amount = .ok (t, epoch)) :
     CarryKept s t := by
-  unfold exitQueue at ok
+  unfold exitEpochAndUpdateChurnAtFork at ok
   split at ok
   · -- The result is a pair, so the equation is taken apart by its components.
     obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps ok
@@ -362,7 +359,7 @@ private theorem carryKept_addValidator {s t : BeaconState preset fork}
   split at computed
   · simp only [addValidatorToRegistryAltair, bind_ok_iff, liftAccessor_ok,
       pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
     rfl
   · split at computed <;> cases computed
     rfl
@@ -677,7 +674,7 @@ private theorem ExitEpochsKept.of_updateEffectiveBalance {index : Nat} {epoch : 
 private theorem depositChurnLimit_of_atFork {config : Config} {checks : SignatureChecks}
     {electra : .pectra ≤ fork}
     (computed : processPendingDepositsAtFork config checks state electra = .ok after) :
-    ∃ churn, depositChurnLimit config state = .ok churn := by
+    ∃ churn, depositChurnLimitAtFork config state = .ok churn := by
   unfold processPendingDepositsAtFork at computed
   simp only [processPendingDeposits, bind_ok_iff, liftAccessor_ok] at computed
   obtain ⟨_, _, churn, churnOk, -⟩ := computed
@@ -736,34 +733,38 @@ private theorem ExitsKept.of_edge {config : Config} {checks : SignatureChecks}
       (fun _ _ _ prior step => prior.trans (.of_updateEffectiveBalance step)) (.refl _ s) edge
   all_goals exact absurd ⟨nofun, nofun, fun _ => nofun⟩ plain
 
-/-- From Electra, one epoch keeps a ceiling on the exit queue, raised by the cost owed.
-
-After the epoch, the end of the exit queue and each exit epoch that is set are at most a sum.
-
-That sum is the ceiling plus the cost of the exits not yet started before the epoch.
-
-To apply this again at the next epoch, the ceiling must grow by one more epoch. -/
-theorem processEpoch_exits_of_electra {config : Config} {checks : SignatureChecks}
-    -- The epoch must succeed.
-    (electra : .pectra ≤ fork) (computed : processEpoch config checks state = .ok after)
-    -- The registry stays within its limit, and its effective balances sum below 2^64.
-    (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64)
-    -- The increment must be positive.
-    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
-    -- The least churn and the largest exit churn must each be at least one increment.
+/-- From Electra, one epoch keeps a ceiling on the exit queue, raised by the cost owed. -/
+theorem processEpoch_exits_of_electra
+    -- A configuration and the signature checks.
+    {config : Config} {checks : SignatureChecks}
+    -- The fork is Electra or later.
+    (electra : .pectra ≤ fork)
+    -- The epoch processing takes `state` to `after`.
+    (computed : processEpoch config checks state = .ok after)
+    -- The registry is within its limit.
+    (within : state.RegistryWithinLimit)
+    -- The effective balances sum to below 2^64.
+    (summed : effectiveBalanceSum state < 2 ^ 64)
+    -- The least churn is at least one increment.
     (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
+    -- The largest churn of activations and exits is at least one increment.
     (maximum :
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
+    -- A ceiling on the exit queue.
     {ceiling : Nat}
-    -- These and the bounds below on the exit queue are those that the registry updates need.
+    -- The ceiling is at least the first epoch at which a new exit can take effect.
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ ceiling)
+    -- The end of the exit queue and each exit epoch that is set are at most the ceiling.
     (bounded : ExitsAtMost electra ceiling state)
+    -- The ceiling plus the cost of unstarted exits and the withdrawal delay is below `2^64 - 1`.
     (room : ceiling + exitCost preset state + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
       2 ^ 64 - 1)
+    -- The churn carried for exits plus three churn bounds is below `2^64`.
     (carried : (state.exitBalanceToConsume electra).toNat + 3 * exitChurnCeiling config state <
       2 ^ 64)
     -- From PQ the registry updates read the exit churn from the current attesting set.
     (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state)) :
+    -- The queue end and each set exit epoch are at most the ceiling plus the unstarted exit cost.
     ExitsAtMost electra (ceiling + exitCost preset state) after ∧
       -- The churn carried for exits is at most the larger of the one before and one churn bound.
       (after.exitBalanceToConsume electra).toNat ≤
@@ -787,16 +788,17 @@ theorem processEpoch_exits_of_electra {config : Config} {checks : SignatureCheck
         setsKept_epochStage (by rintro rfl; simp at member) ok⟩
   -- The pending deposits after the registry updates succeed.
   --
-  -- So the churn quotient of deposits, which is that of exits, is not 0.
-  have quotient : (if .glamsterdam ≤ fork then config.CHURN_LIMIT_QUOTIENT_GLOAS
-      else config.CHURN_LIMIT_QUOTIENT) ≠ 0 := by
+  -- So the churn quotient of deposits, which is that of exits, is not 0, and nor is the increment.
+  obtain ⟨quotient, increment⟩ : (if .glamsterdam ≤ fork then config.CHURN_LIMIT_QUOTIENT_GLOAS
+      else config.CHURN_LIMIT_QUOTIENT) ≠ 0 ∧ preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0 := by
     simp only [List.cons_append, List.nil_append] at tail
     obtain _ | ⟨_, rest⟩ := tail
     obtain _ | ⟨_, rest⟩ := rest
     obtain _ | ⟨deposits, -⟩ := rest
     simp only [action, electra, ↓reduceDIte] at deposits
     obtain ⟨_, churnOk⟩ := depositChurnLimit_of_atFork deposits
-    exact churnQuotient_ne_zero_of_depositChurnLimit churnOk
+    exact ⟨churnQuotient_ne_zero_of_depositChurnLimitAtFork churnOk,
+      increment_ne_zero_of_depositChurnLimitAtFork churnOk⟩
   have costSame : exitCost preset before = exitCost preset state := by
     unfold exitCost
     rw [validators]
@@ -861,9 +863,11 @@ theorem processEpoch_exits_of_electra {config : Config} {checks : SignatureCheck
       rw [churnSame, carry] at carried'
       exact ⟨⟨by omega, fun validator member set => by have := exits validator member set; omega⟩,
         carried'⟩
-    · obtain ⟨registered, registeredOk, queued, exits, carried', -⟩ :=
+    ·  --
+  -- The bounds on the ceiling and the exit queue are those that the registry updates need.
+  obtain ⟨registered, registeredOk, queued, exits, carried', -⟩ :=
         processRegistryUpdates_total_of_electra (config := config) before electra
-          (Nat.lt_of_not_le pq) quotient withinBefore summedBefore increment minimum maximum
+          (Nat.lt_of_not_le pq) quotient withinBefore summedBefore (UInt64.pos_iff_ne_zero.mpr increment) minimum maximum
           ceiling firstBefore queuedBefore exitsBefore roomBefore carriedBefore
       obtain rfl : registered = _ :=
         Except.ok.inj (registeredOk.symm.trans registryOk)
@@ -923,14 +927,15 @@ private theorem quotient_ne_zero_of_getValidatorChurnLimit {config : Config} {li
   obtain ⟨_, -, _, -, _, divided, -⟩ := computed
   simp [Uint64.divChecked, zero, Except.mapError] at divided
 
-/-- Before Electra, one epoch keeps a ceiling on the exit epochs, raised by the registry size.
-
-After the epoch, each exit epoch that is set is at most the ceiling plus the registry size.
-
-At the next epoch, take this ceiling plus one, since the current epoch has risen by one. -/
-theorem processEpoch_exits_of_lt_electra {config : Config} {checks : SignatureChecks}
-    -- The epoch must succeed.
-    (before : fork < .pectra) (computed : processEpoch config checks state = .ok after)
+/-- Before Electra, one epoch keeps a ceiling on the exit epochs, raised by the registry size. -/
+theorem processEpoch_exits_of_lt_electra
+    -- A configuration and the signature checks.
+    {config : Config} {checks : SignatureChecks}
+    -- The fork is before Electra.
+    (before : fork < .pectra)
+    -- The epoch processing takes `state` to `after`.
+    (computed : processEpoch config checks state = .ok after)
+    -- A ceiling on the exit epochs.
     {ceiling : Nat}
     -- The ceiling must be at least the first epoch at which a new exit can take effect.
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ ceiling)
@@ -938,11 +943,11 @@ theorem processEpoch_exits_of_lt_electra {config : Config} {checks : SignatureCh
     (exits : ∀ validator ∈ state.validators.data, validator.exitEpoch ≠ FAR_FUTURE_EPOCH →
       validator.exitEpoch.toNat ≤ ceiling)
     -- The ceiling plus the registry size and the withdrawal delay must stay below 2^64.
-    --
-    -- These are the bounds that the registry updates need.
     (room : ceiling + state.validators.data.size +
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64) :
+    -- Take a validator after the epoch whose exit epoch is set.
     ∀ validator ∈ after.validators.data, validator.exitEpoch ≠ FAR_FUTURE_EPOCH →
+      -- Its exit epoch is at most the ceiling plus the registry size before the epoch.
       validator.exitEpoch.toNat ≤ ceiling + state.validators.data.size := by
   obtain ⟨middle, next, head, registryOk, tail⟩ := processEpoch_registryCut computed
   -- The steps before the registry updates keep the validators and the slot.
@@ -965,6 +970,8 @@ theorem processEpoch_exits_of_lt_electra {config : Config} {checks : SignatureCh
   -- The registry updates succeed, so the churn quotient that they read is not 0.
   obtain ⟨_, _, _, _, churnOk, -⟩ := processRegistryUpdates_activationEpochs before registryOk
   -- They set each exit epoch to at most the ceiling plus the registry size.
+  --
+  -- The hypotheses are the bounds that the registry updates need.
   obtain ⟨registered, registeredOk, bounded⟩ :=
     processRegistryUpdates_total_of_lt_electra (config := config) middle before
       (quotient_ne_zero_of_getValidatorChurnLimit churnOk) ceiling
@@ -1040,10 +1047,10 @@ private theorem getMaxEffectiveBalance_le_bidCap (validator : Validator) :
 From Izar the cap is the stored maximum, which an arbitrary record does not bound. -/
 theorem withdrawalMaxEffectiveBalance_le_bidCapAt (electra : .pectra ≤ fork)
     (early : fork < .izar) (validator : Validator) :
-    (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤ bidCapAt preset fork := by
+    (maxEffectiveBalanceAtFork preset fork validator).toNat ≤ bidCapAt preset fork := by
   have notIzar : ¬Fork.izar ≤ fork := Nat.not_le_of_lt early
   rw [bidCapAt_of_lt_izar early]
-  simp only [withdrawalMaxEffectiveBalance, electra, notIzar, ↓reduceIte]
+  simp only [maxEffectiveBalanceAtFork, electra, notIzar, ↓reduceIte]
   exact getMaxEffectiveBalance_le_bidCap validator
 
 /-- The largest bid of a fork is at most that of PQ, the largest at any fork. -/
@@ -1109,7 +1116,7 @@ private theorem registryPassKept_exit {config : Config} {s t : BeaconState prese
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · rfl
-  · have same := (exitQueue_validators queue).1
+  · have same := (exitEpochAndUpdateChurnAtFork_validators queue).1
     obtain ⟨inside, rfl⟩ := setValidator_ok set
     have read : queued.validators.data[index.toNat] = validator := by
       have := getValidator_eq_ok_iff.mp found

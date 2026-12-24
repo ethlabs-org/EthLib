@@ -2,15 +2,15 @@
 
 import pytest
 
-from ethlib.networking import discv5
+from ethlib.networking import discv5, enr
 from raising import raises
 from records import conforms
 
 # The test vectors of the discv5 wire protocol.
 #
-# File: discv5/discv5-wire-test-vectors.md
+# File: discovery/discv5/discv5-wire-test-vectors.md
 # Repository: ethereum/devp2p
-# Commit: 277ceb399c15df86efb17d51eb58200c26879784
+# Commit: 9a2eb4d5b9f652063eb28e55753fb877a311e07d
 
 H = bytes.fromhex
 
@@ -106,8 +106,11 @@ def test_handshake_packet_with_enr():
     assert p["flag"] == 2
     assert p["src_id"] == SRC_ID
     assert p["ephemeral_pubkey"] == EPHEMERAL_PUBKEY
-    # The record is an RLP list, so it starts with a list prefix.
-    assert p["record"][0] >= 0xC0
+    # The record is node A's: it verifies, and its node ID is `src-id`.
+    # Its sequence number is 1, the `enr-seq` of the PING it carries.
+    assert enr.verify_v4(p["record"])
+    assert enr.seq(p["record"]) == 1
+    assert enr.node_id(p["record"]) == SRC_ID
     read_key = H("53b1c075f41876423154e157470c2f48")
     plaintext = discv5.decrypt_message(read_key, NONCE, p["message"], p["message_ad"])
     assert plaintext == PING_ENR_SEQ_1
@@ -158,3 +161,48 @@ def test_whoareyou_with_a_message():
         ValueError, "invalid packet: EthLib.Networking.Discv5.PacketError.whoareyouMessage 1"
     ):
         discv5.decode_packet(DEST_ID, WHOAREYOU_PACKET + b"\x00")
+
+
+# Two ping packets whose masking IV has its low 64 bits near 2^64 - 1.
+# The masked header is 55 bytes, so AES-CTR runs its counter over four blocks from the IV.
+# The whole 128-bit block is the counter (NIST SP 800-38A, standard increment), so it carries.
+# The packets come from AES-CTR and AES-GCM of the `cryptography` package 46.0.3.
+# They mask the header of the ping packet above, and seal its message under the zero key.
+CARRY_PACKETS = [
+    # The counter carries at the second block.
+    pytest.param(
+        H(
+            "0102030405060708ffffffffffffffffd52ce0634032db6c750110b81d63e5cd"
+            "123d9d70555741e65d4bb1c3c7d64cc13c9e8a21ff7807436479e3080df7bacc"
+            "f295fa730f0359b84102ed931f66d146f07bbc437fac97f9bb6988caf0f1a0"
+        ),
+        id="carry-at-block-2",
+    ),
+    # The counter carries at the third block.
+    pytest.param(
+        H(
+            "0102030405060708fffffffffffffffe418b7ad5533315db9a2deb3b1609da74"
+            "4eba6cffc907fbc7df7af6ae16011ab1bbd92aa7d7a2f3df6d42b1be4ec742ba"
+            "e5af8a5f24122eb84102ed931f66d17f617a4087ec6f6ca596166dcdc21dbf"
+        ),
+        id="carry-at-block-3",
+    ),
+]
+
+
+@pytest.mark.parametrize("packet", CARRY_PACKETS)
+def test_masking_counter_carry_decodes(packet: bytes) -> None:
+    """The header unmasks under the 128-bit counter, and the message opens."""
+    p = discv5.decode_packet(DEST_ID, packet)
+    assert conforms(p, discv5.MessagePacket)
+    assert p["flag"] == 0
+    assert (p["src_id"], p["nonce"]) == (SRC_ID, NONCE)
+    assert p["masking_iv"] == packet[:16]
+    assert discv5.open_message(bytes(16), SRC_ID, DEST_ID, packet) == PING_ENR_SEQ_2
+
+
+@pytest.mark.parametrize("packet", CARRY_PACKETS)
+def test_masking_counter_carry_seals(packet: bytes) -> None:
+    """The encoder masks the header under the 128-bit counter."""
+    sealed = discv5.seal_message(bytes(16), SRC_ID, DEST_ID, packet[:16], NONCE, PING_ENR_SEQ_2)
+    assert sealed == packet

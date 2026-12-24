@@ -22,7 +22,9 @@ A field that a later fork adds holds nothing at the forks before it, and its cod
 
 So does a field that a later fork removes, from that fork on.
 
-From Gloas the body is a progressive container, and its lists have no limit in their type.
+From Gloas the body is a progressive container, and its lists are progressive with their limits.
+
+The deposits then have the limit 0.
 
 [EIP-7688] makes that change.
 
@@ -30,7 +32,7 @@ A progressive container keeps a gap where a later fork removes a field.
 
 So the fields that remain keep their places in the tree, and their proofs stay valid.
 
-[EIP-7688]: https://eips.ethereum.org/EIPS/eip-7688#converted-types
+[EIP-7688]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7688.md#converted-types
 -/
 
 @[expose] public section
@@ -41,33 +43,36 @@ open Base Cryptography.Bls Cryptography.Kzg Serialization.Ssz
 
 /-- The proposer slashings of a block. -/
 abbrev ProposerSlashings (preset : Preset) (fork : Fork) :=
-  LimitedForkList .glamsterdam fork (ProposerSlashing fork) preset.MAX_PROPOSER_SLASHINGS.toNat
+  ForkList .glamsterdam fork (ProposerSlashing fork) preset.MAX_PROPOSER_SLASHINGS.toNat
+    (some preset.MAX_PROPOSER_SLASHINGS.toNat)
 
 /-- The attester slashings of a block. -/
 abbrev AttesterSlashings (preset : Preset) (fork : Fork) :=
-  LimitedForkList .glamsterdam fork (AttesterSlashing preset fork)
+  ForkList .glamsterdam fork (AttesterSlashing preset fork)
     (parameters preset fork).MAX_ATTESTER_SLASHINGS.toNat
+    (some (parameters preset fork).MAX_ATTESTER_SLASHINGS.toNat)
 
 /-- The attestations of a block. -/
 abbrev Attestations (preset : Preset) (fork : Fork) :=
-  LimitedForkList .glamsterdam fork (Attestation preset fork)
+  ForkList .glamsterdam fork (Attestation preset fork)
     (parameters preset fork).MAX_ATTESTATIONS.toNat
+    (some (parameters preset fork).MAX_ATTESTATIONS.toNat)
 
 /-- The deposits of a block.
 
-From Gloas its limit is 0, so a block holds none; upstream commit 2465d6cdb sets it. -/
+From Gloas a block holds none, since deposits come as requests of the execution layer. -/
 abbrev Deposits (preset : Preset) (fork : Fork) :=
-  LimitedForkList .glamsterdam fork Deposit
-    (if .glamsterdam ≤ fork then 0 else preset.MAX_DEPOSITS.toNat)
+  ForkList .glamsterdam fork Deposit preset.MAX_DEPOSITS.toNat (some 0)
 
 /-- The voluntary exits of a block. -/
 abbrev VoluntaryExits (preset : Preset) (fork : Fork) :=
-  LimitedForkList .glamsterdam fork SignedVoluntaryExit preset.MAX_VOLUNTARY_EXITS.toNat
+  ForkList .glamsterdam fork SignedVoluntaryExit preset.MAX_VOLUNTARY_EXITS.toNat
+    (some preset.MAX_VOLUNTARY_EXITS.toNat)
 
 /-- From Capella: the changes of withdrawal credentials of a block. -/
 abbrev BLSToExecutionChanges (preset : Preset) (fork : Fork) :=
-  LimitedForkList .glamsterdam fork SignedBLSToExecutionChange
-    preset.MAX_BLS_TO_EXECUTION_CHANGES.toNat
+  ForkList .glamsterdam fork SignedBLSToExecutionChange
+    preset.MAX_BLS_TO_EXECUTION_CHANGES.toNat (some preset.MAX_BLS_TO_EXECUTION_CHANGES.toNat)
 
 /-- The body of a beacon block: the operations and data that the proposer includes.
 
@@ -97,7 +102,7 @@ Its RANDAO reveal becomes a VRF reveal of the slot, not a BLS signature, as [EIP
 
 [EIP-4844]: https://eips.ethereum.org/EIPS/eip-4844#consensus-layer-validation
 [EIP-7685]: https://eips.ethereum.org/EIPS/eip-7685#consensus-layer
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#modified-containers
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#modified-containers
 [EIP-8015]: https://eips.ethereum.org/EIPS/eip-8015#beaconblockbody-modifications
 [EIP-8530]: https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md#removed-features
 [vrf]: https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md#randao-reveals
@@ -156,12 +161,13 @@ def names (fork : Fork) : List String :=
 
 /-- From Gloas: the layout of a body, thirteen places in their order.
 
+The Gloas beacon chain specification gives this layout, §BeaconBlockBody.
+
 From Heze the places of the vote on the deposit contract and of the deposits stay empty.
 
 From Izar so do four more places.
 
-They are those of the voluntary exits, the sync aggregate, the changes of credentials and the votes. -/
-
+They are those of the voluntary exits, the sync aggregate, the credential changes and the votes. -/
 def activeFields (fork : Fork) : List Bool :=
   if .izar ≤ fork then
     [true, false, true, true, true, true, false, false, false, false, true, false, true]
@@ -179,10 +185,23 @@ instance {preset : Preset} {fork : Fork} : SszType (BeaconBlockBody preset fork)
         attestations, deposits, voluntaryExits, syncAggregate, executionPayload,
         blsToExecutionChanges, blobKzgCommitments, executionRequests, signedExecutionPayloadBid,
         payloadAttestations, parentExecutionRequests) =>
-      ⟨randaoReveal, vrfReveal, eth1Data, graffiti, proposerSlashings, attesterSlashings,
-        attestations, deposits, voluntaryExits, syncAggregate, executionPayload,
-        blsToExecutionChanges, blobKzgCommitments, executionRequests, signedExecutionPayloadBid,
-        payloadAttestations, parentExecutionRequests⟩)
+      { randaoReveal
+        vrfReveal
+        eth1Data
+        graffiti
+        proposerSlashings
+        attesterSlashings
+        attestations
+        deposits
+        voluntaryExits
+        syncAggregate
+        executionPayload
+        blsToExecutionChanges
+        blobKzgCommitments
+        executionRequests
+        signedExecutionPayloadBid
+        payloadAttestations
+        parentExecutionRequests })
 
 /-- The voluntary exits of a body, and none at a fork without them. -/
 def exits (body : BeaconBlockBody preset fork) : Array SignedVoluntaryExit :=
@@ -220,7 +239,7 @@ instance {preset : Preset} {fork : Fork} : SszType (BeaconBlock preset fork) :=
   .container ["slot", "proposer_index", "parent_root", "state_root", "body"]
     (fun b => (b.slot, b.proposerIndex, b.parentRoot, b.stateRoot, b.body))
     (fun (slot, proposerIndex, parentRoot, stateRoot, body) =>
-      ⟨slot, proposerIndex, parentRoot, stateRoot, body⟩)
+      { slot, proposerIndex, parentRoot, stateRoot, body })
 
 /-- The genesis block: the root of the genesis state, and every other field at its default.
 
@@ -251,6 +270,6 @@ structure SignedBeaconBlock (preset : Preset) (fork : Fork) where
 instance {preset : Preset} {fork : Fork} : SszType (SignedBeaconBlock preset fork) :=
   .container ["message", "signature"]
     (fun s => (s.message, s.signature, s.xmssSignature))
-    (fun (message, signature, xmssSignature) => ⟨message, signature, xmssSignature⟩)
+    (fun (message, signature, xmssSignature) => { message, signature, xmssSignature })
 
 end EthLib.Consensus

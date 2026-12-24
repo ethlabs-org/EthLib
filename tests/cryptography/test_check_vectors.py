@@ -82,7 +82,7 @@ class CheckLocal(unittest.TestCase):
 
     def test_source_line_is_skipped(self):
         sums = self.root / "kzg" / "SHA256SUMS"
-        sums.write_text("# Source: ethereum/consensus-specs at 36888ee\n" + sums.read_text())
+        sums.write_text("# Source: ethereum/consensus-specs at 2c9db45\n" + sums.read_text())
         self.assertEqual(self.errors(), [])
 
     def test_changed_case_fails(self):
@@ -116,7 +116,7 @@ class BlsTestsDigests(unittest.TestCase):
             with tarfile.open(archive, "w:gz") as tar:
                 for name, data in (
                     ("./sign/case_0.yaml", b"sign 0"),
-                    ("./batch_verify/case_0.yaml", b"not pinned"),
+                    ("./other_handler/case_0.yaml", b"not pinned"),
                 ):
                     info = tarfile.TarInfo(name)
                     info.size = len(data)

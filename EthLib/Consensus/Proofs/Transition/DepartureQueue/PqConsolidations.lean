@@ -404,7 +404,7 @@ private theorem step_cons_pq {x y : ForkedBeaconState preset}
     obtain rfl := processUpgrades_eq_of_pq (forked := ⟨x.fork, advanced⟩) pq upgraded
     obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
     obtain ⟨writes, cachedEq⟩ := processSlot_ok run.cachedOk
-    obtain ⟨_, epoched⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epoched⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · rw [cachedEq] at epoched
       obtain ⟨⟨removed, queue⟩, epoch, balance⟩ := epoch_cons electra epoched
       refine ⟨[], [], removed, ?_, ?_, rfl, by simp⟩

@@ -2,6 +2,8 @@ module
 
 public import EthLib.Execution.Rpc.Fees
 public import EthLib.Execution.Proofs.Rpc.View
+import EthLib.Base.Proofs.ChainConfig.Basic
+import EthLib.Base.Proofs.ListChain
 
 /-!
 # Proofs: the fee history
@@ -14,7 +16,7 @@ In a valid view from London on, the last base fee of a history is the next block
 
 That is the base fee in the header of the next canonical block.
 
-The last blob base fee is also the next block's, when the history gives it its fork and schedule.
+The last blob base fee is also the next block's, when the history gives its fork and blob schedule.
 -/
 
 public section
@@ -37,26 +39,37 @@ private theorem forkAfter_ge (r : BlockRecord) (config : ChainConfig) (time : Na
     · exact Nat.le_refl _
   · exact Nat.le_refl _
 
-/-- A fee history succeeds exactly when its percentiles strictly increase.
-
-The node must also hold the newest block, and the history is then that of its range. -/
+/-- A fee history succeeds exactly when its percentiles strictly increase. -/
 theorem feeHistory_eq_ok {v : ChainView} {count : Nat} {newest : BlockParam}
+    -- Take the reward percentiles and a fee history.
     {ps : List Percentile} {h : FeeHistory} :
+    -- The request gives the history `h` exactly when the facts below hold.
     v.feeHistory count newest ps = .ok h ↔
-      percentilesIncreasing ps = true ∧ ∃ last, v.resolve newest = .ok (some last) ∧
-        h = { oldestBlock := ((v.feeHistoryBlocks count last).head?.map
+      -- Each percentile is less than the next.
+      isChain Percentile.lt ps = true ∧
+      -- The node holds the newest block, as `last`.
+      ∃ last, v.resolve newest = .ok (some last) ∧
+        -- The history is that of the range of blocks that ends at `last`, field by field.
+        h = {
+              -- The oldest block is the number of the first block, or the one after `last`.
+              oldestBlock := ((v.feeHistoryBlocks count last).head?.map
                 (·.block.header.number)).getD (last.block.header.number + 1)
+              -- The base fees are those of the blocks, then the next one after `last`.
               baseFeePerGas :=
                 (v.feeHistoryBlocks count last).map (·.baseFee) ++ [last.nextBaseFee v.config]
+              -- The blob base fees are those of the blocks, then the next one after `last`.
               baseFeePerBlobGas := (v.feeHistoryBlocks count last).map (·.blobGasPrice v.config) ++
                 [last.nextBlobBaseFee v.config]
+              -- The gas ratios pair the gas used of each block with its gas limit.
               gasUsedRatio := (v.feeHistoryBlocks count last).map
                 fun r => (r.block.header.gasUsed, r.block.header.gasLimit)
+              -- The blob gas ratios are those of the blocks.
               blobGasUsedRatio := (v.feeHistoryBlocks count last).map (·.blobGasRatio v.config)
+              -- The rewards are absent with no percentile, else those of each block at `ps`.
               reward := if ps.isEmpty then none
                 else some ((v.feeHistoryBlocks count last).map (·.rewards ps)) } := by
   unfold feeHistory
-  cases hp : percentilesIncreasing ps <;> cases hr : v.resolve newest with
+  cases hp : isChain Percentile.lt ps <;> cases hr : v.resolve newest with
   | error e => simp [bind, Except.bind, throw, throwThe, MonadExcept.throw]
   | ok o =>
     cases o <;> simp [bind, Except.bind, throw, throwThe, MonadExcept.throw, pure, Except.pure] <;>
@@ -70,7 +83,7 @@ theorem feeHistory_baseFeePerGas {v : ChainView} {count : Nat} {newest : BlockPa
     (hok : v.feeHistory count newest ps = .ok h) (hlast : v.resolve newest = .ok (some last)) :
     h.baseFeePerGas = (v.feeHistoryBlocks count last).map
         (fun r => if hl : .london ≤ r.fork then r.block.header.baseFeePerGas hl else 0) ++
-      [if .london ≤ last.historyFork v.config then expectedBaseFeeAcross last.block.header
+      [if .london ≤ last.feeHistoryFork v.config then expectedBaseFeeAcross last.block.header
         else 0] := by
   obtain ⟨-, last', hr, rfl⟩ := feeHistory_eq_ok.mp hok
   rw [hlast] at hr
@@ -92,21 +105,30 @@ theorem baseFee_eq_feeHistory (v : ChainView) :
   rw [feeHistory_eq_ok.mpr ⟨rfl, v.head, rfl, rfl⟩]
   simp [baseFee, Except.map]
 
+/-- `eth_blobBaseFee` gives the last blob base fee of any history requested at `latest`. -/
+theorem blobBaseFee_eq_feeHistory {v : ChainView} {count : Nat} {ps : List Percentile}
+    {h : FeeHistory} (hok : v.feeHistory count (.tag .latest) ps = .ok h) :
+    h.baseFeePerBlobGas.getLast? = some v.blobBaseFee := by
+  obtain ⟨-, last, hr, rfl⟩ := feeHistory_eq_ok.mp hok
+  cases hr
+  simp [blobBaseFee]
+
 /-- In a valid view, take a canonical block that is not the head.
 
 Let the next block and the fork that the history gives it both be from London on.
 
 The header rule gives the next block the base fee in the header of that next block. -/
 theorem Valid.nextBaseFee {v : ChainView} {checkSeal : Bool} (hv : v.Valid checkSeal) {i : Nat}
-    (hi : i + 1 < v.canonical.length) (hNext : .london ≤ v.canonical[i].historyFork v.config)
+    (hi : i + 1 < v.canonical.length) (hNext : .london ≤ v.canonical[i].feeHistoryFork v.config)
     (hl1 : .london ≤ v.canonical[i + 1].fork) :
     -- This holds for the first London block too, which takes the initial base fee.
     v.canonical[i].nextBaseFee v.config = v.canonical[i + 1].baseFee := by
   obtain ⟨hst, -⟩ := hv.follows i hi
-  obtain ⟨parent, hlast, _hFork, hch⟩ := checkBlock_checkHeader (stateTransition_eq_ok hst).2.2.1
+  obtain ⟨run, -⟩ := stateTransition_steps hst
+  obtain ⟨parent, hlast, _hFork, hch⟩ := checkBlock_checkHeaderWithoutSeal run.checksOk
   rw [chainAt_getLast] at hlast
   cases hlast
-  have hbf := (checkHeader_eq_ok_iff.mp hch).2.2.2.2.2.1 hl1
+  have hbf := (checkHeaderWithoutSeal_eq_ok_iff.mp hch).2.2.2.2.2.1 hl1
   simp only [BlockRecord.nextBaseFee, BlockRecord.baseFee, hNext, hl1, ↓reduceIte, ↓reduceDIte,
     hbf]
   rfl
@@ -116,27 +138,28 @@ theorem Valid.nextBaseFee {v : ChainView} {checkSeal : Bool} (hv : v.Valid check
 So is the fork that the history gives it. -/
 theorem Valid.london_le_next {v : ChainView} {checkSeal : Bool} (hv : v.Valid checkSeal) {i : Nat}
     (hi : i + 1 < v.canonical.length) (hLondon : .london ≤ v.canonical[i].fork) :
-    .london ≤ v.canonical[i].historyFork v.config ∧ .london ≤ v.canonical[i + 1].fork := by
+    .london ≤ v.canonical[i].feeHistoryFork v.config ∧ .london ≤ v.canonical[i + 1].fork := by
   obtain ⟨hst, -⟩ := hv.follows i hi
-  obtain ⟨parent, hlast, hFork, -⟩ := checkBlock_checkHeader (stateTransition_eq_ok hst).2.2.1
+  obtain ⟨run, -⟩ := stateTransition_steps hst
+  obtain ⟨parent, hlast, hFork, -⟩ := checkBlock_checkHeaderWithoutSeal run.checksOk
   rw [chainAt_getLast] at hlast
   cases hlast
   exact ⟨Nat.le_trans hLondon (forkAfter_ge _ _ _), Nat.le_trans hLondon hFork⟩
 
-/-- In a valid view, take a canonical block that is not the head.
-
-Let the fork that the history gives the next block be the fork of that block.
-
-Let the blob schedule that the chain sets at the next number be the same at both block times.
-
-The last blob base fee of the history is then the blob base fee of that next block. -/
-theorem Valid.nextBlobBaseFee {v : ChainView} {checkSeal : Bool} (hv : v.Valid checkSeal)
+/-- In a valid view, the last blob base fee of a history is the blob base fee of the next block. -/
+theorem Valid.nextBlobBaseFee {v : ChainView} {checkSeal : Bool}
+    -- The view follows the state transition, with the seal checked or not.
+    (hv : v.Valid checkSeal)
+    -- The canonical block at `i` is not the head.
     {i : Nat} (hi : i + 1 < v.canonical.length)
-    (hFork : v.canonical[i].historyFork v.config = v.canonical[i + 1].fork)
+    -- The fork that the history gives the next block is the fork of the next block.
+    (hFork : v.canonical[i].feeHistoryFork v.config = v.canonical[i + 1].fork)
+    -- The blob schedule of the chain at the next number is the same at both block times.
     (hSched : v.config.blobScheduleAt v.canonical[i + 1].block.header.number
         v.canonical[i].block.header.timestamp.toNat =
       v.config.blobScheduleAt v.canonical[i + 1].block.header.number
         v.canonical[i + 1].block.header.timestamp.toNat) :
+    -- The blob base fee that the history gives after block `i` is that of the next block.
     v.canonical[i].nextBlobBaseFee v.config = v.canonical[i + 1].blobGasPrice v.config := by
   -- Before Dencun, both fees are 0.
   by_cases hd : .dencun ≤ v.canonical[i + 1].fork
@@ -144,17 +167,18 @@ theorem Valid.nextBlobBaseFee {v : ChainView} {checkSeal : Bool} (hv : v.Valid c
   · simp [BlockRecord.nextBlobBaseFee, BlockRecord.blobGasPrice, hFork, hd,
       Transactions.blobGasPriceOf]
   obtain ⟨hst, -⟩ := hv.follows i hi
-  obtain ⟨parent, hlast, _hFork, hch⟩ := checkBlock_checkHeader (stateTransition_eq_ok hst).2.2.1
+  obtain ⟨run, -⟩ := stateTransition_steps hst
+  obtain ⟨parent, hlast, _hFork, hch⟩ := checkBlock_checkHeaderWithoutSeal run.checksOk
   rw [chainAt_getLast] at hlast
   cases hlast
-  have hcheck := checkHeader_eq_ok_iff.mp hch
+  have hcheck := checkHeaderWithoutSeal_eq_ok_iff.mp hch
   have hParis : .paris ≤ v.canonical[i + 1].fork := Nat.le_trans (by decide) hd
   have hLondon : .london ≤ v.canonical[i].fork := hcheck.1 hParis
   have hex := hcheck.2.2.1 hd hLondon
   have hNum : v.canonical[i + 1].block.header.number = v.canonical[i].block.header.number + 1 :=
     hcheck.2.2.2.2.2.2.2.1
   unfold BlockRecord.nextBlobBaseFee BlockRecord.blobGasPrice
-  generalize v.canonical[i].historyFork v.config = f at hFork ⊢
+  generalize v.canonical[i].feeHistoryFork v.config = f at hFork ⊢
   subst hFork
   have hschedEq :
       Fees.BlobBaseFee.chainBlobSchedule v.config v.canonical[i + 1].fork
@@ -206,8 +230,6 @@ theorem scaledLt_eq (a x b y : Nat) : scaledLt a x b y = decide (a * 10 ^ x < b 
         simp [hb, this]
     · rfl
 
-namespace BlockRecord
-
 /-- The tip at a percentile of two or more entries: the first one's, or one of the rest. -/
 private theorem tipAt_cons_cons (p : Percentile) (total before tip gas : Nat) (b : Nat × Nat)
     (rest : List (Nat × Nat)) :
@@ -216,6 +238,45 @@ private theorem tipAt_cons_cons (p : Percentile) (total before tip gas : Nat) (b
       else tipAt p total (before + gas) (b :: rest) := by
   simp only [tipAt, scaledLt_eq, Nat.mul_one, Nat.pow_zero, Bool.not_eq_true',
     decide_eq_false_iff_not, Nat.not_lt]
+
+/-- For a nonempty list and a percentile from 0 to 100, the tip ends the first prefix to reach it.
+
+The total counts the gas before the list and the gas of every entry in the list.
+
+The entries can be in any order. -/
+theorem tipAt_eq_first_reaching {p : Percentile} {total : Nat}
+    (hp : p.num ≤ 100 * 10 ^ p.exponent) :
+    ∀ {before : Nat} {xs : List (Nat × Nat)}, xs ≠ [] → total = before + (xs.map Prod.snd).sum →
+      ∃ (i : Nat) (hi : i < xs.length), tipAt p total before xs = xs[i].1 ∧
+        p.num * total ≤ (before + ((xs.take (i + 1)).map Prod.snd).sum) * 100 * 10 ^ p.exponent ∧
+        ∀ j < i,
+          (before + ((xs.take (j + 1)).map Prod.snd).sum) * 100 * 10 ^ p.exponent < p.num * total
+  | _, [], h, _ => absurd rfl h
+  | before, [(tip, gas)], _, htotal => by
+    refine ⟨0, by simp, rfl, ?_, by simp⟩
+    -- The last entry brings the gas to the total, so it reaches even 100 percent.
+    have h : p.num * total ≤ total * 100 * 10 ^ p.exponent := by
+      rw [Nat.mul_assoc, Nat.mul_comm total]
+      exact Nat.mul_le_mul_right _ hp
+    simpa [htotal] using h
+  | before, (tip, gas) :: b :: rest, _, htotal => by
+    rw [tipAt_cons_cons]
+    split
+    · rename_i h
+      exact ⟨0, by simp, rfl, by simpa using h, by simp⟩
+    · rename_i h
+      -- The first entry falls short, so count its gas before every prefix of the tail.
+      have htail : total = before + gas + ((b :: rest).map Prod.snd).sum := by
+        simpa [Nat.add_assoc] using htotal
+      obtain ⟨i, hi, htip, hreach, hearlier⟩ := tipAt_eq_first_reaching hp (by simp) htail
+      refine ⟨i + 1, Nat.succ_lt_succ hi, htip, ?_, ?_⟩
+      · simpa [Nat.add_assoc] using hreach
+      · intro j hj
+        cases j with
+        | zero => simpa using Nat.lt_of_not_ge h
+        | succ j => simpa [Nat.add_assoc] using hearlier j (Nat.lt_of_succ_lt_succ hj)
+
+namespace BlockRecord
 
 /-- The tip at a percentile of a nonempty list is the tip of one of its entries. -/
 private theorem tipAt_mem (p : Percentile) (total : Nat) :
@@ -260,23 +321,6 @@ private theorem tipAt_mono {p q : Percentile} (hpq : p.lt q = true) (total : Nat
         exact absurd (reaches_of_lt hpq h2) h1
       · exact tipAt_mono hpq total _ _ (List.pairwise_cons.mp hl).2
 
-/-- A map that does not decrease along each step of increasing percentiles is sorted. -/
-private theorem pairwise_of_increasing {f : Percentile → Nat}
-    (hf : ∀ p q, p.lt q = true → f p ≤ f q) :
-    ∀ ps, percentilesIncreasing ps = true → (ps.map f).Pairwise (· ≤ ·)
-  | [], _ => List.Pairwise.nil
-  | [_], _ => by simp
-  | p :: q :: rest, h => by
-    simp only [percentilesIncreasing, Bool.and_eq_true] at h
-    have ih := pairwise_of_increasing hf (q :: rest) h.2
-    rw [List.map_cons, List.pairwise_cons]
-    refine ⟨?_, ih⟩
-    rw [List.map_cons, List.pairwise_cons] at ih
-    intro x hx
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact hf _ _ h.1
-    · exact Nat.le_trans (hf _ _ h.1) (ih.1 x hx)
-
 /-- Each reward of a block with transactions, and as many receipts, is a tip.
 
 It is the price per gas that one of its transactions pays, minus the base fee of the block. -/
@@ -310,12 +354,119 @@ theorem rewards_nil {r : BlockRecord} (h : r.block.transactions = []) (ps : List
 
 /-- Along strictly increasing percentiles, the rewards of a block do not decrease. -/
 theorem rewards_sorted (r : BlockRecord) {ps : List Percentile}
-    (hps : percentilesIncreasing ps = true) : (r.rewards ps).Pairwise (· ≤ ·) := by
+    (hps : isChain Percentile.lt ps = true) : (r.rewards ps).Pairwise (· ≤ ·) := by
   have hs : r.sortedTips.Pairwise (fun a b => a.1 ≤ b.1) :=
     (List.pairwise_mergeSort (le := fun a b => decide (a.1 ≤ b.1))
       (fun _ _ _ h1 h2 => by simp only [decide_eq_true_eq] at *; omega)
       (fun a b => by simpa using Nat.le_total a.1 b.1) r.tips).imp (by simp)
-  exact pairwise_of_increasing (fun p q hpq => tipAt_mono hpq _ 0 _ hs) ps hps
+  refine List.pairwise_map.mpr (pairwise_of_isChain (fun _ _ hpq => ?_) (fun _ _ _ => ?_) hps)
+  · exact tipAt_mono hpq _ 0 _ hs
+  · exact Nat.le_trans
+
+/-- Each reward is the tip of the first sorted transaction at which the gas reaches its share. -/
+theorem getElem_rewards_eq_first_reaching {r : BlockRecord} {ps : List Percentile} {k : Nat}
+    -- The position `k` is a percentile of the list.
+    (hk : k < ps.length)
+    -- That percentile is at most 100.
+    (hp : ps[k].num ≤ 100 * 10 ^ ps[k].exponent)
+    -- The block has a transaction with a receipt.
+    (hne : r.sortedTips ≠ []) :
+    -- Some position `i` is a sorted transaction of the block.
+    ∃ (i : Nat) (hi : i < r.sortedTips.length),
+      -- Reward `k` is the tip of transaction `i`.
+      (r.rewards ps)[k]'(by simpa [rewards] using hk) = r.sortedTips[i].1 ∧
+      -- The gas up to and including `i` reaches percentile `ps[k]` of the total gas.
+      ps[k].num * (r.sortedTips.map Prod.snd).sum ≤
+        ((r.sortedTips.take (i + 1)).map Prod.snd).sum * 100 * 10 ^ ps[k].exponent ∧
+      -- The gas up to and including any earlier transaction is below that percentile of the total.
+      ∀ j < i, ((r.sortedTips.take (j + 1)).map Prod.snd).sum * 100 * 10 ^ ps[k].exponent <
+        ps[k].num * (r.sortedTips.map Prod.snd).sum := by
+  obtain ⟨i, hi, htip, hreach, hearlier⟩ :=
+    tipAt_eq_first_reaching (before := 0) hp hne (Nat.zero_add _).symm
+  exact ⟨i, hi, by simpa [rewards] using htip, by simpa using hreach,
+    fun j hj => by simpa using hearlier j hj⟩
+
+/-! ## The fee-history fork against the submission fork -/
+
+/-- A fork that the next block reaches at a time is at most the next-block fork at that time. -/
+private theorem le_forkAfter_of_mem {r : BlockRecord} {config : ChainConfig} {time : Nat}
+    {f : Fork} {a : Activation} (mem : (f, a) ∈ config.activations)
+    (reached : a.reached (r.block.header.number + 1) time) : f ≤ r.forkAfter config time := by
+  cases active : config.activeFork (r.block.header.number + 1) time with
+  | none => simp [ChainConfig.activeFork_eq_none_iff.mp active f a mem] at reached
+  | some g =>
+    have le := (ChainConfig.activeFork_eq_some_iff.mp active).2 f a mem reached
+    unfold forkAfter
+    rw [active]
+    dsimp only
+    split
+    · exact le
+    · exact Nat.le_trans le (Nat.le_of_not_le ‹_›)
+
+/-- The next-block fork at a time is at most the next-block fork at any later time. -/
+private theorem forkAfter_mono (r : BlockRecord) (config : ChainConfig) {time time' : Nat}
+    (le : time ≤ time') : r.forkAfter config time ≤ r.forkAfter config time' := by
+  conv => lhs; unfold forkAfter
+  split
+  · rename_i active
+    obtain ⟨⟨a, mem, reached⟩, -⟩ := ChainConfig.activeFork_eq_some_iff.mp active
+    split
+    · exact le_forkAfter_of_mem mem (Activation.reached_mono (Nat.le_refl _) le reached)
+    · exact ChainView.forkAfter_ge r config time'
+  · exact ChainView.forkAfter_ge r config time'
+
+/-- The fee-history fork of a block never precedes the fork of the block itself. -/
+theorem fork_le_feeHistoryFork (r : BlockRecord) (config : ChainConfig) :
+    r.fork ≤ r.feeHistoryFork config :=
+  ChainView.forkAfter_ge r config r.block.header.timestamp.toNat
+
+/-- The fee-history fork of a block never follows its submission fork. -/
+theorem feeHistoryFork_le_submissionFork (r : BlockRecord) (config : ChainConfig) :
+    r.feeHistoryFork config ≤ r.submissionFork config :=
+  r.forkAfter_mono config (Nat.le_succ _)
+
+/-- If the fee-history fork lags the submission fork, the latter activates a second later. -/
+theorem submissionFork_mem_activations_of_lt (r : BlockRecord) (config : ChainConfig)
+    -- The fee-history fork is strictly below the submission fork.
+    (lt : r.feeHistoryFork config < r.submissionFork config) :
+    -- The submission fork activates by time at exactly one second after the block.
+    (r.submissionFork config, Activation.time (r.block.header.timestamp.toNat + 1)) ∈
+      config.activations := by
+  have below := r.fork_le_feeHistoryFork config
+  unfold feeHistoryFork submissionFork at *
+  generalize r.block.header.timestamp.toNat = t at *
+  cases next : config.activeFork (r.block.header.number + 1) (t + 1) with
+  | none =>
+    simp only [forkAfter, next] at lt
+    exact absurd lt (Nat.not_lt_of_le below)
+  | some s =>
+    -- The submission fork is the active fork, since it is above the fork of the block.
+    have after : r.forkAfter config (t + 1) = s := by
+      by_cases rs : r.fork ≤ s
+      · simp [forkAfter, next, rs]
+      · simp [forkAfter, next, rs] at lt
+        exact absurd lt (Nat.not_lt_of_le below)
+    rw [after] at lt ⊢
+    obtain ⟨⟨a, mem, reached⟩, -⟩ := ChainConfig.activeFork_eq_some_iff.mp next
+    -- Its activation is reached one second after the block, but not at the time of the block.
+    have unreached : ¬ a.reached (r.block.header.number + 1) t :=
+      fun now => Nat.not_lt_of_le (le_forkAfter_of_mem mem now) lt
+    cases a with
+    | block m => exact absurd reached (by simpa [Activation.reached] using unreached)
+    | time u =>
+      simp only [Activation.reached, decide_eq_true_eq] at reached unreached
+      rwa [show u = t + 1 by omega] at mem
+
+/-- The fee-history fork lags the submission fork iff a fork above it activates a second later. -/
+theorem feeHistoryFork_lt_submissionFork_iff (r : BlockRecord) (config : ChainConfig) :
+    -- The fee-history fork is strictly below the submission fork.
+    r.feeHistoryFork config < r.submissionFork config ↔
+      -- A fork above the fee-history fork activates by time exactly one second after the block.
+      ∃ f, r.feeHistoryFork config < f ∧
+        (f, Activation.time (r.block.header.timestamp.toNat + 1)) ∈ config.activations :=
+  ⟨fun lt => ⟨r.submissionFork config, lt, r.submissionFork_mem_activations_of_lt config lt⟩,
+    fun ⟨_, lt, mem⟩ =>
+      Nat.lt_of_lt_of_le lt (le_forkAfter_of_mem mem (by simp [Activation.reached]))⟩
 
 end BlockRecord
 

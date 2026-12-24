@@ -140,7 +140,7 @@ def backfillBlock {blockFork : Base.Fork} (config : Config) (checks : SignatureC
       checks.xmssVerify (getValidatorXmssPubkey anchorState heze signed.message.proposerIndex)
         (pqSigningMessage signingRoot) (signed.xmssSignature izar)
     else false
-    else checks.verify proposer.pubkey (packBytes signingRoot)
+    else checks.verify proposer.pubkey (bytesOfVector signingRoot)
       (signed.signature (Nat.lt_of_not_le izar))
   unless valid do
     throw (.invalidSignature block.root)
@@ -171,9 +171,9 @@ inductive BackfillEnvelopeError where
 /-- Gloas `verify_backfilled_execution_payload_envelope`.
 
 The envelope of a block is checked against that block and its child in the canonical chain. -/
-def verifyBackfilledExecutionPayloadEnvelope {nextFork : Base.Fork} (gloas : .glamsterdam ≤ fork)
-    (nextGloas : .glamsterdam ≤ nextFork) (block : BeaconBlock preset fork)
-    (nextBlock : BeaconBlock preset nextFork) (envelope : ExecutionPayloadEnvelope preset fork)
+def verifyBackfilledExecutionPayloadEnvelope {nextConsensusFork : Base.Fork} (gloas : .glamsterdam ≤ fork)
+    (nextGloas : .glamsterdam ≤ nextConsensusFork) (block : BeaconBlock preset fork)
+    (nextBlock : BeaconBlock preset nextConsensusFork) (envelope : ExecutionPayloadEnvelope preset fork)
     (engine : ExecutionEngine preset fork) : Except BackfillEnvelopeError Unit := do
   -- The child of the block in the canonical chain builds on the payload of the envelope.
   let nextBid := (nextBlock.body.signedExecutionPayloadBid nextGloas).message
@@ -254,7 +254,7 @@ def verifyBackfilledExecutionPayloadEnvelopeSignature {blockFork : Base.Fork} (c
     let some key := key? | return
     let signingRoot ← (computeSigningRoot envelope (← domain)).mapError .ssz
     let before : blockFork < .izar := Nat.lt_of_le_of_lt later (Nat.lt_of_not_le izar)
-    unless checks.verify key (packBytes signingRoot) (signed.signature before) = true do
+    unless checks.verify key (bytesOfVector signingRoot) (signed.signature before) = true do
       throw invalid
 
 /-- The backfill of blocks, newest first, below a block with a parent root and a slot.
@@ -262,12 +262,13 @@ def verifyBackfilledExecutionPayloadEnvelopeSignature {blockFork : Base.Fork} (c
 The result lists the blocks in increasing order of slot. -/
 def backfillBlocks (config : Config) (checks : SignatureChecks)
     (anchorState : BeaconState preset fork) :
-    Root → Slot → List ((blockFork : Base.Fork) × SignedBeaconBlock preset blockFork) →
+    (expectedRoot : Root) → (childSlot : Slot) →
+      (blocks : List ((blockFork : Base.Fork) × SignedBeaconBlock preset blockFork)) →
       Except BackfillError (List ResponseBlock)
   | _, _, [] => pure []
-  | expected, childSlot, ⟨_, signed⟩ :: older => do
+  | expectedRoot, childSlot, ⟨_, signed⟩ :: older => do
     -- The newest block is the parent of the block above, and the next one is its own parent.
-    let block ← backfillBlock config checks anchorState expected childSlot signed
+    let block ← backfillBlock config checks anchorState expectedRoot childSlot signed
     let earlier ← backfillBlocks config checks anchorState block.parentRoot block.slot older
     return earlier ++ [block]
 

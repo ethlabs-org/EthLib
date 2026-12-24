@@ -14,11 +14,19 @@ The sources are four sections of gossipsub v1.1.
 - [Peer Scoring][scoring], [Score Thresholds][thr] and [Overview of New Parameters][params].
 - [Topic Parameter Calculation and Decay][decay] and [Spam Protection Measures][spam].
 
-[scoring]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/pubsub/gossipsub/gossipsub-v1.1.md#peer-scoring
-[thr]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/pubsub/gossipsub/gossipsub-v1.1.md#score-thresholds
-[params]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/pubsub/gossipsub/gossipsub-v1.1.md#overview-of-new-parameters
-[decay]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/pubsub/gossipsub/gossipsub-v1.1.md#topic-parameter-calculation-and-decay
-[spam]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/pubsub/gossipsub/gossipsub-v1.1.md#spam-protection-measures
+Through `P₇`, v1.3 penalizes [violations][violations] of its rules.
+
+It does the same for violations of the [partial message extension][partial].
+
+The score counts two of them: a late Extensions message, and unrequested partial message data.
+
+[scoring]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/gossipsub/gossipsub-v1.1.md#peer-scoring
+[thr]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/gossipsub/gossipsub-v1.1.md#score-thresholds
+[params]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/gossipsub/gossipsub-v1.1.md#overview-of-new-parameters
+[decay]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/gossipsub/gossipsub-v1.1.md#topic-parameter-calculation-and-decay
+[spam]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/gossipsub/gossipsub-v1.1.md#spam-protection-measures
+[violations]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/gossipsub/gossipsub-v1.3.md#peer-scoring-on-protocol-violations
+[partial]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/gossipsub/partial-messages.md#peer-scoring-on-protocol-violations
 -/
 
 @[expose] public section
@@ -28,7 +36,7 @@ namespace EthLib.Networking.Gossip
 /-- The values of the peer score that gossipsub v1.1 leaves to the application. -/
 structure ScoringChoices where
   /-- The score parameters. -/
-  params : ScoreParams
+  scoreParams : ScoreParams
   /-- The thresholds of the score. -/
   thresholds : ScoreThresholds
   /-- `RetainScore`: how long in milliseconds the counters of a disconnected peer are kept. -/
@@ -78,15 +86,15 @@ def ScoreState.modify (st : ScoreState) (q : PeerId) (f : PeerCounters → PeerC
   st.setEntry q { st.entry q with counters := f (st.entry q).counters }
 
 /-- The number of connected peers on an IP address, from the peer table of `P₆`. -/
-def ScoreState.onIp (st : ScoreState) (ip : ByteArray) : Nat :=
+def ScoreState.peersOnIp (st : ScoreState) (ip : ByteArray) : Nat :=
   (st.peers.filter fun e => e.2.expires.isNone && e.2.ip == some ip).length
 
 /-- The counters of a peer, with the number of peers on its IP address from the table. -/
-def ScoreState.counters (st : ScoreState) (q : PeerId) : PeerCounters :=
+def ScoreState.countersWithColocation (st : ScoreState) (q : PeerId) : PeerCounters :=
   let e := st.entry q
   -- P₆: the number of peers on the IP address of the peer, the peer included.
   { e.counters with ipColocated := match e.ip with
-    | some ip => st.onIp ip
+    | some ip => st.peersOnIp ip
     | none => 0 }
 
 /-- The counters of a peer with those of one topic changed by a function. -/
@@ -105,7 +113,7 @@ def ScoreParams.onTopic (params : ScoreParams) (t : String)
 /-- The window in milliseconds after a first delivery within which a delivery is near-first.
 
 A topic that the parameters do not configure has no window. -/
-def ScoreParams.window (params : ScoreParams) (t : String) : Option Nat :=
+def ScoreParams.meshDeliveriesWindow (params : ScoreParams) (t : String) : Option Nat :=
   (params.topics.lookup t).map (·.meshMessageDeliveriesWindow)
 
 /-- Whether a repeated delivery of a peer counts for `P₃`: near-first, valid, and by a new peer.
@@ -116,8 +124,12 @@ def ScoreState.nearFirst (st : ScoreState) (params : ScoreParams) (now : Nat) (q
   -- P₃: a delivery within the window after the first delivery is near-first.
   --
   -- EthLib counts each peer once per message, so a peer cannot repeat a message for credit.
-  d.topic == t && (params.window t).any (now ≤ d.time + ·) && !d.peers.contains q &&
+  d.topic == t && (params.meshDeliveriesWindow t).any (now ≤ d.time + ·) && !d.peers.contains q &&
     ((st.entry q).counters.topics t).graftedAt.isSome
+
+/-- The score after a peer delivers a message: its ID fulfils every promise of that ID. -/
+def ScoreState.fulfil (id : MessageId) (st : ScoreState) : ScoreState :=
+  { st with promises := st.promises.filter (·.2.1 != id) }
 
 /-- The score after one event of a step of the router, at a time in milliseconds. -/
 def ScoreState.apply (params : ScoreParams) (now : Nat) (st : ScoreState) :
@@ -131,9 +143,9 @@ def ScoreState.apply (params : ScoreParams) (now : Nat) (st : ScoreState) :
       match params.topics.lookup t with
       | some tp => tp.prune now tc
       | none => { tc with graftedAt := none })
-  | (q, .first t id r) =>
+  | (q, .firstDelivery t id r) =>
     -- Spam Protection Measures: a message received from any peer fulfils the promises of its ID.
-    let st := { st with promises := st.promises.filter (·.2.1 != id) }
+    let st := st.fulfil id
     match r with
     -- P₂, and P₃ for a mesh peer: the first delivery of a valid message.
     --
@@ -147,6 +159,10 @@ def ScoreState.apply (params : ScoreParams) (now : Nat) (st : ScoreState) :
     -- Extended Validators: an ignored message counts for nothing.
     | .ignore _ => st
   | (q, .duplicate t id) =>
+    -- Spam Protection Measures: a repeated delivery is received too, so it fulfils them as well.
+    --
+    -- A publish by this node puts its ID in the seen cache, so a peer delivers it as a repeat.
+    let st := st.fulfil id
     match st.deliveries.lookup id with
     -- P₃: a near-first delivery by a mesh peer.
     | some d =>
@@ -158,6 +174,19 @@ def ScoreState.apply (params : ScoreParams) (now : Nat) (st : ScoreState) :
     | none => st
   -- PRUNE Backoff: a GRAFT within the backoff is penalized through `P₇`.
   | (q, .graftInBackoff _) => st.modify q (·.penalize)
+  -- v1.3, Peer Scoring: so are extensions after the first RPC.
+  | (q, .extensionsAfterFirst) => st.modify q (·.penalize)
+  -- Partial messages: and so is partial message data on a topic where this node did not ask.
+  | (q, .unrequestedPartial) => st.modify q (·.penalize)
+  -- Partial columns of Fulu: useful novel data counts as a first message delivery.
+  --
+  -- P₂, and P₃ for a mesh peer; the parts carry no message ID, so no promise or record changes.
+  | (q, .partialDelivery t .accept) =>
+    st.modify q (·.updateTopic t (params.onTopic t (·.firstDelivery)))
+  -- P₄: invalid data counts as an invalid message delivery.
+  | (q, .partialDelivery t (.reject _)) => st.modify q (·.updateTopic t (·.invalidDelivery))
+  -- Extended Validators: ignored data counts for nothing.
+  | (_, .partialDelivery _ (.ignore _)) => st
 
 /-- The choice of the message ID of an IWANT that a promise tracks.
 
@@ -169,7 +198,7 @@ def PromisePick.Lawful (pick : PromisePick) : Prop :=
   ∀ l, (∀ id, pick l = some id → id ∈ l) ∧ (l ≠ [] → (pick l).isSome)
 
 /-- The score after the IWANTs of a step: one promise for each IWANT, with its deadline. -/
-def ScoreState.promise (c : ScoringChoices) (pick : PromisePick) (now : Nat) (out : Out)
+def ScoreState.promise (c : ScoringChoices) (pick : PromisePick) (now : Nat) (out : RouterOutput)
     (st : ScoreState) : ScoreState :=
   -- Spam Protection Measures: for each IHAVE that elicits an IWANT, the router tracks one ID.
   --
@@ -187,9 +216,9 @@ def ScoreState.breakPromises (now : Nat) (st : ScoreState) : ScoreState :=
     { st with promises := st.promises.filter fun e => !(e.2.2 < now) }
 
 /-- The score after one step of the router: its events in order, then its promises. -/
-def ScoreState.afterStep (c : ScoringChoices) (pick : PromisePick) (now : Nat) (out : Out)
+def ScoreState.afterStep (c : ScoringChoices) (pick : PromisePick) (now : Nat) (out : RouterOutput)
     (st : ScoreState) : ScoreState :=
-  (out.events.foldl (·.apply c.params now) st).promise c pick now out
+  (out.events.foldl (·.apply c.scoreParams now) st).promise c pick now out
 
 /-- The score after a peer connects from an IP address, at a time in milliseconds. -/
 def ScoreState.connect (now : Nat) (q : PeerId) (ip : ByteArray) (st : ScoreState) :
@@ -222,15 +251,15 @@ def ScoreState.decay (c : ScoringChoices) (now : Nat) (st : ScoreState) : ScoreS
   -- It drops the promises of that peer too, and the record of a delivery past its window.
   let kept (q : PeerId) : Bool := (st.entry q).expires.all (now < ·)
   { peers := (st.peers.filter fun e => kept e.1).map fun (q, e) =>
-      (q, { e with counters := c.params.decay e.counters })
+      (q, { e with counters := c.scoreParams.decay e.counters })
     deliveries := st.deliveries.filter fun e =>
-      (c.params.window e.2.topic).any (now ≤ e.2.time + ·)
+      (c.scoreParams.meshDeliveriesWindow e.2.topic).any (now ≤ e.2.time + ·)
     promises := st.promises.filter fun e => kept e.1 }
 
 /-- The score of a peer at a time in milliseconds. -/
 def ScoringChoices.scoreOf (c : ScoringChoices) (now : Nat) (st : ScoreState) (q : PeerId) :
     Rat :=
-  c.params.score now (st.counters q)
+  c.scoreParams.score now (st.countersWithColocation q)
 
 /-- The standing that the router reads for each peer, from its score and the thresholds. -/
 def ScoringChoices.standing (c : ScoringChoices) (now : Nat) (st : ScoreState) :
@@ -246,7 +275,7 @@ structure ScoredRouter where
   /-- The state of the router. -/
   router : RouterState := {}
   /-- The score of its peers. -/
-  score : ScoreState := {}
+  scoreState : ScoreState := {}
 
 namespace ScoredRouter
 
@@ -254,54 +283,56 @@ namespace ScoredRouter
 def receiveRpc (p : GossipsubParameters) (cc : ClientChoices) (c : ScoringChoices)
     (pick : PromisePick) (backoffMs pruneBackoffMs : Nat) (msgId : Message → MessageId)
     (validate : Message → ValidationResult) (now : Nat) (src : PeerId) (rpc : Rpc)
-    (r : ScoredRouter) : ScoredRouter × Out :=
+    (r : ScoredRouter) : ScoredRouter × RouterOutput :=
   -- Score Thresholds: the router reads the standing of the peers before the RPC.
-  let (router, out) := Gossip.receiveRpc p cc backoffMs pruneBackoffMs (c.standing now r.score)
+  let (router, out) := Gossip.receiveRpc p cc backoffMs pruneBackoffMs (c.standing now r.scoreState)
     msgId validate now src rpc r.router
-  ({ router, score := r.score.afterStep c pick now out }, out)
+  ({ router, scoreState := r.scoreState.afterStep c pick now out }, out)
 
 /-- The router after this node joins a topic. -/
 def join (p : GossipsubParameters) (c : ScoringChoices) (pick : PromisePick) (sel : Select)
-    (now : Nat) (topic : String) (r : ScoredRouter) : ScoredRouter × Out :=
-  let (router, out) := Gossip.join p sel (c.standing now r.score) now topic r.router
-  ({ router, score := r.score.afterStep c pick now out }, out)
+    (now : Nat) (topic : String) (r : ScoredRouter) : ScoredRouter × RouterOutput :=
+  let (router, out) := Gossip.join p sel (c.standing now r.scoreState) now topic r.router
+  ({ router, scoreState := r.scoreState.afterStep c pick now out }, out)
 
 /-- The router after this node leaves a topic. -/
 def leave (cc : ClientChoices) (c : ScoringChoices) (pick : PromisePick) (now : Nat)
-    (topic : String) (r : ScoredRouter) : ScoredRouter × Out :=
+    (topic : String) (r : ScoredRouter) : ScoredRouter × RouterOutput :=
   let (router, out) := Gossip.leave cc now topic r.router
-  ({ router, score := r.score.afterStep c pick now out }, out)
+  ({ router, scoreState := r.scoreState.afterStep c pick now out }, out)
 
 /-- The router after this node publishes a message. -/
 def publish (p : GossipsubParameters) (cc : ClientChoices) (c : ScoringChoices) (sel : Select)
     (msgId : Message → MessageId) (now : Nat) (m : Message) (r : ScoredRouter) :
-    ScoredRouter × Out :=
-  let (router, out) := Gossip.publish p cc sel (c.standing now r.score) msgId now m r.router
+    ScoredRouter × RouterOutput :=
+  let (router, out) := Gossip.publish p cc sel (c.standing now r.scoreState) msgId now m r.router
   ({ r with router }, out)
 
 /-- The router after one heartbeat, with the order and standing of the peers from their score.
 
 The promises past their deadline are broken then. -/
 def heartbeat (p : GossipsubParameters) (cc : ClientChoices) (c : ScoringChoices)
-    (pick : PromisePick) (sel : Select) (now : Nat) (r : ScoredRouter) : ScoredRouter × Out :=
-  let (router, out) := Gossip.heartbeat p cc sel (c.rank now r.score) (c.standing now r.score)
+    (pick : PromisePick) (sel : Select) (now : Nat) (r : ScoredRouter) :
+    ScoredRouter × RouterOutput :=
+  let (router, out) := Gossip.heartbeat p cc sel (c.rank now r.scoreState)
+    (c.standing now r.scoreState)
     now r.router
   -- Spam Protection Measures: EthLib checks the promises at each heartbeat.
-  ({ router, score := (r.score.afterStep c pick now out).breakPromises now }, out)
+  ({ router, scoreState := (r.scoreState.afterStep c pick now out).breakPromises now }, out)
 
 /-- The router after a peer connects from an IP address. -/
 def connect (now : Nat) (q : PeerId) (ip : ByteArray) (r : ScoredRouter) : ScoredRouter :=
-  { r with score := r.score.connect now q ip }
+  { r with scoreState := r.scoreState.connect now q ip }
 
 /-- The router after a peer disconnects: it leaves every mesh, and its counters are kept. -/
 def disconnect (c : ScoringChoices) (pick : PromisePick) (now : Nat) (q : PeerId)
-    (r : ScoredRouter) : ScoredRouter × Out :=
+    (r : ScoredRouter) : ScoredRouter × RouterOutput :=
   let (router, out) := Gossip.disconnect q r.router
-  ({ router, score := (r.score.afterStep c pick now out).disconnect c now q }, out)
+  ({ router, scoreState := (r.scoreState.afterStep c pick now out).disconnect c now q }, out)
 
 /-- The router after one decay interval of the score. -/
 def decay (c : ScoringChoices) (now : Nat) (r : ScoredRouter) : ScoredRouter :=
-  { r with score := r.score.decay c now }
+  { r with scoreState := r.scoreState.decay c now }
 
 end ScoredRouter
 

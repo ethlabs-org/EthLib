@@ -134,7 +134,7 @@ def _chain(offsets: Sequence[int]) -> list[tuple[int, bytes]]:
 CHAIN = _chain([3 * FOLLOW_TIME, 2 * FOLLOW_TIME, FOLLOW_TIME + 7, FOLLOW_TIME, FOLLOW_TIME - 1])
 
 
-@pytest.mark.parametrize("fork", ["phase0", "altair", "pectra", "glamsterdam"])
+@pytest.mark.parametrize("fork", ["phase0", "altair", "pectra"])
 @pytest.mark.parametrize(
     "votes",
     [
@@ -152,6 +152,18 @@ def test_eth1_vote(fork: str, votes: list[bytes]):
     )
     vote = consensus.get_eth1_vote("mainnet", fork, state, CHAIN)
     assert vote == expected_vote(state_eth1, votes, CHAIN, PERIOD_START)
+
+
+@pytest.mark.parametrize("fork", ["fusaka", "glamsterdam"])
+def test_eth1_vote_from_fulu_is_the_state_data(fork: str):
+    # From Fulu a proposer polls no Eth1 chain: it votes the data of the state.
+    state_eth1 = eth1_data(5, 0xEE)
+    votes = [CHAIN[2][1], CHAIN[2][1]]
+    state = state_at(
+        fork, ONE_COMMITTEE, genesis_time=GENESIS_TIME, slot=SLOT, eth1_data=state_eth1, votes=votes
+    )
+    assert expected_vote(state_eth1, votes, CHAIN, PERIOD_START) != state_eth1
+    assert consensus.get_eth1_vote("mainnet", fork, state, CHAIN) == state_eth1
 
 
 def test_eth1_vote_never_moves_the_deposit_count_back():
@@ -292,11 +304,20 @@ def test_custody_index_out_of_range():
         consensus.get_validators_custody_requirement("mainnet", "fusaka", state, [-1])
 
 
-def test_custody_of_an_unknown_validator():
-    state = state_at("fusaka", [32 * GWEI])
-    message = "a state accessor fails: EthLib.Consensus.AccessorError.indexOutOfRange 1"
-    with raises(ProposerError, message):
-        consensus.get_validators_custody_requirement("mainnet", "fusaka", state, [1])
+def test_custody_skips_an_index_outside_the_registry():
+    # Ten validators of 32 ETH make ten groups, above the floor of eight.
+    state = state_at("fusaka", [32 * GWEI] * 10)
+    # The only index is outside the registry, so the requirement is the floor.
+    assert consensus.get_validators_custody_requirement("mainnet", "fusaka", state, [10]) == 8
+    # The index equal to the registry length adds nothing to the ten that count.
+    indices = [*range(10), 10]
+    assert consensus.get_validators_custody_requirement("mainnet", "fusaka", state, indices) == 10
+    # An unknown index among the known ones adds nothing and does not end the sum early.
+    indices = [0, 1, 10, *range(2, 10)]
+    assert consensus.get_validators_custody_requirement("mainnet", "fusaka", state, indices) == 10
+    # The largest validator index, 2^64 - 1, is skipped as well.
+    indices = [*range(10), 2**64 - 1]
+    assert consensus.get_validators_custody_requirement("mainnet", "fusaka", state, indices) == 10
 
 
 # ---- Execution requests ------------------------------------------------------------------------

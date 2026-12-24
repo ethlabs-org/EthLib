@@ -5,25 +5,31 @@ public import EthLib.Engine.Proofs.Block
 public import EthLib.Engine.Proofs.BuildPayload
 public import EthLib.Engine.Proofs.Capabilities
 public import EthLib.Engine.Proofs.ConsensusRoute
+public import EthLib.Engine.Proofs.DepositContract
 public import EthLib.Engine.Proofs.ExecutionEngine
 public import EthLib.Engine.Proofs.ForkchoiceUpdated
 public import EthLib.Engine.Proofs.GetBlobs
 public import EthLib.Engine.Proofs.GetPayload
+public import EthLib.Engine.Proofs.HeaderProofGindex
 public import EthLib.Engine.Proofs.Json
 public import EthLib.Engine.Proofs.Jwt
 public import EthLib.Engine.Proofs.NewPayload
+public import EthLib.Engine.Proofs.NewPayloadRequests
 public import EthLib.Engine.Proofs.Node
 public import EthLib.Engine.Proofs.Node.Ancestry
 public import EthLib.Engine.Proofs.Node.ConsensusStep
+public import EthLib.Engine.Proofs.Node.Custody
 public import EthLib.Engine.Proofs.Node.Grounded
 public import EthLib.Engine.Proofs.Node.LatestValid
 public import EthLib.Engine.Proofs.Node.Proposal
+public import EthLib.Engine.Proofs.Node.ProposalReplay
 public import EthLib.Engine.Proofs.Node.Replay
 public import EthLib.Engine.Proofs.Node.ReplayRuns
 public import EthLib.Engine.Proofs.Node.View
 public import EthLib.Engine.Proofs.PayloadBodies
 public import EthLib.Engine.Proofs.PreparePayload
 public import EthLib.Engine.Proofs.RpcView
+public import EthLib.Engine.Proofs.Testing
 public import EthLib.Engine.Proofs.TransitionConfiguration
 
 /-!

@@ -29,11 +29,11 @@ The flags `execution_optimistic` and `finalized` come from the store, not from t
 
 SOUNDNESS.md records the points that the source leaves open.
 
-[blocks endpoints]: https://github.com/ethereum/beacon-APIs/tree/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/beacon/blocks
-[blobs endpoint]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/beacon/blobs/blobs.yaml
-[columns endpoint]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/debug/data_column_sidecars.yaml
-[envelope endpoint]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/beacon/execution_payload/envelope_get.yaml
-[proposer's envelope endpoint]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/validator/execution_payload_envelope.yaml
+[blocks endpoints]: https://github.com/ethereum/beacon-APIs/tree/0145e001d497de23313ea9263469f43077067afd/apis/beacon/blocks
+[blobs endpoint]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/blobs/blobs.yaml
+[columns endpoint]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/debug/data_column_sidecars.yaml
+[envelope endpoint]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/execution_payload/envelope_get.yaml
+[proposer's envelope endpoint]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/validator/execution_payload_envelope.yaml
 -/
 
 @[expose] public section
@@ -65,7 +65,7 @@ def blockAttestations (block : SignedBeaconBlock preset fork) : Attestations pre
 def blindedBlock (block : SignedBeaconBlock preset fork) (range : HasBuilderApi fork) :
     Except Err (SignedBlindedBeaconBlock preset fork) := do
   -- The blinded message, under the signature of the block, BLS since the fork is before Izar.
-  return ⟨← block.message.blind range, block.signature range.lt_izar⟩
+  return { message := ← block.message.blind range, signature := block.signature range.lt_izar }
 
 /-- The response of the block endpoint, without the two flags that come from the store. -/
 def blockResponse (block : SignedBeaconBlock preset fork) : Except ErrorMessage ApiEnvelope :=
@@ -299,7 +299,7 @@ def IsColumnsAnswer (sidecars : List (DataColumnSidecar preset fork))
   answer.Perm (selectColumns sidecars indices)
 
 /-- The error of a block before Fulu, which has no data column sidecars, with code 400. -/
-def columnsBeforeFulu : ErrorMessage :=
+def columnsBeforeFuluError : ErrorMessage :=
   -- The source has the versions fulu and gloas only, and names no error for an earlier block.
   --
   -- EthLib's choice: code 400, with its own message.
@@ -314,14 +314,14 @@ def columnsResponse (sidecars : List (DataColumnSidecar preset fork))
     -- The source: the consensus version of the fork, and the array of the sidecars as data.
     return { version := fork.consensusVersion?, data := .arr kept.toArray }
   -- Before Fulu: code 400.
-  else .error columnsBeforeFulu
+  else .error columnsBeforeFuluError
 
 /-- From Fulu: the SSZ body of the columns answer, a list bounded by the number of columns. -/
 def columnsSsz (sidecars : List (DataColumnSidecar preset fork))
     (indices : Option (List DataAvailability.ColumnIndex)) : Except ErrorMessage ByteArray :=
   let kept := (selectColumns sidecars indices).toArray
   -- Before Fulu: code 400, as in JSON.
-  if ¬ .fusaka ≤ fork then .error columnsBeforeFulu
+  if ¬ .fusaka ≤ fork then .error columnsBeforeFuluError
   -- The source: the SSZ bytes of `List[DataColumnSidecar, NUMBER_OF_COLUMNS]`.
   else if bound : kept.size ≤ preset.NUMBER_OF_COLUMNS.toNat then
     apiSszOr500 (SszList.mk kept bound)
@@ -386,7 +386,7 @@ The cache is an input: the caller vouches that it is the one envelope built for 
 
 The [source] says that the node keeps only that one.
 
-[source]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/validator/execution_payload_envelope.yaml#L1-L77
+[source]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/validator/execution_payload_envelope.yaml#L1-L77
 -/
 def cachedEnvelopeOf (cache : Option (CachedEnvelope preset fork)) (slot : Slot) (root : Root) :
     Except ErrorMessage (ExecutionPayloadEnvelope preset fork) :=

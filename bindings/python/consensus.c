@@ -61,6 +61,8 @@ eth_consensus_get_custody_groups(
   lean_object* args
 );
 
+extern lean_object* eth_consensus_get_sampling_columns(lean_object* args);
+
 extern lean_object*
 eth_consensus_compute_columns_for_custody_group(
   lean_object* args
@@ -501,7 +503,7 @@ py_consensus_api_select_payload(
   PyObject* self,
   PyObject* args
 ) {
-  return call_pyvalue_export(eth_consensus_api_select_payload, args, 2, CONSENSUS_ERROR);
+  return call_pyvalue_export(eth_consensus_api_select_payload, args, 4, CONSENSUS_ERROR);
 }
 
 extern lean_object*
@@ -551,6 +553,11 @@ eth_consensus_reqresp_parse_protocol_id(
 );
 
 extern lean_object*
+eth_consensus_reqresp_may_open_stream(
+  lean_object* args
+);
+
+extern lean_object*
 eth_consensus_reqresp_message(
   lean_object* args
 );
@@ -577,6 +584,16 @@ eth_consensus_reqresp_response_bounds(
 
 extern lean_object*
 eth_consensus_reqresp_decode_chunk(
+  lean_object* args
+);
+
+extern lean_object*
+eth_consensus_reqresp_read_stream(
+  lean_object* args
+);
+
+extern lean_object*
+eth_consensus_reqresp_handle_request(
   lean_object* args
 );
 
@@ -892,6 +909,8 @@ extern lean_object* eth_consensus_get_data_column_sidecars_from_block(lean_objec
 extern lean_object* eth_consensus_get_data_column_sidecars_from_column_sidecar(lean_object* args);
 extern lean_object* eth_consensus_light_client_sync(lean_object* args);
 extern lean_object* eth_consensus_fork_choice(lean_object* args);
+
+extern lean_object* eth_consensus_fork_choice_with_sampling(lean_object* args);
 extern lean_object* eth_consensus_gossip_validation(lean_object* args);
 extern lean_object* eth_consensus_api_post(lean_object* args);
 extern lean_object* eth_consensus_api_gossip_event(lean_object* args);
@@ -962,6 +981,14 @@ py_consensus_get_custody_groups(
   PyObject* args
 ) {
   return call_pyvalue_export(eth_consensus_get_custody_groups, args, 3, CONSENSUS_ERROR);
+}
+
+PyObject*
+py_consensus_get_sampling_columns(
+  PyObject* self,
+  PyObject* args
+) {
+  return call_pyvalue_export(eth_consensus_get_sampling_columns, args, 3, CONSENSUS_ERROR);
 }
 
 PyObject*
@@ -1282,7 +1309,7 @@ py_consensus_process_bid(
   PyObject* self,
   PyObject* args
 ) {
-  return call_pyvalue_export(eth_consensus_process_bid, args, 6, SSZ_ERROR);
+  return call_pyvalue_export(eth_consensus_process_bid, args, 5, SSZ_ERROR);
 }
 
 PyObject*
@@ -1610,6 +1637,14 @@ py_consensus_reqresp_parse_protocol_id(
 }
 
 PyObject*
+py_consensus_reqresp_may_open_stream(
+  PyObject* self,
+  PyObject* args
+) {
+  return call_pyvalue_export(eth_consensus_reqresp_may_open_stream, args, 2, CONSENSUS_ERROR);
+}
+
+PyObject*
 py_consensus_reqresp_message(
   PyObject* self,
   PyObject* args
@@ -1861,6 +1896,14 @@ py_consensus_fork_choice(
   PyObject* args
 ) {
   return call_pyvalue_export(eth_consensus_fork_choice, args, 7, FORK_CHOICE_ERROR);
+}
+
+PyObject*
+py_consensus_fork_choice_with_sampling(
+  PyObject* self,
+  PyObject* args
+) {
+  return call_pyvalue_export(eth_consensus_fork_choice_with_sampling, args, 9, FORK_CHOICE_ERROR);
 }
 
 PyObject*
@@ -2684,11 +2727,27 @@ py_consensus_reqresp_decode_chunk(
 }
 
 PyObject*
+py_consensus_reqresp_read_stream(
+  PyObject* self,
+  PyObject* args
+) {
+  return call_pyvalue_export(eth_consensus_reqresp_read_stream, args, 7, CONSENSUS_ERROR);
+}
+
+PyObject*
+py_consensus_reqresp_handle_request(
+  PyObject* self,
+  PyObject* args
+) {
+  return call_pyvalue_export(eth_consensus_reqresp_handle_request, args, 4, CONSENSUS_ERROR);
+}
+
+PyObject*
 py_consensus_reqresp_response_valid(
   PyObject* self,
   PyObject* args
 ) {
-  return call_pyvalue_export(eth_consensus_reqresp_response_valid, args, 6, CONSENSUS_ERROR);
+  return call_pyvalue_export(eth_consensus_reqresp_response_valid, args, 7, CONSENSUS_ERROR);
 }
 
 PyObject*
@@ -2797,4 +2856,15 @@ py_consensus_get_execution_payload_envelope(
   if (!strs_bytes_args(args, 2, 3, a)) return NULL;
   return except_into_pybytes(
     eth_consensus_get_execution_payload_envelope(a[0], a[1], a[2], a[3], a[4]), SSZ_ERROR);
+}
+
+extern lean_object*
+eth_consensus_status_verdict(lean_object* args);
+
+PyObject*
+py_consensus_status_verdict(
+  PyObject* self,
+  PyObject* args
+) {
+  return call_pyvalue_export(eth_consensus_status_verdict, args, 13, FORK_CHOICE_ERROR);
 }

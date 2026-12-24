@@ -1,4 +1,4 @@
-"""The fee methods `eth_feeHistory` and `eth_baseFee`, answered by the view of the test chain."""
+"""The fee methods `eth_feeHistory`, `eth_baseFee` and `eth_blobBaseFee` on the test chain."""
 
 import json
 import math
@@ -7,11 +7,26 @@ from typing import Any, Final
 import pytest
 
 import json_values
+from ethlib import engine
+from ethlib.cryptography.keccak import keccak256
+from ethlib.cryptography.secp256k1 import address, sign
 from ethlib.serialization import rlp
 from ethlib.serialization.rlp import Item
 from rlp_items import as_int, as_list
 
-from .chain import FIXTURES, read_fixture, replay_chain, with_detail
+from .chain import (
+    FIXTURES,
+    ReplayChain,
+    answers_of,
+    block_hash,
+    genesis_state,
+    read_fixture,
+    replay_chain,
+    request_text,
+    scalar,
+    synthetic_genesis,
+    with_detail,
+)
 
 GENESIS: Final = json_values.as_object(json_values.load(FIXTURES / "genesis.json"), "config")
 
@@ -19,7 +34,7 @@ GENESIS: Final = json_values.as_object(json_values.load(FIXTURES / "genesis.json
 LONDON: Final[int] = json_values.as_int(GENESIS, "londonBlock")
 
 # The time from which each blob schedule of the chain holds, by its name in the configuration.
-SCHEDULE_TIMES: Final = {
+BLOB_SCHEDULE_TIMES: Final = {
     name: json_values.as_int(GENESIS, f"{name}Time")
     for name in json_values.as_object(GENESIS, "blobSchedule")
 }
@@ -45,14 +60,14 @@ def _header(number: int) -> tuple[int, int, int]:
     return as_int(header[9]), as_int(header[10]), base_fee
 
 
-def _schedule(timestamp: int) -> dict[str, int] | None:
+def _blob_schedule_at(timestamp: int) -> dict[str, int] | None:
     """The blob schedule of the chain at a time, or None before Cancun."""
-    reached = [name for name, time in SCHEDULE_TIMES.items() if time <= timestamp]
+    reached = [name for name, time in BLOB_SCHEDULE_TIMES.items() if time <= timestamp]
     if not reached:
         return None
-    name = max(reached, key=SCHEDULE_TIMES.__getitem__)
-    schedule = json_values.as_object(GENESIS, "blobSchedule", name)
-    return {field: json_values.as_int(value) for field, value in schedule.items()}
+    name = max(reached, key=BLOB_SCHEDULE_TIMES.__getitem__)
+    blob_schedule = json_values.as_object(GENESIS, "blobSchedule", name)
+    return {field: json_values.as_int(value) for field, value in blob_schedule.items()}
 
 
 def _fake_exponential(factor: int, numerator: int, denominator: int) -> int:
@@ -68,12 +83,12 @@ def _fake_exponential(factor: int, numerator: int, denominator: int) -> int:
 def _blob_fields(number: int) -> tuple[int, float]:
     """The base fee per blob gas of a block and its blob gas ratio, both 0 before Cancun."""
     header = as_list(_block(number)[0])
-    schedule = _schedule(as_int(header[11]))
-    if schedule is None:
+    blob_schedule = _blob_schedule_at(as_int(header[11]))
+    if blob_schedule is None:
         return 0, 0
     # From Cancun, the blob gas used and the excess blob gas are fields 17 and 18 of the header.
-    fee = _fake_exponential(1, as_int(header[18]), schedule["baseFeeUpdateFraction"])
-    return fee, as_int(header[17]) / (schedule["max"] * GAS_PER_BLOB)
+    fee = _fake_exponential(1, as_int(header[18]), blob_schedule["baseFeeUpdateFraction"])
+    return fee, as_int(header[17]) / (blob_schedule["max"] * GAS_PER_BLOB)
 
 
 def _tips(number: int) -> list[int]:
@@ -105,8 +120,7 @@ def _next_base_fee(gas_limit: int, gas_used: int, base_fee: int) -> int:
 
 
 def _serve_text(method: str, params: list[object]) -> str:
-    request = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
-    (response,) = replay_chain().serve([json.dumps(request)])
+    (response,) = replay_chain().serve([request_text(method, params)])
     assert response is not None
     return response
 
@@ -116,9 +130,39 @@ def _serve(method: str, params: list[object]) -> dict[str, Any]:
 
 
 def _result(method: str, params: list[object]) -> Any:
-    answer = _serve(method, params)
+    return _result_of(_serve(method, params))
+
+
+def _result_of(answer: dict[str, Any]) -> Any:
     assert set(answer) == {"jsonrpc", "id", "result"}
     return answer["result"]
+
+
+@pytest.fixture(scope="module")
+def answers() -> dict[str, dict[str, Any]]:
+    """The response of the chain to each request of the parametrized tests, by its text."""
+    # Each call of `serve` replays the whole chain, so one call answers them all.
+    return answers_of(
+        [
+            *(
+                request_text("eth_feeHistory", ["0x1", hex(number), []])
+                for number in NEXT_BASE_FEE_BLOCKS
+            ),
+            *(request_text("eth_feeHistory", _first_value(case)) for case in RANGES),
+            *(
+                request_text("eth_feeHistory", ["0x1", "latest", percentiles])
+                for percentiles in ACCEPTED
+            ),
+            *(request_text("eth_feeHistory", _first_value(case)) for case in FAILURES),
+        ]
+    )
+
+
+def _first_value(case: pytest.ParameterSet) -> list[object]:
+    """The parameters of a request, which each case of `RANGES` and `FAILURES` gives first."""
+    params = case.values[0]
+    assert isinstance(params, list)
+    return list[object](params)
 
 
 def test_fee_history_fixture() -> None:
@@ -179,16 +223,19 @@ def test_whole_history() -> None:
 
 def test_ratio_digits() -> None:
     """A ratio is written with 18 decimal places, rounded down."""
-    # Block 42 carries one blob under the Cancun schedule, whose most is six blobs.
+    # Block 42 carries one blob under the Cancun blob schedule, whose most is six blobs.
     text = _serve_text("eth_feeHistory", ["0x1", "0x2a", []])
     assert '"blobGasUsedRatio":[0.166666666666666666]' in text
 
 
-# The head of the test chain is block 60.
-@pytest.mark.parametrize("number", range(LONDON, 60))
-def test_next_base_fee(number: int) -> None:
+# Each block from London whose child is in the chain: the head of the test chain is block 60.
+NEXT_BASE_FEE_BLOCKS: Final = range(LONDON, 60)
+
+
+@pytest.mark.parametrize("number", NEXT_BASE_FEE_BLOCKS)
+def test_next_base_fee(number: int, answers: dict[str, dict[str, Any]]) -> None:
     """The base fee that a history derives for the next block is the one in its header."""
-    got = _result("eth_feeHistory", ["0x1", hex(number), []])
+    got = _result_of(answers[request_text("eth_feeHistory", ["0x1", hex(number), []])])
     assert got["baseFeePerGas"] == [hex(_header(number)[2]), hex(_header(number + 1)[2])]
 
 
@@ -229,6 +276,81 @@ def test_rewards() -> None:
     assert _tips(0) == []
 
 
+def _fee_transaction(key: bytes, nonce: int, tip: int, data: bytes) -> bytes:
+    """A signed type 2 transaction to an account without code on chain 1."""
+    # The fields of a type 2 transaction, EIP-1559, Specification.
+    # The fee cap of 2 gwei covers the base fee plus either tip.
+    fields: list[Item] = [
+        scalar(1),
+        scalar(nonce),
+        scalar(tip),
+        scalar(2 * 10**9),
+        scalar(63_000),
+        b"\x11" * 20,
+        b"",
+        data,
+        [],
+    ]
+    signature = sign(key, keccak256(b"\x02" + rlp.encode(fields)))
+    r, s, parity = signature[:32], signature[32:64], signature[64]
+    return b"\x02" + rlp.encode(fields + [scalar(parity), r.lstrip(b"\0"), s.lstrip(b"\0")])
+
+
+def test_rewards_weighted_by_gas_used() -> None:
+    """A lower tip paid on a quarter of the gas covers exactly the first 25 percent."""
+    # The pinned execution-apis chain has only one effective tip, so build a block with two.
+    key = bytes(31) + b"\x01"
+    state = genesis_state({address(key).hex(): {"balance": 10**18}})
+    config = {
+        "chainId": 1,
+        "depositContractAddress": "0x" + "00" * 20,
+        "activations": [["paris", "block", 0]],
+    }
+    genesis = synthetic_genesis("paris", state)
+    header = rlp.encode(as_list(rlp.decode(genesis), 0))
+    # EIP-1559, Specification: the intrinsic gas is 21000 plus 16 per nonzero data byte.
+    # Every data byte here is nonzero.
+    # The recipient has no code and there is no access list, so only intrinsic gas is spent.
+    # Paris has no calldata floor, so the first transaction uses 21000 + 16 * 2625 = 63000 gas.
+    # The second uses 21000 gas, and both gas limits are 63000.
+    block, _, _, _ = engine.build_payload(
+        config,
+        state,
+        [("paris", header, [])],
+        "engine_forkchoiceUpdatedV1",
+        {
+            "timestamp": "0x65",
+            "prevRandao": "0x" + "00" * 32,
+            "suggestedFeeRecipient": "0x" + "00" * 20,
+        },
+        fee_recipient=bytes(20),
+        extra_data=b"",
+        target_gas_limit=30_000_000,
+        transactions=[
+            _fee_transaction(key, 0, 9, b"\x01" * 2625),
+            _fee_transaction(key, 1, 1, b""),
+        ],
+    )
+    # The block holds the higher tip first, so the order of the answer comes from the sort.
+    head = ("paris", block)
+    chain = ReplayChain(
+        config=config,
+        state=state,
+        blocks=(("paris", genesis), head),
+        forkchoice=(block_hash(head), bytes(32), bytes(32)),
+        network_id=1,
+    )
+    # The source is eth_feeHistory in src/eth/fee_market.yaml at the pin in fixtures/README.md.
+    # It sorts by effective tip and weights by gas used, but does not say how to round the share.
+    # EthLib compares the share exactly, and a tip whose gas reaches it counts.
+    # So 25 percent gives the lower tip, and 25.0001 percent, 21000.084 gas, the higher one.
+    percentiles = [0, 25, 25.0001, 50, 100]
+    (reply,) = chain.serve([request_text("eth_feeHistory", ["0x1", "latest", percentiles])])
+    assert reply is not None
+    rewards = json_values.as_list(json_values.parse(reply), "result", "reward")
+    assert rewards == [["0x1", "0x1", "0x9", "0x9", "0x9"]]
+
+
 def test_empty_range() -> None:
     """A count of 0 gives no block, starts after the newest block, and keeps the next base fee."""
     head = _head()
@@ -253,9 +375,11 @@ RANGES = [
 
 
 @pytest.mark.parametrize(("params", "oldest", "count"), RANGES)
-def test_range(params: list[object], oldest: int, count: int) -> None:
+def test_range(
+    params: list[object], oldest: int, count: int, answers: dict[str, dict[str, Any]]
+) -> None:
     """The range ends at the newest block and holds at most the count of blocks of the node."""
-    got = _result("eth_feeHistory", params)
+    got = _result_of(answers[request_text("eth_feeHistory", params)])
     assert got["oldestBlock"] == hex(oldest)
     assert len(got["gasUsedRatio"]) == count
     assert len(got["baseFeePerGas"]) == count + 1
@@ -266,9 +390,9 @@ ACCEPTED = [[0, 100], [100.0], [2.5, 10], [0.5, 1e1, 99.99]]
 
 
 @pytest.mark.parametrize("percentiles", ACCEPTED)
-def test_percentiles_accepted(percentiles: list[float]) -> None:
+def test_percentiles_accepted(percentiles: list[float], answers: dict[str, dict[str, Any]]) -> None:
     """Percentiles from 0 to 100 that strictly increase give one reward each."""
-    got = _result("eth_feeHistory", ["0x1", "latest", percentiles])
+    got = _result_of(answers[request_text("eth_feeHistory", ["0x1", "latest", percentiles])])
     assert len(got["reward"][0]) == len(percentiles)
 
 
@@ -278,17 +402,22 @@ def test_percentile_with_a_huge_exponent() -> None:
     request = (
         '{"jsonrpc": "2.0", "id": 1, "method": "eth_feeHistory", "params": ["0x1", "latest", %s]}'
     )
-    (tiny,) = replay_chain().serve([request % "[1e-4294967296, 1e-4294967295, 50]"])
-    (small,) = replay_chain().serve([request % "[1e-9, 1e-8, 50]"])
-    assert tiny is not None
-    assert json.loads(tiny) == json.loads(str(small))
+    tiny, small, equal, large = replay_chain().serve(
+        [
+            request % "[1e-4294967296, 1e-4294967295, 50]",
+            request % "[1e-9, 1e-8, 50]",
+            request % "[1e-4294967296, 1e-4294967296]",
+            request % "[1000e-4294967296]",
+        ]
+    )
+    assert tiny is not None and small is not None
+    assert json_values.parse(tiny) == json_values.parse(small)
     # Equal tiny percentiles still compare, and a large mantissa is still below 100.
-    (equal,) = replay_chain().serve([request % "[1e-4294967296, 1e-4294967296]"])
-    assert json.loads(str(equal))["error"] == with_detail(
+    assert equal is not None and large is not None
+    assert json_values.as_object(json_values.parse(equal), "error") == with_detail(
         INVALID_PARAMS, "rewardPercentiles: not strictly increasing"
     )
-    (large,) = replay_chain().serve([request % "[1000e-4294967296]"])
-    assert "result" in json.loads(str(large))
+    assert "result" in json_values.as_object(json_values.parse(large))
 
 
 INVALID_PARAMS: Final = {"code": -32602, "message": "Invalid params"}
@@ -334,12 +463,177 @@ FAILURES = [
 
 
 @pytest.mark.parametrize(("params", "error"), FAILURES)
-def test_fee_history_failure(params: list[object], error: dict[str, object]) -> None:
+def test_fee_history_failure(
+    params: list[object], error: dict[str, object], answers: dict[str, dict[str, Any]]
+) -> None:
     """A bad percentile list or an unknown block fails with its error object."""
-    assert _serve("eth_feeHistory", params) == {"jsonrpc": "2.0", "id": 1, "error": error}
+    answer = answers[request_text("eth_feeHistory", params)]
+    assert answer == {"jsonrpc": "2.0", "id": 1, "error": error}
 
 
 def test_base_fee_takes_no_parameter() -> None:
     """`eth_baseFee` rejects a parameter."""
     error = with_detail(INVALID_PARAMS, "the method takes no parameter")
     assert _serve("eth_baseFee", ["latest"]) == {"jsonrpc": "2.0", "id": 1, "error": error}
+
+
+@pytest.mark.parametrize(
+    ("excess_blobs", "next_fork", "expected"),
+    [(20, False, ["0x2", "0x1"]), (40, True, ["0x4", "0x4"])],
+    ids=["child-fee-differs", "use-head-timestamp"],
+)
+def test_blob_base_fee_is_for_child_of_head(
+    excess_blobs: int, next_fork: bool, expected: list[str]
+) -> None:
+    """`eth_blobBaseFee` gives the blob fee of the head's child, under the head's blob schedule."""
+    state = genesis_state({})
+    config = {
+        "chainId": 1,
+        "depositContractAddress": "0x" + "00" * 20,
+        "activations": [["dencun", "block", 0]],
+    }
+    if next_fork:
+        # The head is at time 100. Using Prague at time 101 would give 2 wei, not 4.
+        config["activations"].append(["pectra", "time", 101])
+    block = as_list(rlp.decode(synthetic_genesis("dencun", state)))
+    header = as_list(block[0])
+    # An empty Cancun block consumes no blob gas, so the child loses three blobs of excess.
+    header[18] = scalar(excess_blobs * GAS_PER_BLOB)
+    block[0] = header
+    head = ("dencun", rlp.encode(block))
+    chain = ReplayChain(
+        config=config,
+        state=state,
+        blocks=(head,),
+        forkchoice=(block_hash(head), bytes(32), bytes(32)),
+        network_id=1,
+    )
+    history, blob_fee, bad_params = chain.serve(
+        [
+            request_text("eth_feeHistory", ["0x1", "latest", []]),
+            request_text("eth_blobBaseFee", []),
+            request_text("eth_blobBaseFee", ["latest"]),
+        ]
+    )
+    assert history is not None and blob_fee is not None and bad_params is not None
+    assert _result_of(json.loads(history))["baseFeePerBlobGas"] == expected
+    assert _result_of(json.loads(blob_fee)) == expected[-1]
+    assert json.loads(bad_params)["error"] == with_detail(
+        INVALID_PARAMS, "the method takes no parameter"
+    )
+
+
+def test_blob_base_fee_before_cancun() -> None:
+    """Before Cancun, `eth_blobBaseFee` returns 0, as the last entry of the fee history does."""
+    state = genesis_state({})
+    head = ("paris", synthetic_genesis("paris", state))
+    chain = ReplayChain(
+        config={
+            "chainId": 1,
+            "depositContractAddress": "0x" + "00" * 20,
+            "activations": [["paris", "block", 0], ["dencun", "time", 101]],
+        },
+        state=state,
+        blocks=(head,),
+        forkchoice=(block_hash(head), bytes(32), bytes(32)),
+        network_id=1,
+    )
+    history, blob_fee = chain.serve(
+        [
+            request_text("eth_feeHistory", ["0x1", "latest", []]),
+            request_text("eth_blobBaseFee", []),
+        ]
+    )
+    assert history is not None and blob_fee is not None
+    assert _result_of(json.loads(history))["baseFeePerBlobGas"] == ["0x0", "0x0"]
+    assert _result_of(json.loads(blob_fee)) == "0x0"
+
+
+def test_blob_base_fee_uses_latest_not_safe_or_finalized() -> None:
+    """`eth_blobBaseFee` agrees with the history of `latest`, not of `safe` or `finalized`."""
+    state = genesis_state({})
+    config = {
+        "chainId": 1,
+        "depositContractAddress": "0x" + "00" * 20,
+        "activations": [["dencun", "block", 0]],
+    }
+    genesis = as_list(rlp.decode(synthetic_genesis("dencun", state)))
+    header = as_list(genesis[0])
+    # Each empty Cancun block reduces its child's excess by the target of three blobs.
+    header[18] = scalar(23 * GAS_PER_BLOB)
+    genesis[0] = header
+    parent = ("dencun", rlp.encode(genesis))
+    block, _, _, _ = engine.build_payload(
+        config,
+        state,
+        [("dencun", rlp.encode(header), [])],
+        "engine_forkchoiceUpdatedV3",
+        {
+            "timestamp": "0x65",
+            "prevRandao": "0x" + "00" * 32,
+            "suggestedFeeRecipient": "0x" + "00" * 20,
+            "withdrawals": [],
+            "parentBeaconBlockRoot": "0x" + "00" * 32,
+        },
+        fee_recipient=bytes(20),
+        extra_data=b"",
+        target_gas_limit=30_000_000,
+        transactions=[],
+    )
+    latest = ("dencun", block)
+    parent_hash = block_hash(parent)
+    chain = ReplayChain(
+        config=config,
+        state=state,
+        blocks=(parent, latest),
+        forkchoice=(block_hash(latest), parent_hash, parent_hash),
+        network_id=1,
+    )
+    histories = [
+        request_text("eth_feeHistory", ["0x1", tag, []]) for tag in ("latest", "safe", "finalized")
+    ]
+    latest_fee, safe_fee, finalized_fee, blob_fee = chain.serve(
+        [*histories, request_text("eth_blobBaseFee", [])]
+    )
+    assert latest_fee is not None and safe_fee is not None and finalized_fee is not None
+    assert blob_fee is not None
+    assert _result_of(json.loads(latest_fee))["baseFeePerBlobGas"][-1] == "0x1"
+    assert _result_of(json.loads(safe_fee))["baseFeePerBlobGas"][-1] == "0x2"
+    assert _result_of(json.loads(finalized_fee))["baseFeePerBlobGas"][-1] == "0x2"
+    assert _result_of(json.loads(blob_fee)) == "0x1"
+
+
+@pytest.mark.parametrize(
+    ("base_fee", "next_excess_blobs"),
+    [(10**9, 80), (128, 74)],
+    ids=["reserve-price-keeps-excess", "no-reserve-price"],
+)
+def test_blob_base_fee_reserve_price_from_osaka(base_fee: int, next_excess_blobs: int) -> None:
+    """From Osaka, `eth_blobBaseFee` applies the reserve price of EIP-7918 to the child's excess."""
+    state = genesis_state({})
+    config = {
+        "chainId": 1,
+        "depositContractAddress": "0x" + "00" * 20,
+        "activations": [["fusaka", "block", 0]],
+    }
+    block = as_list(rlp.decode(synthetic_genesis("fusaka", state)))
+    header = as_list(block[0])
+    header[15] = scalar(base_fee)
+    header[18] = scalar(80 * GAS_PER_BLOB)
+    block[0] = header
+    head = ("fusaka", rlp.encode(block))
+    chain = ReplayChain(
+        config=config,
+        state=state,
+        blocks=(head,),
+        forkchoice=(block_hash(head), bytes(32), bytes(32)),
+        network_id=1,
+    )
+    (blob_fee,) = chain.serve([request_text("eth_blobBaseFee", [])])
+    assert blob_fee is not None
+    # The Osaka blob schedule keeps the target of 6 blobs and the update fraction of Prague.
+    head_fee = _fake_exponential(1, 80 * GAS_PER_BLOB, 5007716)
+    # The reserve price holds when 2^13 gas at the base fee costs more than a blob at the blob fee.
+    assert (2**13 * base_fee > GAS_PER_BLOB * head_fee) == (next_excess_blobs == 80)
+    expected = _fake_exponential(1, next_excess_blobs * GAS_PER_BLOB, 5007716)
+    assert _result_of(json.loads(blob_fee)) == hex(expected)

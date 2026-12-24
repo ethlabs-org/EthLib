@@ -30,13 +30,21 @@ open EthLib.Base
 open EthLib.Cryptography.Secp256k1
 open EthLib.Execution.Evm (EvmError GasMeter delegationIndicator isValidDelegation)
 open EthLib.Execution.Evm.GasCosts
-open EthLib.Execution.State (StateError TransactionState)
+open EthLib.Execution.State (MAX_NONCE StateError TransactionState)
 open EthLib.Serialization.Rlp
 
-/-- The byte before the encoding of an authorization in the hash that its authority signs. -/
+/-- The byte before the encoding of an authorization in the hash that its authority signs.
+
+It is `MAGIC` of [EIP-7702][eip-7702].
+
+[eip-7702]: https://eips.ethereum.org/EIPS/eip-7702#parameters -/
 def SET_CODE_TX_MAGIC : UInt8 := 0x05
 
-/-- The address that clears the code of an authority: twenty zero bytes. -/
+/-- The address that clears the code of an authority: twenty zero bytes.
+
+Step 8 of the behavior of [EIP-7702][eip-7702] writes no delegation indicator for it.
+
+[eip-7702]: https://eips.ethereum.org/EIPS/eip-7702#behavior -/
 def NULL_ADDRESS : Address := Vector.replicate 20 0
 
 /-- The hash that the authority of an authorization signs, to agree to run the code of an address.
@@ -44,8 +52,9 @@ def NULL_ADDRESS : Address := Vector.replicate 20 0
 It is the Keccak-256 hash of `0x05`, then the encoding of the chain, the address and the nonce. -/
 def authorizationHash (auth : Authorization) : Except RlpError Hash32 :=
   -- Step 3: `msg = keccak(MAGIC || rlp([chain_id, address, nonce]))`.
-  hashTypedItems SET_CODE_TX_MAGIC
-    [Codec.toItem auth.chainId, Codec.toItem auth.address, Codec.toItem auth.nonce]
+  return Cryptography.Hash.Keccak.keccak256 (⟨#[SET_CODE_TX_MAGIC]⟩ ++
+    (← encode (.list [Codec.toItem auth.chainId, Codec.toItem auth.address,
+      Codec.toItem auth.nonce])))
 
 /-- The authority whose signature an authorization carries, or none for an invalid signature.
 
@@ -72,7 +81,7 @@ def authorizationInScope (chainId : Nat) (auth : Authorization) : Bool :=
   -- Step 1: the chain ID is 0 or the ID of the current chain.
   --
   -- Step 2: the nonce is below `2^64 - 1`.
-  (auth.chainId.toNat = 0 || auth.chainId.toNat = chainId) && auth.nonce.toNat < 2 ^ 64 - 1
+  (auth.chainId.toNat = 0 || auth.chainId.toNat = chainId) && auth.nonce < MAX_NONCE
 
 /-- Whether the authority may take an authorization: its code and its nonce allow it.
 
@@ -80,11 +89,11 @@ Its code is empty or a delegation indicator, and its nonce is the nonce of the a
 def authorityAccepts (state : TransactionState) (authority : Address) (auth : Authorization) :
     Except StateError Bool := do
   let account := state.getAccount authority
-  let code ← state.getCode account.codeHash
+  let code ← state.getAccountCode authority
   -- Step 5: the code of the authority is empty or already delegated.
   --
   -- Step 6: the nonce of the authority equals the nonce of the authorization.
-  return (code.size = 0 || isValidDelegation code) && account.nonce = auth.nonce.toNat
+  return (code.size = 0 || isValidDelegation code) && account.nonce = auth.nonce
 
 /-- The code that an authorization sets.
 
@@ -106,7 +115,7 @@ The steps of EIP-7702 refund an authority that is not empty.
 The two differ only for an empty account, which [EIP-7523][eip7523] forbids after the merge.
 
 [eip7702-refund]: https://eips.ethereum.org/EIPS/eip-7702#charge-maximum-cost-upfront
-[eip7523]: https://eips.ethereum.org/EIPS/eip-7523#specification -/
+[eip7523]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7523.md#specification -/
 def delegate (fork : Fork) (state : TransactionState) (authority : Address)
     (auth : Authorization) : Except StateError (TransactionState × Nat) := do
   -- Step 7: the refund counter gains `PER_EMPTY_ACCOUNT_COST - PER_AUTH_BASE_COST` gas.
@@ -167,8 +176,8 @@ An accepted authorization then pays what it writes, from the gas of the first fr
 
 Their state gas is that of [EIP-8037][eip8037], in Last Call.
 
-[eip2780]: https://eips.ethereum.org/EIPS/eip-2780#eip-7702-authorization-processing
-[eip8037]: https://eips.ethereum.org/EIPS/eip-8037#specification -/
+[eip2780]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-2780.md#eip-7702-authorization-processing
+[eip8037]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8037.md#specification -/
 def chargeAuthorization (done : Delegations Meter) (authority : Address) (auth : Authorization) :
     Except EvmError Meter := do
   -- EIP-2780: an authority without an account pays for a new account leaf.

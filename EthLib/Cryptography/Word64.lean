@@ -1,5 +1,7 @@
 module
 
+import EthLib.Base.Uint64
+
 /-!
 # 64-bit word arithmetic
 
@@ -14,7 +16,11 @@ The Montgomery forms of the base fields of secp256k1 and secp256r1 run on these 
 
 namespace EthLib.Cryptography.Word64
 
-/-- The radix of one word, `2^64`. -/
+open EthLib.Base.Uint64 (toNat_add_of_lt)
+
+/-- The radix of one word, `2^64`.
+
+EthLib's choice, not a value of any standard: the field arithmetic runs on Lean's 64-bit words. -/
 abbrev wordRadix : Nat := 2^64
 
 /-- The high word of the product of two words, from four 32-bit products. -/
@@ -29,7 +35,9 @@ abbrev wordRadix : Nat := 2^64
   let w1 := alo * bhi + (t &&& 0xffffffff)
   ahi * bhi + (t >>> 32) + (w1 >>> 32)
 
-/-- The radix of half a word, `2^32`. -/
+/-- The radix of half a word, `2^32`.
+
+EthLib's choice, as for the word: a product of two half words fits one word. -/
 private abbrev halfRadix : Nat := 2^32
 
 /-- The low half of a word is the word mod `2^32`. -/
@@ -37,6 +45,10 @@ theorem low_toNat (x : UInt64) : (x &&& 0xFFFFFFFF).toNat = x.toNat % 2^32 := by
   rw [UInt64.toNat_and]
   change x.toNat &&& (2^32 - 1) = x.toNat % 2^32
   exact Nat.and_two_pow_sub_one_eq_mod _ _
+
+/-- The low bit of a word is the word mod `2`. -/
+theorem toNat_and_one (x : UInt64) : (x &&& 1).toNat = x.toNat % 2 := by
+  rw [UInt64.toNat_and, UInt64.toNat_one, Nat.and_one_is_mod]
 
 /-- The high half of a word is the word divided by `2^32`. -/
 theorem high_toNat (x : UInt64) : (x >>> 32).toNat = x.toNat / 2^32 := by
@@ -100,11 +112,6 @@ private theorem mul_exact {a b : UInt64} (h : a.toNat*b.toNat ≤ (halfRadix - 1
     (a*b).toNat = a.toNat*b.toNat := by
   rw [UInt64.toNat_mul, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt h (by decide))]
 
-/-- A word sum below `2^64` does not wrap. -/
-theorem add_exact {a b : UInt64} (h : a.toNat + b.toNat < 2^64) :
-    (a+b).toNat = a.toNat+b.toNat := by
-  rw [UInt64.toNat_add, Nat.mod_eq_of_lt h]
-
 /-- The high half of a product, from the four products of its halves. -/
 private theorem model_mulHigh (a b c d : Nat) :
     let w0 := a * c
@@ -166,14 +173,14 @@ theorem mulHigh_spec (a b : UInt64) : (mulHigh a b).toNat = a.toNat*b.toNat / 2^
   have ht : t.toNat = a1.toNat*b0.toNat + (w0.toNat/halfRadix) := by
     have hw0 : w0.toNat/halfRadix < halfRadix := Nat.div_lt_of_lt_mul w0.toNat_lt
     change (a1*b0 + (w0 >>> 32)).toNat = _
-    rw [add_exact (by
+    rw [toNat_add_of_lt (by
       rw [mul_exact h10, high_eq w0]
       exact Nat.lt_of_le_of_lt (Nat.add_le_add h10 (half_le hw0)) (by decide)),
       mul_exact h10, high_eq w0]
   have hw : w1.toNat = a0.toNat*b1.toNat + t.toNat % halfRadix := by
     have htm := Nat.mod_lt t.toNat (show 0 < halfRadix by decide)
     change (a0*b1 + (t &&& 0xffffffff)).toNat = _
-    rw [add_exact (by
+    rw [toNat_add_of_lt (by
       rw [mul_exact h01, low_eq t]
       exact Nat.lt_of_le_of_lt (Nat.add_le_add h01 (half_le htm)) (by decide)),
       mul_exact h01, low_eq t]
@@ -182,10 +189,10 @@ theorem mulHigh_spec (a b : UInt64) : (mulHigh a b).toNat = a.toNat*b.toNat / 2^
   have he : (mulHigh a b).toNat = a1.toNat*b1.toNat + t.toNat/halfRadix + w1.toNat/halfRadix := by
     change (a1*b1 + (t >>> 32) + (w1 >>> 32)).toNat = _
     have h1 := Nat.add_le_add h11 (half_le htd)
-    have e := add_exact (a := a1*b1) (b := t >>> 32) (by
+    have e := toNat_add_of_lt (a := a1*b1) (b := t >>> 32) (by
       rw [mul_exact h11, high_eq t]
       exact Nat.lt_of_le_of_lt h1 (by decide))
-    rw [add_exact (by
+    rw [toNat_add_of_lt (by
       rw [e, mul_exact h11, high_eq t, high_eq w1]
       exact Nat.lt_of_le_of_lt (Nat.add_le_add h1 (half_le hwd)) (by decide)),
       e, mul_exact h11, high_eq t, high_eq w1]
@@ -232,7 +239,7 @@ structure Pair where
   let hi := mulHigh a b
   let s := lo+w
   let t := s+cin
-  ⟨t, hi + yes (s < lo) + yes (t < s)⟩
+  { lo := t, hi := hi + yes (s < lo) + yes (t < s) }
 
 /-- The wide MAC represents the integer product and both added words. -/
 theorem mac_spec (a b w cin : UInt64) :
@@ -257,14 +264,13 @@ theorem mac_spec (a b w cin : UInt64) :
       a.toNat*b.toNat + w.toNat + cin.toNat := by omega
   have hh : hi.toNat + c1.toNat + c2.toNat < 2^64 := by omega
   change t.toNat + 2^64 * (hi + c1 + c2).toNat = _
-  rw [add_exact (a := hi + c1) (b := c2) (by rw [add_exact (by omega)]; exact hh),
-    add_exact (a := hi) (b := c1) (by omega)]
+  rw [toNat_add_of_lt (a := hi + c1) (b := c2) (by rw [toNat_add_of_lt (by omega)]; exact hh),
+    toNat_add_of_lt (a := hi) (b := c1) (by omega)]
   exact eh
 
 /-- A word difference and the subtrahend give the minuend, plus `2^64` on a borrow. -/
 theorem sub_split (a b : UInt64) :
     (a-b).toNat + b.toNat = a.toNat + wordRadix * (yes (a < b)).toNat := by
-  have ha : a.toNat < wordRadix := a.toNat_lt
   have hb : b.toNat < wordRadix := b.toNat_lt
   simp only [wordRadix] at *
   by_cases h : a < b
@@ -278,15 +284,15 @@ theorem sub_split (a b : UInt64) :
     omega
 
 /-- `a + b + carry`, and the carry out. -/
-@[inline] def plus (a b carry : UInt64) : Pair :=
+@[inline] def addWithCarry (a b carry : UInt64) : Pair :=
   let s := a+b
   let t := s+carry
-  ⟨t, yes (s < a) + yes (t < s)⟩
+  { lo := t, hi := yes (s < a) + yes (t < s) }
 
 /-- `a - b - borrow`, and the borrow out. -/
-@[inline] def minus (a b borrow : UInt64) : Pair :=
+@[inline] def subWithBorrow (a b borrow : UInt64) : Pair :=
   let s := a-b
-  ⟨s-borrow, yes (a < b) + yes (s < borrow)⟩
+  { lo := s-borrow, hi := yes (a < b) + yes (s < borrow) }
 
 /-- A flag is at most one. -/
 theorem yes_le_one (b : Bool) : (yes b).toNat ≤ 1 := by
@@ -297,25 +303,43 @@ private theorem yes_sum (a b : Bool) : (yes a + yes b).toNat = (yes a).toNat + (
   cases a <;> cases b <;> decide
 
 /-- An addition word and its carry give the integer sum. -/
-theorem plus_spec (a b carry : UInt64) (hc : carry.toNat ≤ 1) :
-    (plus a b carry).lo.toNat + wordRadix * (plus a b carry).hi.toNat =
-      a.toNat + b.toNat + carry.toNat ∧ (plus a b carry).hi.toNat ≤ 1 := by
+theorem addWithCarry_spec (a b carry : UInt64) (hc : carry.toNat ≤ 1) :
+    (addWithCarry a b carry).lo.toNat + wordRadix * (addWithCarry a b carry).hi.toNat =
+      a.toNat + b.toNat + carry.toNat ∧ (addWithCarry a b carry).hi.toNat ≤ 1 := by
   have h0 := add_with_carry a b
   have h1 := add_with_carry (a + b) carry
   have ha := a.toNat_lt
   have hb := b.toNat_lt
-  simp only [plus, yes_sum, wordRadix] at h0 h1 ⊢
+  simp only [addWithCarry, yes_sum, wordRadix] at h0 h1 ⊢
+  omega
+
+/-- For any borrow in, low word plus subtrahends is the minuend plus `2^64` times the borrow out. -/
+theorem subWithBorrow_lo_add (a b borrow : UInt64) :
+    (subWithBorrow a b borrow).lo.toNat + b.toNat + borrow.toNat =
+      a.toNat + wordRadix * (subWithBorrow a b borrow).hi.toNat := by
+  have h0 := sub_split a b
+  have h1 := sub_split (a - b) borrow
+  simp only [subWithBorrow, yes_sum, wordRadix] at h0 h1 ⊢
+  omega
+
+/-- For any borrow in, the borrow out is at most two. -/
+theorem subWithBorrow_hi_le_two (a b borrow : UInt64) :
+    (subWithBorrow a b borrow).hi.toNat ≤ 2 := by
+  have h0 := yes_le_one (a < b)
+  have h1 := yes_le_one (a - b < borrow)
+  simp only [subWithBorrow, yes_sum]
   omega
 
 /-- A subtraction word plus the subtrahends equals the minuend and the borrow. -/
-theorem minus_spec (a b borrow : UInt64) (hc : borrow.toNat ≤ 1) :
-    (minus a b borrow).lo.toNat + b.toNat + borrow.toNat =
-      a.toNat + wordRadix * (minus a b borrow).hi.toNat ∧ (minus a b borrow).hi.toNat ≤ 1 := by
-  have h0 := sub_split a b
-  have h1 := sub_split (a - b) borrow
+theorem subWithBorrow_spec (a b borrow : UInt64) (hc : borrow.toNat ≤ 1) :
+    (subWithBorrow a b borrow).lo.toNat + b.toNat + borrow.toNat =
+      a.toNat + wordRadix * (subWithBorrow a b borrow).hi.toNat ∧
+    (subWithBorrow a b borrow).hi.toNat ≤ 1 := by
+  have h := subWithBorrow_lo_add a b borrow
   have hb := b.toNat_lt
-  have hl := (a - b - borrow).toNat_lt
-  simp only [minus, yes_sum, wordRadix] at h0 h1 ⊢
+  have hl := (subWithBorrow a b borrow).lo.toNat_lt
+  refine ⟨h, ?_⟩
+  simp only [wordRadix] at h
   omega
 
 /-! ## Montgomery reduction -/
@@ -345,7 +369,7 @@ theorem low_clear {pv p0 r pinv u : Nat} (hpv : pv = p0 + 2^64 * r)
 /-! ## Integers of four and five words -/
 
 /-- Four words and a carry word above them, least significant first. -/
-structure Words64 where
+structure Acc4 where
   /-- Bits 0 through 63. -/
   w0 : UInt64
   /-- Bits 64 through 127. -/
@@ -358,14 +382,14 @@ structure Words64 where
   top : UInt64
 
 /-- The integer of the four low words. -/
-def lowValue (w : Words64) : Nat :=
+def lowValue (w : Acc4) : Nat :=
   w.w0.toNat + wordRadix*w.w1.toNat + wordRadix^2*w.w2.toNat + wordRadix^3*w.w3.toNat
 
 /-- The integer of all five words. -/
-def value (w : Words64) : Nat := lowValue w + wordRadix^4*w.top.toNat
+def value (w : Acc4) : Nat := lowValue w + wordRadix^4*w.top.toNat
 
 /-- Four words are below `2^256`. -/
-theorem lowValue_lt (w : Words64) : lowValue w < wordRadix^4 := by
+theorem lowValue_lt (w : Acc4) : lowValue w < wordRadix^4 := by
   have h0 := w.w0.toNat_lt
   have h1 := w.w1.toNat_lt
   have h2 := w.w2.toNat_lt
@@ -374,7 +398,7 @@ theorem lowValue_lt (w : Words64) : lowValue w < wordRadix^4 := by
   omega
 
 /-- With a zero carry, the five words are worth their four low words. -/
-theorem value_low_of_top_zero (w : Words64) (h : w.top = 0) :
+theorem value_low_of_top_zero (w : Acc4) (h : w.top = 0) :
     value w = lowValue w := by
   simp only [value, h, UInt64.toNat_zero, Nat.mul_zero, Nat.add_zero]
 
@@ -391,10 +415,10 @@ structure Raw where
 deriving DecidableEq
 
 /-- The four low words, without the carry word. -/
-@[inline] def Raw.fromWords (r : Words64) : Raw := ⟨r.w0, r.w1, r.w2, r.w3⟩
+@[inline] def Raw.fromWords (r : Acc4) : Raw := ⟨r.w0, r.w1, r.w2, r.w3⟩
 
 /-- Extend the four words with a zero carry word. -/
-@[inline] def Raw.words (t : Raw) : Words64 := ⟨t.w0, t.w1, t.w2, t.w3, 0⟩
+@[inline] def Raw.words (t : Raw) : Acc4 := ⟨t.w0, t.w1, t.w2, t.w3, 0⟩
 
 /-- The natural number represented by the four words. -/
 def Raw.val (t : Raw) : Nat := lowValue t.words
@@ -405,13 +429,13 @@ theorem Raw.val_eq (t : Raw) : t.val = value t.words := by
   rfl
 
 /-- Dropping a zero carry word keeps the integer. -/
-theorem Raw.fromWords_val (w : Words64) (h : w.top = 0) :
+theorem Raw.fromWords_val (w : Acc4) (h : w.top = 0) :
     (Raw.fromWords w).val = value w := by
   rw [value_low_of_top_zero w h]
   rfl
 
 /-- The integer of all five words. -/
-abbrev Words64.val (x : Words64) : Nat := value x
+abbrev Acc4.val (x : Acc4) : Nat := value x
 
 /-- Read the low 256 bits in four words. -/
 @[inline] def rawOfNat (n : Nat) : Raw :=
@@ -437,33 +461,35 @@ theorem rawToNat_eq (a : Raw) : rawToNat a = a.val := by
   omega
 
 /-- Dropping the carry word keeps the four low words. -/
-theorem Raw.fromWords_val_low (w : Words64) : (Raw.fromWords w).val = lowValue w := rfl
+theorem Raw.fromWords_val_low (w : Acc4) : (Raw.fromWords w).val = lowValue w := rfl
 
 /-! ## Sum with carry and difference with borrow -/
 
 /-- The words of `a + b`, for the four low words of each.
 
 The carry is the fifth word. -/
-@[inline] def add4 (a b : Words64) : Words64 :=
-  let s0 := plus a.w0 b.w0 0
-  let s1 := plus a.w1 b.w1 s0.hi
-  let s2 := plus a.w2 b.w2 s1.hi
-  let s3 := plus a.w3 b.w3 s2.hi
+@[inline] def add4 (a b : Acc4) : Acc4 :=
+  let s0 := addWithCarry a.w0 b.w0 0
+  let s1 := addWithCarry a.w1 b.w1 s0.hi
+  let s2 := addWithCarry a.w2 b.w2 s1.hi
+  let s3 := addWithCarry a.w3 b.w3 s2.hi
   ⟨s0.lo, s1.lo, s2.lo, s3.lo, s3.hi⟩
 
 /-- The sum and its carry give the integer sum, and the carry is at most one. -/
-theorem add4_spec (a b : Words64) :
+theorem add4_spec (a b : Acc4) :
     value (add4 a b) = lowValue a + lowValue b ∧ (add4 a b).top.toNat ≤ 1 := by
-  have e0 := plus_spec a.w0 b.w0 0 (by decide)
-  have e1 := plus_spec a.w1 b.w1 (plus a.w0 b.w0 0).hi e0.2
-  have e2 := plus_spec a.w2 b.w2 (plus a.w1 b.w1 (plus a.w0 b.w0 0).hi).hi e1.2
-  have e3 := plus_spec a.w3 b.w3 (plus a.w2 b.w2 (plus a.w1 b.w1 (plus a.w0 b.w0 0).hi).hi).hi
+  have e0 := addWithCarry_spec a.w0 b.w0 0 (by decide)
+  have e1 := addWithCarry_spec a.w1 b.w1 (addWithCarry a.w0 b.w0 0).hi e0.2
+  have e2 := addWithCarry_spec a.w2 b.w2
+    (addWithCarry a.w1 b.w1 (addWithCarry a.w0 b.w0 0).hi).hi e1.2
+  have e3 := addWithCarry_spec a.w3 b.w3
+    (addWithCarry a.w2 b.w2 (addWithCarry a.w1 b.w1 (addWithCarry a.w0 b.w0 0).hi).hi).hi
     e2.2
   simp only [add4]
-  generalize plus a.w0 b.w0 0 = s0 at *
-  generalize plus a.w1 b.w1 s0.hi = s1 at *
-  generalize plus a.w2 b.w2 s1.hi = s2 at *
-  generalize plus a.w3 b.w3 s2.hi = s3 at *
+  generalize addWithCarry a.w0 b.w0 0 = s0 at *
+  generalize addWithCarry a.w1 b.w1 s0.hi = s1 at *
+  generalize addWithCarry a.w2 b.w2 s1.hi = s2 at *
+  generalize addWithCarry a.w3 b.w3 s2.hi = s3 at *
   refine ⟨?_, e3.2⟩
   simp only [value, lowValue, wordRadix, UInt64.toNat_zero] at *
   omega
@@ -471,27 +497,29 @@ theorem add4_spec (a b : Words64) :
 /-- The words of `a - b mod 2^256`, for the four low words of each.
 
 The borrow is the fifth word. -/
-@[inline] def sub4 (a b : Words64) : Words64 :=
-  let d0 := minus a.w0 b.w0 0
-  let d1 := minus a.w1 b.w1 d0.hi
-  let d2 := minus a.w2 b.w2 d1.hi
-  let d3 := minus a.w3 b.w3 d2.hi
+@[inline] def sub4 (a b : Acc4) : Acc4 :=
+  let d0 := subWithBorrow a.w0 b.w0 0
+  let d1 := subWithBorrow a.w1 b.w1 d0.hi
+  let d2 := subWithBorrow a.w2 b.w2 d1.hi
+  let d3 := subWithBorrow a.w3 b.w3 d2.hi
   ⟨d0.lo, d1.lo, d2.lo, d3.lo, d3.hi⟩
 
 /-- The difference plus `b` gives `a`, plus `2^256` on a borrow, which is at most one. -/
-theorem sub4_spec (a b : Words64) :
+theorem sub4_spec (a b : Acc4) :
     lowValue (sub4 a b) + lowValue b = lowValue a + 2^256 * (sub4 a b).top.toNat ∧
       (sub4 a b).top.toNat ≤ 1 := by
-  have e0 := minus_spec a.w0 b.w0 0 (by decide)
-  have e1 := minus_spec a.w1 b.w1 (minus a.w0 b.w0 0).hi e0.2
-  have e2 := minus_spec a.w2 b.w2 (minus a.w1 b.w1 (minus a.w0 b.w0 0).hi).hi e1.2
-  have e3 := minus_spec a.w3 b.w3 (minus a.w2 b.w2 (minus a.w1 b.w1 (minus a.w0 b.w0 0).hi).hi).hi
+  have e0 := subWithBorrow_spec a.w0 b.w0 0 (by decide)
+  have e1 := subWithBorrow_spec a.w1 b.w1 (subWithBorrow a.w0 b.w0 0).hi e0.2
+  have e2 := subWithBorrow_spec a.w2 b.w2
+    (subWithBorrow a.w1 b.w1 (subWithBorrow a.w0 b.w0 0).hi).hi e1.2
+  have e3 := subWithBorrow_spec a.w3 b.w3
+    (subWithBorrow a.w2 b.w2 (subWithBorrow a.w1 b.w1 (subWithBorrow a.w0 b.w0 0).hi).hi).hi
     e2.2
   simp only [sub4]
-  generalize minus a.w0 b.w0 0 = d0 at *
-  generalize minus a.w1 b.w1 d0.hi = d1 at *
-  generalize minus a.w2 b.w2 d1.hi = d2 at *
-  generalize minus a.w3 b.w3 d2.hi = d3 at *
+  generalize subWithBorrow a.w0 b.w0 0 = d0 at *
+  generalize subWithBorrow a.w1 b.w1 d0.hi = d1 at *
+  generalize subWithBorrow a.w2 b.w2 d1.hi = d2 at *
+  generalize subWithBorrow a.w3 b.w3 d2.hi = d3 at *
   refine ⟨?_, e3.2⟩
   simp only [lowValue, wordRadix, UInt64.toNat_zero] at *
   omega

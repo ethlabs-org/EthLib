@@ -27,7 +27,7 @@ Such a step keeps the invariant if it also keeps the slot and the slot of the la
 
 [EIP-7732] adds the builders, their bids and their payments.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#beacon-chain-changes
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#beacon-chain-changes
 -/
 
 @[expose] public section
@@ -434,12 +434,12 @@ theorem GenesisFirstHalfEmpty.of_frame {gloas : .glamsterdam ≤ fork}
     GenesisFirstHalfEmpty after gloas :=
   genesis.of_writes (.of_frame frame)
 
-/-- The position of the payment of a slot on natural numbers.
-
-The epoch must have one slot or more, and the window must fit in 64 bits. -/
+/-- The position of the payment of a slot on natural numbers. -/
 theorem slotPaymentPosition_map_toNat
+    -- The epoch has one slot or more, and the window of two epochs fits in 64 bits.
     (bounds : 1 ≤ preset.SLOTS_PER_EPOCH.toNat ∧ 2 * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
     (state : BeaconState preset fork) (slot : Slot) :
+    -- On natural numbers, the position follows the epoch of the slot against that of the state.
     (slotPaymentPosition state slot).map UInt64.toNat =
       -- A slot of the epoch of the state is in the second half.
       if slot.toNat / preset.SLOTS_PER_EPOCH.toNat =

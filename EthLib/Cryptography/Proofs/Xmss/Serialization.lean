@@ -83,9 +83,9 @@ theorem Holds.right {bytes u w : ByteArray} {s : Nat} (held : Holds bytes s (u +
 
 /-- Two lanes read where a buffer holds their bytes are those lanes. -/
 theorem Lanes2.read_of_holds {bytes : ByteArray} {s : Nat} {w : Lanes2}
-    (held : Holds bytes s (packBytes w.bytes)) : Lanes2.read bytes s = w :=
+    (held : Holds bytes s (bytesOfVector w.bytes)) : Lanes2.read bytes s = w :=
   Lanes2.read_of_bytes bytes s w fun j hj => by
-    rw [held j (by simpa using hj), byteAtOrZero_packBytes _ hj]
+    rw [held j (by simpa using hj), byteAtOrZero_bytesOfVector _ hj]
 
 /-- Digests split where a buffer holds their bytes are those digests. -/
 theorem splitDigests_of_holds {bytes : ByteArray} {s n : Nat} {ds : Vector Digest n}
@@ -97,7 +97,7 @@ theorem splitDigests_of_holds {bytes : ByteArray} {s n : Nat} {ds : Vector Diges
   intro j hj
   have := held (16 * i + j) (by simp [packDigests]; omega)
   rw [← Nat.add_assoc] at this
-  rw [this, packDigests, byteAtOrZero_packBytes _ (by omega), Vector.getElem_flatten,
+  rw [this, packDigests, byteAtOrZero_bytesOfVector _ (by omega), Vector.getElem_flatten,
     Vector.getElem_map]
   have row : (16 * i + j) / 16 = i := by omega
   have column : (16 * i + j) % 16 = j := by omega
@@ -110,14 +110,14 @@ theorem decodePublicKey_encodePublicKey (pk : PublicKey) :
     decodePublicKey (encodePublicKey pk) = .ok pk := by
   have held := Holds.refl (encodePublicKey pk)
   unfold encodePublicKey at held
-  have size : (packBytes pk.root.bytes ++ packBytes pk.publicParam.bytes).size = PUB_KEY_SIZE := by
+  have size : (bytesOfVector pk.root.bytes ++ bytesOfVector pk.publicParam.bytes).size = PUB_KEY_SIZE := by
     simp [PUB_KEY_SIZE, DIGEST_LEN, PUBLIC_PARAM_LEN]
   unfold decodePublicKey encodePublicKey
   rw [ite_eq_left_of_eq_true _ _ (eq_true size)]
   congr 1
   have root := Lanes2.read_of_holds held.left
   have param := Lanes2.read_of_holds held.right
-  simp only [size_packBytes, Nat.zero_add] at param
+  simp only [size_bytesOfVector, Nat.zero_add] at param
   rw [root, show DIGEST_LEN = 16 from rfl, param]
 
 /-- The bytes of one layer's signature. -/
@@ -135,7 +135,7 @@ private theorem decodeLayerSignature_of_holds {bytes : ByteArray} {s : Nat}
   have randomizer := Lanes2.read_of_holds held.left.left
   have chains := splitDigests_of_holds held.left.right
   have path := splitDigests_of_holds held.right
-  simp only [ByteArray.size_append, size_packBytes, ← Nat.add_assoc] at chains path
+  simp only [ByteArray.size_append, size_bytesOfVector, ← Nat.add_assoc] at chains path
   unfold decodeLayerSignature
   rw [randomizer, show RANDOMIZER_LEN = 16 from rfl, chains]
   rw [show s + 16 + V * DIGEST_LEN = s + 16 + (packDigests sig.chainValues).size by
@@ -156,7 +156,7 @@ theorem decodeSignature_encodeSignature (sig : Signature) :
     (by simp [size_encodeLayerSignature, LEAF_INDEX_SIZE])
   have top := decodeLayerSignature_of_holds held.right
     (by simp [size_encodeLayerSignature, LEAF_INDEX_SIZE])
-  simp only [ByteArray.size_append, size_packBytes, size_encodeLayerSignature] at bottom top
+  simp only [ByteArray.size_append, size_bytesOfVector, size_encodeLayerSignature] at bottom top
   -- The leaf index is the 4 little-endian bytes it was written as.
   have index : decodeLeafIndex (encodeSignature sig)
       (by rw [size]; simp [SIG_SIZE, LEAF_INDEX_SIZE]) = sig.leafIndex := by

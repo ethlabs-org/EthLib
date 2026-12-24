@@ -404,7 +404,7 @@ theorem slot_flagSum_attesting {z w : ForkedBeaconState preset}
         (getCurrentEpoch zs).toNat * preset.SLOTS_PER_EPOCH.toNat := by
       simpa [Nat.mul_comm] using Nat.mul_le_mul_left (getCurrentEpoch zs).toNat twoSlots
     omega
-  rcases epochIfLast_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
   · -- The epoch moves the current list to the previous one and empties the current list.
     have sizedC : ParticipationMatches run.cached := by
       intro a

@@ -91,6 +91,70 @@ theorem isVersionedMethod_versionedMethod {method : String} {version : Nat}
   simp only [hs, List.getLast?_reverse, List.all_reverse, letters, hhead]
   simp [hm]
 
+/-- A name passes exactly when it names a method of ASCII letters at a positive version. -/
+theorem isVersionedMethod_iff {name : String} :
+    IsVersionedMethod name ↔
+      ∃ method version, name = versionedMethod method version ∧ method ≠ "" ∧
+        method.toList.all Char.isAlpha = true ∧ 0 < version := by
+  constructor
+  · intro valid
+    unfold IsVersionedMethod isVersionedMethod at valid
+    split at valid
+    · rename_i rest nameChars
+      split at valid
+      · rename_i digits methodRev split
+        simp only [Bool.and_eq_true] at valid
+        obtain ⟨⟨nonempty, letters⟩, nonzero⟩ := valid
+        -- Every character of the trailing run is an ASCII digit.
+        have allDigits : ∀ c ∈ digits, c.isDigit = true := fun c mem =>
+          List.of_mem_span_fst (by rw [split]; exact mem)
+        -- The digits, then `V`, then the reversed method rebuild the reversed tail.
+        have restRev : rest.reverse = digits ++ 'V' :: methodRev := by
+          have whole := List.span_fst_append_snd Char.isDigit rest.reverse
+          rw [split] at whole
+          exact whole.symm
+        -- The last of the reversed digits is the leading digit, which is not `0`.
+        obtain ⟨first, lastDigit, firstNe⟩ : ∃ d, digits.getLast? = some d ∧ d ≠ '0' := by
+          cases lastEq : digits.getLast? with
+          | none => simp [lastEq] at nonzero
+          | some d => exact ⟨d, rfl, by simpa [lastEq] using nonzero⟩
+        -- Read from the front, the digits start with that leading digit.
+        obtain ⟨others, digitsRev⟩ : ∃ ds, digits.reverse = first :: ds := by
+          have headEq : digits.reverse.head? = some first := by
+            rw [List.head?_reverse, lastDigit]
+          cases reversed : digits.reverse with
+          | nil => simp [reversed] at headEq
+          | cons x ds =>
+            simp only [reversed, List.head?_cons, Option.some.injEq] at headEq
+            exact ⟨ds, by rw [headEq]⟩
+        have firstDigit : first.isDigit = true :=
+          allDigits first (List.mem_reverse.mp (by simp [digitsRev]))
+        have othersDigits : ∀ c ∈ others, c.isDigit = true := fun c mem =>
+          allDigits c (List.mem_reverse.mp (by simp [digitsRev, mem]))
+        refine ⟨String.ofList methodRev.reverse, Nat.ofDigitChars 10 (first :: others) 0,
+          ?_, ?_, ?_, Base.ofDigitChars_pos firstDigit firstNe⟩
+        -- The name rebuilds from the method and the number that the digits spell.
+        · apply String.toList_inj.mp
+          rw [toList_versionedMethod, Base.toDigits_ofDigitChars firstDigit firstNe othersDigits,
+            nameChars]
+          have restEq : rest = methodRev.reverse ++ 'V' :: first :: others := by
+            have back := congrArg List.reverse restRev
+            simp only [List.reverse_append, List.reverse_cons, List.reverse_reverse,
+              digitsRev] at back
+            simpa [List.append_assoc] using back
+          simp [restEq]
+        -- The method is nonempty, as the test asks.
+        · intro empty
+          have noChars : methodRev = [] :=
+            List.reverse_eq_nil_iff.mp (by simpa using congrArg String.toList empty)
+          simp [noChars] at nonempty
+        -- The method holds only letters.
+        · simpa [List.all_reverse] using letters
+      · cases valid
+    · cases valid
+  · rintro ⟨method, version, rfl, nonempty, letters, pos⟩
+    exact isVersionedMethod_versionedMethod nonempty letters pos
+
 /-- Every name that EthLib lists has a version, and no name appears twice. -/
 theorem isVersionedMethod_specifiedMethods :
     (∀ name ∈ specifiedMethods, IsVersionedMethod name) ∧ specifiedMethods.Nodup := by
@@ -293,29 +357,26 @@ theorem clientVersionOfJson_json (v : ClientVersion) (h : IsClientCode v.code) :
       (List.mem_cons_self ..))))
   have hc : decide (IsClientCode v.code) = true := decide_eq_true h
   unfold clientVersionOfJson clientVersionJson
-  simp only [hfs, hex, r1, r2, r3, r4, hc, string, fixed_dataJson, Json.liftM_ok, bind,
+  simp only [hfs, hex, r1, r2, r3, r4, hc, string, fixedBytes_dataJson, Json.liftM_ok, bind,
     Except.bind, pure, Except.pure, ite_true]
 
-/-- A JSON value reads as a version object exactly when it is an object of the form below.
-
-A member whose value is `null` counts as absent.
-
-Its other members are `code`, `name`, `version` and `commit`.
-
-Each of the four occurs once, and no other member occurs.
-
-The code is a string of two ASCII letters, in either case.
-
-The name and the version are strings.
-
-The commit is `0x` and 8 lowercase hex digits, two for each of its 4 bytes. -/
+/-- A JSON value reads as a version object exactly when it is an object of the form below. -/
 theorem clientVersionOfJson_eq_ok_iff {j : Lean.Json} {v : ClientVersion} :
+    -- The value `j` reads as the version object `v`.
     clientVersionOfJson j = .ok v ↔
+      -- It is an object, and `fs` are its members, where a member whose value is `null` is absent.
       ∃ fs, fields "clientVersion" j = .ok fs ∧
+        -- Each of `code`, `name`, `version` and `commit` occurs once, and no other member occurs.
         hasExactly fs ["code", "name", "version", "commit"] = true ∧
+        -- The code of `v` is two ASCII letters, in either case.
         IsClientCode v.code ∧
-        fs.lookup "code" = some (.str v.code) ∧ fs.lookup "name" = some (.str v.name) ∧
+        -- The member `code` is the code of `v` as a string.
+        fs.lookup "code" = some (.str v.code) ∧
+        -- The member `name` is the name of `v` as a string.
+        fs.lookup "name" = some (.str v.name) ∧
+        -- The member `version` is the version of `v` as a string.
         fs.lookup "version" = some (.str v.version) ∧
+        -- The member `commit` is `0x` and 8 lowercase hex digits, two for each of its 4 bytes.
         fs.lookup "commit" = some (.str (hexString v.commit.toList)) := by
   unfold clientVersionOfJson clientVersionFields
   simp only [bind_ok_iff, Json.liftM_eq_ok_iff]
@@ -329,7 +390,7 @@ theorem clientVersionOfJson_eq_ok_iff {j : Lean.Json} {v : ClientVersion} :
     · rintro ⟨_, hc, code, rfl, h⟩
       by_cases hcc : IsClientCode code
       · simp only [decide_eq_true hcc, ↓reduceIte, bind_ok_iff, Json.liftM_eq_ok_iff,
-          field_eq_ok_iff, string_eq_ok_iff, fixed_false_eq_ok_iff, pure, Except.pure,
+          field_eq_ok_iff, string_eq_ok_iff, fixedBytes_false_eq_ok_iff, pure, Except.pure,
           Except.ok.injEq] at h
         obtain ⟨_, hn, name, rfl, _, hv, version, rfl, _, hm, commit, rfl, he⟩ := h
         cases he
@@ -340,7 +401,7 @@ theorem clientVersionOfJson_eq_ok_iff {j : Lean.Json} {v : ClientVersion} :
       refine ⟨_, hc, code, rfl, ?_⟩
       simp only [decide_eq_true hcc, ↓reduceIte,
         bind_ok_iff, Json.liftM_eq_ok_iff, field_eq_ok_iff, string_eq_ok_iff,
-        fixed_false_eq_ok_iff, pure, Except.pure, Except.ok.injEq]
+        fixedBytes_false_eq_ok_iff, pure, Except.pure, Except.ok.injEq]
       exact ⟨_, hn, name, rfl, _, hv, version, rfl, _, hm, commit, rfl, rfl⟩
   -- Any other set of members fails with an invalid parameter, never with a version object.
   · simp only [hex, Bool.false_eq_true, ↓reduceIte]

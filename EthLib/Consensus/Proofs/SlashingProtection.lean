@@ -3,11 +3,13 @@ module
 public import EthLib.Base.Except
 public import EthLib.Base.Proofs.Json.Document
 public import EthLib.Consensus.SlashingProtection
+public import EthLib.Consensus.Proofs.SlashingProtectionLimits
 public import EthLib.Consensus.Proofs.Transition.Block
 public import EthLib.Serialization.Proofs.Ssz.Codec.JsonHex
 public import EthLib.Serialization.Proofs.Ssz.Codec.JsonLaws
 public import Std.Data.TreeMap.Lemmas
 import EthLib.Base.Proofs.Bytes
+import EthLib.Base.Proofs.MapM
 
 /-!
 # Proofs: slashing protection
@@ -82,24 +84,300 @@ theorem checkBlockSigning_eq_ok_iff {blocks : List SignedBlockRecord} {slot : Sl
         minimum < slot ∨ isRepeatBlock blocks slot signingRoot = true := by
   rw [checkBlockSigning, bind_unit_ok_iff, ensure_ok_iff, checkBlockSlot_eq_ok_iff]
 
-/-- A vote may be signed exactly when it meets the last three conditions.
-
-No recorded vote is slashable with it, as a record sees it.
-
-Its source epoch is at least the least recorded one.
-
-Its target epoch is after the least one, or some record has its epochs and signing root. -/
+/-- A vote may be signed exactly when it meets the last three conditions. -/
 theorem checkAttestationSigning_eq_ok_iff {attestations : List SignedAttestationRecord}
     {sourceEpoch targetEpoch : Epoch} {signingRoot : Root} :
+    -- The signing check of the vote against the records passes.
     checkAttestationSigning attestations sourceEpoch targetEpoch signingRoot = .ok () ↔
+      -- No recorded vote is slashable with it, as a record sees it.
       (∀ attestation ∈ attestations,
         attestation.isSlashableWith sourceEpoch targetEpoch signingRoot = false) ∧
+      -- Its source epoch is at least the least recorded one.
       (∀ minimum, minSourceEpoch attestations = some minimum → minimum ≤ sourceEpoch) ∧
+      -- Its target epoch is after the least recorded one.
       ∀ minimum, minTargetEpoch attestations = some minimum →
         minimum < targetEpoch ∨
+          -- Or some record has its epochs and signing root.
           isRepeatAttestation attestations sourceEpoch targetEpoch signingRoot = true := by
   rw [checkAttestationSigning, bind_unit_ok_iff, ensure_ok_iff, bind_unit_ok_iff,
     checkSourceEpoch_eq_ok_iff, checkTargetEpoch_eq_ok_iff]
+
+/-! ## The conditions in plain terms -/
+
+/-- A recorded block conflicts with a new block exactly when it has its slot and not its root.
+
+A record without a root conflicts with every block of its slot. -/
+theorem SignedBlockRecord.conflictsWith_eq_true_iff {block : SignedBlockRecord} {slot : Slot}
+    {signingRoot : Root} :
+    block.conflictsWith slot signingRoot = true ↔
+      block.slot = slot ∧ block.signingRoot ≠ some signingRoot := by
+  simp [SignedBlockRecord.conflictsWith]
+
+/-- A recorded vote is slashable with a new vote exactly when one of three cases holds.
+
+The two have one target epoch and the record has another signing root, or none.
+
+The new vote surrounds the recorded one, or the recorded one surrounds the new one. -/
+theorem SignedAttestationRecord.isSlashableWith_eq_true_iff
+    {attestation : SignedAttestationRecord} {sourceEpoch targetEpoch : Epoch}
+    {signingRoot : Root} :
+    attestation.isSlashableWith sourceEpoch targetEpoch signingRoot = true ↔
+      (attestation.targetEpoch = targetEpoch ∧ attestation.signingRoot ≠ some signingRoot) ∨
+        (sourceEpoch < attestation.sourceEpoch ∧ attestation.targetEpoch < targetEpoch) ∨
+        (attestation.sourceEpoch < sourceEpoch ∧ targetEpoch < attestation.targetEpoch) := by
+  simp [SignedAttestationRecord.isSlashableWith, or_assoc]
+
+/-- The least value of a field over a list: some member attains it, and none is below it. -/
+private theorem min?_map_eq_some_iff {α : Type} (field : α → UInt64) {records : List α}
+    {minimum : UInt64} :
+    (records.map field).min? = some minimum ↔
+      (∃ record ∈ records, field record = minimum) ∧
+      ∀ record ∈ records, minimum ≤ field record := by
+  rw [List.min?_eq_some_iff]
+  refine ⟨fun ⟨member, least⟩ => ⟨List.mem_map.mp member, fun record kept => ?_⟩,
+    fun ⟨member, least⟩ => ⟨List.mem_map.mpr member, ?_⟩⟩
+  · exact least _ (List.mem_map.mpr ⟨record, kept, rfl⟩)
+  · intro value mapped
+    obtain ⟨record, kept, rfl⟩ := List.mem_map.mp mapped
+    exact least record kept
+
+/-- A bound that closes downwards holds at the least value exactly when some member meets it.
+
+An empty list and the exception count as passing. -/
+private theorem forall_min?_map_iff {α : Type} (field : α → UInt64) {records : List α}
+    {passes : UInt64 → Prop} {exception : Prop}
+    (lower : ∀ {a b}, a ≤ b → passes b → passes a) :
+    (∀ minimum, (records.map field).min? = some minimum → passes minimum ∨ exception) ↔
+      records = [] ∨ (∃ record ∈ records, passes (field record)) ∨ exception := by
+  cases computed : (records.map field).min? with
+  | none =>
+    have empty : records = [] := by
+      simpa only [List.min?_eq_none_iff, List.map_eq_nil_iff] using computed
+    simp [empty]
+  | some minimum =>
+    obtain ⟨⟨first, member, same⟩, least⟩ := (min?_map_eq_some_iff field).mp computed
+    constructor
+    · intro checked
+      rcases checked minimum rfl with passed | excepted
+      · exact .inr (.inl ⟨first, member, same.symm ▸ passed⟩)
+      · exact .inr (.inr excepted)
+    · rintro (empty | ⟨record, kept, passed⟩ | excepted) value selected
+      · exact (List.ne_nil_of_mem member empty).elim
+      · cases Option.some.inj selected
+        exact .inl (lower (least record kept) passed)
+      · exact .inr excepted
+
+/-- The second condition fails exactly at a least slot at least the slot.
+
+The block is then no repeat either. -/
+theorem checkBlockSlot_eq_error_iff {blocks : List SignedBlockRecord} {slot : Slot}
+    {signingRoot : Root} {e : SlashingProtectionError} :
+    checkBlockSlot blocks slot signingRoot = .error e ↔
+      ∃ minimum, minBlockSlot blocks = some minimum ∧ e = .blockSlotTooLow slot minimum ∧
+        slot ≤ minimum ∧ isRepeatBlock blocks slot signingRoot = false := by
+  unfold checkBlockSlot
+  cases minBlockSlot blocks <;> simp [ensure_eq_error_iff, and_comm]
+
+/-- The fourth condition fails exactly at a least source epoch above the source epoch. -/
+theorem checkSourceEpoch_eq_error_iff {attestations : List SignedAttestationRecord}
+    {sourceEpoch : Epoch} {e : SlashingProtectionError} :
+    checkSourceEpoch attestations sourceEpoch = .error e ↔
+      ∃ minimum, minSourceEpoch attestations = some minimum ∧
+        e = .sourceEpochTooLow sourceEpoch minimum ∧ sourceEpoch < minimum := by
+  unfold checkSourceEpoch
+  cases minSourceEpoch attestations <;> simp [ensure_eq_error_iff, and_comm]
+
+/-- The fifth condition fails exactly at a least target epoch at least the target.
+
+The vote is then no repeat either. -/
+theorem checkTargetEpoch_eq_error_iff {attestations : List SignedAttestationRecord}
+    {sourceEpoch targetEpoch : Epoch} {signingRoot : Root} {e : SlashingProtectionError} :
+    checkTargetEpoch attestations sourceEpoch targetEpoch signingRoot = .error e ↔
+      ∃ minimum, minTargetEpoch attestations = some minimum ∧
+        e = .targetEpochTooLow targetEpoch minimum ∧
+        targetEpoch ≤ minimum ∧
+        isRepeatAttestation attestations sourceEpoch targetEpoch signingRoot = false := by
+  unfold checkTargetEpoch
+  cases minTargetEpoch attestations <;> simp [ensure_eq_error_iff, and_comm]
+
+/-- A block passes exactly when no record conflicts with it and a record is at a slot up to its own.
+
+A record at its slot is then a repeat, since it does not conflict.
+
+A key without a recorded block meets the slot bound too. -/
+theorem checkBlock_eq_ok_iff {interchange : Interchange} {pubkey : BLSPubkey}
+    {slot : Slot} {root : Root} :
+    interchange.checkBlock pubkey slot root = .ok () ↔
+      (∀ block ∈ interchange.blocksOf pubkey, block.conflictsWith slot root = false) ∧
+      (interchange.blocksOf pubkey = [] ∨
+        ∃ block ∈ interchange.blocksOf pubkey, block.slot ≤ slot) := by
+  rw [Interchange.checkBlock, checkBlockSigning_eq_ok_iff]
+  refine and_congr_right fun clear => ?_
+  have bound := forall_min?_map_iff SignedBlockRecord.slot (records := interchange.blocksOf pubkey)
+    (passes := (· ≤ slot)) (exception := False) fun below above => UInt64.le_trans below above
+  simp only [or_false] at bound
+  rw [← bound, minBlockSlot]
+  refine forall_congr' fun minimum => imp_congr_right fun computed => ?_
+  obtain ⟨⟨first, member, rfl⟩, least⟩ := (min?_map_eq_some_iff _).mp computed
+  constructor
+  · rintro (after | repeated)
+    · exact UInt64.le_of_lt after
+    · obtain ⟨block, kept, same⟩ := List.any_eq_true.mp repeated
+      simp only [Bool.and_eq_true, beq_iff_eq] at same
+      exact same.1 ▸ least block kept
+  · intro below
+    rcases UInt64.lt_or_eq_of_le below with after | equal
+    · exact .inl after
+    · -- The least record has the slot, and it does not conflict, so it has the root.
+      refine .inr (List.any_eq_true.mpr ⟨first, member, ?_⟩)
+      have kept := clear first member
+      simp only [SignedBlockRecord.conflictsWith, Bool.and_eq_false_iff, beq_eq_false_iff_ne,
+        bne_eq_false_iff_eq] at kept
+      simp only [Bool.and_eq_true, beq_iff_eq]
+      exact ⟨equal, kept.resolve_left fun h => h equal⟩
+
+/-- A vote passes exactly when no record is slashable with it and it meets both epoch bounds. -/
+theorem checkAttestation_eq_ok_iff {interchange : Interchange} {pubkey : BLSPubkey}
+    {source target : Epoch} {root : Root} :
+    -- The check of the vote for the key passes.
+    interchange.checkAttestation pubkey source target root = .ok () ↔
+      -- No record of the key is slashable with the vote.
+      (∀ att ∈ interchange.attestationsOf pubkey,
+        att.isSlashableWith source target root = false) ∧
+      -- The key has no recorded vote, or the source epoch is at least some recorded source epoch.
+      (interchange.attestationsOf pubkey = [] ∨
+        ∃ att ∈ interchange.attestationsOf pubkey, att.sourceEpoch ≤ source) ∧
+      -- The key has no recorded vote, or the target epoch is after some recorded target epoch.
+      (interchange.attestationsOf pubkey = [] ∨
+        (∃ att ∈ interchange.attestationsOf pubkey, att.targetEpoch < target) ∨
+        -- Or the vote is a repeat of a recorded vote.
+        isRepeatAttestation (interchange.attestationsOf pubkey) source target root = true) := by
+  rw [Interchange.checkAttestation, checkAttestationSigning_eq_ok_iff]
+  refine and_congr_right fun _ => and_congr ?_ ?_
+  · simpa only [or_false, minSourceEpoch] using
+      forall_min?_map_iff SignedAttestationRecord.sourceEpoch (passes := (· ≤ source))
+        (exception := False) fun below above => UInt64.le_trans below above
+  · exact forall_min?_map_iff SignedAttestationRecord.targetEpoch
+      fun below above => UInt64.lt_of_le_of_lt below above
+
+/-- The block check fails with the error of the first condition the block fails. -/
+theorem checkBlock_eq_error_iff {interchange : Interchange} {pubkey : BLSPubkey}
+    {slot : Slot} {root : Root} {e : SlashingProtectionError} :
+    -- The check of the block for the key fails with `e`.
+    interchange.checkBlock pubkey slot root = .error e ↔
+      -- Either `e` reports a slashable block, and a record of the key conflicts with it.
+      (e = .slashableBlock slot ∧
+        ∃ block ∈ interchange.blocksOf pubkey, block.conflictsWith slot root = true) ∨
+      -- Or `e` reports a low slot against a least recorded slot `minimum`.
+      (∃ minimum, e = .blockSlotTooLow slot minimum ∧
+        -- Some record of the key has the slot `minimum`.
+        (∃ block ∈ interchange.blocksOf pubkey, block.slot = minimum) ∧
+        -- Every record of the key has its slot at least `minimum`.
+        (∀ block ∈ interchange.blocksOf pubkey, minimum ≤ block.slot) ∧
+        -- The slot of the block is below `minimum`.
+        slot < minimum) := by
+  rw [Interchange.checkBlock, checkBlockSigning, bind_eq_error_iff, ensure_eq_error_iff]
+  simp only [ensure_ok_iff, checkBlockSlot_eq_error_iff, minBlockSlot, min?_map_eq_some_iff,
+    Classical.not_forall, Bool.not_eq_false, exists_prop]
+  refine or_congr and_comm ⟨?_, ?_⟩
+  · rintro ⟨_, clear, minimum, ⟨attained, least⟩, error, atMost, fresh⟩
+    refine ⟨minimum, error, attained, least, ?_⟩
+    obtain ⟨first, member, rfl⟩ := attained
+    rcases UInt64.lt_or_eq_of_le atMost with below | equal
+    · exact below
+    · -- A record at the slot has the root, since it does not conflict, so the block is a repeat.
+      refine absurd (List.any_eq_true.mpr ⟨first, member, ?_⟩) (Bool.not_eq_true _ ▸ fresh)
+      have kept := clear first member
+      simp only [SignedBlockRecord.conflictsWith, Bool.and_eq_false_iff, beq_eq_false_iff_ne,
+        bne_eq_false_iff_eq] at kept
+      simp only [Bool.and_eq_true, beq_iff_eq]
+      exact ⟨equal.symm, kept.resolve_left fun h => h equal.symm⟩
+  · rintro ⟨minimum, error, attained, least, below⟩
+    -- No record has the slot, so none conflicts with the block and none is a repeat.
+    have absent : ∀ block ∈ interchange.blocksOf pubkey, block.slot ≠ slot :=
+      fun block member same => UInt64.not_le.mpr (same ▸ below) (least block member)
+    refine ⟨(), fun block member => ?_, minimum, ⟨attained, least⟩, error,
+      UInt64.le_of_lt below, ?_⟩
+    · simp [SignedBlockRecord.conflictsWith, absent block member]
+    · simpa [isRepeatBlock] using fun block member same _ => absent block member same
+
+/-- The vote check fails with the error of the first condition the vote fails. -/
+theorem checkAttestation_eq_error_iff {interchange : Interchange} {pubkey : BLSPubkey}
+    {source target : Epoch} {root : Root} {e : SlashingProtectionError} :
+    -- The check of the vote for the key fails with `e`.
+    interchange.checkAttestation pubkey source target root = .error e ↔
+      -- Either `e` reports a slashable vote, and a record of the key is slashable with it.
+      (e = .slashableAttestation source target ∧
+        ∃ att ∈ interchange.attestationsOf pubkey,
+          att.isSlashableWith source target root = true) ∨
+      -- Or `e` reports a low source epoch against a least recorded source epoch `minimum`.
+      (∃ minimum, e = .sourceEpochTooLow source minimum ∧
+        -- No record of the key is slashable with the vote.
+        (∀ att ∈ interchange.attestationsOf pubkey,
+          att.isSlashableWith source target root = false) ∧
+        -- Some record of the key has the source epoch `minimum`.
+        (∃ att ∈ interchange.attestationsOf pubkey, att.sourceEpoch = minimum) ∧
+        -- Every record of the key has its source epoch at least `minimum`.
+        (∀ att ∈ interchange.attestationsOf pubkey, minimum ≤ att.sourceEpoch) ∧
+        -- The source epoch of the vote is below `minimum`.
+        source < minimum) ∨
+      -- Or `e` reports a low target epoch against a least recorded target epoch `minimum`.
+      (∃ minimum, e = .targetEpochTooLow target minimum ∧
+        -- No record of the key is slashable with the vote.
+        (∀ att ∈ interchange.attestationsOf pubkey,
+          att.isSlashableWith source target root = false) ∧
+        -- Some record of the key has its source epoch at most that of the vote.
+        (∃ att ∈ interchange.attestationsOf pubkey, att.sourceEpoch ≤ source) ∧
+        -- Some record of the key has the target epoch `minimum`.
+        (∃ att ∈ interchange.attestationsOf pubkey, att.targetEpoch = minimum) ∧
+        -- Every record of the key has its target epoch at least `minimum`.
+        (∀ att ∈ interchange.attestationsOf pubkey, minimum ≤ att.targetEpoch) ∧
+        -- The target epoch of the vote is at most `minimum`.
+        target ≤ minimum ∧
+        -- The vote is not a repeat of a recorded vote.
+        isRepeatAttestation (interchange.attestationsOf pubkey) source target root = false) := by
+  rw [Interchange.checkAttestation, checkAttestationSigning, bind_eq_error_iff,
+    ensure_eq_error_iff]
+  simp only [ensure_ok_iff, bind_eq_error_iff, checkSourceEpoch_eq_error_iff,
+    checkTargetEpoch_eq_error_iff, minSourceEpoch, minTargetEpoch, min?_map_eq_some_iff,
+    Classical.not_forall, Bool.not_eq_false, exists_prop]
+  have sourceOk : ∀ u : Unit,
+      checkSourceEpoch (interchange.attestationsOf pubkey) source = .ok u ↔
+      interchange.attestationsOf pubkey = [] ∨
+        ∃ att ∈ interchange.attestationsOf pubkey, att.sourceEpoch ≤ source := fun () => by
+    rw [checkSourceEpoch_eq_ok_iff]
+    simpa only [or_false, minSourceEpoch] using
+      forall_min?_map_iff SignedAttestationRecord.sourceEpoch (passes := (· ≤ source))
+        (exception := False) fun below above => UInt64.le_trans below above
+  simp only [sourceOk]
+  refine or_congr and_comm ⟨?_, ?_⟩
+  · rintro ⟨_, clear, ⟨minimum, ⟨attained, least⟩, error, above⟩ |
+      ⟨_, sourced, minimum, ⟨⟨first, member, same⟩, least⟩, error, bound⟩⟩
+    · exact .inl ⟨minimum, error, clear, attained, least, above⟩
+    · exact .inr ⟨minimum, error, clear, sourced.resolve_left (List.ne_nil_of_mem member),
+        ⟨first, member, same⟩, least, bound⟩
+  · rintro (⟨minimum, error, clear, attained, least, above⟩ |
+      ⟨minimum, error, clear, sourced, attained, least, bound⟩)
+    · exact ⟨(), clear, .inl ⟨minimum, ⟨attained, least⟩, error, above⟩⟩
+    · exact ⟨(), clear,
+        .inr ⟨(), .inr sourced, minimum, ⟨attained, least⟩, error, bound⟩⟩
+
+/-- A recorded block that conflicts with a new block makes the block check fail. -/
+theorem checkBlock_eq_error_of_conflictsWith {interchange : Interchange} {pubkey : BLSPubkey}
+    {slot : Slot} {root : Root} {block : SignedBlockRecord}
+    (member : block ∈ interchange.blocksOf pubkey)
+    (conflict : block.conflictsWith slot root = true) :
+    interchange.checkBlock pubkey slot root = .error (.slashableBlock slot) :=
+  checkBlock_eq_error_iff.mpr (.inl ⟨rfl, block, member, conflict⟩)
+
+/-- A recorded vote that is slashable with a new vote makes the vote check fail. -/
+theorem checkAttestation_eq_error_of_isSlashableWith {interchange : Interchange}
+    {pubkey : BLSPubkey} {source target : Epoch} {root : Root} {att : SignedAttestationRecord}
+    (member : att ∈ interchange.attestationsOf pubkey)
+    (slashable : att.isSlashableWith source target root = true) :
+    interchange.checkAttestation pubkey source target root =
+      .error (.slashableAttestation source target) :=
+  checkAttestation_eq_error_iff.mpr (.inl ⟨rfl, att, member, slashable⟩)
 
 /-! ## Reading back the file -/
 
@@ -108,7 +386,7 @@ namespace Interchange
 /-- A 64-bit integer that the file writes reads back as itself. -/
 theorem readUInt64_uint64Json (path : String) (value : UInt64) :
     readUInt64 path (uint64Json value) = .ok value := by
-  simp only [readUInt64, uint64Json, Serialization.Ssz.decimal, readString, bind, Except.bind]
+  simp only [readUInt64, uint64Json, Serialization.Ssz.decimalJson, readString, bind, Except.bind]
   rw [Serialization.Ssz.readNat_str]
   simp [Base.Uint64.ofNat?_toNat]
 
@@ -242,6 +520,85 @@ theorem ofJson_toJson (interchange : Interchange) :
   -- The version is the one of the format, and the rebuilt file is the file.
   simp
 
+/-! ## Reading a file that another client wrote -/
+
+-- A path only names the place of an error, so a successful read does not depend on it.
+
+/-- A field that is present reads the same at any error path. -/
+theorem field_eq_ok_of_eq_ok {p q name : String} {document value : Json}
+    (read : field p name document = .ok value) : field q name document = .ok value := by
+  unfold field at *
+  split at read <;> simp_all
+
+/-- Bytes that read successfully read the same at any error path. -/
+theorem readBytes_eq_ok_of_eq_ok {p q : String} {size : Nat} {document : Json}
+    {bytes : Vector UInt8 size} (read : readBytes p size document = .ok bytes) :
+    readBytes q size document = .ok bytes := by
+  cases document <;> simp [readBytes, readString, bind, Except.bind] at *
+  split at read <;> simp_all [exactBytes_eq_ok_iff]
+
+/-- A slot or an epoch that reads successfully reads the same at any error path. -/
+theorem readUInt64_eq_ok_of_eq_ok {p q : String} {document : Json} {n : UInt64}
+    (read : readUInt64 p document = .ok n) : readUInt64 q document = .ok n := by
+  cases document <;> simp [readUInt64, readString, bind, Except.bind] at *
+  split at read
+  · split at read <;> simp_all
+  · cases read
+
+/-- Item `i` of an array that reads successfully gives output `i`. -/
+theorem readArray_getElem? {α : Type} {path : String}
+    {read : String → Json → Except SlashingProtectionError α} {elements : Array Json}
+    {xs : List α} (readAll : readArray path read (.arr elements) = .ok xs) {i : Nat}
+    {element : Json} (atIndex : elements[i]? = some element) :
+    -- Output `i` exists, and item `i` reads as it.
+    ∃ x, xs[i]? = some x ∧ read s!"{path}[{i}]" element = .ok x := by
+  unfold readArray at readAll
+  obtain ⟨bound, rfl⟩ := Array.getElem?_eq_some_iff.mp atIndex
+  have inZip : i < (elements.toList.zipIdx).length := by simpa using bound
+  refine ⟨_, List.getElem?_eq_getElem (by rw [mapM_ok_length readAll]; exact inZip), ?_⟩
+  simpa using mapM_ok_getElem readAll i inZip
+
+/-- An array that reads successfully gives one output per item. -/
+theorem readArray_length {α : Type} {path : String}
+    {read : String → Json → Except SlashingProtectionError α} {elements : Array Json}
+    {xs : List α} (readAll : readArray path read (.arr elements) = .ok xs) :
+    xs.length = elements.size := by
+  unfold readArray at readAll
+  simpa using mapM_ok_length readAll
+
+/-- A document that reads successfully gives one entry per row of its data. -/
+theorem ofJson_data_length {document : Json} {record : Interchange}
+    (read : ofJson document = .ok record) {rows : Array Json}
+    (data : field "" "data" document = .ok (.arr rows)) : record.data.length = rows.size := by
+  -- A successful read has passed the version check and read the entire data array.
+  simp only [ofJson, bind_ok_iff] at read
+  obtain ⟨_, _, _, _, _, _, read⟩ := read
+  split at read
+  · simp only [bind_ok_iff, data] at read
+    obtain ⟨_, _, _, _, _, found, _, all, result⟩ := read
+    cases result
+    cases found
+    exact readArray_length all
+  · cases read
+
+/-- Row `i` of the data of a document that reads successfully gives entry `i` of its record. -/
+theorem ofJson_data_getElem? {document : Json} {record : Interchange}
+    (read : ofJson document = .ok record) {rows : Array Json}
+    (data : field "" "data" document = .ok (.arr rows)) {i : Nat} {row : Json}
+    (atRow : rows[i]? = some row) :
+    -- Entry `i` exists, and row `i` reads as it.
+    ∃ entry, record.data[i]? = some entry ∧ readEntry s!".data[{i}]" row = .ok entry := by
+  -- A successful read has passed the version check and read the entire data array.
+  simp only [ofJson, bind_ok_iff] at read
+  obtain ⟨_, _, _, _, _, _, read⟩ := read
+  split at read
+  · simp only [bind_ok_iff, data] at read
+    obtain ⟨_, _, _, _, _, found, _, all, result⟩ := read
+    cases result
+    cases found
+    exact readArray_getElem? all atRow
+  · cases read
+
 end Interchange
 
 /-! ## Reading back the text of the file
@@ -299,7 +656,7 @@ theorem distinct_toJson (interchange : Interchange) : Distinct interchange.toJso
 /-- An integer as the file writes it is its own rebuilt document. -/
 @[simp] theorem canonical_uint64Json (value : UInt64) :
     canonical (uint64Json value) = uint64Json value := by
-  simp [uint64Json, Serialization.Ssz.decimal]
+  simp [uint64Json, Serialization.Ssz.decimalJson]
 
 /-- Bytes as the file writes them are their own rebuilt document. -/
 @[simp] theorem canonical_bytesJson {size : Nat} (bytes : Vector UInt8 size) :
@@ -423,14 +780,15 @@ theorem attestationsOf_recordAttestation (interchange : Interchange) (pubkey : B
     (sourceEpoch targetEpoch : Epoch) (signingRoot : Root) :
     (interchange.recordAttestation pubkey sourceEpoch targetEpoch signingRoot).attestationsOf
         pubkey =
-      interchange.attestationsOf pubkey ++ [⟨sourceEpoch, targetEpoch, some signingRoot⟩] := by
+      interchange.attestationsOf pubkey ++
+          [{ sourceEpoch, targetEpoch, signingRoot := some signingRoot }] := by
   simp [Interchange.attestationsOf, Interchange.recordAttestation, List.filter_append]
 
 /-- Recording a block of a key adds it after the blocks of that key. -/
 theorem blocksOf_recordBlock (interchange : Interchange) (pubkey : BLSPubkey) (slot : Slot)
     (signingRoot : Root) :
     (interchange.recordBlock pubkey slot signingRoot).blocksOf pubkey =
-      interchange.blocksOf pubkey ++ [⟨slot, some signingRoot⟩] := by
+      interchange.blocksOf pubkey ++ [{ slot, signingRoot := some signingRoot }] := by
   simp [Interchange.blocksOf, Interchange.recordBlock, List.filter_append]
 
 /-- Recording a block of a key leaves the blocks of every other key as they were. -/
@@ -499,6 +857,95 @@ theorem attestationsOf_entriesOf {interchange : Interchange} {keys : List BLSPub
   · simp [same, kept]
   · simp [same]
 
+/-- Rechecking a recorded block passes exactly when no earlier block conflicts with it. -/
+theorem checkBlock_recordBlock_eq_ok_iff {interchange : Interchange} {pubkey : BLSPubkey}
+    {slot : Slot} {root : Root} :
+    -- The check of the block, after it is recorded, passes.
+    (interchange.recordBlock pubkey slot root).checkBlock pubkey slot root = .ok () ↔
+      -- No block recorded before it conflicts with it.
+      ∀ block ∈ interchange.blocksOf pubkey, block.conflictsWith slot root = false := by
+  rw [checkBlock_eq_ok_iff, blocksOf_recordBlock]
+  constructor
+  · rintro ⟨clear, -⟩ block member
+    exact clear block (List.mem_append_left _ member)
+  · intro clear
+    refine ⟨?_, .inr ⟨{ slot := slot, signingRoot := some root },
+      List.mem_append_right _ List.mem_cons_self, UInt64.le_refl _⟩⟩
+    intro block member
+    rcases List.mem_append.mp member with earlier | self
+    · exact clear block earlier
+    · rcases List.mem_singleton.mp self with rfl
+      simp [SignedBlockRecord.conflictsWith]
+
+/-- After a block is recorded, a block at its slot with another signing root is refused. -/
+theorem checkBlock_recordBlock_eq_error_of_root_ne {interchange : Interchange}
+    -- The validator key, the slot, the recorded signing root and the new one.
+    {pubkey : BLSPubkey} {slot : Slot} {root newRoot : Root}
+    -- The new block has another signing root.
+    (differ : root ≠ newRoot) :
+    -- The check of the new block fails as a slashable block at the slot.
+    (interchange.recordBlock pubkey slot root).checkBlock pubkey slot newRoot =
+      .error (.slashableBlock slot) :=
+  checkBlock_eq_error_of_conflictsWith
+    (by rw [blocksOf_recordBlock]; exact List.mem_append_right _ List.mem_cons_self)
+    (by simp [SignedBlockRecord.conflictsWith, differ])
+
+/-- Rechecking a recorded vote passes exactly when no earlier vote is slashable with it. -/
+theorem checkAttestation_recordAttestation_eq_ok_iff {interchange : Interchange}
+    {pubkey : BLSPubkey} {source target : Epoch} {root : Root} :
+    -- The check of the vote, after it is recorded, passes.
+    (interchange.recordAttestation pubkey source target root).checkAttestation
+        pubkey source target root = .ok () ↔
+      -- No vote recorded before it is slashable with it.
+      ∀ att ∈ interchange.attestationsOf pubkey,
+        att.isSlashableWith source target root = false := by
+  rw [checkAttestation_eq_ok_iff, attestationsOf_recordAttestation]
+  constructor
+  · rintro ⟨clear, -, -⟩ att member
+    exact clear att (List.mem_append_left _ member)
+  · intro clear
+    refine ⟨?_,
+      .inr ⟨{ sourceEpoch := source, targetEpoch := target, signingRoot := some root },
+        List.mem_append_right _ List.mem_cons_self, UInt64.le_refl _⟩,
+      .inr (.inr ?_)⟩
+    · intro att member
+      rcases List.mem_append.mp member with earlier | self
+      · exact clear att earlier
+      · rcases List.mem_singleton.mp self with rfl
+        simp [SignedAttestationRecord.isSlashableWith]
+    · simp [isRepeatAttestation]
+
+/-- After a vote is recorded, a vote with its target epoch and another signing root is refused. -/
+theorem checkAttestation_recordAttestation_eq_error_of_root_ne {interchange : Interchange}
+    -- The validator key and the recorded vote.
+    {pubkey : BLSPubkey} {source target : Epoch} {root : Root}
+    -- The new vote, with any source epoch and the same target epoch.
+    {newSource : Epoch} {newRoot : Root}
+    -- The new vote has another signing root.
+    (differ : root ≠ newRoot) :
+    -- The check of the new vote fails as a slashable vote, with its own epochs.
+    (interchange.recordAttestation pubkey source target root).checkAttestation
+        pubkey newSource target newRoot = .error (.slashableAttestation newSource target) :=
+  checkAttestation_eq_error_of_isSlashableWith
+    (by rw [attestationsOf_recordAttestation]; exact List.mem_append_right _ List.mem_cons_self)
+    (SignedAttestationRecord.isSlashableWith_eq_true_iff.mpr (.inl ⟨rfl, by simpa using differ⟩))
+
+/-- After a vote is recorded, a vote that surrounds it or that it surrounds is refused. -/
+theorem checkAttestation_recordAttestation_eq_error_of_surround {interchange : Interchange}
+    -- The validator key and the recorded vote.
+    {pubkey : BLSPubkey} {source target : Epoch} {root : Root}
+    -- The new vote.
+    {newSource newTarget : Epoch} {newRoot : Root}
+    -- The new vote surrounds the recorded vote, or the recorded vote surrounds it.
+    (surround : newSource < source ∧ target < newTarget ∨ source < newSource ∧ newTarget < target) :
+    -- The check of the new vote fails as a slashable vote, with its own epochs.
+    (interchange.recordAttestation pubkey source target root).checkAttestation
+        pubkey newSource newTarget newRoot =
+      .error (.slashableAttestation newSource newTarget) :=
+  checkAttestation_eq_error_of_isSlashableWith
+    (by rw [attestationsOf_recordAttestation]; exact List.mem_append_right _ List.mem_cons_self)
+    (SignedAttestationRecord.isSlashableWith_eq_true_iff.mpr (.inr surround))
+
 /-! ## A signer's history -/
 
 /-- A signer of votes: each vote of a key is checked against the record, then recorded.
@@ -563,17 +1010,20 @@ theorem checked_of_signBlocks {signingRootOf : BeaconBlockHeader → Root} {pubk
       rw [blocksOf_recordBlock]
       exact List.mem_append_left _ kept
 
-/-- Two votes slashable either way round have one root, if the record check passed.
-
-The check compares the record of the earlier vote, with its root, with the later vote and its root.
--/
+/-- Two votes slashable either way round have one root, if the record check passed. -/
 theorem root_eq_of_isSlashableWith_eq_false {earlier later : AttestationData}
     {earlierRoot laterRoot : Root}
-    (passed : (⟨earlier.source.epoch, earlier.target.epoch, some earlierRoot⟩ :
+    -- The record of the earlier vote, with its root, is not slashable with the later vote.
+    (passed :
+      ({ sourceEpoch := earlier.source.epoch
+         targetEpoch := earlier.target.epoch
+         signingRoot := some earlierRoot } :
       SignedAttestationRecord).isSlashableWith later.source.epoch later.target.epoch
         laterRoot = false)
+    -- The two votes are slashable, in one order or the other.
     (slashable : isSlashableAttestationData earlier later = true ∨
       isSlashableAttestationData later earlier = true) :
+    -- The two roots are equal.
     earlierRoot = laterRoot := by
   apply Classical.byContradiction
   intro distinct
@@ -587,18 +1037,44 @@ theorem root_eq_of_isSlashableWith_eq_false {earlier later : AttestationData}
   · simp [same, distinct] at double
   · simp [below, above] at around
 
-/-- Two votes slashable either way round have one signing root, if the record check passed.
-
-The check compares the record of the earlier vote with the later vote. -/
+/-- Two votes slashable either way round have one signing root, if the record check passed. -/
 theorem signingRoot_eq_of_isSlashableWith_eq_false {signingRootOf : AttestationData → Root}
     {earlier later : AttestationData}
-    (passed : (⟨earlier.source.epoch, earlier.target.epoch, some (signingRootOf earlier)⟩ :
+    -- The record of the earlier vote is not slashable with the later vote.
+    (passed :
+      ({ sourceEpoch := earlier.source.epoch
+         targetEpoch := earlier.target.epoch
+         signingRoot := some (signingRootOf earlier) } :
       SignedAttestationRecord).isSlashableWith later.source.epoch later.target.epoch
         (signingRootOf later) = false)
+    -- The two votes are slashable, in one order or the other.
     (slashable : isSlashableAttestationData earlier later = true ∨
       isSlashableAttestationData later earlier = true) :
+    -- The two votes have one signing root.
     signingRootOf earlier = signingRootOf later :=
   root_eq_of_isSlashableWith_eq_false passed slashable
+
+/-- A record without a signing root that a check passed is not slashable with the new vote.
+
+The check counts such a record as a different vote from every new vote, so it refuses a double vote.
+-/
+theorem isSlashableAttestationData_eq_false_of_isSlashableWith_none
+    {old data : AttestationData} {root : Root}
+    -- The record of the old vote, without a root, is not slashable with the new vote `data`.
+    (passed :
+      ({ sourceEpoch := old.source.epoch
+         targetEpoch := old.target.epoch
+         signingRoot := none } : SignedAttestationRecord).isSlashableWith
+      data.source.epoch data.target.epoch root = false) :
+    -- The two votes are not slashable, in either order.
+    isSlashableAttestationData old data = false ∧ isSlashableAttestationData data old = false := by
+  have unrooted : ((none : Option Root) != some root) = true := by simp
+  simp only [SignedAttestationRecord.isSlashableWith, unrooted, Bool.and_true, Bool.or_eq_false_iff,
+    beq_eq_false_iff_ne, Bool.and_eq_false_iff, decide_eq_false_iff_not] at passed
+  obtain ⟨⟨targets, around⟩, inside⟩ := passed
+  simp only [isSlashableAttestationData, Bool.or_eq_false_iff, Bool.and_eq_false_iff,
+    beq_eq_false_iff_ne, decide_eq_false_iff_not]
+  exact ⟨⟨.inr targets, inside⟩, ⟨.inr (Ne.symm targets), around⟩⟩
 
 /-! ## A file that drops older messages
 
@@ -684,54 +1160,6 @@ private abbrev CoversEpochs (limits : Option (Epoch × Epoch))
   ∃ source target, limits = some (source, target) ∧
     attestation.sourceEpoch ≤ source ∧ attestation.targetEpoch ≤ target
 
-/-- A property that every step of a fold keeps holds at its end. -/
-private theorem foldl_keeps {α β : Type} {f : β → α → β} {P : β → Prop}
-    (keep : ∀ b a, P b → P (f b a)) : ∀ (xs : List α) (b : β), P b → P (xs.foldl f b)
-  | [], _, holds => holds
-  | x :: xs, b, holds => foldl_keeps keep xs (f b x) (keep b x holds)
-
-/-- A property that every step keeps, and that one step makes, holds at the end of a fold. -/
-private theorem foldl_makes {α β : Type} {f : β → α → β} {P : β → Prop}
-    (keep : ∀ b a, P b → P (f b a)) {x : α} (make : ∀ b, P (f b x)) :
-    ∀ (xs : List α) (b : β), x ∈ xs → P (xs.foldl f b)
-  | [], _, member => nomatch member
-  | y :: xs, b, member => by
-    rcases List.mem_cons.mp member with rfl | member
-    · exact foldl_keeps keep xs _ (make b)
-    · exact foldl_makes keep make xs (f b y) member
-
-/-- Raising a slot limit keeps every slot it covers, and covers the new block. -/
-private theorem coversSlot_raiseSlotLimit {limit : Option Slot} {block : SignedBlockRecord} :
-    (∀ slot, CoversSlot limit slot → CoversSlot (raiseSlotLimit limit block) slot) ∧
-      CoversSlot (raiseSlotLimit limit block) block.slot := by
-  cases limit with
-  | none =>
-    refine ⟨?_, block.slot, rfl, UInt64.le_refl _⟩
-    rintro _ ⟨_, found, _⟩
-    cases found
-  | some maximum =>
-    refine ⟨fun slot ⟨_, same, below⟩ => ?_, _, rfl, Std.right_le_max⟩
-    cases same
-    exact ⟨_, rfl, UInt64.le_trans below Std.left_le_max⟩
-
-/-- Raising epoch limits keeps every vote they cover, and covers the new vote. -/
-private theorem coversEpochs_raiseEpochLimits {limits : Option (Epoch × Epoch)}
-    {attestation : SignedAttestationRecord} :
-    (∀ old, CoversEpochs limits old → CoversEpochs (raiseEpochLimits limits attestation) old) ∧
-      CoversEpochs (raiseEpochLimits limits attestation) attestation := by
-  cases limits with
-  | none =>
-    refine ⟨?_, _, _, rfl, UInt64.le_refl _, UInt64.le_refl _⟩
-    rintro _ ⟨_, _, found, _⟩
-    cases found
-  | some limits =>
-    obtain ⟨source, target⟩ := limits
-    refine ⟨fun old ⟨_, _, same, sourceBelow, targetBelow⟩ => ?_,
-      _, _, rfl, Std.right_le_max, Std.right_le_max⟩
-    cases same
-    exact ⟨_, _, rfl, UInt64.le_trans sourceBelow Std.left_le_max,
-      UInt64.le_trans targetBelow Std.left_le_max⟩
-
 /-- The slot limit of a key in a map of limits, none when the key has none. -/
 private def slotLimit (limits : Std.TreeMap BLSPubkey (Option Slot × Option (Epoch × Epoch)))
     (key : BLSPubkey) : Option Slot :=
@@ -742,116 +1170,65 @@ private def epochLimits (limits : Std.TreeMap BLSPubkey (Option Slot × Option (
     (key : BLSPubkey) : Option (Epoch × Epoch) :=
   (limits.getD key (none, none)).2
 
-/-- One more entry keeps each slot that the slot limit of a key covers. -/
-private theorem coversSlot_insert {key : BLSPubkey} {slot : Slot}
-    (limits : Std.TreeMap BLSPubkey (Option Slot × Option (Epoch × Epoch)))
-    (entry : InterchangeEntry) (covered : CoversSlot (slotLimit limits key) slot) :
-    CoversSlot (slotLimit (limits.insert entry.pubkey
-      (entry.raiseLimits (limits.getD entry.pubkey (none, none)))) key) slot := by
-  unfold slotLimit at covered ⊢
-  rw [Std.TreeMap.getD_insert]
-  split
-  · rename_i same
-    rw [Std.LawfulEqCmp.compare_eq_iff_eq.mp same]
-    exact foldl_keeps (f := raiseSlotLimit) (P := fun limit => CoversSlot limit slot)
-      (fun _ _ holds => coversSlot_raiseSlotLimit.1 _ holds) _ _ covered
-  · exact covered
-
-/-- One more entry keeps each vote that the epoch limits of a key cover. -/
-private theorem coversEpochs_insert {key : BLSPubkey} {old : SignedAttestationRecord}
-    (limits : Std.TreeMap BLSPubkey (Option Slot × Option (Epoch × Epoch)))
-    (entry : InterchangeEntry) (covered : CoversEpochs (epochLimits limits key) old) :
-    CoversEpochs (epochLimits (limits.insert entry.pubkey
-      (entry.raiseLimits (limits.getD entry.pubkey (none, none)))) key) old := by
-  unfold epochLimits at covered ⊢
-  rw [Std.TreeMap.getD_insert]
-  split
-  · rename_i same
-    rw [Std.LawfulEqCmp.compare_eq_iff_eq.mp same]
-    exact foldl_keeps (f := raiseEpochLimits) (P := fun limits => CoversEpochs limits old)
-      (fun _ _ holds => coversEpochs_raiseEpochLimits.1 _ holds) _ _ covered
-  · exact covered
-
 /-- The slot limit of a key covers each of its blocks. -/
 private theorem coversSlot_limits {record : Interchange} {key : BLSPubkey}
     {old : SignedBlockRecord} (member : old ∈ record.blocksOf key) :
     CoversSlot (slotLimit record.limits key) old.slot := by
   obtain ⟨entry, kept, same, signed⟩ := mem_blocksOf.mp member
-  subst same
-  refine foldl_makes (P := fun limits => CoversSlot (slotLimit limits entry.pubkey) old.slot)
-    (fun limits entry holds => coversSlot_insert limits entry holds)
-    (fun limits => ?_) record.data ∅ kept
+  have exact := Interchange.exactLimits_limits record key
+  have held : Interchange.HoldsBlockSlot record.data key old.slot :=
+    ⟨entry, kept, same, old, signed, rfl⟩
   unfold slotLimit
-  rw [Std.TreeMap.getD_insert_self]
-  exact foldl_makes (f := raiseSlotLimit) (P := fun limit => CoversSlot limit old.slot)
-    (fun _ _ holds => coversSlot_raiseSlotLimit.1 _ holds)
-    (fun _ => coversSlot_raiseSlotLimit.2) entry.signedBlocks _ signed
+  rw [Std.TreeMap.getD_eq_getD_getElem?]
+  cases found : record.limits[key]? with
+  | none => exact absurd same (exact.absent found entry kept)
+  | some value =>
+    obtain ⟨slots, epochs⟩ := value
+    cases slots with
+    | none => exact absurd held (exact.noSlot _ found _)
+    | some limit => exact ⟨limit, rfl, (exact.slot _ _ found).2 _ held⟩
 
 /-- The epoch limits of a key cover each of its votes. -/
 private theorem coversEpochs_limits {record : Interchange} {key : BLSPubkey}
     {old : SignedAttestationRecord} (member : old ∈ record.attestationsOf key) :
     CoversEpochs (epochLimits record.limits key) old := by
   obtain ⟨entry, kept, same, signed⟩ := mem_attestationsOf.mp member
-  subst same
-  refine foldl_makes (P := fun limits => CoversEpochs (epochLimits limits entry.pubkey) old)
-    (fun limits entry holds => coversEpochs_insert limits entry holds)
-    (fun limits => ?_) record.data ∅ kept
+  have exact := Interchange.exactLimits_limits record key
+  have source : Interchange.HoldsSourceEpoch record.data key old.sourceEpoch :=
+    ⟨entry, kept, same, old, signed, rfl⟩
+  have target : Interchange.HoldsTargetEpoch record.data key old.targetEpoch :=
+    ⟨entry, kept, same, old, signed, rfl⟩
   unfold epochLimits
-  rw [Std.TreeMap.getD_insert_self]
-  exact foldl_makes (f := raiseEpochLimits) (P := fun limits => CoversEpochs limits old)
-    (fun _ _ holds => coversEpochs_raiseEpochLimits.1 _ holds)
-    (fun _ => coversEpochs_raiseEpochLimits.2) entry.signedAttestations _ signed
+  rw [Std.TreeMap.getD_eq_getD_getElem?]
+  cases found : record.limits[key]? with
+  | none => exact absurd same (exact.absent found entry kept)
+  | some value =>
+    obtain ⟨slots, epochs⟩ := value
+    cases epochs with
+    | none => exact absurd source ((exact.noEpochs _ found).1 _)
+    | some limits =>
+      have bounds := exact.epochs _ _ _ found
+      exact ⟨limits.1, limits.2, rfl, bounds.1.2 _ source, bounds.2.2 _ target⟩
 
 /-- The blocks of a key after compaction are exactly its slot limit, without a root. -/
 private theorem blocksOf_toMinimal {record : Interchange} {key : BLSPubkey} {maximum : Slot}
     (limit : slotLimit record.limits key = some maximum) :
-    ∀ block, block ∈ record.toMinimal.blocksOf key ↔ block = ⟨maximum, none⟩ := by
-  intro block
-  rw [mem_blocksOf]
+    ∀ block, block ∈ record.toMinimal.blocksOf key ↔
+      block = { slot := maximum, signingRoot := none } := by
   unfold slotLimit at limit
   rw [Std.TreeMap.getD_eq_getD_getElem?] at limit
-  cases found : record.limits[key]? with
-  | none => simp [found] at limit
-  | some value =>
-    rw [found, Option.getD_some] at limit
-    constructor
-    · rintro ⟨entry, kept, same, member⟩
-      obtain ⟨⟨k, v⟩, listed, rfl⟩ := List.mem_map.mp kept
-      change k = key at same
-      subst same
-      rw [Std.TreeMap.mem_toList_iff_getElem?_eq_some, found, Option.some.injEq] at listed
-      subst listed
-      simpa [limit] using member
-    · rintro rfl
-      refine ⟨_, List.mem_map.mpr ⟨(key, value),
-        Std.TreeMap.mem_toList_iff_getElem?_eq_some.mpr found, rfl⟩, rfl, ?_⟩
-      simp [limit]
+  rw [Interchange.blocksOf_toMinimal_eq record key, limit]
+  simp
 
 /-- The votes of a key after compaction are exactly its epoch limits, without a root. -/
 private theorem attestationsOf_toMinimal {record : Interchange} {key : BLSPubkey}
     {source target : Epoch} (limits : epochLimits record.limits key = some (source, target)) :
     ∀ attestation, attestation ∈ record.toMinimal.attestationsOf key ↔
-      attestation = ⟨source, target, none⟩ := by
-  intro attestation
-  rw [mem_attestationsOf]
+      attestation = { sourceEpoch := source, targetEpoch := target, signingRoot := none } := by
   unfold epochLimits at limits
   rw [Std.TreeMap.getD_eq_getD_getElem?] at limits
-  cases found : record.limits[key]? with
-  | none => simp [found] at limits
-  | some value =>
-    rw [found, Option.getD_some] at limits
-    constructor
-    · rintro ⟨entry, kept, same, member⟩
-      obtain ⟨⟨k, v⟩, listed, rfl⟩ := List.mem_map.mp kept
-      change k = key at same
-      subst same
-      rw [Std.TreeMap.mem_toList_iff_getElem?_eq_some, found, Option.some.injEq] at listed
-      subst listed
-      simpa [limits] using member
-    · rintro rfl
-      refine ⟨_, List.mem_map.mpr ⟨(key, value),
-        Std.TreeMap.mem_toList_iff_getElem?_eq_some.mpr found, rfl⟩, rfl, ?_⟩
-      simp [limits]
+  rw [Interchange.attestationsOf_toMinimal_eq record key, limits]
+  simp
 
 /-- The least value of a field over a list where it is constant is that value. -/
 private theorem minimum_of_constant {α : Type} {xs : List α} (field : α → UInt64)
@@ -989,7 +1366,7 @@ theorem lt_targetEpoch_of_importFile {held file : Interchange} {key : BLSPubkey}
   exact (epochs_of_toMinimal checks.1 checks.2 member).2
 
 /-- A block after every recorded block passes the first two conditions. -/
-private theorem checkBlockSigning_of_all_lt {blocks : List SignedBlockRecord} {slot : Slot}
+theorem checkBlockSigning_of_all_lt {blocks : List SignedBlockRecord} {slot : Slot}
     {root : Root} (after : ∀ block ∈ blocks, block.slot < slot) :
     checkBlockSigning blocks slot root = .ok () := by
   refine checkBlockSigning_eq_ok_iff.mpr ⟨fun block member => ?_, ?_⟩
@@ -999,7 +1376,7 @@ private theorem checkBlockSigning_of_all_lt {blocks : List SignedBlockRecord} {s
 /-- A vote with a source at least, and a target after, every recorded vote passes the last three.
 
 No recorded vote has its target, and none surrounds it or is surrounded by it. -/
-private theorem checkAttestationSigning_of_all {votes : List SignedAttestationRecord}
+theorem checkAttestationSigning_of_all_le_of_all_lt {votes : List SignedAttestationRecord}
     {source target : Epoch} {root : Root} (above : ∀ vote ∈ votes, vote.sourceEpoch ≤ source)
     (after : ∀ vote ∈ votes, vote.targetEpoch < target) :
     checkAttestationSigning votes source target root = .ok () := by
@@ -1048,11 +1425,11 @@ theorem checkAttestationSigning_of_foldl_importFile {files : List Interchange}
     have after := lt_targetEpoch_of_importFile (all _ (List.mem_cons_self ..))
     intro file member
     rcases List.mem_cons.mp member with rfl | member
-    · exact checkAttestationSigning_of_all
+    · exact checkAttestationSigning_of_all_le_of_all_lt
         (fun old kept => above old (List.mem_append_left _ kept))
         (fun old kept => after old (List.mem_append_left _ kept))
     rcases List.mem_cons.mp member with rfl | member
-    · exact checkAttestationSigning_of_all
+    · exact checkAttestationSigning_of_all_le_of_all_lt
         (fun old kept => above old (List.mem_append_right _ kept))
         (fun old kept => after old (List.mem_append_right _ kept))
     · exact all file (List.mem_cons_of_mem _ member)
@@ -1078,6 +1455,17 @@ theorem checkAttestation_of_importFile {held file : Interchange} {pubkey : BLSPu
     held.sameChain file = true ↔ file.genesisValidatorsRoot = held.genesisValidatorsRoot := by
   simp [Interchange.sameChain]
 
+/-- The check of the chain passes exactly when the root is the record's. -/
+theorem Interchange.checkChain_eq_ok_iff {record : Interchange} {root : Root} :
+    record.checkChain root = .ok () ↔ root = record.genesisValidatorsRoot :=
+  ensure_ok_iff
+
+/-- A root of another chain is refused with the root of the record, then the other root. -/
+theorem Interchange.checkChain_wrongChain {record : Interchange} {root : Root}
+    (other : root ≠ record.genesisValidatorsRoot) :
+    record.checkChain root = .error (.wrongChain record.genesisValidatorsRoot root) := by
+  simp [Interchange.checkChain, ensure, other]
+
 /-- A file of another chain is refused with the two roots, so the signer keeps its record. -/
 theorem importChecked_wrongChain {held file : Interchange}
     (other : file.genesisValidatorsRoot ≠ held.genesisValidatorsRoot) :
@@ -1095,6 +1483,149 @@ theorem importChecked_eq_ok_iff {held file result : Interchange} :
   · simp [Interchange.sameChain_iff.mpr same, ensure, same, eq_comm, Functor.map, Except.map]
   · have other : held.sameChain file = false := by simpa [Interchange.sameChain] using same
     simp [other, ensure, same, Functor.map, Except.map]
+
+/-- Checked imports in turn succeed exactly when every file is of the record's chain.
+
+The record they give is then the one that the minimal imports give in turn. -/
+theorem foldlM_importChecked_eq_ok_iff {held result : Interchange} {files : List Interchange} :
+    files.foldlM Interchange.importChecked held = .ok result ↔
+      -- Every file has the genesis validators root of the starting record.
+      (∀ file ∈ files, file.genesisValidatorsRoot = held.genesisValidatorsRoot) ∧
+        -- The result is that of the imports without the chain test.
+        result = files.foldl Interchange.importFile held := by
+  induction files generalizing held with
+  | nil => simp [pure, Except.pure, eq_comm]
+  | cons file rest ih =>
+    simp only [List.foldlM_cons, List.foldl_cons, List.mem_cons, forall_eq_or_imp]
+    cases checked : held.importChecked file with
+    | error failure =>
+      have other : file.genesisValidatorsRoot ≠ held.genesisValidatorsRoot := fun same => by
+        rw [importChecked_eq_ok_iff.mpr ⟨same, rfl⟩] at checked
+        cases checked
+      simp [bind, Except.bind, other]
+    | ok next =>
+      obtain ⟨same, rfl⟩ := importChecked_eq_ok_iff.mp checked
+      -- An import keeps the genesis validators root of the record.
+      have kept : (held.importFile file).genesisValidatorsRoot = held.genesisValidatorsRoot := rfl
+      simp only [bind, Except.bind, ih, kept, same, true_and]
+
+/-! ## Signing bounds from the input documents -/
+
+section InputDocuments
+
+open Interchange
+
+/-- Row `i` that names a key gives an entry of that key, with the blocks and votes of the row. -/
+private theorem entry_of_ofJson {document row : Json} {decoded : Interchange}
+    {rows : Array Json} {i : Nat} {key : BLSPubkey}
+    -- The document reads as a record.
+    (read : ofJson document = .ok decoded)
+    -- Row `i` of its data is the given row.
+    (data : field "" "data" document = .ok (.arr rows)) (atRow : rows[i]? = some row)
+    -- The key of that row reads as the key.
+    (matchesKey : (field "" "pubkey" row >>= readBytes "" 48) = .ok key.bytes) :
+    -- The record holds an entry of that key.
+    ∃ entry ∈ decoded.data, entry.pubkey = key ∧
+      -- Its blocks are the blocks read from this row.
+      (field "" "signed_blocks" row >>= readArray (s!".data[{i}]" ++ ".signed_blocks") readBlock) =
+        .ok entry.signedBlocks ∧
+      -- Its votes are the votes read from the same row.
+      (field "" "signed_attestations" row >>=
+        readArray (s!".data[{i}]" ++ ".signed_attestations") readAttestation) =
+          .ok entry.signedAttestations := by
+  -- The indexed row gives its own entry, even when the key occurs again.
+  obtain ⟨entry, atEntry, one⟩ := ofJson_data_getElem? read data atRow
+  simp only [readEntry, bind_ok_iff] at one
+  obtain ⟨_, pub, _, bytes, _, blocks, _, bs, _, votes, _, vs, result⟩ := one
+  cases result
+  -- The key comparison and the entry reader use the same bytes.
+  cases Except.ok.inj (matchesKey.symm.trans (bind_ok_iff.mpr
+    ⟨_, field_eq_ok_of_eq_ok pub, readBytes_eq_ok_of_eq_ok bytes⟩))
+  exact ⟨_, List.mem_of_getElem? atEntry, rfl,
+    bind_ok_iff.mpr ⟨_, field_eq_ok_of_eq_ok blocks, bs⟩,
+    bind_ok_iff.mpr ⟨_, field_eq_ok_of_eq_ok votes, vs⟩⟩
+
+/-- After one import, an accepted block is after each block of its key in either input document. -/
+theorem lt_slot_of_importFile_ofJson {held file decoded : Interchange}
+    {document row block : Json} {rows blocks : Array Json} {i j : Nat} {key : BLSPubkey}
+    {slot : Slot} {root : Root}
+    -- The document reads as the held record or as the file.
+    (read : ofJson document = .ok decoded) (input : decoded = held ∨ decoded = file)
+    -- Row `i` of its data is the given row.
+    (data : field "" "data" document = .ok (.arr rows)) (atRow : rows[i]? = some row)
+    -- The key of that row reads as the key.
+    (matchesKey : (field "" "pubkey" row >>= readBytes "" 48) = .ok key.bytes)
+    -- The blocks of that row are an array.
+    (signed : field "" "signed_blocks" row = .ok (.arr blocks))
+    -- Item `j` of that array is the block.
+    (atBlock : blocks[j]? = some block)
+    -- The record after the import accepts the new block.
+    (passed : (held.importFile file).checkBlock key slot root = .ok ()) :
+    -- The slot at that position reads successfully.
+    ∃ old, (field "" "slot" block >>= readUInt64 "") = .ok old ∧
+      -- The new block is strictly later.
+      old < slot := by
+  obtain ⟨entry, member, same, readBlocks, _⟩ := entry_of_ofJson read data atRow matchesKey
+  rw [signed] at readBlocks
+  -- Read the block at its position in this entry.
+  obtain ⟨old, atOld, one⟩ := readArray_getElem? readBlocks atBlock
+  have seen : old ∈ held.blocksOf key ++ file.blocksOf key := by
+    have own := mem_blocksOf.mpr ⟨entry, member, same, List.mem_of_getElem? atOld⟩
+    rcases input with rfl | rfl
+    · exact List.mem_append_left _ own
+    · exact List.mem_append_right _ own
+  -- Recover the slot from the JSON field, whatever the signing root.
+  simp only [readBlock, bind_ok_iff] at one
+  obtain ⟨_, found, _, value, _, _, result⟩ := one
+  cases result
+  exact ⟨_, bind_ok_iff.mpr ⟨_, field_eq_ok_of_eq_ok found, readUInt64_eq_ok_of_eq_ok value⟩,
+    lt_slot_of_importFile passed _ seen⟩
+
+/-- After one import, each vote of a key in either input document bounds an accepted vote of it. -/
+theorem epochs_of_importFile_ofJson {held file decoded : Interchange}
+    {document row vote : Json} {rows votes : Array Json} {i j : Nat} {key : BLSPubkey}
+    {source target : Epoch} {root : Root}
+    -- The document reads as the held record or as the file.
+    (read : ofJson document = .ok decoded) (input : decoded = held ∨ decoded = file)
+    -- Row `i` of its data is the given row.
+    (data : field "" "data" document = .ok (.arr rows)) (atRow : rows[i]? = some row)
+    -- The key of that row reads as the key.
+    (matchesKey : (field "" "pubkey" row >>= readBytes "" 48) = .ok key.bytes)
+    -- The votes of that row are an array.
+    (signed : field "" "signed_attestations" row = .ok (.arr votes))
+    -- Item `j` of that array is the vote.
+    (atVote : votes[j]? = some vote)
+    -- The record after the import accepts the new vote.
+    (passed : (held.importFile file).checkAttestation key source target root = .ok ()) :
+    -- Both epochs at that position read successfully.
+    ∃ s t,
+      -- The recorded source epoch.
+      (field "" "source_epoch" vote >>= readUInt64 "") = .ok s ∧
+      -- The recorded target epoch.
+      (field "" "target_epoch" vote >>= readUInt64 "") = .ok t ∧
+      -- The new source is at least the recorded source.
+      s ≤ source ∧
+      -- The new target is after the recorded target.
+      t < target := by
+  obtain ⟨entry, member, same, _, readVotes⟩ := entry_of_ofJson read data atRow matchesKey
+  rw [signed] at readVotes
+  -- Both bounds concern the vote at this position, even if different votes set the limits.
+  obtain ⟨old, atOld, one⟩ := readArray_getElem? readVotes atVote
+  have seen : old ∈ held.attestationsOf key ++ file.attestationsOf key := by
+    have own := mem_attestationsOf.mpr ⟨entry, member, same, List.mem_of_getElem? atOld⟩
+    rcases input with rfl | rfl
+    · exact List.mem_append_left _ own
+    · exact List.mem_append_right _ own
+  -- Recover both epochs from the fields of the same vote.
+  simp only [readAttestation, bind_ok_iff] at one
+  obtain ⟨_, src, _, s, _, tgt, _, t, _, _, result⟩ := one
+  cases result
+  exact ⟨_, _,
+    bind_ok_iff.mpr ⟨_, field_eq_ok_of_eq_ok src, readUInt64_eq_ok_of_eq_ok s⟩,
+    bind_ok_iff.mpr ⟨_, field_eq_ok_of_eq_ok tgt, readUInt64_eq_ok_of_eq_ok t⟩,
+    le_sourceEpoch_of_importFile passed _ seen, lt_targetEpoch_of_importFile passed _ seen⟩
+
+end InputDocuments
 
 /-! ## Imports between signed blocks -/
 
@@ -1120,12 +1651,13 @@ def importAndSignBlocks (signingRootOf : BeaconBlockHeader → Root) (pubkey : B
 
 /-- A slot is at most a limit without a signing root, the least slot of the blocks of a key. -/
 private abbrev UnderLimit (interchange : Interchange) (key : BLSPubkey) (slot : Slot) : Prop :=
-  ∃ limit, (⟨limit, none⟩ : SignedBlockRecord) ∈ interchange.blocksOf key ∧ slot ≤ limit ∧
+  ∃ limit, ({ slot := limit, signingRoot := none } : SignedBlockRecord) ∈ interchange.blocksOf key ∧
+    slot ≤ limit ∧
     ∀ block ∈ interchange.blocksOf key, limit ≤ block.slot
 
 /-- A block that passes the first two conditions is after a least limit without a root. -/
 private theorem lt_slot_of_least_limit {blocks : List SignedBlockRecord} {limit slot : Slot}
-    {root : Root} (kept : (⟨limit, none⟩ : SignedBlockRecord) ∈ blocks)
+    {root : Root} (kept : ({ slot := limit, signingRoot := none } : SignedBlockRecord) ∈ blocks)
     (least : ∀ block ∈ blocks, limit ≤ block.slot)
     (passed : checkBlockSigning blocks slot root = .ok ()) : limit < slot := by
   obtain ⟨free, after⟩ := checkBlockSigning_eq_ok_iff.mp passed
@@ -1281,13 +1813,19 @@ So the pair is a collision of the signing root. -/
 theorem signingRoot_eq_of_importAndSignBlocks_of_processProposerSlashing
     {signingRootOf : BeaconBlockHeader → Root} {pubkey : BLSPubkey}
     {start finish : Interchange} {steps : List BlockSignerStep}
+    -- The signer of the key runs the steps, imports and signatures, from `start` to `finish`.
     (signed : importAndSignBlocks signingRootOf pubkey start steps = .ok finish)
     {config : Config} {checks : SignatureChecks} {state after : BeaconState preset fork}
     {slashing : ProposerSlashing fork}
+    -- The proposer slashing is valid in `state`.
     (valid : processProposerSlashing config checks state slashing = .ok after)
+    -- The signer signed the first header of the slashing.
     (member1 : .signBlock slashing.signedHeader1.message ∈ steps)
+    -- The signer signed the second header of the slashing.
     (member2 : .signBlock slashing.signedHeader2.message ∈ steps) :
+    -- The two headers differ.
     slashing.signedHeader1.message ≠ slashing.signedHeader2.message ∧
+      -- The two headers have one signing root.
       signingRootOf slashing.signedHeader1.message =
         signingRootOf slashing.signedHeader2.message := by
   obtain ⟨run, -⟩ := processProposerSlashing_steps valid
@@ -1326,23 +1864,23 @@ theorem lt_slot_of_importAndSignBlocks {signingRootOf : BeaconBlockHeader → Ro
         · exact older block kept
         · exact after
 
-/-- No valid proposer slashing pairs a signed header with an older header.
-
-An older header is before each block of the starting file.
-
-The starting file holds one or more blocks of the key.
-
-The signed header may be the first or the second header of the slashing. -/
+/-- No valid proposer slashing pairs a signed header with an older header. -/
 theorem processProposerSlashing_ne_ok_of_importAndSignBlocks
     {signingRootOf : BeaconBlockHeader → Root} {pubkey : BLSPubkey}
     {start finish : Interchange} {steps : List BlockSignerStep}
+    -- The signer of the key runs the steps, imports and signatures, from `start` to `finish`.
     (signed : importAndSignBlocks signingRootOf pubkey start steps = .ok finish)
+    -- The starting file holds one or more blocks of the key.
     (nonempty : start.blocksOf pubkey ≠ []) {old : BeaconBlockHeader}
+    -- The older header has its slot before each block of the key in the starting file.
     (older : ∀ block ∈ start.blocksOf pubkey, old.slot < block.slot) {header : BeaconBlockHeader}
+    -- The signer signed the header in one of its steps.
     (member : .signBlock header ∈ steps) {config : Config} {checks : SignatureChecks}
     {state after : BeaconState preset fork} {slashing : ProposerSlashing fork}
+    -- The slashing pairs the older header with the signed one, in either order.
     (pair : slashing.signedHeader1.message = old ∧ slashing.signedHeader2.message = header ∨
       slashing.signedHeader1.message = header ∧ slashing.signedHeader2.message = old) :
+    -- The proposer slashing fails in every state.
     processProposerSlashing config checks state slashing ≠ .ok after := by
   intro valid
   -- The two headers of a valid proposer slashing have one slot.
@@ -1460,13 +1998,19 @@ theorem signingRoot_eq_of_signBlocks {signingRootOf : BeaconBlockHeader → Root
 So the pair is a collision of the signing root. -/
 theorem signingRoot_eq_of_processProposerSlashing {signingRootOf : BeaconBlockHeader → Root}
     {pubkey : BLSPubkey} {start finish : Interchange} {headers : List BeaconBlockHeader}
+    -- The signer of the key signs the headers from the file `start` and ends with `finish`.
     (signed : signBlocks signingRootOf pubkey start headers = .ok finish) {config : Config}
     {checks : SignatureChecks} {state after : BeaconState preset fork}
     {slashing : ProposerSlashing fork}
+    -- The proposer slashing is valid in `state`.
     (valid : processProposerSlashing config checks state slashing = .ok after)
+    -- The signer signed the first header of the slashing.
     (member1 : slashing.signedHeader1.message ∈ headers)
+    -- The signer signed the second header of the slashing.
     (member2 : slashing.signedHeader2.message ∈ headers) :
+    -- The two headers differ.
     slashing.signedHeader1.message ≠ slashing.signedHeader2.message ∧
+      -- The two headers have one signing root.
       signingRootOf slashing.signedHeader1.message =
         signingRootOf slashing.signedHeader2.message :=
   signingRoot_eq_of_importAndSignBlocks_of_processProposerSlashing
@@ -1485,22 +2029,22 @@ theorem lt_slot_of_signBlocks {signingRootOf : BeaconBlockHeader → Root} {pubk
   lt_slot_of_importAndSignBlocks ((importAndSignBlocks_map_signBlock ..).trans signed) nonempty
     older (List.mem_map_of_mem member)
 
-/-- No valid proposer slashing pairs a signed header with a header before each block of the file.
-
-The file holds one or more blocks of the key.
-
-The signed header may be the first or the second header of the slashing.
-
-The two headers of a valid proposer slashing have one slot. -/
+/-- No valid proposer slashing pairs a signed header with a header before each block of the file. -/
 theorem processProposerSlashing_ne_ok_of_signBlocks {signingRootOf : BeaconBlockHeader → Root}
     {pubkey : BLSPubkey} {start finish : Interchange} {headers : List BeaconBlockHeader}
+    -- The signer of the key signs the headers from the file `start` and ends with `finish`.
     (signed : signBlocks signingRootOf pubkey start headers = .ok finish)
+    -- The file holds one or more blocks of the key.
     (nonempty : start.blocksOf pubkey ≠ []) {old : BeaconBlockHeader}
+    -- The older header has its slot before each block of the key in the file.
     (older : ∀ block ∈ start.blocksOf pubkey, old.slot < block.slot) {header : BeaconBlockHeader}
+    -- The signer signed the header.
     (member : header ∈ headers) {config : Config} {checks : SignatureChecks}
     {state after : BeaconState preset fork} {slashing : ProposerSlashing fork}
+    -- The slashing pairs the older header with the signed one, in either order.
     (pair : slashing.signedHeader1.message = old ∧ slashing.signedHeader2.message = header ∨
       slashing.signedHeader1.message = header ∧ slashing.signedHeader2.message = old) :
+    -- The proposer slashing fails.
     processProposerSlashing config checks state slashing ≠ .ok after :=
   processProposerSlashing_ne_ok_of_importAndSignBlocks
     ((importAndSignBlocks_map_signBlock ..).trans signed) nonempty older
@@ -1535,7 +2079,9 @@ The limit has the least source and the least target of the votes of a key. -/
 private abbrev UnderEpochLimit (interchange : Interchange) (key : BLSPubkey)
     (source target : Epoch) : Prop :=
   ∃ sourceLimit targetLimit,
-    (⟨sourceLimit, targetLimit, none⟩ : SignedAttestationRecord) ∈ interchange.attestationsOf key ∧
+    ({ sourceEpoch := sourceLimit
+       targetEpoch := targetLimit
+       signingRoot := none } : SignedAttestationRecord) ∈ interchange.attestationsOf key ∧
       source ≤ sourceLimit ∧ target ≤ targetLimit ∧
         ∀ vote ∈ interchange.attestationsOf key,
           sourceLimit ≤ vote.sourceEpoch ∧ targetLimit ≤ vote.targetEpoch
@@ -1545,7 +2091,8 @@ private abbrev UnderEpochLimit (interchange : Interchange) (key : BLSPubkey)
 Its source is at least the source of the limit, and its target is after the target of the limit. -/
 private theorem epochs_of_least_limit {votes : List SignedAttestationRecord}
     {sourceLimit targetLimit source target : Epoch} {root : Root}
-    (kept : (⟨sourceLimit, targetLimit, none⟩ : SignedAttestationRecord) ∈ votes)
+    (kept :
+      { sourceEpoch := sourceLimit, targetEpoch := targetLimit, signingRoot := none } ∈ votes)
     (least : ∀ vote ∈ votes, sourceLimit ≤ vote.sourceEpoch ∧ targetLimit ≤ vote.targetEpoch)
     (passed : checkAttestationSigning votes source target root = .ok ()) :
     sourceLimit ≤ source ∧ targetLimit < target := by
@@ -1652,9 +2199,18 @@ private theorem min?_map_append_singleton {α : Type} {xs : List α} {x : α}
 The accepted vote passed them against the same votes. -/
 private theorem checkAttestationSigning_of_append {votes : List SignedAttestationRecord}
     {firstSource firstTarget source target : Epoch} {firstRoot root : Root}
+    -- The first vote passes the checks against `votes`.
     (accepted : checkAttestationSigning votes firstSource firstTarget firstRoot = .ok ())
-    (passed : checkAttestationSigning (votes ++ [⟨firstSource, firstTarget, some firstRoot⟩])
-      source target root = .ok ()) :
+    -- The new vote passes them against `votes` followed by the record of the first vote.
+    (passed :
+      checkAttestationSigning
+          (votes ++
+            [{ sourceEpoch := firstSource
+               targetEpoch := firstTarget
+               signingRoot := some firstRoot }])
+          source target root =
+        .ok ()) :
+    -- The new vote passes them against `votes` alone.
     checkAttestationSigning votes source target root = .ok () := by
   obtain ⟨-, firstAbove, firstAfter⟩ := checkAttestationSigning_eq_ok_iff.mp accepted
   obtain ⟨free, above, after⟩ := checkAttestationSigning_eq_ok_iff.mp passed
@@ -1702,7 +2258,7 @@ theorem checkAttestationSigning_of_importAndSignAttestations
           old.sourceEpoch ≤ data.source.epoch ∧ old.targetEpoch < data.target.epoch :=
         fun old kept => epochs_of_underEpochLimit (start := start.importFile file) signed
           (underEpochLimit_importFile (List.mem_append_left _ kept)) (by simpa using member)
-      exact checkAttestationSigning_of_all (fun old kept => (after old kept).1)
+      exact checkAttestationSigning_of_all_le_of_all_lt (fun old kept => (after old kept).1)
         (fun old kept => (after old kept).2)
     | signAttestation first =>
       obtain ⟨checked, later⟩ := bind_unit_ok_iff.mp signed
@@ -1713,15 +2269,17 @@ theorem checkAttestationSigning_of_importAndSignAttestations
         rw [attestationsOf_recordAttestation] at passed
         exact checkAttestationSigning_of_append checked passed
 
-/-- Each vote that the signer signs is not slashable with a vote of its starting file.
-
-The comparison is the one the record allows: by epochs, and by signing root for a double vote. -/
+/-- Each vote that the signer signs is not slashable with a vote of its starting file. -/
 theorem isSlashableWith_eq_false_of_importAndSignAttestations
     {signingRootOf : AttestationData → Root} {pubkey : BLSPubkey}
     {start finish : Interchange} {steps : List AttestationSignerStep}
+    -- The signer of the key runs the steps, imports and signatures, from `start` to `finish`.
     (signed : importAndSignAttestations signingRootOf pubkey start steps = .ok finish)
+    -- The record is a vote of the key in the starting file.
     {attestation : SignedAttestationRecord} (imported : attestation ∈ start.attestationsOf pubkey)
+    -- The signer signed the vote `data` in one of its steps.
     {data : AttestationData} (member : .signAttestation data ∈ steps) :
+    -- The record is not slashable with the vote, by epochs and, for a double vote, signing root.
     attestation.isSlashableWith data.source.epoch data.target.epoch (signingRootOf data) =
       false :=
   (checkAttestationSigning_eq_ok_iff.mp
@@ -1795,19 +2353,20 @@ theorem lt_targetEpoch_of_importAndSignAttestations {signingRootOf : Attestation
     bind_unit_ok_iff.mp (checkAttestationSigning_of_importAndSignAttestations signed member)
   exact lt_targetEpoch_of_checkTargetEpoch nonempty older (bind_unit_ok_iff.mp epochsChecked).2
 
-/-- No vote that the signer signs is slashable with an older vote, in either order.
-
-An older vote has a source at most, and a target before, those of each vote of the starting file.
-
-The starting file holds one or more votes of the key. -/
+/-- No vote that the signer signs is slashable with an older vote, in either order. -/
 theorem isSlashableAttestationData_eq_false_of_importAndSignAttestations
     {signingRootOf : AttestationData → Root} {pubkey : BLSPubkey}
     {start finish : Interchange} {steps : List AttestationSignerStep}
+    -- The signer of the key runs the steps, imports and signatures, from `start` to `finish`.
     (signed : importAndSignAttestations signingRootOf pubkey start steps = .ok finish)
+    -- The starting file holds one or more votes of the key.
     (nonempty : start.attestationsOf pubkey ≠ []) {old : AttestationData}
+    -- The older vote has a source at most, and a target before, those of each vote of the file.
     (older : ∀ attestation ∈ start.attestationsOf pubkey,
       old.source.epoch ≤ attestation.sourceEpoch ∧ old.target.epoch < attestation.targetEpoch)
+    -- The signer signed the vote `data` in one of its steps.
     {data : AttestationData} (member : .signAttestation data ∈ steps) :
+    -- The two votes are slashable in neither order.
     isSlashableAttestationData old data = false ∧ isSlashableAttestationData data old = false :=
   isSlashableAttestationData_eq_false_of_le_of_lt
     (le_sourceEpoch_of_importAndSignAttestations signed nonempty
@@ -1815,16 +2374,18 @@ theorem isSlashableAttestationData_eq_false_of_importAndSignAttestations
     (lt_targetEpoch_of_importAndSignAttestations signed nonempty
       (fun attestation kept => (older attestation kept).2) member)
 
-/-- A vote signed after an import is after each vote of the file and of the starting file.
-
-Its source is at least, and its target after, those of each such vote. -/
+/-- A vote signed after an import is after each vote of the file and of the starting file. -/
 private theorem epochs_of_importAndSignAttestations_of_importFile
     {signingRootOf : AttestationData → Root} {pubkey : BLSPubkey}
     {start finish : Interchange} {steps : List AttestationSignerStep}
+    -- The signer of the key runs the steps, imports and signatures, from `start` to `finish`.
     (signed : importAndSignAttestations signingRootOf pubkey start steps = .ok finish)
     {file : Interchange} {data : AttestationData}
+    -- The steps import the file before they sign the vote.
     (order : List.Sublist [.importFile file, .signAttestation data] steps) :
+    -- Each vote of the key in the starting file or the imported file is earlier.
     ∀ old ∈ start.attestationsOf pubkey ++ file.attestationsOf pubkey,
+      -- Its source is at most that of the vote, and its target is before that of the vote.
       old.sourceEpoch ≤ data.source.epoch ∧ old.targetEpoch < data.target.epoch := by
   induction steps generalizing start with
   | nil => simp at order
@@ -1852,28 +2413,30 @@ private theorem epochs_of_importAndSignAttestations_of_importFile
       exact epochs_of_underEpochLimit (start := start.importFile file) signed
         (underEpochLimit_importFile member) (List.singleton_sublist.mp inTail)
 
-/-- A vote signed after an import has a source at least that of each vote of the imported file.
-
-The same holds for each vote of the starting file. -/
+/-- A vote signed after an import has a source at least that of each vote of the imported file. -/
 theorem le_sourceEpoch_of_importAndSignAttestations_of_importFile
     {signingRootOf : AttestationData → Root} {pubkey : BLSPubkey}
     {start finish : Interchange} {steps : List AttestationSignerStep}
+    -- The signer of the key runs the steps, imports and signatures, from `start` to `finish`.
     (signed : importAndSignAttestations signingRootOf pubkey start steps = .ok finish)
     {file : Interchange} {data : AttestationData}
+    -- The steps import the file before they sign the vote.
     (order : List.Sublist [.importFile file, .signAttestation data] steps) :
+    -- Each vote of the key in the two files has a source at most that of the vote.
     ∀ old ∈ start.attestationsOf pubkey ++ file.attestationsOf pubkey,
       old.sourceEpoch ≤ data.source.epoch :=
   fun old member => (epochs_of_importAndSignAttestations_of_importFile signed order old member).1
 
-/-- A vote signed after an import has a target after that of each vote of the imported file.
-
-The same holds for each vote of the starting file. -/
+/-- A vote signed after an import has a target after that of each vote of the imported file. -/
 theorem lt_targetEpoch_of_importAndSignAttestations_of_importFile
     {signingRootOf : AttestationData → Root} {pubkey : BLSPubkey}
     {start finish : Interchange} {steps : List AttestationSignerStep}
+    -- The signer of the key runs the steps, imports and signatures, from `start` to `finish`.
     (signed : importAndSignAttestations signingRootOf pubkey start steps = .ok finish)
     {file : Interchange} {data : AttestationData}
+    -- The steps import the file before they sign the vote.
     (order : List.Sublist [.importFile file, .signAttestation data] steps) :
+    -- Each vote of the key in the starting file or the imported file has an earlier target.
     ∀ old ∈ start.attestationsOf pubkey ++ file.attestationsOf pubkey,
       old.targetEpoch < data.target.epoch :=
   fun old member => (epochs_of_importAndSignAttestations_of_importFile signed order old member).2
@@ -1882,12 +2445,15 @@ theorem lt_targetEpoch_of_importAndSignAttestations_of_importFile
 theorem checkAttestationSigning_of_importAndSignAttestations_of_importFile
     {signingRootOf : AttestationData → Root} {pubkey : BLSPubkey}
     {start finish : Interchange} {steps : List AttestationSignerStep}
+    -- The signer of the key runs the steps, imports and signatures, from `start` to `finish`.
     (signed : importAndSignAttestations signingRootOf pubkey start steps = .ok finish)
     {file : Interchange} {data : AttestationData}
+    -- The steps import the file before they sign the vote.
     (order : List.Sublist [.importFile file, .signAttestation data] steps) :
+    -- The signing check of the vote against the votes of the key in the file passes.
     checkAttestationSigning (file.attestationsOf pubkey) data.source.epoch data.target.epoch
       (signingRootOf data) = .ok () :=
-  checkAttestationSigning_of_all
+  checkAttestationSigning_of_all_le_of_all_lt
     (fun old kept => le_sourceEpoch_of_importAndSignAttestations_of_importFile signed order old
       (List.mem_append_right _ kept))
     (fun old kept => lt_targetEpoch_of_importAndSignAttestations_of_importFile signed order old
@@ -1932,19 +2498,20 @@ theorem isSlashableWith_eq_false_of_signAttestations {signingRootOf : Attestatio
     ((importAndSignAttestations_map_signAttestation ..).trans signed) imported
     (List.mem_map_of_mem member)
 
-/-- No vote that a signer signs is slashable with a vote older than each vote of its starting file.
-
-The file holds one or more votes of the key.
-
-An older vote has a source at most, and a target before, those of each vote of the file. -/
+/-- No vote that a signer signs is slashable with a vote older than each vote of its file. -/
 theorem isSlashableAttestationData_eq_false_of_signAttestations
     {signingRootOf : AttestationData → Root} {pubkey : BLSPubkey} {start finish : Interchange}
     {votes : List AttestationData}
+    -- The signer of the key signs the votes from the file `start` and ends with `finish`.
     (signed : signAttestations signingRootOf pubkey start votes = .ok finish)
+    -- The file holds one or more votes of the key.
     (nonempty : start.attestationsOf pubkey ≠ []) {old : AttestationData}
+    -- The older vote has a source at most, and a target before, those of each vote of the file.
     (older : ∀ attestation ∈ start.attestationsOf pubkey,
       old.source.epoch ≤ attestation.sourceEpoch ∧ old.target.epoch < attestation.targetEpoch)
+    -- The signer signed the vote `data`.
     {data : AttestationData} (member : data ∈ votes) :
+    -- The two votes are slashable in neither order.
     isSlashableAttestationData old data = false ∧ isSlashableAttestationData data old = false :=
   isSlashableAttestationData_eq_false_of_importAndSignAttestations
     ((importAndSignAttestations_map_signAttestation ..).trans signed) nonempty older

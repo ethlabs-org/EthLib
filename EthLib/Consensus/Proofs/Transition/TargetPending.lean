@@ -64,25 +64,19 @@ theorem PendingVoted.mono {votes votes' : Set (ValidatorIndex × AttestationData
 
 /-! ## Blocks -/
 
-/-- The current or the previous epoch is at most the current one, and at most one before it. -/
-private theorem recent_bounds (state : BeaconState preset fork) (current : Bool) :
-    (if current then getCurrentEpoch state else getPreviousEpoch state) ≤
-        getCurrentEpoch state ∧
-      (getCurrentEpoch state).toNat ≤
-        (if current then getCurrentEpoch state else getPreviousEpoch state).toNat + 1 := by
-  have previous := getPreviousEpoch_toNat state
-  cases current
-  · exact ⟨getPreviousEpoch_le state, by simp only [Bool.false_eq_true, ↓reduceIte]; omega⟩
-  · exact ⟨UInt64.le_refl _, by simp⟩
-
 /-- The attesters of a pending attestation still cast votes of the set, with the same committees.
 -/
 private theorem votedAttesters_of {other : BeaconState preset fork}
+    -- A set of votes and a pending attestation.
     {votes : Set (ValidatorIndex × AttestationData)} {pending : PendingAttestation preset}
+    -- The committees of its target epoch are the same in `state` and `other`.
     (committees : CommitteesKept pending.data.target.epoch state other)
+    -- Its slot is in its target epoch.
     (slot : computeEpochAtSlot preset pending.data.slot = pending.data.target.epoch)
+    -- In `state`, each of its attesters casts its data as a vote of the set.
     (voted : ∀ attesters, getPendingAttestingIndices state pending = .ok attesters →
       ∀ attester ∈ attesters, (attester, pending.data) ∈ votes) :
+    -- In `other`, each of its attesters casts its data as a vote of the set.
     ∀ attesters, getPendingAttestingIndices other pending = .ok attesters →
       ∀ attester ∈ attesters, (attester, pending.data) ∈ votes := by
   intro attesters computed
@@ -130,12 +124,8 @@ theorem PendingVoted.of_pendingFrame {votes : Set (ValidatorIndex × Attestation
   intro before current pending member
   rw [recentPending_pendingFrame frame] at member
   obtain ⟨epoch, slot, source, voted⟩ := holds before current pending member
-  have currentEq : getCurrentEpoch after = getCurrentEpoch state := by
-    simp only [getCurrentEpoch, frame.slot]
-  have previousEq : getPreviousEpoch after = getPreviousEpoch state := by
-    unfold getPreviousEpoch
-    rw [currentEq]
-  obtain ⟨low, high⟩ := recent_bounds state current
+  obtain ⟨currentEq, previousEq⟩ := frame.epochs
+  obtain ⟨low, high⟩ := recentEpoch_bounds state current
   -- Before Altair the state has no attesting sets.
   have committees := CommitteesKept.of_forkActiveAt apart (frame.pendingForkActive before _ low)
     frame.mixes low high
@@ -160,11 +150,7 @@ theorem PendingVoted.of_processAttestation {votes : Set (ValidatorIndex × Attes
   have committees : ∀ epoch, CommitteesKept epoch state after := fun epoch =>
     CommitteesKept.of_eq (congrArg (·.data) registry.1) (congrArg (·.elements) registry.2) epoch
       (sets := fun pq _ => absurd (Nat.lt_of_le_of_lt pq before) (by decide))
-  have currentEq : getCurrentEpoch after = getCurrentEpoch state := by
-    simp only [getCurrentEpoch, frame.slot]
-  have previousEq : getPreviousEpoch after = getPreviousEpoch state := by
-    unfold getPreviousEpoch
-    rw [currentEq]
+  obtain ⟨currentEq, previousEq⟩ := frame.epochs
   -- A pending vote that was there keeps its epoch, source and votes.
   have kept : ∀ (current : Bool), ∀ pending ∈ recentPending state before current,
       pending.data.target.epoch =
@@ -255,11 +241,7 @@ theorem PendingVoted.of_processSlot {votes : Set (ValidatorIndex × AttestationD
     PendingVoted votes after := by
   have frame := frame_processSlot computed
   obtain ⟨_, afterEq⟩ := processSlot_ok computed
-  have currentEq : getCurrentEpoch after = getCurrentEpoch state := by
-    simp only [getCurrentEpoch, frame.slot]
-  have previousEq : getPreviousEpoch after = getPreviousEpoch state := by
-    unfold getPreviousEpoch
-    rw [currentEq]
+  obtain ⟨currentEq, previousEq⟩ := frame.epochs
   intro before current pending member
   have lists : recentPending after before current = recentPending state before current := by
     cases current <;> simp only [recentPending, afterEq]
@@ -273,24 +255,30 @@ theorem PendingVoted.of_processSlot {votes : Set (ValidatorIndex × AttestationD
   rw [frame.currentJustified, frame.previousJustified]
   exact source
 
-/-- Before Altair, one slot keeps the pending attestations and the epochs, or ends an epoch.
-
-Ending it makes the list of the old current epoch that of the previous one, and empties the current.
-
-Justification there makes the old current justified checkpoint the previous one.
-
-Inside an epoch the slot keeps both justified checkpoints. -/
-theorem recentPending_advanceSlot (before : fork < .altair)
+/-- Before Altair, one slot keeps the pending attestations and the epochs, or ends an epoch. -/
+theorem recentPending_advanceSlot
+    -- The fork is before Altair.
+    (before : fork < .altair)
+    -- One slot takes `state` to `after`.
     (computed : advanceSlot config checks state = .ok after) :
+    -- Either the slot ends an epoch, and the old current epoch becomes the previous one.
     (getPreviousEpoch after = getCurrentEpoch state ∧
+        -- If both justified checkpoints are equal early on, the old current one becomes previous.
         (JustifiedEarly state →
           after.previousJustifiedCheckpoint = state.currentJustifiedCheckpoint) ∧
+        -- The list of the old current epoch becomes that of the previous one.
         recentPending after before false = recentPending state before true ∧
+        -- The list of the current epoch is empty.
         recentPending after before true = #[]) ∨
+      -- Or the slot stays inside the epoch, and keeps the current epoch.
       (getCurrentEpoch after = getCurrentEpoch state ∧
+        -- It keeps the previous epoch.
         getPreviousEpoch after = getPreviousEpoch state ∧
+        -- It keeps the current justified checkpoint.
         after.currentJustifiedCheckpoint = state.currentJustifiedCheckpoint ∧
+        -- It keeps the previous justified checkpoint.
         after.previousJustifiedCheckpoint = state.previousJustifiedCheckpoint ∧
+        -- It keeps both lists of pending attestations.
         ∀ current, recentPending after before current = recentPending state before current) := by
   obtain ⟨next, cached, epoched, cachedOk, rfl, split⟩ := advanceSlot_epochs computed
   have cachedFrame := frame_processSlot cachedOk
@@ -343,7 +331,7 @@ theorem PendingVoted.of_advanceSlot {votes : Set (ValidatorIndex × AttestationD
     · simp [emptied] at member
   · rw [lists] at member
     obtain ⟨epoch, slot, source, voted⟩ := holds before current pending member
-    obtain ⟨low, high⟩ := recent_bounds state current
+    obtain ⟨low, high⟩ := recentEpoch_bounds state current
     have kept : CommitteesKept pending.data.target.epoch state after := by
       rw [epoch]
       refine committees ?_ low
@@ -366,27 +354,24 @@ theorem PendingVoted.of_advanceSlots {votes : Set (ValidatorIndex × Attestation
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
     ∀ {count : Nat} {state after : BeaconState preset fork}, JustifiedEarly state →
       PendingVoted votes state → advanceSlots config checks count state = .ok after →
-        PendingVoted votes after
-  | 0, state, after, _, holds, computed => by
-    simp only [advanceSlots, pure, Except.pure, Except.ok.injEq] at computed
-    exact computed ▸ holds
-  | count + 1, state, after, early, holds, computed => by
-    simp only [advanceSlots, bind_ok_iff] at computed
-    obtain ⟨next, nextOk, rest⟩ := computed
-    exact PendingVoted.of_advanceSlots before apart (early.of_advanceSlot nextOk)
-      (holds.of_advanceSlot before apart early nextOk) rest
+        PendingVoted votes after := fun early holds computed =>
+  (invariant_of_advanceSlots (fun s => JustifiedEarly s ∧ PendingVoted votes s)
+    (fun ⟨early, holds⟩ ok =>
+      ⟨early.of_advanceSlot ok, holds.of_advanceSlot before apart early ok⟩)
+    ⟨early, holds⟩ computed).2
 
 /-! ## The attesters that justification counts -/
 
-/-- Before Altair, each attester that justification counts for an epoch cast a vote of the set.
-
-That vote is for the link of that epoch.
-
-The epoch is the current one when asked, and the previous one otherwise. -/
+/-- Before Altair, each attester that justification counts for an epoch cast a vote of the set. -/
 theorem PendingVoted.attester {votes : Set (ValidatorIndex × AttestationData)}
-    (before : fork < .altair) (holds : PendingVoted votes state)
+    -- The fork is before Altair.
+    (before : fork < .altair)
+    -- Each pending attestation of the two epochs of `state` is a vote of the set for its link.
+    (holds : PendingVoted votes state)
     -- The two justified checkpoints must be equal in the first two epochs.
-    (early : JustifiedEarly state) (current : Bool)
+    (early : JustifiedEarly state)
+    -- The epoch is the current one when `current` is true, and the previous one otherwise.
+    (current : Bool)
     {attestations : Array (PendingAttestation preset)}
     -- The attestations are those of the epoch whose target is the first block of the epoch.
     (matching : getMatchingTargetAttestations state before
@@ -394,10 +379,13 @@ theorem PendingVoted.attester {votes : Set (ValidatorIndex × AttestationData)}
     {indices : List ValidatorIndex}
     -- The indices are the unslashed members of their committees whose bit is set.
     (counted : getUnslashedAttestingIndices state attestations = .ok indices)
-    {index : ValidatorIndex} (member : index ∈ indices) :
+    {index : ValidatorIndex}
+    -- The validator index `index` is among those indices.
+    (member : index ∈ indices) :
     -- The attester is active in that epoch.
     index ∈ getActiveValidatorIndices state
         (if current then getCurrentEpoch state else getPreviousEpoch state) ∧
+      -- Some vote data of the attester is for the link of that epoch, and it is in the set.
       ∃ data, LinkVote state current index.toNat (index, data) ∧ (index, data) ∈ votes := by
   -- The attester is a member of the committee of one of the matching attestations.
   simp only [getUnslashedAttestingIndices, bind_ok_iff] at counted

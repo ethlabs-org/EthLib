@@ -2,6 +2,7 @@ module
 
 public import EthLib.Base.Proofs.Json.Text
 public import EthLib.Base.Proofs.Hex
+public import EthLib.Base.Proofs.Models.Rfc8259
 
 /-!
 # Proofs: the escapes and characters of a JSON string
@@ -21,6 +22,8 @@ Given enough fuel, a string reads exactly as what its characters stand for.
 @[expose] public section
 
 namespace EthLib.Base.Json
+
+open EthLib.Base.Models
 
 /-! ## The four digits of an escape
 
@@ -124,7 +127,6 @@ private theorem toNat_ofNat {n : Nat} (h : n < 0xd800 ∨ (0xe000 ≤ n ∧ n < 
   have hvalid : n.isValidChar := by
     simp only [Nat.isValidChar]
     omega
-  have h32 : n < 2 ^ 32 := by omega
   simp [Char.ofNat, hvalid, Char.ofNatAux, Char.toNat]
 
 /-- A value outside the surrogate range is returned as the code point it names.
@@ -136,19 +138,31 @@ theorem unicodeEscape_eq_of_not_surrogate {p q : text.Pos} {n : Nat}
   have hlt := hex4_lt hh
   refine ⟨?_, toNat_ofNat (by omega)⟩
   rcases h with h | h
-  · simp [unicodeEscape, hh, bind, Option.bind, Nat.not_le.mpr h] <;> omega
+  · simp [unicodeEscape, hh, bind, Option.bind, Nat.not_le.mpr h]
+    omega
   · simp [unicodeEscape, hh, bind, Option.bind, Nat.not_lt.mpr h,
-      show ¬ (0xd800 ≤ n ∧ n < 0xdc00) from by omega] <;> omega
+      show ¬ (0xd800 ≤ n ∧ n < 0xdc00) from by omega]
 
-/-- A high surrogate and an escaped low surrogate after it name one code point, RFC 8259 §7.
-
-The returned character has that code point, so the reader substitutes none. -/
+/-- A high surrogate and an escaped low surrogate after it name one code point, RFC 8259 §7. -/
 theorem unicodeEscape_eq_of_pair {p q r t : text.Pos} {hi lo : Nat}
-    (hh : hex4 p = some (hi, q)) (hq : after q = '\\' :: 'u' :: after r)
+    -- Four hex digits at `p` write the number `hi` and end at `q`.
+    (hh : hex4 p = some (hi, q))
+    -- The text at `q` is `\u`, then the text at `r`.
+    (hq : after q = '\\' :: 'u' :: after r)
+    -- Four hex digits at `r` write the number `lo` and end at `t`.
     (hl : hex4 r = some (lo, t))
-    (h1 : 0xd800 ≤ hi) (h2 : hi < 0xdc00) (h3 : 0xdc00 ≤ lo) (h4 : lo < 0xe000) :
+    -- The number `hi` is at least 0xd800.
+    (h1 : 0xd800 ≤ hi)
+    -- The number `hi` is less than 0xdc00, so it is a high surrogate.
+    (h2 : hi < 0xdc00)
+    -- The number `lo` is at least 0xdc00.
+    (h3 : 0xdc00 ≤ lo)
+    -- The number `lo` is less than 0xe000, so it is a low surrogate.
+    (h4 : lo < 0xe000) :
+    -- The escape reads the character of the pair and ends at `t`, after the low half.
     unicodeEscape p
         = some (Char.ofNat (0x10000 + 1024 * (hi - 0xd800) + (lo - 0xdc00)), t) ∧
+      -- The character keeps the code point of the pair, so the conversion does not give U+0000.
       (Char.ofNat (0x10000 + 1024 * (hi - 0xd800) + (lo - 0xdc00))).toNat
         = 0x10000 + 1024 * (hi - 0xd800) + (lo - 0xdc00) := by
   refine ⟨?_, toNat_ofNat (by omega)⟩
@@ -220,65 +234,57 @@ The one exception is a lone surrogate escape, which no case reads.
 Each character of the text is unescaped, or starts one of the escapes of the grammar.
 -/
 
-/-- The escapes of RFC 8259 §7 that are two characters long.
-
-Each pair is the character after the reverse solidus and the character the escape stands for. -/
-def escapePairs : List (Char × Char) :=
-  -- The quotation mark U+0022, the reverse solidus U+005C and the solidus U+002F.
-  --
-  -- The backspace U+0008, the form feed U+000C and the line feed U+000A.
-  --
-  -- The carriage return U+000D and the tab U+0009.
-  [('"', '\x22'), ('\\', '\x5c'), ('/', '\x2f'), ('b', '\x08'), ('f', '\x0c'), ('n', '\x0a'),
-    ('r', '\x0d'), ('t', '\x09')]
-
 /-- Four characters are hex digits, in either letter case, that write a number in base 16. -/
 def HexDigits (a b c d : Char) (n : Nat) : Prop :=
   ∃ va vb vc vd, hexValue? a = some va ∧ hexValue? b = some vb ∧ hexValue? c = some vc ∧
     hexValue? d = some vd ∧ n = 4096 * va.toNat + 256 * vb.toNat + 16 * vc.toNat + vd.toNat
 
-/-- The characters of a string between its quotation marks, and the characters they stand for.
+/-- A character is a hex digit of the reader exactly when it is one of the model. -/
+private theorem hex_iff {c : Char} {n : Nat} :
+    (∃ v : UInt8, hexValue? c = some v ∧ v.toNat = n) ↔ Rfc8259.Hex c n := by
+  have e0 : ('0' : Char).val.toNat = 48 := rfl
+  have e9 : ('9' : Char).val.toNat = 57 := rfl
+  have ea : ('a' : Char).val.toNat = 97 := rfl
+  have ef : ('f' : Char).val.toNat = 102 := rfl
+  have eA : ('A' : Char).val.toNat = 65 := rfl
+  have eF : ('F' : Char).val.toNat = 70 := rfl
+  unfold hexValue? Rfc8259.Hex
+  simp only [Char.le_def, Char.toNat, UInt32.le_iff_toNat_le, e0, e9, ea, ef, eA, eF, true_and]
+  split
+  · simp only [Option.some.injEq, exists_eq_left', Nat.toUInt8_eq, UInt8.toNat_ofNat']
+    omega
+  · split
+    · simp only [Option.some.injEq, exists_eq_left', Nat.toUInt8_eq, UInt8.toNat_ofNat']
+      omega
+    · split
+      · simp only [Option.some.injEq, exists_eq_left', Nat.toUInt8_eq, UInt8.toNat_ofNat']
+        omega
+      · simp only [reduceCtorEq, false_and, exists_false, false_iff]
+        omega
 
-Not in RFC 8259: its grammar admits a lone surrogate escape (§8.2), and no case here takes one. -/
-inductive Unescapes : List Char → List Char → Prop
-  /-- No characters stand for no characters. -/
-  | nil : Unescapes [] []
-  /-- A character from U+0020 that is no quotation mark and no reverse solidus stands for itself.
-
-  That is `unescaped = %x20-21 / %x23-5B / %x5D-10FFFF`. -/
-  | unescaped {c : Char} {cs ds : List Char} (low : 0x20 ≤ c.toNat) (quote : c ≠ '"')
-      (backslash : c ≠ '\\') (rest : Unescapes cs ds) : Unescapes (c :: cs) (c :: ds)
-  /-- A reverse solidus, then a character of the escape table, stand for the one paired with it. -/
-  | short {e d : Char} {cs ds : List Char} (mem : (e, d) ∈ escapePairs)
-      (rest : Unescapes cs ds) : Unescapes ('\\' :: e :: cs) (d :: ds)
-  /-- `\u` and four hex digits stand for the code point they write, outside the surrogates. -/
-  | unicode {a b c d : Char} {n : Nat} {cs ds : List Char} (digits : HexDigits a b c d n)
-      (scalar : n < 0xd800 ∨ 0xe000 ≤ n) (rest : Unescapes cs ds) :
-      Unescapes ('\\' :: 'u' :: a :: b :: c :: d :: cs) (Char.ofNat n :: ds)
-  /-- An escaped high surrogate, then an escaped low surrogate, stand for the code point of both.
-
-  That is the 12-character form of §7 for a character outside the Basic Multilingual Plane. -/
-  | pair {a b c d w x y z : Char} {hi lo : Nat} {cs ds : List Char}
-      (high : HexDigits a b c d hi) (low : HexDigits w x y z lo) (h1 : 0xd800 ≤ hi)
-      (h2 : hi < 0xdc00) (h3 : 0xdc00 ≤ lo) (h4 : lo < 0xe000) (rest : Unescapes cs ds) :
-      Unescapes ('\\' :: 'u' :: a :: b :: c :: d :: '\\' :: 'u' :: w :: x :: y :: z :: cs)
-        (Char.ofNat (0x10000 + 1024 * (hi - 0xd800) + (lo - 0xdc00)) :: ds)
-
-/-- A character needs no escape exactly when it is from U+0020 and no quote or reverse solidus. -/
-private theorem plain_eq_true_iff {c : Char} :
-    plain c = true ↔ 0x20 ≤ c.toNat ∧ c ≠ '"' ∧ c ≠ '\\' := by
-  unfold plain
-  by_cases h1 : c = '"' <;> by_cases h2 : c = '\\' <;> simp [h1, h2]
+/-- Four characters are hex digits of the reader exactly when they are hex digits of the model. -/
+private theorem hexDigits_iff {a b c d : Char} {n : Nat} :
+    HexDigits a b c d n ↔ Rfc8259.Hex4 a b c d n := by
+  constructor
+  · rintro ⟨va, vb, vc, vd, ha, hb, hc, hd, rfl⟩
+    exact ⟨_, _, _, _, hex_iff.mp ⟨va, ha, rfl⟩, hex_iff.mp ⟨vb, hb, rfl⟩,
+      hex_iff.mp ⟨vc, hc, rfl⟩, hex_iff.mp ⟨vd, hd, rfl⟩, rfl⟩
+  · rintro ⟨_, _, _, _, ma, mb, mc, md, rfl⟩
+    obtain ⟨va, ha, rfl⟩ := hex_iff.mpr ma
+    obtain ⟨vb, hb, rfl⟩ := hex_iff.mpr mb
+    obtain ⟨vc, hc, rfl⟩ := hex_iff.mpr mc
+    obtain ⟨vd, hd, rfl⟩ := hex_iff.mpr md
+    exact ⟨va, vb, vc, vd, ha, hb, hc, hd, rfl⟩
 
 /-- A two-character escape is read as the character that the table of the grammar gives. -/
 private theorem shortEscape_eq_some_iff {e d : Char} :
-    shortEscape e = some d ↔ (e, d) ∈ escapePairs := by
-  unfold shortEscape escapePairs
+    shortEscape e = some d ↔ (e, d) ∈ Rfc8259.escapes := by
+  unfold shortEscape Rfc8259.escapes
   split <;> simp_all [eq_comm]
 
 /-- No two-character escape has `u` after the reverse solidus. -/
-private theorem ne_u_of_mem {e d : Char} (mem : (e, d) ∈ escapePairs) : e ≠ 'u' := by
-  simp only [escapePairs, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at mem
+private theorem ne_u_of_mem {e d : Char} (mem : (e, d) ∈ Rfc8259.escapes) : e ≠ 'u' := by
+  simp only [Rfc8259.escapes, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at mem
   rcases mem with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
     ⟨rfl, -⟩ <;> decide
 
@@ -327,16 +333,26 @@ private theorem string_of_plain {fuel : Nat} {p : text.Pos} {acc : String}
 
 /-- At a character that needs an escape, the reader ends the string or reads one escape. -/
 private theorem string_of_not_plain {n : Nat} {p : text.Pos} {acc : String}
-    (hp : p ≠ text.endPos) (hc : plain (p.get hp) = false) :
+    -- The text goes on at `p`.
+    (hp : p ≠ text.endPos)
+    -- The character at `p` is one that a string may not hold as is.
+    (hc : plain (p.get hp) = false) :
+    -- The reader at `p`, with fuel `n + 1`, branches on that character.
     string (n + 1) p acc =
+      -- A quotation mark ends the string: the reader returns what it read and the position after.
       if p.get hp = '"' then some (acc, p.next hp)
+      -- A reverse solidus starts an escape.
       else if p.get hp = '\\' then
+        -- At the end of the text, the escape is cut short and the string is refused.
         if h : p.next hp = text.endPos then none
+        -- A `u` starts a Unicode escape, and the reader goes on after it with fuel `n`.
         else if (p.next hp).get h = 'u' then
           (unicodeEscape ((p.next hp).next h)).bind fun x => string n x.2 (acc.push x.1)
+        -- Any other character must be one of the two-character escapes, and the reader goes on.
         else
           (shortEscape ((p.next hp).get h)).bind fun d =>
             string n ((p.next hp).next h) (acc.push d)
+      -- Any other such character is a control character below `0x20`, and it is refused.
       else none := by
   have pe := plainEnd_of_not_plain hp hc
   have x := (extract_of_after [] (p := p) (q := p) (by simp)).2
@@ -366,13 +382,24 @@ private theorem hex4_of_hexDigits {p : text.Pos} {a b c d : Char} {t : List Char
 
 /-- A Unicode escape that is read is four hex digits outside the surrogates, or a pair. -/
 private theorem unicodeEscape_inv {p r : text.Pos} {ch : Char}
+    -- The escape at `p` reads the character `ch` and ends at `r`.
     (h : unicodeEscape p = some (ch, r)) :
-    (∃ a b c d n, after p = a :: b :: c :: d :: after r ∧ HexDigits a b c d n ∧
+    -- In the first case, the text from `p` to `r` is four characters.
+    (∃ a b c d n, after p = a :: b :: c :: d :: after r ∧
+        -- They are hex digits that write a number `n`.
+        HexDigits a b c d n ∧
+        -- The number is outside the surrogates, and `ch` is its character.
         (n < 0xd800 ∨ 0xe000 ≤ n) ∧ ch = Char.ofNat n) ∨
+      -- In the second case, the text from `p` to `r` is two groups of four, with `\u` between.
       (∃ a b c d w x y z hi lo,
         after p = a :: b :: c :: d :: '\\' :: 'u' :: w :: x :: y :: z :: after r ∧
-        HexDigits a b c d hi ∧ HexDigits w x y z lo ∧ 0xd800 ≤ hi ∧ hi < 0xdc00 ∧
+        -- The groups are hex digits that write the numbers `hi` and `lo`.
+        HexDigits a b c d hi ∧ HexDigits w x y z lo ∧
+        -- The number `hi` is a high surrogate.
+        0xd800 ≤ hi ∧ hi < 0xdc00 ∧
+        -- The number `lo` is a low surrogate.
         0xdc00 ≤ lo ∧ lo < 0xe000 ∧
+        -- The character `ch` has the code point of the pair.
         ch = Char.ofNat (0x10000 + 1024 * (hi - 0xd800) + (lo - 0xdc00))) := by
   cases hh : hex4 p with
   | none => simp [unicodeEscape_eq_none_of_hex4 hh] at h
@@ -415,9 +442,9 @@ private theorem unicodeEscape_inv {p r : text.Pos} {ch : Char}
         exact ⟨a, b, c, d, n, ep, dn, by omega, rfl⟩
 
 /-- A string that is read is the text of characters that stand for what it holds, at any fuel. -/
-theorem exists_unescapes_of_string_eq_some : ∀ (fuel : Nat) {p q : text.Pos} {acc s : String},
+theorem exists_chars_of_string_eq_some : ∀ (fuel : Nat) {p q : text.Pos} {acc s : String},
     string fuel p acc = some (s, q) →
-      ∃ cs ds, after p = cs ++ '"' :: after q ∧ Unescapes cs ds ∧ s = acc ++ String.ofList ds
+      ∃ cs ds, after p = cs ++ '"' :: after q ∧ Rfc8259.Chars cs ds ∧ s = acc ++ String.ofList ds
   | 0, _, _, _, _, h => by simp [string] at h
   | n + 1, p, q, acc, s, h => by
     induction p using WellFounded.induction (String.Pos.wellFounded_gt) generalizing acc with
@@ -442,25 +469,27 @@ theorem exists_unescapes_of_string_eq_some : ∀ (fuel : Nat) {p q : text.Pos} {
           · -- A Unicode escape, of one code unit or of a surrogate pair.
             rename_i hu
             obtain ⟨⟨ch, r⟩, hx, hr⟩ := Option.bind_eq_some_iff.1 h
-            obtain ⟨cs, ds, ea, un, es⟩ := exists_unescapes_of_string_eq_some n hr
+            obtain ⟨cs, ds, ea, un, es⟩ := exists_chars_of_string_eq_some n hr
             rcases unicodeEscape_inv hx with
               ⟨a, b, c, d, m, ep, dn, sc, rfl⟩ |
                 ⟨a, b, c, d, w, x, y, z, hi, lo, ep, dh, dl, h1, h2, h3, h4, hch⟩
             · refine ⟨'\\' :: 'u' :: a :: b :: c :: d :: cs, Char.ofNat m :: ds, ?_,
-                .unicode dn sc un, ?_⟩
+                .unicode (hexDigits_iff.mp dn) sc un, ?_⟩
               · rw [after_eq_get_cons hp, after_eq_get_cons hn, hs, hu, ep, ea]
                 rfl
               · rw [es, ← String.toList_inj]
                 simp
             · refine ⟨'\\' :: 'u' :: a :: b :: c :: d :: '\\' :: 'u' :: w :: x :: y :: z :: cs,
-                ch :: ds, ?_, by rw [hch]; exact .pair dh dl h1 h2 h3 h4 un, ?_⟩
+                ch :: ds, ?_, by
+                  rw [hch]
+                  exact .pair (hexDigits_iff.mp dh) (hexDigits_iff.mp dl) h1 h2 h3 h4 un, ?_⟩
               · rw [after_eq_get_cons hp, after_eq_get_cons hn, hs, hu, ep, ea]
                 rfl
               · rw [es, ← String.toList_inj]
                 simp
           · -- A two-character escape.
             obtain ⟨d, hd, hr⟩ := Option.bind_eq_some_iff.1 h
-            obtain ⟨cs, ds, ea, un, es⟩ := exists_unescapes_of_string_eq_some n hr
+            obtain ⟨cs, ds, ea, un, es⟩ := exists_chars_of_string_eq_some n hr
             refine ⟨'\\' :: (p.next hp).get hn :: cs, d :: ds, ?_,
               .short (shortEscape_eq_some_iff.1 hd) un, ?_⟩
             · rw [after_eq_get_cons hp, after_eq_get_cons hn, hs, ea]
@@ -478,8 +507,12 @@ theorem exists_unescapes_of_string_eq_some : ∀ (fuel : Nat) {p q : text.Pos} {
         · rw [es, ← String.toList_inj]
           simp
 
-/-- Characters that stand for others are read as what they stand for, given more fuel than them. -/
-private theorem string_of_unescapes {cs ds : List Char} (un : Unescapes cs ds) :
+/-- The reader of a string reads characters of the model that a quotation mark ends.
+
+It needs more fuel than those characters.
+
+It appends what they stand for to what it has read, and it stops after the quotation mark. -/
+theorem exists_string_eq_some_of_chars {cs ds : List Char} (un : Rfc8259.Chars cs ds) :
     ∀ {fuel : Nat} {p : text.Pos} {acc : String} {X : List Char}, cs.length < fuel →
       after p = cs ++ '"' :: X →
         ∃ q, after q = X ∧ string fuel p acc = some (acc ++ String.ofList ds, q) := by
@@ -520,7 +553,7 @@ private theorem string_of_unescapes {cs ds : List Char} (un : Unescapes cs ds) :
     obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 1 := ⟨fuel - 1, by simp at hl; omega⟩
     obtain ⟨hp, g, e1⟩ := after_eq_cons (by simpa using h)
     obtain ⟨hn, g2, e2⟩ := after_eq_cons e1
-    obtain ⟨r, hr, hx⟩ := hex4_of_hexDigits e2 digits
+    obtain ⟨r, hr, hx⟩ := hex4_of_hexDigits e2 (hexDigits_iff.mpr digits)
     have hu := (unicodeEscape_eq_of_not_surrogate hx scalar).1
     obtain ⟨q, hq, hs⟩ :=
       ih (fuel := n) (acc := acc.push (Char.ofNat m)) (by simp at hl; omega) hr
@@ -536,10 +569,10 @@ private theorem string_of_unescapes {cs ds : List Char} (un : Unescapes cs ds) :
     obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 1 := ⟨fuel - 1, by simp at hl; omega⟩
     obtain ⟨hp, g, e1⟩ := after_eq_cons (by simpa using h)
     obtain ⟨hn, g2, e2⟩ := after_eq_cons e1
-    obtain ⟨r1, hr1, hx1⟩ := hex4_of_hexDigits e2 high
+    obtain ⟨r1, hr1, hx1⟩ := hex4_of_hexDigits e2 (hexDigits_iff.mpr high)
     obtain ⟨_, -, e3⟩ := after_eq_cons hr1
     obtain ⟨_, -, e4⟩ := after_eq_cons e3
-    obtain ⟨t, ht, hx2⟩ := hex4_of_hexDigits e4 low
+    obtain ⟨t, ht, hx2⟩ := hex4_of_hexDigits e4 (hexDigits_iff.mpr low)
     have hu := (unicodeEscape_eq_of_pair hx1 (by rw [hr1, e4]) hx2 h1 h2 h3 h4).1
     obtain ⟨q, hq, hs⟩ := ih (fuel := n)
       (acc := acc.push (Char.ofNat (0x10000 + 1024 * (hi - 0xd800) + (lo - 0xdc00))))
@@ -554,16 +587,20 @@ private theorem string_of_unescapes {cs ds : List Char} (un : Unescapes cs ds) :
 
 /-- With enough fuel, a string reads exactly as what its characters stand for, RFC 8259 §7. -/
 theorem string_eq_some_iff {fuel : Nat} {p q : text.Pos} {acc s : String}
-    -- More fuel than characters after the position.
-    --
-    -- The characters read are those before the first unescaped quotation mark.
+    -- The fuel is more than the count of characters after the position `p`.
     (hfuel : (after p).length < fuel) :
+    -- The reader at `p` returns `s` and the position `q` exactly when the rest holds.
     string fuel p acc = some (s, q) ↔
-      ∃ cs ds, after p = cs ++ '"' :: after q ∧ Unescapes cs ds ∧ s = acc ++ String.ofList ds := by
-  refine ⟨exists_unescapes_of_string_eq_some fuel, ?_⟩
+      -- The text after `p` is some characters `cs`, a quotation mark, then the text at `q`.
+      ∃ cs ds, after p = cs ++ '"' :: after q ∧
+        -- The characters `cs` stand for `ds` by RFC 8259 §7, so that quotation mark is unescaped.
+        Rfc8259.Chars cs ds ∧
+        -- The result `s` is `acc` followed by the characters `ds`.
+        s = acc ++ String.ofList ds := by
+  refine ⟨exists_chars_of_string_eq_some fuel, ?_⟩
   rintro ⟨cs, ds, h, un, rfl⟩
   -- The characters before the quotation mark are fewer than the characters after the position.
-  obtain ⟨r, hr, hs⟩ := string_of_unescapes un (fuel := fuel) (acc := acc)
+  obtain ⟨r, hr, hs⟩ := exists_string_eq_some_of_chars un (fuel := fuel) (acc := acc)
     (by have := congrArg List.length h; simp at this; omega) h
   rw [hs, eq_of_after_eq hr]
 

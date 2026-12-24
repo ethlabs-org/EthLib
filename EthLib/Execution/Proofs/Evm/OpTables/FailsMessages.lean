@@ -94,13 +94,13 @@ theorem skipCall_fails {before evm : Evm fork Meter} {t gas reservoir : Nat} {e 
   · cases h
 
 /-- The address of a creation fails only with an error that aborts the run. -/
-theorem creationAddress_error {sender : Address} {nonce : Nat} {salt : Option U256}
+theorem CreateScheme.address_error {sender : Address} {nonce : Nat} {scheme : CreateScheme}
     {initCode : ByteArray} {e : EvmError}
-    (h : creationAddress sender nonce salt initCode = .error e) : e.aborts = true := by
-  unfold creationAddress at h
-  split at h
-  · cases h
-  · cases hc : createAddress sender nonce with
+    (h : scheme.address sender nonce initCode = .error e) : e.aborts = true := by
+  cases scheme with
+  | create =>
+    unfold CreateScheme.address at h
+    cases hc : createAddress sender nonce with
     | error e' =>
       rw [hc] at h
       cases h
@@ -108,12 +108,13 @@ theorem creationAddress_error {sender : Address} {nonce : Nat} {salt : Option U2
     | ok a =>
       rw [hc] at h
       cases h
+  | create2 => cases h
 
 /-- The launch of a creation that has taken its words fails by the tables of the creation. -/
 theorem launchCreate_fails {before evm : Evm fork Meter} {value : U256} {initCode : ByteArray}
-    {salt : Option U256} {takes price : Nat} {e : EvmError}
+    {scheme : CreateScheme} {takes price : Nat} {e : EvmError}
     (paid : Moves takes 0 price before evm)
-    (h : launchCreate evm value initCode salt = .error e) : FailsByTables takes 1 before e := by
+    (h : launchCreate evm value initCode scheme = .error e) : FailsByTables takes 1 before e := by
   unfold launchCreate launchCreateUsing at h
   dsimp only at h
   have pre : Moves takes 0 price before
@@ -124,7 +125,7 @@ theorem launchCreate_fails {before evm : Evm fork Meter} {value : U256} {initCod
     · exact skipCall_fails pre.stack h
     · cases h
   rcases Base.bind_eq_error h with h | ⟨address, -, h⟩
-  · exact .of_aborts pre (by omega) (creationAddress_error h)
+  · exact .of_aborts pre (by omega) (CreateScheme.address_error h)
   have c0 := (pre.trans (accessAddress_moves _ address)).trans
     (recordAccountRead_moves _ address)
   exact .of_aborts c0 (by omega) (keepReads_eq_error.mp h).2
@@ -132,9 +133,9 @@ theorem launchCreate_fails {before evm : Evm fork Meter} {value : U256} {initCod
 variable [LawfulGasMeter Meter]
 
 /-- A creation fails by its tables. -/
-theorem createStep_fails {create2 : Bool} {evm : Evm fork Meter} {e : EvmError}
-    (h : createStep create2 evm = .error e) :
-    FailsByTables (if create2 then 4 else 3) 1 evm e := by
+theorem createStep_fails {kind : CreateKind} {evm : Evm fork Meter} {e : EvmError}
+    (h : createStep kind evm = .error e) :
+    FailsByTables (if kind = .create2 then 4 else 3) 1 evm e := by
   unfold createStep createStepUsing at h
   dsimp only at h
   split at h
@@ -142,7 +143,7 @@ theorem createStep_fails {create2 : Bool} {evm : Evm fork Meter} {e : EvmError}
     · cases h
       exact .writeInStaticContext
     · cases h
-  have hv : (if create2 then 4 else 3) = 3 + (if create2 then 1 else 0) := by
+  have hv : (if kind = .create2 then 4 else 3) = 3 + (if kind = .create2 then 1 else 0) := by
     split <;> rfl
   rw [hv]
   rcases Base.bind_eq_error h with h | ⟨⟨value, e1⟩, h1, h⟩
@@ -154,20 +155,20 @@ theorem createStep_fails {create2 : Bool} {evm : Evm fork Meter} {e : EvmError}
   rcases Base.bind_eq_error h with h | ⟨⟨size, e3⟩, h3, h⟩
   · exact .pop m2 h
   have m3 := m2.trans (popWord_moves h3)
-  rcases Base.bind_eq_error h with h | ⟨⟨salt, e4⟩, h4, h⟩
-  · unfold popSalt at h
-    cases create2
+  rcases Base.bind_eq_error h with h | ⟨⟨scheme, e4⟩, h4, h⟩
+  · unfold CreateKind.popScheme at h
+    cases kind
     · cases h
     · show FailsByTables (3 + 1) 1 evm e
       rcases Base.bind_eq_error h with h | ⟨_, -, h⟩
       · exact .pop m3 h
       · cases h
-  have m4 := m3.trans (popSalt_moves h4)
+  have m4 := m3.trans (popScheme_moves h4)
   rcases Base.bind_eq_error h with h | ⟨e5, h5, h⟩
   · rw [chargeGasAndMemory_error h]
     exact .outOfGas
   have m := (m4.trans (chargeGasAndMemory_moves h5)).weaken
-    (t' := 3 + if create2 then 1 else 0) (l' := 0) (p' := 0) (ht := by split <;> omega)
+    (t' := 3 + if kind = .create2 then 1 else 0) (l' := 0) (p' := 0) (ht := by split <;> omega)
   unfold genericCreateUsing at h
   split at h
   · cases h
@@ -189,28 +190,17 @@ theorem messageInstruction_fails {op : Op}
   | some call =>
     simp only [hc, HOrElse.hOrElse, OrElse.orElse, Option.orElse, Option.some.injEq] at hrun
     subst hrun
-    cases op <;> simp only [callInstruction, callInstructionFor,
-      Option.some.injEq, reduceCtorEq] at hc <;>
+    cases op <;> simp only [callInstruction, callInstructionFor, reduceCtorEq] at hc <;>
       simp only [Op.stackWords, Option.some.injEq, Prod.mk.injEq] at hw <;>
       obtain ⟨rfl, rfl⟩ := hw
-    all_goals first
-      | (subst hc; exact callStep_fails h)
-      | (split at hc
-         · simp only [Option.some.injEq] at hc
-           subst hc
-           exact callStep_fails h
-         · cases hc)
+    all_goals (try split at hc) <;> cases hc
+    all_goals exact callStep_fails h
   | none =>
     simp only [hc, HOrElse.hOrElse, OrElse.orElse, Option.orElse] at hrun
-    cases op <;> simp only [createInstruction, Option.some.injEq, reduceCtorEq] at hrun <;>
+    cases op <;> simp only [createInstruction, reduceCtorEq] at hrun <;>
       simp only [Op.stackWords, Option.some.injEq, Prod.mk.injEq] at hw <;>
       obtain ⟨rfl, rfl⟩ := hw
-    all_goals first
-      | (subst hrun; exact createStep_fails h)
-      | (split at hrun
-         · simp only [Option.some.injEq] at hrun
-           subst hrun
-           exact createStep_fails h
-         · cases hrun)
+    all_goals (try split at hrun) <;> cases hrun
+    all_goals exact createStep_fails h
 
 end EthLib.Execution.Evm

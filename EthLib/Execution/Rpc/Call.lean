@@ -12,9 +12,9 @@ The method `eth_call`: a message call on the state after a block.
 
 The call runs the message of its transaction as the state transition runs it, but commits nothing.
 
-Source: [`execute.yaml`][execute], at commit `1ca0818` of execution-apis: the method.
+Source: [`execute.yaml`][execute], at commit `074c220` of execution-apis: the method.
 
-[execute]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/eth/execute.yaml
+[execute]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/execute.yaml
 -/
 
 @[expose] public section
@@ -34,7 +34,7 @@ structure CallEnvironment where
   /-- The fork of the call. -/
   fork : Fork
   /-- The block environment of the call. -/
-  env : BlockEnvironment fork
+  blockEnv : BlockEnvironment fork
 
 /-- At most `n` hashes of ancestors, newest first, from the hash of the newest one.
 
@@ -64,12 +64,20 @@ def ChainView.ancestorWalk (v : ChainView) (older : List Hash32) :
 
 /-- The hashes of the blocks before a block of the view, oldest first.
 
-They are those of the 256 blocks before it, or of all of them when fewer.
+They are those of the `count` blocks before it, by default 256, or of all of them when fewer.
+
+BLOCKHASH reads no further: it gets "one of the 256 most recent complete blocks".
+
+That is the bound `a = 256` of `P(h, n, a)` in Appendix H.2 of the [Yellow Paper][yp].
+
+[yp]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex
 
 They are fewer when the view does not hold a block of that window, other than the oldest one. -/
-def ChainView.ancestorHashes (v : ChainView) (r : BlockRecord) : List Hash32 :=
-  -- BLOCKHASH reads at most 256 ancestors, and block zero has none.
-  let count := min 256 r.block.header.number
+def ChainView.ancestorHashes (v : ChainView) (r : BlockRecord)
+    -- BLOCKHASH reads at most 256 ancestors, and block zero has none.
+    --
+    -- A caller that needs more, such as a call with a lower block number, gives its own count.
+    (count : Nat := min 256 r.block.header.number) : List Hash32 :=
   -- The last block of the history is the parent of the lowest block.
   --
   -- Each header of the history names the block before it.
@@ -112,7 +120,7 @@ The text names no code for its rejections, and the fixtures expect -32000.
 
 That is the code of invalid input in [EIP-1474][eip-1474], which EthLib gives them.
 
-[eip-1474]: https://eips.ethereum.org/EIPS/eip-1474#error-codes -/
+[eip-1474]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-1474.md#error-codes -/
 def callRuleError (reason : String) : RpcError :=
   invalidInput.toRpcError (some s!"transaction: {reason}")
 
@@ -144,9 +152,10 @@ So the kind of a request does not limit its blobs.
 -/
 def GenericTransaction.toTransaction (tx : GenericTransaction) (chainId : UInt64)
     (nonce gas maxFee : Nat) : Except RpcError Transaction := do
-  -- The type of the request, else the kind its fields imply, EthLib's reading; above 4 is invalid.
-  let kind := tx.kind
-  ensure (kind ≤ 4) (callParamError "type: not a transaction type")
+  -- The type of the request, else the kind its fields imply; a byte of no type is invalid.
+  let some kind := tx.kind | throw (callParamError "type: not a transaction type")
+  -- Types 0 and 1 pay a gas price, and types 2, 3 and 4 a fee cap.
+  let priced := kind == .legacy || kind == .accessList
   -- The schema of the request ties none of its fields to its kind.
   --
   -- So the checks of kind are EthLib's.
@@ -154,14 +163,15 @@ def GenericTransaction.toTransaction (tx : GenericTransaction) (chainId : UInt64
   -- Each field that the kind lacks is an invalid parameter.
   --
   -- These fields are a fee, an access list, blob hashes, a blob fee cap and authorizations.
-  ensure (¬(kind ≤ 1 && (tx.maxFeePerGas.isSome || tx.maxPriorityFeePerGas.isSome)))
+  ensure (¬(priced && (tx.maxFeePerGas.isSome || tx.maxPriorityFeePerGas.isSome)))
     (callParamError "a fee cap needs type 2, 3 or 4")
-  ensure (¬(2 ≤ kind && tx.gasPrice.isSome)) (callParamError "a gas price needs type 0 or 1")
-  ensure (¬(kind = 0 && tx.accessList.isSome))
+  ensure (¬(!priced && tx.gasPrice.isSome)) (callParamError "a gas price needs type 0 or 1")
+  ensure (¬(kind == .legacy && tx.accessList.isSome))
     (callParamError "an access list needs type 1 or more")
-  ensure (¬(kind ≠ 3 && (tx.blobVersionedHashes.isSome || tx.maxFeePerBlobGas.isSome)))
+  ensure (¬(kind != .blob && (tx.blobVersionedHashes.isSome || tx.maxFeePerBlobGas.isSome)))
     (callParamError "blobs need type 3")
-  ensure (¬(kind ≠ 4 && tx.authorizationList.isSome)) (callParamError "authorizations need type 4")
+  ensure (¬(kind != .setCode && tx.authorizationList.isSome))
+    (callParamError "authorizations need type 4")
   -- The chain ID passed in is that of the node, and any other chain is an invalid parameter.
   if let some c := tx.chainId then
     ensure (c = chainId.toNat) (callParamError "chainId: not the chain of the node")
@@ -180,17 +190,17 @@ def GenericTransaction.toTransaction (tx : GenericTransaction) (chainId : UInt64
   let maxFeePerGas ← callWord "maxFeePerGas" maxFee
   let gasPrice ← callWord "gasPrice" (tx.gasPrice.getD 0)
   -- The transaction of the kind, with a signature of 0.
-  if kind = 0 then
+  if kind = .legacy then
     return .legacy { nonce, gasPrice, gas, to := tx.to, value, data, v := 0, r := 0, s := 0 }
-  if kind = 1 then
+  if kind = .accessList then
     return .accessList { chainId, nonce, gasPrice, gas, to := tx.to, value, data, accessList,
                          yParity := 0, r := 0, s := 0 }
-  if kind = 2 then
+  if kind = .feeMarket then
     return .feeMarket { chainId, nonce, maxPriorityFeePerGas, maxFeePerGas, gas, to := tx.to,
                         value, data, accessList, yParity := 0, r := 0, s := 0 }
   -- EIP-4844 and EIP-7702: types 3 and 4 have a recipient.
   let some to := tx.to | throw (callParamError "type 3 and type 4 need a recipient")
-  if kind = 3 then
+  if kind = .blob then
     return .blob { chainId, nonce, maxPriorityFeePerGas, maxFeePerGas, gas, to, value, data,
                    accessList, yParity := 0, r := 0, s := 0
                    maxFeePerBlobGas := ← callWord "maxFeePerBlobGas" (tx.maxFeePerBlobGas.getD 0)
@@ -208,7 +218,7 @@ structure CallSetup where
   /-- The fork of the call. -/
   fork : Fork
   /-- The block environment of the call. -/
-  env : BlockEnvironment fork
+  blockEnv : BlockEnvironment fork
   /-- The sender. -/
   sender : Address
   /-- The unsigned transaction of the request. -/
@@ -257,7 +267,7 @@ The error is the one that stops the call before its message.
 
 The call ignores the field `type`, as the [text of the method][rules] requires.
 
-[rules]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/eth/execute.yaml#L11-L24
+[rules]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/execute.yaml#L11-L24
 -/
 def prepareCallIn (tx : GenericTransaction) (ce : CallEnvironment) (state : State.State)
     (choices : CallChoices) (precompiles : Address → Option Address := some) :
@@ -283,7 +293,7 @@ def prepareCallIn (tx : GenericTransaction) (ce : CallEnvironment) (state : Stat
     -- The fixture `call-callenv-options-eip1559.io` names a fee, and expects the header's base fee.
     --
     -- A blob fee cap alone names no fee, so such a request pays neither fee.
-    let env := if tx.namesFee then ce.env else { ce.env with baseFeePerGas := fun _ => 0 }
+    let env := if tx.namesFee then ce.blockEnv else { ce.blockEnv with baseFeePerGas := fun _ => 0 }
     -- A fork that EthLib does not yet specify: EthLib's rejection, code -32603.
     ensure (fork < .hegota) (callInternalError "fork not yet specified")
     -- The text of the method rejects empty blob hashes, or a blob fee cap without them: -32000.
@@ -306,11 +316,9 @@ def prepareCallIn (tx : GenericTransaction) (ce : CallEnvironment) (state : Stat
     -- The unsigned transaction at the sender's nonce, with a fee cap of 0 when no fee is named.
     --
     -- The nonce of the request is not checked, as the source fixes no rule for it.
-    --
-    -- Nor is the nonce of the sender bounded, as EIP-2681 bounds it for a transaction.
-    let t ← tx.toTransaction env.chainId account.nonce gas (if tx.namesFee then maxFee else 0)
-    -- A priority fee above the fee cap: code 804.
-    if 2 ≤ tx.kind && tx.namesFee then
+    let t ← tx.toTransaction env.chainId account.nonce.toNat gas (if tx.namesFee then maxFee else 0)
+    -- A priority fee above the fee cap of types 2, 3 and 4: code 804.
+    if t.type ≠ .legacy && t.type ≠ .accessList && tx.namesFee then
       ensure (priority ≤ maxFee) (priorityFeeAboveCap.toRpcError)
     -- A field whose EIP is not active at the block: code -32000, even when zero or an empty list.
     --
@@ -319,14 +327,20 @@ def prepareCallIn (tx : GenericTransaction) (ce : CallEnvironment) (state : Stat
     -- They also include blob hashes before Cancun, and authorizations before Prague.
     --
     -- The kind has the fork of the latest of these fields, so its fork check covers them.
-    ensure (t.fork ≤ fork) (callRuleError "a field is not active at the fork of the block")
+    ensure (t.type.since ≤ fork) (callRuleError "a field is not active at the fork of the block")
     -- A fee cap or a gas price below the base fee: code 806.
     ensure (¬(tx.namesFee && t.maxFeePerGas < baseFee)) feeCapBelowBaseFee.toRpcError
+    -- The nonce of the sender then grows by one, which would wrap to 0 at `2^64 - 1`.
+    --
+    -- EthLib rejects it: a transaction from this sender fails the nonce bound of EIP-2681.
+    --
+    -- The code -32000 is the generic code of a rejected call.
+    ensure (account.nonce < State.MAX_NONCE) (callRuleError "the nonce of the sender is 2^64 - 1")
     -- The price per gas that the code sees: the effective gas price, or the node's choice.
     let price := if tx.namesFee then effectiveGasPrice baseFee t else choices.gasPrice
     -- The sender holds the value, else code 809.
     ensure (t.value.toNat ≤ account.balance.toNat) insufficientFunds.toRpcError
-    let target ← (messageTarget sender account.nonce t).mapError fun _ =>
+    let target ← (messageTarget sender account.nonce.toNat t).mapError fun _ =>
       callInternalError "no address for the creation"
     -- A request that names a fee buys its gas as a transaction does.
     --
@@ -358,33 +372,31 @@ def prepareCallIn (tx : GenericTransaction) (ce : CallEnvironment) (state : Stat
     let (message, substate) ←
       (transactionStart env sender target price (intrinsicGas fork sender t) t precompiles).mapError
         fun _ => callInternalError "the message of the call"
-    return { fork, env, sender, transaction := t, state, message, substate }
+    return { fork, blockEnv := env, sender, transaction := t, state, message, substate }
 
 /-- The call of a request on the state after a block, ready to run, or the error that stops it.
 
 The block is the one that `p` names, and `choices` are the choices of the node. -/
 def ChainView.prepareCall (v : ChainView) (tx : GenericTransaction) (p : BlockParam)
     (choices : CallChoices) : Except RpcError CallSetup :=
-  v.ofBlock p fun r => prepareCallIn tx (choices.environment v r) r.state choices
+  v.ofBlock p fun r => prepareCallIn tx (choices.environment v r) r.postState choices
 
 /-- Run the message of a call as the state transition runs the message of a transaction.
 
 It runs in the monad `M`, and the observer sees each event of the run of its frames.
 
-`authorized` sees the refund of the authorizations before the first frame runs.
+`onAuthorizationRefund` sees the refund of the authorizations before the first frame runs.
 
 From Glamsterdam, the gas meter also meters state gas. -/
 def CallSetup.runWith {M : Type → Type} [Monad M] [MonadExceptOf EvmError M] (s : CallSetup)
-    (observe : TransactionObserver M s.fork) (authorized : Nat → M Unit := fun _ => pure ()) :
+    (observe : TransactionObserver M s.fork)
+    (onAuthorizationRefund : Nat → M Unit := fun _ => pure ()) :
     M CallOutput :=
   let paid := paidWrites s.sender s.message.currentTarget s.transaction
-  -- From Glamsterdam, the meter of EIP-8037; before, one counter of gas.
-  if s.fork ≥ .glamsterdam then
-    processMessageCallWith (Meter := StateGasMeter) observe s.env.chainId.toNat
-      s.message s.state s.substate s.transaction.authorizations paid authorized
-  else
-    processMessageCallWith (Meter := Nat) observe s.env.chainId.toNat s.message s.state
-      s.substate s.transaction.authorizations paid authorized
+  -- The call runs with the gas meter of its fork.
+  withForkMeter s.fork fun Meter =>
+    processMessageCallWith (Meter := Meter) observe s.blockEnv.chainId.toNat s.message s.state
+      s.substate s.transaction.authorizations paid onAuthorizationRefund
 
 /-- Run the message of a call as the state transition runs the message of a transaction.
 

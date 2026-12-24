@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Base.ChainConfig
+public import EthLib.Base.ChainConfig.Basic
 public import EthLib.Engine.Block
 public import EthLib.Engine.Json
 public import EthLib.Engine.TransitionConfiguration
@@ -11,21 +11,21 @@ public import EthLib.Execution.Blocks.Transition
 
 The checks of `engine_newPayload`, versions 1 to 5, and the status that each payload gets.
 
-Sources, at commit `1ca0818` of execution-apis:
+Sources, at commit `074c220` of execution-apis:
 
 - versions [1][v1], [2][v2], [3][v3], [4][v4] and [5][v5] of the method
 - the updates of earlier versions by [Cancun][cancun], [Prague][prague] and [Osaka][osaka]
 - the update of version 4 by [Amsterdam][amsterdam]
 
-[v1]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/paris.md#engine_newpayloadv1
-[v2]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/shanghai.md#engine_newpayloadv2
-[cancun]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/cancun.md#update-the-methods-of-previous-forks
-[v3]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/cancun.md#engine_newpayloadv3
-[prague]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/prague.md#update-the-methods-of-previous-forks
-[v4]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/prague.md#engine_newpayloadv4
-[osaka]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/osaka.md#prague-api
-[amsterdam]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/amsterdam.md#update-the-methods-of-previous-forks
-[v5]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/amsterdam.md#engine_newpayloadv5
+[v1]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#engine_newpayloadv1
+[v2]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/shanghai.md#engine_newpayloadv2
+[cancun]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#update-the-methods-of-previous-forks
+[v3]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#engine_newpayloadv3
+[prague]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/prague.md#update-the-methods-of-previous-forks
+[v4]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/prague.md#engine_newpayloadv4
+[osaka]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/osaka.md#prague-api
+[amsterdam]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#update-the-methods-of-previous-forks
+[v5]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#engine_newpayloadv5
 -/
 
 @[expose] public section
@@ -42,7 +42,7 @@ open EthLib.Execution.Rpc (withdrawal versionedHash versionedHashJson)
 open EthLib.Cryptography.Kzg (VersionedHash)
 
 /-- Whether a version of the method takes payloads of a fork. -/
-def acceptsFork (version : Nat) (fork : Fork) : Bool :=
+def acceptsNewPayloadFork (version : Nat) (fork : Fork) : Bool :=
   -- A step names the version of the method, as in version 3, step 2.
   --
   -- The Engine API calls the execution side of Glamsterdam by the name Amsterdam.
@@ -71,7 +71,7 @@ def acceptsFork (version : Nat) (fork : Fork) : Bool :=
   | _ => false
 
 /-- The number of parameters of a version of the method. -/
-def paramCount (version : Nat) : Nat :=
+def newPayloadParamCount (version : Nat) : Nat :=
   -- Versions 4 and 5 take four parameters, and version 3 three.
   --
   -- Versions 1 and 2 take one, the payload.
@@ -80,7 +80,7 @@ def paramCount (version : Nat) : Nat :=
 /-- Whether a version of the method takes a version of the payload structure.
 
 Version 5 reads its structure, version 4, with its own decoder. -/
-def acceptsStructure (version layout : Nat) : Bool :=
+def acceptsNewPayloadStructure (version layout : Nat) : Bool :=
   match version with
   -- Version 1 takes `ExecutionPayloadV1`.
   | 1 => layout == 1
@@ -107,7 +107,7 @@ def payloadParam (version : Nat) (j : Json) :
     -- Another structure than the version takes is an invalid parameter, `-32602`.
     --
     -- Version 2 and step 1 of version 3 state that code, and EthLib gives it for version 1 too.
-    unless acceptsStructure version any.version do
+    unless acceptsNewPayloadStructure version any.version do
       invalid s!"payload: version {any.version} of the structure"
     return (any, none)
 
@@ -123,8 +123,8 @@ def newPayloadParams (version : Nat) (params : Json) :
   let params ← match params with
     | .arr items => pure items.toList
     | _ => invalid "params: not an array"
-  unless params.length == paramCount version ∧ params.all (!·.isNull) do
-    invalid s!"params: not {paramCount version} values"
+  unless params.length == newPayloadParamCount version ∧ params.all (!·.isNull) do
+    invalid s!"params: not {newPayloadParamCount version} values"
   let param (i : Nat) : Except EngineError Json :=
     match params[i]? with
     | some j => pure j
@@ -137,7 +137,7 @@ def newPayloadParams (version : Nat) (params : Json) :
     else pure none
   -- Parameter 3, from version 3: `parentBeaconBlockRoot`, 32 bytes of data.
   let beaconRoot ← if version ≥ 3 then
-    some <$> fixed "parentBeaconBlockRoot" 32 (← param 2) else pure none
+    some <$> fixedBytes "parentBeaconBlockRoot" 32 (← param 2) else pure none
   -- Parameter 4, from version 4: `executionRequests`, an array of data.
   let requests ← if version ≥ 4 then
     some <$> array "executionRequests" (bytes "request") (← param 3) else pure none
@@ -183,15 +183,51 @@ structure CheckedBlock (version : Nat) where
   /-- The fork of the payload. -/
   fork : Fork
   /-- The version takes payloads of the fork. -/
-  accepted : acceptsFork version fork = true
+  accepted : acceptsNewPayloadFork version fork = true
   /-- The block of the payload. -/
   block : Block fork Transaction
+
+/-- A payload that the checks before execution reject: its status and the reason. -/
+structure RejectedPayload where
+  /-- The payload status, `INVALID` or `INVALID_BLOCK_HASH`. -/
+  payloadStatus : PayloadStatus
+  /-- Why the payload is invalid. -/
+  reason : PayloadError
+  deriving DecidableEq, Repr
+
+/-- The answer of `engine_newPayload`: the payload status, and why the payload is invalid. -/
+structure NewPayloadAnswer where
+  /-- The payload status. -/
+  payloadStatus : PayloadStatus
+  /-- Why the payload is invalid, when a check gives a reason. -/
+  reason : Option PayloadError
+  deriving DecidableEq, Repr
+
+/-- A valid payload that a chain imports: its block, and the state after it. -/
+structure ImportedPayload where
+  /-- The block of the payload, as the new last recent block of the chain. -/
+  block : RecentBlock
+  /-- The state after the block. -/
+  postState : Execution.State.State
+
+/-- The answer of `engine_newPayload` on a chain, with the payload that it imports. -/
+structure NewPayloadOnChainAnswer where
+  /-- The payload status. -/
+  payloadStatus : PayloadStatus
+  /-- Why the payload is invalid, when a check gives a reason. -/
+  reason : Option PayloadError
+  /-- The payload that the chain imports, when it is valid. -/
+  imported : Option ImportedPayload
+
+/-- The status and the reason of an answer on a chain, without the payload that it imports. -/
+def NewPayloadOnChainAnswer.toAnswer (answer : NewPayloadOnChainAnswer) : NewPayloadAnswer :=
+  { payloadStatus := answer.payloadStatus, reason := answer.reason }
 
 /-- The checks of a version of the method, under a chain configuration, before execution.
 
 The result is a JSON-RPC error, the invalid status with its reason, or the block of the payload. -/
 def checkNewPayload (config : ChainConfig) (version : Nat) (params : Json) :
-    Except EngineError (Except (PayloadStatus × PayloadError) (CheckedBlock version)) := do
+    Except EngineError (Except RejectedPayload (CheckedBlock version)) := do
   -- The parameters of the version, or `-32602`.
   let (any, amsterdam, hashes, beaconRoot, requests) ← newPayloadParams version params
   -- Version 4, step 3: an element out of order, too short or of a repeated type is `-32602`.
@@ -207,7 +243,7 @@ def checkNewPayload (config : ChainConfig) (version : Nat) (params : Json) :
   -- A payload before every fork is an unsupported fork too.
   let some fork := config.activeFork number timestamp | throw (.unsupportedFork none)
   -- The version takes the fork of the payload, or `-38005`.
-  if hAccepted : acceptsFork version fork = true then
+  if hAccepted : acceptsNewPayloadFork version fork = true then
     -- The structure of the fork, or `-32602`.
     --
     -- Version 2: `ExecutionPayloadV1` before Shanghai, and `ExecutionPayloadV2` from it.
@@ -217,21 +253,24 @@ def checkNewPayload (config : ChainConfig) (version : Nat) (params : Json) :
     -- The access list and the slot are given exactly from Glamsterdam.
     --
     -- These hold once the version takes the fork.
-    let beacon ← since (f := .dencun) "parentBeaconBlockRoot" beaconRoot
-    let requests ← since (f := .pectra) "executionRequests" requests
-    let accessList ← since (f := .glamsterdam) "blockAccessList" (amsterdam.map (·.1))
-    let slot ← since (f := .glamsterdam) "slotNumber" (amsterdam.map (·.2))
+    let beacon ← sinceOfOption (f := .dencun) "parentBeaconBlockRoot" beaconRoot
+    let requests ← sinceOfOption (f := .pectra) "executionRequests" requests
+    let accessList ← sinceOfOption (f := .glamsterdam) "blockAccessList" (amsterdam.map (·.1))
+    let slot ← sinceOfOption (f := .glamsterdam) "slotNumber" (amsterdam.map (·.2))
     -- Version 1 defines the statuses.
     --
     -- Version 1, step 6: a failed check of the payload alone is `INVALID`, with a null hash.
-    let invalidStatus (e : PayloadError) : PayloadStatus × PayloadError :=
+    let invalidStatus (e : PayloadError) : RejectedPayload :=
       match e with
       -- A failed block hash is `INVALID_BLOCK_HASH` in version 1.
       --
       -- Version 2, step 2: `INVALID` supplants it.
       | .wrongBlockHash .. =>
-        (⟨if version = 1 then .invalidBlockHash else .invalid, none⟩, e)
-      | _ => (⟨.invalid, none⟩, e)
+        { payloadStatus :=
+            { status := if version = 1 then .invalidBlockHash else .invalid
+              latestValidHash := none }
+          reason := e }
+      | _ => { payloadStatus := { status := .invalid, latestValidHash := none }, reason := e }
     -- Version 1, steps 1 and 2, with the additions of versions 4 and 5: the block of the payload.
     --
     -- The module of the block marks those steps.
@@ -249,19 +288,21 @@ def checkNewPayload (config : ChainConfig) (version : Nat) (params : Json) :
         if block.blobVersionedHashes ≠ hashes then
           let actual := block.blobVersionedHashes
           return .error (invalidStatus (.wrongVersionedHashes hashes actual))
-      return .ok ⟨fork, hAccepted, block⟩
+      return .ok { fork, accepted := hAccepted, block }
   else throw (.unsupportedFork (some fork))
 
 /-- The status of `engine_newPayload` from an execution layer without the parent's state. -/
 def newPayloadWithoutState (config : ChainConfig) (version : Nat) (params : Json) :
-    Except EngineError (PayloadStatus × Option PayloadError) := do
+    Except EngineError NewPayloadAnswer := do
   match ← checkNewPayload config version params with
   -- Version 1, step 6: a payload that fails the checks is `INVALID` or `INVALID_BLOCK_HASH`.
-  | .error (status, reason) => return (status, some reason)
+  | .error rejected =>
+    return { payloadStatus := rejected.payloadStatus, reason := some rejected.reason }
   -- Steps 3 and 6: validation needs the parent's state, which is missing, so `SYNCING`.
   --
   -- EthLib never answers `ACCEPTED` here, which needs the ancestors of the payload.
-  | .ok _ => return (⟨.syncing, none⟩, none)
+  | .ok _ =>
+    return { payloadStatus := { status := .syncing, latestValidHash := none }, reason := none }
 
 /-- Whether the parent of a payload passes the terminal block check, given its total difficulty.
 
@@ -269,7 +310,7 @@ The check is step 2 of the payload validation of Paris.
 
 It follows the [transition block validity][eip3675] of EIP-3675.
 
-[eip3675]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-3675.md#transition-block-validity
+[eip3675]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-3675.md#transition-block-validity
 -/
 def passesTerminalCheck (transition : TransitionConfiguration) (totalDifficulty : Nat)
     (parent : RecentBlock) : Bool :=
@@ -286,28 +327,36 @@ def passesTerminalCheck (transition : TransitionConfiguration) (totalDifficulty 
 
 It runs the [payload validation][validation] of Paris.
 
-[validation]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/paris.md#payload-validation
+[validation]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#payload-validation
 -/
 def newPayloadOnChain (transition : TransitionConfiguration) (totalDifficulty : Nat)
     (chain : BlockChain) (version : Nat) (params : Json) :
-    Except EngineError
-      (PayloadStatus × Option PayloadError × Option (RecentBlock × Execution.State.State)) := do
+    Except EngineError NewPayloadOnChainAnswer := do
+  -- The answer while the payload is syncing: no reason, and no payload to import.
+  let syncing : NewPayloadOnChainAnswer :=
+    { payloadStatus := { status := .syncing, latestValidHash := none }
+      reason := none
+      imported := none }
   match ← checkNewPayload chain.config version params with
   -- Version 1, step 6: a payload that fails the checks is `INVALID` or `INVALID_BLOCK_HASH`.
-  | .error (status, reason) => return (status, some reason, none)
+  | .error rejected =>
+    return { payloadStatus := rejected.payloadStatus
+             reason := some rejected.reason
+             imported := none }
   | .ok checked =>
     let header := checked.block.header
     -- The chain holds the state after its last recent block, whose total difficulty is given.
     --
     -- Steps 3 and 6: without the parent's state, the payload is `SYNCING`.
-    let some parent := chain.recent.getLast? | return (⟨.syncing, none⟩, none, none)
+    let some parent := chain.recent.getLast?
+      | return syncing
     -- The chain holds only the state after its last block, so another parent is `SYNCING` too.
     --
     -- The method holds no invalid block, so a child of an invalid payload is syncing here.
     --
     -- A node that keeps its invalid blocks answers that such a child is invalid.
     unless parent.header.hash.toOption = some header.parentHash do
-      return (⟨.syncing, none⟩, none, none)
+      return syncing
     -- Payload validation, step 2: the most recent PoW ancestor satisfies the terminal conditions.
     --
     -- Else `INVALID`, with the zero hash as the latest valid hash.
@@ -316,7 +365,9 @@ def newPayloadOnChain (transition : TransitionConfiguration) (totalDifficulty : 
     --
     -- Version 2, step 1 lets a node skip the check, and EthLib runs it for every version.
     unless passesTerminalCheck transition totalDifficulty parent do
-      return (⟨.invalid, some 0⟩, some (.invalidTerminalBlock header.parentHash), none)
+      return { payloadStatus := { status := .invalid, latestValidHash := some 0 }
+               reason := some (.invalidTerminalBlock header.parentHash)
+               imported := none }
     -- Version 1, step 4 and payload validation, step 3: the block runs on the parent's state.
     --
     -- No seal check: the block validity of EIP-3675 removes the Ethash checks.
@@ -325,14 +376,19 @@ def newPayloadOnChain (transition : TransitionConfiguration) (totalDifficulty : 
     --
     -- A valid payload also gives its block, as the new last recent block, and the state after it.
     | .ok post =>
-      return (⟨.valid, header.hash.toOption⟩, none, some (⟨checked.fork, header, []⟩, post))
+      return { payloadStatus := { status := .valid, latestValidHash := header.hash.toOption }
+               reason := none
+               imported := some
+                 { block := { fork := checked.fork, header, ommers := [] }, postState := post } }
     -- An execution that aborts, such as on missing code, gives no verdict, so `SYNCING`.
-    | .error (.aborted _) => return (⟨.syncing, none⟩, none, none)
+    | .error (.aborted _) => return syncing
     -- Payload validation, step 3: `INVALID`, with the latest valid ancestor, here the parent.
     --
     -- A parent before Paris is a PoW block, so the hash is zero.
     | .error e =>
       let ancestor : Hash32 := if parent.fork < .paris then 0 else header.parentHash
-      return (⟨.invalid, some ancestor⟩, some (.invalidBlock e), none)
+      return { payloadStatus := { status := .invalid, latestValidHash := some ancestor }
+               reason := some (.invalidBlock e)
+               imported := none }
 
 end EthLib.Engine

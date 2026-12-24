@@ -39,9 +39,12 @@ public import EthLib.Execution.Proofs.Evm.Logic.Region
 public import EthLib.Execution.Proofs.Evm.Logic.Known
 public import EthLib.Execution.Proofs.Evm.Logic.Slots
 public import EthLib.Execution.Proofs.Evm.Logic.Effect
+-- A message to a precompile runs it, and two rules for CALL read what it returns.
+public import EthLib.Execution.Proofs.Evm.Logic.Precompile
 public import EthLib.Execution.Proofs.Evm.Logic.NewAccount
 public import EthLib.Execution.Proofs.Evm.Logic.Branch
 public import EthLib.Execution.Proofs.Evm.Logic.Stack
+public import EthLib.Execution.Proofs.Evm.Logic.StackN
 -- A code can be stored as one number.
 public import EthLib.Execution.Proofs.Evm.Logic.NatCode
 -- A template lemma proves one shape of block at any offset of any code that holds its bytes.
@@ -53,8 +56,12 @@ public import EthLib.Execution.Proofs.Evm.Logic.GasMono
 public import EthLib.Execution.Proofs.Evm.Logic.RunMono
 public import EthLib.Execution.Proofs.Evm.Logic.NoAbort
 public import EthLib.Execution.Proofs.Evm.Logic.Fault
+-- The tables of the opcodes give the halts on a short stack and on a bad immediate byte.
+public import EthLib.Execution.Proofs.Evm.Logic.FaultTables
 -- By steps monotone in gas, a run with less gas follows the run with more gas, or it fails.
 public import EthLib.Execution.Proofs.Evm.Logic.LessGas
+-- On a code of opcodes monotone in gas, a specification over the steps is one over those steps.
+public import EthLib.Execution.Proofs.Evm.Logic.GasMonoCode
 -- Upper bounds on the gas of a run add along code and loops, and take the larger branch.
 public import EthLib.Execution.Proofs.Evm.Logic.Cost
 public import EthLib.Execution.Proofs.Evm.Logic.CostFrames
@@ -67,6 +74,18 @@ public import EthLib.Execution.Proofs.Evm.Logic.MeterRun
 public import EthLib.Execution.Proofs.Evm.Logic.MeterCost
 -- STATICCALL to no code fails closed under that meter.
 public import EthLib.Execution.Proofs.Evm.Logic.CallMeter
+-- A gas-monotone counter specification of a frame carries to any lawful meter.
+public import EthLib.Execution.Proofs.Evm.Logic.MeterFrame
+-- Under any meter, GAS and a call with no value of its own step as their cases say.
+public import EthLib.Execution.Proofs.Evm.Logic.CallStepMeter
+-- Under the state gas meter, a clean run with less gas or reservoir ends beside a richer halt.
+public import EthLib.Execution.Proofs.Evm.Logic.LessStateGas
+-- On opcodes that charge only execution gas, a run under that meter is exact.
+public import EthLib.Execution.Proofs.Evm.Logic.MeterExact
+-- Under that meter, the state gas used less that of the fresh slots is kept by steps and calls.
+--
+-- A static message uses none, so a covered run keeps the ledger of its start.
+public import EthLib.Execution.Proofs.Evm.Logic.StateGasLedger
 
 /-!
 # `EthLib.Execution.Proofs.Evm.Logic`

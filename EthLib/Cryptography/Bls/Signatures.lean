@@ -34,17 +34,23 @@ namespace EthLib.Cryptography.Bls.Signatures
 
 open EthLib.Base EthLib.Cryptography.Bls
 
-/-- The domain separation tag for messages in the proof-of-possession ciphersuite (§4.2.3). -/
+/-- The domain separation tag for messages in the proof-of-possession ciphersuite.
+
+It is the `hash_to_point` tag of the minimal-pubkey-size suite, BLS signature draft §4.2.3. -/
 def DST : ByteArray :=
   String.toUTF8 "BLS_SIG_BLS12381G2_XMD:SHA-256_SSWU_RO_POP_"
 
 /-- The domain separation tag for public keys in the same ciphersuite.
 
+It is the `hash_pubkey_to_point` tag of the same suite, BLS signature draft §4.2.3.
+
 It differs from the message tag, as §3.3.1 requires. -/
 def POP_DST : ByteArray :=
   String.toUTF8 "BLS_POP_BLS12381G2_XMD:SHA-256_SSWU_RO_POP_"
 
-/-- The compressed encoding of the `G2` point at infinity.
+/-- The compressed encoding of the `G2` point at infinity: `0xc0`, then 95 zero bytes.
+
+It is the serialization of Appendix C.1 of the pairing-friendly curves draft at infinity on `E'`.
 
 The beacon chain uses it where a message carries no signature. -/
 def G2_POINT_AT_INFINITY : BLSSignature := G2.infinityBytes
@@ -193,14 +199,14 @@ def sign (sk : SecretKey) (msg : ByteArray) : Except BlsError BLSSignature := co
 
 /-- Verify a signature under the message tag. -/
 def verify (pk : BLSPubkey) (msg : ByteArray) (sig : BLSSignature) : Bool :=
-  coreVerify (packBytes pk.bytes) msg (packBytes sig) DST
+  coreVerify (bytesOfVector pk.bytes) msg (bytesOfVector sig) DST
 
 /-- Verify an aggregate signature on several messages under the message tag.
 
 The scheme does not require the messages to differ. -/
 def aggregateVerify (pks : Array BLSPubkey) (msgs : Array ByteArray) (sig : BLSSignature) :
     Bool :=
-  coreAggregateVerify (pks.map (packBytes ·.bytes)) msgs (packBytes sig) DST
+  coreAggregateVerify (pks.map (bytesOfVector ·.bytes)) msgs (bytesOfVector sig) DST
 
 /-- The proof of possession `SK * H'(PK)`, with `H'` the hash under the public key tag (§3.3.2).
 
@@ -224,7 +230,7 @@ def popVerify (pk : BLSPubkey) (proof : BLSSignature) : Bool :=
   -- Steps 1 to 9 are those of the core verification.
   --
   -- Step 6 hashes under the public key tag.
-  coreVerify (packBytes pk.bytes) (packBytes pk.bytes) (packBytes proof) POP_DST
+  coreVerify (bytesOfVector pk.bytes) (bytesOfVector pk.bytes) (bytesOfVector proof) POP_DST
 
 /-- Add one validated public key to a running point sum.
 

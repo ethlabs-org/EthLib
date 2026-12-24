@@ -47,14 +47,16 @@ theorem ForkIdError.code_injective : Function.Injective ForkIdError.code := by
 /-- One more fork continues the CRC of the hash before it with the 8 bytes of the fork.
 
 So a node updates its hash fork by fork. -/
-theorem Schedule.remainder_checksumInput_append (g : Hash32) (forks : List Activation)
+theorem ForkSchedule.remainder_checksumInput_append (g : Hash32) (forks : List Activation)
     (a : Activation) :
-    Crc.remainder Crc32.generator (Schedule.checksumInput g (forks ++ [a]))
+    Crc.remainder Crc32.generator (ForkSchedule.checksumInput g (forks ++ [a]))
       = ((ByteOrder.toBE 8 (activationValue a)).toList).foldl (Crc.shiftByte Crc32.generator)
-          (Crc.remainder Crc32.generator (Schedule.checksumInput g forks)) := by
-  have : Schedule.checksumInput g (forks ++ [a])
-      = Schedule.checksumInput g forks ++ ⟨(ByteOrder.toBE 8 (activationValue a)).toArray⟩ := by
-    simp [Schedule.checksumInput, ByteArray.ext_iff, ByteArray.data_append] <;> rfl
+          (Crc.remainder Crc32.generator (ForkSchedule.checksumInput g forks)) := by
+  have : ForkSchedule.checksumInput g (forks ++ [a])
+      = ForkSchedule.checksumInput g forks ++
+        ⟨(ByteOrder.toBE 8 (activationValue a)).toArray⟩ := by
+    simp [ForkSchedule.checksumInput, ByteArray.ext_iff, ByteArray.data_append]
+    rfl
   rw [this, Crc.remainder_append]
   rfl
 
@@ -64,26 +66,20 @@ theorem Schedule.remainder_checksumInput_append (g : Hash32) (forks : List Activ
 theorem flatMap_toBE_inj :
     ∀ {l l' : List Nat}, (∀ v ∈ l, v < 2 ^ 64) → (∀ v ∈ l', v < 2 ^ 64) →
       l.flatMap (fun x => (ByteOrder.toBE 8 x).toList)
-        = l'.flatMap (fun x => (ByteOrder.toBE 8 x).toList) → l = l'
-  | [], [], _, _, _ => rfl
-  | [], v :: _, _, _, h => by
-    have := congrArg List.length h
-    simp at this <;> omega
-  | v :: _, [], _, _, h => by
-    have := congrArg List.length h
-    simp at this <;> omega
-  | v :: l, v' :: l', hl, hl', h => by
-    simp only [List.flatMap_cons] at h
-    obtain ⟨hv, hrest⟩ := List.append_inj h (by simp)
-    have h64 : (2 : Nat) ^ 64 = 256 ^ 8 := rfl
-    rw [ByteOrder.toBE_inj (h64 ▸ hl v (by simp)) (h64 ▸ hl' v' (by simp))
-        (Vector.toList_inj.mp hv),
-      flatMap_toBE_inj (fun x hx => hl x (by simp [hx])) (fun x hx => hl' x (by simp [hx]))
-        hrest]
+        = l'.flatMap (fun x => (ByteOrder.toBE 8 x).toList) → l = l' := by
+  intro l l' hl hl' h
+  -- Equal byte lengths give the same number of eight-byte blocks.
+  have hlen := congrArg List.length h
+  simp only [ByteOrder.length_flatMap_toBE] at hlen
+  have hcount : l.length = l'.length := by omega
+  -- The shared bytes, read back block by block, give the first list and also the second.
+  have readBack := ByteOrder.map_range_ofBE_flatMap_toBE (w := 8) hl
+  rw [hcount, h] at readBack
+  exact readBack.symm.trans (ByteOrder.map_range_ofBE_flatMap_toBE (w := 8) hl')
 
-namespace Schedule
+namespace ForkSchedule
 
-variable (s : Schedule) (number timestamp : Nat)
+variable (s : ForkSchedule) (number timestamp : Nat)
 
 /-- A head never passes more forks than the chain has. -/
 theorem length_passed_le : (s.passed number timestamp).length ≤ s.forks.length :=
@@ -127,7 +123,7 @@ theorem not_reached_of_next {a : Activation}
 
 /-- A fork of the chain is a fork block or a fork timestamp. -/
 theorem mem_forks {a : Activation} (h : a ∈ s.forks) :
-    (∃ b ∈ s.blocks, a = .block b) ∨ (∃ t ∈ s.times, a = .time t) := by
+    (∃ b ∈ s.forkBlocks, a = .block b) ∨ (∃ t ∈ s.forkTimes, a = .time t) := by
   simp only [forks, List.mem_append, List.mem_map] at h
   rcases h with ⟨b, hb, rfl⟩ | ⟨t, ht, rfl⟩
   · exact .inl ⟨b, hb, rfl⟩
@@ -194,12 +190,12 @@ theorem passedNext_zero (number timestamp : Nat) : passedNext number timestamp 0
   simp [passedNext]
 
 /-- Rule 1: at one fork, a node refuses a peer exactly when it has passed the peer's next fork. -/
-theorem validate_of_hash_eq {remote : ForkId}
+theorem validatePeerForkId_of_hash_eq {remote : ForkId}
     (h : (s.forkId number timestamp).hash = remote.hash) :
-    s.validate number timestamp remote =
+    s.validatePeerForkId number timestamp remote =
       if passedNext number timestamp remote.next.toNat then .error .localIncompatibleOrStale
       else .ok () := by
-  simp only [validate, h, ↓reduceIte]
+  simp only [validatePeerForkId, h, ↓reduceIte]
   split <;> rfl
 
 /--
@@ -208,15 +204,15 @@ The forks fit rule 1a, which tells a block from a timestamp by its size.
 Each fork block is at most the threshold, and each fork timestamp is above it and below 2^64.
 -/
 def Separated : Prop :=
-  (∀ b ∈ s.blocks, b ≤ TIMESTAMP_THRESHOLD) ∧
-    ∀ t ∈ s.times, TIMESTAMP_THRESHOLD < t ∧ t < 2 ^ 64
+  (∀ b ∈ s.forkBlocks, b ≤ TIMESTAMP_THRESHOLD) ∧
+    ∀ t ∈ s.forkTimes, TIMESTAMP_THRESHOLD < t ∧ t < 2 ^ 64
 
 instance : Decidable s.Separated := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- A node accepts its own identifier, when its forks fit rule 1a and its head is a real block. -/
-theorem validate_forkId_self (hs : s.Separated) (hn : number ≤ TIMESTAMP_THRESHOLD) :
-    s.validate number timestamp (s.forkId number timestamp) = .ok () := by
-  rw [validate_of_hash_eq s number timestamp rfl, forkId_next]
+theorem validatePeerForkId_forkId_self (hs : s.Separated) (hn : number ≤ TIMESTAMP_THRESHOLD) :
+    s.validatePeerForkId number timestamp (s.forkId number timestamp) = .ok () := by
+  rw [validatePeerForkId_of_hash_eq s number timestamp rfl, forkId_next]
   split
   · simp [passedNext]
   · rename_i a ha
@@ -237,10 +233,10 @@ Rule 2: a node accepts a peer of its chain whose head is behind its own.
 
 The hashes of the chain must differ, and the forks must be below 2^64.
 -/
-theorem validate_behind (hnd : s.checksums.Nodup)
+theorem validatePeerForkId_behind (hnd : s.checksums.Nodup)
     (hfit : ∀ a ∈ s.forks, activationValue a < 2 ^ 64) {number' timestamp' : Nat}
     (hlt : (s.passed number' timestamp').length < (s.passed number timestamp).length) :
-    s.validate number timestamp (s.forkId number' timestamp') = .ok () := by
+    s.validatePeerForkId number timestamp (s.forkId number' timestamp') = .ok () := by
   have hi := length_passed_le s number timestamp
   have hlen := length_checksums s
   obtain ⟨hi', hci⟩ := List.getElem?_eq_some_iff.mp (checksums_passed s number timestamp)
@@ -261,16 +257,16 @@ theorem validate_behind (hnd : s.checksums.Nodup)
     List.getElem?_eq_getElem (by omega)
   have hv := hfit _ (List.getElem_mem (l := s.forks) (n := (s.passed number' timestamp').length)
     (by omega))
-  simp only [validate, hne, hfind, forkId_next s number' timestamp', hfj, Option.map_some,
+  simp only [validatePeerForkId, hne, hfind, forkId_next s number' timestamp', hfj, Option.map_some,
     UInt64.toNat_ofNat', Nat.mod_eq_of_lt hv, ↓reduceIte]
   rfl
 
 /-- Rule 3: a node accepts a peer of its chain whose head is ahead of its own.
 
 The hashes of the chain must differ. -/
-theorem validate_ahead (hnd : s.checksums.Nodup) {number' timestamp' : Nat}
+theorem validatePeerForkId_ahead (hnd : s.checksums.Nodup) {number' timestamp' : Nat}
     (hlt : (s.passed number timestamp).length < (s.passed number' timestamp').length) :
-    s.validate number timestamp (s.forkId number' timestamp') = .ok () := by
+    s.validatePeerForkId number timestamp (s.forkId number' timestamp') = .ok () := by
   obtain ⟨hi', hci⟩ := List.getElem?_eq_some_iff.mp (checksums_passed s number timestamp)
   obtain ⟨hj', hcj⟩ := List.getElem?_eq_some_iff.mp (checksums_passed s number' timestamp')
   have hne : (s.forkId number timestamp).hash ≠ (s.forkId number' timestamp').hash := by
@@ -296,12 +292,12 @@ theorem validate_ahead (hnd : s.checksums.Nodup) {number' timestamp' : Nat}
     rw [List.getElem_drop, ← hcj]
     congr 1
     omega
-  simp [validate, hne, hfind, hmem]
+  simp [validatePeerForkId, hne, hfind, hmem]
   rfl
 
 /-- Rule 4: a node refuses a hash that it never had. -/
-theorem validate_unknown {remote : ForkId} (h : remote.hash ∉ s.checksums) :
-    s.validate number timestamp remote = .error .localIncompatibleOrStale := by
+theorem validatePeerForkId_unknown {remote : ForkId} (h : remote.hash ∉ s.checksums) :
+    s.validatePeerForkId number timestamp remote = .error .localIncompatibleOrStale := by
   have hne : (s.forkId number timestamp).hash ≠ remote.hash := by
     intro he
     exact h (he ▸ List.mem_of_getElem? (checksums_passed s number timestamp))
@@ -317,14 +313,14 @@ theorem validate_unknown {remote : ForkId} (h : remote.hash ∉ s.checksums) :
     rw [Bool.eq_false_iff]
     intro hc
     exact h (List.mem_of_mem_drop (List.contains_iff_mem.mp hc))
-  simp only [validate, hne, ↓reduceIte, hfind, hdrop, Bool.false_eq_true]
+  simp only [validatePeerForkId, hne, ↓reduceIte, hfind, hdrop, Bool.false_eq_true]
   rfl
 
 /-- A fork block is a block of the configuration other than Paris, or `FORK_NEXT_VALUE`. -/
-theorem mem_blocks {b : Nat} (h : b ∈ s.blocks) :
+theorem mem_forkBlocks {b : Nat} (h : b ∈ s.forkBlocks) :
     (∃ f, f ≠ .paris ∧ (f, Activation.block b) ∈ s.config.activations) ∨
       s.mergeForkBlock = some b := by
-  simp only [blocks, List.mem_eraseDups, List.mem_mergeSort, List.mem_filter, List.mem_append,
+  simp only [forkBlocks, List.mem_eraseDups, List.mem_mergeSort, List.mem_filter, List.mem_append,
     List.mem_filterMap, Option.mem_toList] at h
   obtain ⟨⟨⟨f, a⟩, ha, he⟩ | hm, -⟩ := h
   · left
@@ -339,9 +335,9 @@ theorem mem_blocks {b : Nat} (h : b ∈ s.blocks) :
   · exact .inr (by simpa [eq_comm] using hm)
 
 /-- A fork timestamp is a timestamp of the configuration after the genesis time. -/
-theorem mem_times {t : Nat} (h : t ∈ s.times) :
+theorem mem_forkTimes {t : Nat} (h : t ∈ s.forkTimes) :
     (∃ f, (f, Activation.time t) ∈ s.config.activations) ∧ s.genesisTime < t := by
-  simp only [times, List.mem_eraseDups, List.mem_mergeSort, List.mem_filter,
+  simp only [forkTimes, List.mem_eraseDups, List.mem_mergeSort, List.mem_filter,
     List.mem_filterMap] at h
   obtain ⟨⟨⟨f, a⟩, ha, he⟩, hg⟩ := h
   cases a with
@@ -352,17 +348,17 @@ theorem mem_times {t : Nat} (h : t ∈ s.times) :
 theorem mainnet_separated : mainnet.Separated := by
   constructor
   · intro b hb
-    rcases mem_blocks mainnet hb with ⟨f, -, hf⟩ | hm
+    rcases mem_forkBlocks mainnet hb with ⟨f, -, hf⟩ | hm
     · simp only [mainnet, ChainConfig.mainnet, List.mem_cons, Prod.mk.injEq,
         reduceCtorEq, Activation.block.injEq, List.not_mem_nil] at hf
       repeat' (first | (obtain ⟨-, rfl⟩ | hf := hf) | (obtain ⟨-, rfl⟩ := hf))
       all_goals simp_all [TIMESTAMP_THRESHOLD]
     · simp [mainnet] at hm
   · intro t ht
-    obtain ⟨⟨f, hf⟩, -⟩ := mem_times mainnet ht
+    obtain ⟨⟨f, hf⟩, -⟩ := mem_forkTimes mainnet ht
     simp only [mainnet, ChainConfig.mainnet, List.mem_cons, Prod.mk.injEq,
       reduceCtorEq, Activation.time.injEq, List.not_mem_nil, and_false, false_or, or_false] at hf
-    rcases hf with ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ <;>
+    rcases hf with ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ <;>
       simp [TIMESTAMP_THRESHOLD]
 
 /-- When its activations and `FORK_NEXT_VALUE` are below 2^64, so are its forks. -/
@@ -371,10 +367,10 @@ theorem bounded_of_activations
     (hmerge : ∀ n, s.mergeForkBlock = some n → n < ACTIVATION_BOUND) : s.Bounded := by
   intro a ha
   rcases mem_forks s ha with ⟨b, hb, rfl⟩ | ⟨t, ht, rfl⟩
-  · rcases mem_blocks s hb with ⟨f, -, hf⟩ | hm
+  · rcases mem_forkBlocks s hb with ⟨f, -, hf⟩ | hm
     · exact hact _ hf
     · exact hmerge b hm
-  · obtain ⟨⟨f, hf⟩, -⟩ := mem_times s ht
+  · obtain ⟨⟨f, hf⟩, -⟩ := mem_forkTimes s ht
     exact hact _ hf
 
 /-- When its forks fit rule 1a, each is below 2^64. -/
@@ -390,7 +386,7 @@ theorem bounded_of_separated (hs : s.Separated) : s.Bounded := by
 theorem mainnet_bounded : mainnet.Bounded :=
   bounded_of_separated mainnet mainnet_separated
 
-end Schedule
+end ForkSchedule
 
 end EthLib.Networking.Devp2p
 

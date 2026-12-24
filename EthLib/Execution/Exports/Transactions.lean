@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Base.Exports.PyValue
+public import EthLib.Base.Json.Document
 public import EthLib.Base.Uint64
 public import EthLib.Execution.Exports.Blocks
 public import EthLib.Execution.Exports.State
@@ -11,6 +12,7 @@ public import EthLib.Execution.Transactions.Inclusion
 public import EthLib.Execution.Transactions.Network
 public import EthLib.Execution.Transactions.Process
 public import EthLib.Execution.Transactions.Settlement
+public import EthLib.Execution.Transactions.SignedData
 public import EthLib.Execution.Transactions.Validity
 
 /-!
@@ -57,7 +59,7 @@ def decodeAt (last : Fork) (fork bytes : ByteArray) : Result (Fork × Transactio
 @[export eth_tx_type]
 def typeExport (fork bytes : ByteArray) : Result UInt64 := do
   -- The type holds up to Glamsterdam, which keeps the transaction forms.
-  return (← decodeAt .glamsterdam fork bytes).2.type.toUInt64
+  return (← decodeAt .glamsterdam fork bytes).2.type.toByte.toUInt64
 
 /-- The 32-byte hash of a transaction. -/
 @[export eth_tx_hash]
@@ -65,6 +67,12 @@ def hashExport (fork bytes : ByteArray) : Result ByteArray := do
   -- The hash holds up to Glamsterdam, which keeps the transaction forms.
   let (_, tx) ← decodeAt .glamsterdam fork bytes
   return ⟨(← toResult none ((transactionHash tx).mapError TransactionError.encoding)).toArray⟩
+
+/-- The 32-byte digest of a personal message, which `eth_sign` signs. -/
+@[export eth_personal_digest]
+def personalDigestExport (message : ByteArray) : ByteArray :=
+  -- The digest is total, so the export has no error path.
+  ⟨(personalDigest message).toArray⟩
 
 /-- The 20-byte address of the sender of a transaction. -/
 @[export eth_tx_recover_sender]
@@ -261,7 +269,7 @@ def stateEntry (state : State.State) (address : Address) (account : State.Accoun
     Except State.StateError StateEntry := do
   -- The state's own read: a code hash other than that of the empty code must have its code.
   let code ← state.getCode account.codeHash
-  return (address, account.nonce, account.balance, code,
+  return (address, account.nonce.toNat, account.balance, code,
     ((state.storage[address]?).getD ∅).toList)
 
 /-- An account of a state as an item, or the error of a missing code. -/
@@ -271,6 +279,12 @@ def stateEntryItem (state : State.State) (address : Address) (account : State.Ac
   -- The list of its address, nonce, balance, code and storage.
   return .list [Codec.toItem address, Codec.toItem nonce, Codec.toItem balance, Codec.toItem code,
     .list (storage.map fun (key, value) => Item.list [Codec.toItem key, Codec.toItem value])]
+
+/-- The hash of the encoding of the logs of a run, which a state test checks. -/
+def logsHashOf (out : TransactionOutput) : Result Hash32 := do
+  let logs ← toResult none ((encode (Codec.toItem out.logs.toList)).mapError
+    fun e => UnreadArgument.mk s!"logs: {rlpMessage e}")
+  return Cryptography.Hash.Keccak.keccak256 logs
 
 /-- What a run leaves, and the accounts of the state after it.
 
@@ -295,12 +309,10 @@ def runOf (args : String × UInt64 × ByteArray × ByteArray × ByteArray) : Res
   let out ← toResult none (processTransaction env block inc tx)
   let post := out.block.applyChanges
   let root ← State.Exports.rootOf post
-  let logs ← toResult none ((encode (Codec.toItem out.logs.toList)).mapError
-    fun e => UnreadArgument.mk s!"logs: {rlpMessage e}")
   -- An account whose code the state after the run lacks fails with the code of its state error.
   let accounts ← toResult none (post.accounts.toList.mapM fun (address, account) =>
     stateEntry post address account)
-  return (root, Cryptography.Hash.Keccak.keccak256 logs, out.gasUsed, out.error.isNone, accounts)
+  return (root, ← logsHashOf out, out.gasUsed, out.error.isNone, accounts)
 
 /-- Run one transaction on a state, in a block with no transaction before.
 
@@ -323,8 +335,27 @@ def runExport (args : PyValue) : Result PyValue :=
 
 /-- A JSON object on one line, with its fields in the order given. -/
 def objectLine (fields : List (String × Lean.Json)) : String :=
-  "{" ++ ",".intercalate (fields.map fun (k, v) => (Lean.Json.str k).compress ++ ":" ++
-    v.compress) ++ "}"
+  -- EIP-3155, Output: clients SHOULD write the fields in its order, but an object sorts its names.
+  --
+  -- So each name and value is written alone, and the members are joined in the order given.
+  "{" ++ ",".intercalate (fields.map fun (k, v) =>
+    Base.Json.toText (.str k) ++ ":" ++ Base.Json.toText v) ++ "}"
+
+/-- Run one transaction on a state with the logger of EIP-3155, first in its block.
+
+It gives the output of the run, the logger and the state root after it. -/
+def traceOn {fork : Fork} (env : Evm.BlockEnvironment fork) (pre : State.State)
+    (tx : Transaction) : Result (TransactionOutput × Rpc.Tracer × Hash32) := do
+  let block : State.BlockState :=
+    { preState := pre, accountWrites := ∅, storageWrites := ∅, codeWrites := ∅
+      storageClears := ∅ }
+  -- A transaction that may not enter the block fails with the code of its inclusion error.
+  let inc ← toResult none
+    (checkInclusion env.chainId env .zero (.ofBlock block) tx)
+  let (out, tracer) ← toResult none (Rpc.traceRun Rpc.eip3155Config env block inc tx)
+  let root ← State.Exports.rootOf out.block.applyChanges
+  let some root := Base.exactBytes? 32 root | rejectArgument none "a state root is not 32 bytes"
+  return (out, tracer, root)
 
 /-- The trace of one transaction in the lines of EIP-3155, run as the run export runs it.
 
@@ -336,12 +367,7 @@ def traceEip3155Of (args : String × UInt64 × ByteArray × ByteArray × ByteArr
   let pre ← toResult none (State.Exports.ofInput state)
   let env ← toResult none ((decode env >>= ofEnvironmentItem fork chainId).mapError
     fun e => UnreadArgument.mk s!"block environment rejected: {rlpMessage e}")
-  let block : State.BlockState := ⟨pre, ∅, ∅, ∅, ∅⟩
-  let inc ← toResult none
-    (checkInclusion chainId env ⟨0, 0, 0⟩ (.ofBlock block) tx)
-  let (out, tracer) ← toResult none (Rpc.traceRun Rpc.eip3155Config env block inc tx)
-  let root ← State.Exports.rootOf out.block.applyChanges
-  let some root := Base.exactBytes? 32 root | rejectArgument none "a state root is not 32 bytes"
+  let (out, tracer, root) ← traceOn env pre tx
   return (Rpc.eip3155Lines fork (.ofRun out tracer) root).map objectLine
 
 /-- The trace of one transaction in the lines of EIP-3155: one per step, then the summary.

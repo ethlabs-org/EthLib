@@ -25,7 +25,7 @@ theorem packBytes_injective {left right : Bytes} (lengths : left.size = right.si
   have indexEq : i / bytesPerChunk * bytesPerChunk + i % bytesPerChunk = i := by simpa [Nat.mul_comm] using Nat.div_add_mod i bytesPerChunk
   -- Every original payload byte lies inside one of the rounded-up packed nodes.
   have inLeft : i / bytesPerChunk < (packBytes left).size := by
-    simp only [packBytes_size, bytesPerChunk] at *
+    simp only [packBytes_size, bytesPerChunk, Nat.ceilDiv] at *
     omega
   have inRight : i / bytesPerChunk < (packBytes right).size := packed ▸ inLeft
   -- Reading a packed byte inside the payload returns the corresponding original byte.
@@ -51,7 +51,7 @@ theorem packBits_injective {left right : Array Bool} {byteCount : Nat}
 theorem packedBits_injective {left right : Array Bool} (lengths : left.size = right.size)
     (packed : packedBits left = packedBits right) : left = right := by
   -- First remove node padding using the known packed-byte count, then unpack the known number of bits.
-  apply packBits_injective lengths (byteCount := (left.size + 7) / 8) (by omega)
+  apply packBits_injective lengths (byteCount := left.size.ceilDiv 8) (by unfold Nat.ceilDiv; omega)
   apply packBytes_injective (by simp [packBits, lengths])
   simpa [packedBits, lengths] using packed
 
@@ -67,14 +67,26 @@ theorem concatParts_injective {left right : List Bytes} {width : Nat}
 
 /-- Fixed-width element streams uniquely determine their same-length value sequences. -/
 theorem serializeEach_concat_injective {shape : Desc} {width : Nat}
+    -- The sequences `left` and `right` and their encoded parts are any.
     {left right : List Value} {leftParts rightParts : List Bytes}
-    (sound : shape.wellFormed = .ok ()) (fixed : shape.fixedSize = some width)
+    -- The element type is well formed.
+    (sound : shape.wellFormed = .ok ())
+    -- The element type has the fixed size `width`.
+    (fixed : shape.fixedSize = some width)
+    -- The two sequences have one length.
     (counts : left.length = right.length)
+    -- The element type admits every value of `left`.
     (leftFits : ∀ value ∈ left, Fits shape value)
+    -- The element type admits every value of `right`.
     (rightFits : ∀ value ∈ right, Fits shape value)
+    -- Each value of `left` encodes on its own, giving `leftParts`.
     (leftWrote : serializeEach shape left = .ok leftParts)
+    -- Each value of `right` encodes on its own, giving `rightParts`.
     (rightWrote : serializeEach shape right = .ok rightParts)
-    (joined : concatParts leftParts = concatParts rightParts) : left = right := by
+    -- The two lists of parts, laid end to end, give one byte string.
+    (joined : concatParts leftParts = concatParts rightParts) :
+    -- The two sequences are equal.
+    left = right := by
   -- Admissibility and the fixed element type give every encoded part the same byte width.
   have leftWidths := serializeEach_widths shape left leftParts width fixed leftWrote
     (fun value member _ wrote => serialize_size_of_wellFormed sound (leftFits value member)
@@ -106,14 +118,26 @@ theorem fold_parts_eq_concat (parts : List Bytes) (front : Bytes) :
 
 /-- Packed fixed-width element streams preserve same-length value sequences. -/
 theorem packElements_injective {shape : Desc} {width : Nat}
+    -- The sequences `left` and `right` and their encoded parts are any.
     {left right : List Value} {leftParts rightParts : List Bytes}
-    (sound : shape.wellFormed = .ok ()) (fixed : shape.fixedSize = some width)
+    -- The element type is well formed.
+    (sound : shape.wellFormed = .ok ())
+    -- The element type has the fixed size `width`.
+    (fixed : shape.fixedSize = some width)
+    -- The two sequences have one length.
     (counts : left.length = right.length)
+    -- The element type admits every value of `left`.
     (leftFits : ∀ value ∈ left, Fits shape value)
+    -- The element type admits every value of `right`.
     (rightFits : ∀ value ∈ right, Fits shape value)
+    -- Each value of `left` encodes on its own, giving `leftParts`.
     (leftWrote : serializeEach shape left = .ok leftParts)
+    -- Each value of `right` encodes on its own, giving `rightParts`.
     (rightWrote : serializeEach shape right = .ok rightParts)
-    (packed : packElements leftParts = packElements rightParts) : left = right := by
+    -- The two lists of parts, concatenated and packed into nodes, give one list of nodes.
+    (packed : packElements leftParts = packElements rightParts) :
+    -- The two sequences are equal.
+    left = right := by
   -- The fixed element width determines each encoded part's size on both sides.
   have leftWidths := serializeEach_widths shape left leftParts width fixed leftWrote
     (fun value member _ wrote => serialize_size_of_wellFormed sound (leftFits value member)

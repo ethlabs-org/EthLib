@@ -66,6 +66,36 @@ private theorem sqrt_exceptional_ok :
     Fp.toModel_mul, Fp.toModel_inverse, Fp.toModel_ofNat]
   decide +kernel
 
+/-- `Z = 11` is not a square in `Fp`, as RFC 9380 §6.6.2 requires.
+
+A root `y` of `Z` would make the root of `-Z` over `y` a root of `-1`.
+
+But `-1` is not a square, since `p ≡ 3 (mod 4)`. -/
+theorem Z_not_isSquare : ¬IsSquare (Z : Fp) := by
+  rintro ⟨y, hy⟩
+  have hZ : toF Z = toF y * toF y := by rw [hy]; exact Fp.toZMod_mul y y
+  have hy0 : toF y ≠ 0 := fun h0 =>
+    (show Z ≠ (0 : Fp) by decide_eq_at_model [Z])
+      (Fp.toZMod_inj.mp (by rw [Fp.toZMod_zero]; exact hZ.trans (by rw [h0, mul_zero])))
+  apply Cryptography.Fp2.zmod_mul_self_ne_neg_one (by decide) (toF sqrtNegZ / toF y)
+  field_simp
+  linear_combination sqrtNegZ_sq - hZ
+
+/-- `g(B' / (Z A'))` is a square in `Fp`, the other side condition of RFC 9380 §6.6.2.
+
+Here `g(x) = x^3 + A' * x + B'` is the right-hand side of `E'`. -/
+theorem isSquare_g_exceptional :
+    IsSquare ((Bprime / (Z * Aprime)) ^ 3 + Aprime * (Bprime / (Z * Aprime)) + Bprime : Fp) := by
+  obtain ⟨c, hc⟩ : ∃ c, Fp.sqrt (g (Bprime * BaseField.inverse (Z * Aprime))) = .ok c := by
+    have hok := sqrt_exceptional_ok
+    cases hs : Fp.sqrt (g (Bprime * BaseField.inverse (Z * Aprime))) with
+    | ok c => exact ⟨c, rfl⟩
+    | error e => rw [hs] at hok; cases hok
+  refine ⟨c, ?_⟩
+  rw [Fp.sqrt_ok hc, g, Fp.baseField_inverse, Fp.inverse_eq_inv,
+    Fp.div_eq_mul_inv']
+  ring
+
 /-- `g(t * x1) = t^3 * g(x1)` when `x1 = (-B' / A') * (1 + 1 / (t^2 + t))`. -/
 private theorem g_mul (t : F) (ht : t * t + t ≠ 0) :
     let x := (-toF Bprime * (toF Aprime)⁻¹) * (1 + (t * t + t)⁻¹)
@@ -261,9 +291,11 @@ private theorem toZMod_evaluate (l : List Fp) (x : Fp) :
 
 -- The kernel multiplies the coefficient lists: about 5 s and 1.5 GB.
 private theorem coefficients_eq :
+    -- The left side is the coefficient list of `(x^3 + A' x + B') * y_num^2 * x_den^3`.
     mul [toF Bprime, toF Aprime, 0, 1]
         (mul (mul (toFs K3) (toFs K3))
           (mul (toFs K2 ++ [1]) (mul (toFs K2 ++ [1]) (toFs K2 ++ [1])))) =
+      -- It equals `x_num^3 * y_den^2 + 4 * x_den^3 * y_den^2`.
       add (mul (mul (toFs K1) (mul (toFs K1) (toFs K1)))
           (mul (toFs K4 ++ [1]) (toFs K4 ++ [1])))
         (mul [4] (mul (mul (toFs K2 ++ [1]) (mul (toFs K2 ++ [1]) (toFs K2 ++ [1])))
@@ -299,8 +331,13 @@ private theorem isogeny_identity (x : F) :
 
 -- Off the poles, the image `(x_num / x_den, y * y_num / y_den)` satisfies `Y^2 = X^3 + 4`.
 private theorem image_equation {x y : F}
+    -- The point `(x, y)` lies on `E' : y^2 = x^3 + A' x + B'`.
     (hc : y * y = x * x * x + toF Aprime * x + toF Bprime)
-    (hxd : eval (toFs K2) x + x ^ 10 ≠ 0) (hyd : eval (toFs K4) x + x ^ 15 ≠ 0) :
+    -- The denominator `x_den` does not vanish at `x`.
+    (hxd : eval (toFs K2) x + x ^ 10 ≠ 0)
+    -- The denominator `y_den` does not vanish at `x`.
+    (hyd : eval (toFs K4) x + x ^ 15 ≠ 0) :
+    -- The square of the image y equals the cube of the image x, plus 4.
     (y * eval (toFs K3) x * (eval (toFs K4) x + x ^ 15)⁻¹) *
         (y * eval (toFs K3) x * (eval (toFs K4) x + x ^ 15)⁻¹) =
       eval (toFs K1) x * (eval (toFs K2) x + x ^ 10)⁻¹ *

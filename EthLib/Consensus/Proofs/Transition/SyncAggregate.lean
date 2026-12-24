@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.Containers.SyncCommittee
 public import EthLib.Consensus.Proofs.Transition.Block
 public import EthLib.Consensus.Transition.SyncAggregate
 
@@ -15,6 +16,8 @@ The step keeps the sizes of the registry and the balances.
 A reward changes only balances, so it keeps the proposer of the slot.
 
 With the proposer read before it, each reward step equals the step that reads it after the reward.
+
+Run again on its result, the step repeats the reward fold of the first run.
 -/
 
 @[expose] public section
@@ -37,6 +40,13 @@ theorem syncAggregateVerify_empty {message : ByteArray} {signature : BLSSignatur
   --
   -- In every other case the configured check decides.
   simp [syncAggregateVerify, rejectsEmpty]
+
+/-- With a key, the check is the configured fast aggregate check. -/
+theorem syncAggregateVerify_of_ne_empty {keys : Array BLSPubkey} (listed : keys ≠ #[])
+    (message : ByteArray) (signature : BLSSignature) :
+    syncAggregateVerify checks keys message signature =
+      checks.fastAggregateVerify keys message signature := by
+  simp [syncAggregateVerify, listed]
 
 /-- The checks of BLS reject an empty key list. -/
 theorem bls_fastAggregateVerify_empty (message : ByteArray) (signature : BLSSignature) :
@@ -75,7 +85,7 @@ structure SyncAggregateRun (config : Config) (checks : SignatureChecks)
   /-- The signing root is computed. -/
   signingRootOk : computeSigningRoot root domain = .ok signingRoot
   /-- The wrapper of the configured check accepts the keys, the signing root and the signature. -/
-  verified : syncAggregateVerify checks pubkeys (packBytes signingRoot)
+  verified : syncAggregateVerify checks pubkeys (bytesOfVector signingRoot)
     aggregate.syncCommitteeSignature = true
   /-- The reward is computed. -/
   rewardOk : syncParticipantReward state = .ok reward
@@ -120,29 +130,29 @@ theorem processSyncAggregate_eq_result {during : .altair ≤ fork ∧ fork < .iz
     run.membersOk, ensure, ↓reduceIte, bind, Except.bind]
   exact run.nextOk
 
-/-- What a successful sync aggregate step checked.
-
-This does not show that the signature is valid, or that each member key decodes. -/
-theorem processSyncAggregate_signed {during : .altair ≤ fork ∧ fork < .izar}
+/-- What a successful sync aggregate step checked. -/
+theorem processSyncAggregate_signed
+    -- The fork is Altair or later.
+    {during : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
+    -- The sync aggregate step succeeds with the state `after`.
     (computed : processSyncAggregate config checks state during aggregate = .ok after) :
+    -- Some key list, domain, block root and signing root satisfy the facts below.
     ∃ pubkeys domain root signingRoot,
-      -- The key list is the stored aggregate key, or that key less the absent keys.
-      --
-      -- Otherwise it is the signing keys.
-      --
-      -- Only the case without the absent keys decodes keys while it computes the list.
+      -- The key list is the aggregate key, that key less the absent keys, or the signing keys.
       syncParticipantPubkeys (state.currentSyncCommittee during).value aggregate.syncCommitteeBits =
+        -- Only the list less the absent keys decodes keys, so a member key need not decode.
         .ok pubkeys ∧
-      -- The computed root is the signing root of the block root at the slot before the state's.
-      --
-      -- Its domain is the sync committee domain at the epoch of that slot.
+      -- The domain is the sync committee domain at the epoch of the slot before the state's.
       getDomain config state DOMAIN_SYNC_COMMITTEE
         (some (computeEpochAtSlot preset (saturatingSub state.slot 1))) = .ok domain ∧
+      -- The block root is the root at the slot before the state's.
       getBlockRootAtSlot state (saturatingSub state.slot 1) = .ok root ∧
+      -- The computed root is the signing root of that block root under the domain.
       computeSigningRoot root domain = .ok signingRoot ∧
       -- The wrapper of the configured check accepted the computed key list and that root.
-      syncAggregateVerify checks pubkeys (packBytes signingRoot)
+      syncAggregateVerify checks pubkeys (bytesOfVector signingRoot)
+        -- The checks are a parameter, so the signature need not be valid.
         aggregate.syncCommitteeSignature = true := by
   obtain ⟨run, -⟩ := processSyncAggregate_ok computed
   exact ⟨run.pubkeys, run.domain, run.root, run.signingRoot, run.pubkeysOk, run.domainOk,
@@ -303,5 +313,227 @@ theorem processSyncAggregate_eq {during : .altair ≤ fork ∧ fork < .izar}
     rw [SignedSyncRewardRun.result, increaseBalance_frame step.paidOk,
       increaseBalance_frame step.raisedOk]
     exact ⟨_, rfl⟩
+
+/-- When at most half of a nonempty committee signs, the check reads the keys of the signers.
+
+They are the keys of the members whose bit is set, in committee order. -/
+theorem syncParticipantPubkeys_eq_of_le_half [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
+    {committee : SyncCommittee preset}
+    {bits : Serialization.Ssz.Bitvector preset.SYNC_COMMITTEE_SIZE.toNat} {keys : Array BLSPubkey}
+    (computed : syncParticipantPubkeys committee bits = .ok keys)
+    (half : bits.bits.toArray.countP id ≤ preset.SYNC_COMMITTEE_SIZE.toNat / 2) :
+    keys = committee.participantKeys bits := by
+  have size := NeZero.ne preset.SYNC_COMMITTEE_SIZE.toNat
+  -- Neither the case where all sign nor the case where more than half sign applies.
+  have notAll : bits.bits.toArray.countP id ≠ preset.SYNC_COMMITTEE_SIZE.toNat := by omega
+  have notMore : ¬preset.SYNC_COMMITTEE_SIZE.toNat / 2 < bits.bits.toArray.countP id := by omega
+  unfold syncParticipantPubkeys at computed
+  simp only [notAll, notMore, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at computed
+  exact computed.symm
+
+/-- When at most half of a nonempty committee signs, the check reads only keys of members. -/
+theorem syncParticipantPubkeys_mem_of_le_half [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
+    {committee : SyncCommittee preset}
+    {bits : Serialization.Ssz.Bitvector preset.SYNC_COMMITTEE_SIZE.toNat} {keys : Array BLSPubkey}
+    (computed : syncParticipantPubkeys committee bits = .ok keys)
+    (half : bits.bits.toArray.countP id ≤ preset.SYNC_COMMITTEE_SIZE.toNat / 2)
+    {key : BLSPubkey} (member : key ∈ keys) : key ∈ committee.pubkeys.toList := by
+  rw [syncParticipantPubkeys_eq_of_le_half computed half] at member
+  exact SyncCommittee.mem_pubkeys_of_mem_participantKeys member
+
+/-- A sync check that reads no key has no signer: no bit of the committee is set. -/
+theorem SyncCommittee.participantKeys_eq_empty_of_syncParticipantPubkeys
+    {committee : SyncCommittee preset}
+    {bits : Serialization.Ssz.Bitvector preset.SYNC_COMMITTEE_SIZE.toNat}
+    (computed : syncParticipantPubkeys committee bits = .ok #[]) :
+    committee.participantKeys bits = #[] := by
+  unfold syncParticipantPubkeys at computed
+  dsimp only at computed
+  -- The first two cases read one key, and the third reads the keys of the signers.
+  split at computed
+  · simp [pure, Except.pure] at computed
+  · split at computed
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+      obtain ⟨_, _, _, _, _, _, one⟩ := computed
+      simp at one
+    · simpa [pure, Except.pure] using computed
+
+/-! ## The step run again on its result -/
+
+/-- The members of a run, each paired with its bit, are not empty.
+
+The reward divides by the committee size, so that size is not zero.
+
+The list has one entry per seat. -/
+theorem SyncAggregateRun.members_ne_nil {altair : .altair ≤ fork}
+    {aggregate : SyncAggregate preset}
+    (run : SyncAggregateRun config checks state altair aggregate) :
+    (run.members.zip aggregate.syncCommitteeBits.bits.toArray).toList ≠ [] := by
+  -- The last division of the reward is by the committee size, which is therefore not zero.
+  have nonzero : preset.SYNC_COMMITTEE_SIZE ≠ 0 := by
+    intro zero
+    have computed := run.rewardOk
+    simp only [syncParticipantReward, bind_ok_iff, liftAccessor_ok, liftArith,
+      mapError_ok_iff] at computed
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, divided⟩ := computed
+    simp [divChecked, zero] at divided
+  -- The members and the bits each have one entry per seat of the committee.
+  have members : run.members.size = preset.SYNC_COMMITTEE_SIZE.toNat := by
+    simpa using (array_mapM_ok run.membersOk).1
+  have positive : 0 < preset.SYNC_COMMITTEE_SIZE.toNat :=
+    Nat.pos_of_ne_zero fun zero => nonzero (UInt64.toNat_inj.mp zero)
+  intro empty
+  have sizes := congrArg List.length empty
+  simp [members] at sizes
+  omega
+
+/-- Run again on the result of a run, the step is the reward fold of that run, from that result.
+
+The fold keeps the reward, the share, the members and the proposer of the first run. -/
+theorem processSyncAggregate_replay {altair : .altair ≤ fork}
+    {aggregate : SyncAggregate preset}
+    (run : SyncAggregateRun config checks state altair aggregate) :
+    processSyncAggregate config checks run.result altair aggregate =
+      (run.members.zip aggregate.syncCommitteeBits.bits.toArray).foldlM
+        (applySyncReward run.reward run.proposerReward (getBeaconProposerIndex state))
+        run.result := by
+  obtain ⟨balances, written⟩ := processSyncAggregate_eq (processSyncAggregate_eq_result run)
+  -- Every value that the step reads before the fold ignores the balances.
+  have keys : validatorIndexOfPubkey {state with balances} = validatorIndexOfPubkey state :=
+    funext fun _ => rfl
+  have domain : ∀ d e, getDomain config {state with balances} d e =
+      getDomain config state d e := fun _ _ => rfl
+  have root : ∀ slot, getBlockRootAtSlot {state with balances} slot =
+      getBlockRootAtSlot state slot := fun _ => rfl
+  have reward : syncParticipantReward {state with balances} = syncParticipantReward state := rfl
+  have proposer : getBeaconProposerIndex {state with balances} =
+      getBeaconProposerIndex state := rfl
+  rw [written]
+  unfold processSyncAggregate
+  simp only [domain, root, reward, proposer, keys, run.pubkeysOk,
+    liftAccessor_ok.mpr run.domainOk, liftAccessor_ok.mpr run.rootOk,
+    liftSsz_ok.mpr run.signingRootOk, run.verified, run.rewardOk, run.proposerRewardOk,
+    run.membersOk, ensure, ↓reduceIte, bind, Except.bind]
+
+/-- Looking up a key that a validator of the registry holds does not fail for an unknown member. -/
+private theorem validatorIndexOfPubkey_ne_unknown {key other : BLSPubkey}
+    (held : ∃ validator ∈ state.validators.data, validator.pubkey = key) :
+    validatorIndexOfPubkey state key ≠ .error (.unknownSyncCommitteeMember other) := by
+  obtain ⟨validator, listed, rfl⟩ := held
+  have located : (state.validators.data.findIdx? (·.pubkey == validator.pubkey)).isSome := by
+    rw [Array.findIdx?_isSome, Array.any_eq_true']
+    exact ⟨validator, listed, by simp⟩
+  obtain ⟨_, located⟩ := Option.isSome_iff_exists.mp located
+  unfold validatorIndexOfPubkey
+  rw [located]
+  intro failed
+  obtain ⟨_, _, wrong⟩ := mapError_eq_error failed
+  cases wrong
+
+/-- A lifted accessor error is never an unknown sync committee member error. -/
+private theorem liftAccessor_ne_unknown {α : Type} {result : Except AccessorError α}
+    {error : TransitionError} (failed : liftAccessor result = .error error)
+    (key : BLSPubkey) : error ≠ .unknownSyncCommitteeMember key := by
+  obtain ⟨_, _, rfl⟩ := mapError_eq_error failed
+  exact nofun
+
+/-- The sync participant reward fails only with an accessor error. -/
+private theorem syncParticipantReward_ne_unknown {error : TransitionError}
+    (failed : syncParticipantReward state = .error error) (key : BLSPubkey) :
+    error ≠ .unknownSyncCommitteeMember key := by
+  unfold syncParticipantReward at failed
+  rcases bind_eq_error failed with total | ⟨_, -, failed⟩
+  · exact liftAccessor_ne_unknown total key
+  rcases bind_eq_error failed with perIncrement | ⟨_, -, failed⟩
+  · exact liftAccessor_ne_unknown perIncrement key
+  · exact liftAccessor_ne_unknown failed key
+
+/-- One member reward step fails only with an accessor error. -/
+private theorem applySyncReward_ne_unknown {reward proposerReward : Gwei}
+    {proposer : Except AccessorError ValidatorIndex} {member : ValidatorIndex × Bool}
+    {error : TransitionError}
+    (failed : applySyncReward reward proposerReward proposer state member = .error error)
+    (key : BLSPubkey) : error ≠ .unknownSyncCommitteeMember key := by
+  unfold applySyncReward at failed
+  split at failed
+  · rcases bind_eq_error failed with raised | ⟨_, -, failed⟩
+    · exact liftAccessor_ne_unknown raised key
+    rcases bind_eq_error failed with read | ⟨_, -, failed⟩
+    · exact liftAccessor_ne_unknown read key
+    · exact liftAccessor_ne_unknown failed key
+  · exact liftAccessor_ne_unknown failed key
+
+/-- Selecting participant keys fails only with an invalid key error. -/
+private theorem syncParticipantPubkeys_ne_unknown {committee : SyncCommittee preset}
+    {bits : Serialization.Ssz.Bitvector preset.SYNC_COMMITTEE_SIZE.toNat}
+    {error : TransitionError}
+    (failed : syncParticipantPubkeys committee bits = .error error) (key : BLSPubkey) :
+    error ≠ .unknownSyncCommitteeMember key := by
+  unfold syncParticipantPubkeys at failed
+  dsimp only at failed
+  split at failed
+  · cases failed
+  split at failed
+  · rcases bind_eq_error failed with absent | ⟨_, -, failed⟩
+    · obtain ⟨cause, -, rfl⟩ := mapError_eq_error absent
+      cases cause <;> first
+        | (intro same; cases same)
+        | (rename_i position; cases position <;> (intro same; cases same))
+    rcases bind_eq_error failed with total | ⟨_, -, failed⟩
+    · obtain ⟨_, _, rfl⟩ := mapError_eq_error total
+      exact nofun
+    rcases bind_eq_error failed with point | ⟨_, -, failed⟩
+    · obtain ⟨_, _, rfl⟩ := mapError_eq_error point
+      exact nofun
+    · cases failed
+  · cases failed
+
+/-- On a state whose registry holds every current committee key, the step finds every member.
+
+No other part of the sync aggregate step returns the unknown member error. -/
+theorem processSyncAggregate_ne_unknownSyncCommitteeMember {altair : .altair ≤ fork}
+    {aggregate : SyncAggregate preset}
+    -- A validator of the registry holds every key of the current sync committee.
+    (held : ∀ key ∈ (state.currentSyncCommittee altair).value.pubkeys.toList,
+      ∃ validator ∈ state.validators.data, validator.pubkey = key)
+    {error : TransitionError}
+    -- The sync aggregate step fails with `error`.
+    (failed : processSyncAggregate config checks state altair aggregate = .error error)
+    (key : BLSPubkey) :
+    -- The failure is not an unknown sync committee member.
+    error ≠ .unknownSyncCommitteeMember key := by
+  unfold processSyncAggregate at failed
+  dsimp only at failed
+  rcases bind_eq_error failed with pubkeys | ⟨_, -, failed⟩
+  · exact syncParticipantPubkeys_ne_unknown pubkeys key
+  rcases bind_eq_error failed with domain | ⟨_, -, failed⟩
+  · exact liftAccessor_ne_unknown domain key
+  rcases bind_eq_error failed with root | ⟨_, -, failed⟩
+  · exact liftAccessor_ne_unknown root key
+  rcases bind_eq_error failed with signing | ⟨_, -, failed⟩
+  · obtain ⟨_, _, rfl⟩ := mapError_eq_error signing
+    exact nofun
+  rcases bind_eq_error failed with check | ⟨_, -, failed⟩
+  · rw [(ensure_eq_error_iff.mp check).2]
+    exact nofun
+  rcases bind_eq_error failed with reward | ⟨_, -, failed⟩
+  · exact syncParticipantReward_ne_unknown reward key
+  rcases bind_eq_error failed with share | ⟨_, -, failed⟩
+  · exact liftAccessor_ne_unknown share key
+  rcases bind_eq_error failed with lookup | ⟨_, -, failed⟩
+  · -- The lookup fails on a key of the current committee, which a validator of the registry holds.
+    have onList : (state.currentSyncCommittee altair).value.pubkeys.toArray.toList.mapM
+        (validatorIndexOfPubkey state) = .error error := by
+      rw [← Array.toList_mapM, lookup]
+      rfl
+    obtain ⟨member, listed, bad⟩ := exists_mem_of_mapM_error onList
+    intro same
+    subst same
+    exact validatorIndexOfPubkey_ne_unknown (held member (by simpa using listed)) bad
+  · -- Each reward step updates balances through accessors only.
+    rw [← Array.foldlM_toList] at failed
+    exact foldlM_error_of_step (fun _ => True)
+      (fun cause => cause ≠ .unknownSyncCommitteeMember key) (fun _ _ _ _ _ => trivial)
+      (fun _ _ _ _ step => applySyncReward_ne_unknown step key) trivial failed
 
 end EthLib.Consensus

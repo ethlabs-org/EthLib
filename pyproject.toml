@@ -13,10 +13,14 @@ requires-python = ">=3.10"
 authors = [{ name = "ethereum" }]
 urls = { homepage = "https://github.com/ethereum/ethlib" }
 
+[project.scripts]
+ethlib-statetest = "ethlib.execution.tools.statetest:main"
+ethlib-t8n = "ethlib.execution.tools.t8n:main"
+
 [project.optional-dependencies]
 test = [
   "pytest==9.2.0",
-  "pytest-xdist==3.8.0",
+  "pytest-xdist==3.9.0",
   "ruamel.yaml==0.19.1",
   "py_ecc==8.0.0",
   # The suites read TOML, and tomllib is in the standard library from Python 3.11.
@@ -27,8 +31,8 @@ test = [
 [dependency-groups]
 lint = [
   "codespell==2.4.3",
-  "ruff==0.17.6",
-  "ty==0.0.113",
+  "ruff==0.17.8",
+  "ty==1.5.0",
 ]
 
 [tool.uv]
@@ -63,7 +67,7 @@ markers = [
 [tool.ruff]
 line-length = 100
 # The modules of these directories are first-party, as for the type checker.
-src = ["bindings/python", "bindings/python/tests", "scripts"]
+src = ["bindings/python", "bindings/python/tests", "scripts", "site"]
 # The scripts run on Python 3.12. The package supports Python 3.10, and the test of each wheel
 # runs the suites, the vector check and the archive fetcher on the Python of the wheel.
 target-version = "py312"
@@ -108,6 +112,7 @@ known-third-party = ["ssz"]
 # so a suite reaches it by a relative import.
 "bindings/python/tests/**" = ["D", "TID252"]
 "scripts/test_*.py" = ["D"]
+"site/test_*.py" = ["D"]
 # The regressions of the Lake pipeline are tests too; their name keeps them out of unit discovery.
 "scripts/build_pipeline_regressions.py" = ["D"]
 "tests/**" = ["D"]
@@ -121,8 +126,9 @@ ignore-words-list = "bu,caf,datas,ommit,reencode,ser,statu"
 
 [tool.ty.environment]
 python-version = "3.12"
-# The package, and the directories whose modules the suites and the scripts import by bare name.
-root = ["bindings/python", "bindings/python/tests", "scripts", "tests/cryptography"]
+# The package, and the directories whose modules the suites, the scripts and the site import by
+# bare name.
+root = ["bindings/python", "bindings/python/tests", "scripts", "site", "tests/cryptography"]
 
 [tool.ty.src]
 # The SSZ limit and proof generators import ssz-specs as `ssz`, which resolves here to the tests.

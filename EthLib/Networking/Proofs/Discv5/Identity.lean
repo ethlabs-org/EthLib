@@ -33,8 +33,8 @@ theorem distance_comm (a b : NodeId) : distance a b = distance b a :=
 
 /-- Two IDs of 32 bytes with one big-endian value are equal. -/
 theorem eq_of_ofBE_eq {a b : NodeId}
-    (h : Base.ByteOrder.ofBE a.toList = Base.ByteOrder.ofBE b.toList) : a = b := by
-  rw [← Base.ByteOrder.toBE_ofBE a, ← Base.ByteOrder.toBE_ofBE b, h]
+    (h : Base.ByteOrder.ofBE a.toList = Base.ByteOrder.ofBE b.toList) : a = b :=
+  Base.ByteOrder.ofBE_toList_injective h
 
 /-- The distance is 0 exactly between equal IDs. -/
 theorem distance_eq_zero_iff {a b : NodeId} : distance a b = 0 ↔ a = b := by
@@ -52,9 +52,8 @@ theorem distance_eq_zero_iff {a b : NodeId} : distance a b = 0 ↔ a = b := by
 
 /-- The distance is below 2^256. -/
 theorem distance_lt (a b : NodeId) : distance a b < 2 ^ 256 := by
-  have ha := Base.ByteOrder.ofBE_lt a.toList
-  have hb := Base.ByteOrder.ofBE_lt b.toList
-  simp only [Vector.length_toList] at ha hb
+  have ha := Base.ByteOrder.ofBE_toList_lt a
+  have hb := Base.ByteOrder.ofBE_toList_lt b
   exact Nat.xor_lt_two_pow (by simpa [Nat.pow_mul] using ha) (by simpa [Nat.pow_mul] using hb)
 
 /-- The logarithmic distance is symmetric. -/
@@ -110,7 +109,7 @@ theorem idVerify_idSign {sk : Fn} {challengeData ephemeralPubkey signature : Byt
     simp only [bind, Except.bind, pure, Except.pure, Except.ok.injEq] at h
     subst h
     have hv := Ecdsa.verify_sign_rfc6979 hs
-    simp only [idVerify, Cryptography.Ecdsa.read?_packBytes,
+    simp only [idVerify, Cryptography.Ecdsa.read?_bytesOfVector,
       Cryptography.Ecdsa.toNats_toBytes]
     rw [Nat.mod_eq_of_lt (Nat.lt_trans r.isLt (by decide)),
       Nat.mod_eq_of_lt (Nat.lt_trans s.isLt (by decide))]

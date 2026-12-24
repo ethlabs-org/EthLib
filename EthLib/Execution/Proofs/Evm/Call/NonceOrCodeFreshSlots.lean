@@ -10,7 +10,7 @@ The slots counted here are the fresh slots of the accounts with a nonce or code.
 
 Source: [EIP-8037][eip8037], the state gas of a new slot and its refill.
 
-[eip8037]: https://eips.ethereum.org/EIPS/eip-8037#specification
+[eip8037]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8037.md#specification
 -/
 
 @[expose] public section
@@ -18,7 +18,7 @@ Source: [EIP-8037][eip8037], the state gas of a new slot and its refill.
 namespace EthLib.Execution.Evm
 
 open EthLib.Base (Address Bytes32 Fork U256)
-open EthLib.Execution.State (Account BlockState EMPTY_ACCOUNT StateError TransactionState)
+open EthLib.Execution.State (Account BlockState EMPTY_ACCOUNT MAX_NONCE StateError TransactionState)
 open GasCosts
 
 variable {fork : Fork}
@@ -99,12 +99,7 @@ theorem nonceOrCodeSlots_ofBlock (hs : SlotsOf slots P) (hP : ∀ word, ¬P word
     (block : BlockState) : nonceOrCodeSlots slots (.ofBlock block) = ∅ := by
   ext ⟨address, key⟩
   simp only [mem_nonceOrCodeSlots hs, Finset.notMem_empty, iff_false, not_and]
-  -- With no write, no wipe and no creation, every word is the word before the transaction.
-  have h : (TransactionState.ofBlock block).getStorage address key =
-      (TransactionState.ofBlock block).getStorageOriginal address key := by
-    simp [TransactionState.getStorage, TransactionState.getStorageOriginal,
-      TransactionState.ofBlock, State.StorageMap.slot]
-  rw [h]
+  rw [TransactionState.getStorageOriginal_ofBlock]
   exact fun _ => hP _
 
 /-- A state with more reads counts the same slots. -/
@@ -194,31 +189,21 @@ theorem nonceOrCodeSlots_selfdestructTransfer (hs : SlotsOf slots P) {tx tx' : T
     fun _ _ _ _ hb => nonceOrCodeSlots_modifyState hs hb fun _ hf => by
       cases hf
       exact ⟨rfl, rfl⟩
-  unfold selfdestructTransfer at h
-  split at h
-  · -- From Cancun, the balance moves, and may then be set to zero.
-    cases h1 : tx.moveEther fork originator beneficiary (tx.getAccount originator).balance with
-    | error e => simp [h1, bind, Except.bind] at h
-    | ok mid =>
-      simp only [h1, bind, Except.bind] at h
-      rw [← nonceOrCodeSlots_moveEther hs h1]
-      split at h
-      · exact hbal _ _ _ _ h
-      · cases h
-        rfl
-  · -- Before Cancun, the beneficiary gets the balance, and the account then has none.
-    cases h1 : tx.createEther fork beneficiary (tx.getAccount originator).balance with
-    | error e => simp [h1, bind, Except.bind] at h
-    | ok mid =>
-      simp only [h1, bind, Except.bind] at h
-      rw [hbal _ _ _ _ h]
-      exact nonceOrCodeSlots_modifyState hs h1 fun _ hf => by
-        rw [Account.credit_frame hf]
-        exact ⟨rfl, rfl⟩
+  rcases selfdestructTransfer_eq_ok h with ⟨-, mid, h1, ⟨-, h⟩ | ⟨-, rfl⟩⟩ | ⟨-, mid, h1, h⟩
+  -- From Cancun, the balance moves, and may then be set to zero.
+  · rw [hbal _ _ _ _ h, nonceOrCodeSlots_moveEther hs h1]
+  · exact nonceOrCodeSlots_moveEther hs h1
+  -- Before Cancun, the beneficiary gets the balance, and the account then has none.
+  · rw [hbal _ _ _ _ h]
+    exact nonceOrCodeSlots_modifyState hs h1 fun _ hf => by
+      rw [Account.credit_frame hf]
+      exact ⟨rfl, rfl⟩
 
 /-- The rise of the nonce of an account with a nonce or code counts the same slots. -/
 theorem nonceOrCodeSlots_incrementNonce (hs : SlotsOf slots P) {tx tx' : TransactionState}
     {address : Address} (hcode : HasNonceOrCode tx address)
+    -- The nonce of the account is not the greatest nonce of EIP-2681.
+    (guard : (tx.getAccount address).nonce ≠ MAX_NONCE)
     (h : tx.incrementNonce fork address = .ok tx') :
     nonceOrCodeSlots slots tx' = nonceOrCodeSlots slots tx := by
   obtain ⟨hself, hother⟩ := TransactionState.getAccount_incrementNonce h
@@ -226,7 +211,8 @@ theorem nonceOrCodeSlots_incrementNonce (hs : SlotsOf slots P) {tx tx' : Transac
   by_cases ho : other = address
   · -- The account keeps a nonce.
     subst ho
-    exact iff_of_true (Or.inl (by rw [hself]; exact Nat.le_add_left 1 _)) hcode
+    exact iff_of_true (Or.inl (by
+      rw [hself]; exact UInt64.pos_iff_ne_zero.mpr (State.nonce_add_one_ne_zero guard))) hcode
   · exact HasNonceOrCode.congr (by simp only [TransactionState.getAccount, hother other ho])
 
 /-- New code at an account with a nonce counts the same slots. -/
@@ -290,32 +276,28 @@ theorem nonceOrCodeSlots_prepareCreation (hs : SlotsOf slots P) (hP : ¬P 0 0)
           key = 0 := fun key => by
       rw [TransactionState.getStorageOriginal_markAccountCreated]
       simp only [↓reduceIte]
-    unfold prepareCreation at h
-    split at h
-    · cases h1 : ((state.destroyStorage address).markAccountCreated address).incrementNonce
-          fork address with
-      | error e => simp [h1, Except.mapError] at h
-      | ok mid =>
-        simp only [h1, Except.mapError, Except.ok.injEq] at h
-        subst h
-        obtain ⟨hself, hother⟩ := TransactionState.getAccount_incrementNonce h1
-        -- The account gets a nonce, so the change keeps every word.
-        have hkeep : mid.getAccount address ≠ EMPTY_ACCOUNT := fun he => by
-          have hn := congrArg Account.nonce (hself.symm.trans he)
-          simp [EMPTY_ACCOUNT] at hn
-        refine ⟨fun key => ⟨?_, ?_⟩, fun other ho => ⟨?_, fun key => ?_⟩⟩
-        · rw [TransactionState.getStorage_modifyState_self h1 (Or.inr hkeep)]
-          exact TransactionState.getStorage_destroyStorage state address key
-        · rw [TransactionState.getStorageOriginal_modifyState h1]
-          exact horig key
-        · simp only [TransactionState.getAccount, hother other ho]
-          rfl
-        · rw [TransactionState.getStorage_modifyState h1,
-            TransactionState.getStorageOriginal_modifyState h1]
-          simp only [ho, false_and, ↓reduceIte]
-          exact hst other ho key
-    · cases h
-      exact ⟨fun key => ⟨TransactionState.getStorage_destroyStorage state address key, horig key⟩,
+    rcases prepareCreation_eq_ok h with ⟨-, h1⟩ | ⟨-, rfl⟩
+    · obtain ⟨hself, hother⟩ := TransactionState.getAccount_incrementNonce h1
+      -- The account gets a nonce, so the change keeps every word.
+      have hkeep : prepared.getAccount address ≠ EMPTY_ACCOUNT := fun he => by
+        have hn := congrArg Account.nonce (hself.symm.trans he)
+        have guard : (state.getAccount address).nonce ≠ MAX_NONCE := by
+          rw [(not_hasNonceOrCode_iff.mp hcode).1]
+          decide
+        simp only [EMPTY_ACCOUNT] at hn
+        exact State.nonce_add_one_ne_zero guard hn
+      refine ⟨fun key => ⟨?_, ?_⟩, fun other ho => ⟨?_, fun key => ?_⟩⟩
+      · rw [TransactionState.getStorage_modifyState_self h1 (Or.inr hkeep)]
+        exact TransactionState.getStorage_destroyStorage state address key
+      · rw [TransactionState.getStorageOriginal_modifyState h1]
+        exact horig key
+      · simp only [TransactionState.getAccount, hother other ho]
+        rfl
+      · rw [TransactionState.getStorage_modifyState h1,
+          TransactionState.getStorageOriginal_modifyState h1]
+        simp only [ho, false_and, ↓reduceIte]
+        exact hst other ho key
+    · exact ⟨fun key => ⟨TransactionState.getStorage_destroyStorage state address key, horig key⟩,
         fun other ho => ⟨rfl, hst other ho⟩⟩
   obtain ⟨hzero, hrest⟩ := hfacts
   ext ⟨other, key⟩
@@ -328,32 +310,31 @@ theorem nonceOrCodeSlots_prepareCreation (hs : SlotsOf slots P) (hP : ¬P 0 0)
     obtain ⟨h1, h2⟩ := hw key
     rw [HasNonceOrCode.congr hacc, h1, h2]
 
-/-- A rollback to a snapshot on the same block counts the slots of the snapshot.
-
-The rolled-back state must keep every account that the snapshot created.
-
-Each account that it created and the snapshot did not must have no nonce or code in the snapshot.
--/
-theorem nonceOrCodeSlots_restoreTxState (hs : SlotsOf slots P) {tx snapshot : TransactionState}
-    (hparent : tx.parent = snapshot.parent)
+/-- A rollback to a snapshot on the same block state counts the slots of the snapshot. -/
+theorem nonceOrCodeSlots_restoreTxState
+    -- In every state, `slots` holds exactly the slots whose original and current words satisfy `P`.
+    (hs : SlotsOf slots P) {tx snapshot : TransactionState}
+    -- The state and the snapshot are on the same block state.
+    (hblockState : tx.blockState = snapshot.blockState)
+    -- The rolled-back state keeps every account that the snapshot created.
     (hkept : ∀ address, address ∈ snapshot.createdAccounts → address ∈ tx.createdAccounts)
-    -- The words before the transaction may differ at an account created since the snapshot.
-    --
-    -- But none of the slots of such an account is counted.
+    -- An account created since the snapshot has no nonce or code in the snapshot.
     (hnew : ∀ address, address ∈ tx.createdAccounts → address ∉ snapshot.createdAccounts →
       ¬HasNonceOrCode snapshot address) :
+    -- The rollback counts the same slots as the snapshot.
     nonceOrCodeSlots slots (tx.restoreTxState snapshot) = nonceOrCodeSlots slots snapshot := by
+  -- Its words before the transaction may differ, but none of its slots is counted.
   refine nonceOrCodeSlots_congr hs (fun other => HasNonceOrCode.congr ?_)
-    fun other hc key => ⟨TransactionState.getStorage_restoreTxState hparent other key, ?_⟩
+    fun other hc key => ⟨TransactionState.getStorage_restoreTxState hblockState other key, ?_⟩
   · simp only [TransactionState.getAccount,
-      TransactionState.getAccountOptional_restoreTxState hparent]
+      TransactionState.getAccountOptional_restoreTxState hblockState]
   · -- The words before the transaction agree, except at accounts created since the snapshot.
     rw [TransactionState.getStorageOriginal_restoreTxState]
     unfold TransactionState.getStorageOriginal
     by_cases hsnap : other ∈ snapshot.createdAccounts
     · simp only [hsnap, hkept other hsnap, ↓reduceIte]
     · have ht : other ∉ tx.createdAccounts := fun ht => hnew other ht hsnap hc
-      simp only [hsnap, ht, hparent, ↓reduceIte]
+      simp only [hsnap, ht, hblockState, ↓reduceIte]
 
 /-- A storage write at an account with a nonce or code changes the count as the whole set does.
 -/
@@ -433,17 +414,22 @@ theorem card_nonceOrCodeFreshSlots_setStorage {tx tx' : TransactionState} {addre
       (tx'.freshSlots.card : Int) - tx.freshSlots.card :=
   card_nonceOrCodeSlots_setStorage slotsOf_freshSlots hcode h
 
-/-- From Glamsterdam, the state gas of a storage write, net of its refill, pays for its slots.
-
-The write is at an account with a nonce or code.
-
-Its net state gas is the state gas of a new slot times the change in the counted slots. -/
-theorem sstoreStateGas_sub_sstoreStateRefill_of_hasNonceOrCode (h : fork ≥ .glamsterdam)
+/-- From Glamsterdam, the state gas of a storage write, net of its refill, pays for its slots. -/
+theorem sstoreStateGas_sub_sstoreStateRefill_of_hasNonceOrCode
+    -- The fork is Glamsterdam or later.
+    (h : fork ≥ .glamsterdam)
+    -- The states before and after, and the slot and the new word of the write.
     {tx tx' : TransactionState} {address : Address} {key : Bytes32} {new : U256}
-    (hcode : HasNonceOrCode tx address) (hw : tx.setStorage address key new = .ok tx') :
+    -- The write is at an account with a nonce or code.
+    (hcode : HasNonceOrCode tx address)
+    -- The write of `new` at the slot succeeds with the state `tx'`.
+    (hw : tx.setStorage address key new = .ok tx') :
+    -- The state gas of the write, from its original and current words, is the first term.
     (sstoreStateGas fork (tx.getStorageOriginal address key) (tx.getStorage address key) new :
         Int) -
+      -- The refill of the write is subtracted.
       sstoreStateRefill fork (tx.getStorageOriginal address key) (tx.getStorage address key) new =
+      -- The net is the state gas of a new slot times the change in the counted fresh slots.
       STORAGE_SET_STATE_GAS *
         (((nonceOrCodeFreshSlots tx').card : Int) - (nonceOrCodeFreshSlots tx).card) := by
   rw [card_nonceOrCodeFreshSlots_setStorage hcode hw]
@@ -475,9 +461,12 @@ theorem nonceOrCodeFreshSlots_selfdestructTransfer {tx tx' : TransactionState}
 
 /-- The rise of the nonce of an account with a nonce or code counts the same slots. -/
 theorem nonceOrCodeFreshSlots_incrementNonce {tx tx' : TransactionState} {address : Address}
-    (hcode : HasNonceOrCode tx address) (h : tx.incrementNonce fork address = .ok tx') :
+    (hcode : HasNonceOrCode tx address)
+    -- The nonce of the account is not the greatest nonce of EIP-2681.
+    (guard : (tx.getAccount address).nonce ≠ MAX_NONCE)
+    (h : tx.incrementNonce fork address = .ok tx') :
     nonceOrCodeFreshSlots tx' = nonceOrCodeFreshSlots tx :=
-  nonceOrCodeSlots_incrementNonce slotsOf_freshSlots hcode h
+  nonceOrCodeSlots_incrementNonce slotsOf_freshSlots hcode guard h
 
 /-- New code at an account with a nonce counts the same slots. -/
 theorem nonceOrCodeFreshSlots_setCode {tx tx' : TransactionState} {address : Address}
@@ -500,18 +489,18 @@ theorem nonceOrCodeFreshSlots_prepareCreation {state prepared : TransactionState
     nonceOrCodeFreshSlots prepared = nonceOrCodeFreshSlots state :=
   nonceOrCodeSlots_prepareCreation slotsOf_freshSlots (fun h => h.2 rfl) hcode h
 
-/-- A rollback to a snapshot on the same block counts the slots of the snapshot.
+/-- A rollback to a snapshot on the same block state counts the slots of the snapshot.
 
 The rolled-back state must keep every account that the snapshot created.
 
 Each account that it created and the snapshot did not must have no nonce or code in the snapshot.
 -/
 theorem nonceOrCodeFreshSlots_restoreTxState {tx snapshot : TransactionState}
-    (hparent : tx.parent = snapshot.parent)
+    (hblockState : tx.blockState = snapshot.blockState)
     (hkept : ∀ address, address ∈ snapshot.createdAccounts → address ∈ tx.createdAccounts)
     (hnew : ∀ address, address ∈ tx.createdAccounts → address ∉ snapshot.createdAccounts →
       ¬HasNonceOrCode snapshot address) :
     nonceOrCodeFreshSlots (tx.restoreTxState snapshot) = nonceOrCodeFreshSlots snapshot :=
-  nonceOrCodeSlots_restoreTxState slotsOf_freshSlots hparent hkept hnew
+  nonceOrCodeSlots_restoreTxState slotsOf_freshSlots hblockState hkept hnew
 
 end EthLib.Execution.Evm

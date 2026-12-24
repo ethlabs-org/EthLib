@@ -425,7 +425,7 @@ theorem advanceSlot_carry_crossing {checks : SignatureChecks}
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   have cached : run.cached.coreEntryBalance = state.coreEntryBalance := by
     rw [cachedEq]
-  obtain ⟨_, epochedOk⟩ | ⟨inside, -⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨_, epochedOk⟩ | ⟨inside, -⟩ := processEpochIfLastSlot_cases run.epochedOk
   · obtain ⟨before, next, head, updated, tail⟩ := processEpoch_cut .attestingSetUpdate epochedOk
     refine ⟨before, next, ⟨run.cached, run.cachedOk, head⟩, updated, ?_, ?_⟩
     · rw [coreKept_epochTrace (by decide) head, cached]

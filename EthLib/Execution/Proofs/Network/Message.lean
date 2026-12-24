@@ -74,9 +74,10 @@ theorem lists_eq_toItem (lists : List (List Item)) :
 
 This needs the part to be present exactly from eth/70 on. -/
 theorem readWithPart_withPart {α β : Type} [Codec α] [LawfulCodec α] [Codec β] [LawfulCodec β]
-    {version : EthVersion} (i : UInt64) (part : Option α) (x : β)
+    {version : EthVersion} (requestId : UInt64) (part : Option α) (payload : β)
     (h : part.isSome ↔ EthVersion.eth70 ≤ version) :
-    readWithPart version (withPart i part (Codec.toItem x)) = .ok (i, part, x) := by
+    readWithPart version (withPart requestId part (Codec.toItem payload)) =
+      .ok { requestId, part, payload } := by
   cases part with
   | none =>
     have hv : version < .eth70 := by
@@ -94,9 +95,10 @@ theorem readWithPart_withPart {α β : Type} [Codec α] [LawfulCodec α] [Codec 
 
 The part is present exactly from eth/70 on. -/
 theorem readWithPart_eq_ok_iff {α β : Type} [Codec α] [LawfulCodec α] [Codec β] [LawfulCodec β]
-    {version : EthVersion} {item : Item} {i : UInt64} {part : Option α} {x : β} :
-    readWithPart version item = .ok (i, part, x) ↔
-      (part.isSome ↔ EthVersion.eth70 ≤ version) ∧ item = withPart i part (Codec.toItem x) := by
+    {version : EthVersion} {item : Item} {requestId : UInt64} {part : Option α} {payload : β} :
+    readWithPart version item = .ok { requestId, part, payload } ↔
+      (part.isSome ↔ EthVersion.eth70 ≤ version) ∧
+        item = withPart requestId part (Codec.toItem payload) := by
   constructor
   · intro h
     unfold readWithPart at h
@@ -116,7 +118,7 @@ theorem readWithPart_eq_ok_iff {α β : Type} [Codec α] [LawfulCodec α] [Codec
       cases h₃
       exact ⟨iff_of_true rfl (Nat.le_of_not_lt hv), rfl⟩
   · rintro ⟨hv, rfl⟩
-    exact readWithPart_withPart i part x hv
+    exact readWithPart_withPart requestId part payload hv
 
 /-- A message has the form of a version. -/
 def FitsVersion (version : EthVersion) : Message → Prop
@@ -141,12 +143,13 @@ def FitsVersion (version : EthVersion) : Message → Prop
   | _ => True
 
 /-- Each transaction, header or access list of a message keeps the bytes of its own encoding. -/
-def Kept (m : Message) : Prop :=
-  ∀ e ∈ m.kept, Serialization.Rlp.encode e.item = .ok e.bytes
+def EncodedItemsAgree (m : Message) : Prop :=
+  ∀ e ∈ m.encodedItems, Serialization.Rlp.encode e.item = .ok e.bytes
 
 /-- A message without transactions, headers or access lists keeps every encoding it holds. -/
-private theorem kept_nil {m : Message} (h : m.kept = [] := by rfl) : m.Kept := by
-  simp [Kept, h]
+private theorem encodedItemsAgree_of_nil {m : Message} (h : m.encodedItems = [] := by rfl) :
+    m.EncodedItemsAgree := by
+  simp [EncodedItemsAgree, h]
 
 /-- The payload of an envelope that encodes as `data` is cut from `data` with its own encoding. -/
 private theorem payloadEncodings_envelope {i : UInt64} {items : List Item} {data : ByteArray}
@@ -161,7 +164,7 @@ Its transactions, headers and access lists must keep their own encodings.
 
 And `data` must encode its item. -/
 theorem ofItem_toItem {version : EthVersion} {m : Message} {data : ByteArray}
-    (hm : m.FitsVersion version) (hk : m.Kept)
+    (hm : m.FitsVersion version) (hk : m.EncodedItemsAgree)
     (hd : Serialization.Rlp.encode m.toItem = .ok data) :
     ofItem version m.id m.toItem data = .ok m := by
   cases m with
@@ -270,7 +273,7 @@ When `data` encodes the item, each transaction, header and access list keeps its
 theorem ofItem_eq_ok_iff {version : EthVersion} {id : Nat} {item : Item} {data : ByteArray}
     {m : Message} (hd : Serialization.Rlp.encode item = .ok data) :
     ofItem version id item data = .ok m ↔
-      id = m.id ∧ m.FitsVersion version ∧ item = m.toItem ∧ m.Kept := by
+      id = m.id ∧ m.FitsVersion version ∧ item = m.toItem ∧ m.EncodedItemsAgree := by
   constructor
   · intro h
     unfold ofItem at h
@@ -278,13 +281,13 @@ theorem ofItem_eq_ok_iff {version : EthVersion} {id : Nat} {item : Item} {data :
     · rw [ite_eq_left hc] at h
       obtain ⟨s, hs, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
       obtain ⟨rfl, hv⟩ := Status.ofItem_eq_ok_iff.mp hs
-      refine ⟨hc, ?_, rfl, kept_nil⟩
+      refine ⟨hc, ?_, rfl, encodedItemsAgree_of_nil⟩
       cases s <;> exact hv
     rw [ite_eq_right hc] at h
     by_cases hc : id = NEW_BLOCK_HASHES_ID
     · rw [ite_eq_left hc] at h
       obtain ⟨bs, hb, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
-      exact ⟨hc, trivial, (Codec.ofItem_eq_ok_iff.mp hb).symm, kept_nil⟩
+      exact ⟨hc, trivial, (Codec.ofItem_eq_ok_iff.mp hb).symm, encodedItemsAgree_of_nil⟩
     rw [ite_eq_right hc] at h
     by_cases hc : id = TRANSACTIONS_ID
     · rw [ite_eq_left hc] at h
@@ -301,7 +304,7 @@ theorem ofItem_eq_ok_iff {version : EthVersion} {id : Nat} {item : Item} {data :
     by_cases hc : id = GET_BLOCK_HEADERS_ID
     · rw [ite_eq_left hc] at h
       obtain ⟨⟨i, r⟩, hr, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
-      exact ⟨hc, trivial, readEnvelope_eq_ok_iff.mp hr, kept_nil⟩
+      exact ⟨hc, trivial, readEnvelope_eq_ok_iff.mp hr, encodedItemsAgree_of_nil⟩
     rw [ite_eq_right hc] at h
     by_cases hc : id = BLOCK_HEADERS_ID
     · rw [ite_eq_left hc] at h
@@ -322,12 +325,12 @@ theorem ofItem_eq_ok_iff {version : EthVersion} {id : Nat} {item : Item} {data :
     by_cases hc : id = GET_BLOCK_BODIES_ID
     · rw [ite_eq_left hc] at h
       obtain ⟨⟨i, hs⟩, hr, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
-      exact ⟨hc, trivial, readEnvelope_eq_ok_iff.mp hr, kept_nil⟩
+      exact ⟨hc, trivial, readEnvelope_eq_ok_iff.mp hr, encodedItemsAgree_of_nil⟩
     rw [ite_eq_right hc] at h
     by_cases hc : id = BLOCK_BODIES_ID
     · rw [ite_eq_left hc] at h
       obtain ⟨⟨i, bs⟩, hr, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
-      refine ⟨hc, trivial, ?_, kept_nil⟩
+      refine ⟨hc, trivial, ?_, encodedItemsAgree_of_nil⟩
       show item = envelope i (.list bs)
       rw [list_eq_toItem bs]
       exact readEnvelope_eq_ok_iff.mp hr
@@ -338,7 +341,7 @@ theorem ofItem_eq_ok_iff {version : EthVersion} {id : Nat} {item : Item} {data :
       rcases items with _ | ⟨b, _ | ⟨td, _ | ⟨_, _⟩⟩⟩ <;> simp at hlen
       obtain ⟨n, rfl, h₁⟩ := Item.field_bind_eq_ok.mp hrest
       cases h₁
-      exact ⟨hc, trivial, rfl, kept_nil⟩
+      exact ⟨hc, trivial, rfl, encodedItemsAgree_of_nil⟩
     rw [ite_eq_right hc] at h
     by_cases hc : id = NEW_POOLED_TRANSACTION_HASHES_ID
     · rw [ite_eq_left hc] at h
@@ -347,12 +350,12 @@ theorem ofItem_eq_ok_iff {version : EthVersion} {id : Nat} {item : Item} {data :
       cases hl : a.lengthsAgree
       · cases a <;> simp [Announcement.lists, hl, throw, throwThe, MonadExceptOf.throw] at h₁
       · cases a <;> simp [hl, pure, Except.pure] at h₁ <;> subst h₁ <;>
-          exact ⟨hc, ⟨hv, hl⟩, rfl, kept_nil⟩
+          exact ⟨hc, ⟨hv, hl⟩, rfl, encodedItemsAgree_of_nil⟩
     rw [ite_eq_right hc] at h
     by_cases hc : id = GET_POOLED_TRANSACTIONS_ID
     · rw [ite_eq_left hc] at h
       obtain ⟨⟨i, hs⟩, hr, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
-      exact ⟨hc, trivial, readEnvelope_eq_ok_iff.mp hr, kept_nil⟩
+      exact ⟨hc, trivial, readEnvelope_eq_ok_iff.mp hr, encodedItemsAgree_of_nil⟩
     rw [ite_eq_right hc] at h
     by_cases hc : id = POOLED_TRANSACTIONS_ID
     · rw [ite_eq_left hc] at h
@@ -374,13 +377,13 @@ theorem ofItem_eq_ok_iff {version : EthVersion} {id : Nat} {item : Item} {data :
     · rw [ite_eq_left hc] at h
       obtain ⟨⟨i, k, hs⟩, hr, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
       obtain ⟨hk, rfl⟩ := readWithPart_eq_ok_iff.mp hr
-      exact ⟨hc, hk, rfl, kept_nil⟩
+      exact ⟨hc, hk, rfl, encodedItemsAgree_of_nil⟩
     rw [ite_eq_right hc] at h
     by_cases hc : id = RECEIPTS_ID
     · rw [ite_eq_left hc] at h
       obtain ⟨⟨i, b, ls⟩, hr, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
       obtain ⟨hb, hi⟩ := readWithPart_eq_ok_iff.mp hr
-      refine ⟨hc, hb, ?_, kept_nil⟩
+      refine ⟨hc, hb, ?_, encodedItemsAgree_of_nil⟩
       show item = withPart i b (.list (ls.map .list))
       rw [lists_eq_toItem ls]
       exact hi
@@ -388,7 +391,7 @@ theorem ofItem_eq_ok_iff {version : EthVersion} {id : Nat} {item : Item} {data :
     by_cases hc : id = GET_BLOCK_ACCESS_LISTS_ID ∧ EthVersion.eth71 ≤ version
     · rw [ite_eq_left hc] at h
       obtain ⟨⟨i, hs⟩, hr, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
-      exact ⟨hc.1, hc.2, readEnvelope_eq_ok_iff.mp hr, kept_nil⟩
+      exact ⟨hc.1, hc.2, readEnvelope_eq_ok_iff.mp hr, encodedItemsAgree_of_nil⟩
     rw [ite_eq_right hc] at h
     by_cases hc : id = BLOCK_ACCESS_LISTS_ID ∧ EthVersion.eth71 ≤ version
     · rw [ite_eq_left hc] at h
@@ -414,7 +417,7 @@ theorem ofItem_eq_ok_iff {version : EthVersion} {id : Nat} {item : Item} {data :
       obtain ⟨hs, rfl, h₂⟩ := Item.field_bind_eq_ok.mp h₁
       obtain ⟨mask, rfl, h₃⟩ := Item.field_bind_eq_ok.mp h₂
       cases h₃
-      exact ⟨hc.1, hc.2, rfl, kept_nil⟩
+      exact ⟨hc.1, hc.2, rfl, encodedItemsAgree_of_nil⟩
     rw [ite_eq_right hc] at h
     by_cases hc : id = CELLS_ID ∧ EthVersion.eth72 ≤ version
     · rw [ite_eq_left hc] at h
@@ -425,12 +428,12 @@ theorem ofItem_eq_ok_iff {version : EthVersion} {id : Nat} {item : Item} {data :
       obtain ⟨gs, rfl, h₃⟩ := Item.field_bind_eq_ok.mp h₂
       obtain ⟨mask, rfl, h₄⟩ := Item.field_bind_eq_ok.mp h₃
       cases h₄
-      exact ⟨hc.1, hc.2, rfl, kept_nil⟩
+      exact ⟨hc.1, hc.2, rfl, encodedItemsAgree_of_nil⟩
     rw [ite_eq_right hc] at h
     by_cases hc : id = BLOCK_RANGE_UPDATE_ID ∧ EthVersion.eth69 ≤ version
     · rw [ite_eq_left hc] at h
       obtain ⟨r, hr, rfl⟩ := map_ok_iff.mp (mapError_ok_iff.mp h)
-      exact ⟨hc.1, hc.2, (Codec.ofItem_eq_ok_iff.mp hr).symm, kept_nil⟩
+      exact ⟨hc.1, hc.2, (Codec.ofItem_eq_ok_iff.mp hr).symm, encodedItemsAgree_of_nil⟩
     rw [ite_eq_right hc] at h
     cases h
   · rintro ⟨rfl, hm, rfl, hk⟩
@@ -452,8 +455,9 @@ theorem encode_of_decode {version : EthVersion} {id : Nat} {data : ByteArray} {m
 /-- Each transaction, header or access list that the decoder reads keeps the bytes of its encoding.
 
 So its hash reads those bytes, and no caller has to encode it again. -/
-theorem kept_of_decode {version : EthVersion} {id : Nat} {data : ByteArray} {m : Message}
-    (h : decode version id data = .ok m) : m.Kept := by
+theorem encodedItemsAgree_of_decode {version : EthVersion} {id : Nat} {data : ByteArray}
+    {m : Message}
+    (h : decode version id data = .ok m) : m.EncodedItemsAgree := by
   unfold decode at h
   cases hd : Serialization.Rlp.decode data with
   | error e => simp [hd, Except.mapError, bind, Except.bind] at h
@@ -466,7 +470,7 @@ theorem kept_of_decode {version : EthVersion} {id : Nat} {data : ByteArray} {m :
 
 Its transactions, headers and access lists must keep the bytes of their own encodings. -/
 theorem decode_encode {version : EthVersion} {m : Message} {data : ByteArray}
-    (hm : m.FitsVersion version) (hk : m.Kept) (h : m.encode = .ok data) :
+    (hm : m.FitsVersion version) (hk : m.EncodedItemsAgree) (h : m.encode = .ok data) :
     decode version m.id data = .ok m := by
   -- The encoder writes the RLP item of the message, so the RLP decoder reads that item back.
   have hd : Serialization.Rlp.encode m.toItem = .ok data := by
@@ -479,8 +483,8 @@ theorem decode_encode {version : EthVersion} {m : Message} {data : ByteArray}
 
 The transactions, headers and access lists of each must keep the bytes of their own encodings. -/
 theorem eq_of_encode_eq {version : EthVersion} {m₁ m₂ : Message} {data : ByteArray}
-    (hm₁ : m₁.FitsVersion version) (hk₁ : m₁.Kept) (h₁ : m₁.encode = .ok data)
-    (hm₂ : m₂.FitsVersion version) (hk₂ : m₂.Kept) (h₂ : m₂.encode = .ok data)
+    (hm₁ : m₁.FitsVersion version) (hk₁ : m₁.EncodedItemsAgree) (h₁ : m₁.encode = .ok data)
+    (hm₂ : m₂.FitsVersion version) (hk₂ : m₂.EncodedItemsAgree) (h₂ : m₂.encode = .ok data)
     (hid : m₁.id = m₂.id) : m₁ = m₂ := by
   -- Both decode from the same ID and the same bytes, and decoding is a function.
   have e₂ := decode_encode hm₂ hk₂ h₂
@@ -514,22 +518,23 @@ theorem messageCount_le_iff_unknownId {version : EthVersion} {n : Nat} :
     refine Nat.not_lt.mp fun hlt => ?_
     -- A message of the last ID, with an encoding, reads back, so its ID is known.
     have last (m : Message) (hm : m.FitsVersion version) (hid : m.id = version.messageCount - 1)
-        (hk : m.Kept) (hd : ∃ data, Serialization.Rlp.encode m.toItem = .ok data) : False := by
+        (hk : m.EncodedItemsAgree) (hd : ∃ data, Serialization.Rlp.encode m.toItem = .ok data) :
+        False := by
       obtain ⟨data, hd⟩ := hd
       have := h m.id (by omega) m.toItem data
       rw [ofItem_toItem hm hk hd] at this
       cases this
     cases version
     · exact last (.receipts 0 none []) (by simp +decide [FitsVersion]) rfl
-        kept_nil ⟨_, rfl⟩
+        encodedItemsAgree_of_nil ⟨_, rfl⟩
     · exact last (.blockRangeUpdate ⟨0, 0, default⟩) (by simp +decide [FitsVersion]) rfl
-        kept_nil ⟨_, rfl⟩
+        encodedItemsAgree_of_nil ⟨_, rfl⟩
     · exact last (.blockRangeUpdate ⟨0, 0, default⟩) (by simp +decide [FitsVersion]) rfl
-        kept_nil ⟨_, rfl⟩
+        encodedItemsAgree_of_nil ⟨_, rfl⟩
     · exact last (.blockAccessLists 0 []) (by simp +decide [FitsVersion]) rfl
-        kept_nil ⟨_, rfl⟩
+        encodedItemsAgree_of_nil ⟨_, rfl⟩
     · exact last (.cells 0 [] [] default) (by simp +decide [FitsVersion]) rfl
-        kept_nil ⟨_, rfl⟩
+        encodedItemsAgree_of_nil ⟨_, rfl⟩
 
 /-- A response that answers a request is a response with the request ID of the request. -/
 theorem requestId_of_answers {request response : Message} (h : answers request response) :
@@ -607,20 +612,21 @@ theorem checkCellsResponse_eq_ok_iff {blobs : List Nat} {request response : Mess
     · rintro ⟨i, requested, requestMask, hashes, groups, mask, rfl, rfl, -⟩
       exact absurd rfl (hne i requested requestMask i hashes groups mask rfl)
 
-/-- A response passes the check of access lists exactly when three conditions hold.
-
-A decoded response keeps the encoding of each entry as the bytes it was read from. -/
+/-- A response passes the check of access lists exactly when three conditions hold. -/
 theorem accessListsResponse_eq_true_iff {expected : List Hash32} {request response : Message} :
+    -- The response passes the check against the request and the expected hashes.
     accessListsResponse expected request response = true ↔
       -- The request is GetBlockAccessLists.
       ∃ i hashes lists, request = getBlockAccessLists i hashes ∧
         -- The response is BlockAccessLists with its request ID.
-        --
-        -- It has no more entries than expected hashes.
-        response = blockAccessLists i lists ∧ lists.length ≤ expected.length ∧
-          -- Each entry is the empty string, or its bytes hash to the expected hash there.
+        response = blockAccessLists i lists ∧
+        -- It has at most as many entries as expected hashes.
+        lists.length ≤ expected.length ∧
+          -- Each entry with an expected hash at its position meets one of two conditions.
           ∀ (k : Nat) (hk : k < lists.length) (he : k < expected.length),
+            -- The entry is the empty string.
             lists[k].item = .bytes .empty ∨
+              -- Or the bytes the entry was read from hash to the expected hash there.
               Cryptography.Hash.Keccak.keccak256 lists[k].bytes = expected[k] := by
   unfold accessListsResponse
   split
@@ -637,17 +643,20 @@ theorem accessListsResponse_eq_true_iff {expected : List Hash32} {request respon
     rintro i hashes lists rfl rfl
     exact absurd rfl (hne i hashes i lists rfl)
 
-/-- A Receipts answer passes exactly when it repeats the request ID and its lists follow the rule.
-
-A set flag also needs the message with its last list complete to overflow 10 MiB. -/
+/-- A Receipts answer passes exactly when it repeats the request ID and its lists obey the rule. -/
 theorem receiptsResponse_eq_true_iff {version : EthVersion}
+    -- Take `stored`, the receipt lists that the node holds by block hash, and the message fields.
     {stored : Hash32 → Option (List Item)} {i j : UInt64} {firstIndex : Option Nat}
     {hashes : List Hash32} {lastIncomplete : Option Bool} {lists : List (List Item)} :
+    -- The Receipts answer passes for the GetReceipts request.
     receiptsResponse version stored (getReceipts i firstIndex hashes)
         (receipts j lastIncomplete lists) = true ↔
+      -- The answer repeats the request ID.
       i = j ∧
+        -- Its lists follow the rule, with first index 0 and a clear flag by default.
         servesReceipts version stored (firstIndex.getD 0) hashes (lastIncomplete.getD false)
           lists = true ∧
+        -- A set flag needs the message with its last list complete to overflow 10 MiB.
         (lastIncomplete.getD false = true →
           overflows (receipts j (some false)
             (serveReceipts stored (firstIndex.getD 0) (hashes.take lists.length))) = true) := by
@@ -657,11 +666,15 @@ theorem receiptsResponse_eq_true_iff {version : EthVersion}
 
 /-- A set flag fails when the message with the last list complete fits in 10 MiB. -/
 theorem receiptsResponse_of_fits {version : EthVersion} {stored : Hash32 → Option (List Item)}
+    -- Take the fields of both messages and the bytes `data`.
     {i j : UInt64} {firstIndex : Option Nat} {hashes : List Hash32} {lists : List (List Item)}
     {data : ByteArray}
+    -- The message with the last list complete, for the blocks the answer covers, encodes to `data`.
     (encoded : (receipts j (some false)
       (serveReceipts stored (firstIndex.getD 0) (hashes.take lists.length))).encode = .ok data)
+    -- That encoding is at most 10 MiB.
     (fits : data.size ≤ RECEIPTS_SIZE_LIMIT) :
+    -- The answer with the flag set fails the check.
     receiptsResponse version stored (getReceipts i firstIndex hashes)
       (receipts j (some true) lists) = false := by
   rw [Bool.eq_false_iff]

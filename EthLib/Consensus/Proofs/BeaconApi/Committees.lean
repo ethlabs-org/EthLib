@@ -11,6 +11,7 @@ public import EthLib.Serialization.Proofs.Ssz.Typed.Collections
 public import EthLib.Serialization.Proofs.Ssz.Typed.Container
 import EthLib.Consensus.Proofs.BeaconApi.Encoding
 import EthLib.Consensus.Proofs.BeaconApi.Registries
+import EthLib.Consensus.Proofs.Preset
 import EthLib.Serialization.Proofs.Ssz.Typed.Bounds
 
 /-!
@@ -38,8 +39,7 @@ private theorem getBeaconCommittee_of_shuffle {state : BeaconState preset fork} 
       beaconCommitteeOf preset slot index (getCommitteeCountPerSlot state epoch) active
         shuffled := by
   subst slotEpoch
-  simp only [getBeaconCommittee, shuffleOk,
-    getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk, bind, Except.bind]
+  exact getBeaconCommittee_eq_of_attesterShuffle shuffleOk index
 
 /-- The positions of the rows of a grid, row after row, are the positions below its size. -/
 private theorem flatMap_range_rows (rows width : Nat) :
@@ -51,19 +51,23 @@ private theorem flatMap_range_rows (rows width : Nat) :
     rw [List.range_succ, List.flatMap_append, ih, List.flatMap_singleton, Nat.succ_mul,
       List.range_add]
 
-/-- A committee is in the answer exactly when it is a beacon committee of the epoch that matches.
-
-Its slot is in the epoch, its index is below the count of a slot, and it matches each filter.
-
-Its members are those of the beacon committee of its slot and index. -/
+/-- A committee is in the answer exactly when it is a beacon committee of the epoch that matches. -/
 theorem epochCommittees_mem {state : BeaconState preset fork} {epoch : Epoch}
     {index : Option CommitteeIndex} {slot : Option Slot} {committees : List Committee}
+    -- The committees of the epoch that match the index and slot filters.
     (computed : epochCommittees state epoch index slot = .ok committees)
     {committee : Committee} :
+    -- The committee is in the answer exactly when the rest holds.
     committee ∈ committees ↔
+      -- Its slot is in the epoch.
       computeEpochAtSlot preset committee.slot = epoch ∧
+      -- Its index is below the count of committees of a slot.
       committee.index < getCommitteeCountPerSlot state epoch ∧
-      (∀ named ∈ index, named = committee.index) ∧ (∀ named ∈ slot, named = committee.slot) ∧
+      -- It matches the index filter, if any.
+      (∀ named ∈ index, named = committee.index) ∧
+      -- It matches the slot filter, if any.
+      (∀ named ∈ slot, named = committee.slot) ∧
+      -- Its members are those of the beacon committee of its slot and index.
       getBeaconCommittee state committee.slot committee.index = .ok committee.validators := by
   simp only [epochCommittees, bind_ok_iff, liftArith, mapError_ok_iff] at computed
   obtain ⟨slots, slotsOk, perSlot, perSlotOk, ⟨active, shuffled⟩, shuffleOk, mapped⟩ := computed
@@ -113,15 +117,10 @@ theorem epochCommittees_mem {state : BeaconState preset fork} {epoch : Epoch}
     rw [committeeOk] at foundMem
     exact foundMem
 
-/-- Without a filter, the committees of an epoch hold each active validator exactly once. -/
+/-- Without a filter, the committee members of a successful answer permute the active validators. -/
 theorem epochCommittees_partition {state : BeaconState preset fork} {epoch : Epoch}
     {committees : List Committee}
-    (computed : epochCommittees state epoch none none = .ok committees)
-    -- An epoch must have at least one slot.
-    (positive : preset.SLOTS_PER_EPOCH ≠ 0)
-    -- The number of active validators times the number of committees of the epoch fits in 64 bits.
-    (fits : (getActiveValidatorIndices state epoch).length *
-      ((getCommitteeCountPerSlot state epoch).toNat * preset.SLOTS_PER_EPOCH.toNat) < 2 ^ 64) :
+    (computed : epochCommittees state epoch none none = .ok committees) :
     -- The members of the committees, put end to end, are a permutation of the active validators.
     (committees.flatMap (·.validators.toList)).Perm (getActiveValidatorIndices state epoch) := by
   simp only [epochCommittees, bind_ok_iff, liftArith, mapError_ok_iff] at computed
@@ -130,7 +129,8 @@ theorem epochCommittees_partition {state : BeaconState preset fork} {epoch : Epo
   have keepAll : ∀ {α : Type} (list : List α), list.filter (fun _ => true) = list :=
     fun _ => List.filter_eq_self.mpr fun _ _ => rfl
   simp only [Option.all_none, keepAll] at mapped
-  obtain ⟨seed, seedOk, _, rfl⟩ := attesterShuffle_ok shuffleOk
+  obtain ⟨seed, seedOk, permuted, rfl⟩ := attesterShuffle_ok shuffleOk
+  have rounds := (computeShuffledPermutation_ok permuted).2.1
   -- Each position of the epoch gives the committee that its place in the epoch numbers.
   have atPosition : ∀ x ∈ slots.flatMap (fun s =>
       ((List.range (getCommitteeCountPerSlot state epoch).toNat).map Nat.toUInt64).map (s, ·)),
@@ -160,8 +160,7 @@ theorem epochCommittees_partition {state : BeaconState preset fork} {epoch : Epo
     rw [xEpoch] at positionEq countEq committeeOk
     exact ⟨validators, position, count, validatorsOk, positionEq, countEq, committeeOk⟩
   obtain ⟨slotsFit, slotsEq⟩ := epochSlots_eq_ok_iff.mp slotsOk
-  have lengthPos : 0 < preset.SLOTS_PER_EPOCH.toNat :=
-    Nat.pos_of_ne_zero fun zero => positive (UInt64.toNat_inj.mp (by simpa using zero))
+  have lengthPos := preset.slotsPerEpoch_toNat_pos
   have perPos : 0 < (getCommitteeCountPerSlot state epoch).toNat :=
     UInt64.le_iff_toNat_le.mp (one_le_getCommitteeCountPerSlot state epoch)
   -- The first committee of the epoch fixes the count and bounds the active validators.
@@ -173,14 +172,38 @@ theorem epochCommittees_partition {state : BeaconState preset fork} {epoch : Epo
     simp only [List.mem_flatMap, List.mem_map, List.mem_range, Prod.mk.injEq]
     exact ⟨_, ⟨0, lengthPos, rfl⟩, _, ⟨0, perPos, rfl⟩, rfl, rfl⟩
   obtain ⟨_, _, count, _, _, countEq, first⟩ := atPosition _ firstMem
-  have countFits : (getCommitteeCountPerSlot state epoch).toNat * preset.SLOTS_PER_EPOCH.toNat <
-      2 ^ 64 := countEq ▸ count.toNat_lt
+  -- The last committee, at the last slot and index, bounds the slices of the shuffle.
+  have offsetLt : preset.SLOTS_PER_EPOCH.toNat - 1 < preset.SLOTS_PER_EPOCH.toNat := by omega
+  have indexLt : (getCommitteeCountPerSlot state epoch).toNat - 1 <
+      (getCommitteeCountPerSlot state epoch).toNat := by omega
+  have lastMem : (epoch * preset.SLOTS_PER_EPOCH + (preset.SLOTS_PER_EPOCH.toNat - 1).toUInt64,
+      ((getCommitteeCountPerSlot state epoch).toNat - 1).toUInt64) ∈
+      slots.flatMap (fun s =>
+        ((List.range (getCommitteeCountPerSlot state epoch).toNat).map Nat.toUInt64).map
+          (s, ·)) := by
+    rw [slotsEq]
+    simp only [List.mem_flatMap, List.mem_map, List.mem_range, Prod.mk.injEq]
+    exact ⟨_, ⟨_, offsetLt, rfl⟩, _, ⟨_, indexLt, rfl⟩, rfl, rfl⟩
+  obtain ⟨_, position, _, _, positionEq, _, last⟩ := atPosition _ lastMem
+  have positionNext : position.toNat + 1 =
+      (getCommitteeCountPerSlot state epoch).toNat * preset.SLOTS_PER_EPOCH.toNat := by
+    rw [positionEq, UInt64.toNat_mod, toNat_epochSlot slotsFit offsetLt, Nat.mul_comm epoch.toNat,
+      Nat.mul_add_mod, Nat.mod_eq_of_lt offsetLt, Nat.toUInt64_eq, UInt64.toNat_ofNat',
+      Nat.mod_eq_of_lt (Nat.lt_trans indexLt (getCommitteeCountPerSlot state epoch).toNat_lt),
+      Nat.add_assoc, Nat.sub_add_cancel perPos, ← Nat.succ_mul, Nat.succ_eq_add_one,
+      Nat.sub_add_cancel lengthPos, Nat.mul_comm]
+  have fits : (getActiveValidatorIndices state epoch).length *
+      ((getCommitteeCountPerSlot state epoch).toNat * preset.SLOTS_PER_EPOCH.toNat) < 2 ^ 64 := by
+    obtain ⟨_, ⟨_, fits⟩, _, _⟩ := exists_computeCommittee_eq_ok_iff.mp ⟨_, last⟩
+    simpa [positionNext] using fits
   have sizeFits : (getActiveValidatorIndices state epoch).toArray.size < 2 ^ 64 := by
     have : 1 ≤ (getCommitteeCountPerSlot state epoch).toNat * preset.SLOTS_PER_EPOCH.toNat :=
       Nat.mul_pos perPos lengthPos
     simp only [List.size_toArray]
     exact Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right _ this) fits
-  have small := le_of_computeCommittee sizeFits first
+  -- The shuffle of the epoch has a value, so it bounds the active validators or has no round.
+  have small := (computeShuffledPermutation_ok permuted).1
+  rw [UInt64.toNat_ofNat_of_lt' sizeFits] at small
   have sliceFits : (getActiveValidatorIndices state epoch).toArray.size * count.toNat < 2 ^ 64 := by
     simpa [countEq] using fits
   -- Each committee is the slice of the shuffle at its place in the epoch.
@@ -217,8 +240,8 @@ theorem epochCommittees_partition {state : BeaconState preset fork} {epoch : Epo
         _ ≤ preset.SLOTS_PER_EPOCH.toNat * (getCommitteeCountPerSlot state epoch).toNat :=
           Nat.mul_le_mul_right _ modLt
         _ = _ := Nat.mul_comm _ _
-    have sliceOk := computeCommittee_of_mem (preset := preset) (seed := seed) small sliceFits _
-      (List.mem_range.mpr positionLt)
+    have sliceOk := computeCommittee_of_mem (preset := preset) (seed := seed) small rounds
+      sliceFits _ (List.mem_range.mpr positionLt)
     rw [UInt64.ofNat_toNat, committeeOk, Except.ok.injEq] at sliceOk
     rw [validatorsOk, ← positionEq, sliceOk]
     rfl
@@ -246,9 +269,9 @@ theorem epochCommittees_partition {state : BeaconState preset fork} {epoch : Epo
     simp only [Function.comp_apply, UInt64.toNat_mod, toNat_epochSlot slotsFit offsetLt,
       Nat.mul_comm epoch.toNat, Nat.mul_add_mod, Nat.mod_eq_of_lt offsetLt, Nat.toUInt64_eq,
       UInt64.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_trans nLt perSmall)]
-  have partition := computeCommittee_partition (preset := preset) (seed := seed) sliceFits
+  have partition := computeCommittee_partition (preset := preset) (seed := seed)
     (UInt64.lt_iff_toNat_lt.mpr (by rw [countEq]; exact Nat.mul_pos perPos lengthPos))
-    (computeCommittee_mapM small sliceFits)
+    (computeCommittee_mapM small rounds sliceFits)
   rw [List.flatMap_map, ← placesEq, List.flatMap_map] at partition
   simpa using partition
 
@@ -279,15 +302,18 @@ theorem committeesResponse_epoch_old {state : BeaconState preset fork} {epoch : 
 
 /-! ## Sync committees -/
 
-/-- Each seat of the answer holds the first validator whose key is the key of the seat.
-
-The keys are those of the sync committee of the period of the epoch. -/
+/-- Each seat of the answer holds the first validator whose key is the key of the seat. -/
 theorem epochSyncCommittees_validators {state : BeaconState preset fork}
+    -- The fork is Altair or later.
     {altair : .altair ≤ fork} {epoch : Epoch} {answer : SyncCommitteeIndices}
     {committee : SyncCommittee preset}
+    -- The keys are those of the sync committee of the period of the epoch.
     (committeeOk : syncCommitteeOf state altair epoch = .ok committee)
+    -- The sync committees endpoint answers for that epoch.
     (computed : epochSyncCommittees state altair epoch = .ok answer) :
+    -- The answer has one validator for each seat of the committee.
     answer.validators.length = preset.SYNC_COMMITTEE_SIZE.toNat ∧
+      -- The validator at each seat is the first of the registry that holds the key of the seat.
       ∀ seat (seatLt : seat < preset.SYNC_COMMITTEE_SIZE.toNat),
         answer.validators[seat]? =
           resolveValidatorId state (.pubkey (.bls committee.pubkeys[seat])) := by
@@ -391,19 +417,23 @@ theorem epochSyncCommittees_ok_of_keys {state : BeaconState preset fork}
     simp only [found, reduceCtorEq] at bad
   · exact ⟨_, rfl⟩
 
-/-- Every error of the sync committees answer has code 400 when validators hold the keys.
-
-From Altair to PQ, a validator of the registry must hold each key of both committees.
-
-The lookup names the first validator that holds a key, so a key may appear twice in the registry. -/
+/-- Every error of the sync committees answer has code 400 when validators hold the keys. -/
 theorem syncCommitteesResponse_error_code_of_keys {state : BeaconState preset fork}
+    -- From Altair and before Izar, the registry holds each key of both committees.
+    --
+    -- A lookup takes the first holder.
     (held : ∀ during : .altair ≤ fork ∧ fork < .izar,
+      -- A validator of the registry holds each key of the current committee.
       (∀ key ∈ (state.currentSyncCommittee during).value.pubkeys.toList,
         ∃ validator ∈ state.validators.data, validator.pubkey = key) ∧
+      -- A validator of the registry holds each key of the next committee.
       (∀ key ∈ (state.nextSyncCommittee during).value.pubkeys.toList,
         ∃ validator ∈ state.validators.data, validator.pubkey = key))
     {epoch : Option Epoch} {error : ErrorMessage}
-    (failed : syncCommitteesResponse state epoch = .error error) : error.code = 400 := by
+    -- The sync committees endpoint fails, for the requested epoch or that of the state.
+    (failed : syncCommitteesResponse state epoch = .error error) :
+    -- The error has code 400.
+    error.code = 400 := by
   unfold syncCommitteesResponse at failed
   split at failed
   · rename_i altair
@@ -429,16 +459,71 @@ theorem syncCommitteesResponse_error_code_of_keys {state : BeaconState preset fo
   · cases failed
     rfl
 
+/-- A current committee key outside the registry makes a request with no epoch get code 500. -/
+theorem syncCommitteesResponse_code_500_of_missing_key {state : BeaconState preset fork}
+    -- The state is at Altair or later.
+    (altair : .altair ≤ fork)
+    {key : Cryptography.Bls.BLSPubkey}
+    -- The key belongs to the current sync committee.
+    (member : key ∈ (state.currentSyncCommittee altair).value.pubkeys.toList)
+    -- No validator of the registry holds the key.
+    (missing : ∀ validator ∈ state.validators.data, validator.pubkey ≠ key) :
+    -- A request with no epoch, which reads the current epoch, fails with code 500.
+    ∃ error, syncCommitteesResponse state none = .error error ∧ error.code = 500 := by
+  have selected : syncCommitteeOf state altair (getCurrentEpoch state) =
+      .ok (state.currentSyncCommittee altair).value := by
+    unfold syncCommitteeOf syncCommitteeOfPeriod
+    simp only [↓reduceIte]
+  have unresolved : resolveValidatorId state (.pubkey key) = none := by
+    cases found : resolveValidatorId state (.pubkey key) with
+    | none => rfl
+    | some _ =>
+      obtain ⟨_, validator, read, keyed, -⟩ := resolveValidatorId_pubkey.mp found
+      exact absurd keyed (missing validator (Array.mem_of_getElem? read))
+  cases answer : epochSyncCommittees state altair (getCurrentEpoch state) with
+  | ok value =>
+    obtain ⟨length, seats⟩ := epochSyncCommittees_validators selected answer
+    obtain ⟨seat, inside, equal⟩ := List.getElem_of_mem member
+    have seatLt : seat < preset.SYNC_COMMITTEE_SIZE.toNat := by simpa using inside
+    have read := seats seat seatLt
+    have keyEq : (state.currentSyncCommittee altair).value.pubkeys[seat] = key := by
+      simpa using equal
+    rw [keyEq, unresolved] at read
+    have present : seat < value.validators.length := by omega
+    rw [List.getElem?_eq_getElem present] at read
+    cases read
+  | error failure =>
+    have code : failure.code = 500 := by
+      unfold epochSyncCommittees at answer
+      rcases bind_eq_error answer with lookup | ⟨_, lookupOk, rest⟩
+      · rw [selected] at lookup; cases lookup
+      · rw [selected] at lookupOk; cases lookupOk
+        rcases bind_eq_error rest with mapped | ⟨_, _, done⟩
+        · obtain ⟨pubkey, _, bad⟩ := exists_mem_of_mapM_error mapped
+          cases resolved : resolveValidatorId state (.pubkey pubkey) with
+          | some _ => rw [resolved] at bad; cases bad
+          | none => rw [resolved] at bad; cases bad; rfl
+        · cases done
+    refine ⟨failure, ?_, code⟩
+    unfold syncCommitteesResponse
+    simp only [altair, ↓reduceDIte]
+    exact bind_eq_error_iff.mpr (.inl answer)
+
 /-! ## Payload timeliness committees -/
 
 /-- The window has no position for a slot before the fork, too old, or past the lookahead. -/
 private theorem ptcWindowPosition_error_of {config : Config} {state : BeaconState preset fork}
     {slot : Slot}
+    -- The last epoch of the lookahead fits in 64 bits.
     (fits : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat < 2 ^ 64)
+    -- Either the epoch of the slot is before the Gloas fork epoch.
     (outside : computeEpochAtSlot preset slot < config.GLOAS_FORK_EPOCH ∨
+      -- Or it is two or more epochs before the current epoch.
       (computeEpochAtSlot preset slot).toNat + 1 < (getCurrentEpoch state).toNat ∨
+      -- Or it is past the last epoch of the lookahead.
       (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat <
         (computeEpochAtSlot preset slot).toNat) :
+    -- The window has no position for the slot.
     ∃ error, ptcWindowPosition config state slot = .error error := by
   by_cases forkLe : config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset slot
   case neg =>
@@ -497,6 +582,7 @@ theorem statePtc_error_iff {config : Config} {state : BeaconState preset fork} {
     -- The length of the window must fit in 64 bits.
     (windowFits :
       (preset.MIN_SEED_LOOKAHEAD.toNat + 2) * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64) :
+    -- The PTC answer is an error exactly when one of the conditions below holds.
     (∃ error, statePtc config state slot = .error error) ↔
       -- The state is before Gloas, or the epoch of the slot is before the Gloas fork epoch.
       ¬.glamsterdam ≤ fork ∨

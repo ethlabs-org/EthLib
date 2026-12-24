@@ -12,7 +12,7 @@ The tree is the one the root of the value hashes, so a node is `H(left || right)
 
 [EIP-7916][eip7916] gives the spine of a progressive shape its indices.
 
-[eip7916]: https://github.com/ethereum/EIPs/blob/875fcf6d084c096195fec170310514444f537133/EIPS/eip-7916.md#progressive-merkle-tree
+[eip7916]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7916.md#progressive-merkle-tree
 -/
 
 @[expose] public section
@@ -45,12 +45,12 @@ A set bit turns right, onto the next level, which holds four times as many leave
 -/
 def spineWalk (leafCount index : Nat) :
     (depth : Nat) → (leavesFrom : Nat) → (capacity : Nat) → Except Err SpineStop
-  | 0, leavesFrom, capacity => .ok ⟨0, leavesFrom, capacity, false⟩
+  | 0, leavesFrom, capacity => .ok { depth := 0, leavesFrom, capacity, turnedLeft := false }
   | depth + 1, leavesFrom, capacity => do
     -- A level whose first leaf is past the data is a level the spine never opened.
     if leavesFrom ≥ leafCount then throw .pathPastSpine
     -- EIP-7916: the left child of a spine node is the subtree of its level, the right one the rest.
-    if !gindexBit index depth then return ⟨depth, leavesFrom, capacity, true⟩
+    if !gindexBit index depth then return { depth, leavesFrom, capacity, turnedLeft := true }
     -- The next level starts past this one, and holds four times as many leaves.
     spineWalk leafCount index depth (leavesFrom + capacity) (capacity * 4)
 

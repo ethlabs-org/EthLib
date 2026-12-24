@@ -2,7 +2,9 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.Totality.EpochElectra
 public import EthLib.Consensus.Proofs.Transition.Totality.Quiet
+public import EthLib.Consensus.Proofs.Transition.Trace
 public import EthLib.Consensus.Transition.Genesis
+import EthLib.Consensus.Proofs.Transition.RegisteredDeposits
 
 /-!
 # Proofs: the hypotheses that a run of slots takes on the states it reaches
@@ -29,6 +31,12 @@ So the run cannot count on one staying at the cap.
 Without a validator at the cap, whether a draw ends depends on the hashes.
 
 The chance that such a draw fails is small but not zero, so the end of each draw stays a hypothesis.
+
+Take a run with the BLS checks from a Phase 0 genesis of deposits.
+
+A theorem gives the key premise of the draws at each state that it reaches.
+
+It holds once the roots of the slot are cached, without the fork and period conditions.
 
 Before Altair, the inactivity penalty grows with the epochs since the last finality.
 
@@ -317,6 +325,25 @@ abbrev UpgradeDrawsEndPq (pre : BeaconState preset .izar) : Prop :=
       post.randaoMixes.elements = pre.randaoMixes.elements →
       ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
 
+/-- With the BLS checks, each key of the state that the stages before the draws reach is valid. -/
+theorem Run.keysValid_of_readyStages
+    -- The states `g` and `x` are genesis and a later state; the rest are the inputs of genesis.
+    {g x : ForkedBeaconState preset} {eth1BlockHash : Hash32}
+    {eth1Timestamp : UInt64} {deposits : Array Consensus.Deposit}
+    -- The genesis state is at Phase 0.
+    {phase0 : g.fork = .phase0}
+    -- Genesis from those deposits, with the BLS checks, gives the state of `g`.
+    (initialized :
+      initializeBeaconStateFromEth1 config .bls eth1BlockHash eth1Timestamp deposits phase0 =
+        .ok g.state)
+    -- A run with the BLS checks leads from `g` to `x`.
+    (tail : Run config .bls g x) {cached : BeaconState preset x.fork}
+    -- The roots of the slot of `x` are cached first, which gives `cached`.
+    (cachedOk : processSlot x.state = .ok cached) :
+    -- Each state that the stages before the draws reach from `cached` has valid keys.
+    ∀ ready, run (action config .bls) readyStages cached = .ok ready → KeysValid ready :=
+  fun _ readyOk => tail.keysValid_of_epochTrace initialized cachedOk (run_ok_iff.mp readyOk)
+
 /-- The draws of the upgrade from the fork of a state end, under the bounds that it reads.
 
 Each draw ends under the bounds that it reads. -/
@@ -461,7 +488,9 @@ private theorem attestingWitness_of_lt {state : BeaconState preset fork} {epoch 
 
 /-- The draws of an epoch end when each meets a validator at the cap of its fork.
 
-The products of each draw fit in 64 bits. -/
+The products of each draw fit in 64 bits, and the shuffle has at most 256 rounds.
+
+The Phase 0 beacon chain specification encodes a round number in one byte, §Helpers, Misc. -/
 theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits preset fork)
     (draws : EpochDraws config checks state) : EpochDrawsEnd config checks state where
   keys := draws.keys
@@ -488,7 +517,11 @@ theorem EpochDraws.drawsEnd {state : BeaconState preset fork} (fits : DrawFits p
 
 The upgrades to Izar and to PQ take their end as given.
 
-The products of each draw fit in 64 bits at the fork of the state. -/
+The products of each draw fit in 64 bits at the fork of the state.
+
+The shuffle has at most 256 rounds.
+
+The Phase 0 beacon chain specification encodes a round number in one byte, §Helpers, Misc. -/
 theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
     (fits : DrawFits preset forked.fork) (draws : UpgradeDraws forked) :
     UpgradeDrawsEnd forked := by
@@ -528,7 +561,9 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
 
 /-- The draws of a run end when each meets a validator at the cap of its fork.
 
-The products of each draw fit in 64 bits. -/
+The products of each draw fit in 64 bits, and the shuffle has at most 256 rounds.
+
+The Phase 0 beacon chain specification encodes a round number in one byte, §Helpers, Misc. -/
 theorem DrawsAtCap.drawsEnd {forked : ForkedBeaconState preset} {count : Nat}
     -- The products must fit only at the forks that the run reaches before its end.
     --
@@ -655,7 +690,7 @@ def EpochLimitBeforeAltair (forked : ForkedBeaconState preset) (count : Nat) : P
 private theorem upgradeDue_phase0 {state : BeaconState preset .phase0}
     (before : state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat < config.ALTAIR_FORK_EPOCH.toNat) :
     upgradeDue config (⟨.phase0, state⟩ : ForkedBeaconState preset) = false := by
-  simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_false_iff,
+  simp only [upgradeDue, Config.nextConsensusFork, Option.any_some, Bool.and_eq_false_iff,
     beq_eq_false_iff_ne]
   refine .inr fun same => ?_
   have epoch : (computeEpochAtSlot preset state.slot).toNat =
@@ -697,22 +732,21 @@ private theorem advanceSlotsAcross_quiet : ∀ (steps : Nat) {state : BeaconStat
       (by rwa [slot, Nat.add_right_comm, Nat.add_assoc]) rest
     exact ⟨ended, same, by omega, endedQuiet⟩
 
-/-- A run that stays before Altair, from a state where no one has signed, meets all four.
-
-It meets the draws in their form at the cap, which gives the end of each draw.
-
-That shows only that the three are consistent, not that the draws from Altair can be met. -/
-theorem runHypotheses_of_quiet {state : BeaconState preset .phase0} {count : Nat}
+/-- A run that stays before Altair, from a state where no one has signed, meets all four. -/
+theorem runHypotheses_of_quiet
+    -- A Phase 0 state and the count of slots of the run.
+    {state : BeaconState preset .phase0} {count : Nat}
+    -- No validator has signed in the previous or the current epoch.
     (quiet : Quiet state)
+    -- The last slot of the run is in an epoch before the Altair fork epoch.
     (before : (state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat <
       config.ALTAIR_FORK_EPOCH.toNat)
+    -- That epoch is within the epoch limit before Altair.
     (limit : (state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤
       preset.epochLimitBeforeAltair) :
     -- No one signs in the run, so the signers hold at most the total active balance.
     SignersEarly config checks ⟨.phase0, state⟩ count ∧
-      -- An epoch before Altair draws nothing.
-      --
-      -- No upgrade is due before the Altair fork epoch.
+      -- The draws meet the form at the cap, as before Altair no epoch draws and no upgrade is due.
       DrawsAtCap config checks ⟨.phase0, state⟩ count ∧
       -- The run stays at Phase 0, so it reaches no state of Gloas.
       StatesSized config checks ⟨.phase0, state⟩ count ∧

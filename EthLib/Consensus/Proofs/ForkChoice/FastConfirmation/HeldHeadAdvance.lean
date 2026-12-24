@@ -42,7 +42,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 /-- Before the first slot of the next fork, a run of slots stays at the fork of the state. -/
 theorem advanceSlotsAcross_eq_of_before :
     ∀ (count : Nat) {state : BeaconState preset fork},
-      (∀ next ∈ config.nextFork fork,
+      (∀ next ∈ config.nextConsensusFork fork,
         state.slot.toNat + count < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat) →
       advanceSlotsAcross config checks count ⟨fork, state⟩ =
         (advanceSlots config checks count state).map (ForkedBeaconState.mk fork)
@@ -203,7 +203,7 @@ theorem HeldHeadAdvanceInputs.chainWitness {start : RunStart} {step : BlockStep}
     {limits : BlockLimits} {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
     (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
       limit)
-    (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
+    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     (pq : .pq ≤ fork) {state : BeaconState preset fork}
     (held : HeldHonestState (e := e) limit state)
     (within : state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat) :
@@ -257,7 +257,7 @@ theorem HeldHeadAdvanceInputs.chainWitness {start : RunStart} {step : BlockStep}
       obtain ⟨spentP, startP, blocksP, witnessP⟩ :=
         witness parent parentHeldHonest parentWithin tailP openedP
       -- The block's slot is before the next fork.
-      have before : ∀ next ∈ config.nextFork fork,
+      have before : ∀ next ∈ config.nextConsensusFork fork,
           signed.message.slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat :=
         fun next scheduled => by
           have := forkWindow next scheduled
@@ -304,7 +304,7 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
     {limits : BlockLimits} {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
     (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
       limit)
-    (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
+    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     (pq : .pq ≤ fork) {state : BeaconState preset fork}
     (held : HeldHonestState (e := e) limit state)
     {epoch : Epoch} {startSlot : Slot} (behind : getCurrentEpoch state < epoch)
@@ -350,7 +350,7 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
     rw [endSlot, startEpochEq]
     exact withinNat
   -- The start slot is before the first slot of the next fork.
-  have before : ∀ next ∈ config.nextFork fork,
+  have before : ∀ next ∈ config.nextConsensusFork fork,
       startSlot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat := fun next scheduled => by
     rw [startNat]
     exact Nat.mul_lt_mul_of_pos_right (by have := forkWindow next scheduled; omega) positive
@@ -470,7 +470,7 @@ theorem HeldHeadAdvanceInputs.shufflingSourcesAdvance {start : RunStart} {step :
     {limits : BlockLimits} {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
     (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
       limit)
-    (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
+    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     (pq : .pq ≤ fork) {w : ValidatorIndex} (member : w ∈ J) {k : Nat}
     (time : (e.world k).time ≤ limit) {head : Root} {first last : Slot}
     (inHorizon : computeEpochAtSlot preset last ≤ horizon) :

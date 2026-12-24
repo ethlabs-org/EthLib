@@ -35,10 +35,12 @@ def addGas (k : Nat) (evm : Evm fork Nat) : Evm fork Nat := { evm with gas := ev
 
 @[simp] theorem addGas_zero (evm : Evm fork Nat) : addGas 0 evm = evm := rfl
 
-/-- A result of an instruction that is no success: an error, or a stopped frame with an error. -/
+/-- A result of an instruction that is no success: an error, or a frame halted with an error.
+
+The halted frame has an empty output, so a revert with return data is no failure. -/
 def Fails (r : Except EvmError (Evm fork Nat)) : Prop :=
-  -- A frame that halts with an error fails, and so does a frame that reverts.
-  (∃ e, r = .error e) ∨ ∃ b, r = .ok b ∧ b.running = false ∧ b.error ≠ none
+  -- A frame that halts with an error fails, and so does a frame that reverts with no data.
+  (∃ e, r = .error e) ∨ ∃ b, r = .ok b ∧ b.running = false ∧ b.error ≠ none ∧ b.output = .empty
 
 /-- The result `lo` fails, or it is a frame `b` and the result `hi` is `b` with `k` more gas. -/
 def Follows (k : Nat) (lo hi : Except EvmError (Evm fork Nat)) : Prop :=
@@ -50,9 +52,12 @@ On that frame with `k` more gas, it then gives `b` with `k` more gas. -/
 def RunMono (run : Evm fork Nat → Except EvmError (Evm fork Nat)) : Prop :=
   ∀ evm k, Follows k (run evm) (run (addGas k evm))
 
-/-- A result of a step that is no success: an error, or a stopped frame with an error. -/
-def StepFails (r : Except EvmError (StepResult fork Nat)) : Prop :=
-  (∃ e, r = .error e) ∨ ∃ b, r = .ok (.next b) ∧ b.running = false ∧ b.error ≠ none
+/-- A result of a step that is no success: an error, or a frame halted with an error.
+
+The halted frame has an empty output, so a revert with return data is no failure. -/
+def StepFails {Meter : Type} (r : Except EvmError (StepResult fork Meter)) : Prop :=
+  (∃ e, r = .error e) ∨
+    ∃ b, r = .ok (.next b) ∧ b.running = false ∧ b.error ≠ none ∧ b.output = .empty
 
 /-- The result `lo` of a step fails, or it is a frame `b`, and `hi` is `b` with `k` more gas. -/
 def StepFollows (k : Nat) (lo hi : Except EvmError (StepResult fork Nat)) : Prop :=
@@ -78,9 +83,9 @@ def SpecG (fork : Fork) (P Q : Evm fork Nat → Prop) : Prop :=
 /-- An instruction result that follows another gives step results that follow. -/
 theorem Follows.next {k : Nat} {lo hi : Except EvmError (Evm fork Nat)} (h : Follows k lo hi) :
     StepFollows k (StepResult.next <$> lo) (StepResult.next <$> hi) := by
-  rcases h with (⟨e, rfl⟩ | ⟨b, rfl, hr, he⟩) | ⟨b, rfl, rfl⟩
+  rcases h with (⟨e, rfl⟩ | ⟨b, rfl, hr, he, ho⟩) | ⟨b, rfl, rfl⟩
   · exact .inl (.inl ⟨e, rfl⟩)
-  · exact .inl (.inr ⟨b, rfl, hr, he⟩)
+  · exact .inl (.inr ⟨b, rfl, hr, he, ho⟩)
   · exact .inr ⟨b, rfl, rfl⟩
 
 /-- A frame at an opcode is monotone in gas when its instruction there follows that with less gas.
@@ -109,6 +114,12 @@ theorem gasMono_of_none {evm : Evm fork Nat} (hlt : evm.pc < evm.code.size)
     (none : Op.ofByte fork evm.code[evm.pc] = none) : GasMono evm := by
   rintro k low rfl
   exact .inl (.inl ⟨_, step_of_ofByte_eq_none (evm := low) hlt none⟩)
+
+/-- A frame past the end of its code is monotone in gas, since both steps stop as STOP does. -/
+theorem gasMono_of_size_le {evm : Evm fork Nat} (past : evm.code.size ≤ evm.pc) : GasMono evm := by
+  rintro k low rfl
+  rw [step_of_size_le (evm := low) past, step_of_size_le (evm := addGas k low) past]
+  exact .inr ⟨_, rfl, rfl⟩
 
 /-! ## Triples over the steps from frames that are monotone in gas -/
 
@@ -145,17 +156,25 @@ variable {code : ByteArray} {message : Message fork} {pc : Nat} {stack : List U2
   {memory : ByteArray} {gas : Nat} {state : State.TransactionState} {substate : Substate}
   {returnData : ByteArray}
 
-/-- The rule of an opcode whose instruction, on each frame of the rule, follows that with less gas.
-
-It comes from the instruction that its byte runs on a frame of the code. -/
+/-- The rule of an opcode whose instruction, on each frame of the rule, follows it with less gas. -/
 theorem At.ruleG_of_follows {byte : UInt8} {op : Op}
+    -- The instruction of the opcode, and the postcondition.
     {run : Evm fork Nat → Except EvmError (Evm fork Nat)} {post : Evm fork Nat → Prop}
-    (hlt : pc < code.size) (hbyte : code[pc] = byte) (decoded : Op.ofByte fork byte = some op)
+    -- The counter `pc` lies within the code.
+    (hlt : pc < code.size)
+    -- The code holds `byte` at `pc`.
+    (hbyte : code[pc] = byte)
+    -- At the fork, the byte is the opcode `op`.
+    (decoded : Op.ofByte fork byte = some op)
+    -- The opcode has the instruction `run`, which gives the next frame.
     (hrun : instruction fork op = some run)
+    -- On each frame of the rule, the instruction with `k` less gas fails, or gives `k` less gas.
     (mono : ∀ evm, At code message pc stack memory gas state substate returnData evm →
       ∀ k low, evm = addGas k low → Follows k (run low) (run evm))
+    -- On each frame of the rule, the instruction gives a frame of the postcondition.
     (h : ∀ evm, At code message pc stack memory gas state substate returnData evm →
       ∃ after, run evm = .ok after ∧ post after) :
+    -- Over the steps from frames that are monotone in gas, the rule leads to the postcondition.
     HoareG fork (At code message pc stack memory gas state substate returnData) post := by
   apply Triple.of_step
   intro evm hp

@@ -319,7 +319,7 @@ theorem FlagsAttesting.of_advanceSlot (holds : FlagsAttesting state) (pq : .pq �
   have sum : run.next.toNat = state.slot.toNat + 1 := run.next_toNat
   -- The caching of the slot writes no flag, set, validator or slot.
   have cachedHolds : FlagsAttesting (writes.apply state) := holds
-  obtain ⟨boundary, epochOk⟩ | ⟨notBoundary, same⟩ := epochIfLast_cases epochOk
+  obtain ⟨boundary, epochOk⟩ | ⟨notBoundary, same⟩ := processEpochIfLastSlot_cases epochOk
   · have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
     -- The epoch moves the current flags to the previous epoch and unsets the current ones.
     have moved {j : Nat} {flags : ParticipationFlags} (nonzero : flags ≠ 0)
@@ -386,7 +386,7 @@ theorem ChainStep.flagsAttesting {forked after : ForkedBeaconState preset}
         obtain ⟨fork, _⟩ := forked
         cases fork <;> first
           | exact absurd pq (by dsimp only; decide)
-          | simp [upgradeDue, Config.nextFork]
+          | simp [upgradeDue, Config.nextConsensusFork]
       rw [processUpgrades_of_not_due notDue] at upgraded
       cases upgraded
       exact holds.of_advanceSlot pq window advancedOk
@@ -439,7 +439,7 @@ theorem ChainStep.flagsAttesting {forked after : ForkedBeaconState preset}
     · exact absurd preDue (by
         obtain ⟨fork, _⟩ := pre
         cases fork <;> first | exact absurd latePre (by dsimp only; decide) |
-          simp [upgradeDue, Config.nextFork])
+          simp [upgradeDue, Config.nextConsensusFork])
     -- Only the upgrade from Heze reaches Izar, whose states have the tag `.pq`.
     obtain ⟨fork, state⟩ := pre
     cases fork

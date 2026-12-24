@@ -31,12 +31,18 @@ namespace MulAdd
 
 /-- The scalar by which the endomorphism acts on the generator.
 
-It is `3^((n - 1) / 3) mod n`, the root that pairs with `beta`. -/
+It is `3^((n - 1) / 3) mod n`, the root that pairs with `beta`.
+
+It is derived from `n` of SEC 2 v2 §2.4.1, not stated by any standard. -/
 def lambda : Fn := 0x5363ad4cc05c30e0a5261c028812645a122e22ea20816678df02967c1b23bd72
 
 /-- The first coordinate of the first vector in the scalar lattice.
 
-It is the first remainder below `sqrt(n)` in Euclid's algorithm on `n` and `lambda`. -/
+It is the first remainder below `sqrt(n)` in Euclid's algorithm on `n` and `lambda`.
+
+It is derived, not stated by any standard.
+
+A proof below checks that both basis vectors lie in the lattice. -/
 def basisA : Int := 0x3086d221a7d46bcde86c90e49284eb15
 
 /-- The coefficient of `lambda` for that remainder.
@@ -48,10 +54,10 @@ def basisB : Int := 0xe4437ed6010e88286f547fa90abfe4c3
 def WordPair.toNat (pair : WordPair) : Nat := pair.lo.toNat + pair.hi.toNat * 2^64
 
 /-- A canonical residue is zero exactly when all four words are zero. -/
-theorem zeroElement_eq_true (x : Montgomery) : zeroElement x = true ↔ x = 0 := by
+theorem isZeroElement_eq_true (x : Montgomery) : isZeroElement x = true ↔ x = 0 := by
   obtain ⟨⟨a,b,c,d⟩, h⟩ := x
   rw [show (0 : Montgomery) = ⟨⟨0,0,0,0⟩, by decide⟩ from rfl]
-  simp only [zeroElement, Bool.and_eq_true, beq_iff_eq, and_assoc,
+  simp only [isZeroElement, Bool.and_eq_true, beq_iff_eq, and_assoc,
     Word64.Montgomery.mk.injEq, Word64.Raw.mk.injEq]
 
 
@@ -199,14 +205,11 @@ private abbrev OnCurve (p : Coordinates) : Prop := Jacobian.OnCurve 0 7 (readCoo
 private noncomputable def groupValue (p : Coordinates) : curve.Point :=
   Jacobian.toPoint 0 7 (readCoords p)
 
-private theorem coordinateToZ_eq (x : Fp) : Jacobian.toZ x = Fp.toZMod x :=
-  ZMod.natCast_zmod_val (Fp.toZMod x)
-
 private theorem affX_of_scaleX {p q : Jacobian Fp.modulus} {s : Fp}
     (hx : q.x = s * p.x) (hz : q.z = p.z) :
     Jacobian.affX q = Fp.toZMod s * Jacobian.affX p := by
   unfold Jacobian.affX
-  rw [hx, hz, Jacobian.toZ_mul, coordinateToZ_eq s, mul_div_assoc]
+  rw [hx, hz, Jacobian.toZ_mul, Fp.toZ_eq_toZMod s, mul_div_assoc]
 
 private theorem scaleX_z {F : Type} [Mul F] (factor : F) (p : Jacobian.Coords F) :
     (scaleX factor p).z = p.z := rfl
@@ -469,13 +472,13 @@ private noncomputable def WordPair.addWord (w : WordPair) (increment : UInt64) :
 
 /-- Read one signed digit from the two-word scalar. -/
 private noncomputable def recodeWords (window : Window) (w : WordPair) :
-    WordPair × Option (Digit window.entries) :=
+    WordPair × Option (Digit window.tableSize) :=
   let low := (w.lo &&& window.mask).toNat
   let half := w.half
   if he : low % 2 = 0 then (half, none)
   else
-    have hlow : low < 4 * window.entries := by
-      change (w.lo &&& window.mask).toNat < 4 * window.entries
+    have hlow : low < 4 * window.tableSize := by
+      change (w.lo &&& window.mask).toNat < 4 * window.tableSize
       rw [UInt64.toNat_and]
       cases window with
       | width5 =>
@@ -487,9 +490,9 @@ private noncomputable def recodeWords (window : Window) (w : WordPair) :
         rw [Nat.and_two_pow_sub_one_eq_mod]
         exact Nat.mod_lt _ (by decide)
     let down := half.roundDown window.pivot
-    if hr : low < 2 * window.entries then (down, some (⟨low / 2, by omega⟩, false))
+    if hr : low < 2 * window.tableSize then (down, some (⟨low / 2, by omega⟩, false))
     else
-      (down.addWord window.pivot, some (⟨(4 * window.entries - low) / 2, by omega⟩, true))
+      (down.addWord window.pivot, some (⟨(4 * window.tableSize - low) / 2, by omega⟩, true))
 
 /-- Add or subtract the selected odd multiple. -/
 private noncomputable def addDigit {n : Nat} (p : Coordinates) (table : Vector Coordinates n) :
@@ -520,7 +523,7 @@ private noncomputable def addGenerator (p : Coordinates) (q : @& Coordinates) (n
 
 /-- Add the selected generator multiple with the digit's sign. -/
 private noncomputable def addPacked (p : Coordinates) (window : Window)
-    (table : Vector Coordinates window.entries) (digit : UInt64) : Coordinates :=
+    (table : Vector Coordinates window.tableSize) (digit : UInt64) : Coordinates :=
   if digit == 0 then p else
     let i := packedIndex window digit
     let q := table[i.val]
@@ -536,7 +539,7 @@ private structure Stream (n : Nat) where
 
 /-- Run the doubling chain with the given recoder for the fixed generator. -/
 private noncomputable def chainWordsFor (window : Window)
-    (pt qt : Vector Coordinates 8) (rt st : Vector Coordinates window.entries) :
+    (pt qt : Vector Coordinates 8) (rt st : Vector Coordinates window.tableSize) :
     Nat → WordPair → WordPair → WordPair → WordPair → Coordinates
   | 0, _, _, _, _ => Coords.infinity
   | fuel + 1, p, q, r, s =>
@@ -550,7 +553,7 @@ private noncomputable def chainWordsFor (window : Window)
 
 /-- Run the chain with the selected window for the generator. -/
 private noncomputable def chainFor (window : Window) (fuel : Nat) (p q : Stream 8)
-    (r s : Stream window.entries) : Coordinates :=
+    (r s : Stream window.tableSize) : Coordinates :=
   chainWordsFor window p.table q.table r.table s.table
     fuel p.scalar q.scalar r.scalar s.scalar
 
@@ -614,7 +617,7 @@ private noncomputable def addPreparedDigit (p : Coordinates) (table : Vector Pre
 
 /-- Read both variable digits from one table during the shared doubling chain. -/
 private noncomputable def preparedChain (window : Window) (table : Vector Prepared 8)
-    (pn qn : Bool) (rt st : Vector Coordinates window.entries) :
+    (pn qn : Bool) (rt st : Vector Coordinates window.tableSize) :
     Nat → WordPair → WordPair → WordPair → WordPair → Coordinates
   | 0, _, _, _, _ => Coords.infinity
   | fuel + 1, p, q, r, s =>
@@ -637,7 +640,7 @@ private noncomputable def addPackedPrepared (p : Coordinates) (table : Vector Pr
 
 /-- Combine adjacent doublings when the intervening digits are zero. -/
 private noncomputable def packedChain (window : Window) (table : Vector Prepared 8)
-    (pn qn : Bool) (rt st : Vector Coordinates window.entries) :
+    (pn qn : Bool) (rt st : Vector Coordinates window.tableSize) :
     Nat → UInt64 → UInt64 → UInt64 → UInt64 →
       UInt64 → UInt64 → UInt64 → UInt64 → Coordinates
   | 0, _, _, _, _, _, _, _, _ => Coords.infinity
@@ -672,28 +675,21 @@ private noncomputable def digitValue {n : Nat} : Option (Digit n) → Int
 
 /-- The signed digit with natural-number quotient and remainder. -/
 private noncomputable def recode (window : Window) (k : Nat) :
-    Nat × Option (Digit window.entries) :=
+    Nat × Option (Digit window.tableSize) :=
   if he : k % 2 = 0 then (k / 2, none)
   else
-    let r := k % (4 * window.entries)
+    let r := k % (4 * window.tableSize)
     have hpar : r % 2 = k % 2 := Nat.mod_mod_of_dvd k (by cases window <;> decide)
-    if hr : r < 2 * window.entries then ((k - r) / 2, some (⟨r / 2, by omega⟩, false))
-    else ((k + (4 * window.entries - r)) / 2,
-      some (⟨(4 * window.entries - r) / 2, by
-        have hstrict : 2 * window.entries < r := by
+    if hr : r < 2 * window.tableSize then ((k - r) / 2, some (⟨r / 2, by omega⟩, false))
+    else ((k + (4 * window.tableSize - r)) / 2,
+      some (⟨(4 * window.tableSize - r) / 2, by
+        have hstrict : 2 * window.tableSize < r := by
           by_contra! h
-          have hr' : r = 2 * window.entries := by omega
+          have hr' : r = 2 * window.tableSize := by omega
           rw [hr'] at hpar
           omega
-        have hsize : 0 < window.entries := by cases window <;> decide
+        have hsize : 0 < window.tableSize := by cases window <;> decide
         omega⟩, true))
-
-private theorem WordPair.toNat_ofNat (k : Nat) (hk : k < 2^128) : (WordPair.ofNat k).toNat = k := by
-  unfold WordPair.ofNat WordPair.toNat
-  simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.shiftRight_eq_div_pow]
-  have h : k / 2^64 < 2^64 := by omega
-  rw [Nat.mod_eq_of_lt h]
-  omega
 
 private theorem word_shift_right (x : UInt64) : (x >>> 1).toNat = x.toNat / 2 := by
   rw [UInt64.toNat_shiftRight, Nat.shiftRight_eq_div_pow]
@@ -714,7 +710,7 @@ private theorem word_half_lo (w : WordPair) :
   omega
 
 private theorem window_pivot (window : Window) :
-    window.pivot.toNat = 2 * window.entries := by
+    window.pivot.toNat = 2 * window.tableSize := by
   cases window <;> decide
 
 private theorem mul_mod_radix (a b k : Nat) (hd : k ∣ 2^64) :
@@ -723,7 +719,7 @@ private theorem mul_mod_radix (a b k : Nat) (hd : k ∣ 2^64) :
   rw [ht, Nat.mul_left_comm b, Nat.add_mul_mod_self_left]
 
 private theorem word_low (window : Window) (w : WordPair) :
-    (w.lo &&& window.mask).toNat = w.toNat % (4 * window.entries) := by
+    (w.lo &&& window.mask).toNat = w.toNat % (4 * window.tableSize) := by
   have h := UInt64.toNat_and w.lo window.mask
   cases window with
   | width5 =>
@@ -750,11 +746,11 @@ private theorem WordPair.half_hi_bound (w : WordPair) : w.half.hi.toNat + 1 < 2^
   omega
 
 private theorem WordPair.roundDown_toNat (window : Window) (w : WordPair) :
-    (w.roundDown window.pivot).toNat = w.toNat - w.toNat % (2 * window.entries) := by
+    (w.roundDown window.pivot).toNat = w.toNat - w.toNat % (2 * window.tableSize) := by
   change (w.lo - w.lo % window.pivot).toNat + w.hi.toNat * 2^64 =
-    w.lo.toNat + w.hi.toNat * 2^64 - (w.lo.toNat + w.hi.toNat * 2^64) % (2 * window.entries)
+    w.lo.toNat + w.hi.toNat * 2^64 - (w.lo.toNat + w.hi.toNat * 2^64) % (2 * window.tableSize)
   rw [Base.Uint64.toNat_sub_mod, window_pivot, mul_mod_radix _ _ _ (by cases window <;> decide)]
-  have := Nat.mod_le w.lo.toNat (2 * window.entries)
+  have := Nat.mod_le w.lo.toNat (2 * window.tableSize)
   omega
 
 private theorem WordPair.addWord_toNat (w : WordPair) (a : UInt64)
@@ -782,19 +778,19 @@ private theorem WordPair.addWord_toNat (w : WordPair) (a : UInt64)
 private theorem recodeWords_eq (window : Window) (w : WordPair) :
     Prod.map WordPair.toNat id (recodeWords window w) = recode window w.toNat := by
   unfold recodeWords recode
-  have hdiv : 2 ∣ 4 * window.entries := by cases window <;> decide
+  have hdiv : 2 ∣ 4 * window.tableSize := by cases window <;> decide
   simp only [word_low, Nat.mod_mod_of_dvd w.toNat hdiv]
   split
   · simp only [Prod.map, id, WordPair.half_toNat]
   · split
     · simp only [Prod.map, id, WordPair.roundDown_toNat, WordPair.half_toNat]
       congr 1
-      cases window <;> simp only [Window.entries] at * <;> omega
+      cases window <;> simp only [Window.tableSize] at * <;> omega
     · have hb : (w.half.roundDown window.pivot).hi.toNat + 1 < 2^64 := w.half_hi_bound
       simp only [Prod.map, id, WordPair.addWord_toNat _ _ hb, WordPair.roundDown_toNat,
         WordPair.half_toNat, window_pivot]
       congr 1
-      cases window <;> simp only [Window.entries] at * <;> omega
+      cases window <;> simp only [Window.tableSize] at * <;> omega
 
 private theorem recodeWords_scalar (window : Window) (w : WordPair) :
     (recodeWords window w).1.toNat = (recode window w.toNat).1 :=
@@ -807,16 +803,16 @@ private theorem recodeWords_digit (window : Window) (w : WordPair) :
 /-- One recoding step removes a signed digit and divides the rest by two. -/
 private theorem recode_eq (window : Window) (k : Nat) :
     (k : Int) = 2 * (recode window k).1 + digitValue (recode window k).2 := by
-  have hmod : (k % (4 * window.entries)) % 2 = k % 2 :=
+  have hmod : (k % (4 * window.tableSize)) % 2 = k % 2 :=
     Nat.mod_mod_of_dvd k (by cases window <;> decide)
-  cases window <;> simp only [Window.entries] at hmod
+  cases window <;> simp only [Window.tableSize] at hmod
   all_goals
     unfold recode
     split
     · simp only [digitValue]
       omega
     · dsimp only
-      split <;> simp only [digitValue, Bool.false_eq_true, ↓reduceIte, Window.entries] <;> omega
+      split <;> simp only [digitValue, Bool.false_eq_true, ↓reduceIte, Window.tableSize] <;> omega
 
 /-- Recoding reduces a bound by a power of two by one bit. -/
 private theorem recode_next_le (window : Window) (k m : Nat) (hk : k ≤ 2 ^ (m + 1)) :
@@ -833,7 +829,7 @@ private theorem recode_next_le (window : Window) (k m : Nat) (hk : k ≤ 2 ^ (m 
       omega
     · rename_i hr
       cases window
-      · simp only [Window.entries] at hr ⊢
+      · simp only [Window.tableSize] at hr ⊢
         by_cases hm : 4 ≤ m
         · have hpow : 2 ^ m = 16 * 2 ^ (m - 4) := calc
             _ = 2 ^ (4 + (m - 4)) := congrArg (2 ^ ·) (by omega)
@@ -842,7 +838,7 @@ private theorem recode_next_le (window : Window) (k m : Nat) (hk : k ≤ 2 ^ (m 
           omega
         · have hsmall : 2 ^ m ≤ 8 := Nat.pow_le_pow_right (by decide) (show m ≤ 3 by omega)
           omega
-      · simp only [Window.entries] at hr ⊢
+      · simp only [Window.tableSize] at hr ⊢
         by_cases hm : 13 ≤ m
         · have hpow : 2 ^ m = 8192 * 2 ^ (m - 13) := calc
             _ = 2 ^ (13 + (m - 13)) := congrArg (2 ^ ·) (by omega)
@@ -899,34 +895,6 @@ private theorem recode_bound (window : Window) (k n : Nat) (hk : k ≤ scalarBou
 
 private abbrev order : Int := Fn.modulus
 
-private theorem order_pos : 0 < order := by decide
-
-/-- Round `x / n` to the nearest integer. -/
-private noncomputable def roundQuotient (x : Int) : Int :=
-  (x + (Fn.modulus : Int) / 2) / (Fn.modulus : Int)
-
-/-- Split a scalar using the lattice with basis `(a, -b)` and `(a + b, a)`.
-
-Both vectors give zero under `(u, v) -> u + lambda v` modulo `n`.
-
-The second vector comes from the preceding Euclidean remainder.
-
-Subtract the nearest basis multiples, as in Algorithm 3.74. -/
-private noncomputable def splitScalar (k : Nat) : Int × Int :=
-  let u := roundQuotient (basisA * k)
-  let v := roundQuotient (basisB * k)
-  (k - u * basisA - v * (basisA + basisB), u * basisB - v * basisA)
-
-private theorem roundQuotient_error (x : Int) :
-    -(order / 2) ≤ x - order * roundQuotient x ∧ x - order * roundQuotient x ≤ order / 2 := by
-  have h := Int.mul_ediv_add_emod (x + order / 2) order
-  have hlow := Int.emod_nonneg (x + order / 2) (Int.ne_of_gt order_pos)
-  have hhigh := Int.emod_lt_of_pos (x + order / 2) order_pos
-  have hn : order = 2 * (order / 2) + 1 := by decide
-  change -(order / 2) ≤ x - order * ((x + order / 2) / order) ∧
-    x - order * ((x + order / 2) / order) ≤ order / 2
-  omega
-
 private theorem basis_determinant : basisA * basisA + (basisA + basisB) * basisB = order := by
   decide
 
@@ -976,16 +944,6 @@ private theorem displacedScalar_smul (k : Fn) (u v : Nat) (p : curve.Point) :
   rw [natCast_zsmul, smul_eq_val_nsmul, ZMod.val_natCast_of_lt k.isLt] at h
   exact h
 
-/-- Splitting preserves the scalar's action on a group of exponent `n`. -/
-private theorem splitScalar_smul {A : Type} [AddCommGroup A] [Module (ZMod Fn.modulus) A]
-    (k : Nat) (p : A) :
-    (splitScalar k).1 • p + (splitScalar k).2 • ((lambda.val : Int) • p) =
-      (k : ZMod Fn.modulus) • p :=
-  displacedScalar_zmod_smul k (roundQuotient (basisA * k)) (roundQuotient (basisB * k)) p
-
-private theorem natAbs_le_of_bounds {x y : Int} (hlo : -y ≤ x) (hhi : x ≤ y) :
-    x.natAbs ≤ y.natAbs := by omega
-
 private theorem component_bound {component c d x y : Int} {radius : Nat}
     (h : order * component = c * x + d * y)
     (hx : x.natAbs ≤ radius) (hy : y.natAbs ≤ radius)
@@ -1001,31 +959,6 @@ private theorem component_bound {component c d x y : Int} {radius : Nat}
       Nat.add_le_add (Nat.mul_le_mul_left _ hx) (Nat.mul_le_mul_left _ hy)
     _ = (c.natAbs + d.natAbs) * radius := (Nat.add_mul _ _ _).symm
     _ < order.natAbs * 2^128 := hcoeff
-
-/-- Both signed components fit in 128 bits in magnitude. -/
-private theorem splitScalar_bound (k : Nat) :
-    (splitScalar k).1.natAbs < 2^128 ∧ (splitScalar k).2.natAbs < 2^128 := by
-  let x : Int := k
-  let u := roundQuotient (basisA * x)
-  let v := roundQuotient (basisB * x)
-  let d1 := basisA * x - order * u
-  let d2 := basisB * x - order * v
-  have hd1 := roundQuotient_error (basisA * x)
-  have hd2 := roundQuotient_error (basisB * x)
-  have hfirst : order * (splitScalar k).1 = basisA * d1 + (basisA + basisB) * d2 := by
-    change order * (x - u * basisA - v * (basisA + basisB)) =
-      basisA * (basisA * x - order * u) + (basisA + basisB) * (basisB * x - order * v)
-    rw [← basis_determinant]
-    ring
-  have hsecond : order * (splitScalar k).2 = -basisB * d1 + basisA * d2 := by
-    change order * (u * basisB - v * basisA) =
-      -basisB * (basisA * x - order * u) + basisA * (basisB * x - order * v)
-    ring
-  have hd1' : d1.natAbs ≤ (order / 2).natAbs := natAbs_le_of_bounds hd1.1 hd1.2
-  have hd2' : d2.natAbs ≤ (order / 2).natAbs := natAbs_le_of_bounds hd2.1 hd2.2
-  exact ⟨component_bound hfirst hd1' hd2' (by decide +kernel),
-    component_bound hsecond hd1' hd2' (by decide +kernel)⟩
-
 
 private theorem split_components_bound (k u v : Nat)
     (ha : ((k : Int)*basisA - order*u).natAbs ≤ (3*order/4).natAbs)
@@ -1055,6 +988,7 @@ open Montgomery
 def componentValue (w : WordPair × Bool) : Int :=
   if w.2 then -(w.1.toNat : Int) else (w.1.toNat : Int)
 
+-- Proof helpers with no external source: the radix, the two-word bound, and the modulus `2^129`.
 private abbrev splitRadix : Nat := 2^64
 private abbrev splitLimit : Nat := 2^128
 private abbrev splitModulus : Nat := 2^129
@@ -1105,26 +1039,26 @@ private theorem split_lowProduct_value (a : WordPair) (b : Raw) :
 private theorem split_lowSub_value (a b : Raw) :
     ∃ q : Nat, splitLow192 (lowSub a b) + splitLow192 b =
       splitLow192 a + splitRadix^3*q := by
-  let d0 := minus a.w0 b.w0 0
-  let d1 := minus a.w1 b.w1 d0.hi
-  let d2 := minus a.w2 b.w2 d1.hi
-  obtain ⟨h0,hb0⟩ := minus_spec a.w0 b.w0 0 (by decide)
+  let d0 := subWithBorrow a.w0 b.w0 0
+  let d1 := subWithBorrow a.w1 b.w1 d0.hi
+  let d2 := subWithBorrow a.w2 b.w2 d1.hi
+  obtain ⟨h0,hb0⟩ := subWithBorrow_spec a.w0 b.w0 0 (by decide)
   change d0.lo.toNat + b.w0.toNat + 0 = a.w0.toNat + splitRadix*d0.hi.toNat at h0
   change d0.hi.toNat ≤ 1 at hb0
-  obtain ⟨h1,hb1⟩ := minus_spec a.w1 b.w1 d0.hi hb0
+  obtain ⟨h1,hb1⟩ := subWithBorrow_spec a.w1 b.w1 d0.hi hb0
   change d1.hi.toNat ≤ 1 at hb1
-  obtain ⟨h2,_⟩ := minus_spec a.w2 b.w2 d1.hi hb1
+  obtain ⟨h2,_⟩ := subWithBorrow_spec a.w2 b.w2 d1.hi hb1
   change d1.lo.toNat + b.w1.toNat + d0.hi.toNat =
     a.w1.toNat + splitRadix*d1.hi.toNat at h1
   change d2.lo.toNat + b.w2.toNat + d1.hi.toNat =
     a.w2.toNat + splitRadix*d2.hi.toNat at h2
-  have e0 : d0.hi = yes (a.w0 < b.w0) := by simp [d0, minus, yes, Bool.toUInt64]
+  have e0 : d0.hi = yes (a.w0 < b.w0) := by simp [d0, subWithBorrow, yes, Bool.toUInt64]
   have e1 : d1.hi = subtractBorrow a.w1 b.w1 d0.hi := (subtractBorrow_eq _ _ _ hb0).symm
   have he : lowSub a b = ⟨d0.lo,d1.lo,d2.lo,0⟩ := by
     unfold lowSub
     dsimp only
     rw [← e0, ← e1]
-    simp [d0, d1, d2, minus]
+    simp [d0, d1, d2, subWithBorrow]
   refine ⟨d2.hi.toNat, ?_⟩
   rw [he]
   simp only [splitLow192, splitRadix] at *
@@ -1159,17 +1093,11 @@ private theorem split_pair_lt (a : WordPair) : a.toNat < splitLimit := by
   simp only [WordPair.toNat, splitLimit]
   omega
 
-private theorem split_signBit (a : UInt64) : (a &&& 1).toNat = a.toNat % 2 := by
-  rw [UInt64.toNat_and]
-  exact Nat.and_two_pow_sub_one_eq_mod _ 1
-
 private theorem split_low192_mod (a : Raw) :
     splitLow192 a % splitModulus =
       (⟨a.w0,a.w1⟩ : WordPair).toNat + splitLimit * (a.w2 &&& 1).toNat := by
-  rw [split_signBit]
-  have h := Nat.mod_add_div a.w2.toNat 2
+  rw [toNat_and_one]
   have hh := split_pair_lt ⟨a.w0,a.w1⟩
-  have hb : a.w2.toNat % 2 < 2 := Nat.mod_lt _ (by decide)
   have hh' : splitLow192 a =
       (⟨a.w0,a.w1⟩ : WordPair).toNat + splitLimit*(a.w2.toNat%2) +
         (a.w2.toNat/2)*splitModulus := by
@@ -1181,21 +1109,21 @@ private theorem split_low192_mod (a : Raw) :
 
 private theorem split_negate_pair (a : WordPair) (ha : 0 < a.toNat) :
     (⟨0-a.lo,0-a.hi-yes (a.lo != 0)⟩ : WordPair).toNat = splitLimit-a.toNat := by
-  let e0 := minus 0 a.lo 0
-  let e1 := minus 0 a.hi e0.hi
-  obtain ⟨h0,hb0⟩ := minus_spec 0 a.lo 0 (by decide)
-  obtain ⟨h1,hb1⟩ := minus_spec 0 a.hi e0.hi hb0
+  let e0 := subWithBorrow 0 a.lo 0
+  let e1 := subWithBorrow 0 a.hi e0.hi
+  obtain ⟨h0,hb0⟩ := subWithBorrow_spec 0 a.lo 0 (by decide)
+  obtain ⟨h1,hb1⟩ := subWithBorrow_spec 0 a.hi e0.hi hb0
   have er : e0.hi = yes (a.lo != 0) := by
     by_cases h : a.lo = 0
-    · simp [e0, h, minus, yes, Bool.toUInt64]
+    · simp [e0, h, subWithBorrow, yes, Bool.toUInt64]
     · have hn : a.lo.toNat ≠ 0 := fun hz => h (UInt64.toNat_inj.mp hz)
       have hp : (0 : UInt64) < a.lo := by
         rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_zero]
         omega
-      simp [e0, h, hp, minus, yes, Bool.toUInt64]
+      simp [e0, h, hp, subWithBorrow, yes, Bool.toUInt64]
   have he : (⟨0-a.lo,0-a.hi-yes (a.lo != 0)⟩ : WordPair) = ⟨e0.lo,e1.lo⟩ := by
     rw [← er]
-    simp [e0,e1,minus]
+    simp [e0,e1,subWithBorrow]
   have ht := split_pair_lt ⟨e0.lo,e1.lo⟩
   change e0.lo.toNat + a.lo.toNat + 0 = 0 + splitRadix*e0.hi.toNat at h0
   change e1.lo.toNat+a.hi.toNat+e0.hi.toNat = 0+splitRadix*e1.hi.toNat at h1
@@ -1211,7 +1139,7 @@ private theorem split_signedMagnitude_spec (a : Raw) (x : Int)
   let bit := a.w2 &&& 1
   have hw := split_pair_lt w
   have hbit : bit.toNat < 2 := by
-    rw [show bit.toNat = a.w2.toNat % 2 from split_signBit _]
+    rw [show bit.toNat = a.w2.toNat % 2 from toNat_and_one _]
     exact Nat.mod_lt _ (by decide)
   have hm := congrArg (fun z : SplitResidue => (z.val : Int)) h
   rw [ZMod.val_natCast, ZMod.val_intCast, split_low192_mod] at hm
@@ -1283,12 +1211,19 @@ private theorem split_basis_sum :
     (splitLow192 splitConstants.sum : Int) = basisA + basisB := by decide
 
 /-- With bounded lattice differences, the low-word split retains both magnitudes and signs. -/
-theorem splitScalarWords_eq (k : Raw) :
+theorem splitScalarWords_eq
+    -- The scalar `k`, in four words.
+    (k : Raw) :
+    -- The rounded products `u` and `v` of `k` with the two scaled reciprocals.
     let u := (approximateWeight k splitConstants.aRecip).toNat
     let v := (approximateWeight k splitConstants.bRecip).toNat
+    -- The component `a = k - u A - v (A + B)`, for the basis vectors `(A, -B)` and `(A + B, A)`.
     let a : Int := (k.val : Int) - (u : Int)*basisA - (v : Int)*(basisA+basisB)
+    -- The component `b = u B - v A`.
     let b : Int := (u : Int)*basisB - (v : Int)*basisA
+    -- Both components are below `2^128` in magnitude.
     a.natAbs < 2^128 → b.natAbs < 2^128 →
+      -- The split gives the magnitude and the sign of each component.
       splitScalarWords k = ((WordPair.ofNat a.natAbs, decide (a < 0)),
         (WordPair.ofNat b.natAbs, decide (b < 0))) := by
   dsimp only
@@ -1447,8 +1382,8 @@ private theorem weightWord (x y : UInt64) :
 
 private theorem weightRound (x : UInt64) :
     ((x >>> 15) &&& 1).toNat = x.toNat / 2^15 % 2 := by
-  rw [UInt64.toNat_and, UInt64.toNat_shiftRight, Nat.shiftRight_eq_div_pow]
-  exact Nat.and_two_pow_sub_one_eq_mod _ 1
+  rw [toNat_and_one, UInt64.toNat_shiftRight, Nat.shiftRight_eq_div_pow]
+  rfl
 
 private theorem roundWordPair (lo hi flag : UInt64)
     (hbound : lo.toNat + 2^64*hi.toNat + flag.toNat < 2^128) :
@@ -1457,7 +1392,7 @@ private theorem roundWordPair (lo hi flag : UInt64)
   let b := yes (lo+flag < lo)
   have hs := add_with_carry lo flag
   change (lo+flag).toNat + 2^64*b.toNat = lo.toNat + flag.toNat at hs
-  have h := add_exact (a:=hi) (b:=b) (by omega)
+  have h := Base.Uint64.toNat_add_of_lt (a:=hi) (b:=b) (by omega)
   change (lo+flag).toNat + (hi+b).toNat *2^64 = _
   rw [h]
   omega
@@ -1519,17 +1454,14 @@ private theorem weight_error_interval (a b remQ lo extra : Nat)
     (hq : remQ < (2^16*2^256)) (hl : lo < 6*2^256) (he : extra < 2^256*Fn.modulus) :
     a ≤ b + 3*Fn.modulus/4 ∧ b ≤ a + 3*Fn.modulus/4 := by
   have hUpper : ((2^15*2^256) + 7*2^256)*Fn.modulus ≤ (2^16*2^256)*(3*Fn.modulus/4) := by decide
-  have hLower : (2^15*2^256)*Fn.modulus ≤ (2^16*2^256)*(3*Fn.modulus/4) := by decide
   have hn : 0 < Fn.modulus := by decide
   -- The digits `remQ` and `lo` bound their product with `n`, so every remaining term is linear.
   have hX : (remQ + lo) * Fn.modulus < ((2^16*2^256) + 6*2^256) * Fn.modulus :=
     Nat.mul_lt_mul_of_pos_right (by omega) hn
   constructor
   · by_contra hc
-    have hm := Nat.mul_le_mul_left ((2^16*2^256)) (show b + 3*Fn.modulus/4 + 1 ≤ a by omega)
     linarith
   · by_contra hc
-    have hm := Nat.mul_le_mul_left ((2^16*2^256)) (show a + 3*Fn.modulus/4 + 1 ≤ b by omega)
     have h0 : 0 ≤ (remQ + lo) * Fn.modulus := Nat.zero_le _
     linarith
 
@@ -1739,14 +1671,6 @@ private theorem endomorphismTable_spec
   refine ⟨h.1, ?_⟩
   rw [h.2, (ht i).2, smul_smul, smul_smul, Nat.mul_comm]
 
-private theorem signed_smul (k : Int) (P : curve.Point) :
-    k.natAbs • (if k < 0 then -P else P) = k • P := by
-  by_cases h : k < 0
-  · rw [ite_eq_left h, neg_nsmul, ← natCast_zsmul, ← neg_zsmul]
-    congr 1
-    omega
-  · rw [ite_eq_right h, ← natCast_zsmul, Int.ofNat_natAbs_of_nonneg (by omega)]
-
 private theorem generator_split_smul (l : Nat) (G : curve.Point) :
     (l % 2^128) • G + (l / 2^128) • ((2^128 : Nat) • G) = l • G := by
   rw [smul_smul, ← add_nsmul, Nat.mul_comm (l / 2^128), Nat.mod_add_div]
@@ -1775,7 +1699,7 @@ private noncomputable def selectedTable (table : Vector Coordinates 8) (phi nega
   table.map (fun p => signedPoint negative (selectedPoint phi p))
 
 private noncomputable def decodeDigit (window : Window) (digit : UInt64) :
-    Option (Digit window.entries) :=
+    Option (Digit window.tableSize) :=
   if digit == 0 then none else some (packedIndex window digit, digit >= window.pivot)
 
 private theorem low_bit_eq (word : UInt64) : (word &&& 1 == 0) = decide (word.toNat % 2 = 0) := by
@@ -1785,7 +1709,7 @@ private theorem low_bit_eq (word : UInt64) : (word &&& 1 == 0) = decide (word.to
   rw [Nat.and_two_pow_sub_one_eq_mod]
 
 private theorem window_mask_succ (window : Window) :
-    (window.mask + 1).toNat = 4 * window.entries := by
+    (window.mask + 1).toNat = 4 * window.tableSize := by
   cases window <;> decide
 
 private theorem packedIndex_pos (window : Window) (digit : UInt64)
@@ -1797,9 +1721,9 @@ private theorem packedIndex_pos (window : Window) (digit : UInt64)
   exact Nat.mod_eq_of_lt (by omega)
 
 private theorem packedIndex_neg (window : Window) (digit : UInt64)
-    (h : ¬ digit < window.pivot) (hlt : digit.toNat < 4 * window.entries)
+    (h : ¬ digit < window.pivot) (hlt : digit.toNat < 4 * window.tableSize)
     (ho : digit.toNat % 2 ≠ 0) :
-    (packedIndex window digit).val = (4 * window.entries - digit.toNat) / 2 := by
+    (packedIndex window digit).val = (4 * window.tableSize - digit.toNat) / 2 := by
   unfold packedIndex
   simp only [h, ↓reduceIte, word_shift_right]
   have hd : digit ≤ window.mask + 1 := UInt64.le_iff_toNat_le.mpr (by
@@ -1814,12 +1738,12 @@ private theorem recodeRaw_eq (window : Window) (w : WordPair) :
     let raw := recodeRaw window w.lo w.hi
     let old := recodeWords window w
     raw.lo = old.1.lo ∧ raw.hi = old.1.hi ∧ decodeDigit window raw.digit = old.2 := by
-  have hlt : (w.lo &&& window.mask).toNat < 4 * window.entries := by
+  have hlt : (w.lo &&& window.mask).toNat < 4 * window.tableSize := by
     rw [word_low window w]; exact Nat.mod_lt _ (by cases window <;> decide)
   unfold recodeRaw recodeWords
   dsimp only
   have hp : (w.lo &&& window.mask) < window.pivot ↔
-      (w.lo &&& window.mask).toNat < 2 * window.entries := by
+      (w.lo &&& window.mask).toNat < 2 * window.tableSize := by
     rw [UInt64.lt_iff_toNat_lt, window_pivot]
   simp only [low_bit_eq]
   by_cases he : (w.lo &&& window.mask).toNat % 2 = 0
@@ -1835,7 +1759,7 @@ private theorem recodeRaw_eq (window : Window) (w : WordPair) :
         WordPair.half, WordPair.roundDown, decodeDigit, beq_iff_eq, hd, hsign]
       refine ⟨rfl, rfl, congrArg some (Prod.ext (Fin.ext ?_) rfl)⟩
       exact packedIndex_pos window (w.lo &&& window.mask) hs
-    · have hn : ¬ (w.lo &&& window.mask).toNat < 2 * window.entries := mt hp.mpr hs
+    · have hn : ¬ (w.lo &&& window.mask).toNat < 2 * window.tableSize := mt hp.mpr hs
       have hsign : window.pivot ≤ (w.lo &&& window.mask) := UInt64.le_iff_toNat_le.mpr (by
         rw [window_pivot]; omega)
       simp only [he, hs, hn, decide_false, Bool.false_eq_true, ↓reduceIte,
@@ -1860,7 +1784,7 @@ private theorem addGenerator_eq (p q : Coordinates) (negative : Bool) :
       simp only [Coords.add, hone, ↓reduceIte, Montgomery.square_eq_mul, hassoc]
 
 private theorem addPacked_eq (p : Coordinates) (window : Window)
-    (table : Vector Coordinates window.entries) (digit : UInt64) :
+    (table : Vector Coordinates window.tableSize) (digit : UInt64) :
     addPacked p window table digit = addDigit p table (decodeDigit window digit) := by
   unfold addPacked decodeDigit
   simp only [addGenerator_eq]
@@ -2017,7 +1941,7 @@ private theorem signedPoint_eq_fields (q : Coordinates) (neg : Bool) :
 private theorem sign_fixed_eq (z : Montgomery) (p q : Coordinates) (negative : Bool) :
     addFixed z p q negative = addFixed z p (signedPoint negative q) false := by
   rw [signedPoint_eq_fields]
-  simp only [addFixed, zeroElement_eq_true, Bool.false_eq_true, ↓reduceIte]
+  simp only [addFixed, isZeroElement_eq_true, Bool.false_eq_true, ↓reduceIte]
 
 section
 
@@ -2083,7 +2007,7 @@ private theorem addCommon_eq_addWeighted {p : Coordinates}
     (hp : p.z ≠ 0) (qx qy : Montgomery) :
     addCommon p qx qy = addWeighted p p.x p.y p.z
       (qx * (p.z * p.z) - p.x) (qy * p.z * (p.z * p.z) - p.y) := by
-  simp only [addCommon, zeroElement_eq_true, ite_eq_right hp, Montgomery.square_eq_mul,
+  simp only [addCommon, isZeroElement_eq_true, ite_eq_right hp, Montgomery.square_eq_mul,
     addWeighted]
 
 private theorem montgomery_one_mul (x : Montgomery) : (1 : Montgomery) * x = x := by
@@ -2107,10 +2031,10 @@ private theorem addFixed_eq_addWeighted {z : Montgomery} {p q : Coordinates}
       (q.x * ((p.z * z) * (p.z * z)) - p.x * (q.z * q.z))
       (q.y * (p.z * z) * ((p.z * z) * (p.z * z)) - p.y * q.z * (q.z * q.z)) := by
   by_cases hq1 : q.z = 1
-  · simp only [addFixed, zeroElement_eq_true, Bool.false_eq_true, ite_false, ite_eq_right hp,
+  · simp only [addFixed, isZeroElement_eq_true, Bool.false_eq_true, ite_false, ite_eq_right hp,
       hq1, ite_eq_right montgomery_one_ne_zero, ite_true, Montgomery.square_eq_mul,
       addWeighted, montgomery_mul_one, montgomery_mul_assoc]
-  · simp only [addFixed, zeroElement_eq_true, Bool.false_eq_true, ite_false, ite_eq_right hp,
+  · simp only [addFixed, isZeroElement_eq_true, Bool.false_eq_true, ite_false, ite_eq_right hp,
       ite_eq_right hq, ite_eq_right hq1, Montgomery.square_eq_mul,
       addWeighted, montgomery_mul_assoc]
 
@@ -2136,13 +2060,26 @@ private theorem unscale_spec {p q : Coordinates} {P : curve.Point} {u : F}
   · rw [hy, ← mul_assoc, ← mul_pow, inv_mul_cancel₀ hu, one_pow, one_mul]
   · rw [hz, ← mul_assoc, inv_mul_cancel₀ hu, one_mul]
 
-private theorem addWeighted_spec_of_scale (p : Coordinates)
+private theorem addWeighted_spec_of_scale
+    -- The form `p`, which a zero difference doubles.
+    (p : Coordinates)
+    -- Two sets of weighted coordinates and differences, a point `T` and a scale `s`.
     {x y d h r X Y D H R : Montgomery} {T : curve.Point} {s : F}
+    -- The scale is nonzero.
     (hs : s ≠ 0)
-    (hx : zValue X = zValue x * s^2) (hy : zValue Y = zValue y * s^3)
+    -- In the field, `X` is `x s^2`.
+    (hx : zValue X = zValue x * s^2)
+    -- In the field, `Y` is `y s^3`.
+    (hy : zValue Y = zValue y * s^3)
+    -- In the field, `D` is `d s`.
     (hd : zValue D = zValue d * s)
-    (hh : zValue H = zValue h * s^2) (hr : zValue R = zValue r * s^3)
+    -- In the field, `H` is `h s^2`.
+    (hh : zValue H = zValue h * s^2)
+    -- In the field, `R` is `r s^3`.
+    (hr : zValue R = zValue r * s^3)
+    -- The sum from the scaled values represents `T`.
     (href : Represents (addWeighted p X Y D H R) T) :
+    -- The sum from the unscaled values represents `T` too.
     Represents (addWeighted p x y d h r) T := by
   have hzero : H = 0 ↔ h = 0 := by
     rw [← zValue_eq_zero H, hh, mul_eq_zero, or_iff_left (pow_ne_zero _ hs), zValue_eq_zero]
@@ -2176,7 +2113,7 @@ private theorem addCommon_spec_of_z_zero
       change v = 1 at hqz
       rw [hqz]
   have he : addCommon p q.x q.y = (⟨q.x, q.y, 1⟩ : Coordinates) := by
-    simp only [addCommon, zeroElement_eq_true]
+    simp only [addCommon, isZeroElement_eq_true]
     exact ite_eq_left hpz
   rw [he, hq']
   exact hq
@@ -2204,14 +2141,30 @@ private theorem coords_add_weighted_with_z
   exact hmodel.trans (congrArg weighted hqz)
 
 private theorem addShared_compat
+    -- The form `p`, two sums `f` and `g`, a point `T` and a scale `v`.
     (p : Coordinates) {f g : Coordinates} {T : curve.Point} {v : F}
+    -- Two sets of weighted coordinates and differences.
     {x y d h r X Y D H R : Montgomery}
-    (he : f = addWeighted p x y d h r) (hE : g = addWeighted p X Y D H R)
+    -- The sum `f` is formed from the unscaled values.
+    (he : f = addWeighted p x y d h r)
+    -- The sum `g` is formed from the scaled values.
+    (hE : g = addWeighted p X Y D H R)
+    -- The scale is nonzero.
     (hz : v ≠ 0)
-    (hx : zValue X = zValue x * v^2) (hy : zValue Y = zValue y * v^3)
+    -- In the field, `X` is `x v^2`.
+    (hx : zValue X = zValue x * v^2)
+    -- In the field, `Y` is `y v^3`.
+    (hy : zValue Y = zValue y * v^3)
+    -- In the field, `D` is `d v`.
     (hd : zValue D = zValue d * v)
-    (hh : zValue H = zValue h * v^2) (hr : zValue R = zValue r * v^3)
-    (hg : Represents g T) : Represents f T := by
+    -- In the field, `H` is `h v^2`.
+    (hh : zValue H = zValue h * v^2)
+    -- In the field, `R` is `r v^3`.
+    (hr : zValue R = zValue r * v^3)
+    -- The sum `g` represents `T`.
+    (hg : Represents g T) :
+    -- The sum `f` represents `T` too.
+    Represents f T := by
   rw [he]
   apply addWeighted_spec_of_scale p (X := X) (Y := Y) (D := D) (H := H) (R := R)
     hz hx hy hd hh hr
@@ -2322,7 +2275,7 @@ private theorem addFixed_spec {z : Montgomery} {p q : Coordinates} {P Q : curve.
   by_cases hpz : p.z = 0
   · have hP : P = 0 := hp.2.symm.trans (groupValue_of_z_zero ((restore_zero_iff p hz).2 hpz))
     rw [hP, zero_add]
-    simp only [addFixed, zeroElement_eq_true, Bool.false_eq_true, ↓reduceIte, ite_eq_left hpz]
+    simp only [addFixed, isZeroElement_eq_true, Bool.false_eq_true, ↓reduceIte, ite_eq_left hpz]
     have he : (⟨qs.x, qs.y, qs.z⟩ : Coordinates) = qs := by cases qs; rfl
     rw [he]
     exact restore_scaleNumerators hqs hz
@@ -2330,7 +2283,7 @@ private theorem addFixed_spec {z : Montgomery} {p q : Coordinates} {P Q : curve.
     · have hQ := hqs.2.symm.trans (groupValue_of_z_zero hqz)
       rw [hQ, add_zero]
       have he : addFixed z p qs false = p := by
-        simp only [addFixed, zeroElement_eq_true, ite_eq_right hpz, ite_eq_left hqz]
+        simp only [addFixed, isZeroElement_eq_true, ite_eq_right hpz, ite_eq_left hqz]
       rw [he]
       exact hp
     · exact addFixed_spec_of_z_ne_zero hz hpz hqz hp hqs
@@ -2391,8 +2344,8 @@ private theorem coAdd_sum_eq (px py qx qy z : Montgomery) (hh : qx-px ≠ 0) :
   let x' := Montgomery.square r - (v+h3) - v
   let x := Montgomery.square r - h3 - (v+v)
   have hd : addCommon p qx qy = addFromDifferences px py 1 h r := by
-    dsimp only [addCommon, zeroElement_eq_true, p, Coords.x, Coords.y, Coords.z]
-    simp only [zeroElement_eq_true, ite_eq_right montgomery_one_ne_zero,
+    dsimp only [addCommon, isZeroElement_eq_true, p, Coords.x, Coords.y, Coords.z]
+    simp only [isZeroElement_eq_true, ite_eq_right montgomery_one_ne_zero,
       Montgomery.square_eq_mul,
       montgomery_mul_one, h, r, ite_eq_right hh]
   change restoreZ ((coAdd p q).2.2*z) (coAdd p q).1 = restoreZ z (addCommon p qx qy)
@@ -2403,12 +2356,25 @@ private theorem coAdd_sum_eq (px py qx qy z : Montgomery) (hh : qx-px ≠ 0) :
   rw [Montgomery.productDiff_eq, hx, montgomery_one_mul, montgomery_one_mul]
 
 private theorem coAdd_spec
+    -- A shared denominator `z`, two forms with it omitted, and two points.
     {z : Montgomery} {p q : Coordinates} {P Q : curve.Point}
-    (hz : z ≠ 0) (hpz : p.z = 1) (hqz : q.z = 1)
-    (hp : Represents (restoreZ z p) P) (hq : Represents (restoreZ z q) Q)
+    -- The shared denominator is nonzero.
+    (hz : z ≠ 0)
+    -- The form `p` carries the denominator 1.
+    (hpz : p.z = 1)
+    -- The form `q` carries the denominator 1.
+    (hqz : q.z = 1)
+    -- With the shared denominator, the form `p` represents `P`.
+    (hp : Represents (restoreZ z p) P)
+    -- With the shared denominator, the form `q` represents `Q`.
+    (hq : Represents (restoreZ z q) Q)
+    -- The third output, the difference of the `x` coordinates, is nonzero.
     (hh : (coAdd p q).2.2 ≠ 0) :
+    -- The name `out` stands for the outputs of the addition.
     let out := coAdd p q
+    -- With `z` times that difference as denominator, the first output represents `P + Q`.
     Represents (restoreZ (out.2.2 * z) out.1) (P + Q) ∧
+      -- With the same denominator, the second output represents `Q`.
       Represents (restoreZ (out.2.2 * z) out.2.1) Q := by
   cases p with
   | mk px py pz =>
@@ -2549,8 +2515,8 @@ private theorem addGenerator_eq_signedPoint (p q : Coordinates) (neg : Bool) :
 
 private theorem addPackedFixed_agrees
     {z : Montgomery} (hz : z ≠ 0) (window : Window)
-    {t : Vector Coordinates window.entries}
-    (ht : ∀ i : Fin window.entries, OnCurve t[i.val])
+    {t : Vector Coordinates window.tableSize}
+    (ht : ∀ i : Fin window.tableSize, OnCurve t[i.val])
     {p q : Coordinates} (hp : PointAgreement (restoreZ z p) q) (digit : UInt64) :
     PointAgreement (restoreZ z (addPackedFixed z p window t digit))
       (addPacked q window t digit) := by
@@ -2655,24 +2621,6 @@ private theorem raw_fixed_words (l : Montgomery.Raw) :
 private noncomputable def signedValue (w : WordPair) : Int :=
   (w.lo.toNat : Int) + w.hi.toInt64.toInt * 2^64
 
-private theorem joint_word_shift_right (x : UInt64) : (x >>> 1).toNat = x.toNat / 2 := by
-  rw [UInt64.toNat_shiftRight, Nat.shiftRight_eq_div_pow]
-  rfl
-
-private theorem joint_word_shift_left63 (x : UInt64) :
-    (x <<< 63).toNat = x.toNat % 2 * 2^63 := by
-  rw [UInt64.toNat_shiftLeft, Nat.shiftLeft_eq]
-  change x.toNat * 2^63 % 2^64 = x.toNat % 2 * 2^63
-  omega
-
-private theorem joint_word_half_lo (w : WordPair) :
-    ((w.lo >>> 1) + (w.hi <<< 63)).toNat = w.lo.toNat / 2 + w.hi.toNat % 2 * 2^63 := by
-  rw [UInt64.toNat_add, joint_word_shift_right, joint_word_shift_left63]
-  have h := UInt64.toNat_lt_size w.lo
-  change w.lo.toNat < 2^64 at h
-  apply Nat.mod_eq_of_lt
-  omega
-
 private theorem arithmeticShiftRight_int (h : UInt64) :
     ((h.toInt64 >>> 1).toUInt64.toInt64).toInt = h.toInt64.toInt / 2 := by
   simp only [Int64.toInt64_toUInt64]
@@ -2698,7 +2646,7 @@ private theorem signedHalf_eq (lo hi : UInt64) :
   unfold signedValue signedHalf
   dsimp only
   rw [arithmeticShiftRight_int, show ((lo >>> 1) + (hi <<< 63)).toNat =
-      lo.toNat / 2 + hi.toNat % 2 * 2^63 from joint_word_half_lo ⟨lo, hi⟩]
+      lo.toNat / 2 + hi.toNat % 2 * 2^63 from word_half_lo ⟨lo, hi⟩]
   rw [int64_word_eq_cond]
   split <;> omega
 
@@ -2728,7 +2676,6 @@ private theorem signedSub_eq (lo hi digit : UInt64)
   let h := hi + (digit >>> 63) - (decide (l > lo)).toUInt64
   let target := hi.toInt64.toInt + n - b
   have hlo : lo.toNat < 2^64 := lo.toNat_lt_size
-  have hhi : hi.toNat < 2^64 := hi.toNat_lt_size
   have hdi : digit.toNat < 2^64 := digit.toNat_lt_size
   have hlt : l.toNat < 2^64 := l.toNat_lt_size
   have hborrow : decide (l > lo) = decide (lo.toNat < digit.toNat) := by
@@ -2791,14 +2738,23 @@ private noncomputable def jointStep (s : Int × Int) : Int × Int :=
   let d := jointDecoded (jointDigit s.1 s.2)
   ((s.1 - d.1) / 2, (s.2 - d.2) / 2)
 
-private theorem decode_lut : ∀ i : Fin 64,
+private theorem decode_lut :
+    -- The facts below hold at each index `i` of the 64 entries of the table.
+    ∀ i : Fin 64,
+    -- The index `i` gives the low three bits `a` and `b` of the two components.
     let a : Int := (i.val % 8 : Nat)
     let b : Int := (i.val / 8 : Nat)
+    -- The entry of the table at `i`, and the pair `d` of digits that it decodes to.
     let digit := jointDigits[i.val].toUInt64
     let d := jointDecoded digit
+    -- The entry is zero exactly when `a` and `b` are both even.
     (digit = 0 ↔ a % 2 = 0 ∧ b % 2 = 0) ∧
+      -- Each digit has the parity of its component.
       (a - d.1) % 2 = 0 ∧ (b - d.2) % 2 = 0 ∧
-      -5 ≤ d.1 ∧ d.1 ≤ 5 ∧ -5 ≤ d.2 ∧ d.2 ≤ 5 := by
+      -- The first digit lies in `[-5, 5]`.
+      -5 ≤ d.1 ∧ d.1 ≤ 5 ∧
+      -- The second digit lies in `[-5, 5]`.
+      -5 ≤ d.2 ∧ d.2 ≤ 5 := by
   decide +kernel
 
 private theorem jointDigit_valid (a b : Int) :
@@ -2808,7 +2764,6 @@ private theorem jointDigit_valid (a b : Int) :
       (a - d.1) % 2 = 0 ∧ (b - d.2) % 2 = 0 ∧
       -5 ≤ d.1 ∧ d.1 ≤ 5 ∧ -5 ≤ d.2 ∧ d.2 ≤ 5 := by
   have ha : (a % 8).toNat < 8 := by omega
-  have hb : (b % 8).toNat < 8 := by omega
   have hx : ((jointDigitIndex a b).val % 8 : Nat) = (a % 8).toNat := by
     change ((a % 8).toNat + 8 * (b % 8).toNat) % 8 = _
     omega
@@ -2857,10 +2812,6 @@ private theorem low_bit_zero_iff (w : WordPair) :
   change (w.lo &&& 1).toNat = 0 ↔ signedValue w % 2 = 0
   omega
 
-private theorem joint_and_distrib (a b c : UInt64) : (a ||| b) &&& c = (a &&& c) ||| (b &&& c) := by
-  apply UInt64.toNat_inj.mp
-  simp only [UInt64.toNat_and, UInt64.toNat_or, Nat.and_or_distrib_right]
-
 private noncomputable def signedRange (a : Int) : Prop := -(2^127 : Int) + 8 ≤ a ∧ a < 2^127 - 8
 
 private theorem recodeJoint_eq (a b : WordPair) (ha : signedRange (signedValue a))
@@ -2873,7 +2824,7 @@ private theorem recodeJoint_eq (a b : WordPair) (ha : signedRange (signedValue a
   have hl := jointDigit_valid (signedValue a) (signedValue b)
   dsimp only at hl
   have hz : ((a.lo ||| b.lo) &&& 1 == 0) ↔ signedValue a % 2 = 0 ∧ signedValue b % 2 = 0 := by
-    simp only [beq_iff_eq, joint_and_distrib, UInt64.or_eq_zero_iff, low_bit_zero_iff]
+    simp only [beq_iff_eq, and_distrib, UInt64.or_eq_zero_iff, low_bit_zero_iff]
   unfold recodeJoint
   split
   · rename_i he
@@ -2961,10 +2912,6 @@ private theorem jointN_bound (s : Int × Int) (p n : Nat)
       rw [Nat.add_succ, pow_succ, mul_comm]
     rw [he] at hs
     exact jointStep_bound s _ hs
-
-private theorem jointN_small : ∀ x y : Fin 13,
-    jointN 5 ((x.val : Int)-6, (y.val : Int)-6) = (0,0) := by
-  decide +kernel
 
 private theorem joint_even (s : Int × Int) (ha : s.1 % 2 = 0) (hb : s.2 % 2 = 0) :
     jointDigit s.1 s.2 = 0 ∧ jointStep s = (s.1 / 2, s.2 / 2) := by
@@ -3164,7 +3111,7 @@ private theorem jointAction_turn (P : curve.Point) (c : Int × Int) :
   abel
 
 private theorem jointZValue_ofFin (a : Fp) : zValue (Montgomery.ofFin a) = Fp.toZMod a :=
-  (congrArg Jacobian.toZ (readOfFin a)).trans (coordinateToZ_eq a)
+  (congrArg Jacobian.toZ (readOfFin a)).trans (Fp.toZ_eq_toZMod a)
 
 section
 attribute [local irreducible] Montgomery.square Montgomery.mul
@@ -3342,33 +3289,44 @@ section
 attribute [local irreducible] coAdd scaleNumerators jointAction jointEntryCoords
   Montgomery.square Montgomery.mul Montgomery.add Montgomery.sub
 
-private theorem commonJointTable_shape (p : Coordinates) :
+private theorem commonJointTable_shape
+    -- The form whose table is built.
+    (p : Coordinates) :
+  -- The form `p0` with denominator 1.
   let p0 : Coordinates := {p with z := 1}
+  -- The form `q0`, the negation of the image of `p0` under the square of the endomorphism.
   let q0 := negate (endomorphismSquared p0)
+  -- The first addition gives the sum `p1`, the difference `h1` and the rescaled `q1`.
   let s1 := coAdd p0 (q0)
   let p1 := s1.1
   let h1 := s1.2.2
   let q1 := s1.2.1
+  -- The second addition adds `q1`.
   let s2 := coAdd p1 (q1)
   let p2 := s2.1
   let h2 := s2.2.2
   let q2 := s2.2.1
+  -- The third addition adds the image of `q2` under the square of the endomorphism.
   let s3 := coAdd p2 (endomorphismSquared q2)
   let p3 := s3.1
   let h3 := s3.2.2
   let q3 := s3.2.1
+  -- The fourth addition adds `q3`.
   let s4 := coAdd p3 (q3)
   let p4 := s4.1
   let h4 := s4.2.2
   let q4 := s4.2.1
+  -- The fifth addition adds `q4`, and gives the last sum `p5`.
   let s5 := coAdd p4 (q4)
   let p5 := s5.1
   let h5 := s5.2.2
+  -- The denominator `z5` is `h5`, and each earlier `z_i` is `z_(i+1) h_i`.
   let z5 := h5
   let z4 := z5 * h4
   let z3 := z4 * h3
   let z2 := z3 * h2
   let z1 := z2 * h1
+  -- The table: `p0` to `p5`, the first five scaled by `z1` to `z5`, with the denominator `z1`.
   commonJointTable p = (#v[
     JointEntry.ofCoords (scaleNumerators z1 p0),
     JointEntry.ofCoords (scaleNumerators z2 p1),
@@ -3544,7 +3502,7 @@ private theorem commonJointTable_spec {p : Coordinates} {P : curve.Point}
 end
 
 private noncomputable def jointChainSingle (window : Window) (z : Montgomery)
-    (table : Vector JointEntry 6) (rt st : Vector Coordinates window.entries) :
+    (table : Vector JointEntry 6) (rt st : Vector Coordinates window.tableSize) :
     Nat → WordPair → WordPair → WordPair → WordPair → Coordinates
   | 0, _, _, _, _ => Coords.infinity
   | n+1, a, b, c, d =>
@@ -3567,7 +3525,7 @@ private theorem recodeJoint_even (a b : WordPair)
   simp only [recodeJoint, h, ↓reduceIte]
 
 private theorem jointChainSingle_even (window : Window) (z : Montgomery)
-    (table : Vector JointEntry 6) (rt st : Vector Coordinates window.entries)
+    (table : Vector JointEntry 6) (rt st : Vector Coordinates window.tableSize)
     (n : Nat) (a b c d : WordPair) (h : ((a.lo ||| b.lo ||| c.lo ||| d.lo) &&& 1) == 0) :
     jointChainSingle window z table rt st (n+1) a b c d =
       double (jointChainSingle window z table rt st n
@@ -3607,7 +3565,7 @@ private theorem signedHalf_twice (lo hi : UInt64) :
   omega
 
 private theorem addPackedFixed_represents {z : Montgomery} (hz : z ≠ 0)
-    (window : Window) {t : Vector Coordinates window.entries}
+    (window : Window) {t : Vector Coordinates window.tableSize}
     {p : Coordinates} {P Q : curve.Point} (hp : Represents (restoreZ z p) P)
     (ht : TableSpec t Q) (d : UInt64) :
     Represents (restoreZ z (addPackedFixed z p window t d))
@@ -3645,14 +3603,32 @@ private theorem fixedRecode_model (window : Window) (c : WordPair) :
   rw [h.1,h.2.1,h.2.2,recodeWords_scalar,recodeWords_digit]
   exact ⟨rfl,rfl⟩
 
-private theorem jointChainSingle_represents (window : Window) {z : Montgomery} (hz : z ≠ 0)
-    {table : Vector JointEntry 6} {rt st : Vector Coordinates window.entries}
+private theorem jointChainSingle_represents
+    -- The window sets the width of the signed digits of the two fixed tables.
+    (window : Window)
+    -- The denominator `z` of the joint table is nonzero.
+    {z : Montgomery} (hz : z ≠ 0)
+    -- The joint table and the two fixed tables.
+    {table : Vector JointEntry 6} {rt st : Vector Coordinates window.tableSize}
+    -- With `z`, the joint table holds the basis multiples of `P`, in each rotation and sign.
     {P G H : curve.Point} (ht : JointTableSpec z table P)
-    (hr : TableSpec rt G) (hs : TableSpec st H)
+    -- The fixed table `rt` holds the odd multiples of `G`.
+    (hr : TableSpec rt G)
+    -- The fixed table `st` holds the odd multiples of `H`.
+    (hs : TableSpec st H)
+    -- The number of steps, and the four scalars in two words each.
     (fuel : Nat) (a b c d : WordPair)
-    (ha : signedRange (signedValue a)) (hb : signedRange (signedValue b))
+    -- The signed value of `a` lies in `[-2^127 + 8, 2^127 - 8)`.
+    (ha : signedRange (signedValue a))
+    -- The signed value of `b` lies in `[-2^127 + 8, 2^127 - 8)`.
+    (hb : signedRange (signedValue b))
+    -- The joint recoding takes the pair of `a` and `b` to `(0, 0)` in that many steps.
     (hj : jointN fuel (signedValue a, signedValue b) = (0,0))
-    (hc : c.toNat ≤ scalarBound fuel) (hd : d.toNat ≤ scalarBound fuel) :
+    -- The scalar `c` is at most `2^(fuel - 1)`, and 0 when `fuel` is 0.
+    (hc : c.toNat ≤ scalarBound fuel)
+    -- The scalar `d` is at most `2^(fuel - 1)`, and 0 when `fuel` is 0.
+    (hd : d.toNat ≤ scalarBound fuel) :
+    -- With `z`, the chain represents `a P + b lambda P + c G + d H`.
     Represents (restoreZ z (jointChainSingle window z table rt st fuel a b c d))
       (jointAction P (signedValue a,signedValue b) + c.toNat • G + d.toNat • H) := by
   induction fuel generalizing a b c d with
@@ -3744,10 +3720,24 @@ private theorem jointDouble_agrees {z : Montgomery} {p q : Coordinates}
   simp only [restore_double]
   exact PointAgreement.double h
 
-private theorem jointAdd_agrees (window : Window) {z : Montgomery} (hz : z ≠ 0)
-    {t : Vector JointEntry 6} {rt st : Vector Coordinates window.entries}
-    {B R S : curve.Point} (ht : JointTableSpec z t B) (hr : TableSpec rt R) (hs : TableSpec st S)
-    {p q : Coordinates} (h : PointAgreement (restoreZ z p) (restoreZ z q)) (dv dr ds : UInt64) :
+private theorem jointAdd_agrees
+    -- The window sets the width of the signed digits of the two fixed tables.
+    (window : Window)
+    -- The denominator `z` of the joint table is nonzero.
+    {z : Montgomery} (hz : z ≠ 0)
+    -- The joint table and the two fixed tables.
+    {t : Vector JointEntry 6} {rt st : Vector Coordinates window.tableSize}
+    -- With `z`, the joint table holds the basis multiples of `B`, in each rotation and sign.
+    {B R S : curve.Point} (ht : JointTableSpec z t B)
+    -- The fixed table `rt` holds the odd multiples of `R`.
+    (hr : TableSpec rt R)
+    -- The fixed table `st` holds the odd multiples of `S`.
+    (hs : TableSpec st S)
+    -- With `z`, the forms `p` and `q` lie on the curve and give the same point.
+    {p q : Coordinates} (h : PointAgreement (restoreZ z p) (restoreZ z q))
+    -- The joint digit and the digits of the two fixed tables.
+    (dv dr ds : UInt64) :
+    -- After the three digits are added to each, the two forms still agree.
     PointAgreement
       (restoreZ z (addPackedFixed z
         (addPackedFixed z (addPackedJoint p t dv) window rt dr) window st ds))
@@ -3762,7 +3752,7 @@ private theorem jointAdd_agrees (window : Window) {z : Montgomery} (hz : z ≠ 0
     (addPackedFixed_represents hz window (addPackedFixed_represents hz window hb hr dr) hs ds)
 
 private theorem packedJointChain_agrees (window : Window) {z : Montgomery} (hz : z ≠ 0)
-    {t : Vector JointEntry 6} {rt st : Vector Coordinates window.entries}
+    {t : Vector JointEntry 6} {rt st : Vector Coordinates window.tableSize}
     {B R S : curve.Point} (ht : JointTableSpec z t B) (hr : TableSpec rt R) (hs : TableSpec st S)
     (fuel : Nat) (a b c d : WordPair) :
     PointAgreement
@@ -3895,13 +3885,27 @@ private theorem signedComponent_spec (w : WordPair × Bool)
   have hv : signedValue (signedComponent w) = componentValue w := by omega
   exact ⟨hv, hv ▸ hComp⟩
 
-private theorem packedJointWords_represents {z : Montgomery}
-    (hz : z ≠ 0) {table : Vector JointEntry 6} {P : curve.Point}
-    (ht : JointTableSpec z table P) (k l : Montgomery.Raw) (a b : WordPair × Bool)
-    (ha : a.1.hi < 0x7fffffffffffffff) (hb : b.1.hi < 0x7fffffffffffffff)
+private theorem packedJointWords_represents
+    -- The value `z` is the denominator of the joint table.
+    {z : Montgomery}
+    -- The denominator `z` is nonzero.
+    (hz : z ≠ 0)
+    -- The joint table `table` and the point `P` are given.
+    {table : Vector JointEntry 6} {P : curve.Point}
+    -- With `z`, the joint table holds the basis multiples of `P`, in each rotation and sign.
+    (ht : JointTableSpec z table P)
+    -- The scalars `k` and `l`, and two components `a` and `b`, each a magnitude and a sign.
+    (k l : Montgomery.Raw) (a b : WordPair × Bool)
+    -- The high word of the magnitude of `a` is less than `2^63 - 1`.
+    (ha : a.1.hi < 0x7fffffffffffffff)
+    -- The high word of the magnitude of `b` is less than `2^63 - 1`.
+    (hb : b.1.hi < 0x7fffffffffffffff)
+    -- The components split `k`: `a P + b lambda P = k P`.
     (hvar : componentValue a • P + componentValue b • (lambda.val • P) = k.val • P) :
+    -- The words `aw` and `bw` are the components `a` and `b` as signed words.
     let aw := signedComponent a
     let bw := signedComponent b
+    -- With `z`, the joint chain of 129 steps represents `k P + l G`.
     Represents (restoreZ z (packedJointChain .width14 z table
       generatorTable14 generatorHighTable14 129 aw.lo aw.hi bw.lo bw.hi l.w0 l.w1 l.w2 l.w3))
       (k.val • P + l.val • Point.toPoint .generator) := by
@@ -3960,7 +3964,7 @@ private theorem addPreparedDigit_eq (p : Coordinates) (table : Vector Coordinate
     rw [signedPoint_twice]
 
 private theorem preparedChain_eq (window : Window) (table : Vector Coordinates 8)
-    (pn qn : Bool) (rt st : Vector Coordinates window.entries)
+    (pn qn : Bool) (rt st : Vector Coordinates window.tableSize)
     (fuel : Nat) (a b c d : WordPair) :
     preparedChain window (table.map prepare) pn qn rt st fuel a b c d =
       chainWordsFor window (selectedTable table false pn) (selectedTable table true qn)
@@ -3986,7 +3990,7 @@ private theorem addPackedPrepared_eq (p : Coordinates) (table : Vector Prepared 
 -- The single-step chain models each grouped doubling.
 
 private noncomputable def packedChainSingle (window : Window) (table : Vector Prepared 8)
-    (pn qn : Bool) (rt st : Vector Coordinates window.entries) :
+    (pn qn : Bool) (rt st : Vector Coordinates window.tableSize) :
     Nat → UInt64 → UInt64 → UInt64 → UInt64 →
       UInt64 → UInt64 → UInt64 → UInt64 → Coordinates
   | 0, _, _, _, _, _, _, _, _ => Coords.infinity
@@ -4002,7 +4006,7 @@ private noncomputable def packedChainSingle (window : Window) (table : Vector Pr
     addPacked (addPacked acc window rt dc) window st dd
 
 private theorem packedChainSingle_eq (window : Window) (table : Vector Prepared 8) (pn qn : Bool)
-    (rt st : Vector Coordinates window.entries) (fuel : Nat) (a b c d : WordPair) :
+    (rt st : Vector Coordinates window.tableSize) (fuel : Nat) (a b c d : WordPair) :
     packedChainSingle window table pn qn rt st fuel a.lo a.hi b.lo b.hi c.lo c.hi d.lo d.hi =
       preparedChain window table pn qn rt st fuel a b c d := by
   induction fuel generalizing a b c d with
@@ -4019,9 +4023,16 @@ private theorem packedChainSingle_eq (window : Window) (table : Vector Prepared 
       ha.2.2, hb.2.2, hc.2.2, hd.2.2]
     erw [ih]
 
-private theorem packedChain_even (window : Window) (table : Vector Prepared 8) (pn qn : Bool)
-    (rt st : Vector Coordinates window.entries) (n : Nat)
-    (a b c d : Recoded) (h : ((a.lo ||| b.lo ||| c.lo ||| d.lo) &&& 1) == 0) :
+private theorem packedChain_even
+    -- A window, the prepared table and the signs of the two components.
+    (window : Window) (table : Vector Prepared 8) (pn qn : Bool)
+    -- The two fixed tables, and the number `n` of steps after the first.
+    (rt st : Vector Coordinates window.tableSize) (n : Nat)
+    -- Four scalars, each in two words.
+    (a b c d : Recoded)
+    -- All four scalars are even.
+    (h : ((a.lo ||| b.lo ||| c.lo ||| d.lo) &&& 1) == 0) :
+    -- One more step doubles the chain on the four scalars shifted right by one bit.
     packedChainSingle window table pn qn rt st (n + 1) a.lo a.hi b.lo b.hi c.lo c.hi d.lo d.hi =
       double (packedChainSingle window table pn qn rt st n
         ((a.lo >>> 1) + (a.hi <<< 63)) (a.hi >>> 1)
@@ -4036,7 +4047,7 @@ private theorem packedChain_even (window : Window) (table : Vector Prepared 8) (
     addPacked, beq_self_eq_true, ↓reduceIte]
 
 private theorem packedChain_eq_single (window : Window) (table : Vector Prepared 8) (pn qn : Bool)
-    (rt st : Vector Coordinates window.entries) (fuel : Nat)
+    (rt st : Vector Coordinates window.tableSize) (fuel : Nat)
     (a0 a1 b0 b1 c0 c1 d0 d1 : UInt64) :
     packedChain window table pn qn rt st fuel a0 a1 b0 b1 c0 c1 d0 d1 =
       packedChainSingle window table pn qn rt st fuel a0 a1 b0 b1 c0 c1 d0 d1 := by
@@ -4151,14 +4162,29 @@ private theorem collectOdd_valid
   | succ n ih => exact collectOdd_succ_spec n Q ih
 
 private theorem collectOdd_spec
+    -- The count of further entries, a shared denominator `z`, two forms and two points are given.
     (more : Nat) {z : Montgomery} {p q : Coordinates}
-    {P Q : curve.Point} (hz : z ≠ 0) (hpz : p.z = 1) (hqz : q.z = 1)
-    (hp : Represents (restoreZ z p) P) (hq : Represents (restoreZ z q) Q)
+    -- The shared denominator is nonzero.
+    {P Q : curve.Point} (hz : z ≠ 0)
+    -- The form `p` carries the denominator 1.
+    (hpz : p.z = 1)
+    -- The form `q` carries the denominator 1.
+    (hqz : q.z = 1)
+    -- With the shared denominator, the form `p` represents `P`.
+    (hp : Represents (restoreZ z p) P)
+    -- With the shared denominator, the form `q` represents `Q`.
+    (hq : Represents (restoreZ z q) Q)
+    -- The factor that the list returns is nonzero.
     (hf : (collectOdd p q more).2 ≠ 0)
+    -- A position `i` of the list.
     (i : Nat) (hi : i < (collectOdd p q more).1.val.length) :
+    -- The list with its factor, and its entry at `i`.
     let out := collectOdd p q more
     let entry := out.1.val[i]'hi
-    entry.z = 1 ∧ Represents (restoreZ (out.2 * z) entry) (P + i • Q) :=
+    -- The entry carries the denominator 1.
+    entry.z = 1 ∧
+      -- With the factor times `z` as denominator, it represents `P + i Q`.
+      Represents (restoreZ (out.2 * z) entry) (P + i • Q) :=
   @collectOdd_valid more Q z p q P hz hpz hqz hp hq hf i _
     (List.getElem?_eq_getElem hi)
 
@@ -4177,15 +4203,32 @@ private theorem commonTable_array (p : Coordinates) :
   rfl
 
 private theorem collectOdd_vector_spec
+    -- The count of further entries, a shared denominator `z`, two forms and two points are given.
     (more : Nat) {z : Montgomery} {p q : Coordinates}
-    {P Q : curve.Point} (hz : z ≠ 0) (hpz : p.z = 1) (hqz : q.z = 1)
-    (hp : Represents (restoreZ z p) P) (hq : Represents (restoreZ z q) Q)
+    -- The shared denominator is nonzero.
+    {P Q : curve.Point} (hz : z ≠ 0)
+    -- The form `p` carries the denominator 1.
+    (hpz : p.z = 1)
+    -- The form `q` carries the denominator 1.
+    (hqz : q.z = 1)
+    -- With the shared denominator, the form `p` represents `P`.
+    (hp : Represents (restoreZ z p) P)
+    -- With the shared denominator, the form `q` represents `Q`.
+    (hq : Represents (restoreZ z q) Q)
+    -- The factor that the list returns is nonzero.
     (hf : (collectOdd p q more).2 ≠ 0)
+    -- A table and a denominator `den`.
     (table : Vector Coordinates (more + 1)) (den : Montgomery)
+    -- The table holds the entries of the list.
     (harray : table.toArray = (collectOdd p q more).1.val.toArray)
+    -- The denominator `den` is the factor of the list times `z`.
     (hden : den = (collectOdd p q more).2*z)
+    -- A position `i` of the table.
     (i : Fin (more + 1)) :
-    table[i.val].z = 1 ∧ Represents (restoreZ den table[i.val]) (P + i.val • Q) := by
+    -- The entry at `i` carries the denominator 1.
+    table[i.val].z = 1 ∧
+      -- With `den`, it represents `P + i Q`.
+      Represents (restoreZ den table[i.val]) (P + i.val • Q) := by
   have hi : i.val < (collectOdd p q more).1.val.length := by
     rw [(collectOdd p q more).1.property]
     exact i.isLt
@@ -4198,15 +4241,24 @@ private theorem collectOdd_vector_spec
   exact @collectOdd_spec more z p q P Q hz hpz hqz hp hq hf i.val hi
 
 private theorem commonTable_spec_with_double
+    -- The form `p` carries the denominator 1.
     {p d : Coordinates} {P : curve.Point} (hpz : p.z = 1)
-    (hp : Represents p P) (hd : Represents d (P + P))
+    -- The form `p` represents `P`.
+    (hp : Represents p P)
+    -- The form `d` represents `2 P`.
+    (hd : Represents d (P + P))
+    -- The denominator `den` of a table of eight forms is nonzero.
     (table : Vector Coordinates 8) (den : Montgomery) (hz : den ≠ 0)
+    -- The denominator `den` is the factor of the list below times the denominator of `d`.
     (hden :
       den = (collectOdd { scaleNumerators d.z p with z := 1 } {d with z := 1} 7).2 * d.z)
+    -- The table holds the eight entries of that list.
     (harray :
       table.toArray =
         (collectOdd { scaleNumerators d.z p with z := 1 } {d with z := 1} 7).1.val.toArray) :
+    -- Each entry `i` of the table carries the denominator 1.
     ∀ i : Fin 8, table[i.val].z = 1 ∧
+      -- With `den`, it represents `(2 i + 1) P`.
       Represents (restoreZ den table[i.val]) ((2*i.val+1) • P) := by
   let p' : Coordinates := { scaleNumerators d.z p with z := 1 }
   let q' : Coordinates := { d with z := 1 }
@@ -4271,9 +4323,16 @@ private theorem addPackedCommon_agrees
     rw [addCommon_eq_selected, addPrepared_eq, ← restoreZ_selected_signed]
     exact PointAgreement.of_represents ho hr
 
-private theorem packedChain_even_step (window : Window) (table : Vector Prepared 8) (pn qn : Bool)
-    (rt st : Vector Coordinates window.entries) (n : Nat)
-    (a b c d : WordPair) (h : ((a.lo ||| b.lo ||| c.lo ||| d.lo) &&& 1) == 0) :
+private theorem packedChain_even_step
+    -- A window, the prepared table and the signs of the two components.
+    (window : Window) (table : Vector Prepared 8) (pn qn : Bool)
+    -- The two fixed tables, and the number `n` of steps after the first.
+    (rt st : Vector Coordinates window.tableSize) (n : Nat)
+    -- Four scalars, each in two words.
+    (a b c d : WordPair)
+    -- All four scalars are even.
+    (h : ((a.lo ||| b.lo ||| c.lo ||| d.lo) &&& 1) == 0) :
+    -- One more step doubles the chain on the four scalars shifted right by one bit.
     packedChain window table pn qn rt st (n + 1) a.lo a.hi b.lo b.hi c.lo c.hi d.lo d.hi =
       double (packedChain window table pn qn rt st n
         ((a.lo >>> 1) + (a.hi <<< 63)) (a.hi >>> 1)
@@ -4285,13 +4344,23 @@ private theorem packedChain_even_step (window : Window) (table : Vector Prepared
     ⟨a.lo, a.hi, 0⟩ ⟨b.lo, b.hi, 0⟩ ⟨c.lo, c.hi, 0⟩ ⟨d.lo, d.hi, 0⟩ h
 
 private theorem packedCommonChain_agrees
-    (window : Window) {z : Montgomery} (hz : z ≠ 0)
+    -- The window sets the width of the signed digits of the two fixed tables.
+    (window : Window)
+    -- The shared denominator `z` is nonzero.
+    {z : Montgomery} (hz : z ≠ 0)
+    -- A table of eight forms with `z` omitted.
     {t : Vector Coordinates 8}
+    -- Each entry carries the denominator 1 and, with `z`, lies on the curve.
     (ht : ∀ i : Fin 8, t[i.val].z = 1 ∧ OnCurve (restoreZ z t[i.val]))
-    (pn qn : Bool) (rt st : Vector Coordinates window.entries)
-    (hr : ∀ i : Fin window.entries, OnCurve rt[i.val])
-    (hs : ∀ i : Fin window.entries, OnCurve st[i.val])
+    -- The signs of the two components, and the two fixed tables.
+    (pn qn : Bool) (rt st : Vector Coordinates window.tableSize)
+    -- Each entry of the first fixed table lies on the curve.
+    (hr : ∀ i : Fin window.tableSize, OnCurve rt[i.val])
+    -- Each entry of the second fixed table lies on the curve.
+    (hs : ∀ i : Fin window.tableSize, OnCurve st[i.val])
+    -- The number of steps, and the four scalars in two words each.
     (fuel : Nat) (a0 a1 b0 b1 c0 c1 d0 d1 : UInt64) :
+    -- With `z`, the shared-denominator chain agrees with the chain on the table with `z` restored.
     PointAgreement
       (restoreZ z (packedCommonChain window z (t.map prepareCommon) pn qn rt st fuel
         a0 a1 b0 b1 c0 c1 d0 d1))
@@ -4389,11 +4458,27 @@ private theorem packedCommonChain_agrees
                     exact hsingle (ih (next + 1) (by omega) _ _ _ _ _ _ _ _)
 
 private theorem chain_spec
-    (window : Window) (fuel : Nat) (p q : Stream 8) (r s : Stream window.entries)
-    (P Q R S : curve.Point) (hp : TableSpec p.table P) (hq : TableSpec q.table Q)
-    (hr : TableSpec r.table R) (hs : TableSpec s.table S)
-    (hpb : p.scalar.toNat ≤ scalarBound fuel) (hqb : q.scalar.toNat ≤ scalarBound fuel)
-    (hrb : r.scalar.toNat ≤ scalarBound fuel) (hsb : s.scalar.toNat ≤ scalarBound fuel) :
+    -- The window and the number `fuel` of steps are given.
+    (window : Window) (fuel : Nat)
+    -- The streams `p`, `q`, `r` and `s` each hold a scalar with its table of odd multiples.
+    (p q : Stream 8) (r s : Stream window.tableSize)
+    -- The table of `p` holds the odd multiples of `P`.
+    (P Q R S : curve.Point) (hp : TableSpec p.table P)
+    -- The table of `q` holds the odd multiples of `Q`.
+    (hq : TableSpec q.table Q)
+    -- The table of `r` holds the odd multiples of `R`.
+    (hr : TableSpec r.table R)
+    -- The table of `s` holds the odd multiples of `S`.
+    (hs : TableSpec s.table S)
+    -- The scalar of `p` is at most `2^(fuel - 1)`, and 0 when `fuel` is 0.
+    (hpb : p.scalar.toNat ≤ scalarBound fuel)
+    -- The scalar of `q` is at most `2^(fuel - 1)`, and 0 when `fuel` is 0.
+    (hqb : q.scalar.toNat ≤ scalarBound fuel)
+    -- The scalar of `r` is at most `2^(fuel - 1)`, and 0 when `fuel` is 0.
+    (hrb : r.scalar.toNat ≤ scalarBound fuel)
+    -- The scalar of `s` is at most `2^(fuel - 1)`, and 0 when `fuel` is 0.
+    (hsb : s.scalar.toNat ≤ scalarBound fuel) :
+    -- The chain represents the sum of the four scalars times their points.
     Represents (chainFor window fuel p q r s)
       (p.scalar.toNat • P + q.scalar.toNat • Q + r.scalar.toNat • R + s.scalar.toNat • S) := by
   induction fuel generalizing p q r s with
@@ -4450,8 +4535,14 @@ private theorem selectedTable_component_spec
   have h := signedTable_spec ht' r
   cases neg <;> simpa [r] using h
 
-private theorem packedComponents_represents {t : Vector Coordinates 8} {P : curve.Point}
-    (ht : TableSpec t P) (a b : WordPair × Bool) (c d : WordPair) :
+private theorem packedComponents_represents
+    -- A table of eight forms, and a point `P`.
+    {t : Vector Coordinates 8} {P : curve.Point}
+    -- The table holds the odd multiples of `P`.
+    (ht : TableSpec t P)
+    -- Two components `a` and `b`, each a magnitude and a sign, and two scalars `c` and `d`.
+    (a b : WordPair × Bool) (c d : WordPair) :
+    -- The chain of 129 steps represents `a P + b lambda P + c G + d 2^128 G`.
     Represents
       (packedChain .width14 (t.map prepare) a.2 b.2 generatorTable14 generatorHighTable14
         129 a.1.lo a.1.hi b.1.lo b.1.hi c.lo c.hi d.lo d.hi)
@@ -4470,10 +4561,19 @@ private theorem packedComponents_represents {t : Vector Coordinates 8} {P : curv
   erw [packedChain_eq_single, packedChainSingle_eq, preparedChain_eq]
   simpa only [chainFor, Stream.scalar, component_nsmul] using h
 
-private theorem packedCommonComponents_represents {t : Vector Coordinates 8}
-    {z : Montgomery} {P : curve.Point} (hz : z ≠ 0)
+private theorem packedCommonComponents_represents
+    -- A table `t` of eight forms, a shared denominator `z` and a point `P` are given.
+    {t : Vector Coordinates 8}
+    {z : Montgomery} {P : curve.Point}
+    -- The shared denominator `z` is nonzero.
+    (hz : z ≠ 0)
+    -- Each entry carries the denominator 1 and, with `z`, lies on the curve.
     (ht : ∀ i : Fin 8, t[i.val].z = 1 ∧ OnCurve (restoreZ z t[i.val]))
-    (hv : TableSpec (t.map (restoreZ z)) P) (a b : WordPair × Bool) (c d : WordPair) :
+    -- With `z` restored, the table holds the odd multiples of `P`.
+    (hv : TableSpec (t.map (restoreZ z)) P)
+    -- Two components `a` and `b`, each a magnitude and a sign, and two scalars `c` and `d`.
+    (a b : WordPair × Bool) (c d : WordPair) :
+    -- With `z`, the chain of 129 steps represents `a P + b lambda P + c G + d 2^128 G`.
     Represents
       (restoreZ z (packedCommonChain .width14 z (t.map prepareCommon) a.2 b.2
         generatorTable14 generatorHighTable14 129 a.1.lo a.1.hi b.1.lo b.1.hi c.lo c.hi d.lo d.hi))
@@ -4487,10 +4587,17 @@ private theorem packedCommonComponents_represents {t : Vector Coordinates 8}
   exact ⟨h.1, h.2.2.trans hRef.2⟩
 
 private theorem packedApproxRawComponents_represents
+    -- A table of eight forms, a nonzero shared denominator `z`, and a point `P`.
     {t : Vector Coordinates 8} {z : Montgomery} {P : curve.Point} (hz : z ≠ 0)
+    -- Each entry carries the denominator 1 and, with `z`, lies on the curve.
     (ht : ∀ i : Fin 8, t[i.val].z = 1 ∧ OnCurve (restoreZ z t[i.val]))
-    (hv : TableSpec (t.map (restoreZ z)) P) (k l : Montgomery.Raw) (a b : WordPair × Bool)
+    -- With `z` restored, the table holds the odd multiples of `P`.
+    (hv : TableSpec (t.map (restoreZ z)) P)
+    -- The scalars `k` and `l`, and two components `a` and `b`, each a magnitude and a sign.
+    (k l : Montgomery.Raw) (a b : WordPair × Bool)
+    -- The components split `k`: `a P + b lambda P = k P`.
     (hVar : componentValue a • P + componentValue b • (lambda.val • P) = k.val • P) :
+    -- With `z`, the chain on the components and the words of `l` represents `k P + l G`.
     Represents (restoreZ z (packedCommonChain .width14 z (t.map prepareCommon) a.2 b.2
       generatorTable14 generatorHighTable14 129 a.1.lo a.1.hi b.1.lo b.1.hi
       l.w0 l.w1 l.w2 l.w3)) (k.val • P + l.val • Point.toPoint .generator) := by
@@ -4550,11 +4657,19 @@ attribute [local irreducible] splitScalarWords commonTable
 
 /-- On an affine form with a nonzero table denominator, the common chain runs. -/
 private theorem mulCommon_affine_eq
+    -- The scalars `k` and `l`, the form `p`, and a table `t`.
     (k l : Fn) (p : Coordinates) {t : Vector Coordinates 8}
-    {z : Montgomery} (hp : p.z = 1) (ht : commonTable p = (t,z)) (hz : z ≠ 0) :
+    -- The form `p` is affine.
+    {z : Montgomery} (hp : p.z = 1)
+    -- The common table of `p` is `t` with denominator `z`.
+    (ht : commonTable p = (t,z))
+    -- The denominator `z` is nonzero.
+    (hz : z ≠ 0) :
+    -- The two components of `k` from the split, and the words of `l`.
     let a := (splitScalarWords (Montgomery.rawOfNat k.val)).1
     let b := (splitScalarWords (Montgomery.rawOfNat k.val)).2
     let lw := Montgomery.rawOfNat l.val
+    -- The multiplication is the common chain of 129 steps with `z` restored.
     mulCommon k p l =
       restoreZ z (packedCommonChain .width14 z (t.map prepareCommon) a.2 b.2
         generatorTable14 generatorHighTable14 129 a.1.lo a.1.hi b.1.lo b.1.hi
@@ -4601,14 +4716,23 @@ attribute [local irreducible] splitScalarWords commonJointTable
 
 /-- On the joint branch, the multiplication is the joint chain with its denominator restored. -/
 private theorem mulProjective_joint_eq
+    -- The scalars `k` and `l`, the form `p`, and a joint table `t`.
     (k l : Fn) (p : Coordinates) {t : Vector JointEntry 6}
+    -- The form `p` is affine.
     {z : Montgomery} (hp : p.z = 1)
-    (ht : commonJointTable p = (t,z)) (hz : z ≠ 0)
+    -- The joint table of `p` is `t` with denominator `z`.
+    (ht : commonJointTable p = (t,z))
+    -- The denominator `z` is nonzero.
+    (hz : z ≠ 0)
+    -- The magnitude of the first component of `k` has its high word below `2^63 - 1`.
     (ha : (splitScalarWords (Montgomery.rawOfNat k.val)).1.1.hi < 0x7fffffffffffffff)
+    -- The magnitude of the second component of `k` has its high word below `2^63 - 1`.
     (hb : (splitScalarWords (Montgomery.rawOfNat k.val)).2.1.hi < 0x7fffffffffffffff) :
+    -- The two components of `k` as signed words, and the words of `l`.
     let a := signedComponent (splitScalarWords (Montgomery.rawOfNat k.val)).1
     let b := signedComponent (splitScalarWords (Montgomery.rawOfNat k.val)).2
     let lw := Montgomery.rawOfNat l.val
+    -- The multiplication is the joint chain of 129 steps with `z` restored.
     mulProjective k p l = restoreZ z (packedJointChain .width14 z t
       generatorTable14 generatorHighTable14 129 a.lo a.hi b.lo b.hi lw.w0 lw.w1 lw.w2 lw.w3) := by
   have hguard : (decide ((splitScalarWords (Montgomery.rawOfNat k.val)).1.1.hi <

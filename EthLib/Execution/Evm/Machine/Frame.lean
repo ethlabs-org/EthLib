@@ -245,6 +245,17 @@ instance : LawfulGasMeter StateGasMeter where
     · simp only [↓reduceIte, StateGasMeter.repay]
       omega
 
+/-- Run a body that works with any lawful gas meter, with the gas meter of the fork `fork`.
+
+From Glamsterdam it is the meter of EIP-8037, with state gas.
+
+Before Glamsterdam it is one counter of the gas left. -/
+-- Inlined before compilation, so each branch compiles a run specialized to its own meter.
+@[macro_inline]
+def withForkMeter {α : Type} (fork : Fork)
+    (run : (Meter : Type) → [GasMeter Meter] → [LawfulGasMeter Meter] → α) : α :=
+  if fork ≥ .glamsterdam then run StateGasMeter else run Nat
+
 /-- A message at fork `fork`: a call to an account, or the creation of a contract. -/
 structure Message (fork : Fork) where
   /-- The block that runs the code. -/
@@ -263,8 +274,8 @@ structure Message (fork : Fork) where
   reservoir : Nat := 0
   /-- The wei that the message sends. -/
   value : U256
-  /-- The call data. -/
-  data : ByteArray
+  /-- The calldata, the input of the call, which is empty for a creation. -/
+  calldata : ByteArray
   /-- The account whose code runs, or none for a creation. -/
   codeAddress : Option Address
   /-- The code that runs.
@@ -308,7 +319,14 @@ structure Substate where
   accessedStorageKeys : Std.ExtTreeMap Address (Std.ExtTreeSet Bytes32)
 
 /-- The substate with no account, no log, no refund and no access. -/
-def Substate.empty : Substate := ⟨∅, #[], #[], ∅, 0, ∅, ∅⟩
+def Substate.empty : Substate :=
+  { accountsToDelete := ∅
+    logs := #[]
+    simulatedLogs := #[]
+    touchedAccounts := ∅
+    refundCounter := 0
+    accessedAddresses := ∅
+    accessedStorageKeys := ∅ }
 
 /-- The state of one frame of execution at fork `fork`, with a gas meter of type `Meter`. -/
 structure Evm (fork : Fork) (Meter : Type) where

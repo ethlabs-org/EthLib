@@ -44,7 +44,7 @@ A validator with BLS credentials may change them once to an address, signed by i
 
 [EIP-4895]: https://eips.ethereum.org/EIPS/eip-4895#new-field-in-the-execution-payload-withdrawals
 [EIP-7251]: https://eips.ethereum.org/EIPS/eip-7251#consensus-layer-1
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#beacon-chain-changes
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#beacon-chain-changes
 -/
 
 @[expose] public section
@@ -76,13 +76,13 @@ def isFullyWithdrawableValidator (fork : Base.Fork) (validator : Validator) (bal
 
 /-- The largest effective balance of a validator for the sweep at a fork.
 
-It is the cap that `withdrawalMaxEffectiveBalance` gives.
+It is the cap that `maxEffectiveBalanceAtFork` gives.
 
 So from Izar it is the validator's own `max_effective_balance`.
 
 Source: izar/beacon-chain.md:2983 at 1880af939. -/
 def sweepMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validator : Validator) : Gwei :=
-  withdrawalMaxEffectiveBalance preset fork validator
+  maxEffectiveBalanceAtFork preset fork validator
 
 /-- From Capella: whether a validator may withdraw the excess of its balance.
 
@@ -136,6 +136,16 @@ structure ExpectedWithdrawals where
   processedSweepWithdrawalsCount : UInt64
   deriving Repr
 
+/-- A part of the expected withdrawals: its withdrawals, the next index and the entries it read. -/
+structure WithdrawalsPart where
+  /-- The withdrawals of the part, in their order. -/
+  withdrawals : Array Withdrawal
+  /-- The withdrawal index that the next withdrawal takes. -/
+  withdrawalIndex : WithdrawalIndex
+  /-- The number of entries that the part read: queued withdrawals, builders or validators. -/
+  processedCount : Nat
+  deriving Repr
+
 /-- The withdrawals with one more at their end, at the next withdrawal index, which then grows.
 
 An index of 2^64 is an error. -/
@@ -144,7 +154,11 @@ def appendWithdrawal (withdrawals : Array Withdrawal) (withdrawalIndex : Withdra
     Except AccessorError (Array Withdrawal × WithdrawalIndex) := do
   -- The withdrawal takes the next withdrawal index `w`, which becomes `w + 1`.
   let next ← liftArith (addChecked withdrawalIndex 1)
-  return (withdrawals.push ⟨withdrawalIndex, index, address, amount⟩, next)
+  return (withdrawals.push
+    { index := withdrawalIndex
+      validatorIndex := index
+      address
+      amount }, next)
 
 /-- From Gloas: the queued builder withdrawals that the next payload pays, in their order.
 
@@ -153,19 +167,19 @@ The prior withdrawals must leave at least one place in the payload.
 The result is the withdrawals, the next withdrawal index and the number of queued ones read. -/
 def getBuilderWithdrawals (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (withdrawalIndex : WithdrawalIndex) (prior : Array Withdrawal) :
-    Except TransitionError (Array Withdrawal × WithdrawalIndex × Nat) := do
+    Except TransitionError WithdrawalsPart := do
   -- The limit is `MAX_WITHDRAWALS_PER_PAYLOAD - 1`, and the prior withdrawals stay within it.
   let limit ← liftAccessor (liftArith (subChecked preset.MAX_WITHDRAWALS_PER_PAYLOAD 1))
   ensure (prior.size ≤ limit.toNat) (.priorWithdrawalsAtLimit prior.size limit.toNat)
   let rec loop (queue : List BuilderPendingWithdrawal) (withdrawals : Array Withdrawal)
       (withdrawalIndex : WithdrawalIndex) (processed : Nat) :
-      Except TransitionError (Array Withdrawal × WithdrawalIndex × Nat) :=
+      Except TransitionError WithdrawalsPart :=
     match queue with
-    | [] => return (withdrawals, withdrawalIndex, processed)
+    | [] => return { withdrawals, withdrawalIndex, processedCount := processed }
     | pending :: rest =>
       -- The reading stops once the withdrawals reach the limit.
       if limit.toNat ≤ prior.size + withdrawals.size then
-        return (withdrawals, withdrawalIndex, processed)
+        return { withdrawals, withdrawalIndex, processedCount := processed }
       else do
         -- Each pays its amount to its address, under the index that names its builder.
         let (withdrawals, withdrawalIndex) ← liftAccessor (appendWithdrawal withdrawals
@@ -197,7 +211,7 @@ The prior withdrawals must leave at least one place in the payload.
 The result is the withdrawals, the next withdrawal index and the number of builders visited. -/
 def getBuildersSweepWithdrawals (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (withdrawalIndex : WithdrawalIndex) (prior : Array Withdrawal) :
-    Except TransitionError (Array Withdrawal × WithdrawalIndex × Nat) := do
+    Except TransitionError WithdrawalsPart := do
   let epoch := getCurrentEpoch state
   let count := (state.builders gloas).data.size
   -- The limit is `MAX_WITHDRAWALS_PER_PAYLOAD - 1`, and the prior withdrawals stay within it.
@@ -205,13 +219,13 @@ def getBuildersSweepWithdrawals (state : BeaconState preset fork) (gloas : .glam
   ensure (prior.size ≤ limit.toNat) (.priorWithdrawalsAtLimit prior.size limit.toNat)
   let rec loop (visits : Nat) (withdrawals : Array Withdrawal) (withdrawalIndex : WithdrawalIndex)
       (index : BuilderIndex) (processed : Nat) :
-      Except TransitionError (Array Withdrawal × WithdrawalIndex × Nat) :=
+      Except TransitionError WithdrawalsPart :=
     match visits with
-    | 0 => return (withdrawals, withdrawalIndex, processed)
+    | 0 => return { withdrawals, withdrawalIndex, processedCount := processed }
     | visits + 1 =>
       -- The sweep stops once the withdrawals reach the limit.
       if limit.toNat ≤ prior.size + withdrawals.size then
-        return (withdrawals, withdrawalIndex, processed)
+        return { withdrawals, withdrawalIndex, processedCount := processed }
       else do
         -- The balance left after the earlier withdrawals of the payload.
         let builder ← liftAccessor (getBuilder state gloas index)
@@ -237,7 +251,7 @@ The prior withdrawals must stay within the limit, which leaves at least one plac
 The result is the withdrawals, the next withdrawal index and the number of queued ones read. -/
 def getPendingPartialWithdrawals (state : BeaconState preset fork) (electra : .pectra ≤ fork)
     (withdrawalIndex : WithdrawalIndex) (prior : Array Withdrawal) :
-    Except TransitionError (Array Withdrawal × WithdrawalIndex × Nat) := do
+    Except TransitionError WithdrawalsPart := do
   let epoch := getCurrentEpoch state
   -- The limit is the prior count plus `MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP`.
   --
@@ -248,13 +262,13 @@ def getPendingPartialWithdrawals (state : BeaconState preset fork) (electra : .p
   ensure (prior.size ≤ limit) (.priorWithdrawalsAtLimit prior.size limit)
   let rec loop (queue : List PendingPartialWithdrawal) (withdrawals : Array Withdrawal)
       (withdrawalIndex : WithdrawalIndex) (processed : Nat) :
-      Except TransitionError (Array Withdrawal × WithdrawalIndex × Nat) :=
+      Except TransitionError WithdrawalsPart :=
     match queue with
-    | [] => return (withdrawals, withdrawalIndex, processed)
+    | [] => return { withdrawals, withdrawalIndex, processedCount := processed }
     | pending :: rest =>
       -- The reading stops at a withdrawal not yet withdrawable, or once at the limit.
       if epoch < pending.withdrawableEpoch ∨ limit ≤ prior.size + withdrawals.size then
-        return (withdrawals, withdrawalIndex, processed)
+        return { withdrawals, withdrawalIndex, processedCount := processed }
       else do
         -- The balance `b` left after the earlier withdrawals of the payload.
         let index := pending.validatorIndex
@@ -278,7 +292,7 @@ The prior withdrawals must leave a place.
 The result is the withdrawals, the next withdrawal index and the number of validators visited. -/
 def getValidatorsSweepWithdrawals (state : BeaconState preset fork) (capella : .shapella ≤ fork)
     (withdrawalIndex : WithdrawalIndex) (prior : Array Withdrawal) :
-    Except TransitionError (Array Withdrawal × WithdrawalIndex × Nat) := do
+    Except TransitionError WithdrawalsPart := do
   let epoch := getCurrentEpoch state
   let count := state.validators.data.size
   -- The limit is `MAX_WITHDRAWALS_PER_PAYLOAD`, and the prior withdrawals leave a place.
@@ -286,13 +300,13 @@ def getValidatorsSweepWithdrawals (state : BeaconState preset fork) (capella : .
   ensure (prior.size < limit) (.priorWithdrawalsAtLimit prior.size limit)
   let rec loop (visits : Nat) (withdrawals : Array Withdrawal) (withdrawalIndex : WithdrawalIndex)
       (index : ValidatorIndex) (processed : Nat) :
-      Except TransitionError (Array Withdrawal × WithdrawalIndex × Nat) :=
+      Except TransitionError WithdrawalsPart :=
     match visits with
-    | 0 => return (withdrawals, withdrawalIndex, processed)
+    | 0 => return { withdrawals, withdrawalIndex, processedCount := processed }
     | visits + 1 =>
       -- The sweep stops once the withdrawals reach the limit.
       if limit ≤ prior.size + withdrawals.size then
-        return (withdrawals, withdrawalIndex, processed)
+        return { withdrawals, withdrawalIndex, processedCount := processed }
       else do
         -- The balance `b` left after the earlier withdrawals of the payload.
         let validator ← liftAccessor (getValidator state index)
@@ -334,32 +348,38 @@ def getExpectedWithdrawals (state : BeaconState preset fork) (capella : .shapell
   -- The withdrawal indices start at the next withdrawal index of the state.
   let start := state.nextWithdrawalIndex capella
   -- From Gloas the queued builder withdrawals come first, as EIP-7732 specifies.
-  let (builders, withdrawalIndex, builderCount) ←
+  let builders ←
     (if gloas : .glamsterdam ≤ fork then getBuilderWithdrawals state gloas start #[]
-    else pure (#[], start, 0))
+    else pure { withdrawals := #[], withdrawalIndex := start, processedCount := 0 })
   -- From Electra the queued partial withdrawals follow.
-  let (partials, withdrawalIndex, partialCount) ←
+  let partials ←
     (if electra : .pectra ≤ fork then
-      getPendingPartialWithdrawals state electra withdrawalIndex builders
-    else pure (#[], withdrawalIndex, 0))
+      getPendingPartialWithdrawals state electra builders.withdrawalIndex builders.withdrawals
+    else
+      pure { withdrawals := #[], withdrawalIndex := builders.withdrawalIndex, processedCount := 0 })
   -- The partial withdrawals follow the builder withdrawals.
-  let prior := builders ++ partials
+  let prior := builders.withdrawals ++ partials.withdrawals
   -- From Gloas the sweep of builders follows.
-  let (buildersSweep, withdrawalIndex, buildersSweepCount) ←
+  let buildersSweep ←
     (if gloas : .glamsterdam ≤ fork then
-      getBuildersSweepWithdrawals state gloas withdrawalIndex prior
-    else pure (#[], withdrawalIndex, 0))
+      getBuildersSweepWithdrawals state gloas partials.withdrawalIndex prior
+    else
+      pure { withdrawals := #[], withdrawalIndex := partials.withdrawalIndex, processedCount := 0 })
   -- The withdrawals of the sweep of builders follow.
-  let prior := prior ++ buildersSweep
+  let prior := prior ++ buildersSweep.withdrawals
   -- The sweep of validators always comes last.
-  let (sweep, _, sweepCount) ←
-    getValidatorsSweepWithdrawals state capella withdrawalIndex prior
+  let sweep ← getValidatorsSweepWithdrawals state capella buildersSweep.withdrawalIndex prior
   -- The parts count in naturals, and each count fails here if it reaches `2^64`.
-  let builderCount ← liftAccessor (liftArith (Uint64.ofNatChecked builderCount))
-  let partialCount ← liftAccessor (liftArith (Uint64.ofNatChecked partialCount))
-  let buildersSweepCount ← liftAccessor (liftArith (Uint64.ofNatChecked buildersSweepCount))
-  let sweepCount ← liftAccessor (liftArith (Uint64.ofNatChecked sweepCount))
-  return ⟨prior ++ sweep, builderCount, partialCount, buildersSweepCount, sweepCount⟩
+  let builderCount ← liftAccessor (liftArith (Uint64.ofNatChecked builders.processedCount))
+  let partialCount ← liftAccessor (liftArith (Uint64.ofNatChecked partials.processedCount))
+  let buildersSweepCount ←
+    liftAccessor (liftArith (Uint64.ofNatChecked buildersSweep.processedCount))
+  let sweepCount ← liftAccessor (liftArith (Uint64.ofNatChecked sweep.processedCount))
+  return { withdrawals := prior ++ sweep.withdrawals
+           processedBuilderWithdrawalsCount := builderCount
+           processedPartialWithdrawalsCount := partialCount
+           processedBuildersSweepCount := buildersSweepCount
+           processedSweepWithdrawalsCount := sweepCount }
 
 /-! ## Processing the withdrawals -/
 
@@ -428,24 +448,21 @@ def updatePendingPartialWithdrawals (state : BeaconState preset fork) (electra :
   let queue := state.pendingPartialWithdrawals electra
   -- The queue without its first `count` entries, those that were read.
   let rest : PendingPartialWithdrawals preset fork :=
-    ⟨queue.data.extract count.toNat queue.data.size, fun before => by
-      have := queue.bound before
-      simp only [Array.size_extract]
-      omega⟩
+    ⟨queue.data.extract count.toNat queue.data.size,
+      withinBound_of_le (by simp only [Array.size_extract]; omega) queue.bound⟩
   { state with pendingPartialWithdrawals := fun _ => rest }
 
 /-- From Gloas: the state that records the withdrawals that the next payload must carry.
 
-The list type has the limit `MAX_WITHDRAWALS_PER_PAYLOAD`, so more withdrawals are an SSZ error.
-
-Upstream commit 2465d6cdb gives `Withdrawals` that `LIMIT`; spec 43baf66f3 carries it. -/
+The list holds at most `MAX_WITHDRAWALS_PER_PAYLOAD` withdrawals, and more is an error. -/
 def updatePayloadExpectedWithdrawals (state : BeaconState preset fork)
-    (_gloas : .glamsterdam ≤ fork) (withdrawals : Array Withdrawal) :
+    (withdrawals : Array Withdrawal) :
     Except AccessorError (BeaconState preset fork) :=
   -- The next payload must carry exactly these withdrawals, as EIP-7732 specifies.
-  if fits : withdrawals.size ≤ preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat then
-    .ok { state with payloadExpectedWithdrawals := fun _ => ⟨withdrawals, fits⟩ }
-  else .error (.ssz (.overLimit preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat withdrawals.size))
+  if within : withdrawals.size ≤ preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat then
+    .ok { state with
+      payloadExpectedWithdrawals := fun _ => .ofSszList ⟨withdrawals, within⟩ }
+  else .error (.listFull preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat)
 
 /-- From Gloas: the state without the queued builder withdrawals that were read. -/
 def updateBuilderPendingWithdrawals (state : BeaconState preset fork)
@@ -489,9 +506,8 @@ def applyExpectedWithdrawals (state : BeaconState preset fork) (capella : .shape
   --
   -- The queued builder withdrawals that were read then leave the queue.
   let state ← (if gloas : .glamsterdam ≤ fork then do
-      let recorded ← updatePayloadExpectedWithdrawals state gloas expected.withdrawals
-      pure (updateBuilderPendingWithdrawals recorded gloas
-        expected.processedBuilderWithdrawalsCount)
+      let state ← updatePayloadExpectedWithdrawals state expected.withdrawals
+      pure (updateBuilderPendingWithdrawals state gloas expected.processedBuilderWithdrawalsCount)
     else pure state)
   -- From Electra, so do the queued partial withdrawals that were read.
   let state := if electra : .pectra ≤ fork then
@@ -508,7 +524,7 @@ def applyExpectedWithdrawals (state : BeaconState preset fork) (capella : .shape
 
 From Gloas the block carries no payload, as [EIP-7732] specifies.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#state-transition
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#state-transition
 -/
 def processWithdrawals (state : BeaconState preset fork) (capella : .shapella ≤ fork)
     (payload : Until .glamsterdam fork (ExecutionPayload preset fork)) :
@@ -530,10 +546,10 @@ def processWithdrawals (state : BeaconState preset fork) (capella : .shapella �
 
 /-! ## Changes of BLS credentials -/
 
-/-- From Capella: the credentials that name an address.
+/-- From Capella: the `0x01` credentials of an address.
 
 They hold the execution address prefix, 11 zero bytes and the address. -/
-def executionCredentials (address : ExecutionAddress) : Bytes32 :=
+def eth1WithdrawalCredentials (address : ExecutionAddress) : Bytes32 :=
   -- Byte 0 is `0x01`, bytes 1 to 11 are 0, and bytes 12 to 31 are the address.
   Vector.ofFn fun i =>
     if i.val = 0 then ETH1_ADDRESS_WITHDRAWAL_PREFIX[0]
@@ -557,10 +573,10 @@ def processBlsToExecutionChange (config : Config) (checks : SignatureChecks)
   let domain ← liftSsz (computeDomain config DOMAIN_BLS_TO_EXECUTION_CHANGE
     (genesisValidatorsRoot := state.genesisValidatorsRoot))
   let signingRoot ← liftSsz (computeSigningRoot change domain)
-  ensure (checks.verify change.fromBlsPubkey (packBytes signingRoot) signed.signature = true)
+  ensure (checks.verify change.fromBlsPubkey (bytesOfVector signingRoot) signed.signature = true)
     (.invalidBlsChangeSignature index signingRoot)
   -- The validator gets the credentials that name the address of the change.
   liftAccessor (state.setValidator index
-    { validator with withdrawalCredentials := executionCredentials change.toExecutionAddress })
+    { validator with withdrawalCredentials := eth1WithdrawalCredentials change.toExecutionAddress })
 
 end EthLib.Consensus

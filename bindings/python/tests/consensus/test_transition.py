@@ -14,6 +14,7 @@ from raising import raises
 from . import rejections
 from .containers import FORKS
 from .test_data_column import replacements
+from .test_gossip_validation import disagreement
 
 FILES = Path(__file__).resolve().parents[4] / "tests" / "consensus" / "transition"
 
@@ -24,7 +25,6 @@ def _phase0_pre() -> bytes:
 
 
 # The forks at which EthLib runs each group, as runner and handler.
-# No case runs at Heze: the Heze states of the pinned release hold EIP-7805, which Heze dropped.
 GROUPS = {
     "sanity/slots": (
         "phase0",
@@ -35,6 +35,7 @@ GROUPS = {
         "electra",
         "fulu",
         "gloas",
+        "heze",
     ),
     "sanity/blocks": (
         "phase0",
@@ -45,6 +46,7 @@ GROUPS = {
         "electra",
         "fulu",
         "gloas",
+        "heze",
     ),
     "finality/finality": (
         "phase0",
@@ -55,6 +57,7 @@ GROUPS = {
         "electra",
         "fulu",
         "gloas",
+        "heze",
     ),
     "random/random": (
         "phase0",
@@ -65,6 +68,7 @@ GROUPS = {
         "electra",
         "fulu",
         "gloas",
+        "heze",
     ),
     # A transition case lies under the fork after its fork epoch.
     "transition/core": (
@@ -75,13 +79,14 @@ GROUPS = {
         "electra",
         "fulu",
         "gloas",
+        "heze",
     ),
 }
 
 # The release archives that hold the cases.
 ARCHIVES = {
-    "minimal": "consensus-specs/v1.7.0-beta.5/minimal",
-    "mainnet": "consensus-specs/v1.7.0-beta.5/mainnet",
+    "minimal": "consensus-specs/v1.7.0/minimal",
+    "mainnet": "consensus-specs/v1.7.0/mainnet",
 }
 
 
@@ -147,7 +152,15 @@ def run_case(preset: str, fork: str, group: str, case: Path) -> None:
     else:
         with pytest.raises(consensus.TransitionError) as rejected:
             advance(state)
-        rejections.check_transition(rejected.value, case)
+        # A decode error names no block, so only a single block can be its cause.
+        single = group == "sanity/blocks" and meta["blocks_count"] == 1
+        rejections.check_transition(
+            rejected.value,
+            case,
+            (lambda: consensus.state_transitions(preset, FORKS[fork], state, [], verify, config))
+            if single
+            else None,
+        )
 
 
 def _cases() -> list[pytest.ParameterSet]:
@@ -156,9 +169,10 @@ def _cases() -> list[pytest.ParameterSet]:
     for pre in sorted(FILES.rglob("pre.ssz_snappy")):
         case = pre.parent
         preset, fork, runner, handler = case.relative_to(FILES).parts[:4]
+        path = case.relative_to(FILES).as_posix()
         cases.append(
             pytest.param(
-                preset, fork, f"{runner}/{handler}", case, id=case.relative_to(FILES).as_posix()
+                preset, fork, f"{runner}/{handler}", case, id=path, marks=disagreement(path)
             )
         )
     return cases
@@ -185,7 +199,10 @@ def _archive_cases() -> list[pytest.ParameterSet]:
                         f"{runner}/{handler}",
                         case,
                         id=f"{preset}/{case.relative_to(base).as_posix()}",
-                        marks=pytest.mark.archive(name),
+                        marks=[
+                            pytest.mark.archive(name),
+                            *disagreement(f"{preset}/{case.relative_to(base).as_posix()}"),
+                        ],
                     )
                 )
     # An empty list would skip the test in silence, so a wrong path in an archive fails here.

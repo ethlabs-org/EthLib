@@ -9,11 +9,11 @@ The opcode trace of a transaction, as the opcode logger of the debug methods ret
 
 Where the source leaves a choice open, the docs of each field say what this specification picks.
 
-Source: [`opcode-tracer.yaml`][schema], at commit `32fae20` of execution-apis.
+Source: [`opcode-tracer.yaml`][schema], at commit `074c220` of execution-apis.
 
 That schema gives the entries, the configuration and the trace.
 
-[schema]: https://github.com/ethereum/execution-apis/blob/32fae20be73cdecc8881559682f533ec371e17d3/src/schemas/opcode-tracer.yaml
+[schema]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/schemas/opcode-tracer.yaml
 -/
 
 @[expose] public section
@@ -155,7 +155,7 @@ structure StructLog where
 
   A step that halts its frame exceptionally counts 0, though it burns all the execution gas left.
 
-  From Glamsterdam, state gas that spills into the gas left counts when the step keeps it. -/
+  From Glamsterdam, no state gas counts, even when it spills into the gas left or comes back. -/
   gasCost : Nat
   /-- The depth of the frame, 1 for the frame of the transaction. -/
   depth : Nat
@@ -208,7 +208,7 @@ structure Tracer where
   /-- The refund counters of the frames that called the current one, outermost first. -/
   refunds : List Int := []
   /-- The refund that the authorizations of the transaction give before its first frame. -/
-  authorized : Nat := 0
+  authorizationRefund : Nat := 0
 
 /-- The slots after one more slot is seen with its value, which replaces any earlier value. -/
 def setSlot (slots : List (Bytes32 × U256)) (key : Bytes32) (value : U256) :
@@ -275,15 +275,20 @@ def collisionGas {fork : Fork} {Meter : Type} [GasMeter Meter] (evm : Evm fork M
 
 /-- The gas cost that the logger reports for the step `result` of `evm`.
 
-It is 0 when the step halts the frame exceptionally. -/
+It is 0 when the step halts the frame exceptionally.
+
+It reads the gas held, so state gas that spills or refills does not count. -/
 def stepCost {fork : Fork} {Meter : Type} [GasMeter Meter] (evm : Evm fork Meter)
     (result : Except EvmError (StepResult fork Meter)) : Nat :=
   -- A step that halts its frame exceptionally counts 0, as the source asks.
   if (stepError result).isSome then 0 else
   match result with
   | .ok (.next after) =>
-    let beforeGas := GasMeter.gasLeft evm.gas
-    let afterGas := GasMeter.gasLeft after.gas
+    -- The gas held adds to the gas left the state gas paid from it, which a rollback gives back.
+    --
+    -- A charge of state gas and a refill keep it, so only execution gas counts.
+    let beforeGas := GasMeter.gasHeld evm.gas
+    let afterGas := GasMeter.gasHeld after.gas
     match stepOp evm with
     -- A call that starts no message counts its grant, which comes back with the stipend.
     --
@@ -297,7 +302,7 @@ def stepCost {fork : Fork} {Meter : Type} [GasMeter Meter] (evm : Evm fork Meter
   --
   -- A creation leaves out the gas that it passes on to its initcode.
   | .ok (.child caller message _) =>
-    let paid := GasMeter.gasLeft evm.gas - GasMeter.gasLeft caller.gas
+    let paid := GasMeter.gasHeld evm.gas - GasMeter.gasHeld caller.gas
     if message.target.isNone then paid - message.gas else paid
   | .error _ => 0
 
@@ -348,7 +353,7 @@ def Tracer.record (config : TraceConfig) {fork : Fork} {Meter : Type} [GasMeter 
         -- It adds the refund of the authorizations and the counters of the calling frames.
         --
         -- A negative total counts as 0.
-        refund := (tracer.authorized + callers.sum + evm.substate.refundCounter).toNat
+        refund := (tracer.authorizationRefund + callers.sum + evm.substate.refundCounter).toNat
         -- The stack from bottom to top, unless the configuration disables it.
         stack := if config.disableStack then none else some evm.stack.val.reverse
         -- The memory and the return data, only when the configuration enables them.
@@ -373,7 +378,7 @@ def Tracer.observe (config : TraceConfig) {fork : Fork} {Meter : Type} [GasMeter
 
 /-- The logger once it knows the refund of the authorizations. -/
 def Tracer.authorize (refund : Nat) (tracer : Tracer) : Tracer :=
-  { tracer with authorized := refund }
+  { tracer with authorizationRefund := refund }
 
 /-- The opcode trace of a transaction. -/
 structure TransactionTrace where
@@ -440,13 +445,18 @@ def bodyStart (chain : BlockChain) {fork : Fork} (block : Block fork Transaction
   let body ← (startSystemCalls env block.header.parentHash (.init state)).mapError .aborted
   return (env, body)
 
+/-- A tracer of one transaction, which runs after the body of the block so far. -/
+abbrev TransactionTracer (fork : Fork) (α : Type) : Type :=
+  (env : BlockEnvironment fork) → (index : Nat) → (before : BodyOutput fork) →
+    (tx : Transaction) → Except BlockError α
+
 /-- The traces of the transactions of `block` on `chain`, in order, with a tracer of a transaction.
 
-`trace env index before tx` traces `tx`, the `index`-th transaction, after the body so far.
+`trace` traces one transaction from the block environment, its index and the body before it.
 
 Each transaction runs after those before it, as the body of the block runs them. -/
 def traceBlockWith {α : Type} (chain : BlockChain) {fork : Fork} (block : Block fork Transaction)
-    (trace : BlockEnvironment fork → Nat → BodyOutput fork → Transaction → Except BlockError α) :
+    (trace : TransactionTracer fork α) :
     Except BlockError (List α) := do
   let (env, body) ← bodyStart chain block
   let (_, traces) ← block.transactions.zipIdx.foldlM
@@ -463,7 +473,7 @@ def traceBlockWith {α : Type} (chain : BlockChain) {fork : Fork} (block : Block
 `trace` traces a transaction after the body so far, as for the block. -/
 def traceTransactionAtWith {α : Type} (chain : BlockChain) {fork : Fork}
     (block : Block fork Transaction) (index : Nat)
-    (trace : BlockEnvironment fork → Nat → BodyOutput fork → Transaction → Except BlockError α) :
+    (trace : TransactionTracer fork α) :
     Except BlockError (Option α) := do
   match block.transactions[index]? with
   | none => return none

@@ -6,9 +6,9 @@ public import EthLib.Execution.Network.Message
 /-!
 # `Execution.Network.Session`
 
-The rules of an eth session, from [`caps/eth.md`][eth], and when snap may run beside it.
+The rules of an eth session, from [`execution/eth.md`][eth], and when snap may run beside it.
 
-[eth]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md
+[eth]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md
 
 The ban on the broadcast of a blob transaction comes from [EIP-4844][eip-4844].
 
@@ -21,6 +21,10 @@ The source leaves some reactions open, and the session decides none of them:
 - a snap message on a connection without eth is only flagged, by the check of shared capabilities;
 - a peer that sends a transaction twice, or back to this node, is accepted;
 - a peer that sends a blob transaction in Transactions, against that ban, is accepted.
+
+The session also turns a should of Transaction Exchange into a rule.
+
+No Transactions message holds a transaction that the peer announced before it.
 -/
 
 @[expose] public section
@@ -48,7 +52,7 @@ structure EthSession where
   A response repeats the request ID of a request of this node.
 
   The section Protocol Messages says so. -/
-  pending : List Message
+  pendingRequests : List Message
   /-- The hashes of the transactions this node sent in Transactions or PooledTransactions.
 
   A node must not send a transaction twice to one peer, nor back to the peer it came from.
@@ -59,10 +63,27 @@ structure EthSession where
   sentTxs : List Hash32
   /-- The hashes of the transactions the peer sent in Transactions or PooledTransactions. -/
   receivedTxs : List Hash32
+  /-- The hashes of the transactions the peer announced in NewPooledTransactionHashes.
+
+  A node should never send a transaction back to a peer that it can determine already knows of it.
+
+  The section Transaction Exchange recommends this, and an announcement shows that knowledge.
+
+  The session keeps every announced hash; the source says a node usually remembers recent ones.
+  -/
+  announcedTxs : List Hash32
 
 /-- The session at its start, before any message, on a negotiated version. -/
 def EthSession.init (version : EthVersion) : EthSession :=
-  ⟨version, none, false, [], [], []⟩
+  ⟨version, none, false, [], [], [], []⟩
+
+/-- The hashes that this node sent, and that the peer sent or announced.
+
+The hashes that this node announced are not among them.
+
+They sit in a search tree, so each test costs a logarithm. -/
+def EthSession.knownTxs (session : EthSession) : Std.TreeSet Hash32 :=
+  Std.TreeSet.ofList (session.sentTxs ++ session.receivedTxs ++ session.announcedTxs)
 
 /-- What a node does with a message that the session accepts. -/
 inductive EthVerdict where
@@ -129,16 +150,23 @@ def transactionHashes : Message → List Hash32
   | transactions txs | pooledTransactions _ txs => txs.map wireHash
   | _ => []
 
+/-- The hashes that a NewPooledTransactionHashes message announces.
+
+Every other message announces none. -/
+def announcedHashes : Message → List Hash32
+  | newPooledTransactionHashes a => a.lists.2.2
+  | _ => []
+
 end Message
 
 /--
 The session after the peer sends the message `m`, and what to do with the message.
 
-The node has the schedule `s`, and its head has a block number and a timestamp.
+The node has the fork schedule `s`, and its head has a block number and a timestamp.
 
 The content of a response is checked apart, by the checks of each message.
 -/
-def receiveEth (s : Schedule) (number timestamp : Nat) (session : EthSession) (m : Message) :
+def receiveEth (s : ForkSchedule) (number timestamp : Nat) (session : EthSession) (m : Message) :
     Except EthSessionError (EthSession × EthVerdict) := do
   match session.remoteStatus with
   -- The section Basic Operation asks each side to send Status first.
@@ -176,18 +204,22 @@ def receiveEth (s : Schedule) (number timestamp : Nat) (session : EthSession) (m
       -- A response repeats the request ID of a pending request of its type.
       --
       -- The oldest request it answers leaves the list.
-      let pending ← match m.responseId? with
-        | none => pure session.pending
+      let pendingRequests ← match m.responseId? with
+        | none => pure session.pendingRequests
         | some i =>
-          if session.pending.any (Message.answers · m) then
-            pure (session.pending.eraseP (Message.answers · m))
+          if session.pendingRequests.any (Message.answers · m) then
+            pure (session.pendingRequests.eraseP (Message.answers · m))
           else throw (.unsolicited i)
       -- The transactions that the peer sent join the received ones.
-      return ({ session with pending, receivedTxs := session.receivedTxs ++ m.transactionHashes },
-        .accept)
+      --
+      -- The hashes that the peer announced join the announced ones.
+      return ({ session with
+          pendingRequests
+          receivedTxs := session.receivedTxs ++ m.transactionHashes
+          announcedTxs := session.announcedTxs ++ m.announcedHashes }, .accept)
 
 /--
-The session after this node sends the message `m`, or none when the node must not send it.
+The session after this node sends the message `m`, or none when the session refuses the send.
 
 The session does not track the requests of the peer, so it does not check what a response answers.
 -/
@@ -202,11 +234,13 @@ def sendEth (session : EthSession) (m : Message) : Option EthSession :=
   | _, false => none
   -- Transactions (0x02): at least one new transaction, no resend, no relay back and no blob.
   --
+  -- Transaction Exchange: none that the peer announced either; the source says should here.
+  --
   -- A hash twice in one message counts as a resend; the hashes then count as sent.
   | .transactions txs, true =>
     let hashes := m.transactionHashes
-    -- The hashes sent and received so far, in a search tree, so each test costs a logarithm.
-    let known := Std.TreeSet.ofList (session.sentTxs ++ session.receivedTxs)
+    -- The hashes sent, received and announced so far.
+    let known := session.knownTxs
     -- The message is checked for a repeat in one pass.
     if hashes ≠ [] ∧ (firstRepeated hashes).isNone ∧ hashes.all (!known.contains ·) ∧
         -- EIP-4844: a node must not automatically broadcast a blob transaction.
@@ -219,16 +253,21 @@ def sendEth (session : EthSession) (m : Message) : Option EthSession :=
   | .pooledTransactions .., true =>
     some { session with sentTxs := session.sentTxs ++ m.transactionHashes }
   -- A request joins the pending ones; any other message passes, NewBlock and NewBlockHashes too.
+  --
+  -- NewPooledTransactionHashes passes too, even with a hash that the peer knows.
+  --
+  -- The source prefers more hashes to a nonce gap, and fixes no set of hashes to leave out.
   | _, true =>
-    if m.isRequest then some { session with pending := session.pending ++ [m] } else some session
+    if m.isRequest then some { session with pendingRequests := session.pendingRequests ++ [m] }
+    else some session
 
 /-- Whether these shared capabilities, with their first IDs, meet the eth requirement of snap.
 
-`caps/snap.md` calls snap a dependent satellite of eth, in [Relation to eth][rel].
+`execution/snap.md` calls snap a dependent satellite of eth, in [Relation to eth][rel].
 
 So snap needs some version of eth among the shared capabilities.
 
-[rel]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/snap.md#relation-to-eth
+[rel]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#relation-to-eth
 -/
 def snapAllowed (offsets : List (Capability × Nat)) : Bool :=
   offsets.any fun entry => entry.1.name == ETH_NAME
@@ -253,10 +292,15 @@ def EthEvent.receivedHashes : EthEvent → List Hash32
   | .sent _ => []
   | .received m => m.transactionHashes
 
+/-- The hashes that the peer announces in an event; a sent event announces none. -/
+def EthEvent.announcedHashes : EthEvent → List Hash32
+  | .sent _ => []
+  | .received m => m.announcedHashes
+
 /-- The session after the events in turn, or none when one is refused or rejected.
 
-The node has the schedule `s`, and its head has a block number and a timestamp. -/
-def EthSession.run (s : Schedule) (number timestamp : Nat) (session : EthSession)
+The node has the fork schedule `s`, and its head has a block number and a timestamp. -/
+def EthSession.run (s : ForkSchedule) (number timestamp : Nat) (session : EthSession)
     (events : List EthEvent) : Option EthSession :=
   events.foldlM (init := session) fun session event =>
     match event with

@@ -13,8 +13,8 @@ The [block endpoint] and the [envelope endpoint] give the levels and the three a
 
 SOUNDNESS.md records how this module reads the points that the source leaves open.
 
-[block endpoint]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/beacon/blocks/blocks.v2.yaml
-[envelope endpoint]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/beacon/execution_payload/envelope_post.yaml
+[block endpoint]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/blocks/blocks.v2.yaml
+[envelope endpoint]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/execution_payload/envelope_post.yaml
 -/
 
 @[expose] public section
@@ -47,7 +47,12 @@ inductive PublishOutcome where
   | refused (reason : String)
   deriving DecidableEq, Repr
 
-/-- The status code of an answer. -/
+/-- The status code of an answer.
+
+The responses of the [block endpoint][block] and the [envelope endpoint][envelope] give them.
+
+[block]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/blocks/blocks.v2.yaml#L84-L90
+[envelope]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/execution_payload/envelope_post.yaml#L79-L84 -/
 def PublishOutcome.status : PublishOutcome → Nat
   -- The source: validated, broadcast and integrated.
   | .integrated => 200
@@ -60,17 +65,18 @@ def PublishOutcome.status : PublishOutcome → Nat
 
 It answers from the checks below, even for a layer that answers a payload request in its own way.
 -/
-def consensusEngine (engine : ExecutionEngine preset fork) :
+def consensusOnlyEngine (engine : ExecutionEngine preset fork) :
     ExecutionEngine preset fork where
   -- The check of the block hash of the payload is kept.
   isValidBlockHash := engine.isValidBlockHash
   -- From Deneb, the check of the versioned hashes is kept.
   isValidVersionedHashes := engine.isValidVersionedHashes
   -- The source leaves out the transactions of the payload, so their execution always passes.
-  notifyNewPayload _ _ _ := true
+  notifyNewPayload _payload _parentBeaconBlockRoot _executionRequests := true
   -- Its answer: no empty transaction, and both checks above pass.
   verifyAndNotifyNewPayload :=
-    verifyAndNotify engine.isValidBlockHash engine.isValidVersionedHashes fun _ _ _ => true
+    verifyAndNotify engine.isValidBlockHash engine.isValidVersionedHashes
+      fun _payload _parentBeaconBlockRoot _executionRequests => true
 
 /-- Whether the store holds a rival of a block: another root with the same slot and proposer. -/
 def hasRival (store : Store preset fork) (root : Root) (block : BeaconBlock preset fork) : Bool :=
@@ -136,7 +142,7 @@ def blockConsensus (context : SubmitContext preset fork) (sources : BlockSources
   -- The transition checks the signatures, the fields and the state root of the block.
   --
   -- Its execution layer gives no verdict on the payload, whose transactions the source leaves out.
-  discard <| (stateTransition context.config context.checks (consensusEngine sources.engine)
+  discard <| (stateTransition context.config context.checks (consensusOnlyEngine sources.engine)
     state signed true).mapError .transition
 
 /-- Whether the store holds a rival of a block, which then fails the highest level. -/

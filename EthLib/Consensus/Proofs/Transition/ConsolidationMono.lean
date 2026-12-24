@@ -68,7 +68,7 @@ The charge is the amount over the churn rate of the booking, plus one. -/
 theorem churnQueue_le_charge {earliest first rate available amount epoch left : UInt64}
     (computed : churnQueue earliest first rate available amount = .ok (epoch, left)) :
     epoch.toNat ≤ (max earliest first).toNat + bookingCharge amount.toNat rate.toNat := by
-  obtain ⟨later, spent, landed⟩ := churnQueue_spend computed
+  obtain ⟨later, spent, landed⟩ := placeInChurnQueue_spend computed
   rw [UInt64.le_iff_toNat_le] at later
   unfold bookingCharge
   rcases landed with same | short
@@ -153,7 +153,7 @@ private theorem cursorKept_initiateValidatorExit {electra : .pectra ≤ fork}
     (ok : initiateValidatorExit config s index = .ok t) : CursorKept electra s t := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok ok
   · rfl
-  obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
   obtain ⟨_, rfl⟩ := setValidator_ok set
   rfl
 
@@ -303,7 +303,7 @@ theorem consolidationCharged_processConsolidationRequest {electra : .pectra ≤ 
     exact (Except.ok.inj this).symm
   have firstValue := (computeActivationExitEpoch_ok_iff.mp run.churn.firstEpochOk).2
   have charged := churnQueue_le_charge run.churn.placed
-  have later := (churnQueue_spend run.churn.placed).1
+  have later := (placeInChurnQueue_spend run.churn.placed).1
   -- The request writes the booked epoch as the end of the queue.
   have booked : run.result.earliestConsolidationEpoch electra = run.churn.epoch := by
     obtain ⟨_, written⟩ := setValidator_ok run.writtenOk
@@ -437,7 +437,7 @@ private theorem cursorKept_addValidatorToRegistry {electra : .pectra ≤ fork}
   split at computed
   · simp only [addValidatorToRegistryAltair, bind_ok_iff, liftAccessor_ok,
       pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
     rfl
   · split at computed <;> cases computed
     rfl
@@ -724,7 +724,7 @@ private theorem upgradeDue_of_pq {x : ForkedBeaconState preset} (pq : .pq ≤ x.
   dsimp only at pq
   cases fork <;> first
     | exact absurd pq (by decide)
-    | simp [upgradeDue, Config.nextFork]
+    | simp [upgradeDue, Config.nextConsensusFork]
 
 /-- The epoch of the next slot: one more when that slot starts an epoch, the same or more otherwise.
 -/
@@ -764,10 +764,10 @@ private theorem advanceSlot_charged {epochCharge : Nat}
       run.epoched.earliestConsolidationEpoch electra := rfl
   rw [epochBefore, epochAfter, result, before]
   refine ⟨epochs.1, ?_, ?_⟩
-  · obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  · obtain ⟨_, crossed⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact UInt64.le_iff_toNat_le.mp (law electra crossed).1
     · exact same ▸ Nat.le_refl _
-  · obtain ⟨start, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  · obtain ⟨start, crossed⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · -- The epoch reads the first epoch of the slot before, and the epoch moves on by one.
       have first : (getCurrentEpoch run.cached).toNat = (s.slot / preset.SLOTS_PER_EPOCH).toNat :=
         by rw [cached]; rfl
@@ -1113,7 +1113,7 @@ theorem consolidationCharged_processConsolidationRequest_capped {electra : .pect
     exact (Except.ok.inj this).symm
   have firstValue := (computeActivationExitEpoch_ok_iff.mp run.churn.firstEpochOk).2
   have charged := churnQueue_le_charge run.churn.placed
-  have later := (churnQueue_spend run.churn.placed).1
+  have later := (placeInChurnQueue_spend run.churn.placed).1
   -- The request writes the booked epoch as the end of the queue.
   have booked : run.result.earliestConsolidationEpoch electra = run.churn.epoch := by
     obtain ⟨_, written⟩ := setValidator_ok run.writtenOk
@@ -1454,10 +1454,10 @@ private theorem advanceSlot_chargedCapped {epochCharge : Nat}
       run.epoched.earliestConsolidationEpoch electra := rfl
   rw [epochBefore, epochAfter, result, before]
   refine ⟨epochs.1, ?_, ?_⟩
-  · obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  · obtain ⟨_, crossed⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact UInt64.le_iff_toNat_le.mp (law electra cappedC crossed).1
     · exact same ▸ Nat.le_refl _
-  · obtain ⟨start, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+  · obtain ⟨start, crossed⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · -- The epoch reads the first epoch of the slot before, and the epoch moves on by one.
       have first : (getCurrentEpoch run.cached).toNat = (s.slot / preset.SLOTS_PER_EPOCH).toNat :=
         by rw [cached]; rfl

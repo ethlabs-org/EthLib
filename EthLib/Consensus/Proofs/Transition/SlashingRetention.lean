@@ -182,7 +182,7 @@ theorem advanceSlotAcross_slashingsEntry {x y : ForkedBeaconState preset}
   have epochedOk := run.epochedOk
   by_cases boundary : run.next % preset.SLOTS_PER_EPOCH = 0
   · -- The slot ends the epoch: the transition runs, and the epoch moves on.
-    rw [epochIfLast_of_boundary boundary] at epochedOk
+    rw [processEpochIfLastSlot_of_boundary boundary] at epochedOk
     have remainder : (x.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 := by
       have := congrArg UInt64.toNat boundary
       rwa [UInt64.toNat_mod, nextValue] at this
@@ -201,7 +201,7 @@ theorem advanceSlotAcross_slashingsEntry {x y : ForkedBeaconState preset}
       epochCached]
     simp only [ne_eq, crossed, not_false_eq_true, true_and]
   · -- Inside the epoch nothing runs but the cache.
-    rw [epochIfLast_of_inside boundary, Except.ok.injEq] at epochedOk
+    rw [processEpochIfLastSlot_of_inside boundary, Except.ok.injEq] at epochedOk
     have same : getCurrentEpoch (AdvanceSlotRun.result run) = getCurrentEpoch x.state := by
       apply UInt64.toNat_inj.mp
       rw [epochNext, epochX, nextValue]

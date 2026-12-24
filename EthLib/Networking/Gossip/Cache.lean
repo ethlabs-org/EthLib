@@ -11,7 +11,7 @@ The two caches of a gossipsub router: the message cache and the seen cache.
 
 The source is [gossipsub v1.0, section Message Cache][mcache].
 
-[mcache]: https://github.com/libp2p/specs/blob/dbb98ec63ed3e371e56151dfea694319ab65ed87/pubsub/gossipsub/gossipsub-v1.0.md#message-cache
+[mcache]: https://github.com/libp2p/specs/blob/5f432e114507f910297e3c1093c0b9e0eed9a1f6/pubsub/gossipsub/gossipsub-v1.0.md#message-cache
 -/
 
 @[expose] public section
@@ -23,7 +23,7 @@ abbrev MessageId := Vector UInt8 20
 
 /-- The bytes of a message ID, as the IHAVE and IWANT messages carry them. -/
 def MessageId.toBytes (id : MessageId) : ByteArray :=
-  Base.packBytes id
+  Base.bytesOfVector id
 
 /-- The message ID of some bytes, if there are exactly 20 of them. -/
 def MessageId.ofBytes? (bytes : ByteArray) : Option MessageId :=

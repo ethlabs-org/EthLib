@@ -12,6 +12,8 @@ Most steps keep the state and the substate up to the records of their reads.
 Only a few writes change more: storage, transient storage, a log, SELFDESTRUCT and a nonce.
 
 A relation that holds of each of these holds of every step, every run and every message.
+
+Each message that a step sends is also within the depth limit, and its caller holds its value.
 -/
 
 @[expose] public section
@@ -19,7 +21,7 @@ A relation that holds of each of these holds of every step, every run and every 
 namespace EthLib.Execution.Evm
 
 open EthLib.Base (Address Bytes32 Fork U256 toAddressMasked)
-open EthLib.Execution.State (TransactionState)
+open EthLib.Execution.State (MAX_NONCE TransactionState)
 
 variable {fork : Fork} {Meter : Type} [GasMeter Meter]
 
@@ -140,35 +142,22 @@ theorem refl (rules : FrameStepRules fork R) (evm : Evm fork Meter) : R evm evm 
 /-- A successful SSTORE keeps the relation. -/
 theorem sstoreStep (rules : FrameStepRules fork R) {evm after : Evm fork Meter}
     (h : sstoreStep evm = .ok after) : R evm after := by
-  unfold Evm.sstoreStep at h
-  split at h
-  · simp [bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
-  obtain ⟨⟨k, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨⟨n, e2⟩, h2, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨-, k, _, n, e2, h1, h2, -, h⟩ := Evm.sstoreStep_eq_ok h
   have c2 : StaticStep evm e2 :=
     .of_sameContext ((popWord_sameContext h1).trans (popWord_sameContext h2))
-  dsimp only at h
-  split at h
-  · simp [throw, throwThe, MonadExceptOf.throw] at h
-  · have ha := (staticStep_accessStorageKey e2 e2.message.currentTarget (U256.toBeBytes k)).trans
-      (staticStep_recordStorageRead _ e2.message.currentTarget (U256.toBeBytes k))
-    rcases keepReads_eq_ok h with h | ⟨e, rfl⟩
-    · obtain ⟨e4, h4, h⟩ := Base.bind_ok_iff.mp h
-      obtain ⟨e5, h5, h⟩ := Base.bind_ok_iff.mp h
-      have m5 : StaticStep e2 e5 :=
-        ha.trans (.of_sameContext ((sameContext_refillStateGas _ _).trans
-          ((chargeGas_sameContext h4).trans (chargeStateGas_sameContext h5))))
-      split at h
-      · simp [throw, throwThe, MonadExceptOf.throw] at h
-      · obtain ⟨st, hst, h⟩ := Base.bind_ok_iff.mp h
-        cases h
-        have hm : e2.message.currentTarget = e5.message.currentTarget := m5.message.symm ▸ rfl
-        rw [hm] at hst
-        -- The steps between the read of the slot and the write add only reads.
-        have hw := rules.sstore _ _ _ _ (Base.mapError_ok_iff.mp hst)
-        rw [m5.tracker.getStorage, m5.tracker.getStorageOriginal, ← hm] at hw
-        exact rules.trans (rules.static (c2.trans m5)) hw
-    · exact rules.static ((c2.trans ha).trans (staticStep_exceptionalHalt _ _))
+  have ha := (staticStep_accessStorageKey e2 e2.message.currentTarget (U256.toBeBytes k)).trans
+    (staticStep_recordStorageRead _ e2.message.currentTarget (U256.toBeBytes k))
+  rcases h with ⟨e4, e5, st, h4, h5, -, hst, rfl⟩ | ⟨e, -, rfl⟩
+  · have m5 : StaticStep e2 e5 :=
+      ha.trans (.of_sameContext ((sameContext_refillStateGas _ _).trans
+        ((chargeGas_sameContext h4).trans (chargeStateGas_sameContext h5))))
+    have hm : e2.message.currentTarget = e5.message.currentTarget := m5.message.symm ▸ rfl
+    rw [hm] at hst
+    -- The steps between the read of the slot and the write add only reads.
+    have hw := rules.sstore _ _ _ _ (Base.mapError_ok_iff.mp hst)
+    rw [m5.tracker.getStorage, m5.tracker.getStorageOriginal, ← hm] at hw
+    exact rules.trans (rules.static (c2.trans m5)) hw
+  · exact rules.static ((c2.trans ha).trans (staticStep_exceptionalHalt _ _))
 
 /-- A successful TSTORE keeps the relation. -/
 theorem tstoreStep (rules : FrameStepRules fork R) {evm after : Evm fork Meter}
@@ -189,29 +178,19 @@ theorem instruction (rules : FrameStepRules fork R) {op : Op}
     {run : Evm fork Meter → Except EvmError (Evm fork Meter)} {evm after : Evm fork Meter}
     (ordinary : op ≠ .selfdestruct) (hrun : instruction fork op = some run)
     (h : run evm = .ok after) : R evm after := by
-  unfold Evm.instruction at hrun
-  rcases orElse_eq_some hrun with hf | hrun
+  apply instruction_cases hrun <;> intro hf
   · exact rules.sameContext (stackOnlyStep_sameContext hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact rules.sameContext (controlFlowStep_sameContext hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact rules.sameContext (memoryDataStep_sameContext hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact rules.static (staticStep_returnOpStep hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact rules.sameContext (environmentStep_sameContext hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact rules.static (staticStep_accountStep hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · cases op <;> simp only [storageStep, Option.some.injEq, reduceCtorEq] at hf
     case sload => subst hf; exact rules.static (staticStep_sloadStep h)
     case sstore => subst hf; exact rules.sstoreStep h
-  rcases orElse_eq_some hrun with hf | hrun
-  · cases op <;> simp only [transientStorageStep, reduceCtorEq] at hf <;> split at hf <;>
-      simp only [Option.some.injEq, reduceCtorEq] at hf <;> subst hf
+  · cases op <;> simp only [transientStorageStep, reduceCtorEq] at hf <;> split at hf <;> cases hf
     · exact rules.sameContext (tloadStep_sameContext h)
     · exact rules.tstoreStep h
-  rcases orElse_eq_some hrun with hf | hf
   · cases op <;> simp only [logOpStep, Option.some.injEq, reduceCtorEq] at hf
     subst hf
     obtain ⟨log, -, -, hm, hc, hs, hsub⟩ := logStep_eq_ok h
@@ -256,13 +235,21 @@ theorem lift (rules : FrameStepRules fork R)
   StepResult.Keeps.lift (R := R) (C := C) rules.trans h r
 
 /-- A successful send of a message keeps the relation. -/
-theorem genericCall (rules : FrameStepRules fork R)
+theorem genericCall
+    -- The relation `R` meets the rules for the steps of a frame.
+    (rules : FrameStepRules fork R)
+    -- A relation `C` of a caller, the message it sends and the frame that ends the message.
     {C : Evm fork Meter → Message fork → Evm fork Meter → Prop}
+    -- When `C` holds, `R` relates the caller to the caller that takes in the frame that ends.
     (inc : ∀ {caller message child}, C caller message child →
-      R caller (incorporateChild fork caller child)) {evm : Evm fork Meter}
+      R caller (incorporateChild fork caller child))
+    -- The frame, the message, the state gas of a new account and the output range in memory.
+    {evm : Evm fork Meter}
     {message : Message fork} {newAccount : Nat} {outputStart outputSize : U256}
     {result : StepResult fork Meter}
+    -- The send of the message gives the result `result`.
     (h : genericCall evm message newAccount outputStart outputSize = .ok result) :
+    -- The result keeps `R` from the frame, given `C` of the message.
     result.Keeps R C evm := by
   unfold Evm.genericCall at h
   split at h
@@ -274,13 +261,21 @@ theorem genericCall (rules : FrameStepRules fork R)
     exact ⟨pre, fun _ _ hres p => rules.trans pre (rules.resumeCall hres (inc p))⟩
 
 /-- The successful end of a call instruction keeps the relation. -/
-theorem finishCall (rules : FrameStepRules fork R)
+theorem finishCall
+    -- The relation `R` meets the rules for the steps of a frame.
+    (rules : FrameStepRules fork R)
+    -- A relation `C` of a caller, the message it sends and the frame that ends the message.
     {C : Evm fork Meter → Message fork → Evm fork Meter → Prop}
+    -- When `C` holds, `R` relates the caller to the caller that takes in the frame that ends.
     (inc : ∀ {caller message child}, C caller message child →
-      R caller (incorporateChild fork caller child)) {kind : CallKind} {call : CallOperands}
+      R caller (incorporateChild fork caller child))
+    -- The kind of call, its operands, the callee, the gas granted, and the frame.
+    {kind : CallKind} {call : CallOperands}
     {callee : Callee} {subCall newAccount expandBy : Nat} {evm : Evm fork Meter}
     {result : StepResult fork Meter}
+    -- The paid call finishes with the result `result`.
     (h : finishCall kind call callee subCall newAccount expandBy evm = .ok result) :
+    -- The result keeps `R` from the frame, given `C` of the message.
     result.Keeps R C evm := by
   unfold Evm.finishCall finishCallUsing at h
   split at h
@@ -326,8 +321,8 @@ theorem launchCreate (rules : FrameStepRules fork R)
     {C : Evm fork Meter → Message fork → Evm fork Meter → Prop}
     (inc : ∀ {caller message child}, C caller message child →
       R caller (incorporateChild fork caller child)) {evm : Evm fork Meter} {value : U256}
-    {initCode : ByteArray} {salt : Option U256} {result : StepResult fork Meter}
-    (h : launchCreate evm value initCode salt = .ok result) :
+    {initCode : ByteArray} {scheme : CreateScheme} {result : StepResult fork Meter}
+    (h : launchCreate evm value initCode scheme = .ok result) :
     result.Keeps R C evm := by
   unfold Evm.launchCreate launchCreateUsing at h
   dsimp only at h
@@ -374,11 +369,11 @@ theorem launchCreate (rules : FrameStepRules fork R)
 theorem createStep (rules : FrameStepRules fork R)
     {C : Evm fork Meter → Message fork → Evm fork Meter → Prop}
     (inc : ∀ {caller message child}, C caller message child →
-      R caller (incorporateChild fork caller child)) {create2 : Bool} {evm : Evm fork Meter}
-    {result : StepResult fork Meter} (h : createStep create2 evm = .ok result) :
+      R caller (incorporateChild fork caller child)) {kind : CreateKind} {evm : Evm fork Meter}
+    {result : StepResult fork Meter} (h : createStep kind evm = .ok result) :
     result.Keeps R C evm := by
-  obtain ⟨_, _, _, _, _, _, -, sc, -, -, -, launched⟩ := createStep_eq_ok h
-  exact rules.lift (rules.sameContext sc) (rules.launchCreate inc launched)
+  obtain ⟨run, launched⟩ := createStepUsing_run h
+  exact rules.lift (rules.sameContext run.sameContext) (rules.launchCreate inc launched)
 
 /-- A successful instruction that may send a message keeps the relation. -/
 theorem messageInstruction (rules : FrameStepRules fork R)
@@ -388,30 +383,9 @@ theorem messageInstruction (rules : FrameStepRules fork R)
     {run : Evm fork Meter → Except EvmError (StepResult fork Meter)} {evm : Evm fork Meter}
     {result : StepResult fork Meter} (hrun : messageInstruction fork op = some run)
     (h : run evm = .ok result) : result.Keeps R C evm := by
-  unfold Evm.messageInstruction at hrun
-  cases hc : callInstruction (Meter := Meter) fork op with
-  | some call =>
-    simp only [hc, HOrElse.hOrElse, OrElse.orElse, Option.orElse, Option.some.injEq] at hrun
-    subst hrun
-    cases op <;> simp only [callInstruction, callInstructionFor,
-      Option.some.injEq, reduceCtorEq] at hc
-    all_goals first
-      | (subst hc; exact rules.callStep inc h)
-      | (split at hc
-         · simp only [Option.some.injEq] at hc
-           subst hc
-           exact rules.callStep inc h
-         · cases hc)
-  | none =>
-    simp only [hc, HOrElse.hOrElse, OrElse.orElse, Option.orElse] at hrun
-    cases op <;> simp only [createInstruction, Option.some.injEq, reduceCtorEq] at hrun
-    all_goals first
-      | (subst hrun; exact rules.createStep inc h)
-      | (split at hrun
-         · simp only [Option.some.injEq] at hrun
-           subst hrun
-           exact rules.createStep inc h
-         · cases hrun)
+  rcases messageInstruction_eq_some hrun with ⟨_, rfl⟩ | ⟨_, rfl⟩
+  · exact rules.callStep inc h
+  · exact rules.createStep inc h
 
 /-- Every successful step of every frame runs SELFDESTRUCT or keeps the relation.
 
@@ -429,45 +403,25 @@ theorem step (rules : FrameStepRules fork R)
     {result : StepResult fork Meter} (h : step fork evm = .ok result) :
     (RunsSelfdestruct evm ∧ ∃ after, result = .next after ∧ selfdestructStep fork evm = .ok after) ∨
       (¬RunsSelfdestruct evm ∧ result.Keeps R C evm) := by
-  unfold Evm.step Evm.stepWith at h
-  dsimp (config := { zeta := false }) only [id] at h
-  split at h
-  · rename_i within
-    dsimp only at h
-    split at h
-    · cases h
-    · rename_i op decoded
-      split at h
-      · rename_i run hop
-        cases hr : run evm with
-        | error => simp [hr, Functor.map, Except.map] at h
-        | ok after =>
-          simp only [hr, Functor.map, Except.map, Except.ok.injEq] at h
-          subst h
-          by_cases hsd : op = .selfdestruct
-          · subst hsd
-            have hsel : Evm.instruction (Meter := Meter) fork .selfdestruct =
-                some (selfdestructStep fork) := rfl
-            rw [hsel, Option.some.injEq] at hop
-            subst hop
-            exact .inl ⟨⟨within, decoded⟩, after, rfl, hr⟩
-          · refine .inr ⟨fun ⟨_, hd⟩ => hsd (Option.some.inj (decoded.symm.trans hd)), ?_⟩
-            exact rules.instruction hsd hop hr
-      · rename_i hnone
-        split at h
-        · rename_i hcall
-          refine .inr ⟨fun ⟨_, hd⟩ => ?_, rules.messageInstruction inc hcall h⟩
-          cases Option.some.inj (decoded.symm.trans hd)
-          have hsel : Evm.instruction (Meter := Meter) fork .selfdestruct =
-              some (selfdestructStep fork) := rfl
-          rw [hsel] at hnone
-          cases hnone
-        · cases h
-  · rename_i outside
-    simp only [stopStep, Functor.map, Except.map, Except.ok.injEq] at h
-    subst h
-    exact .inr ⟨fun ⟨within, _⟩ => outside within,
+  rcases step_eq_ok_iff.mp h with ⟨outside, rfl⟩ |
+    ⟨within, op, decoded, ⟨run, after, hop, hr, rfl⟩ | ⟨run, hnone, hcall, h⟩⟩
+  · exact .inr ⟨fun ⟨within, _⟩ => Nat.not_lt.mpr outside within,
       rules.sameContext (controlFlowStep_sameContext (op := .stop) rfl rfl)⟩
+  · by_cases hsd : op = .selfdestruct
+    · subst hsd
+      have hsel : Evm.instruction (Meter := Meter) fork .selfdestruct =
+          some (selfdestructStep fork) := rfl
+      rw [hsel, Option.some.injEq] at hop
+      subst hop
+      exact .inl ⟨⟨within, decoded⟩, after, rfl, hr⟩
+    · refine .inr ⟨fun ⟨_, hd⟩ => hsd (Option.some.inj (decoded.symm.trans hd)), ?_⟩
+      exact rules.instruction hsd hop hr
+  · refine .inr ⟨fun ⟨_, hd⟩ => ?_, rules.messageInstruction inc hcall h⟩
+    cases Option.some.inj (decoded.symm.trans hd)
+    have hsel : Evm.instruction (Meter := Meter) fork .selfdestruct =
+        some (selfdestructStep fork) := rfl
+    rw [hsel] at hnone
+    cases hnone
 
 /-- A successful SELFDESTRUCT keeps the relation, when the end of each one does. -/
 theorem selfdestructStep (rules : FrameStepRules fork R)
@@ -559,6 +513,7 @@ The rules for steps do not cover the start of a call or the deposit of code.
 
 So the relation `M` must handle both of them. -/
 theorem processMessage [LawfulGasMeter Meter] (rules : StepRules fork R)
+    -- A relation `M` of a message, its start state, substate and meter, and the frame that ends it.
     {M : Message fork → TransactionState → Substate → Meter → Evm fork Meter → Prop}
     -- A call must satisfy `M` after its rollback, when its frame ends related to its start frame.
     (call : ∀ {message : Message fork} {state entry : TransactionState}
@@ -576,11 +531,14 @@ theorem processMessage [LawfulGasMeter Meter] (rules : StepRules fork R)
     -- A message that satisfies `M` must end in a frame related to the frame that sends it.
     (ends : ∀ {caller : Evm fork Meter} {message : Message fork} {ended : Evm fork Meter},
       ChildRel M caller message ended → R caller ended)
+    -- The gas of the message.
     (n : Nat) :
+    -- Every successful call with gas `n` satisfies `M`.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
       (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
       ∀ ended, Evm.processMessage fork message state substate meter held = .ok ended →
         M message state substate meter ended.val) ∧
+    -- Every successful creation with gas `n` satisfies `M`.
     (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
       (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
       ∀ ended, processCreateMessage fork message state substate meter held = .ok ended →
@@ -608,7 +566,7 @@ theorem accessDelegation_code {evm after : Evm fork Meter} {address : Address} {
   unfold accessDelegation at h
   obtain ⟨read, hread, h⟩ := Base.bind_ok_iff.mp h
   have hsame : read = code := by
-    unfold accountCode at hread
+    unfold TransactionState.getAccountCode at hread
     rw [hc] at hread
     exact (Except.ok.inj hread).symm
   subst hsame
@@ -636,6 +594,10 @@ theorem CallsCode.of_staticStep {a b : Evm fork Meter} (h : StaticStep a b)
   rw [getAccount_of_staticStep h, h.tracker.rest]
   exact hcode
 
+/-- Whether the caller of a message holds, in a state, the value that the message moves. -/
+def Funded (message : Message fork) (state : TransactionState) : Prop :=
+  message.shouldTransferValue = true → message.value ≤ (state.getAccount message.caller).balance
+
 /-- What a result of a step from `evm` says of the message it sends, if it sends one. -/
 private def Sends (evm : Evm fork Meter) : StepResult fork Meter → Prop
   | .next _ => True
@@ -659,7 +621,21 @@ private def Sends (evm : Evm fork Meter) : StepResult fork Meter → Prop
     -- A creation runs the code of no account, so it selects no precompile.
     (message.target = none → message.codeAddress = none) ∧
     -- A message that moves value moves it from the account of `evm`.
-    (message.shouldTransferValue = true → message.caller = evm.message.currentTarget)
+    (message.shouldTransferValue = true → message.caller = evm.message.currentTarget) ∧
+    -- The message is within the depth limit.
+    message.depth ≤ STACK_DEPTH_LIMIT ∧
+    -- The caller holds, in the state that the message starts from, the value that it moves.
+    Funded message caller.state ∧
+    -- A creation comes from the current target of `evm`, which changes only in its nonce, by one.
+    (message.target = none → message.caller = evm.message.currentTarget ∧
+      caller.state.getAccount evm.message.currentTarget =
+        { evm.state.getAccount evm.message.currentTarget with
+          nonce := (evm.state.getAccount evm.message.currentTarget).nonce + 1 } ∧
+      -- No other account changes.
+      ∀ other, other ≠ evm.message.currentTarget →
+        caller.state.getAccountOptional other = evm.state.getAccountOptional other) ∧
+    -- The current target of `evm` that sends a creation has a nonce below the greatest.
+    (message.target = none → (evm.state.getAccount evm.message.currentTarget).nonce ≠ MAX_NONCE)
 
 /-- A result that says what it sends from a frame says it from a frame with the same accounts.
 
@@ -669,12 +645,13 @@ private theorem Sends.lift {evm evm' : Evm fork Meter} {result : StepResult fork
   cases result with
   | next _ => trivial
   | child caller message resume =>
-    obtain ⟨r1, r2, r3, r4, r7, r5, r6, r8, r9⟩ := r
+    obtain ⟨r1, r2, r3, r4, r7, r5, r6, r8, r9, bounds, funded, r10, r11⟩ := r
     have hd : ∀ a, evm'.state.accountDeployable a = evm.state.accountDeployable a := by
       intro a
       exact State.TransactionState.accountDeployable_congr (getAccount_of_staticStep h a)
     refine ⟨r1, fun c => ?_, fun c => ?_, r4, fun c hne => (r7 c (h.message ▸ hne)).of_staticStep h,
-      h.message ▸ r5, h.message ▸ r6, r8, fun t => h.message ▸ r9 t⟩
+      h.message ▸ r5, h.message ▸ r6, r8, fun t => h.message ▸ r9 t, bounds, funded, fun c => ?_,
+      fun c => ?_⟩
     · rw [← hd]
       exact r2 c
     · rcases r3 c with hc | hc
@@ -682,69 +659,68 @@ private theorem Sends.lift {evm evm' : Evm fork Meter} {result : StepResult fork
       · refine .inr fun nonempty => ?_
         rw [← getAccount_of_staticStep h]
         exact hc nonempty
+    · obtain ⟨k1, k2, k3⟩ := r10 c
+      rw [h.message] at k1 k2 k3
+      rw [getAccount_of_staticStep h] at k2
+      exact ⟨k1, k2, fun other hne => (k3 other hne).trans (h.state other (by simp)).1⟩
+    · have hg := r11 c
+      rw [h.message] at hg
+      rw [getAccount_of_staticStep h] at hg
+      exact hg
 
-/-- The successful end of a call instruction says what it sends.
-
-The callee comes from an access to the called address in a frame with the accounts of `evm`. -/
-private theorem sends_finishCall {kind : CallKind} {call : CallOperands}
+/-- The successful end of a call instruction says what it sends. -/
+private theorem sends_finishCall
+    -- The kind of call, its operands, the callee, the gas granted, and the frame.
+    {kind : CallKind} {call : CallOperands}
     {callee : Callee} {subCall newAccount expandBy : Nat} {evm : Evm fork Meter}
     {result : StepResult fork Meter}
+    -- When the callee has code, the called address holds code in the state of the frame.
     (hcallee : callee.code.size ≠ 0 →
       (evm.state.getAccount call.address).codeHash ≠ State.EMPTY_CODE_HASH)
+    -- The state of the frame has read the called address.
     (hread : call.address ∈ evm.state.accountReads)
+    -- The callee runs the code of the called address unless, from Pectra, that code delegates.
     (hcode : ∀ code, evm.state.getCode (evm.state.getAccount call.address).codeHash = .ok code →
       (if fork ≥ .pectra then delegatedAddress code else none) = none → callee.code = code)
+    -- The paid call finishes with the result `result`.
     (h : finishCall kind call callee subCall newAccount expandBy evm = .ok result) :
+    -- The result says what it sends from the frame.
     Sends evm result := by
-  unfold Evm.finishCall finishCallUsing at h
-  split at h
-  · cases h
-  dsimp only at h
+  -- A call sends a message only when the current account holds the value, within the depth limit.
+  rcases (finishCall_eq_ok h).2 with ⟨_, rfl, -⟩ | ⟨hfunds, depth, rfl⟩
+  · trivial
   have pre : StaticStep evm (callerFrame evm expandBy) :=
     ⟨.recordAccountRead _ _, rfl, rfl, rfl, rfl, rfl, rfl, .refl _, rfl⟩
-  split at h
-  · obtain ⟨after, -, rfl⟩ := Base.map_ok_iff.mp h
-    trivial
-  · refine Sends.lift pre ?_
-    unfold Evm.genericCall at h
-    split at h
-    · obtain ⟨after, -, rfl⟩ := Base.map_ok_iff.mp h
-      trivial
-    · cases h
-      -- CALL, CALLCODE and STATICCALL move value from the current account; DELEGATECALL none.
-      refine ⟨.inl ⟨_, _, _, rfl⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, by
-        intro t
-        by_cases hk : kind = .delegatecall
-        · simp [callMessage, hk] at t
-        · simp [callMessage, hk, callerFrame]⟩
-      rotate_right
-      · intro c
-        simp at c
-      · intro c
-        simp at c
-      rotate_left
-      · by_cases hk : kind = .call ∨ kind = .staticcall
-        · simp only [currentTarget_callMessage, hk, ↓reduceIte]
-          exact pre.tracker.accountReads _ hread
-        · simp only [currentTarget_callMessage, hk, ↓reduceIte]
-          exact Std.ExtTreeSet.mem_insert_self
-      · -- CALL and STATICCALL run the code of the address they call.
-        intro _ hne code hc hnone
-        by_cases hk : kind = .call ∨ kind = .staticcall
-        · simp only [code_callMessage, currentTarget_callMessage, hk, ↓reduceIte] at hc hne ⊢
-          rw [getAccount_of_staticStep pre, pre.tracker.rest] at hc
-          exact hcode code hc hnone
-        · exact absurd (by simp [hk]) hne
-      -- A call message copies the block and the transaction of its caller.
-      · simp
-      · simp
-      intro _
-      by_cases hk : kind = .call ∨ kind = .staticcall
-      · refine .inr fun nonempty => ?_
-        simp only [code_callMessage, currentTarget_callMessage, hk, ↓reduceIte] at nonempty ⊢
-        rw [getAccount_of_staticStep pre]
-        exact hcallee nonempty
-      · exact .inl (by simp [hk])
+  refine Sends.lift pre ?_
+  -- A call message copies the block and the transaction of its caller.
+  refine ⟨.inl ⟨_, _, _, rfl⟩, by simp, ?_, ?_, ?_, rfl, rfl, by simp, ?_⟩
+  · intro _
+    by_cases hk : kind = .call ∨ kind = .staticcall
+    · refine .inr fun nonempty => ?_
+      simp only [code_callMessage, currentTarget_callMessage, hk, ↓reduceIte] at nonempty ⊢
+      rw [getAccount_of_staticStep pre]
+      exact hcallee nonempty
+    · exact .inl (by simp [hk])
+  · by_cases hk : kind = .call ∨ kind = .staticcall
+    · simp only [currentTarget_callMessage, hk, ↓reduceIte]
+      exact pre.tracker.accountReads _ hread
+    · simp only [currentTarget_callMessage, hk, ↓reduceIte]
+      exact Std.ExtTreeSet.mem_insert_self
+  · -- CALL and STATICCALL run the code of the address they call.
+    intro _ hne code hc hnone
+    by_cases hk : kind = .call ∨ kind = .staticcall
+    · simp only [code_callMessage, currentTarget_callMessage, hk, ↓reduceIte] at hc hne ⊢
+      rw [getAccount_of_staticStep pre, pre.tracker.rest] at hc
+      exact hcode code hc hnone
+    · exact absurd (by simp [hk]) hne
+  -- DELEGATECALL moves no value.
+  by_cases hk : kind = .delegatecall
+  · exact ⟨by simp [hk], depth, by simp [Funded, hk], by simp⟩
+  -- CALL and CALLCODE move value from the current account, which holds it; STATICCALL moves 0.
+  · refine ⟨by simp [hk], depth, fun _ => ?_, by simp⟩
+    simp only [value_callMessage, caller_callMessage, hk, ↓reduceIte]
+    rw [getAccount_of_staticStep pre]
+    exact hfunds
 
 /-- A successful step of a call instruction says what it sends. -/
 private theorem sends_callStep {kind : CallKind} {evm : Evm fork Meter}
@@ -786,13 +762,14 @@ private theorem sends_callStep {kind : CallKind} {evm : Evm fork Meter}
 
 /-- A successful launch of a creation says what it sends. -/
 private theorem sends_launchCreate {evm : Evm fork Meter} {value : U256}
-    {initCode : ByteArray} {salt : Option U256} {result : StepResult fork Meter}
-    (h : launchCreate evm value initCode salt = .ok result) : Sends evm result := by
+    {initCode : ByteArray} {scheme : CreateScheme} {result : StepResult fork Meter}
+    (h : launchCreate evm value initCode scheme = .ok result) : Sends evm result := by
   unfold Evm.launchCreate launchCreateUsing at h
   dsimp only at h
   split at h
   · obtain ⟨after, -, rfl⟩ := Base.map_ok_iff.mp h
     trivial
+  rename_i hcheck
   obtain ⟨address, -, h⟩ := Base.bind_ok_iff.mp h
   have pre : StaticStep evm
       (recordAccountRead { evm with returnData := .empty } evm.message.currentTarget) :=
@@ -813,7 +790,7 @@ private theorem sends_launchCreate {evm : Evm fork Meter} {value : U256}
     · rename_i hd
       cases hr
       refine ⟨.inr ⟨_, _, rfl⟩, fun _ => ?_, fun c => absurd rfl c, ?_, fun c => absurd rfl c, ?_,
-        ?_, fun _ => rfl, fun _ => rfl⟩
+        ?_, fun _ => rfl, fun _ => rfl, ?_, ?_, fun _ => ?_, fun _ => ?_⟩
       rotate_left
       · obtain ⟨_, -, hacc, -⟩ := State.TransactionState.reads_modifyState
           (Base.mapError_ok_iff.mp hstate)
@@ -823,6 +800,29 @@ private theorem sends_launchCreate {evm : Evm fork Meter} {value : U256}
       -- A creation message copies the block and the transaction of its caller.
       · exact (congrArg Message.blockEnv c2.message :)
       · exact (congrArg Message.txEnv c2.message :)
+      · -- The two charges keep the message whose depth the launch checked.
+        dsimp only
+        rw [c2.message]
+        exact Nat.le_of_not_gt fun hgt => hcheck (.inr (.inr hgt))
+      · -- The launch checks the balance, and the rise of the caller's nonce keeps it.
+        intro _
+        dsimp only
+        rw [(State.TransactionState.getAccount_incrementNonce (Base.mapError_ok_iff.mp hstate)).1,
+          getAccount_of_staticStep c2]
+        exact BitVec.not_lt.mp fun hlt => hcheck (.inl hlt)
+      · obtain ⟨hself, hother⟩ :=
+          State.TransactionState.getAccount_incrementNonce (Base.mapError_ok_iff.mp hstate)
+        refine ⟨rfl, ?_, fun other hne => ?_⟩
+        · dsimp only
+          rw [hself, getAccount_of_staticStep c2]
+        · dsimp only
+          rw [hother other hne]
+          exact (c2.state other (by simp)).1
+      · intro heq
+        refine hcheck (.inr (.inl ?_))
+        rw [← heq]
+        unfold State.TransactionState.getAccount
+        rw [(pre.state _ List.not_mem_nil).1]
       rw [← State.TransactionState.accountDeployable_congr (getAccount_of_staticStep c2 _)]
       exact hd
     · obtain ⟨e3, -, hr⟩ := Base.bind_ok_iff.mp hr
@@ -831,65 +831,28 @@ private theorem sends_launchCreate {evm : Evm fork Meter} {value : U256}
   · trivial
 
 /-- A successful step of CREATE or CREATE2 says what it sends. -/
-private theorem sends_createStep {create2 : Bool} {evm : Evm fork Meter}
-    {result : StepResult fork Meter} (h : createStep create2 evm = .ok result) :
+private theorem sends_createStep {kind : CreateKind} {evm : Evm fork Meter}
+    {result : StepResult fork Meter} (h : createStep kind evm = .ok result) :
     Sends evm result := by
-  obtain ⟨_, _, _, _, _, _, -, sc, -, -, -, launched⟩ := createStep_eq_ok h
-  exact Sends.lift (.of_sameContext sc) (sends_launchCreate launched)
+  obtain ⟨run, launched⟩ := createStepUsing_run h
+  exact Sends.lift (.of_sameContext run.sameContext) (sends_launchCreate launched)
 
 /-- A successful instruction that may send a message says what it sends. -/
 private theorem sends_messageInstruction {op : Op}
     {run : Evm fork Meter → Except EvmError (StepResult fork Meter)} {evm : Evm fork Meter}
     {result : StepResult fork Meter} (hrun : messageInstruction fork op = some run)
     (h : run evm = .ok result) : Sends evm result := by
-  unfold Evm.messageInstruction at hrun
-  cases hc : callInstruction (Meter := Meter) fork op with
-  | some call =>
-    simp only [hc, HOrElse.hOrElse, OrElse.orElse, Option.orElse, Option.some.injEq] at hrun
-    subst hrun
-    cases op <;> simp only [callInstruction, callInstructionFor,
-      Option.some.injEq, reduceCtorEq] at hc
-    all_goals first
-      | (subst hc; exact sends_callStep h)
-      | (split at hc
-         · simp only [Option.some.injEq] at hc
-           subst hc
-           exact sends_callStep h
-         · cases hc)
-  | none =>
-    simp only [hc, HOrElse.hOrElse, OrElse.orElse, Option.orElse] at hrun
-    cases op <;> simp only [createInstruction, Option.some.injEq, reduceCtorEq] at hrun
-    all_goals first
-      | (subst hrun; exact sends_createStep h)
-      | (split at hrun
-         · simp only [Option.some.injEq] at hrun
-           subst hrun
-           exact sends_createStep h
-         · cases hrun)
+  rcases messageInstruction_eq_some hrun with ⟨_, rfl⟩ | ⟨_, rfl⟩
+  · exact sends_callStep h
+  · exact sends_createStep h
 
 /-- Every successful step says what it sends. -/
 private theorem sends_step {evm : Evm fork Meter} {result : StepResult fork Meter}
     (h : step fork evm = .ok result) : Sends evm result := by
-  unfold Evm.step Evm.stepWith at h
-  dsimp (config := { zeta := false }) only [id] at h
-  split at h
-  · dsimp only at h
-    split at h
-    · cases h
-    · split at h
-      · cases hr : ‹Evm fork Meter → Except EvmError (Evm fork Meter)› evm with
-        | error => simp [hr, Functor.map, Except.map] at h
-        | ok after =>
-          simp only [hr, Functor.map, Except.map, Except.ok.injEq] at h
-          subst h
-          trivial
-      · split at h
-        · rename_i hcall
-          exact sends_messageInstruction hcall h
-        · cases h
-  · simp only [stopStep, Functor.map, Except.map, Except.ok.injEq] at h
-    subst h
-    trivial
+  rcases step_eq_ok_iff.mp h with ⟨-, rfl⟩ | ⟨_, _, _, ⟨_, _, -, -, rfl⟩ | ⟨_, -, hcall, h⟩⟩
+  · trivial
+  · trivial
+  · exact sends_messageInstruction hcall h
 
 /-- Each message that a successful step sends resumes its caller as a call or as a creation. -/
 theorem step_eq_child_resume {evm caller : Evm fork Meter} {message : Message fork}
@@ -932,7 +895,50 @@ theorem step_eq_child_caller {evm caller : Evm fork Meter} {message : Message fo
     (h : step fork evm = .ok (.child caller message resume))
     (moves : message.shouldTransferValue = true) :
     message.caller = evm.message.currentTarget :=
-  (sends_step h).2.2.2.2.2.2.2.2 moves
+  (sends_step h).2.2.2.2.2.2.2.2.1 moves
+
+/-- Each message that a successful step sends is within the depth limit.
+
+So every frame that a step starts runs at a depth of at most the limit. -/
+theorem depth_le_of_step_eq_child {evm caller : Evm fork Meter} {message : Message fork}
+    {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    (h : step fork evm = .ok (.child caller message resume)) :
+    message.depth ≤ STACK_DEPTH_LIMIT :=
+  (sends_step h).2.2.2.2.2.2.2.2.2.1
+
+/-- Each message that a successful step sends is funded in the state of its caller frame. -/
+theorem step_eq_child_funded {evm caller : Evm fork Meter} {message : Message fork}
+    {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    (h : step fork evm = .ok (.child caller message resume)) : Funded message caller.state :=
+  (sends_step h).2.2.2.2.2.2.2.2.2.2.1
+
+/-- A creation that a successful step sends comes from the current account of the step. -/
+theorem step_eq_child_create_caller {evm caller : Evm fork Meter} {message : Message fork}
+    {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    -- The step of `evm` sends a message, and the caller frame waits for its result.
+    (h : step fork evm = .ok (.child caller message resume))
+    -- The message creates a contract.
+    (create : message.target = none) :
+    message.caller = evm.message.currentTarget :=
+  ((sends_step h).2.2.2.2.2.2.2.2.2.2.2.1 create).1
+
+/-- A creation that a successful step sends raises the nonce of its creator by one.
+
+It changes no other field and no other account. -/
+theorem step_eq_child_create_accounts {evm caller : Evm fork Meter} {message : Message fork}
+    {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    -- The step of `evm` sends a message, and the caller frame waits for its result.
+    (h : step fork evm = .ok (.child caller message resume))
+    -- The message creates a contract.
+    (create : message.target = none) :
+    -- In the caller frame, the current account of `evm` has only its nonce raised, by one.
+    caller.state.getAccount evm.message.currentTarget =
+        { evm.state.getAccount evm.message.currentTarget with
+          nonce := (evm.state.getAccount evm.message.currentTarget).nonce + 1 } ∧
+      -- Every other account, present or absent, is the same there as in `evm`.
+      ∀ other, other ≠ evm.message.currentTarget →
+        caller.state.getAccountOptional other = evm.state.getAccountOptional other :=
+  ((sends_step h).2.2.2.2.2.2.2.2.2.2.2.1 create).2
 
 /-- A call instruction sends only messages with a target. -/
 theorem callStep_target_ne {kind : CallKind} {evm caller : Evm fork Meter}
@@ -949,16 +955,10 @@ theorem callStep_target_ne {kind : CallKind} {evm caller : Evm fork Meter}
     dsimp only at h
     rcases keepReads_eq_ok h with h | ⟨_, hc⟩
     · obtain ⟨⟨subCall, e5⟩, -, h⟩ := Base.bind_ok_iff.mp h
-      unfold Evm.finishCall finishCallUsing at h
-      split at h
-      · cases h
-      dsimp only at h
-      split at h
-      · obtain ⟨_, -, hc⟩ := Base.map_ok_iff.mp h; cases hc
-      · unfold Evm.genericCall at h
-        split at h
-        · obtain ⟨_, -, hc⟩ := Base.map_ok_iff.mp h; cases hc
-        · cases h; simp
+      rcases (finishCall_eq_ok h).2 with ⟨_, hc, -⟩ | ⟨-, -, hc⟩
+      · cases hc
+      · cases hc
+        simp
     · cases hc
   · cases hc
 
@@ -1010,5 +1010,198 @@ theorem sameContext_of_step_eq_child {evm caller child after : Evm fork Meter}
     cases h
     refine SameContext.trans ?_ ((pushWord_sameContext h1).trans ⟨rfl, rfl, rfl, rfl⟩)
     constructor <;> split <;> rfl
+
+/-! ## The new address of a creation that a step sends -/
+
+/-- The address of a creation that a successful step sends has nonce at most 1 in its caller.
+
+The step checks that the address has nonce 0, then raises the nonce of the creator.
+
+The address may be the creator itself, so its nonce is then 1. -/
+theorem step_eq_child_create_nonce_le {evm caller : Evm fork Meter} {message : Message fork}
+    {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    (h : step fork evm = .ok (.child caller message resume)) (create : message.target = none) :
+    (caller.state.getAccount message.currentTarget).nonce ≤ 1 := by
+  obtain ⟨raised, others⟩ := step_eq_child_create_accounts h create
+  have zero := TransactionState.nonce_eq_zero_of_accountDeployable
+    (step_eq_child_deployable h create)
+  by_cases hne : message.currentTarget = evm.message.currentTarget
+  · rw [hne] at zero ⊢
+    rw [raised, zero]
+    show (0 : UInt64) + 1 ≤ 1
+    decide
+  · unfold TransactionState.getAccount at zero ⊢
+    rw [others _ hne, zero]
+    decide
+
+/-- A creation that a successful step sends comes from a current account below the greatest nonce.
+
+The step skips the creation when the nonce of its creator is the greatest, by EIP-2681. -/
+theorem step_eq_child_create_creator_nonce_ne {evm caller : Evm fork Meter}
+    {message : Message fork}
+    {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    (h : step fork evm = .ok (.child caller message resume)) (create : message.target = none) :
+    (evm.state.getAccount evm.message.currentTarget).nonce ≠ MAX_NONCE :=
+  (sends_step h).2.2.2.2.2.2.2.2.2.2.2.2 create
+
+/-- A creation that a successful step sends has a nonce other than the greatest at its address.
+
+That nonce is the one in the state of the caller. -/
+theorem step_eq_child_create_nonce_ne {evm caller : Evm fork Meter} {message : Message fork}
+    {resume : Evm fork Meter → Except EvmError (Evm fork Meter)}
+    (h : step fork evm = .ok (.child caller message resume)) (create : message.target = none) :
+    (caller.state.getAccount message.currentTarget).nonce ≠ MAX_NONCE := by
+  intro heq
+  have hle := step_eq_child_create_nonce_le h create
+  rw [heq] at hle
+  revert hle
+  decide
+
+/-! ## The creations that start from a nonce below the greatest -/
+
+/-- A step keeps a relation under a fact of its messages that holds of a creation it sends.
+
+The fact of each creation needs only that the nonce of its address is not the greatest.
+
+The step gives that nonce, so a creation may assume it. -/
+theorem StepResult.Keeps.guarded {R : Evm fork Meter → Evm fork Meter → Prop}
+    {Mcall Mcreate : Message fork → TransactionState → Substate → Meter → Evm fork Meter → Prop}
+    {evm : Evm fork Meter} {result : StepResult fork Meter}
+    -- The step of the frame gives `result`.
+    (h : step fork evm = .ok result)
+    -- The result keeps the relation, with the fact `Mcreate` of each creation.
+    (r : StepResult.Keeps R (ChildRelByKind Mcall Mcreate) evm result) :
+    -- It keeps the relation with that fact only for a creation from a nonce below the greatest.
+    StepResult.Keeps R (ChildRelByKind Mcall fun message state substate meter ended =>
+      (state.getAccount message.currentTarget).nonce ≠ MAX_NONCE →
+        Mcreate message state substate meter ended) evm result := by
+  cases result with
+  | next after => exact r
+  | child caller message resume =>
+    refine ⟨r.1, fun child after hres hc => r.2 child after hres ?_⟩
+    unfold ChildRelByKind at hc ⊢
+    cases ht : message.target with
+    | some target => simpa only [ht] using hc
+    | none =>
+      simp only [ht] at hc ⊢
+      exact hc (step_eq_child_create_nonce_ne h ht)
+
+/-- At every fork, every successful call satisfies `Mcall`.
+
+Every creation from a nonce below the greatest satisfies `Mcreate`.
+
+A creation starts from a state where the nonce of its address is not the greatest of EIP-2681.
+
+The steps of a frame send only such creations, so `Mcreate` may assume it. -/
+theorem processMessage_rel_guarded_byKind [LawfulGasMeter Meter]
+    -- A relation `R` of frames, and an invariant `Inv` of frames.
+    {R : Evm fork Meter → Evm fork Meter → Prop} {Inv : Evm fork Meter → Prop}
+    -- The relations that each call and each creation must satisfy.
+    {Mcall Mcreate : Message fork → TransactionState → Substate → Meter → Evm fork Meter → Prop}
+    -- The relation `R` of frames must be reflexive.
+    (refl : ∀ evm, R evm evm)
+    -- It must be transitive.
+    (trans : ∀ {a b c}, R a b → R b c → R a c)
+    -- It must keep the invariant `Inv`.
+    (keeps : ∀ {a b}, Inv a → R a b → Inv b)
+    -- It must hold of each exceptional halt, from a frame with the invariant.
+    (halt : ∀ evm error, Inv evm → R evm (exceptionalHalt evm error))
+    -- Each step from a frame with the invariant must keep `R`.
+    (steps : ∀ {evm result}, Inv evm → step fork evm = .ok result →
+      -- It may use `Mcall` for the calls it sends, and `Mcreate` for the creations.
+      StepResult.Keeps R (ChildRelByKind Mcall Mcreate) evm result)
+    -- It must hold of each stop, from a frame with the invariant.
+    (stop : ∀ evm : Evm fork Meter, Inv evm → R evm { evm with running := false })
+    -- It must hold of each precompile that runs, from a frame with the invariant.
+    (precompile : ∀ {address : Nat} {evm after : Evm fork Meter},
+      runPrecompile fork address evm = some after → Inv evm → R evm after)
+    -- A call must satisfy `Mcall` after its rollback, when its frame ends related to its start.
+    (call : ∀ {message : Message fork} {state entry : TransactionState}
+      {substate entrySubstate : Substate} {meter : Meter} {ended : Evm fork Meter},
+      Entered fork message state substate entry entrySubstate →
+      (Inv (startFrame message entry entrySubstate meter) →
+        R (startFrame message entry entrySubstate meter) ended) →
+      Mcall message state substate meter (rollbackOnError state ended))
+    -- A creation from a nonce below the greatest must satisfy `Mcreate` after its deposit.
+    (create : ∀ {message : Message fork} {state prepared : TransactionState}
+      {substate : Substate} {meter : Meter} {evm after : Evm fork Meter},
+      -- The nonce of the new address is not the greatest nonce of EIP-2681.
+      (state.getAccount message.currentTarget).nonce ≠ MAX_NONCE →
+      prepareCreation fork state message.currentTarget = .ok prepared →
+      Mcall message prepared substate meter evm → depositCode fork state evm = .ok after →
+      Mcreate message state substate meter after)
+    -- The gas `n` of the message.
+    (n : Nat) :
+    -- Every successful call with gas `n` satisfies `Mcall`.
+    (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
+      (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
+      ∀ ended, processMessage fork message state substate meter held = .ok ended →
+        Mcall message state substate meter ended.val) ∧
+    -- Every successful creation with gas `n` and a new address below the greatest nonce does.
+    (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
+      (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
+      ∀ ended, processCreateMessage fork message state substate meter held = .ok ended →
+        (state.getAccount message.currentTarget).nonce ≠ MAX_NONCE →
+        Mcreate message state substate meter ended.val) :=
+  processMessage_rel_byKind (Mcall := Mcall)
+    (Mcreate := fun message state substate meter ended =>
+      (state.getAccount message.currentTarget).nonce ≠ MAX_NONCE →
+        Mcreate message state substate meter ended)
+    refl trans keeps halt (fun hinv h => StepResult.Keeps.guarded h (steps hinv h)) stop precompile
+    call (fun hp hm hd hg => create hg hp hm hd) n
+
+namespace StepRules
+
+variable {R : Evm fork Meter → Evm fork Meter → Prop}
+
+/-- Every successful call satisfies a relation `M` of messages.
+
+So does each creation that starts from a nonce below the greatest.
+
+The rules for steps do not cover the start of a call or the deposit of code.
+
+So the relation `M` must handle both of them. -/
+theorem processMessage_guarded [LawfulGasMeter Meter] (rules : StepRules fork R)
+    -- A relation `M` of a message, its start state, substate and meter, and the frame that ends it.
+    {M : Message fork → TransactionState → Substate → Meter → Evm fork Meter → Prop}
+    -- A call must satisfy `M` after its rollback, when its frame ends related to its start frame.
+    (call : ∀ {message : Message fork} {state entry : TransactionState}
+      {substate entrySubstate : Substate} {meter : Meter} {ended : Evm fork Meter},
+      Entered fork message state substate entry entrySubstate →
+      R (startFrame message entry entrySubstate meter) ended →
+      M message state substate meter (rollbackOnError state ended))
+    -- A creation from a nonce below the greatest must satisfy `M` when its init code's call does.
+    (create : ∀ {message : Message fork} {state prepared : TransactionState}
+      {substate : Substate} {meter : Meter} {evm after : Evm fork Meter},
+      -- The nonce of the new address is not the greatest nonce of EIP-2681.
+      (state.getAccount message.currentTarget).nonce ≠ MAX_NONCE →
+      prepareCreation fork state message.currentTarget = .ok prepared →
+      M message prepared substate meter evm → depositCode fork state evm = .ok after →
+      M message state substate meter after)
+    -- A message that satisfies `M` must end in a frame related to the frame that sends it.
+    (ends : ∀ {caller : Evm fork Meter} {message : Message fork} {ended : Evm fork Meter},
+      ChildRel M caller message ended → R caller ended)
+    -- The gas of the message.
+    (n : Nat) :
+    -- Every successful call with gas `n` satisfies `M`.
+    (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
+      (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
+      ∀ ended, Evm.processMessage fork message state substate meter held = .ok ended →
+        M message state substate meter ended.val) ∧
+    -- Every successful creation with gas `n` and a new address below the greatest nonce does.
+    (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)
+      (held : GasMeter.gasHeld meter ≤ message.gas), message.gas = n →
+      ∀ ended, processCreateMessage fork message state substate meter held = .ok ended →
+        (state.getAccount message.currentTarget).nonce ≠ MAX_NONCE →
+        M message state substate meter ended.val) :=
+  processMessage_rel_guarded_byKind (Mcall := M) (Mcreate := M) (Inv := fun _ => True)
+    rules.refl rules.trans (fun _ _ => trivial)
+    (fun _ _ _ => rules.static (staticStep_exceptionalHalt _ _))
+    (fun _ h => childRelByKind_self M ▸ (rules.step h).of_child ends)
+    (fun _ _ => rules.sameContext ⟨rfl, rfl, rfl, rfl⟩)
+    (fun h _ => rules.static (staticStep_runPrecompile h))
+    (fun hentry hrun => call hentry (hrun trivial)) create n
+
+end StepRules
 
 end EthLib.Execution.Evm

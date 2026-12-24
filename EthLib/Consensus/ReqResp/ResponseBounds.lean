@@ -30,9 +30,7 @@ An unknown version of the status or metadata protocol has no type.
 
 An error chunk carries an error message instead, which the chunk decoder bounds by itself.
 
-From Gloas, the networking specification also sets a size limit on the chunks of some protocols.
-
-[EIP-7688](https://eips.ethereum.org/EIPS/eip-7688#network-message-size-bounds) asks for them.
+The networking specification also sets its own size limit on the chunks of two protocols.
 
 Data column sidecars by range and by root have one from Gloas, from the largest blob limit.
 
@@ -52,11 +50,11 @@ def responseDesc (preset : Preset) (config : Config) (chunkFork : Fork) (id : Pr
     Option Desc :=
   match id.protocol with
   -- Status: the status of the fork of its version, and no type for an unknown version.
-  | .status => (statusFork id.version).map fun f => SszType.desc (Status f)
+  | .status => (statusForkOfVersion id.version).map fun f => SszType.desc (Status f)
   -- Goodbye and ping: a 64-bit integer.
   | .goodbye | .ping => some (SszType.desc UInt64)
   -- Metadata: the metadata of the fork of its version, and no type for an unknown version.
-  | .metadata => (metadataFork id.version).map fun f => SszType.desc (MetaData config f)
+  | .metadata => (metadataForkOfVersion id.version).map fun f => SszType.desc (MetaData config f)
   -- Blocks by range and by root: a Phase 0 block at version 1, and a block of the chunk fork later.
   | .beaconBlocksByRange | .beaconBlocksByRoot =>
     some (SszType.desc (SignedBeaconBlock preset (if id.version = 1 then .phase0 else chunkFork)))
@@ -90,13 +88,13 @@ def ReqRespProtocol.sizeLimit (preset : Preset) (config : Config) (chunkFork : F
 
 /-- The length bounds of one successful response chunk of a protocol version, for its fork. -/
 def responseBounds (preset : Preset) (config : Config) (chunkFork : Fork) (id : ProtocolId) :
-    Option (UInt64 × UInt64) :=
+    Option Networking.ReqResp.LengthBounds :=
   -- The least and the largest length of the type of the chunk, none when it has no type.
   (responseDesc preset config chunkFork id).map fun shape =>
     let bounds := Networking.ReqResp.payloadBounds config.MAX_PAYLOAD_SIZE shape
     -- With a size limit `L` for the protocol, the largest length `b` becomes `min(b, L)`.
     match id.protocol.sizeLimit preset config chunkFork with
-    | some limit => (bounds.1, min bounds.2 limit)
+    | some limit => { bounds with maxLength := min bounds.maxLength limit }
     | none => bounds
 
 end EthLib.Consensus

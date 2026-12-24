@@ -2,6 +2,8 @@ module
 
 public import EthLib.Base.Hash32
 public import EthLib.Serialization.Proofs.Ssz.Codec.Binding
+public import EthLib.Serialization.Proofs.Ssz.HashBound
+import EthLib.Serialization.Proofs.Ssz.Codec.RootHasher
 public import EthLib.Cryptography.Proofs.Merkle.RandomOracle.Collision
 public import EthLib.Cryptography.Proofs.ExceptTAnswers
 public import VCVio.OracleComp.QueryTracking.RandomOracle.CachePartial
@@ -27,7 +29,8 @@ open OracleComp OracleSpec ENNReal
 open EthLib.Cryptography (evalWithAnswerFn_exceptT_bind evalWithAnswerFn_exceptT_pure
   evalWithAnswerFn_exceptT_throw evalWithAnswerFn_exceptT_lift evalWithAnswerFn_exceptT_liftExcept
   evalWithAnswerFn_exceptT_mapM)
-open EthLib.Cryptography.Merkle.RandomOracle (Collision experimentWith prEvent_experimentWith_le)
+open EthLib.Cryptography.Merkle.RandomOracle (Collision experimentWith prEvent_experimentWith_le
+  experimentWith_queryBound)
 
 /-- The node hash as one oracle from byte strings to 32-byte digests. -/
 abbrev HashOracle : OracleSpec ByteArray := ByteArray →ₒ Hash32
@@ -72,7 +75,7 @@ def extract (shape : Desc) (first second : Value) : OracleComp HashOracle Outcom
     let _ ← rehash firstTree
     let _ ← rehash secondTree
   | _, _ => pure ()
-  return ⟨first, second, firstRoot, secondRoot⟩
+  return { first, second, firstRoot, secondRoot }
 
 /-- The experiment: the adversary picks two values of the type, then the extraction runs. -/
 def experiment (shape : Desc) (adversary : OracleComp (unifSpec + HashOracle) (Value × Value)) :
@@ -335,6 +338,227 @@ theorem subtreeAtM_queryBound (chunks : Array Bytes) (depth start : Nat) :
       rw [Nat.pow_succ]
       omega
 
+/-- An `ExceptT` bind makes the calls of its first step, then those of its continuation. -/
+private theorem isQueryBoundP_exceptT_bind {α β : Type}
+    {first : ExceptT Err (OracleComp HashOracle) α}
+    {next : α → ExceptT Err (OracleComp HashOracle) β} {n m : Nat}
+    (head : IsQueryBoundP first.run (fun _ => True) n)
+    (tail : ∀ a, Except.ok a ∈ support first.run → IsQueryBoundP (next a).run (fun _ => True) m) :
+    IsQueryBoundP (first >>= next).run (fun _ => True) (n + m) := by
+  rw [ExceptT.run_bind]
+  refine isQueryBoundP_bind head fun result member => ?_
+  cases result with
+  | error => exact isQueryBoundP_pure _ _ _
+  | ok a => exact tail a member
+
+/-- From level 0, the root of a progressive tree over `k` nodes makes at most `4 * k` oracle calls.
+
+From a later level, the first subtree may hold more leaves than nodes remain.
+
+The bound then adds the leaves of that level less one. -/
+theorem merkleizeProgressiveUncheckedM_queryBound (chunks : List Bytes) (level : Nat) :
+    IsQueryBoundP (merkleizeProgressiveUncheckedM oracleHasher chunks level) (fun _ => True)
+      (4 * chunks.length + 4 ^ level - 1) := by
+  induction chunks, level using progressiveWindows.induct with
+  | case1 chunks level empty =>
+    rw [merkleizeProgressiveUncheckedM_unfold, ite_eq_left (by simpa using empty)]
+    exact isQueryBoundP_pure _ _ _
+  | case2 chunks level nonempty ih =>
+    rw [merkleizeProgressiveUncheckedM_unfold, ite_eq_right (by simpa using nonempty)]
+    have positive : 0 < chunks.length := by cases chunks <;> simp_all
+    have here := (subtreeAtM_queryBound (chunks.take (4 ^ level)).toArray (depthFor (4 ^ level))
+      0)
+    rw [← boundedCalls, boundedCalls_four_pow] at here
+    by_cases rest : (chunks.drop (4 ^ level)).isEmpty
+    · have none : IsQueryBoundP
+          (merkleizeProgressiveUncheckedM oracleHasher (chunks.drop (4 ^ level)) (level + 1))
+          (fun _ => True) 0 := by
+        rw [merkleizeProgressiveUncheckedM_unfold, ite_eq_left rest]
+        exact isQueryBoundP_pure _ _ _
+      refine (isQueryBoundP_bind here fun _ _ => isQueryBoundP_bind none fun _ _ =>
+        combineM_queryBound _ _).mono ?_
+      have : 1 ≤ 4 ^ level := Nat.one_le_pow _ _ (by decide)
+      omega
+    · have long : 4 ^ level < chunks.length := by
+        simp only [List.isEmpty_iff, List.drop_eq_nil_iff, Nat.not_le] at rest
+        exact rest
+      refine (isQueryBoundP_bind here fun _ _ => isQueryBoundP_bind ih fun _ _ =>
+        combineM_queryBound _ _).mono ?_
+      simp only [List.length_drop, Nat.pow_succ]
+      have : 1 ≤ 4 ^ level := Nat.one_le_pow _ _ (by decide)
+      omega
+
+/-- A list rooted in `ExceptT` that succeeds has one root per entry. -/
+private theorem length_of_ok_mem_support_mapM {β γ : Type}
+    (g : β → ExceptT Err (OracleComp HashOracle) γ) :
+    ∀ (entries : List β) (out : List γ), Except.ok out ∈ support (entries.mapM g).run →
+      out.length = entries.length
+  | [], out, member => by
+    simp only [List.mapM_nil, ExceptT.run_pure, support_pure, Set.mem_singleton_iff,
+      Except.ok.injEq] at member
+    simp [member]
+  | entry :: entries, out, member => by
+    rw [List.mapM_cons, ExceptT.run_bind] at member
+    simp only [mem_support_bind_iff] at member
+    obtain ⟨first, _, member⟩ := member
+    cases first with
+    | error => simp at member
+    | ok root =>
+      simp only [ExceptT.run_bind, mem_support_bind_iff] at member
+      obtain ⟨rest, restMember, member⟩ := member
+      cases rest with
+      | error => simp at member
+      | ok roots =>
+        simp only [ExceptT.run_pure, support_pure, Set.mem_singleton_iff, Except.ok.injEq]
+          at member
+        subst out
+        simp [length_of_ok_mem_support_mapM g entries roots restMember]
+
+/-- The positions of a layout make at most the counts of their types in oracle calls. -/
+private theorem mapM_slots_queryBound
+    -- `budget` is the budget of nesting for the rooting.
+    (budget : Nat)
+    -- At this budget, the root of a value makes at most the count of its type in oracle calls.
+    (ih : ∀ (shape : Desc) (value : Value) (calls : Nat), shape.hashBound = some calls →
+      IsQueryBoundP (hashTreeRootAtM oracleHasher budget shape value).run (fun _ => True) calls) :
+    -- Take any positions of a layout, each empty or holding a value with its type.
+    ∀ (slots : List (Option (Desc × Value))),
+      -- The type of each value held in a position has a count.
+      (∀ child inner, some (child, inner) ∈ slots → child.hashBound.isSome) →
+      -- Rooting the positions, with a zero chunk for an empty one, calls at most the sum of counts.
+      IsQueryBoundP (slots.mapM fun slot => match slot with
+          | none => pure zeroChunk
+          | some (shape, value) => hashTreeRootAtM oracleHasher budget shape value).run
+        (fun _ => True) (slots.map slotHashBound).sum
+  | [], _ => by
+    simp only [List.mapM_nil, ExceptT.run_pure]
+    exact isQueryBoundP_pure _ _ _
+  | slot :: slots, each => by
+    rw [List.mapM_cons]
+    have rest := mapM_slots_queryBound budget ih slots fun child inner member =>
+      each child inner (List.mem_cons_of_mem _ member)
+    have first : IsQueryBoundP (ExceptT.run (match slot with
+        | none => (pure zeroChunk : ExceptT Err (OracleComp HashOracle) Bytes)
+        | some (shape, value) => hashTreeRootAtM oracleHasher budget shape value))
+        (fun _ => True) (slotHashBound slot) := by
+      rcases slot with _ | ⟨shape, value⟩
+      · exact isQueryBoundP_pure _ _ _
+      · obtain ⟨calls, own⟩ := Option.isSome_iff_exists.mp (each shape value List.mem_cons_self)
+        simpa [slotHashBound, own] using ih shape value calls own
+    refine (isQueryBoundP_exceptT_bind first fun _ _ =>
+      isQueryBoundP_exceptT_bind rest fun _ _ => isQueryBoundP_pure _ _ 0).mono
+      (by simp [Nat.add_comm])
+
+/-- The leaves of a layout make at most the counts of their nested types in oracle calls. -/
+private theorem layoutChunksAtM_queryBound
+    -- `budget` is the budget of nesting for the rooting.
+    (budget : Nat)
+    -- At this budget, the root of a value makes at most the count of its type in oracle calls.
+    (ih : ∀ (shape : Desc) (value : Value) (calls : Nat), shape.hashBound = some calls →
+      IsQueryBoundP (hashTreeRootAtM oracleHasher budget shape value).run (fun _ => True) calls)
+    -- `layout` is any layout.
+    (layout : MerkleLayout)
+    -- If the leaves are nested values, the type of each value held in a position has a count.
+    (each : ∀ slots, layout.leaves = .nested slots →
+      ∀ child inner, some (child, inner) ∈ slots → child.hashBound.isSome) :
+    -- The chunks of the leaves take at most the counts of the nested values in oracle calls.
+    IsQueryBoundP (layoutChunksAtM oracleHasher budget layout).run (fun _ => True)
+        layout.leaves.nestedCalls ∧
+      -- Chunks that the computation can succeed with hold one node per leaf.
+      ∀ chunks, Except.ok chunks ∈ support (layoutChunksAtM oracleHasher budget layout).run →
+        chunks.size = layout.leaves.count := by
+  obtain ⟨leaves, limit, mixin⟩ := layout
+  cases leaves with
+  | packed chunks =>
+    simp only [layoutChunksAtM, layoutChunksWithM, Leaves.count, Option.getD_none,
+      ExceptT.run_pure]
+    refine ⟨isQueryBoundP_pure _ _ _, fun found member => ?_⟩
+    simp only [support_pure, Set.mem_singleton_iff, Except.ok.injEq] at member
+    simp [member]
+  | nested slots =>
+    simp only [layoutChunksAtM, layoutChunksWithM, Leaves.count, Option.getD_none,
+      List.drop_zero, Nat.sub_zero, List.take_length]
+    have roots := mapM_slots_queryBound budget ih slots (each slots rfl)
+    refine ⟨(isQueryBoundP_exceptT_bind roots fun _ _ => isQueryBoundP_pure _ _ 0).mono
+      (by simp [Leaves.nestedCalls]), fun found member => ?_⟩
+    rw [ExceptT.run_bind] at member
+    simp only [mem_support_bind_iff] at member
+    obtain ⟨result, inner, member⟩ := member
+    cases result with
+    | error => simp at member
+    | ok roots =>
+      simp only [ExceptT.run_pure, support_pure, Set.mem_singleton_iff, Except.ok.injEq]
+        at member
+      subst found
+      simp [length_of_ok_mem_support_mapM _ slots roots inner]
+
+/-- The root of a value under the oracle makes at most the count of its type in oracle calls.
+
+It assumes that the type has a count.
+
+It holds for every budget and every value, also a value that does not fit the type. -/
+theorem hashTreeRootAtM_queryBound :
+    ∀ (budget : Nat) (shape : Desc) (value : Value) {calls : Nat}, shape.hashBound = some calls →
+      IsQueryBoundP (hashTreeRootAtM oracleHasher budget shape value).run (fun _ => True) calls
+  | 0, _, _, _, _ => isQueryBoundP_pure _ _ _
+  | budget + 1, shape, value, calls, counted => by
+    rw [hashTreeRootAtM_succ]
+    cases laid : merkleLayout shape value with
+    | error => exact isQueryBoundP_pure _ _ _
+    | ok layout =>
+    have le := merkleLayout_hashBound counted laid
+    have each := merkleLayout_nested_hashBound_isSome counted laid
+    obtain ⟨roots, sized⟩ := layoutChunksAtM_queryBound budget
+      (fun shape value _ own => hashTreeRootAtM_queryBound budget shape value own) layout each
+    have lifted : ∀ {α : Type} (x : Except Err α),
+        (liftM x : ExceptT Err (OracleComp HashOracle) α) = ExceptT.mk (pure x) := fun _ => rfl
+    rw [lifted, ExceptT.run_bind, ExceptT.run_mk, pure_bind]
+    dsimp only
+    refine (isQueryBoundP_exceptT_bind roots fun chunks member => ?_).mono
+      (le.trans' (by rw [Nat.add_comm]))
+    have size := sized chunks member
+    obtain ⟨leaves, limit, mixin⟩ := layout
+    have mixed : ∀ root, IsQueryBoundP (ExceptT.run (match mixin with
+        | none => (pure root : ExceptT Err (OracleComp HashOracle) Bytes)
+        | some word => ExceptT.lift (mixInM oracleHasher root word))) (fun _ => True)
+        mixin.isSome.toNat := by
+      intro root
+      cases mixin with
+      | none => exact isQueryBoundP_pure _ _ _
+      | some word =>
+        simp only [ExceptT.run_lift, Option.isSome_some, Bool.toNat_true, isQueryBoundP_map_iff]
+        exact combineM_queryBound _ _
+    cases limit with
+    | none =>
+      have tree := merkleizeProgressiveUncheckedM_queryBound chunks.toList 0
+      simp only [Array.length_toList, size, pow_zero, Nat.add_sub_cancel] at tree
+      refine (isQueryBoundP_exceptT_bind (n := 4 * leaves.count) ?_ fun root _ => mixed root).mono
+        (by simp [MerkleLayout.ownCalls])
+      simpa only [ExceptT.run_lift, isQueryBoundP_map_iff] using tree
+    | some capacity =>
+      refine (isQueryBoundP_exceptT_bind (n := boundedCalls capacity) ?_ fun root _ =>
+        mixed root).mono (by simp [MerkleLayout.ownCalls])
+      simp only [merkleizeBoundedUncheckedM]
+      split
+      · exact isQueryBoundP_pure _ _ _
+      · simpa only [ExceptT.run_lift, isQueryBoundP_map_iff, boundedCalls] using
+          subtreeAtM_queryBound chunks (depthFor capacity) 0
+
+/-- The rehash of an expanded computation makes one oracle call per hash input. -/
+theorem rehash_queryBound (tree : CommitmentTree) :
+    IsQueryBoundP (rehash tree) (fun _ => True) tree.messages.length := by
+  induction tree with
+  | leaf => exact isQueryBoundP_pure _ _ _
+  | fork left right leftBound rightBound =>
+    rw [rehash, CommitmentTree.messages_length_fork]
+    refine (isQueryBoundP_bind (m := right.messages.length + 1) leftBound fun pair _ => ?_).mono
+      (by omega)
+    obtain ⟨leftRoot, leftMessages⟩ := pair
+    refine (isQueryBoundP_bind (m := 1) rightBound fun pair _ => ?_).mono le_rfl
+    obtain ⟨rightRoot, rightMessages⟩ := pair
+    exact (isQueryBoundP_bind (combineM_queryBound _ _) fun _ _ => isQueryBoundP_pure _ _ 0).mono
+      le_rfl
+
 /-- A replayed subtree root caches every message of its perfect tree, with the answer of the table.
 
 It needs the table to agree with the cache. -/
@@ -428,9 +652,15 @@ theorem collision_or_eq_of_queryHash {cache : HashOracle.QueryCache}
 The roots are computed with that table, and the rehash of each computation is dropped. -/
 theorem evalWithAnswerFn_extract (f : QueryImpl HashOracle Id) (shape : Desc)
     (first second : Value) :
+    -- The extraction run against the table `f` gives this outcome.
     evalWithAnswerFn f (extract shape first second) =
-      ⟨first, second, (hashTreeRootM (Hasher.ofHash (m := Id) (tableHash f)) shape first).run,
-        (hashTreeRootM (Hasher.ofHash (m := Id) (tableHash f)) shape second).run⟩ := by
+      -- It reports both values.
+      { first
+        second
+        -- It reports the root of each value, computed with the table.
+        firstRoot := (hashTreeRootM (Hasher.ofHash (m := Id) (tableHash f)) shape first).run
+        secondRoot :=
+          (hashTreeRootM (Hasher.ofHash (m := Id) (tableHash f)) shape second).run } := by
   simp only [extract, evalWithAnswerFn_bind, evalWithAnswerFn_hashTreeRootM]
   split <;> simp only [evalWithAnswerFn_bind, evalWithAnswerFn_pure]
 
@@ -500,26 +730,20 @@ theorem collision_of_extract {cache : HashOracle.QueryCache} {shape : Desc} {fir
     obtain ⟨tree₂, htree₂, -⟩ := valueTree_of_hashTreeRootM (tableHash f) shape second root hroot₂
     exact (hnot tree₁ tree₂ htree₁ htree₂).elim
 
-/-- Two different values of one type with one root, at probability at most `Q^2 / N`.
-
-`N` is the number of digests.
-
-`Q` bounds the oracle calls of the whole experiment, repeats included.
-
-The oracle cache starts empty, and the adversary's private sampling is not counted. -/
-theorem prEvent_wins_le [SampleableType Hash32] (shape : Desc)
-    (adversary : OracleComp (unifSpec + HashOracle) (Value × Value)) {Q : Nat}
-    -- The extraction alone hashes every node of the padded tree of each value.
-    --
-    -- So for a list type, `Q` grows with the capacity of the type.
-    --
-    -- It does not grow with the length of the values.
+/-- Two different values of one type with one root, at probability at most `Q^2 / N`. -/
+theorem prEvent_wins_le [SampleableType Hash32]
+    -- Fix a type, an adversary that picks two values, and a bound `Q`.
+    (shape : Desc) (adversary : OracleComp (unifSpec + HashOracle) (Value × Value)) {Q : Nat}
+    -- The experiment makes at most `Q` hash oracle calls, repeats included, sampling not counted.
     (hQ : IsQueryBoundP (experiment shape adversary) (fun t => t.isRight = true) Q) :
+    -- From an empty oracle cache, a win has probability at most `Q^2 / N`, with `N` digests.
     Pr{let z ← (simulateQ HashOracle.romImpl (experiment shape adversary)).run ∅}[Wins shape z.1] ≤
       Q * ((Q : ℝ≥0∞) / Nat.card Hash32) :=
   -- Each win exposes two different queried inputs with one answer, found by the binding search.
   --
   -- So the birthday bound of the oracle bounds the probability of a win.
+  --
+  -- The extraction hashes whole padded trees, so `Q` grows with list capacity, not value lengths.
   prEvent_experimentWith_le (fun pair : Value × Value => extract shape pair.1 pair.2) (Wins shape)
     (fun {_} {claim} {_} hrun hwins =>
       collision_of_extract (first := claim.1) (second := claim.2) hrun hwins) adversary hQ
@@ -547,5 +771,39 @@ theorem prEvent_secondValue_le_two_pow (shape : Desc) (honest : Value)
       (experiment shape (Prod.mk honest <$> adversary))).run ∅}[Wins shape z.1] ≤
       Q * ((Q : ℝ≥0∞) / 2 ^ 256) :=
   prEvent_wins_le_two_pow shape _ hQ
+
+/-- The extraction of the whole-value bound makes at most four times the count of the type.
+
+It roots each value, then rehashes each expanded computation.
+
+It holds for every two values, also values that do not fit the type. -/
+theorem extract_queryBound {shape : Desc} {calls : Nat} (counted : shape.hashBound = some calls)
+    (first second : Value) :
+    IsQueryBoundP (extract shape first second) (fun _ => True) (4 * calls) := by
+  unfold extract
+  rw [show 4 * calls = calls + (calls + (calls + (calls + 0))) by omega]
+  refine isQueryBoundP_bind (hashTreeRootAtM_queryBound _ shape first counted) fun _ _ =>
+    isQueryBoundP_bind (hashTreeRootAtM_queryBound _ shape second counted) fun _ _ => ?_
+  dsimp only
+  split
+  · rename_i firstTree secondTree firstBuilt secondBuilt
+    exact isQueryBoundP_bind ((rehash_queryBound firstTree).mono
+      (valueTreeAt_messages_length _ shape first counted firstBuilt)) fun _ _ =>
+        isQueryBoundP_bind ((rehash_queryBound secondTree).mono
+          (valueTreeAt_messages_length _ shape second counted secondBuilt)) fun _ _ =>
+            isQueryBoundP_pure _ _ 0
+  · exact isQueryBoundP_pure _ _ _
+
+/-- The whole-value bound for an adversary of `q` oracle calls, on a type of count `calls`.
+
+A win has probability at most `(q + 4 * calls)^2 / 2^256`. -/
+theorem prEvent_wins_le_of_adversary {shape : Desc} {calls : Nat}
+    (counted : shape.hashBound = some calls)
+    (adversary : OracleComp (unifSpec + HashOracle) (Value × Value)) {q : Nat}
+    (hq : IsQueryBoundP adversary (fun t => t.isRight = true) q) :
+    Pr{let z ← (simulateQ HashOracle.romImpl (experiment shape adversary)).run ∅}[Wins shape z.1] ≤
+      (q + 4 * calls : Nat) * (((q + 4 * calls : Nat) : ℝ≥0∞) / 2 ^ 256) :=
+  prEvent_wins_le_two_pow shape adversary
+    (experimentWith_queryBound hq fun pair => extract_queryBound counted pair.1 pair.2)
 
 end EthLib.Serialization.Ssz.RandomOracle

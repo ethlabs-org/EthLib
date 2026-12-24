@@ -18,7 +18,9 @@ Each was drawn active in its epoch, so its activation epoch is assigned.
 
 A step that keeps each validator with an assigned activation keeps the property.
 
-`Proofs/Transition/AssignedProposersRun` carries it along a run from genesis.
+`Proofs/Transition/AssignedProposersRun` carries it along a chain from a state before Fulu.
+
+The same holds from any first state whose lookahead proposers are assigned.
 -/
 
 @[expose] public section
@@ -104,6 +106,14 @@ theorem AssignedProposers.refresh {f : Fork} {s t : BeaconState preset f}
   split
   · exact held fulu _ (by simp)
   · exact getBeaconProposerIndices_assigned drawn _ (by simp)
+
+/-- A state before Fulu has no lookahead, so each proposer of it is assigned. -/
+theorem AssignedProposers.of_lt_fusaka {fork : Fork} {state : BeaconState preset fork}
+    -- The fork is before Fulu.
+    (before : fork < .fusaka) :
+    -- Every proposer of the lookahead is assigned.
+    AssignedProposers state :=
+  fun fulu => (Nat.not_le_of_lt before fulu).elim
 
 /-- A proposer read from a state that holds the property names an assigned validator.
 

@@ -22,6 +22,18 @@ package «EthLib» where
   -- The release version, the same as in `pyproject.toml` (`scripts/release_manifest.py`).
   version := v!"0.3.0"
   moreLeancArgs := #["-fPIC", "-ffunction-sections", "-fdata-sections"]
+  -- Turn on two linters for every library of this package.
+  --
+  -- `lake build --wfail` fails when one of them warns.
+  leanOptions := #[
+    -- Warn on each tactic that never runs.
+    --
+    -- Such a tactic is dead code, and it hides which step closes a goal.
+    ⟨`linter.extra.unreachableTactic, true⟩,
+    -- Warn on each `t <;> s` where `t` always leaves one goal, so `s` can be the next step.
+    --
+    -- Such a combinator makes a reader look for cases that do not exist.
+    ⟨`linter.extra.unnecessarySeqFocus, true⟩]
 
 require "leanprover-community" / "mathlib" @ git "v4.36.0"
 
@@ -212,15 +224,24 @@ lean_lib «KernelControls» where
   globs := #[.submodules `KernelControls]
   allowNonModules := true
 
-/-- Writes the binding contract from the Lean docstrings and error codes.
+/-- Writes the binding contract and C constructor tags from the compiled exports.
 
-Run it after `lake build Exports` with `lake exe gen-bindings`.
-
-With `--check`, it fails when a generated file is stale. -/
+With `--check`, it rejects stale files and checks C result readers against export types. -/
 lean_exe «gen-bindings» where
   srcDir := "scripts"
   root := `GenBindings
+  -- The generator loads this module at run time, so its imports must be up to date.
+  needs := #[`+EthLib.Exports:olean]
   supportInterpreter := true
+
+/-- Tests of constructor tags and of the types that C reads from results.
+
+Not a default target: CI builds it after `lake exe gen-bindings --check`. -/
+lean_lib «GenBindingsTest» where
+  srcDir := "scripts"
+  roots := #[`GenBindings, `GenBindingsTest]
+  -- The same needs as the generator, so both targets share one build of its module.
+  needs := #[`+EthLib.Exports:olean]
 
 /-- Declarations the check must catch, and one module it must pass.
 
@@ -259,6 +280,29 @@ lean_exe «rule-history» where
   srcDir := "scripts"
   root := `RuleHistory
   supportInterpreter := true
+
+/-- Finds the declarations, namespaces and modules that names in backticks of the documents denote.
+
+`scripts/check_doc_names.py` runs it after `lake build`. -/
+lean_exe «doc-names» where
+  srcDir := "scripts"
+  root := `DocNames
+  supportInterpreter := true
+
+/-- Lists the anonymous constructors that build an EthLib structure in a Lean file.
+
+`scripts/check_named_fields.py` runs it after `lake build`. -/
+lean_exe «named-fields» where
+  srcDir := "scripts"
+  root := `NamedFields
+  supportInterpreter := true
+
+/-- Declarations that the document check must resolve, in two files.
+
+Not a default target: `scripts/test_doc_names.sh` builds and checks it. -/
+lean_lib «DocNamesTest» where
+  srcDir := "scripts"
+  roots := #[`DocNamesTest]
 
 /-- Rules that the rule history must list, and declarations that it must skip.
 

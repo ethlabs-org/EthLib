@@ -7,19 +7,19 @@ public import EthLib.Networking.Devp2p.P2p
 
 The life of an RLPx session after the handshake, from the p2p capability of [`rlpx.md`][p2p].
 
-[p2p]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/rlpx.md#p2p-capability
+[p2p]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/transport/rlpx.md#p2p-capability
 
 The frame layer hands the session the data of each frame: the message ID, then the message.
 
 The Snappy compression of the messages after Hello comes from [EIP-706][eip706].
 
-[eip706]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-706.md#specification
+[eip706]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-706.md#specification
 
 The IDs from `0x10` on belong to the capabilities that both peers share.
 
 [Message ID-based Multiplexing][mux] gives their order.
 
-[mux]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/rlpx.md#message-id-based-multiplexing
+[mux]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/transport/rlpx.md#message-id-based-multiplexing
 
 The source leaves three points open, and the comments of the session step say how EthLib reads them.
 -/
@@ -30,7 +30,7 @@ namespace EthLib.Networking.Devp2p
 
 /-- A reason of Disconnect, from the table of [Disconnect (0x01)][disc].
 
-[disc]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/rlpx.md#disconnect-0x01
+[disc]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/transport/rlpx.md#disconnect-0x01
 -/
 inductive DisconnectReason where
   /-- `0x00`: the disconnection was requested. -/
@@ -61,7 +61,9 @@ inductive DisconnectReason where
   | other
 deriving DecidableEq, Repr
 
-/-- The number of a reason. -/
+/-- The number of a reason, from the table of reasons of [§Disconnect (0x01)][disconnect].
+
+[disconnect]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/transport/rlpx.md#disconnect-0x01 -/
 def DisconnectReason.toNat : DisconnectReason → Nat
   | .requested => 0x00
   | .tcpError => 0x01
@@ -119,7 +121,7 @@ def Phase.opened (length : Capability → Nat) (ours theirs : Hello) : Phase :=
   --
   -- Both peers know the capabilities they share, and form the same message ID space from them.
   .active ours theirs (snappyEnabled ours.protocolVersion theirs.protocolVersion)
-    (negotiate length ours.capabilities theirs.capabilities)
+    (sharedMessageOffsets length ours.capabilities theirs.capabilities)
 
 /-- The shared capability that holds a message ID, with the ID relative to its first one.
 
@@ -180,9 +182,19 @@ def SessionError.code : SessionError → UInt32
   | .tooLarge _ => 5
   | .message e => 10 + e.code
 
+/-- One step of a session: its next phase, the event it reports and the actions it sends. -/
+structure SessionStep where
+  /-- The phase of the session after the frame. -/
+  phase : Phase
+  /-- What the frame carries, if the session passes anything on. -/
+  event : Option Event
+  /-- What the session sends back, in order. -/
+  actions : List Action
+
 /-- The session after one frame, with what the frame carries and what to send back. -/
-def receive (length : Capability → Nat) (ours : Hello) (phase : Phase) (frameData : ByteArray) :
-    Except SessionError (Phase × Option Event × List Action) := do
+def receiveFrame (length : Capability → Nat) (ours : Hello) (phase : Phase)
+    (frameData : ByteArray) :
+    Except SessionError SessionStep := do
   match phase with
   -- If a Disconnect is received, a peer should disconnect immediately.
   --
@@ -207,21 +219,24 @@ def receive (length : Capability → Nat) (ours : Hello) (phase : Phase) (frameD
     --
     -- Open point: EthLib never rejects a Hello for its version.
     --
-    -- `nodeId` is the secp256k1 public key corresponding to the node's private key.
+    -- `nodeKey` is the secp256k1 public key corresponding to the node's private key.
     --
-    -- Not in the source: it must be the static key that the RLPx handshake authenticated.
+    -- It must equal the static key that the RLPx handshake authenticated.
     --
     -- A Hello that names another key gets a Disconnect for an unexpected identity, `0x09`.
     | .hello theirs =>
       if theirs.nodeId = Rlpx.encodePublicKey remote then
-        return (.opened length ours theirs, some (.p2p (.hello theirs)), [])
+        return { phase := .opened length ours theirs, event := some (.p2p (.hello theirs)),
+                 actions := [] }
       else
         let reason := DisconnectReason.unexpectedIdentity
-        return (.closed (some reason.toNat), none, [.sendDisconnect reason])
+        return { phase := .closed (some reason.toNat), event := none,
+                 actions := [.sendDisconnect reason] }
     -- A Disconnect may come instead of Hello, and it closes the session.
     --
     -- Open point: EthLib does not check the identities that some reasons of Disconnect name.
-    | .disconnect reason => return (.closed reason, some (.p2p (.disconnect reason)), [])
+    | .disconnect reason =>
+      return { phase := .closed reason, event := some (.p2p (.disconnect reason)), actions := [] }
     -- Not reached, since the ID is that of Hello or of Disconnect.
     | _ => throw (.beforeHello id)
   | .active _ _ snappy offsets =>
@@ -234,13 +249,14 @@ def receive (length : Capability → Nat) (ours : Hello) (phase : Phase) (frameD
       -- Hello is sent once by both sides, so a second one fails.
       | .hello _ => throw .secondHello
       -- Ping requests an immediate reply of Pong from the peer.
-      | .ping => return (phase, some (.p2p .ping), [.sendPong])
+      | .ping => return { phase, event := some (.p2p .ping), actions := [.sendPong] }
       -- At any time after protocol negotiation, a Disconnect message may be sent.
       --
       -- Open point: EthLib does not check the identities that some reasons of Disconnect name.
-      | .disconnect reason => return (.closed reason, some (.p2p (.disconnect reason)), [])
+      | .disconnect reason =>
+        return { phase := .closed reason, event := some (.p2p (.disconnect reason)), actions := [] }
       -- Pong is the reply to a Ping: EthLib keeps no record of the Pings it sent.
-      | .pong => return (phase, some (.p2p .pong), [])
+      | .pong => return { phase, event := some (.p2p .pong), actions := [] }
     -- The IDs `0x04` to `0x0f` are reserved for the p2p capability, with no message there.
     else if id < BASE_PROTOCOL_LENGTH then throw (.unknownId id)
     else
@@ -256,6 +272,6 @@ def receive (length : Capability → Nat) (ours : Hello) (phase : Phase) (frameD
       --
       -- The limit holds for every message, with or without Snappy.
       if MAX_MESSAGE_SIZE < data.size then throw (.tooLarge data.size)
-      return (phase, some (.capability capability relativeId data), [])
+      return { phase, event := some (.capability capability relativeId data), actions := [] }
 
 end EthLib.Networking.Devp2p

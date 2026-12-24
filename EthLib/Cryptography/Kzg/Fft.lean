@@ -102,7 +102,8 @@ def fftFieldIter (vals roots : Array Fr) : Array Fr :=
     --
     -- After stage `s`, each block of `2^s` values is the FFT of the values its indices select.
     (fftStages ⟨roots, h.2⟩ vals.size.log2
-      ⟨bitReversalPermutation vals, by simp [bitReversalPermutation]⟩ 1
+      ⟨bitReversalPermutation vals (by rw [h.1]; exact isBitReversalSize_two_pow _),
+        by simp [bitReversalPermutation]⟩ 1
       (by rw [Nat.mul_one]; exact h.1)).toArray
   else vals
 
@@ -129,6 +130,17 @@ def fftField
     -- The forward transform, with the roots as given.
     fftFieldIter vals rootsOfUnity
 
+/-- Every transform keeps the number of values. -/
+@[simp] theorem size_fftField (vals rootsOfUnity : Array Fr) (inv : Bool) :
+    (fftField vals rootsOfUnity inv).size = vals.size := by
+  have hiter : ∀ roots, (fftFieldIter vals roots).size = vals.size := by
+    intro roots
+    unfold fftFieldIter
+    split
+    · exact Vector.size_toArray _
+    · rfl
+  cases inv <;> simp [fftField, hiter]
+
 /-- The FFT in `G1` of `2^k` points, by the Cooley-Tukey recursion.
 
 Output `i` is `sum_j [w_i^j] vals[j]`, where `w_i` is entry `i` of the roots of unity.
@@ -148,18 +160,12 @@ def fftG1Vector : (k : Nat) → Vector Bls.G1 (2 ^ k) → Vector Fr (2 ^ k) → 
     --
     -- The products are independent, so each runs as its own task.
     let tasks := Vector.ofFn (n := 2 ^ k) fun i => Task.spawn fun _ =>
-      Bls.G1.mul r[i] (rootsOfUnity[i.val]'(by
-        have hlt := i.isLt
-        have hpow : 2 ^ (k + 1) = 2 ^ k * 2 := Nat.pow_succ ..
-        omega))
+      Bls.G1.mul r[i] (rootsOfUnity[i.val]'(by omega))
     let t := tasks.map Task.get
     Vector.ofFn fun i =>
       if h : i.val < 2 ^ k then Bls.G1.add l[i.val] t[i.val]
       else
-        have hi : i.val - 2 ^ k < 2 ^ k := by
-          have hlt := i.isLt
-          have hpow : 2 ^ (k + 1) = 2 ^ k * 2 := Nat.pow_succ ..
-          omega
+        have hi : i.val - 2 ^ k < 2 ^ k := by omega
         Bls.G1.add l[i.val - 2 ^ k] (Bls.G1.neg t[i.val - 2 ^ k])
 
 /-- The FFT in `G1` of the points `vals`.
@@ -171,6 +177,15 @@ def fftG1 (vals : Array Bls.G1) (rootsOfUnity : Array Fr) : Array Bls.G1 :=
   if h : vals.size = 2 ^ vals.size.log2 ∧ rootsOfUnity.size = vals.size then
     (fftG1Vector vals.size.log2 ⟨vals, h.1⟩ ⟨rootsOfUnity, h.2.trans h.1⟩).toArray
   else vals
+
+/-- The FFT in `G1` keeps the number of points. -/
+@[simp] theorem size_fftG1 (vals : Array Bls.G1) (rootsOfUnity : Array Fr) :
+    (fftG1 vals rootsOfUnity).size = vals.size := by
+  rw [fftG1]
+  split
+  · rename_i h
+    exact (Vector.size_toArray _).trans h.1.symm
+  · rfl
 
 /-- Multiply successive values by successive powers of `factor`, starting at `shift`. -/
 def shiftValsAux (factor : Fr) : Fr → List Fr → List Fr

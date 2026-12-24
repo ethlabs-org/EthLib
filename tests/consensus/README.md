@@ -5,7 +5,7 @@ EthLib writes each list in Lean, and a typo in one value would change every rule
 So the Python suite compares the Lean values with the files that consensus-specs publishes.
 
 The directory `parameters/` holds those files: the mainnet and minimal presets from Phase 0 to Heze, and the mainnet and minimal configurations.
-They come from `ethereum/consensus-specs` at commit `36888ee87b0faa6ad7804b017a0184e8e6e6a1c6`, the release `v1.7.0-beta.5`.
+They come from `ethereum/consensus-specs` at commit `2c9db45badf116acf6b96fb256cdeb47c04a9b1a`, the release `v1.7.0`.
 Each file keeps its upstream bytes and its upstream path below `parameters/`, and `parameters/SHA256SUMS` records its digest.
 
 `bindings/python/tests/consensus/test_parameters.py` reads them and runs three comparisons:
@@ -13,7 +13,12 @@ Each file keeps its upstream bytes and its upstream path below `parameters/`, an
 - Each preset in Lean holds every value of the preset files, under the same name.
 - Each configuration in Lean holds every value of its file, except two kinds.
   The gossip message ID defines the two message domains of the file as constants, so the configuration leaves them out.
-  It also leaves out the values of the feature forks of EIP-8198 and EIP-8321, which no fork schedules.
+  It also leaves out the values of the feature forks of EIP-8198 and EIP-7805, which no fork schedules.
+  It holds four values that the files lack.
+  Three belong to Izar, `CORE_SIZE`, `ORBIT_SIZE` and `SUBNETS_PER_NODE_PQ`, and the suite states their values with their sources.
+  The fourth is `ATTESTER_SLASHINGS_DISABLED_EPOCH`.
+  From that epoch, EIP-8560 disables attester slashings.
+  The release v1.7.3 adds it, as `501248` on mainnet and `FAR_FUTURE_EPOCH` on minimal, and the suite checks those values.
 - At each fork from Phase 0 on, the parameters in Lean hold each value that a fork replaces.
   Each one is the value of the latest fork that names it.
 
@@ -21,7 +26,7 @@ A replacement carries the name of its fork as a suffix, such as `INACTIVITY_PENA
 One suffixed value is new rather than a replacement: `MAX_EFFECTIVE_BALANCE_ELECTRA`, the largest effective balance of a compounding validator.
 The suite fails on any other suffixed value, so a replacement that Lean does not hold cannot pass unnoticed.
 
-The directory `networking/` holds the custody vectors of Fulu from the test release `v1.7.0-beta.5` of `ethereum/consensus-specs`, built at the same commit.
+The directory `networking/` holds the custody vectors of Fulu from the test release `v1.7.0` of `ethereum/consensus-specs`, built at the same commit.
 They are the cases of the handlers `get_custody_groups` and `compute_columns_for_custody_group`, copied byte for byte under their path in `mainnet.tar.gz` and `minimal.tar.gz`.
 The minimal cases hold the same values as the mainnet ones, because the two presets share every custody parameter.
 They still run the Lean definitions on the minimal preset.
@@ -32,12 +37,25 @@ The directory `ssz_static/` holds static SSZ cases of the containers that EthLib
 A case gives the bytes of a container, compressed with Snappy, and the root of its value.
 They are copied byte for byte under their path in `minimal.tar.gz` and `mainnet.tar.gz`, from Phase 0 to Heze.
 From each archive the directory keeps the first case of each suite.
-The Heze cases of the release still hold the inclusion list bits of EIP-7805 in the bid, which Heze dropped after the release.
-So at Heze the directory keeps no case of a block, a body, a state or a bid.
+The suite `ssz_limit` is the exception, and the directory keeps only its minimal cases.
+At Gloas and Heze it gives one case at the limit and one case past it for each list whose limit the release tests.
+The directory keeps every case of the suite for the containers that EthLib defines.
+A case keeps the file `meta.yaml` that says whether it is valid, and a case past the limit has no `roots.yaml`.
+Such a case must fail to decode at that limit, with one element more than the limit allows.
+The suite also gives cases of bare list types, such as `Attestations`, which EthLib names only as fields of a container.
+Each of those lists is a field of a container whose cases the directory keeps, so the directory leaves them out.
+The exception is the list of deposits at Heze, whose block body holds no deposits.
 It keeps the files `serialized.ssz_snappy` and `roots.yaml` of each case, and leaves out `value.yaml`.
 `bindings/python/tests/consensus/test_ssz_static.py` decodes each case in Lean, then checks the root and the bytes encoded again.
 Every week, the same test also runs every case of both archives for the containers that EthLib defines.
 It then checks that the vendored files are copies of the archived ones.
+
+At Heze the release adds the PQ registrations of [EIP-8483](https://eips.ethereum.org/EIPS/eip-8483) to the beacon state and to the execution requests.
+EthLib holds them, so the directory keeps the Heze cases of every container, with the four that EIP-8483 adds.
+The release has no Heze case of `Deposit`, `Eth1Data` and `Eth1Block`, so those cases stay as the release `v1.7.0-beta.5` gave them.
+The directory `pq/` holds the cases of the two registration requests at Heze, and the cases of Izar.
+The other directories below keep no Heze case yet.
+Their weekly runs of the archives take the Heze cases too, and expect each of them to pass.
 
 The directory `shuffling/` holds the shuffling cases of Phase 0 from the same test release, for the minimal and the mainnet presets.
 They are copied byte for byte under their path in `minimal.tar.gz` and `mainnet.tar.gz`.
@@ -61,13 +79,13 @@ It also gives the generalized index of that node and its branch.
 Each case keeps its files `object.ssz_snappy` and `proof.yaml` under its path in the archive.
 `bindings/python/tests/consensus/test_light_client_proofs.py` builds the node and the branch in Lean, and compares them with the case.
 It also climbs the branch with the SHA-256 of `hashlib`, to check that it reaches the root of the value.
-Every week, the same test also runs every case of both archives and checks that the vendored files are copies.
+Every week, the parity job runs every case of both archives, and the same test checks that the vendored files are copies.
 
 The same directory holds the minimal `sync` and `update_ranking` cases of the light client, from Altair to Gloas.
 A `sync` case gives a trusted block root, a bootstrap and a list of steps.
 A step processes an update or forces one, then gives the slot and the roots of the finalized and the optimistic header.
 A `sync` case also gives its configuration, which replaces values of the minimal configuration.
-The directory keeps every `sync` case: the four of each fork that stay at one fork, and those that upgrade to a later fork.
+The directory keeps every `sync` case: the five of each fork that stay at one fork, and those that upgrade to a later fork.
 An upgrade case brings the bootstrap, the updates or the store to the form of a later fork first.
 An `update_ranking` case lists updates from the best to the worst.
 `bindings/python/tests/consensus/test_light_client_sync.py` runs both kinds of cases in Lean.
@@ -90,19 +108,21 @@ The directory `operations/` holds block operation cases of `minimal.tar.gz`, cop
 A case gives a state before the operation, the operation, and the state after it when the operation is valid.
 A case without a state after it must be rejected.
 The directory keeps two cases of each handler that EthLib runs, at each fork where it runs.
-These are the block header from Phase 0 to Fulu, and the proposer and attester slashings from Phase 0 to Gloas.
+These are the block header, and the proposer and attester slashings, from Phase 0 to Gloas.
 They are also the attestation from Phase 0 to Gloas and the deposit from Phase 0 to Electra.
 The voluntary exit runs from Phase 0 to Gloas too.
 The attestation at Electra and Fulu and the voluntary exit at Electra, Fulu and Gloas keep one case each.
 The deposit, withdrawal and consolidation requests run from Electra to Gloas.
 After Electra the requests keep one case each.
-The sync aggregate runs from Altair to Fulu.
+The sync aggregate runs from Altair to Gloas.
 The execution payload runs from Bellatrix to Fulu.
 Its cases also fix the answer of the execution layer, in `execution.yaml`.
 Bellatrix keeps two more of them: a payload with a transaction of no bytes, and a wrong parent hash.
-The withdrawals and the changes of BLS credentials run from Capella to Fulu.
-At Gloas they are the payload attestation, the execution payload bid, and the builder deposit and exit requests.
-The parent execution payload also runs at Gloas, from a block whose payload is in its parent.
+The withdrawals and the changes of BLS credentials run from Capella to Gloas.
+At Gloas the block header, the attester slashing, the sync aggregate and the change of BLS credentials keep one case each.
+At Gloas the proposer slashing keeps three cases, and the withdrawals four.
+The handlers new at Gloas are the payload attestation, the execution payload bid, the builder deposit and exit requests, and the parent execution payload.
+The parent execution payload runs from a block whose payload is in its parent.
 From Gloas a slashing also removes the pending builder payments of the slashed proposer.
 At Gloas the attestation keeps four cases.
 In the two valid cases, a builder payment gains weight, and a payload vote that does not match earns no head flag.
@@ -145,9 +165,8 @@ The groups are `basic`, `leak` and `random`, and from Altair also `inactivity_sc
 The directory `transition/` holds cases of the whole state transition from `minimal.tar.gz` in the same way.
 A `sanity/slots` case advances a state by some slots.
 A `sanity/blocks`, `finality` or `random` case runs a list of signed blocks, and must be rejected when it has no state after it.
-The directory keeps two cases of each group at each fork whose whole transition EthLib holds.
-These forks are Phase 0, Altair, Bellatrix, Capella and Deneb.
-Electra, Fulu and Gloas run too, with one case of each group at each of them.
+The directory keeps two cases of each group at Phase 0, Altair, Bellatrix, Capella and Deneb.
+Electra, Fulu and Gloas keep one case of each group.
 Gloas keeps three `sanity/slots` cases: two reset the availability of a payload, and one crosses an epoch.
 `bindings/python/tests/consensus/test_transition.py` runs each case through the Lean transition and compares the state after it.
 
@@ -176,6 +195,9 @@ It also keeps two fork choice compliance cases of `block_cover_test`, from `comp
 A generator derives these cases from models of block trees.
 In the Altair case the store must reject three of the blocks.
 In the Gloas case the members of the payload committee vote.
+At Fulu and Gloas it also keeps three cases of EIP-8560 from `minimal.tar.gz` of the release `v1.7.3`, which `tests/sources.toml` lists beside the pin.
+In each, a block carries an attester slashing, which a store must reject from `ATTESTER_SLASHINGS_DISABLED_EPOCH`.
+The `config.yaml` of each case sets that epoch: 1 for the two cases of the activation epoch, 0 for the Gloas case.
 `bindings/python/tests/consensus/test_fork_choice.py` runs each case on one store in Lean and compares each step with the case.
 
 The directory `gossip/` holds gossip validation cases from `minimal.tar.gz` in the same way.
@@ -206,11 +228,14 @@ It also keeps every Gloas case of the topics of payload envelopes and of payload
 From Gloas a block of a case may come with the envelope of its payload, which the store keeps.
 It keeps nine Gloas cases of the topic of bids.
 A bid case also sends the proposer preferences and the envelopes that its bids rely on.
-It keeps 24 Gloas cases of blocks, attestations and aggregates, for the checks that Gloas adds.
+It keeps 21 Gloas cases of blocks, attestations and aggregates, for the checks that Gloas adds.
 Those checks read the bid of a block, its parent payload, and the payload that a vote sees.
 The anchor block of a case may come with the envelope of its payload too.
 At Gloas it keeps one valid case of each of the six topics that Gloas leaves unchanged.
 It keeps every minimal Gloas case of the column sidecar topic too.
+At Fulu and Gloas it also keeps three cases of EIP-8560 each, from `minimal.tar.gz` of the release `v1.7.3`, which `tests/sources.toml` lists beside the pin.
+The block topic rejects a block with an attester slashing, and the topic of attester slashings ignores two messages.
+The `config.yaml` of each case sets the epoch to 0.
 `bindings/python/tests/consensus/test_gossip_validation.py` validates each message in Lean and compares the outcome and the reason with the case.
 
 The directory `genesis/` holds every genesis case of `minimal.tar.gz` in the same way.
@@ -222,11 +247,11 @@ The release has genesis cases only at Phase 0 and only for the minimal preset.
 The test release publishes its cases in three archives.
 Their SHA-256 digests are:
 
-- `general.tar.gz`: `c4f395f71f606c28093500e32067990e430cc73a2277be6f3bf5090adcce3f67`, 3,228 bytes.
-- `mainnet.tar.gz`: `b11803f2fbbf5a01910c06d37e7001f32e8ce9c16d52ee78d2cb60ddfe52d775`, 982,016,782 bytes.
-- `minimal.tar.gz`: `d27cebe9faf09dc688abd6fd046434b45a13687e3b2c7bae18fe750ac58f3bc5`, 475,996,445 bytes.
+- `general.tar.gz`: `3bb36a4b261a117ef69367dce45b5f143125e5491b98317d8ce45ca364026f02`, 3,350 bytes.
+- `mainnet.tar.gz`: `cfeef216c5e7a6cf65ceb4bfb8149f8344e02e70bbcd5031a21b74a4c922e3e7`, 990,743,398 bytes.
+- `minimal.tar.gz`: `54a3df7b4cb2849a2d978d1ce2dda02ba9677d6ea6b1ec0ec0df45b0f3394d21`, 478,091,798 bytes.
 
-The directory `builder_api/` holds the examples of the Builder API, from `ethereum/builder-specs` at commit `4dc458ecd9febd1ec5b8e2f45a325aac1d493a8e`.
+The directory `builder_api/` holds the examples of the Builder API, from `ethereum/builder-specs` at commit `fdd16ac22577b012460588fef7c9e3e5f816c320`.
 They are SSZ examples and their JSON forms in `examples/<fork>/`, copied byte for byte under their fork.
 From Bellatrix to Fulu, they are the files `signed_*`: every fork has a signed bid and a signed blinded block.
 Bellatrix also has a signed validator registration.
@@ -237,7 +262,7 @@ It checks signed roots against the roots of their message and signature, and Glo
 It also compares a few fields with the JSON form.
 The signatures of the examples are placeholders, so the tests of the signature checks sign their own messages.
 
-The directory `beacon_api/` holds the schemas of the Beacon API, from `ethereum/beacon-APIs` at commit `2178c8426a92d514d179a8c5ef7e00e948da3a50`.
+The directory `beacon_api/` holds the schemas of the Beacon API, from `ethereum/beacon-APIs` at commit `0145e001d497de23313ea9263469f43077067afd`.
 A schema says how the JSON of the API spells a container: the keys of each object, and the pattern of each string.
 The files are copied byte for byte under their paths in that repository.
 `beacon_api/SHA256SUMS` records the digest of each file.

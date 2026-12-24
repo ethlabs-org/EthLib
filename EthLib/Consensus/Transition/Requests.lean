@@ -46,8 +46,9 @@ def findValidatorByPubkey (state : BeaconState preset fork) (pubkey : BLSPubkey)
   -- The first position whose validator has the key.
   state.validators.data.findFinIdx? (·.pubkey == pubkey)
 
-/-- Whether a validator may send a request now. -/
-def canRequest (config : Config) (state : BeaconState preset fork) (validator : Validator) :
+/-- Whether a validator may send a withdrawal request now. -/
+def canRequestWithdrawal (config : Config) (state : BeaconState preset fork)
+    (validator : Validator) :
     Except TransitionError Bool := do
   -- The validator is active in the current epoch, and its exit epoch is `FAR_FUTURE_EPOCH`.
   let epoch := getCurrentEpoch state
@@ -84,7 +85,7 @@ def requestPartialWithdrawal (config : Config) (state : BeaconState preset fork)
     liftAccessor (liftArith (addChecked exitEpoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
   -- It joins the pending partial withdrawals.
   let pending ← liftAccessor (appendWithinLimit (state.pendingPartialWithdrawals electra)
-    ⟨index, toWithdraw, withdrawableEpoch⟩)
+    { validatorIndex := index, amount := toWithdraw, withdrawableEpoch })
   return { state with pendingPartialWithdrawals := fun _ => pending }
 
 /-- From Electra: the state after a withdrawal request.
@@ -113,7 +114,7 @@ def processWithdrawalRequest (config : Config) (state : BeaconState preset fork)
   unless isAuthorizedRequestSource fork validator request.sourceAddress do
     return state
   -- It is active, its exit epoch is `FAR_FUTURE_EPOCH`, and it has been active long enough.
-  unless ← canRequest config state validator do return state
+  unless ← canRequestWithdrawal config state validator do return state
   -- The amount `p` of its partial withdrawals that already wait.
   let owed ← liftAccessor (getPendingBalanceToWithdraw state electra index)
   -- A full exit starts only when `p = 0`.
@@ -154,7 +155,7 @@ def queueConsolidation (config : Config) (state : BeaconState preset fork)
     (state.setValidator sourceIndex { source with exitEpoch, withdrawableEpoch })
   -- The consolidation then waits in the queue.
   let pending ← liftAccessor (appendWithinLimit (state.pendingConsolidations electra)
-    ⟨sourceIndex, targetIndex⟩)
+    { sourceIndex, targetIndex })
   -- From Heze the source keeps its PQ registrations.
   return { state with pendingConsolidations := fun _ => pending }
 
@@ -268,10 +269,8 @@ def processPendingConsolidations (state : BeaconState preset fork) (electra : .p
   let (state, read) ← passPendingConsolidations nextEpoch state queue.data.toList
   -- The queue keeps the consolidations that the pass did not read.
   let left : PendingConsolidations preset fork :=
-    ⟨queue.data.extract read, fun before => by
-      have bound := queue.bound before
-      simp only [Array.size_extract]
-      omega⟩
+    ⟨queue.data.extract read,
+      Serialization.Ssz.withinBound_of_le (by simp only [Array.size_extract]; omega) queue.bound⟩
   return { state with pendingConsolidations := fun _ => left }
 
 end EthLib.Consensus

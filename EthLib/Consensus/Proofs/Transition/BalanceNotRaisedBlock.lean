@@ -149,7 +149,7 @@ private theorem down_initiateValidatorExit {position : ValidatorIndex}
     BalanceDown index state after := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · exact BalanceDown.refl _ _
-  · obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  · obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
     exact (BalanceDown.of_balances rfl).trans (down_setValidator set index)
 
 /-- A partial withdrawal request keeps the balances. -/
@@ -158,14 +158,9 @@ private theorem down_requestPartialWithdrawal {electra : .pectra ≤ fork}
     (computed : requestPartialWithdrawal config state electra position validator amount owed =
       .ok after) (index : Nat) :
     BalanceDown index state after := by
-  simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok, pure, Except.pure] at computed
-  obtain ⟨_, _, _, _, computed⟩ := computed
-  split at computed
-  · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at computed
-    obtain ⟨⟨_, _⟩, churned, _, _, _, _, rfl⟩ := computed
-    exact BalanceDown.of_balances (computeExitEpochAndUpdateChurn_earliest churned).2.2
-  · cases computed
-    exact BalanceDown.refl _ _
+  rcases requestPartialWithdrawal_steps computed with rfl | ⟨_, _, _, _, _, churned, -, -, rfl⟩
+  · exact BalanceDown.refl _ _
+  · exact BalanceDown.of_balances (computeExitEpochAndUpdateChurn_earliest churned).2.2
 
 /-- A withdrawal request keeps every balance from rising. -/
 private theorem down_processWithdrawalRequest {electra : .pectra ≤ fork}
@@ -228,7 +223,7 @@ private theorem down_processConsolidationRequest {electra : .pectra ≤ fork}
 private theorem down_processDepositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) (index : Nat) :
     BalanceDown index state after :=
-  BalanceDown.of_balances (processDepositRequest_registry_balances computed).2
+  BalanceDown.of_balances (balances_processDepositRequest computed)
 
 /-- The withdrawals lower balances, and from Gloas those of builders. -/
 private theorem down_processWithdrawals {capella : .shapella ≤ fork}
@@ -278,16 +273,22 @@ def BlockFixed (state after : BeaconState preset fork) : Prop :=
     after.currentSyncCommittee = state.currentSyncCommittee ∧
     after.randaoMixes = state.randaoMixes ∧ BlockScored state after
 
-/-- A step keeps the fields when it keeps each of them and the scores.
-
-It also needs the registry not to shrink. -/
-private theorem BlockFixed.of_eq (slot : after.slot = state.slot := by rfl)
+/-- A step keeps the fields if it keeps each, keeps the scores and does not shrink the registry. -/
+private theorem BlockFixed.of_eq
+    -- The slot stays.
+    (slot : after.slot = state.slot := by rfl)
+    -- The proposer lookahead stays.
     (proposerLookahead : after.proposerLookahead = state.proposerLookahead := by rfl)
+    -- The current sync committee stays.
     (currentSyncCommittee : after.currentSyncCommittee = state.currentSyncCommittee := by rfl)
+    -- The RANDAO mixes stay.
     (randaoMixes : after.randaoMixes = state.randaoMixes := by rfl)
+    -- The registry does not shrink.
     (grows : state.validators.data.size ≤ after.validators.data.size := by
       exact Nat.le_refl _)
+    -- The inactivity scores stay.
     (scores : after.inactivityScores = state.inactivityScores := by rfl) :
+    -- The step keeps the fields, and each earlier position keeps its score.
     BlockFixed state after :=
   ⟨slot, proposerLookahead, currentSyncCommittee, randaoMixes, grows,
     fun i _ => ScoreKept.of_scores scores i⟩
@@ -334,13 +335,21 @@ private def FixedZ (state after : BeaconState preset fork) : Prop :=
   BlockFixed state after ∧ ScoreZero state after
 
 /-- A step keeps the fields when it keeps each of them and the scores. -/
-private theorem FixedZ.of_eq (slot : after.slot = state.slot := by rfl)
+private theorem FixedZ.of_eq
+    -- The slot stays.
+    (slot : after.slot = state.slot := by rfl)
+    -- The proposer lookahead stays.
     (proposerLookahead : after.proposerLookahead = state.proposerLookahead := by rfl)
+    -- The current sync committee stays.
     (currentSyncCommittee : after.currentSyncCommittee = state.currentSyncCommittee := by rfl)
+    -- The RANDAO mixes stay.
     (randaoMixes : after.randaoMixes = state.randaoMixes := by rfl)
+    -- The registry does not shrink.
     (grows : state.validators.data.size ≤ after.validators.data.size := by
       exact Nat.le_refl _)
+    -- The inactivity scores stay.
     (scores : after.inactivityScores = state.inactivityScores := by rfl) :
+    -- The step keeps the fields, and writes a score only as a zero.
     FixedZ state after :=
   ⟨BlockFixed.of_eq slot proposerLookahead currentSyncCommittee randaoMixes grows scores,
     ScoreZero.of_scores scores⟩
@@ -390,7 +399,7 @@ private theorem fixed_initiateValidatorExit {index : ValidatorIndex}
     (computed : initiateValidatorExit config state index = .ok after) : FixedZ state after := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · exact FixedZ.refl _
-  · obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  · obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
     refine FixedZ.trans ?_ (fixed_setValidator set)
     exact FixedZ.of_eq
 
@@ -400,21 +409,21 @@ private theorem fixed_slashValidator {slashedIndex : ValidatorIndex}
     (computed : slashValidator config state slashedIndex whistleblowerIndex = .ok after) :
     FixedZ state after := by
   obtain ⟨run, done⟩ := slashValidator_ok computed
-  have cancelled : FixedZ run.last after := by
+  have cancelled : FixedZ run.whistleblowerPaid after := by
     rw [done, run.result_writes]
     exact FixedZ.of_eq
   refine (fixed_initiateValidatorExit run.exitedOk).trans <|
     ((fixed_setValidator run.markedOk).trans ?_).trans <|
     (fixed_decreaseBalance run.loweredOk).trans <|
     (fixed_increaseBalance run.raisedOk).trans <|
-    (fixed_increaseBalance run.lastOk).trans cancelled
+    (fixed_increaseBalance run.whistleblowerPaidOk).trans cancelled
   exact FixedZ.of_eq
 
 /-- A deposit request keeps the fields. -/
 private theorem fixed_processDepositRequest {electra : .pectra ≤ fork} {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     FixedZ state after := by
-  obtain ⟨_, _, rfl⟩ := processDepositRequest_fields computed
+  obtain ⟨_, rfl⟩ := processDepositRequest_ok computed
   exact FixedZ.of_eq
 
 /-- A partial withdrawal request keeps the fields. -/
@@ -423,16 +432,11 @@ private theorem fixed_requestPartialWithdrawal {electra : .pectra ≤ fork}
     (computed : requestPartialWithdrawal config state electra index validator amount owed =
       .ok after) :
     FixedZ state after := by
-  simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok, pure, Except.pure] at computed
-  obtain ⟨_, _, _, _, computed⟩ := computed
-  split at computed
-  · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at computed
-    obtain ⟨⟨_, _⟩, churned, _, _, _, _, rfl⟩ := computed
-    -- The result is a pair, so the equation is taken apart by its components.
+  rcases requestPartialWithdrawal_steps computed with rfl | ⟨_, _, _, _, _, churned, -, -, rfl⟩
+  · exact FixedZ.refl _
+  · -- The result is a pair, so the equation is taken apart by its components.
     obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps churned
     exact FixedZ.of_eq
-  · cases computed
-    exact FixedZ.refl _
 
 /-- A withdrawal request keeps the fields. -/
 private theorem fixed_processWithdrawalRequest {electra : .pectra ≤ fork}
@@ -493,16 +497,16 @@ private theorem fixed_processAttestation {attestation : Attestation preset fork}
     FixedZ state after := by
   by_cases altair : Fork.altair ≤ fork
   · rw [processAttestation_of_altair altair] at computed
-    obtain ⟨_, _, _, raised, raisedOk, written⟩ := processAttestationAltair_writes computed
-    have last : FixedZ raised after := by
-      rw [written]
+    obtain ⟨run, rfl⟩ := processAttestationAltair_steps computed
+    have last : FixedZ run.raised run.result := by
+      rw [run.result_writes]
       exact FixedZ.of_eq
     have flags : ∀ (current : Bool) (participation : EpochParticipation preset fork),
         FixedZ state (setEpochParticipation state current participation) := by
       intro current participation
-      unfold setEpochParticipation
-      split <;> exact FixedZ.of_eq
-    exact (flags _ _).trans ((fixed_increaseBalance raisedOk).trans last)
+      rw [setEpochParticipation_eq]
+      exact FixedZ.of_eq
+    exact (flags _ _).trans ((fixed_increaseBalance run.raisedOk).trans last)
   obtain ⟨_, _, _, _, _, recorded, _⟩ :=
     processAttestation_records (Nat.lt_of_not_le altair) computed
   have kept := recordPendingAttestation_ok recorded
@@ -524,20 +528,11 @@ private theorem fixed_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubke
     rw [addValidatorToRegistry_validators_eq_push computed, Array.size_push]
     exact Nat.le_succ _
   have original := computed
-  unfold addValidatorToRegistry at computed
-  split at computed
-  · simp only [addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at computed
-    obtain ⟨_, indexOk, _, _, _, _, _, _, _, _, _, scoresOk, rfl⟩ := computed
-    have atEnd := (getIndexForNewValidator_ok_iff.mp indexOk).2
-    refine ⟨⟨rfl, rfl, rfl, rfl, grows, fun i below _ => ?_⟩, fun later i v found => ?_⟩
-    · show _ = _
-      rw [setOrAppendList_getElem? scoresOk, ite_eq_right_of_eq_false _ _ (eq_false (by omega))]
-    · exact (addValidatorToRegistry_keeps later original).2.2.2 i v found
-  · split at computed
-    · cases computed
-      exact FixedZ.of_eq (grows := grows)
-    · cases computed
+  obtain ⟨run, rfl⟩ := addValidatorToRegistry_ok computed
+  refine ⟨⟨rfl, rfl, rfl, rfl, grows, fun i below altair => ?_⟩, fun later i v found => ?_⟩
+  · show _ = _
+    rw [run.scoresOk altair i, ite_eq_right_of_eq_false _ _ (eq_false (by omega))]
+  · exact (addValidatorToRegistry_keeps later original).2.2.2 i v found
 
 /-- A deposit keeps the fields. -/
 private theorem fixed_applyDeposit {pubkey : Cryptography.Bls.BLSPubkey}
@@ -687,15 +682,16 @@ private theorem down_slashValidator {slashedIndex proposer : ValidatorIndex}
     (other : proposer.toNat ≠ index) : BalanceDown index state after := by
   obtain ⟨run, done⟩ := slashValidator_ok computed
   -- The proposer read in the slashing is the one after it, since the rest keeps it.
-  have cancelled : Steady run.last after := by
+  have cancelled : Steady run.whistleblowerPaid after := by
     rw [done, run.result_writes]
     exact Steady.of_validators BlockFixed.of_eq rfl
   have same : run.proposer = proposer := by
-    rw [Steady.proposer apart cancelled, getBeaconProposerIndex_increaseBalance run.lastOk,
+    rw [Steady.proposer apart cancelled,
+      getBeaconProposerIndex_increaseBalance run.whistleblowerPaidOk,
       getBeaconProposerIndex_increaseBalance run.raisedOk, run.proposerOk] at read
     exact Except.ok.inj read
   subst same
-  have lastOk := run.lastOk
+  have lastOk := run.whistleblowerPaidOk
   simp only [Option.getD_none] at lastOk
   refine (down_initiateValidatorExit run.exitedOk index).trans <|
     ((down_setValidator run.markedOk index).trans (BalanceDown.of_balances rfl)).trans <|
@@ -775,22 +771,14 @@ theorem addValidatorToRegistry_balance {pubkey : Cryptography.Bls.BLSPubkey}
     (inside : index < state.validators.data.size) {earlier : Gwei}
     (found : state.balances.data[index]? = some earlier) :
     after.balances.data[index]? = some earlier := by
-  unfold addValidatorToRegistry at computed
-  split at computed
-  · simp only [addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at computed
-    obtain ⟨_, indexOk, _, _, _, balancesOk, _, _, _, _, _, _, rfl⟩ := computed
-    have atEnd := (getIndexForNewValidator_ok_iff.mp indexOk).2
-    show _ = _
-    rw [setOrAppendList_getElem? balancesOk, ite_eq_right_of_eq_false _ _ (eq_false (by omega))]
-    exact found
-  · split at computed
-    · cases computed
-      have below := (Array.getElem?_eq_some_iff.mp found).1
-      show (state.balances.data.push amount)[index]? = some earlier
-      rw [Array.getElem?_push, ite_eq_right_of_eq_false _ _ (eq_false (by omega))]
-      exact found
-    · cases computed
+  obtain ⟨run, rfl⟩ := addValidatorToRegistry_ok computed
+  -- The new balance goes at the end of the registry or of the balances, so past this index.
+  have below := (Array.getElem?_eq_some_iff.mp found).1
+  have apart : index ≠ run.position := by
+    rcases run.position_cases with position | position <;> omega
+  show _ = _
+  rw [run.balancesOk, ite_eq_right_of_eq_false _ _ (eq_false apart)]
+  exact found
 
 /-- A new validator keeps the balance at a position of the registry from rising. -/
 private theorem down_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
@@ -932,12 +920,20 @@ private theorem kept_processExecutionRequests {body : BeaconBlockBody preset for
 /-- The operations keep a balance other than the proposer's, whose key no deposit carries. -/
 private theorem kept_processOperations {body : BeaconBlockBody preset fork} {parentSlot : Slot}
     {proposer : ValidatorIndex} {index : Nat} {validator : Validator}
+    -- There are more than `MIN_SEED_LOOKAHEAD + 2` epochs of RANDAO mixes.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The operations take `state` to `after`.
     (computed : processOperations config checks state body parentSlot = .ok after)
-    (read : getBeaconProposerIndex state = .ok proposer) (other : proposer.toNat ≠ index)
+    -- The proposer of `state` is `proposer`.
+    (read : getBeaconProposerIndex state = .ok proposer)
+    -- The proposer is not at `index`.
+    (other : proposer.toNat ≠ index)
+    -- The validator at `index` is `validator`.
     (found : state.validators.data[index]? = some validator)
+    -- Before Heze, no deposit of the block carries the key of the validator.
     (undeposited : ∀ before : fork < .hegota, ∀ deposit ∈ (body.deposits before).data,
       deposit.data.pubkey ≠ validator.pubkey) :
+    -- The balance at `index` does not rise, and what the proposer reads and the keys stay.
     Kept index state after := by
   -- Each state the operations pass through has the proposer and the key of the state before.
   have reads {u : BeaconState preset fork} (held : Kept index state u) :
@@ -1162,13 +1158,18 @@ private theorem kept_processEth1Data {before : fork < .hegota} {body : BeaconBlo
 
 /-- Sync rewards: no rise without a signer or paid proposer there, no fall without a non-signer. -/
 theorem syncRewards_bounds {reward proposerReward index : Nat} {chosen : ValidatorIndex} :
+    -- The members, each with its bit, and a starting balance.
     ∀ (members : List (ValidatorIndex × Bool)) (balance : Nat),
+      -- Assume no signer is at `index`, nor the chosen proposer while any member signs.
       ((∀ member ∈ members, member.2 = true → member.1.toNat ≠ index ∧ chosen.toNat ≠ index) →
+        -- Then the balance after the rewards and penalties of the members does not rise.
         members.foldl (fun balance member =>
           if member.2 then balance + (if member.1.toNat = index then reward else 0) +
             (if chosen.toNat = index then proposerReward else 0)
           else if member.1.toNat = index then balance - reward else balance) balance ≤ balance) ∧
+      -- Assume no member without its bit is at `index`.
       ((∀ member ∈ members, member.2 = false → member.1.toNat ≠ index) →
+        -- Then the balance after the rewards and penalties of the members does not fall.
         balance ≤ members.foldl (fun balance member =>
           if member.2 then balance + (if member.1.toNat = index then reward else 0) +
             (if chosen.toNat = index then proposerReward else 0)
@@ -1262,15 +1263,24 @@ theorem signers_elsewhere_of_unseated {n : Nat}
   exact (List.of_mem_zip onCommittee).1
 
 /-- The sync aggregate raises no balance other than the proposer's, whose key never signs. -/
-private theorem down_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .izar}
+private theorem down_processSyncAggregate
+    -- The fork is Altair or later, and before Izar.
+    {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset} {proposer : ValidatorIndex} {index : Nat}
     {validator : Validator}
+    -- The sync aggregate takes `state` to `after`.
     (computed : processSyncAggregate config checks state altair aggregate = .ok after)
-    (read : getBeaconProposerIndex state = .ok proposer) (other : proposer.toNat ≠ index)
+    -- The proposer of `state` is `proposer`.
+    (read : getBeaconProposerIndex state = .ok proposer)
+    -- The proposer is not at `index`.
+    (other : proposer.toNat ≠ index)
+    -- The validator at `index` is `validator`.
     (found : state.validators.data[index]? = some validator)
+    -- No member with a set bit has the key of the validator.
     (unsigned : ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
       aggregate.syncCommitteeBits.bits.toArray).toList,
       member.2 = true → member.1 ≠ validator.pubkey) :
+    -- The balance at `index` stays present and does not rise.
     BalanceDown index state after := by
   obtain ⟨_, _, members, chosen, -, -, membersOk, chosenOk, balances⟩ :=
     processSyncAggregate_balance computed
@@ -1293,128 +1303,154 @@ private theorem BalanceDown.balanceNotRaised {index : Nat} (down : BalanceDown i
   subst atFinal
   exact ⟨_, Array.getElem?_eq_getElem held, low⟩
 
-/-- A block keeps the balance of a validator that it does not credit, and does not raise it. -/
-private theorem down_processBlock
+/-- A block keeps and does not raise the balance of a validator it does not credit, in each part. -/
+theorem down_processBlock_parts
+    -- There are more than `MIN_SEED_LOOKAHEAD + 2` epochs of RANDAO mixes.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     {block : BeaconBlock preset fork}
+    -- The block takes `state` to `after`.
     (computed : processBlock config checks engine state block = .ok after) {index : Nat}
+    -- The validator at `index` is `validator`.
     {validator : Validator} (found : state.validators.data[index]? = some validator)
+    -- The proposer of the block is not at `index`.
     (notProposer : block.proposerIndex.toNat ≠ index)
+    -- From Altair until PQ, no member with a set bit has the key of the validator.
     (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .izar,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.2 = true → member.1 ≠ validator.pubkey)
+    -- Before Heze, no deposit of the block carries the key of the validator.
     (undeposited : ∀ before : fork < .hegota, ∀ deposit ∈ (block.body.deposits before).data,
       deposit.data.pubkey ≠ validator.pubkey) :
-    BalanceDown index state after := by
-  obtain ⟨_, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
-  obtain ⟨run, rfl⟩ := started.exists_run
+    -- The block runs in parts, and gives `after`.
+    ∃ run : BlockRun config checks engine state block, after = run.result ∧
+      -- The balance stays present and does not rise over the payload of the parent.
+      BalanceDown index state run.input.parented ∧
+      -- The balance stays present and does not rise over the operations.
+      BalanceDown index run.input.parented run.operated ∧
+      -- The balance stays present and does not rise over the rest of the block.
+      BalanceDown index run.operated after := by
+  obtain ⟨run, rfl⟩ := processBlock_ok computed
+  refine ⟨run, rfl, ?_⟩
   -- From Gloas the payload of the parent runs first, and keeps the fields and the keys.
-  have paid : BalanceDown index state run.parented ∧ BlockFixed state run.parented ∧
-      validatorKeys state <+: validatorKeys run.parented := by
+  have paid : BalanceDown index state run.input.parented ∧ BlockFixed state run.input.parented ∧
+      validatorKeys state <+: validatorKeys run.input.parented := by
     by_cases gloas : .glamsterdam ≤ fork
-    · have paidOk := run.parentedOk gloas
+    · have paidOk := run.input.parentedOk gloas
       exact ⟨(down_processParentExecutionPayload paidOk).1,
         (down_processParentExecutionPayload (index := index) paidOk).2,
         (frame_processParentExecutionPayload paidOk).pubkeysPrefix⟩
-    · rw [run.parentedBefore (Nat.lt_of_not_le gloas)]
+    · rw [run.input.parentedBefore (Nat.lt_of_not_le gloas)]
       exact ⟨BalanceDown.refl _ _, BlockFixed.refl _, List.prefix_refl _⟩
   -- The header reads the proposer of the block, and the later steps keep it.
-  have read := processBlockHeader_proposer run.headedOk
-  have before : Kept index run.parented run.result := by
-    refine (kept_processBlockHeader run.headedOk).trans (Kept.trans ?_
-      ((kept_processRandao run.revealedOk).trans ?_))
+  have read := processBlockHeader_proposer run.input.headedOk
+  have before : Kept index run.input.parented run.input.result := by
+    refine (kept_processBlockHeader run.input.headedOk).trans (Kept.trans ?_
+      ((kept_processRandao run.input.revealedOk).trans ?_))
     · by_cases bellatrix : .bellatrix ≤ fork
-      · exact kept_processBlockExecution (run.executedOk bellatrix)
-      · rw [run.executedBefore (Nat.lt_of_not_le bellatrix)]
+      · exact kept_processBlockExecution (run.input.executedOk bellatrix)
+      · rw [run.input.executedBefore (Nat.lt_of_not_le bellatrix)]
         exact Kept.refl _ _
     · by_cases early : fork < .hegota
-      · exact kept_processEth1Data (run.votedOk early)
-      · rw [StateBeforeOperationsRun.result, run.votedSkipped (Nat.le_of_not_lt early)]
+      · exact kept_processEth1Data (run.input.votedOk early)
+      · rw [StateBeforeOperationsRun.result,
+          run.input.votedSkipped (Nat.le_of_not_lt early)]
         exact Kept.refl _ _
   obtain ⟨now, atNow, sameKey⟩ :=
     validators_getElem?_of_validatorKeys_prefix (paid.2.2.trans before.2.2) found
-  have kept := before.trans (kept_processOperations apart operated
+  have kept := before.trans (kept_processOperations apart run.operatedOk
     ((Steady.proposer apart before.2.1).trans read) notProposer atNow
     (by rw [sameKey]; exact undeposited))
-  refine paid.1.trans (kept.1.trans ?_)
+  refine ⟨paid.1, kept.1, ?_⟩
   -- Until PQ the sync aggregate reads the committee and proposer of the state before.
-  split at synced
-  · rename_i altair
-    obtain ⟨final, atFinal, finalKey⟩ :=
+  by_cases during : .altair ≤ fork ∧ fork < .izar
+  · obtain ⟨final, atFinal, finalKey⟩ :=
       validators_getElem?_of_validatorKeys_prefix (paid.2.2.trans kept.2.2) found
-    have committee : last.currentSyncCommittee = state.currentSyncCommittee :=
+    have committee : run.operated.currentSyncCommittee = state.currentSyncCommittee :=
       kept.2.1.1.2.2.trans paid.2.1.2.2.1
-    refine down_processSyncAggregate synced ((Steady.proposer apart kept.2.1).trans read)
-      notProposer atFinal ?_
+    refine down_processSyncAggregate (run.syncedOk during)
+      ((Steady.proposer apart kept.2.1).trans read) notProposer atFinal ?_
     rw [committee, finalKey]
-    exact unsigned altair
-  · cases synced
+    exact unsigned during
+  -- At any other fork no sync aggregate runs, so the result is the state after the operations.
+  · rw [run.result_of_no_syncAggregate during]
     exact BalanceDown.refl _ _
 
-/-- A block raises no balance of a validator that it does not credit.
-
-This holds when the block succeeds, at every fork.
-
-The conditions are these:
-
-- The validator has a balance, and it is not the proposer of the block.
-- From Altair until PQ, no member that signs the sync aggregate has its key.
-- No deposit of the block carries its key.
-
-A block has no deposits from Heze.
-
-The mixes must span more than the seed lookahead plus two epochs. -/
-theorem balanceNotRaised_processBlock
-    -- The proposer is read at several steps of the block, and each read gives the same validator.
-    --
-    -- That holds when the mixes span more than the seed lookahead plus two epochs.
-    --
-    -- The mixes span that much on mainnet and on the minimal preset.
+/-- A block keeps the balance of a validator that it does not credit, and does not raise it. -/
+private theorem down_processBlock
+    -- There are more than `MIN_SEED_LOOKAHEAD + 2` epochs of RANDAO mixes.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     {block : BeaconBlock preset fork}
+    -- The block takes `state` to `after`.
     (computed : processBlock config checks engine state block = .ok after) {index : Nat}
+    -- The validator at `index` is `validator`.
     {validator : Validator} (found : state.validators.data[index]? = some validator)
-    -- The validator has a balance.
-    (held : index < state.balances.data.size)
-    -- The proposer earns the rewards of the attestations, the slashings and the sync aggregate.
-    --
-    -- So the validator is not the proposer of the block.
+    -- The proposer of the block is not at `index`.
     (notProposer : block.proposerIndex.toNat ≠ index)
-    -- From Altair until PQ, each member of the sync committee that signs earns a reward.
-    --
-    -- So no member that signs the sync aggregate has its key.
+    -- From Altair until PQ, no member with a set bit has the key of the validator.
     (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .izar,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.2 = true → member.1 ≠ validator.pubkey)
-    -- Before Electra a deposit adds its amount to the validator with its key at once.
-    --
-    -- So no deposit of the block carries its key.
-    --
-    -- There are none from Heze.
+    -- Before Heze, no deposit of the block carries the key of the validator.
     (undeposited : ∀ before : fork < .hegota, ∀ deposit ∈ (block.body.deposits before).data,
       deposit.data.pubkey ≠ validator.pubkey) :
+    -- The balance at `index` stays present and does not rise.
+    BalanceDown index state after := by
+  obtain ⟨_, rfl, paid, kept, synced⟩ :=
+    down_processBlock_parts apart computed found notProposer unsigned undeposited
+  exact paid.trans (kept.trans synced)
+
+/-- At every fork, a block raises no balance of a validator that it does not credit. -/
+theorem balanceNotRaised_processBlock
+    -- As on mainnet and minimal, mixes span over lookahead + 2 epochs, so proposer reads agree.
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {block : BeaconBlock preset fork}
+    -- The block succeeds and takes `state` to `after`.
+    (computed : processBlock config checks engine state block = .ok after) {index : Nat}
+    -- The validator at `index` is `validator`.
+    {validator : Validator} (found : state.validators.data[index]? = some validator)
+    -- The validator has a balance.
+    (held : index < state.balances.data.size)
+    -- The validator is not the proposer, who earns the attestation, slashing and sync rewards.
+    (notProposer : block.proposerIndex.toNat ≠ index)
+    -- From Altair until PQ, no member that signs the sync aggregate has the key of the validator.
+    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .izar,
+      ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
+        (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
+        -- A member with its bit set, which earns a reward, does not hold the key of the validator.
+        member.2 = true → member.1 ≠ validator.pubkey)
+    -- Before Heze, no deposit of the block carries the key of the validator.
+    (undeposited : ∀ before : fork < .hegota, ∀ deposit ∈ (block.body.deposits before).data,
+      -- Its key differs, since before Electra such a deposit would credit the validator at once.
+      deposit.data.pubkey ≠ validator.pubkey) :
+    -- The balance at `index` does not rise in the block.
     BalanceNotRaised index state after :=
   -- Every other step of a block lowers a balance or keeps it, at every fork.
   (down_processBlock apart computed found notProposer unsigned undeposited).balanceNotRaised held
 
-/-- A block keeps a balance at the position of a validator that it does not credit.
-
-The hypotheses are the ones under which the block raises no balance of that validator. -/
+/-- A block keeps a balance at the position of a validator that it does not credit. -/
 theorem balance_lt_size_processBlock
+    -- There are more than `MIN_SEED_LOOKAHEAD + 2` epochs of RANDAO mixes.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     {block : BeaconBlock preset fork}
+    -- The block takes `state` to `after`.
     (computed : processBlock config checks engine state block = .ok after) {index : Nat}
+    -- The validator at `index` is `validator`.
     {validator : Validator} (found : state.validators.data[index]? = some validator)
+    -- The position holds a balance before the block.
     (held : index < state.balances.data.size)
+    -- The proposer of the block is not at `index`.
     (notProposer : block.proposerIndex.toNat ≠ index)
+    -- From Altair until PQ, no member with a set bit has the key of the validator.
     (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .izar,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.2 = true → member.1 ≠ validator.pubkey)
+    -- Before Heze, no deposit of the block carries the key of the validator.
     (undeposited : ∀ before : fork < .hegota, ∀ deposit ∈ (block.body.deposits before).data,
       deposit.data.pubkey ≠ validator.pubkey) :
+    -- The position holds a balance after the block.
     index < after.balances.data.size := by
   obtain ⟨later, atLater, -⟩ :=
     down_processBlock apart computed found notProposer unsigned undeposited _
@@ -1484,10 +1520,10 @@ theorem scoresKept_processBlock {block : BeaconBlock preset fork}
       ∀ (altair : .altair ≤ fork) (i : Nat) (v : UInt64),
         (after.inactivityScores altair).data[i]? = some v →
           (state.inactivityScores altair).data[i]? = some v ∨ v = 0 := by
-  obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
+  obtain ⟨run, rfl⟩ := processBlock_ok computed
   -- The steps before the operations write no score but a zero, and keep the registry or grow it.
-  have before : BlockScored state input ∧ ScoreZero state input :=
-    started.step_of (fun s t => BlockScored s t ∧ ScoreZero s t)
+  have before : BlockScored state run.input.result ∧ ScoreZero state run.input.result :=
+    (OperationsInput.of_run run.input).step_of (fun s t => BlockScored s t ∧ ScoreZero s t)
       (fun s => ⟨BlockScored.refl s, ScoreZero.refl s⟩)
       (fun one two => ⟨one.1.trans two.1, one.2.trans two.2⟩)
       (fun _ ok => ⟨(fixedZ_processParentExecutionPayload (index := 0) ok).1.2.2.2.2.2,
@@ -1506,21 +1542,19 @@ theorem scoresKept_processBlock {block : BeaconBlock preset fork}
         exact ⟨BlockScored.of_eq rfl rfl, ScoreZero.of_scores rfl⟩)
   refine ⟨fun index inside => ?_, fun later i v found => ?_⟩
   · -- From Altair until PQ the sync aggregate changes only the balances.
-    have synced : BlockScored last after := by
-      split at synced
-      · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
+    have synced : BlockScored run.operated run.result :=
+      run.syncedStep_of BlockScored BlockScored.refl fun _ synced => by
+        obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
         exact BlockScored.of_eq rfl rfl
-      · cases synced
-        exact BlockScored.refl _
-    exact ((before.1.trans (fixed_processOperations operated).2.2.2.2).trans synced).2 index inside
+    exact ((before.1.trans (fixed_processOperations run.operatedOk).2.2.2.2).trans synced).2 index
+      inside
   · -- A new validator takes the score zero, and no other step writes a score.
-    have synced : ScoreZero last after := by
-      split at synced
-      · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
+    have synced : ScoreZero run.operated run.result :=
+      run.syncedStep_of ScoreZero ScoreZero.refl fun _ synced => by
+        obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
         exact ScoreZero.of_scores rfl
-      · cases synced
-        exact ScoreZero.refl _
-    exact (before.2.trans ((fixedZ_processOperations operated).2.trans synced)) later i v found
+    exact (before.2.trans ((fixedZ_processOperations run.operatedOk).2.trans synced)) later i v
+      found
 
 /-- A block keeps the inactivity score at each position of the registry before it.
 
@@ -1666,5 +1700,58 @@ theorem processAttestation_balanceDown {attestation : Attestation preset fork} {
     BalanceDown index state after ∧ getBeaconProposerIndex after = getBeaconProposerIndex state :=
   have kept := kept_processAttestation computed read other
   ⟨kept.1, Steady.proposer apart kept.2.1⟩
+
+/-! ## What a slashing pays the proposer -/
+
+/-- A slashing keeps the slot and the proposer of the slot.
+
+The mixes must span more than the seed lookahead plus two epochs. -/
+theorem slashValidator_slot_proposer {slashedIndex : ValidatorIndex}
+    {whistleblowerIndex : Option ValidatorIndex}
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (computed : slashValidator config state slashedIndex whistleblowerIndex = .ok after) :
+    after.slot = state.slot ∧ getBeaconProposerIndex after = getBeaconProposerIndex state :=
+  have steady := steady_slashValidator computed
+  ⟨steady.1.1, Steady.proposer apart steady⟩
+
+/-- A slashing with no whistleblower pays the proposer the whole whistleblower reward. -/
+theorem balance_slashValidator_proposer {slashedIndex proposer : ValidatorIndex}
+    {validator : Validator} {balance : Gwei}
+    -- There are more than `MIN_SEED_LOOKAHEAD + 2` epochs of RANDAO mixes.
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- Slashing the validator at `slashedIndex`, with no whistleblower, takes `state` to `after`.
+    (computed : slashValidator config state slashedIndex none = .ok after)
+    -- The proposer of the slot is read.
+    (read : getBeaconProposerIndex state = .ok proposer)
+    -- The slashed validator is `validator`.
+    (found : getValidator state slashedIndex = .ok validator)
+    -- The slashed validator is not the proposer.
+    (other : slashedIndex.toNat ≠ proposer.toNat)
+    -- The balance of the proposer before is `balance`.
+    (held : state.balances.data[proposer.toNat]? = some balance) :
+    -- The whistleblower reward of the slashed validator is `reward`.
+    ∃ reward paid, whistleblowerReward preset fork validator = .ok reward ∧
+      -- The balance of the proposer after is `paid`.
+      after.balances.data[proposer.toNat]? = some paid ∧
+      -- It is the balance before plus the whole reward.
+      paid.toNat = balance.toNat + reward.toNat := by
+  obtain ⟨run, done⟩ := slashValidator_ok computed
+  -- The slashing reads the proposer of the slot, since the steps after that read keep it.
+  have cancelled : Steady run.whistleblowerPaid after := by
+    rw [done, run.result_writes]
+    exact Steady.of_validators BlockFixed.of_eq rfl
+  have same : run.proposer = proposer := by
+    have kept := (Steady.proposer apart (steady_slashValidator computed)).trans read
+    rw [Steady.proposer apart cancelled,
+      getBeaconProposerIndex_increaseBalance run.whistleblowerPaidOk,
+      getBeaconProposerIndex_increaseBalance run.raisedOk, run.proposerOk] at kept
+    exact Except.ok.inj kept
+  -- The penalty falls on the slashed validator, and the proposer earns its share, then the rest.
+  have bound := proposerShare_le (run.proposerShare_ok found)
+  obtain ⟨paid, paidAt, paidValue⟩ := run.balance_result found held
+  refine ⟨_, paid, whistleblowerReward_eq_ok_iff.mpr ⟨run.rewardQuotient, rfl⟩,
+    by rw [done]; exact paidAt, ?_⟩
+  simp only [other, Option.getD_none, same, ↓reduceIte] at paidValue
+  omega
 
 end EthLib.Consensus

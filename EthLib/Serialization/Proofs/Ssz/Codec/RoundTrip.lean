@@ -162,7 +162,7 @@ theorem recovered {shape : Desc} (covered : Recovers shape) :
       | part :: rest, lengths, nameable, decoded, sizeIs, frontIs =>
         simp only [deserialize, vectorSlices, zipWith_extract_eq, varying, sizeIs,
           ite_eq_right (Nat.not_le.mpr nameable),
-          ite_eq_right (show ¬ ((part :: rest).length * bytesPerOffset
+          dite_eq_right (show ¬ ((part :: rest).length * bytesPerOffset
             + bodyWidth (offsetSlots (part :: rest))
             < (part :: rest).length * bytesPerOffset) by omega),
           show ¬ ((part :: rest).length == 0) = true by simp,
@@ -288,7 +288,7 @@ theorem recovers_of_wellFormed : ∀ (shape : Desc), shape.wellFormed = .ok () �
   | bitVector length =>
     -- A positive bit count occupies at least one byte after rounding up.
     exact fun sound => ⟨.bitVector length, fun _ fixed => by
-      rw [Desc.wellFormed] at sound; simp_all [Desc.fixedSize]; omega⟩
+      rw [Desc.wellFormed] at sound; simp_all [Desc.fixedSize, Nat.ceilDiv]; omega⟩
   | byteList limit =>
     -- Variable-size byte strings have no fixed width to prove positive.
     exact fun _ => ⟨.byteList limit, by simp [Desc.fixedSize]⟩

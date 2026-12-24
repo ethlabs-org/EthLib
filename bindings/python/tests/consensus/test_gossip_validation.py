@@ -1,6 +1,8 @@
 """The gossip validation of EthLib against the gossip validation vectors."""
 
 import hashlib
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
 from typing import Any, TypedDict
@@ -15,7 +17,7 @@ from json_values import as_bool, as_int, as_list, as_object, as_str
 from raising import raises
 
 from .containers import FORKS
-from .ssz_bytes import split
+from .rejections import DECODE_ERROR
 from .test_data_column import replacements
 
 FILES = Path(__file__).resolve().parents[4] / "tests" / "consensus" / "gossip"
@@ -48,17 +50,16 @@ SPECIFIED = (
     "electra",
     "fulu",
     "gloas",
+    "heze",
 )
-# The cases of Heze in the release still hold the inclusion lists of EIP-7805, which Heze dropped.
-#
-# So no case runs at Heze yet, and a topic's cases stop at Gloas or at their last fork below.
+# The topics whose cases stop before Heze, with their last fork.
 # Blob sidecars travel only at Deneb and Electra.
 LAST = {"blob_sidecar": "electra"}
 
 # The release archives that hold the cases.
 ARCHIVES = {
-    "minimal": "consensus-specs/v1.7.0-beta.5/minimal",
-    "mainnet": "consensus-specs/v1.7.0-beta.5/mainnet",
+    "minimal": "consensus-specs/v1.7.0/minimal",
+    "mainnet": "consensus-specs/v1.7.0/mainnet",
 }
 
 
@@ -81,7 +82,7 @@ def runs(fork: str, handler: str) -> bool:
         and topic in TOPICS
         and SPECIFIED.index(TOPICS[topic])
         <= SPECIFIED.index(fork)
-        <= SPECIFIED.index(LAST.get(topic, "gloas"))
+        <= SPECIFIED.index(LAST.get(topic, "heze"))
     )
 
 
@@ -227,180 +228,6 @@ def gossip_meta(case: Path) -> GossipMeta:
     return meta
 
 
-PRESETS = FILES.parent / "parameters" / "presets"
-
-# A container of Gloas as SSZ lays it out: each field with its size, or None when it varies.
-Layout = list[tuple[str, int | None]]
-# A message holds its signed container, so the layouts of the signed block and envelope.
-SIGNED_MESSAGE: Layout = [("message", None), ("signature", 96)]
-BLOCK: Layout = [
-    ("slot", 8),
-    ("proposer_index", 8),
-    ("parent_root", 32),
-    ("state_root", 32),
-    ("body", None),
-]
-EXECUTION_REQUESTS: Layout = [
-    ("deposits", None),
-    ("withdrawals", None),
-    ("consolidations", None),
-    ("builder_deposits", None),
-    ("builder_exits", None),
-]
-ENVELOPE: Layout = [
-    ("payload", None),
-    ("execution_requests", None),
-    ("builder_index", 8),
-    ("beacon_block_root", 32),
-    ("parent_beacon_block_root", 32),
-]
-PAYLOAD: Layout = [
-    ("parent_hash", 32),
-    ("fee_recipient", 20),
-    ("state_root", 32),
-    ("receipts_root", 32),
-    ("logs_bloom", 256),
-    ("prev_randao", 32),
-    ("block_number", 8),
-    ("gas_limit", 8),
-    ("gas_used", 8),
-    ("timestamp", 8),
-    ("extra_data", None),
-    ("base_fee_per_gas", 32),
-    ("block_hash", 32),
-    ("transactions", None),
-    ("withdrawals", None),
-    ("blob_gas_used", 8),
-    ("excess_blob_gas", 8),
-    ("block_access_list", None),
-    ("slot_number", 8),
-]
-
-
-def _preset_int(preset: str, fork: str, name: str) -> int:
-    """A constant of the vendored preset, from the file of the fork that defines it."""
-    return as_int(yaml_values.load(PRESETS / preset / f"{fork}.yaml"), name)
-
-
-def _block_body(preset: str) -> Layout:
-    """The layout of the block body of Gloas, whose sync aggregate depends on the preset."""
-    sync_aggregate = (_preset_int(preset, "altair", "SYNC_COMMITTEE_SIZE") + 7) // 8 + 96
-    return [
-        ("randao_reveal", 96),
-        ("eth1_data", 72),
-        ("graffiti", 32),
-        ("proposer_slashings", None),
-        ("attester_slashings", None),
-        ("attestations", None),
-        ("deposits", None),
-        ("voluntary_exits", None),
-        ("sync_aggregate", sync_aggregate),
-        ("bls_to_execution_changes", None),
-        ("signed_execution_payload_bid", None),
-        ("payload_attestations", None),
-        ("parent_execution_requests", None),
-    ]
-
-
-def _limited_lists(preset: str) -> dict[tuple[str, str], tuple[list[Layout], list[str], int, int]]:
-    """
-    The list that the reason of each gossip rule on a count names, by topic and reason.
-
-    An entry gives the layouts and the field names that lead from the signed message to the list.
-    It then gives the size of an element and the limit of the list.
-    Each limit is a constant of the preset, except the one on the deposits of a block.
-    Gloas sets that limit to 0, so no block within the limits holds a deposit.
-    """
-    # The payload attestation holds the participation bits of the committee, data and a signature.
-    # They take 2 bytes for 16 members, 42 bytes of data and 96 bytes of signature.
-    attestation = (_preset_int(preset, "gloas", "PTC_SIZE") + 7) // 8 + 42 + 96
-    body = [BLOCK, _block_body(preset)]
-    requests = [ENVELOPE, EXECUTION_REQUESTS]
-    return {
-        # A deposit holds 33 hashes of proof, a public key, credentials, an amount and a signature.
-        ("beacon_block", "block must not contain deposits"): (
-            body,
-            ["body", "deposits"],
-            33 * 32 + 48 + 32 + 8 + 96,
-            0,
-        ),
-        ("beacon_block", "too many payload attestations"): (
-            body,
-            ["body", "payload_attestations"],
-            attestation,
-            _preset_int(preset, "gloas", "MAX_PAYLOAD_ATTESTATIONS"),
-        ),
-        # The parent execution requests of a block hold the builder exits in their last list.
-        ("beacon_block", "too many builder exit requests"): (
-            [*body, EXECUTION_REQUESTS],
-            ["body", "parent_execution_requests", "builder_exits"],
-            20 + 48,
-            _preset_int(preset, "gloas", "MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD"),
-        ),
-        ("execution_payload", "too many withdrawal requests"): (
-            requests,
-            ["execution_requests", "withdrawals"],
-            20 + 48 + 8,
-            _preset_int(preset, "electra", "MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD"),
-        ),
-        ("execution_payload", "too many consolidation requests"): (
-            requests,
-            ["execution_requests", "consolidations"],
-            20 + 48 + 48,
-            _preset_int(preset, "electra", "MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD"),
-        ),
-        ("execution_payload", "too many builder deposit requests"): (
-            requests,
-            ["execution_requests", "builder_deposits"],
-            48 + 32 + 8 + 96,
-            _preset_int(preset, "gloas", "MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD"),
-        ),
-        ("execution_payload", "too many builder exit requests"): (
-            requests,
-            ["execution_requests", "builder_exits"],
-            20 + 48,
-            _preset_int(preset, "gloas", "MAX_BUILDER_EXIT_REQUESTS_PER_PAYLOAD"),
-        ),
-        # A withdrawal holds an index, a validator index, an address and an amount.
-        ("execution_payload", "too many withdrawals"): (
-            [ENVELOPE, PAYLOAD],
-            ["payload", "withdrawals"],
-            8 + 8 + 20 + 8,
-            _preset_int(preset, "capella", "MAX_WITHDRAWALS_PER_PAYLOAD"),
-        ),
-    }
-
-
-def over_limit_error(preset: str, fork: str, case: Path, meta: GossipMeta) -> str | None:
-    """
-    The SSZ error that a Gloas case must get, when its message holds a list above its limit.
-
-    Gloas gives each of these lists a limit that SSZ checks when it decodes the message.
-    A rule of gossip says the same, and it allows a client to check it while it decodes.
-    So a message above the limit is rejected as SSZ rejects it, before any other rule runs.
-    The limit comes from the preset, and the length from the bytes of the message.
-    """
-    if fork != "gloas" or len(meta["messages"]) != 1:
-        return None
-    message = meta["messages"][0]
-    entry = _limited_lists(preset).get((meta["topic"], message.get("reason", "")))
-    if entry is None:
-        return None
-    layouts, fields, element, limit = entry
-    # Both topics send a signed container, whose message is its first field.
-    data = split(SIGNED_MESSAGE, read(case, message["message"]))["message"]
-    for layout, field in zip(layouts, fields, strict=True):
-        data = split(layout, data)[field]
-    # The elements have a fixed size, so the bytes of the list divide into whole elements.
-    assert len(data) % element == 0
-    count = len(data) // element
-    if count <= limit:
-        return None
-    # A case whose rule rejects it is the only one that can exceed a limit.
-    assert message["expected"] == "reject"
-    return f"input rejected: EthLib.Serialization.Ssz.Err.overLimit {limit} {count}"
-
-
 def _partial_messages(case: Path, meta: GossipMeta) -> list[tuple[int, int, bytes]]:
     """
     The partial messages of a case, after the headers that the node validated before it.
@@ -484,6 +311,18 @@ def case_store(preset: str, fork: str, case: Path, meta: GossipMeta) -> CaseStor
     }
 
 
+@contextmanager
+def gossip_input(count: int, check_store: Callable[[], object]) -> Generator[None, None, None]:
+    """Attribute a decode error to a single message only if the store alone succeeds."""
+    try:
+        yield
+    except consensus.ForkChoiceError as error:
+        if error.code == 0 and str(error).startswith(DECODE_ERROR) and count == 1:
+            check_store()
+            raise archives.MismatchError(f"gossip {error}") from error
+        raise
+
+
 def run_case(preset: str, fork: str, case: Path) -> None:
     """Validate the messages of a case in turn, and compare each outcome and reason."""
     meta = gossip_meta(case)
@@ -499,25 +338,16 @@ def run_case(preset: str, fork: str, case: Path) -> None:
             )
             for message in meta["messages"]
         ]
-    error = over_limit_error(preset, fork, case, meta)
-    if error is not None:
-        # SSZ rejects the list above its limit before the rule of gossip runs.
-        with raises(consensus.ForkChoiceError, error):
-            consensus.gossip_validation(
-                name=preset,
-                fork=FORKS[fork],
-                topic=meta["topic"],
-                messages=messages,
-                **case_store(preset, fork, case, meta),
-            )
-        return
-    outcomes = consensus.gossip_validation(
-        name=preset,
-        fork=FORKS[fork],
-        topic=meta["topic"],
-        messages=messages,
-        **case_store(preset, fork, case, meta),
-    )
+    store = case_store(preset, fork, case, meta)
+    with gossip_input(
+        len(messages),
+        lambda: consensus.gossip_validation(
+            name=preset, fork=FORKS[fork], topic=meta["topic"], messages=[], **store
+        ),
+    ):
+        outcomes = consensus.gossip_validation(
+            name=preset, fork=FORKS[fork], topic=meta["topic"], messages=messages, **store
+        )
     expected = [(message["expected"], message.get("reason")) for message in meta["messages"]]
     assert outcomes == expected
 
@@ -533,7 +363,7 @@ def disagreement(path: str) -> list[pytest.MarkDecorator]:
     listed = _disagreements().get((f"tests/{path}", None))
     if listed is None:
         return []
-    return [pytest.mark.xfail(strict=True, raises=AssertionError, reason=listed["reason"])]
+    return [archives.expected_failure(listed)]
 
 
 def _cases() -> list[pytest.ParameterSet]:
@@ -623,7 +453,7 @@ def test_unknown_topic():
     assert info.value.code == 0
 
 
-# The v1.7.0-beta.5 minimal fixtures supply the anchor states, blocks and valid gossip messages.
+# The v1.7.0 minimal fixtures supply the anchor states, blocks and valid gossip messages.
 # The expected outcomes follow the untagged rule and tests in consensus-specs#5895.
 # The two slots are its far-future slots, whose start times do not fit in 64 bits.
 @pytest.mark.parametrize(
@@ -686,6 +516,70 @@ def test_far_future_slot(fork: str, topic: str, kind: str, reason: str) -> None:
         messages=messages,
         **case_store("minimal", fork, case, meta),
     ) == [("ignore", reason)] * len(messages)
+
+
+# The committee index and subnet checks run before the clock check, so a future vote fails them.
+# These cases start at genesis time 0, so at time 0 every later slot is a future slot.
+@pytest.mark.parametrize("fork", ["altair", "deneb", "electra"])
+@pytest.mark.parametrize(
+    "handler, check",
+    [
+        ("gossip_beacon_attestation", "reject_committee_index_out_of_range"),
+        ("gossip_beacon_attestation", "reject_wrong_subnet"),
+        ("gossip_beacon_aggregate_and_proof", "reject_committee_index_out_of_range"),
+    ],
+)
+def test_committee_checks_before_clock(fork: str, handler: str, check: str) -> None:
+    case = (
+        FILES / "minimal" / fork / "networking" / handler / "pyspec_tests" / f"{handler}__{check}"
+    )
+    meta = gossip_meta(case)
+    first = meta["messages"][0]
+    message = (0, first.get("subnet_id", 0), read(case, first["message"]))
+    assert consensus.gossip_validation(
+        name="minimal",
+        fork=FORKS[fork],
+        topic=meta["topic"],
+        messages=[message],
+        **case_store("minimal", fork, case, meta),
+    ) == [("reject", first.get("reason"))]
+
+
+# At time 0 a valid vote is ignored, but rejected with a committee index of 2^64 - 1.
+# On another subnet it is rejected too.
+@pytest.mark.parametrize(
+    "fork, kind, future",
+    [
+        ("phase0", "Attestation", "attestation slot not within propagation range"),
+        ("gloas", "SingleAttestation", "attestation slot is from a future slot"),
+    ],
+)
+def test_future_vote_with_wrong_committee(fork: str, kind: str, future: str) -> None:
+    handler = "gossip_beacon_attestation"
+    case = FILES / "minimal" / fork / "networking" / handler / "pyspec_tests" / f"{handler}__valid"
+    meta = gossip_meta(case)
+    first = meta["messages"][0]
+    subnet = first["subnet_id"]
+    data = read(case, first["message"])
+    vote = consensus.api_json("minimal", FORKS[fork], kind, data)
+    if kind == "Attestation":
+        vote["data"]["index"] = str(2**64 - 1)
+    else:
+        vote["committee_index"] = str(2**64 - 1)
+    out_of_range = consensus.api_ssz("minimal", FORKS[fork], kind, vote)
+    # ATTESTATION_SUBNET_COUNT is 64.
+    messages = [(0, subnet, data), (0, subnet, out_of_range), (0, (subnet + 1) % 64, data)]
+    assert consensus.gossip_validation(
+        name="minimal",
+        fork=FORKS[fork],
+        topic=meta["topic"],
+        messages=messages,
+        **case_store("minimal", fork, case, meta),
+    ) == [
+        ("ignore", future),
+        ("reject", "committee index out of range"),
+        ("reject", "attestation is for wrong subnet"),
+    ]
 
 
 @pytest.mark.parametrize("topic", ["beacon_block", "voluntary_exit"])
@@ -857,3 +751,65 @@ def test_meta_with_a_field_of_another_type_is_rejected(tmp_path: Path) -> None:
     )
     with raises(TypeError, "expected a JSON boolean, got 'false'"):
         gossip_meta(tmp_path)
+
+
+# The Fulu cases of a valid block and of a valid attester slashing, on one state at genesis time 0.
+_FULU = FILES / "minimal" / "fulu" / "networking"
+_FULU_BLOCK = _FULU / "gossip_beacon_block" / "pyspec_tests" / "gossip_beacon_block__valid_block"
+_FULU_SLASHING = (
+    _FULU / "gossip_attester_slashing" / "pyspec_tests" / "gossip_attester_slashing__valid"
+)
+
+
+def _disabled_from(case: Path, epoch: int, verify: bool = True) -> CaseStore:
+    """The store of a Fulu case, with `ATTESTER_SLASHINGS_DISABLED_EPOCH` at `epoch`."""
+    store = case_store("minimal", "fulu", case, gossip_meta(case))
+    epochs = replacements({"ATTESTER_SLASHINGS_DISABLED_EPOCH": epoch}, "minimal")
+    return {**store, "config": {**(store["config"] or {}), **epochs}, "verify": verify}
+
+
+@pytest.mark.parametrize(
+    "epoch, outcome",
+    [(2, ("valid", None)), (1, ("ignore", "attester slashings are disabled"))],
+)
+def test_attester_slashing_topic_at_fulu_boundary(epoch: int, outcome: tuple[str, str | None]):
+    # The clock reads slot 8, the first slot of epoch 1, so epoch 2 is still in the future.
+    meta = gossip_meta(_FULU_SLASHING)
+    message = (8 * 6000, 0, read(_FULU_SLASHING, meta["messages"][0]["message"]))
+    assert consensus.gossip_validation(
+        name="minimal",
+        fork=FORKS["fulu"],
+        topic=meta["topic"],
+        messages=[message],
+        **_disabled_from(_FULU_SLASHING, epoch),
+    ) == [outcome]
+
+
+@pytest.mark.parametrize(
+    "epoch, outcome",
+    [(1, ("valid", None)), (0, ("reject", "block contains attester slashings"))],
+)
+def test_block_topic_at_fulu_boundary(epoch: int, outcome: tuple[str, str | None]):
+    # The block of slot 1, in epoch 0, carries the valid attester slashing of the other case.
+    meta = gossip_meta(_FULU_BLOCK)
+    first = meta["messages"][0]
+    signed = consensus.api_json(
+        "minimal", FORKS["fulu"], "SignedBeaconBlock", read(_FULU_BLOCK, first["message"])
+    )
+    assert signed["message"]["slot"] == "1"
+    slashing = consensus.api_json(
+        "minimal",
+        FORKS["fulu"],
+        "AttesterSlashing",
+        read(_FULU_SLASHING, gossip_meta(_FULU_SLASHING)["messages"][0]["message"]),
+    )
+    signed["message"]["body"]["attester_slashings"] = [slashing]
+    block = consensus.api_ssz("minimal", FORKS["fulu"], "SignedBeaconBlock", signed)
+    # The new body breaks the signature of the proposer, so the store checks no signature.
+    assert consensus.gossip_validation(
+        name="minimal",
+        fork=FORKS["fulu"],
+        topic=meta["topic"],
+        messages=[(first["current_time_ms"], 0, block)],
+        **_disabled_from(_FULU_BLOCK, epoch, verify=False),
+    ) == [outcome]

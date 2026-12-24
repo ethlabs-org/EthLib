@@ -8,20 +8,20 @@ public import EthLib.Engine.NewPayload
 
 The execution layer of the beacon chain, built from the checks of `engine_newPayload`.
 
-Sources, at commit `1ca0818` of execution-apis:
+Sources, at commit `074c220` of execution-apis:
 
 - versions [1][v1], [2][v2], [3][v3], [4][v4] and [5][v5] of the method
 - the [payload validation][validation] of Paris
 - the updates of version 4 by [Osaka][v4-osaka] and [Amsterdam][v4-amsterdam]
 
-[v1]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/paris.md#engine_newpayloadv1
-[validation]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/paris.md#payload-validation
-[v2]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/shanghai.md#engine_newpayloadv2
-[v3]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/cancun.md#engine_newpayloadv3
-[v4]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/prague.md#engine_newpayloadv4
-[v4-osaka]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/osaka.md#prague-api
-[v4-amsterdam]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/amsterdam.md#update-the-methods-of-previous-forks
-[v5]: https://github.com/ethereum/execution-apis/blob/1ca0818569467cff85b7f41372f22e728d5daa14/src/engine/amsterdam.md#engine_newpayloadv5
+[v1]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#engine_newpayloadv1
+[validation]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/paris.md#payload-validation
+[v2]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/shanghai.md#engine_newpayloadv2
+[v3]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/cancun.md#engine_newpayloadv3
+[v4]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/prague.md#engine_newpayloadv4
+[v4-osaka]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/osaka.md#prague-api
+[v4-amsterdam]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#update-the-methods-of-previous-forks
+[v5]: https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/engine/amsterdam.md#engine_newpayloadv5
 -/
 
 @[expose] public section
@@ -69,8 +69,8 @@ def newPayloadVersion (fork : Fork) : Nat :=
 
 /-- A withdrawal of the beacon chain, as the execution layer reads it. -/
 def executionWithdrawal (w : Consensus.Withdrawal) : Execution.Blocks.Withdrawal :=
-  -- `WithdrawalV1`: `index`, `validatorIndex`, `address` and `amount`, in that order.
-  ⟨w.index, w.validatorIndex, w.address, w.amount⟩
+  -- `WithdrawalV1`: `index`, `validatorIndex`, `address` and `amount`.
+  { index := w.index, validatorIndex := w.validatorIndex, address := w.address, amount := w.amount }
 
 /-- The transactions of a payload of the beacon chain, as byte arrays in order. -/
 def beaconTransactions (p : Consensus.ExecutionPayload preset fork) : List ByteArray :=
@@ -154,23 +154,25 @@ def payloadBlock (config : ChainConfig) (p : Consensus.ExecutionPayload preset f
   -- Versions 1 and 2 take the forks that the check of the method gives them.
   --
   -- Otherwise the method answers `-38005`, unsupported fork, so there is no block.
-  if acceptsFork (newPayloadVersion fork) executionFork then
+  if acceptsNewPayloadFork (newPayloadVersion fork) executionFork then
     -- Version 3, step 1: the payload has exactly the fields of the structure of that fork.
     let payload ← (any.atFork executionFork).toOption
     -- Step 1 again: `parentBeaconBlockRoot` exactly from Cancun, here Dencun.
-    let beacon ← (Json.since (f := .dencun) "parentBeaconBlockRoot"
+    let beacon ← (Json.sinceOfOption (f := .dencun) "parentBeaconBlockRoot"
       (sinceValue parentBeaconBlockRoot)).toOption
     -- Version 4, parameter 4: `executionRequests` exactly from Prague, here Pectra.
     --
     -- Version 4, step 3: a `null` value is `-32602`.
-    let lists ← (Json.since (f := .pectra) "executionRequests" (sinceValue requests)).toOption
+    let lists ← (Json.sinceOfOption (f := .pectra) "executionRequests"
+        (sinceValue requests)).toOption
     -- Version 5, step 2: a missing `blockAccessList` is `-32602`, from Amsterdam, here Glamsterdam.
     --
     -- By version 3, step 1, so is one present before Amsterdam.
-    let accessList ← (Json.since (f := .glamsterdam) "blockAccessList"
+    let accessList ← (Json.sinceOfOption (f := .glamsterdam) "blockAccessList"
       ((sinceValue p.blockAccessList).map fun list => ⟨list.data⟩)).toOption
     -- `slotNumber` exactly from Amsterdam, by the strict match of version 3, step 1.
-    let slot ← (Json.since (f := .glamsterdam) "slotNumber" (sinceValue p.slotNumber)).toOption
+    let slot ← (Json.sinceOfOption (f := .glamsterdam) "slotNumber"
+        (sinceValue p.slotNumber)).toOption
     -- Version 1, step 1: each transaction has at least one byte.
     --
     -- Step 6: an invalid entry is `INVALID` too, so each transaction decodes.

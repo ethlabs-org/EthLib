@@ -137,20 +137,20 @@ private theorem Keeps.setValidator {index : ValidatorIndex} {validator old : Val
 /-- The validator of a deposit stores at most the bound: from Izar by its checks, before as 0. -/
 private theorem getValidatorFromDeposit_bounded {pubkey : Cryptography.Bls.BLSPubkey}
     {credentials : Bytes32} {amount : Gwei} {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot} :
-    (getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey
+    (validatorOfDeposit preset fork pubkey credentials amount xmssPubkey
       vrfRoot).maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
   by_cases izar : Fork.izar ≤ fork
   · exact getValidatorFromDeposit_maxEffectiveBalance_le_izar izar
-  · simp only [getValidatorFromDeposit, izar, ↓reduceIte]
+  · simp only [validatorOfDeposit, validatorOfRounded, izar, ↓reduceIte]
     exact UInt64.zero_le
 
 /-- From Izar, the validator of a deposit has an effective balance within its stored maximum. -/
 private theorem getValidatorFromDeposit_within {pubkey : Cryptography.Bls.BLSPubkey}
     {credentials : Bytes32} {amount : Gwei} {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (izar : .izar ≤ fork) :
-    let v := getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey vrfRoot
+    let v := validatorOfDeposit preset fork pubkey credentials amount xmssPubkey vrfRoot
     v.effectiveBalance ≤ v.maxEffectiveBalance := by
-  simp only [getValidatorFromDeposit, withdrawalMaxEffectiveBalance, izar, ↓reduceIte]
+  simp only [validatorOfDeposit, validatorOfRounded, maxEffectiveBalanceAtFork, izar, ↓reduceIte]
   exact Std.min_le_right
 
 /-- Appending a validator that meets both bounds keeps the stored maxima. -/
@@ -188,7 +188,7 @@ private theorem keeps_initiateValidatorExit {index : ValidatorIndex}
     initiateValidatorExit_ok computed
   · rw [unchanged.2]
     exact Keeps.refl _
-  · have same := (exitQueue_validators queue).1
+  · have same := (exitEpochAndUpdateChurnAtFork_validators queue).1
     have found : getValidator queued index = .ok old :=
       (getValidator_of_validators_eq same index).trans read
     exact (Keeps.of_data (congrArg (·.data) same) : Keeps state queued).trans
@@ -639,7 +639,7 @@ private theorem keeps_advanceSlot (izar : .izar ≤ fork)
     rfl
   refine (Keeps.of_data (congrArg (·.data) cached) : Keeps state slotted).trans ?_
   have epochStep : Keeps slotted epoched := by
-    unfold epochIfLast at epochedOk
+    unfold processEpochIfLastSlot at epochedOk
     split at epochedOk
     · exact keeps_processEpoch izar epochedOk
     · simp only [pure, Except.pure, Except.ok.injEq] at epochedOk

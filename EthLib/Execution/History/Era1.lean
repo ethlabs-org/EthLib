@@ -4,7 +4,7 @@ public import EthLib.Base.U256
 public import EthLib.Execution.ErrorFormat
 public import EthLib.Cryptography.Hash.Keccak
 public import EthLib.Execution.Network.Blocks
-public import EthLib.Networking.Snappy.Frame
+public import EthLib.Networking.Snappy.FrameEncode
 public import EthLib.Serialization.E2store
 public import EthLib.Serialization.Rlp.Decode
 public import EthLib.Serialization.Ssz.Typed.Collections
@@ -28,34 +28,52 @@ open EthLib.Base
 open EthLib.Serialization
 open EthLib.Serialization.E2store (Record)
 
-/-- The type of a CompressedHeader record. -/
+/-- The type `0x0300` of a CompressedHeader record in the [era1 document][era1].
+
+[era1]: https://github.com/eth-clients/e2store-format-specs/blob/09453d5c20b769042492a7a19bca9d73ada3d5ad/formats/era1.md -/
 def COMPRESSED_HEADER : UInt16 := 0x0300
 
-/-- The type of a CompressedBody record. -/
+/-- The type `0x0400` of a CompressedBody record in the [era1 document][era1].
+
+[era1]: https://github.com/eth-clients/e2store-format-specs/blob/09453d5c20b769042492a7a19bca9d73ada3d5ad/formats/era1.md -/
 def COMPRESSED_BODY : UInt16 := 0x0400
 
-/-- The type of a CompressedReceipts record. -/
+/-- The type `0x0500` of a CompressedReceipts record in the [era1 document][era1].
+
+[era1]: https://github.com/eth-clients/e2store-format-specs/blob/09453d5c20b769042492a7a19bca9d73ada3d5ad/formats/era1.md -/
 def COMPRESSED_RECEIPTS : UInt16 := 0x0500
 
-/-- The type of a TotalDifficulty record. -/
+/-- The type `0x0600` of a TotalDifficulty record in the [era1 document][era1].
+
+[era1]: https://github.com/eth-clients/e2store-format-specs/blob/09453d5c20b769042492a7a19bca9d73ada3d5ad/formats/era1.md -/
 def TOTAL_DIFFICULTY : UInt16 := 0x0600
 
-/-- The type of an Accumulator record. -/
+/-- The type `0x0700` of an Accumulator record in the [era1 document][era1].
+
+[era1]: https://github.com/eth-clients/e2store-format-specs/blob/09453d5c20b769042492a7a19bca9d73ada3d5ad/formats/era1.md -/
 def ACCUMULATOR : UInt16 := 0x0700
 
-/-- The type of a BlockIndex record, `f2` in ASCII. -/
+/-- The type `0x6632`, ASCII `f2`, of a BlockIndex record in the [era1 document][era1].
+
+[era1]: https://github.com/eth-clients/e2store-format-specs/blob/09453d5c20b769042492a7a19bca9d73ada3d5ad/formats/era1.md -/
 def BLOCK_INDEX : UInt16 := 0x6632
 
-/-- The record types of the era1 document.
+/-- The record types of the era1 document: the seven entries that the [era1 document][era1] lists.
 
 EthLib reads its grammar so that no other record of a file takes one of them.
 
-So a second Version record, as in two files put together, is not an era1 file. -/
+So a second Version record, as in two files put together, is not an era1 file.
+
+[era1]: https://github.com/eth-clients/e2store-format-specs/blob/09453d5c20b769042492a7a19bca9d73ada3d5ad/formats/era1.md -/
 def ERA1_TYPES : List UInt16 :=
   [E2store.VERSION, COMPRESSED_HEADER, COMPRESSED_BODY, COMPRESSED_RECEIPTS, TOTAL_DIFFICULTY,
     ACCUMULATOR, BLOCK_INDEX]
 
-/-- The most blocks a file holds, the limit of the list under the accumulator. -/
+/-- The most blocks a file holds, the limit of the list under the accumulator.
+
+The [era1 document][era1] limits the accumulator to 8192 header records, and so the file.
+
+[era1]: https://github.com/eth-clients/e2store-format-specs/blob/09453d5c20b769042492a7a19bca9d73ada3d5ad/formats/era1.md -/
 def MAX_ERA1_BLOCKS : Nat := 8192
 
 /-- What the accumulator holds for one block. -/
@@ -130,38 +148,7 @@ inductive Era1Error where
   | ssz (e : Ssz.Err)
   /-- The accumulator `actual` of the file is not `expected`, the root of its header records. -/
   | accumulator (expected actual : Bytes32)
-
-/-- A constructor of the error, named in full, applied to its arguments. -/
-def era1ErrorFormat (name : String) (args : List Std.Format) (prec : Nat) : Std.Format :=
-  constructorFormat ("EthLib.Execution.History.Era1Error." ++ name) args prec
-
-/-- The form of the error in Lean syntax, with each value named and each hash in hex. -/
-def Era1Error.reprPrec : Era1Error → Nat → Std.Format
-  | .e2store e, p => era1ErrorFormat "e2store" [reprArg e] p
-  | .noTrailer, p => era1ErrorFormat "noTrailer" [] p
-  | .misplacedRecord type, p => era1ErrorFormat "misplacedRecord" [namedArg "type" type] p
-  | .tooManyBlocks count, p => era1ErrorFormat "tooManyBlocks" [namedArg "count" count] p
-  | .wrongSize type size, p =>
-    era1ErrorFormat "wrongSize" [namedArg "type" type, namedArg "size" size] p
-  | .blockCount counted held, p =>
-    era1ErrorFormat "blockCount" [namedArg "counted" counted, namedArg "held" held] p
-  | .blockOffset i, p => era1ErrorFormat "blockOffset" [namedArg "i" i] p
-  | .frame i e, p => era1ErrorFormat "frame" [namedArg "i" i, reprArg e] p
-  | .rlp i e, p => era1ErrorFormat "rlp" [namedArg "i" i, reprArg e] p
-  | .blockNumber i expected actual, p =>
-    era1ErrorFormat "blockNumber"
-      [namedArg "i" i, namedArg "expected" expected, namedArg "actual" actual] p
-  | .parentHash i expected actual, p =>
-    era1ErrorFormat "parentHash"
-      [namedArg "i" i, namedArg "expected" expected, namedArg "actual" actual] p
-  | .totalDifficulty i expected actual, p =>
-    era1ErrorFormat "totalDifficulty"
-      [namedArg "i" i, namedArg "expected" expected, namedArg "actual" actual] p
-  | .ssz e, p => era1ErrorFormat "ssz" [reprArg e] p
-  | .accumulator expected actual, p =>
-    era1ErrorFormat "accumulator" [namedArg "expected" expected, namedArg "actual" actual] p
-
-instance : Repr Era1Error := ⟨Era1Error.reprPrec⟩
+  deriving ErrorRepr
 
 /-- The stable code of an error, one per constructor.
 
@@ -345,13 +332,54 @@ def decodeEra1 (bytes : ByteArray) : Except Era1Error Era1 := do
   -- The blocks, numbered from `starting-number`, each checked against the one before by EthLib.
   --
   -- They must form a chain from the first number of the index, with their total difficulties.
-  let blocks ← readBlocks index.start 0 none tuples
+  let blocks ← readBlocks index.startingNumber 0 none tuples
   -- The Accumulator record is the root of the header records of the blocks.
   --
   -- That is the SSZ root of the list of each block's hash and total difficulty.
   let accumulator ← bytes32Of acc
   let root ← accumulatorRoot blocks
   unless root = accumulator do throw (.accumulator root accumulator)
-  return ⟨index.start, index.offsets, blocks, others, accumulator⟩
+  return ⟨index.startingNumber, index.offsets, blocks, others, accumulator⟩
+
+/-! ### The writer -/
+
+/-- The records of a block: its three parts in Snappy framing, then its total difficulty. -/
+def era1BlockRecords (block : Era1Block) : List Record :=
+  -- `block-tuple := CompressedHeader | CompressedBody | CompressedReceipts | TotalDifficulty`.
+  [⟨COMPRESSED_HEADER, Networking.Snappy.encodeFrames block.header⟩,
+    ⟨COMPRESSED_BODY, Networking.Snappy.encodeFrames block.body⟩,
+    ⟨COMPRESSED_RECEIPTS, Networking.Snappy.encodeFrames block.receipts⟩,
+    -- The total difficulty is 32 bytes, little-endian.
+    ⟨TOTAL_DIFFICULTY, ⟨(ByteOrder.toLE 32 block.totalDifficulty.toNat).toArray⟩⟩]
+
+/-- The records of a file before its index: Version, the blocks, the others, the Accumulator. -/
+def era1FrontRecords (era1 : Era1) : List Record :=
+  -- `era1 := Version | block-tuple* | other-entries* | Accumulator | BlockIndex`.
+  (⟨E2store.VERSION, .empty⟩ :: era1.blocks.flatMap era1BlockRecords) ++ era1.others ++
+    [⟨ACCUMULATOR, ⟨era1.accumulator.toArray⟩⟩]
+
+/-- The offsets of the index of an era1 file, for the records that the writer makes.
+
+Each counts from the start of the index record to the header record of its block. -/
+def era1Offsets (era1 : Era1) : List Int :=
+  -- The index record starts where the records before it end.
+  let indexStart := E2store.encodedSize (era1FrontRecords era1)
+  -- The header of a block starts its four records, after the 8 bytes of the Version record.
+  (E2store.groupStarts 8 (era1.blocks.map era1BlockRecords)).map fun (start : Nat) =>
+    (start : Int) - indexStart
+
+/-- The bytes of an era1 file, with the index of its blocks.
+
+The writer compresses each part anew, so it computes the offsets of the index from the new records.
+
+It copies the accumulator, which the reader checks against the root of the blocks.
+
+It fails only on a first number of `2^64` or more, or on a record of `2^32` bytes or more. -/
+def encodeEra1 (era1 : Era1) : Except Era1Error ByteArray := do
+  -- The index holds the first number in 8 bytes.
+  unless era1.startingNumber < 2 ^ 64 do throw (.e2store (.startTooLarge era1.startingNumber))
+  -- `block-index := starting-number | index | index | index ... | count`.
+  let index := E2store.encodeIndex ⟨era1.startingNumber, era1Offsets era1⟩
+  (E2store.encode (era1FrontRecords era1 ++ [⟨BLOCK_INDEX, index⟩])).mapError .e2store
 
 end EthLib.Execution.History

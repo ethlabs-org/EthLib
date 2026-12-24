@@ -75,12 +75,19 @@ private theorem Fixes.trans {a b c : Store preset fork} (ab : Fixes a b) (bc : F
   ⟨ab.1.trans bc.1, bc.2.1.trans ab.2.1, fun g => (bc.2.2 g).trans (ab.2.2 g)⟩
 
 private theorem Fixes.of_fields {a b : Store preset fork}
+    -- The second store has the unrealized justifications of the first.
     (unrealized : b.unrealizedJustifications = a.unrealizedJustifications)
+    -- It has the block timeliness of the first.
     (timeliness : b.blockTimeliness = a.blockTimeliness)
+    -- From Gloas, it has the timeliness for the payload committee of the first.
     (ptc : ∀ g, b.ptcTimeliness g = a.ptcTimeliness g)
+    -- From Gloas, it has the payload timeliness votes of the first.
     (timelyVote : ∀ g, b.payloadTimelinessVote g = a.payloadTimelinessVote g)
+    -- From Gloas, it has the data availability votes of the first.
     (availableVote : ∀ g, b.payloadDataAvailabilityVote g = a.payloadDataAvailabilityVote g)
+    -- From Gloas, it has the verified payloads of the first, by reflexivity unless given.
     (payloads : ∀ g, b.payloads g = a.payloads g := by intros; rfl) :
+    -- The second store keeps the keys of the five maps, the block timeliness and the payloads.
     Fixes a b :=
   ⟨Keeps.of_fields unrealized timeliness ptc timelyVote availableVote, timeliness, payloads⟩
 
@@ -127,12 +134,12 @@ private theorem onTickPerSlot_keeps {timeMs : UInt64} {checks : SignatureChecks}
         subst ticked
         exact Fixes.of_fields rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
 
-private theorem catchUp_keeps {tickSlot : Slot} {checks : SignatureChecks}
+private theorem tickToSlot_keeps {tickSlot : Slot} {checks : SignatureChecks}
     {start after : Store preset fork}
-    (caught : catchUp config start tickSlot checks = .ok after) : Fixes start after := by
-  induction start using catchUp.induct config tickSlot with
+    (caught : tickToSlot config start tickSlot checks = .ok after) : Fixes start after := by
+  induction start using tickToSlot.induct config tickSlot with
   | _ start ih =>
-    rw [catchUp.eq_1] at caught
+    rw [tickToSlot.eq_1] at caught
     simp only [bind_ok_iff] at caught
     obtain ⟨current, -, caught⟩ := caught
     split at caught
@@ -151,21 +158,14 @@ private theorem onTick_keeps {timeMs : UInt64} {checks : SignatureChecks}
   unfold onTick at ticked
   simp only [bind_ok_iff] at ticked
   obtain ⟨tickSlot, -, caught, caughtUp, ticked⟩ := ticked
-  exact (catchUp_keeps caughtUp).trans (onTickPerSlot_keeps ticked)
+  exact (tickToSlot_keeps caughtUp).trans (onTickPerSlot_keeps ticked)
 
 private theorem storeTargetCheckpointState_keeps {checks : SignatureChecks} {target : Checkpoint}
     {after : Store preset fork}
     (stored : a.storeTargetCheckpointState config checks target = .ok after) : Fixes a after := by
-  unfold storeTargetCheckpointState at stored
-  split at stored
-  · simp only [pure, Except.pure, Except.ok.injEq] at stored
-    subst stored
-    exact .refl _
-  · simp only [bind_ok_iff] at stored
-    obtain ⟨_, _, stored⟩ := stored
-    simp only [pure, Except.pure, Except.ok.injEq] at stored
-    subst stored
-    exact Fixes.of_fields rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+  rcases storeTargetCheckpointState_eq_ok_iff.mp stored with ⟨-, rfl⟩ | ⟨_, -, -, rfl⟩
+  · exact .refl _
+  · exact Fixes.of_fields rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
 
 private theorem onAttestation_keeps {checks : SignatureChecks}
     {attestation : Attestation preset fork} {isFromBlock : Bool} {after : Store preset fork}
@@ -276,34 +276,25 @@ private theorem recordBlockTimeliness_entries {root : Root} {after : Store prese
       (∀ gloas : .glamsterdam ≤ fork, ((after.ptcTimeliness gloas)[root]?).isSome) ∧
       (∀ r, r ≠ root → after.blockTimeliness[r]? = a.blockTimeliness[r]?) ∧
       ∀ g, after.payloads g = a.payloads g := by
-  unfold recordBlockTimeliness at recorded
-  simp only [bind_ok_iff, pure, Except.pure] at recorded
-  obtain ⟨_, _, _, _, _, _, _, _, recorded⟩ := recorded
-  split at recorded
-  · simp only [bind_ok_iff, Except.ok.injEq] at recorded
-    obtain ⟨_, _, rfl⟩ := recorded
-    exact ⟨⟨fun _ h => h, fun _ h => isSome_insert_of h, fun g =>
-      ⟨fun _ h => isSome_insert_of h, fun _ h => h, fun _ h => h⟩⟩,
-      isSome_insert_self,
-      fun g => isSome_insert_self, fun r ne => by simp [getElem?_insert_root, Ne.symm ne],
-      fun _ => rfl⟩
-  · cases recorded
-    exact ⟨⟨fun _ h => h, fun _ h => isSome_insert_of h, fun g =>
-      ⟨fun _ h => h, fun _ h => h, fun _ h => h⟩⟩,
-      isSome_insert_self,
-      fun g => absurd g ‹_›, fun r ne => by simp [getElem?_insert_root, Ne.symm ne],
-      fun _ => rfl⟩
+  obtain ⟨_, _, _, _, -, -, -, -, ptc, ptcEntry, rfl⟩ := recordBlockTimeliness_eq_ok_iff.mp recorded
+  refine ⟨⟨fun _ h => h, fun _ h => isSome_insert_of h, fun g => ?_⟩, isSome_insert_self,
+    fun g => ?_, fun r ne => by simp [getElem?_insert_root, Ne.symm ne], fun _ => rfl⟩
+  · -- From Gloas the map of the payload committee only gains an entry, so it keeps the old ones.
+    obtain ⟨_, -, entry⟩ := ptcEntry g
+    exact ⟨fun r h => by
+      show ((ptc g)[r]?).isSome
+      rw [entry]
+      exact isSome_insert_of h, fun _ h => h, fun _ h => h⟩
+  · -- From Gloas the map of the payload committee holds the entry of the block.
+    obtain ⟨_, -, entry⟩ := ptcEntry g
+    show ((ptc g)[root]?).isSome
+    rw [entry]
+    exact isSome_insert_self
 
 private theorem updateProposerBoostRoot_keeps {head root : Root} {after : Store preset fork}
     (updated : a.updateProposerBoostRoot config head root = .ok after) : Fixes a after := by
-  unfold updateProposerBoostRoot at updated
-  split at updated
-  rotate_left
-  · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at updated
-  simp only [bind_ok_iff, pure_bind] at updated
-  obtain ⟨_, _, _, _, _, _, updated⟩ := updated
-  split at updated <;> simp only [pure, Except.pure, Except.ok.injEq] at updated <;>
-    subst updated <;> exact Fixes.of_fields rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+  obtain ⟨_, _, _, _, -, -, -, -, rfl⟩ := updateProposerBoostRoot_eq_ok_iff.mp updated
+  split <;> exact Fixes.of_fields rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
 
 private theorem computePulledUpTip_entries {root : Root} {checks : SignatureChecks}
     {after : Store preset fork}
@@ -328,20 +319,29 @@ private theorem computePulledUpTip_entries {root : Root} {checks : SignatureChec
     exact ⟨(ins _ _).trans (updateUnrealizedCheckpoints_keeps _ _),
       (updateUnrealizedCheckpoints_keeps _ _).1.1 _ isSome_insert_self⟩
 
+/-- Adding a block keeps the keys of the five maps and gives the new block each of its entries. -/
 private theorem addBlock_entries {checks : SignatureChecks} {sources : BlockSources preset fork}
+    -- The signed block, its root and the resulting store.
     {signed : SignedBeaconBlock preset fork} {blockRoot : Root} {after : Store preset fork}
+    -- Adding the signed block at `blockRoot` gives `after`.
     (added : a.addBlock config checks sources signed blockRoot = .ok after) :
-    Keeps a after ∧ (after.unrealizedJustifications[blockRoot]?).isSome ∧
+    -- The resulting store keeps every key of the five maps.
+    Keeps a after ∧
+      -- It holds an unrealized justification for the new block.
+      (after.unrealizedJustifications[blockRoot]?).isSome ∧
+      -- It holds a block timeliness for the new block.
       (after.blockTimeliness[blockRoot]?).isSome ∧
+      -- From Gloas, it holds a timeliness for the payload committee for the new block.
       (∀ gloas : .glamsterdam ≤ fork, ((after.ptcTimeliness gloas)[blockRoot]?).isSome ∧
+        -- It holds payload timeliness votes for the new block.
         ((after.payloadTimelinessVote gloas)[blockRoot]?).isSome ∧
+        -- It holds data availability votes for the new block.
         ((after.payloadDataAvailabilityVote gloas)[blockRoot]?).isSome) ∧
+      -- The block timeliness at every other root is unchanged.
       (∀ r, r ≠ blockRoot → after.blockTimeliness[r]? = a.blockTimeliness[r]?) ∧
+      -- From Gloas, the verified payloads are unchanged.
       ∀ g, after.payloads g = a.payloads g := by
-  unfold addBlock at added
-  simp only [bind_ok_iff] at added
-  obtain ⟨state, valid, head, -, voted, vote, recorded, record, boosted, boost,
-    added⟩ := added
+  obtain ⟨⟨_, -, _, -, _, vote, _, _, -, _, record, _, boost, added⟩⟩ := addBlock_run added
   obtain ⟨k1, v1⟩ := recordBlockPtcVotes_entries vote
   obtain ⟨k2, t2, p2, o2, s2⟩ := recordBlockTimeliness_entries record
   have k3 := updateProposerBoostRoot_keeps boost
@@ -357,29 +357,36 @@ private theorem addBlock_entries {checks : SignatureChecks} {sources : BlockSour
 
 /-- The block handler keeps the store, or gives the new block each of its entries. -/
 private theorem onBlock_entries {checks : SignatureChecks} {sources : BlockSources preset fork}
+    -- The signed block and the resulting store.
     {signed : SignedBeaconBlock preset fork} {after : Store preset fork}
+    -- The block handler on the signed block gives `after`.
     (added : a.onBlock config checks sources signed = .ok after) :
-    after = a ∨ ∃ blockRoot, Keeps a after ∧
+    -- The handler leaves the store as it was.
+    after = a ∨
+      -- Or, for some root `blockRoot`, the resulting store keeps every key of the five maps.
+      ∃ blockRoot, Keeps a after ∧
+      -- Its blocks are the old ones with the block of `signed` inserted at `blockRoot`.
       after.blocks = a.blocks.insert blockRoot signed.message ∧
+      -- It holds an unrealized justification for the new block.
       (after.unrealizedJustifications[blockRoot]?).isSome ∧
+      -- It holds a block timeliness for the new block.
       (after.blockTimeliness[blockRoot]?).isSome ∧
+      -- From Gloas, it holds a timeliness for the payload committee for the new block.
       (∀ gloas : .glamsterdam ≤ fork, ((after.ptcTimeliness gloas)[blockRoot]?).isSome ∧
+        -- It holds payload timeliness votes for the new block.
         ((after.payloadTimelinessVote gloas)[blockRoot]?).isSome ∧
+        -- It holds data availability votes for the new block.
         ((after.payloadDataAvailabilityVote gloas)[blockRoot]?).isSome) ∧
+      -- The block timeliness at every other root is unchanged.
       (∀ r, r ≠ blockRoot → after.blockTimeliness[r]? = a.blockTimeliness[r]?) ∧
-      ¬ a.blocks.contains blockRoot ∧ ∀ g, after.payloads g = a.payloads g := by
-  cases root : SszType.hashTreeRoot signed.message with
-  | error e => simp [onBlock, root, bind, Except.bind, Except.mapError] at added
-  | ok blockRoot =>
-    by_cases known : a.blocks.contains blockRoot
-    · rw [onBlock_known root known] at added
-      cases added
-      exact .inl rfl
-    · obtain ⟨blocks, -⟩ := onBlock_insert root known added
-      simp only [onBlock, root, known, bind, Except.bind, Except.mapError, ↓reduceIte,
-        Bool.false_eq_true] at added
-      obtain ⟨k, u, t, p, o, same⟩ := addBlock_entries added
-      exact .inr ⟨blockRoot, k, blocks, u, t, p, o, known, same⟩
+      -- The old store held no block at `blockRoot`.
+      ¬ a.blocks.contains blockRoot ∧
+      -- From Gloas, the verified payloads are unchanged.
+      ∀ g, after.payloads g = a.payloads g := by
+  rcases onBlock_cases added with rfl | ⟨blockRoot, -, known, added, ⟨run⟩⟩
+  · exact .inl rfl
+  obtain ⟨k, u, t, p, o, same⟩ := addBlock_entries added
+  exact .inr ⟨blockRoot, k, run.blocks, u, t, p, o, known, same⟩
 
 /-- An accepted envelope keeps the keys of the five maps. -/
 private theorem onExecutionPayloadEnvelope_keeps {checks : SignatureChecks}
@@ -562,18 +569,9 @@ theorem recordBlockTimeliness_blockTimeliness {root : Root} {after : Store prese
       store.getCurrentSlot config = .ok current ∧ store.getTimeIntoSlotMs config = .ok time ∧
       getAttestationDueMs config fork = .ok due ∧
       after.blockTimeliness[root]? = some (decide (current = block.slot ∧ time < due)) := by
-  unfold recordBlockTimeliness at recorded
-  simp only [bind_ok_iff, pure, Except.pure] at recorded
-  obtain ⟨block, found, time, timeOk, due, dueOk, current, currentOk, recorded⟩ := recorded
-  refine ⟨block, current, time, due, block_ok_iff.mp found, currentOk, timeOk,
-    mapError_ok_iff.mp dueOk, ?_⟩
-  -- From Gloas the step also records the timeliness for the payload committee, which is apart.
-  split at recorded
-  · simp only [bind_ok_iff, Except.ok.injEq] at recorded
-    obtain ⟨_, _, rfl⟩ := recorded
-    simp
-  · cases recorded
-    simp
+  obtain ⟨block, current, time, due, found, currentOk, timeOk, dueOk, -, -, rfl⟩ :=
+    recordBlockTimeliness_eq_ok_iff.mp recorded
+  exact ⟨block, current, time, due, found, currentOk, timeOk, dueOk, by simp⟩
 
 /-- A new block gets its timeliness from the clock of the store.
 
@@ -585,16 +583,12 @@ theorem addBlock_blockTimeliness {checks : SignatureChecks} {sources : BlockSour
       store.getTimeIntoSlotMs config = .ok time ∧ getAttestationDueMs config fork = .ok due ∧
       after.blockTimeliness[blockRoot]? =
         some (decide (current = signed.message.slot ∧ time < due)) := by
-  unfold addBlock at added
-  simp only [bind_ok_iff] at added
-  obtain ⟨state, -, head, -, voted, vote, recorded, record, boosted, boost,
-    added⟩ := added
+  obtain ⟨⟨_, -, _, -, _, -, _, _, rfl, _, record, _, boost, added⟩⟩ := addBlock_run added
   -- The steps after the record keep the timeliness.
   have tail := (updateProposerBoostRoot_keeps boost).trans
     ((updateCheckpoints_keeps _ _).trans (computePulledUpTip_entries added).1)
   rw [tail.2.1]
   -- The record reads the clock of the store, and the block that the store has just taken.
-  obtain ⟨_, _, rfl⟩ := recordBlockPtcVotes_onlyPtcVotes vote
   obtain ⟨block, current, time, due, found, currentOk, timeOk, dueOk, timely⟩ :=
     recordBlockTimeliness_blockTimeliness record
   simp only [getElem?_insert_root, ↓reduceIte, Option.some.injEq] at found
@@ -678,13 +672,22 @@ private theorem ParentsVerifiedOrAnchor.of_kept {gloas : .glamsterdam ≤ fork}
   · exact .inr ⟨parent, blocks ▸ parentFound, fun full => kept _ (verified full)⟩
 
 /-- A block at a new root whose parent payload passed its check keeps the invariant. -/
-private theorem ParentsVerifiedOrAnchor.insert {gloas : .glamsterdam ≤ fork}
+private theorem ParentsVerifiedOrAnchor.insert
+    -- The fork is Gloas or later.
+    {gloas : .glamsterdam ≤ fork}
+    -- The old and new stores, the new root and its block.
     {store after : Store preset fork} {root : Root} {block : BeaconBlock preset fork}
+    -- In the old store, each block is the anchor or has a held parent, verified when full.
     (holds : ParentsVerifiedOrAnchor anchorBlock store gloas)
+    -- The old store holds no block at `root`.
     (fresh : store.blocks[root]? = none)
+    -- The new blocks are the old ones with `block` inserted at `root`.
     (blocks : after.blocks = store.blocks.insert root block)
+    -- The new store has the verified payloads of the old one.
     (payloads : after.payloads gloas = store.payloads gloas)
+    -- In the old store, the check of the parent payload of `block` passes.
     (checked : store.validateParentPayload block = .ok ()) :
+    -- The new store has the same property on its blocks.
     ParentsVerifiedOrAnchor anchorBlock after gloas := by
   have sameVerified : ∀ r, after.isPayloadVerified gloas r = store.isPayloadVerified gloas r :=
     fun r => by simp only [isPayloadVerified, payloads]
@@ -843,36 +846,52 @@ theorem Store.Reachable.isFfgCompetitive_ok
   exact ⟨decide (first = second),
     Store.isFfgCompetitive_ok_iff.mpr ⟨first, second, hFirst, hSecond, rfl⟩⟩
 
-/-- The choice of a proposer in a reachable store, from the answers of its tests.
-
-The store answers the late test and the test on justification by itself.
-
-The head must not be the anchor before Gloas.
-
-The other tests and conditions are those of the choice in any store. -/
+/-- The choice of a proposer in a reachable store, from the answers of its tests. -/
 theorem Store.Reachable.getProposerHead_eq
+    -- The store is reachable from the anchor state and block.
     (reachable : Store.Reachable config anchorState anchorBlock store)
+    -- The head node, the slot, the blocks of the head and its parent, and the test answers.
     {headNode : ForkChoiceNode} {slot : Slot} {head parent : BeaconBlock preset fork}
     {shuffling recent onTime weak strong equivocation : Bool}
+    -- The fork is Gloas or later, or the anchor block does not hash to the root of the head.
     (notAnchor : .glamsterdam ≤ fork ∨ SszType.hashTreeRoot anchorBlock ≠ .ok headNode.root)
+    -- The proposer boost root is not the root of the head.
     (unboosted : store.proposerBoostRoot ≠ headNode.root)
+    -- The store holds `head` at the root of the head node.
     (headKnown : store.blocks[headNode.root]? = some head)
+    -- The store holds `parent` at the parent root of `head`.
     (parentKnown : store.blocks[head.parentRoot]? = some parent)
+    -- The test on the proposer shuffling at `slot` answers `shuffling`.
     (shufflingFound : shufflingAllowsReorg preset fork slot = .ok shuffling)
+    -- The test that finality is recent answers `recent`.
     (recentFound : store.isFinalizationOk config slot = .ok recent)
+    -- The test that the proposer is before the cutoff of its slot answers `onTime`.
     (onTimeFound : store.isProposingOnTime config = .ok onTime)
-    (parentFits : parent.slot.toNat + 1 < 2 ^ 64) (headFits : head.slot.toNat + 1 < 2 ^ 64)
+    -- The slot after the parent fits in 64 bits.
+    (parentFits : parent.slot.toNat + 1 < 2 ^ 64)
+    -- The slot after the head fits in 64 bits.
+    (headFits : head.slot.toNat + 1 < 2 ^ 64)
+    -- The test that the head is weak answers `weak`.
     (weakFound : store.isHeadWeak config headNode.root = .ok weak)
+    -- The test that the parent is strong answers `strong`.
     (strongFound : store.isParentStrong config headNode.root = .ok strong)
+    -- The test that the proposer of the head equivocated answers `equivocation`.
     (equivocationFound : store.isProposerEquivocation headNode.root = .ok equivocation) :
+    -- The store answers the late test by itself, with an answer `late`.
     ∃ late competitive, store.isHeadLate headNode.root = .ok late ∧
+      -- It answers the test on justification by itself, with an answer `competitive`.
       store.isFfgCompetitive headNode.root head.parentRoot = .ok competitive ∧
+      -- As in any store, the choice of the proposer at `slot` follows from the answers.
       store.getProposerHead config headNode slot = .ok
+        -- All the tests pass, and the parent, the head and `slot` are consecutive slots.
         (if (late ∧ shuffling ∧ competitive ∧ recent ∧ onTime ∧
               (parent.slot.toNat + 1 = head.slot.toNat ∧ head.slot.toNat + 1 = slot.toNat) ∧
               weak ∧ strong) ∨
+            -- Or the head is weak, at the slot before `slot`, and its proposer equivocated.
             (weak ∧ head.slot.toNat + 1 = slot.toNat ∧ equivocation)
-          then ⟨head.parentRoot, parentPayloadStatus head parent⟩
+          -- Then the choice is the parent node, with the payload status that the head builds on.
+          then { root := head.parentRoot, payloadStatus := parentPayloadStatus head parent }
+          -- Else the choice is the head node.
           else headNode) := by
   have headContains : store.blocks.contains headNode.root = true := by
     rw [Std.TreeMap.contains_eq_isSome_getElem?, headKnown]

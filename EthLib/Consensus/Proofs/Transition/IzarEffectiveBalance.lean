@@ -27,7 +27,7 @@ It also shows that each validator takes the effective balance `updatedEffectiveB
 
 This holds for any `apply_consolidation` that moves the amount of `ConsolidationRounding.unlocked`.
 
-The pass calls `withdrawalMaxEffectiveBalance`.
+The pass calls `maxEffectiveBalanceAtFork`.
 
 From Izar, that function reads the validator's own `max_effective_balance`.
 -/
@@ -79,15 +79,21 @@ theorem updatedEffectiveBalance_toNat {cap bal old r : Gwei}
         old.toNat bal.toNat := by
   unfold updatedEffectiveBalance at ok
   simp only [liftAccessor, liftArith, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨down, dOk, up, uOk, l, lOk, rfl⟩ := ok
+    Uint64.divChecked_ok_iff_div_eq] at ok
+  obtain ⟨_, ⟨-, rfl⟩, down, dOk, up, uOk, l, lOk, ok⟩ := ok
   refine ⟨down, up, (Uint64.mulChecked_ok_iff.mp dOk).2, (Uint64.mulChecked_ok_iff.mp uOk).2, ?_⟩
-  rw [leavesBand_ok lOk]
+  rw [leavesBand_ok lOk] at ok
   unfold updated
-  simp only [decide_eq_true_eq]
-  split
-  · rw [toNat_min, toNat_rounded]
-  · rfl
+  simp only [decide_eq_true_eq] at ok
+  split at ok
+  · rename_i leaves
+    -- Outside the band the balance is rounded down to whole increments, then capped.
+    simp only [roundToIncrement, bind_ok_iff, mapError_ok_iff, Uint64.modChecked_ok_iff_mod_eq,
+      pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, ⟨_, ⟨-, rfl⟩, rfl⟩, rfl⟩ := ok
+    rw [ite_eq_left leaves, toNat_min, toNat_rounded]
+  · rename_i stays
+    rw [ite_eq_right stays, Except.ok.inj ok]
 
 /-! ## The pass over the registry -/
 
@@ -95,7 +101,7 @@ theorem updatedEffectiveBalance_toNat {cap bal old r : Gwei}
 theorem updateEffectiveBalance_ok {fork : Fork} {s s' : BeaconState preset fork} {i : Nat}
     (ok : updateEffectiveBalance s i = .ok s') :
     ∃ v bal r, s.validators.data[i]? = some v ∧ s.balances.data[i]? = some bal ∧
-      updatedEffectiveBalance preset (withdrawalMaxEffectiveBalance preset fork v) bal
+      updatedEffectiveBalance preset (maxEffectiveBalanceAtFork preset fork v) bal
         v.effectiveBalance = .ok r ∧
       s.setValidatorAt i { v with effectiveBalance := r } = .ok s' := by
   unfold updateEffectiveBalance at ok
@@ -114,7 +120,7 @@ theorem foldlM_updateEffectiveBalance_ok {fork : Fork} :
       s'.balances = s.balances ∧ ∀ i v, s.validators.data[i]? = some v →
         (i ∉ l → s'.validators.data[i]? = some v) ∧
         (i ∈ l → ∃ bal r, s.balances.data[i]? = some bal ∧
-          updatedEffectiveBalance preset (withdrawalMaxEffectiveBalance preset fork v) bal
+          updatedEffectiveBalance preset (maxEffectiveBalanceAtFork preset fork v) bal
             v.effectiveBalance = .ok r ∧
           s'.validators.data[i]? = some { v with effectiveBalance := r })
   | [], s, s', _, ok => by
@@ -161,7 +167,7 @@ theorem processEffectiveBalanceUpdates_ok {fork : Fork} {s s' : BeaconState pres
         up.toNat = (preset.EFFECTIVE_BALANCE_INCREMENT / preset.HYSTERESIS_QUOTIENT).toNat *
           preset.HYSTERESIS_UPWARD_MULTIPLIER.toNat ∧
         r.toNat = updated preset.EFFECTIVE_BALANCE_INCREMENT.toNat down.toNat up.toNat
-          (withdrawalMaxEffectiveBalance preset fork v).toNat v.effectiveBalance.toNat
+          (maxEffectiveBalanceAtFork preset fork v).toNat v.effectiveBalance.toNat
           bal.toNat := by
   unfold processEffectiveBalanceUpdates at ok
   obtain ⟨balances, each⟩ := foldlM_updateEffectiveBalance_ok List.nodup_range ok

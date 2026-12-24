@@ -171,7 +171,7 @@ theorem slashDue_facts {g : ForkedBeaconState preset} (pq : .pq ≤ fork)
     have charged : SlashingPenaltyDue preset (getCurrentEpoch z) last := ⟨flagZ, dueEpoch⟩
     simp [PinBranchDrift.pinSlashDue, effectiveAt, foundZ, charged]
   have capEq : PinTerms.capAt ⟨fork, fin⟩ v.toNat = w.maxEffectiveBalance.toNat := by
-    simp [PinTerms.capAt, found, withdrawalMaxEffectiveBalance, izar]
+    simp [PinTerms.capAt, found, maxEffectiveBalanceAtFork, izar]
   rw [lostEq, capEq, ← kept]
   exact own
 

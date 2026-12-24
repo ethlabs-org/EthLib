@@ -36,7 +36,8 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 The transition at current epoch `c` writes the update epoch `c + MIN_SEED_LOOKAHEAD + 1`.
 
 It writes into the slot of that epoch modulo `ATTESTING_SET_EPOCHS`. -/
-def RingApart {endFork : Base.Fork} (state : BeaconState preset fork) (after : BeaconState preset endFork) (epoch : Epoch) : Prop :=
+def RingApart {endFork : Base.Fork} (state : BeaconState preset fork)
+    (after : BeaconState preset endFork) (epoch : Epoch) : Prop :=
   ∀ c : Epoch, getCurrentEpoch state ≤ c → c < getCurrentEpoch after →
     epoch.toNat % preset.ATTESTING_SET_EPOCHS.toNat ≠
       (c.toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) % preset.ATTESTING_SET_EPOCHS.toNat
@@ -103,7 +104,7 @@ theorem getAttestingSet_advanceSlot (pq : .pq ≤ fork)
     rfl
   change getAttestingSet run.epoched pq epoch = _
   rw [← same]
-  obtain ⟨boundary, crossed⟩ | ⟨_, unchanged⟩ := epochIfLast_cases run.epochedOk
+  obtain ⟨boundary, crossed⟩ | ⟨_, unchanged⟩ := processEpochIfLastSlot_cases run.epochedOk
   · -- At a boundary the transition runs at the current epoch of the start.
     have slot : run.cached.slot = state.slot := by rw [cached]
     have current : getCurrentEpoch run.cached = getCurrentEpoch state := by
@@ -189,7 +190,7 @@ theorem runKept_advanceSlot (computed : advanceSlot config checks state = .ok af
     fun same => by
       obtain ⟨run, rfl⟩ := advanceSlot_steps computed
       obtain ⟨w, cached⟩ := processSlot_ok run.cachedOk
-      obtain ⟨boundary, -⟩ | ⟨_, unchanged⟩ := epochIfLast_cases run.epochedOk
+      obtain ⟨boundary, -⟩ | ⟨_, unchanged⟩ := processEpochIfLastSlot_cases run.epochedOk
       · -- A slot that ends an epoch moves to the next epoch.
         have step := nextSlot_epoch_of_boundary run.next_toNat boundary
         have sameNat := congrArg UInt64.toNat same
@@ -205,47 +206,42 @@ theorem runKept_advanceSlot (computed : advanceSlot config checks state = .ok af
           rw [unchanged, cached]
           rfl⟩
 
+/-- A frame within one slot is a run step when it keeps activity and writes at most one mix.
+
+That mix is the one of its current epoch.
+
+The frame also keeps the attesting sets. -/
+theorem RunKept.of_frame (frame : Frame state after) (sets : SetsKept state after)
+    (active : ForkActiveKept (activityFixedEpoch state) state after)
+    (mixes : MixesKeptBut (getCurrentEpoch state) state after) : RunKept state after := by
+  have same : getCurrentEpoch after = getCurrentEpoch state := frame.epochs.1
+  exact ⟨same ▸ UInt64.le_refl _, frame.registryGrows,
+    fun epoch apart => mixes epoch fun eq =>
+      apart _ (UInt64.le_refl _) (same ▸ UInt64.le_refl _) eq.symm,
+    fun _ => active, fun pq epoch _ => sets.getAttestingSet_eq pq epoch,
+    fun _ => ⟨sets, active⟩⟩
+
 /-- A block is a run step.
 
 A block writes at most the RANDAO mix of an epoch between the current epochs of the run. -/
 theorem runKept_processBlock {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
-    RunKept state after := by
-  have frame := frame_processBlock computed
-  have same : getCurrentEpoch after = getCurrentEpoch state := by
-    simp only [getCurrentEpoch, frame.slot]
-  exact ⟨same ▸ UInt64.le_refl _, frame.registryGrows,
-    fun epoch apart => mixesKeptBut_processBlock computed epoch fun eq =>
-      apart _ (UInt64.le_refl _) (same ▸ UInt64.le_refl _) eq.symm,
-    fun _ => forkActiveKept_processBlock computed,
-    fun pq epoch _ => getAttestingSet_processBlock pq computed epoch,
-    fun _ => ⟨setsKept_processBlock computed, forkActiveKept_processBlock computed⟩⟩
-
-/-- Some count of slots is a run step. -/
-private theorem runKept_advanceSlots :
-    ∀ {count : Nat} {state after : BeaconState preset fork},
-      advanceSlots config checks count state = .ok after → RunKept state after
-  | 0, state, after, computed => by
-    simp only [advanceSlots, pure, Except.pure, Except.ok.injEq] at computed
-    exact computed ▸ RunKept.refl state
-  | count + 1, state, after, computed => by
-    simp only [advanceSlots, bind_ok_iff] at computed
-    obtain ⟨next, nextOk, rest⟩ := computed
-    exact (runKept_advanceSlot nextOk).trans (runKept_advanceSlots rest)
+    RunKept state after :=
+  .of_frame (frame_processBlock computed) (setsKept_processBlock computed)
+    (forkActiveKept_processBlock computed) (mixesKeptBut_processBlock computed)
 
 /-- Advancing to a later slot is a run step. -/
 theorem runKept_processSlots {slot : Slot}
-    (computed : processSlots config checks state slot = .ok after) : RunKept state after := by
-  simp only [processSlots, bind_ok_iff, ensure_ok_iff] at computed
-  obtain ⟨-, -, advanced⟩ := computed
-  exact runKept_advanceSlots advanced
+    (computed : processSlots config checks state slot = .ok after) : RunKept state after :=
+  relation_of_processSlots RunKept RunKept.refl (fun one two => one.trans two)
+    (fun ok => runKept_advanceSlot ok) computed
 
 /-- The state transition of a block is a run step. -/
 theorem runKept_stateTransition {signed : SignedBeaconBlock preset fork} {validateResult : Bool}
     (computed : stateTransition config checks engine state signed validateResult = .ok after) :
-    RunKept state after := by
-  obtain ⟨run, rfl⟩ := stateTransition_steps computed
-  exact (runKept_processSlots run.advancedOk).trans (runKept_processBlock run.processedOk)
+    RunKept state after :=
+  relation_of_stateTransition RunKept RunKept.refl (fun one two => one.trans two)
+    (fun ok => runKept_advanceSlot ok) (fun ok => runKept_processBlock ok) computed
 
 /-- Advancing by a sum of slot counts advances by the first count, then by the second. -/
 private theorem advanceSlots_add :
@@ -268,8 +264,7 @@ theorem processSlots_split {middle slot : Slot} (low : state.slot < middle)
     (high : middle < slot) (computed : processSlots config checks state slot = .ok after) :
     ∃ mid, processSlots config checks state middle = .ok mid ∧
       processSlots config checks mid slot = .ok after := by
-  simp only [processSlots, bind_ok_iff, ensure_ok_iff] at computed ⊢
-  obtain ⟨-, -, advanced⟩ := computed
+  obtain ⟨-, advanced⟩ := processSlots_ok_iff.mp computed
   have lowNat := UInt64.lt_iff_toNat_lt.mp low
   have highNat := UInt64.lt_iff_toNat_lt.mp high
   rw [show slot.toNat - state.slot.toNat =
@@ -278,32 +273,44 @@ theorem processSlots_split {middle slot : Slot} (low : state.slot < middle)
   have midSlot : mid.slot = middle := UInt64.toNat_inj.mp (by
     rw [advanceSlots_slot _ midOk]
     omega)
-  exact ⟨mid, ⟨(), low, midOk⟩, (), midSlot ▸ high, midSlot ▸ restOk⟩
+  exact ⟨mid, processSlots_ok_iff.mpr ⟨low, midOk⟩,
+    processSlots_ok_iff.mpr ⟨midSlot ▸ high, midSlot ▸ restOk⟩⟩
 
 /-- Compose a relation from an actual intermediate slot through the remaining slots and block. -/
 theorem relation_of_processSlots_of_stateTransition
+    -- A relation between two states of the fork.
     (R : BeaconState preset fork → BeaconState preset fork → Prop)
+    -- The relation is transitive.
     (trans : ∀ {s m t}, R s m → R m t → R s t)
+    -- It holds across the processing of slots up to any slot.
     (slots : ∀ {s t : BeaconState preset fork} {slot : Slot},
       processSlots config checks s slot = .ok t → R s t)
+    -- It holds across the processing of any block.
     (block : ∀ {s t : BeaconState preset fork} {b : BeaconBlock preset fork},
       processBlock config checks engine s b = .ok t → R s t)
+    -- An intermediate slot `middle`, its state `mid`, a signed block, and whether to validate.
     {middle : Slot}
     {mid : BeaconState preset fork} {signed : SignedBeaconBlock preset fork}
-    {validateResult : Bool} (midOk : processSlots config checks state middle = .ok mid)
+    {validateResult : Bool}
+    -- The slots up to `middle` take `state` to `mid`.
+    (midOk : processSlots config checks state middle = .ok mid)
+    -- The slot `middle` is at or before the slot of the block.
     (atOrAfter : middle ≤ signed.message.slot)
+    -- The state transition takes `state` to `after`.
     (computed : stateTransition config checks engine state signed validateResult = .ok after) :
+    -- The relation holds from `mid` to `after`.
     R mid after := by
   obtain ⟨run, rfl⟩ := stateTransition_steps computed
   have slotsOk := run.advancedOk
-  have blockOk := run.processedOk
+  have blockOk := run.block.processedOk
   rcases UInt64.lt_or_eq_of_le atOrAfter with before | same
   · obtain ⟨mid', midOk', restOk⟩ :=
       processSlots_split (processSlots_slot midOk).1 before slotsOk
     rw [midOk'.symm.trans midOk |> Except.ok.inj] at restOk
     exact trans (slots restOk) (block blockOk)
   · rw [← same] at slotsOk
-    rw [Except.ok.inj (slotsOk.symm.trans midOk)] at blockOk
+    -- Rewrite the left side only: the run's type names the state at the slot.
+    conv at blockOk => lhs; rw [Except.ok.inj (slotsOk.symm.trans midOk)]
     exact block blockOk
 
 /-- Take the state before a block, with its slots processed to a slot at or before the block.
@@ -320,6 +327,37 @@ theorem runKept_of_processSlots_of_stateTransition {middle : Slot}
   relation_of_processSlots_of_stateTransition RunKept (fun one two => one.trans two)
     (fun ok => runKept_processSlots ok) (fun ok => runKept_processBlock ok)
     midOk atOrAfter computed
+
+/-- The seed of an epoch is kept when each mix outside the positions of a span of epochs is kept.
+
+The epoch is at most `MIN_SEED_LOOKAHEAD` after the start of the span.
+
+The span ends before the mix that the seed of the epoch reads is written again. -/
+theorem getSeed_eq_of_mixes_apart {post : Base.Fork} {other : BeaconState preset post}
+    {first last epoch : Epoch}
+    -- Each mix at a position that no epoch of the span takes is the same in both states.
+    (mixes : ∀ read : Epoch, (∀ written : Epoch, first ≤ written → written ≤ last →
+        written % preset.EPOCHS_PER_HISTORICAL_VECTOR ≠
+          read % preset.EPOCHS_PER_HISTORICAL_VECTOR) →
+      readCircular other.randaoMixes.elements read = readCircular state.randaoMixes.elements read)
+    -- The epoch is at most the start of the span plus `MIN_SEED_LOOKAHEAD`.
+    (final : epoch.toNat ≤ first.toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
+    -- The span ends before the mix that the seed of the epoch reads is written again.
+    (inRing : last.toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
+      epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- Any seed domain type.
+    (domainType : DomainType) :
+    -- The seed of the epoch is the same in both states.
+    getSeed other epoch domainType = getSeed state epoch domainType := by
+  -- The seed reads the mix `MIN_SEED_LOOKAHEAD + 1` epochs back, which no epoch of the span takes.
+  refine getSeed_eq_of_mix domainType fun shifted reads =>
+    mixes shifted fun written low high same => ?_
+  have lowLe := UInt64.le_iff_toNat_le.mp low
+  have highLe := UInt64.le_iff_toNat_le.mp high
+  have same := congrArg UInt64.toNat same
+  rw [UInt64.toNat_mod, UInt64.toNat_mod] at same
+  exact Nat.mod_ne_of_sub_lt (low := written.toNat) (high := shifted.toNat)
+    (length := preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) (by omega) (by omega) same.symm
 
 /-- Take each epoch up to the fixed epoch of a run's start.
 
@@ -360,35 +398,29 @@ theorem RunKept.activeIndices_of_sameEpoch (run : RunKept state after)
       (active epoch fixed).getActiveValidatorIndicesChecked_eq
         (sets := fun pq _ => sets.getAttestingSet_eq pq epoch)⟩
 
-/-- A run that keeps the active indices of an early enough epoch also keeps its attester seed.
-
-The epoch is at most the start's current epoch plus `MIN_SEED_LOOKAHEAD`.
-
-The run must end before the mix that the seed of the epoch reads is written again. -/
-private theorem RunKept.seedKept (run : RunKept state after)
+/-- A run that keeps the active indices of an early enough epoch also keeps its attester seed. -/
+private theorem RunKept.seedKept
+    -- The state `after` follows `state` by a run of slots and blocks within one fork.
+    (run : RunKept state after)
     {epoch : Epoch}
-    -- The seed of an epoch reads the mix `MIN_SEED_LOOKAHEAD + 1` epochs before it.
-    --
-    -- That mix is final if the epoch is at most `MIN_SEED_LOOKAHEAD` after the epoch of the start.
+    -- The epoch is at most the current epoch of `state` plus `MIN_SEED_LOOKAHEAD`.
     (final : epoch.toNat ≤ (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
     -- The run keeps the active indices of the epoch.
     (indices : getActiveValidatorIndices after epoch = getActiveValidatorIndices state epoch ∧
       getActiveValidatorIndicesChecked after epoch = getActiveValidatorIndicesChecked state epoch)
-    -- A run keeps that mix while it stays within the ring of mixes.
+    -- The run ends before the mix that the seed of the epoch reads is written again.
     (inRing : (getCurrentEpoch after).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
+    -- The active indices of the epoch are the same in both states.
     getActiveValidatorIndices after epoch = getActiveValidatorIndices state epoch ∧
+      -- The checked active indices of the epoch are the same in both states.
       getActiveValidatorIndicesChecked after epoch = getActiveValidatorIndicesChecked state epoch ∧
-      getSeed after epoch DOMAIN_BEACON_ATTESTER = getSeed state epoch DOMAIN_BEACON_ATTESTER := by
+      -- The attester seed of the epoch is the same in both states.
+      getSeed after epoch DOMAIN_BEACON_ATTESTER = getSeed state epoch DOMAIN_BEACON_ATTESTER :=
   obtain ⟨active, checked⟩ := indices
-  refine ⟨active, checked,
-    getSeed_eq_of_mix _ fun shifted reads => run.mixes shifted fun written low high same => ?_⟩
-  have lowLe := UInt64.le_iff_toNat_le.mp low
-  have highLe := UInt64.le_iff_toNat_le.mp high
-  have same := congrArg UInt64.toNat same
-  rw [UInt64.toNat_mod, UInt64.toNat_mod] at same
-  exact Nat.mod_ne_of_sub_lt (low := written.toNat) (high := shifted.toNat)
-    (length := preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) (by omega) (by omega) same.symm
+  -- The seed reads the mix `MIN_SEED_LOOKAHEAD + 1` epochs before the epoch, final by the bound.
+  ⟨active, checked,
+    getSeed_eq_of_mixes_apart run.mixes final inRing _⟩
 
 /-- A run keeps the committees of each epoch up to its start plus `MIN_SEED_LOOKAHEAD`.
 
@@ -408,19 +440,25 @@ theorem RunKept.committeesKept (run : RunKept state after)
   let ⟨_, checked, seed⟩ := run.seedKept final (run.activeIndices fixed recent) inRing
   CommitteesKept.of_seed checked seed
 
-/-- A run keeps the attesters of each attestation of an early enough epoch.
-
-The bounds on the epoch are those of the committees. -/
-theorem RunKept.getAttestingIndices_eq (run : RunKept state after)
+/-- A run keeps the attesters of each attestation of an early enough epoch. -/
+theorem RunKept.getAttestingIndices_eq
+    -- The run moves no epoch back, never shrinks the registry, and keeps mixes and activity.
+    (run : RunKept state after)
+    -- An attestation.
     {attestation : Attestation preset fork}
+    -- The attestation epoch is at most the current epoch of `state` plus `MIN_SEED_LOOKAHEAD`.
     (final : (computeEpochAtSlot preset attestation.data.slot).toNat ≤
       (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
+    -- The attestation epoch is at most the epoch up to which the activity of `state` is fixed.
     (fixed : computeEpochAtSlot preset attestation.data.slot ≤ activityFixedEpoch state)
+    -- The current epoch of `after` + lookahead + 1 is below the attestation epoch + mix length.
     (inRing : (getCurrentEpoch after).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       (computeEpochAtSlot preset attestation.data.slot).toNat +
         preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
+    -- From PQ, no epoch transition of the run writes the ring slot of the attestation epoch.
     (.pq ≤ fork →
       RingApart state after (computeEpochAtSlot preset attestation.data.slot)) →
+    -- The attesters of the attestation are the same in both states.
     getAttestingIndices after attestation = getAttestingIndices state attestation := fun recent =>
   let ⟨_, checked, seed⟩ := run.seedKept final (run.activeIndices fixed recent) inRing
   getAttestingIndices_eq_of_seed checked seed
@@ -480,24 +518,27 @@ theorem RunKept.committees_count_of_sameEpoch (run : RunKept state after)
   unfold getCommitteeCountPerSlot
   rw [indices.1]
 
-/-- Two runs from one state agree on the committees of an epoch, and on their count per slot.
-
-The epoch must be at most the current epoch of the common state plus `MIN_SEED_LOOKAHEAD`.
-
-It must also be at most the fixed epoch of activity of the common state.
-
-Both runs must end before the mix that the seed of the epoch reads is written again. -/
+/-- Two runs from one state agree on the committees of an epoch, and on their count per slot. -/
 theorem RunKept.committees_agree {common other : BeaconState preset fork}
-    -- Both runs use one setting of the signature checks.
-    (one : RunKept common state) (two : RunKept common other) {epoch : Epoch}
+    -- The state `state` follows the common state by a run of slots and blocks within one fork.
+    (one : RunKept common state)
+    -- The state `other` follows the common state by a run of slots and blocks within one fork.
+    (two : RunKept common other) {epoch : Epoch}
+    -- The epoch is at most the current epoch of the common state plus `MIN_SEED_LOOKAHEAD`.
     (final : epoch.toNat ≤ (getCurrentEpoch common).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
+    -- The epoch is at most the epoch up to which the activity of the common state is fixed.
     (fixed : epoch ≤ activityFixedEpoch common)
+    -- The run to `state` ends before the mix that the seed of the epoch reads is written again.
     (inRing : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The run to `other` ends before that mix is written again.
     (otherInRing : (getCurrentEpoch other).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 <
       epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
+    -- From PQ, no epoch transition of either run writes the ring slot of the epoch.
     (.pq ≤ fork → RingApart common state epoch ∧ RingApart common other epoch) →
+    -- The committees of the epoch are the same in `state` and `other`.
     CommitteesKept epoch state other ∧
+      -- The number of committees per slot of the epoch is the same.
       getCommitteeCountPerSlot other epoch = getCommitteeCountPerSlot state epoch := by
   intro recent
   obtain ⟨keptOne, countOne⟩ := one.committees_count final fixed inRing fun pq => (recent pq).1

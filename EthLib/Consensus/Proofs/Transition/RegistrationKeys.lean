@@ -283,7 +283,7 @@ private theorem pqKeys_pendingDeposit {checks : SignatureChecks} {d : PendingDep
   have altair : .altair ≤ fork := Nat.le_trans (by decide) heze.1
   simp only [addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,
     liftAccessor_ok, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at added
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := added
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := added
   exact held
 
 private theorem pqKeys_pendingConsolidations {electra : .pectra ≤ fork}
@@ -374,7 +374,7 @@ theorem advanceSlot_pqKeysDistinct {checks : SignatureChecks}
     rw [written]
     exact held
   change PqKeysDistinct run.epoched heze
-  rcases epochIfLast_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
   · exact pqKeys_epoch epoch cached
   · exact same ▸ cached
 

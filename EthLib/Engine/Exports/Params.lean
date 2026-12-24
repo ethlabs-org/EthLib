@@ -58,11 +58,8 @@ def rewriteNewPayloadParams (version : Nat) (params : Json) : Except EngineError
 
 The attributes are written with the first structure of the version that they fit. -/
 def rewriteForkchoiceUpdatedParams (version : Nat) (params : Json) : Except EngineError Json := do
-  let (state, attributes) ← forkchoiceUpdatedParams version params
-  -- The decoder checked the custody columns, the third value from version 4, then dropped them.
-  let custody ← match params with
-    | .arr items => custodyColumnsOfJson (items[2]?.getD .null)
-    | _ => pure none
+  -- The custody columns, the third value from version 4, are written back as they decode.
+  let (state, attributes, custody) ← forkchoiceUpdatedParamsWithCustody version params
   match attributes with
   | none => return forkchoiceUpdatedParamsJson (fork := .paris) version state none custody
   | some j =>
@@ -84,12 +81,12 @@ def rewriteParamsOf (args : String × PyValue) : Result PyValue := do
   else if (getPayloadVersion method).isSome then
     engine (getPayloadParamsJson <$> getPayloadParams params)
   else if let some version := getBlobsVersion method then
-    engine ((fun (hashes, bits) => getBlobsParamsJson hashes bits) <$>
+    engine ((fun decoded => getBlobsParamsJson decoded.versionedHashes decoded.indicesBitarray) <$>
       getBlobsParams version params)
   else match bodiesMethod method with
     | some (_, false) => engine (bodiesByHashParamsJson <$> bodiesByHashParams params)
     | some (_, true) =>
-      engine ((fun (start, count) => bodiesByRangeParamsJson start count) <$>
+      engine ((fun range => bodiesByRangeParamsJson range.start range.count) <$>
         bodiesByRangeParams params)
     | none => rejectArgument none s!"no method {method}"
 

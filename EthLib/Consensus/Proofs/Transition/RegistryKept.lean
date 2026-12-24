@@ -228,10 +228,7 @@ private theorem kept_upgradeNext {pre : ForkedBeaconState preset}
         ∀ (i : ℕ) (v : Validator), state.validators.data[i]? = some v →
           ∃ w, s.validators.data[i]? = some w ∧ w.withdrawableEpoch = v.withdrawableEpoch)
       (fun a _ b prior step => by
-        simp only [queuePreActivation, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-          Except.ok.injEq] at step
-        obtain ⟨validator, found, _, -, _, -, _, set₁, _, set₂, rfl⟩ := step
-        obtain ⟨_, rfl⟩ := setBalance_ok set₁
+        obtain ⟨validator, _, _, _, _, found, -, -, set₂, rfl⟩ := queuePreActivation_steps step
         rw [getValidator_eq_getValidatorAt] at found
         rw [setValidator_eq_setValidatorAt] at set₂
         intro i v read
@@ -246,14 +243,9 @@ private theorem kept_upgradeNext {pre : ForkedBeaconState preset}
           ∃ w, s.validators.data[i]? = some w ∧ w.withdrawableEpoch = v.withdrawableEpoch)
       (fun a _ b prior step => by
         have same : b.validators.data = a.validators.data := by
-          unfold queueCompoundingExcess at step
-          split at step
-          · split at step
-            · rw [queueExcessActiveBalance_validators (liftAccessor_ok.mp step)]
-            · cases step
-              rfl
-          · cases step
-            rfl
+          rcases queueCompoundingExcess_cases step with rfl | ⟨_, -, -, queueOk⟩
+          · rfl
+          · rw [queueExcessActiveBalance_validators queueOk]
         intro i v read
         obtain ⟨w, middle, equal⟩ := prior i v read
         exact ⟨w, by rw [same]; exact middle, equal⟩)
@@ -284,7 +276,7 @@ private theorem kept_slot {u w : ForkedBeaconState preset}
     rw [cachedEq]
     exact RegistryKept.of_data rfl
   have epochKept : RegistryKept run.cached run.epoched := by
-    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact kept_processEpoch epochedOk
     · rw [same]
       exact RegistryKept.of_data rfl

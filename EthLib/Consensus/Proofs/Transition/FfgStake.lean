@@ -9,13 +9,7 @@ import Batteries.Data.UInt
 
 The stake of a validator is its effective balance, and a total balance is the stake of a set.
 
-With aligned effective balances, each stake is a multiple of each divisor of the increment.
-
-The total is never below one increment, which matters only for small totals.
-
-Above one and a half increments of active stake, the test of justification compares stakes.
-
-A supermajority link of the model follows Gasper Definition 4.5.
+The model uses the supermajority link of Gasper Definition 4.5.
 
 Gasper asks for more than two thirds of the stake.
 
@@ -164,6 +158,46 @@ theorem getTotalBalance_exists_of_subset {state : BeaconState preset fork}
     ⟨fun v member => inside v (subset v member), small, ?_⟩⟩
   exact UInt64.toNat_ofNat_of_lt' fits
 
+/-- The total balance of a subset is at most the total balance of the whole list. -/
+theorem getTotalBalance_le_of_subset {state : BeaconState preset fork}
+    {indices all : List ValidatorIndex} {total part : Gwei}
+    (read : getTotalBalance state all = .ok total)
+    (subset : ∀ v ∈ indices, v ∈ all)
+    (partRead : getTotalBalance state indices = .ok part) : part ≤ total := by
+  obtain ⟨-, -, partEq⟩ := getTotalBalance_ok_iff_stake.mp partRead
+  obtain ⟨-, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp read
+  have mono := stake_mono (w := fun index : ValidatorIndex => balanceAt state index.toNat)
+    (S := indices.toFinset) (T := all.toFinset)
+    (fun v member => List.mem_toFinset.mpr (subset v (List.mem_toFinset.mp member)))
+  rw [UInt64.le_iff_toNat_le, partEq, totalEq]
+  omega
+
+/-- A total balance is at most the current active balance plus the stake outside the active set. -/
+theorem getTotalBalance_le_active_add_sdiff {state : BeaconState preset fork}
+    {indices : List ValidatorIndex} {participating total : Gwei}
+    -- The total balance of the indices is `participating`, with a floor of one increment.
+    (participatingOk : getTotalBalance state indices = .ok participating)
+    -- The total active balance of the current epoch is `total`, with the same floor.
+    (activeOk : getTotalActiveBalance state = .ok total) :
+    -- The total balance is at most the total active balance plus a second term.
+    participating.toNat ≤ total.toNat +
+      -- That term is the effective balances of the indices outside the current active set.
+      stake (fun index => balanceAt state index.toNat)
+        (indices.toFinset \
+          (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset) := by
+  let active := (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset
+  let weight := fun index : ValidatorIndex => balanceAt state index.toNat
+  have split := stake_add_stake_sdiff (w := weight) indices.toFinset active
+  have participatingValue :
+      participating.toNat = max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+        (stake weight indices.toFinset) :=
+    (getTotalBalance_ok_iff_stake.mp participatingOk).2.2
+  have activeValue : total.toNat =
+      max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (stake weight active) :=
+    (getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok activeOk)).2.2
+  change participating.toNat ≤ total.toNat + stake weight (indices.toFinset \ active)
+  omega
+
 /-- Three times a part reaches twice a total, each raised to a floor.
 
 That holds exactly when it holds without the floor.
@@ -175,27 +209,25 @@ private theorem two_mul_max_le_three_mul_max_iff {floor total part : ℕ}
   simp only [Nat.max_def]
   split_ifs <;> omega
 
-/-- The test of justification compares the stakes of two sets of indices.
-
-It answers yes exactly when twice the active stake is at most three times the attesting stake.
-
-The active stake must be more than one and a half increments.
-
-The attesting indices need not be active, so the attesting stake may count inactive validators. -/
+/-- The test of justification compares the stakes of two sets of indices. -/
 theorem justificationTest_iff_stake {state : BeaconState preset fork}
     {active attesting : List ValidatorIndex} {total balance threshold weight : Gwei}
-    -- The first total balance is that of the active indices, the second that of the attesting ones.
+    -- The first total balance, `total`, is that of the active indices.
     (totalOk : getTotalBalance state active = .ok total)
+    -- The second total balance, `balance`, is that of the attesting indices.
     (balanceOk : getTotalBalance state attesting = .ok balance)
-    -- The test computes twice the first and three times the second.
-    --
-    -- It asks that the first is at most the second.
+    -- The test computes `threshold`, twice the first total balance.
     (thresholdOk : mulChecked total 2 = .ok threshold)
+    -- The test computes `weight`, three times the second total balance.
     (weightOk : mulChecked balance 3 = .ok weight)
+    -- The active stake must be more than one and a half increments.
     (large : 3 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat <
       2 * stake (fun index => balanceAt state index.toNat) active.toFinset) :
+    -- The test passes, with `threshold` at most `weight`, exactly when the stakes compare below.
     threshold ≤ weight ↔
+      -- Twice the active stake is at most three times the attesting stake.
       2 * stake (fun index => balanceAt state index.toNat) active.toFinset ≤
+        -- The attesting indices need not be active, so their stake may count inactive validators.
         3 * stake (fun index => balanceAt state index.toNat) attesting.toFinset := by
   obtain ⟨-, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp totalOk
   obtain ⟨-, -, balanceEq⟩ := getTotalBalance_ok_iff_stake.mp balanceOk

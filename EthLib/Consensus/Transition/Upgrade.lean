@@ -51,8 +51,8 @@ The Heze state keeps every Gloas field but those that [EIP-8015] removes.
 
 These are the deposit contract data, its votes and the two deposit indices.
 
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#specification
-[EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#fork-transition-onboarding
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#specification
+[EIP-8282]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8282.md#fork-transition-onboarding
 [EIP-8015]: https://eips.ethereum.org/EIPS/eip-8015#beaconstate-modifications
 -/
 
@@ -64,25 +64,29 @@ open Base Uint64 Cryptography.Bls Serialization.Ssz
 
 variable {preset : Preset}
 
-/-- A list of a state as the same list at a later fork before Gloas. -/
+/-- A list of a state as the same list at a later fork.
+
+From Gloas the lists of a state have no limit, so the list fits at any later fork. -/
 def carryList {fork post : Fork} {α : Type} {limit : Nat} (upgrade : fork < post)
-    (list : ForkList .glamsterdam fork α limit) : ForkList .glamsterdam post α limit :=
-  ⟨list.data, fun before => list.bound (Nat.lt_trans upgrade before)⟩
+    (list : ForkList .glamsterdam fork α limit none) : ForkList .glamsterdam post α limit none :=
+  ⟨list.data, withinBound_forkLimit_none fun before =>
+    list.size_le (Nat.lt_trans upgrade before)⟩
 
 /-- A rooted list of a state as the same list at a later fork, with its tree built again. -/
 def carryRooted {fork post : Fork} {α : Type} {codec later : SszType α} {limit : Nat}
-    (upgrade : fork < post) (list : RootedForkListWith .glamsterdam fork α codec limit) :
-    RootedForkListWith .glamsterdam post α later limit :=
+    (upgrade : fork < post) (list : RootedForkListWith .glamsterdam fork α codec limit none) :
+    RootedForkListWith .glamsterdam post α later limit none :=
   -- The later fork may encode the elements with another codec, so the tree is built with it.
-  RootedForkList.ofData list.data fun before => list.bound (Nat.lt_trans upgrade before)
+  RootedForkList.ofData list.data (withinBound_forkLimit_none fun before =>
+    le_of_forkLimit list.bound (Nat.lt_trans upgrade before))
 
-/-- A list with one zero for each validator of a state, at a later fork before Gloas. -/
+/-- A list with one zero for each validator of a state, at a later fork. -/
 def zeroPerValidator {fork post : Fork} {α : Type} [OfNat α 0] {limit : Nat}
     (upgrade : fork < post) {codec : SszType Validator}
-    (validators : RootedForkListWith .glamsterdam fork Validator codec limit) :
-    ForkList .glamsterdam post α limit :=
-  ⟨Array.replicate validators.data.size 0, fun before => by
-    simpa using validators.bound (Nat.lt_trans upgrade before)⟩
+    (validators : RootedForkListWith .glamsterdam fork Validator codec limit none) :
+    ForkList .glamsterdam post α limit none :=
+  ⟨Array.replicate validators.data.size 0, withinBound_forkLimit_none fun before => by
+    simpa using le_of_forkLimit validators.bound (Nat.lt_trans upgrade before)⟩
 
 /-- The state of a later fork before Gloas, with the fields of a state of an earlier fork.
 
@@ -125,13 +129,13 @@ def carryFields (config : Config) (post : Fork) {fork : Fork} (pre : BeaconState
     else ExecutionPayloadHeader.empty preset post
   let pendingDeposits : PendingDeposits preset post :=
     if electra : .pectra ≤ fork then carryList upgrade (pre.pendingDeposits electra)
-    else ⟨#[], fun _ => Nat.zero_le _⟩
+    else ⟨#[], withinBound_zero _⟩
   let pendingPartialWithdrawals : PendingPartialWithdrawals preset post :=
     if electra : .pectra ≤ fork then carryList upgrade (pre.pendingPartialWithdrawals electra)
-    else ⟨#[], fun _ => Nat.zero_le _⟩
+    else ⟨#[], withinBound_zero _⟩
   let pendingConsolidations : PendingConsolidations preset post :=
     if electra : .pectra ≤ fork then carryList upgrade (pre.pendingConsolidations electra)
-    else ⟨#[], fun _ => Nat.zero_le _⟩
+    else ⟨#[], withinBound_zero _⟩
   let proposerLookahead :=
     if fulu : .fusaka ≤ fork then pre.proposerLookahead fulu else Vector.replicate _ 0
   { genesisTime := pre.genesisTime
@@ -226,7 +230,7 @@ def translateAttestation {fork : Fork} (state : BeaconState preset fork)
       if inside : index.toNat < participation.data.size then
         let old := participation.data[index.toNat]
         return ⟨participation.data.set index.toNat (flags.foldl addFlag old) inside,
-          fun before => by simpa using participation.bound before⟩
+          by simpa using participation.bound⟩
       else throw (.accessor (.indexOutOfRange index))
   return { state with previousEpochParticipation := fun _ => participation }
 
@@ -254,8 +258,12 @@ def queuePreActivation {fork : Fork} (state : BeaconState preset fork) (electra 
   -- Its whole balance waits as a pending deposit, with the key and credentials of the validator.
   --
   -- The deposit has the signature of the point at infinity and the slot `GENESIS_SLOT`.
-  let deposit : PendingDeposit := ⟨validator.pubkey, validator.withdrawalCredentials, balance,
-    Cryptography.Bls.Signatures.G2_POINT_AT_INFINITY, GENESIS_SLOT⟩
+  let deposit : PendingDeposit :=
+    { pubkey := validator.pubkey
+      withdrawalCredentials := validator.withdrawalCredentials
+      amount := balance
+      signature := Cryptography.Bls.Signatures.G2_POINT_AT_INFINITY
+      slot := GENESIS_SLOT }
   let pending ← liftAccessor (appendWithinLimit (state.pendingDeposits electra) deposit)
   -- Its balance and effective balance become 0.
   --
@@ -407,17 +415,19 @@ def onboardBuildersFromPendingDeposits (config : Config) (checks : SignatureChec
   -- Each pending deposit in order, and the queue keeps those that stay, in their order.
   let (state, kept) ← (state.pendingDeposits (by decide)).data.foldlM
     (onboardDeposit config checks validatorKeys) (state, #[])
-  return { state with pendingDeposits := fun _ => ⟨kept, fun before => absurd before (by decide)⟩ }
+  return { state with
+    pendingDeposits := fun _ => ⟨kept, withinBound_forkLimit_none fun before =>
+      absurd before (by decide)⟩ }
 
 /-- A list of a Fulu state as the same list of a Gloas state, whose type has no limit. -/
-def toGloasList {α : Type} {limit : Nat} (list : ForkList .glamsterdam .fusaka α limit) :
-    ForkList .glamsterdam .glamsterdam α limit :=
-  ⟨list.data, fun before => absurd before (by decide)⟩
+def toGloasList {α : Type} {limit : Nat} (list : ForkList .glamsterdam .fusaka α limit none) :
+    ForkList .glamsterdam .glamsterdam α limit none :=
+  ⟨list.data, withinBound_forkLimit_none fun before => absurd before (by decide)⟩
 
 /-- The latest bid of a fresh Gloas state: the latest payload, built by its proposer.
 
 It has the slot of the latest block, no value, no blobs and the root of no requests. -/
-def upgradeBid (pre : BeaconState preset .fusaka) (requestsRoot : Root) :
+def upgradeBidToGloas (pre : BeaconState preset .fusaka) (requestsRoot : Root) :
     ExecutionPayloadBid preset .glamsterdam :=
   let header := pre.latestExecutionPayloadHeader (by decide)
   { parentBlockHash := header.parentHash
@@ -430,7 +440,7 @@ def upgradeBid (pre : BeaconState preset .fusaka) (requestsRoot : Root) :
     slot := pre.latestBlockHeader.slot
     value := 0
     executionPayment := 0
-    blobKzgCommitments := ⟨#[], Nat.zero_le _⟩
+    blobKzgCommitments := ⟨#[], withinBound_zero _⟩
     executionRequestsRoot := requestsRoot }
 
 /-- The Gloas state of a Fulu state, with its fields carried over and the new fields added.
@@ -438,7 +448,7 @@ def upgradeBid (pre : BeaconState preset .fusaka) (requestsRoot : Root) :
 The new fields are those of an empty registry of builders and of a self-built latest payload.
 
 Every recent payload counts as available, except that of the fork slot. -/
-def upgradeFields (config : Config) (pre : BeaconState preset .fusaka) (requestsRoot : Root) :
+def upgradeGloasFields (config : Config) (pre : BeaconState preset .fusaka) (requestsRoot : Root) :
     BeaconState preset .glamsterdam :=
   let header := pre.latestExecutionPayloadHeader (by decide)
   -- The empty payments are rooted here, once, so that a read of the field does not root them.
@@ -498,8 +508,8 @@ def upgradeFields (config : Config) (pre : BeaconState preset .fusaka) (requests
       ⟨Vector.ofFn fun i => i.val != (pre.slot % preset.SLOTS_PER_HISTORICAL_ROOT).toNat⟩
     builderPendingPayments := fun _ => payments
     builderPendingWithdrawals := fun _ => ⟨#[]⟩
-    latestExecutionPayloadBid := fun _ => upgradeBid pre requestsRoot
-    payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
+    latestExecutionPayloadBid := fun _ => upgradeBidToGloas pre requestsRoot
+    payloadExpectedWithdrawals := fun _ => ⟨#[], withinBound_zero _⟩
     ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
     validatorPqRegistrations := fun heze => absurd heze (by decide)
     builderPqRegistrations := fun heze => absurd heze (by decide)
@@ -511,16 +521,20 @@ def upgradeToGloas (config : Config) (checks : SignatureChecks) (pre : BeaconSta
     Except TransitionError (BeaconState preset .glamsterdam) := do
   -- The fields carry over, with a self-built latest bid on the root of empty requests.
   let requestsRoot ← liftSsz (SszType.hashTreeRoot (ExecutionRequests.empty preset .glamsterdam))
-  let post := upgradeFields config pre requestsRoot
+  let post := upgradeGloasFields config pre requestsRoot
   -- The window of payload committees is computed on the new state.
   let window ← liftAccessor (initializePtcWindow post)
   -- Then the pending deposits of builders become builders, as EIP-7732 specifies.
   onboardBuildersFromPendingDeposits config checks { post with ptcWindow := fun _ => window }
 
-/-- A list of a Gloas state as the same list of a Heze state. -/
-def toHezeList {α : Type} {limit : Nat} (list : ForkList .glamsterdam .glamsterdam α limit) :
-    ForkList .glamsterdam .hegota α limit :=
-  ⟨list.data, fun before => absurd before (by decide)⟩
+/-- A list of a Gloas state as the same list of a Heze state, with the same limit. -/
+def toHezeList {α : Type} {limit : Nat} {progressive : Option Nat}
+    (list : ForkList .glamsterdam .glamsterdam α limit progressive) :
+    ForkList .glamsterdam .hegota α limit progressive :=
+  -- Both forks are past the switch, so both take the limit of the progressive list.
+  ⟨list.data, by
+    rw [forkLimit_eq_of_switch (fork' := .glamsterdam) (by decide) (by decide)]
+    exact list.bound⟩
 
 /-- The latest bid of a fresh Heze state: the Gloas bid, field by field. -/
 def upgradeBidToHeze (bid : ExecutionPayloadBid preset .glamsterdam) :
@@ -621,8 +635,8 @@ def upgradeToHeze (config : Config) (pre : BeaconState preset .glamsterdam) :
 
 /-- A list of a state from Gloas on as the same list at another fork from Gloas on. -/
 def recastList {fork post : Fork} {α : Type} {limit : Nat} (later : .glamsterdam ≤ post)
-    (list : ForkList .glamsterdam fork α limit) : ForkList .glamsterdam post α limit :=
-  ⟨list.data, fun before => absurd before (Nat.not_lt.mpr later)⟩
+    (list : ForkList .glamsterdam fork α limit none) : ForkList .glamsterdam post α limit none :=
+  ⟨list.data, withinBound_forkLimit_none fun before => absurd before (Nat.not_lt.mpr later)⟩
 
 /-- The latest bid of a state as the bid of another fork, field by field. -/
 def recastBid {fork : Fork} (post : Fork) (bid : ExecutionPayloadBid preset fork) :

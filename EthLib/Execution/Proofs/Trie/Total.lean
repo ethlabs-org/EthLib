@@ -17,25 +17,6 @@ namespace EthLib.Execution.Trie
 open EthLib.Base
 open EthLib.Serialization.Rlp
 
-/-- The packed bytes of an even run of nibbles number half of them. -/
-private theorem length_packNibbles :
-    (x : List Nibble) → (h : x.length % 2 = 0) → (packNibbles x h).length = x.length / 2
-  | [], _ => rfl
-  | [_], h => by simp at h
-  | _ :: _ :: rest, h => by
-    simp only [packNibbles, List.length_cons, length_packNibbles rest]
-    omega
-
-/-- The hex-prefix encoding of a path has at most one byte more than half the path. -/
-private theorem size_nibbleListToCompact (x : List Nibble) (isLeaf : Bool) :
-    (nibbleListToCompact x isLeaf).size ≤ x.length / 2 + 1 := by
-  unfold nibbleListToCompact
-  split
-  · simp [ByteArray.size, length_packNibbles]
-    omega
-  · simp [ByteArray.size, length_packNibbles]
-    omega
-
 /-- A node that encodes is held by its parent as an item of at most 33 encoded bytes. -/
 private theorem encodeInternalNode_ok (hash : ByteArray → Hash32) (node : Option InternalNode)
     (e : ByteArray) (h : encode (unencoded node) = .ok e) :
@@ -80,13 +61,21 @@ private theorem mapMVector_exists_ok {α β ε : Type} {f : α → Except ε β}
     · exact hqs z hz
 
 /-- One step on short paths and values gives a node that encodes, if the nested calls do. -/
-private theorem patricializeStep_encodes (hash : ByteArray → Hash32)
-    (recurse : List (List Nibble × ByteArray) → Nat → Except RlpError (Option InternalNode))
+private theorem patricializeStep_encodes
+    -- The hash and the nested call.
+    (hash : ByteArray → Hash32)
+    (recurse : (obj : List (List Nibble × ByteArray)) → (level : Nat) →
+      Except RlpError (Option InternalNode))
+    -- Under `2^33` nibbles per path and `2^32` bytes per value, nested calls give encodable nodes.
     (hrec : ∀ obj level, (∀ entry ∈ obj, entry.1.length < 2 ^ 33 ∧ entry.2.size < 2 ^ 32) →
       ∃ node, recurse obj level = .ok node ∧ ∃ e, encode (unencoded node) = .ok e)
+    -- The keys with their values, and the level.
     (obj : List (List Nibble × ByteArray)) (level : Nat)
+    -- Each path has fewer than `2^33` nibbles and each value fewer than `2^32` bytes.
     (hobj : ∀ entry ∈ obj, entry.1.length < 2 ^ 33 ∧ entry.2.size < 2 ^ 32) :
+    -- The step gives a node.
     ∃ node, patricializeStep hash recurse obj level = .ok node ∧
+      -- The RLP encoding of the node succeeds.
       ∃ e, encode (unencoded node) = .ok e := by
   match obj with
   | [] => exact ⟨none, rfl, (encode_bytes_succeeds_iff _).2 (by simp)⟩
@@ -94,7 +83,7 @@ private theorem patricializeStep_encodes (hash : ByteArray → Hash32)
     refine ⟨_, patricializeStep_singleton .., ?_⟩
     have hk := hobj _ List.mem_cons_self
     simp only at hk
-    have hc := size_nibbleListToCompact (key.drop level) true
+    have hc := Nat.le_of_eq (size_nibbleListToCompact (key.drop level) true)
     obtain ⟨e, he, -⟩ := encode_list_exists_ok_of_size_le (2 ^ 33)
       [.bytes (nibbleListToCompact (key.drop level) true), .bytes value] (by
         intro i hi
@@ -131,7 +120,8 @@ private theorem patricializeStep_encodes (hash : ByteArray → Hash32)
     · refine ⟨_, rfl, ?_⟩
       generalize List.foldl _ _ _ = k
       have hf := (hobj first List.mem_cons_self).1
-      have hc := size_nibbleListToCompact (List.take k (List.drop level first.1)) false
+      have hc :=
+        Nat.le_of_eq (size_nibbleListToCompact (List.take k (List.drop level first.1)) false)
       obtain ⟨eh, heh, hle⟩ := (hheldOf (level + k)).2
       obtain ⟨e, he, -⟩ := encode_list_exists_ok_of_size_le (2 ^ 33)
         [.bytes (nibbleListToCompact (List.take k (List.drop level first.1)) false),

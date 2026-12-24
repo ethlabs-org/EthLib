@@ -10,10 +10,12 @@ The cell exchange of eth/72, GetCells (0x14) and Cells (0x15), which [EIP-8070][
 
 EIP-8070 is in Last Call.
 
-Source: [`caps/eth.md`][eth], three sections: Blob Transaction and Cell Exchange, GetCells, Cells.
+The source is three sections of [`execution/eth.md`][eth].
 
-[eth]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#getcells-0x14
-[eip-8070]: https://eips.ethereum.org/EIPS/eip-8070#specification
+They are Blob Transaction and Cell Exchange, GetCells and Cells.
+
+[eth]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#getcells-0x14
+[eip-8070]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8070.md#specification
 -/
 
 @[expose] public section
@@ -23,16 +25,26 @@ namespace EthLib.Execution.Network
 open EthLib.Base
 open EthLib.Serialization.Rlp
 
-/-- The message ID of GetCells. -/
+/-- The message ID of GetCells, from the heading [§GetCells (0x14)][message].
+
+[message]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#getcells-0x14 -/
 def GET_CELLS_ID : Nat := 0x14
 
-/-- The message ID of Cells. -/
+/-- The message ID of Cells, from the heading [§Cells (0x15)][message].
+
+[message]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#cells-0x15 -/
 def CELLS_ID : Nat := 0x15
 
-/-- The size of a cell in bytes, 2 KiB. -/
+/-- The size of a cell in bytes, 2 KiB: each cell is a `B_2048` in [§Cells (0x15)][cells].
+
+[cells]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#cells-0x15 -/
 def BYTES_PER_CELL : Nat := 2048
 
-/-- The number of cell indices of a bitmap, 128. -/
+/-- The number of cell indices of a bitmap, 128.
+
+It is the 128 bits of `cells: B_16` in [§GetCells (0x14)][getcells].
+
+[getcells]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#getcells-0x14 -/
 def CELL_INDICES : Nat :=
   -- A cell index refers to the cell at that index in every blob of a transaction.
   128
@@ -42,14 +54,24 @@ abbrev CellMask := Vector UInt8 16
 
 /-- Whether bit `i` of a bitmap is set: bit `i % 8` of byte `i / 8`. -/
 def CellMask.has (mask : CellMask) (i : Nat) : Bool :=
-  -- EthLib's own bit order: neither eth.md nor EIP-8070 fixes one, and the checks need none.
+  -- EIP-8070 types the bitmap as a 128-bit number.
   --
-  -- They compare two bitmaps bit by bit and count their bits, so no check depends on this order.
+  -- Neither eth.md nor EIP-8070 fixes a bit order.
+  --
+  -- EthLib assumes that of an SSZ `Bitvector[128]`, as it reads the bitarray of engine_getBlobsV4.
+  --
+  -- The open proposal devp2p#293 takes the same order; until it is merged, the order may change.
+  --
+  -- The shape check needs no order, but the cell check reads bit `i` as cell index `i`.
   if h : i / 8 < 16 then (mask[i / 8] >>> (i % 8).toUInt8) &&& 1 == 1 else false
+
+/-- The cell indices that a bitmap marks, in increasing order. -/
+def CellMask.indices (mask : CellMask) : List Nat :=
+  (List.range CELL_INDICES).filter mask.has
 
 /-- The number of cell indices that a bitmap marks. -/
 def CellMask.count (mask : CellMask) : Nat :=
-  ((List.range CELL_INDICES).filter mask.has).length
+  mask.indices.length
 
 /-- Whether every index that `a` marks, `b` marks too. -/
 def CellMask.subset (a b : CellMask) : Bool :=
@@ -75,9 +97,11 @@ inductive CellsError where
 
 /-- The stable code of an error, one per constructor, for the C exports. -/
 def CellsError.code : CellsError → UInt32
-  -- The codes start at 401, above every code of the other eth errors.
+  -- The codes start at 401, above every code of the other eth errors within `EthWireError`.
   --
   -- A new constructor takes a new code, so that each code keeps its meaning.
+  --
+  -- Codes 408 and 409 belong to the errors of the cell proofs.
   | .maskNotSubset => 401
   | .notRequested => 402
   | .groupCount .. => 403

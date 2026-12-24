@@ -2,6 +2,7 @@ module
 
 public import EthLib.Cryptography.Bls.HashToCurve
 public import EthLib.Cryptography.Proofs.Bls.SqrtRatio
+public import EthLib.Cryptography.Proofs.SignedRoot
 
 /-!
 # Proofs: the SSWU map of the hash to G2
@@ -82,7 +83,20 @@ def swuX1 {F : Type} [BaseField F] (u : Fp2 F) : Fp2 F :=
 def swuX2 {F : Type} [BaseField F] (u : Fp2 F) : Fp2 F :=
   Z * (u * u) * swuX1 u
 
-private theorem aprime_ne_zero : Aprime ≠ (0 : Fp2) := by
+/-- `Z = -(2 + I)`, RFC 9380 §8.8.2. -/
+theorem Z_eq_spec : (Z : Fp2) = -(2 + Fp2.i) := by
+  decide_eq_at_model [Z]
+
+/-- `A' = 240 * I`, RFC 9380 §8.8.2. -/
+theorem Aprime_eq_spec : (Aprime : Fp2) = 240 * Fp2.i := by
+  decide_eq_at_model [Aprime]
+
+/-- `B' = 1012 * (1 + I)`, RFC 9380 §8.8.2. -/
+theorem Bprime_eq_spec : (Bprime : Fp2) = 1012 * (1 + Fp2.i) := by
+  decide_eq_at_model [Bprime, Fp2.ofNats]
+
+/-- `A' = 240 * I` is not zero, as §6.6.2 asks of `A`. -/
+theorem aprime_ne_zero : Aprime ≠ (0 : Fp2) := by
   decide_eq_at_model [Aprime]
 
 private theorem swuG_x2_aux (t A B invA invD : Fp2)
@@ -168,6 +182,12 @@ private def sqrtNormGx1Zero : Fp :=
 private theorem sqrtNormGx1Zero_sq :
     sqrtNormGx1Zero * sqrtNormGx1Zero = Fp2.norm (swuG (Bprime * zaInv)) := by
   decide_eq_at_model [sqrtNormGx1Zero, swuG, Aprime, Bprime, zaInv]
+
+/-- In the exceptional case of §6.6.2, `g(B' / (Z A'))` has a square root in `Fp2`. -/
+theorem exists_sqrt_swuG_exceptional :
+    ∃ c, Fp2.sqrt (swuG (Bprime * ((Z : Fp2) * Aprime).inverse)) = some c := by
+  rw [za_inverse_eq]
+  exact sqrt_of_norm_sq sqrtNormGx1Zero_sq
 
 private theorem norm_gx2_sq_zmod {nz nu ng sz sg : ZMod Fp.modulus}
     (hsz : sz * sz = -nz) (hsg : sg * sg = -ng) :
@@ -283,14 +303,27 @@ end SwuComplete
 -- The next three proofs hold for any base field, where no step can evaluate the constants.
 
 /-- A property of the output of the map follows from it on the named steps, over any base field. -/
-private theorem simpleSwu_cases {F : Type} [BaseField F] (u : Fp2 F)
+private theorem simpleSwu_cases
+    -- A base field and the input `u` of the map.
+    {F : Type} [BaseField F] (u : Fp2 F)
+    -- A property of a triple of `Fp2` elements.
     (P : Fp2 F × Fp2 F × Fp2 F → Prop)
+    -- The property holds on the output built from the values of the named steps.
     (h : ∀ tv1 tv2 tv3 tv4 gx1 tv6 : Fp2 F,
-      tv1 = Z * FieldOps.square u → tv2 = FieldOps.square tv1 + tv1 →
-      tv3 = Bprime * (tv2 + Fp2.one) → tv4 = Aprime * (if tv2.isZero then Z else -tv2) →
+      -- Steps 1 and 2: `tv1 = Z u^2`.
+      tv1 = Z * FieldOps.square u →
+      -- Steps 3 and 4: `tv2 = tv1^2 + tv1`.
+      tv2 = FieldOps.square tv1 + tv1 →
+      -- Steps 5 and 6: `tv3 = B' (tv2 + 1)`.
+      tv3 = Bprime * (tv2 + Fp2.one) →
+      -- Steps 7 and 8: `tv4` is `A' Z` if `tv2 = 0`, else `-A' tv2`.
+      tv4 = Aprime * (if tv2.isZero then Z else -tv2) →
+      -- Steps 9 to 13, 15 and 16: `gx1 = tv3^3 + A' tv3 tv4^2 + B' tv4^3 = g(x1) tv4^3`.
       gx1 = (FieldOps.square tv3 + Aprime * FieldOps.square tv4) * tv3 +
         Bprime * (FieldOps.square tv4 * tv4) →
+      -- Step 14: `tv6 = tv4^3`.
       tv6 = FieldOps.square tv4 * tv4 →
+      -- The numerator of `x`, the denominator `tv4`, and `y` negated if its sign is not `u`'s.
       P (if (sqrtRatio gx1 tv6).1 then tv3 else tv1 * tv3, tv4,
         if Fp2.sgn0 u = Fp2.sgn0 (if (sqrtRatio gx1 tv6).1 then (sqrtRatio gx1 tv6).2
             else tv1 * u * (sqrtRatio gx1 tv6).2)
@@ -298,11 +331,12 @@ private theorem simpleSwu_cases {F : Type} [BaseField F] (u : Fp2 F)
             else tv1 * u * (sqrtRatio gx1 tv6).2)
         else -(if (sqrtRatio gx1 tv6).1 then (sqrtRatio gx1 tv6).2
             else tv1 * u * (sqrtRatio gx1 tv6).2))) :
+    -- The property holds on the output of the map.
     P (simpleSwu u) :=
   h _ _ _ _ _ _ rfl rfl rfl rfl rfl rfl
 
 /-- When `g(x1)` has a root, the map of §6.6.2 returns `x1` and that root, up to sign. -/
-private theorem affine_of_sqrt_x1 {F : Type} [BaseField F] (u y : Fp2 F)
+theorem affine_of_sqrt_x1 {F : Type} [BaseField F] (u y : Fp2 F)
     (h : Fp2.sqrt (swuG (swuX1 u)) = some y) :
     Affine.simpleSwu u = .ok (swuX1 u, if Fp2.sgn0 u = Fp2.sgn0 y then y else -y) := by
   unfold swuG swuX1 at h
@@ -312,7 +346,7 @@ private theorem affine_of_sqrt_x1 {F : Type} [BaseField F] (u y : Fp2 F)
   rfl
 
 /-- When only `g(x2)` has a root, the map of §6.6.2 returns `x2` and that root, up to sign. -/
-private theorem affine_of_sqrt_x2 {F : Type} [BaseField F] (u y : Fp2 F)
+theorem affine_of_sqrt_x2 {F : Type} [BaseField F] (u y : Fp2 F)
     (h1 : Fp2.sqrt (swuG (swuX1 u)) = none) (h : Fp2.sqrt (swuG (swuX2 u)) = some y) :
     Affine.simpleSwu u = .ok (swuX2 u, if Fp2.sgn0 u = Fp2.sgn0 y then y else -y) := by
   unfold swuG swuX1 at h1
@@ -325,7 +359,7 @@ private theorem affine_of_sqrt_x2 {F : Type} [BaseField F] (u y : Fp2 F)
   rfl
 
 /-- Negating a nonzero element of `Fp` flips its parity, since `p` is odd. -/
-private theorem fp_sgn0_neg {a : Fp} (h : a ≠ 0) : BaseField.sgn0 (-a) = !BaseField.sgn0 a := by
+theorem fp_sgn0_neg {a : Fp} (h : a ≠ 0) : BaseField.sgn0 (-a) = !BaseField.sgn0 a := by
   have h0 : 0 < a.val := Nat.pos_of_ne_zero (fun hh => h (Fp.ext (hh.trans Fp.val_zero.symm)))
   have hlt := Fp.val_lt a
   have hv : (-a).val = Fp.modulus - a.val := by rw [Fp.val_neg, Nat.mod_eq_of_lt (by omega)]
@@ -358,20 +392,16 @@ private theorem fp2_sgn0_neg {y : Fp2} (hy : y ≠ 0) : Fp2.sgn0 (-y) = !Fp2.sgn
     simp only [hn, hp, fp_sgn0_neg hc0]
     simp
 
+/-- The library's `sgn0` tells a nonzero `y` from `-y`. -/
+theorem sgn0_neg_ne {y : Fp2} (hy : y ≠ 0) : Fp2.sgn0 (-y) ≠ Fp2.sgn0 y := by
+  rw [fp2_sgn0_neg hy]
+  cases Fp2.sgn0 y <;> decide
+
 /-- Two roots of the same square give the same root once their sign is set by `sgn0(u)`. -/
 private theorem sgn0_select_eq {u y y' : Fp2} (h : y * y = y' * y') :
     (if Fp2.sgn0 u = Fp2.sgn0 y then y else -y) =
-      (if Fp2.sgn0 u = Fp2.sgn0 y' then y' else -y') := by
-  have hf : (y - y') * (y + y') = 0 := by linear_combination h
-  rcases mul_eq_zero.mp hf with h1 | h1
-  · rw [sub_eq_zero.mp h1]
-  · have hy : y = -y' := eq_neg_of_add_eq_zero_left h1
-    subst hy
-    by_cases h0 : y' = 0
-    · subst h0
-      simp
-    · rw [fp2_sgn0_neg h0]
-      cases Fp2.sgn0 u <;> cases Fp2.sgn0 y' <;> simp
+      (if Fp2.sgn0 u = Fp2.sgn0 y' then y' else -y') :=
+  SignedRoot.signed_eq_of_mul_self_eq Fp2.sgn0 (fun _ hy => sgn0_neg_ne hy) h
 
 private theorem swuZ_ne_zero : Z ≠ (0 : Fp2) := by
   decide_eq_at_model [Z]
@@ -392,9 +422,6 @@ private theorem y2_aux (Zc u t g y1 : Fp2) (h1 : t = Zc * (u * u)) (hy : y1 * y1
     (t * u * y1) * (t * u * y1) = t * t * t * g := by
   subst h1
   linear_combination (Zc * Zc * (u * u) * (u * u) * (u * u)) * hy
-
-private theorem square_eq_mul (a : Fp2) : FieldOps.square a = a * a := by
-  rw [Cryptography.Fp2.fieldOps_square, Cryptography.Fp2.square_eq Fp.embedding]
 
 /-- The denominator `tv4 = A' * (tv2 = 0 ? Z : -tv2)` is not 0. -/
 private theorem tv4_ne_zero {tv2 tv4 : Fp2}
@@ -440,11 +467,22 @@ private theorem sqrt_gx1_of_tv2_zero {u tv1 tv2 : Fp2}
   exact sqrt_of_norm_sq sqrtNormGx1Zero_sq
 
 /-- The map of §6.6.2 returns the point of the named steps of Appendix F.2. -/
-private theorem affine_eq_parts {u tv1 tv2 tv3 tv4 gx1 tv6 : Fp2}
-    (h1 : tv1 = Z * (u * u)) (h2 : tv2 = tv1 * tv1 + tv1) (h3 : tv3 = Bprime * (tv2 + 1))
+private theorem affine_eq_parts
+    -- The input `u` and the values of the named steps.
+    {u tv1 tv2 tv3 tv4 gx1 tv6 : Fp2}
+    -- Steps 1 and 2: `tv1 = Z u^2`.
+    (h1 : tv1 = Z * (u * u))
+    -- Steps 3 and 4: `tv2 = tv1^2 + tv1`.
+    (h2 : tv2 = tv1 * tv1 + tv1)
+    -- Steps 5 and 6: `tv3 = B' (tv2 + 1)`.
+    (h3 : tv3 = Bprime * (tv2 + 1))
+    -- Steps 7 and 8: `tv4` is `A' Z` if `tv2 = 0`, else `-A' tv2`.
     (h4 : tv4 = Aprime * (if tv2.isZero then Z else -tv2))
+    -- Steps 9 to 13, 15 and 16: `gx1 = tv3^3 + A' tv3 tv4^2 + B' tv4^3 = g(x1) tv4^3`.
     (hg : gx1 = (tv3 * tv3 + Aprime * (tv4 * tv4)) * tv3 + Bprime * (tv4 * tv4 * tv4))
+    -- Step 14: `tv6 = tv4^3`.
     (h6 : tv6 = tv4 * tv4 * tv4) :
+    -- The map returns the numerator of `x` over `tv4`, and `y` negated if its sign is not `u`'s.
     Affine.simpleSwu u =
       .ok ((if (sqrtRatio gx1 tv6).1 then tv3 else tv1 * tv3) / tv4,
         if Fp2.sgn0 u = Fp2.sgn0 (if (sqrtRatio gx1 tv6).1 then (sqrtRatio gx1 tv6).2
@@ -512,7 +550,7 @@ theorem simpleSwu_eq_affine (u : Fp2) :
     Affine.simpleSwu u = .ok ((simpleSwu u).1 / (simpleSwu u).2.1, (simpleSwu u).2.2) := by
   refine simpleSwu_cases u (fun p => Affine.simpleSwu u = .ok (p.1 / p.2.1, p.2.2)) ?_
   intro tv1 tv2 tv3 tv4 gx1 tv6 h1 h2 h3 h4 hg h6
-  simp only [square_eq_mul, Fp2.one_eq_one] at h1 h2 h3 hg h6
+  simp only [Fp2.fieldOps_square_eq_mul, Fp2.one_eq_one] at h1 h2 h3 hg h6
   dsimp only
   exact affine_eq_parts h1 h2 h3 h4 hg h6
 

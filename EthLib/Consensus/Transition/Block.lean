@@ -18,7 +18,7 @@ Gloas also rejects an indexed attestation with more indices than one slot can ho
 
 [EIP-7688] asks for such a check on each list that it makes progressive.
 
-[EIP-7688]: https://eips.ethereum.org/EIPS/eip-7688#specification
+[EIP-7688]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7688.md#specification
 -/
 
 @[expose] public section
@@ -75,7 +75,7 @@ def randaoRevealValid (config : Config) (checks : SignatureChecks)
     -- Before Izar: the signature of the current epoch `e`, under the RANDAO domain.
     let domain ← liftAccessor (getDomain config state DOMAIN_RANDAO)
     let signingRoot ← liftSsz (computeSigningRoot (getCurrentEpoch state) domain)
-    return checks.verify proposer.pubkey (packBytes signingRoot) (body.randaoReveal before)
+    return checks.verify proposer.pubkey (bytesOfVector signingRoot) (body.randaoReveal before)
   -- From Izar: the reveal opens the leaf of the slot under the VRF root of the proposer.
   else
     let izar := Nat.le_of_not_lt before
@@ -87,13 +87,13 @@ def BeaconBlockBody.mixReveal (body : BeaconBlockBody preset fork) (mix : Bytes3
   -- Before Izar: the mix XOR the SHA-256 hash of the reveal.
   if before : fork < .izar then
     Vector.zipWith (· ^^^ ·) mix
-      (Cryptography.Hash.Sha256.hash32 (packBytes (body.randaoReveal before)))
+      (Cryptography.Hash.Sha256.hash32 (bytesOfVector (body.randaoReveal before)))
   -- From Izar: `SHA-256(mix || secret || DOMAIN_RANDAO)`.
   --
   -- The secret is that of the slot that the reveal opens.
   else
     let secret := (body.vrfReveal (Nat.le_of_not_lt before))[0]
-    Cryptography.Hash.Sha256.hash32 (packBytes mix ++ packBytes secret ++ packBytes DOMAIN_RANDAO)
+    Cryptography.Hash.Sha256.hash32 (bytesOfVector mix ++ bytesOfVector secret ++ bytesOfVector DOMAIN_RANDAO)
 
 /-- The state after the RANDAO reveal of a block.
 
@@ -171,7 +171,7 @@ def isValidIndexedAttestation (config : Config) (checks : SignatureChecks)
   let indices := attestation.attestingIndices.data.toList
   -- The indices are nonempty and strictly increasing: sorted, with each index once.
   --
-  -- Their type bounds their count, as upstream commit 2465d6cdb restores.
+  -- Their type bounds their count, so decoding has checked it.
   if indices = [] ∨ indices ≠ sortedSet indices then
     return false
   else if pq : .pq ≤ fork then
@@ -206,7 +206,7 @@ def isValidIndexedAttestation (config : Config) (checks : SignatureChecks)
       (getDomain config state DOMAIN_BEACON_ATTESTER (some attestation.data.target.epoch))
     -- The signature is their aggregate signature of the data, which FastAggregateVerify checks.
     let signingRoot ← liftSsz (computeSigningRoot attestation.data domain)
-    return checks.fastAggregateVerify pubkeys (packBytes signingRoot)
+    return checks.fastAggregateVerify pubkeys (bytesOfVector signingRoot)
       (attestation.signature.bls (Nat.lt_of_not_le izar))
 
 /-- The check that a signed header is signed by a key, in the epoch of its slot. -/
@@ -221,7 +221,7 @@ def checkHeaderSignature (config : Config) (checks : SignatureChecks)
   let valid := if izar : .izar ≤ fork then
     checks.xmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) izar)
       signed.message.proposerIndex) (pqSigningMessage signingRoot) (signed.xmssSignature izar)
-    else checks.verify pubkey (packBytes signingRoot) (signed.signature (Nat.lt_of_not_le izar))
+    else checks.verify pubkey (bytesOfVector signingRoot) (signed.signature (Nat.lt_of_not_le izar))
   ensure (valid = true)
     (.invalidHeaderSignature signed.message.proposerIndex signingRoot)
 
@@ -305,7 +305,7 @@ def verifyBlockSignature (config : Config) (checks : SignatureChecks)
     -- The signature of the block verifies under that key.
     let signingRoot ← liftSsz (computeSigningRoot signed.message domain)
     let proposer ← liftAccessor (getValidator state signed.message.proposerIndex)
-    return checks.verify proposer.pubkey (packBytes signingRoot)
+    return checks.verify proposer.pubkey (bytesOfVector signingRoot)
       (signed.signature (Nat.lt_of_not_le izar))
 
 end EthLib.Consensus

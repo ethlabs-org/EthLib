@@ -6,11 +6,11 @@ public import EthLib.Execution.Network.Protocol
 /-!
 # `Execution.Network.Receipts`
 
-The receipt exchange of the eth capability, from two sections of [`caps/eth.md`][eth].
+The receipt exchange of the eth capability, from two sections of [`execution/eth.md`][eth].
 
 They are Receipt Encoding and Validity, and Protocol Messages.
 
-[eth]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#receipt-encoding-and-validity
+[eth]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#receipt-encoding-and-validity
 
 - GetReceipts (0x0f) asks for the receipts of blocks by hash.
 - Receipts (0x10) answers with one list of receipts for each block.
@@ -20,7 +20,7 @@ From eth/70 on, a peer may send part of the receipts of a block, as [EIP-7975][e
 - GetReceipts gains `firstBlockReceiptIndex`, the first receipt to send of the first block.
 - Receipts gains `lastBlockIncomplete`, set when the list of the last block is cut short.
 
-[eip-7975]: https://eips.ethereum.org/EIPS/eip-7975#specification
+[eip-7975]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7975.md#specification
 -/
 
 @[expose] public section
@@ -30,18 +30,25 @@ namespace EthLib.Execution.Network
 open EthLib.Base
 open EthLib.Serialization.Rlp
 open EthLib.Execution.Blocks
+open EthLib.Execution.Transactions (TxType)
 
-/-- The message ID of GetReceipts. -/
+/-- The message ID of GetReceipts.
+
+It is the ID in the heading [§GetReceipts (0x0f)][message].
+
+[message]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#getreceipts-0x0f -/
 def GET_RECEIPTS_ID : Nat := 0x0f
 
-/-- The message ID of Receipts. -/
+/-- The message ID of Receipts.
+
+It is the ID in the heading [§Receipts (0x10)][message].
+
+[message]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#receipts-0x10 -/
 def RECEIPTS_ID : Nat := 0x10
 
 /-- The size in bytes that a Receipts message must overflow to cut a list short: 10 MiB.
 
-The section Receipts (0x10) writes 10MB, and Basic Operation calls 10 MiB the usual limit.
-
-EthLib reads 10 MiB, the unit of Basic Operation and of the Motivation of EIP-7975. -/
+The section Receipts (0x10) and Basic Operation write 10 MiB, as does the Motivation of EIP-7975. -/
 def RECEIPTS_SIZE_LIMIT : Nat := 10 * 1024 * 1024
 
 /-- A receipt at fork `fork` as eth/69 sends it, without its Bloom filter.
@@ -81,16 +88,19 @@ def ofItem (item : Item) : Except RlpError (WireReceipt fork) := do
 
 instance : Codec (WireReceipt fork) := ⟨toItem, ofItem⟩
 
-/-- The consensus form of a receipt.
+/-- The consensus form of a receipt, or an error for a type byte that no type has.
 
 It is its type, and the receipt with the Bloom filter of its logs. -/
-def toConsensus (r : WireReceipt fork) : UInt8 × Receipt fork :=
+def toConsensus (r : WireReceipt fork) : Except ReceiptError (TxType × Receipt fork) :=
+  match TxType.ofByte? r.txType with
   -- The Bloom filter comes back from the logs, as eth/69 leaves it out.
-  (r.txType, makeReceipt r.outcome r.cumulativeGasUsed r.logs)
+  | some type => .ok (type, makeReceipt r.outcome r.cumulativeGasUsed r.logs)
+  -- No transaction has that type, so no receipt has it.
+  | none => .error (.unsupportedType r.txType)
 
 /-- The receipt that eth/69 sends for a receipt in consensus form: the filter left out. -/
-def ofConsensus : UInt8 × Receipt fork → WireReceipt fork
-  | (t, r) => ⟨t, r.outcome, r.cumulativeGasUsed, r.logs⟩
+def ofConsensus : TxType × Receipt fork → WireReceipt fork
+  | (t, r) => ⟨t.toByte, r.outcome, r.cumulativeGasUsed, r.logs⟩
 
 end WireReceipt
 
@@ -102,7 +112,7 @@ On eth/68, a legacy receipt is its RLP list, and a typed one the byte string `ty
 From eth/69 on, the receipt gets the Bloom filter of its logs back.
 -/
 def consensusOfItem (version : EthVersion) (fork : Fork) (item : Item) :
-    Except ReceiptError (UInt8 × Receipt fork) :=
+    Except ReceiptError (TxType × Receipt fork) :=
   -- The fields of a receipt depend on the fork of its block.
   --
   -- So the messages carry each receipt as its RLP item.
@@ -112,13 +122,15 @@ def consensusOfItem (version : EthVersion) (fork : Fork) (item : Item) :
   -- On eth/68, `legacy-receipt` as a list, or `typed-receipt = tx-type || rlp(legacy-receipt)`.
   if version = .eth68 then
     match item with
-    | .list _ => ((0, ·) <$> Codec.ofItem item).mapError .decoding
+    | .list _ => ((.legacy, ·) <$> Codec.ofItem item).mapError .decoding
     | .bytes b =>
       -- A legacy receipt crosses the wire as a list, so a byte string must hold a typed one.
       if b.data.toList.head?.all (· < 0xc0) then decodeReceipt fork b
       else .error (.decoding .bytesAsList)
   -- From eth/69, the list of EIP-7642, with the Bloom filter recomputed from its logs.
-  else ((WireReceipt.toConsensus (fork := fork)) <$> Codec.ofItem item).mapError .decoding
+  else do
+    let wire : WireReceipt fork ← (Codec.ofItem item).mapError .decoding
+    wire.toConsensus
 
 /--
 Whether the receipts of a block, as a version sends them, match the receipts root of its header.
@@ -189,7 +201,7 @@ The Rationale of the EIP derives that bound from the gas.
 
 The source is the specification of [EIP-7975][eip-7975].
 
-[eip-7975]: https://eips.ethereum.org/EIPS/eip-7975#specification
+[eip-7975]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7975.md#specification
 -/
 def checkPartialReceipts (gasLimits : List Nat) (blockGasLimit : Nat) (sizes : List Nat) :
     Except PartialReceiptsError Unit := do
@@ -341,9 +353,9 @@ The sources are the sections [GetReceipts (0x0f)][get] and [Receipts (0x10)][rec
 
 Before eth/70, the source is the section Receipts (0x10) at [`b0c213d`][receipts69].
 
-[get]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#getreceipts-0x0f
-[receipts]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/caps/eth.md#receipts-0x10
-[eip-7975]: https://eips.ethereum.org/EIPS/eip-7975#specification
+[get]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#getreceipts-0x0f
+[receipts]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#receipts-0x10
+[eip-7975]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7975.md#specification
 [receipts69]: https://github.com/ethereum/devp2p/blob/b0c213de97978053a0f62c3ea4d23c0a3d8784bc/caps/eth.md#receipts-0x10
 -/
 def servesReceipts (version : EthVersion) (stored : Hash32 → Option (List Item))
@@ -373,7 +385,7 @@ def servesReceipts (version : EthVersion) (stored : Hash32 → Option (List Item
   --
   -- EthLib's reading: such a limit cuts the answer at the end, so any prefix passes.
   --
-  -- A set flag cuts the last list short, as the whole list would pass 10 MB in the message.
+  -- A set flag cuts the last list short, as the whole list would pass 10 MiB in the message.
   --
   -- That size depends on the encoding of the whole message, so the rule on the message checks it.
   else servesReceiptsFrom stored lastIncomplete firstIndex hashes lists

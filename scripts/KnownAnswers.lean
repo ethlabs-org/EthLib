@@ -627,7 +627,7 @@ With them a case shows that EthLib rejected the same call, and not another one. 
 def izarRejectedCalls (calls : List (ByteArray × Bool)) : Consensus.SignatureChecks :=
   { verify := fun _ _ _ => false, fastAggregateVerify := fun _ _ _ => false
     xmssVerify := fun key message signature =>
-      let input := Base.packBytes key ++ Base.packBytes message ++ Base.packBytes signature
+      let input := Base.bytesOfVector key ++ Base.bytesOfVector message ++ Base.bytesOfVector signature
       calls.lookup (Cryptography.Hash.Sha256.hash input) == some false }
 
 /-- An SSZ object of an Izar case, or an error when its file is missing or does not decode. -/
@@ -658,7 +658,7 @@ def izarOnBlock (root : System.FilePath) : IO Tally := do
   -- The payload is that of a self-build with no blob, so the node asks for nothing else.
   let sources : Consensus.BlockSources .minimal .pq :=
     { engine := .constant true, powBlock := fun _ => none, blobsAndProofs := fun _ => none
-      columns := fun _ => none, setup }
+      columns := fun _ => none, sampled := fun _ => [], setup }
   let mut tally : Tally := {}
   for case in ← caseDirs (root / "tests/consensus/pq/minimal/izar/fork_choice/on_block") do
     let yaml ← IO.FS.readFile (case / "data.yaml")
@@ -691,9 +691,9 @@ def izarOnBlock (root : System.FilePath) : IO Tally := do
     let availability := (store.payloadDataAvailabilityVote (by decide))[blockRoot]?
     tally := tally
       |>.add s!"{case}: block" (store.blocks.contains blockRoot)
-      |>.add s!"{case}: head" (some (Base.packBytes head) == (field yaml "head_root").bind hexBytes)
+      |>.add s!"{case}: head" (some (Base.bytesOfVector head) == (field yaml "head_root").bind hexBytes)
       |>.add s!"{case}: state"
-        (stateRoot.map Base.packBytes == (field yaml "state_root").bind hexBytes)
+        (stateRoot.map Base.bytesOfVector == (field yaml "state_root").bind hexBytes)
       |>.add s!"{case}: timeliness votes"
         (timeliness.isSome && timeliness == emptyVotes "empty_timeliness_votes")
       |>.add s!"{case}: availability votes"
@@ -745,7 +745,7 @@ def izarAttesterSlashing (root : System.FilePath) : IO Tally := do
         index.toNat == state.validators.data.size
       | some "AssertionError", .error (.invalidIndexedAttestation 1) => true
       | none, .ok after =>
-        (Serialization.Ssz.SszType.hashTreeRoot after).toOption.map Base.packBytes ==
+        (Serialization.Ssz.SszType.hashTreeRoot after).toOption.map Base.bytesOfVector ==
           (field yaml "post_root").bind hexBytes
       | _, _ => false
     -- The rejected call is the one that the specification made: once taken, a later check fails.
@@ -835,7 +835,7 @@ def izarDigest (root : System.FilePath) : IO Tally := do
       (.executionPayloadEnvelopesByRoot, 1, envelope, readsAsEnvelope)]
   for (protocol, version, payload, reads) in protocols do
     let chunk := Networking.ReqResp.encodeResponseChunk
-      ⟨.success, Base.packBytes digest, payload⟩
+      ⟨.success, Base.bytesOfVector digest, payload⟩
     let decoded := Consensus.decodeChunkAtFork .minimal izarTestConfig state.genesisValidatorsRoot
       .pq ⟨protocol, version⟩ chunk
     tally := tally.add s!"{protocol.name}/{version}" <| match decoded with
@@ -871,7 +871,7 @@ It is when the signature has the expected bytes, or when the signer fails where 
 def signedAsExpected {ε : Type} (got : Except ε Consensus.XMSSSignature)
     (expected : Option ByteArray) : Bool :=
   match got, expected with
-  | .ok signature, some bytes => Base.packBytes signature == bytes
+  | .ok signature, some bytes => Base.bytesOfVector signature == bytes
   | .error _, none => true
   | _, _ => false
 
@@ -985,6 +985,9 @@ def kzgTrustedSetup : IO Tally := do
     let raw := Cryptography.Kzg.fftG1 setup.g1Monomial.toArray invRoots
     let scaled := raw.map fun p => Cryptography.Bls.G1.mul p invN
     let expectedBrp := Cryptography.Kzg.BitReversal.bitReversalPermutation scaled
+      (by
+        simp only [scaled, raw, Array.size_map, Cryptography.Kzg.size_fftG1, Vector.size_toArray]
+        decide)
     for i in [:n] do
       let actual := Cryptography.Bls.G1.compress setup.g1LagrangeBrp.toArray[i]!
       let expected := Cryptography.Bls.G1.compress expectedBrp[i]!

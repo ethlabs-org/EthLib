@@ -39,6 +39,9 @@
 # EthLib
 
 Formally verified Ethereum primitives, written in Lean.
+The [site of statements](https://ethereum.github.io/EthLib/) shows each definition with the theorems proved about it.
+[SOUNDNESS.md](SOUNDNESS.md) says what a user trusts, and [lists the main theorems](SOUNDNESS.md#what-the-proofs-say).
+
 EthLib is intended to be the shared home for Ethereum definitions and proofs, so that Lean projects can build on a common implementation instead of each maintaining its own.
 Some of these primitives can also be used by Ethereum clients via bindings.
 Clients may use the bindings temporarily until a native implementation exists, or permanently if the performance of this library is sufficient.
@@ -55,7 +58,7 @@ A module imports only from its own layer or from those below it, and the executi
 | Layer | Module | What it specifies |
 | --- | --- | --- |
 | Base | [`U256`](EthLib/Base/U256.lean) | the 256-bit word of the EVM, and its two's complement reading |
-| Cryptography | [`Hash`](EthLib/Cryptography/Hash/) | Keccak-256, Keccak-512, SHA-256, RIPEMD-160, the BLAKE2b compression function, CRC-32, CRC-32C, HMAC-SHA-256, HKDF, the Concatenation KDF, PBKDF2, scrypt |
+| Cryptography | [`Hash`](EthLib/Cryptography/Hash/) | Keccak-256, Keccak-512, SHAKE256, SHA-256, RIPEMD-160, the BLAKE2b compression function, CRC-32, CRC-32C, HMAC-SHA-256, HKDF, the Concatenation KDF, PBKDF2, scrypt |
 | Cryptography | [`Secp256k1`](EthLib/Cryptography/Secp256k1/) | the secp256k1 curve, ECDSA, public key recovery, addresses |
 | Cryptography | [`Secp256r1`](EthLib/Cryptography/Secp256r1/) | the secp256r1 curve, also called P-256, and ECDSA verification |
 | Cryptography | [`AltBn128`](EthLib/Cryptography/AltBn128/) | the alt_bn128 curve of EIP-196 and EIP-197, also called BN254, and its pairing |

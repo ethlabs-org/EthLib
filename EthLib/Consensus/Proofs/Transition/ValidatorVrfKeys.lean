@@ -79,7 +79,7 @@ private theorem initiateValidatorExit {index : ValidatorIndex}
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact refl _
-  · have same := (exitQueue_validators queue).1
+  · have same := (exitEpochAndUpdateChurnAtFork_validators queue).1
     exact (of_data (by rw [same])).trans
       (setValidator ((getValidator_of_validators_eq same index).trans found) set rfl)
 
@@ -480,7 +480,7 @@ private theorem advanceSlot (computed : advanceSlot config checks state = .ok af
     rw [same]
     exact of_data rfl
   have epoched : Kept run.cached run.epoched := by
-    obtain ⟨_, epochOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epochOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact (processEpoch_trace epochOk).transport Kept refl trans
         fun _ _ _ _ ok => epochStage (EpochStage.action_cases.mp ok)
     · rw [same]

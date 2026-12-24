@@ -3,6 +3,7 @@ module
 public import EthLib.Cryptography.ChaCha20Poly1305
 public import EthLib.Base.Proofs.Bytes
 public import EthLib.Base.Proofs.Word32
+import EthLib.Base.Proofs.CodeInjective
 
 /-!
 # Proofs: the ChaCha20-Poly1305 boundaries, round trip and bytes
@@ -51,7 +52,7 @@ theorem encrypt_size (key : Key) (nonce : Nonce) (aad plaintext ciphertext : Byt
 
 /-- A stream that would wrap the counter is refused. -/
 theorem crypt_eq_error_of_counter_exhausted (key : Key) (counter : UInt32) (nonce : Nonce)
-    (input : ByteArray) (h : counter.toNat + (input.size + 63) / 64 > 2 ^ 32) :
+    (input : ByteArray) (h : counter.toNat + input.size.ceilDiv 64 > 2 ^ 32) :
     crypt key counter nonce input = .error (.counterExhausted counter.toNat input.size) := by
   simp only [crypt, h, ↓reduceIte]
 
@@ -148,23 +149,17 @@ private theorem testBit_clampMask (i : Nat) :
     calc (0x0ffffffc0ffffffc0ffffffc0fffffff : Nat) < 2 ^ 128 := by decide
       _ ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) (by omega)
 
-/-- Every bit of `r`, RFC 8439 §2.5.
-
-Bit `i` is bit `i % 8` of byte `i / 8`, so it is bit `i % 32` of word `i / 32`.
-
-A bit below 128 that the clamp keeps is the bit of the key's low half. -/
+/-- Every bit of `r`, RFC 8439 §2.5. -/
 theorem testBit_clampR (key : Key) (i : Nat) :
+    -- Bit `i` of the clamped `r` is bit `i % 8` of byte `i / 8`, and bit `i % 32` of word `i / 32`.
     (clampR key).testBit i
+      -- A bit below 128 that the clamp keeps is the bit of the key's low half.
       = ((Base.ByteOrder.ofLE (Vector.ofFn fun j : Fin 16 => key[j.val]'(by omega))).testBit i
           -- No bit from 128 up is set.
-          --
-          -- The clamp clears bits 28 to 31 of every word.
-          --
-          -- They are the top four bits of bytes 3, 7, 11 and 15.
-          && (decide (i < 128) && decide (i % 32 < 28)
-            -- It clears bits 0 and 1 of every word but the first.
-            --
-            -- They are the bottom two bits of bytes 4, 8 and 12.
+          && (decide (i < 128)
+            -- The clamp clears bits 28 to 31 of each word, the top 4 bits of bytes 3, 7, 11 and 15.
+            && decide (i % 32 < 28)
+            -- It clears bits 0 and 1 of each word but the first, the low bits of bytes 4, 8 and 12.
             && (decide (i < 32) || decide (2 ≤ i % 32)))) := by
   rw [← testBit_clampMask]
   simp [clampR, Nat.testBit_and]
@@ -251,7 +246,7 @@ Another gives every byte of the AEAD's output.
 private theorem keyStream_succ (key : Key) (counter : UInt32) (nonce : Nonce) (blocks : Nat) :
     keyStream key counter nonce (blocks + 1)
       = keyStream key counter nonce blocks
-        ++ Base.packBytes (block key (counter + UInt32.ofNat blocks) nonce) := by
+        ++ Base.bytesOfVector (block key (counter + UInt32.ofNat blocks) nonce) := by
   simp only [keyStream, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
 
 /-- The keystream has 64 bytes for each block. -/
@@ -260,19 +255,18 @@ theorem size_keyStream (key : Key) (counter : UInt32) (nonce : Nonce) (blocks : 
   induction blocks with
   | zero => rfl
   | succ n ih =>
-    rw [keyStream_succ, ByteArray.size_append, ih, Base.size_packBytes]
+    rw [keyStream_succ, ByteArray.size_append, ih, Base.size_bytesOfVector]
     omega
 
-/-- Byte `j` of the keystream is byte `j % 64` of the block at counter plus `j / 64`, RFC 8439 §2.4.
-
-Every byte past the requested blocks reads as zero. -/
+/-- Byte `j` of the keystream is byte `j % 64` of the block at counter plus `j / 64`. -/
 theorem byteAtOrZero_keyStream (key : Key) (counter : UInt32) (nonce : Nonce) (blocks j : Nat) :
+    -- Byte `j` of the keystream of `blocks` blocks, read as zero past its end, is as follows.
     Base.byteAtOrZero (keyStream key counter nonce blocks) j
+      -- Within the requested blocks, each block of 64 input bytes has its own counter.
       = if j < 64 * blocks then
-          -- RFC 8439 §2.4 encrypts byte `j` of the input with byte `j % 64` of this block.
-          --
-          -- Its counter is the initial one plus `j / 64`, so each input block has its own counter.
+          -- RFC 8439 §2.4 encrypts byte `j` with byte `j % 64` of the block at counter + `j / 64`.
           (block key (counter + UInt32.ofNat (j / 64)) nonce)[j % 64]'(Nat.mod_lt _ (by decide))
+        -- Every byte past the requested blocks reads as zero.
         else 0 := by
   induction blocks with
   | zero => simp [keyStream, Base.byteAtOrZero_of_size_le]
@@ -284,33 +278,32 @@ theorem byteAtOrZero_keyStream (key : Key) (counter : UInt32) (nonce : Nonce) (b
       · -- Byte `j` falls in the appended block, at offset `j % 64`.
         have hlt : j < 64 * (n + 1) := by omega
         have hm : j - 64 * n = j % 64 := by omega
-        simp [hj, hlt, hq, Base.byteAtOrZero, hm, Base.packBytes, ByteArray.getElem_eq_getElem_data]
+        simp [hj, hlt, hq, Base.byteAtOrZero, hm, Base.bytesOfVector,
+            ByteArray.getElem_eq_getElem_data]
         exact dite_eq_left (by omega)
       · simp [hj, show ¬j < 64 * (n + 1) by omega]
         exact Base.byteAtOrZero_of_size_le (by simp; omega)
 
-/-- The cipher accepts exactly when the counter does not wrap.
-
-Its output then has the length of the input, and each byte is XORed with its keystream byte.
-
-So a cipher that leaves a byte unencrypted, or reuses a counter, fails it. -/
+/-- The cipher accepts exactly when the counter does not wrap, and then XORs in the keystream. -/
 theorem crypt_eq_ok_iff (key : Key) (counter : UInt32) (nonce : Nonce)
     (input output : ByteArray) :
+    -- The cipher returns `output` on `input`.
     crypt key counter nonce input = .ok output ↔
-      -- RFC 8439 §2.3 makes the block counter 32 bits, and §2.4 adds `j / 64` to it at byte `j`.
-      counter.toNat + (input.size + 63) / 64 ≤ 2 ^ 32 ∧ output.size = input.size ∧
+      -- The counter does not wrap: RFC 8439 §2.3 makes it 32 bits; §2.4 adds `j / 64` at byte `j`.
+      counter.toNat + input.size.ceilDiv 64 ≤ 2 ^ 32 ∧
+        -- The output has the length of the input.
+        output.size = input.size ∧
+        -- Every input byte is covered, so a keystream shorter than the input fails this claim.
+        ∀ j < input.size,
         -- Byte `j` of the output is byte `j` of the input XOR a byte of the keystream.
-        --
-        -- That byte is byte `j % 64` of block `counter + j / 64`.
-        --
-        -- A keystream shorter than the input would leave the bytes past its end in plaintext.
-        ∀ j < input.size, Base.byteAtOrZero output j = Base.byteAtOrZero input j ^^^
+        Base.byteAtOrZero output j = Base.byteAtOrZero input j ^^^
+        -- That byte is byte `j % 64` of block `counter + j / 64`, so a reused counter fails this.
         (block key (counter + UInt32.ofNat (j / 64)) nonce)[j % 64]'(Nat.mod_lt _ (by decide)) := by
   -- The keystream covers every byte of the input.
   have hks : ∀ j < input.size,
-      Base.byteAtOrZero (keyStream key counter nonce ((input.size + 63) / 64)) j
+      Base.byteAtOrZero (keyStream key counter nonce (input.size.ceilDiv 64)) j
         = (block key (counter + UInt32.ofNat (j / 64)) nonce)[j % 64]'(Nat.mod_lt _ (by decide)) :=
-    fun j hj => by rw [byteAtOrZero_keyStream, ite_eq_left (by omega)]
+    fun j hj => by rw [byteAtOrZero_keyStream, ite_eq_left (by unfold Nat.ceilDiv; omega)]
   unfold crypt
   constructor
   · intro h
@@ -329,34 +322,30 @@ theorem crypt_eq_ok_iff (key : Key) (counter : UInt32) (nonce : Nonce)
     · rw [ite_eq_left hj, hb j hj, hks j hj]
     · rw [ite_eq_right hj, Base.byteAtOrZero_of_size_le (by omega)]
 
-/-- The AEAD accepts exactly when the AAD length fits in 64 bits and the counter does not wrap.
-
-These are the limits of RFC 8439 §2.8.
-
-Its ciphertext then has the length of the plaintext, XOR the keystream from block 1.
-
-Its tag is the Poly1305 tag of the padded AAD, ciphertext and lengths, RFC 8439 §2.8. -/
+/-- The AEAD accepts exactly within the limits of RFC 8439 §2.8, with this ciphertext and tag. -/
 theorem encrypt_eq_ok_iff (key : Key) (nonce : Nonce) (aad plaintext ciphertext : ByteArray)
     (tag : Tag) :
+    -- The AEAD returns `ciphertext` and `tag` on `aad` and `plaintext`.
     encrypt key nonce aad plaintext = .ok (ciphertext, tag) ↔
-      -- The AAD is below `2 ^ 64` bytes, and the plaintext at most `2 ^ 32 - 1` blocks of 64 bytes.
-      aad.size < 2 ^ 64 ∧ plaintext.size ≤ (2 ^ 32 - 1) * 64 ∧
+      -- The AAD length fits in 64 bits: the AAD is below `2 ^ 64` bytes.
+      aad.size < 2 ^ 64 ∧
+        -- The counter does not wrap: the plaintext is at most `2 ^ 32 - 1` blocks of 64 bytes.
+        plaintext.size ≤ (2 ^ 32 - 1) * 64 ∧
         -- The ciphertext then has the length of the plaintext.
         ciphertext.size = plaintext.size ∧
         -- Byte `j` of the ciphertext is byte `j` of the plaintext XOR a byte of the keystream.
-        --
-        -- That byte is byte `j % 64` of block `1 + j / 64`.
         (∀ j < plaintext.size, Base.byteAtOrZero ciphertext j = Base.byteAtOrZero plaintext j ^^^
-          -- RFC 8439 §2.8 starts the counter at 1, since §2.6 makes the Poly1305 key from block 0.
+          -- That byte is byte `j % 64` of block `1 + j / 64`, as §2.8 leaves block 0 to Poly1305.
           (block key (1 + UInt32.ofNat (j / 64)) nonce)[j % 64]'(Nat.mod_lt _ (by decide))) ∧
         -- The tag is the Poly1305 tag of the padded AAD, ciphertext and lengths, RFC 8439 §2.8.
-        --
-        -- The Poly1305 key is the first 32 bytes of block 0, RFC 8439 §2.6.
-        tag = poly1305 (Vector.ofFn fun i : Fin 32 => (block key 0 nonce)[i.val]'(by omega))
+        tag = poly1305
+          -- The Poly1305 key is the first 32 bytes of block 0, RFC 8439 §2.6.
+          (Vector.ofFn fun i : Fin 32 => (block key 0 nonce)[i.val]'(by omega))
+          -- The AAD and the ciphertext, each padded to a multiple of 16 bytes, precede the lengths.
           (aad ++ pad16 aad ++ ciphertext ++ pad16 ciphertext ++
             -- The lengths are 8 bytes each, least significant first.
-            Base.packBytes (Base.ByteOrder.toLE 8 aad.size) ++
-            Base.packBytes (Base.ByteOrder.toLE 8 ciphertext.size)) := by
+            Base.bytesOfVector (Base.ByteOrder.toLE 8 aad.size) ++
+            Base.bytesOfVector (Base.ByteOrder.toLE 8 ciphertext.size)) := by
   unfold encrypt checkLengths
   by_cases ha : aad.size ≥ 2 ^ 64
   · simp only [ha, ite_true, bind, Except.bind, reduceCtorEq, false_iff]
@@ -369,7 +358,7 @@ theorem encrypt_eq_ok_iff (key : Key) (nonce : Nonce) (aad plaintext ciphertext 
   | error e =>
     -- A plaintext of at most `2 ^ 32 - 1` blocks leaves room for them after counter 1.
     simp only [crypt] at hc
-    rw [ite_eq_right (by simp; omega)] at hc
+    rw [ite_eq_right (by simp [Nat.ceilDiv]; omega)] at hc
     contradiction
   | ok c =>
     obtain ⟨_, hs, hb⟩ := (crypt_eq_ok_iff key 1 nonce plaintext c).mp hc
@@ -404,5 +393,12 @@ theorem pad16_eq_iff (bytes : ByteArray) (n : Nat) :
   · rintro ⟨h1, h2⟩
     have : (16 - bytes.size % 16) % 16 = n := by omega
     simp [pad16, this]
+
+/-! ## Error codes -/
+
+/-- Two errors with one code come from one constructor. -/
+theorem ChaCha20Poly1305Error.code_injective (e₁ e₂ : ChaCha20Poly1305Error)
+    (h : e₁.code = e₂.code) : e₁.ctorIdx = e₂.ctorIdx := by
+  code_injective ChaCha20Poly1305Error.code
 
 end EthLib.Cryptography.ChaCha20Poly1305

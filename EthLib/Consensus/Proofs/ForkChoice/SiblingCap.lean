@@ -74,7 +74,7 @@ theorem isAncestor_of_blockTree_ancestor {root ancestor : Root}
     {block ancestorBlock : BeaconBlock preset fork} (found : store.blocks[root]? = some block)
     (ancestorFound : store.blocks[ancestor]? = some ancestorBlock)
     (above : (blockTree lower).Ancestor (some ancestor) (some root)) :
-    store.isAncestor ⟨root, .pending⟩ ⟨ancestor, .pending⟩ = .ok true := by
+    store.isAncestor { root } { root := ancestor } = .ok true := by
   obtain ⟨n, chain⟩ := above
   induction n generalizing root block with
   | zero =>
@@ -114,30 +114,26 @@ private theorem isFullValidatorSetCovered_eq_false {head : Root} {state : Beacon
   · exact coveredOk
   · exact absurd coveredOk whole
 
-/-- The store's weight of the committees of a range covers the stake of a set of validators.
-
-Each member of the set must count where the store counts.
-
-Before PQ it is active in the source of balances.
-
-From PQ it is a voter of fork choice there.
-
-Each must be in every set of members read for the range, except in one case.
-
-That case is before PQ when the range holds a whole epoch.
-
-Before PQ the store weighs such a range by the total active balance. -/
+/-- The store's weight of the committees of a range covers the stake of a set of validators. -/
 private theorem stake_le_of_active_of_reads {head : Root} {state : BeaconState preset fork}
     {startSlot endSlot : Slot} {weight : Gwei} {W : Finset ValidatorIndex}
+    -- With `state` as the source of balances, the committees of the range weigh `weight`.
     (weightOk : store.computeCommitteeWeightBetweenSlots config head state startSlot endSlot = .ok weight)
+    -- Before PQ each member of `W` is active in `state` at its current epoch.
+    --
+    -- From PQ each member is a voter of fork choice there.
     (counted : ∀ v ∈ W, ∃ validator, state.validators.data[v.toNat]? = some validator ∧
       (fork < .pq → isAttestingAtFork state v validator (getCurrentEpoch state) = true) ∧
       ∀ (pq : .pq ≤ fork) indices,
         getForkChoiceIndices state pq = .ok indices → v ∈ indices)
+    -- Each member is in the committees read for the range.
+    --
+    -- Before PQ a range with a whole epoch needs no such membership.
     (reads : (fork < .pq → ¬ isFullValidatorSetCovered preset startSlot endSlot = .ok true) →
       ∀ v ∈ W, ∀ participants,
         store.getCommitteesBetweenSlots config head startSlot endSlot = .ok participants →
           v ∈ participants) :
+    -- The effective balances of `W` in `state` sum to at most `weight`.
     stake (fun v => balanceAt state v.toNat) W ≤ weight.toNat := by
   -- From PQ the store weighs the members of the committees that are voters of fork choice.
   by_cases pq : .pq ≤ fork
@@ -172,23 +168,35 @@ theorem near_of_partialRange {parentSlot currentSlot firstSlot lastSlot : Slot}
     simp only [UInt64.toNat_one] at value
     omega)
 
-/-- A vote in the subtree of a child of a known parent is from a slot after the parent, before now.
-
-Those are the slots from the one after the parent to the one before the current slot. -/
-theorem Store.slot_mem_range_of_voteOrigin (lower : store.ParentsBelow)
+/-- A vote in the subtree of a child of a known parent is from after the parent and before now. -/
+theorem Store.slot_mem_range_of_voteOrigin
+    -- Each known block with a known parent sits at a later slot than its parent.
+    (lower : store.ParentsBelow)
+    -- The child and parent roots and blocks, the slots, a validator and an attestation.
     {child parentRoot : Root} {childBlock parentBlock : BeaconBlock preset fork}
     {currentSlot firstSlot lastSlot : Slot} {v : ValidatorIndex}
     {attestation : Attestation preset fork}
+    -- The store holds `parentBlock` at `parentRoot`.
     (parentFound : store.blocks[parentRoot]? = some parentBlock)
+    -- The store holds `childBlock` at `child`.
     (childFound : store.blocks[child]? = some childBlock)
+    -- The parent root of `childBlock` is `parentRoot`.
     (childParent : childBlock.parentRoot = parentRoot)
+    -- The current slot of the store is `currentSlot`.
     (slotOk : store.getCurrentSlot config = .ok currentSlot)
+    -- The slot after the parent is `firstSlot`, without overflow.
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
+    -- The slot before the current slot is `lastSlot`, without underflow.
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
+    -- The attestation carries the facts behind a latest vote of `v` in the store.
     (origin : store.VoteOrigin config v attestation)
+    -- The block that the attestation votes for is `child` or a descendant of it.
     (above : (Store.blockTree lower).Ancestor (some child)
       (some attestation.data.beaconBlockRoot)) :
-    firstSlot ≤ attestation.data.slot ∧ attestation.data.slot ≤ lastSlot := by
+    -- The slot of the attestation is at least the slot after the parent.
+    firstSlot ≤ attestation.data.slot ∧
+    -- It is at most the slot before the current slot.
+    attestation.data.slot ≤ lastSlot := by
   obtain ⟨voted, votedFound, votedLe⟩ := origin.voted
   have heights := above.height_le
   rw [Store.blockTree_height_of childFound, Store.blockTree_height_of votedFound] at heights
@@ -208,26 +216,32 @@ theorem Store.slot_mem_range_of_voteOrigin (lower : store.ParentsBelow)
 
 /-- A vote in the subtree of a child of a known block is from a member of the committees read. -/
 private theorem mem_committees_of_voteOrigin {checks : SignatureChecks}
+    -- Each known block with a known parent sits at a later slot than its parent.
     (lower : store.ParentsBelow)
     -- The anchor block must not be after its state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The store must be built with one setting of the checks.
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
-    -- Both lookaheads of the seed must be at least one epoch.
+    -- The lookahead `MIN_SEED_LOOKAHEAD` of the seed must be at least one epoch.
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
+    -- The lookahead `MAX_SEED_LOOKAHEAD` of the seed must be at least one epoch.
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- The ring of mixes must be longer than the minimum lookahead plus two epochs.
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     {head child parentRoot : Root} {childBlock parentBlock : BeaconBlock preset fork}
     {currentSlot firstSlot lastSlot : Slot} {participants : Std.TreeSet ValidatorIndex}
     {v : ValidatorIndex} {attestation : Attestation preset fork}
+    -- The store holds `parentBlock` at `parentRoot`.
     (parentFound : store.blocks[parentRoot]? = some parentBlock)
+    -- The store holds `childBlock` at `child`.
     (childFound : store.blocks[child]? = some childBlock)
+    -- The parent root of `childBlock` is `parentRoot`.
     (childParent : childBlock.parentRoot = parentRoot)
-    -- The head descends from that block.
-    (descends : store.isAncestor ⟨head, .pending⟩ ⟨parentRoot, .pending⟩ = .ok true)
+    -- The head descends from the parent.
+    (descends : store.isAncestor { root := head } { root := parentRoot } = .ok true)
+    -- The current slot of the store is `currentSlot`.
     (slotOk : store.getCurrentSlot config = .ok currentSlot)
-    -- The range starts after that block.
+    -- The range starts after the parent.
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
     -- It ends before the current slot.
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
@@ -236,11 +250,14 @@ private theorem mem_committees_of_voteOrigin {checks : SignatureChecks}
       (computeEpochAtSlot preset parentBlock.slot).toNat + 1)
     -- The rule reads its committees in the state of the head.
     (participantsOk : store.getCommitteesBetweenSlots config head firstSlot lastSlot = .ok participants)
+    -- The attestation carries the facts behind a latest vote of `v` in the store.
     (origin : store.VoteOrigin config v attestation)
+    -- The block that the attestation votes for is `child` or a descendant of it.
     (above : (Store.blockTree lower).Ancestor (some child)
       (some attestation.data.beaconBlockRoot))
     -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
     (window : .pq ≤ fork → RingWindow preset) :
+    -- The validator `v` is a member of the committees read.
     v ∈ participants := by
   obtain ⟨low, high⟩ := Store.slot_mem_range_of_voteOrigin lower parentFound childFound childParent
     slotOk firstOk lastOk origin above
@@ -305,18 +322,28 @@ private theorem mem_committees_of_voteOrigin {checks : SignatureChecks}
       (Store.blockState_ok_iff.mpr headFound) (count ▸ below)
       ((kept _ _ rfl).trans committeeOk) member
 
-/-- A supporter of a child of a root voted with an attestation that the store checked.
-
-Its vote is in the subtree of the child, which is a known block with that parent root. -/
+/-- A supporter of a child of a root voted with an attestation that the store checked. -/
 theorem Store.ForwardReachableWith.exists_voteOrigin_of_mem_supporters {checks : SignatureChecks}
+    -- The handlers build the store from the anchor, with one check setting and a forward clock.
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
-    {lower : store.ParentsBelow} {state : BeaconState preset fork} {nodes : List ForkChoiceNode}
+    -- Each known block with a known parent sits at a later slot than its parent.
+    {lower : store.ParentsBelow}
+    -- The state of the voters, the nodes of the view, the child, its parent root and a position.
+    {state : BeaconState preset fork} {nodes : List ForkChoiceNode}
     {c : Option Root} {parentRoot : Root} {i : ℕ}
+    -- In the tree of the store, `c` is a child of `parentRoot`.
     (isChild : (Store.blockTree lower).IsChild c (some parentRoot))
+    -- Position `i` is a voter of `state` whose latest vote in the view is in the subtree of `c`.
     (supporter : i ∈ supporters (Store.voters state) (Store.view lower nodes) c) :
+    -- The child `c` is a root `child`, with a block and an attestation behind the vote.
     ∃ child childBlock attestation, c = some child ∧
-      store.blocks[child]? = some childBlock ∧ childBlock.parentRoot = parentRoot ∧
+      -- The store holds `childBlock` at `child`.
+      store.blocks[child]? = some childBlock ∧
+      -- The parent root of `childBlock` is `parentRoot`.
+      childBlock.parentRoot = parentRoot ∧
+      -- The attestation carries the facts behind a latest vote of position `i` in the store.
       store.VoteOrigin config i.toUInt64 attestation ∧
+      -- The block that the attestation votes for is `child` or a descendant of it.
       (Store.blockTree lower).Ancestor (some child) (some attestation.data.beaconBlockRoot) := by
   classical
   simp only [supporters, Finset.mem_filter] at supporter
@@ -398,34 +425,36 @@ theorem Store.attesting_of_mem_voters {state : BeaconState preset fork} {i : ℕ
       simpa [isAttestingAtFork, pq, Nat.toUInt64_eq, UInt64.ofNat_toNat] using inside
     · simpa [listActiveAt, isAttestingAtFork, pq] using active
 
-/-- Two siblings and a set supporting neither weigh at most a finite window, plus one boost.
-
-This is the disjoint-set bound used in Lemma 2 of [arXiv 2405.00549v4][fcr], Appendix A.1.
-
-It needs no committee read or history of the store.
-
-[fcr]: https://arxiv.org/abs/2405.00549v4
--/
+/-- Two siblings and a set supporting neither weigh at most a finite window, plus one boost. -/
 theorem Store.weight_add_weight_add_stake_le_stake_withBoost_of_isChild {β : Type}
+    -- Any tree, view and state serve, with no committee read or history of the store.
     {T : BlockTree β} (G : View ℕ β T) {state : BeaconState preset fork}
-    -- The registry limit makes the conversion of supporter indices to validator indices injective.
-    (within : state.RegistryWithinLimit) (boosted : Option β) (score : ℕ)
+    -- Each position of the registry fits a 64-bit validator index.
+    (indexable : state.RegistryIndexable) (boosted : Option β) (score : ℕ)
     {parent child sibling : β} {N window : Finset ValidatorIndex}
-    -- The siblings are children of one node in any tree, with the votes of any view of it.
-    (isChild : T.IsChild child parent) (siblingIsChild : T.IsChild sibling parent)
+    -- The node `child` is a child of `parent` in the tree.
+    (isChild : T.IsChild child parent)
+    -- The node `sibling` is a child of `parent` too.
+    (siblingIsChild : T.IsChild sibling parent)
+    -- The sibling is not `child`.
     (distinct : sibling ≠ child)
     -- The window contains every supporter index.
     (supportersInside : ∀ i ∈ supporters (voters state) G child ∪
       supporters (voters state) G sibling, i.toUInt64 ∈ window)
     -- It also contains every member of the additional set.
     (inside : N ⊆ window)
+    -- No member of `N` supports `child` or the sibling.
     (neither : ∀ v ∈ N, v.toNat ∉ supporters (voters state) G child ∧
       v.toNat ∉ supporters (voters state) G sibling) :
+    -- Take the weight of `child` in the view with the boost.
     weight (voters state).insertNone (boostStake (balanceAt state) score)
         (G.withBoost boosted) child +
+      -- Add the weight of the sibling in the same view.
       weight (voters state).insertNone (boostStake (balanceAt state) score)
         (G.withBoost boosted) sibling +
+      -- Add the stake of `N`.
       stake (fun v => balanceAt state v.toNat) N ≤
+    -- The sum is at most the window's stake plus the score, as in arXiv 2405.00549v4, Lemma 2.
     stake (fun v => balanceAt state v.toNat) window + score := by
   classical
   -- The boost counts once for both siblings.
@@ -443,7 +472,7 @@ theorem Store.weight_add_weight_add_stake_le_stake_withBoost_of_isChild {β : Ty
     intro i member
     have member : i ∈ Store.voters state := by
       rcases Finset.mem_union.mp member with h | h <;> exact Finset.mem_of_mem_filter _ h
-    exact toNat_toUInt64_of_lt within (Store.attesting_of_mem_voters member).1
+    exact toNat_toUInt64_of_indexable indexable (Store.attesting_of_mem_voters member).1
   -- A latest vote cannot lie in the subtrees of two distinct children.
   --
   -- So the supporters of the two siblings are disjoint.
@@ -482,93 +511,103 @@ theorem Store.weight_add_weight_add_stake_le_stake_withBoost_of_isChild {β : Ty
     exact supportersInside i hi
   · exact inside hN
 
-/-- Two sibling blocks and a set supporting neither weigh at most a finite window, plus one boost.
-
-The window contains every supporter index and every member of the additional set. -/
+/-- Two sibling blocks and a set supporting neither weigh at most a window, plus one boost. -/
 theorem Store.weight_add_weight_add_stake_le_stake_withBoost
+    -- Each known block with a known parent sits at a later slot than its parent.
     (lower : store.ParentsBelow) {state : BeaconState preset fork}
-    (within : state.RegistryWithinLimit)
+    -- Each position of the registry fits a 64-bit validator index.
+    (indexable : state.RegistryIndexable)
+    -- The nodes of the view, the boosted block and the score of the boost.
     (nodes : List ForkChoiceNode) (boosted : Option (Option Root)) (score : ℕ)
+    -- A block, its parent root, a sibling, and the sets `N` and `window`.
     {root parent : Root} {sibling : Option Root} {block : BeaconBlock preset fork}
     {N window : Finset ValidatorIndex}
-    (found : store.blocks[root]? = some block) (parentRoot : block.parentRoot = parent)
+    -- The store holds `block` at `root`.
+    (found : store.blocks[root]? = some block)
+    -- The parent root of `block` is `parent`.
+    (parentRoot : block.parentRoot = parent)
+    -- The sibling is a child of `parent` in the view of the nodes.
     (siblingChild : sibling ∈ children (view lower nodes) (some parent))
+    -- The sibling is not the block at `root`.
     (distinct : sibling ≠ some root)
+    -- The window contains the index of every supporter of the block or of the sibling.
     (supportersInside : ∀ i ∈ supporters (voters state) (view lower nodes) (some root) ∪
       supporters (voters state) (view lower nodes) sibling, i.toUInt64 ∈ window)
+    -- The window contains every member of `N`.
     (inside : N ⊆ window)
+    -- No member of `N` supports the block or the sibling.
     (neither : ∀ v ∈ N, v.toNat ∉ supporters (voters state) (view lower nodes) (some root) ∧
       v.toNat ∉ supporters (voters state) (view lower nodes) sibling) :
+    -- Take the weight of the block in the view with the boost.
     weight (voters state).insertNone (boostStake (balanceAt state) score)
         ((view lower nodes).withBoost boosted) (some root) +
+      -- Add the weight of the sibling in the same view.
       weight (voters state).insertNone (boostStake (balanceAt state) score)
         ((view lower nodes).withBoost boosted) sibling +
+      -- Add the stake of `N`.
       stake (fun v => balanceAt state v.toNat) N ≤
+    -- The sum is at most the stake of the window plus the score of the boost.
     stake (fun v => balanceAt state v.toNat) window + score :=
-  weight_add_weight_add_stake_le_stake_withBoost_of_isChild (view lower nodes) within boosted
+  weight_add_weight_add_stake_le_stake_withBoost_of_isChild (view lower nodes) indexable boosted
     score (Store.blockTree_isChild_iff.mpr ⟨block, found, parentRoot⟩)
     (mem_children.mp siblingChild).2 distinct supportersInside inside neither
 
-/-- Two children of a block weigh together at most the rule's count, plus the score of the boost.
-
-The count is the weight of the committees from the slot after the parent to the slot before now.
-
-A set of validators that support neither child adds its stake to the left side. -/
+/-- Two children of a block weigh together at most the rule's count, plus the score of the boost. -/
 theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
-    {checks : SignatureChecks} (lower : store.ParentsBelow)
+    {checks : SignatureChecks}
+    -- Each known block with a known parent sits at a later slot than its parent.
+    (lower : store.ParentsBelow)
     -- The anchor block must not be after its state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
-    -- The store must be built with one setting of the checks.
-    --
-    -- Every latest vote must come from an attestation that the store checked.
+    -- The store uses one setting of the checks, and each latest vote is from a checked attestation.
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
-    -- Both lookaheads of the seed must be at least one epoch.
+    -- The lookahead `MIN_SEED_LOOKAHEAD` of the seed must be at least one epoch.
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
+    -- The lookahead `MAX_SEED_LOOKAHEAD` of the seed must be at least one epoch.
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- The ring of mixes must be longer than the minimum lookahead plus two epochs.
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    -- A validator counts in the given state when it counts in its active stake and is not slashed.
+    -- In `state`, an unslashed validator of the active stake counts, with its effective balance.
     --
-    -- Before PQ it counts when it is active there, and from PQ when it attests.
-    --
-    -- Its stake is its effective balance.
-    --
-    -- That state is also the source of balances of the count.
-    --
-    -- The registry of the state must hold at most the validators that the preset allows.
-    {state : BeaconState preset fork} (within : state.RegistryWithinLimit)
-    -- The weights are those of the model of the store with the boost.
-    --
-    -- They hold for any boosted block and score.
+    -- Before PQ that stake is of the active validators, and from PQ of those that attest.
+    {state : BeaconState preset fork}
+    -- Each position of the state's registry must fit a 64-bit index.
+    (indexable : state.RegistryIndexable)
+    -- The weights are those of the model of the store, with any boosted block and score.
     (nodes : List ForkChoiceNode) (boosted : Option (Option Root)) (score : ℕ)
     {head root : Root} {sibling : Option Root} {block parentBlock : BeaconBlock preset fork}
     {currentSlot firstSlot lastSlot : Slot} {maximumSupport : Gwei}
+    -- The store holds `block` at `root`.
     (found : store.blocks[root]? = some block)
+    -- The store holds `parentBlock` at the parent root of `block`.
     (parentFound : store.blocks[block.parentRoot]? = some parentBlock)
+    -- The sibling is a child of the parent in the view of the nodes.
     (siblingChild : sibling ∈ children (view lower nodes) (some block.parentRoot))
+    -- The sibling is not the block at `root`.
     (distinct : sibling ≠ some root)
     -- The rule reads the committees in the state of the head, which descends from the parent.
-    (descends : store.isAncestor ⟨head, .pending⟩ ⟨block.parentRoot, .pending⟩ = .ok true)
+    (descends : store.isAncestor { root := head } { root := block.parentRoot } = .ok true)
+    -- The current slot of the store is `currentSlot`.
     (slotOk : store.getCurrentSlot config = .ok currentSlot)
+    -- The slot after the parent is `firstSlot`, without overflow.
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
+    -- The slot before the current slot is `lastSlot`, without underflow.
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
+    -- The count is the weight in `state` of the committees from `firstSlot` to `lastSlot`.
     (maximumOk : store.computeCommitteeWeightBetweenSlots config head state firstSlot lastSlot =
       .ok maximumSupport)
     {N : Finset ValidatorIndex}
-    -- Each validator of the set must count in that range.
-    --
-    -- It must be a member of its committees, and count where the store counts.
-    --
-    -- Before PQ it counts when it is active in the source.
-    --
-    -- From PQ it counts when it is a voter of fork choice there.
+    -- Each validator of `N` is a member of the committees read over the range.
     (inside : ∀ v ∈ N, (∀ participants,
       store.getCommitteesBetweenSlots config head firstSlot lastSlot = .ok participants →
-        v ∈ participants) ∧ ∃ validator,
+        v ∈ participants) ∧
+      -- It is in the registry of `state`: active before PQ, a voter of fork choice from PQ.
+      ∃ validator,
       state.validators.data[v.toNat]? = some validator ∧
         (fork < .pq → isAttestingAtFork state v validator (getCurrentEpoch state) = true) ∧
         ∀ (pq : .pq ≤ fork) indices,
           getForkChoiceIndices state pq = .ok indices → v ∈ indices)
+    -- No member of `N` supports the block or the sibling.
     (neither : ∀ v ∈ N, v.toNat ∉ supporters (voters state) (view lower nodes) (some root) ∧
       v.toNat ∉ supporters (voters state) (view lower nodes) sibling)
     -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
@@ -586,11 +625,15 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
     -- `near_of_partialRange` gives it from a range without a whole epoch.
     (near : .pq ≤ fork → (computeEpochAtSlot preset currentSlot).toNat ≤
       (computeEpochAtSlot preset parentBlock.slot).toNat + 1) :
+    -- Take the weight of the block in the view with the boost.
     weight (voters state).insertNone (boostStake (balanceAt state) score)
         ((view lower nodes).withBoost boosted) (some root) +
+      -- Add the weight of the sibling in the same view.
       weight (voters state).insertNone (boostStake (balanceAt state) score)
         ((view lower nodes).withBoost boosted) sibling +
+      -- Add the stake of `N`, a set of validators that support neither child.
       stake (fun v => balanceAt state v.toNat) N ≤
+    -- The sum is at most the count plus the score of the boost.
     maximumSupport.toNat + score := by
   classical
   have isChild : (Store.blockTree lower).IsChild (some root) (some block.parentRoot) :=
@@ -600,7 +643,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
   set S' := supporters (Store.voters state) (Store.view lower nodes) sibling with hS'
   -- The finite pool holds both supporter images and the validators supporting neither child.
   set pool := (S ∪ S').image Nat.toUInt64 ∪ N with hPool
-  have cap := Store.weight_add_weight_add_stake_le_stake_withBoost lower within nodes boosted
+  have cap := Store.weight_add_weight_add_stake_le_stake_withBoost lower indexable nodes boosted
     score found rfl siblingChild distinct
     (window := pool) (fun i hi => Finset.mem_union_left _ (Finset.mem_image.mpr ⟨i, hi, rfl⟩))
     (fun _ member => Finset.mem_union_right _ member) neither
@@ -614,7 +657,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
     apply Store.attesting_of_mem_voters
     rcases Finset.mem_union.mp member with h | h <;> exact Finset.mem_of_mem_filter _ h
   have back : ∀ i ∈ S ∪ S', i.toUInt64.toNat = i := fun i member =>
-    toNat_toUInt64_of_lt within (voter i member).1
+    toNat_toUInt64_of_indexable indexable (voter i member).1
   refine stake_le_of_active_of_reads maximumOk (fun v member => ?_) (fun whole v member => ?_)
   · rcases Finset.mem_union.mp member with image | hN
     -- At PQ the cover puts each supporter in the current core.
@@ -663,53 +706,51 @@ theorem Store.ForwardReachableWith.weight_add_weight_add_stake_le_withBoost
     ring parentFound childFound childParent descends slotOk firstOk lastOk currentNear
     participantsOk origin above window
 
-/-- Two children of a block and the rule's discount weigh at most its count, plus a boost score.
-
-So the discount never exceeds the count plus the score.
-
-The count is the weight of the committees from the slot after the parent to the slot before now.
-
-The discount is the rule's discount of the first child, for the empty slots before it. -/
+/-- Two children of a block and the rule's discount weigh at most its count, plus a boost score. -/
 theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
-    {checks : SignatureChecks} (lower : store.ParentsBelow)
+    {checks : SignatureChecks}
+    -- Each known block with a known parent sits at a later slot than its parent.
+    (lower : store.ParentsBelow)
     -- The anchor block must not be after its state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
-    -- The store must be built with one setting of the checks.
-    --
-    -- Every latest vote must come from an attestation that the store checked.
+    -- The store uses one setting of the checks, and each latest vote is from a checked attestation.
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
-    -- Both lookaheads of the seed must be at least one epoch.
+    -- The lookahead `MIN_SEED_LOOKAHEAD` of the seed must be at least one epoch.
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
+    -- The lookahead `MAX_SEED_LOOKAHEAD` of the seed must be at least one epoch.
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- The ring of mixes must be longer than the minimum lookahead plus two epochs.
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    -- A validator counts in the given state when it counts in its active stake and is not slashed.
+    -- In `state`, an unslashed validator of the active stake counts, with its effective balance.
     --
-    -- Before PQ it counts when it is active there, and from PQ when it attests.
-    --
-    -- Its stake is its effective balance.
-    --
-    -- That state is also the source of balances of the rule.
-    --
-    -- The registry of the state must hold at most the validators that the preset allows.
-    {state : BeaconState preset fork} (within : state.RegistryWithinLimit)
-    -- The weights are those of the model of the store with the boost.
-    --
-    -- They hold for any boosted block and score.
+    -- Before PQ that stake is of the active validators, and from PQ of those that attest.
+    {state : BeaconState preset fork}
+    -- Each position of the state's registry must fit a 64-bit index.
+    (indexable : state.RegistryIndexable)
+    -- The weights are those of the model of the store, with any boosted block and score.
     (nodes : List ForkChoiceNode) (boosted : Option (Option Root)) (score : ℕ)
     {head root : Root} {sibling : Option Root} {block parentBlock : BeaconBlock preset fork}
     {currentSlot firstSlot lastSlot : Slot} {maximumSupport discount : Gwei}
+    -- The store holds `block` at `root`.
     (found : store.blocks[root]? = some block)
+    -- The store holds `parentBlock` at the parent root of `block`.
     (parentFound : store.blocks[block.parentRoot]? = some parentBlock)
+    -- The sibling is a child of the parent in the view of the nodes.
     (siblingChild : sibling ∈ children (view lower nodes) (some block.parentRoot))
+    -- The sibling is not the block at `root`.
     (distinct : sibling ≠ some root)
     -- The count and the discount both read the state of the head, which descends from the parent.
-    (descends : store.isAncestor ⟨head, .pending⟩ ⟨block.parentRoot, .pending⟩ = .ok true)
+    (descends : store.isAncestor { root := head } { root := block.parentRoot } = .ok true)
+    -- The current slot of the store is `currentSlot`.
     (slotOk : store.getCurrentSlot config = .ok currentSlot)
+    -- The slot after the parent is `firstSlot`, without overflow.
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
+    -- The slot before the current slot is `lastSlot`, without underflow.
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
+    -- The count is the weight in `state` of the committees from `firstSlot` to `lastSlot`.
     (maximumOk : store.computeCommitteeWeightBetweenSlots config head state firstSlot lastSlot =
       .ok maximumSupport)
+    -- The discount is that of the block at `root` in `state`, for the empty slots before it.
     (discountOk : store.computeEmptySlotSupportDiscount config head state root = .ok discount)
     -- From PQ the ring of attesting sets holds three epochs, written one epoch ahead.
     (window : .pq ≤ fork → RingWindow preset)
@@ -720,10 +761,15 @@ theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
     -- From PQ the current slot must be at most one epoch after the parent.
     (near : .pq ≤ fork → (computeEpochAtSlot preset currentSlot).toNat ≤
       (computeEpochAtSlot preset parentBlock.slot).toNat + 1) :
+    -- Take the weight of the block in the view with the boost.
     weight (voters state).insertNone (boostStake (balanceAt state) score)
         ((view lower nodes).withBoost boosted) (some root) +
+      -- Add the weight of the sibling in the same view.
       weight (voters state).insertNone (boostStake (balanceAt state) score)
-        ((view lower nodes).withBoost boosted) sibling + discount.toNat ≤
+        ((view lower nodes).withBoost boosted) sibling +
+      -- Add the discount.
+      discount.toNat ≤
+    -- The sum is at most the count plus the score, so the discount alone is too.
     maximumSupport.toNat + score := by
   -- The block is at or before the current slot.
   obtain ⟨blockState, blockStateFound, -, -⟩ := reached.reachable.blockStatesFromParents found
@@ -747,7 +793,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
         ↓reduceIte, pure, Except.pure, Except.ok.injEq] at discountOk
       exact discountOk.symm
     have bound := reached.weight_add_weight_add_stake_le_withBoost lower anchorSlot
-      minLookahead maxLookahead ring within nodes boosted score found parentFound siblingChild
+      minLookahead maxLookahead ring indexable nodes boosted score found parentFound siblingChild
       distinct descends slotOk firstOk lastOk maximumOk (N := ∅) (by simp) (by simp)
       window cover near
     rw [zero, stake_empty] at *
@@ -774,7 +820,7 @@ theorem Store.ForwardReachableWith.weight_add_weight_le_withBoost
     simp only [UInt64.toNat_one] at shortValue
     omega
   have bound := reached.weight_add_weight_add_stake_le_withBoost lower anchorSlot
-    minLookahead maxLookahead ring within nodes boosted score found parentFound siblingChild
+    minLookahead maxLookahead ring indexable nodes boosted score found parentFound siblingChild
     distinct descends slotOk firstOk lastOk maximumOk
     -- The votes for the parent from the empty slots before the block support neither child.
     --

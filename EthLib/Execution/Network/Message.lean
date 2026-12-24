@@ -16,7 +16,7 @@ A message on the wire is its message ID, then the RLP list of its data.
 
 The section Message Encoding of [`rlpx.md`][rlpx] defines this form.
 
-[rlpx]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/rlpx.md#message-encoding
+[rlpx]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/transport/rlpx.md#message-encoding
 
 Each transaction, header and access list of a message keeps the bytes it was read from.
 
@@ -30,10 +30,18 @@ namespace EthLib.Execution.Network
 open EthLib.Base
 open EthLib.Serialization.Rlp
 
-/-- The message ID of GetBlockAccessLists, from eth/71 on. -/
+/-- The message ID of GetBlockAccessLists, from eth/71 on.
+
+It is the ID in the heading [§GetBlockAccessLists (0x12)][message].
+
+[message]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#getblockaccesslists-0x12 -/
 def GET_BLOCK_ACCESS_LISTS_ID : Nat := 0x12
 
-/-- The message ID of BlockAccessLists, from eth/71 on. -/
+/-- The message ID of BlockAccessLists, from eth/71 on.
+
+It is the ID in the heading [§BlockAccessLists (0x13)][message].
+
+[message]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#blockaccesslists-0x13 -/
 def BLOCK_ACCESS_LISTS_ID : Nat := 0x13
 
 /-- A message of the eth capability. -/
@@ -172,26 +180,37 @@ def readEnvelope {α : Type} [Codec α] (item : Item) : Except RlpError (UInt64 
   | [i, p] => return (← i.field 0, ← p.field 1)
   | items => throw (.wrongFieldCount 2 items.length)
 
+/-- The fields of an envelope that may carry a part: its request ID, its part and its payload. -/
+structure EnvelopeWithPart (α β : Type) where
+  /-- The request ID, which a response copies from its request. -/
+  requestId : UInt64
+  /-- From eth/70, the first receipt index of a request or the incomplete flag of a response. -/
+  part : Option α
+  /-- The payload of the message. -/
+  payload : β
+  deriving DecidableEq, Repr
+
 /-- The request ID, the part and the payload of an envelope.
 
 The envelope is `[request-id, part, payload]` from eth/70 on, and `[request-id, payload]` before.
 -/
 def readWithPart {α β : Type} [Codec α] [Codec β] (version : EthVersion) (item : Item) :
-    Except RlpError (UInt64 × Option α × β) := do
+    Except RlpError (EnvelopeWithPart α β) := do
   -- Before eth/70, the envelope of EIP-2481, with no part.
   if version < .eth70 then
-    let (i, p) ← readEnvelope (α := β) item
-    return (i, none, p)
+    let (requestId, payload) ← readEnvelope (α := β) item
+    return { requestId, part := none, payload }
   -- From eth/70, EIP-7975 puts one item between the request ID and the list.
   else
     match ← item.fields 3 with
-    | [i, k, p] => return (← i.field 0, some (← k.field 1), ← p.field 2)
+    | [i, k, p] =>
+      return { requestId := ← i.field 0, part := some (← k.field 1), payload := ← p.field 2 }
     | items => throw (.wrongFieldCount 3 items.length)
 
 /-- The transactions, headers or access lists of a message, each with the bytes it was read from.
 
 Every other message has none. -/
-def kept : Message → List Encoded
+def encodedItems : Message → List Encoded
   | transactions txs | blockHeaders _ txs | pooledTransactions _ txs => txs
   | blockAccessLists _ ls => ls
   | _ => []
@@ -267,9 +286,13 @@ def ofItem (version : EthVersion) (id : Nat) (item : Item) (data : ByteArray) :
     return pooledTransactions i (← Encoded.zip txs (← payloadEncodings data))
   -- GetReceipts (0x0f) and Receipts (0x10); from eth/70, the forms of EIP-7975.
   else if id = GET_RECEIPTS_ID then
-    ((fun (i, k, hs) => getReceipts i k hs) <$> readWithPart version item).mapError .rlp
+    Except.mapError .rlp do
+      let fields ← readWithPart version item
+      return getReceipts fields.requestId fields.part fields.payload
   else if id = RECEIPTS_ID then
-    ((fun (i, b, ls) => receipts i b ls) <$> readWithPart version item).mapError .rlp
+    Except.mapError .rlp do
+      let fields ← readWithPart version item
+      return receipts fields.requestId fields.part fields.payload
   -- GetBlockAccessLists (0x12) and BlockAccessLists (0x13), from eth/71 by EIP-8159.
   else if id = GET_BLOCK_ACCESS_LISTS_ID ∧ EthVersion.eth71 ≤ version then
     ((fun (i, hs) => getBlockAccessLists i hs) <$> readEnvelope item).mapError .rlp
@@ -383,9 +406,7 @@ def receiptsResponse (version : EthVersion) (stored : Hash32 → Option (List It
     let lastIncomplete := lastIncomplete.getD false
     -- The response mirrors the request ID, by EIP-2481, and its lists follow the rule of a node.
     i == j && servesReceipts version stored firstIndex hashes lastIncomplete lists &&
-      -- Receipts (0x10): a set flag says that the last list would overflow a message of 10MB.
-      --
-      -- The section writes 10MB, and EthLib reads 10 MiB.
+      -- Receipts (0x10): a set flag says that the last list would overflow a message of 10 MiB.
       --
       -- EthLib's reading: the overflow is that of the response with its last list complete.
       --

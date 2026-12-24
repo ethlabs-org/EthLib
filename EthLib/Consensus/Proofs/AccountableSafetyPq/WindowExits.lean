@@ -525,8 +525,8 @@ theorem coreEntryLimitAt_le_exitCapAt (order : ExitChurnOrder config) {fork : Fo
   unfold coreEntryLimitAt
   split
   · rename_i limit computed
-    have exit : exitChurnLimit config u = .ok limit := by
-      simpa only [exitChurnLimit, gloas, ↓reduceIte, getCoreEntryChurnLimit] using computed
+    have exit : exitChurnLimitAtFork config u = .ok limit := by
+      simpa only [exitChurnLimitAtFork, gloas, ↓reduceIte, getCoreEntryChurnLimit] using computed
     exact exitChurnLimit_le_exitCapAt order totals exit
   · exact Nat.zero_le _
 
@@ -559,8 +559,8 @@ theorem coreEntryLimitAt_le_pinExitChurn (order : ExitChurnOrder config) {fork :
   unfold coreEntryLimitAt
   split
   · rename_i limit computed
-    have exit : exitChurnLimit config u = .ok limit := by
-      simpa only [exitChurnLimit, gloas, ↓reduceIte, getCoreEntryChurnLimit] using computed
+    have exit : exitChurnLimitAtFork config u = .ok limit := by
+      simpa only [exitChurnLimitAtFork, gloas, ↓reduceIte, getCoreEntryChurnLimit] using computed
     exact exitChurnLimit_le_exitCapAt order totals exit
   · exact Nat.zero_le _
 
@@ -1391,7 +1391,7 @@ theorem Run.pinChurnRates {g : ForkedBeaconState preset} {fork : Fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩) :
     (∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ pinExitChurn config preset) ∧
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ pinExitChurn config preset) ∧
     ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate →
@@ -1421,7 +1421,7 @@ private theorem Run.windowExitsPartials_le_open_carry {g : ForkedBeaconState pre
     (exitCap consolidationCap : ℕ)
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
@@ -1645,7 +1645,7 @@ private theorem Run.windowExitsPartials_le_open_post {g : ForkedBeaconState pres
     (exitCap consolidationCap : ℕ)
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
@@ -1707,7 +1707,7 @@ theorem Run.windowBookings_le_open {g : ForkedBeaconState preset} {fork : Fork}
     (exitCap consolidationCap : ℕ)
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
@@ -1761,7 +1761,7 @@ theorem Run.windowBookings_le_from {g : ForkedBeaconState preset} {fork : Fork}
     (exitCap consolidationCap : ℕ)
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
@@ -1814,7 +1814,7 @@ theorem Run.windowBookings_le_carry {g : ForkedBeaconState preset} {fork : Fork}
     (exitCap consolidationCap : ℕ)
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
@@ -4043,7 +4043,7 @@ It reads a consolidation churn of at most `consolidationCapAt A`. -/
 theorem TailCeiling.rates (order : ExitChurnOrder config) {x u : ForkedBeaconState preset}
     {tail : Run config checks x u} {A : Gwei} (ceiling : TailCeiling tail A) :
     (∀ {a b : ForkedBeaconState preset} (step : Step config checks a b), tail.Contains step →
-      ∀ rate : Gwei, exitChurnLimit config a.state = .ok rate →
+      ∀ rate : Gwei, exitChurnLimitAtFork config a.state = .ok rate →
         rate.toNat ≤ exitCapAt config preset A) ∧
     (∀ {a b : ForkedBeaconState preset} (step : Step config checks a b), tail.Contains step →
       ∀ rate : Gwei, getConsolidationChurnLimit config a.state = .ok rate →
@@ -4941,7 +4941,7 @@ theorem leavingBooked_le_caps (window : RingWindow preset) {fork : Fork} (caps :
     (leaving : Finset BLSPubkey) (exitCap consolidationCap : ℕ)
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
-        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap) :
@@ -5950,7 +5950,7 @@ theorem leavingBooked_le_open_with (window : RingWindow preset) {fork : Fork} (c
     (leaving : Finset BLSPubkey) (exitCap consolidationCap : ℕ)
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       (tail.append rest).Contains step → ∀ rate : Gwei,
-        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ exitCap)
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       (tail.append rest).Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)

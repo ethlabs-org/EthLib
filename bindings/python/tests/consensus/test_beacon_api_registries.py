@@ -40,7 +40,7 @@ def _validator(
 
 
 # One validator per status at epoch 20: its epochs and slashing, its balance and its status.
-# The conditions are those of the validator status document that the API links.
+# The conditions are those of ValidatorStatus in types/api.yaml of ethereum/beacon-APIs at 0145e00.
 REGISTRY = [
     ((FAR, FAR, FAR, FAR, False), 32_000_000_000, "pending_initialized"),
     ((9, 21, FAR, FAR, False), 32_000_000_001, "pending_queued"),
@@ -238,7 +238,7 @@ def test_identities() -> None:
 
 
 def test_identities_ssz_body() -> None:
-    # validator_identities.yaml of ethereum/beacon-APIs at 2178c84 types the SSZ body.
+    # validator_identities.yaml of ethereum/beacon-APIs at 0145e00 types the SSZ body.
     # Each entry is the index, the public key and the activation epoch.
     state = _state("gloas")
 

@@ -39,6 +39,22 @@ theorem memoryGasCost_mono {a b : Nat} (h : a ≤ b) : memoryGasCost a ≤ memor
   rw [memoryGasCost_eq, memoryGasCost_eq]
   omega
 
+/-- Memory of whole words, below 16,384 bytes, grows by one word for at most 5 gas. -/
+theorem memoryGasCost_add_word {s : Nat} (hmod : s % 32 = 0) (hs : s < 16384) :
+    memoryGasCost (s + 32) ≤ memoryGasCost s + 5 := by
+  have h1 : wordCount (s + 32) = s / 32 + 1 := by
+    rw [wordCount_eq]; omega
+  have h0 : wordCount s = s / 32 := by
+    rw [wordCount_eq]; omega
+  simp only [memoryGasCost, GasCosts.MEMORY_PER_WORD, h1, h0]
+  have hw : s / 32 < 512 := by omega
+  generalize s / 32 = w at hw ⊢
+  -- The square grows by `2 * w + 1`, below 1,024, so its part of the price grows by at most 2.
+  rw [show (w + 1) ^ 2 = w ^ 2 + 2 * w + 1 by
+    simp only [Nat.pow_two, Nat.add_mul, Nat.mul_add]; omega]
+  generalize w ^ 2 = W
+  omega
+
 /-- Rounding up to whole words does not change the price. -/
 theorem memoryGasCost_ceil32 (size : Nat) : memoryGasCost (ceil32 size) = memoryGasCost size := by
   simp only [memoryGasCost, wordCount_ceil32]
@@ -52,7 +68,7 @@ theorem extendMemory_cons_zero (currentSize : Nat) (start : U256)
 /-- Nothing grows and nothing is paid when every range has size 0 or ends in the rounded memory. -/
 theorem extendMemory_eq_zero (currentSize : Nat) (extensions : List (U256 × U256))
     (h : ∀ p ∈ extensions, p.2 = 0 ∨ ceil32 (p.1.toNat + p.2.toNat) ≤ ceil32 currentSize) :
-    extendMemory currentSize extensions = ⟨0, 0⟩ := by
+    extendMemory currentSize extensions = { cost := 0, expandBy := 0 } := by
   induction extensions with
   | nil => rfl
   | cons p extensions ih =>
@@ -64,6 +80,14 @@ theorem extendMemory_eq_zero (currentSize : Nat) (extensions : List (U256 × U25
     split
     · exact ih
     · simp [hp.resolve_left ‹_›, ih]
+
+/-- A range within memory grows nothing and costs nothing. -/
+theorem extendMemory_of_le {size : Nat} {start length : U256}
+    (h : start.toNat + length.toNat ≤ size) :
+    extendMemory size [(start, length)] = { cost := 0, expandBy := 0 } :=
+  extendMemory_eq_zero size _ fun p hp => by
+    rw [List.mem_singleton.mp hp]
+    exact .inr (ceil32_le (ceil32_mod size) (Nat.le_trans h (le_ceil32 size)))
 
 /-- The growth pays the price of the new size minus the price of the old size.
 
@@ -169,6 +193,14 @@ theorem le_ceil32_add_expandBy (currentSize : Nat) (ranges : List (U256 × U256)
       r.1.toNat + r.2.toNat ≤ ceil32 currentSize + (extendMemory currentSize ranges).expandBy := by
   rw [ceil32_add_expandBy]
   exact fun r hr hnz => Nat.le_trans (le_ceil32 _) ((le_grownSize _ ranges).2 r hr hnz)
+
+/-- From a size that is a multiple of 32, the size and the growth cover every range not empty. -/
+theorem le_add_expandBy_of_mod {currentSize : Nat} (hmod : currentSize % 32 = 0)
+    (ranges : List (U256 × U256)) :
+    ∀ r ∈ ranges, r.2 ≠ 0 →
+      r.1.toNat + r.2.toNat ≤ currentSize + (extendMemory currentSize ranges).expandBy := by
+  have cover := le_ceil32_add_expandBy currentSize ranges
+  rwa [ceil32_of_mod hmod] at cover
 
 /-- The grown size is at most a bound on the size and on the rounded ends of the ranges. -/
 private theorem grownSize_le {size bound : Nat} {ranges : List (U256 × U256)} (hsize : size ≤ bound)

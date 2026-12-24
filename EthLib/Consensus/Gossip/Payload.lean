@@ -205,10 +205,11 @@ def validatePayloadAttestationMessage (config : Config) (checks : SignatureCheck
   -- IGNORE unless the block is at the slot of the vote.
   (ignoreUnless (block.slot == data.slot)
     "payload attestation's block is not at the assigned slot").andThenM fun _ => do
-  -- REJECT unless the index names a validator of the state after the head.
+  -- The networking specification reads the state after the head, §Global topics.
   --
-  -- From PQ that state is read through `getHeadState` (spec 476f6dc50).
+  -- From PQ that state is read through `getHeadState`.
   let state ← store.getHeadState config
+  -- REJECT unless the index names a validator of the state after the head.
   match state.validators.data[index.toNat]? with
   | none => return .reject "validator index out of range"
   | some validator => do

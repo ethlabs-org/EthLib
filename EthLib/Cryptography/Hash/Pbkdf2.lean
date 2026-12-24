@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.Nat
 public import EthLib.Cryptography.Hash.Hmac
 public import EthLib.Base.ByteOrder
 public import EthLib.Base.Bytes
@@ -24,13 +25,15 @@ namespace EthLib.Cryptography.Hash.Pbkdf2
 
 open Hmac (HashFunction)
 
-/-- The output size `hLen` of HMAC-SHA-256, in bytes. -/
+/-- The output size `hLen` of RFC 8018 §2 for HMAC-SHA-256, in bytes.
+
+It is the 256-bit digest of SHA-256, FIPS 180-4 §1, Figure 1. -/
 def HASH_LEN : Nat := Sha256.DIGEST_SIZE_BYTES
 
-/-- The largest output admitted by RFC 8018 §5.2, for a pseudorandom function of `hLen` bytes. -/
+/-- The largest output for a function of `hLen` bytes: `(2^32 - 1) * hLen`, RFC 8018 §5.2 step 1. -/
 def maxLength (hLen : Nat) : Nat := (2 ^ 32 - 1) * hLen
 
-/-- The largest output of PBKDF2-HMAC-SHA-256 admitted by RFC 8018 §5.2. -/
+/-- The largest output of PBKDF2-HMAC-SHA-256, `(2^32 - 1) * hLen` of RFC 8018 §5.2 step 1. -/
 def MAX_LENGTH : Nat := maxLength HASH_LEN
 
 /-- Every way PBKDF2 can reject its input, RFC 8018 §5.2. -/
@@ -110,7 +113,7 @@ def derive (H : HashFunction) (password salt : ByteArray) (iterations length : N
     .error .inputTooLong
   else
     -- Step 2: `l = CEIL (dkLen / hLen)`.
-    let count := (length + H.digestSize - 1) / H.digestSize
+    let count := length.ceilDiv H.digestSize
     -- Steps 3 to 5: `DK = T_1 || T_2 || ... || T_l<0..r-1>`.
     --
     -- Taking the first `dkLen` octets replaces `r = dkLen - (l - 1) * hLen`.
@@ -121,7 +124,8 @@ def derive (H : HashFunction) (password salt : ByteArray) (iterations length : N
 Its time grows with the iteration count times the 32-byte blocks of the output.
 
 The output can reach 128 GiB, so a caller must bound both first (SOUNDNESS.md D1). -/
-def pbkdf2 (password salt : ByteArray) (iterations length : Nat) : Except Pbkdf2Error ByteArray :=
+def pbkdf2Sha256 (password salt : ByteArray) (iterations length : Nat) :
+    Except Pbkdf2Error ByteArray :=
   derive Hmac.SHA256 password salt iterations length
 
 /-- PBKDF2-HMAC-SHA-512, RFC 8018 §5.2, with the output length in bytes.

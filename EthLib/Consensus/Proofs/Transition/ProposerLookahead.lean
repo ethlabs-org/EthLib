@@ -4,14 +4,16 @@ public import EthLib.Consensus.Proofs.Proposers
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.PayloadInputs
 public import EthLib.Consensus.Proofs.Transition.Trace
+import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
+import EthLib.Consensus.Proofs.Transition.Totality.ProposerLookahead
 
 /-!
 # Proofs: from Fulu, a run keeps the proposer that the lookahead names for a slot
 
-From Fulu the state names the proposers of this epoch and of the next epochs of the seed lookahead.
+The upgrade to Fulu draws the proposers of this epoch and of the next epochs of the seed lookahead.
 
-The epoch step moves each kept entry back by one epoch.
+The epoch step moves each kept entry back by one epoch, and fills the last epoch with a fresh draw.
 
 Blocks keep the lookahead, and so do the upgrades to Gloas and to Heze.
 
@@ -81,6 +83,66 @@ theorem processEpoch_proposerLookahead (fulu : .fusaka ≤ fork)
     shifted _ (by omega)]
   simp only [Vector.size, inside, ↓reduceDIte]
 
+/-- From Fulu, the epoch transition fills the last epoch of the lookahead with a fresh draw. -/
+theorem processEpoch_proposerLookahead_last
+    -- The fork is Fulu or later.
+    (fulu : .fusaka ≤ fork)
+    -- The epoch transition takes `state` to `after`.
+    (computed : processEpoch config checks state = .ok after) :
+    -- The epoch `epoch` is `MIN_SEED_LOOKAHEAD + 1` after the current epoch of `state`.
+    ∃ epoch last, epoch.toNat =
+        (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 ∧
+      -- The state after draws the proposers `last` for that epoch.
+      getBeaconProposerIndices after epoch = .ok last ∧
+      -- The last epoch of the lookahead of `after` holds that draw, slot by slot.
+      ∀ (position : Nat) (inside : position < preset.SLOTS_PER_EPOCH.toNat),
+        (after.proposerLookahead fulu)[
+          preset.MIN_SEED_LOOKAHEAD.toNat * preset.SLOTS_PER_EPOCH.toNat + position]? =
+          some last[position] := by
+  obtain ⟨-, -, -, -, -, -, -, sameSlot⟩ := processEpoch_lookahead_cut fulu computed
+  obtain ⟨drawing, looked, -, lookedOk, tail⟩ := processEpoch_cut .proposerLookahead computed
+  -- The stages after the lookahead keep the registry, the mixes and the lookahead.
+  have records := EpochTrace.records (by decide) tail
+  have kept : after.randaoMixes = looked.randaoMixes ∧
+      after.proposerLookahead = looked.proposerLookahead :=
+    tail.transport (fun a b : BeaconState preset fork =>
+        b.randaoMixes = a.randaoMixes ∧ b.proposerLookahead = a.proposerLookahead)
+      (fun _ => ⟨rfl, rfl⟩) (fun one two => ⟨two.1.trans one.1, two.2.trans one.2⟩)
+      fun _ member _ _ ok => by
+        have inputs := (EpochStage.action_cases.mp ok).payloadInputs
+          ⟨ne_of_mem_of_not_mem member (by decide), ne_of_mem_of_not_mem member (by decide)⟩
+        exact ⟨inputs.randaoMixes, inputs.proposerLookahead⟩
+  have lookedOk := EpochStage.action_cases.mp lookedOk
+  simp only [EpochStage.Edge, fulu, ↓reduceDIte] at lookedOk
+  -- The lookahead step changes only the lookahead.
+  have frame : looked.validators = drawing.validators ∧
+      looked.randaoMixes = drawing.randaoMixes ∧ looked.slot = drawing.slot := by
+    unfold processProposerLookahead at lookedOk
+    obtain ⟨_, _, rest⟩ := bind_ok_iff.mp lookedOk
+    obtain ⟨_, _, done⟩ := bind_ok_iff.mp rest
+    cases done
+    exact ⟨rfl, rfl, rfl⟩
+  obtain ⟨epoch, last, counted, drawn, shifted⟩ := processProposerLookahead_spec lookedOk
+  have epochs : (getCurrentEpoch drawing).toNat = (getCurrentEpoch state).toNat := by
+    rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, ← frame.2.2, ← records.2.2.2.2, sameSlot]
+  refine ⟨epoch, last, by omega, ?_, fun position inside => ?_⟩
+  · rw [getBeaconProposerIndices_eq_of_eq epoch (congrArg (·.data) (records.1.trans frame.1))
+      (congrArg (·.elements) (kept.1.trans frame.2.1))]
+    exact drawn
+  · have room : preset.MIN_SEED_LOOKAHEAD.toNat * preset.SLOTS_PER_EPOCH.toNat + position <
+        (preset.MIN_SEED_LOOKAHEAD.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat := by
+      rw [Nat.add_mul, Nat.one_mul]
+      omega
+    rw [kept.2, Vector.getElem?_eq_getElem room, shifted _ room]
+    have far : ¬preset.MIN_SEED_LOOKAHEAD.toNat * preset.SLOTS_PER_EPOCH.toNat + position +
+        preset.SLOTS_PER_EPOCH.toNat < (drawing.proposerLookahead fulu).size := by
+      simp only [Vector.size, Nat.add_mul, Nat.one_mul]
+      omega
+    simp only [far, ↓reduceDIte, Option.some.injEq]
+    congr 1
+    simp only [Vector.size, Nat.add_mul, Nat.one_mul]
+    omega
+
 /-- Two states whose lookaheads name the same proposer for each slot that both cover, from Fulu.
 
 The epoch of the second state starts no earlier than that of the first. -/
@@ -121,7 +183,7 @@ private theorem proposerLookaheadShifted_advanceSlot
   unfold ProposerLookaheadShifted
   dsimp only
   rw [startAfter, currentEpochStart, getCurrentEpoch_toNat]
-  obtain ⟨boundary, epochedOk⟩ | ⟨inside, same⟩ := epochIfLast_cases epochedOk
+  obtain ⟨boundary, epochedOk⟩ | ⟨inside, same⟩ := processEpochIfLastSlot_cases epochedOk
   · have mod : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 := by
       have := congrArg UInt64.toNat boundary
       simpa [UInt64.toNat_mod, run.next_toNat] using this
@@ -145,16 +207,10 @@ private theorem proposerLookaheadShifted_advanceSlot
 theorem proposerLookaheadShifted_advanceSlots :
     ∀ (count : Nat) {state after : BeaconState preset fork},
       advanceSlots config checks count state = .ok after →
-        ProposerLookaheadShifted ⟨fork, state⟩ ⟨fork, after⟩
-  | 0, _, _, computed => by
-    simp only [advanceSlots, pure, Except.pure, Except.ok.injEq] at computed
-    subst computed
-    exact ProposerLookaheadShifted.refl _
-  | count + 1, _, _, computed => by
-    simp only [advanceSlots, bind_ok_iff] at computed
-    obtain ⟨_, first, rest⟩ := computed
-    exact (proposerLookaheadShifted_advanceSlot first).trans
-      (proposerLookaheadShifted_advanceSlots count rest) (Nat.le_refl _)
+        ProposerLookaheadShifted ⟨fork, state⟩ ⟨fork, after⟩ := fun _ =>
+  relation_of_advanceSlots (fun s t => ProposerLookaheadShifted ⟨fork, s⟩ ⟨fork, t⟩)
+    (fun _ => ProposerLookaheadShifted.refl _) (fun one two => one.trans two (Nat.le_refl _))
+    proposerLookaheadShifted_advanceSlot
 
 /-- From Fulu, the proposer of a state is the entry of its lookahead at its slot. -/
 theorem getBeaconProposerIndex_of_proposerLookahead (fulu : .fusaka ≤ fork)
@@ -176,6 +232,24 @@ theorem getBeaconProposerIndex_of_proposerLookahead (fulu : .fusaka ≤ fork)
 
 end Moves
 
+/-- The upgrade to Fulu stores the initial lookahead drawn on the Electra state.
+
+The upgrade draws it on the state it carries over, which has the same validators and mixes. -/
+theorem upgradeToFulu_proposerLookahead {pre : BeaconState preset .pectra}
+    {after : BeaconState preset .fusaka} (computed : upgradeToFulu config pre = .ok after) :
+    initializeProposerLookahead pre = .ok (after.proposerLookahead (by decide)) := by
+  simp only [upgradeToFulu, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at computed
+  obtain ⟨lookahead, drawn, rfl⟩ := computed
+  show initializeProposerLookahead pre = .ok lookahead
+  obtain ⟨epochs, each, flat⟩ := initializeProposerLookahead_eq_ok_iff.mp drawn
+  refine initializeProposerLookahead_eq_ok_iff.mpr ⟨epochs, fun offset inside => ?_, flat⟩
+  -- Both states are at the same epoch and draw the same proposers for each epoch.
+  obtain ⟨epoch, counted, row⟩ := each offset inside
+  exact ⟨epoch, counted, (getBeaconProposerIndices_eq_of_eq_of_fork (state := pre)
+    (other := carryFields config .fusaka pre (by decide) (by decide)) epoch rfl rfl (by decide)
+    (by decide)).symm.trans row⟩
+
 /-- From Fulu, an upgrade that does not reach Izar keeps the lookahead.
 
 Those upgrades are the ones to Gloas and to Heze, which copy it.
@@ -194,9 +268,7 @@ theorem upgradeNext_proposerLookahead {pre : ForkedBeaconState preset}
   case fusaka =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    simp only [upgradeToGloas, bind_ok_iff] at upgraded
-    obtain ⟨_, _, _, _, onboarded⟩ := upgraded
-    obtain ⟨⟨_, _, rfl⟩, _⟩ := onboardBuildersFromPendingDeposits_spec onboarded
+    obtain ⟨_, _, _, _, rfl, -⟩ := upgradeToGloas_steps upgraded
     rfl
   case glamsterdam =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
@@ -293,8 +365,7 @@ private theorem ChainStep.proposerLookaheadShifted {x y : ForkedBeaconState pres
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     have frame := frame_processBlock blockRun.processedOk
     have look := processBlock_proposerLookahead blockRun.processedOk
-    have epoch : getCurrentEpoch blockRun.result = getCurrentEpoch state := by
-      simp only [getCurrentEpoch, frame.slot]
+    have epoch : getCurrentEpoch blockRun.result = getCurrentEpoch state := frame.epochs.1
     unfold ProposerLookaheadShifted currentEpochStart
     refine ⟨Nat.le_of_eq (by dsimp only; rw [epoch]), fun early _ _ _ _ => ?_⟩
     dsimp only
@@ -361,12 +432,20 @@ The last state then names the same proposer at the position of that slot.
 
 A run that crosses into Izar or PQ splits at the redraw, by `Run.exists_redraw`. -/
 theorem Run.proposerLookahead_getElem? {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (fulu : .fusaka ≤ x.fork)
+    -- A run from `x` to `y`.
+    (run : Run config checks x y)
+    -- The fork of `x` is Fulu or later, and a slot.
+    (fulu : .fusaka ≤ x.fork)
     (stays : y.fork < .izar ∨ x.fork = y.fork) {slot : Nat}
+    -- The slot is at or after the first slot of the current epoch of `x`.
     (started : currentEpochStart x.state ≤ slot)
+    -- A validator index.
     {proposer : ValidatorIndex}
+    -- The lookahead of `x` covers the slot and names `proposer` for it.
     (found : (x.state.proposerLookahead fulu)[slot - currentEpochStart x.state]? = some proposer)
+    -- The run ends at or before the slot.
     (early : y.state.slot.toNat ≤ slot) :
+    -- The lookahead of `y` names the same proposer at the position of the slot.
     (y.state.proposerLookahead (Nat.le_trans fulu (fork_le_of_chainSteps run.chainSteps)))[slot -
         currentEpochStart y.state]? = some proposer := by
   -- The found entry lies inside the lookahead of the first state.
@@ -402,5 +481,70 @@ theorem Run.getBeaconProposerIndex_of_proposerLookahead {x y : ForkedBeaconState
     (Nat.le_trans fulu (fork_le_of_chainSteps run.chainSteps)) nonzero
   rw [reached]
   exact run.proposerLookahead_getElem? fulu stays started found (Nat.le_of_eq reached)
+
+/-- After a run leaves Electra, its last state computes the proposer the Electra state draws.
+
+The run ends before Izar: the upgrade to Izar draws the lookahead again. -/
+theorem Run.getBeaconProposerIndex_of_upgradeToFulu {g x y : ForkedBeaconState preset}
+    -- Two Electra states, and a run from `g` to `y`.
+    {before pre : BeaconState preset .pectra} (run : Run config checks g y)
+    -- A slot step from the Electra state `before` to `x`.
+    {step : advanceSlotAcross config checks ⟨.pectra, before⟩ = .ok x}
+    -- The run contains that step.
+    (member : run.Contains (.slot step))
+    -- The fork of `x` is Fulu or later.
+    (fulu : .fusaka ≤ x.fork)
+    -- The state `pre` is `before` at the new slot, before any upgrade.
+    (advanced : advanceSlot config checks before = .ok pre)
+    -- An epoch offset of at most the seed lookahead.
+    {offset position : Nat} (covered : offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
+    -- A position within an epoch.
+    (inside : position < preset.SLOTS_PER_EPOCH.toNat)
+    -- The slot of `y` is that position of the epoch `offset` after the current epoch of `pre`.
+    (reached : y.state.slot.toNat =
+      currentEpochStart pre + (offset * preset.SLOTS_PER_EPOCH.toNat + position))
+    -- The run ends before Izar.
+    (ends : y.fork < .izar) :
+    -- The epoch `epoch` is `offset` after the current epoch of `pre`.
+    ∃ epoch proposers, epoch.toNat = (getCurrentEpoch pre).toNat + offset ∧
+      -- The state `pre` draws the proposers `proposers` for that epoch.
+      getBeaconProposerIndices pre epoch = .ok proposers ∧
+      -- The proposer of `y` is the one drawn at the position.
+      getBeaconProposerIndex y.state = .ok proposers[position] := by
+  -- The slot step runs the Electra transition before any upgrade.
+  obtain ⟨_, tail, _⟩ := run.contains_split (.slot step) member
+  obtain ⟨_, advanced', upgrades⟩ := bind_ok_iff.mp step
+  cases advanced.symm.trans advanced'
+  change processUpgrades config checks ⟨.pectra, pre⟩ = .ok x at upgrades
+  -- The upgrades keep the slot, so the epoch starts at the same slot.
+  have start : currentEpochStart x.state = currentEpochStart pre := by
+    simp only [currentEpochStart, getCurrentEpoch, processUpgrades_slot upgrades]
+  rw [processUpgrades] at upgrades
+  split at upgrades
+  · obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp upgrades
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
+    obtain ⟨after, upgraded, rfl⟩ := nextOk
+    obtain ⟨epoch, proposers, counted, row, entries⟩ :=
+      initializeProposerLookahead_getElem? (upgradeToFulu_proposerLookahead upgraded) covered
+    -- Further upgrades at the same slot, all before Izar, copy the initial lookahead.
+    obtain ⟨_, same⟩ := processUpgrades_induction (forked := ⟨.fusaka, after⟩)
+      (property := fun z => z.fork < .izar → ∃ h : .fusaka ≤ z.fork,
+        z.state.proposerLookahead h = after.proposerLookahead (by decide))
+      (fun {_ post} held ok below => by
+        obtain ⟨early, kept⟩ := held (Nat.lt_trans post.property below)
+        exact ⟨Nat.le_trans early (Nat.le_of_lt post.property),
+          (upgradeNext_proposerLookahead ok early below).trans kept⟩)
+      (fun _ => ⟨Nat.le_refl _, rfl⟩) rest
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) ends)
+    refine ⟨epoch, proposers, counted, row, ?_⟩
+    -- The rest of the run keeps the proposer of this slot.
+    rw [← start] at reached
+    apply tail.getBeaconProposerIndex_of_proposerLookahead fulu (.inl ends) (Nat.le_add_right _ _) _
+      reached
+    rw [same, Nat.add_sub_cancel_left]
+    exact entries position inside
+  · -- Without an upgrade the slot would still be in Electra.
+    cases upgrades
+    exact absurd fulu (by dsimp only; decide)
 
 end EthLib.Consensus

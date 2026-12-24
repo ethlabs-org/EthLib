@@ -63,10 +63,10 @@ theorem gas_popTopics {evm after : Evm fork Meter} {n : Nat}
     exact (ih h2).trans (gas_popWord h1)
 
 /-- The pop of the salt of a creation keeps the meter. -/
-theorem gas_popSalt {create2 : Bool} {evm after : Evm fork Meter} {salt : Option U256}
-    (h : popSalt create2 evm = .ok (salt, after)) : after.gas = evm.gas := by
-  unfold popSalt at h
-  cases create2
+theorem gas_popScheme {kind : CreateKind} {evm after : Evm fork Meter} {scheme : CreateScheme}
+    (h : kind.popScheme evm = .ok (scheme, after)) : after.gas = evm.gas := by
+  unfold CreateKind.popScheme at h
+  cases kind
   · cases h
     rfl
   · obtain ⟨⟨_, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
@@ -147,9 +147,7 @@ theorem stackOnlyStep_covers {op : Op}
     {f : Evm fork StateGasMeter → Except EvmError (Evm fork StateGasMeter)}
     {evm after : Evm fork StateGasMeter} (hf : stackOnlyStep fork op = some f)
     (h : f evm = .ok after) : op.constantGas fork ≤ GasMeter.gasLeft evm.gas := by
-  cases op <;> simp only [stackOnlyStep, Option.some.injEq, reduceCtorEq] at hf
-  all_goals (try split at hf) <;> (try simp only [Option.some.injEq, reduceCtorEq] at hf) <;>
-    (try subst hf)
+  cases op <;> simp only [stackOnlyStep, reduceCtorEq] at hf <;> (try split at hf) <;> cases hf
   case push n =>
     rw [constantGas_push]
     obtain ⟨_, h1, -⟩ := Base.bind_ok_iff.mp h
@@ -190,7 +188,6 @@ theorem stackOnlyStep_covers {op : Op}
     obtain ⟨_, h1, -⟩ := Base.bind_ok_iff.mp h
     exact le_gasLeft_of_chargeGas charge_le_gasLeft_stateGas h1
   all_goals first
-    | cases hf
     | exact binaryOp_covers h
     | exact unaryOp_covers h
     | exact ternaryOp_covers h
@@ -277,14 +274,12 @@ theorem environmentStep_covers {op : Op}
     {f : Evm fork StateGasMeter → Except EvmError (Evm fork StateGasMeter)}
     {evm after : Evm fork StateGasMeter} (hf : environmentStep fork op = some f)
     (h : f evm = .ok after) : op.constantGas fork ≤ GasMeter.gasLeft evm.gas := by
-  cases op <;> simp only [environmentStep, Option.some.injEq, reduceCtorEq] at hf
-  all_goals (repeat' split at hf) <;> (try simp only [Option.some.injEq] at hf) <;> (try subst hf)
+  cases op <;> simp only [environmentStep, reduceCtorEq] at hf <;> (try split at hf) <;> cases hf
   case blockhash | blobhash.isTrue =>
     obtain ⟨⟨_, _⟩, h1, h⟩ := Base.bind_ok_iff.mp h
     obtain ⟨_, h2, -⟩ := Base.bind_ok_iff.mp h
     exact pops_covers (gas_popWord h1) h2
   all_goals first
-    | cases hf
     | exact readFrame_covers h
     | exact readNumber_covers h
 
@@ -295,8 +290,7 @@ theorem accountStep_covers {op : Op}
     {f : Evm fork StateGasMeter → Except EvmError (Evm fork StateGasMeter)}
     {evm after : Evm fork StateGasMeter} (hf : accountStep fork op = some f)
     (h : f evm = .ok after) : op.constantGas fork ≤ GasMeter.gasLeft evm.gas := by
-  cases op <;> simp only [accountStep, Option.some.injEq, reduceCtorEq] at hf
-  all_goals (repeat' split at hf) <;> (try simp only [Option.some.injEq] at hf) <;> (try subst hf)
+  cases op <;> simp only [accountStep, reduceCtorEq] at hf <;> (try split at hf) <;> cases hf
   case balance =>
     obtain ⟨⟨word, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
     obtain ⟨_, h2, -⟩ := Base.bind_ok_iff.mp h
@@ -325,7 +319,6 @@ theorem accountStep_covers {op : Op}
   case selfbalance.isTrue =>
     dsimp only at h
     exact readFrame_covers (evm := recordAccountRead evm evm.message.currentTarget) h
-  all_goals cases hf
 
 /-- SSTORE from Istanbul costs at most the stipend that it checks first. -/
 theorem constantGas_sstore_le_stipend (h : fork ≥ .istanbul) :
@@ -337,16 +330,8 @@ theorem constantGas_sstore_le_stipend (h : fork ≥ .istanbul) :
 theorem sstoreStep_covers {evm after : Evm fork StateGasMeter} (h : sstoreStep evm = .ok after) :
     Op.constantGas fork .sstore ≤ GasMeter.gasLeft evm.gas ∨
       ∃ mid e, e.aborts = false ∧ after = exceptionalHalt mid e := by
-  unfold sstoreStep at h
-  split at h
-  · cases h
-  obtain ⟨⟨word, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨⟨new, e2⟩, h2, h⟩ := Base.bind_ok_iff.mp h
+  obtain ⟨-, word, _, new, e2, h1, h2, hstipend, h⟩ := sstoreStep_eq_ok h
   have g2 : e2.gas = evm.gas := (gas_popWord h2).trans (gas_popWord h1)
-  dsimp only at h
-  split at h
-  · cases h
-  rename_i hstipend
   by_cases hi : fork ≥ .istanbul
   · -- From Istanbul, the gas left is above the stipend.
     left
@@ -354,10 +339,9 @@ theorem sstoreStep_covers {evm after : Evm fork StateGasMeter} (h : sstoreStep e
     have : ¬GasMeter.gasLeft e2.gas ≤ CALL_STIPEND := fun hl => hstipend ⟨hi, hl⟩
     rw [← g2]
     omega
-  rcases keepReads_eq_ok_halt h with h | ⟨e, -, he, rfl⟩
+  rcases h with ⟨_, _, _, h3, -⟩ | ⟨e, he, rfl⟩
   · -- Before Istanbul, the refill gives back nothing, so the charge is within the gas left.
     left
-    obtain ⟨_, h3, -⟩ := Base.bind_ok_iff.mp h
     have hc := le_gasLeft_of_chargeGas charge_le_gasLeft_stateGas h3
     have hr : sstoreStateRefill fork (e2.state.getStorageOriginal e2.message.currentTarget
         (U256.toBeBytes word)) (e2.state.getStorage e2.message.currentTarget
@@ -372,7 +356,7 @@ theorem sstoreStep_covers {evm after : Evm fork StateGasMeter} (h : sstoreStep e
 /-- SELFDESTRUCT had the gas left for its price, or halted once it read the beneficiary. -/
 theorem selfdestructStep_covers {evm after : Evm fork StateGasMeter}
     (h : selfdestructStep fork evm = .ok after) :
-    (gasSchedule fork).OPCODE_SELFDESTRUCT_BASE ≤ GasMeter.gasLeft evm.gas ∨
+    selfdestructBaseCost fork ≤ GasMeter.gasLeft evm.gas ∨
       ∃ mid e, e.aborts = false ∧ after = exceptionalHalt mid e := by
   unfold selfdestructStep at h
   split at h
@@ -395,20 +379,13 @@ theorem instruction_covers {op : Op}
     (h : run evm = .ok after) :
     op.constantGas fork ≤ GasMeter.gasLeft evm.gas ∨
       ∃ mid e, e.aborts = false ∧ after = exceptionalHalt mid e := by
-  unfold instruction at hrun
-  rcases orElse_eq_some hrun with hf | hrun
+  apply instruction_cases hrun <;> intro hf
   · exact .inl (stackOnlyStep_covers hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact .inl (controlFlowStep_covers hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact .inl (memoryDataStep_covers hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact .inl (returnOpStep_covers hf)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact .inl (environmentStep_covers hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · exact .inl (accountStep_covers hf h)
-  rcases orElse_eq_some hrun with hf | hrun
   · cases op <;> simp only [storageStep, Option.some.injEq, reduceCtorEq] at hf <;> subst hf
     · left
       obtain ⟨⟨_, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
@@ -416,10 +393,8 @@ theorem instruction_covers {op : Op}
       have := pops_covers ((gas_accessStorageKey _ _ _).trans (gas_popWord h1)) h2
       exact Nat.le_trans (sloadCost_le _ _) this
     · exact sstoreStep_covers h
-  rcases orElse_eq_some hrun with hf | hrun
   · left
-    cases op <;> simp only [transientStorageStep, reduceCtorEq] at hf <;> split at hf <;>
-      simp only [Option.some.injEq, reduceCtorEq] at hf <;> subst hf
+    cases op <;> simp only [transientStorageStep, reduceCtorEq] at hf <;> split at hf <;> cases hf
     · obtain ⟨⟨_, _⟩, h1, h⟩ := Base.bind_ok_iff.mp h
       obtain ⟨_, h2, -⟩ := Base.bind_ok_iff.mp h
       exact pops_covers (gas_popWord h1) h2
@@ -427,7 +402,6 @@ theorem instruction_covers {op : Op}
       obtain ⟨⟨_, _⟩, h2, h⟩ := Base.bind_ok_iff.mp h
       obtain ⟨_, h3, -⟩ := Base.bind_ok_iff.mp h
       exact pops_covers ((gas_popWord h2).trans (gas_popWord h1)) h3
-  rcases orElse_eq_some hrun with hf | hf
   · left
     cases op <;> simp only [logOpStep, Option.some.injEq, reduceCtorEq] at hf
     subst hf
@@ -450,13 +424,10 @@ theorem le_gasLeft_of_payCall {kind : CallKind} {call : CallOperands}
     {memoryCost extraGas newAccount subCall : Nat} {evm after : Evm fork StateGasMeter}
     (h : payCall kind call memoryCost extraGas newAccount evm = .ok (subCall, after)) :
     extraGas ≤ GasMeter.gasLeft evm.gas := by
-  rw [payCall_eq] at h
-  split at h
-  · obtain ⟨_, h1, -⟩ := Base.bind_ok_iff.mp h
-    have := le_gasLeft_of_chargeGas charge_le_gasLeft_stateGas h1
+  rcases payCall_steps h with ⟨-, _, _, h1, -⟩ | ⟨-, h1, -⟩
+  · have := le_gasLeft_of_chargeGas charge_le_gasLeft_stateGas h1
     omega
-  · obtain ⟨_, h1, -⟩ := Base.bind_ok_iff.mp h
-    have := le_gasLeft_of_chargeGas charge_le_gasLeft_stateGas h1
+  · have := le_gasLeft_of_chargeGas charge_le_gasLeft_stateGas h1
     unfold messageCallGas messageCallGasUsing at this
     dsimp only at this
     omega
@@ -464,14 +435,14 @@ theorem le_gasLeft_of_payCall {kind : CallKind} {call : CallOperands}
 /-- A call had the gas left for its price, or halted once it read the state. -/
 theorem callStep_covers {kind : CallKind} {evm : Evm fork StateGasMeter}
     {result : StepResult fork StateGasMeter} (h : callStep kind evm = .ok result) :
-    callBaseCost fork false ≤ GasMeter.gasLeft evm.gas ∨
+    callBaseCost fork .warm ≤ GasMeter.gasLeft evm.gas ∨
       ∃ mid e, e.aborts = false ∧ result = .next (exceptionalHalt mid e) := by
   rw [callStep_eq] at h
   obtain ⟨⟨call, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
   dsimp only at h
   split at h
   · cases h
-  rcases hacc : accessAddress e1 call.address with ⟨cold, e2⟩
+  rcases hacc : accessAddress e1 call.address with ⟨access, e2⟩
   have g2 : e2.gas = evm.gas := by
     have := gas_accessAddress e1 call.address
     rw [hacc] at this
@@ -486,7 +457,7 @@ theorem callStep_covers {kind : CallKind} {evm : Evm fork StateGasMeter}
       left
       have := le_gasLeft_of_payCall h4
       have bounds := callBaseCost_le_callExtraGas (fork := fork) (kind := kind)
-        (state := e3.state) (call := call) (cold := cold) (callee := callee)
+        (state := e3.state) (call := call) (access := access) (callee := callee)
       rw [gas_accessDelegation h3] at this
       change _ ≤ GasMeter.gasLeft e2.gas at this
       rw [g2] at this
@@ -496,19 +467,11 @@ theorem callStep_covers {kind : CallKind} {evm : Evm fork StateGasMeter}
   · exact .inr ⟨_, e, he, rfl⟩
 
 /-- A creation had the gas left for its price. -/
-theorem createStep_covers {create2 : Bool} {evm : Evm fork StateGasMeter}
-    {result : StepResult fork StateGasMeter} (h : createStep create2 evm = .ok result) :
+theorem createStep_covers {kind : CreateKind} {evm : Evm fork StateGasMeter}
+    {result : StepResult fork StateGasMeter} (h : createStep kind evm = .ok result) :
     createBaseCost fork ≤ GasMeter.gasLeft evm.gas := by
-  unfold createStep createStepUsing at h
-  by_cases hs : fork ≥ .glamsterdam ∧ evm.message.isStatic = true
-  · simp [hs, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
-  rw [ite_eq_right_of_eq_false _ _ (eq_false hs)] at h
-  obtain ⟨⟨_, e1⟩, h1, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨⟨_, e2⟩, h2, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨⟨_, e3⟩, h3, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨⟨_, e4⟩, h4, h⟩ := Base.bind_ok_iff.mp h
-  obtain ⟨_, h5, -⟩ := Base.bind_ok_iff.mp h
-  have := pops_coversMemory ((gas_popSalt h4).trans ((gas_popWord h3).trans
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, h1, h2, h3, h4, h5, -⟩ := createStepUsing_steps h
+  have := pops_coversMemory ((gas_popScheme h4).trans ((gas_popWord h3).trans
     ((gas_popWord h2).trans (gas_popWord h1)))) h5
   omega
 
@@ -524,24 +487,13 @@ theorem messageInstruction_covers {op : Op}
   | some call =>
     simp only [hc, HOrElse.hOrElse, OrElse.orElse, Option.orElse, Option.some.injEq] at hrun
     subst hrun
-    cases op <;> simp only [callInstruction, callInstructionFor,
-      Option.some.injEq, reduceCtorEq] at hc
-    all_goals first
-      | (subst hc; exact callStep_covers h)
-      | (split at hc
-         · simp only [Option.some.injEq] at hc
-           subst hc
-           exact callStep_covers h
-         · cases hc)
+    cases op <;> simp only [callInstruction, callInstructionFor, reduceCtorEq] at hc
+    all_goals (try split at hc) <;> cases hc
+    all_goals exact callStep_covers h
   | none =>
     simp only [hc, HOrElse.hOrElse, OrElse.orElse, Option.orElse] at hrun
-    cases op <;> simp only [createInstruction, Option.some.injEq, reduceCtorEq] at hrun
-    all_goals first
-      | (subst hrun; exact .inl (createStep_covers h))
-      | (split at hrun
-         · simp only [Option.some.injEq] at hrun
-           subst hrun
-           exact .inl (createStep_covers h)
-         · cases hrun)
+    cases op <;> simp only [createInstruction, reduceCtorEq] at hrun
+    all_goals (try split at hrun) <;> cases hrun
+    all_goals exact .inl (createStep_covers h)
 
 end EthLib.Execution.Evm

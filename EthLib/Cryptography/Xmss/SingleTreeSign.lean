@@ -81,15 +81,15 @@ The input is `"leanXMSS" | 0^4 | BE32(first) | BE32(last) | ADRSc(KEYS) | S`. -/
 def keyValues (seed : Seed) (leaves : KeyLeaves) : Digest × Vector UInt8 32 :=
   -- The 20-byte prefix stands where `P` stands in a tweakable hash.
   let pre := "leanXMSS".toUTF8 ++ ByteArray.mk #[0, 0, 0, 0]
-    ++ packBytes (toBE 4 leaves.first.toNat) ++ packBytes (toBE 4 leaves.last.toNat)
-  let out := Hash.Keccak.shake256 (pre ++ address ADRS_KEYS 0 0 0 ++ packBytes seed) 52
+    ++ bytesOfVector (toBE 4 leaves.first.toNat) ++ bytesOfVector (toBE 4 leaves.last.toNat)
+  let out := Hash.Keccak.shake256Vector (pre ++ address ADRS_KEYS 0 0 0 ++ bytesOfVector seed) 52
   (Vector.ofFn fun i => out[i.val], Vector.ofFn fun i => out[20 + i.val])
 
 /-- The `count` digests of SHAKE256 of `P | A | S`, for the address `A` of one derivation. -/
 def secrets (publicParam : Digest) (seed : Seed) (kind : UInt8) (keyPair word2 word3 : UInt32)
     (count : Nat) : Vector Digest count :=
-  let out := Hash.Keccak.shake256
-    (packBytes publicParam ++ address kind keyPair word2 word3 ++ packBytes seed) (20 * count)
+  let out := Hash.Keccak.shake256Vector
+    (bytesOfVector publicParam ++ address kind keyPair word2 word3 ++ bytesOfVector seed) (20 * count)
   Vector.ofFn fun i => Vector.ofFn fun k =>
     out[20 * i.val + k.val]'(by have := i.isLt; have := k.isLt; omega)
 
@@ -153,8 +153,8 @@ def randomizerPlus (base : Digest) (c : Nat) : Digest :=
 It is the first 20 bytes of `Keccak-256(SK.prf | P | FRAME | M | BE32(e))`. -/
 def firstRandomizer (skPrf : Vector UInt8 32) (publicParam : Digest) (e : UInt32)
     (message : Message) : Digest :=
-  digest (packBytes skPrf ++ packBytes publicParam ++ frameMessage message
-    ++ packBytes (toBE 4 e.toNat))
+  digest (bytesOfVector skPrf ++ bytesOfVector publicParam ++ frameMessage message
+    ++ bytesOfVector (toBE 4 e.toNat))
 
 /-- The one-time signature by key `e`: the least admissible randomizer, and the chain values.
 

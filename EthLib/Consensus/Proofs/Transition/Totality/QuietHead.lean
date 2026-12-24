@@ -37,8 +37,8 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 -/
 private theorem DeltasRaise.foldlM_applyAllDeltas_le_of_zero
     {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure) :
-    ∀ {deltas : List (Array Gwei × Array Gwei)} {state after : BeaconState preset fork},
-      (∀ delta ∈ deltas, ∀ j < state.validators.data.size, delta.1.getD j 0 = 0) →
+    ∀ {deltas : List RewardsAndPenalties} {state after : BeaconState preset fork},
+      (∀ delta ∈ deltas, ∀ j < state.validators.data.size, delta.rewards.getD j 0 = 0) →
       deltas.foldlM applyAllDeltas state = .ok after → measure after ≤ measure state
   | [], state, after, _, computed => by
     simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at computed
@@ -50,7 +50,7 @@ private theorem DeltasRaise.foldlM_applyAllDeltas_le_of_zero
     -- The first deltas add no reward, since each position of the registry has none.
     have first := raise.foldlM_applyDeltas_le step
     have none : ((List.range state.validators.data.size).map fun index =>
-        (delta.1.getD index 0).toNat).sum = 0 := by
+        (delta.rewards.getD index 0).toNat).sum = 0 := by
       refine List.sum_eq_zero fun x member => ?_
       obtain ⟨index, inside, rfl⟩ := List.mem_map.mp member
       rw [zero delta List.mem_cons_self index (List.mem_range.mp inside), UInt64.toNat_zero]
@@ -81,7 +81,7 @@ theorem processRewardsAndPenalties_measure_le_of_unset {measure : BeaconState pr
   obtain ⟨raw, flagDeltas, ⟨inactivityRewards, inactivityPenalties⟩, flagged, scaled, -,
     penalized, applied⟩ := processRewardsAndPenalties_altair_steps altair genesis computed
   -- Each flag of the previous epoch has no participant, so no raw flag delta has a reward.
-  have rawZero : ∀ delta ∈ raw, ∀ j < state.validators.data.size, delta.1.getD j 0 = 0 := by
+  have rawZero : ∀ delta ∈ raw, ∀ j < state.validators.data.size, delta.rewards.getD j 0 = 0 := by
     rintro ⟨rewards, penalties⟩ member j inside
     obtain ⟨flag, _, step⟩ := mapM_ok_mem flagged _ member
     obtain ⟨participating, _, _, _, listed, _, _, _, entries⟩ :=
@@ -95,7 +95,7 @@ theorem processRewardsAndPenalties_measure_le_of_unset {measure : BeaconState pr
       exact (absent (by simp [empty])).1
   -- The orbit scaling keeps each zero reward at zero.
   have flagZero : ∀ delta ∈ flagDeltas, ∀ j < state.validators.data.size,
-      delta.1.getD j 0 = 0 := by
+      delta.rewards.getD j 0 = 0 := by
     intro delta member j inside
     obtain ⟨source, sourceIn, step⟩ := mapM_ok_mem (scaled pq) _ member
     have entry := (scaleOrbitDeltas_getD step j).1

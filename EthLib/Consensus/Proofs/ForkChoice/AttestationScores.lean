@@ -157,12 +157,15 @@ private def weightOf (supported node : ForkChoiceNode) : Nat :=
 private theorem foldlM_groups_ok (node : ForkChoiceNode)
     (sums : Std.TreeMap ForkChoiceNode Nat ForkChoiceNode.compare)
     {nodes : List ForkChoiceNode}
+    -- The check that each node of `nodes` descends from `node` passes.
     (pass : ∀ supported ∈ nodes, ∃ descends, store.isAncestor supported node = .ok descends)
     (start : Nat) :
+    -- The count over the groups of `nodes` from `start` adds each sum whose node descends.
     (nodes.map fun supported => (supported, sums.getD supported 0)).foldlM (init := start)
         (fun (total : Nat) (supported, weight) => do
           if ← store.isAncestor supported node then return total + weight
           return total : Nat → ForkChoiceNode × Nat → Except ForkChoiceError Nat) =
+      -- It gives `start` plus each sum times one when its node descends, and times zero otherwise.
       .ok (start + (nodes.map fun supported =>
         sums.getD supported 0 * store.weightOf supported node).sum) := by
   induction nodes generalizing start with
@@ -171,23 +174,28 @@ private theorem foldlM_groups_ok (node : ForkChoiceNode)
     obtain ⟨descends, passes⟩ := pass head List.mem_cons_self
     rw [List.map_cons, List.foldlM_cons]
     simp only [ih (fun other mem => pass other (List.mem_cons_of_mem _ mem))]
-    cases descends <;> simp [weightOf, passes, bind, Except.bind, pure, Except.pure] <;> omega
+    cases descends <;> simp [weightOf, passes, bind, Except.bind, pure, Except.pure]
+    omega
 
-/-- When every group passes its check, the count gives the error of the tally if any.
-
-Otherwise it gives the sums whose node descends, or an overflow. -/
+/-- When every group passes its check, the count gives the error of the tally or a sum. -/
 private theorem scoreFromTally_of_ok {nodes : List ForkChoiceNode}
     {sums : Std.TreeMap ForkChoiceNode Nat ForkChoiceNode.compare}
     {failure : Option ForkChoiceError}
     {node : ForkChoiceNode}
+    -- The check that each node of `nodes` descends from `node` passes.
     (pass : ∀ supported ∈ nodes, ∃ descends, store.isAncestor supported node = .ok descends) :
-    store.scoreFromTally ⟨nodes.map fun supported => (supported, sums.getD supported 0), failure⟩
+    -- The count for `node` over the groups of `nodes`, with the error `failure`, is as below.
+    store.scoreFromTally
+        { groups := nodes.map fun supported => (supported, sums.getD supported 0), failure }
         node =
       match failure with
+      -- With an error in the tally, the count gives that error.
       | some error => .error error
+      -- Without one, the total is the sum of the sums whose node descends.
       | none =>
         let total := (nodes.map fun supported =>
           sums.getD supported 0 * store.weightOf supported node).sum
+        -- A total of at least `2^64` is an overflow, and a smaller total is the result.
         if 2 ^ 64 ≤ total then .error (.arith .overflow) else .ok total.toUInt64 := by
   unfold scoreFromTally
   rw [foldlM_groups_ok store node sums pass 0, Nat.zero_add]
@@ -198,10 +206,16 @@ private theorem scoreFromTally_of_ok {nodes : List ForkChoiceNode}
 private theorem scoreFromTally_of_error {before after : List ForkChoiceNode}
     {supported : ForkChoiceNode} {sums : Std.TreeMap ForkChoiceNode Nat ForkChoiceNode.compare}
     {failure : Option ForkChoiceError} {node : ForkChoiceNode} {error : ForkChoiceError}
+    -- The check that each node of `before` descends from `node` passes.
     (pass : ∀ earlier ∈ before, ∃ descends, store.isAncestor earlier node = .ok descends)
+    -- The check that `supported` descends from `node` fails with `error`.
     (fails : store.isAncestor supported node = .error error) :
-    store.scoreFromTally ⟨(before ++ supported :: after).map fun supported =>
-      (supported, sums.getD supported 0), failure⟩ node = .error error := by
+    -- The count for `node` over the groups of `before`, `supported` and `after` gives `error`.
+    store.scoreFromTally
+        { groups := (before ++ supported :: after).map fun supported =>
+            (supported, sums.getD supported 0),
+          failure }
+        node = .error error := by
   unfold scoreFromTally
   rw [List.map_append, List.foldlM_append, foldlM_groups_ok store node sums pass 0]
   simp [List.foldlM_cons, fails, bind, Except.bind]
@@ -229,16 +243,18 @@ private theorem groupVotes_prefix (votes : List (ValidatorIndex × Gwei))
             exact ⟨supported :: more, by simp [eq]⟩
 
 omit store in
-/-- A balance added at one node changes a weighted total over a list without repeats.
-
-The total grows by the balance times the weight of that node, when the node is in the list. -/
+/-- A balance added at one node changes a weighted total over a list without repeats. -/
 private theorem sum_insert (sums : Std.TreeMap ForkChoiceNode Nat ForkChoiceNode.compare)
     (weight : ForkChoiceNode → Nat)
     (supported : ForkChoiceNode) (balance : Nat) {nodes : List ForkChoiceNode}
+    -- The list `nodes` has no repeats.
     (distinct : nodes.Nodup) :
+    -- The weighted total over `nodes`, once `balance` joins the sum of `supported`, is as below.
     (nodes.map fun other =>
         (sums.insert supported (sums.getD supported 0 + balance)).getD other 0 * weight other).sum =
+      -- It is the weighted total before the balance joins.
       (nodes.map fun other => sums.getD other 0 * weight other).sum +
+        -- It grows by `balance` times the weight of `supported` when `nodes` holds that node.
         if supported ∈ nodes then balance * weight supported else 0 := by
   induction nodes with
   | nil => simp
@@ -250,38 +266,52 @@ private theorem sum_insert (sums : Std.TreeMap ForkChoiceNode Nat ForkChoiceNode
     · subst same
       simp [distinct.1, Nat.add_mul]
       omega
-    · by_cases mem : supported ∈ rest <;> simp [same, mem] <;> omega
+    · by_cases mem : supported ∈ rest <;> simp [same, mem]
+      omega
 
-/-- The count over the remaining validators agrees with the tally built from the given nodes.
-
-The given nodes pass their check, have no repeats, and are the nodes with a sum.
-
-The count so far is the total of the sums whose node descends. -/
+/-- The count over the remaining validators agrees with the tally built from the given nodes. -/
 private theorem fold_eq_scoreFromTally (node : ForkChoiceNode)
+    -- The remaining validators come with their balances, and the seen nodes are newest first.
     (votes : List (ValidatorIndex × Gwei)) (seen : List ForkChoiceNode)
+    -- The seen nodes have their sums, and `start` is the count so far.
     (sums : Std.TreeMap ForkChoiceNode Nat ForkChoiceNode.compare) (start : Nat)
+    -- The check that each seen node descends from `node` passes.
     (pass : ∀ supported ∈ seen, ∃ descends, store.isAncestor supported node = .ok descends)
+    -- The count so far is the total of the sums whose node descends.
     (weighted : start = (seen.map fun supported =>
       sums.getD supported 0 * store.weightOf supported node).sum)
+    -- The seen nodes are exactly the nodes with a sum.
     (keys : ∀ supported, sums.contains supported = true ↔ supported ∈ seen)
+    -- The seen nodes have no repeats.
     (distinct : seen.Nodup) {nodes : List ForkChoiceNode}
     {grouped : Std.TreeMap ForkChoiceNode Nat ForkChoiceNode.compare}
     {failure : Option ForkChoiceError}
+    -- Grouping the remaining votes from there gives the nodes, the sums and the error `failure`.
     (group : store.groupVotes votes seen sums = (nodes, grouped, failure)) :
+    -- The count that goes on over the remaining validators gives the result below.
     (do
+      -- The remaining validators are read in order, from the count so far.
       let total ← votes.foldlM (init := start)
           fun (total : Nat) (index, balance) =>
+            -- The latest message of the validator is read.
             match store.latestMessages[index]? with
+            -- A validator without a message adds nothing.
             | none => pure total
+            -- A validator with a message is counted as below.
             | some message => do
+              -- An equivocator adds nothing.
               if store.equivocatingIndices.contains index then return total
+              -- The balance is added when the node of the vote is found and descends.
               if ← store.isAncestor (← store.getSupportedNode message) node then
                 return total + balance.toNat
               return total
+      -- A total of at least `2^64` is an overflow.
       if 2 ^ 64 ≤ total then throw (.arith .overflow)
       return total.toUInt64 : Except ForkChoiceError Gwei) =
-    store.scoreFromTally ⟨nodes.map fun supported => (supported, grouped.getD supported 0),
-      failure⟩ node := by
+    -- It is the count for `node` over the grouped nodes, their sums and `failure`.
+    store.scoreFromTally
+        { groups := nodes.map fun supported => (supported, grouped.getD supported 0), failure }
+        node := by
   induction votes generalizing seen sums start with
   | nil =>
     simp only [groupVotes, Prod.mk.injEq] at group
@@ -365,7 +395,8 @@ private theorem fold_eq_scoreFromTally (node : ForkChoiceNode)
               simp only [contained, Bool.false_eq_true, ↓reduceIte, List.map_cons, List.sum_cons]
               rw [sum_insert _ _ _ _ distinct, ← weighted, counted, Std.TreeMap.getD_insert_self,
                 zero]
-              cases descends <;> simp [fresh] <;> omega
+              cases descends <;> simp [fresh]
+              omega
           case keys =>
             intro other
             rw [Std.TreeMap.contains_insert, Bool.or_eq_true, beq_iff_eq,
@@ -400,17 +431,26 @@ It returns the first error, from finding the node of a vote or from checking tha
 
 It returns an overflow when the sum leaves 64 bits. -/
 theorem getAttestationScore_eq_fold (node : ForkChoiceNode) (state : BeaconState preset fork) :
+    -- The score of `node` in `state` is the count below.
     store.getAttestationScore node state = (do
+      -- The voters of `state` are read first, as `forkChoiceBalances` reads them.
       let balances ← forkChoiceBalances state
+      -- They are counted in order, from a count of zero.
       let total ← balances.foldlM (init := 0)
           fun (total : Nat) (index, balance) =>
+            -- The latest message of the validator is read.
             match store.latestMessages[index]? with
+            -- A validator without a message adds nothing.
             | none => pure total
+            -- A validator with a message is counted as below.
             | some message => do
+              -- An equivocator adds nothing.
               if store.equivocatingIndices.contains index then return total
+              -- The balance is added when the vote's node descends; the first error is returned.
               if ← store.isAncestor (← store.getSupportedNode message) node then
                 return total + balance.toNat
               return total
+      -- A total of at least `2^64` is an overflow.
       if 2 ^ 64 ≤ total then throw (.arith .overflow)
       return total.toUInt64 : Except ForkChoiceError Gwei) := by
   rw [getAttestationScore, tallyVotes]
@@ -570,13 +610,18 @@ The validators are the voters of the given state, as `forkChoiceBalances` reads 
 theorem getAttestationScore_eq_of_checked {node : ForkChoiceNode}
     {state : BeaconState preset fork} {balances : List (ValidatorIndex × Gwei)}
     (balancesOk : forkChoiceBalances state = .ok balances)
+    -- Take each voter of `state` with a latest message that does not equivocate.
     (checked : ∀ entry ∈ balances, ∀ message,
       store.latestMessages[entry.1]? = some message →
       store.equivocatingIndices.contains entry.1 = false →
+      -- Finding the node of its vote and checking that it descends from `node` both succeed.
       ∃ descends, (store.getSupportedNode message >>= (store.isAncestor · node)) = .ok descends) :
+    -- The score of `node` in `state` is as below.
     store.getAttestationScore node state =
+      -- The total is the sum of the balances of the voters whose vote counts.
       let total := (balances.map fun entry =>
         if store.voteCountsFor node entry.1 then entry.2.toNat else 0).sum
+      -- A total of at least `2^64` is an overflow, and a smaller total is the score.
       if 2 ^ 64 ≤ total then .error (.arith .overflow) else .ok total.toUInt64 := by
   -- Each step adds the balance exactly when the vote counts.
   rw [getAttestationScore_eq_fold, balancesOk, ok_bind,

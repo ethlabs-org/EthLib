@@ -41,7 +41,7 @@ theorem HeldHeadAdvanceInputs.receiverCommitteeWindowsRead {start : RunStart} {s
     {limits : BlockLimits} {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
     (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
       limit)
-    (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
+    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     (pq : .pq ≤ fork) (ringWindow : RingWindow preset) (fit : config.CommitteeWindowsFit preset)
     (slots : 0 < config.SLOT_DURATION_MS) {g : ForkedBeaconState preset}
     (pre : Run config checks g ⟨fork, anchorState⟩) (genesis : Genesis config checks g)

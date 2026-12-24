@@ -17,7 +17,7 @@ Its bits below the leading one are its turns, 1 for right, from the top down.
 
 [EIP-7916][eip7916] places the chunks of a progressive shape on a spine.
 
-[eip7916]: https://github.com/ethereum/EIPs/blob/875fcf6d084c096195fec170310514444f537133/EIPS/eip-7916.md#progressive-merkle-tree
+[eip7916]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7916.md#progressive-merkle-tree
 -/
 
 @[expose] public section
@@ -159,20 +159,20 @@ def rejectRelated (indices : List Nat) : Except Err Unit := do
   rejectClaimPaths indices indices
 
 /-- Levels a node sits below the root, which its index carries in its leading bit. -/
-def levelOf (index : Nat) : Nat :=
+def gindexDepthOf (index : Nat) : Nat :=
   -- `floor(log2 k)`.
   Nat.log2 index
 
 /-- Levels the deepest of several indices sits below the root: the height of their tree. -/
 def gindexHeight (indices : List Nat) : Nat :=
-  (indices.map levelOf).foldl max 0
+  (indices.map gindexDepthOf).foldl max 0
 
 /-- The position of the node at an index, in a tree of the given height. -/
 def gindexPosition (height index : Nat) : Cryptography.Merkle.Position :=
   -- In a tree of height `h`, node `k` is at level `h - depth(k)` from the bottom.
   --
   -- It is node `k - 2^depth(k)` of that level, counted from the left.
-  ⟨height - Nat.log2 index, index - 2 ^ Nat.log2 index⟩
+  { level := height - Nat.log2 index, index := index - 2 ^ Nat.log2 index }
 
 /-- The index of the node at a position, in a tree of the given height. -/
 def positionGindex (height : Nat) (p : Cryptography.Merkle.Position) : Nat :=

@@ -18,7 +18,7 @@ A step that gives the next frame lowers the supply by the burn of the step.
 A step that sends a message gives a caller frame with the supply of the frame before.
 
 [e6780]: https://eips.ethereum.org/EIPS/eip-6780#specification
-[e8246]: https://eips.ethereum.org/EIPS/eip-8246#specification
+[e8246]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8246.md#specification
 -/
 
 @[expose] public section
@@ -119,8 +119,8 @@ theorem supply_selfdestructStep {evm after : Evm fork Meter}
     after.state.supply + (selfdestructStepLog evm after).total = evm.state.supply := by
   obtain ⟨word, rest, paid, stack, hpaid, -, -, ⟨refund, finished⟩ | halted⟩ :=
     selfdestructStep_eq_ok h
-  · obtain ⟨-, state, transfer, rfl⟩ := finishSelfdestruct_eq_ok finished
-    have hsum := supply_selfdestructTransfer transfer
+  · obtain ⟨run, rfl⟩ := finishSelfdestruct_steps finished
+    have hsum := supply_selfdestructTransfer run.stateOk
     rw [selfdestructBurn_of_staticStep hpaid] at hsum
     have prior := TransactionState.supply_eq_of_sameOutside hpaid.state
     simp only [selfdestructStepLog, stack]
@@ -128,7 +128,7 @@ theorem supply_selfdestructStep {evm after : Evm fork Meter}
         (toAddressMasked word) = 0
     · simp only [selfdestructLog, zero, ↓reduceIte]
       split <;> simp only [BurnLog.total] <;> omega
-    · have cleared := balanceOf_selfdestructTransfer_eq_zero transfer
+    · have cleared := balanceOf_selfdestructTransfer_eq_zero run.stateOk
           (fun hzero => zero ((selfdestructBurn_of_staticStep hpaid _).symm.trans hzero))
       rw [hpaid.message] at cleared
       simp only [cleared, ↓reduceIte, total_selfdestructLog]

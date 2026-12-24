@@ -10,7 +10,7 @@ import archives
 from ethlib import consensus
 from ethlib.errors import SszError
 from ethlib.networking import snappy
-from raising import raises
+from raising import raises, raises_shape
 
 from .containers import CONTAINERS, FORKS, case_forks
 from .ssz_bytes import fixed_size
@@ -47,27 +47,76 @@ def test_digests():
         assert hashlib.sha256((FILES / name).read_bytes()).hexdigest() == digest, name
 
 
-# The containers of EIP-8483, which no release of consensus-specs has cases of yet.
-NEW_WITHOUT_CASES = {
-    "ValidatorPQRegistrationRequest",
-    "ValidatorPQRegistration",
-    "BuilderPQRegistrationRequest",
-    "BuilderPQRegistration",
-}
-
-
 def test_every_case_is_a_known_container():
-    found = {container for _, _, container, _ in _cases()}
-    assert found == set(CONTAINERS) - NEW_WITHOUT_CASES
+    assert {container for _, _, container, _ in _cases()} == set(CONTAINERS)
 
 
-@pytest.mark.parametrize(
-    "preset, fork, container, case",
-    _cases(),
-    ids=lambda value: value.relative_to(FILES).as_posix() if isinstance(value, Path) else None,
-)
+def _params(cases: list[tuple[str, str, str, Path]]) -> list[pytest.ParameterSet]:
+    """The cases, each as a test parameter."""
+    return [
+        pytest.param(
+            preset,
+            fork,
+            container,
+            case,
+            id=f"{preset}-{fork}-{container}-{case.relative_to(FILES).as_posix()}",
+        )
+        for preset, fork, container, case in cases
+    ]
+
+
+@pytest.mark.parametrize("preset, fork, container, case", _params(_cases()))
 def test_case(preset, fork, container, case):
     _check(preset, fork, container, case)
+
+
+def is_past_limit(case: Path) -> bool:
+    """Whether a case of the suite of limits holds a list past its limit, as its meta file says."""
+    if case.parent.name != "ssz_limit":
+        return False
+    return not YAML(typ="safe").load((case / "meta.yaml").read_text())["valid"]
+
+
+def check_past_limit(preset: str, fork: str, container: str, case: Path) -> None:
+    """Check that a case whose list holds one element past its limit fails to decode there."""
+    data = snappy.decompress((case / "serialized.ssz_snappy").read_bytes())
+    template = "input rejected: EthLib.Serialization.Ssz.Err.overLimit {n} {n}"
+    with raises_shape(SszError, template) as info:
+        consensus.ssz_static(preset, FORKS[fork], container, data)
+    limit, count = (int(word) for word in str(info.value).split()[-2:])
+    assert count == limit + 1
+
+
+def _over_limit() -> list[tuple[str, str, str, Path]]:
+    """Every vendored case of a list past its limit, as its preset, fork, container and case."""
+    cases = []
+    for meta in sorted(FILES.glob("*/*/ssz_static/*/ssz_limit/*/meta.yaml")):
+        case = meta.parent
+        if is_past_limit(case):
+            preset, fork, _, container = case.relative_to(FILES).parts[:4]
+            cases.append((preset, fork, container, case))
+    return cases
+
+
+@pytest.mark.parametrize("preset, fork, container, case", _params(_over_limit()))
+def test_list_past_its_limit_does_not_decode(preset, fork, container, case):
+    check_past_limit(preset, fork, container, case)
+
+
+def _field(case: Path) -> str:
+    """The list that a case of the suite of limits fills, from its name."""
+    return case.name.removesuffix("_at_limit").removesuffix("_over_limit")
+
+
+def test_every_list_at_its_limit_has_a_case_past_it():
+    # The check past a limit reads both numbers from the error, so each list needs both cases.
+    found = {(fork, container, _field(case)) for _, fork, container, case in _over_limit()}
+    limited = {
+        (fork, container, _field(case))
+        for _, fork, container, case in _cases()
+        if case.parent.name == "ssz_limit"
+    }
+    assert found == limited
 
 
 def _check(preset, fork, container, case):
@@ -175,8 +224,8 @@ def test_no_inclusion_list_at_hegota(container):
 
 # The release archives that hold every case, one for each preset.
 ARCHIVES = {
-    "minimal": "consensus-specs/v1.7.0-beta.5/minimal",
-    "mainnet": "consensus-specs/v1.7.0-beta.5/mainnet",
+    "minimal": "consensus-specs/v1.7.0/minimal",
+    "mainnet": "consensus-specs/v1.7.0/mainnet",
 }
 
 

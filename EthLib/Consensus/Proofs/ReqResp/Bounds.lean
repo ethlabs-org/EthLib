@@ -35,32 +35,37 @@ theorem requestBounds_eq {shape : Desc} (h : requestDesc preset config fork id =
   simp [requestBounds, h]
 
 /-- A request payload that decodes at the bounds of its protocol is within its type's bounds. -/
-theorem withinBounds_of_decodePayload_request {shape : Desc} {lo hi : UInt64}
+theorem withinBounds_of_decodePayload_request {shape : Desc} {typeBounds : LengthBounds}
     {bs data : ByteArray} (hcap : config.MAX_PAYLOAD_SIZE.toNat < 2 ^ 63)
     (h : requestDesc preset config fork id = some shape)
-    (hb : requestBounds preset config fork id = some (lo, hi))
-    (hd : decodePayload config.MAX_PAYLOAD_SIZE lo hi bs = .ok data) :
+    (hb : requestBounds preset config fork id = some typeBounds)
+    (hd : decodePayload config.MAX_PAYLOAD_SIZE typeBounds bs = .ok data) :
     shape.minSize ≤ data.size ∧ ∀ bound, shape.maxSize = some bound → data.size ≤ bound := by
   rw [requestBounds_eq h, Option.some.injEq] at hb
-  obtain ⟨rfl, rfl⟩ : (payloadBounds config.MAX_PAYLOAD_SIZE shape).1 = lo ∧
-      (payloadBounds config.MAX_PAYLOAD_SIZE shape).2 = hi := by
-    rw [hb]
-    exact ⟨rfl, rfl⟩
+  subst hb
   exact withinBounds_of_decodePayload hcap hd
 
 /-- A request that a client serializes, within the payload cap, decodes at its bounds.
 
 The payload then reads back as the request. -/
 theorem decodePayload_request {α : Type} [SszType α] [LawfulSszType α] {a : α}
-    {data : ByteArray} (hcap : config.MAX_PAYLOAD_SIZE.toNat < 2 ^ 63)
+    {data : ByteArray}
+    -- The payload cap of the network is below `2^63`.
+    (hcap : config.MAX_PAYLOAD_SIZE.toNat < 2 ^ 63)
+    -- At the fork, the protocol requests values of the type `α`.
     (h : requestDesc preset config fork id = some (SszType.desc α))
-    (wrote : SszType.serialize a = .ok data) (within : data.size ≤ config.MAX_PAYLOAD_SIZE.toNat) :
-    ∃ lo hi, requestBounds preset config fork id = some (lo, hi) ∧
-      decodePayload config.MAX_PAYLOAD_SIZE lo hi (encodePayload data) = .ok data ∧
+    -- The client serializes the request `a` to `data`.
+    (wrote : SszType.serialize a = .ok data)
+    -- The serialized request is within the payload cap.
+    (within : data.size ≤ config.MAX_PAYLOAD_SIZE.toNat) :
+    -- The protocol has bounds `typeBounds` on a request,
+    ∃ typeBounds, requestBounds preset config fork id = some typeBounds ∧
+      -- the encoded payload decodes at those bounds back to `data`,
+      decodePayload config.MAX_PAYLOAD_SIZE typeBounds (encodePayload data) = .ok data ∧
+      -- and `data` deserializes to the request.
       SszType.deserialize α data = .ok a := by
-  refine ⟨(payloadBounds config.MAX_PAYLOAD_SIZE (SszType.desc α)).1,
-    (payloadBounds config.MAX_PAYLOAD_SIZE (SszType.desc α)).2,
-    requestBounds_eq h, ?_, SszType.deserialize_serialize wrote⟩
+  refine ⟨payloadBounds config.MAX_PAYLOAD_SIZE (SszType.desc α), requestBounds_eq h, ?_,
+    SszType.deserialize_serialize wrote⟩
   have untyped := SszType.serialize_ok_iff.mp wrote
   have := decodePayload_encodePayload_of_serialize hcap (LawfulSszType.fits a) untyped within
   simpa using this
@@ -78,9 +83,10 @@ theorem _root_.EthLib.Consensus.BoundsError.code_gt (e : BoundsError) : 300 < e.
 
 /-- A digest whose first epoch is below the far future one names the fork of that epoch. -/
 theorem forkOfScheduledDigest_of_found {genesisValidatorsRoot : Root} {digest : ForkDigest}
-    {start : Epoch} (found : forkOfDigest config genesisValidatorsRoot digest = some start)
-    (scheduled : start ≠ FAR_FUTURE_EPOCH) (supported : ¬ .pq ≤ config.forkAtEpoch start) :
-    forkOfScheduledDigest config genesisValidatorsRoot digest = .ok (config.forkAtEpoch start) := by
+    {start : Epoch} (found : firstEpochOfDigest config genesisValidatorsRoot digest = some start)
+    (scheduled : start ≠ FAR_FUTURE_EPOCH) (supported : ¬ .pq ≤ config.consensusForkAtEpoch start) :
+    forkOfScheduledDigest config genesisValidatorsRoot digest = .ok
+      (config.consensusForkAtEpoch start) := by
   simp [forkOfScheduledDigest, found, scheduled, supported, pure, Except.pure]
 
 /-- **A digest whose first epoch is at Izar is accepted, and names Izar.**
@@ -88,7 +94,7 @@ theorem forkOfScheduledDigest_of_found {genesisValidatorsRoot : Root} {digest : 
 Izar runs the rules of Heze until task 525 stage 2, so its wire types are known. -/
 theorem forkOfScheduledDigest_izar {genesisValidatorsRoot : Root} {digest : ForkDigest}
     {start : Epoch} (found : forkOfDigest config genesisValidatorsRoot digest = some start)
-    (scheduled : start ≠ FAR_FUTURE_EPOCH) (izar : config.forkAtEpoch start = .izar) :
+    (scheduled : start ≠ FAR_FUTURE_EPOCH) (izar : config.consensusForkAtEpoch start = .izar) :
     forkOfScheduledDigest config genesisValidatorsRoot digest = .ok .izar := by
   rw [← izar]
   exact forkOfScheduledDigest_of_found found scheduled (by rw [izar]; decide)
@@ -98,7 +104,7 @@ theorem forkOfScheduledDigest_izar {genesisValidatorsRoot : Root} {digest : Fork
 With `allowPq` it names PQ. -/
 theorem forkOfScheduledDigest_pq {genesisValidatorsRoot : Root} {digest : ForkDigest}
     {start : Epoch} (found : forkOfDigest config genesisValidatorsRoot digest = some start)
-    (scheduled : start ≠ FAR_FUTURE_EPOCH) (pq : config.forkAtEpoch start = .pq) :
+    (scheduled : start ≠ FAR_FUTURE_EPOCH) (pq : config.consensusForkAtEpoch start = .pq) :
     forkOfScheduledDigest config genesisValidatorsRoot digest =
         .error (.forkNotSpecified .pq) ∧
       forkOfScheduledDigest config genesisValidatorsRoot digest true = .ok .pq := by
@@ -109,14 +115,14 @@ theorem forkOfScheduledDigest_pq {genesisValidatorsRoot : Root} {digest : ForkDi
 /-- A digest that only the far future epoch has is refused, with the digest. -/
 theorem forkOfScheduledDigest_unscheduled {genesisValidatorsRoot : Root} {digest : ForkDigest}
     {allowPq : Bool}
-    (found : forkOfDigest config genesisValidatorsRoot digest = some FAR_FUTURE_EPOCH) :
+    (found : firstEpochOfDigest config genesisValidatorsRoot digest = some FAR_FUTURE_EPOCH) :
     forkOfScheduledDigest config genesisValidatorsRoot digest allowPq =
       .error (.unscheduledDigest digest) := by
   simp [forkOfScheduledDigest, found, throw, throwThe, MonadExceptOf.throw]
 
 /-- A digest that no epoch has is refused, with the digest. -/
 theorem forkOfScheduledDigest_unknown {genesisValidatorsRoot : Root} {digest : ForkDigest}
-    (found : forkOfDigest config genesisValidatorsRoot digest = none) :
+    (found : firstEpochOfDigest config genesisValidatorsRoot digest = none) :
     forkOfScheduledDigest config genesisValidatorsRoot digest = .error (.unknownDigest digest) := by
   simp [forkOfScheduledDigest, found, throw, throwThe, MonadExceptOf.throw]
 
@@ -124,15 +130,15 @@ theorem forkOfScheduledDigest_unknown {genesisValidatorsRoot : Root} {digest : F
 theorem forkOfScheduledDigest_eq_ok {genesisValidatorsRoot : Root} {digest : ForkDigest}
     {found : Base.Fork} {allowPq : Bool}
     (h : forkOfScheduledDigest config genesisValidatorsRoot digest allowPq = .ok found) :
-    ∃ start, forkOfDigest config genesisValidatorsRoot digest = some start ∧
-      start ≠ FAR_FUTURE_EPOCH ∧ config.forkAtEpoch start = found := by
-  cases hf : forkOfDigest config genesisValidatorsRoot digest with
+    ∃ start, firstEpochOfDigest config genesisValidatorsRoot digest = some start ∧
+      start ≠ FAR_FUTURE_EPOCH ∧ config.consensusForkAtEpoch start = found := by
+  cases hf : firstEpochOfDigest config genesisValidatorsRoot digest with
   | none => simp [forkOfScheduledDigest, hf, throw, throwThe, MonadExceptOf.throw] at h
   | some start =>
     by_cases far : start = FAR_FUTURE_EPOCH
     · rw [far] at hf
       simp [forkOfScheduledDigest_unscheduled hf] at h
-    · by_cases pq : .pq ≤ config.forkAtEpoch start ∧ allowPq = false
+    · by_cases pq : .pq ≤ config.consensusForkAtEpoch start ∧ allowPq = false
       · simp [forkOfScheduledDigest, hf, far, pq, throw, throwThe, MonadExceptOf.throw] at h
       · simp [forkOfScheduledDigest, hf, far, pq, pure, Except.pure] at h
         exact ⟨start, rfl, far, h⟩
@@ -143,12 +149,14 @@ The epoch is not the far future one, which no slot has. -/
 theorem forkOfScheduledDigest_computed {genesisValidatorsRoot : Root} {epoch : Epoch}
     {digest : ForkDigest} (identify : digestsIdentify config genesisValidatorsRoot = true)
     (computed : computeForkDigest config genesisValidatorsRoot epoch = .ok digest)
-    (scheduled : epoch ≠ FAR_FUTURE_EPOCH) (supported : ¬ .pq ≤ config.forkAtEpoch epoch) :
-    forkOfScheduledDigest config genesisValidatorsRoot digest = .ok (config.forkAtEpoch epoch) := by
-  obtain ⟨start, found⟩ := Option.isSome_iff_exists.mp (forkOfDigest_isSome computed)
-  have recovers := forkOfDigest_recovers identify computed
+    (scheduled : epoch ≠ FAR_FUTURE_EPOCH) (supported : ¬ .pq ≤ config.consensusForkAtEpoch epoch) :
+    forkOfScheduledDigest config genesisValidatorsRoot digest = .ok
+      (config.consensusForkAtEpoch epoch) := by
+  obtain ⟨start, found⟩ := Option.isSome_iff_exists.mp (firstEpochOfDigest_isSome computed)
+  have recovers := firstEpochOfDigest_recovers identify computed
   rw [found, Option.map_some, Option.some.injEq] at recovers
-  rw [forkOfScheduledDigest_of_found found (forkOfDigest_ne_farFuture computed scheduled found)
+  rw [forkOfScheduledDigest_of_found found
+    (firstEpochOfDigest_ne_farFuture computed scheduled found)
     (recovers.symm ▸ supported),
     recovers]
 
@@ -158,9 +166,9 @@ theorem forkOfScheduledDigest_eq_ok_of_computed {genesisValidatorsRoot : Root} {
     (identify : digestsIdentify config genesisValidatorsRoot = true)
     (computed : computeForkDigest config genesisValidatorsRoot epoch = .ok digest)
     (h : forkOfScheduledDigest config genesisValidatorsRoot digest allowPq = .ok found) :
-    found = config.forkAtEpoch epoch := by
+    found = config.consensusForkAtEpoch epoch := by
   obtain ⟨start, hf, -, rfl⟩ := forkOfScheduledDigest_eq_ok h
-  have recovers := forkOfDigest_recovers identify computed
+  have recovers := firstEpochOfDigest_recovers identify computed
   rw [hf, Option.map_some, Option.some.injEq] at recovers
   exact recovers
 

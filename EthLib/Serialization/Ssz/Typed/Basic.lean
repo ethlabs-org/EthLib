@@ -35,8 +35,8 @@ def decodeUint {α : Type} (width : Nat) (make : Nat → α) (data : ByteArray) 
   -- uintN: exactly `N / 8` bytes, read little-endian as the sum of `b_i * 256^i`.
   --
   -- The bytes must be exactly the width, as the untyped decoder asks.
-  if data.size != width then .error (.scope width data.size)
-  else .ok (make (readUint data 0 width))
+  if wrong : data.size ≠ width then .error (.scope width data.size)
+  else .ok (make (readUint data 0 width (by omega)))
 
 /-- The `width` little-endian bytes of `n`, as the untyped encoder writes them. -/
 def encodeUint (width n : Nat) : Except Err ByteArray :=
@@ -133,6 +133,25 @@ instance (priority := high) {n : Nat} : SszType (Vector UInt8 n) where
   -- So a length `N >= 2^32` is refused.
   encode v :=
     if n ≥ 2 ^ (8 * bytesPerOffset) then .error (.offsetOverflow n) else .ok ⟨v.toArray⟩
+
+/-- A boolean mixes in no count. -/
+instance : SszType.CountsBounded Bool := ⟨rfl⟩
+
+/-- An integer mixes in no count. -/
+instance : SszType.CountsBounded UInt8 := ⟨rfl⟩
+
+@[inherit_doc instCountsBoundedUInt8] instance : SszType.CountsBounded UInt16 := ⟨rfl⟩
+
+@[inherit_doc instCountsBoundedUInt8] instance : SszType.CountsBounded UInt32 := ⟨rfl⟩
+
+@[inherit_doc instCountsBoundedUInt8] instance : SszType.CountsBounded UInt64 := ⟨rfl⟩
+
+@[inherit_doc instCountsBoundedUInt8] instance : SszType.CountsBounded (BitVec 128) := ⟨rfl⟩
+
+@[inherit_doc instCountsBoundedUInt8] instance : SszType.CountsBounded Base.U256 := ⟨rfl⟩
+
+/-- A fixed number of bytes mixes in no count. -/
+instance {n : Nat} : SszType.CountsBounded (Vector UInt8 n) := ⟨rfl⟩
 
 /-- The SSZ type of a structure around one value: the SSZ type of that value.
 

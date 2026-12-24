@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.ListChain
 public import EthLib.Consensus.Containers.Block
 public import EthLib.Consensus.LightClient.Containers
 public import EthLib.Consensus.ReqResp.Messages
@@ -59,6 +60,8 @@ The period of an update is the period of the slot of its attested header.
 - Each update has the period after the period of the update before it.
 - The epoch of the attested header of each update is from Altair.
 - The context bytes of the chunk of each update are the fork digest of that epoch.
+
+The Altair light client networking specification sets the bound of 128 updates, §Configs.
 
 The digest is computed with the root of the genesis validators of the chain.
 
@@ -129,6 +132,7 @@ From Gloas, a request names the payload envelopes of a range of slots, or of som
 The rules of a range follow those of blocks by range.
 
 - The response has at most as many envelopes as the count, and at most the request limit.
+- It also has at most `MAX_REQUEST_PAYLOADS` envelopes, the limit of the list of the response.
 - Each envelope lies in the requested slots, with slots that increase.
 - The payload of each envelope names the payload before it as its parent.
 
@@ -148,7 +152,7 @@ The block root of each envelope is one of the requested roots.
 
 [EIP-4844]: https://eips.ethereum.org/EIPS/eip-4844#networking
 [EIP-7594]: https://eips.ethereum.org/EIPS/eip-7594#networking
-[EIP-7732]: https://eips.ethereum.org/EIPS/eip-7732#p2p-changes
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#p2p-changes
 -/
 
 @[expose] public section
@@ -178,22 +182,15 @@ def ResponseBlock.ofSigned {preset : Preset} {fork : Fork} (block : SignedBeacon
   let root ← SszType.hashTreeRoot block.message
   return { slot := block.message.slot, parentRoot := block.message.parentRoot, root }
 
-/-- Whether a relation holds between each item of a list and the item after it. -/
-def allAdjacent {α : Type} (r : α → α → Bool) : List α → Bool
-  -- `r a b` for the first two items `a` and `b`, and the same on the list from `b`.
-  | a :: tail@(b :: _) => r a b && allAdjacent r tail
-  -- A list of fewer than two items has no such pair.
-  | _ => true
-
 /-- Whether each block of a list has a higher slot than the block before it. -/
 def ResponseBlock.slotsAscending (blocks : List ResponseBlock) : Bool :=
   -- The slot of each block is below the slot of the block after it.
-  allAdjacent (fun a b => a.slot < b.slot) blocks
+  isChain (fun a b => a.slot < b.slot) blocks
 
 /-- Whether each block of a list names the block before it as its parent. -/
 def ResponseBlock.parentsLinked (blocks : List ResponseBlock) : Bool :=
   -- The parent root of each block is the root of the block before it.
-  allAdjacent (fun a b => b.parentRoot == a.root) blocks
+  isChain (fun a b => b.parentRoot == a.root) blocks
 
 /-- Whether a slot is one that a request for blocks by range names. -/
 def BeaconBlocksByRangeRequest.containsSlot (request : BeaconBlocksByRangeRequest)
@@ -226,7 +223,7 @@ def isValidBlocksByRootResponse {config : Config} {fork : Fork}
 /-- Whether each block of a list is the parent of the block before it, at a lower slot. -/
 def ResponseBlock.ancestryLinked (blocks : List ResponseBlock) : Bool :=
   -- For each block `a` and the block `b` after it, `b` has a lower slot and is the parent of `a`.
-  allAdjacent (fun a b => b.slot < a.slot && a.parentRoot == b.root) blocks
+  isChain (fun a b => b.slot < a.slot && a.parentRoot == b.root) blocks
 
 /-- Whether the blocks of a response are valid for a request for blocks by head.
 
@@ -272,7 +269,7 @@ def lightClientDigestMatches (preset : Preset) (config : Config) (genesisValidat
   -- The epoch `e` of the slot.
   let epoch := computeEpochAtSlot preset slot
   -- The fork at `e` is from Altair, which adds light clients.
-  .altair ≤ config.forkAtEpoch epoch &&
+  .altair ≤ config.consensusForkAtEpoch epoch &&
     -- The digest is the fork digest of `e`, under the root of the genesis validators of the chain.
     --
     -- A digest that cannot be computed matches nothing.
@@ -295,7 +292,7 @@ def isValidLightClientUpdatesByRangeResponse (preset : Preset) (config : Config)
       decide (InCountRange request.startPeriod request.count (update.period preset)) &&
         update.digestMatches preset config genesisValidatorsRoot) &&
     -- Each update has period `p + 1`, for the period `p` of the update before it.
-    allAdjacent (fun a b => (b.period preset).toNat == (a.period preset).toNat + 1) updates
+    isChain (fun a b => (b.period preset).toNat == (a.period preset).toNat + 1) updates
 
 /-- What a response check reads from a light client bootstrap: its slot, its root and its digest.
 
@@ -364,7 +361,9 @@ def ResponseSidecar.ofColumn {preset : Preset} {fork : Fork}
     (sidecar : DataColumnSidecar preset fork) : Except Err ResponseSidecar :=
   -- From Gloas, the sidecar carries the slot and the root of its block.
   if gloas : .glamsterdam ≤ fork then
-    return ⟨sidecar.slot gloas, sidecar.beaconBlockRoot gloas, sidecar.index⟩
+    return { slot := sidecar.slot gloas
+             blockRoot := sidecar.beaconBlockRoot gloas
+             index := sidecar.index }
   else do
     -- Before Gloas, they are the slot and the root of the header of the block.
     let header := (sidecar.signedBlockHeader (Nat.lt_of_not_le gloas)).message
@@ -399,18 +398,17 @@ def isValidBlobSidecarsByRangeResponse (config : Config) (fork : Fork)
   -- Let `m` be the most blobs of one block at the fork, and `n` the count of the request.
   --
   -- At most `n * m` sidecars, in natural numbers.
-  sidecars.length ≤ request.count.toNat * (blobSidecarLimit config fork).toNat &&
-    -- At most `MAX_REQUEST_BLOCKS_DENEB * m` sidecars, in natural numbers.
-    sidecars.length ≤
-      config.MAX_REQUEST_BLOCKS_DENEB.toNat * (blobSidecarLimit config fork).toNat &&
+  sidecars.length ≤ request.count.toNat * (maxBlobSidecarsPerBlock config fork).toNat &&
+    -- At most `MAX_REQUEST_BLOCKS_DENEB * m` sidecars, the request limit for blob sidecars.
+    sidecars.length ≤ computeMaxRequestBlobSidecars config fork &&
     -- Each sidecar lies in the requested slots, with an index below `m`.
     sidecars.all (fun sidecar =>
       decide (InCountRange request.startSlot request.count sidecar.slot) &&
-        sidecar.index.toNat < (blobSidecarLimit config fork).toNat) &&
+        sidecar.index.toNat < (maxBlobSidecarsPerBlock config fork).toNat) &&
     -- The first sidecar, if any, has index 0.
     sidecars.head?.all (fun first => first.index == 0) &&
     -- Each sidecar is the next blob of its block, or the first blob of a block at a later slot.
-    allAdjacent ResponseSidecar.nextBlob sidecars
+    isChain ResponseSidecar.nextBlob sidecars
 
 /-- Whether the sidecars of a response are valid for a request for blob sidecars by root. -/
 def isValidBlobSidecarsByRootResponse {config : Config} {fork : Fork}
@@ -437,13 +435,13 @@ def isValidDataColumnSidecarsByRangeResponse (preset : Preset) (config : Config)
   --
   -- At most `n * N` sidecars, and at most `MAX_REQUEST_BLOCKS_DENEB * N`, in natural numbers.
   sidecars.length ≤ request.count.toNat * preset.NUMBER_OF_COLUMNS.toNat &&
-    sidecars.length ≤ config.MAX_REQUEST_BLOCKS_DENEB.toNat * preset.NUMBER_OF_COLUMNS.toNat &&
+    sidecars.length ≤ computeMaxRequestDataColumnSidecars preset config &&
     -- Each sidecar lies in the requested slots, with an index below `N` that the request names.
     sidecars.all (fun sidecar =>
       decide (InCountRange request.startSlot request.count sidecar.slot) &&
         sidecar.index < preset.NUMBER_OF_COLUMNS && request.columns.data.contains sidecar.index) &&
     -- Each sidecar is a later column of its block, or belongs to a block at a later slot.
-    allAdjacent ResponseSidecar.nextColumn sidecars &&
+    isChain ResponseSidecar.nextColumn sidecars &&
     -- The sidecars of each slot hold each requested column.
     (ResponseSidecar.groupBySlot sidecars).all (fun block =>
       request.columns.data.all (fun column => block.any (·.index == column)))
@@ -485,11 +483,13 @@ def ResponseEnvelope.ofSigned {preset : Preset} {fork : Fork} (gloas : .glamster
     (envelope : SignedExecutionPayloadEnvelope preset fork) : ResponseEnvelope :=
   -- The slot of the payload, the root of the block, and the parent hash and hash of the payload.
   let payload := envelope.message.payload
-  ⟨payload.slotNumber gloas, envelope.message.beaconBlockRoot, payload.parentHash,
-    payload.blockHash⟩
+  { slot := payload.slotNumber gloas
+    beaconBlockRoot := envelope.message.beaconBlockRoot
+    parentHash := payload.parentHash
+    blockHash := payload.blockHash }
 
 /-- Whether a payload envelope may follow another in a response by range. -/
-def ResponseEnvelope.next (a b : ResponseEnvelope) : Bool :=
+def ResponseEnvelope.mayFollow (a b : ResponseEnvelope) : Bool :=
   -- `b` has a higher slot, and the parent hash of its payload is the hash of the payload of `a`.
   a.slot < b.slot && b.parentHash == a.blockHash
 
@@ -500,13 +500,16 @@ def isValidExecutionPayloadEnvelopesByRangeResponse (config : Config) (fork : Fo
     (request : ExecutionPayloadEnvelopesByRangeRequest) (envelopes : List ResponseEnvelope) :
     Bool :=
   -- At most as many envelopes as the count, and at most the request limit of blocks at the fork.
+  --
+  -- At most `MAX_REQUEST_PAYLOADS` too, the limit of the list of the response.
   envelopes.length ≤ request.count.toNat &&
     envelopes.length ≤ (config.maxRequestBlocks fork).toNat &&
+    envelopes.length ≤ config.MAX_REQUEST_PAYLOADS.toNat &&
     -- Each envelope lies in the requested slots.
     envelopes.all (fun envelope =>
       decide (InCountRange request.startSlot request.count envelope.slot)) &&
     -- The slots increase, and each payload names the payload before it as its parent.
-    allAdjacent ResponseEnvelope.next envelopes
+    isChain ResponseEnvelope.mayFollow envelopes
 
 /-- Whether the envelopes of a response are valid for a request for payload envelopes by root. -/
 def isValidExecutionPayloadEnvelopesByRootResponse {config : Config}

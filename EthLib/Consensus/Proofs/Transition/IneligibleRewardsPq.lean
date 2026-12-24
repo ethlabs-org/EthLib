@@ -73,15 +73,16 @@ private theorem scale_getD_zero {values result : Array Gwei} {index : ValidatorI
 
 /-- Scaling the orbit's deltas keeps a zero entry at zero, at every position. -/
 theorem scaleOrbitDeltas_getD_zero {state : BeaconState preset fork} (pq : .pq ≤ fork)
-    {deltas scaled : Array Gwei × Array Gwei}
+    {deltas scaled : RewardsAndPenalties}
     (ok : scaleOrbitDeltas state pq deltas = .ok scaled) {j : Nat}
-    (reward : deltas.1.getD j 0 = 0) (penalty : deltas.2.getD j 0 = 0) :
-    scaled.1.getD j 0 = 0 ∧ scaled.2.getD j 0 = 0 := by
+    (reward : deltas.rewards.getD j 0 = 0) (penalty : deltas.penalties.getD j 0 = 0) :
+    scaled.rewards.getD j 0 = 0 ∧ scaled.penalties.getD j 0 = 0 := by
   unfold scaleOrbitDeltas at ok
   obtain ⟨set, -, folded⟩ := bind_ok_iff.mp ok
   rw [← Array.foldlM_toList] at folded
-  refine foldlM_keeps (fun d : Array Gwei × Array Gwei => d.1.getD j 0 = 0 ∧ d.2.getD j 0 = 0)
-    _ (fun acc index res computed holds => ?_) _ deltas scaled ⟨reward, penalty⟩ folded
+  refine foldlM_keeps
+    (fun d : RewardsAndPenalties => d.rewards.getD j 0 = 0 ∧ d.penalties.getD j 0 = 0) _
+    (fun acc index res computed holds => ?_) _ deltas scaled ⟨reward, penalty⟩ folded
   obtain ⟨validator, -, computed⟩ := bind_ok_iff.mp computed
   -- A slashed member keeps both arrays; any other member is scaled.
   split at computed
@@ -110,35 +111,35 @@ theorem processRewardsAndPenalties_balance_of_ineligible_pq {state after : Beaco
   obtain ⟨raw, flags, inactivity, rawOk, scaledOk, -, inactivityOk, balances⟩ :=
     processRewardsAndPenalties_balances_of_altair altair genesis ok
   -- Each raw flag delta is zero at the validator, and so is its scaled form.
-  have rawZero : ∀ delta ∈ raw, delta.1.getD i 0 = 0 ∧ delta.2.getD i 0 = 0 := by
+  have rawZero : ∀ delta ∈ raw, delta.rewards.getD i 0 = 0 ∧ delta.penalties.getD i 0 = 0 := by
     intro delta member
     obtain ⟨flag, _, computed⟩ := mapM_ok_mem rawOk _ member
     obtain ⟨_, _, _, _, _, _, _, _, entries⟩ := getFlagIndexDeltas_getD indexable computed
     obtain ⟨eligible, tested, empty, _⟩ := entries i inside
     rw [ineligible] at tested
     exact empty tested.symm
-  have flagZero : ∀ delta ∈ flags, delta.1.getD i 0 = 0 ∧ delta.2.getD i 0 = 0 := by
+  have flagZero : ∀ delta ∈ flags, delta.rewards.getD i 0 = 0 ∧ delta.penalties.getD i 0 = 0 := by
     intro delta member
     obtain ⟨source, sourceIn, computed⟩ := mapM_ok_mem (scaledOk pq) _ member
     exact scaleOrbitDeltas_getD_zero pq computed (rawZero source sourceIn).1
       (rawZero source sourceIn).2
-  have inactivityZero : inactivity.1.getD i 0 = 0 ∧ inactivity.2.getD i 0 = 0 := by
+  have inactivityZero : inactivity.rewards.getD i 0 = 0 ∧ inactivity.penalties.getD i 0 = 0 := by
     obtain ⟨_, _, entries⟩ := getInactivityPenaltyDeltas_getD_of_altair altair indexable
       inactivityOk
     obtain ⟨eligible, tested, reward, penalty, _⟩ := entries i inside
     rw [ineligible] at tested
     exact ⟨reward, penalty (.inl tested.symm)⟩
   have zero : ∀ delta ∈ flags ++ [inactivity],
-      delta.1.getD i 0 = 0 ∧ delta.2.getD i 0 = 0 := by
+      delta.rewards.getD i 0 = 0 ∧ delta.penalties.getD i 0 = 0 := by
     intro delta member
     rcases List.mem_append.mp member with flag | last
     · exact flagZero delta flag
     · obtain rfl := List.mem_singleton.mp last
       exact inactivityZero
-  have unchanged : ∀ (ds : List (Array Gwei × Array Gwei)),
-      (∀ d ∈ ds, d.1.getD i 0 = 0 ∧ d.2.getD i 0 = 0) →
+  have unchanged : ∀ (ds : List RewardsAndPenalties),
+      (∀ d ∈ ds, d.rewards.getD i 0 = 0 ∧ d.penalties.getD i 0 = 0) →
       ds.foldl (fun balance delta =>
-        saturatingSub (balance + delta.1.getD i 0) (delta.2.getD i 0)) b = b := by
+        saturatingSub (balance + delta.rewards.getD i 0) (delta.penalties.getD i 0)) b = b := by
     intro ds
     induction ds with
     | nil => exact fun _ => rfl

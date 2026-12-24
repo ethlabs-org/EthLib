@@ -7,74 +7,71 @@ import pytest
 from ruamel.yaml import YAML
 
 import archives
-import yaml_values
 from ethlib import consensus
 from ethlib.networking import snappy
 from ethlib.serialization import ssz
-from json_values import as_int
-from raising import raises
+from raising import raises, raises_shape
 
 from . import rejections
 from .containers import FORKS
 from .test_data_column import replacements
+from .test_gossip_validation import disagreement
 
 FILES = Path(__file__).resolve().parents[4] / "tests" / "consensus" / "operations"
-PRESETS = Path(__file__).resolve().parents[4] / "tests" / "consensus" / "parameters" / "presets"
 
 # The file of the operation of each handler, and the forks whose rule EthLib holds.
 # Electra changes attestations and exits, Deneb the signature of exits, and Gloas attestations.
 # Gloas moves the execution payload out of the block.
-# No case runs at Heze: the Heze states of the pinned release hold EIP-7805, which Heze dropped.
 # From Gloas the withdrawals take no payload, so their cases have no operation file.
-HANDLERS = {
+HANDLERS: dict[str, tuple[str, tuple[str, ...]]] = {
     "block_header": (
         "block",
-        ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas"),
+        ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas", "heze"),
     ),
     "proposer_slashing": (
         "proposer_slashing",
-        ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas"),
+        ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas", "heze"),
     ),
     "attester_slashing": (
         "attester_slashing",
-        ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas"),
+        ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas", "heze"),
     ),
     "attestation": (
         "attestation",
-        ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas"),
+        ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas", "heze"),
     ),
     "deposit": ("deposit", ("phase0", "altair", "bellatrix", "capella", "deneb", "electra")),
-    "deposit_request": ("deposit_request", ("electra", "fulu", "gloas")),
-    "withdrawal_request": ("withdrawal_request", ("electra", "fulu", "gloas")),
-    "consolidation_request": ("consolidation_request", ("electra", "fulu", "gloas")),
+    "deposit_request": ("deposit_request", ("electra", "fulu", "gloas", "heze")),
+    "withdrawal_request": ("withdrawal_request", ("electra", "fulu", "gloas", "heze")),
+    "consolidation_request": ("consolidation_request", ("electra", "fulu", "gloas", "heze")),
     "sync_aggregate": (
         "sync_aggregate",
-        ("altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas"),
+        ("altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas", "heze"),
     ),
     "voluntary_exit": (
         "voluntary_exit",
-        ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas"),
+        ("phase0", "altair", "bellatrix", "capella", "deneb", "electra", "fulu", "gloas", "heze"),
     ),
-    "voluntary_exit_churn": ("voluntary_exit", ("gloas",)),
+    "voluntary_exit_churn": ("voluntary_exit", ("gloas", "heze")),
     "execution_payload": ("body", ("bellatrix", "capella", "deneb", "electra", "fulu")),
-    "withdrawals": ("execution_payload", ("capella", "deneb", "electra", "fulu", "gloas")),
+    "withdrawals": ("execution_payload", ("capella", "deneb", "electra", "fulu", "gloas", "heze")),
     "bls_to_execution_change": (
         "address_change",
-        ("capella", "deneb", "electra", "fulu", "gloas"),
+        ("capella", "deneb", "electra", "fulu", "gloas", "heze"),
     ),
-    "payload_attestation": ("payload_attestation", ("gloas",)),
-    "execution_payload_bid": ("execution_payload_bid", ("gloas",)),
-    "builder_deposit_request": ("builder_deposit_request", ("gloas",)),
-    "builder_exit_request": ("builder_exit_request", ("gloas",)),
-    "parent_execution_payload": ("block", ("gloas",)),
+    "payload_attestation": ("payload_attestation", ("gloas", "heze")),
+    "execution_payload_bid": ("execution_payload_bid", ("gloas", "heze")),
+    "builder_deposit_request": ("builder_deposit_request", ("gloas", "heze")),
+    "builder_exit_request": ("builder_exit_request", ("gloas", "heze")),
+    "parent_execution_payload": ("block", ("gloas", "heze")),
 }
 
 # The release archives, and the forks whose archived cases this file runs.
 ARCHIVES = {
-    "minimal": "consensus-specs/v1.7.0-beta.5/minimal",
-    "mainnet": "consensus-specs/v1.7.0-beta.5/mainnet",
+    "minimal": "consensus-specs/v1.7.0/minimal",
+    "mainnet": "consensus-specs/v1.7.0/mainnet",
 }
-ARCHIVE_FORKS = ("electra", "fulu", "gloas")
+ARCHIVE_FORKS = ("electra", "fulu", "gloas", "heze")
 
 
 def runs(fork: str, handler: str) -> bool:
@@ -82,51 +79,13 @@ def runs(fork: str, handler: str) -> bool:
     return handler in HANDLERS and fork in HANDLERS[handler][1]
 
 
-def attesting_indices_limit(preset: str) -> int:
-    """The most attesting indices that an attestation of Gloas holds."""
-    # The limit is `MAX_VALIDATORS_PER_COMMITTEE * MAX_COMMITTEES_PER_SLOT` (gloas/beacon-chain.md).
-    values = yaml_values.load(PRESETS / preset / "phase0.yaml")
-    committee = as_int(values, "MAX_VALIDATORS_PER_COMMITTEE")
-    return committee * as_int(values, "MAX_COMMITTEES_PER_SLOT")
-
-
-def index_counts(slashing: bytes) -> list[int]:
-    """The number of attesting indices in each of the two attestations of an attester slashing."""
-    # A slashing holds the offsets of its two attestations, then the attestations.
-    start, end = int.from_bytes(slashing[:4], "little"), int.from_bytes(slashing[4:8], "little")
-    # An attestation holds the offset of its indices, its data and its signature in 228 bytes.
-    # The indices follow, 8 bytes each.
-    return [(len(attestation) - 228) // 8 for attestation in (slashing[start:end], slashing[end:])]
-
-
-def over_limit(preset: str, slashing: bytes) -> str:
-    """The error of SSZ for the first attestation of a slashing with too many indices."""
-    limit = attesting_indices_limit(preset)
-    count = next(count for count in index_counts(slashing) if count > limit)
-    return f"input rejected: EthLib.Serialization.Ssz.Err.overLimit {limit} {count}"
-
-
 def run_case(preset: str, fork: str, handler: str, case: Path) -> None:
     """Run one case: the state after the operation, or a rejection when the case has no post."""
     pre = snappy.decompress((case / "pre.ssz_snappy").read_bytes())
-    if handler == "withdrawals" and fork == "gloas":
+    if handler == "withdrawals" and fork in ("gloas", "heze"):
         operation = b""
     else:
         operation = snappy.decompress((case / f"{HANDLERS[handler][0]}.ssz_snappy").read_bytes())
-    # A pinned Gloas case has one index above the limit of the list of attesting indices.
-    # SSZ rejects it before the transition, so the case has no exception of the transition.
-    if (
-        handler == "attester_slashing"
-        and fork == "gloas"
-        and max(index_counts(operation)) > attesting_indices_limit(preset)
-    ):
-        # Only a case that the source rejects can exceed the limit.
-        assert not (case / "post.ssz_snappy").exists()
-        with raises(consensus.TransitionError, over_limit(preset, operation)):
-            consensus.process_operation(
-                preset, FORKS[fork], handler, pre, operation, True, None, True
-            )
-        return
     meta_file = case / "meta.yaml"
     meta = (YAML(typ="safe").load(meta_file.read_text()) if meta_file.exists() else None) or {}
     # Setting 2 marks placeholder signatures, which the case must not check.
@@ -160,7 +119,11 @@ def run_case(preset: str, fork: str, handler: str, case: Path) -> None:
             consensus.process_operation(
                 preset, FORKS[fork], handler, pre, operation, setting != 2, config, valid
             )
-        rejections.check_transition(rejected.value, case)
+        rejections.check_transition(
+            rejected.value,
+            case,
+            lambda: consensus.state_transitions(preset, FORKS[fork], pre, [], setting != 2, config),
+        )
 
 
 def _cases() -> list[pytest.ParameterSet]:
@@ -169,9 +132,8 @@ def _cases() -> list[pytest.ParameterSet]:
     for pre in sorted(FILES.rglob("pre.ssz_snappy")):
         case = pre.parent
         preset, fork, _, handler = case.relative_to(FILES).parts[:4]
-        cases.append(
-            pytest.param(preset, fork, handler, case, id=case.relative_to(FILES).as_posix())
-        )
+        path = case.relative_to(FILES).as_posix()
+        cases.append(pytest.param(preset, fork, handler, case, id=path, marks=disagreement(path)))
     return cases
 
 
@@ -199,7 +161,10 @@ def _archive_cases() -> list[pytest.ParameterSet]:
                         handler,
                         case,
                         id=f"{preset}/{case.relative_to(base).as_posix()}",
-                        marks=pytest.mark.archive(name),
+                        marks=[
+                            pytest.mark.archive(name),
+                            *disagreement(f"{preset}/{case.relative_to(base).as_posix()}"),
+                        ],
                     )
                 )
     # An empty list would skip the test in silence, so a wrong path in an archive fails here.
@@ -405,14 +370,53 @@ def test_attester_slashing_of_one_vote():
     assert info.value.code == 15
 
 
-def test_too_many_attesting_indices_are_rejected_by_ssz():
-    pre, slashing = vector("gloas", "attester_slashing", "invalid_too_many_attesting_indices")
-    limit = attesting_indices_limit("minimal")
-    # The case has one index above the limit in each attestation.
-    assert index_counts(slashing) == [limit + 1, limit + 1]
+def test_invalid_indexed_attestation_names_its_position():
+    pre, slashing = vector("phase0", "attester_slashing", "basic_double")
+    end = int.from_bytes(slashing[4:8], "little")
+    # The first attestation keeps its 228 fixed bytes and so names no validator.
+    offsets = (8).to_bytes(4, "little") + (8 + 228).to_bytes(4, "little")
+    forged = offsets + slashing[8 : 8 + 228] + slashing[end:]
+    message = f"{REJECTED}invalidIndexedAttestation 1"
+    with raises(consensus.TransitionError, message) as info:
+        consensus.process_operation("minimal", "phase0", "attester_slashing", pre, forged, False)
+    assert info.value.code == 16
+
+
+def test_too_many_attesting_indices_do_not_decode():
+    """From Gloas the list of indices has a limit, so a slashing past it fails at decoding."""
+    pre, valid = vector("gloas", "attester_slashing", "basic_double")
+    # A slashing starts with the offsets of its two attestations.
+    # An attestation holds the offset of its indices, its data and its signature in 228 bytes.
+    second = int.from_bytes(valid[4:8], "little")
+    first = valid[8:second]
+    assert valid[:4] == (8).to_bytes(4, "little")
+    assert first[:4] == (228).to_bytes(4, "little")
+    preset = consensus.preset("minimal")
+    limit = preset["MAX_VALIDATORS_PER_COMMITTEE"] * preset["MAX_COMMITTEES_PER_SLOT"]
+
+    def slashing(count: int) -> bytes:
+        """The slashing whose first attestation names the first validators, as many as given."""
+        indices = b"".join(index.to_bytes(8, "little") for index in range(count))
+        attestation = first[:228] + indices
+        return (
+            (8).to_bytes(4, "little")
+            + (8 + len(attestation)).to_bytes(4, "little")
+            + attestation
+            + valid[second:]
+        )
+
+    # At the limit the slashing decodes, and fails later on an index past the registry.
+    message = f"{REJECTED}accessor (EthLib.Consensus.AccessorError.indexOutOfRange {{n}})"
+    with raises_shape(consensus.TransitionError, message):
+        consensus.process_operation(
+            "minimal", FORKS["gloas"], "attester_slashing", pre, slashing(limit)
+        )
     message = f"input rejected: EthLib.Serialization.Ssz.Err.overLimit {limit} {limit + 1}"
-    with raises(consensus.TransitionError, message):
-        consensus.process_operation("minimal", FORKS["gloas"], "attester_slashing", pre, slashing)
+    with raises(consensus.TransitionError, message) as info:
+        consensus.process_operation(
+            "minimal", FORKS["gloas"], "attester_slashing", pre, slashing(limit + 1)
+        )
+    assert info.value.code == 0
 
 
 def test_invalid_second_attestation_names_position_two():
@@ -422,21 +426,6 @@ def test_invalid_second_attestation_names_position_two():
     # Without the indices that follow, the second attestation names no validator.
     forged = slashing[: end + 228]
     message = f"{REJECTED}invalidIndexedAttestation 2"
-    with raises(consensus.TransitionError, message) as info:
-        consensus.process_operation("minimal", "phase0", "attester_slashing", pre, forged, False)
-    assert info.value.code == 16
-
-
-def test_invalid_first_attestation_names_position_one():
-    pre, slashing = vector("phase0", "attester_slashing", "basic_double")
-    start, end = int.from_bytes(slashing[:4], "little"), int.from_bytes(slashing[4:8], "little")
-    # An attestation holds the offset of its indices, its data and its signature in 228 bytes.
-    # Without the indices that follow, the first attestation names no validator.
-    first = slashing[start : start + 228]
-    # The second attestation stays whole, and its offset follows the shorter first one.
-    forged = (8).to_bytes(4, "little") + (8 + len(first)).to_bytes(4, "little") + first
-    forged += slashing[end:]
-    message = f"{REJECTED}invalidIndexedAttestation 1"
     with raises(consensus.TransitionError, message) as info:
         consensus.process_operation("minimal", "phase0", "attester_slashing", pre, forged, False)
     assert info.value.code == 16

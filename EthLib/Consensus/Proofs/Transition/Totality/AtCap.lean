@@ -186,10 +186,11 @@ private theorem same_action (altair : .altair ≤ fork) (before : fork < .pectra
 
 /-- A fold of the balance through some deltas loses at most the sum of the penalties. -/
 private theorem foldlM_penalties_le {i : Nat} :
-    ∀ (deltas : List (Array Gwei × Array Gwei)) (start result : Gwei),
-      deltas.foldlM (fun balance delta => (addChecked balance (delta.1.getD i 0)).map
-          fun raised => saturatingSub raised (delta.2.getD i 0)) start = .ok result →
-        start.toNat ≤ result.toNat + (deltas.map fun delta => (delta.2.getD i 0).toNat).sum := by
+    ∀ (deltas : List RewardsAndPenalties) (start result : Gwei),
+      deltas.foldlM (fun balance delta => (addChecked balance (delta.rewards.getD i 0)).map
+          fun raised => saturatingSub raised (delta.penalties.getD i 0)) start = .ok result →
+        start.toNat ≤ result.toNat + (deltas.map fun delta =>
+            (delta.penalties.getD i 0).toNat).sum := by
   intro deltas
   induction deltas with
   | nil =>
@@ -201,7 +202,7 @@ private theorem foldlM_penalties_le {i : Nat} :
     intro start result computed
     rw [List.foldlM_cons, bind_ok_iff] at computed
     obtain ⟨middle, first, folded⟩ := computed
-    cases added : addChecked start (delta.1.getD i 0) with
+    cases added : addChecked start (delta.rewards.getD i 0) with
     | error => simp only [added, Except.map, reduceCtorEq] at first
     | ok raised =>
       simp only [added, Except.map, Except.ok.injEq] at first
@@ -212,25 +213,32 @@ private theorem foldlM_penalties_le {i : Nat} :
       simp only [List.map_cons, List.sum_cons]
       omega
 
-/-- From Altair, the base reward of a validator at the cap is at most its value at one increment.
-
-The total active balance is at least one increment, and a larger total gives a smaller reward. -/
-private theorem baseReward_le (altair : .altair ≤ fork) {s : BeaconState preset fork}
+/-- From Altair, the base reward of a validator at the cap is at most its value at one increment. -/
+private theorem baseReward_le
+    -- The fork is Altair or later, and a state.
+    (altair : .altair ≤ fork) {s : BeaconState preset fork}
+    -- The total active balance of `s` is `total`, and a base reward `base` and a position `i`.
     {total base : Gwei} (totalOk : getBaseRewardTotal config s = .ok total) {i : Nat}
+    -- The position `i` holds `validator`.
     {validator : Validator} (found : s.validators.data[i]? = some validator)
+    -- The registry is within its limit.
     (within : s.RegistryWithinLimit)
+    -- The effective balance of the validator is the cap.
     (capped : validator.effectiveBalance = preset.MAX_EFFECTIVE_BALANCE)
+    -- The base reward of the validator at that total is `base`.
     (baseOk : getBaseReward s total i.toUInt64 = .ok base) :
+    -- The reward is at most its value at a total of one increment.
     base.toNat ≤ preset.MAX_EFFECTIVE_BALANCE.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
       (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat /
         preset.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt) := by
+  -- The total is at least one increment, and a larger total gives a smaller reward.
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   have read := getValidator_toUInt64 within.indexable inside
   rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at found
   rw [found] at read
   simp only [getBaseReward, bind_ok_iff, read, altair, ↓reduceIte, liftArith, mapError_ok_iff,
-    Except.ok.injEq, exists_eq_left'] at baseOk
-  obtain ⟨per, perOk, multiplied⟩ := baseOk
+    divChecked_ok_iff_div_eq, Except.ok.injEq, exists_eq_left'] at baseOk
+  obtain ⟨_, ⟨-, rfl⟩, per, perOk, multiplied⟩ := baseOk
   simp only [getBaseRewardPerIncrement, liftArith, mapError_ok_iff, bind_ok_iff] at perOk
   obtain ⟨product, productOk, divided⟩ := perOk
   have low : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ total.toNat := by
@@ -249,17 +257,23 @@ private theorem baseReward_le (altair : .altair ≤ fork) {s : BeaconState prese
   · exact Nat.mul_le_mul_left _
       (Nat.div_le_div_left (Nat.sqrt_le_sqrt low) (Nat.sqrt_pos.mpr positive))
 
-/-- From Altair, a flag takes from a validator at the cap at most its weight of a base reward.
-
-That base reward is its value at a total of one increment. -/
-private theorem flagPenalty_le (altair : .altair ≤ fork)
-    {s : BeaconState preset fork}
+/-- From Altair, a flag takes from a validator at the cap at most its weight of a base reward. -/
+private theorem flagPenalty_le
+    -- The fork is Altair or later, and a state.
+    (altair : .altair ≤ fork) {s : BeaconState preset fork}
+    -- The registry is within its limit, and a flag index.
     (within : s.RegistryWithinLimit) {flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length}
+    -- The rewards and the penalties of the flag.
     {rewards penalties : Array Gwei}
-    (computed : getFlagIndexDeltas config s altair flagIndex = .ok (rewards, penalties)) {i : Nat}
+    -- The deltas of the flag are `rewards` and `penalties`, and a position `i`.
+    (computed : getFlagIndexDeltas config s altair flagIndex = .ok { rewards, penalties }) {i : Nat}
+    -- The position `i` holds `validator`.
     {validator : Validator} (found : s.validators.data[i]? = some validator)
+    -- The effective balance of the validator is the cap.
     (capped : validator.effectiveBalance = preset.MAX_EFFECTIVE_BALANCE) :
+    -- Its penalty is at most the weight of the flag, over the denominator, of a base reward.
     (penalties.getD i 0).toNat ≤
+      -- That base reward is its value at a total of one increment.
       preset.MAX_EFFECTIVE_BALANCE.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
         (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat /
           preset.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt) *
@@ -282,18 +296,26 @@ private theorem flagPenalty_le (altair : .altair ≤ fork)
     · exact Nat.zero_le _
     · exact Nat.div_le_div_right (Nat.mul_le_mul_right _ bounded)
 
-/-- From Altair, the inactivity penalty of a validator at the cap is at most that of a bound.
-
-The bound must be at least every inactivity score. -/
-private theorem inactivityPenalty_le (altair : .altair ≤ fork) {s : BeaconState preset fork}
+/-- From Altair, the inactivity penalty of a validator at the cap is at most that of a bound. -/
+private theorem inactivityPenalty_le
+    -- The fork is Altair or later, and a state.
+    (altair : .altair ≤ fork) {s : BeaconState preset fork}
+    -- The registry is within its limit.
     (within : s.RegistryWithinLimit)
+    -- The inactivity penalty quotients of Altair and Bellatrix are positive.
     (quotients : 0 < min preset.INACTIVITY_PENALTY_QUOTIENT_ALTAIR.toNat
       preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat)
+    -- The rewards and the penalties of inactivity.
     {rewards penalties : Array Gwei}
-    (computed : getInactivityPenaltyDeltas config s = .ok (rewards, penalties)) {i : Nat}
+    -- The inactivity deltas are `rewards` and `penalties`, and a position `i`.
+    (computed : getInactivityPenaltyDeltas config s = .ok { rewards, penalties }) {i : Nat}
+    -- The position `i` holds `validator`.
     {validator : Validator} (found : s.validators.data[i]? = some validator)
+    -- The effective balance of the validator is the cap, and a bound `bound`.
     (capped : validator.effectiveBalance = preset.MAX_EFFECTIVE_BALANCE) {bound : Nat}
+    -- The bound is at least every inactivity score.
     (scored : ∀ score ∈ (s.inactivityScores altair).data, score.toNat ≤ bound) :
+    -- The penalty is at most cap * bound / (bias * the lesser of the two quotients).
     (penalties.getD i 0).toNat ≤ preset.MAX_EFFECTIVE_BALANCE.toNat * bound /
       (config.INACTIVITY_SCORE_BIAS.toNat * min preset.INACTIVITY_PENALTY_QUOTIENT_ALTAIR.toNat
         preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat) := by
@@ -322,26 +344,37 @@ private theorem inactivityPenalty_le (altair : .altair ≤ fork) {s : BeaconStat
   · rw [exempt (by cases eligible <;> simp_all)]
     exact Nat.zero_le _
 
-/-- From Altair before Electra, the rewards take at most one penalty from a validator at the cap.
-
-The penalty is computed at a bound on every inactivity score. -/
-private theorem rewards_atCap (altair : .altair ≤ fork) (before : fork < .pectra)
+/-- From Altair before Electra, the rewards take at most one penalty from a validator at the cap. -/
+private theorem rewards_atCap
+    -- The fork is Altair or later.
+    (altair : .altair ≤ fork)
+    -- The fork is before Electra.
+    (before : fork < .pectra)
+    -- The inactivity penalty quotients of Altair and Bellatrix are positive.
     (quotients : 0 < min preset.INACTIVITY_PENALTY_QUOTIENT_ALTAIR.toNat
       preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat)
+    -- The rewards and penalties take `s` to `t`.
     {s t : BeaconState preset fork} (computed : processRewardsAndPenalties config s = .ok t)
+    -- A position `i`, its validator and balance, and a bound `bound`.
     {i : Nat} {validator : Validator} {balance : Gwei} {bound : Nat}
+    -- The position `i` holds `validator`.
     (found : s.validators.data[i]? = some validator)
+    -- The effective balance of the validator is the cap.
     (capped : validator.effectiveBalance = preset.MAX_EFFECTIVE_BALANCE)
+    -- Its balance is `balance`.
     (held : s.balances.data[i]? = some balance)
+    -- The bound is at least every inactivity score.
     (scored : ∀ score ∈ (s.inactivityScores altair).data, score.toNat ≤ bound) :
+    -- The position `i` holds a balance `left` after.
     ∃ left, t.balances.data[i]? = some left ∧
+      -- The balance falls by at most the penalty at the cap for that bound.
       balance.toNat ≤ left.toNat + preset.capPenalty config bound := by
   by_cases genesis : getCurrentEpoch s = GENESIS_EPOCH
   · rw [processRewardsAndPenalties_genesis config genesis, Except.ok.injEq] at computed
     subst computed
     exact ⟨balance, held, Nat.le_add_right _ _⟩
   have inside := (Array.getElem?_eq_some_iff.mp found).1
-  have within : s.RegistryWithinLimit := s.validators.bound (Nat.lt_trans before (by decide))
+  have within : s.RegistryWithinLimit := s.validators.size_le (Nat.lt_trans before (by decide))
   obtain ⟨raw, flagDeltas, ⟨rewards, penalties⟩, flagged, -, unscaled, penalized, applied⟩ :=
     processRewardsAndPenalties_balances_of_altair altair genesis computed
   -- Before PQ the applied flag deltas are the raw ones.
@@ -376,6 +409,8 @@ private theorem rewards_atCap (altair : .altair ≤ fork) (before : fork < .pect
   simp only [List.cons_append, List.nil_append, List.map_cons, List.map_nil, List.sum_cons,
     List.sum_nil] at lower ⊢
   -- The three flags take at most 54 of 64 parts of one base reward.
+  --
+  -- The weights: Altair beacon chain specification, §Constants, Incentivization weights.
   unfold Preset.capPenalty
   generalize preset.MAX_EFFECTIVE_BALANCE.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
     (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat /
@@ -431,7 +466,7 @@ private theorem registry_atCap (before : fork < .pectra)
         obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok exited
         · rw [other inside _ same]
           exact kept
-        · obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+        · obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
           obtain ⟨inside', rfl⟩ := setValidator_ok set
           rw [other inside' _ (named ▸ same)]
           change (b.putValidator j inside queued).validators.data[i]? = _
@@ -481,27 +516,33 @@ private theorem slashings_atCap (before : fork < .pectra) {s t : BeaconState pre
   simp only [notDue, ↓reduceIte]
   cases s.balances.data[i]? <;> rfl
 
-/-- Before Electra, the effective balance updates keep the record of a validator at the cap.
-
-The balance must be at least the cap, and the cap a whole number of increments. -/
-private theorem effective_atCap (before : fork < .pectra)
+/-- Before Electra, the effective balance updates keep the record of a validator at the cap. -/
+private theorem effective_atCap
+    -- The fork is before Electra.
+    (before : fork < .pectra)
+    -- The two caps and the least activation balance of the preset are whole numbers of increments.
     (aligned : MaxEffectiveBalancesAligned preset)
+    -- The effective balance updates take `s` to `t`.
     {s t : BeaconState preset fork} (computed : processEffectiveBalanceUpdates s = .ok t)
+    -- A position `i`, its validator and its balance.
     {i : Nat} {validator : Validator} {balance : Gwei}
+    -- The position `i` holds `validator`.
     (found : s.validators.data[i]? = some validator)
+    -- The effective balance of the validator is the cap.
     (capped : validator.effectiveBalance = preset.MAX_EFFECTIVE_BALANCE)
+    -- Its balance is `balance`.
     (held : s.balances.data[i]? = some balance)
+    -- The balance is at least the cap.
     (high : preset.MAX_EFFECTIVE_BALANCE.toNat ≤ balance.toNat) :
+    -- The record at the position stays.
     t.validators.data[i]? = some validator := by
   have notElectra : ¬ Fork.pectra ≤ fork := Nat.not_le_of_lt before
   have notIzar : ¬ Fork.izar ≤ fork := fun izar => notElectra (Nat.le_trans (by decide) izar)
   obtain ⟨effectiveBalance, updated, scalar⟩ :=
     processEffectiveBalanceUpdates_effectiveBalance_eq computed
       found held
-  simp only [withdrawalMaxEffectiveBalance, notIzar, notElectra,
-    ↓reduceIte, updatedEffectiveBalance, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at scalar
-  obtain ⟨_, _, _, _, leaves, _, rfl⟩ := scalar
+  simp only [maxEffectiveBalanceAtFork, notIzar, notElectra,
+    ↓reduceIte] at scalar
   rw [updated]
   -- A balance at least the cap rounds down to at least the cap, since the cap is aligned.
   have whole :
@@ -513,45 +554,51 @@ private theorem effective_atCap (before : fork < .pectra)
     rw [UInt64.le_iff_toNat_le, Base.Uint64.toNat_sub_mod]
     simpa only [whole, Nat.sub_zero] using
       Base.rounded_mono preset.EFFECTIVE_BALANCE_INCREMENT.toNat high
-  have same : (if leaves = true then
-      (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT) ⊓ preset.MAX_EFFECTIVE_BALANCE
-      else validator.effectiveBalance) = validator.effectiveBalance := by
-    split
+  -- So the update keeps the effective balance, or gives the cap, which is the effective balance.
+  have same : effectiveBalance = validator.effectiveBalance := by
+    rcases updatedEffectiveBalance_cases scalar with kept | rfl
+    · exact kept
     · rw [capped]
       apply UInt64.toNat_inj.mp
       rw [UInt64.toNat_min]
       exact Nat.min_eq_right (UInt64.le_iff_toNat_le.mp rounded)
-    · rfl
   rw [same]
 
-/-- From Altair before Electra, a validator at the cap keeps its record before the sync update.
-
-Every score must be at most a bound, and the balance at least the cap plus one penalty.
-
-The penalty is taken at that bound plus the score bias.
-
-Its balance then loses at most that penalty. -/
-theorem run_readyStages_atCap (altair : .altair ≤ fork) (before : fork < .pectra)
-    -- The cap must be a whole number of increments, and above the ejection balance.
+/-- From Altair before Electra, a validator at the cap keeps its record before the sync update. -/
+theorem run_readyStages_atCap
+    -- The fork is Altair or later.
+    (altair : .altair ≤ fork)
+    -- The fork is before Electra.
+    (before : fork < .pectra)
+    -- The two caps and the least activation balance of the preset are whole numbers of increments.
     (aligned : MaxEffectiveBalancesAligned preset)
+    -- The cap must be above the ejection balance.
     (ejection : config.EJECTION_BALANCE < preset.MAX_EFFECTIVE_BALANCE)
     -- The inactivity penalty quotients of Altair and Bellatrix must be positive.
     (quotients : 0 < min preset.INACTIVITY_PENALTY_QUOTIENT_ALTAIR.toNat
       preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat)
+    -- The stages of the epoch before the sync committee update take `state` to `ready`.
     (computed : run (action config checks) readyStages state = .ok ready)
+    -- A position, its validator and balance, and a bound on the scores.
     {index : Nat} {validator : Validator} {balance : Gwei} {bound : Nat}
+    -- The position holds `validator`.
     (found : state.validators.data[index]? = some validator)
+    -- The validator is unslashed, queued and active, with no exit and the cap as effective balance.
     (atCap : AtCap preset (getCurrentEpoch state) validator)
+    -- Its balance is `balance`.
     (held : state.balances.data[index]? = some balance)
+    -- Every inactivity score is at most the bound.
     (scored : ∀ score ∈ (state.inactivityScores altair).data, score.toNat ≤ bound)
+    -- The balance is at least the cap plus the penalty at the bound plus the score bias.
     (funded : preset.MAX_EFFECTIVE_BALANCE.toNat +
       preset.capPenalty config (bound + config.INACTIVITY_SCORE_BIAS.toNat) ≤ balance.toNat) :
+    -- The record at the position stays.
     ready.validators.data[index]? = some validator ∧
+      -- The position holds a balance `left` after.
       ∃ left, ready.balances.data[index]? = some left ∧
+        -- The balance loses at most that penalty.
         balance.toNat ≤
           left.toNat + preset.capPenalty config (bound + config.INACTIVITY_SCORE_BIAS.toNat) := by
-  have notElectra : ¬ Fork.pectra ≤ fork := Nat.not_le_of_lt before
-  have notGloas : ¬ Fork.glamsterdam ≤ fork := fun h => notElectra (Nat.le_trans (by decide) h)
   have trace := run_ok_iff.mp computed
   change EpochTrace _ [.justification, .inactivity, .rewards, .registry,
     .slashings, .eth1Reset, .pendingDeposits, .pendingConsolidations, .payments,
@@ -642,30 +689,39 @@ theorem run_readyStages_atCap (altair : .altair ≤ fork) (before : fork < .pect
   · rw [same14.2.1, same13.2.1, same12.2.1, same11.2.1, b10]
     exact held9
 
-/-- From Altair before Electra, a validator at the cap keeps its record through the epoch.
-
-Every score must be at most a bound, and the balance at least the cap plus one penalty.
-
-The penalty is taken at that bound plus the score bias.
-
-Its balance then loses at most that penalty. -/
-theorem processEpoch_atCap (altair : .altair ≤ fork) (before : fork < .pectra)
-    -- The cap must be a whole number of increments, and above the ejection balance.
+/-- From Altair before Electra, a validator at the cap keeps its record through the epoch. -/
+theorem processEpoch_atCap
+    -- The fork is Altair or later.
+    (altair : .altair ≤ fork)
+    -- The fork is before Electra.
+    (before : fork < .pectra)
+    -- The two caps and the least activation balance of the preset are whole numbers of increments.
     (aligned : MaxEffectiveBalancesAligned preset)
+    -- The cap must be above the ejection balance.
     (ejection : config.EJECTION_BALANCE < preset.MAX_EFFECTIVE_BALANCE)
     -- The inactivity penalty quotients of Altair and Bellatrix must be positive.
     (quotients : 0 < min preset.INACTIVITY_PENALTY_QUOTIENT_ALTAIR.toNat
       preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat)
+    -- The epoch processing takes `state` to `after`.
     (computed : processEpoch config checks state = .ok after)
+    -- A position, its validator and balance, and a bound on the scores.
     {index : Nat} {validator : Validator} {balance : Gwei} {bound : Nat}
+    -- The position holds `validator`.
     (found : state.validators.data[index]? = some validator)
+    -- The validator is unslashed, queued and active, with no exit and the cap as effective balance.
     (atCap : AtCap preset (getCurrentEpoch state) validator)
+    -- Its balance is `balance`.
     (held : state.balances.data[index]? = some balance)
+    -- Every inactivity score is at most the bound.
     (scored : ∀ score ∈ (state.inactivityScores altair).data, score.toNat ≤ bound)
+    -- The balance is at least the cap plus the penalty at the bound plus the score bias.
     (funded : preset.MAX_EFFECTIVE_BALANCE.toNat +
       preset.capPenalty config (bound + config.INACTIVITY_SCORE_BIAS.toNat) ≤ balance.toNat) :
+    -- The record at the position stays.
     after.validators.data[index]? = some validator ∧
+      -- The position holds a balance `left` after.
       ∃ left, after.balances.data[index]? = some left ∧
+        -- The balance loses at most that penalty.
         balance.toNat ≤
           left.toNat + preset.capPenalty config (bound + config.INACTIVITY_SCORE_BIAS.toNat) := by
   obtain ⟨ready, synced, head, e1, tail⟩ := processEpoch_cut .syncCommittees computed

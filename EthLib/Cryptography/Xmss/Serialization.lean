@@ -24,12 +24,12 @@ open Constants
 /-- Encode a public key as 32 bytes. -/
 def encodePublicKey (pk : PublicKey) : ByteArray :=
   -- The root, then the public parameter: 16 bytes each.
-  packBytes pk.root.bytes ++ packBytes pk.publicParam.bytes
+  bytesOfVector pk.root.bytes ++ bytesOfVector pk.publicParam.bytes
 
 /-- Encode one layer's signature as 1200 bytes. -/
 def encodeLayerSignature (sig : LayerSignature) : ByteArray :=
   -- The randomizer: 16 bytes.
-  packBytes sig.randomizer.bytes
+  bytesOfVector sig.randomizer.bytes
     -- The 58 chain values, in chain order: 928 bytes.
     ++ packDigests sig.chainValues
     -- The 16 siblings, from the leaf up to the root: 256 bytes.
@@ -40,7 +40,7 @@ def encodeSignature (sig : Signature) : ByteArray :=
   -- The leaf index, as a little-endian 32-bit word: 4 bytes.
   --
   -- `LE_{8k}` of the paper is the little-endian writer of the base library.
-  packBytes (Base.ByteOrder.toLE LEAF_INDEX_SIZE sig.leafIndex.toNat)
+  bytesOfVector (Base.ByteOrder.toLE LEAF_INDEX_SIZE sig.leafIndex.toNat)
     -- The bottom layer's signature: 1200 bytes.
     ++ encodeLayerSignature sig.bottom
     -- The top layer's signature: 1200 bytes.

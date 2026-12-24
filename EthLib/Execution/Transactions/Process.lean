@@ -33,9 +33,9 @@ The run records what it reads, for the block access list of EIP-7928.
 [eip2930]: https://eips.ethereum.org/EIPS/eip-2930#specification
 [eip3651]: https://eips.ethereum.org/EIPS/eip-3651#specification
 [eip7702]: https://eips.ethereum.org/EIPS/eip-7702#behavior
-[eip2780]: https://eips.ethereum.org/EIPS/eip-2780#runtime-gas-costs
-[eip8037]: https://eips.ethereum.org/EIPS/eip-8037#transaction-level-gas-accounting-reservoir-model
-[eip8246]: https://eips.ethereum.org/EIPS/eip-8246#specification
+[eip2780]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-2780.md#runtime-gas-costs
+[eip8037]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8037.md#transaction-level-gas-accounting-reservoir-model
+[eip8246]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8246.md#specification
 -/
 
 @[expose] public section
@@ -133,22 +133,25 @@ def messageTarget (sender : Address) (nonce : Nat) (tx : Transaction) :
 
 /-- The message of a transaction from `sender` to `target`, with `gas` gas, at `fork`.
 
-A call passes the data and starts with no code, and a creation runs the data as init code. -/
+A call passes the data as calldata and starts with no code.
+
+A creation has empty calldata, and runs the data as init code. -/
 def transactionMessage {fork : Fork} (env : BlockEnvironment fork)
     (txEnv : TransactionEnvironment fork) (sender target : Address) (gas : Nat)
     (tx : Transaction) : Except EvmError (Message fork) :=
-  let start (data : ByteArray) (codeAddress : Option Address) (code : ByteArray) : Message fork :=
+  let start (calldata : ByteArray) (codeAddress : Option Address) (code : ByteArray) :
+      Message fork :=
     { blockEnv := env, txEnv, caller := sender, target := tx.to, currentTarget := target, gas,
-      value := tx.value, data, codeAddress, code, depth := 0, shouldTransferValue := true,
+      value := tx.value, calldata, codeAddress, code, depth := 0, shouldTransferValue := true,
       isStatic := false, disablePrecompiles := false }
   match tx.to with
-  -- A call passes the data of the transaction, and its code address is its recipient.
+  -- A call: the data of the transaction is the calldata, and its code address is its recipient.
   --
   -- It starts with no code: its first frame reads the code of the recipient.
   --
   -- That read comes after the authorizations, and it is recorded.
   | some to => .ok (start tx.data (some to) .empty)
-  -- A creation passes no data, runs the data of the transaction as code, and has no code address.
+  -- A creation: the calldata is empty, and the data of the transaction is the init code it runs.
   | none => .ok (start .empty none tx.data)
 
 /-! ## The message -/
@@ -251,7 +254,7 @@ An error comes with the state so far, whose reads stay, by EIP-7928.
 
 [eip684]: https://eips.ethereum.org/EIPS/eip-684#specification
 [eip7702]: https://eips.ethereum.org/EIPS/eip-7702#behavior
-[eip2780]: https://eips.ethereum.org/EIPS/eip-2780#runtime-gas-costs -/
+[eip2780]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-2780.md#runtime-gas-costs -/
 def prepareFirstFrame {fork : Fork} (chainId : Nat) (message : Message fork)
     (state : TransactionState) (substate : Substate) (auths : List Authorization)
     (paidWrites : Std.ExtTreeSet Address) :
@@ -315,7 +318,7 @@ def prepareFirstFrame {fork : Fork} (chainId : Nat) (message : Message fork)
     --
     -- The resolution of a delegation reads the code of the recipient.
     let state := state.recordAccountRead target
-    let code ← (state.getCode (state.getAccount target).codeHash).mapError (.state ·, state)
+    let code ← (state.getAccountCode target).mapError (.state ·, state)
     -- From Pectra, a code that is a delegation indicator names a delegate.
     match if fork ≥ .pectra then delegatedAddress code else none with
     | some delegate =>
@@ -323,12 +326,12 @@ def prepareFirstFrame {fork : Fork} (chainId : Nat) (message : Message fork)
       --
       -- Only from Glamsterdam; before, that access is free.
       let meter ← if fork ≥ .glamsterdam then
-          (GasMeter.charge meter (accountAccessCost fork (delegate ∉ done.accessed))).mapError
+          (GasMeter.charge meter (accountAccessCost fork (.of delegate done.accessed))).mapError
             (·, state)
         else pure meter
       -- The message runs the code of the delegate.
       let state := state.recordAccountRead delegate
-      let code ← (state.getCode (state.getAccount delegate).codeHash).mapError (.state ·, state)
+      let code ← (state.getAccountCode delegate).mapError (.state ·, state)
       -- Its code address is the delegate, and it runs no precompile.
       let message := { message with code, codeAddress := some delegate, disablePrecompiles := true }
       -- The delegate joins the accessed addresses.
@@ -349,7 +352,7 @@ def processMessageCallWith {fork : Fork} [LawfulGasMeter Meter] {M : Type → Ty
     [MonadExceptOf EvmError M] (observe : RunObserver M fork Meter) (chainId : Nat)
     (message : Message fork) (state : TransactionState) (substate : Substate)
     (auths : List Authorization := []) (paidWrites : Std.ExtTreeSet Address := ∅)
-    (authorized : Nat → M Unit := fun _ => pure ()) : M CallOutput :=
+    (onAuthorizationRefund : Nat → M Unit := fun _ => pure ()) : M CallOutput :=
   -- The first frame.
   --
   -- Its preparation reads the code of a call, whose message starts with none.
@@ -361,10 +364,10 @@ def processMessageCallWith {fork : Fork} [LawfulGasMeter Meter] {M : Type → Ty
     -- An error that aborts the whole execution, such as missing code, propagates instead.
     if e.aborts then throw e else pure (.ofHalt (state.withReadsOf read) message.reservoir e)
   | .ok first => do
-    -- Before the first frame runs, `authorized` sees the refund that the authorizations give.
+    -- Before the first frame runs, `onAuthorizationRefund` sees the refund of the authorizations.
     --
     -- That refund is in the counter of the transaction from here on.
-    authorized first.refund
+    onAuthorizationRefund first.refund
     match message.target with
     -- A creation runs its init code.
     | none => do
@@ -436,7 +439,7 @@ structure TransactionOutput where
 
 /-- The block state, with the writes of the transaction. -/
 def TransactionOutput.block (output : TransactionOutput) : BlockState :=
-  output.state.incorporateTxIntoBlock.parent
+  output.state.incorporateTxIntoBlock.blockState
 
 /-- The state after the end of a transaction at `fork`: the deletions of its accounts.
 
@@ -451,7 +454,7 @@ It goes only when that leaves it empty.
 That rule is [EIP-8246][eip8246], in Last Call.
 
 [eip161]: https://eips.ethereum.org/EIPS/eip-161#specification
-[eip8246]: https://eips.ethereum.org/EIPS/eip-8246#specification -/
+[eip8246]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8246.md#specification -/
 def deleteAccounts (fork : Fork) (state : TransactionState) (output : CallOutput) :
     Except State.StateError TransactionState := do
   -- Each account to delete, the paper's `sigma'[i] = {}` for `i in A_s`.
@@ -471,7 +474,7 @@ It also pays that of the target, for a creation or a transfer of ether.
 
 [EIP-2780][eip2780] defines them.
 
-[eip2780]: https://eips.ethereum.org/EIPS/eip-2780#eip-7702-authorization-processing -/
+[eip2780]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-2780.md#eip-7702-authorization-processing -/
 def paidWrites (sender target : Address) (tx : Transaction) : Std.ExtTreeSet Address :=
   -- The intrinsic gas pays the first write of the sender.
   let paid := (∅ : Std.ExtTreeSet Address).insert sender
@@ -490,12 +493,12 @@ def runTransactionWith {fork : Fork} (Meter : Type) [GasMeter Meter] [LawfulGasM
     {M : Type → Type} [Monad M] [MonadExceptOf EvmError M] (observe : RunObserver M fork Meter)
     (env : BlockEnvironment fork) (block : BlockState) (included : Included) (tx : Transaction)
     (precompiles : Address → Option Address := some) (lifted : LiftedRules := {})
-    (authorized : Nat → M Unit := fun _ => pure ()) : M TransactionOutput := do
+    (onAuthorizationRefund : Nat → M Unit := fun _ => pure ()) : M TransactionOutput := do
   -- The state of the transaction starts from the block state.
   let state := TransactionState.ofBlock block
   let sender := included.sender
   -- The target, whose address for a creation uses the nonce of the sender before the transaction.
-  let target ← liftExcept (messageTarget sender (state.getAccount sender).nonce tx)
+  let target ← liftExcept (messageTarget sender (state.getAccount sender).nonce.toNat tx)
   -- The nonce of the sender grows by one, and the sender buys the gas.
   let state ← liftExcept ((buyGas env state sender tx lifted).mapError EvmError.state)
   -- Each call runs the precompile that the given map assigns to its code address.
@@ -512,11 +515,11 @@ def runTransactionWith {fork : Fork} (Meter : Type) [GasMeter Meter] [LawfulGasM
   let message ← liftExcept (transactionMessage env txEnv sender target gas.execution tx)
   -- Its run, the paper's `Lambda_4` or `Theta_4`, from the accesses `A*`.
   --
-  -- `authorized` sees the refund of the authorizations before the first frame runs.
+  -- `onAuthorizationRefund` sees the refund of the authorizations before the first frame runs.
   let output ← processMessageCallWith (Meter := Meter) observe env.chainId.toNat
     { message with reservoir := gas.reservoir } state
     (startSubstate fork env.coinbase sender target tx) tx.authorizations
-    (paidWrites sender target tx) authorized
+    (paidWrites sender target tx) onAuthorizationRefund
   -- The gas left `g'`, with the state gas left in the reservoir from Glamsterdam.
   let gasLeft := output.gasLeft + output.reservoir
   -- The gas that the transaction adds to its block, and its state gas from Glamsterdam.
@@ -565,18 +568,15 @@ A simulation can move a precompile to another address, and lift the cap on the e
 def processTransactionWith {fork : Fork} {M : Type → Type} [Monad M] [MonadExceptOf EvmError M]
     (observe : TransactionObserver M fork) (env : BlockEnvironment fork) (block : BlockState)
     (included : Included) (tx : Transaction) (precompiles : Address → Option Address := some)
-    (lifted : LiftedRules := {}) (authorized : Nat → M Unit := fun _ => pure ()) :
+    (lifted : LiftedRules := {}) (onAuthorizationRefund : Nat → M Unit := fun _ => pure ()) :
     M TransactionOutput :=
   -- No EIP fixes the rules of Hegotá yet.
   if .hegota ≤ fork then throw (.forkNotYetSpecified fork)
-  -- The gas meter of EIP-8037, with state gas, from Glamsterdam.
+  -- The gas meter of the fork: from Glamsterdam, the meter of EIP-8037, with state gas.
   --
-  -- Up to BPO5, the meter is one counter of the gas left.
-  --
-  -- `authorized` sees the refund of the authorizations before the first frame runs.
-  else if fork ≥ .glamsterdam then
-    runTransactionWith StateGasMeter observe env block included tx precompiles lifted authorized
-  else runTransactionWith Nat observe env block included tx precompiles lifted authorized
+  -- `onAuthorizationRefund` sees the refund of the authorizations before the first frame runs.
+  else withForkMeter fork fun Meter =>
+    runTransactionWith Meter observe env block included tx precompiles lifted onAuthorizationRefund
 
 /-- Run a transaction that may enter its block, on the block state `block` at `fork`.
 

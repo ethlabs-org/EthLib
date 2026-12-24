@@ -68,13 +68,19 @@ theorem Internal.CapStep.slashed_exit_assigned {f h : Fork} {s : BeaconState pre
 
 /-- Proposer and attester slashings keep the exit of every slashed validator assigned. -/
 theorem processSlashing_slashed_exit_assigned
+    -- The states before and after.
     {f : Fork} {s t : BeaconState preset f}
+    -- A proposer slashing or an attester slashing takes `s` to `t`.
     (step : (∃ sl : ProposerSlashing f,
       processProposerSlashing config checks s sl = .ok t) ∨
       (∃ sl : AttesterSlashing preset f,
         processAttesterSlashing config checks s sl = .ok t))
+    -- The withdrawal delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (held : SlashedExitAssigned s) : SlashedExitAssigned t := by
+    -- Every slashed validator of `s` has an assigned exit epoch.
+    (held : SlashedExitAssigned s) :
+    -- Every slashed validator of `t` has an assigned exit epoch.
+    SlashedExitAssigned t := by
   rcases step with ⟨sl, ok⟩ | ⟨sl, ok⟩
   · exact (CapStep.proposerSlashing ok).1.slashed_exit_assigned delay held
   · exact (CapStep.attesterSlashing ok).1.slashed_exit_assigned delay held
@@ -105,7 +111,7 @@ theorem initiateValidatorExit_slashed_exit_assigned {f : Fork} {s t : BeaconStat
     (held : SlashedExitAssigned s) : SlashedExitAssigned t := by
   obtain ⟨v, found, ⟨_, rfl⟩ | ⟨far, queued, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok ok
   · exact held
-  · obtain ⟨_, _, shape⟩ := exitQueue_eq queue
+  · obtain ⟨_, _, shape⟩ := exitEpochAndUpdateChurnAtFork_eq queue
     have data : queued.validators.data = s.validators.data := by rw [shape]
     have read : s.validators.data[i.toNat]? = some v := getValidator_eq_ok_iff.mp found
     -- The exiting validator had no exit, so it was not slashed.
@@ -185,18 +191,12 @@ theorem run_slashed_exit_assigned {g x : ForkedBeaconState preset}
       (clean _ (Array.mem_of_getElem? before)) slashed).1
   · exact kept.appended delay i w (by omega) found slashed
 
-/-- Before the epoch sentinel, a slashed validator has an assigned activation epoch. -/
+/-- From genesis, a slashed validator has an assigned activation epoch. -/
 theorem Run.slashed_activation_assigned {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (caps : CapOrder preset)
-    (aligned : MaxEffectiveBalancesAligned preset) (early : x.fork < .glamsterdam)
-    (finite : getCurrentEpoch x.state < FAR_FUTURE_EPOCH)
     (i : Nat) (v : Validator) (found : x.state.validators.data[i]? = some v)
-    (slashed : v.slashed = true) : v.activationEpoch ≠ FAR_FUTURE_EPOCH := by
-  intro pending
-  have unslashed := ((run_unassigned_eligible_balance run genesis caps
-    aligned early finite) i v found pending).2.2
-  simp [slashed] at unslashed
+    (slashed : v.slashed = true) : v.activationEpoch ≠ FAR_FUTURE_EPOCH :=
+  (run.slashed_activated genesis i v found slashed).2
 
 /-! ## Slashed validators keep an activation epoch -/
 
@@ -246,7 +246,7 @@ private theorem finiteExit_advanceSlot {f : Fork} {s t : BeaconState preset f}
     rw [cachedEq]
     exact RegistryLifecycle.finiteExit (by exact .of_data rfl)
   have epoched : FiniteExitLifecycle run.cached run.epoched := by
-    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact (processEpoch_trace epochedOk).transport (fun a b => FiniteExitLifecycle a b)
         (fun a => .refl a) (fun one two => one.trans two)
         (fun _ _ _ _ edge => (EpochStage.action_cases.mp edge).finiteExitLifecycle)
@@ -309,7 +309,7 @@ private theorem FlagsKept.addValidator {f : Fork} {s t : BeaconState preset f}
   · simp [Array.getElem?_push, before, Nat.ne_of_lt before]
   · by_cases atEnd : i = s.validators.data.size
     · subst i
-      simp [getValidatorFromDeposit]
+      simp [validatorOfDeposit, validatorOfRounded]
     · simp [Array.getElem?_push, before, atEnd]
 
 /-- Every write that keeps the slashed flag of its validator keeps every flag. -/
@@ -563,17 +563,27 @@ theorem Run.slashedActivated {g x : ForkedBeaconState preset}
   rw [clean v (Array.mem_of_getElem? found)] at slashed
   cases slashed
 
-/-- A newly slashed key that had exited at the start was not yet withdrawable there. -/
+/-- A newly slashed validator that had exited at the start was not yet withdrawable there. -/
 theorem Run.newly_slashed_initial_exited_unwithdrawable {x y : ForkedBeaconState preset}
+    -- A run from `x` to `y`.
     (run : Run config checks x y)
+    -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- From Izar an unseated entrant exits at the current epoch, with this delay.
     (delay : .izar ≤ y.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The position is `i`, and `v` and `w` are validator records.
     (i : Nat) (v w : Validator)
+    -- The position `i` holds `v` in `x`.
     (before : x.state.validators.data[i]? = some v)
+    -- The position `i` holds `w` in `y`.
     (after : y.state.validators.data[i]? = some w)
-    (unslashed : v.slashed = false) (slashed : w.slashed = true)
+    -- The validator `v` is not slashed.
+    (unslashed : v.slashed = false)
+    -- The validator `w` is slashed.
+    (slashed : w.slashed = true)
+    -- The exit epoch of `v` is at or before the current epoch of `x`.
     (exited : v.exitEpoch ≤ getCurrentEpoch x.state) :
+    -- The withdrawable epoch of `v` is after the current epoch of `x`.
     getCurrentEpoch x.state < v.withdrawableEpoch := by
   apply UInt64.not_le.mp
   intro withdrawn
@@ -582,20 +592,27 @@ theorem Run.newly_slashed_initial_exited_unwithdrawable {x y : ForkedBeaconState
     i v w before after exited unslashed withdrawn).1
   simp [slashed] at flag
 
-/-- New slashings delay withdrawal by the slashings-vector length from the run's start epoch.
-
-Its exit epoch is assigned.
-
-It holds on a run from any state, at every fork. -/
+/-- New slashings delay withdrawal by the slashings-vector length from the run's start epoch. -/
 theorem Run.newly_slashed_withdrawableEpoch_of_caps {x y : ForkedBeaconState preset}
+    -- A run from `x` to `y`.
     (run : Run config checks x y)
+    -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
+    -- The withdrawal delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The position is `i`, and `v` and `w` are validator records.
     (i : Nat) (v w : Validator)
+    -- The position `i` holds `v` in `x`.
     (before : x.state.validators.data[i]? = some v)
+    -- The position `i` holds `w` in `y`.
     (after : y.state.validators.data[i]? = some w)
-    (unslashed : v.slashed = false) (slashed : w.slashed = true) :
+    -- The validator `v` is not slashed.
+    (unslashed : v.slashed = false)
+    -- The validator `w` is slashed.
+    (slashed : w.slashed = true) :
+    -- The exit epoch of `w` is assigned.
     w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      -- Its withdrawable epoch is the slashings vector length or more after the start epoch.
       (getCurrentEpoch x.state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat ≤
         w.withdrawableEpoch.toNat :=
   ((DateStep.run run caps).withdrawal i v w before after).2
@@ -621,18 +638,28 @@ theorem Run.newly_slashed_withdrawableEpoch {x y : ForkedBeaconState preset}
   run.newly_slashed_withdrawableEpoch_of_caps caps delay i v w before after
     unslashed slashed
 
-/-- Before the slashings stage, a slashed validator with an assigned exit keeps that exit.
-
-Its withdrawable epoch cannot decrease across the preceding epoch stages. -/
+/-- Before the slashings stage, a slashed validator with an assigned exit keeps that exit. -/
 theorem EpochTrace.slashed_withdrawableEpoch_mono
+    -- The states before and after.
     {fork : Fork} {s t : BeaconState preset fork}
+    -- The stages of justification, inactivity, rewards and the registry take `s` to `t`.
     (trace : EpochTrace (EpochStage.action config checks)
       [.justification, .inactivity, .rewards, .registry] s t)
+    -- The position is `i`, and `v` and `w` are validator records.
     (i : Nat) (v w : Validator)
+    -- The position `i` holds `v` in `s`.
     (before : s.validators.data[i]? = some v)
+    -- The position `i` holds `w` in `t`.
     (after : t.validators.data[i]? = some w)
-    (slashed : v.slashed = true) (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
-    w.slashed = true ∧ w.exitEpoch = v.exitEpoch ∧
+    -- The validator `v` is slashed.
+    (slashed : v.slashed = true)
+    -- The exit epoch of `v` is assigned.
+    (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    -- The validator `w` is slashed.
+    w.slashed = true ∧
+      -- It keeps the exit epoch.
+      w.exitEpoch = v.exitEpoch ∧
+      -- Its withdrawable epoch does not decrease.
       v.withdrawableEpoch ≤ w.withdrawableEpoch := by
   cases trace with | cons justified rest =>
     cases rest with | cons inactivity rest =>
@@ -658,24 +685,35 @@ theorem EpochTrace.slashed_withdrawableEpoch_mono
           exact ⟨kept.1, life.exitEpoch assigned,
             (withdrawableKept_processRegistryUpdates ok i v _ atRegistry after assigned).1⟩
 
-/-- A slashed validator with an assigned exit stays slashed, with that exit assigned.
-
-Its withdrawable epoch cannot decrease.
-
-This holds along a run from any state and the cache step of the next slot.
-
-It then holds through any stages of the next epoch. -/
+/-- A slashed validator with an assigned exit stays slashed, with an assigned exit. -/
 theorem Run.slashed_withdrawableEpoch_mono_epoch_of_assigned
+    -- The first and last states of the run, and two states of the fork of `outer`.
     {x outer : ForkedBeaconState preset} {s t : BeaconState preset outer.fork}
+    -- Some stages of an epoch.
     {stages : List EpochStage}
+    -- A run from `x` to `outer`.
     (run : Run config checks x outer)
+    -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
+    -- The cache step of the next slot takes `outer` to `s`.
     (cached : processSlot outer.state = .ok s)
+    -- The stages take `s` to `t`.
     (trace : EpochTrace (EpochStage.action config checks) stages s t)
+    -- The position is `i`, and `v` and `w` are validator records.
     (i : Nat) (v w : Validator)
-    (before : x.state.validators.data[i]? = some v) (after : t.validators.data[i]? = some w)
-    (slashed : v.slashed = true) (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
-    w.slashed = true ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+    -- The position `i` holds `v` in `x`.
+    (before : x.state.validators.data[i]? = some v)
+    -- The position `i` holds `w` in `t`.
+    (after : t.validators.data[i]? = some w)
+    -- The validator `v` is slashed.
+    (slashed : v.slashed = true)
+    -- The exit epoch of `v` is assigned.
+    (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    -- The validator `w` is slashed.
+    w.slashed = true ∧
+      -- Its exit epoch is assigned.
+      w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      -- Its withdrawable epoch does not decrease.
       v.withdrawableEpoch ≤ w.withdrawableEpoch := by
   -- The cache step keeps the registry, the slot and the proposer lookahead.
   have cacheStep : CapStep config outer.state s := by
@@ -706,21 +744,27 @@ theorem Run.slashed_withdrawableEpoch_mono_epoch
   run.slashed_withdrawableEpoch_mono_epoch_of_assigned caps cached trace i v w
     before after slashed (start i v before slashed).1
 
-/-- A slashed validator with an assigned exit keeps its withdrawable epoch along a run.
-
-It stays slashed.
-
-A slashing sets the withdrawable epoch once, so a validator that is already slashed keeps it.
-
-It holds on a run from any state, at every fork. -/
+/-- A slashed validator with an assigned exit keeps its withdrawable epoch along a run. -/
 theorem Run.slashed_withdrawable_eq_of_assigned {x y : ForkedBeaconState preset}
+    -- A run from `x` to `y`.
     (run : Run config checks x y)
+    -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
+    -- The position is `i`, and `v` and `w` are validator records.
     (i : Nat) (v w : Validator)
+    -- The position `i` holds `v` in `x`.
     (before : x.state.validators.data[i]? = some v)
+    -- The position `i` holds `w` in `y`.
     (after : y.state.validators.data[i]? = some w)
-    (slashed : v.slashed = true) (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
-    w.slashed = true ∧ w.withdrawableEpoch = v.withdrawableEpoch := by
+    -- The validator `v` is slashed.
+    (slashed : v.slashed = true)
+    -- The exit epoch of `v` is assigned.
+    (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    -- The validator `w` is slashed.
+    w.slashed = true ∧
+      -- It keeps the withdrawable epoch.
+      w.withdrawableEpoch = v.withdrawableEpoch := by
+  -- A slashing sets the withdrawable epoch once, so a validator already slashed keeps it.
   obtain ⟨flag, -, same⟩ :=
     ((DateStep.run run caps).withdrawal i v w
       before after).1 slashed assigned
@@ -741,24 +785,44 @@ theorem Run.slashed_withdrawable_eq {x y : ForkedBeaconState preset}
   run.slashed_withdrawable_eq_of_assigned caps i v w before after slashed
     (start i v before slashed).1
 
-/-- From Electra, a key that a step newly slashes was activated by the epoch of its start.
-
-The key is unslashed at the start, or absent from the registry there. -/
-theorem Step.slashed_activated {a b : ForkedBeaconState preset} (step : Step config checks a b)
-    (electra : .pectra ≤ a.fork) (early : b.fork < .glamsterdam)
+/-- From Altair, a validator that a step newly slashes was activated by the epoch of its start. -/
+theorem Step.slashed_activated {a b : ForkedBeaconState preset}
+    -- A step from `a` to `b`.
+    (step : Step config checks a b)
+    -- The fork of `a` is Altair or later.
+    (altair : .altair ≤ a.fork)
+    -- The fork of `b` is before Gloas.
+    (early : b.fork < .glamsterdam)
+    -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
+    -- The withdrawal delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The current epoch of `a` is below the far future epoch, and a position `i`.
     (finite : getCurrentEpoch a.state < FAR_FUTURE_EPOCH) (i : Nat)
-    -- A key that has begun to exit at the start is activated there.
+    -- A validator at the position that has begun to exit at the start is activated there.
     (exited : ∀ v, a.state.validators.data[i]? = some v → v.exitEpoch ≠ FAR_FUTURE_EPOCH →
       v.activationEpoch ≤ getCurrentEpoch a.state)
+    -- The position is slashed in `b`, and unslashed or absent from the registry in `a`.
     (flip : (!(a.state.validators.data[i]?.map (·.slashed)).getD false &&
       (b.state.validators.data[i]?.map (·.slashed)).getD false) = true) :
-    ∃ v, a.state.validators.data[i]? = some v ∧ v.activationEpoch ≠ FAR_FUTURE_EPOCH ∧
+    -- The position holds a validator `v` in `a`.
+    ∃ v, a.state.validators.data[i]? = some v ∧
+      -- Its activation epoch is assigned.
+      v.activationEpoch ≠ FAR_FUTURE_EPOCH ∧
+      -- Its activation epoch is at most the current epoch of `a`.
       v.activationEpoch.toNat ≤ (getCurrentEpoch a.state).toNat := by
   have capped :=
     DateStep.run (Run.nil.snoc step) caps
   have chain := step.chainStep
+  -- A step can assign an exit only to a key already activated by its starting epoch.
+  have assignedActivated : ∀ {v w : Validator}, a.state.validators.data[i]? = some v →
+      b.state.validators.data[i]? = some w → v.exitEpoch = FAR_FUTURE_EPOCH →
+      w.exitEpoch ≠ FAR_FUTURE_EPOCH → v.activationEpoch ≤ getCurrentEpoch a.state :=
+    fun found later unset set =>
+      -- The other way to assign an exit needs a step that reaches Izar.
+      (chain.exit_assigned_activated altair found later unset set).resolve_right
+        fun ⟨izar, _⟩ => absurd (Nat.lt_of_le_of_lt izar early) (by decide)
+  clear altair
   obtain ⟨before, after⟩ : (a.state.validators.data[i]?.map (·.slashed)).getD false = false ∧
       (b.state.validators.data[i]?.map (·.slashed)).getD false = true := by
     simpa only [Bool.and_eq_true, Bool.not_eq_true'] using flip
@@ -782,28 +846,24 @@ theorem Step.slashed_activated {a b : ForkedBeaconState preset} (step : Step con
       obtain ⟨blockRun, done⟩ := applySignedBlock_steps ok
       have blockOk : processBlock config checks engine s signed.message = .ok t :=
         done ▸ blockRun.processedOk
-      obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput blockOk
-      have same : last.validators.data = t.validators.data := by
-        split at synced
-        · obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
-          rfl
-        · cases synced
-          rfl
-      have size := congrArg (·.data.size) (OperationsInput.validators_eq early started)
-      exact absurd (processOperations_new_validator_epochs_unassigned operated i w
+      obtain ⟨run, processed⟩ := processBlock_ok blockOk
+      have same : run.operated.validators.data = t.validators.data := by
+        rw [processed]
+        exact run.syncedStep_of (fun a b => a.validators.data = b.validators.data) (fun _ => rfl)
+          fun _ synced => by
+            obtain ⟨_, rfl⟩ := processSyncAggregate_eq synced
+            rfl
+      have size :=
+        congrArg (·.data.size) (OperationsInput.validators_eq early (.of_run run.input))
+      exact absurd (processOperations_new_validator_epochs_unassigned run.operatedOk i w
         (by simp only at size outside ⊢; omega) (by rw [same]; exact later)).2 assigned
     | some v =>
       have unslashed : v.slashed = false := by simpa [found] using before
       have set := ((capped.withdrawal i v w found later).2 delay unslashed slashed).1
       have reached : v.activationEpoch ≤ getCurrentEpoch s := by
         by_cases unset : v.exitEpoch = FAR_FUTURE_EPOCH
-        -- A step can assign an exit only to a key already activated by its starting epoch.
-        · rcases chain.exit_assigned_activated electra found later unset set with
-            done | ⟨pq, _⟩
-          · exact done
-          · -- A step into PQ is not a step before Gloas.
-            have before : fork < .glamsterdam := early
-            exact absurd (Nat.lt_of_le_of_lt pq before) (by decide)
+        -- The step assigns the exit, so the key is activated at its start.
+        · exact assignedActivated found later unset set
         -- A key that has begun to exit at the start is activated there, by the hypothesis.
         · exact exited v found unset
       have bound : (getCurrentEpoch s).toNat < FAR_FUTURE_EPOCH.toNat :=

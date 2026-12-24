@@ -32,10 +32,10 @@ EthLib gives the genesis version of the configuration.
 
 SOUNDNESS.md records the points that the source leaves open.
 
-[spec endpoint]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/config/spec.yaml
-[fork schedule endpoint]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/config/fork_schedule.yaml
-[deposit contract endpoint]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/config/deposit_contract.yaml
-[genesis endpoint]: https://github.com/ethereum/beacon-APIs/blob/2178c8426a92d514d179a8c5ef7e00e948da3a50/apis/beacon/genesis.yaml
+[spec endpoint]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/config/spec.yaml
+[fork schedule endpoint]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/config/fork_schedule.yaml
+[deposit contract endpoint]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/config/deposit_contract.yaml
+[genesis endpoint]: https://github.com/ethereum/beacon-APIs/blob/0145e001d497de23313ea9263469f43077067afd/apis/beacon/genesis.yaml
 -/
 
 @[expose] public section
@@ -56,8 +56,8 @@ inductive SpecValue where
   | text (value : String)
   /-- A list of values. -/
   | list (items : List SpecValue)
-  /-- An entry of a schedule: an integer under each of its names. -/
-  | entry (fields : List (String × Nat))
+  /-- An entry of the blob schedule or of the gas limit schedule: an integer under each name. -/
+  | epochEntry (fields : List (String × Nat))
   deriving Inhabited
 
 /-- How a type of the configuration or of a preset gives its value in the spec map. -/
@@ -74,11 +74,11 @@ instance : ToSpecValue String := ⟨.text⟩
 instance {α : Type} [ToSpecValue α] : ToSpecValue (List α) := ⟨fun items => .list (items.map spec)⟩
 
 instance : ToSpecValue BlobScheduleEntry :=
-  ⟨fun entry => .entry [("EPOCH", entry.EPOCH.toNat),
+  ⟨fun entry => .epochEntry [("EPOCH", entry.EPOCH.toNat),
     ("MAX_BLOBS_PER_BLOCK", entry.MAX_BLOBS_PER_BLOCK.toNat)]⟩
 
 instance : ToSpecValue GasLimitScheduleEntry :=
-  ⟨fun entry => .entry [("EPOCH", entry.EPOCH.toNat), ("GAS_LIMIT", entry.GAS_LIMIT.toNat)]⟩
+  ⟨fun entry => .epochEntry [("EPOCH", entry.EPOCH.toNat), ("GAS_LIMIT", entry.GAS_LIMIT.toNat)]⟩
 
 /-- The JSON of a value in the spec map. -/
 def specValueJson : SpecValue → Json
@@ -96,8 +96,9 @@ def specValueJson : SpecValue → Json
   | .list items => .arr (items.map specValueJson).toArray
   -- The example of the source writes an entry of the blob schedule as an object of quoted integers.
   --
-  -- EthLib writes every entry of a schedule so, that of the gas limit too.
-  | .entry fields => Json.mkObj (fields.map fun (name, value) => (name, .str (toString value)))
+  -- EthLib writes every entry of the gas limit schedule so too.
+  | .epochEntry fields => Json.mkObj
+      (fields.map fun (name, value) => (name, .str (toString value)))
 
 /-- Each value of a preset under its name, with the four values that it derives from the others. -/
 def presetEntries (preset : Preset) : List (String × SpecValue) := [
@@ -229,7 +230,6 @@ def configEntries (config : Config) : List (String × SpecValue) := [
   ("HEZE_FORK_EPOCH", spec config.HEZE_FORK_EPOCH),
   ("IZAR_FORK_VERSION", spec config.IZAR_FORK_VERSION),
   ("IZAR_FORK_EPOCH", spec config.IZAR_FORK_EPOCH),
-  ("ATTESTER_SLASHINGS_DISABLED_EPOCH", spec config.ATTESTER_SLASHINGS_DISABLED_EPOCH),
   ("UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY",
     spec config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY),
   ("CORE_SIZE", spec config.CORE_SIZE),
@@ -269,6 +269,7 @@ def configEntries (config : Config) : List (String × SpecValue) := [
   ("REORG_HEAD_WEIGHT_THRESHOLD", spec config.REORG_HEAD_WEIGHT_THRESHOLD),
   ("REORG_PARENT_WEIGHT_THRESHOLD", spec config.REORG_PARENT_WEIGHT_THRESHOLD),
   ("REORG_MAX_EPOCHS_SINCE_FINALIZATION", spec config.REORG_MAX_EPOCHS_SINCE_FINALIZATION),
+  ("ATTESTER_SLASHINGS_DISABLED_EPOCH", spec config.ATTESTER_SLASHINGS_DISABLED_EPOCH),
   ("DEPOSIT_CHAIN_ID", spec config.DEPOSIT_CHAIN_ID),
   ("DEPOSIT_NETWORK_ID", spec config.DEPOSIT_NETWORK_ID),
   ("DEPOSIT_CONTRACT_ADDRESS", spec config.DEPOSIT_CONTRACT_ADDRESS),
@@ -310,14 +311,14 @@ def specMap (config : Config) (preset : Preset) : List (String × Json) :=
 
 It holds the version of the fork, the version of the next fork, and the epoch of the next fork. -/
 def nextForkEntry (config : Config) (fork : Fork) : Option ForkVersions :=
-  (config.nextFork fork).map fun (next, epoch) =>
+  (config.nextConsensusFork fork).map fun (next, epoch) =>
     -- The fork object of the source: the version before, the version after, and the fork epoch.
     { previousVersion := config.forkVersion fork
       currentVersion := config.forkVersion next
       epoch }
 
 /-- The consensus forks before Izar, in order: those that have a next fork. -/
-def forksBeforePq : List Fork :=
+def forksWithNextFork : List Fork :=
   [.phase0, .altair, .bellatrix, .shapella, .dencun, .pectra, .fusaka, .glamsterdam, .hegota]
 
 /-- The fork schedule of a configuration, Phase 0 first. -/
@@ -331,7 +332,7 @@ def forkSchedule (config : Config) : List ForkVersions :=
   -- A fork at the farthest epoch, which is not yet scheduled, is listed too.
   { previousVersion := config.GENESIS_FORK_VERSION
     currentVersion := config.GENESIS_FORK_VERSION
-    epoch := 0 } :: forksBeforePq.filterMap (nextForkEntry config)
+    epoch := 0 } :: forksWithNextFork.filterMap (nextForkEntry config)
 
 /-! ## The deposit contract and the genesis -/
 
@@ -345,7 +346,7 @@ structure DepositContract where
 
 instance : SszType DepositContract :=
   .container ["chain_id", "address"] (fun d => (d.chainId, d.address))
-    (fun (chainId, address) => ⟨chainId, address⟩)
+    (fun (chainId, address) => { chainId, address })
 
 instance : ApiSpelling DepositContract := .unmarked
 
@@ -368,7 +369,7 @@ instance : SszType GenesisInfo :=
   .container ["genesis_time", "genesis_validators_root", "genesis_fork_version"]
     (fun g => (g.genesisTime, g.genesisValidatorsRoot, g.genesisForkVersion))
     (fun (genesisTime, genesisValidatorsRoot, genesisForkVersion) =>
-      ⟨genesisTime, genesisValidatorsRoot, genesisForkVersion⟩)
+      { genesisTime, genesisValidatorsRoot, genesisForkVersion })
 
 instance : ApiSpelling GenesisInfo := .unmarked
 

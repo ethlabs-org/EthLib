@@ -43,7 +43,8 @@ theorem encodeBlob_eq_ok_iff (width minimum maximum : Nat) (data encoded : List 
       minimum ≤ data.length ∧ data.length ≤ maximum ∧ data.length < 256 ^ width ∧
       encoded = (Base.ByteOrder.toBE width data.length).toList ++ data := by
   simp only [encodeBlob]
-  split <;> simp_all [eq_comm] <;> omega
+  split <;> simp_all [eq_comm]
+  omega
 
 /-- An overlong vector is rejected even when its low length bytes would fit. -/
 theorem encodeBlob_length_overflow (width minimum maximum : Nat) (data : List UInt8)
@@ -123,17 +124,27 @@ theorem entries_encodeEntries (encoder : α → Except Error (List UInt8)) (read
   exact parsed data.length bound
 
 /-- A vector of entries round trips with arbitrary trailing bytes after its length boundary. -/
-theorem items_encodeItems (encoder : α → Except Error (List UInt8)) (reader : Reader α)
+theorem prefixedEntries_encodePrefixedEntries
+    -- `encoder` encodes an entry, and `reader` reads one.
+    (encoder : α → Except Error (List UInt8)) (reader : Reader α)
+    -- The reader recovers each encoded entry and leaves any trailing bytes.
     (reads : ∀ value data rest, encoder value = .ok data →
       reader (data ++ rest) = .ok (value, rest))
+    -- Every encoded entry has at least one byte.
     (positive : ∀ value data, encoder value = .ok data → 0 < data.length)
-    {width minimum maximum : Nat} {values : List α} {encoded : List UInt8}
-    (written : encodeItems width minimum maximum encoder values = .ok encoded)
+    -- `width` is the length-field width, and `minimum` and `maximum` bound the byte length.
+    {width minimum maximum : Nat}
+    -- `values` are the entries, and `encoded` is their encoding.
+    {values : List α} {encoded : List UInt8}
+    -- The prefixed encoder writes the entries as `encoded`.
+    (written : encodePrefixedEntries width minimum maximum encoder values = .ok encoded)
+    -- `rest` is any trailing bytes.
     (rest : List UInt8) :
-    items width minimum maximum reader (encoded ++ rest) = .ok (values, rest) := by
-  simp only [encodeItems, bind_ok_iff] at written
+    -- Reading `encoded` and then `rest` recovers the entries and leaves `rest`.
+    prefixedEntries width minimum maximum reader (encoded ++ rest) = .ok (values, rest) := by
+  simp only [encodePrefixedEntries, bind_ok_iff] at written
   obtain ⟨data, hd, he⟩ := written
-  simp [items, blob_encode_of_encode he rest,
+  simp [prefixedEntries, blob_encode_of_encode he rest,
     entries_encodeEntries encoder reader reads positive values data hd,
     StateT.bind, StateT.lift, bind, Except.bind, pure, Except.pure]
 
@@ -224,12 +235,21 @@ theorem encodeBlob_of_blob {width minimum maximum : Nat} {input data rest : List
     simpa only [length, List.append_assoc] using before
 
 /-- Every accepted vector of entries re-encodes to its exact consumed prefix. -/
-theorem encodeItems_of_items (encoder : α → Except Error (List UInt8)) (reader : Reader α)
+theorem encodePrefixedEntries_of_prefixedEntries
+    -- `encoder` encodes an entry, and `reader` reads one.
+    (encoder : α → Except Error (List UInt8)) (reader : Reader α)
+    -- Each entry the reader accepts re-encodes to exactly the bytes it consumed.
     (reconstructs : ∀ input value rest, reader input = .ok (value, rest) →
       ∃ encoded, encoder value = .ok encoded ∧ input = encoded ++ rest)
-    {width minimum maximum : Nat} {input rest : List UInt8} {values : List α}
-    (parsed : items width minimum maximum reader input = .ok (values, rest)) :
-    ∃ encoded, encodeItems width minimum maximum encoder values = .ok encoded ∧
+    -- `width` is the length-field width, and `minimum` and `maximum` bound the byte length.
+    {width minimum maximum : Nat}
+    -- `input` is the input, `rest` its remainder, and `values` the entries.
+    {input rest : List UInt8} {values : List α}
+    -- The prefixed reader accepts the entries from `input` and leaves `rest`.
+    (parsed : prefixedEntries width minimum maximum reader input = .ok (values, rest)) :
+    -- The prefixed encoder writes the entries as some bytes `encoded`.
+    ∃ encoded, encodePrefixedEntries width minimum maximum encoder values = .ok encoded ∧
+      -- The input is `encoded` followed by `rest`.
       input = encoded ++ rest := by
   change (blob width minimum maximum input >>= fun (data, suffix) =>
     entries reader data >>= fun decoded => .ok (decoded, suffix)) = .ok (values, rest) at parsed
@@ -237,7 +257,7 @@ theorem encodeItems_of_items (encoder : α → Except Error (List UInt8)) (reade
   obtain ⟨⟨data, suffix⟩, dataRead, decoded, entriesRead, rfl, rfl⟩ := parsed
   obtain ⟨encoded, written, same⟩ := encodeBlob_of_blob dataRead
   refine ⟨encoded, ?_, same⟩
-  simp [encodeItems, encodeEntries_of_entries encoder reader reconstructs entriesRead,
+  simp [encodePrefixedEntries, encodeEntries_of_entries encoder reader reconstructs entriesRead,
     written, bind, Except.bind]
 
 end EthLib.Networking.Quic.Tls.Wire

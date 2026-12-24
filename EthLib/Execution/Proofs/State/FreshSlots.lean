@@ -14,7 +14,7 @@ From Glamsterdam, a write that makes a slot fresh pays the state gas of a new sl
 
 A write that clears a fresh slot refills that state gas, by [EIP-8037][eip8037].
 
-[eip8037]: https://eips.ethereum.org/EIPS/eip-8037#specification
+[eip8037]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8037.md#specification
 -/
 
 @[expose] public section
@@ -33,16 +33,16 @@ namespace TransactionState
 
 A word that no layer holds reads zero, so the keys of the layers hold every such slot. -/
 def freshSlots (tx : TransactionState) : Finset (Address × Bytes32) :=
-  (StorageMap.entries tx.storageWrites ∪ StorageMap.entries tx.parent.storageWrites ∪
-      StorageMap.entries tx.parent.preState.storage).filter
+  (StorageMap.entries tx.storageWrites ∪ StorageMap.entries tx.blockState.storageWrites ∪
+      StorageMap.entries tx.blockState.preState.storage).filter
     fun slot => tx.getStorageOriginal slot.1 slot.2 = 0 ∧ tx.getStorage slot.1 slot.2 ≠ 0
 
 /-- The slots whose word was not zero before the transaction and is zero now.
 
 The keys of the layers below the transaction hold every slot with a word before it. -/
 def clearedSlots (tx : TransactionState) : Finset (Address × Bytes32) :=
-  (StorageMap.entries tx.storageWrites ∪ StorageMap.entries tx.parent.storageWrites ∪
-      StorageMap.entries tx.parent.preState.storage).filter
+  (StorageMap.entries tx.storageWrites ∪ StorageMap.entries tx.blockState.storageWrites ∪
+      StorageMap.entries tx.blockState.preState.storage).filter
     fun slot => tx.getStorageOriginal slot.1 slot.2 ≠ 0 ∧ tx.getStorage slot.1 slot.2 = 0
 
 end TransactionState
@@ -78,22 +78,24 @@ theorem mem_freshSlots {tx : TransactionState} {address : Address} {key : Bytes3
   cases hw : tx.storageWrites.slot address key with
   | some _ => exact Or.inl (Or.inl (by simp))
   | none =>
-    cases hp : tx.parent.storageWrites.slot address key with
+    cases hp : tx.blockState.storageWrites.slot address key with
     | some _ => exact Or.inl (Or.inr (by simp))
     | none =>
-      cases hs : StorageMap.slot tx.parent.preState.storage address key with
+      cases hs : StorageMap.slot tx.blockState.preState.storage address key with
       | some _ => exact Or.inr (by simp)
       | none => simp [hw, hp, State.getStorage, hs] at h1
+
+/-- A transaction with no write reads each word as it was before the transaction. -/
+theorem getStorageOriginal_ofBlock (block : BlockState) (address : Address) (key : Bytes32) :
+    (ofBlock block).getStorageOriginal address key = (ofBlock block).getStorage address key := by
+  -- With no write, no wipe and no creation, both read the layers below the transaction.
+  simp [getStorage, getStorageOriginal, ofBlock, StorageMap.slot]
 
 /-- A transaction with no write has no fresh slot. -/
 theorem freshSlots_ofBlock (block : BlockState) : (ofBlock block).freshSlots = ∅ := by
   ext ⟨address, key⟩
   simp only [mem_freshSlots, Finset.notMem_empty, iff_false, not_and, not_not]
-  -- With no write, no wipe and no creation, every word is the word before the transaction.
-  have h : (ofBlock block).getStorage address key =
-      (ofBlock block).getStorageOriginal address key := by
-    simp [getStorage, getStorageOriginal, ofBlock, StorageMap.slot]
-  rw [h]
+  rw [getStorageOriginal_ofBlock]
   exact id
 
 /-- A storage write makes its slot fresh, or not, and leaves every other slot as it was.
@@ -125,17 +127,20 @@ theorem freshSlots_setStorage {tx tx' : TransactionState} {address : Address} {k
     rw [getStorage_setStorage_of_ne h hne]
     split_ifs <;> simp [Finset.mem_insert, Finset.mem_erase, hp, mem_freshSlots]
 
-/-- A storage write adds one fresh slot, removes one, or keeps their number.
-
-It adds one when a zero slot, zero before the transaction, gets a word that is not zero.
-
-It removes one when such a slot, not zero now, goes back to zero. -/
+/-- A storage write adds one fresh slot, removes one, or keeps their number. -/
 theorem card_freshSlots_setStorage {tx tx' : TransactionState} {address : Address}
-    {key : Bytes32} {value : U256} (h : tx.setStorage address key value = .ok tx') :
+    -- The write stores the word `value` in the slot `key`.
+    {key : Bytes32} {value : U256}
+    -- The write of `value` to the slot `key` of `address` succeeds with the state `tx'`.
+    (h : tx.setStorage address key value = .ok tx') :
+    -- The number of fresh slots after the write is the sum below.
     (tx'.freshSlots.card : Int) =
+      -- Start from the number of fresh slots before the write.
       tx.freshSlots.card +
+        -- Add one when the slot, zero before the transaction and zero now, gets a nonzero word.
         (if tx.getStorageOriginal address key = 0 ∧ tx.getStorage address key = 0 ∧ value ≠ 0
           then 1 else 0) -
+        -- Subtract one when the slot, zero before the transaction but not now, goes back to zero.
         (if tx.getStorageOriginal address key = 0 ∧ tx.getStorage address key ≠ 0 ∧ value = 0
           then 1 else 0) := by
   rw [freshSlots_setStorage h]
@@ -159,10 +164,10 @@ theorem mem_clearedSlots {tx : TransactionState} {address : Address} {key : Byte
   -- A word before the transaction that is not zero comes from a layer below it.
   have h1 := h.1
   unfold getStorageOriginal at h1
-  cases hp : tx.parent.storageWrites.slot address key with
+  cases hp : tx.blockState.storageWrites.slot address key with
   | some _ => exact Or.inl (Or.inr (by simp))
   | none =>
-    cases hs : StorageMap.slot tx.parent.preState.storage address key with
+    cases hs : StorageMap.slot tx.blockState.preState.storage address key with
     | some _ => exact Or.inr (by simp)
     | none =>
       simp only [hp] at h1
@@ -172,24 +177,23 @@ theorem mem_clearedSlots {tx : TransactionState} {address : Address} {key : Byte
 theorem clearedSlots_ofBlock (block : BlockState) : (ofBlock block).clearedSlots = ∅ := by
   ext ⟨address, key⟩
   simp only [mem_clearedSlots, Finset.notMem_empty, iff_false, not_and]
-  -- With no write, no wipe and no creation, every word is the word before the transaction.
-  have h : (ofBlock block).getStorage address key =
-      (ofBlock block).getStorageOriginal address key := by
-    simp [getStorage, getStorageOriginal, ofBlock, StorageMap.slot]
-  rw [h]
+  rw [getStorageOriginal_ofBlock]
   exact id
 
-/-- A storage write adds one cleared slot, removes one, or keeps their number.
-
-It adds one when a slot not zero before the transaction, and not zero now, gets the word zero.
-
-It removes one when such a slot, zero now, gets a word that is not zero. -/
+/-- A storage write adds one cleared slot, removes one, or keeps their number. -/
 theorem card_clearedSlots_setStorage {tx tx' : TransactionState} {address : Address}
-    {key : Bytes32} {value : U256} (h : tx.setStorage address key value = .ok tx') :
+    -- The write stores the word `value` in the slot `key`.
+    {key : Bytes32} {value : U256}
+    -- The write of `value` to the slot `key` of `address` succeeds with the state `tx'`.
+    (h : tx.setStorage address key value = .ok tx') :
+    -- The number of cleared slots after the write is the sum below.
     (tx'.clearedSlots.card : Int) =
+      -- Start from the number of cleared slots before the write.
       tx.clearedSlots.card +
+        -- Add one when the slot, nonzero before the transaction and now, gets the word zero.
         (if tx.getStorageOriginal address key ≠ 0 ∧ tx.getStorage address key ≠ 0 ∧ value = 0
           then 1 else 0) -
+        -- Subtract one when the slot, zero now but not before the transaction, gets a nonzero word.
         (if tx.getStorageOriginal address key ≠ 0 ∧ tx.getStorage address key = 0 ∧ value ≠ 0
           then 1 else 0) := by
   -- The write keeps every word before the transaction, and every other slot.

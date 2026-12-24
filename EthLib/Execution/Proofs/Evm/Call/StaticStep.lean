@@ -20,6 +20,7 @@ namespace EthLib.Execution.Evm
 
 open EthLib.Base (Address Bytes32 Fork U256 toAddressMasked)
 open EthLib.Execution.State (EMPTY_CODE_HASH)
+open EthLib.Execution.State (TransactionState)
 
 variable {fork : Fork} {Meter : Type} [GasMeter Meter]
 
@@ -58,33 +59,20 @@ theorem staticStep_popCallOperands {kind : CallKind} {evm after : Evm fork Meter
 theorem staticStep_accessDelegation {evm after : Evm fork Meter} {address : Address}
     {known : Nat} {callee : Callee} (h : accessDelegation evm address known = .ok (callee, after)) :
     StaticStep evm after := by
-  obtain ⟨code, -, h⟩ := Base.bind_ok_iff.mp h
-  dsimp only at h
-  split at h
-  · obtain ⟨_, -, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨_, -, h⟩ := Base.bind_ok_iff.mp h
-    cases h
-    exact (staticStep_accessAddress _ _).trans (staticStep_recordAccountRead _ _)
-  · cases h
-    exact StaticStep.refl _
+  rcases accessDelegation_steps h with ⟨-, rfl⟩ | ⟨-, rfl⟩
+  · exact StaticStep.refl _
+  · exact (staticStep_accessAddress _ _).trans (staticStep_recordAccountRead _ _)
 
 /-- The payment of a call is a static step. -/
 theorem staticStep_payCall {kind : CallKind} {call : CallOperands}
     {memoryCost extraGas newAccount subCall : Nat} {evm after : Evm fork Meter}
     (h : payCall kind call memoryCost extraGas newAccount evm = .ok (subCall, after)) :
     StaticStep evm after := by
-  rw [payCall_eq] at h
-  split at h
-  · obtain ⟨e1, h1, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨e2, h2, h⟩ := Base.bind_ok_iff.mp h
-    obtain ⟨e3, h3, h⟩ := Base.bind_ok_iff.mp h
-    cases h
-    exact ((StaticStep.of_sameContext (chargeGas_sameContext h1)).trans
+  rcases payCall_steps h with ⟨-, e1, e2, h1, h2, h3, rfl⟩ | ⟨-, h1, rfl⟩
+  · exact ((StaticStep.of_sameContext (chargeGas_sameContext h1)).trans
       (StaticStep.of_sameContext (chargeStateGas_sameContext h2))).trans
       (StaticStep.of_sameContext (chargeGas_sameContext h3))
-  · obtain ⟨e1, h1, h⟩ := Base.bind_ok_iff.mp h
-    cases h
-    exact StaticStep.of_sameContext (chargeGas_sameContext h1)
+  · exact StaticStep.of_sameContext (chargeGas_sameContext h1)
 
 /-- No delegation indicator is empty, so the empty code delegates nowhere. -/
 theorem delegatedAddress_empty : delegatedAddress ByteArray.empty = none := by
@@ -103,7 +91,7 @@ theorem accessDelegation_codeHash_ne {evm after : Evm fork Meter} {address : Add
   unfold accessDelegation at h
   obtain ⟨code, hc, h⟩ := Base.bind_ok_iff.mp h
   have hcode : code = ByteArray.empty := by
-    unfold accountCode at hc
+    unfold TransactionState.getAccountCode at hc
     rw [hh] at hc
     simp [State.TransactionState.getCode, Except.mapError] at hc
     exact hc.symm
@@ -124,20 +112,17 @@ theorem staticStep_skipCall {evm after : Evm fork Meter} {gas reservoir : Nat}
 /-- The caller that takes in a child has the state of the child. -/
 theorem state_incorporateChild (caller child : Evm fork Meter) :
     (incorporateChild fork caller child).state = child.state := by
-  unfold incorporateChild
-  split <;> rfl
+  rw [incorporateChild_eq]
 
 /-- The caller that takes in a child keeps its code. -/
 theorem code_incorporateChild (caller child : Evm fork Meter) :
     (incorporateChild fork caller child).code = caller.code := by
-  unfold incorporateChild
-  split <;> rfl
+  rw [incorporateChild_eq]
 
 /-- The caller that takes in a child keeps its message. -/
 theorem message_incorporateChild (caller child : Evm fork Meter) :
     (incorporateChild fork caller child).message = caller.message := by
-  unfold incorporateChild
-  split <;> rfl
+  rw [incorporateChild_eq]
 
 /-- The caller that takes in a child marks an address for deletion when one of two things holds.
 
@@ -181,12 +166,11 @@ theorem getAccount_of_staticStep {a b : Evm fork Meter} (h : StaticStep a b)
   simp [State.TransactionState.getAccount, this]
 
 /-- A creation never completes in a static frame. -/
-theorem createStep_ne_ok_of_isStatic {create2 : Bool} {evm : Evm fork Meter}
+theorem createStep_ne_ok_of_isStatic {kind : CreateKind} {evm : Evm fork Meter}
     {result : StepResult fork Meter} (static : evm.message.isStatic = true) :
-    createStep create2 evm ≠ .ok result := fun h => by
-  obtain ⟨-, -, -, -, -, -, -, -, -, notStatic, -, -⟩ := createStep_eq_ok h
-  rw [static] at notStatic
-  cases notStatic
+    createStep kind evm ≠ .ok result := fun h => by
+  obtain ⟨run, -⟩ := createStepUsing_run h
+  exact absurd run.dynamicOk (by simp [static])
 
 /-- A frame that runs a static message.
 

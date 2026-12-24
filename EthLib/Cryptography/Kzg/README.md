@@ -156,9 +156,11 @@ Encoding a decoded string at its own length returns that string (`Base.ByteOrder
 **Bit reversal.**
 A blob stores its values in bit-reversed order of the roots of unity.
 So the code permutes indices by reversing their bits (`BitReversal.lean`).
+The permutation takes only arrays whose size is zero or a power of two (`IsBitReversalSize`).
 Reversing the bits of an index below `2^k` twice returns it (`reverseBits_reverseBits`).
 So the bit-reversal permutation of an array of `2^k` elements is its own inverse.
 The theorem is `bitReversalPermutation_bitReversalPermutation`.
+At every such size the output is a permutation of the input (`bitReversalPermutation_perm`).
 
 **Evaluation.**
 A proof opens the polynomial at a point `z`.
@@ -264,7 +266,8 @@ The KZG proofs use the proved pairing law of BLS12-381 (`pairingLaws`, `Proofs/B
   Each KZG vector of the Python suite runs an operation that first decodes the setup.
   `bindings/python/tests/kzg/test_trusted_setup.py` checks that each point decodes and lies in the subgroup.
   It also checks that the Lagrange points commit to the matching monomial point, for 9 sampled degrees.
-  By pairing, it checks each step between consecutive `G2` powers, and 8 sampled steps between `G1` powers.
+  The pairing test checks all 64 steps between consecutive `G2` powers, and all 4095 between `G1` powers.
+  Another test checks that the first `G1` and `G2` powers are the generators, which the pairing steps need.
   `lake exe known-answers`, which CI runs, checks `TrustedSetup.ofHex` directly on compiled code.
   It checks that every `G1` and `G2` point lies in the subgroup.
   It also checks that the 4096 Lagrange points are the inverse 4096-point DFT of the monomial points.

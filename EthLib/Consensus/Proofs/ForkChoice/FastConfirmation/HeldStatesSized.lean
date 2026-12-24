@@ -270,7 +270,7 @@ theorem advanceSlotAcross_headerSlot {checks : SignatureChecks}
       obtain ⟨_, _, written⟩ := processSlot_latestBlockHeader cachedOk
       rw [written]
       split <;> rfl
-    unfold epochIfLast at endedOk
+    unfold processEpochIfLastSlot at endedOk
     split at endedOk
     · rw [(processEpoch_lists endedOk).2.2 (Nat.le_trans (by decide) gloas), cachedSlot]
     · simp only [pure, Except.pure, Except.ok.injEq] at endedOk

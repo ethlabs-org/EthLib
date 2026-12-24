@@ -26,12 +26,12 @@ open EthLib.Execution.Transactions
 /-- A run with the call tracer gives what the run with no observer gives.
 
 It holds for every configuration, and for every index of the first log. -/
-theorem callTraceRun_output {fork : Fork} (config : CallTracerConfig) (base : Nat)
+theorem callTraceRun_output {fork : Fork} (config : CallTracerConfig) (firstLogIndex : Nat)
     (env : BlockEnvironment fork) (block : BlockState) (included : Included) (tx : Transaction) :
-    Prod.fst <$> callTraceRun config base env block included tx =
+    Prod.fst <$> callTraceRun config firstLogIndex env block included tx =
       processTransaction env block included tx :=
   processTransactionWith_modify (fun event => CallTracer.record config event) (fun _ t => t)
-    env block included tx some {} (CallTracer.start base)
+    env block included tx some {} (CallTracer.start firstLogIndex)
 
 /-- A call trace of a block that succeeds has one entry per transaction.
 
@@ -44,33 +44,37 @@ theorem callTraceBlock_eq_ok (config : CallTracerConfig) {chain : BlockChain} {f
         callTraceTransactionAt config chain block i = .ok (some traces[i]) :=
   traceBlockWith_eq_ok h
 
-/-- The frame of a creation whose address collides names that address in its error.
-
-The address is the one that the creation computes, and it has code or a nonce.
-
-The frame has the gas of the message that the collision burns, and uses all of it. -/
+/-- The frame of a creation whose address collides names that address in its error. -/
 theorem skippedCreateFrame_of_collision {fork : Fork} {Meter : Type} [GasMeter Meter]
     {frameKind : FrameKind} {evm after : Evm fork Meter} {address : Address} {burned : Nat}
+    -- The step reports a collision at `address` that burns the gas `burned` of the message.
     (h : (stepWithCharges fork evm).2 = some (.collision address burned)) :
-    ∃ (create2 : Bool) (value start size salt : U256) (rest : List U256),
-      evm.stack.val = value :: start :: size :: ((if create2 then [salt] else []) ++ rest) ∧
-      -- The current account, its nonce, the salt of CREATE2 and the grown memory give it.
-      creationAddress evm.message.currentTarget
-          (evm.state.getAccount evm.message.currentTarget).nonce
-          (if create2 then some salt else none)
+    -- Some scheme, some operands and some rest of the stack satisfy the parts below.
+    ∃ (scheme : CreateScheme) (value start size : U256) (rest : List U256),
+      -- The stack holds the value, the code start and size, the salt of CREATE2, then the rest.
+      evm.stack.val = value :: start :: size :: (scheme.words ++ rest) ∧
+      -- The sender, its nonce, the scheme and the init code in grown memory give `address`.
+      scheme.address evm.message.currentTarget
+          (evm.state.getAccount evm.message.currentTarget).nonce.toNat
           (memoryReadBytes
             (memoryExtend evm.memory (extendMemory evm.memory.size [(start, size)]).expandBy)
             start.toNat size.toNat) = .ok address ∧
+      -- The account at `address` has a nonzero nonce or code, so EIP-684 forbids a deployment.
       evm.state.accountDeployable address = false ∧
+      -- The tracer records a frame for the creation, with the fields below.
       skippedCreateFrame frameKind evm after = some
+        -- The frame has the given kind, comes from the current account and has no recipient.
         { kind := frameKind, sender := evm.message.currentTarget, to := none
+          -- The frame carries the value, and its gas is the burned gas, all of it used.
           value := some value, gas := burned, gasUsed := burned
+          -- The frame's input is the init code in memory after the step, and its output is empty.
           input := memoryReadBytes after.memory start.toNat size.toNat, output := .empty
+          -- The error of the frame is a collision at `address`, and it has no logs and no calls.
           error := some (.halt (.addressCollision address)), logs := [], calls := [] } := by
-  obtain ⟨-, -, create2, result, -, -, created, -⟩ := stepWithCharges_collision h
-  obtain ⟨value, start, size, salt, rest, stack, named, deployable⟩ :=
+  obtain ⟨-, -, _, result, -, -, created, -⟩ := stepWithCharges_collision h
+  obtain ⟨value, start, size, scheme, rest, -, stack, named, deployable⟩ :=
     createStepWithCharges_collision created
-  refine ⟨create2, value, start, size, salt, rest, stack, named, deployable, ?_⟩
+  refine ⟨scheme, value, start, size, rest, stack, named, deployable, ?_⟩
   simp only [skippedCreateFrame, stack, h]
   rfl
 

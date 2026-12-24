@@ -58,7 +58,8 @@ theorem val_neg_mod_two {y : ZMod Fp.modulus} (hy : y ≠ 0) : (-y).val % 2 ≠ 
 theorem y_eq_of_parity {x y1 y2 : ZMod Fp.modulus} (h1 : y1 * y1 = x * x * x + 3)
     (h2 : y2 * y2 = x * x * x + 3) (hpar : y1.val % 2 = y2.val % 2) : y1 = y2 := by
   -- The two points share `x` and the parity of `y`, so they are equal, and so are their `y`.
-  have h := ShortWeierstrass.pointCode_injective (a := 0) (b := 3) (by decide : Fp.modulus % 2 = 1)
+  have h := ShortWeierstrass.pointCode_injective (W := ShortWeierstrass.curve 0 3)
+    (by decide : Fp.modulus % 2 = 1) rfl rfl
     (a₁ := .some x y1 (nonsingular_of h1)) (a₂ := .some x y2 (nonsingular_of h2))
     (by simp only [ShortWeierstrass.pointCode, hpar])
   exact (WeierstrassCurve.Affine.Point.some.inj h).2
@@ -69,9 +70,9 @@ def pointCode : curve.Point → Option (ZMod Fp.modulus × Bool)
   | .some x y _ => some (x, decide (y.val % 2 = 1))
 
 theorem pointCode_injective : Function.Injective pointCode := by
-  rw [show pointCode = ShortWeierstrass.pointCode (a := 0) (b := 3) by
+  rw [show pointCode = ShortWeierstrass.pointCode (W := ShortWeierstrass.curve 0 3) by
     funext p; cases p <;> rfl]
-  exact ShortWeierstrass.pointCode_injective (by decide)
+  exact ShortWeierstrass.pointCode_injective (by decide) rfl rfl
 
 instance : Finite curve.Point := ShortWeierstrass.finite_point (a := 0) (b := 3)
 
@@ -83,20 +84,11 @@ theorem card_point_le : Nat.card curve.Point ≤ 2 * Fp.modulus + 1 :=
 /-- `-3` is not a cube mod `p`, so `x^3 + 3` has no root in `Fp`. -/
 theorem cube_ne_neg_three (x : ZMod Fp.modulus) : x * x * x ≠ -3 := by
   intro h
-  have hx : x ≠ 0 := by
-    rintro rfl
-    exact absurd h (by decide)
-  -- Euler's criterion rules out a cube: `(-3)^((p - 1) / 3)` is not 1, since `p = 1 mod 3`.
-  --
-  -- A cube `-3 = x^3` gives `(-3)^((p - 1) / 3) = x^(p - 1) = 1`.
-  have hpow : ((Fp.modulus - 3 : Nat) : ZMod Fp.modulus) ^ ((Fp.modulus - 1) / 3) = 1 := by
-    rw [show ((Fp.modulus - 3 : Nat) : ZMod Fp.modulus) = -3 by decide, ← h, show x * x * x = x ^ 3 by ring,
-      ← pow_mul,
-      show 3 * ((Fp.modulus - 1) / 3) = Fp.modulus - 1 by decide]
-    exact ZMod.pow_card_sub_one_eq_one hx
-  -- The kernel computes that power, and it is not `1`.
-  rw [PowMod.natCast_pow_eq_one_iff] at hpow
-  exact absurd hpow (by decide)
+  -- `-3` is the natural number `p - 3` modulo `p`.
+  have h3 : ((Fp.modulus - 3 : Nat) : ZMod Fp.modulus) = -3 := by decide
+  -- Since `3` divides `p - 1`, the kernel's power `(-3)^((p - 1) / 3) ≠ 1` rules out a cube.
+  exact PowMod.pow_ne_natCast 3 (Fp.modulus - 3) (by decide) (by rw [h3]; decide) (by decide) x
+    (by rw [h3, ← h]; ring)
 
 /-- No point has order 2. -/
 theorem addOrderOf_ne_two (X : curve.Point) : addOrderOf X ≠ 2 := by

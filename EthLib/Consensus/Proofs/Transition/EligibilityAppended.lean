@@ -90,7 +90,7 @@ theorem ActivatedEligible.of_kept {post : Base.Fork} {s : BeaconState preset for
 theorem assignedEligible_getValidatorFromDeposit {pubkey : Cryptography.Bls.BLSPubkey}
     {credentials : Bytes32} {amount : Gwei} {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot} :
     AssignedEligible
-      (getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey vrfRoot) :=
+      (validatorOfDeposit preset fork pubkey credentials amount xmssPubkey vrfRoot) :=
   fun activated => absurd rfl activated
 
 /-- Adding a validator from a deposit keeps Q at old indices and meets it at the new one. -/
@@ -330,7 +330,7 @@ theorem eligibleAppended_advanceSlot (pq : .pq ≤ fork) {s t : BeaconState pres
       (Nat.le_of_eq (congrArg Array.size
         (show run.cached.validators.data = s.validators.data by rw [cached])))
   have second : EligibleKept run.cached run.epoched ∧ AppendedEligible run.cached run.epoched := by
-    obtain ⟨_, crossed⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    obtain ⟨_, crossed⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · exact eligibleAppended_processEpoch pq (by rw [cached]; exact checkpoints) crossed
     · rw [same]
       exact eligibleAppended_of_kept (.refl _) (Nat.le_refl _)

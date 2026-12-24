@@ -8,13 +8,13 @@ public import EthLib.Networking.Snappy.Compress
 
 The messages Hello, Disconnect, Ping and Pong of the p2p capability, from [`rlpx.md`][rlpx].
 
-[rlpx]: https://github.com/ethereum/devp2p/blob/277ceb399c15df86efb17d51eb58200c26879784/rlpx.md#capability-messaging
+[rlpx]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/transport/rlpx.md#capability-messaging
 
 The module follows its sections Message Encoding, Message ID-based Multiplexing and p2p Capability.
 
 The Snappy compression of every message after Hello comes from [EIP-706][eip706].
 
-[eip706]: https://github.com/ethereum/EIPs/blob/46976b2a9bf99f727fb87dc8c809e3a3cdc6b445/EIPS/eip-706.md#specification
+[eip706]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-706.md#specification
 -/
 
 @[expose] public section
@@ -46,16 +46,30 @@ def P2pError.code : P2pError → UInt32
   | .tooLarge _ => 3
   | .unknownId _ => 4
 
-/-- The version of the p2p capability in `rlpx.md`. -/
+/-- The version of the p2p capability, `protocolVersion` **5** of [§Hello (0x00)][hello].
+
+[hello]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/transport/rlpx.md#hello-0x00 -/
 def PROTOCOL_VERSION : Nat := 5
 
-/-- The first version that compresses messages with Snappy, from EIP-706. -/
+/-- The first version that compresses messages with Snappy.
+
+[EIP-706, §Specification][eip706] bumps the version from 4 to 5 and compresses from 5 on.
+
+[eip706]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-706.md#specification -/
 def SNAPPY_VERSION : Nat := 5
 
-/-- The largest decompressed message that a peer accepts, 16 MiB, from Message Encoding. -/
+/-- The largest decompressed message that a peer accepts, 16 MiB.
+
+[§Message Encoding][encoding] says a peer should reject uncompressed data larger than 16 MiB.
+
+[encoding]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/transport/rlpx.md#message-encoding -/
 def MAX_MESSAGE_SIZE : Nat := 16 * 1024 * 1024
 
-/-- The first message ID after the IDs `0x00` to `0x0f` of the p2p capability. -/
+/-- The first message ID after the IDs `0x00` to `0x0f` of the p2p capability.
+
+IDs are compact from 0x10 on, by [§Message ID-based Multiplexing][multiplexing].
+
+[multiplexing]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/transport/rlpx.md#message-id-based-multiplexing -/
 def BASE_PROTOCOL_LENGTH : Nat := 0x10
 
 /-- A capability: a short ASCII name and a version. -/
@@ -75,7 +89,7 @@ instance : Codec Capability where
     -- The name is a byte string, and the version an RLP integer.
     --
     -- Not checked: the source limits the name to eight ASCII characters.
-    | [n, v] => return ⟨← Codec.ofItem n, ← Codec.ofItem v⟩
+    | [n, v] => return { name := ← Codec.ofItem n, version := ← Codec.ofItem v }
     | items => throw (RlpError.wrongFieldCount 2 items.length)
 
 /-- Hello: `[protocolVersion, clientId, capabilities, listenPort, nodeKey, ...]`. -/
@@ -108,10 +122,16 @@ instance : Codec Hello where
     match ← Rlpx.leadingFields 5 item with
     -- `capabilities = [[cap1, capVersion1], [cap2, capVersion2], ...]`.
     --
-    -- The list names the last field `nodeKey: B_64`, and the text calls it `nodeId`.
+    -- The last field is `nodeKey: B_64`, the static public key of the sender.
+    --
+    -- The structure keeps the older name of that field.
     | [v, c, caps, p, n] =>
-      return ⟨← Codec.ofItem v, ← Codec.ofItem c, ← Codec.ofItem caps, ← Codec.ofItem p,
-        ← Codec.ofItem n⟩
+      return {
+        protocolVersion := ← Codec.ofItem v
+        clientId := ← Codec.ofItem c
+        capabilities := ← Codec.ofItem caps
+        listenPort := ← Codec.ofItem p
+        nodeId := ← Codec.ofItem n }
     | items => throw (RlpError.wrongFieldCount 5 items.length)
 
 /-- A message of the p2p capability. -/
@@ -128,7 +148,9 @@ deriving DecidableEq
 
 namespace Message
 
-/-- The message ID. -/
+/-- The message ID, from the headings of the sections of [§"p2p" Capability][p2p].
+
+[p2p]: https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/transport/rlpx.md#p2p-capability -/
 def id : Message → Nat
   -- The IDs that the section titles of `rlpx.md` give.
   | hello _ => 0x00
@@ -259,7 +281,7 @@ def messageOffsets (length : Capability → Nat) : List Capability → Nat → L
   | c :: cs, offset => (c, offset) :: messageOffsets length cs (offset + length c)
 
 /-- The message ID offsets of the shared capabilities, from `0x10` on. -/
-def negotiate (length : Capability → Nat) (ours theirs : List Capability) :
+def sharedMessageOffsets (length : Capability → Nat) (ours theirs : List Capability) :
     List (Capability × Nat) :=
   -- IDs `0x00` to `0x0f` are reserved for the p2p capability, so the first one is `0x10`.
   messageOffsets length (sharedCapabilities ours theirs) BASE_PROTOCOL_LENGTH

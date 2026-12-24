@@ -81,8 +81,8 @@ structure Ledger {fork : Fork} (s t : BeaconState preset fork)
   kept : ∀ (v : ValidatorIndex) validator, v ∉ conv → s.validators.data[v.toNat]? = some validator →
     ∃ later, t.validators.data[v.toNat]? = some later ∧
       hasCompoundingWithdrawalCredential later = hasCompoundingWithdrawalCredential validator ∧
-      (fork < .izar → withdrawalMaxEffectiveBalance preset fork later =
-        withdrawalMaxEffectiveBalance preset fork validator)
+      (fork < .izar → maxEffectiveBalanceAtFork preset fork later =
+        maxEffectiveBalanceAtFork preset fork validator)
   -- A converted validator did not compound before.
   fresh : ∀ v ∈ conv, ∀ validator, s.validators.data[v.toNat]? = some validator →
     hasCompoundingWithdrawalCredential validator = false
@@ -156,8 +156,8 @@ private theorem Ledger.of_kept {fork : Fork} {s t : BeaconState preset fork}
     (kept : ∀ (v : ValidatorIndex) validator, s.validators.data[v.toNat]? = some validator →
       ∃ later, t.validators.data[v.toNat]? = some later ∧
         hasCompoundingWithdrawalCredential later = hasCompoundingWithdrawalCredential validator ∧
-        (fork < .izar → withdrawalMaxEffectiveBalance preset fork later =
-          withdrawalMaxEffectiveBalance preset fork validator)) :
+        (fork < .izar → maxEffectiveBalanceAtFork preset fork later =
+          maxEffectiveBalanceAtFork preset fork validator)) :
     Ledger s t ∅ ∅ 0 0 0 where
   up v := by simp [actualBalanceAt, balances]
   down v _ _ := by simp [actualBalanceAt, balances]
@@ -206,6 +206,48 @@ theorem Ledger.zero_right {fork : Fork} {s u t : BeaconState preset fork}
     (one : Ledger s u paid conv sync other slash) (two : Ledger u t ∅ ∅ 0 0 0) :
     Ledger s t paid conv sync other slash := by
   simpa using one.trans two
+
+/-! ### Whether each validator compounds -/
+
+/-- From one state to another, each validator keeps whether it compounds. -/
+def CompoundingKept {fork : Fork} (s t : BeaconState preset fork) : Prop :=
+  ∀ (v : ValidatorIndex) validator, s.validators.data[v.toNat]? = some validator →
+    ∃ later, t.validators.data[v.toNat]? = some later ∧
+      hasCompoundingWithdrawalCredential later = hasCompoundingWithdrawalCredential validator
+
+theorem CompoundingKept.refl {fork : Fork} (s : BeaconState preset fork) : CompoundingKept s s :=
+  fun _ validator found => ⟨validator, found, rfl⟩
+
+theorem CompoundingKept.trans {fork : Fork} {s u t : BeaconState preset fork}
+    (one : CompoundingKept s u) (two : CompoundingKept u t) : CompoundingKept s t := by
+  intro v validator found
+  obtain ⟨middle, atMiddle, same⟩ := one v validator found
+  obtain ⟨later, atLater, same'⟩ := two v middle atMiddle
+  exact ⟨later, atLater, same'.trans same⟩
+
+/-- A step that keeps the registry keeps whether each validator compounds. -/
+theorem CompoundingKept.of_validators {fork : Fork} {s t : BeaconState preset fork}
+    (same : t.validators = s.validators) : CompoundingKept s t :=
+  fun _ validator found => ⟨validator, by rw [same]; exact found, rfl⟩
+
+/-- A ledger that converts no validator keeps whether each validator compounds. -/
+theorem CompoundingKept.of_ledger {fork : Fork} {s t : BeaconState preset fork}
+    {paid : Finset ValidatorIndex} {sync other slash : ValidatorIndex → ℕ}
+    (ledger : Ledger s t paid ∅ sync other slash) : CompoundingKept s t :=
+  fun v validator found =>
+    have ⟨later, read, same, _⟩ := ledger.kept v validator (Finset.notMem_empty v) found
+    ⟨later, read, same⟩
+
+/-- The validator at a position keeps whether it compounds.
+
+The position must fit a validator index. -/
+theorem CompoundingKept.position {fork : Fork} {s t : BeaconState preset fork}
+    (kept : CompoundingKept s t) {index : ℕ} (fits : index.toUInt64.toNat = index)
+    {validator : Validator} (found : s.validators.data[index]? = some validator) :
+    ∃ later, t.validators.data[index]? = some later ∧
+      hasCompoundingWithdrawalCredential later = hasCompoundingWithdrawalCredential validator := by
+  have read := kept index.toUInt64 validator (by rw [fits]; exact found)
+  rwa [fits] at read
 
 /-- Two states agree on the total when they agree on the active indices and the effective balances.
 
@@ -350,17 +392,25 @@ structure Later (old w : Validator) : Prop where
 private theorem Later.refl (v : Validator) : Later v v :=
   ⟨rfl, fun _ => ⟨UInt64.le_refl _, .inr rfl⟩⟩
 
-/-- The withdrawable epoch of one validator over two steps.
-
-The first step keeps the exit, and the second keeps the slash. -/
+/-- The withdrawable epoch of one validator over two steps. -/
 private theorem withdrawable_trans {a b c : Validator}
+    -- If `a` has an assigned exit, the first step does not lower the withdrawable epoch.
     (one : a.exitEpoch ≠ FAR_FUTURE_EPOCH → a.withdrawableEpoch ≤ b.withdrawableEpoch ∧
+      -- Then also `b` is slashed, or the first step keeps the withdrawable epoch.
       (b.slashed = true ∨ b.withdrawableEpoch = a.withdrawableEpoch))
+    -- If `b` has an assigned exit, the second step does not lower the withdrawable epoch.
     (two : b.exitEpoch ≠ FAR_FUTURE_EPOCH → b.withdrawableEpoch ≤ c.withdrawableEpoch ∧
+      -- Then also `c` is slashed, or the second step keeps the withdrawable epoch.
       (c.slashed = true ∨ c.withdrawableEpoch = b.withdrawableEpoch))
+    -- The first step keeps an assigned exit.
     (exit : a.exitEpoch ≠ FAR_FUTURE_EPOCH → b.exitEpoch = a.exitEpoch)
-    (slashed : b.slashed = true → c.slashed = true) (far : a.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    -- The second step keeps a set slashed flag.
+    (slashed : b.slashed = true → c.slashed = true)
+    -- The validator `a` has an assigned exit.
+    (far : a.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    -- Over both steps, the withdrawable epoch does not fall.
     a.withdrawableEpoch ≤ c.withdrawableEpoch ∧
+      -- And `c` is slashed, or both steps keep the withdrawable epoch.
       (c.slashed = true ∨ c.withdrawableEpoch = a.withdrawableEpoch) := by
   obtain ⟨le, moved⟩ := one far
   obtain ⟨le', moved'⟩ := two (by rw [exit far]; exact far)
@@ -496,7 +546,7 @@ private theorem lives_initiateValidatorExit {index : ValidatorIndex}
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨far, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact Lives.refl _
-  · have same := (exitQueue_validators queue).1
+  · have same := (exitEpochAndUpdateChurnAtFork_validators queue).1
     exact Lives.of_data_left (by rw [same]) <|
       Lives.setValidator ((getValidator_of_validators_eq same index).trans found) set
         ⟨rfl, fun set => absurd far set⟩
@@ -505,8 +555,8 @@ private theorem lives_slashValidator {slashedIndex : ValidatorIndex}
     {whistleblowerIndex : Option ValidatorIndex}
     (computed : slashValidator config s slashedIndex whistleblowerIndex = .ok t) : Lives s t := by
   obtain ⟨run, done⟩ := slashValidator_ok computed
-  have kept : t.validators = run.last.validators := by rw [done, run.validators_result]
-  have same := kept.trans ((increaseBalance_validators run.lastOk).trans
+  have kept : t.validators = run.whistleblowerPaid.validators := by rw [done, run.validators_result]
+  have same := kept.trans ((increaseBalance_validators run.whistleblowerPaidOk).trans
     ((increaseBalance_validators run.raisedOk).trans (decreaseBalance_validators run.loweredOk)))
   have later :
       run.validator.withdrawableEpoch ≤ max run.validator.withdrawableEpoch run.withdrawable := by
@@ -632,22 +682,26 @@ private theorem lives_processConsolidationRequest {electra : .pectra ≤ fork}
   · exact lives_switchToCompoundingValidator switched
   · exact lives_queueConsolidation accepted.sourceAt accepted.sourceStays queued
 
-/-- Deposit, withdrawal and consolidation requests, in turn, keep each old validator later.
-
-They activate no new validator. -/
-private theorem lives_requests {electra : .pectra ≤ fork}
-    {deposits : List DepositRequest}
+/-- Deposit, withdrawal and consolidation requests, in turn, keep each old validator later. -/
+private theorem lives_requests
+    -- The fork is Electra or later.
+    {electra : .pectra ≤ fork} {deposits : List DepositRequest}
     {withdrawals : List WithdrawalRequest} {consolidations : List ConsolidationRequest}
     {deposited withdrawn : BeaconState preset fork}
+    -- The deposit requests take `s` to `deposited`.
     (depositsOk : deposits.foldlM (processDepositRequest · electra ·) s = .ok deposited)
+    -- The withdrawal requests take `deposited` to `withdrawn`.
     (withdrawalsOk :
       withdrawals.foldlM (processWithdrawalRequest config · electra ·) deposited = .ok withdrawn)
+    -- The consolidation requests take `withdrawn` to `t`.
     (consolidationsOk : consolidations.foldlM (processConsolidationRequest config · electra ·)
-      withdrawn = .ok t) : Lives s t := by
+      withdrawn = .ok t) :
+    -- Each old validator is kept later, and no new validator is activated.
+    Lives s t := by
   -- The deposit requests only queue, so they keep the registry.
   have deposits := foldlM_ok_rel (fun a b : BeaconState preset fork => b.validators = a.validators)
     (fun _ => rfl) (fun one two => two.trans one)
-    (fun _ _ _ ok => (processDepositRequest_registry_balances ok).1) depositsOk
+    (fun _ _ _ ok => validators_processDepositRequest ok) depositsOk
   have withdrawals := Lives.foldlM (fun _ _ _ ok => ⟨lives_processWithdrawalRequest ok,
     registryLifecycle_withdrawalRequest ok,
     .of_frame (frame_processWithdrawalRequest ok).toFrame⟩)
@@ -815,20 +869,12 @@ private theorem applyExpectedWithdrawals_validators {capella : .shapella ≤ for
     · cases ok
       rfl
   have three := swept _ sweptOk
-  -- From Gloas the record of the next payload's withdrawals keeps the registry.
-  have recordedKept : recorded.validators = indexed.validators := by
-    split at recordedOk
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at recordedOk
-      obtain ⟨_, written, rfl⟩ := recordedOk
-      obtain ⟨_, rfl⟩ := updatePayloadExpectedWithdrawals_ok written
-      rfl
-    · simp only [pure, Except.pure, Except.ok.injEq] at recordedOk
-      rw [recordedOk]
+  have recordedSame : recorded.validators = indexed.validators := by
+    rcases recordExpectedWithdrawals_ok recordedOk with ⟨_, _, rfl⟩ | ⟨_, rfl⟩ <;> rfl
   have queued : (if electra : .pectra ≤ fork then
       updatePendingPartialWithdrawals recorded electra expected.processedPartialWithdrawalsCount
     else recorded).validators = indexed.validators := by
-    rw [← recordedKept]
-    split <;> rfl
+    split <;> exact recordedSame
   have four : t.validators = finished.validators := by
     unfold updateNextWithdrawalValidatorIndex at last
     simp only [bind_ok_iff] at last
@@ -985,31 +1031,40 @@ private theorem credentials_slashValidator {u w : BeaconState preset fork}
       initiateValidatorExit_ok run.exitedOk
     · rw [exited]
       exact ⟨before, getValidator_eq_ok_iff.mpr read, rfl⟩
-    · have same := getValidator_of_validators_eq (exitQueue_validators queue).1
+    · have same := getValidator_of_validators_eq (exitEpochAndUpdateChurnAtFork_validators queue).1
       exact credentials_setValidator ((same index).trans found) set rfl j before
         ((same j).trans (getValidator_eq_ok_iff.mpr read))
   obtain ⟨middle, middleRead, middleSame⟩ := exitedRead
   obtain ⟨later, laterRead, laterSame⟩ :=
     credentials_setValidator run.validatorOk run.markedOk rfl j middle middleRead
   have registry : w.validators = run.marked.validators := by
-    rw [done, run.validators_result, increaseBalance_validators run.lastOk,
+    rw [done, run.validators_result, increaseBalance_validators run.whistleblowerPaidOk,
       increaseBalance_validators run.raisedOk, decreaseBalance_validators run.loweredOk]
   refine ⟨later, ?_, laterSame.trans middleSame⟩
   rw [registry]
   exact getValidator_eq_ok_iff.mp laterRead
 
-/-- A slashing with the proposer as whistleblower debits the slashed validator its initial penalty.
-
-It credits the whistleblower reward to the proposer that an earlier kept state reads. -/
+/-- A slashing with the proposer as whistleblower debits the slashed validator its penalty. -/
 private theorem ledger_slashValidator {r u w : BeaconState preset fork} {index : ValidatorIndex}
     {validator : Validator}
-    (keeps : StepKeeps r u) (inputs : PayloadInputs r u) (effective : EffectiveKept r u)
+    -- The step from `r` to `u` keeps the slot and activity, and does not shrink the registry.
+    (keeps : StepKeeps r u)
+    -- The state `u` keeps what the checks of a payload and a bid read of `r`.
+    (inputs : PayloadInputs r u)
+    -- Each validator of `r` keeps its effective balance in `u`.
+    (effective : EffectiveKept r u)
+    -- The validator at `index` in `u` is `validator`.
     (found : u.validators.data[index.toNat]? = some validator)
+    -- Slashing it with no whistleblower takes `u` to `w`.
     (computed : slashValidator config u index none = .ok w) :
+    -- The proposer that `r` reads is `proposer`.
     ∃ proposer, getBeaconProposerIndex r = .ok proposer ∧
+      -- The balances move by a credit to that proposer and a penalty of the slashed validator.
       Ledger u w ∅ ∅ 0
+        -- The proposer gains the whistleblower reward.
         (fun v => if v = proposer then validator.effectiveBalance.toNat /
           (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat else 0)
+        -- The slashed validator pays its initial penalty.
         (fun v => if v = index then validator.effectiveBalance.toNat /
           (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT.toNat else 0) := by
   obtain ⟨run, final⟩ := slashValidator_ok computed
@@ -1032,7 +1087,7 @@ private theorem ledger_slashValidator {r u w : BeaconState preset fork} {index :
     · rw [exited]
     · obtain ⟨_, exited⟩ := setValidator_ok set
       rw [exited]
-      exact (exitQueue_validators queue).2
+      exact (exitEpochAndUpdateChurnAtFork_validators queue).2
   have markedBalances : run.marked.balances = u.balances := by
     obtain ⟨_, marked⟩ := setValidator_ok run.markedOk
     rw [marked]
@@ -1046,7 +1101,7 @@ private theorem ledger_slashValidator {r u w : BeaconState preset fork} {index :
         (run.validator.effectiveBalance /
           (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT).toNat - run.reward.toNat :=
     UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr shareLe)
-  have cancelled : w.balances = run.last.balances := by rw [final, run.balances_result]
+  have cancelled : w.balances = run.whistleblowerPaid.balances := by rw [final, run.balances_result]
   have point (v : ValidatorIndex) :
       actualBalanceAt ⟨fork, w⟩ v.toNat =
         (actualBalanceAt ⟨fork, u⟩ v.toNat - if v = index then
@@ -1056,9 +1111,11 @@ private theorem ledger_slashValidator {r u w : BeaconState preset fork} {index :
           (if v = run.proposer then validator.effectiveBalance.toNat /
             (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat - run.reward.toNat
             else 0) := by
-    rw [show actualBalanceAt ⟨fork, w⟩ v.toNat = actualBalanceAt ⟨fork, run.last⟩ v.toNat by
+    rw [show actualBalanceAt ⟨fork, w⟩ v.toNat =
+          actualBalanceAt ⟨fork, run.whistleblowerPaid⟩ v.toNat by
         simp only [actualBalanceAt, cancelled],
-      actualBalanceAt_increaseBalance run.lastOk, actualBalanceAt_increaseBalance run.raisedOk,
+      actualBalanceAt_increaseBalance run.whistleblowerPaidOk,
+      actualBalanceAt_increaseBalance run.raisedOk,
       actualBalanceAt_decreaseBalance run.loweredOk, leftReward]
     have start : actualBalanceAt ⟨fork, { run.marked with slashings := run.slashings }⟩ v.toNat =
         actualBalanceAt ⟨fork, u⟩ v.toNat := by
@@ -1092,28 +1149,35 @@ private theorem ledger_slashValidator {r u w : BeaconState preset fork} {index :
       refine ⟨later, laterRead, by simp only [hasCompoundingWithdrawalCredential, same], ?_⟩
       intro early
       have late : ¬ Fork.izar ≤ fork := Nat.not_le.mpr early
-      unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
+      unfold maxEffectiveBalanceAtFork getMaxEffectiveBalance hasCompoundingWithdrawalCredential
       simp only [late, ↓reduceIte]
       rw [same]
     fresh := fun v member => absurd member (Finset.notMem_empty v)
     switched := fun v member => absurd member (Finset.notMem_empty v) }
 
-/-- A proposer slashing debits the slashed validator its initial penalty.
-
-The penalty is read at the effective balance of that validator.
-
-The slashing credits the whistleblower reward to the proposer of the slot. -/
+/-- A proposer slashing debits the slashed validator and credits the proposer of the slot. -/
 theorem ledger_processProposerSlashing {slashing : ProposerSlashing fork}
+    -- The proposer slashing takes `s` to `t`.
     (computed : processProposerSlashing config checks s slashing = .ok t) :
+    -- Some proposer, slashed index and validator `validator` exist.
     ∃ (proposer slashed : ValidatorIndex) (validator : Validator),
+      -- The proposer of the slot is read.
       getBeaconProposerIndex s = .ok proposer ∧
-      s.validators.data[slashed.toNat]? = some validator ∧ validator.slashed = false ∧
+      -- The slashed validator is `validator` at `s`.
+      s.validators.data[slashed.toNat]? = some validator ∧
+      -- It is not slashed at `s`.
+      validator.slashed = false ∧
+      -- It is slashed at `t`.
       (∃ later, t.validators.data[slashed.toNat]? = some later ∧ later.slashed = true) ∧
+      -- The balances move by a credit to the proposer and a penalty of the slashed validator.
       Ledger s t ∅ ∅ 0
+        -- The proposer gains the whistleblower reward.
         (fun v => if v = proposer then validator.effectiveBalance.toNat /
           (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat else 0)
+        -- The slashed validator pays its initial penalty, read at its effective balance.
         (fun v => if v = slashed then validator.effectiveBalance.toNat /
           (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT.toNat else 0) ∧
+      -- The slashed validator was eligible for slashing in the current epoch.
       Eligible (getCurrentEpoch s) validator := by
   obtain ⟨run, -⟩ := processProposerSlashing_steps computed
   have slashed := slashValidator_of_processProposerSlashing computed
@@ -1132,28 +1196,40 @@ theorem ledger_processProposerSlashing {slashing : ProposerSlashing fork}
       simp only [slashedFlag, getValidator, later, Except.map, Except.ok.injEq] at flag
       exact ⟨entry, rfl, flag⟩
 
-/-- Take a state that keeps what the proposer of an earlier state reads.
-
-From it, slashing each slashable index of a list in turn debits each slashed validator.
-
-It also credits the proposer of the earlier state. -/
+/-- Slashing each slashable index in turn debits the slashed and credits an earlier proposer. -/
 private theorem ledger_foldSlashIfSlashable {r : BeaconState preset fork}
     (chosen : ValidatorIndex)
+    -- The proposer that `r` reads, if any, is `chosen`.
     (choice : ∀ p, getBeaconProposerIndex r = .ok p → p = chosen) :
+    -- The statement holds for all indices, states `u` and `w`, and flags `flag` and `flag'`.
     ∀ (indices : List ValidatorIndex) {u w : BeaconState preset fork} {flag flag' : Bool},
-      StepKeeps r u → PayloadInputs r u → EffectiveKept r u →
+      -- The step from `r` to `u` keeps the slot and activity, and does not shrink the registry.
+      StepKeeps r u →
+      -- The state `u` keeps what the checks of a payload and a bid read of `r`.
+      PayloadInputs r u →
+      -- Each validator of `r` keeps its effective balance in `u`.
+      EffectiveKept r u →
+      -- The registries of `u` and `r` have one size.
       u.validators.data.size = r.validators.data.size →
+      -- Slashing each slashable index of the list in turn takes `u` to `w`.
       indices.foldlM (slashIfSlashable config) (u, flag) = .ok (w, flag') →
+      -- The validators slashed are `slashed`.
       ∃ slashed : Finset ValidatorIndex,
+        -- If any is slashed, `r` reads the proposer `chosen`.
         (slashed.Nonempty → getBeaconProposerIndex r = .ok chosen) ∧
+        -- Each of them is unslashed at `u` and slashed at `w`.
         (∀ v ∈ slashed, ∃ validator later, u.validators.data[v.toNat]? = some validator ∧
           validator.slashed = false ∧ w.validators.data[v.toNat]? = some later ∧
           later.slashed = true) ∧
+        -- Each of them is, at `u`, eligible for slashing in the current epoch of `r`.
         (∀ v ∈ slashed, ∃ validator, u.validators.data[v.toNat]? = some validator ∧
           Eligible (getCurrentEpoch r) validator) ∧
+        -- The balances move by these credits to `chosen` and these penalties of the slashed.
         Ledger u w ∅ ∅ 0
+          -- The proposer `chosen` gains the whistleblower rewards of the slashed validators.
           (fun v => if v = chosen then ∑ x ∈ slashed, effectiveAt ⟨fork, r⟩ x.toNat /
             (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat else 0)
+          -- Each slashed validator pays its initial penalty, read at its effective balance in `r`.
           (fun v => if v ∈ slashed then effectiveAt ⟨fork, r⟩ v.toNat /
             (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT.toNat else 0)
   | [], u, w, flag, flag', _, _, _, _, ok => by
@@ -1231,21 +1307,27 @@ private theorem ledger_foldSlashIfSlashable {r : BeaconState preset fork}
           · simp [equal]
     · exact ledger_foldSlashIfSlashable chosen choice rest keeps inputs effective size tail
 
-/-- An attester slashing slashes some validators, each not slashed before.
-
-It debits each its initial penalty and credits the whistleblower rewards to the proposer. -/
+/-- An attester slashing slashes some validators, each not slashed before. -/
 theorem ledger_processAttesterSlashing {slashing : AttesterSlashing preset fork}
+    -- The attester slashing takes `s` to `t`.
     (computed : processAttesterSlashing config checks s slashing = .ok t) :
+    -- The validators slashed are `slashed`.
     ∃ (proposer : ValidatorIndex) (slashed : Finset ValidatorIndex),
+      -- If any is slashed, the proposer of the slot is read.
       (slashed.Nonempty → getBeaconProposerIndex s = .ok proposer) ∧
+      -- Each of them is unslashed at `s` and slashed at `t`.
       (∀ v ∈ slashed, ∃ validator later, s.validators.data[v.toNat]? = some validator ∧
         validator.slashed = false ∧ t.validators.data[v.toNat]? = some later ∧
         later.slashed = true) ∧
+      -- Each of them was eligible for slashing in the current epoch.
       (∀ v ∈ slashed, ∃ validator, s.validators.data[v.toNat]? = some validator ∧
         Eligible (getCurrentEpoch s) validator) ∧
+      -- The balances move by a credit to the proposer and the penalties of the slashed.
       Ledger s t ∅ ∅ 0
+        -- The proposer gains the whistleblower rewards of the slashed validators.
         (fun v => if v = proposer then ∑ x ∈ slashed, effectiveAt ⟨fork, s⟩ x.toNat /
           (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat else 0)
+        -- Each slashed validator pays its initial penalty.
         (fun v => if v ∈ slashed then effectiveAt ⟨fork, s⟩ v.toNat /
           (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT.toNat else 0) := by
   have folded := foldlM_slashIfSlashable_of_processAttesterSlashing computed
@@ -1274,15 +1356,17 @@ theorem Ledger.of_rise {other : ValidatorIndex → ℕ}
   fresh v member := absurd member (Finset.notMem_empty v)
   switched v member := absurd member (Finset.notMem_empty v)
 
-/-- Take a step that keeps the registry or appends one validator.
-
-If it moves each balance by at most a credit, it gives a ledger with only that credit. -/
+/-- A step that keeps the registry or appends one validator, and credits only, gives a ledger. -/
 private theorem Ledger.of_append {credit : ValidatorIndex → ℕ}
+    -- The step keeps the registry, or appends one validator to it.
     (validators : t.validators.data = s.validators.data ∨
       ∃ added, t.validators.data = s.validators.data.push added)
+    -- Each balance rises by at most its credit.
     (balances : ∀ v : ValidatorIndex,
       actualBalanceAt ⟨fork, t⟩ v.toNat ≤ actualBalanceAt ⟨fork, s⟩ v.toNat + credit v ∧
+      -- Each balance does not fall.
       actualBalanceAt ⟨fork, s⟩ v.toNat ≤ actualBalanceAt ⟨fork, t⟩ v.toNat) :
+    -- The balances move by that credit only.
     Ledger s t ∅ ∅ 0 credit 0 where
   up v := by have := (balances v).1; simp only [Pi.zero_apply]; omega
   down v _ _ := by have := (balances v).2; simp only [Pi.zero_apply]; omega
@@ -1397,8 +1481,8 @@ theorem ledger_processDeposit {before : fork < .hegota} {deposit : Deposit}
 private theorem Ledger.setValidator {i : ValidatorIndex} {old new : Validator}
     (found : getValidator s i = .ok old)
     (same : hasCompoundingWithdrawalCredential new = hasCompoundingWithdrawalCredential old)
-    (cap : fork < .izar → withdrawalMaxEffectiveBalance preset fork new =
-      withdrawalMaxEffectiveBalance preset fork old)
+    (cap : fork < .izar → maxEffectiveBalanceAtFork preset fork new =
+      maxEffectiveBalanceAtFork preset fork old)
     (set : s.setValidator i new = .ok t) : Ledger s t ∅ ∅ 0 0 0 := by
   obtain ⟨inside, rfl⟩ := setValidator_ok set
   have read := getValidator_eq_ok_iff.mp found
@@ -1416,7 +1500,7 @@ private theorem Ledger.exit {i : ValidatorIndex}
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact Ledger.refl _
-  · have same := exitQueue_validators queue
+  · have same := exitEpochAndUpdateChurnAtFork_validators queue
     have one : Ledger s queued ∅ ∅ 0 0 0 := Ledger.of_eq (by rw [same.2]) (by rw [same.1])
     have two := Ledger.setValidator (old := validator)
       (by rw [getValidator_of_validators_eq same.1]; exact found) (by rfl) (fun _ => by rfl) set
@@ -1434,25 +1518,27 @@ private theorem Ledger.foldlM {α ε : Type}
   foldlM_ok_rel (fun u v => Ledger u v ∅ ∅ 0 0 0) Ledger.refl
     (fun one two => by simpa only [Finset.empty_union, add_zero] using one.trans two) kept computed
 
+/-- A change of BLS credentials moves no balance, and keeps whether each validator compounds. -/
+theorem ledger_processBlsToExecutionChange {signed : SignedBLSToExecutionChange}
+    (computed : processBlsToExecutionChange config checks s signed = .ok t) :
+    Ledger s t ∅ ∅ 0 0 0 := by
+  obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok computed
+  have found := run.validatorOk
+  have bls := run.blsPrefix
+  have set := run.nextOk
+  -- Credentials of either prefix do not compound, so both read the activation balance.
+  refine Ledger.setValidator found ?_ ?_ set <;>
+  simp [maxEffectiveBalanceAtFork, getMaxEffectiveBalance,
+    hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, bls,
+    eth1WithdrawalCredentials_prefix, BLS_WITHDRAWAL_PREFIX, ETH1_ADDRESS_WITHDRAWAL_PREFIX,
+    COMPOUNDING_WITHDRAWAL_PREFIX]
+
 theorem ledger_processBlsToExecutionChanges {body : BeaconBlockBody preset fork}
     (computed : processBlsToExecutionChanges config checks s body = .ok t) :
-    Ledger s t ∅ ∅ 0 0 0 := by
-  unfold processBlsToExecutionChanges at computed
-  split at computed
-  · rw [← Array.foldlM_toList] at computed
-    refine Ledger.foldlM (fun u signed u' ok => ?_) computed
-    obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok ok
-    have found := run.validatorOk
-    have bls := run.blsPrefix
-    have set := run.nextOk
-    -- Credentials of either prefix do not compound, so both read the activation balance.
-    refine Ledger.setValidator found ?_ ?_ set <;>
-    simp [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance,
-      hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, bls,
-      executionCredentials_prefix, BLS_WITHDRAWAL_PREFIX, ETH1_ADDRESS_WITHDRAWAL_PREFIX,
-      COMPOUNDING_WITHDRAWAL_PREFIX]
-  · cases computed
-    exact Ledger.refl _
+    Ledger s t ∅ ∅ 0 0 0 :=
+  processBlsToExecutionChanges_step_of (fun u v => Ledger u v ∅ ∅ 0 0 0) Ledger.refl
+    (fun one two => by simpa only [Finset.empty_union, add_zero] using one.trans two)
+    ledger_processBlsToExecutionChange computed
 
 /-- Queueing the excess caps one balance at the activation balance, and keeps the registry. -/
 private theorem queueExcessActiveBalance_capped {electra : .pectra ≤ fork} {i : ValidatorIndex}
@@ -1564,8 +1650,8 @@ theorem ledger_depositWithdrawalRequests {electra : .pectra ≤ fork}
       withdrawals.foldlM (processWithdrawalRequest config · electra ·) deposited = .ok withdrawn) :
     Ledger s withdrawn ∅ ∅ 0 0 0 := by
   have one : Ledger s deposited ∅ ∅ 0 0 0 := Ledger.foldlM (fun _ _ _ ok =>
-    Ledger.of_eq (by rw [(processDepositRequest_registry_balances ok).2])
-      (by rw [(processDepositRequest_registry_balances ok).1])) depositsOk
+    Ledger.of_eq (by rw [balances_processDepositRequest ok])
+      (by rw [validators_processDepositRequest ok])) depositsOk
   have two : Ledger deposited withdrawn ∅ ∅ 0 0 0 := by
     refine Ledger.foldlM (fun _ _ _ ok => ?_) withdrawalsOk
     rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, exited⟩ | ⟨_, _, _, _, requested⟩
@@ -1576,18 +1662,23 @@ theorem ledger_depositWithdrawalRequests {electra : .pectra ≤ fork}
       exact Ledger.of_eq (congrArg (·.data) kept.2.1) (congrArg (·.data) kept.1)
   simpa only [Finset.empty_union, add_zero] using one.trans two
 
-/-- Deposit, withdrawal and consolidation requests, run in turn, move no balance but conversions.
-
-Each consolidation request converts at most one validator. -/
-private theorem ledger_requests {electra : .pectra ≤ fork} {deposits : List DepositRequest}
+/-- Deposit, withdrawal and consolidation requests, run in turn, move no balance but conversions. -/
+private theorem ledger_requests
+    -- The fork is Electra or later.
+    {electra : .pectra ≤ fork} {deposits : List DepositRequest}
     {withdrawals : List WithdrawalRequest} {consolidations : List ConsolidationRequest}
     {deposited withdrawn : BeaconState preset fork}
+    -- The deposit requests take `s` to `deposited`.
     (depositsOk : deposits.foldlM (processDepositRequest · electra ·) s = .ok deposited)
+    -- The withdrawal requests take `deposited` to `withdrawn`.
     (withdrawalsOk :
       withdrawals.foldlM (processWithdrawalRequest config · electra ·) deposited = .ok withdrawn)
+    -- The consolidation requests take `withdrawn` to `t`.
     (consolidationsOk : consolidations.foldlM (processConsolidationRequest config · electra ·)
       withdrawn = .ok t) :
+    -- The balances move only by the conversion of the validators `conv`.
     ∃ conv : Finset ValidatorIndex, Ledger s t ∅ conv 0 0 0 ∧
+      -- Each consolidation request converts at most one validator.
       conv.card ≤ consolidations.length := by
   have first := ledger_depositWithdrawalRequests depositsOk withdrawalsOk
   -- Each consolidation request converts at most one validator.
@@ -1627,7 +1718,7 @@ theorem ledger_processExecutionRequests {body : BeaconBlockBody preset fork}
   simp only [processExecutionRequests, bind_ok_iff, ← Array.foldlM_toList] at computed
   obtain ⟨deposited, deposits, withdrawn, withdrawals, consolidations⟩ := computed
   obtain ⟨conv, ledger, card⟩ := ledger_requests deposits withdrawals consolidations
-  have bound := (body.executionRequests electra).consolidations.bound
+  have bound := (body.executionRequests electra).consolidations.size_le_limit
   refine ⟨conv, ledger, ?_⟩
   simp only [Array.length_toList] at card
   omega
@@ -1645,7 +1736,7 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
     ∃ conv : Finset ValidatorIndex, Ledger s t ∅ conv 0 0 0 ∧
       conv.card ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat := by
-  have bound := (processParentExecutionPayload_counts computed).2.1
+  have bound := (body.parentExecutionRequests gloas).consolidations.size_le_limit
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
     ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
       buildersOk, exitsOk, -, -, rfl⟩
@@ -1697,7 +1788,7 @@ private theorem MaximaKept.exit {i : ValidatorIndex}
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok computed
   · exact .of_eq rfl
-  · have same := exitQueue_validators queue
+  · have same := exitEpochAndUpdateChurnAtFork_validators queue
     refine (MaximaKept.of_eq same.1).trans (.setValidator (old := validator) ?_ set rfl)
     rw [same.1]
     exact getValidator_eq_ok_iff.mp found
@@ -1706,7 +1797,7 @@ private theorem MaximaKept.slash {index : ValidatorIndex} {whistleblower : Optio
     (computed : slashValidator config s index whistleblower = .ok t) : MaximaKept s t := by
   obtain ⟨run, done⟩ := slashValidator_ok computed
   have registry : t.validators = run.marked.validators := by
-    rw [done, run.validators_result, increaseBalance_validators run.lastOk,
+    rw [done, run.validators_result, increaseBalance_validators run.whistleblowerPaidOk,
       increaseBalance_validators run.raisedOk, decreaseBalance_validators run.loweredOk]
   exact ((MaximaKept.exit run.exitedOk).trans
     (.setValidator (getValidator_eq_ok_iff.mp run.validatorOk) run.markedOk rfl)).trans
@@ -1871,19 +1962,20 @@ private theorem countP_validatorIndexOfPubkey_le (v : ValidatorIndex) :
         Nat.add_zero, List.filter_cons]
       split <;> (try simp only [List.length_cons]) <;> omega
 
-/-- In the fold of the sync rewards, a balance moves by at most the reward for each seat.
-
-These seats are the seats of its validator.
-
-When that validator is the proposer, the bound adds the proposer share for each signed seat. -/
+/-- In the fold of the sync rewards, a balance moves by at most the reward for each seat. -/
 private theorem foldl_syncReward_bounds (r p : ℕ) (chosen : ValidatorIndex) (j : ℕ) :
+    -- The members, each with its bit, and a starting balance `b` at position `j`.
     ∀ (members : List (ValidatorIndex × Bool)) (b : ℕ),
+      -- The balance after the fold is bounded above.
       members.foldl (fun balance member =>
           if member.2 then balance + (if member.1.toNat = j then r else 0) +
             (if chosen.toNat = j then p else 0)
           else if member.1.toNat = j then balance - r else balance) b ≤
+        -- The bound adds `r` for each seat of the validator at `j`.
         b + r * members.countP (fun m => m.1.toNat = j) +
+          -- If that validator is the proposer, it also adds `p` for each signed seat.
           (if chosen.toNat = j then p * members.countP (·.2) else 0) ∧
+      -- The balance after the fold, plus `r` for each seat of the validator, is at least `b`.
       b ≤ members.foldl (fun balance member =>
           if member.2 then balance + (if member.1.toNat = j then r else 0) +
             (if chosen.toNat = j then p else 0)
@@ -1901,22 +1993,26 @@ private theorem foldl_syncReward_bounds (r p : ℕ) (chosen : ValidatorIndex) (j
         Nat.mul_add, Nat.mul_one, Nat.add_zero] at up down ⊢ <;>
       omega
 
-/-- The sync aggregate pays each member the participant reward for each seat it signed.
-
-It charges each member for each seat it did not sign.
-
-The proposer of the slot earns its share for each signed seat, which no participant amount counts.
--/
-theorem ledger_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .izar}
+/-- The sync aggregate pays each member for each seat it signed, and charges it for the others. -/
+theorem ledger_processSyncAggregate
+    -- The fork is Altair or later, and before Izar.
+    {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
+    -- The sync aggregate takes `s` to `t`.
     (computed : processSyncAggregate config checks s altair aggregate = .ok t) :
+    -- Some proposer, participant reward, proposer share and participant amounts exist.
     ∃ (proposer : ValidatorIndex) (reward : Gwei) (share : ℕ) (sync : ValidatorIndex → ℕ),
+      -- The participant reward of a seat is `reward`.
       syncParticipantReward s = .ok reward ∧
+      -- If the proposer share `share` is positive, the proposer of the slot is read.
       (0 < share → getBeaconProposerIndex s = .ok proposer) ∧
+      -- The share is at most the proposer reward of a signed seat, for each seat of the committee.
       share ≤ preset.SYNC_COMMITTEE_SIZE.toNat *
         (reward.toNat * PROPOSER_WEIGHT.toNat /
           (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat)) ∧
+      -- The participant amount of each validator is at most `reward` for each of its seats.
       (∀ v, sync v ≤ syncSeats t altair.1 v.toNat * reward.toNat) ∧
+      -- Each balance moves by its participant amount, and the proposer also gains the share.
       Ledger s t ∅ ∅ sync (fun v => if v = proposer then share else 0) 0 := by
   obtain ⟨reward, proposerReward, members, chosen, rewardOk, proposerValue, membersOk, signed,
     balances⟩ := processSyncAggregate_balance computed
@@ -2062,7 +2158,7 @@ private theorem indexKept_initiateValidatorExit {index : ValidatorIndex}
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · exact IndexKept.refl _
   refine IndexKept.trans ?_ (indexKept_setValidator set)
-  unfold exitQueue at queue
+  unfold exitEpochAndUpdateChurnAtFork at queue
   split at queue
   · obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps queue
     rfl
@@ -2109,14 +2205,14 @@ private theorem indexKept_slashValidator {slashedIndex : ValidatorIndex}
     (computed : slashValidator config s slashedIndex whistleblowerIndex = .ok t) :
     IndexKept s t := by
   obtain ⟨run, done⟩ := slashValidator_ok computed
-  have cancelled : IndexKept run.last t := by
+  have cancelled : IndexKept run.whistleblowerPaid t := by
     rw [done, run.result_writes]
     rfl
   refine (indexKept_initiateValidatorExit run.exitedOk).trans <|
     ((indexKept_setValidator run.markedOk).trans ?_).trans <|
     (indexKept_decreaseBalance run.loweredOk).trans <|
     (indexKept_increaseBalance run.raisedOk).trans <|
-    (indexKept_increaseBalance run.lastOk).trans cancelled
+    (indexKept_increaseBalance run.whistleblowerPaidOk).trans cancelled
   rfl
 
 theorem indexKept_processProposerSlashing {slashing : ProposerSlashing fork}
@@ -2139,16 +2235,16 @@ theorem indexKept_processAttestation {attestation : Attestation preset fork}
     IndexKept s t := by
   by_cases altair : Fork.altair ≤ fork
   · rw [processAttestation_of_altair altair] at computed
-    obtain ⟨_, _, _, raised, raisedOk, written⟩ := processAttestationAltair_writes computed
-    have last : IndexKept raised t := by
-      rw [written]
+    obtain ⟨run, rfl⟩ := processAttestationAltair_steps computed
+    have last : IndexKept run.raised run.result := by
+      rw [run.result_writes]
       rfl
     have flags : ∀ (current : Bool) (participation : EpochParticipation preset fork),
         IndexKept s (setEpochParticipation s current participation) := by
       intro current participation
-      unfold setEpochParticipation
-      split <;> rfl
-    exact (flags _ _).trans ((indexKept_increaseBalance raisedOk).trans last)
+      rw [setEpochParticipation_eq]
+      rfl
+    exact (flags _ _).trans ((indexKept_increaseBalance run.raisedOk).trans last)
   obtain ⟨_, _, _, _, _, recorded, _⟩ :=
     processAttestation_records (Nat.lt_of_not_le altair) computed
   have kept := recordPendingAttestation_ok recorded
@@ -2190,6 +2286,130 @@ theorem indexKept_processBlockExecution {engine : ExecutionEngine preset fork}
       · exact indexKept_decreaseBalance lowered
 
 end Index
+
+section StartIndex
+
+variable {fork : Fork} {state after : BeaconState preset fork}
+
+/-- A step that keeps the index of the first deposit request. -/
+def StartKept (state after : BeaconState preset fork) : Prop :=
+  after.depositRequestsStartIndex = state.depositRequestsStartIndex
+
+theorem StartKept.refl (state : BeaconState preset fork) : StartKept state state := rfl
+
+theorem StartKept.trans {first second third : BeaconState preset fork}
+    (one : StartKept first second) (two : StartKept second third) : StartKept first third :=
+  Eq.trans two one
+
+private theorem startKept_setBalance {index : ValidatorIndex} {balance : Gwei}
+    (set : state.setBalance index balance = .ok after) : StartKept state after := by
+  obtain ⟨_, rfl⟩ := setBalance_ok set
+  rfl
+
+private theorem startKept_increaseBalance {index : ValidatorIndex} {delta : Gwei}
+    (computed : increaseBalance state index delta = .ok after) : StartKept state after := by
+  obtain ⟨_, set⟩ := increaseBalance_ok computed
+  exact startKept_setBalance set
+
+private theorem startKept_decreaseBalance {index : ValidatorIndex} {delta : Gwei}
+    (computed : decreaseBalance state index delta = .ok after) : StartKept state after := by
+  obtain ⟨_, set⟩ := decreaseBalance_ok computed
+  exact startKept_setBalance set
+
+private theorem startKept_setValidatorAt {position : Nat} {validator : Validator}
+    (set : state.setValidatorAt position validator = .ok after) : StartKept state after := by
+  obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+  rfl
+
+private theorem startKept_setValidator {index : ValidatorIndex} {validator : Validator}
+    (set : state.setValidator index validator = .ok after) : StartKept state after :=
+  startKept_setValidatorAt (by rwa [← setValidator_eq_setValidatorAt])
+
+private theorem startKept_initiateValidatorExit {index : ValidatorIndex}
+    (computed : initiateValidatorExit config state index = .ok after) : StartKept state after := by
+  obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
+  · exact .refl _
+  · obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
+    obtain ⟨_, rfl⟩ := setValidator_ok set
+    rfl
+
+theorem startKept_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
+    {withdrawalCredentials : Bytes32} {amount : Gwei}
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    StartKept state after := by
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok computed
+  rfl
+
+/-- Every step of an epoch that the frame laws name keeps the start of the deposit requests. -/
+theorem startKeptLaws : EpochFrameLaws (@StartKept preset fork) where
+  refl := .refl
+  trans := .trans
+  setValidatorAt set _ _ _ _ _ := startKept_setValidatorAt set
+  increaseBalance := startKept_increaseBalance
+  decreaseBalance := startKept_decreaseBalance
+  initiateValidatorExit := startKept_initiateValidatorExit
+  addValidatorToRegistry added _ := startKept_addValidatorToRegistry added
+  eth1DataVotes _ _ := rfl
+  inactivityScores _ _ := rfl
+  slashings _ _ := rfl
+  randaoMixes _ _ := rfl
+  historicalRoots _ _ := rfl
+  historicalSummaries _ _ := rfl
+  participationRecords _ := rfl
+  pendingDeposits _ _ _ := rfl
+  pendingConsolidations _ _ := rfl
+  syncCommittees _ _ _ := rfl
+  proposerLookahead _ _ := rfl
+  ptcWindow _ _ := rfl
+
+theorem startKept_slashValidator {slashedIndex : ValidatorIndex}
+    {whistleblowerIndex : Option ValidatorIndex}
+    (computed : slashValidator config state slashedIndex whistleblowerIndex = .ok after) :
+    StartKept state after := by
+  obtain ⟨run, rfl⟩ := slashValidator_ok computed
+  have marked : StartKept run.marked { run.marked with slashings := run.slashings } := rfl
+  rw [run.result_writes]
+  exact (startKept_initiateValidatorExit run.exitedOk).trans <|
+    (startKept_setValidator run.markedOk).trans <| marked.trans <|
+    (startKept_decreaseBalance run.loweredOk).trans <|
+    (startKept_increaseBalance run.raisedOk).trans <|
+    (startKept_increaseBalance run.whistleblowerPaidOk).trans rfl
+
+theorem startKept_processAttestation {attestation : Attestation preset fork}
+    {parentSlot : Slot}
+    (computed : processAttestation config checks state parentSlot attestation = .ok after) :
+    StartKept state after := by
+  by_cases altair : Fork.altair ≤ fork
+  · rw [processAttestation_of_altair altair] at computed
+    obtain ⟨run, rfl⟩ := processAttestationAltair_steps computed
+    have last : StartKept run.raised run.result := by
+      rw [run.result_writes]
+      rfl
+    refine StartKept.trans ?_ ((startKept_increaseBalance run.raisedOk).trans last)
+    rw [setEpochParticipation_eq]
+    rfl
+  obtain ⟨_, _, _, _, _, recorded, _⟩ :=
+    processAttestation_records (Nat.lt_of_not_le altair) computed
+  have kept := recordPendingAttestation_ok recorded
+  split at kept <;>
+  · obtain ⟨_, rest⟩ := kept
+    rw [← rest]
+    rfl
+
+theorem startKept_processBlockExecution {engine : ExecutionEngine preset fork}
+    {body : BeaconBlockBody preset fork} {bellatrix : .bellatrix ≤ fork}
+    (computed : processBlockExecution config checks engine state body bellatrix = .ok after) :
+    StartKept state after := by
+  refine processBlockExecution_of_writes StartKept (.refl _) .trans (fun withdrawn => ?_)
+    (fun _ _ => rfl) computed
+  refine processWithdrawals_of StartKept (.refl _) (fun _ applied => ?_) withdrawn
+  refine applyExpectedWithdrawals_of_setters StartKept .refl .trans (fun ok => ?_)
+    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+    (fun _ _ => rfl) applied
+  rw [applyWithdrawal_eq ok]
+  rfl
+
+end StartIndex
 
 end BlockLedger
 

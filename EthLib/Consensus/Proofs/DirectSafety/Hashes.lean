@@ -109,9 +109,13 @@ theorem hashEvidence_iff {objects : List (HashObject preset)} :
     · refine .inr (Option.isSome_iff_exists.mp (Option.isSome_iff_ne_none.mpr fun none => ?_))
       exact findZeroRoot_eq_none_iff.mp none object member zero
 
-private theorem header_binding (objects : List (HashObject preset)) (a b : BeaconBlockHeader)
+/-- Two headers among the objects with one root are equal, or the objects hold hash evidence. -/
+theorem header_binding (objects : List (HashObject preset)) (a b : BeaconBlockHeader)
+    -- Both headers are among the objects.
     (one : .header a ∈ objects) (two : .header b ∈ objects) (root : Root)
+    -- Both headers hash to one root.
     (sameA : hashTreeRoot a = .ok root) (sameB : hashTreeRoot b = .ok root) :
+    -- The headers are equal, or the objects hold a SHA-256 collision or a zero root.
     a = b ∨ HashEvidence objects := by
   rcases SszType.hashTreeRoot_binding a.commitmentSized b.commitmentSized sameA sameB with
     same | collision
@@ -150,10 +154,8 @@ private theorem step_slots {before after : ForkedBeaconState preset}
 /-- The slot never decreases along a run. -/
 theorem _root_.EthLib.Consensus.Run.slot_le {a b : ForkedBeaconState preset}
     (run : Run config checks a b) :
-    a.state.slot.toNat ≤ b.state.slot.toNat := by
-  induction run with
-  | nil => exact Nat.le_refl _
-  | snoc _ edge ih => exact ih.trans (step_slots edge).1
+    a.state.slot.toNat ≤ b.state.slot.toNat :=
+  slot_le_of_chainSteps run.chainSteps
 
 private theorem path_append_stable {g a b : ForkedBeaconState preset}
     (pre : Run config checks g a) (tail : Run config checks a b) (epoch : Epoch)
@@ -333,11 +335,19 @@ private theorem run_headers_le {g a : ForkedBeaconState preset}
       exact (step_slots step).1
 
 private theorem run_root_chain {g a : ForkedBeaconState preset}
-    (run : Run config checks g a) (genesis : Genesis config checks g)
+    (run : Run config checks g a)
+    -- The run starts at a genesis built from deposits.
+    (genesis : Genesis config checks g)
+    -- No object that the run hashes has root zero.
     (nonzero : ∀ object ∈ run.hashObjects, object.root ≠ some (Vector.replicate 32 0))
-    {slot : Slot} {root : Root} (read : getBlockRootAtSlot a.state slot = .ok root) :
+    {slot : Slot} {root : Root}
+    -- The last state records `root` as the block root at `slot`.
+    (read : getBlockRootAtSlot a.state slot = .ok root) :
+    -- The run hashes a header.
     ∃ header : BeaconBlockHeader, .header header ∈ run.hashObjects ∧
+      -- Its root is `root`.
       hashTreeRoot header = .ok root ∧
+      -- The headers of the run up to `slot` chain to it by parent roots, from a header at slot 0.
       HeaderChain run.hashObjects
         (run.headers.filter fun h => h.slot.toNat ≤ slot.toNat) header := by
   induction run with
@@ -395,12 +405,19 @@ private theorem run_root_chain {g a : ForkedBeaconState preset}
 
 /-- Equal checkpoint roots identify equal header prefixes, or the scan finds hash evidence. -/
 private theorem checkpoint_binding {g a b : ForkedBeaconState preset}
+    -- Two runs from `g`.
     (left : Run config checks g a) (right : Run config checks g b)
+    -- The runs start at a genesis built from deposits.
     (genesis : Genesis config checks g)
+    -- The epoch and the root of a checkpoint.
     (epoch : Epoch) (root : Root)
+    -- The last state of the left run records `root` for the epoch.
     (one : getBlockRoot a.state epoch = .ok root)
+    -- The last state of the right run records `root` for the epoch.
     (two : getBlockRoot b.state epoch = .ok root) :
+    -- The two runs have the same headers up to the first slot of the epoch.
     left.checkpointPath epoch = right.checkpointPath epoch ∨
+      -- Otherwise the objects that the two runs hash hold hash evidence.
       HashEvidence (left.hashObjects ++ right.hashObjects) := by
   by_cases evidence : HashEvidence (left.hashObjects ++ right.hashObjects)
   · exact .inr evidence
@@ -447,24 +464,29 @@ private theorem hashEvidence_mono {one two : List (HashObject preset)}
     exact ⟨x, mem xm, y, mem ym, collision⟩
   · exact .inr ⟨object, subset member, zero⟩
 
-/-- Two runs whose prefixes record one root for an epoch have the same headers up to it.
-
-Each prefix ends after the first slot of the epoch, so the rest of its run adds no such header.
-
-Otherwise SHA-256 collides in the root of a header of the runs, or a header or state has root zero.
-
-The runs start at one genesis built from deposits. -/
+/-- Two runs whose prefixes record one root for an epoch have the same headers up to it. -/
 theorem checkpoint_binding_prefixes {g a b a' b' : ForkedBeaconState preset}
+    -- The runs start at one genesis built from deposits.
     (genesis : Genesis config checks g)
+    -- The first run is a prefix to `a'` and the rest of the run to `a`.
     (preA : Run config checks g a') (tailA : Run config checks a' a)
+    -- The second run is a prefix to `b'` and the rest of the run to `b`.
     (preB : Run config checks g b') (tailB : Run config checks b' b)
+    -- The epoch and the root of a checkpoint.
     (epoch : Epoch) (root : Root)
+    -- The last state of the first prefix records `root` for the epoch.
     (readA : getBlockRoot a'.state epoch = .ok root)
+    -- The last state of the second prefix records `root` for the epoch.
     (readB : getBlockRoot b'.state epoch = .ok root)
+    -- The first prefix ends after the first slot of the epoch.
     (earlyA : epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < a'.state.slot.toNat)
+    -- The second prefix ends after the first slot of the epoch too.
     (earlyB : epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < b'.state.slot.toNat) :
+    -- The two runs have the same headers up to the first slot of the epoch.
     (preA.append tailA).checkpointPath epoch = (preB.append tailB).checkpointPath epoch ∨
+      -- Otherwise SHA-256 collides in a header root, or a header or state has root zero.
       HashEvidence ((preA.append tailA).hashObjects ++ (preB.append tailB).hashObjects) := by
+  -- Each prefix ends after the first slot of the epoch, so its rest adds no header up to it.
   rcases checkpoint_binding preA preB genesis epoch root readA readB with same | evidence
   · exact .inl ((path_append_stable preA tailA epoch earlyA).trans
       (same.trans (path_append_stable preB tailB epoch earlyB).symm))
@@ -475,32 +497,45 @@ theorem checkpoint_binding_prefixes {g a b a' b' : ForkedBeaconState preset}
     · exact List.mem_append_left _ (hashObjects_append_subset preA tailA member)
     · exact List.mem_append_right _ (hashObjects_append_subset preB tailB member)
 
-/-- Two slot steps of the runs that cache one root for an epoch give the same headers up to it.
-
-Each step comes after the first slot of the epoch, while its root is still in the buffer.
-
-Otherwise SHA-256 collides in the root of a header of the runs, or a header or state has root zero.
-
-The runs start at one genesis built from deposits. -/
+/-- Two slot steps of the runs that cache one root for an epoch give the same headers up to it. -/
 theorem checkpoint_binding_cached {g a b before₁ after₁ before₂ after₂ : ForkedBeaconState preset}
+    -- Two runs from `g`.
     (left : Run config checks g a) (right : Run config checks g b)
+    -- The runs start at one genesis built from deposits.
     (genesis : Genesis config checks g)
+    -- A slot step from `before₁` to `after₁`.
     (ok₁ : advanceSlotAcross config checks before₁ = .ok after₁)
+    -- A slot step from `before₂` to `after₂`.
     (ok₂ : advanceSlotAcross config checks before₂ = .ok after₂)
-    (member₁ : left.Contains (.slot ok₁)) (member₂ : right.Contains (.slot ok₂))
+    -- The left run contains the first step.
+    (member₁ : left.Contains (.slot ok₁))
+    -- The right run contains the second step.
+    (member₂ : right.Contains (.slot ok₂))
+    -- The states after caching the slot in each step.
     (cached₁ : BeaconState preset before₁.fork) (cached₂ : BeaconState preset before₂.fork)
+    -- The first step caches its slot to `cached₁`.
     (cachedOk₁ : processSlot before₁.state = .ok cached₁)
+    -- The second step caches its slot to `cached₂`.
     (cachedOk₂ : processSlot before₂.state = .ok cached₂)
+    -- The epoch and the root of a checkpoint.
     (epoch : Epoch) (root : Root)
+    -- The first cached state records `root` for the epoch.
     (read₁ : getBlockRoot cached₁ epoch = .ok root)
+    -- The second cached state records `root` for the epoch.
     (read₂ : getBlockRoot cached₂ epoch = .ok root)
+    -- The first step comes after the first slot of the epoch.
     (early₁ : epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < before₁.state.slot.toNat)
+    -- The second step comes after the first slot of the epoch.
     (early₂ : epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < before₂.state.slot.toNat)
+    -- The first step comes while the root of the epoch is still in the buffer.
     (recent₁ : before₁.state.slot.toNat <
       epoch.toNat * preset.SLOTS_PER_EPOCH.toNat + preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
+    -- The second step comes while the root of the epoch is still in the buffer.
     (recent₂ : before₂.state.slot.toNat <
       epoch.toNat * preset.SLOTS_PER_EPOCH.toNat + preset.SLOTS_PER_HISTORICAL_ROOT.toNat) :
+    -- The two runs have the same headers up to the first slot of the epoch.
     left.checkpointPath epoch = right.checkpointPath epoch ∨
+      -- Otherwise SHA-256 collides in a header root, or a header or state has root zero.
       HashEvidence (left.hashObjects ++ right.hashObjects) := by
   rw [getBlockRoot_processSlot cachedOk₁ recent₁] at read₁
   rw [getBlockRoot_processSlot cachedOk₂ recent₂] at read₂

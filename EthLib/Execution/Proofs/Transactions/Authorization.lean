@@ -17,6 +17,8 @@ The theorems say what an authorization does to its authority and to the other ac
 They also say what it does to the gas meter and to the refund.
 
 They then say when the authorizations of a list succeed, and what one authority holds after them.
+
+They also say that an authorization repeated right after itself changes nothing.
 -/
 
 @[expose] public section
@@ -49,19 +51,17 @@ theorem delegatedAddress_delegationCode (h : auth.address ≠ NULL_ADDRESS) :
 
 /-! ## A valid authorization -/
 
-/-- Taking an authorization sets the code of the authority and adds one to its nonce.
-
-Its balance is unchanged.
-
-Every other address keeps its account, or its absence of one.
-
-Up to BPO5, the refund is 12500 exactly when the authority has an account. -/
+/-- Taking an authorization sets the code of the authority and adds one to its nonce. -/
 theorem delegate_eq_ok {state state' : TransactionState} {refund : Nat}
+    -- Taking the authorization leaves the state `state'` and the refund `refund`.
     (h : delegate fork state authority auth = .ok (state', refund)) :
+    -- Up to BPO5, the refund is 12500 when the authority has an account; otherwise it is 0.
     refund = (if fork < .glamsterdam ∧ state.accountExists authority then 12500 else 0) ∧
+      -- The authority keeps its balance, adds one to its nonce and takes the hash of the new code.
       state'.getAccount authority = { state.getAccount authority with
         nonce := (state.getAccount authority).nonce + 1
         codeHash := Cryptography.Hash.Keccak.keccak256 (delegationCode auth) } ∧
+      -- Every other address keeps its account, or its absence of one.
       ∀ other, other ≠ authority →
         state'.getAccountOptional other = state.getAccountOptional other := by
   obtain ⟨coded, hcode, h⟩ := bind_ok_iff.mp h
@@ -94,15 +94,15 @@ theorem delegate_isOk (state : TransactionState) :
 
 /-- Taking an authorization changes no account, storage or transient storage but the authority's.
 
-It also keeps the block of the state. -/
+It also keeps the block state. -/
 theorem sameOutside_delegate {state state' : TransactionState} {refund : Nat}
     (h : delegate fork state authority auth = .ok (state', refund)) :
-    SameOutside [authority] state state' ∧ state'.parent = state.parent := by
+    SameOutside [authority] state state' ∧ state'.blockState = state.blockState := by
   obtain ⟨coded, hcode, h⟩ := bind_ok_iff.mp h
   obtain ⟨bumped, hnonce, h⟩ := bind_ok_iff.mp h
   cases h
   exact ⟨((sameOutside_setCode hcode).trans (sameOutside_incrementNonce hnonce)).mono (by simp),
-    (parent_incrementNonce hnonce).trans (parent_setCode hcode)⟩
+    (blockState_incrementNonce hnonce).trans (blockState_setCode hcode)⟩
 
 /-- Taking an authorization keeps the code under every hash but the hash of the code it sets. -/
 theorem getCode_delegate_of_ne {state state' : TransactionState} {refund : Nat}
@@ -135,19 +135,20 @@ theorem payAuthorization_of_lt_glamsterdam (hfork : fork < .glamsterdam) :
   have hpre : ¬fork ≥ .glamsterdam := Nat.not_le_of_lt hfork
   simp only [payAuthorization, hpre, ↓reduceIte]
 
-/-- From Glamsterdam, an authorization pays exactly when its charge succeeds.
-
-It then takes the meter that the charge leaves, and records the write to its authority as paid.
-
-It records the authority as delegated when the authorization is not to the zero address.
-
-It keeps the state, the accesses and the refund. -/
-theorem payAuthorization_eq_ok_iff (hfork : .glamsterdam ≤ fork) :
+/-- From Glamsterdam, an authorization pays exactly when its charge succeeds. -/
+theorem payAuthorization_eq_ok_iff
+    -- The fork is Glamsterdam or later.
+    (hfork : .glamsterdam ≤ fork) :
+    -- The authorization pays and leaves `done'`.
     payAuthorization fork done authority auth = .ok done' ↔
+      -- That holds exactly when its charge succeeds with a meter `meter`.
       ∃ meter, chargeAuthorization done authority auth = .ok meter ∧
+        -- Then `done'` keeps the state, the accesses and the refund, and takes that meter.
         done' = { done with
           meter
+          -- The write to the authority is recorded as paid.
           paidWrites := done.paidWrites.insert authority
+          -- The authority is recorded as delegated unless the authorization is to the zero address.
           delegated := if auth.address ≠ NULL_ADDRESS then done.delegated.insert authority
             else done.delegated } := by
   simp only [payAuthorization, hfork, ↓reduceIte]
@@ -204,18 +205,19 @@ theorem authorityAccepts_recordAccountRead (state : TransactionState) (address :
     authorityAccepts (state.recordAccountRead address) authority auth =
       authorityAccepts state authority auth := rfl
 
-/-- An accepted authorization reads and accesses the authority, pays, delegates and adds the refund.
-
-Here `paid` is what the payment leaves, from the delegations with that read and that access.
-
-An error comes with the state that has the read. -/
+/-- An accepted authorization reads and accesses the authority, pays, delegates and refunds. -/
 theorem applyAuthorization_of_accepts_of_pay {paid : Delegations Meter}
+    -- The authorization names this chain or every chain, with a nonce below 2^64 - 1.
     (hscope : authorizationInScope chainId auth = true)
+    -- Its signature recovers to `authority`.
     (hrecover : recoverAuthority auth = some authority)
+    -- The authority accepts it: its code is empty or an indicator, and the nonces match.
     (haccept : authorityAccepts done.state authority auth = .ok true)
+    -- The payment, from the delegations with the read and access of the authority, leaves `paid`.
     (hpay : payAuthorization fork { done with
       state := done.state.recordAccountRead authority
       accessed := done.accessed.insert authority } authority auth = .ok paid) :
+    -- It delegates in `paid` and adds the refund; an error comes with the state that has the read.
     applyAuthorization fork chainId done auth =
       ((delegate fork paid.state authority auth).mapError
           fun e => (.state e, done.state.recordAccountRead authority)).map
@@ -224,16 +226,19 @@ theorem applyAuthorization_of_accepts_of_pay {paid : Delegations Meter}
     haccept, hpay, Except.mapError, bind, Except.bind]
   cases delegate fork paid.state authority auth <;> rfl
 
-/-- An accepted authorization whose payment fails stops the authorizations with that error.
-
-The error comes with the state that has the read of the authority. -/
+/-- An accepted authorization whose payment fails stops the authorizations with that error. -/
 theorem applyAuthorization_of_payAuthorization_error {e : Evm.EvmError}
+    -- The authorization names this chain or every chain, with a nonce below 2^64 - 1.
     (hscope : authorizationInScope chainId auth = true)
+    -- Its signature recovers to `authority`.
     (hrecover : recoverAuthority auth = some authority)
+    -- The authority accepts it: its code is empty or an indicator, and the nonces match.
     (haccept : authorityAccepts done.state authority auth = .ok true)
+    -- The payment, from the delegations with the read and the access of the authority, fails.
     (hpay : payAuthorization fork { done with
       state := done.state.recordAccountRead authority
       accessed := done.accessed.insert authority } authority auth = .error e) :
+    -- The authorization fails with that error and the state that has the read of the authority.
     applyAuthorization fork chainId done auth =
       .error (e, done.state.recordAccountRead authority) := by
   simp only [applyAuthorization, hscope, hrecover, ↓reduceIte, authorityAccepts_recordAccountRead,
@@ -254,13 +259,17 @@ theorem applyAuthorization_of_authorityAccepts_error {e : State.StateError}
     Except.bind]
   rfl
 
-/-- Up to BPO5, an accepted authorization delegates and accesses the authority, and adds the refund.
-
-The authority is read first, and an error comes with that state. -/
-theorem applyAuthorization_of_accepts (hfork : fork < .glamsterdam)
+/-- Up to BPO5, an accepted authorization accesses and delegates the authority, and refunds. -/
+theorem applyAuthorization_of_accepts
+    -- The fork is before Glamsterdam.
+    (hfork : fork < .glamsterdam)
+    -- The authorization names this chain or every chain, with a nonce below 2^64 - 1.
     (hscope : authorizationInScope chainId auth = true)
+    -- Its signature recovers to `authority`.
     (hrecover : recoverAuthority auth = some authority)
+    -- The authority accepts it: its code is empty or an indicator, and the nonces match.
     (haccept : authorityAccepts done.state authority auth = .ok true) :
+    -- It reads, accesses and delegates the authority and adds the refund; errors carry the read.
     applyAuthorization fork chainId done auth =
       ((delegate fork (done.state.recordAccountRead authority) authority auth).mapError
           fun e => (.state e, done.state.recordAccountRead authority)).map
@@ -354,6 +363,12 @@ theorem recoverAuthority_high_s (h : Fn.modulus / 2 < auth.s.toNat) :
 
 /-! ## A skipped authorization -/
 
+/-- An authorization in scope has a nonce below `2^64 - 1`, the bound of EIP-2681. -/
+theorem nonce_lt_of_authorizationInScope (h : authorizationInScope chainId auth = true) :
+    auth.nonce < State.MAX_NONCE := by
+  simp only [authorizationInScope, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact h.2
+
 /-- An authorization out of scope, such as one with a nonce of `2^64 - 1`, changes nothing. -/
 theorem applyAuthorization_of_not_inScope (h : authorizationInScope chainId auth = false) :
     applyAuthorization fork chainId done auth = .ok done := by
@@ -407,20 +422,21 @@ theorem applyAuthorization_of_refused (hscope : authorizationInScope chainId aut
 /-- An authority whose code can be read refuses an authorization with another nonce. -/
 theorem authorityAccepts_of_nonce_ne {state : TransactionState} {code : ByteArray}
     (hcode : state.getCode (state.getAccount authority).codeHash = .ok code)
-    (hnonce : (state.getAccount authority).nonce ≠ auth.nonce.toNat) :
+    (hnonce : (state.getAccount authority).nonce ≠ auth.nonce) :
     authorityAccepts state authority auth = .ok false := by
-  simp [authorityAccepts, hcode, hnonce, bind, Except.bind, pure, Except.pure]
+  simp [authorityAccepts, getAccountCode, hcode, hnonce, bind, Except.bind, pure, Except.pure]
 
-/-- An authorization with a wrong nonce only marks its authority as accessed and read.
-
-The code of the authority must be readable.
-
-A missing code makes the authorization fail with an error instead. -/
+/-- An authorization with a wrong nonce only marks its authority as accessed and read. -/
 theorem applyAuthorization_of_nonce_ne {code : ByteArray}
+    -- The authorization names this chain or every chain, with a nonce below 2^64 - 1.
     (hscope : authorizationInScope chainId auth = true)
+    -- Its signature recovers to `authority`.
     (hrecover : recoverAuthority auth = some authority)
+    -- The code of the authority is readable; a missing code makes the authorization fail instead.
     (hcode : done.state.getCode (done.state.getAccount authority).codeHash = .ok code)
-    (hnonce : (done.state.getAccount authority).nonce ≠ auth.nonce.toNat) :
+    -- The nonce of the authority differs from the nonce of the authorization.
+    (hnonce : (done.state.getAccount authority).nonce ≠ auth.nonce) :
+    -- The authorization succeeds, with the read and the access of the authority as its only change.
     applyAuthorization fork chainId done auth =
       .ok { done with
         state := done.state.recordAccountRead authority
@@ -434,16 +450,22 @@ theorem authorityAccepts_of_code {state : TransactionState} {code : ByteArray}
     (hcode : state.getCode (state.getAccount authority).codeHash = .ok code)
     (hsize : code.size ≠ 0) (hindicator : isValidDelegation code = false) :
     authorityAccepts state authority auth = .ok false := by
-  simp [authorityAccepts, hcode, hsize, hindicator, bind, Except.bind, pure, Except.pure]
+  simp [authorityAccepts, getAccountCode, hcode, hsize, hindicator, bind, Except.bind, pure,
+    Except.pure]
 
-/-- An authorization whose authority has real code only marks the authority as accessed and read.
-
-Real code is neither empty nor a delegation indicator. -/
+/-- An authorization whose authority has real code only marks the authority as accessed and read. -/
 theorem applyAuthorization_of_code {code : ByteArray}
+    -- The authorization names this chain or every chain, with a nonce below 2^64 - 1.
     (hscope : authorizationInScope chainId auth = true)
+    -- Its signature recovers to `authority`.
     (hrecover : recoverAuthority auth = some authority)
+    -- The code of the authority is `code`.
     (hcode : done.state.getCode (done.state.getAccount authority).codeHash = .ok code)
-    (hsize : code.size ≠ 0) (hindicator : isValidDelegation code = false) :
+    -- That code is not empty.
+    (hsize : code.size ≠ 0)
+    -- Nor is it a delegation indicator, so it is real code.
+    (hindicator : isValidDelegation code = false) :
+    -- The authorization succeeds, with the read and the access of the authority as its only change.
     applyAuthorization fork chainId done auth =
       .ok { done with
         state := done.state.recordAccountRead authority
@@ -454,15 +476,22 @@ theorem applyAuthorization_of_code {code : ByteArray}
 
 /-- An authorization that its authority accepts pays, then delegates the authority. -/
 theorem applyAuthorization_of_accepts_eq_ok
+    -- The authorization succeeds and leaves `done'`.
     (h : applyAuthorization fork chainId done auth = .ok done')
+    -- The authorization names this chain or every chain, with a nonce below 2^64 - 1.
     (hscope : authorizationInScope chainId auth = true)
+    -- Its signature recovers to `authority`.
     (hrecover : recoverAuthority auth = some authority)
+    -- The authority accepts it: its code is empty or an indicator, and the nonces match.
     (haccept : authorityAccepts done.state authority auth = .ok true) :
+    -- The payment, from the delegations with the read and the access, leaves some `paid`.
     ∃ paid state refund,
       payAuthorization fork { done with
         state := done.state.recordAccountRead authority
         accessed := done.accessed.insert authority } authority auth = .ok paid ∧
+      -- Taking the authorization from the state of `paid` leaves `state` and `refund`.
       delegate fork paid.state authority auth = .ok (state, refund) ∧
+      -- The result is `paid` with that state and with the refund added.
       done' = { paid with state := state, refund := paid.refund + refund } := by
   cases hpay : payAuthorization fork { done with
       state := done.state.recordAccountRead authority
@@ -476,26 +505,33 @@ theorem applyAuthorization_of_accepts_eq_ok
     rw [applyAuthorization_of_accepts_of_pay hscope hrecover haccept hpay, hdelegate] at h
     exact ⟨paid, state, _, rfl, hdelegate, (Except.ok.inj h).symm⟩
 
-/-- An authorization that succeeds is skipped, refused or accepted.
-
-A skipped authorization keeps the delegations.
-
-A refused one only marks its recovered authority as accessed and read.
-
-An accepted one pays, then delegates the authority and adds the refund. -/
-theorem applyAuthorization_cases (h : applyAuthorization fork chainId done auth = .ok done') :
-    done' = done ∨ ∃ authority, authorizationInScope chainId auth = true ∧
+/-- An authorization that succeeds is skipped, refused or accepted. -/
+theorem applyAuthorization_cases
+    -- The authorization applies and leaves `done'`.
+    (h : applyAuthorization fork chainId done auth = .ok done') :
+    -- A skipped authorization keeps the delegations.
+    done' = done ∨
+      -- Otherwise, for some `authority`, the authorization names this chain or every chain.
+      ∃ authority, authorizationInScope chainId auth = true ∧
+      -- Its signature recovers to `authority`.
       recoverAuthority auth = some authority ∧
+      -- Either the authority refuses it.
       ((authorityAccepts done.state authority auth = .ok false ∧
+          -- Then the result only marks the authority as accessed and read.
           done' = { done with
             state := done.state.recordAccountRead authority
             accessed := done.accessed.insert authority }) ∨
+        -- Or the authority accepts it.
         (authorityAccepts done.state authority auth = .ok true ∧
+          -- Then some `paid`, `state` and `refund` satisfy the three parts below.
           ∃ paid state refund,
+            -- The payment, from the delegations with that read and access, leaves `paid`.
             payAuthorization fork { done with
               state := done.state.recordAccountRead authority
               accessed := done.accessed.insert authority } authority auth = .ok paid ∧
+            -- The delegation then applies the authorization to the state of `paid`, with `refund`.
             delegate fork paid.state authority auth = .ok (state, refund) ∧
+            -- The result is `paid` with the new state and with the refund added.
             done' = { paid with state := state, refund := paid.refund + refund })) := by
   cases hscope : authorizationInScope chainId auth
   · rw [applyAuthorization_of_not_inScope hscope] at h
@@ -522,24 +558,27 @@ Real code is neither empty nor a delegation indicator.
 
 An address with real code refuses every authorization, so the authorizations keep it. -/
 
-/-- An authorization keeps the account, storage and transient storage of an address with real code.
-
-It also keeps that code under its hash.
-
-The hash of the code that the authorization sets must not be the code hash of the address. -/
+/-- An authorization keeps an address with real code. -/
 theorem applyAuthorization_keeps {address : Address} {code : ByteArray}
+    -- The authorization succeeds and leaves `done'`.
     (h : applyAuthorization fork chainId done auth = .ok done')
+    -- The code of the address is `code`.
     (hcode : done.state.getCode (done.state.getAccount address).codeHash = .ok code)
-    (hsize : code.size ≠ 0) (hindicator : isValidDelegation code = false)
-    -- A code that an authorization sets is stored under its hash, over any code with that hash.
-    --
-    -- If each code is stored under its own hash, only a collision of Keccak-256 breaks this.
+    -- That code is not empty.
+    (hsize : code.size ≠ 0)
+    -- Nor is it a delegation indicator, so it is real code.
+    (hindicator : isValidDelegation code = false)
+    -- The hash of the code it sets is not the address's code hash, unless Keccak-256 collides.
     (hhash : Cryptography.Hash.Keccak.keccak256 (delegationCode auth) ≠
       (done.state.getAccount address).codeHash) :
+    -- The address keeps its account.
     done'.state.getAccountOptional address = done.state.getAccountOptional address ∧
+      -- It keeps its storage.
       (∀ key, done'.state.getStorage address key = done.state.getStorage address key) ∧
+      -- It keeps its transient storage.
       (∀ key, done'.state.getTransientStorage address key =
         done.state.getTransientStorage address key) ∧
+      -- Its code stays under its hash.
       done'.state.getCode (done.state.getAccount address).codeHash = .ok code := by
   rcases applyAuthorization_cases h with rfl | ⟨authority, -, -, ⟨-, rfl⟩ |
     ⟨haccept, paid, state, refund, hpay, hdelegate, rfl⟩⟩
@@ -554,25 +593,33 @@ theorem applyAuthorization_keeps {address : Address} {code : ByteArray}
       (sameOutside_delegate hdelegate).1 address (by simpa using hne)
     rw [hstate] at haccount hstorage htransient
     refine ⟨haccount, hstorage, htransient, ?_⟩
+    -- The set code is stored under its hash, over any code with that hash, so the hashes differ.
     rw [getCode_delegate_of_ne hdelegate (Ne.symm hhash), hstate]
     exact hcode
 
-/-- The authorizations of a list keep an address with real code.
-
-They keep its account, storage and transient storage, and that code under its hash.
-
-No authorization of the list may set a code whose hash is the code hash of the address. -/
+/-- The authorizations of a list keep an address with real code. -/
 theorem foldlM_applyAuthorization_keeps {address : Address} {code : ByteArray}
-    (hsize : code.size ≠ 0) (hindicator : isValidDelegation code = false) :
+    -- The code is not empty.
+    (hsize : code.size ≠ 0)
+    -- Nor is it a delegation indicator, so it is real code.
+    (hindicator : isValidDelegation code = false) :
+    -- Take any list of authorizations, and any delegations at its start and at its end.
     ∀ {auths : List Authorization} {start done : Delegations Meter},
+      -- The authorizations of the list succeed from `start` and leave `done`.
       auths.foldlM (applyAuthorization fork chainId) start = .ok done →
+      -- The code of the address at the start is `code`.
       start.state.getCode (start.state.getAccount address).codeHash = .ok code →
+      -- No authorization of the list sets a code whose hash is the code hash of the address.
       (∀ auth ∈ auths, Cryptography.Hash.Keccak.keccak256 (delegationCode auth) ≠
         (start.state.getAccount address).codeHash) →
+      -- The address keeps its account.
       done.state.getAccountOptional address = start.state.getAccountOptional address ∧
+        -- It keeps its storage.
         (∀ key, done.state.getStorage address key = start.state.getStorage address key) ∧
+        -- It keeps its transient storage.
         (∀ key, done.state.getTransientStorage address key =
           start.state.getTransientStorage address key) ∧
+        -- Its code stays under its hash.
         done.state.getCode (start.state.getAccount address).codeHash = .ok code
   | [], _, _, h, hcode, _ => by
     cases h
@@ -712,6 +759,50 @@ theorem meter_applyAuthorizations {chainId : Nat} {state : TransactionState}
 
 end Meter
 
+/-! ## The refund of the authorizations -/
+
+/-- An authorization adds at most 12500 gas to the refund up to BPO5, and none from Glamsterdam.
+
+The 12500 is `PER_EMPTY_ACCOUNT_COST - PER_AUTH_BASE_COST` of step 7 of [EIP-7702][eip7702].
+
+From Glamsterdam, [EIP-2780][eip2780] drops that refund.
+
+[eip7702]: https://eips.ethereum.org/EIPS/eip-7702#behavior
+[eip2780]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-2780.md#interactions-with-other-eips
+-/
+theorem refund_applyAuthorization_le {done done' : Delegations Meter} {auth : Authorization}
+    -- The authorization succeeds, from `done` to `done'`.
+    (h : applyAuthorization fork chainId done auth = .ok done') :
+    done'.refund ≤ done.refund + if fork < .glamsterdam then 12500 else 0 := by
+  rcases applyAuthorization_cases h with rfl | ⟨authority, -, -, ⟨-, rfl⟩ |
+    ⟨-, paid, state, refund, hpay, hdelegate, rfl⟩⟩
+  · omega
+  · simp
+  · -- The payment keeps the refund, and the delegation adds 12500 or 0.
+    rw [(state_payAuthorization hpay).2.2, (delegate_eq_ok hdelegate).1]
+    dsimp only
+    split <;> split <;> simp_all
+
+/-- The authorizations add at most 12500 gas each to the refund up to BPO5.
+
+The 12500 is the refund of step 7 of [EIP-7702][eip7702].
+
+From Glamsterdam, [EIP-2780][eip2780] drops that refund, so they add none.
+
+[eip7702]: https://eips.ethereum.org/EIPS/eip-7702#behavior
+[eip2780]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-2780.md#interactions-with-other-eips
+-/
+theorem refund_applyAuthorizations_le {state : TransactionState}
+    {accessed paid : Std.ExtTreeSet Address} {meter : Meter} {auths : List Authorization}
+    {done : Delegations Meter}
+    -- The authorizations of the transaction succeed and leave `done`.
+    (h : applyAuthorizations fork chainId state accessed meter paid auths = .ok done) :
+    done.refund ≤ (if fork < .glamsterdam then 12500 else 0) * auths.length := by
+  -- The fold starts with no refund, and each step adds at most the bound.
+  have := foldlM_ok_le_add_sum (·.refund) (fun _ => if fork < .glamsterdam then 12500 else 0)
+    (fun _ _ _ hstep => refund_applyAuthorization_le hstep) h
+  simpa [List.map_const', List.sum_replicate_nat, Nat.mul_comm] using this
+
 /-! ## The authorizations succeed
 
 No statement here assumes anything of the recovery of an authority.
@@ -789,7 +880,9 @@ theorem applyAuthorization_isOk_of_pay (Q : Meter → Prop) (hQ : Q done.meter)
   | some authority =>
     obtain ⟨code, hcode⟩ := hcodes authority
     cases haccept : authorityAccepts done.state authority auth with
-    | error e => simp [authorityAccepts, hcode, bind, Except.bind, pure, Except.pure] at haccept
+    | error e =>
+      simp [authorityAccepts, getAccountCode, hcode, bind, Except.bind, pure, Except.pure]
+        at haccept
     | ok accepts =>
       cases accepts
       · exact ⟨_, applyAuthorization_of_refused hscope hrecover haccept, hcodes, hQ⟩
@@ -842,23 +935,23 @@ theorem chargesWithin_stateGasMeter : ChargesWithin Evm.StateGasMeter := by
       simp only [hreservoir, hsum, ↓reduceIte]
       exact ⟨_, rfl, Nat.sub_le_sub_left (Nat.sub_le _ _) _, Nat.sub_le _ _⟩
 
-/-- The charge of an accepted authorization succeeds with at least 227790 execution gas left.
-
-It takes at most 227790 execution gas.
-
-The meter must charge within the gas left. -/
-theorem chargeAuthorization_isOk (hcharges : ChargesWithin Meter) {code : ByteArray}
+/-- The charge of an authorization succeeds and takes at most 227790 execution gas. -/
+theorem chargeAuthorization_isOk
+    -- The meter charges within the gas left.
+    (hcharges : ChargesWithin Meter) {code : ByteArray}
     -- The code of the authority before the transaction is readable.
     (hcode : done.state.getCode (done.state.getPreStateAccount authority).codeHash = .ok code)
-    -- 227790 is 183600 of state gas for a new account, 9000 for the first write, and 35190 more.
-    --
-    -- The last part is state gas, and it pays for a new delegation indicator.
+    -- At least 227790 is left: 183600 for a new account, 9000 for a write, 35190 for an indicator.
     (hgas : NEW_ACCOUNT_STATE_GAS + ACCOUNT_WRITE + AUTH_BASE_STATE_GAS ≤
       GasMeter.gasLeft done.meter) :
+    -- The charge succeeds with a meter `meter`.
     ∃ meter, chargeAuthorization done authority auth = .ok meter ∧
+      -- It takes at most 227790 execution gas.
       GasMeter.gasLeft done.meter - (NEW_ACCOUNT_STATE_GAS + ACCOUNT_WRITE + AUTH_BASE_STATE_GAS) ≤
         GasMeter.gasLeft meter ∧
+      -- The gas left does not grow.
       GasMeter.gasLeft meter ≤ GasMeter.gasLeft done.meter := by
+  -- The first part is 183600 of state gas, charged for a new account.
   obtain ⟨m1, h1, l1, u1⟩ : ∃ m1, (if done.state.accountExists authority then pure done.meter
       else GasMeter.chargeState done.meter NEW_ACCOUNT_STATE_GAS : Except Evm.EvmError Meter) =
         .ok m1 ∧
@@ -867,6 +960,7 @@ theorem chargeAuthorization_isOk (hcharges : ChargesWithin Meter) {code : ByteAr
     split
     · exact ⟨_, rfl, Nat.sub_le _ _, Nat.le_refl _⟩
     · exact (hcharges done.meter _ (by omega)).2
+  -- The second part is 9000, charged for the first write of the account.
   obtain ⟨m2, h2, l2, u2⟩ : ∃ m2, (if authority ∈ done.paidWrites then pure m1
       else GasMeter.charge m1 ACCOUNT_WRITE : Except Evm.EvmError Meter) = .ok m2 ∧
       GasMeter.gasLeft m1 - ACCOUNT_WRITE ≤ GasMeter.gasLeft m2 ∧
@@ -874,6 +968,7 @@ theorem chargeAuthorization_isOk (hcharges : ChargesWithin Meter) {code : ByteAr
     split
     · exact ⟨_, rfl, Nat.sub_le _ _, Nat.le_refl _⟩
     · exact (hcharges m1 _ (by omega)).1
+  -- The third part is 35190 of state gas, charged for a new delegation indicator.
   obtain ⟨m3, h3, l3, u3⟩ : ∃ m3, (if auth.address ≠ NULL_ADDRESS ∧ !isValidDelegation code ∧
       authority ∉ done.delegated then GasMeter.chargeState m2 AUTH_BASE_STATE_GAS
       else pure m2 : Except Evm.EvmError Meter) = .ok m3 ∧
@@ -890,20 +985,25 @@ theorem chargeAuthorization_isOk (hcharges : ChargesWithin Meter) {code : ByteAr
     simp only [h1, h2, hcode, Except.mapError, bind, Except.bind] <;>
     exact h3
 
-/-- One authorization succeeds, and from Glamsterdam it takes at most 227790 execution gas.
-
-From Glamsterdam, the meter must charge within the gas left, and hold at least 227790 of it.
-
-The state must hold the code of every account, and the result keeps that fact.
-
-From Glamsterdam, the state must also hold the code of every account before the transaction. -/
-theorem applyAuthorization_isOk (hcharges : .glamsterdam ≤ fork → ChargesWithin Meter)
+/-- One authorization succeeds, and from Glamsterdam it takes at most 227790 execution gas. -/
+theorem applyAuthorization_isOk
+    -- From Glamsterdam, the meter charges within the gas left.
+    (hcharges : .glamsterdam ≤ fork → ChargesWithin Meter)
+    -- From Glamsterdam, the meter holds at least 227790 gas.
     (hgas : .glamsterdam ≤ fork →
       NEW_ACCOUNT_STATE_GAS + ACCOUNT_WRITE + AUTH_BASE_STATE_GAS ≤ GasMeter.gasLeft done.meter)
-    (hcodes : HasCodes done.state) (hpre : .glamsterdam ≤ fork → HasPreCodes done.state) :
-    ∃ done', applyAuthorization fork chainId done auth = .ok done' ∧ HasCodes done'.state ∧
+    -- The state holds the code of every account.
+    (hcodes : HasCodes done.state)
+    -- From Glamsterdam, the state also holds the code of every account before the transaction.
+    (hpre : .glamsterdam ≤ fork → HasPreCodes done.state) :
+    -- The authorization succeeds and leaves `done'`.
+    ∃ done', applyAuthorization fork chainId done auth = .ok done' ∧
+      -- The result still holds the code of every account.
+      HasCodes done'.state ∧
+      -- It takes at most 227790 execution gas.
       GasMeter.gasLeft done.meter - (NEW_ACCOUNT_STATE_GAS + ACCOUNT_WRITE + AUTH_BASE_STATE_GAS) ≤
         GasMeter.gasLeft done'.meter ∧
+      -- The gas left does not grow.
       GasMeter.gasLeft done'.meter ≤ GasMeter.gasLeft done.meter :=
   applyAuthorization_isOk_of_pay
     (fun meter => GasMeter.gasLeft done.meter -
@@ -921,23 +1021,25 @@ theorem applyAuthorization_isOk (hcharges : .glamsterdam ≤ fork → ChargesWit
       · exact ⟨_, payAuthorization_of_lt_glamsterdam (Nat.lt_of_not_le hfork),
           Nat.sub_le _ _, Nat.le_refl _⟩
 
-/-- The authorizations of a list succeed.
-
-From Glamsterdam, they take at most 227790 execution gas times the length of the list.
-
-From Glamsterdam, the meter must charge within the gas left. -/
-theorem foldlM_applyAuthorization_isOk (hcharges : .glamsterdam ≤ fork → ChargesWithin Meter) :
+/-- The authorizations of a list succeed. -/
+theorem foldlM_applyAuthorization_isOk
+    -- From Glamsterdam, the meter charges within the gas left.
+    (hcharges : .glamsterdam ≤ fork → ChargesWithin Meter) :
+    -- Take any list of authorizations, and any delegations at its start.
     ∀ (auths : List Authorization) {start : Delegations Meter},
       -- From Glamsterdam, the meter holds at least 227790 times the length of the list.
       (.glamsterdam ≤ fork → (NEW_ACCOUNT_STATE_GAS + ACCOUNT_WRITE + AUTH_BASE_STATE_GAS) *
         auths.length ≤ GasMeter.gasLeft start.meter) →
       -- The state holds the code of every account.
-      --
+      HasCodes start.state →
       -- From Glamsterdam, it also holds the code of every account before the transaction.
-      HasCodes start.state → (.glamsterdam ≤ fork → HasPreCodes start.state) →
+      (.glamsterdam ≤ fork → HasPreCodes start.state) →
+      -- The authorizations succeed and leave `done`.
       ∃ done, auths.foldlM (applyAuthorization fork chainId) start = .ok done ∧
+        -- They take at most 227790 execution gas times the length of the list.
         GasMeter.gasLeft start.meter - (NEW_ACCOUNT_STATE_GAS + ACCOUNT_WRITE +
           AUTH_BASE_STATE_GAS) * auths.length ≤ GasMeter.gasLeft done.meter ∧
+        -- The gas left does not grow.
         GasMeter.gasLeft done.meter ≤ GasMeter.gasLeft start.meter
   | [], start, _, _, _ => ⟨start, rfl, Nat.sub_le _ _, Nat.le_refl _⟩
   | auth :: rest, start, hgas, hcodes, hpre => by
@@ -1020,6 +1122,108 @@ theorem aborts_of_foldlM_applyAuthorization_of_lt_glamsterdam (hfork : fork < .g
     · exact aborts_of_applyAuthorization_of_lt_glamsterdam hfork hstep
     · exact aborts_of_foldlM_applyAuthorization_of_lt_glamsterdam hfork h
 
+/-- The charge of an authorization fails out of gas, or on the missing code of the authority.
+
+That code is the one before the transaction.
+
+It charges with a lawful meter, whose charges fail only out of gas. -/
+theorem chargeAuthorization_error [Evm.LawfulGasMeter Meter] {e : Evm.EvmError}
+    (h : chargeAuthorization done authority auth = .error e) :
+    e = .outOfGas ∨
+      e = .state (.missingCode (done.state.getPreStateAccount authority).codeHash) := by
+  unfold chargeAuthorization at h
+  dsimp only [bind, Except.bind, pure, Except.pure] at h
+  -- Each failed step is a charge of the lawful meter, or the read of the code before.
+  repeat' split at h
+  all_goals first | (cases h; done) | skip
+  all_goals
+    try simp only [Except.error.injEq] at h
+    try subst h
+    first
+    | exact .inl (Evm.LawfulGasMeter.chargeState_error (by assumption))
+    | exact .inl (Evm.LawfulGasMeter.charge_error (by assumption))
+    | (obtain ⟨stateError, hcode, rfl⟩ := mapError_eq_error (by assumption)
+       rw [error_getCode hcode]
+       exact .inr rfl)
+
+/-- An authorization fails only out of gas from Glamsterdam, or when a code is missing.
+
+Its charges come from [EIP-2780][eip2780], from Glamsterdam; before, it pays nothing.
+
+It charges with a lawful meter, whose charges fail only out of gas.
+
+[eip2780]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-2780.md#eip-7702-authorization-processing -/
+theorem applyAuthorization_error [Evm.LawfulGasMeter Meter]
+    {e : Evm.EvmError × TransactionState}
+    -- The authorization fails with the error `e.1`, with the state `e.2`.
+    (h : applyAuthorization fork chainId done auth = .error e) :
+    -- Either the fork is Glamsterdam or later and the gas ran out.
+    (.glamsterdam ≤ fork ∧ e.1 = .outOfGas) ∨
+      -- Or the code at some hash is missing from the state.
+      ∃ codeHash, e.1 = .state (.missingCode codeHash) := by
+  cases hscope : authorizationInScope chainId auth
+  · rw [applyAuthorization_of_not_inScope hscope] at h
+    cases h
+  cases hrecover : recoverAuthority auth with
+  | none =>
+    rw [applyAuthorization_of_recoverAuthority_none hrecover] at h
+    cases h
+  | some authority =>
+    cases haccept : authorityAccepts done.state authority auth with
+    | error stateError =>
+      rw [applyAuthorization_of_authorityAccepts_error hscope hrecover haccept] at h
+      cases h
+      -- The authority's code is missing.
+      unfold authorityAccepts at haccept
+      rcases bind_eq_error haccept with hcode | ⟨_, -, haccept⟩
+      · exact .inr ⟨_, by rw [error_getCode hcode]⟩
+      · cases haccept
+    | ok accepts =>
+      cases accepts
+      · rw [applyAuthorization_of_refused hscope hrecover haccept] at h
+        cases h
+      -- The payment fails, or the delegation fails on a missing code.
+      cases hpay : payAuthorization fork { done with
+          state := done.state.recordAccountRead authority
+          accessed := done.accessed.insert authority } authority auth with
+      | error payError =>
+        rw [applyAuthorization_of_payAuthorization_error hscope hrecover haccept hpay] at h
+        cases h
+        -- Before Glamsterdam the payment never fails, and from it only its charge fails.
+        by_cases hfork : .glamsterdam ≤ fork
+        · simp only [payAuthorization, hfork, ↓reduceIte] at hpay
+          rcases bind_eq_error hpay with hcharge | ⟨_, -, hpay⟩
+          · rcases chargeAuthorization_error hcharge with hgas | hstate
+            · exact .inl ⟨hfork, hgas⟩
+            · exact .inr ⟨_, hstate⟩
+          · cases hpay
+        · rw [payAuthorization_of_lt_glamsterdam (Nat.lt_of_not_le hfork)] at hpay
+          cases hpay
+      | ok paid =>
+        obtain ⟨state, hdelegate⟩ := delegate_isOk (fork := fork) (authority := authority)
+          (auth := auth) paid.state
+        rw [applyAuthorization_of_accepts_of_pay hscope hrecover haccept hpay, hdelegate] at h
+        cases h
+
+/-- The authorizations of a list fail only out of gas from Glamsterdam, or when a code is missing.
+
+They charge with a lawful meter, whose charges fail only out of gas. -/
+theorem foldlM_applyAuthorization_error [Evm.LawfulGasMeter Meter] :
+    -- For every list of authorizations, start and error.
+    ∀ {auths : List Authorization} {start : Delegations Meter}
+      {e : Evm.EvmError × TransactionState},
+      -- The authorizations, from `start`, fail with the error `e.1`.
+      auths.foldlM (applyAuthorization fork chainId) start = .error e →
+      -- Either the fork is Glamsterdam or later and the gas ran out.
+      (.glamsterdam ≤ fork ∧ e.1 = .outOfGas) ∨
+        -- Or the code at some hash is missing from the state.
+        ∃ codeHash, e.1 = .state (.missingCode codeHash)
+  | [], _, _, h => by cases h
+  | auth :: rest, start, e, h => by
+    rcases bind_eq_error h with hstep | ⟨next, -, h⟩
+    · exact applyAuthorization_error hstep
+    · exact foldlM_applyAuthorization_error h
+
 /-! ## One authority across a list
 
 An authority whose code is empty or a delegation indicator keeps code of that kind.
@@ -1033,7 +1237,7 @@ Its account after the list then depends only on its own account at the start. -/
 The authority accepts exactly this list when its code is empty or a delegation indicator.
 
 No code is read here. -/
-def acceptedBy (chainId : Nat) (authority : Address) : Nat → List Authorization →
+def acceptedBy (chainId : Nat) (authority : Address) : UInt64 → List Authorization →
     List Authorization
   | _, [] => []
   | nonce, auth :: rest =>
@@ -1041,10 +1245,56 @@ def acceptedBy (chainId : Nat) (authority : Address) : Nat → List Authorizatio
     --
     -- Its nonce must also be the nonce of the authority at that point.
     if authorizationInScope chainId auth = true ∧ recoverAuthority auth = some authority ∧
-        nonce = auth.nonce.toNat then
+        nonce = auth.nonce then
       -- Each one that counts adds one to that nonce.
       auth :: acceptedBy chainId authority (nonce + 1) rest
     else acceptedBy chainId authority nonce rest
+
+/-- A start nonce plus the number of accepted authorizations does not wrap in 64 bits.
+
+Each accepted authorization carries the running nonce, and its scope bounds it below `2^64 - 1`. -/
+theorem toNat_add_length_acceptedBy (chainId : Nat) (authority : Address) :
+    ∀ (start : UInt64) (auths : List Authorization),
+      (start + .ofNat (acceptedBy chainId authority start auths).length).toNat =
+        start.toNat + (acceptedBy chainId authority start auths).length
+  | start, [] => by
+    simp only [acceptedBy, List.length_nil]
+    rw [show UInt64.ofNat 0 = 0 from rfl, UInt64.add_zero]
+    rfl
+  | start, auth :: rest => by
+    by_cases hc : authorizationInScope chainId auth = true ∧
+        recoverAuthority auth = some authority ∧ start = auth.nonce
+    · have hne : start ≠ State.MAX_NONCE :=
+        UInt64.ne_of_lt (hc.2.2 ▸ nonce_lt_of_authorizationInScope hc.1)
+      have ih := toNat_add_length_acceptedBy chainId authority (start + 1) rest
+      simp only [acceptedBy, ite_eq_left_of_eq_true _ _ (eq_true hc), List.length_cons]
+      generalize (acceptedBy chainId authority (start + 1) rest).length = count at ih ⊢
+      have hsum : start + UInt64.ofNat (count + 1) = start + 1 + UInt64.ofNat count := by
+        rw [UInt64.ofNat_add, UInt64.ofNat_one, UInt64.add_assoc, UInt64.add_comm 1]
+      rw [hsum, ih, State.nonce_add_one_toNat hne]
+      omega
+    · simp only [acceptedBy, hc, ↓reduceIte]
+      exact toNat_add_length_acceptedBy chainId authority start rest
+
+/-- An authority accepts no authorization of a list exactly when it signed none for its nonce.
+
+One out of scope, for another chain or at the greatest nonce, does not count. -/
+theorem acceptedBy_eq_nil_iff {nonce : UInt64} : ∀ {auths : List Authorization},
+    acceptedBy chainId authority nonce auths = [] ↔
+      ∀ auth ∈ auths, authorizationInScope chainId auth = true →
+        recoverAuthority auth = some authority → auth.nonce ≠ nonce
+  | [] => by simp [acceptedBy]
+  | auth :: rest => by
+    by_cases signed : authorizationInScope chainId auth = true ∧
+        recoverAuthority auth = some authority ∧ nonce = auth.nonce
+    -- The first authorization counts, so the list of accepted ones is not empty.
+    · obtain ⟨scope, recovered, rfl⟩ := signed
+      simp only [acceptedBy, scope, recovered, and_self, ↓reduceIte, reduceCtorEq, false_iff]
+      exact fun h => h auth List.mem_cons_self scope recovered rfl
+    -- The first authorization does not count, so the nonce stays for the rest.
+    · simp only [acceptedBy, signed, ↓reduceIte, acceptedBy_eq_nil_iff, List.forall_mem_cons]
+      exact ⟨fun h => ⟨fun scope recovered same => signed ⟨scope, recovered, same.symm⟩, h⟩,
+        fun h => h.2⟩
 
 /-- The code hash after a list of accepted authorizations, from the code hash `codeHash`.
 
@@ -1085,8 +1335,8 @@ private theorem readsDelegable_delegate {state state' : TransactionState} {refun
 /-- An authority that accepts an authorization has the nonce of the authorization. -/
 theorem nonce_of_authorityAccepts {state : TransactionState}
     (h : authorityAccepts state authority auth = .ok true) :
-    (state.getAccount authority).nonce = auth.nonce.toNat := by
-  unfold authorityAccepts at h
+    (state.getAccount authority).nonce = auth.nonce := by
+  unfold authorityAccepts getAccountCode at h
   cases hcode : state.getCode (state.getAccount authority).codeHash with
   | error e => simp [hcode, bind, Except.bind] at h
   | ok code =>
@@ -1135,6 +1385,8 @@ Setting the code leaves it empty only with a nonce of 0, a balance of 0 and the 
 The nonce then grows, so the account that the delegation leaves is not empty. -/
 theorem getStorage_delegate {state state' : TransactionState} {refund : Nat}
     (h : delegate fork state authority auth = .ok (state', refund))
+    -- The nonce of the authority is not the greatest nonce of EIP-2681.
+    (guard : (state.getAccount authority).nonce ≠ State.MAX_NONCE)
     (hkeep : fork < .paris ∨ (state.getAccount authority).nonce ≠ 0 ∨
       (state.getAccount authority).balance ≠ 0 ∨
       Cryptography.Hash.Keccak.keccak256 (delegationCode auth) ≠ EMPTY_CODE_HASH)
@@ -1148,7 +1400,9 @@ theorem getStorage_delegate {state state' : TransactionState} {refund : Nat}
     rw [hnonce_self]
     intro he
     have := congrArg State.Account.nonce he
-    simp [State.EMPTY_ACCOUNT] at this
+    simp only [State.EMPTY_ACCOUNT] at this
+    rw [(getAccount_setCode hcode).1] at this
+    exact State.nonce_add_one_ne_zero guard this
   have hcoded : fork < .paris ∨ coded.getAccount authority ≠ State.EMPTY_ACCOUNT := by
     rcases hkeep with hp | hk
     · exact .inl hp
@@ -1165,41 +1419,58 @@ theorem getStorage_delegate {state state' : TransactionState} {refund : Nat}
   rw [getStorage_modifyState_self hnonce (.inr hbumped) key,
     getStorage_setCode_self hcode hcoded key]
 
-/-- One authorization, seen from an authority whose code is empty or a delegation indicator.
-
-When the authorization counts for the authority, it delegates it and adds one to its nonce.
-
-Its storage then stays, unless setting the code deletes the account, as for one delegation.
-
-Otherwise the account and the storage of the authority stay. -/
+/-- One authorization, seen from an authority whose code is empty or a delegation indicator. -/
 private theorem account_applyAuthorization
+    -- The authorization succeeds and leaves `done'`.
     (h : applyAuthorization fork chainId done auth = .ok done')
+    -- The code of the authority is readable, and empty or a delegation indicator.
     (hcode : ReadsDelegable done.state (done.state.getAccount authority).codeHash) :
-    (authorizationInScope chainId auth = true ∧ recoverAuthority auth = some authority ∧
-        (done.state.getAccount authority).nonce = auth.nonce.toNat →
+    -- Suppose the authorization counts: it names this chain or every chain.
+    (authorizationInScope chainId auth = true ∧
+        -- Its signature recovers to the authority.
+        recoverAuthority auth = some authority ∧
+        -- Its nonce is the nonce of the authority.
+        (done.state.getAccount authority).nonce = auth.nonce →
+      -- Then it delegates the authority and adds one to its nonce; the rest of the account stays.
       done'.state.getAccount authority = { done.state.getAccount authority with
         nonce := (done.state.getAccount authority).nonce + 1
         codeHash := Cryptography.Hash.Keccak.keccak256 (delegationCode auth) } ∧
+      -- The code under the new code hash is readable, and empty or a delegation indicator.
       ReadsDelegable done'.state (Cryptography.Hash.Keccak.keccak256 (delegationCode auth)) ∧
-      (fork < .paris ∨ (done.state.getAccount authority).nonce ≠ 0 ∨
+      -- Suppose setting the code cannot delete the account: the fork is before Paris.
+      (fork < .paris ∨
+          -- Or the nonce of the authority is not 0.
+          (done.state.getAccount authority).nonce ≠ 0 ∨
+          -- Or the balance of the authority is not 0.
           (done.state.getAccount authority).balance ≠ 0 ∨
+          -- Or the hash of the code set is not the empty code hash.
           Cryptography.Hash.Keccak.keccak256 (delegationCode auth) ≠ EMPTY_CODE_HASH →
+        -- Then every storage slot of the authority stays.
         ∀ key, done'.state.getStorage authority key = done.state.getStorage authority key)) ∧
+    -- Suppose instead that the authorization does not count for the authority.
     (¬(authorizationInScope chainId auth = true ∧ recoverAuthority auth = some authority ∧
-        (done.state.getAccount authority).nonce = auth.nonce.toNat) →
+        (done.state.getAccount authority).nonce = auth.nonce) →
+      -- Then the account of the authority stays.
       done'.state.getAccount authority = done.state.getAccount authority ∧
+        -- Its storage stays too.
         ∀ key, done'.state.getStorage authority key = done.state.getStorage authority key) := by
   refine ⟨fun ⟨hscope, hrecover, hnonce⟩ => ?_, fun hnot => ?_⟩
   · obtain ⟨code, hget, hok⟩ := hcode
     have haccept : authorityAccepts done.state authority auth = .ok true := by
-      simp only [authorityAccepts, hget, bind, Except.bind, pure, Except.pure, hok, hnonce,
+      simp only [authorityAccepts, getAccountCode, hget, bind, Except.bind, pure, Except.pure, hok,
+          hnonce,
         decide_true, Bool.and_self]
     refine ⟨authority_applyAuthorization h hscope hrecover haccept, ?_⟩
     obtain ⟨paid, state, refund, hpay, hdelegate, rfl⟩ :=
       applyAuthorization_of_accepts_eq_ok h hscope hrecover haccept
     obtain ⟨hstate, -, -⟩ := state_payAuthorization hpay
     refine ⟨readsDelegable_delegate hdelegate _ fun hne => absurd rfl hne, fun hkeep key => ?_⟩
-    rw [getStorage_delegate hdelegate (by rw [hstate]; exact hkeep) key, hstate]
+    -- The nonce of the authority is the nonce of the authorization, below `2^64 - 1`.
+    have guard : (done.state.getAccount authority).nonce ≠ State.MAX_NONCE := by
+      rw [hnonce]
+      exact UInt64.ne_of_lt (nonce_lt_of_authorizationInScope hscope)
+    rw [getStorage_delegate hdelegate (by rw [hstate]; exact guard) (by rw [hstate]; exact hkeep)
+      key, hstate]
     rfl
   · rcases applyAuthorization_cases h with rfl | ⟨other, hscope, hrecover, ⟨-, rfl⟩ |
       ⟨haccept, paid, state, refund, hpay, hdelegate, rfl⟩⟩
@@ -1219,54 +1490,60 @@ private theorem account_applyAuthorization
 
 /-- Authorizations that succeed, seen from an authority with code of the right kind. -/
 private theorem foldlM_applyAuthorization_account :
+    -- Take any list of authorizations, and any delegations at its start and at its end.
     ∀ {auths : List Authorization} {start done : Delegations Meter},
+      -- The authorizations of the list succeed from `start` and leave `done`.
       auths.foldlM (applyAuthorization fork chainId) start = .ok done →
+      -- The code of the authority is readable, and empty or a delegation indicator.
       ReadsDelegable start.state (start.state.getAccount authority).codeHash →
+      -- The authority keeps its balance, and its nonce grows by one per accepted authorization.
       done.state.getAccount authority = { start.state.getAccount authority with
         nonce := (start.state.getAccount authority).nonce +
-          (acceptedBy chainId authority (start.state.getAccount authority).nonce auths).length
+          .ofNat (acceptedBy chainId authority
+            (start.state.getAccount authority).nonce auths).length
+        -- Its code hash is that of the last accepted one's code, or stays if none is accepted.
         codeHash := delegatedCodeHash
           (acceptedBy chainId authority (start.state.getAccount authority).nonce auths)
           (start.state.getAccount authority).codeHash }
   | [], _, _, h, _ => by
     cases h
+    simp only [acceptedBy, List.length_nil]
+    rw [show UInt64.ofNat 0 = 0 from rfl, UInt64.add_zero]
     rfl
   | auth :: rest, start, done, h, hcode => by
     obtain ⟨next, hnext, h⟩ := bind_ok_iff.mp h
     obtain ⟨hyes, hno⟩ := account_applyAuthorization hnext hcode
     by_cases hcount : authorizationInScope chainId auth = true ∧
         recoverAuthority auth = some authority ∧
-        (start.state.getAccount authority).nonce = auth.nonce.toNat
+        (start.state.getAccount authority).nonce = auth.nonce
     · obtain ⟨haccount, hreads, -⟩ := hyes hcount
       have ih := foldlM_applyAuthorization_account h (by rw [haccount]; exact hreads)
       rw [ih, haccount]
       simp only [acceptedBy, ite_eq_left_of_eq_true _ _ (eq_true hcount), List.length_cons,
         delegatedCodeHash]
       congr 1
-      omega
+      rw [UInt64.ofNat_add, UInt64.ofNat_one, UInt64.add_assoc, UInt64.add_comm 1]
     · have haccount := (hno hcount).1
       have ih := foldlM_applyAuthorization_account h
         (by rw [haccount]; exact readsDelegable_applyAuthorization hnext hcode)
       rw [ih, haccount]
       simp only [acceptedBy, hcount, ↓reduceIte]
 
-/-- Authorizations that succeed leave an authority with one more nonce per accepted one.
-
-Its code hash follows the last accepted authorization.
-
-The rest of its account stays. -/
+/-- Authorizations that succeed leave an authority with one more nonce per accepted one. -/
 theorem foldlM_applyAuthorization_authority {code : ByteArray} {auths : List Authorization}
+    -- The delegations at the start and at the end.
     {start done : Delegations Meter}
+    -- The authorizations of the list succeed from `start` and leave `done`.
     (h : auths.foldlM (applyAuthorization fork chainId) start = .ok done)
+    -- The code of the authority at the start is `code`.
     (hcode : start.state.getCode (start.state.getAccount authority).codeHash = .ok code)
     -- The code of the authority is empty or a delegation indicator at the start.
     (hdelegable : (code.size = 0 || isValidDelegation code) = true) :
+    -- The authority keeps its balance, and its nonce grows by one per accepted authorization.
     done.state.getAccount authority = { start.state.getAccount authority with
       nonce := (start.state.getAccount authority).nonce +
-        (acceptedBy chainId authority (start.state.getAccount authority).nonce auths).length
-      -- The code hash becomes the hash of the code that the last accepted authorization sets.
-      --
-      -- The code hash stays when the authority accepts no authorization.
+        .ofNat (acceptedBy chainId authority (start.state.getAccount authority).nonce auths).length
+      -- Its code hash is that of the last accepted one's code, or stays if none is accepted.
       codeHash := delegatedCodeHash
         (acceptedBy chainId authority (start.state.getAccount authority).nonce auths)
         (start.state.getAccount authority).codeHash } :=
@@ -1274,18 +1551,25 @@ theorem foldlM_applyAuthorization_authority {code : ByteArray} {auths : List Aut
 
 /-! ## The storage of an authority -/
 
-/-- An authority keeps its storage through authorizations that succeed, unless one deletes it.
-
-The code of the authority must be empty or a delegation indicator at the start. -/
+/-- An authority keeps its storage through authorizations that succeed, unless one deletes it. -/
 private theorem foldlM_applyAuthorization_storage_of_readsDelegable :
+    -- Take any list of authorizations, and any delegations at its start and at its end.
     ∀ {auths : List Authorization} {start done : Delegations Meter},
+      -- The authorizations of the list succeed from `start` and leave `done`.
       auths.foldlM (applyAuthorization fork chainId) start = .ok done →
+      -- The code of the authority is readable, and empty or a delegation indicator at the start.
       ReadsDelegable start.state (start.state.getAccount authority).codeHash →
-      (fork < .paris ∨ (start.state.getAccount authority).nonce ≠ 0 ∨
+      -- Either the fork is before Paris; from Paris a write that empties an account deletes it.
+      (fork < .paris ∨
+        -- Or the nonce of the authority at the start is not 0.
+        (start.state.getAccount authority).nonce ≠ 0 ∨
+        -- Or its balance at the start is not 0.
         (start.state.getAccount authority).balance ≠ 0 ∨
+        -- Or the first accepted authorization, if any, sets code whose hash is not the empty one.
         ∀ first ∈ (acceptedBy chainId authority (start.state.getAccount authority).nonce
           auths).head?,
           Cryptography.Hash.Keccak.keccak256 (delegationCode first) ≠ EMPTY_CODE_HASH) →
+      -- Every storage slot of the authority stays.
       ∀ key, done.state.getStorage authority key = start.state.getStorage authority key
   | [], _, _, h, _, _, _ => by
     cases h
@@ -1295,7 +1579,7 @@ private theorem foldlM_applyAuthorization_storage_of_readsDelegable :
     obtain ⟨hyes, hno⟩ := account_applyAuthorization hnext hcode
     by_cases hcount : authorizationInScope chainId auth = true ∧
         recoverAuthority auth = some authority ∧
-        (start.state.getAccount authority).nonce = auth.nonce.toNat
+        (start.state.getAccount authority).nonce = auth.nonce
     · obtain ⟨haccount, hreads, hstorage⟩ := hyes hcount
       have hfirst : fork < .paris ∨ (start.state.getAccount authority).nonce ≠ 0 ∨
           (start.state.getAccount authority).balance ≠ 0 ∨
@@ -1309,7 +1593,10 @@ private theorem foldlM_applyAuthorization_storage_of_readsDelegable :
       refine foldlM_applyAuthorization_storage_of_readsDelegable h
         (by rw [haccount]; exact hreads) (.inr (.inl ?_)) key
       rw [haccount]
-      simp
+      -- The nonce of the authority is the nonce of the authorization, below `2^64 - 1`.
+      have guard : (start.state.getAccount authority).nonce ≠ State.MAX_NONCE :=
+        hcount.2.2 ▸ UInt64.ne_of_lt (nonce_lt_of_authorizationInScope hcount.1)
+      exact State.nonce_add_one_ne_zero guard
     · obtain ⟨haccount, hstorage⟩ := hno hcount
       rw [← hstorage key]
       refine foldlM_applyAuthorization_storage_of_readsDelegable h
@@ -1317,35 +1604,187 @@ private theorem foldlM_applyAuthorization_storage_of_readsDelegable :
       rw [haccount]
       simpa only [acceptedBy, hcount, ↓reduceIte] using hkeep
 
-/-- Authorizations that succeed keep the storage of an authority, unless the first one deletes it.
-
-The code of the authority must be empty or a delegation indicator at the start. -/
+/-- Authorizations that succeed keep an authority's storage, unless the first one deletes it. -/
 theorem foldlM_applyAuthorization_storage {code : ByteArray} {auths : List Authorization}
+    -- The delegations at the start and at the end.
     {start done : Delegations Meter}
+    -- The authorizations of the list succeed from `start` and leave `done`.
     (h : auths.foldlM (applyAuthorization fork chainId) start = .ok done)
+    -- The code of the authority at the start is `code`.
     (hcode : start.state.getCode (start.state.getAccount authority).codeHash = .ok code)
+    -- That code is empty or a delegation indicator.
     (hdelegable : (code.size = 0 || isValidDelegation code) = true)
-    -- From Paris, a write that leaves an account empty deletes it, with its storage.
-    (hkeep : fork < .paris ∨ (start.state.getAccount authority).nonce ≠ 0 ∨
+    -- Either the fork is before Paris; from Paris a write that empties an account deletes it.
+    (hkeep : fork < .paris ∨
+      -- Or the nonce of the authority at the start is not 0.
+      (start.state.getAccount authority).nonce ≠ 0 ∨
+      -- Or its balance at the start is not 0.
       (start.state.getAccount authority).balance ≠ 0 ∨
-      -- Each accepted authorization adds one to the nonce.
-      --
-      -- So only the first accepted authorization can delete the authority.
-      --
-      -- The first one deletes the authority when its nonce and its balance are 0.
-      --
-      -- It must also set a code with the empty code hash.
+      -- Or the first accepted authorization, if any, sets code whose hash is not the empty one.
       ∀ first ∈ (acceptedBy chainId authority (start.state.getAccount authority).nonce auths).head?,
-        -- An authorization to the zero address sets the empty code.
-        --
-        -- Another address gets a delegation indicator.
-        --
-        -- The hash of that indicator differs from the empty code hash unless Keccak-256 collides.
-        --
-        -- That is not proved here, so the hypothesis names the hash.
+        -- The zero address sets the empty code; an indicator passes unless Keccak-256 collides.
         Cryptography.Hash.Keccak.keccak256 (delegationCode first) ≠ EMPTY_CODE_HASH)
-    (key : Bytes32) : done.state.getStorage authority key = start.state.getStorage authority key :=
+    -- Take any storage slot `key`.
+    (key : Bytes32) :
+    -- The slot of the authority stays.
+    done.state.getStorage authority key = start.state.getStorage authority key :=
+  -- Each accepted authorization adds one to the nonce, so only the first can delete the authority.
   foldlM_applyAuthorization_storage_of_readsDelegable h ⟨code, hcode, hdelegable⟩ hkeep key
+
+/-! ## The balances
+
+Of all account fields, [EIP-7702][eip7702] lets an authorization set only a code and a nonce.
+
+Any gas that it charges comes from the meter, not from a balance.
+
+So every balance stays.
+
+[eip7702]: https://eips.ethereum.org/EIPS/eip-7702#behavior
+-/
+
+/-- An authorization that succeeds keeps every balance. -/
+theorem balance_applyAuthorization (h : applyAuthorization fork chainId done auth = .ok done')
+    (address : Address) :
+    (done'.state.getAccount address).balance = (done.state.getAccount address).balance := by
+  rcases applyAuthorization_cases h with rfl | ⟨authority, -, -, ⟨-, rfl⟩ |
+    ⟨-, paid, state, refund, hpay, hdelegate, rfl⟩⟩
+  · rfl
+  · simp
+  · obtain ⟨hstate, -, -⟩ := state_payAuthorization hpay
+    rw [hstate] at hdelegate
+    obtain ⟨-, hself, hother⟩ := delegate_eq_ok hdelegate
+    by_cases same : address = authority
+    -- The authority takes a new nonce and a new code, and keeps its balance.
+    · subst same
+      rw [hself]
+      simp
+    -- Every other account stays.
+    · have := hother address same
+      unfold TransactionState.getAccount at this ⊢
+      rw [this]
+      simp
+
+/-- Authorizations that succeed keep every balance. -/
+theorem balance_foldlM_applyAuthorization (address : Address) :
+    ∀ {auths : List Authorization} {start done : Delegations Meter},
+      auths.foldlM (applyAuthorization fork chainId) start = .ok done →
+      (done.state.getAccount address).balance = (start.state.getAccount address).balance :=
+  fun {_ _ _} => foldlM_ok_rel (fun a b : Delegations Meter =>
+      (b.state.getAccount address).balance = (a.state.getAccount address).balance)
+    (fun _ => rfl) (fun one two => two.trans one)
+    (fun _ _ _ h => balance_applyAuthorization h address)
+
+/-! ## A repeated authorization
+
+An accepted authorization adds one to the nonce of its authority.
+
+So the same authorization, applied again, fails the nonce check of step 6 and changes nothing.
+
+The access and the read of step 4 are already recorded. -/
+
+/-- Recording an account read that the reads hold already keeps the state. -/
+private theorem recordAccountRead_of_mem {state : TransactionState} {address : Address}
+    (h : address ∈ state.accountReads) : state.recordAccountRead address = state := by
+  have hreads : state.accountReads.insert address = state.accountReads := by
+    ext other
+    simp only [Std.ExtTreeSet.mem_insert, Std.compare_eq_iff_eq]
+    exact ⟨fun hmem => hmem.elim (· ▸ h) id, .inr⟩
+  simp only [TransactionState.recordAccountRead, hreads]
+
+/-- Inserting an address twice into a set of addresses is inserting it once. -/
+private theorem insert_insert_self (addresses : Std.ExtTreeSet Address) (address : Address) :
+    (addresses.insert address).insert address = addresses.insert address := by
+  ext other
+  simp only [Std.ExtTreeSet.mem_insert]
+  exact or_self_left
+
+/-- A delegation records a read of its authority. -/
+private theorem mem_accountReads_delegate {state state' : TransactionState} {refund : Nat}
+    (h : delegate fork state authority auth = .ok (state', refund)) :
+    authority ∈ state'.accountReads := by
+  obtain ⟨coded, -, h⟩ := bind_ok_iff.mp h
+  obtain ⟨bumped, hnonce, h⟩ := bind_ok_iff.mp h
+  cases h
+  exact mem_accountReads_modifyState hnonce
+
+/-- After an authority accepts an authorization, it refuses every authorization at that nonce.
+
+The authorization has added one to the nonce of the authority, so the nonce check of step 6 fails.
+
+This is the protection of EIP-7702 against the replay of an authorization. -/
+theorem authorityAccepts_applyAuthorization_eq_false
+    -- The authorization applies and leaves `done'`.
+    (h : applyAuthorization fork chainId done auth = .ok done')
+    -- It names this chain or every chain, with a nonce below 2^64 - 1.
+    (hscope : authorizationInScope chainId auth = true)
+    -- Its signature recovers to `authority`.
+    (hrecover : recoverAuthority auth = some authority)
+    -- The authority accepts it in `done`.
+    (haccept : authorityAccepts done.state authority auth = .ok true)
+    -- Another authorization carries the same nonce, whatever it delegates to.
+    {other : Authorization} (hsame : other.nonce = auth.nonce) :
+    -- The authority refuses that authorization in `done'`.
+    authorityAccepts done'.state authority other = .ok false := by
+  have hself := authority_applyAuthorization h hscope hrecover haccept
+  -- The nonce of the authority is the nonce of the authorization, below `2^64 - 1`.
+  have hnonce := nonce_of_authorityAccepts haccept
+  have guard : (done.state.getAccount authority).nonce ≠ State.MAX_NONCE := by
+    rw [hnonce]
+    exact UInt64.ne_of_lt (nonce_lt_of_authorizationInScope hscope)
+  -- So the nonce after the authorization, one more, is not that nonce.
+  have hnonce_ne : (done'.state.getAccount authority).nonce ≠ other.nonce := by
+    rw [hself, hsame, ← hnonce]
+    intro heq
+    have hnat := congrArg UInt64.toNat heq
+    rw [State.nonce_add_one_toNat guard] at hnat
+    omega
+  -- The code that the authorization sets is readable under its hash.
+  obtain ⟨paid, state, refund, hpay, hdelegate, rfl⟩ :=
+    applyAuthorization_of_accepts_eq_ok h hscope hrecover haccept
+  by_cases hempty : Cryptography.Hash.Keccak.keccak256 (delegationCode auth) = EMPTY_CODE_HASH
+  · refine authorityAccepts_of_nonce_ne (code := .empty) ?_ hnonce_ne
+    simp [hself, TransactionState.getCode, hempty]
+  · refine authorityAccepts_of_nonce_ne (code := delegationCode auth) ?_ hnonce_ne
+    rw [hself]
+    exact getCode_delegate_self hdelegate hempty
+
+/-- Applying an authorization again, right after it applies without error, changes nothing.
+
+An accepted one is then refused by the nonce check, and pays no more refund. -/
+theorem applyAuthorization_repeat
+    -- The authorization applies without error and leaves `done'`.
+    (h : applyAuthorization fork chainId done auth = .ok done') :
+    -- Applying it again to `done'` leaves `done'`.
+    applyAuthorization fork chainId done' auth = .ok done' := by
+  rcases applyAuthorization_cases h with rfl | ⟨authority, hscope, hrecover,
+    ⟨hrefuse, rfl⟩ | ⟨haccept, paid, state, refund, hpay, hdelegate, rfl⟩⟩
+  -- A skipped authorization is skipped again.
+  · exact h
+  -- A refused one is refused again, and its access and read are already recorded.
+  · rw [applyAuthorization_of_refused hscope hrecover
+      (by rw [authorityAccepts_recordAccountRead]; exact hrefuse)]
+    simp only [recordAccountRead_of_mem ((mem_accountReads_recordAccountRead _ _ _).mpr (.inl rfl)),
+      insert_insert_self]
+  -- An accepted one has added one to the nonce of its authority, so it is now refused.
+  · have hrefuse := authorityAccepts_applyAuthorization_eq_false h hscope hrecover haccept rfl
+    obtain ⟨-, hacc, -⟩ := state_payAuthorization hpay
+    rw [applyAuthorization_of_refused hscope hrecover hrefuse]
+    simp only [recordAccountRead_of_mem (mem_accountReads_delegate hdelegate), hacc,
+      insert_insert_self]
+
+/-- Two equal authorizations next to each other in a list give the result of one.
+
+This holds from any delegations, after any authorizations before them. -/
+theorem foldlM_applyAuthorization_append_cons_cons_self (front rest : List Authorization) :
+    -- Applying `front`, the authorization twice, then `rest` is applying it once there.
+    (front ++ auth :: auth :: rest).foldlM (applyAuthorization fork chainId) done =
+      (front ++ auth :: rest).foldlM (applyAuthorization fork chainId) done := by
+  simp only [List.foldlM_append]
+  congr 1
+  funext start
+  cases hfirst : applyAuthorization fork chainId start auth with
+  | error e => simp [List.foldlM_cons, hfirst, bind, Except.bind]
+  | ok next => simp [List.foldlM_cons, hfirst, applyAuthorization_repeat hfirst, bind, Except.bind]
 
 /-! ## The hash that an authority signs -/
 

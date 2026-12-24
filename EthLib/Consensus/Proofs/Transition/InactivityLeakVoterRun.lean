@@ -56,19 +56,18 @@ theorem sweepMaxEffectiveBalance_between {entry validator : Validator}
     (_sameBalance : entry.effectiveBalance = validator.effectiveBalance)
     (sameCredentials : entry.withdrawalCredentials = validator.withdrawalCredentials)
     (stored : .izar ≤ fork → entry.maxEffectiveBalance = validator.maxEffectiveBalance) :
-    min (withdrawalMaxEffectiveBalance preset fork validator) validator.effectiveBalance ≤
-        sweepMaxEffectiveBalance preset fork entry ∧
-      (sweepMaxEffectiveBalance preset fork entry ≤
-          withdrawalMaxEffectiveBalance preset fork validator ∨
-        sweepMaxEffectiveBalance preset fork entry ≤ validator.effectiveBalance) := by
-  have cap : withdrawalMaxEffectiveBalance preset fork entry =
-      withdrawalMaxEffectiveBalance preset fork validator :=
-    withdrawalMaxEffectiveBalance_of_credentials sameCredentials stored
-  have lowLeft : min (withdrawalMaxEffectiveBalance preset fork validator)
-      validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator :=
+    min (maxEffectiveBalanceAtFork preset fork validator) validator.effectiveBalance ≤
+        maxEffectiveBalanceAtFork preset fork entry ∧
+      (maxEffectiveBalanceAtFork preset fork entry ≤
+          maxEffectiveBalanceAtFork preset fork validator ∨
+        maxEffectiveBalanceAtFork preset fork entry ≤ validator.effectiveBalance) := by
+  have cap : maxEffectiveBalanceAtFork preset fork entry =
+      maxEffectiveBalanceAtFork preset fork validator :=
+    maxEffectiveBalanceAtFork_of_credentials sameCredentials stored
+  have lowLeft : min (maxEffectiveBalanceAtFork preset fork validator)
+      validator.effectiveBalance ≤ maxEffectiveBalanceAtFork preset fork validator :=
     UInt64.le_iff_toNat_le.mpr (by rw [UInt64.toNat_min]; exact Nat.min_le_left _ _)
   -- The cap of the sweep is the largest effective balance at every fork.
-  unfold sweepMaxEffectiveBalance
   rw [cap]
   exact ⟨lowLeft, .inl (UInt64.le_refl _)⟩
 
@@ -157,9 +156,9 @@ theorem effectiveBalance_ge_of_voterBounds {early : Prop}
       ∃ before settled middle effective now, (states t).balances.data[index]? = some before ∧
         (slotted t).balances.data[index]? = some settled ∧ before ≤ settled ∧
         min current.effectiveBalance.toNat
-            (withdrawalMaxEffectiveBalance preset fork current).toNat ≤ middle.toNat ∧
+            (maxEffectiveBalanceAtFork preset fork current).toNat ≤ middle.toNat ∧
         middle.toNat + before.toNat ≤ current.effectiveBalance.toNat + settled.toNat ∧
-        (∃ cap, (cap = middle ∨ cap = withdrawalMaxEffectiveBalance preset fork current) ∧
+        (∃ cap, (cap = middle ∨ cap = maxEffectiveBalanceAtFork preset fork current) ∧
           updatedEffectiveBalance preset cap settled middle = .ok effective) ∧
         (slotted t).validators.data[index]? = some now ∧ now.effectiveBalance = effective ∧
         now.pubkey = current.pubkey ∧
@@ -174,37 +173,37 @@ theorem effectiveBalance_ge_of_voterBounds {early : Prop}
       now.pubkey = key →
       ∃ final, (states (t + 1)).validators.data[index]? = some final ∧ final.pubkey = key ∧
         final.effectiveBalance = now.effectiveBalance ∧
-        withdrawalMaxEffectiveBalance preset fork final =
-          withdrawalMaxEffectiveBalance preset fork now ∧
+        maxEffectiveBalanceAtFork preset fork final =
+          maxEffectiveBalanceAtFork preset fork now ∧
         (∀ earlier, (slotted t).balances.data[index]? = some earlier →
           ∃ later, (states (t + 1)).balances.data[index]? = some later ∧
-            min earlier (min (withdrawalMaxEffectiveBalance preset fork now) now.effectiveBalance) ≤
-              min later (min (withdrawalMaxEffectiveBalance preset fork now) now.effectiveBalance)) ∧
+            min earlier (min (maxEffectiveBalanceAtFork preset fork now) now.effectiveBalance) ≤
+              min later (min (maxEffectiveBalanceAtFork preset fork now) now.effectiveBalance)) ∧
         (early → ∀ earlier, (slotted t).balances.data[index]? = some earlier →
           ∃ later, (states (t + 1)).balances.data[index]? = some later ∧
-            min earlier (withdrawalMaxEffectiveBalance preset fork now) ≤
-              min later (withdrawalMaxEffectiveBalance preset fork now)))
+            min earlier (maxEffectiveBalanceAtFork preset fork now) ≤
+              min later (maxEffectiveBalanceAtFork preset fork now)))
     {validator : Validator} (found : (states 0).validators.data[index]? = some validator)
     (keyed : validator.pubkey = key)
     {balance : Gwei} (held : (states 0).balances.data[index]? = some balance) :
     ∃ now, (states epochs).validators.data[index]? = some now ∧
       min validator.effectiveBalance.toNat
-        (cappedFloor preset (withdrawalMaxEffectiveBalance preset fork validator) balance) ≤
+        (cappedFloor preset (maxEffectiveBalanceAtFork preset fork validator) balance) ≤
         now.effectiveBalance.toNat := by
   -- The voter keeps its key and its largest effective balance, and the three bounds of a step.
   have kept : ∀ t ≤ epochs, ∃ current later,
       (states t).validators.data[index]? = some current ∧ current.pubkey = key ∧
-      withdrawalMaxEffectiveBalance preset fork current =
-        withdrawalMaxEffectiveBalance preset fork validator ∧
+      maxEffectiveBalanceAtFork preset fork current =
+        maxEffectiveBalanceAtFork preset fork validator ∧
       (states t).balances.data[index]? = some later ∧
       min validator.effectiveBalance.toNat
-        (cappedFloor preset (withdrawalMaxEffectiveBalance preset fork validator) balance) ≤
+        (cappedFloor preset (maxEffectiveBalanceAtFork preset fork validator) balance) ≤
         current.effectiveBalance.toNat ∧
-      min (min balance (withdrawalMaxEffectiveBalance preset fork validator)).toNat
+      min (min balance (maxEffectiveBalanceAtFork preset fork validator)).toNat
           current.effectiveBalance.toNat ≤
-        (min later (withdrawalMaxEffectiveBalance preset fork validator)).toNat ∧
-      (early → (min balance (withdrawalMaxEffectiveBalance preset fork validator)).toNat ≤
-        (min later (withdrawalMaxEffectiveBalance preset fork validator)).toNat) := by
+        (min later (maxEffectiveBalanceAtFork preset fork validator)).toNat ∧
+      (early → (min balance (maxEffectiveBalanceAtFork preset fork validator)).toNat ≤
+        (min later (maxEffectiveBalanceAtFork preset fork validator)).toNat) := by
     intro t
     induction t with
     | zero => exact fun _ => ⟨validator, balance, found, keyed, rfl, held, Nat.min_le_left _ _,
@@ -224,46 +223,46 @@ theorem effectiveBalance_ge_of_voterBounds {early : Prop}
       -- The epoch keeps the credentials and, from Izar, the stored maximum.
       --
       -- The largest effective balance reads no other field.
-      have nowCap := (withdrawalMaxEffectiveBalance_of_credentials (preset := preset)
+      have nowCap := (maxEffectiveBalanceAtFork_of_credentials (preset := preset)
         (fork := fork) nowCredentials nowMaximum).trans currentCap
       rw [nowCap, nowEffective] at capped
       rw [nowCap] at cappedEarly
       obtain ⟨last, atLast, lastLow⟩ := capped settled atSettled
-      have lastEarly : early → min settled (withdrawalMaxEffectiveBalance preset fork validator) ≤
-          min last (withdrawalMaxEffectiveBalance preset fork validator) := fun e => by
+      have lastEarly : early → min settled (maxEffectiveBalanceAtFork preset fork validator) ≤
+          min last (maxEffectiveBalanceAtFork preset fork validator) := fun e => by
         obtain ⟨last', atLast', low'⟩ := cappedEarly e settled atSettled
         rw [atLast, Option.some.injEq] at atLast'
         exact atLast' ▸ low'
       rw [currentCap] at middleLow capCases
       -- The cap is the largest effective balance, or the effective balance at the update.
-      have capLow : min (withdrawalMaxEffectiveBalance preset fork validator) middle ≤ cap := by
+      have capLow : min (maxEffectiveBalanceAtFork preset fork validator) middle ≤ cap := by
         rcases capCases with rfl | rfl
         · exact UInt64.le_iff_toNat_le.mpr (by rw [UInt64.toNat_min]; exact Nat.min_le_right _ _)
         · exact UInt64.le_iff_toNat_le.mpr (by rw [UInt64.toNat_min]; exact Nat.min_le_left _ _)
-      have capHigh : cap ≤ withdrawalMaxEffectiveBalance preset fork validator ∨ cap ≤ middle := by
+      have capHigh : cap ≤ maxEffectiveBalanceAtFork preset fork validator ∨ cap ≤ middle := by
         rcases capCases with rfl | rfl
         · exact .inr (UInt64.le_refl _)
         · exact .inl (UInt64.le_refl _)
       -- The bound and the capped balance carry over to the effective balance at the update.
       have raisedNat := UInt64.le_iff_toNat_le.mp raised
       have boundCap : min validator.effectiveBalance.toNat
-          (cappedFloor preset (withdrawalMaxEffectiveBalance preset fork validator) balance) ≤
-          (withdrawalMaxEffectiveBalance preset fork validator).toNat := by
+          (cappedFloor preset (maxEffectiveBalanceAtFork preset fork validator) balance) ≤
+          (maxEffectiveBalanceAtFork preset fork validator).toNat := by
         unfold cappedFloor
         simp only [UInt64.toNat_min]
         omega
       have boundedMiddle : min validator.effectiveBalance.toNat
-          (cappedFloor preset (withdrawalMaxEffectiveBalance preset fork validator) balance) ≤
+          (cappedFloor preset (maxEffectiveBalanceAtFork preset fork validator) balance) ≤
           middle.toNat := by omega
       have lowMiddle :
-          min (min balance (withdrawalMaxEffectiveBalance preset fork validator)).toNat
+          min (min balance (maxEffectiveBalanceAtFork preset fork validator)).toNat
             middle.toNat ≤
-          (min settled (withdrawalMaxEffectiveBalance preset fork validator)).toNat := by
+          (min settled (maxEffectiveBalanceAtFork preset fork validator)).toNat := by
         simp only [UInt64.toNat_min] at low ⊢
         omega
       have lowEarlyMiddle : early →
-          (min balance (withdrawalMaxEffectiveBalance preset fork validator)).toNat ≤
-            (min settled (withdrawalMaxEffectiveBalance preset fork validator)).toNat := by
+          (min balance (maxEffectiveBalanceAtFork preset fork validator)).toNat ≤
+            (min settled (maxEffectiveBalanceAtFork preset fork validator)).toNat := by
         intro e
         have := lowEarly e
         simp only [UInt64.toNat_min] at this ⊢
@@ -278,14 +277,10 @@ theorem effectiveBalance_ge_of_voterBounds {early : Prop}
   obtain ⟨current, -, atCurrent, -, -, -, low, -⟩ := kept epochs (Nat.le_refl _)
   exact ⟨current, atCurrent, low⟩
 
-/-- A run of a leak keeps the effective balance of a voter above a bound read at the start.
-
-This holds from Altair.
-
-From PQ the increment must also be within the upward band, as on mainnet and minimal.
-
-Each epoch transition starts in a leak, with the voter unslashed and voting when eligible. -/
-theorem effectiveBalance_ge_of_voterRun (altair : .altair ≤ fork)
+/-- From Altair, a leak run keeps a voter's effective balance at or above a start bound. -/
+theorem effectiveBalance_ge_of_voterRun
+    -- The fork is Altair or later.
+    (altair : .altair ≤ fork)
     -- From PQ the sweep can lower the balance to a frozen effective balance.
     --
     -- The band then keeps the update from rounding below that effective balance.
@@ -310,12 +305,12 @@ theorem effectiveBalance_ge_of_voterRun (altair : .altair ≤ fork)
     -- At each visited state the voter is unslashed.
     (unslashed : ∀ t < epochs, ∀ validator,
       (states t).validators.data[index]? = some validator → validator.slashed = false)
-    -- Suppose it is eligible at a visited state.
-    --
-    -- Then its flags of the previous epoch there have the timely source and target.
+    -- At each visited state the voter votes when it is eligible.
     (voted : ∀ t < epochs, ∀ validator,
       (states t).validators.data[index]? = some validator →
+        -- Suppose it is eligible at a visited state.
         eligibleAtPosition (states t) validator index = true →
+        -- Then its flags of the previous epoch there have the timely source and target.
         ∃ flags, ((states t).previousEpochParticipation altair).data[index]? = some flags ∧
           hasFlag flags TIMELY_SOURCE_FLAG_INDEX = true ∧
           hasFlag flags TIMELY_TARGET_FLAG_INDEX = true)
@@ -323,19 +318,20 @@ theorem effectiveBalance_ge_of_voterRun (altair : .altair ≤ fork)
     (unsourced : ∀ t < epochs, ∀ electra : .pectra ≤ fork,
       ∀ consolidation ∈ ((states t).pendingConsolidations electra).data,
         consolidation.sourceIndex.toNat ≠ index)
+    -- At the start of the run, the registry holds `validator` at `index`.
     {validator : Validator} (found : (states 0).validators.data[index]? = some validator)
     -- The key is that of the voter at the start of the run.
     (keyed : validator.pubkey = key)
+    -- At the start, its balance is `balance`.
     {balance : Gwei} (held : (states 0).balances.data[index]? = some balance) :
     -- Then at the end of the run the voter keeps its position.
     ∃ now, (states epochs).validators.data[index]? = some now ∧
-      -- The capped balance is the lesser of the balance and the largest effective balance.
-      --
       -- Its effective balance is at least its starting one or its starting rounded capped balance.
-      --
-      -- The cap there is its largest effective balance at the start.
       min validator.effectiveBalance.toNat
-        (cappedFloor preset (withdrawalMaxEffectiveBalance preset fork validator) balance) ≤
+        -- The capped balance is the lesser of balance and cap, rounded down to an increment.
+        (cappedFloor preset
+          -- The cap there is its largest effective balance at the start.
+          (maxEffectiveBalanceAtFork preset fork validator) balance) ≤
         now.effectiveBalance.toNat :=
   -- Before PQ the steps between epochs keep the capped balance itself, so no band is needed.
   effectiveBalance_ge_of_voterBounds (early := fork < .pq)
@@ -392,60 +388,85 @@ theorem effectiveBalance_ge_of_voterRun_of_bands (altair : .altair ≤ fork)
     {balance : Gwei} (held : (states 0).balances.data[index]? = some balance) :
     ∃ now, (states epochs).validators.data[index]? = some now ∧
       min validator.effectiveBalance.toNat
-        (cappedFloor preset (withdrawalMaxEffectiveBalance preset fork validator) balance) ≤
+        (cappedFloor preset (maxEffectiveBalanceAtFork preset fork validator) balance) ≤
         now.effectiveBalance.toNat :=
   effectiveBalance_ge_of_voterRun altair bands ends epochSlot steps within leak stalled
     unslashed voted unsourced found keyed held
 
-/-- A leak returns two thirds of the active stake to the voters, with stakes read at the start.
-
-This holds from Altair to before PQ.
-
-It takes the hypotheses on the constants and the absent validators.
-
-Those are the hypotheses of the bound with the stake of the voters read at the end. -/
-theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork) (before : fork < .pq)
+/-- A leak run stops leaking, raises finality, or leaves the voters two thirds of the stake. -/
+theorem twoThirds_of_leakRun_start
+    -- The fork is Altair or later.
+    (altair : .altair ≤ fork)
+    -- The fork is before PQ, where the active balance counts every active validator.
+    (before : fork < .pq)
+    -- The mixes must span more than the seed lookahead plus two epochs.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The increment must be positive and at most the upward band, as on mainnet.
     (bands : preset.IncrementWithinUpwardBand)
+    -- The score bias must be positive.
     (biasPos : 0 < config.INACTIVITY_SCORE_BIAS.toNat)
+    -- The penalty quotient must be positive.
     (quotientPos : 0 < (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
-    {states slotted : Nat → BeaconState preset fork} {epochs threshold start : Nat}
+    -- The activation balance is at most the compounding cap, in the mainnet and minimal presets.
+    (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    -- The activation balance and caps are multiples of the increment, as in mainnet and minimal.
+    (aligned : MaxEffectiveBalancesAligned preset)
+    -- The visited states and the states after their epoch slots all belong to one fork.
+    {states slotted : Nat → BeaconState preset fork}
+    -- The run lasts `epochs` epochs; `threshold` and `start` bound the absent validators.
+    {epochs threshold start : Nat}
+    -- The voters and the absent validators are lists of indices, and `keys` gives absent keys.
     {voters : List ValidatorIndex} {absents : List Nat}
-    {keys : Nat → Cryptography.Bls.BLSPubkey} {largest : Nat → Gwei}
+    {keys : Nat → Cryptography.Bls.BLSPubkey}
+    -- Each voter has a given key and a starting stake.
     {voterKeys : ValidatorIndex → Cryptography.Bls.BLSPubkey} {stake : ValidatorIndex → Nat}
     {total voterTotal : Gwei}
+    -- The run visits a state before each epoch transition, and the slot leaving it ends an epoch.
     (ends : ∀ t < epochs, ((states t).slot + 1) % preset.SLOTS_PER_EPOCH = 0)
+    -- That slot runs the epoch transition, and leads to a second state.
     (epochSlot : ∀ t < epochs, advanceSlot config checks (states t) = .ok (slotted t))
+    -- Steps that credit nothing to any absent validator then lead to the next visited state.
     (quiet : ∀ j ∈ absents, ∀ t < epochs,
       Relation.ReflTransGen (QuietStep config checks j (keys j)) (slotted t) (states (t + 1)))
+    -- The registry stays within its limit, up to the final state.
     (within : ∀ t ≤ epochs, (states t).RegistryWithinLimit)
+    -- From Electra, no pending deposit of a visited state carries the key of an absent validator.
     (unnamed : ∀ j ∈ absents, ∀ t < epochs, ∀ electra : .pectra ≤ fork,
       ∀ deposit ∈ ((states t).pendingDeposits electra).data, validatorDepositRecordPubkey fork
         deposit.pubkey deposit.withdrawalCredentials ≠ keys j)
+    -- From Electra, no pending consolidation of a visited state targets an absent validator.
     (untargeted : ∀ t < epochs, ∀ electra : .pectra ≤ fork,
       ∀ consolidation ∈ ((states t).pendingConsolidations electra).data,
         consolidation.targetIndex.toNat ∉ absents)
-    (capped : ∀ j ∈ absents, ∀ t < epochs, ∀ validator,
-      (states t).validators.data[j]? = some validator →
-        withdrawalMaxEffectiveBalance preset fork validator = largest j)
-    -- On mainnet a validator that exits is no longer eligible.
-    --
-    -- So the threshold must be at least the effective balance of an absent validator when it exits.
+    -- An absent validator is eligible above the threshold, so on mainnet it exits at or below it.
     (absent : ∀ j ∈ absents, ∀ t < epochs, ∀ validator,
       (states t).validators.data[j]? = some validator →
         threshold < validator.effectiveBalance.toNat →
         eligibleAtPosition (states t) validator j = true ∧
+          -- The validator then misses the target in its flags of the previous epoch.
           ∀ flags, ((states t).previousEpochParticipation altair).data[j]? = some flags →
             hasFlag flags TIMELY_TARGET_FLAG_INDEX = false)
+    -- Each absent validator has a validator record and a balance at the start.
     (started : ∀ j ∈ absents, ∃ validator balance,
+      -- It is in the registry at the start, with its key.
       (states 0).validators.data[j]? = some validator ∧ validator.pubkey = keys j ∧
+      -- Its balance at the start is `balance`.
       (states 0).balances.data[j]? = some balance ∧
+      -- At the start its effective balance is a whole number of increments.
       validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
+      -- At the start its balance is at most its effective balance plus the upward band.
       (balance.toNat ≤ validator.effectiveBalance.toNat + preset.upwardBand ∨
-        largest j ≤ validator.effectiveBalance) ∧
+        -- Otherwise its effective balance is at least its cap.
+        maxEffectiveBalanceAtFork preset fork validator ≤ validator.effectiveBalance) ∧
+      -- Its balance at the start is at most the common limit `start`.
       balance.toNat ≤ start)
-    (largestAligned : ∀ j ∈ absents, largest j % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
+    -- From Izar the stored maximum of each one is a whole number of increments at the start.
+    (maxAligned : .izar ≤ fork → ∀ j ∈ absents, ∀ validator,
+      (states 0).validators.data[j]? = some validator →
+        validator.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
+    -- The threshold is a whole number of increments.
     (thresholdAligned : threshold % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
+    -- The threshold plus one increment exceeds the downward band.
     (wide : preset.downwardBand < threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     -- The voters are distinct.
     (distinct : voters.Nodup)
@@ -456,12 +477,12 @@ theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork) (before : fork < 
     -- At each visited state each voter is unslashed.
     (unslashed : ∀ v ∈ voters, ∀ t < epochs, ∀ validator,
       (states t).validators.data[v.toNat]? = some validator → validator.slashed = false)
-    -- Suppose a voter is eligible at a visited state.
-    --
-    -- Then its flags of the previous epoch there have the timely source and target.
+    -- At each visited state each voter votes when it is eligible.
     (voted : ∀ v ∈ voters, ∀ t < epochs, ∀ validator,
       (states t).validators.data[v.toNat]? = some validator →
+        -- Suppose a voter is eligible at a visited state.
         eligibleAtPosition (states t) validator v.toNat = true →
+        -- Then its flags of the previous epoch there have the timely source and target.
         ∃ flags, ((states t).previousEpochParticipation altair).data[v.toNat]? = some flags ∧
           hasFlag flags TIMELY_SOURCE_FLAG_INDEX = true ∧
           hasFlag flags TIMELY_TARGET_FLAG_INDEX = true)
@@ -469,42 +490,41 @@ theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork) (before : fork < 
     (unsourced : ∀ t < epochs, ∀ electra : .pectra ≤ fork,
       ∀ consolidation ∈ ((states t).pendingConsolidations electra).data,
         consolidation.sourceIndex ∉ voters)
-    -- Each voter has a given key at the start.
-    --
-    -- Each one is in the registry at the start, with its key and a balance.
-    --
-    -- Its starting stake is at most its effective balance and its rounded capped balance there.
+    -- Each voter has a validator record and a balance at the start.
     (voterStarted : ∀ v ∈ voters, ∃ validator balance,
+      -- Each one is in the registry at the start, with its given key.
       (states 0).validators.data[v.toNat]? = some validator ∧ validator.pubkey = voterKeys v ∧
+      -- Its balance at the start is `balance`.
       (states 0).balances.data[v.toNat]? = some balance ∧
+      -- Its starting stake is at most its effective balance and its rounded capped balance there.
       stake v ≤ min validator.effectiveBalance.toNat
-        (cappedFloor preset (withdrawalMaxEffectiveBalance preset fork validator) balance))
-    -- The starting stake of the voters is at least twice the threshold per absent validator.
+        (cappedFloor preset (maxEffectiveBalanceAtFork preset fork validator) balance))
+    -- The voters' stake at the start, not the end, is at least twice the threshold per absent one.
     (strong : 2 * absents.length * threshold ≤ (voters.map stake).sum)
-    -- In the final state, these two only name the totals.
+    -- In the final state, `total` only names the total active balance.
     (active : getTotalActiveBalance (states epochs) = .ok total)
+    -- In the final state, `voterTotal` only names the total balance of the voters.
     (voting : getTotalBalance (states epochs) voters = .ok voterTotal)
-    -- In the final state, each active validator is a voter or an absent validator.
-    --
-    -- That is the only assumption on the final state.
+    -- Each active validator of the final state is a voter or an absent validator.
     (covered : ∀ j (inside : j < (states epochs).validators.data.size),
       isActiveValidator (states epochs).validators.data[j] (getCurrentEpoch (states epochs)) =
         true → j.toUInt64 ∈ voters ∨ j ∈ absents)
     -- The run lasts at least the number of epochs of the trace bound.
-    --
-    -- That number depends only on the threshold, the starting absent balances and the constants.
     (long : leakEpochs (threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+      -- The bias is the score bias; the count depends only on the threshold, `start` and constants.
       config.INACTIVITY_SCORE_BIAS.toNat
+      -- Its divisor is the score bias times the penalty quotient.
       (config.INACTIVITY_SCORE_BIAS.toNat *
         (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
+      -- The amount to take is the common limit plus the downward band plus one.
       (start + preset.downwardBand + 1 -
+        -- The threshold plus an increment, the floor of the bound, is subtracted from it.
         (threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat)) ≤ epochs) :
-    -- Either some visited state does not leak or sees finality rise in the slot that leaves it.
+    -- Either some visited state does not leak.
     (∃ t < epochs, isInInactivityLeak (states t) ≠ .ok true ∨
+      -- Or the slot that leaves that state raises the finalized epoch.
       (states t).finalizedCheckpoint.epoch < (slotted t).finalizedCheckpoint.epoch) ∨
-      -- Otherwise, take twice the active balance in the final state.
-      --
-      -- It is at most three times the balance of the voters.
+      -- Otherwise twice the active balance in the final state is at most three times the voters'.
       2 * total.toNat ≤ 3 * voterTotal.toNat := by
   by_cases stopped : ∃ t < epochs, isInInactivityLeak (states t) ≠ .ok true ∨
       (states t).finalizedCheckpoint.epoch < (slotted t).finalizedCheckpoint.epoch
@@ -532,8 +552,9 @@ theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork) (before : fork < 
   have summed : (voters.map stake).sum ≤ voterTotal.toNat := by
     rw [totalEq, Models.stake, List.sum_toFinset _ distinct]
     exact Nat.le_trans (List.sum_le_sum each) (Nat.le_max_right _ _)
-  exact twoThirds_of_leakRun altair before apart bands biasPos quotientPos ends epochSlot quiet
-    within unnamed untargeted capped absent started largestAligned thresholdAligned wide active
+  exact twoThirds_of_leakRun altair before apart bands biasPos quotientPos compounding aligned ends
+    epochSlot quiet
+    within unnamed untargeted absent started maxAligned thresholdAligned wide active
     voting covered (Nat.le_trans strong summed) long
 
 end EthLib.Consensus

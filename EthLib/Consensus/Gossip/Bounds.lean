@@ -26,11 +26,11 @@ A topic that the configuration does not list at the fork has no type.
 
 A gossip payload has no smallest length, so only a largest length bounds it.
 
-From Gloas, the networking specification sets a size limit on the data column sidecar topics.
+The largest size of a type follows from the limits of its lists, progressive ones included.
 
-It follows from the largest blob limit, which caps a column far below the limits of its types.
+One topic has a size limit of its own as well.
 
-The types of the other topics bound their messages, since every list of a message has a limit.
+From Gloas, data column sidecars have a limit that follows from the largest blob limit.
 
 The bound is the largest size of the type, or the size limit of the topic if that is lower.
 -/
@@ -66,16 +66,17 @@ def GossipTopic.messageDesc (preset : Preset) (fork : Fork) : GossipTopic → De
   | .proposerPreferences => SszType.desc (SignedProposerPreferences fork)
 
 /-- The SSZ type of the message of a topic at a fork, if the fork lists the topic. -/
-def topicDesc (preset : Preset) (config : Config) (fork : Fork) (topic : GossipTopic) :
+def topicMessageDesc (preset : Preset) (config : Config) (fork : Fork) (topic : GossipTopic) :
     Option Desc :=
   if topic ∈ config.gossipTopics fork then some (topic.messageDesc preset fork) else none
 
 /-- The size limit that the networking specification sets on the message of a topic at a fork.
 
-Only data column sidecars have one, from Gloas, as spec 43baf66f3 keeps.
+Data column sidecars have one from Gloas.
 
-The limit follows from the largest blob limit of the configuration.
--/
+The limit of a data column sidecar follows from the largest blob limit of the configuration.
+
+The blob schedule keeps a column far below the limits of its lists, so this limit is lower. -/
 def GossipTopic.sizeLimit (preset : Preset) (config : Config) (fork : Fork) :
     GossipTopic → Option UInt64
   | .dataColumnSidecar _ =>
@@ -85,11 +86,12 @@ def GossipTopic.sizeLimit (preset : Preset) (config : Config) (fork : Fork) :
 /-- The bound on the payload length of a topic at a fork, if the fork lists the topic.
 
 It is the largest payload length of the type, held to the size limit of the topic if it has one. -/
-def topicBound (preset : Preset) (config : Config) (fork : Fork) (topic : GossipTopic) :
+def topicPayloadBound (preset : Preset) (config : Config) (fork : Fork) (topic : GossipTopic) :
     Option UInt64 :=
-  (topicDesc preset config fork topic).map fun shape =>
+  (topicMessageDesc preset config fork topic).map fun shape =>
+    let maxLength := (Networking.ReqResp.payloadBounds config.MAX_PAYLOAD_SIZE shape).maxLength
     match topic.sizeLimit preset config fork with
-    | some limit => min (Networking.ReqResp.payloadBounds config.MAX_PAYLOAD_SIZE shape).2 limit
-    | none => (Networking.ReqResp.payloadBounds config.MAX_PAYLOAD_SIZE shape).2
+    | some limit => min maxLength limit
+    | none => maxLength
 
 end EthLib.Consensus
