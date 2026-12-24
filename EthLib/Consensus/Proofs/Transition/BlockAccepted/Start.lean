@@ -269,7 +269,8 @@ theorem isSlashableValidator_operationsInput (ordered : ExitsOrdered state)
   -- Only the parent payload writes validators.
   have lives : BlockLedger.Lives state input := by
     obtain ⟨run, rfl⟩ := started.exists_run
-    refine (BlockLedger.lives_processParentExecutionPayload (run.parentedOk (by decide))).of_data_right ?_
+    refine (BlockLedger.lives_processParentExecutionPayload
+      (run.parentedOk (by decide))).of_data_right ?_
     rw [StateBeforeOperationsRun.result, run.votedSkipped (by decide)]
     obtain ⟨_, revealed⟩ := processRandao_eq run.revealedOk
     obtain ⟨_, _, headed⟩ := processBlockHeader_eq run.headedOk
