@@ -5,7 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.BuilderDebtBid
 /-!
 # Proofs: the requests of builders in a parent payload succeed
 
-From Izar a builder deposit and a builder exit request succeed when their checked sums fit.
+A builder deposit and a builder exit request succeed when their checked sums fit.
 
 - A deposit adds its amount to the balance of one builder, or registers a builder.
 - An exit request reads what one builder owes, and may set its withdrawable epoch.
@@ -76,10 +76,26 @@ private theorem addBuilderToRegistry_exists_ok {pubkey : Cryptography.Bls.BLSPub
     · exact Nat.le_add_right_of_le (balances builder old)
     · exact Nat.le_add_left _ _
 
-/-- From Izar a builder deposit succeeds when each builder balance has room for its amount.
+/-- The check of a builder deposit signature gives a verdict, whatever the signature is. -/
+private theorem isValidBuilderDepositSignature_exists_ok (config : Config)
+    (checks : SignatureChecks) (request : BuilderDepositRequest) :
+    ∃ verdict, isValidBuilderDepositSignature config checks request = .ok verdict := by
+  obtain ⟨domain, domainOk⟩ := computeDomain_total config DOMAIN_BUILDER_DEPOSIT
+    config.GENESIS_FORK_VERSION (Vector.replicate 32 0)
+  obtain ⟨root, rootOk⟩ := computeSigningRoot_total
+    (DepositMessage.mk request.pubkey request.withdrawalCredentials request.amount)
+    (Serialization.Ssz.SszType.AlwaysSized.sized _) domain
+  exact ⟨_, by
+    simp only [isValidBuilderDepositSignature, isValidDepositMessageSignature, domainOk, rootOk,
+      liftSsz, Except.mapError, bind, Except.bind, pure, Except.pure]
+    rfl⟩
+
+/-- A builder deposit succeeds when each builder balance has room for its amount.
+
+Before Izar a new key with an invalid signature changes nothing.
 
 It adds at most one builder, and raises no balance by more than the amount. -/
-theorem processBuilderDepositRequest_exists_ok (izar : .izar ≤ fork)
+theorem processBuilderDepositRequest_exists_ok
     {request : BuilderDepositRequest} {high : Nat}
     -- The registry of builders has room for one more 64-bit index.
     (size : (state.builders gloas).data.size < 2 ^ 64)
@@ -100,11 +116,25 @@ theorem processBuilderDepositRequest_exists_ok (izar : .izar ≤ fork)
   split
   · exact ⟨state, rfl, rfl, Nat.le_succ _, unchanged⟩
   unfold applyBuilderDepositRequest
-  simp only [izar, ↓reduceIte, decide_true, Bool.true_and]
+  dsimp only
   split
   · -- A key that no builder has registers a builder.
     have le := getIndexForNewBuilder_le (state := state) (gloas := gloas)
     have small : getIndexForNewBuilder state gloas < 2 ^ 64 := by omega
+    by_cases izar : .izar ≤ fork
+    rotate_left
+    · -- Before Izar the signature decides whether the key registers a builder.
+      obtain ⟨verdict, verdictOk⟩ :=
+        isValidBuilderDepositSignature_exists_ok config checks request
+      simp only [izar, ↓reduceIte, verdictOk, bind, Except.bind]
+      cases verdict
+      · exact ⟨state, rfl, rfl, Nat.le_succ _, unchanged⟩
+      · obtain ⟨added, addedOk, slot, -, grown, raised⟩ := addBuilderToRegistry_exists_ok
+          (pubkey := request.pubkey) (version := PAYLOAD_BUILDER_VERSION)
+          (address := credentialAddress request.withdrawalCredentials) (amount := request.amount)
+          (slot := state.slot) (xmssPubkey := Validator.zeroKey) size balances
+        exact ⟨added, addedOk, slot, grown, raised⟩
+    simp only [izar, ↓reduceIte]
     obtain ⟨added, addedOk, slot, inside, grown, raised⟩ := addBuilderToRegistry_exists_ok
       (pubkey := requestPubkey (computeValidatorDepositPubkey request.pubkey.bytes
         request.withdrawalCredentials)) (version := PAYLOAD_BUILDER_VERSION)
@@ -157,8 +187,8 @@ theorem processBuilderDepositRequest_exists_ok (izar : .izar ≤ fork)
     · simp only [addChecked_of_lt fits, pure, Except.pure]
       exact ⟨_, rfl, rfl, by simp [BeaconState.putBuilder], written _⟩
 
-/-- From Izar a list of builder deposits succeeds when each balance has room for all of them. -/
-theorem foldlM_processBuilderDepositRequest_exists_ok (izar : .izar ≤ fork) :
+/-- A list of builder deposits succeeds when each balance has room for all of them. -/
+theorem foldlM_processBuilderDepositRequest_exists_ok :
     ∀ {requests : List BuilderDepositRequest} {state : BeaconState preset fork} {high : Nat},
       (state.builders gloas).data.size + requests.length ≤ 2 ^ 64 →
       (getCurrentEpoch state).toNat + config.MIN_BUILDER_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 →
@@ -170,9 +200,9 @@ theorem foldlM_processBuilderDepositRequest_exists_ok (izar : .izar ≤ fork) :
   | request :: rest, state, high, size, delay, balances, room => by
     simp only [List.length_cons, List.map_cons, List.sum_cons] at size room
     obtain ⟨next, nextOk, slot, grown, raised⟩ := processBuilderDepositRequest_exists_ok
-      (config := config) (checks := checks) (request := request) izar (by omega) delay balances
+      (config := config) (checks := checks) (request := request) (by omega) delay balances
       (by omega)
-    obtain ⟨after, afterOk⟩ := foldlM_processBuilderDepositRequest_exists_ok izar
+    obtain ⟨after, afterOk⟩ := foldlM_processBuilderDepositRequest_exists_ok
       (requests := rest) (state := next) (high := high + request.amount.toNat) (by omega)
       (by simpa only [getCurrentEpoch, slot] using delay) raised (by omega)
     exact ⟨after, by rw [List.foldlM_cons, nextOk]; exact afterOk⟩

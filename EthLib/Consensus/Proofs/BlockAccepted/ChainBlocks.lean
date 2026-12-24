@@ -123,7 +123,7 @@ structure ValidNextBlock (config : Config) (limits : BlockLimits) (least : Nat)
       -- The candidates of the orbit are within the active stake.
       TotalActiveFloor config state ∧
       -- The builder deposits of the block overflow no balance.
-      BuilderDepositsFit state signed.message.body
+      BuilderDepositsFit state (by decide) signed.message.body
 
 /-- **A valid block after a chain of accepted blocks is accepted**, slots included.
 

@@ -569,7 +569,7 @@ theorem parentRequestsPass_of_room {body : BeaconBlockBody preset .pq} {owed cap
     (capped : balanceSum state ≤ cap)
     -- The room covers the epochs that the withdrawal requests can take.
     (room : ParentRequestsRoom config state (partialExitCost preset cap body + owed)) :
-    ParentRequestsPass config state body := by
+    ParentRequestsPass config state (by decide) body := by
   intro settled deposited settledOk depositedOk
   rw [partialExitCost_eq] at room
   have balances : balanceSum deposited = balanceSum state :=

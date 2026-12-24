@@ -120,7 +120,7 @@ structure StartRoom (config : Config) (state : BeaconState preset .pq)
   /-- The registry has at most `2^40` validators. -/
   validators : state.validators.data.size ≤ 2 ^ 40
   /-- The builders have room for the parent payload. -/
-  builders : BuilderRoom config state body
+  builders : BuilderRoom config state (by decide) body
   /-- The indices of one payload of withdrawals fit 64 bits. -/
   withdrawalIndex : (state.nextWithdrawalIndex (by decide)).toNat +
     preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat < 2 ^ 64
@@ -137,13 +137,14 @@ theorem operationsInput_exists_of_valid [LawfulSszType (BeaconBlockBody preset .
     {engine : ExecutionEngine preset .pq}
     {state : BeaconState preset .pq} {block : BeaconBlock preset .pq}
     (slots : preset.SLOTS_PER_EPOCH ≠ 0) (fits : preset.WithdrawalsFit)
-    (header : ValidHeader state block) (parent : ValidParent state block.body)
+    (header : ValidHeader state block)
+    (parent : ValidParent config state (by decide) block.body)
     (bid : ValidBid config checks state block.body)
     (room : StartRoom config state block.body)
-    (requests : ParentRequestsPass config state block.body) :
+    (requests : ParentRequestsPass config state (by decide) block.body) :
     ∃ input, OperationsInput config checks engine state block input := by
   obtain ⟨parented, parentOk, hash⟩ := processParentExecutionPayload_exists_ok (checks := checks)
-    slots parent room.builders requests
+    slots parent room.builders requests room.validators
   obtain ⟨headed, headedOk⟩ := processBlockHeader_exists_ok header parentOk
   obtain ⟨_, found, -⟩ := header.unslashed
   have nonempty : 0 < state.validators.data.size := Nat.lt_of_le_of_lt (Nat.zero_le _)
