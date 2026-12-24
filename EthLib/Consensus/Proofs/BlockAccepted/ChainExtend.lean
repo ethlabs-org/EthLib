@@ -61,10 +61,8 @@ theorem ChainHolds.izarBlockRoom {engine : ExecutionEngine Preset.mainnet .pq}
     (buildersFit : builders + Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤
       2 ^ 40)
     (indexFits : index + Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat < 2 ^ 64)
-    -- The balances of the builders and the builder deposits of the block sum below `2^64`.
-    (deposits : builderBalanceSum state (by decide) +
-      (((block.body.parentExecutionRequests (by decide)).builderDeposits
-        (by decide)).data.toList.map (·.amount.toNat)).sum < 2 ^ 64)
+    -- The builder deposits of the block overflow no balance.
+    (deposits : BuilderDepositsFit state block.body)
     -- The slot has a proposer in the registry.
     (proposer : ∃ index, getBeaconProposerIndex state = .ok index ∧
       index.toNat < state.validators.data.size) :
@@ -154,7 +152,11 @@ structure ValidIzarEnvelope (config : Config) (checks : SignatureChecks)
 
 /-- **A valid Izar block extends a chain of accepted blocks**, on a mainnet schedule.
 
-`ScenarioChainWithinAt` asks for the success of each block, which the conditions here replace. -/
+`ScenarioChainWithinAt` asks for the success of each block, which the conditions here replace.
+
+The slots before the block are assumed to pass (`advancedOk`).
+
+`ScenarioChainWithinAt.exists_next_of_valid` proves that too, and uses this theorem as its step. -/
 theorem ScenarioChainWithinAt.exists_block_of_valid
     {engine : ExecutionEngine Preset.mainnet .pq}
     {forked reached : ForkedBeaconState Preset.mainnet}
@@ -186,9 +188,8 @@ theorem ScenarioChainWithinAt.exists_block_of_valid
     (buildersFit : builders + Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤
       2 ^ 40)
     (indexFits : index + Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat < 2 ^ 64)
-    (deposits : builderBalanceSum advanced (by decide) +
-      (((signed.message.body.parentExecutionRequests (by decide)).builderDeposits
-        (by decide)).data.toList.map (·.amount.toNat)).sum < 2 ^ 64)
+    -- The builder deposits of the block overflow no balance.
+    (deposits : BuilderDepositsFit advanced signed.message.body)
     -- The block is valid on the state at its slot.
     (valid : ValidIzarBlock config checks advanced signed.message)
     (envelope : validateResult = true →

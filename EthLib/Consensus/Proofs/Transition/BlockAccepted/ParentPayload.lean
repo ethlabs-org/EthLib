@@ -48,6 +48,19 @@ structure ValidParent (state : BeaconState preset .pq) (body : BeaconBlockBody p
     hashTreeRoot (body.parentExecutionRequests (by decide)) =
       .ok (state.latestExecutionPayloadBid (by decide)).executionRequestsRoot
 
+/-- No builder deposit of a block can overflow the balance of a builder.
+
+The bound reads all deposits of the block, whichever builder each one names. -/
+structure BuilderDepositsFit (state : BeaconState preset .pq) (body : BeaconBlockBody preset .pq) :
+    Prop where
+  /-- The deposits sum below `2^64`. -/
+  sum : (((body.parentExecutionRequests (by decide)).builderDeposits (by decide)).data.toList.map
+    (·.amount.toNat)).sum < 2 ^ 64
+  /-- So does each balance with all of them. -/
+  balances : ∀ builder ∈ (state.builders (by decide)).data, builder.balance.toNat +
+    (((body.parentExecutionRequests (by decide)).builderDeposits (by decide)).data.toList.map
+      (·.amount.toNat)).sum < 2 ^ 64
+
 /-- The room that a parent payload and the withdrawals after it need in the builders' fields. -/
 structure BuilderRoom (config : Config) (state : BeaconState preset .pq)
     (body : BeaconBlockBody preset .pq) : Prop where
@@ -56,10 +69,8 @@ structure BuilderRoom (config : Config) (state : BeaconState preset .pq)
   /-- The builders stay within `2^40` after the deposits of one payload. -/
   builders : (state.builders (by decide)).data.size +
     preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤ 2 ^ 40
-  /-- The balances of the builders and the builder deposits of the block sum below `2^64`. -/
-  balances : builderBalanceSum state (by decide) +
-    (((body.parentExecutionRequests (by decide)).builderDeposits (by decide)).data.toList.map
-      (·.amount.toNat)).sum < 2 ^ 64
+  /-- The builder deposits of the block overflow no balance. -/
+  balances : BuilderDepositsFit state body
   /-- The epoch at which a builder that exits now can withdraw fits 64 bits. -/
   delay : (getCurrentEpoch state).toNat + config.MIN_BUILDER_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64
 
@@ -109,17 +120,20 @@ theorem processParentExecutionPayload_exists_ok [NeZero preset.SLOTS_PER_HISTORI
     simpa only [getCurrentEpoch, slot] using room.delay
   have few := room.builders
   have bound := ((body.parentExecutionRequests (by decide)).builderDeposits (by decide)).bound
-  -- Each balance is within the sum of the balances, which has room for every builder deposit.
+  have depositsFit := room.balances.sum
+  -- Each balance has room for every builder deposit of the block.
   obtain ⟨funded, fundedOk⟩ := foldlM_processBuilderDepositRequest_exists_ok (config := config)
     (checks := checks) (gloas := by decide) (state := consolidated)
-    (high := builderBalanceSum state (by decide)) (by decide)
+    (high := 2 ^ 64 - 1 - (((body.parentExecutionRequests (by decide)).builderDeposits
+      (by decide)).data.toList.map (·.amount.toNat)).sum) (by decide)
     (requests := ((body.parentExecutionRequests (by decide)).builderDeposits
       (by decide)).data.toList)
     (by rw [builders, Array.length_toList]; omega) delay
     (fun builder member => by
       rw [builders] at member
-      exact List.le_sum_of_mem (List.mem_map_of_mem (Array.mem_toList_iff.mpr member)))
-    room.balances
+      have := room.balances.balances builder member
+      omega)
+    (by omega)
   -- Deposits of builders keep what each builder owes, which its balance covered before.
   have kept := foldlM_ok_invariant (fun s : BeaconState preset .pq =>
       s.slot = consolidated.slot ∧

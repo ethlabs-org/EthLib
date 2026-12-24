@@ -32,7 +32,9 @@ variable {config : Config} {checks : SignatureChecks} {start : RunStart} {step :
 
 /-! ## The room at the start of a chain -/
 
-/-- What the first state of a chain needs beyond `ChainHolds`, from Gloas on. -/
+/-- What the first state of a chain needs beyond `ChainHolds`.
+
+The state is at Gloas or later, where the builders and their payments exist. -/
 structure AnchorRoom (builders index budget : Nat) (forked : ForkedBeaconState Preset.mainnet) :
     Prop where
   /-- The payments and the queues are within their bounds. -/
@@ -120,14 +122,14 @@ structure ValidNextBlock (config : Config) (limits : BlockLimits) (least : Nat)
       (validateResult = true → ValidIzarEnvelope config checks engine state signed) ∧
       -- The candidates of the orbit are within the active stake.
       TotalActiveFloor config state ∧
-      -- The balances of the builders and the builder deposits of the block sum below `2^64`.
-      builderBalanceSum state (by decide) +
-        (((signed.message.body.parentExecutionRequests (by decide)).builderDeposits
-          (by decide)).data.toList.map (·.amount.toNat)).sum < 2 ^ 64
+      -- The builder deposits of the block overflow no balance.
+      BuilderDepositsFit state signed.message.body
 
 /-- **A valid block after a chain of accepted blocks is accepted**, slots included.
 
-The chain with the block is then again a chain of accepted blocks. -/
+The chain with the block is then again a chain of accepted blocks.
+
+The chain starts at Gloas or later, as `AnchorRoom` asks. -/
 theorem ScenarioChainWithinAt.exists_next_of_valid
     {engine : ExecutionEngine Preset.mainnet .pq}
     {forked reached : ForkedBeaconState Preset.mainnet}
@@ -214,7 +216,9 @@ def ValidIzarBlocks (config : Config) (limits : BlockLimits) (least : Nat)
 
 /-- **A list of valid Izar blocks is accepted**, and gives a chain of accepted blocks.
 
-`ScenarioChainWithinAt` takes the success of each block as a premise, which this proves. -/
+`ScenarioChainWithinAt` takes the success of each block as a premise, which this proves.
+
+The chain starts at Gloas or later, as `AnchorRoom` asks. -/
 theorem exists_scenarioChain_of_valid {engine : ExecutionEngine Preset.mainnet .pq}
     {forked reached : ForkedBeaconState Preset.mainnet}
     {items : List (SignedBeaconBlock Preset.mainnet .pq)} {validateResult : Bool}
