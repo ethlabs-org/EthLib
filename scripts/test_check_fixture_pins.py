@@ -1,5 +1,8 @@
 """Tests of `check_fixture_pins.py` on small repositories in a temporary directory."""
 
+import hashlib
+import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,6 +25,17 @@ directories = ["tests/suite/a"]
 """
 
 SUMS = "0000  case/data.yaml\n"
+
+# The files of one case, with the metadata of a transition case.
+CASES = {
+    "case/data.yaml": "a: 1\n",
+    "case/meta.yaml": "{post_fork: izar, fork_epoch: 2, blocks_count: 10, fork_block: 6}\n",
+}
+
+
+def digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
 
 GENERATORS = """\
 [generators.tool]
@@ -161,6 +175,143 @@ class Pins(unittest.TestCase):
             "tests/sources.toml", SOURCES + f'\n[repositories."org/unused"]\ncommit = "{OTHER}"\n'
         )
         self.assert_fails(tree, "no test cites the pin of org/unused")
+
+    # The contents of the pinned directories, against their SHA256SUMS.
+
+    def contents_tree(self, extra: str = "") -> Tree:
+        """A tree whose two pinned directories hold their listed cases with the right digests."""
+        tree = Tree()
+        for suite, source in (("a", f"org/vectors at {PIN}"), ("b", "RFC 1")):
+            lines = [f"# Source: {source}\n"]
+            for name, text in CASES.items():
+                tree.write(f"tests/suite/{suite}/{name}", text)
+                lines.append(f"{digest(text)}  {name}\n")
+            tree.write(f"tests/suite/{suite}/SHA256SUMS", "".join(lines) + extra)
+        return tree
+
+    def contents(self, tree: Tree) -> list[str]:
+        try:
+            return pins.check_contents(tree.root)
+        finally:
+            tree.tmp.cleanup()
+
+    def assert_contents_fail(self, tree: Tree, text: str) -> None:
+        problems = self.contents(tree)
+        self.assertTrue(problems, "the check accepts the tree")
+        self.assertTrue(all(text in p for p in problems[:1]), problems)
+
+    def test_contents_of_the_repository(self):
+        self.assertEqual(pins.check_contents(HERE.parent), [])
+
+    def test_intact_contents_with_documentation_and_sources_pass(self):
+        tree = self.contents_tree()
+        tree.write("tests/suite/a/README.md", "The cases.\n")
+        tree.write("tests/suite/a/case/format.md", "The format.\n")
+        tree.write("tests/suite/a/generator/write.py", "print()\n")
+        tree.write("tests/suite/a/LICENSE", "MIT\n")
+        tree.write("tests/suite/a/generator/__pycache__/write.cpython-312.pyc", "bytes\n")
+        self.assertEqual(self.contents(tree), [])
+
+    def test_edited_metadata(self):
+        # The same length, so a check of sizes alone would accept it.
+        tree = self.contents_tree()
+        tree.write("tests/suite/a/case/meta.yaml", CASES["case/meta.yaml"].replace("6", "7"))
+        self.assert_contents_fail(tree, "tests/suite/a/case/meta.yaml: its contents differ")
+
+    def test_case_copied_under_another_name(self):
+        # Every listed file is intact, so a check of the listed files alone would accept it.
+        tree = self.contents_tree()
+        shutil.copytree(tree.root / "tests/suite/a/case", tree.root / "tests/suite/a/copy")
+        problems = self.contents(tree)
+        self.assertIn("tests/suite/a/copy/data.yaml: not listed in SHA256SUMS", problems)
+        self.assertIn("tests/suite/a/copy/meta.yaml: not listed in SHA256SUMS", problems)
+
+    def test_case_linked_under_another_name(self):
+        tree = self.contents_tree()
+        os.symlink("case", tree.root / "tests/suite/a/copy")
+        self.assert_contents_fail(tree, "tests/suite/a/copy: a link inside a pinned directory")
+
+    def test_linked_case_directory(self):
+        # The listed files read through the link with the right digests.
+        tree = self.contents_tree()
+        shutil.move(tree.root / "tests/suite/a/case", tree.root / "elsewhere")
+        os.symlink(tree.root / "elsewhere", tree.root / "tests/suite/a/case")
+        problems = self.contents(tree)
+        self.assertIn("tests/suite/a/case: a link inside a pinned directory", problems)
+
+    def test_linked_file_with_the_right_contents(self):
+        tree = self.contents_tree()
+        path = tree.root / "tests/suite/a/case/data.yaml"
+        shutil.move(path, tree.root / "data.yaml")
+        os.symlink(tree.root / "data.yaml", path)
+        problems = self.contents(tree)
+        self.assertIn("tests/suite/a/case/data.yaml: a link inside a pinned directory", problems)
+
+    def test_linked_pinned_directory(self):
+        # The search for SHA256SUMS does not enter it, so its files would go unchecked.
+        tree = self.contents_tree()
+        os.symlink(tree.root / "tests/suite/a", tree.root / "tests/suite/c")
+        self.assert_contents_fail(tree, "tests/suite/c: a link to a pinned directory")
+
+    def test_missing_file(self):
+        tree = self.contents_tree()
+        (tree.root / "tests/suite/b/case/data.yaml").unlink()
+        self.assert_contents_fail(tree, "tests/suite/b/case/data.yaml: listed in SHA256SUMS")
+
+    def test_unlisted_fixture(self):
+        # A JSON file is no documentation or source, wherever it is.
+        tree = self.contents_tree()
+        tree.write("tests/suite/a/case/extra.json", "{}\n")
+        self.assert_contents_fail(tree, "tests/suite/a/case/extra.json: not listed")
+
+    def test_entry_listed_twice(self):
+        # A map from path to digest would keep one of the two and accept the file.
+        line = f"{digest(CASES['case/data.yaml'])}  case/data.yaml\n"
+        self.assert_contents_fail(self.contents_tree(line), "case/data.yaml is listed twice")
+
+    def test_malformed_lines(self):
+        right = digest(CASES["case/data.yaml"])
+        for line in (
+            f"{right} case/data.yaml",
+            f"{right.upper()}  case/data.yaml",
+            f"{right[:-1]}  case/data.yaml",
+            f"{right}  case/data.yaml ",
+            f"{right} *case/data.yaml",
+            "",
+            right,
+        ):
+            with self.subTest(line=line):
+                tree = self.contents_tree(line + "\n")
+                self.assert_contents_fail(tree, "not a digest, two spaces, a path")
+
+    def test_path_that_leaves_the_directory(self):
+        # Each names a file with the right digest, so following the path would accept it.
+        right = digest(CASES["case/data.yaml"])
+        for name in (
+            "../b/case/data.yaml",
+            "case/../case/data.yaml",
+            "./case/data.yaml",
+            "case//data.yaml",
+            "{root}/tests/suite/b/case/data.yaml",
+        ):
+            with self.subTest(name=name):
+                tree = self.contents_tree()
+                listed = name.format(root=tree.root)
+                tree.write(
+                    "tests/suite/a/SHA256SUMS",
+                    (tree.root / "tests/suite/a/SHA256SUMS").read_text() + f"{right}  {listed}\n",
+                )
+                self.assert_contents_fail(tree, f"{listed} leaves the directory")
+
+    def test_nested_sums(self):
+        # The inner directory is intact by its own SHA256SUMS, which the outer one does not list.
+        tree = self.contents_tree()
+        tree.write("tests/suite/a/inner/case.json", "{}\n")
+        tree.write("tests/suite/a/inner/SHA256SUMS", f"{digest('{}\n')}  case.json\n")
+        problems = self.contents(tree)
+        self.assertIn(
+            "tests/suite/a/inner/SHA256SUMS: a SHA256SUMS inside a pinned directory", problems
+        )
 
     def test_short_pin(self):
         tree = Tree()

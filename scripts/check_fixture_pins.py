@@ -1,6 +1,7 @@
 """Check that the test vectors and fixtures cite only the pins of `tests/sources.toml`."""
 
 import ast
+import hashlib
 import json
 import os
 import re
@@ -33,6 +34,11 @@ RESERVED = ("ethlib", "not established")
 GROUP_FIELDS = {"cases", "subset", "generator", "checked"}
 # A licence or a Python file pins no case.
 NOT_A_CASE = re.compile(r"(?:^|/)LICENSE$|\.py$")
+# A file of a pinned directory that its SHA256SUMS need not list: documentation or source.
+# That is a Markdown file, a Python file or a licence, and anything under `__pycache__`.
+NOT_A_FIXTURE = re.compile(r"(?:^|/)LICENSE$|\.md$|\.py$|(?:^|/)__pycache__/")
+# A line of a SHA256SUMS: a lowercase digest, two spaces and a path, as `sha256sum` writes them.
+SUMS_LINE = re.compile(r"([0-9a-f]{64})  (\S(?:.*\S)?)")
 # The tests that import the runtime oracles, and the lock file that pins their versions.
 TESTS = "bindings/python/tests"
 LOCK = "uv.lock"
@@ -428,15 +434,128 @@ def check(root: Path, members: dict[str, list[str]] | None = None) -> list[str]:
     return problems
 
 
+def safe_name(name: str) -> bool:
+    """Whether a listed path stays inside its directory: relative, with no `.` or `..` step."""
+    parts = name.split("/")
+    return (
+        not name.startswith("/")
+        and "\\" not in name
+        and all(part not in ("", ".", "..") for part in parts)
+        and parts[-1] != "SHA256SUMS"
+    )
+
+
+def file_digest(path: Path) -> str:
+    """The SHA-256 of a file, read in chunks."""
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def walk(directory: Path) -> tuple[list[str], list[str]]:
+    """The files and the links below a directory, relative to it, found without following a link."""
+    files, links = [], []
+    pending = [(str(directory), "")]
+    while pending:
+        current, prefix = pending.pop()
+        with os.scandir(current) as entries:
+            for entry in entries:
+                relative = prefix + entry.name
+                if entry.is_symlink():
+                    links.append(relative)
+                elif entry.is_dir(follow_symlinks=False):
+                    pending.append((entry.path, relative + "/"))
+                else:
+                    files.append(relative)
+    return sorted(files), sorted(links)
+
+
+def holds_sums(target: Path) -> bool:
+    """Whether a directory holds a SHA256SUMS, itself or below."""
+    return (target / "SHA256SUMS").is_file() or any(target.rglob("SHA256SUMS"))
+
+
+def check_contents(root: Path) -> list[str]:
+    """Every problem of the contents of the pinned directories, against their SHA256SUMS."""
+    problems = []
+    for tree in TREES:
+        top = root / tree
+        if not top.is_dir():
+            continue
+        files, links = walk(top)
+        # The search for SHA256SUMS follows no link.
+        # So a linked directory that holds one would go unchecked, and is reported.
+        for name in links:
+            target = (top / name).resolve()
+            if target.is_dir() and holds_sums(target):
+                problems.append(f"{tree}/{name}: a link to a pinned directory")
+        pinned = sorted(
+            name.removesuffix("SHA256SUMS").rstrip("/")
+            for name in files
+            if name == "SHA256SUMS" or name.endswith("/SHA256SUMS")
+        )
+        for relative in pinned:
+            directory = top / relative if relative else top
+            where = directory.relative_to(root).as_posix()
+            problems += check_directory(directory, where, files, links, relative)
+    return problems
+
+
+def check_directory(
+    directory: Path, where: str, files: list[str], links: list[str], relative: str
+) -> list[str]:
+    """Every problem of one pinned directory: its listing, its links and its file contents."""
+    # `files` and `links` are those of the whole tree, relative to its top.
+    problems = []
+    prefix = f"{relative}/" if relative else ""
+    problems += [
+        f"{where}/{name[len(prefix) :]}: a link inside a pinned directory"
+        for name in links
+        if name.startswith(prefix)
+    ]
+    listed: dict[str, str] = {}
+    lines = (directory / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+    for number, line in enumerate(lines, 1):
+        if line.startswith("#"):
+            continue
+        match = SUMS_LINE.fullmatch(line)
+        if match is None:
+            problems.append(f"{where}/SHA256SUMS:{number}: not a digest, two spaces, a path")
+            continue
+        digest, name = match.groups()
+        if not safe_name(name):
+            problems.append(f"{where}/SHA256SUMS:{number}: {name} leaves the directory")
+        elif name in listed:
+            problems.append(f"{where}/SHA256SUMS:{number}: {name} is listed twice")
+        else:
+            listed[name] = digest
+    present = [name[len(prefix) :] for name in files if name.startswith(prefix)]
+    for name in present:
+        if name.endswith("/SHA256SUMS"):
+            problems.append(f"{where}/{name}: a SHA256SUMS inside a pinned directory")
+        elif name != "SHA256SUMS" and name not in listed and not NOT_A_FIXTURE.search(name):
+            problems.append(f"{where}/{name}: not listed in SHA256SUMS")
+    found = set(present)
+    for name, digest in sorted(listed.items()):
+        if name not in found:
+            problems.append(f"{where}/{name}: listed in SHA256SUMS but missing")
+        elif file_digest(directory / name) != digest:
+            problems.append(f"{where}/{name}: its contents differ from SHA256SUMS")
+    return problems
+
+
 def main() -> int:
     """Print each problem that the check finds, and return the exit code."""
     cache = os.environ.get(ARCHIVES, "")
     members = archive_members(ROOT, Path(cache) if cache else None)
-    problems = check(ROOT, members)
+    problems = check(ROOT, members) + check_contents(ROOT)
     for problem in problems:
         print(problem, file=sys.stderr)
     if not problems:
         print(f"Every test cites the pins of {SOURCES}.")
+        print("Every pinned file matches its SHA256SUMS, and every fixture is listed.")
         if members:
             print(f"The groups of {len(members)} archives match their member lists in {cache}.")
     return 1 if problems else 0
