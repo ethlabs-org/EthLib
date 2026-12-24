@@ -149,7 +149,8 @@ theorem processParentExecutionPayload_exists_ok [NeZero preset.SLOTS_PER_HISTORI
     have total : pendingBuilderTotal funded (by decide) index =
         pendingBuilderTotal settled (by decide) index := by
       simp only [pendingBuilderTotal, kept.2.1, kept.2.2, frame.payments, frame.withdrawals]
-    have settledLe := pendingBuilderTotal_settleParentPayment_le settledOk index
+    have settledLe := (pendingBuilderTotal_settleParentPayment_le settledOk index).trans
+      (Nat.add_le_add_left (lateParentValue_le index) _)
     have covered := room.payments.covered.covered index
     have balance : builderBalance state (by decide) index < 2 ^ 64 := by
       unfold builderBalance

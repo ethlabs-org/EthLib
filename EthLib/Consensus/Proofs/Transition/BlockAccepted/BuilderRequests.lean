@@ -279,13 +279,31 @@ theorem settleParentPayment_exists_ok (slots : preset.SLOTS_PER_EPOCH ≠ 0) :
   · dsimp only
     split <;> exact ⟨_, rfl⟩
 
-/-- After the payment of the parent, no builder owes more than its balance covered before.
+/-- The value that the payment of an old parent adds to what a builder owes.
 
-The debt before covers what the builder owes and the value of its latest unpaid bid. -/
+A parent older than the previous epoch has no pending payment left.
+
+The parent payload then queues the value of its bid, for the builder that made it. -/
+def lateParentValue (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
+    (index : BuilderIndex) : Nat :=
+  let bid := state.latestExecutionPayloadBid gloas
+  if parentPaymentPosition state = none ∧ bid.builderIndex = index then bid.value.toNat else 0
+
+/-- The reserve for the latest bid covers what the payment of an old parent adds. -/
+theorem lateParentValue_le (index : BuilderIndex) :
+    lateParentValue state gloas index ≤ lateBidValue state gloas index := by
+  unfold lateParentValue lateBidValue latePaymentOpen
+  dsimp only
+  split
+  · rename_i late
+    simp [late.1, late.2]
+  · exact Nat.zero_le _
+
+/-- The payment of the parent adds at most the value of an old parent to what a builder owes. -/
 theorem pendingBuilderTotal_settleParentPayment_le
     (computed : settleParentPayment state gloas = .ok after) (index : BuilderIndex) :
     pendingBuilderTotal after gloas index ≤
-      pendingBuilderTotal state gloas index + lateBidValue state gloas index := by
+      pendingBuilderTotal state gloas index + lateParentValue state gloas index := by
   unfold settleParentPayment at computed
   split at computed
   · rw [pendingBuilderTotal_settleBuilderPayment (liftAccessor_ok.mp computed)]
@@ -294,9 +312,7 @@ theorem pendingBuilderTotal_settleParentPayment_le
     dsimp only at computed
     split at computed
     · cases computed
-      have opened : latePaymentOpen state gloas = true := by
-        simp only [latePaymentOpen, found]
-      simp only [pendingBuilderTotal, lateBidValue, opened, and_true, Array.toList_push,
+      simp only [pendingBuilderTotal, lateParentValue, found, true_and, Array.toList_push,
         owedBy_append]
       split <;> simp_all [owedBy] <;> omega
     · cases computed
