@@ -325,7 +325,7 @@ def write_block_gossip(state, anchor, block):
     """A block below, at and above the limit on the signatures of its slashings.
 
     Then blocks whose attestation or slashing has one signature for each set bit or index, one
-    signature fewer, or one more.
+    signature fewer, or one more. Then blocks that fail two checks, each rejected for the first.
     """
     start = izar.seconds_to_milliseconds(state.genesis_time)
     time_ms = int(izar.compute_time_at_slot_ms(start, BLOCK_SLOT))
@@ -333,9 +333,11 @@ def write_block_gossip(state, anchor, block):
     half = int(izar.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK) // 2
     epoch = izar.compute_epoch_at_slot(BLOCK_SLOT)
 
-    def signed_with(attestations=(), slashings=()):
+    def signed_with(attestations=(), slashings=(), parent=None):
         # The topic counts the signatures, and leaves the operations to the block's own checks.
         message = block.message.copy()
+        if parent is not None:
+            message.parent_root = parent
         message.body.attestations = izar.Attestations(data=list(attestations))
         message.body.attester_slashings = izar.AttesterSlashings(data=list(slashings))
         signature = sign(
@@ -374,6 +376,75 @@ def write_block_gossip(state, anchor, block):
         data = write_gossip("beacon_block", case, state, anchor, signed, time_ms)
         reason = f"attester slashing attestation {number} has the wrong number of signatures"
         assert data["reason"] == (reason if change else "none"), (case, data)
+
+    def short_vote(bits):
+        # The topic never verifies an attestation's signatures, so empty ones stand in for them.
+        return izar.Attestation(
+            aggregation_bits=izar.AggregationBits(data=[True] * bits),
+            signature=izar.XMSSSignatures(data=[izar.XMSSSignature()] * (bits - 1)),
+        )
+
+    def shortened(first, second, numbers):
+        slashing = double_vote(state, first, second)
+        for number in numbers:
+            drop_last_signature((slashing.attestation_1, slashing.attestation_2)[number - 1])
+        return slashing
+
+    def write_rejected(case, signed, reason):
+        data = write_gossip("beacon_block", case, state, anchor, signed, time_ms)
+        assert (data["outcome"], data["reason"]) == ("reject", reason), (case, data)
+        # Each check that fails comes before the proposer's signature, so nothing is verified.
+        trace = OUT / "gossip" / "beacon_block" / case / "xmss_verify.yaml"
+        assert trace.read_text() == "", case
+
+    # Blocks that fail two checks: the topic gives the reason of the first in its order.
+    too_many = "too many signatures"
+    unknown = izar.Root(b"\x09" * 32)
+    assert unknown != block.message.parent_root
+    # 65 slashing signatures, one over their limit, ahead of an attestation one signature short.
+    over = double_vote(state, list(range(half + 1)), list(range(half)))
+    write_rejected(
+        "too_many_signatures_before_attestation_signatures",
+        signed_with(attestations=[short_vote(2)], slashings=[over]),
+        too_many,
+    )
+    # 129 set bits, one over the limit, in an attestation with 128 signatures.
+    bits = int(izar.MAX_ATTESTATION_SIGNATURES_PER_BLOCK) + 1
+    encoded = izar.ssz_serialize(signed_with(attestations=[short_vote(bits)]))
+    decoded = izar.ssz_deserialize(izar.SignedBeaconBlock, encoded)
+    wide = decoded.message.body.attestations[0]
+    assert len(wide.aggregation_bits) == bits
+    assert izar.get_set_bit_count(wide.aggregation_bits) == bits
+    assert len(wide.signature) == bits - 1
+    write_rejected(
+        "too_many_attestation_signatures_before_attestation_signatures", decoded, too_many
+    )
+    write_rejected(
+        "attestation_signatures_before_attester_slashing_signatures",
+        signed_with(attestations=[short_vote(2)], slashings=[shortened([0, 1], [0, 1], [1])]),
+        wrong,
+    )
+    write_rejected(
+        "attester_slashing_both_attestations_one_signature_short",
+        signed_with(slashings=[shortened([0, 1], [0, 1], [1, 2])]),
+        "attester slashing attestation 1 has the wrong number of signatures",
+    )
+    # Attestation 2 of the first slashing comes before attestation 1 of the second.
+    write_rejected(
+        "attester_slashing_signatures_in_slashing_order",
+        signed_with(slashings=[shortened([0, 1], [0, 1], [2]), shortened([2, 3], [2, 3], [1])]),
+        "attester slashing attestation 2 has the wrong number of signatures",
+    )
+    write_rejected(
+        "attestation_signatures_before_unknown_parent",
+        signed_with(attestations=[short_vote(2)], parent=unknown),
+        wrong,
+    )
+    write_rejected(
+        "too_many_signatures_before_unknown_parent",
+        signed_with(slashings=[over], parent=unknown),
+        too_many,
+    )
 
 
 def main():

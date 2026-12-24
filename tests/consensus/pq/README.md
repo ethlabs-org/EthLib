@@ -100,6 +100,12 @@ Eight more follow the cases of `test_gossip_beacon_block.py` that PR 6076 adds.
 A block with one attestation has one signature for each set bit, one fewer or one more.
 A block with one slashing names two indices in each attestation.
 It has one signature for each index, or one fewer or one more in attestation 1 or in attestation 2.
+Seven blocks fail two checks, and each is rejected for the one that comes first.
+The limit on signatures comes before a short attestation: a slashing of 65 signatures, or one attestation of 129 set bits and 128 signatures.
+A short attestation comes before a short slashing.
+Within one slashing, attestation 1 comes before attestation 2.
+Across two slashings, attestation 2 of the first comes before attestation 1 of the second.
+A short attestation, or a slashing of 65 signatures, comes before an unknown parent.
 
 The family `izar-digest` decodes the block and its envelope under the Izar digest, as gossip and as response chunks, and reads each payload as Izar's type.
 
