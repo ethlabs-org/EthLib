@@ -347,6 +347,7 @@ public import EthLib.Consensus.Proofs.Transition.Block
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Bid
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.BuilderRequests
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ParentPayload
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Requests
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Room
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Signed
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Slashings
