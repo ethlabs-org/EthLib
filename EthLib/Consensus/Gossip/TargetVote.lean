@@ -50,7 +50,9 @@ def isCheckpointOfKnownChain (checkpoint : Checkpoint) : Except ForkChoiceError 
 
 /-- Whether a known block is the checkpoint block of an epoch on a known chain, or its parent.
 
-An honest attester that has not seen the last block before its vote can vote for the parent. -/
+An honest attester that has not seen the last block before its vote can vote for the parent.
+
+One that has not seen the last two can vote for the block before them, and the rule ignores that. -/
 def isPlausibleTarget (target : Checkpoint) : Except ForkChoiceError Bool := do
   if ← view.isCheckpointOfKnownChain target then return true
   (view.importedChildren target.root).anyM fun (_, child) =>
@@ -65,7 +67,9 @@ def targetState (target : Checkpoint) : Except ForkChoiceError (BeaconState pres
 
 They never read the head of the view.
 
-A state that cannot be computed is an error, and not a reason to reject. -/
+A state or an ancestor that cannot be computed is an error, and not a reason to reject.
+
+A client that turns such an error into a reject departs from the rule. -/
 def validateSingleAttestationAtTarget (seen : Seen) (statuses : PayloadStatuses)
     (attestation : SingleAttestationPq) (currentTimeMs subnetId : UInt64) :
     Except ForkChoiceError ValidationResult :=

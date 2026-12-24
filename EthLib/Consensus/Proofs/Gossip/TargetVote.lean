@@ -14,7 +14,12 @@ This is about a proposed rule for the Izar vote topic, which no specification ha
 
 - When one node accepts a vote, no node that agrees on the shared blocks rejects it.
 - No such node rejects the vote of an honest attester, whatever the heads of the two nodes are.
+- A node that can compute what the rule reads accepts that vote.
 - The limit on targets lets a vote through when it is for a block after its target, or for a leaf.
+
+"Not rejected" means accepted, ignored or an error.
+
+An error says that the node cannot compute the state of the target, or lacks a block of the chain.
 -/
 
 @[expose] public section
@@ -248,9 +253,11 @@ structure Sound (config : Config) (checks : SignatureChecks) (view : CrossingVie
 
 /-- **A sound vote is not rejected.**
 
-The receiver did not find the voted block invalid.
+The receiver did not find the voted block invalid, which follows when all nodes judge blocks alike.
 
-When the vote sees a payload, the receiver did not find that payload invalid. -/
+When the vote sees a payload, the receiver did not find that payload invalid.
+
+The outcome can be an error. -/
 theorem Sound.neverRejects {view : CrossingView preset} {vote : SingleAttestationPq} {seen : Seen}
     {statuses : PayloadStatuses} {currentTimeMs : UInt64} (sound : Sound config checks view vote)
     (blockValid : (view.header? vote.data.beaconBlockRoot).isSome →
@@ -337,7 +344,9 @@ theorem Sound.of_values {view : CrossingView preset} {vote : SingleAttestationPq
 
 The two nodes can have different heads, clocks, finalized checkpoints and messages seen.
 
-The receiver did not find the voted block or the payload that the vote sees invalid. -/
+The receiver did not find the voted block or the payload that the vote sees invalid.
+
+The outcome at the receiver can be an error. -/
 theorem neverRejects_of_accepted {vote : SingleAttestationPq} {firstSeen seen : Seen}
     {firstStatuses statuses : PayloadStatuses} {firstTimeMs currentTimeMs subnetId : UInt64}
     (agree : Agree one two)
@@ -458,14 +467,26 @@ theorem validateSingleAttestationAtTarget_head (view : CrossingView preset) (hea
 
 /-! ## Targets that the limit lets through -/
 
+/-- A block is its own ancestor at its slot and at each later one. -/
+private theorem ancestor_self {view : CrossingView preset} {root parentRoot : Root}
+    {blockSlot slot : Slot} (header : view.header? root = some (blockSlot, parentRoot))
+    (low : blockSlot ≤ slot) : view.ancestor root slot = .ok root := by
+  rw [CrossingView.ancestor]
+  split
+  · simp_all
+  · rename_i same
+    cases header.symm.trans same
+    rw [ite_eq_left low]
+
 /-- The ancestor of a block at a slot is at or below the slot.
 
-When it is another block, a known child of it is above the slot. -/
+When it is another block, a child of it on the chain is above the slot. -/
 private theorem ancestor_child {view : CrossingView preset} {root found : Root} {slot : Slot}
     (reached : view.ancestor root slot = .ok found) :
     (∃ low parent, view.header? found = some (low, parent) ∧ low ≤ slot) ∧
-      (found ≠ root → ∃ child childSlot, view.header? child = some (childSlot, found) ∧
-        slot < childSlot) := by
+      (found ≠ root → ∃ child childSlot top parent, view.header? child = some (childSlot, found) ∧
+        slot < childSlot ∧ view.ancestor root childSlot = .ok child ∧
+        view.header? root = some (top, parent) ∧ childSlot ≤ top) := by
   fun_induction view.ancestor root slot with
   | case1 | case3 | case5 => cases reached
   | case2 root blockSlot parentRoot header low =>
@@ -475,8 +496,27 @@ private theorem ancestor_child {view : CrossingView preset} {root found : Root} 
     obtain ⟨below, child⟩ := step reached
     refine ⟨below, fun _ => ?_⟩
     by_cases same : found = parentRoot
-    · exact ⟨root, blockSlot, same ▸ header, UInt64.not_le.mp high⟩
-    · exact child same
+    · exact ⟨root, blockSlot, blockSlot, parentRoot, same ▸ header, UInt64.not_le.mp high,
+        ancestor_self header (UInt64.le_refl _), header, UInt64.le_refl _⟩
+    · obtain ⟨child, childSlot, top, parent, childHeader, later, onChain, topHeader, under⟩ :=
+        child same
+      cases parentFound.symm.trans topHeader
+      have notHere : ¬ blockSlot ≤ childSlot :=
+        UInt64.not_le.mpr (UInt64.lt_of_le_of_lt under lower)
+      refine ⟨child, childSlot, blockSlot, parentRoot, childHeader, later, ?_, header,
+        UInt64.le_of_lt (UInt64.not_le.mp notHere)⟩
+      rw [CrossingView.ancestor]
+      split
+      · simp_all
+      · rename_i sameHeader
+        cases header.symm.trans sameHeader
+        rw [ite_eq_right notHere]
+        split
+        · simp_all
+        · rename_i sameParent
+          cases parentFound.symm.trans sameParent
+          rw [dite_eq_left lower]
+          exact onChain
 
 private theorem mem_importedChildren {view : CrossingView preset} {root child : Root} {slot : Slot}
     (header : view.header? child = some (slot, root)) (valid : (view.state? child).isSome) :
@@ -495,17 +535,17 @@ private theorem mem_importedChildren {view : CrossingView preset} {root child : 
 
 The voted block is another block than the target, so it is after the start of the target epoch.
 
-The node holds the state of each block that it knows on the chain between the two. -/
+The node holds the state of each ancestor of the voted block. -/
 theorem isPlausibleTarget_of_later_block {view : CrossingView preset} {root : Root}
     {target : Checkpoint} (targetOf : view.checkpointBlock root target.epoch = .ok target.root)
     (later : root ≠ target.root)
-    (valid : ∀ block, (view.header? block).isSome → (view.state? block).isSome) :
+    (valid : ∀ block slot, view.ancestor root slot = .ok block → (view.state? block).isSome) :
     view.isPlausibleTarget target = .ok true := by
   unfold checkpointBlock at targetOf
   obtain ⟨start, startOf, reached⟩ := bind_ok_iff.mp targetOf
   obtain ⟨⟨low, parent, header, below⟩, child⟩ := ancestor_child reached
-  obtain ⟨child, childSlot, childHeader, above⟩ := child later.symm
-  have member := mem_importedChildren childHeader (valid child (by simp [childHeader]))
+  obtain ⟨child, childSlot, _, _, childHeader, above, onChain, -, -⟩ := child later.symm
+  have member := mem_importedChildren childHeader (valid child childSlot onChain)
   have known : view.isCheckpointOfKnownChain target = .ok true := by
     unfold isCheckpointOfKnownChain
     simp only [startOf, header, bind, Except.bind, pure, Except.pure]
@@ -625,7 +665,9 @@ The two nodes agree on the blocks and the states that both hold.
 
 The receiver did not find the voted block or the payload that the vote sees invalid.
 
-It can still ignore the vote, for example when it does not know the block. -/
+It can still ignore the vote, for example when it does not know the block.
+
+It can also give an error, when it cannot compute what the rule reads (`HonestVote.accepted`). -/
 theorem HonestVote.neverRejects {duty : BeaconState preset .pq} {vote : SingleAttestationPq}
     {seen : Seen} {statuses : PayloadStatuses} {currentTimeMs : UInt64}
     (honest : HonestVote config checks one duty vote) (agree : Agree one two)
@@ -639,6 +681,102 @@ theorem HonestVote.neverRejects {duty : BeaconState preset .pq} {vote : SingleAt
       currentTimeMs 0) :=
   (Sound.of_values agree honest.index honest.epoch honest.target honest.block honest.sameSlot
     honest.startOf (honest.targetChecks maxLookahead ring)).neverRejects blockValid payloadValid
+
+/-- **A node that can compute what the rule reads accepts an honest vote, whatever its head is.**
+
+- It has seen no vote of the attester for the epoch, and its clock allows the slot.
+- It knows the voted block and its state, and the target passes the limit.
+- Its finalized checkpoint is on the chain of the vote, and not after the target.
+- It has verified the payload that the vote sees, if any.
+- The attester was in the registry at the start of the epoch. -/
+theorem HonestVote.accepted {duty : BeaconState preset .pq} {vote : SingleAttestationPq}
+    {seen : Seen} {statuses : PayloadStatuses} {currentTimeMs : UInt64} {targetBlock : Root}
+    {state : BeaconState preset .pq}
+    (honest : HonestVote config checks one duty vote) (agree : Agree one two)
+    (fresh : (vote.data.target.epoch, vote.attesterIndex) ∉ seen.attestationValidatorEpochs)
+    (known : (two.header? vote.data.beaconBlockRoot).isSome)
+    (valid : (two.state? vote.data.beaconBlockRoot).isSome)
+    (clock : voteTimeOutcome config two.izar vote.data.slot currentTimeMs
+      "attestation slot is from a future slot"
+      "attestation epoch is not current or previous epoch" = .ok accept)
+    (izar : config.IZAR_FORK_EPOCH ≤ vote.data.target.epoch)
+    (finalizedBefore : two.izar.finalizedCheckpoint.epoch ≤ vote.data.target.epoch)
+    (finalizedOn : two.checkpointBlock vote.data.beaconBlockRoot
+      two.izar.finalizedCheckpoint.epoch = .ok two.izar.finalizedCheckpoint.root)
+    (targetOf : two.checkpointBlock vote.data.beaconBlockRoot vote.data.target.epoch =
+      .ok targetBlock)
+    (plausible : two.isPlausibleTarget vote.data.target = .ok true)
+    (stateOf : two.targetState config checks vote.data.target = .ok state)
+    (registered : vote.attesterIndex.toNat < honest.start.validators.data.size)
+    (payload : vote.data.index = 1 → two.isPayloadVerified vote.data.beaconBlockRoot = true ∧
+      statuses.get vote.data.beaconBlockRoot ≠ PAYLOAD_STATUS_NOT_VALIDATED ∧
+      statuses.get vote.data.beaconBlockRoot ≠ PAYLOAD_STATUS_INVALIDATED)
+    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 1 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
+    two.validateSingleAttestationAtTarget config checks seen statuses vote currentTimeMs 0 =
+      .ok accept := by
+  cases agree.targetState honest.startOf stateOf
+  cases agree.checkpointBlock honest.target targetOf
+  have passes := honest.targetChecks maxLookahead ring
+  have same : getCurrentEpoch duty = getCurrentEpoch honest.start :=
+    honest.dutyEpoch.trans honest.startEpoch.symm
+  have kept := dutiesKept_of_run honest.run same
+  obtain ⟨committees, -⟩ := kept.run.committees_count_of_sameEpoch same
+    (epoch := vote.data.target.epoch) (by rw [honest.startEpoch]; omega)
+    (le_activityFixedEpoch maxLookahead (by rw [honest.startEpoch]; omega))
+    (by rw [honest.dutyEpoch]; omega)
+  have committeeOf : getBeaconCommittee honest.start vote.data.slot vote.committeeIndex =
+      .ok honest.committee := by
+    rw [← committees _ _ honest.epoch.symm, honest.committeeOf]
+  have countOf : getCommitteeCountPerSlotChecked honest.start vote.data.target.epoch =
+      .ok (getCommitteeCountPerSlot honest.start vote.data.target.epoch) := by
+    unfold getBeaconCommittee at committeeOf
+    obtain ⟨pair, shuffleOf, -⟩ := bind_ok_iff.mp committeeOf
+    rw [honest.epoch]
+    exact getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOf
+  have attesterOf : getValidator honest.start vote.attesterIndex =
+      .ok honest.start.validators.data[vote.attesterIndex.toNat] :=
+    getValidator_eq_ok_iff.mpr (Array.getElem?_eq_getElem registered)
+  have rootOf : signingRootAtEpoch config honest.start DOMAIN_BEACON_ATTESTER
+      vote.data.target.epoch vote.data = .ok honest.signingRoot := by
+    rw [← honest.signingRootOf]
+    unfold signingRootAtEpoch getDomain
+    simp only [Option.getD_some, kept.forkVersions, kept.genesisValidatorsRoot]
+  obtain ⟨⟨slot, parent⟩, headerOf⟩ := Option.isSome_iff_exists.mp known
+  have first := agree.headers _ _ _ honest.block headerOf
+  have sameSlot : slot = vote.data.slot → vote.data.index = 0 := by
+    simpa [first] using honest.sameSlot
+  have payloadPasses : two.payloadOutcome statuses vote.data = .ok accept := by
+    unfold payloadOutcome
+    simp only [headerOf]
+    by_cases sees : vote.data.index = 1
+    · obtain ⟨verified, validated, notInvalid⟩ := payload sees
+      have later : slot ≠ vote.data.slot := fun equal => by
+        have := sameSlot equal
+        rw [sees] at this
+        cases this
+      simp [sees, later, verified, validated, notInvalid, ignoreUnless, rejectUnless, andThen,
+        pure, Except.pure]
+    · by_cases here : slot = vote.data.slot
+      · simp [here, sameSlot here, pure, Except.pure]
+      · simp [sees, here, pure, Except.pure]
+  have voted : two.votedBlockOutcome vote.data.beaconBlockRoot = accept := by
+    simp [votedBlockOutcome, known, valid, ignoreUnless, rejectUnless, andThen]
+  have dataIndex : dataIndexOutcome .pq vote.data.index "attestation data index is non-zero"
+      "attestation data index must be 0 or 1" = accept := by
+    simp [dataIndexOutcome, honest.index, rejectUnless]
+  have inRange := passes.count _ countOf
+  have member : honest.committee.contains vote.attesterIndex = true := by
+    simpa using honest.member
+  have signed := passes.signed _ _ attesterOf rootOf
+  have epoch : (vote.data.target.epoch == computeEpochAtSlot preset vote.data.slot) = true := by
+    simp [honest.epoch]
+  unfold validateSingleAttestationAtTarget
+  simp only [List.contains_eq_mem, member, fresh, dataIndex, voted, clock, epoch, izar,
+    finalizedBefore, finalizedOn, targetOf, plausible, stateOf, countOf, inRange, committeeOf, attesterOf, rootOf,
+    signed, passes.source, payloadPasses, decide_true, decide_false, Bool.not_false,
+    beq_self_eq_true, bind, Except.bind, Except.mapError, ignoreUnless_andThenM,
+    rejectUnless_andThenM, accept_andThenM, ↓reduceIte]
 
 end CrossingView
 
