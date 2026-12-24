@@ -9,10 +9,58 @@ Not yet released.
 
 ### Proof additions
 
-- In Lean, a frame of the state transition keeps the current and the previous epoch, and 63 proofs read that in place of their own walk through the slot ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
+- In Lean, a frame of the state transition keeps the current and the previous epoch, and 59 proofs read that in place of their own walk through the slot ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
   `Frame.epochs` (new, `Consensus/Proofs/Transition/Invariants.lean`) states it for every frame, and so for every block, pending, epoch, mutator and vote frame.
   These proofs read the current-epoch equality, and where needed the previous-epoch equality, from the frame.
   No existing statement changes.
+
+- In Lean, `Execution.slotPaymentReleased_of_included_votes` (new, `Consensus/Proofs/ForkChoice/ProposerPayment.lean`) proves that the end of the next epoch queues a funded Gloas proposer payment at quorum ([#7241](https://github.com/ethereum/EthLib/pull/7241)).
+  Callers can give the tracked voters' target votes in blocks of the same run in place of their final participation flags.
+  `Run.targetFlag_of_included` (new, `Consensus/Proofs/Transition/IncludedJustification.lean`) covers a vote included in its own epoch or in the following one.
+  In the same folder, `BlockCredits.FlagKeeps.of_below` and `BlockCredits.flagKeepsLaws` (was the private `BlockCredits.growsLaws`) (`BlockCredits.lean`) and `Run.last_mem` (`ChainRoots.lean`) are now public.
+  No existing public statement changes.
+
+- In Lean, `tracksPromise_of_receiveRpc` (new, `Networking/Proofs/Gossip/Promises.lean`) follows one IWANT promise across scored router calls, including disconnections and decay ([#7238](https://github.com/ethereum/EthLib/pull/7238)).
+  `OneExtraPromise.tracksPromise` (new, same file) states the same for two scored routers with the same router state, whose scores differ by one promise occurrence.
+  A first delivery fulfils the promise, and decay can erase it when the advertiser's retained score expires.
+  A promise still pending at the first heartbeat past its deadline is removed there.
+  The advertiser's behaviour penalty counter is then one higher than in the same run without that promise, and no other entry differs.
+  No existing statement changes.
+
+- In Lean, from Glamsterdam, SELFDESTRUCT with less gas than the price that it checks before it reads the beneficiary halts the frame ([#7236](https://github.com/ethereum/EthLib/pull/7236)).
+  `price_shortG_of_selfdestruct` and `price_short_of_selfdestruct` (new, `Execution/Proofs/Evm/Logic/FaultTables.lean`) state that, with the one-counter gas meter, the frame halts out of gas, or in a static frame on the write, and keeps its starting state and substate.
+  Besides the opcode, the premises are that the fork is Glamsterdam or later and that the gas is below the price for a beneficiary that gets no new account: 5000, plus 3000 when the beneficiary is cold.
+  `selfdestructStep_eq_error_of_gas_lt` (new, same file) states the failure of the step that both rules use.
+  No existing statement changes.
+
+- In Lean, two lists of light client update candidates from one consensus run with the same members keep the same best update for each sync committee period ([#7235](https://github.com/ethereum/EthLib/pull/7235)).
+  `bestUpdatesByPeriod_eq_of_mem_iff_of_run` (new, `Consensus/Proofs/BeaconApi/LightClientRun.lean`) proves it, for candidates derived from block steps of the run (`AnyLightClientUpdate.OfRun`, new, same file).
+  The finalized block that the node passes must depend only on the attested post-state.
+
+- In Lean, `queuePreActivation_writes` (new, `Consensus/Proofs/Transition/Upgrade.lean`) states that queueing a validator that is not yet active, at the Electra upgrade, writes only the registry, the balances and the pending deposits ([#7234](https://github.com/ethereum/EthLib/pull/7234)).
+  The 8 proofs in 8 files that unfolded the step only to reach this fact now read it from the lemma.
+  No existing statement changes.
+
+- In Lean, a full stack halts the frame on a stack overflow at NUMBER, GASLIMIT, GASPRICE, DIFFICULTY before Paris, BASEFEE from London and BLOBBASEFEE from Dencun, with gas for the price ([#7233](https://github.com/ethereum/EthLib/pull/7233)).
+  The number that the opcode reads must fit a word.
+  `stack_overflowG_of_readNumber` and `stack_overflow_of_readNumber` (new, `Execution/Proofs/Evm/Logic/FaultTables.lean`) state that, with the one-counter gas meter, the frame halts and keeps its starting state and substate.
+  `readNumber_of_lt`, which reads such a number as a word, is now public in `Execution/Proofs/Evm/Instructions/EnvironmentData.lean`.
+  It was private in `Execution/Proofs/Evm/Logic/Rules.lean`.
+  No existing statement changes.
+
+- In Lean, five more proofs about the end of a paid call read `finishCall_eq_ok` in place of their own walk through `finishCall` ([#7232](https://github.com/ethereum/EthLib/pull/7232)).
+  They are `sends_finishCall` and `callStep_target_ne` in `Execution/Proofs/Evm/Call/StepRules.lean`, and in the same folder `keeps_finishCall` (`MemoryPaid.lean`), `shortCaller_finishCall` (`NoninterferenceRun.lean`) and `sameMoves_callStep` (`LoggedMoves.lean`).
+  No existing statement changes.
+
+- In Lean, before Altair, the Beacon API ideal attestation rewards compute at the end of each epoch of a bounded run after the genesis epoch ([#7223](https://github.com/ethereum/EthLib/pull/7223)).
+  `idealAttestationRewards_ok_of_run` (new, `Consensus/Proofs/BeaconApi/RewardsRun.lean`) runs justification and finalization, as the answer does, and derives the hypotheses of `idealAttestationRewards_ok_of_lt_altair` on the state they give.
+  `idealAttestationRewards_ok_mainnet` (new, same file) states it on mainnet, for a chain with blocks (`ChainHolds`) of 6500 epochs from a start epoch of at most `2^40`, with a budget of `2^57` Gwei.
+  `RunConditions.slot_add_historicalRoot_lt`, `PendingResolved.of_processJustificationAndFinalization` and `PendingWellFormed.of_processJustificationAndFinalization` (new) share facts that the epoch proofs proved inline, and `Shaped.le_largest` is now public.
+  No existing statement changes.
+
+- In Lean, on mainnet and minimal, a store that the handlers build with a forward clock never answers the attestation data with code 500, if it has a head and the empty slots from the head state succeed ([#7221](https://github.com/ethereum/EthLib/pull/7221)).
+  `produceAttestationData_ne_internal_of_forwardReachable_mainnet` and `produceAttestationData_ne_internal_of_forwardReachable_minimal` (new, `Consensus/Proofs/BeaconApi/ValidatorDataReachable.lean`) drop the four hypotheses of the general theorem on the preset and the configuration.
+  No existing public statement changes.
 
 - In Lean, the base price of CREATE and CREATE2 is at least 12000 execution gas at every fork ([#7218](https://github.com/ethereum/EthLib/pull/7218)).
   `createBaseCost_ge` (new, `Execution/Evm/Call/Create.lean`) states it; the price is 32000 before Glamsterdam (Yellow Paper Appendix G) and 12000 from it (EIP-8038).
@@ -679,6 +727,12 @@ Not yet released.
   `toRecordedRoot_le_of_contains`, `toRecordedRoot_conflicting_postForkRoots`, `toRecordedRoot_conflicting_finalized`, `checkpointWeights_epoch_lt_of_split` and `exists_forkedSets_of_split` (new) discharge parts of the premises of the forked accountable safety theorem.
   `header_binding` (`Consensus/Proofs/DirectSafety/Hashes.lean`) is now public.
 
+- In Lean, `ProposalAt.extendsPayload_of_skipped_slots` (new, `Consensus/Proofs/ForkChoice/BuilderReveal.lean`) proves when an honest proposer extends a timely, available payload after one or more skipped slots ([#6515](https://github.com/ethereum/EthLib/issues/6515)).
+  The proposer must be up to date with the block in the slot after the first skipped slot.
+  The selected voters of the first skipped slot must have no committee duty in a later epoch before the proposal.
+  The theorem shows that their latest votes support the full node and gives both the beacon parent root and the execution parent hash.
+  The result for one skipped slot, `ProposalAt.extendsPayload_of_skipped_slot`, keeps its statement and now follows from the new theorem.
+
 - In Lean, `ProposalAt.extendsPayload_of_skipped_slot` (new, `Consensus/Proofs/ForkChoice/BuilderReveal.lean`) proves when an honest proposer extends a timely, available payload after one skipped slot ([#7217](https://github.com/ethereum/EthLib/pull/7217)).
   The proposer and the selected honest voters hold the block and no child of it in the skipped slot, and their heads go through its pending node.
   Each voter sees payload committee majorities for timeliness and data availability, and the votes reach the proposer in time.
@@ -693,6 +747,13 @@ Not yet released.
   `ProposalAt.extendsPayload_of_timely_of_votes` (new, same file) uses the two payload committee majorities and a viable full node to show that the proposal builds on the payload.
   `Store.isAncestor_getHead_of_stakeAgainstNode_add_lt_of_gloas` (new, `Consensus/Proofs/ForkChoice/ProposerBoost.lean`) states the step in the store.
   Votes at or below a block that outweigh all conflicting votes plus the boost put it on the head's chain.
+
+- In Lean, from Gloas, later honest heads descend from an honest child and the full node of its parent under explicit vote, timing and stake conditions ([#7239](https://github.com/ethereum/EthLib/pull/7239), part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
+  `ProposalAt.isAncestor_full_on_honest_heads_of_timely_of_votes` (new, `Consensus/Proofs/ForkChoice/BuilderReveal.lean`) covers up-to-date receivers from the start of the slot after the child through a time limit.
+  Each receiver must hold the child and read its target at the start of that slot, and no such store may hold a block at the parent root of the anchor.
+  At each such event the child must stay viable, and supporters must outweigh all conflicting stake plus the proposer boost there.
+  The supporters are honest voters for the child at its slot or honest validators with a later latest vote; support survives vote replacement.
+  No existing statement changes.
 
 - In Lean, an honest proposal of the next slot above a block whose payload came on time applies that payload and queues the payment that its builder owes ([#7032](https://github.com/ethereum/EthLib/pull/7032)).
   `ProposalAt.paymentRelease_of_timely` (new, `Consensus/Proofs/ForkChoice/BuilderReveal.lean`) needs a parent other than the anchor block and a head through it.
@@ -6810,6 +6871,18 @@ Not yet released.
   `traceOn` (new, `Execution/Exports/Transactions.lean`) is the run step of the EIP-3155 export, and `logsHashOf` (new, same file) is the logs step of `runOf`; the state test runner shares both.
 
 ### Changes that break callers
+
+- In Lean, a halt with an error and a non-empty output, as REVERT gives, is no longer a failure in `Fails` and `StepFails` ([#7225](https://github.com/ethereum/EthLib/pull/7225)).
+  The halted branch of each now also requires an empty output, so a frame whose step reverts with data is no longer `Stuck`.
+  A proof that builds the halted branch must also give the empty output, which an exceptional halt has by `rfl`.
+  `runFrame_of_hoareG_stops` (new, `Execution/Proofs/Evm/Logic/MeterFrame.lean`) carries a counter triple to any lawful meter: a stopped run halted with an error and an empty output, or it meets the stop clause of the triple.
+  `runFrame_of_hoareG_until` keeps its statement.
+  `failed_of_stepFails` (new, `Logic/LessGas.lean`) and `sstoreStep_halts_empty` (new, `Instructions/Storage.lean`) add the empty output to `error_ne_none_of_stepFails` and `sstoreStep_halts`, which keep their text, and `error_ne_none_of_stepFails` takes the stronger `StepFails` hypothesis, so it applies to fewer steps.
+- In Lean, the theorems on stuck frames now conclude an empty output too, and the premises on a clean end accept a halt with an output ([#7225](https://github.com/ethereum/EthLib/pull/7225) follow-up).
+  `not_ok_of_reaches`, `no_ok_stuck` and `no_ok_stuck_at` (`Execution/Proofs/Evm/Logic/LessGas.lean`) conclude `s.error ≠ none ∧ s.output = .empty`, where they concluded `s.error ≠ none`.
+  `reaches_low`, `low_of_reaches` and `low_of_halts_or_stuck` (same file), `StateGasRelated.reaches_low` and `StateGasRelated.low_of_halts_or_stuck` (`Logic/LessStateGas.lean`) take `s.error = none ∨ s.output ≠ .empty` in place of `s.error = none`.
+  `step_withStateGas_of_next` (`Logic/MeterExact.lean`) takes `after.running = false → after.error = none ∨ after.output ≠ .empty` in place of `after.running = false → after.error = none`.
+  A caller that has `s.error = none` passes `.inl` of it, and a caller that used the conclusion `s.error ≠ none` takes its first component.
 
 - In Lean, `proposerSearch` now fails when it reaches a position outside the supplied candidates ([#7219](https://github.com/ethereum/EthLib/pull/7219)).
   It used to try validator zero at that position.
