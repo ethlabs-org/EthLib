@@ -7,6 +7,21 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: mainnet chain theorems at Izar that admit every past mainnet block, for 4,015 epochs
+
+The 4,441-epoch theorems start from at most 48 million ETH and let the slashings of a block name 1,024 validators.
+Two mainnet blocks name more: slot 12,557,229 names 32,895 validators, and slot 13,677,461 names 30,119.
+A second set of forms has limits that every mainnet block has met, and covers 426 epochs fewer.
+It starts from at most 53 million ETH and allows 5 million ETH of deposits in a chain.
+SOUNDNESS.md gives its limits beside the mainnet figures.
+
+- Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetObserved`, with its forms `Scheduled`, `_of_start`, `Scheduled_of_start` and `Scheduled_of_genesis`, in `Totality/ChainRunObserved.lean`. Each has the premises of the `pqMainnetWide` form of the same name, with the new limits.
+- Added: `exists_scenarioChain_of_valid_pqMainnetObserved` and `exists_ok_of_validBlocks_of_genesis_observed`, the list forms, in `BlockAccepted/ChainObserved.lean`.
+- Added: `blockSlashingCount_le_of_lt_izar`, that a block body before Izar names at most 131,088 validators in its slashings, and `blockSlashingCount_le_of_signatures`, that a valid Izar block names at most 144. In `BlockAccepted/HonestProposer.lean`.
+- Added: `BlockLimits.slashingsIzar`, the limit on slashings from Izar. It defaults to `slashings`, so an instance with the five earlier fields keeps its meaning.
+- Changed: `BlockBounded.slashings` and the `whistle` and `slashed` fields of `BlockStep.Covers` read `BlockLimits.slashingsAt limits fork`. A proof that gives `blockSlashingCount body ≤ limits.slashings` closes the new goal with `simpa [BlockLimits.slashingsAt]` for a literal without `slashingsIzar`.
+- Unchanged: the statements and numbers of the 1,894-epoch and 4,441-epoch theorems.
+
 ### Added: the gossip rules around the switch to Izar
 
 PQ-FORK.md describes the model and its limits.

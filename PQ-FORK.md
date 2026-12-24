@@ -10119,7 +10119,15 @@ Retired or changed by the port of the base reward total and the handover:
     The orbit is charged by the same count bound: 11,856,487,444,480 Gwei an epoch, plus 5,305,359,424 Gwei for the excess of the previous signers. No draw probability enters.
     The absolute floor at PQ epoch ends is 16 ETH. At 15 ETH the worst-case bound on the flag numerator exceeds 64 bits at this budget; the numerator of an actual state may still fit.
     The supply-ratio ceiling leaves 1,192,955,416,064 Gwei at 4,441 epochs. At 4,442 the bound exceeds it.
-    Both PQ forms are instances of `processSlotsAcross_exists_ok_of_scenario`, which takes the arithmetic as `ScenarioNumbers`. `ScenarioChainWithin` and `ScenarioEndsFrom` carry the block limits and the floor as parameters.
+    All PQ forms are instances of `processSlotsAcross_exists_ok_of_scenario`, which takes the arithmetic as `ScenarioNumbers`. `ScenarioChainWithin` and `ScenarioEndsFrom` carry the block limits and the floor as parameters.
+
+    **`processSlotsAcross_exists_ok_of_chain_pqMainnetObserved` covers 4,015 epochs from 53 million ETH** (`Totality/ChainRunObserved`). It keeps the budget of 171 million ETH, the 350,000 requests, the 2,700,000 validators plus pending deposits and the 16 ETH least stake.
+    `BlockLimits.mainnetWide` lets the slashings of a block name 1,024 validators. Slot 12,557,229 names 32,895 and slot 13,677,461 names 30,119, so the wide forms leave out a chain with either block.
+    `BlockLimits.mainnetObserved` allows 131,088 before Izar: one attester slashing of `2^17` signers and 16 proposer slashings. From Izar it allows 144, since the attester slashings of a block carry at most 128 signatures. `BlockLimits.slashingsAt` picks the limit of the fork.
+    One limit of 131,088 at every fork would cost about 100 epochs, since Izar's cap makes each slashed validator four times as large.
+    The supply-ratio ceiling leaves 6,059,164,610,560 Gwei at 4,015 epochs. At 4,016 the bound exceeds it.
+    The stake floor of the companions before Izar is unchanged. It needs about 9,606 ETH an epoch at most, and `epochOrbit` is still 11,862 ETH.
+    `Observed` in place of `Wide` names the companion of each wide form below.
 
     **`processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled` is the wide form on a schedule with an Izar date** (`Totality/ChainRunWide`). Under the stated conditions, a chain with blocks that starts before Izar can process its slots through the upgrade, up to the supplied target slot. That slot lies within 4,441 epochs of `startEpoch`. Reaching that limit is not guaranteed.
     Its `config` is any `config.ScheduledFrom Config.mainnet`: mainnet with its nine fork epochs moved and ordered, and Izar below the sentinel. Crossing needs such a config; `Config.mainnet` does not yet schedule Izar.
