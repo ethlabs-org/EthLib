@@ -9,7 +9,9 @@ import all EthLib.Consensus.Proofs.Transition.Totality.UpgradeIzar1880Run
 /-!
 # Proofs: the queued partial withdrawals and the withdrawal index along a chain
 
-The partial withdrawals that a validator has queued sum below `2^64` at every step from Gloas.
+What a validator has queued in partial withdrawals fits 64 bits with the least balance to activate.
+
+This holds at every step from Gloas.
 
 A block moves the next withdrawal index by at most the withdrawals of one payload.
 
@@ -228,10 +230,12 @@ end QueuesKept
 
 /-! ## The sums of the queue -/
 
-/-- From Electra, the partial withdrawals that each validator has queued sum below `2^64`. -/
+/-- From Electra, what each validator has queued fits 64 bits with the least balance to activate.
+
+A partial withdrawal checks that sum, and takes at most the balance above it. -/
 def PartialSumsFit (state : BeaconState preset fork) : Prop :=
   ∀ (electra : .pectra ≤ fork) (index : ValidatorIndex),
-    queuedPartialSum state electra index < 2 ^ 64
+    preset.MIN_ACTIVATION_BALANCE.toNat + queuedPartialSum state electra index < 2 ^ 64
 
 /-- A step that keeps the queue keeps its sums. -/
 private theorem PartialSumsFit.of_eq (held : PartialSumsFit state)
@@ -306,7 +310,7 @@ private theorem PartialSumsFit.processWithdrawalRequest {electra : .pectra ≤ f
     · exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp ‹_›))
   have := balance.toNat_lt
   unfold queuedPartialSum at total
-  change _ + (_ + 0) < _
+  change _ + (_ + (_ + 0)) < _
   omega
 
 /-- The parent payload keeps the sums of the queue. -/
@@ -367,7 +371,7 @@ private theorem PartialSumsFit.processWithdrawals {capella : .shapella ≤ fork}
       (fun _ _ _ _ kept => kept.of_eq rfl) (fun _ _ kept => kept.of_eq rfl)
       (fun _ _ kept => kept.of_eq rfl)
       (fun s _ _ kept electra index => by
-        refine Nat.lt_of_le_of_lt ?_ (kept electra index)
+        refine Nat.lt_of_le_of_lt (Nat.add_le_add_left ?_ _) (kept electra index)
         simp only [queuedPartialSum, updatePendingPartialWithdrawals, Array.toList_extract,
           List.extract_eq_take_drop]
         exact UpgradeIndicesInside.sum_le_of_sublist
@@ -452,7 +456,7 @@ private theorem nextWithdrawalIndex_processWithdrawals_le {capella : .shapella �
 structure QueuesWithin (most : Nat) (forked : ForkedBeaconState preset) : Prop where
   /-- The state is at Gloas or later. -/
   gloas : .glamsterdam ≤ forked.fork
-  /-- The queued partial withdrawals of each validator sum below `2^64`. -/
+  /-- The queued partial withdrawals of each validator fit with the least balance to activate. -/
   sums : PartialSumsFit forked.state
   /-- The next withdrawal index is at most the bound. -/
   index : (forked.state.nextWithdrawalIndex (Nat.le_trans (by decide) gloas)).toNat ≤ most
@@ -527,7 +531,8 @@ private theorem QueuesWithin.upgradeNext {most : Nat} {pre : ForkedBeaconState p
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain ⟨queue, sameIndex⟩ := upgradeToIzar1880_queues upgraded
     refine ⟨show Fork.glamsterdam ≤ .pq by decide, fun _ owner => ?_, ?_⟩
-    · exact Nat.lt_of_le_of_lt (UpgradeIndicesInside.sum_le_of_sublist (queue.map _))
+    · exact Nat.lt_of_le_of_lt
+        (Nat.add_le_add_left (UpgradeIndicesInside.sum_le_of_sublist (queue.map _)) _)
         (sums (show Fork.pectra ≤ .hegota by decide) owner)
     · dsimp only
       rw [sameIndex]
