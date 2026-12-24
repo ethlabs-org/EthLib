@@ -277,4 +277,57 @@ theorem exists_scenarioChain_of_valid {engine : ExecutionEngine Preset.mainnet .
     simp only [List.foldlM_cons, ok, bind, Except.bind, pure, Except.pure]
     exact restOk
 
+/-- **After a list of valid Izar blocks, the slots before the next block pass.**
+
+It is `processSlotsAcross_exists_ok_of_scenarioAt` with no accepted block as a premise.
+
+The conditions on the last slots read the state that the blocks reach. -/
+theorem processSlotsAcross_exists_ok_of_validBlocks {engine : ExecutionEngine Preset.mainnet .pq}
+    {forked : ForkedBeaconState Preset.mainnet}
+    {items : List (SignedBeaconBlock Preset.mainnet .pq)} {validateResult : Bool}
+    (scheduled : config.ScheduledFrom Config.mainnet)
+    (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale .pq)
+    -- The rewards of the attestations of one block fit on top of the balances.
+    (rewards : attestationBudget config start step limits budget epochs +
+      Preset.mainnet.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
+        (64 * (Preset.mainnet.baseRewardCeilingAt .pq * max 1 scale)) / 448 +
+      Preset.mainnet.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
+        (64 * (Preset.mainnet.baseRewardCeilingAt .pq * max 1 scale)) < 2 ^ 64)
+    -- The first state has the facts and the room, also for the payload of each block.
+    (holds : ChainHolds config start step budget startEpoch blocks forked.state)
+    (anchor : AnchorRoom builders index budget forked)
+    (buildersFit : builders + items.length *
+      Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤ 2 ^ 40)
+    (indexFits : index + items.length *
+      Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat < 2 ^ 64)
+    -- The blocks are within the allowance and the epochs of the chain, and each is valid.
+    (spentLe : (items.map fun signed => blockSpend signed.message.body).foldl (· + ·) 0 ≤
+      step.allowance)
+    (within : ∀ signed ∈ items, signed.message.slot.toNat /
+      Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
+    (valid : ValidIzarBlocks config limits least checks engine validateResult items forked) :
+    ∃ last, items.foldlM (fun state signed => do
+        let after ← stateTransitionAcross config checks engine state signed validateResult
+        return ⟨.pq, after⟩) forked = .ok last ∧
+      ∀ slot : Slot, last.state.slot < slot →
+        slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
+        ScenarioEndsFromAt config least checks last (slot.toNat - last.state.slot.toNat) →
+        DrawsEnd config checks last (slot.toNat - last.state.slot.toNat) →
+        StatesSized config checks last (slot.toNat - last.state.slot.toNat) →
+        EpochLimitBeforeAltair last (slot.toNat - last.state.slot.toNat) →
+        IzarUpgradeIndices config checks last (slot.toNat - last.state.slot.toNat) →
+        IzarUpgradeInputs config checks last (slot.toNat - last.state.slot.toNat) →
+        ∃ after, processSlotsAcross config checks last slot = .ok after := by
+  obtain ⟨last, ran, chain⟩ := exists_scenarioChain_of_valid scheduled numbers rewards holds
+    anchor (count := 0) .start (by simpa using buildersFit) (by simpa using indexFits) spentLe
+    within valid
+  refine ⟨last, ran, fun slot later slotWithin ends draws sized limit indices izarInputs => ?_⟩
+  have reachedFork : last.fork ≤ .pq := by
+    generalize last.fork = fork
+    cases fork <;> decide
+  obtain ⟨after, ok, -⟩ := processSlotsAcross_exists_ok_of_scenarioAt scheduled
+    (numbers.mono reachedFork) holds chain spentLe later slotWithin ends draws sized limit indices
+    izarInputs
+  exact ⟨after, ok⟩
+
 end EthLib.Consensus
