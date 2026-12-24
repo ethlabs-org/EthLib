@@ -12,7 +12,7 @@ import all EthLib.Consensus.Proofs.Transition.Totality.ChainBlock
 import all EthLib.Consensus.Proofs.Transition.ActiveKept
 
 /-!
-# Proofs: the facts of a chain give an Izar block room for its attestations
+# Proofs: the facts of a chain give a block from Gloas room for its attestations
 
 The conditions of a chain bound the balances of each state, with one more block.
 
@@ -25,9 +25,9 @@ namespace EthLib.Consensus
 
 open Base
 
-variable {config : Config} {checks : SignatureChecks} {start : RunStart} {step : BlockStep}
+variable {fork : Base.Fork} {config : Config} {checks : SignatureChecks} {start : RunStart} {step : BlockStep}
   {limits : BlockLimits} {budget epochs lastEpoch startEpoch blocks : Nat}
-  {state : BeaconState Preset.mainnet .pq}
+  {state : BeaconState Preset.mainnet fork}
 
 /-- A bound on the balances, the slashed balances and the carried churns after some slashings. -/
 def attestationBudget (config : Config) (start : RunStart) (step : BlockStep)
@@ -39,7 +39,7 @@ def attestationBudget (config : Config) (start : RunStart) (step : BlockStep)
     max start.exitChurn (exitChurnBound Preset.mainnet config budget)
 
 /-- The larger of each balance and its effective balance sum to at most both sums together. -/
-private theorem stakeSum_le_add (state : BeaconState Preset.mainnet .pq) :
+private theorem stakeSum_le_add (state : BeaconState Preset.mainnet fork) :
     stakeSum state ≤ effectiveBalanceSum state + balanceSum state := by
   unfold stakeSum effectiveBalanceSum balanceSum
   generalize state.validators.data.toList = validators
@@ -63,8 +63,8 @@ theorem baseRewardCeilingAt_pq_mainnet :
   decide
 
 /-- **A state of a chain has room for the attestations of one more block**, after its slashings. -/
-theorem ChainHolds.attestationRoom {scale : Nat} {engine : ExecutionEngine Preset.mainnet .pq}
-    {block : BeaconBlock Preset.mainnet .pq} {first : BeaconState Preset.mainnet .pq}
+theorem ChainHolds.attestationRoom (gloas : .glamsterdam ≤ fork) {scale : Nat} {engine : ExecutionEngine Preset.mainnet fork}
+    {block : BeaconBlock Preset.mainnet fork} {first : BeaconState Preset.mainnet fork}
     (conditions : ChainConditions Preset.mainnet config start step budget epochs lastEpoch)
     (fits : startEpoch + epochs ≤ lastEpoch)
     (holds : ChainHolds config start step budget startEpoch blocks state)
@@ -72,40 +72,43 @@ theorem ChainHolds.attestationRoom {scale : Nat} {engine : ExecutionEngine Prese
     (raised : blocks + 1 ≤ Preset.mainnet.chainBlocks epochs)
     (within : (getCurrentEpoch state).toNat ≤ startEpoch + epochs)
     (bounded : BlockBounded limits block.body)
-    -- The registry bounds the scaling of the rewards of the orbit.
+    -- From PQ the registry bounds the scaling of the rewards of the orbit.
     (few : state.validators.data.size < 2 ^ 26)
-    (seats : state.validators.data.size ≤ scale * config.ORBIT_SIZE.toNat)
+    (seats : .pq ≤ fork → state.validators.data.size ≤ scale * config.ORBIT_SIZE.toNat)
     -- The rewards of the attestations of one block fit on top of the balances.
     (rewards : attestationBudget config start step limits budget epochs +
-      Preset.mainnet.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
-        (64 * (Preset.mainnet.baseRewardCeilingAt .pq * max 1 scale)) / 448 +
-      Preset.mainnet.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
-        (64 * (Preset.mainnet.baseRewardCeilingAt .pq * max 1 scale)) < 2 ^ 64)
-    -- Each effective balance is at most the maximum that its validator stores.
-    (stored : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance)
+      attesterCap Preset.mainnet fork *
+        (64 * (Preset.mainnet.baseRewardCeilingAt fork * max 1 scale)) / 448 +
+      attesterCap Preset.mainnet fork *
+        (64 * (Preset.mainnet.baseRewardCeilingAt fork * max 1 scale)) < 2 ^ 64)
+    -- From Izar each effective balance is at most the maximum that its validator stores.
+    (stored : .izar ≤ fork → ∀ v ∈ state.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance)
     (paid : PaymentRoom state)
     (turned : SlashingTurn config checks engine state block
       block.body.attesterSlashings.data.size first) :
     AttestationRoom (attestationBudget config start step limits budget epochs)
       (start.scores + config.INACTIVITY_SCORE_BIAS.toNat * epochs) scale
-      (attesterCap Preset.mainnet .pq) first := by
+      (attesterCap Preset.mainnet fork) first := by
   have le : (getCurrentEpoch state).toNat - startEpoch ≤ epochs := by omega
   have baseRun := conditions.at (elapsed := (getCurrentEpoch state).toNat - startEpoch)
     (Nat.le_of_succ_le raised) (by omega)
   have runBounded := holds.bounded
   have effectiveLe := runBounded.effective_le baseRun le
   have funded := holds.supply_le_budget conditions raised within
-  have pectra : Fork.pectra ≤ Fork.pq := by decide
+  have pectra : .pectra ≤ fork := Nat.le_trans (by decide) gloas
   -- The slashings change the supply and the slashed balances within the limits of the block.
   obtain ⟨size, effective, slashedLe⟩ := slashingTurn_slashed_le holds.shaped.capped turned
   have supplied := slashingTurn_supply_le turned
-  have names := Nat.mul_le_mul_right (Preset.mainnet.largestCapAt .pq) bounded.slashings
+  -- The cap of Izar is the largest one of any fork.
+  have names := Nat.mul_le_mul bounded.slashings
+    (show Preset.mainnet.largestCapAt fork ≤ Preset.mainnet.largestCapAt .pq by
+      cases fork <;> decide)
   rw [List.take_of_length_le (by simp)] at slashedLe
   unfold blockSlashingCount at names
   have deposits := bounded.deposits
   have sum := effectiveBalanceSum_eq_of_effectiveKept size effective
   have share := Nat.div_le_self (slashedBalanceSum first - slashedBalanceSum state)
-    (parameters Preset.mainnet .pq).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
+    (parameters Preset.mainnet fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
   have slashedBase : slashedBalanceSum state ≤ start.slashed + step.slashed := runBounded.slashed
   -- The churn carried for exits stays below its bound.
   obtain ⟨_, -, -, -, queues⟩ := slashingTurn_exits turned
@@ -144,8 +147,10 @@ theorem ChainHolds.attestationRoom {scale : Nat} {engine : ExecutionEngine Prese
   have matched := frame.balancesMatch holds.invariant.balancesMatch
   obtain ⟨proposer, proposerInside⟩ :=
     slashingTurn_proposer conditions.run.apart turnedCopy matched
-  obtain ⟨maxima, capped⟩ := storedMaxima_slashed started proposedOk slashedOk
-    (holds.shaped.storedBound (by decide)) stored
+  have maxima := (storedMaxima_slashed started proposedOk slashedOk holds.shaped.storedBound
+    stored).1
+  have capped := effectiveBalance_capped_slashed .mainnet started proposedOk slashedOk
+    holds.shaped.capped holds.shaped.storedBound stored
   have current : getCurrentEpoch first = getCurrentEpoch state := by
     simp only [getCurrentEpoch, frame.slot]
   have previous : getPreviousEpoch first = getPreviousEpoch state := by
@@ -170,11 +175,17 @@ theorem ChainHolds.attestationRoom {scale : Nat} {engine : ExecutionEngine Prese
     rw [size]
     exact (RunBounded.size_le runBounded).trans baseRun.load.1
   refine ⟨baseRun.roots, by decide, by rw [frame.slot]; omega, by decide, by decide, by decide,
-    fun _ => by rw [baseRewardCeilingAt_pq_mainnet]; decide,
+    fun pq => by
+      have cap := Preset.mainnet.largestCapAt_of_izar (Nat.le_trans (by decide) pq)
+      rw [Preset.baseRewardCeilingAt, cap,
+        ← Preset.mainnet.largestCapAt_of_izar (show Fork.izar ≤ Fork.pq by decide)]
+      change Preset.mainnet.baseRewardCeilingAt .pq * _ < _
+      rw [baseRewardCeilingAt_pq_mainnet]
+      decide,
     ⟨registry, matched, capped, ?_, ?_, fun altair score member => ?_, fun electra => ⟨?_, ?_⟩⟩,
-    fun _ => maxima, wellFormed.inRange, wellFormed.active, fun pq => ?_, fun pq => ?_,
-    fun _ => sizes.orbitScaleFitAt _ _ (by rw [size]; exact few) (by rw [size]; exact seats),
-    fun _ => sizes.orbitScaleFitAt _ _ (by rw [size]; exact few) (by rw [size]; exact seats),
+    maxima, wellFormed.inRange, wellFormed.active, fun pq => ?_, fun pq => ?_,
+    fun pq => sizes.orbitScaleFitAt _ _ (by rw [size]; exact few) (by rw [size]; exact seats pq),
+    fun pq => sizes.orbitScaleFitAt _ _ (by rw [size]; exact few) (by rw [size]; exact seats pq),
     participationMatches_slashed holds.shaped started proposedOk slashedOk, fun _ => ?_,
     paymentRoom_slashed paid started proposedOk slashedOk,
     ⟨_, proposer, by rw [← matched]; exact proposerInside⟩, rewards⟩
