@@ -6,7 +6,7 @@ import EthLib.Consensus.Proofs.DirectSafety.Apriori.Assembly
 
 Control for the premise `within : PqUncrossed u.fork v.fork` of `upgradeBalanceReplay_electra_nil`.
 
-It asks the question of `CrossingReplayControl` for the direct upgrade of spec `1880af939`.
+It asks the question of `CrossingReplayControl` for the direct upgrade of spec `3c2f7efb5`.
 
 That control stays as the historical control of the two upgrades.
 
@@ -22,7 +22,7 @@ So `within` is not needed for the conclusion on this path.
 
 It is needed for what the replay leaves out: the direct upgrade moves balances by consolidations.
 
-That is `process_consolidations` (izar/fork.md:241), which the replay does not record.
+That is `process_consolidations` (izar/fork.md:233), which the replay does not record.
 
 `upgrades_crossing` covers every Heze state whose upgrade is due and succeeds.
 

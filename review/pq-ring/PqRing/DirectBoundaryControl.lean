@@ -6,7 +6,7 @@ import EthLib.Networking.Snappy.Block
 /-!
 # At `IZAR_FORK_EPOCH`, the Heze and Izar justifying steps read different sets
 
-Control for the direct Heze-to-Izar upgrade of ethlabs-org/consensus-specs `1880af939`.
+Control for the direct Heze-to-Izar upgrade of ethlabs-org/consensus-specs `3c2f7efb5`.
 
 It asks the question of `BoundaryControl`, which stays as a historical control of two upgrades.
 
@@ -18,21 +18,21 @@ Its target indices come from `get_unslashed_participating_indices` (altair/beaco
 
 Those read the active validators, `get_active_validator_indices` (phase0/beacon-chain.md:1469).
 
-The upgrade is due at the first slot of `IZAR_FORK_EPOCH` (izar/fork.md:546-555).
+The upgrade is due at the first slot of `IZAR_FORK_EPOCH` (izar/fork.md:523-532).
 
-It is one step, `upgrade_to_izar` (izar/fork.md:580), which ends with `initialize_attesting_sets`.
+It is one step, `upgrade_to_izar` (izar/fork.md:552), which ends with `initialize_attesting_sets`.
 
-That function writes an empty set for the epoch before the current one (izar/fork.md:384-399).
+That function writes an empty set for the epoch before the current one (izar/fork.md:362-375).
 
 From Izar the justifying step counts only the core of the epoch's attesting set.
 
-That is `get_core_target_balance` (izar/beacon-chain.md:2114-2121), read at line 2436.
+That is `get_core_target_balance` (izar/beacon-chain.md:1950-1957), read at line 2272.
 
 In EthLib the complete Izar state has the tag `.pq`, and `upgradeToIzar1880` is `upgrade_to_izar`.
 
 The `#eval` at the end runs the spec's fork case `every_validator_registered`.
 
-The spec at `1880af939` wrote it, at slot 16 of the minimal preset with `IZAR_FORK_EPOCH = 2`.
+The spec at `3c2f7efb5` gives it, at slot 16 of the minimal preset with `IZAR_FORK_EPOCH = 2`.
 
 On a run the Heze step reads its state at slot 15, and the Izar step its state at slot 23.
 

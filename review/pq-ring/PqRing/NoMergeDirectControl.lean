@@ -3,19 +3,19 @@ import PqRing.DirectBoundaryControl
 /-!
 # Control: the direct upgrade merges no self-registration, whatever its data
 
-It asks the upgrade half of `NoMergeControl` for the direct upgrade of spec `1880af939`.
+It asks the upgrade half of `NoMergeControl` for the direct upgrade of spec `3c2f7efb5`.
 
 `NoMergeControl` stays as the historical control.
 
 Before pq-orbit dcf80de99, PQ data that opened with zero bytes named a validator to merge into.
 
-At `1880af939` only the indices of a registration make it a consolidation.
+At `3c2f7efb5` only the indices of a registration make it a consolidation.
 
 `upgrade_validators_to_izar` skips a record whose `validator_index != target_index`.
 
-It applies any other finalized record as the validator's key (izar/fork.md:118-131).
+It applies any other finalized record as the validator's key (izar/fork.md:117-127).
 
-`process_consolidations` moves balance only for such records (izar/fork.md:241-264).
+`process_consolidations` moves balance only for such records (izar/fork.md:233-250).
 
 So a self-registration with 32 zero bytes, then another validator's key, merges nothing.
 

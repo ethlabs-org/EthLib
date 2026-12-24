@@ -3,7 +3,7 @@ import PqRing.DirectBoundaryControl
 /-!
 # The config and the Heze state of the honest core quorum witness, for the direct upgrade
 
-It ports `QuorumWitnessSetup` to the direct upgrade of spec `1880af939`.
+It ports `QuorumWitnessSetup` to the direct upgrade of spec `3c2f7efb5`.
 
 `QuorumWitnessSetup` stays as the setup of the historical witness of pq-orbit-swarm task 465.
 
@@ -27,7 +27,7 @@ They are not ported here: their states must be printed again from a run on this 
 
 The `#eval` at the end checks that the upgrade due at `heze` reaches the `.pq` state in one step.
 
-It also checks the fork versions that `upgrade_to_izar` writes (izar/fork.md:589-594).
+It also checks the fork versions that `upgrade_to_izar` writes (izar/fork.md:561-566).
 -/
 
 namespace EthLib.Consensus.QuorumWitnessDirect

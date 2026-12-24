@@ -4,15 +4,15 @@ import EthLib.Networking.Snappy.Block
 /-!
 # The overflow edge of the Izar base-reward total
 
-Control for the core and orbit rule of ethlabs-org/consensus-specs `1880af939`.
+Control for the core and orbit rule of ethlabs-org/consensus-specs `3c2f7efb5`.
 
 It asks the question of `Floor.lean`, which stays as the control of the old reserve sum.
 
 From Izar the base reward per increment divides by `get_total_active_stake`.
 
-That is izar/beacon-chain.md:1914-1920.
+That is izar/beacon-chain.md:1750-1756.
 
-That is `get_total_balance` over every active validator (izar/beacon-chain.md:2081).
+That is `get_total_balance` over every active validator (izar/beacon-chain.md:1917).
 
 `get_total_balance` is `max(EFFECTIVE_BALANCE_INCREMENT, sum(...))` of `Gwei` values.
 
@@ -30,7 +30,7 @@ Run from the root of the repository:
 lake env lean --run scripts/xmss-review/FloorIzar.lean
 ```
 
-The input is the spec's attestation case `core_only`, written at `1880af939`.
+The input is the spec's attestation case `core_only`, as the spec gives it at `3c2f7efb5`.
 
 It is under `tests/consensus/pq/minimal/izar/operations/attestation/pyspec_tests`.
 

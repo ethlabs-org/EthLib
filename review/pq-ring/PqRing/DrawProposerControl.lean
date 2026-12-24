@@ -24,10 +24,14 @@ open Base DrawSyncControl
 
 /-- The validator at the PQ cap of the draws, `MAX_EFFECTIVE_BALANCE_IZAR`.
 
-At spec 1880af939 the weighted draw compares against that cap (izar/beacon-chain.md:1407).
+At spec 3c2f7efb5 the weighted draw compares against that cap (izar/beacon-chain.md:1270).
 
-Its value is 8,192 ETH (izar/beacon-chain.md:488). -/
-def pqV : Validator := activeAt Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR
+Its value is 8,192 ETH (izar/beacon-chain.md:432).
+
+Its stored maximum is set to that cap: the 0 of `activeAt` made it only a synthetic draw witness. -/
+def pqV : Validator :=
+  { activeAt Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR with
+    maxEffectiveBalance := Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR }
 
 /-- The PQ state with `pqV`. -/
 noncomputable abbrev pqCapState := drawState .pq (by decide) #[pqV]
@@ -70,7 +74,7 @@ after:  getActiveValidatorIndices pqCapState 5 = [] ∧
 
 It is dropped because no state at Izar or later draws a sync committee.
 
-EIP-8390 removes it (izar/beacon-chain.md:163 and 667-670 at spec 1880af939).
+EIP-8390 removes it (izar/beacon-chain.md:150 and 597-600 at spec 3c2f7efb5).
 
 The model runs `processSyncCommitteeUpdates` only while `fork < .izar` (StateTransition.lean:148).
 -/

@@ -3,7 +3,7 @@ import PqRing.DirectBoundaryControl
 /-!
 # An unfinalized builder registration still registers its builder at the direct upgrade
 
-Control for the builder half of the registration filter, at the direct upgrade of spec `1880af939`.
+Control for the builder half of the registration filter, at the direct upgrade of spec `3c2f7efb5`.
 
 It asks the question of `BuilderFinalityControl`, which stays as the historical control.
 
@@ -11,21 +11,21 @@ The answer is the opposite of that control's.
 
 There a builder registration written after the finalized slot left its builder unregistered.
 
-At `1880af939` the upgrade uses the latest builder registration even if it is unfinalized.
+At `3c2f7efb5` the upgrade uses the latest builder registration even if it is unfinalized.
 
-That is the note of `get_eligible_builder_pq_registrations` (izar/fork.md:428-430).
+That is the note of `get_eligible_builder_pq_registrations` (izar/fork.md:406-408).
 
 That function keeps the registrations of builders that have not started to exit.
 
-It is izar/fork.md:437-451.
+It is izar/fork.md:415-428.
 
 `upgrade_builders_to_izar` keeps the withdrawable epoch of a registered builder.
 
 It sets an unregistered builder's withdrawable epoch to `min(withdrawable_epoch, epoch)`.
 
-That is izar/fork.md:457-485.
+That is izar/fork.md:434-462.
 
-The `#eval` runs the spec's fork case `builders`, which the spec wrote at `1880af939`.
+The `#eval` runs the spec's fork case `builders`, which the spec gives at `3c2f7efb5`.
 
 Its finalized epoch is 1, so its finalized slot is 8, and the upgrade epoch is 2.
 
@@ -33,7 +33,7 @@ Builder 0 registered at slot 15, after the finalized slot, and builder 1 did not
 
 So builder 0 keeps its withdrawable epoch `FAR_FUTURE_EPOCH`, and builder 1 gets epoch 2.
 
-Validators keep the finalized filter (izar/fork.md:121-123).
+Validators keep the finalized filter (izar/fork.md:119-120).
 -/
 
 namespace EthLib.Consensus.BuilderFinalityDirectControl

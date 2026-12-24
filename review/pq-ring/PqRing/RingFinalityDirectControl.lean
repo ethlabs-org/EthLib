@@ -4,7 +4,7 @@ import EthLib.Consensus.Proofs.Transition.BuilderDebtBlock
 /-!
 # The direct upgrade keeps a builder with an unfinalized registration registered
 
-It ports `RingFinalityControl` to the direct upgrade of spec `1880af939`.
+It ports `RingFinalityControl` to the direct upgrade of spec `3c2f7efb5`.
 
 `RingFinalityControl` stays as the historical control of the ring model's two upgrades.
 
@@ -12,13 +12,13 @@ There `upgradeToIzarRing` dropped a builder registration written after the final
 
 This port states the rule on `upgradeToIzar1880` itself, with no ring mirror.
 
-At `1880af939` the upgrade uses the latest builder registration even if it is unfinalized.
+At `3c2f7efb5` the upgrade uses the latest builder registration even if it is unfinalized.
 
-That is the note of `get_eligible_builder_pq_registrations` (izar/fork.md:428-430).
+That is the note of `get_eligible_builder_pq_registrations` (izar/fork.md:406-408).
 
-`upgrade_builders_to_izar` keeps a registered builder's withdrawable epoch (izar/fork.md:457-485).
+`upgrade_builders_to_izar` keeps a registered builder's withdrawable epoch (izar/fork.md:434-462).
 
-An unregistered builder gets `min(withdrawable_epoch, epoch)` (izar/fork.md:474).
+An unregistered builder gets `min(withdrawable_epoch, epoch)` (izar/fork.md:451).
 
 `builder_withdrawable` states this for every successful upgrade and every builder.
 

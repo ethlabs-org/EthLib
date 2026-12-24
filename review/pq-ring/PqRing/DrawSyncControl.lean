@@ -94,7 +94,7 @@ theorem heze_ends : SyncDrawEnds hezeState 5 := by
 
 EIP-8390 removes the sync committee from Izar.
 
-That is izar/beacon-chain.md:163 and 667-670 at spec 1880af939.
+That is izar/beacon-chain.md:150 and 597-600 at spec 3c2f7efb5.
 
 The model runs `processSyncCommitteeUpdates` only while `fork < .izar` (StateTransition.lean:148).
 
