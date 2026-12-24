@@ -21,6 +21,8 @@ import all EthLib.Consensus.Proofs.HonestBlock
 
 The conditions on the operations read the state at the slot of the block, before the block.
 
+The one on a voluntary exit also reads the state after the withdrawals of the block.
+
 The steps before each operation keep what its conditions read.
 
 So the slashings and the attestations of a valid block succeed in order, and so does the block.
@@ -307,6 +309,8 @@ end Steps
 
 /-- The conditions on the contents of a block from Gloas, on the state at its slot before it.
 
+Only `exitsOpen` reads later states: those after the parent payload, the header and the withdrawals.
+
 From Izar a block holds no voluntary exit, no change of credentials and no payload attestation. -/
 structure ValidBlock (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
@@ -327,13 +331,9 @@ structure ValidBlock (config : Config) (checks : SignatureChecks)
   exitsUnslashed : ∀ signed ∈ block.body.exits, signed.message.validatorIndex ∉
     block.body.proposerSlashings.data.toList.map (·.signedHeader1.message.proposerIndex) ++
       block.body.attesterSlashings.data.toList.flatMap slashingIndices
-  /-- The requests of the parent payload neither start such an exit nor queue a withdrawal. -/
-  exitsUnrequested : ∀ signed ∈ block.body.exits, ∀ parented,
-    processParentExecutionPayload config checks state gloas block.body = .ok parented →
-    (∀ validator, getValidator parented signed.message.validatorIndex = .ok validator →
-      validator.exitEpoch = FAR_FUTURE_EPOCH) ∧
-    ∀ electra : .pectra ≤ fork,
-      getPendingBalanceToWithdraw parented electra signed.message.validatorIndex = .ok 0
+  /-- After the withdrawals of the block, such a validator stays, and no withdrawal waits for it. -/
+  exitsOpen : ∀ signed ∈ block.body.exits, ExitOpenAfterWithdrawals config checks state gloas
+    block signed.message.validatorIndex
   /-- Each change of credentials is valid. -/
   changes : ∀ signed ∈ block.body.credentialChanges,
     ValidCredentialChange config checks state signed
@@ -401,7 +401,7 @@ theorem operationsGloasRun_exists_of_valid {engine : ExecutionEngine preset fork
     (fun electra => by have := exits.carried electra; omega) exits.inRange exits.held (by omega)
     (fun signed member => by
       have named := Array.mem_toList_iff.mp member
-      exact (valid.exits signed named).attested gloas (valid.exitsUnrequested signed named)
+      exact (valid.exits signed named).attested gloas (valid.exitsOpen signed named)
         (valid.exitsUnslashed signed named) started proposedOk slashedOk attestedOk)
     valid.exitsApart
   obtain ⟨changed, changedOk⟩ := foldlM_processBlsToExecutionChange_exists_ok_of_valid

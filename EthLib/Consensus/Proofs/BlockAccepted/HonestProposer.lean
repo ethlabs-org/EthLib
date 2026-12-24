@@ -43,7 +43,7 @@ theorem ValidBlock.of_izar (header : ValidHeader config checks state block)
     simp [BeaconBlockBody.payloadVotes, late]
   refine
     { header, parent, bid, votes
-      exits := ?_, exitsApart := ?_, exitsUnslashed := ?_, exitsUnrequested := ?_
+      exits := ?_, exitsApart := ?_, exitsUnslashed := ?_, exitsOpen := ?_
       changes := ?_, changesApart := ?_, payloadVotes := ?_
       sync := fun during => absurd during.2 late }
   all_goals simp [exits, changes, payloadVotes]

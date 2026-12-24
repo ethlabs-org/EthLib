@@ -22,6 +22,8 @@ A slashing or a request of the parent payload can start the exit of the validato
 
 Such a request can also queue a partial withdrawal, which bars the exit from [EIP-7251] on.
 
+The withdrawals of the block can pay the last one that waits, so the exit reads the state after them.
+
 [EIP-7251]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7251.md#consensus-layer
 -/
 
@@ -34,14 +36,13 @@ open Base Uint64
 variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
   {state after : BeaconState preset fork}
 
-/-- A signed exit of a validator that is active for long enough and has not started to exit. -/
+/-- A signed exit of a validator that is active for long enough and has not started to exit.
+
+`ExitOpenAfterWithdrawals` holds the other condition, on the queue of partial withdrawals. -/
 structure ValidVoluntaryExit (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (signed : SignedVoluntaryExit) : Prop where
   /-- The exit is not for a later epoch. -/
   notLater : signed.message.epoch ≤ getCurrentEpoch state
-  /-- From Electra no partial withdrawal waits for the validator. -/
-  unqueued : ∀ electra : .pectra ≤ fork,
-    getPendingBalanceToWithdraw state electra signed.message.validatorIndex = .ok 0
   /-- The validator is active, stays, has served its period, and signed the exit. -/
   validator : ∃ validator, getValidator state signed.message.validatorIndex = .ok validator ∧
     isActiveValidator validator (getCurrentEpoch state) = true ∧
@@ -52,9 +53,29 @@ structure ValidVoluntaryExit (config : Config) (checks : SignatureChecks)
       computeSigningRoot signed.message domain = .ok root ∧
       checks.verify validator.pubkey (packBytes root) signed.signature = true
 
+/-- After the withdrawals of a block, a validator has no exit epoch, and no withdrawal waits for it.
+
+A request of the parent payload may start its exit, or queue a partial withdrawal.
+
+The withdrawals of the block may pay the last one, which then no longer bars the exit. -/
+def ExitOpenAfterWithdrawals (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
+    (block : BeaconBlock preset fork) (index : ValidatorIndex) : Prop :=
+  ∀ parented headed withdrawn,
+    processParentExecutionPayload config checks state gloas block.body = .ok parented →
+    processBlockHeader parented block = .ok headed →
+    processWithdrawals headed (Nat.le_trans (by decide) gloas)
+      (fun before => absurd gloas (Nat.not_le_of_lt before)) = .ok withdrawn →
+    (∀ validator, getValidator withdrawn index = .ok validator →
+      validator.exitEpoch = FAR_FUTURE_EPOCH) ∧
+    getPendingBalanceToWithdraw withdrawn (Nat.le_trans (by decide) gloas) index = .ok 0
+
 /-- **A valid voluntary exit succeeds** when its validator can start to exit. -/
 theorem processVoluntaryExit_exists_ok_of_valid {signed : SignedVoluntaryExit}
     (valid : ValidVoluntaryExit config checks state signed)
+    -- From Electra no partial withdrawal waits for the validator.
+    (unqueued : ∀ electra : .pectra ≤ fork,
+      getPendingBalanceToWithdraw state electra signed.message.validatorIndex = .ok 0)
     (exits : ∃ after, initiateValidatorExit config state signed.message.validatorIndex =
       .ok after) :
     ∃ after, processVoluntaryExit config checks state signed = .ok after := by
@@ -73,7 +94,7 @@ theorem processVoluntaryExit_exists_ok_of_valid {signed : SignedVoluntaryExit}
     have read : pendingBalanceToWithdraw state signed.message.validatorIndex = .ok 0 := by
       unfold pendingBalanceToWithdraw
       split
-      · exact valid.unqueued _
+      · exact unqueued _
       · rfl
     simp only [checkNoPendingWithdrawal, read, liftAccessor, Except.mapError, bind, Except.bind,
       ensure, ↓reduceIte]
@@ -88,8 +109,6 @@ private theorem ValidVoluntaryExit.of_kept {signed : SignedVoluntaryExit}
     (valid : ValidVoluntaryExit config checks state signed)
     (slot : after.slot = state.slot) (versions : after.forkVersions = state.forkVersions)
     (root : after.genesisValidatorsRoot = state.genesisValidatorsRoot)
-    (unqueued : ∀ electra : .pectra ≤ fork,
-      getPendingBalanceToWithdraw after electra signed.message.validatorIndex = .ok 0)
     (kept : ∀ old, getValidator state signed.message.validatorIndex = .ok old →
       old.activationEpoch ≠ FAR_FUTURE_EPOCH →
       ∃ later, getValidator after signed.message.validatorIndex = .ok later ∧
@@ -106,7 +125,7 @@ private theorem ValidVoluntaryExit.of_kept {signed : SignedVoluntaryExit}
     intro far
     rw [far] at started
     exact UInt64.lt_irrefl _ (UInt64.lt_of_le_of_lt started.1 started.2))
-  refine ⟨by rw [epoch]; exact valid.notLater, unqueued, later, read, ?_, waits,
+  refine ⟨by rw [epoch]; exact valid.notLater, later, read, ?_, waits,
     by rw [epoch, activation]; exact served, domain, signing, ?_, rootOk,
     by rw [key]; exact verified⟩
   · simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, epoch, activation, waits]
@@ -138,7 +157,9 @@ theorem foldlM_processVoluntaryExit_exists_ok_of_valid {exits : List SignedVolun
     (room : bound + exitCost preset state + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
       2 ^ 64 - 1)
     -- Each exit is valid, and no two name one validator.
-    (valid : ∀ signed ∈ exits, ValidVoluntaryExit config checks state signed)
+    (valid : ∀ signed ∈ exits, ValidVoluntaryExit config checks state signed ∧
+      ∀ electra : .pectra ≤ fork,
+        getPendingBalanceToWithdraw state electra signed.message.validatorIndex = .ok 0)
     (apart : (exits.map (·.message.validatorIndex)).Nodup) :
     ∃ after, exits.foldlM (processVoluntaryExit config checks) state = .ok after := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) gloas
@@ -150,7 +171,9 @@ theorem foldlM_processVoluntaryExit_exists_ok_of_valid {exits : List SignedVolun
       bound + exitCostAt now (List.range state.validators.data.size) +
         config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 - 1 →
       now.validators.data.size = state.validators.data.size →
-      (∀ signed ∈ exits, ValidVoluntaryExit config checks now signed) →
+      (∀ signed ∈ exits, ValidVoluntaryExit config checks now signed ∧
+        ∀ electra : .pectra ≤ fork,
+          getPendingBalanceToWithdraw now electra signed.message.validatorIndex = .ok 0) →
       (exits.map (·.message.validatorIndex)).Nodup →
       ∃ after, exits.foldlM (processVoluntaryExit config checks) now = .ok after from
     walk exits state bound ⟨rfl, rfl, rfl, queue electra, started, Nat.le_max_left _ _,
@@ -162,7 +185,7 @@ theorem foldlM_processVoluntaryExit_exists_ok_of_valid {exits : List SignedVolun
   | cons signed rest ih =>
     intro now bound kept first room size valid apart
     obtain ⟨absent, distinct⟩ := List.nodup_cons.mp apart
-    have here := valid signed List.mem_cons_self
+    obtain ⟨here, unqueued⟩ := valid signed List.mem_cons_self
     obtain ⟨validator, found, -⟩ := here.validator
     have inside := (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp found)).1
     have member : signed.message.validatorIndex.toNat ∈
@@ -173,7 +196,7 @@ theorem foldlM_processVoluntaryExit_exists_ok_of_valid {exits : List SignedVolun
       initiateValidatorExit_kept (start := state) (by rw [ite_eq_left gloas]; exact quotient)
         within summed increment minimum (fun early => absurd gloas (Nat.not_le_of_lt early))
         first (carried electra) kept inRange held inside (by omega)
-    obtain ⟨after, ok⟩ := processVoluntaryExit_exists_ok_of_valid here ⟨middle, exited⟩
+    obtain ⟨after, ok⟩ := processVoluntaryExit_exists_ok_of_valid here unqueued ⟨middle, exited⟩
     obtain rfl := Except.ok.inj (exited.symm.trans (processVoluntaryExit_initiates ok))
     have updated := exitCostAt_update others List.nodup_range member
     have frame := (frame_processVoluntaryExit ok).toFrame
@@ -183,13 +206,14 @@ theorem foldlM_processVoluntaryExit_exists_ok_of_valid {exits : List SignedVolun
         have different : other.message.validatorIndex.toNat ≠
             signed.message.validatorIndex.toNat := fun same =>
           absent (List.mem_map.mpr ⟨other, listed, UInt64.toNat_inj.mp same⟩)
-        have before := valid other (List.mem_cons_of_mem _ listed)
-        refine before.of_kept frame.slot frame.forkVersions frame.genesisValidatorsRoot
-          (fun electra => ?_) fun old read _ => ?_
+        obtain ⟨before, waiting⟩ := valid other (List.mem_cons_of_mem _ listed)
+        refine ⟨before.of_kept frame.slot frame.forkVersions frame.genesisValidatorsRoot
+          fun old read _ => ?_, fun electra => ?_⟩
+        rotate_left
         · have same := partialsSame_initiateValidatorExit exited electra
           rw [getPendingBalanceToWithdraw_eq_ok_zero_iff, same,
             ← getPendingBalanceToWithdraw_eq_ok_zero_iff]
-          exact before.unqueued electra
+          exact waiting electra
         · obtain ⟨owner, ownerRead, -, stays, -⟩ := before.validator
           obtain rfl := Except.ok.inj (ownerRead.symm.trans read)
           refine ⟨owner, ?_, rfl, rfl, stays⟩
@@ -234,13 +258,9 @@ theorem ValidVoluntaryExit.attested {signed : SignedVoluntaryExit}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     {input proposed first attested : BeaconState preset fork} {parentSlot : Slot}
     (valid : ValidVoluntaryExit config checks state signed) (gloas : .glamsterdam ≤ fork)
-    -- The requests of the parent payload neither start its exit nor queue a partial withdrawal.
-    (unrequested : ∀ parented,
-      processParentExecutionPayload config checks state gloas block.body = .ok parented →
-      (∀ validator, getValidator parented signed.message.validatorIndex = .ok validator →
-        validator.exitEpoch = FAR_FUTURE_EPOCH) ∧
-      ∀ electra : .pectra ≤ fork,
-        getPendingBalanceToWithdraw parented electra signed.message.validatorIndex = .ok 0)
+    -- After the withdrawals its validator has not started to exit, and no withdrawal waits.
+    (opened : ExitOpenAfterWithdrawals config checks state gloas block
+      signed.message.validatorIndex)
     -- No slashing of the block names the validator.
     (unslashed : signed.message.validatorIndex ∉
       block.body.proposerSlashings.data.toList.map (·.signedHeader1.message.proposerIndex) ++
@@ -253,7 +273,8 @@ theorem ValidVoluntaryExit.attested {signed : SignedVoluntaryExit}
       (processAttesterSlashing config checks) proposed = .ok first)
     (attestedOk : block.body.attestations.data.toList.foldlM
       (processAttestation config checks · parentSlot ·) first = .ok attested) :
-    ValidVoluntaryExit config checks attested signed := by
+    ValidVoluntaryExit config checks attested signed ∧ ∀ electra : .pectra ≤ fork,
+      getPendingBalanceToWithdraw attested electra signed.message.validatorIndex = .ok 0 := by
   -- From the state before the block, the validator keeps its key and its activation.
   have frame := (frame_operationsInput started).toFrame.trans <|
     (BlockFrame.foldlM (fun _ _ _ ok => frame_processProposerSlashing ok)
@@ -273,29 +294,19 @@ theorem ValidVoluntaryExit.attested {signed : SignedVoluntaryExit}
     (RegistryLifecycle.foldlM (fun _ _ _ ok => registryLifecycle_processAttesterSlashing ok)
       slashedOk).trans <|
     RegistryLifecycle.foldlM (fun _ _ _ ok => registryLifecycle_processAttestation ok) attestedOk
-  -- After the parent payload, no step before the exits touches the validator or adds to the queue.
+  -- After the withdrawals, no step before the exits touches the validator or adds to the queue.
   obtain ⟨parented, headed, executed, revealed, paidOk, headerOk, executionOk, randaoOk,
     eth1Ok⟩ := started
   have bellatrix : .bellatrix ≤ fork := Nat.le_trans (by decide) gloas
   rw [dite_eq_left gloas] at paidOk
-  rw [dite_eq_left bellatrix] at executionOk
-  obtain ⟨stays, unqueued⟩ := unrequested parented paidOk
+  rw [dite_eq_left bellatrix, processBlockExecution, dite_eq_left gloas] at executionOk
+  obtain ⟨withdrawn, withdrawnOk, bidOk⟩ := bind_ok_iff.mp executionOk
+  obtain ⟨stays, unqueued⟩ := opened parented headed withdrawn paidOk headerOk withdrawnOk
   simp only [List.mem_append, List.mem_map, List.mem_flatMap, not_or, not_exists, not_and]
     at unslashed
-  have header : Untouched signed.message.validatorIndex parented headed := by
-    obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headerOk
+  have bid : Untouched signed.message.validatorIndex withdrawn executed := by
+    obtain ⟨_, rfl⟩ := processExecutionPayloadBid_eq bidOk
     exact .refl _ _
-  have execution : Untouched signed.message.validatorIndex headed executed := by
-    refine ⟨by rw [processBlockExecution_validators executionOk], fun electra => ?_⟩
-    rcases blockExecution_departureQueues electra executionOk with
-      ⟨-, expected, -, moved⟩ | ⟨-, -, moved⟩
-    · have queue := congrArg (·.2.2.2.2.toList) moved
-      simp only [departureQueues] at queue
-      rw [queue, updatePendingPartialWithdrawals_toList]
-      exact List.drop_sublist _ _
-    · have queue := congrArg (·.2.2.2.2.toList) moved
-      simp only [departureQueues] at queue
-      rw [queue]
   have randao : Untouched signed.message.validatorIndex executed revealed := by
     obtain ⟨_, rfl⟩ := processRandao_eq randaoOk
     exact .refl _ _
@@ -329,11 +340,12 @@ theorem ValidVoluntaryExit.attested {signed : SignedVoluntaryExit}
     foldlM_ok_rel (Untouched signed.message.validatorIndex) (.refl _) .trans
       (fun _ _ _ ok => .of_same (by rw [(processAttestation_registry ok).1])
         (.of_frame fun electra => attestation_departureQueues electra ok)) attestedOk
-  have untouched := header.trans <| execution.trans <| randao.trans <| eth1.trans <|
+  have untouched := bid.trans <| randao.trans <| eth1.trans <|
     proposers.trans <| attesters.trans votes
-  refine valid.of_kept frame.slot frame.forkVersions frame.genesisValidatorsRoot
-    (fun electra => ?_) fun old found assigned => ?_
-  · have none := getPendingBalanceToWithdraw_eq_ok_zero_iff.mp (unqueued electra)
+  refine ⟨valid.of_kept frame.slot frame.forkVersions frame.genesisValidatorsRoot
+    fun old found assigned => ?_, fun electra => ?_⟩
+  rotate_left
+  · have none := getPendingBalanceToWithdraw_eq_ok_zero_iff.mp unqueued
     exact getPendingBalanceToWithdraw_eq_ok_zero_iff.mpr fun withdrawal member =>
       none withdrawal ((untouched.2 electra).subset member)
   · have read := getValidator_eq_ok_iff.mp found
