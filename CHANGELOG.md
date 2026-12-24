@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `updateRegistryEntryElectra_steps` (new, `Consensus/Proofs/Transition/EpochUpdates.lean`) states the outcome of one registry update from Electra ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
+  After it reads the validator, the update queues it for eligibility, ejects it, activates it or leaves the state unchanged, and each case carries the checks that failed before it.
+  The 19 proofs that unfolded the update for this, `sameSizes_updateRegistryEntryElectra` among them, now read it from the lemma.
+  No existing statement changes.
+
 - In Lean, MLOAD, MSTORE and MSTORE8 with less gas than their price with the growth of memory halt the frame ([#7251](https://github.com/ethereum/EthLib/pull/7251)).
   `price_shortG_of_mload`, `price_shortG_of_mstore`, `price_shortG_of_mstore8` and their `Spec` forms `price_short_of_mload`, `price_short_of_mstore` and `price_short_of_mstore8` (new, `Execution/Proofs/Evm/Logic/FaultTables.lean`) state that, with the one-counter gas meter, the frame halts out of gas and keeps its starting state and substate.
   The premises are the opcode at a program counter inside the code, the offset on top of the stack with the value below it for MSTORE and MSTORE8, and gas below a price.
