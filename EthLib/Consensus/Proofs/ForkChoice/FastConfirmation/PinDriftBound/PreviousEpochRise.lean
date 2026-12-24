@@ -449,6 +449,8 @@ private theorem rise_fold (i high : ℕ) {x m : ForkedBeaconState preset}
     ∀ {y : ForkedBeaconState preset} (t : Run config checks m y),
       -- Assume that the epoch at `y` is at most `high + 1`.
       (getCurrentEpoch y.state).toNat ≤ high + 1 →
+      -- Assume that `t` does not cross the upgrade to Izar.
+      IzarUncrossed m.fork y.fork →
       -- The run `pre` then `t` has the charge too.
       (Internal.riseScan i high (pre.append t)).1 = true ∧
       -- The cumulative rewards do not decrease along the run.
@@ -464,17 +466,18 @@ private theorem rise_fold (i high : ℕ) {x m : ForkedBeaconState preset}
   intro y t
   induction t with
   | nil =>
-    intro _
+    intro _ _
     refine ⟨seen, Nat.le_refl _, ?_⟩
     show actualBalanceAt m i + (Internal.riseScan i high pre).2 ≤
       actualBalanceAt m i + (Internal.riseScan i high pre).2 + 0 + 0
     omega
   | @snoc n y t step ih =>
-    intro endEpoch
+    intro endEpoch uncrossed
     have ny := UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le
-    obtain ⟨flag, mono, fold⟩ := ih (by omega)
+    obtain ⟨flag, mono, fold⟩ := ih (by omega) (uncrossed.prefix step.chainStep.fork_le)
     have within : (getCurrentEpoch n.state).toNat ≤ high + 1 := by omega
-    have bound := Internal.step_balance_le step i
+    have bound := Internal.step_balance_le step
+      (uncrossed.suffix (fork_le_of_chainSteps t.chainSteps)) i
     have net := Internal.netScan_snoc i high t step
     have credit := Internal.creditScan_snoc (fun _ => false) (fun s => decide (s ≠ .rewards)) i high
       t step
@@ -581,7 +584,9 @@ private theorem charge_rise_fold
   have riseStep : (Internal.riseScan i highC (pre.snoc step)).2 =
       (Internal.riseScan i highC pre).2 + Internal.epochRewards i step := by
     simp [Internal.riseScan, charged, within]
-  have stepBound := Internal.step_balance_le step i
+  have bIzar : b.fork < .izar := by rw [bFork]; exact h.beforeIzar
+  have yIzar : y.fork < .izar := by rw [yFork]; exact h.beforeIzar
+  have stepBound := Internal.step_balance_le step (.inl bIzar) i
   have netStep : Internal.netScan i highC ((Run.nil.snoc step).append post) =
       Internal.stepNet i step + Internal.netScan i highC post := by
     rw [Internal.netScan_append, Internal.netScan_snoc, Internal.netScan_nil]
@@ -601,7 +606,8 @@ private theorem charge_rise_fold
     obtain ⟨r1, r2, eq⟩ := splitPost z hz
     have zCounted := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps r2.chainSteps)
     obtain ⟨flag, -, fold⟩ := rise_fold i highC (pre.snoc step) seen r1 (by omega)
-    obtain ⟨-, mono, -⟩ := rise_fold i highC ((pre.snoc step).append r1) flag r2 endEpochC
+      (.inl (Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) yIzar))
+    obtain ⟨-, mono, -⟩ := rise_fold i highC ((pre.snoc step).append r1) flag r2 endEpochC (.inl yIzar)
     rw [← Run.append_assoc, eq] at mono
     have net := Internal.netScan_append i highC r1 r2
     have credit := Internal.creditScan_append (fun _ => false) (fun s => decide (s ≠ .rewards)) i
@@ -619,7 +625,7 @@ private theorem charge_rise_fold
         · exact capA
         · exact Nat.le_refl _
     · exact capPost z (List.mem_of_mem_tail tail)
-  · have riseLe := (rise_fold i highC (pre.snoc step) seen post endEpochC).2.1
+  · have riseLe := (rise_fold i highC (pre.snoc step) seen post endEpochC (.inl yIzar)).2.1
     rw [Run.balancePath_append] at hz
     rcases List.mem_append.mp hz with head | tail
     · simp only [Run.balancePath, List.mem_append, List.mem_singleton] at head
@@ -1377,7 +1383,7 @@ private theorem registry_charge_of
   -- the rise of the whole run is at least the rise before the slashing
   obtain ⟨seenC, riseMono, -⟩ := rise_fold v.toNat highC (front.snoc step)
     ((Internal.riseScan_fst _ _ _).mpr ⟨c0, by simp [Run.departureCharges, c0Member], c0Index⟩) post
-    endEpochC
+    endEpochC (.inl h.beforeIzar)
   have riseSnoc : (Internal.riseScan v.toNat highC front).2 ≤
       (Internal.riseScan v.toNat highC (front.snoc step)).2 := by
     simp only [Internal.riseScan]

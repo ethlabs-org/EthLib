@@ -1523,7 +1523,7 @@ private theorem scaleOrbit_size {values out : Array Gwei} {index : ValidatorInde
     {K : Nat}
     (ok : (if inside : index.toNat < values.size then do
         let scaled ← liftAccessor (liftArith do
-          divChecked (← mulChecked values[index.toNat] C) (← ofNatChecked K))
+          Uint64.divChecked (← Uint64.mulChecked values[index.toNat] C) (← Uint64.ofNatChecked K))
         return values.set index.toNat scaled inside
       else (throw (.accessor (.indexOutOfRange index)) :
         Except TransitionError (Array Gwei))) = .ok out) : out.size = values.size := by
@@ -1598,14 +1598,14 @@ theorem attestationRewards_ok {config : Config} (later : getCurrentEpoch state �
       obtain ⟨entries, mapped⟩ := rows
       refine ⟨entries, ?_⟩
       unfold attestationRewards
-      rw [dite_eq_left altair]
       by_cases pq : .pq ≤ fork
       · rw [dite_eq_left pq] at scaled
-        simp only [pq, ↓reduceDIte, penalized, flagged, scaled, bind, Except.bind]
+        simp only [altair, pq, ↓reduceDIte, penalized, flagged, scaled, bind, Except.bind]
         exact mapped
       · rw [dite_eq_right pq] at scaled
         obtain rfl := Except.ok.inj scaled
-        simp only [pq, ↓reduceDIte, penalized, flagged, bind, Except.bind, pure, Except.pure]
+        simp only [altair, pq, ↓reduceDIte, penalized, flagged, bind, Except.bind, pure,
+          Except.pure]
         exact mapped
     apply mapM_exists_ok
     intro index selected
@@ -2925,7 +2925,7 @@ private theorem sum_map_seatsReward (reward : Gwei) {indices : List ValidatorInd
     simp [eq_comm (a := holder), List.sum_map_ite_eq, List.count_eq_one_of_mem distinct present]
 
 /-- The participation bits of the seats are the bits of the aggregate, in committee order. -/
-private theorem syncRewardSeats_map_snd {altair : .altair ≤ fork}
+private theorem syncRewardSeats_map_snd {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset} {seats : List (ValidatorIndex × Bool)}
     (seated : syncRewardSeats state altair aggregate = .ok seats) :
     seats.map (·.2) = aggregate.syncCommitteeBits.bits.toList := by
@@ -2944,8 +2944,8 @@ private theorem syncRewardSeats_map_snd {altair : .altair ≤ fork}
 
 /-- The rewards of every member sum to the participant reward times signed minus unsigned seats. -/
 theorem syncCommitteeRewards_sum
-    -- The fork is Altair or later.
-    {altair : .altair ≤ fork}
+    -- The fork is Altair or later, and before Izar.
+    {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
     {entries : List SyncCommitteeReward} {reward : Gwei}
     -- The answer to a request that names no validator, so one for every member, is `entries`.
@@ -3565,8 +3565,8 @@ private theorem balance_foldlM_slashIfSlashable {config : Config}
 
 /-- A proposer slashing of another validator raises the balance of the proposer by its sum. -/
 private theorem balance_proposerSlashingReward {config : Config} {checks : SignatureChecks}
-    {after : BeaconState preset fork} {earned total balance : Gwei} {slashing : ProposerSlashing fork}
-    {proposer : ValidatorIndex}
+    {after : BeaconState preset fork} {earned total balance : Gwei}
+    {slashing : ProposerSlashing fork} {proposer : ValidatorIndex}
     -- The mixes span more than the seed lookahead plus two epochs, so the proposer stays.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- The slashing gives the state `after`, and raises the sum `earned` to `total`.

@@ -158,7 +158,7 @@ private theorem requestPartialWithdrawal_queue {fork : Fork} {s t : BeaconState 
 
 /-- **A withdrawal request keeps the invariant.**
 
-An entry it appends names the validator the request names, which `canRequestWithdrawal` finds active. -/
+An added entry names the validator of the request, which `canRequestWithdrawal` finds active. -/
 private theorem keeps_processWithdrawalRequest {fork : Fork} {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config s electra request = .ok t) : Keeps s t := by
@@ -430,14 +430,9 @@ private theorem carried_upgradeNext {pre : ForkedBeaconState preset}
     intro et entry member
     exact ⟨(by decide : Fork.pectra ≤ .pectra), by simpa [carryFields, carryList] using member⟩
   · obtain ⟨_, upgraded, rfl⟩ := ok
-    unfold upgradeToGloas at upgraded
-    obtain ⟨root, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨⟨builders, deposits, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
     intro et entry member
     refine ⟨(by decide : Fork.pectra ≤ .fusaka), ?_⟩
-    have carried := (upgradeFields_lists (config := config) state root).2.2.2.1
-    simpa [carried] using member
+    simpa only [upgradeToGloas_pendingPartialWithdrawals upgraded] using member
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     intro et entry member
@@ -464,7 +459,6 @@ private theorem advanceSlotAcross_partialsActivated {x y : ForkedBeaconState pre
     (fun before stepOk => before.trans (carried_upgradeNext stepOk)) slot upgrades
   exact held.of_carried rest (RegistryLifecycleTo.chainStep (.slot ok))
     (currentEpoch_le_of_chainSteps (.single (.slot ok)))
-
 
 end PartialLedger
 

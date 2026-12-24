@@ -2237,7 +2237,7 @@ private theorem step_flip_balance {m n : ForkedBeaconState preset} (step : Step 
     actualBalanceAt n i ≤ preset.MIN_ACTIVATION_BALANCE.toNat +
       Internal.stepCredit (fun _ => true) (fun _ => true) i step := by
   obtain ⟨events, replayed⟩ := step.balanceEvents_ok_any_fork
-  have base := Internal.step_balance_le_events step i replayed
+  have base := Internal.step_balance_le_events step (.inl early) i replayed
   have credit : Internal.stepCredit (fun _ => true) (fun _ => true) i step =
       (events.map (Internal.keyCredit i)).sum := by
     cases step <;> simp [Internal.stepCredit, replayed, Except.toOption]
@@ -2297,7 +2297,7 @@ theorem step_flip_min {m n : ForkedBeaconState preset} (step : Step config check
     actualBalanceAt n i ≤ min (actualBalanceAt m i) preset.MIN_ACTIVATION_BALANCE.toNat +
       Internal.stepCredit (fun _ => true) (fun _ => true) i step := by
   obtain ⟨events, replayed⟩ := step.balanceEvents_ok_any_fork
-  have base := Internal.step_balance_le_events step i replayed
+  have base := Internal.step_balance_le_events step (.inl early) i replayed
   have credit : Internal.stepCredit (fun _ => true) (fun _ => true) i step =
       (events.map (Internal.keyCredit i)).sum := by
     cases step <;> simp [Internal.stepCredit, replayed, Except.toOption]
@@ -4162,7 +4162,7 @@ theorem deposits_active_le
       omega
     simp [zero]
   have forkLe := ((toFin.append fromFin).withdrawnConsolidationCredit_eq_zero tailC h.genesis
-    (Internal.Setting.delay h) replayedC e member).2.2
+    h.beforePq (Internal.Setting.delay h) replayedC e member).2.2
   obtain ⟨-, life, life', ordered, matched, -, epoch⟩ := replay_event_provenance_any_fork
     (toFin.append fromFin) tailC h.genesis highC endEpochC _ replayedC e member
   have union := deposit_each_le e

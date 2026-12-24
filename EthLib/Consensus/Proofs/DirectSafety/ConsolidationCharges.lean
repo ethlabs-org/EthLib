@@ -58,8 +58,8 @@ private theorem ReplayQueue.keep {s : BeaconState preset fork}
   exact ⟨n, queue.trans dropped, EffectiveKept.trans effective kept size,
     Nat.le_trans size grows, credits ▸ bound⟩
 
-/-- An epoch stage other than the pending consolidations keeps the replay queue. -/
-private theorem ReplayQueue.edge {s : BeaconState preset fork}
+/-- Before PQ, an epoch stage other than the pending consolidations keeps the replay queue. -/
+private theorem ReplayQueue.edge (early : fork < .pq) {s : BeaconState preset fork}
     {a b : BalanceReplay preset fork} {k : EpochStage} (held : ReplayQueue s a)
     (edge : EpochStage.Edge config checks k a.1 b.1) (member : k ∈ EpochStage.prefixStages)
     (other : k ≠ .pendingConsolidations)
@@ -69,7 +69,7 @@ private theorem ReplayQueue.edge {s : BeaconState preset fork}
   by_cases registry : k = .registry
   · subst registry
     exact held.keep queue (effectiveKept_registry edge)
-      (registryLifecycle_processRegistryUpdates edge).size_le credits
+      (registryLifecycle_processRegistryUpdates early edge).size_le credits
   by_cases deposits : k = .pendingDeposits
   · subst deposits
     simp only [EpochStage.Edge] at edge
@@ -81,14 +81,15 @@ private theorem ReplayQueue.edge {s : BeaconState preset fork}
   have effective : k ≠ .effectiveBalances := by
     rintro rfl
     simp [EpochStage.prefixStages] at member
-  have same := edge.validators_eq ⟨registry, deposits, effective⟩
+  have same := edge.validators_eq ⟨registry, deposits, effective, fun _ => other⟩
   exact held.keep queue (effectiveKept_data (congrArg (·.data) same))
     (Nat.le_of_eq (congrArg (·.data.size) same).symm) credits
 
-/-- The pass of pending consolidations drops the entries it reads.
+/-- Before PQ, the pass of pending consolidations drops the entries it reads.
 
 Its credit limit is at most the effective balances at `s` of their sources. -/
-private theorem ReplayQueue.pass {s : BeaconState preset fork} {a : BalanceReplay preset fork}
+private theorem ReplayQueue.pass (early : fork < .pq) {s : BeaconState preset fork}
+    {a : BalanceReplay preset fork}
     {t : BeaconState preset fork}
     -- The queue of `a` is the queue of `s` without a prefix.
     --
@@ -113,7 +114,7 @@ private theorem ReplayQueue.pass {s : BeaconState preset fork} {a : BalanceRepla
            creditLimit := consumedConsolidations a.1 t electra
            debitLimit := consumedConsolidations a.1 t electra }]) := by
   obtain ⟨n, dropped, effective, size, bound⟩ := held
-  have validators := (processPendingConsolidations_kept ok).1
+  have validators := (processPendingConsolidations_kept ok).1.1 early
   have queue := processPendingConsolidations_fundingSources ok
   simp only [pendingQueue] at dropped present
   refine ⟨n + ((a.1.pendingConsolidations electra).data.size -
@@ -181,12 +182,13 @@ private theorem ReplayQueue.rewards {s : BeaconState preset fork}
     exact prior.keep (by rw [eq]; rfl) (by rw [eq]; exact effectiveKept_data rfl)
       (Nat.le_of_eq (by rw [eq]; rfl)) credits
 
-/-- The replay of an epoch drops a prefix of the queue and keeps the effective balances.
+/-- Before PQ, the replay of an epoch drops a prefix of the queue and keeps effective balances.
 
 Its consolidation credits are at most the dropped sources' effective balances at its start.
 
 That holds when the queue names only sources of the registry. -/
-private theorem replayQueue_epoch {s : BeaconState preset fork} {post : BalanceReplay preset fork}
+private theorem replayQueue_epoch (early : fork < .pq) {s : BeaconState preset fork}
+    {post : BalanceReplay preset fork}
     (present : ∀ c ∈ pendingQueue ⟨fork, s⟩, c.sourceIndex.toNat < s.validators.data.size)
     (ok : epochBalanceReplay (config := config) (checks := checks) s = .ok post) :
     ReplayQueue s post := by
@@ -198,7 +200,7 @@ private theorem replayQueue_epoch {s : BeaconState preset fork} {post : BalanceR
   have edgeOf {k : EpochStage} (other : k ≠ .pendingConsolidations) (inside : k ∈ _)
       (edge : EpochStage.Edge config checks k a.1 b.1)
       (credits : consolidationCredits b.2 = consolidationCredits a.2) : ReplayQueue s b :=
-    held.edge edge inside other credits
+    held.edge early edge inside other credits
   cases k <;> simp only [epochReplayAction] at step
   case justification =>
     obtain ⟨edge, events⟩ := carry_eq step
@@ -237,7 +239,7 @@ private theorem replayQueue_epoch {s : BeaconState preset fork} {post : BalanceR
     · rename_i electra
       simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
       obtain ⟨consolidated, consolidatedOk, rfl⟩ := step
-      exact held.pass present electra consolidatedOk
+      exact held.pass early present electra consolidatedOk
     · cases step; exact held
   all_goals simp [EpochStage.prefixStages] at member
 
@@ -258,6 +260,8 @@ private theorem slot_queue {m m' : ForkedBeaconState preset}
         consolidationCredits events ≤
           (((pendingQueue m).take n).map fun c => effectiveAt m c.sourceIndex.toNat).sum := by
   obtain ⟨advanced, advancedOk, upgradesOk⟩ := bind_ok_iff.mp ok
+  have before : m.fork < .pq :=
+    Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le (Nat.lt_trans early (by decide))
   have upgraded : pendingQueue m' = pendingQueue ⟨m.fork, advanced⟩ :=
     processUpgrades_fundingSources upgradesOk (.inl early)
   obtain ⟨run, advancedEq⟩ := advanceSlot_steps advancedOk
@@ -287,7 +291,7 @@ private theorem slot_queue {m m' : ForkedBeaconState preset}
       (epochBeforePayments_eq_run config checks run.cached).trans
         (EpochTrace.run_ok_iff.mpr head)
     obtain ⟨recorded, recordOk⟩ := epochBalanceReplay_before cutOk
-    obtain ⟨n, dropped, -, -, bound⟩ := replayQueue_epoch presentCached recordOk
+    obtain ⟨n, dropped, -, -, bound⟩ := replayQueue_epoch before presentCached recordOk
     -- The payments and the stages after them keep the queue.
     have paidQueue : pendingQueue ⟨m.fork, paid⟩ = pendingQueue ⟨m.fork, middle⟩ :=
       (EpochStage.action_cases.mp paidOk).fundingSources_eq (by decide)

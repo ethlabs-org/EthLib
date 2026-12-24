@@ -164,7 +164,8 @@ theorem NewCohortCuts.exists_of_indexable {x y : ForkedBeaconState preset}
       w.pubkey ∈ recentKeys y.state := by
     unfold recentKeys
     exact Finset.mem_filter.mpr ⟨Finset.mem_union_left _
-      ((activeKey_iff_of_indexable y.state (Nat.lt_trans early (by decide)) indexable unique i w after).mpr active),
+      ((activeKey_iff_of_indexable y.state (Nat.lt_trans early (by decide)) indexable
+        unique i w after).mpr active),
       not_slashedAt unique (by simpa using Array.mem_of_getElem? after) clean⟩
   have retained (i : Nat) (member : i ∈ cohort) (v : Validator)
       (before : x.state.validators.data[i]? = some v) (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
@@ -185,7 +186,8 @@ theorem NewCohortCuts.exists_of_indexable {x y : ForkedBeaconState preset}
         rw [life.exitEpoch assigned] at cutoff
         have horizon : high + 1 ≤ horizonEnd x high := by unfold horizonEnd driftHorizon; omega
         omega
-    have inActive := (activeKey_iff_of_indexable y.state (Nat.lt_trans early (by decide)) indexable unique i w after).mpr finalActive
+    have inActive := (activeKey_iff_of_indexable y.state (Nat.lt_trans early (by decide))
+      indexable unique i w after).mpr finalActive
     constructor
     · simp only [supported, Finset.mem_filter, after, Option.any_some, decide_eq_true_eq]
       exact ⟨member, keyRecent i w after clean finalActive⟩
@@ -212,7 +214,8 @@ theorem NewCohortCuts.exists_of_indexable {x y : ForkedBeaconState preset}
       · have selected := (Finset.mem_filter.mp h).2
         simp only [after, Option.any_some, decide_eq_true_eq, Finset.mem_sdiff] at selected
         exact selected.2
-          ((activeKey_iff_of_indexable y.state (Nat.lt_trans early (by decide)) indexable unique i w after).mpr enabled)
+          ((activeKey_iff_of_indexable y.state (Nat.lt_trans early (by decide)) indexable
+            unique i w after).mpr enabled)
       · apply (Finset.mem_sdiff.mp h).2
         exact Finset.mem_filter.mpr ⟨inCohort, by
           simpa only [after, Option.any_some, decide_eq_true_eq] using
@@ -299,7 +302,8 @@ theorem NewCohortCuts.charged_cohort_of_indexable
   have inactive : isActiveValidator w (getCurrentEpoch y.state) = false := by
     apply Bool.eq_false_iff.mpr
     intro active
-    have keyActive := (activeKey_iff_of_indexable y.state (Nat.lt_trans early (by decide)) indexable unique i w final).mpr active
+    have keyActive := (activeKey_iff_of_indexable y.state (Nat.lt_trans early (by decide))
+      indexable unique i w final).mpr active
     rcases Finset.mem_union.mp member with boundary | departed
     · rw [allocation.exactBoundary] at boundary
       have selected := (Finset.mem_filter.mp boundary).2
@@ -1067,7 +1071,8 @@ private theorem NewCohortCuts.retained_replay
     apply notBoundary
     rw [cohort.exactBoundary]
     exact Finset.mem_filter.mpr ⟨member, by simp [found, keyRecent, absent]⟩
-  have active := (activeKey_iff_of_indexable y.state (Nat.lt_trans early (by decide)) indexable unique i w found).mp activeKey
+  have active := (activeKey_iff_of_indexable y.state (Nat.lt_trans early (by decide))
+    indexable unique i w found).mp activeKey
   have cutoff : (getCurrentEpoch y.state).toNat < w.exitEpoch.toNat := by
     have enabled := active
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at enabled
@@ -1311,6 +1316,7 @@ private theorem source_resource_budgets
         (.of_lt (Nat.lt_trans startEarly (by decide)) _) active
         (absurd · startPq) (fun i => floorPenaltyDebit i e)) ih
   refine ⟨?_, ?_, initial_active_carrier_card_le_any_fork carrier
+    (Nat.lt_trans startEarly (by decide))
     (shared.pubkeysDistinct supported.1 startEarly) indexable
     activeOnly⟩
   · calc
@@ -1411,8 +1417,8 @@ private theorem source_rounding_of_resources
     · have endpoint : (getCurrentEpoch y.state).toNat ≤ horizonEnd x high :=
         supported.2.2.2.2.2.1.trans (by unfold horizonEnd driftHorizon; omega)
       obtain ⟨paid, paidCover, paidCard⟩ := run_partial_paid_card_le_any_fork
-        high (horizonEnd x high) electra tail (run_steps_indexable shared supported.1 tail)
-        replayed endpoint (by omega)
+        high (horizonEnd x high) electra tail supported.2.2.2.2.2.2.2.2
+        (run_steps_indexable shared supported.1 tail) replayed endpoint (by omega)
       have countSweep := carrier_sweep_count_le carrier a p preset.downwardBand _ paid
         positive numeric gap aBound fun i member pos => by
           obtain ⟨e, eMem, ePos⟩ := positiveEvent i member pos
@@ -2178,8 +2184,8 @@ private theorem NewCohortCuts.stopped_debit_of_replay {gloas : Bool}
         (events.map (floorPartialDebit (UInt64.ofNat i))).sum +
         -- It adds one increment if the key is falling in the ledger.
         (if i ∈ ledger.falling then preset.EFFECTIVE_BALANCE_INCREMENT.toNat else 0)) := by
-  have bound := cohort.stopped_loss_of_replay shared genesis caps unique early indexable small increment
-    twoSlots delay guard endpoint member replayed base quotient positive guards
+  have bound := cohort.stopped_loss_of_replay shared genesis caps unique early indexable small
+    increment twoSlots delay guard endpoint member replayed base quotient positive guards
   have falling := cohort.stopped_falling_iff unique early indexable endpoint member
   rw [← falling] at bound
   by_cases drop : i ∈ ledger.falling

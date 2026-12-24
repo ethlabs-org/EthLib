@@ -96,11 +96,19 @@ private theorem registerKeys_of_known {queue : List PendingDeposit} {keys : List
   rw [List.filter_eq_nil_iff.mpr (by simp)] at dropped
   exact dropped.symm
 
-/-- Applying a deposit adds its key at the end when the key is new and its signature is valid. -/
-private theorem validatorKeys_applyPendingDeposit {state after : BeaconState preset fork}
-    {deposit : PendingDeposit}
+/-- Applying a deposit adds its key at the end when the key is new and its signature is valid.
+
+From Heze a new key with BLS withdrawal credentials adds none ([EIP-8365]).
+
+[EIP-8365]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8365.md
+-/
+private theorem validatorKeys_applyPendingDeposit_eq {state after : BeaconState preset fork}
+    {deposit : PendingDeposit} (early : fork < .hegota)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     validatorKeys after = registerKey config checks (validatorKeys state) deposit := by
+  have beforeIzar : fork < .izar := Nat.lt_trans early (by decide)
+  have target := depositTargetPosition_of_lt_pq beforeIzar state deposit.pubkey
+    deposit.withdrawalCredentials
   cases found : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
   | some position =>
     -- A validator has the key, so the registry stays.
@@ -110,14 +118,17 @@ private theorem validatorKeys_applyPendingDeposit {state after : BeaconState pre
         ⟨_, Array.mem_toList_iff.mpr (Array.getElem_mem inside), by simpa using holds⟩
     rw [registerKey, ite_eq_right fun fresh => fresh.1 known]
     unfold validatorKeys
-    rw [(applyPendingDeposit_known found computed).2]
+    rw [(applyPendingDeposit_known (target.trans found) computed).2]
   | none =>
     -- No validator has the key, so only the signature decides.
     have fresh : deposit.pubkey ∉ validatorKeys state := by
       simp only [Array.findIdx?_eq_none_iff, beq_eq_false_iff_ne] at found
       simpa [validatorKeys, List.mem_map] using found
     unfold applyPendingDeposit at computed
-    simp only [found, bind_ok_iff] at computed
+    have notHeze : ¬ .hegota ≤ fork := Nat.not_le_of_lt early
+    have notIzar : ¬ .izar ≤ fork := Nat.not_le_of_lt beforeIzar
+    simp only [target, found, notHeze, notIzar, false_and,
+      ↓reduceIte, bind_ok_iff] at computed
     obtain ⟨verdict, checked, computed⟩ := computed
     cases verdict with
     | true =>
@@ -130,7 +141,7 @@ private theorem validatorKeys_applyPendingDeposit {state after : BeaconState pre
         have := checked.symm.trans valid.2
         simp at this]
 
-private theorem validatorKeys_applyPendingDeposits :
+private theorem validatorKeys_applyPendingDeposits (early : fork < .hegota) :
     ∀ {deposits : List PendingDeposit} {state after : BeaconState preset fork},
       deposits.foldlM (applyPendingDeposit config checks) state = .ok after →
       validatorKeys after = registerKeys config checks (validatorKeys state) deposits
@@ -140,7 +151,8 @@ private theorem validatorKeys_applyPendingDeposits :
   | _ :: _, _, _, computed => by
     simp only [List.foldlM_cons, bind_ok_iff] at computed
     obtain ⟨_, first, rest⟩ := computed
-    rw [validatorKeys_applyPendingDeposits rest, validatorKeys_applyPendingDeposit first]
+    rw [validatorKeys_applyPendingDeposits early rest,
+      validatorKeys_applyPendingDeposit_eq early first]
     rfl
 
 /-! ## The keys that a state registers in the end -/
@@ -204,7 +216,7 @@ private theorem registerKeys_takeWhile_append (keys : List BLSPubkey)
 /-! ## The deposits of an epoch -/
 
 /-- The deposits of an epoch keep the queued keys, when each deposit that it may read is ready. -/
-private theorem queuedKeys_processPendingDeposits
+private theorem queuedKeys_processPendingDeposits (early : fork < .hegota)
     (computed : processPendingDeposits config checks state electra = .ok after)
     (finalized : ∀ deposit : PendingDeposit, deposit.slot.toNat ≤
       state.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat →
@@ -213,18 +225,29 @@ private theorem queuedKeys_processPendingDeposits
       queuedKeys config checks ready electra state := by
   obtain ⟨nextEpoch, _, _, waitSlot, pass, _, _, _, waitSlotOk, passed, validators, _, queue, _⟩ :=
     processPendingDeposits_pass computed
-  obtain ⟨read, applied, moved, facts⟩ := passPendingDeposits_applied passed
+  obtain ⟨read, applied, moved, statuses, facts⟩ := passPendingDeposits_applied passed
+  have beforeIzar : fork < .izar := Nat.lt_trans early (by decide)
+  -- Before Izar the pass reads the two tests of each deposit as they are at its start.
+  have start (test : Bool × Bool → Bool) : selectByStatus test read statuses =
+      read.filter fun deposit => ((depositTargetStatus state nextEpoch deposit.pubkey
+        deposit.withdrawalCredentials).toOption.map test).getD false :=
+    selectByStatus_eq_filter facts.statusesLength fun p member => by
+      rw [(facts.statusStart p member).resolve_right fun late =>
+        Nat.not_le_of_lt beforeIzar late.1]
+      rfl
   -- The pass reads only deposits up to the finalized slot, so the front holds all that it reads.
-  have start := (computeStartSlotAtEpoch_ok_iff.mp (mapError_ok_iff.mp waitSlotOk)).2
+  have slotStart := (computeStartSlotAtEpoch_ok_iff.mp (mapError_ok_iff.mp waitSlotOk)).2
   have readReady : ∀ deposit ∈ read, ready deposit = true := fun deposit member =>
-    finalized deposit (start ▸ UInt64.le_iff_toNat_le.mp
+    finalized deposit (slotStart ▸ UInt64.le_iff_toNat_le.mp
       (depositWaits_eq_false_iff.mp (facts.noneStop deposit member)).1)
   -- A postponed deposit is for a validator that exits, so its key is known.
   have known : ∀ deposit ∈ read,
-      (depositTargetStatus state nextEpoch deposit.pubkey).toOption = some (true, false) →
+      (depositTargetStatus state nextEpoch deposit.pubkey deposit.withdrawalCredentials).toOption =
+        some (true, false) →
         deposit.pubkey ∈ validatorKeys state := by
     intro deposit _ exits
     unfold depositTargetStatus at exits
+    rw [depositTargetPosition_of_lt_pq beforeIzar] at exits
     cases found : state.validators.data.findIdx? (·.pubkey == deposit.pubkey) with
     | none => simp [found, pure, Except.pure, Except.toOption] at exits
     | some position =>
@@ -236,9 +259,11 @@ private theorem queuedKeys_processPendingDeposits
     have same : validatorKeys after = validatorKeys pass.1.state := by
       unfold validatorKeys
       rw [validators]
-    rw [same, validatorKeys_applyPendingDeposits facts.applies, facts.appliedFilter]
+    rw [same, validatorKeys_applyPendingDeposits early facts.applies, facts.appliedFilter, start]
     exact registerKeys_filter _ _ _ fun deposit member dropped =>
-      known deposit member (by simpa using dropped)
+      known deposit member (by
+        obtain ⟨status, statusOk⟩ := facts.statusOk deposit member
+        simpa [statusOk, Except.toOption] using dropped)
   have pending : (after.pendingDeposits electra).data.toList = pass.1.rest ++ moved := by
     rw [queue]
     simpa using facts.pushed
@@ -249,9 +274,11 @@ private theorem queuedKeys_processPendingDeposits
   unfold queuedKeys
   rw [front, pending, registerKeys_append, ← keys]
   refine registerKeys_takeWhile_append _ _ _ fun deposit member _ => ?_
-  rw [facts.movedFilter, List.mem_filter] at member
+  rw [facts.movedFilter, start, List.mem_filter] at member
   rw [keys]
-  exact (registerKeys_prefix _ _).subset (known deposit member.1 (by simpa using member.2))
+  exact (registerKeys_prefix _ _).subset (known deposit member.1 (by
+    obtain ⟨status, statusOk⟩ := facts.statusOk deposit member.1
+    simpa [statusOk, Except.toOption] using member.2))
 
 /-! ## KeysQueueKept steps -/
 
@@ -407,13 +434,15 @@ private theorem QueuedKeysGrow.foldlM {α : Type}
     (fun s => (KeysQueueKept.refl s).queuedKeysGrow) .trans each computed
 
 /-- A deposit request puts a deposit of the current slot at the end of the queue. -/
-private theorem queuedKeysGrow_processDepositRequest {request : DepositRequest}
+private theorem queuedKeysGrow_processDepositRequest (early : fork < .izar)
+    {request : DepositRequest}
     (computed : processDepositRequest state electra request = .ok after) :
     QueuedKeysGrow config checks ready electra state after := by
   obtain ⟨run, rfl⟩ := processDepositRequest_ok computed
   have queue : (run.result.pendingDeposits electra).data.toList =
       (state.pendingDeposits electra).data.toList ++ [_] :=
-    (congrArg Array.toList run.pendingOk).trans Array.toList_push
+    (congrArg Array.toList
+      (run.pendingOk fun legacy => Nat.not_le_of_lt early legacy.1)).trans Array.toList_push
   refine ⟨rfl, fun done => ?_, ?_, fun late => ?_⟩
   · -- A start index still unset is `2^64 - 1`, so the deposit index is at least the request index.
     unfold bridgeDepositsPending at done ⊢
@@ -421,7 +450,8 @@ private theorem queuedKeysGrow_processDepositRequest {request : DepositRequest}
     · rename_i during
       rw [dite_eq_left during, decide_eq_false_iff_not, UInt64.not_lt] at done
       rw [decide_eq_false_iff_not, UInt64.not_lt]
-      change run.depositRequestsStartIndex during.1 ≤ state.eth1DepositIndex
+      have before : fork < .hegota := Nat.lt_trans during.2 (by decide)
+      change run.depositRequestsStartIndex ⟨during.1, before⟩ ≤ state.eth1DepositIndex before
       rw [run.depositRequestsStartIndexBefore during.2]
       split
       · rename_i unset
@@ -487,15 +517,16 @@ private theorem queuedKeysGrow_processConsolidationRequest {request : Consolidat
 
 /-- From Electra, a block holds no deposit of the old mechanism when none remains. -/
 private theorem expectedDepositCount_of_not_bridgeDepositsPending
-    (electra : .pectra ≤ fork) (done : bridgeDepositsPending state = false) :
-    expectedDepositCount state = .ok 0 := by
+    (electra : .pectra ≤ fork) (before : fork < .hegota)
+    (done : bridgeDepositsPending state = false) :
+    expectedDepositCount state before = .ok 0 := by
   by_cases fulu : .fusaka ≤ fork
   · exact expectedDepositCount_of_fusaka fulu
   unfold bridgeDepositsPending at done
   rw [dite_eq_left ⟨electra, Nat.lt_of_not_le fulu⟩, decide_eq_false_iff_not] at done
   -- The limit is at most the start index, which is at most the deposit index.
-  have reached : ¬ state.eth1DepositIndex <
-      min state.eth1Data.depositCount (state.depositRequestsStartIndex electra) := by
+  have reached : ¬ state.eth1DepositIndex before < min (state.eth1Data before).depositCount
+      (state.depositRequestsStartIndex ⟨electra, before⟩) := by
     rw [UInt64.lt_iff_toNat_lt] at done ⊢
     rw [UInt64.min_def]
     split
@@ -512,6 +543,8 @@ private theorem queuedKeysGrow_processBlock {engine : ExecutionEngine preset for
     (computed : processBlock config checks engine state block = .ok after) :
     QueuedKeysGrow config checks ready electra state after := by
   have notGloas : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt early
+  have beforeHeze : fork < .hegota := Nat.lt_trans early (by decide)
+  have beforeIzar : fork < .izar := Nat.lt_trans early (by decide)
   obtain ⟨run, rfl⟩ := processBlock_ok computed
   -- The steps before the operations are quiet.
   have head : KeysQueueKept state run.input.result :=
@@ -527,7 +560,7 @@ private theorem queuedKeysGrow_processBlock {engine : ExecutionEngine preset for
       (fun revealed => by
         obtain ⟨_, rfl⟩ := processRandao_eq revealed
         exact ⟨rfl, rfl, rfl, rfl, rfl⟩)
-      (fun voted => by
+      (fun _ voted => by
         obtain ⟨_, _, rest⟩ := processEth1Data_eq voted
         rw [← rest]
         exact ⟨rfl, rfl, rfl, rfl, rfl⟩)
@@ -535,7 +568,7 @@ private theorem queuedKeysGrow_processBlock {engine : ExecutionEngine preset for
     attestedOk, depositedOk, exitsOk, changesOk, requestsOk⟩ :=
     processOperations_preGloas_folds early run.operatedOk
   -- The block holds no deposit of the old mechanism.
-  rw [expectedDepositCount_of_not_bridgeDepositsPending electra (head.bridge.trans done)]
+  rw [expectedDepositCount_of_not_bridgeDepositsPending electra beforeHeze (head.bridge.trans done)]
     at expected
   cases expected
   rw [Array.eq_empty_of_size_eq_zero count] at depositedOk
@@ -555,7 +588,7 @@ private theorem queuedKeysGrow_processBlock {engine : ExecutionEngine preset for
   simp only [processExecutionRequests, bind_ok_iff, ← Array.foldlM_toList] at requestsOk
   obtain ⟨_, depositsOk, _, withdrawalsOk, consolidationsOk⟩ := requestsOk
   have requests := (QueuedKeysGrow.foldlM (config := config) (checks := checks) (ready := ready)
-      (fun _ _ _ ok => queuedKeysGrow_processDepositRequest ok) depositsOk).trans
+      (fun _ _ _ ok => queuedKeysGrow_processDepositRequest beforeIzar ok) depositsOk).trans
     ((KeysQueueKept.foldlM (fun _ _ _ ok => keysQueueKept_processWithdrawalRequest ok)
       withdrawalsOk).queuedKeysGrow.trans
       (QueuedKeysGrow.foldlM (fun _ _ _ ok => queuedKeysGrow_processConsolidationRequest ok)
@@ -613,14 +646,15 @@ private theorem queuedKeys_processEpoch (early : fork < .glamsterdam)
     case pendingDeposits =>
       simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
       refine ⟨(frame_processPendingDeposits edge).finalized, ?_,
-        queuedKeys_processPendingDeposits edge⟩
+        queuedKeys_processPendingDeposits (Nat.lt_trans early (by decide)) edge⟩
       obtain ⟨run, rfl⟩ := processPendingDeposits_applied edge
       -- Applying deposits writes neither index of the old mechanism.
       have indices : IndexKept s run.next ∧ StartKept s run.next :=
         foldlM_ok_rel (fun a b => IndexKept a b ∧ StartKept a b) (fun _ => ⟨rfl, rfl⟩)
           (fun one two => ⟨one.1.trans two.1, one.2.trans two.2⟩)
           (fun _ _ _ applied => by
-            rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+            rcases applyPendingDeposit_cases_of_lt_pq (Nat.lt_trans early (by decide))
+              applied with rfl | ⟨_, raised⟩ | ⟨_, added⟩
             · exact ⟨rfl, rfl⟩
             · exact ⟨indexKeptLaws.increaseBalance raised, startKeptLaws.increaseBalance raised⟩
             · exact ⟨(addValidatorToRegistry_eth1 added).1,

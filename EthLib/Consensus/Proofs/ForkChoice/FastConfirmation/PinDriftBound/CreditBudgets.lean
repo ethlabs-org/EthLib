@@ -254,7 +254,7 @@ private theorem pending_key_claim
           exact assignedU far
       rw [none]
       rfl
-    have debits := Internal.Run.partialDebit_le (fromFin.append pre) electra
+    have debits := Internal.Run.partialDebit_le (fromFin.append pre) electra h.beforeIzar
       (h.indexable_of_fin (fromFin.append pre))
       (getCurrentEpoch pulled).toNat ((getCurrentEpoch pulled).toNat + 1) aInside
       (Internal.window_short h) v priorOk
@@ -2122,7 +2122,7 @@ private theorem slot_idle_step {g m n : ForkedBeaconState preset}
         (Step.slot ok : Step config checks m n) := by
   -- The epoch rewards of such a key are 0, and the slot has no sync events.
   obtain ⟨events, replayed⟩ := (Step.slot ok : Step config checks m n).balanceEvents_ok_any_fork
-  have base := Internal.step_balance_le (Step.slot ok : Step config checks m n) v
+  have base := Internal.step_balance_le (Step.slot ok : Step config checks m n) (.inl early) v
   have rewards := Internal.epochRewards_le (Step.slot ok : Step config checks m n) altair
     (Nat.lt_trans (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) (by decide))
     (shared.invariant genesis.invariant).registryIndexable v

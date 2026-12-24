@@ -480,6 +480,8 @@ private theorem stepBalanceEvents_deposits {checks : SignatureChecks}
     (genesis : Genesis (config := config) (checks := checks) g)
     -- One step leads from `x` to `y`.
     (step : Step config checks x y)
+    -- The state `y` is before PQ.
+    (early : y.fork < .pq)
     -- The withdrawability delay is at least one epoch.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The replay of the step records the balance events `events`.
@@ -497,8 +499,8 @@ private theorem stepBalanceEvents_deposits {checks : SignatureChecks}
           BalancesMatch u ∧
           -- No validator of `u` becomes withdrawable before its exit epoch.
           ExitsOrdered u ∧
-          -- The registry of that state keeps its assigned epochs to the end of the slot.
-          RegistryLifecycle u y.state ∧
+          -- Before Izar the registry of that state keeps its assigned epochs to the slot's end.
+          (y.fork < .izar → RegistryLifecycle u y.state) ∧
             -- The pass of pending deposits leads from `u` to `v`.
             processPendingDeposits config checks u electra = .ok v ∧
             -- The event runs from `u` to `v`.
@@ -508,6 +510,7 @@ private theorem stepBalanceEvents_deposits {checks : SignatureChecks}
         (getCurrentEpoch y.state).toNat = (getCurrentEpoch x.state).toNat + 1) ∧
       -- The step records at most one deposit event.
       (events.filter fun e => e.source = .deposits).length ≤ 1 := by
+  have beforePq : x.fork < .pq := Nat.lt_of_le_of_lt step.chainStep.fork_le early
   cases step with
   | @block fork _ _ engine signed due blockOk =>
     -- A block records no deposit credit, before Gloas and from Gloas.
@@ -553,7 +556,7 @@ private theorem stepBalanceEvents_deposits {checks : SignatureChecks}
       have exitsOrd : ExitsOrdered run.cached :=
         (frame_processSlot run.cachedOk).exitsOrdered
           (run_justified_separated shared genesis).1.exitsOrdered
-      have toEnd : RegistryLifecycle middle y.state := by
+      have toEnd (beforeIzar : y.fork < .izar) : RegistryLifecycle middle y.state := by
         have epochedKept : RegistryLifecycle updated run.epoched :=
           .of_data (congrArg (·.data) updatedValidators.symm)
         have advancedKept : RegistryLifecycle run.epoched advanced := by
@@ -563,27 +566,30 @@ private theorem stepBalanceEvents_deposits {checks : SignatureChecks}
           (property := fun post => post.fork < .izar → RegistryLifecycle advanced post.state)
           (fun {_ post} before ok late =>
             (before (Nat.lt_trans post.2 late)).trans (registryLifecycle_upgradeNext ok late))
-          (fun _ => .refl advanced) upgrades (Nat.lt_trans early (by decide))
+          (fun _ => .refl advanced) upgrades beforeIzar
         exact (EpochStage.Edge.registryLifecycle (config := config) (checks := checks)
-          (k := .effectiveBalances) (Nat.lt_trans sourceEarly (by decide)) updateOk).trans
+          (k := .effectiveBalances) beforePq updateOk).trans
           (epochedKept.trans (advancedKept.trans upgraded))
       have ordered : PendingConsolidationsOrdered config (getCurrentEpoch run.cached).toNat
           run.cached := by
         obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
         rw [cachedEq]
+        -- No state of a run is at Izar.
+        have only : ∀ f : Fork, .izar ≤ f → f < .pq → f = .izar := by
+          intro f
+          cases f <;> decide
         exact shared.pendingConsolidationsOrdered genesis delay
-          fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans sourceEarly (by decide)))
+          fun izar => absurd (only _ izar beforePq) (shared.fork_ne_izar genesis)
       refine ⟨fun _ e mem deposit => ?_,
         fun across' same => ⟨fun e mem deposit => ?_, fun _ => ?_, ?_⟩⟩
       · rcases List.mem_append.mp mem with mem | mem
-        · exact (epochBalanceReplay_deposits (Nat.lt_trans sourceEarly (by decide)) ordered
-              replayOk).1 e mem deposit
+        · exact (epochBalanceReplay_deposits beforePq ordered replayOk).1 e mem deposit
         · exact absurd deposit (crossed e mem)
       · rcases List.mem_append.mp mem with mem | mem
         · obtain ⟨electra, a, b, ma, oa, la, rest⟩ :=
-            (epochBalanceReplay_deposits (Nat.lt_trans sourceEarly (by decide)) ordered replayOk).2
-                matched exitsOrd e mem deposit
-          exact ⟨electra, a, b, ma, oa, la.trans toEnd, rest⟩
+            (epochBalanceReplay_deposits beforePq ordered replayOk).2 matched exitsOrd e mem
+              deposit
+          exact ⟨electra, a, b, ma, oa, fun izar => la.trans (toEnd izar), rest⟩
         · exact absurd deposit (crossed e mem)
       · -- The epoch replay runs at the last slot of an epoch, which the slot then leaves.
         have remainder : run.next.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 := by
@@ -603,9 +609,8 @@ private theorem stepBalanceEvents_deposits {checks : SignatureChecks}
         rw [List.filter_append, List.length_append, none, Nat.add_zero]
         by_cases any : ∃ e ∈ epochEvents, e.source = .deposits
         · obtain ⟨e, mem, deposit⟩ := any
-          obtain ⟨electra, -⟩ := (epochBalanceReplay_deposits
-            (Nat.lt_trans sourceEarly (by decide)) ordered replayOk).2 matched exitsOrd
-            e mem deposit
+          obtain ⟨electra, -⟩ := (epochBalanceReplay_deposits beforePq ordered replayOk).2
+            matched exitsOrd e mem deposit
           exact epochReplay_deposit_count (Nat.le_trans (by decide) electra)
             (epochBalanceReplay_trace replayOk)
         · have none : (epochEvents.filter fun e => e.source = .deposits).length = 0 :=
@@ -634,11 +639,11 @@ A slot runs the epoch replay from an ordered state, and its upgrades record no d
 private theorem stepBalanceEvents_withdrawnConsolidationCredit {checks : SignatureChecks}
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g) (step : Step config checks x y)
-    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (early : y.fork < .pq) (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {events : List (BalanceEvent preset)} (ok : step.balanceEvents = .ok events)
     (bounded : EventsBounded events) :
     ∀ e ∈ events, e.source = .deposits → withdrawnConsolidationCredit e = 0 :=
-  (stepBalanceEvents_deposits shared genesis step delay ok).1 bounded
+  (stepBalanceEvents_deposits shared genesis step early delay ok).1 bounded
 
 /-- A slot step records at most one deposit event, a pending-deposit pass at an epoch's end. -/
 theorem Step.slot_deposit_site {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
@@ -648,6 +653,8 @@ theorem Step.slot_deposit_site {checks : SignatureChecks} {g x y : ForkedBeaconS
     (genesis : Genesis (config := config) (checks := checks) g)
     -- The slot step leads from `x` to `y`, with the upgrades at the slot reached.
     (across : advanceSlotAcross config checks x = .ok y)
+    -- The state `y` is before PQ.
+    (early : y.fork < .pq)
     -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The slot step records the balance events `events`.
@@ -658,8 +665,10 @@ theorem Step.slot_deposit_site {checks : SignatureChecks} {g x y : ForkedBeaconS
         -- The pass starts with matching sizes, and no validator may withdraw before it exits.
         BalancesMatch u ∧
         ExitsOrdered u ∧
-        -- The registry of `u` keeps its assigned epochs to the slot's end.
-        RegistryLifecycle u y.state ∧
+        -- Before Izar the registry of `u` keeps its assigned epochs to the slot's end.
+        --
+        -- The upgrade to Izar can write new exit epochs.
+        (y.fork < .izar → RegistryLifecycle u y.state) ∧
         -- The pass of the pending deposits leads from `u` to `v`.
         processPendingDeposits config checks u electra = .ok v ∧
         -- The event runs from `u` to `v`.
@@ -670,7 +679,7 @@ theorem Step.slot_deposit_site {checks : SignatureChecks} {g x y : ForkedBeaconS
       (getCurrentEpoch y.state).toNat = (getCurrentEpoch x.state).toNat + 1) ∧
     -- The step records at most one deposit event.
     (events.filter fun e => e.source = .deposits).length ≤ 1 :=
-  (stepBalanceEvents_deposits shared genesis (Step.slot across) delay ok).2 across rfl
+  (stepBalanceEvents_deposits shared genesis (Step.slot across) early delay ok).2 across rfl
 
 /-- Lemma WC: on a run from genesis, no deposit event credits a withdrawable pending source. -/
 theorem _root_.EthLib.Consensus.Run.withdrawnConsolidationCredit_eq_zero
@@ -681,6 +690,8 @@ theorem _root_.EthLib.Consensus.Run.withdrawnConsolidationCredit_eq_zero
     (tail : Run config checks x y)
     -- The state `g` is a genesis state.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- The state `y` is before PQ, whose crossing also has a positive credit limit.
+    (early : y.fork < .pq)
     -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {high : Nat} {events : List (BalanceEvent preset)}
@@ -705,7 +716,7 @@ theorem _root_.EthLib.Consensus.Run.withdrawnConsolidationCredit_eq_zero
   rw [ok] at recordedOk
   cases recordedOk
   have key : ∀ {z : ForkedBeaconState preset} (part : Run config checks x z),
-      ∀ {found : List (BalanceEvent preset)},
+      z.fork < .pq → ∀ {found : List (BalanceEvent preset)},
         part.balanceEvents high = .ok found → EventsBounded found →
           ∀ e ∈ found,
             (e.source = .deposits → withdrawnConsolidationCredit e = 0) ∧
@@ -715,12 +726,13 @@ theorem _root_.EthLib.Consensus.Run.withdrawnConsolidationCredit_eq_zero
     intro z part
     induction part with
     | nil =>
-      intro found ok _
+      intro _ found ok _
       simp only [Run.balanceEvents, pure, Except.pure, Except.ok.injEq] at ok
       subst ok
       exact fun _ mem => by cases mem
     | snoc pre step ih =>
-      intro found ok bounded
+      intro early found ok bounded
+      have priorEarly := Nat.lt_of_le_of_lt step.chainStep.fork_le early
       simp only [Run.balanceEvents, bind_ok_iff] at ok
       obtain ⟨prior, priorOk, rest⟩ := ok
       split at rest
@@ -728,16 +740,20 @@ theorem _root_.EthLib.Consensus.Run.withdrawnConsolidationCredit_eq_zero
         obtain ⟨added, addedOk, rfl⟩ := rest
         intro e mem
         rcases List.mem_append.mp mem with mem | mem
-        · exact ih priorOk (fun e member => bounded e (List.mem_append_left _ member))
+        · exact ih priorEarly priorOk (fun e member => bounded e (List.mem_append_left _ member))
             e mem
         · have sites := step.balanceEvents_credit_sources_any_fork
             (run_justified_separated (shared.append pre) genesis).1 addedOk e mem
           exact ⟨stepBalanceEvents_withdrawnConsolidationCredit (shared.append pre) genesis step
-            delay addedOk (fun e member => bounded e (List.mem_append_right _ member)) e mem,
-            sites.2, Nat.le_trans (fork_le_of_chainSteps pre.chainSteps) sites.1⟩
+            early delay addedOk (fun e member => bounded e (List.mem_append_right _ member)) e mem,
+            -- Before PQ no crossing has a positive credit limit.
+            fun positive => by
+              rcases sites.2 positive with kind | kind | kind | kind | kind | ⟨pq, -⟩
+              iterate 5 simp [kind]
+              exact absurd pq (Nat.not_le_of_lt early), Nat.le_trans (fork_le_of_chainSteps pre.chainSteps) sites.1⟩
       · cases rest
-        exact ih priorOk bounded
-  exact key tail ok bounded
+        exact ih priorEarly priorOk bounded
+  exact key tail early ok bounded
 
 /-! ## The a priori branch drift
 
@@ -806,6 +822,44 @@ private theorem ScoresBelowAt.pass {f : Fork} {s cached just pass : BeaconState 
     ScoreKept.of_scores (processJustificationAndFinalization_inactivityScores justified) i) ?_)
   exact ScoresBelowAt.of_kept (fun i _ => ScoreKept.of_scores rfl i) below
 
+open IzarUpgrade in
+/-- The upgrade to Izar keeps the inactivity scores. -/
+private theorem inactivityScores_upgradeToIzar1880 {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
+    (post.inactivityScores (by decide)).data = (pre.inactivityScores (by decide)).data := by
+  simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at ok
+  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, first, built, moved, transfers, _, -, _, -, _, -, updated,
+    updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
+  -- The first state copies the scores.
+  have start : (first.inactivityScores (by decide)).data =
+      (pre.inactivityScores (by decide)).data := by
+    unfold initial at built
+    dsimp only at built
+    split at built
+    · cases built
+      rfl
+    · cases built
+  -- The consolidations of the upgrade move only balances.
+  have same : moved.inactivityScores = first.inactivityScores := by
+    simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at transfers
+    obtain ⟨_, -, fold⟩ := transfers
+    refine foldlM_ok_invariant (fun s => s.inactivityScores = first.inactivityScores) ?_ rfl fold
+    rintro s ⟨_, _⟩ t held step
+    simp only [bind_ok_iff] at step
+    obtain ⟨_, -, _, -, step⟩ := step
+    split at step
+    · simp only [applyConsolidation, bind_ok_iff] at step
+      obtain ⟨_, -, _, -, _, -, _, -, _, lowered, raised⟩ := step
+      obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+      obtain ⟨_, -, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+      exact held
+    · cases step
+      exact held
+  show (sets.inactivityScores (by decide)).data = _
+  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk]
+  exact (congrArg (fun scores => (scores (by decide)).data) same).trans start
+
 /-- An upgrade from Altair that does not cross into Electra keeps the scores. -/
 private theorem upgradeNext_scores {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
@@ -830,7 +884,12 @@ private theorem upgradeNext_scores {pre : ForkedBeaconState preset}
     obtain ⟨_, _, rfl⟩ := computed
     dsimp only at era
     exact absurd era (by decide)
-  case fusaka | hegota =>
+  case hegota =>
+    -- The upgrade to Izar carries the scores.
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    exact inactivityScores_upgradeToIzar1880 upgraded
+  case fusaka =>
     -- The upgrade to Gloas onboards builders, and carries the scores.
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
@@ -1598,7 +1657,7 @@ theorem previousStake_le_ceiling {g z w : ForkedBeaconState preset}
     (by
       rw [cachedZEq]
       exact fun witness => shared.pendingConsolidation_invariant genesis witness (by omega)
-        (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans zEarly (by decide)))))
+        (fun izar => absurd izar (Nat.not_le_of_lt zEarly)))
     epochOk epochEvents epochReplay
   obtain ⟨crossings, crossingOk, _⟩ := upgradeBalanceReplay_bounded upgrades
   have split := Step.balanceEvents_epoch_slot boundary run.cachedOk nextOk last epochReplay

@@ -65,9 +65,12 @@ theorem attestationRewardsResponse_ne_rewardOutOfRange_of_run_lt_altair
   -- Before Electra every validator has the one cap; EIP-7251 adds a second cap from Electra.
   have notElectra : ¬ Fork.pectra ≤ last.fork := fun atLeast => Nat.lt_irrefl _
     (Nat.lt_of_lt_of_le before (Nat.le_trans (by decide : Fork.altair ≤ .pectra) atLeast))
+  have notIzar : ¬ Fork.izar ≤ last.fork := fun izar =>
+    notElectra (Nat.le_trans (by decide) izar)
   refine attestationRewardsResponse_ne_rewardOutOfRange_of_lt_altair before positive
     voteFits penaltyFits (fun validator member => ?_) answer epoch ids
-  have capped := run.effectiveBalance_capped genesis caps validator member
-  simpa [maxEffectiveBalanceAtFork, notElectra] using capped
+  have capped := run.effectiveBalance_capped_of_lt_pq genesis caps
+    (Nat.lt_trans before (by decide)) validator member
+  simpa [maxEffectiveBalanceAtFork, notElectra, notIzar] using capped
 
 end EthLib.Consensus.BeaconApi

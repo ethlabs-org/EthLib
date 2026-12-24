@@ -986,12 +986,12 @@ theorem epochRewards_le {m n : ForkedBeaconState preset}
 
 /-- A step raises the balance of a key by at most the credits of its events. -/
 theorem step_balance_le_events {m n : ForkedBeaconState preset}
-    (step : Step config checks m n) (i : ℕ)
+    (step : Step config checks m n) (within : IzarUncrossed m.fork n.fork) (i : ℕ)
     {events : List (BalanceEvent preset)} (ok : step.balanceEvents = .ok events) :
     actualBalanceAt n i ≤ actualBalanceAt m i + (events.map (PinDrift.Internal.keyCredit i)).sum :=
       by
   have run := DirectSafety.Apriori.Internal.single_balanceEvents step ok
-  have cover := coverage_run (Run.nil.snoc step) (getCurrentEpoch n.state).toNat
+  have cover := coverage_run (Run.nil.snoc step) within (getCurrentEpoch n.state).toNat
     (Nat.le_succ _) run false i
   have ends := Run.balancePath_ends (Run.nil.snoc step)
   have rise := balance_le_pathCredits i _ m n ends.1 ends.2
@@ -1004,7 +1004,7 @@ A block step counts the rise of the key's balance across the whole step.
 
 A slot step counts the credits of its events from the sources other than the epoch rewards. -/
 theorem step_balance_le {m n : ForkedBeaconState preset} (step : Step config checks m n)
-    (i : ℕ) :
+    (within : IzarUncrossed m.fork n.fork) (i : ℕ) :
     actualBalanceAt n i ≤ actualBalanceAt m i + PinDrift.Internal.epochRewards i step +
       PinDrift.Internal.stepNet i step + PinDrift.Internal.stepCredit (fun _ => false) (fun s =>
         decide (s ≠ .rewards)) i step := by
@@ -1015,7 +1015,7 @@ theorem step_balance_le {m n : ForkedBeaconState preset} (step : Step config che
   | slot oks =>
     obtain ⟨events, ok⟩ := (Step.slot oks : Step config checks m n).balanceEvents_ok_any_fork
     have base := PinDrift.Internal.step_balance_le_events (Step.slot oks : Step config checks m n)
-      i ok
+      within i ok
     simp only [PinDrift.Internal.epochRewards, PinDrift.Internal.stepNet,
       PinDrift.Internal.stepCredit, ok, Except.toOption, Option.getD_some] at base ⊢
     have split := List.sum_map_filter_add_sum_map_filter_not
@@ -1246,7 +1246,7 @@ theorem Run.effective_floor_pair {x y : ForkedBeaconState preset}
             (Or.inl room) E P
             (.inr envelope)
             (rate step (.last pre step))
-          have stepBound := PinDrift.Internal.step_balance_le step i
+          have stepBound := PinDrift.Internal.step_balance_le step (.inl early) i
           have mid := ihPre _ atMiddle
           rw [tailEq]
           omega

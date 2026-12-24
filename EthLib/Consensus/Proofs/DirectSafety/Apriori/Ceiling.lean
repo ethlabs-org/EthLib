@@ -58,6 +58,8 @@ private theorem otherCredit_sum {g x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- The state `y` is before PQ.
+    (early : y.fork < .pq)
     -- The withdrawability delay of the config is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {high : Nat} {events : List (BalanceEvent preset)}
@@ -67,7 +69,7 @@ private theorem otherCredit_sum {g x y : ForkedBeaconState preset}
     (events.map otherCredit).sum = (events.map fun e =>
       (if e.source = .slashings then e.creditLimit else 0) +
         (if e.source = .deposits ∧ e.before.fork < .pectra then e.creditLimit else 0)).sum := by
-  have sites := shared.withdrawnConsolidationCredit_eq_zero tail genesis delay replayed
+  have sites := shared.withdrawnConsolidationCredit_eq_zero tail genesis early delay replayed
   apply congrArg List.sum
   apply List.map_congr_left
   intro e member
@@ -93,6 +95,8 @@ theorem otherCredit_sum_electra {g x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- The state `y` is before PQ.
+    (early : y.fork < .pq)
     -- The state `x` is at Electra or later.
     (electra : .pectra ≤ x.fork)
     -- The withdrawability delay of the config is positive.
@@ -103,11 +107,11 @@ theorem otherCredit_sum_electra {g x y : ForkedBeaconState preset}
     -- The other credits of the events are their slashing credits.
     (events.map otherCredit).sum =
       (events.map fun e => if e.source = .slashings then e.creditLimit else 0).sum := by
-  rw [otherCredit_sum shared tail genesis delay replayed]
+  rw [otherCredit_sum shared tail genesis early delay replayed]
   apply congrArg List.sum
   apply List.map_congr_left
   intro e member
-  have fork := (shared.withdrawnConsolidationCredit_eq_zero tail genesis delay
+  have fork := (shared.withdrawnConsolidationCredit_eq_zero tail genesis early delay
     replayed e member).2.2
   have before : ¬ e.before.fork < .pectra := Nat.not_lt_of_ge (Nat.le_trans electra fork)
   simp [before]
@@ -2768,7 +2772,7 @@ private theorem FloorTrace.block_step {fork : Fork} {s t : BeaconState preset fo
       ∀ h, last.slashedHigh = some h → b.slashedHigh = some h ∨ h = b.high := by
   let step := Step.block engine signed due ok
   obtain ⟨p, first, second, path, split, empty, start, finish, linked,
-    empty', start', finish', linked', _⟩ := step.balanceChain replayed
+    empty', start', finish', linked', _⟩ := step.balanceChain (.refl fork) replayed
   have point : p = ⟨fork, s⟩ := by
     simp only [step, Step.balancePath] at path
     rcases path with ⟨_, rfl⟩ | impossible
@@ -3015,7 +3019,7 @@ private theorem FloorTrace.slot_step {g x m y : ForkedBeaconState preset}
   have holds := (run_justified_separated (shared.append pre) genesis).1
   obtain ⟨advanced, advanceOk, upgrades⟩ := bind_ok_iff.mp ok
   obtain ⟨p, first, second, path, split, empty, start, ends, linked,
-    empty', _, _, _, crossed⟩ := step.balanceChain replayed
+    empty', _, _, _, crossed⟩ := step.balanceChain (.inl early) replayed
   have pathEq : step.balancePath = [m, ⟨m.fork, advanced⟩, y] := by
     simp [step, Step.balancePath, advanceOk, Except.toOption]
   have point : p = ⟨m.fork, advanced⟩ := by

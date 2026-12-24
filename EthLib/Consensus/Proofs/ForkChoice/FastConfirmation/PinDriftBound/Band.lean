@@ -247,12 +247,12 @@ theorem segment_passDebit_le_guarded {m n : ForkedBeaconState preset}
   · -- A segment inside its epoch runs only blocks, which record no penalty.
     --
     -- So a segment that stays in its epoch pays nothing.
-    have free := (epoch_sync_data mid altair same high replayed).2.1
+    have free := run_same_epoch_penaltyFree mid same high replayed
     rw [penaltyDebit_sum_zero_of_free free]
     exact Nat.zero_le _
   -- The slot that ends the epoch runs the rewards pass, read at its last state.
   rw [ite_eq_left (uEpoch ▸ crossing)]
-  have free := (epoch_sync_data inner altair uEpoch high duringOk).2.1
+  have free := run_same_epoch_penaltyFree inner uEpoch high duringOk
   rcases kind with rfl | ⟨just, pass, rewarded, later, justified, scored, rewardedOk, rfl,
     laterSources, -⟩
   · simp only [List.map_append, List.sum_append, penaltyDebit_sum_zero_of_free free,
@@ -474,6 +474,8 @@ theorem Run.balanceFloor_events_of_route {g x y : ForkedBeaconState preset}
 theorem Run.partialDebit_net {x y : ForkedBeaconState preset}
     -- The branch is from Electra.
     (tail : Run config checks x y) (electra : .pectra ≤ x.fork)
+    -- The branch ends before Izar.
+    (early : y.fork < .izar)
     -- Each position of the registry at the end fits a 64-bit index.
     (indexable : y.state.RegistryIndexable)
     -- The epoch of `y` is at most `cutoff`.
@@ -497,7 +499,7 @@ theorem Run.partialDebit_net {x y : ForkedBeaconState preset}
           (fun entry => entry.withdrawableEpoch.toNat ≤ cutoff)).map (·.amount.toNat)).sum := by
   obtain ⟨added, late, bound⟩ :=
     run_partial_queue_net_any_fork (partialCost_key v) high cutoff electra tail
-      (fun _ => partialCostGloas_key v)
+      (fun _ => partialCostGloas_key v) early
       (Run.steps_indexable tail indexable)
       replayed endpoint
   have none : ((added.filter fun entry => decide (entry.validatorIndex = v)).filter
@@ -514,6 +516,8 @@ theorem Run.partialDebit_net {x y : ForkedBeaconState preset}
 theorem Run.partialDebit_le {x y : ForkedBeaconState preset}
     -- The branch is from Electra.
     (tail : Run config checks x y) (electra : .pectra ≤ x.fork)
+    -- The branch ends before Izar.
+    (early : y.fork < .izar)
     -- Each position of the registry at the end fits a 64-bit index.
     (indexable : y.state.RegistryIndexable)
     -- The epoch of `y` is at most `cutoff`.
@@ -531,9 +535,8 @@ theorem Run.partialDebit_le {x y : ForkedBeaconState preset}
         fun entry => decide (entry.validatorIndex = v)).filter
           (fun entry => entry.withdrawableEpoch.toNat ≤ cutoff)).map (·.amount.toNat)).sum :=
   -- An entry appended along the branch is due no earlier than the delay after the start.
-  Nat.le_of_add_right_le (PinDrift.Internal.Run.partialDebit_net tail electra indexable high cutoff
-    endpoint short v
-    replayed)
+  Nat.le_of_add_right_le (PinDrift.Internal.Run.partialDebit_net tail electra early indexable high
+    cutoff endpoint short v replayed)
 
 end PinDrift.Internal
 

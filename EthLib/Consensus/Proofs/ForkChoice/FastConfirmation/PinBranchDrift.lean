@@ -308,9 +308,10 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
   unfold pinEndGainLoss reserveGainLoss
   extract_lets epoch inc slots p positions validator effective actual cap capMax current before
     recent slashed baseTotal base seatReward seats sync depositChurn credit penalty syncProposer
-    proposerCredit whistleblower depositCredit due dueStake proposers depositRecipients recipients
-    nP debited transfers depositGain slashBack syncP blockDeposits creditedP creditMax joining
-    crossing headroom keptRise gain partials fall syncPMax whistleblowerP maskBudget falls' loss
+    proposerCredit includerCredit whistleblower depositCredit due dueStake proposers
+    depositRecipients recipients nP debited transfers depositGain slashBack syncP blockDeposits
+    creditedP creditMax joining crossing headroom keptRise gain partials fall syncPMax whistleblowerP
+    maskBudget falls' loss
   show _ ≤ falls'
   have fallsEq : falls' = ∑ i ∈ positions with pinUpcomingAt z windowEnd i = true, fall i := rfl
   have syncZero : ∀ i, syncP i = 0 := by

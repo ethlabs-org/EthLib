@@ -257,7 +257,7 @@ theorem processAttesterSlashing_single_eq_slashValidator_of_pq {config : Config}
     singleXmssSignature_read (signature := secondSignature) (attesters := attesters) (pq := pq)
   refine processAttesterSlashing_eq_slashValidator_of_single rfl rfl conflict found
     slashable ⟨firstDomain, firstRoot, ?_, firstRooted, ?_⟩
-    ⟨secondDomain, secondRoot, ?_, secondRooted, ?_⟩ fun _ => attesters
+    ⟨secondDomain, secondRoot, ?_, secondRooted, ?_⟩
   · simp [singleAttesterSlashingOfPq, getDomain, windowFirst, rooted, firstDomained,
       Except.mapError]
   · simp only [pq, ↓reduceDIte]

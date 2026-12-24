@@ -717,7 +717,8 @@ private def unslashedIndices {fork : Fork} (s : BeaconState preset fork) : Finse
 
 /-- With distinct keys, a sum over the unslashed keys is a sum over their positions. -/
 private theorem unslashed_sum_indices {fork : Fork} {s : BeaconState preset fork}
-    (unique : PubkeysDistinct s) (indexable : s.RegistryIndexable) (F : BLSPubkey → Nat) :
+    (beforePq : fork < .pq) (unique : PubkeysDistinct s) (indexable : s.RegistryIndexable)
+    (F : BLSPubkey → Nat) :
     ∑ k ∈ unslashedKeys s, F k = ∑ i ∈ unslashedIndices s, F (keyAt s i) := by
   have distinct : (s.validators.data.toList.map (·.pubkey)).Nodup := unique
   have image : unslashedKeys s = (unslashedIndices s).image (keyAt s) := by
@@ -727,7 +728,8 @@ private theorem unslashed_sum_indices {fork : Fork} {s : BeaconState preset fork
     constructor
     · rintro ⟨active, clean⟩
       obtain ⟨i, v, found, key, isActive⟩ :=
-        (mem_keysAt_epoch_of_indexable indexable _ k).mp active
+        (mem_keysAt_epoch_of_indexable indexable (.of_lt beforePq _) _ k).mp active
+      rw [isAttestingAtFork_of_lt beforePq] at isActive
       have unslashed : v.slashed = false := by
         cases flag : v.slashed
         · rfl
@@ -742,8 +744,8 @@ private theorem unslashed_sum_indices {fork : Fork} {s : BeaconState preset fork
         simp only [found, Option.any_some, Bool.and_eq_true, Bool.not_eq_true'] at within
         have key : keyAt s i = v.pubkey := by simp [keyAt, found]
         rw [key]
-        refine ⟨(mem_keysAt_epoch_of_indexable indexable _ _).mpr
-          ⟨i, v, found, rfl, within.1⟩, ?_⟩
+        refine ⟨(mem_keysAt_epoch_of_indexable indexable (.of_lt beforePq _) _ _).mpr
+          ⟨i, v, found, rfl, by rw [isAttestingAtFork_of_lt beforePq]; exact within.1⟩, ?_⟩
         exact not_slashedAt unique (by simpa using Array.mem_of_getElem? found) within.2
   have injective : Set.InjOn (keyAt s) (unslashedIndices s) := by
     intro i member j other same
@@ -809,7 +811,7 @@ It is the key of a validator whose exit is the current epoch of `y`.
 
 It was active at the previous epoch and is not at the current one. -/
 private theorem boundary_exit {fork : Fork} {y : BeaconState preset fork}
-    (uniqueY : PubkeysDistinct y) (indexable : y.RegistryIndexable)
+    (beforePq : fork < .pq) (uniqueY : PubkeysDistinct y) (indexable : y.RegistryIndexable)
     {i : Nat} {w : Validator} (located : y.validators.data[i]? = some w)
     (boundary : w.pubkey ∈ recentKeys y \ activeKeys y) :
     w.exitEpoch = getCurrentEpoch y := by
@@ -819,14 +821,15 @@ private theorem boundary_exit {fork : Fork} {y : BeaconState preset fork}
   have notNow : isActiveValidator w (getCurrentEpoch y) = false := by
     cases now : isActiveValidator w (getCurrentEpoch y)
     · rfl
-    · exact absurd ((mem_keysAt_epoch_of_indexable indexable _ _).mpr
-        ⟨i, w, located, rfl, now⟩) notActive
+    · exact absurd ((mem_keysAt_epoch_of_indexable indexable (.of_lt beforePq _) _ _).mpr
+        ⟨i, w, located, rfl, by rw [isAttestingAtFork_of_lt beforePq]; exact now⟩) notActive
   have before : isActiveValidator w (getPreviousEpoch y) = true := by
     have inUnion := (Finset.mem_filter.mp recent).1
     rcases Finset.mem_union.mp inUnion with active | previous
     · exact absurd active notActive
     · obtain ⟨j, u, uFound, uKey, uActive⟩ :=
-        (mem_keysAt_epoch_of_indexable indexable _ _).mp previous
+        (mem_keysAt_epoch_of_indexable indexable (.of_lt beforePq _) _ _).mp previous
+      rw [isAttestingAtFork_of_lt beforePq] at uActive
       have uListed : u ∈ y.validators.data.toList := by
         simpa using Array.mem_of_getElem? uFound
       obtain rfl := List.inj_on_of_nodup_map distinctY uListed wListed uKey
@@ -964,7 +967,7 @@ private theorem stateDrift_scheduledReserve_le {x y : ForkedBeaconState preset}
       ∑ i ∈ cuts.cohort, (effectiveAt x i - if i ∈ cuts.supported then effectiveAt y i else 0) := by
     unfold referenceLoss
     rw [refKeys_of_lt x.state xPq, recentRefKeys_of_lt y.state yPq]
-    rw [Finset.sum_filter, unslashed_sum_indices uniqueX xIndexable,
+    rw [Finset.sum_filter, unslashed_sum_indices xPq uniqueX xIndexable,
       ← Finset.sum_filter_add_sum_filter_not I p, scheduledSplit]
     congr 1
     · refine Finset.sum_congr rfl fun i member => ?_
@@ -1069,7 +1072,7 @@ private theorem stateDrift_scheduledReserve_le {x y : ForkedBeaconState preset}
           decide (v.exitEpoch.toNat = (getCurrentEpoch y.state).toNat))
         then effectiveAt y i - 2 * effectiveAt x i else 0) +
       ∑ i ∈ cuts.boundary, effectiveAt y i := by
-    rw [unslashed_sum_indices uniqueX xIndexable, ← Finset.sum_filter_add_sum_filter_not I p,
+    rw [unslashed_sum_indices xPq uniqueX xIndexable, ← Finset.sum_filter_add_sum_filter_not I p,
       scheduledSplit]
     -- A scheduled key at the boundary of `y` exits there, by its assigned exit.
     have scheduledPart : ∑ i ∈ sched.scheduled,
@@ -1099,7 +1102,7 @@ private theorem stateDrift_scheduledReserve_le {x y : ForkedBeaconState preset}
           exact scheduled.2.2.1
         obtain ⟨later, read, epochs⟩ := life.validators i v found
         obtain rfl := Option.some.inj (read.symm.trans located)
-        have exitNow := boundary_exit uniqueY indexable located (same ▸ boundary)
+        have exitNow := boundary_exit yPq uniqueY indexable located (same ▸ boundary)
         have exitNat : v.exitEpoch.toNat = (getCurrentEpoch y.state).toNat := by
           rw [← epochs.exitEpoch assigned, exitNow]
         have guardTrue : (x.state.validators.data[i]?).any (fun v =>

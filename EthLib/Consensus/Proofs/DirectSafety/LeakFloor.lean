@@ -611,7 +611,7 @@ private theorem run_walk {g x : ForkedBeaconState preset} (shared : Run config c
     have recent := step_recent shared pre genesis caps step early stepRegime addedOk i v found
       active
     have back := run_recent_back pre step early i v found active
-    refine ⟨linked.append (step_linked_any_fork step addedOk i), ?_, ?_, ?_, ?_⟩
+    refine ⟨linked.append (step_linked_any_fork step (.inl early) addedOk i), ?_, ?_, ?_, ?_⟩
     · refine List.pairwise_append.mpr ⟨order,
         List.pairwise_of_forall_mem_list fun a one d two out => ?_,
         fun a one d two out => ?_⟩

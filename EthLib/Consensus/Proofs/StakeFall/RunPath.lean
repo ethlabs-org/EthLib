@@ -50,7 +50,7 @@ private theorem slot_update {z y : ForkedBeaconState preset} (pq : .pq ≤ z.for
         updatedEffectiveBalance preset c b e = .ok r := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   rw [processUpgrades_eq_of_pq (forked := ⟨z.fork, advanced⟩) pq upgraded]
-  obtain ⟨next, cached, epoched, -, cache, epoch, rfl⟩ := advanceSlot_ok advancedOk
+  obtain ⟨⟨next, -, cached, cache, epoched, epoch⟩, rfl⟩ := advanceSlot_steps advancedOk
   obtain ⟨writes, rfl⟩ := processSlot_ok cache
   rcases processEpochIfLastSlot_cases epoch with ⟨-, epochOk⟩ | ⟨-, rfl⟩
   · obtain ⟨c, before, after, -, kept, grows, raised, update, validators, balances, -, -⟩ :=

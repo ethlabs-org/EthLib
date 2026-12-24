@@ -1298,7 +1298,8 @@ theorem recent_inactive_same_epoch_any_fork {g x y : ForkedBeaconState preset}
   obtain ⟨⟨i, old, found, keyEq, activation, exit⟩, _⟩ :=
     (mem_boundary_iff_of_indexable x.state xBeforePq xIndexable
       ((validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
-      shared.chainSteps (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)).2) key).mp
+      shared.chainSteps (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)).2)
+      key).mp
       (Finset.mem_sdiff.mpr ⟨(Finset.mem_inter.mp both).2, absent⟩)
   obtain ⟨v, current, kept⟩ :=
     (tail.registryLifecycle early).validators i old found
@@ -1328,10 +1329,12 @@ theorem recent_inactive_same_epoch_any_fork {g x y : ForkedBeaconState preset}
     rcases Finset.mem_union.mp recent with h | h
     · obtain ⟨j, z, zFound, zKey, h⟩ :=
         (mem_keysAt_epoch_of_indexable yIndexable (.of_lt beforePq _) _ key).mp h
-      exact Or.inl (identify zFound zKey ▸ isAttestingAtFork_of_lt beforePq ▸ h)
+      rw [isAttestingAtFork_of_lt beforePq] at h
+      exact Or.inl (identify zFound zKey ▸ h)
     · obtain ⟨j, z, zFound, zKey, h⟩ :=
         (mem_keysAt_epoch_of_indexable yIndexable (.of_lt beforePq _) _ key).mp h
-      exact Or.inr (identify zFound zKey ▸ isAttestingAtFork_of_lt beforePq ▸ h)
+      rw [isAttestingAtFork_of_lt beforePq] at h
+      exact Or.inr (identify zFound zKey ▸ h)
   have epochs := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
   have py := getPreviousEpoch_toNat y.state
   have exitNat := congrArg UInt64.toNat exitSame

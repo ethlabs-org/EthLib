@@ -228,7 +228,9 @@ theorem consolidation_credits_le_pool_of_conserved
 /-- Over the events of a replay, each balance ends at its start plus its credits less its debits. -/
 theorem _root_.EthLib.Consensus.Run.balanceEvents_conserved {x y : ForkedBeaconState preset}
     -- A run leads from `x` to `y`, and `high` is an epoch.
-    (run : Run config checks x y) (high : Nat)
+    (run : Run config checks x y)
+    -- The run does not cross the upgrade to Izar, which moves balances with no event.
+    (within : IzarUncrossed x.fork y.fork) (high : Nat)
     -- The run ends by epoch `high + 1`, so the replay keeps each of its steps.
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The replay of the run through `high` gives the events `events`.
@@ -258,7 +260,7 @@ theorem _root_.EthLib.Consensus.Run.balanceEvents_conserved {x y : ForkedBeaconS
       have later := ih chain.2
       simp only [List.map_cons, List.sum_cons]
       omega
-  exact chained (run_balanceChain_prefixes run high endEpoch replayed).1
+  exact chained (run_balanceChain_prefixes run within high endEpoch replayed).1
 
 /-- A pass of pending consolidations keeps the size and the total of the balances. -/
 private theorem pass_total {fork : Fork} (epoch : Epoch) (n : Nat) :

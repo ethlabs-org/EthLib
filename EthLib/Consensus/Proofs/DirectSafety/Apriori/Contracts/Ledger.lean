@@ -162,7 +162,7 @@ theorem firstUpdate_of_slot_replay_any_fork
       (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le (Nat.lt_trans early (by decide)))
       (Array.getElem?_eq_some_iff.mp located).1 lower
   have stepReplay := slot_epoch_events_eq ok cachedOk checked last replay advanceOk noCrossing
-  have resource := slot_update_deficit_resources shared pre genesis caps ok
+  have resource := slot_update_deficit_resources shared pre genesis caps ok (.inl early)
     small delay
     stepReplay i v u w initial located final unslashed clean short high endEpoch retained
     (noCrossing _ stepReplay) trace balance unmarked debt capped covered advanceOk finalBalances
@@ -761,6 +761,8 @@ private theorem run_partials_le_paid (x : ForkedBeaconState preset) (high : Nat)
     (electra : .pectra ≤ x.fork) {y : ForkedBeaconState preset}
     -- The branch `tail` goes from `x` to `y`, and the flag `gloas` must be set if it reaches Gloas.
     (tail : Run config checks x y) (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
+    -- The branch ends before Izar.
+    (early : y.fork < .izar)
     -- Each step of the branch starts with 64-bit registry positions.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
@@ -781,7 +783,8 @@ private theorem run_partials_le_paid (x : ForkedBeaconState preset) (high : Nat)
     (ceilingValue := stakeCeilingAtWith config gloas x high)
     (exitEnvelope := exitFlowAtWith (config := config) gloas x high)
     gloas (fun flag => exit_call_opened_rate x high electra gloas flag)
-    high (horizonEnd x high) electra tail flag indexable replayed endpoint ceilings
+    high (horizonEnd x high) electra tail flag early indexable replayed endpoint
+    ceilings
   rw [initial_partials_at_L x high electra] at partials
   have selected := partial_calls_le_window calls (horizonEnd x high)
   -- The calls withdrawable by the window's end are at most a delay before it.
@@ -863,8 +866,9 @@ theorem run_partials_le_paid_of_endpoint_floorOn
     (events.map fun e => ∑ i ∈ Finset.range e.before.state.validators.data.size,
       floorPartialDebit (UInt64.ofNat i) e).sum ≤
         withdrawalBudgetWith (config := config) gloas x high :=
-  run_partials_le_paid x high electra tail gloas flag (run_steps_indexable shared genesis tail)
-    replayed (endpoint.trans (by unfold horizonEnd driftHorizon; omega))
+  run_partials_le_paid x high electra tail gloas flag early
+    (run_steps_indexable shared genesis tail) replayed
+    (endpoint.trans (by unfold horizonEnd driftHorizon; omega))
     (fun step member _ read => stepTotal_le_ceilingOn shared genesis tail electra gloas flag
       early high endpoint guard maxAligned unit others floor step member read)
 /-- Partial withdrawals paid in a branch from Electra fit the withdrawal budget. -/
@@ -952,6 +956,8 @@ private theorem run_joint_departures_high_scalar (x : ForkedBeaconState preset) 
     (electra : .pectra ≤ x.fork) {y : ForkedBeaconState preset}
     -- The branch `tail` goes from `x` to `y`, and the flag `gloas` must be set if it reaches Gloas.
     (tail : Run config checks x y) (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
+    -- The branch ends before Izar.
+    (early : y.fork < .izar)
     -- Each step of the branch starts with 64-bit registry positions.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
@@ -996,7 +1002,7 @@ private theorem run_joint_departures_high_scalar (x : ForkedBeaconState preset) 
       omega
     exact (ceilings step member total read).trans (ceilingAtWith_mono electra gloas high index)
   have bound :=
-    run_joint_partial_window_cap tail electra replayed endpoint
+    run_joint_partial_window_cap tail electra early replayed endpoint
       (consolidationFlowAtWith (config := config) gloas x high 0)
       (exitCapFor preset config gloas
         (stakeCeilingAtWith config gloas x high (driftHorizon x high + 1)))
@@ -1022,6 +1028,8 @@ private theorem run_joint_departures_high_budget (x : ForkedBeaconState preset) 
     (electra : .pectra ≤ x.fork) {y : ForkedBeaconState preset}
     -- The branch `tail` goes from `x` to `y`, and the flag `gloas` must be set if it reaches Gloas.
     (tail : Run config checks x y) (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
+    -- The branch ends before Izar.
+    (early : y.fork < .izar)
     -- Each step of the branch starts with 64-bit registry positions.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
@@ -1042,8 +1050,8 @@ private theorem run_joint_departures_high_budget (x : ForkedBeaconState preset) 
           -- The total is at most the departure budget plus the due partial withdrawals.
           departureBudgetAtWith (config := config) gloas x high +
             duePartialWithdrawals x (driftHorizon x high) := by
-  have bound := run_joint_departures_high_scalar x high electra tail gloas flag indexable
-    replayed endpoint ceilings
+  have bound := run_joint_departures_high_scalar x high electra tail gloas flag early
+    indexable replayed endpoint ceilings
   have notBefore : ¬ x.fork < .pectra := Nat.not_lt_of_ge electra
   have zero : preElectraEpochs config x high = 0 := by simp [preElectraEpochs, notBefore]
   have from_ (start : Nat) : high + 2 - max (getCurrentEpoch x.state).toNat start ≤
@@ -1106,7 +1114,7 @@ private theorem run_joint_departures_budget_of_ceiling {g x y : ForkedBeaconStat
           -- The total is at most the departure budget plus the due partial withdrawals.
           departureBudgetAtWith (config := config) gloas x high +
             duePartialWithdrawals x (driftHorizon x high) :=
-  run_joint_departures_high_budget x high electra tail gloas flag
+  run_joint_departures_high_budget x high electra tail gloas flag early
     (run_steps_indexable shared genesis tail) replayed endpoint
     (fun step member _ read => stepTotal_le_ceilingOn shared genesis tail electra gloas flag
       early high endpoint guard maxAligned unit others floor step member read)
@@ -1471,12 +1479,13 @@ theorem Stop.charge_of_new_exit {x y : ForkedBeaconState preset}
     have selected := stop.selected
     rw [chosen] at selected
     exact ⟨c, rfl, selected.2.2.1⟩
-/-- Indices active at `x` number at most the reference count, at every fork.
+/-- Indices active at `x` number at most the reference count, at every fork before PQ.
 
 The keys at `x` must be distinct, and the registry at `x` must have 64-bit positions. -/
 theorem initial_active_carrier_card_le_any_fork
     {x : ForkedBeaconState preset} (carrier : Finset Nat)
-    (unique : PubkeysDistinct x.state) (indexable : x.state.RegistryIndexable)
+    (beforePq : x.fork < .pq) (unique : PubkeysDistinct x.state)
+    (indexable : x.state.RegistryIndexable)
     (active : ∀ i ∈ carrier, ∃ v, x.state.validators.data[i]? = some v ∧
       isActiveValidator v (getCurrentEpoch x.state) = true) :
     carrier.card ≤ referenceCount x := by
@@ -1484,8 +1493,9 @@ theorem initial_active_carrier_card_le_any_fork
   apply Finset.card_le_card_of_injOn key
   · intro i member
     obtain ⟨v, found, enabled⟩ := active i member
-    apply (mem_keysAt_epoch_of_indexable indexable _ _).mpr
-    exact ⟨i, v, found, by simp [key, keyAt, found], enabled⟩
+    apply (mem_keysAt_epoch_of_indexable indexable (.of_lt beforePq _) _ _).mpr
+    exact ⟨i, v, found, by simp [key, keyAt, found],
+      by rw [isAttestingAtFork_of_lt beforePq]; exact enabled⟩
   · intro i hi j hj same
     obtain ⟨v, found, _⟩ := active i hi
     obtain ⟨w, read, _⟩ := active j hj
@@ -1496,7 +1506,7 @@ theorem initial_active_carrier_card_le
     (active : ∀ i ∈ carrier, ∃ v, x.state.validators.data[i]? = some v ∧
       isActiveValidator v (getCurrentEpoch x.state) = true) :
     carrier.card ≤ referenceCount x :=
-  initial_active_carrier_card_le_any_fork carrier unique
+  initial_active_carrier_card_le_any_fork carrier (Nat.lt_trans early (by decide)) unique
     (BeaconState.RegistryWithinLimit.indexable (x.state.validators.size_le early)) active
 theorem carrier_resource_count_le (carrier : Finset Nat) (a p : Nat → Nat)
     (band budgetA budgetP : Nat) (positive : 0 < band)

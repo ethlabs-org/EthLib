@@ -328,7 +328,8 @@ private theorem reads_total {fork : Fork} (altair : .altair ≤ fork) {s : Beaco
     rw [same, totalOk] at totalOk'
     exact (Except.ok.inj totalOk').symm
   subst sameTotal
-  obtain ⟨validator, found, value⟩ := getBaseReward_eq_mul_of_altair altair perOk computed
+  obtain ⟨validator, _, found, perRead, value⟩ := getBaseReward_eq_mul_of_altair altair computed
+  obtain rfl := Except.ok.inj (perRead.symm.trans perOk)
   simp [creditBase, effectiveAt, found, value]
 
 /-- The fork weights bound the credit from changed flags and their orbit uplift.
@@ -839,8 +840,8 @@ theorem Run.balance_le_band_creditBound_of_fit {g e : ForkedBeaconState preset}
           whistleblowerShare s.state := by
   obtain ⟨same, held⟩ :=
     run.balance_le_band_of_epochStart pq within band atStart below found read
-  have gain := Run.blockGain_le_creditBound_of_fit genesis pre pq apart lookahead positive run guards
-    within i
+  have gain := Run.blockGain_le_creditBound_of_fit genesis pre pq apart lookahead positive run
+    guards within i
   exact ⟨same, by omega⟩
 
 end EthLib.Consensus

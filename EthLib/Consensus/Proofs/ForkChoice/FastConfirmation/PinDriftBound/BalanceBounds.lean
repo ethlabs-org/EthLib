@@ -1982,7 +1982,7 @@ theorem debits_le_top
       simp [PinTerms.dueAmount, electra]
     obtain ⟨_, replayedF⟩ := fromFin.balanceEvents_ok_any_fork high
     have whole := Apriori.Internal.balanceEvents_append fromFin tail high replayedF replayed
-    have net := Internal.Run.partialDebit_net (fromFin.append tail) electra
+    have net := Internal.Run.partialDebit_net (fromFin.append tail) electra h.beforeIzar
       (h.indexable_of_fin (fromFin.append tail)) high
       ((getCurrentEpoch pulled).toNat + 1) (Nat.le_succ _) (Internal.window_short h) v whole
     simp only [List.map_append, List.sum_append] at net
@@ -2875,7 +2875,7 @@ private theorem run_partials_le_due (h : Setting config checks g split fin pulle
       (pinTerms config pulled anc fin).partialsDue v.toNat := by
   -- Before Electra there is no queue, so nothing is paid.
   by_cases electra : .pectra ≤ fork
-  · exact (Internal.Run.partialDebit_le whole electra (h.indexable_of_fin whole)
+  · exact (Internal.Run.partialDebit_le whole electra h.beforeIzar (h.indexable_of_fin whole)
       (getCurrentEpoch pulled).toNat
       ((getCurrentEpoch pulled).toNat + 1) near (Internal.window_short h) v replayed).trans
       (partials_le_due electra v)

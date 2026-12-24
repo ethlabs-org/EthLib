@@ -107,7 +107,8 @@ theorem Execution.sameSlot_of_headAtDeadline {x y : ForkedBeaconState preset}
   · simp [zero, pure, Except.pure]
   · obtain ⟨slotRootOk, prevRoot, prevRootOk, prevNe⟩ := atSlot u w step contains zero
     simp only [zero, ↓reduceIte, slotRootOk, prevRootOk, blockRootEq, bind, Except.bind,
-      pure, Except.pure, Except.ok.injEq, beq_self_eq_true, Bool.true_and, bne_iff_ne]
+      pure, Except.pure, Except.ok.injEq, Base.vectorBEq_eq_beq, beq_self_eq_true, Bool.true_and,
+      Bool.not_eq_true', beq_eq_false_iff_ne]
     exact prevNe.symm
 
 /-- From Gloas, honest votes for the head at the deadline release the payment of their slot.
@@ -280,7 +281,7 @@ variable {v : ValidatorIndex} {slot : Slot} {time n Δ : ℕ} {due : UInt64}
           extend = (parentHead.payloadStatus == .full)) ∧
         -- An assumption: votes against the pending node weigh less than the boost.
         ∃ score, store.getProposerScore config = .ok score ∧
-          ∀ state, store.checkpointState store.justifiedCheckpoint = .ok state →
+          ∀ state, store.getCheckpointState config store.justifiedCheckpoint = .ok state →
           ∀ lower, store.stakeAgainstNode lower state root < score.toNat))
 
 include network anchored start sound anchorSlot nonzeroState window anchorEarly proposer proposal
@@ -472,8 +473,8 @@ theorem Execution.slotPaymentReleased_of_included_votes
   have altair : .altair ≤ endFork := Nat.le_trans (by decide) gloas
   -- Wherever the vote is included, its target flag is in the previous epoch's list at the end.
   obtain ⟨active, flags, found, set⟩ := run.targetFlag_of_included apart same altair
-    following.symm.le target (included i member)
-  have inside := lt_size_of_mem_getActiveValidatorIndices active
+    beforePq following.symm.le target (included i member)
+  have inside := lt_size_of_mem_getActiveValidatorIndices (.of_lt beforePq middle) active
   have earlier : computeEpochAtSlot preset slot ≠ getCurrentEpoch middle :=
     UInt64.ne_of_lt (UInt64.lt_iff_toNat_lt.mpr following.le)
   have previous : computeEpochAtSlot preset slot = getPreviousEpoch middle := by

@@ -61,8 +61,8 @@ theorem idealAttestationRewards_ok_of_run {state : BeaconState preset fork}
       2 ^ 64 := by
     have := conditions.tripled
     omega
-  obtain ⟨rewarded, justifiedOk⟩ := processJustificationAndFinalization_total conditions.roots
-    last room within invariant.ordered invariant.settled tripled shaped.participationMatches
+  obtain ⟨rewarded, justifiedOk⟩ := processJustificationAndFinalization_total_of_lt
+    (Nat.lt_trans before (by decide)) conditions.roots last room within invariant.ordered invariant.settled tripled shaped.participationMatches
     resolved
   -- Justification and finalization change only the checkpoints and their bits.
   have kept : rewarded.slot = state.slot ∧ rewarded.validators = state.validators := by
@@ -120,8 +120,10 @@ theorem idealAttestationRewards_ok_mainnet {state : BeaconState Preset.mainnet f
   have within : blocks ≤ Preset.mainnet.chainBlocks 6500 := by
     rw [Preset.chainBlocks, slots]
     omega
+  have conditions := chainConditions_mainnet early fork
+  rw [BlockStep.mainnetAt_of_lt_pq (Nat.lt_trans before (by decide))] at conditions
   exact idealAttestationRewards_ok_of_run before
-    ((chainConditions_mainnet early).at within (by omega)) holds.bounded holds.invariant
+    (conditions.at within (by omega)) holds.bounded holds.invariant
     holds.shaped holds.wellFormed holds.resolved (by omega) ended later last
 
 end EthLib.Consensus.BeaconApi

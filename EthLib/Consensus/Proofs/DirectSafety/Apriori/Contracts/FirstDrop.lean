@@ -180,6 +180,8 @@ private theorem floor_slot_before_update {g x m y : ForkedBeaconState preset}
     (caps : CapOrder preset)
     -- A slot, with its upgrades, leads from `m` to `y`.
     (ok : advanceSlotAcross config checks m = .ok y)
+    -- The slot does not cross the upgrade to Izar, which moves balances with no event.
+    (within : IzarUncrossed m.fork y.fork)
     -- From Gloas, the registry at `y` has at most `2 ^ 40` keys.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The withdrawability delay is positive.
@@ -232,7 +234,7 @@ private theorem floor_slot_before_update {g x m y : ForkedBeaconState preset}
   have holds := (run_justified_separated (shared.append pre) genesis).1
   obtain ⟨advanced, advanceOk, upgrades⟩ := bind_ok_iff.mp ok
   obtain ⟨p, first, second, path, split, empty, start, ends, linked,
-    _empty', _, _, _, crossed⟩ := step.balanceChain replayed
+    _empty', _, _, _, crossed⟩ := step.balanceChain within replayed
   have pathEq : step.balancePath = [m, ⟨m.fork, advanced⟩, y] := by
     simp [step, Step.balancePath, advanceOk, Except.toOption]
   have point : p = ⟨m.fork, advanced⟩ := by
@@ -284,6 +286,8 @@ theorem slot_update_deficit_resources {g x m y : ForkedBeaconState preset}
     (caps : CapOrder preset)
     -- A slot, with its upgrades, leads from `m` to `y`.
     (ok : advanceSlotAcross config checks m = .ok y)
+    -- The slot does not cross the upgrade to Izar, which moves balances with no event.
+    (within : IzarUncrossed m.fork y.fork)
     -- From Gloas, the registry at `y` has at most `2 ^ 40` keys.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The withdrawability delay is positive.
@@ -352,7 +356,7 @@ theorem slot_update_deficit_resources {g x m y : ForkedBeaconState preset}
   have budget : (if account.slashedHigh.isSome then 1 else 0) +
       events.countP (floorSlash i.toNat) ≤ 1 := by simp [unmarked, zero]
   obtain ⟨before, actual, folded, actualOk, atBefore, exactDebt, sameHigh, used⟩ :=
-    floor_slot_before_update shared pre genesis caps ok small delay replayed i v u w
+    floor_slot_before_update shared pre genesis caps ok within small delay replayed i v u w
       initial located final unslashed short high endEpoch retained noCrossing trace balance
       budget capped
   have same : actual = advanced := Except.ok.inj (actualOk.symm.trans advanceOk)

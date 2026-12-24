@@ -1977,7 +1977,7 @@ Take one flag entry per validator before the epoch, and any weight.
 
 Then the current list before it weighs at most the previous list after it.
 
-The stages before the rotation keep each flag (`growsLaws`), and the rotation moves the list. -/
+The stages before the rotation keep each flag (`flagKeepsLaws`), and the rotation moves the list. -/
 theorem processEpoch_flagSum_ge {fork : Fork} {state after : BeaconState preset fork}
     (altair : .altair ≤ fork) (computed : processEpoch config checks state = .ok after)
     (sized : ParticipationMatches state) (base : Nat → Nat) (count : Nat) :
@@ -1985,7 +1985,7 @@ theorem processEpoch_flagSum_ge {fork : Fork} {state after : BeaconState preset 
       flagSumOf base count (after.previousEpochParticipation altair) := by
   rw [processEpoch_of_altair altair] at computed
   obtain ⟨justified, rooted, justifiedOk, head, tail⟩ :=
-    BlockCredits.growsLaws.processEpochAltair_rotationSplit (fun _ ok => by
+    BlockCredits.flagKeepsLaws.processEpochAltair_rotationSplit (fun _ ok => by
       rw [processBuilderPendingPayments_eq ok]
       exact BlockCredits.FlagKeeps.refl _) computed
   have keeps := processJustificationAndFinalization_keeps justifiedOk

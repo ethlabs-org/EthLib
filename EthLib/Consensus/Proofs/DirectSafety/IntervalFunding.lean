@@ -919,6 +919,11 @@ theorem gloasBlockBalanceReplay_no_consolidations {fork : Fork} {s : BeaconState
   obtain ⟨rewarded, rewardedOk, rest⟩ := bind_ok_iff.mp rest
   have rewardedNone := foldlM_ok_invariant (fun p => ∀ e ∈ p.2, e.source ≠ .consolidations)
     (fun _ _ _ h ok => record_no_consolidations (by decide) h ok) attestedNone rewardedOk
+  -- From Izar the block ends with its attestations.
+  split at rest
+  swap
+  · cases rest
+    exact rewardedNone
   obtain ⟨exited, exitedOk, rest⟩ := bind_ok_iff.mp rest
   have exitedNone := carry_no_consolidations rewardedNone exitedOk
   obtain ⟨changed, changedOk, rest⟩ := bind_ok_iff.mp rest
@@ -3444,13 +3449,15 @@ private theorem parentBalanceReplay_chain {fork : Fork} {gloas : .glamsterdam �
   -- The requests of builders change only their registry, and the record keeps the balances.
   refine balanceChain_carry (fun a b action => ?_) recordedCover last
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at action
-  obtain ⟨deposited, depositedOk, exited, exitedOk, _, -, rfl⟩ := action
+  obtain ⟨deposited, depositedOk, exited, exitedOk, registered, registeredOk, _, -, rfl⟩ := action
+  obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq registeredOk
   have depositedSame := coverage_fold_keeps (fun _ _ _ action => by
     obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders action
     rfl) depositedOk
   have exitedSame := coverage_fold_keeps (fun _ _ _ action => by
     obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders action
     rfl) exitedOk
+  show exited.balances = a.balances
   exact exitedSame.trans depositedSame
 
 /-- From Gloas, the events of a block replay run in order from its start. -/
@@ -3495,6 +3502,11 @@ private theorem coverage_block_gloas {fork : Fork} {s : BeaconState preset fork}
   obtain ⟨attested, attestedOk, ok⟩ := bind_ok_iff.mp ok
   have attestedCover := foldlM_ok_invariant (ReplayChain s)
     (fun _ _ _ h ok => balanceChain_record h ok) slashedCover attestedOk
+  -- From Izar the block ends with its attestations.
+  split at ok
+  swap
+  · cases ok
+    exact attestedCover
   obtain ⟨exited, exitOk, ok⟩ := bind_ok_iff.mp ok
   have exitedCover := balanceChain_carry (fun _ _ ok =>
     coverage_fold_keeps (fun _ _ _ => coverage_voluntary)
@@ -3542,7 +3554,7 @@ private theorem coverage_upgrade_kept {s : ForkedBeaconState preset}
     exact absurd early (by dsimp only; decide)
 
 private theorem coverage_upgrades {s t : ForkedBeaconState preset}
-    (ok : processUpgrades config checks s = .ok t) (early : t.fork < .izar)
+    (ok : processUpgrades config checks s = .ok t) (within : IzarUncrossed s.fork t.fork)
     {events : List (BalanceEvent preset)}
     (replayed : upgradeBalanceReplay (config := config) (checks := checks) s = .ok events) :
     BalanceChain s t events := by
@@ -3566,7 +3578,7 @@ private theorem coverage_upgrades {s t : ForkedBeaconState preset}
       else pure tail) = .ok events at replayed
     simp only [bind_ok_iff] at replayed
     obtain ⟨tail, tailOk, last⟩ := replayed
-    have covered := ih next rest early tailOk
+    have covered := ih next rest (within.suffix (Nat.le_of_lt next.property)) tailOk
     by_cases crossing : s.fork = .dencun
     · obtain ⟨fork, state⟩ := s
       dsimp only at crossing
@@ -3587,9 +3599,17 @@ private theorem coverage_upgrades {s t : ForkedBeaconState preset}
         (balanceChain_event ⟨.crossing, s, next.val, 0, 0⟩) covered
     · simp only [crossing, merge, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
       subst events
+      -- The fork is not Izar, so an upgrade that starts at Izar or later does not exist.
+      have nextEarly : next.val.fork < .izar := by
+        rcases within with early | late
+        · exact Nat.lt_of_le_of_lt (processUpgrades_fork_le rest) early
+        · have pq := upgradeNext_pq_of_izar_le nextOk (Nat.le_trans late (Nat.le_of_lt next.property))
+          have above := next.property
+          revert pq late merge above
+          generalize next.val.fork = after
+          cases s.fork <;> cases after <;> decide
       simpa only [List.nil_append] using balanceChain_append
-        (coverage_upgrade_kept nextOk crossing
-          (Nat.lt_of_le_of_lt (processUpgrades_fork_le rest) early)) covered
+        (coverage_upgrade_kept nextOk crossing nextEarly) covered
   | case2 s due =>
     cases ok
     rw [upgradeBalanceReplay] at replayed
@@ -3625,7 +3645,7 @@ theorem upgradeBalanceReplay_crossing {s : ForkedBeaconState preset}
     exact fun _ mem => by cases mem
 
 private theorem step_balanceChain {x y : ForkedBeaconState preset}
-    (step : Step config checks x y)
+    (step : Step config checks x y) (within : IzarUncrossed x.fork y.fork)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     ∃ p first second, (step.balancePath = [x, y] ∧ p = x ∨ step.balancePath = [x, p, y]) ∧
       events = first ++ second ∧ BalanceChain x p first ∧ BalanceChain p y second ∧
@@ -3656,7 +3676,7 @@ private theorem step_balanceChain {x y : ForkedBeaconState preset}
     obtain ⟨_, cachedEq⟩ := processSlot_ok cachedOk
     have path : (Step.slot ok).balancePath = [x, ⟨x.fork, advanced⟩, y] := by
       simp [Step.balancePath, advanceOk, Except.toOption]
-    have crossed := coverage_upgrades upgrades (Nat.lt_trans early (by decide)) crossingOk
+    have crossed := coverage_upgrades upgrades within crossingOk
     rcases split with ⟨kept, rfl⟩ |
       ⟨middle, -, -, recorded, recordOk, -, -, -, -, -, -, balances, rfl, -⟩
     · exact ⟨_, [], _, .inr path, rfl, balanceChain_same (by rw [kept, cachedEq]),
@@ -3690,6 +3710,8 @@ private theorem BalanceChain.plain :
 theorem _root_.EthLib.Consensus.Step.balanceChain {x y : ForkedBeaconState preset}
     -- A step of the chain takes `x` to `y`.
     (step : Step config checks x y)
+    -- The upgrade to Izar moves balances with no event, so the step does not cross it.
+    (within : IzarUncrossed x.fork y.fork)
     {events : List (BalanceEvent preset)}
     -- The step records the events `events`.
     (replayed : step.balanceEvents = .ok events) :
@@ -3717,17 +3739,17 @@ theorem _root_.EthLib.Consensus.Step.balanceChain {x y : ForkedBeaconState prese
       second.IsChain (fun e e' => ∀ i, actualBalanceAt e.after i = actualBalanceAt e'.before i) ∧
       -- When the path passes through `p`, every event of `second` is a fork upgrade crossing.
       (step.balancePath = [x, p, y] → ∀ e ∈ second, e.source = .crossing) :=
-  let ⟨p, first, second, path, split, one, two, crossings⟩ := step_balanceChain step replayed
+  let ⟨p, first, second, path, split, one, two, crossings⟩ := step_balanceChain step within replayed
   ⟨p, first, second, path, split, one.plain.1, one.plain.2.1, one.plain.2.2.1,
     one.plain.2.2.2, two.plain.1, two.plain.2.1, two.plain.2.2.1, two.plain.2.2.2, crossings⟩
 
 /-- The events of a replay cover the balance changes from its start. -/
 private theorem coverage_step {x y : ForkedBeaconState preset} (step : Step config checks x y)
-    {events : List (BalanceEvent preset)}
+    (within : IzarUncrossed x.fork y.fork) {events : List (BalanceEvent preset)}
     (replayed : step.balanceEvents = .ok events) :
     ∀ debit i, coveragePath debit i step.balancePath ≤
       (events.map fun e => coverageDelta debit e.before e.after i).sum := by
-  obtain ⟨p, first, second, path, rfl, one, two, _⟩ := step_balanceChain step replayed
+  obtain ⟨p, first, second, path, rfl, one, two, _⟩ := step_balanceChain step within replayed
   intro debit i
   rw [List.map_append, List.sum_append]
   rcases path with ⟨path, rfl⟩ | path <;> rw [path]
@@ -3751,7 +3773,8 @@ private theorem coverage_path_append (debit : Bool) (i : Nat)
       | cons second rest => simpa [pathCredits, pathDebits, Nat.add_assoc] using ih
 
 theorem coverage_run {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    (within : IzarUncrossed x.fork y.fork) (high : Nat)
+    (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events) :
     ∀ debit i, coveragePath debit i run.balancePath ≤
       (events.map fun e => coverageDelta debit e.before e.after i).sum := by
@@ -3766,8 +3789,8 @@ theorem coverage_run {x y : ForkedBeaconState preset} (run : Run config checks x
     obtain ⟨prior, priorOk, rest⟩ := replayed
     simp only [selected, ↓reduceIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
     obtain ⟨added, addedOk, rfl⟩ := rest
-    have priorCover := ih selected priorOk
-    have addedCover := coverage_step step addedOk
+    have priorCover := ih (within.prefix step.chainStep.fork_le) selected priorOk
+    have addedCover := coverage_step step (within.suffix (fork_le_of_chainSteps pre.chainSteps)) addedOk
     obtain ⟨initialPath, prefixEq⟩ := Run.balancePath_last pre
     have stepStarts : ∃ rest, step.balancePath = middle :: rest :=
       List.head?_eq_some_iff.mp (Step.balancePath_ends step).1
@@ -3862,7 +3885,7 @@ private theorem BalanceChain.rise {x y : ForkedBeaconState preset}
     omega
 
 private theorem run_balanceChain_prefixes {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (high : Nat)
+    (run : Run config checks x y) (within : IzarUncrossed x.fork y.fork) (high : Nat)
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events) :
     BalanceChain x y events ∧ ∀ p ∈ run.balancePath, ∃ first second,
@@ -3880,8 +3903,9 @@ private theorem run_balanceChain_prefixes {x y : ForkedBeaconState preset}
     obtain ⟨prior, priorOk, rest⟩ := replayed
     simp only [selected, ↓reduceIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
     obtain ⟨added, addedOk, rfl⟩ := rest
-    obtain ⟨whole, prefixes⟩ := ih selected priorOk
-    obtain ⟨p, first, second, path, rfl, one, two, _⟩ := step_balanceChain step addedOk
+    obtain ⟨whole, prefixes⟩ :=
+      ih (within.prefix step.chainStep.fork_le) selected priorOk
+    obtain ⟨p, first, second, path, rfl, one, two, _⟩ := step_balanceChain step (within.suffix (fork_le_of_chainSteps pre.chainSteps)) addedOk
     have toMid := balanceChain_append whole one
     refine ⟨by simpa only [List.append_assoc] using balanceChain_append toMid two, ?_⟩
     intro q member
@@ -3910,14 +3934,14 @@ private theorem run_balanceChain_prefixes {x y : ForkedBeaconState preset}
 
 That is, it has fallen from its value at `x` by at most the running drop of the events. -/
 theorem balance_le_add_balanceDrop {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (high : Nat)
+    (run : Run config checks x y) (within : IzarUncrossed x.fork y.fork) (high : Nat)
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events)
     (i : Nat) :
     ∀ p ∈ run.balancePath, actualBalanceAt x i ≤ actualBalanceAt p i + balanceDrop i events := by
   intro p member
   obtain ⟨first, second, split, chain⟩ :=
-    (run_balanceChain_prefixes run high endEpoch replayed).2 p member
+    (run_balanceChain_prefixes run within high endEpoch replayed).2 p member
   have bound := chain.drop second i
   rw [← split] at bound
   omega
@@ -3926,14 +3950,14 @@ theorem balance_le_add_balanceDrop {x y : ForkedBeaconState preset}
 
 That is, it has grown from its value at `x` by at most the running rise of the events. -/
 theorem balance_le_add_balanceRise {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (high : Nat)
+    (run : Run config checks x y) (within : IzarUncrossed x.fork y.fork) (high : Nat)
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events)
     (i : Nat) :
     ∀ p ∈ run.balancePath, actualBalanceAt p i ≤ actualBalanceAt x i + balanceRise i events := by
   intro p member
   obtain ⟨first, second, split, chain⟩ :=
-    (run_balanceChain_prefixes run high endEpoch replayed).2 p member
+    (run_balanceChain_prefixes run within high endEpoch replayed).2 p member
   have bound := chain.rise second i
   rw [← split] at bound
   omega
@@ -5417,7 +5441,8 @@ private theorem funding_pass_potential {fork : Fork} {stop : PendingDeposit → 
       rename_i result passed
       cases ok
       have frame := step nextEpoch _ _ _ credited
-      have epoch : getCurrentEpoch t = getCurrentEpoch s := frame.epochs.1
+      have epoch : getCurrentEpoch t = getCurrentEpoch s := by
+        simp only [getCurrentEpoch, frame.slot]
       have ih := funding_pass_potential step queue indices (deposits := rest) passed
         (frame.matched matched) (frame.ordered ordered) (epoch ▸ nextEq)
         (fun i outside pending => frame.selection nextEq i (selected i outside pending))
@@ -5458,7 +5483,8 @@ private theorem funding_pass_potential {fork : Fork} {stop : PendingDeposit → 
     rename_i result passed
     cases ok
     have frame := step nextEpoch _ _ _ credited
-    have epoch : getCurrentEpoch t = getCurrentEpoch s := frame.epochs.1
+    have epoch : getCurrentEpoch t = getCurrentEpoch s := by
+        simp only [getCurrentEpoch, frame.slot]
     have ih := funding_pass_potential step queue indices (deposits := rest) passed
       (frame.matched matched) (frame.ordered ordered) (epoch ▸ nextEq)
       (fun i outside pending => frame.selection nextEq i (selected i outside pending))
@@ -6002,12 +6028,13 @@ theorem _root_.EthLib.Consensus.Run.unassigned_assignment_resources
       -- It adds the deposit cap for each epoch from that of `x` to that of `u`, both included.
       Apriori.depositCapFor config gloas *
         ((getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat + 1) := by
-  apply shared.unassigned_assignment_resources_of_pending_law genesis head caps aligned electra
+  refine shared.unassigned_assignment_resources_of_pending_law genesis head caps aligned electra
+    early _ ?_ ?_
   · intro f a b e within ok matched
     simpa only [actualBalanceAt] using funding_pending_capacity e
       (fun unflagged => Nat.lt_of_le_of_lt within (flag unflagged))
       (fun late => absurd late (Nat.not_le_of_lt (Nat.lt_of_le_of_lt within early))) ok matched
-  · intro f a b engine block before ok
+  · intro f a b engine block _ ok
     exact depositCarry_processBlock ok
 
 /-- Unspent deposit capacity retained across post-Electra operations. -/

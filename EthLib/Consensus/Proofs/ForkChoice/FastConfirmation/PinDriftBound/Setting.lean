@@ -1362,7 +1362,7 @@ theorem block_balance_le_gross {g : ForkedBeaconState preset} {f : Fork}
   obtain ⟨events, replayed⟩ := (Step.block engine signed due ok :
     Step config checks ⟨f, s⟩ ⟨f, t⟩).balanceEvents_ok_any_fork
   have base := Internal.step_balance_le_events (Step.block engine signed due ok :
-    Step config checks ⟨f, s⟩ ⟨f, t⟩) i replayed
+    Step config checks ⟨f, s⟩ ⟨f, t⟩) (.inl early) i replayed
   have credit := Internal.block_credit_le_gross (due := due) (ok := ok) shared genesis early i
   simp only [Internal.stepCredit, replayed, Except.toOption, Option.getD_some,
     List.filter_true] at credit ⊢
@@ -1395,7 +1395,7 @@ theorem step_credit_le_sources {g m n : ForkedBeaconState preset}
       -- The fourth term is its credits from block deposits, which count apart.
       Internal.stepCredit (fun s => decide (s = .deposits)) (fun _ => false) i step := by
   have bounded := step_events_bounded shared genesis step replayed
-  have base := Internal.step_balance_le_events step i replayed
+  have base := Internal.step_balance_le_events step (.inl early) i replayed
   cases step with
   | block engine signed due ok =>
     have split := block_credit_le_sources shared genesis (Step.block engine signed due ok)
@@ -2689,7 +2689,7 @@ theorem slotDeposit_zero_pre {g : ForkedBeaconState preset} (genesis : Genesis c
     obtain ⟨events, eventsOk⟩ := (Step.slot across : Step config checks m n).balanceEvents_ok
       (Nat.lt_trans nBefore (by decide))
     obtain ⟨sites, -, -⟩ := DirectSafety.Apriori.Internal.Step.slot_deposit_site
-      (shared.append pre) genesis across delay eventsOk
+      (shared.append pre) genesis across (Nat.lt_trans nBefore (by decide)) delay eventsOk
     show (((((Step.slot (config := config) (checks := checks)
       across).balanceEvents.toOption.getD []).filter
         ((fun s => decide (s = .deposits)) ·.source))).map (Internal.keyCredit i)).sum = 0
@@ -2758,6 +2758,8 @@ private theorem step_deposit_keys {g : ForkedBeaconState preset}
     (shared : Run config checks g x)
     -- A step from `x` to `y`.
     (step : Step config checks x y)
+    -- The state `y` is before PQ.
+    (early : y.fork < .pq)
     -- The withdrawal delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
     -- A set `D` holds at most `MAX_PENDING_DEPOSITS_PER_EPOCH` keys per epoch that the step leaves.
@@ -2796,8 +2798,8 @@ private theorem step_deposit_keys {g : ForkedBeaconState preset}
         exact none' e mem (by simpa using test)
     by_cases any : ∃ e ∈ events, e.source = .deposits
     · obtain ⟨sites, ends, single⟩ :=
-        DirectSafety.Apriori.Internal.Step.slot_deposit_site shared genesis across delay
-          eventsOk
+        DirectSafety.Apriori.Internal.Step.slot_deposit_site shared genesis across early
+          delay eventsOk
       have epochNext := ends any
       obtain ⟨e0, mem0, dep0⟩ := any
       obtain ⟨electra, a, b, matched, -, -, deposited, before0, after0⟩ := sites e0 mem0 dep0
@@ -2907,7 +2909,8 @@ theorem credited_piece {g : ForkedBeaconState preset}
       omega
     obtain ⟨B, D, cardB, cardD, hB, hDep, hS, hP⟩ :=
       ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early) uSame
-    obtain ⟨Ds, cardDs, hDs⟩ := step_deposit_keys genesis (shared.append pre) step delay
+    obtain ⟨Ds, cardDs, hDs⟩ := step_deposit_keys genesis (shared.append pre) step
+      (Nat.lt_trans early (by decide)) delay
     have cardUnion : (D ∪ Ds).card ≤ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
         ((getCurrentEpoch l.state).toNat - (getCurrentEpoch x.state).toNat) := by
       have joined := Nat.mul_le_mul_left preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat
@@ -3215,6 +3218,7 @@ theorem credited_pieces_seated {g : ForkedBeaconState preset}
     obtain ⟨ok, rfl⟩ := slotStep
     subst split
     obtain ⟨Ds, cardDs, hDs⟩ := step_deposit_keys genesis (shared.append pre) (Step.slot ok)
+      (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps) early) (by decide))
       delay
     have stepUp := UInt64.le_iff_toNat_le.mp
       (Step.slot ok : Step config checks m v).chainStep.currentEpoch_le

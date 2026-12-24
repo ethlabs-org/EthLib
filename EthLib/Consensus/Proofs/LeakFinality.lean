@@ -160,19 +160,23 @@ theorem finalized_of_leakRun_included
     Nat.le_trans altair (fork_le_of_chainSteps toLast.chainSteps)
   have altairNext : .altair ≤ nextLast.fork :=
     Nat.le_trans altairLast (fork_le_of_chainSteps toNext.chainSteps)
+  have nextPq : nextLast.fork < .pq := Nat.lt_trans beforeIzar (by decide)
+  have lastPq : last.fork < .pq :=
+    Nat.lt_of_le_of_lt (fork_le_of_chainSteps toNext.chainSteps) nextPq
   -- Each voter is active in each epoch, since a block of the epoch includes its vote.
   have activeLast : ∀ v ∈ voters.toFinset \ missed,
       v ∈ getActiveValidatorIndices last.state (getCurrentEpoch last.state) := fun v member =>
-    Run.active_of_included apart epochRun altairLast sameEpoch (included v member)
+    Run.active_of_included apart epochRun altairLast lastPq sameEpoch (included v member)
   have activeNext : ∀ v ∈ voters.toFinset \ nextMissed,
       v ∈ getActiveValidatorIndices nextLast.state (getCurrentEpoch nextLast.state) :=
     fun v member =>
-    Run.active_of_included apart nextRun altairNext nextSame (nextIncluded v member)
+    Run.active_of_included apart nextRun altairNext nextPq nextSame (nextIncluded v member)
   -- A slashed flag persists, so a voter unslashed at the second last state is unslashed before.
   have unslashedLast : ∀ v ∈ voters.toFinset \ missed,
       (last.state.validators.data[v.toNat]?).map (·.slashed) = some false := by
     intro v member
-    have inside := lt_size_of_mem_getActiveValidatorIndices (activeLast v member)
+    have inside := lt_size_of_mem_getActiveValidatorIndices (.of_lt lastPq last.state)
+      (activeLast v member)
     rw [Array.getElem?_eq_getElem inside]
     cases flag : last.state.validators.data[v.toNat].slashed
     · simp [flag]
@@ -210,7 +214,7 @@ theorem finalized_of_leakRun_included
     (fun v member => activeBefore v (nextOutside member))
     (fun i active => noSlashing i (.inr active)) (held nextMissed nextMissedLe)
   exact Run.finalized_of_included apart epochRun altairLast sameEpoch lastSlot late rootOk included
-    unslashedLast quorum advanced nextRun nextSame nextLastSlot nextRootOk nextIncluded
+    unslashedLast quorum advanced nextRun nextPq nextSame nextLastSlot nextRootOk nextIncluded
     (fun v member => unslashed v (nextOutside member)) nextQuorum nextAdvanced
 
 end EthLib.Consensus

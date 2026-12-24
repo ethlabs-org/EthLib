@@ -707,6 +707,8 @@ The Altair beacon chain specification sets both, §Constants, Incentivization we
 private theorem gloas_block_credits {f : Fork} {b t : BeaconState preset f}
     -- The fork is Gloas or later.
     (gloas : .glamsterdam ≤ f)
+    -- The fork is before Izar, whose block has no sync aggregate.
+    (beforeIzar : f < .izar)
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f}
     {events : List (BalanceEvent preset)}
     -- The Gloas balance replay of the block from `b` ends at `t` with the list `events`.
@@ -727,7 +729,7 @@ private theorem gloas_block_credits {f : Fork} {b t : BeaconState preset f}
       -- The attestation runs at `u`, at the slot of the block header, and gives `u'`.
       processAttestation config checks u b.latestBlockHeader.slot att = .ok u' →
       -- Its proposer credit at `u` is `credit`.
-      attestationCredit u att b.latestBlockHeader.slot = .ok credit →
+      attestationCredit config u att b.latestBlockHeader.slot = .ok credit →
       -- The potential at `u`, plus `448` times that credit, is at most the potential at `u'`.
       flagPotential previous current base ⟨f, u⟩ + 448 * credit ≤
         flagPotential previous current base ⟨f, u'⟩),
@@ -752,6 +754,7 @@ private theorem gloas_block_credits {f : Fork} {b t : BeaconState preset f}
   obtain ⟨proposed, proposedOk, normalized⟩ := bind_ok_iff.mp normalized
   obtain ⟨slashed, slashedOk, normalized⟩ := bind_ok_iff.mp normalized
   obtain ⟨attested, attestedOk, normalized⟩ := bind_ok_iff.mp normalized
+  simp only [beforeIzar, ↓reduceDIte] at normalized
   obtain ⟨exited, exitedOk, normalized⟩ := bind_ok_iff.mp normalized
   obtain ⟨changed, changedOk, normalized⟩ := bind_ok_iff.mp normalized
   obtain ⟨attended, attendedOk, syncOk⟩ := bind_ok_iff.mp normalized
@@ -761,7 +764,9 @@ private theorem gloas_block_credits {f : Fork} {b t : BeaconState preset f}
   obtain ⟨balances, rfl⟩ := processSyncAggregate_eq synced
   obtain ⟨reward, rewardOk, proposer, proposerOk, rfl, rfl⟩ := limitsOk
   have reads := rewardOk
-  simp only [syncParticipantReward, bind_ok_iff, liftAccessor_ok] at reads
+  simp only [syncParticipantReward,
+    show ¬Fork.pq ≤ f from Nat.not_le_of_lt (Nat.lt_trans beforeIzar (by decide)),
+    ↓reduceIte, bind_ok_iff, liftAccessor_ok] at reads
   obtain ⟨total, totalEnd, perIncrement, per, _⟩ := reads
   refine ⟨total, perIncrement, totalEnd, per, ?_⟩
   intro previous current base inside attest
@@ -840,7 +845,8 @@ private theorem gloas_block_credits {f : Fork} {b t : BeaconState preset f}
     rw [proposerValue, scaledValue, show PROPOSER_WEIGHT.toNat = 8 from rfl,
       show (WEIGHT_DENOMINATOR - PROPOSER_WEIGHT).toNat = 56 from rfl]
     omega
-  obtain ⟨bound, positive⟩ := syncCredit_le rewardOk share totalEnd
+  obtain ⟨bound, positive⟩ :=
+    syncCredit_le (Nat.lt_trans beforeIzar (by decide)) rewardOk share totalEnd
   refine ⟨?_, ?_, ?_, positive⟩
   · calc _ = flagPotential previous current base ⟨f, b⟩ +
           448 * sourceCredits .rewards attended.2 := by
@@ -918,6 +924,27 @@ theorem step_same_epoch_penaltyFree {m n : ForkedBeaconState preset}
   | slot ok => rw [(slot_same_epoch_data ok same addedOk).1]; simp [PenaltyFree]
   | block engine signed due ok => exact Step.block_balanceEvents_no_penalties addedOk
 
+/-- A run that ends in the epoch where it starts records no penalty or inactivity event. -/
+theorem run_same_epoch_penaltyFree {r s : ForkedBeaconState preset}
+    (inner : Run config checks r s) (same : getCurrentEpoch s.state = getCurrentEpoch r.state)
+    (high : Nat) {events : List (BalanceEvent preset)}
+    (replayed : inner.balanceEvents high = .ok events) : PenaltyFree events := by
+  induction inner generalizing events with
+  | nil => cases replayed; simp [PenaltyFree]
+  | @snoc m l pre step ih =>
+    have mEpoch : getCurrentEpoch m.state = getCurrentEpoch r.state :=
+      UInt64.le_antisymm (same ▸ step.chainStep.currentEpoch_le)
+        (currentEpoch_le_of_chainSteps pre.chainSteps)
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨prior, priorOk, rest⟩ := replayed
+    have priorFree := ih mEpoch priorOk
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨added, addedOk, rfl⟩ := rest
+      exact priorFree.append (step_same_epoch_penaltyFree step (same.trans mEpoch.symm) addedOk)
+    · cases rest
+      exact priorFree
+
 private theorem step_credits_generic {r m l : ForkedBeaconState preset}
     -- The run `pre` goes from `r` to `m`.
     (pre : Run config checks r m)
@@ -925,6 +952,8 @@ private theorem step_credits_generic {r m l : ForkedBeaconState preset}
     (step : Step config checks m l)
     -- The fork of `r` is Altair or later.
     (altairR : .altair ≤ r.fork)
+    -- The fork of `l` is before Izar.
+    (early : l.fork < .izar)
     -- The current epoch of `l` is the one of `r`.
     (same : getCurrentEpoch l.state = getCurrentEpoch r.state)
     -- Each position of the registry of `r` has the same effective balance at `m` as at `r`.
@@ -1011,19 +1040,18 @@ private theorem step_credits_generic {r m l : ForkedBeaconState preset}
     -- Before Gloas the block replays its operations; from Gloas the payload of the parent first.
     have blockCredits := if mEarly : f < .glamsterdam then
         block_credits_generic mEarly altair (Step.balanceEvents_block mEarly addedOk)
-      else gloas_block_credits (Nat.le_of_not_lt mEarly)
+      else gloas_block_credits (Nat.le_of_not_lt mEarly) early
         (Step.balanceEvents_block_gloas (Nat.le_of_not_lt mEarly) addedOk)
     obtain ⟨read, readPer, readOk, readComputed, credits⟩ := blockCredits
     have whole := pre.snoc (.block engine signed due ok)
     refine ⟨effectiveEnd, ?_⟩
-    -- The run stays before Glamsterdam, so before PQ.
-    have rPre : r.fork < .pq := Nat.lt_trans (Nat.lt_of_le_of_lt
-      (fork_le_of_chainSteps pre.chainSteps) mEarly) (by decide)
-    have mPre : f < .pq := Nat.lt_trans mEarly (by decide)
+    -- The run stays before Izar, so before PQ.
+    have mPre : f < .pq := Nat.lt_trans early (by decide)
+    have rPre : r.fork < .pq :=
+      Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) mPre
     have rootRead : getTotalActiveBalance r.state = .ok read :=
       (total_active_congr
-        ((activeKept_of_chainSteps_of_beforePq whole.chainSteps
-            (Nat.lt_trans mEarly (by decide))).mono
+        ((activeKept_of_chainSteps_of_beforePq whole.chainSteps early).mono
           (getCurrentEpoch_le_activityFixedEpoch _)) same
         effectiveEnd rPre mPre).symm.trans readOk
     refine ⟨.inl ⟨read, readPer, rootRead, readComputed⟩, ?_⟩
@@ -1033,7 +1061,7 @@ private theorem step_credits_generic {r m l : ForkedBeaconState preset}
     -- The block starts with the effective balances, the activity and the total of `r`.
     have effective := prefixEffective
     have activeR :=
-      activeKept_of_chainSteps_of_beforePq pre.chainSteps (Nat.lt_trans mEarly (by decide))
+      activeKept_of_chainSteps_of_beforePq pre.chainSteps early
     have sizeR := registryGrows_of_chainSteps pre.chainSteps
     have totalBefore : getTotalActiveBalance before = .ok total :=
       (total_active_congr
@@ -1116,6 +1144,8 @@ private theorem epoch_credits_generic {r s : ForkedBeaconState preset}
     (inner : Run config checks r s)
     -- The fork of `r` is Altair or later.
     (altairR : .altair ≤ r.fork)
+    -- The fork of `s` is before Izar.
+    (early : s.fork < .izar)
     -- The current epoch of `s` is the one of `r`.
     (same : getCurrentEpoch s.state = getCurrentEpoch r.state)
     (high : Nat) {events : List (BalanceEvent preset)}
@@ -1162,7 +1192,7 @@ private theorem epoch_credits_generic {r s : ForkedBeaconState preset}
     effectiveAt r i.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * perIncrement.toNat
   -- The potential rises by the proposer credits, and the blocks are at most one per slot.
   have key : ∀ {u : ForkedBeaconState preset} (tail : Run config checks r u),
-      getCurrentEpoch u.state = getCurrentEpoch r.state →
+      u.fork < .izar → getCurrentEpoch u.state = getCurrentEpoch r.state →
       ∀ found, tail.balanceEvents high = .ok found →
       (∀ i, i < r.state.validators.data.size → effectiveAt u i = effectiveAt r i) ∧
       ((∃ total perIncrement, getTotalActiveBalance r.state = .ok total ∧
@@ -1184,7 +1214,7 @@ private theorem epoch_credits_generic {r s : ForkedBeaconState preset}
     intro u tail
     induction tail with
     | nil =>
-      intro _ found ok
+      intro _ _ found ok
       cases ok
       refine ⟨fun _ _ => rfl, ?_⟩
       refine ⟨.inr ⟨by simp [sourceCredits], by simp [sourceCredits],
@@ -1193,17 +1223,17 @@ private theorem epoch_credits_generic {r s : ForkedBeaconState preset}
       exact ⟨by simp [sourceCredits], by simp [sourceDebits], ⟨0, by simp [sourceCredits],
         by omega, by omega, .inl (by simp [sourceCredits])⟩, by simp [PenaltyFree]⟩
     | @snoc m l pre step ih =>
-      intro lEpoch found ok
+      intro lEarly lEpoch found ok
       have mEpoch : getCurrentEpoch m.state = getCurrentEpoch r.state :=
         UInt64.le_antisymm (lEpoch ▸ step.chainStep.currentEpoch_le)
           (currentEpoch_le_of_chainSteps pre.chainSteps)
       simp only [Run.balanceEvents, bind_ok_iff] at ok
       obtain ⟨prior, priorOk, rest⟩ := ok
       obtain ⟨prefixEffective, priorReads, priorBound⟩ :=
-        ih mEpoch prior priorOk
+        ih (Nat.lt_of_le_of_lt step.chainStep.fork_le lEarly) mEpoch prior priorOk
       obtain ⟨added, addedOk⟩ := step.balanceEvents_ok_any_fork
       obtain ⟨endEffective, addedReads, addedBound⟩ :=
-        step_credits_generic pre step altairR lEpoch prefixEffective addedOk
+        step_credits_generic pre step altairR lEarly lEpoch prefixEffective addedOk
       -- The step's events count only if it starts by `high + 1`.
       have events : ∃ taken, found = prior ++ taken ∧
           (taken = [] ∨ taken = added) := by
@@ -1268,7 +1298,7 @@ private theorem epoch_credits_generic {r s : ForkedBeaconState preset}
         · intro _
           rw [header]
   obtain ⟨effective, reads, bounds⟩ :=
-    key inner same events replayed
+    key inner early same events replayed
   refine ⟨effective, reads, ?_⟩
   intro total perIncrement totalOk per
   obtain ⟨potential, debits, ⟨count, sync, counted, _, positive⟩, free⟩ :=
@@ -1316,6 +1346,8 @@ theorem epoch_credits_data_of_altair {r s : ForkedBeaconState preset}
     (inner : Run config checks r s)
     -- The run starts at Altair or later.
     (altair : .altair ≤ r.fork)
+    -- The run ends before Izar.
+    (early : s.fork < .izar)
     -- The run ends in the epoch where it starts.
     (same : getCurrentEpoch s.state = getCurrentEpoch r.state)
     -- A horizon, and the events of the steps that start by epoch `high + 1`.
@@ -1351,7 +1383,7 @@ theorem epoch_credits_data_of_altair {r s : ForkedBeaconState preset}
       sourceDebits .sync events * 28 ≤ preset.epochIssuanceBeforeAltair total.toNat ∧
       -- No event of the run is a penalty or an inactivity event.
       PenaltyFree events :=
-  (epoch_credits_generic inner altair same high replayed).2
+  (epoch_credits_generic inner altair early same high replayed).2
 
 /-- The Electra credit interface projects the generic epoch certificate. -/
 theorem epoch_credits_data {r s : ForkedBeaconState preset}
@@ -1359,6 +1391,8 @@ theorem epoch_credits_data {r s : ForkedBeaconState preset}
     (inner : Run config checks r s)
     -- The run starts at Electra or later.
     (electra : .pectra ≤ r.fork)
+    -- The run ends before Izar.
+    (early : s.fork < .izar)
     -- The run ends in the epoch where it starts.
     (same : getCurrentEpoch s.state = getCurrentEpoch r.state)
     -- A horizon, and the events of the steps that start by epoch `high + 1`.
@@ -1394,7 +1428,7 @@ theorem epoch_credits_data {r s : ForkedBeaconState preset}
       sourceDebits .sync events * 28 ≤ preset.epochIssuanceBeforeAltair total.toNat ∧
       -- No event of the run is a penalty or an inactivity event.
       PenaltyFree events :=
-  epoch_credits_data_of_altair inner (Nat.le_trans (by decide) electra) same high replayed
+  epoch_credits_data_of_altair inner (Nat.le_trans (by decide) electra) early same high replayed
 
 /-- The generic epoch certificate supplies sync bounds without a supplied per-increment read. -/
 theorem epoch_sync_data {r s : ForkedBeaconState preset}
@@ -1402,6 +1436,8 @@ theorem epoch_sync_data {r s : ForkedBeaconState preset}
     (inner : Run config checks r s)
     -- The run starts at Altair or later.
     (altair : .altair ≤ r.fork)
+    -- The run ends before Izar.
+    (early : s.fork < .izar)
     -- The run ends in the epoch where it starts.
     (same : getCurrentEpoch s.state = getCurrentEpoch r.state)
     -- A horizon, and the events of the steps that start by epoch `high + 1`.
@@ -1420,7 +1456,7 @@ theorem epoch_sync_data {r s : ForkedBeaconState preset}
     -- For each read of the total of `r`, the sync debits, times `28`, fit its issuance envelope.
     ∀ total, getTotalActiveBalance r.state = .ok total →
       sourceDebits .sync events * 28 ≤ preset.epochIssuanceBeforeAltair total.toNat := by
-  obtain ⟨effective, cases, bounds⟩ := epoch_credits_generic inner altair same high replayed
+  obtain ⟨effective, cases, bounds⟩ := epoch_credits_generic inner altair early same high replayed
   refine ⟨effective, ?_⟩
   rcases cases with ⟨actual, perIncrement, actualOk, per⟩ | quiet
   · have certificate := bounds actual perIncrement actualOk per
@@ -1434,17 +1470,19 @@ theorem epoch_sync_data {r s : ForkedBeaconState preset}
 /-- Successful total reads transport backwards through the generic same-epoch certificate. -/
 theorem epoch_total_transport {r s : ForkedBeaconState preset}
     (inner : Run config checks r s) (altair : .altair ≤ r.fork)
+    (early : s.fork < .izar)
     (same : getCurrentEpoch s.state = getCurrentEpoch r.state)
     (high : Nat) {events : List (BalanceEvent preset)}
     (replayed : inner.balanceEvents high = .ok events) {total : Gwei}
     (computed : getTotalActiveBalance s.state = .ok total) :
     getTotalActiveBalance r.state = .ok total := by
-  have effective := (epoch_credits_generic inner altair same high replayed).1
+  have effective := (epoch_credits_generic inner altair early same high replayed).1
   -- The run stays before PQ, so its active indices are the active validators.
+  have sPre : s.fork < .pq := Nat.lt_trans early (by decide)
   have rPre : r.fork < .pq :=
-    Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) early
+    Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) sPre
   exact (total_active_congr
-    ((activeKept_of_chainSteps_of_beforePq inner.chainSteps (Nat.lt_trans early (by decide))).mono
+    ((activeKept_of_chainSteps_of_beforePq inner.chainSteps early).mono
       (getCurrentEpoch_le_activityFixedEpoch _)) same effective rPre sPre).symm.trans computed
 
 end

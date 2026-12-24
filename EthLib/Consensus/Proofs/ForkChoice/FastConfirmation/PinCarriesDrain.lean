@@ -413,17 +413,21 @@ theorem pinGloasConsolidationChurn_past :
 
 /-! ### Illustrations of the drain
 
-Each `churnQueue` call below reads an inherited carry of 5 above the rate 2 of a later booking.
+Each `placeInChurnQueue` call below reads an inherited carry of 5.
+
+That is above the rate 2 of a later booking.
 -/
 
 /-- A booking that keeps the epoch spends from the carry and can leave more than its own rate.
 
 So the wrong reading that every booking from PQ leaves at most its churn fails: 4 is above 2. -/
-theorem pinDrain_kept_carry : churnQueue 10 6 2 5 1 = .ok (10, 4) := rfl
+theorem pinDrain_kept_carry : placeInChurnQueue { epoch := 10, churnLeft := 5 } 6 2 1 =
+    .ok { epoch := 10, churnLeft := 4 } := rfl
 
 /-- A booking that moves the epoch leaves at most its rate: 8 takes epochs 10 to 12 and leaves 1.
 -/
-theorem pinDrain_moved_carry : churnQueue 10 6 2 5 8 = .ok (12, 1) := rfl
+theorem pinDrain_moved_carry : placeInChurnQueue { epoch := 10, churnLeft := 5 } 6 2 8 =
+    .ok { epoch := 12, churnLeft := 1 } := rfl
 
 /-! ### The counterexample to the old premise
 
@@ -453,9 +457,9 @@ theorem upgradeCarry_counterexample_churns :
 65 exits leave 1 ETH, and the 66th opens the next epoch. -/
 theorem upgradeCarry_counterexample_queue :
     (List.replicate 66 (32 * 10 ^ 9 : Gwei)).foldlM
-        (fun (queue : Epoch × Gwei) amount => churnQueue queue.1 16 (2081 * 10 ^ 9) queue.2 amount)
-        (15, 0) =
-      .ok (17, 2050 * 10 ^ 9) := by
+        (fun (queue : ChurnQueue) amount => placeInChurnQueue queue 16 (2081 * 10 ^ 9) amount)
+        { epoch := 15, churnLeft := 0 } =
+      .ok { epoch := 17, churnLeft := 2050 * 10 ^ 9 } := by
   rfl
 
 /-- The queue lands at the first PQ booking's epoch, and its carry is above the PQ churn. -/

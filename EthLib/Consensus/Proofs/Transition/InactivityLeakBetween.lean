@@ -234,7 +234,7 @@ private theorem CompoundingSwitch.of_ledger {index : Nat} (fits : index.toUInt64
   · obtain ⟨later, atLater, same⟩ :=
       ledger.kept _ validator converted (by rw [fits]; exact found)
     rw [fits] at atLater
-    exact ⟨later, atLater, up, .inl same⟩
+    exact ⟨later, atLater, up, .inl same.1⟩
 
 /-- A balance that does not rise from a state with a balance reads no higher. -/
 private theorem BalanceDown.actual {index : Nat} (down : BalanceDown index state after)
@@ -288,8 +288,8 @@ theorem switch_processBlock
     (held : index < state.balances.data.size)
     -- The proposer of the block sits at another position.
     (notProposer : block.proposerIndex.toNat ≠ index)
-    -- From Altair, no member that signs the sync aggregate has the public key of `validator`.
-    (unsigned : ∀ altair : .altair ≤ fork,
+    -- From Altair until Izar, no member that signs the sync aggregate has the key of `validator`.
+    (unsigned : ∀ altair : .altair ≤ fork ∧ fork < .izar,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.2 = true → member.1 ≠ validator.pubkey)
@@ -354,9 +354,8 @@ theorem switch_processBlock
       run.operatedOk
   -- The sync aggregate keeps the registry.
   have syncKept : run.result.validators = run.operated.validators := by
-    by_cases altair : .altair ≤ fork
-    · exact (BlockLedger.processSyncAggregate_kept (run.syncedOk altair)).1
-    · rw [run.result_of_lt_altair (Nat.lt_of_not_le altair)]
+    exact run.syncedStep_of (fun s t => t.validators = s.validators) (fun _ => rfl)
+      fun _ synced => (BlockLedger.processSyncAggregate_kept synced).1
   exact parentStep.trans <|
     (CompoundingSwitch.of_kept fits (inputKept.trans first) last (operated.actual atPaid)).trans
       (.of_validators syncKept (synced.actual atOperated))

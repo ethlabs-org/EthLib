@@ -62,16 +62,6 @@ private theorem credited_mono {c : Prop} [Decidable c] {m n a b : ℕ} (counts :
     (deposits : a ≤ b) : (if c then 0 else m) + a ≤ (if c then 0 else n) + b := by
   split <;> omega
 
-/-- The credited count grows with the blocks, and with a guard that holds less often. -/
-private theorem credited_mono_of_imp {c c' : Prop} [Decidable c] [Decidable c'] {m n a b : ℕ}
-    (imp : c' → c) (counts : m ≤ n) (deposits : a ≤ b) :
-    (if c then 0 else m) + a ≤ (if c' then 0 else n) + b := by
-  by_cases hc : c <;> by_cases hc' : c' <;> simp only [hc, hc', ↓reduceIte]
-  · omega
-  · omega
-  · exact absurd (imp hc') hc
-  · omega
-
 /-- The deposits read before Electra grow with the count of the blocks. -/
 private theorem blockDeposits_mono {c d : Prop} [Decidable c] [Decidable d] {k m n : ℕ}
     {index : c → ℕ} (counts : m ≤ n) :
@@ -223,8 +213,8 @@ theorem quorumDrift_le_quorumReserve
   -- Before PQ the ledger's base rewards read the total active balance, and sync rewards count.
   --
   -- An attester's reward is then its base reward, at either epoch.
-  simp only [getBaseRewardTotal_of_lt_pq early, altair, attesterRewardAt_of_lt_pq early,
-    max_self] at creditedCard budget
+  simp only [getBaseRewardTotal_of_lt_pq early, beforeIzar, and_true,
+    attesterRewardAt_of_lt_pq early, max_self] at creditedCard budget
   have blocksLe : (edge.append tailP).blockCount ≤
       pulled.slot.toNat - currentEpochStart pulled + 1 := by
     rw [Run.blockCount_append]; exact counted
@@ -294,12 +284,12 @@ theorem quorumDrift_le_quorumReserve
         -- Before PQ the ledger's seats are the sync committee's seats.
         have gain := (gainSide v off).trans
           (Nat.add_le_add_left (Nat.mul_le_mul_right _ blocksLe) _)
-        by_cases izar : fork < .izar
-        · simp only [altair, izar, and_self, syncSeats, ↓reduceDIte, ↓reduceIte] at gain ⊢
+        by_cases altair : Fork.altair ≤ fork
+        · simp only [altair, beforeIzar, and_self, syncSeats, ↓reduceDIte, ↓reduceIte] at gain ⊢
           exact gain
-        · -- From Izar the sync committee is gone, and the ledger has no seats.
-          simp only [izar, and_false, syncSeats, ↓reduceDIte, ↓reduceIte, Nat.zero_mul,
-            Nat.mul_zero, Nat.add_zero] at gain ⊢
+        · -- Before Altair there is no sync committee, and the ledger has no seats.
+          simp only [altair, false_and, ↓reduceDIte, ↓reduceIte, Nat.mul_zero, Nat.add_zero]
+            at gain ⊢
           exact gain)
       (capsKept beforeIzar)
     exact bound
@@ -340,11 +330,10 @@ theorem quorumDrift_le_quorumReserve
         (.refl _) single counted (fun v => pc v + deposit v)
         (fun v => (lossSide v).trans (by
           -- Before PQ the ledger's seats are the sync committee's seats.
-          by_cases izar : fork < .izar
-          · simp only [altair, izar, and_self, syncSeats, ↓reduceDIte, ↓reduceIte]
+          by_cases altair : Fork.altair ≤ fork
+          · simp only [altair, beforeIzar, and_self, syncSeats, ↓reduceDIte, ↓reduceIte]
             rw [Nat.add_assoc]
-          · simp only [izar, and_false, syncSeats, ↓reduceDIte, ↓reduceIte, Nat.zero_mul,
-              Nat.mul_zero, Nat.add_zero]
+          · simp only [altair, false_and, ↓reduceDIte, ↓reduceIte, Nat.mul_zero, Nat.add_zero]
             omega))
       -- Before PQ the base rewards read the total active balance.
       simp only [getBaseRewardTotal_of_lt_pq early,
@@ -389,15 +378,9 @@ theorem quorumDrift_le_quorumReserve
         ⟨Finset.mem_range.mpr (Array.getElem?_eq_some_iff.mp found).1, active⟩
   -- The credited voters number at most the credited validators of the branch.
   have creditedLe : creditedKeys.card ≤ creditedP := by
-    simp only [creditedP, proposerCredit, syncProposer, seatReward, altair, ↓reduceIte]
-    refine creditedCard.trans (credited_mono_of_imp (fun res => ?_)
-      ((Nat.le_add_left _ _).trans nPLe) (blockDeposits_mono ((Nat.le_add_left _ _).trans nPLe)))
-    -- From Izar the ledger pays no sync reward, so a zero reserve credit is a zero ledger credit.
-    by_cases izar : fork < .izar
-    · simp only [izar, true_and, ↓reduceIte]
-      exact res
-    · simp only [izar, and_false, ↓reduceIte, Nat.add_zero, true_and]
-      exact ⟨(Nat.add_eq_zero_iff.mp res.1).1, res.2.2⟩
+    simp only [creditedP, proposerCredit, syncProposer, seatReward]
+    exact creditedCard.trans (credited_mono ((Nat.le_add_left _ _).trans nPLe)
+      (blockDeposits_mono ((Nat.le_add_left _ _).trans nPLe)))
   have bandSum : ∑ v ∈ voters, (if v ∈ creditedKeys then
       inc + 2 * preset.downwardBand + syncPMax else 0) ≤
       creditedP * (inc + 2 * preset.downwardBand + syncPMax) := by
@@ -421,13 +404,8 @@ theorem quorumDrift_le_quorumReserve
             nonzero (by simp [(zeroOff v outside).1, (zeroOff v outside).2])).trans
           (Finset.sum_le_sum fun v _ => by rw [electraZero electra v, Nat.add_zero])
       have budget' : ∑ v ∈ creditedKeys, pc v ≤ proposerCredit + whistleblowerP := by
-        simp only [proposerCredit, syncProposer, seatReward, altair, ↓reduceIte]
-        -- From Izar the ledger pays no sync reward, and the reserve still counts one.
-        by_cases izar : fork < .izar
-        · simp only [izar, true_and, ↓reduceIte] at budget
-          exact budget
-        · simp only [izar, and_false, ↓reduceIte, Nat.add_zero] at budget
-          exact budget.trans (Nat.add_le_add_right (Nat.le_add_right _ _) _)
+        simp only [proposerCredit, syncProposer, seatReward]
+        exact budget
       have maskEq : maskBudget = min (proposerCredit + whistleblowerP)
           (preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat *
             (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat -
@@ -779,7 +757,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
   unfold quorumReserve
   extract_lets epoch inc slots p positions validator effective actual cap capMax current upcoming
     before recent slashed totalGwei' total' baseTotal base num den flagWeight seatReward seats sync
-    depositChurn score delay inactivity credit penalty syncProposer proposerCredit
+    depositChurn score delay inactivity credit penalty syncProposer proposerCredit includerCredit
     whistleblower depositCredit due dueStake proposers depositRecipients recipients nP debited
     transfers depositGain slashBack syncP blockDeposits creditedP creditMax joining crossing
     headroom gain partials fall syncPMax whistleblowerP maskBudget loss

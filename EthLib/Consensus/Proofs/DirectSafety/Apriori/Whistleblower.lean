@@ -696,7 +696,8 @@ theorem otherCredit_le_allowanceWith_electra {g x y : ForkedBeaconState preset}
   have allowance := slashing_credits_le_allowance_of_guard shared genesis tail caps aligned
     gloas flag early twoSlots high endEpoch guard replayed
   obtain ⟨-, -, -, -, -, -, -, -, -, delay, -, -, -, -⟩ := guard
-  rw [otherCredit_sum_electra shared tail genesis electra (by omega) replayed]
+  rw [otherCredit_sum_electra shared tail genesis (Nat.lt_trans early (by decide)) electra
+    (by omega) replayed]
   exact allowance
 
 /-- From Electra and before Gloas, the guarded allowance pays every other funding credit. -/
@@ -783,13 +784,13 @@ theorem single_balanceEvents {u v : ForkedBeaconState preset}
 A position new in the step starts from nothing. -/
 private theorem step_weight {g u v : ForkedBeaconState preset}
     (shared : Run config checks g u) (genesis : Genesis (config := config) (checks := checks) g)
-    (step : Step config checks u v)
+    (step : Step config checks u v) (within : IzarUncrossed u.fork v.fork)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) (i : Nat) :
     weight v i ≤
       (if i < u.state.validators.data.size then weight u i else 0) + creditOf events i := by
   let run : Run config checks u v := Run.nil.snoc step
-  have covered := coverage_run run _ (Nat.le_succ _) (single_balanceEvents step replayed)
+  have covered := coverage_run run within _ (Nat.le_succ _) (single_balanceEvents step replayed)
     false i
   simp only [coveragePath, coverageDelta, Bool.false_eq_true, ↓reduceIte] at covered
   change pathCredits i run.balancePath ≤ creditOf events i at covered
@@ -886,7 +887,7 @@ private theorem step_base_split {g u v : ForkedBeaconState preset}
     intro i _
     cases member : pooled v i
     · simp
-    · have bound := step_weight shared genesis step delay replayed i
+    · have bound := step_weight shared genesis step (.inl (Nat.lt_trans early (by decide))) delay replayed i
       simp only [↓reduceIte]
       split
       · rename_i present
@@ -1767,7 +1768,8 @@ theorem otherCredit_le_allowanceAtWith_electra {g x y : ForkedBeaconState preset
     obtain ⟨-, -, -, -, -, -, -, -, -, delay, -, -, -, -⟩ := guard
     have base := slashingCredits_le_base shared genesis tail caps electra (by omega) high
       endEpoch replayed
-    rw [otherCredit_sum_electra shared tail genesis electra (by omega) replayed]
+    rw [otherCredit_sum_electra shared tail genesis (Nat.lt_trans early (by decide)) electra
+      (by omega) replayed]
     apply (Nat.le_div_iff_mul_le (by omega)).mpr
     rw [Nat.mul_comm]
     omega

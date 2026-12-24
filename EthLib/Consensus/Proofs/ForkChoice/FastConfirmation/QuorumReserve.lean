@@ -1421,6 +1421,9 @@ def reserveGainLoss (config : Config) (state ancestor : BeaconState preset fork)
   -- From PQ a proposer's reward reads each orbit attester's scaled base reward.
   let proposerCredit := (∑ i ∈ positions with recent i, base i * attesterScaleAt state i) +
     syncProposer
+  -- Before Altair the end of the epoch pays the includers a proposer share of each base reward.
+  let includerCredit := if .altair ≤ fork then 0 else
+    ∑ i ∈ positions with before i, base i / preset.PROPOSER_REWARD_QUOTIENT.toNat
   let whistleblower := (∑ i ∈ positions with (validator i).any (fun v =>
       v.activationEpoch ≤ epoch && epoch < v.withdrawableEpoch), effective i) /
     p.WHISTLEBLOWER_REWARD_QUOTIENT.toNat
@@ -1432,14 +1435,15 @@ def reserveGainLoss (config : Config) (state ancestor : BeaconState preset fork)
           v.slashed || decide (v.withdrawableEpoch ≤ epoch + 1)).getD false
     else []
   let dueStake := (due.map fun c => effective c.sourceIndex.toNat).sum
-  let proposers := if .altair ≤ fork then slots else 2 * slots
+  -- The proposers of the epoch's blocks, and before Altair the includers of two epochs.
+  let proposers := if .altair ≤ fork then slots else 3 * slots
   let depositRecipients := if .pectra ≤ fork then preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat
     else slots * preset.MAX_DEPOSITS.toNat
   let recipients := (if .pectra ≤ fork then depositRecipients else 0) + due.length + proposers
   let nP := state.slot.toNat - epoch.toNat * slots + 1
   let debited := ((if .shapella ≤ fork then preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat else 0) +
     (if .pectra ≤ fork then preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat else 0)) * nP
-  let transfers := depositCredit + dueStake + proposerCredit + whistleblower
+  let transfers := depositCredit + dueStake + proposerCredit + includerCredit + whistleblower
   let depositGain := if .pectra ≤ fork then 0 else depositRecipients * capMax
   let slashBack (i : ℕ) :=
     if slashed i then effective i / p.MIN_SLASHING_PENALTY_QUOTIENT.toNat else 0
@@ -1491,7 +1495,7 @@ def reserveGainLoss (config : Config) (state ancestor : BeaconState preset fork)
   --
   -- Keep it the last `let`: `pinEndFall_le_falls` reads the `let`s above by position.
   let rewardRise := min headroom (crossing + (recipients + debited) * preset.upwardBand +
-    debited * creditMax + proposerCredit + whistleblower + depositGain)
+    debited * creditMax + proposerCredit + includerCredit + whistleblower + depositGain)
   ⟨gain, loss, falls, keptRise, rewardRise⟩
 
 /-- The quorum reserve is twice the gain and three times the loss of `reserveGainLoss`.
@@ -2107,9 +2111,12 @@ def QuorumDriftWithin (horizon : Epoch) (last : ℕ) : Prop :=
     target.epoch ≤ getCurrentEpoch state →
     (getCurrentEpoch state).toNat ≤ target.epoch.toNat + 1 → getCurrentEpoch state ≤ horizon →
     ∀ (voters : Finset ValidatorIndex) (total pulledTotal : Gwei),
-    (∀ v ∈ voters, v ∈ (justificationVoters pulled (getCurrentEpoch pulled)).toFinset ∧ (slashedFlagAt state v.toNat).getD false = false) →
-    (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) = .ok total →
-    (if pq : .pq ≤ fork then getTotalCoreBalance pulled pq else getTotalActiveBalance pulled) = .ok pulledTotal →
+    (∀ v ∈ voters, v ∈ (justificationVoters pulled (getCurrentEpoch pulled)).toFinset ∧
+      (slashedFlagAt state v.toNat).getD false = false) →
+    (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) =
+      .ok total →
+    (if pq : .pq ≤ fork then getTotalCoreBalance pulled pq else getTotalActiveBalance pulled) =
+      .ok pulledTotal →
     -- Then the stake of unslashed active voters of the call drifts by at most the call's reserve.
     2 * total.toNat + 3 * stake (fun v => balanceAt pulled v.toNat) voters ≤
         2 * pulledTotal.toNat + 3 * stake (fun v => balanceAt state v.toNat) voters +
