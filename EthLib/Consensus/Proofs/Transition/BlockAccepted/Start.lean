@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Bid
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Requests
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Slashings
 import EthLib.Consensus.Proofs.Transition.BlockLedger
 import EthLib.Consensus.Proofs.Transition.ValidatorKeys
@@ -201,16 +202,8 @@ theorem balanceSum_operationsInput_le
     (started : OperationsInput config checks engine state block input) :
     balanceSum input ≤ balanceSum state := by
   obtain ⟨-, -, down⟩ := operationsInput_proposer apart started
-  have matchedInput := (frame_operationsInput started).balancesMatch matched
-  have size := started.validators_size_eq
-  unfold BalancesMatch at matched matchedInput
-  unfold balanceSum
-  refine List.Forall₂.sum_le_sum (List.forall₂_iff_get.mpr ⟨by simp; omega, fun i lt lt' => ?_⟩)
-  simp only [List.length_map, Array.length_toList] at lt lt'
-  obtain ⟨later, found, le⟩ := down i _ (Array.getElem?_eq_getElem lt')
-  rw [Array.getElem?_eq_getElem lt, Option.some.injEq] at found
-  simp only [List.get_eq_getElem, List.getElem_map, Array.getElem_toList, found]
-  exact UInt64.le_iff_toNat_le.mp le
+  exact balanceSum_le_of_down matched ((frame_operationsInput started).balancesMatch matched)
+    started.validators_size_eq down
 
 /-- The steps before the operations keep the room for slashings.
 
