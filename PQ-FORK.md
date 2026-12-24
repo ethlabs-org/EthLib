@@ -3075,6 +3075,8 @@ At pq-orbit `e8d281ddb98edaea273df7c69645c2c9074371c7` all 14 tests of that file
 ## Runs of empty slots cross PQ epoch ends (pq-orbit-swarm task 413)
 
 Under explicit premises, a run of empty slots now succeeds across PQ epoch ends and keeps the facts of the run, for 562,949 epochs on a finite ordered mainnet-based schedule.
+**This does not cover a run starting at or after Izar on the realistic mixed registry below once it crosses the affected early epoch end.**
+A run starting before the upgrade is unaffected by this particular limit.
 From the third epoch of the run no flag is set, so a PQ epoch pays no reward and needs no orbit allowance.
 There the run's arithmetic at Izar's cap replaces the open PQ inputs, which the first two epochs still take; the other premises stay.
 
@@ -3103,6 +3105,8 @@ The multi-slot run theorems take, at the states the run reaches:
 - `StatesSized`, `EpochLimitBeforeAltair`, `DrawsEnd`, `IzarUpgradeIndices` and `IzarUpgradeInputs`, as before.
 
 `processSlotsAcross_exists_ok_mainnetIzar` takes `config.ScheduledFrom Config.mainnet`, a start epoch of at most 2^40, a later slot within the start epoch plus 562,949, the mainnet start bounds and a budget of 2^57 Gwei.
+At the start, balances plus pending deposits must total at most 36 million ETH and every inactivity score must be zero, even for exited validators.
+We have not checked those conditions against a live registry.
 It proves `PqRunConditions` and keeps the other premises above.
 `ScheduledFrom` does not make the fork slot reachable, and a run in range may end no epoch at PQ.
 `RunHolds.scheduled` still excludes the tag `.izar`, and `ScenarioEnds` is unchanged.
@@ -3145,10 +3149,14 @@ With K = 1,024 orbit members, `OrbitScaleFit` needs a scale of at least 970.
 At 347 Gwei per increment the base reward bound is at least 710,656 Gwei.
 With successful score and reward reads, even at zero slack the count and root totals are at least 627,692,655,464 and 20,631,559,366,376 Gwei respectively.
 Both exceed the mainnet theorem's 24,296,004,096 Gwei allowance. More slack cannot help.
+Increasing the generic run's budget cannot rescue this example on the mainnet preset either.
+`RunConditions.product` requires 32 times the budget to be below 2^64, so the allowance is at most 48,592,008,064 Gwei.
+The count total alone exceeds that maximum. The root term alone is at least 970 times 56/64 of the allowance at any such budget.
 
-An upgrade after genesis writes an empty previous set, so this obstruction does not apply at that upgrade epoch's own end.
-A run starting before Izar reaches no later PQ epoch end in its first two epochs.
-A run starting at that upgrade can meet the obstruction at its second epoch end, and a later start can meet it at its first.
+For an actual upgrade at epoch U > 0, the upgrade writes an empty previous set. A fork tag alone does not establish that history.
+Starting at U − 1, the only early PQ end is U's, with C = 0. Earlier starts have no early PQ end.
+For the mixed registry, the theorem does not cover a start at U that crosses the end of U + 1, or a later start that crosses its first epoch end.
+Stopping on the last slot does not cross the end. At U = 0 there is no empty predecessor.
 These are limits on `PqEarlyEpochsOpen` at the stated budget, not evidence that the transition fails or that the example is reachable.
 
 ### The old statements stay
