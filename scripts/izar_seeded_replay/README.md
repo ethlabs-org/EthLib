@@ -64,7 +64,7 @@ Every expected value is what the specification returned or raised at the pinned 
 A rejection is a failed assertion or a bad index, as in the specification's own tests.
 An assertion must be raised in a module of the specification.
 An index error must be raised there, or in its SSZ package under a frame of the specification.
-`case.json` records the kind, function and line of the rejection, and for a rejected block those of the run without its checks.
+`case.json` records the kind, function, line and source line of the rejection, and for a rejected block those of the run without its checks.
 Any other exception, or one raised in the setup of a case, stops the generation and fails the run.
 
 `Replay.lean` writes `ethlib.txt` and, after a successful step, `ethlib.ssz`.
@@ -75,9 +75,12 @@ Such errors are an argument that does not read, a root with no value, or a missi
 So does an unknown group or handler, or a configuration value that is unknown or does not fit 64 bits.
 
 A case passes only when both sides accept with the same bytes of the whole state, or both reject for matching reasons.
-A failed assertion of the specification matches an error of EthLib's rules, codes 3 to 255, not an accessor error.
-An index error of the specification matches only an accessor error that reads past the end of a list.
-Any other pair fails the case, so an accessor error that an EthLib bug causes cannot pass as a rejection.
+`SITES` in `replay.py` maps each rejection site of the specification that the generated cases can reach to the EthLib errors that answer it.
+A site is the function and the source line of the raising statement in `izar/minimal.py` at the pin.
+An error is a constructor of `TransitionError` or `AccessorError`.
+For example, two equal proposer headers must give `sameHeaders`, and the empty draw of `compute_balance_weighted_selection` must give `noCandidates`.
+An error that the site does not allow fails the case as a difference in the reason of a rejection.
+A site or an error that the map does not know is an unclassified rejection pair, reported apart, with both reasons.
 For a rejected block both sides must also agree on whether, and for a matching reason, its processing fails without the checks.
 A missing, empty, truncated or unknown record fails the case.
 So do an error code outside the rules and a `post` record without a state.
@@ -93,12 +96,18 @@ A failing line names the case and its first differing field, and the run prints 
 
 Before the replay `replay.py` checks the cases against the request and the manifest.
 They must be those of exactly the requested seeds, and each `case.json` must name the seed, group and handler of its path.
-Each seed must have both upgrade cases, at least one operation and one epoch step, and exactly one run of slots and one of blocks.
+Each seed must have exactly one of each upgrade case, and at least one operation and one epoch step.
+It must also have exactly one run of slots and one of blocks.
 No other group or handler may appear, and no case may change after generation or have an outcome before the replay.
 
 The summary counts accepted, accepted but unchanged, and rejected cases for each group and handler, and the share of rejected cases.
 The measured run also needs the upgrade, an operation, an epoch step, slots and blocks each accepted at least once, and every handler generated.
-When every case agrees but that coverage is missing, it prints `COVERAGE FAIL` and exits with 2, apart from a difference, which exits with 1.
+The exit code says which failure stopped the run:
+
+- 0: every case agrees, with the coverage above;
+- 1: a difference in state, acceptance or rejection reason, a harness error, a timeout or a setup failure;
+- 2: every case agrees, but the coverage is missing, printed as `COVERAGE FAIL`;
+- 3: an unclassified rejection pair, printed as `UNCLASSIFIED`, which may be a correct pair that the map lacks.
 
 ## Command
 
@@ -122,9 +131,19 @@ In order it clones the specification and builds it with `make build`, then build
 It then writes the cases, and replays and compares them through `lake env lean --run`.
 `--time-limit` bounds the whole run in seconds, setup included, 6 hours by default.
 `replay.py` runs the sequence as a worker in a process group of its own.
-At the limit it stops every process of that group, so a build, the replay or any process that they started cannot outlive it.
-It stops the group again when the worker ends.
+It stops every process of that group at the limit, on TERM, HUP or INT, and when the worker ends.
 The worker stops 30 seconds before the limit, so that a timeout still names the case.
+A process that leaves that group, such as one that starts its own session, is not covered, nor is a SIGKILL of `replay.py` itself.
+
+For a hard outer limit that covers both, run the command inside a PID namespace under `timeout`:
+
+```bash
+timeout --signal=KILL 21660 unshare --user --map-current-user --pid --fork --kill-child -- \
+  python3 "$ETHLIB/scripts/izar_seeded_replay/replay.py" ... --time-limit 21600
+```
+
+When `timeout` kills the namespace's first process, the kernel stops every process in the namespace.
+The outer limit is a minute longer, so that `replay.py` reports its own timeout first.
 
 `--control spec-byte` and `--control wrong-rule` run the two negative controls.
 Each takes `--seeds` outside 1005 to 1104 and its own new directories.
@@ -132,10 +151,13 @@ It passes only when the run fails first at its known case with its known field.
 `spec-byte` changes the first byte of the first state after a step, so that case must fail at `state.genesis_time`.
 `wrong-rule` gives the core one seat more than a case sets, in a scratch copy of `Replay.lean`.
 Its known case is the first accepted `fork_random` upgrade, which sets `CORE_SIZE`.
-It must fail there in one of the fields that the size of the core decides: `proposer_lookahead`, `ptc_window`, `attesting_sets` or `core_entry_balance`.
-A harness error or a failed difference program never passes a control.
+It must fail there in the attesting sets or in the PTC window drawn from them.
+The proposer lookahead reads every candidate whatever the core, and the upgrade sets the core entry balance to 0.
+A harness error, an unclassified pair or a failed difference program never passes a control.
+After the known failure the runner must still end its output and exit with 0.
 Their seeds are chosen when the controls are cleared on task 591.
 No run may use the seeds that were generated before the hold: 1000 to 1004, 3000, 3001, 3003 and 3004.
+`generate.py` refuses them too, before it creates any output.
 
 ## Time
 

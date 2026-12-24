@@ -31,6 +31,21 @@ VALIDATORS = 64
 # The fixed vectors use the seeds 0 to 3, so seeded runs start above them.
 LOWEST_SEED = 4
 
+# The seeds that test runs generated on the specification's side before the hold of task 591.
+# No run may use them again; 1000 to 1004 lie just below the measured range.
+GENERATED_BEFORE = frozenset([*range(1000, 1005), 3000, 3001, 3003, 3004])
+
+
+def seed_problem(first: int, last: int) -> str | None:
+    """Why a range of seeds may not be generated, or None when it may."""
+    if not LOWEST_SEED <= first <= last:
+        return f"give a nonempty ascending range from {LOWEST_SEED}"
+    used = sorted(GENERATED_BEFORE & set(range(first, last + 1)))
+    if used:
+        return f"the seeds {used} were generated before the hold and may not be used again"
+    return None
+
+
 # The configuration values that a case may set, which `Replay.lean` reads as `known-answers` does.
 CONFIG_KEYS = (
     "CORE_SIZE",
@@ -211,7 +226,9 @@ def attempt(spec: Spec, step: Callable[[], Any]) -> dict | None:
         if after and not delegated:
             raise RuntimeError(f"{kind} raised at {after[-1]}, not by the specification") from error
         site = frames[inside[-1]]
-        return {"kind": kind, "function": site.name, "line": site.lineno}
+        # The source line of the raising statement keys the site, whatever its line number.
+        source = (site.line or "").strip()
+        return {"kind": kind, "function": site.name, "line": site.lineno, "source": source}
     return None
 
 
@@ -916,8 +933,9 @@ def main() -> int:
     if args.command == "diff":
         print(difference(args.spec_root, args.case))
         return 0
-    if not LOWEST_SEED <= args.first <= args.last:
-        print(f"FAIL seeds: give a nonempty ascending range from {LOWEST_SEED}")
+    problem = seed_problem(args.first, args.last)
+    if problem is not None:
+        print(f"FAIL seeds: {problem}")
         return 1
     if args.out.exists():
         print(f"FAIL output: {args.out} already exists; give a new directory")

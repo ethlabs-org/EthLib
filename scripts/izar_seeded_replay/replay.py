@@ -4,7 +4,8 @@
 # It clones and builds the specification at its pin, and builds the modules of Replay.lean.
 # It writes the cases, then replays and compares them one at a time.
 # It prints one line for each case, PASS or FAIL with the first differing field, then a summary.
-# It exits 0 when every case passes, 2 when they all pass but too few are accepted, 1 otherwise.
+# It exits 0 when every case passes, and 1 on a difference or any other failure.
+# It exits 2 when every case agrees but too few are accepted, and 3 on an unclassified pair.
 # A negative control exits 0 only when its known case fails with its known difference.
 
 import argparse
@@ -22,6 +23,7 @@ import sys
 import tempfile
 import time
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -38,11 +40,6 @@ SPEC_URL = "https://github.com/ethlabs-org/consensus-specs"
 # Seeds 1000 to 1004 were generated on the specification's side before the hold and do not count.
 MEASURED = range(1005, 1105)
 
-# The seeds that earlier test runs generated on the specification's side; no run may use them.
-GENERATED_BEFORE = frozenset([*range(1000, 1005), 3000, 3001, 3003, 3004])
-
-# The supervisor hands the absolute deadline to the worker through this variable.
-DEADLINE = "IZAR_SEEDED_REPLAY_DEADLINE"
 
 # The worker stops this many seconds before the supervisor stops every process of the run.
 MARGIN = 30
@@ -77,13 +74,10 @@ COVERED = (
 CORRECT_RULE = '| "CORE_SIZE" => pure { config with CORE_SIZE := value }'
 WRONG_RULE = '| "CORE_SIZE" => pure { config with CORE_SIZE := value + 1 }'
 
-# The fields of an upgraded state that the size of the core decides, in their order.
-CORE_FIELDS = (
-    "state.proposer_lookahead",
-    "state.ptc_window",
-    "state.attesting_sets",
-    "state.core_entry_balance",
-)
+# The fields of an upgraded state that the size of the core decides.
+# They are the attesting sets, and the PTC window drawn from them.
+# The proposer lookahead reads every candidate, and the upgrade sets the core entry balance to 0.
+CORE_FIELDS = ("state.ptc_window", "state.attesting_sets")
 
 # The complete records that Replay.lean writes, and its acknowledgement of a case.
 REJECTED = re.compile(
@@ -93,16 +87,161 @@ REJECTED = re.compile(
 HARNESS = re.compile(r"harness\n([^\n]+)\n")
 DONE = re.compile(r"done [0-9]+ ms (.+)")
 
-# The accessor errors of EthLib that read past the end of a list, as an index error does.
-# Any other accessor error answers no rejection of the specification.
-OUT_OF_RANGE = (
-    "indexOutOfRange",
-    "slotOutOfRange",
-    "bitOutOfRange",
-    "builderIndexOutOfRange",
-    "paymentIndexOutOfRange",
-)
-ACCESSOR = re.compile(r"AccessorError\.([A-Za-z]+)")
+# The errors of EthLib that answer each rejection site of the specification at its pin.
+# A site is the function and the source line of the raising statement in `izar/minimal.py`.
+# An error is the constructor of `TransitionError`, or `accessor.` and that of `AccessorError`.
+# The map covers the sites that the generated cases can reach; any other site is unclassified.
+SITES = {
+    ("compute_shuffled_index", "assert index < index_count"): ("accessor.shuffle",),
+    ("get_block_root_at_slot", "assert slot < state.slot <= slot + SLOTS_PER_HISTORICAL_ROOT"): (
+        "accessor.slotOutOfRange",
+    ),
+    ("state_transition", "assert verify_block_signature(state, signed_block)"): (
+        "invalidBlockSignature",
+    ),
+    ("state_transition", "assert block.state_root == hash_tree_root(state)"): ("wrongStateRoot",),
+    ("process_slots", "assert state.slot < slot"): ("slotNotAfter",),
+    ("process_block_header", "assert block.slot == state.slot"): ("slotMismatch",),
+    ("process_block_header", "assert block.slot > state.latest_block_header.slot"): ("notNewer",),
+    ("process_block_header", "assert block.proposer_index == get_beacon_proposer_index(state)"): (
+        "wrongProposer",
+    ),
+    (
+        "process_block_header",
+        "assert block.parent_root == hash_tree_root(state.latest_block_header)",
+    ): ("wrongParent",),
+    ("process_block_header", "assert not proposer.slashed"): ("proposerSlashed",),
+    ("process_randao", "assert is_valid_vrf_proof("): ("invalidRandaoReveal",),
+    ("process_operations", "assert has_valid_signature_counts(body)"): ("tooManyOperations",),
+    (
+        "process_operations",
+        "assert orbit_signature_count <= MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK",
+    ): ("tooManyOperations",),
+    ("process_proposer_slashing", "assert header_1.slot == header_2.slot"): ("headerSlotsDiffer",),
+    ("process_proposer_slashing", "assert header_1.proposer_index == header_2.proposer_index"): (
+        "headerProposersDiffer",
+    ),
+    ("process_proposer_slashing", "assert header_1 != header_2"): ("sameHeaders",),
+    (
+        "process_proposer_slashing",
+        "assert is_slashable_validator(proposer, get_current_epoch(state))",
+    ): ("notSlashable",),
+    (
+        "process_proposer_slashing",
+        "assert xmss_verify(proposer.pubkey, signing_root, signed_header.signature)",
+    ): ("invalidHeaderSignature",),
+    (
+        "process_attester_slashing",
+        "assert is_slashable_attestation_data(attestation_1.data, attestation_2.data)",
+    ): ("notSlashableData",),
+    ("process_attester_slashing", "assert is_valid_indexed_attestation(state, attestation_1)"): (
+        "invalidIndexedAttestation",
+    ),
+    ("process_attester_slashing", "assert is_valid_indexed_attestation(state, attestation_2)"): (
+        "invalidIndexedAttestation",
+    ),
+    ("process_attester_slashing", "assert slashed_any"): ("noneSlashed",),
+    (
+        "process_attestation",
+        "assert data.target.epoch in (get_previous_epoch(state), get_current_epoch(state))",
+    ): ("attestationTargetNotRecent",),
+    ("process_attestation", "assert data.target.epoch == compute_epoch_at_slot(data.slot)"): (
+        "attestationTargetNotSlotEpoch",
+    ),
+    ("process_attestation", "assert data.slot + MIN_ATTESTATION_INCLUSION_DELAY <= state.slot"): (
+        "attestationTooEarly",
+    ),
+    ("process_attestation", "assert data.index < 2"): ("attestationIndexAboveOne",),
+    (
+        "process_attestation",
+        "assert committee_index < get_committee_count_per_slot(state, data.target.epoch)",
+    ): ("committeeIndexOutOfRange",),
+    ("process_attestation", "assert len(committee_attesters) > 0"): ("noCommitteeAttester",),
+    ("process_attestation", "assert len(attestation.aggregation_bits) == committee_offset"): (
+        "aggregationBitsLength",
+    ),
+    (
+        "process_attestation",
+        "assert is_valid_indexed_attestation(state, get_indexed_attestation(state, attestation))",
+    ): ("invalidAttestation",),
+    (
+        "get_unslashed_participating_indices",
+        "assert epoch in (get_previous_epoch(state), get_current_epoch(state))",
+    ): ("accessor.epochNotRecent",),
+    ("get_attestation_participation_flag_indices", "assert data.index == 0"): (
+        "accessor.sameSlotIndexNotZero",
+    ),
+    ("get_attestation_participation_flag_indices", "assert is_matching_source"): (
+        "accessor.wrongSource",
+    ),
+    ("get_validators_sweep_withdrawals", "assert len(prior_withdrawals) < withdrawals_limit"): (
+        "priorWithdrawalsAtLimit",
+    ),
+    ("get_pending_partial_withdrawals", "assert len(prior_withdrawals) <= withdrawals_limit"): (
+        "priorWithdrawalsAtLimit",
+    ),
+    ("compute_balance_weighted_selection", "assert total > 0"): ("accessor.noCandidates",),
+    ("get_ptc", "assert epoch >= config.GLOAS_FORK_EPOCH"): ("accessor.ptcSlotOutOfRange",),
+    ("get_ptc", "assert epoch + 1 == state_epoch"): ("accessor.ptcSlotOutOfRange",),
+    ("get_ptc", "assert epoch <= state_epoch + MIN_SEED_LOOKAHEAD"): (
+        "accessor.ptcSlotOutOfRange",
+    ),
+    ("settle_builder_payment", "assert payment_index < len(state.builder_pending_payments)"): (
+        "accessor.paymentIndexOutOfRange",
+    ),
+    ("process_parent_execution_payload", "assert requests == ExecutionRequests.empty()"): (
+        "parentRequestsNotEmpty",
+    ),
+    (
+        "process_parent_execution_payload",
+        "assert hash_tree_root(requests) == parent_bid.execution_requests_root",
+    ): ("wrongParentRequestsRoot",),
+    ("get_builder_withdrawals", "assert len(prior_withdrawals) <= withdrawals_limit"): (
+        "priorWithdrawalsAtLimit",
+    ),
+    ("get_builders_sweep_withdrawals", "assert len(prior_withdrawals) <= withdrawals_limit"): (
+        "priorWithdrawalsAtLimit",
+    ),
+    ("process_execution_payload_bid", "assert amount == 0"): ("selfBuildBidPaid",),
+    ("process_execution_payload_bid", "assert signed_bid.signature == XMSSSignature()"): (
+        "selfBuildBidPaid",
+    ),
+    ("process_execution_payload_bid", "assert is_active_builder(state, builder_index)"): (
+        "builderNotActive",
+    ),
+    (
+        "process_execution_payload_bid",
+        "assert state.builders[builder_index].version == PAYLOAD_BUILDER_VERSION",
+    ): ("notPayloadBuilder",),
+    (
+        "process_execution_payload_bid",
+        "assert can_builder_cover_bid(state, builder_index, amount)",
+    ): ("bidNotCovered",),
+    (
+        "process_execution_payload_bid",
+        "assert verify_execution_payload_bid_signature(state, signed_bid)",
+    ): ("invalidBidSignature",),
+    ("process_execution_payload_bid", "assert ("): ("tooManyBlobCommitments",),
+    ("process_execution_payload_bid", "assert bid.slot == state.slot"): ("bidWrongSlot",),
+    ("process_execution_payload_bid", "assert state.slot > GENESIS_SLOT"): ("bidAtGenesis",),
+    ("process_execution_payload_bid", "assert bid.parent_block_hash == state.latest_block_hash"): (
+        "bidWrongParentHash",
+    ),
+    ("process_execution_payload_bid", "assert bid.block_hash != bid.parent_block_hash"): (
+        "bidRepeatsParentHash",
+    ),
+    (
+        "process_execution_payload_bid",
+        "assert bid.parent_block_root == get_block_root_at_slot(state, state.slot - 1)",
+    ): ("bidWrongParentRoot",),
+    (
+        "process_execution_payload_bid",
+        "assert bid.prev_randao == get_randao_mix(state, get_current_epoch(state))",
+    ): ("bidWrongRandao",),
+    ("get_attesting_set", "assert attesting_set.epoch == epoch"): ("accessor.attestingSetNotHeld",),
+}
+TRANSITION = re.compile(r"TransitionError\.([A-Za-z0-9]+)")
+ACCESSOR = re.compile(r"AccessorError\.([A-Za-z0-9]+)")
 
 
 class RunError(Exception):
@@ -217,7 +356,7 @@ def inventory_problems(root: Path, seeds: range, spec_pin: str, spec_root: Path)
         if entry not in {str(seed) for seed in seeds}
     ]
     counts: Counter[tuple[str, str, str]] = Counter()
-    names: dict[str, set[str]] = {}
+    names: dict[str, list[str]] = {}
     for name in sorted(listed & found):
         seed, group, handler, case = name.split("/")
         meta = json.loads((root / name / "case.json").read_text())
@@ -227,10 +366,10 @@ def inventory_problems(root: Path, seeds: range, spec_pin: str, spec_root: Path)
             problems.append(f"{name} is not a case that the generator writes")
         counts[(seed, group, handler)] += 1
         if group == "fork":
-            names.setdefault(seed, set()).add(case.split("_", 1)[1])
+            names.setdefault(seed, []).append(case.split("_", 1)[1])
     for seed in map(str, seeds):
-        if names.get(seed) != {"fork_random", "fork_swarm"}:
-            problems.append(f"seed {seed} does not have both upgrade cases")
+        if sorted(names.get(seed, [])) != ["fork_random", "fork_swarm"]:
+            problems.append(f"seed {seed} does not have exactly one of each upgrade case")
         for group in ("operations", "epoch_processing"):
             if not any(key[:2] == (seed, group) for key in counts):
                 problems.append(f"seed {seed} has no {group} case")
@@ -272,56 +411,79 @@ def valid_code(code: int) -> bool:
     return code == 1 or 3 <= code <= 255
 
 
-def pairing(site: dict, code: int, message: str) -> str | None:
-    """Why an error of EthLib does not answer the specification's rejection, or None."""
-    where = f"the specification's {site['kind']} in {site['function']} at line {site['line']}"
-    accessor = ACCESSOR.search(message)
-    if site["kind"] == "AssertionError":
-        if code == 1:
-            return f"rejection: {where}, EthLib's accessor error {message}"
+def constructor(code: int, message: str) -> str | None:
+    """The constructor of an EthLib error from its code and message, or None if it is not there."""
+    found = (ACCESSOR if code == 1 else TRANSITION).search(message)
+    if found is None:
         return None
-    if code == 1 and accessor is not None and accessor.group(1) in OUT_OF_RANGE:
-        return None
-    return f"rejection: {where}, EthLib's error {code} {message}"
+    return f"accessor.{found.group(1)}" if code == 1 else found.group(1)
 
 
-def compare(case: Path, meta: dict, spec: dict, deadline: Deadline) -> tuple[bool, str]:
-    """Whether EthLib agrees with the specification on a case, and what the line should say."""
+def pairing(site: dict, code: int, message: str) -> tuple[str, str] | None:
+    """
+    How an error of EthLib fails to answer the specification's rejection, or None when it answers.
+
+    The result is a category and a line.
+    The category is `rejection` for an error that the site does not allow.
+    It is `unclassified` for a site or an error that the map does not know.
+    """
+    spec = (
+        f"the specification's {site['kind']} in {site['function']} at line {site['line']}"
+        f" ({site.get('source', '')})"
+    )
+    ethlib = f"EthLib's error {code} {message}"
+    name = constructor(code, message)
+    allowed = SITES.get((site["function"], site.get("source", "")))
+    if allowed is None or name is None:
+        return "unclassified", f"unclassified rejection pair: {spec}; {ethlib}"
+    if name not in allowed:
+        return "rejection", f"rejections differ: {spec} allows {', '.join(allowed)}; {ethlib}"
+    return None
+
+
+def compare(case: Path, meta: dict, spec: dict, deadline: Deadline) -> tuple[str, str]:
+    """
+    How EthLib's outcome of a case compares with the specification's: a category and a line.
+
+    The categories are `pass` and `harness`, and `decision` for an acceptance on one side only.
+    They are also `difference` for a state that differs, and `rejection` for different reasons.
+    The last is `unclassified`, for a rejection pair that the map of sites does not know.
+    """
     kind, parts = read_record(case)
     if kind == "harness":
-        return False, f"harness error: {parts}"
+        return "harness", f"harness error: {parts}"
     if meta["rejected"]:
         if kind == "post":
-            return False, "state: the specification rejects, EthLib accepts"
+            return "decision", "the specification rejects, EthLib accepts"
         code, message, fails, unchecked = parts
         problem = pairing(meta["rejected_at"], code, message)
         if problem is not None:
-            return False, problem
+            return problem
         if meta["handler"] != "blocks":
             if fails is not None:
-                return False, "harness error: a block flag on a case without blocks"
-            return True, "rejected"
+                return "harness", "harness error: a block flag on a case without blocks"
+            return "pass", "rejected"
         expected = str(meta["processing_fails"]).lower()
         if fails != expected:
-            return False, f"processing_fails: the specification {expected}, EthLib {fails}"
+            return "decision", f"processing_fails: the specification {expected}, EthLib {fails}"
         if unchecked is not None:
             problem = pairing(meta["unchecked_at"], *unchecked)
             if problem is not None:
-                return False, f"unchecked {problem}"
-        return True, "rejected"
+                return problem[0], f"without the checks, {problem[1]}"
+        return "pass", "rejected"
     if kind != "post":
-        return False, "state: the specification accepts, EthLib rejects"
+        return "decision", "the specification accepts, EthLib rejects"
     expected_bytes = (case / "post.ssz").read_bytes()
     if expected_bytes == (case / "ethlib.ssz").read_bytes():
         # An accepted step that leaves the state as it was, such as an ignored request.
         unchanged = expected_bytes == (case / "pre.ssz").read_bytes()
-        return True, "unchanged" if unchanged else "accepted"
+        return "pass", "unchanged" if unchanged else "accepted"
     command = [str(spec["python"]), str(HERE / "generate.py"), "diff"]
     command += ["--spec-root", str(spec["root"]), str(case)]
     lines = run(command, deadline, "difference").strip().splitlines()
     if not lines or not lines[-1].startswith("state"):
         raise RunError("FAIL difference: the field that differs could not be named")
-    return False, lines[-1]
+    return "difference", lines[-1]
 
 
 class Lean:
@@ -381,10 +543,22 @@ class Lean:
             self.process.kill()
 
 
+@dataclass
+class Replayed:
+    """The end of a replay: the counts, the first failure if any, and how the runner ended."""
+
+    counts: Counter
+    failed: str | None = None
+    category: str = "pass"
+    detail: str = ""
+    # Why the runner did not end cleanly after the last case it ran, or None when it did.
+    shutdown: str | None = None
+
+
 def replay_cases(
     args: argparse.Namespace, deadline: Deadline, cases: list[Path], digests: dict, spec: dict
-) -> tuple[Counter, str | None, str | None]:
-    """Replay and compare the cases one at a time, and stop at the first failure."""
+) -> Replayed:
+    """Replay and compare the cases one at a time to the first failure, then end the runner."""
     replay = HERE / "Replay.lean"
     if args.control == "wrong-rule":
         text = replay.read_text()
@@ -393,42 +567,56 @@ def replay_cases(
         replay = args.out / "control-Replay.lean"
         replay.write_text(text.replace(CORRECT_RULE, WRONG_RULE))
         print(f"control: planted a core one seat larger in {replay.name}")
-    counts: Counter[tuple[str, str, str]] = Counter()
+    result = Replayed(Counter())
     with (args.out / "replay.log").open("w") as log:
         lean = Lean(replay, log)
         try:
             for case in cases:
                 name = str(case.relative_to(args.out))
-                try:
-                    if any(case.glob("ethlib.*")):
-                        return counts, name, "harness error: an outcome was there before the replay"
-                    if GENERATE.digests(case) != digests[name]:
-                        return counts, name, "harness error: the case changed after generation"
-                    lean.send(str(case), deadline)
-                    line = lean.receive(deadline)
-                    done = DONE.fullmatch(line or "")
-                    if done is None or done.group(1) != str(case):
-                        detail = (
-                            "the replay's output ended before it acknowledged the case"
-                            if line is None
-                            else f"the replay answered {line!r}"
-                        )
-                        detail += "; see replay.log"
-                        return counts, name, f"harness error: {detail}"
-                    meta = json.loads((case / "case.json").read_text())
-                    agrees, detail = compare(case, meta, spec, deadline)
-                except (RunError, OSError) as error:
-                    return counts, name, f"harness error: {error}"
-                if not agrees:
-                    return counts, name, detail
+                category, detail = run_case(lean, case, name, digests, spec, deadline)
+                if category != "pass":
+                    result.failed, result.category, result.detail = name, category, detail
+                    break
                 print(f"PASS {name} {detail}")
-                counts[(meta["group"], meta["handler"], detail)] += 1
-            problem = lean.finish(deadline)
-            if problem is not None:
-                return counts, "(after the last case)", f"harness error: {problem}"
-            return counts, None, None
+                meta = json.loads((case / "case.json").read_text())
+                result.counts[(meta["group"], meta["handler"], detail)] += 1
+            # The runner must end its output and exit with 0, also after a failure.
+            # The first failure stays the one reported.
+            try:
+                result.shutdown = lean.finish(deadline)
+            except (RunError, OSError) as error:
+                result.shutdown = str(error)
+            if result.failed is None and result.shutdown is not None:
+                result.failed, result.category = "(after the last case)", "harness"
+                result.detail = f"harness error: {result.shutdown}"
+            return result
         finally:
             lean.kill()
+
+
+def run_case(
+    lean: "Lean", case: Path, name: str, digests: dict, spec: dict, deadline: Deadline
+) -> tuple[str, str]:
+    """Replay one case and compare it: a category and a line, as `compare` gives them."""
+    try:
+        if any(case.glob("ethlib.*")):
+            return "harness", "harness error: an outcome was there before the replay"
+        if GENERATE.digests(case) != digests[name]:
+            return "harness", "harness error: the case changed after generation"
+        lean.send(str(case), deadline)
+        line = lean.receive(deadline)
+        done = DONE.fullmatch(line or "")
+        if done is None or done.group(1) != str(case):
+            detail = (
+                "the replay's output ended before it acknowledged the case"
+                if line is None
+                else f"the replay answered {line!r}"
+            )
+            return "harness", f"harness error: {detail}; see replay.log"
+        meta = json.loads((case / "case.json").read_text())
+        return compare(case, meta, spec, deadline)
+    except (RunError, OSError) as error:
+        return "harness", f"harness error: {error}"
 
 
 def setup(args: argparse.Namespace, deadline: Deadline) -> dict:
@@ -461,23 +649,30 @@ def known_case(args: argparse.Namespace, cases: list[Path]) -> Path | None:
     return None
 
 
-def control_verdict(args, failed: str | None, detail: str | None, target: Path | None) -> int:
-    """Whether a negative control failed first in its known case with its known difference."""
+def control_verdict(args, result: Replayed, target: Path | None) -> int:
+    """Whether a negative control failed first at its known case and field, and ended its runner."""
     if target is None:
         print(f"CONTROL {args.control} FAILED: its seeds give no case that it can check")
         return 1
-    known = failed == str(target.relative_to(args.out)) and detail is not None
+    field = result.detail.split(" ")[0]
     if args.control == "spec-byte":
-        known = known and detail == "state.genesis_time"
+        expected = field == "state.genesis_time"
     else:
-        field = (detail or "").split(" ")[0]
-        known = known and any(
+        expected = any(
             field == prefix or field.startswith((f"{prefix}.", f"{prefix}["))
             for prefix in CORE_FIELDS
         )
-    if known:
+    known = (
+        result.failed == str(target.relative_to(args.out))
+        and result.category == "difference"
+        and expected
+    )
+    if known and result.shutdown is None:
         print(f"CONTROL {args.control} saw the known failure in {target.relative_to(args.out)}")
         return 0
+    if known:
+        print(f"CONTROL {args.control} FAILED: the runner then failed: {result.shutdown}")
+        return 1
     print(f"CONTROL {args.control} FAILED: the first failure is not the known one")
     return 1
 
@@ -523,8 +718,9 @@ def worker(args: argparse.Namespace, deadline: Deadline) -> int:
         raise RunError(
             f"FAIL seeds: the measured run uses exactly {MEASURED.start}-{MEASURED.stop - 1}"
         )
-    if set(seeds) & GENERATED_BEFORE:
-        raise RunError("FAIL seeds: 1000-1004, 3000, 3001, 3003 and 3004 were generated before")
+    problem = GENERATE.seed_problem(seeds.start, seeds.stop - 1)
+    if problem is not None:
+        raise RunError(f"FAIL seeds: {problem}")
     if args.control is not None and set(seeds) & set(MEASURED):
         raise RunError(
             f"FAIL control: its seeds must lie outside {MEASURED.start}-{MEASURED.stop - 1}"
@@ -558,19 +754,30 @@ def worker(args: argparse.Namespace, deadline: Deadline) -> int:
         digests[str(target.relative_to(args.out))] = GENERATE.digests(target)
         print(f"control: changed byte 0 of {target.relative_to(args.out)}/post.ssz")
 
-    counts, failed, detail = replay_cases(args, deadline, cases, digests, spec)
-    if failed is not None:
-        print(f"FAIL {failed} {detail}")
-        if (args.out / failed / "case.json").exists():
-            meta = json.loads((args.out / failed / "case.json").read_text())
+    result = replay_cases(args, deadline, cases, digests, spec)
+    if result.failed is not None:
+        label = "UNCLASSIFIED" if result.category == "unclassified" else "FAIL"
+        print(f"{label} {result.failed} {result.detail}")
+        if (args.out / result.failed / "case.json").exists():
+            meta = json.loads((args.out / result.failed / "case.json").read_text())
             print(f"  seed {meta['seed']}, config {json.dumps(meta['config'], sort_keys=True)}")
             print(f"  features {json.dumps(meta['features'], sort_keys=True)}")
-            print(f"  inputs kept in {args.out / failed}")
+            print(f"  inputs kept in {args.out / result.failed}")
+        if result.shutdown is not None and result.category != "harness":
+            print(f"  the runner then failed too: {result.shutdown}")
     if args.control is not None:
-        return control_verdict(args, failed, detail, target)
-    if failed is not None:
-        return 1
-    return report(args, seeds, counts, len(cases), deadline)
+        return control_verdict(args, result, target)
+    if result.failed is not None:
+        return 3 if result.category == "unclassified" else 1
+    return report(args, seeds, result.counts, len(cases), deadline)
+
+
+# What the time limit guarantees, for the help, the timeout report and the README.
+GUARANTEE = (
+    "every process in the run's process group stops at the limit, on TERM, HUP or INT, and when"
+    " the run ends; a process that leaves that group, or a SIGKILL of the supervisor, is not"
+    " covered, and README.md gives a wrapper command that covers both"
+)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -586,31 +793,49 @@ def parser() -> argparse.ArgumentParser:
         "--time-limit",
         type=int,
         default=6 * 3600,
-        help="seconds for the whole run, setup included; every process stops at the limit",
+        help=f"seconds for the whole run, setup included: {GUARANTEE}",
     )
     parsed.add_argument("--control", choices=["spec-byte", "wrong-rule"])
+    # The supervisor passes the absolute deadline to the worker that it starts.
+    parsed.add_argument("--worker-deadline", type=float, help=argparse.SUPPRESS)
     return parsed
+
+
+class StoppedError(Exception):
+    """The supervisor received a signal to stop."""
 
 
 def supervise(argv: list[str], limit: int) -> int:
     """Run the worker in a process group of its own, and stop the whole group at the limit."""
     end = time.time() + limit
+
+    def stop(number: int, _frame: object) -> None:
+        raise StoppedError(signal.Signals(number).name)
+
+    for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(number, stop)
     child = subprocess.Popen(
-        [sys.executable, str(Path(__file__).resolve()), *argv],
-        env={**os.environ, DEADLINE: repr(end)},
+        [sys.executable, str(Path(__file__).resolve()), *argv, "--worker-deadline", repr(end)],
         start_new_session=True,
     )
+    code: int | None = None
+    reason = f"the run passed its limit of {limit} s"
     try:
-        code: int | None = child.wait(timeout=limit)
+        code = child.wait(timeout=limit)
     except subprocess.TimeoutExpired:
-        code = None
+        pass
+    except StoppedError as signalled:
+        reason = f"the supervisor received {signalled}"
     finally:
         # Every process of the run is in the worker's group, also one that outlived its parent.
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(child.pid, signal.SIGKILL)
-        child.wait()
+        try:
+            child.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            print("FAIL time: the worker could not be reaped after it was killed")
     if code is None:
-        print(f"FAIL time: the run passed its limit of {limit} s; every process of it was stopped")
+        print(f"FAIL time: {reason}; {GUARANTEE}")
         return 1
     return code
 
@@ -621,7 +846,7 @@ def main() -> int:
         print("FAIL python: run without -O, which removes the assertions")
         return 1
     args = parser().parse_args()
-    if DEADLINE not in os.environ:
+    if args.worker_deadline is None:
         sys.stdout.flush()
         return supervise(sys.argv[1:], args.time_limit)
     # Each line reaches the supervisor's output as soon as it is printed.
@@ -629,7 +854,7 @@ def main() -> int:
         sys.stdout.reconfigure(line_buffering=True)
     # The generator runs in the specification's directory, so the paths are absolute.
     args.out, args.spec_dir = args.out.resolve(), args.spec_dir.resolve()
-    deadline = Deadline(float(os.environ[DEADLINE]))
+    deadline = Deadline(args.worker_deadline)
     try:
         return worker(args, deadline)
     except RunError as failure:
