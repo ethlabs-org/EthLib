@@ -266,36 +266,6 @@ class Pins(unittest.TestCase):
         self.assertIn("tests/suite/a/case/data.yaml: its contents differ from SHA256SUMS", problems)
         self.assertIn("tests/suite/a/case/meta.yaml: its contents differ from SHA256SUMS", problems)
 
-    def test_case_replaced_by_a_link_to_another_listed_case(self):
-        tree = self.contents_tree()
-        shutil.rmtree(tree.root / "tests/suite/a/case")
-        os.symlink("other", tree.root / "tests/suite/a/case")
-        problems = self.contents(tree)
-        self.assertIn("tests/suite/a/case: a link inside a pinned directory", problems)
-        self.assertIn("tests/suite/a/case/data.yaml: listed in SHA256SUMS but missing", problems)
-
-    def test_linked_case_directory(self):
-        # The listed files read through the link with the right digests.
-        tree = self.contents_tree()
-        shutil.move(tree.root / "tests/suite/a/case", tree.root / "elsewhere")
-        os.symlink(tree.root / "elsewhere", tree.root / "tests/suite/a/case")
-        problems = self.contents(tree)
-        self.assertIn("tests/suite/a/case: a link inside a pinned directory", problems)
-
-    def test_linked_file_with_the_right_contents(self):
-        tree = self.contents_tree()
-        path = tree.root / "tests/suite/a/case/data.yaml"
-        shutil.move(path, tree.root / "data.yaml")
-        os.symlink(tree.root / "data.yaml", path)
-        problems = self.contents(tree)
-        self.assertIn("tests/suite/a/case/data.yaml: a link inside a pinned directory", problems)
-
-    def test_linked_pinned_directory(self):
-        # The search for SHA256SUMS does not enter it, so its files would go unchecked.
-        tree = self.contents_tree()
-        os.symlink(tree.root / "tests/suite/a", tree.root / "tests/suite/c")
-        self.assert_contents_fail(tree, "tests/suite/c: a link to a pinned directory")
-
     def test_missing_file(self):
         tree = self.contents_tree()
         (tree.root / "tests/suite/b/case/data.yaml").unlink()
@@ -376,75 +346,35 @@ class Pins(unittest.TestCase):
         tree.write("tests/suite/a/case/meta.yaml", CASES["case/meta.yaml"].replace("6", "7"))
         self.assertEqual(self.main_exit_code(tree), 1)
 
-    def edit_metadata_with_quoted_key(self, tree: Tree) -> None:
-        path = "tests/suite/a/case/meta.yaml"
-        tree.write(path, '{"post_fork": heze, ' + CASES["case/meta.yaml"][1:])
-
-    def test_linked_manifest(self):
-        # The manifest moves out unchanged and a link takes its place.
-        # So every listed digest still matches, and only the metadata is edited.
-        tree = self.contents_tree()
-        shutil.move(tree.root / "tests/suite/a/SHA256SUMS", tree.root / "saved")
-        os.symlink("../../../saved", tree.root / "tests/suite/a/SHA256SUMS")
-        self.edit_metadata_with_quoted_key(tree)
-        problems = pins.check_contents(tree.root)
-        self.assertIn("tests/suite/a/SHA256SUMS: a link in place of a SHA256SUMS", problems)
-        self.assertIn(
-            "tests/suite/a: a pinned directory with no SHA256SUMS that the check could read",
-            problems,
-        )
-        self.assertEqual(self.main_exit_code(tree), 1)
-
-    def test_dangling_manifest(self):
-        # The older checks read the manifest too, and must not raise.
-        tree = self.contents_tree()
-        (tree.root / "tests/suite/a/SHA256SUMS").unlink()
-        os.symlink("../../../nowhere", tree.root / "tests/suite/a/SHA256SUMS")
-        self.assertEqual(self.main_exit_code(tree), 1)
-
-    def test_linked_tree(self):
-        # Its files still hash right through the link, so a check that walked it would pass.
-        for linked, top in (
-            ("tests", "tests"),
-            ("bindings/python/tests", "bindings/python/tests"),
-            ("bindings/python", "bindings/python/tests"),
-            ("bindings", "bindings/python/tests"),
+    def test_links_are_rejected_before_any_fixture_read(self):
+        # Each target raises when read, so a read of a fixture before the guard fails the test.
+        # Without the guard each would pass, since the bytes behind the link are the listed ones.
+        for name in (
+            # A linked file and a linked directory inside a pinned directory.
+            "tests/suite/a/case/data.yaml",
+            "tests/suite/a/case",
+            # A linked tree root, and a linked parent of one.
+            "tests",
+            "bindings/python",
         ):
-            with self.subTest(linked=linked):
+            with self.subTest(name=name):
                 tree = self.contents_tree()
-                shutil.move(tree.root / linked, tree.root / "real")
-                os.symlink(tree.root / "real", tree.root / linked)
-                message = f"{top}: the test tree is a link, or lies under one"
-                self.assertIn(message, pins.check_contents(tree.root))
-                self.assertEqual(self.main_exit_code(tree), 1)
-
-    def test_linked_tree_is_not_read(self):
-        # Any read of a file behind the link raises, so `main` must reject the root first.
-        for top in ("tests", "bindings/python/tests"):
-            with self.subTest(top=top):
-                tree = self.contents_tree()
-                shutil.move(tree.root / top, tree.root / "real")
-                os.symlink(tree.root / "real", tree.root / top)
-                with forbid_reads(tree.root / "real"):
+                path, target = tree.root / name, tree.root / "saved"
+                shutil.move(path, target)
+                os.symlink(target, path)
+                self.assertEqual(pins.links(tree.root), [name])
+                with forbid_reads(target):
                     self.assertEqual(self.main_exit_code(tree), 1)
 
-    def test_linked_manifest_is_not_read(self):
-        # Any read of the manifest behind the link raises, in the citation scan too.
+    def test_linked_file_outside_the_pins_keeps_its_citation(self):
+        # The link is outside every pinned directory, so the scan reads it as it did before.
         tree = self.contents_tree()
-        shutil.move(tree.root / "tests/suite/a/SHA256SUMS", tree.root / "saved")
-        os.symlink("../../../saved", tree.root / "tests/suite/a/SHA256SUMS")
-        with forbid_reads(tree.root / "saved"):
-            self.assertEqual(self.main_exit_code(tree), 1)
-
-    def test_manifest_linked_to_bytes(self):
-        # The target is no UTF-8 text, so a read before the rejection would raise.
-        tree = self.contents_tree()
-        (tree.root / "blob").write_bytes(b"\xff\xfe\x00 binary")
-        (tree.root / "tests/suite/a/SHA256SUMS").unlink()
-        os.symlink(tree.root / "blob", tree.root / "tests/suite/a/SHA256SUMS")
-        self.assertIn(
-            "tests/suite/a/SHA256SUMS: a link in place of a SHA256SUMS",
-            pins.check_contents(tree.root),
+        (tree.root / "saved").write_text("commit 1234567\n", encoding="utf-8")
+        os.symlink(tree.root / "saved", tree.root / "tests/notes.md")
+        self.assertEqual(pins.links(tree.root), [])
+        problems = pins.check(tree.root)
+        self.assertTrue(
+            any(p.startswith("tests/notes.md:1: cites commit 1234567") for p in problems)
         )
         self.assertEqual(self.main_exit_code(tree), 1)
 

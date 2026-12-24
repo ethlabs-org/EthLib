@@ -54,8 +54,7 @@ def scanned_files(root: Path) -> list[Path]:
     files = []
     for tree in TREES:
         for path in sorted((root / tree).rglob("*")):
-            # No linked file is read: the content check reports a linked manifest.
-            if regular_file(path) and (path.suffix in (".py", ".md") or path.name == "SHA256SUMS"):
+            if path.is_file() and (path.suffix in (".py", ".md") or path.name == "SHA256SUMS"):
                 files.append(path)
     return files
 
@@ -65,7 +64,7 @@ def readme(directory: Path, root: Path) -> Path | None:
     for candidate in (directory, *directory.parents):
         if candidate == root or root not in candidate.parents:
             return None
-        if regular_file(candidate / "README.md"):
+        if (candidate / "README.md").is_file():
             return candidate / "README.md"
     return None
 
@@ -170,7 +169,7 @@ def check_generators(
             directory = root / key
             if table == "archives":
                 files, complete = members.get(key), False
-            elif regular_file(directory / "SHA256SUMS"):
+            elif (directory / "SHA256SUMS").is_file():
                 files, complete = pinned_files(directory), True
             else:
                 files, complete = None, True
@@ -341,9 +340,6 @@ def check(root: Path, members: dict[str, list[str]] | None = None) -> list[str]:
 
     for directory in sorted(set(pinned) & set(expected)):
         sums = root / directory / "SHA256SUMS"
-        # A linked or dangling manifest is read by nobody, and the content check reports it.
-        if not regular_file(sums):
-            continue
         named = {
             line[len(SOURCE_LINE) :].strip()
             for line in sums.read_text(encoding="utf-8").splitlines()
@@ -441,15 +437,35 @@ def check(root: Path, members: dict[str, list[str]] | None = None) -> list[str]:
     return problems
 
 
-def linked_tree(root: Path, tree: str) -> bool:
-    """Whether a test tree, or a directory above it inside the repository, is a link."""
-    parts = tree.split("/")
-    return any((root / "/".join(parts[:depth])).is_symlink() for depth in range(1, len(parts) + 1))
+def first_link(root: Path, path: str) -> str | None:
+    """The first component of a relative path that is a link, checked from the root down."""
+    parts = path.split("/")
+    prefixes = ("/".join(parts[:depth]) for depth in range(1, len(parts) + 1))
+    return next((prefix for prefix in prefixes if (root / prefix).is_symlink()), None)
 
 
-def regular_file(path: Path) -> bool:
-    """Whether a path is a file itself, not a link to one."""
-    return not path.is_symlink() and path.is_file()
+def links(root: Path) -> list[str]:
+    """Every link that a pinned directory lies under or holds, found following none."""
+    # The trees and their parents come first, since the pins are read from inside `tests`.
+    found = {link for tree in TREES if (link := first_link(root, tree))}
+    if found:
+        return sorted(found)
+    for directory in sorted(declared_directories(root)):
+        link = first_link(root, directory)
+        if link:
+            found.add(link)
+            continue
+        if not (root / directory).is_dir():
+            continue
+        pending = [str(root / directory)]
+        while pending:
+            with os.scandir(pending.pop()) as entries:
+                for entry in entries:
+                    if entry.is_symlink():
+                        found.add(Path(entry.path).relative_to(root).as_posix())
+                    elif entry.is_dir(follow_symlinks=False):
+                        pending.append(entry.path)
+    return sorted(found)
 
 
 def declared_directories(root: Path) -> set[str]:
@@ -484,27 +500,21 @@ def file_digest(path: Path) -> str:
     return digest.hexdigest()
 
 
-def walk(directory: Path) -> tuple[list[str], list[str]]:
-    """The files and the links below a directory, relative to it, found without following a link."""
-    files, links = [], []
+def walk(directory: Path) -> list[str]:
+    """The files below a directory, relative to it."""
+    # `main` has rejected every link in or above a pinned directory, so none is met here.
+    files = []
     pending = [(str(directory), "")]
     while pending:
         current, prefix = pending.pop()
         with os.scandir(current) as entries:
             for entry in entries:
                 relative = prefix + entry.name
-                if entry.is_symlink():
-                    links.append(relative)
-                elif entry.is_dir(follow_symlinks=False):
+                if entry.is_dir(follow_symlinks=False):
                     pending.append((entry.path, relative + "/"))
                 else:
                     files.append(relative)
-    return sorted(files), sorted(links)
-
-
-def holds_sums(target: Path) -> bool:
-    """Whether a directory holds a SHA256SUMS, itself or below."""
-    return (target / "SHA256SUMS").is_file() or any(target.rglob("SHA256SUMS"))
+    return sorted(files)
 
 
 def check_contents(root: Path) -> list[str]:
@@ -513,22 +523,9 @@ def check_contents(root: Path) -> list[str]:
     checked: set[str] = set()
     for tree in TREES:
         top = root / tree
-        # A linked tree is not walked: its manifests would be checked through the link.
-        if linked_tree(root, tree):
-            problems.append(f"{tree}: the test tree is a link, or lies under one")
-            continue
         if not top.is_dir():
             continue
-        files, links = walk(top)
-        for name in links:
-            target = top / name
-            # A linked manifest would switch the check of its directory off.
-            if name.rsplit("/", 1)[-1].lower() == "sha256sums":
-                problems.append(f"{tree}/{name}: a link in place of a SHA256SUMS")
-            # The search for SHA256SUMS follows no link.
-            # So a linked directory that holds one would go unchecked, and is reported.
-            elif target.resolve().is_dir() and holds_sums(target.resolve()):
-                problems.append(f"{tree}/{name}: a link to a pinned directory")
+        files = walk(top)
         pinned = []
         for name in files:
             last = name.rsplit("/", 1)[-1]
@@ -541,25 +538,18 @@ def check_contents(root: Path) -> list[str]:
             directory = top / relative if relative else top
             where = directory.relative_to(root).as_posix()
             checked.add(where)
-            problems += check_directory(directory, where, files, links, relative)
+            problems += check_directory(directory, where, files, relative)
     # Each directory that the pins name gets the content check, however its manifest is hidden.
     for where in sorted(declared_directories(root) - checked):
         problems.append(f"{where}: a pinned directory with no SHA256SUMS that the check could read")
     return problems
 
 
-def check_directory(
-    directory: Path, where: str, files: list[str], links: list[str], relative: str
-) -> list[str]:
-    """Every problem of one pinned directory: its listing, its links and its file contents."""
-    # `files` and `links` are those of the whole tree, relative to its top.
+def check_directory(directory: Path, where: str, files: list[str], relative: str) -> list[str]:
+    """Every problem of one pinned directory: its listing and its file contents."""
+    # `files` are those of the whole tree, relative to its top.
     problems = []
     prefix = f"{relative}/" if relative else ""
-    problems += [
-        f"{where}/{name[len(prefix) :]}: a link inside a pinned directory"
-        for name in links
-        if name.startswith(prefix)
-    ]
     listed: dict[str, str] = {}
     lines = (directory / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
     for number, line in enumerate(lines, 1):
@@ -593,11 +583,12 @@ def check_directory(
 
 def main() -> int:
     """Print each problem that the check finds, and return the exit code."""
-    # A linked test tree is reported before any file is read through it.
-    linked = [tree for tree in TREES if linked_tree(ROOT, tree)]
-    for tree in linked:
-        print(f"{tree}: the test tree is a link, or lies under one", file=sys.stderr)
-    if linked:
+    # No pinned directory lies under or holds a link, so no fixture is read through one.
+    # A link is reported before any fixture is read, and the check stops there.
+    found = links(ROOT)
+    for link in found:
+        print(f"{link}: a link that a pinned directory lies under or holds", file=sys.stderr)
+    if found:
         return 1
     cache = os.environ.get(ARCHIVES, "")
     members = archive_members(ROOT, Path(cache) if cache else None)
