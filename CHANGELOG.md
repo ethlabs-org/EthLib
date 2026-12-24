@@ -12,7 +12,7 @@ Not yet released.
 - In Lean, `upgradeToGloas_steps` (new, `Consensus/Proofs/Transition/Upgrade.lean`) states the result of a successful upgrade to Gloas ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
   The upgrade carries the fields with a root of empty requests and a window of payload committees, and then onboards the builders.
   The builder balances and the queue after it hold at most the pending deposits before it.
-  The 18 proofs in 12 files that unfolded the upgrade only to reach this fact now read it from the lemma.
+  The 19 proofs in 13 files that unfolded the upgrade only to reach this fact now read it from the lemma.
   No existing statement changes.
 
 - In Lean, every v4 node record that EthLib signs, builds or updates has a low `s`, by the rule of EIP-2 ([#7257](https://github.com/ethereum/EthLib/pull/7257)).
