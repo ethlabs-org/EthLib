@@ -15,6 +15,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.PendingBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialEpoch
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialUpgrades
+public import EthLib.Consensus.Proofs.Transition.Totality.PqQuietRun
 public import EthLib.Consensus.Proofs.Transition.Totality.RunStep
 public import EthLib.Consensus.Proofs.Transition.Totality.RunUpgrades
 public import EthLib.Consensus.Proofs.Transition.Totality.Slot
@@ -1379,7 +1380,8 @@ In that case each effective balance is also within the hysteresis multiple of it
 
 That bound counts the rewards of the past epochs, and not of the current one.
 
-From PQ it takes `PqEpochSupplyOpenAt` at the end of an epoch. -/
+From PQ it takes, at the end of an epoch, that no flag is set (`Quiet`) or `PqEpochSupplyOpenAt`.
+-/
 private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     {budget epochs lastEpoch startEpoch blocks : Nat} {fork : Fork}
     {state advanced : BeaconState preset fork}
@@ -1391,7 +1393,7 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
       ∀ cached, processSlot state = .ok cached → fork < .pq → SignersWithinActive cached)
     (pqOpen : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot state = .ok cached → .pq ≤ fork →
-        PqEpochSupplyOpenAt config checks budget step.epochOrbit cached)
+        Quiet cached ∨ PqEpochSupplyOpenAt config checks budget step.epochOrbit cached)
     -- An epoch end from Izar needs Izar's largest effective balance in whole increments.
     --
     -- The increment must be below `2^48`.
@@ -1502,8 +1504,15 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
         balanceSum slotRun.cached + pendingDepositSum slotRun.cached +
           preset.epochIssuanceBeforeAltair budget + step.epochOrbit := by
       by_cases pq : .pq ≤ fork
-      · -- The chain gives the registry, the ring and the budget; the inputs give the rest.
-        obtain ⟨scale, count, bound, inputs⟩ := opened pq pq
+      · rcases opened pq with quiet | opened
+        · -- With no flag set, the first three stages raise no supply, and the rest none either.
+          obtain ⟨scored, rewarded, before, rewardedOk, tail⟩ := processEpoch_cut .rewards epochedOk
+          have raised := measure_le_of_head_quiet deltasRaise_supply readsSupply_supply pq within
+            quiet (EpochTrace.append_iff.mpr ⟨scored, before, .cons rewardedOk .nil⟩)
+          have lowered := supply_le_of_tail (Nat.le_trans (by decide) pq) tail
+          omega
+        -- The chain gives the registry, the ring and the budget; the inputs give the rest.
+        obtain ⟨scale, count, bound, inputs⟩ := opened pq
         have raised := processEpoch_supply_le_pq pq within (increment_pos run.positive)
           perIncrement (by omega) budgeted cachedHolds.shaped.participationMatches
           (cachedHolds.sets.inRange) cachedHolds.ring inputs.fits inputs.head epochedOk
@@ -1522,8 +1531,15 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
       perIncrement (by omega) budgeted cachedHolds.invariant.balancesMatch
       cachedHolds.queued.invariant cachedHolds.shaped.participationMatches
       cachedHolds.resolved cachedSigners (fun pq rewarded trace => by
+        rcases opened pq with quiet | opened
+        · -- With no flag set, the rewards raise no potential.
+          have raised := measure_le_of_head_quiet
+            (deltasRaise_shared ((getCurrentEpoch slotRun.cached).toNat + 1))
+            (readsSupply_shared _) pq within quiet trace
+          beta_reduce at raised
+          omega
         -- From PQ the rewards read the same inputs as the supply bound.
-        obtain ⟨scale, count, bound, inputs⟩ := opened pq pq
+        obtain ⟨scale, count, bound, inputs⟩ := opened pq
         have raised := sharedPotential_le_of_head_pq pq within (increment_pos run.positive)
           perIncrement (by omega) budgeted cachedHolds.shaped.participationMatches
           cachedHolds.sets.inRange cachedHolds.ring inputs.fits inputs.head trace
@@ -1799,14 +1815,14 @@ The chain then ends by the last epoch of the conditions.
 
 At the end of an epoch before PQ, the signers hold at most the active balance.
 
-From PQ it takes `PqEpochSupplyOpenAt` at the end of an epoch.
+From PQ it takes, at the end of an epoch, that no flag is set (`Quiet`) or `PqEpochSupplyOpenAt`.
 
 A slot that crosses Izar needs Electra's largest effective balance to be at most Izar's (`order`).
 
 Take a preset whose Izar maximum is 1,024 ETH, and a validator with 2,048 ETH.
 
 The upgrade stores a maximum of at least its effective balance, which is then above 1,024 ETH. -/
-theorem ChainHolds.of_advanceSlotAcross {start : RunStart} {step : BlockStep}
+theorem ChainHolds.of_advanceSlotAcross_quiet {start : RunStart} {step : BlockStep}
     {budget epochs lastEpoch startEpoch blocks : Nat} {forked next : ForkedBeaconState preset}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
     (fits : startEpoch + epochs ≤ lastEpoch)
@@ -1815,10 +1831,10 @@ theorem ChainHolds.of_advanceSlotAcross {start : RunStart} {step : BlockStep}
     (signers : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → forked.fork < .pq →
         SignersWithinActive cached)
-    -- From PQ, the epoch meets the open inputs of its supply and potential bounds.
+    -- From PQ, the epoch sets no flag or meets the open inputs of its supply and potential bounds.
     (pqOpen : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → .pq ≤ forked.fork →
-        PqEpochSupplyOpenAt config checks budget step.epochOrbit cached)
+        Quiet cached ∨ PqEpochSupplyOpenAt config checks budget step.epochOrbit cached)
     -- An epoch end from Izar needs Izar's largest effective balance in whole increments.
     --
     -- The increment must be below `2^48`.
@@ -1851,6 +1867,50 @@ theorem ChainHolds.of_advanceSlotAcross {start : RunStart} {step : BlockStep}
     exact ⟨advanceSlot_quietCurrent_of_lt advancedOk crossed, by omega⟩
   exact ChainHolds.of_processUpgrades (forked := ⟨forked.fork, advanced⟩) conditions fits
     advancedEpoch advancedHolds fresh delays order quiet upgraded
+
+/-- One slot of a chain keeps its facts, with the upgrades on the way.
+
+The epoch of the next slot is at most the first epoch of the chain plus the number of epochs.
+
+The chain then ends by the last epoch of the conditions.
+
+At the end of an epoch before PQ, the signers hold at most the active balance.
+
+From PQ it takes `PqEpochSupplyOpenAt` at the end of an epoch.
+
+A slot that crosses Izar needs Electra's largest effective balance to be at most Izar's (`order`).
+
+Take a preset whose Izar maximum is 1,024 ETH, and a validator with 2,048 ETH.
+
+The upgrade stores a maximum of at least its effective balance, which is then above 1,024 ETH. -/
+theorem ChainHolds.of_advanceSlotAcross {start : RunStart} {step : BlockStep}
+    {budget epochs lastEpoch startEpoch blocks : Nat} {forked next : ForkedBeaconState preset}
+    (conditions : ChainConditions preset config start step budget epochs lastEpoch)
+    (fits : startEpoch + epochs ≤ lastEpoch)
+    (holds : ChainHolds config start step budget startEpoch blocks forked.state)
+    (within : (forked.state.slot.toNat + 1) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
+    (signers : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      ∀ cached, processSlot forked.state = .ok cached → forked.fork < .pq →
+        SignersWithinActive cached)
+    -- From PQ, the epoch meets the open inputs of its supply and potential bounds.
+    (pqOpen : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      ∀ cached, processSlot forked.state = .ok cached → .pq ≤ forked.fork →
+        PqEpochSupplyOpenAt config checks budget step.epochOrbit cached)
+    -- An epoch end from Izar needs Izar's largest effective balance in whole increments.
+    --
+    -- The increment must be below `2^48`.
+    (izarAligned : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      IzarAlignment preset forked.fork)
+    -- An upgrade to Izar needs a positive unregistered delay, at least the withdrawal delay.
+    (delays : .izar ≤ next.fork → config.UpgradeDelayFits)
+    -- It also needs Electra's largest effective balance to be at most Izar's.
+    (order : forked.fork < .izar → .izar ≤ next.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (computed : advanceSlotAcross config checks forked = .ok next) :
+    ChainHolds config start step budget startEpoch blocks next.state :=
+  ChainHolds.of_advanceSlotAcross_quiet conditions fits holds within signers
+    (fun boundary cached cachedOk pq => .inr (pqOpen boundary cached cachedOk pq)) izarAligned
+    delays order computed
 
 /-- From PQ, at the end of each epoch that a run of slots reaches, `PqEpochSupplyOpenAt` holds.
 
@@ -2304,8 +2364,14 @@ theorem IzarUpgradeInputs.minimal (checks : SignatureChecks)
   subst upgrading
   exact (heze_not_due (by decide) (by decide) pre due).elim
 
-/-- One slot succeeds, including a due Izar upgrade with enough registrations and finite draws. -/
-theorem ChainHolds.advanceSlotAcross_exists_ok
+/-- One slot succeeds, including a due Izar upgrade with enough registrations and finite draws.
+
+From PQ, an epoch it ends meets its open inputs, or sets no flag (`Quiet`).
+
+A quiet end reads `PqRunConditions` at the top of the chain instead of the open inputs.
+
+There no orbit allowance is needed (`PqRunInputs.of_quiet`). -/
+theorem ChainHolds.advanceSlotAcross_exists_ok_quiet
     [∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
@@ -2326,10 +2392,13 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
     (signers : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → forked.fork < .pq →
         SignersWithinActive cached)
-    -- From PQ, an epoch it ends meets its open inputs.
+    -- From PQ, an epoch it ends meets its open inputs, or sets no flag and the chain's top meets
+    -- the arithmetic of a quiet end.
     (pqEpoch : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → ∀ pq : .pq ≤ forked.fork,
-        PqEpochOpenAt config checks start step budget epochs cached pq)
+        PqEpochOpenAt config checks start step budget epochs cached pq ∨
+          (Quiet cached ∧ PqRunConditions preset config (start.chainTop preset step epochs) budget
+            epochs))
     -- An epoch end from Izar needs Izar's largest effective balance in whole increments.
     --
     -- The increment must be below `2^48`.
@@ -2386,7 +2455,33 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
       have blocksLe := cachedHolds.blocks_le conditions (by rw [cachedEpoch]; omega)
       by_cases pq : .pq ≤ forked.fork
       · -- From PQ the chain proves all inputs of the epoch but the open ones.
-        obtain ⟨scale, count, bound, opened⟩ := pqEpoch boundary cached cachedOk pq
+        --
+        -- At a quiet end the run's arithmetic at the top of the chain gives those too.
+        have elapsedLt : (getCurrentEpoch forked.state).toNat - startEpoch < epochs := by omega
+        obtain ⟨scale, count, bound, inputs⟩ : ∃ scale count bound, PqRunInputs config checks
+            (start.afterChain step blocks ((getCurrentEpoch forked.state).toNat - startEpoch))
+            budget epochs ((getCurrentEpoch forked.state).toNat - startEpoch) cached pq scale count
+            bound := by
+          rcases pqEpoch boundary cached cachedOk pq with ⟨scale, count, bound, opened⟩ |
+            ⟨quiet, pqRun⟩
+          · exact ⟨scale, count, bound,
+              PqRunInputs.of_chain conditions cachedHolds blocksLe (by omega) opened⟩
+          · -- The top of the chain has the start's scores and at least its supply and load.
+            have supplyLe : (start.afterChain step blocks
+                ((getCurrentEpoch forked.state).toNat - startEpoch)).supply ≤
+                (start.chainTop preset step epochs).supply := by
+              have blocksMul := Nat.mul_le_mul_right step.supply blocksLe
+              have epochsMul := Nat.mul_le_mul_right (step.rewards + step.epochOrbit)
+                (show (getCurrentEpoch forked.state).toNat - startEpoch + 1 ≤ epochs + 1 + 1 by
+                  omega)
+              simp only [RunStart.chainTop, RunStart.spend, RunStart.afterChain,
+                RunStart.afterBlocks]
+              omega
+            exact PqRunInputs.of_quiet pq run pqRun rfl supplyLe
+              (by simp only [RunStart.chainTop, RunStart.spend, RunStart.afterChain,
+                RunStart.afterBlocks]; omega)
+              cachedBounded elapsedLt cachedHolds.invariant cachedHolds.shaped cachedHolds.sets
+              cachedHolds.orbitSizes cachedHolds.ring quiet
         exact processEpoch_exists_ok_of_run run cachedHolds.scheduled cachedBounded
           cachedHolds.invariant cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
           (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
@@ -2394,9 +2489,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           (signers boundary cached cachedOk) (draws boundary cached cachedOk)
           (fun before => cachedEpoch ▸ limit before)
           scale count bound
-          (fun _ => by
-            rw [← cachedEpoch]
-            exact PqRunInputs.of_chain conditions cachedHolds blocksLe (by omega) opened)
+          (fun _ => inputs)
       · exact processEpoch_exists_ok_of_run run cachedHolds.scheduled cachedBounded
           cachedHolds.invariant cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
           (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
@@ -2405,7 +2498,8 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           (draws boundary cached cachedOk) (fun before => cachedEpoch ▸ limit before) 0 0 0
           (fun pq' => absurd pq' pq)
   obtain ⟨advancedHolds, -⟩ := ChainHolds.of_advanceSlot conditions fits holds within signers
-    (fun boundary cached cachedOk pq => (pqEpoch boundary cached cachedOk pq).supplyOpen)
+    (fun boundary cached cachedOk pq => (pqEpoch boundary cached cachedOk pq).elim
+      (fun opened => .inr opened.supplyOpen) (fun quiet => .inl quiet.1))
     izarAligned advancedOk
   have advancedEpoch : (getCurrentEpoch advanced).toNat ≤ startEpoch + epochs := by
     rw [getCurrentEpoch_toNat, advanceSlot_slot advancedOk]
@@ -2471,5 +2565,55 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
         upgradeNext_shaped advancedRun.caps order nextOk shaped,
         PendingResolved.of_altair altair _, PendingVoted.of_altair altair _⟩)
   exact ⟨after, by simp only [advanceSlotAcross, advancedOk, bind, Except.bind]; exact afterOk⟩
+
+/-- One slot succeeds, including a due Izar upgrade with enough registrations and finite draws. -/
+theorem ChainHolds.advanceSlotAcross_exists_ok
+    [∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)]
+    [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
+    [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
+    [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
+    {start : RunStart} {step : BlockStep} {budget epochs lastEpoch startEpoch blocks : Nat}
+    {forked : ForkedBeaconState preset}
+    (conditions : ChainConditions preset config start step budget epochs lastEpoch)
+    -- The chain ends by the last epoch of the conditions.
+    (fits : startEpoch + epochs ≤ lastEpoch)
+    (holds : ChainHolds config start step budget startEpoch blocks forked.state)
+    -- From Gloas, the state is sized, so that the slot can take its root.
+    (sized : .glamsterdam ≤ forked.fork → Serialization.Ssz.SszType.Sized forked.state)
+    -- The epoch of the next slot is at most the first epoch of the chain plus the epochs.
+    (within : (forked.state.slot.toNat + 1) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
+    -- At the end of an epoch, the signers hold at most the active balance.
+    --
+    -- Blocks carry attestations, so this is a hypothesis at every epoch, not only early on.
+    (signers : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      ∀ cached, processSlot forked.state = .ok cached → forked.fork < .pq →
+        SignersWithinActive cached)
+    -- From PQ, an epoch it ends meets its open inputs.
+    (pqEpoch : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      ∀ cached, processSlot forked.state = .ok cached → ∀ pq : .pq ≤ forked.fork,
+        PqEpochOpenAt config checks start step budget epochs cached pq)
+    -- An epoch end from Izar needs Izar's largest effective balance in whole increments.
+    --
+    -- The increment must be below `2^48`.
+    (izarAligned : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      IzarAlignment preset forked.fork)
+    -- At the end of an epoch, the draws of the epoch transition end.
+    (draws : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      ∀ cached, processSlot forked.state = .ok cached → EpochDrawsEnd config checks cached)
+    -- The draws of the upgrades due at the next slot end, except the direct Izar upgrade.
+    (upgradeDraws : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
+      ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
+        upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+          upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading)
+    -- The checkpoint or its history supplies the indices before the two open inputs.
+    (indices : IzarUpgradeIndicesAt config checks forked)
+    (izarInputs : IzarUpgradeInputsAt config checks forked)
+    -- Before Altair, the epoch is within the limit before Altair.
+    (limit : forked.fork < .altair →
+      (getCurrentEpoch forked.state).toNat ≤ preset.epochLimitBeforeAltair) :
+    ∃ next, advanceSlotAcross config checks forked = .ok next :=
+  ChainHolds.advanceSlotAcross_exists_ok_quiet conditions fits holds sized within signers
+    (fun boundary cached cachedOk pq => .inl (pqEpoch boundary cached cachedOk pq)) izarAligned
+    draws upgradeDraws indices izarInputs limit
 
 end EthLib.Consensus
