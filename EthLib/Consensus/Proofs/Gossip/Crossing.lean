@@ -688,7 +688,7 @@ theorem vote_ignored_of_accepted_hezeVote_together {hezeSeen : Seen} {hezeSubnet
       subnetId = .ok (.ignore reason) := by
   have genesis : view.heze.genesisTimeMs = view.izar.genesisTimeMs := by
     simp only [isConsistent, Bool.and_eq_true, beq_iff_eq] at consistent
-    exact consistent.1.1.1.1.2
+    exact consistent.1.1.1.1.1.1
   obtain ⟨-, -, -, -, time, -⟩ := Proofs.Gossip.IzarSwitch.hezeVote_accept accepted
   refine vote_ignored_of_accepted_hezeVote (time := accept) accepted before sameData ?_
   rw [← time]
@@ -698,6 +698,10 @@ theorem vote_ignored_of_accepted_hezeVote_together {hezeSeen : Seen} {hezeSubnet
   rfl
 
 /-- **WIN-3 on a view: an accepted Heze vote silences the Izar vote of its validator.**
+
+Only the validator can cause that, since the Heze vote carries its own BLS signature.
+
+It does so with a client that did not upgrade, or with two clients.
 
 The Izar vote is for the same target epoch, with any data, committee and signature.
 

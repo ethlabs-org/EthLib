@@ -93,31 +93,6 @@ def state? (root : Root) : Option (ForkedBeaconState preset) :=
   | some state => some ⟨.pq, state⟩
   | none => (view.heze.blockStates[root]?).map (ForkedBeaconState.mk .hegota)
 
-/-- Whether the states of a store belong to its blocks, none before its block.
-
-The epochs of its blocks satisfy a test. -/
-def isPartConsistent {fork : Fork} (store : Store preset fork) (inFork : Epoch → Bool) : Bool :=
-  (store.blockStates.toList.all fun (root, state) =>
-    store.blocks[root]?.any fun block => block.slot ≤ state.slot) &&
-  store.blocks.toList.all fun (_, block) => inFork (computeEpochAtSlot preset block.slot)
-
-/-- Whether a node could hold the two parts at one moment, as far as this library can say.
-
-The parts share the clock, the genesis time and the finalized checkpoint.
-
-Heze blocks are from before `IZAR_FORK_EPOCH`, and Izar blocks from then on.
-
-The head has a state.
-
-It does not say that fork choice chose the head, or that the blocks passed `on_block`. -/
-def isConsistent : Bool :=
-  view.heze.timeMs == view.izar.timeMs &&
-  view.heze.genesisTimeMs == view.izar.genesisTimeMs &&
-  view.heze.finalizedCheckpoint == view.izar.finalizedCheckpoint &&
-  isPartConsistent view.heze (· < config.IZAR_FORK_EPOCH) &&
-  isPartConsistent view.izar (config.IZAR_FORK_EPOCH ≤ ·) &&
-  (view.state? view.head).isSome
-
 /-- The state after a block of either fork, or an error when the node holds none. -/
 def blockState (root : Root) : Except ForkChoiceError (ForkedBeaconState preset) :=
   match view.state? root with
@@ -150,6 +125,46 @@ decreasing_by
 def checkpointBlock (root : Root) (epoch : Epoch) : Except ForkChoiceError Root := do
   let start ← (computeStartSlotAtEpoch preset epoch).mapError .arith
   view.ancestor root start
+
+/-! ## Views of one node -/
+
+/-- Whether each state of a store is at the slot of its known block.
+
+No block is after the slot of the clock, and the epochs of the blocks satisfy a test. -/
+def isPartConsistent {fork : Fork} (store : Store preset fork) (current : Slot)
+    (inFork : Epoch → Bool) : Bool :=
+  (store.blockStates.toList.all fun (root, state) =>
+    store.blocks[root]?.any fun block => block.slot == state.slot) &&
+  store.blocks.toList.all fun (_, block) =>
+    decide (block.slot ≤ current) && inFork (computeEpochAtSlot preset block.slot)
+
+/-- The known blocks of either fork whose parent is not known. -/
+def orphans : List Root :=
+  (view.heze.blocks.keys ++ view.izar.blocks.keys).filter fun root =>
+    (view.header? root).any fun (_, parentRoot) => (view.header? parentRoot).isNone
+
+/-- Whether a node could hold the two parts at one moment, as far as this library can say.
+
+- The parts share the clock, the genesis time and the finalized checkpoint.
+- Heze blocks are from before `IZAR_FORK_EPOCH`, and Izar blocks from then on.
+- No block is after the slot of the clock, and each state is at the slot of its block.
+- One block at most has an unknown parent: the anchor from which the node started.
+- The head has a state, and it descends from the finalized block.
+
+It does not say that fork choice chose the head, or that the blocks passed `on_block`. -/
+def isConsistent : Bool :=
+  view.heze.genesisTimeMs == view.izar.genesisTimeMs &&
+  view.heze.timeMs == view.izar.timeMs &&
+  view.heze.finalizedCheckpoint == view.izar.finalizedCheckpoint &&
+  (match computeSlotAtTimeMs config view.izar.genesisTimeMs view.izar.timeMs with
+    | .ok current => isPartConsistent view.heze current (· < config.IZAR_FORK_EPOCH) &&
+        isPartConsistent view.izar current (config.IZAR_FORK_EPOCH ≤ ·)
+    | .error _ => false) &&
+  decide (view.orphans.length ≤ 1) &&
+  (view.state? view.head).isSome &&
+  match view.checkpointBlock view.head view.izar.finalizedCheckpoint.epoch with
+    | .ok root => root == view.izar.finalizedCheckpoint.root
+    | .error _ => false
 
 /-- The head state that the block and payload vote topics read.
 
