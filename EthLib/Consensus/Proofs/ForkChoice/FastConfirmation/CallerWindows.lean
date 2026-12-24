@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.RootViability
+import EthLib.Consensus.Proofs.ForkChoice.AnchorRegistryRoomRun
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.EpochWindowCoverage
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowReads
 import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
@@ -205,5 +206,34 @@ theorem Execution.callerEpochWindowsRead_of_run {time : ℕ} {horizon : Epoch}
   exact ⟨participants, read, fun v active =>
     forward.mem_getCommitteesBetweenSlots_of_active_of_pq pq (UInt64.le_of_eq anchorSlot)
       anchorRing window ring headStateOk firstOk whole read active⟩
+
+/-- This form derives the anchor's registry room from the run from genesis.
+
+It replaces that premise of `callerEpochWindowsRead_of_run`.
+
+The genesis registry plus the run's growth up to the horizon must fit the limit. -/
+theorem Execution.callerEpochWindowsRead_of_run_of_genesisRoom {time : ℕ} {horizon : Epoch}
+    {anchor : Store preset fork} {g : ForkedBeaconState preset} (pq : .pq ≤ fork)
+    (window : RingWindow preset) (fit : config.CommitteeWindowsFit preset)
+    -- The ring of mixes is longer than the minimum lookahead plus two epochs.
+    (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (slots : 0 < config.SLOT_DURATION_MS)
+    (pre : Run config .bls g ⟨fork, anchorState⟩) (genesis : Genesis config .bls g)
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (anchorSlot : anchorBlock.slot = anchorState.slot)
+    (start : ∀ w ∈ J, e.start w = anchor)
+    (absent : AnchorParentAbsent (e := e) time)
+    (bounded : HonestStoreEpochsBounded (e := e) horizon time)
+    -- The genesis registry plus the run's growth up to the horizon fits the limit.
+    (genesisRoom : g.state.validators.data.size +
+        preset.MAX_DEPOSITS.toNat *
+          (((getCurrentEpoch anchorState).toNat + 1) * preset.SLOTS_PER_EPOCH.toNat) +
+        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+          max horizon.toNat (getCurrentEpoch anchorState).toNat ≤
+      preset.VALIDATOR_REGISTRY_LIMIT.toNat) :
+    CallerEpochWindowsRead (e := e) time :=
+  Execution.callerEpochWindowsRead_of_run
+    (room := AnchorRegistryRoom.of_genesis genesis pre fit.positive genesisRoom)
+    pq window fit ring slots pre genesis anchored anchorSlot start absent bounded
 
 end EthLib.Consensus.Models.Network

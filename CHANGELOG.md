@@ -27,6 +27,23 @@ PQ-FORK.md gives its premises.
 - Changed: `ScenarioEndsFrom` is now defined as `ScenarioEndsFromAt Config.mainnet`, with the same meaning.
 - Unchanged: `processSlotsAcross_exists_ok_of_chain_pqMainnet`, `processSlotsAcross_exists_ok_of_chain_pqMainnetWide`, `processSlotsAcross_exists_ok_of_scenario` and `ScenarioChainWithin` keep their statements.
 
+### Added: a bound on registry growth from genesis gives the anchor room
+
+Ten fast-confirmation theorems asked for `AnchorRegistryRoom`, room in the anchor's registry up to the horizon.
+Each now has a second form that requires the genesis registry plus bounded growth to fit the limit.
+On mainnet and minimal the bound is a genesis registry of at most 2^20 validators, an anchor within the horizon and a horizon below 2^30 epochs.
+
+- Added: `Run.validators_size_le`, a bound on the registry's growth along any run, with `Run.validators_size_le_blocks`, `Step.validators_size_le`, `advanceSlotAcross_validators_size_le` and `blockDepositCount_le`.
+- Added: `AnchorRegistryRoom.of_run`, `AnchorRegistryRoom.of_genesis`, `AnchorRegistryRoom.of_genesis_mainnet` and `AnchorRegistryRoom.of_genesis_minimal`.
+- Added: `_of_genesisRoom` forms of these ten theorems and no others:
+  - `Execution.confirmedWalk_end_on_honest_heads_pq` and `Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead`;
+  - `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet` and `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead`;
+  - `Execution.confirmedWalk_end_on_honest_heads_pq_minimal` and `Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead`;
+  - `Execution.isAncestor_getHead_of_duty_epoch_or_accountable`;
+  - `Execution.callerEpochWindowsRead_of_run`;
+  - `Execution.quorumDriftWithin` and `Execution.quorumDriftWithin_of_pq`.
+- Unchanged: every existing theorem keeps its statement. Every other reader of `AnchorRegistryRoom` still takes it as a premise.
+
 ### Added: a mainnet chain theorem at Izar from 48 million ETH, for 4,441 epochs
 
 The 1,894-epoch theorem starts from at most 36 million ETH and allows 10,000 ETH of deposits in a block, so it leaves out many mainnet windows.
