@@ -636,61 +636,6 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start
     (fun heze => ((facts heze.2).registrations heze).trans (Nat.le_add_right _ _))
     (Nat.le_refl _) signers floors draws izarInputs
 
-/-- **After a chain from genesis, the empty slots through the Izar upgrade succeed.**
-
-It is `processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start` with a history.
-
-The run from genesis to the start state gives the four facts of `IzarUpgradeStart`.
-
-The other premises are the same. -/
-theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis
-    {startEpoch blocks count : Nat} {spent : ChainSpend}
-    {g forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
-    (scheduled : config.ScheduledFrom Config.mainnet)
-    -- The chain runs from genesis to the state where the window of 4441 epochs starts.
-    (genesis : Genesis config checks g) (run : Run config checks g forked)
-    (early : startEpoch ≤ 2 ^ 40)
-    (holds : ChainHolds config (RunStart.mainnetWide startEpoch)
-      BlockStep.pqMainnetWide (171 * 10 ^ 15) startEpoch blocks forked.state)
-    (chain : ScenarioChainWithinAt config BlockLimits.mainnetWide (16 * 10 ^ 9) checks forked
-      count spent reached)
-    (spentLe : spent ≤ BlockStep.pqMainnetWide.allowance)
-    (later : reached.state.slot < slot)
-    -- The advance ends at most 4441 epochs past the first epoch of the chain.
-    (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 4441)
-    -- A chain whose last block is before Altair must start early, for the penalties to fit.
-    (soon : reached.fork < .altair → startEpoch ≤ 1995559)
-    -- Before Izar, at the end of the epoch of the last block and of the next one.
-    (signers : SignersEarlyBeforePq config checks reached (slot.toNat - reached.state.slot.toNat))
-    -- The same two epoch ends, only if the last block is already at Izar.
-    (floors : .pq ≤ reached.fork → ScenarioEndsFromAt config (16 * 10 ^ 9) checks reached
-      (min (slot.toNat - reached.state.slot.toNat) (64 - reached.state.slot.toNat % 32)))
-    (draws : DrawsEnd config checks reached (slot.toNat - reached.state.slot.toNat))
-    (izarInputs : IzarUpgradeInputs config checks reached (slot.toNat - reached.state.slot.toNat)) :
-    ∃ after, processSlotsAcross config checks reached slot = .ok after ∧
-      ChainHolds config ((RunStart.mainnetWide startEpoch).spend spent)
-        (BlockStep.pqMainnetWide.spend spent) (171 * 10 ^ 15) startEpoch (blocks + count)
-        after.state := by
-  have member : MainnetMember config := scheduled.eq
-  -- Phase 0 has no queue, no payment and no registration.
-  have phase0 := genesis.phase0
-  have none : ∀ {later : Fork}, .altair ≤ later → ¬ later ≤ g.fork := fun altair le =>
-    absurd (Nat.le_trans altair le) (by rw [phase0]; decide)
-  have inside : UpgradeIndicesInside g.state :=
-    ⟨fun late => absurd late (none (by decide)), fun late => absurd late (none (by decide)),
-      fun late => absurd late.1 (none (by decide)), fun late => absurd late (none (by decide)),
-      fun late => absurd late (none (by decide))⟩
-  exact processSlotsAcross_exists_ok_of_scenarioEmpty member
-    (scenarioNumbers_pqMainnetWide early reached.fork) (member.quietRun startEpoch) holds chain
-    spentLe later within
-    (fun before => (Nat.add_le_add_right (soon before) 4441).trans
-      Preset.epochLimitBeforeAltair_mainnet)
-    (.of_start (UpgradeIndicesInside.of_chainSteps (run.chainSteps.trans chain.chainSteps)
-      fun _ => inside) member.izarBounds)
-    (builderRegistrationsBounded_of_chainSteps (bound := 0) run.chainSteps
-      fun heze => absurd heze.1 (none (by decide)))
-    (Nat.zero_le _) signers floors draws izarInputs
-
 /-- **After a mainnet chain, the empty slots of the wide window succeed under fewer conditions.**
 
 It concludes what `processSlotsAcross_exists_ok_of_chain_pqMainnetWide` does.
