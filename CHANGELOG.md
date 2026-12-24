@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, a simulated block answers without traced transfers as it answers with them, with the transfer logs from `0xee…ee` dropped and the logs left numbered again ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
+  `simulateBlock_json_dropTransferLogs` (new, `Execution/Proofs/Rpc/SimulateCalls.lean`) states it, when no log of a receipt of the block comes from `0xee…ee`.
+  `SimulatedBlock.dropTransferLogs` (new, same file) drops those logs from the result of each call, and `callsJson_dropTransferLogs` (new, same file) states that the untraced call results do not read them.
+  No existing statement changes.
+
 - In Lean, KECCAK256, CALLDATACOPY and CODECOPY with less gas than their price with the growth of memory halt the frame ([#7261](https://github.com/ethereum/EthLib/pull/7261)).
   `price_shortG_of_keccak256`, `price_shortG_of_calldatacopy`, `price_shortG_of_codecopy` and their `Spec` forms `price_short_of_keccak256`, `price_short_of_calldatacopy` and `price_short_of_codecopy` (new, `Execution/Proofs/Evm/Logic/FaultTables.lean`) state that, with the one-counter gas meter, the frame halts out of gas and keeps its starting state and substate.
   The premises are the opcode at a program counter inside the code, the words on top of the stack, and gas below a price.
