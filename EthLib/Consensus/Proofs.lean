@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.BlockAccepted.Attestations
 public import EthLib.Consensus.Proofs.BlockAccepted.ChainBlocks
 public import EthLib.Consensus.Proofs.BlockAccepted.ChainExtend
 public import EthLib.Consensus.Proofs.BlockAccepted.ChainRoom
+public import EthLib.Consensus.Proofs.BlockAccepted.ChainWide
 public import EthLib.Consensus.Proofs.BlockAccepted.Operations
 public import EthLib.Consensus.Proofs.LegacyKeccakKeys
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.AccountableBound
