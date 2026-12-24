@@ -192,8 +192,9 @@ def validateGloasBeaconBlock (config : Config) (checks : SignatureChecks) (seen 
   -- From PQ, REJECT unless each attestation has one signature for each set aggregation bit.
   (rejectUnless (attestationSignaturesMatch block.body)
     "attestation has the wrong number of signatures").andThenM fun _ =>
-  -- From PQ, REJECT unless each indexed attestation of each attester slashing has one signature
-  -- for each attesting index, attestation 1 before attestation 2.
+  -- From PQ, take each attester slashing, and its attestation 1 before its attestation 2.
+  --
+  -- REJECT unless each such indexed attestation has one signature for each attesting index.
   (attesterSlashingSignaturesOutcome block.body).andThenM fun _ =>
   -- IGNORE unless the parent block is known.
   match store.blocks[block.parentRoot]? with

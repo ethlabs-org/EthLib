@@ -41,8 +41,9 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
     {next : Unit → m ValidationResult} :
     (ValidationResult.reject reason).andThenM next = pure (.reject reason) := rfl
 
-/-- From PQ, each attestation passes the topic's check exactly when it has one signature for each
-set aggregation bit. -/
+/-- From PQ, take each attestation.
+
+It passes the topic's check exactly when it has one signature for each set aggregation bit. -/
 theorem attestationSignaturesMatch_iff {body : BeaconBlockBody preset fork} :
     attestationSignaturesMatch body = true ↔
       ∀ pq : .pq ≤ fork, ∀ attestation ∈ body.attestations.data,
@@ -66,8 +67,11 @@ theorem pq_of_attestationSignaturesMatch_eq_false {body : BeaconBlockBody preset
   · exact pq
   · simp [attestationSignaturesMatch, pq] at mismatched
 
-/-- From PQ, the attester slashings pass the topic's check exactly when each indexed attestation
-of each slashing has one signature for each attesting index. -/
+/-- From PQ, check each indexed attestation of each attester slashing.
+
+Each must have one signature for each attesting index.
+
+The attester slashings pass the topic's check exactly when they all do. -/
 theorem attesterSlashingSignaturesOutcome_eq_accept {body : BeaconBlockBody preset fork} :
     attesterSlashingSignaturesOutcome body = .accept ↔
       ∀ pq : .pq ≤ fork, ∀ slashing ∈ body.attesterSlashings.data,

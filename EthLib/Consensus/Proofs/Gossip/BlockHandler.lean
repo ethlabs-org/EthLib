@@ -70,8 +70,9 @@ theorem hasValidSignatureCounts_of_onBlock (gloas : .glamsterdam ≤ fork)
   obtain ⟨run, -⟩ := processOperations_steps_of_gloas gloas operatedOk
   exact run.signaturesBounded
 
-/-- From Gloas, a new block that the block handler accepts passes the attester slashing check of
-the topic.
+/-- From Gloas, take a new block that the block handler accepts.
+
+It passes the attester slashing check of the topic.
 
 The operations step checks both indexed attestations of each attester slashing.
 
@@ -464,8 +465,11 @@ theorem validateBeaconBlock_reject_of_onBlock_of_lt_gloas (before : fork < .glam
 
 /-- From Gloas, take a new block that the topic rejects and the handler accepts.
 
-The topic then rejects it for its proposer index or its signature, which it checks on the head
-state, or from PQ for an attestation that fails `attestationSignaturesMatch`.
+The topic then rejects it for its proposer index or its signature.
+
+It checks these on the head state.
+
+From PQ, a third reason is an attestation that fails `attestationSignaturesMatch`.
 
 The hypotheses leave this exception possible; no valid chain is known to exhibit it. -/
 theorem validateGloasBeaconBlock_reject_of_onBlock (gloas : .glamsterdam ≤ fork)
@@ -535,15 +539,19 @@ theorem validateGloasBeaconBlock_reject_of_onBlock (gloas : .glamsterdam ≤ for
 
 /-- Take a new block that the topic rejects and the handler accepts, at any fork.
 
-The topic then rejects it for one of the listed reasons, and the handler fails on every other
-reason.
+The topic then rejects it for one of the listed reasons.
+
+The handler fails on every other reason.
 
 Two read the head state: the range of the proposer index and the signature of the proposer.
 
 The third is the time of the payload at Bellatrix.
 
-From PQ an attestation that fails `attestationSignaturesMatch` is an exception. The hypotheses
-leave this exception possible; no valid chain is known to exhibit it.
+From PQ an attestation that fails `attestationSignaturesMatch` is an exception.
+
+The hypotheses leave this exception possible.
+
+No valid chain is known to exhibit it.
 
 Each kept state comes at or after the slot of its block, and all have one genesis time.
 
@@ -621,8 +629,11 @@ The handler reads a block on the state of its parent advanced to the slot of the
 When the attesting sets of that state repeat no validator, the attestation exception is gone.
 -/
 
-/-- From Gloas, a new block that the block handler accepts passes the attestation check of the
-topic, when the state that it reads has attesting sets without repeats.
+/-- From Gloas, take a new block that the block handler accepts.
+
+Let the state that it reads have attesting sets without repeats.
+
+Then the block passes the attestation check of the topic.
 
 Each attestation runs on that state after the earlier operations, which keep the sets. -/
 theorem attestationSignaturesMatch_of_onBlock (gloas : .glamsterdam ≤ fork)
@@ -652,8 +663,9 @@ theorem attestationSignaturesMatch_of_onBlock (gloas : .glamsterdam ≤ fork)
   exact xmss_size_eq_count_of_processAttestation pq
     ((readNodup pre advanced found slotsOk).of_kept kept) step
 
-/-- From Gloas, the original two reasons, when the state that the handler reads has attesting
-sets without repeats. -/
+/-- From Gloas, the original two reasons.
+
+This needs the state that the handler reads to have attesting sets without repeats. -/
 theorem validateGloasBeaconBlock_reject_of_onBlock_of_nodup (gloas : .glamsterdam ≤ fork)
     {orphanParent : Root}
     {seen : Seen} {currentTimeMs : UInt64} {reason : String} {after : Store preset fork}
@@ -673,8 +685,9 @@ theorem validateGloasBeaconBlock_reject_of_onBlock_of_nodup (gloas : .glamsterda
   · rw [attestationSignaturesMatch_of_onBlock gloas root new added readNodup] at mismatched
     cases mismatched
 
-/-- At any fork, the original three reasons, when the state that the handler reads has attesting
-sets without repeats. -/
+/-- At any fork, the original three reasons.
+
+This needs the state that the handler reads to have attesting sets without repeats. -/
 theorem validateBeaconBlock_reject_of_onBlock_of_nodup {orphanParent : Root} {seen : Seen}
     {statuses : PayloadStatuses} {currentTimeMs : UInt64} {reason : String}
     {after : Store preset fork} (linked : store.Linked orphanParent)
@@ -697,8 +710,9 @@ theorem validateBeaconBlock_reject_of_onBlock_of_nodup {orphanParent : Root} {se
       readNodup] at mismatched
     cases mismatched
 
-/-- For a store that the handlers build from an anchor, the original three reasons, when the
-state that the handler reads has attesting sets without repeats. -/
+/-- For a store that the handlers build from an anchor, the original three reasons.
+
+This needs the state that the handler reads to have attesting sets without repeats. -/
 theorem Store.Reachable.validateBeaconBlock_reject_of_nodup
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     {seen : Seen} {statuses : PayloadStatuses} {currentTimeMs : UInt64} {reason : String}
@@ -731,8 +745,9 @@ theorem Store.Reachable.validateBeaconBlock_reject_of_nodup
 
 `Run.attestingSetsNodup_of_lt` gives that state attesting sets without repeats.
 
-Open: `Store.Reachable` does not record runs. Tying each kept state of a reachable store to such
-a run is not proved here. -/
+Open: `Store.Reachable` does not record runs.
+
+Tying each kept state of a reachable store to such a run is not proved here. -/
 theorem Store.Reachable.validateBeaconBlock_reject_of_run
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     {seen : Seen} {statuses : PayloadStatuses} {currentTimeMs : UInt64} {reason : String}

@@ -6,8 +6,9 @@ import EthLib.Consensus.Proofs.Transition.Block
 /-!
 # From PQ, the rewards keep the balance of a validator that is not eligible
 
-From PQ the flag deltas of the previous epoch's unslashed orbit members are scaled, and a zero delta
-scales to zero.
+From PQ the flag deltas of the previous epoch's unslashed orbit members are scaled.
+
+A zero delta scales to zero.
 
 So a validator that is not eligible keeps its balance through the rewards and penalties.
 

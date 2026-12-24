@@ -155,8 +155,11 @@ end IzarUpgrade
 
 open IzarUpgrade
 
-/-- Upgrade Heze directly to Izar. Transfer balances before exits, then update effective balances
-once before drawing attesting sets, proposers and committees. -/
+/-- Upgrade Heze directly to Izar.
+
+Transfer balances before exits.
+
+Then update effective balances once before drawing attesting sets, proposers and committees. -/
 def upgradeToIzar1880 (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
   let epoch ← liftAccessor (liftArith (divChecked pre.slot preset.SLOTS_PER_EPOCH))

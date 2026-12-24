@@ -698,11 +698,15 @@ structure ConsolidationAccepted (config : Config) (state : BeaconState preset fo
   targetFirst :
     (findValidatorByPubkey state request.targetPubkey).map (·.val) = some targetIndex.toNat
   targetAt : state.validators.data[targetIndex.toNat]? = some target
-  -- The source address may act for the source: from Izar its execution address, before Izar
-  -- the address that its `0x01` or `0x02` credentials name.
+  -- The source address may act for the source.
+  --
+  -- From Izar that address is the source's execution address.
+  --
+  -- Before Izar it is the address that the source's `0x01` or `0x02` credentials name.
   authorized : isAuthorizedRequestSource fork source request.sourceAddress = true
-  -- From Izar the two balances fit the target's largest effective balance plus one increment,
-  -- with no overflow (izar/beacon-chain.md:4208–4211 at 1880af939).
+  -- From Izar the two balances fit the target's largest effective balance plus one increment.
+  --
+  -- They fit with no overflow (izar/beacon-chain.md:4208–4211 at 1880af939).
   capped : .izar ≤ fork → ∃ sourceBalance targetBalance,
     getBalance state sourceIndex = .ok sourceBalance ∧
       getBalance state targetIndex = .ok targetBalance ∧
@@ -756,8 +760,11 @@ theorem isAuthorizedRequestSource_iff_of_lt_izar (early : fork < .izar) {validat
 
 /-- Before Izar the restated fields of `ConsolidationAccepted` say what Electra's fields said.
 
-`authorized`, `capped` and `compounding` hold exactly when the source has execution credentials
-naming the request's address and the target has compounding credentials. -/
+`authorized`, `capped` and `compounding` hold exactly when two conditions hold.
+
+The source has execution credentials naming the request's address.
+
+The target has compounding credentials. -/
 theorem ConsolidationAccepted.fields_iff_of_lt_izar (early : fork < .izar)
     {request : ConsolidationRequest} {sourceIndex targetIndex : ValidatorIndex}
     {source target : Validator} :

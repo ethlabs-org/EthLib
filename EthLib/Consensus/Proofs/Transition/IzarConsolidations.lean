@@ -24,8 +24,11 @@ namespace EthLib.Consensus
 
 open Base
 
-/-- A consolidation is valid exactly when the source is activated and not slashed, and the target
-has not initiated an exit and is not a legacy validator. -/
+/-- A consolidation is valid exactly when two conditions hold.
+
+The source is activated and not slashed.
+
+The target has not initiated an exit and is not a legacy validator. -/
 theorem isValidConsolidation_eq_true_iff {currentEpoch : Epoch} {source target : ConsolidationParty} :
     isValidConsolidation currentEpoch source target = true ↔
       source.activationEpoch ≤ currentEpoch ∧ source.slashed = false ∧
@@ -40,8 +43,11 @@ abbrev IsPqConsolidation (finalizedSlot : Nat) (exitEpoch : ValidatorIndex → E
   r.slot.toNat ≤ finalizedSlot ∧ r.validatorIndex ≠ r.targetIndex ∧
     exitEpoch r.validatorIndex = FAR_FUTURE_EPOCH
 
-/-- When every exit epoch can be read, the consolidations by PQ registration are the records that
-qualify, in registration order, with no sorting. -/
+/-- Assume every exit epoch can be read.
+
+Then the consolidations by PQ registration are the records that qualify.
+
+They come in registration order, with no sorting. -/
 theorem pqConsolidationPairsOf_ok (regs : List ValidatorPQRegistration) (finalizedSlot : Nat)
     (exitEpoch : ValidatorIndex → Epoch) :
     pqConsolidationPairsOf regs finalizedSlot (fun i => .ok (exitEpoch i)) =
@@ -79,8 +85,9 @@ theorem pqConsolidationPairsOf_ok (regs : List ValidatorPQRegistration) (finaliz
     · rw [ite_eq_right hq, decide_eq_false hq]
       exact ih
 
-/-- The consolidations that `process_consolidations` considers are the pending ones, in queue order,
-followed by those by PQ registration. -/
+/-- The consolidations that `process_consolidations` considers are the pending ones, in queue order.
+
+Those by PQ registration follow them. -/
 theorem consolidationPairs_ok {preset : Preset} {pre : BeaconState preset .hegota}
     {pq : List (ValidatorIndex × ValidatorIndex)} (ok : pqConsolidationPairs pre = .ok pq) :
     consolidationPairs pre = .ok (pendingConsolidationPairs pre ++ pq) := by
@@ -88,8 +95,9 @@ theorem consolidationPairs_ok {preset : Preset} {pre : BeaconState preset .hegot
   rw [ok]
   rfl
 
-/-- A pending consolidation is collected whatever the exit epoch of its source: the exit guard is
-only for consolidations by PQ registration. -/
+/-- A pending consolidation is collected whatever the exit epoch of its source.
+
+The exit guard is only for consolidations by PQ registration. -/
 theorem mem_consolidationPairs_of_pending {preset : Preset} {pre : BeaconState preset .hegota}
     {pq : List (ValidatorIndex × ValidatorIndex)} (ok : pqConsolidationPairs pre = .ok pq)
     {p : PendingConsolidation} (mem : p ∈ (pre.pendingConsolidations (by decide)).data) :
@@ -118,8 +126,9 @@ theorem setBalance_eq_ok {fork : Fork} {preset : Preset} {state after : BeaconSt
 
 /-- `apply_consolidation` changes only balances: the validators of the upgraded state stay.
 
-So the effective balances wait for the final pass of the upgrade, and the parties that
-`processConsolidationsWith` reads do not change. -/
+So the effective balances wait for the final pass of the upgrade.
+
+The parties that `processConsolidationsWith` reads do not change. -/
 theorem applyConsolidation_validators {fork : Fork} {preset : Preset}
     {pre : BeaconState preset .hegota}
     {maxEffective : BeaconState preset fork → ValidatorIndex → Except AccessorError Gwei}
@@ -175,8 +184,11 @@ theorem pq_pairs_lazy :
     pqConsolidationPairsOf [record 9 1 33, record 9 9 0] 32
       (fun i => if i = 9 then .error (.indexOutOfRange 9) else .ok FAR_FUTURE_EPOCH) = .ok [] := rfl
 
-/-- The validators of the upgraded state in the controls: 3 has exited, 6 is slashed, 8 has not
-been activated by epoch 100, 2 is a legacy target, and 1 is a PQ target. -/
+/-- In the controls, validator 3 of the upgraded state has exited, and 6 is slashed.
+
+Validator 8 has not been activated by epoch 100.
+
+Validator 2 is a legacy target, and 1 is a PQ target. -/
 def parties (i : ValidatorIndex) : Except String ConsolidationParty :=
   if i = 9 then .error "missing"
   else .ok {
@@ -194,12 +206,14 @@ def run (pairs : List (ValidatorIndex × ValidatorIndex)) :
 theorem pending_first :
     run ([(3, 1)] ++ [(5, 1)]) = .ok [(3, 1), (5, 1)] := rfl
 
-/-- A pending consolidation from an exited source is still applied: the exit guard is only for
-consolidations by PQ registration. -/
+/-- A pending consolidation from an exited source is still applied.
+
+The exit guard is only for consolidations by PQ registration. -/
 theorem pending_exited_source : run [(3, 1)] = .ok [(3, 1)] := rfl
 
-/-- A slashed source, a source activated after the current epoch, an exited target and a legacy
-target are skipped. -/
+/-- A slashed source and a source activated after the current epoch are skipped.
+
+An exited target and a legacy target are skipped too. -/
 theorem invalid_skipped :
     run [(6, 1), (8, 1), (5, 3), (5, 2), (4, 1)] = .ok [(4, 1)] := rfl
 

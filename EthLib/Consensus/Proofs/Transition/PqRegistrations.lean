@@ -248,8 +248,10 @@ theorem processValidatorPqRegistrationRequest_cases {heze : .hegota ≤ fork ∧
   · rename_i _ _ _ _ _ checked stays compound _ _ fresh
     exact .inr ⟨_, rfl, registeredAt checked stays compound, fun _ => fresh⟩
   -- A consolidation names another validator as its target.
-  -- After `differ` come the threshold, the active-and-not-exiting target (PR 6050) and the self
-  -- registration of the target.
+  --
+  -- After `differ` come the threshold and the active-and-not-exiting target (PR 6050).
+  --
+  -- Then comes the self registration of the target.
   · rename_i _ _ _ _ _ checked stays compound _ _ _ _ _ _ _ _ differ _ _ _ _
     refine .inr ⟨_, rfl, registeredAt checked stays compound, fun same => ?_⟩
     dsimp only at same
@@ -562,8 +564,9 @@ theorem processParentPqRegistrations_distinct {requests : ExecutionRequests pres
 
 /-- **Each registration names a validator with execution credentials.**
 
-The validator may have started to exit since it registered: from Heze an exit and a consolidation
-keep the registration. -/
+The validator may have started to exit since it registered.
+
+From Heze an exit and a consolidation keep the registration. -/
 def RegisteredValidatorsCredentialed (state : BeaconState preset fork)
     (heze : .hegota ≤ fork ∧ fork < .izar) : Prop :=
   ∀ r ∈ (state.validatorPqRegistrations heze).data, ∃ v,

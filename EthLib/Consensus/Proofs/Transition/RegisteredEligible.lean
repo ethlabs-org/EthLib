@@ -13,11 +13,15 @@ import EthLib.Consensus.Proofs.Transition.Withdrawals
 /-!
 # Registrations from Heze until Izar: what a run keeps
 
-From Heze a validator keeps its PQ registration through an exit and through a consolidation of
-which it is the source. So a registered validator may have started to exit.
+From Heze a validator keeps its PQ registration through an exit.
 
-A run from genesis keeps two facts about the registrations of validators instead of the old
-no-exit invariant:
+It also keeps it through a consolidation of which it is the source.
+
+So a registered validator may have started to exit.
+
+Instead of the old no-exit invariant, a run from genesis keeps two facts.
+
+They are about the registrations of validators:
 
 - each names a validator with execution credentials (`Run.registeredCredentialed`);
 - no two name the same validator (`Run.registrationOwnersDistinct`).
@@ -65,8 +69,9 @@ theorem upgradeToHeze_registrationsReachable {pre : BeaconState preset .glamster
   exact ⟨fun r member => (Array.not_mem_empty r member).elim,
     by simp [upgradeHezeFields]⟩
 
-/-- Writing a validator with execution credentials keeps each registration's validator
-credentialed. -/
+/-- Write a validator with execution credentials.
+
+Each registration's validator stays credentialed. -/
 private theorem credentialed_setValidator {index : ValidatorIndex} {w : Validator}
     (write : state.setValidator index w = .ok after)
     (compound : hasExecutionWithdrawalCredential w = true)
@@ -83,8 +88,9 @@ private theorem credentialed_setValidator {index : ValidatorIndex} {w : Validato
   · exact ⟨old, by simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
       Array.getElem?_set, same, Ne.symm same] using found, credentials⟩
 
-/-- Writing a validator that keeps the execution credentials of the old one keeps each
-registration's validator credentialed. -/
+/-- Write a validator that keeps the execution credentials of the old one.
+
+Each registration's validator stays credentialed. -/
 private theorem credentialed_setValidatorAt {i : Nat} {v w : Validator}
     (read : getValidatorAt state i = .ok v) (write : state.setValidatorAt i w = .ok after)
     (keeps : hasExecutionWithdrawalCredential v = true → hasExecutionWithdrawalCredential w = true)
@@ -122,8 +128,9 @@ theorem initiateValidatorExit_registrationsReachable {index : ValidatorIndex}
 
 /-- Before Izar, queueing a consolidation keeps every registration.
 
-The source gets an exit, and its credentials stay the execution credentials that the request
-checked. -/
+The source gets an exit.
+
+Its credentials stay the execution credentials that the request checked. -/
 theorem queueConsolidation_registrationsReachable {electra : .pectra ≤ fork}
     {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
     (ok : queueConsolidation config state electra sourceIndex source targetIndex = .ok after)
@@ -282,8 +289,9 @@ private theorem reachable_parent {checks : SignatureChecks} {gloas : .glamsterda
   have owners := processParentPqRegistrations_indices_nodup registrations five.ownersDistinct
   exact ⟨credentialed, owners⟩
 
-/-- A Heze block keeps the facts about the registrations through its parent payload and its
-operations. -/
+/-- A Heze block keeps the facts about the registrations.
+
+It keeps them through its parent payload and its operations. -/
 theorem processBlock_registrationsReachable {engine : ExecutionEngine preset fork}
     {checks : SignatureChecks} {block : BeaconBlock preset fork}
     (ok : processBlock config checks engine state block = .ok after)
@@ -491,8 +499,9 @@ theorem Run.registrationsReachable {g x : ForkedBeaconState preset} {checks : Si
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       exact processBlock_registrationsReachable blockRun.processedOk (ih late middle)
 
-/-- **From Heze until Izar each registration of a reached state names a validator with execution
-credentials.**
+/-- **From Heze until Izar, take a reached state.**
+
+**Each of its registrations names a validator with execution credentials.**
 
 The validator may have started to exit since it registered. -/
 theorem Run.registeredCredentialed {g x : ForkedBeaconState preset} {checks : SignatureChecks}

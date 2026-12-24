@@ -160,8 +160,9 @@ theorem CapOrder.minimal : CapOrder Preset.minimal :=
 
 /-- The largest cap on an effective balance at a fork, for any credentials.
 
-It is `MAX_EFFECTIVE_BALANCE` before Electra, `MAX_EFFECTIVE_BALANCE_ELECTRA` from Electra, and
-`MAX_EFFECTIVE_BALANCE_IZAR` from Izar. -/
+It is `MAX_EFFECTIVE_BALANCE` before Electra and `MAX_EFFECTIVE_BALANCE_ELECTRA` from Electra.
+
+It is `MAX_EFFECTIVE_BALANCE_IZAR` from Izar. -/
 def capMaxAt (preset : Preset) (fork : Base.Fork) : Gwei :=
   if .izar ≤ fork then preset.MAX_EFFECTIVE_BALANCE_IZAR
   else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA

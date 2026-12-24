@@ -418,7 +418,8 @@ theorem effectiveBalance_le_capMaxAt {checks : SignatureChecks} {g y : ForkedBea
 
 /-- Every departure charge of a run from genesis is at most the largest cap of its last fork.
 
-A run that ends at Izar or later needs
+A run that ends at Izar or later needs this:
+
 `MAX_EFFECTIVE_BALANCE_ELECTRA ≤ MAX_EFFECTIVE_BALANCE_IZAR`. -/
 theorem charge_amount_le {checks : SignatureChecks} {g y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
@@ -572,8 +573,9 @@ private theorem nextFork_epochs {f g : Fork} {e : Epoch}
 
 /-- When Electra starts before Izar, the step that reaches Electra ends before Izar.
 
-The upgrade to Electra is due only at its fork epoch, and the upgrade to Izar only at the Izar fork
-epoch.
+The upgrade to Electra is due only at its fork epoch.
+
+The upgrade to Izar is due only at the Izar fork epoch.
 
 So no slot runs both. -/
 theorem crossing_before_izar {u w : ForkedBeaconState preset}
@@ -1184,8 +1186,9 @@ Every such exit is at most the current epoch, so it is never in the window.
 
 `ForkEpochsSeparated` keeps the crossing into Electra before PQ.
 
-A slot that upgrades to both Electra and PQ would need the two fork epochs to be equal
-(`crossing_before_izar`).
+A slot that upgrades to both Electra and PQ would need the two fork epochs to be equal.
+
+See `crossing_before_izar`.
 
 The further terms:
 - Exits assigned before Electra land at most `max 1 (cohortCap size)` per epoch.
@@ -1862,8 +1865,9 @@ theorem Run.upgradeCarries_le_of_separated {g x p : ForkedBeaconState preset}
 
 /-- **`Run.upgradeCarries_le` with no `electra` premise.**
 
-With Electra before Izar, the step that reaches PQ does not reach Electra
-(`crossing_before_izar`), so `x` is from Electra. -/
+With Electra before Izar, the step that reaches PQ does not reach Electra (`crossing_before_izar`).
+
+So `x` is from Electra. -/
 theorem Run.upgradeCarries_le_of_run {g x p : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (order : ExitChurnOrder config)
     (separate : config.ELECTRA_FORK_EPOCH < config.IZAR_FORK_EPOCH)

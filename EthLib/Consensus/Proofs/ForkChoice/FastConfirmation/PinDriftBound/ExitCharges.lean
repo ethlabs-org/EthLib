@@ -1478,8 +1478,9 @@ theorem capAt_aligned (aligned : MaxEffectiveBalancesAligned preset)
     ↓reduceIte, getMaxEffectiveBalance]
   split <;> first | exact values.1 | exact values.2
 
-/-- From Electra, the upgrades of a slot that ends before PQ keep the withdrawal credentials at
-each position.
+/-- From Electra, take the upgrades of a slot that ends before PQ.
+
+They keep the withdrawal credentials at each position.
 
 Each of them ends before Izar and carries the registry.
 

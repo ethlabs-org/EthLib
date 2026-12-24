@@ -76,8 +76,11 @@ def isFullyWithdrawableValidator (fork : Base.Fork) (validator : Validator) (bal
 
 /-- The largest effective balance of a validator for the sweep at a fork.
 
-It is the cap that `withdrawalMaxEffectiveBalance` gives, so from Izar the validator's own
-`max_effective_balance` (izar/beacon-chain.md:2983 at 1880af939). -/
+It is the cap that `withdrawalMaxEffectiveBalance` gives.
+
+So from Izar it is the validator's own `max_effective_balance`.
+
+Source: izar/beacon-chain.md:2983 at 1880af939. -/
 def sweepMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validator : Validator) : Gwei :=
   withdrawalMaxEffectiveBalance preset fork validator
 

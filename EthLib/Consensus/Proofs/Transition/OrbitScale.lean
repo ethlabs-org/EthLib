@@ -26,13 +26,15 @@ Ported from the ring model at aa6657bd7.
 
 - `scaleOrbitDeltas_ok_iff`: the pass reads the previous epoch's set itself.
   Assume that read and an orbit without duplicates.
-  Then the pass succeeds exactly when every orbit index resolves to a validator, and each
-  unslashed orbit index is inside both arrays with `d * C < 2^64` for its two deltas `d`.
-  It returns `scaledAtUnslashed`: each unslashed orbit entry becomes `d * C / K`, and every
-  other entry stays, slashed members included.
+  Then the pass succeeds exactly when two conditions hold.
+  Every orbit index resolves to a validator.
+  Each unslashed orbit index is inside both arrays with `d * C < 2^64` for its two deltas `d`.
+  It returns `scaledAtUnslashed`.
+  Each unslashed orbit entry becomes `d * C / K`.
+  Every other entry stays, slashed members included.
   `scaleOrbitDeltas_ok` and `scaleOrbitDeltas_eq_of_ok` are its two directions.
-- `scaledAt` scales every orbit entry. It is a pure array function, and the issuance bounds
-  below are stated on it.
+- `scaledAt` scales every orbit entry.
+  It is a pure array function, and the issuance bounds below are stated on it.
 - `fit_of_lt`: `C < 2^26` and `d < 2^38` give `d * C < 2^64`.
 - `length_le_of_nodup`: take distinct indices inside the registry.
   Then `C` is at most the registry size.
@@ -194,8 +196,11 @@ private theorem foldlM_rewrite_iff {ε : Type}
           rw [read r _ i' member, read p _ i' member]
           exact cond i' member scaled
 
-/-- Given the read of the previous epoch's set and a distinct orbit, the orbit scaling of a
-flag succeeds exactly when every orbit index resolves and each unslashed one fits.
+/-- Assume the read of the previous epoch's set and a distinct orbit.
+
+Then the orbit scaling of a flag succeeds exactly when two conditions hold.
+
+Every orbit index resolves, and each unslashed one fits.
 
 It then returns the arrays scaled at the unslashed orbit indices only.
 

@@ -413,8 +413,9 @@ def getDepositMaxEffectiveBalance (preset : Preset) (credentials : Bytes32) : Gw
 
 From Electra the largest effective balance depends on its credentials, as [EIP-7251] specifies.
 
-From Izar it holds the deposit's XMSS key, VRF root, execution address and sweep threshold
-(izar/beacon-chain.md:3645–3684 at 1880af939).
+From Izar it holds the deposit's XMSS key, VRF root, execution address and sweep threshold.
+
+Source: izar/beacon-chain.md:3645–3684 at 1880af939.
 
 [EIP-7251]: https://eips.ethereum.org/EIPS/eip-7251#consensus-layer-1
 -/

@@ -1,7 +1,8 @@
 """The Izar state at genesis and its two votes of slot 0, for the genesis-slot tests of PR 6077."""
 
-# The tests are `test_is_valid_single_attestation_for_block__genesis_slot` and its
-# `_payload_present` form, in `test/izar/unittests/validator/test_validator.py`.
+# The first test is `test_is_valid_single_attestation_for_block__genesis_slot`.
+# The second is its `_payload_present` form.
+# Both are in `test/izar/unittests/validator/test_validator.py`.
 # They start from the genesis state of `spec_state_test`, not from the anchor at slot 16.
 # The collector cases and the block case build the same state, votes and attestation here.
 # So the block carries what the collector returns.
@@ -52,8 +53,9 @@ def genesis_votes():
     proposal = state.copy()
     izar.process_slots(proposal, izar.Slot(PROPOSAL_SLOT))
     votes = [genesis_vote(state, 0, 0), genesis_vote(state, 1, 1)]
-    # The preconditions of the tests: the target is the current epoch, 0, and the source is the
-    # current justified checkpoint. A vote of slot 0 is for the block of its own slot.
+    # The asserts below are the preconditions of the tests.
+    # The target is the current epoch, 0, and the source is the current justified checkpoint.
+    # A vote of slot 0 is for the block of its own slot.
     assert izar.get_current_epoch(proposal) == 0
     for vote in votes:
         assert vote.data.slot == 0 and vote.data.target.epoch == 0

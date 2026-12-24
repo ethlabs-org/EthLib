@@ -123,11 +123,15 @@ def zeroCredentials : Bytes32 := Vector.replicate 32 0
 /-- From Izar: `ACTIVE_FIELDS = active_fields(width=11)`, eleven positions with no gap. -/
 def activeFieldsIzar : List Bool := List.replicate 11 true
 
-/-- From Izar: the progressive container of eleven fields, 150 bytes (izar/beacon-chain.md,
-`Validator`).
+/-- From Izar: the progressive container of eleven fields, 150 bytes.
 
-The fields are the version, the XMSS key in place of the BLS key, the VRF root, the execution
-address and the largest effective balance, then the six fields of Phase 0 after the credentials.
+Source: izar/beacon-chain.md, `Validator`.
+
+The fields start with the version, the XMSS key in place of the BLS key, and the VRF root.
+
+The execution address and the largest effective balance follow.
+
+Then come the six fields of Phase 0 after the credentials.
 
 The layout has no credentials: they read back as zero.
 
@@ -157,8 +161,9 @@ instance : SszType Validator := sszPhase0
 
 From Izar the 48-byte key is the request form of the XMSS key, and the credentials are zero.
 
-Before Izar, the XMSS key, the VRF root, the execution address, the largest effective balance
-and the version are zero. -/
+Before Izar, the XMSS key, the VRF root and the execution address are zero.
+
+So are the largest effective balance and the version. -/
 def KeysAt (fork : Fork) (validator : Validator) : Prop :=
   if .izar ≤ fork then
     validator.pubkey = requestPubkey validator.xmssPubkey ∧

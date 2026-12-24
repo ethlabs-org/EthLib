@@ -9,14 +9,17 @@ public import EthLib.Consensus.Proofs.Transition.Totality.RunStep
 
 From its third epoch, a run of empty slots has no participation flag set (`Quiet`).
 
-At such an epoch end from PQ, the run gives the `PqRunInputs` argument of
-`processEpoch_exists_ok_of_run`; that theorem still takes the draws and its other premises.
+Take such an epoch end from PQ.
+
+The run gives the `PqRunInputs` argument of `processEpoch_exists_ok_of_run` there.
+
+That theorem still takes the draws and its other premises.
 
 - `PqRunConditions` holds the arithmetic at Izar's cap, read once for the run.
 - The cap and the registry load bound the base reward, the candidate count and the orbit scale.
 - With no participant, each flag weighs one increment, so its numerator fits and the slack is 0.
-- The first three stages raise no supply (`measure_le_of_head_quiet`), so the room before the
-  attesting-set update follows from the supply bound of the run.
+- The first three stages raise no supply (`measure_le_of_head_quiet`).
+  So the room before the attesting-set update follows from the supply bound of the run.
 
 `PqIssuanceFits` is not read: no orbit allowance is needed at such an end.
 
@@ -64,13 +67,15 @@ structure PqRunConditions (preset : Preset) (config : Config) (start : RunStart)
   scaled : preset.baseRewardCeiling preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat * 26 < 2 ^ 38 * 64 ∧
     preset.rewardsCeilingPq budget (start.orbitScale config)
       preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 64
-  /-- The supply after the run and one more epoch, with the orbit's count bound at the load, fits 63
-  bits. -/
+  /-- The supply after the run and one more epoch fits 63 bits.
+
+  This holds with the orbit's count bound at the load. -/
   room : start.supply + (epochs + 1) * preset.epochIssuanceBeforeAltair budget +
     orbitIssuance start.load (preset.baseRewardCeiling preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) <
       2 ^ 63
-  /-- Three Izar caps and one exit churn ceiling at effective balances below `Q / (Q - D)` times
-  `2^63` fit 64 bits. -/
+  /-- Three Izar caps and one exit churn ceiling fit 64 bits.
+
+  This holds at effective balances below `Q / (Q - D)` times `2^63`. -/
   moved : 3 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
     config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat +
     2 ^ 63 * preset.HYSTERESIS_QUOTIENT.toNat /
@@ -223,8 +228,9 @@ private theorem getTotalBalance_nil {state : BeaconState preset fork} {p : Gwei}
 
 /-- From PQ, the inputs of the epoch of a run at a quiet epoch end.
 
-No flag is set, so the slack is 0, each numerator reads one increment, and the first three stages
-raise no supply.
+No flag is set.
+
+So the slack is 0, each numerator reads one increment, and the first three stages raise no supply.
 
 `top` is the start that the run's PQ arithmetic reads; on a run of slots it is the start itself.
 

@@ -2392,8 +2392,9 @@ theorem ChainHolds.advanceSlotAcross_exists_ok_quiet
     (signers : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → forked.fork < .pq →
         SignersWithinActive cached)
-    -- From PQ, an epoch it ends meets its open inputs, or sets no flag and the chain's top meets
-    -- the arithmetic of a quiet end.
+    -- From PQ, an epoch it ends meets its open inputs.
+    --
+    -- Or it sets no flag and the chain's top meets the arithmetic of a quiet end.
     (pqEpoch : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → ∀ pq : .pq ≤ forked.fork,
         PqEpochOpenAt config checks start step budget epochs cached pq ∨
