@@ -10070,9 +10070,9 @@ Each inactivity score may be at most 4 for each epoch since `startEpoch`. Two we
 It also takes states already at Izar as given.
 It allows 48 million ETH in balances and pending deposits at the start, 200,000 ETH of deposits in a block, 4 million ETH in the whole chain, and starting inactivity scores up to 2^20.
 In exchange it allows 2,700,000 validators plus pending deposits at the start and 350,000 deposit and consolidation requests in the chain, against 4,194,304 and 8,388,608 for the 1,894-epoch theorem.
-Mainnet held 2,427,697 validators plus pending deposits on 2026-12-24. Since 2025-06-24 the largest block deposited 163,200 ETH, and the largest windows of 4,441 epochs deposited 3,467,241 ETH and carried 103,058 requests.
-It assumes at least 16 ETH of active stake at each PQ epoch end, where the 1,894-epoch theorem assumes 13 ETH. The candidate floor and the 19,456 ETH limit on previous signers are the same.
-The mainnet readings predate Izar, so they do not show that a chain at Izar meets the candidate floor or the limit on previous signers.
+Mainnet held 2,427,697 validators plus pending deposits on 2026-12-24. Since 2025-06-24 the largest block deposited 163,200 ETH, the largest measured deposit window of 4,450 epochs held 3,467,241 ETH, and the largest measured request window of 4,442 epochs held 103,058 requests.
+It assumes at least 16 ETH of active stake at each PQ epoch end, where the 1,894-epoch theorem assumes 13 ETH. The candidate floor is the same. So is the limit on previous signers, who may hold at most 19,456 ETH more than the base-reward total.
+The mainnet readings predate Izar, so they do not show that a chain at Izar meets the candidate floor or the limit on the excess of previous signers.
 
 The root of a voluntary exit request (`voluntaryExitDomain_of_requestSigningRoot`) holds for the fork info of the state under one hypothesis (`exitForkVersion_ofState`).
 The fork epoch of the state must be at least `DENEB_FORK_EPOCH` exactly when the state is from Deneb on, since the signer can tell a fork info from Deneb only by that epoch.

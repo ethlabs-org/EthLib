@@ -9980,7 +9980,7 @@ Retired or changed by the port of the base reward total and the handover:
     `RunStart.mainnetWide` allows 2,700,000 validators plus pending deposits and scores up to `2^20` at the start. `BlockLimits.mainnetWide` allows 200,000 ETH of deposits in a block. `BlockStep.pqMainnetWide` allows 4 million ETH and 350,000 requests in all.
     The registry load at the top of the chain falls from 21,004,288 to 3,432,768, so the departure allowance falls from 43,530,983 ETH to 7,114,346 ETH. That pays for the larger start and the longer horizon.
     The orbit is charged by the same count bound: 11,856,487,444,480 Gwei an epoch, plus 5,305,359,424 Gwei for the excess of the previous signers. No draw probability enters.
-    The absolute floor at PQ epoch ends is 16 ETH. At 15 ETH the flag numerator does not fit 64 bits at this budget.
+    The absolute floor at PQ epoch ends is 16 ETH. At 15 ETH the worst-case bound on the flag numerator exceeds 64 bits at this budget; the numerator of an actual state may still fit.
     The supply-ratio ceiling leaves 1,192,955,416,064 Gwei at 4,441 epochs. At 4,442 the bound exceeds it.
     Both PQ forms are instances of `processSlotsAcross_exists_ok_of_scenario`, which takes the arithmetic as `ScenarioNumbers`. `ScenarioChainWithin` and `ScenarioEndsFrom` carry the block limits and the floor as parameters.
 
