@@ -108,6 +108,67 @@ theorem HonestBlock.validIzarBlock (honest : HonestBlock config state key block)
       attestations := collected.validAttestations within positions budget
       orbitCount := collected.orbitCount within positions budget }
 
+/-- **From Izar the slashings of a valid block name at most 144 validators.**
+
+The attester slashings carry at most 128 signatures, and there are at most 16 proposer slashings. -/
+theorem blockSlashingCount_le_of_signatures {body : BeaconBlockBody Preset.mainnet .pq}
+    (signatures : hasValidSignatureCounts body = true) :
+    blockSlashingCount body ≤ 2 ^ 7 + 2 ^ 4 := by
+  have proposers := body.proposerSlashings.bound
+  have proposerLimit : Preset.mainnet.MAX_PROPOSER_SLASHINGS.toNat = 16 := by decide
+  have signatureLimit : Preset.mainnet.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat = 128 := by
+    decide
+  -- Each slashing carries a signature for each index of its first attestation.
+  simp only [hasValidSignatureCounts, getAttesterSlashingSignatureCount, Bool.and_eq_true,
+    decide_eq_true_eq, ← Array.foldl_toList] at signatures
+  have sums : ∀ (items : List (AttesterSlashing Preset.mainnet .pq)) (first : Nat),
+      first + (items.map fun s => s.attestation1.attestingIndices.data.size).sum ≤
+        items.foldl (fun n s => n + s.attestation1.attestingIndices.data.size +
+          s.attestation2.attestingIndices.data.size) first := by
+    intro items
+    induction items with
+    | nil => simp
+    | cons one rest ih =>
+      intro first
+      have := ih (first + one.attestation1.attestingIndices.data.size +
+        one.attestation2.attestingIndices.data.size)
+      simp only [List.map_cons, List.sum_cons, List.foldl_cons]
+      omega
+  have := sums body.attesterSlashings.data.toList 0
+  have capped := signatures.2
+  unfold blockSlashingCount
+  omega
+
+/-- **Before Izar the slashings of a block body name at most 131,088 validators.**
+
+The body types give it, so no block can pass it.
+
+Before Electra a body has two attester slashings of at most `2^11` signers each.
+
+From Electra it has one, of at most `2^17` signers. -/
+theorem blockSlashingCount_le_of_lt_izar {fork : Fork} (early : fork < .izar)
+    (body : BeaconBlockBody Preset.mainnet fork) :
+    blockSlashingCount body ≤ 2 ^ 17 + 2 ^ 4 := by
+  have proposers := body.proposerSlashings.bound
+  have attesters := body.attesterSlashings.bound
+  have names : (body.attesterSlashings.data.toList.map fun slashing =>
+      slashing.attestation1.attestingIndices.data.size).sum ≤
+        body.attesterSlashings.data.size * maxAttesters Preset.mainnet fork := by
+    have summed := List.sum_le_length_nsmul (body.attesterSlashings.data.toList.map fun slashing =>
+      slashing.attestation1.attestingIndices.data.size) (maxAttesters Preset.mainnet fork) (by
+        intro size member
+        obtain ⟨slashing, -, rfl⟩ := List.mem_map.mp member
+        exact slashing.attestation1.attestingIndices.bound)
+    simpa using summed
+  have most : (parameters Preset.mainnet fork).MAX_ATTESTER_SLASHINGS.toNat *
+      maxAttesters Preset.mainnet fork ≤ 2 ^ 17 := by
+    revert early
+    cases fork <;> decide
+  have limit : Preset.mainnet.MAX_PROPOSER_SLASHINGS.toNat = 2 ^ 4 := by decide
+  have total := names.trans ((Nat.mul_le_mul_right _ attesters).trans most)
+  unfold blockSlashingCount
+  omega
+
 /-- **From Izar only the deposit requests can pass the limits of the wide scenario.**
 
 Their amounts in Gwei and their count can each pass.
@@ -126,12 +187,8 @@ theorem BlockBounded.mainnetWide_of_deposits {body : BeaconBlockBody Preset.main
   have gloas : Fork.glamsterdam ≤ Fork.pq := by decide
   have consolidations := (body.parentExecutionRequests (by decide)).consolidations.bound
   have withdrawals := (body.parentExecutionRequests (by decide)).withdrawals.bound
-  have proposers := body.proposerSlashings.bound
   have twoLimit : Preset.mainnet.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat = 2 := by decide
   have sixteenLimit : Preset.mainnet.MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD.toNat = 16 := by decide
-  have proposerLimit : Preset.mainnet.MAX_PROPOSER_SLASHINGS.toNat = 16 := by decide
-  have signatureLimit : Preset.mainnet.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat = 128 := by
-    decide
   refine ⟨amount, ?_, ?_, ?_, ?_⟩
   · simp only [blockDepositCount, early, ↓reduceDIte]
     exact Nat.zero_le _
@@ -139,27 +196,7 @@ theorem BlockBounded.mainnetWide_of_deposits {body : BeaconBlockBody Preset.main
       ↓reduceDIte]
     change _ ≤ 2 ^ 14
     omega
-  · -- Each slashing carries a signature for each index of its first attestation.
-    simp only [hasValidSignatureCounts, getAttesterSlashingSignatureCount, Bool.and_eq_true,
-      decide_eq_true_eq, ← Array.foldl_toList] at signatures
-    have sums : ∀ (items : List (AttesterSlashing Preset.mainnet .pq)) (first : Nat),
-        first + (items.map fun s => s.attestation1.attestingIndices.data.size).sum ≤
-          items.foldl (fun n s => n + s.attestation1.attestingIndices.data.size +
-            s.attestation2.attestingIndices.data.size) first := by
-      intro items
-      induction items with
-      | nil => simp
-      | cons one rest ih =>
-        intro first
-        have := ih (first + one.attestation1.attestingIndices.data.size +
-          one.attestation2.attestingIndices.data.size)
-        simp only [List.map_cons, List.sum_cons, List.foldl_cons]
-        omega
-    have := sums body.attesterSlashings.data.toList 0
-    have capped := signatures.2
-    unfold blockSlashingCount
-    change _ ≤ 2 ^ 10
-    omega
+  · exact (blockSlashingCount_le_of_signatures signatures).trans (by decide)
   · simp only [blockWithdrawalRequests, gloas, ↓reduceDIte, Array.length_toList]
     change _ ≤ 16
     omega

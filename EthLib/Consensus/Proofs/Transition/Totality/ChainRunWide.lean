@@ -9,6 +9,8 @@ public import EthLib.Consensus.Proofs.Transition.Totality.ChainRun
 
 The form here covers 4441 epochs, with a higher start and larger deposits.
 
+It needs at most 48 million ETH at the start; `ChainRunObserved` allows 53 million, for 4015 epochs.
+
 It pays for them with fewer requests, a smaller registry and a least stake of 16 ETH.
 
 Its budget is `171 * 10^15` Gwei, which is 171 million ETH.
@@ -126,13 +128,13 @@ theorem blockStep_covers_pqMainnetWide (startEpoch : Nat) (fork : Fork) :
   have cap : Preset.mainnet.MAX_EFFECTIVE_BALANCE.toNat = 32 * 10 ^ 9 := by decide
   refine ⟨by decide, by decide, fun fork => by cases fork <;> decide, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     ?_⟩
-  · simp only [RunStart.potentialTop, BlockLimits.mainnetWide, BlockLimits.mainnet,
-      BlockStep.pqMainnetWide, RunStart.mainnetWide, chainBlocks_wide, issuance_wide, slashable,
-      band]
+  · simp only [RunStart.potentialTop, BlockLimits.slashingsAt, BlockLimits.mainnetWide,
+      BlockLimits.mainnet, BlockStep.pqMainnetWide, RunStart.mainnetWide, chainBlocks_wide,
+      issuance_wide, slashable, band]
     split_ifs <;> decide
-  · simp only [RunStart.potentialTop, BlockLimits.mainnetWide, BlockLimits.mainnet,
-      BlockStep.pqMainnetWide, RunStart.mainnetWide, chainBlocks_wide, issuance_wide, slashable,
-      band]
+  · simp only [RunStart.potentialTop, BlockLimits.slashingsAt, BlockLimits.mainnetWide,
+      BlockLimits.mainnet, BlockStep.pqMainnetWide, RunStart.mainnetWide, chainBlocks_wide,
+      issuance_wide, slashable, band]
     split_ifs <;> decide
   · simp only [BlockLimits.mainnetWide, BlockLimits.mainnet, BlockStep.pqMainnetWide, cap]
     omega
@@ -344,6 +346,11 @@ The mainnet figures were read on 2026-12-24, at epoch 498162.
 - An inactivity score starts at most at `2^20`.
   Two weeks without finality raise a score by at most 12,600.
 
+These limits leave out real blocks before Izar, and the form of `ChainRunObserved` admits them.
+
+Two mainnet blocks name more than 1024 validators in their slashings.
+Slot 12557229 names 32,895, and slot 13677461 names 30,119.
+
 A chain outside these limits can still advance.
 
 The theorem then says nothing about it.
@@ -460,6 +467,11 @@ The supplied state `forked` may already reflect elapsed epochs and earlier block
   Two weeks without finality raise a score by at most 12,600.
 
 The budget is 171 million ETH, and every effective balance is at most Izar's cap of 8,192 ETH.
+
+These limits leave out real blocks before Izar, and the form of `ChainRunObserved` admits them.
+
+Two mainnet blocks name more than 1024 validators in their slashings.
+Slot 12557229 names 32,895, and slot 13677461 names 30,119.
 
 A chain outside these limits can still advance.
 

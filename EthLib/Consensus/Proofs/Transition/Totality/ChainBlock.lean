@@ -45,10 +45,18 @@ structure BlockLimits where
   joins : Nat
   /-- The bound on the rise of the validators plus the pending deposits. -/
   load : Nat
-  /-- The validators that the slashings name. -/
+  /-- The validators that the slashings name, before Izar. -/
   slashings : Nat
   /-- The withdrawal requests. -/
   withdrawals : Nat
+  /-- The validators that the slashings name, from Izar.
+
+  Izar caps the signatures of the attester slashings in a block, so this can be far lower. -/
+  slashingsIzar : Nat := slashings
+
+/-- The limit at a fork on the validators that the slashings name. -/
+def BlockLimits.slashingsAt (limits : BlockLimits) (fork : Fork) : Nat :=
+  if .izar ≤ fork then limits.slashingsIzar else limits.slashings
 
 /-- A block body within the limits. -/
 structure BlockBounded {fork : Fork} (limits : BlockLimits)
@@ -59,8 +67,8 @@ structure BlockBounded {fork : Fork} (limits : BlockLimits)
   joins : blockDepositCount body ≤ limits.joins
   /-- It raises the validators plus the pending deposits by at most the limit. -/
   load : blockLoadBound body ≤ limits.load
-  /-- Its slashings name at most the limit of validators. -/
-  slashings : blockSlashingCount body ≤ limits.slashings
+  /-- Its slashings name at most the limit of validators at the fork. -/
+  slashings : blockSlashingCount body ≤ limits.slashingsAt fork
   /-- It carries at most the limit of withdrawal requests. -/
   withdrawals : (blockWithdrawalRequests body).length ≤ limits.withdrawals
 
@@ -89,10 +97,10 @@ structure BlockStep.Covers (preset : Preset) (step : BlockStep) (limits : BlockL
   quotient : ∀ fork, 512 ≤ (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
   /-- 511 times the whistle bound covers the top of the potential and what one block can slash. -/
   whistle : start.potentialTop preset step budget epochs fork +
-      limits.slashings * preset.largestCapAt fork ≤ 511 * step.whistle
+      limits.slashingsAt fork * preset.largestCapAt fork ≤ 511 * step.whistle
   /-- The slashed bound covers the top of the potential, the whistle bound and one block. -/
   slashed : start.potentialTop preset step budget epochs fork + step.whistle +
-      limits.slashings * preset.largestCapAt fork ≤ step.slashed
+      limits.slashingsAt fork * preset.largestCapAt fork ≤ step.slashed
   /-- The effective step covers the new validators, at `MAX_EFFECTIVE_BALANCE` for each deposit.
 
   From Electra a deposit of a block adds a validator with no effective balance. -/
@@ -1210,7 +1218,7 @@ private theorem slashingTurn_balanceRoom {start : RunStart} {step : BlockStep}
     -- The slashing count and the deposits of the block are within the limits.
     --
     -- The reserve of the step covers those limits.
-    (counted : blockSlashingCount block.body ≤ limits.slashings)
+    (counted : blockSlashingCount block.body ≤ limits.slashingsAt fork)
     (deposits : blockDepositAmount block.body ≤ limits.deposits)
     {slashing : AttesterSlashing preset fork}
     (atJ : block.body.attesterSlashings.data.toList[j]? = some slashing)
@@ -1283,10 +1291,10 @@ private theorem slashingTurn_balanceRoom {start : RunStart} {step : BlockStep}
   generalize names : block.body.proposerSlashings.data.size +
     ((block.body.attesterSlashings.data.toList.take j).map fun slashing =>
       slashing.attestation1.attestingIndices.data.size).sum = before at slashedTurn
-  have oneName : before + 1 ≤ limits.slashings := by
+  have oneName : before + 1 ≤ limits.slashingsAt fork := by
     omega
   have namesCap : before * preset.largestCapAt fork + preset.largestCapAt fork ≤
-      limits.slashings * preset.largestCapAt fork := by
+      limits.slashingsAt fork * preset.largestCapAt fork := by
     rw [← Nat.succ_mul]
     exact Nat.mul_le_mul_right _ oneName
   -- What the slashings charged before the block stays within the top of the potential.

@@ -34,7 +34,7 @@ def attestationBudget (config : Config) (start : RunStart) (step : BlockStep)
     (limits : BlockLimits) (budget epochs : Nat) : Nat :=
   2 * budget + limits.deposits +
     2 * (start.slashed + step.slashed +
-      limits.slashings * Preset.mainnet.largestCapAt .pq) +
+      limits.slashingsAt .pq * Preset.mainnet.largestCapAt .pq) +
     (start.depositChurn + epochs * depositChurnBound config) +
     max start.exitChurn (exitChurnBound Preset.mainnet config budget)
 

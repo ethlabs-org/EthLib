@@ -45,7 +45,7 @@ theorem attestationRewards_fit_pqMainnetWide (scheduled : config.ScheduledFrom C
     have cap : Preset.mainnet.largestCapAt .pq = 8192 * 10 ^ 9 := by decide
     change 2 * (171 * 10 ^ 15) + 2 * 10 ^ 14 +
       2 * (48 * 10 ^ 15 + 48 * 10 ^ 16 +
-        BlockLimits.mainnet.slashings * Preset.mainnet.largestCapAt .pq) +
+        2 ^ 10 * Preset.mainnet.largestCapAt .pq) +
       (48 * 10 ^ 15 + 4441 * depositChurnBound Config.mainnet) +
       max (48 * 10 ^ 15) (exitChurnBound Preset.mainnet Config.mainnet (171 * 10 ^ 15)) ≤ _
     rw [deposit, exit, cap]
