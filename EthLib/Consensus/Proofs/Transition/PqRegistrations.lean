@@ -82,6 +82,79 @@ theorem processBuilderPqRegistrationRequest_eq {heze : .hegota ≤ fork ∧ fork
   repeat' split at computed
   all_goals first | (cases computed; exact ⟨_, rfl⟩) | cases computed
 
+/-- A validator PQ registration request succeeds when the positions of the registry fit 64 bits. -/
+private theorem processValidatorPqRegistrationRequest_exists_ok
+    {heze : .hegota ≤ fork ∧ fork < .izar} (request : ValidatorPQRegistrationRequest)
+    (few : state.validators.data.size ≤ 2 ^ 64) :
+    ∃ after, processValidatorPqRegistrationRequest state heze request = .ok after := by
+  have small : ∀ position : Fin state.validators.data.size, position.val < 2 ^ 64 :=
+    fun position => Nat.lt_of_lt_of_le position.isLt few
+  unfold processValidatorPqRegistrationRequest
+  simp only [Uint64.ofNatChecked_of_lt (small _), liftAccessor, liftArith, Except.mapError, bind,
+    Except.bind, pure, Except.pure]
+  repeat' split
+  all_goals exact ⟨_, rfl⟩
+
+/-- A builder PQ registration request succeeds when the positions of the builders fit 64 bits. -/
+private theorem processBuilderPqRegistrationRequest_exists_ok
+    {heze : .hegota ≤ fork ∧ fork < .izar} (request : BuilderPQRegistrationRequest)
+    (few : (state.builders (Nat.le_trans (by decide) heze.1)).data.size ≤ 2 ^ 64) :
+    ∃ after, processBuilderPqRegistrationRequest state heze request = .ok after := by
+  have small : ∀ position : Fin (state.builders (Nat.le_trans (by decide) heze.1)).data.size,
+      position.val < 2 ^ 64 :=
+    fun position => Nat.lt_of_lt_of_le position.isLt few
+  unfold processBuilderPqRegistrationRequest
+  simp only [Uint64.ofNatChecked_of_lt (small _), liftAccessor, liftArith, Except.mapError, bind,
+    Except.bind, pure, Except.pure]
+  repeat' split
+  all_goals exact ⟨_, rfl⟩
+
+/-- **The PQ registration requests of a payload succeed**, whatever they ask.
+
+A request that fails a condition changes nothing. -/
+theorem processParentPqRegistrations_exists_ok (requests : ExecutionRequests preset fork)
+    -- The positions of the validators and of the builders fit 64 bits.
+    (validators : state.validators.data.size ≤ 2 ^ 64)
+    (builders : ∀ gloas : .glamsterdam ≤ fork, (state.builders gloas).data.size ≤ 2 ^ 64) :
+    ∃ after, processParentPqRegistrations state requests = .ok after := by
+  unfold processParentPqRegistrations
+  split
+  rotate_left
+  · exact ⟨state, rfl⟩
+  rename_i heze
+  have first : ∀ (items : List ValidatorPQRegistrationRequest) (s : BeaconState preset fork),
+      s.validators = state.validators → s.builders = state.builders → ∃ after,
+        items.foldlM (processValidatorPqRegistrationRequest · heze ·) s = .ok after ∧
+          after.builders = state.builders := by
+    intro items
+    induction items with
+    | nil => exact fun s _ same => ⟨s, rfl, same⟩
+    | cons one rest ih =>
+      intro s sameValidators sameBuilders
+      obtain ⟨next, ok⟩ := processValidatorPqRegistrationRequest_exists_ok (state := s)
+        (heze := heze) one (by rw [sameValidators]; exact validators)
+      obtain ⟨_, written⟩ := processValidatorPqRegistrationRequest_eq ok
+      obtain ⟨after, restOk, kept⟩ := ih next (by rw [written]; exact sameValidators)
+        (by rw [written]; exact sameBuilders)
+      exact ⟨after, by rw [List.foldlM_cons, ok]; exact restOk, kept⟩
+  have second : ∀ (items : List BuilderPQRegistrationRequest) (s : BeaconState preset fork),
+      s.builders = state.builders → ∃ after,
+        items.foldlM (processBuilderPqRegistrationRequest · heze ·) s = .ok after := by
+    intro items
+    induction items with
+    | nil => exact fun s _ => ⟨s, rfl⟩
+    | cons one rest ih =>
+      intro s same
+      obtain ⟨next, ok⟩ := processBuilderPqRegistrationRequest_exists_ok (state := s)
+        (heze := heze) one (by rw [same]; exact builders _)
+      obtain ⟨_, written⟩ := processBuilderPqRegistrationRequest_eq ok
+      obtain ⟨after, restOk⟩ := ih next (by rw [written]; exact same)
+      exact ⟨after, by rw [List.foldlM_cons, ok]; exact restOk⟩
+  simp only [← Array.foldlM_toList]
+  obtain ⟨middle, firstOk, kept⟩ := first _ state rfl rfl
+  obtain ⟨after, secondOk⟩ := second _ middle kept
+  exact ⟨after, bind_ok_iff.mpr ⟨middle, firstOk, secondOk⟩⟩
+
 /-- The PQ registration requests of a payload write only the two lists of registrations. -/
 theorem processParentPqRegistrations_eq {requests : ExecutionRequests preset fork}
     (computed : processParentPqRegistrations state requests = .ok after) :
