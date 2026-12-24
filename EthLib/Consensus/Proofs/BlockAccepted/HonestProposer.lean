@@ -125,62 +125,6 @@ theorem HonestBlock.validIzarBlock (honest : HonestBlock config state key block)
       attestations := collected.validAttestations within positions budget
       orbitCount := fun _ => collected.orbitCount within positions budget }
 
-/-- **From Izar only the deposit requests can pass the limits of the wide scenario.**
-
-Their amounts in Gwei and their count can each pass.
-
-The cap on slashing signatures bounds the validators that the slashings name.
-
-The body types bound the withdrawal and the consolidation requests, and allow no deposit of Eth1. -/
-theorem BlockBounded.mainnetWide_of_deposits {body : BeaconBlockBody Preset.mainnet .pq}
-    (signatures : hasValidSignatureCounts body = true)
-    -- The deposit requests bring in at most 200,000 ETH.
-    (amount : blockDepositAmount body ≤ 2 * 10 ^ 14)
-    -- They are at most `2^14 - 2`.
-    (count : (body.parentExecutionRequests (by decide)).deposits.data.size ≤ 2 ^ 14 - 2) :
-    BlockBounded BlockLimits.mainnetWide body := by
-  have early : ¬Fork.pq < Fork.glamsterdam := by decide
-  have gloas : Fork.glamsterdam ≤ Fork.pq := by decide
-  have consolidations := (body.parentExecutionRequests (by decide)).consolidations.bound
-  have withdrawals := (body.parentExecutionRequests (by decide)).withdrawals.bound
-  have proposers := body.proposerSlashings.bound
-  have twoLimit : Preset.mainnet.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat = 2 := by decide
-  have sixteenLimit : Preset.mainnet.MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD.toNat = 16 := by decide
-  have proposerLimit : Preset.mainnet.MAX_PROPOSER_SLASHINGS.toNat = 16 := by decide
-  have signatureLimit : Preset.mainnet.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat = 128 := by
-    decide
-  refine ⟨amount, ?_, ?_, ?_, ?_⟩
-  · simp only [blockDepositCount, early, ↓reduceDIte]
-    exact Nat.zero_le _
-  · simp only [blockLoadBound, blockDepositCount, blockRequestCount, early, gloas, and_false,
-      ↓reduceDIte]
-    change _ ≤ 2 ^ 14
-    omega
-  · -- Each slashing carries a signature for each index of its first attestation.
-    simp only [hasValidSignatureCounts, getAttesterSlashingSignatureCount, Bool.and_eq_true,
-      decide_eq_true_eq, ← Array.foldl_toList] at signatures
-    have sums : ∀ (items : List (AttesterSlashing Preset.mainnet .pq)) (first : Nat),
-        first + (items.map fun s => s.attestation1.attestingIndices.data.size).sum ≤
-          items.foldl (fun n s => n + s.attestation1.attestingIndices.data.size +
-            s.attestation2.attestingIndices.data.size) first := by
-      intro items
-      induction items with
-      | nil => simp
-      | cons one rest ih =>
-        intro first
-        have := ih (first + one.attestation1.attestingIndices.data.size +
-          one.attestation2.attestingIndices.data.size)
-        simp only [List.map_cons, List.sum_cons, List.foldl_cons]
-        omega
-    have := sums body.attesterSlashings.data.toList 0
-    have capped := signatures.2
-    unfold blockSlashingCount
-    change _ ≤ 2 ^ 10
-    omega
-  · simp only [blockWithdrawalRequests, gloas, ↓reduceDIte, Array.length_toList]
-    change _ ≤ 16
-    omega
-
 /-- The envelope of an honest block is valid.
 
 The proposer runs the steps of its block, names the root of the state they give, then signs.

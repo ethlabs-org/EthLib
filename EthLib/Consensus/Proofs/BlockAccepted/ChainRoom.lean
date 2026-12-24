@@ -29,12 +29,31 @@ variable {fork : Base.Fork} {config : Config} {checks : SignatureChecks} {start 
   {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch startEpoch blocks : Nat}
   {state : BeaconState Preset.mainnet fork}
 
+/-- A bound, in Gwei, on the effective balances that the slashings of one block name.
+
+Before Izar a block can name more validators, and from Izar the largest cap is higher. -/
+def BlockLimits.slashingTop (limits : BlockLimits) : Nat :=
+  max (limits.slashings * Preset.mainnet.largestCapAt .hegota)
+    (limits.slashingsIzar * Preset.mainnet.largestCapAt .pq)
+
+/-- At each fork the slashings of one block stay within that bound. -/
+private theorem BlockLimits.slashingsAt_le_slashingTop (limits : BlockLimits) (fork : Base.Fork) :
+    limits.slashingsAt fork * Preset.mainnet.largestCapAt fork ≤ limits.slashingTop := by
+  by_cases izar : .izar ≤ fork
+  · rw [BlockLimits.slashingsAt, ite_eq_left izar, Preset.mainnet.largestCapAt_of_izar izar,
+      ← Preset.mainnet.largestCapAt_of_izar (show Fork.izar ≤ Fork.pq by decide)]
+    exact Nat.le_max_right _ _
+  · rw [BlockLimits.slashingsAt, ite_eq_right izar]
+    refine (Nat.mul_le_mul_left _ ?_).trans (Nat.le_max_left _ _)
+    revert izar
+    cases fork <;> decide
+
 /-- A bound on the balances, the slashed balances and the carried churns after some slashings. -/
 def attestationBudget (config : Config) (start : RunStart) (step : BlockStep)
     (limits : BlockLimits) (budget epochs : Nat) : Nat :=
   2 * budget + limits.deposits +
     2 * (start.slashed + step.slashed +
-      limits.slashings * Preset.mainnet.largestCapAt .pq) +
+      limits.slashingTop) +
     (start.depositChurn + epochs * depositChurnBound config) +
     max start.exitChurn (exitChurnBound Preset.mainnet config budget)
 
@@ -101,10 +120,8 @@ theorem ChainHolds.attestationRoom (gloas : .glamsterdam ≤ fork) {scale : Nat}
   -- The slashings change the supply and the slashed balances within the limits of the block.
   obtain ⟨size, effective, slashedLe⟩ := slashingTurn_slashed_le holds.shaped.capped turned
   have supplied := slashingTurn_supply_le turned
-  -- The cap of Izar is the largest one of any fork.
-  have names := Nat.mul_le_mul bounded.slashings
-    (show Preset.mainnet.largestCapAt fork ≤ Preset.mainnet.largestCapAt .pq by
-      cases fork <;> decide)
+  have names := (Nat.mul_le_mul_right (Preset.mainnet.largestCapAt fork) bounded.slashings).trans
+    (limits.slashingsAt_le_slashingTop fork)
   rw [List.take_of_length_le (by simp)] at slashedLe
   unfold blockSlashingCount at names
   have deposits := bounded.deposits

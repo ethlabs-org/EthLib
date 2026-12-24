@@ -1,7 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.BlockAccepted.AnchorGenesis
-public import EthLib.Consensus.Proofs.BlockAccepted.ChainWide
+public import EthLib.Consensus.Proofs.BlockAccepted.ChainObserved
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRunGenesis
 -- The proofs use the private facts of a mainnet schedule and of a chain of blocks.
 import all EthLib.Consensus.Proofs.Transition.Totality.ChainRun
@@ -184,7 +184,7 @@ private theorem validBlocks_of_history {engine : ∀ fork, ExecutionEngine Prese
     cases same
     exact floor pq
 
-/-- The bounds on the numbers of a state where a window of 4441 epochs starts, and of its blocks.
+/-- The bounds on the numbers of a state where a window of 4015 epochs starts, and of its blocks.
 
 `RunBounded` holds the bounds on ETH, validators, inactivity scores, exits, churns and slashings.
 
@@ -193,10 +193,10 @@ structure WindowBounded (config : Config) (forked : ForkedBeaconState Preset.mai
     (items : List ((fork : Fork) × SignedBeaconBlock Preset.mainnet fork)) : Prop where
   /-- The window starts at an epoch of at most `2^40`. -/
   early : (getCurrentEpoch forked.state).toNat ≤ 2 ^ 40
-  /-- The supply is at most 48 million ETH, and the validators are at most 2.7 million.
+  /-- The supply is at most 53 million ETH, and the validators are at most 2.7 million.
 
-  Both count the pending deposits, and the effective balances sum to at most 64 million ETH. -/
-  bounded : RunBounded config (RunStart.mainnetWide (getCurrentEpoch forked.state).toNat)
+  Both count the pending deposits, and the effective balances sum to at most 70.7 million ETH. -/
+  bounded : RunBounded config (RunStart.mainnetObserved (getCurrentEpoch forked.state).toNat)
     (171 * 10 ^ 15) 0 forked.state
   /-- There are at most `2^39` builders. -/
   counted : ∀ gloas : .glamsterdam ≤ forked.fork, (forked.state.builders gloas).data.size ≤ 2 ^ 39
@@ -208,15 +208,15 @@ structure WindowBounded (config : Config) (forked : ForkedBeaconState Preset.mai
   /-- The builders hold and receive at most 100 times 128 million ETH. -/
   ether : ∀ gloas : .glamsterdam ≤ forked.fork, builderBalanceSum forked.state gloas +
     (items.map fun signed => blockBuilderDeposits signed.2.message.body).sum ≤
-      builderEtherMainnetWide
-  /-- The bound on the blocks is far above the 142,144 slots of 4442 epochs. -/
+      builderEtherMainnetObserved
+  /-- The bound on the blocks is far above the 128,512 slots of 4016 epochs. -/
   few : items.length ≤ 2 ^ 32
-  /-- All blocks together deposit at most 4 million ETH and carry at most 350,000 requests. -/
+  /-- All blocks together deposit at most 5 million ETH and carry at most 350,000 requests. -/
   spent : (items.map fun signed => blockSpend signed.2.message.body).foldl (· + ·) 0 ≤
-    BlockStep.pqMainnetWide.allowance
+    BlockStep.pqMainnetObserved.allowance
   /-- Each block is within the window. -/
   within : ∀ signed ∈ items, signed.2.message.slot.toNat /
-    Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ (getCurrentEpoch forked.state).toNat + 4441
+    Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ (getCurrentEpoch forked.state).toNat + 4015
 
 /-- **From genesis, every slot and block of a list of valid blocks processes.**
 
@@ -236,7 +236,7 @@ theorem exists_ok_of_validBlocks_of_genesis {engine : ∀ fork, ExecutionEngine 
     -- From Izar it asks for 16 ETH of active stake for each orbit candidate, and 16 ETH in total.
     --
     -- The signers of the previous epoch may have at most 19,456 ETH above the active stake.
-    (valid : ValidBlocksOfHistory config BlockLimits.mainnetWide (16 * 10 ^ 9) engine
+    (valid : ValidBlocksOfHistory config BlockLimits.mainnetObserved (16 * 10 ^ 9) engine
       validateResult items forked) :
     ∃ last, items.foldlM (fun state signed => do
         let after ← stateTransitionAcross config .bls (engine signed.1) state signed.2
@@ -244,7 +244,7 @@ theorem exists_ok_of_validBlocks_of_genesis {engine : ∀ fork, ExecutionEngine 
         return ⟨signed.1, after⟩) forked = .ok last ∧
       ∀ slot : Slot, last.state.slot < slot →
         slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
-          (getCurrentEpoch forked.state).toNat + 4441 →
+          (getCurrentEpoch forked.state).toNat + 4015 →
         -- Only the first two epoch ends after the last block read a signer.
         --
         -- With at least 3 million ETH active, they ask nothing.
@@ -257,31 +257,31 @@ theorem exists_ok_of_validBlocks_of_genesis {engine : ∀ fork, ExecutionEngine 
   obtain ⟨early, bounded, counted, indexed, weights, ether, few, spentLe, within⟩ := window
   have member : MainnetMember config := scheduled.eq
   have altair : .altair ≤ forked.fork := Nat.le_trans (by decide) gloas
-  -- The effective balances are at most 4/3 of 48 million ETH.
+  -- The effective balances are at most 4/3 of 53 million ETH.
   have budgeted : effectiveBalanceSum forked.state ≤ 171 * 10 ^ 15 := by
     rcases bounded.effective with le | le
-    · have effective : (RunStart.mainnetWide (getCurrentEpoch forked.state).toNat).effective =
-        48 * 10 ^ 15 := rfl
+    · have effective : (RunStart.mainnetObserved (getCurrentEpoch forked.state).toNat).effective =
+        53 * 10 ^ 15 := rfl
       omega
     · have quotient : Preset.mainnet.HYSTERESIS_QUOTIENT.toNat = 4 := by decide
       have down : Preset.mainnet.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat = 1 := by decide
-      have supply : (RunStart.mainnetWide (getCurrentEpoch forked.state).toNat).supply =
-        48 * 10 ^ 15 := rfl
+      have supply : (RunStart.mainnetObserved (getCurrentEpoch forked.state).toNat).supply =
+        53 * 10 ^ 15 := rfl
       rw [quotient, down, supply] at le
       omega
-  have holds := ChainHolds.of_genesis (step := BlockStep.pqMainnetWide) genesis run altair
+  have holds := ChainHolds.of_genesis (step := BlockStep.pqMainnetObserved) genesis run altair
     .mainnet .mainnet (by decide) (by decide) member.withdrawable bounded budgeted
   have size := bounded.size_le
   change forked.state.validators.data.size ≤ 2700000 at size
   have anchor := AnchorRoom.of_genesis genesis run gloas (by omega) (by decide) (counted gloas)
     (indexed _) weights
-  obtain ⟨last, ran, chain⟩ := exists_scenarioChain_of_valid_pqMainnetWide scheduled early holds
+  obtain ⟨last, ran, chain⟩ := exists_scenarioChain_of_valid_pqMainnetObserved scheduled early holds
     anchor few ether spentLe within (validBlocks_of_history member
-      (scenarioNumbers_pqMainnetWide early .pq) genesis run holds .start spentLe within valid)
+      (scenarioNumbers_pqMainnetObserved early .pq) genesis run holds .start spentLe within valid)
   refine ⟨last, ran, fun slot later slotWithin signers floors draws izarInputs => ?_⟩
   obtain ⟨after, ok, -⟩ :=
-    processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis scheduled genesis run
-      altair early bounded chain spentLe later slotWithin signers floors draws izarInputs
+    processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_genesis scheduled genesis
+      run altair early bounded chain spentLe later slotWithin signers floors draws izarInputs
   exact ⟨after, ok⟩
 
 /-! ## One window after another -/
@@ -345,14 +345,15 @@ def ValidWindows (config : Config) (engine : ∀ fork, ExecutionEngine Preset.ma
   | [], _ => True
   | items :: rest, forked =>
     WindowBounded config forked items ∧
-      ValidBlocksOfHistory config BlockLimits.mainnetWide (16 * 10 ^ 9) engine true items forked ∧
+      ValidBlocksOfHistory config BlockLimits.mainnetObserved (16 * 10 ^ 9) engine true items
+        forked ∧
       ∀ last, items.foldlM (fun state signed => do
         let after ← stateTransitionAcross config .bls (engine signed.1) state signed.2 true
         return ⟨signed.1, after⟩) forked = .ok last → ValidWindows config engine rest last
 
 /-- **From genesis, valid blocks are accepted in one window after another.**
 
-So the 4441 epochs limit one window, and no number of epochs up to `2^40` limits the chain.
+So the 4015 epochs limit one window, and no number of epochs up to `2^40` limits the chain.
 
 The state at the start of each window must again be within the bounds of `WindowBounded`. -/
 theorem exists_ok_of_validWindows_of_genesis

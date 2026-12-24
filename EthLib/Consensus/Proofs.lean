@@ -6,8 +6,8 @@ public import EthLib.Consensus.Proofs.BlockAccepted.Attestations
 public import EthLib.Consensus.Proofs.BlockAccepted.ChainBlocks
 public import EthLib.Consensus.Proofs.BlockAccepted.ChainExtend
 public import EthLib.Consensus.Proofs.BlockAccepted.ChainGenesis
+public import EthLib.Consensus.Proofs.BlockAccepted.ChainObserved
 public import EthLib.Consensus.Proofs.BlockAccepted.ChainRoom
-public import EthLib.Consensus.Proofs.BlockAccepted.ChainWide
 public import EthLib.Consensus.Proofs.BlockAccepted.HonestAttestations
 public import EthLib.Consensus.Proofs.BlockAccepted.HonestPayload
 public import EthLib.Consensus.Proofs.BlockAccepted.HonestProposer
@@ -539,6 +539,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.ChainHolds
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRun
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRunEmpty
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRunGenesis
+public import EthLib.Consensus.Proofs.Transition.Totality.ChainRunObserved
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRunWide
 public import EthLib.Consensus.Proofs.Transition.Totality.Consolidations
 public import EthLib.Consensus.Proofs.Transition.Totality.Departures

@@ -477,7 +477,8 @@ theorem BlockBounded.mainnet {fork : Fork} (before : fork < .glamsterdam)
     (deposits : blockDepositAmount body ≤ 10 ^ 13) (slashings : blockSlashingCount body ≤ 2 ^ 10) :
     BlockBounded BlockLimits.mainnet body :=
   have limits := blockLimits_mainnet_of_body before body
-  ⟨deposits, limits.1, limits.2.1, slashings, limits.2.2⟩
+  ⟨deposits, limits.1, limits.2.1,
+    by simpa [BlockLimits.slashingsAt, BlockLimits.mainnet] using slashings, limits.2.2⟩
 
 /-- The step of a block on mainnet, which covers the mainnet limits at a budget of `2^57` Gwei.
 
@@ -583,11 +584,10 @@ theorem blockStep_covers_mainnet (startEpoch : Nat) {last fork : Fork} (le : for
   split <;> rename_i late
   all_goals
     refine ⟨by decide, by decide, fun f => by cases f <;> decide, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    all_goals simp only [RunStart.potentialTop, BlockLimits.mainnet, BlockStep.mainnet,
-      RunStart.chainTop, RunStart.spend, RunStart.afterChain, RunStart.afterBlocks,
-      RunStart.mainnet,
-      ChainSpend.add_load, blocks, issuance, slashable, band, cap, sync, attestation, departure,
-      weight, increment]; first
+    all_goals simp only [RunStart.potentialTop, BlockLimits.slashingsAt, BlockLimits.mainnet,
+      BlockStep.mainnet, RunStart.chainTop, RunStart.spend, RunStart.afterChain,
+      RunStart.afterBlocks, RunStart.mainnet, ChainSpend.add_load, blocks, issuance, slashable,
+      band, cap, sync, attestation, departure, weight, increment]; first
       | omega
       | (split_ifs <;> first
           | decide
@@ -792,7 +792,7 @@ private theorem BlockStep.Covers.with_whistle {step : BlockStep} {limits : Block
     (covers : step.Covers preset limits start budget epochs fork) (beforePq : ¬.pq ≤ fork)
     (le : whistle ≤ step.whistle)
     (enough : start.potentialTop preset step budget epochs fork +
-      limits.slashings * preset.largestCapAt fork ≤ 511 * whistle) :
+      limits.slashingsAt fork * preset.largestCapAt fork ≤ 511 * whistle) :
     ({ step with orbit := orbit, whistle := whistle } : BlockStep).Covers preset limits start
       budget epochs fork := by
   have rewards := covers.rewards
@@ -900,11 +900,11 @@ theorem blockStep_covers_pqMainnet (startEpoch : Nat) (fork : Fork) :
   have blocks : Preset.mainnet.chainBlocks 1894 = 60640 := by decide
   refine ⟨by decide, by decide, fun fork => by cases fork <;> decide, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     ?_⟩
-  · simp only [RunStart.potentialTop, BlockLimits.mainnet, BlockStep.pqMainnet, RunStart.mainnet,
-      blocks, issuance, slashable, band]
+  · simp only [RunStart.potentialTop, BlockLimits.slashingsAt, BlockLimits.mainnet,
+      BlockStep.pqMainnet, RunStart.mainnet, blocks, issuance, slashable, band]
     split_ifs <;> decide
-  · simp only [RunStart.potentialTop, BlockLimits.mainnet, BlockStep.pqMainnet, RunStart.mainnet,
-      blocks, issuance, slashable, band]
+  · simp only [RunStart.potentialTop, BlockLimits.slashingsAt, BlockLimits.mainnet,
+      BlockStep.pqMainnet, RunStart.mainnet, blocks, issuance, slashable, band]
     split_ifs <;> decide
   · simp only [BlockLimits.mainnet, BlockStep.pqMainnet, cap]
     omega
@@ -944,8 +944,8 @@ theorem blockStep_covers_pqMainnetAt (startEpoch : Nat) {last fork : Fork} (le :
       BlockStep.pqMainnet.whistle := by
     split <;> decide
   refine covers.with_whistle (fun pq => early (Nat.le_trans (by decide) pq)) smaller ?_
-  simp only [RunStart.potentialTop, BlockLimits.mainnet, BlockStep.pqMainnet, RunStart.mainnet,
-    blocks, issuance, slashable, early, reached, ↓reduceIte]
+  simp only [RunStart.potentialTop, BlockLimits.slashingsAt, BlockLimits.mainnet,
+    BlockStep.pqMainnet, RunStart.mainnet, blocks, issuance, slashable, early, reached, ↓reduceIte]
   decide
 
 /-- On mainnet the conditions of a PQ chain hold for 1894 epochs, from any epoch up to `2^40`. -/
