@@ -1288,7 +1288,7 @@ theorem RunHolds.of_advanceSlotAcross_pqReserved {start : RunStart}
         .inr (pqEarly (by omega) boundary cached cachedOk pq).supplyOpen)
       (holds.izarAligned pqRun) (fun _ => delays) order computed
     obtain ⟨quietCurrent, quiet⟩ := holds.quiet_of_advanceSlotAcross computed
-    -- The next state is raised once to the reserved start from the early chain.
+    -- The next state's reserved facts come from the early chain, not from this state's reserve.
     exact ⟨RunHolds.of_chainHoldsEarly nextEarly (by omega) quietCurrent quiet,
       fun _ => nextEarly⟩
   · -- After the early chain, the run's route at the reserved start carries the slot.
@@ -1545,9 +1545,11 @@ private theorem RunConditions.withSupplyScores {start : RunStart}
       lastEpoch :=
   { conditions with supplyRatio, supplyRoom, fit, horizon }
 
-/-- On mainnet the conditions of a run hold for 300,805 epochs at the reserved 48M ETH start.
+/-- On mainnet the conditions of a run hold for 300,805 epochs at the 48M ETH start raised by `4R`.
 
-The start bounds every inactivity score by `2^20` and the supply by 48 million ETH. -/
+That start bounds every inactivity score by `2^20` and the supply by 48 million ETH plus `4R`.
+
+The initial `holds` of the mainnet form reads the 48 million ETH start itself. -/
 private theorem runConditions_mainnetReserved {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40) :
     RunConditions Preset.mainnet Config.mainnet
       ({ RunStart.mainnet startEpoch with supply := 48 * 10 ^ 15, scores := 2 ^ 20 }.reserved
@@ -1570,7 +1572,7 @@ private theorem runConditions_mainnetReserved {startEpoch : Nat} (early : startE
 
 /-- On mainnet, a quiet PQ epoch end's arithmetic holds for 300,805 epochs at Izar's cap.
 
-The run starts at the reserved 48 million ETH start.
+It reads the start of 48 million ETH raised by `4R`, with scores up to `2^20`.
 
 From `2^20` the worst-case score bound is 2,251,796 after 300,805 epochs, within 2,251,799.
 

@@ -21,7 +21,7 @@ PQ-FORK.md records the premises, the mainnet figures and why the first two epoch
 
 ### Added: an early orbit reserve for runs of empty slots
 
-The `_pq` run theorems give the first two epochs of a run no orbit allowance, which can exclude large previous candidate pools; the candidate count alone does not decide the fit (pq-orbit-swarm task 413).
+The `_pq` run theorems give the first two epochs of a run no orbit allowance, which can exclude large previous candidate pools at a crossed early PQ end; pool size alone does not establish failure (pq-orbit-swarm task 413).
 Five `…Reserved` forms give each early PQ epoch end the allowance `R = RunStart.earlyOrbitReserve`, the orbit's root bound at the run's orbit scale and zero slack.
 They raise the run's supply budget once by `4R`, a budget and not actual issuance: 348,307,514,720,256 Gwei on mainnet.
 They cover runs of empty slots only, not chains with blocks.
