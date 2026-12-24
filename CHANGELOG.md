@@ -9,6 +9,15 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, a sync committee subscription built from a Beacon API sync duty gets the subnets that gossip computes ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
+  The two are the same list, in the same order.
+  This holds before the end epoch of the subscription, and on the state that answered the duties.
+  The slot of gossip is any slot whose next slot lies in the period of the duty epoch.
+  `SyncCommitteeSubscription.subnetsAt_of_syncDuties` (new, `Consensus/Proofs/BeaconApi/Preparation.lean`) states it.
+  `syncDuties_eq_syncSeats` (new, `Consensus/Proofs/BeaconApi/Duties.lean`) gives all the seats of the key of a sync duty, in the committee of the period.
+  `syncDuties_seats` now follows from it.
+  No existing public statement changes.
+
 - In Lean, `Run.finalized_of_delayed_included` (new, `Consensus/Proofs/Transition/DelayedFinality.lean`) gives the finalized checkpoint at the end of the third epoch when the second quorum can arrive one epoch late ([#7246](https://github.com/ethereum/EthLib/pull/7246)).
   The second checkpoint replaces the first exactly when both later epochs pass `CurrentTargetQuorum` (new, same file) at their own ends.
   `advanceSlotAcross_justification_steps` (new, `Consensus/Proofs/Transition/FfgSlotSteps.lean`) exposes both justified checkpoints after the slot step.
