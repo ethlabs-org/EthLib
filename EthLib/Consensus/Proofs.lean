@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Accessors
 public import EthLib.Consensus.Proofs.BlockAccepted.Attestations
+public import EthLib.Consensus.Proofs.BlockAccepted.Operations
 public import EthLib.Consensus.Proofs.LegacyKeccakKeys
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.AccountableBound
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.BoundaryPricing
