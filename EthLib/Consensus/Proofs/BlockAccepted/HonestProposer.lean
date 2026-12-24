@@ -67,9 +67,15 @@ theorem HonestBlock.validBid (honest : HonestBlock config state key block) :
 
 It is a block of `HonestBlock`, with the attestations that the collector emits.
 
-That model restricts the proposer: it builds its own payload and carries no slashing.
+The model has three restrictions:
 
-Its parent payload has no request either. -/
+- The proposer builds its own payload.
+- The block carries no slashing.
+- When it builds on its parent's payload, that payload had no request.
+
+The proposer's record holds the VRF root of its seed, and the slot is below `2^32`.
+
+A slashed proposer has no valid block. -/
 theorem HonestBlock.validIzarBlock (honest : HonestBlock config state key block)
     {singles : List SingleAttestationPq}
     {groups : List (AttestationData × List SingleAttestationPq)}
@@ -101,7 +107,9 @@ theorem HonestBlock.validIzarBlock (honest : HonestBlock config state key block)
       attestations := collected.validAttestations within positions budget
       orbitCount := collected.orbitCount within positions budget }
 
-/-- **From Izar only the deposits of a block can pass the limits of the wide scenario.**
+/-- **From Izar only the deposit requests can pass the limits of the wide scenario.**
+
+Their amounts in Gwei and their count can each pass.
 
 The cap on slashing signatures bounds the validators that the slashings name.
 
