@@ -532,9 +532,11 @@ public import EthLib.Consensus.Proofs.Transition.Totality.PotentialSteps
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialUpgrades
 public import EthLib.Consensus.Proofs.Transition.Totality.PqDepositPostconditions
 public import EthLib.Consensus.Proofs.Transition.Totality.PqDepositQueue
+public import EthLib.Consensus.Proofs.Transition.Totality.PqQuietRun
 public import EthLib.Consensus.Proofs.Transition.Totality.ProposerLookahead
 public import EthLib.Consensus.Proofs.Transition.Totality.PtcWindow
 public import EthLib.Consensus.Proofs.Transition.Totality.Quiet
+public import EthLib.Consensus.Proofs.Transition.Totality.QuietHead
 public import EthLib.Consensus.Proofs.Transition.Totality.Registry
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoad

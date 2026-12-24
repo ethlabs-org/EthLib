@@ -1442,6 +1442,86 @@ theorem processEpoch_supply_le_root {config : Config} {checks : SignatureChecks}
   have lowered := supply_le_of_tail altair tail
   omega
 
+/-- From Altair, when no flag is set, no validator participates in the previous epoch.
+
+A run of slots without blocks sets no flag, so this holds from its third epoch on. -/
+theorem getUnslashedParticipatingIndices_eq_nil_of_unset (altair : .altair ≤ fork)
+    {flagIndex : UInt64}
+    -- Both lists of flags are read, since in the first epoch the previous epoch is the current one.
+    (previousUnset : ∀ flags ∈ (state.previousEpochParticipation altair).data, flags = 0)
+    (currentUnset : ∀ flags ∈ (state.currentEpochParticipation altair).data, flags = 0)
+    {indices : List ValidatorIndex}
+    (listed : getUnslashedParticipatingIndices state altair flagIndex (getPreviousEpoch state) =
+      .ok indices) :
+    indices = [] := by
+  unfold getUnslashedParticipatingIndices at listed
+  have bits : hasFlag 0 flagIndex = false := by
+    have shifted : ∀ k : UInt8, (1 <<< k : UInt8) ≠ 0 := by
+      intro k h
+      have := congrArg UInt8.toNat h
+      rw [UInt8.toNat_shiftLeft] at this
+      simp at this
+      have h8 : k.toNat % 8 < 8 := Nat.mod_lt _ (by omega)
+      generalize k.toNat % 8 = m at *
+      rw [Nat.shiftLeft_eq, Nat.one_mul] at this
+      have a := Nat.pow_lt_pow_right (by omega : 1 < 2) h8
+      have b := Nat.two_pow_pos m
+      omega
+    have := shifted flagIndex.toUInt8
+    simp only [hasFlag, flagBit]
+    simp
+    exact fun h => this h.symm
+  have key : ∀ (participation : Array ParticipationFlags),
+      (∀ flags ∈ participation, flags = 0) → ∀ (L : List ValidatorIndex)
+        (r : List (ValidatorIndex × Bool)),
+      (List.mapM (fun index =>
+            match participation[UInt64.toNat index]? with
+            | some flags => do
+              let v ← getValidator state index
+              pure (index, hasFlag flags flagIndex && !v.slashed)
+            | x => throw (AccessorError.indexOutOfRange index)) L :
+        Except AccessorError (List (ValidatorIndex × Bool))) = .ok r →
+        ∀ x ∈ r, x.2 = false := by
+    intro participation zero L
+    induction L with
+    | nil => intro r h x hx; simp [pure, Except.pure] at h; subst h; simp at hx
+    | cons a t ih =>
+      intro r h x hx
+      simp only [List.mapM_cons] at h
+      cases hp : participation[a.toNat]? with
+      | none => simp [hp, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
+      | some flags =>
+        have f0 := zero flags (Array.mem_of_getElem? hp)
+        simp only [hp, f0, bits] at h
+        cases hv : getValidator state a with
+        | error e => simp [hv, bind, Except.bind] at h
+        | ok v =>
+          simp only [hv, bind, Except.bind, pure, Except.pure] at h
+          split at h
+          · cases h
+          · rename_i rest ht
+            cases h
+            rcases List.mem_cons.mp hx with rfl | member
+            · simp
+            · exact ih rest ht x member
+  have pickZero := key (if getPreviousEpoch state = getCurrentEpoch state then
+      (state.currentEpochParticipation altair).data
+    else (state.previousEpochParticipation altair).data) (by split <;> assumption)
+  simp only [bind, Except.bind, pure, Except.pure] at pickZero
+  simp only [true_or, ↓reduceIte, bind, Except.bind, pure, Except.pure] at listed
+  split at listed
+  · cases listed
+  · split at listed
+    · cases listed
+    · rename_i read marked
+      cases listed
+      apply List.eq_nil_iff_forall_not_mem.mpr
+      intro i hi
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hi
+      have := pickZero _ _ marked x (List.mem_of_mem_filter hx)
+      have := (List.mem_filter.mp hx).2
+      simp_all
+
 /-- From Altair, when no flag is set, no flag has more participating balance than is active.
 
 A run of slots without blocks sets no flag, so these hypotheses hold from its third epoch on. -/
@@ -1456,74 +1536,8 @@ theorem participatingBalance_le_of_unset (altair : .altair ≤ fork) {flagIndex 
     (active : getTotalActiveBalance state = .ok total) :
     participatingBalance ≤ total := by
   -- Without a flag set, no validator participates.
-  have empty : indices = [] := by
-    unfold getUnslashedParticipatingIndices at listed
-    have bits : hasFlag 0 flagIndex = false := by
-      have shifted : ∀ k : UInt8, (1 <<< k : UInt8) ≠ 0 := by
-        intro k h
-        have := congrArg UInt8.toNat h
-        rw [UInt8.toNat_shiftLeft] at this
-        simp at this
-        have h8 : k.toNat % 8 < 8 := Nat.mod_lt _ (by omega)
-        generalize k.toNat % 8 = m at *
-        rw [Nat.shiftLeft_eq, Nat.one_mul] at this
-        have a := Nat.pow_lt_pow_right (by omega : 1 < 2) h8
-        have b := Nat.two_pow_pos m
-        omega
-      have := shifted flagIndex.toUInt8
-      simp only [hasFlag, flagBit]
-      simp
-      exact fun h => this h.symm
-    have key : ∀ (participation : Array ParticipationFlags),
-        (∀ flags ∈ participation, flags = 0) → ∀ (L : List ValidatorIndex)
-          (r : List (ValidatorIndex × Bool)),
-        (List.mapM (fun index =>
-              match participation[UInt64.toNat index]? with
-              | some flags => do
-                let v ← getValidator state index
-                pure (index, hasFlag flags flagIndex && !v.slashed)
-              | x => throw (AccessorError.indexOutOfRange index)) L :
-          Except AccessorError (List (ValidatorIndex × Bool))) = .ok r →
-          ∀ x ∈ r, x.2 = false := by
-      intro participation zero L
-      induction L with
-      | nil => intro r h x hx; simp [pure, Except.pure] at h; subst h; simp at hx
-      | cons a t ih =>
-        intro r h x hx
-        simp only [List.mapM_cons] at h
-        cases hp : participation[a.toNat]? with
-        | none => simp [hp, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
-        | some flags =>
-          have f0 := zero flags (Array.mem_of_getElem? hp)
-          simp only [hp, f0, bits] at h
-          cases hv : getValidator state a with
-          | error e => simp [hv, bind, Except.bind] at h
-          | ok v =>
-            simp only [hv, bind, Except.bind, pure, Except.pure] at h
-            split at h
-            · cases h
-            · rename_i rest ht
-              cases h
-              rcases List.mem_cons.mp hx with rfl | member
-              · simp
-              · exact ih rest ht x member
-    have pickZero := key (if getPreviousEpoch state = getCurrentEpoch state then
-        (state.currentEpochParticipation altair).data
-      else (state.previousEpochParticipation altair).data) (by split <;> assumption)
-    simp only [bind, Except.bind, pure, Except.pure] at pickZero
-    simp only [true_or, ↓reduceIte, bind, Except.bind, pure, Except.pure] at listed
-    split at listed
-    · cases listed
-    · split at listed
-      · cases listed
-      · rename_i read marked
-        cases listed
-        apply List.eq_nil_iff_forall_not_mem.mpr
-        intro i hi
-        obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hi
-        have := pickZero _ _ marked x (List.mem_of_mem_filter hx)
-        have := (List.mem_filter.mp hx).2
-        simp_all
+  have empty := getUnslashedParticipatingIndices_eq_nil_of_unset altair previousUnset currentUnset
+    listed
   subst empty
   -- So the total is the floor of one increment.
   obtain ⟨-, -, rfl⟩ := getTotalBalance_ok_iff.mp weighed

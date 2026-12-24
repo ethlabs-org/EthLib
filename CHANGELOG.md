@@ -7,6 +7,18 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: runs of empty slots cross PQ epoch ends
+
+Under explicit premises, a run of empty slots can now cross PQ epoch ends; before, the empty-slot run theorems of `Totality/Run` took `EpochsBeforePq`.
+From the third epoch of the run no flag is set, so a PQ epoch pays no reward and needs no orbit allowance.
+PQ-FORK.md records the premises, the mainnet figures and why the first two epochs keep the open inputs.
+
+- Added: `processSlotsAcross_exists_ok_of_run_pq`, `advanceSlotsAcross_exists_ok_of_run_pq`, `RunHolds.advanceSlotAcross_exists_ok_pq` and `RunHolds.of_advanceSlotAcross_pq`. They take `SignersEarlyBeforePq`, `PqEarlyEpochsOpen` for the first two epochs, and `PqRunConditions` at each PQ epoch end the run reaches, in place of `SignersEarly` and `EpochsBeforePq`.
+- Added: `processSlotsAcross_exists_ok_mainnetIzar`, for any `config.ScheduledFrom Config.mainnet`, from a start epoch of at most 2^40, for 562,949 epochs at Izar's cap of 8,192 ETH. It keeps `IzarUpgradeIndices` and `IzarUpgradeInputs` as premises. Its premises are not yet witnessed.
+- Added: `ChainHolds.advanceSlotAcross_exists_ok_quiet` and `ChainHolds.of_advanceSlotAcross_quiet`, which accept a quiet PQ epoch end in place of the open inputs.
+- Added: `PqRunConditions`, `pqRunConditions_mainnet`, `PqRunInputs.of_quiet`, `RunStart.orbitScale`, `measure_le_of_head_quiet`, `processRewardsAndPenalties_measure_le_of_unset` and `getUnslashedParticipatingIndices_eq_nil_of_unset`.
+- Unchanged: every earlier run and chain theorem keeps its statement, including the 2,250,000-epoch `processSlotsAcross_exists_ok_mainnet`. The old empty-slot wrappers keep `EpochsBeforePq`.
+
 ### Changed: the Izar block collector checks the data of single attestations
 
 EthLib follows consensus-specs `51803c2f4`, where PR 6077 adds data checks to `is_valid_single_attestation_for_block`.
