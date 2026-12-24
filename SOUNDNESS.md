@@ -4913,10 +4913,10 @@ On mainnet the first needs about 3,300 slashed members out of 7,168.
 The second needs a third of the core offline for about 32,000 epochs, or 4.8 months.
 Both numbers are estimates from a search over single causes, not theorems, and a smaller case may exist.
 Extreme inactivity scores can also bring the floor of the reward rate, `pinFloor`, to zero.
-On mainnet the charge is an estimated 38,000 to 44,000 ETH for a quiet chain at depth 4.
-With full exit and consolidation queues it is up to about 60,000 ETH.
-Both numbers take an empty core entry carry (`core_entry_balance`).
-With the largest carry, a quiet chain costs about 81,000 to 129,000 ETH at depth 4.
+These are estimates of the charge on a quiet mainnet at depth 4, for the carry of core entry balance in the finalized state.
+With an empty carry it is about 38,000 ETH, or 44,000 ETH if an active validator has only 17 ETH.
+With the largest carry, 24,576 ETH, it is about 81,000 ETH, or 129,000 ETH with such a validator.
+With an empty carry but full exit and consolidation queues it is up to about 60,000 ETH.
 That drift bound also pays the bridge from the ledgers' update-input prices to the pin's.
 No call passes depth 4 today, since `pinDeepLimit` is 4 on both presets.
 Past it, up to a higher `pinDeepLimit`, the proof derives the pin from `PinRunLedgerLaw` and `PinRunExitLaw`, which it proves, and the open premise `PinDeepBalanceDriftWithin`, which pays the deep bridge, with `PinDeepCoreSlashedAt` as a further alternative.

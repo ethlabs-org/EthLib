@@ -84,8 +84,9 @@ These are estimates for a core of 7,168 members at 2,048 ETH and 34 million ETH 
 | 4 | 178,468 ETH | 37,558 ETH |
 
 The table takes an empty core entry carry and a smallest active balance of 32 ETH.
-With full exit and consolidation queues the new part is up to about 60,000 ETH at depth 4.
-With the largest carry instead, it is about 81,000 ETH, or 129,000 ETH if an active validator has only 17 ETH.
+With the largest carry, 24,576 ETH, the new part is about 80,900 ETH at depth 4, or 128,800 ETH if an active validator has only 17 ETH.
+With an empty carry but full exit and consolidation queues it is up to about 60,300 ETH.
+In each of these cases the old part costs more.
 `SOUNDNESS.md` names the chains where the charge is too large for any call.
 
 If the withdrawal delay is below the depth, the estimates don't apply, and the charge is `pinMoveCeiling`.
