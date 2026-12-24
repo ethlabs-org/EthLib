@@ -824,11 +824,13 @@ Validator 42 is in committee 0 of slot 16, in the Heze state and in the upgraded
 - Without the BLS vote, the same Izar vote is accepted.
 - The BLS vote under the Izar fork version is rejected on the Heze topic.
 
-The specification reads the Heze topic's state with `process_slots`, which runs no upgrade.
+The networking text of the Heze topic reads the head state as it is, one slot before the switch.
 
-A node that upgrades that state finds an XMSS key there and no BLS key.
+EthLib reads the state of the voted block, at the target epoch.
 
-So it can accept neither BLS vote, and its Izar votes stay heard.
+The voted block is the head here, and the committee and the signing root agree in both states.
+
+So the text accepts the vote as well.
 
 The test validators sign with the BLS secret key of their index plus one.
 
@@ -874,6 +876,7 @@ def izarSwitchVotes (root : System.FilePath) : IO Tally := do
       return ⟨0, attester, data, signature⟩
     let hezeVote ← vote (Consensus.signingRootAtEpoch izarTestConfig state
       Consensus.DOMAIN_BEACON_ATTESTER epoch data)
+    let unadvanced := view.heze.blockStates[head.root]?
     let otherVersion ← vote (Consensus.signingRootAtEpoch izarTestConfig upgraded
       Consensus.DOMAIN_BEACON_ATTESTER epoch data)
     let hezeTopic (vote : Consensus.SingleAttestation) :=
@@ -887,6 +890,14 @@ def izarSwitchVotes (root : System.FilePath) : IO Tally := do
       ("the view is consistent", view.isConsistent izarTestConfig),
       ("the head is the block of slot 15", (view.header? head.root).any (·.1 == 15)),
       ("the Heze committee", committee (Consensus.getBeaconCommittee state slot 0)),
+      ("the head's own committee", unadvanced.any fun own =>
+        committee (Consensus.getBeaconCommittee own slot 0) &&
+        (Consensus.getCommitteeCountPerSlotChecked own epoch).toOption == some 2),
+      ("the head's own signing root", unadvanced.any fun own =>
+        let rootIn (state : Consensus.BeaconState .minimal .hegota) :=
+          (Consensus.signingRootAtEpoch izarTestConfig state Consensus.DOMAIN_BEACON_ATTESTER epoch
+            data).toOption
+        (rootIn own).isSome && rootIn own == rootIn state),
       ("the upgraded committee", committee (Consensus.getBeaconCommittee upgraded slot 0)),
       ("Heze vote", match hezeTopic hezeVote with | .ok .accept => true | _ => false),
       ("Izar vote after it",

@@ -30,13 +30,10 @@ The family `izar-switch-votes` of `lake exe known-answers` runs a node where the
 
 The view does not cover bids, envelopes or column sidecars.
 
-A theorem holds for every view, also one whose two stores belong to no node.
-`CrossingView.isConsistent` says when they could belong to one.
+A view alone does not say that its two stores belong to one node.
 Their clocks and finalized checkpoints can differ, and a root can have its block in one store and its state in the other.
+`CrossingView.isConsistent` says when they could belong to one node.
 A theorem about every view also holds for the views of real nodes.
-A witness that some message is accepted would first need such a condition.
-
-`izarVote_silenced_by_hezeVote` has no witness yet: no store is built in Lean on which a Heze vote for F is accepted.
 
 ### Known differences on the Heze topics
 
