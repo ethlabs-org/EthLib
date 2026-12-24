@@ -520,10 +520,12 @@ public import EthLib.Consensus.Proofs.Transition.Totality.AltairWitness
 public import EthLib.Consensus.Proofs.Transition.Totality.AtCap
 public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 public import EthLib.Consensus.Proofs.Transition.Totality.BuilderPayments
+public import EthLib.Consensus.Proofs.Transition.Totality.BuilderRegistrations
 public import EthLib.Consensus.Proofs.Transition.Totality.CandidateDraws
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainHolds
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRun
+public import EthLib.Consensus.Proofs.Transition.Totality.ChainRunEmpty
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRunWide
 public import EthLib.Consensus.Proofs.Transition.Totality.Consolidations
 public import EthLib.Consensus.Proofs.Transition.Totality.Departures
@@ -584,6 +586,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.SlashedBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.SlashValidator
 public import EthLib.Consensus.Proofs.Transition.Totality.Slashings
 public import EthLib.Consensus.Proofs.Transition.Totality.Slot
+public import EthLib.Consensus.Proofs.Transition.Totality.StatesSized
 public import EthLib.Consensus.Proofs.Transition.Totality.Supply
 public import EthLib.Consensus.Proofs.Transition.Totality.SupplyBeforeAltair
 public import EthLib.Consensus.Proofs.Transition.Totality.SupplyBlock

@@ -33,6 +33,25 @@ On a Heze topic, a vote for a slot of the first Izar epoch now keeps Heze's 64 s
 For a registry with distinct keys, `upgradeToIzar1880_keys_of_distinct` gives the previous first-match statement.
 The historical `computePendingDepositsWith` still takes the first match.
 
+### Added: the chain theorems through Izar with fewer conditions on the last empty slots
+
+Three companions to the 4,441-epoch chain theorems reach the same conclusions.
+After the last block no one signs, so only the end of its epoch and the next epoch end read a signer.
+The companions ask for the signers and the stake floors at those two ends only.
+A chain whose last block is before Izar needs no floor.
+The companions derive the sizes of the states and the indices of the upgrade.
+The epoch limit applies only to a chain whose last block is before Altair.
+The draws and the upgrade's registrations stay premises.
+
+- Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start`, from any bounded start. Before Izar the start state meets `IzarUpgradeStart`, four facts that can be checked on it. In `Totality/ChainRunEmpty.lean`.
+- Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis`, from a start that a run from genesis reaches. It derives those four facts.
+- Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetWide_of_start`, the same under `Config.mainnet`, for a chain already at Izar.
+- Added: `ChainHolds.sized_of_gloas`, that a state of a chain has a root from Gloas on, in `Totality/StatesSized.lean`. `ChainHolds.sized` keeps its statement and is now an instance of it.
+- Added: `ChainStep.builderRegistrationsBounded`, a bound on the builder registrations of Heze along a chain, in `Totality/BuilderRegistrations.lean`.
+- Changed: `BeaconState.sized_of_counts` holds from Gloas, not only from Izar. It also takes the counts of the two registration lists of Heze.
+- Moved: `commitmentSized_progressiveList`, `BeaconState.sized_of_counts` and `advanceSlotAcross_headerSlot` from `HeldStatesSized.lean` to the two new files above.
+- Unchanged: the original chain theorems keep their statements.
+
 ### Added: the 4,441-epoch chain theorem on a schedule with an Izar date
 
 The wide chain theorem fixes `Config.mainnet`, which has no Izar date, so it never crosses the upgrade.

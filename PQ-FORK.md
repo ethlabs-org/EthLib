@@ -10131,6 +10131,13 @@ Retired or changed by the port of the base reward total and the handover:
     The draws, the candidate counts that the upgrade assesses separately for `U` and `U + 1`, and the stake floors at the early PQ epoch ends stay premises. No single chain has been shown to satisfy all the premises.
     It is an instance of `processSlotsAcross_exists_ok_of_scenarioAt`, which takes `scheduled`, `ScenarioChainWithinAt`, `ScenarioEndsFromAt` and both Izar inputs. `ScenarioEndsFrom` is `ScenarioEndsFromAt Config.mainnet`, and `ScenarioChainWithin` keeps its constructors. Both earlier chain theorems keep their statements.
 
+    **Three companions ask less about the empty slots after the last block** (`Totality/ChainRunEmpty`). They reach the conclusions of the wide forms, and the wide forms keep their statements.
+    `processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start` drops `StatesSized`, `EpochLimitBeforeAltair` and `IzarUpgradeIndices`. Before Izar it asks four facts of the start state instead (`IzarUpgradeStart`). Each nonzero builder payment names a builder, and each validator registration targets a validator. No validator has `2^64` Gwei or more queued in partial withdrawals. There are at most `2^64` builder registrations. A chain whose last block is before Altair must also start by epoch 1,995,559.
+    `processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis` derives the four facts from a run from genesis. `processSlotsAcross_exists_ok_of_chain_pqMainnetWide_of_start` is the form under `Config.mainnet`, for a chain at Izar.
+    Let `E` be the epoch of the last block. The companions read the signers and the stake floors at the ends of `E` and `E + 1` only, because an empty slot adds no signer. The floors are premises only if the last block is at Izar.
+    If the last block is before Izar, only the end of `U` can be an Izar epoch end with a flag still set, with `U = E + 1`. The upgrade writes an empty attesting set for `E`, so no validator counts as a signer there and the orbit has no candidate.
+    `DrawsEnd` and `IzarUpgradeInputs` stay premises. The bounds on the start state (`ChainHolds`) and the conditions at the epoch ends between blocks (`ScenarioChainWithinAt`) also stay.
+
     At `2^57` Gwei, PQ block flag weight including the orbit is 34,060,912,696,096,832; division by 448 gives 76,028,822,982,359 Gwei, 177,017,641 below the 76,029 ETH cap.
     The cached epoch-end floor and participation allowance add no block charge.
 
