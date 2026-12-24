@@ -15,8 +15,11 @@ From PQ the rewards stage then pays no reward at any position.
 - The orbit scaling multiplies each delta, so a zero reward stays zero.
 - The inactivity deltas hold only penalties.
 
-So the first three stages of such an epoch raise no measure that reads only the registry, the
-balances and the queue of pending deposits (`measure_le_of_head_quiet`).
+So a successful prefix of its first three stages raises no such measure (`measure_le_of_head_quiet`).
+
+The measure meets `DeltasRaise` and `ReadsSupply`, and the registry is within its limit.
+
+Reading only those fields does not suffice: penalties can raise a measure that counts zero balances.
 
 The supply and the potential of an epoch use that bound with no issuance and no orbit allowance.
 -/
@@ -107,11 +110,10 @@ theorem processRewardsAndPenalties_measure_le_of_unset {measure : BeaconState pr
 
 /-- From PQ, when no flag is set, the first three stages of an epoch raise no such measure.
 
-They are justification and finalization, the update of the inactivity scores, and the rewards.
+The measure meets `DeltasRaise` and `ReadsSupply`, and the registry is within its limit.
 
-The measure reads only the registry, the balances and the queue of pending deposits.
-
-The bound holds on each successful prefix; it does not say that the epoch succeeds. -/
+The bound holds on a successful prefix of the three stages; it does not say that the epoch succeeds.
+-/
 theorem measure_le_of_head_quiet {measure : BeaconState preset fork → Nat}
     (raise : DeltasRaise measure) (reads : ReadsSupply measure) (pq : .pq ≤ fork)
     (within : state.RegistryWithinLimit) (quiet : Quiet state)

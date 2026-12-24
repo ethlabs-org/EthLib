@@ -9,7 +9,7 @@ Not yet released.
 
 ### Added: runs of empty slots cross PQ epoch ends
 
-A run of empty slots can now cross PQ epoch ends; before, every run theorem took `EpochsBeforePq`.
+Under explicit premises, a run of empty slots can now cross PQ epoch ends; before, the empty-slot run theorems of `Totality/Run` took `EpochsBeforePq`.
 From the third epoch of the run no flag is set, so a PQ epoch pays no reward and needs no orbit allowance.
 PQ-FORK.md records the premises, the mainnet figures and why the first two epochs keep the open inputs.
 
@@ -17,7 +17,7 @@ PQ-FORK.md records the premises, the mainnet figures and why the first two epoch
 - Added: `processSlotsAcross_exists_ok_mainnetIzar`, for any `config.ScheduledFrom Config.mainnet`, from a start epoch of at most 2^40, for 562,949 epochs at Izar's cap of 8,192 ETH. It keeps `IzarUpgradeIndices` and `IzarUpgradeInputs` as premises. Its premises are not yet witnessed.
 - Added: `ChainHolds.advanceSlotAcross_exists_ok_quiet` and `ChainHolds.of_advanceSlotAcross_quiet`, which accept a quiet PQ epoch end in place of the open inputs.
 - Added: `PqRunConditions`, `pqRunConditions_mainnet`, `PqRunInputs.of_quiet`, `RunStart.orbitScale`, `measure_le_of_head_quiet`, `processRewardsAndPenalties_measure_le_of_unset` and `getUnslashedParticipatingIndices_eq_nil_of_unset`.
-- Unchanged: every earlier run and chain theorem keeps its statement, including the 2,250,000-epoch `processSlotsAcross_exists_ok_mainnet`.
+- Unchanged: every earlier run and chain theorem keeps its statement, including the 2,250,000-epoch `processSlotsAcross_exists_ok_mainnet`. The old empty-slot wrappers keep `EpochsBeforePq`.
 
 ### Changed: the Izar block collector checks the data of single attestations
 

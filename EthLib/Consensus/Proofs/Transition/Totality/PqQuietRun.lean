@@ -9,7 +9,8 @@ public import EthLib.Consensus.Proofs.Transition.Totality.RunStep
 
 From its third epoch, a run of empty slots has no participation flag set (`Quiet`).
 
-At such an epoch end from PQ, the run gives every input of `processEpoch_exists_ok_of_run`.
+At such an epoch end from PQ, the run gives the `PqRunInputs` argument of
+`processEpoch_exists_ok_of_run`; that theorem still takes the draws and its other premises.
 
 - `PqRunConditions` holds the arithmetic at Izar's cap, read once for the run.
 - The cap and the registry load bound the base reward, the candidate count and the orbit scale.

@@ -3068,25 +3068,28 @@ At pq-orbit `e8d281ddb98edaea273df7c69645c2c9074371c7` all 14 tests of that file
 
 ## Runs of empty slots cross PQ epoch ends (pq-orbit-swarm task 413)
 
-A run of empty slots now succeeds across PQ epoch ends, and keeps the facts of the run, for 562,949 epochs on a mainnet schedule that reaches Izar.
-From the third epoch of the run no flag is set, so a PQ epoch pays no reward and needs no orbit allowance; only the first two epochs take the open PQ inputs.
+Under explicit premises, a run of empty slots now succeeds across PQ epoch ends and keeps the facts of the run, for 562,949 epochs on a finite ordered mainnet-based schedule.
+From the third epoch of the run no flag is set, so a PQ epoch pays no reward and needs no orbit allowance.
+There the run's arithmetic at Izar's cap replaces the open PQ inputs, which the first two epochs still take; the other premises stay.
 
 **Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 ### What Lean proves
 
-- `ChainHolds.advanceSlotAcross_exists_ok_quiet` and `ChainHolds.of_advanceSlotAcross_quiet` (`Totality/ChainHolds`): at a PQ epoch end, the slot takes either the open inputs (`PqEpochOpenAt`, or `PqEpochSupplyOpenAt` for preservation) or `Quiet` of the cached state with `PqRunConditions` at the top of the chain.
-- `RunHolds.advanceSlotAcross_exists_ok_pq`, `RunHolds.of_advanceSlotAcross_pq`, `advanceSlotsAcross_exists_ok_of_run_pq` and `processSlotsAcross_exists_ok_of_run_pq` (`Totality/Run`): the run forms, for any preset and configuration.
+- `ChainHolds.advanceSlotAcross_exists_ok_quiet` (`Totality/ChainHolds`), success: at a PQ epoch end the slot takes `PqEpochOpenAt`, or `Quiet` of the cached state together with `PqRunConditions` at the top of the chain.
+- `ChainHolds.of_advanceSlotAcross_quiet`, preservation: at a PQ epoch end the slot takes `PqEpochSupplyOpenAt`, or `Quiet` alone.
+- `RunHolds.advanceSlotAcross_exists_ok_pq` and `RunHolds.of_advanceSlotAcross_pq` (`Totality/Run`), one slot: they take local forms of the early inputs and of the guarded conditions, read at the one state, not the multi-slot predicates below.
+- `advanceSlotsAcross_exists_ok_of_run_pq` and `processSlotsAcross_exists_ok_of_run_pq` (`Totality/Run`): the multi-slot forms, for any preset and configuration.
 - `processSlotsAcross_exists_ok_mainnetIzar` (`Totality/Run`): the mainnet form, from `pqRunConditions_mainnet`.
-- `measure_le_of_head_quiet` (`Totality/QuietHead`): from PQ, with no flag set, justification, the score updates and the rewards raise no measure that reads only the registry, the balances and the pending deposits. It bounds a successful prefix and does not say that the epoch succeeds.
-- `PqRunInputs.of_quiet` (`Totality/PqQuietRun`): at a quiet PQ epoch end, the run gives every input of `processEpoch_exists_ok_of_run`, with slack 0, the count arm at the run's load, and the moved room from the successful prefix to `moved`.
+- `measure_le_of_head_quiet` (`Totality/QuietHead`): from PQ, with no flag set and the registry within its limit, a successful prefix of justification, the score updates and the rewards raises no measure that meets both `DeltasRaise` and `ReadsSupply`. Reading only the registry, the balances and the pending deposits does not suffice: penalties can raise a measure that counts zero balances. The lemma does not say that the epoch succeeds.
+- `PqRunInputs.of_quiet` (`Totality/PqQuietRun`): at a quiet PQ epoch end, the run gives the `PqRunInputs` argument of `processEpoch_exists_ok_of_run`, with slack 0, the count arm at the run's load, and the moved room from the successful prefix to `moved`. The draws, upgrade and other premises of that theorem stay separate.
 
 The supply step composes `measure_le_of_head_quiet` at balances plus pending deposits with `supply_le_of_tail`.
 The potential step instantiates it at `sharedPotential` at the next epoch and supplies only the PQ callback of `processEpoch_supplyPotential_le`, which keeps its tail, balance matching, consolidation invariant and slashed accounting.
 
 ### Premises
 
-The generic run theorems take, at the states the run reaches:
+The multi-slot run theorems take, at the states the run reaches:
 
 - `SignersEarlyBeforePq`: before PQ, in the first two epochs, the signers hold at most the active balance.
 - `PqEarlyEpochsOpen`: from PQ, in the first two epochs, each epoch end meets `PqEpochOpenAt` at `BlockStep.zero`, even when it is quiet. The two epochs count from the first epoch of the run, never from a later state.
@@ -3095,6 +3098,7 @@ The generic run theorems take, at the states the run reaches:
 
 `processSlotsAcross_exists_ok_mainnetIzar` takes `config.ScheduledFrom Config.mainnet`, a start epoch of at most 2^40, a later slot within the start epoch plus 562,949, the mainnet start bounds and a budget of 2^57 Gwei.
 It proves `PqRunConditions` and keeps the other premises above.
+`ScheduledFrom` does not make the fork slot reachable, and a run in range may end no epoch at PQ.
 `RunHolds.scheduled` still excludes the tag `.izar`, and `ScenarioEnds` is unchanged.
 
 ### The mainnet figures
@@ -3136,7 +3140,7 @@ The chain success corollary passes its open inputs as the left case; the preserv
 
 ### Coverage
 
-The mainnet form is conditional and not yet witnessed (pq-orbit-swarm task 438).
+The mainnet form is conditional and not yet witnessed (pq-orbit-swarm task 438): no joint witness reaches a completed PQ epoch end.
 A finite schedule does not show a crossing.
 A witness needs registrations that are effective by the upgrade, and a run that advances through the due slot and through a completed PQ epoch end.
 
@@ -12402,7 +12406,9 @@ The upgrade merge still uses `withdrawalMaxEffectiveBalance_setMax_pq`.
 Its request reader gets the bound from the required `0x01` credentials.
 `switchToCompoundingValidator_lookup` keeps its disjunction for readers and proves its left arm.
 
-## CUT: run totality covers the epoch rewards only before PQ
+## CUT (historical): run totality covered the epoch rewards only before PQ
+
+**Historical.** This records the cut as it was made. Since then `processEpoch_exists_ok_of_run` has a conditional PQ arm that takes `PqRunInputs`, the generic chain advances take open inputs (`PqEpochsOpen`), and empty-slot runs have `_pq` forms ([entry](#runs-of-empty-slots-cross-pq-epoch-ends-pq-orbit-swarm-task-413)).
 
 **What is cut.** The run and chain totality theorems no longer show that an epoch transition at PQ succeeds.
 - `processEpoch_exists_ok_of_run` (`Totality/RunStep`) takes `early : fork < .pq`, and its PQ arm is gone.
@@ -12411,7 +12417,7 @@ Its request reader gets the bound from the required `0x01` credentials.
 - `RunConditions.fit`, `horizon` and `half` hold for each fork `f < .pq`, at `capMaxAt preset f`.
 - So `runConditions_mainnet` closes at the same figures as before the pin (2^57 Gwei, scores up to 2^23, 2.25 · 10^6 epochs), but only for runs whose epochs end before PQ.
 - `processEpoch_total_of_pq` and `processEpoch_total_of_pq_records` (`Totality/EpochElectra`) keep their statements; no run theorem reads them now.
-- For runs of empty slots the `_pq` forms of `Totality/Run` cross PQ epoch ends ([entry](#runs-of-empty-slots-cross-pq-epoch-ends-pq-orbit-swarm-task-413)); the theorems above keep the cut.
+- The old empty-slot wrappers of `Totality/Run` still take `EpochsBeforePq`; their `_pq` forms cross PQ epoch ends ([entry](#runs-of-empty-slots-cross-pq-epoch-ends-pq-orbit-swarm-task-413)).
 
 **Why.** From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-get_max_effective_balance) the largest effective balance is 8192 ETH.
 At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 unless the participating stake is near the total.
@@ -12686,7 +12692,7 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - **Still open:** the head fits and the `fits` input of `PqEpochSupplyInputs`; `RunBounded.of_processEpoch` and `processEpoch_supplyPotential_le` keep `pqSupply`/`pqRewards` as premises, which chains discharge. Retiring the reserve does not prove that the orbit adds nothing; the epoch orbit term now carries it.
   The arithmetic obstruction of task [#124](https://github.com/ethlabs-org/pq-orbit-swarm/issues/124) above closes the `fits` input neither way.
   No reached counterexample is claimed.
-- **Readers:** RunStep, ChainHolds, Run, ChainRun, ChainBlock and DirectSafety/Includable, where `ReserveFree` becomes `PqEpochSupplyOpen` (R1). The `_pq` forms of Run read `PqEpochOpenAt` in the first two epochs of a run ([entry](#runs-of-empty-slots-cross-pq-epoch-ends-pq-orbit-swarm-task-413)); the other Run and ChainRun advances read neither, since they end each epoch before PQ.
+- **Readers:** RunStep, ChainHolds, Run, ChainRun, ChainBlock and DirectSafety/Includable, where `ReserveFree` becomes `PqEpochSupplyOpen` (R1). The `_pq` forms of Run read `PqEpochOpenAt` in the first two epochs of a run ([entry](#runs-of-empty-slots-cross-pq-epoch-ends-pq-orbit-swarm-task-413)). The generic ChainRun advances take `PqEpochsOpen`. The old Run wrappers and the mainnet chain wrappers take `EpochsBeforePq`, so their epochs end before PQ.
 
 ## The upward band of hysteresis fails at PQ, and a per-validator band replaces it
 

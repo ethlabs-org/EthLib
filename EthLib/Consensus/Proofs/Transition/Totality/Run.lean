@@ -10,7 +10,10 @@ A run of slots advances a state one slot at a time, with the upgrades due on the
 
 Each state that it reaches keeps the invariant, the shape of the state and the bounds of the run.
 
-So every slot advance within the horizon succeeds, under four hypotheses on the states reached.
+So every slot advance within the horizon succeeds, under hypotheses on the states reached.
+
+The `_pq` forms replace the cut before PQ with open inputs in the first two epochs and the run's
+arithmetic at Izar's cap after them; the other hypotheses stay.
 -/
 
 @[expose] public section
@@ -222,7 +225,8 @@ An epoch it ends may be from PQ.
 
 In the first two epochs of the run such an end meets its open inputs.
 
-After them it reads only the run's arithmetic at Izar's cap, since no one has signed. -/
+After them no one has signed, and the run's arithmetic at Izar's cap replaces the open inputs; the
+other premises stay. -/
 theorem RunHolds.advanceSlotAcross_exists_ok_pq
     [∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
@@ -338,7 +342,7 @@ theorem RunHolds.advanceSlotAcross_exists_ok
 
 An epoch it ends from PQ meets its open inputs in the first two epochs of the run.
 
-After them such an end reads only the run's arithmetic at Izar's cap. -/
+After them the run's arithmetic at Izar's cap replaces the open inputs; the other premises stay. -/
 theorem RunHolds.of_advanceSlotAcross_pq {start : RunStart}
     {budget epochs lastEpoch startEpoch : Nat} {forked next : ForkedBeaconState preset}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
@@ -607,7 +611,8 @@ private theorem advanceSlotsAcross_run
 
 In its first two epochs a PQ epoch end meets its open inputs (`PqEarlyEpochsOpen`).
 
-From the third epoch no one has signed, so such an end reads only `PqRunConditions`. -/
+From the third epoch no one has signed, so `PqRunConditions` replaces the open inputs there.
+-/
 theorem advanceSlotsAcross_exists_ok_of_run_pq
     [∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
@@ -905,15 +910,17 @@ theorem pqRunConditions_mainnet (startEpoch : Nat) :
       Preset.epochIssuanceBeforeAltair, root, budgetRoot]
     decide
 
-/-- On a mainnet schedule that reaches Izar, every slot advance within 562949 epochs succeeds.
+/-- On a finite ordered mainnet-based schedule, every slot advance within 562949 epochs succeeds.
 
 In the first two epochs of the run a PQ epoch end takes its open inputs (`PqEarlyEpochsOpen`).
 
-No state is yet known to meet these hypotheses; pq-orbit-swarm task 438 tracks a witness. -/
+No joint witness through a completed PQ epoch end is known; pq-orbit-swarm task 438 tracks one. -/
 theorem processSlotsAcross_exists_ok_mainnetIzar {forked : ForkedBeaconState Preset.mainnet}
-    -- The configuration is mainnet with its fork epochs moved, so Izar can be due.
+    -- The configuration is mainnet with its fork epochs moved and ordered, Izar below the sentinel.
     --
-    -- From the third epoch of the run, a PQ epoch end reads only `pqRunConditions_mainnet`.
+    -- This does not make the fork slot reachable, and a run may end no epoch at PQ.
+    --
+    -- From the third epoch, `pqRunConditions_mainnet` replaces the open PQ inputs.
     (scheduled : config.ScheduledFrom Config.mainnet)
     -- The epoch of the state is at most `2^40`.
     {slot : Slot} (early : (getCurrentEpoch forked.state).toNat ≤ 2 ^ 40)
