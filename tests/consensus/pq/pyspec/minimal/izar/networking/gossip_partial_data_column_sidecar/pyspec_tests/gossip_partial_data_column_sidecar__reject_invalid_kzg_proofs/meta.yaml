@@ -1,0 +1,12 @@
+topic: partial_data_column_sidecar
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+- {block: 
+    block_0x4ff96414df4dca201fa9286a181b06f9ce701499aafd00acc884a4476bb18f36}
+messages:
+- {group_id: 
+    partial_data_column_group_id_0xebc87d06b060c067e0cb0094aeb029ed1747014957d11e0052962910f3e2eaa8,
+  column_index: 0, message: 
+    partial_data_column_sidecar_0x2c841411e18e2cc8fa05305facb50bfada52daaf6578eb7815e82e9cbe0aef80,
+  expected: reject, reason: invalid sidecar kzg proofs}

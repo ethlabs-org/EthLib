@@ -1,0 +1,86 @@
+topic: execution_payload_bid
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+- {block: 
+    block_0xba6885330d7079919da3a15efbf8841a692b7d5ebc1b19e2f89cfbad3045dd7b}
+- {block: 
+    block_0xe0019fd4de05bc48bf8187fd6fcd445f8b55ccfc487c7c0ee8790dcadb1a73d6}
+- {block: 
+    block_0x940c4b7c604269879edcaa252b4eeca4f0e1d5f0a0cca1a1f5ca0268017ea0e3}
+- {block: 
+    block_0x89629f30fa770b3f16c9113240757386a63b7b92210b9895fa5d4465d8aa938e}
+- {block: 
+    block_0x84da203869d25fefcdddc37720ce1c935530818f5b44a4cce1c81ce1856c6ef6}
+- {block: 
+    block_0xf678a0269f580141573f9f1628125b94011cd81a207739ae2c6c5c7c7390f1d0}
+- {block: 
+    block_0xee74ab584a17bfa97ea4ee96420cb57de8e7a71ef1fb60ebd75df7665b536f36}
+- {block: 
+    block_0xb77cfedff8ff3764e7d638716e8ba4aba87b324eea090490e93694fbbdd17173}
+- {block: 
+    block_0xf8e460f291621bcd48961d7153d4d6318f746d1a1093c3994f0f41bf2bd7c8e3}
+- {block: 
+    block_0xe6dc17b64a033852dbd043391971b03e107a93353674b80ec2bfa35d67529015}
+- {block: 
+    block_0xfbe9caaaa5b1e45205f06b6baf919e750e4a2f77af1cc89bc5c0fccab935bfde}
+- {block: 
+    block_0x0e9a57502dc64b7a445c069c3e76e74f8ef97cb8a38ae1cfa283ef3372602286}
+- {block: 
+    block_0x5b6775c6c09bb17e721e76d41025db2cfaa998d9a314a2e50ed1a3f1bd595c84}
+- {block: 
+    block_0xa529bca714d93e401188e98f878d91337be19a0e021fb22a76e3d4d0016c1f13}
+- {block: 
+    block_0xe81d536ed24ae301ce19fa018f757689b4a03a1abf94b9dfd9341006deef2460}
+- {block: 
+    block_0xe429f7085997e4b9d977ed3b14a51accada08d2a8d2961a47bc18997e5960620}
+- {block: 
+    block_0x31f1b32125db2625540e5d4ee80c4de1875b06243262bd85dc0f0952a3c1641b}
+- {block: 
+    block_0xfdd38ad23a9210143db42ab2e14c28b1e9a7b07bbdbd5e3df01a9ec5bb70d587}
+- {block: 
+    block_0x95c6d4f167108eded4d8a406f81b267596dfedde65b74367ee5f59179740cc32}
+- {block: 
+    block_0x57c279465e2af6d19653edcbff4d8f6311439683b195dd2ed117658e1bf7d08f}
+- {block: 
+    block_0xd6d224d9effc8768f47ff3e560e9d96f64a708cec7fdc9e9dc0cc9ff670f9933}
+- {block: 
+    block_0x45d60ab62b9198b70cee70659f922d517a8b7b455bcb538bc035df7e5217478c}
+- {block: 
+    block_0xdd405016638f52e4b295d100823feaf82b4f56a17a16fe4956ee1009c05fcc8a}
+- {block: 
+    block_0x632cb6d133c34af7c54a3fcc5ac15a843f544f303bcaa5deb307bedacfa61d54}
+- {block: 
+    block_0x4937bd0376031324be5349337518aefddca0a82c6f257d99fb665f11de9a7731}
+- {block: 
+    block_0x9919d0a890c05a9159f757d933df5bda6b56f3ecdd63769fc161a4d04e30b982}
+- {block: 
+    block_0xbca8f3ab5fad2125c556c59064a4596ea7a2b787d3917559f57f1cafc34abb43}
+- {block: 
+    block_0x79955d31300978c43cad84de3dbd0a4ddf8dafb12a10f8c7241de38ff02c3946}
+- {block: 
+    block_0x5872c093158eeeeea9528d1c03f32dbabd1b903fea210b0617708dfe51427b73}
+- {block: 
+    block_0x38f7cbc21fe52f15eafcc73f40dd06c2cc127d521694e5e85aa91ea9c3db9e29}
+- {block: 
+    block_0xa8059e83c7d881b13bd68945e5bfdebe3ed164c8874c46ee7df3b18a5bd92930}
+- {block: 
+    block_0xc8c7c34d16223c49ca32e1a0c512d046e43e5d24e2adb098905f767c1c859b9a}
+- {block: 
+    block_0xab6877e593efecb960c9390a2521a22a71d52d4dd2f9e65cb757e989e595f803, 
+    payload: 
+    execution_payload_envelope_0xd9b5f4c39af78a08f3b469a90f04716dcb2d22425240d3c002865ebb8ee7ac07}
+messages:
+- {current_time_ms: 198050, message: 
+    proposer_preferences_0x6a79cb2b4a8ad6b2982e1c71c975c4e33ac427ceba38627eb23a46d04db557ca,
+  expected: valid}
+- {message: 
+    execution_payload_envelope_0xd9b5f4c39af78a08f3b469a90f04716dcb2d22425240d3c002865ebb8ee7ac07,
+  expected: valid}
+- {current_time_ms: 202540, message: 
+    execution_payload_bid_0x0f6980495a70e04ee873711bb7dc442bfa66744cbddd13c500f49481cee4496b,
+  expected: valid}
+- {current_time_ms: 202550, message: 
+    execution_payload_bid_0x2e592928551e015460b772f1ec3a2513652d6c949fa49886f89e6fd3174e3ba3,
+  expected: ignore, reason: builder has reached its bid limit for this slot and 
+    parent}

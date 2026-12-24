@@ -1,0 +1,9 @@
+topic: proposer_slashing
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+messages:
+- {message: 
+    proposer_slashing_0xf2ee8bf9b877834a41bb4435696cccd74894e3e801ed52387a41156e68fe1b5a,
+  expected: reject, reason: invalid proposer slashing signature}
+bls_setting: 1

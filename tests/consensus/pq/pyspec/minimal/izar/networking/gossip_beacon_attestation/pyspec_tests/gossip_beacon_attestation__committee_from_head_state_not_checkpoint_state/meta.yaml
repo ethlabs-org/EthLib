@@ -1,0 +1,13 @@
+topic: beacon_attestation
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+- {block: 
+    block_0xba6885330d7079919da3a15efbf8841a692b7d5ebc1b19e2f89cfbad3045dd7b}
+messages:
+- {subnet_id: 0, current_time_ms: 96500, message: 
+    single_attestation_0xf5db5d9e96fde753f1ed65ed0de5aa48c8e5ec485436b4aea986f546aa822013,
+  expected: valid}
+- {subnet_id: 0, current_time_ms: 96500, message: 
+    single_attestation_0x02d684c81ff177eb2b0b65cf290b50e95efce9db11d332eb87d0e7ac794b9ee1,
+  expected: reject, reason: attester is not a member of the committee}

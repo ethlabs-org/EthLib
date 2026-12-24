@@ -1,0 +1,8 @@
+topic: beacon_attestation
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+messages:
+- {subnet_id: 0, current_time_ms: 192501, message: 
+    single_attestation_0x23c6bfb591ad67587a9b75eea8f1a2d90a6e953cf2ae867ca96e5caa15afb760,
+  expected: ignore, reason: attestation epoch is not current or previous epoch}

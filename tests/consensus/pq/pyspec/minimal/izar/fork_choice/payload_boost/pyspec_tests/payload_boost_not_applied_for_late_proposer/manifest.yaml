@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: fork_choice
+handler: payload_boost
+suite: pyspec_tests
+case: payload_boost_not_applied_for_late_proposer

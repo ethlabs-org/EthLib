@@ -1,0 +1,50 @@
+- {tick: 25}
+- checks:
+    time: 25
+    head:
+      slot: 0
+      root: '0xaf28228731f68c900723c46acf9b6462ded91b8154a1c3ef71657aac941abd95'
+      payload_status: 0
+    justified_checkpoint:
+      epoch: 0
+      root: '0xaf28228731f68c900723c46acf9b6462ded91b8154a1c3ef71657aac941abd95'
+    finalized_checkpoint:
+      epoch: 0
+      root: '0xaf28228731f68c900723c46acf9b6462ded91b8154a1c3ef71657aac941abd95'
+    proposer_boost_root: '0x0000000000000000000000000000000000000000000000000000000000000000'
+- {block: 
+    block_0x4faa613931f109c57f0238398fecbf47b58db185245604241586a5a9a2e580b8, 
+    valid: true}
+- checks:
+    time: 25
+    head:
+      slot: 4
+      root: '0x4faa613931f109c57f0238398fecbf47b58db185245604241586a5a9a2e580b8'
+      payload_status: 0
+    justified_checkpoint:
+      epoch: 0
+      root: '0xaf28228731f68c900723c46acf9b6462ded91b8154a1c3ef71657aac941abd95'
+    finalized_checkpoint:
+      epoch: 0
+      root: '0xaf28228731f68c900723c46acf9b6462ded91b8154a1c3ef71657aac941abd95'
+    proposer_boost_root: '0x4faa613931f109c57f0238398fecbf47b58db185245604241586a5a9a2e580b8'
+- checks:
+    proposer_boost_root: '0x4faa613931f109c57f0238398fecbf47b58db185245604241586a5a9a2e580b8'
+- {block: 
+    block_0x8d4421a9e16f5027bbf8f0001d404c54002f5db19b7d1a92ebdf27f9cf50dc53, 
+    valid: true}
+- checks:
+    time: 25
+    head:
+      slot: 4
+      root: '0x4faa613931f109c57f0238398fecbf47b58db185245604241586a5a9a2e580b8'
+      payload_status: 0
+    justified_checkpoint:
+      epoch: 0
+      root: '0xaf28228731f68c900723c46acf9b6462ded91b8154a1c3ef71657aac941abd95'
+    finalized_checkpoint:
+      epoch: 0
+      root: '0xaf28228731f68c900723c46acf9b6462ded91b8154a1c3ef71657aac941abd95'
+    proposer_boost_root: '0x4faa613931f109c57f0238398fecbf47b58db185245604241586a5a9a2e580b8'
+- checks:
+    proposer_boost_root: '0x4faa613931f109c57f0238398fecbf47b58db185245604241586a5a9a2e580b8'

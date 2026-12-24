@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: rewards
+handler: leak
+suite: pyspec_tests
+case: full_random_ten_epoch_leak

@@ -1,0 +1,22 @@
+topic: proposer_preferences
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+- {block: 
+    block_0xba6885330d7079919da3a15efbf8841a692b7d5ebc1b19e2f89cfbad3045dd7b}
+- {block: 
+    block_0x893db5246f9eb208f4c35f1bf4be05995ffc1e606961fbf073704e5eafbcb14e}
+- {block: 
+    block_0x1f37a012a7c1944d4dbe06243db3b707ea72242e7a6f6e6056b5cc873380ca2f}
+- {block: 
+    block_0xe8370efe44cf9fb8a3a109c3247f41b1956e696ecedd38dc1057a0b72a0cc676}
+- {block: 
+    block_0x2285a0df0f5034c17de709babf7ff32f277e2f1bf889d8f55960932dc89e6b52}
+- {block: 
+    block_0xbf6de205513a4e5b1816cb6420dd1911bfaf446e29911c055a83729caa825160}
+- {block: 
+    block_0xb9d3b9633492795b7398e10ef92aa723b984b69f6c6dadbc3813b455a84b4f9a}
+messages:
+- {current_time_ms: 48100, message: 
+    proposer_preferences_0x40c916aebb4e46edf7c9a4c5df31744e108e097c7a21b51ddcdfbd3e19112cd4,
+  expected: valid}

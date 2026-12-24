@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: operations
+handler: attestation
+suite: pyspec_tests
+case: invalid_signatures_one_short_within_committee

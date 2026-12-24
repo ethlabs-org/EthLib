@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: operations
+handler: deposit_request
+suite: pyspec_tests
+case: xmss_deposit_request

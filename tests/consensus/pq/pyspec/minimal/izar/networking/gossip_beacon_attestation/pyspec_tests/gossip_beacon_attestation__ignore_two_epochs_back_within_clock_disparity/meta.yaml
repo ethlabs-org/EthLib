@@ -1,0 +1,13 @@
+topic: beacon_attestation
+blocks:
+- {block: 
+    block_0x16db3fd3cc092c34f0578afd4328dc8845a9c317841b68f96bd7f15da34e957a}
+messages:
+- {subnet_id: 0, current_time_ms: 96000, message: 
+    single_attestation_0x0e735f63db9e2fe3714e47699ea126920c16f5e57a3976ea63b560087e923400,
+  expected: ignore, reason: attestation epoch is older than the head state's 
+    previous epoch}
+- {subnet_id: 0, current_time_ms: 96500, message: 
+    single_attestation_0x0e735f63db9e2fe3714e47699ea126920c16f5e57a3976ea63b560087e923400,
+  expected: ignore, reason: attestation epoch is older than the head state's 
+    previous epoch}

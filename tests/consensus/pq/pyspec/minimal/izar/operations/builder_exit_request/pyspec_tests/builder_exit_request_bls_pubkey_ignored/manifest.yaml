@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: operations
+handler: builder_exit_request
+suite: pyspec_tests
+case: builder_exit_request_bls_pubkey_ignored

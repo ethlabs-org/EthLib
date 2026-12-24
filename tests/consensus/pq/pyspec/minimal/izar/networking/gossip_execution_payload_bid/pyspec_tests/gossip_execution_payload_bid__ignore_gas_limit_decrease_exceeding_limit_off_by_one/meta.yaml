@@ -1,0 +1,51 @@
+topic: execution_payload_bid
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+- {block: 
+    block_0xba6885330d7079919da3a15efbf8841a692b7d5ebc1b19e2f89cfbad3045dd7b}
+- {block: 
+    block_0x893db5246f9eb208f4c35f1bf4be05995ffc1e606961fbf073704e5eafbcb14e}
+- {block: 
+    block_0x1f37a012a7c1944d4dbe06243db3b707ea72242e7a6f6e6056b5cc873380ca2f}
+- {block: 
+    block_0xe8370efe44cf9fb8a3a109c3247f41b1956e696ecedd38dc1057a0b72a0cc676}
+- {block: 
+    block_0x2285a0df0f5034c17de709babf7ff32f277e2f1bf889d8f55960932dc89e6b52}
+- {block: 
+    block_0xbf6de205513a4e5b1816cb6420dd1911bfaf446e29911c055a83729caa825160}
+- {block: 
+    block_0xb9d3b9633492795b7398e10ef92aa723b984b69f6c6dadbc3813b455a84b4f9a}
+- {block: 
+    block_0x0957356d252cd0eb563cb715b02f46720b515d19ffb9ebabe74a775aaa9862b4}
+- {block: 
+    block_0x349212df3610ccb075f818e2297f77d3a748f6931fd481f22493f98566d4fd63}
+- {block: 
+    block_0xbaec074f009fac63c5730b920a47800f36e523f1a18586b671d391a38f68c48d}
+- {block: 
+    block_0x96808631203c6ea2f05f6820c96b98a4453246a2019a4bcdab5a341f47301fc9}
+- {block: 
+    block_0xe6736dd7349c7073f70ccd91172b6996fb3c4c42e421ea46840f9d602996c81d}
+- {block: 
+    block_0xa966d6c22e6d0de2d3dc8430d40ad3a8233ae8452da3e25f49ef88ec91bcb1fc}
+- {block: 
+    block_0xb887e61d298671a14892c5b307b0be76ba50a8135cadb659cbc9232a977d9a16}
+- {block: 
+    block_0x9237aa2dbcf4440b7f31e42f3a4d139d8917ac6b5664b5f36c841379d98ab163}
+- {block: 
+    block_0xd661932e6d1ad5549ae8f1185ab9354d07577d151311d16f432db1e213339d41, 
+    payload: 
+    execution_payload_envelope_0xef85fa4fa16f38118399da2070d178806a956e98b23da180cc367eb30f790c1f}
+finalized_checkpoint: {epoch: 1, block: 
+    block_0x0957356d252cd0eb563cb715b02f46720b515d19ffb9ebabe74a775aaa9862b4}
+messages:
+- {current_time_ms: 96050, message: 
+    proposer_preferences_0xaa6ea8a2b642b42ce358e45c1a5a3a4f8264c28230710e971575c7e9533e7d8d,
+  expected: valid}
+- {message: 
+    execution_payload_envelope_0xef85fa4fa16f38118399da2070d178806a956e98b23da180cc367eb30f790c1f,
+  expected: valid}
+- {current_time_ms: 100500, message: 
+    execution_payload_bid_0xfe6b81641f0ecd639105bb1bb2eb21ccf3d85621a7cd0f165b2f35862f815fd9,
+  expected: ignore, reason: bid's gas limit is not compatible with the 
+    proposer's target}

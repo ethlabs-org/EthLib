@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: epoch_processing
+handler: attesting_set_update
+suite: pyspec_tests
+case: entry_budget_accumulates_while_entrant_waits

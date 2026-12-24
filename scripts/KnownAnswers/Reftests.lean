@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Exports.ForkChoice
 public import EthLib.Consensus.Exports.GossipValidation
 public import EthLib.Consensus.Exports.Rewards
+public import EthLib.Consensus.Exports.Ssz
 public import EthLib.Consensus.Exports.Custody
 public import EthLib.Consensus.Exports.Transition
 public import EthLib.Consensus.Transition.ForkBoundary
@@ -175,18 +176,20 @@ def epochProcessing (s : Suite) (handler : String) (case : System.FilePath) : Ve
   let config ← configOf s.presetName case s.config
   let post ← postOf case
   -- One test of the specification catches the overflow of a withdrawable epoch, on purpose.
-  let result := Consensus.Exports.runEpochStep config handler state
-  let step :=
-    if handler == "registry_updates" && case.fileName == some "invalid_large_withdrawable_epoch"
-    then match result, post with
+  let overflows :=
+    handler == "registry_updates" && case.fileName == some "invalid_large_withdrawable_epoch"
+  let agrees (result : Result (Consensus.BeaconState s.preset s.fork)) (post : Option ByteArray) :
+      Except String Unit :=
+    if overflows then match result, post with
       | .error (code, reason), none =>
         check (code != 0 && notARejection reason) s!"rejected otherwise: {reason}"
       | _, _ => .error "the step must overflow"
     else stateAgrees result post
+  let step := agrees (Consensus.Exports.runEpochStep config handler state) post
   if !(← (case / "pre_epoch.ssz_snappy").pathExists) then return step
   let before ← objectOf (Consensus.BeaconState s.preset s.fork) case "pre_epoch"
   let checks := checksOf (← yamlOf case "meta")
-  let whole := stateAgrees
+  let whole := agrees
     (EthLib.Exports.toResult none (Consensus.processEpoch config checks before))
     (← postOf case "post_epoch")
   return step.bind fun _ => whole.mapError fun reason => s!"the whole epoch: {reason}"
@@ -464,6 +467,20 @@ def gossipBlock (case : System.FilePath) (entry : Json) : IO GossipBlockInput :=
   return { kind := if flag entry "failed" then 1 else if flag entry "pending" then 2 else 0
            status, data := ← bytesOf case name, envelope, late := flag entry "late" }
 
+/-- The store with the finalized checkpoint that a case puts in place of its own.
+
+`tests/formats/networking/gossip_validation.md` uses it wherever validation reads finalization. -/
+def overrideFinalized (s : Suite) (store : Consensus.Store s.preset s.fork)
+    (checkpoint : Consensus.Checkpoint) : Consensus.Store s.preset s.fork :=
+  -- A state takes it only from the epoch after the checkpoint's.
+  --
+  -- Earlier, the finality delay of its next epoch transition underflows.
+  let blockStates := store.blockStates.map fun _ state =>
+    if checkpoint.epoch < Consensus.computeEpochAtSlot s.preset state.slot then
+      { state with finalizedCheckpoint := checkpoint }
+    else state
+  { store with finalizedCheckpoint := checkpoint, blockStates }
+
 /-- The messages of a gossip case in turn, against the store of its anchor and later blocks. -/
 def gossip (s : Suite) (case : System.FilePath) : Verdict := do
   let info ← yamlOf case "meta"
@@ -490,11 +507,14 @@ def gossip (s : Suite) (case : System.FilePath) : Verdict := do
             | return .error "a block has no root"
           pure root
       pure (some (epoch.toUInt64, root))
-  let (store, statuses) ← match Consensus.Exports.gossipCaseStore (preset := s.preset)
+  let (built, statuses) ← match Consensus.Exports.gossipCaseStore (preset := s.preset)
       (fork := s.fork) config checks (← bytesOf case "state") (← bytesOf case anchorName) blocks
-      finalized with
+      none with
     | .ok built => pure built
     | .error (_, reason) => return .error s!"the store is not built: {reason}"
+  let store := match finalized with
+    | none => built
+    | some (epoch, root) => overrideFinalized s built { epoch, root }
   let messages := arr info "messages"
   let wanted := messages.toList.map fun m => (str? m "expected", str? m "reason")
   let got ← if topic == "partial_data_column_sidecar" then
@@ -552,6 +572,76 @@ def custody (s : Suite) (handler : String) (case : System.FilePath) : Verdict :=
     | _ => none
   return check (result == some want) s!"the result is {result}, not {want}"
 
+/-! ## SSZ -/
+
+/-- The type of a container, list or bit list that a case names, at a preset and a fork.
+
+The export names most containers, and the lists of a block or a payload have their names here. -/
+def sszTypeOf (preset : Consensus.Preset) (fork : Base.Fork) (name : String) :
+    Option Consensus.Exports.Container :=
+  -- From Izar these three have a layout that the export's lookup does not give.
+  --
+  -- The state's registries switch to it by the fork, and an attestation has a type of its own.
+  if .izar ≤ fork && name == "Validator" then
+    some { type := Consensus.Validator, codec := Consensus.Validator.sszAt fork }
+  else if .izar ≤ fork && name == "Builder" then
+    some { type := Consensus.Builder, codec := Consensus.Builder.sszAt fork }
+  else if .pq ≤ fork && name == "SingleAttestation" then
+    some ⟨Consensus.SingleAttestationPq⟩
+  else match Consensus.Exports.containerOf preset fork name with
+  | some container => some ⟨container.type⟩
+  | none => match name with
+    | "AggregationBits" =>
+      some ⟨Serialization.Ssz.LimitedForkBitlist .glamsterdam fork
+        (Consensus.maxAttesters preset fork)⟩
+    | "Attestations" => some ⟨Consensus.Attestations preset fork⟩
+    | "AttesterSlashings" => some ⟨Consensus.AttesterSlashings preset fork⟩
+    | "AttestingIndices" =>
+      some ⟨Serialization.Ssz.LimitedForkList .glamsterdam fork Consensus.ValidatorIndex
+        (Consensus.maxAttesters preset fork)⟩
+    | "AttestingSet" => some ⟨Consensus.AttestingSet preset⟩
+    | "AttestingSetIndices" => some ⟨Consensus.AttestingSetIndices preset⟩
+    | "BlobKZGCommitments" => some ⟨Consensus.BlobKZGCommitments preset fork⟩
+    | "BuilderDepositRequests" => some ⟨Consensus.BuilderDepositRequests preset⟩
+    | "BuilderExitRequests" => some ⟨Consensus.BuilderExitRequests preset⟩
+    | "BuilderPQRegistrationRequests" => some ⟨Consensus.BuilderPQRegistrationRequests preset⟩
+    | "CellsBitList" => some ⟨Consensus.CellsBitList preset fork⟩
+    | "DataColumn" =>
+      some ⟨Serialization.Ssz.LimitedForkList .glamsterdam fork Cryptography.Kzg.Cell
+        preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat⟩
+    | "KZGProofs" =>
+      some ⟨Serialization.Ssz.LimitedForkList .glamsterdam fork Cryptography.Kzg.KZGProof
+        preset.MAX_BLOB_COMMITMENTS_PER_BLOCK.toNat⟩
+    | "ConsolidationRequests" => some ⟨Consensus.ConsolidationRequests preset fork⟩
+    | "ProposerSlashings" => some ⟨Consensus.ProposerSlashings preset fork⟩
+    | "Transactions" => some ⟨Consensus.Transactions preset fork⟩
+    | "ValidatorPQRegistrationRequests" =>
+      some ⟨Consensus.ValidatorPQRegistrationRequests preset⟩
+    | "WithdrawalRequests" => some ⟨Consensus.WithdrawalRequests preset fork⟩
+    | "Withdrawals" => some ⟨Consensus.Withdrawals preset fork⟩
+    | _ => none
+
+/-- The bytes must decode to a value with the case's root, and encode again to the same bytes.
+
+A case with no root holds bytes above a limit, which must not decode. -/
+def sszStatic (s : Suite) (name : String) (case : System.FilePath) : Verdict := do
+  let some container := sszTypeOf s.preset s.fork name
+    | return .error "EthLib has no container of this name"
+  let bytes ← bytesOf case "serialized"
+  if !(← (case / "roots.yaml").pathExists) then
+    return check (SszType.deserialize container.type bytes).toOption.isNone
+      "decodes, and is above a limit"
+  let some want := (get? (← yamlOf case "roots") "root").bind hexOf
+    | return .error "the case has no root"
+  match SszType.deserialize container.type bytes with
+  | .error e => return .error s!"does not decode: {reprStr e}"
+  | .ok value =>
+    match SszType.hashTreeRoot value, SszType.serialize value with
+    | .ok root, .ok again =>
+      if Base.packBytes root != want then return .error "another root"
+      return check (again == bytes) "another encoding"
+    | _, _ => return .error "the value has no root or no encoding"
+
 /-! ## The tree of cases -/
 
 /-- The cases on which EthLib disagrees with the specification today, with what EthLib gives.
@@ -586,7 +676,9 @@ def runCase (s : Suite) (runner handler : String) (case : System.FilePath) : Ver
   | "operations" => operations s handler case
   | "epoch_processing" => epochProcessing s handler case
   | "rewards" => rewards s case
-  | "random" => blocks s case
+  -- A finality case has the files of a case of blocks.
+  | "random" | "finality" => blocks s case
+  | "ssz_static" => sszStatic s handler case
   | "sanity" =>
     if handler == "blocks" then blocks s case
     else if handler == "slots" then slots s case
@@ -629,6 +721,10 @@ def handlerCases (s : Suite) (forkName runner : String) (handler : System.FilePa
 
 /-- Every family of the tree: one for each preset, fork, runner and handler, with its name. -/
 def families (root : System.FilePath) : IO (Array (String × IO Tally)) := do
+  -- Each listed case must be in the tree, or its entry would pass unread.
+  for (path, _) in knownDisagreements do
+    unless ← (root / "tests/consensus/pq/pyspec" / path).isDir do
+      throw (IO.userError s!"a listed disagreement has no case: {path}")
   let mut all := #[]
   for presetDir in ← caseDirs (root / "tests/consensus/pq/pyspec") do
     let presetName := presetDir.fileName.getD ""

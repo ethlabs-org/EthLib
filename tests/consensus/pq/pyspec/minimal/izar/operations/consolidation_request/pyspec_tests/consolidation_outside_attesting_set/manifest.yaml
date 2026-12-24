@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: operations
+handler: consolidation_request
+suite: pyspec_tests
+case: consolidation_outside_attesting_set

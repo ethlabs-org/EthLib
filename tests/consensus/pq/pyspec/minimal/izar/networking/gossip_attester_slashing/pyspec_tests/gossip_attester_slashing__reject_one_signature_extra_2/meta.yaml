@@ -1,0 +1,9 @@
+topic: attester_slashing
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+messages:
+- {current_time_ms: 0, message: 
+    attester_slashing_0x6e74d50656bcd0e9b3be778f111ac3882e1472bfa356c23d49671da8fb1c0fc4,
+  expected: reject, reason: indexed attestation 2 has the wrong number of 
+    signatures}

@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: operations
+handler: withdrawal_request
+suite: pyspec_tests
+case: outside_attesting_set_partial_withdrawal

@@ -1,0 +1,11 @@
+topic: attester_slashing
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+messages:
+- {current_time_ms: 0, message: 
+    attester_slashing_0xc90cd77d7bc8fa6b0b75c7b7c12f5e7236877cf49a1706735ea232f9d51c86fc,
+  expected: valid}
+- {current_time_ms: 0, message: 
+    attester_slashing_0xc90cd77d7bc8fa6b0b75c7b7c12f5e7236877cf49a1706735ea232f9d51c86fc,
+  expected: ignore, reason: all attester slashing indices already seen}

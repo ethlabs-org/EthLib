@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: sanity
+handler: blocks
+suite: pyspec_tests
+case: outside_attesting_set_proposes_blocks

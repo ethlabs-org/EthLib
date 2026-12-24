@@ -1,0 +1,11 @@
+topic: execution_payload
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+- {block: 
+    block_0x5c6a7b8382a415e95fe53c9a67fd913fed8a7883a34c6ca1d1b77d1b9cbfbdaa}
+messages:
+- {message: 
+    execution_payload_envelope_0xd15edc0bf71deeb9733f95f48b79ab41053fd11798e2ecffa45c0a7c7e93a969,
+  expected: reject, reason: payload's gas limit does not match the bid's gas 
+    limit}
