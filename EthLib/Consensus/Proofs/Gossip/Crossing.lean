@@ -583,7 +583,7 @@ theorem vote_ignored_of_accepted_hezeVote {hezeSeen : Seen} {hezeTimeMs hezeSubn
         simp [dataIndexOutcome, fresh, index', seenBlock, seenState, clock, bind, Except.bind,
           pure, Except.pure, ignoreUnless, rejectUnless, andThenM, andThen]⟩
     | accept =>
-      exact ⟨"attestation epoch is before the PQ upgrade", by
+      exact ⟨"attestation epoch is before the izar upgrade", by
         simp [dataIndexOutcome, fresh, index', seenBlock, seenState, clock, sameEpoch, early, bind,
           Except.bind, pure, Except.pure, ignoreUnless, rejectUnless, andThenM, andThen]⟩
 

@@ -203,7 +203,7 @@ def validateSingleAttestation (seen : Seen) (statuses : PayloadStatuses)
     "attestation epoch does not match target epoch").andThenM fun _ => do
   -- IGNORE unless the target epoch is the upgrade epoch or later.
   (ignoreUnless (config.IZAR_FORK_EPOCH ≤ data.target.epoch)
-    "attestation epoch is before the PQ upgrade").andThenM fun _ => do
+    "attestation epoch is before the izar upgrade").andThenM fun _ => do
   let head ← view.blockState view.head
   -- IGNORE when the target is more than one epoch before the head state.
   let next ← (addChecked data.target.epoch 1).mapError .arith
