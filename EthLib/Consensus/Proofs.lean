@@ -370,6 +370,7 @@ public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Signed
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.SlashedKept
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Slashings
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Start
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.VoluntaryExits
 public import EthLib.Consensus.Proofs.Transition.BlockCredits
 public import EthLib.Consensus.Proofs.Transition.BlockLedger
 public import EthLib.Consensus.Proofs.Transition.BlockRewards
