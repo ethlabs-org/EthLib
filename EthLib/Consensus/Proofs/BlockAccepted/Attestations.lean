@@ -173,17 +173,20 @@ theorem ValidAttestation.indexed {attestation : Attestation preset .pq}
   obtain ⟨attesters, attestersOk, nonempty, count, signed⟩ := valid.signed
   have fits : attesters.length ≤ maxAttesters preset .pq :=
     Nat.le_trans (length_getAttestingIndices_le attestersOk) attestation.aggregationBits.bound
+  have registered : ∀ index ∈ attesters, index.toNat < state.validators.data.size :=
+    fun _ member => lt_size_of_mem_getActiveValidatorIndices inRange
+      (mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk member)
   refine ⟨⟨⟨attesters.toArray, by simpa using fits⟩, attestation.data, attestation.signature⟩,
-    ?_, ValidIndexed.isValidIndexedAttestation ⟨by simpa using nonempty, ?_, by simpa using count,
-      fun position index signature atIndex atSignature => ?_⟩⟩
+    ?_, ValidIndexed.isValidIndexedAttestation ⟨by simpa using nonempty, ?_, ?_,
+      fun before => absurd before (by decide), fun _ => by simpa using count,
+      fun _ position index signature atIndex atSignature => ?_⟩⟩
   · simp only [getIndexedAttestation, attestersOk, bind, Except.bind, indexedAttestationOf]
     rw [dite_eq_left fits]
     rfl
   · simpa using (sortedSet_eq_self (getAttestingIndices_sorted attestersOk)).symm
+  · exact fun index member => registered index (by simpa using member)
   · have listed : attesters[position]? = some index := by simpa using atIndex
-    have inside := lt_size_of_mem_getActiveValidatorIndices inRange
-      (mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk
-        (List.mem_of_getElem? listed))
+    have inside := registered index (List.mem_of_getElem? listed)
     refine ⟨_, getValidator_eq_ok_iff.mpr (Array.getElem?_eq_getElem inside), ?_⟩
     have verifies := signed position index signature listed atSignature
     simp only [getValidatorXmssPubkey, Array.getElem?_eq_getElem inside] at verifies

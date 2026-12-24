@@ -19,8 +19,8 @@ namespace EthLib.Consensus
 
 open Base
 
-variable {preset : Preset} {fork : Base.Fork} {config : Config} {start : RunStart} {step : BlockStep}
-  {limits : BlockLimits} {budget epochs lastEpoch startEpoch blocks : Nat}
+variable {preset : Preset} {fork : Base.Fork} {config : Config} {start : RunStart}
+  {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch startEpoch blocks : Nat}
   {state : BeaconState preset fork}
 
 /-- **A state of a chain has room for the exits of one more block.**
