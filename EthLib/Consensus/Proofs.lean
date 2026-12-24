@@ -12,6 +12,7 @@ public import EthLib.Consensus.Proofs.BlockAccepted.HonestAttestations
 public import EthLib.Consensus.Proofs.BlockAccepted.HonestPayload
 public import EthLib.Consensus.Proofs.BlockAccepted.HonestProposer
 public import EthLib.Consensus.Proofs.BlockAccepted.Operations
+public import EthLib.Consensus.Proofs.BlockAccepted.SyncAggregate
 public import EthLib.Consensus.Proofs.LegacyKeccakKeys
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.AccountableBound
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.BoundaryPricing
