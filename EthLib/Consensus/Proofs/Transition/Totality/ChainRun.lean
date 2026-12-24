@@ -603,8 +603,8 @@ The Phase 0 beacon chain specification sets 16 deposits, §Presets, Max operatio
 
 The Electra beacon chain specification sets 16 withdrawal requests, §Presets, Execution. -/
 def BlockLimits.mainnet : BlockLimits :=
-  -- Its deposits and deposit requests bring in at most 10,000 ETH.
-  { deposits := 10 ^ 13,
+  -- Its deposits and deposit requests bring in at most 200,000 ETH.
+  { deposits := 2 * 10 ^ 14,
     -- It applies at most 16 deposits.
     joins := 16,
     -- It raises the validators plus the pending deposits by at most `2^14`.
@@ -656,19 +656,20 @@ theorem blockLimits_mainnet_of_body {fork : Fork} (before : fork < .glamsterdam)
 
 /-- Before Gloas, a mainnet block body is within the mainnet limits under two conditions.
 
-Its deposits and deposit requests bring in at most `10^13` Gwei.
+Its deposits and deposit requests bring in at most `2 * 10^14` Gwei.
 
 Its slashings name at most `2^10` validators. -/
 theorem BlockBounded.mainnet {fork : Fork} (before : fork < .glamsterdam)
     {body : BeaconBlockBody Preset.mainnet fork}
-    (deposits : blockDepositAmount body ≤ 10 ^ 13) (slashings : blockSlashingCount body ≤ 2 ^ 10) :
+    (deposits : blockDepositAmount body ≤ 2 * 10 ^ 14)
+    (slashings : blockSlashingCount body ≤ 2 ^ 10) :
     BlockBounded BlockLimits.mainnet body :=
   have limits := blockLimits_mainnet_of_body before body
   ⟨deposits, limits.1, limits.2.1, slashings, limits.2.2⟩
 
 /-- The step of a block on mainnet, which covers the mainnet limits at a budget of `2^57` Gwei.
 
-The chain deposits at most a million ETH and raises the load by `2^24`.
+The chain deposits at most 8 million ETH and raises the load by `2^24`.
 
 Over the chain it may slash any number of validators, at most `2^10` a block.
 
@@ -696,7 +697,7 @@ def BlockStep.mainnet : BlockStep :=
     --
     -- The attestations of one block pay at most 70,315 ETH at the budget.
     rewards := 6 * 10 ^ 9, departures := 19 * 10 ^ 15, cap := 70315 * 10 ^ 9,
-    -- The top of the potential over 6500 epochs is about 345 million ETH.
+    -- The top of the potential over 6500 epochs is about 364 million ETH.
     --
     -- The whistleblower rewards of the chain are at most 778,000 ETH.
     --
@@ -708,8 +709,8 @@ def BlockStep.mainnet : BlockStep :=
     --
     -- The slashed balances rise by at most 400 million ETH.
     whistle := 778 * 10 ^ 12, slashed := 4 * 10 ^ 17,
-    allowance := { deposits := 10 ^ 15, load := 2 ^ 24 },
-    reserve := { deposits := 10 ^ 13, load := 2 ^ 14 } }
+    allowance := { deposits := 8 * 10 ^ 15, load := 2 ^ 24 },
+    reserve := { deposits := 2 * 10 ^ 14, load := 2 ^ 14 } }
 
 /-- On mainnet the step covers the limits, at a budget of `2^57` Gwei and over 6500 epochs. -/
 theorem blockStep_covers_mainnet (startEpoch : Nat) :
@@ -794,9 +795,9 @@ theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 4
   -- It counts the slashed bound in the slashed balances.
   have top : RunStart.chainTop (RunStart.mainnet startEpoch) Preset.mainnet BlockStep.mainnet 6500 =
       { RunStart.mainnet startEpoch with
-        supply := 36 * 10 ^ 15 + 208032 * 10 ^ 9 + (6500 + 1 + 1) * (6 * 10 ^ 9) +
+        supply := 48 * 10 ^ 15 + 208032 * 10 ^ 9 + (6500 + 1 + 1) * (6 * 10 ^ 9) +
           19 * 10 ^ 15 + 70315 * 10 ^ 9 +
-          778 * 10 ^ 12 + (10 ^ 15 + 10 ^ 13)
+          778 * 10 ^ 12 + (8 * 10 ^ 15 + 2 * 10 ^ 14)
         effective := 36 * 10 ^ 15 + 208032 * (16 * 32 * 10 ^ 9)
         load := 2 ^ 22 + 2 * (2 ^ 24 + 2 ^ 14)
         ceiling := startEpoch + 2 ^ 20 + 208032 * 2 ^ 32
@@ -854,7 +855,9 @@ theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 4
   · simp only [RunStart.mainnet, longest]
     omega
 
-/-- On mainnet, after a chain of blocks within the mainnet limits, the advance succeeds. -/
+/-- On mainnet, after a chain of blocks within the mainnet limits, the advance succeeds.
+
+The limits hold at every fork, but only before Gloas do the body types bound part of them. -/
 theorem processSlotsAcross_exists_ok_of_chain_mainnet
     -- The first epoch, the blocks counted at the start state, the chain's blocks, their spending.
     {startEpoch blocks count : Nat}
@@ -864,11 +867,19 @@ theorem processSlotsAcross_exists_ok_of_chain_mainnet
     -- The first epoch of the chain is at most `2^40`.
     (early : startEpoch ≤ 2 ^ 40)
     -- The state keeps the facts of a chain with the mainnet start, step and budget of `2^57` Gwei.
+    --
+    -- The start allows 48 million ETH in balances and pending deposits, and scores of `2^12`.
+    --
+    -- On 2026-12-24 mainnet held 44,876,845 ETH, and its largest score was 20.
     (holds : ChainHolds Config.mainnet (RunStart.mainnet startEpoch) BlockStep.mainnet (2 ^ 57)
       startEpoch blocks forked.state)
     -- A chain of `count` blocks within the mainnet limits takes `forked` to `reached`.
+    --
+    -- A block deposits at most 200,000 ETH; the largest on mainnet deposited 163,200 ETH.
     (reaches : ChainReaches Config.mainnet checks BlockLimits.mainnet forked count spent reached)
-    -- The blocks of the chain spend at most the mainnet allowance.
+    -- The blocks of the chain spend at most the mainnet allowance, 8 million ETH of deposits.
+    --
+    -- The largest deposits of 6501 epochs in a row on mainnet were 4,843,717 ETH.
     (spentLe : spent ≤ BlockStep.mainnet.allowance)
     -- The slot is after the slot of the state reached.
     (later : reached.state.slot < slot)
