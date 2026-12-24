@@ -12,6 +12,8 @@ Not yet released.
 PQ-FORK.md describes the model and its limits.
 
 - Added: `CrossingView`, a Heze store and an Izar store with a head, and its checks `validateSingleAttestation`, `validatePayloadAttestationMessage`, `validateBeaconBlock`, `validateExecutionPayloadBid`, `validateProposerPreferences`, `validateProposerSlashing` and `validateAttesterSlashing`, in `Gossip/Crossing.lean`.
+- Added: `CrossingView.validateExecutionPayloadEnvelope` and `CrossingView.validateDataColumnSidecar`, in `Gossip/CrossingPayload.lean`.
+- Added: `validateExecutionPayloadEnvelopeWith`, the checks of an envelope with the highest gas limit given.
 - Added: `BackfillError.noKeyForScheme`, which `backfillBlock` gives when the state has no key for the scheme of a block, instead of `invalidSignature`.
 - Added: `Status.isOnOtherFork`, whether the status of a peer names another fork digest.
 - Added: `CrossingView.isConsistent`, whether one node could hold both parts of a crossing view.

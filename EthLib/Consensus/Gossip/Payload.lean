@@ -65,10 +65,13 @@ where
   termination_by child.slot.toNat
   decreasing_by exact UInt64.lt_iff_toNat_lt.mp _lower
 
-/-- From Gloas: the checks of a signed envelope on its topic. -/
-def validateExecutionPayloadEnvelope (config : Config) (checks : SignatureChecks)
+/-- From Gloas: the checks of a signed envelope, with the highest gas limit of a payload given.
+
+A node at a fork boundary finds that limit across the forks, and the other checks read one store. -/
+def validateExecutionPayloadEnvelopeWith (config : Config) (checks : SignatureChecks)
     (blockHashOf : BlockHashOf preset fork) (seen : Seen) (store : Store preset fork)
     (gloas : .glamsterdam ≤ fork)
+    (maxPayloadGasLimit : BeaconBlock preset fork → Except ForkChoiceError UInt64)
     (signed : SignedExecutionPayloadEnvelope preset fork) :
     Except ForkChoiceError ValidationResult :=
   let envelope := signed.message
@@ -119,7 +122,7 @@ def validateExecutionPayloadEnvelope (config : Config) (checks : SignatureChecks
   -- A transaction uses at least `MIN_TRANSACTION_GAS`.
   --
   -- The limit is the highest one after the parent payload, which can exceed the payload's own.
-  let maxGasLimit ← store.getMaxPayloadGasLimit gloas block
+  let maxGasLimit ← maxPayloadGasLimit block
   let maxTransactions ← (divChecked maxGasLimit config.MIN_TRANSACTION_GAS).mapError .arith
   (rejectUnless (payload.transactions.data.size ≤ maxTransactions.toNat)
     "too many transactions").andThenM fun _ =>
@@ -148,6 +151,15 @@ def validateExecutionPayloadEnvelope (config : Config) (checks : SignatureChecks
   let valid ←
     (verifyExecutionPayloadEnvelopeSignature config checks state gloas signed).mapError .transition
   return rejectUnless valid "invalid envelope signature"
+
+/-- From Gloas: the checks of a signed envelope on its topic. -/
+def validateExecutionPayloadEnvelope (config : Config) (checks : SignatureChecks)
+    (blockHashOf : BlockHashOf preset fork) (seen : Seen) (store : Store preset fork)
+    (gloas : .glamsterdam ≤ fork)
+    (signed : SignedExecutionPayloadEnvelope preset fork) :
+    Except ForkChoiceError ValidationResult :=
+  validateExecutionPayloadEnvelopeWith config checks blockHashOf seen store gloas
+    (store.getMaxPayloadGasLimit gloas) signed
 
 /-- The keys after a valid envelope: its block root and its builder.
 
