@@ -34,39 +34,44 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 The balance also covers all that the builder owes.
 
-The record may differ from the given one in its balance only. -/
+The record may differ from the given one in its balance only.
+
+`topUps` is what deposits still to come add to the balance. -/
 def BuilderCanPay (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
-    (index : BuilderIndex) (builder : Builder) (amount : Nat) : Prop :=
+    (index : BuilderIndex) (builder : Builder) (amount : Nat) (topUps : Nat := 0) : Prop :=
   ∃ balance : Gwei,
     (state.builders gloas).data[index.toNat]? = some { builder with balance } ∧
-      pendingBuilderTotal state gloas index + amount ≤ balance.toNat
+      pendingBuilderTotal state gloas index + amount ≤ balance.toNat + topUps
 
 /-- A step that keeps the builders, their payments and their withdrawals keeps what one can pay. -/
-theorem BuilderCanPay.of_eq {index : BuilderIndex} {builder : Builder} {amount : Nat}
+theorem BuilderCanPay.of_eq {index : BuilderIndex} {builder : Builder} {amount topUps : Nat}
     (builders : after.builders = state.builders)
     (payments : after.builderPendingPayments = state.builderPendingPayments)
     (withdrawals : after.builderPendingWithdrawals = state.builderPendingWithdrawals)
-    (pays : BuilderCanPay state gloas index builder amount) :
-    BuilderCanPay after gloas index builder amount := by
+    (pays : BuilderCanPay state gloas index builder amount topUps) :
+    BuilderCanPay after gloas index builder amount topUps := by
   obtain ⟨balance, found, enough⟩ := pays
   exact ⟨balance, by rw [builders]; exact found,
     by simpa only [pendingBuilderTotal, payments, withdrawals] using enough⟩
 
 /-- The payment of the parent takes at most the value that an old parent adds. -/
 private theorem BuilderCanPay.settleParentPayment {index : BuilderIndex} {builder : Builder}
-    {amount : Nat}
-    (pays : BuilderCanPay state gloas index builder (lateParentValue state gloas index + amount))
+    {amount topUps : Nat}
+    (pays : BuilderCanPay state gloas index builder (lateParentValue state gloas index + amount)
+      topUps)
     (computed : settleParentPayment state gloas = .ok after) :
-    BuilderCanPay after gloas index builder amount := by
+    BuilderCanPay after gloas index builder amount topUps := by
   obtain ⟨balance, found, enough⟩ := pays
   have total := pendingBuilderTotal_settleParentPayment_le computed index
   exact ⟨balance, by rw [settleParentPayment_builders computed]; exact found, by omega⟩
 
 /-- Writing a builder at another position keeps what a builder can pay. -/
 private theorem BuilderCanPay.putBuilder {index : BuilderIndex} {builder other : Builder}
-    {amount position : Nat} {inside : position < (state.builders gloas).data.size}
-    (pays : BuilderCanPay state gloas index builder amount) (apart : position ≠ index.toNat) :
-    BuilderCanPay (state.putBuilder gloas position inside other) gloas index builder amount := by
+    {amount topUps position : Nat} {inside : position < (state.builders gloas).data.size}
+    (pays : BuilderCanPay state gloas index builder amount topUps)
+    (apart : position ≠ index.toNat) :
+    BuilderCanPay (state.putBuilder gloas position inside other) gloas index builder amount
+      topUps := by
   obtain ⟨balance, found, enough⟩ := pays
   exact ⟨balance, by simpa [BeaconState.putBuilder, apart] using found, enough⟩
 
@@ -74,14 +79,14 @@ private theorem BuilderCanPay.putBuilder {index : BuilderIndex} {builder other :
 
 A new builder takes the place only of a builder that can already withdraw. -/
 private theorem BuilderCanPay.addBuilderToRegistry {index : BuilderIndex} {builder : Builder}
-    {amount : Nat} {pubkey : Cryptography.Bls.BLSPubkey} {version : UInt8}
+    {amount topUps : Nat} {pubkey : Cryptography.Bls.BLSPubkey} {version : UInt8}
     {address : ExecutionAddress} {deposited : Gwei} {slot : Slot} {xmssPubkey : XMSSPubkey}
-    (pays : BuilderCanPay state gloas index builder amount)
+    (pays : BuilderCanPay state gloas index builder amount topUps)
     (stays : builder.withdrawableEpoch = FAR_FUTURE_EPOCH)
     (early : getCurrentEpoch state ≠ FAR_FUTURE_EPOCH)
     (computed : addBuilderToRegistry state gloas pubkey version address deposited slot xmssPubkey =
       .ok after) :
-    BuilderCanPay after gloas index builder amount ∧
+    BuilderCanPay after gloas index builder amount topUps ∧
       getIndexForNewBuilder state gloas ≠ index.toNat := by
   obtain ⟨balance, found, enough⟩ := pays
   have insideIndex := (Array.getElem?_eq_some_iff.mp found).1
@@ -107,12 +112,13 @@ private theorem BuilderCanPay.addBuilderToRegistry {index : BuilderIndex} {build
 
 /-- A builder deposit keeps what a builder that has not started to exit can pay. -/
 private theorem BuilderCanPay.processBuilderDepositRequest
-    {index : BuilderIndex} {builder : Builder} {amount : Nat} {request : BuilderDepositRequest}
-    (pays : BuilderCanPay state gloas index builder amount)
+    {index : BuilderIndex} {builder : Builder} {amount topUps : Nat}
+    {request : BuilderDepositRequest}
+    (pays : BuilderCanPay state gloas index builder amount topUps)
     (stays : builder.withdrawableEpoch = FAR_FUTURE_EPOCH)
     (early : getCurrentEpoch state ≠ FAR_FUTURE_EPOCH)
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
-    BuilderCanPay after gloas index builder amount := by
+    BuilderCanPay after gloas index builder amount topUps := by
   unfold Consensus.processBuilderDepositRequest at computed
   split at computed
   · cases computed
@@ -167,6 +173,185 @@ private theorem BuilderCanPay.processBuilderDepositRequest
         exact pays.putBuilder same
       · obtain ⟨_, _, _, _, rfl⟩ := computed
         exact pays.putBuilder same
+
+/-! ## The deposits of the parent payload to the builder -/
+
+/-- The key under which a builder deposit looks up its builder. -/
+def builderDepositKey (fork : Base.Fork) (request : BuilderDepositRequest) :
+    Cryptography.Bls.BLSPubkey :=
+  if .izar ≤ fork then
+    requestPubkey (computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials)
+  else request.pubkey
+
+/-- What a builder deposit adds to the balance of a registered builder, the first with its key.
+
+From Izar, a deposit with a legacy key must also name the address of the builder. -/
+def builderTopUp (fork : Base.Fork) (builder : Builder) (request : BuilderDepositRequest) : Nat :=
+  if isBuilderWithdrawalCredential request.withdrawalCredentials = true ∧
+      builderDepositKey fork request = builder.pubkey ∧
+      (.izar ≤ fork → isLegacyPubkey request.pubkey.bytes = true →
+        builder.executionAddress = credentialAddress request.withdrawalCredentials)
+  then request.amount.toNat else 0
+
+/-- No builder before an index has a key. -/
+private def FirstWithKey (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
+    (index : BuilderIndex) (pubkey : Cryptography.Bls.BLSPubkey) : Prop :=
+  ∀ position < index.toNat, ∀ builder, (state.builders gloas).data[position]? = some builder →
+    builder.pubkey ≠ pubkey
+
+/-- Writing a builder with another key keeps the first builder with a key. -/
+private theorem FirstWithKey.putBuilder {index : BuilderIndex}
+    {pubkey : Cryptography.Bls.BLSPubkey} {position : Nat} {other : Builder}
+    {inside : position < (state.builders gloas).data.size}
+    (first : FirstWithKey state gloas index pubkey)
+    (apart : position < index.toNat → other.pubkey ≠ pubkey) :
+    FirstWithKey (state.putBuilder gloas position inside other) gloas index pubkey := by
+  intro before lt builder found
+  by_cases same : position = before
+  · subst same
+    simp only [BeaconState.putBuilder, Array.getElem?_set_self inside, Option.some.injEq] at found
+    exact found ▸ apart lt
+  · exact first before lt builder (by simpa [BeaconState.putBuilder, same] using found)
+
+/-- Registering a builder with another key keeps the first builder with a key. -/
+private theorem FirstWithKey.addBuilderToRegistry {index : BuilderIndex}
+    {key pubkey : Cryptography.Bls.BLSPubkey} {version : UInt8} {address : ExecutionAddress}
+    {deposited : Gwei} {slot : Slot} {xmssPubkey : XMSSPubkey}
+    (first : FirstWithKey state gloas index pubkey) (other : key ≠ pubkey)
+    (computed : addBuilderToRegistry state gloas key version address deposited slot xmssPubkey =
+      .ok after) : FirstWithKey after gloas index pubkey := by
+  simp only [Consensus.addBuilderToRegistry, bind_ok_iff] at computed
+  obtain ⟨_, _, computed⟩ := computed
+  split at computed
+  · cases computed
+    exact first.putBuilder fun _ => other
+  · cases computed
+    intro before lt builder found
+    simp only [Array.getElem?_push] at found
+    split at found
+    · exact Option.some.inj found ▸ other
+    · exact first before lt builder found
+
+/-- A builder deposit adds its top-up to the balance of the builder. -/
+private theorem BuilderCanPay.processBuilderDepositRequest_topUp
+    {index : BuilderIndex} {builder : Builder} {amount topUps : Nat}
+    {request : BuilderDepositRequest}
+    (pays : BuilderCanPay state gloas index builder amount
+      (builderTopUp fork builder request + topUps))
+    (first : FirstWithKey state gloas index builder.pubkey)
+    (stays : builder.withdrawableEpoch = FAR_FUTURE_EPOCH)
+    (early : getCurrentEpoch state ≠ FAR_FUTURE_EPOCH)
+    (computed : Consensus.processBuilderDepositRequest config checks state gloas request =
+      .ok after) :
+    BuilderCanPay after gloas index builder amount topUps ∧
+      FirstWithKey after gloas index builder.pubkey := by
+  have whole := computed
+  obtain ⟨balance, found, enough⟩ := pays
+  have insideIndex := (Array.getElem?_eq_some_iff.mp found).1
+  -- When the deposit does not top up the builder, the earlier law gives what it can pay.
+  have untouched : builderTopUp fork builder request = 0 →
+      BuilderCanPay after gloas index builder amount topUps := fun none =>
+    BuilderCanPay.processBuilderDepositRequest ⟨balance, found, by omega⟩ stays early whole
+  unfold Consensus.processBuilderDepositRequest at computed
+  split at computed
+  · rename_i credential
+    cases computed
+    exact ⟨untouched (by simp [builderTopUp, credential]), first⟩
+  rename_i credential
+  have credentialOk : isBuilderWithdrawalCredential request.withdrawalCredentials = true := by
+    simpa using credential
+  unfold applyBuilderDepositRequest at computed
+  dsimp only at computed
+  change (match findBuilderByPubkey state gloas (builderDepositKey fork request) with
+    | none => _ | some index => _) = _ at computed
+  split at computed
+  · -- No builder has the key, so the deposit names another one.
+    rename_i missing
+    have other : builderDepositKey fork request ≠ builder.pubkey := by
+      intro same
+      have absent := Array.findFinIdx?_eq_none_iff.mp missing
+      have held := absent _ (Array.mem_of_getElem? found)
+      simp [same] at held
+    refine ⟨untouched (by simp [builderTopUp, other]), ?_⟩
+    by_cases izar : .izar ≤ fork
+    rotate_left
+    · simp only [izar, ↓reduceIte] at computed
+      obtain ⟨verdict, -, computed⟩ := bind_ok_iff.mp computed
+      split at computed
+      · exact first.addBuilderToRegistry
+          (by simpa only [builderDepositKey, izar, ↓reduceIte] using other) computed
+      · cases computed
+        exact first
+    simp only [izar, ↓reduceIte] at computed
+    obtain ⟨position, -, rest⟩ := bind_ok_iff.mp computed
+    obtain ⟨added, addedOk, exited⟩ := bind_ok_iff.mp rest
+    have kept := first.addBuilderToRegistry
+      (by simpa only [builderDepositKey, izar, ↓reduceIte] using other) addedOk
+    split at exited
+    · obtain ⟨inside, _, rfl⟩ := initiateBuilderExit_eq_ok_iff.mp (liftAccessor_ok.mp exited)
+      have key := fun lt => kept _ lt _ (Array.getElem?_eq_getElem inside)
+      exact kept.putBuilder key
+    · cases exited
+      exact kept
+  · rename_i position located
+    have named := (Array.findFinIdx?_eq_some_iff.mp located).1
+    have earliest := (Array.findFinIdx?_eq_some_iff.mp located).2
+    rw [beq_iff_eq] at named
+    -- Another position holds another key, since the builder is the first with its own.
+    have elsewhere : position.val ≠ index.toNat →
+        builderDepositKey fork request ≠ builder.pubkey := by
+      intro apart same
+      rcases Nat.lt_or_gt_of_ne apart with lt | gt
+      · exact first _ lt _ (Array.getElem?_eq_getElem position.isLt) (named.trans same)
+      · have held := earliest ⟨index.toNat, insideIndex⟩ gt
+        rw [Array.getElem?_eq_getElem insideIndex, Option.some.injEq] at found
+        simp [found, same] at held
+    obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
+    split at computed
+    · rename_i refused
+      cases computed
+      refine ⟨untouched ?_, first⟩
+      by_cases apart : position.val = index.toNat
+      · -- A legacy deposit from another address changes nothing.
+        have read : (state.builders gloas).data[position] = { builder with balance } := by
+          have read := found
+          rw [← apart, Array.getElem?_eq_getElem position.isLt, Option.some.injEq] at read
+          exact read
+        simp only [read, Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at refused
+        simp only [builderTopUp]
+        rw [ite_eq_right]
+        exact fun counted => refused.2 (counted.2.2 refused.1.1 refused.1.2)
+      · simp [builderTopUp, elsewhere apart]
+    · rename_i accepted
+      by_cases apart : position.val = index.toNat
+      · -- A deposit to this builder raises its balance.
+        have read : (state.builders gloas).data[position] = { builder with balance } := by
+          have read := found
+          rw [← apart, Array.getElem?_eq_getElem position.isLt, Option.some.injEq] at read
+          exact read
+        have counted : builderTopUp fork builder request = request.amount.toNat := by
+          simp only [read, Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, not_and,
+            Decidable.not_not] at accepted
+          rw [read] at named
+          simp only [builderTopUp]
+          rw [ite_eq_left]
+          exact ⟨credentialOk, named.symm, fun izar legacy => accepted ⟨izar, legacy⟩⟩
+        simp only [read, stays, ne_eq, not_true_eq_false, false_and, ↓reduceIte, bind_ok_iff,
+          liftAccessor_ok, liftArith, mapError_ok_iff, addChecked_ok_iff, pure, Except.pure,
+          Except.ok.injEq] at computed
+        obtain ⟨_, rfl, raised, ⟨_, sum⟩, rfl⟩ := computed
+        refine ⟨⟨raised, by simp [BeaconState.putBuilder, apart, stays], ?_⟩,
+          first.putBuilder fun lt => absurd apart (Nat.ne_of_lt lt)⟩
+        change pendingBuilderTotal state gloas index + amount ≤ _
+        omega
+      · refine ⟨untouched (by simp [builderTopUp, elsewhere apart]), ?_⟩
+        have key : (state.builders gloas).data[position].pubkey ≠ builder.pubkey :=
+          fun same => elsewhere apart (named.symm.trans same)
+        split at computed
+        all_goals
+          simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at computed
+          obtain ⟨_, _, _, _, rfl⟩ := computed
+          exact first.putBuilder fun _ => key
 
 /-- An exit request that names another key keeps what a builder can pay.
 
@@ -266,12 +451,37 @@ private theorem BuilderCanPay.processWithdrawals {index : BuilderIndex} {builder
   simp only [builderBalance, kept, found] at lowered
   omega
 
-/-- The parent payload keeps what a builder can pay, beyond the value that an old parent adds.
+/-- What the parent payload of a body adds to what a builder owes: the value of an old parent.
+
+A block that does not build on that payload adds nothing. -/
+def parentPayloadDebt (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
+    (body : BeaconBlockBody preset fork) (index : BuilderIndex) : Nat :=
+  if (body.signedExecutionPayloadBid gloas).message.parentBlockHash =
+      (state.latestExecutionPayloadBid gloas).blockHash
+  then lateParentValue state gloas index else 0
+
+/-- What the parent payload of a body deposits to a builder.
+
+A block that does not build on that payload deposits nothing.
+
+The deposits go to the first builder with their key. -/
+def parentPayloadTopUps (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
+    (body : BeaconBlockBody preset fork) (index : BuilderIndex) (builder : Builder) : Nat :=
+  if (body.signedExecutionPayloadBid gloas).message.parentBlockHash =
+        (state.latestExecutionPayloadBid gloas).blockHash ∧
+      (findBuilderByPubkey state gloas builder.pubkey).map (·.val) = some index.toNat
+  then (((body.parentExecutionRequests gloas).builderDeposits gloas).data.toList.map
+    (builderTopUp fork builder)).sum else 0
+
+/-- The parent payload keeps what a builder can pay, with the deposits to that builder.
+
+It may add the value of an old parent to what the builder owes.
 
 No request of the payload may start the exit of the builder. -/
 theorem BuilderCanPay.processParentExecutionPayload
     {index : BuilderIndex} {builder : Builder} {amount : Nat} {body : BeaconBlockBody preset fork}
-    (pays : BuilderCanPay state gloas index builder (lateParentValue state gloas index + amount))
+    (pays : BuilderCanPay state gloas index builder (parentPayloadDebt state gloas body index +
+      amount) (parentPayloadTopUps state gloas body index builder))
     (stays : builder.withdrawableEpoch = FAR_FUTURE_EPOCH)
     (early : getCurrentEpoch state ≠ FAR_FUTURE_EPOCH)
     (size : (after.builders gloas).data.size < 2 ^ 64)
@@ -279,24 +489,67 @@ theorem BuilderCanPay.processParentExecutionPayload
       request.pubkey = builder.pubkey → request.sourceAddress ≠ builder.executionAddress)
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     BuilderCanPay after gloas index builder amount := by
-  rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, consolidated, funded, exited, _, _, _, settledOk, depositsOk,
+  rcases processParentExecutionPayload_ok computed with ⟨empty, -, rfl⟩ |
+    ⟨full, settled, _, _, consolidated, funded, exited, _, _, _, settledOk, depositsOk,
       withdrawalsOk, consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
   · obtain ⟨balance, found, enough⟩ := pays
+    simp only [parentPayloadDebt, parentPayloadTopUps, empty, false_and, ↓reduceIte] at enough
     exact ⟨balance, found, by omega⟩
+  simp only [parentPayloadDebt, full, ↓reduceIte] at pays
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
   have paid := (pays.settleParentPayment settledOk).of_eq frame.builders frame.payments
     frame.withdrawals
   have slot : consolidated.slot = state.slot :=
     frame.slot.trans (payloadInputs_settleParentPayment settledOk).slot
   -- Deposits of builders keep the slot, so the epoch stays before the far future one.
-  have deposited := foldlM_ok_invariant (fun s : BeaconState preset fork =>
-      s.slot = state.slot ∧ BuilderCanPay s gloas index builder amount)
-    (fun s _ _ before ok => by
-      refine ⟨?_, before.2.processBuilderDepositRequest stays
-        (by simpa only [getCurrentEpoch, before.1] using early) ok⟩
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
-      exact before.1) ⟨slot, paid⟩ buildersOk
+  have slots : ∀ {s t : BeaconState preset fork} {request : BuilderDepositRequest},
+      Consensus.processBuilderDepositRequest config checks s gloas request = .ok t →
+        t.slot = s.slot := by
+    intro s t request ok
+    obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+    rfl
+  have deposited : BuilderCanPay funded gloas index builder amount := by
+    by_cases first : (findBuilderByPubkey state gloas builder.pubkey).map (·.val) =
+        some index.toNat
+    · -- Each deposit to the builder raises its balance.
+      simp only [parentPayloadTopUps, full, first, and_self, ↓reduceIte] at paid
+      have start : FirstWithKey consolidated gloas index builder.pubkey := by
+        obtain ⟨position, located, same⟩ := Option.map_eq_some_iff.mp first
+        have earliest := (Array.findFinIdx?_eq_some_iff.mp located).2
+        intro before lt other found
+        rw [frame.builders, settleParentPayment_builders settledOk] at found
+        obtain ⟨inside, eq⟩ := Array.getElem?_eq_some_iff.mp found
+        have place : position.val = index.toNat := same
+        have apart := earliest ⟨before, inside⟩ (show before < position.val by omega)
+        subst eq
+        simpa using apart
+      have walk : ∀ (requests : List BuilderDepositRequest) {s t : BeaconState preset fork},
+          s.slot = state.slot → FirstWithKey s gloas index builder.pubkey →
+          BuilderCanPay s gloas index builder amount
+            (requests.map (builderTopUp fork builder)).sum →
+          requests.foldlM (Consensus.processBuilderDepositRequest config checks · gloas ·) s =
+            .ok t → BuilderCanPay t gloas index builder amount := by
+        intro requests
+        induction requests with
+        | nil =>
+          intro s t _ _ pays ok
+          cases ok
+          exact pays
+        | cons request rest ih =>
+          intro s t slotEq first pays ok
+          rw [List.foldlM_cons, bind_ok_iff] at ok
+          obtain ⟨middle, step, ok⟩ := ok
+          rw [List.map_cons, List.sum_cons] at pays
+          obtain ⟨next, nextFirst⟩ := pays.processBuilderDepositRequest_topUp first stays
+            (by simpa only [getCurrentEpoch, slotEq] using early) step
+          exact ih ((slots step).trans slotEq) nextFirst next ok
+      exact walk _ slot start paid buildersOk
+    · simp only [parentPayloadTopUps, first, and_false, ↓reduceIte] at paid
+      exact (foldlM_ok_invariant (fun s : BeaconState preset fork =>
+          s.slot = state.slot ∧ BuilderCanPay s gloas index builder amount)
+        (fun s _ _ before ok => ⟨(slots ok).trans before.1,
+          before.2.processBuilderDepositRequest stays
+            (by simpa only [getCurrentEpoch, before.1] using early) ok⟩) ⟨slot, paid⟩ buildersOk).2
   -- Exit requests keep the number of builders.
   have sizes : ∀ {s t : BeaconState preset fork} {request : BuilderExitRequest},
       Consensus.processBuilderExitRequest config s gloas request = .ok t →
@@ -332,7 +585,7 @@ theorem BuilderCanPay.processParentExecutionPayload
         (by rw [sizes step]; exact size)
         (pays.processBuilderExitRequest size (apart request List.mem_cons_self) step) ok
   exact (walk _ (fun request member => other request (Array.mem_toList_iff.mp member)) few
-    deposited.2 exitsOk).of_eq rfl rfl rfl
+    deposited exitsOk).of_eq rfl rfl rfl
 
 /-! ## The bid -/
 
@@ -362,7 +615,13 @@ structure ValidBid (config : Config) (checks : SignatureChecks) (state : BeaconS
 
   No request of the parent payload asks to exit that builder, with its key and from its address.
 
-  Its balance covers what it owes, the value of an old parent, the minimum and the bid. -/
+  Its balance, with the deposits to it in the parent payload, covers four amounts.
+
+  They are what it owes, the value of an old parent, the minimum and the bid.
+
+  The protocol skips an exit request while the builder still owes something, and this does not.
+
+  The bid topic does not either, so it accepts no bid that fails here for that reason. -/
   outside : (body.signedExecutionPayloadBid gloas).message.builderIndex ≠
       BUILDER_INDEX_SELF_BUILD →
     ∃ builder, getBuilder state gloas
@@ -374,11 +633,12 @@ structure ValidBid (config : Config) (checks : SignatureChecks) (state : BeaconS
         request.pubkey = builder.pubkey → request.sourceAddress ≠ builder.executionAddress) ∧
       pendingBuilderTotal state gloas
           (body.signedExecutionPayloadBid gloas).message.builderIndex +
-        lateParentValue state gloas
+        parentPayloadDebt state gloas body
           (body.signedExecutionPayloadBid gloas).message.builderIndex +
         preset.MIN_DEPOSIT_AMOUNT.toNat +
         (body.signedExecutionPayloadBid gloas).message.value.toNat ≤
-          builder.balance.toNat ∧
+          builder.balance.toNat + parentPayloadTopUps state gloas body
+            (body.signedExecutionPayloadBid gloas).message.builderIndex builder ∧
       -- The signature is a BLS one before Izar, and a leanXMSS one from Izar.
       (∀ before : fork < .izar, BlsSigned config checks state builder.pubkey DOMAIN_BEACON_BUILDER
         none (body.signedExecutionPayloadBid gloas).message
@@ -433,10 +693,12 @@ theorem processExecutionPayloadBid_exists_ok {state parented headed withdrawn :
       valid.outside self
     have pays : BuilderCanPay state gloas
         (block.body.signedExecutionPayloadBid gloas).message.builderIndex builder
-        (lateParentValue state gloas
+        (parentPayloadDebt state gloas block.body
           (block.body.signedExecutionPayloadBid gloas).message.builderIndex +
           (preset.MIN_DEPOSIT_AMOUNT.toNat +
-            (block.body.signedExecutionPayloadBid gloas).message.value.toNat)) :=
+            (block.body.signedExecutionPayloadBid gloas).message.value.toNat))
+        (parentPayloadTopUps state gloas block.body
+          (block.body.signedExecutionPayloadBid gloas).message.builderIndex builder) :=
       ⟨builder.balance, getBuilder_eq_ok_iff.mp found, by omega⟩
     -- The header keeps the builders and what they owe.
     obtain ⟨settled, -, -⟩ := debt.headed parentOk headedOk

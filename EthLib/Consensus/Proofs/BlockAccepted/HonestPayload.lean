@@ -108,10 +108,12 @@ structure HonestOutsideBid (config : Config) (checks : SignatureChecks)
     (body.signedExecutionPayloadBid (by decide)) = .ok true
   /-- The balance also covers the bid that the same builder made for the parent block.
 
-  It asks this only if the parent is older than the previous epoch.
+  It asks this only if the block builds on the parent payload, from before the previous epoch.
 
   The parent payload then queues that value, after the checks of the bid topic. -/
-  reserve : parentPaymentPosition state = none →
+  reserve : (body.signedExecutionPayloadBid (by decide)).message.parentBlockHash =
+      (state.latestExecutionPayloadBid (by decide)).blockHash →
+    parentPaymentPosition state = none →
     (state.latestExecutionPayloadBid (by decide)).builderIndex =
       (body.signedExecutionPayloadBid (by decide)).message.builderIndex →
       pendingBuilderTotal state (by decide)
@@ -176,11 +178,15 @@ theorem HonestBid.validBid {body : BeaconBlockBody preset .pq}
         canBuilderCoverBid_eq_ok_true_iff.mp taken.covered
       cases found.symm.trans foundAgain
       have total := (getPendingBalanceToWithdrawForBuilder_ok_iff.mp owed).2
-      unfold lateParentValue
+      refine Nat.le_trans ?_ (Nat.le_add_right _ _)
+      unfold parentPayloadDebt lateParentValue
       dsimp only
       split
-      · rename_i late
-        exact taken.reserve late.1 late.2
+      · rename_i full
+        split
+        · rename_i late
+          exact taken.reserve full late.1 late.2
+        · omega
       · omega
     · have signed := taken.signed
       have izar : Fork.izar ≤ Fork.pq := by decide
@@ -296,7 +302,7 @@ theorem HonestBid.of_accept {seen : Seen} {store : Store preset .pq}
       maker := .inr ⟨fun self => ?_, builder,
         { found := ⟨getBuilder_eq_ok_iff.mpr found, version⟩
           active, covered
-          reserve := fun old => absurd old (parentPaymentPosition_ne_none slots posted (by omega))
+          reserve := fun _ old => absurd old (parentPaymentPosition_ne_none slots posted (by omega))
           staying := ?_
           signed := signature }⟩ }
   · -- The index of a self-build is the last one of 64 bits.
