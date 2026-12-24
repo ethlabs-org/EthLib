@@ -321,7 +321,9 @@ private theorem deposits_ok {vs : Array Validator} (same : vs.size = pre.validat
     split
     · exact ⟨_, rfl⟩
     · rename_i i found
-      have h := position_bound _ _ found
+      obtain ⟨j, hit, rfl⟩ := Option.map_eq_some_iff.mp found
+      have h := position_bound _ _ hit
+      rw [Array.size_reverse] at h
       rw [Array.getElem?_eq_getElem (by omega)]
       exact ⟨_, rfl⟩
   intro _ _ _ _ each

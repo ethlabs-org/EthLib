@@ -74,12 +74,16 @@ def buildersAndPayments (pre : BeaconState preset .hegota) :
 def legacy (old v : Validator) : Bool :=
   v.xmssPubkey == LegacyKeccak.computeLegacyXmssPubkey old.pubkey.bytes
 
-/-- A matched deposit follows the first matching validator, even after a consolidation. -/
+/-- A matched deposit follows the last matching validator, even after a consolidation.
+
+In `process_legacy_deposits` at 0df637d5f each new index overwrites the previous one.
+
+The first match in reverse order gives that same last index. -/
 def deposits (pre : BeaconState preset .hegota) (validators : Array Validator) :
     Except TransitionError (Array PendingDeposit) := do
-  let positions := firstKeyPositions pre.validators.data
+  let positions := firstKeyPositions pre.validators.data.reverse
   (pre.pendingDeposits (by decide)).data.filterMapM fun d => do
-    match positions[d.pubkey]? with
+    match positions[d.pubkey]?.map (pre.validators.data.size - 1 - ·) with
     | none => return if isLegacyPubkey d.pubkey.bytes then some d else none
     | some i =>
       let some v := validators[i]? | throw (.accessor (.indexOutOfRange i.toUInt64))

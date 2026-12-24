@@ -7,6 +7,12 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: the Izar upgrade uses the last match for a repeated BLS key
+
+`IzarUpgrade.deposits` and `upgradeToIzar1880_keys` now follow consensus-specs PR 6066 at `0df637d5f`.
+For a registry with distinct keys, `upgradeToIzar1880_keys_of_distinct` gives the previous first-match statement.
+The historical `computePendingDepositsWith` still takes the first match.
+
 ### Added: a mainnet chain theorem at Izar from 48 million ETH, for 4,441 epochs
 
 The 1,894-epoch theorem starts from at most 36 million ETH and allows 10,000 ETH of deposits in a block, so it leaves out many mainnet windows.
