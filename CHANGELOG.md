@@ -7,6 +7,19 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: mainnet slot theorems at Izar that admit every past mainnet block, for 4,015 epochs
+
+The 4,441-epoch theorems start from at most 48 million ETH and let the slashings of a block name 1,024 validators.
+Two mainnet blocks name more: slot 12,557,229 names 32,895 validators, and slot 13,677,461 names 30,119.
+A second set of forms has limits that every mainnet block has met, and covers 426 epochs fewer.
+It starts from at most 53 million ETH and allows 5 million ETH of deposits in a chain.
+SOUNDNESS.md gives its limits beside the mainnet figures.
+
+- Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetObserved` and `processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled`, in `Totality/ChainRunObserved.lean`. Each has the premises of the `pqMainnetWide` form of the same name, with the new limits.
+- Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetObserved_of_start`, `processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_start` and `processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_genesis`, the companions with fewer conditions, in the same file.
+- Changed: the `whistle` and `slashed` fields of `BlockStep.Covers` read `BlockLimits.slashingsAt limits fork`, as `BlockBounded.slashings` does.
+- Unchanged: the limits and horizons of the 1,894-epoch and 4,441-epoch slot theorems.
+
 ### Added: the gossip rules around the switch to Izar
 
 PQ-FORK.md describes the model and its limits.
