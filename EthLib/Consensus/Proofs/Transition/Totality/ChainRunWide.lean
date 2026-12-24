@@ -375,9 +375,9 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWide {startEpoch blocks c
   processSlotsAcross_exists_ok_of_scenario (scenarioNumbers_pqMainnetWide early reached.fork) holds
     chain spentLe later within ends draws sized limit
 
-/-- A mainnet-based chain on a finite ordered schedule advances its slots through the Izar upgrade.
+/-- Under the stated conditions, a chain that starts before Izar can advance through the upgrade.
 
-It advances on through `startEpoch + 4441`.
+Success is proved up to the supplied target slot, at most at `startEpoch + 4441`, and no further.
 
 The 4441 epochs form one window from `startEpoch`, across the block history and the final advance.
 
@@ -407,23 +407,27 @@ That checkpoint is finalizable at the end of `H + 2` at the earliest.
 
 That spacing alone does not make the checkpoint final.
 
-A start state that already holds finalized registrations is a separate case.
+An input state that already holds finalized registrations is a separate case.
 
 It is bound by its own checkpoint at the due Heze state.
 
-`izarInputs` asks for 32 validators at a due Heze state on the suffix, under `IzarUpgradeContext`.
+`izarInputs` applies at a due Heze state on the suffix, under `IzarUpgradeContext`.
 
-It asks them for each offset 0 and 1, distinct, unslashed and active at that epoch.
+For each offset 0 and 1 it asks for at least 32 distinct validators.
+
+Each is unslashed and active at the epoch of that offset.
 
 Each has a last finalized self registration whose key is not legacy.
 
-That meets its registration clause only, not the end of the upgrade's draws, and not `indices`.
+The validators may differ between the two offsets.
+
+These witnesses meet its registration clause only, not the end of the upgrade's draws or `indices`.
 
 `indices` follows from the history of a chain from genesis (`IzarUpgradeIndices.of_genesis`).
 
-From an arbitrary checkpoint it follows from the stored indices of the advance's start state.
+From an arbitrary checkpoint it follows from the stored indices of `reached`.
 
-It needs them only when that state is before Izar (`IzarUpgradeIndices.of_start`).
+The advance starts there; the indices are needed only before Izar (`IzarUpgradeIndices.of_start`).
 
 Both also take `IzarUpgradeBounds`, which follows from the mainnet fields `scheduled` keeps.
 
@@ -434,6 +438,10 @@ The blocks of the history are accepted as given; the theorem does not show that 
 These limits decide which mainnet windows the theorem covers.
 
 The mainnet figures were read on 2026-12-24, at epoch 498162.
+
+The limits bound the chain's start parameters, `RunStart.mainnetWide startEpoch`.
+
+The supplied state `forked` may lie later, with its blocks and epochs since `startEpoch` counted.
 
 - The balances and pending deposits start at most at 48 million ETH.
   Mainnet held 44,881,456 ETH.

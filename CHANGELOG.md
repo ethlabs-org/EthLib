@@ -11,7 +11,10 @@ Not yet released.
 
 The wide chain theorem fixes `Config.mainnet`, which has no Izar date, so it never crosses the upgrade.
 A scheduled form takes any mainnet schedule with an Izar date and keeps every wide limit.
-PQ-FORK.md gives its premises and when a chain reaches the upgrade and the first populated Izar epoch end.
+It proves that the slots advance up to the supplied target slot, within 4,441 epochs of `startEpoch`.
+With `U` the Izar epoch, the upgrade needs the target to reach the first slot of `U`.
+The first populated Izar epoch end, that of `U + 1`, needs it to reach the first slot of `U + 2`.
+PQ-FORK.md gives its premises.
 
 - Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled`, for any `config.ScheduledFrom Config.mainnet`, in `Totality/ChainRunWide.lean`. It takes `IzarUpgradeIndices` and `IzarUpgradeInputs` as premises. No single chain has been shown to satisfy all its premises.
 - Added: `processSlotsAcross_exists_ok_of_scenarioAt`, `ScenarioChainWithinAt` and `ScenarioEndsFromAt`, the scenario under such a config.

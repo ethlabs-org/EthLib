@@ -1721,7 +1721,7 @@ theorem processSlotsAcross_exists_ok_of_scenario {count : Nat}
     spentLe later within ends draws sized limit (IzarUpgradeIndices.mainnet checks reached _)
     (IzarUpgradeInputs.mainnet checks reached _)
 
-/-- The scenario on a mainnet schedule: every slot advance within the epochs of the chain succeeds.
+/-- The scenario on a mainnet schedule: the advance to the supplied target slot succeeds.
 
 `config` is `Config.mainnet` with its fork epochs moved, so the advance may cross into Izar.
 
