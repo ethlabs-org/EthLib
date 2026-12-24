@@ -1,5 +1,15 @@
 # Minimal PQ fork
 
+## The Izar upgrade uses the last validator with a matching key
+
+The model follows [Izar at 0df637d5f](https://github.com/ethereum/consensus-specs/blob/0df637d5fd58a87d6a21e6c99f728fdc09dc8667/specs/izar/fork.md#L309-L330).
+In `process_legacy_deposits`, a later index overwrites an earlier one for the same BLS key.
+For example, with keys `[A, B, A]`, a deposit for A takes the converted key at index 2 instead of index 0.
+`IzarUpgrade.deposits` builds the index once in reverse order and converts positions back to registry indices.
+`PubkeysDistinct.lastKeyIndex_eq` proves that this gives the original lookup when keys are distinct.
+The core remains in rank order: the new set in `initialize_attesting_sets` serves only membership tests.
+The fixture sources retain the commits that generated them.
+
 ## The block collector checks the data of each single attestation
 
 At [Izar 51803c2f4](https://github.com/ethlabs-org/consensus-specs/tree/51803c2f41f84883a442a33faa5cd90dbee8bcbf/specs/izar) (PR 6077), `is_valid_single_attestation_for_block` also checks the data of a single attestation (`specs/izar/validator.md`).
