@@ -105,9 +105,9 @@ def processWithdrawalRequest (config : Config) (state : BeaconState preset fork)
   let some position := findValidatorByPubkey state request.validatorPubkey | return state
   let index ← liftAccessor (liftArith (ofNatChecked position.val))
   let validator := state.validators.data[position]
-  -- The source address of the request may act for it.
+  -- The source address of the request may act for it when it is the right address.
   --
-  -- From Izar that address is its execution address.
+  -- From Izar that is its execution address.
   --
   -- Before Izar it is the address that its `0x01` or `0x02` credentials name.
   unless isAuthorizedRequestSource fork validator request.sourceAddress do
@@ -198,9 +198,9 @@ def processConsolidationRequest (config : Config) (state : BeaconState preset fo
     let targetIndex ← liftAccessor (liftArith (ofNatChecked targetPosition.val))
     let source := state.validators.data[sourcePosition]
     let target := state.validators.data[targetPosition]
-    -- The source address of the request may act for the source.
+    -- The source address of the request may act for the source when it is the right address.
     --
-    -- From Izar that address is the source's execution address.
+    -- From Izar that is the source's execution address.
     --
     -- Before Izar it is the address that the source's `0x01` or `0x02` credentials name.
     unless isAuthorizedRequestSource fork source request.sourceAddress do

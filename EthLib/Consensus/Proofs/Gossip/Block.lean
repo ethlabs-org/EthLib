@@ -67,11 +67,9 @@ theorem pq_of_attestationSignaturesMatch_eq_false {body : BeaconBlockBody preset
   · exact pq
   · simp [attestationSignaturesMatch, pq] at mismatched
 
-/-- From PQ, check each indexed attestation of each attester slashing.
+/-- From PQ, the attester slashings pass the topic's check exactly when one condition holds.
 
-Each must have one signature for each attesting index.
-
-The attester slashings pass the topic's check exactly when they all do. -/
+Each indexed attestation of each slashing has one signature for each attesting index. -/
 theorem attesterSlashingSignaturesOutcome_eq_accept {body : BeaconBlockBody preset fork} :
     attesterSlashingSignaturesOutcome body = .accept ↔
       ∀ pq : .pq ≤ fork, ∀ slashing ∈ body.attesterSlashings.data,

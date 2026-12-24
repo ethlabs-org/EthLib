@@ -128,7 +128,7 @@ theorem setBalance_eq_ok {fork : Fork} {preset : Preset} {state after : BeaconSt
 
 So the effective balances wait for the final pass of the upgrade.
 
-The parties that `processConsolidationsWith` reads do not change. -/
+For the same reason, the parties that `processConsolidationsWith` reads do not change. -/
 theorem applyConsolidation_validators {fork : Fork} {preset : Preset}
     {pre : BeaconState preset .hegota}
     {maxEffective : BeaconState preset fork → ValidatorIndex → Except AccessorError Gwei}

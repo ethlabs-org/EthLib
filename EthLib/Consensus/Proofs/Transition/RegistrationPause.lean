@@ -10,7 +10,7 @@ The first block at or after the stop decides whether to apply the last pre-stop 
 
 Finalize that child or a descendant.
 
-A checkpoint whose epoch has advanced through missed slots is not enough.
+Advancing the checkpoint epoch through missed slots alone is not enough.
 -/
 
 @[expose] public section

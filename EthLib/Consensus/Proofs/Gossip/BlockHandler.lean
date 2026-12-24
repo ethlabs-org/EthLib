@@ -465,9 +465,11 @@ theorem validateBeaconBlock_reject_of_onBlock_of_lt_gloas (before : fork < .glam
 
 /-- From Gloas, take a new block that the topic rejects and the handler accepts.
 
-The topic then rejects it for its proposer index or its signature.
+The topic then rejects it for one of the following reasons.
 
-It checks these on the head state.
+Two possible reasons are the proposer index and the proposer signature.
+
+The topic checks these on the head state.
 
 From PQ, a third reason is an attestation that fails `attestationSignaturesMatch`.
 

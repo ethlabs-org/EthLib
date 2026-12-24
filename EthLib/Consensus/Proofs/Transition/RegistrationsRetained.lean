@@ -8,7 +8,7 @@ public import EthLib.Consensus.Transition.Requests
 
 From Heze a validator keeps its PQ registrations when it starts to exit.
 
-It also keeps them when it becomes the source of a pending consolidation.
+From Heze it also keeps them when it becomes the source of a pending consolidation.
 
 `initiateValidatorExit_validatorPqRegistrations` states this for an exit.
 

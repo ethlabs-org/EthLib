@@ -675,7 +675,7 @@ theorem advanceSlotsAcross_exists_ok_of_run_pq
     (limit : EpochLimitBeforeAltair forked count)
     -- At a due upgrade from Heze, each stored index names an entry.
     --
-    -- The preset meets three bounds (`IzarUpgradeIndices`).
+    -- At that upgrade the preset also meets three bounds (`IzarUpgradeIndices`).
     (indices : IzarUpgradeIndices config checks forked count)
     -- At each due upgrade from Heze, enough validators are registered and the draws end.
     (izarInputs : IzarUpgradeInputs config checks forked count) :

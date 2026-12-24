@@ -324,7 +324,7 @@ theorem upgradeToIzar1880_effectiveBalance_le {pre : BeaconState preset .hegota}
 
 /-- **After the direct upgrade, every validator has zero withdrawal credentials.**
 
-Its effective balance is at most `MAX_EFFECTIVE_BALANCE_IZAR` when the Heze effective balances are.
+Each effective balance is then at most `MAX_EFFECTIVE_BALANCE_IZAR`, if the Heze ones are.
 
 The effective balance needs the stored maxima bounded too, which `capsBounded` gives. -/
 theorem upgradeToIzar1880_credentials_effective {pre : BeaconState preset .hegota}

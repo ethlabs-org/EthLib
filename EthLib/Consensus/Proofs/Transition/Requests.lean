@@ -698,9 +698,9 @@ structure ConsolidationAccepted (config : Config) (state : BeaconState preset fo
   targetFirst :
     (findValidatorByPubkey state request.targetPubkey).map (·.val) = some targetIndex.toNat
   targetAt : state.validators.data[targetIndex.toNat]? = some target
-  -- The source address may act for the source.
+  -- The source address may act for the source when it is the right address.
   --
-  -- From Izar that address is the source's execution address.
+  -- From Izar that is the source's execution address.
   --
   -- Before Izar it is the address that the source's `0x01` or `0x02` credentials name.
   authorized : isAuthorizedRequestSource fork source request.sourceAddress = true

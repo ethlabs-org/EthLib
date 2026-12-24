@@ -15,7 +15,7 @@ import EthLib.Consensus.Proofs.Transition.Withdrawals
 
 From Heze a validator keeps its PQ registration through an exit.
 
-It also keeps it through a consolidation of which it is the source.
+From Heze it also keeps the registration through a consolidation of which it is the source.
 
 So a registered validator may have started to exit.
 

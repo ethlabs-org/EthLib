@@ -15,9 +15,11 @@ Then it runs `process_effective_balance_updates` once over the registry.
 
 `processEffectiveBalanceUpdates_ok` reads that pass.
 
-Every balance stays.
+It shows that every balance stays.
 
-Each validator takes the effective balance `updatedEffectiveBalance` gives from its own balance.
+It also shows that each validator takes the effective balance `updatedEffectiveBalance` gives.
+
+`updatedEffectiveBalance` reads the validator's own balance.
 
 `updatedEffectiveBalance_toNat` reads that value as `ConsolidationRounding.updated`.
 
@@ -27,7 +29,7 @@ This holds for any `apply_consolidation` that moves the amount of `Consolidation
 
 The pass calls `withdrawalMaxEffectiveBalance`.
 
-From Izar, it reads the validator's own `max_effective_balance`.
+From Izar, that function reads the validator's own `max_effective_balance`.
 -/
 
 @[expose] public section
@@ -172,9 +174,11 @@ theorem processEffectiveBalanceUpdates_ok {fork : Fork} {s s' : BeaconState pres
 
 /-! ## The consolidations keep each balance within its cap -/
 
-/-- Take an `apply_consolidation` that moves `unlocked` of two amounts.
+/-- Take an `apply_consolidation` that moves the amount `unlocked` gives.
 
-They are the target's cap and the source's pending withdrawals.
+`unlocked` reads the target and source balances.
+
+It also reads the target's cap and the source's pending withdrawals.
 
 Then `process_consolidations` keeps each balance that starts within its cap within it.
 

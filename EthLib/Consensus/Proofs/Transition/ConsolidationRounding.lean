@@ -38,9 +38,11 @@ open EthLib.Base
 def rounded (inc x : Nat) : Nat :=
   x - x % inc
 
-/-- The amount `apply_consolidation` moves is the target's capacity below `cap`.
+/-- The amount `apply_consolidation` moves is the smaller of two quantities.
 
-It is the source's balance above its pending withdrawals `pending` if that is smaller. -/
+One is the target's capacity below `cap`.
+
+The other is the source's balance above its pending withdrawals `pending`. -/
 def unlocked (cap target source pending : Nat) : Nat :=
   min (cap - target) (source - pending)
 
