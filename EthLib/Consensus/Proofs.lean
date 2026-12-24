@@ -354,6 +354,7 @@ public import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
 public import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
 public import EthLib.Consensus.Proofs.Transition.Block
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Bid
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.BuilderEther
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.BuilderRequests
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomExits
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomPayments

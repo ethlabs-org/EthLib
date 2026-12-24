@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.BlockAccepted.ChainExtend
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.BuilderEther
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomRun
 -- The proofs use the private facts of a mainnet schedule and of a chain of blocks.
 import all EthLib.Consensus.Proofs.Transition.Totality.ChainRun
@@ -79,6 +80,15 @@ private theorem ScenarioChainWithinAt.stored {forked reached : ForkedBeaconState
       effectiveBalance_le_maxEffectiveBalance_processBlock izar blockOk
         (stored_advanceSlotsAcross _ ih.1 ih.2 advancedOk izar)⟩
 
+/-- A chain of accepted blocks never moves the fork back. -/
+private theorem ScenarioChainWithinAt.fork_le {forked reached : ForkedBeaconState Preset.mainnet}
+    (chain : ScenarioChainWithinAt config limits least checks forked count spent reached) :
+    forked.fork ≤ reached.fork := by
+  induction chain with
+  | start => exact Nat.le_refl _
+  | block _ _ _ _ ok earlier =>
+    exact Nat.le_trans earlier (fork_le_of_chainSteps (stateTransitionAcross_chainSteps ok))
+
 /-- The numbers of a scenario serve every fork up to the last one. -/
 private theorem ScenarioNumbers.mono {last earlier : Fork} (le : earlier ≤ last)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale last) :
@@ -121,9 +131,7 @@ structure ValidNextBlock (config : Config) (limits : BlockLimits) (least : Nat)
       -- When the transition validates its result, the signature and the state root count too.
       (validateResult = true → ValidIzarEnvelope config checks engine state signed) ∧
       -- The candidates of the orbit are within the active stake.
-      TotalActiveFloor config state ∧
-      -- The builder deposits of the block overflow no balance.
-      BuilderDepositsFit state signed.message.body
+      TotalActiveFloor config state
 
 /-- **A valid block after a chain of accepted blocks is accepted**, slots included.
 
@@ -150,6 +158,9 @@ theorem ScenarioChainWithinAt.exists_next_of_valid
     (buildersFit : builders +
       (count + 1) * Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤ 2 ^ 40)
     (indexFits : index + (count + 1) * Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat < 2 ^ 64)
+    -- The balances of the builders and the builder deposits of the block fit 64 bits together.
+    (etherFits : ∀ gloas : .glamsterdam ≤ reached.fork, builderBalanceSum reached.state gloas +
+      blockBuilderDeposits signed.message.body < 2 ^ 64)
     -- The block is within the allowance and the epochs of the chain, and it is valid.
     (spentLe : spent + blockSpend signed.message.body ≤ step.allowance)
     (within : signed.message.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
@@ -179,13 +190,20 @@ theorem ScenarioChainWithinAt.exists_next_of_valid
   obtain ⟨advanced, advancedOk, -⟩ := processSlotsAcross_exists_ok_of_scenarioAt scheduled
     reachedNumbers holds chain priorLe next.later within next.ends next.draws next.sized
     (fun early => absurd early altair) next.indices next.izarInputs
-  obtain ⟨state, rfl, valid, envelope, floor, deposits⟩ := next.valid advanced advancedOk
+  obtain ⟨state, rfl, valid, envelope, floor⟩ := next.valid advanced advancedOk
   -- They keep the room of the payments, the queues and the stored maxima.
   have slotsOk : advanceSlotsAcross config checks
       (signed.message.slot.toNat - reached.state.slot.toNat) reached = .ok ⟨.pq, state⟩ := by
     simp only [processSlotsAcross, bind_ok_iff, ensure_ok_iff] at advancedOk
     obtain ⟨_, -, ran⟩ := advancedOk
     exact ran
+  -- They also keep the balances of the builders, so the deposits of the block overflow none.
+  have deposits : BuilderDepositsFit state signed.message.body := .of_sum (by
+    have same := builderBalanceSum_advanceSlotsAcross _ room.payments.gloas
+      (show Fork.glamsterdam ≤ Fork.pq by decide) slotsOk
+    have fits := etherFits room.payments.gloas
+    rw [← same] at fits
+    exact fits)
   have before := chain.holds member numbers reachedFork holds priorLe reachedWithin
   have stateRoom := before.pendingRoom_advanceSlotsAcross scheduled numbers priorLe
     (by rwa [Nat.add_sub_cancel' later.le]) next.ends room slotsOk
@@ -239,6 +257,9 @@ theorem exists_scenarioChain_of_valid {engine : ExecutionEngine Preset.mainnet .
       Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤ 2 ^ 40)
     (indexFits : index + (count + items.length) *
       Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat < 2 ^ 64)
+    -- The balances of the builders and all builder deposits fit 64 bits together.
+    (etherFits : ∀ gloas : .glamsterdam ≤ reached.fork, builderBalanceSum reached.state gloas +
+      (items.map fun signed => blockBuilderDeposits signed.message.body).sum < 2 ^ 64)
     -- The blocks are within the allowance and the epochs of the chain, and each is valid.
     (spentLe : (items.map fun signed => blockSpend signed.message.body).foldl (· + ·) spent ≤
       step.allowance)
@@ -255,6 +276,7 @@ theorem exists_scenarioChain_of_valid {engine : ExecutionEngine Preset.mainnet .
   | cons signed rest ih =>
     obtain ⟨next, later⟩ := valid
     simp only [List.length_cons] at buildersFit indexFits
+    simp only [List.map_cons, List.sum_cons] at etherFits
     -- The rest of the list only adds to what the blocks spend.
     have grows : ∀ (items : List ChainSpend) (first : ChainSpend),
         first ≤ items.foldl (· + ·) first := by
@@ -273,9 +295,18 @@ theorem exists_scenarioChain_of_valid {engine : ExecutionEngine Preset.mainnet .
     have indexLe := Nat.mul_le_mul_right Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat
       (show count + 1 ≤ count + (rest.length + 1) by omega)
     obtain ⟨after, ok, extended⟩ := chain.exists_next_of_valid scheduled numbers rewards holds
-      anchor (by omega) (by omega) firstLe (within signed List.mem_cons_self) next
+      anchor (by omega) (by omega) (fun gloas => by have := etherFits gloas; omega) firstLe
+      (within signed List.mem_cons_self) next
+    -- The block raises the balances of the builders by at most its own builder deposits.
+    have ether : ∀ gloas : .glamsterdam ≤ Fork.pq, builderBalanceSum after gloas +
+        (rest.map fun signed => blockBuilderDeposits signed.message.body).sum < 2 ^ 64 :=
+      fun gloas => by
+        have since := Nat.le_trans anchor.pending.payments.gloas chain.fork_le
+        have grown := builderBalanceSum_stateTransitionAcross_le since ok
+        have := etherFits since
+        omega
     have shift : count + (rest.length + 1) = count + 1 + rest.length := by omega
-    obtain ⟨last, restOk, whole⟩ := ih extended (by rwa [← shift]) (by rwa [← shift]) spentLe
+    obtain ⟨last, restOk, whole⟩ := ih extended (by rwa [← shift]) (by rwa [← shift]) ether spentLe
       (fun other member => within other (List.mem_cons_of_mem _ member)) (later after ok)
     refine ⟨last, ?_, by rw [List.length_cons, shift]; exact whole⟩
     simp only [List.foldlM_cons, ok, bind, Except.bind, pure, Except.pure]
@@ -304,6 +335,9 @@ theorem processSlotsAcross_exists_ok_of_validBlocks {engine : ExecutionEngine Pr
       Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤ 2 ^ 40)
     (indexFits : index + items.length *
       Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat < 2 ^ 64)
+    -- The balances of the builders and all builder deposits fit 64 bits together.
+    (etherFits : ∀ gloas : .glamsterdam ≤ forked.fork, builderBalanceSum forked.state gloas +
+      (items.map fun signed => blockBuilderDeposits signed.message.body).sum < 2 ^ 64)
     -- The blocks are within the allowance and the epochs of the chain, and each is valid.
     (spentLe : (items.map fun signed => blockSpend signed.message.body).foldl (· + ·) 0 ≤
       step.allowance)
@@ -323,8 +357,8 @@ theorem processSlotsAcross_exists_ok_of_validBlocks {engine : ExecutionEngine Pr
         IzarUpgradeInputs config checks last (slot.toNat - last.state.slot.toNat) →
         ∃ after, processSlotsAcross config checks last slot = .ok after := by
   obtain ⟨last, ran, chain⟩ := exists_scenarioChain_of_valid scheduled numbers rewards holds
-    anchor (count := 0) .start (by simpa using buildersFit) (by simpa using indexFits) spentLe
-    within valid
+    anchor (count := 0) .start (by simpa using buildersFit) (by simpa using indexFits)
+    etherFits spentLe within valid
   refine ⟨last, ran, fun slot later slotWithin ends draws sized limit indices izarInputs => ?_⟩
   have reachedFork : last.fork ≤ .pq := by
     generalize last.fork = fork
