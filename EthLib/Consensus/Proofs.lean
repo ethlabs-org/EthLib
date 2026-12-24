@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Accessors
 public import EthLib.Consensus.Proofs.BlockAccepted.Attestations
+public import EthLib.Consensus.Proofs.BlockAccepted.ChainRoom
 public import EthLib.Consensus.Proofs.BlockAccepted.Operations
 public import EthLib.Consensus.Proofs.LegacyKeccakKeys
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.AccountableBound
@@ -346,9 +347,11 @@ public import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
 public import EthLib.Consensus.Proofs.Transition.Block
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Bid
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.BuilderRequests
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomExits
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ParentPayload
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Room
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Signed
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.SlashedKept
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Slashings
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Start
 public import EthLib.Consensus.Proofs.Transition.BlockCredits
