@@ -92,9 +92,8 @@ The family `izar-on-block` runs the handlers.
 `operations/execution_payload_envelope/` holds the envelope of that block, for the family `izar-envelope`.
 `self_build` is accepted, and `wrong_message` is signed under the domain of proposers and rejected.
 
-`gossip/attester_slashing/` holds a slashing one millisecond before the topic opens, and when it opens, for the family `izar-slashing-gossip`.
-The topic opens at the start of epoch 2, less the 500 ms of `MAXIMUM_GOSSIP_CLOCK_DISPARITY`.
-A slashing with 65 signatures, one over the limit, shows that the epoch is checked first.
+`gossip/attester_slashing/` tests the Izar topic at 95,499 and 95,500 ms, just before and at epoch 2 after the 500 ms gossip allowance.
+On minimal the pause starts in the far future. At both times `izar-slashing-gossip` expects acceptance of the valid slashing and rejection of the one with 65 signatures.
 The limit counts both lists of a slashing: 32 and 32 indices pass it, and 33 and 32 or 1 and 64 do not.
 
 `gossip/beacon_block/` holds the block of `on_block`, and two with a slashing of 64 and 65 signatures, for the family `izar-block-gossip`.

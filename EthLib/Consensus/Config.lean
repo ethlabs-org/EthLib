@@ -98,6 +98,8 @@ structure Config extends Networking.Gossip.SubnetParameters where
   IZAR_FORK_VERSION : Version
   /-- The first epoch of Izar. -/
   IZAR_FORK_EPOCH : Epoch
+  /-- The first epoch of the EIP-8560 pause, read by Izar attester slashing gossip. -/
+  ATTESTER_SLASHINGS_DISABLED_EPOCH : Epoch
   /-- The version of PQ. -/
   PQ_FORK_VERSION : Version
   /-- The withdrawal delay for an unregistered validator exited at the PQ upgrade. -/
@@ -273,6 +275,8 @@ def mainnet : Config where
   HEZE_FORK_EPOCH := FAR_FUTURE_EPOCH
   IZAR_FORK_VERSION := #v[0x09, 0x00, 0x00, 0x00]
   IZAR_FORK_EPOCH := FAR_FUTURE_EPOCH
+  -- EIP-8560, Activation and End. A testnet must override the mainnet epoch.
+  ATTESTER_SLASHINGS_DISABLED_EPOCH := 501248
   PQ_FORK_VERSION := #v[0xef, 0x00, 0x00, 0x00]
   UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY := 2 ^ 14
   CORE_SIZE := 7168
@@ -347,6 +351,7 @@ def minimal : Config :=
   { mainnet with
     PRESET_BASE := "minimal"
     CONFIG_NAME := "minimal"
+    ATTESTER_SLASHINGS_DISABLED_EPOCH := FAR_FUTURE_EPOCH
     TERMINAL_TOTAL_DIFFICULTY :=
       115792089237316195423570985008687907853269984665640564039457584007913129638912
     MIN_GENESIS_ACTIVE_VALIDATOR_COUNT := 64

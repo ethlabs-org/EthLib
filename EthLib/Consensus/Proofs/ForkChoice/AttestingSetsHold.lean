@@ -91,6 +91,9 @@ theorem AttestingSetsWellFormed.of_stateTransition
 
 /-- A state that a run reaches from a state before PQ has well formed attesting sets.
 
+The run can include pre-Izar blocks with attester slashings that the specification's fork
+choice rejects during the EIP-8560 pause.
+
 This discharges the anchor premise below for an anchor reached from genesis. -/
 theorem AttestingSetsWellFormed.of_run_of_lt
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)

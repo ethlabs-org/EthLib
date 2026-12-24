@@ -117,9 +117,20 @@ def indexedAttestationStructure (pq : .pq ≤ fork) (number : Nat)
   rejectUnless (decide ((attestation.signature.xmss pq).data.size = indices.length))
     s!"indexed attestation {number} has the wrong number of signatures"
 
+/-- Whether the gossip clock is in the EIP-8560 pause, including its start but excluding Izar.
+
+Both comparisons allow the maximum gossip clock disparity.
+
+See `validate_attester_slashing_gossip` in `specs/izar/p2p-interface.md` at `8a27297a9`. -/
+def Store.attesterSlashingsPaused (config : Config) (store : Store preset fork)
+    (currentTimeMs : UInt64) : Except ForkChoiceError Bool := do
+  if ← store.isFutureEpoch config config.ATTESTER_SLASHINGS_DISABLED_EPOCH currentTimeMs then
+    return false
+  store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs
+
 /-- The checks of an attester slashing on its topic, at a time in milliseconds.
 
-From PQ the first check ignores a slashing until the clock reaches `IZAR_FORK_EPOCH`.
+From PQ the first check ignores a slashing during the EIP-8560 pause.
 
 The next one rejects a slashing with more signatures than a block can carry.
 
@@ -127,10 +138,9 @@ From PQ the structure of both indexed attestations is checked before the slashab
 def validateAttesterSlashing (config : Config) (checks : SignatureChecks) (seen : Seen)
     (store : Store preset fork) (slashing : AttesterSlashing preset fork)
     (currentTimeMs : UInt64) : Except ForkChoiceError ValidationResult := do
-  -- From PQ, IGNORE when `IZAR_FORK_EPOCH` is after the current epoch, by the clock.
-  let early ← if .pq ≤ fork then store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs
-    else pure false
-  (ignoreUnless (!early) "attester slashings are disabled").andThenM fun _ =>
+  -- From PQ, IGNORE during the pause.
+  let paused ← if .pq ≤ fork then store.attesterSlashingsPaused config currentTimeMs else pure false
+  (ignoreUnless (!paused) "attester slashings are disabled").andThenM fun _ =>
   -- The validators that both attestations name.
   let slashable := slashableIndices slashing
   -- From PQ, REJECT when both attestations together carry more signatures than a block can.
