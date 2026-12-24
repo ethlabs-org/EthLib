@@ -3159,6 +3159,20 @@ For the mixed registry, the theorem does not cover a start at U that crosses the
 Stopping on the last slot does not cross the end. At U = 0 there is no empty predecessor.
 These are limits on `PqEarlyEpochsOpen` at the stated budget, not evidence that the transition fails or that the example is reachable.
 
+### The early orbit reserve
+
+Five `…Reserved` forms (`Totality/Run`) give each PQ epoch end of the first two epochs an orbit allowance.
+The allowance is `R = RunStart.earlyOrbitReserve`, the root bound of the orbit at the run's orbit scale and zero slack: 87,076,878,680,064 Gwei on mainnet at orbit scale 4,096 and a budget of 2^57.
+They cover runs of empty slots only, not chains with blocks.
+For a zero early allowance and the original invariant, the forms above stay.
+
+- **Construction.** The first `min epochs 2` epochs run as a chain of `BlockStep.earlyOrbit R`, whose top raises the supply by at most `4R`. At the end of that segment the state is raised once to `start.reserved R`, the start with its supply budget raised by `4R`, and the run's quiet route continues there with the same first epoch. The early chain starts from the original start (`RunHolds.toChainHolds_step`), and the one-slot form returns it, so iterating reserves only once.
+- **Short runs.** A run of fewer than two epochs crosses no epoch end after its segment, so the boundary input of the quiet route is never read.
+- **Conclusions.** `RunHolds.advanceSlotAcross_exists_ok_pqReserved` gives existence only. The other four conclude `RunHolds` only at `start.reserved R`. That is weaker than the old conclusion at the original start, and the old forms are not corollaries of the new ones.
+- **The budget.** `4R` is a budget, not actual issuance: 348,307,514,720,256 Gwei (about 348,308 ETH) on mainnet.
+- **Scores.** At Izar's cap the score ceiling is ⌊(2,251,799 − s)/4⌋ epochs for a largest starting score s: s ≤ 3 allows 562,949 epochs, 12 allows 562,946 and 20 allows 562,944.
+- **Mainnet.** `processSlotsAcross_exists_ok_mainnetIzarReserved` starts from `{ RunStart.mainnet S with supply := 48 * 10 ^ 15, scores := 2 ^ 20 }`, for 300,805 epochs. It keeps the effective field at 36 million ETH; the supply-ratio alternative admits up to 64 million ETH at the start. Scores from `2^20` reach 2,251,796 after 300,805 epochs, and one more epoch overflows. The supply ratio is 222,626,668,107,270,144 ≤ 432,345,564,227,567,616 and the PQ room is 116,504,991,948,839,936 < 2^63 Gwei. Larger scores or a longer horizon need the generic forms. Its premises are not yet witnessed.
+
 ### The old statements stay
 
 `ChainHolds.advanceSlotAcross_exists_ok`, `ChainHolds.of_advanceSlotAcross`, `RunHolds.advanceSlotAcross_exists_ok`, `RunHolds.of_advanceSlotAcross`, `advanceSlotsAcross_exists_ok_of_run`, `processSlotsAcross_exists_ok_of_run` and the 2,250,000-epoch `processSlotsAcross_exists_ok_mainnet` keep their statements, as corollaries.
@@ -3204,7 +3218,7 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Direct accountable safety](#direct-accountable-safety-bounds-core-stake-at-pq) | `accountableDriftBoundPq`, `accountableDriftBoundPq_of_laws`, `accountable_safety_signed`, `accountable_safety_signed_third`, `StakeMovement.stake_le_add_referenceLoss` | not yet witnessed; `accountableDriftBoundPq` has no open law premise (pq-orbit-swarm task 374), and its membership law charges `2 * pinCarryExcess x.state` |
 | [The upgrade's success](#the-upgrade-applies-only-finalized-registrations) | `upgradeToPq_exists_ok_of_lookahead` | witnessed by `BoundaryControl.upgradeToPq_heze_ok`, at the state above |
 | | `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_run`, `upgradeToPq_exists_ok_of_run_draws`, `upgradeToPq_exists_ok_of_context`, `upgradeNext_exists_ok`, `ChainHolds.processSlotsAcross_exists_ok` and their mainnet forms | not yet witnessed |
-| [Empty-slot runs across PQ](#runs-of-empty-slots-cross-pq-epoch-ends-pq-orbit-swarm-task-413) (pq-orbit-swarm task 413) | `processSlotsAcross_exists_ok_mainnetIzar`, `processSlotsAcross_exists_ok_of_run_pq` and their slot forms | not yet witnessed; `pqRunConditions_mainnet` checks the arithmetic only |
+| [Empty-slot runs across PQ](#runs-of-empty-slots-cross-pq-epoch-ends-pq-orbit-swarm-task-413) (pq-orbit-swarm task 413) | `processSlotsAcross_exists_ok_mainnetIzar`, `processSlotsAcross_exists_ok_of_run_pq`, their `…Reserved` forms and their slot forms | not yet witnessed; `pqRunConditions_mainnet` checks the arithmetic only |
 | [The supply step](#the-pq-run-supply-bound-is-open) | `processEpoch_supply_le_pq`, `PqEpochSupplyOpenAt` | not yet witnessed; `PqEpochSupplyOpenAt.counterexample_mainnet` shows that the issuance arithmetic fails at the bounds it takes, an obstruction, not a witness |
 | [XMSS signing](#ethlib-signs-with-leanxmss-from-pq-pq-orbit-swarm-task-336) (pq-orbit-swarm task 336) | `honestXmssBlockSignature_of_getBlockXmssSignature`, `leanXmssVerify_xmssSign`, `SingleTree.sign_leafIndex` | not yet witnessed; the signing premise is a random-oracle premise, to be named as a definition (pq-orbit-swarm task 434) |
 | [Active stake falls](#from-pq-every-fall-in-active-stake-is-booked-churn-a-penalty-a-rise-or-rounding) (pq-orbit-swarm task 419) | `activeStakeSum_fall_attributed`, `activeStake_fall_attributed` | not yet witnessed; `residual_witness_kept`, `_lowered` and `_exceeds_increment` evaluate the update bound only |

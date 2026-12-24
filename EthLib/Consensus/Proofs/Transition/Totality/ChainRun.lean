@@ -1662,35 +1662,6 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnet {startEpoch blocks count
   processSlotsAcross_exists_ok_of_scenario (scenarioNumbers_pqMainnetAt early reached.fork) holds
     chain.within spentLe later within ends draws sized limit
 
-/-- A state that keeps the facts of a run keeps those of a chain with any step, before any block.
-
-The effective balances must be within the budget. -/
-theorem RunHolds.toChainHolds_step {start : RunStart} {step : BlockStep} {budget startEpoch : Nat}
-    {fork : Fork} {state : BeaconState preset fork}
-    (holds : RunHolds config start budget startEpoch state)
-    (budgeted : effectiveBalanceSum state ≤ budget) :
-    ChainHolds config start step budget startEpoch 0 state := by
-  have chain := holds.toChainHolds budgeted
-  -- With no block, the chain raises the supply by the rewards and three fixed bounds.
-  --
-  -- They are the departure bound, the cap of one block and the whistle bound.
-  have raised : ∀ elapsed, start.afterChain step 0 elapsed =
-      { start with
-        supply := start.supply + (elapsed + 1) * (step.rewards + step.epochOrbit) +
-          step.departures + step.cap + step.whistle
-        slashed := start.slashed + step.slashed } := by
-    intro elapsed
-    cases start
-    simp [RunStart.afterChain, RunStart.afterBlocks]
-  refine ⟨chain.started, chain.invariant, chain.shaped, chain.wellFormed, chain.resolved,
-    chain.early, chain.voted, chain.counted, ?_, ⟨0, 0, ?_⟩, chain.exiting, chain.queued,
-    chain.flagged, chain.registrations, chain.sets, chain.orbitSizes, chain.ring,
-    chain.scheduled⟩
-  · rw [raised]
-    exact holds.bounded.raise (by omega) (Nat.le_add_right _ _)
-  · exact ChainCharge.zero holds.bounded.supply holds.bounded.slashed
-      holds.invariant.balancesMatch budgeted
-
 /-- After a chain of blocks within the mainnet limits, the advance from the Altair witness succeeds.
 
 The blocks of the chain spend at most the mainnet allowance.
