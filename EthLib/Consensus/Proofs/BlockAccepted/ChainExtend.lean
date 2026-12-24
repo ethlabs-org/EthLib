@@ -124,10 +124,10 @@ theorem ChainHolds.izarBlockRoom {engine : ExecutionEngine Preset.mainnet .pq}
             raised within (partialExitCost_le_limits bounded ((Nat.le_add_right _ _).trans funded))
           matched := holds.invariant.balancesMatch
           served := by omega
-          partials := room.queues.sums (show Fork.pectra ≤ Fork.pq by decide)
+          partials := room.queues.sums
           balances := by omega
           doubled := by omega
-          storedBound := holds.shaped.storedBound (by decide)
+          storedBound := holds.shaped.storedBound
           capRoom := by decide }
       nodup := holds.sets.nodup
       slashings := holds.slashingRoom (by decide) conditions (Nat.le_refl _) covers (by decide)

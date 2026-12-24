@@ -300,7 +300,7 @@ theorem processBlock_exists_ok_of_valid [LawfulSszType (BeaconBlockBody preset .
     ∃ after, processBlock config checks engine state block = .ok after := by
   obtain ⟨input, started⟩ := operationsInput_exists_of_valid (engine := engine) slots fits
     valid.header valid.parent valid.bid room.start
-    (parentRequestsPass_of_room (owed := 0) (Nat.le_refl _) room.requests)
+    (parentRequestsPass_of_room (by decide) (owed := 0) (Nat.le_refl _) room.requests)
   obtain ⟨after, operated⟩ := processOperations_exists_ok_of_valid apart
     room.start.invariant.exitsOrdered room.slashings.exits.inRange room.nodup valid.operations
     started
