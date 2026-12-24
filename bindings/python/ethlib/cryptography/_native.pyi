@@ -555,6 +555,10 @@ def discv5_log_distance(a: bytes, b: bytes, /) -> int:
     """The logarithmic distance: the number of bits of the distance, and 0 for equal IDs."""
     ...
 
+def discv5_bucket_index(self_id: bytes, node_id: bytes, /) -> int | None:
+    """The k-bucket of a node ID in the table of a node, from 0 to 255, or none for its own ID."""
+    ...
+
 def discv5_ecdh(secret_key: bytes, public_key: bytes, /) -> bytes:
     """The shared secret of a private key and a public key: `d Q`, compressed to 33 bytes."""
     ...
@@ -605,6 +609,14 @@ def discv5_talk_response(request: bytes, /) -> bytes:
 
 def discv5_nodes_match(recipient: bytes, distances: list[int] | tuple[int, ...], records: list[bytes] | tuple[bytes, ...], /) -> bool:
     """Whether records match the distances of a FINDNODE, from the node ID of its recipient."""
+    ...
+
+def discv5_findnode_result(own_id: bytes, own_record: bytes, entries: list[tuple[bytes, bytes, bool]] | tuple[tuple[bytes, bytes, bool], ...], distances: list[int] | tuple[int, ...], /) -> list[bytes]:
+    """The records that a node returns for a FINDNODE, from its node ID, its record and its table."""
+    ...
+
+def discv5_split_nodes(request_id: bytes, records: list[bytes] | tuple[bytes, ...], per_message: int, /) -> list[bytes]:
+    """The NODES plaintexts that answer a FINDNODE, with a count of records in each."""
     ...
 
 def discv5_node_step(node: LocalNode, randoms: Randoms, now: int, state: NodeState, ip: bytes, port: int, packet: bytes, /) -> tuple[NodeState, list[bytes]]:
