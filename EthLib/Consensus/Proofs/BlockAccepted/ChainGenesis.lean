@@ -34,8 +34,8 @@ variable {config : Config} {start : RunStart} {step : BlockStep} {limits : Block
 /-- The conditions on the next block of a chain with a history from genesis.
 
 They are those of `ValidNextBlock` that the history does not prove. -/
-structure ValidNextBlockOfHistory {fork : Fork} (config : Config) (limits : BlockLimits) (least : Nat)
-    (engine : ExecutionEngine Preset.mainnet fork) (validateResult : Bool)
+structure ValidNextBlockOfHistory {fork : Fork} (config : Config) (limits : BlockLimits)
+    (least : Nat) (engine : ExecutionEngine Preset.mainnet fork) (validateResult : Bool)
     (reached : ForkedBeaconState Preset.mainnet)
     (signed : SignedBeaconBlock Preset.mainnet fork) : Prop where
   /-- The block is at a later slot. -/
@@ -193,7 +193,9 @@ structure WindowBounded (config : Config) (forked : ForkedBeaconState Preset.mai
     (items : List ((fork : Fork) × SignedBeaconBlock Preset.mainnet fork)) : Prop where
   /-- The window starts at an epoch of at most `2^40`. -/
   early : (getCurrentEpoch forked.state).toNat ≤ 2 ^ 40
-  /-- The ETH and the validators, both with the pending deposits, are at most 48 and 2.7 million. -/
+  /-- The supply is at most 48 million ETH, and the validators are at most 2.7 million.
+
+  Both count the pending deposits, and the effective balances sum to at most 64 million ETH. -/
   bounded : RunBounded config (RunStart.mainnetWide (getCurrentEpoch forked.state).toNat)
     (171 * 10 ^ 15) 0 forked.state
   /-- There are at most `2^39` builders. -/
@@ -229,6 +231,11 @@ theorem exists_ok_of_validBlocks_of_genesis {engine : ∀ fork, ExecutionEngine 
     (scheduled : config.ScheduledFrom Config.mainnet)
     (genesis : Genesis config .bls g) (run : Run config .bls g forked)
     (gloas : .glamsterdam ≤ forked.fork) (window : WindowBounded config forked items)
+    -- Before Izar an epoch end asks for the signers only below 3 million ETH of active stake.
+    --
+    -- From Izar it asks for 16 ETH of active stake for each orbit candidate, and 16 ETH in total.
+    --
+    -- The signers of the previous epoch may have at most 19,456 ETH above the active stake.
     (valid : ValidBlocksOfHistory config BlockLimits.mainnetWide (16 * 10 ^ 9) engine
       validateResult items forked) :
     ∃ last, items.foldlM (fun state signed => do
