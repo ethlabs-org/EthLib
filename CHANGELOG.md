@@ -33,6 +33,18 @@ On a Heze topic, a vote for a slot of the first Izar epoch now keeps Heze's 64 s
 For a registry with distinct keys, `upgradeToIzar1880_keys_of_distinct` gives the previous first-match statement.
 The historical `computePendingDepositsWith` still takes the first match.
 
+### Added: a valid Izar block is accepted
+
+The chain theorems took the success of each block as a premise.
+These theorems prove it from conditions on the block and on the state before it.
+None of the conditions assumes that a step succeeds.
+
+- Added: `ValidNextBlock` and `ValidIzarBlocks`, the conditions on the next block of a chain and on a list of blocks, in `BlockAccepted/ChainBlocks.lean`. They keep the premises on the slots before each block: the epoch-end floors, the draws, the sizes of the states and the inputs of a due Izar upgrade. They also ask that each builder deposit fits its balance.
+- Added: `ScenarioChainWithinAt.exists_next_of_valid`, that a valid block after a chain is accepted, slots included, and `exists_scenarioChain_of_valid` for a list of blocks. The chain starts at Gloas or later, from a state with the room of `AnchorRoom`.
+- Added: `exists_scenarioChain_of_valid_pqMainnetWide`, the list form with the mainnet numbers, over 4,441 epochs. In `BlockAccepted/ChainWide.lean`.
+- Added: `AnchorRoom.of_genesis`, that a run from genesis gives the structure of that room, so only numbers stay to check.
+- Added: `HonestBlock.validIzarBlock`, that an honest proposer's block meets the conditions on its contents. The honest proposer builds its own payload and includes no slashing, and its parent payload has no request. In `BlockAccepted/HonestProposer.lean`.
+
 ### Added: a stake floor in place of the signer condition before Izar
 
 A chain theorem needs a bound on the rewards of each epoch.
