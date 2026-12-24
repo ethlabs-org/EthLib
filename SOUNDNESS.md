@@ -10073,6 +10073,14 @@ In exchange it allows 2,700,000 validators plus pending deposits at the start an
 Mainnet held 2,427,697 validators plus pending deposits on 2026-12-24. Since 2025-06-24 the largest block deposited 163,200 ETH, the largest measured deposit window of 4,450 epochs held 3,467,241 ETH, and the largest measured request window of 4,442 epochs held 103,058 requests.
 It assumes at least 16 ETH of active stake at each PQ epoch end, where the 1,894-epoch theorem assumes 13 ETH. The candidate floor is the same. So is the limit on previous signers, who may hold at most 19,456 ETH more than the base-reward total.
 The mainnet readings predate Izar, so they do not show that a chain at Izar meets the candidate floor or the limit on the excess of previous signers.
+This form also leaves out real blocks from before Izar: the slashings of a block may name at most 1,024 validators, and two mainnet blocks name more. Slot 12,557,229 names 32,895 validators and slot 13,677,461 names 30,119.
+
+`processSlotsAcross_exists_ok_of_chain_pqMainnetObserved` covers 4,015 epochs, about 17.8 days, with limits that every mainnet block and state from genesis to 2026-12-24 has met.
+It allows 53 million ETH at the start and 5 million ETH of deposits in the whole chain. The most on mainnet was 45,658,223 ETH in balances and pending deposits, and 3,193,694 ETH of deposits in 4,016 epochs in a row.
+The slashings of a block may name 131,088 validators before Izar, and 144 from Izar. No block body before Izar can hold more, and no valid Izar block names more (`ValidBlock.blockBounded_mainnetObserved`).
+The other limits and premises are those of the 4,441-epoch theorem.
+The theorems on lists of valid blocks use these limits (`exists_scenarioChain_of_valid_pqMainnetObserved`, `exists_ok_of_validBlocks_of_genesis`).
+All these figures predate Izar. Read them again once Izar has a mainnet date, since stake and deposits can pass the limits before then.
 
 The root of a voluntary exit request (`voluntaryExitDomain_of_requestSigningRoot`) holds for the fork info of the state under one hypothesis (`exitForkVersion_ofState`).
 The fork epoch of the state must be at least `DENEB_FORK_EPOCH` exactly when the state is from Deneb on, since the signer can tell a fork info from Deneb only by that epoch.
