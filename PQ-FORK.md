@@ -24,6 +24,13 @@ The specification fails an assertion there.
 
 The view does not cover bids, envelopes, column sidecars or slashings.
 
+A view has no condition that its two stores belong to one node.
+Their clocks and finalized checkpoints can differ, and a root can have its block in one store and its state in the other.
+A theorem about every view also holds for the views of real nodes.
+A witness that some message is accepted would first need such a condition.
+
+`izarVote_silenced_by_hezeVote` has no witness yet: no store is built in Lean on which a Heze vote for F is accepted.
+
 ### Known differences on the Heze topics
 
 - The committee of a Heze vote or aggregate comes from the state of the voted block, advanced to the target epoch. The networking text reads the head state without advancing it, and checks the committee range and the subnet before the clock. For example, a vote from a future slot with a committee index out of range is a REJECT there and an IGNORE in EthLib.
