@@ -65,6 +65,11 @@ version = "ethlabs-org/consensus-specs 8a27297a9, package eth-consensus-specs 1.
 source = "tests/consensus/pq/README.md, and the izar_*.py scripts of tests/consensus/pq/generator"
 imports = ["eth_consensus_specs", "snappy", "ssz"]
 
+[generators."pq pyspec Izar transitions"]
+computes = "the Heze and Izar Python specifications of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on the two transition tests of consensus-specs PR 6080, with BLS and XMSS signatures checked"
+version = "ethlabs-org/consensus-specs 6490624da (consensus-specs PR 6080), package eth-consensus-specs 1.7.3, py-lean-pq 0.26.0, with the libraries of its uv.lock"
+source = "tests/consensus/pq/README.md"
+
 [generators."pq pyspec Heze registrations"]
 computes = "the Heze Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its tests of the two PQ registration requests"
 version = "ethlabs-org/consensus-specs pq-orbit 9950691c4, with the libraries of its uv.lock"
@@ -334,8 +339,24 @@ cases = ["minimal/heze/**"]
 generator = "pq pyspec Heze registrations"
 
 [[directories."tests/consensus/pq"]]
-cases = ["minimal/izar/**", "mainnet/izar/**"]
+cases = [
+  "minimal/izar/epoch_processing/**",
+  "minimal/izar/fork/**",
+  "minimal/izar/fork_choice/**",
+  "minimal/izar/gossip/**",
+  "minimal/izar/operations/**",
+  "minimal/izar/sanity/**",
+  "minimal/izar/signatures/**",
+  "minimal/izar/signing/**",
+  "minimal/izar/ssz_static/**",
+  "minimal/izar/validator/**",
+  "mainnet/izar/**",
+]
 generator = "izar pyspec, EthLib scenarios"
+
+[[directories."tests/consensus/pq"]]
+cases = ["minimal/izar/transition/**"]
+generator = "pq pyspec Izar transitions"
 
 [[directories."tests/consensus/light_client"]]
 cases = ["**"]

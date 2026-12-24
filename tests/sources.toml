@@ -48,8 +48,17 @@ commit = "5693a0f899bf77f02e59c567e88c8ac22302555a"
 directories = ["tests/consensus/pq"]
 
 # The Izar cases of tests/consensus/pq, minimal and mainnet, from the merged Izar specification.
+# They exclude tests/consensus/pq/minimal/izar/transition, which the next pin covers.
 [repositories."ethlabs-org/consensus-specs (Izar)"]
 commit = "8a27297a9e99b469517fc63fbffb38b3704ee0e1"
+directories = ["tests/consensus/pq"]
+
+# The two Izar transition cases of tests/consensus/pq/minimal/izar/transition, from consensus-specs PR 6080.
+# These files are local outputs of the pinned upstream generator, not a release archive.
+# Between 8a27297a9 and 6490624da, the tests and package version (1.7.2 to 1.7.3) changed.
+# The specification, presets and configurations did not.
+[repositories."ethlabs-org/consensus-specs (Izar transitions)"]
+commit = "6490624dadf655cbf52ea87a17d33854e78152a8"
 directories = ["tests/consensus/pq"]
 
 # The Heze registration cases of tests/consensus/pq/minimal/heze, generated at pq-orbit 9950691c4,
