@@ -165,15 +165,15 @@ theorem gossipTopics_gloas {config : Config} {fork : Fork} (gloas : .glamsterdam
   simp (config := { decide := true }) [List.append_assoc]
 
 /-- An attestation is sent on a subnet below the number of attestation subnets. -/
-theorem computeSubnetForAttestation_lt {preset : Preset} {config : Config}
+theorem computeSubnetForAttestation_lt {preset : Preset} {config : Config} {fork : Fork}
     {committeesPerSlot : UInt64} {slot : Slot} {committeeIndex : CommitteeIndex}
     {subnet : SubnetID}
-    (computed : computeSubnetForAttestation preset config committeesPerSlot slot committeeIndex =
-      .ok subnet) :
-    if .pq ≤ config.forkAtEpoch (computeEpochAtSlot preset slot) then subnet = 0
+    (computed : computeSubnetForAttestation preset config fork committeesPerSlot slot
+      committeeIndex = .ok subnet) :
+    if .pq ≤ fork then subnet = 0
     else subnet < config.ATTESTATION_SUBNET_COUNT := by
   unfold computeSubnetForAttestation at computed
-  by_cases pq : .pq ≤ config.forkAtEpoch (computeEpochAtSlot preset slot)
+  by_cases pq : .pq ≤ fork
   · simp only [pq, ↓reduceIte, show (1 : UInt64) ≠ 0 by decide, bind, Except.bind, Except.mapError,
       pure, Except.pure] at computed ⊢
     repeat' split at computed
@@ -187,6 +187,20 @@ theorem computeSubnetForAttestation_lt {preset : Preset} {config : Config}
       all_goals try (cases computed; done)
       cases computed
       exact UInt64.mod_lt _ (UInt64.pos_iff_ne_zero.mpr zero)
+
+/-- **The fork of the topic decides the subnet of a vote, not the fork at its slot.**
+
+Mainnet has 64 attestation subnets before Izar, and one from Izar.
+
+With `IZAR_FORK_EPOCH = 1`, slot 32 is the first slot of Izar.
+
+A vote of committee 5 at that slot has subnet 5 on a Heze topic, and subnet 0 on an Izar topic. -/
+theorem computeSubnetForAttestation_topicFork :
+    let config := { Config.mainnet with IZAR_FORK_EPOCH := 1 }
+    config.forkAtEpoch (computeEpochAtSlot Preset.mainnet 32) = .pq ∧
+      (computeSubnetForAttestation Preset.mainnet config .hegota 64 32 5).toOption = some 5 ∧
+      (computeSubnetForAttestation Preset.mainnet config .pq 64 32 5).toOption = some 0 := by
+  decide
 
 /-- A blob sidecar is sent on a subnet below the number of blob subnets of its fork. -/
 theorem computeSubnetForBlobSidecar_lt {config : Config} {fork : Fork} {blobIndex : BlobIndex}

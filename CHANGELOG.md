@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: the subnet of an attestation takes the fork of its topic
+
+`computeSubnetForAttestation` takes the fork of the topic after the configuration.
+On a Heze topic, a vote for a slot of the first Izar epoch now keeps Heze's 64 subnets, where it had the one subnet of Izar.
+
+- Changed: `computeSubnetForAttestation` and `computeSubnetForAttestation_lt`. Pass `config.forkAtEpoch (computeEpochAtSlot preset slot)` for the old result.
+- Changed: the premise `subnetOf` of the `validateBeaconAttestation` and `validateSingleAttestation` theorems reads the fork of the store.
+- Added: `computeSubnetForAttestation_topicFork`, one vote with subnet 5 on a Heze topic and subnet 0 on an Izar topic.
+- Unchanged: the C export and the Python function.
+
 ### Changed: the Izar upgrade uses the last match for a repeated BLS key
 
 `IzarUpgrade.deposits` and `upgradeToIzar1880_keys` now follow consensus-specs PR 6066 at `0df637d5f`.

@@ -154,7 +154,8 @@ def voteSubnet (context : SubmitContext preset fork) (data : AttestationData)
     -- The source: the appropriate subnet, that of the committee of the index at the slot.
     --
     -- Subnet 0 when it cannot be computed.
-    (computeSubnetForAttestation preset context.config committees data.slot index).toOption.getD 0
+    (computeSubnetForAttestation preset context.config fork committees data.slot
+      index).toOption.getD 0
 
 /-- From Altair: the subnets of the seats of the validator of a message, once each, in order. -/
 def syncSubnets (context : SubmitContext preset fork) (altair : .altair ≤ fork)
