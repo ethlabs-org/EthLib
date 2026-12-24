@@ -9,6 +9,12 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, FFG accountable safety holds on a real fork, in the root order that the two branches record ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
+  `accountable_safety_slack_of_forked_runs_recorded` (new, `Consensus/Proofs/DirectSafety/RecordedOrder.lean`) takes two branches from `x` that cache different headers at the slot of `x`.
+  Unless the objects the runs hash hold hash evidence, it gives the bound of `accountable_safety_slack_of_forked_runs_slashingCount`.
+  It derives the order on blocks, the conflict of the finalized blocks, the maps of active sets and the start of the window.
+  No existing statement changes.
+
 - In Lean, from Glamsterdam, SELFDESTRUCT with less gas than the price that it checks before it reads the beneficiary halts the frame ([#7236](https://github.com/ethereum/EthLib/pull/7236)).
   `price_shortG_of_selfdestruct` and `price_short_of_selfdestruct` (new, `Execution/Proofs/Evm/Logic/FaultTables.lean`) state that, with the one-counter gas meter, the frame halts out of gas, or in a static frame on the write, and keeps its starting state and substate.
   Besides the opcode, the premises are that the fork is Glamsterdam or later and that the gas is below the price for a beneficiary that gets no new account: 5000, plus 3000 when the beneficiary is cold.
