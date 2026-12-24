@@ -13,9 +13,11 @@ At each end the update reads the balance and moves the effective balance only pa
 
 `shared` credits can go to anyone, such as a proposer reward or a deposit.
 
-If the own moves are too small, the validator crosses a band at most once by itself.
+If the own gains are too small, the validator rises over a band at most once by itself.
 
-Every other crossing then needs a shared credit, which pays one upward band.
+Every other rise then needs a shared credit, which pays one upward band.
+
+The same holds for own losses, falls and slashing debits.
 -/
 
 @[expose] public section
@@ -120,141 +122,118 @@ def quietFall (inc down balance effective loss : ℕ) : ℕ :=
   if effective ≤ balance - loss + down then 0
   else effective - (balance - loss - (balance - loss) % inc)
 
-/-- The state of a quiet validator before its first move. -/
-private def Unmoved (inc up down cap balance effective b e g l s q d x r f : ℕ) : Prop :=
-  e = effective ∧ r = 0 ∧ f = 0 ∧ b ≤ balance + g + s ∧ min balance cap ≤ min b cap + l + d ∧
-    (s = 0 ∨ up ≤ q) ∧ (d = 0 ∨ min cap (d + (inc + down)) ≤ d + x)
+/-- **A validator with small own gains rises over the upward band at most once by itself.**
 
-/-- The state of a quiet validator after a move.
+After a move its balance is within one increment of the effective balance.
 
-The amounts with the letter `s` at the end are those since that move. -/
-private def Moved (inc up down cap rises falls b e g l s q d x r f : ℕ) : Prop :=
-  ∃ gs ls ss qs ds xs, gs ≤ g ∧ ls ≤ l ∧ (ss = 0 ∨ up ≤ qs) ∧
-    (ds = 0 ∨ min cap (ds + (inc + down)) ≤ ds + xs) ∧
-    (e = cap ∨ b < e + inc + gs + ss) ∧ e ≤ min b cap + ls + ds ∧
-    r + ss + qs ≤ rises + s + q ∧ f + ds + xs ≤ falls + d + x
+So the next rise needs the rest of the band, whatever it has lost since.
 
-/-- The first move of a quiet validator. -/
-private theorem moved_of_unmoved {b' e' g' l' s' q' d' x' gain loss : ℕ} (positive : 0 < inc)
-    (wide : inc ≤ up) (within : effective ≤ cap) (gains : g + g' ≤ gain) (losses : l + l' ≤ loss)
-    (quiet : gain + loss ≤ min down (up - inc))
-    (one : End inc up down cap b e b' e' g' l' s' q' d' x')
-    (before : Unmoved inc up down cap balance effective b e g l s q d x r f)
-    (crossed : b' + down < e ∨ e + up < b') (moved : e' = min (b' - b' % inc) cap) :
-    Moved inc up down cap (quietRise up cap balance effective gain)
-      (quietFall inc down balance effective loss) b' e' (g + g') (l + l') (s + s') (q + q')
-      (d + d') (x + x') (r + (e' - e)) (f + (e - e')) := by
-  obtain ⟨rfl, rfl, rfl, above, floor, tolls, fines⟩ := before
-  obtain ⟨high, low, paid, fined, -⟩ := one
-  have rest := Nat.mod_lt b' positive
-  have part := Nat.mod_le (balance - loss) inc
-  have mono := fun le => Base.rounded_mono inc (low := balance - loss) (high := b') le
-  generalize b' % inc = m at *
-  subst moved
-  refine ⟨0, 0, 0, 0, 0, 0, Nat.zero_le _, Nat.zero_le _, .inl rfl, .inl rfl, by omega, by omega,
-    ?_, ?_⟩
-  · clear low floor fines fined mono part
-    have pays : s + s' = 0 ∨ up ≤ q + q' := by omega
-    have top : b' ≤ balance + gain + (s + s') := by omega
-    clear above high tolls paid
-    unfold quietRise
-    rcases crossed with fell | rose <;> split <;> omega
-  · clear above high tolls paid
-    have pays : d + d' = 0 ∨ min cap (d + d' + (inc + down)) ≤ d + d' + (x + x') := by omega
-    have reach : min balance cap ≤ b' + loss + (d + d') := by omega
-    clear low floor fines fined
-    unfold quietFall
-    rcases crossed with fell | rose
-    · rw [Nat.min_eq_left (by omega : b' - m ≤ cap)]
-      rcases pays with none | some
-      · have := mono (by omega)
-        split <;> omega
-      · split <;> omega
-    · have up : e ≤ min (b' - m) cap := by omega
-      rw [Nat.sub_eq_zero_of_le up]
-      exact Nat.zero_le _
-
-/-- A later move of a quiet validator: a shared credit or a debit has to cause it. -/
-private theorem moved_of_moved {b' e' g' l' s' q' d' x' rises falls gain loss : ℕ}
-    (positive : 0 < inc) (wide : inc ≤ up) (gains : g + g' ≤ gain) (losses : l + l' ≤ loss)
-    (quiet : gain + loss ≤ min down (up - inc)) (capped : e ≤ cap)
-    (one : End inc up down cap b e b' e' g' l' s' q' d' x')
-    (before : Moved inc up down cap rises falls b e g l s q d x r f)
-    (crossed : b' + down < e ∨ e + up < b') (moved : e' = min (b' - b' % inc) cap) :
-    Moved inc up down cap rises falls b' e' (g + g') (l + l') (s + s') (q + q') (d + d')
-      (x + x') (r + (e' - e)) (f + (e - e')) := by
-  obtain ⟨gs, ls, ss, qs, ds, xs, gsLe, lsLe, tolls, fines, near, floor, riseLe, fallLe⟩ := before
-  obtain ⟨high, low, paid, fined, -⟩ := one
-  have rest := Nat.mod_lt b' positive
-  generalize b' % inc = m at *
-  subst moved
-  refine ⟨0, 0, 0, 0, 0, 0, Nat.zero_le _, Nat.zero_le _, .inl rfl, .inl rfl, by omega, by omega,
-    ?_, ?_⟩
-  · clear low floor fines fined fallLe
-    rcases crossed with fell | rose
-    · have down : min (b' - m) cap ≤ e := by omega
-      rw [Nat.sub_eq_zero_of_le down]
-      omega
-    · rcases near with atCap | near
-      · have down : min (b' - m) cap ≤ e := by omega
-        rw [Nat.sub_eq_zero_of_le down]
-        omega
-      · have pays : ss + s' = 0 ∨ up ≤ qs + q' := by omega
-        have top : b' < e + inc + gain + (ss + s') := by omega
-        clear near high tolls paid
-        omega
-  · clear near high tolls paid riseLe
-    rcases crossed with fell | rose
-    · have pays : ds + d' = 0 ∨
-          min cap (ds + d' + (inc + down)) ≤ ds + d' + (xs + x') := by omega
-      have reach : e ≤ b' + loss + (ds + d') := by omega
-      clear low floor fines fined
-      rw [Nat.min_eq_left (by omega : b' - m ≤ cap)]
-      omega
-    · have up : e ≤ min (b' - m) cap := by omega
-      rw [Nat.sub_eq_zero_of_le up]
-      omega
-
-/-- **A quiet validator crosses each band at most once by itself.**
-
-Its own gains and losses together are too small to cross a band after a move.
-
-Then its rises are at most its own one, the shared credits and their tolls.
-
-Its falls are at most its own one, the debits and their fines. -/
-theorem Path.quiet (path : Path inc up down cap balance effective n b e g l s q d x r f)
-    (positive : 0 < inc) (wide : inc ≤ up) (within : effective ≤ cap) {gain loss : ℕ}
-    (gains : g ≤ gain) (losses : l ≤ loss) (quiet : gain + loss ≤ min down (up - inc)) :
-    r ≤ quietRise up cap balance effective gain + s + q ∧
-      f ≤ quietFall inc down balance effective loss + d + x := by
-  have state : Unmoved inc up down cap balance effective b e g l s q d x r f ∨
-      Moved inc up down cap (quietRise up cap balance effective gain)
-        (quietFall inc down balance effective loss) b e g l s q d x r f := by
+Every further rise then has a shared credit, which pays for it with its toll. -/
+theorem Path.quiet_rise (path : Path inc up down cap balance effective n b e g l s q d x r f)
+    (positive : 0 < inc) (wide : inc ≤ up) (within : effective ≤ cap) {gain : ℕ}
+    (gains : g ≤ gain) (quiet : gain ≤ up - inc) :
+    r ≤ quietRise up cap balance effective gain + s + q := by
+  -- Before the first move the sums run from the start, and after a move they run from that move.
+  have state : (e = effective ∧ r = 0 ∧ b ≤ balance + g + s ∧ (s = 0 ∨ up ≤ q)) ∨
+      ∃ gs ss qs, gs ≤ g ∧ (ss = 0 ∨ up ≤ qs) ∧ (e = cap ∨ b < e + inc + gs + ss) ∧
+        r + ss + qs ≤ quietRise up cap balance effective gain + s + q := by
     induction path with
-    | start => exact .inl ⟨rfl, rfl, rfl, by omega, by omega, .inl rfl, .inl rfl⟩
+    | start => exact .inl ⟨rfl, rfl, by omega, .inl rfl⟩
     | @next n b e g l s q d x r f b' e' g' l' s' q' d' x' prior one ih =>
       have capE := prior.capped within
       have high := one.rises
-      have low := one.falls
       have paid := one.paid
+      have rest := Nat.mod_lt b' positive
+      have before := ih (by omega)
+      clear ih
+      rcases one.update with same | ⟨crossed, moved⟩
+      · subst same
+        rcases before with ⟨rfl, rfl, above, tolls⟩ | ⟨gs, ss, qs, gsLe, tolls, near, rises⟩
+        · exact .inl ⟨rfl, by omega, by omega, by omega⟩
+        · refine .inr ⟨gs + g', ss + s', qs + q', ?_, ?_, ?_, ?_⟩ <;> omega
+      · generalize b' % inc = m at *
+        subst moved
+        refine .inr ⟨0, 0, 0, Nat.zero_le _, .inl rfl, by clear before; omega, ?_⟩
+        rcases before with ⟨rfl, rfl, above, tolls⟩ | ⟨gs, ss, qs, gsLe, tolls, near, rises⟩
+        · have pays : s + s' = 0 ∨ up ≤ q + q' := by omega
+          have top : b' ≤ balance + gain + (s + s') := by omega
+          clear above high tolls paid
+          unfold quietRise
+          rcases crossed with fell | rose <;> split <;> omega
+        · rcases crossed with fell | rose
+          · have low : min (b' - m) cap ≤ e := by omega
+            rw [Nat.sub_eq_zero_of_le low]
+            omega
+          · rcases near with atCap | near
+            · have low : min (b' - m) cap ≤ e := by omega
+              rw [Nat.sub_eq_zero_of_le low]
+              omega
+            · have pays : ss + s' = 0 ∨ up ≤ qs + q' := by omega
+              have top : b' < e + inc + gain + (ss + s') := by omega
+              clear near high tolls paid
+              omega
+  rcases state with ⟨-, rfl, -⟩ | ⟨gs, ss, qs, -, -, -, rises⟩ <;> omega
+
+/-- **A validator with small own losses falls under the downward band at most once by itself.**
+
+After a move its effective balance is at most its balance.
+
+So the next fall needs a loss of a whole band, whatever it has gained since.
+
+Every further fall then has a debit, which pays for it with its fine. -/
+theorem Path.quiet_fall (path : Path inc up down cap balance effective n b e g l s q d x r f)
+    (positive : 0 < inc) (wide : inc ≤ up) (within : effective ≤ cap) {loss : ℕ}
+    (losses : l ≤ loss) (quiet : loss ≤ down) :
+    f ≤ quietFall inc down balance effective loss + d + x := by
+  have state : (e = effective ∧ f = 0 ∧ min balance cap ≤ min b cap + l + d ∧
+        (d = 0 ∨ min cap (d + (inc + down)) ≤ d + x)) ∨
+      ∃ ls ds xs, ls ≤ l ∧ (ds = 0 ∨ min cap (ds + (inc + down)) ≤ ds + xs) ∧
+        e ≤ min b cap + ls + ds ∧
+          f + ds + xs ≤ quietFall inc down balance effective loss + d + x := by
+    induction path with
+    | start => exact .inl ⟨rfl, rfl, by omega, .inl rfl⟩
+    | @next n b e g l s q d x r f b' e' g' l' s' q' d' x' prior one ih =>
+      have capE := prior.capped within
+      have low := one.falls
       have fined := one.fined
       have rest := Nat.mod_lt b' positive
-      have before := ih (by omega) (by omega)
+      have before := ih (by omega)
+      clear ih
       rcases one.update with same | ⟨crossed, moved⟩
-      · -- No move at this end, so the sums since the last move grow.
-        subst same
-        rcases before with ⟨rfl, rfl, rfl, above, floor, tolls, fines⟩ |
-          ⟨gs, ls, ss, qs, ds, xs, gsLe, lsLe, tolls, fines, near, floor, rises, falls⟩
-        · exact .inl ⟨rfl, by omega, by omega, by omega, by omega, by omega, by omega⟩
-        · refine .inr ⟨gs + g', ls + l', ss + s', qs + q', ds + d', xs + x',
-            ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> omega
-      · -- A move resets them.
-        rcases before with first | later
-        · exact .inr (moved_of_unmoved positive wide within (by omega) (by omega) quiet one first
-            crossed moved)
-        · exact .inr (moved_of_moved positive wide (by omega) (by omega) quiet capE one later
-            crossed moved)
-  rcases state with ⟨-, rfl, rfl, -⟩ | ⟨gs, ls, ss, qs, ds, xs, -, -, -, -, -, -, rises, falls⟩ <;>
-    constructor <;> omega
+      · subst same
+        rcases before with ⟨rfl, rfl, floor, fines⟩ | ⟨ls, ds, xs, lsLe, fines, floor, falls⟩
+        · exact .inl ⟨rfl, by omega, by omega, by omega⟩
+        · refine .inr ⟨ls + l', ds + d', xs + x', ?_, ?_, ?_, ?_⟩ <;> omega
+      · have part := Nat.mod_le (balance - loss) inc
+        have mono := fun le => Base.rounded_mono inc (low := balance - loss) (high := b') le
+        generalize b' % inc = m at *
+        subst moved
+        refine .inr ⟨0, 0, 0, Nat.zero_le _, .inl rfl, by clear before; omega, ?_⟩
+        rcases before with ⟨rfl, rfl, floor, fines⟩ | ⟨ls, ds, xs, lsLe, fines, floor, falls⟩
+        · have pays : d + d' = 0 ∨ min cap (d + d' + (inc + down)) ≤ d + d' + (x + x') := by omega
+          have reach : min balance cap ≤ b' + loss + (d + d') := by omega
+          clear low floor fines fined
+          unfold quietFall
+          rcases crossed with fell | rose
+          · rw [Nat.min_eq_left (by omega : b' - m ≤ cap)]
+            rcases pays with none | some
+            · have := mono (by omega)
+              split <;> omega
+            · split <;> omega
+          · have high : e ≤ min (b' - m) cap := by omega
+            rw [Nat.sub_eq_zero_of_le high]
+            exact Nat.zero_le _
+        · clear mono part
+          rcases crossed with fell | rose
+          · have pays : ds + d' = 0 ∨
+                min cap (ds + d' + (inc + down)) ≤ ds + d' + (xs + x') := by omega
+            have reach : e ≤ b' + loss + (ds + d') := by omega
+            clear low floor fines fined
+            rw [Nat.min_eq_left (by omega : b' - m ≤ cap)]
+            omega
+          · have high : e ≤ min (b' - m) cap := by omega
+            rw [Nat.sub_eq_zero_of_le high]
+            omega
+  rcases state with ⟨-, rfl, -⟩ | ⟨ls, ds, xs, -, -, -, falls⟩ <;> omega
 
 end EthLib.Consensus.PinMoveBand

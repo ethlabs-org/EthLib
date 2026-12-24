@@ -115,22 +115,21 @@ theorem member_moves (setup : Setup history state) (estimated : Estimated config
   unfold pinMemberRise pinMemberFall
   dsimp only
   rw [balance, cap]
-  by_cases quiet : pinQuiet preset
-      (pinMemberGain config (Nat.le_refl _) state fin (pinDepth state fin - 1) i)
-      (pinMemberLoss config (Nat.le_refl _) state fin (pinDepth state fin - 1) i)
-  · rw [ite_eq_left quiet, ite_eq_left quiet]
-    obtain ⟨rises, falls⟩ := path.quiet setup.bands.1 wide capped gainLe lossLe quiet
-    unfold PinMoveBand.quietRise at rises
-    unfold PinMoveBand.quietFall at falls
-    exact ⟨by omega, by omega⟩
-  · rw [ite_eq_right quiet, ite_eq_right quiet]
-    obtain ⟨rises, falls⟩ := path.loud setup.bands.1 capped
-    have up : n * preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤
-        (pinDepth state fin - 1) * preset.upwardBand := Nat.mul_le_mul ends wide
-    have down : n * preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ (pinDepth state fin - 1) *
-        (preset.EFFECTIVE_BALANCE_INCREMENT.toNat + preset.downwardBand) :=
-      Nat.mul_le_mul ends (Nat.le_add_right _ _)
-    exact ⟨by omega, by omega⟩
+  obtain ⟨rises, falls⟩ := path.loud setup.bands.1 capped
+  have steps := Nat.mul_le_mul_right preset.EFFECTIVE_BALANCE_INCREMENT.toNat ends
+  refine ⟨?_, ?_⟩
+  · split
+    · rename_i quiet
+      have once := path.quiet_rise setup.bands.1 wide capped gainLe quiet
+      unfold PinMoveBand.quietRise at once
+      omega
+    · omega
+  · split
+    · rename_i quiet
+      have once := path.quiet_fall setup.bands.1 wide capped lossLe quiet
+      unfold PinMoveBand.quietFall at once
+      omega
+    · omega
 
 /-- **Any present validator moves by at most its credits and debts, and an increment per end.** -/
 theorem entrant_moves (setup : Setup history state) {m y : BeaconState preset .pq}

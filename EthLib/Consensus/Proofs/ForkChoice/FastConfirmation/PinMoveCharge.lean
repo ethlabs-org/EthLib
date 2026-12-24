@@ -84,20 +84,6 @@ def pinFloor (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState pres
     min (balanceAt fin i) (actualBalanceAt ⟨fork, fin⟩ i)) / 2
   if half ≤ ∑ i ∈ pinSteady fin, pinLowBalance config pq state fin half i then half else 0
 
-/-- Whether own gains and losses are too small to cross a band twice.
-
-On mainnet they are together at most 0.25 ETH.
-
-After a move the balance is within one increment of the effective balance.
-
-So the next rise needs the rest of the upward band, and the next fall the downward band. -/
-def pinQuiet (preset : Preset) (gain loss : ℕ) : Prop :=
-  gain + loss ≤ min preset.downwardBand
-    (preset.upwardBand - preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-
-instance (preset : Preset) (gain loss : ℕ) : Decidable (pinQuiet preset gain loss) :=
-  Nat.decLe _ _
-
 /-- What member `i` can gain and lose by itself over `ends` ends, due withdrawals included. -/
 def pinMemberGain (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
     (ends i : ℕ) : ℕ :=
@@ -106,28 +92,41 @@ def pinMemberLoss (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState
     (ends i : ℕ) : ℕ :=
   pinOwnLoss config pq fin (pinFloor config pq state fin) ends i + pinDueByCall state fin i
 
+/-- All rises of member `i` by itself over `ends` ends.
+
+After a move the balance is within one increment of the effective balance.
+
+So a rise needs the rest of the upward band, and on mainnet that is 0.25 ETH.
+
+With smaller own gains the member rises at most once, from what it holds in `fin`. -/
 def pinMemberRise (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
     (ends i : ℕ) : ℕ :=
   let gain := pinMemberGain config pq state fin ends i
-  let loss := pinMemberLoss config pq state fin ends i
   let balance := actualBalanceAt ⟨fork, fin⟩ i
   let effective := balanceAt fin i
-  if pinQuiet preset gain loss then
+  let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+  if gain ≤ preset.upwardBand - inc then
     if effective + preset.upwardBand < balance + gain then
       min (balance + gain) (PinTerms.capAt ⟨fork, fin⟩ i) - effective else 0
-  else gain + (balance - effective) + ends * preset.upwardBand
+  else gain + (balance - effective) + ends * inc
 
+/-- All falls of member `i` by itself over `ends` ends.
+
+After a move the effective balance is at most the balance.
+
+So a fall needs the downward band, and on mainnet that is 0.25 ETH.
+
+With smaller own losses the member falls at most once, from what it holds in `fin`. -/
 def pinMemberFall (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
     (ends i : ℕ) : ℕ :=
-  let gain := pinMemberGain config pq state fin ends i
   let loss := pinMemberLoss config pq state fin ends i
   let balance := actualBalanceAt ⟨fork, fin⟩ i
   let effective := balanceAt fin i
   let inc := preset.EFFECTIVE_BALANCE_INCREMENT.toNat
   let low := balance - loss
-  if pinQuiet preset gain loss then
+  if loss ≤ preset.downwardBand then
     if effective ≤ low + preset.downwardBand then 0 else effective - (low - low % inc)
-  else loss + (effective - balance) + ends * (inc + preset.downwardBand)
+  else loss + (effective - balance) + ends * inc
 
 /-- The validators that are active at some epoch of the window, or in the epoch before it.
 
