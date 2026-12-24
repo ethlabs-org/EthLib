@@ -120,19 +120,32 @@ private theorem syncKeysInside_upgradeNext {pre : ForkedBeaconState preset}
       fun key member => keys.subset ((inside before).2 key member)⟩
   · exact .of_assigned (assigned fun during => absurd during.1 altair)
 
+/-- **A slot keeps the keys of both sync committees in the registry**, with its upgrades. -/
+theorem SyncKeysInside.advanceSlotAcross {x y : ForkedBeaconState preset}
+    (inside : SyncKeysInside x.state)
+    (computed : Consensus.advanceSlotAcross config checks x = .ok y) :
+    SyncKeysInside y.state := by
+  obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp computed
+  exact processUpgrades_induction (property := fun s : ForkedBeaconState preset =>
+    SyncKeysInside s.state) (forked := ⟨x.fork, advanced⟩)
+    (fun held ok => syncKeysInside_upgradeNext held ok) (inside.advanceSlot slotOk) upgrades
+
+/-- A block keeps the keys of both sync committees in the registry. -/
+theorem SyncKeysInside.processBlock {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork} (inside : SyncKeysInside state)
+    (computed : Consensus.processBlock config checks engine state block = .ok after) :
+    SyncKeysInside after := by
+  have same := SameSyncCommittees.processBlock computed
+  exact inside.of_kept same.1 same.2.1 (frame_processBlock computed).pubkeysPrefix
+
 /-- **Each step of a run keeps the keys of both sync committees in the registry.** -/
 theorem Step.syncKeysInside {x y : ForkedBeaconState preset} (step : Step config checks x y)
     (inside : SyncKeysInside x.state) : SyncKeysInside y.state := by
   cases step with
-  | slot ok =>
-    obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
-    exact processUpgrades_induction (property := fun s : ForkedBeaconState preset =>
-      SyncKeysInside s.state) (forked := ⟨x.fork, advanced⟩)
-      (fun held ok => syncKeysInside_upgradeNext held ok) (inside.advanceSlot slotOk) upgrades
+  | slot ok => exact inside.advanceSlotAcross ok
   | block engine signed due ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-    have same := SameSyncCommittees.processBlock blockRun.processedOk
-    exact inside.of_kept same.1 same.2.1 (frame_processBlock blockRun.processedOk).pubkeysPrefix
+    exact inside.processBlock blockRun.processedOk
 
 /-- **A run keeps the keys of both sync committees in the registry**, from any first state. -/
 theorem Run.syncKeysInside {x y : ForkedBeaconState preset} (run : Run config checks x y)
