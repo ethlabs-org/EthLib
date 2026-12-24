@@ -9,6 +9,12 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `upgradeToGloas_steps` (new, `Consensus/Proofs/Transition/Upgrade.lean`) states the result of a successful upgrade to Gloas ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
+  The upgrade carries the fields with a root of empty requests and a window of payload committees, and then onboards the builders.
+  The builder balances and the queue after it hold at most the pending deposits before it.
+  The 18 proofs in 12 files that unfolded the upgrade only to reach this fact now read it from the lemma.
+  No existing statement changes.
+
 - In Lean, every v4 node record that EthLib signs, builds or updates has a low `s`, by the rule of EIP-2 ([#7257](https://github.com/ethereum/EthLib/pull/7257)).
   `isLowS_of_signV4`, `isLowS_of_makeRecordV4` and `isLowS_of_updateV4` (new, `Networking/Proofs/Enr/V4.lean`) state it, with `s` read by `sigS` as the verifier reads it.
   `sigR` and `sigS`, the scalars of a signature, move from `Networking/Proofs/Enr/Security.lean` to `Networking/Proofs/Enr/V4.lean`, which that file imports.
