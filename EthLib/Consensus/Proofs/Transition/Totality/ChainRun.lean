@@ -1126,6 +1126,21 @@ theorem orbitRoom_pqChainMainnet (startEpoch : Nat) (last : Fork) {spent : Chain
   rw [issuance, extra]
   omega
 
+/-- The active stake, 3 million ETH, that covers the rewards of an epoch before PQ, whoever signed.
+
+The rewards grow with the square of the signers' stake over the active stake.
+
+Signers that leave the active set still earn.
+
+So as the active stake falls to zero, those rewards grow past what the budget sets aside.
+
+At this floor even signers with the whole budget of a chain earn less than an epoch may add.
+
+The figure fits the budget of 171 million ETH and its 11,862 ETH in each epoch for the orbit.
+
+It is not a constant of the protocol, and mainnet has far more stake active. -/
+def signerStakeFloor : Nat := 3 * 10 ^ 15
+
 /-- What the end of each PQ epoch and each PQ block of a scenario reads from its numbers.
 
 It reads the start, the step, the budget and the horizon of a mainnet chain, and no state.
@@ -1173,6 +1188,12 @@ structure ScenarioNumbers (start : RunStart) (step : BlockStep) (limits : BlockL
   /-- From PQ, the orbit charge of the step is the bound that the candidate floor gives. -/
   orbit : .pq ≤ last → orbitFloorBound Preset.mainnet Config.mainnet
     Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat budget = step.orbit
+  /-- At the stake floor, the rewards of signers with the whole budget fit the same sum.
+
+  The base reward per increment is then at most 1168 Gwei. -/
+  stake : 54 * 1168 * (budget / 10 ^ 9) ^ 2 ≤
+    (Preset.mainnet.epochIssuanceBeforeAltair budget + step.epochOrbit) *
+      (signerStakeFloor / 10 ^ 9 * 64)
 
 /-- The numbers of the 1894-epoch chain meet `ScenarioNumbers` at a least stake of 13 ETH.
 
@@ -1196,7 +1217,7 @@ private theorem scenarioNumbers_pqMainnetAt {startEpoch : Nat} (early : startEpo
   rw [cap] at fit horizon scaled
   refine ⟨chainConditions_pqMainnetAt early last,
     fun _ le => blockStep_covers_pqMainnetAt startEpoch le, by decide, ?_, ?_, ?_, fit,
-    horizon.1, horizon.2, scaled, ?_, ?_, fun pq => ?_⟩
+    horizon.1, horizon.2, scaled, ?_, ?_, fun pq => ?_, ?_⟩
   · rw [issuance, extra]
     decide
   · change 4194304 + 2 * 8388608 < 2 ^ 26
@@ -1211,6 +1232,8 @@ private theorem scenarioNumbers_pqMainnetAt {startEpoch : Nat} (early : startEpo
   · rw [BlockStep.pqMainnetAt_of_izar (Nat.le_trans (by decide) pq)]
     unfold orbitFloorBound
     rw [root]
+    decide
+  · rw [issuance, extra]
     decide
 
 section Numbers
@@ -1449,9 +1472,76 @@ private theorem ScenarioEndsFromAt.signers {f n}
     SignersAtEnds config checks f n :=
   fun i lt r ok b c rd => (ends i lt r ok b c rd).1
 
+/-- With less than `signerStakeFloor` active, the signers hold at most the active balance.
+
+From Altair, a state with at least that much active stake meets it, whoever signed.
+
+So it says nothing on mainnet from Altair to Izar while the active stake stays above the floor.
+
+Before Altair it asks for the signers at any stake. -/
+def SignersWithinActiveBelowFloor {preset : Preset} {fork : Fork}
+    (state : BeaconState preset fork) : Prop :=
+  (.altair ≤ fork → ∀ total, getTotalActiveBalance state = .ok total →
+    total.toNat < signerStakeFloor) → SignersWithinActive state
+
+/-- `ScenarioEndsFromAt` with `SignersWithinActiveBelowFloor` in place of the condition on signers.
+
+From PQ the conditions are the same. -/
+def ScenarioEndsAboveFloor (config : Config) (least : Nat) (checks : SignatureChecks)
+    (f : ForkedBeaconState Preset.mainnet) (n : Nat) : Prop :=
+  ∀ steps < n, ∀ reached, advanceSlotsAcross config checks steps f = .ok reached →
+    (reached.state.slot.toNat + 1) % Preset.mainnet.SLOTS_PER_EPOCH.toNat = 0 →
+    ∀ cached, processSlot reached.state = .ok cached →
+      (reached.fork < .pq → SignersWithinActiveBelowFloor cached) ∧
+      (.pq ≤ reached.fork → TotalActiveFloor config cached ∧
+        (∀ total, getBaseRewardTotal config cached = .ok total → least ≤ total.toNat) ∧
+        PreviousActiveWithin config cached (19456 * 10 ^ 9))
+
+/-- The condition on the signers at any stake gives the one below the floor. -/
+theorem ScenarioEndsFromAt.aboveFloor {f n} (ends : ScenarioEndsFromAt config least checks f n) :
+    ScenarioEndsAboveFloor config least checks f n :=
+  fun i lt r ok b c rd => ⟨fun early _ => (ends i lt r ok b c rd).1 early,
+    (ends i lt r ok b c rd).2⟩
+
+/-- Under the numbers of a scenario, enough active stake covers the rewards of any signers. -/
+private theorem ScenarioNumbers.signersOrStake
+    (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale last)
+    {fork : Fork} {state : BeaconState Preset.mainnet fork}
+    (below : SignersWithinActiveBelowFloor state) :
+    SignersWithinActive state ∨ StakeCovers budget
+      (Preset.mainnet.epochIssuanceBeforeAltair budget + step.epochOrbit) state := by
+  by_cases little : .altair ≤ fork → ∀ total, getTotalActiveBalance state = .ok total →
+      total.toNat < signerStakeFloor
+  · exact .inl (below little)
+  push Not at little
+  obtain ⟨altair, total, active, floor⟩ := little
+  refine .inr ⟨altair, fun total' active' => ?_⟩
+  cases Except.ok.inj (active.symm.trans active')
+  have increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 10 ^ 9 := by decide
+  have factor : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat *
+      Preset.mainnet.BASE_REWARD_FACTOR.toNat = 64000000000 := by decide
+  -- The root of 3 million ETH is 54,772,255, so an increment earns at most 1168 Gwei.
+  have root : 54772255 ≤ Nat.sqrt total.toNat :=
+    Nat.le_sqrt.mpr (Nat.le_trans (by decide : 54772255 * 54772255 ≤ signerStakeFloor) floor)
+  have per : 64000000000 / Nat.sqrt total.toNat ≤ 1168 :=
+    (Nat.div_le_div_left root (by decide)).trans (by decide)
+  rw [factor, increment]
+  calc 54 * (64000000000 / Nat.sqrt total.toNat) * (budget / 10 ^ 9) ^ 2
+      ≤ 54 * 1168 * (budget / 10 ^ 9) ^ 2 :=
+        Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ per)
+    _ ≤ _ := numbers.stake
+    _ ≤ _ := Nat.mul_le_mul_left _ (Nat.mul_le_mul_right _ (Nat.div_le_div_right floor))
+
+private theorem ScenarioEndsAboveFloor.signers {f n}
+    (ends : ScenarioEndsAboveFloor config least checks f n)
+    (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale last) :
+    SignersOrStakeAtEnds config checks budget
+      (Preset.mainnet.epochIssuanceBeforeAltair budget + step.epochOrbit) f n :=
+  fun i lt r ok b c rd early => numbers.signersOrStake ((ends i lt r ok b c rd).1 early)
+
 /-- Prove the generic epoch inputs at a cached boundary using only earlier epoch ends. -/
-private theorem ScenarioEndsFromAt.epochsOpen {f n}
-    (ends : ScenarioEndsFromAt config least checks f n) (member : MainnetMember config)
+private theorem ScenarioEndsAboveFloor.epochsOpen {f n}
+    (ends : ScenarioEndsAboveFloor config least checks f n) (member : MainnetMember config)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale last)
     (spentLe : spent ≤ step.allowance)
     (holds : ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
@@ -1460,6 +1550,10 @@ private theorem ScenarioEndsFromAt.epochsOpen {f n}
       startEpoch + epochs) :
     PqEpochsOpen config checks (start.spend spent) (step.spend spent) budget epochs f
       n := by
+  have signers : SignersOrStakeAtEnds config checks budget
+      (Preset.mainnet.epochIssuanceBeforeAltair budget + (step.spend spent).epochOrbit) f n := by
+    have raised := ends.signers numbers
+    exact raised
   intro i
   induction i using Nat.strongRecOn with
   | _ i ih =>
@@ -1467,8 +1561,8 @@ private theorem ScenarioEndsFromAt.epochsOpen {f n}
     have prefixWithin := (Nat.div_le_div_right
       (Nat.add_le_add_left lt.le f.state.slot.toNat)).trans within
     have cond := numbers.conditionsAt member |>.spend spentLe
-    have prior := ChainHolds.of_advanceSlotsAcross cond (Nat.le_refl _) i holds prefixWithin
-      (fun j hj => ends.signers j (hj.trans lt))
+    have prior := ChainHolds.of_advanceSlotsAcross_stake cond (Nat.le_refl _) i holds prefixWithin
+      (fun j hj => signers j (hj.trans lt))
       (fun j hj s so b cached co late => (ih j hj (hj.trans lt) s so b cached co late).supplyOpen)
       (fun _ => member.delays) (by intro _; decide)
       (fun _ _ => by decide) ok
@@ -1514,6 +1608,18 @@ private theorem ScenarioEndsFromAt.epochsOpen {f n}
     have funded := numbers.conditions.run.supply_le_budget
     change _ + _ + _ + step.epochOrbit < _
     omega
+
+/-- The epoch inputs from the condition on the signers at any stake. -/
+private theorem ScenarioEndsFromAt.epochsOpen {f n}
+    (ends : ScenarioEndsFromAt config least checks f n) (member : MainnetMember config)
+    (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale last)
+    (spentLe : spent ≤ step.allowance)
+    (holds : ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
+      blocks f.state)
+    (within : (f.state.slot.toNat + n) / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
+      startEpoch + epochs) :
+    PqEpochsOpen config checks (start.spend spent) (step.spend spent) budget epochs f n :=
+  ends.aboveFloor.epochsOpen member numbers spentLe holds within
 
 /-- A history of bounded blocks records the floors where the orbit reads the curve.
 
@@ -1561,6 +1667,36 @@ inductive ScenarioChainWithinAt (config : Config) (limits : BlockLimits) (least 
       ScenarioChainWithinAt config limits least checks f (count + 1)
         (spent + blockSpend signed.message.body) ⟨fork, after⟩
 
+/-- `ScenarioChainWithinAt` that asks for the signers only below `signerStakeFloor`.
+
+At each epoch end on the way to a block it takes `ScenarioEndsAboveFloor`. -/
+inductive ScenarioChainAboveFloor (config : Config) (limits : BlockLimits) (least : Nat)
+    (checks : SignatureChecks) (f : ForkedBeaconState Preset.mainnet) :
+    Nat → ChainSpend → ForkedBeaconState Preset.mainnet → Prop where
+  | start : ScenarioChainAboveFloor config limits least checks f 0 0 f
+  | block {count spent r fork} {engine : ExecutionEngine Preset.mainnet fork}
+      {signed : SignedBeaconBlock Preset.mainnet fork} {validateResult after}
+      (prior : ScenarioChainAboveFloor config limits least checks f count spent r)
+      (bounded : BlockBounded limits signed.message.body)
+      (ends : ScenarioEndsAboveFloor config least checks r
+        (signed.message.slot.toNat - r.state.slot.toNat))
+      -- The candidate floor before a PQ block, apart from the floors at the epoch ends.
+      (floor : .pq ≤ fork → ∀ advanced, advanceSlotsAcross config checks
+        (signed.message.slot.toNat - r.state.slot.toNat) r = .ok ⟨fork, advanced⟩ →
+        TotalActiveFloor config advanced)
+      (ok : stateTransitionAcross config checks engine r signed validateResult =
+        .ok after) :
+      ScenarioChainAboveFloor config limits least checks f (count + 1)
+        (spent + blockSpend signed.message.body) ⟨fork, after⟩
+
+/-- A history with the condition on the signers at any stake has it below the floor. -/
+theorem ScenarioChainWithinAt.aboveFloor {count f r}
+    (chain : ScenarioChainWithinAt config limits least checks f count spent r) :
+    ScenarioChainAboveFloor config limits least checks f count spent r := by
+  induction chain with
+  | start => exact .start
+  | block _ bounded ends floor ok ih => exact .block ih bounded ends.aboveFloor floor ok
+
 /-- Mainnet histories record bounded blocks and the floors where the orbit reads the curve. -/
 inductive ScenarioChain (checks : SignatureChecks) (f : ForkedBeaconState Preset.mainnet) :
     Nat → ChainSpend → ForkedBeaconState Preset.mainnet → Prop where
@@ -1602,8 +1738,9 @@ private theorem ScenarioChainWithin.toAt {count f r}
   | block _ bounded ends floor ok ih => exact .block ih bounded ends floor ok
 
 /-- Each block's charge follows from the chain before it, without assuming its own charge. -/
-private theorem ScenarioChainWithinAt.holds {count : Nat} {f r : ForkedBeaconState Preset.mainnet}
-    (chain : ScenarioChainWithinAt config limits least checks f count spent r)
+private theorem ScenarioChainAboveFloor.holds {count : Nat}
+    {f r : ForkedBeaconState Preset.mainnet}
+    (chain : ScenarioChainAboveFloor config limits least checks f count spent r)
     (member : MainnetMember config)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale last)
     -- The step is that of a fork at least the one the chain reaches.
@@ -1628,13 +1765,18 @@ private theorem ScenarioChainWithinAt.holds {count : Nat} {f r : ForkedBeaconSta
     have time : (r.state.slot.toNat + (signed.message.slot.toNat - r.state.slot.toNat)) /
         Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs := by
       rwa [Nat.add_sub_cancel' later.le]
+    have signers : SignersOrStakeAtEnds config checks budget
+        (Preset.mainnet.epochIssuanceBeforeAltair budget + (step.spend prior).epochOrbit) r
+        (signed.message.slot.toNat - r.state.slot.toNat) := by
+      have raised := ends.signers numbers
+      exact raised
     have epochEnds := ends.epochsOpen member numbers priorLe before time
     have supply : PqEpochSupplyOpen config checks budget step.epochOrbit r
         (signed.message.slot.toNat - r.state.slot.toNat) :=
       fun i lt s so b c rd pq => (epochEnds i lt s so b c rd pq).supplyOpen
     have cond := numbers.conditionsAt member |>.spend priorLe
-    have advancedHolds := ChainHolds.of_advanceSlotsAcross cond (Nat.le_refl _) _ before time
-      ends.signers supply (fun _ => member.delays)
+    have advancedHolds := ChainHolds.of_advanceSlotsAcross_stake cond (Nat.le_refl _) _ before time
+      signers supply (fun _ => member.delays)
       (by intro _; decide) (fun _ _ => by decide) advancedOk
     have advancedTime : (getCurrentEpoch advanced).toNat ≤ startEpoch + epochs := by
       rwa [getCurrentEpoch_toNat, advancedSlot]
@@ -1664,7 +1806,7 @@ private theorem ScenarioChainWithinAt.holds {count : Nat} {f r : ForkedBeaconSta
     have blockLe : blockSpend signed.message.body ≤ (step.spend prior).allowance := by
       simp only [BlockStep.spend, ChainSpend.le_def, ChainSpend.sub_deposits, ChainSpend.sub_load]
       omega
-    have next := ChainHolds.of_stateTransitionAcross cond (Nat.le_refl _)
+    have next := ChainHolds.of_stateTransitionAcross_stake cond (Nat.le_refl _)
       ((numbers.covers _ reachedLe).spend priorLe) (by decide) member.withdrawable
       (by decide) (fun _ => member.delays) (by intro _; decide)
       (fun _ _ => by decide) before
@@ -1672,8 +1814,21 @@ private theorem ScenarioChainWithinAt.holds {count : Nat} {f r : ForkedBeaconSta
       (fun pq => by
         rw [numbers.orbitAt member (Nat.le_trans pq reachedLe)] at charge
         exact charge pq)
-      bounded blockLe blockWithin ends.signers supply ok
+      bounded blockLe blockWithin signers supply ok
     rwa [RunStart.spend_spend, BlockStep.spend_spend, Nat.add_assoc] at next
+
+/-- The charge of each block, from the condition on the signers at any stake. -/
+private theorem ScenarioChainWithinAt.holds {count : Nat} {f r : ForkedBeaconState Preset.mainnet}
+    (chain : ScenarioChainWithinAt config limits least checks f count spent r)
+    (member : MainnetMember config)
+    (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale last)
+    (reachedLe : r.fork ≤ last)
+    (holds : ChainHolds config start step budget startEpoch blocks f.state)
+    (spentLe : spent ≤ step.allowance)
+    (within : r.state.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs) :
+    ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
+      (blocks + count) r.state :=
+  chain.aboveFloor.holds member numbers reachedLe holds spentLe within
 
 /-- The scenario under a member of the mainnet family, with the Izar inputs as premises. -/
 private theorem processSlotsAcross_exists_ok_of_scenarioMember {count : Nat}

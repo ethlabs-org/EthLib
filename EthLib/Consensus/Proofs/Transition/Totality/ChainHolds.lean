@@ -1390,7 +1390,9 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     (holds : ChainHolds config start step budget startEpoch blocks state)
     (within : (state.slot.toNat + 1) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
     (signers : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
-      ∀ cached, processSlot state = .ok cached → fork < .pq → SignersWithinActive cached)
+      ∀ cached, processSlot state = .ok cached → fork < .pq →
+        SignersWithinActive cached ∨ StakeCovers budget
+          (preset.epochIssuanceBeforeAltair budget + step.epochOrbit) cached)
     (pqOpen : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot state = .ok cached → .pq ≤ fork →
         Quiet cached ∨ PqEpochSupplyOpenAt config checks budget step.epochOrbit cached)
@@ -1500,6 +1502,17 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     have tripled := run.tripled
     have within := (RunBounded.size_le cachedBounded).trans run.load.1
     have perIncrement := (run.fit .phase0 (by decide)).perIncrement
+    -- Before PQ, the rewards raise each measure by at most the issuance plus the epoch orbit term.
+    have headRaised : fork < .pq → ∀ {measure : BeaconState preset fork → Nat},
+        DeltasRaise measure → ReadsSupply measure → ∀ rewarded,
+        EpochTrace (EpochStage.action config checks) [.justification, .inactivity, .rewards]
+          slotRun.cached rewarded →
+        measure rewarded ≤ measure slotRun.cached +
+          (preset.epochIssuanceBeforeAltair budget + step.epochOrbit) :=
+      fun early _ raise reads _ trace =>
+        measure_le_of_head_of_signers_or_stake raise reads within early
+          (increment_pos run.positive) perIncrement (by omega) budgeted
+          cachedHolds.shaped.participationMatches cachedHolds.resolved (cachedSigners early) trace
     have supplied : balanceSum slotRun.epoched + pendingDepositSum slotRun.epoched ≤
         balanceSum slotRun.cached + pendingDepositSum slotRun.cached +
           preset.epochIssuanceBeforeAltair budget + step.epochOrbit := by
@@ -1518,19 +1531,30 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
           (cachedHolds.sets.inRange) cachedHolds.ring inputs.fits inputs.head epochedOk
         exact raised
       · have early := Nat.lt_of_not_le pq
-        exact (processEpoch_supply_le_of_signers within early (increment_pos run.positive)
-          perIncrement (by omega) budgeted cachedHolds.shaped.participationMatches
-          cachedHolds.resolved (cachedSigners early) epochedOk).trans (Nat.le_add_right _ _)
+        rcases cachedSigners early with withinActive | ⟨altair, -⟩
+        · exact (processEpoch_supply_le_of_signers within early (increment_pos run.positive)
+            perIncrement (by omega) budgeted cachedHolds.shaped.participationMatches
+            cachedHolds.resolved withinActive epochedOk).trans (Nat.le_add_right _ _)
+        obtain ⟨scored, rewarded, before, rewardedOk, tail⟩ := processEpoch_cut .rewards epochedOk
+        have raised := headRaised early deltasRaise_supply readsSupply_supply rewarded
+          (EpochTrace.append_iff.mpr ⟨scored, before, .cons rewardedOk .nil⟩)
+        have lowered := supply_le_of_tail altair tail
+        omega
     have epochBounded := RunBounded.of_processEpoch_of_run run cachedBounded
-      cachedHolds.invariant (izarAligned boundaryNat) cachedHolds.shaped cachedHolds.resolved
+      cachedHolds.invariant (izarAligned boundaryNat) cachedHolds.shaped
       (by omega)
       (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
-      cachedSigners (fun _ => supplied) cachedHolds.sets.inRange epochedOk
-    have potential := processEpoch_supplyPotential_le (extra := step.epochOrbit) within
-      (increment_pos run.positive)
-      perIncrement (by omega) budgeted cachedHolds.invariant.balancesMatch
-      cachedHolds.queued.invariant cachedHolds.shaped.participationMatches
-      cachedHolds.resolved cachedSigners (fun pq rewarded trace => by
+      supplied cachedHolds.sets.inRange epochedOk
+    have potential := processEpoch_supplyPotential_le (extra := step.epochOrbit)
+      (budget := budget) cachedHolds.invariant.balancesMatch cachedHolds.queued.invariant
+      (fun rewarded trace => by
+        by_cases pq : .pq ≤ fork
+        swap
+        · have raised := headRaised (Nat.lt_of_not_le pq)
+            (deltasRaise_shared ((getCurrentEpoch slotRun.cached).toNat + 1))
+            (readsSupply_shared _) rewarded trace
+          beta_reduce at raised
+          omega
         rcases opened pq with quiet | opened
         · -- With no flag set, the rewards raise no potential.
           have raised := measure_le_of_head_quiet
@@ -1830,7 +1854,8 @@ theorem ChainHolds.of_advanceSlotAcross_quiet {start : RunStart} {step : BlockSt
     (within : (forked.state.slot.toNat + 1) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
     (signers : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → forked.fork < .pq →
-        SignersWithinActive cached)
+        SignersWithinActive cached ∨ StakeCovers budget
+          (preset.epochIssuanceBeforeAltair budget + step.epochOrbit) cached)
     -- From PQ, the epoch sets no flag or meets the open inputs of its supply and potential bounds.
     (pqOpen : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → .pq ≤ forked.fork →
@@ -1908,7 +1933,8 @@ theorem ChainHolds.of_advanceSlotAcross {start : RunStart} {step : BlockStep}
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (computed : advanceSlotAcross config checks forked = .ok next) :
     ChainHolds config start step budget startEpoch blocks next.state :=
-  ChainHolds.of_advanceSlotAcross_quiet conditions fits holds within signers
+  ChainHolds.of_advanceSlotAcross_quiet conditions fits holds within
+    (fun boundary cached cachedOk early => .inl (signers boundary cached cachedOk early))
     (fun boundary cached cachedOk pq => .inr (pqOpen boundary cached cachedOk pq)) izarAligned
     delays order computed
 
@@ -2391,7 +2417,8 @@ theorem ChainHolds.advanceSlotAcross_exists_ok_quiet
     -- Blocks carry attestations, so this is a hypothesis at every epoch, not only early on.
     (signers : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot forked.state = .ok cached → forked.fork < .pq →
-        SignersWithinActive cached)
+        SignersWithinActive cached ∨ StakeCovers budget
+          (preset.epochIssuanceBeforeAltair budget + step.epochOrbit) cached)
     -- From PQ, an epoch it ends is in one of two cases.
     --
     -- In the first, it meets its open inputs.
@@ -2445,6 +2472,42 @@ theorem ChainHolds.advanceSlotAcross_exists_ok_quiet
   have stateSized : Serialization.Ssz.SszType.Sized forked.state :=
     if before : forked.fork < .glamsterdam then BeaconState.sized_of_lt before _
     else sized (Nat.le_of_not_lt before)
+  -- Before PQ, the supply after the rewards keeps room, since the top of the chain counts them.
+  have rewardsRoom : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      ∀ cached, processSlot forked.state = .ok cached → forked.fork < .pq → ∀ rewarded,
+        EpochTrace (EpochStage.action config checks) [.justification, .inactivity, .rewards]
+          cached rewarded →
+        balanceSum rewarded + pendingDepositSum rewarded < 2 ^ 63 := by
+    intro boundary cached cachedOk early rewarded trace
+    have cachedHolds := holds.of_processSlot run.ring.seedRoom cachedOk
+    have cachedEpoch : (getCurrentEpoch cached).toNat = (getCurrentEpoch forked.state).toNat := by
+      rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, processSlot_slot cachedOk]
+    have cachedBounded := bounded.of_processSlot cachedOk
+    have nextIs : (forked.state.slot.toNat + 1) / preset.SLOTS_PER_EPOCH.toNat =
+        (getCurrentEpoch forked.state).toNat + 1 := by
+      rw [stateEpoch]
+      exact Nat.succ_div_of_dvd (Nat.dvd_of_mod_eq_zero boundary)
+    have blocksLe := cachedHolds.blocks_le conditions (by rw [cachedEpoch]; omega)
+    have effectiveLe := cachedBounded.effective_le run (by omega)
+    have tripled := run.tripled
+    have raised := measure_le_of_head_of_signers_or_stake deltasRaise_supply readsSupply_supply
+      ((RunBounded.size_le cachedBounded).trans run.load.1) early (increment_pos run.positive)
+      (run.fit .phase0 (by decide)).perIncrement (by omega)
+      (max_le ((le_max_left _ _).trans run.effectiveStart) effectiveLe)
+      cachedHolds.shaped.participationMatches cachedHolds.resolved
+      (signers boundary cached cachedOk early) trace
+    have supplyLe := cachedBounded.supply
+    have topRoom := conditions.run.supplyRoom
+    have blocksMul := Nat.mul_le_mul_right step.supply blocksLe
+    have epochsMul := Nat.mul_le_mul_right (step.rewards + step.epochOrbit)
+      (show (getCurrentEpoch forked.state).toNat - startEpoch + 1 + 1 ≤ epochs + 1 + 1 by omega)
+    have issuanceMul := Nat.mul_le_mul_right (preset.epochIssuanceBeforeAltair budget)
+      (show (getCurrentEpoch forked.state).toNat - startEpoch + 1 ≤ epochs by omega)
+    rw [Nat.add_one_mul] at epochsMul issuanceMul
+    simp only [RunStart.chainTop, RunStart.spend, RunStart.afterChain, RunStart.afterBlocks]
+      at supplyLe topRoom
+    beta_reduce at raised
+    omega
   obtain ⟨advanced, advancedOk⟩ := advanceSlot_exists_ok (config := config) (checks := checks)
     slotFits stateSized fun boundary cached cachedOk => by
       have cachedHolds := holds.of_processSlot run.ring.seedRoom cachedOk
@@ -2489,7 +2552,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok_quiet
           cachedHolds.invariant cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
           (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
           (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
-          (signers boundary cached cachedOk) (draws boundary cached cachedOk)
+          (rewardsRoom boundary cached cachedOk) (draws boundary cached cachedOk)
           (fun before => cachedEpoch ▸ limit before)
           scale count bound
           (fun _ => inputs)
@@ -2497,7 +2560,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok_quiet
           cachedHolds.invariant cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
           (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
           (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
-          (signers boundary cached cachedOk)
+          (rewardsRoom boundary cached cachedOk)
           (draws boundary cached cachedOk) (fun before => cachedEpoch ▸ limit before) 0 0 0
           (fun pq' => absurd pq' pq)
   obtain ⟨advancedHolds, -⟩ := ChainHolds.of_advanceSlot conditions fits holds within signers
@@ -2615,7 +2678,8 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
     (limit : forked.fork < .altair →
       (getCurrentEpoch forked.state).toNat ≤ preset.epochLimitBeforeAltair) :
     ∃ next, advanceSlotAcross config checks forked = .ok next :=
-  ChainHolds.advanceSlotAcross_exists_ok_quiet conditions fits holds sized within signers
+  ChainHolds.advanceSlotAcross_exists_ok_quiet conditions fits holds sized within
+    (fun boundary cached cachedOk early => .inl (signers boundary cached cachedOk early))
     (fun boundary cached cachedOk pq => .inl (pqEpoch boundary cached cachedOk pq)) izarAligned
     draws upgradeDraws indices izarInputs limit
 

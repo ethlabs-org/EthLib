@@ -443,7 +443,9 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     (roots : preset.RootsReachPreviousEpoch) (bands : preset.HysteresisBandsBelow)
     -- The rewards fit for the budget and an inactivity bound plus the bias.
     (fit : RewardsFit preset config cap budget (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat) ∨
-      RewardsFitRoot preset config cap budget (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat) 0)
+      -- Only an epoch from PQ reads the root form.
+      (.pq ≤ fork ∧ RewardsFitRoot preset config cap budget
+        (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat) 0))
     -- The ceiling on the balances after the rewards is below `2^63`.
     (half : preset.rewardsCeiling budget cap < 2 ^ 63)
     -- The cap bounds the largest effective balance of each validator.
@@ -495,22 +497,22 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       getUnslashedParticipatingIndices state (Nat.le_trans (by decide) electra)
           flagIndex.val.toUInt64 (getPreviousEpoch state) = .ok indices ∧
         getTotalBalance state indices = .ok (participatingBalance flagIndex))
-    -- Before PQ, no flag of the previous epoch was set by more balance than is active now.
-    --
-    -- That is an assumption, not a consequence of validity, and the issuance bound needs it.
-    (kept : fork < .pq → ∀ flagIndex, participatingBalance flagIndex ≤ total)
+    -- Before PQ, the supply after the rewards is below `2^63`.
+    (rewardsRoom : fork < .pq → ∀ rewarded,
+      EpochTrace (action config checks) [.justification, .inactivity, .rewards] state rewarded →
+        balanceSum rewarded + pendingDepositSum rewarded < 2 ^ 63)
     -- From PQ, the previous signers of each flag outweigh the reward curve by at most `slack`.
     {slack : Nat}
     (participating : ∀ pq : .pq ≤ fork,
       ParticipatingWithin config state (Nat.le_trans (by decide) pq) slack)
-    -- The balances plus the pending deposits plus the issuance bound are below `2^63`.
+    -- The balances plus the pending deposits are below `2^63`.
     --
-    -- From PQ the bound reads the reward curve and the slack.
+    -- From PQ that counts the issuance bound too, which reads the reward curve and the slack.
     (supply : if .pq ≤ fork then ∀ curve, getBaseRewardTotal config state = .ok curve →
         balanceSum state + pendingDepositSum state + preset.pqSlackIssuance curve.toNat slack +
           min (orbitIssuance count bound) (orbitIssuanceRootSlack preset scale budget slack
             curve.toNat) < 2 ^ 63
-      else balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat < 2 ^ 63)
+      else balanceSum state + pendingDepositSum state < 2 ^ 63)
     -- The checkpoints are in order, and the current justified epoch is at most the previous epoch.
     (ordered : CheckpointsOrdered state) (settled : JustifiedSettled state)
     -- An epoch bounds the first activation epoch.
@@ -686,17 +688,12 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       (other := inactive) (state := state) (by rw [frame2, frame1])
       (fun _ => ⟨by rw [frame2, frame1], by rw [frame2, frame1]⟩) (by rw [frame2, frame1])
       (by rw [frame2, frame1]) (by rw [frame2, frame1])
-  have measured (early : fork < .pq) : MeasuredParticipationLeActive inactive altair := by
-    refine .of_reads (activeSame.trans active) (fun flag => ?_) (kept early)
-    obtain ⟨indices, listed, weighs⟩ := weighed flag
-    exact ⟨indices, by rw [indicesSame, previousSame]; exact listed, by rw [totalSame]; exact weighs⟩
   -- The rewards and penalties change only the balances.
-  have perFits := fit.elim (fun f => f.perIncrement) (fun f => f.perIncrement)
+  have perFits := fit.elim (fun f => f.perIncrement) (fun f => f.2.perIncrement)
   have rewards := fit.elim
     (fun plain => processRewardsAndPenalties_total (state := inactive) altair positive configPositive plain)
-    (fun root => processRewardsAndPenalties_total_of_root altair positive configPositive root
-      (participatingWithin := fun early => .of_measured (measured early) wellFormed2.active
-        (activeSame.trans active)))
+    (fun root => processRewardsAndPenalties_total_of_root altair positive configPositive
+      root.2 (participatingWithin := fun early => absurd root.1 (Nat.not_le_of_lt early)))
   obtain ⟨rewarded, rewardedOk, -⟩ := rewards (by rw [frame2, frame1]; exact within)
     (by rw [frame2, frame1]; exact matched) wellFormed2 held2 previousHeld2
     (by rw [frame2, frame1]; exact largest)
@@ -753,12 +750,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         weighed (participating pq) based scale budget (rootFit pq) head
       have room := supply curve based
       omega
-    · simp only [pq, ↓reduceIte] at supply
-      have count := supply_le_of_head altair within increment perFits active weighed
-        (kept (Nat.lt_of_not_le pq)) count bound
-        (fun pq scored trace => ((pqInputs pq).head scored trace).1) head
-      simp only [pq, ↓reduceIte, Nat.add_zero] at count
-      omega
+    · exact rewardsRoom (Nat.lt_of_not_le pq) rewarded head
   have frame3R : rewarded = { inactive with balances := rewarded.balances } := frame3
   have matchedR : BalancesMatch rewarded := matched3
   have validators3 : rewarded.validators = state.validators := by
@@ -1419,13 +1411,11 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
       getUnslashedParticipatingIndices state (Nat.le_trans (by decide) electra)
           flagIndex.val.toUInt64 (getPreviousEpoch state) = .ok indices ∧
         getTotalBalance state indices = .ok (participatingBalance flagIndex))
-    -- No flag of the previous epoch was set by more balance than is active now.
-    --
-    -- That is an assumption, not a consequence of validity, and the issuance bound needs it.
-    (kept : ∀ flagIndex, participatingBalance flagIndex ≤ total)
-    -- The balances plus the pending deposits plus the issuance bound are below `2^63`.
-    (supply : balanceSum state + pendingDepositSum state + preset.epochIssuance total.toNat <
-      2 ^ 63)
+    -- The balances plus the pending deposits are below `2^63`, before and after the rewards.
+    (supply : balanceSum state + pendingDepositSum state < 2 ^ 63)
+    (rewardsRoom : ∀ rewarded,
+      EpochTrace (action config checks) [.justification, .inactivity, .rewards] state rewarded →
+        balanceSum rewarded + pendingDepositSum rewarded < 2 ^ 63)
     -- The checkpoints are in order, and the current justified epoch is at most the previous epoch.
     (ordered : CheckpointsOrdered state) (settled : JustifiedSettled state)
     -- An epoch bounds the first activation epoch.
@@ -1521,7 +1511,7 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
   have beforePq : fork < .pq := Nat.lt_trans beforeIzar (by decide)
   apply processEpoch_total_core electra 0 0 0 (fun pq => absurd pq (Nat.not_le_of_lt beforePq))
     (fit := Or.inl fit)
-    (kept := fun _ => kept) (slack := 0)
+    (rewardsRoom := fun _ => rewardsRoom) (slack := 0)
     (participating := fun pq => absurd pq (Nat.not_le_of_lt beforePq))
     (supply := by
       have before : ¬ .pq ≤ fork := Nat.not_le_of_lt beforePq
@@ -1677,8 +1667,8 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
   apply processEpoch_total_core electra scale count bound (fun _ => inputs)
     (storedBound := fun _ => storedBound)
     (slotRoom := slotRoom.le) (gloasRoom := fun _ => slotRoom)
-    (fit := Or.inr fit)
-    (kept := fun early => absurd pq (Nat.not_le_of_lt early))
+    (fit := Or.inr ⟨pq, fit⟩)
+    (rewardsRoom := fun early => absurd pq (Nat.not_le_of_lt early))
     (participating := fun _ => participating)
     (supply := by simp only [pq, ↓reduceIte]; exact supply)
     (active := active) (weighed := weighed)
