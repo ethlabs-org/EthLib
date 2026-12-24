@@ -15,7 +15,13 @@ At `3c2f7efb5` only the indices of a registration make it a consolidation.
 
 It applies any other finalized record as the validator's key (izar/fork.md:117-127).
 
-`process_consolidations` moves balance only for such records (izar/fork.md:233-250).
+`process_consolidations` first takes the Heze state's pending consolidations (izar/fork.md:235-236).
+
+Among the registration records it skips those with equal indices.
+
+It adds only finalized records with distinct indices whose source is not exiting (238-246).
+
+It then validates each pair before it moves balance (248-250).
 
 So a self-registration with 32 zero bytes, then another validator's key, merges nothing.
 

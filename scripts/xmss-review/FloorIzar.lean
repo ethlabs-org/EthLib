@@ -8,21 +8,31 @@ Control for the core and orbit rule of ethlabs-org/consensus-specs `3c2f7efb5`.
 
 It asks the question of `Floor.lean`, which stays as the control of the old reserve sum.
 
-From Izar the base reward per increment divides by `get_total_active_stake`.
+From Izar the base reward per increment has a divisor that reads the active stake.
+
+The divisor is `integer_squareroot(get_total_active_stake(state))`.
 
 That is izar/beacon-chain.md:1750-1756.
 
-That is `get_total_balance` over every active validator (izar/beacon-chain.md:1917).
+The stake is `get_total_balance` over every active validator (izar/beacon-chain.md:1917).
 
 `get_total_balance` is `max(EFFECTIVE_BALANCE_INCREMENT, sum(...))` of `Gwei` values.
 
 That is phase0/beacon-chain.md:1559.
 
-The `max` cannot overflow, so the only edge is the sum, a `uint64` that raises past `2^64 - 1`.
+The `max` cannot overflow, so the edge of the stake is its `uint64` sum, raising past `2^64 - 1`.
 
-`process_attestation` reads that total for each attester's base reward.
+`process_attestation` reads that stake for each attester's base reward.
 
-So an attestation succeeds when the active stake sums to `2^64 - 1`, and fails at `2^64`.
+On the modified `core_only` input below, the attestation succeeds at a stake of `2^64 - 1`.
+
+On the same input it fails at `2^64`.
+
+The claim is limited to that input.
+
+It leaves untested the orbit multiplication before the division in `get_attester_base_reward`.
+
+That is izar/beacon-chain.md:2090, which a case whose attesters are all in the core cannot reach.
 
 Run from the root of the repository:
 

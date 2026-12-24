@@ -28,7 +28,13 @@ At spec 3c2f7efb5 the weighted draw compares against that cap (izar/beacon-chain
 
 Its value is 8,192 ETH (izar/beacon-chain.md:432).
 
-Its stored maximum is set to that cap: the 0 of `activeAt` made it only a synthetic draw witness. -/
+Its stored maximum is set explicitly to 8,192 ETH, so `pqV` is a synthetic draw witness.
+
+The upgrade copies a different default: `heze.get_max_effective_balance` (izar/fork.md:107).
+
+That gives 2,048 ETH for 0x02 credentials, and a finalized self-registration can overwrite it (127).
+
+The witness does not show that the upgrade reaches this state. -/
 def pqV : Validator :=
   { activeAt Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR with
     maxEffectiveBalance := Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR }

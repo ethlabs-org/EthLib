@@ -20,13 +20,17 @@ Those read the active validators, `get_active_validator_indices` (phase0/beacon-
 
 The upgrade is due at the first slot of `IZAR_FORK_EPOCH` (izar/fork.md:523-532).
 
-It is one step, `upgrade_to_izar` (izar/fork.md:552), which ends with `initialize_attesting_sets`.
+It is one step, `upgrade_to_izar` (izar/fork.md:552), which calls `initialize_attesting_sets` (630).
+
+After that it writes the proposer lookahead (636) and the PTC window (646), which hold no set.
 
 That function writes an empty set for the epoch before the current one (izar/fork.md:362-375).
 
 From Izar the justifying step counts only the core of the epoch's attesting set.
 
-That is `get_core_target_balance` (izar/beacon-chain.md:1950-1957), read at line 2272.
+That is `get_core_target_balance` (izar/beacon-chain.md:1950-1957).
+
+`process_justification_and_finalization` reads it at izar/beacon-chain.md:2279-2280.
 
 In EthLib the complete Izar state has the tag `.pq`, and `upgradeToIzar1880` is `upgrade_to_izar`.
 
