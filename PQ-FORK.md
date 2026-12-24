@@ -76,7 +76,7 @@ After a move its balance is within 1 ETH of its effective balance, and a rise ne
 So a member that only loses balance can't rise again, however much it loses.
 The same holds for falls and small own losses, with 0.25 ETH.
 
-**One validator can't push the charge out of reach.**
+**One zero bound no longer forces the whole registry into the count.**
 `pinLowBalance` is a lower bound on a validator's balance in the window, and it can be zero for a healthy validator.
 Take a validator with a maximum of 2,048 ETH and a balance of 4,096 ETH after a deposit.
 It asks for a withdrawal of 4,064 ETH, and the sweep then pays 2,048 ETH before that request is due.
@@ -84,8 +84,9 @@ The queue still holds 4,064 ETH, more than the 2,048 ETH that are left.
 The payment itself leaves 32 ETH, but the bound subtracts the whole request.
 
 So `pinEntrantCount` counts validators with a small bound one by one, and only the others through the entry budget.
-One such validator adds one to the count.
-Its queued withdrawals are charged at most its stored maximum at each epoch end.
+With the other inputs fixed, one such validator adds at most one to the count.
+The direct charge for its queued withdrawals is at most its stored maximum at each epoch end.
+The queue also enters the entrants' stake and votes, and the floor of the reward rate.
 
 These are estimates for the part of the reserve that changes, not theorems.
 They take a core of 7,168 members at 2,048 ETH, 34 million ETH active and an empty core entry carry:

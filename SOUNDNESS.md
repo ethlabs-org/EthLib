@@ -4908,12 +4908,19 @@ Instead the reserve charges what they can do, read at that state (`pinMoveCharge
 A call qualifies only if its support also covers that charge, so a very large charge leaves the headline nothing to say.
 The charge reads the finalized state.
 What happens later can change it only through the call's epoch, its cores and its slashed flags.
-One validator can't make it unbounded.
-A validator with a tiny lower bound on its balance adds one to the count of entrants (`pinEntrantCount_le`).
-Its queued withdrawals cost at most its stored maximum at each epoch end, times a weight of at most 10.
-On mainnet that is at most 245,760 ETH at depth 4.
+One validator whose lower bound on its balance is zero no longer forces the whole registry into the count of entrants.
+With the other inputs fixed it adds at most one to that count (`pinEntrantCount_le`).
+Its falls from queued withdrawals cost at most its stored maximum at each epoch end, times a weight of at most 10.
+On mainnet that term is at most 245,760 ETH at depth 4.
+That caps the direct term only: the queue also enters the entrants' stake and votes, and the floor below.
+Many such validators don't add up, by a calculation and not a theorem.
+Each request books exit churn, about 458 ETH per epoch for a core and orbit of 15 million ETH, so large requests fall due many epochs apart.
+At most three epochs of churn and one large request fall due in one window: about 9,500 ETH with a request of 8,160 ETH.
+This relies on the payloads paying due requests as fast as they come, 256 per epoch.
+The fee for requests makes a longer backlog too expensive, but no limit in the protocol rules it out.
 The reward rate reads a floor on the active stake, `pinFloor`.
-That floor is zero if the validators can lose half of the steady stake in three epochs, and then no call qualifies.
+That floor is zero if the lower bounds on the steady balances don't add up to half of the steady stake, and then no call qualifies.
+The bounds are cautious, so this doesn't mean that the validators can really lose that much.
 
 The rest are estimates from scripts, not theorems, for the part of the reserve that `pinMoveCharge` replaced.
 They take 7,168 core members at 2,048 ETH and 34 million ETH active, on a quiet chain at depth 4.

@@ -34,7 +34,8 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 theorem votes_total (setup : Setup history state) {y : ForkedBeaconState preset}
     (run : Run config checks ⟨.pq, fin⟩ y)
     (short : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch state).toNat + 1)
-    (S : Finset ℕ) (inside : ∀ j ∈ S, j < fin.validators.data.size) {E : ℕ}
+    (S : Finset ℕ) (inside : ∀ j ∈ S, j < fin.validators.data.size)
+    (active : S ⊆ pinWindowActive state fin) {E : ℕ}
     (staked : ∀ {k : ForkedBeaconState preset} (head : Run config checks ⟨.pq, fin⟩ k)
       (rest : Run config checks k y), run = head.append rest →
         getCurrentEpoch k.state < getCurrentEpoch y.state →
@@ -52,13 +53,12 @@ theorem votes_total (setup : Setup history state) {y : ForkedBeaconState preset}
   set floor := pinFloor config (Nat.le_refl _) state fin
   have one : 1 ≤ U := Nat.le_max_left _ _
   have votes := votes_run setup run S inside
-    (b := (Finset.range fin.validators.data.size).sup (pinScore (Nat.le_refl _) fin))
+    (b := (pinWindowActive state fin).sup (pinScore (Nat.le_refl _) fin))
     (E := E) (O := E) (T := max 1 floor) (U := U) (n := pinDepth state fin - 1) (by omega)
     (fun j member altair s found => by
       have own : s.toNat = pinScore (Nat.le_refl _) fin j := by simp [pinScore, found]
       rw [own]
-      exact Finset.le_sup (f := pinScore (Nat.le_refl _) fin)
-        (Finset.mem_range.mpr (inside j member)))
+      exact Finset.le_sup (f := pinScore (Nat.le_refl _) fin) (active member))
     (by omega) fun {k} head rest joined lt => by
       have ltNat := UInt64.lt_iff_toNat_lt.mp lt
       have early : (getCurrentEpoch k.state).toNat ≤ (getCurrentEpoch state).toNat := by omega
@@ -353,6 +353,7 @@ theorem entrants_total (setup : Setup history state) (estimated : Estimated conf
   have single : ∀ i ∈ S, runSum (stepEarned i) r ≤ one.1 ∧ runSum (stepMissed i) r ≤ one.2 :=
     fun i member => by
       have votes := votes_total setup r short {i} (by simpa using inside i member)
+        (Finset.singleton_subset_iff.mpr (Finset.mem_filter.mp (outside member)).1)
         (E := preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) fun head _ _ _ => by
           simpa using largest head i
       simpa only [Finset.sum_singleton] using votes
@@ -457,7 +458,8 @@ theorem entrants_total (setup : Setup history state) (estimated : Estimated conf
       ∑ j ∈ S, runSum (stepMissed j) r ≤
         (pinVoteMoves config (Nat.le_refl _) state fin ends
           (pinEntrantStake config (Nat.le_refl _) state fin ends)).2 :=
-    votes_total setup r short S inside fun head rest joined _ =>
+    votes_total setup r short S inside
+      (fun i member => (Finset.mem_filter.mp (outside member)).1) fun head rest joined _ =>
       total head rest joined
   have moves : pinEntrantMoves config (Nat.le_refl _) state fin ends =
       ((pinVoteMoves config (Nat.le_refl _) state fin ends

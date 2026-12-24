@@ -255,12 +255,16 @@ def pinOutsideFall (pq : .pq ≤ fork) (state fin : BeaconState preset fork) : �
         (balanceAt fin i - actualBalanceAt ⟨fork, fin⟩ i - preset.downwardBand))
       ((pinDepth state fin - 1) * PinTerms.capAt ⟨fork, fin⟩ i)
 
-/-- What votes of stake `stake` earn and miss in `ends` epochs, at the largest orbit factor. -/
+/-- What votes of stake `stake` earn and miss in `ends` epochs, at the largest orbit factor.
+
+It takes the largest inactivity score of the validators active in the window.
+
+An exited validator keeps its last score forever, so it does not count. -/
 def pinVoteMoves (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
     (ends stake : ℕ) : ℕ × ℕ :=
   let bias := config.INACTIVITY_SCORE_BIAS.toNat
   let floor := pinFloor config pq state fin
-  let score := (Finset.range fin.validators.data.size).sup (pinScore pq fin) + ends * bias
+  let score := (pinWindowActive state fin).sup (pinScore pq fin) + ends * bias
   (ends * (pinTopScale config pq state fin * pinVotePrice preset 56 stake floor),
     ends * (pinTopScale config pq state fin * pinVotePrice preset 41 stake floor +
       stake * score / (bias * (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)))
@@ -406,13 +410,17 @@ That is no guard: the reward rate is then priced at a stake of 1 Gwei.
 
 The charge is still a correct bound, but it is far above the stake of any core.
 
-Nothing that happens after `fin` can make this test fail.
+The call's epoch decides which queued withdrawals are due.
 
-On a mainnet with 34 million ETH active, rounding and one slashing cost about 3% of that stake.
+Once `fin` and that epoch are fixed, nothing that happens after `fin` changes this test.
 
-So the test fails only if `fin` shows very high inactivity scores or very large queued withdrawals.
+Rounding and one slashing count for each validator, so their share depends on the balances.
 
-Tiny balances throughout the registry do it too.
+On mainnet, with 34 million ETH over 605,603 validators, they are an estimated 3% of the stake.
+
+The test fails if high inactivity scores or large queued withdrawals take half of the stake.
+
+Tiny balances throughout the registry can do it too.
 
 The estimates need a withdrawal delay of at least the depth, and mainnet has 256 epochs.
 
