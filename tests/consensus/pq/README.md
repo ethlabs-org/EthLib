@@ -52,7 +52,7 @@ The specification's test helper takes a leaf modulo the size of the key, so the 
 `validator/block_attestations/`, for the family `izar-block-attestations`, holds calls of `compute_block_attestations`.
 `data.yaml` gives the three limits of the call, whether the case lowered them, and whether signatures were checked.
 A call that raises has `raises: true` and no attestations.
-The single attestations are made on the anchor at slot 16, the first slot of epoch 2.
+The single attestations are normally made on the anchor at slot 16, the first slot of epoch 2.
 The proposer collects them on the anchor processed to a later slot.
 That is the proposal state of the specification's test helper `get_proposal_state` (PR 6077).
 The earlier cases vote at slots 16 to 23 and collect at slot 24, the first slot after all of them.
@@ -61,7 +61,9 @@ The orbit cases edit the attesting set of epoch 2, the epoch of the votes' slots
 Fourteen cases follow the tests of `test/izar/unittests/validator/test_validator.py`, one call each.
 They include `attester_not_in_committee`, the outsider alone; the mixed `skip_attester_outside_committee` stays.
 `previous_epoch_reads_previous_justified` sets the two justified checkpoints apart and holds one vote for each.
-The two genesis-slot tests need an Izar state at slot 0, so Lean checks cover them instead.
+The two genesis-slot tests need an Izar state at slot 0, so Lean checks cover their data checks instead.
+Test 10 also has an empty collector result.
+Test 9’s eligibility, one output and successful block processing remain outstanding.
 
 `ssz_static/`, for the family `izar-ssz-static`, holds an attestation, its indexed form and a slashing with their roots.
 

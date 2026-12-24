@@ -447,7 +447,11 @@ theorem IncludableData.recent {state : BeaconState preset .pq} {data : Attestati
 
 It is the same-slot read of the upstream tests `genesis_slot` and `genesis_slot_payload_present`.
 
-`singleDataIncludable_genesis_zero` and `singleDataIncludable_genesis_one` cover those tests. -/
+The genesis lemmas cover the data checks of both tests.
+
+Test 10 also has an empty collector result.
+
+Test 9’s eligibility, one output and successful block processing remain outstanding. -/
 theorem isAttestationSameSlot_of_slot_zero {state : BeaconState preset .pq}
     {data : AttestationData} (zero : data.slot = 0) :
     isAttestationSameSlot state data = .ok true := by
@@ -466,7 +470,7 @@ These are the preconditions of the upstream genesis tests.
 
 The vote's target is epoch 0, the current epoch, and its source is the current justified checkpoint.
 
-The inclusion delay is at most 1, so slot 1 includes it. -/
+The inclusion delay is at most 1, so the inclusion delay has passed at slot 1. -/
 theorem singleDataIncludable_genesis {state : BeaconState preset .pq} {data : AttestationData}
     (stateSlot : state.slot = 1) (zero : data.slot = 0) (target : data.target.epoch = 0)
     (delay : preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤ 1)

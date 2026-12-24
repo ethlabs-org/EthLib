@@ -406,7 +406,8 @@ def write_inclusion(state, write_call, stranger):
     Each case states which singles are valid and the data of the attestations, independently of
     the function under test.
     The two genesis-slot tests need an Izar state at slot 0, which the anchor is not; Lean checks
-    cover them.
+    cover their data checks. Test 10 also has an empty collector result. Test 9's eligibility, one
+    output and successful block processing remain outstanding.
     """
     start = int(state.slot)
     epoch_slots = int(izar.SLOTS_PER_EPOCH)
