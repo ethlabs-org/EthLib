@@ -86,7 +86,7 @@ theorem attesterSlashingSignaturesOutcome_of_onBlock (gloas : .glamsterdam ≤ f
   obtain ⟨run, -⟩ := processOperations_steps_of_gloas gloas operatedOk
   refine attesterSlashingSignaturesOutcome_eq_accept.mpr fun pq slashing member => ?_
   -- The run processes the slashing on the state that the earlier slashings leave.
-  obtain ⟨-, -, -, -, -, -, step⟩ :=
+  obtain ⟨_, _, _, _, -, _, step⟩ :=
     foldlM_ok_of_mem (Array.mem_toList_iff.mpr member) run.attesterSlashedOk
   obtain ⟨-, valid1, valid2⟩ := processAttesterSlashing_checks step
   exact ⟨(isValidIndexedAttestation_xmss_size pq valid1).trans Array.length_toList,
@@ -507,11 +507,10 @@ theorem validateGloasBeaconBlock_reject_of_onBlock (gloas : .glamsterdam ≤ for
     repeat' split at rejected
     all_goals simp only [reduceCtorEq, Except.ok.injEq, ValidationResult.reject.injEq,
       ValidationResult.andThenM, pure, Except.pure] at rejected
-    all_goals subst rejected; first
-      | exact .inl (.inl rfl)
-      | exact .inl (.inr rfl)
-      | exact .inr ⟨pq_of_attestationSignaturesMatch_eq_false (Bool.eq_false_iff.mpr ‹_›),
-          Bool.eq_false_iff.mpr ‹_›, rfl⟩
+    -- Without a parent only the attestation check can reject.
+    subst rejected
+    exact .inr ⟨pq_of_attestationSignaturesMatch_eq_false (Bool.eq_false_iff.mpr ‹_›),
+      Bool.eq_false_iff.mpr ‹_›, rfl⟩
   have parentSlot := parentSlot_of_onBlock linked root new added parentFound
   have bidHash := bidParentHash_of_onBlock gloas bids root new added parentFound parentKnown slots
   simp only [start, parentKnown, parentFound, checkpoint, slots, proposerOk, signatures, slashings,
@@ -639,7 +638,7 @@ theorem attestationSignaturesMatch_of_onBlock (gloas : .glamsterdam ≤ fork)
   obtain ⟨input, _, started, operatedOk, -⟩ := processBlock_operationsInput computed
   obtain ⟨run, -⟩ := processOperations_steps_of_gloas gloas operatedOk
   -- The attestation runs on the state that the slashings and the earlier attestations leave.
-  obtain ⟨_, -, before, -, -, earlier, step⟩ :=
+  obtain ⟨_, _, before, _, -, earlier, step⟩ :=
     foldlM_ok_of_mem (Array.mem_toList_iff.mpr member) run.attestedOk
   -- No step before it writes the attesting sets.
   have kept : SetsKept advanced before :=

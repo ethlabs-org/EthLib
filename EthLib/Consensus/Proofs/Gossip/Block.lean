@@ -50,8 +50,14 @@ theorem attestationSignaturesMatch_iff {body : BeaconBlockBody preset fork} :
           attestation.aggregationBits.bits.count true := by
   unfold attestationSignaturesMatch
   by_cases pq : .pq ≤ fork
-  · simp [pq]
-  · simp [pq]
+  · rw [dite_eq_left_of_eq_true (eq_true pq), Array.all_eq_true_iff_forall_mem]
+    constructor
+    · intro all _ attestation member
+      exact beq_iff_eq.mp (all attestation member)
+    · intro all attestation member
+      exact beq_iff_eq.mpr (all pq attestation member)
+  · rw [dite_eq_right_of_eq_false (eq_false pq)]
+    exact ⟨fun _ within => absurd within pq, fun _ => rfl⟩
 
 /-- The attestation check fails only from PQ. -/
 theorem pq_of_attestationSignaturesMatch_eq_false {body : BeaconBlockBody preset fork}
@@ -71,20 +77,24 @@ theorem attesterSlashingSignaturesOutcome_eq_accept {body : BeaconBlockBody pres
             slashing.attestation2.attestingIndices.data.size := by
   unfold attesterSlashingSignaturesOutcome
   by_cases pq : .pq ≤ fork
-  · simp only [pq, ↓reduceDIte, forall_true_left]
+  · simp only [pq, ↓reduceDIte]
     split
     · obtain ⟨slashing, member, picked⟩ :=
         Array.exists_of_findSome?_eq_some ‹Array.findSome? _ _ = some _›
-      simp only [reduceCtorEq, false_iff, not_forall]
-      refine ⟨slashing, member, ?_⟩
+      simp only [reduceCtorEq, false_iff]
+      intro all
+      have both := all trivial slashing member
+      clear all
       split at picked <;> simp_all
     · obtain ⟨slashing, member, picked⟩ :=
         Array.exists_of_findSome?_eq_some ‹Array.findSome? _ _ = some _›
-      simp only [reduceCtorEq, false_iff, not_forall]
-      refine ⟨slashing, member, ?_⟩
+      simp only [reduceCtorEq, false_iff]
+      intro all
+      have both := all trivial slashing member
+      clear all
       split at picked <;> simp_all
     · simp only [true_iff]
-      intro slashing member
+      intro _ slashing member
       have kept := Array.findSome?_eq_none_iff.mp ‹Array.findSome? _ _ = none› slashing member
       split at kept <;> simp_all
   · simp [pq]
@@ -487,11 +497,15 @@ theorem isPayloadVerified_of_validateGloasBeaconBlock
     store.isPayloadVerified gloas signed.message.parentRoot = true := by
   cases verified : store.isPayloadVerified gloas signed.message.parentRoot
   · unfold validateGloasBeaconBlock at accepted
-    simp only [known, full, verified, beq_self_eq_true, Bool.not_true, Bool.false_or,
-      ignoreUnless_andThenM, rejectUnless_andThenM, bind, Except.bind] at accepted
-    simp only [Bool.false_eq_true, ↓reduceIte] at accepted
-    repeat' split at accepted
-    all_goals simp_all [pure, Except.pure, Except.mapError]
+    -- The slashing check either accepts and the chain goes on, or decides the outcome.
+    rcases slashings : attesterSlashingSignaturesOutcome signed.message.body with _ | other | other
+    all_goals
+      simp only [known, full, verified, slashings, beq_self_eq_true, Bool.not_true, Bool.false_or,
+        ignoreUnless_andThenM, rejectUnless_andThenM, ValidationResult.accept_andThenM, bind,
+        Except.bind] at accepted
+      simp only [Bool.false_eq_true, ↓reduceIte] at accepted
+      repeat' split at accepted
+      all_goals simp_all [pure, Except.pure, Except.mapError, ValidationResult.andThenM]
   · rfl
 
 end Gloas

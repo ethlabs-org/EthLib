@@ -18,11 +18,12 @@ Only the topic changed; the rest of the specification is the same as at `0a523c9
 | Theorem | Before | After |
 |---|---|---|
 | `validateGloasBeaconBlock_eq_accept` | the conjuncts of the old checks | adds `attestationSignaturesMatch` and `attesterSlashingSignaturesOutcome` |
-| `validateGloasBeaconBlock_reject_of_onBlock`, `validateBeaconBlock_reject_of_onBlock`, `Store.Reachable.validateBeaconBlock_reject` | proposer index, proposer signature, payload time at Bellatrix | the old conclusion, or from PQ an attestation that fails `attestationSignaturesMatch`, rejected for `attestation has the wrong number of signatures` |
+| `validateGloasBeaconBlock_reject_of_onBlock`, `validateBeaconBlock_reject_of_onBlock`, `Store.Reachable.validateBeaconBlock_reject` | proposer index or proposer signature in all three; Bellatrix payload time only in the two all-fork statements | the old conclusion, or from PQ an attestation that fails `attestationSignaturesMatch`, rejected for `attestation has the wrong number of signatures` |
 
 Before PQ the three conclusions are unchanged, since the added case needs `.pq ≤ fork`.
 
-A block that the handler accepts passes the slashing check (`attesterSlashingSignaturesOutcome_of_onBlock`).
+A new block that the handler accepts passes the slashing check (`attesterSlashingSignaturesOutcome_of_onBlock`).
+For a known root the handler returns success without running the operations step.
 The operations step checks both indexed attestations of each slashing, and `isValidIndexedAttestation` asks one XMSS signature for each index.
 
 The attestation check is not tied to the handler under the old hypotheses.

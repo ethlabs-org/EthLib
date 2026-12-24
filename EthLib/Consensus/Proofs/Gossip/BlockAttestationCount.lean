@@ -22,7 +22,7 @@ no bound on the registry and no fit of the whole epoch in 64 bits.
 
 namespace EthLib.Consensus
 
-open Base Uint64
+open Base Uint64 Serialization.Ssz
 
 variable {preset : Preset} {fork : Fork}
 
@@ -46,9 +46,9 @@ private theorem filterMap_zipIdx_sorted {F : Bool × Nat → Option CommitteeInd
       rw [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
     rw [List.zipIdx_cons, List.filterMap_cons, hF]
     cases bit
-    · rw [if_neg Bool.false_ne_true]
+    · rw [show (if false = true then some start.toUInt64 else none) = none from rfl]
       exact ⟨sorted, fun index mem => Nat.le_of_succ_le (above index mem)⟩
-    · rw [if_pos rfl]
+    · rw [show (if true = true then some start.toUInt64 else none) = some start.toUInt64 from rfl]
       simp only [List.pairwise_cons, List.mem_cons]
       refine ⟨⟨fun index mem => UInt64.lt_iff_toNat_lt.mpr (by rw [read]; exact above index mem),
         sorted⟩, ?_⟩
@@ -78,11 +78,11 @@ private def cutStart (preset : Preset) (size : Nat) (slot : Slot) (perSlot : UIn
 private theorem shuffledCommittee_toList {indices : Array ValidatorIndex} {shuffled : Array UInt64}
     {index count : UInt64} {committee : Array ValidatorIndex}
     (computed : shuffledCommittee indices shuffled index count = .ok committee) :
-    committee.toList = (List.range (indices.size * (index.toNat + 1) / count.toNat -
-        indices.size * index.toNat / count.toNat)).map (fun i =>
-        indices.getD (shuffled.getD (indices.size * index.toNat / count.toNat + i) 0).toNat 0) ∧
-      (indices.size * index.toNat / count.toNat < indices.size * (index.toNat + 1) / count.toNat →
-        indices.size * (index.toNat + 1) / count.toNat ≤ indices.size) := by
+    ∃ start stop, start = indices.size * index.toNat / count.toNat ∧
+      stop = indices.size * (index.toNat + 1) / count.toNat ∧
+      committee.toList = (List.range (stop - start)).map (fun i =>
+        indices.getD (shuffled.getD (start + i) 0).toNat 0) ∧
+      (start < stop → stop ≤ indices.size) := by
   by_cases zero : count = 0
   · simp [shuffledCommittee, zero, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
       at computed
@@ -94,7 +94,7 @@ private theorem shuffledCommittee_toList {indices : Array ValidatorIndex} {shuff
     · rename_i inRange
       simp only [Except.ok.injEq] at computed
       subst computed
-      exact ⟨by simp, fun lt => Nat.le_of_not_lt fun over => inRange ⟨lt, over⟩⟩
+      exact ⟨_, _, rfl, rfl, by simp, fun lt => Nat.le_of_not_lt fun over => inRange ⟨lt, over⟩⟩
   · cases computed
 
 /-- A committee cut by `computeCommittee` is cut from the shuffle of all its indices.
@@ -115,9 +115,10 @@ private theorem computeCommittee_cut {indices : Array ValidatorIndex} {seed : By
       Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right _ (Nat.succ_pos _))
         (fits_of_shuffledCommittee computed)
     have fits : (UInt64.ofNat indices.size).toNat ≤ 2 ^ 40 := by
-      by_contra over
-      rw [computeShuffledPermutation, if_neg over] at permOk
-      cases permOk
+      unfold computeShuffledPermutation at permOk
+      split at permOk
+      · assumption
+      · cases permOk
     rw [computeShuffledPermutation_eq fits] at permOk
     cases permOk
     rwa [UInt64.toNat_ofNat_of_lt' small] at computed
@@ -133,7 +134,8 @@ private theorem filterMap_zipIdx_map_range {bits : Array Bool} {offset : Nat}
   | n + 1 => by
     rw [List.range_succ, List.map_append, List.zipIdx_append, List.filterMap_append,
       filterMap_zipIdx_map_range hG n, List.filter_append, List.map_append]
-    by_cases bit : bits.getD (offset + n) false = true <;> simp [hG, bit]
+    by_cases bit : bits.getD (offset + n) false = true <;>
+      simp [hG, bit, -Array.getD_eq_getD_getElem?]
 
 /-- The attesters of a committee listed by positions are the members whose bit is set. -/
 private theorem committeeAttesters_of_range {bits : Array Bool} {offset n : Nat}
@@ -212,33 +214,30 @@ private theorem committees_walk {state : BeaconState preset fork} {data : Attest
     obtain ⟨seed', position, total, seed'Ok, positionEq, totalEq, computeOk⟩ :=
       getBeaconCommittee_ok committeeOk
     obtain rfl : seed' = seed := Except.ok.inj (seed'Ok.symm.trans seedOk)
-    obtain ⟨shape, bound⟩ := shuffledCommittee_toList (computeCommittee_cut computeOk)
-    simp only [List.size_toArray] at shape bound
-    rw [positionEq, totalEq] at shape bound
-    -- Name the attesting set, the committees before the slot, and the committees of the epoch.
-    set A := getActiveValidatorIndices state (computeEpochAtSlot preset data.slot) with hA
-    set perSlot := getCommitteeCountPerSlot state (computeEpochAtSlot preset data.slot) with hP
-    set K := (data.slot % preset.SLOTS_PER_EPOCH).toNat * perSlot.toNat with hK
-    set C := perSlot.toNat * preset.SLOTS_PER_EPOCH.toNat with hC
-    have startEq : cutStart preset A.length data.slot perSlot index =
-        A.length * (K + index.toNat) / C := rfl
-    -- The slice starts at `start` and stops at `stop`, past which the later committees start.
-    set start := A.length * (K + index.toNat) / C with hstart
-    set stop := A.length * (K + index.toNat + 1) / C with hstop
-    have startLe : start ≤ stop :=
-      Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.le_succ _))
+    obtain ⟨start, stop, hstart, hstop, shape, bound⟩ :=
+      shuffledCommittee_toList (computeCommittee_cut computeOk)
+    simp only [List.size_toArray] at hstart hstop bound
+    rw [positionEq, totalEq] at hstart hstop
+    have startEq : cutStart preset
+        (getActiveValidatorIndices state (computeEpochAtSlot preset data.slot)).length data.slot
+        (getCommitteeCountPerSlot state (computeEpochAtSlot preset data.slot)) index = start := by
+      unfold cutStart
+      rw [hstart]
+    have startLe : start ≤ stop := by
+      rw [hstart, hstop]
+      exact Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.le_succ _))
     have sizeEq : committee.size = stop - start := by
       rw [← Array.length_toList, shape, List.length_map, List.length_range]
     have hereEq := committeeAttesters_of_range shape hereOk
     obtain ⟨first, restSorted⟩ := List.pairwise_cons.mp sorted
-    have laterStarts : ∀ c ∈ rest, stop ≤ cutStart preset A.length data.slot perSlot c := by
+    have laterStarts : ∀ c ∈ rest, stop ≤ cutStart preset
+        (getActiveValidatorIndices state (computeEpochAtSlot preset data.slot)).length data.slot
+        (getCommitteeCountPerSlot state (computeEpochAtSlot preset data.slot)) c := by
       intro c mem
       have lt := UInt64.lt_iff_toNat_lt.mp (first c mem)
-      show A.length * (K + index.toNat + 1) / C ≤ A.length * (K + c.toNat) / C
-      apply Nat.div_le_div_right
-      apply Nat.mul_le_mul_left
-      rw [Nat.add_assoc]
-      exact Nat.add_le_add_left lt _
+      unfold cutStart
+      rw [hstop]
+      exact Nat.div_le_div_right (Nat.mul_le_mul_left _ (by omega))
     obtain ⟨offsetLe, lengthEq, positions, laterEq, positionsSorted, positionsBound⟩ :=
       ih (offset + committee.size) stop size later restSorted laterStarts sized laterOk
     refine ⟨Nat.le_trans (Nat.le_add_right _ _) offsetLe, ?_, ?_⟩
@@ -279,6 +278,21 @@ private theorem committees_walk {state : BeaconState preset fork} {data : Attest
           have := positionsBound k later
           exact ⟨by omega, this.2⟩
 
+/-- A map without repeats over the positions below `n` reads distinct values at distinct positions. -/
+private theorem inj_of_nodup_map {f : Nat → ValidatorIndex} {n : Nat}
+    (nodup : ((List.range n).map f).Nodup) {x y : Nat} (xLt : x < n) (yLt : y < n)
+    (same : f x = f y) : x = y := by
+  rw [List.Nodup, List.pairwise_map] at nodup
+  have key : ∀ a b, a < b → b < n → f a ≠ f b := by
+    intro a b ab bn
+    have := List.pairwise_iff_getElem.mp nodup a b (by rw [List.length_range]; omega)
+      (by rw [List.length_range]; omega) ab
+    simpa using this
+  rcases Nat.lt_trichotomy x y with lt | eq | gt
+  · exact absurd same (key x y lt yLt)
+  · exact eq
+  · exact absurd same.symm (key y x gt xLt)
+
 /-- The count of set bits is the count over their positions. -/
 private theorem count_true_eq (bits : Array Bool) :
     bits.count true = (List.range' 0 bits.size).countP (fun j => bits.getD j false) := by
@@ -313,7 +327,9 @@ theorem length_getAttestingIndices_of_nodup (pq : .pq ≤ fork) {state : BeaconS
     rw [empty, attestationCommitteesSize_nil] at sizeOk
     cases sizeOk
     unfold getAttestingIndices at computed
-    rw [if_pos ⟨electra, empty⟩] at computed
+    have named : ∃ e : .pectra ≤ fork, getCommitteeIndices (attestation.committeeBits e) = [] :=
+      ⟨electra, empty⟩
+    simp only [named, ↓reduceIte] at computed
     cases computed
     rw [count_true_eq, sizeEq]
     rfl
@@ -348,21 +364,21 @@ theorem length_getAttestingIndices_of_nodup (pq : .pq ≤ fork) {state : BeaconS
     have lt := (ofNatChecked_ok_iff.mp countOk).1
     simp only [List.size_toArray] at lt
     exact lt
-  have activeNodup := (getActiveValidatorIndices_sorted_pq pq nodup
-    (computeEpochAtSlot preset attestation.data.slot)).imp UInt64.ne_of_lt
+  have activeNodup : (getActiveValidatorIndices state
+      (computeEpochAtSlot preset attestation.data.slot)).Nodup :=
+    (getActiveValidatorIndices_sorted_pq pq nodup
+      (computeEpochAtSlot preset attestation.data.slot)).imp UInt64.ne_of_lt
   have shuffledNodup : ((List.range (getActiveValidatorIndices state
       (computeEpochAtSlot preset attestation.data.slot)).toArray.size).map
         (cutMember preset (getActiveValidatorIndices state
           (computeEpochAtSlot preset attestation.data.slot)).toArray seed)).Nodup :=
     (Shuffle.shuffledIndices_perm preset seed (by simpa using small)).nodup_iff.mpr
       (by simpa using activeNodup)
-  have injective := List.inj_on_of_nodup_map shuffledNodup
   have listedNodup : listed.Nodup := by
-    rw [listedEq]
-    refine List.Nodup.map_on (fun x xMem y yMem same => injective ?_ ?_ same)
-      (positionsSorted.imp Nat.ne_of_lt)
-    · simpa using (positionsBound x xMem).2
-    · simpa using (positionsBound y yMem).2
+    rw [listedEq, List.Nodup, List.pairwise_map]
+    exact positionsSorted.imp_of_mem fun xMem yMem lt same =>
+      Nat.ne_of_lt lt (inj_of_nodup_map shuffledNodup
+        (by simpa using (positionsBound _ xMem).2) (by simpa using (positionsBound _ yMem).2) same)
   rw [length_sortedSet_of_nodup listedNodup, lengthEq, count_true_eq, sizeEq]
   rfl
 
