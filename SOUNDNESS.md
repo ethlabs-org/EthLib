@@ -4907,13 +4907,16 @@ Instead the reserve charges what they can do, read at that state (`pinMoveCharge
 
 The charge can be so large that no call qualifies, and the headline then says nothing.
 Two kinds of chain do this, and both show in the finalized state or in the call's state.
-The first is a mass slashing, in which thousands of core members are slashed and still in the core.
+The first is a mass slashing, in which many core members are slashed and still in the core.
 The second is a return to finality after a very long inactivity leak.
-By an estimate, a third of the core has to stay offline for about 32,000 epochs, or 4.8 months.
-That is a search over single causes, so a smaller case may exist.
+On mainnet the first needs about 3,300 slashed members out of 7,168.
+The second needs a third of the core offline for about 32,000 epochs, or 4.8 months.
+Both numbers are estimates from a search over single causes, not theorems, and a smaller case may exist.
 Extreme inactivity scores can also bring the floor of the reward rate, `pinFloor`, to zero.
 On mainnet the charge is an estimated 38,000 to 44,000 ETH for a quiet chain at depth 4.
 With full exit and consolidation queues it is up to about 60,000 ETH.
+Both numbers take an empty core entry carry (`core_entry_balance`).
+With the largest carry, a quiet chain costs about 81,000 to 129,000 ETH at depth 4.
 That drift bound also pays the bridge from the ledgers' update-input prices to the pin's.
 No call passes depth 4 today, since `pinDeepLimit` is 4 on both presets.
 Past it, up to a higher `pinDeepLimit`, the proof derives the pin from `PinRunLedgerLaw` and `PinRunExitLaw`, which it proves, and the open premise `PinDeepBalanceDriftWithin`, which pays the deep bridge, with `PinDeepCoreSlashedAt` as a further alternative.
