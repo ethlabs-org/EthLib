@@ -117,7 +117,7 @@ structure ValidNextBlock (config : Config) (limits : BlockLimits) (least : Nat)
   /-- The block is valid on the Izar state that the slots reach. -/
   valid : ∀ advanced, processSlotsAcross config checks reached signed.message.slot =
     .ok advanced → ∃ state, advanced = ⟨.pq, state⟩ ∧
-      ValidIzarBlock config checks state signed.message ∧
+      ValidBlock config checks state (by decide) signed.message ∧
       -- When the transition validates its result, the signature and the state root count too.
       (validateResult = true → ValidIzarEnvelope config checks engine state signed) ∧
       -- The candidates of the orbit are within the active stake.

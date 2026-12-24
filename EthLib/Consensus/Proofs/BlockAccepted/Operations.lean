@@ -1,8 +1,12 @@
 module
 
 public import EthLib.Consensus.Proofs.BlockAccepted.Attestations
+public import EthLib.Consensus.Proofs.BlockAccepted.SyncAggregate
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.CredentialChanges
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.PayloadAttestations
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Requests
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Start
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.VoluntaryExits
 import EthLib.Consensus.Proofs.Gossip.BlockAttestationCount
 import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 -- The proofs use the private frame of the steps before the attestations.
@@ -13,7 +17,7 @@ import all EthLib.Consensus.Proofs.Transition.Committees
 import all EthLib.Consensus.Proofs.HonestBlock
 
 /-!
-# Proofs: a valid Izar block passes all its steps
+# Proofs: a valid block from Gloas passes all its steps
 
 The conditions on the operations read the state at the slot of the block, before the block.
 
@@ -32,7 +36,7 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 /-! ## The conditions on the operations -/
 
-/-- The conditions on the slashings and the attestations of a block, on the state before the block. -/
+/-- The conditions on the slashings and the attestations of a block, on the state before it. -/
 structure ValidVotes (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (body : BeaconBlockBody preset fork) : Prop where
@@ -55,7 +59,8 @@ structure ValidVotes (config : Config) (checks : SignatureChecks)
     ValidAttestation config checks state (Nat.le_trans (by decide) gloas) attestation
   /-- From PQ the attestations carry at most the cap of signatures of the orbit. -/
   orbitCount : ∀ pq : .pq ≤ fork, ∃ count,
-    getOrbitAttestationSignatureCount state pq body = .ok count ∧ count ≤ preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+    getOrbitAttestationSignatureCount state pq body = .ok count ∧
+      count ≤ preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
 
 section Steps
 
@@ -74,9 +79,9 @@ theorem slashings_exists_ok_of_operationsInput {gloas : .glamsterdam ≤ fork}
       block.body.proposerSlashings.data.toList.foldlM (processProposerSlashing config checks)
         input = .ok proposed ∧
       block.body.attesterSlashings.data.toList.foldlM (processAttesterSlashing config checks)
-        proposed = .ok first := by
+        proposed = .ok first ∧ SlashingRoom config first := by
   have frame := (frame_operationsInput started).toFrame
-  obtain ⟨proposed, first, proposedOk, slashedOk, -⟩ := slashings_exists_ok_of_valid
+  obtain ⟨proposed, first, proposedOk, slashedOk, roomed, -⟩ := slashings_exists_ok_of_valid
     gloas room
     (fun slashing member => by
       have before := valid.proposerSlashings slashing (Array.mem_toList_iff.mp member)
@@ -90,7 +95,7 @@ theorem slashings_exists_ok_of_operationsInput {gloas : .glamsterdam ≤ fork}
     (fun position slashing found => (valid.attesterSlashings position slashing
       (by simpa using found)).of_frame frame fun index _ outside _ read slashable =>
         ⟨outside, isSlashableValidator_operationsInput gloas ordered started read slashable⟩)
-  exact ⟨proposed, first, proposedOk, slashedOk⟩
+  exact ⟨proposed, first, proposedOk, slashedOk, roomed⟩
 
 /-! ## The attestations -/
 
@@ -170,7 +175,8 @@ private theorem orbitCount_attested (gloas : .glamsterdam ≤ fork) (pq : .pq �
     obtain ⟨-, sets, active, seed⟩ := committeeReads_slashed apart started proposedOk slashedOk
       data.recent
     -- The attestations change only balances, flags and pending payments.
-    obtain ⟨_, _, _, _, rfl⟩ := foldlM_processAttestation_shape (Nat.le_trans (by decide) gloas) attestedOk
+    obtain ⟨_, _, _, _, rfl⟩ := foldlM_processAttestation_shape
+      (Nat.le_trans (by decide) gloas) attestedOk
     refine ⟨sets.getAttestingSet_eq pq _, ?_⟩
     rw [data.slotEpoch] at active seed
     exact getAttestingIndices_eq_of_seed active seed
@@ -200,8 +206,7 @@ private def attesterBound (attestation : Attestation preset fork) : Nat :=
   if .pq ≤ fork then attestation.aggregationBits.bits.count true else maxAttesters preset fork
 
 /-- The bounds on the attesters of the attestations of a block sum to at most the cap. -/
-private theorem attesterBound_sum_le (gloas : .glamsterdam ≤ fork)
-    {body : BeaconBlockBody preset fork}
+private theorem attesterBound_sum_le {body : BeaconBlockBody preset fork}
     (counted : .pq ≤ fork → hasValidSignatureCounts body = true) :
     (body.attestations.data.toList.map attesterBound).sum ≤ attesterCap preset fork := by
   by_cases pq : .pq ≤ fork
@@ -230,7 +235,9 @@ private theorem attesterBound_sum_le (gloas : .glamsterdam ≤ fork)
 
 /-- **The slashings and the attestations of a valid block succeed** where they start.
 
-The attestations keep the count of orbit signatures, which PQ caps after them. -/
+The attestations keep the count of orbit signatures, which PQ caps after them.
+
+They also keep the room for the voluntary exits after them. -/
 theorem votes_exists_ok_of_valid {gloas : .glamsterdam ≤ fork}
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (ordered : ExitsOrdered state) (inRange : AttestingSetsInRange state)
@@ -254,84 +261,98 @@ theorem votes_exists_ok_of_valid {gloas : .glamsterdam ≤ fork}
         proposed = .ok first ∧
       block.body.attestations.data.toList.foldlM
         (processAttestation config checks · parentSlot ·) first = .ok attested ∧
-      ∀ pq : .pq ≤ fork, getOrbitAttestationSignatureCount attested pq block.body =
-        getOrbitAttestationSignatureCount state pq block.body := by
-  obtain ⟨proposed, first, proposedOk, slashedOk⟩ :=
+      (∀ pq : .pq ≤ fork, getOrbitAttestationSignatureCount attested pq block.body =
+        getOrbitAttestationSignatureCount state pq block.body) ∧
+      -- The room for exits stays, and the budget rises by the rewards of the proposer at most.
+      ExitRoom config attested 0 ∧ WithinBudget (budget + attesterCap preset fork *
+        (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) / 448) scoreBound attested := by
+  obtain ⟨proposed, first, proposedOk, slashedOk, roomed⟩ :=
     slashings_exists_ok_of_operationsInput ordered room valid started
-  obtain ⟨attested, attestedOk, -⟩ := foldlM_processAttestation_exists_ok_of_valid gloas
-    parentSlot (attesting proposed first proposedOk slashedOk) attesterBound
-    (attesterBound_sum_le gloas valid.signatureCounts)
-    (fun attestation member attesters attestersOk => by
-      have fits := valid.attestations attestation (Array.mem_toList_iff.mp member)
-      unfold attesterBound
-      split
-      · -- Each attester sets one bit.
-        rename_i pq
-        obtain ⟨-, -, active, seed⟩ := committeeReads_slashed apart started proposedOk slashedOk
-          fits.data.recent
-        rw [fits.data.slotEpoch] at active seed
-        rw [getAttestingIndices_eq_of_seed active seed] at attestersOk
-        exact Nat.le_of_eq (length_getAttestingIndices_of_nodup pq nodup
-          (fits.checkAttestationCommittees gloas) attestersOk)
-      · exact (length_getAttestingIndices_le attestersOk).trans attestation.aggregationBits.bound)
-    fun attestation member => (valid.attestations attestation
-      (Array.mem_toList_iff.mp member)).slashed apart inRange started proposedOk slashedOk
-  exact ⟨proposed, first, attested, proposedOk, slashedOk, attestedOk, fun pq =>
-    orbitCount_attested gloas pq apart started proposedOk slashedOk valid.attestations attestedOk⟩
+  obtain ⟨attested, attestedOk, spent, spentLe, holds, -⟩ :=
+    foldlM_processAttestation_exists_ok_of_valid gloas parentSlot
+      (attesting proposed first proposedOk slashedOk) attesterBound
+      (attesterBound_sum_le valid.signatureCounts)
+      (fun attestation member attesters attestersOk => by
+        have fits := valid.attestations attestation (Array.mem_toList_iff.mp member)
+        unfold attesterBound
+        split
+        · -- Each attester sets one bit.
+          rename_i pq
+          obtain ⟨-, -, active, seed⟩ := committeeReads_slashed apart started proposedOk slashedOk
+            fits.data.recent
+          rw [fits.data.slotEpoch] at active seed
+          rw [getAttestingIndices_eq_of_seed active seed] at attestersOk
+          exact Nat.le_of_eq (length_getAttestingIndices_of_nodup pq nodup
+            (fits.checkAttestationCommittees gloas) attestersOk)
+        · exact (length_getAttestingIndices_le attestersOk).trans attestation.aggregationBits.bound)
+      fun attestation member => (valid.attestations attestation
+        (Array.mem_toList_iff.mp member)).slashed apart inRange started proposedOk slashedOk
+  have raised := Nat.add_le_add_left spentLe budget
+  refine ⟨proposed, first, attested, proposedOk, slashedOk, attestedOk, fun pq =>
+    orbitCount_attested gloas pq apart started proposedOk slashedOk valid.attestations attestedOk,
+    ?_, holds.within, holds.matched, holds.capped, holds.funded.trans raised,
+    holds.slashed.trans raised, holds.scored, fun electra =>
+      ⟨(holds.carried electra).1.trans raised, (holds.carried electra).2.trans raised⟩⟩
+  -- The attestations change only balances, flags and pending payments.
+  obtain ⟨_, _, _, _, rfl⟩ := foldlM_processAttestation_shape
+    (Nat.le_trans (by decide) gloas) attestedOk
+  have exits := roomed.exits
+  exact ⟨exits.exitQuotient, exits.consolidationQuotient, exits.increment, exits.minimum,
+    exits.maximum, exits.activation, exits.delay, exits.within, exits.inRange, exits.held,
+    exits.carried, exits.queue⟩
 
 end Steps
 
-/-- **The operations of a valid Izar block succeed** where they start. -/
-theorem processOperations_exists_ok_of_valid {engine : ExecutionEngine preset .pq}
-    {state input : BeaconState preset .pq} {block : BeaconBlock preset .pq}
-    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (ordered : ExitsOrdered state) (inRange : AttestingSetsInRange state)
-    (nodup : AttestingSetsNodup state)
-    (valid : ValidVotes config checks state (by decide) block.body)
-    (started : OperationsInput config checks engine state block input)
-    (room : SlashingRoom config input)
-    -- The state after the slashings has room for the attestations.
-    {budget scoreBound scale : Nat}
-    (attesting : ∀ proposed first,
-      block.body.proposerSlashings.data.toList.foldlM (processProposerSlashing config checks)
-        input = .ok proposed →
-      block.body.attesterSlashings.data.toList.foldlM (processAttesterSlashing config checks)
-        proposed = .ok first →
-      AttestationRoom budget scoreBound scale (attesterCap preset .pq) first)
-    (parentSlot : Slot) :
-    ∃ after, processOperations config checks input block.body parentSlot = .ok after := by
-  obtain ⟨proposed, first, attested, proposedOk, slashedOk, attestedOk, kept⟩ :=
-    votes_exists_ok_of_valid apart ordered inRange nodup valid started room attesting parentSlot
-  have pq : Fork.pq ≤ Fork.pq := by decide
-  obtain ⟨count, countOk, capped⟩ := valid.orbitCount pq
-  rw [← kept pq] at countOk
-  have gloas : Fork.glamsterdam ≤ Fork.pq := by decide
-  have izar : ¬Fork.pq < Fork.izar := by decide
-  refine ⟨attested, ?_⟩
-  simp only [processOperations, processOperationsGloas, gloas, izar, pq, ↓reduceDIte, ↓reduceIte,
-    valid.signatureCounts pq, ← Array.foldlM_toList, proposedOk, slashedOk, attestedOk, countOk,
-    capped, ensure, liftAccessor, Except.mapError, bind, Except.bind, pure, Except.pure]
-
 /-! ## The whole block -/
 
-/-- The conditions on the contents of an Izar block, on the state at its slot before the block. -/
-structure ValidIzarBlock (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset .pq) (block : BeaconBlock preset .pq) : Prop where
+/-- The conditions on the contents of a block from Gloas, on the state at its slot before it.
+
+From Izar a block holds no voluntary exit, no change of credentials and no payload attestation. -/
+structure ValidBlock (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
+    (block : BeaconBlock preset fork) : Prop where
   /-- The header is that of the proposer of the slot, on the latest block. -/
   header : ValidHeader config checks state block
   /-- The requests of the parent payload are those that its bid commits to. -/
-  parent : ValidParent config state (by decide) block.body
+  parent : ValidParent config state gloas block.body
   /-- The bid is a self-build of no value, or one that an active builder signed and can pay. -/
-  bid : ValidBid config checks state (by decide) block.body
+  bid : ValidBid config checks state gloas block.body
   /-- The slashings and the attestations are valid. -/
-  operations : ValidVotes config checks state (by decide) block.body
+  votes : ValidVotes config checks state gloas block.body
+  /-- Each voluntary exit is valid. -/
+  exits : ∀ signed ∈ block.body.exits, ValidVoluntaryExit config checks state signed
+  /-- No two of them name one validator. -/
+  exitsApart : (block.body.exits.toList.map (·.message.validatorIndex)).Nodup
+  /-- No slashing of the block names the validator of an exit. -/
+  exitsUnslashed : ∀ signed ∈ block.body.exits, signed.message.validatorIndex ∉
+    block.body.proposerSlashings.data.toList.map (·.signedHeader1.message.proposerIndex) ++
+      block.body.attesterSlashings.data.toList.flatMap slashingIndices
+  /-- The requests of the parent payload neither start such an exit nor queue a withdrawal. -/
+  exitsUnrequested : ∀ signed ∈ block.body.exits, ∀ parented,
+    processParentExecutionPayload config checks state gloas block.body = .ok parented →
+    (∀ validator, getValidator parented signed.message.validatorIndex = .ok validator →
+      validator.exitEpoch = FAR_FUTURE_EPOCH) ∧
+    ∀ electra : .pectra ≤ fork,
+      getPendingBalanceToWithdraw parented electra signed.message.validatorIndex = .ok 0
+  /-- Each change of credentials is valid. -/
+  changes : ∀ signed ∈ block.body.credentialChanges,
+    ValidCredentialChange config checks state signed
+  /-- No two of them name one validator. -/
+  changesApart : (block.body.credentialChanges.toList.map (·.message.validatorIndex)).Nodup
+  /-- Each payload attestation is valid. -/
+  payloadVotes : ∀ attestation ∈ block.body.payloadVotes,
+    ValidPayloadAttestation config checks state gloas block.parentRoot attestation
+  /-- Before Izar the sync aggregate is valid. -/
+  sync : ∀ during : .altair ≤ fork ∧ fork < .izar,
+    ValidSyncAggregate config checks state during (block.body.syncAggregate during)
 
 /-- What the checked arithmetic of a block needs of the state, beyond the block. -/
-structure IzarBlockRoom (config : Config) (checks : SignatureChecks)
-    (engine : ExecutionEngine preset .pq) (state : BeaconState preset .pq)
-    (block : BeaconBlock preset .pq) (budget scoreBound scale : Nat) : Prop where
+structure BlockRoom (config : Config) (checks : SignatureChecks)
+    (engine : ExecutionEngine preset fork) (state : BeaconState preset fork)
+    (gloas : .glamsterdam ≤ fork) (block : BeaconBlock preset fork)
+    (budget scoreBound scale : Nat) : Prop where
   /-- The steps before the operations have room. -/
-  start : StartRoom config state (by decide) block.body
+  start : StartRoom config state gloas block.body
   /-- So do the withdrawal and consolidation requests of the parent payload. -/
   requests : ParentRequestsRoom config state
     (partialExitCost preset (balanceSum state) block.body)
@@ -342,54 +363,154 @@ structure IzarBlockRoom (config : Config) (checks : SignatureChecks)
   /-- The state after the slashings has room for the attestations. -/
   attesting : ∀ first, SlashingTurn config checks engine state block
       block.body.attesterSlashings.data.size first →
-    AttestationRoom budget scoreBound scale (attesterCap preset .pq) first
+    AttestationRoom budget scoreBound scale (attesterCap preset fork) first
+  /-- Before Izar the members of the payload timeliness committees are in the registry. -/
+  committees : fork < .izar → PtcMembersInside state
+  /-- Before Izar the rewards of the sync aggregate have room. -/
+  sync : ∀ during : .altair ≤ fork ∧ fork < .izar,
+    SyncAggregateRoom budget scoreBound state during
+  /-- Before Izar they fit above the rewards of the attestations. -/
+  rewards : fork < .izar → budget + attesterCap preset fork *
+    (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) / 448 + 2 ^ 59 ≤ 2 ^ 64
 
-/-- **A valid Izar block passes all its steps**, on a state at its slot with room for it. -/
-theorem processBlock_exists_ok_of_valid [LawfulSszType (BeaconBlockBody preset .pq)]
+/-- **The operations of a valid block succeed** where they start.
+
+The state after its attestations keeps the budget, raised by the rewards of the proposer. -/
+theorem operationsGloasRun_exists_of_valid {engine : ExecutionEngine preset fork}
+    {state input : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
+    {block : BeaconBlock preset fork} {budget scoreBound scale : Nat}
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (valid : ValidBlock config checks state gloas block)
+    (room : BlockRoom config checks engine state gloas block budget scoreBound scale)
+    (started : OperationsInput config checks engine state block input) (parentSlot : Slot) :
+    ∃ run : OperationsGloasRun config checks input block.body gloas parentSlot,
+      WithinBudget (budget + attesterCap preset fork *
+        (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) / 448) scoreBound
+          run.attested := by
+  obtain ⟨proposed, first, attested, proposedOk, slashedOk, attestedOk, kept, exits, holds⟩ :=
+    votes_exists_ok_of_valid apart room.start.invariant.exitsOrdered
+      room.slashings.exits.inRange room.nodup valid.votes started
+      (room.slashings.operationsInput gloas apart room.requests.exits started)
+      (fun proposed first proposedOk slashedOk => room.attesting first ⟨input, proposed, started,
+        by rw [← Array.foldlM_toList]; exact proposedOk,
+        by rw [List.take_of_length_le (by simp)]; exact slashedOk⟩) parentSlot
+  obtain ⟨bound, opens, queues, below, fits⟩ := exits.queue
+  obtain ⟨exited, exitedOk⟩ := foldlM_processVoluntaryExit_exists_ok_of_valid
+    (exits := block.body.exits.toList) gloas exits.exitQuotient exits.increment exits.minimum
+    exits.within (exits.summed gloas) opens (fun electra => (queues electra).1) below
+    (fun electra => by have := exits.carried electra; omega) exits.inRange exits.held (by omega)
+    (fun signed member => by
+      have named := Array.mem_toList_iff.mp member
+      exact (valid.exits signed named).attested gloas (valid.exitsUnrequested signed named)
+        (valid.exitsUnslashed signed named) started proposedOk slashedOk attestedOk)
+    valid.exitsApart
+  obtain ⟨changed, changedOk⟩ := foldlM_processBlsToExecutionChange_exists_ok_of_valid
+    (changes := block.body.credentialChanges.toList)
+    (fun signed member => (valid.changes signed (Array.mem_toList_iff.mp member)).exited started
+      proposedOk slashedOk attestedOk exitedOk) valid.changesApart
+  have payloadAttestedOk : block.body.payloadVotes.toList.foldlM
+      (processPayloadAttestation config checks · gloas ·) changed = .ok changed := by
+    by_cases before : fork < .izar
+    · have votes := fun attestation (member : attestation ∈ block.body.payloadVotes.toList) =>
+        (valid.payloadVotes attestation (Array.mem_toList_iff.mp member)).changed
+          (room.committees before) started proposedOk slashedOk attestedOk exitedOk changedOk
+      generalize block.body.payloadVotes.toList = attestations at votes
+      cases attestations with
+      | nil => rfl
+      | cons one rest =>
+        exact foldlM_processPayloadAttestation_eq_ok_of_valid before
+          (votes one List.mem_cons_self).1 fun attestation member =>
+            (votes attestation member).2
+    · simp [BeaconBlockBody.payloadVotes, before, pure, Except.pure]
+  refine ⟨⟨proposed, first, attested, exited, changed, changed, fun before => ?_,
+    block.body.proposerSlashings.bound, block.body.attesterSlashings.bound,
+    block.body.attestations.bound, valid.votes.signatureCounts, ?_, ?_, ?_, proposedOk, slashedOk,
+    attestedOk, exitedOk, changedOk, payloadAttestedOk, fun pq => ?_⟩, holds⟩
+  · simpa [gloas] using (block.body.deposits before).bound
+  · unfold BeaconBlockBody.exits
+    split
+    · exact (block.body.voluntaryExits _).bound
+    · exact Nat.zero_le _
+  · unfold BeaconBlockBody.credentialChanges
+    split
+    · exact (block.body.blsToExecutionChanges _).bound
+    · exact Nat.zero_le _
+  · unfold BeaconBlockBody.payloadVotes
+    split
+    · exact (block.body.payloadAttestations _).bound
+    · exact Nat.zero_le _
+  · rw [kept pq]
+    exact valid.votes.orbitCount pq
+
+/-- **A valid block from Gloas passes all its steps**, on a state at its slot with room for it. -/
+theorem processBlock_exists_ok_of_valid [LawfulSszType (BeaconBlockBody preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
-    {engine : ExecutionEngine preset .pq} {state : BeaconState preset .pq}
-    {block : BeaconBlock preset .pq} {budget scoreBound scale : Nat}
+    {engine : ExecutionEngine preset fork} {state : BeaconState preset fork}
+    {gloas : .glamsterdam ≤ fork}
+    {block : BeaconBlock preset fork} {budget scoreBound scale : Nat}
     (slots : preset.SLOTS_PER_EPOCH ≠ 0) (fits : preset.WithdrawalsFit)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (valid : ValidIzarBlock config checks state block)
-    (room : IzarBlockRoom config checks engine state block budget scoreBound scale) :
+    (valid : ValidBlock config checks state gloas block)
+    (room : BlockRoom config checks engine state gloas block budget scoreBound scale) :
     ∃ after, processBlock config checks engine state block = .ok after := by
   obtain ⟨input, started⟩ := operationsInput_exists_of_valid (engine := engine) slots fits
     valid.header valid.parent valid.bid room.start
-    (parentRequestsPass_of_room (by decide) (owed := 0) (Nat.le_refl _) room.requests)
-  obtain ⟨after, operated⟩ := processOperations_exists_ok_of_valid apart
-    room.start.invariant.exitsOrdered room.slashings.exits.inRange room.nodup valid.operations
-    started
-    (room.slashings.operationsInput (by decide) apart room.requests.exits started)
-    (fun proposed first proposedOk slashedOk => room.attesting first ⟨input, proposed, started,
-      by rw [← Array.foldlM_toList]; exact proposedOk,
-      by rw [List.take_of_length_le (by simp)]; exact slashedOk⟩)
+    (parentRequestsPass_of_room gloas (owed := 0) (Nat.le_refl _) room.requests)
+  obtain ⟨run, holds⟩ := operationsGloasRun_exists_of_valid apart valid room started
     state.latestBlockHeader.slot
-  obtain ⟨run, rfl⟩ := started.exists_run
-  have altair : Fork.altair ≤ Fork.pq := by decide
-  have izar : ¬Fork.pq < Fork.izar := by decide
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) gloas
+  have operated : processOperations config checks input block.body state.latestBlockHeader.slot =
+      .ok run.result := by
+    simp only [processOperations, gloas, ↓reduceDIte]
+    exact processOperationsGloas_eq_result run
+  -- Before Izar the sync aggregate comes last.
+  obtain ⟨after, synced⟩ : ∃ after, (if before : fork < .izar then
+      processSyncAggregate config checks run.result ⟨altair, before⟩
+        (block.body.syncAggregate ⟨altair, before⟩) else pure run.result) = .ok after := by
+    by_cases before : fork < .izar
+    · simp only [before, ↓reduceDIte]
+      exact run.processSyncAggregate_exists_ok_of_valid started (room.sync ⟨altair, before⟩)
+        (fun balance member => by
+          have low := holds.balance_le balance member
+          have := room.rewards before
+          omega) (valid.sync ⟨altair, before⟩)
+    · exact ⟨run.result, by simp only [before, ↓reduceDIte]; rfl⟩
+  obtain ⟨first, rfl⟩ := started.exists_run
   refine ⟨after, ?_⟩
-  simp only [processBlock, processBlockAltair, altair, izar, ↓reduceDIte,
-    stateBeforeOperations_eq_result run, operated, bind, Except.bind, pure, Except.pure]
+  simp only [processBlock, processBlockAltair, altair, ↓reduceDIte,
+    stateBeforeOperations_eq_result first, operated, bind, Except.bind]
+  exact synced
 
-/-- **A valid signed Izar block applies** to a state at its slot with room for it.
+/-- The proposer signed a block: with a BLS key before Izar, and a leanXMSS key from Izar. -/
+structure ValidBlockSignature (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (signed : SignedBeaconBlock preset fork) : Prop where
+  /-- Before Izar the BLS signature verifies under the key of the proposer. -/
+  bls : ∀ (before : fork < .izar) (validator : Validator),
+    getValidator state signed.message.proposerIndex = .ok validator →
+      BlsSigned config checks state validator.pubkey DOMAIN_BEACON_PROPOSER none signed.message
+        (signed.signature before)
+  /-- From Izar the leanXMSS signature does. -/
+  xmss : ∀ izar : .izar ≤ fork, XmssSigned config checks state
+    (getValidatorXmssPubkey state (Nat.le_trans (by decide) izar) signed.message.proposerIndex)
+    DOMAIN_BEACON_PROPOSER none signed.message (signed.xmssSignature izar)
+
+/-- **A valid signed block from Gloas applies** to a state at its slot with room for it.
 
 The proposer signed the block, and the block names the root of the state after it. -/
-theorem applySignedBlock_exists_ok_of_valid [LawfulSszType (BeaconBlockBody preset .pq)]
+theorem applySignedBlock_exists_ok_of_valid [LawfulSszType (BeaconBlockBody preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
-    {engine : ExecutionEngine preset .pq} {state : BeaconState preset .pq}
-    {signed : SignedBeaconBlock preset .pq} {validateResult : Bool}
+    {engine : ExecutionEngine preset fork} {state : BeaconState preset fork}
+    {gloas : .glamsterdam ≤ fork}
+    {signed : SignedBeaconBlock preset fork} {validateResult : Bool}
     {budget scoreBound scale : Nat}
     (slots : preset.SLOTS_PER_EPOCH ≠ 0) (fits : preset.WithdrawalsFit)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (valid : ValidIzarBlock config checks state signed.message)
-    (room : IzarBlockRoom config checks engine state signed.message budget scoreBound scale)
+    (valid : ValidBlock config checks state gloas signed.message)
+    (room : BlockRoom config checks engine state gloas signed.message budget scoreBound scale)
     -- When the result is validated, the proposer signed the block.
-    (signature : validateResult = true → XmssSigned config checks state
-      (getValidatorXmssPubkey state (by decide) signed.message.proposerIndex)
-      DOMAIN_BEACON_PROPOSER none signed.message (signed.xmssSignature (by decide)))
+    (signature : validateResult = true → ValidBlockSignature config checks state signed)
     -- Then the state root of the block is also the root of the state that its steps give.
     (rooted : validateResult = true → ∀ after,
       processBlock config checks engine state signed.message = .ok after →
@@ -399,12 +520,16 @@ theorem applySignedBlock_exists_ok_of_valid [LawfulSszType (BeaconBlockBody pres
     processBlock_exists_ok_of_valid (engine := engine) slots fits apart valid room
   have verified : validateResult = true →
       verifyBlockSignature config checks state signed = .ok true := fun validate => by
-    obtain ⟨domain, root, domainOk, rootOk, verifies⟩ := signature validate
     obtain ⟨proposer, found, -⟩ := valid.header.unslashed
-    simp only [getValidatorXmssPubkey, getValidator_eq_ok_iff.mp found] at verifies
-    have izar : Fork.izar ≤ Fork.pq := by decide
-    simp only [verifyBlockSignature, izar, ↓reduceDIte, found, domainOk, rootOk, verifies,
-      liftAccessor, liftSsz, Except.mapError, bind, Except.bind, pure, Except.pure]
+    by_cases izar : .izar ≤ fork
+    · obtain ⟨domain, root, domainOk, rootOk, verifies⟩ := (signature validate).xmss izar
+      simp only [getValidatorXmssPubkey, getValidator_eq_ok_iff.mp found] at verifies
+      simp only [verifyBlockSignature, izar, ↓reduceDIte, found, domainOk, rootOk, verifies,
+        liftAccessor, liftSsz, Except.mapError, bind, Except.bind, pure, Except.pure]
+    · obtain ⟨domain, root, domainOk, rootOk, verifies⟩ :=
+        (signature validate).bls (Nat.lt_of_not_le izar) proposer found
+      simp only [verifyBlockSignature, izar, ↓reduceDIte, found, domainOk, rootOk, verifies,
+        liftAccessor, liftSsz, Except.mapError, bind, Except.bind, pure, Except.pure]
   exact ⟨after, applySignedBlock_eq_result
     { signatureOk := verified, processed := after, processedOk := processed,
       rootOk := fun validate => rooted validate after processed }⟩

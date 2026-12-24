@@ -66,7 +66,7 @@ theorem ChainHolds.izarBlockRoom {engine : ExecutionEngine Preset.mainnet .pq}
     -- The slot has a proposer in the registry.
     (proposer : ∃ index, getBeaconProposerIndex state = .ok index ∧
       index.toNat < state.validators.data.size) :
-    IzarBlockRoom config checks engine state block
+    BlockRoom config checks engine state (by decide) block
       (attestationBudget config start step limits budget epochs)
       (start.scores + config.INACTIVITY_SCORE_BIAS.toNat * epochs) scale := by
   have member : MainnetMember config := scheduled.eq
@@ -136,7 +136,11 @@ theorem ChainHolds.izarBlockRoom {engine : ExecutionEngine Preset.mainnet .pq}
         (by decide) (by decide) raised within proposer
       attesting := fun _ turned => ChainHolds.attestationRoom (start := start.spend spent)
         (step := step.spend spent) conditions (Nat.le_refl _) holds raised within
-        bounded (by omega) (by rw [member.orbitSize]; omega) rewards room.stored room.paid turned }
+        bounded (by omega) (by rw [member.orbitSize]; omega) rewards room.stored room.paid turned
+      -- The operations and the aggregate of earlier forks are not in an Izar block.
+      committees := fun before => absurd before (by decide)
+      sync := fun during => absurd during.2 (by decide)
+      rewards := fun before => absurd before (by decide) }
 
 /-- The conditions on the envelope of an Izar block: its signature and its state root.
 
@@ -145,9 +149,7 @@ structure ValidIzarEnvelope (config : Config) (checks : SignatureChecks)
     (engine : ExecutionEngine Preset.mainnet .pq) (state : BeaconState Preset.mainnet .pq)
     (signed : SignedBeaconBlock Preset.mainnet .pq) : Prop where
   /-- The proposer signed the block. -/
-  signature : XmssSigned config checks state
-    (getValidatorXmssPubkey state (by decide) signed.message.proposerIndex)
-    DOMAIN_BEACON_PROPOSER none signed.message (signed.xmssSignature (by decide))
+  signature : ValidBlockSignature config checks state signed
   /-- The block names the root of the state that its steps give. -/
   rooted : ∀ after, processBlock config checks engine state signed.message = .ok after →
     hashTreeRoot after = .ok signed.message.stateRoot
@@ -193,7 +195,7 @@ theorem ScenarioChainWithinAt.exists_block_of_valid
     -- The builder deposits of the block overflow no balance.
     (deposits : BuilderDepositsFit advanced (by decide) signed.message.body)
     -- The block is valid on the state at its slot.
-    (valid : ValidIzarBlock config checks advanced signed.message)
+    (valid : ValidBlock config checks advanced (by decide) signed.message)
     (envelope : validateResult = true →
       ValidIzarEnvelope config checks engine advanced signed) :
     ∃ after, stateTransitionAcross config checks engine reached signed validateResult =
