@@ -17,6 +17,18 @@ EthLib follows consensus-specs `0a523c914`, where PR 6069 removes request types 
 
 To exit a validator, send a withdrawal request with amount 0 from its execution address. A deposit or a registration still sets the sweep threshold, which no request changes afterward.
 
+### Breaking change: fast confirmation assumes nothing about later balances
+
+The PQ headlines used to assume that no epoch end on either branch moves more balance than the call reads. One proposer reward could break that. Now each call's reserve charges what balances can move after its finalized state, and the assumption is gone.
+
+- Changed: the six `confirmedWalk_end_on_honest_heads_pq` forms and the four uncharged preset forms lose the premise `transport`. Drop that argument at each call.
+- Changed: `pinCallAllowance` reads `max (quorumReserve …) (pinMoveCharge …) + pinCohortCoeff d * pinCohort … + 9 * pinCorrelation …`. The weighted epoch ends and the consolidation inflow are gone, and the new charge counts the landings itself. On an ordinary mainnet it is smaller. After a mass slashing or a leak of many months it can be larger (`SOUNDNESS.md`).
+- Changed: `slashCharge_of_unslashed` takes no transport and is in `PinSlashCharge`, with `unslashed_of_not_coreSlashed` and `pinSlashSlack_eq_zero`.
+- Moved: `pinCallAllowance`, `pinReserve` and the allowance past depth 4 from `QuorumReserve` to `PinReserve`. `QuorumDriftWithin` stays.
+- Added: `pinMoveCharge` (`PinMoveCharge.lean`) and `PinMove.pinBalanceDriftWithin_of_pq` (`PinMoveDrift.lean`), with the `PinMove*` modules that prove it.
+- Changed: `uplift` in `ProposerCreditTight` takes a weaker premise. Added `slot_depositCredits_le_of_unwithdrawn` in `TailChargesPricing`.
+- Removed: `PinEndsTransport`, `PinEndsTransportUnslashed`, `pinBalanceDriftWithin_of_transport`, `pinWeightedEnds`, `pinExtraFalls`, `pinInflowCoeff`, and the modules `PinEndTransport` and `PinJointInflow`. `pinUplift_le_pinCohort` is now in the namespace `PinMove`.
+
 ### Breaking change: the rise bounds charge no raised maximum
 
 From Izar no request changes a stored maximum, and `Run.capAt_eq_of_izar` keeps it at every position of the first registry. So the bounds on the rise of effective balances over an epoch end no longer charge for one.

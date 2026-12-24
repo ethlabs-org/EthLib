@@ -42,6 +42,56 @@ Let F be the first Izar epoch. `EnoughRegistered` covers F and F+1. A booked exi
 
 The [historical floor check](scripts/xmss-review/README.md) and [two-step boundary control](review/pq-ring/README.md) do not cover this model. Their direct replacements are [pending](https://github.com/ethlabs-org/pq-orbit-swarm/issues/582).
 
+## The call pays for what balances can move
+
+**Status: written in Lean, build and review pending.**
+
+The headlines assumed `PinEndsTransport`: no epoch end on either branch reads more rises or falls of effective balance than the call reads.
+An ordinary chain can break it with one proposer reward, and the theorems then said nothing about that run.
+Now the reserve charges what each validator can gain or lose, read at the finalized state.
+
+```text
+old: max (quorumReserve …) (pinWeightedEnds …) + pinCohortCoeff d · pinCohort
+       + pinConsolidationInflow … + 9 · pinCorrelation
+new: max (quorumReserve …) (pinMoveCharge …) + pinCohortCoeff d · pinCohort
+       + 9 · pinCorrelation
+```
+
+`pinMoveCharge` has four parts, for each branch:
+
+| Part | What it covers | Weight at depths 2, 3, 4 |
+|---|---|---|
+| Core members | their own rewards; missed votes, inactivity penalties and due withdrawals | rise 3, 3, 3; fall 2, 7, 9 |
+| Landings | the consolidations queued in the finalized state that can land | 3, 3, 3 |
+| Credits to anyone | deposits, proposer rewards and slashing rewards, with a rounding for each | 3, 5, 5 |
+| Entrants | validators that enter a core in the window, through the entry budget | rise 3, 5, 5; fall 2, 7, 10 |
+
+The last two weights are larger because the two branches can credit different validators.
+Take a proposer that votes in the call, with weight 2, and another one on the counted branch, with weight 3.
+Each can receive every slashing reward of its branch, so the call pays for 5 times that amount.
+
+A member with small own gains rises at most once by itself.
+After a move its balance is within 1 ETH of its effective balance, and a rise needs 1.25 ETH.
+So a member that only loses balance can't rise again, however much it loses.
+The same holds for falls and small own losses, with 0.25 ETH.
+
+These are estimates for a core of 7,168 members at 2,048 ETH and 34 million ETH active, not theorems:
+
+| Depth | Old part | New part |
+|---|---|---|
+| 2 | 28,167 ETH | 18,877 ETH |
+| 3 | 103,317 ETH | 22,840 ETH |
+| 4 | 178,468 ETH | 37,558 ETH |
+
+With full exit and consolidation queues the new part is up to about 60,000 ETH at depth 4.
+`SOUNDNESS.md` names the chains where the charge is too large for any call.
+
+If the withdrawal delay is below the depth, the estimates don't apply, and the charge is `pinMoveCeiling`.
+The same holds for a whistleblower quotient below 2 and for a downward band above one increment.
+Mainnet and minimal never reach that case (`PinMovePresets.lean`).
+
+Older entries below describe the earlier assumption.
+
 ## The core charge counts only the updates that matter
 
 **Status: approved, built and reviewed.**
@@ -5315,7 +5365,7 @@ The premises that were gated on a fork are stated without the gate.
 | ~~`exits : PinExitEnvelopeLaw (fork := fork) config .bls g`~~ | each branch's unslashed core departures since the split are within the exit envelope and the near-exit cohort | [proved](#the-split-cores-scheduled-exits) by `pinExitEnvelopeLaw_of_run` | L8(iii) |
 | ~~`balance : PinBalanceDriftWithin (e := e) g limit`~~ | the pin's sets keep their stake from the split state to the pulled-up and counted states, and the ledger bridge `pinLedgerBridge` is paid, within the call's allowance `pinCallAllowance` | no longer a premise: [derived from the run and `BridgeFits`](#from-pq-within-depth-4-the-run-gives-pinbranchdriftwithin-and-the-headlines-take-bridgefits) | P-balance 4c (task 324) |
 | ~~`bridge : BridgeFits (e := e) g limit`~~ | the bridge from each branch's core ledger to the pin's prices fits in the call's allowance | no longer a premise: [replaced by the transport](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow), with `PinJointRun.pinBalanceDriftWithin_of_transport` | P-balance 4a (tasks 319, 322) |
-| `transport : PinEndsTransport (e := e) g limit` | each branch end's kept rise, without the due stake before the call's epoch, and its falls are at most the call's | open; [new](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow) | P-balance 4a (task 349) |
+| ~~`transport : PinEndsTransport (e := e) g limit`~~ | each branch end's kept rise and falls are at most the call's | no longer a premise: [the call pays for what balances can move](#the-call-pays-for-what-balances-can-move) | P-balance 4a (task 349) |
 | `deepBalance : PinDeepBalanceDriftWithin (e := e) g limit` | the same past depth 4 up to `pinDeepLimit` (40), with credits and absence of slashing supported along the run, the deep bridge `pinDeepLedgerBridge`, the deep allowance `pinDeepAllowance` and five times the repricing of the counted branch's bookings after the split | open; owned by the task 324 family, which must also cover the repricing term ([entry](#past-depth-4-the-pq-pin-covers-depth-5-under-the-open-deep-balance-premise), [repricing](#the-deep-pin-reaches-depth-40-under-the-queue-law)) | L8(v) (tasks 198, 338) |
 | `order : ExitChurnOrder config` | the churn quotients and floors are ordered as the exit reserve bound reads them | generic headlines only; `ExitChurnOrder.mainnet` and `.minimal` discharge it | L8(v) (task 338) |
 | ~~`carries : PinUpgradeCarries config .bls g`~~ | at the first PQ state each departure queue that a booking there would read carries at most one churn at `pinCoreTotal` | no longer a premise: false at ordinary churn, so the deep reserve [charges the carry instead](#the-carries-that-pq-inherits-are-charged-not-assumed) (`pinCarryExcess fin`) | L8(v) (tasks 338, 339, 437) |

@@ -4901,12 +4901,24 @@ The drift bound covers `pectra ≤ fork < glamsterdam` under the pin's assumptio
 From PQ the reserve adds a core term, and `justifiedPinnedAt_of_pq_setting` derives the pin of each call within depth 4 from three named premises: `PinCoreLedgerLaw`, `PinExitTurnoverLaw` and `PinBalanceDriftWithin`.
 The reserve and the call's `margin` pay for slashed core members.
 Its conclusion admits new slashings that cost more than `margin`, `PinSlashOverAt`, as an alternative.
-The PQ headline supplies the first two from genesis, by `pinCoreLedgerLaw_of_genesis` and `pinExitTurnoverLaw_of_run`, and derives `PinBalanceDriftWithin` from the assumption `PinEndsTransport`.
+The PQ headline supplies the first two from genesis, by `pinCoreLedgerLaw_of_genesis` and `pinExitTurnoverLaw_of_run`, and derives `PinBalanceDriftWithin` from the run, by `PinMove.pinBalanceDriftWithin_of_pq`.
+So it assumes nothing about what balances do after the call's finalized state.
+Instead the reserve charges what they can do, read at that state (`pinMoveCharge`).
+
+The charge can be so large that no call qualifies, and the headline then says nothing.
+Two kinds of chain do this, and both show in the finalized state or in the call's state.
+The first is a mass slashing, in which thousands of core members are slashed and still in the core.
+The second is a return to finality after a very long inactivity leak.
+By an estimate, a third of the core has to stay offline for about 32,000 epochs, or 4.8 months.
+That is a search over single causes, so a smaller case may exist.
+Extreme inactivity scores can also bring the floor of the reward rate, `pinFloor`, to zero.
+On mainnet the charge is an estimated 38,000 to 44,000 ETH for a quiet chain at depth 4.
+With full exit and consolidation queues it is up to about 60,000 ETH.
 That drift bound also pays the bridge from the ledgers' update-input prices to the pin's.
 No call passes depth 4 today, since `pinDeepLimit` is 4 on both presets.
 Past it, up to a higher `pinDeepLimit`, the proof derives the pin from `PinRunLedgerLaw` and `PinRunExitLaw`, which it proves, and the open premise `PinDeepBalanceDriftWithin`, which pays the deep bridge, with `PinDeepCoreSlashedAt` as a further alternative.
 The reserve's other fork branches are not proved to bound cross-state drift.
-No figure in the repository measures the cost of the named terms on mainnet; PQ-FORK gives the core term's.
+No figure in the repository measures the cost of the named terms on mainnet; PQ-FORK gives the core term's and estimates the charge for balance moves.
 
 `TargetIncluded` is a network-model premise.
 It adapts Assumption 3 of [arXiv 2405.00549v4](https://arxiv.org/abs/2405.00549v4) (§4.2) and is not equivalent to it.

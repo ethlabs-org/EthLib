@@ -9,6 +9,7 @@ import EthLib.Consensus.Proofs.Transition.RetiredValidator
 import EthLib.Consensus.Proofs.Transition.SlashedFlags
 import EthLib.Consensus.Proofs.Transition.BranchLedger
 import EthLib.Consensus.Proofs.Transition.BlockCreditBound
+import Batteries.Data.UInt
 -- The private read of the effective balance that a slot step writes.
 import all EthLib.Consensus.Proofs.StakeFall.RunPath
 
