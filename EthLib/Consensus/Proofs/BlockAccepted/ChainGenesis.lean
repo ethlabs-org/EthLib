@@ -187,7 +187,11 @@ The history proves the structure of that state, so its conditions are only numbe
 
 The list lasts at most 4441 epochs, and spends at most the allowance of the scenario.
 
-After its last block, the slots of the same window process too, under conditions on them only. -/
+After its last block, the slots of the same window process too, under conditions on them only.
+
+Between blocks, the epoch ends ask for the signers at any stake.
+
+After the last block they ask for them only below the stake floor. -/
 theorem exists_ok_of_validBlocks_of_genesis {engine : ExecutionEngine Preset.mainnet .pq}
     {validateResult : Bool} {g forked : ForkedBeaconState Preset.mainnet}
     {items : List (SignedBeaconBlock Preset.mainnet .pq)}
@@ -201,7 +205,7 @@ theorem exists_ok_of_validBlocks_of_genesis {engine : ExecutionEngine Preset.mai
     (counted : (forked.state.builders gloas).data.size ≤ 2 ^ 39)
     (indexed : (forked.state.nextWithdrawalIndex (Nat.le_trans (by decide) gloas)).toNat ≤ 2 ^ 63)
     (weights : WeightsWithin (171 * 10 ^ 15) forked)
-    -- The builders hold and receive at most 100 times the ETH that exists.
+    -- The builders hold and receive at most 100 times 128 million ETH.
     (ether : builderBalanceSum forked.state gloas +
       (items.map fun signed => blockBuilderDeposits signed.message.body).sum ≤
         builderEtherMainnetWide)

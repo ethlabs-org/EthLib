@@ -54,15 +54,15 @@ theorem attestationRewards_fit_pqMainnetWide (scheduled : config.ScheduledFrom C
   rw [baseRewardCeilingAt_pq_mainnet, signatures]
   omega
 
-/-- The Gwei that the builders of a wide mainnet chain hold and receive, at most.
+/-- An assumed bound, in Gwei, on what the builders hold at the start plus all they receive.
+
+They receive it by the builder deposits of the blocks.
 
 It is 100 times 128 million ETH, and below `2^64`.
 
-About 122.3 million ETH existed on 24 December 2026, and about 1 million is added each year.
+A builder can withdraw ETH and deposit it again, so the supply of ETH gives no bound by itself.
 
-A builder can withdraw ETH and deposit it again, so the supply alone gives no bound.
-
-Above this bound, builders would deposit about 90,000 ETH in each slot of 4441 epochs. -/
+To pass it, builders must deposit about 90,000 ETH on average in each slot of 4441 epochs. -/
 def builderEtherMainnetWide : Nat := 100 * (128 * 10 ^ 6 * 10 ^ 9)
 
 /-- **A list of valid Izar blocks is accepted on a wide mainnet chain**, within 4441 epochs.
@@ -79,7 +79,9 @@ theorem exists_scenarioChain_of_valid_pqMainnetWide
     (anchor : AnchorRoom (2 ^ 39) (2 ^ 63) (171 * 10 ^ 15) forked)
     -- The bound is far above the 142,144 slots of 4442 epochs.
     (few : items.length ≤ 2 ^ 32)
-    -- The builders hold and receive at most 100 times the ETH that exists.
+    -- The builders hold and receive at most 100 times 128 million ETH.
+    --
+    -- `anchor` puts the first state at Gloas or later, so this always applies.
     (ether : ∀ gloas : .glamsterdam ≤ forked.fork, builderBalanceSum forked.state gloas +
       (items.map fun signed => blockBuilderDeposits signed.message.body).sum ≤
         builderEtherMainnetWide)
