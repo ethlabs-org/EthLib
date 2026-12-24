@@ -241,23 +241,26 @@ section AttesterSlashing
 
 variable {slashing : AttesterSlashing preset fork} {valid1 valid2 : Bool} {currentTimeMs : UInt64}
 
-/-- From PQ, an attester slashing is ignored while `IZAR_FORK_EPOCH` is in the future.
+/-- From PQ, the topic ignores an attester slashing during the EIP-8560 pause.
 
 This is the first check, so nothing else about the slashing or the store is read. -/
 theorem validateAttesterSlashing_of_early (pq : Fork.pq ≤ fork)
+    (started : store.isFutureEpoch config config.ATTESTER_SLASHINGS_DISABLED_EPOCH
+      currentTimeMs = .ok false)
     (early : store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok true) :
     validateAttesterSlashing config checks seen store slashing currentTimeMs =
       .ok (.ignore "attester slashings are disabled") := by
-  simp [validateAttesterSlashing, pq, early, bind, Except.bind, pure, Except.pure]
+  simp [validateAttesterSlashing, Store.attesterSlashingsPaused, pq, started, early, bind,
+    Except.bind, pure, Except.pure]
 
 /-- An attester slashing whose every slashable validator is already recorded is ignored.
 
 This holds when the two attestations share no validator, since then nothing is new.
 
-From PQ the clock must have reached `IZAR_FORK_EPOCH`. -/
+From PQ the clock must be outside the EIP-8560 pause. -/
 theorem validateAttesterSlashing_of_seen
     (enabled : Fork.pq ≤ fork →
-      store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)
+      store.attesterSlashingsPaused config currentTimeMs = .ok false)
     (fits : Fork.pq ≤ fork → attesterSlashingSignaturesFit slashing = true)
     (known : ∀ index ∈ slashableIndices slashing,
       index ∈ seen.attesterSlashingIndices) :
@@ -277,7 +280,7 @@ So the same slashing is then ignored, when from PQ it carries no more signatures
 -/
 theorem validateAttesterSlashing_recordAttesterSlashing
     (enabled : Fork.pq ≤ fork →
-      store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)
+      store.attesterSlashingsPaused config currentTimeMs = .ok false)
     (fits : Fork.pq ≤ fork → attesterSlashingSignaturesFit slashing = true) :
     validateAttesterSlashing config checks (seen.recordAttesterSlashing slashing) store
         slashing currentTimeMs =
@@ -337,12 +340,12 @@ theorem indexedAttestationStructure_ne_ignore {pq : Fork.pq ≤ fork} {number : 
 
 From PQ the chain starts with the signature count and has the structure checks of both attestations.
 
-From PQ the clock must have reached `IZAR_FORK_EPOCH`, or the slashing is ignored first.
+From PQ the clock must be outside the EIP-8560 pause, or the slashing is ignored first.
 
 This holds once the head state and the validity of both attestations are computed. -/
 theorem validateAttesterSlashing_eq (head : store.getHeadState config = .ok state)
     (enabled : Fork.pq ≤ fork →
-      store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)
+      store.attesterSlashingsPaused config currentTimeMs = .ok false)
     (attestation1 : isValidIndexedAttestation config checks state slashing.attestation1 =
       .ok valid1)
     (attestation2 : isValidIndexedAttestation config checks state slashing.attestation2 =
@@ -390,14 +393,14 @@ theorem validateAttesterSlashing_eq (head : store.getHeadState config = .ok stat
       pure, Except.pure, Except.mapError, ignoreUnless_andThenM, ignoreUnless_andThen,
       rejectUnless_andThenM, rejectUnless_andThen, apply_ite (Except.ok (ε := ForkChoiceError))]
 
-/-- From `IZAR_FORK_EPOCH`, an attester slashing is ignored only when it names no new validator.
+/-- Outside the pause, an attester slashing is ignored only when it names no new validator.
 
 Once its inputs are computed, it is ignored exactly when each validator that both name is seen.
 
 From PQ it must also carry no more signatures than a block can, or it is rejected first. -/
 theorem validateAttesterSlashing_ignored (head : store.getHeadState config = .ok state)
     (enabled : Fork.pq ≤ fork →
-      store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)
+      store.attesterSlashingsPaused config currentTimeMs = .ok false)
     (attestation1 : isValidIndexedAttestation config checks state slashing.attestation1 =
       .ok valid1)
     (attestation2 : isValidIndexedAttestation config checks state slashing.attestation2 =
@@ -430,10 +433,10 @@ theorem validateAttesterSlashing_ignored (head : store.getHeadState config = .ok
 
 /-- Once its inputs are computed, an attester slashing is valid exactly when each check passes.
 
-From PQ the clock must have reached `IZAR_FORK_EPOCH`. -/
+From PQ the clock must be outside the EIP-8560 pause. -/
 theorem validateAttesterSlashing_eq_accept (head : store.getHeadState config = .ok state)
     (enabled : Fork.pq ≤ fork →
-      store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)
+      store.attesterSlashingsPaused config currentTimeMs = .ok false)
     (attestation1 : isValidIndexedAttestation config checks state slashing.attestation1 =
       .ok valid1)
     (attestation2 : isValidIndexedAttestation config checks state slashing.attestation2 =

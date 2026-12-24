@@ -62,16 +62,15 @@ def attestationShapes (slashing : AttesterSlashing preset fork) : ValidationResu
 
 It is a proof-side order, not the rule of the topic, and it keeps the first checks in place.
 
-The very first one is that from PQ the clock has reached `IZAR_FORK_EPOCH`.
+From PQ the first check ignores a slashing during the EIP-8560 pause.
 
 Then the ranges, the shape and the slashable validator run before the validity checks. -/
 def validateAttesterSlashingCheapFirst (config : Config) (checks : SignatureChecks) (seen : Seen)
     (store : Store preset fork) (slashing : AttesterSlashing preset fork)
     (currentTimeMs : UInt64) : Except ForkChoiceError ValidationResult := do
-  -- From PQ, IGNORE when `IZAR_FORK_EPOCH` is after the current epoch, by the clock.
-  let early ← if .pq ≤ fork then store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs
-    else pure false
-  (ignoreUnless (!early) "attester slashings are disabled").andThenM fun _ =>
+  -- From PQ, IGNORE during the pause.
+  let paused ← if .pq ≤ fork then store.attesterSlashingsPaused config currentTimeMs else pure false
+  (ignoreUnless (!paused) "attester slashings are disabled").andThenM fun _ =>
   -- The validators that both attestations name.
   let slashable := slashableIndices slashing
   -- From PQ, REJECT when both attestations together carry more signatures than a block can.
@@ -116,11 +115,11 @@ theorem indicesInRange_eq_true {attestation : IndexedAttestation preset fork} :
 
 This holds once the head state and the validity of both attestations are computed.
 
-From PQ the clock must have reached `IZAR_FORK_EPOCH`. -/
+From PQ the clock must be outside the EIP-8560 pause. -/
 theorem validateAttesterSlashingCheapFirst_eq {valid1 valid2 : Bool}
     (head : store.getHeadState config = .ok state)
     (enabled : Fork.pq ≤ fork →
-      store.isFutureEpoch config config.IZAR_FORK_EPOCH currentTimeMs = .ok false)
+      store.attesterSlashingsPaused config currentTimeMs = .ok false)
     (attestation1 : isValidIndexedAttestation config checks state slashing.attestation1 =
       .ok valid1)
     (attestation2 : isValidIndexedAttestation config checks state slashing.attestation2 =
