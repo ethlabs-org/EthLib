@@ -37,6 +37,22 @@ open Base Serialization.Ssz Cryptography.Bls
 
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
 
+/-! ## Credentials -/
+
+/-- Credentials `later` keep bytes 1 to 31 of `first`.
+
+Their prefix byte is that of `first`, or it moves from 0x01 to the compounding prefix 0x02. -/
+def CredentialsFrom (first later : Bytes32) : Prop :=
+  (∀ (j : Nat) (inside : j < 32), 0 < j → later[j] = first[j]) ∧
+    (later[0] = first[0] ∨
+      (first[0] = ETH1_ADDRESS_WITHDRAWAL_PREFIX[0] ∧ later[0] = COMPOUNDING_WITHDRAWAL_PREFIX[0]))
+
+/-- The switch to compounding credentials rewrites only the prefix, from 0x01 to 0x02. -/
+theorem credentialsFrom_switch {credentials : Bytes32}
+    (eth1 : credentials[0] = ETH1_ADDRESS_WITHDRAWAL_PREFIX[0]) :
+    CredentialsFrom credentials (credentials.set 0 COMPOUNDING_WITHDRAWAL_PREFIX[0]) :=
+  ⟨fun j _ positive => by simp [Nat.ne_of_lt positive], .inr ⟨eth1, by simp⟩⟩
+
 /-! ## The records of the registry -/
 
 /-- Each validator keeps its position, its key and its execution address. -/
