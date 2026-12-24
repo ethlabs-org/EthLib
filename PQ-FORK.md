@@ -10,19 +10,22 @@ Let F be `IZAR_FORK_EPOCH` and S its first slot, at [consensus-specs df787fc2e](
 
 A `Store` holds blocks and states of one fork.
 A `CrossingView` puts a Heze store and an Izar store side by side, with the root of the head.
-Its checks are those of votes, payload votes, blocks and preferences of proposers.
-On a view with no Heze block, each gives what the check on an Izar store gives (`CrossingView.validateSingleAttestation_of_onlyIzar` and three more).
+Its checks are those of votes, payload votes, blocks, preferences of proposers and both kinds of slashings.
+On a view with no Heze block, each gives what the check on an Izar store gives (`CrossingView.validateSingleAttestation_of_onlyIzar` and five more).
 
 Two choices are EthLib's own:
 
 - **The head is an input.** Fork choice across the switch is not modelled, so no theorem says which head a node picks.
 - **Processing slots crosses the upgrade.** The vote topic, the expected proposer and the preferences call `process_slots` on a block state, and the function alone never runs `upgrade_to_izar`. The Izar fork choice text says that the state of a checkpoint crosses "the upgrade inside `process_slots`", and the validator guide has a client compute these committees from the upgraded state. The view follows those texts.
 
-The payload vote and block topics read `get_head_state`, which processes a Heze head to S and no further.
+The payload vote, block and slashing topics read `get_head_state`, which processes a Heze head to S and no further.
 So with a Heze head a payload vote for F + 2 or later has no verdict (`CrossingView.payloadVote_far_from_head_error`).
 The specification fails an assertion there.
 
-The view does not cover bids, envelopes, column sidecars or slashings.
+A slashing is therefore checked against the upgraded head state (`CrossingView.proposerSlashing_accept_iff`, `CrossingView.attesterSlashing_accept_iff`).
+A Heze head is no reason to reject one.
+
+The view does not cover bids, envelopes or column sidecars.
 
 A view has no condition that its two stores belong to one node.
 Their clocks and finalized checkpoints can differ, and a root can have its block in one store and its state in the other.

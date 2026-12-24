@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Gossip.Attestation
+public import EthLib.Consensus.Gossip.Operations
 public import EthLib.Consensus.Gossip.Payload
 public import EthLib.Consensus.Gossip.ProposerPreferences
 public import EthLib.Consensus.Transition.ForkBoundary
@@ -18,7 +19,9 @@ A crossing view puts a Heze store and an Izar store side by side, with the root 
 
 A check that reads a Heze state for an Izar slot reads it across `upgrade_to_izar`.
 
-Four topics have their checks here: votes, payload votes, blocks and preferences of proposers.
+Six topics have their checks here.
+
+They are votes, payload votes, blocks, preferences of proposers and the two kinds of slashings.
 
 The checks, their order and their reasons are those of the topic on a store of Izar alone.
 
@@ -411,6 +414,82 @@ def validateProposerPreferences (seen : Seen) (signed : SignedProposerPreference
   -- REJECT unless the validator signed the preferences with its key in that state.
   let valid ← isValidProposerPreferencesSignature config checks state signed
   return rejectUnless valid "invalid proposer preferences signature"
+
+/-! ## Slashings -/
+
+/-- The checks of an Izar proposer slashing, with a head of either fork.
+
+They are those of `validateProposerSlashing`, in the same order.
+
+The proposer, its key and the current epoch come from `headState`. -/
+def validateProposerSlashing (seen : Seen) (slashing : ProposerSlashing .pq) :
+    Except ForkChoiceError ValidationResult :=
+  let header1 := slashing.signedHeader1.message
+  let header2 := slashing.signedHeader2.message
+  let index := header1.proposerIndex
+  -- IGNORE when a valid proposer slashing of the proposer was already seen.
+  (ignoreUnless (!seen.proposerSlashingIndices.contains index)
+    "already seen proposer slashing for this proposer").andThenM fun _ =>
+  -- REJECT unless the two headers have one slot and one proposer, and differ.
+  (rejectUnless (header1.slot == header2.slot) "header slots do not match").andThenM fun _ =>
+  (rejectUnless (header1.proposerIndex == header2.proposerIndex)
+    "header proposer indices do not match").andThenM fun _ =>
+  (rejectUnless (header1 != header2) "headers are not different").andThenM fun _ => do
+  let state ← view.headState config
+  -- REJECT unless the proposer index names a validator of the head state.
+  match state.validators.data[index.toNat]? with
+  | none => return .reject "proposer index out of range"
+  | some proposer =>
+  -- REJECT unless the proposer is slashable at the current epoch of that state.
+  (rejectUnless (isSlashableValidator proposer (getCurrentEpoch state))
+    "proposer is not slashable").andThenM fun _ => do
+  -- REJECT unless the proposer signed both headers, under its key in that state.
+  let valid1 ← isValidHeaderSignature config checks state proposer.pubkey index
+    slashing.signedHeader1
+  (rejectUnless valid1 "invalid proposer slashing signature").andThenM fun _ => do
+  let valid2 ← isValidHeaderSignature config checks state proposer.pubkey index
+    slashing.signedHeader2
+  return rejectUnless valid2 "invalid proposer slashing signature"
+
+/-- The checks of an Izar attester slashing, with a head of either fork.
+
+They are those of `validateAttesterSlashing` from Izar, in the same order.
+
+The registry, the keys and the current epoch come from `headState`. -/
+def validateAttesterSlashing (seen : Seen) (slashing : AttesterSlashing preset .pq)
+    (currentTimeMs : UInt64) : Except ForkChoiceError ValidationResult := do
+  -- IGNORE during the pause of attester slashings, which ends at Izar.
+  let paused ← view.izar.attesterSlashingsPaused config currentTimeMs
+  (ignoreUnless (!paused) "attester slashings are disabled").andThenM fun _ =>
+  let slashable := slashableIndices slashing
+  -- REJECT when both attestations together carry more signatures than a block can.
+  (rejectUnless (attesterSlashingSignaturesFit slashing)
+    "too many attester slashing signatures").andThenM fun _ =>
+  -- IGNORE unless one validator that both name is not among the seen ones.
+  (ignoreUnless (slashable.any (!seen.attesterSlashingIndices.contains ·))
+    "all attester slashing indices already seen").andThenM fun _ =>
+  -- REJECT unless the two data are slashable together.
+  (rejectUnless (isSlashableAttestationData slashing.attestation1.data
+    slashing.attestation2.data) "attestation data is not slashable").andThenM fun _ => do
+  let state ← view.headState config
+  -- REJECT unless every index names a validator of the head state.
+  (rejectUnless (indicesInRange state slashing.attestation1)
+    "validator index out of range in indexed attestation 1").andThenM fun _ => do
+  (rejectUnless (indicesInRange state slashing.attestation2)
+    "validator index out of range in indexed attestation 2").andThenM fun _ =>
+  -- REJECT unless each attestation has sorted indices with one signature for each.
+  (indexedAttestationStructure (by decide) 1 slashing.attestation1).andThenM fun _ =>
+  (indexedAttestationStructure (by decide) 2 slashing.attestation2).andThenM fun _ =>
+  -- REJECT unless one validator that both name is slashable at the epoch of that state.
+  (rejectUnless (slashable.any (isSlashableIndex state))
+    "no slashable validators in intersection").andThenM fun _ => do
+  -- REJECT unless the signatures of both attestations are valid in that state.
+  let valid1 ← (isValidIndexedAttestation config checks state slashing.attestation1).mapError
+    .transition
+  (rejectUnless valid1 "invalid indexed attestation 1").andThenM fun _ => do
+  let valid2 ← (isValidIndexedAttestation config checks state slashing.attestation2).mapError
+    .transition
+  return rejectUnless valid2 "invalid indexed attestation 2"
 
 end CrossingView
 
