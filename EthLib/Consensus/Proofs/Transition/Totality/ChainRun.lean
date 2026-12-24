@@ -23,7 +23,8 @@ At the end of each epoch on the way, the signers must hold at most the active ba
 
 The draws must end, and a run before Altair must end within the epoch limit.
 
-On mainnet, the step covers the limits for 6500 epochs at a budget of `2^57` Gwei.
+The legacy mainnet step covers the block limits for 6,500 epochs at a budget of `2^57` Gwei.
+Its zero orbit allowance restricts the histories it covers. See the two mainnet theorems below.
 
 The chain then spends at most the mainnet allowance.
 
@@ -640,7 +641,14 @@ theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 4
   · simp only [RunStart.mainnet, longest]
     omega
 
-/-- On mainnet, after a chain of blocks within the mainnet limits, the advance succeeds.
+/-- The legacy mainnet theorem gives slot advancement through `startEpoch + 6500`.
+
+It misses normal Izar histories once a block crosses an epoch end with a populated previous
+orbit candidate set at mainnet scale and a large validator. `ChainReaches` gives each such
+end zero extra orbit allowance. `EpochsBeforePq` restricts only the final advance.
+For chains already at Izar, `processSlotsAcross_exists_ok_of_chain_pqMainnet` gives 1,894
+epochs under its scenario assumptions. `Config.mainnet` has no Izar date, so neither
+theorem covers a run from genesis through the upgrade.
 
 The chain starts from a state that keeps the facts of a chain, with the mainnet start and step.
 
@@ -1419,7 +1427,12 @@ private theorem ScenarioChain.holds {startEpoch blocks count spent} {last : Fork
       bounded blockLe blockWithin ends.signers supply ok
     rwa [RunStart.spend_spend, BlockStep.spend_spend, Nat.add_assoc] at next
 
-/-- On mainnet, after a chain of blocks that may be at PQ, the advance succeeds, over 1894 epochs.
+/-- For a chain already at Izar, the scenario gives slot advancement through `startEpoch + 1894`.
+
+This includes the block history and the final advance together. The legacy 6,500-epoch
+theorem misses normal Izar histories because its zero allowance fails at populated Izar
+epoch ends. `Config.mainnet` has no Izar date, so neither theorem covers a run from
+genesis through the upgrade.
 
 The chain's blocks charge the orbit within `orbitFloorBound` at the 8192 ETH cap.
 

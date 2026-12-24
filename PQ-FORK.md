@@ -9968,11 +9968,13 @@ Retired or changed by the port of the base reward total and the handover:
     In an executed reward-step fixture, 4,350 previous core signers of 8,192 ETH exit and a 32 ETH signer remains.
     With no orbit and all flags set, the balances rise by 11,155,596,014,387 Gwei, exceeding the proposed ordinary and orbit allowances together by 246,300,010,291 Gwei.
     This is a reward step on constructed inputs, not a run from genesis.
-    The conditional mainnet wrapper proves slot advancement through 1,894 epochs (60,640 block slots).
+    For a chain already at Izar, `processSlotsAcross_exists_ok_of_chain_pqMainnet` proves slot advancement through `startEpoch + 1894` under the scenario conditions below. The block history and final advance share this horizon (60,640 possible block slots including the starting epoch).
+    `Config.mainnet` has no Izar date, so neither mainnet chain theorem covers a run from genesis through the upgrade.
     At `2^57` Gwei, PQ block flag weight including the orbit is 34,060,912,696,096,832; division by 448 gives 76,028,822,982,359 Gwei, 177,017,641 below the 76,029 ETH cap.
     The cached epoch-end floor and participation allowance add no block charge.
 
-    The legacy 6,500-epoch wrapper admits PQ blocks with zero orbit charge: its pre-PQ cut covers only the final slot advance.
+    The legacy 6,500-epoch `processSlotsAcross_exists_ok_of_chain_mainnet` misses normal Izar histories once a block crosses an Izar epoch end with a mainnet-sized previous orbit candidate set and a large validator.
+    Its pre-PQ cut covers only the final slot advance. `ChainReaches` requires issuance to fit with zero extra orbit allowance at every Izar end crossed before a block. The previous set can still be empty at the first end.
     Under a ruling (confirmed by the integrator's batch 2 ruling on pq-orbit-swarm task 367), pre-PQ blocks keep the 70,315 ETH cap; a PQ block uses 76,029 ETH.
     `RunStart.afterChain` reserves the cap of one block, not the sum of all block caps.
     With the legacy step's other terms unchanged, reserving the larger cap once leaves 27,817,394,030,267,904 Gwei under the supply-ratio ceiling; the all-pre-PQ reserve leaves 27,823,108,030,267,904 Gwei.
@@ -9993,7 +9995,7 @@ Retired or changed by the port of the base reward total and the handover:
     It is a scenario term because booking and exit can observe different balances and the wrapper has no queue invariant.
     At the 13 ETH floor the extra ordinary issuance is at most 9,555,894,656 Gwei, compared with 5,907,328 Gwei at 34 million ETH.
     The ordinary charge of 30,814,898,240 Gwei exceeds the existing charge by 6,518,894,144 Gwei per epoch.
-    Including that excess alongside the orbit allowance leaves 13,466,601,837,056 Gwei at 1,894 epochs; 1,895 misses by 597,213,061,184 Gwei.
+    With the 801,000 ETH Izar whistle reserve, the supply-ratio ceiling leaves 3,466,601,837,056 Gwei at 1,894 epochs. At 1,895 the bound exceeds it by 10,597,213,061,184 Gwei.
     `processSlotsAcross_exists_ok_of_chain_pqMainnet` derives `PqEpochsOpen` at each cached boundary, both in the block history and in the final slot advance.
     `ScenarioEnds` keeps the legacy signer condition only before PQ.
     From PQ it requires the candidate stake floor, the absolute 13 ETH floor and `PreviousActiveWithin` at 19,456 ETH.

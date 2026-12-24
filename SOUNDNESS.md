@@ -10046,12 +10046,19 @@ On mainnet each epoch charges about 62 ETH: 6 ETH of attestation rewards, 32 blo
 The departures add 19 million ETH once, for a registry load of 37,781,504 at the top, and the cap of one block 70,315 ETH.
 At 6,500 epochs the supply bound at the top of the chain is about 57.1 million ETH, 57.3 million with the issuance, and the supply ratio uses about 53% of its room.
 The binding condition is now `effectiveStart`: with 16 joins of 32 ETH a block, the effective balances stay within the budget up to 6,597 epochs.
-The corollary covers 6,500 epochs, and any number of slashings.
+The legacy corollary `processSlotsAcross_exists_ok_of_chain_mainnet` allows 6,500 epochs and any number of slashings.
+It misses normal Izar histories once a block crosses an Izar epoch end with a mainnet-sized previous orbit candidate set and a large validator.
+`ChainReaches` requires the issuance bound to fit with zero extra orbit allowance at every such end, even if the final advance crosses no epoch end.
+The previous set can still be empty at the first end after the upgrade. Failure of this bound does not imply that the transition fails.
 From Electra one attester slashing may name `2048 * 64` validators; the limit of `2^10` names a block is only for the room within one block, and is far below what the protocol allows.
 Blocks carry attestations, so the chain takes `SignersAtEnds` in place of `SignersEarly`.
 The signers then hold at most the active balance at the end of every epoch, not only the first two.
 The theorem also assumes a positive inclusion delay, a positive withdrawal delay, and an increment at most the activation balance; mainnet meets all three.
 `processSlotsAcross_exists_ok_of_chain_altairWitnessState` instantiates the mainnet corollary at the Altair witness, so its hypotheses can hold together.
+
+For a chain already at Izar, `processSlotsAcross_exists_ok_of_chain_pqMainnet` proves slot advancement through `startEpoch + 1894`, including the block history.
+It budgets extra issuance and assumes stake floors and a limit on previous participation alongside the block and run conditions.
+`Config.mainnet` has no Izar date, so neither theorem covers a run from genesis through the upgrade.
 
 The root of a voluntary exit request (`voluntaryExitDomain_of_requestSigningRoot`) holds for the fork info of the state under one hypothesis (`exitForkVersion_ofState`).
 The fork epoch of the state must be at least `DENEB_FORK_EPOCH` exactly when the state is from Deneb on, since the signer can tell a fork info from Deneb only by that epoch.
