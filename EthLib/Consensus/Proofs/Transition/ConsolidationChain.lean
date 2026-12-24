@@ -21,9 +21,7 @@ It does not bound the stake that moves along a chain.
 
 PQ `process_consolidation_request` accepts a source that a pending consolidation targets.
 
-The rule is in `specs/izar/beacon-chain.md`, lines 4169–4231.
-
-The source is ethlabs-org/consensus-specs at 1880af939139059909460d27ee8df15dc38fcb4a.
+The rule is in `specs/izar/beacon-chain.md`.
 
 Eight sources `S1, …, S8` of 256 ETH each request, in one epoch, `S1 → S2`, …, `S7 → S8`, `S8 → T`.
 

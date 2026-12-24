@@ -15,7 +15,7 @@ The exit guard applies only to them; a pending consolidation is collected whatev
 
 The controls at the end run `processConsolidationsWith` on small cases.
 
-The source is izar/fork.md at ethlabs-org/consensus-specs 1880af939, unchanged from 28bf3801c.
+The source is izar/fork.md.
 -/
 
 @[expose] public section

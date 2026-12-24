@@ -7,7 +7,7 @@ public import EthLib.Consensus.Types
 
 From Izar: the sweep threshold that a validator's registration sets at the upgrade.
 
-Its source is izar/fork.md:49-68 at ethlabs-org/consensus-specs 28bf3801c.
+Its source is izar/fork.md.
 -/
 
 @[expose] public section

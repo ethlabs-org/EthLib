@@ -333,9 +333,7 @@ def slashingSignatureCount (attesterSlashings : List (AttesterSlashing preset fo
 
 A block on the state can include a single attestation with this data only if they pass.
 
-They are the conditions that attestation processing puts on the data.
-
-That is consensus-specs 51803c2f4. -/
+They are the conditions that attestation processing puts on the data. -/
 def singleDataIncludable (state : BeaconState preset .pq) (data : AttestationData) :
     Except ProposerError Bool := do
   -- The target is the previous or the current epoch, and it is the epoch of the slot.
@@ -366,7 +364,7 @@ At most `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` of the signatures are of or
 
 At that cap a further orbit single is skipped, so later core singles still fit.
 
-That is izar `validator.md:369–372` and `:430` at consensus-specs 51803c2f4. -/
+See `group_single_attestations` in izar/validator.md. -/
 def computeBlockAttestations (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset .pq) (singles : List SingleAttestationPq)
     (attesterSlashings : List (AttesterSlashing preset .pq)) :

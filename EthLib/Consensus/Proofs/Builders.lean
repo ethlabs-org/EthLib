@@ -375,7 +375,7 @@ The epoch is the current epoch plus the delay, and must be below `2^64`.
 
 The state then holds that builder with that withdrawable epoch.
 
-Nothing else changes: from consensus-specs PR 6050 the PQ registration of its key stays. -/
+Nothing else changes: the builder keeps the PQ registration of its key. -/
 theorem initiateBuilderExit_eq_ok_iff {config : Config} {state after : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {index : BuilderIndex} :
     initiateBuilderExit config state gloas index = .ok after ↔

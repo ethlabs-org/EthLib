@@ -92,8 +92,7 @@ def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
   if targetIndex == validatorIndex then return state
   -- The threshold is zero.
   unless request.sweepThreshold == 0 do return state
-  -- The target is active and has not started to exit (consensus-specs PR 6050,
-  -- heze/beacon-chain.md:582-587 at d3955a199).
+  -- The target is active and has not started to exit.
   --
   -- Since an exit keeps the target's registration, the registration alone no longer implies this.
   let target := state.validators.data[targetPosition]

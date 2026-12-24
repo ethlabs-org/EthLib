@@ -14,7 +14,7 @@ A validator with an applied self-registration takes `get_upgrade_sweep_threshold
 
 Any other validator takes its Heze maximum, `get_max_effective_balance`.
 
-The source is izar/fork.md:50-134 at ethlabs-org/consensus-specs 1880af939.
+The source is izar/fork.md.
 
 Each threshold is a whole number of increments, at least `MIN_ACTIVATION_BALANCE` and at most the cap.
 

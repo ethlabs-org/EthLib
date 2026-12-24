@@ -14,8 +14,7 @@ import EthLib.Consensus.Proofs.Transition.Withdrawals
 # Registrations from Heze until Izar: what a run keeps
 
 From Heze a validator keeps its PQ registration through an exit and through a consolidation of
-which it is the source (ethlabs-org/consensus-specs 28bf3801c, PR 6050). So a registered
-validator may have started to exit.
+which it is the source. So a registered validator may have started to exit.
 
 A run from genesis keeps two facts about the registrations of validators instead of the old
 no-exit invariant:

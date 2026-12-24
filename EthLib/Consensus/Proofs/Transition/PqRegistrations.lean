@@ -563,7 +563,7 @@ theorem processParentPqRegistrations_distinct {requests : ExecutionRequests pres
 /-- **Each registration names a validator with execution credentials.**
 
 The validator may have started to exit since it registered: from Heze an exit and a consolidation
-keep the registration (ethlabs-org/consensus-specs 28bf3801c, PR 6050). -/
+keep the registration. -/
 def RegisteredValidatorsCredentialed (state : BeaconState preset fork)
     (heze : .hegota ≤ fork ∧ fork < .izar) : Prop :=
   ∀ r ∈ (state.validatorPqRegistrations heze).data, ∃ v,

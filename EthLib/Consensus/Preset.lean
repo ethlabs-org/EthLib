@@ -213,7 +213,7 @@ structure Preset where
   /-- From PQ: the most attester slashings in one block. -/
   MAX_ATTESTER_SLASHINGS_PQ : UInt64
   /-- From Izar: the largest sweep threshold, and the cap of a deposit's effective balance
-  (consensus-specs 1880af939, izar/beacon-chain.md). -/
+  (izar/beacon-chain.md). -/
   MAX_EFFECTIVE_BALANCE_IZAR : Gwei
   deriving DecidableEq, Repr
 

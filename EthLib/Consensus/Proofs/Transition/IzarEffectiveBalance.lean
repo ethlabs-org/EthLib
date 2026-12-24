@@ -9,7 +9,7 @@ public import EthLib.Base.Proofs.MapM
 /-!
 # The effective balances after the Izar consolidations
 
-At consensus-specs 1880af939, `upgrade_to_izar` applies the consolidations, which move balances
+In izar/fork.md, `upgrade_to_izar` applies the consolidations, which move balances
 only, and then runs `process_effective_balance_updates` once over the registry.
 
 `processEffectiveBalanceUpdates_ok` reads that pass: every balance stays, and each validator
@@ -19,8 +19,8 @@ takes the effective balance that `updatedEffectiveBalance` gives from its own ba
 `processConsolidationsWith_within` shows that consolidations keep each balance within its cap,
 for any `apply_consolidation` that moves the amount of `ConsolidationRounding.unlocked`.
 
-The cap that the pass reads is `withdrawalMaxEffectiveBalance`; at Izar the specification reads
-`validator.max_effective_balance` instead.
+The pass calls `withdrawalMaxEffectiveBalance`, which reads the validator's own
+`max_effective_balance` from Izar.
 -/
 
 @[expose] public section

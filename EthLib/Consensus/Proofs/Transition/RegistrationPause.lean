@@ -3,7 +3,7 @@ module
 /-!
 # Key agreement at Izar
 
-The stop is a premise on Heze runs, not a rule of consensus-specs at 1880af939.
+The stop is a premise on Heze runs, not a rule of the specification.
 Read the store after each slot, repeating the previous store at missed slots.
 The first block at or after the stop decides whether to apply the last pre-stop
 payload. Finalize that child or a descendant, not merely a checkpoint whose

@@ -124,7 +124,7 @@ def zeroCredentials : Bytes32 := Vector.replicate 32 0
 def activeFieldsIzar : List Bool := List.replicate 11 true
 
 /-- From Izar: the progressive container of eleven fields, 150 bytes (izar/beacon-chain.md,
-`Validator`, at ethlabs-org/consensus-specs 1880af939).
+`Validator`).
 
 The fields are the version, the XMSS key in place of the BLS key, the VRF root, the execution
 address and the largest effective balance, then the six fields of Phase 0 after the credentials.

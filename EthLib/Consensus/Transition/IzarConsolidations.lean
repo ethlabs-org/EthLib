@@ -27,7 +27,7 @@ The caller reads each party into a `ConsolidationParty` and the target's `max_ef
 
 `apply_consolidation` changes only balances, so the fields of a party stay the same through the pairs.
 
-The source is `is_valid_consolidation` and `process_consolidations` in izar/fork.md at ethlabs-org/consensus-specs 1880af939, unchanged from 28bf3801c.
+The source is `is_valid_consolidation` and `process_consolidations` in izar/fork.md.
 -/
 
 @[expose] public section
@@ -109,7 +109,7 @@ def processConsolidationsWith {σ ε : Type} (pairs : List (ValidatorIndex × Va
     (currentEpoch : Epoch) (party : σ → ValidatorIndex → Except ε ConsolidationParty)
     (apply : σ → ValidatorIndex → ValidatorIndex → Except ε σ) (post : σ) : Except ε σ :=
   pairs.foldlM (init := post) fun post (source, target) => do
-    -- `is_valid_consolidation` reads the source and then the target.
+    -- Read the source before the target.
     let s ← party post source
     let t ← party post target
     if isValidConsolidation currentEpoch s t then apply post source target else return post

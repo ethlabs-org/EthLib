@@ -5,7 +5,7 @@ public import EthLib.Base.Proofs.Uint64
 /-!
 # The arithmetic of upgrade consolidations and the effective-balance pass
 
-At consensus-specs 1880af939 (`specs/izar/fork.md`), `apply_consolidation` moves
+In `specs/izar/fork.md`, `apply_consolidation` moves
 
   `min(saturating_sub(max_effective_balance, target), saturating_sub(source, pending))`
 
