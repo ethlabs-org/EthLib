@@ -264,8 +264,18 @@ def singles_of(state, slot, signed=False, **changes):
     return singles
 
 
+def proposal_state(state, slot):
+    """The state that the proposer of `slot` builds its block on: `state` processed to `slot`."""
+    proposal = state.copy()
+    izar.process_slots(proposal, izar.Slot(slot))
+    return proposal
+
+
 def write_collector(state):
-    """The calls of `compute_block_attestations`, most of them with placeholder signatures."""
+    """The calls of `compute_block_attestations`, most of them with placeholder signatures.
+
+    The single attestations are made on `state`, and the proposer collects them on a later state.
+    """
     limits = {
         "max_attestation_signatures_per_block": "MAX_ATTESTATION_SIGNATURES_PER_BLOCK",
         "max_attestations": "MAX_ATTESTATIONS_IZAR",
@@ -322,47 +332,59 @@ def write_collector(state):
 
     start = int(state.slot)
     limit = int(izar.MAX_ATTESTATION_SIGNATURES_PER_BLOCK)
+    epoch_slots = int(izar.SLOTS_PER_EPOCH)
+    # The votes are at the eight slots of the anchor's epoch, from its first slot.
+    # On minimal an epoch has 8 slots, so the first proposal after all of them is the first slot
+    # of the next epoch: slot 24 for the anchor at slot 16, epoch 2.
+    assert start % epoch_slots == 0 and epoch_slots == 8
+    proposal = proposal_state(state, start + epoch_slots)
+    vote_epoch = izar.get_current_epoch(state)
+    # Their targets are the proposal's previous epoch, so their source must be its previous
+    # justified checkpoint, which is the anchor's current one after the epoch processing.
+    assert izar.get_previous_epoch(proposal) == vote_epoch
+    assert proposal.previous_justified_checkpoint == state.current_justified_checkpoint
     # Three votes of each attester of the epoch, 192 in all, over 24 attestation data.
     everyone = [
         single
         for index in range(3)
-        for slot in range(start, start + 8)
+        for slot in range(start, start + epoch_slots)
         for single in singles_of(state, izar.Slot(slot), beacon_block_root=bytes([index + 1]) * 32)
     ]
     assert len(everyone) == 3 * VALIDATORS
-    write_call("fill_the_signature_limit", state, everyone, count=limit)
-    write_call("leave_room_for_slashing", state, everyone, [slashing(1)], count=limit - 2)
+    write_call("fill_the_signature_limit", proposal, everyone, count=limit)
+    write_call("leave_room_for_slashing", proposal, everyone, [slashing(1)], count=limit - 2)
     # A slashing takes one signature for each index of each of its attestations.
-    write_call("slashing_of_three_indices", state, everyone, [slashing(3)], count=limit - 6)
-    write_call("slashings_at_the_limit", state, everyone, [slashing(limit // 2)], count=0)
+    write_call("slashing_of_three_indices", proposal, everyone, [slashing(3)], count=limit - 6)
+    write_call("slashings_at_the_limit", proposal, everyone, [slashing(limit // 2)], count=0)
     quarter = int(izar.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK) // 4
     most = [slashing(quarter)] * 2
-    write_call("slashings_at_the_slashing_limit", state, everyone, most, count=limit - 4 * quarter)
+    at_limit = limit - 4 * quarter
+    write_call("slashings_at_the_slashing_limit", proposal, everyone, most, count=at_limit)
     over = [slashing(limit // 2 + 1, limit // 2)]
-    write_call("slashings_over_the_limit", state, everyone, over)
+    write_call("slashings_over_the_limit", proposal, everyone, over)
 
     first = singles_of(state, izar.Slot(start))
     second = singles_of(state, izar.Slot(start + 1))
     mixed = [second[3], first[5], first[0], second[3], second[0], first[5]]
-    write_call("out_of_order_with_repeats", state, mixed, count=4)
+    write_call("out_of_order_with_repeats", proposal, mixed, count=4)
     lowered = {"MAX_ATTESTATION_SIGNATURES_PER_BLOCK": 3}
-    write_call("stop_at_signature_limit", state, [*first, *second], count=3, **lowered)
+    write_call("stop_at_signature_limit", proposal, [*first, *second], count=3, **lowered)
     # A second data takes no place, and later votes for the first data still do.
     lowered = {"MAX_ATTESTATIONS_IZAR": 1}
     alternating = [vote for pair in zip(first, second, strict=True) for vote in pair]
-    write_call("stop_at_attestation_limit", state, alternating, count=len(first), **lowered)
-    write_call("no_single_attestation", state, [], count=0)
+    write_call("stop_at_attestation_limit", proposal, alternating, count=len(first), **lowered)
+    write_call("no_single_attestation", proposal, [], count=0)
     stranger, no_committee = first[0].copy(), first[1].copy()
     stranger.attester_index = second[0].attester_index
     no_committee.committee_index = 3
     outside = [stranger, no_committee, first[2]]
-    write_call("skip_attester_outside_committee", state, outside, count=1)
+    write_call("skip_attester_outside_committee", proposal, outside, count=1)
 
     # The first three attesters are in the orbit; the third is skipped, and the core is not.
-    orbit = state.copy()
+    # The collector reads the orbit of the epoch of the votes' slot, the proposal's previous epoch.
+    orbit = proposal.copy()
     members = [single.attester_index for single in first[:3]]
-    epoch = izar.get_current_epoch(state)
-    held = izar.get_attesting_set(orbit, epoch)
+    held = izar.get_attesting_set(orbit, vote_epoch)
     held.core = izar.AttestingSetIndices(data=[one for one in held.core if one not in members])
     held.orbit = izar.AttestingSetIndices(data=sorted(members))
     lowered = {"MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK": 2}
@@ -371,7 +393,115 @@ def write_collector(state):
 
     signed = singles_of(state, izar.Slot(start), signed=True)[:3]
     signed[1].signature = signed[0].signature
-    write_call("skip_signature_of_other_key", state, signed, xmss_active=True, count=2)
+    write_call("skip_signature_of_other_key", proposal, signed, xmss_active=True, count=2)
+
+    write_inclusion(state, write_call, stranger)
+
+
+def write_inclusion(state, write_call, stranger):
+    """The calls of the upstream tests of `is_valid_single_attestation_for_block` (PR 6077).
+
+    Each single is the vote of the first member of the first committee of the anchor's slot, made on
+    the anchor at slot 16, unless a case says otherwise. The proposer collects it on a later state.
+    Each case states which singles are valid and the data of the attestations, independently of
+    the function under test.
+    The two genesis-slot tests need an Izar state at slot 0, which the anchor is not; Lean checks
+    cover their data checks. Test 10 also has an empty collector result. Test 9's eligibility, one
+    output and successful block processing remain outstanding.
+    """
+    start = int(state.slot)
+    epoch_slots = int(izar.SLOTS_PER_EPOCH)
+
+    def vote(on, slot, member=0, signed=False, **changes):
+        epoch = izar.compute_epoch_at_slot(izar.Slot(slot))
+        data = izar.AttestationData(
+            slot=slot,
+            beacon_block_root=b"\x01" * 32,
+            source=on.current_justified_checkpoint,
+            target=izar.Checkpoint(epoch=epoch, root=b"\x02" * 32),
+        )
+        for field, value in changes.items():
+            setattr(data, field, value)
+        committee = izar.get_beacon_committee(on, izar.Slot(slot), izar.CommitteeIndex(0))
+        index = committee[member]
+        signature = izar.XMSSSignature(b"\x00" * int(izar.XMSS_SIGNATURE_SIZE))
+        if signed:
+            signature = sign(on, index, data, izar.DOMAIN_BEACON_ATTESTER, epoch, 4)
+        return izar.SingleAttestation(
+            committee_index=0, attester_index=index, data=data, signature=signature
+        )
+
+    def check(name, pre, singles, expected, data, xmss_active=False):
+        """A case of `compute_block_attestations`.
+
+        `expected` says which singles are valid for the block, and `data` the data of each
+        attestation that the block holds, in order.
+        """
+        xmss.xmss_active = xmss_active
+        valid = [bool(izar.is_valid_single_attestation_for_block(pre, one)) for one in singles]
+        result = izar.compute_block_attestations(pre, singles, [])
+        xmss.xmss_active = True
+        assert valid == expected, (name, valid)
+        assert [attestation.data for attestation in result] == data, name
+        write_call(name, pre, singles, xmss_active=xmss_active, count=sum(expected))
+
+    next_slot = proposal_state(state, start + 1)
+    next_epoch = proposal_state(state, start + epoch_slots)
+    epoch_after = proposal_state(state, start + 2 * epoch_slots)
+    target = izar.get_current_epoch(state)
+    assert izar.get_current_epoch(next_slot) == target
+    assert izar.get_previous_epoch(next_epoch) == target
+    assert izar.get_previous_epoch(epoch_after) == target + 1
+    one = vote(state, start)
+    signed = vote(state, start, signed=True)
+    check("valid_previous_slot", next_slot, [signed], [True], [signed.data], xmss_active=True)
+    later = izar.Checkpoint(epoch=target + 1, root=b"\x02" * 32)
+    check("target_after_current_epoch", next_slot, [vote(state, start, target=later)], [False], [])
+    check("target_not_epoch_of_slot", next_epoch, [vote(state, start, target=later)], [False], [])
+    check("target_before_previous_epoch", epoch_after, [one], [False], [])
+    check("before_inclusion_delay", next_slot, [vote(next_slot, start + 1)], [False], [])
+    check("data_index_two", next_slot, [vote(state, start, index=2)], [False], [])
+    # The vote is for the block of its own slot: the root at its slot, and another one before it.
+    history = int(izar.SLOTS_PER_HISTORICAL_ROOT)
+    same_slot = next_slot.copy()
+    same_slot.block_roots[start % history] = b"\x31" * 32
+    same_slot.block_roots[(start - 1) % history] = b"\x30" * 32
+    own = vote(state, start, beacon_block_root=b"\x31" * 32, index=1)
+    check("same_slot_index_one", same_slot, [own], [False], [])
+    # A slot without a block: its root is the root of the slot before, so index 1 is allowed.
+    empty = next_slot.copy()
+    empty.block_roots[start % history] = b"\x30" * 32
+    empty.block_roots[(start - 1) % history] = b"\x30" * 32
+    previous_root = vote(state, start, beacon_block_root=b"\x30" * 32, index=1)
+    check("empty_slot_index_one", empty, [previous_root], [True], [previous_root.data])
+    # A late block: the vote is for the block of the slot before its own, with index 1.
+    late = next_slot.copy()
+    late.block_roots[start % history] = b"\x31" * 32
+    late.block_roots[(start - 1) % history] = b"\x30" * 32
+    check("late_block_index_one", late, [previous_root], [True], [previous_root.data])
+    wrong = izar.Checkpoint(epoch=state.current_justified_checkpoint.epoch, root=b"\x42" * 32)
+    mixed = [one, vote(state, start, member=1, source=wrong)]
+    check("mixed_wrong_source", next_slot, mixed, [True, False], [mixed[0].data])
+    outside = vote(state, start)
+    outside.committee_index = izar.get_committee_count_per_slot(state, target)
+    check("committee_index_at_count", next_slot, [outside], [False], [])
+    check("attester_not_in_committee", next_slot, [stranger], [False], [])
+
+    # One epoch later the target is the previous epoch, and the source must be the previous
+    # justified checkpoint of the proposal, which is the anchor's current one.
+    assert next_epoch.previous_justified_checkpoint == state.current_justified_checkpoint
+    check("valid_previous_epoch", next_epoch, [one], [True], [one.data])
+    check(
+        "wrong_source_previous_epoch", next_epoch, [vote(state, start, source=wrong)], [False], []
+    )
+    # The same proposal with its two justified checkpoints set apart, so that a check that reads
+    # the current one for a previous-epoch target fails one of the two votes.
+    split = next_epoch.copy()
+    split.current_justified_checkpoint = izar.Checkpoint(epoch=target, root=b"\x43" * 32)
+    assert split.current_justified_checkpoint != split.previous_justified_checkpoint
+    current_source = vote(state, start, source=split.current_justified_checkpoint)
+    both = [one, current_source]
+    check("previous_epoch_reads_previous_justified", split, both, [True, False], [one.data])
 
 
 def write_roots(state):

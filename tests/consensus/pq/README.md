@@ -6,9 +6,9 @@ The Izar specification has no released vectors yet, so its executable form wrote
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 In the Lean code the fork tag of Izar is `.pq`.
 
-## Izar cases at 3c2f7efb5
+## Izar cases at 51803c2f4
 
-`minimal/izar/` and `mainnet/izar/` come from the merged Izar specification, ethlabs-org/consensus-specs `3c2f7efb5de3e00f6c00c40f7c2c56336aa5dfff`.
+`minimal/izar/` and `mainnet/izar/` come from the merged Izar specification, ethlabs-org/consensus-specs `51803c2f41f84883a442a33faa5cd90dbee8bcbf`.
 Every fork before Izar is at epoch 0 and Izar is at epoch 2, on the minimal preset.
 The states come from `upgrade_to_izar` on 64 validators at slot 16.
 
@@ -52,6 +52,18 @@ The specification's test helper takes a leaf modulo the size of the key, so the 
 `validator/block_attestations/`, for the family `izar-block-attestations`, holds calls of `compute_block_attestations`.
 `data.yaml` gives the three limits of the call, whether the case lowered them, and whether signatures were checked.
 A call that raises has `raises: true` and no attestations.
+The single attestations are normally made on the anchor at slot 16, the first slot of epoch 2.
+The proposer collects them on the anchor processed to a later slot.
+That is the proposal state of the specification's test helper `get_proposal_state` (PR 6077).
+The earlier cases vote at slots 16 to 23 and collect at slot 24, the first slot after all of them.
+Slot 24 is in epoch 3, so their targets are its previous epoch and their source its previous justified checkpoint.
+The orbit cases edit the attesting set of epoch 2, the epoch of the votes' slots.
+Fourteen cases follow the tests of `test/izar/unittests/validator/test_validator.py`, one call each.
+They include `attester_not_in_committee`, the outsider alone; the mixed `skip_attester_outside_committee` stays.
+`previous_epoch_reads_previous_justified` sets the two justified checkpoints apart and holds one vote for each.
+The two genesis-slot tests need an Izar state at slot 0, so Lean checks cover their data checks instead.
+Test 10 also has an empty collector result.
+Test 9’s eligibility, one output and successful block processing remain outstanding.
 
 `ssz_static/`, for the family `izar-ssz-static`, holds an attestation, its indexed form and a slashing with their roots.
 
@@ -144,7 +156,7 @@ Then copy `$OUT/general/izar` to `general/izar`; two runs give the same bytes.
 `minimal/heze/operations/` holds the reference tests of the two registration requests of Heze, which the upgrade to Izar reads.
 They come from ethlabs-org/consensus-specs (Heze consolidation registrations) at `9950691c45feacf496351dd5f2710cb014d21669`.
 The family `heze-operations` runs each request and compares the state after it.
-The Heze specification at `3c2f7efb5` gives the same 55 states.
+The Heze specification at `51803c2f4` gives the same 55 states.
 In a checkout of `9950691c4`, after `make build`, in `tests/core/pyspec/eth_consensus_specs/test`:
 
 ```bash

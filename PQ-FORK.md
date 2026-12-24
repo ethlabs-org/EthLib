@@ -1,5 +1,20 @@
 # Minimal PQ fork
 
+## The block collector checks the data of each single attestation
+
+At [Izar 51803c2f4](https://github.com/ethlabs-org/consensus-specs/tree/51803c2f41f84883a442a33faa5cd90dbee8bcbf/specs/izar) (PR 6077), `is_valid_single_attestation_for_block` also checks the data of a single attestation (`specs/izar/validator.md`).
+Its target must be the previous or the current epoch, and the epoch of its slot.
+The inclusion delay must have passed.
+Its data index must be 0 or 1, and 0 for a vote for the block of its own slot.
+Its source must be the justified checkpoint of its target epoch.
+The committee count is read at the target epoch.
+Only the validator guide changed; the state transition is the same as at `3c2f7efb5`.
+
+`Consensus.HonestProposer` adds `singleDataIncludable`, the data checks in the order of the specification.
+`computeBlockAttestations` skips a single that fails them, and the skip uses no signature budget.
+`processBlock_honestBlock_gathersTimely` no longer takes the five premises on the data, since every collected single passes the checks.
+`collectCheck_of_pqSignedDuty` takes the premise `includable`, and `AttesterReadsKept.of_frames` takes the slot, the block roots and the two justified checkpoints.
+
 ## The block topic requires one signature for each attester
 
 At [Izar 3c2f7efb5](https://github.com/ethlabs-org/consensus-specs/tree/3c2f7efb5de3e00f6c00c40f7c2c56336aa5dfff/specs/izar) (PR 6076), the block topic checks the number of signatures, not only the number of attesters.

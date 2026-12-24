@@ -9,6 +9,7 @@ public import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 public import EthLib.Base.Proofs.MapM
 public import Mathlib.Data.List.Dedup
 public import Mathlib.Data.List.Forall2
+import EthLib.Consensus.Proofs.Transition.AttestationAccepted
 
 /-!
 # Proofs: the PQ attestations of an honest block
@@ -40,7 +41,8 @@ This file proves three facts about a successful run.
 
 It also gives the reads of the attestation step of an emitted group.
 
-* `collectCheck_of_pqSignedDuty`: a duty signed with the attester's registered XMSS key is eligible.
+* `collectCheck_of_pqSignedDuty`: a signed duty is eligible when its data passes the block checks
+  and the attesting sets are in range.
 * `CollectedGroup.transport`: a group keeps its facts in a state with the same reads.
 * `CollectedGroup.reads`: the step reads of a group pass.
   They are its committees, its signers in order of index, and its signatures.
@@ -69,9 +71,9 @@ It gives the root of the data of an eligible single, and nothing for a single th
 It fails when a read on the branch of the single fails. -/
 def collectCheck (config : Config) (checks : SignatureChecks) (state : BeaconState preset .pq)
     (s : SingleAttestationPq) : Except ProposerError (Option Root) := do
-  let epoch := computeEpochAtSlot preset s.data.slot
-  if s.committeeIndex ≥ (← (getCommitteeCountPerSlotChecked state epoch).mapError .accessor) then
-    return none
+  if !(← singleDataIncludable state s.data) then return none
+  let perSlot ← (getCommitteeCountPerSlotChecked state s.data.target.epoch).mapError .accessor
+  if s.committeeIndex ≥ perSlot then return none
   let committee ← (getBeaconCommittee state s.data.slot s.committeeIndex).mapError .accessor
   if !committee.contains s.attesterIndex then return none
   let domain ← (getDomain config state DOMAIN_BEACON_ATTESTER (some s.data.target.epoch)).mapError
@@ -129,7 +131,7 @@ def CollectedGroup (config : Config) (checks : SignatureChecks)
       ((members.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex).map
         (·.signature)).toArray
 
-/-- The orbit read of the collector on a single (`validator.md:369–370` at pq-orbit f48ccf95a).
+/-- The orbit read of the collector on a single (izar `validator.md:451–452` at 51803c2f4).
 
 It reads whether the attester is in the orbit of the attesting set of the epoch of the slot.
 
@@ -178,10 +180,13 @@ def collectBody (config : Config) (checks : SignatureChecks) (state : BeaconStat
   let orbitCount := acc.snd.snd
   if count == signatureBudget then pure (.done (groups, count, orbitCount))
   else
-    let epoch := computeEpochAtSlot preset s.data.slot
     do
+    let includable ← singleDataIncludable state s.data
+    if !includable then pure (.yield (groups, count, orbitCount))
+    else do
+    let epoch := computeEpochAtSlot preset s.data.slot
     let perSlot ← Except.mapError ProposerError.accessor
-      (getCommitteeCountPerSlotChecked state epoch)
+      (getCommitteeCountPerSlotChecked state s.data.target.epoch)
     if s.committeeIndex ≥ perSlot then pure (.yield (groups, count, orbitCount))
     else do
       let committee ← Except.mapError ProposerError.accessor
@@ -244,6 +249,286 @@ def collectAdmitOrbit (groups : Array CollectorGroup) (count orbitCount : Nat)
     if orbit then orbitCount + ((collectAdmit (preset := preset) groups count s r).2 - count)
     else orbitCount)
 
+/-- The data checks of `is_valid_single_attestation_for_block`, as facts on the data.
+
+They are the conditions that attestation processing puts on an attestation's data. -/
+structure IncludableData (state : BeaconState preset .pq) (data : AttestationData) : Prop where
+  /-- The target is not before the previous epoch. -/
+  afterPrevious : getPreviousEpoch state ≤ data.target.epoch
+  /-- The target is not after the current epoch. -/
+  beforeCurrent : data.target.epoch ≤ getCurrentEpoch state
+  /-- The target is the epoch of the slot. -/
+  slotEpoch : data.target.epoch = computeEpochAtSlot preset data.slot
+  /-- The inclusion delay has passed. -/
+  early : data.slot.toNat + preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤ state.slot.toNat
+  /-- The data index is 0 or 1, and 0 for a vote for the block of its own slot. -/
+  indexed : data.index < 2 ∧ (isAttestationSameSlot state data = .ok true → data.index = 0)
+  /-- The source is the justified checkpoint of the target's epoch. -/
+  source : data.source = if data.target.epoch = getCurrentEpoch state then
+    state.currentJustifiedCheckpoint else state.previousJustifiedCheckpoint
+
+/-- Data that passes the data checks meets them as facts. -/
+theorem singleDataIncludable_eq_true {state : BeaconState preset .pq} {data : AttestationData}
+    (ok : singleDataIncludable state data = .ok true) : IncludableData state data := by
+  unfold singleDataIncludable at ok
+  by_cases low : data.target.epoch < getPreviousEpoch state
+  · simp [low, pure, Except.pure] at ok
+  by_cases high : data.target.epoch > getCurrentEpoch state
+  · simp [low, high, pure, Except.pure] at ok
+  by_cases slotEpoch : data.target.epoch = computeEpochAtSlot preset data.slot
+  swap
+  · simp [low, high, slotEpoch, pure, Except.pure] at ok
+  have matchesSlot : ¬data.target.epoch ≠ computeEpochAtSlot preset data.slot :=
+    fun different => different slotEpoch
+  rw [ite_eq_right low, ite_eq_right high, ite_eq_right matchesSlot] at ok
+  cases add : addChecked data.slot preset.MIN_ATTESTATION_INCLUSION_DELAY with
+  | error e => simp [add, Except.mapError, bind, Except.bind] at ok
+  | ok earliest =>
+  obtain ⟨-, sum⟩ := addChecked_ok_iff.mp add
+  simp only [add, Except.mapError, bind, Except.bind] at ok
+  by_cases late : earliest > state.slot
+  · simp [late, pure, Except.pure] at ok
+  simp only [late, ↓reduceIte] at ok
+  by_cases wide : data.index ≥ 2
+  · simp [wide, pure, Except.pure] at ok
+  simp only [wide, ↓reduceIte] at ok
+  cases same : isAttestationSameSlot state data with
+  | error e => simp [same] at ok
+  | ok sameSlot =>
+  simp only [same] at ok
+  by_cases mismatch : (sameSlot && decide (data.index ≠ 0)) = true
+  · rw [ite_eq_left mismatch] at ok
+    simp [pure, Except.pure] at ok
+  rw [ite_eq_right mismatch] at ok
+  refine ⟨UInt64.not_lt.mp low, UInt64.not_lt.mp high, slotEpoch, ?_, ⟨?_, ?_⟩, ?_⟩
+  · have := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp late)
+    omega
+  · exact UInt64.not_le.mp wide
+  · intro sameOk
+    rw [same, Except.ok.injEq] at sameOk
+    subst sameOk
+    simpa using mismatch
+  · split
+    · rename_i current
+      simpa [current, pure, Except.pure] using ok
+    · rename_i other
+      simpa [other, pure, Except.pure] using ok
+
+/-- Data that meets the data checks as facts passes them, once the same-slot read succeeds.
+
+The inclusion delay bounds `data.slot + MIN_ATTESTATION_INCLUSION_DELAY` by the slot of the state.
+
+So the checked sum succeeds. -/
+theorem singleDataIncludable_of_includableData {state : BeaconState preset .pq}
+    {data : AttestationData} (facts : IncludableData state data)
+    (sameRead : ∃ same, isAttestationSameSlot state data = .ok same) :
+    singleDataIncludable state data = .ok true := by
+  obtain ⟨sameSlot, sameOk⟩ := sameRead
+  have fits : data.slot.toNat + preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt facts.early state.slot.toNat_lt
+  have notLow : ¬data.target.epoch < getPreviousEpoch state := UInt64.not_lt.mpr facts.afterPrevious
+  have notHigh : ¬data.target.epoch > getCurrentEpoch state := UInt64.not_lt.mpr facts.beforeCurrent
+  have notOther : ¬data.target.epoch ≠ computeEpochAtSlot preset data.slot :=
+    not_not.mpr facts.slotEpoch
+  have notLate : ¬data.slot + preset.MIN_ATTESTATION_INCLUSION_DELAY > state.slot := by
+    rw [gt_iff_lt, UInt64.lt_iff_toNat_lt, toNat_add_of_lt fits]
+    have := facts.early
+    omega
+  have notWide : ¬data.index ≥ 2 := UInt64.not_le.mpr facts.indexed.1
+  have notMismatch : (sameSlot && decide (data.index ≠ 0)) = false := by
+    cases sameSlot
+    · rfl
+    · simp [facts.indexed.2 sameOk]
+  unfold singleDataIncludable
+  simp only [notLow, notHigh, notOther, ↓reduceIte, addChecked_of_lt fits, Except.mapError, bind,
+    Except.bind, notLate, notWide, sameOk, notMismatch, Bool.false_eq_true]
+  have source := facts.source
+  split
+  · rename_i current
+    simp only [current, ↓reduceIte] at source
+    simp [source, pure, Except.pure]
+  · rename_i other
+    simp only [other, ↓reduceIte] at source
+    simp [source, pure, Except.pure]
+
+/-- Data that meets the conditions of attestation processing passes the data checks.
+
+So on such singles the collector skips none for its data, and it collects them as before.
+
+The same-slot read succeeds, since the buffer of roots reaches two epochs back. -/
+theorem singleDataIncludable_of_conditions {state : BeaconState preset .pq}
+    {data : AttestationData} (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (gloasRoots : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
+    (slotRoom : state.slot.toNat + preset.SLOTS_PER_HISTORICAL_ROOT.toNat < 2 ^ 64)
+    (recent : data.target.epoch = getPreviousEpoch state ∨
+      data.target.epoch = getCurrentEpoch state)
+    (slotEpoch : data.target.epoch = computeEpochAtSlot preset data.slot)
+    (past : data.slot < state.slot)
+    (early : data.slot.toNat + preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤ state.slot.toNat)
+    (source : data.source =
+      if data.target.epoch = getCurrentEpoch state then state.currentJustifiedCheckpoint
+      else state.previousJustifiedCheckpoint)
+    (indexed : data.index < 2 ∧ (isAttestationSameSlot state data = .ok true → data.index = 0)) :
+    singleDataIncludable state data = .ok true := by
+  have below := getPreviousEpoch_le state
+  have facts : IncludableData state data := by
+    refine ⟨?_, ?_, slotEpoch, early, indexed, source⟩
+    · rcases recent with same | same <;> rw [same]
+      · exact UInt64.le_refl _
+      · exact below
+    · rcases recent with same | same <;> rw [same]
+      · exact below
+      · exact UInt64.le_refl _
+  -- The vote is at most two epochs less one slot before the state, which the buffer reaches.
+  have currentNat := getCurrentEpoch_toNat state
+  have previousNat := getPreviousEpoch_toNat state
+  have targetNat : data.target.epoch.toNat = data.slot.toNat / preset.SLOTS_PER_EPOCH.toNat := by
+    rw [slotEpoch]
+    simp [computeEpochAtSlot, UInt64.toNat_div]
+  have startLe : data.target.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat ≤ data.slot.toNat := by
+    rw [targetNat]
+    exact Nat.div_mul_le_self _ _
+  have stateBelow : state.slot.toNat <
+      (getCurrentEpoch state).toNat * preset.SLOTS_PER_EPOCH.toNat +
+        preset.SLOTS_PER_EPOCH.toNat := by
+    rw [currentNat, Nat.mul_comm]
+    have := Nat.div_add_mod state.slot.toNat preset.SLOTS_PER_EPOCH.toNat
+    have := Nat.mod_lt state.slot.toNat (by omega : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    omega
+  have recentNat : (getCurrentEpoch state).toNat ≤ data.target.epoch.toNat + 1 := by
+    rcases recent with same | same <;> rw [same] <;> omega
+  have startHigh : (getCurrentEpoch state).toNat * preset.SLOTS_PER_EPOCH.toNat ≤
+      data.target.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat + preset.SLOTS_PER_EPOCH.toNat := by
+    have := Nat.mul_le_mul_right preset.SLOTS_PER_EPOCH.toNat recentNat
+    rw [Nat.add_mul, Nat.one_mul] at this
+    exact this
+  have pastNat := UInt64.lt_iff_toNat_lt.mp past
+  exact singleDataIncludable_of_includableData facts
+    (isAttestationSameSlot_exists (state := state) (data := data) pastNat slotRoom (by omega)
+      (by omega))
+
+/-- The data checks read only the slot, the two justified checkpoints and the block roots. -/
+theorem singleDataIncludable_congr {s t : BeaconState preset .pq} (slot : t.slot = s.slot)
+    (roots : t.blockRoots = s.blockRoots)
+    (current : t.currentJustifiedCheckpoint = s.currentJustifiedCheckpoint)
+    (previous : t.previousJustifiedCheckpoint = s.previousJustifiedCheckpoint)
+    (data : AttestationData) : singleDataIncludable t data = singleDataIncludable s data := by
+  have currentEpoch : getCurrentEpoch t = getCurrentEpoch s := by
+    simp only [getCurrentEpoch, slot]
+  have previousEpoch : getPreviousEpoch t = getPreviousEpoch s := by
+    simp only [getPreviousEpoch, currentEpoch]
+  simp only [singleDataIncludable, currentEpoch, previousEpoch, slot, current, previous,
+    isAttestationSameSlot_congr slot roots data]
+
+/-- The target of includable data is the previous or the current epoch. -/
+theorem IncludableData.recent {state : BeaconState preset .pq} {data : AttestationData}
+    (includable : IncludableData state data) :
+    data.target.epoch = getPreviousEpoch state ∨ data.target.epoch = getCurrentEpoch state := by
+  have low := UInt64.le_iff_toNat_le.mp includable.afterPrevious
+  have high := UInt64.le_iff_toNat_le.mp includable.beforeCurrent
+  unfold getPreviousEpoch saturatingSub at low ⊢
+  split at low
+  · rename_i positive
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt positive)] at low
+    rcases Nat.lt_or_ge data.target.epoch.toNat (getCurrentEpoch state).toNat with below | above
+    · left
+      rw [ite_eq_left positive]
+      apply UInt64.toNat_inj.mp
+      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt positive)]
+      simp only [UInt64.toNat_one] at low ⊢
+      omega
+    · exact .inr (UInt64.toNat_inj.mp (by omega))
+  · -- At epoch 0 or 1 the previous epoch is 0.
+    rename_i notPositive
+    have atMostOne : (getCurrentEpoch state).toNat ≤ 1 :=
+      UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp notPositive)
+    rw [ite_eq_right notPositive]
+    rcases Nat.eq_zero_or_pos data.target.epoch.toNat with zero | positive
+    · exact .inl (UInt64.toNat_inj.mp (by simp [zero]))
+    · exact .inr (UInt64.toNat_inj.mp (by omega))
+
+/-- A vote at slot 0 is for the block of its own slot, without reading a root.
+
+It is the same-slot read of the upstream tests `genesis_slot` and `genesis_slot_payload_present`.
+
+The genesis lemmas cover the data checks of both tests.
+
+Test 10 also has an empty collector result.
+
+Test 9’s eligibility, one output and successful block processing remain outstanding. -/
+theorem isAttestationSameSlot_of_slot_zero {state : BeaconState preset .pq}
+    {data : AttestationData} (zero : data.slot = 0) :
+    isAttestationSameSlot state data = .ok true := by
+  simp [isAttestationSameSlot, zero, pure, Except.pure]
+
+/-- A vote at slot 0 with data index 1 fails the data checks. -/
+theorem singleDataIncludable_ne_of_slot_zero {state : BeaconState preset .pq}
+    {data : AttestationData} (zero : data.slot = 0) (one : data.index = 1) :
+    singleDataIncludable state data ≠ .ok true := fun ok =>
+  absurd ((singleDataIncludable_eq_true ok).indexed.2 (isAttestationSameSlot_of_slot_zero zero))
+    (by rw [one]; decide)
+
+/-- The data checks of a vote at slot 0, read by the proposer of slot 1.
+
+These are the preconditions of the upstream genesis tests.
+
+The vote's target is epoch 0, the current epoch, and its source is the current justified checkpoint.
+
+The inclusion delay is at most 1, so the inclusion delay has passed at slot 1. -/
+theorem singleDataIncludable_genesis {state : BeaconState preset .pq} {data : AttestationData}
+    (stateSlot : state.slot = 1) (zero : data.slot = 0) (target : data.target.epoch = 0)
+    (delay : preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤ 1)
+    (current : getCurrentEpoch state = 0)
+    (source : data.source = state.currentJustifiedCheckpoint) :
+    singleDataIncludable state data = .ok (decide (data.index = 0)) := by
+  have previous : getPreviousEpoch state = 0 := by
+    simp [getPreviousEpoch, saturatingSub, current]
+  have notLow : ¬data.target.epoch < getPreviousEpoch state := by
+    rw [target, previous]; exact UInt64.lt_irrefl _
+  have notHigh : ¬data.target.epoch > getCurrentEpoch state := by
+    rw [target, current]; exact UInt64.lt_irrefl _
+  have notOther : ¬data.target.epoch ≠ computeEpochAtSlot preset data.slot := by
+    rw [target, zero]; simp [computeEpochAtSlot]
+  have isCurrent : data.target.epoch = getCurrentEpoch state := by rw [target, current]
+  have fits : data.slot.toNat + preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat < 2 ^ 64 := by
+    rw [zero]; simp only [UInt64.toNat_zero]; omega
+  have notLate : ¬data.slot + preset.MIN_ATTESTATION_INCLUSION_DELAY > state.slot := by
+    rw [gt_iff_lt, UInt64.lt_iff_toNat_lt, toNat_add_of_lt fits, stateSlot, zero]
+    simp only [UInt64.toNat_zero, UInt64.toNat_one]
+    omega
+  unfold singleDataIncludable
+  rw [ite_eq_right notLow, ite_eq_right notHigh, ite_eq_right notOther]
+  simp only [↓reduceIte, addChecked_of_lt fits, Except.mapError, bind,
+    Except.bind, notLate, isAttestationSameSlot_of_slot_zero zero, isCurrent, source]
+  by_cases nonzero : data.index = 0
+  · simp [nonzero, pure, Except.pure]
+  · by_cases wide : data.index ≥ 2
+    · simp [wide, nonzero, pure, Except.pure]
+    · simp [wide, nonzero, pure, Except.pure]
+
+/-- The upstream test `genesis_slot`: the vote of slot 0 with data index 0 passes the data checks.
+-/
+theorem singleDataIncludable_genesis_zero {state : BeaconState preset .pq}
+    {data : AttestationData} (stateSlot : state.slot = 1) (zero : data.slot = 0)
+    (target : data.target.epoch = 0) (delay : preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤ 1)
+    (current : getCurrentEpoch state = 0)
+    (source : data.source = state.currentJustifiedCheckpoint) (index : data.index = 0) :
+    singleDataIncludable state data = .ok true := by
+  rw [singleDataIncludable_genesis stateSlot zero target delay current source, index]
+  rfl
+
+/-- The upstream test `genesis_slot_payload_present`: with data index 1 the checks return `false`.
+
+They raise no error, so the collector skips the single (`collectBody_of_not_includable`). -/
+theorem singleDataIncludable_genesis_one {state : BeaconState preset .pq}
+    {data : AttestationData} (stateSlot : state.slot = 1) (zero : data.slot = 0)
+    (target : data.target.epoch = 0) (delay : preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤ 1)
+    (current : getCurrentEpoch state = 0)
+    (source : data.source = state.currentJustifiedCheckpoint) (index : data.index = 1) :
+    singleDataIncludable state data = .ok false := by
+  rw [singleDataIncludable_genesis stateSlot zero target delay current source, index]
+  rfl
+
 /-- The data of a single has a root. -/
 private theorem hashTreeRoot_data (s : SingleAttestationPq) :
     ∃ root, SszType.hashTreeRoot s.data = .ok root :=
@@ -281,11 +566,21 @@ theorem collectBody_ok {config : Config} {checks : SignatureChecks}
     simpa using full
   simp only [notFull, Bool.false_eq_true, ↓reduceIte] at stepped
   unfold collectCheck collectOrbit
-  cases perSlotOk : getCommitteeCountPerSlotChecked state
-      (computeEpochAtSlot preset s.data.slot) with
-  | error e => simp [perSlotOk, Except.mapError, bind, Except.bind] at stepped
+  -- A single whose data a block cannot include is skipped, like an ineligible one.
+  cases includableOk : singleDataIncludable state s.data with
+  | error e => simp [includableOk, bind, Except.bind] at stepped
+  | ok includable =>
+  simp only [includableOk, bind, Except.bind] at stepped ⊢
+  cases includable
+  · simp only [Bool.not_false, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at stepped ⊢
+    exact .inl ⟨full, trivial, stepped.symm⟩
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at stepped ⊢
+  -- The orbit read is at the epoch of the slot, which is the target epoch.
+  rw [← (singleDataIncludable_eq_true includableOk).slotEpoch]
+  cases perSlotOk : getCommitteeCountPerSlotChecked state s.data.target.epoch with
+  | error e => simp [perSlotOk, Except.mapError] at stepped
   | ok perSlot =>
-  simp only [perSlotOk, Except.mapError, bind, Except.bind] at stepped ⊢
+  simp only [perSlotOk, Except.mapError] at stepped ⊢
   by_cases outside : s.committeeIndex ≥ perSlot
   · simp only [outside, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at stepped ⊢
     exact .inl ⟨full, trivial, stepped.symm⟩
@@ -316,7 +611,8 @@ theorem collectBody_ok {config : Config} {checks : SignatureChecks}
     exact .inl ⟨full, trivial, stepped.symm⟩
   simp only [bad, Bool.false_eq_true, ↓reduceIte] at stepped ⊢
   obtain ⟨dataRoot, dataRootOk⟩ := hashTreeRoot_data s
-  cases setOk : getAttestingSet state (by decide) (computeEpochAtSlot preset s.data.slot) with
+  rw [← (singleDataIncludable_eq_true includableOk).slotEpoch] at stepped
+  cases setOk : getAttestingSet state (by decide) s.data.target.epoch with
   | error e => simp [setOk] at stepped
   | ok set =>
   simp only [setOk, dataRootOk, pure, Except.pure] at stepped ⊢
@@ -342,6 +638,18 @@ theorem collectBody_ok {config : Config} {checks : SignatureChecks}
         simpa using dup
       simp only [fresh, Bool.false_eq_true, ↓reduceIte] at stepped ⊢
       by_cases o : s.attesterIndex ∈ set.orbit.data <;> simp_all
+
+/-- A single whose data fails the data checks leaves the loop's state as it is.
+
+It uses no signature budget, and the order of the other singles is kept. -/
+theorem collectBody_of_not_includable {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {signatureBudget : Nat} {s : SingleAttestationPq}
+    {groups : Array CollectorGroup} {count orbitCount : Nat} (room : count ≠ signatureBudget)
+    (skip : singleDataIncludable state s.data = .ok false) :
+    collectBody config checks state signatureBudget s (groups, count, orbitCount) =
+      .ok (.yield (groups, count, orbitCount)) := by
+  have notFull : (count == signatureBudget) = false := by simpa using room
+  simp [collectBody, notFull, skip, bind, Except.bind, pure, Except.pure]
 
 /-! ## The invariant of the loop -/
 
@@ -1101,6 +1409,24 @@ theorem computeBlockAttestations_eq {config : Config} {checks : SignatureChecks}
     simp only [over, ↓reduceIte]
     rfl
 
+/-- The collector on one single whose data fails the data checks returns no attestation.
+
+It raises no error: the slashings carry no signature, and the loop skips the single.
+
+With `singleDataIncludable_genesis_one` this is the empty result of `genesis_slot_payload_present`.
+-/
+theorem computeBlockAttestations_single_of_not_includable {config : Config}
+    {checks : SignatureChecks} {state : BeaconState preset .pq} {s : SingleAttestationPq}
+    (positive : 0 < preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
+    (skip : singleDataIncludable state s.data = .ok false) :
+    computeBlockAttestations config checks state [s] [] = .ok #[] := by
+  rw [computeBlockAttestations_eq, slashingSignatureCount_nil, ite_eq_left (Nat.zero_le _)]
+  have room : (0 : Nat) ≠ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat - 0 := by omega
+  simp only [List.forIn_cons, List.forIn_nil, collectBody_of_not_includable room skip, bind,
+    Except.bind, pure, Except.pure]
+  rewrite [Array.mapM_eq_mapM_toList, Array.toList_empty, List.mapM_nil]
+  rfl
+
 /-- The collector fails with an underflow when the slashings' signatures exceed the cap. -/
 theorem computeBlockAttestations_eq_error_of_lt {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
@@ -1175,14 +1501,21 @@ theorem collectCheck_some {config : Config} {checks : SignatureChecks}
         s.signature = true) ∧
     SszType.hashTreeRoot s.data = .ok r := by
   unfold collectCheck at eligible
-  cases perSlotOk : getCommitteeCountPerSlotChecked state
-      (computeEpochAtSlot preset s.data.slot) with
-  | error e => simp [perSlotOk, Except.mapError, bind, Except.bind] at eligible
+  cases includableOk : singleDataIncludable state s.data with
+  | error e => simp [includableOk, bind, Except.bind] at eligible
+  | ok includable =>
+  simp only [includableOk, bind, Except.bind] at eligible
+  cases includable
+  · simp [pure, Except.pure] at eligible
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at eligible
+  -- The count is read at the target epoch, which is the epoch of the slot.
+  rw [← (singleDataIncludable_eq_true includableOk).slotEpoch]
+  cases perSlotOk : getCommitteeCountPerSlotChecked state s.data.target.epoch with
+  | error e => simp [perSlotOk, Except.mapError] at eligible
   | ok perSlot =>
   obtain rfl := getCommitteeCountPerSlotChecked_ok perSlotOk
-  simp only [perSlotOk, Except.mapError, bind, Except.bind] at eligible
-  by_cases outside : s.committeeIndex ≥ getCommitteeCountPerSlot state
-      (computeEpochAtSlot preset s.data.slot)
+  simp only [perSlotOk, Except.mapError] at eligible
+  by_cases outside : s.committeeIndex ≥ getCommitteeCountPerSlot state s.data.target.epoch
   · simp [outside, pure, Except.pure] at eligible
   simp only [outside, ↓reduceIte] at eligible
   refine ⟨UInt64.not_le.mp outside, ?_⟩
@@ -1220,19 +1553,44 @@ theorem collectCheck_some {config : Config} {checks : SignatureChecks}
   exact ⟨⟨committee, rfl, by simpa using absent⟩,
     ⟨domain, root, rfl, rootOk, by simpa using bad⟩, rfl⟩
 
-/-- The orbit read of a single succeeds when its checks read.
+/-- The data of an eligible single passes the data checks. -/
+theorem collectCheck_includable {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {s : SingleAttestationPq} {r : Root}
+    (eligible : collectCheck config checks state s = .ok (some r)) :
+    IncludableData state s.data := by
+  unfold collectCheck at eligible
+  cases includableOk : singleDataIncludable state s.data with
+  | error e => simp [includableOk, bind, Except.bind] at eligible
+  | ok includable =>
+    cases includable
+    · simp [includableOk, bind, Except.bind, pure, Except.pure] at eligible
+    · exact singleDataIncludable_eq_true includableOk
 
-The checks first count the committees of the single's slot epoch, which reads its attesting set. -/
+/-- The orbit read of a single succeeds when its checks find it eligible.
+
+The checks count the committees of the single's target epoch, the epoch of its slot.
+
+That count reads the attesting set of the epoch. -/
 theorem collectOrbit_ok_of_collectCheck {config : Config} {checks : SignatureChecks}
-    {state : BeaconState preset .pq} {s : SingleAttestationPq} {result : Option Root}
-    (checked : collectCheck config checks state s = .ok result) :
+    {state : BeaconState preset .pq} {s : SingleAttestationPq} {r : Root}
+    (checked : collectCheck config checks state s = .ok (some r)) :
     ∃ orbit, collectOrbit state s = .ok orbit := by
+  -- An eligible single passes the data checks, so its target epoch is the epoch of its slot.
+  have slotEpoch := (collectCheck_includable checked).slotEpoch
   unfold collectCheck at checked
-  -- The checks read the count of committees first, so that read succeeds.
+  cases includableOk : singleDataIncludable state s.data with
+  | error e => simp [includableOk, bind, Except.bind] at checked
+  | ok includable =>
+  cases includable
+  · simp [includableOk, bind, Except.bind, pure, Except.pure] at checked
+  simp only [includableOk, bind, Except.bind, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    at checked
+  -- The checks then read the count of committees, so that read succeeds.
   obtain ⟨count, counted⟩ : ∃ count, getCommitteeCountPerSlotChecked state
       (computeEpochAtSlot preset s.data.slot) = .ok count := by
-    cases h : getCommitteeCountPerSlotChecked state (computeEpochAtSlot preset s.data.slot) with
-    | error e => simp [h, Except.mapError, bind, Except.bind] at checked
+    rw [← slotEpoch]
+    cases h : getCommitteeCountPerSlotChecked state s.data.target.epoch with
+    | error e => simp [h, Except.mapError] at checked
     | ok n => exact ⟨n, rfl⟩
   -- From PQ the count reads the attesting set of the epoch.
   cases setOk : getAttestingSet state (by decide) (computeEpochAtSlot preset s.data.slot) with
@@ -1250,18 +1608,31 @@ theorem collectBody_exists_ok {config : Config} {checks : SignatureChecks}
     (signatureBudget : Nat) (acc : Array CollectorGroup × Nat × Nat) :
     ∃ step, collectBody config checks state signatureBudget s acc = .ok step := by
   obtain ⟨result, checked⟩ := reads
-  obtain ⟨orbit, orbitOk⟩ := collectOrbit_ok_of_collectCheck checked
   obtain ⟨groups, count, orbitCount⟩ := acc
   unfold collectBody
   unfold collectCheck at checked
   by_cases full : (count == signatureBudget) = true
   · exact ⟨_, by simp only [full, ↓reduceIte]; rfl⟩
   simp only [full, Bool.false_eq_true, ↓reduceIte]
-  cases perSlotOk : getCommitteeCountPerSlotChecked state
-      (computeEpochAtSlot preset s.data.slot) with
-  | error e => simp [perSlotOk, Except.mapError, bind, Except.bind] at checked
+  cases includableOk : singleDataIncludable state s.data with
+  | error e => simp [includableOk, bind, Except.bind] at checked
+  | ok includable =>
+  simp only [includableOk, bind, Except.bind] at checked ⊢
+  cases includable
+  · exact ⟨_, by simp only [Bool.not_false, ↓reduceIte]; rfl⟩
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at checked ⊢
+  have slotEpoch := (singleDataIncludable_eq_true includableOk).slotEpoch
+  cases perSlotOk : getCommitteeCountPerSlotChecked state s.data.target.epoch with
+  | error e => simp [perSlotOk, Except.mapError] at checked
   | ok perSlot =>
-  simp only [perSlotOk, Except.mapError, bind, Except.bind] at checked ⊢
+  -- From PQ the count reads the attesting set of the epoch, which the orbit read takes.
+  obtain ⟨set, setOk⟩ : ∃ set, getAttestingSet state (by decide) s.data.target.epoch = .ok set := by
+    cases h : getAttestingSet state (by decide) s.data.target.epoch with
+    | error e =>
+      simp [getCommitteeCountPerSlotChecked, getActiveValidatorIndicesChecked, h,
+        bind, Except.bind] at perSlotOk
+    | ok set => exact ⟨set, rfl⟩
+  simp only [perSlotOk, Except.mapError] at checked ⊢
   by_cases outside : s.committeeIndex ≥ perSlot
   · exact ⟨_, by simp only [outside, ↓reduceIte]; rfl⟩
   simp only [outside, ↓reduceIte] at checked ⊢
@@ -1288,9 +1659,7 @@ theorem collectBody_exists_ok {config : Config} {checks : SignatureChecks}
       s.signature) = true
   · exact ⟨_, by simp only [bad, ↓reduceIte]; rfl⟩
   simp only [bad, Bool.false_eq_true, ↓reduceIte] at checked ⊢
-  cases setOk : getAttestingSet state (by decide) (computeEpochAtSlot preset s.data.slot) with
-  | error e => simp [collectOrbit, setOk, Except.mapError, bind, Except.bind] at orbitOk
-  | ok set =>
+  rw [← slotEpoch, setOk]
   cases dataRootOk : SszType.hashTreeRoot s.data with
   | error e => simp [dataRootOk] at checked
   | ok dataRoot =>
@@ -2445,17 +2814,22 @@ structure PqSignedDuty (config : Config) (checks : SignatureChecks)
   /-- The data has a root. -/
   rooted : ∃ r, SszType.hashTreeRoot s.data = .ok r
 
-/-- A signed duty is eligible for the collector, at the root of its data. -/
+/-- With the attesting sets in range, the collector accepts a signed duty whose data passes
+the block checks and returns its data root. -/
 theorem collectCheck_of_pqSignedDuty {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {s : SingleAttestationPq}
-    (inRange : AttestingSetsInRange state) (duty : PqSignedDuty config checks state s) :
+    (inRange : AttestingSetsInRange state)
+    (includable : singleDataIncludable state s.data = .ok true)
+    (duty : PqSignedDuty config checks state s) :
     ∃ r, SszType.hashTreeRoot s.data = .ok r ∧
       collectCheck config checks state s = .ok (some r) := by
   obtain ⟨below, counted, ⟨committee, committeeOk, seat⟩, ⟨domain, root,
     domainOk, rootOk, verified⟩, r, rootedOk⟩ := duty
   refine ⟨r, rootedOk, ?_⟩
-  have notAbove : ¬s.committeeIndex ≥ getCommitteeCountPerSlot state
-      (computeEpochAtSlot preset s.data.slot) := UInt64.not_le.mpr below
+  -- The collector reads the count at the target epoch, which is the epoch of the slot.
+  rw [← (singleDataIncludable_eq_true includable).slotEpoch] at below counted
+  have notAbove : ¬s.committeeIndex ≥ getCommitteeCountPerSlot state s.data.target.epoch :=
+    UInt64.not_le.mpr below
   have contains : (!committee.contains s.attesterIndex) = false := by simpa using seat
   -- A member of a committee is active, so the registry holds its record.
   obtain ⟨attester, found⟩ : ∃ attester, getValidator state s.attesterIndex = .ok attester :=
@@ -2467,8 +2841,9 @@ theorem collectCheck_of_pqSignedDuty {config : Config} {checks : SignatureChecks
     rw [← getValidatorXmssPubkey_of_getValidator (heze := by decide) found, verified]
     rfl
   unfold collectCheck
-  simp only [counted, notAbove, ↓reduceIte, committeeOk, Except.mapError, bind, Except.bind,
-    contains, Bool.false_eq_true, domainOk, found, rootOk, passes, rootedOk, pure, Except.pure]
+  simp only [includable, Bool.not_true, counted, notAbove, ↓reduceIte, committeeOk,
+    Except.mapError, bind, Except.bind, contains, Bool.false_eq_true, domainOk, found, rootOk,
+    passes, rootedOk, pure, Except.pure]
 
 /-! ## The validator keys through the operations before attestations -/
 
@@ -2499,7 +2874,9 @@ theorem XmssKeysKept.getValidatorXmssPubkey_eq {s t : BeaconState preset .pq}
 
 The committees of the slots of the epoch and the count of committees of a slot are the same.
 
-So are the attester domain of the epoch and the key fields of the validators. -/
+So are the attester domain of the epoch and the key fields of the validators.
+
+So is the result of the data checks of each single attestation. -/
 structure AttesterReadsKept (config : Config) (epoch : Epoch) (s t : BeaconState preset .pq) :
     Prop where
   /-- The committees of the slots of the epoch. -/
@@ -2512,6 +2889,8 @@ structure AttesterReadsKept (config : Config) (epoch : Epoch) (s t : BeaconState
     getDomain config s DOMAIN_BEACON_ATTESTER (some target)
   /-- The key fields of the validators, so their XMSS keys. -/
   keys : XmssKeysKept s t
+  /-- The data checks of the single attestations, with the same result or error. -/
+  includable : ∀ data, singleDataIncludable t data = singleDataIncludable s data
 
 /-- The checks of the collector on a single at the kept epoch read the same in both states. -/
 theorem AttesterReadsKept.collectCheck_eq {config : Config} {checks : SignatureChecks}
@@ -2521,6 +2900,16 @@ theorem AttesterReadsKept.collectCheck_eq {config : Config} {checks : SignatureC
   have key := kept.keys.getValidatorXmssPubkey_eq x.attesterIndex
   have count := kept.count
   rw [← atEpoch] at count
+  -- The data checks read the same, and when they pass the target epoch is the epoch of the slot.
+  unfold collectCheck
+  rw [kept.includable x.data]
+  cases includableOk : singleDataIncludable s x.data with
+  | error e => simp [bind, Except.bind]
+  | ok includable =>
+  cases includable
+  · simp [bind, Except.bind, pure, Except.pure]
+  simp only [bind, Except.bind, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  rw [← (singleDataIncludable_eq_true includableOk).slotEpoch] at count
   have sizes : t.validators.data.size = s.validators.data.size := by
     simpa [validatorKeyFields] using congrArg List.length kept.keys
   -- Both registries hold the attester's record or neither does, and its key is the same.
@@ -2532,13 +2921,13 @@ theorem AttesterReadsKept.collectCheck_eq {config : Config} {checks : SignatureC
       getValidator_eq_ok_iff.mpr (Array.getElem?_eq_getElem (sizes ▸ inside))
     rw [getValidatorXmssPubkey_of_getValidator foundS,
       getValidatorXmssPubkey_of_getValidator foundT] at key
-    simp only [collectCheck, count, kept.committees _ _ atEpoch, kept.domain, foundS, foundT,
-      Except.mapError, bind, Except.bind, key]
+    simp only [count, kept.committees _ _ atEpoch, kept.domain, foundS, foundT,
+      Except.mapError, key]
   · have same : getValidator t x.attesterIndex = getValidator s x.attesterIndex := by
       unfold getValidator
       rw [Array.getElem?_eq_none (Nat.le_of_not_lt inside),
         Array.getElem?_eq_none (Nat.le_of_not_lt (sizes ▸ inside))]
-    simp only [collectCheck, count, kept.committees _ _ atEpoch, kept.domain, same]
+    simp only [count, kept.committees _ _ atEpoch, kept.domain, same]
 
 /-- An emitted group keeps its facts in a state with the same reads at the epoch of its data. -/
 theorem CollectedGroup.transport {config : Config} {checks : SignatureChecks}

@@ -49,7 +49,7 @@ directories = ["tests/consensus/pq"]
 
 # The Izar cases of tests/consensus/pq, minimal and mainnet, from the merged Izar specification.
 [repositories."ethlabs-org/consensus-specs (Izar)"]
-commit = "3c2f7efb5de3e00f6c00c40f7c2c56336aa5dfff"
+commit = "51803c2f41f84883a442a33faa5cd90dbee8bcbf"
 directories = ["tests/consensus/pq"]
 
 # The Heze registration cases of tests/consensus/pq/minimal/heze, generated at pq-orbit 9950691c4,
