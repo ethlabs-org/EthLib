@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmationSafety
 import EthLib.Consensus.Proofs.ForkChoice.CheckpointBlocks
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CheckpointConsistency
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinSlashCharge
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift
 import EthLib.Consensus.Proofs.Time
 
@@ -13,11 +14,15 @@ The headlines charge each call for slashed core members, through its reserve and
 
 This file gives the statements without that charge, on mainnet and on minimal.
 
-Their calls reserve nothing for slashings, and they say nothing once a core member is slashed.
+Their calls leave no margin, and their reserve drops the correlation penalties.
+
+It still prices the rewards and debits that possible slashings can cause.
+
+The statements say nothing once a core member is slashed.
 
 They follow from the headlines at margin `0`.
 
-So on both presets the charge costs nothing in a run without a slashed core member.
+So on both presets those two charges cost nothing in a run without a slashed core member.
 -/
 
 @[expose] public section
@@ -165,7 +170,6 @@ theorem Execution.callObligations_of_uncharged [DecidablePred (· ∈ J)] {limit
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit)
     (none : ¬ PinCoreSlashed (e := e) g limit)
-    (transport : PinEndsTransportUnslashed (e := e) g limit)
     {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ} (callTime : (e.world n).time ≤ limit)
     {fcr after : FastConfirmationStore}
     (obligations : CallObligationsUncharged (e := e) limit u optimistic n fcr after) :
@@ -184,7 +188,7 @@ theorem Execution.callObligations_of_uncharged [DecidablePred (· ∈ J)] {limit
     · obtain ⟨toFin, toPulled⟩ := Execution.finalized_runs_of_call pre genesis anchored anchorSlot
         initial slots positive parameters forkWindow bounded roots caller callTime pulledOk
         targetOk ancOk finHeld finAnchor
-      have zero := (slashCharge_of_unslashed none transport).2.2 pq u caller n head.root
+      have zero := (slashCharge_of_unslashed none).2 pq u caller n head.root
         pulled fin callTime pulledOk toFin toPulled shallow
       rw [ite_eq_left shallow, zero]
       omega
@@ -243,7 +247,6 @@ theorem Execution.charged_of_uncharged [DecidablePred (· ∈ J)] {limit : ℕ} 
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit)
     (none : ¬ PinCoreSlashed (e := e) g limit)
-    (transport : PinEndsTransportUnslashed (e := e) g limit)
     {u : ValidatorIndex} (caller : u ∈ J) {events : List ℕ} {firstSlot : Slot}
     (atSlots : ∀ i n, events[i]? = some n → ∃ slot begin,
       ((e.world n).state u).getCurrentSlot config = .ok slot ∧
@@ -255,8 +258,7 @@ theorem Execution.charged_of_uncharged [DecidablePred (· ∈ J)] {limit : ℕ} 
     (callTime : (e.world n).time ≤ limit)
     (obligations : ∀ j m input out, CallAt (e := e) u optimistic events first j m input out →
       CallObligationsUncharged (e := e) limit u optimistic m input out) :
-    PinEndsTransport (e := e) g limit ∧
-      ¬ PinSlashOver (e := e) g limit 0 u (events.take (i + 1)) i ∧
+    ¬ PinSlashOver (e := e) g limit 0 u (events.take (i + 1)) i ∧
       CallAt (e := e) u optimistic (events.take (i + 1)) first i n fcr after ∧
       (∀ j m, (events.take (i + 1))[j]? = some m → ∃ slot begin,
         ((e.world m).state u).getCurrentSlot config = .ok slot ∧
@@ -267,12 +269,12 @@ theorem Execution.charged_of_uncharged [DecidablePred (· ∈ J)] {limit : ℕ} 
         CallObligations (e := e) 0 limit u optimistic m input out) ∧
       (PinDeepCoreSlashed (e := e) g limit u (events.take (i + 1)) i →
         PinDeepCoreSlashed (e := e) g limit u events i) := by
-  obtain ⟨charged, never, -⟩ := slashCharge_of_unslashed none transport
-  refine ⟨charged, never u caller _ _, (callAt_take (Nat.le_refl i)).mpr calls,
+  obtain ⟨never, -⟩ := slashCharge_of_unslashed none
+  refine ⟨never u caller _ _, (callAt_take (Nat.le_refl i)).mpr calls,
     fun j m listed => atSlots j m (listed_of_take listed).2, fun j m input out call => ?_, ?_⟩
   · obtain ⟨within, early⟩ := listed_of_take call.1
     exact Execution.callObligations_of_uncharged pq pre genesis anchored anchorSlot initial slots
-      positive parameters forkWindow bounded roots none transport caller
+      positive parameters forkWindow bounded roots none caller
       ((callTime_mono atSlots early calls.1 within).trans callTime)
       (obligations j m input out ((callAt_take within).mp call))
   · rintro ⟨j, within, m, listed, slashed⟩
@@ -296,9 +298,9 @@ local notation "Ready" i:arg x:arg =>
 
 Its charged form is `confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead`.
 
-Each call leaves no margin, and its reserve charges no slashing penalty.
+Each call leaves no margin, and its reserve charges no correlation penalty.
 
-`PinEndsTransportUnslashed` asks nothing of a branch with a slashed core member.
+The reserve still prices the rewards and debits that possible slashings can cause.
 
 The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
 
@@ -359,10 +361,6 @@ theorem Execution.confirmedWalk_mainnet_windowsRead_uncharged
     (scoreFits : config.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- An assumption on the run: each branch end's kept rise and falls are at most the call's.
-    --
-    -- Before the call's epoch the kept rise drops the due stake, which the allowance's inflow pays.
-    (transport : PinEndsTransportUnslashed (e := e) g limit)
     -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
     --
     -- The limit is 4, so it holds of every run.
@@ -433,15 +431,15 @@ theorem Execution.confirmedWalk_mainnet_windowsRead_uncharged
       absurd (low.trans high) (Nat.not_le_of_lt late))
   have callTime : T n ≤ limit :=
     (callTime_le_following atSlots calls.1 slotOk nextOk followingOk).trans (Nat.le_of_not_lt late)
-  obtain ⟨moved, never, cut, cutSlots, charged, deeper⟩ :=
+  obtain ⟨never, cut, cutSlots, charged, deeper⟩ :=
     Execution.charged_of_uncharged pq pre genesis anchored anchorSlot initial slots fit.positive
-      parameters forkWindow bounded roots slashed transport caller atSlots calls callTime
+      parameters forkWindow bounded roots slashed caller atSlots calls callTime
       obligations
   rcases Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead (margin := 0)
       scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
       exitWindow ring long parameters half maxAligned increment band delay caps activation
-      forkWindow room bounded roots absent unslashed scoreFits enough terminal moved deepBalance
+      forkWindow room bounded roots absent unslashed scoreFits enough terminal deepBalance
       byzantine included windowsRead reference caller counts confirmationEpoch anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
@@ -455,9 +453,9 @@ theorem Execution.confirmedWalk_mainnet_windowsRead_uncharged
 
 Its charged form is `confirmedWalk_end_on_honest_heads_pq_mainnet`.
 
-Each call leaves no margin, and its reserve charges no slashing penalty.
+Each call leaves no margin, and its reserve charges no correlation penalty.
 
-`PinEndsTransportUnslashed` asks nothing of a branch with a slashed core member.
+The reserve still prices the rewards and debits that possible slashings can cause.
 
 The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
 
@@ -518,10 +516,6 @@ theorem Execution.confirmedWalk_mainnet_uncharged [DecidablePred (· ∈ J)]
     (scoreFits : config.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- An assumption on the run: each branch end's kept rise and falls are at most the call's.
-    --
-    -- Before the call's epoch the kept rise drops the due stake, which the allowance's inflow pays.
-    (transport : PinEndsTransportUnslashed (e := e) g limit)
     -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
     --
     -- The limit is 4, so it holds of every run.
@@ -585,15 +579,15 @@ theorem Execution.confirmedWalk_mainnet_uncharged [DecidablePred (· ∈ J)]
       absurd (low.trans high) (Nat.not_le_of_lt late))
   have callTime : T n ≤ limit :=
     (callTime_le_following atSlots calls.1 slotOk nextOk followingOk).trans (Nat.le_of_not_lt late)
-  obtain ⟨moved, never, cut, cutSlots, charged, deeper⟩ :=
+  obtain ⟨never, cut, cutSlots, charged, deeper⟩ :=
     Execution.charged_of_uncharged pq pre genesis anchored anchorSlot initial slots fit.positive
-      parameters forkWindow bounded roots slashed transport caller atSlots calls callTime
+      parameters forkWindow bounded roots slashed caller atSlots calls callTime
       obligations
   rcases Execution.confirmedWalk_end_on_honest_heads_pq_mainnet (margin := 0)
       scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
       exitWindow ring long parameters half maxAligned increment band delay caps activation
-      forkWindow room bounded roots absent unslashed scoreFits enough terminal moved deepBalance
+      forkWindow room bounded roots absent unslashed scoreFits enough terminal deepBalance
       byzantine included heldAdvance reference caller confirmationEpoch anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
@@ -623,9 +617,9 @@ local notation "Ready" i:arg x:arg =>
 
 Its charged form is `confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead`.
 
-Each call leaves no margin, and its reserve charges no slashing penalty.
+Each call leaves no margin, and its reserve charges no correlation penalty.
 
-`PinEndsTransportUnslashed` asks nothing of a branch with a slashed core member.
+The reserve still prices the rewards and debits that possible slashings can cause.
 
 The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
 
@@ -686,10 +680,6 @@ theorem Execution.confirmedWalk_minimal_windowsRead_uncharged
     (scoreFits : config.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- An assumption on the run: each branch end's kept rise and falls are at most the call's.
-    --
-    -- Before the call's epoch the kept rise drops the due stake, which the allowance's inflow pays.
-    (transport : PinEndsTransportUnslashed (e := e) g limit)
     -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
     --
     -- The limit is 4, so it holds of every run.
@@ -760,15 +750,15 @@ theorem Execution.confirmedWalk_minimal_windowsRead_uncharged
       absurd (low.trans high) (Nat.not_le_of_lt late))
   have callTime : T n ≤ limit :=
     (callTime_le_following atSlots calls.1 slotOk nextOk followingOk).trans (Nat.le_of_not_lt late)
-  obtain ⟨moved, never, cut, cutSlots, charged, deeper⟩ :=
+  obtain ⟨never, cut, cutSlots, charged, deeper⟩ :=
     Execution.charged_of_uncharged pq pre genesis anchored anchorSlot initial slots fit.positive
-      parameters forkWindow bounded roots slashed transport caller atSlots calls callTime
+      parameters forkWindow bounded roots slashed caller atSlots calls callTime
       obligations
   rcases Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead (margin := 0)
       scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
       exitWindow ring long parameters half maxAligned increment band delay caps activation
-      forkWindow room bounded roots absent unslashed scoreFits enough terminal moved deepBalance
+      forkWindow room bounded roots absent unslashed scoreFits enough terminal deepBalance
       byzantine included windowsRead reference caller counts confirmationEpoch anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
@@ -782,9 +772,9 @@ theorem Execution.confirmedWalk_minimal_windowsRead_uncharged
 
 Its charged form is `confirmedWalk_end_on_honest_heads_pq_minimal`.
 
-Each call leaves no margin, and its reserve charges no slashing penalty.
+Each call leaves no margin, and its reserve charges no correlation penalty.
 
-`PinEndsTransportUnslashed` asks nothing of a branch with a slashed core member.
+The reserve still prices the rewards and debits that possible slashings can cause.
 
 The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
 
@@ -845,10 +835,6 @@ theorem Execution.confirmedWalk_minimal_uncharged [DecidablePred (· ∈ J)]
     (scoreFits : config.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- An assumption on the run: each branch end's kept rise and falls are at most the call's.
-    --
-    -- Before the call's epoch the kept rise drops the due stake, which the allowance's inflow pays.
-    (transport : PinEndsTransportUnslashed (e := e) g limit)
     -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
     --
     -- The limit is 4, so it holds of every run.
@@ -912,15 +898,15 @@ theorem Execution.confirmedWalk_minimal_uncharged [DecidablePred (· ∈ J)]
       absurd (low.trans high) (Nat.not_le_of_lt late))
   have callTime : T n ≤ limit :=
     (callTime_le_following atSlots calls.1 slotOk nextOk followingOk).trans (Nat.le_of_not_lt late)
-  obtain ⟨moved, never, cut, cutSlots, charged, deeper⟩ :=
+  obtain ⟨never, cut, cutSlots, charged, deeper⟩ :=
     Execution.charged_of_uncharged pq pre genesis anchored anchorSlot initial slots fit.positive
-      parameters forkWindow bounded roots slashed transport caller atSlots calls callTime
+      parameters forkWindow bounded roots slashed caller atSlots calls callTime
       obligations
   rcases Execution.confirmedWalk_end_on_honest_heads_pq_minimal (margin := 0)
       scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
       exitWindow ring long parameters half maxAligned increment band delay caps activation
-      forkWindow room bounded roots absent unslashed scoreFits enough terminal moved deepBalance
+      forkWindow room bounded roots absent unslashed scoreFits enough terminal deepBalance
       byzantine included heldAdvance reference caller confirmationEpoch anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with

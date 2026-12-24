@@ -247,103 +247,6 @@ theorem pinEndRise_le_keptRise {g y : ForkedBeaconState preset}
     notIzar, and_false, ↓reduceIte, ↓reduceDIte, Nat.zero_mul, Nat.mul_zero, Nat.add_zero]
   exact bound
 
-/-- From PQ, the pin's risers rise over an epoch end by at most its reward rise and deposit credit.
-
-Each riser's rise is read less what `z` reads into it from the consolidations.
-
-That is the end's kept rise without the due stake. -/
-theorem pinEndRise_sub_inflow_le {g y : ForkedBeaconState preset}
-    {start z anc : BeaconState preset fork} {windowEnd : Epoch} (pq : .pq ≤ fork)
-    (genesis : Genesis config checks g) (history : Run config checks g ⟨fork, start⟩)
-    -- One run leads to `z` inside the epoch, and the slot that ends it to `y`.
-    (toZ : Run config checks ⟨fork, start⟩ ⟨fork, z⟩)
-    (ok : advanceSlotAcross config checks ⟨fork, z⟩ = .ok y)
-    (within : z.RegistryWithinLimit) (bands : preset.IncrementWithinUpwardBand)
-    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (caps : CapOrder preset) (window : RingWindow preset) (delays : config.UpgradeDelayFits)
-    -- From Izar the largest cap of Electra is at most that of Izar.
-    (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (hysteresis : Hysteresis start)
-    (zEpoch : getCurrentEpoch z = getCurrentEpoch start)
-    (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch start).toNat + 1)
-    -- The blocks up to `z` number at most one per slot of the epoch so far.
-    (counted : toZ.blockCount ≤
-      z.slot.toNat - (getCurrentEpoch z).toNat * preset.SLOTS_PER_EPOCH.toNat + 1)
-    (fixed : windowEnd ≤ activityFixedEpoch start) (keys : Finset ℕ) :
-    ∑ i ∈ Finset.range z.validators.data.size with
-        pinUpcomingAt z windowEnd i = true ∧ i ∈ keys,
-        (effectiveAt y i - balanceAt z i - (if electra : .pectra ≤ fork then
-          ((z.pendingConsolidations electra).data.toList.map fun c =>
-            if c.targetIndex.toNat = i then consolidationGain z (getCurrentEpoch z + 1) c
-            else 0).sum
-        else 0)) ≤
-      (pinEndGainLoss config z anc windowEnd).rewardRise + (if electra : .pectra ≤ fork then
-        (z.depositBalanceToConsume electra).toNat +
-          ((depositChurnLimit config z).toOption.getD 0).toNat
-      else 0) := by
-  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
-  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
-  have capella : .shapella ≤ fork := Nat.le_trans (by decide) pq
-  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
-  have notEarly : ¬ fork < .pq := Nat.not_lt.mpr pq
-  have notIzar : ¬ fork < .izar := fun izar => notEarly (Nat.lt_trans izar (by decide))
-  have genesisBefore : g.fork < .pq := by rw [genesis.phase0]; decide
-  have wfS : AttestingSetsWellFormed start :=
-    AttestingSetsWellFormed.of_run_of_lt window.seedRoom history genesisBefore
-  have invS := Run.invariant genesis.invariant history
-  obtain ⟨debitedKeys, -, -, -, debitedCard, -, gainSide, -, -, -, -, -, -, -, capsKept, -⟩ :=
-    toZ.balanceCorrections_of_same_epoch zEpoch invS.balancesMatch invS.exitsOrdered
-      (fun _ => window.seedRoom) wfS
-  -- The pin's orbit factor covers every member of the previous orbit.
-  have orbitFit : ∀ (pq' : .pq ≤ fork) set,
-      getAttestingSet z pq' (getPreviousEpoch z) = .ok set →
-      ∀ i ∈ keys, UInt64.ofNat i ∈ set.orbit.data →
-        set.orbitCandidateCount.toNat ≤ pinOrbitScaleAt z i * set.orbit.data.size := by
-    intro pq' set read i _ member
-    have positive : 0 < set.orbit.data.size := Array.size_pos_of_mem member
-    have factor : (set.orbitCandidateCount.toNat + set.orbit.data.size - 1) /
-        set.orbit.data.size ≤ pinOrbitScaleAt z i := by
-      unfold pinOrbitScaleAt
-      rw [dite_eq_left pq]
-      simp only [read, Array.contains_iff_mem.mpr member, ↓reduceIte]
-      exact Nat.le_max_right _ _
-    exact (le_ceil_mul positive).trans (Nat.mul_le_mul_right _ factor)
-  -- Every state of the epoch has the registry of `z`.
-  have bound := (effectiveRise_le_pq_risers_split genesis history toZ (toZ.snoc (Step.slot ok))
-    caps withdrawDelay bands hysteresis (fun run same _ => by
-      show _ ≤ _
-      rw [size_of_same_epoch run pq same, ← size_of_same_epoch toZ pq zEpoch]
-      exact within) altair (fun _ => window.seedRoom) (fun _ => delays) (fun _ => order) zEpoch
-    next (.of_izar_le izar) toZ ok .nil rfl (congrArg UInt64.toNat zEpoch) next
-    (n := z.slot.toNat - (getCurrentEpoch z).toNat * preset.SLOTS_PER_EPOCH.toNat + 1)
-    debitedKeys keys (scale := pinOrbitScaleAt z) (attesterScale := attesterScaleAt z) orbitFit
-    (fun _ _ _ which read _ member => le_attesterScaleAt pq which read member)
-    (pinUpcomingAt z windowEnd)
-    (fun i riser => by
-      obtain ⟨ep, low, high, active⟩ := pinUpcomingAt_active
-        (by have := (getCurrentEpoch y.state).toNat_lt; rw [zEpoch]; omega) riser
-      exact ⟨ep, low, UInt64.le_trans high fixed, active⟩)
-    (debitedCard.trans (Nat.mul_le_mul_left _ counted))
-    (fun v off => by
-      -- From PQ no validator has a sync seat.
-      have gain := (gainSide v off).trans
-        (Nat.add_le_add_left (Nat.mul_le_mul_right _ counted) _)
-      simp only [altair, notIzar, and_false, ↓reduceIte, ↓reduceDIte, syncSeats,
-        Nat.mul_zero, Nat.zero_mul] at gain ⊢
-      exact gain)
-    capsKept).2
-  have maxOrbit : ∀ i, max 1 (pinOrbitScaleAt z i) = pinOrbitScaleAt z i :=
-    fun i => Nat.max_eq_right (one_le_pinOrbitScaleAt z i)
-  have maxAttester : ∀ i, max 1 (attesterScaleAt z i) = attesterScaleAt z i :=
-    fun i => Nat.max_eq_right (one_le_attesterScaleAt z i)
-  simp only [Nat.add_zero, pq, altair, electra, capella, izar, notIzar, and_false, ↓reduceIte,
-    ↓reduceDIte, maxOrbit, maxAttester, capMaxAt, Nat.zero_mul, Nat.mul_zero] at bound
-  unfold pinEndGainLoss reserveGainLoss reserveCredit
-  simp (config := { zetaDelta := true }) only [pq, altair, electra, capella, izar,
-    notIzar, and_false, ↓reduceIte, ↓reduceDIte, Nat.zero_mul, Nat.mul_zero, Nat.add_zero]
-  omega
-
-
 /-! ## The fall at one branch end, within the end's loss -/
 
 /-- A key's effective balance at an epoch end that charges its slashing penalty, and `0` otherwise.
@@ -489,17 +392,6 @@ def runEndPart (config : Config) (anc : BeaconState preset fork) (windowEnd : Ep
   | _, _, .nil => 0
   | _, _, .snoc pre step => runEndPart config anc windowEnd part pre +
       stepEndPart config anc windowEnd part step
-
-/-- A reserve's kept rise is within its gain, and its falls within its loss. -/
-theorem keptRise_le_gain (config : Config) (state anc : BeaconState preset fork)
-    (windowEnd : Epoch) :
-    (pinEndGainLoss config state anc windowEnd).keptRise ≤
-        (pinEndGainLoss config state anc windowEnd).gain ∧
-      (pinEndGainLoss config state anc windowEnd).falls ≤
-        (pinEndGainLoss config state anc windowEnd).loss := by
-  unfold pinEndGainLoss reserveGainLoss
-  dsimp only
-  omega
 
 /-- The only fork at or after PQ is PQ. -/
 theorem eq_pq_of_le {f : Fork} (pq : .pq ≤ f) : f = .pq := by

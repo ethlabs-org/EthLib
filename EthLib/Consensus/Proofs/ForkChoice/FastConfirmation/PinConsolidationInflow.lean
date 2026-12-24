@@ -68,23 +68,9 @@ def pinInflowMass (finalizedState : BeaconState preset fork) (i : ℕ) : ℕ :=
       (((finalizedState.validators.data[i]?).map fun v =>
         (withdrawalMaxEffectiveBalance preset fork v).toNat).getD 0))
 
-/-- Whether the pass over the queue reads an entry and goes on, at `fin`'s registry.
-
-It drops a slashed source, and it moves a source withdrawable by `pinInflowCutoff`.
-
-It stops at the first other source, as `passPendingConsolidations` does.
-
-`pinInflowEntries` does not read it yet: charging only the prefix needs the queue's order. -/
-def pinInflowRead (state finalizedState : BeaconState preset fork) (c : PendingConsolidation) :
-    Bool :=
-  (finalizedState.validators.data[c.sourceIndex.toNat]?).any fun v =>
-    v.slashed || decide (v.withdrawableEpoch ≤ pinInflowCutoff state)
-
 /-- The charged entries of a queue: every entry whose source `pinInflowDue` selects.
 
-This is the one place that chooses them.
-
-The due prefix would filter `queue.takeWhile (pinInflowRead state finalizedState)` instead. -/
+This is the one place that chooses them. -/
 def pinInflowEntries (state finalizedState : BeaconState preset fork)
     (queue : List PendingConsolidation) : List PendingConsolidation :=
   queue.filter (pinInflowDue state finalizedState)

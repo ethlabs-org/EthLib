@@ -500,7 +500,8 @@ theorem Run.blockRewardCredits_le_price {g x y : ForkedBeaconState preset}
     Run.blockRewardCredits S tail ≤ blockRewardPrice preset config T U n := by
   have main := Run.proposerCredits_le_attesting_cap genesis history tail pq caps raised window
     twoSlots S
-    fits positive floor uplift
+    fits positive floor fun pre rest split late epoch set recent read _ =>
+      uplift pre rest split late epoch set recent read
   have longer := Nat.mul_le_mul_right
     ((config.CORE_SIZE.toNat * capRewardAt preset T +
       config.ORBIT_SIZE.toNat * (max U 1 * capRewardAt preset T)) * flagWeightTotal Fork.pq)

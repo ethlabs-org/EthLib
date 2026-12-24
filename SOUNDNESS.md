@@ -4901,12 +4901,42 @@ The drift bound covers `pectra ≤ fork < glamsterdam` under the pin's assumptio
 From PQ the reserve adds a core term, and `justifiedPinnedAt_of_pq_setting` derives the pin of each call within depth 4 from three named premises: `PinCoreLedgerLaw`, `PinExitTurnoverLaw` and `PinBalanceDriftWithin`.
 The reserve and the call's `margin` pay for slashed core members.
 Its conclusion admits new slashings that cost more than `margin`, `PinSlashOverAt`, as an alternative.
-The PQ headline supplies the first two from genesis, by `pinCoreLedgerLaw_of_genesis` and `pinExitTurnoverLaw_of_run`, and derives `PinBalanceDriftWithin` from the assumption `PinEndsTransport`.
+The PQ headline supplies the first two from genesis, by `pinCoreLedgerLaw_of_genesis` and `pinExitTurnoverLaw_of_run`, and derives `PinBalanceDriftWithin` from the run, by `PinMove.pinBalanceDriftWithin_of_pq`.
+So it assumes nothing about what balances do after the call's finalized state.
+Instead the reserve charges what they can do, read at that state (`pinMoveCharge`).
+
+A call qualifies only if its support also covers that charge, so a very large charge leaves the headline nothing to say.
+The charge reads the finalized state.
+What happens later can change it only through the call's epoch, its cores and its slashed flags.
+One validator whose lower bound on its balance is zero no longer forces the whole registry into the count of entrants.
+With the other inputs fixed it adds at most one to that count (`pinEntrantCount_le`).
+Its falls from queued withdrawals cost at most its stored maximum at each epoch end, times a weight of at most 10.
+On mainnet that term is at most 245,760 ETH at depth 4.
+That caps the direct term only: the queue also enters the entrants' stake and votes, and the floor below.
+How much falls due in one window is an estimate for a scenario, not a protocol bound on the due queue.
+Assume no overdue backlog, exit churn fixed at 458 ETH per epoch, and no booked request larger than 8,160 ETH.
+Three epochs of churn plus one boundary request then give 3 × 458 + 8,160 = 9,534 ETH.
+A request can be larger, since it reads the actual balance and not the stored maximum.
+The payloads of a full epoch can pay at most 256 due requests.
+A request fee makes a long backlog expensive, but it doesn't ensure that the queue clears.
+The reward rate reads a floor on the active stake, `pinFloor`.
+That floor is zero if the lower bounds on the steady balances don't add up to half of the steady stake, and then no call qualifies.
+The bounds are cautious, so this doesn't mean that the validators can really lose that much.
+
+The rest are estimates from scripts, not theorems, for the part of the reserve that `pinMoveCharge` replaced.
+They take 7,168 core members at 2,048 ETH and 34 million ETH active, on a quiet chain at depth 4.
+With an empty carry of core entry balance the new part is about 38,000 ETH.
+With 24,576 ETH, a limit that every carry stays below, it is about 81,000 ETH.
+The old part was about 178,000 ETH.
+There are chains where the new part costs more than the old one.
+One is a mass slashing, from about 3,300 slashed members still in the core at depth 2.
+Another is an inactivity leak of about 32,000 epochs, with a third of the core offline and its balances held fixed.
+Those are crossover points, not points where the guarantee ends, and a smaller crossover may exist.
 That drift bound also pays the bridge from the ledgers' update-input prices to the pin's.
 No call passes depth 4 today, since `pinDeepLimit` is 4 on both presets.
 Past it, up to a higher `pinDeepLimit`, the proof derives the pin from `PinRunLedgerLaw` and `PinRunExitLaw`, which it proves, and the open premise `PinDeepBalanceDriftWithin`, which pays the deep bridge, with `PinDeepCoreSlashedAt` as a further alternative.
 The reserve's other fork branches are not proved to bound cross-state drift.
-No figure in the repository measures the cost of the named terms on mainnet; PQ-FORK gives the core term's.
+No figure in the repository measures the cost of the named terms on mainnet; PQ-FORK gives the core term's and estimates the charge for balance moves.
 
 `TargetIncluded` is a network-model premise.
 It adapts Assumption 3 of [arXiv 2405.00549v4](https://arxiv.org/abs/2405.00549v4) (§4.2) and is not equivalent to it.

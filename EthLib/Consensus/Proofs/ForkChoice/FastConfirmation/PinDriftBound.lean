@@ -4,6 +4,7 @@ import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDriftBound
 import EthLib.Consensus.Proofs.Transition.SlashedFlags
 import EthLib.Consensus.Proofs.DirectSafety.Apriori.BlockFold
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDriftBound.PreviousEpochRise
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinReserve
 
 /-! The pin reserve bounds the drift of a call's quorum. -/
 

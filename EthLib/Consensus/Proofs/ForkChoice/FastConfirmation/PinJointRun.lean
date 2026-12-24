@@ -111,68 +111,6 @@ theorem runEndPartWeightedAt_eq_endAmount (anc : BeaconState preset fork) (windo
       simp only [stepEndPartWeightedAt, Step.endAmount]
       split <;> split <;> simp_all
 
-/-- **The weighted end parts are at most the weights over the run's offsets times a bound.**
-
-Each slot step of the run that ends an epoch reads a part of at most `c`.
-
-Each such end has its own offset below the run's epoch count, so the weights add at most once. -/
-theorem runEndPartWeightedAt_le_sum_mul (anc : BeaconState preset fork) (windowEnd : Epoch)
-    (part : BeaconState preset fork → ReserveParts → ℕ) (w : ℕ → ℕ) (c : ℕ)
-    {x y : ForkedBeaconState preset}
-    (run : Run config checks x y)
-    (bound : ∀ (z : BeaconState preset fork) (u : ForkedBeaconState preset)
-      (computed : advanceSlotAcross config checks ⟨fork, z⟩ = .ok u),
-      run.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch u.state →
-        part z (pinEndGainLoss config z anc windowEnd) ≤ c) :
-    runEndPartWeightedAt config anc windowEnd part w run ≤
-      (∑ k ∈ Finset.range ((getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat),
-        w k) * c := by
-  induction run with
-  | nil => simp [runEndPartWeightedAt]
-  | @snoc middle last pre step ih =>
-    have before := ih fun z u computed member crossing =>
-      bound z u computed (.earlier member step) crossing
-    have fromStart := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
-    have toLast := UInt64.le_iff_toNat_le.mp
-      (currentEpoch_le_of_chainSteps (.single step.chainStep))
-    have one :
-        stepEndPartWeightedAt config anc windowEnd part w (getCurrentEpoch x.state).toNat step ≤
-        if getCurrentEpoch middle.state < getCurrentEpoch last.state then
-          w ((getCurrentEpoch middle.state).toNat - (getCurrentEpoch x.state).toNat) * c
-        else 0 := by
-      cases step with
-      | block => simp [stepEndPartWeightedAt]
-      | slot ok =>
-        simp only [stepEndPartWeightedAt]
-        split
-        · rename_i same
-          obtain ⟨f, st⟩ := middle
-          dsimp only at same
-          subst same
-          split
-          · rename_i crossing
-            exact Nat.mul_le_mul_left _ (bound st last ok (.last pre (Step.slot ok)) crossing)
-          · exact Nat.zero_le _
-        · exact Nat.zero_le _
-    simp only [runEndPartWeightedAt]
-    generalize hs : (getCurrentEpoch x.state).toNat = s at before one fromStart ⊢
-    generalize hm : (getCurrentEpoch middle.state).toNat = m at before one fromStart toLast
-    generalize hl : (getCurrentEpoch last.state).toNat = l at toLast ⊢
-    split at one
-    · rename_i crossing
-      have more := UInt64.lt_iff_toNat_lt.mp crossing
-      rw [hm, hl] at more
-      have grow : (∑ k ∈ Finset.range (m - s), w k) * c + w (m - s) * c ≤
-          (∑ k ∈ Finset.range (l - s), w k) * c := by
-        rw [← Nat.add_mul, ← Finset.sum_range_succ]
-        exact Nat.mul_le_mul_right _ (Finset.sum_le_sum_of_subset
-          (Finset.range_subset_range.mpr (Nat.succ_le_of_lt (Nat.sub_lt_sub_right fromStart more))))
-      omega
-    · have stay : (∑ k ∈ Finset.range (m - s), w k) * c ≤ (∑ k ∈ Finset.range (l - s), w k) * c :=
-        Nat.mul_le_mul_right _ (Finset.sum_le_sum_of_subset
-          (Finset.range_subset_range.mpr (Nat.sub_le_sub_right toLast _)))
-      omega
-
 end PinBranchDrift
 
 namespace PinJointRun
@@ -553,21 +491,6 @@ theorem riser_of_core {g : ForkedBeaconState preset} {split z X : BeaconState pr
     ← activeKept_of_chainSteps_of_pq toZ.chainSteps (show Fork.izar ≤ Fork.pq by decide) t
       fixedT v.toNat] at act
   exact PinBranchDrift.pinUpcomingAt_of_active_between act low high reach
-
-/-- A run's end amounts depend only on the amounts read from its first epoch on. -/
-theorem endAmount_congr_of_ge (f f' : ForkedBeaconState preset → ForkedBeaconState preset → ℤ)
-    {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (same : ∀ z w, getCurrentEpoch x.state ≤ getCurrentEpoch z.state → f z w = f' z w) :
-    run.endAmount f = run.endAmount f' := by
-  induction run with
-  | nil => simp only [Run.endAmount]
-  | @snoc middle last pre step ih =>
-    have le := currentEpoch_le_of_chainSteps pre.chainSteps
-    simp only [Run.endAmount, ih]
-    congr 1
-    cases step with
-    | block => rfl
-    | slot => simp only [Step.endAmount, same middle last le]
 
 /-! ## Branch A at its ends -/
 

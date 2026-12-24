@@ -7,9 +7,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
 
 From PQ within depth 4 the pin reserve holds the call's allowance, `pinCallAllowance`.
 
-It is one quorum reserve of the call for each epoch end that the two branches cross.
-
-The drift that each branch makes is bounded at its own epoch ends instead.
+It charges what balances can move after the finalized state, `pinMoveCharge`.
 
 `Run.pinEndReserve` weighs the pin-only end reserve at each epoch end that a branch crosses.
 
@@ -19,7 +17,7 @@ The drift that each branch makes is bounded at its own epoch ends instead.
 
 With `PinBranchDriftWithin` it is a sufficient certificate for `PinBalanceDriftWithin`.
 
-Nothing here proves either from a run; `PinJointInflow.lean` proves the drift without them.
+Nothing here proves either from a run; `PinMoveDrift.lean` proves the drift without them.
 -/
 
 @[expose] public section
