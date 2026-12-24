@@ -365,6 +365,7 @@ public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomRun
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomWeights
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.CredentialChanges
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ParentPayload
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.PayloadAttestations
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Requests
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Room
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Signed
@@ -485,6 +486,7 @@ public import EthLib.Consensus.Proofs.Transition.PqRegistrations
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 public import EthLib.Consensus.Proofs.Transition.ProposerBalance
 public import EthLib.Consensus.Proofs.Transition.ProposerLookahead
+public import EthLib.Consensus.Proofs.Transition.PtcMembers
 public import EthLib.Consensus.Proofs.Transition.RegisteredDeposits
 public import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 public import EthLib.Consensus.Proofs.Transition.RegistrationOwners
