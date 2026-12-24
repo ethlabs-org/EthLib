@@ -9,6 +9,12 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, FFG accountable safety holds on a real fork, in the root order that the two branches record ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
+  `accountable_safety_slack_of_forked_runs_recorded` (new, `Consensus/Proofs/DirectSafety/RecordedOrder.lean`) takes two branches from `x` that cache different headers at the slot of `x`.
+  Unless the objects the runs hash hold hash evidence, it gives the bound of `accountable_safety_slack_of_forked_runs_slashingCount`.
+  It derives the root links of every step in the recorded order, the conflict of the finalized blocks, the maps of active sets and the start of the window.
+  No existing statement changes.
+
 - In Lean, from Berlin to before Glamsterdam, a call that sends no value of its own halts out of gas below the price of its accesses and memory growth, when the state holds the code along its route ([#7356](https://github.com/ethereum/EthLib/pull/7356)).
   `price_shortG_of_callStep_of_routes` (new, `Execution/Proofs/Evm/Logic/FaultTables.lean`) gives this rule over the steps from frames monotone in gas, so the step also fails with less gas.
   `price_short_of_callStep_of_routes` (new, same file) gives the plain triple; both use one counter of gas.
