@@ -22,8 +22,6 @@ A slashing or a request of the parent payload can start the exit of the validato
 
 Such a request can also queue a partial withdrawal, which bars the exit from [EIP-7251] on.
 
-The withdrawals of the block can pay the last one that waits, so the exit reads the state after them.
-
 [EIP-7251]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7251.md#consensus-layer
 -/
 

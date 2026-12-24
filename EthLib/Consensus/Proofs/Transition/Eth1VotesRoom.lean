@@ -83,7 +83,8 @@ theorem Eth1VotesWithin.processBlock {engine : ExecutionEngine preset fork}
   exact Nat.succ_le_succ votes
 
 /-- An epoch stage other than the reset keeps the votes. -/
-private theorem stage_votes {stage : EpochStage} (reset : stage ≠ .eth1Reset) (edge : EpochStage.Edge config checks stage state after) :
+private theorem stage_votes {stage : EpochStage} (reset : stage ≠ .eth1Reset)
+    (edge : EpochStage.Edge config checks stage state after) :
     after.eth1DataVotes = state.eth1DataVotes := by
   by_cases sync : stage = .syncCommittees
   · subst sync
@@ -306,7 +307,8 @@ private theorem genesis_votes {g : ForkedBeaconState preset} (genesis : Genesis 
 theorem Run.eth1VotesWithin {g x : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (run : Run config checks g x) : Eth1VotesWithin x.state := by
   induction run with
-  | nil => exact fun before => Nat.le_trans (Nat.le_of_eq (genesis_votes genesis before)) (Nat.zero_le _)
+  | nil =>
+    exact fun before => Nat.le_trans (Nat.le_of_eq (genesis_votes genesis before)) (Nat.zero_le _)
   | snoc _ step ih =>
     cases step with
     | slot ok => exact ih.advanceSlotAcross ok

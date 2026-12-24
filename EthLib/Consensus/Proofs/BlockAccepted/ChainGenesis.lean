@@ -18,6 +18,8 @@ So that state needs only bounds on its numbers.
 The history also gives the sizes of the states, the indices of the upgrade and the keys of draws.
 
 So each block needs fewer conditions on the slots before it.
+
+The end of a window is again a state from genesis, so the next window can start there.
 -/
 
 @[expose] public section
@@ -137,7 +139,8 @@ private theorem ValidNextBlockOfHistory.validNextBlock {fork : Fork}
 /-- On a history from genesis, valid blocks meet the conditions with no history. -/
 private theorem validBlocks_of_history {engine : ∀ fork, ExecutionEngine Preset.mainnet fork}
     {validateResult : Bool} {g forked reached : ForkedBeaconState Preset.mainnet}
-    {items : List ((fork : Fork) × SignedBeaconBlock Preset.mainnet fork)} (member : MainnetMember config)
+    {items : List ((fork : Fork) × SignedBeaconBlock Preset.mainnet fork)}
+    (member : MainnetMember config)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale .pq)
     (genesis : Genesis config .bls g) (run : Run config .bls g forked)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
@@ -181,43 +184,51 @@ private theorem validBlocks_of_history {engine : ∀ fork, ExecutionEngine Prese
     cases same
     exact floor pq
 
+/-- The bounds on the numbers of a state where a window of 4441 epochs starts, and of its blocks.
+
+`RunBounded` holds the bounds on ETH, validators, inactivity scores, exits, churns and slashings.
+
+The 2.7 million validators count every entry of the registry, also the exited ones. -/
+structure WindowBounded (config : Config) (forked : ForkedBeaconState Preset.mainnet)
+    (items : List ((fork : Fork) × SignedBeaconBlock Preset.mainnet fork)) : Prop where
+  /-- The window starts at an epoch of at most `2^40`. -/
+  early : (getCurrentEpoch forked.state).toNat ≤ 2 ^ 40
+  /-- The ETH and the validators, both with the pending deposits, are at most 48 and 2.7 million. -/
+  bounded : RunBounded config (RunStart.mainnetWide (getCurrentEpoch forked.state).toNat)
+    (171 * 10 ^ 15) 0 forked.state
+  /-- There are at most `2^39` builders. -/
+  counted : ∀ gloas : .glamsterdam ≤ forked.fork, (forked.state.builders gloas).data.size ≤ 2 ^ 39
+  /-- The index of the next withdrawal is at most `2^63`. -/
+  indexed : ∀ capella : .shapella ≤ forked.fork,
+    (forked.state.nextWithdrawalIndex capella).toNat ≤ 2 ^ 63
+  /-- No pending payment can reach more weight than the budget. -/
+  weights : WeightsWithin (171 * 10 ^ 15) forked
+  /-- The builders hold and receive at most 100 times 128 million ETH. -/
+  ether : ∀ gloas : .glamsterdam ≤ forked.fork, builderBalanceSum forked.state gloas +
+    (items.map fun signed => blockBuilderDeposits signed.2.message.body).sum ≤
+      builderEtherMainnetWide
+  /-- The bound on the blocks is far above the 142,144 slots of 4442 epochs. -/
+  few : items.length ≤ 2 ^ 32
+  /-- All blocks together deposit at most 4 million ETH and carry at most 350,000 requests. -/
+  spent : (items.map fun signed => blockSpend signed.2.message.body).foldl (· + ·) 0 ≤
+    BlockStep.pqMainnetWide.allowance
+  /-- Each block is within the window. -/
+  within : ∀ signed ∈ items, signed.2.message.slot.toNat /
+    Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ (getCurrentEpoch forked.state).toNat + 4441
+
 /-- **From genesis, every slot and block of a list of valid blocks processes.**
 
 A run from genesis with BLS checks reaches the start state, at Gloas or later.
 
-The history proves the structure of that state, so its conditions are only numbers:
+The run takes every block up to that state as accepted, and proves the structure of the state.
 
-- `bounded`: at most 48 million ETH and 2.7 million validators, both with the pending deposits;
-- `counted`, `indexed`: at most `2^39` builders, and a withdrawal index of at most `2^63`;
-- `weights`: no pending payment can reach more weight than the budget allows;
-- `ether`: the builders hold and receive at most 12.8 billion ETH in the window.
-
-The list lasts at most 4441 epochs, and spends at most the allowance of the scenario.
-
-After its last block, the slots of the same window process too, under conditions on them only. -/
+After the last block, the slots of the same window process too, under conditions on them only. -/
 theorem exists_ok_of_validBlocks_of_genesis {engine : ∀ fork, ExecutionEngine Preset.mainnet fork}
     {validateResult : Bool} {g forked : ForkedBeaconState Preset.mainnet}
     {items : List ((fork : Fork) × SignedBeaconBlock Preset.mainnet fork)}
     (scheduled : config.ScheduledFrom Config.mainnet)
     (genesis : Genesis config .bls g) (run : Run config .bls g forked)
-    (gloas : .glamsterdam ≤ forked.fork)
-    (early : (getCurrentEpoch forked.state).toNat ≤ 2 ^ 40)
-    -- The numbers of the start state are within their bounds.
-    (bounded : RunBounded config (RunStart.mainnetWide (getCurrentEpoch forked.state).toNat)
-      (171 * 10 ^ 15) 0 forked.state)
-    (counted : (forked.state.builders gloas).data.size ≤ 2 ^ 39)
-    (indexed : (forked.state.nextWithdrawalIndex (Nat.le_trans (by decide) gloas)).toNat ≤ 2 ^ 63)
-    (weights : WeightsWithin (171 * 10 ^ 15) forked)
-    -- The builders hold and receive at most 100 times 128 million ETH.
-    (ether : builderBalanceSum forked.state gloas +
-      (items.map fun signed => blockBuilderDeposits signed.2.message.body).sum ≤
-        builderEtherMainnetWide)
-    -- The blocks are within the allowance and the window, and each is valid.
-    (few : items.length ≤ 2 ^ 32)
-    (spentLe : (items.map fun signed => blockSpend signed.2.message.body).foldl (· + ·) 0 ≤
-      BlockStep.pqMainnetWide.allowance)
-    (within : ∀ signed ∈ items, signed.2.message.slot.toNat /
-      Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ (getCurrentEpoch forked.state).toNat + 4441)
+    (gloas : .glamsterdam ≤ forked.fork) (window : WindowBounded config forked items)
     (valid : ValidBlocksOfHistory config BlockLimits.mainnetWide (16 * 10 ^ 9) engine
       validateResult items forked) :
     ∃ last, items.foldlM (fun state signed => do
@@ -236,6 +247,7 @@ theorem exists_ok_of_validBlocks_of_genesis {engine : ∀ fork, ExecutionEngine 
         DrawsEndOfKeys config .bls last (slot.toNat - last.state.slot.toNat) →
         IzarUpgradeInputs config .bls last (slot.toNat - last.state.slot.toNat) →
         ∃ after, processSlotsAcross config .bls last slot = .ok after := by
+  obtain ⟨early, bounded, counted, indexed, weights, ether, few, spentLe, within⟩ := window
   have member : MainnetMember config := scheduled.eq
   have altair : .altair ≤ forked.fork := Nat.le_trans (by decide) gloas
   -- The effective balances are at most 4/3 of 48 million ETH.
@@ -254,15 +266,115 @@ theorem exists_ok_of_validBlocks_of_genesis {engine : ∀ fork, ExecutionEngine 
     .mainnet .mainnet (by decide) (by decide) member.withdrawable bounded budgeted
   have size := bounded.size_le
   change forked.state.validators.data.size ≤ 2700000 at size
-  have anchor := AnchorRoom.of_genesis genesis run gloas (by omega) (by decide) counted indexed
-    weights
+  have anchor := AnchorRoom.of_genesis genesis run gloas (by omega) (by decide) (counted gloas)
+    (indexed _) weights
   obtain ⟨last, ran, chain⟩ := exists_scenarioChain_of_valid_pqMainnetWide scheduled early holds
-    anchor few (fun _ => ether) spentLe within (validBlocks_of_history member
+    anchor few ether spentLe within (validBlocks_of_history member
       (scenarioNumbers_pqMainnetWide early .pq) genesis run holds .start spentLe within valid)
   refine ⟨last, ran, fun slot later slotWithin signers floors draws izarInputs => ?_⟩
   obtain ⟨after, ok, -⟩ :=
     processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis scheduled genesis run
       altair early bounded chain spentLe later slotWithin signers floors draws izarInputs
   exact ⟨after, ok⟩
+
+/-! ## One window after another -/
+
+/-- After the upgrades of a slot, none is due. -/
+private theorem upgradeDue_processUpgrades {before after : ForkedBeaconState Preset.mainnet}
+    (ok : processUpgrades config .bls before = .ok after) : upgradeDue config after = false := by
+  fun_induction processUpgrades config .bls before with
+  | case1 _ _ more =>
+    obtain ⟨next, -, rest⟩ := bind_ok_iff.mp ok
+    exact more next rest
+  | case2 _ settled =>
+    cases ok
+    exact Bool.eq_false_iff.mpr settled
+
+/-- Slots extend a run, and no upgrade is due after them. -/
+private theorem exists_run_advanceSlotsAcross {g : ForkedBeaconState Preset.mainnet} :
+    ∀ (count : Nat) {before after : ForkedBeaconState Preset.mainnet},
+      Run config .bls g before → advanceSlotsAcross config .bls count before = .ok after →
+      Nonempty (Run config .bls g after) ∧ (0 < count → upgradeDue config after = false)
+  | 0, _, _, run, ok => by
+    cases ok
+    exact ⟨⟨run⟩, fun positive => absurd positive (Nat.lt_irrefl 0)⟩
+  | count + 1, _, _, run, ok => by
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
+    obtain ⟨whole, settled⟩ := exists_run_advanceSlotsAcross count (.snoc run (.slot nextOk)) rest
+    refine ⟨whole, fun _ => ?_⟩
+    rcases Nat.eq_zero_or_pos count with rfl | positive
+    · cases rest
+      obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp nextOk
+      exact upgradeDue_processUpgrades upgraded
+    · exact settled positive
+
+/-- Accepted blocks whose results are checked extend a run from genesis. -/
+private theorem exists_run_of_blocks {engine : ∀ fork, ExecutionEngine Preset.mainnet fork}
+    {g : ForkedBeaconState Preset.mainnet} :
+    ∀ {items : List ((fork : Fork) × SignedBeaconBlock Preset.mainnet fork)}
+      {before last : ForkedBeaconState Preset.mainnet}, Run config .bls g before →
+      items.foldlM (fun state signed => do
+        let after ← stateTransitionAcross config .bls (engine signed.1) state signed.2 true
+        return ⟨signed.1, after⟩) before = .ok last → Nonempty (Run config .bls g last)
+  | [], _, _, run, ok => by
+    cases ok
+    exact ⟨run⟩
+  | ⟨fork, signed⟩ :: rest, before, last, run, ok => by
+    rw [List.foldlM_cons] at ok
+    obtain ⟨next, nextOk, restOk⟩ := bind_ok_iff.mp ok
+    obtain ⟨after, blockOk, same⟩ := bind_ok_iff.mp nextOk
+    cases same
+    obtain ⟨advanced, slotsOk, applied⟩ := stateTransitionAcross_ok blockOk
+    simp only [processSlotsAcross, bind_ok_iff, ensure_ok_iff] at slotsOk
+    obtain ⟨_, later, slotsOk⟩ := slotsOk
+    have positive := Nat.sub_pos_of_lt (UInt64.lt_iff_toNat_lt.mp later)
+    obtain ⟨⟨reached⟩, settled⟩ := exists_run_advanceSlotsAcross _ run slotsOk
+    exact exists_run_of_blocks (.snoc reached (.block _ signed (settled positive) applied)) restOk
+
+/-- Each list of blocks is valid in a window that starts where the lists before it end. -/
+def ValidWindows (config : Config) (engine : ∀ fork, ExecutionEngine Preset.mainnet fork) :
+    List (List ((fork : Fork) × SignedBeaconBlock Preset.mainnet fork)) →
+      ForkedBeaconState Preset.mainnet → Prop
+  | [], _ => True
+  | items :: rest, forked =>
+    WindowBounded config forked items ∧
+      ValidBlocksOfHistory config BlockLimits.mainnetWide (16 * 10 ^ 9) engine true items forked ∧
+      ∀ last, items.foldlM (fun state signed => do
+        let after ← stateTransitionAcross config .bls (engine signed.1) state signed.2 true
+        return ⟨signed.1, after⟩) forked = .ok last → ValidWindows config engine rest last
+
+/-- **From genesis, valid blocks are accepted in one window after another.**
+
+So the 4441 epochs limit one window, and no number of epochs up to `2^40` limits the chain.
+
+The state at the start of each window must again be within the bounds of `WindowBounded`. -/
+theorem exists_ok_of_validWindows_of_genesis
+    {engine : ∀ fork, ExecutionEngine Preset.mainnet fork}
+    {g forked : ForkedBeaconState Preset.mainnet}
+    {windows : List (List ((fork : Fork) × SignedBeaconBlock Preset.mainnet fork))}
+    (scheduled : config.ScheduledFrom Config.mainnet)
+    (genesis : Genesis config .bls g) (run : Run config .bls g forked)
+    (gloas : .glamsterdam ≤ forked.fork) (valid : ValidWindows config engine windows forked) :
+    ∃ last, windows.flatten.foldlM (fun state signed => do
+        let after ← stateTransitionAcross config .bls (engine signed.1) state signed.2 true
+        return ⟨signed.1, after⟩) forked = .ok last ∧ Nonempty (Run config .bls g last) := by
+  induction windows generalizing forked with
+  | nil => exact ⟨forked, rfl, ⟨run⟩⟩
+  | cons items rest ih =>
+    obtain ⟨window, blocks, later⟩ := valid
+    obtain ⟨middle, middleOk, -⟩ :=
+      exists_ok_of_validBlocks_of_genesis scheduled genesis run gloas window blocks
+    obtain ⟨reached⟩ := exists_run_of_blocks run middleOk
+    have since : .glamsterdam ≤ middle.fork := by
+      refine Nat.le_trans gloas ?_
+      exact foldlM_ok_rel (fun a b : ForkedBeaconState Preset.mainnet => a.fork ≤ b.fork)
+        (fun _ => Nat.le_refl _) Nat.le_trans (fun _ _ _ ok => by
+          obtain ⟨_, blockOk, same⟩ := bind_ok_iff.mp ok
+          cases same
+          exact fork_le_of_chainSteps (stateTransitionAcross_chainSteps blockOk)) middleOk
+    obtain ⟨last, lastOk, whole⟩ := ih reached since (later middle middleOk)
+    refine ⟨last, ?_, whole⟩
+    rw [List.flatten_cons, List.foldlM_append, middleOk]
+    exact lastOk
 
 end EthLib.Consensus
