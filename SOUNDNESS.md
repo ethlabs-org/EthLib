@@ -2601,7 +2601,7 @@ The rule leaves out a step that passes that check and then fails on the charge f
 That charge adds 9000 for the write of the account (EIP-8038 §SELFDESTRUCT) and its state gas (EIP-8037), after the read of the beneficiary.
 SELFDESTRUCT pops one word and pushes none, so it cannot overflow the stack.
 `Logic.price_short_of_mload`, `Logic.price_short_of_mstore` and `Logic.price_short_of_mstore8` (`Proofs/Evm/Logic/FaultTables.lean`) are the rules for MLOAD, MSTORE and MSTORE8 with less gas than their price, with the one-counter meter.
-That price is `G_verylow` of 3 (Yellow Paper Appendix G) plus the price of the growth of memory to cover the word at the offset, or for MSTORE8 the byte (`C_mem`, Yellow Paper Appendix H.1).
+That price is `G_verylow` of 3 (Yellow Paper Appendix G) plus the price of the growth of memory to cover the word at the offset, or for MSTORE8 the byte (C_mem, Yellow Paper Appendix H.1).
 The rules hold at every fork: the three opcodes exist from Frontier, and neither part of the price changes.
 The frame halts out of gas (Yellow Paper §9.4.2) and keeps its starting state and substate.
 `Logic.mloadStep_eq_error_of_gas_lt`, `Logic.mstoreStep_eq_error_of_gas_lt` and `Logic.mstore8Step_eq_error_of_gas_lt` (same file) state that the step fails out of gas, on its charge after its pops.
@@ -2610,6 +2610,36 @@ The halt keeps the frame from before the step, without the growth of memory, but
 Below 3 gas, `Logic.gas_short` covers these opcodes too, with an error it does not name.
 The halt tactic does not apply these rules, since its gas case compares the gas with the constant price, and this price depends on the offset and the size of memory.
 MLOAD pops one word and pushes one, and MSTORE and MSTORE8 pop two and push none, so they cannot overflow the stack.
+`Logic.price_short_of_keccak256`, `Logic.price_short_of_calldatacopy` and `Logic.price_short_of_codecopy` (`Proofs/Evm/Logic/FaultTables.lean`) are the rules for KECCAK256, CALLDATACOPY and CODECOPY with less gas than their price, with the one-counter meter.
+For KECCAK256 that price is `G_keccak256` of 30 plus `G_keccak256word` of 6 for each word of the size (Yellow Paper Appendix G), plus the price of the growth of memory to cover the range (C_mem, Yellow Paper Appendix H.1).
+For CALLDATACOPY and CODECOPY it is `G_verylow` of 3 plus `G_copy` of 3 for each word of the size (Yellow Paper Appendix G), plus the same price of the growth of memory.
+The rules hold at every fork: the three opcodes exist from Frontier, and no part of the price changes.
+The frame halts out of gas (Yellow Paper §9.4.2) and keeps its starting state and substate.
+`Logic.keccak256Step_eq_error_of_gas_lt` and `Logic.copyToMemory_eq_error_of_gas_lt` (same file) state that the step fails out of gas, on its charge after its pops.
+`Logic.copyToMemory_eq_error_of_gas_lt` is the step fact of CALLDATACOPY and CODECOPY, for any base price and any source.
+That error does not abort the run.
+The halt keeps the frame from before the step, without the growth of memory, but the rules state only its state and substate.
+Below 30 gas at KECCAK256 and 3 at CALLDATACOPY and CODECOPY, `Logic.gas_short` covers these opcodes too, with an error it does not name.
+The halt tactic does not apply these rules, since its gas case compares the gas with the constant price, and this price depends on the start and the size of the range and on the size of memory.
+KECCAK256 pops two words and pushes one, and CALLDATACOPY and CODECOPY pop three and push none, so they cannot overflow the stack.
+`Logic.price_short_of_mcopy` and `Logic.price_short_of_returndatacopy` (`Proofs/Evm/Logic/FaultTables.lean`) are the rules for MCOPY from Dencun and RETURNDATACOPY from Byzantium with less gas than their price, with the one-counter meter.
+The premise on the fork names the fork that adds the opcode: Dencun by EIP-5656 for MCOPY, and Byzantium by EIP-211 for RETURNDATACOPY.
+Before that fork, the byte decodes to no such opcode.
+That price is `G_verylow` of 3 plus `G_copy` of 3 for each word of the length or the size (Yellow Paper Appendix G), plus the price of the growth of memory (C_mem, Yellow Paper Appendix H.1).
+EIP-5656 §Gas costs and EIP-211 §Specification set these prices for MCOPY and RETURNDATACOPY.
+For MCOPY that growth covers both the source and the destination range, by EIP-5656 §Semantics.
+No part of the price changes after the fork that adds the opcode.
+The frame halts out of gas (Yellow Paper §9.4.2) and keeps its starting state and substate.
+`Logic.mcopyStep_eq_error_of_gas_lt` and `Logic.returndatacopyStep_eq_error_of_gas_lt` (same file) state that the step fails out of gas, on its charge after its pops.
+The rule for RETURNDATACOPY has no premise that the range ends within the return data, unlike `Logic.returndatacopy`.
+The step charges before it checks that range, so it fails out of gas past the return data too.
+There the Yellow Paper halts by `Z` (§9.4.2) whatever the gas, and EIP-211 §Specification calls that halt an out-of-gas condition.
+Both halts are exceptional and consume all the gas, so only the reported error can differ.
+That error does not abort the run.
+The halt keeps the frame from before the step, without the growth of memory, but the rules state only its state and substate.
+Below 3 gas, `Logic.gas_short` covers these opcodes too, with an error it does not name.
+The halt tactic does not apply these rules, since its gas case compares the gas with the constant price, and this price depends on the ranges and the size of memory.
+MCOPY and RETURNDATACOPY pop three words and push none, so they cannot overflow the stack.
 At the other instructions, no rule covers too little gas above the constant price.
 Before Glamsterdam, no rule covers too little gas at SELFDESTRUCT or at a call.
 `Logic.push_of_readFrame` is the rule for an opcode whose instruction pushes a word that the code, the message, the program counter and the memory fix.
@@ -5588,8 +5618,14 @@ The blocks above it must form a chain in increasing order of slot that starts fr
 In that chain each block names the one before it as its parent.
 Then each list of blocks that `serveBlocksByRange` answers from those blocks passes the response check of `isValidBlocksByRangeResponse`, at any fork.
 No converse is proved: a valid answer does not show that the blocks of the node come from a backfill.
-The caller must supply the chain above the anchor; no theorem derives it from the blocks of the store or from the fork choice.
 No premise concerns the signature of the anchor block or of any block above it; only the backfilled blocks have their signatures checked.
+
+`Store.Reachable.getAncestorRoots_chain` (`Consensus/Proofs/ReqResp/ServingReachable.lean`) derives a chain above the anchor block, of the form that `isValidBlocksByRangeResponse_of_backfillFromAnchor` takes, from a reachable store.
+It needs the slot of the anchor block to be at most that of the anchor state.
+The chain runs from the anchor block to any block that the store knows, along the walk of `Store.getAncestorRoots`.
+No theorem joins it to `isValidBlocksByRangeResponse_of_backfillFromAnchor`, so the blocks of the node are still assumed to be exactly the backfill, the anchor block and that chain.
+No theorem derives from the store that the anchor block has the slot and the parent root of the latest block header of the anchor state.
+The walk can start from a block on any branch, so no theorem ties the chain to the head of the fork choice.
 
 The networking specification caps an answer to a request for blocks by range at the request limit of the fork.
 That limit is `MAX_REQUEST_BLOCKS` before Deneb and `MAX_REQUEST_BLOCKS_DENEB` from Deneb, so a backfill fetched with such requests runs in batches.
@@ -10991,7 +11027,11 @@ When that fork is Glamsterdam or later, the answer is the same either way (`simu
 The forks of the blocks of a plan never decrease, whatever the fork of the base block (`planSimulate_forks_pairwise`, `Proofs/Rpc/SimulateBlocks.lean`).
 So every block of a plan is from Glamsterdam or has no calls exactly when the first planned block with calls, if any, is from Glamsterdam (`planSimulate_glamsterdam_le_or_nil_iff_first`, `Proofs/Rpc/SimulateCalls.lean`).
 When that first call block is from Glamsterdam, or no planned block has calls, the simulation gives the same answer either way (`simulate_traceTransfers_of_first_calls`, same file).
-When the first planned block with calls is before Glamsterdam, no theorem relates the two answers.
+When the first planned block with calls is before Glamsterdam, the two answers can differ in the logs of the calls and in their numbers.
+A call reports the simulated logs of its result with traced transfers, and the logs of its receipt without (`callLogs`, `Execution/Rpc/Simulate/Blocks.lean`).
+At every fork, the logs that a call of a simulated block reports with traced transfers are those it reports without, in the same order, with transfer logs from `0xee…ee` inserted (`simulateBlock_callLogs`, `Proofs/Rpc/SimulateCalls.lean`).
+Only blocks before Glamsterdam get those inserted logs (`SimulatedLogsExtend.eq_of_glamsterdam`, `Proofs/Evm/Call/SimulatedLogs.lean`).
+The numbers of the logs can differ, since `callLogInfos` numbers the logs of a call after all the logs that the earlier calls of the block report, and no theorem relates the two numberings.
 
 `eth_feeHistory`, `eth_baseFee` and `eth_blobBaseFee` of [`fee_market.yaml`](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/src/eth/fee_market.yaml) report base fees, gas ratios and tips, and the base fee per blob gas of the block after the latest one (`Execution/Rpc/Fees.lean`).
 The text of `eth_feeHistory` computes the threshold of a reward percentile as `G * p / 100` in binary64 arithmetic, truncated to an integer.
@@ -11597,7 +11637,7 @@ These others are out of reach, or depend on what the node holds rather than on t
   So `2^40` new validators take at least `2^36` epochs, about `8 * 10^5` years, and `Run.registryWithinLimit` gives the bound that the head theorems take along a run whose start leaves room.
 - An overflow of the block rewards, which needs amounts that add up to `2^64` Gwei, about `1.8 * 10^10` ether.
 - A state at the slot of a block that lacks a balance for the proposer.
-  `reachable_balancesMatch` (`Consensus/Proofs/Transition/ChainRoots.lean`) excludes it along a run from genesis, but no theorem carries it to a store that starts from an anchor.
+  For an imported block it remains only when the anchor state lacks one balance for each validator, as described with the block rewards below.
 - Weights of the justified state above `2 * 10^17` Gwei, which is `2 * 10^8` ether, above the supply of ether; no theorem bounds the balances, though.
 - A fault in the construction of an aggregate, which depends on the attestations of the pool of the node.
 - An input that an answer takes from the node, such as the blobs of a block.
@@ -11717,7 +11757,10 @@ So the last step never gives code 400.
 Before Gloas, `getHead_eq_error_iff_of_lt_gloas` and `getHead_ok_iff_of_lt_gloas` (`Consensus/Proofs/ForkChoice/HeadTotality.lean`) state exactly when `getHead` fails and succeeds, for every store.
 The viable tree or the first comparison at the justified block decides: a deeper comparison cannot fail once that one succeeds.
 `getWeight_ok_iff_of_lt_gloas` (same file) states exactly when a weight is computed before Gloas.
-No theorem states exactly when `getHead` fails from Gloas, or when `getCurrentSlot` or `processSlots` fail.
+`Store.getCurrentSlot_ok_iff` (`Consensus/Proofs/ForkChoice/Store.lean`) states exactly when the store has a current slot: the store time is not before genesis and the slot duration is positive.
+The slot is then the time since genesis divided by the slot duration, rounded down.
+No theorem states exactly when `getHead` fails from Gloas.
+`processSlots_ok_iff` (`Consensus/Proofs/Transition/StateTransition.lean`) reduces the success of `processSlots` to that of its slot steps, but no theorem states exactly which states make a slot step fail.
 So no theorem states exactly which stores make the two answers refuse with code 500.
 `produceAttestationData_ne_internal_of_forwardReachable` (`Consensus/Proofs/BeaconApi/ValidatorDataReachable.lean`) excludes code 500 from the attestation data answer on a store that the handlers build with a forward clock.
 It holds for every request.
@@ -13549,6 +13592,9 @@ From Glamsterdam the bound is one way: no theorem shows that a frame reaches 2,9
 A simulation that lifts the cap of `2^24` loses the bound of 2,941,344 bytes, but each frame still holds at most the gas of its message with the price of its memory.
 From Tangerine Whistle, the same frame bound holds with the gas of the transaction in place of `2^24` (`processTransactionWith_inv_of_gasAtDepth`).
 So the depth bound grows with that gas.
+Up to 63,200,327,684 execution gas it is still at most 1023, by the rule of all but one 64th of EIP-150.
+So the depth check of a call or a creation never fires (`processTransactionWith_inv_of_tangerineWhistle_depth`).
+The same bound gives depth 538 at 30,000,000 execution gas and 582 at 60,000,000, though no theorem states those two numbers.
 Before Fusaka no rule caps the gas of a transaction, only the gas limit of its block, which EthLib accepts up to any value.
 Before Tangerine Whistle a call passes on all the gas it asks for, with the stipend if it sends value, and a creation all the gas it has left.
 At every fork, a step of a running frame still gives the message it sends less gas than the frame holds (`step_decreases`, `Evm/Interpreter.lean`).
@@ -14807,12 +14853,12 @@ A proof is unaffected unless it uses one of the tactics of C2.
 Between the Lean exports and Python sits a layer of hand-written C.
 
 <!-- generated: exports -->
-Lean exports 619 operations and 27 size constants.
-The Python extension calls 619 of the operations and 27 of the constants.
+Lean exports 622 operations and 27 size constants.
+The Python extension calls 622 of the operations and 27 of the constants.
 <!-- end generated -->
 
 <!-- generated: c-lines -->
-12766 lines of hand-written C sit between them and Python: `aes.c` (119), `blocks.c` (373), `bls.c` (545), `chacha20_poly1305.c` (75), `chain.c` (97), `consensus.c` (2870), `crc32.c` (34), `crc32c.c` (34), `deposit_tree.c` (84), `devp2p.c` (79), `discv4.c` (89), `discv5.c` (368), `dnsdisc.c` (86), `e2hs.c` (30), `engine.c` (225), `enr.c` (203), `era.c` (12), `era1.c` (30), `ere.c` (39), `eth.c` (258), `ethash.c` (65), `evm.c` (114), `fees.c` (56), `forkid.c` (86), `gossip.c` (213), `header_proof.c` (57), `hmac.c` (130), `keccak.c` (113), `keystore.c` (39), `kzg.c` (511), `libp2p.c` (241), `module.c` (1534), `noise.c` (111), `password_kdf.c` (145), `pow.c` (73), `precompile.c` (85), `pyvalue.c` (418), `quic.c` (271), `reqresp.c` (158), `rlp.c` (205), `rlpx.c` (184), `rpc.c` (136), `secp256k1.c` (169), `secp256r1.c` (42), `sha256.c` (68), `snap.c` (144), `snappy.c` (146), `ssz.c` (151), `state.c` (108), `transactions.c` (268), `trie.c` (128), `wrappers.h` (926), `x25519.c` (21).
+12811 lines of hand-written C sit between them and Python: `aes.c` (119), `blocks.c` (373), `bls.c` (545), `chacha20_poly1305.c` (75), `chain.c` (97), `consensus.c` (2870), `crc32.c` (34), `crc32c.c` (34), `deposit_tree.c` (84), `devp2p.c` (79), `discv4.c` (89), `discv5.c` (407), `dnsdisc.c` (86), `e2hs.c` (30), `engine.c` (225), `enr.c` (203), `era.c` (12), `era1.c` (30), `ere.c` (39), `eth.c` (258), `ethash.c` (65), `evm.c` (114), `fees.c` (56), `forkid.c` (86), `gossip.c` (213), `header_proof.c` (57), `hmac.c` (130), `keccak.c` (113), `keystore.c` (39), `kzg.c` (511), `libp2p.c` (241), `module.c` (1537), `noise.c` (111), `password_kdf.c` (145), `pow.c` (73), `precompile.c` (85), `pyvalue.c` (418), `quic.c` (271), `reqresp.c` (158), `rlp.c` (205), `rlpx.c` (184), `rpc.c` (136), `secp256k1.c` (169), `secp256r1.c` (42), `sha256.c` (68), `snap.c` (144), `snappy.c` (146), `ssz.c` (151), `state.c` (108), `transactions.c` (268), `trie.c` (128), `wrappers.h` (929), `x25519.c` (21).
 <!-- end generated -->
 
 That C converts arguments, owns and frees Lean objects, and turns errors into Python exceptions.

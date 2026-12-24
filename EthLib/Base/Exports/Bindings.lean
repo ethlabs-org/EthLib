@@ -1105,6 +1105,9 @@ def bindings : List Binding := [
   ⟨"discv5_log_distance", `EthLib.Networking.Discv5.logDistance,
     "(a: bytes, b: bytes) -> int",
     [], some "Discv5Error"⟩,
+  ⟨"discv5_bucket_index", `EthLib.Networking.Discv5.Exports.bucketIndexExport,
+    "(self_id: bytes, node_id: bytes) -> int | None",
+    [], some "Discv5Error"⟩,
   ⟨"discv5_ecdh", `EthLib.Networking.Discv5.ecdh,
     "(secret_key: bytes, public_key: bytes) -> bytes",
     [], some "Discv5Error"⟩,
@@ -1146,6 +1149,13 @@ def bindings : List Binding := [
     [`EthLib.Networking.Discv5.MessageError], some "Discv5Error"⟩,
   ⟨"discv5_nodes_match", `EthLib.Networking.Discv5.Exports.nodesMatchExport,
     "(recipient: bytes, distances: list[int], records: list[bytes]) -> bool",
+    [], some "Discv5Error"⟩,
+  ⟨"discv5_findnode_result", `EthLib.Networking.Discv5.Exports.findnodeResultExport,
+    "(own_id: bytes, own_record: bytes, entries: list[tuple[bytes, bytes, bool]], " ++
+      "distances: list[int]) -> list[bytes]",
+    [], some "Discv5Error"⟩,
+  ⟨"discv5_split_nodes", `EthLib.Networking.Discv5.Exports.splitNodesExport,
+    "(request_id: bytes, records: list[bytes], per_message: int) -> list[bytes]",
     [], some "Discv5Error"⟩,
   ⟨"discv5_node_step", `EthLib.Networking.Discv5.Exports.nodeStepExport,
     "(node: LocalNode, randoms: Randoms, now: int, state: NodeState, ip: bytes, port: int, " ++

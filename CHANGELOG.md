@@ -12,6 +12,47 @@ Not yet released.
 - In Lean, `updateRegistryEntryElectra_steps` (new, `Consensus/Proofs/Transition/EpochUpdates.lean`) states the outcome of one registry update from Electra ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
   After it reads the validator, the update queues it for eligibility, ejects it, activates it or leaves the state unchanged, and each case carries the checks that failed before it.
   The 19 proofs that unfolded the update for this, `sameSizes_updateRegistryEntryElectra` among them, now read it from the lemma.
+
+- In Lean, MCOPY from Dencun and RETURNDATACOPY from Byzantium with less gas than their price with the growth of memory halt the frame ([#7264](https://github.com/ethereum/EthLib/pull/7264)).
+  `price_shortG_of_mcopy`, `price_shortG_of_returndatacopy` and their `Spec` forms `price_short_of_mcopy` and `price_short_of_returndatacopy` (new, `Execution/Proofs/Evm/Logic/FaultTables.lean`) state that, with the one-counter gas meter, the frame halts out of gas and keeps its starting state and substate.
+  The premises are the fork, Dencun or later for MCOPY (EIP-5656) and Byzantium or later for RETURNDATACOPY (EIP-211), the opcode at a program counter inside the code, three words on top of the stack, and gas below a price.
+  For MCOPY those words are the destination, the source and the length.
+  For RETURNDATACOPY they are the start, the offset and the size.
+  The range of RETURNDATACOPY may end past the return data.
+  The price is `G_verylow` of 3 plus `G_copy` of 3 for each word of the length or the size (Yellow Paper Appendix G; EIP-5656 §Gas costs and EIP-211 §Specification).
+  It adds the price of the growth of memory (C_mem, Yellow Paper Appendix H.1), for MCOPY to cover both the source and the destination (EIP-5656 §Semantics).
+  `mcopyStep_eq_error_of_gas_lt` and `returndatacopyStep_eq_error_of_gas_lt` (new, same file) state the failure of the step that each rule uses.
+  RETURNDATACOPY charges before it checks its range, so it fails out of gas past the return data too, where the Yellow Paper halts by `Z` whatever the gas.
+  No existing statement changes.
+
+- In Lean, KECCAK256, CALLDATACOPY and CODECOPY with less gas than their price with the growth of memory halt the frame ([#7261](https://github.com/ethereum/EthLib/pull/7261)).
+  `price_shortG_of_keccak256`, `price_shortG_of_calldatacopy`, `price_shortG_of_codecopy` and their `Spec` forms `price_short_of_keccak256`, `price_short_of_calldatacopy` and `price_short_of_codecopy` (new, `Execution/Proofs/Evm/Logic/FaultTables.lean`) state that, with the one-counter gas meter, the frame halts out of gas and keeps its starting state and substate.
+  The premises are the opcode at a program counter inside the code, the words on top of the stack, and gas below a price.
+  For KECCAK256 those words are the start and the size.
+  For CALLDATACOPY and CODECOPY they are the start, the offset and the size.
+  For KECCAK256 that price is `G_keccak256` of 30 plus `G_keccak256word` of 6 for each word of the size (Yellow Paper Appendix G).
+  For CALLDATACOPY and CODECOPY it is `G_verylow` of 3 plus `G_copy` of 3 for each word of the size (Yellow Paper Appendix G).
+  Each adds the price of the growth of memory to cover the range (C_mem, Yellow Paper Appendix H.1).
+  The rules hold at every fork.
+  `keccak256Step_eq_error_of_gas_lt` and `copyToMemory_eq_error_of_gas_lt` (new, same file) state the failure of the step that each rule uses, the second for any base price and any source.
+  No existing statement changes.
+
+- In Lean, at every fork, each call of a block simulated by `eth_simulateV1` reports, with traced transfers, the logs it reports without, with transfer logs from `0xee…ee` inserted before Glamsterdam only, in the same order ([#7259](https://github.com/ethereum/EthLib/pull/7259)).
+  `SimulatedLogsExtend` (new, `Execution/Proofs/Evm/Call/SimulatedLogs.lean`) states that one list of logs is another with such transfer logs inserted, with `refl`, `append`, `sublist`, `eq_filter`, `eq_of_glamsterdam` and `pushTransfer` (new, same file).
+  `simulatedLogsExtend_processMessage` and `simulatedLogsExtend_processCreateMessage` (new, same file), `simulatedLogsExtend_processMessageCall` and `simulatedLogsExtend_processTransaction` (new, `Execution/Proofs/Transactions/SimulatedLogs.lean`), `applyTransaction_simulatedLogsExtend`, `applyTransactions_simulatedLogsExtend` and `runBody_simulatedLogsExtend` (new, `Execution/Proofs/Blocks/SimulatedLogs.lean`) carry it from a message to a block, and `simulateBlock_callLogs` (new, `Execution/Proofs/Rpc/SimulateCalls.lean`) to the calls of a simulated block.
+  The equalities of the two lists from Glamsterdam are corollaries of the extension.
+  The numbers of the logs in an answer of `eth_simulateV1` stay unrelated.
+  No existing statement changes.
+
+- In Lean, from Tangerine Whistle, a transaction whose message gets at most 63,200,327,684 execution gas has no frame deeper than 1023, so the depth check at 1024 never fires ([#7254](https://github.com/ethereum/EthLib/pull/7254)).
+  `processTransactionWith_inv_of_tangerineWhistle_depth` (new, `Execution/Proofs/Transactions/Depth.lean`) states it for a run that succeeds.
+  No existing statement changes.
+
+- In Lean, every v4 node record that EthLib signs, builds or updates has a low `s`, by the rule of EIP-2 ([#7257](https://github.com/ethereum/EthLib/pull/7257)).
+  `isLowS_of_signV4`, `isLowS_of_makeRecordV4` and `isLowS_of_updateV4` (new, `Networking/Proofs/Enr/V4.lean`) state it, with `s` read by `sigS` as the verifier reads it.
+  `sigR` and `sigS`, the scalars of a signature, move from `Networking/Proofs/Enr/Security.lean` to `Networking/Proofs/Enr/V4.lean`, which that file imports.
+  `isLowS_negS_of_signV4` (new, `Networking/Proofs/Enr/Security.lean`) states that the copy with `n - s` of a signed record has a high `s`.
+  EIP-778 asks only that the key made the signature, so the verifier still accepts a high `s`, as its doc now says.
   No existing statement changes.
 
 - In Lean, MLOAD, MSTORE and MSTORE8 with less gas than their price with the growth of memory halt the frame ([#7251](https://github.com/ethereum/EthLib/pull/7251)).
@@ -6908,6 +6949,38 @@ Not yet released.
   No other existing statement changes.
 
 ### Additions
+
+- In Lean, `splitNodes` (new, `Networking/Discv5/Exchange.lean`) gives the NODES messages that carry the records of a FINDNODE answer, a given number of records in each ([#7258](https://github.com/ethereum/EthLib/pull/7258)).
+  It follows NODES Response of `discv5-wire.md`, which allows several NODES messages for one query and fixes no count of records per message.
+  `splitRecords` (new, same file) cuts the records into groups of that count, which must be positive, and an empty answer still gets one message.
+  Every message has the request ID and, as `total`, the number of messages.
+  `flatten_splitRecords`, `length_le_of_mem_splitRecords`, `length_eq_of_mem_dropLast_splitRecords`, `length_splitNodes`, `mem_splitNodes_iff`, `valid_of_mem_splitNodes` and `acceptNodes_splitNodes` (new, `Networking/Proofs/Discv5/Exchange.lean`) state that the groups join back to the records, the size of each group, the number of messages, the form and validity of each message, and that a requester whose limit covers that number keeps every message.
+  The Python function `discv5.split_nodes` (new) gives the encoded messages.
+
+- In Lean, `findnodeResult` (new, `Networking/Discv5/Exchange.lean`) gives the records that a discv5 node returns for a FINDNODE, from its own record and its node table ([#7256](https://github.com/ethereum/EthLib/pull/7256)).
+  It follows FINDNODE Request of `discv5-wire.md` and the liveness rule of `discv5-theory.md`.
+  The own record comes first when distance 0 is requested.
+  Then come the verified entries of the bucket of each requested distance, each distance once and in the order of the request.
+  The result stops at `FINDNODE_RESULT_LIMIT` (new), 16 records.
+  `length_findnodeResult_le`, `head?_findnodeResult_of_zero_mem`, `mem_findnodeResult` and `nodesMatch_findnodeResult` (new, `Networking/Proofs/Discv5/Exchange.lean`) state the limit, the own record, where each record comes from, and that the requester's check accepts the result.
+  The Python function `discv5.findnode_result` (new) computes it from the nodes that a node has seen.
+
+- In Lean, `updateV4` (new, `Networking/Enr/V4.lean`) builds the next v4 node record: new pairs, signed at the next sequence number ([#7252](https://github.com/ethereum/EthLib/pull/7252)).
+  EIP-778 says that nodes should increase the sequence number whenever the record changes.
+  The update fails with the new error `seqExhausted` (code 19) at `2^64 - 1`, and wherever the builder of a record fails, as on more than 300 bytes.
+  `Enr.newerThan` (new, `Networking/Enr/Record.lean`) says that a record has a larger sequence number than another.
+  `updateV4_eq_ok`, `get_of_updateV4`, `newerThan_of_updateV4`, `nodeId_of_updateV4`, `updateV4_of_seq_max` and `updateV4_eq_makeRecordV4` (new, `Networking/Proofs/Enr/V4.lean`) state that an updated record has the next sequence number, verifies, reads back from at most 300 bytes and holds each new pair.
+  They also state that it is newer than the old record, and that signed with the old key it is a record of the same node.
+  Below `2^64 - 1`, the update is the builder at the next sequence number.
+
+- In Lean, the node table of discv5 (new, `Networking/Discv5/Table.lean`), from the Node Table section of `discv5-theory.md` ([#7253](https://github.com/ethereum/EthLib/pull/7253)).
+  `K_BUCKET_SIZE` is 16 and `BUCKET_COUNT` is 256; `bucketIndex` gives the bucket of a node ID, its logarithmic distance minus 1, or none for the own ID.
+  A `Bucket` holds at most 16 entries, each with the flag of whether the node has ever answered a PING, from the least to the most recently seen.
+  `Bucket.insert` adds a node at the tail when there is room, and moves a node already there to the tail.
+  In a full bucket, it returns the least recently seen entry to revalidate.
+  `Bucket.evict` drops a dead node and adds the new one; `Table.insert` and `Table.evict` work on the bucket of the node.
+  `bucketIndex_eq_none_iff`, `bucketIndex_eq_some_iff`, `Bucket.insert_eq_full_iff`, `Bucket.entries_insert_of_forall_ne`, `Bucket.entries_insert_of_mem`, `Bucket.nodup_of_insert_eq_updated`, `Bucket.entries_evict_of_mem`, `Bucket.entries_evict_of_insert_eq_full`, `Bucket.nodup_evict`, `Table.bucketIndex_of_mem_insert` and `Table.bucketIndex_of_mem_evict` (new, `Networking/Proofs/Discv5/Table.lean`) state its properties.
+  The Python function `discv5.bucket_index` (new) gives the bucket of a node ID.
 
 - In Lean, `servesAccountRange` (new, `Execution/Network/Snap.lean`) says whether an AccountRange answer follows GetAccountRange (0x00) of snap.md, for the accounts that a node holds under each state root ([#7182](https://github.com/ethereum/EthLib/pull/7182)).
   It wants the accounts from the starting hash up to the limit hash, then the first account after the limit hash, and it accepts any prefix of them, with at least one account when one is wanted.

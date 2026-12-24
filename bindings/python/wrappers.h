@@ -386,6 +386,7 @@ PyObject* py_enr_multiaddrs                               (PyObject* self, PyObj
 PyObject* py_enr_consensus_entries                        (PyObject* self, PyObject* args);
 
 PyObject* py_discv5_log_distance                          (PyObject* self, PyObject* args);
+PyObject* py_discv5_bucket_index                         (PyObject* self, PyObject* args);
 PyObject* py_discv5_ecdh                                  (PyObject* self, PyObject* args);
 PyObject* py_discv5_derive_keys                           (PyObject* self, PyObject* args);
 PyObject* py_discv5_id_sign                               (PyObject* self, PyObject* args);
@@ -401,6 +402,8 @@ PyObject* py_discv5_node_step                             (PyObject* self, PyObj
 PyObject* py_discv5_node_send                             (PyObject* self, PyObject* args);
 PyObject* py_discv5_talk_response                         (PyObject* self, PyObject* args);
 PyObject* py_discv5_nodes_match                           (PyObject* self, PyObject* args);
+PyObject* py_discv5_findnode_result                       (PyObject* self, PyObject* args);
+PyObject* py_discv5_split_nodes                           (PyObject* self, PyObject* args);
 PyObject* py_discv5_make_whoareyou                        (PyObject* self, PyObject* args);
 PyObject* py_discv5_read_whoareyou                        (PyObject* self, PyObject* args);
 PyObject* py_discv5_seal_message                          (PyObject* self, PyObject* args);
