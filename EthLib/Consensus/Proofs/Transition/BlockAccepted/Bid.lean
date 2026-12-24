@@ -26,7 +26,7 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 -- The payment of the parent may queue the value of the latest bid of the builder.
 --
--- A deposit raises the balance of the builder, and an exit request may not name its key.
+-- A deposit raises the balance of the builder, and no exit request may come from its address.
 --
 -- The withdrawals lower its balance by what they take off its debt.
 
@@ -52,10 +52,10 @@ theorem BuilderCanPay.of_eq {index : BuilderIndex} {builder : Builder} {amount :
   exact ⟨balance, by rw [builders]; exact found,
     by simpa only [pendingBuilderTotal, payments, withdrawals] using enough⟩
 
-/-- The payment of the parent takes at most the reserve for the latest bid of the builder. -/
+/-- The payment of the parent takes at most the value that an old parent adds. -/
 private theorem BuilderCanPay.settleParentPayment {index : BuilderIndex} {builder : Builder}
     {amount : Nat}
-    (pays : BuilderCanPay state gloas index builder (lateBidValue state gloas index + amount))
+    (pays : BuilderCanPay state gloas index builder (lateParentValue state gloas index + amount))
     (computed : settleParentPayment state gloas = .ok after) :
     BuilderCanPay after gloas index builder amount := by
   obtain ⟨balance, found, enough⟩ := pays
@@ -158,19 +158,21 @@ private theorem BuilderCanPay.processBuilderDepositRequest (izar : .izar ≤ for
       · obtain ⟨_, _, _, _, rfl⟩ := computed
         exact pays.putBuilder same
 
-/-- An exit request for another key keeps what a builder can pay. -/
+/-- An exit request that names another key keeps what a builder can pay.
+
+So does one that names its key from another address than its own. -/
 private theorem BuilderCanPay.processBuilderExitRequest {index : BuilderIndex} {builder : Builder}
     {amount : Nat} {request : BuilderExitRequest}
     (pays : BuilderCanPay state gloas index builder amount)
     (size : (state.builders gloas).data.size < 2 ^ 64)
-    (other : request.pubkey ≠ builder.pubkey)
+    (other : request.pubkey = builder.pubkey → request.sourceAddress ≠ builder.executionAddress)
     (computed : processBuilderExitRequest config state gloas request = .ok after) :
     BuilderCanPay after gloas index builder amount := by
   rcases processBuilderExitRequest_cases computed with rfl |
-    ⟨position, located, active, -, -, exited⟩
+    ⟨position, located, active, address, -, exited⟩
   · exact pays
   obtain ⟨inside, _, rfl⟩ := initiateBuilderExit_eq_ok_iff.mp exited
-  refine pays.putBuilder fun same => other ?_
+  refine pays.putBuilder fun same => ?_
   -- The request names the key of the builder at the position it exits.
   obtain ⟨balance, found, -⟩ := pays
   have named := (Array.findFinIdx?_eq_some_iff.mp located).1
@@ -179,7 +181,9 @@ private theorem BuilderCanPay.processBuilderExitRequest {index : BuilderIndex} {
   rw [← same, Array.getElem?_eq_getElem position.isLt, Option.some.injEq] at found
   have key : (state.builders gloas).data[position].pubkey = builder.pubkey :=
     congrArg (·.pubkey) found
-  exact named.symm.trans key
+  have source : (state.builders gloas).data[position].executionAddress = builder.executionAddress :=
+    congrArg (·.executionAddress) found
+  exact other (named.symm.trans key) (address.symm.trans source)
 
 /-- The withdrawals keep what a builder that has not started to exit can pay.
 
@@ -252,17 +256,17 @@ private theorem BuilderCanPay.processWithdrawals {index : BuilderIndex} {builder
   simp only [builderBalance, kept, found] at lowered
   omega
 
-/-- The parent payload keeps what a builder can pay, beyond the reserve for its latest bid.
+/-- The parent payload keeps what a builder can pay, beyond the value that an old parent adds.
 
 No request of the payload may start the exit of the builder. -/
 theorem BuilderCanPay.processParentExecutionPayload (izar : .izar ≤ fork)
     {index : BuilderIndex} {builder : Builder} {amount : Nat} {body : BeaconBlockBody preset fork}
-    (pays : BuilderCanPay state gloas index builder (lateBidValue state gloas index + amount))
+    (pays : BuilderCanPay state gloas index builder (lateParentValue state gloas index + amount))
     (stays : builder.withdrawableEpoch = FAR_FUTURE_EPOCH)
     (early : getCurrentEpoch state ≠ FAR_FUTURE_EPOCH)
     (size : (after.builders gloas).data.size < 2 ^ 64)
     (other : ∀ request ∈ ((body.parentExecutionRequests gloas).builderExits gloas).data,
-      request.pubkey ≠ builder.pubkey)
+      request.pubkey = builder.pubkey → request.sourceAddress ≠ builder.executionAddress)
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     BuilderCanPay after gloas index builder amount := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
@@ -299,7 +303,8 @@ theorem BuilderCanPay.processParentExecutionPayload (izar : .izar ≤ fork)
     rw [← exitSize]
     exact size
   have walk : ∀ (requests : List BuilderExitRequest) {s t : BeaconState preset fork},
-      (∀ request ∈ requests, request.pubkey ≠ builder.pubkey) →
+      (∀ request ∈ requests, request.pubkey = builder.pubkey →
+        request.sourceAddress ≠ builder.executionAddress) →
       (s.builders gloas).data.size < 2 ^ 64 → BuilderCanPay s gloas index builder amount →
       requests.foldlM (Consensus.processBuilderExitRequest config · gloas ·) s = .ok t →
         BuilderCanPay t gloas index builder amount := by
@@ -345,9 +350,9 @@ structure ValidBid (config : Config) (checks : SignatureChecks) (state : BeaconS
       (body.signedExecutionPayloadBid (by decide)).signatureEmpty = true
   /-- Any other bid is of an active payload builder that signed it and can pay it.
 
-  No request of the parent payload names the key of that builder to exit it.
+  No request of the parent payload asks to exit that builder, with its key and from its address.
 
-  Its balance covers what it owes, the value of its latest unpaid bid, the minimum and the bid. -/
+  Its balance covers what it owes, the value of an old parent, the minimum and the bid. -/
   outside : (body.signedExecutionPayloadBid (by decide)).message.builderIndex ≠
       BUILDER_INDEX_SELF_BUILD →
     ∃ builder, getBuilder state (by decide)
@@ -356,10 +361,10 @@ structure ValidBid (config : Config) (checks : SignatureChecks) (state : BeaconS
       builder.withdrawableEpoch = FAR_FUTURE_EPOCH ∧
       builder.version = PAYLOAD_BUILDER_VERSION ∧
       (∀ request ∈ ((body.parentExecutionRequests (by decide)).builderExits (by decide)).data,
-        request.pubkey ≠ builder.pubkey) ∧
+        request.pubkey = builder.pubkey → request.sourceAddress ≠ builder.executionAddress) ∧
       pendingBuilderTotal state (by decide)
           (body.signedExecutionPayloadBid (by decide)).message.builderIndex +
-        lateBidValue state (by decide)
+        lateParentValue state (by decide)
           (body.signedExecutionPayloadBid (by decide)).message.builderIndex +
         preset.MIN_DEPOSIT_AMOUNT.toNat +
         (body.signedExecutionPayloadBid (by decide)).message.value.toNat ≤
@@ -413,7 +418,7 @@ theorem processExecutionPayloadBid_exists_ok {state parented headed withdrawn :
       valid.outside self
     have pays : BuilderCanPay state (by decide)
         (block.body.signedExecutionPayloadBid (by decide)).message.builderIndex builder
-        (lateBidValue state (by decide)
+        (lateParentValue state (by decide)
           (block.body.signedExecutionPayloadBid (by decide)).message.builderIndex +
           (preset.MIN_DEPOSIT_AMOUNT.toNat +
             (block.body.signedExecutionPayloadBid (by decide)).message.value.toNat)) :=
