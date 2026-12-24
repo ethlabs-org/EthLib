@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveEntrants
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveEntrants
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinKeyPath
 import EthLib.Consensus.Proofs.AccountableSafetyPq.CapRise
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreWindow

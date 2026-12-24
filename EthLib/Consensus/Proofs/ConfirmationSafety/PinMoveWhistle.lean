@@ -1,8 +1,8 @@
 module
 
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveShared
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveActive
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveOrbit
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveShared
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveActive
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveOrbit
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveActivation
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreWindow
 import EthLib.Consensus.Proofs.Transition.RetiredValidator

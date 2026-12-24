@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveWindow
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveWindow
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowRun
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.RefillTargets
 

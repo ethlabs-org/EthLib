@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveWindow
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveWindow
 import EthLib.Consensus.Proofs.Transition.BranchLedger
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBranchDrift
 import Batteries.Data.UInt

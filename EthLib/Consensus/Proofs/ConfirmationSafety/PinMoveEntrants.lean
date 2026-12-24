@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveMember
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveMember
 import EthLib.Consensus.Proofs.AccountableSafetyPq.CapRise
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinSlashCharge
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreWindow
@@ -8,7 +8,7 @@ import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBridgeBound
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.ActiveKeptPq
 -- The private fact that a validator active in the window counts as active.
-import all EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveOrbit
+import all EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveOrbit
 
 /-!
 # What the validators that enter a core can move

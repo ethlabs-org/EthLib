@@ -1,7 +1,7 @@
 module
 
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveDebit
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveDue
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveDebit
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveDue
 
 /-!
 # The floor on the active stake in the window

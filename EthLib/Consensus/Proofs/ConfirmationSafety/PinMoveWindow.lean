@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMovePrices
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMovePrices
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveCharge
 import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
 import EthLib.Consensus.Proofs.Transition.BranchLedger

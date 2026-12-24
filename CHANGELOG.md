@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: imports for fast confirmation safety
+
+The fast confirmation safety proofs use both fork choice and accountable safety.
+They now sit above both directories so fork choice no longer depends on proofs that import it.
+The theorem names and statements stay the same.
+
+- Replace `EthLib.Consensus.Proofs.ForkChoice.FastConfirmation` with `EthLib.Consensus.Proofs.ConfirmationSafety.FastConfirmation` for the whole collection.
+- For `FastConfirmationSafety` and `FastConfirmationUncharged`, replace `Proofs.ForkChoice` with `Proofs.ConfirmationSafety`.
+- For `PinMovePrices`, `PinMoveWindow`, `PinMoveDebit`, `PinMoveDue`, `PinMoveLanding`, `PinMoveActive`, `PinMoveShared`, `PinMoveOrbit`, `PinMoveWhistle`, `PinMoveTotal`, `PinMoveMember`, `PinMoveEntrants`, `PinMoveBranch`, `PinMoveCall` and `PinMoveDrift`, replace `Proofs.ForkChoice.FastConfirmation` with `Proofs.ConfirmationSafety`.
+
 ### Added: a mainnet chain theorem at Izar from 48 million ETH, for 4,441 epochs
 
 The 1,894-epoch theorem starts from at most 36 million ETH and allows 10,000 ETH of deposits in a block, so it leaves out many mainnet windows.
