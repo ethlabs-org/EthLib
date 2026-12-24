@@ -118,7 +118,9 @@ theorem ChainHolds.izarBlockRoom {engine : ExecutionEngine Preset.mainnet .pq}
           partials := holds.bounded.partialWithdrawals (by decide)
           early := fun same => by
             have := congrArg UInt64.toNat same
-            omega }
+            omega
+          votes := fun before => absurd before (by decide)
+          period := fun before => absurd before (by decide) }
       requests :=
         { exits := holds.exitRoom (by decide) conditions (Nat.le_refl _) covers (by decide)
             raised within (partialExitCost_le_limits bounded ((Nat.le_add_right _ _).trans funded))

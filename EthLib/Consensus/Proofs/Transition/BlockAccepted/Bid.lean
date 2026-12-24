@@ -6,7 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Signed
 import all EthLib.Consensus.Proofs.Transition.BuilderDebtWithdrawals
 
 /-!
-# Proofs: the bid of a valid Izar block passes
+# Proofs: the bid of a valid block from Gloas passes
 
 The bid is checked after the parent payload and the withdrawals of the block.
 
@@ -106,7 +106,7 @@ private theorem BuilderCanPay.addBuilderToRegistry {index : BuilderIndex} {build
     exact found
 
 /-- A builder deposit keeps what a builder that has not started to exit can pay. -/
-private theorem BuilderCanPay.processBuilderDepositRequest (izar : .izar ≤ fork)
+private theorem BuilderCanPay.processBuilderDepositRequest
     {index : BuilderIndex} {builder : Builder} {amount : Nat} {request : BuilderDepositRequest}
     (pays : BuilderCanPay state gloas index builder amount)
     (stays : builder.withdrawableEpoch = FAR_FUTURE_EPOCH)
@@ -118,9 +118,19 @@ private theorem BuilderCanPay.processBuilderDepositRequest (izar : .izar ≤ for
   · cases computed
     exact pays
   unfold applyBuilderDepositRequest at computed
-  simp only [izar, ↓reduceIte] at computed
+  dsimp only at computed
   split at computed
-  · obtain ⟨position, checked, rest⟩ := bind_ok_iff.mp computed
+  · by_cases izar : .izar ≤ fork
+    rotate_left
+    · -- Before Izar the key registers a builder, or nothing changes.
+      simp only [izar, ↓reduceIte] at computed
+      obtain ⟨verdict, -, computed⟩ := bind_ok_iff.mp computed
+      split at computed
+      · exact (pays.addBuilderToRegistry stays early computed).1
+      · cases computed
+        exact pays
+    simp only [izar, ↓reduceIte] at computed
+    obtain ⟨position, checked, rest⟩ := bind_ok_iff.mp computed
     obtain ⟨added, addedOk, exited⟩ := bind_ok_iff.mp rest
     rw [liftAccessor_ok, liftArith, mapError_ok_iff] at checked
     have value := (Uint64.ofNatChecked_ok_iff.mp checked).2
@@ -259,7 +269,7 @@ private theorem BuilderCanPay.processWithdrawals {index : BuilderIndex} {builder
 /-- The parent payload keeps what a builder can pay, beyond the value that an old parent adds.
 
 No request of the payload may start the exit of the builder. -/
-theorem BuilderCanPay.processParentExecutionPayload (izar : .izar ≤ fork)
+theorem BuilderCanPay.processParentExecutionPayload
     {index : BuilderIndex} {builder : Builder} {amount : Nat} {body : BeaconBlockBody preset fork}
     (pays : BuilderCanPay state gloas index builder (lateParentValue state gloas index + amount))
     (stays : builder.withdrawableEpoch = FAR_FUTURE_EPOCH)
@@ -283,7 +293,7 @@ theorem BuilderCanPay.processParentExecutionPayload (izar : .izar ≤ fork)
   have deposited := foldlM_ok_invariant (fun s : BeaconState preset fork =>
       s.slot = state.slot ∧ BuilderCanPay s gloas index builder amount)
     (fun s _ _ before ok => by
-      refine ⟨?_, before.2.processBuilderDepositRequest izar stays
+      refine ⟨?_, before.2.processBuilderDepositRequest stays
         (by simpa only [getCurrentEpoch, before.1] using early) ok⟩
       obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
       exact before.1) ⟨slot, paid⟩ buildersOk
@@ -326,72 +336,77 @@ theorem BuilderCanPay.processParentExecutionPayload (izar : .izar ≤ fork)
 
 /-! ## The bid -/
 
-/-- The conditions on the bid of an Izar block, on the state at its slot before the block. -/
-structure ValidBid (config : Config) (checks : SignatureChecks) (state : BeaconState preset .pq)
-    (body : BeaconBlockBody preset .pq) : Prop where
+/-- The conditions on the bid of a block from Gloas, on the state at its slot before the block. -/
+structure ValidBid (config : Config) (checks : SignatureChecks) (state : BeaconState preset fork)
+    (gloas : .glamsterdam ≤ fork) (body : BeaconBlockBody preset fork) : Prop where
   /-- It is for the slot of the state. -/
-  slot : (body.signedExecutionPayloadBid (by decide)).message.slot = state.slot
+  slot : (body.signedExecutionPayloadBid gloas).message.slot = state.slot
   /-- Its payload is a new block of the execution layer. -/
-  blockHash : (body.signedExecutionPayloadBid (by decide)).message.blockHash ≠
-    (body.signedExecutionPayloadBid (by decide)).message.parentBlockHash
+  blockHash : (body.signedExecutionPayloadBid gloas).message.blockHash ≠
+    (body.signedExecutionPayloadBid gloas).message.parentBlockHash
   /-- It names the block root at the slot before that of the state. -/
   parentRoot : getBlockRootAtSlot state (state.slot - 1) =
-    .ok (body.signedExecutionPayloadBid (by decide)).message.parentBlockRoot
+    .ok (body.signedExecutionPayloadBid gloas).message.parentBlockRoot
   /-- It names the mix of the current epoch. -/
   randao : getRandaoMix state (getCurrentEpoch state) =
-    .ok (body.signedExecutionPayloadBid (by decide)).message.prevRandao
+    .ok (body.signedExecutionPayloadBid gloas).message.prevRandao
   /-- It commits to at most the blobs of a block at the current epoch. -/
-  blobs : (body.signedExecutionPayloadBid (by decide)).message.blobKzgCommitments.data.size ≤
+  blobs : (body.signedExecutionPayloadBid gloas).message.blobKzgCommitments.data.size ≤
     (config.getBlobParameters (getCurrentEpoch state)).maxBlobsPerBlock.toNat
   /-- A bid of the proposer itself has no value and the empty signature. -/
-  selfBuilt : (body.signedExecutionPayloadBid (by decide)).message.builderIndex =
+  selfBuilt : (body.signedExecutionPayloadBid gloas).message.builderIndex =
       BUILDER_INDEX_SELF_BUILD →
-    (body.signedExecutionPayloadBid (by decide)).message.value = 0 ∧
-      (body.signedExecutionPayloadBid (by decide)).signatureEmpty = true
+    (body.signedExecutionPayloadBid gloas).message.value = 0 ∧
+      (body.signedExecutionPayloadBid gloas).signatureEmpty = true
   /-- Any other bid is of an active payload builder that signed it and can pay it.
 
   No request of the parent payload asks to exit that builder, with its key and from its address.
 
   Its balance covers what it owes, the value of an old parent, the minimum and the bid. -/
-  outside : (body.signedExecutionPayloadBid (by decide)).message.builderIndex ≠
+  outside : (body.signedExecutionPayloadBid gloas).message.builderIndex ≠
       BUILDER_INDEX_SELF_BUILD →
-    ∃ builder, getBuilder state (by decide)
-        (body.signedExecutionPayloadBid (by decide)).message.builderIndex = .ok builder ∧
+    ∃ builder, getBuilder state gloas
+        (body.signedExecutionPayloadBid gloas).message.builderIndex = .ok builder ∧
       builder.depositEpoch < state.finalizedCheckpoint.epoch ∧
       builder.withdrawableEpoch = FAR_FUTURE_EPOCH ∧
       builder.version = PAYLOAD_BUILDER_VERSION ∧
-      (∀ request ∈ ((body.parentExecutionRequests (by decide)).builderExits (by decide)).data,
+      (∀ request ∈ ((body.parentExecutionRequests gloas).builderExits gloas).data,
         request.pubkey = builder.pubkey → request.sourceAddress ≠ builder.executionAddress) ∧
-      pendingBuilderTotal state (by decide)
-          (body.signedExecutionPayloadBid (by decide)).message.builderIndex +
-        lateParentValue state (by decide)
-          (body.signedExecutionPayloadBid (by decide)).message.builderIndex +
+      pendingBuilderTotal state gloas
+          (body.signedExecutionPayloadBid gloas).message.builderIndex +
+        lateParentValue state gloas
+          (body.signedExecutionPayloadBid gloas).message.builderIndex +
         preset.MIN_DEPOSIT_AMOUNT.toNat +
-        (body.signedExecutionPayloadBid (by decide)).message.value.toNat ≤
+        (body.signedExecutionPayloadBid gloas).message.value.toNat ≤
           builder.balance.toNat ∧
-      XmssSigned config checks state builder.xmssPubkey DOMAIN_BEACON_BUILDER none
-        (body.signedExecutionPayloadBid (by decide)).message
-        ((body.signedExecutionPayloadBid (by decide)).xmssSignature (by decide))
+      -- The signature is a BLS one before Izar, and a leanXMSS one from Izar.
+      (∀ before : fork < .izar, BlsSigned config checks state builder.pubkey DOMAIN_BEACON_BUILDER
+        none (body.signedExecutionPayloadBid gloas).message
+        ((body.signedExecutionPayloadBid gloas).signature before)) ∧
+      ∀ izar : .izar ≤ fork, XmssSigned config checks state builder.xmssPubkey
+        DOMAIN_BEACON_BUILDER none (body.signedExecutionPayloadBid gloas).message
+        ((body.signedExecutionPayloadBid gloas).xmssSignature izar)
 
 /-- The bid of a valid block passes after the parent payload, the header and the withdrawals. -/
 theorem processExecutionPayloadBid_exists_ok {state parented headed withdrawn :
-      BeaconState preset .pq} {block : BeaconBlock preset .pq}
-    (valid : ValidBid config checks state block.body)
+      BeaconState preset fork} {block : BeaconBlock preset fork}
+    (valid : ValidBid config checks state gloas block.body)
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (fresh : state.latestBlockHeader.slot < state.slot)
     (early : getCurrentEpoch state ≠ FAR_FUTURE_EPOCH)
-    (debt : BuilderDebtCovered state (by decide))
+    (debt : BuilderDebtCovered state gloas)
     (validatorsFit : headed.validators.data.size ≤ 2 ^ 40)
-    (buildersFit : (headed.builders (by decide)).data.size ≤ 2 ^ 40)
-    (parentOk : processParentExecutionPayload config checks state (by decide) block.body =
+    (buildersFit : (headed.builders gloas).data.size ≤ 2 ^ 40)
+    (parentOk : processParentExecutionPayload config checks state gloas block.body =
       .ok parented)
-    (hash : parented.latestBlockHash (by decide) =
-      (block.body.signedExecutionPayloadBid (by decide)).message.parentBlockHash)
+    (hash : parented.latestBlockHash gloas =
+      (block.body.signedExecutionPayloadBid gloas).message.parentBlockHash)
     (headedOk : processBlockHeader parented block = .ok headed)
-    {payload : Until .glamsterdam .pq (ExecutionPayload preset .pq)}
-    (withdrawnOk : processWithdrawals headed (by decide) payload = .ok withdrawn) :
-    ∃ bidded, processExecutionPayloadBid config checks withdrawn (by decide)
-      (block.body.signedExecutionPayloadBid (by decide)) = .ok bidded := by
+    {payload : Until .glamsterdam fork (ExecutionPayload preset fork)}
+    (withdrawnOk : processWithdrawals headed (Nat.le_trans (by decide) gloas) payload =
+      .ok withdrawn) :
+    ∃ bidded, processExecutionPayloadBid config checks withdrawn gloas
+      (block.body.signedExecutionPayloadBid gloas) = .ok bidded := by
   -- The three steps keep what the bid reads, but for the latest block hash.
   have parent := payloadInputs_processParentExecutionPayload parentOk
   have header := payloadInputs_processBlockHeader headedOk
@@ -403,25 +418,25 @@ theorem processExecutionPayloadBid_exists_ok {state parented headed withdrawn :
     paid.blockRoots.trans (header.blockRoots.trans parent.blockRoots)
   have mixes : withdrawn.randaoMixes = state.randaoMixes :=
     paid.randaoMixes.trans (header.randaoMixes.trans parent.randaoMixes)
-  have latest : withdrawn.latestBlockHash (by decide) =
-      (block.body.signedExecutionPayloadBid (by decide)).message.parentBlockHash :=
+  have latest : withdrawn.latestBlockHash gloas =
+      (block.body.signedExecutionPayloadBid gloas).message.parentBlockHash :=
     (congrFun (paid.latestBlockHash.trans header.latestBlockHash) _).trans hash
   have epoch : getCurrentEpoch withdrawn = getCurrentEpoch state := by
     simp only [getCurrentEpoch, slot]
-  have builderOk : checkBidBuilder config checks withdrawn (by decide)
-      (block.body.signedExecutionPayloadBid (by decide)) = .ok () := by
-    by_cases self : (block.body.signedExecutionPayloadBid (by decide)).message.builderIndex =
+  have builderOk : checkBidBuilder config checks withdrawn gloas
+      (block.body.signedExecutionPayloadBid gloas) = .ok () := by
+    by_cases self : (block.body.signedExecutionPayloadBid gloas).message.builderIndex =
         BUILDER_INDEX_SELF_BUILD
     · obtain ⟨value, signature⟩ := valid.selfBuilt self
       simp [checkBidBuilder, self, value, signature, ensure]
-    obtain ⟨builder, found, finalized, stays, version, other, enough, signed⟩ :=
+    obtain ⟨builder, found, finalized, stays, version, other, enough, blsSigned, xmssSigned⟩ :=
       valid.outside self
-    have pays : BuilderCanPay state (by decide)
-        (block.body.signedExecutionPayloadBid (by decide)).message.builderIndex builder
-        (lateParentValue state (by decide)
-          (block.body.signedExecutionPayloadBid (by decide)).message.builderIndex +
+    have pays : BuilderCanPay state gloas
+        (block.body.signedExecutionPayloadBid gloas).message.builderIndex builder
+        (lateParentValue state gloas
+          (block.body.signedExecutionPayloadBid gloas).message.builderIndex +
           (preset.MIN_DEPOSIT_AMOUNT.toNat +
-            (block.body.signedExecutionPayloadBid (by decide)).message.value.toNat)) :=
+            (block.body.signedExecutionPayloadBid gloas).message.value.toNat)) :=
       ⟨builder.balance, getBuilder_eq_ok_iff.mp found, by omega⟩
     -- The header keeps the builders and what they owe.
     obtain ⟨settled, -, -⟩ := debt.headed parentOk headedOk
@@ -430,7 +445,7 @@ theorem processExecutionPayloadBid_exists_ok {state parented headed withdrawn :
         headed.builderPendingWithdrawals = parented.builderPendingWithdrawals := by
       obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headedOk
       exact ⟨rfl, rfl, rfl⟩
-    have headedPays := (pays.processParentExecutionPayload (by decide) stays early
+    have headedPays := (pays.processParentExecutionPayload stays early
       (Nat.lt_of_le_of_lt (builders.1 ▸ buildersFit) (by decide)) other parentOk).of_eq
         builders.1 builders.2.1 builders.2.2
     have headedSlot : headed.slot = state.slot := header.slot.trans parent.slot
@@ -438,28 +453,37 @@ theorem processExecutionPayloadBid_exists_ok {state parented headed withdrawn :
       (by simpa only [getCurrentEpoch, headedSlot] using early) settled validatorsFit buildersFit
       withdrawnOk
     have read := getBuilder_eq_ok_iff.mpr kept
-    have small : pendingBuilderTotal withdrawn (by decide)
-        (block.body.signedExecutionPayloadBid (by decide)).message.builderIndex < 2 ^ 64 := by
+    have small : pendingBuilderTotal withdrawn gloas
+        (block.body.signedExecutionPayloadBid gloas).message.builderIndex < 2 ^ 64 := by
       have := balance.toNat_lt
       omega
     have covered := canBuilderCoverBid_eq_ok_true_iff.mpr ⟨_, _, read,
       getPendingBalanceToWithdrawForBuilder_ok_iff.mpr ⟨small, toNat_toUInt64 small⟩,
       (by rw [toNat_toUInt64 small]; omega :
-        preset.MIN_DEPOSIT_AMOUNT.toNat + (pendingBuilderTotal withdrawn (by decide)
-          (block.body.signedExecutionPayloadBid (by decide)).message.builderIndex).toUInt64.toNat +
-          (block.body.signedExecutionPayloadBid (by decide)).message.value.toNat ≤
+        preset.MIN_DEPOSIT_AMOUNT.toNat + (pendingBuilderTotal withdrawn gloas
+          (block.body.signedExecutionPayloadBid gloas).message.builderIndex).toUInt64.toNat +
+          (block.body.signedExecutionPayloadBid gloas).message.value.toNat ≤
             balance.toNat)⟩
-    obtain ⟨domain, root, domainOk, rootOk, verified⟩ := signed.of_kept slot frame.forkVersions
-      frame.genesisValidatorsRoot
-    have izar : Fork.izar ≤ Fork.pq := by decide
+    have verifies : verifyExecutionPayloadBidSignature config checks withdrawn gloas
+        (block.body.signedExecutionPayloadBid gloas) = .ok true := by
+      by_cases izar : .izar ≤ fork
+      · obtain ⟨domain, root, domainOk, rootOk, verified⟩ := (xmssSigned izar).of_kept slot
+          frame.forkVersions frame.genesisValidatorsRoot
+        simp only [verifyExecutionPayloadBidSignature, builderSigningRoot, domainOk, rootOk, izar,
+          ↓reduceDIte, getBuilderXmssPubkey, read, verified, liftAccessor, liftSsz,
+          Except.mapError, bind, Except.bind, pure, Except.pure]
+      · obtain ⟨domain, root, domainOk, rootOk, verified⟩ :=
+          (blsSigned (Nat.lt_of_not_le izar)).of_kept slot frame.forkVersions
+            frame.genesisValidatorsRoot
+        simp only [verifyExecutionPayloadBidSignature, builderSigningRoot, domainOk, rootOk, izar,
+          ↓reduceDIte, read, verified, liftAccessor, liftSsz, Except.mapError, bind, Except.bind,
+          pure, Except.pure]
     have final : withdrawn.finalizedCheckpoint = state.finalizedCheckpoint := frame.finalized
     simp only [checkBidBuilder, self, ↓reduceIte, isActiveBuilder, read, final, finalized, stays,
-      version, covered, verifyExecutionPayloadBidSignature, builderSigningRoot, domainOk, rootOk,
-      izar, ↓reduceDIte, getBuilderXmssPubkey, verified, ensure, liftAccessor, liftSsz,
-      Except.mapError, bind, Except.bind, pure, Except.pure, beq_self_eq_true, decide_true,
-      Bool.and_self]
-  have checked : checkExecutionPayloadBid config checks withdrawn (by decide)
-      (block.body.signedExecutionPayloadBid (by decide)) = .ok () := by
+      version, covered, verifies, ensure, liftAccessor, Except.mapError, bind, Except.bind,
+      pure, Except.pure, beq_self_eq_true, decide_true, Bool.and_self]
+  have checked : checkExecutionPayloadBid config checks withdrawn gloas
+      (block.body.signedExecutionPayloadBid gloas) = .ok () := by
     refine checkExecutionPayloadBid_ok_iff.mpr
       ⟨builderOk, ?_, ?_, ?_, latest.symm, valid.blockHash, ?_, ?_⟩
     · rw [epoch]
@@ -475,11 +499,11 @@ theorem processExecutionPayloadBid_exists_ok {state parented headed withdrawn :
       rw [epoch, mixes]
       exact valid.randao
   -- A bid with a value records its payment, at the position of its slot.
-  have recorded : ∃ recorded, recordBidPayment withdrawn (by decide)
-      (block.body.signedExecutionPayloadBid (by decide)).message = .ok recorded := by
+  have recorded : ∃ recorded, recordBidPayment withdrawn gloas
+      (block.body.signedExecutionPayloadBid gloas).message = .ok recorded := by
     unfold recordBidPayment
     split
-    · have fulu : Fork.fusaka ≤ Fork.pq := by decide
+    · have fulu : Fork.fusaka ≤ fork := Nat.le_trans (by decide) gloas
       simp only [getBeaconProposerIndex, fulu, slots, bidPaymentPosition, liftAccessor,
         Except.mapError, ↓reduceDIte, bind, Except.bind, pure, Except.pure]
       exact ⟨_, rfl⟩

@@ -81,13 +81,13 @@ theorem slashings_exists_ok_of_operationsInput (ordered : ExitsOrdered state)
       refine before.of_frame frame fun validator read => ?_
       obtain ⟨old, found, slashable, -⟩ := before.slashable
       obtain ⟨current, readAgain, still⟩ :=
-        isSlashableValidator_operationsInput ordered started found slashable
+        isSlashableValidator_operationsInput (by decide) ordered started found slashable
       cases read.symm.trans readAgain
       exact still)
     valid.proposersApart
     (fun position slashing found => (valid.attesterSlashings position slashing
       (by simpa using found)).of_frame frame fun index _ outside _ read slashable =>
-        ⟨outside, isSlashableValidator_operationsInput ordered started read slashable⟩)
+        ⟨outside, isSlashableValidator_operationsInput (by decide) ordered started read slashable⟩)
   exact ⟨proposed, first, proposedOk, slashedOk⟩
 
 /-! ## The attestations -/
@@ -261,11 +261,11 @@ end Steps
 structure ValidIzarBlock (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset .pq) (block : BeaconBlock preset .pq) : Prop where
   /-- The header is that of the proposer of the slot, on the latest block. -/
-  header : ValidHeader state block
+  header : ValidHeader config checks state block
   /-- The requests of the parent payload are those that its bid commits to. -/
   parent : ValidParent config state (by decide) block.body
   /-- The bid is a self-build of no value, or one that an active builder signed and can pay. -/
-  bid : ValidBid config checks state block.body
+  bid : ValidBid config checks state (by decide) block.body
   /-- The slashings and the attestations are valid. -/
   operations : ValidOperations config checks state block.body
 
@@ -274,7 +274,7 @@ structure IzarBlockRoom (config : Config) (checks : SignatureChecks)
     (engine : ExecutionEngine preset .pq) (state : BeaconState preset .pq)
     (block : BeaconBlock preset .pq) (budget scoreBound scale : Nat) : Prop where
   /-- The steps before the operations have room. -/
-  start : StartRoom config state block.body
+  start : StartRoom config state (by decide) block.body
   /-- So do the withdrawal and consolidation requests of the parent payload. -/
   requests : ParentRequestsRoom config state
     (partialExitCost preset (balanceSum state) block.body)
@@ -304,7 +304,7 @@ theorem processBlock_exists_ok_of_valid [LawfulSszType (BeaconBlockBody preset .
   obtain ⟨after, operated⟩ := processOperations_exists_ok_of_valid apart
     room.start.invariant.exitsOrdered room.slashings.exits.inRange room.nodup valid.operations
     started
-    (room.slashings.operationsInput apart room.requests.exits started)
+    (room.slashings.operationsInput (by decide) apart room.requests.exits started)
     (fun proposed first proposedOk slashedOk => room.attesting first ⟨input, proposed, started,
       by rw [← Array.foldlM_toList]; exact proposedOk,
       by rw [List.take_of_length_le (by simp)]; exact slashedOk⟩)

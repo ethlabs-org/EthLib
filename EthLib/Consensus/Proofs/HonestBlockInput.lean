@@ -16,6 +16,7 @@ import EthLib.Consensus.Proofs.Transition.Invariants
 import EthLib.Consensus.Proofs.Transition.MixesKept
 import EthLib.Consensus.Proofs.Transition.PayloadInputs
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
+import EthLib.Consensus.Proofs.Transition.Totality.Slot
 
 /-!
 # Proofs: the block of an honest proposer passes the steps before its operations
@@ -466,28 +467,6 @@ private theorem randaoRevealValid_honest_vrf (pq : .izar ≤ fork)
     randaoRevealValid config .bls state body proposerIndex proposer = .ok true := by
   rw [randaoRevealValid_of_pq_le pq, root, reveal, isValidVrfProof_computeVrfProof seed inTree]
 
-/-- The vote on the deposit contract passes when the votes leave room for one more. -/
-private theorem processEth1Data_room (before : fork < .hegota) {state : BeaconState preset fork}
-    {body : BeaconBlockBody preset fork}
-    (room : (state.eth1DataVotes before).data.size <
-      preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat)
-    (fits : preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64) :
-    ∃ after, processEth1Data before state body = .ok after := by
-  -- The length of the period is a product that does not overflow.
-  have product : Uint64.mulChecked preset.EPOCHS_PER_ETH1_VOTING_PERIOD preset.SLOTS_PER_EPOCH =
-      .ok (preset.EPOCHS_PER_ETH1_VOTING_PERIOD * preset.SLOTS_PER_EPOCH) :=
-    Uint64.mulChecked_ok_iff.mpr ⟨fits, by rw [UInt64.toNat_mul]; omega⟩
-  have bound : ((state.eth1DataVotes before).data.push (body.eth1Data before)).size ≤
-      preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat := by
-    rw [Array.size_push]
-    omega
-  unfold processEth1Data
-  simp only [bound, ↓reduceDIte, liftAccessor, liftArith, product, Except.mapError, bind,
-    Except.bind, pure, Except.pure]
-  split
-  · exact ⟨_, rfl⟩
-  · exact ⟨_, rfl⟩
-
 /-! ## The budget -/
 
 /-- A step that keeps the registry and the number of balances, and raises no balance.
@@ -760,7 +739,7 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
       processEth1Data early revealed block.body else pure revealed) = .ok input := by
     by_cases early : fork < .hegota
     · simp only [early, ↓reduceDIte]
-      refine processEth1Data_room early ?_ periodFits
+      refine processEth1Data_exists_ok early ?_ periodFits
       rw [revealedEq]
       show (executed.eth1DataVotes early).data.size < _
       rw [votesE]
