@@ -773,7 +773,8 @@ theorem HonestVote.accepted {duty : BeaconState preset .pq} {vote : SingleAttest
     simp [honest.epoch]
   unfold validateSingleAttestationAtTarget
   simp only [List.contains_eq_mem, member, fresh, dataIndex, voted, clock, epoch, izar,
-    finalizedBefore, finalizedOn, targetOf, plausible, stateOf, countOf, inRange, committeeOf, attesterOf, rootOf,
+    finalizedBefore, finalizedOn, targetOf, plausible, stateOf, countOf, inRange, committeeOf,
+    attesterOf, rootOf,
     signed, passes.source, payloadPasses, decide_true, decide_false, Bool.not_false,
     beq_self_eq_true, bind, Except.bind, Except.mapError, ignoreUnless_andThenM,
     rejectUnless_andThenM, accept_andThenM, ↓reduceIte]
