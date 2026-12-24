@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `queuePreActivation_steps` (new, `Consensus/Proofs/Transition/Upgrade.lean`) states the steps of queueing a validator that is not yet active, at the Electra upgrade ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
+  It reads the validator and its balance, appends one pending deposit of that balance, sets the balance to 0, and resets the effective balance and the eligibility epoch of the validator.
+  The 26 proofs that unfolded `queuePreActivation` for a successful run, `queuePreActivation_writes` and `electraKept_queuePreActivation` among them, now read it from the lemma.
+  No existing statement changes.
+
 - In Lean, `passPendingConsolidations_steps` (new, `Consensus/Proofs/Transition/Requests.lean`) states one step of a successful pass over the pending consolidations ([#7249](https://github.com/ethereum/EthLib/pull/7249)).
   The pass reads the source of the first entry and drops the entry when the source is slashed.
   Otherwise it stops at a source that cannot yet withdraw in the next epoch, or moves the smaller of the balance and the effective balance from the source to the target.
