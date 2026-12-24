@@ -64,8 +64,8 @@ theorem builderRegistrationsBounded_of_chainSteps {bound : Nat}
   | tail _ step ih => exact step.builderRegistrationsBounded ih
 
 /-- A history of bounded blocks is a run of steps of a chain. -/
-theorem ScenarioChainWithinAt.chainSteps {forked reached : ForkedBeaconState Preset.mainnet}
-    (chain : ScenarioChainWithinAt config limits least checks forked count spent reached) :
+theorem ScenarioChainAboveFloor.chainSteps {forked reached : ForkedBeaconState Preset.mainnet}
+    (chain : ScenarioChainAboveFloor config limits least checks forked count spent reached) :
     Relation.ReflTransGen (ChainStep config checks) forked reached := by
   induction chain with
   | start => exact .refl
@@ -362,6 +362,24 @@ private theorem EmptyRun.next {first : Nat} {origin forked next : ForkedBeaconSt
       exact (run.previous early late (by omega)).of_advanceSlotAcross late computed (by
         split at moves <;> omega)
 
+/-- In the first two epochs of an advance, the epoch ends before PQ meet the condition on signers.
+
+From Altair it says something only with less than 3 million ETH active (`signerStakeFloor`). -/
+def SignersEarlyBelowFloor (config : Config) (checks : SignatureChecks)
+    {preset : Preset} (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
+  ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
+    (getCurrentEpoch reached.state).toNat < (getCurrentEpoch forked.state).toNat + 2 →
+    (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+    ∀ cached, processSlot reached.state = .ok cached → reached.fork < .pq →
+      SignersWithinActiveBelowFloor cached
+
+/-- `SignersEarlyBeforePq` asks for the signers at any active stake, so it gives this condition. -/
+theorem SignersEarlyBeforePq.belowFloor {preset : Preset} {forked : ForkedBeaconState preset}
+    {count : Nat} (signers : SignersEarlyBeforePq config checks forked count) :
+    SignersEarlyBelowFloor config checks forked count :=
+  fun steps below reached reachedOk first boundary cached cachedOk early _ =>
+    signers steps below reached reachedOk first boundary cached cachedOk early
+
 /-- **After a chain of bounded blocks, the empty slots that follow need few conditions.**
 
 They need the signers and the floors only in the epoch of the last block and the next one.
@@ -378,7 +396,7 @@ private theorem processSlotsAcross_exists_ok_of_scenarioEmpty {count first : Nat
     (quietRun : PqRunConditions Preset.mainnet config
       (start.chainTop Preset.mainnet step epochs) budget epochs)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
-    (chain : ScenarioChainWithinAt config limits least checks forked count spent reached)
+    (chain : ScenarioChainAboveFloor config limits least checks forked count spent reached)
     (spentLe : spent ≤ step.allowance)
     (later : reached.state.slot < slot)
     -- The advance ends within the epochs of the chain.
@@ -391,7 +409,7 @@ private theorem processSlotsAcross_exists_ok_of_scenarioEmpty {count first : Nat
     -- At Heze the start has at most `2^64` builder registrations, beyond those of its past blocks.
     (registered : BuilderRegistrationsBounded first forked) (few : first ≤ 2 ^ 64)
     -- Before Izar, at the end of the epoch of the last block and of the next one.
-    (signers : SignersEarlyBeforePq config checks reached (slot.toNat - reached.state.slot.toNat))
+    (signers : SignersEarlyBelowFloor config checks reached (slot.toNat - reached.state.slot.toNat))
     -- The same two epoch ends, if the last block is already at Izar.
     (floors : .pq ≤ reached.fork → ScenarioEndsFromAt config least checks reached
       (min (slot.toNat - reached.state.slot.toNat) (64 - reached.state.slot.toNat % 32)))
@@ -420,7 +438,8 @@ private theorem processSlotsAcross_exists_ok_of_scenarioEmpty {count first : Nat
     (Ahead := fun f =>
       ((getCurrentEpoch f.state).toNat < (getCurrentEpoch reached.state).toNat + 2 →
         (f.state.slot.toNat + 1) % Preset.mainnet.SLOTS_PER_EPOCH.toNat = 0 →
-        ∀ cached, processSlot f.state = .ok cached → f.fork < .pq → SignersWithinActive cached) ∧
+        ∀ cached, processSlot f.state = .ok cached → f.fork < .pq →
+          SignersWithinActiveBelowFloor cached) ∧
       (.pq ≤ reached.fork →
         (getCurrentEpoch f.state).toNat < (getCurrentEpoch reached.state).toNat + 2 →
         ScenarioEndsFromAt config least checks f 1) ∧
@@ -441,12 +460,14 @@ private theorem processSlotsAcross_exists_ok_of_scenarioEmpty {count first : Nat
         run.holds.sized_of_gloas cond here gloas (run.registered.lt few)
       have signed : (f.state.slot.toNat + 1) % Preset.mainnet.SLOTS_PER_EPOCH.toNat = 0 →
           ∀ cached, processSlot f.state = .ok cached → f.fork < .pq →
-            SignersWithinActive cached := fun boundary cached cachedOk early => by
+            SignersWithinActive cached ∨ StakeCovers budget
+              (Preset.mainnet.epochIssuanceBeforeAltair budget + (step.spend spent).epochOrbit)
+              cached := fun boundary cached cachedOk early => by
         by_cases first : (getCurrentEpoch f.state).toNat <
             (getCurrentEpoch reached.state).toNat + 2
-        · exact stepSigners first boundary cached cachedOk early
+        · exact numbers.signersOrStake (stepSigners first boundary cached cachedOk early)
         · obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
-          exact (run.quiet (by omega)).signers
+          exact .inl (run.quiet (by omega)).signers
       have aligned : IzarAlignment Preset.mainnet f.fork := by intro _; decide
       -- An epoch end from Izar meets its open inputs, or reads no signer.
       have pqEpoch : (f.state.slot.toNat + 1) % Preset.mainnet.SLOTS_PER_EPOCH.toNat = 0 →
@@ -466,8 +487,8 @@ private theorem processSlotsAcross_exists_ok_of_scenarioEmpty {count first : Nat
             exact numbers.epochOpen_of_previousSetEmpty member spentLe
               (run.holds.of_processSlot (by decide) cachedOk) (by omega) pq
               ((run.previous early pq first).of_processSlot cachedOk)
-          · exact (stepFloors (Nat.le_of_not_lt early) first).epochsOpen member numbers spentLe
-              run.holds stepWithin 0 Nat.one_pos f rfl boundary cached cachedOk pq
+          · exact (stepFloors (Nat.le_of_not_lt early) first).aboveFloor.epochsOpen member
+              numbers spentLe run.holds stepWithin 0 Nat.one_pos f rfl boundary cached cachedOk pq
         · refine .inr ⟨?_, by rwa [RunStart.chainTop_spend _ _ _ _ spentLe]⟩
           obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
           exact run.quiet (by omega)
@@ -588,6 +609,8 @@ This form takes less about the empty slots that follow the last block:
 - The epoch limit asks something only of a chain whose last block is before Altair.
 - The signers and the floors count only in the epoch of the last block and in the next one.
   No one signs in an empty slot, so later epoch ends read no signer.
+- From Altair until Izar, the signers count only with less than 3 million ETH active.
+  Above that floor the budget covers the rewards of any signers (`signerStakeFloor`).
 - A last block before Izar needs no floor.
   Only the epoch of the upgrade can then end at Izar with a flag still set.
   The upgrade empties the attesting set of the epoch before it, so that end reads no signer either.
@@ -596,7 +619,9 @@ This form takes less about the empty slots that follow the last block:
 
 `izarInputs` stays: registration is voluntary, and the draws of the upgrade depend on hashes.
 
-`holds` bounds the start state, and `chain` keeps its conditions on the epochs between blocks. -/
+`holds` bounds the start state, and `chain` keeps its conditions on the epochs between blocks.
+
+There too it asks for the signers only below that floor. -/
 theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start
     {startEpoch blocks count : Nat} {spent : ChainSpend}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
@@ -606,7 +631,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start
       BlockStep.pqMainnetWide (171 * 10 ^ 15) startEpoch blocks forked.state)
     -- Before Izar, four facts of the start state, each of which a reader can check.
     (facts : forked.fork < .izar → IzarUpgradeStart forked.state)
-    (chain : ScenarioChainWithinAt config BlockLimits.mainnetWide (16 * 10 ^ 9) checks forked
+    (chain : ScenarioChainAboveFloor config BlockLimits.mainnetWide (16 * 10 ^ 9) checks forked
       count spent reached)
     (spentLe : spent ≤ BlockStep.pqMainnetWide.allowance)
     (later : reached.state.slot < slot)
@@ -615,7 +640,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start
     -- A chain whose last block is before Altair must start early, for the penalties to fit.
     (soon : reached.fork < .altair → startEpoch ≤ 1995559)
     -- Before Izar, at the end of the epoch of the last block and of the next one.
-    (signers : SignersEarlyBeforePq config checks reached (slot.toNat - reached.state.slot.toNat))
+    (signers : SignersEarlyBelowFloor config checks reached (slot.toNat - reached.state.slot.toNat))
     -- The same two epoch ends, only if the last block is already at Izar.
     (floors : .pq ≤ reached.fork → ScenarioEndsFromAt config (16 * 10 ^ 9) checks reached
       (min (slot.toNat - reached.state.slot.toNat) (64 - reached.state.slot.toNat % 32)))
@@ -654,8 +679,8 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWide_of_start
     -- At Heze, the start state has at most `2^64` builder registrations.
     (registrations : ∀ heze : .hegota ≤ forked.fork ∧ forked.fork < .izar,
       (forked.state.builderPqRegistrations heze).data.size ≤ 2 ^ 64)
-    (chain : ScenarioChainWithin BlockLimits.mainnetWide (16 * 10 ^ 9) checks forked count spent
-      reached)
+    (chain : ScenarioChainAboveFloor Config.mainnet BlockLimits.mainnetWide (16 * 10 ^ 9) checks
+      forked count spent reached)
     (spentLe : spent ≤ BlockStep.pqMainnetWide.allowance)
     (later : reached.state.slot < slot)
     -- The advance ends at most 4441 epochs past the first epoch of the chain.
@@ -663,7 +688,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWide_of_start
     -- A chain whose last block is before Altair must start early, for the penalties to fit.
     (soon : reached.fork < .altair → startEpoch ≤ 1995559)
     -- Before Izar, at the end of the epoch of the last block and of the next one.
-    (signers : SignersEarlyBeforePq Config.mainnet checks reached
+    (signers : SignersEarlyBelowFloor Config.mainnet checks reached
       (slot.toNat - reached.state.slot.toNat))
     -- The same two epoch ends, for a chain at Izar.
     (floors : .pq ≤ reached.fork → ScenarioEndsFrom (16 * 10 ^ 9) checks reached
@@ -675,7 +700,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWide_of_start
         after.state :=
   processSlotsAcross_exists_ok_of_scenarioEmpty .mainnet
     (scenarioNumbers_pqMainnetWide early reached.fork) (MainnetMember.mainnet.quietRun startEpoch)
-    holds chain.toAt spentLe later within
+    holds chain spentLe later within
     (fun before => (Nat.add_le_add_right (soon before) 4441).trans
       Preset.epochLimitBeforeAltair_mainnet)
     (IzarUpgradeIndices.mainnet checks reached _)

@@ -44,45 +44,27 @@ variable {preset : Preset} {fork : Base.Fork} {state after : BeaconState preset 
 
 The sum is the issuance before Altair of the budget, which is the larger one, plus `extra`.
 
-Before PQ it assumes the signers of the previous epoch hold at most the total active balance.
+It assumes that the rewards raise the potential by at most that sum (`rewards`).
 
-From PQ the rise of the rewards is an open assumption, `pqRewards`:
+Before PQ the signers or the active stake give that.
 
-the orbit rewards can add to the issuance.
+From PQ the orbit rewards can add to the issuance.
 
 The count-form bound closes it only with an orbit-aware budget.
 
 The potential after it is read at the next epoch. -/
 theorem processEpoch_supplyPotential_le {config : Config} {checks : SignatureChecks}
-    -- The registry must be within its limit.
-    {budget extra : Nat} (within : state.RegistryWithinLimit)
-    -- The increment must be positive.
-    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-    -- One increment times the base reward factor fits in 64 bits.
-    (perIncrement :
-      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
-    -- The sum of the effective balances fits in 64 bits.
-    (summed : effectiveBalanceSum state < 2 ^ 64)
-    -- The budget must be at least one increment and at least the sum of the effective balances.
-    (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget)
+    {budget extra : Nat}
     -- Each validator has a balance.
     (matched : BalancesMatch state)
     -- The sources of the pending consolidations keep their invariant.
     (consolidations : PendingConsolidationInvariant config state)
-    -- The participation lists must match the registry.
+    -- The rewards raise the potential by at most the issuance of the budget plus `extra`.
     --
-    -- The pending attestations must resolve.
-    (sized : ParticipationMatches state) (resolved : PendingResolved state)
-    -- Before PQ the signers of the previous epoch hold at most the total active balance.
-    (signers : fork < .pq → SignersWithinActive state)
-    -- Open assumption: from PQ the rewards raise the potential by at most a sum.
-    --
-    -- The sum is the issuance of the budget plus `extra`.
-    --
-    -- Together, the budget's issuance and `extra` cover a sum (`PqIssuanceFits`).
+    -- From PQ, the budget's issuance and `extra` cover a sum (`PqIssuanceFits`).
     --
     -- That sum is the slack issuance plus the smaller orbit bound.
-    (pqRewards : .pq ≤ fork → ∀ rewarded,
+    (rewards : ∀ rewarded,
       EpochTrace (action config checks) [.justification, .inactivity, .rewards] state rewarded →
         sharedPotential rewarded ((getCurrentEpoch state).toNat + 1) ≤
           sharedPotential state ((getCurrentEpoch state).toNat + 1) +
@@ -97,14 +79,7 @@ theorem processEpoch_supplyPotential_le {config : Config} {checks : SignatureChe
   -- The rewards raise the potential without the slashed balances by at most a sum.
   --
   -- The sum is the issuance plus `extra`.
-  have raised : sharedPotential rewarded ((getCurrentEpoch state).toNat + 1) ≤
-      sharedPotential state ((getCurrentEpoch state).toNat + 1) +
-        preset.epochIssuanceBeforeAltair budget + extra := by
-    by_cases early : fork < .pq
-    · exact (measure_le_of_head_of_signers (deltasRaise_shared _) (readsSupply_shared _) within
-        early increment perIncrement summed budgeted sized resolved (signers early) head).trans
-          (Nat.le_add_right _ _)
-    · exact pqRewards (Nat.le_of_not_lt early) rewarded head
+  have raised := rewards rewarded head
   -- The other steps do not raise it, read at the next epoch.
   have shape := EpochShape.head head
     (⟨consolidations, matched, rfl⟩ : EpochShape config (getCurrentEpoch state) state)
@@ -148,8 +123,12 @@ theorem processEpoch_supplyPotential_le_issuance {config : Config} {checks : Sig
     supplyPotential after ((getCurrentEpoch state).toNat + 1) ≤
       supplyPotential state (getCurrentEpoch state).toNat +
         preset.epochIssuanceBeforeAltair budget := by
-  have bound := processEpoch_supplyPotential_le (extra := 0) within increment perIncrement summed
-    budgeted matched consolidations sized resolved signers pqRewards computed
+  have bound := processEpoch_supplyPotential_le (extra := 0) matched consolidations
+    (fun rewarded trace => by
+      by_cases early : fork < .pq
+      · exact measure_le_of_head_of_signers (deltasRaise_shared _) (readsSupply_shared _) within
+          early increment perIncrement summed budgeted sized resolved (signers early) trace
+      · exact pqRewards (Nat.le_of_not_lt early) rewarded trace) computed
   -- The epoch does not raise the slashed balances.
   have slashed := processEpoch_slashedBalanceSum_le computed
   omega

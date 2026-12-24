@@ -13,6 +13,22 @@ Not yet released.
 For a registry with distinct keys, `upgradeToIzar1880_keys_of_distinct` gives the previous first-match statement.
 The historical `computePendingDepositsWith` still takes the first match.
 
+### Added: a stake floor in place of the signer condition before Izar
+
+A chain theorem needs a bound on the rewards of each epoch.
+The rewards grow with the square of the signers' stake over the active stake.
+A validator that exits at an epoch boundary still earns for its votes, so the signers can hold more than the active stake.
+The budget of a mainnet chain already sets aside 11,862 ETH in each epoch for the orbit rewards of Izar.
+Before Izar that amount covers the rewards of any signers once 3 million ETH is active.
+So from Altair until Izar, the companions below ask for the signers only with less than 3 million ETH active.
+The window stays 4,441 epochs.
+
+- Added: `signerStakeFloor`, `SignersWithinActiveBelowFloor`, `ScenarioEndsAboveFloor` and `ScenarioChainAboveFloor`, in `Totality/ChainRun.lean`. `ScenarioChainWithinAt.aboveFloor` gives the weaker history from the original one.
+- Added: `StakeCovers` and `measure_le_of_head_of_signers_or_stake`, the bound on the rewards of an epoch from either condition, in `Totality/Signers.lean`.
+- Changed: `ChainHolds.of_advanceSlotAcross_quiet` and `ChainHolds.advanceSlotAcross_exists_ok_quiet` accept either condition at an epoch end.
+- Changed: `processEpoch_exists_ok_of_run` and `processEpoch_total_of_electra` take the room for the supply after the rewards in place of the signers. `RunBounded.of_processEpoch`, `RunBounded.of_processEpoch_of_run` and `processEpoch_supplyPotential_le` take one bound on the rise at every fork.
+- Unchanged: the original chain theorems keep their statements.
+
 ### Added: the chain theorems through Izar with fewer conditions on the last empty slots
 
 Three companions to the 4,441-epoch chain theorems reach the same conclusions.

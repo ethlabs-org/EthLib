@@ -306,7 +306,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis
     -- The numbers of the start state are within those of `RunStart.mainnetWide`.
     (bounded : RunBounded config (RunStart.mainnetWide (getCurrentEpoch forked.state).toNat)
       (171 * 10 ^ 15) 0 forked.state)
-    (chain : ScenarioChainWithinAt config BlockLimits.mainnetWide (16 * 10 ^ 9) .bls forked
+    (chain : ScenarioChainAboveFloor config BlockLimits.mainnetWide (16 * 10 ^ 9) .bls forked
       count spent reached)
     (spentLe : spent ≤ BlockStep.pqMainnetWide.allowance)
     (later : reached.state.slot < slot)
@@ -314,7 +314,9 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis
     (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
       (getCurrentEpoch forked.state).toNat + 4441)
     -- Before Izar, at the end of the epoch of the last block and of the next one.
-    (signers : SignersEarlyBeforePq config .bls reached (slot.toNat - reached.state.slot.toNat))
+    --
+    -- It asks nothing with at least 3 million ETH active.
+    (signers : SignersEarlyBelowFloor config .bls reached (slot.toNat - reached.state.slot.toNat))
     -- The same two epoch ends, only if the last block is already at Izar.
     (floors : .pq ≤ reached.fork → ScenarioEndsFromAt config (16 * 10 ^ 9) .bls reached
       (min (slot.toNat - reached.state.slot.toNat) (64 - reached.state.slot.toNat % 32)))

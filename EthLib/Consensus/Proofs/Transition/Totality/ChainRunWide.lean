@@ -297,7 +297,7 @@ theorem scenarioNumbers_pqMainnetWide {startEpoch : Nat} (early : startEpoch ≤
     fun fork _ => blockStep_covers_pqMainnetWide startEpoch fork, by decide, ?_, ?_, ?_,
     ⟨⟨by decide, by decide, rewardsCeiling_wide.trans (by decide), ?_,
       rewardsFit_wide.penaltyQuotient⟩, ?_⟩,
-    horizon_wide, rewardsCeiling_wide, ?_, ?_, ?_, fun _ => ?_⟩
+    horizon_wide, rewardsCeiling_wide, ?_, ?_, ?_, fun _ => ?_, ?_⟩
   · rw [issuance_wide]
     decide
   · change 2700000 + 2 * 350000 < 2 ^ 26
@@ -316,6 +316,8 @@ theorem scenarioNumbers_pqMainnetWide {startEpoch : Nat} (early : startEpoch ≤
     decide
   · unfold orbitFloorBound
     rw [root_wide]
+    decide
+  · rw [issuance_wide]
     decide
 
 /-- For a chain already at Izar, the scenario gives slot advancement through `startEpoch + 4441`.
