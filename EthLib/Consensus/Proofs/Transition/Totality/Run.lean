@@ -914,7 +914,9 @@ theorem pqRunConditions_mainnet (startEpoch : Nat) :
 
 In the first two epochs of the run a PQ epoch end takes its open inputs (`PqEarlyEpochsOpen`).
 
-No joint witness through a completed PQ epoch end is known; pq-orbit-swarm task 438 tracks one. -/
+The early issuance bound can exclude a large previous candidate pool even at zero slack.
+
+No joint witness through a completed PQ epoch end is known. See the coverage limits in PQ-FORK.md. -/
 theorem processSlotsAcross_exists_ok_mainnetIzar {forked : ForkedBeaconState Preset.mainnet}
     -- The configuration is mainnet with its fork epochs moved and ordered, Izar below the sentinel.
     --

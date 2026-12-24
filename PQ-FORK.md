@@ -3124,7 +3124,7 @@ The base reward per increment is at most 2,023,907 Gwei, at a curve of one incre
 
 ### The early epochs need the open inputs
 
-At an early PQ epoch end with signers, the orbit allowance reads `PqIssuanceFits`.
+At a PQ epoch end in the first two epochs of the run, `PqIssuanceFits` has no extra orbit allowance, even if nobody signs.
 At slack 0 and the bound `8192 · per`, the allowance of 24,296,004,096 Gwei leaves this room:
 
 | Curve | per | slack issuance | remaining | max C by count | total at root scale 1 |
@@ -3133,10 +3133,23 @@ At slack 0 and the bound `8192 · per`, the allowance of 24,296,004,096 Gwei lea
 | 36 × 10^15 | 337 | 10,625,253,016 | 13,670,751,080 | 5,659 | 31,884,256,600 |
 | 10^15 | 2,023 | 1,770,875,568 | 22,525,128,528 | 1,553 | 23,029,879,152 |
 
-The count cutoffs hold for that chosen bound; they are not limits on the registry, and a smaller bound with its own justification changes them.
+The count cutoffs depend on the bound, but `OrbitHeadFit.baseLe` must cover every successful base reward read in the scored registry, even for an index outside the orbit.
+If the largest effective balance there is 8,192 ETH and its reward read succeeds, the table already uses the smallest possible bound.
 The root form fits only in the last row: 1,770,875,568 + 21,259,003,584 = 23,029,879,152 ≤ 24,296,004,096 Gwei, at scale 1, which needs `OrbitScaleFit`, that is C ≤ K, so C ≤ 1,024 here.
 A scale of 0 needs C = 0.
-So the first two epochs keep `PqEarlyEpochsOpen` as a premise.
+
+For example, take a current active stake of 34 million ETH and a validator at 2,048 ETH in the scored registry.
+Suppose the previous set was drawn from one million active, unslashed candidates with 7,168 core members among them.
+That leaves C = 992,832 candidates outside the core **at selection**, not a count inferred from the current active stake.
+With K = 1,024 orbit members, `OrbitScaleFit` needs a scale of at least 970.
+At 347 Gwei per increment the base reward bound is at least 710,656 Gwei.
+With successful score and reward reads, even at zero slack the count and root totals are at least 627,692,655,464 and 20,631,559,366,376 Gwei respectively.
+Both exceed the mainnet theorem's 24,296,004,096 Gwei allowance. More slack cannot help.
+
+An upgrade after genesis writes an empty previous set, so this obstruction does not apply at that upgrade epoch's own end.
+A run starting before Izar reaches no later PQ epoch end in its first two epochs.
+A run starting at that upgrade can meet the obstruction at its second epoch end, and a later start can meet it at its first.
+These are limits on `PqEarlyEpochsOpen` at the stated budget, not evidence that the transition fails or that the example is reachable.
 
 ### The old statements stay
 
