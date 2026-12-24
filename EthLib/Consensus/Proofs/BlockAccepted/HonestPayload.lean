@@ -19,9 +19,11 @@ The proposer carries the requests of the parent payload that it saw revealed.
 
 It takes its own bid, or a bid of a builder that passes the checks of the bid topic.
 
-One check is not on that topic: an old parent adds the value of its bid to what its builder owes.
+That topic ignores a bid for a slot more than one epoch after the parent block.
 
-It matters only when the previous epoch has no block.
+So the payment of the parent is still pending, and the block counts it as the topic does.
+
+A bid that the proposer gets in another way needs one more check, for an older parent.
 -/
 
 @[expose] public section
@@ -79,7 +81,9 @@ theorem HonestParent.validParent {body : BeaconBlockBody preset .pq}
 
 The first five fields are checks of the bid topic, on the state at the slot of the block.
 
-The last one is not, so the proposer must check it. -/
+A bid that the topic accepts meets the last one too (`HonestBid.of_accept`).
+
+For a bid from another source, the proposer checks it, for example by running its own block. -/
 structure HonestOutsideBid (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset .pq) (body : BeaconBlockBody preset .pq) (builder : Builder) :
     Prop where
@@ -182,6 +186,55 @@ theorem HonestBid.validBid {body : BeaconBlockBody preset .pq}
       obtain ⟨root, ⟨domain, domainOk, rootOk⟩, key, ⟨_, rfl, rfl⟩, verified⟩ := signed
       exact ⟨domain, root, domainOk, rootOk, verified⟩
 
+/-- On a state at most one epoch after its latest block, that block has a pending payment entry. -/
+private theorem parentPaymentPosition_ne_none {before advanced : BeaconState preset .pq}
+    {slot : Slot} (slots : processSlots config checks before slot = .ok advanced)
+    (posted : before.latestBlockHeader.slot = before.slot)
+    (near : (computeEpochAtSlot preset slot).toNat ≤ (getCurrentEpoch before).toNat + 1) :
+    parentPaymentPosition advanced ≠ none := by
+  have reached := (processSlots_slot slots).2
+  have earlier := UInt64.lt_iff_toNat_lt.mp (processSlots_slot slots).1
+  have header : advanced.latestBlockHeader.slot = before.slot := by
+    rw [← posted]
+    simp only [processSlots, bind_ok_iff, ensure_ok_iff] at slots
+    obtain ⟨_, -, run⟩ := slots
+    clear posted near reached earlier
+    generalize slot.toNat - before.slot.toNat = count at run
+    induction count generalizing before with
+    | zero =>
+      simp only [advanceSlots, pure, Except.pure, Except.ok.injEq] at run
+      rw [run]
+    | succ count ih =>
+      simp only [advanceSlots, bind_ok_iff] at run
+      obtain ⟨next, first, rest⟩ := run
+      obtain ⟨_, -, written⟩ := advanceSlot_latestBlockHeader first
+      rw [ih rest, written]
+      split <;> rfl
+  have current : getCurrentEpoch advanced = computeEpochAtSlot preset slot := by
+    simp only [getCurrentEpoch, reached]
+  have parent : computeEpochAtSlot preset advanced.latestBlockHeader.slot =
+      getCurrentEpoch before := by
+    rw [header]
+    rfl
+  have order : (getCurrentEpoch before).toNat ≤ (getCurrentEpoch advanced).toNat := by
+    rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, reached]
+    exact Nat.div_le_div_right earlier.le
+  rw [← current] at near
+  unfold parentPaymentPosition slotPaymentPosition
+  dsimp only
+  rw [parent]
+  split
+  · simp
+  · rename_i other
+    -- The parent is not of the current epoch, so it is of the one before.
+    have apart : (getCurrentEpoch before).toNat ≠ (getCurrentEpoch advanced).toNat :=
+      fun same => other (UInt64.toNat_inj.mp same)
+    have previous : getCurrentEpoch before = getPreviousEpoch advanced := by
+      apply UInt64.toNat_inj.mp
+      rw [getPreviousEpoch_toNat]
+      omega
+    simp [previous]
+
 /-- **A bid that the bid topic accepts is a bid for an honest block**, with a few more checks.
 
 The topic checks the bid on the state of its parent block, advanced to its slot.
@@ -191,9 +244,15 @@ The proposer builds on that state, and checks what the topic does not:
 - `small`: fewer than `2^64` builders exist, so none has the index of a self-build;
 - `root`: the bid names the block root at the slot before that of the state;
 - `full`, `empty`: its block carries the requests of the parent payload in the store, or none;
-- `reserve`: the balance of the builder covers its bid for the parent block too, if that is old. -/
+
+The state in the store is that of its block, at the slot of that block (`posted`).
+
+The topic ignores a bid more than `MIN_SEED_LOOKAHEAD` epochs after it, 1 in both presets.
+
+So the payment of the parent is still pending, and the topic counted it. -/
 theorem HonestBid.of_accept {seen : Seen} {store : Store preset .pq}
     {signed : SignedExecutionPayloadBid preset .pq} {currentTimeMs : UInt64}
+    (oneEpoch : preset.MIN_SEED_LOOKAHEAD.toNat ≤ 1)
     (valid : validateExecutionPayloadBid config checks seen store (by decide) signed
       currentTimeMs = .ok .accept) :
     ∃ before advanced builder,
@@ -213,19 +272,13 @@ theorem HonestBid.of_accept {seen : Seen} {store : Store preset .pq}
         (empty : signed.message.parentBlockHash ≠
             (advanced.latestExecutionPayloadBid (by decide)).blockHash →
           (body.parentExecutionRequests (by decide)).isEmpty (by decide) = true) →
-        (reserve : parentPaymentPosition advanced = none →
-          (advanced.latestExecutionPayloadBid (by decide)).builderIndex =
-            signed.message.builderIndex →
-          pendingBuilderTotal advanced (by decide) signed.message.builderIndex +
-            (advanced.latestExecutionPayloadBid (by decide)).value.toNat +
-            preset.MIN_DEPOSIT_AMOUNT.toNat + signed.message.value.toNat ≤
-              builder.balance.toNat) →
+        (posted : before.latestBlockHeader.slot = before.slot) →
         HonestBid config checks advanced body := by
   obtain ⟨before, advanced, builder, _, held, slots, found, -, -, exit, fresh, blobs, mix,
-    version, active, covered, signature⟩ :=
+    version, active, covered, signature, near⟩ :=
       exists_checks_of_validateExecutionPayloadBid_eq_accept valid
   refine ⟨before, advanced, builder, held, slots, getBuilder_eq_ok_iff.mpr found,
-    fun body same small root full empty reserve => ?_⟩
+    fun body same small root full empty posted => ?_⟩
   subst same
   have slot : advanced.slot = (body.signedExecutionPayloadBid (by decide)).message.slot :=
     (processSlots_slot slots).2
@@ -237,7 +290,8 @@ theorem HonestBid.of_accept {seen : Seen} {store : Store preset .pq}
       blobs := by simpa only [getCurrentEpoch, slot] using blobs
       maker := .inr ⟨fun self => ?_, builder,
         { found := ⟨getBuilder_eq_ok_iff.mpr found, version⟩
-          active, covered, reserve
+          active, covered
+          reserve := fun old => absurd old (parentPaymentPosition_ne_none slots posted (by omega))
           staying := ?_
           signed := signature }⟩ }
   · -- The index of a self-build is the last one of 64 bits.

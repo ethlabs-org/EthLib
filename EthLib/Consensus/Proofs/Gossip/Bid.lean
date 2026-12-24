@@ -321,7 +321,9 @@ theorem exists_checks_of_validateExecutionPayloadBid_eq_accept
         isActiveBuilder advanced gloas signed.message.builderIndex = .ok true ∧
         canBuilderCoverBid advanced gloas signed.message.builderIndex signed.message.value =
           .ok true ∧
-        verifyExecutionPayloadBidSignature config checks advanced gloas signed = .ok true := by
+        verifyExecutionPayloadBidSignature config checks advanced gloas signed = .ok true ∧
+        (computeEpochAtSlot preset signed.message.slot).toNat ≤
+          (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat := by
   -- A check that maps its error passes as the check itself.
   have plain : ∀ {ε α : Type} {wrap : ε → ForkChoiceError} {result : Except ε α} {value : α},
       result.mapError wrap = .ok value → result = .ok value := fun {_ _ _ result _} mapped => by
@@ -344,8 +346,8 @@ theorem exists_checks_of_validateExecutionPayloadBid_eq_accept
   | none => simp [held, pure, Except.pure] at valid
   | some state =>
   simp only [held] at valid
-  obtain ⟨_, -, valid⟩ := bind_ok_iff.mp valid
-  replace valid := (andThenM_eq_ok_accept.mp valid).2
+  obtain ⟨lookahead, ahead, valid⟩ := bind_ok_iff.mp valid
+  obtain ⟨near, valid⟩ := andThenM_eq_ok_accept.mp valid
   obtain ⟨dependentRoot, -, valid⟩ := bind_ok_iff.mp valid
   cases preferred : seen.proposerPreferencesFor (signed.message.slot, dependentRoot) with
   | none => simp [preferred, pure, Except.pure] at valid
@@ -384,9 +386,11 @@ theorem exists_checks_of_validateExecutionPayloadBid_eq_accept
   have activeTrue : active = true := by simpa using isActive
   have coveredTrue : covered = true := by simpa using isCovered
   subst passed stays activeTrue coveredTrue current
-  exact ⟨state, advanced, builder, limit, rfl, plain slots, found, plain bounded,
+  refine ⟨state, advanced, builder, limit, rfl, plain slots, found, plain bounded,
     by simpa using under, exit, by simpa using fresh, by simpa using blobs, plain mixOk,
-    by simpa using version, plain activeOk, plain coveredOk, plain signature⟩
+    by simpa using version, plain activeOk, plain coveredOk, plain signature, ?_⟩
+  rw [← (addChecked_ok_iff.mp (plain ahead)).2]
+  exact UInt64.le_iff_toNat_le.mp (by simpa using near)
 
 /-- For a valid bid, the exit check answers no.
 
