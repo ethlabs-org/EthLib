@@ -13994,7 +13994,9 @@ The premise reads the quorum on the state before the slot step.
 `getBuilderPaymentQuorumThreshold_processSlot_epochBeforePayments` shows that this quorum equals the quorum read before the step of the payments, as `ReachesQuorum` reads it.
 That quorum must be at most the weight at the start of the run plus the stake of the voters.
 Then the slot step that ends that epoch releases the payment: it appends the payment to the builder pending withdrawals.
-A later payload then pays that withdrawal; no theorem here states that the queue drains.
+Only a block whose parent is full pays queued builder withdrawals; at any other block the withdrawal step changes nothing (`processWithdrawals_of_parentEmpty`).
+At a block whose parent is full, it pays the first `min n (MAX_WITHDRAWALS_PER_PAYLOAD - 1)` withdrawals of a queue of `n`, in queue order and ahead of every other withdrawal of the payload, and drops them from the queue (`processWithdrawals_builderQueue_of_full`, `Proofs/Transition/PaymentReleaseWithdrawals.lean`).
+No theorem follows a queued withdrawal along a run to the block that pays it, so none states that the queue drains.
 The theorem assumes the facts on the payments at the last state.
 `PaymentFacts.chainSteps` gives them from the facts at a Gloas state, with at least two slots in an epoch and at most `2^40` entries in each registry.
 `Execution.sameSlot_of_headAtDeadline` (`Consensus/Proofs/ForkChoice/ProposerPayment.lean`) derives the same-slot vote premise in the network model.

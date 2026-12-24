@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, from Gloas, a block whose parent is full pays the front of the queue of builder withdrawals and drops it ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
+  `processWithdrawals_builderQueue_of_full` (new, `Consensus/Proofs/Transition/PaymentReleaseWithdrawals.lean`) states that it pays the first `min n (MAX_WITHDRAWALS_PER_PAYLOAD - 1)` entries of a queue of `n`, as the first withdrawals of the payload, in order and from the next withdrawal index.
+  `builderQueuePaid` and `builderQueueWithdrawal` (new, same file) name that count and the withdrawal that pays an entry.
+  No existing statement changes.
+
 - In Lean, MCOPY from Dencun and RETURNDATACOPY from Byzantium with less gas than their price with the growth of memory halt the frame ([#7264](https://github.com/ethereum/EthLib/pull/7264)).
   `price_shortG_of_mcopy`, `price_shortG_of_returndatacopy` and their `Spec` forms `price_short_of_mcopy` and `price_short_of_returndatacopy` (new, `Execution/Proofs/Evm/Logic/FaultTables.lean`) state that, with the one-counter gas meter, the frame halts out of gas and keeps its starting state and substate.
   The premises are the fork, Dencun or later for MCOPY (EIP-5656) and Byzantium or later for RETURNDATACOPY (EIP-211), the opcode at a program counter inside the code, three words on top of the stack, and gas below a price.
