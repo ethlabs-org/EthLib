@@ -25,8 +25,8 @@ namespace EthLib.Consensus
 
 open Base
 
-variable {fork : Base.Fork} {config : Config} {checks : SignatureChecks} {start : RunStart} {step : BlockStep}
-  {limits : BlockLimits} {budget epochs lastEpoch startEpoch blocks : Nat}
+variable {fork : Base.Fork} {config : Config} {checks : SignatureChecks} {start : RunStart}
+  {step : BlockStep} {limits : BlockLimits} {budget epochs lastEpoch startEpoch blocks : Nat}
   {state : BeaconState Preset.mainnet fork}
 
 /-- A bound on the balances, the slashed balances and the carried churns after some slashings. -/
@@ -63,8 +63,9 @@ theorem baseRewardCeilingAt_pq_mainnet :
   decide
 
 /-- **A state of a chain has room for the attestations of one more block**, after its slashings. -/
-theorem ChainHolds.attestationRoom (gloas : .glamsterdam ≤ fork) {scale : Nat} {engine : ExecutionEngine Preset.mainnet fork}
-    {block : BeaconBlock Preset.mainnet fork} {first : BeaconState Preset.mainnet fork}
+theorem ChainHolds.attestationRoom (gloas : .glamsterdam ≤ fork) {scale : Nat}
+    {engine : ExecutionEngine Preset.mainnet fork} {block : BeaconBlock Preset.mainnet fork}
+    {first : BeaconState Preset.mainnet fork}
     (conditions : ChainConditions Preset.mainnet config start step budget epochs lastEpoch)
     (fits : startEpoch + epochs ≤ lastEpoch)
     (holds : ChainHolds config start step budget startEpoch blocks state)
@@ -82,7 +83,8 @@ theorem ChainHolds.attestationRoom (gloas : .glamsterdam ≤ fork) {scale : Nat}
       attesterCap Preset.mainnet fork *
         (64 * (Preset.mainnet.baseRewardCeilingAt fork * max 1 scale)) < 2 ^ 64)
     -- From Izar each effective balance is at most the maximum that its validator stores.
-    (stored : .izar ≤ fork → ∀ v ∈ state.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance)
+    (stored : .izar ≤ fork → ∀ v ∈ state.validators.data,
+      v.effectiveBalance ≤ v.maxEffectiveBalance)
     (paid : PaymentRoom state)
     (turned : SlashingTurn config checks engine state block
       block.body.attesterSlashings.data.size first) :
@@ -215,5 +217,66 @@ theorem ChainHolds.attestationRoom (gloas : .glamsterdam ≤ fork) {scale : Nat}
     exact holds.ring.held_previous pq
   · unfold BaseRewardRoom
     omega
+
+/-- **Before Izar a state of a chain is within the budget of the attestations of a block.** -/
+theorem ChainHolds.withinBudget (early : fork < .izar)
+    (conditions : ChainConditions Preset.mainnet config start step budget epochs lastEpoch)
+    (holds : ChainHolds config start step budget startEpoch blocks state)
+    (raised : blocks + 1 ≤ Preset.mainnet.chainBlocks epochs)
+    (within : (getCurrentEpoch state).toNat ≤ startEpoch + epochs) :
+    WithinBudget (attestationBudget config start step limits budget epochs)
+      (start.scores + config.INACTIVITY_SCORE_BIAS.toNat * epochs) state := by
+  have le : (getCurrentEpoch state).toNat - startEpoch ≤ epochs := by omega
+  have baseRun := conditions.at (elapsed := (getCurrentEpoch state).toNat - startEpoch)
+    (Nat.le_of_succ_le raised) (by omega)
+  have bounded := holds.bounded
+  have effectiveLe := bounded.effective_le baseRun le
+  have funded := holds.supply_le_budget conditions raised within
+  have stake := stakeSum_le_add state
+  have slashed : slashedBalanceSum state ≤ start.slashed + step.slashed := bounded.slashed
+  refine ⟨(RunBounded.size_le bounded).trans baseRun.load.1, holds.invariant.balancesMatch,
+    fun v member => capBoundAt_of_lt_izar early v ▸ holds.shaped.capped v member, ?_, ?_,
+    fun altair score member => ?_, fun electra => ⟨?_, ?_⟩⟩
+  · unfold attestationBudget
+    omega
+  · unfold attestationBudget
+    omega
+  · have grows := Nat.mul_le_mul_left config.INACTIVITY_SCORE_BIAS.toNat le
+    have before : score.toNat ≤ start.scores + config.INACTIVITY_SCORE_BIAS.toNat *
+        ((getCurrentEpoch state).toNat - startEpoch) := bounded.scores altair score member
+    omega
+  · have before : (state.depositBalanceToConsume electra).toNat ≤ start.depositChurn +
+        ((getCurrentEpoch state).toNat - startEpoch) * depositChurnBound config :=
+      bounded.depositChurn electra
+    have steps := Nat.mul_le_mul_right (depositChurnBound config) le
+    unfold attestationBudget
+    omega
+  · have before : (state.exitBalanceToConsume electra).toNat ≤
+        max start.exitChurn (exitChurnBound Preset.mainnet config budget) :=
+      bounded.exitChurn electra
+    unfold attestationBudget
+    omega
+
+/-- The scale of the rewards of the orbit in a block of a fork, which only PQ reads. -/
+def blockScale (fork : Base.Fork) (scale : Nat) : Nat := if .pq ≤ fork then scale else 1
+
+/-- The rewards of one block of a fork fit 64 bits, on top of the balances of a chain. -/
+structure BlockRewardsFit (config : Config) (start : RunStart) (step : BlockStep)
+    (limits : BlockLimits) (budget epochs scale : Nat) (fork : Base.Fork) : Prop where
+  /-- The rewards of the attestations fit. -/
+  votes : attestationBudget config start step limits budget epochs +
+    attesterCap Preset.mainnet fork *
+      (64 * (Preset.mainnet.baseRewardCeilingAt fork * max 1 (blockScale fork scale))) / 448 +
+    attesterCap Preset.mainnet fork *
+      (64 * (Preset.mainnet.baseRewardCeilingAt fork * max 1 (blockScale fork scale))) < 2 ^ 64
+  /-- Before Izar the base rewards of the whole registry fit. -/
+  registry : fork < .izar → attestationBudget config start step limits budget epochs +
+    (start.load + 2 * step.allowance.load) *
+      (64 * Preset.mainnet.baseRewardCeilingAt fork) < 2 ^ 64
+  /-- Before Izar the rewards of the sync aggregate fit above those of the attestations. -/
+  aggregate : fork < .izar → attestationBudget config start step limits budget epochs +
+    attesterCap Preset.mainnet fork *
+      (64 * (Preset.mainnet.baseRewardCeilingAt fork * max 1 (blockScale fork scale))) / 448 +
+    2 ^ 59 ≤ 2 ^ 64
 
 end EthLib.Consensus

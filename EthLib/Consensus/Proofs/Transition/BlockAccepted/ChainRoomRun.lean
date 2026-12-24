@@ -3,12 +3,15 @@ module
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomPayments
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomQueues
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomWeights
+public import EthLib.Consensus.Proofs.Transition.Eth1VotesRoom
+public import EthLib.Consensus.Proofs.Transition.PtcMembers
+public import EthLib.Consensus.Proofs.Transition.SyncKeysInside
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRun
 -- The proofs use the private facts of a mainnet schedule and of a chain of blocks.
 import all EthLib.Consensus.Proofs.Transition.Totality.ChainRun
 
 /-!
-# Proofs: the room of the payments and the queues along a chain of blocks
+# Proofs: the room of the payments, queues, committees and votes along a chain of blocks
 
 A block can fail on a pending payment, on the builders or on the queued withdrawals.
 
@@ -30,7 +33,9 @@ open Base
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
   {budget builders index : Nat}
 
-/-- From Gloas, the bounds on the builders, the payments and the queued withdrawals. -/
+/-- From Gloas, the bounds on the builders, the payments and the queued withdrawals.
+
+Before Izar both kinds of committee name only validators of the registry. -/
 structure PendingRoom (builders index budget : Nat) (forked : ForkedBeaconState preset) :
     Prop where
   /-- Each builder covers what it owes, and the builders are at most `builders`. -/
@@ -39,6 +44,12 @@ structure PendingRoom (builders index budget : Nat) (forked : ForkedBeaconState 
   queues : QueuesWithin index forked
   /-- The budget bounds the weight that each pending payment can reach. -/
   weights : WeightsWithin budget forked
+  /-- Before Izar the members of the payload timeliness committees are in the registry. -/
+  committees : forked.fork < .izar → PtcMembersInside forked.state
+  /-- Before Izar the keys of the sync committees are in the registry. -/
+  keys : SyncKeysInside forked.state
+  /-- Before Heze the votes on the deposit contract are at most one for each slot of the period. -/
+  votes : Eth1VotesWithin forked.state
 
 /-- A run of slots keeps the room of the payments and the queues, with its upgrades. -/
 theorem PendingRoom.advanceSlotsAcross (positive : preset.PaymentQuorumPositive) :
@@ -64,7 +75,11 @@ theorem PendingRoom.advanceSlotsAcross (positive : preset.PaymentQuorumPositive)
     exact PendingRoom.advanceSlotsAcross positive count
       ⟨holds.payments.advanceSlotAcross positive reachedOk,
         holds.queues.advanceSlotAcross reachedOk,
-        holds.weights.advanceSlotAcross (shifted 0 (Nat.zero_le _) reached rfl) reachedOk⟩
+        holds.weights.advanceSlotAcross (shifted 0 (Nat.zero_le _) reached rfl) reachedOk,
+        fun early => (holds.committees (Nat.lt_of_le_of_lt (ChainStep.slot reachedOk).fork_le
+          early)).advanceSlotAcross early reachedOk,
+        holds.keys.advanceSlotAcross reachedOk,
+        holds.votes.advanceSlotAcross (Nat.le_trans (by decide) holds.payments.gloas) reachedOk⟩
       shifted rest
 
 section Chain
@@ -179,7 +194,9 @@ theorem ScenarioChainAboveFloor.pendingRoom {forked reached : ForkedBeaconState 
     exact ⟨advancedRoom.payments.processBlock paymentQuorumPositive_presets.1 (by decide) few raised
         blockOk,
       advancedRoom.queues.processBlock blockOk,
-      advancedRoom.weights.processBlock (by decide) (by decide) advancedHolds.sets.inRange blockOk⟩
+      advancedRoom.weights.processBlock (by decide) (by decide) advancedHolds.sets.inRange blockOk,
+      fun early => (advancedRoom.committees early).processBlock blockOk,
+      advancedRoom.keys.processBlock blockOk, advancedRoom.votes.processBlock blockOk⟩
 
 end Chain
 
