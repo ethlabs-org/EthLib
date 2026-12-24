@@ -41,7 +41,7 @@ noncomputable def accountableKeys {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a)
     (right : Run config checks x b) : Finset BLSPubkey := by
   classical
-  -- A key is accountable when the runs accepted two of its votes that a slashing would punish.
+  -- A key is accountable when the runs accepted two of its votes that meet the conflict test.
   --
   -- It is also accountable when a block of either tail applied a slashing that names it.
   --
@@ -579,6 +579,8 @@ private theorem either_call_drift_le {g x a b : ForkedBeaconState preset}
 
 /-- Conflicting finalized fields of the two runs give the direct-safety bound or hash evidence.
 
+The bound counts keys implicated by evidence without requiring an on-chain penalty.
+
 A tail's drift is the largest over its states up to one epoch past the right finalized epoch.
 
 It assumes that a run that reaches PQ reaches it in the shared prefix (`PqInSharedPrefix`).
@@ -929,6 +931,8 @@ theorem epoch_le_of_conflict {g x a b : ForkedBeaconState preset}
   · exact Nat.div_le_of_le_mul (by rw [Nat.mul_comm]; exact start)
 
 /-- Direct accountable safety in its one-third form, for a stable set of unslashed FFG voter keys.
+
+The stake counts accountable keys even when no block can include the slashing (EIPs 8560 and 8530).
 
 The accountable keys hold at least a third of the unslashed FFG voter stake at `x`.
 

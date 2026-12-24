@@ -8178,6 +8178,11 @@ Two different BLS keys of the run could derive one XMSS key, so from PQ the regi
 
 ### Direct accountable safety when the upgrade lies in the shared prefix
 
+**Accountability identifies conflicting signers under the signature assumptions; it does not guarantee an on-chain penalty.**
+[EIP-8530, Pre-Fork Offenses](https://eips.ethereum.org/EIPS/eip-8530#pre-fork-offenses) says: “Slashings of messages signed before the fork are not accepted after it, so an offense committed shortly before the fork, such as an attempt to finalize conflicting checkpoints, cannot be slashed in protocol.”
+It describes the remedy as “a coordinated social slashing, in which a hard fork burns the offending stake”.
+One consequence of this rule and [EIP-8560](https://eips.ethereum.org/EIPS/eip-8560) is that no block can punish conflicting votes cast from `ATTESTER_SLASHINGS_DISABLED_EPOCH` up to but excluding Izar: the pause bars attester slashings then, and Izar rejects evidence signed before the fork.
+
 **Ruling: accepted** (pq-orbit-swarm task 120 records it). fradamt chose option (a), the shared-prefix premise: "This is fine, we are accepting this at the upgrade."
 The narrowing of the six direct-safety theorems below is accepted, not pending, as the ring's design notes record (ethlabs-org/pq-orbit-swarm `notes/analysis/2026-12-10-accountable-safety-under-rotation.md:109–112`).
 The stake-form companions, option (b), are in [the entry after this one](#stake-form-companions-for-branches-that-split-before-pq); they add theorems and change none of these.

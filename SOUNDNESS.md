@@ -6561,6 +6561,7 @@ Under the same hypotheses, three times their stake plus twice the larger drift c
 `accountable_safety_signed_third` adds stable unslashed active keys on both tails, and then those keys hold at least one third of that stake, or the hashes or the signing roots show evidence.
 The pairs may be headers, so the bound also counts keys whose only fault is a double proposal, which Casper FFG does not punish.
 These theorems alone do not show that a block of either run could include a slashing built from those signatures.
+For conflicting votes cast during the [EIP-8560 pause](https://eips.ethereum.org/EIPS/eip-8560), the evidence can identify the signers, but no block can slash them for those votes: the pause bars inclusion until Izar, and [EIP-8530](https://eips.ethereum.org/EIPS/eip-8530#pre-fork-offenses) rules out replay after the fork and describes a coordinated hard fork to burn the offending stake.
 An aggregate checked on one run may not verify against the registry of the other, the validator may already be withdrawable, and a domain may be older than the previous fork.
 `singleAttesterSlashing` (`DirectSafety/Includable.lean`) is the attester slashing whose two attestations name one validator alone, with two given signatures.
 `processAttesterSlashing_single_eq_slashValidator` takes the two data of a double or surround vote with the domains and signing roots that their `SignedIn` holds, and two signatures by the key alone that verify on them.

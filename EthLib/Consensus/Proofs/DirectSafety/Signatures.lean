@@ -762,6 +762,9 @@ theorem accountableKeys_subset_signedConflictKeys {g x a b : ForkedBeaconState p
 
 /-- Direct accountable safety, for the keys that signed conflicting objects.
 
+Evidence identifies the signers, but votes cast during the EIP-8560 pause cannot be slashed
+in a block then or replayed for slashing after Izar (EIP-8530).
+
 Its hypotheses are those of direct accountable safety and the signature assumptions.
 
 A run that reaches PQ reaches it in the shared prefix (`PqInSharedPrefix`).
@@ -869,6 +872,8 @@ theorem accountable_safety_signed_of_beforePq {g x a b : ForkedBeaconState prese
       (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) ha))
 
 /-- Direct accountable safety, for the keys that signed conflicting objects, in its one-third form.
+
+The bound identifies conflicting signers without guaranteeing an on-chain penalty.
 
 The signers of conflicting objects hold at least a third of the unslashed FFG voter stake at `x`.
 
