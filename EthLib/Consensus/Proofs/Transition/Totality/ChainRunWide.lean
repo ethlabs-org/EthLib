@@ -14,6 +14,10 @@ It pays for them with fewer requests, a smaller registry and a least stake of 16
 Its budget is `171 * 10^15` Gwei, which is 171 million ETH.
 
 Both forms are instances of `processSlotsAcross_exists_ok_of_scenario`.
+
+The scheduled form takes any mainnet schedule with an Izar date.
+
+It is an instance of `processSlotsAcross_exists_ok_of_scenarioAt`.
 -/
 
 @[expose] public section
@@ -370,5 +374,120 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWide {startEpoch blocks c
         after.state :=
   processSlotsAcross_exists_ok_of_scenario (scenarioNumbers_pqMainnetWide early reached.fork) holds
     chain spentLe later within ends draws sized limit
+
+/-- A mainnet-based chain on a finite ordered schedule advances its slots through the Izar upgrade.
+
+It advances on through `startEpoch + 4441`.
+
+The 4441 epochs form one window from `startEpoch`, across the block history and the final advance.
+
+Let `H` be `config.HEZE_FORK_EPOCH` and `U` be `config.IZAR_FORK_EPOCH`.
+
+`config` must schedule Izar below the sentinel; `Config.mainnet` does not yet, so it is no member.
+
+The crossing happens at the first slot of `U`.
+
+It needs `startEpoch < U ≤ startEpoch + 4441`, and the target slot must reach the first slot of `U`.
+
+The window then has `4441 - (U - startEpoch)` epochs left at `U`, not a fresh 4441.
+
+The end of `U + 1`, the first epoch end that reads a populated attesting set, is processed later.
+
+It needs `U + 2 ≤ startEpoch + 4441`, and the target slot must reach the first slot of `U + 2`.
+
+The premises guarantee neither the crossing nor that either slot is reachable.
+
+A chain whose blocks make the registrations needs `U ≥ H + 3`.
+
+From an empty list, the first Heze payload writes no earlier than slot `H * 32 + 1`.
+
+The first checkpoint that can apply it is `H + 1`.
+
+That checkpoint is finalizable at the end of `H + 2` at the earliest.
+
+That spacing alone does not make the checkpoint final.
+
+A start state that already holds finalized registrations is a separate case.
+
+It is bound by its own checkpoint at the due Heze state.
+
+`izarInputs` asks for 32 validators at a due Heze state on the suffix, under `IzarUpgradeContext`.
+
+It asks them for each offset 0 and 1, distinct, unslashed and active at that epoch.
+
+Each has a last finalized self registration whose key is not legacy.
+
+That meets its registration clause only, not the end of the upgrade's draws, and not `indices`.
+
+`indices` follows from the history of a chain from genesis (`IzarUpgradeIndices.of_genesis`).
+
+From an arbitrary checkpoint it follows from the stored indices of the advance's start state.
+
+It needs them only when that state is before Izar (`IzarUpgradeIndices.of_start`).
+
+Both also take `IzarUpgradeBounds`, which follows from the mainnet fields `scheduled` keeps.
+
+The upgrade ranks the core once, but it counts the candidates of `U` and of `U + 1` separately.
+
+The blocks of the history are accepted as given; the theorem does not show that blocks succeed.
+
+These limits decide which mainnet windows the theorem covers.
+
+The mainnet figures were read on 2026-12-24, at epoch 498162.
+
+- The balances and pending deposits start at most at 48 million ETH.
+  Mainnet held 44,881,456 ETH.
+- The validators plus the pending deposits start at most at 2,700,000.
+  Mainnet had 2,427,697.
+- A block deposits at most 200,000 ETH, and all blocks of the chain at most 4 million ETH.
+  Since 2025-06-24 the largest block deposited 163,200 ETH.
+  The largest measured window, of 4450 epochs, deposited 3,467,241 ETH.
+- The blocks of the chain carry at most 350,000 deposit and consolidation requests.
+  The largest measured window, of 4442 epochs, carried 103,058.
+- An inactivity score starts at most at `2^20`.
+  Two weeks without finality raise a score by at most 12,600.
+
+The budget is 171 million ETH, and every effective balance is at most Izar's cap of 8,192 ETH.
+
+A chain outside these limits can still advance.
+
+The theorem then says nothing about it.
+
+At each PQ epoch end the active stake must be at least 16 ETH.
+
+`TotalActiveFloor` asks at least 16 ETH of active stake for each orbit candidate.
+
+The draws, the sizes, the epoch limit and the floors at each end stay premises.
+
+So does the limit on the previous signers, for each flag.
+
+No single chain has been shown to meet all the premises. -/
+theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled {config : Config}
+    {startEpoch blocks count : Nat} {spent : ChainSpend}
+    {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
+    (scheduled : config.ScheduledFrom Config.mainnet)
+    (early : startEpoch ≤ 2 ^ 40)
+    (holds : ChainHolds config (RunStart.mainnetWide startEpoch)
+      BlockStep.pqMainnetWide (171 * 10 ^ 15) startEpoch blocks forked.state)
+    (chain : ScenarioChainWithinAt config BlockLimits.mainnetWide (16 * 10 ^ 9) checks forked
+      count spent reached)
+    (spentLe : spent ≤ BlockStep.pqMainnetWide.allowance)
+    (later : reached.state.slot < slot)
+    -- The advance ends at most 4441 epochs past the first epoch of the chain.
+    (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 4441)
+    (ends : ScenarioEndsFromAt config (16 * 10 ^ 9) checks reached
+      (slot.toNat - reached.state.slot.toNat))
+    (draws : DrawsEnd config checks reached (slot.toNat - reached.state.slot.toNat))
+    (sized : StatesSized config checks reached (slot.toNat - reached.state.slot.toNat))
+    (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
+    (indices : IzarUpgradeIndices config checks reached (slot.toNat - reached.state.slot.toNat))
+    (izarInputs : IzarUpgradeInputs config checks reached (slot.toNat - reached.state.slot.toNat)) :
+    ∃ after, processSlotsAcross config checks reached slot = .ok after ∧
+      ChainHolds config ((RunStart.mainnetWide startEpoch).spend spent)
+        (BlockStep.pqMainnetWide.spend spent) (171 * 10 ^ 15) startEpoch (blocks + count)
+        after.state :=
+  processSlotsAcross_exists_ok_of_scenarioAt scheduled
+    (scenarioNumbers_pqMainnetWide early reached.fork) holds chain spentLe later within ends draws
+    sized limit indices izarInputs
 
 end EthLib.Consensus
