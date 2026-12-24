@@ -93,6 +93,17 @@ theorem Path.loud (path : Path inc up down cap balance effective n b e g l s q d
       generalize b' % inc = m at *
       constructor <;> omega
 
+/-- Each end moves the effective balance by at most the cap. -/
+theorem Path.most (path : Path inc up down cap balance effective n b e g l s q d x r f)
+    (within : effective ≤ cap) : r ≤ n * cap ∧ f ≤ n * cap := by
+  induction path with
+  | start => constructor <;> omega
+  | @next n b e g l s q d x r f b' e' g' l' s' q' d' x' prior one ih =>
+    have before := prior.capped within
+    have after := (prior.next one).capped within
+    rw [Nat.succ_mul]
+    constructor <;> omega
+
 /-- The effective balance falls below the start by at most the losses, the debits and one increment.
 
 An update sets it within one increment of the capped balance at that end. -/

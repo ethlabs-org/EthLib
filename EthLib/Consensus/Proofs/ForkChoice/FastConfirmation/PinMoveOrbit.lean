@@ -15,7 +15,9 @@ import Batteries.Data.UInt
 
 `fin` holds three attesting sets, and `pinScale` reads their orbit factors.
 
-A set that an epoch end of the window writes draws its orbit from the validators active in `fin`.
+A set that an epoch end of the window writes draws its orbit from the validators active then.
+
+`fin` already fixes who is active in that epoch.
 
 So `pinTopScale` bounds the orbit factor of every set that the window reads.
 -/
@@ -87,7 +89,9 @@ private theorem window_of_active (setup : Setup history state) {t : Epoch}
     decide_eq_true_eq, UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, endNat, nextNat]
   exact .inl (.inr ⟨⟨⟨by omega, by omega⟩, by omega⟩, by omega⟩)
 
-/-- Every set that the window writes draws its orbit from the validators active in `fin`. -/
+/-- Every set that the window writes draws its orbit from the validators active in its epoch.
+
+`fin` already fixes who they are. -/
 private theorem drawn_run (setup : Setup history state) {y : ForkedBeaconState preset}
     (run : Run config checks ⟨.pq, fin⟩ y)
     (near : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch fin).toNat + 3) :
@@ -212,7 +216,7 @@ theorem uplift_le_topScale (setup : Setup history state) {m : ForkedBeaconState 
     refine (Finset.le_sup (f := pinScale (Nat.le_refl _) fin)
       (Finset.mem_range.mpr inside)).trans ?_
     exact (Nat.le_max_left _ _).trans (Nat.le_max_right _ _)
-  · -- The window writes this set, from the validators active in `fin`.
+  · -- The window writes this set, from the validators that `fin` shows active in its epoch.
     have count := drawn_run setup run (by omega) late t set (by omega) (by omega) read
     have size := ((history.append run).orbitSizes (by rw [setup.genesis.phase0]; decide)
       late t set read).2

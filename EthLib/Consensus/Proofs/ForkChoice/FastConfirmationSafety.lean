@@ -246,7 +246,7 @@ The pin of each call's justification follows from the run within depth 4.
 
 The call's reserve charges what balances can move after its finalized state (`pinMoveCharge`).
 
-If the finalized state shows extreme inactivity scores, that charge is too large for any call.
+If the finalized state shows very high inactivity scores, that charge can be too large for a call.
 
 The theorem covers a call whose finalized state is at most two epochs behind it, depth 4.
 
@@ -529,7 +529,7 @@ The pin of each call's justification follows from the run within depth 4.
 
 The call's reserve charges what balances can move after its finalized state (`pinMoveCharge`).
 
-If the finalized state shows extreme inactivity scores, that charge is too large for any call.
+If the finalized state shows very high inactivity scores, that charge can be too large for a call.
 
 The theorem covers a call whose finalized state is at most two epochs behind it, depth 4.
 

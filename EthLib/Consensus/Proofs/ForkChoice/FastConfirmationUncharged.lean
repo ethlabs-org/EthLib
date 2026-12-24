@@ -14,11 +14,15 @@ The headlines charge each call for slashed core members, through its reserve and
 
 This file gives the statements without that charge, on mainnet and on minimal.
 
-Their calls reserve nothing for slashings, and they say nothing once a core member is slashed.
+Their calls leave no margin, and their reserve drops the correlation penalties.
+
+It still prices the rewards and debits that possible slashings can cause.
+
+The statements say nothing once a core member is slashed.
 
 They follow from the headlines at margin `0`.
 
-So on both presets the charge costs nothing in a run without a slashed core member.
+So on both presets those two charges cost nothing in a run without a slashed core member.
 -/
 
 @[expose] public section
@@ -294,7 +298,9 @@ local notation "Ready" i:arg x:arg =>
 
 Its charged form is `confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead`.
 
-Each call leaves no margin, and its reserve charges no slashing penalty.
+Each call leaves no margin, and its reserve charges no correlation penalty.
+
+The reserve still prices the rewards and debits that possible slashings can cause.
 
 The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
 
@@ -447,7 +453,9 @@ theorem Execution.confirmedWalk_mainnet_windowsRead_uncharged
 
 Its charged form is `confirmedWalk_end_on_honest_heads_pq_mainnet`.
 
-Each call leaves no margin, and its reserve charges no slashing penalty.
+Each call leaves no margin, and its reserve charges no correlation penalty.
+
+The reserve still prices the rewards and debits that possible slashings can cause.
 
 The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
 
@@ -609,7 +617,9 @@ local notation "Ready" i:arg x:arg =>
 
 Its charged form is `confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead`.
 
-Each call leaves no margin, and its reserve charges no slashing penalty.
+Each call leaves no margin, and its reserve charges no correlation penalty.
+
+The reserve still prices the rewards and debits that possible slashings can cause.
 
 The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
 
@@ -762,7 +772,9 @@ theorem Execution.confirmedWalk_minimal_windowsRead_uncharged
 
 Its charged form is `confirmedWalk_end_on_honest_heads_pq_minimal`.
 
-Each call leaves no margin, and its reserve charges no slashing penalty.
+Each call leaves no margin, and its reserve charges no correlation penalty.
+
+The reserve still prices the rewards and debits that possible slashings can cause.
 
 The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
 

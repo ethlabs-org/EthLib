@@ -4905,18 +4905,25 @@ The PQ headline supplies the first two from genesis, by `pinCoreLedgerLaw_of_gen
 So it assumes nothing about what balances do after the call's finalized state.
 Instead the reserve charges what they can do, read at that state (`pinMoveCharge`).
 
-The charge can be so large that no call qualifies, and the headline then says nothing.
-Two kinds of chain do this, and both show in the finalized state or in the call's state.
-The first is a mass slashing, in which many core members are slashed and still in the core.
-The second is a return to finality after a very long inactivity leak.
-On mainnet the first needs about 3,300 slashed members out of 7,168.
-The second needs a third of the core offline for about 32,000 epochs, or 4.8 months.
-Both numbers are estimates from a search over single causes, not theorems, and a smaller case may exist.
-Extreme inactivity scores can also bring the floor of the reward rate, `pinFloor`, to zero.
-These are estimates of the charge on a quiet mainnet at depth 4, for the carry of core entry balance in the finalized state.
-With an empty carry it is about 38,000 ETH, or 44,000 ETH if an active validator has only 17 ETH.
-With the largest carry, 24,576 ETH, it is about 81,000 ETH, or 129,000 ETH with such a validator.
-With an empty carry but full exit and consolidation queues it is up to about 60,000 ETH.
+A call qualifies only if its support also covers that charge, so a very large charge leaves the headline nothing to say.
+The charge reads the finalized state.
+What happens later can change it only through the call's epoch, its cores and its slashed flags.
+One validator can't make it unbounded.
+A validator with a tiny lower bound on its balance adds one to the count of entrants (`pinEntrantCount_le`).
+Its queued withdrawals cost at most its stored maximum at each epoch end, times a weight of at most 10.
+On mainnet that is at most 245,760 ETH at depth 4.
+The reward rate reads a floor on the active stake, `pinFloor`.
+That floor is zero if the validators can lose half of the steady stake in three epochs, and then no call qualifies.
+
+The rest are estimates from scripts, not theorems, for the part of the reserve that `pinMoveCharge` replaced.
+They take 7,168 core members at 2,048 ETH and 34 million ETH active, on a quiet chain at depth 4.
+With an empty carry of core entry balance the new part is about 38,000 ETH.
+With 24,576 ETH, a limit that every carry stays below, it is about 81,000 ETH.
+The old part was about 178,000 ETH.
+There are chains where the new part costs more than the old one.
+One is a mass slashing, from about 3,300 slashed members still in the core at depth 2.
+Another is an inactivity leak of about 32,000 epochs, with a third of the core offline and its balances held fixed.
+Those are crossover points, not points where the guarantee ends, and a smaller crossover may exist.
 That drift bound also pays the bridge from the ledgers' update-input prices to the pin's.
 No call passes depth 4 today, since `pinDeepLimit` is 4 on both presets.
 Past it, up to a higher `pinDeepLimit`, the proof derives the pin from `PinRunLedgerLaw` and `PinRunExitLaw`, which it proves, and the open premise `PinDeepBalanceDriftWithin`, which pays the deep bridge, with `PinDeepCoreSlashedAt` as a further alternative.

@@ -57,7 +57,8 @@ new: max (quorumReserve …) (pinMoveCharge …) + pinCohortCoeff d · pinCohort
        + 9 · pinCorrelation
 ```
 
-`pinMoveCharge` has four parts, for each branch:
+`pinMoveCharge` has four parts.
+Each weight is joint: it covers both branches together.
 
 | Part | What it covers | Weight at depths 2, 3, 4 |
 |---|---|---|
@@ -75,7 +76,19 @@ After a move its balance is within 1 ETH of its effective balance, and a rise ne
 So a member that only loses balance can't rise again, however much it loses.
 The same holds for falls and small own losses, with 0.25 ETH.
 
-These are estimates for a core of 7,168 members at 2,048 ETH and 34 million ETH active, not theorems:
+**One validator can't push the charge out of reach.**
+`pinLowBalance` is a lower bound on a validator's balance in the window, and it can be zero for a healthy validator.
+Take a validator with a maximum of 2,048 ETH and a balance of 4,096 ETH after a deposit.
+It asks for a withdrawal of 4,064 ETH, and the sweep then pays 2,048 ETH before that request is due.
+The queue still holds 4,064 ETH, more than the 2,048 ETH that are left.
+The payment itself leaves 32 ETH, but the bound subtracts the whole request.
+
+So `pinEntrantCount` counts validators with a small bound one by one, and only the others through the entry budget.
+One such validator adds one to the count.
+Its queued withdrawals are charged at most its stored maximum at each epoch end.
+
+These are estimates for the part of the reserve that changes, not theorems.
+They take a core of 7,168 members at 2,048 ETH, 34 million ETH active and an empty core entry carry:
 
 | Depth | Old part | New part |
 |---|---|---|
@@ -83,11 +96,10 @@ These are estimates for a core of 7,168 members at 2,048 ETH and 34 million ETH 
 | 3 | 103,317 ETH | 22,840 ETH |
 | 4 | 178,468 ETH | 37,558 ETH |
 
-The table takes an empty core entry carry and a smallest active balance of 32 ETH.
-With the largest carry, 24,576 ETH, the new part is about 80,900 ETH at depth 4, or 128,800 ETH if an active validator has only 17 ETH.
-With an empty carry but full exit and consolidation queues it is up to about 60,300 ETH.
-In each of these cases the old part costs more.
-`SOUNDNESS.md` names the chains where the charge is too large for any call.
+Every carry stays below 24,576 ETH, and with that amount the new part is about 80,900 ETH at depth 4.
+With an empty carry but full exit and consolidation queues it is about 53,400 ETH.
+One validator with a maximum of 8,192 ETH and far more in queued withdrawals raises both parts, the new one to about 284,000 ETH.
+`SOUNDNESS.md` names the chains where the new part costs more than the old one.
 
 If the withdrawal delay is below the depth, the estimates don't apply, and the charge is `pinMoveCeiling`.
 The same holds for a whistleblower quotient below 2 and for a downward band above one increment.

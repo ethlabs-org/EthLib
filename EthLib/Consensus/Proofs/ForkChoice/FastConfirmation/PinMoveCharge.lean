@@ -7,7 +7,15 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumReserve
 
 A call's branch and a counted branch can each raise or lower effective balances after their split.
 
-`pinMoveCharge` bounds those moves from the finalized state `fin` alone.
+`pinMoveCharge` bounds the weighted moves of a call within depth 4.
+
+It leaves two parts out: correlation penalties and slashings after the split.
+
+`pinCorrelation` and the call's margin pay for those.
+
+The charge reads the balances and queues of the finalized state `fin`.
+
+From the call's state it reads the epoch, which decides what is due, its cores and slashed flags.
 
 It adds what each core member can gain and lose by itself.
 
@@ -69,7 +77,13 @@ def pinDueByCall (state fin : BeaconState preset fork) (i : ℕ) : ℕ :=
         (·.amount.toNat)).sum
   else 0
 
-/-- What a steady validator still has at the end of the window, at least. -/
+/-- A lower bound on the effective balance of validator `i` in the window.
+
+It is not the smallest balance that the validator can reach.
+
+It subtracts every queued withdrawal in full, but a payment leaves the activation balance.
+
+So it can be `0` for a validator that keeps 32 ETH. -/
 def pinLowBalance (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
     (floor i : ℕ) : ℕ :=
   min (balanceAt fin i) (actualBalanceAt ⟨fork, fin⟩ i) -
@@ -108,7 +122,7 @@ def pinMemberRise (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState
   if gain ≤ preset.upwardBand - inc then
     if effective + preset.upwardBand < balance + gain then
       min (balance + gain) (PinTerms.capAt ⟨fork, fin⟩ i) - effective else 0
-  else gain + (balance - effective) + ends * inc
+  else gain + (min balance (PinTerms.capAt ⟨fork, fin⟩ i) - effective) + ends * inc
 
 /-- All falls of member `i` by itself over `ends` ends.
 
@@ -116,7 +130,11 @@ After a move the effective balance is at most the balance.
 
 So a fall needs the downward band, and on mainnet that is 0.25 ETH.
 
-With smaller own losses the member falls at most once, from what it holds in `fin`. -/
+With smaller own losses the member falls at most once, from what it holds in `fin`.
+
+A queued withdrawal can ask for more than the member holds.
+
+So the falls are also at most the stored maximum at each end. -/
 def pinMemberFall (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
     (ends i : ℕ) : ℕ :=
   let loss := pinMemberLoss config pq state fin ends i
@@ -126,7 +144,8 @@ def pinMemberFall (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState
   let low := balance - loss
   if loss ≤ preset.downwardBand then
     if effective ≤ low + preset.downwardBand then 0 else effective - (low - low % inc)
-  else loss + (effective - balance) + ends * inc
+  else min (loss + (effective - balance) + ends * inc)
+    (ends * PinTerms.capAt ⟨fork, fin⟩ i)
 
 /-- The validators that are active at some epoch of the window, or in the epoch before it.
 
@@ -225,20 +244,16 @@ def pinOutsideRise (pq : .pq ≤ fork) (state fin : BeaconState preset fork) : �
 
 /-- What the same validators can still lose to due withdrawals and to losses from before `fin`.
 
-Each loss from before `fin` counts past the downward band. -/
+Each loss from before `fin` counts past the downward band.
+
+A queued withdrawal can ask for more than the validator holds.
+
+So each validator counts at most its stored maximum at each end. -/
 def pinOutsideFall (pq : .pq ≤ fork) (state fin : BeaconState preset fork) : ℕ :=
   ∑ i ∈ (pinWindowActive state fin).filter (fun i => UInt64.ofNat i ∉ heldCoreSets fin pq),
-    (pinDueByCall state fin i +
-      (balanceAt fin i - actualBalanceAt ⟨fork, fin⟩ i - preset.downwardBand))
-
-/-- The smallest balance that an unslashed active validator can have at the end of the window. -/
-def pinLeastBalance (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork) :
-    ℕ :=
-  let clean := (pinWindowActive state fin).filter fun i =>
-    (fin.validators.data[i]?).any fun v => !v.slashed
-  if some : clean.Nonempty then
-    clean.inf' some (pinLowBalance config pq state fin (pinFloor config pq state fin))
-  else 0
+    min (pinDueByCall state fin i +
+        (balanceAt fin i - actualBalanceAt ⟨fork, fin⟩ i - preset.downwardBand))
+      ((pinDepth state fin - 1) * PinTerms.capAt ⟨fork, fin⟩ i)
 
 /-- What votes of stake `stake` earn and miss in `ends` epochs, at the largest orbit factor. -/
 def pinVoteMoves (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
@@ -257,13 +272,59 @@ def pinEntryBudget (config : Config) (pq : .pq ≤ fork) (fin : BeaconState pres
 
 /-- A bound on the number of validators that enter a core on one branch.
 
-Each entrant costs its effective balance, so at least the smallest one in the window.
+Each entrant is unslashed and active in the window, and it costs its effective balance.
 
-If that is `0`, every active validator counts. -/
+`pinLowBalance` is a lower bound on that balance, and it can be `0` for some validators.
+
+Take any amount `b`: the validators with a lower bound under `b` count one by one.
+
+The others each cost at least `b`, so the budget pays for few of them.
+
+The count takes the best `b`, so one validator with a small bound adds at most one. -/
 def pinEntrantCount (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
     (ends : ℕ) : ℕ :=
-  let least := pinLeastBalance config pq state fin
-  if least = 0 then (pinWindowActive state fin).card else pinEntryBudget config pq fin ends / least
+  let clean := (pinWindowActive state fin).filter fun i =>
+    (fin.validators.data[i]?).any fun v => !v.slashed
+  let low := pinLowBalance config pq state fin (pinFloor config pq state fin)
+  (insert 0 (clean.image low)).inf' (Finset.insert_nonempty _ _) fun b =>
+    if b = 0 then clean.card
+    else (clean.filter (low · < b)).card + pinEntryBudget config pq fin ends / b
+
+/-- **Take any positive amount `b`. Only validators with a lower bound under `b` count one by one.**
+
+So the count is small if few unslashed validators active in the window have so small a bound. -/
+theorem pinEntrantCount_le (config : Config) (pq : .pq ≤ fork) (state fin : BeaconState preset fork)
+    (ends : ℕ) {b : ℕ} (positive : 0 < b) :
+    pinEntrantCount config pq state fin ends ≤
+      (((pinWindowActive state fin).filter fun i =>
+        (fin.validators.data[i]?).any fun v => !v.slashed).filter fun i =>
+          pinLowBalance config pq state fin (pinFloor config pq state fin) i < b).card +
+        pinEntryBudget config pq fin ends / b := by
+  unfold pinEntrantCount
+  dsimp only
+  set clean := (pinWindowActive state fin).filter fun i =>
+    (fin.validators.data[i]?).any fun v => !v.slashed
+  set low := pinLowBalance config pq state fin (pinFloor config pq state fin)
+  by_cases some : (clean.filter (b ≤ low ·)).Nonempty
+  · -- The smallest bound from `b` on is a candidate, and as many validators are under it.
+    obtain ⟨i, member, least⟩ := Finset.exists_mem_eq_inf' some low
+    obtain ⟨inClean, large⟩ := Finset.mem_filter.mp member
+    refine (Finset.inf'_le _ (Finset.mem_insert_of_mem
+      (Finset.mem_image_of_mem low inClean))).trans ?_
+    rw [ite_eq_right (by omega)]
+    refine Nat.add_le_add (Finset.card_le_card fun j small => ?_)
+      (Nat.div_le_div_left large positive)
+    have inside := (Finset.mem_filter.mp small).1
+    have under : low j < low i := (Finset.mem_filter.mp small).2
+    refine Finset.mem_filter.mpr ⟨inside, Nat.lt_of_not_le fun reach => ?_⟩
+    have := Finset.inf'_le low
+      (show j ∈ clean.filter (b ≤ low ·) from Finset.mem_filter.mpr ⟨inside, reach⟩)
+    omega
+  · refine (Finset.inf'_le _ (Finset.mem_insert_self _ _)).trans ?_
+    rw [ite_eq_left rfl]
+    refine le_trans (Finset.card_le_card fun j inside => ?_) (Nat.le_add_right _ _)
+    refine Finset.mem_filter.mpr ⟨inside, Nat.lt_of_not_le fun reach => ?_⟩
+    exact some ⟨j, Finset.mem_filter.mpr ⟨inside, reach⟩⟩
 
 /-- A bound on the stake of these entrants at any time in the window.
 
@@ -321,7 +382,13 @@ def pinShownSlashings (pq : .pq ≤ fork) (state fin : BeaconState preset fork) 
 
 /-- All rises and falls of effective balance that both branches can have since `fin`.
 
-It reads the finalized state, and from the call's state its epoch and its slashed core members.
+It covers a call within depth 4, with each rise and fall at its weight over both branches.
+
+It leaves out correlation penalties, `pinCorrelation`, and slashings after the split.
+
+It reads the finalized state, and from the call's state its epoch, its cores and its slashed flags.
+
+The epoch decides which queued withdrawals and consolidations count.
 
 The reward rate needs a floor on the active stake.
 
@@ -333,15 +400,19 @@ The charge computes from `fin` what those validators can still lose in three epo
 
 It counts missed votes, inactivity penalties, due withdrawals, a new slashing and rounding.
 
-If less than half would remain, the floor is `0`, and the charge is too large for any call.
+If less than half would remain, the floor is `0`.
 
-On mainnet these losses are an estimated 3% of the steady stake on 23 December 2026.
+That is no guard: the reward rate is then priced at a stake of 1 Gwei.
 
-Nothing that happens after `fin` can change this test.
+The charge is still a correct bound, but it is far above the stake of any core.
 
-At depth 4 or less it fails only if `fin` already shows extreme inactivity scores.
+Nothing that happens after `fin` can make this test fail.
 
-It also fails if `fin` has queued withdrawals of half the stake, or tiny balances throughout.
+On a mainnet with 34 million ETH active, rounding and one slashing cost about 3% of that stake.
+
+So the test fails only if `fin` shows very high inactivity scores or very large queued withdrawals.
+
+Tiny balances throughout the registry do it too.
 
 The estimates need a withdrawal delay of at least the depth, and mainnet has 256 epochs.
 

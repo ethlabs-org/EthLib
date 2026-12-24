@@ -278,8 +278,9 @@ theorem entrants_total (setup : Setup history state) (estimated : Estimated conf
       exact ⟨t, fixed, active, by omega⟩
   -- The gaps of each entrant are terms of `pinOutsideRise` and `pinOutsideFall`.
   set above : ℕ → ℕ := fun i => pinReachedBalance fin i - balanceAt fin i - preset.upwardBand
-  set below : ℕ → ℕ := fun i => pinDueByCall state fin i +
-    (balanceAt fin i - actualBalanceAt ⟨.pq, fin⟩ i - preset.downwardBand)
+  set below : ℕ → ℕ := fun i => min (pinDueByCall state fin i +
+    (balanceAt fin i - actualBalanceAt ⟨.pq, fin⟩ i - preset.downwardBand))
+      (ends * capAt ⟨.pq, fin⟩ i)
   have outside : S ⊆ (pinWindowActive state fin).filter
       fun i => UInt64.ofNat i ∉ heldCoreSets fin (Nat.le_refl _) := fun i member => by
     obtain ⟨v, listed, rfl⟩ := ofS i member
@@ -294,34 +295,48 @@ theorem entrants_total (setup : Setup history state) (estimated : Estimated conf
     rw [SEq, Finset.card_image_of_injective _ fun _ _ same => UInt64.toNat_inj.mp same]
     unfold pinEntrantCount
     dsimp only
-    split
-    · refine (le_of_eq (Finset.card_image_of_injective E (f := UInt64.toNat)
-        fun _ _ same => UInt64.toNat_inj.mp same).symm).trans
-          (Finset.card_le_card fun i member => ?_)
-      obtain ⟨v, listed, rfl⟩ := ofS i member
-      exact (facts v listed).2.active
-    · rename_i some
-      refine (Nat.le_div_iff_mul_le (Nat.pos_of_ne_zero some)).mpr (le_trans ?_ spend)
-      rw [← smul_eq_mul, ← Finset.sum_const]
-      refine Finset.sum_le_sum fun v listed => ?_
-      obtain ⟨-, active, ⟨o, found, clean⟩, here, z, head, rest, joined, priced⟩ := facts v listed
+    set clean := (pinWindowActive state fin).filter fun i =>
+      (fin.validators.data[i]?).any fun v => !v.slashed
+    set low := pinLowBalance config (Nat.le_refl _) state fin
+      (pinFloor config (Nat.le_refl _) state fin)
+    have member : ∀ v ∈ E, v.toNat ∈ clean := fun v listed => by
+      obtain ⟨-, active, ⟨o, found, unslashed⟩, -⟩ := facts v listed
+      exact Finset.mem_filter.mpr ⟨active, by simp [found, unslashed]⟩
+    have sized : ∀ F ⊆ E, F.card = (F.image UInt64.toNat).card := fun F _ =>
+      (Finset.card_image_of_injective F (f := UInt64.toNat)
+        fun _ _ same => UInt64.toNat_inj.mp same).symm
+    have costs : ∀ v ∈ E, low v.toNat ≤ price v := fun v listed => by
+      obtain ⟨-, -, ⟨o, found, unslashed⟩, here, z, head, rest, joined, priced⟩ := facts v listed
       have zEpoch := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
       dsimp only at zEpoch
-      have low := low_of_present setup head found clean here (by dsimp only; omega)
+      rw [priced]
+      exact low_of_present setup head found unslashed here (by dsimp only; omega)
         (T := pinFloor config (Nat.le_refl _) state fin) fun {k} first _ lt total based =>
           floor_le_total setup first (by
             have := UInt64.lt_iff_toNat_lt.mp lt
             dsimp only at this
             omega) based
-      rw [priced]
-      refine le_trans ?_ low
-      unfold pinLeastBalance
-      have member : v.toNat ∈ (pinWindowActive state fin).filter fun i =>
-          (fin.validators.data[i]?).any fun v => !v.slashed :=
-        Finset.mem_filter.mpr ⟨active, by simp [found, clean]⟩
-      dsimp only
-      rw [dite_eq_left ⟨_, member⟩]
-      exact Finset.inf'_le _ member
+    refine Finset.le_inf' _ _ fun b _ => ?_
+    split
+    · rw [sized E (Finset.Subset.refl _)]
+      refine Finset.card_le_card fun i listed => ?_
+      obtain ⟨v, inE, rfl⟩ := Finset.mem_image.mp listed
+      exact member v inE
+    · -- The entrants with a small bound count one by one, and the budget pays for the others.
+      rename_i some
+      rw [← Finset.card_filter_add_card_filter_not (s := E) (fun v => low v.toNat < b)]
+      refine Nat.add_le_add ?_ ?_
+      · rw [sized _ (Finset.filter_subset _ _)]
+        refine Finset.card_le_card fun i listed => ?_
+        obtain ⟨v, inE, rfl⟩ := Finset.mem_image.mp listed
+        obtain ⟨inE, small⟩ := Finset.mem_filter.mp inE
+        exact Finset.mem_filter.mpr ⟨member v inE, small⟩
+      · refine (Nat.le_div_iff_mul_le (Nat.pos_of_ne_zero some)).mpr (le_trans ?_ spend)
+        rw [← smul_eq_mul, ← Finset.sum_const]
+        refine (Finset.sum_le_sum fun v listed => ?_).trans
+          (Finset.sum_le_sum_of_subset (Finset.filter_subset _ _))
+        obtain ⟨inE, large⟩ := Finset.mem_filter.mp listed
+        exact (Nat.not_lt.mp large).trans (costs v inE)
   -- One entrant's own moves, at the largest balance.
   set one := pinVoteMoves config (Nat.le_refl _) state fin ends
     preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
@@ -403,6 +418,9 @@ theorem entrants_total (setup : Setup history state) (estimated : Estimated conf
     have balance : balanceAt fin v.toNat = effectiveAt ⟨.pq, fin⟩ v.toNat := rfl
     have cap := capped _ member
     have increment : inc = preset.EFFECTIVE_BALANCE_INCREMENT.toNat := rfl
+    have most := setup.effective_le_cap head (inside _ member)
+    have once : capAt ⟨.pq, fin⟩ v.toNat ≤ ends * capAt ⟨.pq, fin⟩ v.toNat :=
+      Nat.le_mul_of_pos_left _ (by omega)
     simp only [above, below]
     rw [priced]
     omega
@@ -456,13 +474,14 @@ theorem entrants_total (setup : Setup history state) (estimated : Estimated conf
       above v.toNat, fun v => runSum (stepMissed v.toNat) r + (ends * inc + preset.downwardBand) +
       below v.toNat, cover, fun v listed => ?_, ?_, ?_⟩
   · have member : v.toNat ∈ S := Finset.mem_image_of_mem _ listed
-    obtain ⟨rises, falls⟩ : r.keyEndRise v.toNat ≤
+    obtain ⟨rises, falls, most⟩ : r.keyEndRise v.toNat ≤
           (pinReachedBalance fin v.toNat - balanceAt fin v.toNat) +
             runSum (stepEarned v.toNat) r + runSum (stepShared v.toNat) r + ends * inc ∧
         r.keyEndFall v.toNat ≤
           (balanceAt fin v.toNat - actualBalanceAt ⟨.pq, fin⟩ v.toNat) +
             runSum (stepMissed v.toNat) r + pinDueByCall state fin v.toNat +
-              runSum (stepDebit v.toNat) r + ends * inc :=
+              runSum (stepDebit v.toNat) r + ends * inc ∧
+        r.keyEndFall v.toNat ≤ ends * capAt ⟨.pq, fin⟩ v.toNat :=
       entrant_moves setup pre ok early short cross (inside _ member) (present _ member)
     simp only [above, below]
     exact ⟨(facts v listed).2.clean, (facts v listed).2.present, by omega, by omega⟩

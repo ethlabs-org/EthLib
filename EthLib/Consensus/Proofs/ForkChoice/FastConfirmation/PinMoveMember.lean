@@ -117,6 +117,7 @@ theorem member_moves (setup : Setup history state) (estimated : Estimated config
   rw [balance, cap]
   obtain ⟨rises, falls⟩ := path.loud setup.bands.1 capped
   have steps := Nat.mul_le_mul_right preset.EFFECTIVE_BALANCE_INCREMENT.toNat ends
+  have most := (path.most capped).2.trans (Nat.mul_le_mul_right (capAt ⟨.pq, fin⟩ i) ends)
   refine ⟨?_, ?_⟩
   · split
     · rename_i quiet
@@ -131,7 +132,9 @@ theorem member_moves (setup : Setup history state) (estimated : Estimated config
       omega
     · omega
 
-/-- **Any present validator moves by at most its credits and debts, and an increment per end.** -/
+/-- **Any present validator moves by at most its credits and debts, and an increment per end.**
+
+Its falls are also at most its stored maximum at each end. -/
 theorem entrant_moves (setup : Setup history state) {m y : BeaconState preset .pq}
     (pre : Run config checks ⟨.pq, fin⟩ ⟨.pq, m⟩)
     (ok : advanceSlotAcross config checks ⟨.pq, m⟩ = .ok ⟨.pq, y⟩)
@@ -148,7 +151,8 @@ theorem entrant_moves (setup : Setup history state) {m y : BeaconState preset .p
         (balanceAt fin i - actualBalanceAt ⟨.pq, fin⟩ i) +
           runSum (stepMissed i) (pre.snoc (.slot ok)) + pinDueByCall state fin i +
             runSum (stepDebit i) (pre.snoc (.slot ok)) +
-              (pinDepth state fin - 1) * preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+              (pinDepth state fin - 1) * preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
+      (pre.snoc (.slot ok)).keyEndFall i ≤ (pinDepth state fin - 1) * capAt ⟨.pq, fin⟩ i := by
   obtain ⟨n, b, gain, loss, shared, debit, toll, fine, path, ends, gains, losses, shares, debits,
     -, -⟩ := closed_path setup pre ok early short cross inside present
   have capped : effectiveAt ⟨.pq, fin⟩ i ≤ capAt ⟨.pq, fin⟩ i :=
@@ -165,6 +169,7 @@ theorem entrant_moves (setup : Setup history state) {m y : BeaconState preset .p
       (runSum_le (stepEarned i) (stepGain i) (fun _ step => (stepEarned_eq i step).le) _)
       (runSum_le (stepGain i) (stepEarned i) (fun _ step => (stepEarned_eq i step).ge) _)
   rw [same, balance, reached]
-  exact ⟨by omega, by omega⟩
+  exact ⟨by omega, by omega,
+    (path.most capped).2.trans (Nat.mul_le_mul_right _ ends)⟩
 
 end EthLib.Consensus.PinMove
