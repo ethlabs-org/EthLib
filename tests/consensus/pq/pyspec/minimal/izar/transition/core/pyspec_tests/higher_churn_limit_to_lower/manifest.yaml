@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: transition
+handler: core
+suite: pyspec_tests
+case: higher_churn_limit_to_lower

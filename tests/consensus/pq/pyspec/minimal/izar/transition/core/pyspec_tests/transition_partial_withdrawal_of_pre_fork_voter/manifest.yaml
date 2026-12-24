@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: transition
+handler: core
+suite: pyspec_tests
+case: transition_partial_withdrawal_of_pre_fork_voter

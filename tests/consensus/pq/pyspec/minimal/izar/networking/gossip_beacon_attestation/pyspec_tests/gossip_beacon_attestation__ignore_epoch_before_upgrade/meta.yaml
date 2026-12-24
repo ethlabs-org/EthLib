@@ -1,0 +1,8 @@
+topic: beacon_attestation
+blocks:
+- {block: 
+    block_0xbf3d1a4ba7503aea9f8a6891392a5c2154ea31e64458ef7bdb749944a30fb109}
+messages:
+- {subnet_id: 0, current_time_ms: 48500, message: 
+    single_attestation_0xedcc3071c2eb99e1236a04ee440838d4351bd0c35f0708377a0501058b9cf180,
+  expected: ignore, reason: attestation epoch is before the izar upgrade}

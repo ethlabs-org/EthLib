@@ -132,6 +132,51 @@ done
 
 Then copy `$OUT/minimal/izar` to `minimal/izar` and `$OUT/mainnet/izar` to `mainnet/izar`; two runs give the same bytes.
 
+## Reference tests at df787fc2e
+
+`pyspec/` holds files that the specification's own tests write, unchanged.
+They come from ethereum/consensus-specs (Izar reference tests) at `df787fc2e6dd3d4d7ee11612c9204b76f5da542f`.
+The layout is that of consensus-specs, `<preset>/<fork>/<runner>/<handler>/<suite>/<case>/`.
+`lake exe known-answers` prints one family for each handler, and runs each case through EthLib's definitions.
+A case agrees when EthLib gives what the files give, and rejects a step that has no state after it.
+
+The cases are those that the commits after PR 6080 added or changed:
+
+- `izar/fork/` and `izar/transition/`: every upgrade case, since PR 6066 rewrote the upgrade, and PR 6084's builder payments.
+- `izar/fork_choice/`: the core stake of PR 6088, and PR 6081's block with an attester slashing.
+- `izar/networking/`: the gossip cases of PRs 6081 and 6086.
+- `fulu/`, `gloas/` and `heze/`: the EIP-8560 boundary of PRs 6081 and 6090, in gossip and in `on_block`.
+  The `on_block` test at the activation epoch is older, and shows the side that rejects.
+
+`izar/networking/*/unittests/` and `unittests/minimal/izar/validator/block_attestations/` hold calls of PRs 6086 and 6087.
+Those tests write no vectors, so `generator/izar_unittest_vectors.py` records the calls while they run.
+
+Of the other commits after PR 6080, PRs 6070 and 6082 change only the fork choice compliance generator, which has no Izar configuration.
+PR 6085's unit tests build a fork choice store that holds Heze and Izar blocks, and EthLib's store holds one fork's blocks.
+So EthLib runs none of them.
+
+`knownDisagreements` in `scripts/KnownAnswers/Reftests.lean` lists the cases on which EthLib disagrees, each with its reason.
+A listed case that agrees fails the run.
+
+In a checkout of `df787fc2e`, with `$ETHLIB` the root of an EthLib checkout and `$OUT` an empty directory:
+
+```bash
+make build
+spec=tests/core/pyspec/eth_consensus_specs
+uv run pytest -n 8 --preset=minimal --fork=izar --reftests --reftests-output="$OUT/reftests" $spec
+for fork in fulu gloas heze; do
+  uv run pytest --preset=minimal --fork=$fork -k "before_activation or activation_epoch" \
+    --reftests --reftests-output="$OUT/reftests" $spec
+done
+ETHLIB_VECTORS="$OUT/unittests" PYTHONPATH="$ETHLIB/tests/consensus/pq/generator" \
+  uv run pytest -p izar_unittest_vectors --preset=minimal --fork=izar \
+  $spec/test/izar/unittests/validator/test_validator.py $spec/test/izar/unittests/test_networking.py
+```
+
+Then copy the cases named above from `$OUT/reftests` to `pyspec/`, `$OUT/unittests/gossip` to `pyspec/minimal/izar/networking`, and `$OUT/unittests/validator` to `unittests/minimal/izar/validator`.
+
+The three scripts of the section at 8a27297a9 give the same bytes at this commit, so no expected value there has moved.
+
 ## XMSS cases of py-lean-pq 0.26.0
 
 `general/izar/xmss/` comes from py-lean-pq 0.26.0, which is built from leanVM `5693a0f899bf77f02e59c567e88c8ac22302555a` (`bindings-v0.26.0`).

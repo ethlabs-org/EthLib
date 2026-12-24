@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: transition
+handler: core
+suite: pyspec_tests
+case: transition_with_full_withdrawal_request_right_after_fork
