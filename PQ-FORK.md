@@ -44,7 +44,7 @@ The [historical floor check](scripts/xmss-review/README.md) and [two-step bounda
 
 ## The call pays for what balances can move
 
-**Status: written in Lean, build and review pending.**
+**Status: approved, built and reviewed.**
 
 The headlines assumed `PinEndsTransport`: no epoch end on either branch reads more rises or falls of effective balance than the call reads.
 An ordinary chain can break it with one proposer reward, and the theorems then said nothing about that run.
