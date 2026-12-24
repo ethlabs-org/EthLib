@@ -1,22 +1,28 @@
 """Write seeded Izar cases with the executable specification, for replay through EthLib."""
 
-# Run it in a consensus-specs checkout of the pinned commit, after `make build`:
+# `replay.py` runs it with the Python of a fresh build of the specification at its pin:
 #
-#     uv run python "$ETHLIB/scripts/izar_seeded_replay/generate.py" "$OUT" FIRST LAST
+#     python generate.py cases --spec-root SPEC OUT FIRST LAST
+#     python generate.py diff --spec-root SPEC CASE
 #
-# It writes the cases of the seeds FIRST to LAST, and `replay.py` calls it the same way.
+# The first writes the cases of the seeds FIRST to LAST and a manifest.
+# The second names the first field where EthLib's state after a case differs from the spec's.
 # Each expected value is what the specification returned or raised; nothing here imports EthLib.
 
+import argparse
+import hashlib
 import importlib
 import json
 import random
+import subprocess
 import sys
 import traceback
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve()
+ROOT = HERE.parents[2]
 GENERATOR = ROOT / "tests" / "consensus" / "pq" / "generator"
 
 ETH = 10**9
@@ -36,26 +42,41 @@ CONFIG_KEYS = (
     "SHARD_COMMITTEE_PERIOD",
 )
 
-# The features of swarm testing: each case turns each one on with probability one half.
-FEATURES = (
-    "orbit",
-    "churn",
+# The features of swarm testing that apply to each kind of case.
+# A case draws each of its features with probability one half, and records which it applied.
+CONFIG_FEATURES = ("orbit", "churn")
+STATE_FEATURES = (
+    *CONFIG_FEATURES,
     "balances",
     "thresholds",
-    "registrations",
-    "credentials",
-    "late_activation",
     "slashed",
     "exits",
     "pending_deposits",
     "partial_withdrawals",
     "consolidations",
-    "builders",
     "builder_payments",
     "participation",
     "inactivity",
-    "leak",
     "full_parent",
+    "leak",
+)
+FORK_FEATURES = (
+    *CONFIG_FEATURES,
+    "balances",
+    "credentials",
+    "late_activation",
+    "exits",
+    "slashed",
+    "registrations",
+    "thresholds",
+    "partial_withdrawals",
+    "consolidations",
+    "pending_deposits",
+    "builders",
+    "builder_payments",
+)
+BLOCK_FEATURES = (
+    *STATE_FEATURES,
     "requests",
     "attestations",
     "proposer_slashing",
@@ -98,17 +119,24 @@ EPOCH_STEPS = (
     "ptc_window",
 )
 
-# A failed assertion or a bad index is a rejection by the specification, as in its own tests.
+# The files of a case that the manifest fixes, when the case has them.
+CASE_FILES = ("pre.ssz", "post.ssz", "config.yaml", "slots.txt", "case.json")
+
+# A failed assertion or a bad index raised in the specification is a rejection, as in its tests.
 REJECTIONS = (AssertionError, IndexError)
+
+# The seed and the case being written, which a generation failure reports.
+CONTEXT: dict[str, Any] = {}
 
 
 class Spec:
     """The specification's modules and the helpers of the fixed generators, loaded once."""
 
-    def __init__(self, out: Path) -> None:
-        """Import the fixed generators, which read their output directory from the arguments."""
+    def __init__(self, spec_root: Path) -> None:
+        """Import the fixed generators, and check that the specification is the one at the root."""
         held = sys.argv
-        sys.argv = [held[0], str(out / "unused")]
+        # The fixed generators read an output directory from the arguments; nothing is written.
+        sys.argv = [held[0], str(spec_root / "unused")]
         sys.path.insert(0, str(GENERATOR))
         try:
             self.itv: Any = importlib.import_module("izar_transition_vectors")
@@ -117,25 +145,85 @@ class Spec:
             sys.argv = held
         self.izar: Any = self.itv.izar
         self.heze: Any = self.itv.heze
+        root = spec_root.resolve()
+        self.files = {Path(module.__file__).resolve() for module in (self.izar, self.heze)}
+        for path in self.files:
+            if not path.is_relative_to(root):
+                raise RuntimeError(f"the specification module {path} is not under {root}")
+        self.modules = {
+            str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted(self.files)
+        }
 
 
-def pick(rng: random.Random, features: dict[str, bool]) -> dict[str, bool]:
-    """Turn each feature on with probability one half."""
-    for name in FEATURES:
-        features[name] = rng.random() < 0.5
-    return features
+class Draw:
+    """The features of one case: those that its draws turned on, and those that it applied."""
+
+    def __init__(self, rng: random.Random, names: tuple[str, ...]) -> None:
+        """Turn each feature on with probability one half."""
+        self.on = {name: rng.random() < 0.5 for name in names}
+        self.applied: set[str] = set()
+        CONTEXT["draw"] = self
+
+    def __call__(self, name: str) -> bool:
+        """Whether the draw turned a feature on."""
+        return self.on[name]
+
+    def apply(self, name: str) -> None:
+        """Record that the case applied a feature."""
+        self.applied.add(name)
+
+    def record(self) -> dict[str, list[str]]:
+        """The features that were drawn on, and those that the case applied."""
+        drawn = sorted(name for name, on in self.on.items() if on)
+        return {"drawn": drawn, "applied": sorted(self.applied)}
 
 
-def config_values(rng: random.Random, features: dict[str, bool]) -> dict[str, int]:
+def attempt(spec: Spec, step: Callable[[], Any]) -> str | None:
+    """
+    Run a step of the specification, and say where it rejected, or None when it did not.
+
+    A rejection must be raised inside the specification's modules.
+    Anything else, or a rejection raised in the setup of a case, is a generation failure.
+    """
+    try:
+        step()
+    except REJECTIONS as error:
+        frames = traceback.extract_tb(error.__traceback__)
+        inside = [frame for frame in frames if Path(frame.filename).resolve() in spec.files]
+        if not inside:
+            raise RuntimeError(
+                f"{type(error).__name__} raised outside the specification"
+            ) from error
+        start = frames.index(inside[0])
+        for frame in frames[start:]:
+            path = Path(frame.filename).resolve()
+            if path == HERE or path.is_relative_to(GENERATOR):
+                raise RuntimeError("a rejection passed through the generators") from error
+        return f"{type(error).__name__} in {inside[-1].name} at line {inside[-1].lineno}"
+    return None
+
+
+def run_step(spec: Spec, step: Callable[[Any], Any], pre) -> tuple[Any, str | None]:
+    """The state after a step and None, or None and where the specification rejected it."""
+    post = pre.copy()
+    rejected = attempt(spec, lambda: step(post))
+    return (None if rejected else post), rejected
+
+
+def config_values(rng: random.Random, draw: Draw) -> dict[str, int]:
     """The configuration values of a case, from its features."""
     values: dict[str, int] = {"SHARD_COMMITTEE_PERIOD": 4}
-    if features["orbit"]:
+    if draw("orbit"):
         core, orbit = rng.choice([(40, 16), (24, 12), (16, 12), (14, 6)])
         values.update(CORE_SIZE=core, ORBIT_SIZE=orbit)
-    if features["churn"]:
+        draw.apply("orbit")
+    if draw("churn"):
         values["CONSOLIDATION_CHURN_LIMIT_QUOTIENT"] = rng.choice([16, 64])
         values["MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA"] = rng.choice([64, 200, 800]) * ETH
+        draw.apply("churn")
     assert set(values) <= set(CONFIG_KEYS)
+    assert all(0 <= value < 2**64 for value in values.values())
     return values
 
 
@@ -149,14 +237,18 @@ def some(rng: random.Random, count: int, share: float = 0.15) -> list[int]:
     return [index for index in range(count) if rng.random() < share]
 
 
-def izar_state(spec: Spec, rng: random.Random, features: dict[str, bool], values: dict, slot: int):
+def izar_state(spec: Spec, rng: random.Random, draw: Draw, values: dict, slot: int):
     """An upgraded state at a slot, with a seeded registry, then the features of the case."""
     itv, izar = spec.itv, spec.izar
     sizes = [32, 33, 40, 64, 200]
-    balances = [rng.choice(sizes) if features["balances"] else 32 for _ in range(VALIDATORS)]
+    balances = [rng.choice(sizes) if draw("balances") else 32 for _ in range(VALIDATORS)]
+    if any(balance != 32 for balance in balances):
+        draw.apply("balances")
     pre = itv.heze_state(balances, ())
     for index in range(VALIDATORS):
-        threshold = rng.choice([0, 64, 1000, 9000]) if features["thresholds"] else 1000
+        threshold = rng.choice([0, 64, 1000, 9000]) if draw("thresholds") else 1000
+        if threshold != 1000:
+            draw.apply("thresholds")
         itv.register(pre, index, threshold=threshold)
     for number in range(3):
         itv.add_builder(pre, number, rng.randrange(20, 120))
@@ -167,22 +259,24 @@ def izar_state(spec: Spec, rng: random.Random, features: dict[str, bool], values
         izar.process_slots(state, izar.Slot(slot))
     epoch = int(izar.get_current_epoch(state))
     state.finalized_checkpoint = izar.Checkpoint(epoch=epoch - 2, root=b"\x0f" * 32)
-    return mutate(spec, rng, features, state)
+    return mutate(spec, rng, draw, state)
 
 
-def mutate(spec: Spec, rng: random.Random, features: dict[str, bool], state):
-    """Apply the state features of a case to an Izar state."""
+def mutate(spec: Spec, rng: random.Random, draw: Draw, state):
+    """Apply the state features of a case to an Izar state, and record those it applied."""
     itv, izar = spec.itv, spec.izar
     epoch = int(izar.get_current_epoch(state))
-    if features["slashed"]:
+    if draw("slashed"):
         for index in some(rng, VALIDATORS, 0.08):
             state.validators[index].slashed = True
             state.validators[index].withdrawable_epoch = epoch + rng.choice([1, 30, 4000])
-    if features["exits"]:
+            draw.apply("slashed")
+    if draw("exits"):
         for index in some(rng, VALIDATORS, 0.08):
             state.validators[index].exit_epoch = epoch + rng.choice([0, 1, 2])
             state.validators[index].withdrawable_epoch = epoch + rng.choice([1, 3, 300])
-    if features["pending_deposits"]:
+            draw.apply("exits")
+    if draw("pending_deposits"):
         finalized = int(state.finalized_checkpoint.epoch) * int(izar.SLOTS_PER_EPOCH)
         for _ in range(rng.randrange(1, 6)):
             kind = rng.choice(["top_up", "new", "legacy"])
@@ -193,9 +287,10 @@ def mutate(spec: Spec, rng: random.Random, features: dict[str, bool], state):
             else:
                 pubkey = b"\xab" * 48
             amount = rng.choice([1, 3, 32, 100, 900]) * ETH
-            slot = finalized + rng.choice([-1, 0, 1])
-            state.pending_deposits.append(itv.izar_deposit(pubkey, amount, slot=max(slot, 0)))
-    if features["partial_withdrawals"]:
+            slot = max(finalized + rng.choice([-1, 0, 1]), 0)
+            state.pending_deposits.append(itv.izar_deposit(pubkey, amount, slot=slot))
+            draw.apply("pending_deposits")
+    if draw("partial_withdrawals"):
         for _ in range(rng.randrange(1, 5)):
             state.pending_partial_withdrawals.append(
                 izar.PendingPartialWithdrawal(
@@ -204,14 +299,16 @@ def mutate(spec: Spec, rng: random.Random, features: dict[str, bool], state):
                     withdrawable_epoch=epoch + rng.choice([-1, 0, 1]),
                 )
             )
-    if features["consolidations"]:
+            draw.apply("partial_withdrawals")
+    if draw("consolidations"):
         for _ in range(rng.randrange(1, 4)):
             source, target = rng.sample(range(VALIDATORS), 2)
             state.validators[source].withdrawable_epoch = epoch + rng.choice([0, 1, 99])
             state.pending_consolidations.append(
                 izar.PendingConsolidation(source_index=source, target_index=target)
             )
-    if features["builder_payments"]:
+            draw.apply("consolidations")
+    if draw("builder_payments"):
         quorum = int(izar.get_builder_payment_quorum_threshold(state))
         for place in range(len(state.builder_pending_payments)):
             if rng.random() < 0.3:
@@ -219,128 +316,159 @@ def mutate(spec: Spec, rng: random.Random, features: dict[str, bool], state):
                 amount = rng.choice([0, 1, 5]) * ETH
                 payment = itv.pending_payment(izar, rng.randrange(3), amount, weight)
                 state.builder_pending_payments[place] = payment
-    if features["participation"]:
+                draw.apply("builder_payments")
+    if draw("participation"):
         for index in range(VALIDATORS):
             state.previous_epoch_participation[index] = rng.randrange(8)
             state.current_epoch_participation[index] = rng.randrange(8)
-    if features["inactivity"]:
+        draw.apply("participation")
+    if draw("inactivity"):
         for index in range(VALIDATORS):
             state.inactivity_scores[index] = rng.choice([0, 0, 4, 100, 5000])
-    if features["full_parent"]:
+        draw.apply("inactivity")
+    # The parent of the next block is full when its payload arrived, and empty otherwise.
+    if draw("full_parent"):
         state.latest_block_hash = state.latest_execution_payload_bid.block_hash
+        draw.apply("full_parent")
     else:
         state.latest_block_hash = b"\x99" * 32
-    if features["leak"]:
+    if draw("leak"):
+        # The fixed generator's leak moves the state three epochs later, past finality.
         state = itv.leaking_state(state)
+        draw.apply("leak")
     return state
 
 
-def run_step(step: Callable[[Any], Any], pre):
-    """The state after a step, or None when the specification rejects it."""
-    post = pre.copy()
-    try:
-        step(post)
-    except REJECTIONS:
-        return None
-    return post
-
-
-# The upgrade from Heze
-
-
-def fork_swarm(spec: Spec, rng: random.Random, features: dict[str, bool]):
-    """A Heze state whose registry mixes the rules of the upgrade that the features turn on."""
-    itv, heze = spec.itv, spec.heze
-    sizes = [16, 31, 32, 33, 64, 500]
-    balances = [rng.choice(sizes) if features["balances"] else 32 for _ in range(VALIDATORS)]
-    pre = itv.heze_state(balances, ())
-    for index in range(VALIDATORS):
-        validator = pre.validators[index]
-        if features["credentials"] and rng.random() < 0.1:
-            validator.withdrawal_credentials = b"\x00" + b"\x07" * 31
-        if features["late_activation"] and rng.random() < 0.1:
-            validator.activation_epoch = rng.choice([1, 2, 3, 5])
-        if features["exits"] and rng.random() < 0.15:
-            validator.exit_epoch = rng.choice([1, 2, 3, 9])
-            validator.withdrawable_epoch = rng.choice([1, 2, 3, 300, 20000])
-            validator.slashed = features["slashed"] and rng.random() < 0.5
-        # Most validators register, so that the upgrade finds proposers.
-        if not features["registrations"] or rng.random() < 0.8:
-            target = None
-            if features["registrations"] and rng.random() < 0.2:
-                target = rng.randrange(VALIDATORS)
-                target = None if target == index else target
-            threshold = 0
-            if target is None and features["thresholds"]:
-                threshold = rng.choice([0, 20, 32, 64, 1000, 9000])
-            slot = rng.choice([0, 8, 9]) if features["registrations"] else 0
-            itv.register(pre, index, target, threshold, slot)
-        if features["partial_withdrawals"] and rng.random() < 0.1:
-            pre.pending_partial_withdrawals.append(
-                heze.PendingPartialWithdrawal(
-                    validator_index=index, amount=rng.randrange(40 * ETH), withdrawable_epoch=4
-                )
-            )
-        if features["consolidations"] and rng.random() < 0.1:
-            itv.consolidate(pre, index, rng.randrange(VALIDATORS))
-        if features["pending_deposits"] and rng.random() < 0.1:
-            pre.pending_deposits.append(itv.heze_deposit(validator.pubkey, amount=rng.randrange(9)))
-    if features["builders"]:
-        for number in range(rng.randrange(1, 9)):
-            epoch = rng.choice([itv.FAR, itv.FAR, 1, 2, 9])
-            balance, registered = rng.randrange(90), rng.random() < 0.6
-            itv.add_builder(pre, number, balance, epoch, registered, rng.randrange(16))
-    if features["builder_payments"] and len(pre.builders) > 0:
-        quorum = int(heze.get_builder_payment_quorum_threshold(pre))
-        for slot in range(len(pre.builder_pending_payments)):
-            amount = rng.choice([0, 1, 5]) * ETH
-            weight = quorum + rng.choice([-1, 0, 1])
-            builder = rng.randrange(len(pre.builders))
-            pre.builder_pending_payments[slot] = itv.pending_payment(heze, builder, amount, weight)
-    return pre
-
-
-def fork_cases(spec: Spec, seed: int, rng: random.Random) -> list[dict]:
-    """The upgrade of the fixed generator's random registry at the seed, and of a swarm registry."""
-    cases = []
-    fixed_values = {"CORE_SIZE": 14, "ORBIT_SIZE": 6}
-    pre = spec.itv.fork_random(seed)
-    cases.append(fork_case(spec, "fork_random", pre, fixed_values, {}))
-    features = pick(rng, {})
-    values = {key: value for key, value in config_values(rng, features).items() if "SIZE" in key}
-    cases.append(fork_case(spec, "fork_swarm", fork_swarm(spec, rng, features), values, features))
-    return cases
-
-
-def fork_case(spec: Spec, name: str, pre, values: dict, features: dict) -> dict:
-    """A case of the upgrade: its post is the upgraded state, or None when the upgrade fails."""
-    with spec.itv.configured(values):
-        try:
-            post = spec.izar.upgrade_to_izar(pre.copy())
-        except REJECTIONS:
-            post = None
-    return case_record("fork", "fork", name, values, features, pre, {}, post)
-
-
-def case_record(group, handler, name, values, features, pre, inputs, post, **extra) -> dict:
+def case_record(group, handler, name, values, draw, pre, inputs, post, rejected, **extra) -> dict:
     """The parts of one case, before it is written."""
     return {
         "group": group,
         "handler": handler,
         "name": name,
         "values": values,
-        "features": features,
+        # The registry of `fork_random` comes from the fixed generator, not from feature draws.
+        "features": draw.record() if draw is not None else {"registry": "fork_random(seed)"},
         "pre": pre,
         "inputs": inputs,
         "post": post,
+        "rejected_at": rejected,
         **extra,
     }
+
+
+# The upgrade from Heze
+
+
+def fork_swarm(spec: Spec, rng: random.Random, draw: Draw):
+    """A Heze state whose registry mixes the rules of the upgrade that the features turn on."""
+    itv, heze = spec.itv, spec.heze
+    sizes = [16, 31, 32, 33, 64, 500]
+    balances = [rng.choice(sizes) if draw("balances") else 32 for _ in range(VALIDATORS)]
+    if any(balance != 32 for balance in balances):
+        draw.apply("balances")
+    pre = itv.heze_state(balances, ())
+    for index in range(VALIDATORS):
+        validator = pre.validators[index]
+        if draw("credentials") and rng.random() < 0.1:
+            validator.withdrawal_credentials = b"\x00" + b"\x07" * 31
+            draw.apply("credentials")
+        if draw("late_activation") and rng.random() < 0.1:
+            validator.activation_epoch = rng.choice([1, 2, 3, 5])
+            draw.apply("late_activation")
+        if draw("exits") and rng.random() < 0.1:
+            validator.exit_epoch = rng.choice([1, 2, 3, 9])
+            validator.withdrawable_epoch = rng.choice([1, 2, 3, 300, 20000])
+            draw.apply("exits")
+        if draw("slashed") and rng.random() < 0.08:
+            # A slashed validator always has an exit, which slashing initiates.
+            validator.slashed = True
+            validator.exit_epoch = rng.choice([1, 2, 3, 9])
+            validator.withdrawable_epoch = rng.choice([3, 300, 20000])
+            draw.apply("slashed")
+        # Most validators register, so that the upgrade finds proposers.
+        if draw("registrations") and rng.random() < 0.2:
+            draw.apply("registrations")
+            continue
+        target = None
+        if draw("registrations") and rng.random() < 0.2:
+            target = rng.randrange(VALIDATORS)
+            target = None if target == index else target
+            draw.apply("registrations")
+        threshold = 0
+        if target is None and draw("thresholds"):
+            threshold = rng.choice([0, 20, 32, 64, 1000, 9000])
+            draw.apply("thresholds")
+        slot = 0
+        if draw("registrations"):
+            slot = rng.choice([0, 8, 9])
+            draw.apply("registrations")
+        itv.register(pre, index, target, threshold, slot)
+    for index in range(VALIDATORS):
+        if draw("partial_withdrawals") and rng.random() < 0.1:
+            pre.pending_partial_withdrawals.append(
+                heze.PendingPartialWithdrawal(
+                    validator_index=index, amount=rng.randrange(40 * ETH), withdrawable_epoch=4
+                )
+            )
+            draw.apply("partial_withdrawals")
+        if draw("consolidations") and rng.random() < 0.1:
+            itv.consolidate(pre, index, rng.randrange(VALIDATORS))
+            draw.apply("consolidations")
+        if draw("pending_deposits") and rng.random() < 0.1:
+            pubkey = pre.validators[index].pubkey
+            pre.pending_deposits.append(itv.heze_deposit(pubkey, amount=rng.randrange(9)))
+            draw.apply("pending_deposits")
+    if draw("builders"):
+        for number in range(rng.randrange(1, 9)):
+            epoch = rng.choice([itv.FAR, itv.FAR, 1, 2, 9])
+            balance, registered = rng.randrange(90), rng.random() < 0.6
+            itv.add_builder(pre, number, balance, epoch, registered, rng.randrange(16))
+        draw.apply("builders")
+    if draw("builder_payments") and len(pre.builders) > 0:
+        quorum = int(heze.get_builder_payment_quorum_threshold(pre))
+        for slot in range(len(pre.builder_pending_payments)):
+            amount = rng.choice([0, 1, 5]) * ETH
+            weight = quorum + rng.choice([-1, 0, 1])
+            builder = rng.randrange(len(pre.builders))
+            pre.builder_pending_payments[slot] = itv.pending_payment(heze, builder, amount, weight)
+        draw.apply("builder_payments")
+    return pre
+
+
+def fork_case(spec: Spec, name: str, pre, values: dict, draw: Draw | None) -> dict:
+    """A case of the upgrade: its post is the upgraded state, or None when the upgrade fails."""
+    upgraded = []
+    copy = pre.copy()
+    with spec.itv.configured(values):
+        rejected = attempt(spec, lambda: upgraded.append(spec.izar.upgrade_to_izar(copy)))
+    post = None if rejected else upgraded[0]
+    return case_record("fork", "fork", name, values, draw, pre, {}, post, rejected)
+
+
+def fork_cases(spec: Spec, seed: int, rng: random.Random) -> list[dict]:
+    """The upgrade of the fixed generator's random registry at the seed, and of a swarm registry."""
+    CONTEXT.update(case="fork_random", draw=None)
+    # `fork_random` draws its own registry from the seed; it is not a case of swarm testing.
+    cases = [
+        fork_case(
+            spec,
+            "fork_random",
+            spec.itv.fork_random(seed),
+            {"CORE_SIZE": 14, "ORBIT_SIZE": 6},
+            None,
+        )
+    ]
+    CONTEXT.update(case="fork_swarm")
+    draw = Draw(rng, FORK_FEATURES)
+    values = config_values(rng, draw)
+    cases.append(fork_case(spec, "fork_swarm", fork_swarm(spec, rng, draw), values, draw))
+    return cases
 
 
 # Block operations
 
 
-def operation_input(spec: Spec, handler: str, rng: random.Random, state, features):
+def operation_input(spec: Spec, handler: str, rng: random.Random, state):
     """A random operation of a handler on a state, valid or not, or None for `withdrawals`."""
     itv, izar = spec.itv, spec.izar
     address, other = itv.ADDRESS, itv.OTHER_ADDRESS
@@ -364,8 +492,7 @@ def operation_input(spec: Spec, handler: str, rng: random.Random, state, feature
             amount=rng.choice([0, 1, ETH, 5 * ETH, 5000 * ETH]),
         )
     if handler == "consolidation_request":
-        target = rng.randrange(VALIDATORS)
-        target_key = key48(state.validators[target].pubkey)
+        target_key = key48(state.validators[rng.randrange(VALIDATORS)].pubkey)
         return izar.ConsolidationRequest(
             source_address=rng.choice([address, address, other]),
             source_pubkey=rng.choice([known, known, legacy, unknown]),
@@ -417,28 +544,30 @@ def proposer_slashing(spec: Spec, rng: random.Random, state):
 
 
 def operation_cases(spec: Spec, rng: random.Random) -> list[dict]:
-    """One case of each handler that the swarm turns on, each on its own seeded state."""
+    """One case of each handler that the seed turns on, at least one, each on its own state."""
     izar = spec.izar
     cases = []
     chosen = [handler for handler in OPERATIONS if rng.random() < 0.5]
-    for handler in chosen:
-        features = pick(rng, {})
-        values = config_values(rng, features)
-        state = izar_state(spec, rng, features, values, spec.itv.STATE_SLOT)
+    for handler in chosen or [rng.choice(OPERATIONS)]:
+        CONTEXT.update(case=f"operations/{handler}")
+        draw = Draw(rng, STATE_FEATURES)
+        values = config_values(rng, draw)
+        state = izar_state(spec, rng, draw, values, spec.itv.STATE_SLOT)
         with spec.itv.configured(values):
-            operation = operation_input(spec, handler, rng, state, features)
-            steps = {
-                "attestation": lambda post, op=operation: izar.process_attestation(
+            operation = operation_input(spec, handler, rng, state)
+            if handler == "attestation":
+                step = lambda post, op=operation: izar.process_attestation(  # noqa: E731
                     post, op, post.latest_block_header.slot
-                ),
-                "withdrawals": izar.process_withdrawals,
-            }
-            process = getattr(izar, f"process_{handler}")
-            step = steps.get(handler, lambda post, op=operation, run=process: run(post, op))
-            post = run_step(step, state)
+                )
+            elif handler == "withdrawals":
+                step = izar.process_withdrawals
+            else:
+                process = getattr(izar, f"process_{handler}")
+                step = lambda post, run=process, op=operation: run(post, op)  # noqa: E731
+            post, rejected = run_step(spec, step, state)
         inputs = {} if operation is None else {handler: operation}
         cases.append(
-            case_record("operations", handler, handler, values, features, state, inputs, post)
+            case_record("operations", handler, handler, values, draw, state, inputs, post, rejected)
         )
     return cases
 
@@ -447,23 +576,26 @@ def operation_cases(spec: Spec, rng: random.Random) -> list[dict]:
 
 
 def epoch_cases(spec: Spec, rng: random.Random) -> list[dict]:
-    """One case of each epoch step that the swarm turns on, at the last slot of an epoch."""
+    """One case of each epoch step that the seed turns on, at least one, at an epoch's last slot."""
     izar = spec.izar
     cases = []
     last = 5 * int(izar.SLOTS_PER_EPOCH) - 1
-    for handler in [handler for handler in EPOCH_STEPS if rng.random() < 0.5]:
-        features = pick(rng, {})
-        values = config_values(rng, features)
-        state = izar_state(spec, rng, features, values, last)
+    chosen = [handler for handler in EPOCH_STEPS if rng.random() < 0.5]
+    for handler in chosen or [rng.choice(EPOCH_STEPS)]:
+        CONTEXT.update(case=f"epoch_processing/{handler}")
+        draw = Draw(rng, STATE_FEATURES)
+        values = config_values(rng, draw)
+        state = izar_state(spec, rng, draw, values, last)
         with spec.itv.configured(values):
             if handler == "ptc_window":
                 # The window reads the attesting set that the step before it writes.
                 izar.process_attesting_set_update(state)
-            post = run_step(getattr(izar, f"process_{handler}"), state)
-        record = case_record(
-            "epoch_processing", handler, handler, values, features, state, {}, post
+            post, rejected = run_step(spec, getattr(izar, f"process_{handler}"), state)
+        cases.append(
+            case_record(
+                "epoch_processing", handler, handler, values, draw, state, {}, post, rejected
+            )
         )
-        cases.append(record)
     return cases
 
 
@@ -473,33 +605,34 @@ def epoch_cases(spec: Spec, rng: random.Random) -> list[dict]:
 def slots_case(spec: Spec, rng: random.Random) -> dict:
     """A run of empty slots across one or more epoch ends."""
     izar = spec.izar
-    features = pick(rng, {})
-    values = config_values(rng, features)
-    state = izar_state(spec, rng, features, values, 3 * int(izar.SLOTS_PER_EPOCH) + 5)
+    CONTEXT.update(case="sanity/slots")
+    draw = Draw(rng, STATE_FEATURES)
+    values = config_values(rng, draw)
+    state = izar_state(spec, rng, draw, values, 3 * int(izar.SLOTS_PER_EPOCH) + 5)
     slots = rng.choice([1, 3, 8, 13, 24])
     target = izar.Slot(int(state.slot) + slots)
     with spec.itv.configured(values):
-        post = run_step(lambda after: izar.process_slots(after, target), state)
-    return case_record("sanity", "slots", "slots", values, features, state, {}, post, slots=slots)
+        post, rejected = run_step(spec, lambda after: izar.process_slots(after, target), state)
+    return case_record(
+        "sanity", "slots", "slots", values, draw, state, {}, post, rejected, slots=slots
+    )
 
 
-def requests_of(spec: Spec, rng: random.Random, state):
+def requests_of(spec: Spec, rng: random.Random, draw: Draw, state):
     """Some of the requests of each Izar type that the fixed generator makes, chosen at random."""
     every = spec.itv.every_request(state)
     names = "deposits withdrawals consolidations builder_deposits builder_exits"
     for name in names.split():
-        if rng.random() < 0.5:
-            held = list(getattr(every, name))
-            kept = [request for request in held if rng.random() < 0.7]
-            setattr(every, name, type(getattr(every, name))(data=kept))
-        else:
-            setattr(every, name, type(getattr(every, name))(data=[]))
+        held = list(getattr(every, name)) if rng.random() < 0.5 else []
+        kept = [request for request in held if rng.random() < 0.7]
+        setattr(every, name, type(getattr(every, name))(data=kept))
+        if kept:
+            draw.apply(f"requests:{name}")
     return every
 
 
-def invalidate(spec: Spec, rng: random.Random, signed):
-    """Break one check of a signed block."""
-    izar = spec.izar
+def invalidate(spec: Spec, rng: random.Random, signed) -> str:
+    """Break one check of a signed block, and name it."""
     message = signed.message
     flaw = rng.choice(["reveal", "proposer", "parent", "state_root", "signature"])
     if flaw == "reveal":
@@ -511,16 +644,17 @@ def invalidate(spec: Spec, rng: random.Random, signed):
     elif flaw == "state_root":
         message.state_root = b"\x01" * 32
     else:
-        signed.signature = izar.XMSSSignature()
+        signed.signature = spec.izar.XMSSSignature()
     return flaw
 
 
 def blocks_case(spec: Spec, rng: random.Random) -> dict:
     """One or two signed blocks, each part of a block turned on by the swarm."""
     itv, izar = spec.itv, spec.izar
-    features = pick(rng, {})
-    values = config_values(rng, features)
-    state = izar_state(spec, rng, features, values, itv.STATE_SLOT)
+    CONTEXT.update(case="sanity/blocks")
+    draw = Draw(rng, BLOCK_FEATURES)
+    values = config_values(rng, draw)
+    state = izar_state(spec, rng, draw, values, itv.STATE_SLOT)
     first = izar.Slot(int(state.slot) + 1)
     blocks = []
     with itv.configured(values):
@@ -529,50 +663,67 @@ def blocks_case(spec: Spec, rng: random.Random) -> dict:
         body: dict[str, Any] = {}
         ahead = pre.copy()
         izar.process_slots(ahead, first)
-        if features["attestations"]:
+        if draw("attestations"):
             slot = izar.Slot(first - 1)
             committee = izar.get_beacon_committee(ahead, slot, izar.CommitteeIndex(0))
             members = [index for index in committee if rng.random() < 0.7] or list(committee)
             body["attestations"] = izar.Attestations(data=[itv.attestation(ahead, slot, members)])
-        if features["attester_slashing"]:
+            draw.apply("attestations")
+        if draw("attester_slashing"):
             members = sorted(rng.sample(range(VALIDATORS), rng.randrange(1, 3)))
             slashing = itv.double_vote(ahead, members, members)
             body["attester_slashings"] = izar.AttesterSlashings(data=[slashing])
-        if features["proposer_slashing"]:
+            draw.apply("attester_slashing")
+        if draw("proposer_slashing"):
             slashing = proposer_slashing(spec, rng, ahead)
             body["proposer_slashings"] = izar.ProposerSlashings(data=[slashing])
-        if features["builder_bid"]:
+            draw.apply("proposer_slashing")
+        if draw("builder_bid"):
             builder = rng.randrange(3)
             limit = int(ahead.builders[builder].balance) - int(izar.MIN_DEPOSIT_AMOUNT)
             body["bid"] = (builder, max(rng.choice([ETH, limit, limit + 1]), 0))
-        full = features["full_parent"]
-        if features["requests"]:
-            # A parent commits to the requests, and its child carries them.
+            draw.apply("builder_bid")
+        # A block on a full parent builds on its payload; on an empty one, on the state's hash.
+        full = draw("full_parent")
+        if draw("requests"):
+            # The parent commits to the requests on an empty parent, as in the fixed vectors.
+            # Its child carries them.
             second = izar.Slot(first + 1)
             itv.set_vrf_root(pre, second)
-            requests = requests_of(spec, rng, pre)
+            requests = requests_of(spec, rng, draw, pre)
             parent = itv.sign_block(pre, itv.build_block(pre, first, commit=requests, full=False))
             blocks.append(parent)
             held = pre.copy()
-            try:
-                izar.state_transition(held, parent)
-            except REJECTIONS:
-                held = None
-            if held is not None:
-                blocks.append(itv.sign_block(held, itv.build_block(held, second, requests, **body)))
+            if attempt(spec, lambda: izar.state_transition(held, parent)) is None:
+                child = itv.build_block(held, second, requests, full=full, **body)
+                blocks.append(itv.sign_block(held, child))
+            draw.apply("requests")
         else:
             blocks.append(itv.sign_block(pre, itv.build_block(pre, first, full=full, **body)))
-        flaw = invalidate(spec, rng, blocks[-1]) if features["invalid"] else None
-        post, fails = run_blocks(spec, pre, blocks)
+        flaw = None
+        if draw("invalid"):
+            flaw = invalidate(spec, rng, blocks[-1])
+            draw.apply("invalid")
+        post, rejected, fails = run_blocks(spec, pre, blocks)
     inputs = {f"blocks_{number}": block for number, block in enumerate(blocks)}
     return case_record(
-        "sanity", "blocks", "blocks", values, features, pre, inputs, post, fails=fails, flaw=flaw
+        "sanity",
+        "blocks",
+        "blocks",
+        values,
+        draw,
+        pre,
+        inputs,
+        post,
+        rejected,
+        fails=fails,
+        flaw=flaw,
     )
 
 
-def run_blocks(spec: Spec, pre, blocks):
+def run_blocks(spec: Spec, pre, blocks) -> tuple[Any, str | None, bool | None]:
     """
-    The state after the blocks, or None, and whether a rejected block fails without its checks.
+    The state after the blocks, and where a block was rejected and whether it fails unchecked.
 
     As in the fixed vectors, a rejected block runs once more without its signature and root checks.
     """
@@ -580,18 +731,30 @@ def run_blocks(spec: Spec, pre, blocks):
     state = pre.copy()
     for block in blocks:
         held = state.copy()
-        try:
-            izar.state_transition(state, block)
-        except REJECTIONS:
-            try:
-                izar.state_transition(held, block, validate_result=False)
-            except REJECTIONS:
-                return None, True
-            return None, False
-    return state, None
+        rejected = attempt(spec, lambda block=block: izar.state_transition(state, block))
+        if rejected is not None:
+            unchecked = attempt(
+                spec,
+                lambda block=block, held=held: izar.state_transition(
+                    held, block, validate_result=False
+                ),
+            )
+            return None, rejected, unchecked is not None
+    return state, None, None
 
 
 # Writing
+
+
+def digests(path: Path) -> dict[str, str]:
+    """The SHA-256 of each file of a case that the manifest fixes."""
+    names = [*CASE_FILES, *sorted(entry.name for entry in path.glob("blocks_*.ssz"))]
+    names += sorted(entry.name for entry in path.glob("*.ssz") if entry.stem in OPERATIONS)
+    return {
+        name: hashlib.sha256((path / name).read_bytes()).hexdigest()
+        for name in names
+        if (path / name).exists()
+    }
 
 
 def write_case(spec: Spec, root: Path, seed: int, number: int, case: dict) -> Path:
@@ -607,7 +770,9 @@ def write_case(spec: Spec, root: Path, seed: int, number: int, case: dict) -> Pa
     if "slots" in case:
         (path / "slots.txt").write_text(f"{case['slots']}\n")
     if case["post"] is None:
-        outcome = {"rejected": True, "processing_fails": case.get("fails")}
+        outcome = {"rejected": True, "rejected_at": case["rejected_at"]}
+        if case["handler"] == "blocks":
+            outcome["processing_fails"] = case["fails"]
     else:
         (path / "post.ssz").write_bytes(izar.ssz_serialize(case["post"]))
         outcome = {"rejected": False}
@@ -615,7 +780,9 @@ def write_case(spec: Spec, root: Path, seed: int, number: int, case: dict) -> Pa
         "seed": seed,
         "group": case["group"],
         "handler": case["handler"],
-        "features": sorted(name for name, on in case["features"].items() if on),
+        "slot": int(case["pre"].slot),
+        "config": case["values"],
+        "features": case["features"],
         "flaw": case.get("flaw"),
         **outcome,
     }
@@ -634,31 +801,103 @@ def seed_cases(spec: Spec, seed: int) -> list[dict]:
     return cases
 
 
-def generate(root: Path, first: int, last: int) -> list[str]:
-    """Write the cases of the seeds, and return the generation failures, each with its seed."""
-    assert first >= LOWEST_SEED, f"seeds below {LOWEST_SEED} are those of the fixed vectors"
-    spec = Spec(root)
-    failures = []
+def generate(spec_root: Path, root: Path, first: int, last: int) -> None:
+    """Write the cases of the seeds and their manifest; the first failure raises."""
+    spec = Spec(spec_root)
+    commit = subprocess.run(
+        ["git", "-C", str(spec_root), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    cases: dict[str, dict[str, str]] = {}
     for seed in range(first, last + 1):
-        try:
-            cases = seed_cases(spec, seed)
-        except Exception:
-            failures.append(f"seed {seed}: {traceback.format_exc()}")
-            continue
-        for number, case in enumerate(cases):
-            write_case(spec, root, seed, number, case)
-    return failures
+        CONTEXT.clear()
+        CONTEXT["seed"] = seed
+        for number, case in enumerate(seed_cases(spec, seed)):
+            path = write_case(spec, root, seed, number, case)
+            cases[str(path.relative_to(root))] = digests(path)
+    manifest = {
+        "seeds": [first, last],
+        "spec": {"commit": commit, "modules": spec.modules},
+        "cases": cases,
+    }
+    (root / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+
+
+def first_difference(expected: Any, actual: Any, path: str = "state") -> str | None:
+    """The path of the first field where two SSZ values differ, or None when they are equal."""
+    if expected == actual:
+        return None
+    # The SSZ containers of the specification are pydantic models, in the order of their fields.
+    fields = getattr(type(expected), "model_fields", None)
+    if isinstance(fields, dict) and not isinstance(expected, bytes | int):
+        for name in fields:
+            found = first_difference(
+                getattr(expected, name), getattr(actual, name), f"{path}.{name}"
+            )
+            if found is not None:
+                return found
+        return path
+    if hasattr(expected, "__len__") and not isinstance(expected, bytes | int):
+        if len(expected) != len(actual):
+            return f"{path}.length ({len(expected)} != {len(actual)})"
+        for index in range(len(expected)):
+            found = first_difference(expected[index], actual[index], f"{path}[{index}]")
+            if found is not None:
+                return found
+    return path
+
+
+def difference(spec_root: Path, case: Path) -> str:
+    """The first field where EthLib's state after a case differs from the specification's."""
+    spec = Spec(spec_root)
+    expected = spec.izar.BeaconState.decode_bytes((case / "post.ssz").read_bytes())
+    try:
+        actual = spec.izar.BeaconState.decode_bytes((case / "ethlib.ssz").read_bytes())
+    except Exception as error:
+        return f"state: EthLib's state after the step does not decode ({type(error).__name__})"
+    found = first_difference(expected, actual) or "state (bytes differ, values equal)"
+    # A list of the specification holds its items in `data`, which the path leaves out.
+    return found.replace(".data[", "[").replace(".data.length", ".length")
 
 
 def main() -> int:
-    """Write the cases of a range of seeds into a directory that has no cases yet."""
-    root, first, last = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
-    root.mkdir(parents=True, exist_ok=True)
-    assert not any(root.glob("[0-9]*")), f"{root} already holds cases"
-    failures = generate(root, first, last)
-    for failure in failures:
-        print(f"GENERATION FAILED {failure}")
-    return 1 if failures else 0
+    """Write the cases of a range of seeds into a new directory, or name a first difference."""
+    if not __debug__:
+        print("FAIL python: run without -O, which removes the specification's assertions")
+        return 1
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    cases = commands.add_parser("cases")
+    cases.add_argument("--spec-root", required=True, type=Path)
+    cases.add_argument("out", type=Path)
+    cases.add_argument("first", type=int)
+    cases.add_argument("last", type=int)
+    diff = commands.add_parser("diff")
+    diff.add_argument("--spec-root", required=True, type=Path)
+    diff.add_argument("case", type=Path)
+    args = parser.parse_args()
+    if args.command == "diff":
+        print(difference(args.spec_root, args.case))
+        return 0
+    if not LOWEST_SEED <= args.first <= args.last:
+        print(f"FAIL seeds: give a nonempty ascending range from {LOWEST_SEED}")
+        return 1
+    if args.out.exists():
+        print(f"FAIL output: {args.out} already exists; give a new directory")
+        return 1
+    args.out.mkdir(parents=True)
+    try:
+        generate(args.spec_root, args.out, args.first, args.last)
+    except Exception:
+        draw = CONTEXT.get("draw")
+        features = draw.record() if draw is not None else {}
+        print(f"FAIL generation: seed {CONTEXT.get('seed')}, case {CONTEXT.get('case')}")
+        print(f"  features {json.dumps(features, sort_keys=True)}")
+        print(traceback.format_exc())
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

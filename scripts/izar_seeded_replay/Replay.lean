@@ -14,11 +14,17 @@ It writes what EthLib gives next to each case, and `replay.py` compares.
 
 -- It calls the same definitions with the same configuration and the same signature checks.
 --
--- Run it as `lake env lean --run scripts/izar_seeded_replay/Replay.lean <cases>`.
+-- `replay.py` runs it as `lake env lean --run scripts/izar_seeded_replay/Replay.lean`.
+--
+-- It reads one case directory from each line of its input, runs it, and prints `done` with it.
+--
+-- It reads the next line only after that, so `replay.py` stops it before the next case.
 --
 -- Each case directory receives `ethlib.txt`, and `ethlib.ssz` when the step succeeds.
 --
--- The first line of `ethlib.txt` is `post`, `rejected` or `harness`, then a reason or a flag.
+-- `ethlib.txt` is `post`, `rejected` with the error code, or `harness` with a reason.
+--
+-- A rejected block also gives whether it fails without the checks of its signature and root.
 --
 -- `harness` marks a case that this program could not run, which is never a rejection.
 
@@ -43,7 +49,7 @@ def izarTestConfig : Consensus.Config :=
 
 The keys are the seven that `reftestConfig` of `known-answers` reads.
 
-Any other key, or a value that is not a number, is an error of the harness. -/
+Any other key, a value that is not a number or one of `2^64` or more is an error of the harness. -/
 def caseConfig (text : String) : Except String Consensus.Config := do
   let mut config := izarTestConfig
   for line in text.splitOn "\n" do
@@ -51,6 +57,7 @@ def caseConfig (text : String) : Except String Consensus.Config := do
     if line.isEmpty then continue
     let [key, raw] := line.splitOn ": " | throw s!"malformed configuration line {line}"
     let some number := raw.toNat? | throw s!"the value of {key} is not a number"
+    if number ≥ 2 ^ 64 then throw s!"the value of {key} does not fit 64 bits"
     let value := number.toUInt64
     config ← match key with
       | "CORE_SIZE" => pure { config with CORE_SIZE := value }
@@ -66,14 +73,52 @@ def caseConfig (text : String) : Except String Consensus.Config := do
       | key => throw s!"unsupported configuration key {key}"
   return config
 
+/-- The handlers of the block operations that the generator writes. -/
+def operations : List String :=
+  ["deposit_request", "withdrawal_request", "consolidation_request", "builder_deposit_request",
+    "builder_exit_request", "attestation", "proposer_slashing", "attester_slashing", "withdrawals"]
+
+/-- The steps of the epoch transition that the generator writes. -/
+def epochSteps : List String :=
+  ["justification_and_finalization", "inactivity_updates", "rewards_and_penalties",
+    "registry_updates", "slashings", "pending_deposits", "pending_consolidations",
+    "builder_pending_payments", "effective_balance_updates", "slashings_reset",
+    "randao_mixes_reset", "historical_summaries_update", "participation_flag_updates",
+    "proposer_lookahead", "attesting_set_update", "ptc_window"]
+
+/-- Whether a group and a handler name a step that the generator writes. -/
+def knownStep (group handler : String) : Bool :=
+  match group with
+  | "fork" => handler == "fork"
+  | "operations" => operations.contains handler
+  | "epoch_processing" => epochSteps.contains handler
+  | "sanity" => handler == "slots" || handler == "blocks"
+  | _ => false
+
 /-- What EthLib gives for a case. -/
 inductive Outcome where
   /-- The step succeeds, with the bytes of the state after it. -/
   | post (bytes : ByteArray)
-  /-- The step rejects; for a block, whether its processing fails without the checks too. -/
-  | rejected (processingFails : Option Bool)
+  /-- The specification rejects the step, with the code of its error.
+
+  For a block it also says whether the processing fails without the checks too. -/
+  | rejected (code : UInt32) (processingFails : Option Bool)
   /-- The case could not run, so it says nothing about the specification. -/
   | harness (reason : String)
+
+/-- Whether a message holds a text. -/
+def mentions (message text : String) : Bool :=
+  (message.splitOn text).length > 1
+
+/-- Whether an error is internal, not a rejection by the specification's rules.
+
+Code 0 is an argument that does not read, and code 2 a root with no value.
+
+An accessor error, code 1, is internal when its root has no value or its rule is missing. -/
+def internal (code : UInt32) (message : String) : Bool :=
+  code == 0 || code == 2 ||
+    (code == 1 && (mentions message "AccessorError.ssz" ||
+      mentions message "AccessorError.forkNotYetSpecified"))
 
 /-- The bytes of a file, or none when it is absent. -/
 def readBytes? (path : System.FilePath) : IO (Option ByteArray) := do
@@ -84,9 +129,8 @@ def readBytes? (path : System.FilePath) : IO (Option ByteArray) := do
 def izarState (bytes : ByteArray) : Option (Consensus.BeaconState Consensus.Preset.minimal .pq) :=
   (Serialization.Ssz.SszType.deserialize _ bytes).toOption
 
-/-- The outcome of a step, as `stepOutcome` of `known-answers` reads it.
-
-An error with code 0, such as an input that does not decode, is an error of the harness. -/
+/-- The outcome of a step, as `stepOutcome` of `known-answers` reads it, with internal errors apart.
+-/
 def stepOutcome {fork : Base.Fork}
     (result : EthLib.Exports.Result (Consensus.BeaconState Consensus.Preset.minimal fork)) :
     Outcome :=
@@ -94,8 +138,15 @@ def stepOutcome {fork : Base.Fork}
   | .ok state => match Serialization.Ssz.SszType.serialize state with
     | .ok bytes => .post bytes
     | .error _ => .harness "the state after the step has no encoding"
-  | .error (0, reason) => .harness reason
-  | .error _ => .rejected none
+  | .error (code, message) =>
+    if internal code message then .harness s!"internal error {code}: {message}"
+    else .rejected code none
+
+/-- The outcome of a transition of the specification, its error read as the exports read it. -/
+def transitionOutcome {fork : Base.Fork}
+    (result : Except Consensus.TransitionError
+      (Consensus.BeaconState Consensus.Preset.minimal fork)) : Outcome :=
+  stepOutcome (EthLib.Exports.toResult none result)
 
 /-- The state after the signed blocks of a case, as `izarBlocks` of `known-answers` runs them.
 
@@ -103,7 +154,7 @@ Only the last block may be rejected.
 
 Its processing then runs again without the checks of its signature and state root.
 
-The outcome records whether that fails too. -/
+The outcome records whether that fails too, unless that run fails with an internal error. -/
 def blocks (config : Consensus.Config) (case : System.FilePath)
     (pre : Consensus.BeaconState Consensus.Preset.minimal .pq) : IO Outcome := do
   let mut state := pre
@@ -116,17 +167,26 @@ def blocks (config : Consensus.Config) (case : System.FilePath)
     number := number + 1
     match Consensus.stateTransition config .bls (.constant true) state block with
     | .ok after => state := after
-    | .error _ =>
-      if ← (case / s!"blocks_{number}.ssz").pathExists then
-        return .harness "a block before the last one is rejected"
-      let processed := Consensus.stateTransition config .bls (.constant true) state block
-        (validateResult := false)
-      return .rejected (some !processed.isOk)
+    | .error error =>
+      match transitionOutcome (fork := .pq) (.error error) with
+      | .harness reason => return .harness reason
+      | .post _ => return .harness "an error gives a state"
+      | .rejected code _ =>
+        if ← (case / s!"blocks_{number}.ssz").pathExists then
+          return .harness "a block before the last one is rejected"
+        let unchecked := transitionOutcome
+          (Consensus.stateTransition config .bls (.constant true) state block
+            (validateResult := false))
+        match unchecked with
+        | .harness reason => return .harness reason
+        | .post _ => return .rejected code (some false)
+        | .rejected _ _ => return .rejected code (some true)
   if number == 0 then return .harness "the case has no block"
-  return stepOutcome (.ok state)
+  return transitionOutcome (.ok state)
 
 /-- The outcome of one case, by its group and handler, as `izarStep` of `known-answers`. -/
 def step (group handler : String) (case : System.FilePath) : IO Outcome := do
+  if !knownStep group handler then return .harness s!"no step for {group}/{handler}"
   let config ← match caseConfig (← IO.FS.readFile (case / "config.yaml")) with
     | .ok config => pure config
     | .error reason => return .harness reason
@@ -138,9 +198,12 @@ def step (group handler : String) (case : System.FilePath) : IO Outcome := do
       | return .harness "the state does not decode"
     match Consensus.upgradeNext config .bls ⟨.hegota, state⟩ with
     | .ok post =>
-      if h : post.val.fork = .pq then return stepOutcome (.ok (h ▸ post.val.state))
+      if h : post.val.fork = .pq then return transitionOutcome (.ok (h ▸ post.val.state))
       else return .harness "the upgrade gives another fork"
-    | .error _ => return .rejected none
+    | .error error =>
+      return match transitionOutcome (fork := .pq) (.error error) with
+        | .rejected code _ => .rejected code none
+        | other => other
   let some state := izarState pre | return .harness "the state does not decode"
   match group, handler with
   | "operations", _ =>
@@ -152,42 +215,42 @@ def step (group handler : String) (case : System.FilePath) : IO Outcome := do
     let text ← IO.FS.readFile (case / "slots.txt")
     let some slots := ((text.splitOn "\n").headD "").trimAscii.toString.toNat?
       | return .harness "the case has no count of slots"
-    return stepOutcome (EthLib.Exports.toResult none
-      (Consensus.processSlots config .bls state (state.slot + slots.toUInt64)))
+    if slots ≥ 2 ^ 64 then return .harness "the count of slots does not fit 64 bits"
+    let target := state.slot + slots.toUInt64
+    return transitionOutcome (Consensus.processSlots config .bls state target)
   | "sanity", "blocks" => blocks config case state
   | _, _ => return .harness s!"no step for {group}/{handler}"
 
-/-- The subdirectories of a directory, in order. -/
-def subdirs (dir : System.FilePath) : IO (Array System.FilePath) := do
-  let entries ← dir.readDir
-  let dirs ← entries.filterM fun e => e.path.isDir
-  return (dirs.map (·.path)).qsort (·.toString < ·.toString)
-
-/-- Write the outcome of a case next to it. -/
+/-- Write the outcome of a case next to it, as one complete record. -/
 def record (case : System.FilePath) (outcome : Outcome) : IO Unit := do
   match outcome with
   | .post bytes =>
     IO.FS.writeBinFile (case / "ethlib.ssz") bytes
     IO.FS.writeFile (case / "ethlib.txt") "post\n"
-  | .rejected none => IO.FS.writeFile (case / "ethlib.txt") "rejected\n"
-  | .rejected (some fails) =>
-    IO.FS.writeFile (case / "ethlib.txt") s!"rejected\nprocessing_fails: {fails}\n"
-  | .harness reason => IO.FS.writeFile (case / "ethlib.txt") s!"harness\n{reason}\n"
+  | .rejected code none => IO.FS.writeFile (case / "ethlib.txt") s!"rejected\ncode: {code}\n"
+  | .rejected code (some fails) =>
+    IO.FS.writeFile (case / "ethlib.txt")
+      s!"rejected\ncode: {code}\nprocessing_fails: {fails}\n"
+  | .harness reason =>
+    -- A reason stays on one line, so the record keeps its shape.
+    let line := reason.replace "\n" " "
+    IO.FS.writeFile (case / "ethlib.txt") s!"harness\n{line}\n"
 
 end IzarSeededReplay
 
-/-- Run every case under the directory: `<seed>/<group>/<handler>/<case>`. -/
-def main (args : List String) : IO UInt32 := do
-  let some root := args.head? | do
-    IO.eprintln "usage: Replay.lean <cases>"
-    return 2
-  for seed in ← IzarSeededReplay.subdirs root do
-    for group in ← IzarSeededReplay.subdirs seed do
-      for handler in ← IzarSeededReplay.subdirs group do
-        for case in ← IzarSeededReplay.subdirs handler do
-          let start ← IO.monoMsNow
-          let outcome ← IzarSeededReplay.step (group.fileName.getD "")
-            (handler.fileName.getD "") case
-          IzarSeededReplay.record case outcome
-          IO.println s!"ran {case} in {(← IO.monoMsNow) - start} ms"
+/-- Run the case directory of each line of the input, in order, until the input ends. -/
+def main : IO UInt32 := do
+  let stdin ← IO.getStdin
+  let stdout ← IO.getStdout
+  repeat
+    let line := (← stdin.getLine).trimAscii.toString
+    if line.isEmpty then break
+    let case : System.FilePath := line
+    let handler := case.parent.bind (·.fileName) |>.getD ""
+    let group := case.parent.bind (·.parent) |>.bind (·.fileName) |>.getD ""
+    let start ← IO.monoMsNow
+    let outcome ← IzarSeededReplay.step group handler case
+    IzarSeededReplay.record case outcome
+    stdout.putStrLn s!"done {(← IO.monoMsNow) - start} ms {line}"
+    stdout.flush
   return 0
