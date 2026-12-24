@@ -90,7 +90,8 @@ theorem getSlotCommittee_exists_of_source (pq : .pq ≤ fork)
     have below : index.toUInt64 <
         getCommitteeCountPerSlot shuffled (computeEpochAtSlot preset slot) :=
       Base.Uint64.toUInt64_lt_of_lt (List.mem_range.mp inside)
-    obtain ⟨committee, committeeOk⟩ := getBeaconCommittee_exists seedRoom fit.lookahead few
+    obtain ⟨committee, committeeOk⟩ :=
+      getBeaconCommittee_exists seedRoom fit.lookahead few fit.rounds
       committeeRoom fit.positive held sets.nodup sets.inRange below
     exact ⟨committee.foldl (·.insert ·) acc,
       by simp only [committeeOk, ok_bind, pure, Except.pure], trivial⟩
@@ -165,7 +166,8 @@ theorem Reachable.getSlotCommittee_exists_of_pq (pq : .pq ≤ fork) (window : Ri
   obtain ⟨source, sourceFound, -, -⟩ := reachable.blockStatesFromParents ancestorFound
   have sourceSlot := reachable.blockState_slot_eq anchorSlot ancestorFound sourceFound
   have ring := reachable.ringHolds_of_blockState window anchorRing sourceFound
-  have sets := reachable.attestingSetsWellFormed_of_blockState window.seedRoom anchorSets sourceFound
+  have sets :=
+    reachable.attestingSetsWellFormed_of_blockState window.seedRoom anchorSets sourceFound
   have epochLe : (getCurrentEpoch source).toNat ≤ (computeEpochAtSlot preset slot).toNat := by
     rw [getCurrentEpoch_toNat, sourceSlot]
     exact epoch_le_of_slot_le _ _ (UInt64.le_iff_toNat_le.mp ancestorLe)

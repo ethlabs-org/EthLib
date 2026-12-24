@@ -47,7 +47,8 @@ theorem PendingWellFormed.signer_active
     -- It is active at the current epoch for the current list, at the previous epoch otherwise.
     isActiveAt state (if current then getCurrentEpoch state else getPreviousEpoch state)
       attester.toNat = true := by
-  have active := isActiveAt_of_getPendingAttestingIndices computed signer
+  have active := isActiveAt_of_getPendingAttestingIndices
+    (Nat.lt_trans before (by decide)) computed signer
   obtain ⟨previous, recent⟩ := wellFormed before
   cases current
   · rw [← (previous attestation member).1]
@@ -150,7 +151,8 @@ private theorem processAttestation_included
     refine getBeaconProposerIndex_congr frame.slot registry.2
       (fun fulu => absurd fulu (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))) ?_
       (fun _ _ => by rw [registry.1])
-    simp only [getActiveValidatorIndicesChecked, registry.1]
+    have notPq : ¬.pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
+    simp only [getActiveValidatorIndicesChecked, notPq, ↓reduceDIte, registry.1]
   -- The new pending attestation is pushed to the list of its target.
   generalize (attestation.data.target.epoch == getCurrentEpoch state) = chosen at lists
   obtain ⟨pushed, kept⟩ := lists

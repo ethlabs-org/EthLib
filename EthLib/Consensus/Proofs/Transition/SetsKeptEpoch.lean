@@ -63,14 +63,8 @@ theorem setsKept_addValidatorToRegistry {pubkey : BLSPubkey} {credentials : Byte
     (computed : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot
       = .ok after) :
     SetsKept state after := by
-  unfold addValidatorToRegistry at computed
-  split at computed
-  · simp only [addValidatorToRegistryAltair, bind_ok_iff, liftAccessor_ok,
-      pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
-    exact .of_eq
-  · split at computed <;> cases computed
-    exact .of_eq
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok computed
+  exact .of_eq
 
 /-- `SetsKept` meets the core laws of the epoch steps, with the frame writes of deposits. -/
 theorem setsKeptFrameCoreLaws : EpochFrameCoreLaws (@SetsKept preset fork) where

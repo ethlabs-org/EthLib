@@ -58,6 +58,7 @@ Do not adopt this draft until the Izar balance bound for core ranking is settled
 namespace EthLib.Consensus
 
 open Base Uint64 IzarUpgrade
+open Serialization.Ssz (withinBound_forkLimit_none)
 
 variable {preset : Preset} {config : Config}
 
@@ -92,9 +93,12 @@ def IzarUpgrade.beforeDraws (config : Config) (pre : BeaconState preset .hegota)
   let exited ← liftAccessor (initiateLegacyValidatorExits legacy epoch
     config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre.validators.data post.validators.data)
   let post ← processEffectiveBalanceUpdates { post with
-    validators := .ofData exited fun h => absurd h (by decide)
-    pendingDeposits := fun _ => ⟨pending, fun h => absurd h (by decide)⟩
-    pendingPartialWithdrawals := fun _ => ⟨partials, fun h => absurd h (by decide)⟩ }
+    validators := .ofData exited
+      (withinBound_forkLimit_none fun before => absurd before (by decide))
+    pendingDeposits := fun _ => ⟨pending,
+      withinBound_forkLimit_none fun before => absurd before (by decide)⟩
+    pendingPartialWithdrawals := fun _ => ⟨partials,
+      withinBound_forkLimit_none fun before => absurd before (by decide)⟩ }
   liftAccessor (upgradeAttestingSets config { post with
     builderPendingPayments := fun _ => payments
     builderPendingWithdrawals := fun _ => withdrawals })
@@ -149,6 +153,8 @@ structure Izar1880PresetFacts (preset : Preset) (config : Config) : Prop where
   ordered : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA
   electra : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR
   small : preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat < 2 ^ 63
+  increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0
+  quotient : preset.HYSTERESIS_QUOTIENT ≠ 0
   down : (preset.EFFECTIVE_BALANCE_INCREMENT / preset.HYSTERESIS_QUOTIENT).toNat *
     preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat < 2 ^ 63
   up : (preset.EFFECTIVE_BALANCE_INCREMENT / preset.HYSTERESIS_QUOTIENT).toNat *
@@ -156,6 +162,7 @@ structure Izar1880PresetFacts (preset : Preset) (config : Config) : Prop where
   lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat
   one : preset.MIN_SEED_LOOKAHEAD = 1
   three : preset.ATTESTING_SET_EPOCHS = 3
+  rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256
   fits : AttestingSetFits preset config
   orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat
 
@@ -631,9 +638,14 @@ private theorem update_ok (p : Izar1880PresetFacts preset config) {s : BeaconSta
       (by have := (mulChecked_ok_iff.mp up).2; have := p.up; omega)
     have result : ∃ r, updatedEffectiveBalance preset (maxEffectiveBalanceAtFork preset .pq v)
         b v.effectiveBalance = .ok r := by
-      simp only [updatedEffectiveBalance, leavesBand, liftAccessor, liftArith, down, up, addDown,
-        addUp, Except.mapError, bind, Except.bind, pure, Except.pure]
+      have step : divChecked preset.EFFECTIVE_BALANCE_INCREMENT preset.HYSTERESIS_QUOTIENT =
+          .ok (preset.EFFECTIVE_BALANCE_INCREMENT / preset.HYSTERESIS_QUOTIENT) :=
+        divChecked_ok_iff_div_eq.mpr ⟨p.quotient, rfl⟩
+      have round := (roundToIncrement_ok_iff (amount := b)).mpr ⟨p.increment, rfl⟩
+      simp only [updatedEffectiveBalance, leavesBand, liftAccessor, liftArith, step, down, up,
+        addDown, addUp, round, Except.mapError, bind, Except.bind, pure, Except.pure]
       split <;> rename_i eq <;> split at eq <;> simp_all
+      split <;> exact ⟨_, rfl⟩
     obtain ⟨r, computed⟩ := result
     obtain ⟨_, _, -, -, value⟩ := IzarEffectiveBalance.updatedEffectiveBalance_toNat computed
     have bound : r ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
@@ -737,9 +749,12 @@ theorem beforeDraws_ok (facts : Izar1880RunFacts config pre)
   rw [reg] at written
   obtain ⟨n, caps⟩ := exit_bounds valid written
   let a := { m with
-    validators := .ofData exited fun h => absurd h (by decide)
-    pendingDeposits := fun _ => ⟨pending, fun h => absurd h (by decide)⟩
-    pendingPartialWithdrawals := fun _ => ⟨partials, fun h => absurd h (by decide)⟩ }
+    validators := .ofData exited
+      (withinBound_forkLimit_none fun before => absurd before (by decide))
+    pendingDeposits := fun _ => ⟨pending,
+      withinBound_forkLimit_none fun before => absurd before (by decide)⟩
+    pendingPartialWithdrawals := fun _ => ⟨partials,
+      withinBound_forkLimit_none fun before => absurd before (by decide)⟩ }
   have an : a.validators.data.size = pre.validators.data.size := by
     change exited.size = _
     rw [n, Array.size_map, size]
@@ -750,7 +765,8 @@ theorem beforeDraws_ok (facts : Izar1880RunFacts config pre)
   have cn : c.validators.data.size = pre.validators.data.size := bn.trans an
   obtain ⟨t, made⟩ := upgradeAttestingSets_exists_ok (post := c)
     (by simpa only [getCurrentEpoch, cs] using facts.seed) p.lookahead
-    (by rw [cn]; exact facts.few) p.fits (fun v mem => (bounds v mem).1) (by rw [p.three]; decide)
+    (by rw [cn]; exact facts.few) p.rounds p.fits (fun v mem => (bounds v mem).1)
+    (by rw [p.three]; decide)
   have frame := upgradeAttestingSets_frame made
   have tv : t.validators = c.validators := by rw [frame]
   have ts : t.slot = c.slot := by rw [frame]
@@ -1195,16 +1211,17 @@ private theorem members (preset : Preset) (config : Config) :
   have held : AttestingSetHeld t (computeEpochAtSlot preset slot) := fun _ => ⟨set, read⟩
   obtain ⟨countFits, activeFits⟩ := committeeCount_fits (state := t)
     (computeEpochAtSlot preset slot) form.nodup form.inRange room
-  obtain ⟨shuffled, shuffleOk⟩ := attesterShuffle_ok_of_le fits p.lookahead few form.nodup
-    form.inRange held
+  obtain ⟨shuffled, shuffleOk⟩ := attesterShuffle_ok_of_le fits p.lookahead few p.rounds
+    form.nodup form.inRange held
   obtain ⟨members, membersOk⟩ : ∃ members, slotCommitteeMembersOf preset slot
       (getCommitteeCountPerSlot t (computeEpochAtSlot preset slot))
       (getActiveValidatorIndices t (computeEpochAtSlot preset slot)).toArray shuffled =
         .ok members := by
     unfold slotCommitteeMembersOf
     refine foldlM_committees_ok _ fun j lt => beaconCommitteeOf_ok_of_lt
-      (Nat.lt_of_lt_of_le (by decide) p.slots) countFits (by simpa using activeFits)
-      (toUInt64_lt_of_lt lt)
+      (Nat.lt_of_lt_of_le (by decide) p.slots) countFits
+      (by rw [List.size_toArray]; exact activeFits) (toUInt64_lt_of_lt lt)
+      (inBounds_of_attesterShuffle shuffleOk)
   have found : slotCommitteeMembers t slot = .ok members := by
     unfold slotCommitteeMembers
     simp only [shuffleOk, getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk, bind,

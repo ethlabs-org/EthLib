@@ -189,8 +189,6 @@ theorem validateAttesterSlashingCheapFirst_withoutReason {currentTimeMs : UInt64
     unfold validateAttesterSlashingCheapFirst validateAttesterSlashing
     simp only [clock, pq, ↓reduceIte, head, bind, Except.bind, pure, Except.pure,
       ignoreUnless_andThenM, rejectUnless_andThenM]
-    repeat' split
-    all_goals rfl
   | ok state =>
     by_cases range1 : indicesInRange state slashing.attestation1 = true
     · -- An attestation whose indices name validators is checked without error.
@@ -219,7 +217,7 @@ theorem validateAttesterSlashingCheapFirst_withoutReason {currentTimeMs : UInt64
         generalize indicesWellShaped slashing.attestation1 = well1 at shape1 ⊢
         generalize indicesWellShaped slashing.attestation2 = well2 at shape2 ⊢
         cases fresh <;> cases data <;> cases slashable <;> cases well1 <;> cases well2 <;>
-          cases valid1 <;> cases valid2 <;> simp only [rejectUnless, ignoreUnless]
+          cases valid1 <;> cases valid2 <;> simp only [rejectUnless]
         all_goals first | rfl | exact absurd (shape1 rfl) (by decide) |
           exact absurd (shape2 rfl) (by decide)
       · -- The second range rejects, after a first validity check that cannot fail.
@@ -233,8 +231,6 @@ theorem validateAttesterSlashingCheapFirst_withoutReason {currentTimeMs : UInt64
       unfold validateAttesterSlashingCheapFirst validateAttesterSlashing
       simp only [clock, pq, ↓reduceIte, head, range1, bind, Except.bind, pure, Except.pure,
         rejectUnless, ignoreUnless, Bool.false_eq_true, andThenM]
-      repeat' split
-      all_goals simp_all [withoutReason, Except.map]
 
 /-- The cheapest order accepts exactly the attester slashings that the topic accepts. -/
 theorem validateAttesterSlashingCheapFirst_eq_accept_iff {currentTimeMs : UInt64} :

@@ -1485,14 +1485,14 @@ private theorem deposit_churn_le_exits {gloas : Bool} {g x a : ForkedBeaconState
     -- The churn is at most the exit flow with the flag `gloas` at the epoch of `a`.
     churn.toNat ≤ exitFlowAtWith (config := config) gloas x high
       ((getCurrentEpoch a.state).toNat - (getCurrentEpoch x.state).toNat) := by
-  obtain ⟨genesis, _, _, aligned, flag, _, guard, _⟩ := id supported
+  obtain ⟨genesis, _, _, aligned, flag, _, guard, _, aEarly⟩ := id supported
   have unit := ceiling_unit_of_guardWith shared genesis aligned electra
-    (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) aEarly) (by decide))
-    guard
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre.chainSteps) aEarly) guard
   have ceiling := (ceilingFloor_electraWith shared pre high gloas supported twoSlots electra).1
   -- The stages keep activity and effective balances, so the churn reads the total at `a`.
   obtain ⟨total, readA, rate⟩ :=
-    depositChurn_le_exitChurnFor_of_stages flag cached reset validators slot trace churnOk
+    depositChurn_le_exitChurnFor_of_stages flag
+      (Nat.lt_trans aEarly (by decide)) cached reset validators slot trace churnOk
   -- The ceiling bounds that total.
   have bounded := total_le_of_read (u := a) readA
     (unit.trans (ceilingAtWith_mono electra gloas high (Nat.zero_le _))) ceiling
@@ -1535,7 +1535,8 @@ theorem depositExits_provedWith {gloas : Bool} {g x y : ForkedBeaconState preset
       exact deposit_churn_le_exits shared pre high
         ⟨genesis, parameters, caps, aligned, fun off => Nat.lt_of_le_of_lt aFork (flag off),
           aEpoch, guard, fun later => (registryGrows_of_chainSteps reach).trans
-            (small (Nat.le_trans later aFork))⟩
+            (small (Nat.le_trans later aFork)),
+          Nat.lt_of_le_of_lt aFork early⟩
         twoSlots electra cached reset churn validators slot trace churnOk)
   simp only [Nat.add_sub_cancel_left] at bound
   have count : (getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat ≤

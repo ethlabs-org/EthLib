@@ -109,8 +109,10 @@ theorem composition_conditional_of_call_ledger
       have reference : refKeys x.state = unslashedKeys x.state :=
         refKeys_of_lt x.state (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps)
           (Nat.lt_trans earlyA (by decide)))
-      have recentOne := recentRefKeys_of_lt one.state.state (EitherCall.fork_lt_pq earlyA earlyB one)
-      have recentTwo := recentRefKeys_of_lt two.state.state (EitherCall.fork_lt_pq earlyA earlyB two)
+      have recentOne := recentRefKeys_of_lt one.state.state
+        (EitherCall.fork_lt_pq earlyA earlyB one)
+      have recentTwo := recentRefKeys_of_lt two.state.state
+        (EitherCall.fork_lt_pq earlyA earlyB two)
       rw [reference] at bound
       let cutoff := min one.targetEpoch two.targetEpoch
       let c := exitedBefore x cutoff
@@ -200,7 +202,7 @@ theorem selected_call_commonLedgerWith {g x y : ForkedBeaconState preset} {gloas
     ⟨genesis, parameters, caps, aligned,
       fun off => Nat.lt_of_le_of_lt (fork_le_of_chainSteps steps) (flag off), bounded, guard,
       fun later => (registryGrows_of_chainSteps steps).trans
-        (small (Nat.le_trans later (fork_le_of_chainSteps steps)))⟩
+        (small (Nat.le_trans later (fork_le_of_chainSteps steps))), beforeEarly⟩
   -- Before PQ the recent voters are the recent keys, at the call and at its input.
   have cachedPq : call.before.fork < .pq := Nat.lt_trans beforeEarly (by decide)
   rw [← recentRefKeys_of_lt _ cachedPq, cached.2.2.1, recentRefKeys_of_lt _ cachedPq] at absent
@@ -311,7 +313,8 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
     · exact lower
   -- The target read checks the active list before PQ's core filter, for both epochs.
   have activeRead (now : Bool) : ∃ indices, getActiveValidatorIndicesChecked call.cached
-      (if now then getCurrentEpoch call.cached else getPreviousEpoch call.cached) = .ok indices := by
+      (if now then getCurrentEpoch call.cached else getPreviousEpoch call.cached) =
+        .ok indices := by
     by_cases early : call.before.fork < .altair
     · exact ⟨_, getActiveValidatorIndicesChecked_of_within
         (call.cached.validators.size_le (Nat.lt_trans early (by decide)))
@@ -946,14 +949,13 @@ private theorem scheduled_effective_le_cap {g x y : ForkedBeaconState preset}
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     effectiveAt y i ≤ (maxEffectiveBalanceAtFork preset x.fork v).toNat := by
   obtain ⟨genesis, _, caps, _, _, endEpoch, guard, _, early⟩ := supported
-  -- The window ends before Gloas, so no cap reads a stored maximum.
-  have yEarly : y.fork < .izar := Nat.lt_of_lt_of_le early (by decide)
-  have yNotIzar : ¬ Fork.izar ≤ y.fork := Nat.not_le_of_gt yEarly
+  -- The window ends before Izar, so no cap reads a stored maximum.
+  have yNotIzar : ¬ Fork.izar ≤ y.fork := Nat.not_le_of_gt early
   have xNotIzar : ¬ Fork.izar ≤ x.fork := fun izar =>
     yNotIzar (Nat.le_trans izar (fork_le_of_chainSteps tail.chainSteps))
   obtain ⟨w, read, credentials⟩ :=
     tail.compounding_of_exit_assigned caps (fun _ izar => absurd izar yNotIzar) i v found assigned
-  have cap := (shared.append tail).effectiveBalance_capped_of_lt_pq genesis caps yEarly w
+  have cap := (shared.append tail).effectiveBalance_capped_of_lt_pq genesis caps early w
       (Array.mem_of_getElem? read)
   have atEnd : effectiveAt y i = w.effectiveBalance.toNat := by simp [effectiveAt, read]
   -- Before Electra, the guard keeps the whole window before the fork.
@@ -1568,8 +1570,9 @@ theorem oldBoundary_leWith {g x y : ForkedBeaconState preset} {gloas : Bool}
   obtain ⟨genesis, _, _, _, _, endEpoch, guard, _, early⟩ := supported
   -- Each position of the registry of `x` fits 64 bits.
   have xIndexable := (run_justified_separated shared genesis).1.registryIndexable
-  have uniqueX := shared.pubkeysDistinct genesis (Nat.lt_trans xEarly (by decide))
-  have uniqueY := (shared.append tail).pubkeysDistinct genesis (Nat.lt_of_lt_of_le early (by decide))
+  have uniqueX := shared.pubkeysDistinct genesis
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
+  have uniqueY := (shared.append tail).pubkeysDistinct genesis early
   have epochs := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
   set E := (getCurrentEpoch x.state).toNat with hE
   set Ey := (getCurrentEpoch y.state).toNat with hEy
@@ -1623,16 +1626,16 @@ theorem oldBoundary_leWith {g x y : ForkedBeaconState preset} {gloas : Bool}
     obtain ⟨before, notNow⟩ := Finset.mem_sdiff.mp only
     have unslashedX : ¬ SlashedAt x.state k := fun slashed =>
       (Finset.mem_filter.mp recentY).2
-        (slashedAt_forward tail (.inl (Nat.lt_of_lt_of_le early (by decide))) slashed)
+        (slashedAt_forward tail (.inl early) slashed)
     have recentX : k ∈ recentKeys x.state :=
       Finset.mem_filter.mpr ⟨Finset.mem_union_right _ before, unslashedX⟩
-    have same := recent_inactive_same_epoch_any_fork shared tail genesis twoSlots
+    have same := recent_inactive_same_epoch_any_fork shared tail genesis twoSlots early
       (Finset.mem_sdiff.mpr ⟨Finset.mem_inter.mpr ⟨recentY, recentX⟩, notNow⟩)
     refine ⟨congrArg UInt64.toNat same, ?_⟩
     obtain ⟨i, old, found, keyEq, _⟩ := (mem_keysAt_epoch_of_indexable xIndexable _ k).mp before
     obtain ⟨v, current, vKey⟩ := validators_getElem?_of_validatorKeys_prefix
       (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps
-        (.inl (Nat.lt_of_lt_of_le early (by decide)))).1 found
+        (.inl early)).1 found
     have inside := (Array.getElem?_eq_some_iff.mp found).1
     have bound : effectiveAt y i ≤ effectiveAt x i := by
       rcases (guarded_fork_regime (shared.append tail) genesis high endEpoch guard).2 with
@@ -2179,7 +2182,8 @@ theorem initialTags_entries (queue : List PendingConsolidation) :
 theorem reservedFrame_initial {g x : ForkedBeaconState preset}
     -- The shared run leads from a genesis state `g` to `x`.
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
-    (possessed : shared.RegistrationsPossessed) (keys : NoLegacyKeyCollision shared)    -- The window runs through `high + 1`, and `x` is from Electra.
+    (possessed : shared.RegistrationsPossessed) (keys : NoLegacyKeyCollision shared)
+    -- The window runs through `high + 1`, and `x` is from Electra.
     (high : Nat) (electraX : .pectra ≤ x.fork)
     -- The rounding is arbitrary: no initial tag is fresh, so the assignment cut holds for any.
     (rounding : Nat → Nat)

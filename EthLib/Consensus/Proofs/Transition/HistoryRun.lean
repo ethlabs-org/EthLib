@@ -58,63 +58,24 @@ private theorem refl (s : BeaconState preset fork) : RootsSlotKept s s := ⟨rfl
 private theorem trans (one : RootsSlotKept s t) (two : RootsSlotKept t u) : RootsSlotKept s u :=
   ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.trans one.2.2⟩
 
-/-- Writing a validator entry keeps roots and slot. -/
-private theorem setValidatorAt {p : Nat} {v : Validator}
-    (ok : s.setValidatorAt p v = .ok t) : RootsSlotKept s t := by
-  obtain ⟨_, rfl⟩ := setValidatorAt_ok ok
-  exact ⟨rfl, rfl, rfl⟩
-
-/-- Setting a validator keeps roots and slot. -/
-private theorem setValidator {i : ValidatorIndex} {v : Validator}
-    (ok : s.setValidator i v = .ok t) : RootsSlotKept s t :=
-  setValidatorAt (by rwa [← setValidator_eq_setValidatorAt])
-
-/-- Setting a balance keeps roots and slot. -/
-private theorem setBalance {i : ValidatorIndex} {b : Gwei}
-    (ok : s.setBalance i b = .ok t) : RootsSlotKept s t := by
-  obtain ⟨_, rfl⟩ := setBalance_ok ok
-  exact ⟨rfl, rfl, rfl⟩
-
-/-- Increasing a balance keeps roots and slot. -/
-private theorem increase {i : ValidatorIndex} {d : Gwei}
-    (ok : increaseBalance s i d = .ok t) : RootsSlotKept s t := by
-  obtain ⟨_, set⟩ := increaseBalance_ok ok
-  exact setBalance set
-
-/-- Decreasing a balance keeps roots and slot. -/
-private theorem decrease {i : ValidatorIndex} {d : Gwei}
-    (ok : decreaseBalance s i d = .ok t) : RootsSlotKept s t := by
-  obtain ⟨_, set⟩ := decreaseBalance_ok ok
-  exact setBalance set
-
-/-- Initiating a validator exit keeps roots and slot. -/
-private theorem exit {i : ValidatorIndex}
-    (ok : initiateValidatorExit config s i = .ok t) : RootsSlotKept s t := by
-  obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok ok
-  · exact refl _
-  refine trans ?_ (setValidator set)
-  unfold exitEpochAndUpdateChurnAtFork at queue
-  split at queue
-  · obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps queue
-    exact ⟨rfl, rfl, rfl⟩
-  · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at queue
-    obtain ⟨_, _, rfl, _⟩ := queue
-    exact refl _
+/-- A step that writes only what the registry mutators write keeps roots and slot. -/
+private theorem of_writes (step : WritesRegistry s t) : RootsSlotKept s t :=
+  step.keeps fun _ _ => ⟨rfl, rfl, rfl⟩
 
 /-- Adding a validator keeps roots and slot. -/
-private theorem addValidator {k : BLSPubkey} {c : Bytes32} {a : Gwei}
-    (ok : addValidatorToRegistry s k c a = .ok t) : RootsSlotKept s t := by
-  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok ok
-  exact ⟨rfl, rfl, rfl⟩
+private theorem addValidator {k : BLSPubkey} {c : Bytes32} {a : Gwei} {x : XMSSPubkey}
+    {v : VRFRoot}
+    (ok : addValidatorToRegistry s k c a x v = .ok t) : RootsSlotKept s t :=
+  of_writes (writesRegistry_addValidatorToRegistry ok)
 
 /-- Epoch frame laws for roots-and-slot preservation. -/
 private theorem epochFrameLaws : EpochFrameLaws (@RootsSlotKept preset fork) where
   refl := refl
   trans one two := one.trans two
-  setValidatorAt set _ _ _ _ _ := setValidatorAt set
-  increaseBalance := increase
-  decreaseBalance := decrease
-  initiateValidatorExit := exit
+  setValidatorAt set _ _ _ _ _ := of_writes (writesRegistry_setValidatorAt set)
+  increaseBalance ok := of_writes (writesRegistry_increaseBalance ok)
+  decreaseBalance ok := of_writes (writesRegistry_decreaseBalance ok)
+  initiateValidatorExit ok := of_writes (writesRegistry_initiateValidatorExit ok)
   addValidatorToRegistry added _ := addValidator added
   eth1DataVotes _ _ := ⟨rfl, rfl, rfl⟩
   inactivityScores _ _ := ⟨rfl, rfl, rfl⟩
@@ -126,16 +87,23 @@ private theorem epochFrameLaws : EpochFrameLaws (@RootsSlotKept preset fork) whe
   pendingDeposits _ _ _ := ⟨rfl, rfl, rfl⟩
   pendingConsolidations _ _ := ⟨rfl, rfl, rfl⟩
   syncCommittees _ _ _ := ⟨rfl, rfl, rfl⟩
+  bookConsolidation _ _ _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl⟩
+  coreEntryBalance _ _ := ⟨rfl, rfl, rfl⟩
+  attestingSets _ _ := ⟨rfl, rfl, rfl⟩
   proposerLookahead _ _ := ⟨rfl, rfl, rfl⟩
   ptcWindow _ _ := ⟨rfl, rfl, rfl⟩
 
 /-- Applying a pending deposit keeps roots and slot. -/
 private theorem pendingDeposit {d : PendingDeposit}
     (ok : applyPendingDeposit config checks s d = .ok t) : RootsSlotKept s t := by
-  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ | ⟨_, added⟩
+  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
+    ⟨_, _, addedOk, rfl | ⟨_, _, _, -, -, -, -, exited⟩⟩
   · exact refl _
-  · exact increase raised
-  · exact addValidator added
+  · exact of_writes (writesRegistry_increaseBalance raised)
+  · exact addValidator addedOk
+  · -- From Izar a legacy deposit also exits its new validator.
+    exact (addValidator addedOk).trans
+      (of_writes (writesRegistry_setValidatorAt (by rwa [← setValidator_eq_setValidatorAt])))
 
 /-- Every epoch stage keeps block roots, state roots and slot. -/
 private theorem epochStage {k : EpochStage} (ok : EpochStage.action config checks k s = .ok t) :
@@ -235,6 +203,41 @@ private theorem HistoryCarried.trans {f g h : Base.Fork}
     two.2.2.2.1.trans one.2.2.2.1, two.2.2.2.2.1.trans one.2.2.2.2.1,
     two.2.2.2.2.2.trans one.2.2.2.2.2⟩
 
+/-- The direct upgrade to Izar keeps both historical lists, the roots and the slot. -/
+private theorem upgradeToIzar1880_historyFields {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
+    (post.historicalSummaries (by decide)).data = (pre.historicalSummaries (by decide)).data ∧
+      post.historicalRoots = pre.historicalRoots ∧ post.blockRoots = pre.blockRoots ∧
+      post.stateRoots = pre.stateRoots ∧ post.slot = pre.slot := by
+  simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at ok
+  obtain ⟨_, -, _, -, _, -, first, firstOk, moved, movedOk, _, -, _, -, _, -, updated, updatedOk,
+    sets, setsOk, _, -, _, -, rfl⟩ := ok
+  -- The consolidations of the upgrade move only balances.
+  have movedEq : moved = { first with balances := moved.balances } := by
+    simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at movedOk
+    obtain ⟨_, -, folded⟩ := movedOk
+    refine foldlM_ok_invariant (fun s => s = { first with balances := s.balances }) ?_ rfl folded
+    rintro s ⟨source, target⟩ t held step
+    simp only [bind_ok_iff] at step
+    obtain ⟨_, -, _, -, step⟩ := step
+    split at step
+    · simp only [applyConsolidation, bind_ok_iff] at step
+      obtain ⟨_, -, _, -, _, -, _, -, _, lowered, raised⟩ := step
+      obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
+      obtain ⟨_, -, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+      have swap : ∀ balances, { s with balances } = { first with balances } := fun _ => by rw [held]
+      exact swap _
+    · cases step
+      exact held
+  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk, movedEq]
+  unfold IzarUpgrade.initial at firstOk
+  dsimp only at firstOk
+  split at firstOk
+  · cases firstOk
+    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  · cases firstOk
+
 /-- Every fork upgrade keeps the history, block roots, state roots and slot. -/
 private theorem upgradeNext_historyCarried {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
@@ -282,6 +285,16 @@ private theorem upgradeNext_historyCarried {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := ok
     obtain ⟨_, _, _, _, rfl, -⟩ := upgradeToGloas_steps upgraded
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  case glamsterdam =>
+    obtain ⟨_, upgraded, rfl⟩ := ok
+    obtain rfl := upgradeToHeze_ok_iff.mp upgraded
+    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  case hegota =>
+    obtain ⟨_, upgraded, rfl⟩ := ok
+    obtain ⟨summaries, roots, rest⟩ := upgradeToIzar1880_historyFields upgraded
+    refine ⟨?_, roots, rest⟩
+    simp only [history, roots, show Fork.shapella ≤ .pq by decide,
+      show Fork.shapella ≤ .hegota by decide, ↓reduceDIte, summaries]
 
 /-- An epoch keeps roots and slot, and adds one entry when the next epoch starts a span. -/
 private theorem processEpoch_history {s t : BeaconState preset fork}
@@ -676,10 +689,6 @@ namespace RootsSlotKept
 
 variable {s t : BeaconState preset fork}
 
-/-- Registry-only writes keep block roots, state roots and slot. -/
-private theorem of_writes (step : WritesRegistry s t) : RootsSlotKept s t :=
-  step.keeps fun _ _ => ⟨rfl, rfl, rfl⟩
-
 /-- Folding a step that keeps roots and slot keeps them across the list. -/
 private theorem foldlM {α ε : Type}
     {step : BeaconState preset fork → α → Except ε (BeaconState preset fork)}
@@ -713,8 +722,8 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     (ok : Consensus.processParentExecutionPayload config checks s gloas body = .ok t) :
     RootsSlotKept s t := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, exited, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, rfl⟩
+    ⟨-, settled, _, _, _, _, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
   · exact refl _
   · have first : RootsSlotKept s settled := by
       rw [settleParentPayment_eq settledOk]
@@ -746,7 +755,7 @@ private theorem processWithdrawals {capella : .shapella ≤ fork}
   processWithdrawals_of RootsSlotKept (refl _) (fun _ => applyExpectedWithdrawals) ok
 
 /-- Processing a proposer slashing keeps roots and slot. -/
-private theorem processProposerSlashing {slashing : ProposerSlashing}
+private theorem processProposerSlashing {slashing : ProposerSlashing fork}
     (ok : Consensus.processProposerSlashing config checks s slashing = .ok t) :
     RootsSlotKept s t :=
   of_writes (writesRegistry_slashValidator (slashValidator_of_processProposerSlashing ok))
@@ -784,7 +793,7 @@ private theorem processAttestation {attestation : Attestation preset fork} {pare
       intro current participation
       rw [setEpochParticipation_eq]
       exact ⟨rfl, rfl, rfl⟩
-    exact (flags _ _).trans ((increase run.raisedOk).trans last)
+    exact (flags _ _).trans ((of_writes (writesRegistry_increaseBalance run.raisedOk)).trans last)
   obtain ⟨_, _, _, _, _, recorded, _⟩ := processAttestation_records (Nat.lt_of_not_le altair) ok
   have kept := recordPendingAttestation_ok recorded
   split at kept <;>
@@ -808,8 +817,8 @@ private theorem operationLaws : BlockOperationLaws config checks (@RootsSlotKept
     attesterSlashing := fun ok => processAttesterSlashing ok
     attestation := fun ok => processAttestation ok
     deposit := fun ok => of_writes (writesRegistry_processDeposit ok)
-    initiateValidatorExit := fun ok => exit ok
-    setValidatorAt := fun _ set _ _ => setValidatorAt set
+    initiateValidatorExit := fun ok => of_writes (writesRegistry_initiateValidatorExit ok)
+    setValidatorAt := fun _ set _ _ => of_writes (writesRegistry_setValidatorAt set)
     executionRequests := fun ok => of_writes (writesRegistry_processExecutionRequests ok) }
 
 /-- Each step before the block operations keeps roots and slot. -/

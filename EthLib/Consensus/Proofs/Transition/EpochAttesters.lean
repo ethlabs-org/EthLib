@@ -19,6 +19,8 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 public theorem Run.getAttestingIndices_eq_of_recent {first last : BeaconState preset fork}
     -- The run stays on one fork.
     (run : Run config checks { fork, state := first } { fork, state := last })
+    -- Before PQ the active validators of an epoch attest in it.
+    (early : fork < .pq)
     -- The buffer of RANDAO mixes leaves room for the seed lookahead.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- The vote belongs to the starting epoch.
@@ -28,11 +30,17 @@ public theorem Run.getAttestingIndices_eq_of_recent {first last : BeaconState pr
     (recent : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch first).toNat + 1) :
     -- Both states read the same attesters.
     getAttestingIndices last a = getAttestingIndices first a := by
-  have active := activeKept_of_chainSteps run.chainSteps
+  -- The run stays on one side of the upgrade to Izar, whose sweep moves activation epochs.
+  have active : ActiveKept (activityFixedEpoch first) first last := by
+    rcases Nat.lt_or_ge fork.ctorIdx Fork.izar.ctorIdx with before | izar
+    · exact activeKept_of_chainSteps_of_beforePq (first := ⟨fork, first⟩) (last := ⟨fork, last⟩)
+        run.chainSteps before
+    · exact activeKept_of_chainSteps_of_pq (first := ⟨fork, first⟩) (last := ⟨fork, last⟩)
+        run.chainSteps izar
   have fixed : computeEpochAtSlot preset a.data.slot ≤ activityFixedEpoch first :=
     inside ▸ getCurrentEpoch_le_activityFixedEpoch first
-  refine getAttestingIndices_eq_of_seed (active.getActiveValidatorIndices_eq fixed)
-    (active.getActiveValidatorIndicesChecked_eq fixed) ?_
+  refine getAttestingIndices_eq_of_seed
+    (active.getActiveValidatorIndicesChecked_eq fixed early early) ?_
   -- Neither epoch writes the position that the seed of the starting epoch reads.
   rw [inside]
   exact getSeed_eq_of_mixes_apart run.readCircular_randaoMixes (Nat.le_add_right _ _)
@@ -42,6 +50,8 @@ public theorem Run.getAttestingIndices_eq_of_recent {first last : BeaconState pr
 public theorem Run.getAttestingIndices_eq_of_same_epoch {first last : BeaconState preset fork}
     -- The run starts at `first` and ends at `last`.
     (run : Run config checks { fork, state := first } { fork, state := last })
+    -- Before PQ the active validators of an epoch attest in it.
+    (early : fork < .pq)
     -- The buffer of RANDAO mixes leaves room for the seed lookahead.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- The run stays within one epoch.
@@ -51,6 +61,6 @@ public theorem Run.getAttestingIndices_eq_of_same_epoch {first last : BeaconStat
       getCurrentEpoch first) :
     -- The attesters read at the end are those read at the start.
     getAttestingIndices last a = getAttestingIndices first a :=
-  run.getAttestingIndices_eq_of_recent apart inside (by rw [same]; exact Nat.le_succ _)
+  run.getAttestingIndices_eq_of_recent early apart inside (by rw [same]; exact Nat.le_succ _)
 
 end EthLib.Consensus

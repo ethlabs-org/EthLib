@@ -406,18 +406,9 @@ theorem shuffledCommittee_size {indices : Array ValidatorIndex} {shuffled : Arra
     (computed : shuffledCommittee indices shuffled index count = .ok committee) :
     committee.size = indices.size * (index.toNat + 1) / count.toNat -
       indices.size * index.toNat / count.toNat := by
-  by_cases zero : count = 0
-  · simp [shuffledCommittee, zero, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
-      at computed
-  simp only [shuffledCommittee, zero, ↓reduceIte, bind, Except.bind, pure, Except.pure]
-    at computed
-  split at computed
-  · split at computed
-    · cases computed
-    · simp only [Except.ok.injEq] at computed
-      subst computed
-      simp
-  · cases computed
+  simp only [shuffledCommittee, bind_unit_ok_iff, ensure_ok_iff, map_ok_iff] at computed
+  obtain ⟨-, -, -, -, members, read, rfl⟩ := computed
+  simpa using mapM_ok_length read
 
 /-- The members of a slot's committees are not empty when their set fills the slots. -/
 theorem slotCommitteeMembersOf_ne_empty (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)

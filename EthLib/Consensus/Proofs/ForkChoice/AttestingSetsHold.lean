@@ -87,7 +87,7 @@ theorem AttestingSetsWellFormed.of_stateTransition
     (computed : stateTransition config checks engine state signed validateResult = .ok after)
     (held : AttestingSetsWellFormed state) : AttestingSetsWellFormed after := by
   obtain ⟨run, rfl⟩ := stateTransition_steps computed
-  exact (held.of_processSlots lookahead run.advancedOk).of_processBlock lookahead run.processedOk
+  exact (held.of_processSlots lookahead run.advancedOk).of_processBlock lookahead run.block.processedOk
 
 /-- A state that a run reaches from a state before PQ has well formed attesting sets.
 
@@ -225,8 +225,8 @@ theorem AttestingSetsInRange.of_stateTransition {signed : SignedBeaconBlock pres
     (held : AttestingSetsInRange state) : AttestingSetsInRange after := by
   obtain ⟨run, rfl⟩ := stateTransition_steps computed
   have slots := held.of_processSlots run.advancedOk
-  exact slots.of_kept (setsKept_processBlock run.processedOk)
-    (frame_processBlock run.processedOk).registryGrows
+  exact slots.of_kept (setsKept_processBlock run.block.processedOk)
+    (frame_processBlock run.block.processedOk).registryGrows
 
 /-- Each block state of a store has its attesting-set members in range. -/
 def Store.SetsInRange (store : Store preset fork) : Prop :=

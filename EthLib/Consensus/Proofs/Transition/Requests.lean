@@ -1311,19 +1311,18 @@ theorem canRequestWithdrawal_eq_ok_true_iff {validator : Validator} :
         (getCurrentEpoch state).toNat := by
   have bound := (getCurrentEpoch state).toNat_lt
   unfold canRequestWithdrawal
-  simp only [isActiveValidatorAtFork_eq, bind, Except.bind, liftAccessor, liftArith,
-    Except.mapError, pure, Except.pure]
+  simp only [bind, Except.bind, liftAccessor, liftArith, Except.mapError, pure, Except.pure]
   -- The check fails at once when the validator is inactive or has an exit epoch set.
   split
   · rename_i failed
-    simp only [Bool.or_eq_true, bne_iff_ne] at failed
+    simp only [isActiveValidatorAtFork_eq, Bool.or_eq_true, bne_iff_ne] at failed
     simp only [Except.ok.injEq, Bool.false_eq_true, false_iff, not_and]
     rintro active exiting
     rcases failed with inactive | exiting'
     · simp_all
     · exact absurd exiting exiting'
   · rename_i passed
-    simp only [Bool.or_eq_true, Bool.not_eq_true, bne_iff_ne, not_or, ne_eq,
+    simp only [isActiveValidatorAtFork_eq, Bool.or_eq_true, Bool.not_eq_true, bne_iff_ne, not_or, ne_eq,
       Classical.not_not] at passed
     -- Otherwise the sum of the activation epoch and the period decides, and an overflow fails.
     by_cases fits : validator.activationEpoch.toNat + config.SHARD_COMMITTEE_PERIOD.toNat < 2 ^ 64

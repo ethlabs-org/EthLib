@@ -13,6 +13,8 @@ The proposer of a proposer slashing stays slashed.
 
 Each activated validator named in both attestations of an attester slashing is not slashable.
 
+That holds on a run that does not cross into Izar.
+
 The gossip checks of the p2p interface specification read the head, so such evidence fails there.
 -/
 
@@ -36,19 +38,23 @@ private def SpentSlashingKeeps {f h : Fork} (s : BeaconState preset f)
 
 private theorem spentSlashingKeeps_of {f h : Fork} {s : BeaconState preset f}
     {t : BeaconState preset h} (step : CapStep config s t)
+    (delay : (.izar ≤ h → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) ∧
+      IzarUncrossed f h)
     (kept : SlashedPersistence s t) : SpentSlashingKeeps s t := by
   rintro n ⟨v, found, flag | ⟨unslashed, exited, withdrawn⟩⟩
   · obtain ⟨w, read, slashed⟩ := kept n v found flag
     exact ⟨w, read, .inl slashed⟩
   · obtain ⟨w, read, -⟩ := step.monotone n v found
     obtain ⟨same, exit, withdrawable⟩ :=
-      step.retired n v w found read exited unslashed withdrawn
+      step.retired delay n v w found read exited unslashed withdrawn
     exact ⟨w, read, .inr ⟨same, exit ▸ UInt64.le_trans exited step.forward,
       withdrawable ▸ UInt64.le_trans withdrawn step.forward⟩⟩
 
-private theorem spentSlashingKeeps_cap {s t : BeaconState preset fork}
-    (step : CapStep config s t) (frame : Frame s t) : SpentSlashingKeeps s t :=
-  spentSlashingKeeps_of step (.of_frame frame)
+private theorem spentSlashingKeeps_cap
+    (delay : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {s t : BeaconState preset fork} (step : CapStep config s t) (frame : Frame s t) :
+    SpentSlashingKeeps s t :=
+  spentSlashingKeeps_of step ⟨delay, .refl fork⟩ (.of_frame frame)
 
 private theorem spentSlashingKeeps_data {s t : BeaconState preset fork}
     (same : t.validators = s.validators) (slot : t.slot = s.slot) : SpentSlashingKeeps s t := by
@@ -70,33 +76,39 @@ private theorem SlashingFoldKeeps.trans {s t u : BeaconState preset fork}
     (one : SlashingFoldKeeps s t) (two : SlashingFoldKeeps t u) : SlashingFoldKeeps s u :=
   ⟨one.frame.trans two.frame, one.life.trans two.life, fun n held => two.keeps n (one.keeps n held)⟩
 
-private theorem slashingFoldKeeps_proposer {s t : BeaconState preset fork}
-    {slashing : ProposerSlashing} (ok : processProposerSlashing config checks s slashing = .ok t) :
+private theorem slashingFoldKeeps_proposer
+    (delay : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {s t : BeaconState preset fork}
+    {slashing : ProposerSlashing fork}
+    (ok : processProposerSlashing config checks s slashing = .ok t) :
     SlashingFoldKeeps s t :=
   ⟨frame_processProposerSlashing ok, registryLifecycle_processProposerSlashing ok,
-    spentSlashingKeeps_cap (CapStep.proposerSlashing ok).1
+    spentSlashingKeeps_cap delay (CapStep.proposerSlashing ok).1
       (frame_processProposerSlashing ok).toFrame⟩
 
-private theorem slashingFoldKeeps_attester {s t : BeaconState preset fork}
+private theorem slashingFoldKeeps_attester
+    (delay : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {s t : BeaconState preset fork}
     {slashing : AttesterSlashing preset fork}
     (ok : processAttesterSlashing config checks s slashing = .ok t) : SlashingFoldKeeps s t :=
   ⟨frame_processAttesterSlashing ok, registryLifecycle_processAttesterSlashing ok,
-    spentSlashingKeeps_cap (CapStep.attesterSlashing ok).1
+    spentSlashingKeeps_cap delay (CapStep.attesterSlashing ok).1
       (frame_processAttesterSlashing ok).toFrame⟩
 
-/-- A fold reaches each of its items, with what the slashings keep before it and after it. -/
-private theorem slashingFold_at {α ε : Type} {f : BeaconState preset fork → α → Except ε _}
-    (each : ∀ s x t, f s x = .ok t → SlashingFoldKeeps s t) {items : List α}
+/-- A fold reaches each of its items, with a relation that its steps keep before it and after it. -/
+private theorem slashingFold_at {R : BeaconState preset fork → BeaconState preset fork → Prop}
+    (refl : ∀ s, R s s) (trans : ∀ {s t u}, R s t → R t u → R s u)
+    {α ε : Type} {f : BeaconState preset fork → α → Except ε _}
+    (each : ∀ s x t, f s x = .ok t → R s t) {items : List α}
     {s t : BeaconState preset fork} (ok : items.foldlM f s = .ok t) {x : α} (member : x ∈ items) :
-    ∃ a b, SlashingFoldKeeps s a ∧ f a x = .ok b ∧ SlashingFoldKeeps b t := by
+    ∃ a b, R s a ∧ f a x = .ok b ∧ R b t := by
   obtain ⟨i, inside, rfl⟩ := List.mem_iff_getElem.mp member
   obtain ⟨a, b, before, here, after⟩ :=
-    (foldlM_ok_steps SlashingFoldKeeps SlashingFoldKeeps.refl SlashingFoldKeeps.trans each ok).2
-      i inside
-  exact ⟨a, b, foldlM_ok_rel _ SlashingFoldKeeps.refl SlashingFoldKeeps.trans each before, here,
-    after⟩
+    (foldlM_ok_steps R refl trans each ok).2 i inside
+  exact ⟨a, b, foldlM_ok_rel _ refl trans each before, here, after⟩
 
 private theorem spentSlashingKeeps_requests (caps : CapOrder preset)
+    (delay : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {s t : BeaconState preset fork} {body : BeaconBlockBody preset fork}
     {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
     (ok : processExecutionRequests config s body electra = .ok t) : SpentSlashingKeeps s t :=
@@ -105,9 +117,9 @@ private theorem spentSlashingKeeps_requests (caps : CapOrder preset)
     (fun ok => by
       obtain ⟨_, rfl⟩ := processDepositRequest_ok ok
       exact spentSlashingKeeps_data rfl rfl)
-    (fun ok => spentSlashingKeeps_cap (CapStep.withdrawalRequest ok).1
+    (fun ok => spentSlashingKeeps_cap delay (CapStep.withdrawalRequest ok).1
       (frame_processWithdrawalRequest ok).toFrame)
-    (fun ok => spentSlashingKeeps_cap (CapStep.consolidationRequest caps.compounding ok).1
+    (fun ok => spentSlashingKeeps_cap delay (CapStep.consolidationRequest caps ok).1
       (frame_processConsolidationRequest ok).toFrame) ok
 
 private theorem slashedFlag_spentDone {f : Fork} {s : BeaconState preset f} {i : ValidatorIndex}
@@ -133,6 +145,8 @@ private theorem spentDone_unslashable {f : Fork} {s : BeaconState preset f} {i :
 private theorem spentDone_after_block
     -- The preset balance caps are ordered.
     (caps : CapOrder preset)
+    -- From Izar an exited validator waits at least one epoch before it can withdraw.
+    (delay : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {engine : ExecutionEngine preset fork} {s t : BeaconState preset fork}
     {block : BeaconBlock preset fork}
     -- Every validator in `s` exits no later than it can withdraw.
@@ -153,13 +167,13 @@ private theorem spentDone_after_block
   obtain ⟨mid, slashed, attested, proposersOk, attestersOk, votesOk, rest⟩ :=
     processOperations_folds_of (SpentSlashingKeeps (preset := preset) (f := fork) (h := fork))
       (fun _ _ => id) (fun one two n held => two n (one n held))
-      (fun ok => spentSlashingKeeps_cap (CapStep.processDeposit ok).1
+      (fun ok => spentSlashingKeeps_cap delay (CapStep.processDeposit ok).1
         (frame_processDeposit ok).toFrame)
-      (fun ok => spentSlashingKeeps_cap (CapStep.exit (processVoluntaryExit_initiates ok)).1
+      (fun ok => spentSlashingKeeps_cap delay (CapStep.exit (processVoluntaryExit_initiates ok)).1
         (frame_initiateValidatorExit (processVoluntaryExit_initiates ok)).toFrame)
-      (fun ok => spentSlashingKeeps_cap (CapStep.blsChange ok).1
+      (fun ok => spentSlashingKeeps_cap delay (CapStep.blsChange ok).1
         (frame_processBlsToExecutionChange ok).toFrame)
-      (fun ok => spentSlashingKeeps_requests caps ok) operated
+      (fun ok => spentSlashingKeeps_requests caps delay ok) operated
   have votes : SpentSlashingKeeps slashed attested :=
     foldlM_ok_rel SpentSlashingKeeps (fun _ _ => id) (fun one two n held => two n (one n held))
       (fun _ _ _ ok => spentSlashingKeeps_data (processAttestation_registry ok).1
@@ -168,10 +182,11 @@ private theorem spentDone_after_block
     fun n held => tail n (rest n (votes n held))
   have first : SlashingFoldKeeps run.input.result mid :=
     foldlM_ok_rel SlashingFoldKeeps SlashingFoldKeeps.refl SlashingFoldKeeps.trans
-      (fun _ _ _ ok => slashingFoldKeeps_proposer ok) proposersOk
+      (fun _ _ _ ok => slashingFoldKeeps_proposer delay ok) proposersOk
   intro a member i named v found set activated
   obtain ⟨m, b, before, here, later⟩ :=
-    slashingFold_at (fun _ _ _ ok => slashingFoldKeeps_attester ok) attestersOk member
+    slashingFold_at SlashingFoldKeeps.refl SlashingFoldKeeps.trans
+      (fun _ _ _ ok => slashingFoldKeeps_attester delay ok) attestersOk member
   have frame := (frame_operationsInput started).toFrame.trans (first.trans before).frame.toFrame
   obtain ⟨w, read, kept⟩ := ((activatedLifecycle_operationsInput started).trans
     (first.trans before).life.activated).validators _ v found
@@ -184,7 +199,7 @@ private theorem spentDone_after_block
   by_cases slashable : isSlashableValidator w (getCurrentEpoch m) = true
   · exact slashedFlag_spentDone (processAttesterSlashing_slashed_of_slashable here named
       (getValidator_eq_ok_iff.mpr read) slashable)
-  · refine (slashingFoldKeeps_attester here).keeps _ ⟨w, read, ?_⟩
+  · refine (slashingFoldKeeps_attester delay here).keeps _ ⟨w, read, ?_⟩
     cases flag : w.slashed with
     | true => exact .inl rfl
     | false =>
@@ -202,7 +217,7 @@ theorem proposerSlashing_slashed_of_run
     (included : applySignedBlock config checks engine state signed validate = .ok after)
     -- A run of slots and blocks leads from `after` to `last`, in any fork.
     {last : ForkedBeaconState preset} (run : Run config checks ⟨fork, after⟩ last)
-    {old : ProposerSlashing}
+    {old : ProposerSlashing fork}
     -- `old` is a proposer slashing included in the block.
     (member : old ∈ signed.message.body.proposerSlashings.data.toList) :
     -- Its proposer is slashed at `last.state`.
@@ -221,7 +236,8 @@ theorem proposerSlashing_slashed_of_run
       (fun ok => .of_frame (frame_processBlsToExecutionChange ok).toFrame)
       (fun ok => .of_frame (frame_processExecutionRequests ok).toFrame) blockRun.operatedOk
   obtain ⟨_, _, _, here, later⟩ :=
-    slashingFold_at (fun _ _ _ ok => slashingFoldKeeps_proposer ok) proposersOk member
+    slashingFold_at BlockFrame.refl BlockFrame.trans
+      (fun _ _ _ ok => frame_processProposerSlashing ok) proposersOk member
   have attesters : SlashedPersistence mid slashed :=
     foldlM_ok_rel (fun s t => SlashedPersistence s t) SlashedPersistence.refl
       (fun one two => one.trans two)
@@ -233,7 +249,7 @@ theorem proposerSlashing_slashed_of_run
   have tail : SlashedPersistence blockRun.operated blockRun.result :=
     blockRun.syncedStep_of (fun s t => SlashedPersistence s t) SlashedPersistence.refl
       fun _ ok => .of_frame (frame_processSyncAggregate ok).toFrame
-  exact ((SlashedPersistence.of_frame later.frame.toFrame).trans (attesters.trans
+  exact ((SlashedPersistence.of_frame later.toFrame).trans (attesters.trans
     (votes.trans (rest.trans (tail.trans onward))))).slashedFlag_true
     (processProposerSlashing_slashed here)
 
@@ -253,6 +269,10 @@ theorem attesterSlashing_unslashable_of_run
     (included : applySignedBlock config checks engine state signed validate = .ok after)
     -- A run of slots and blocks leads from `after` to `last`, in any fork.
     {last : ForkedBeaconState preset} (run : Run config checks ⟨fork, after⟩ last)
+    -- The run does not cross into Izar, whose upgrade can delay a withdrawal.
+    (uncrossed : IzarUncrossed fork last.fork)
+    -- From Izar an exited validator waits at least one epoch before it can withdraw.
+    (delay : .izar ≤ last.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {old : AttesterSlashing preset fork}
     -- `old` is an attester slashing included in the block.
     (member : old ∈ signed.message.body.attesterSlashings.data.toList)
@@ -269,10 +289,16 @@ theorem attesterSlashing_unslashable_of_run
     -- It is not slashable at the epoch of `last.state`.
     isSlashableValidator current (getCurrentEpoch last.state) = false := by
   obtain ⟨applied, rfl⟩ := applySignedBlock_steps included
-  have done := spentDone_after_block caps ordered applied.processedOk old member index named
-    validator found assigned activated
+  -- A run that does not cross into Izar needs no order between its cap and that of Electra.
+  have order : fork < .izar → .izar ≤ last.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR :=
+    fun early late => (uncrossed.elim (Nat.not_lt_of_le late) (Nat.not_le_of_lt early)).elim
+  have done := spentDone_after_block caps
+    (fun late => delay (Nat.le_trans late (fork_le_of_chainSteps run.chainSteps))) ordered
+    applied.processedOk old member index named validator found assigned activated
   exact spentDone_unslashable
-    (spentSlashingKeeps_of (CapStep.run run caps).1 run.slashedPersistence _ done) now
+    (spentSlashingKeeps_of (CapStep.run run caps order).1 ⟨delay, uncrossed⟩
+      run.slashedPersistence _ done) now
 
 /-- Later in a run, a valid attester slashing only on activated validators the block named fails. -/
 theorem processAttesterSlashing_noneSlashed_of_run
@@ -286,6 +312,10 @@ theorem processAttesterSlashing_noneSlashed_of_run
     (included : applySignedBlock config checks engine state signed validate = .ok after)
     -- A run of slots and blocks leads from `after` to `last`, in any fork.
     {last : ForkedBeaconState preset} (run : Run config checks ⟨fork, after⟩ last)
+    -- The run does not cross into Izar, whose upgrade can delay a withdrawal.
+    (uncrossed : IzarUncrossed fork last.fork)
+    -- From Izar an exited validator waits at least one epoch before it can withdraw.
+    (delay : .izar ≤ last.fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {old : AttesterSlashing preset fork}
     -- `old` is an attester slashing included in the block.
     (member : old ∈ signed.message.body.attesterSlashings.data.toList)
@@ -306,8 +336,8 @@ theorem processAttesterSlashing_noneSlashed_of_run
       .error (.noneSlashed (slashingIndices new).length) := by
   refine (processAttesterSlashing_eq_noneSlashed_iff conflict one two).mpr fun i named w found => ?_
   obtain ⟨v, read, assigned, active⟩ := activated i named
-  exact attesterSlashing_unslashable_of_run caps ordered included run member (inside i named) read
-    assigned active found
+  exact attesterSlashing_unslashable_of_run caps ordered included run uncrossed delay member
+    (inside i named) read assigned active found
 
 /-- Later in a run, a well-formed proposer slashing on a proposer the block slashed fails. -/
 theorem processProposerSlashing_notSlashable_of_run
@@ -317,10 +347,10 @@ theorem processProposerSlashing_notSlashable_of_run
     (included : applySignedBlock config checks engine state signed validate = .ok after)
     -- A run of slots and blocks leads from `after` to `last`, in any fork.
     {last : ForkedBeaconState preset} (run : Run config checks ⟨fork, after⟩ last)
-    {old : ProposerSlashing}
+    {old : ProposerSlashing fork}
     -- `old` is a proposer slashing included in the block.
     (member : old ∈ signed.message.body.proposerSlashings.data.toList)
-    {new : ProposerSlashing}
+    {new : ProposerSlashing last.fork}
     -- `new` names the same proposer as `old`.
     (same : new.signedHeader1.message.proposerIndex = old.signedHeader1.message.proposerIndex)
     -- The two headers of `new` share the same slot.

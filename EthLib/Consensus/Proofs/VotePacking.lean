@@ -34,11 +34,11 @@ theorem mem_receivedAttestations {view : Set (Message preset fork)}
     a ∈ receivedAttestations view xs ↔ a ∈ xs ∧ .attestation a ∈ view := by
   simp [receivedAttestations]
 
-/-- Before Electra take the first received aggregate, and from Electra try to join the group. -/
+/-- From Electra to Heze try to join the group, and at other forks take the first received one. -/
 noncomputable def proposalAttestation (view : Set (Message preset fork))
     (group : List (Attestation preset fork)) : Option (Attestation preset fork) :=
   let received := receivedAttestations view group
-  if electra : .pectra ≤ fork then
+  if electra : .pectra ≤ fork ∧ fork < .izar then
     -- An unsuccessful join supplies no candidate for the body.
     match computeOnChainAggregate electra received with
     | .ok result => result
@@ -49,16 +49,16 @@ noncomputable def proposalAttestation (view : Set (Message preset fork))
 def JoinsVotes (state : BeaconState preset fork) (view : Set (Message preset fork))
     (group : List (Attestation preset fork)) (data : AttestationData) : Prop :=
   let received := receivedAttestations view group
-  if electra : .pectra ≤ fork then
+  if electra : .pectra ≤ fork ∧ fork < .izar then
     -- An equal target alone does not give equal attestation data.
     (∀ a ∈ received, a.data = data) ∧
     -- Each aggregate names one committee and has a bit per seat.
     (∀ a ∈ received, ∃ index committee,
-      getCommitteeIndices (a.committeeBits electra) = [index] ∧
+      getCommitteeIndices (a.committeeBits electra.1) = [index] ∧
       getBeaconCommittee state data.slot index = .ok committee ∧
       a.aggregationBits.bits.size = committee.size) ∧
     -- The committees differ.
-    (received.flatMap fun a => getCommitteeIndices (a.committeeBits electra)).Nodup
+    (received.flatMap fun a => getCommitteeIndices (a.committeeBits electra.1)).Nodup
   else group.length = 1
 
 /-- The proposer's result for a group holding a delivered aggregate keeps its attesters. -/

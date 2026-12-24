@@ -219,7 +219,7 @@ theorem slashingSignatureCount_le_of_processBlock {fork : Base.Fork} {config : C
   simp only [hasValidSignatureCounts, Bool.and_eq_true, decide_eq_true_eq] at counts
   refine ⟨getAttesterSlashingSignatureCount_eq block.body ▸ counts.2, counts.1, ?_⟩
   -- From PQ the list of attester slashings has the limit `MAX_ATTESTER_SLASHINGS_PQ`.
-  have bound := block.body.attesterSlashings.bound
+  have bound := block.body.attesterSlashings.size_le_limit
   simpa [parameters, show fork ≥ .pq from pq] using bound
 
 /-- From PQ, the slashings of a block that a state accepts are within both signature caps. -/

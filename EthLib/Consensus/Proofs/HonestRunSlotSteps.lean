@@ -80,7 +80,7 @@ theorem Run.Honest.spent_eq_zero_of_fusaka {run : Run config checks first last}
 
 /-- From Fulu, the slot step after an honest run succeeds, with the upgrades due. -/
 theorem Run.Honest.advanceSlotAcross_exists_ok
-    [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
+    [∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
@@ -91,12 +91,14 @@ theorem Run.Honest.advanceSlotAcross_exists_ok
     (honestRun : run.Honest config honest payloadVote key)
     -- The run starts at a fork from Fulu on.
     (fulu : .fusaka ≤ first.fork)
+    -- The run ends before Izar.
+    (beforeIzar : last.fork < .izar)
     -- The chain meets its conditions over `epochs` epochs up to `lastEpoch`, as for any run.
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
     -- The chain ends by the last epoch of the conditions.
     (fits : startEpoch + epochs ≤ lastEpoch)
     -- The step covers some limits, which may all be zero.
-    (covers : step.Covers preset limits start budget epochs)
+    (covers : ∀ fork, fork ≤ last.fork → step.Covers preset limits start budget epochs fork)
     -- The least inclusion delay is positive.
     (inclusion : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
     -- The withdrawal delay is positive.
@@ -121,23 +123,29 @@ theorem Run.Honest.advanceSlotAcross_exists_ok
     -- If the next slot ends an epoch, the draws of the epoch transition end.
     (draws : (last.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot last.state = .ok cached → EpochDrawsEnd config checks cached)
-    -- The draws of the upgrades due at the next slot end.
+    -- The draws of the upgrades due at the next slot end, except the direct Izar upgrade.
     (upgradeDraws : ∀ advanced, advanceSlot config checks last.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨last.fork, advanced⟩ upgrading →
-        upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading) :
+        upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+          upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading)
+    -- At a due upgrade from Heze, each stored index names an entry and the preset meets the bounds.
+    (indices : IzarUpgradeIndicesAt config checks last)
+    -- At a due upgrade from Heze, enough validators are registered and the draws end.
+    (izarInputs : IzarUpgradeInputsAt config checks last) :
     -- The slot step from the last state succeeds, with the upgrades due.
     ∃ next, advanceSlotAcross config checks last = .ok next :=
   advanceSlotAcross_exists_ok_of_run conditions fits covers inclusion withdrawable
-    activationIncrement holds room run (honestRun.blocksBounded_of_fusaka fulu limits)
+    activationIncrement holds room run beforeIzar
+    (honestRun.blocksBounded_of_fusaka fulu limits)
     (by rw [honestRun.spent_eq_zero_of_fusaka fulu]; exact ⟨Nat.zero_le _, Nat.zero_le _⟩)
-    signers sized within signersLast draws upgradeDraws
+    signers sized within signersLast draws upgradeDraws indices izarInputs
     -- A state from Fulu is not before Altair.
     (fun early => absurd (Nat.le_trans fulu (fork_le_of_chainSteps run.chainSteps))
       (Nat.not_le_of_lt (Nat.lt_trans early (by decide))))
 
 /-- From Fulu, the slot step after an honest run succeeds under a condition on the exits. -/
 theorem Run.Honest.advanceSlotAcross_exists_ok_of_noExitAtBoundary
-    [∀ fork, Serialization.Ssz.LawfulSszType (BeaconState preset fork)]
+    [∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)]
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
     [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
@@ -148,12 +156,14 @@ theorem Run.Honest.advanceSlotAcross_exists_ok_of_noExitAtBoundary
     (honestRun : run.Honest config honest payloadVote key)
     -- The run starts at a fork from Fulu on.
     (fulu : .fusaka ≤ first.fork)
+    -- The run ends before Izar.
+    (beforeIzar : last.fork < .izar)
     -- The chain meets its conditions over `epochs` epochs up to `lastEpoch`, as for any run.
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
     -- The chain ends by the last epoch of the conditions.
     (fits : startEpoch + epochs ≤ lastEpoch)
     -- The step covers some limits, which may all be zero.
-    (covers : step.Covers preset limits start budget epochs)
+    (covers : ∀ fork, fork ≤ last.fork → step.Covers preset limits start budget epochs fork)
     -- The least inclusion delay is positive.
     (inclusion : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
     -- The withdrawal delay is positive.
@@ -184,16 +194,22 @@ theorem Run.Honest.advanceSlotAcross_exists_ok_of_noExitAtBoundary
     -- If the next slot ends an epoch, the draws of the epoch transition end.
     (draws : (last.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot last.state = .ok cached → EpochDrawsEnd config checks cached)
-    -- The draws of the upgrades due at the next slot end.
+    -- The draws of the upgrades due at the next slot end, except the direct Izar upgrade.
     (upgradeDraws : ∀ advanced, advanceSlot config checks last.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨last.fork, advanced⟩ upgrading →
-        upgradeDue config upgrading = true → UpgradeDrawsEnd upgrading) :
+        upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+          upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading)
+    -- At a due upgrade from Heze, each stored index names an entry and the preset meets the bounds.
+    (indices : IzarUpgradeIndicesAt config checks last)
+    -- At a due upgrade from Heze, enough validators are registered and the draws end.
+    (izarInputs : IzarUpgradeInputsAt config checks last) :
     -- The slot step from the last state succeeds, with the upgrades due.
     ∃ next, advanceSlotAcross config checks last = .ok next :=
   advanceSlotAcross_exists_ok_of_run_of_noExitAtBoundary conditions fits covers inclusion
-    withdrawable activationIncrement holds room run (honestRun.blocksBounded_of_fusaka fulu limits)
+    withdrawable activationIncrement holds room run beforeIzar
+    (honestRun.blocksBounded_of_fusaka fulu limits)
     (by rw [honestRun.spent_eq_zero_of_fusaka fulu]; exact ⟨Nat.zero_le _, Nat.zero_le _⟩)
-    noExit sized within noExitLast draws upgradeDraws
+    noExit sized within noExitLast draws upgradeDraws indices izarInputs
     -- A state from Fulu is not before Altair.
     (fun early => absurd (Nat.le_trans fulu (fork_le_of_chainSteps run.chainSteps))
       (Nat.not_le_of_lt (Nat.lt_trans early (by decide))))
@@ -206,6 +222,8 @@ theorem Run.Honest.advanceSlotAcross_exists_ok_mainnet
     (honestRun : run.Honest Config.mainnet honest payloadVote key)
     -- The run starts at a fork from Fulu on.
     (fulu : .fusaka ≤ first.fork)
+    -- The run ends before Izar.
+    (beforeIzar : last.fork < .izar)
     -- The first epoch of the chain is at most `2^40`.
     (early : startEpoch ≤ 2 ^ 40)
     -- The first state keeps the facts of the chain, with the mainnet start and step.
@@ -230,16 +248,25 @@ theorem Run.Honest.advanceSlotAcross_exists_ok_mainnet
     (draws : (last.state.slot.toNat + 1) % Preset.mainnet.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot last.state = .ok cached →
         EpochDrawsEnd Config.mainnet checks cached)
-    -- The draws of the upgrades due at the next slot end.
+    -- The draws of the upgrades due at the next slot end, except the direct Izar upgrade.
     (upgradeDraws : ∀ advanced, advanceSlot Config.mainnet checks last.state = .ok advanced →
       ∀ upgrading, UpgradesPass Config.mainnet checks ⟨last.fork, advanced⟩ upgrading →
-        upgradeDue Config.mainnet upgrading = true → UpgradeDrawsEnd upgrading) :
+        upgradeDue Config.mainnet upgrading = true → upgrading.fork ≠ .hegota →
+          upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading) :
     -- The slot step from the last state succeeds, with the upgrades due.
     ∃ next, advanceSlotAcross Config.mainnet checks last = .ok next :=
   -- The mainnet conditions and the cover hold, and so do the two delays and the increment.
-  honestRun.advanceSlotAcross_exists_ok fulu (chainConditions_mainnet early) (Nat.le_refl _)
-    (blockStep_covers_mainnet startEpoch) (by decide) (by decide) (by decide) holds room signers
-    sized within signersLast draws upgradeDraws
+  --
+  -- Before PQ, the step of the chain is `BlockStep.mainnet`, and mainnet has no Izar date.
+  honestRun.advanceSlotAcross_exists_ok fulu beforeIzar
+    (BlockStep.mainnetAt_of_lt_pq (Nat.lt_trans beforeIzar (by decide)) ▸
+      chainConditions_mainnet early last.fork)
+    (Nat.le_refl _)
+    (fun _ le => BlockStep.mainnetAt_of_lt_pq (Nat.lt_trans beforeIzar (by decide)) ▸
+      blockStep_covers_mainnet startEpoch le)
+    (by decide) (by decide) (by decide) holds room signers sized within signersLast draws
+    upgradeDraws (IzarUpgradeIndices.mainnet checks last 1 0 (by decide) last rfl)
+    (IzarUpgradeInputs.mainnet checks last 1 0 (by decide) last rfl)
 
 /-- On mainnet, from Fulu, the slot step after an honest run succeeds under a condition on exits. -/
 theorem Run.Honest.advanceSlotAcross_exists_ok_mainnet_of_noExitAtBoundary
@@ -249,6 +276,8 @@ theorem Run.Honest.advanceSlotAcross_exists_ok_mainnet_of_noExitAtBoundary
     (honestRun : run.Honest Config.mainnet honest payloadVote key)
     -- The run starts at a fork from Fulu on.
     (fulu : .fusaka ≤ first.fork)
+    -- The run ends before Izar.
+    (beforeIzar : last.fork < .izar)
     -- The first epoch of the chain is at most `2^40`.
     (early : startEpoch ≤ 2 ^ 40)
     -- The first state keeps the facts of the chain, with the mainnet start and step.
@@ -280,15 +309,24 @@ theorem Run.Honest.advanceSlotAcross_exists_ok_mainnet_of_noExitAtBoundary
     (draws : (last.state.slot.toNat + 1) % Preset.mainnet.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot last.state = .ok cached →
         EpochDrawsEnd Config.mainnet checks cached)
-    -- The draws of the upgrades due at the next slot end.
+    -- The draws of the upgrades due at the next slot end, except the direct Izar upgrade.
     (upgradeDraws : ∀ advanced, advanceSlot Config.mainnet checks last.state = .ok advanced →
       ∀ upgrading, UpgradesPass Config.mainnet checks ⟨last.fork, advanced⟩ upgrading →
-        upgradeDue Config.mainnet upgrading = true → UpgradeDrawsEnd upgrading) :
+        upgradeDue Config.mainnet upgrading = true → upgrading.fork ≠ .hegota →
+          upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading) :
     -- The slot step from the last state succeeds, with the upgrades due.
     ∃ next, advanceSlotAcross Config.mainnet checks last = .ok next :=
   -- The mainnet conditions and the cover hold, and so do the two delays and the increment.
-  honestRun.advanceSlotAcross_exists_ok_of_noExitAtBoundary fulu (chainConditions_mainnet early)
-    (Nat.le_refl _) (blockStep_covers_mainnet startEpoch) (by decide) (by decide) (by decide)
-    holds room noExit sized within noExitLast draws upgradeDraws
+  --
+  -- Before PQ, the step of the chain is `BlockStep.mainnet`, and mainnet has no Izar date.
+  honestRun.advanceSlotAcross_exists_ok_of_noExitAtBoundary fulu beforeIzar
+    (BlockStep.mainnetAt_of_lt_pq (Nat.lt_trans beforeIzar (by decide)) ▸
+      chainConditions_mainnet early last.fork)
+    (Nat.le_refl _)
+    (fun _ le => BlockStep.mainnetAt_of_lt_pq (Nat.lt_trans beforeIzar (by decide)) ▸
+      blockStep_covers_mainnet startEpoch le)
+    (by decide) (by decide) (by decide) holds room noExit sized within noExitLast draws
+    upgradeDraws (IzarUpgradeIndices.mainnet checks last 1 0 (by decide) last rfl)
+    (IzarUpgradeInputs.mainnet checks last 1 0 (by decide) last rfl)
 
 end EthLib.Consensus

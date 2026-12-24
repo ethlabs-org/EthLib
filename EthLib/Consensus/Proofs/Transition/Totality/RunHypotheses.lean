@@ -337,12 +337,14 @@ theorem Run.keysValid_of_readyStages
       initializeBeaconStateFromEth1 config .bls eth1BlockHash eth1Timestamp deposits phase0 =
         .ok g.state)
     -- A run with the BLS checks leads from `g` to `x`.
-    (tail : Run config .bls g x) {cached : BeaconState preset x.fork}
+    (tail : Run config .bls g x)
+    -- The state `x` is before Izar.
+    (early : x.fork < .izar) {cached : BeaconState preset x.fork}
     -- The roots of the slot of `x` are cached first, which gives `cached`.
     (cachedOk : processSlot x.state = .ok cached) :
     -- Each state that the stages before the draws reach from `cached` has valid keys.
     ∀ ready, run (action config .bls) readyStages cached = .ok ready → KeysValid ready :=
-  fun _ readyOk => tail.keysValid_of_epochTrace initialized cachedOk (run_ok_iff.mp readyOk)
+  fun _ readyOk => tail.keysValid_of_epochTrace initialized early cachedOk (run_ok_iff.mp readyOk)
 
 /-- The draws of the upgrade from the fork of a state end, under the bounds that it reads.
 

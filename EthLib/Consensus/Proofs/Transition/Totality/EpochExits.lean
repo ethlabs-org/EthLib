@@ -287,6 +287,9 @@ theorem EpochStage.Edge.earliestConsolidationEpoch_eq {config : Config}
     · unfold processHistoricalRootsUpdate at edge
       simp only [bind_ok_iff, liftAccessor_ok] at edge
       obtain ⟨_, _, edge⟩ := edge
+      -- A span of no epoch is an error.
+      split at edge
+      · cases edge
       split at edge
       · simp only [bind_ok_iff, liftSsz_ok, pure, Except.pure, Except.ok.injEq] at edge
         obtain ⟨_, _, _, _, rfl⟩ := edge
@@ -355,14 +358,8 @@ private theorem carryKept_addValidator {s t : BeaconState preset fork}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok t) :
     CarryKept s t := by
-  unfold addValidatorToRegistry at computed
-  split at computed
-  · simp only [addValidatorToRegistryAltair, bind_ok_iff, liftAccessor_ok,
-      pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
-    rfl
-  · split at computed <;> cases computed
-    rfl
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok computed
+  rfl
 
 /-- Before PQ, every write that an epoch step makes keeps the consolidation churn carried.
 
@@ -524,6 +521,9 @@ theorem EpochStage.Edge.consolidationBalanceToConsume_eq {config : Config}
     · unfold processHistoricalRootsUpdate at edge
       simp only [bind_ok_iff, liftAccessor_ok] at edge
       obtain ⟨_, _, edge⟩ := edge
+      -- A span of no epoch is an error.
+      split at edge
+      · cases edge
       split at edge
       · simp only [bind_ok_iff, liftSsz_ok, pure, Except.pure, Except.ok.injEq] at edge
         obtain ⟨_, _, _, _, rfl⟩ := edge
@@ -856,19 +856,19 @@ theorem processEpoch_exits_of_electra
     · -- From PQ the registry updates are the Electra pass at the computed activation epoch.
       obtain ⟨_, -, folded⟩ := processRegistryUpdates_ok_of_pq pq registryOk
       obtain ⟨queued, exits, carried'⟩ := foldlM_updateRegistryEntryElectra_exits
-        (state := before) electra quotient withinBefore summedBefore increment minimum maximum
-        ceiling firstBefore queuedBefore exitsBefore roomBefore carriedBefore inRangeBefore
-        heldBefore folded
+        (state := before) electra quotient withinBefore summedBefore
+        (UInt64.pos_iff_ne_zero.mpr increment) minimum maximum ceiling firstBefore
+        queuedBefore exitsBefore roomBefore carriedBefore inRangeBefore heldBefore folded
       rw [costSame] at queued exits
       rw [churnSame, carry] at carried'
       exact ⟨⟨by omega, fun validator member set => by have := exits validator member set; omega⟩,
         carried'⟩
-    ·  --
-  -- The bounds on the ceiling and the exit queue are those that the registry updates need.
-  obtain ⟨registered, registeredOk, queued, exits, carried', -⟩ :=
+    · -- The bounds on the ceiling and the exit queue are those that the registry updates need.
+      obtain ⟨registered, registeredOk, queued, exits, carried', -⟩ :=
         processRegistryUpdates_total_of_electra (config := config) before electra
-          (Nat.lt_of_not_le pq) quotient withinBefore summedBefore (UInt64.pos_iff_ne_zero.mpr increment) minimum maximum
-          ceiling firstBefore queuedBefore exitsBefore roomBefore carriedBefore
+          (Nat.lt_of_not_le pq) quotient withinBefore summedBefore
+          (UInt64.pos_iff_ne_zero.mpr increment) minimum maximum ceiling firstBefore queuedBefore
+          exitsBefore roomBefore carriedBefore
       obtain rfl : registered = _ :=
         Except.ok.inj (registeredOk.symm.trans registryOk)
       rw [costSame] at queued exits
@@ -900,7 +900,6 @@ theorem processEpoch_exits_of_electra_of_lt {config : Config} {checks : Signatur
     (electra : .pectra ≤ fork) (beforePq : fork < .pq)
     (computed : processEpoch config checks state = .ok after)
     (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64)
-    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
     (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
     (maximum :
       preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT)
@@ -914,8 +913,8 @@ theorem processEpoch_exits_of_electra_of_lt {config : Config} {checks : Signatur
     ExitsAtMost electra (ceiling + exitCost preset state) after ∧
       (after.exitBalanceToConsume electra).toNat ≤
         max (state.exitBalanceToConsume electra).toNat (exitChurnCeiling config state) :=
-  processEpoch_exits_of_electra electra computed within summed increment minimum maximum first
-    bounded room carried (.of_lt beforePq state) (.of_lt beforePq state _)
+  processEpoch_exits_of_electra electra computed within summed minimum maximum first bounded room
+    carried (.of_lt beforePq state) (.of_lt beforePq state _)
 
 /-- A validator churn limit that succeeds has a churn quotient other than 0. -/
 private theorem quotient_ne_zero_of_getValidatorChurnLimit {config : Config} {limit : UInt64}

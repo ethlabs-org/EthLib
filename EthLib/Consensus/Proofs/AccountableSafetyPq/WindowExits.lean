@@ -600,7 +600,7 @@ theorem pinExitChurn_eq_exitChurnCapPq (fits : RingStakeFits config preset)
     rw [UInt64.toNat_ofNat_of_lt' (Nat.max_lt.mpr ⟨small, fitsWord⟩)]
     exact Nat.max_eq_right floor
   unfold pinExitChurn exitChurnCapPq roundDownToIncrement
-  rw [toNat_roundToIncrement, UInt64.toNat_max, UInt64.toNat_div, total]
+  rw [total]
 
 /-- The mainnet ring cap is at least one increment. -/
 theorem ringTotalCap_floor_mainnet :

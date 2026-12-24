@@ -212,6 +212,11 @@ private theorem readGroup_shift (preset : Preset) (config : Config) (k versionAt
           · simp only [ite_eq_right hp]
             exact shiftedResult_error rfl
           simp only [ite_eq_left hp]
+          -- The reader does not support a state from PQ, before or after the move.
+          by_cases pq : .pq ≤ forkAtSlot preset config idx.startingNumber
+          · simp only [ite_eq_left pq]
+            exact shiftedResult_error rfl
+          simp only [ite_eq_right pq]
           cases hd : Networking.Snappy.decodeFrames st.2.data with
           | error e => exact shiftedResult_error rfl
           | ok bytes =>

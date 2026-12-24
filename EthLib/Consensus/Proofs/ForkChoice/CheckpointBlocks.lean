@@ -2002,7 +2002,7 @@ theorem Store.Reachable.isAttestationSameSlot_eq {head : Root} {state : BeaconSt
       rw [same, prevNat] at low
       omega
   simp only [isAttestationSameSlot, positive, ↓reduceIte, hereRead, prevRead, hereEq,
-    bind, Except.bind, beq_self_eq_true, Bool.true_and, pure, Except.pure, Except.ok.injEq]
+    bind, Except.bind, pure, Except.pure, Except.ok.injEq]
   apply Bool.eq_iff_iff.mpr
   simpa [beq_iff_eq, ne_comm] using sameSlot
 

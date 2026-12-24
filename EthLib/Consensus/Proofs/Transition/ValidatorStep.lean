@@ -6668,12 +6668,12 @@ private theorem CapStep.run_of
       | block engine signed due ok =>
         obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
         exact (CapStepR.block caps blockRun.processedOk).2.2.1 early
-          (activationExitOrder_of_lt_pq (Nat.lt_trans early (by decide))
+          (activationExitOrder_of_lt_pq early
             ((shared.append pre).activationExitOrder genesis)) valid.exitsOrdered assigned
           finiteBefore capped
           valid.balancesMatch
           (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
-            (shared.append pre).chainSteps (Nat.lt_trans early (by decide))).2
+            (shared.append pre).chainSteps early).2
           (fun altair => ((shared.append pre).syncCommittee_activation_assigned genesis altair).1)
           held
       | slot ok =>
@@ -6739,12 +6739,12 @@ private theorem run_scheduled_walk {g x : ForkedBeaconState preset}
       | block engine signed due ok =>
         obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
         exact (CapStepR.block caps blockRun.processedOk).2.2.2.2 before
-          (activationExitOrder_of_lt_pq (Nat.lt_trans before (by decide))
+          (activationExitOrder_of_lt_pq before
             (pre.activationExitOrder genesis)) valid.exitsOrdered (assigned True partials)
           capped valid.balancesMatch
           (by obtain ⟨_, _, _, _, initialized⟩ := genesis
               exact (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
-                pre.chainSteps (Nat.lt_trans before (by decide))).2)
+                pre.chainSteps before).2)
           (fun altair => (pre.syncCommittee_activation_bounded genesis altair).1)
           (held finiteA)
       | slot ok =>
@@ -6936,8 +6936,8 @@ private theorem preKeyCharge_epoch
       simpa only [getCurrentEpoch, slot] using finite
     have stageScheduleStep := epoch_stageSchedule_step edge first
     refine ⟨stageScheduleStep.1, edge.slot_eq.trans slot,
-      activationExitOrder_of_lt_pq (config := config) (Nat.lt_trans early (by decide))
-        (edge.activationExitOrder (Nat.lt_trans early (by decide))
+      activationExitOrder_of_lt_pq (config := config) early
+        (edge.activationExitOrder early
           fun v member => .inl (activationOrder v member)),
       ?_, edge.registryIndexable indexable, stageScheduleStep.2 valid checkpoint, ?_⟩
     · by_cases justification : k = .justification
@@ -7190,7 +7190,7 @@ theorem preKeyCharge_run
           have charge := (CapStepR.block caps ok).2.2.2.1 previous.1 earlyA
             (first.proposers earlyA initialProposers) valid.balancesMatch
             (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized
-              reachable.chainSteps (Nat.lt_trans earlyA (by decide))).2
+              reachable.chainSteps earlyA).2
             (fun altair => (reachable.syncCommittee_activation_assigned
               ⟨_, _, _, phase0, initialized⟩ altair).1) candidate
           have summed := Finset.sum_le_sum (s := Finset.range after.validators.data.size)
@@ -7208,7 +7208,7 @@ theorem preKeyCharge_run
           have epoch := preKeyCharge_epoch previous.1 earlyA caps.activation aligned
             (fun early => minimum_cap caps early) cacheValid
             (by simpa only [ActivationExitOrder, validators] using
-              activationExitOrder_of_lt_pq (Nat.lt_trans earlyA (by decide)) ordered)
+              activationExitOrder_of_lt_pq earlyA ordered)
             cacheTargets
             (held.transfer (congrArg (·.data) validators) (fun i v amount found pending read low =>
               ⟨amount, by rw [balances]; exact read, low⟩))

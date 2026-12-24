@@ -710,8 +710,8 @@ theorem slashValidator_other_le {f : Fork} {s t : BeaconState preset f}
     obtain ⟨inside, lowered⟩ := decreaseBalance_eq_ok_iff.mp run.loweredOk
     simp [lowered, actualBalanceAt, BeaconState.putBalance, other, first]
   have one := increaseBalance_actual_le run.raisedOk i
-  have two := increaseBalance_actual_le run.lastOk i
-  have last : actualBalanceAt ⟨f, t⟩ i = actualBalanceAt ⟨f, run.last⟩ i := by
+  have two := increaseBalance_actual_le run.whistleblowerPaidOk i
+  have last : actualBalanceAt ⟨f, t⟩ i = actualBalanceAt ⟨f, run.whistleblowerPaid⟩ i := by
     rw [final]
     simp only [actualBalanceAt, run.balances_result]
   omega

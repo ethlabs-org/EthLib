@@ -208,7 +208,7 @@ theorem runCoreChurnWithin_of_run (caps : CapOrder preset) (pq : .pq ≤ fork)
   have sized := input.sized (pre.attestingSetsSized_of_lt (by rw [genesis.phase0]; decide))
   have capped := input.capped caps genesis order pre
   -- The churn is the exit churn: the total active balance over the quotient, rounded.
-  obtain ⟨total, totalOk, -, rfl⟩ := getExitChurnLimit_ok_iff.mp computed
+  obtain ⟨total, totalOk, -, rounded⟩ := getExitChurnLimit_ok_iff.mp computed
   -- From PQ the total active balance reads the attesting set of the current epoch.
   obtain ⟨indices, checked, totalOk⟩ := bind_ok_iff.mp totalOk
   simp only [getActiveValidatorIndicesChecked, pq, ↓reduceDIte, bind_ok_iff, pure, Except.pure,
@@ -235,7 +235,7 @@ theorem runCoreChurnWithin_of_run (caps : CapOrder preset) (pq : .pq ≤ fork)
     rw [totalEq]
     exact max_le_max (Nat.le_refl _) weight
   -- Rounding down to an increment keeps the order.
-  rw [toNat_roundToIncrement, coreEntryChurnCap, UInt64.toNat_max, UInt64.toNat_div]
+  rw [toNat_roundToIncrement rounded, coreEntryChurnCap, UInt64.toNat_max, UInt64.toNat_div]
   refine (Nat.sub_le _ _).trans (max_le_max (Nat.le_refl _) ?_)
   exact Nat.div_le_div_right totalLe
 

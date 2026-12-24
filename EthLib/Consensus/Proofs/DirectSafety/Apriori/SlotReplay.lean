@@ -1598,8 +1598,7 @@ private theorem selected_capacity_of_run
     | initial p => simp [isFresh, kind] at picked
   -- Each call starts at or after `x` and reads a consolidation churn within the moved flow.
   have unit := ceiling_unit_of_guardWith shared genesis aligned electra
-    (Nat.lt_of_lt_of_le (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
-      (by decide)) guard
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) guard
   have notBefore : ¬ x.fork < .pectra := Nat.not_lt_of_ge electra
   have zero : preElectraEpochs config x high = 0 := by simp [preElectraEpochs, notBefore]
   have firsts : DepartureCallsFrom (getCurrentEpoch x.state).toNat calls := by
@@ -1611,12 +1610,12 @@ private theorem selected_capacity_of_run
     omega
   -- The floor holds at each state that leads to the end, where the registry has room.
   have strict : ∀ {u : ForkedBeaconState preset}, Run config checks x u →
-      Run config checks u y → (gloas = false → u.fork < .glamsterdam) →
+      Run config checks u y → (gloas = false → u.fork < .glamsterdam) → u.fork < .izar →
       (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
       getTotalActiveBalance u.state = .ok total →
       stakeFloorAtWith config gloas x high (ix x u) ≤ total.toNat :=
-    fun head reach headFlag before total read => floor_all_runs_electraWith shared genesis
-      parameters caps aligned gloas guard electra twoSlots head headFlag
+    fun head reach headFlag headEarly before total read => floor_all_runs_electraWith shared
+      genesis parameters caps aligned gloas guard electra twoSlots head headFlag headEarly
       (fun later => (registryGrows_of_chainSteps reach.chainSteps).trans
         (small (Nat.le_trans later (fork_le_of_chainSteps reach.chainSteps))))
       (by omega) total read
@@ -1637,10 +1636,11 @@ private theorem selected_capacity_of_run
         driftHorizon x high + 1 := by
       unfold driftHorizon
       omega
-    have ceiling := (stepTotal_le_ceilingOn shared genesis tail electra gloas flag high endEpoch
-      guard aligned unit
-      (fun head headFlag within found ok => otherCredit_le_allowanceWith_electra shared genesis
-        head caps aligned electra gloas headFlag twoSlots high within guard ok)
+    have ceiling := (stepTotal_le_ceilingOn shared genesis tail electra gloas flag early high
+      endEpoch guard aligned unit
+      (fun head headFlag headEarly within found ok => otherCredit_le_allowanceWith_electra
+        shared genesis head caps aligned electra gloas headFlag headEarly twoSlots high within
+        guard ok)
       strict step contained totalRead).trans (ceilingAtWith_mono electra gloas high index)
     have bound := (consolidationChurnLimit_le_consolidationChurnFor uFlag totalRead read).trans
       (consolidationChurnFor_mono gloas ceiling)
@@ -1747,7 +1747,7 @@ private theorem selectedReleaseProducer_of_run {gloas : Bool} {g x y : ForkedBea
       (pairs.map Prod.snd) before after :=
     ⟨initialEq, creditBound, releasesEq, deposited, issued,
       otherCredit_le_allowanceAtWith_electra shared genesis tail caps aligned electra gloas flag
-        twoSlots high endEpoch guard replayed issued (Nat.le_of_add_right_le deposited),
+        early twoSlots high endEpoch guard replayed issued (Nat.le_of_add_right_le deposited),
       capacity shared tail high supported twoSlots events replayed electra selected payments tags
         actual chosen queue consumed runCalls ⟨allPayments, coverReplay, tagsEq, paymentsEq⟩
         freshTags,
@@ -1758,7 +1758,7 @@ private theorem selectedReleaseProducer_of_run {gloas : Bool} {g x y : ForkedBea
     ⟨allPayments, allAllocations, history, payEq, rfl⟩, funding, terminal,
     newCohortAllocation_electraWith shared tail high gloas supported twoSlots electra events
       replayed ledger terminal,
-    ScheduledAllocation.ofReads tail (.inl (Nat.lt_of_lt_of_le early (by decide))) high, demand,
+    ScheduledAllocation.ofReads tail (.inl early) high, demand,
     cumulativeFunding_boundWith electra initial funding,
     partition, rounds, roundSum, baselineSum⟩
 

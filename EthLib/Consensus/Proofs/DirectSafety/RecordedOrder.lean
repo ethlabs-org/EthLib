@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.DirectSafety.Hashes
 public import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.Genesis
 import EthLib.Consensus.Proofs.Transition.PayloadInputs
+import EthLib.Consensus.Proofs.Transition.RootLinks
 
 /-!
 # Recorded root order across two forked runs

@@ -773,9 +773,13 @@ theorem twoThirds_of_leakRun_core (pq : .pq ≤ fork)
     -- The score bias and the penalty quotient must be positive.
     (biasPos : 0 < config.INACTIVITY_SCORE_BIAS.toNat)
     (quotientPos : 0 < (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
+    -- The activation balance is at most the compounding cap, as in mainnet and minimal.
+    (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    -- The activation balance and caps are whole numbers of increments, as in mainnet and minimal.
+    (aligned : MaxEffectiveBalancesAligned preset)
     {states slotted : Nat → BeaconState preset fork} {epochs threshold start : Nat}
     {voters : List ValidatorIndex} {absents : List Nat}
-    {keys : Nat → Cryptography.Bls.BLSPubkey} {largest : Nat → Gwei} {total voterTotal : Gwei}
+    {keys : Nat → Cryptography.Bls.BLSPubkey} {total voterTotal : Gwei}
     -- The run visits a state before each of its epoch transitions.
     (ends : ∀ t < epochs, ((states t).slot + 1) % preset.SLOTS_PER_EPOCH = 0)
     (epochSlot : ∀ t < epochs, advanceSlot config checks (states t) = .ok (slotted t))
@@ -795,10 +799,6 @@ theorem twoThirds_of_leakRun_core (pq : .pq ≤ fork)
     (untargeted : ∀ t < epochs, ∀ electra : .pectra ≤ fork,
       ∀ consolidation ∈ ((states t).pendingConsolidations electra).data,
         consolidation.targetIndex.toNat ∉ absents)
-    -- Each absent validator keeps its own key and its own largest effective balance over the run.
-    (capped : ∀ j ∈ absents, ∀ t < epochs, ∀ validator,
-      (states t).validators.data[j]? = some validator →
-        maxEffectiveBalanceAtFork preset fork validator = largest j)
     -- While the effective balance of one is above the threshold, it misses the target.
     (missing : ∀ j ∈ absents, ∀ t < epochs, ∀ validator,
       (states t).validators.data[j]? = some validator →
@@ -812,9 +812,12 @@ theorem twoThirds_of_leakRun_core (pq : .pq ≤ fork)
       (states 0).balances.data[j]? = some balance ∧
       validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
       (balance.toNat ≤ validator.effectiveBalance.toNat + preset.upwardBand ∨
-        largest j ≤ validator.effectiveBalance) ∧
+        maxEffectiveBalanceAtFork preset fork validator ≤ validator.effectiveBalance) ∧
       balance.toNat ≤ start)
-    (largestAligned : ∀ j ∈ absents, largest j % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
+    -- The stored maximum of each one is a whole number of increments at the start.
+    (maxAligned : ∀ j ∈ absents, ∀ validator,
+      (states 0).validators.data[j]? = some validator →
+        validator.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
     -- The threshold is a whole number of increments.
     --
     -- With an increment, the threshold exceeds the downward band.
@@ -893,11 +896,11 @@ theorem twoThirds_of_leakRun_core (pq : .pq ≤ fork)
   obtain ⟨validator, balance, found, keyed, held, startAligned, startAbove, bounded⟩ :=
     started j member
   obtain ⟨now, atNow, low⟩ := effectiveBalance_le_of_leakRun altair apart bands biasPos
-    quotientPos ends epochSlot (quiet j member) (fun t during => within t (Nat.le_of_lt during))
+    quotientPos compounding aligned ends epochSlot (quiet j member)
+    (fun t during => within t (Nat.le_of_lt during))
     leak stalled (unnamed j member)
     (fun t during electra consolidation listed same =>
       untargeted t during electra consolidation listed (same ▸ member))
-    (capped j member)
     (fun t during validator found above => by
       obtain ⟨previous, previousOk, inCore⟩ := frozen t during
       have inside : j < (states t).validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
@@ -905,7 +908,7 @@ theorem twoThirds_of_leakRun_core (pq : .pq ≤ fork)
           (RegistryIndexable.of_within (within t (Nat.le_of_lt during))) previousOk inside inCore
           validator,
         missing j member t during validator found above⟩)
-    found keyed held startAligned (largestAligned j member)
+    found keyed held startAligned (fun _ => maxAligned j member validator found)
     thresholdAligned startAbove wide
     (Nat.le_trans (leakEpochs_mono (by omega)) long)
   rw [(Array.getElem?_eq_some_iff.mp atNow).2]
@@ -952,9 +955,13 @@ theorem twoThirds_of_coreTarget_leakRun (pq : .pq ≤ fork)
     (bands : preset.IncrementWithinUpwardBand)
     (biasPos : 0 < config.INACTIVITY_SCORE_BIAS.toNat)
     (quotientPos : 0 < (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
+    -- The activation balance is at most the compounding cap, as in mainnet and minimal.
+    (compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    -- The activation balance and caps are whole numbers of increments, as in mainnet and minimal.
+    (aligned : MaxEffectiveBalancesAligned preset)
     {states slotted : Nat → BeaconState preset fork} {epochs threshold start : Nat}
     {online : List ValidatorIndex} {offline : List Nat}
-    {keys : Nat → Cryptography.Bls.BLSPubkey} {largest : Nat → Gwei}
+    {keys : Nat → Cryptography.Bls.BLSPubkey}
     {voterKeys : ValidatorIndex → Cryptography.Bls.BLSPubkey} {stake : ValidatorIndex → Nat}
     {startSet : AttestingSet preset} {total target : Gwei}
     -- The run visits a state before each of its epoch transitions.
@@ -975,9 +982,6 @@ theorem twoThirds_of_coreTarget_leakRun (pq : .pq ≤ fork)
     (untargeted : ∀ t < epochs, ∀ electra : .pectra ≤ fork,
       ∀ consolidation ∈ ((states t).pendingConsolidations electra).data,
         consolidation.targetIndex.toNat ∉ offline)
-    (capped : ∀ j ∈ offline, ∀ t < epochs, ∀ validator,
-      (states t).validators.data[j]? = some validator →
-        maxEffectiveBalanceAtFork preset fork validator = largest j)
     (missing : ∀ j ∈ offline, ∀ t < epochs, ∀ validator,
       (states t).validators.data[j]? = some validator →
         threshold < validator.effectiveBalance.toNat →
@@ -989,9 +993,12 @@ theorem twoThirds_of_coreTarget_leakRun (pq : .pq ≤ fork)
       (states 0).balances.data[j]? = some balance ∧
       validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
       (balance.toNat ≤ validator.effectiveBalance.toNat + preset.upwardBand ∨
-        largest j ≤ validator.effectiveBalance) ∧
+        maxEffectiveBalanceAtFork preset fork validator ≤ validator.effectiveBalance) ∧
       balance.toNat ≤ start)
-    (largestAligned : ∀ j ∈ offline, largest j % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
+    -- The stored maximum of each one is a whole number of increments at the start.
+    (maxAligned : ∀ j ∈ offline, ∀ validator,
+      (states 0).validators.data[j]? = some validator →
+        validator.maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
     (thresholdAligned : threshold % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
     (wide : preset.downwardBand < threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     -- The online members, as in `twoThirds_of_leakRun_start`.
@@ -1113,16 +1120,15 @@ theorem twoThirds_of_coreTarget_leakRun (pq : .pq ≤ fork)
   obtain ⟨startPrevious, startPreviousOk, startSub⟩ := chain 0 (Nat.zero_le _)
   rw [startOk, Except.ok.injEq] at startPreviousOk
   subst startPreviousOk
-  have result := twoThirds_of_leakRun_core pq lookahead slots apart bands biasPos quotientPos ends
-      epochSlot (absents := absents) (voters := voters)
+  have result := twoThirds_of_leakRun_core pq lookahead slots apart bands biasPos quotientPos
+      compounding aligned ends epochSlot (absents := absents) (voters := voters)
       (fun j member => quiet j ((inAbsents j).mp member).1) within nested
       (fun j member => unnamed j ((inAbsents j).mp member).1)
       (fun t during electra consolidation listed inside =>
         untargeted t during electra consolidation listed ((inAbsents _).mp inside).1)
-      (fun j member => capped j ((inAbsents j).mp member).1)
       (fun j member => missing j ((inAbsents j).mp member).1)
       (fun j member => started j ((inAbsents j).mp member).1)
-      (fun j member => largestAligned j ((inAbsents j).mp member).1)
+      (fun j member => maxAligned j ((inAbsents j).mp member).1)
       thresholdAligned wide coreTotal voting
       (fun final finalOk => by
         rw [lastOk, Except.ok.injEq] at finalOk

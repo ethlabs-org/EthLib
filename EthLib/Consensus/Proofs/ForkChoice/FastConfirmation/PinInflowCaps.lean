@@ -157,14 +157,14 @@ private theorem exitedCapKept_slashValidator {slashedIndex : ValidatorIndex}
     (computed : slashValidator config state slashedIndex whistleblowerIndex = .ok after) :
     ExitedCapKept state after := by
   obtain ⟨run, done⟩ := slashValidator_ok computed
-  have cancelled : after.validators = run.last.validators := by
+  have cancelled : after.validators = run.whistleblowerPaid.validators := by
     rw [done, run.validators_result]
   exact (exitedCapKept_initiateValidatorExit run.exitedOk).trans <|
     ((ExitedCapKept.setValidator run.validatorOk run.markedOk
       (.of_fields (fun _ => rfl) rfl rfl rfl rfl)).trans (by exact .of_data rfl)).trans <|
     (ExitedCapKept.decreaseBalance run.loweredOk).trans <|
     (ExitedCapKept.increaseBalance run.raisedOk).trans <|
-    (ExitedCapKept.increaseBalance run.lastOk).trans (.of_data (by rw [cancelled]))
+    (ExitedCapKept.increaseBalance run.whistleblowerPaidOk).trans (.of_data (by rw [cancelled]))
 
 /-! ## The steps of a block -/
 
@@ -232,13 +232,13 @@ private theorem exitedCapKept_processDeposit {before : fork < .hegota} {deposit 
 theorem exitedCapSame_executionCredentials {old : Validator} {address : ExecutionAddress}
     (bls : old.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]) :
     ExitedCapSame preset fork old
-      { old with withdrawalCredentials := executionCredentials address } := by
+      { old with withdrawalCredentials := eth1WithdrawalCredentials address } := by
   refine ⟨id, fun _ => ⟨rfl, rfl, ?_⟩⟩
   have oldNot : hasCompoundingWithdrawalCredential old = false := by
     simp only [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, bls]
     decide
   have newNot : hasCompoundingWithdrawalCredential
-      { old with withdrawalCredentials := executionCredentials address } = false := by
+      { old with withdrawalCredentials := eth1WithdrawalCredentials address } = false := by
     simp only [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential,
       eth1WithdrawalCredentials_prefix]
     decide

@@ -42,14 +42,14 @@ theorem toAttestingSetIndices_exists_ok {indices : List ValidatorIndex}
   · rename_i over
     exact absurd (by simpa using fits) over
 
-/-- The orbit is drawn when the seed exists and the pool fits the shuffle.
+/-- The orbit is drawn when the seed exists and the pool and the rounds fit the shuffle.
 
 It has at most `ORBIT_SIZE` validators. -/
 theorem computeOrbitIndices_exists_ok {state : BeaconState preset .pq} {epoch : Epoch}
     {pool : List ValidatorIndex}
     (epochRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (small : pool.length ≤ 2 ^ 40) :
+    (small : pool.length ≤ 2 ^ 40) (rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256) :
     ∃ orbit, computeOrbitIndices config state epoch pool = .ok orbit ∧
       orbit.length ≤ config.ORBIT_SIZE.toNat := by
   obtain ⟨seed, seedOk⟩ := getSeed_ok (state := state) DOMAIN_ORBIT epochRoom lookahead
@@ -78,7 +78,7 @@ theorem computeOrbitIndices_exists_ok {state : BeaconState preset .pq} {epoch : 
         pool.length.toUInt64.toNat i.toUInt64.toNat)).toNat < pool.length := by
       rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_trans position lengthFits)]
       exact position
-    rw [computeShuffledIndex_eq lt (by rw [count]; exact small)] at bad
+    rw [computeShuffledIndex_eq lt (by rw [count]; exact .inr small) rounds] at bad
     dsimp only at bad
     rw [List.getElem?_eq_getElem read] at bad
     cases bad
@@ -93,14 +93,14 @@ private theorem exists_ok_bind' {α β ε : Type} {x : Except ε α} {g : α →
   obtain ⟨a, rfl⟩ := first
   exact rest a
 
-/-- Let a core and a full orbit fit, the candidates fit the shuffle, and the seed exist.
+/-- Let a core and a full orbit fit, the candidates and rounds fit the shuffle, and the seed exist.
 
 Then the attesting set of the core is computed. -/
 theorem computeAttestingSet_exists_ok {state : BeaconState preset .pq} {epoch : Epoch}
     {core candidates : List ValidatorIndex}
     (epochRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (small : candidates.length ≤ 2 ^ 40)
+    (small : candidates.length ≤ 2 ^ 40) (rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256)
     (coreFits : core.length ≤ preset.ATTESTING_SET_LIMIT.toNat)
     (orbitFits : config.ORBIT_SIZE.toNat ≤ preset.ATTESTING_SET_LIMIT.toNat) :
     ∃ attestingSet, computeAttestingSet config state epoch core candidates = .ok attestingSet := by
@@ -108,6 +108,7 @@ theorem computeAttestingSet_exists_ok {state : BeaconState preset .pq} {epoch : 
     Nat.le_trans (List.length_filter_le _ _) small
   obtain ⟨orbit, orbitOk, orbitLength⟩ :=
     computeOrbitIndices_exists_ok (config := config) (state := state) epochRoom lookahead poolSmall
+      rounds
   obtain ⟨storedCore, coreOk⟩ := toAttestingSetIndices_exists_ok (preset := preset) coreFits
   obtain ⟨storedOrbit, storedOrbitOk⟩ :=
     toAttestingSetIndices_exists_ok (preset := preset) (Nat.le_trans orbitLength orbitFits)
@@ -174,7 +175,8 @@ theorem getCoreEntrants_exists_ok {state : BeaconState preset .pq}
         simp [getValidator, Array.getElem?_eq_getElem (inside index member), v]
       by_cases eligible : v.exitEpoch = FAR_FUTURE_EPOCH
       · simp [held, read, eligible, coreRank, seedOk, liftArith, Uint64.subChecked,
-          cap index member held v read eligible, bind, Except.bind, pure, Except.pure, Except.mapError]
+          cap index member held v read eligible, bind, Except.bind, pure, Except.pure,
+          Except.mapError]
       · simp [held, read, eligible, bind, Except.bind, pure, Except.pure]
   exact ⟨_, by rw [foundOk]; rfl⟩
 
@@ -240,7 +242,9 @@ theorem computeUpgradeCore_exists_ok {post : BeaconState preset .pq}
   rw [candidatesOk, ok_bind, eligibleOk, ok_bind, sortedOk]
   rfl
 
-/-- Let the seed exist, the registry fit the shuffle, and a full core and orbit fit their lists.
+/-- Let the seed exist, and the registry and the rounds fit the shuffle.
+
+Let a full core and orbit fit their lists.
 
 Let every effective balance be at most `MAX_EFFECTIVE_BALANCE_IZAR` too.
 
@@ -250,7 +254,8 @@ theorem computeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {ep
     (rankRoom : (getCurrentEpoch post).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
     (cap : ∀ v ∈ post.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (few : post.validators.data.size ≤ 2 ^ 40) (fits : AttestingSetFits preset config) :
+    (few : post.validators.data.size ≤ 2 ^ 40) (rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256)
+    (fits : AttestingSetFits preset config) :
     ∃ attestingSet, computeUpgradeAttestingSet config post epoch = .ok attestingSet := by
   obtain ⟨upgradeCore, coreOk⟩ :=
     computeUpgradeCore_exists_ok (config := config) rankRoom cap lookahead few
@@ -266,7 +271,7 @@ theorem computeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {ep
     omega
   obtain ⟨attestingSet, setOk⟩ := computeAttestingSet_exists_ok (config := config) (state := post)
     (epoch := epoch) (candidates := candidates) epochRoom lookahead (Nat.le_trans length few)
-    coreFits (by unfold AttestingSetFits at fits; omega)
+    rounds coreFits (by unfold AttestingSetFits at fits; omega)
   refine ⟨attestingSet, ?_⟩
   unfold computeUpgradeAttestingSet
   simp only [coreOk, candidatesOk, bind, Except.bind]
@@ -280,11 +285,13 @@ theorem writeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {epoc
     (rankRoom : (getCurrentEpoch post).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
     (cap : ∀ v ∈ post.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (few : post.validators.data.size ≤ 2 ^ 40) (fits : AttestingSetFits preset config)
+    (few : post.validators.data.size ≤ 2 ^ 40) (rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256)
+    (fits : AttestingSetFits preset config)
     (ring : preset.ATTESTING_SET_EPOCHS ≠ 0) :
     ∃ written, writeUpgradeAttestingSet config post epoch = .ok written := by
   obtain ⟨attestingSet, setOk⟩ :=
-    computeUpgradeAttestingSet_exists_ok (config := config) epochRoom rankRoom cap lookahead few fits
+    computeUpgradeAttestingSet_exists_ok (config := config) epochRoom rankRoom cap lookahead few
+      rounds fits
   unfold writeUpgradeAttestingSet
   simp only [setOk, writeCircular, ring, ↓reduceDIte, bind, Except.bind, pure, Except.pure]
   exact ⟨_, rfl⟩
@@ -312,21 +319,24 @@ theorem upgradeAttestingSets_exists_ok {post : BeaconState preset .pq}
     (nextRoom : (getCurrentEpoch post).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat <
       2 ^ 64)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (few : post.validators.data.size ≤ 2 ^ 40) (fits : AttestingSetFits preset config)
+    (few : post.validators.data.size ≤ 2 ^ 40) (rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256)
+    (fits : AttestingSetFits preset config)
     (cap : ∀ v ∈ post.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (ring : preset.ATTESTING_SET_EPOCHS ≠ 0) :
     ∃ written, upgradeAttestingSets config post = .ok written := by
   have nextFits : (getCurrentEpoch post).toNat + (1 : UInt64).toNat < 2 ^ 64 := by
     simp only [UInt64.toNat_one]; omega
-  obtain ⟨mid, midOk, midSlot, midValidators⟩ := writeUpgradePreviousSet_exists_ok (post := post) ring
+  obtain ⟨mid, midOk, midSlot, midValidators⟩ :=
+    writeUpgradePreviousSet_exists_ok (post := post) ring
   have midEpoch : getCurrentEpoch mid = getCurrentEpoch post := by simp [getCurrentEpoch, midSlot]
-  have rankRoom : (getCurrentEpoch mid).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64 := by
+  have rankRoom :
+      (getCurrentEpoch mid).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64 := by
     rw [midEpoch]
     omega
   obtain ⟨first, firstOk⟩ := writeUpgradeAttestingSet_exists_ok (config := config)
     (post := mid) (epoch := getCurrentEpoch post) (by omega) rankRoom
     (by rw [midValidators]; exact cap) lookahead
-    (by rw [midValidators]; exact few) fits ring
+    (by rw [midValidators]; exact few) rounds fits ring
   have frame := writeUpgradeAttestingSet_frame firstOk
   have next : (getCurrentEpoch post + 1).toNat = (getCurrentEpoch post).toNat + 1 := by
     have := Uint64.toNat_add_of_lt nextFits
@@ -335,7 +345,7 @@ theorem upgradeAttestingSets_exists_ok {post : BeaconState preset .pq}
     (post := first) (epoch := getCurrentEpoch post + 1) (by rw [next]; exact nextRoom)
     (by rw [frame]; exact rankRoom)
     (by rw [frame, midValidators]; exact cap) lookahead
-    (by rw [frame, midValidators]; exact few) fits ring
+    (by rw [frame, midValidators]; exact few) rounds fits ring
   refine ⟨second, ?_⟩
   rw [upgradeAttestingSets_eq (by omega)]
   simp only [midOk, liftArith, Uint64.addChecked_of_lt nextFits, Except.mapError, bind,

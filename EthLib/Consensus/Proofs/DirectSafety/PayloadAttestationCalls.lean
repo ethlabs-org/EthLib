@@ -46,7 +46,7 @@ def blockPayloadAttestationCalls {fork : Fork} (config : Config) (checks : Signa
         -- The payload attestations keep the state, so their fold can start after the operations.
         foldlMCollect (processPayloadAttestation config checks · gloas ·)
           (payloadAttestationCall config gloas) operated
-          (block.body.payloadAttestations gloas).data.toList
+          block.body.payloadVotes.toList
   else []
 
 /-- The payload attestation calls of a step: none for a slot, and those of its block for a block.
@@ -101,7 +101,12 @@ theorem length_blockPayloadAttestationCalls_le {fork : Fork}
     refine Nat.le_trans (length_foldlMCollect_le (fun _ => 1) (fun _ _ => ?_) _ _) ?_
     · unfold payloadAttestationCall
       exact Option.length_toList_le
-    · have count := (block.body.payloadAttestations gloas).bound
+    · -- From Izar the block holds no payload attestation.
+      have count : block.body.payloadVotes.size ≤ preset.MAX_PAYLOAD_ATTESTATIONS.toNat := by
+        unfold BeaconBlockBody.payloadVotes
+        split
+        · next during => exact (block.body.payloadAttestations during).bound
+        · simp
       rw [List.map_const', List.sum_replicate_nat, Array.length_toList]
       omega
   · simp

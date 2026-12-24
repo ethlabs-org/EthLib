@@ -50,7 +50,8 @@ open Base
 def payload (k : Nat) : ExecutionRequests Preset.minimal .pq :=
   { ExecutionRequests.empty Preset.minimal .pq with
     consolidations := ⟨#[request (2 * k), request (2 * k + 1)],
-      show 2 ≤ Preset.minimal.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat by decide⟩ }
+      Serialization.Ssz.withinBound_forkLimit_same
+        (show 2 ≤ Preset.minimal.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat by decide)⟩ }
 
 /-- The state after the four payloads, at slots 801 to 804 of epoch 100. -/
 def payloads : Except TransitionError (BeaconState Preset.minimal .pq) :=

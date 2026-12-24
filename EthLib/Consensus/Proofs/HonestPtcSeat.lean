@@ -155,7 +155,8 @@ theorem onPayloadAttestationMessage_of_getPtcAssignment_of_dutySigned {config : 
   have underBlock : getPayloadAttestationMessageSignature config state message key =
       .ok signature := by
     unfold getPayloadAttestationMessageSignature at signed ⊢
-    rw [ite_eq_right (Nat.not_le_of_lt before)] at signed ⊢
+    have beforeIzar : ¬.izar ≤ fork := Nat.not_le_of_lt before
+    rw [ite_eq_right beforeIzar] at signed ⊢
     rw [signAtEpoch_eq_of_versionAt (state := duty)
       (by rw [blockContext.forkVersions, dutyContext.forkVersions])
       (blockContext.genesisValidatorsRoot.trans dutyContext.genesisValidatorsRoot.symm)]

@@ -515,7 +515,7 @@ theorem computeOnChainAggregate_spec
         obtain ⟨aggregated, apart⟩ :=
           blsAggregateSignatures_eq_ok_some_iff.mp (mapError_ok_iff.mp signed)
         simp only [AttestationSignature.bls_ofBls]
-        exact ⟨trivial, aggregated, apart, first, headed, rfl⟩
+        exact ⟨rfl, aggregated, apart, first, headed, rfl⟩
       · simp [throw, throwThe, MonadExceptOf.throw] at joined
     · simp [throw, throwThe, MonadExceptOf.throw] at joined
 
@@ -597,7 +597,7 @@ theorem committeeBits_computeOnChainAggregate
   · simp [throw, throwThe, MonadExceptOf.throw] at joined
 
 /-- From Electra, the on-chain aggregate of network aggregates of one data has that data. -/
-theorem computeOnChainAggregate_data {electra : .pectra ≤ fork}
+theorem computeOnChainAggregate_data {electra : .pectra ≤ fork ∧ fork < .izar}
     {networkAggregates : List (Attestation preset fork)} {attestation : Attestation preset fork}
     {data : AttestationData}
     -- Assume that the network aggregates share the data.

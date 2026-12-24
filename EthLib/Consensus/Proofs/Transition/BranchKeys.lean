@@ -306,7 +306,7 @@ private theorem KeysQueueKept.queuedKeys_eq (quiet : KeysQueueKept state after) 
   unfold Consensus.queuedKeys
   rw [quiet.keys, quiet.queue]
 
-private theorem keysQueueKept_processProposerSlashing {slashing : ProposerSlashing}
+private theorem keysQueueKept_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     KeysQueueKept state after :=
   .of_frame (frame_processProposerSlashing computed).toFrame

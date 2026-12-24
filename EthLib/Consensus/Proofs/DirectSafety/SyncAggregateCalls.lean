@@ -22,19 +22,20 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-- The sync aggregate calls of a block, from the state before it: at most one call.
 
-From Altair the block is replayed through its operations, and the call reads the state after them.
--/
+From Altair through Heze the block is replayed through its operations.
+
+The call reads the state after them. -/
 def blockSyncAggregateCalls {fork : Fork} (config : Config) (checks : SignatureChecks)
     (engine : ExecutionEngine preset fork) (before : BeaconState preset fork)
     (block : BeaconBlock preset fork) : List (Array BLSPubkey × ByteArray × BLSSignature) :=
-  if altair : .altair ≤ fork then
+  if during : .altair ≤ fork ∧ fork < .izar then
     match stateBeforeOperations config checks engine before block with
     | .error _ => []
     | .ok input =>
       match processOperations config checks input block.body before.latestBlockHeader.slot with
       | .error _ => []
       | .ok operated =>
-        (syncAggregateCall config operated altair (block.body.syncAggregate altair)).toList
+        (syncAggregateCall config operated during (block.body.syncAggregate during)).toList
   else []
 
 /-- The sync aggregate calls of a step: none for a slot, and those of its block for a block. -/
@@ -54,10 +55,10 @@ The list is built by replaying each block of the run. -/
 theorem _root_.EthLib.Consensus.Run.mem_syncAggregateCallList {g a : ForkedBeaconState preset}
     {run : Run config checks g a} {call : Array BLSPubkey × ByteArray × BLSSignature}
     (member : call ∈ syncAggregateCalls run) : call ∈ run.syncAggregateCallList := by
-  obtain ⟨c, block, -, altair, called⟩ := member
+  obtain ⟨c, block, -, during, called⟩ := member
   refine Run.mem_stepList_of_contains _ c.member ?_
   -- The replay reaches the state after the operations of the block, which the call reads.
-  simp [Step.syncAggregateCallList, blockSyncAggregateCalls, altair,
+  simp [Step.syncAggregateCallList, blockSyncAggregateCalls, during,
     stateBeforeOperations_eq_result block.input, block.operatedOk, called]
 
 /-- The sync aggregate calls of a run are finite: its list holds them all. -/
@@ -70,13 +71,13 @@ theorem _root_.EthLib.Consensus.Run.syncAggregateCalls_finite {g a : ForkedBeaco
 
 A key that holds several seats counts once for each of them whose bit is set. -/
 theorem keys_size_le_of_syncAggregateCall {fork : Fork} {state : BeaconState preset fork}
-    {altair : .altair ≤ fork} {aggregate : SyncAggregate preset}
+    {during : .altair ≤ fork ∧ fork < .izar} {aggregate : SyncAggregate preset}
     {call : Array BLSPubkey × ByteArray × BLSSignature}
-    (called : syncAggregateCall config state altair aggregate = some call) :
+    (called : syncAggregateCall config state during aggregate = some call) :
     call.1.size ≤ preset.SYNC_COMMITTEE_SIZE.toNat := by
   obtain ⟨_, _, _, -, -, -, rfl⟩ := syncAggregateCall_eq_some_iff.mp called
   -- The keys are a sublist of the keys of the committee, which holds one key for each seat.
-  simpa using ((state.currentSyncCommittee altair).value.participantKeys_sublist
+  simpa using ((state.currentSyncCommittee during).value.participantKeys_sublist
     aggregate.syncCommitteeBits).length_le
 
 /-- Each sync aggregate call of a block lists at most one key for each seat of the committee. -/

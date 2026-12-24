@@ -69,9 +69,10 @@ theorem mem_getActiveValidatorIndices_of_mem_unslashedActiveBalances
       rw [← beq_iff_eq.mp named, Nat.toUInt64_eq, UInt64.ofNat_toNat]
     exact same ▸ listed
   · -- Before PQ both lists test the validator at the position.
-    simp only [getActiveValidatorIndices, pq, ↓reduceDIte, isActiveValidatorAtFork_eq,
-      List.mem_filterMap, Option.ite_none_right_eq_some, Option.some.injEq, Prod.exists]
-    exact ⟨validator, position, inZip, by simpa [listActiveAt, pq] using flags.1, rfl⟩
+    have active : isActiveValidator validator (getCurrentEpoch state) = true := by
+      simpa [listActiveAt, pq] using flags.1
+    simp only [getActiveValidatorIndices, pq, ↓reduceDIte, List.mem_filterMap]
+    exact ⟨(validator, position), inZip, ite_eq_left active⟩
 
 /-- Take an index that names a validator that counts in the active stake and is not slashed.
 

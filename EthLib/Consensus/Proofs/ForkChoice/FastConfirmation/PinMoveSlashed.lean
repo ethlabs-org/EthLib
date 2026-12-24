@@ -210,7 +210,7 @@ theorem block_slashed_length {s t : BeaconState preset fork}
   have signed := (slashingSignatureCount_le_of_processBlock pq ok).1
   obtain ⟨_, _, operated⟩ := processBlock_operations gloas ok
   obtain ⟨run, -⟩ := processOperations_steps_of_gloas gloas operated
-  have proposers := run.proposerSlashingsBounded
+  have proposers := block.body.proposerSlashings.size_le_limit
   have attesters : ∀ slashings : List (AttesterSlashing preset fork),
       2 * (slashings.flatMap slashingIndices).length ≤ slashingSignatureCount slashings := by
     intro slashings

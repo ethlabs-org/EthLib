@@ -69,8 +69,8 @@ private theorem kept_inclusion {checks : SignatureChecks} {engine : ExecutionEng
 
 /-- The target epoch of the shared data of accepted aggregates that join is that of its slot. -/
 private theorem slotEpoch_of_joined
-    -- The fork is Electra or later.
-    (electra : .pectra ≤ fork)
+    -- The fork is from Electra to Heze, where attestations carry BLS signatures.
+    (electra : .pectra ≤ fork ∧ fork < .izar)
     {signedAggregates : List (SignedAggregateAndProof preset fork)} {data : AttestationData}
     {attestation : Attestation preset fork}
     -- Every signed aggregate carries the data `data`.
@@ -94,8 +94,8 @@ private theorem slotEpoch_of_joined
 
 /-- **From Electra, the on-chain aggregate passes two checks at a state of an including block.** -/
 theorem Store.Reachable.onChainAggregate_checks_of_gossip_of_ancestor
-    -- The fork is Electra or later.
-    (electra : .pectra ≤ fork)
+    -- The fork is from Electra to Heze, where attestations carry BLS signatures.
+    (electra : .pectra ≤ fork ∧ fork < .izar)
     {signedAggregates : List (SignedAggregateAndProof preset fork)}
     {data : AttestationData} {attestation : Attestation preset fork}
     {checks : SignatureChecks} {engine : ExecutionEngine preset fork}
@@ -121,7 +121,7 @@ theorem Store.Reachable.onChainAggregate_checks_of_gossip_of_ancestor
     (shuffles : preset.SHUFFLE_ROUND_COUNT ≠ 0)
     -- Assume that their committees differ.
     (distinct : ((signedAggregates.map (·.message.aggregate)).flatMap fun aggregate =>
-        getCommitteeIndices (aggregate.committeeBits electra)).Nodup)
+        getCommitteeIndices (aggregate.committeeBits electra.1)).Nodup)
     -- Assume that they join into `attestation`.
     (joined : computeOnChainAggregate electra (signedAggregates.map (·.message.aggregate)) =
       .ok (some attestation))
@@ -200,8 +200,8 @@ theorem Store.Reachable.onChainAggregate_checks_of_gossip_of_ancestor
 
 /-- **From Electra, if two blocks share a target checkpoint, the aggregate passes two checks.** -/
 theorem Store.ForwardReachableWith.onChainAggregate_checks_of_gossip_of_target
-    -- The fork is Electra or later.
-    (electra : .pectra ≤ fork)
+    -- The fork is from Electra to Heze, where attestations carry BLS signatures.
+    (electra : .pectra ≤ fork ∧ fork < .izar)
     {signedAggregates : List (SignedAggregateAndProof preset fork)}
     {data : AttestationData} {attestation : Attestation preset fork}
     {engine : ExecutionEngine preset fork}
@@ -226,7 +226,7 @@ theorem Store.ForwardReachableWith.onChainAggregate_checks_of_gossip_of_target
     (shuffles : preset.SHUFFLE_ROUND_COUNT ≠ 0)
     -- Assume that their committees differ.
     (distinct : ((signedAggregates.map (·.message.aggregate)).flatMap fun aggregate =>
-        getCommitteeIndices (aggregate.committeeBits electra)).Nodup)
+        getCommitteeIndices (aggregate.committeeBits electra.1)).Nodup)
     -- Assume that they join into `attestation`.
     (joined : computeOnChainAggregate electra (signedAggregates.map (·.message.aggregate)) =
       .ok (some attestation))

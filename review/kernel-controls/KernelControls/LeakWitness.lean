@@ -63,9 +63,6 @@ def voterKeys (v : ValidatorIndex) : Cryptography.Bls.BLSPubkey := keys v.toNat
 /-- The stake of each online member: 2048 ETH. -/
 def stake (_ : ValidatorIndex) : Nat := 2048000000000
 
-/-- The largest effective balance of each offline member: 2048 ETH, by its credentials. -/
-def largest (_ : Nat) : Gwei := 2048000000000
-
 /-- An `Option.all` check gives the property of the value it holds. -/
 theorem of_all {α : Type} {o : Option α} {p : α → Bool} (holds : o.all p = true) :
     ∀ a, o = some a → p a = true := by
@@ -160,11 +157,12 @@ theorem leakRun_witness :
   refine twoThirds_of_coreTarget_leakRun (config := config) (checks := .acceptAll)
     (states := states) (slotted := slotted) (epochs := 2) (threshold := 1024000000000)
     (start := 1024000000000) (online := online) (offline := offline) (keys := keys)
-    (largest := largest) (voterKeys := voterKeys) (stake := stake) (startSet := set 9)
+    (voterKeys := voterKeys) (stake := stake) (startSet := set 9)
     (total := 12288000000000) (target := 8192000000000) (by decide) (by decide) (by decide)
-    (by decide) Preset.incrementWithinUpwardBand_minimal (by decide) (by decide)
-    ?ends ?epochSlot ?within ?nested ?startOk ?split ?quiet ?unnamed ?untargeted ?capped
-    ?missing ?started ?largestAligned ?thresholdAligned ?wide ?someOnline ?distinct ?steady
+    (by decide) Preset.incrementWithinUpwardBand_minimal (by decide) (by decide) (by decide)
+    (by unfold MaxEffectiveBalancesAligned; decide)
+    ?ends ?epochSlot ?within ?nested ?startOk ?split ?quiet ?unnamed ?untargeted
+    ?missing ?started ?maxAligned ?thresholdAligned ?wide ?someOnline ?distinct ?steady
     ?unslashed ?voted ?unsourced ?voterStarted ?stays ?votes ?strong ?coreTotal ?targetOk ?long
   case ends => decide +kernel
   case epochSlot =>
@@ -198,12 +196,6 @@ theorem leakRun_witness :
     intro t during _ consolidation member
     rw [(queues_empty t during).2.2] at member
     simp at member
-  case capped =>
-    intro j offlineAt t during validator read
-    have all : ∀ j ∈ offline, ∀ t < 2, ((states t).validators.data[j]?).all
-        (fun v => withdrawalMaxEffectiveBalance Preset.minimal .pq v == largest j) = true := by
-      decide +kernel
-    exact eq_of_beq (of_all (all j offlineAt t during) validator read)
   case missing =>
     intro j offlineAt t during validator read above
     have all : ∀ j ∈ offline, ∀ t < 2, ((states t).validators.data[j]?).all
@@ -217,7 +209,12 @@ theorem leakRun_witness :
     simp only [offline, List.mem_cons, List.not_mem_nil, or_false] at offlineAt
     rcases offlineAt with rfl | rfl | rfl | rfl <;>
       exact ⟨_, _, rfl, rfl, rfl, by decide +kernel, by decide +kernel, by decide +kernel⟩
-  case largestAligned => decide
+  case maxAligned =>
+    intro j offlineAt validator read
+    have all : ∀ j ∈ offline, ((states 0).validators.data[j]?).all (fun v =>
+        v.maxEffectiveBalance % Preset.minimal.EFFECTIVE_BALANCE_INCREMENT == 0) = true := by
+      decide +kernel
+    exact eq_of_beq (of_all (all j offlineAt) validator read)
   case thresholdAligned => decide
   case wide => decide
   case someOnline => decide

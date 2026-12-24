@@ -99,7 +99,7 @@ private theorem SlashValidatorRun.validators_marked {state : BeaconState preset 
     {index : ValidatorIndex} {whistleblower : Option ValidatorIndex}
     (run : SlashValidatorRun config state index whistleblower) :
     run.result.validators = run.marked.validators := by
-  rw [run.validators_result, increaseBalance_validators run.lastOk,
+  rw [run.validators_result, increaseBalance_validators run.whistleblowerPaidOk,
     increaseBalance_validators run.raisedOk, decreaseBalance_validators run.loweredOk]
 
 /-- The slashed record, read after a slashing. -/
@@ -233,8 +233,8 @@ theorem slashValidator_slashingsEntry {state after : BeaconState preset fork}
   obtain ⟨run, rfl⟩ := slashValidator_ok computed
   -- The writes after the vector is written keep it.
   have written : run.result.slashings = run.slashings := by
-    have last : run.last.slashings = run.raised.slashings := by
-      have frame := increaseBalance_frame run.lastOk
+    have last : run.whistleblowerPaid.slashings = run.raised.slashings := by
+      have frame := increaseBalance_frame run.whistleblowerPaidOk
       rw [frame]
     have raised : run.raised.slashings = run.lowered.slashings := by
       have frame := increaseBalance_frame run.raisedOk

@@ -225,15 +225,14 @@ theorem mixesKeptBut_processBlock {block : BeaconBlock preset fork}
   exact head.trans <| (Writes.of_kept (Kept.of_payloadInputs
     (payloadInputs_processOperations run.operatedOk))).trans tail
 
-/-- A block XORs the hash of its RANDAO reveal into the mix of its epoch, at every fork. -/
+/-- A block mixes its RANDAO reveal into the mix of its epoch, at every fork. -/
 theorem getRandaoMix_processBlock {block : BeaconBlock preset fork}
     -- The block transition succeeds from `state` to `after`.
     (computed : processBlock config checks engine state block = .ok after) :
     -- Before the block, its epoch holds some `mix`.
     ∃ mix, getRandaoMix state (getCurrentEpoch state) = .ok mix ∧
-      -- After it, that epoch holds `mix` XORed with the hash of the reveal.
-      getRandaoMix after (getCurrentEpoch state) = .ok (Vector.zipWith (· ^^^ ·) mix
-        (Cryptography.Hash.Sha256.hash32 (bytesOfVector block.body.randaoReveal))) := by
+      -- After it, that epoch holds the mix that the reveal makes of `mix`.
+      getRandaoMix after (getCurrentEpoch state) = .ok (block.body.mixReveal mix) := by
   obtain ⟨whole, rfl⟩ := processBlock_ok computed
   obtain ⟨run, same⟩ := (OperationsInput.of_run whole.input).exists_run
   -- The steps before the RANDAO step keep the mixes and the slot.
@@ -255,8 +254,12 @@ theorem getRandaoMix_processBlock {block : BeaconBlock preset fork}
   have before : Kept state run.executed :=
     Kept.laws.trans parented (Kept.laws.trans headed executed)
   -- The steps after it keep them too.
-  have voted : Kept run.revealed run.voted :=
-    Kept.of_payloadInputs (payloadInputs_processEth1Data run.votedOk)
+  have voted : Kept run.revealed run.voted := by
+    by_cases heze : .hegota ≤ fork
+    · rw [run.votedSkipped heze]
+      exact Kept.laws.refl _
+    · exact Kept.of_payloadInputs
+        (payloadInputs_processEth1Data (run.votedOk (Nat.lt_of_not_le heze)))
   have operated : Kept whole.input.result whole.operated :=
     Kept.of_payloadInputs (payloadInputs_processOperations whole.operatedOk)
   have synced : Kept whole.operated whole.result := whole.syncedStep_of Kept Kept.laws.refl
@@ -269,8 +272,7 @@ theorem getRandaoMix_processBlock {block : BeaconBlock preset fork}
     simp only [getCurrentEpoch, before.2]
   have mixOk := reveal.mixOk
   have plain := writeCircularRooted_elements run.executed.randaoMixes
-    (getCurrentEpoch run.executed) (Vector.zipWith (· ^^^ ·) reveal.mix
-      (Cryptography.Hash.Sha256.hash32 (bytesOfVector block.body.randaoReveal)))
+    (getCurrentEpoch run.executed) (block.body.mixReveal reveal.mix)
   rw [reveal.randaoMixesOk] at plain
   rw [epoch] at mixOk plain
   unfold getRandaoMix at mixOk ⊢

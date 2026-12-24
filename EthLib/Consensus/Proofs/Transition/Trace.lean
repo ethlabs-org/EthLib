@@ -51,7 +51,7 @@ theorem Genesis.active_of_isValidGenesisState {g : ForkedBeaconState preset}
     -- The state is built at Phase 0 from an eth1 block and deposits.
     (genesis : Genesis config checks g)
     -- The candidate genesis state passes the launch check.
-    (valid : isValidGenesisState config g.state = true) :
+    (valid : isValidGenesisState config g.state = .ok true) :
     -- The active validators at the current epoch meet the minimum launch count.
     config.MIN_GENESIS_ACTIVE_VALIDATOR_COUNT.toNat ≤
       (getActiveValidatorIndices g.state (getCurrentEpoch g.state)).length := by
@@ -185,18 +185,6 @@ theorem Run.consensus {x : ForkedBeaconState preset} (holds : x.fork.consensus =
     ∀ {y : ForkedBeaconState preset}, Run config checks x y → y.fork.consensus = y.fork
   | _, .nil => holds
   | _, .snoc run step => step.consensus (run.consensus holds)
-
-/-- A block step leaves the latest block header at the slot of the state it reaches. -/
-theorem headerSlot_of_applySignedBlock {fork : Fork}
-    {before after : BeaconState preset fork}
-    {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork}
-    (ok : applySignedBlock config checks engine before signed true = .ok after) :
-    after.latestBlockHeader.slot = after.slot := by
-  obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
-  have processed := run.processedOk
-  obtain ⟨atSlot, -, -⟩ := processBlock_parentRoot processed
-  obtain ⟨_, -, header⟩ := latestBlockHeader_processBlock processed
-  rw [header, (frame_processBlock processed).slot, ← atSlot]
 
 /-- Prepending the empty run leaves a run unchanged. -/
 theorem Run.nil_append {x y : ForkedBeaconState preset} (r : Run config checks x y) :

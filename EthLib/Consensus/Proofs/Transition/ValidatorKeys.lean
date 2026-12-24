@@ -147,7 +147,8 @@ theorem isValidIndexedAttestation_atFork_of_signerKeys
   -- The form at the other fork carries the aggregate signature.
   have signature : (indexed.atFork before after fits).signature.bls after =
       indexed.signature.bls before := by
-    simp [IndexedAttestation.atFork, AttestationSignature.bls, AttestationSignature.ofBls]
+    simp only [IndexedAttestation.atFork, AttestationSignature.bls, AttestationSignature.ofBls]
+    exact (cast_cast _ _ _).trans (cast_cast _ _ _)
   unfold isValidIndexedAttestation at valid ⊢
   simp only [notPqAfter, notIzarAfter, ↓reduceDIte, signature]
   simp only [notPq, notIzar, ↓reduceDIte] at valid

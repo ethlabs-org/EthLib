@@ -310,7 +310,7 @@ theorem initializeBeaconStateFromEth1_active_of_isValidGenesisState {eth1BlockHa
       initializeBeaconStateFromEth1 config checks eth1BlockHash eth1Timestamp deposits phase0 =
         .ok after)
     -- The candidate genesis state passes the launch check.
-    (valid : isValidGenesisState config after = true) :
+    (valid : isValidGenesisState config after = .ok true) :
     -- The active validators at the current epoch meet the minimum launch count.
     config.MIN_GENESIS_ACTIVE_VALIDATOR_COUNT.toNat ≤
       (getActiveValidatorIndices after (getCurrentEpoch after)).length := by
@@ -319,6 +319,9 @@ theorem initializeBeaconStateFromEth1_active_of_isValidGenesisState {eth1BlockHa
   have atEpoch : getCurrentEpoch after = GENESIS_EPOCH := by
     simp [getCurrentEpoch, computeEpochAtSlot, atSlot, GENESIS_SLOT, GENESIS_EPOCH]
   rw [atEpoch]
-  exact (isValidGenesisState_iff.mp valid).2
+  -- The state is at Phase 0, so its registry is within its limit and it holds no attesting set.
+  subst phase0
+  exact ((isValidGenesisState_iff (after.validators.size_le (by decide))
+    (.of_lt (by decide) after _)).mp valid).2
 
 end EthLib.Consensus

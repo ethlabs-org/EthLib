@@ -251,7 +251,7 @@ Its consolidation credits are at most the dropped sources' effective balances at
 
 That holds when the queue names only sources of the registry. -/
 private theorem slot_queue {m m' : ForkedBeaconState preset}
-    (ok : advanceSlotAcross config checks m = .ok m')
+    (ok : advanceSlotAcross config checks m = .ok m') (early : m'.fork < .izar)
     (present : ∀ c ∈ pendingQueue m, c.sourceIndex.toNat < m.state.validators.data.size) :
     ∃ n, pendingQueue m' = (pendingQueue m).drop n ∧
       ∀ events, (Step.slot ok).balanceEvents = .ok events →
@@ -259,7 +259,7 @@ private theorem slot_queue {m m' : ForkedBeaconState preset}
           (((pendingQueue m).take n).map fun c => effectiveAt m c.sourceIndex.toNat).sum := by
   obtain ⟨advanced, advancedOk, upgradesOk⟩ := bind_ok_iff.mp ok
   have upgraded : pendingQueue m' = pendingQueue ⟨m.fork, advanced⟩ :=
-    processUpgrades_fundingSources upgradesOk
+    processUpgrades_fundingSources upgradesOk (.inl early)
   obtain ⟨run, advancedEq⟩ := advanceSlot_steps advancedOk
   -- Caching the slot keeps the queue and the registry.
   obtain ⟨writes, cachedEq⟩ := processSlot_ok run.cachedOk
@@ -462,7 +462,7 @@ private theorem Ledger.present {m : ForkedBeaconState preset} {run : Run config 
   intro c member
   rw [← queue] at member
   obtain ⟨tag, inside, rfl⟩ := List.mem_map.mp member
-  have size := run.registryLifecycle.size_le
+  have size := registryGrows_of_chainSteps run.chainSteps
   rcases List.mem_append.mp (List.mem_of_mem_drop inside) with initial | queued
   · obtain ⟨c, pending, rfl⟩ := List.mem_map.mp initial
     unfold pendingQueue fundingSources at pending
@@ -474,13 +474,14 @@ private theorem Ledger.present {m : ForkedBeaconState preset} {run : Run config 
     obtain ⟨a, b, -, -, post, -, -, z, -, found, -⟩ := run.departure_charge_site _ charge
     rw [← index p inAdded]
     exact Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1
-      post.registryLifecycle.size_le
+      (registryGrows_of_chainSteps post.chainSteps)
 
 /-- The effective balance of the source of an entry at the end of a run is within its bound. -/
 private theorem effective_le_entryBound {m : ForkedBeaconState preset}
     (run : Run config checks w m) {added : List (PendingConsolidation × DepartureCharge)}
     (sub : (added.map (·.2)).Subperm run.departureCharges)
-    (index : ∀ p ∈ added, p.2.index = p.1.sourceIndex.toNat) (sources : PendingSources w.state) :
+    (index : ∀ p ∈ added, p.2.index = p.1.sourceIndex.toNat) (sources : PendingSources w.state)
+    (holds : Invariant w.state) :
     ∀ tag ∈ tagged w added, effectiveAt m tag.1.sourceIndex.toNat ≤ entryBound run tag := by
   intro tag member
   rcases List.mem_append.mp member with initial | queued
@@ -491,7 +492,7 @@ private theorem effective_le_entryBound {m : ForkedBeaconState preset}
       split at pending
       · exact sources ‹_› c pending
       · simp at pending
-    have gain := effective_gain_from_balance run _ present
+    have gain := effective_gain_from_balance run holds _ present
     simp only [entryBound]
     rcases Nat.le_total (effectiveAt w c.sourceIndex.toNat)
       (actualBalanceAt w c.sourceIndex.toNat) with le | le
@@ -499,7 +500,7 @@ private theorem effective_le_entryBound {m : ForkedBeaconState preset}
     · rw [Nat.max_eq_left le]; omega
   · -- An entry that the run queued rises from its charge.
     obtain ⟨p, inAdded, rfl⟩ := List.mem_map.mp queued
-    have rise := departureRise_charge_le run p.2 (sub.subset (List.mem_map_of_mem inAdded))
+    have rise := departureRise_charge_le run holds p.2 (sub.subset (List.mem_map_of_mem inAdded))
     simp only [entryBound]
     rw [← index p inAdded]
     omega
@@ -551,6 +552,10 @@ private theorem Ledger.slot {m m' : ForkedBeaconState preset}
     {events events' : List (BalanceEvent preset)} (ledger : Ledger run events)
     -- Each consolidation pending at `w` names a source inside its registry.
     (sources : PendingSources w.state)
+    -- The state `w` keeps the invariant of the chain.
+    (holds : Invariant w.state)
+    -- The state `m'` is before Izar.
+    (early : m'.fork < .izar)
     -- Either the events `events'` have the same consolidation credits as `events`.
     (credits : consolidationCredits events' = consolidationCredits events ∨
       -- Or they are `events` followed by the balance events of the slot.
@@ -560,7 +565,7 @@ private theorem Ledger.slot {m m' : ForkedBeaconState preset}
     Ledger (run.snoc (.slot ok)) events' := by
   have present := ledger.present sources
   obtain ⟨added, k, kle, queue, sub, index, bound⟩ := ledger
-  obtain ⟨n, dropped, read⟩ := slot_queue ok present
+  obtain ⟨n, dropped, read⟩ := slot_queue ok early present
   -- The pass reads at most the entries that remain.
   have queueLength : (pendingQueue m).length = ((tagged w added).drop k).length := by
     rw [← queue, List.length_map]
@@ -578,7 +583,7 @@ private theorem Ledger.slot {m m' : ForkedBeaconState preset}
     · rw [Nat.min_eq_left short]
     · rw [Nat.min_eq_right (by omega), List.drop_eq_nil_of_le (by omega),
         List.drop_eq_nil_of_le (by omega)]
-  have effective := effective_le_entryBound run sub index sources
+  have effective := effective_le_entryBound run sub index sources holds
   refine ⟨added, k + min n ((tagged w added).drop k).length, by omega, ?_, ?_, index, ?_⟩
   · rw [dropped, dropEq, ← queue, ← List.drop_drop, List.map_drop]
   · exact sub.trans (List.sublist_append_left _ _).subperm
@@ -613,7 +618,8 @@ private theorem Ledger.run {y : ForkedBeaconState preset} (tail : Run config che
     (high : Nat) {events : List (BalanceEvent preset)}
     (replayed : tail.balanceEvents high = .ok events)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (sources : PendingSources w.state) : Ledger tail events := by
+    (sources : PendingSources w.state) (holds : Invariant w.state) (early : y.fork < .izar) :
+    Ledger tail events := by
   induction tail generalizing events with
   | nil =>
     cases replayed
@@ -621,7 +627,7 @@ private theorem Ledger.run {y : ForkedBeaconState preset} (tail : Run config che
   | @snoc m m' pre step ih =>
     simp only [Run.balanceEvents, bind_ok_iff] at replayed
     obtain ⟨prior, priorOk, rest⟩ := replayed
-    have ledger := ih priorOk
+    have ledger := ih priorOk (Nat.lt_of_le_of_lt step.chainStep.fork_le early)
     -- A step past the horizon records nothing; another appends its events.
     have recorded : events = prior ∨ ∃ added, step.balanceEvents = .ok added ∧
         events = prior ++ added := by
@@ -641,7 +647,7 @@ private theorem Ledger.run {y : ForkedBeaconState preset} (tail : Run config che
         rw [consolidationCredits_eq_zero (Step.block_balanceEvents_no_consolidations addedOk),
           Nat.add_zero]
     | slot ok =>
-      refine ledger.slot sources ?_
+      refine ledger.slot sources holds early ?_
       rcases recorded with rfl | found
       · exact .inl rfl
       · exact .inr found
@@ -657,7 +663,11 @@ theorem _root_.EthLib.Consensus.Run.consolidationCredits_le_charges
     -- The withdrawal delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- Each consolidation pending at `w` names a source inside its registry.
-    (sources : PendingSources w.state) :
+    (sources : PendingSources w.state)
+    -- The state `w` keeps the invariant of the chain.
+    (holds : Invariant w.state)
+    -- The run ends before Izar, whose upgrade rewrites the queue.
+    (early : y.fork < .izar) :
     -- The consolidation credits of the events are at most the sum of two parts.
     consolidationCredits events ≤
       -- An entry pending at `w` adds the larger of its source's effective and actual balance there.
@@ -670,7 +680,7 @@ theorem _root_.EthLib.Consensus.Run.consolidationCredits_le_charges
         c.amount + ((actualBalanceAt w c.index - c.amount) +
           -- It also adds the source's increases along the run.
           pathCredits c.index tail.balancePath)).sum := by
-  obtain ⟨added, k, -, -, sub, -, bound⟩ := Ledger.run tail high replayed delay sources
+  obtain ⟨added, k, -, -, sub, -, bound⟩ := Ledger.run tail high replayed delay sources holds early
   -- The entries read are among all entries, and the queued ones among the charges.
   have read : (((tagged w added).take k).map (entryBound tail)).sum ≤
       (((tagged w added)).map (entryBound tail)).sum :=

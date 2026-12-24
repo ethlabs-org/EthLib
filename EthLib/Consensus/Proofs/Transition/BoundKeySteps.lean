@@ -165,15 +165,15 @@ theorem recordKept_slashValidator {state after : BeaconState preset fork}
     (computed : slashValidator config state slashedIndex whistleblowerIndex = .ok after) :
     RecordKept state after := by
   obtain ⟨run, done⟩ := slashValidator_ok computed
-  have cancelled : after.validators = run.last.validators := by
+  have cancelled : after.validators = run.whistleblowerPaid.validators := by
     rw [done, run.validators_result]
   have lowered : run.lowered.validators = run.marked.validators := by
     have same := decreaseBalance_validators run.loweredOk
     exact same
   have raised : run.raised.validators = run.lowered.validators :=
     increaseBalance_validators run.raisedOk
-  have last : run.last.validators = run.raised.validators :=
-    increaseBalance_validators run.lastOk
+  have last : run.whistleblowerPaid.validators = run.raised.validators :=
+    increaseBalance_validators run.whistleblowerPaidOk
   exact (recordKept_initiateValidatorExit run.exitedOk).trans <|
     (RecordKept.setValidator run.validatorOk run.markedOk rfl rfl).trans
       (.of_validators (by rw [cancelled, last, raised, lowered]))

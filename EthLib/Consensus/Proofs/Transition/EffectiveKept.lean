@@ -180,15 +180,16 @@ theorem Run.validatorCap_mono_of_mem_balancePath {x y : ForkedBeaconState preset
     ∃ w, y.state.validators.data[i]? = some w ∧
       capBoundAt preset p.fork u ≤ capBoundAt preset y.fork w := by
   rcases run.mem_balancePath_split member with
-    ⟨before, rest, -⟩ | ⟨_, _, before, _, rest, _, -, -, rfl, up⟩
+    ⟨before, rest, -⟩ | ⟨m, _, before, _, rest, adv, -, -, rfl, up⟩
   · exact rest.validatorCap_mono caps (fun early =>
       order (Nat.lt_of_le_of_lt (fork_le_of_chainSteps before.chainSteps) early)) i u found
   · -- The state inside a slot reaches the end through the upgrades of the slot.
     have first := fork_le_of_chainSteps before.chainSteps
     have crossed := processUpgrades_fork_le up
     have last := fork_le_of_chainSteps rest.chainSteps
-    obtain ⟨w, read, le⟩ := processUpgrades_validatorCap_mono caps (fun early late =>
-      order (Nat.lt_of_le_of_lt first early) (Nat.le_trans late last)) up i u found
+    obtain ⟨w, read, le⟩ := processUpgrades_validatorCap_mono (s := ⟨m.fork, adv⟩) caps
+      (fun early late => order (Nat.lt_of_le_of_lt first early) (Nat.le_trans late last)) up i u
+      found
     obtain ⟨z, read', le'⟩ := rest.validatorCap_mono caps (fun early =>
       order (Nat.lt_of_le_of_lt (Nat.le_trans first crossed) early)) i w read
     exact ⟨z, read', UInt64.le_trans le le'⟩
@@ -1204,31 +1205,33 @@ theorem effectiveKept_epochBeforePayments_of_lt
   obtain ⟨c, kept, raised⟩ := effectiveKept_epochBeforePayments ok
   exact fun i inside => (raised.eq_of_lt early i).trans (kept i inside)
 
-/-- The epoch stages before the payments keep the total active balance, at every fork.
+/-- Before PQ, the epoch stages before the payments keep the total active balance.
 
 They keep the slot, the active set of the current epoch, and each existing effective balance. -/
 theorem getTotalActiveBalance_epochBeforePayments
     {fork : Fork} {state after : BeaconState preset fork}
-    (computed : epochBeforePayments config checks state = .ok after) :
+    (computed : epochBeforePayments config checks state = .ok after) (early : fork < .pq) :
     getTotalActiveBalance after = getTotalActiveBalance state := by
   have keeps := activeStep_epochBeforePayments computed
   exact DirectSafety.total_active_congr (keeps.2.mono (getCurrentEpoch_le_activityFixedEpoch _))
-    (by simp only [getCurrentEpoch, keeps.1]) (effectiveKept_epochBeforePayments computed)
+    (by simp only [getCurrentEpoch, keeps.1])
+    (effectiveKept_epochBeforePayments_of_lt computed early) early early
 
-/-- After the slot step and the epoch stages before the payments, the quorum is the one before.
+/-- Before PQ, after the slot step and the stages before the payments, the quorum is unchanged.
 
 The payments stage reads the quorum on that state. -/
 theorem getBuilderPaymentQuorumThreshold_processSlot_epochBeforePayments
     {fork : Fork} {state cached pending : BeaconState preset fork}
     (cachedOk : processSlot state = .ok cached)
-    (pendingOk : epochBeforePayments config checks cached = .ok pending) :
+    (pendingOk : epochBeforePayments config checks cached = .ok pending) (early : fork < .pq) :
     getBuilderPaymentQuorumThreshold pending = getBuilderPaymentQuorumThreshold state := by
   -- The slot step writes the roots, the header and the payload bits, so it keeps the validators.
   obtain ⟨w, rfl⟩ := processSlot_ok cachedOk
   have slotStep : getTotalActiveBalance (w.apply state) = getTotalActiveBalance state :=
     DirectSafety.total_active_congr (ActiveKept.of_validators rfl _) rfl (effectiveKept_data rfl)
+      early early
   unfold getBuilderPaymentQuorumThreshold
-  rw [getTotalActiveBalance_epochBeforePayments pendingOk, slotStep]
+  rw [getTotalActiveBalance_epochBeforePayments pendingOk early, slotStep]
 
 /-- An epoch stage keeps the balances, unless it is one of six stages.
 

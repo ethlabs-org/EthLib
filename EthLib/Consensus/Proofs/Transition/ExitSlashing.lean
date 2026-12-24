@@ -113,7 +113,7 @@ theorem queueConsolidation_slashable {electra : .pectra ≤ fork}
     (UInt64.lt_iff_toNat_lt.mpr (show _ < run.withdrawal.toNat by omega))
 
 /-- A proposer slashing whose checks all pass is the slashing of its proposer. -/
-theorem processProposerSlashing_eq_slashValidator {slashing : ProposerSlashing}
+theorem processProposerSlashing_eq_slashValidator {slashing : ProposerSlashing fork}
     {proposer : Validator}
     -- The two headers have the same slot.
     (sameSlot : slashing.signedHeader1.message.slot = slashing.signedHeader2.message.slot)

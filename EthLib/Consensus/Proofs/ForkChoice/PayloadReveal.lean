@@ -108,7 +108,7 @@ private theorem isAncestor_getHead_of_heaviestChild
     (through : store.isAncestor head { root } = .ok true)
     -- A successful choice at the pending node gives the specified child.
     (step : ∀ result,
-      store.heaviestChild config store.justifiedTally nodes { root } = .ok result →
+      store.heaviestChild config (store.justifiedTally config) nodes { root } = .ok result →
       result = some { root, payloadStatus := status }) :
     -- The head descends from that child.
     store.isAncestor head { root, payloadStatus := status } = .ok true := by
@@ -387,14 +387,14 @@ theorem isAncestor_full_getHead_of_empty_weight_le
     (notNext : next ≠ slot)
     {state : BeaconState preset fork} {nodes : List ForkChoiceNode} {head : ForkChoiceNode}
     -- The justified state supplies the voters and their balances.
-    (stateOk : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (stateOk : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     -- The store computes the filtered tree.
     (tree : store.getFilteredNodeTree config = .ok nodes)
     -- The full node is viable.
     (fullIn : { root, payloadStatus := .full } ∈ nodes)
     -- If viable, the empty node weighs at most the full node, including the applicable boost.
     (margin : { root, payloadStatus := .empty } ∈ nodes →
-      let w := weight (voters state).insertNone
+      let w := weight (forkVoters state).insertNone
         (boostStake (balanceAt state) (store.boostScoreOfGloas config gloas))
         ((nodeView lower nodes).withBoost (store.boostedNode config gloas))
       w (some root, some false) ≤ w (some root, some true))

@@ -416,10 +416,10 @@ private theorem RunKept.seedKept
       -- The checked active indices of the epoch are the same in both states.
       getActiveValidatorIndicesChecked after epoch = getActiveValidatorIndicesChecked state epoch ∧
       -- The attester seed of the epoch is the same in both states.
-      getSeed after epoch DOMAIN_BEACON_ATTESTER = getSeed state epoch DOMAIN_BEACON_ATTESTER :=
+      getSeed after epoch DOMAIN_BEACON_ATTESTER = getSeed state epoch DOMAIN_BEACON_ATTESTER := by
   obtain ⟨active, checked⟩ := indices
   -- The seed reads the mix `MIN_SEED_LOOKAHEAD + 1` epochs before the epoch, final by the bound.
-  ⟨active, checked,
+  exact ⟨active, checked,
     getSeed_eq_of_mixes_apart run.mixes final inRing _⟩
 
 /-- A run keeps the committees of each epoch up to its start plus `MIN_SEED_LOOKAHEAD`.

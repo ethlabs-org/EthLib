@@ -1387,7 +1387,7 @@ theorem validateOnBlock_attesterSlashingsAllowed {checks : SignatureChecks}
     · assumption
     · simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at valid
 
-/-- From Fulu, a block that passes the checks from the disabled epoch has no attester slashing.
+/-- From Fulu to Heze, a block of the disabled epoch or later has no attester slashing.
 
 EIP-8560, §Blocks. -/
 theorem validateOnBlock_attesterSlashings_empty {checks : SignatureChecks}
@@ -1398,6 +1398,8 @@ theorem validateOnBlock_attesterSlashings_empty {checks : SignatureChecks}
     (valid : store.validateOnBlock config checks sources signed blockRoot = .ok state)
     -- The fork is Fulu or later.
     (fulu : .fusaka ≤ fork)
+    -- The fork is before Izar, where the pause ends.
+    (beforeIzar : fork < .izar)
     -- The block is of the disabled epoch or later.
     (disabled : config.ATTESTER_SLASHINGS_DISABLED_EPOCH ≤
       computeEpochAtSlot preset signed.message.slot) :
@@ -1407,7 +1409,7 @@ theorem validateOnBlock_attesterSlashings_empty {checks : SignatureChecks}
   simp only [attesterSlashingsAllowed, Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
     decide_eq_true_eq] at allowed
   rcases allowed with (before | early) | empty
-  · exact absurd fulu before
+  · exact (before.elim (absurd fulu) (absurd · (Nat.not_le_of_lt beforeIzar)))
   · exact absurd early (UInt64.not_lt.mpr disabled)
   · exact empty
 

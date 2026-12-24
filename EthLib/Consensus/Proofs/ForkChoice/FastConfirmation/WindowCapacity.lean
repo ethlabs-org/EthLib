@@ -38,14 +38,17 @@ variable {preset : Preset} {fork : Fork} {config : Config} {store : Store preset
 
 /-- Take the members that a store reads for a slot.
 
-From PQ they are among the members of the slot's committees in its shuffling source.
+From PQ there are none, or they are among the members of the slot's committees.
 
-From PQ the read of those committees succeeds. -/
+Those committees come from the shuffling source of the slot, and their read then succeeds.
+
+When every committee is empty, the store reads no shuffle, so the shuffle may fail. -/
 theorem Store.getSlotCommittee_subset_slotCommitteeMembers {head : Root} {slot : Slot}
     {members : Std.TreeSet ValidatorIndex} (pq : .pq ≤ fork)
     (computed : store.getSlotCommittee config head slot = .ok members) :
-    ∃ shuffled arr, store.SlotShufflingSource config head slot shuffled ∧
-      slotCommitteeMembers shuffled slot = .ok arr ∧ ∀ v ∈ members, v ∈ arr := by
+    ∃ shuffled, store.SlotShufflingSource config head slot shuffled ∧
+      ((∀ v, v ∉ members) ∨
+        ∃ arr, slotCommitteeMembers shuffled slot = .ok arr ∧ ∀ v ∈ members, v ∈ arr) := by
   unfold Store.getSlotCommittee at computed
   simp only [pq, ↓reduceIte, bind_ok_iff] at computed
   obtain ⟨ancestor, ancestorOk, source, stateOk, branch⟩ := computed
@@ -58,9 +61,31 @@ theorem Store.getSlotCommittee_subset_slotCommitteeMembers {head : Root} {slot :
             ForkChoiceError.accessor
           pure (Array.foldl (fun x1 x2 => x1.insert x2) participants committee))
         ∅ (List.range count.toNat) = (.ok members : Except ForkChoiceError _) →
-      ∃ arr, slotCommitteeMembers shuffled slot = .ok arr ∧ ∀ v ∈ members, v ∈ arr := by
+      (∀ v, v ∉ members) ∨
+        ∃ arr, slotCommitteeMembers shuffled slot = .ok arr ∧ ∀ v ∈ members, v ∈ arr := by
     intro shuffled count countOk folded
     obtain rfl := getCommitteeCountPerSlotChecked_ok (mapError_ok_iff.mp countOk)
+    by_cases seated : ∃ index ∈ List.range
+        (getCommitteeCountPerSlot shuffled (computeEpochAtSlot preset slot)).toNat,
+        ∃ committee, getBeaconCommittee shuffled slot index.toUInt64 = .ok committee ∧
+          0 < committee.size
+    swap
+    · -- No committee has a member, so the fold inserts none.
+      refine .inl (foldlM_ok_invariant_of_mem
+        (P := fun acc : Std.TreeSet ValidatorIndex => ∀ w, w ∉ acc)
+        (fun acc index next inside before stepOk => ?_)
+        (fun _ => Std.TreeSet.not_mem_emptyc) folded)
+      obtain ⟨committee, read, done⟩ := bind_ok_iff.mp stepOk
+      simp only [pure, Except.pure, Except.ok.injEq] at done
+      subst done
+      intro w member
+      rcases mem_array_foldl_insert.mp member with old | new
+      · exact before w old
+      · exact seated ⟨index, inside, committee, mapError_ok_iff.mp read,
+          Array.size_pos_of_mem new⟩
+    -- A committee with a member read the shuffle of the epoch.
+    obtain ⟨_, -, _, seatedOk, nonempty⟩ := seated
+    obtain ⟨_, _, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee seatedOk nonempty
     -- Every committee of the slot reads.
     have each := foldlM_forall_of_ok
       (P := fun index : Nat =>
@@ -70,12 +95,12 @@ theorem Store.getSlotCommittee_subset_slotCommitteeMembers {head : Root} {slot :
         exact ⟨committee, mapError_ok_iff.mp read⟩)
       _ _ _ folded
     obtain ⟨arr, arrOk⟩ : ∃ arr, slotCommitteeMembers shuffled slot = .ok arr := by
-      rw [slotCommitteeMembers_eq]
+      rw [slotCommitteeMembers_eq_of_attesterShuffle shuffleOk]
       refine foldlM_exists_ok_of_invariant (P := fun _ => True) (fun acc index inside _ => ?_) _
         trivial
       obtain ⟨committee, read⟩ := each index inside
       exact ⟨acc ++ committee, by simp [read, bind, Except.bind, pure, Except.pure], trivial⟩
-    refine ⟨arr, arrOk, ?_⟩
+    refine .inr ⟨arr, arrOk, ?_⟩
     -- Each member came from a committee of the slot with an index below the count.
     refine foldlM_ok_invariant_of_mem
       (P := fun acc : Std.TreeSet ValidatorIndex => ∀ w ∈ acc, w ∈ arr)
@@ -93,15 +118,14 @@ theorem Store.getSlotCommittee_subset_slotCommitteeMembers {head : Root} {slot :
   · rename_i behind
     simp only [bind_ok_iff] at branch
     obtain ⟨start, startOk, shuffled, processed, count, countOk, folded⟩ := branch
-    obtain ⟨arr, arrOk, sub⟩ := fold shuffled count countOk folded
-    exact ⟨shuffled, arr, ⟨ancestor, source, ancestorOk, stateOk,
-      .inr ⟨behind, start, mapError_ok_iff.mp startOk, mapError_ok_iff.mp processed⟩⟩, arrOk, sub⟩
+    exact ⟨shuffled, ⟨ancestor, source, ancestorOk, stateOk,
+      .inr ⟨behind, start, mapError_ok_iff.mp startOk, mapError_ok_iff.mp processed⟩⟩,
+      fold shuffled count countOk folded⟩
   · rename_i notBehind
     simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at branch
     obtain ⟨shuffled, rfl, count, countOk, folded⟩ := branch
-    obtain ⟨arr, arrOk, sub⟩ := fold source count countOk folded
-    exact ⟨source, arr, ⟨ancestor, source, ancestorOk, stateOk, .inl ⟨notBehind, rfl⟩⟩, arrOk,
-      sub⟩
+    exact ⟨source, ⟨ancestor, source, ancestorOk, stateOk, .inl ⟨notBehind, rfl⟩⟩,
+      fold source count countOk folded⟩
 
 /-- Take a slot and its shuffling source.
 
@@ -115,8 +139,12 @@ theorem Store.card_getSlotCommittee_le {head : Root} {slot : Slot}
       members.toList.toFinset.card ≤
         ((getActiveValidatorIndices shuffled (computeEpochAtSlot preset slot)).length +
           (preset.SLOTS_PER_EPOCH.toNat - 1)) / preset.SLOTS_PER_EPOCH.toNat := by
-  obtain ⟨shuffled, arr, source, arrOk, sub⟩ :=
+  obtain ⟨shuffled, source, none | ⟨arr, arrOk, sub⟩⟩ :=
     Store.getSlotCommittee_subset_slotCommitteeMembers pq computed
+  · refine ⟨shuffled, source, ?_⟩
+    rw [Finset.card_eq_zero.mpr (Finset.eq_empty_of_forall_notMem fun v member =>
+      none v (Std.TreeSet.mem_toList.mp (List.mem_toFinset.mp member)))]
+    exact Nat.zero_le _
   refine ⟨shuffled, source, le_trans ?_ (size_slotCommitteeMembers_le_ceil arrOk)⟩
   calc members.toList.toFinset.card ≤ arr.toList.toFinset.card :=
         Finset.card_le_card fun v member => List.mem_toFinset.mpr (Array.mem_toList_iff.mpr
@@ -222,8 +250,11 @@ theorem Store.card_getSlotCommittee_le_of_sized {head : Root} {slot : Slot}
     (computed : store.getSlotCommittee config head slot = .ok members) :
     members.toList.toFinset.card ≤ (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat +
       (preset.SLOTS_PER_EPOCH.toNat - 1)) / preset.SLOTS_PER_EPOCH.toNat := by
-  obtain ⟨shuffled, arr, ⟨ancestor, base, -, baseOk, cases⟩, arrOk, sub⟩ :=
+  obtain ⟨shuffled, ⟨ancestor, base, -, baseOk, cases⟩, none | ⟨arr, arrOk, sub⟩⟩ :=
     Store.getSlotCommittee_subset_slotCommitteeMembers pq computed
+  · rw [Finset.card_eq_zero.mpr (Finset.eq_empty_of_forall_notMem fun v member =>
+      none v (Std.TreeSet.mem_toList.mp (List.mem_toFinset.mp member)))]
+    exact Nat.zero_le _
   have baseSized := heldSized (Store.blockState_ok_iff.mp baseOk)
   have sized : AttestingSetsSized config shuffled := by
     rcases cases with ⟨-, rfl⟩ | ⟨-, start, -, processed⟩
@@ -250,7 +281,8 @@ theorem Store.Reachable.attestingSetsSized_of_blockState {checks : SignatureChec
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     (reachable : Store.Reachable config anchorState anchorBlock store)
     (imported : store.BlockStatesFromParents config (· = checks) anchorState anchorBlock)
-    (early : ∀ next ∈ config.nextConsensusFork fork, ∀ ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄,
+    (early : ∀ next ∈ config.nextConsensusFork fork,
+      ∀ ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄,
       store.blockStates[root]? = some state →
       state.slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat)
     (anchorSized : AttestingSetsSized config anchorState)
@@ -269,7 +301,8 @@ theorem Store.Reachable.attestingSetsSized_of_blockState_of_last {checks : Signa
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
     (reachable : Store.Reachable config anchorState anchorBlock store)
     (imported : store.BlockStatesFromParents config (· = checks) anchorState anchorBlock)
-    (last : config.nextConsensusFork fork = none) (anchorSized : AttestingSetsSized config anchorState)
+    (last : config.nextConsensusFork fork = none)
+    (anchorSized : AttestingSetsSized config anchorState)
     ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄ (held : store.blockStates[root]? = some state) :
     AttestingSetsSized config state :=
   reachable.attestingSetsSized_of_blockState imported

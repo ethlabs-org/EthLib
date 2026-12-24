@@ -362,12 +362,20 @@ theorem voteSubnet_lt {data : AttestationData} {index : CommitteeIndex}
   cases head : context.store.headState context.config with
   | error => exact positive
   | ok state =>
-    cases computed : computeSubnetForAttestation preset context.config
-        (getCommitteeCountPerSlot state data.target.epoch) data.slot index with
-    | error => simpa [computed, Except.toOption] using positive
-    | ok subnet =>
-      simpa [computed, Except.toOption] using
-        Proofs.Gossip.Topics.computeSubnetForAttestation_lt computed
+    cases counted : getCommitteeCountPerSlotChecked state data.target.epoch with
+    | error => simpa [counted] using positive
+    | ok committees =>
+      cases computed : computeSubnetForAttestation preset context.config committees data.slot
+          index with
+      | error => simpa [counted, computed, Except.toOption] using positive
+      | ok subnet =>
+        have below := Proofs.Gossip.Topics.computeSubnetForAttestation_lt computed
+        -- From PQ the only subnet is 0.
+        have bounded : subnet < context.config.ATTESTATION_SUBNET_COUNT := by
+          split at below
+          · exact below ▸ positive
+          · exact below
+        simpa [counted, computed, Except.toOption] using bounded
 
 /-- Before Electra, an attestation item passes only when its subnet comes from the head state.
 
@@ -415,7 +423,10 @@ theorem validateItem_voteSubnet_single {electra : .pectra ≤ fork}
   rw [validateItem_single] at passes
   have validated := validate_of_messageFailure_eq_none passes
   simp only [GossipMessage.validate] at validated
-  exact subnet_of_validateSingleAttestation_accept validated
+  -- From Izar the gossip checks reject a vote without an XMSS signature.
+  split at validated
+  · simp [pure, Except.pure] at validated
+  · exact subnet_of_validateSingleAttestation_accept validated
 
 /-- Before Electra, each attestation in an accepted request gets its subnet from the head state. -/
 theorem submitPool_attestations_subnet {early : fork < .pectra}
@@ -470,7 +481,7 @@ private theorem submitFrom_snd_payloadAttestations
     -- The fork is at least Gloas.
     (gloas : .glamsterdam ≤ fork)
     -- Let `votes` be the votes of the items, in order, from the item at `position` on.
-    (votes : List PayloadAttestationMessage) (position : Nat) (seen : Seen) :
+    (votes : List (PayloadAttestationMessage fork)) (position : Nat) (seen : Seen) :
     -- The keys seen after the run of the items, one vote each.
     (submitFrom context position seen
         (votes.map fun vote => [.payloadAttestationMessage gloas vote])).2 =
@@ -499,7 +510,7 @@ theorem submitPool_payloadAttestations_snd
     -- The fork is at least Gloas.
     {gloas : .glamsterdam ≤ fork}
     -- Let `votes` be the votes of the request, in order.
-    (votes : List PayloadAttestationMessage) :
+    (votes : List (PayloadAttestationMessage fork)) :
     -- The keys of the votes that pass their checks on `seen`, in request order.
     let keys := (votes.filter fun vote =>
       decide ((validatePayloadAttestationMessage context.config context.checks seen context.store

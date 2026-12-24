@@ -3286,7 +3286,7 @@ A successful slashing reads that validator.
 
 So the step succeeds exactly when the slashing does and the sum stays below `2^64`. -/
 theorem proposerSlashingReward_eq_ok_iff {config : Config} {checks : SignatureChecks}
-    {after : BeaconState preset fork} {earned total : Gwei} {slashing : ProposerSlashing} :
+    {after : BeaconState preset fork} {earned total : Gwei} {slashing : ProposerSlashing fork} :
     proposerSlashingReward config checks (state, earned) slashing = .ok (after, total) ↔
       ∃ validator reward, processProposerSlashing config checks state slashing = .ok after ∧
         getValidator state slashing.signedHeader1.message.proposerIndex = .ok validator ∧
@@ -3565,7 +3565,7 @@ private theorem balance_foldlM_slashIfSlashable {config : Config}
 
 /-- A proposer slashing of another validator raises the balance of the proposer by its sum. -/
 private theorem balance_proposerSlashingReward {config : Config} {checks : SignatureChecks}
-    {after : BeaconState preset fork} {earned total balance : Gwei} {slashing : ProposerSlashing}
+    {after : BeaconState preset fork} {earned total balance : Gwei} {slashing : ProposerSlashing fork}
     {proposer : ValidatorIndex}
     -- The mixes span more than the seed lookahead plus two epochs, so the proposer stays.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -3622,7 +3622,7 @@ private theorem balance_foldlM_proposerSlashingReward {config : Config} {checks 
     -- The mixes span more than the seed lookahead plus two epochs, so the proposer stays.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
     -- The slashings, the states and the sums before and after them, and a balance.
-    ∀ {slashings : List ProposerSlashing} {first last : BeaconState preset fork}
+    ∀ {slashings : List (ProposerSlashing fork)} {first last : BeaconState preset fork}
       {earned total balance : Gwei},
       -- The slashings, in turn, give the state `last` and raise the sum `earned` to `total`.
       slashings.foldlM (proposerSlashingReward config checks) (first, earned) = .ok (last, total) →
@@ -3776,7 +3776,7 @@ theorem blockRewards_slashings {config : Config} {checks : SignatureChecks}
 /-- The proposer slashings part of a block with one proposer slashing is the reward of it. -/
 theorem blockRewards_proposerSlashings_of_single {config : Config} {checks : SignatureChecks}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
-    {rewards : BlockRewards} {slashing : ProposerSlashing}
+    {rewards : BlockRewards} {slashing : ProposerSlashing fork}
     -- The block holds one proposer slashing.
     (single : block.body.proposerSlashings.data = #[slashing])
     -- The block rewards are `rewards`.

@@ -3148,7 +3148,7 @@ namespace QueueCapped
 /-- Before Gloas the limit is part of the type of the list. -/
 theorem of_lt_gloas {f : Fork} (s : BeaconState preset f) (early : f < .glamsterdam) :
     QueueCapped s :=
-  fun electra => (s.pendingConsolidations electra).bound early
+  fun electra => Serialization.Ssz.le_of_forkLimit (s.pendingConsolidations electra).bound early
 
 /-- A step that keeps the queue keeps it within the limit. -/
 theorem of_same {f : Fork} {s t : BeaconState preset f} (queue : SamePendingQueue s t)

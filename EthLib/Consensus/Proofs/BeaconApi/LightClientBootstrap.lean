@@ -62,8 +62,8 @@ theorem blockToLightClientHeader_valid
     [NeZero preset.PTC_SIZE.toNat]
     {config : Config} {block : SignedBeaconBlock preset fork}
     {header : LightClientHeader preset fork}
-    -- The fork is Altair or later.
-    (altair : .altair ≤ fork)
+    -- The fork is Altair or later, and before Izar, which has no light client.
+    (altair : .altair ≤ fork ∧ fork < .izar)
     -- The block gives the header.
     (made : blockToLightClientHeader config block = .ok header)
     -- The fork schedule gives the fork of the block at the epoch of its slot.
@@ -574,9 +574,10 @@ theorem bootstrapFor_of_lt_electra {config : Config} {store : Store preset fork}
     have notElectra : ¬config.ELECTRA_FORK_EPOCH ≤ computeEpochAtSlot preset state.slot :=
       UInt64.not_le.mpr early
     have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) electra
+    have before : fork < .izar := Nat.lt_trans (Nat.lt_of_not_le beforeGloas) (by decide)
     unfold currentSyncCommitteeGindexAtSlot at indexed
-    simp +decide [stateForkAtSlot, LightClientError.requireFork, altair, beforeGloas,
-      notElectra, bind, Except.bind, pure, Except.pure, Functor.map, Except.map,
+    simp +decide [stateForkAtSlot, LightClientError.requireFork, altair, before,
+      beforeGloas, notElectra, bind, Except.bind, pure, Except.pure, Functor.map, Except.map,
       currentSyncCommitteeGindex, electra] at indexed
 
 /-- On the mainnet and minimal presets, every encoding of a bootstrap stays below `2^32` bytes. -/

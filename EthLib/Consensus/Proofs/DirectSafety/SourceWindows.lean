@@ -138,6 +138,8 @@ theorem funding_window_of_stepsWith {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (gloas : Bool)
     -- The flag must be set from Gloas on.
     (flag : gloas = false → y.fork < .glamsterdam)
+    -- The run ends before PQ.
+    (before : y.fork < .pq)
     -- The withdrawability delay is at least two epochs.
     (delay : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The registry of `y` fits 64-bit positions.
@@ -167,7 +169,11 @@ theorem funding_window_of_stepsWith {x y : ForkedBeaconState preset}
     (fun pre step flag added ok => by simpa using stepBound pre step flag added ok)
   rw [show ∀ l : List (BalanceEvent preset), (l.map fun _ => 0).sum = 0 by simp,
     Nat.add_zero] at bound
-  have active := funding_active_le y indexable unique
+  have active := funding_active_le y (fun i member v found => by
+    obtain ⟨w, read, listed⟩ := (mem_getActiveValidatorIndices_of_indexable indexable
+      (AttestingSetsInRange.of_lt before y.state)).mp member
+    rw [isAttestingAtFork_of_lt before] at listed
+    rwa [Option.some.inj (found.symm.trans read)]) unique
   have count : (getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat ≤
       driftHorizon x high := by unfold driftHorizon; omega
   have larger := Nat.mul_le_mul_right (Apriori.depositCapFor config gloas) count
@@ -202,7 +208,7 @@ theorem funding_window_of_steps {x y : ForkedBeaconState preset}
     Models.stake (effectiveWeight y.state) (activeKeys y.state) ≤
       -- The window adds a churn cap per epoch up to `high + 1` and the funding credits.
       activeStakeWindow (config := config) x high events :=
-  funding_window_of_stepsWith tail false (fun _ => early) delay
+  funding_window_of_stepsWith tail false (fun _ => early) (Nat.lt_trans early (by decide)) delay
     (BeaconState.RegistryWithinLimit.indexable (y.state.validators.size_le early)) unique high
     endEpoch events replayed
     (fun pre step before added ok => stepBound pre step (before rfl) added ok)

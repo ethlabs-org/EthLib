@@ -148,7 +148,7 @@ theorem pqHead_of_state (pq : .pq ≤ fork) {state : BeaconState preset fork} {l
     have nonzero : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0 := by
       have steps := computed
       simp only [getBaseReward, altair, ↓reduceIte, bind_ok_iff, liftArith, mapError_ok_iff,
-        divChecked_ok_iff_div_eq] at steps
+        Uint64.divChecked_ok_iff_div_eq] at steps
       obtain ⟨_, _, _, ⟨positive, _⟩, _⟩ := steps
       exact positive
     obtain ⟨b, ok, le⟩ := getBaseReward_le_mul (state := state)

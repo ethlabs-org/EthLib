@@ -103,13 +103,15 @@ theorem AttestationCheck.validatorKeys_eq {g a : ForkedBeaconState preset}
 /-- The keys that a check of a run reads are a prefix of the keys of the last state of the run. -/
 theorem AttestationCheck.validatorKeys_prefix {g a : ForkedBeaconState preset}
     -- A block of the run accepted a check of an indexed attestation with an index holding `key`.
-    {run : Run config checks g a} {key : BLSPubkey} (c : AttestationCheck run key) :
+    {run : Run config checks g a} {key : BLSPubkey} (c : AttestationCheck run key)
+    -- The run does not cross the upgrade to Izar after the block, since it assigns new indices.
+    (within : IzarUncrossed c.fork a.fork) :
     -- The keys that the check reads are a prefix of the keys of the last state.
     validatorKeys c.checked <+: validatorKeys a.state := by
   obtain ⟨-, post, -⟩ := run.contains_split (.block c.engine c.signed c.due c.applied) c.member
   rw [c.validatorKeys_eq]
   exact (validatorKeys_prefix_and_distinct_of_chainSteps
-    (.head (Step.block c.engine c.signed c.due c.applied).chainStep post.chainSteps)).1
+    (.head (Step.block c.engine c.signed c.due c.applied).chainStep post.chainSteps) within).1
 
 /-- A vote that the run accepted for `data` and `key` comes with a check that a block executed.
 

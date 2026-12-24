@@ -162,14 +162,8 @@ theorem earliestLe_addValidator {electra : .pectra ≤ fork} {s t : BeaconState 
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok t) :
     EarliestLe electra s t := by
-  unfold addValidatorToRegistry at computed
-  split at computed
-  · simp only [addValidatorToRegistryAltair, bind_ok_iff, liftAccessor_ok,
-      pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
-    exact earliestLe_eq rfl
-  · split at computed <;> cases computed
-    exact earliestLe_eq rfl
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok computed
+  exact earliestLe_eq rfl
 
 /-- Every write that an epoch step makes keeps the end of the consolidation queue or moves it on.
 -/

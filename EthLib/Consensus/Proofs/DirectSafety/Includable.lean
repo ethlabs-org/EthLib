@@ -305,6 +305,8 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys_atFork {config 
     {two : BeaconState preset fork2} {state : BeaconState preset post}
     {attestation1 : IndexedAttestation preset fork1}
     {attestation2 : IndexedAttestation preset fork2}
+    -- The attestations and the slashing state are at forks before Izar.
+    (before1 : fork1 < .izar) (before2 : fork2 < .izar) (after : post < .izar)
     -- The first attestation fits the bound on the indices at the fork of the slashing state.
     (fits1 : attestation1.attestingIndices.data.size ≤ maxAttesters preset post)
     -- The second attestation fits that bound too.
@@ -335,24 +337,28 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys_atFork {config 
     (root2 : state.genesisValidatorsRoot = two.genesisValidatorsRoot) :
     -- The slashing fails at its last check, with the count of the indices in both attestations.
     processAttesterSlashing config checks state
-        { attestation1 := attestation1.atFork fits1, attestation2 := attestation2.atFork fits2 } =
+        { attestation1 := attestation1.atFork before1 after fits1
+          attestation2 := attestation2.atFork before2 after fits2 } =
         .error (.noneSlashed (slashingIndices
-          { attestation1 := attestation1.atFork fits1
-            attestation2 := attestation2.atFork fits2 }).length) ↔
+          { attestation1 := attestation1.atFork before1 after fits1
+            attestation2 := attestation2.atFork before2 after fits2 }).length) ↔
       -- That holds exactly when each validator of the state at an index in both is as stated next.
       ∀ index ∈ slashingIndices
-          { attestation1 := attestation1.atFork fits1, attestation2 := attestation2.atFork fits2 },
+          { attestation1 := attestation1.atFork before1 after fits1
+            attestation2 := attestation2.atFork before2 after fits2 },
         ∀ validator, getValidator state index = .ok validator →
           -- That validator is not slashable at the epoch of the state.
           isSlashableValidator validator (getCurrentEpoch state) = false :=
   processAttesterSlashing_eq_noneSlashed_iff conflict
-    (isValidIndexedAttestation_atFork_of_signerKeys fits1 valid1 keys1 version1 root1)
-    (isValidIndexedAttestation_atFork_of_signerKeys fits2 valid2 keys2 version2 root2)
+    (isValidIndexedAttestation_atFork_of_signerKeys before1 after fits1 valid1 keys1 version1 root1)
+    (isValidIndexedAttestation_atFork_of_signerKeys before2 after fits2 valid2 keys2 version2 root2)
 
 /-- A slashing of two attestations, each valid in its own state, at another state. -/
 theorem processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys {config : Config}
     {checks : SignatureChecks} {one two state : BeaconState preset fork}
     {slashing : AttesterSlashing preset fork}
+    -- The fork is before PQ, where the check reads only the BLS keys.
+    (before : fork < .pq)
     -- The two data are a double or surround vote.
     (conflict :
       isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true)
@@ -385,10 +391,11 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys {config : Confi
       ∀ index ∈ slashingIndices slashing, ∀ validator, getValidator state index = .ok validator →
         -- That validator is not slashable at the epoch of the state.
         isSlashableValidator validator (getCurrentEpoch state) = false :=
-  processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys_atFork
-    slashing.attestation1.attestingIndices.size_le_limit
-    slashing.attestation2.attestingIndices.size_le_limit conflict valid1 valid2 keys1 keys2 version1
-    version2 root1 root2
+  processAttesterSlashing_eq_noneSlashed_iff conflict
+    (isValidIndexedAttestation_of_signerKeys valid1 keys1 version1 root1
+      fun pq => absurd pq (Nat.not_le_of_lt before))
+    (isValidIndexedAttestation_of_signerKeys valid2 keys2 version2 root2
+      fun pq => absurd pq (Nat.not_le_of_lt before))
 
 /-- A slashing of two attestations that other branches found valid, from Electra until Gloas.
 
@@ -437,6 +444,8 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_branches {config : Config}
         preset.SLOTS_PER_EPOCH.toNat < x.state.slot.toNat)
     {attestation1 : IndexedAttestation preset fork1}
     {attestation2 : IndexedAttestation preset fork2}
+    -- The attestations and the slashing state are at forks before Izar.
+    (before1 : fork1 < .izar) (before2 : fork2 < .izar) (after : post < .izar)
     -- The first attestation fits the bound on the indices at the fork of the slashing state.
     (fits1 : attestation1.attestingIndices.data.size ≤ maxAttesters preset post)
     -- The second attestation fits that bound too.
@@ -465,13 +474,15 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_branches {config : Config}
     (root2 : state.genesisValidatorsRoot = two.genesisValidatorsRoot) :
     -- The slashing fails at its last check, with the count of the indices in both attestations.
     processAttesterSlashing config checks state
-        { attestation1 := attestation1.atFork fits1, attestation2 := attestation2.atFork fits2 } =
+        { attestation1 := attestation1.atFork before1 after fits1
+          attestation2 := attestation2.atFork before2 after fits2 } =
         .error (.noneSlashed (slashingIndices
-          { attestation1 := attestation1.atFork fits1
-            attestation2 := attestation2.atFork fits2 }).length) ↔
+          { attestation1 := attestation1.atFork before1 after fits1
+            attestation2 := attestation2.atFork before2 after fits2 }).length) ↔
       -- That holds exactly when each validator of the state at an index in both is as stated next.
       ∀ index ∈ slashingIndices
-          { attestation1 := attestation1.atFork fits1, attestation2 := attestation2.atFork fits2 },
+          { attestation1 := attestation1.atFork before1 after fits1
+            attestation2 := attestation2.atFork before2 after fits2 },
         ∀ validator, getValidator state index = .ok validator →
           -- That validator is not slashable at the epoch of the state.
           isSlashableValidator validator (getCurrentEpoch state) = false := by
@@ -489,8 +500,9 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_branches {config : Config}
     ⟨_, getValidator_eq_ok_iff.mpr (Array.getElem?_eq_getElem inside),
       (pubkey_eq_of_branches toLeft toRight checkedKeys keys invariant electra bridgeDone leftEarly
         early shared (getValidator_eq_ok_iff.mp found) (Array.getElem?_eq_getElem inside)).symm⟩
-  exact processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys_atFork fits1 fits2 conflict valid1
-    valid2 (fun index member => read toLeft1 keys1 early1 shared1 index (inside1 index member))
+  exact processAttesterSlashing_eq_noneSlashed_iff_of_signerKeys_atFork before1 before2 after
+    fits1 fits2 conflict valid1 valid2
+    (fun index member => read toLeft1 keys1 early1 shared1 index (inside1 index member))
     (fun index member => read toLeft2 keys2 early2 shared2 index (inside2 index member)) version1
     version2 root1 root2
 
@@ -535,6 +547,8 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_attestationChecks {config 
     (shared2 :
       min left2.state.finalizedCheckpoint.epoch.toNat state.finalizedCheckpoint.epoch.toNat *
         preset.SLOTS_PER_EPOCH.toNat < x.state.slot.toNat)
+    -- The blocks of the two checks and the block are before Izar.
+    (before1 : check1.fork < .izar) (before2 : check2.fork < .izar) (after : fork < .izar)
     -- The first attestation fits the bound on the indices at the fork of the block.
     (fits1 : check1.indexed.attestingIndices.data.size ≤ maxAttesters preset fork)
     -- The second attestation fits that bound too.
@@ -555,15 +569,15 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_attestationChecks {config 
       check2.before.forkVersions.versionAt check2.indexed.data.target.epoch) :
     -- The slashing fails at its last check, with the count of the indices in both attestations.
     processAttesterSlashing config checks turn
-        { attestation1 := check1.indexed.atFork fits1
-          attestation2 := check2.indexed.atFork fits2 } =
+        { attestation1 := check1.indexed.atFork before1 after fits1
+          attestation2 := check2.indexed.atFork before2 after fits2 } =
         .error (.noneSlashed (slashingIndices
-          { attestation1 := check1.indexed.atFork fits1
-            attestation2 := check2.indexed.atFork fits2 }).length) ↔
+          { attestation1 := check1.indexed.atFork before1 after fits1
+            attestation2 := check2.indexed.atFork before2 after fits2 }).length) ↔
       -- That holds exactly when each validator of `turn` at an index in both is as stated next.
       ∀ index ∈ slashingIndices
-          { attestation1 := check1.indexed.atFork fits1
-            attestation2 := check2.indexed.atFork fits2 },
+          { attestation1 := check1.indexed.atFork before1 after fits1
+            attestation2 := check2.indexed.atFork before2 after fits2 },
         ∀ validator, getValidator turn index = .ok validator →
           -- That validator is not slashable at the epoch of `turn`.
           isSlashableValidator validator (getCurrentEpoch turn) = false := by
@@ -582,9 +596,11 @@ theorem processAttesterSlashing_eq_noneSlashed_iff_of_attestationChecks {config 
     rw [frame.genesisValidatorsRoot, (checkFrame c).genesisValidatorsRoot]
     exact (shared.append toRight).genesisValidatorsRoot.trans pre.genesisValidatorsRoot.symm
   exact processAttesterSlashing_eq_noneSlashed_iff_of_branches toLeft1.chainSteps toLeft2.chainSteps
-    toRight.chainSteps check1.validatorKeys_prefix check2.validatorKeys_prefix
+    toRight.chainSteps (check1.validatorKeys_prefix (.inl (Nat.lt_trans early1 (by decide))))
+    (check2.validatorKeys_prefix (.inl (Nat.lt_trans early2 (by decide))))
     (turned.validatorKeys_eq ▸ List.prefix_refl _) (shared.invariant genesis.invariant) electra
-    bridgeDone early1 early2 early shared1 shared2 fits1 fits2 conflict check1.valid check2.valid
+    bridgeDone early1 early2 early shared1 shared2 before1 before2 after fits1 fits2 conflict
+    check1.valid check2.valid
     (fun index member => size ▸ inside1 index member)
     (fun index member => size ▸ inside2 index member)
     (by rw [frame.forkVersions, (checkFrame check1).forkVersions]; exact version1)

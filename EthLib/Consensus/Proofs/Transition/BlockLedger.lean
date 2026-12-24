@@ -2334,8 +2334,10 @@ private theorem startKept_initiateValidatorExit {index : ValidatorIndex}
     rfl
 
 theorem startKept_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
-    {withdrawalCredentials : Bytes32} {amount : Gwei}
-    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount = .ok after) :
+    {withdrawalCredentials : Bytes32} {amount : Gwei} {xmssPubkey : XMSSPubkey}
+    {vrfRoot : VRFRoot}
+    (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey
+      vrfRoot = .ok after) :
     StartKept state after := by
   obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok computed
   rfl
@@ -2361,6 +2363,9 @@ theorem startKeptLaws : EpochFrameLaws (@StartKept preset fork) where
   syncCommittees _ _ _ := rfl
   proposerLookahead _ _ := rfl
   ptcWindow _ _ := rfl
+  bookConsolidation _ _ _ _ _ _ _ _ _ := rfl
+  coreEntryBalance _ _ := rfl
+  attestingSets _ _ := rfl
 
 theorem startKept_slashValidator {slashedIndex : ValidatorIndex}
     {whistleblowerIndex : Option ValidatorIndex}

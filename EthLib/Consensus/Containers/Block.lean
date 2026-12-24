@@ -103,9 +103,9 @@ Its RANDAO reveal becomes a VRF reveal of the slot, not a BLS signature, as [EIP
 [EIP-4844]: https://eips.ethereum.org/EIPS/eip-4844#consensus-layer-validation
 [EIP-7685]: https://eips.ethereum.org/EIPS/eip-7685#consensus-layer
 [EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#modified-containers
-[EIP-8015]: https://eips.ethereum.org/EIPS/eip-8015#beaconblockbody-modifications
-[EIP-8530]: https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md#removed-features
-[vrf]: https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md#randao-reveals
+[EIP-8015]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8015.md#beaconblockbody-modifications
+[EIP-8530]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8530.md#removed-features
+[vrf]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8530.md#randao-reveals
 -/
 structure BeaconBlockBody (preset : Preset) (fork : Fork) where
   /-- Before Izar: the proposer's signature of the epoch, which feeds the RANDAO mix. -/
@@ -257,7 +257,7 @@ The signature is BLS before Izar, and leanXMSS from Izar, as [EIP-8530][eip-8530
 
 EthLib follows the consensus specification, whose check accepts a signature at any leaf.
 
-[eip-8530]: https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md#keys-and-signatures
+[eip-8530]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8530.md#keys-and-signatures
 -/
 structure SignedBeaconBlock (preset : Preset) (fork : Fork) where
   /-- The block. -/

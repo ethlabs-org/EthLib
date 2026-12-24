@@ -267,7 +267,7 @@ theorem activatedEligible_processRegistryUpdates_prePq (before : fork < .pq)
         obtain ⟨stepKept, stepSize, stepSame⟩ := updateRegistryEntry_kept step
         exact ⟨keptU.trans stepKept, stepSize.trans size, stepSame.trans same⟩)
       ⟨.refl _, rfl, rfl⟩ first
-    exact activations_kept (updated.validators.bound (Nat.lt_trans (Nat.lt_of_not_le electra)
+    exact activations_kept (updated.validators.size_le (Nat.lt_trans (Nat.lt_of_not_le electra)
         (by decide))) (by rw [kept.2.2]; exact finalized)
       (fun _ member => List.mem_of_mem_take member) last
       (kept.1.activatedEligible (Nat.le_of_eq kept.2.1) held)
@@ -476,7 +476,7 @@ private theorem activatedEligible_queuePreActivations (early : fork < .glamsterd
     (queued : (preActivationIndices start).foldlM
       (fun state index => queuePreActivation state electra index) start = .ok middle)
     (startQ : ActivatedEligible start) : ActivatedEligible middle := by
-  have within : start.RegistryWithinLimit := start.validators.bound early
+  have within : start.RegistryWithinLimit := start.validators.size_le early
   -- Each visited state keeps the size and activation epochs of the start.
   --
   -- Each visited state also keeps the eligibility epoch of each activated validator.

@@ -1086,6 +1086,8 @@ theorem prefix_deposits_clean
     (electra : .pectra ≤ fork)
     -- The run `pre` goes from the split to a state `a`.
     {a : ForkedBeaconState preset} (pre : Run config checks ⟨fork, split⟩ a)
+    -- The state `a` is before PQ.
+    (before : a.fork < .pq)
     (highC : ℕ) {e1 : List (BalanceEvent preset)}
     -- The balance events of `pre`, for steps starting by epoch `highC + 1`, are `e1`.
     (replayed1 : pre.balanceEvents highC = .ok e1) (v : ValidatorIndex)
@@ -1105,7 +1107,7 @@ theorem prefix_deposits_clean
   obtain ⟨toFin⟩ := h.toFin
   obtain ⟨fromFin⟩ := h.fromFin
   intro e member dep
-  rcases (Internal.run_located pre electra highC replayed1).1 e member dep with
+  rcases (Internal.run_located pre electra before highC replayed1).1 e member dep with
     unconditional | ⟨u, w, ok, es, contains, replayedEs, inEs, -⟩
   · have := unconditional v.toNat
     unfold Internal.keyCredit
@@ -2496,7 +2498,9 @@ private theorem created_credC_le
     ((shared.append (fromFin.append pre)).invariant h.genesis.invariant) step post
     aElectra h.beforeIzar highC replayedS v.toNat insideA w
     foundB exited held.le
-  have cleanPre := Internal.prefix_deposits_clean h electra pre highC replayed1 v
+  have cleanPre := Internal.prefix_deposits_clean h electra pre
+      (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps
+        ((Run.nil.snoc step).append post).chainSteps) h.beforeIzar) (by decide)) highC replayed1 v
       (by simp [foundA,
       cleanA])
   have depFirst := Internal.deposits_le_depPre e1 v.toNat cleanPre

@@ -58,9 +58,9 @@ theorem upgradeNext_consensus {pre : ForkedBeaconState preset}
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
-  all_goals first
-    | (obtain ⟨_, _, rfl⟩ := computed; rfl)
-    | (subst computed; rfl)
+  all_goals
+    obtain ⟨_, _, rfl⟩ := computed
+    rfl
 
 /-- With no upgrade due, the state stays as it is. -/
 theorem processUpgrades_of_not_due {forked : ForkedBeaconState preset}
@@ -966,7 +966,9 @@ theorem upgradeNext_eq_pq_of_crossing {pre : ForkedBeaconState preset}
     cases source <;> try exact absurd early (by decide)
     all_goals
       simp only [Config.nextConsensusFork, Option.map, Option.some.injEq, reduceCtorEq] at next
-    all_goals subst target <;> first | exact ⟨rfl, rfl⟩ | exact absurd late (by decide)
+    all_goals
+      subst target
+      first | exact ⟨rfl, rfl⟩ | exact absurd late (by decide)
   exact scheduled _ _ early late (upgradeNext_fork computed)
 
 /-- An upgrade that ends at Izar or later ends at PQ, the tag of the complete Izar state. -/
@@ -979,7 +981,9 @@ theorem upgradeNext_pq_of_izar_le {pre : ForkedBeaconState preset}
     cases source
     all_goals
       simp only [Config.nextConsensusFork, Option.map, Option.some.injEq, reduceCtorEq] at next
-    all_goals subst target <;> first | exact Nat.le_refl _ | exact absurd late (by decide)
+    all_goals
+      subst target
+      first | exact Nat.le_refl _ | exact absurd late (by decide)
   exact scheduled _ _ late (upgradeNext_fork computed)
 
 /-- No upgrade ends at the tag `.izar`. -/
@@ -1056,7 +1060,7 @@ theorem processUpgrades_induction_within_izar {property : ForkedBeaconState pres
   exact carried within
 
 /-- An upgrade keeps a property of the states from Gloas that each upgrade from Gloas keeps. -/
-private theorem upgradeNext_fromGloas
+theorem upgradeNext_fromGloas
     -- A property of the states from Gloas.
     {property : (fork : Base.Fork) → BeaconState preset fork → .glamsterdam ≤ fork → Prop}
     -- The upgrade to Gloas establishes it.
@@ -1121,6 +1125,7 @@ theorem processUpgrades_fromGloas
       property _ upgraded.state gloas)
     (fun held stepOk => upgradeNext_fromGloas toGloas toHeze toIzar held stepOk) holds
     computed
+
 /-- The upgrades due at a slot keep the slot. -/
 theorem processUpgrades_slot {forked after : ForkedBeaconState preset}
     (computed : processUpgrades config checks forked = .ok after) :

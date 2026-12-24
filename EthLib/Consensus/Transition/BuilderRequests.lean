@@ -178,7 +178,7 @@ def applyBuilderDepositRequest (config : Config) (checks : SignatureChecks)
 
 From Izar the key goes through `compute_deposit_pubkey` (beacon-chain.md:3856 at 1880af939).
 
-[EIP-8282]: https://eips.ethereum.org/EIPS/eip-8282#consensus-layer-processing
+[EIP-8282]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8282.md#consensus-layer-processing
 -/
 def processBuilderDepositRequest (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)

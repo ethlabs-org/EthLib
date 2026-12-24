@@ -107,7 +107,7 @@ theorem Execution.slotPaymentWeight_le_of_withheld {x y : ForkedBeaconState pres
       | error _ => simp [read, previous, bind, Except.bind] at same
       | ok _ =>
         simp only [read, previous, bind, Except.bind, pure, Except.pure, Except.ok.injEq,
-          Bool.and_eq_true, beq_iff_eq] at same
+          Bool.and_eq_true, vectorBEq_iff_eq] at same
         rw [same.1, atSlot _ ⟨u, Run.mem_states_of_contains contains, read⟩]
   -- The vote comes from an attestation of the block, whose signers sit in committees of its slot.
   have seated : ∃ index committee, getBeaconCommittee u.state slot index = .ok committee ∧
@@ -149,6 +149,8 @@ private theorem slotCommitteeAgreement_run (run : Run config checks x y)
     -- The seed of the slot's epoch is already fixed at `x`.
     (final : (computeEpochAtSlot preset slot).toNat ≤
       (getCurrentEpoch x.state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
+    -- The run ends before Izar, whose upgrade can exit validators at once.
+    (beforeIzar : y.fork < .izar)
     -- The active set of the slot's epoch is already fixed at `x`.
     (fixed : computeEpochAtSlot preset slot ≤ activityFixedEpoch x.state)
     -- The RANDAO ring has not wrapped around the seed read by `y`.
@@ -156,17 +158,22 @@ private theorem slotCommitteeAgreement_run (run : Run config checks x y)
       (computeEpochAtSlot preset slot).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
     -- The committees and committee count of `slot` agree at `x` and `y`.
     SlotCommitteeAgreement slot x y := by
-  have active := activeKept_of_chainSteps run.chainSteps
+  have active := activeKept_of_chainSteps_of_beforePq run.chainSteps beforeIzar
+  have lastPq : y.fork < .pq := Nat.lt_trans beforeIzar (by decide)
+  have firstPq : x.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps run.chainSteps) lastPq
   have seed := getSeed_eq_of_mixes_apart (state := x.state) (other := y.state)
     run.readCircular_randaoMixes final inRing DOMAIN_BEACON_ATTESTER
-  exact ⟨CommitteesKept.of_seed (active.getActiveValidatorIndicesChecked_eq fixed) seed,
-    (active.getCommitteeCountPerSlot_eq fixed).symm⟩
+  exact ⟨CommitteesKept.of_seed
+      (active.getActiveValidatorIndicesChecked_eq fixed firstPq lastPq) seed,
+    (active.getCommitteeCountPerSlot_eq fixed firstPq lastPq).symm⟩
 
 -- Splitting at any contained step gives committee agreement from before that step to the end.
 private theorem slotCommitteeAgreement_contains (run : Run config checks x y)
     -- The seed of the slot's epoch is already fixed at `x`.
     (final : (computeEpochAtSlot preset slot).toNat ≤
       (getCurrentEpoch x.state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
+    -- The run ends before Izar, whose upgrade can exit validators at once.
+    (beforeIzar : y.fork < .izar)
     -- The active set of the slot's epoch is already fixed at `x`.
     (fixed : computeEpochAtSlot preset slot ≤ activityFixedEpoch x.state)
     -- The RANDAO ring has not wrapped around the seed read by `y`.
@@ -176,14 +183,14 @@ private theorem slotCommitteeAgreement_contains (run : Run config checks x y)
     SlotCommitteeAgreement slot x y ∧
       ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
         run.Contains step → SlotCommitteeAgreement slot u y := by
-  refine ⟨slotCommitteeAgreement_run run final fixed inRing, ?_⟩
+  refine ⟨slotCommitteeAgreement_run run final beforeIzar fixed inRing, ?_⟩
   intro u w step member
   obtain ⟨pre, post, -⟩ := run.contains_split step member
   have suffix := (Run.snoc .nil step).append post
   have later := currentEpoch_le_of_chainSteps pre.chainSteps
   exact slotCommitteeAgreement_run suffix
     (Nat.le_trans final (Nat.add_le_add_right (UInt64.le_iff_toNat_le.mp later) _))
-    (UInt64.le_trans fixed (activityFixedEpoch_mono later)) inRing
+    beforeIzar (UInt64.le_trans fixed (activityFixedEpoch_mono later)) inRing
 
 -- A successful attestation check certifies that its committee index is below the slot count.
 private theorem committeeIndex_lt_of_processAttestation {f : Fork}
@@ -213,6 +220,8 @@ private theorem committeeIndex_lt_of_processAttestation {f : Fork}
 private theorem committeeIndex_lt_of_processBlock {f : Fork}
     {engine : ExecutionEngine preset f} {state next : BeaconState preset f}
     {block : BeaconBlock preset f} {attestation : Attestation preset f} {index : CommitteeIndex}
+    -- The fork is before PQ.
+    (beforePq : f < .pq)
     -- The block succeeds.
     (processed : processBlock config checks engine state block = .ok next)
     -- The attestation is listed in the block body.
@@ -236,7 +245,7 @@ private theorem committeeIndex_lt_of_processBlock {f : Fork}
     · exact UInt64.le_of_eq current
   have fixed := UInt64.le_trans recent (getCurrentEpoch_le_activityFixedEpoch mid)
   rw [activityFixedEpoch_eq_of_slot frame.slot] at fixed
-  rw [← active.getCommitteeCountPerSlot_eq fixed]
+  rw [← active.getCommitteeCountPerSlot_eq fixed beforePq beforePq]
   exact committeeIndex_lt_of_processAttestation applied named
 
 -- Validator `i` sits in a committee of `slot` on state `s`, at an index below the count.
@@ -247,6 +256,7 @@ private def SeatedAt (s : ForkedBeaconState preset) (slot : Slot) (i : Validator
 
 -- A voter in a block step sits in a committee of the slot of its vote, read before the block.
 private theorem seatedAt_of_vote {i : ValidatorIndex} {data : AttestationData}
+    (beforePq : x.fork < .pq)
     (step : Step config checks x y) (vote : (i, data) ∈ step.votes) (atSlot : data.slot = slot) :
     SeatedAt x slot i := by
   cases step with
@@ -259,8 +269,8 @@ private theorem seatedAt_of_vote {i : ValidatorIndex} {data : AttestationData}
     have slotEq : attestation.data.slot = slot :=
       (show data = attestation.data from dataEq) ▸ atSlot
     rw [← slotEq]
-    exact ⟨index, committee, committeeIndex_lt_of_processBlock run.processedOk listed named,
-      read, inside⟩
+    exact ⟨index, committee, committeeIndex_lt_of_processBlock beforePq run.processedOk listed
+      named, read, inside⟩
 
 -- Two states that agree on the committees of a slot seat the same validators in them.
 private theorem seatedAt_of_agreement {i : ValidatorIndex}
@@ -271,12 +281,12 @@ private theorem seatedAt_of_agreement {i : ValidatorIndex}
   exact ⟨index, committee, count ▸ below, (committees slot index rfl).trans read, member⟩
 
 -- A validator seated on the end state is in the registry of the start state.
-private theorem lt_size_of_seatedAt {i : ValidatorIndex}
+private theorem lt_size_of_seatedAt {i : ValidatorIndex} (beforePq : x.fork < .pq)
     (agreement : SlotCommitteeAgreement slot x y) (seat : SeatedAt y slot i) :
     i.toNat < x.state.validators.data.size := by
   obtain ⟨index, _, -, read, member⟩ := seat
   rw [agreement.1 slot index rfl] at read
-  exact lt_size_of_mem_getActiveValidatorIndices
+  exact lt_size_of_mem_getActiveValidatorIndices (.of_lt beforePq x.state)
     (mem_getActiveValidatorIndices_of_getBeaconCommittee read member)
 
 -- Within a run that changes epoch at most once, an effective balance is at most an end value.
@@ -332,7 +342,9 @@ theorem Execution.slotPaymentWeight_le_of_withheld_endCommittees {x y : ForkedBe
       UpToDate config checks sources (e.world k).time ((e.world k).view v) ((e.world k).state v) →
       ((e.world k).state v).blocks[root]? = none)
     -- An assumption on signatures: each honest vote for the block at its slot was sent.
-    (signedVotes : HonestVotesSent e run slot root) :
+    (signedVotes : HonestVotesSent e run slot root)
+    -- The run ends before Izar, whose upgrade can exit validators at once.
+    (beforeIzar : y.fork < .izar) :
     -- Some voters, each not honest.
     ∃ voters : Finset ValidatorIndex,
       (∀ i ∈ voters, i ∉ J ∧
@@ -345,8 +357,9 @@ theorem Execution.slotPaymentWeight_le_of_withheld_endCommittees {x y : ForkedBe
         Models.stake (fun i => max (effectiveAt x i.toNat) (effectiveAt y i.toNat)) voters := by
   have near : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch x.state).toNat + 1 := by
     rwa [startEpoch]
+  have lastPq : y.fork < .pq := Nat.lt_trans beforeIzar (by decide)
   have agreement := slotCommitteeAgreement_contains (slot := slot) run
-    (startEpoch ▸ Nat.le_add_right _ _)
+    (startEpoch ▸ Nat.le_add_right _ _) beforeIzar
     (startEpoch ▸ getCurrentEpoch_le_activityFixedEpoch x.state) (by omega)
   obtain ⟨voters, balance, origin, growth⟩ :=
     e.slotPaymentWeight_le_of_withheld run apart nonzero atSlot withheld signedVotes
@@ -356,11 +369,13 @@ theorem Execution.slotPaymentWeight_le_of_withheld_endCommittees {x y : ForkedBe
     intro i member
     obtain ⟨dishonest, u, w, step, included, data, validator, vote, atData, -, -, -, found,
       weight⟩ := origin i member
-    have seat := seatedAt_of_agreement (agreement.2 step included)
-      (seatedAt_of_vote step vote atData)
-    have initial := lt_size_of_seatedAt agreement.1 seat
     obtain ⟨pre, post, -⟩ := run.contains_split step included
     have rest := (Run.snoc .nil step).append post
+    have seat := seatedAt_of_agreement (agreement.2 step included)
+      (seatedAt_of_vote (Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps) lastPq) step
+        vote atData)
+    have initial := lt_size_of_seatedAt
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps run.chainSteps) lastPq) agreement.1 seat
     exact ⟨⟨dishonest, seat⟩,
       weight.symm ▸ effectiveBalance_le_max_of_near pre rest near initial found⟩
   have sumLe : Models.stake balance voters ≤
@@ -396,6 +411,8 @@ theorem Execution.slotPaymentNotReleased_of_withheld {x y : ForkedBeaconState pr
     (signedVotes : HonestVotesSent e run slot root)
     -- The fork of the end state is Gloas or later.
     (gloas : .glamsterdam ≤ y.fork)
+    -- The run ends before Izar, whose upgrade can exit validators at once.
+    (beforeIzar : y.fork < .izar)
     -- The preset has a payment quorum of at least one gwei.
     (positive : preset.PaymentQuorumPositive)
     -- The parent payment is fresh, as the builder debt invariant gives.
@@ -427,9 +444,10 @@ theorem Execution.slotPaymentNotReleased_of_withheld {x y : ForkedBeaconState pr
       -- The weight of the payment is below the quorum, and the list does not hold the slot.
       y.slotPaymentWeight slot < quorum.toNat ∧ slot ∉ released := by
   obtain ⟨voters, seated, bound⟩ := e.slotPaymentWeight_le_of_withheld_endCommittees run apart
-    nonzero startEpoch (Nat.le_of_eq endEpoch.symm) atSlot withheld signedVotes
+    nonzero startEpoch (Nat.le_of_eq endEpoch.symm) atSlot withheld signedVotes beforeIzar
   obtain ⟨quorum, released, read, release, pays⟩ :=
-    advanceSlot_paymentRelease_iff gloas positive fresh paid genesis computed ends endEpoch
+    advanceSlot_paymentRelease_iff gloas (Nat.lt_trans beforeIzar (by decide)) positive fresh paid
+      genesis computed ends endEpoch
   -- The voters are dishonest committee members, so their stake is at most that of the set.
   have subset : voters ⊆ dishonest := fun i member =>
     covers i (seated i member).2 (seated i member).1

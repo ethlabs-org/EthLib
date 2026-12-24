@@ -258,8 +258,7 @@ private theorem committees_exists_ok {state : BeaconState preset fork} {slot : S
     exact room
   refine mapM_exists_ok fun position listed => ?_
   have below := Uint64.toUInt64_lt_of_lt (List.mem_range.mp listed)
-  rw [getBeaconCommittee_eq_of_attesterShuffle shuffleOk,
-    getCommitteeCountPerSlotChecked_of_getBeaconCommittee committeeOk]
+  rw [getBeaconCommittee_eq_of_attesterShuffle shuffleOk]
   exact beaconCommitteeOf_ok_of_lt positive countFits activeFits below
     (inBounds_of_attesterShuffle shuffleOk)
 

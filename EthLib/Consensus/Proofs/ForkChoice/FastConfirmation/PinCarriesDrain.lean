@@ -396,16 +396,19 @@ Each check below reads one formula on mainnet, one increment past `pinCoreTotal`
 
 /-- The exit churn of a Gloas total of 67,141,632 ETH is 2,049 ETH, above 2,048 ETH. -/
 theorem pinGloasExitChurn_past :
-    (roundToIncrement Preset.mainnet (max Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
-      ((67141632 * 10 ^ 9 : UInt64) / Config.mainnet.CHURN_LIMIT_QUOTIENT_GLOAS))).toNat =
-      2049 * 10 ^ 9 ∧ pinExitChurn Config.mainnet Preset.mainnet < 2049 * 10 ^ 9 := by
+    roundToIncrement Preset.mainnet (max Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
+      ((67141632 * 10 ^ 9 : UInt64) / Config.mainnet.CHURN_LIMIT_QUOTIENT_GLOAS)) =
+      .ok (2049 * 10 ^ 9) ∧ pinExitChurn Config.mainnet Preset.mainnet < 2049 * 10 ^ 9 := by
+  rw [roundToIncrement_ok_iff]
   decide
 
 /-- The consolidation churn of a Gloas total of 67,174,400 ETH is 1,025 ETH, above 1,024 ETH. -/
 theorem pinGloasConsolidationChurn_past :
-    (roundToIncrement Preset.mainnet
-      ((67174400 * 10 ^ 9 : UInt64) / Config.mainnet.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat =
-      1025 * 10 ^ 9 ∧ pinConsolidationChurn Config.mainnet Preset.mainnet < 1025 * 10 ^ 9 := by
+    roundToIncrement Preset.mainnet
+      ((67174400 * 10 ^ 9 : UInt64) / Config.mainnet.CONSOLIDATION_CHURN_LIMIT_QUOTIENT) =
+      .ok (1025 * 10 ^ 9) ∧
+        pinConsolidationChurn Config.mainnet Preset.mainnet < 1025 * 10 ^ 9 := by
+  rw [roundToIncrement_ok_iff]
   decide
 
 /-! ### Illustrations of the drain

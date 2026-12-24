@@ -337,13 +337,13 @@ private theorem processParentExecutionPayload_honest
     unfold readCircular at read
     simp [zero] at read
   obtain ⟨settled, settledOk⟩ := settleParentPayment_exists (state := state) (gloas := gloas) spe
-  obtain ⟨⟨deposits, withdrawals, consolidations, builderDeposits, exits⟩, counted⟩ :=
+  obtain ⟨deposits, withdrawals, consolidations, builderDeposits, exits, counted⟩ :=
     ExecutionRequests.isEmpty_iff.mp (honest.parentRequests gloas)
   -- From Heze the two registration lists are empty too, so no fold changes the state.
   have pqEmpty (heze : .hegota ≤ fork) :
       ((block.body.parentExecutionRequests gloas).validatorPqRegistrations heze).data = #[] ∧
       ((block.body.parentExecutionRequests gloas).builderPqRegistrations heze).data = #[] := by
-    simp only [beq_iff_eq, ExecutionRequests.pqCount, heze, ↓reduceDIte] at counted
+    simp only [ExecutionRequests.pqCount, heze, ↓reduceDIte] at counted
     exact ⟨Array.eq_empty_of_size_eq_zero (by omega), Array.eq_empty_of_size_eq_zero (by omega)⟩
   have settledEq := settleParentPayment_eq settledOk
   have settledInputs := payloadInputs_settleParentPayment settledOk

@@ -196,8 +196,6 @@ theorem EpochStage.Edge.payloadInputs {config : Config} {checks : SignatureCheck
         | exact payloadInputsLaws.processPendingConsolidations edge
         | exact payloadInputsLaws.processSyncCommitteeUpdates edge
         | exact payloadInputsLaws.processPtcWindow edge
-        -- From PQ the expiry of preregistrations writes only that list.
-        | (subst edge; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
         -- From PQ the attesting set update writes the entry balance and the attesting sets.
         | exact payloadInputsLaws.processAttestingSetUpdate edge
     · exact edge ▸ PayloadInputs.refl _

@@ -90,19 +90,18 @@ private theorem shuffledCommittee_toList {indices : Array ValidatorIndex} {shuff
       committee.toList = (List.range (stop - start)).map (fun i =>
         indices.getD (shuffled.getD (start + i) 0).toNat 0) ∧
       (start < stop → stop ≤ indices.size) := by
-  by_cases zero : count = 0
-  · simp [shuffledCommittee, zero, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
-      at computed
-  simp only [shuffledCommittee, zero, ↓reduceIte, bind, Except.bind, pure, Except.pure]
-    at computed
-  split at computed
-  · split at computed
-    · cases computed
-    · rename_i inRange
-      simp only [Except.ok.injEq] at computed
-      subst computed
-      exact ⟨_, _, rfl, rfl, by simp, fun lt => Nat.le_of_not_lt fun over => inRange ⟨lt, over⟩⟩
-  · cases computed
+  obtain ⟨-, -, -, inside, size, each⟩ := shuffledCommittee_eq_ok_iff.mp computed
+  change committee.size = indices.size * (index.toNat + 1) / count.toNat -
+    indices.size * index.toNat / count.toNat at size
+  refine ⟨_, _, rfl, rfl, ?_, fun lt => ?_⟩
+  · -- Each member is the index at the shuffled position that it reads.
+    apply List.ext_getElem (by simp [size])
+    intro i hi _
+    obtain ⟨position, read, member⟩ := each i (by simpa using hi)
+    simp [read, member]
+  · -- A committee with a member has an index below the count, so its range ends in the list.
+    have below := UInt64.lt_iff_toNat_lt.mp (inside (by omega))
+    exact Nat.div_le_of_le_mul (by rw [Nat.mul_comm]; exact Nat.mul_le_mul_right _ below)
 
 /-- A committee cut by `computeCommittee` is cut from the shuffle of all its indices.
 
@@ -114,21 +113,24 @@ private theorem computeCommittee_cut {indices : Array ValidatorIndex} {seed : By
       (Shuffle.shuffledPositions preset.SHUFFLE_ROUND_COUNT.toNat seed indices.size) index count =
         .ok committee := by
   unfold computeCommittee at computed
-  cases permOk : computeShuffledPermutation preset (UInt64.ofNat indices.size) seed with
-  | error e => simp [permOk, bind, Except.bind] at computed
-  | ok shuffled =>
-    simp only [permOk, bind, Except.bind] at computed
+  dsimp only at computed
+  split at computed
+  · obtain ⟨shuffled, permOk, cut⟩ := bind_ok_iff.mp computed
     have small : indices.size < 2 ^ 64 :=
       Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right _ (Nat.succ_pos _))
-        (fits_of_shuffledCommittee computed)
-    have fits : (UInt64.ofNat indices.size).toNat ≤ 2 ^ 40 := by
-      unfold computeShuffledPermutation at permOk
-      split at permOk
-      · assumption
-      · cases permOk
-    rw [computeShuffledPermutation_eq fits] at permOk
-    cases permOk
-    rwa [UInt64.toNat_ofNat_of_lt' small] at computed
+        (fits_of_shuffledCommittee cut)
+    obtain ⟨-, -, rfl⟩ := computeShuffledPermutation_ok permOk
+    rwa [UInt64.toNat_ofNat_of_lt' small] at cut
+  · -- A committee that reads no position has no member, over any shuffle.
+    rw [pure_bind] at computed
+    obtain ⟨nonzero, below, fits, inside, size, each⟩ := shuffledCommittee_eq_ok_iff.mp computed
+    have empty : committee.size = 0 := by
+      rcases Nat.eq_zero_or_pos committee.size with none | some
+      · exact none
+      · obtain ⟨_, read, -⟩ := each 0 some
+        simp at read
+    exact shuffledCommittee_eq_ok_iff.mpr
+      ⟨nonzero, below, fits, inside, size, fun i hi => absurd hi (by omega)⟩
 
 /-- The attesters of a committee listed by positions are the members whose bit is set. -/
 private theorem filterMap_zipIdx_map_range {bits : Array Bool} {offset : Nat}
@@ -150,12 +152,9 @@ private theorem committeeAttesters_of_range {bits : Array Bool} {offset n : Nat}
     {attesters : List ValidatorIndex} (shape : committee.toList = (List.range n).map f)
     (computed : committeeAttesters bits offset committee = .ok attesters) :
     attesters = ((List.range n).filter fun i => bits.getD (offset + i) false).map f := by
-  unfold committeeAttesters at computed
-  split at computed
-  · cases computed
-  · cases computed
-    rw [shape]
-    exact filterMap_zipIdx_map_range (fun _ _ => rfl) n
+  obtain ⟨-, rfl⟩ := committeeAttesters_eq_ok_iff.mp computed
+  rw [shape]
+  exact filterMap_zipIdx_map_range (fun _ _ => rfl) n
 
 /-- The walk over the committees of an attestation, from an offset.
 
@@ -312,6 +311,30 @@ private theorem count_true_eq (bits : Array Bool) :
     List.countP_map]
   simp [Function.comp_def]
 
+/-- Committees that pass the size check, at least one of them, have a shuffle of their epoch.
+
+The check wants an attester in the first committee, so that committee has a member. -/
+private theorem attesterShuffle_ok_of_committeesSize {state : BeaconState preset fork}
+    {data : AttestationData} {bits : Array Bool} {committees : List CommitteeIndex}
+    {offset size : Nat} (some : committees ≠ [])
+    (sized : attestationCommitteesSize state data bits committees offset = .ok size) :
+    ∃ active shuffled,
+      attesterShuffle state (computeEpochAtSlot preset data.slot) = .ok (active, shuffled) := by
+  cases committees with
+  | nil => exact absurd rfl some
+  | cons index rest =>
+    rw [attestationCommitteesSize_cons] at sized
+    obtain ⟨_, -, sized⟩ := bind_ok_iff.mp sized
+    obtain ⟨-, sized⟩ := bind_unit_ok_iff.mp sized
+    obtain ⟨committee, committeeOk, sized⟩ := bind_ok_iff.mp sized
+    obtain ⟨here, hereOk, sized⟩ := bind_ok_iff.mp sized
+    obtain ⟨attended, -⟩ := bind_unit_ok_iff.mp sized
+    have present := ensure_ok_iff.mp attended
+    obtain ⟨attester, listed⟩ := List.exists_mem_of_ne_nil here (by simpa using present)
+    have member := mem_of_committeeAttesters (liftAccessor_ok.mp hereOk) listed
+    exact attesterShuffle_ok_of_getBeaconCommittee (liftAccessor_ok.mp committeeOk)
+      (Array.size_pos_of_mem member)
+
 /-- From PQ, take a state whose attesting sets repeat no validator.
 
 An attestation that passes the committee check then has one attesting index for each set bit. -/
@@ -341,21 +364,15 @@ theorem length_getAttestingIndices_of_nodup (pq : .pq ≤ fork) {state : BeaconS
     cases computed
     rw [count_true_eq, sizeEq]
     rfl
-  have original := computed
-  unfold getAttestingIndices at computed
-  split at computed
-  · rename_i named
-    obtain ⟨_, named⟩ := named
-    exact absurd named empty
-  dsimp only at computed
-  obtain ⟨⟨active, shuffled⟩, shuffleOk, -⟩ := bind_ok_iff.mp computed
+  -- The check wants an attester in the first committee, so the shuffle of the epoch has a value.
+  obtain ⟨active, shuffled, shuffleOk⟩ := attesterShuffle_ok_of_committeesSize empty sizeOk
   obtain ⟨seed, seedOk, -, -⟩ := attesterShuffle_ok shuffleOk
-  rw [getAttestingIndices_of_attesterShuffle shuffleOk] at original
-  unfold attestingIndicesOf at original
-  simp only [electra, ↓reduceDIte] at original
-  obtain ⟨listed, listedOk, original⟩ := bind_ok_iff.mp original
-  simp only [pure, Except.pure, Except.ok.injEq] at original
-  subst original
+  rw [getAttestingIndices_of_attesterShuffle shuffleOk] at computed
+  unfold attestingIndicesOf at computed
+  simp only [electra, ↓reduceDIte] at computed
+  obtain ⟨listed, listedOk, computed⟩ := bind_ok_iff.mp computed
+  simp only [pure, Except.pure, Except.ok.injEq] at computed
+  subst computed
   obtain ⟨-, lengthEq, positions, listedEq, positionsSorted, positionsBound⟩ :=
     committees_walk seedOk shuffleOk _ 0 0 size listed
       (getCommitteeIndices_sorted (Nat.le_of_lt (UInt64.toNat_lt _)) _)

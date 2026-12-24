@@ -183,7 +183,9 @@ theorem groupVotes_eq
           ↓reduceIte]
 
 /-- The tally of the votes of a state, in full. -/
-theorem tallyVotes_eq (state : BeaconState preset fork) :
+theorem tallyVotes_eq (state : BeaconState preset fork) {balances : List (ValidatorIndex × Gwei)}
+    -- The voters of fork choice in the state read, with these balances.
+    (read : forkChoiceBalances state = .ok balances) :
     -- A vote whose validator has a latest message looks up the node of that message.
     let outcome := fun vote : ValidatorIndex × Gwei =>
       store.latestMessages[vote.1]?.bind fun message =>
@@ -195,8 +197,8 @@ theorem tallyVotes_eq (state : BeaconState preset fork) :
       (outcome vote).bind fun result => match result with
         | .ok _ => none
         | .error error => some error
-    -- The votes of the unslashed active balances of the state, before the first failure.
-    let before := (unslashedActiveBalances state).takeWhile fun vote => (failure vote).isNone
+    -- The votes of those voters, before the first failure.
+    let before := balances.takeWhile fun vote => (failure vote).isNone
     -- The supported node of a counted vote is the node that its lookup finds.
     let supported := fun vote : ValidatorIndex × Gwei => (outcome vote).bind Except.toOption
     -- The tally of the state is the record below.
@@ -207,12 +209,12 @@ theorem tallyVotes_eq (state : BeaconState preset fork) :
           (node, ((before.filter fun vote => decide (supported vote = some node)).map
             fun vote => vote.2.toNat).sum)
         -- The failure is the error of the first counted vote whose node cannot be found.
-        failure := (unslashedActiveBalances state).findSome? failure } := by
+        failure := balances.findSome? failure } := by
   intro outcome failure before supported
   obtain ⟨first, -, third, fourth⟩ := groupVotes_eq (store := store)
-    (votes := unslashedActiveBalances state) (nodes := []) (sums := ∅)
-  simp only [tallyVotes]
-  generalize store.groupVotes (unslashedActiveBalances state) [] ∅ = grouped
+    (votes := balances) (nodes := []) (sums := ∅)
+  simp only [tallyVotes, read]
+  generalize store.groupVotes balances [] ∅ = grouped
     at first third fourth
   obtain ⟨nodes, sums, failed⟩ := grouped
   have keep : ∀ list : List ForkChoiceNode, list.filter (fun _ => true) = list :=

@@ -315,12 +315,14 @@ structure EnvelopePayloadForSlot (config : Config) (state : BeaconState preset f
   /-- The count of the expected withdrawals fits the 256-bit word mixed into their root. -/
   withdrawalsSized : SszType.Sized (state.payloadExpectedWithdrawals gloas)
 
-/-- From Gloas: the signed envelope of an honest builder passes the whole check of an envelope. -/
+/-- From Gloas to Heze: the signed envelope of an honest builder passes the whole check. -/
 theorem verifyExecutionPayloadEnvelope_of_payloadForSlot {config : Config}
     {checks : SignatureChecks} {engine : ExecutionEngine preset fork}
     {pre post : BeaconState preset fork}
     -- The fork is Gloas or later.
     (gloas : .glamsterdam ≤ fork)
+    -- The fork is before Izar, where a BLS key signs the envelope.
+    (before : fork < .izar)
     {block : BeaconBlock preset fork} {payload : ExecutionPayload preset fork}
     {requests : ExecutionRequests preset fork}
     {blobKzgCommitments : BlobKZGCommitments preset fork} {slot : Slot}
@@ -348,11 +350,13 @@ theorem verifyExecutionPayloadEnvelope_of_payloadForSlot {config : Config}
     (signedBy : getExecutionPayloadEnvelopeSignature config post envelope key = .ok signature) :
     -- The whole check of the signed envelope passes on the state after the block.
     verifyExecutionPayloadEnvelope config .bls engine post gloas
-        { message := envelope, signature } = .ok () := by
+        { message := envelope, signature := fun _ => signature
+          xmssSignature := fun late => absurd late (Nat.not_le_of_lt before) } = .ok () := by
   obtain ⟨stateRoot, parentRoot, builder, randao, gasLimit, blockHash, requestsRoot, -,
     parentHash⟩ := getExecutionPayloadEnvelope_checks gloas built processed committed enveloped
-  have signatureOk := verifyExecutionPayloadEnvelopeSignature_of_sign (state := post) gloas
-    (signed := ⟨envelope, signature⟩) owned signedBy
+  have signatureOk := verifyExecutionPayloadEnvelopeSignature_of_sign (state := post) gloas before
+    (signed := ⟨envelope, fun _ => signature, fun late => absurd late (Nat.not_le_of_lt before)⟩)
+    owned signedBy
   -- The expected withdrawals have a root, which the payload's withdrawals share.
   obtain ⟨withdrawalsRoot, withdrawalsRooted⟩ := SszType.hashTreeRoot_total forSlot.withdrawalsSized
   -- The list type of the bid bounds its commitments.

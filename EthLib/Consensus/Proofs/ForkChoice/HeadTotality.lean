@@ -93,11 +93,11 @@ The registry of the state must stay within the limit of the preset.
 
 From PQ the voters of fork choice must attest in the state's epoch. -/
 private theorem mem_active_of_supporter {state : BeaconState preset fork} {node : ForkChoiceNode}
-    {v : ValidatorIndex} (within : state.RegistryWithinLimit)
+    {v : ValidatorIndex} (indexable : state.RegistryIndexable)
     (member : v ∈ store.supportersOf state node) :
     v ∈ getActiveValidatorIndices state (getCurrentEpoch state) := by
   obtain ⟨validator, found, attesting⟩ :=
-    attesting_of_mem_supportersOf within member
+    attesting_of_mem_supportersOf indexable member
   exact mem_getActiveValidatorIndices_of_attesting found attesting
 
 /-- The votes for a held node can be read from any state of small enough stake. -/
@@ -847,7 +847,7 @@ theorem getHead_eq_error_iff_of_lt_gloas
       store.getFilteredNodeTree config = .error e ∨
       -- Or the tree is built and the first comparison, at the justified block, fails with `e`.
       ∃ nodes, store.getFilteredNodeTree config = .ok nodes ∧
-        store.heaviestChild config store.justifiedTally nodes
+        store.heaviestChild config (store.justifiedTally config) nodes
           { root := store.justifiedCheckpoint.root } = .error e := by
   have later : ¬ .glamsterdam ≤ fork := Nat.not_le_of_lt before
   cases tree : store.getFilteredNodeTree config with
@@ -857,7 +857,7 @@ theorem getHead_eq_error_iff_of_lt_gloas
     simp [head]
   | ok nodes =>
     have head : store.getHead config =
-        store.getHeadFrom config store.justifiedTally nodes
+        store.getHeadFrom config (store.justifiedTally config) nodes
           { root := store.justifiedCheckpoint.root } := by
       simp [getHead, tree, later, bind, Except.bind]
     rw [head, getHeadFrom_error_iff before tree]
@@ -878,7 +878,7 @@ theorem getHead_ok_iff_of_lt_gloas
         -- And each node of `nodes` whose block's parent is the justified block has a weight.
         ∀ child ∈ nodes, ∀ block, store.blocks[child.root]? = some block →
           block.parentRoot = store.justifiedCheckpoint.root →
-          ∃ weight, store.getWeight config store.justifiedTally child = .ok weight := by
+          ∃ weight, store.getWeight config (store.justifiedTally config) child = .ok weight := by
   cases tree : store.getFilteredNodeTree config with
   | error f =>
     have head : store.getHead config = .error f :=
@@ -889,11 +889,11 @@ theorem getHead_ok_iff_of_lt_gloas
     rw [← heaviestChild_ok_iff before tree]
     -- The head fails with each error exactly when the first comparison does.
     have fails : ∀ e, store.getHead config = .error e ↔ store.heaviestChild config
-        store.justifiedTally nodes { root := store.justifiedCheckpoint.root } = .error e :=
+        (store.justifiedTally config) nodes { root := store.justifiedCheckpoint.root } = .error e :=
       fun e => (getHead_eq_error_iff_of_lt_gloas before).trans (by simp [tree])
     constructor
     · rintro ⟨head, done⟩
-      cases first : store.heaviestChild config store.justifiedTally nodes
+      cases first : store.heaviestChild config (store.justifiedTally config) nodes
           { root := store.justifiedCheckpoint.root } with
       | ok c => exact ⟨c, rfl⟩
       | error e => cases done.symm.trans ((fails e).mpr first)

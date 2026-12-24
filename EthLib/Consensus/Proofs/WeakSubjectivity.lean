@@ -254,8 +254,8 @@ theorem churn_le_of_computeWeakSubjectivityPeriod_eq_ok
     {period total churn : UInt64}
     -- The period of `state` is `period`.
     (periodOk : computeWeakSubjectivityPeriod config state = .ok period)
-    -- The total active balance of `state` is `total`.
-    (totalOk : getTotalActiveBalance state = .ok total)
+    -- The total balance that the period reads is `total`: the active one, and from PQ the core's.
+    (totalOk : wsBalance state = .ok total)
     -- From Gloas the churn is the weighted churn; before Gloas, the churn limit of balance.
     (churnOk : if .glamsterdam ≤ fork then gloasWeightedChurn config state = .ok churn
       else getBalanceChurnLimit config state = .ok churn)

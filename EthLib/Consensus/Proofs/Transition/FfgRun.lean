@@ -68,6 +68,8 @@ private theorem epoch_lt_of_boundary {before after : ForkedBeaconState preset}
 theorem Run.slackFinalized [Preorder β] (run : Run config checks g last)
     -- The state `g` is a genesis state, built from deposits at Phase 0.
     (genesis : Genesis config checks g)
+    -- The run ends before Izar, whose upgrade lowers exits, so the last state gives each active set.
+    (before : last.fork < .izar)
     -- An epoch must have at least one slot.
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     -- The buffer of roots must cover three epochs.
@@ -107,14 +109,15 @@ theorem Run.slackFinalized [Preorder β] (run : Run config checks g last)
     intro subset
     have here := subset step (.last pre step)
     obtain ⟨_, post, _⟩ := run.contains_split step here
-    have original := SlackStepHypotheses.of_activeSetAt pre.chainSteps step.chainStep
+    have original := SlackStepHypotheses.of_activeSetAt
+      (Nat.lt_trans before (by decide)) (.inr (.inl before)) pre.chainSteps step.chainStep
       post.chainSteps (meets step here)
     apply (ih fun _ h => subset _ (.earlier h step)).of_chainStep positive window apart
       _ step.chainStep
     refine ⟨meets step here, fun _ cast => ⟨middle, next, step, here, cast⟩,
-      fun moved ends current root read => ?_⟩
+      fun moved ends current moves root read => ?_⟩
     -- Keep the active sets and use this very step as the witness for its weight.
-    obtain ⟨active, _, second⟩ := original.sets moved ends current root read
+    obtain ⟨active, _, second⟩ := original.sets moved ends current moves root read
     refine ⟨active, ⟨middle, next, step, here, epoch_lt_of_boundary step.chainStep moved ends,
       _, root, ?_, read, rfl, rfl⟩, second⟩
     cases current <;> simp

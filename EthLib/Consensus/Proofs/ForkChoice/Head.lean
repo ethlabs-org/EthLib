@@ -280,8 +280,8 @@ theorem isAncestor_getSupportedNode {message : LatestMessage fork} {node : ForkC
 theorem getSupportedNode_of_unknown {message : LatestMessage fork} (gloas : .glamsterdam ≤ fork)
     (missing : store.blocks[message.root]? = none) :
     store.getSupportedNode message = .error (.unknownBlock message.root) := by
-  simp [getSupportedNode, gloas, Store.block, missing, bind, Except.bind, throw, throwThe,
-    MonadExceptOf.throw]
+  simp [getSupportedNode, gloas, Store.block, missing, bind,
+    Except.bind, throw, throwThe, MonadExceptOf.throw]
 
 /-- Before Gloas the children of a node are the pending nodes of the known blocks built on it.
 
@@ -430,12 +430,12 @@ theorem justifiedTally_of_state {state : BeaconState preset fork}
     store.justifiedTally config = .ok (store.tallyVotes state) := by
   simp [justifiedTally, justifiedState, bind, Except.bind, pure, Except.pure]
 
-/-- Without the justified state, the justified tally fails with `unknownCheckpointState`. -/
-theorem justifiedTally_of_missing_justified
+/-- Before PQ, without the justified state, the tally fails with `unknownCheckpointState`. -/
+theorem justifiedTally_of_missing_justified (before : fork < .pq)
     (missing : store.checkpointStates[store.justifiedCheckpoint]? = none) :
-    store.justifiedTally = .error (.unknownCheckpointState store.justifiedCheckpoint) := by
-  simp [justifiedTally, checkpointState, missing, bind, Except.bind, throw, throwThe,
-    MonadExceptOf.throw]
+    store.justifiedTally config = .error (.unknownCheckpointState store.justifiedCheckpoint) := by
+  simp [justifiedTally, getCheckpointState_of_lt_pq before, checkpointState, missing, bind,
+    Except.bind, throw, throwThe, MonadExceptOf.throw]
 
 /-- Before Gloas and without a boost, the weight of a node is its votes in the given tally. -/
 theorem getWeight_of_no_boost {node : ForkChoiceNode} (before : fork < .glamsterdam)
@@ -1559,8 +1559,9 @@ private theorem getHeadFrom_of_heaviestChild_none {tally : Except ForkChoiceErro
   rw [getHeadFrom, noneChild]
   rfl
 
-/-- Without the justified state, the head walks from the justified block with a failed tally. -/
+/-- Before PQ, without the justified state, the head walks from its block with a failed tally. -/
 private theorem getHead_eq_getHeadFrom_of_missing_justified {nodes : List ForkChoiceNode}
+    (early : fork < .pq)
     (missing : store.checkpointStates[store.justifiedCheckpoint]? = none)
     (tree : store.getFilteredNodeTree config = .ok nodes)
     (walks : fork < .glamsterdam ∨ nodes ≠ []) :
@@ -1572,7 +1573,7 @@ private theorem getHead_eq_getHeadFrom_of_missing_justified {nodes : List ForkCh
     rcases walks with before | nonempty
     · exact Nat.not_le_of_lt before gloas
     · exact nonempty (List.isEmpty_iff.mp empty)
-  simp only [getHead, tree, notEmpty, justifiedTally_of_missing_justified missing,
+  simp only [getHead, tree, notEmpty, justifiedTally_of_missing_justified early missing,
     bind, Except.bind, ↓reduceIte]
 
 /-- Before Gloas, without the justified state, the head fails or stays at the justified block. -/
@@ -1593,7 +1594,8 @@ private theorem getHead_of_missing_justified_lt_gloas {nodes : List ForkChoiceNo
   obtain ⟨children, found⟩ : ∃ children, store.getNodeChildren
       { root := store.justifiedCheckpoint.root } = .ok children :=
     ⟨_, by simp only [getNodeChildren, later, false_and, ↓reduceIte]; rfl⟩
-  rw [getHead_eq_getHeadFrom_of_missing_justified missing tree (.inl before)]
+  rw [getHead_eq_getHeadFrom_of_missing_justified (Nat.lt_trans before (by decide))
+    missing tree (.inl before)]
   constructor
   · rintro ⟨n, mem, ne⟩
     exact getHeadFrom_of_heaviestChild_error (heaviestChild_of_error_tally found
@@ -1646,7 +1648,7 @@ private theorem isPreviousSlotPayloadDecision_full_of_empty {root : Root} {b : B
       { root := root, payloadStatus := .full } = .ok b := by
   simpa [isPreviousSlotPayloadDecision] using read
 
-/-- From Gloas, without the justified state, the head fails.
+/-- From Gloas and before PQ, without the justified state, the head fails.
 
 The viable tree must hold a node.
 
@@ -1654,6 +1656,8 @@ The store must read that the justified block is not from the previous slot. -/
 theorem getHead_eq_error_of_missing_justified_of_gloas {nodes : List ForkChoiceNode}
     -- The fork is at least Gloas.
     (gloas : .glamsterdam ≤ fork)
+    -- The fork is before PQ.
+    (early : fork < .pq)
     -- The store lacks the justified checkpoint state.
     (missing : store.checkpointStates[store.justifiedCheckpoint]? = none)
     -- The filtered node tree is `nodes`, which is nonempty.
@@ -1665,7 +1669,7 @@ theorem getHead_eq_error_of_missing_justified_of_gloas {nodes : List ForkChoiceN
     store.getHead config = .error (.unknownCheckpointState store.justifiedCheckpoint) := by
   have found := getNodeChildren_of_pending (store := store) gloas
     (node := { root := store.justifiedCheckpoint.root }) rfl
-  rw [getHead_eq_getHeadFrom_of_missing_justified missing tree (.inr nonempty)]
+  rw [getHead_eq_getHeadFrom_of_missing_justified early missing tree (.inr nonempty)]
   refine getHeadFrom_of_heaviestChild_error (heaviestChild_of_error_tally found ?_ ?_)
   · exact filterNodeTree_child tree _ (filterNodeTree_self tree nonempty) found (by simp)
   · intro c hc
@@ -1710,11 +1714,13 @@ private theorem heaviestChild_not_mem_of_pending_children {e : ForkChoiceError}
   subst status
   exact getWeight_pending_ne_ok_of_error_tally hw
 
-/-- From Gloas, without the justified state, a head is one step from the justified block. -/
+/-- From Gloas to before PQ, with no justified state, a head is one step from its block. -/
 private theorem getHead_ok_iff_of_missing_justified_of_gloas {nodes : List ForkChoiceNode}
     {head : ForkChoiceNode}
     -- The fork is at least Gloas.
     (gloas : .glamsterdam ≤ fork)
+    -- The fork is before PQ.
+    (early : fork < .pq)
     -- The store lacks the justified checkpoint state.
     (missing : store.checkpointStates[store.justifiedCheckpoint]? = none)
     -- The filtered node tree is `nodes`.
@@ -1741,7 +1747,8 @@ private theorem getHead_ok_iff_of_missing_justified_of_gloas {nodes : List ForkC
       · rw [List.mem_singleton.mp hc]
         exact ⟨rfl, by simp⟩
       · cases hc
-  rw [getHead_eq_getHeadFrom_of_missing_justified missing tree (.inr nonempty), getHeadFrom]
+  rw [getHead_eq_getHeadFrom_of_missing_justified early missing tree (.inr nonempty),
+    getHeadFrom]
   cases best : store.heaviestChild config
       (.error (.unknownCheckpointState store.justifiedCheckpoint)) nodes
       { root := store.justifiedCheckpoint.root } with
@@ -1781,8 +1788,9 @@ private theorem getHead_ok_iff_of_missing_justified_of_gloas {nodes : List ForkC
         exact getHeadFrom_of_heaviestChild_none
           (heaviestChild_eq_none_of_not_mem below (stop _ below))
 
-/-- At every fork, without the justified state, any head is a node of the justified block. -/
+/-- Before PQ, without the justified state, any head is a node of the justified block. -/
 theorem getHead_root_of_missing_justified {head : ForkChoiceNode}
+    (early : fork < .pq)
     (missing : store.checkpointStates[store.justifiedCheckpoint]? = none)
     (got : store.getHead config = .ok head) :
     head.root = store.justifiedCheckpoint.root := by
@@ -1795,7 +1803,8 @@ theorem getHead_root_of_missing_justified {head : ForkChoiceNode}
         rw [getHead_of_empty gloas tree, Except.ok.injEq] at got
         rw [← got]
       · have best :=
-          ((getHead_ok_iff_of_missing_justified_of_gloas gloas missing tree empty).mp got).1
+          ((getHead_ok_iff_of_missing_justified_of_gloas gloas early missing tree empty).mp
+            got).1
         have found := getNodeChildren_of_pending (store := store) gloas
           (node := { root := store.justifiedCheckpoint.root }) rfl
         rcases List.mem_cons.mp (mem_children_of_heaviestChild found best) with rfl | hc

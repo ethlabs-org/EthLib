@@ -78,7 +78,7 @@ private theorem setsSame_slashValidator {slashedIndex : ValidatorIndex}
   have marked : SetsSame run.exited run.marked := setsSame_setValidator run.markedOk
   have slashed :
       SetsSame run.marked { run.marked with slashings := run.slashings } := rfl
-  exact ((((setsSame_increaseBalance run.lastOk).trans
+  exact ((((setsSame_increaseBalance run.whistleblowerPaidOk).trans
     (setsSame_increaseBalance run.raisedOk)).trans
     (setsSame_decreaseBalance run.loweredOk)).trans (slashed.trans marked)).trans
     (setsSame_initiateValidatorExit run.exitedOk)
@@ -248,16 +248,8 @@ private theorem setsSame_addValidatorToRegistry {pubkey : BLSPubkey}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
     SetsSame state after := by
-  unfold addValidatorToRegistry at computed
-  split at computed
-  · simp only [addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
-    rfl
-  split at computed
-  · cases computed
-    rfl
-  · cases computed
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok computed
+  rfl
 
 private theorem setsSame_applyPendingDeposit {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :

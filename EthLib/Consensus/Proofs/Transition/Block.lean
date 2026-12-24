@@ -501,8 +501,7 @@ theorem Deposits.size_of_gloas {preset : Preset} {fork : Fork} (gloas : .glamste
     deposits.data.size = 0 :=
   Nat.le_zero.mp (le_of_forkLimit_progressive deposits.bound gloas rfl)
 
-/-- From Electra until PQ, a block holds at most `MAX_ATTESTER_SLASHINGS_ELECTRA` attester
-slashings. -/
+/-- From Electra until PQ, a block holds at most `MAX_ATTESTER_SLASHINGS_ELECTRA` slashings. -/
 theorem AttesterSlashings.size_le {preset : Preset} {fork : Fork} (electra : .pectra ≤ fork)
     (beforePq : fork < .pq) (slashings : AttesterSlashings preset fork) :
     slashings.data.size ≤ preset.MAX_ATTESTER_SLASHINGS_ELECTRA.toNat := by

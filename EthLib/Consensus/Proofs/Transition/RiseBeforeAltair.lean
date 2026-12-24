@@ -274,7 +274,12 @@ theorem processRewardsAndPenalties_credit_le_of_lt_altair {state after : BeaconS
       Except.ok.injEq] at matching
     obtain ⟨_, _, rfl⟩ := matching
     simp [distinctEpochs]
-  have totalValue : total'.toNat = total := (getTotalActiveBalance_toNat totalOk).trans rfl
+  have beforePq : fork < .pq := Nat.lt_trans before (by decide)
+  -- Before PQ the test of the fork is activity.
+  have totalValue : total'.toNat = total := by
+    rw [getTotalActiveBalance_toNat_of_lt_pq beforePq totalOk]
+    simp only [isActiveAtFork, isActiveValidatorAtFork]
+    rfl
   -- A vote earns at most the base reward, scaled by the larger of the two counts.
   have scaled (j : ℕ) : base j ≤ base j * max num den / den :=
     (Nat.le_div_iff_mul_le (Nat.le_max_left 1 _)).mpr
@@ -307,9 +312,10 @@ theorem processRewardsAndPenalties_credit_le_of_lt_altair {state after : BeaconS
           rw [totalValue]
           exact Nat.max_eq_right (totalValue ▸ positive)
         have numLe : weight.toNat / inc ≤ num :=
-          getTotalBalance_increments_le within fewWeighed fun index member =>
-            (mem_getActiveValidatorIndices within).mpr (isActiveAt_eq_true_iff.mp
-              (active_of_getUnslashedAttestingIndices wellFormed before sub fewListed index member))
+          getTotalBalance_increments_le within
+            (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) fewWeighed fun index member =>
+            mem_getActiveValidatorIndices_of_isActiveAt beforePq
+              (active_of_getUnslashedAttestingIndices wellFormed before sub fewListed index member)
         calc reward.toNat * (weight.toNat / inc) / (read.toNat / inc)
             ≤ base j * num / den := by
               rw [← sameDen]

@@ -307,14 +307,17 @@ theorem buildersAndPayments_ok {pre : BeaconState preset .hegota} {builders : Bu
   · rw [List.take_of_length_le (by simp)] at queued
     exact queued
 
-/-- The fields that the builder debt reads, after the direct upgrade to Izar. -/
-theorem upgradeToIzar1880_builderFields {pre : BeaconState preset .hegota}
+/-- The fields that the payments and the withdrawals read, after the direct upgrade to Izar. -/
+private theorem upgradeToIzar1880_payloadFields {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
-    post.slot = pre.slot ∧ post.latestBlockHeader = pre.latestBlockHeader ∧
+    (post.slot = pre.slot ∧ post.latestBlockHeader = pre.latestBlockHeader ∧
       IzarUpgrade.buildersAndPayments pre = .ok (post.builders (by decide),
         post.builderPendingPayments (by decide), post.builderPendingWithdrawals (by decide)) ∧
       post.latestExecutionPayloadBid (by decide) =
-        recastBid .pq (pre.latestExecutionPayloadBid (by decide)) := by
+        recastBid .pq (pre.latestExecutionPayloadBid (by decide))) ∧
+      post.nextWithdrawalIndex (by decide) = pre.nextWithdrawalIndex (by decide) ∧
+      (post.payloadExpectedWithdrawals (by decide)).data =
+        (pre.payloadExpectedWithdrawals (by decide)).data := by
   simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
     Except.ok.injEq] at ok
   obtain ⟨_, -, _, -, ⟨builders, payments, withdrawals⟩, paid, first, firstOk, moved, movedOk,
@@ -341,8 +344,26 @@ theorem upgradeToIzar1880_builderFields {pre : BeaconState preset .hegota}
   dsimp only at firstOk
   split at firstOk
   · cases firstOk
-    exact ⟨rfl, rfl, paid, rfl⟩
+    exact ⟨⟨rfl, rfl, paid, rfl⟩, rfl, rfl⟩
   · cases firstOk
+
+/-- The fields that the builder debt reads, after the direct upgrade to Izar. -/
+theorem upgradeToIzar1880_builderFields {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
+    post.slot = pre.slot ∧ post.latestBlockHeader = pre.latestBlockHeader ∧
+      IzarUpgrade.buildersAndPayments pre = .ok (post.builders (by decide),
+        post.builderPendingPayments (by decide), post.builderPendingWithdrawals (by decide)) ∧
+      post.latestExecutionPayloadBid (by decide) =
+        recastBid .pq (pre.latestExecutionPayloadBid (by decide)) :=
+  (upgradeToIzar1880_payloadFields ok).1
+
+/-- The upgrade to Izar keeps the next withdrawal index and the recorded withdrawals. -/
+theorem upgradeToIzar1880_withdrawalFields {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
+    post.nextWithdrawalIndex (by decide) = pre.nextWithdrawalIndex (by decide) ∧
+      (post.payloadExpectedWithdrawals (by decide)).data =
+        (pre.payloadExpectedWithdrawals (by decide)).data :=
+  (upgradeToIzar1880_payloadFields ok).2
 
 /-- The upgrade to Izar keeps each pending payment, or empties it. -/
 theorem upgradeToIzar1880_paymentAt {pre : BeaconState preset .hegota}

@@ -337,7 +337,7 @@ private theorem CountCohortStep.exit {f : Fork} {s t : BeaconState preset f}
     apply CountCohortStep.setValidatorAt bound found _ set
     · exact .inr (by
         have later := exitEpochAndUpdateChurnAtFork_lt queue
-        change (getCurrentEpoch s).toNat ≤ epoch.toNat
+        dsimp only
         omega)
     · intro finite _
       simpa only [List.countP_eq_length_filter] using
@@ -1004,7 +1004,7 @@ private theorem CountCohortStep.genesis {g : ForkedBeaconState preset} (bound : 
   have two := CountCohortStep.fold (config := config) (bound := bound)
     (fun _ _ _ computed => by
       simp only [activateAtGenesis, bind_ok_iff, liftAccessor_ok] at computed
-      obtain ⟨validator, found, _, _, set⟩ := computed
+      obtain ⟨validator, found, _, _, _, _, set⟩ := computed
       exact .setExitUnchanged bound found set (by split <;> rfl))
     activatedOk
   rw [equal]

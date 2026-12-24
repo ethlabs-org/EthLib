@@ -487,8 +487,8 @@ private theorem Store.Reachable.storeBelow {store : Store preset fork}
     have boostedBelow : StoreBelow (getCurrentEpoch anchorState).toNat run.boosted :=
       StoreBelow.same run.boosted_sameCheckpoints ih
     have updatedBelow : StoreBelow (getCurrentEpoch anchorState).toNat
-          (boosted.updateCheckpoints state.currentJustifiedCheckpoint
-            state.finalizedCheckpoint) :=
+          (run.boosted.updateCheckpoints run.state.currentJustifiedCheckpoint
+            run.state.finalizedCheckpoint) :=
         boostedBelow.update stateBelow
     obtain ⟨-, -, states, -, counted, countedState, countedFound, countedOk, moved, which,
       same, -⟩ := Store.computePulledUpTip_frame run.pulledOk

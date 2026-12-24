@@ -22,7 +22,7 @@ namespace EthLib.Consensus
 
 open Base Models DirectSafety
 
-/-- From Electra, the signers stay within the active balance at the end of a run.
+/-- From Electra to Heze, the signers stay within the active balance at the end of a run.
 
 It assumes that the active validators outside the unslashed signers cover the departures. -/
 theorem Run.signersWithinActive_of_departureAllowance {preset : Preset} {config : Config}
@@ -31,6 +31,8 @@ theorem Run.signersWithinActive_of_departureAllowance {preset : Preset} {config 
     (run : Run config checks first last)
     -- The run starts at Electra or later.
     (electra : .pectra ≤ first.fork)
+    -- The run ends before Izar, whose upgrade can exit validators at once.
+    (beforeIzar : last.fork < .izar)
     -- Assume the end of the run has 64-bit registry positions.
     (indexable : last.state.RegistryIndexable)
     -- The exit churn cap, the consolidation churn cap, a charge bound and an inherited stake.
@@ -88,7 +90,7 @@ theorem Run.signersWithinActive_of_departureAllowance {preset : Preset} {config 
     · have follows := getPreviousEpoch_toNat last.state
       exact (stake_sdiff_getActiveValidatorIndices_le_of_rates run electra exitCap
         consolidationCap chargeCap indexable exitRates consolidationRates charges
-        (epoch := getPreviousEpoch last.state) (by omega) notFar).trans
+        (epoch := getPreviousEpoch last.state) (by omega) notFar beforeIzar).trans
         (Nat.add_le_add_right inheritedBound _)
   exact left.trans (departed.trans (reserve altair flagIndex indices listed))
 

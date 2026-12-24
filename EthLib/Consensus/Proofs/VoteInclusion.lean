@@ -155,6 +155,8 @@ variable {root : Root} {Δ : ℕ}
 theorem AnchoredRun.link_of_vote
     -- The run visits the boundary state of the anchored epoch.
     (anchored : AnchoredRun e run root)
+    -- Before PQ the active validators of an epoch attest in it.
+    (early : fork < .pq)
     -- The buffer of mixes leaves room for the seed lookahead.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- The voter is honest.
@@ -181,7 +183,7 @@ theorem AnchoredRun.link_of_vote
         anchored.same.symm
   rw [(toBoundary.justification_of_same_epoch boundaryEpoch).1] at source
   refine ⟨slotEq, target, source, ?_⟩
-  rw [← toBoundary.getAttestingIndices_eq_of_same_epoch apart boundaryEpoch
+  rw [← toBoundary.getAttestingIndices_eq_of_same_epoch early apart boundaryEpoch
     (a := att) (by rw [slotEq, inside, anchored.same]), single]
 
 /-- Follow the same vote from the committee state to a block of the run after that state. -/
@@ -190,6 +192,8 @@ private theorem PacksVote.included {state : BeaconState preset fork}
     {att : Attestation preset fork} {indexed : IndexedAttestation preset fork}
     -- The committee state is on the chain that leads to the run.
     (toFirst : Run config checks { fork, state } { fork, state := first })
+    -- Before PQ the active validators of an epoch attest in it.
+    (early : fork < .pq)
     -- The buffer of mixes leaves room for the seed lookahead.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- Both messages travel within the delay.
@@ -243,7 +247,7 @@ private theorem PacksVote.included {state : BeaconState preset fork}
     · rw [current]
       exact Nat.le_succ _
   -- Read the joined aggregate just before this step, along the chain from the committee state.
-  have sameIndices := (toFirst.append pre).getAttestingIndices_eq_of_recent apart inEpoch bound
+  have sameIndices := (toFirst.append pre).getAttestingIndices_eq_of_recent early apart inEpoch bound
   refine ⟨⟨fork, before, _, engine, signed, dueUpgrade, ok, applied, a, listed,
     by rw [dataEq], indices, sameIndices.trans read, includes⟩, later, ?_, ?_⟩
   · -- The two deliveries put the proposal strictly after the voting deadline.
@@ -266,6 +270,8 @@ private theorem PacksVote.included {state : BeaconState preset fork}
 theorem AnchoredRun.included {v : ValidatorIndex} {att : Attestation preset fork}
     -- The run and the network agree on the boundary block.
     (anchored : AnchoredRun e run root)
+    -- Before PQ the active validators of an epoch attest in it.
+    (early : fork < .pq)
     -- The buffer of mixes leaves room for the seed lookahead.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- Both messages travel within the delay.
@@ -281,11 +287,11 @@ theorem AnchoredRun.included {v : ValidatorIndex} {att : Attestation preset fork
       -- Its slot precedes a slot of this epoch, so it cannot be the last one.
       ∃ later, att.data.slot < later ∧ computeEpochAtSlot preset later = getCurrentEpoch last := by
   obtain ⟨honest, slot, committee, deadline, n, indexed, vote, due, inside, packed⟩ := covered
-  obtain ⟨slotEq, target, source, single⟩ := anchored.link_of_vote apart honest vote inside due
+  obtain ⟨slotEq, target, source, single⟩ := anchored.link_of_vote early apart honest vote inside due
   have epoch : computeEpochAtSlot preset att.data.slot = getCurrentEpoch first := by
     rw [slotEq, inside, anchored.same]
   obtain ⟨included, later, lt, low, high⟩ :=
-    packed.included Run.nil apart sync unforged honest vote due epoch single
+    packed.included Run.nil early apart sync unforged honest vote due epoch single
   rw [anchored.same] at low
   exact ⟨target ▸ included, source, later, slotEq ▸ lt, UInt64.le_antisymm high low⟩
 
@@ -297,6 +303,8 @@ theorem AnchoredEpoch.included_of_packed_votes {slot : Slot} {state : BeaconStat
     (toFirst : Run config checks { fork, state } { fork, state := first })
     -- The payment run, on the same fork.
     (run : Run config checks { fork, state := first } { fork, state := last })
+    -- Before PQ the active validators of an epoch attest in it.
+    (early : fork < .pq)
     -- The buffer of mixes leaves room for the seed lookahead.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- Both messages travel within the delay.
@@ -319,7 +327,7 @@ theorem AnchoredEpoch.included_of_packed_votes {slot : Slot} {state : BeaconStat
     rw [slotEq]
     exact (computeEpochAtSlot_computeStartSlotAtEpoch
       (UInt64.lt_iff_toNat_lt.mpr preset.slotsPerEpoch_toNat_pos) anchored.boundary).symm
-  exact target ▸ (packed.included toFirst apart sync unforged (honest v member) vote due
+  exact target ▸ (packed.included toFirst early apart sync unforged (honest v member) vote due
     epoch single).1
 
 /-- One delay covers the vote of each voter outside this epoch's missed set. -/
@@ -341,6 +349,8 @@ variable {voters missed : Finset ValidatorIndex}
 theorem VoteCoverage.included
     -- The epoch covers every voter outside its missed set.
     (coverage : VoteCoverage e run root voters missed)
+    -- Before PQ the active validators of an epoch attest in it.
+    (early : fork < .pq)
     -- The buffer of mixes leaves room for the seed lookahead.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
     -- The run includes a vote for the anchored target from each of them.
@@ -348,7 +358,7 @@ theorem VoteCoverage.included
   obtain ⟨Δ, sync, covered⟩ := coverage.covered
   intro v member
   obtain ⟨att, vote⟩ := covered v member
-  exact (coverage.anchored.included apart sync coverage.unforged vote).1
+  exact (coverage.anchored.included early apart sync coverage.unforged vote).1
 
 /-- After a covered quorum, honest votes in the next anchored epoch use its target as source. -/
 theorem VoteCoverage.next_source
@@ -372,6 +382,8 @@ theorem VoteCoverage.next_source
         (getActiveValidatorIndices last (getCurrentEpoch last)).toFinset ≤
       3 * stake (fun index => balanceAt last index.toNat) (voters \ missed))
     {nextConsensusFork : Fork} {nextFirst nextLast : BeaconState preset nextConsensusFork}
+    -- Before PQ the active validators of an epoch attest in it.
+    (early : nextConsensusFork < .pq)
     -- The slot step that ends the first epoch starts the next run.
     (advanced : advanceSlotAcross config checks { fork, state := last } =
       .ok { fork := nextConsensusFork, state := nextFirst })
@@ -396,9 +408,10 @@ theorem VoteCoverage.next_source
     -- The vote links the justified checkpoint of the first epoch to the next boundary.
     att.data.source = { epoch := getCurrentEpoch last, root } ∧
       att.data.target = { epoch := getCurrentEpoch nextLast, root := nextRoot } := by
+  have before : fork < .pq := Nat.lt_of_le_of_lt (Step.slot advanced).chainStep.fork_le early
   have justified := run.currentJustified_of_included apart altair coverage.anchored.same lastSlot
-    late rootOk (coverage.included apart) unslashed quorum advanced
-  obtain ⟨-, target, source, -⟩ := anchored.link_of_vote apart honest vote inside due
+    late rootOk (coverage.included before apart) unslashed quorum advanced
+  obtain ⟨-, target, source, -⟩ := anchored.link_of_vote early apart honest vote inside due
   exact ⟨source.trans justified, target⟩
 
 end EthLib.Consensus.Models.Network

@@ -75,13 +75,21 @@ theorem eligibilityKept_epochStage {stage : EpochStage} {a b : BeaconState prese
     · exact fun i v found => ⟨v, processPendingDeposits_getElem? edge i v found, rfl⟩
     · subst edge
       exact .refl _
+  case pendingConsolidations =>
+    simp only [EpochStage.Edge] at edge
+    split at edge
+    · intro i v found
+      obtain ⟨w, foundAfter, same⟩ := (processPendingConsolidations_kept edge).1.lookup found
+      exact ⟨w, foundAfter, congrArg (·.activationEligibilityEpoch) same⟩
+    · subst edge
+      exact .refl _
   case effectiveBalances =>
     refine processEffectiveBalanceUpdates_induction (EligibilityKept a)
       (fun _ _ _ before ok => before.trans ?_) (.refl a) edge
     simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at ok
     obtain ⟨_, found, _, _, _, _, set⟩ := ok
     exact .setValidatorAt found set rfl
-  all_goals exact .of_validators (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun⟩))
+  all_goals exact .of_validators (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))
 
 /-- The registry updates from a state `ready` keep each effective balance of `ready`.
 
@@ -172,7 +180,7 @@ theorem processEpoch_eligible_reserve {s t : BeaconState preset fork} (electra :
     have edge := EpochStage.action_cases.mp step
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl | rfl <;>
-      exact edge.validators_eq ⟨nofun, nofun, nofun⟩
+      exact edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
   have foundReady : ready.validators.data[i]? = some v := by rw [validators]; exact found
   have granted := processRegistryUpdates_invariant_of_electra electra (EligibilityGranted ready)
     (fun _ _ _ _ _ held step => held.updateRegistryEntryElectra electra step)

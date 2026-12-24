@@ -973,7 +973,6 @@ theorem activatedLifecycle_processParentExecutionPayload {gloas : .glamsterdam â
     (fun ok => activatedLifecycle_processWithdrawalRequest ok)
     (fun ok => (registryLifecycle_processConsolidationRequest ok).activated) computed
 
-/-- A block keeps each validator with an assigned activation, at every fork. -/
 /-- The steps of a block before its operations keep each validator with an assigned activation. -/
 theorem activatedLifecycle_operationsInput {block : BeaconBlock preset fork}
     (started : OperationsInput config checks engine state block after) :
@@ -989,6 +988,7 @@ theorem activatedLifecycle_operationsInput {block : BeaconBlock preset fork}
       randao := fun ok => (registryLifecycle_processRandao ok).activated
       eth1 := fun ok => (registryLifecycle_processEth1Data ok).activated } started
 
+/-- A block keeps each validator with an assigned activation, at every fork. -/
 theorem activatedLifecycle_processBlock {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     ActivatedLifecycle state after := by

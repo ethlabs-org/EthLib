@@ -95,20 +95,21 @@ theorem flagBit_toNat {flagIndex : UInt64} (small : flagIndex < 8) :
 
 /-- One flag of one attester, set when the attestation earns it and the attester lacks it. -/
 theorem addFlagReward_eq_ok_iff {state : BeaconState preset fork} {total : Gwei}
-    {earned : List UInt64} {index : ValidatorIndex} {flags : ParticipationFlags}
+    {earned : List UInt64} {target : Epoch} {index : ValidatorIndex} {flags : ParticipationFlags}
     {numerator : Gwei} {flag : Fin PARTICIPATION_FLAG_WEIGHTS.length}
     {result : ParticipationFlags × Gwei} :
     -- The step on one flag gives `result` exactly when the case below that applies holds.
-    addFlagReward state total earned index (flags, numerator) flag = .ok result ↔
+    addFlagReward state total earned target index (flags, numerator) flag = .ok result ↔
       -- The attestation earns the flag and the attester does not hold it yet.
       if flag.val.toUInt64 ∈ earned ∧ hasFlag flags flag.val.toUInt64 = false then
-        -- The base reward of the attester is computed.
-        ∃ reward, getBaseReward state total index = .ok reward ∧
+        -- The base reward of the attester is computed, from PQ by its part in the target epoch.
+        ∃ reward, (if pq : .pq ≤ fork then getAttesterBaseReward state pq total index target
+            else getBaseReward state total index) = .ok reward ∧
           -- The numerator plus the reward times the weight of the flag stays below `2^64`.
-          numerator.toNat + reward.toNat * PARTICIPATION_FLAG_WEIGHTS[flag].toNat < 2 ^ 64 ∧
+          numerator.toNat + reward.toNat * (participationFlagWeight fork flag).toNat < 2 ^ 64 ∧
           -- The flag is set, and the weighted reward is added to the numerator.
           result = (addFlag flags flag.val.toUInt64,
-            numerator + reward * PARTICIPATION_FLAG_WEIGHTS[flag])
+            numerator + reward * participationFlagWeight fork flag)
       -- Otherwise the flags and the numerator stay as they are.
       else result = (flags, numerator) := by
   unfold addFlagReward
@@ -119,16 +120,16 @@ theorem addFlagReward_eq_ok_iff {state : BeaconState preset fork} {total : Gwei}
       addChecked_ok_iff, pure, Except.pure, Except.ok.injEq]
     constructor
     · rintro ⟨reward, rewardOk, weighted, ⟨product, weightedValue⟩, sum, ⟨fits, sumValue⟩, rfl⟩
-      have product : weighted = reward * PARTICIPATION_FLAG_WEIGHTS[flag] := UInt64.toNat_inj.mp
+      have product : weighted = reward * participationFlagWeight fork flag := UInt64.toNat_inj.mp
         (by rw [weightedValue, UInt64.toNat_mul, Nat.mod_eq_of_lt product])
       refine ⟨reward, rewardOk, by rw [← weightedValue]; exact fits, ?_⟩
       rw [Prod.mk.injEq]
       exact ⟨rfl, UInt64.toNat_inj.mp (by rw [sumValue, ← product, Uint64.toNat_add_of_lt fits])⟩
     · rintro ⟨reward, rewardOk, fits, rfl⟩
-      have product : reward.toNat * PARTICIPATION_FLAG_WEIGHTS[flag].toNat < 2 ^ 64 :=
+      have product : reward.toNat * (participationFlagWeight fork flag).toNat < 2 ^ 64 :=
         Nat.lt_of_le_of_lt (Nat.le_add_left _ _) fits
-      have weighted : (reward * PARTICIPATION_FLAG_WEIGHTS[flag]).toNat =
-          reward.toNat * PARTICIPATION_FLAG_WEIGHTS[flag].toNat := by
+      have weighted : (reward * participationFlagWeight fork flag).toNat =
+          reward.toNat * (participationFlagWeight fork flag).toNat := by
         rw [UInt64.toNat_mul, Nat.mod_eq_of_lt product]
       have sum := weighted ▸ fits
       exact ⟨reward, rewardOk, _, ⟨product, weighted⟩, _, ⟨sum, Uint64.toNat_add_of_lt sum⟩, rfl⟩
@@ -154,10 +155,12 @@ theorem shiftJustificationBits_toList (bits : Bitvector JUSTIFICATION_BITS_LENGT
   match l, size with
   | [_, _, _, _], _ => rfl
 
-/-- From Altair, justification and finalization succeed exactly when one of two cases holds. -/
+/-- From Altair and before PQ, justification and finalization succeed in exactly two cases. -/
 theorem processJustificationAndFinalizationAltair_eq_ok_iff
     -- The fork is Altair or later.
     (altair : .altair ≤ fork)
+    -- The fork is before PQ, from which only the core counts.
+    (before : fork < .pq)
     {state after : BeaconState preset fork} :
     -- Justification and finalization succeed with `after` exactly when one case below holds.
     processJustificationAndFinalizationAltair state altair = .ok after ↔
@@ -181,7 +184,9 @@ theorem processJustificationAndFinalizationAltair_eq_ok_iff
         -- Those three balances are weighed into the result.
         weighJustificationAndFinalization state total previousBalance currentBalance =
           .ok after := by
+  have beforePq : ¬.pq ≤ fork := Nat.not_le_of_lt before
   unfold processJustificationAndFinalizationAltair
+  simp only [beforePq, ↓reduceDIte]
   split
   · next early =>
     simp only [pure, Except.pure, Except.ok.injEq]
@@ -209,12 +214,13 @@ theorem processJustificationAndFinalization_eq_ok_iff {state after : BeaconState
       -- Or the current epoch comes after the first two epochs.
       GENESIS_EPOCH + 1 < getCurrentEpoch state ∧
       ∃ (previous current : List ValidatorIndex) (total previousBalance currentBalance : Gwei),
-        -- The target indices of the previous epoch are computed.
-        targetIndices state (getPreviousEpoch state) = .ok previous ∧
-        -- The target indices of the current epoch are computed.
-        targetIndices state (getCurrentEpoch state) = .ok current ∧
-        -- The total active balance is computed.
-        getTotalActiveBalance state = .ok total ∧
+        -- The target indices of the previous epoch are computed, from PQ only those in the core.
+        justificationTargetIndices state (getPreviousEpoch state) = .ok previous ∧
+        -- The target indices of the current epoch are computed, from PQ only those in the core.
+        justificationTargetIndices state (getCurrentEpoch state) = .ok current ∧
+        -- The total active balance is computed, or from PQ the total balance of the core.
+        (if pq : .pq ≤ fork then getTotalCoreBalance state pq
+          else getTotalActiveBalance state) = .ok total ∧
         -- The total balance of the previous target validators is computed.
         getTotalBalance state previous = .ok previousBalance ∧
         -- The total balance of the current target validators is computed.
@@ -231,10 +237,23 @@ theorem processJustificationAndFinalization_eq_ok_iff {state after : BeaconState
     · rw [dite_eq_right altair, ite_eq_left early]
       rfl
   · unfold processJustificationAndFinalization
+    by_cases pq : .pq ≤ fork
+    · -- From PQ each target balance is that of the target indices in the core of its epoch.
+      have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+      rw [dite_eq_left altair]
+      simp only [justificationTargetIndices, targetIndices, altair, pq, ↓reduceDIte, bind_ok_iff,
+        liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at pOk cOk tOk
+      obtain ⟨pp, ppOk, ps, psOk, rfl⟩ := pOk
+      obtain ⟨cp, cpOk, cs, csOk, rfl⟩ := cOk
+      unfold processJustificationAndFinalizationAltair
+      rw [ite_eq_right (UInt64.not_le.mpr late), dite_eq_left pq]
+      simp only [bind_ok_iff, liftAccessor_ok, getCoreTargetBalance]
+      exact ⟨t, tOk, pb, ⟨pp, ppOk, ps, psOk, pbOk⟩, cb, ⟨cp, cpOk, cs, csOk, cbOk⟩, weighed⟩
+    simp only [justificationTargetIndices, pq, ↓reduceDIte, bind_pure] at pOk cOk tOk
     by_cases altair : .altair ≤ fork
     · rw [dite_eq_left altair]
       simp only [targetIndices, altair, ↓reduceDIte, liftAccessor_ok] at pOk cOk
-      exact (processJustificationAndFinalizationAltair_eq_ok_iff altair).mpr
+      exact (processJustificationAndFinalizationAltair_eq_ok_iff altair (Nat.lt_of_not_le pq)).mpr
         (.inr ⟨late, p, c, t, pb, cb, pOk, cOk, tOk, pbOk, cbOk, weighed⟩)
     · rw [dite_eq_right altair, ite_eq_right (UInt64.not_le.mpr late)]
       simp only [targetIndices, altair, ↓reduceDIte, bind_ok_iff, liftAccessor_ok] at pOk cOk

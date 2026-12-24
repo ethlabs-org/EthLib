@@ -151,7 +151,7 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
   · exact .refl _
   obtain ⟨settled, requested, _, settledOk, ran, _, rfl⟩ :=
     applyParentExecutionPayload_writes applied
-  refine SameSyncCommittees.trans (b := requested) ?_ ⟨rfl, rfl, rfl⟩
+  refine SameSyncCommittees.trans (b := requested) ?_ ⟨rfl, rfl, rfl, rfl⟩
   simp only [processParentRequests, bind_ok_iff, ← Array.foldlM_toList] at ran
   obtain ⟨_, depositsOk, _, withdrawalsOk, _, consolidationsOk, _, buildersOk, _, exitsOk, last⟩ :=
     ran

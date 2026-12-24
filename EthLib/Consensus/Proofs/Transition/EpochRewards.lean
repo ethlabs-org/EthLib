@@ -378,7 +378,7 @@ theorem getFlagIndexDeltas_absent
     {index : Nat} (absent : ∀ participant ∈ participating, participant.toNat ≠ index) :
     -- The reward at `index` is zero.
     rewards.getD index 0 = 0 := by
-  obtain ⟨_, _, _, _, found, -, -, -, -, _, _, folded⟩ := getFlagIndexDeltas_ok_iff.mp computed
+  obtain ⟨_, _, _, _, found, -, -, _, -, -, -, folded⟩ := getFlagIndexDeltas_ok_iff.mp computed
   obtain rfl := Except.ok.inj (flagged.symm.trans found)
   have unset : (markIndices state.validators.data.size participating).getD index false = false := by
     rw [Array.getD_eq_getD_getElem?, getElem?_markIndices]
@@ -406,7 +406,7 @@ theorem getFlagIndexDeltas_present
     (inside : index.toNat < state.validators.data.size) :
     -- The penalty at `index` is zero.
     penalties.getD index.toNat 0 = 0 := by
-  obtain ⟨_, _, _, _, found, -, -, -, -, _, _, folded⟩ := getFlagIndexDeltas_ok_iff.mp computed
+  obtain ⟨_, _, _, _, found, -, -, _, -, -, -, folded⟩ := getFlagIndexDeltas_ok_iff.mp computed
   obtain rfl := Except.ok.inj (flagged.symm.trans found)
   have set : (markIndices state.validators.data.size participating).getD index.toNat false =
       true := by
@@ -421,7 +421,7 @@ theorem getFlagIndexDeltas_head {altair : .altair ≤ fork}
     (computed : getFlagIndexDeltas config state altair flagIndex = .ok { rewards, penalties })
     (head : flagIndex.val.toUInt64 = TIMELY_HEAD_FLAG_INDEX) (j : Nat) :
     penalties.getD j 0 = 0 := by
-  obtain ⟨_, _, _, _, _, _, -, -, -, -, -, folded⟩ := getFlagIndexDeltas_ok_iff.mp computed
+  obtain ⟨_, _, _, _, -, -, -, _, -, -, -, folded⟩ := getFlagIndexDeltas_ok_iff.mp computed
   exact foldlM_getD_zero RewardsAndPenalties.penalties
     (fun _ _ _ step => addFlagDelta_penalty step (.inr head)) (replicate_getD_zero _ _) folded
 

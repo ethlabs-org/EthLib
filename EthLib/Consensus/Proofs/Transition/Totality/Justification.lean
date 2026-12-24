@@ -155,13 +155,14 @@ The flags are one byte in the Altair beacon chain specification, §Types. -/
 theorem getUnslashedParticipatingIndices_eq_error_of_eight_le (within : state.RegistryWithinLimit)
     (altair : .altair ≤ fork) {flagIndex : UInt64} (large : 8 ≤ flagIndex) {epoch : Epoch}
     (recent : epoch = getPreviousEpoch state ∨ epoch = getCurrentEpoch state)
-    (sized : ParticipationMatches state) (active : getActiveValidatorIndices state epoch ≠ []) :
+    (sized : ParticipationMatches state) (inRange : AttestingSetsInRange state)
+    (held : AttestingSetHeld state epoch) (active : getActiveValidatorIndices state epoch ≠ []) :
     getUnslashedParticipatingIndices state altair flagIndex epoch =
       .error (.flagIndexOutOfRange flagIndex) := by
   unfold getUnslashedParticipatingIndices
   dsimp only
   rw [ite_eq_left_of_eq_true _ _ (eq_true recent)]
-  rw [getActiveValidatorIndicesChecked_of_within within]
+  rw [getActiveValidatorIndicesChecked_of_within within held]
   simp only [bind, Except.bind]
   have sizedAt : (if epoch = getCurrentEpoch state then
       (state.currentEpochParticipation altair).data
@@ -174,18 +175,19 @@ theorem getUnslashedParticipatingIndices_eq_error_of_eight_le (within : state.Re
     else (state.previousEpochParticipation altair).data) = participation at sizedAt ⊢
   -- The first active validator has its flags, and then fails on the flag index.
   obtain ⟨first, rest, listed⟩ := List.exists_cons_of_ne_nil active
-  have lt := lt_size_of_mem_getActiveValidatorIndices (listed ▸ List.mem_cons_self)
+  have lt := lt_size_of_mem_getActiveValidatorIndices inRange (listed ▸ List.mem_cons_self)
   rw [listed, List.mapM_cons, Array.getElem?_eq_getElem (by omega)]
   simp only [large, ↓reduceIte, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
 
 /-- Before PQ the validators with a flag in a recent epoch succeed, and are in the registry. -/
 theorem getUnslashedParticipatingIndices_exists_ok_of_lt (before : fork < .pq)
     (within : state.RegistryWithinLimit) (altair : .altair ≤ fork) (flagIndex : UInt64)
-    {epoch : Epoch} (recent : epoch = getPreviousEpoch state ∨ epoch = getCurrentEpoch state)
+    (small : flagIndex < 8) {epoch : Epoch}
+    (recent : epoch = getPreviousEpoch state ∨ epoch = getCurrentEpoch state)
     (sized : ParticipationMatches state) :
     ∃ result, getUnslashedParticipatingIndices state altair flagIndex epoch = .ok result ∧
       ∀ index ∈ result, index.toNat < state.validators.data.size :=
-  getUnslashedParticipatingIndices_exists_ok within altair flagIndex recent sized
+  getUnslashedParticipatingIndices_exists_ok within altair flagIndex small recent sized
     (AttestingSetsInRange.of_lt before state) (AttestingSetHeld.of_lt before state _)
 
 /-- A checked product, lifted to an error of the transition, succeeds when it fits. -/

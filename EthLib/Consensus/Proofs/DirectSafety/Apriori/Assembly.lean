@@ -510,10 +510,11 @@ theorem newCohortAllocation_electraWith {g x y : ForkedBeaconState preset}
     (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) guard
   obtain ⟨_, _, allocation, _⟩ := cohort.allocation_electra_of_ceilingWith shared tail support
     ledger uniqueY electra twoSlots unit
-    (fun head headFlag within found read => otherCredit_le_allowanceWith_electra shared genesis
-      head caps aligned electra gloas headFlag twoSlots high within guard read)
-    (fun head rest headFlag before total read => floor_all_runs_electraWith shared genesis
-      parameters caps aligned gloas guard electra twoSlots head headFlag
+    (fun head headFlag headEarly within found read => otherCredit_le_allowanceWith_electra
+      shared genesis head caps aligned electra gloas headFlag headEarly twoSlots high within
+      guard read)
+    (fun head rest headFlag headEarly before total read => floor_all_runs_electraWith shared
+      genesis parameters caps aligned gloas guard electra twoSlots head headFlag headEarly
       (fun later => (registryGrows_of_chainSteps rest.chainSteps).trans
         (small (Nat.le_trans later (fork_le_of_chainSteps rest.chainSteps))))
       (by omega) total read)

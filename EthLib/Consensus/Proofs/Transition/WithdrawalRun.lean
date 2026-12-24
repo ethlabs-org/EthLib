@@ -1,7 +1,9 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.Trace
+import EthLib.Base.Proofs.ListEq
 import EthLib.Consensus.Proofs.Transition.BlockStep
+import EthLib.Consensus.Proofs.Transition.BuilderDebtBlock
 import EthLib.Consensus.Proofs.Transition.BuilderPayments
 import EthLib.Consensus.Proofs.Transition.PayloadInputs
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
@@ -98,6 +100,9 @@ private theorem laws : EpochFrameLaws (@LedgerKept preset fork) where
   pendingDeposits _ _ _ := ⟨rfl, rfl, rfl⟩
   pendingConsolidations _ _ := ⟨rfl, rfl, rfl⟩
   syncCommittees _ _ _ := ⟨rfl, rfl, rfl⟩
+  bookConsolidation _ _ _ _ _ _ _ _ _ := ⟨rfl, rfl, rfl⟩
+  coreEntryBalance _ _ := ⟨rfl, rfl, rfl⟩
+  attestingSets _ _ := ⟨rfl, rfl, rfl⟩
   proposerLookahead _ _ := ⟨rfl, rfl, rfl⟩
   ptcWindow _ _ := ⟨rfl, rfl, rfl⟩
 
@@ -128,8 +133,8 @@ private theorem attestation {x : Attestation preset fork} {p : Slot}
 private theorem parent {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) : LedgerKept s t := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, rfl⟩
+    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, -, -, rfl⟩
   · exact refl _
   have fold {α ε : Type} {f : BeaconState preset fork → α → Except ε _}
       (each : ∀ s x t, f s x = .ok t → LedgerKept s t) {items : List α}
@@ -286,6 +291,14 @@ private theorem ledgerCarried_upgrade {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := ok
     obtain ⟨_, _, _, _, rfl, -⟩ := upgradeToGloas_steps upgraded
     exact ⟨rfl, rfl⟩
+  case glamsterdam =>
+    obtain ⟨_, upgraded, rfl⟩ := ok
+    obtain rfl := upgradeToHeze_ok_iff.mp upgraded
+    exact ⟨rfl, rfl⟩
+  case hegota =>
+    obtain ⟨_, upgraded, rfl⟩ := ok
+    obtain ⟨index, recorded⟩ := upgradeToIzar1880_withdrawalFields upgraded
+    exact ⟨congrArg UInt64.toNat index, congrArg Array.toList recorded⟩
 
 /-- Advancing a slot across upgrades keeps the next withdrawal index and recorded withdrawals. -/
 private theorem ledgerCarried_slot {x y : ForkedBeaconState preset}
@@ -384,7 +397,7 @@ private theorem latestBlockHash_of_parentFull {gloas : .glamsterdam ≤ fork}
       (s.latestExecutionPayloadBid gloas).blockHash) :
     t.latestBlockHash gloas = (s.latestExecutionPayloadBid gloas).blockHash := by
   rcases processParentExecutionPayload_ok ok with ⟨differs, -, -⟩ |
-    ⟨-, _, _, _, _, _, _, _, _, _, _, _, _, _, -, rfl⟩
+    ⟨-, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, -, -, rfl⟩
   · exact absurd full differs
   · rfl
 
@@ -436,17 +449,13 @@ private theorem chargesIndices_block
     obtain ⟨revealed, eq⟩ := processRandao_eq run.revealedOk
     have one : LedgerKept run.executed run.revealed := by rw [eq]; exact ⟨rfl, rfl, rfl⟩
     refine one.trans ?_
-    have voted := run.votedOk
-    unfold processEth1Data at voted
-    simp only at voted
-    split at voted
-    · obtain ⟨_, -, voted⟩ := bind_ok_iff.mp voted
-      split at voted
-      · rw [← Except.ok.inj voted]
-        exact ⟨rfl, rfl, rfl⟩
-      · rw [← Except.ok.inj voted]
-        exact ⟨rfl, rfl, rfl⟩
-    · cases voted
+    by_cases early : fork < .hegota
+    · obtain ⟨-, -, votedEq⟩ := processEth1Data_eq (run.votedOk early)
+      rw [← votedEq]
+      exact ⟨rfl, rfl, rfl⟩
+    · -- From Heze a block has no vote.
+      rw [run.votedSkipped (Nat.le_of_not_lt early)]
+      exact .refl _
   obtain ⟨exec, execEq⟩ := processBlockExecution_ok (run.executedOk bellatrix)
   have after : exec.withdrawn.nextWithdrawalIndex = run.executed.nextWithdrawalIndex ∧
       exec.withdrawn.payloadExpectedWithdrawals = run.executed.payloadExpectedWithdrawals := by
@@ -469,7 +478,7 @@ private theorem chargesIndices_block
   have bid := (head.trans header).2.2
   refine ⟨fun full => ?_, fun empty => ?_⟩
   · have known : isParentBlockFull run.headed gloas = true := by
-      simp only [isParentBlockFull, beq_iff_eq]
+      simp only [isParentBlockFull, vectorBEq_eq_beq, beq_iff_eq]
       rw [bid, hash]
       exact latestBlockHash_of_parentFull (run.parentedOk gloas) full
     obtain ⟨expected, found, applied, recorded⟩ := processWithdrawals_recorded gloas known moved
@@ -481,7 +490,7 @@ private theorem chargesIndices_block
     · exfalso
       obtain ⟨checked, -⟩ := processExecutionPayloadBid_ok (exec.bidOk gloas)
       have builds := (checkExecutionPayloadBid_ok_iff.mp checked).2.2.2.2.1
-      simp only [isParentBlockFull, beq_iff_eq] at known
+      simp only [isParentBlockFull, vectorBEq_eq_beq, beq_iff_eq] at known
       rw [kept, known, bid] at builds
       exact empty builds
 

@@ -227,7 +227,8 @@ private theorem isActiveAt_of_getBeaconCommittee {slot : Slot} {index : Committe
   · obtain ⟨set, read, listedSet⟩ := (mem_getActiveValidatorIndices_pq pq).mp listed
     exact attesting pq set read listedSet
   -- Before PQ the active indices are the active validators.
-  have before := Nat.lt_of_not_le pq  have indicesOk := getActiveValidatorIndicesChecked_of_getBeaconCommittee computed
+  have before := Nat.lt_of_not_le pq
+  have indicesOk := getActiveValidatorIndicesChecked_of_getBeaconCommittee computed
   obtain ⟨validator, present, active⟩ :=
     (mem_iff_of_getActiveValidatorIndicesChecked_ok (.of_lt before _) indicesOk).mp listed
   rw [isAttestingAtFork_of_lt before] at active
@@ -368,14 +369,14 @@ private theorem voteStep_processAttestation {attestation : Attestation preset fo
   obtain ⟨_, raised⟩ := setBalance_ok set
   -- The target is the previous or the current epoch.
   have targetLe : attestation.data.target.epoch ≤ getCurrentEpoch state := by
-    rcases recent with same | same <;> rw [same]
+    rcases run.recentOk with same | same <;> rw [same]
     · exact getPreviousEpoch_le state
     · exact UInt64.le_refl _
   have active : ∀ attester ∈ run.attesters,
       isActiveAt state attestation.data.target.epoch attester.toNat = true := fun _ mem => by
     rw [run.slotEpochOk]
     exact isActiveAt_of_getAttestingIndices_of run.attestersOk mem fun pq set read listed =>
-      members pq _ set (slotEpoch ▸ targetLe) read _ listed
+      members pq _ set (run.slotEpochOk ▸ targetLe) read _ listed
   have positions := foldlM_addAttesterFlags_positions run.foldedOk j value
   rw [kept.1, kept.2, raised]
   simp only [BeaconState.putBalance]

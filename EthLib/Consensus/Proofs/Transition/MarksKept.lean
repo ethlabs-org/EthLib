@@ -128,7 +128,7 @@ private theorem marksKept_slashValidator {slashedIndex : ValidatorIndex}
       MarksKept run.marked { run.marked with slashings := run.slashings }).trans <|
     (marksKept_decreaseBalance run.loweredOk).trans <|
     (marksKept_increaseBalance run.raisedOk).trans <|
-    (marksKept_increaseBalance run.lastOk).trans ?_
+    (marksKept_increaseBalance run.whistleblowerPaidOk).trans ?_
   rw [done, run.result_writes]
   exact MarksKept.refl _
 

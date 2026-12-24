@@ -2666,7 +2666,8 @@ theorem processBlock_eq_result {block : BeaconBlock preset fork}
     simp only [processBlockAltair, stateBeforeOperations_eq_result run.input, run.operatedOk,
       bind, Except.bind]
     split
-    · exact run.syncedOk ⟨altair, _⟩
+    · rename_i before
+      exact run.syncedOk ⟨altair, before⟩
     · rename_i late
       -- From Izar the result is the state after the operations.
       rw [run.result_of_izar (Nat.le_of_not_lt late)]

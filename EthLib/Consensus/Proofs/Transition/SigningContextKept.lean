@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.ForkVersions
 public import EthLib.Consensus.Proofs.Transition.RunKept
+public import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 public import EthLib.Consensus.Proofs.Transition.TargetSlots
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 
@@ -94,7 +95,11 @@ theorem SigningContextKept.of_chainSteps {first last : BeaconState preset fork}
       ⟨Nat.le_of_lt (Nat.lt_of_le_of_lt holds.1 post.property),
         fun same => absurd (same ▸ post.property) (Nat.not_lt_of_le holds.1)⟩)
     steps ⟨Nat.le_refl _, fun _ => rfl⟩
-  exact ⟨(validatorKeys_prefix_and_distinct_of_chainSteps steps).1, versions.2 rfl,
+  have uncrossed : IzarUncrossed fork fork := by
+    by_cases late : .izar ≤ fork
+    · exact .inr late
+    · exact .inl (Nat.lt_of_not_le late)
+  exact ⟨(validatorKeys_prefix_and_distinct_of_chainSteps steps uncrossed).1, versions.2 rfl,
     genesisValidatorsRoot_chainSteps steps⟩
 
 /-- A state at which a block runs an attestation follows the state before the block by a run. -/
@@ -116,10 +121,28 @@ theorem runKept_attestationsPrefix {block : BeaconBlock preset fork}
       -- The state `mid` keeps what a signature check reads in `state`.
       SigningContextKept state mid :=
   let ⟨frame, active, mixes⟩ := kept_attestationsPrefix started proposers slashings attested
-  ⟨.of_frame frame active mixes, .of_frame frame⟩
+  -- No step before an attestation writes the fork epoch or the attesting sets.
+  have sets : SetsKept state mid :=
+    ((setsKept_operationsInput started).trans <|
+      foldlM_ok_rel SetsKept SetsKept.refl (fun one two => one.trans two)
+        (fun _ _ _ ok => setsKept_processProposerSlashing ok) proposers).trans <|
+    (foldlM_ok_rel SetsKept SetsKept.refl (fun one two => one.trans two)
+      (fun _ _ _ ok => setsKept_processAttesterSlashing ok) slashings).trans <|
+    foldlM_ok_rel SetsKept SetsKept.refl (fun one two => one.trans two)
+      (fun _ _ _ ok => setsKept_processAttestation ok) attested
+  have attends : ForkActiveKept (activityFixedEpoch state) state mid := by
+    intro epoch le position
+    have same := active epoch le position
+    simp only [isActiveAt] at same
+    simpa only [isActiveAtFork, isActiveValidatorAtFork] using same
+  ⟨.of_frame frame sets attends mixes, .of_frame frame⟩
 
-/-- An indexed attestation valid in one state is valid in another that follows the same state. -/
+/-- Before PQ, an indexed attestation valid in one state is valid in another after the same state.
+
+From PQ a registration can change the key that the check reads. -/
 theorem SigningContextKept.isValidIndexedAttestation {common one other : BeaconState preset fork}
+    -- The fork is before PQ.
+    (before : fork < .pq)
     {indexed : IndexedAttestation preset fork}
     -- The state `one` keeps what a signature check reads in the common state.
     (toOne : SigningContextKept common one)
@@ -135,11 +158,14 @@ theorem SigningContextKept.isValidIndexedAttestation {common one other : BeaconS
   isValidIndexedAttestation_of_common_keys valid toOne.keys toOther.keys
     (toOther.forkVersions.trans toOne.forkVersions.symm)
     (toOther.genesisValidatorsRoot.trans toOne.genesisValidatorsRoot.symm) inside
+    (fun pq => absurd pq (Nat.not_le_of_lt before))
 
-/-- From Electra, two runs from one state within one fork carry the checks of an attestation. -/
+/-- From Electra and before PQ, two runs in one fork carry the checks of an attestation. -/
 theorem RunKept.attestationChecks
     -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
+    -- The fork is before PQ.
+    (before : fork < .pq)
     {common one other : BeaconState preset fork}
     {attestation : Attestation preset fork}
     -- The state `one` follows the common state by a run of slots and blocks within one fork.
@@ -177,11 +203,14 @@ theorem RunKept.attestationChecks
         -- That indexed form is valid in `other`.
         isValidIndexedAttestation config checks other indexed = .ok true := by
   obtain ⟨kept, count⟩ := oneRun.committees_agree otherRun final fixed oneInRing otherInRing
+    fun pq => absurd pq (Nat.not_le_of_lt before)
   refine ⟨kept.checkAttestationCommittees electra count slotEpoch checked, ?_⟩
   obtain ⟨indexed, indexedOk, validOk⟩ := valid
   -- Both runs read the attesters of the common state, so the indexed form is the same.
   have oneAttesters := oneRun.getAttestingIndices_eq final fixed oneInRing
+    fun pq => absurd pq (Nat.not_le_of_lt before)
   have otherAttesters := otherRun.getAttestingIndices_eq final fixed otherInRing
+    fun pq => absurd pq (Nat.not_le_of_lt before)
   have sameIndexed : getIndexedAttestation other attestation =
       getIndexedAttestation one attestation := by
     simp only [getIndexedAttestation, oneAttesters, otherAttesters]
@@ -192,9 +221,9 @@ theorem RunKept.attestationChecks
       index.toNat < common.validators.data.size := by
     intro index member
     rw [signers, List.toList_toArray] at member
-    exact lt_size_of_mem_getActiveValidatorIndices
+    exact lt_size_of_mem_getActiveValidatorIndices (.of_lt before _)
       (mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk member)
   exact ⟨indexed, sameIndexed.trans indexedOk,
-    SigningContextKept.isValidIndexedAttestation oneContext otherContext inside validOk⟩
+    SigningContextKept.isValidIndexedAttestation before oneContext otherContext inside validOk⟩
 
 end EthLib.Consensus

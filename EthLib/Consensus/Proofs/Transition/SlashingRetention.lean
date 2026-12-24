@@ -95,13 +95,13 @@ theorem EpochStage.Edge.slashings_eq {stage : EpochStage} {s t : BeaconState pre
   · subst history
     simp only [EpochStage.Edge] at edge
     split at edge
-    · obtain ⟨-, rest⟩ := processHistoricalSummariesUpdate_eq edge
+    · obtain ⟨-, -, rest⟩ := processHistoricalSummariesUpdate_eq edge
       split at rest
       · obtain ⟨_, _, _, _, _, restored⟩ := rest
         have same := congrArg BeaconState.slashings restored
         exact same
       · rw [rest]
-    · obtain ⟨-, rest⟩ := processHistoricalRootsUpdate_eq _ edge
+    · obtain ⟨-, -, rest⟩ := processHistoricalRootsUpdate_eq _ edge
       split at rest
       · obtain ⟨_, _, _, restored⟩ := rest
         have same := congrArg BeaconState.slashings restored

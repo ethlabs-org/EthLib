@@ -721,8 +721,7 @@ theorem ptcCounts_le_size (gloas : .glamsterdam ≤ fork) (root : Root) :
           (emptyPtcVotes preset fork)).size := by
   by_cases gloasBlock : isGloasBlock store config root = true
   -- A block before Gloas, and an unknown root, have only zero counts.
-  swap
-  · simp [ptcCounts, gloas, gloasBlock]
+  case neg => simp [ptcCounts, gloas, gloasBlock]
   simp only [ptcCounts, gloas, ↓reduceDIte, gloasBlock, ↓reduceIte]
   generalize ((store.payloadTimelinessVote gloas)[root]?).getD _ = timely
   generalize ((store.payloadDataAvailabilityVote gloas)[root]?).getD _ = available
@@ -799,10 +798,12 @@ theorem ptcCounts_preGloas_block {root : Root} {block : BeaconBlock preset fork}
   have below : ¬ .glamsterdam ≤ blockFork config block := Nat.not_le.mpr early
   simp [ptcCounts, isGloasBlock, found, below]
 
-/-- Without the justified state, the fork choice answer fails with code 500 once a block is held.
+/-- Before PQ, with no justified state, the answer fails with code 500 once a block is held.
 
 The weight of each pending node of the answer reads the votes of that state. -/
 theorem forkChoiceResponse_eq_error_iff_of_missing_justified
+    -- The fork is before PQ.
+    (early : fork < .pq)
     -- The store lacks the justified checkpoint state.
     (missing : store.checkpointStates[store.justifiedCheckpoint]? = none) :
     -- The answer fails with code 500 exactly when the store holds a block.
@@ -830,7 +831,7 @@ theorem forkChoiceResponse_eq_error_iff_of_missing_justified
         refine ⟨⟨root, Std.TreeMap.mem_keys.mpr known, ?_⟩, by simp [isViewNode]⟩
         unfold blockNodes
         split <;> simp
-      rw [nodeViews, Store.justifiedTally_of_missing_justified missing] at views
+      rw [nodeViews, Store.justifiedTally_of_missing_justified early missing] at views
       obtain ⟨v, hv⟩ := mapM_ok_of_mem views _ mem
       simp only [nodeView, bind_ok_iff] at hv
       obtain ⟨_, -, _, -, w, hw, -⟩ := hv

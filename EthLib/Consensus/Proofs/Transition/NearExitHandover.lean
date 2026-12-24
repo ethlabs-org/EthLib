@@ -434,7 +434,7 @@ theorem nearExitKept_stateTransition (pq : .pq ≤ fork)
     NearExitKept (Nat.le_trans (by decide) pq) s t := by
   obtain ⟨run, rfl⟩ := stateTransition_steps computed
   exact (nearExitKept_processSlots pq live checkpoints run.advancedOk).trans
-    (nearExitKept_processBlock (blockEarliest run.processedOk) run.processedOk)
+    (nearExitKept_processBlock (blockEarliest run.block.processedOk) run.block.processedOk)
 
 /-- From PQ, a block is in the relation, with no premise. -/
 theorem nearExitKept_processBlock_pq (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}

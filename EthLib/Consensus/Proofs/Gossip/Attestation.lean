@@ -284,6 +284,9 @@ variable {electra : .pectra ≤ fork} {attestation : SingleAttestation}
 theorem validateSingleAttestation_eq
     -- The state after the head is `current`.
     (atHead : store.headState config = .ok current)
+    -- The checked read of the count of `current` at the target epoch succeeds.
+    (counted : getCommitteeCountPerSlotChecked current attestation.data.target.epoch =
+      .ok (getCommitteeCountPerSlot current attestation.data.target.epoch))
     -- With the count of `current` at the target epoch, the committee's subnet is `subnet`.
     (subnetOf : computeSubnetForAttestation preset config
       (getCommitteeCountPerSlot current attestation.data.target.epoch) attestation.data.slot
@@ -341,16 +344,11 @@ theorem validateSingleAttestation_eq
         (rejectUnless valid "invalid attestation signature").andThen fun _ =>
         -- Then come the checks of the ancestors and the payload, which have their own lemmas.
         ancestry) := by
-  -- The count is read only once the target epoch is the epoch of the slot.
-  --
-  -- The committee of that slot read the same count.
+  -- The later reads happen only once the target epoch is the epoch of the slot.
   by_cases same : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot
-  · have countOk : getCommitteeCountPerSlotChecked state attestation.data.target.epoch =
-        .ok (getCommitteeCountPerSlot state attestation.data.target.epoch) := by
-      rw [same]; exact getCommitteeCountPerSlotChecked_of_getBeaconCommittee committeeOf
-    unfold validateSingleAttestation
-    simp only [dataIndexOutcome, atHead, head, countOk, subnetOf, clock, committeeOf, getValidator, found,
-      signature, ancestryOf, bind, Except.bind, pure, Except.pure, Except.mapError,
+  · unfold validateSingleAttestation
+    simp only [dataIndexOutcome, atHead, counted, head, subnetOf, clock, committeeOf,
+      getValidator, found, signature, ancestryOf, bind, Except.bind, pure, Except.pure, Except.mapError,
       ignoreUnless_andThenM, ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen,
       apply_ite (Except.ok (ε := ForkChoiceError))]
     cases votedBlockOutcome store attestation.data.beaconBlockRoot <;> cases time <;>
@@ -359,18 +357,22 @@ theorem validateSingleAttestation_eq
   · have differ : (attestation.data.target.epoch ==
         computeEpochAtSlot preset attestation.data.slot) = false := by simpa using same
     unfold validateSingleAttestation
-    simp only [dataIndexOutcome, clock, differ, bind, Except.bind, pure, Except.pure,
-      ignoreUnless_andThenM, ignoreUnless_andThen,
+    simp only [dataIndexOutcome, atHead, counted, subnetOf, clock, differ, bind, Except.bind, pure, Except.pure,
+      Except.mapError, ignoreUnless_andThenM, ignoreUnless_andThen,
       rejectUnless, Bool.false_eq_true, ↓reduceIte, apply_ite (Except.ok (ε := ForkChoiceError))]
     cases votedBlockOutcome store attestation.data.beaconBlockRoot <;> cases time <;>
       simp only [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure]
-    -- The data index check, accepted or not, is the same on both sides.
-    all_goals split <;> (try split) <;> rfl
+    -- The checks before the clock are the same on both sides.
+    all_goals repeat' split
+    all_goals rfl
 
 /-- A single attestation is valid exactly when every check passes. -/
 theorem validateSingleAttestation_eq_accept
     -- The state after the head is `current`.
     (atHead : store.headState config = .ok current)
+    -- The checked read of the count of `current` at the target epoch succeeds.
+    (counted : getCommitteeCountPerSlotChecked current attestation.data.target.epoch =
+      .ok (getCommitteeCountPerSlot current attestation.data.target.epoch))
     -- With the count of `current` at the target epoch, the committee's subnet is `subnet`.
     (subnetOf : computeSubnetForAttestation preset config
       (getCommitteeCountPerSlot current attestation.data.target.epoch) attestation.data.slot
@@ -424,8 +426,8 @@ theorem validateSingleAttestation_eq_accept
         valid = true ∧
         -- The checks of the ancestors and the payload accept.
         ancestry = accept := by
-  rw [validateSingleAttestation_eq atHead subnetOf head clock committeeOf found signature
-    ancestryOf]
+  rw [validateSingleAttestation_eq atHead counted subnetOf head clock committeeOf found
+    signature ancestryOf]
   simp only [Except.ok.injEq, andThen_eq_accept, ignoreUnless_eq_accept, rejectUnless_eq_accept,
     votedBlockOutcome_eq_accept]
   simp
@@ -435,6 +437,9 @@ theorem validateSingleAttestation_eq_accept
 theorem validateSingleAttestation_ignored
     -- The state after the head is `current`.
     (atHead : store.headState config = .ok current)
+    -- The checked read of the count of `current` at the target epoch succeeds.
+    (counted : getCommitteeCountPerSlotChecked current attestation.data.target.epoch =
+      .ok (getCommitteeCountPerSlot current attestation.data.target.epoch))
     -- With the count of `current` at the target epoch, the committee's subnet is `subnet`.
     (subnetOf : computeSubnetForAttestation preset config
       (getCommitteeCountPerSlot current attestation.data.target.epoch) attestation.data.slot
@@ -491,8 +496,8 @@ theorem validateSingleAttestation_ignored
             valid = true ∧
             -- Case 4: the checks of the ancestors or, from Gloas, of the payload ignore it.
             ∃ reason, ancestry = .ignore reason)) := by
-  rw [validateSingleAttestation_eq atHead subnetOf head clock committeeOf found signature
-    ancestryOf]
+  rw [validateSingleAttestation_eq atHead counted subnetOf head clock committeeOf found
+    signature ancestryOf]
   simp only [Except.ok.injEq, andThen_eq_ignore, ignoreUnless_eq_ignore, rejectUnless_ne_ignore,
     ignoreUnless_eq_accept, rejectUnless_eq_accept, votedBlockOutcome_eq_accept,
     votedBlockOutcome_eq_ignore]
@@ -512,6 +517,9 @@ theorem validateSingleAttestation_of_index_out_of_range
     (hasState : attestation.data.beaconBlockRoot ∈ store.blockStates)
     -- The state after the head is `current`.
     (atHead : store.headState config = .ok current)
+    -- The checked read of the count of `current` at the target epoch succeeds.
+    (counted : getCommitteeCountPerSlotChecked current attestation.data.target.epoch =
+      .ok (getCommitteeCountPerSlot current attestation.data.target.epoch))
     -- The committee index is at least the count of `current` at the target epoch.
     (outOfRange : getCommitteeCountPerSlot current attestation.data.target.epoch ≤
       attestation.committeeIndex) :
@@ -521,7 +529,7 @@ theorem validateSingleAttestation_of_index_out_of_range
       .ok (.reject "committee index out of range") := by
   have notLt := UInt64.not_lt.mpr outOfRange
   simp [validateSingleAttestation, dataIndexOutcome, votedBlockOutcome, fresh, validIndex, known,
-    hasState, atHead, notLt, bind, Except.bind, pure, Except.pure]
+    hasState, atHead, counted, notLt, Except.mapError, bind, Except.bind, pure, Except.pure]
 
 /-- A single attestation is rejected on another subnet than the one that the head state gives. -/
 theorem validateSingleAttestation_of_wrong_subnet
@@ -536,6 +544,9 @@ theorem validateSingleAttestation_of_wrong_subnet
     (hasState : attestation.data.beaconBlockRoot ∈ store.blockStates)
     -- The state after the head is `current`.
     (atHead : store.headState config = .ok current)
+    -- The checked read of the count of `current` at the target epoch succeeds.
+    (counted : getCommitteeCountPerSlotChecked current attestation.data.target.epoch =
+      .ok (getCommitteeCountPerSlot current attestation.data.target.epoch))
     -- The committee index is less than the count of `current` at the target epoch.
     (inRange : attestation.committeeIndex <
       getCommitteeCountPerSlot current attestation.data.target.epoch)
@@ -550,7 +561,7 @@ theorem validateSingleAttestation_of_wrong_subnet
         subnetId =
       .ok (.reject "attestation is for wrong subnet") := by
   simp [validateSingleAttestation, dataIndexOutcome, votedBlockOutcome, fresh, validIndex, known,
-    hasState, atHead, inRange, subnetOf, wrong, bind, Except.bind, pure, Except.pure,
+    hasState, atHead, counted, inRange, subnetOf, wrong, bind, Except.bind, pure, Except.pure,
     Except.mapError]
 
 /-- A single attestation is accepted only on the subnet that the head state gives.
@@ -587,15 +598,21 @@ theorem subnet_of_validateSingleAttestation_accept
         | error => simp [head] at accepted
         | ok current =>
           simp only [head] at accepted
+          cases counted : getCommitteeCountPerSlotChecked current
+              attestation.data.target.epoch with
+          | error => simp [counted, Except.mapError] at accepted
+          | ok count =>
+          simp only [counted, Except.mapError] at accepted
+          obtain rfl := getCommitteeCountPerSlotChecked_ok counted
           by_cases hidx : attestation.committeeIndex <
               getCommitteeCountPerSlot current attestation.data.target.epoch
           · simp only [hidx, rejectUnless] at accepted
             cases hsub : computeSubnetForAttestation preset config
                 (getCommitteeCountPerSlot current attestation.data.target.epoch)
                 attestation.data.slot attestation.committeeIndex with
-            | error => simp [hsub, Except.mapError] at accepted
+            | error => simp [hsub] at accepted
             | ok subnet =>
-              simp only [hsub, Except.mapError] at accepted
+              simp only [hsub] at accepted
               by_cases heq : subnet = subnetId
               · exact ⟨current, rfl, hidx, heq ▸ hsub⟩
               · simp [heq, pure, Except.pure] at accepted
@@ -947,6 +964,9 @@ theorem beaconAttestationAttester_eq
 theorem validateBeaconAttestation_eq
     -- The state after the head is `current`.
     (atHead : store.headState config = .ok current)
+    -- The checked read of the count of `current` at the target epoch succeeds.
+    (counted : getCommitteeCountPerSlotChecked current attestation.data.target.epoch =
+      .ok (getCommitteeCountPerSlot current attestation.data.target.epoch))
     -- With the count of `current` at the target epoch, the committee's subnet is `subnet`.
     (subnetOf : computeSubnetForAttestation preset config
       (getCommitteeCountPerSlot current attestation.data.target.epoch) attestation.data.slot
@@ -1004,16 +1024,11 @@ theorem validateBeaconAttestation_eq
         (rejectUnless valid "invalid attestation signature").andThen fun _ =>
         -- Then come the checks of the ancestors, which have their own lemmas.
         ancestry) := by
-  -- The count is read only once the target epoch is the epoch of the slot.
-  --
-  -- The committee of that slot read the same count.
+  -- The later reads happen only once the target epoch is the epoch of the slot.
   by_cases same : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot
-  · have countOk : getCommitteeCountPerSlotChecked state attestation.data.target.epoch =
-        .ok (getCommitteeCountPerSlot state attestation.data.target.epoch) := by
-      rw [same]; exact getCommitteeCountPerSlotChecked_of_getBeaconCommittee committeeOf
-    unfold validateBeaconAttestation
-    simp only [atHead, head, countOk, subnetOf, clock, committeeOf, attesterOf, indexedOf, signature,
-      ancestryOf, bind, Except.bind, pure, Except.pure, Except.mapError, ignoreUnless_andThenM,
+  · unfold validateBeaconAttestation
+    simp only [atHead, counted, head, subnetOf, clock, committeeOf, attesterOf, indexedOf,
+      signature, ancestryOf, bind, Except.bind, pure, Except.pure, Except.mapError, ignoreUnless_andThenM,
       ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen]
     cases votedBlockOutcome store attestation.data.beaconBlockRoot <;> cases time <;>
       simp only [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure,
@@ -1021,15 +1036,21 @@ theorem validateBeaconAttestation_eq
   · have differ : (attestation.data.target.epoch ==
         computeEpochAtSlot preset attestation.data.slot) = false := by simpa using same
     unfold validateBeaconAttestation
-    simp only [clock, differ, bind, Except.bind, pure, Except.pure, ignoreUnless_andThenM,
-      ignoreUnless_andThen, rejectUnless, Bool.false_eq_true, ↓reduceIte]
+    simp only [atHead, counted, subnetOf, clock, differ, bind, Except.bind, pure, Except.pure,
+      Except.mapError, ignoreUnless_andThenM, ignoreUnless_andThen, rejectUnless, Bool.false_eq_true, ↓reduceIte]
     cases votedBlockOutcome store attestation.data.beaconBlockRoot <;> cases time <;>
       simp only [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure]
+    -- The checks before the clock are the same on both sides.
+    all_goals repeat' split
+    all_goals rfl
 
 /-- An attestation is valid exactly when every check passes. -/
 theorem validateBeaconAttestation_eq_accept
     -- The state after the head is `current`.
     (atHead : store.headState config = .ok current)
+    -- The checked read of the count of `current` at the target epoch succeeds.
+    (counted : getCommitteeCountPerSlotChecked current attestation.data.target.epoch =
+      .ok (getCommitteeCountPerSlot current attestation.data.target.epoch))
     -- With the count of `current` at the target epoch, the committee's subnet is `subnet`.
     (subnetOf : computeSubnetForAttestation preset config
       (getCommitteeCountPerSlot current attestation.data.target.epoch) attestation.data.slot
@@ -1080,8 +1101,8 @@ theorem validateBeaconAttestation_eq_accept
         valid = true ∧
         -- The checks of the ancestors accept.
         ancestry = accept := by
-  rw [validateBeaconAttestation_eq atHead subnetOf head clock committeeOf attesterOf indexedOf
-    signature ancestryOf]
+  rw [validateBeaconAttestation_eq atHead counted subnetOf head clock committeeOf attesterOf
+    indexedOf signature ancestryOf]
   simp only [Except.ok.injEq, andThen_eq_accept, ignoreUnless_eq_accept, rejectUnless_eq_accept,
     votedBlockOutcome_eq_accept]
   simp
@@ -1091,6 +1112,9 @@ theorem validateBeaconAttestation_eq_accept
 theorem validateBeaconAttestation_ignored
     -- The state after the head is `current`.
     (atHead : store.headState config = .ok current)
+    -- The checked read of the count of `current` at the target epoch succeeds.
+    (counted : getCommitteeCountPerSlotChecked current attestation.data.target.epoch =
+      .ok (getCommitteeCountPerSlot current attestation.data.target.epoch))
     -- With the count of `current` at the target epoch, the committee's subnet is `subnet`.
     (subnetOf : computeSubnetForAttestation preset config
       (getCommitteeCountPerSlot current attestation.data.target.epoch) attestation.data.slot
@@ -1145,8 +1169,8 @@ theorem validateBeaconAttestation_ignored
             valid = true ∧
             -- Case 4: the finalized checkpoint is not an ancestor of the block voted for.
             ∃ reason, ancestry = .ignore reason)) := by
-  rw [validateBeaconAttestation_eq atHead subnetOf head clock committeeOf attesterOf indexedOf
-    signature ancestryOf]
+  rw [validateBeaconAttestation_eq atHead counted subnetOf head clock committeeOf attesterOf
+    indexedOf signature ancestryOf]
   simp only [Except.ok.injEq, andThen_eq_ignore, ignoreUnless_eq_ignore, rejectUnless_ne_ignore,
     ignoreUnless_eq_accept, rejectUnless_eq_accept, votedBlockOutcome_eq_accept,
     votedBlockOutcome_eq_ignore]
@@ -1157,6 +1181,9 @@ theorem validateBeaconAttestation_ignored
 theorem validateBeaconAttestation_recordAttestation
     -- The state after the head is `current`.
     (atHead : store.headState config = .ok current)
+    -- The checked read of the count of `current` at the target epoch succeeds.
+    (counted : getCommitteeCountPerSlotChecked current attestation.data.target.epoch =
+      .ok (getCommitteeCountPerSlot current attestation.data.target.epoch))
     -- With the count of `current` at the target epoch, the committee's subnet is `subnet`.
     (subnetOf : computeSubnetForAttestation preset config
       (getCommitteeCountPerSlot current attestation.data.target.epoch) attestation.data.slot
@@ -1188,10 +1215,10 @@ theorem validateBeaconAttestation_recordAttestation
         (seen.recordAttestation attestation.data.target.epoch attester) store early attestation
         currentTimeMs subnetId =
       .ok (.ignore "already seen attestation for this epoch and validator") := by
-  rw [validateBeaconAttestation_eq_accept atHead subnetOf head clock committeeOf attesterOf
-    indexedOf signature ancestryOf] at accepted
-  rw [validateBeaconAttestation_eq atHead subnetOf head clock committeeOf attesterOf indexedOf
-    signature ancestryOf]
+  rw [validateBeaconAttestation_eq_accept atHead counted subnetOf head clock committeeOf
+    attesterOf indexedOf signature ancestryOf] at accepted
+  rw [validateBeaconAttestation_eq atHead counted subnetOf head clock committeeOf attesterOf
+    indexedOf signature ancestryOf]
   obtain ⟨known, hasState, inRange, onSubnet, onTime, inEpoch, inRangeVoted, one, size, -, -, -⟩ :=
     accepted
   have epochMatches : (attestation.data.target.epoch ==
@@ -1207,6 +1234,9 @@ theorem validateBeaconAttestation_of_index_out_of_range
     (hasState : attestation.data.beaconBlockRoot ∈ store.blockStates)
     -- The state after the head is `current`.
     (atHead : store.headState config = .ok current)
+    -- The checked read of the count of `current` at the target epoch succeeds.
+    (counted : getCommitteeCountPerSlotChecked current attestation.data.target.epoch =
+      .ok (getCommitteeCountPerSlot current attestation.data.target.epoch))
     -- The index in the data is at least the count of `current` at the target epoch.
     (outOfRange : getCommitteeCountPerSlot current attestation.data.target.epoch ≤
       attestation.data.index) :
@@ -1214,8 +1244,8 @@ theorem validateBeaconAttestation_of_index_out_of_range
     validateBeaconAttestation config checks seen store early attestation currentTimeMs subnetId =
       .ok (.reject "committee index out of range") := by
   have notLt := UInt64.not_lt.mpr outOfRange
-  simp [validateBeaconAttestation, votedBlockOutcome, known, hasState, atHead, notLt, bind,
-    Except.bind, pure, Except.pure]
+  simp [validateBeaconAttestation, votedBlockOutcome, known, hasState, atHead, counted, notLt,
+    bind, Except.bind, pure, Except.pure, Except.mapError]
 
 /-- An attestation is rejected on another subnet than the one that the head state gives. -/
 theorem validateBeaconAttestation_of_wrong_subnet
@@ -1225,6 +1255,9 @@ theorem validateBeaconAttestation_of_wrong_subnet
     (hasState : attestation.data.beaconBlockRoot ∈ store.blockStates)
     -- The state after the head is `current`.
     (atHead : store.headState config = .ok current)
+    -- The checked read of the count of `current` at the target epoch succeeds.
+    (counted : getCommitteeCountPerSlotChecked current attestation.data.target.epoch =
+      .ok (getCommitteeCountPerSlot current attestation.data.target.epoch))
     -- The index in the data is less than the count of `current` at the target epoch.
     (inRange : attestation.data.index <
       getCommitteeCountPerSlot current attestation.data.target.epoch)
@@ -1237,8 +1270,8 @@ theorem validateBeaconAttestation_of_wrong_subnet
     -- At every clock, the attestation is rejected for its subnet.
     validateBeaconAttestation config checks seen store early attestation currentTimeMs subnetId =
       .ok (.reject "attestation is for wrong subnet") := by
-  simp [validateBeaconAttestation, votedBlockOutcome, known, hasState, atHead, inRange, subnetOf,
-    wrong, bind, Except.bind, pure, Except.pure, Except.mapError]
+  simp [validateBeaconAttestation, votedBlockOutcome, known, hasState, atHead, counted, inRange,
+    subnetOf, wrong, bind, Except.bind, pure, Except.pure, Except.mapError]
 
 /-- An attestation is accepted only on the subnet that the head state gives.
 
@@ -1264,15 +1297,21 @@ theorem subnet_of_validateBeaconAttestation_accept
     | error => simp [head] at accepted
     | ok current =>
       simp only [head] at accepted
+      cases counted : getCommitteeCountPerSlotChecked current
+          attestation.data.target.epoch with
+      | error => simp [counted, Except.mapError] at accepted
+      | ok count =>
+      simp only [counted, Except.mapError] at accepted
+      obtain rfl := getCommitteeCountPerSlotChecked_ok counted
       by_cases hidx : attestation.data.index <
           getCommitteeCountPerSlot current attestation.data.target.epoch
       · simp only [hidx, rejectUnless] at accepted
         cases hsub : computeSubnetForAttestation preset config
             (getCommitteeCountPerSlot current attestation.data.target.epoch)
             attestation.data.slot attestation.data.index with
-        | error => simp [hsub, Except.mapError] at accepted
+        | error => simp [hsub] at accepted
         | ok subnet =>
-          simp only [hsub, Except.mapError] at accepted
+          simp only [hsub] at accepted
           by_cases heq : subnet = subnetId
           · exact ⟨current, rfl, hidx, heq ▸ hsub⟩
           · simp [heq, pure, Except.pure] at accepted
@@ -1451,7 +1490,7 @@ theorem validateAggregateInCommittee_eq_accessors :
               cases countOk
               rfl
             | ok count => simp [sizeOk, pure, Except.pure] at countOk
-        simp only [committeeError] <;> rfl
+        simp only [committeeError]
       | ok perSlot => cases getAttestingIndices state signed.message.aggregate <;> rfl
     | ok pair =>
       obtain ⟨active, shuffled⟩ := pair
@@ -1592,8 +1631,8 @@ theorem validateAggregateInCommittee_eq
         getCommitteeCountPerSlotChecked state signed.message.aggregate.data.target.epoch =
           .ok (getCommitteeCountPerSlot state signed.message.aggregate.data.target.epoch) := by
       rw [same]; exact getCommitteeCountPerSlotChecked_of_getBeaconCommittee committeeOf
-    simp only [rootOf, atHead, head, countOk, clock, committeeOf, participantsOf, getValidator, found,
-      selectedOf, signedOf, indexedOf, signature, ancestryOf, bind, Except.bind, pure,
+    simp only [rootOf, atHead, head, countOk, clock, committeeOf, participantsOf, getValidator,
+      found, selectedOf, signedOf, indexedOf, signature, ancestryOf, bind, Except.bind, pure,
       Except.pure, Except.mapError, ignoreUnless_andThenM, ignoreUnless_andThen,
       rejectUnless_andThenM, rejectUnless_andThen, apply_ite (Except.ok (ε := ForkChoiceError))]
     cases votedBlockOutcome store signed.message.aggregate.data.beaconBlockRoot <;> cases time <;>
@@ -1602,11 +1641,14 @@ theorem validateAggregateInCommittee_eq
   · have differ : (signed.message.aggregate.data.target.epoch ==
         computeEpochAtSlot preset signed.message.aggregate.data.slot) = false := by
       simpa using same
-    simp only [rootOf, clock, differ, bind, Except.bind, pure, Except.pure, Except.mapError,
+    simp only [rootOf, atHead, clock, differ, bind, Except.bind, pure, Except.pure, Except.mapError,
       ignoreUnless_andThenM, ignoreUnless_andThen,
       rejectUnless, Bool.false_eq_true, ↓reduceIte, apply_ite (Except.ok (ε := ForkChoiceError))]
     cases votedBlockOutcome store signed.message.aggregate.data.beaconBlockRoot <;> cases time <;>
       simp only [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure]
+    -- The head state's check of the index comes before the clock on both sides.
+    all_goals cases decide (index <
+      getCommitteeCountPerSlot current signed.message.aggregate.data.target.epoch) <;> rfl
 
 /-- An aggregate in its committee is valid exactly when every check passes. -/
 theorem validateAggregateInCommittee_eq_accept
@@ -1730,6 +1772,8 @@ theorem AggregateChecksPass.of_accept
   obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
   obtain ⟨epochOk, accepted⟩ := andThenM_eq_ok_accept.mp accepted
   obtain ⟨state, stateOk, accepted⟩ := bind_ok_iff.mp accepted
+  obtain ⟨_, countOk, accepted⟩ := bind_ok_iff.mp accepted
+  obtain rfl := getCommitteeCountPerSlotChecked_ok (mapError_ok_iff.mp countOk)
   obtain ⟨inRange, accepted⟩ := andThenM_eq_ok_accept.mp accepted
   obtain ⟨committee, committeeOk, accepted⟩ := bind_ok_iff.mp accepted
   obtain ⟨sizedOk, accepted⟩ := andThenM_eq_ok_accept.mp accepted

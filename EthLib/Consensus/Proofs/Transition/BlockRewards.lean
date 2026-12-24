@@ -254,15 +254,15 @@ private theorem le_foldl_syncReward_of_signed (reward proposerReward : Gwei)
     · have := raised ⟨m, member, same⟩
       omega
 
-/-- From Altair, running the sync aggregate step again changes its result or fails.
+/-- Before Izar, running the sync aggregate step again changes its result or fails.
 
 It needs a positive reward, and every member of the committee to have signed. -/
 theorem processSyncAggregate_replay_ne {checks : SignatureChecks}
-    {altair : .altair ≤ fork} {aggregate : SyncAggregate preset}
-    (run : SyncAggregateRun config checks state altair aggregate) (positive : 0 < run.reward)
+    {during : .altair ≤ fork ∧ fork < .izar} {aggregate : SyncAggregate preset}
+    (run : SyncAggregateRun config checks state during aggregate) (positive : 0 < run.reward)
     (signed : ∀ m ∈ (run.members.zip aggregate.syncCommitteeBits.bits.toArray).toList,
       m.2 = true) :
-    processSyncAggregate config checks run.result altair aggregate ≠ .ok run.result := by
+    processSyncAggregate config checks run.result during aggregate ≠ .ok run.result := by
   intro same
   rw [processSyncAggregate_replay, ← Array.foldlM_toList] at same
   obtain ⟨first, rest, split⟩ := List.exists_cons_of_ne_nil run.members_ne_nil

@@ -96,7 +96,7 @@ theorem processSyncCommitteeUpdates_next {during : .altair ≤ fork ∧ fork < .
   exact drawnOk
 
 /-- A successful sync committee update computes the next epoch without wrapping. -/
-theorem processSyncCommitteeUpdates_epoch {during : .during ≤ fork ∧ fork < .izar}
+theorem processSyncCommitteeUpdates_epoch {during : .altair ≤ fork ∧ fork < .izar}
     (computed : processSyncCommitteeUpdates state during = .ok after) :
     addChecked (getCurrentEpoch state) 1 = .ok (getCurrentEpoch state + 1) := by
   unfold processSyncCommitteeUpdates at computed
@@ -112,7 +112,7 @@ theorem processSyncCommitteeUpdates_epoch {during : .during ≤ fork ∧ fork < 
 /-- The sync committee update fails exactly when the next epoch overflows or a needed draw fails. -/
 theorem processSyncCommitteeUpdates_eq_error_iff
     -- The fork is from Altair to Heze.
-    {during : .during ≤ fork ∧ fork < .izar}
+    {during : .altair ≤ fork ∧ fork < .izar}
     -- The error is any error of a transition.
     {error : TransitionError} :
     -- The update fails with `error` exactly in one of two cases.
@@ -159,7 +159,7 @@ theorem processSyncCommitteeUpdates_eq_error_iff
     simp [bind, Except.bind, overflow, eq_comm]
 
 /-- Outside the last epoch of a period, a successful sync committee update changes nothing. -/
-theorem processSyncCommitteeUpdates_eq_of_inside {during : .during ≤ fork ∧ fork < .izar}
+theorem processSyncCommitteeUpdates_eq_of_inside {during : .altair ≤ fork ∧ fork < .izar}
     (inside : (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD ≠ 0)
     (computed : processSyncCommitteeUpdates state during = .ok after) : after = state :=
   Except.ok.inj (computed.symm.trans
@@ -168,7 +168,7 @@ theorem processSyncCommitteeUpdates_eq_of_inside {during : .during ≤ fork ∧ 
 /-- In the last epoch of a period, the update makes the next committee current. -/
 theorem processSyncCommitteeUpdates_boundary
     -- The fork is from Altair to Heze.
-    {during : .during ≤ fork ∧ fork < .izar} {next : Epoch}
+    {during : .altair ≤ fork ∧ fork < .izar} {next : Epoch}
     {drawn : SyncCommittee preset}
     -- The epoch after that of `state` is `next`, with no overflow.
     (nextOk : addChecked (getCurrentEpoch state) 1 = .ok next)
@@ -191,7 +191,7 @@ theorem processSyncCommitteeUpdates_boundary
     Except.bind, Except.mapError, ↓reduceIte, sameDraw, drawOk, pure, Except.pure]
 
 /-- In the last epoch of a period, a successful update stores the draw from the state before it. -/
-theorem processSyncCommitteeUpdates_draw {during : .during ≤ fork ∧ fork < .izar}
+theorem processSyncCommitteeUpdates_draw {during : .altair ≤ fork ∧ fork < .izar}
     (boundary : (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0)
     (computed : processSyncCommitteeUpdates state during = .ok after) :
     getNextSyncCommittee state = .ok (after.nextSyncCommittee during).value :=
@@ -206,7 +206,7 @@ theorem processSyncCommitteeUpdates_draw {during : .during ≤ fork ∧ fork < .
 It draws the same committee again, so both committees are then that draw.
 
 The slot loop runs epoch processing once per epoch, so it applies this update at most once there. -/
-theorem processSyncCommitteeUpdates_twice {during : .during ≤ fork ∧ fork < .izar}
+theorem processSyncCommitteeUpdates_twice {during : .altair ≤ fork ∧ fork < .izar}
     (boundary : (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0)
     (computed : processSyncCommitteeUpdates state during = .ok after) :
     processSyncCommitteeUpdates after during =

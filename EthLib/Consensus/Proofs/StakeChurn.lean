@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.AttestingSets
 public import EthLib.Consensus.Proofs.Churn
+import EthLib.Base.Proofs.Nat
 import Batteries.Data.UInt
 
 /-!
@@ -28,29 +29,20 @@ variable {preset : Preset} {fork : Base.Fork}
 
 It is also the core entry churn. -/
 def exitChurnAt (config : Config) (preset : Preset) (total : Gwei) : Nat :=
-  (roundToIncrement preset (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
-    (total / config.CHURN_LIMIT_QUOTIENT_GLOAS))).toNat
+  let share := max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+    (total.toNat / config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat)
+  share - share % preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
 /-- The consolidation churn of one epoch at a total, from Gloas. -/
 def consolidationChurnAt (config : Config) (preset : Preset) (total : Gwei) : Nat :=
-  (roundToIncrement preset (total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat
+  let share := total.toNat / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat
+  share - share % preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
 /-- The activation churn of one epoch at a total, from Gloas: the exit churn up to a maximum.
 
 The pending deposits take it. -/
 def activationChurnAt (config : Config) (preset : Preset) (total : Gwei) : Nat :=
   min config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat (exitChurnAt config preset total)
-
-/-- Rounding down to an increment keeps the order of two amounts. -/
-theorem roundToIncrement_toNat_mono {a b : Gwei} (le : a.toNat ≤ b.toNat) :
-    (roundToIncrement preset a).toNat ≤ (roundToIncrement preset b).toNat := by
-  rw [toNat_roundToIncrement, toNat_roundToIncrement]
-  -- Each side is its quotient by the increment times the increment.
-  generalize preset.EFFECTIVE_BALANCE_INCREMENT.toNat = n
-  have left := Nat.div_add_mod a.toNat n
-  have right := Nat.div_add_mod b.toNat n
-  have quotient := Nat.mul_le_mul_left n (Nat.div_le_div_right (c := n) le)
-  omega
 
 /-! ## The limit read in a state -/
 
@@ -59,9 +51,10 @@ theorem getExitChurnLimit_eq_exitChurnAt {config : Config} {state : BeaconState 
     {total churn : Gwei} (totalOk : getTotalActiveBalance state = .ok total)
     (computed : getExitChurnLimit config state = .ok churn) :
     churn.toNat = exitChurnAt config preset total := by
-  obtain ⟨read, readOk, -, rfl⟩ := getExitChurnLimit_ok_iff.mp computed
+  obtain ⟨read, readOk, -, rounded⟩ := getExitChurnLimit_ok_iff.mp computed
   rw [totalOk] at readOk
   cases readOk
+  rw [toNat_roundToIncrement rounded, UInt64.toNat_max, UInt64.toNat_div]
   rfl
 
 /-- The consolidation churn of a state from Gloas is its function at the total that it reads. -/
@@ -70,13 +63,12 @@ theorem getConsolidationChurnLimit_eq_consolidationChurnAt {config : Config}
     (totalOk : getTotalActiveBalance state = .ok total)
     (computed : getConsolidationChurnLimit config state = .ok churn) :
     churn.toNat = consolidationChurnAt config preset total := by
-  simp only [getConsolidationChurnLimit, gloas, ↓reduceIte, liftArith, bind_ok_iff,
-    mapError_ok_iff, divChecked_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-  obtain ⟨read, readOk, share, ⟨-, value⟩, rfl⟩ := computed
+  obtain ⟨read, readOk, -, rounded⟩ :=
+    (getConsolidationChurnLimit_ok_iff_of_gloas gloas).mp computed
   rw [totalOk] at readOk
   cases readOk
-  unfold consolidationChurnAt
-  rw [UInt64.toNat_inj.mp (value.trans (UInt64.toNat_div _ _).symm)]
+  rw [toNat_roundToIncrement rounded, UInt64.toNat_div]
+  rfl
 
 /-- The activation churn of a state from Gloas is its function at the total that it reads. -/
 theorem getActivationChurnLimit_eq_activationChurnAt {config : Config}
@@ -112,8 +104,7 @@ theorem getCoreEntryChurnLimit_eq_exitChurnAt {config : Config}
 theorem exitChurnAt_mono (config : Config) {total total' : Gwei}
     (le : total.toNat ≤ total'.toNat) :
     exitChurnAt config preset total ≤ exitChurnAt config preset total' := by
-  apply roundToIncrement_toNat_mono
-  rw [UInt64.toNat_max, UInt64.toNat_max, UInt64.toNat_div, UInt64.toNat_div]
+  apply rounded_mono
   have := Nat.div_le_div_right (c := config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat) le
   omega
 
@@ -121,8 +112,7 @@ theorem exitChurnAt_mono (config : Config) {total total' : Gwei}
 theorem consolidationChurnAt_mono (config : Config) {total total' : Gwei}
     (le : total.toNat ≤ total'.toNat) :
     consolidationChurnAt config preset total ≤ consolidationChurnAt config preset total' := by
-  apply roundToIncrement_toNat_mono
-  rw [UInt64.toNat_div, UInt64.toNat_div]
+  apply rounded_mono
   exact Nat.div_le_div_right le
 
 /-- The activation churn grows with the total. -/
@@ -234,9 +224,6 @@ theorem exitChurnAt_le_add (config : Config) {total total' : Gwei}
     exitChurnAt config preset total' ≤ exitChurnAt config preset total +
       (total'.toNat - total.toNat) / config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat +
         preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
-  unfold exitChurnAt
-  rw [toNat_roundToIncrement, toNat_roundToIncrement, UInt64.toNat_max, UInt64.toNat_max,
-    UInt64.toNat_div, UInt64.toNat_div]
   exact rounded_share_le_add _ _ _ _ _ le
 
 /-- The consolidation churn at a larger total is at most that at a smaller one, plus the share. -/
@@ -245,10 +232,8 @@ theorem consolidationChurnAt_le_add (config : Config) {total total' : Gwei}
     consolidationChurnAt config preset total' ≤ consolidationChurnAt config preset total +
       (total'.toNat - total.toNat) / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat +
         preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
-  unfold consolidationChurnAt
-  rw [toNat_roundToIncrement, toNat_roundToIncrement, UInt64.toNat_div, UInt64.toNat_div]
   have := rounded_share_le_add 0 preset.EFFECTIVE_BALANCE_INCREMENT.toNat
     config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat total.toNat total'.toNat le
-  simpa only [Nat.zero_max] using this
+  simpa only [consolidationChurnAt, Nat.zero_max] using this
 
 end EthLib.Consensus

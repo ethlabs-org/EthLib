@@ -175,7 +175,7 @@ private theorem validatorKeysKept_slashValidator {state after : BeaconState pres
   have marked : ValidatorKeysKept run.exited run.marked :=
     .setValidator run.validatorOk run.markedOk id
   have balances : run.result.validators = run.marked.validators := by
-    rw [run.validators_result, increaseBalance_validators run.lastOk,
+    rw [run.validators_result, increaseBalance_validators run.whistleblowerPaidOk,
       increaseBalance_validators run.raisedOk, decreaseBalance_validators run.loweredOk]
   exact (validatorKeysKept_initiateValidatorExit run.exitedOk).trans
     (marked.trans (.of_validators balances))

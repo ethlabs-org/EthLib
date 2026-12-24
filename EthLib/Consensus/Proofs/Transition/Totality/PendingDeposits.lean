@@ -653,12 +653,15 @@ theorem processPendingDeposits_total
     (depositWaits state (state.finalizedCheckpoint.epoch * preset.SLOTS_PER_EPOCH))
     (getCurrentEpoch state + 1) (state.depositBalanceToConsume electra + churn)
     (applyPendingDeposit config checks) ready (by
-      rintro s d ds c ⟨_, _, _, r, _⟩; omega) (by
+      rintro s d ds c ⟨_, _, _, r, _⟩
+      have := preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
+      omega) (by
       rintro s d ds c ⟨m, p, i, r, f, slot⟩
       simp [pendingAmount] at f
       exact ⟨m, p, i, by simp at r; omega, by unfold pendingAmount; omega, slot⟩) (by
       rintro s d ds c _ ⟨m, p, i, r, f, slot⟩
       simp only [List.length_cons] at r
+      have limit := preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
       have split : pendingAmount (d :: ds) = d.amount.toNat + pendingAmount ds := by
         simp [pendingAmount]
       rw [split] at f

@@ -631,7 +631,7 @@ theorem processEpoch_exists_ok_of_run
           { inputs.fit with scorePenalty := penalty } fitFork.2
           (fun validator => UInt64.le_iff_toNat_le.mp
             (capBoundAt_le_capMaxAt conditions.caps fork validator))
-          conditions.lookahead last room (by omega) (by omega)
+          conditions.lookahead (fun _ => conditions.rounds) last room (by omega) (by omega)
           (loadLe.trans load.1) shaped.balancesMatch shaped.participationMatches
           shaped.inactivityScoresMatch shaped.capped
           (storedBound := shaped.storedBound (Nat.le_trans (by decide) pq))

@@ -213,13 +213,16 @@ private theorem getCommitteeAssignment_of_epochCommittees {state : BeaconState p
     exact within
   unfold epochCommittees at rowsOk
   obtain ⟨slots, slotsOk, rowsOk⟩ := bind_ok_iff.mp rowsOk
+  -- The checked count of committees that the answer reads is the pure count.
+  obtain ⟨perSlot, countOk, rowsOk⟩ := bind_ok_iff.mp rowsOk
+  obtain rfl := getCommitteeCountPerSlotChecked_ok countOk
   obtain ⟨⟨active, shuffled⟩, shuffleOk, rowsOk⟩ := bind_ok_iff.mp rowsOk
   let positions := slots.flatMap (fun slot => (List.range
     (getCommitteeCountPerSlot state epoch).toNat).map (fun committeeIndex =>
       (slot, committeeIndex.toUInt64)))
   have slotsOk := mapError_ok_iff.mp slotsOk
   have positionsOk : committeePositions state epoch = .ok positions := by
-    simp [committeePositions, positions, slotsOk, bind, Except.bind, Except.mapError,
+    simp [committeePositions, positions, slotsOk, countOk, bind, Except.bind, Except.mapError,
       pure, Except.pure]
   have mapped : positions.mapM
       (committeeRow (preset := preset) (getCommitteeCountPerSlot state epoch) active shuffled) =
@@ -260,8 +263,9 @@ private theorem attesterDuties_count_of_assigned {state : BeaconState preset for
       -- Each copy of the validator in the request gives it one duty.
       obtain ⟨validator, -, headOk⟩ := bind_ok_iff.mp headOk
       rw [assigned] at headOk
-      simp only [Except.mapError, bind, Except.bind, pure, Except.pure,
-        Except.ok.injEq] at headOk
+      cases countOk : getCommitteeCountPerSlotChecked state epoch <;>
+        simp only [countOk, Except.mapError, bind, Except.bind, pure, Except.pure,
+          Function.comp_apply, reduceCtorEq, Except.ok.injEq] at headOk
       subst headOk
       rw [List.filterMap_cons_some (f := id) rfl, List.filter_cons_of_pos (by simp),
         List.length_cons, ih tailOk, List.count_cons_self]
@@ -914,13 +918,12 @@ private theorem getCommitteeCountPerSlotChecked_of_assigned {state : BeaconState
     {epoch : Epoch} {index : ValidatorIndex} {committee : Array ValidatorIndex}
     {committeeIndex : CommitteeIndex} {slot : Slot}
     (assigned :
-      getCommitteeAssignment state epoch index = .ok (some (committee, committeeIndex, slot))) :
+      getCommitteeAssignment state epoch index =
+        .ok (some { committee, committeeIndex, slot })) :
     getCommitteeCountPerSlotChecked state epoch = .ok (getCommitteeCountPerSlot state epoch) := by
   obtain ⟨slotEpoch, -, computed, -⟩ := getCommitteeAssignment_sound assigned
-  unfold getBeaconCommittee at computed
-  obtain ⟨⟨_, _⟩, shuffleOk, -⟩ := bind_ok_iff.mp computed
-  rw [slotEpoch] at shuffleOk
-  exact getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk
+  have counted := getCommitteeCountPerSlotChecked_of_getBeaconCommittee computed
+  rwa [slotEpoch] at counted
 
 /-- The duty lookup of a validator of the state succeeds when its committee assignment does. -/
 private theorem attesterDuty_exists {state : BeaconState preset fork} {epoch : Epoch}
@@ -2347,7 +2350,7 @@ theorem attesterDuties_lookup {state : BeaconState preset fork} {epoch : Epoch}
   rw [requestedValidator, mapError_ok_iff, getValidator_eq_ok_iff] at requested
   obtain ⟨assignment, -, made⟩ := bind_ok_iff.mp made
   match assignment, made with
-  | some (committee, committeeIndex, slot), made =>
+  | some { committee, committeeIndex, slot }, made =>
     obtain ⟨count, -, made⟩ := bind_ok_iff.mp made
     simp only [pure, Except.pure, Except.ok.injEq, Option.some.injEq] at made
     subst made

@@ -202,7 +202,7 @@ inductive Fork where
 
   An export whose rules at this fork are missing rejects it as not yet specified.
 
-  [8081]: https://eips.ethereum.org/EIPS/eip-8081 -/
+  [8081]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8081.md -/
   | hegota
   /-- Izar changes the consensus layer.
 
@@ -212,7 +212,7 @@ inductive Fork where
 
   EthLib does not hold its rules yet: a state at Izar runs the rules of Heze, and PQ follows it.
 
-  [8530]: https://eips.ethereum.org/EIPS/eip-8530 -/
+  [8530]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8530.md -/
   | izar
   /-- PQ, the post-quantum upgrade, changes the consensus layer.
 
@@ -224,7 +224,7 @@ inductive Fork where
 
   An export whose rules at this fork are missing rejects it as not yet specified.
 
-  [8530]: https://eips.ethereum.org/EIPS/eip-8530 -/
+  [8530]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8530.md -/
   | pq
   deriving DecidableEq, Ord, Repr
 

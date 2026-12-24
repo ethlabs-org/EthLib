@@ -45,11 +45,13 @@ theorem findValidatorByPubkey_map_val_of_validatorKeys {post : Base.Fork}
     simp [Function.comp_def]
   rw [search, search, keys]
 
-/-- From Electra, a consolidation request on the state that it returned returns that state.
+/-- From Electra until Izar, a consolidation request on the state that it returned returns that state.
 
 So a copy that directly follows the request changes nothing, when the delay is positive. -/
 theorem processConsolidationRequest_replay_noop {electra : .pectra ≤ fork}
     {request : ConsolidationRequest}
+    -- The fork is before Izar, which adds a cap on the consolidated balance.
+    (early : fork < .izar)
     -- The withdrawability delay is positive, so a queued source exits before `FAR_FUTURE_EPOCH`.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The request takes `state` to `after`.
@@ -68,6 +70,7 @@ theorem processConsolidationRequest_replay_noop {electra : .pectra ≤ fork}
   have total : getTotalActiveBalance after = getTotalActiveBalance state :=
     DirectSafety.total_active_congr (step.2.mono (getCurrentEpoch_le_activityFixedEpoch state))
       epoch (effectiveKept_consolidationRequest computed)
+      (Nat.lt_trans early (by decide)) (Nat.lt_trans early (by decide))
   have churn :
       getConsolidationChurnLimit config after = getConsolidationChurnLimit config state := by
     simp only [getConsolidationChurnLimit, getActivationExitChurnLimit, getBalanceChurnLimit, total]
@@ -116,8 +119,10 @@ theorem processConsolidationRequest_replay_noop {electra : .pectra ≤ fork}
       rw [← sourceValue] at read
       simpa using read
     obtain ⟨limit, limitOk, -⟩ := accepted.churn
+    have notIzar : ¬ .izar ≤ fork := Nat.not_le_of_lt early
     unfold processConsolidationRequest
-    simp only [accepted.different, beq_iff_eq, ↓reduceIte, bind, Except.bind, pure, Except.pure,
+    simp only [notIzar, decide_false, Bool.false_and, Bool.false_or, Bool.false_eq_true,
+      accepted.different, beq_iff_eq, ↓reduceIte, bind, Except.bind, pure, Except.pure,
       liftAccessor, liftArith, Except.mapError, churn, limitOk, sourceFound, targetFound,
       sourceChecked, targetChecked, sourceIs, notFar, Bool.and_eq_true]
     repeat' split

@@ -202,7 +202,7 @@ theorem isAncestor_getHead_of_stakeAgainstNode_add_lt_of_gloas
     -- The fork is Gloas or later.
     (gloas : .glamsterdam ≤ fork)
     -- The justified state determines which validators count and their effective balances.
-    (stateOk : store.checkpointState store.justifiedCheckpoint = .ok state)
+    (stateOk : store.getCheckpointState config store.justifiedCheckpoint = .ok state)
     -- The store computes its viable nodes.
     (tree : store.getFilteredNodeTree config = .ok nodes)
     -- At least one node of the block is viable.
@@ -214,7 +214,7 @@ theorem isAncestor_getHead_of_stakeAgainstNode_add_lt_of_gloas
     -- The block is from an earlier slot.
     (after : block.slot < current)
     -- The voters for the block are active and unslashed in the justified state.
-    {backers : Finset ℕ} (active : backers ⊆ voters state)
+    {backers : Finset ℕ} (active : backers ⊆ forkVoters state)
     -- Their latest votes count for its pending node or a node below it.
     (support : ∀ i ∈ backers, ∃ node, store.latestNode i.toUInt64 = some node ∧
       (nodeTree lower).Ancestor (some root, none) node)
@@ -258,12 +258,12 @@ theorem isAncestor_getHead_of_stakeAgainstNode_add_lt_of_gloas
   intro p _ c _ d _ _ cChild dChild toward other
   -- Each vote at or below the pending node counts for the child on the path to it.
   have onPath : stake (balanceAt state) backers ≤
-      weight (voters state) (balanceAt state) (nodeView lower nodes) c.toModel := by
+      weight (forkVoters state) (balanceAt state) (nodeView lower nodes) c.toModel := by
     refine stake_mono fun i hi => ?_
     obtain ⟨node, latest, under⟩ := support i hi
     exact Finset.mem_filter.mpr ⟨active hi, node, latest, toward.trans under⟩
   -- Every vote for a sibling conflicts with the pending node.
-  have offPath : weight (voters state) (balanceAt state) (nodeView lower nodes) d.toModel ≤
+  have offPath : weight (forkVoters state) (balanceAt state) (nodeView lower nodes) d.toModel ≤
       store.stakeAgainstNode lower state root := by
     refine stake_mono fun i hi => ?_
     obtain ⟨member, m, latest, below⟩ := Finset.mem_filter.mp hi

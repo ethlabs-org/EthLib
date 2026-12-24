@@ -369,7 +369,7 @@ abbrev XMSSSignature := Vector UInt8 XMSS_SIGNATURE_SIZE.toNat
 
 The signature is BLS before Izar, and leanXMSS from Izar, as [EIP-8530][eip-8530] specifies.
 
-[eip-8530]: https://github.com/ethereum/EIPs/blob/94433ac718cc93de3a0cc1ce674c019ccd4d1d5f/EIPS/eip-8530.md#keys-and-signatures
+[eip-8530]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8530.md#keys-and-signatures
 -/
 structure SignedBeaconBlockHeader (fork : Fork) where
   /-- The header. -/

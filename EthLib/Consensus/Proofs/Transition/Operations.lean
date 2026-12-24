@@ -449,8 +449,7 @@ theorem attestationCommitteesSize_of_attesterShuffle {data : AttestationData}
   | nil => rfl
   | cons index rest =>
     simp only [attestationCommitteesSize, attestationCommitteesSizeOf, countOk, shuffleOk,
-      getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk, liftAccessor,
-      Except.mapError, bind, Except.bind]
+      liftAccessor, Except.mapError, bind, Except.bind]
     -- The left side checks the first index twice, and a check that passed passes again.
     cases ensure (index < getCommitteeCountPerSlot state data.target.epoch)
       (TransitionError.committeeIndexOutOfRange index

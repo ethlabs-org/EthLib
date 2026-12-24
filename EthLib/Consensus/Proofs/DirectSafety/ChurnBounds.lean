@@ -88,7 +88,9 @@ theorem mem_keysAt_epoch_of_indexable {fork : Fork} {state : BeaconState preset 
 
 /-- Before PQ, an index is active exactly when it names a validator active at the epoch.
 
-Each position of the registry must fit 64 bits. -/
+Each position of the registry must fit 64 bits.
+
+The fork must be before PQ, where an active validator attests. -/
 theorem mem_getActiveValidatorIndices_of_beforePq {fork : Fork} {state : BeaconState preset fork}
     (before : fork < .pq) (indexable : state.RegistryIndexable) {epoch : Epoch}
     {index : ValidatorIndex} :
@@ -154,8 +156,8 @@ The boundary support is unslashed, so the exiting validator is unslashed too.
 
 Each position of the registry must fit 64 bits. -/
 theorem mem_boundary_iff_of_indexable {fork : Fork} (state : BeaconState preset fork)
-    (indexable : state.RegistryIndexable) (unique : PubkeysDistinct state)
-    (key : Cryptography.Bls.BLSPubkey) :
+    (beforePq : fork < .pq) (indexable : state.RegistryIndexable)
+    (unique : PubkeysDistinct state) (key : Cryptography.Bls.BLSPubkey) :
     key ∈ recentKeys state \ activeKeys state ↔
       (∃ (i : Nat) (v : Validator), state.validators.data[i]? = some v ∧ v.pubkey = key ∧
         v.activationEpoch.toNat < (getCurrentEpoch state).toNat ∧
@@ -172,7 +174,12 @@ theorem mem_boundary_iff_of_indexable {fork : Fork} (state : BeaconState preset 
       (by simpa [validatorKeys] using keys)
     subst j
     rfl
-  have member := mem_keysAt_epoch_of_indexable indexable
+  have member (epoch : Epoch) (key : Cryptography.Bls.BLSPubkey) :
+      key ∈ keysAt state (getActiveValidatorIndices state epoch) ↔
+        ∃ (i : Nat) (v : Validator), state.validators.data[i]? = some v ∧ v.pubkey = key ∧
+          isActiveValidator v epoch = true := by
+    simpa only [isAttestingAtFork_of_lt beforePq] using
+      mem_keysAt_epoch_of_indexable indexable (.of_lt beforePq state) epoch key
   simp only [Finset.mem_sdiff, recentKeys, Finset.mem_filter, Finset.mem_union, activeKeys]
   constructor
   · rintro ⟨⟨current | previous, unslashed⟩, absent⟩
@@ -203,7 +210,7 @@ theorem mem_boundary_iff {fork : Fork} (state : BeaconState preset fork)
       (∃ (i : Nat) (v : Validator), state.validators.data[i]? = some v ∧ v.pubkey = key ∧
         v.activationEpoch.toNat < (getCurrentEpoch state).toNat ∧
         v.exitEpoch.toNat = (getCurrentEpoch state).toNat) ∧ ¬ SlashedAt state key :=
-  mem_boundary_iff_of_indexable state
+  mem_boundary_iff_of_indexable state (Nat.lt_trans early (by decide))
     (BeaconState.RegistryWithinLimit.indexable (state.validators.size_le early)) unique key
 
 /-- Boundary weight is at most the effective stake of the cohort exiting at this epoch.

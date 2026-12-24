@@ -431,7 +431,6 @@ theorem getCommitteeAssignment_eq (state : BeaconState preset fork) (epoch : Epo
           | error _ => rfl
           | ok pair =>
             obtain ⟨active, shuffled⟩ := pair
-            simp only [getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk]
             exact findCommitteeOf_eq shuffleOk validatorIndex inEpoch
     · simp only [within, ↓reduceIte]
 
@@ -723,9 +722,6 @@ theorem getCommitteeAssignment_error {state : BeaconState preset fork} {epoch : 
     split at failed
     · cases failed
     split at failed
-    rcases bind_eq_error failed with refused | ⟨_, -, failed⟩
-    · obtain ⟨error, -, rfl⟩ := mapError_eq_error refused
-      exact .inr (.inl ⟨error, rfl⟩)
     · exact .inr (.inl (findCommitteeOf_error failed))
     -- Without the shuffle, the search fails with the error of one committee.
     · obtain ⟨_, -, failed⟩ := exists_of_findSomeM?_eq_error failed
@@ -792,7 +788,7 @@ theorem getCommitteeAssignment_exists {state : BeaconState preset fork} {epoch :
     unfold getCommitteeAssignment
     rcases positions with _ | ⟨first, rest⟩ <;>
       simp only [addChecked_of_lt nextFits, positioned, shuffleOk, within, Except.mapError, bind,
-        Except.bind, ↓reduceIte, getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk]
+        Except.bind, ↓reduceIte]
     · exact ⟨none, rfl⟩
     -- A listed position has a slot, so an epoch has at least one.
     have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by
@@ -1457,7 +1453,8 @@ theorem onPayloadAttestationMessage_getPayloadAttestationMessageSignature
   -- Before Izar the committee has `PTC_SIZE` seats.
   have bound : 0 < preset.PTC_SIZE.toNat := by
     have positive := first.pos
-    rwa [ptcSize, ite_eq_right (Nat.not_le_of_lt before)] at positive
+    have notIzar : ¬Fork.izar ≤ fork := Nat.not_le_of_lt before
+    rwa [ptcSize, ite_eq_right notIzar] at positive
   have valid := validatePtcMessage_getPayloadAttestationMessageSignature (store := store)
     before signed found keyed bound current
   have stateOk : store.blockState message.data.beaconBlockRoot = .ok state := by
@@ -1466,8 +1463,7 @@ theorem onPayloadAttestationMessage_getPayloadAttestationMessageSignature
   rw [atSlot] at seated
   simp only [stateOk, atSlot, seated, positions, valid, bind, Except.bind, ne_eq,
     not_true_eq_false, ↓reduceIte, Except.mapError, List.isEmpty_cons, Bool.false_and,
-    Bool.false_eq_true, pure, Except.pure] <;>
-    rfl
+    Bool.false_eq_true]
 
 /-- The root of preferences reads only the root of the genesis validators of the state. -/
 theorem proposerPreferencesSigningRoot_of_genesisValidatorsRoot {config : Config}

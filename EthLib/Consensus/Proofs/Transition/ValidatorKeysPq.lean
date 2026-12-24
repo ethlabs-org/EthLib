@@ -42,10 +42,6 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 
 /-! ## The witness -/
 
-/-- The keys of the builders of a state, from Gloas, in registry order. -/
-def builderKeys (state : BeaconState preset fork) : List BLSPubkey :=
-  if gloas : .glamsterdam ≤ fork then (state.builders gloas).data.toList.map (·.pubkey) else []
-
 /-- Two different BLS keys of the list derive one XMSS key.
 
 `compute_legacy_xmss_pubkey` hashes the BLS key and one domain byte with Keccak-256.
@@ -499,7 +495,8 @@ def Step.legacyKeys {before after : ForkedBeaconState preset} :
   | .slot _ =>
     if before.fork < .izar ∧ .izar ≤ after.fork then
       match advanceSlot config checks before.state with
-      | .ok advanced => validatorKeys advanced ++ builderKeys advanced
+      | .ok advanced => validatorKeys advanced ++
+          (if gloas : .glamsterdam ≤ before.fork then builderKeys advanced gloas else [])
       | .error _ => []
     else []
   | .block .. => []

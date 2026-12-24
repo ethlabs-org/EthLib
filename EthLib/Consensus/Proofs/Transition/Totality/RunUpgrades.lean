@@ -688,7 +688,7 @@ private theorem RunBounded.of_upgradeToGloas {pre : BeaconState preset .fusaka}
     cases done
     rw [← Array.foldlM_toList] at foldedOk
     have := foldlM_onboardDeposit_builders foldedOk
-    simpa [upgradeFields, toGloasList] using this
+    simpa [upgradeGloasFields, toGloasList] using this
   obtain ⟨root, window, builders, pending, rfl, funded⟩ := upgradeToGloas_steps computed
   have supply : balanceSum pre + pendingAmount (pending (by decide)).data.toList ≤
       balanceSum pre + pendingDepositSum pre := by
@@ -704,7 +704,7 @@ private theorem RunBounded.of_upgradeToGloas {pre : BeaconState preset .fusaka}
     (by rw [pendingDepositSum_of_electra (by decide)]; exact supply) effective load holds.exits
     (fun _ _ => rfl) rfl (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
     (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) rfl (by decide) (fun _ _ => rfl)
-    (fun _ => ⟨by simp [upgradeFields], by
+    (fun _ => ⟨by simp [upgradeGloasFields], by
       have := Nat.zero_le (preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat *
         (pre.latestBlockHeader.slot.toNat + 1))
       have := Nat.zero_le start.builders.toNat

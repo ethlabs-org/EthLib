@@ -514,6 +514,9 @@ theorem processAttesterSlashing_replay_noneSlashed {config : Config} {checks : S
         isValidIndexedAttestation config checks after indexed = .ok true :=
     fun valid => isValidIndexedAttestation_of_signerKeys valid (fun index _ => keys index)
       (by rw [frame.forkVersions]) frame.genesisValidatorsRoot
+      -- From PQ the check reads the registered XMSS keys, which the slashing keeps as well.
+      fun _ index member => getValidatorXmssPubkey_eq_of_keyFields_prefix frame.keyFieldsPrefix _
+        (isValidIndexedAttestation_lt_size valid index member)
   refine (processAttesterSlashing_eq_noneSlashed_iff conflict (stays valid1) (stays valid2)).mpr ?_
   intro index member validator found
   cases unslashed : validator.slashed

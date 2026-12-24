@@ -105,9 +105,16 @@ def exitReserveBoundWithin (config : Config) (p : Preset) (fork : Fork) (total :
   -- Each epoch adds the exit churn and the consolidation churn of that balance.
   --
   -- Two largest effective balances cover the exit and the consolidation that overshoot their churn.
-  epochs * ((roundToIncrement p (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
-      (total / config.CHURN_LIMIT_QUOTIENT_GLOAS))).toNat +
-    (roundToIncrement p (total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat) +
+  --
+  -- Each churn is a share of the total, rounded down to whole increments.
+  epochs * ((max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+        (total.toNat / config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat) -
+      max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+        (total.toNat / config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat) %
+          p.EFFECTIVE_BALANCE_INCREMENT.toNat) +
+    (total.toNat / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat -
+      total.toNat / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat %
+        p.EFFECTIVE_BALANCE_INCREMENT.toNat)) +
   2 * (capMaxAt p fork).toNat
 
 /-- Take mainnet before PQ, with 16384 seats of 2048 ETH.
@@ -356,50 +363,10 @@ theorem Store.mem_getCommitteesBetweenSlots_of_attesting {config : Config}
     lastRead ((getCommitteeCountPerSlot reference epoch).toNat - 1)
       (by simp only [UInt64.toNat_one] at perPos; omega)
   rw [sameCommittees] at committeeOk
-  -- Its checked cut gives the bound on the active validators times the committees.
-  obtain ⟨active', shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee committeeOk
-  have indicesFit := getActiveValidatorIndicesChecked_of_attesterShuffle shuffleOk
-  obtain ⟨seed, position, count, seedOk, positionEq, countEq, cut⟩ :=
-    getBeaconCommittee_ok committeeOk
-  rw [lastEpoch] at indicesFit seedOk positionEq countEq cut
-  simp only [computeCommittee, bind_ok_iff] at cut
-  obtain ⟨permuted, permutedOk, sliced⟩ := cut
-  have bound := fits_of_shuffledCommittee sliced
-  simp only [List.size_toArray] at bound
-  have countLt := (getCommitteeCountPerSlot reference epoch).toNat_lt
-  rw [positionEq, lastPlace, Nat.toUInt64_eq, UInt64.toNat_ofNat',
-    Nat.mod_eq_of_lt (by omega)] at bound
-  -- The last position plus one is the count of committees of the epoch.
-  have fits : (getActiveValidatorIndices reference epoch).length *
-      ((getCommitteeCountPerSlot reference epoch).toNat * preset.SLOTS_PER_EPOCH.toNat) <
-        2 ^ 64 := by
-    simp only [UInt64.toNat_one] at perPos
-    obtain ⟨s, hs⟩ : ∃ s, preset.SLOTS_PER_EPOCH.toNat = s + 1 :=
-      ⟨_, (Nat.succ_pred_eq_of_pos positive).symm⟩
-    obtain ⟨c, hc⟩ : ∃ c, (getCommitteeCountPerSlot reference epoch).toNat = c + 1 :=
-      ⟨_, (Nat.succ_pred_eq_of_pos perPos).symm⟩
-    rw [hs, hc, Nat.add_sub_cancel, Nat.add_sub_cancel] at bound
-    rw [hs, hc]
-    have same : s * (c + 1) + c + 1 = (c + 1) * (s + 1) := by
-      rw [Nat.mul_comm s, Nat.mul_succ]
-      omega
-    rw [← same]
-    exact bound
-  -- So the active validators number below `2^64`, and the shuffle bounds them by `2^40`.
-  have lengthLt : (getActiveValidatorIndices reference epoch).length < 2 ^ 64 := by
-    simp only [UInt64.toNat_one] at perPos
-    have countPos : 1 ≤ (getCommitteeCountPerSlot reference epoch).toNat *
-        preset.SLOTS_PER_EPOCH.toNat := Nat.mul_pos perPos positive
-    exact Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right _ countPos) fits
-  have small := (computeShuffledPermutation_ok permutedOk).1
-  simp only [List.size_toArray, UInt64.toNat_ofNat', Nat.mod_eq_of_lt lengthLt] at small
   have slotsFit : (epoch.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64 := by omega
   -- The committees of the epoch hold the validator, at a slot of the epoch.
   obtain ⟨slot, index, found, slotEpoch, below, foundOk, member⟩ :=
-    exists_mem_getBeaconCommittee indicesFit seedOk (by
-      intro zero
-      rw [zero] at positive
-      simp at positive) slotsFit small fits active
+    exists_mem_getBeaconCommittee_of_last positive lastEpoch lastPlace slotsFit committeeOk active
   have slotNat := congrArg UInt64.toNat slotEpoch
   rw [epochOf] at slotNat
   have slotLow : epoch.toNat * preset.SLOTS_PER_EPOCH.toNat ≤ slot.toNat := by

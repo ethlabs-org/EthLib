@@ -1047,7 +1047,7 @@ private theorem caller_margin_sets
   · intro v supporter
     obtain ⟨balances, read, listed, -⟩ := Store.mem_supportersOf supporter
     rcases Store.forkChoiceBalances_ok_cases read with ⟨notPq, rfl⟩ | ⟨pq, indices, indicesOk, rfl⟩
-    · obtain ⟨validator, found, attesting⟩ := Store.attesting_of_mem_supportersOf registry supporter
+    · obtain ⟨validator, found, attesting⟩ := Store.attesting_of_mem_supportersOf indexable supporter
       exact Store.mem_countedMembers.mpr ⟨inRange v supporter, ⟨validator, found, fun _ => attesting⟩,
         fun pq => absurd pq notPq⟩
     · obtain ⟨validator, found, -, inIndices⟩ := Store.mem_unslashedBalancesOf indexable listed

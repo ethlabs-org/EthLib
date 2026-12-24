@@ -27,19 +27,6 @@ open Base
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- A block carries at most `MAX_DEPOSITS` deposits of the deposit contract.
-
-From Gloas it carries none. -/
-theorem blockDepositCount_le {fork : Fork} (body : BeaconBlockBody preset fork) :
-    blockDepositCount body ≤ preset.MAX_DEPOSITS.toNat := by
-  unfold blockDepositCount
-  split
-  · rename_i before
-    have bound := (body.deposits (Nat.lt_trans before (by decide))).bound
-    have notGloas : ¬ Fork.glamsterdam ≤ fork := Nat.not_le_of_lt before
-    simpa only [notGloas, ↓reduceIte] using bound
-  · exact Nat.zero_le _
-
 /-- A slot with its upgrades adds at most one epoch of pending deposits per epoch it crosses.
 
 It does not move the current epoch back. -/

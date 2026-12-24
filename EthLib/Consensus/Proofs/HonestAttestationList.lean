@@ -669,8 +669,9 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
         below committeeOk source
         (fun index signer => registered index (mem_honestSigners.mp signer).2)
         (sum committee committeeOk) proposer head
-      refine ⟨middle, processed, fun _ attestersOk =>
-        length_attesters_le_size (AttestingSetsInRange.of_lt beforePq _) attestersOk,
+      refine ⟨middle, processed, fun _ attestersOk => by
+          have le := length_attesters_le_size (AttestingSetsInRange.of_lt beforePq _) attestersOk
+          exact le,
         fun index ⟨rooted, other, otherOk, inside, honestIndex⟩ => ?_⟩
       rw [committeeOk, Except.ok.injEq] at otherOk
       subst otherOk
@@ -824,8 +825,9 @@ theorem foldlM_processAttestation_honestSlotAggregate {budget scoreBound : Nat}
         (by rw [← slotEpoch]; exact committeesOk)
         (by rw [← slotEpoch]; exact shuffleRoom) source
         registered (sum committees committeesOk) proposer head
-      refine ⟨middle, processed, fun _ attestersOk =>
-        length_attesters_le_size (AttestingSetsInRange.of_lt beforePq _) attestersOk,
+      refine ⟨middle, processed, fun _ attestersOk => by
+          have le := length_attesters_le_size (AttestingSetsInRange.of_lt beforePq _) attestersOk
+          exact le,
         fun index ⟨rooted, committeeIndex, committee, below, committeeOk, inside, honestIndex⟩ =>
           ?_⟩
       exact flagged rooted committee (mem_of_mapM_getBeaconCommittee committeesOk

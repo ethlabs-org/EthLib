@@ -83,23 +83,27 @@ private theorem active_partials_le {gloas : Bool} {g x y : ForkedBeaconState pre
       (events.map (Apriori.Internal.floorPartialDebit (UInt64.ofNat i.toNat))).sum).sum ≤
       -- That sum is at most the withdrawal budget of the window, with the Gloas flag.
       Apriori.withdrawalBudgetWith (config := config) gloas x high := by
-  obtain ⟨genesis, parameters, caps, aligned, flag, endEpoch, guard, small, -⟩ := id supported
+  obtain ⟨genesis, parameters, caps, aligned, flag, endEpoch, guard, small, early⟩ := id supported
   have xIndexable := (run_justified_separated shared genesis).1.registryIndexable
-  rw [active_sum_eq x xIndexable fun n =>
+  have xEarly : x.fork < .izar :=
+    Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
+  have xBefore : x.fork < .pq := Nat.lt_trans xEarly (by decide)
+  rw [active_sum_eq x xIndexable xBefore fun n =>
     (events.map (Apriori.Internal.floorPartialDebit (UInt64.ofNat n))).sum]
   refine (Apriori.Internal.stopped_partial_occurrences_any_fork shared genesis tail endEpoch
     replayed _ (fun _ => events) (fun n member => ?_) fun _ _ => List.prefix_refl _).trans ?_
-  · obtain ⟨v, found, _⟩ := active_position x xIndexable member
+  · obtain ⟨v, found, _⟩ := active_position x xIndexable xBefore member
     exact (Array.getElem?_eq_some_iff.mp found).1
-  have unit := Apriori.Internal.ceiling_unit_of_guardWith shared genesis aligned electra guard
+  have unit := Apriori.Internal.ceiling_unit_of_guardWith shared genesis aligned electra xEarly
+    guard
   exact Apriori.Internal.run_partials_le_paid_of_endpoint_floorOn shared genesis tail electra
-    gloas flag high endEpoch guard aligned unit
-    (fun head headFlag within found read =>
+    gloas flag early high endEpoch guard aligned unit
+    (fun head headFlag headEarly within found read =>
       Apriori.Internal.otherCredit_le_allowanceWith_electra shared genesis head caps aligned
-        electra gloas headFlag twoSlots high within guard read)
-    (fun head rest headFlag before total read =>
+        electra gloas headFlag headEarly twoSlots high within guard read)
+    (fun head rest headFlag headEarly before total read =>
       Apriori.Internal.floor_all_runs_electraWith shared genesis parameters caps aligned gloas
-        guard electra twoSlots head headFlag
+        guard electra twoSlots head headFlag headEarly
         (fun later => (registryGrows_of_chainSteps rest.chainSteps).trans
           (small (Nat.le_trans later (fork_le_of_chainSteps rest.chainSteps))))
         (by omega) total read)
@@ -119,7 +123,7 @@ theorem lossCorrection_le_lossBudgetWith {gloas : Bool} {g x y : ForkedBeaconSta
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
     -- The losses of the unslashed keys active at `x` are at most the budget through `high + 1`.
     lossCorrection x events ≤ lossBudgetWith (config := config) gloas x high := by
-  obtain ⟨genesis, parameters, caps, aligned, -, endEpoch, guard, -⟩ := id supported
+  obtain ⟨genesis, parameters, caps, aligned, -, endEpoch, guard, -, late⟩ := id supported
   by_cases pre : x.fork < .pectra
   · -- Before Electra the branch ends before Electra, and the budget does not read the flag.
     have early : y.fork < .pectra :=
@@ -134,7 +138,7 @@ theorem lossCorrection_le_lossBudgetWith {gloas : Bool} {g x y : ForkedBeaconSta
     exact bound
   have electra : .pectra ≤ x.fork := Nat.le_of_not_lt pre
   unfold lossBudgetWith
-  exact lossCorrection_le_of_activeWith shared tail supported twoSlots bands replayed
+  exact lossCorrection_le_of_activeWith shared tail supported late twoSlots bands replayed
     (active_penalties_le shared tail supported twoSlots electra replayed)
     (active_partials_le shared tail supported twoSlots electra replayed)
 
@@ -178,6 +182,8 @@ theorem lossCorrection_le_lossBudgetWith_of_guard {g x y : ForkedBeaconState pre
     (caps : CapOrder preset)
     -- Each largest effective balance of the preset is a whole number of increments.
     (aligned : MaxEffectiveBalancesAligned preset)
+    -- The run ends before Izar.
+    (early : y.fork < .izar)
     -- With the Gloas flag off, the run ends before Gloas.
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     -- From Gloas, the registry at `y` has at most `2^40` keys, the flag of a builder index.
@@ -199,7 +205,8 @@ theorem lossCorrection_le_lossBudgetWith_of_guard {g x y : ForkedBeaconState pre
     exists_cut_balanceEvents tail high startEpoch
   exact lossCorrection_le_lossBudgetWith shared pre
     ⟨genesis, parameters, caps, aligned, fun off => Nat.lt_of_le_of_lt forkLe (flag off),
-      endEpoch, guard, fun later => sizeLe.trans (room (Nat.le_trans later forkLe))⟩
+      endEpoch, guard, fun later => sizeLe.trans (room (Nat.le_trans later forkLe)),
+      Nat.lt_of_le_of_lt forkLe early⟩
     twoSlots bands (same.trans replayed)
 
 end

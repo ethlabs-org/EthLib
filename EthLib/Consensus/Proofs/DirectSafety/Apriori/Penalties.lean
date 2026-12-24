@@ -536,7 +536,8 @@ private theorem segment_penalties_le {g x m n : ForkedBeaconState preset}
     activeStake_prefix_witnessOn shared genesis toM electra gloas mFlag mEarly high
       (by omega) guard aligned unit
       (fun head headFlag headEarly within found ok => otherCredit_le_allowanceWith_electra
-        shared genesis head caps aligned electra gloas headFlag headEarly twoSlots high within guard ok)
+        shared genesis head caps aligned electra gloas headFlag headEarly twoSlots high
+          within guard ok)
       (fun head reach headFlag headEarly before total ok =>
         floor head (reach.append mid) headFlag headEarly (by omega) total ok)
   have ceilingM := activeStake_same_epoch inner
@@ -1031,7 +1032,8 @@ private theorem LedgerCuts.roundLedger_of_floor (gloas : Bool)
       early high endEpoch guard aligned unit
       (fun head headFlag headEarly within found read =>
         otherCredit_le_allowanceWith_electra shared genesis head caps aligned electra gloas
-          headFlag headEarly twoSlots high within guard read)
+          headFlag headEarly twoSlots high
+        within guard read)
       floor replayed)
 
 /-- The cohort keys of `x` still retained at `cutoff`, as a queue of virtual consolidations.
@@ -2954,8 +2956,10 @@ private theorem issuance_of_endpoint_floor {g x y : ForkedBeaconState preset}
     issued⟩ := activeStake_prefix_witnessOn shared genesis tail electra gloas flag
       early high endEpoch guard aligned unit
       (fun head headFlag headEarly within found ok => otherCredit_le_allowanceWith_electra
-        shared genesis head caps aligned electra gloas headFlag headEarly twoSlots high within guard ok)
-      (fun head reach headFlag headEarly earlier => floor head reach headFlag headEarly (Nat.le_of_lt earlier))
+        shared genesis head caps aligned electra gloas headFlag headEarly twoSlots high
+          within guard ok)
+      (fun head reach headFlag headEarly earlier =>
+        floor head reach headFlag headEarly (Nat.le_of_lt earlier))
   have rFlag : gloas = false → r.fork < .glamsterdam := fun unset =>
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) (flag unset)
   have rEarly : r.fork < .izar :=
@@ -3033,7 +3037,8 @@ private theorem eligible_le_ceiling_of_floor {g x z y : ForkedBeaconState preset
     activeStake_prefix_witnessOn shared genesis toZ electra gloas zFlag zEarly high
       (by omega) guard aligned unit
       (fun head headFlag headEarly within events ok => otherCredit_le_allowanceWith_electra
-        shared genesis head caps aligned electra gloas headFlag headEarly twoSlots high within guard ok)
+        shared genesis head caps aligned electra gloas headFlag headEarly twoSlots high
+          within guard ok)
       (fun head reach headFlag headEarly earlier =>
         floor head (reach.append post) headFlag headEarly (by omega))
   have retained := eligible_le_retained_anchor shared genesis caps guard electra pre inner
@@ -3041,7 +3046,8 @@ private theorem eligible_le_ceiling_of_floor {g x z y : ForkedBeaconState preset
   have rFlag : gloas = false → r.fork < .glamsterdam := fun unset =>
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) (zFlag unset)
   have bound := retained_anchor_le_ceiling shared genesis pre caps aligned electra gloas
-    rFlag (Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) zEarly) twoSlots high (by rw [same] at before; omega) guard beforeOk issued
+    rFlag (Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) zEarly) twoSlots high
+    (by rw [same] at before; omega) guard beforeOk issued
   have indices : ix x z = ix x r := by simp only [ix, same]
   rw [indices]
   exact retained.trans bound
@@ -3075,7 +3081,7 @@ private theorem penaltyProducer_of_prior_floor {g x y : ForkedBeaconState preset
   apply penaltyProducer_of_floor shared tail high gloas supported twoSlots electra unit floor
     (fun pre post _ before => ?_) events replayed
   exact (eligible_le_ceiling_of_floor shared genesis caps aligned electra twoSlots pre post gloas
-    flag high endEpoch before guard unit floor).trans (Nat.le_add_right _ _)
+    flag early high endEpoch before guard unit floor).trans (Nat.le_add_right _ _)
 
 /-- A floor step that reads only strictly earlier epochs gives the floor throughout the window. -/
 theorem floor_by_epoch_inductionWith {x : ForkedBeaconState preset} {high : Nat}
@@ -3171,29 +3177,30 @@ private theorem floor_all_runs {g x : ForkedBeaconState preset} {high : Nat}
   -- Both feed the floor at `u`, which assumes no floor or eligible fact at the epoch of `u`.
   --
   -- The registry only grows along the branch, so a state before `u` has room when `u` has it.
-  intro u head uFlag uSmall within
+  intro u head uFlag uEarly uSmall within
   refine floor_by_epoch_inductionWith gloas (fun v => (gloas = false → v.fork < .glamsterdam) ∧
-    (.glamsterdam ≤ v.fork → v.state.validators.data.size ≤ 2 ^ 40)) ?_ head ⟨uFlag, uSmall⟩
-    within
+    v.fork < .izar ∧ (.glamsterdam ≤ v.fork → v.state.validators.data.size ≤ 2 ^ 40)) ?_ head
+    ⟨uFlag, uEarly, uSmall⟩ within
   intro u head admitted within strict total computed
   have unit := ceiling_unit_of_guardWith shared genesis aligned electra
-    (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps head.chainSteps) early)
-      (by decide)) guard
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps head.chainSteps) admitted.2.1) guard
   have floorOn : ∀ {v : ForkedBeaconState preset}, Run config checks x v →
       Run config checks v u → (gloas = false → v.fork < .glamsterdam) → v.fork < .izar →
       (getCurrentEpoch v.state).toNat < (getCurrentEpoch u.state).toNat → ∀ total,
         getTotalActiveBalance v.state = .ok total →
         stakeFloorAtWith config gloas x high (ix x v) ≤ total.toNat :=
-    fun earlier reach vFlag => strict earlier ⟨vFlag, fun later =>
+    fun earlier reach vFlag vEarly => strict earlier ⟨vFlag, vEarly, fun later =>
       (registryGrows_of_chainSteps reach.chainSteps).trans
-        (admitted.2 (Nat.le_trans later (fork_le_of_chainSteps reach.chainSteps)))⟩
+        (admitted.2.2 (Nat.le_trans later (fork_le_of_chainSteps reach.chainSteps)))⟩
   exact endpoint_floor_le_total shared head gloas
-    ⟨genesis, parameters, caps, aligned, admitted.1, within, guard, admitted.2⟩ electra twoSlots
-    unit (fun head headFlag within found ok => otherCredit_le_allowanceWith_electra shared genesis
-      head caps aligned electra gloas headFlag twoSlots high within guard ok) floorOn
+    ⟨genesis, parameters, caps, aligned, admitted.1, within, guard, admitted.2.2,
+      admitted.2.1⟩ electra twoSlots
+    unit (fun head headFlag headEarly within found ok => otherCredit_le_allowanceWith_electra
+      shared genesis head caps aligned electra gloas headFlag headEarly twoSlots high within guard
+      ok) floorOn
     (fun pre post _ before => (eligible_le_ceiling_of_floor shared genesis caps aligned
-      electra twoSlots pre post gloas admitted.1 high within before guard unit floorOn).trans
-      (Nat.le_add_right _ _)) producer computed
+      electra twoSlots pre post gloas admitted.1 admitted.2.1 high within before guard unit
+      floorOn).trans (Nat.le_add_right _ _)) producer computed
 
 /-- From Electra, the reward and sync credits of a branch fit the issuance envelope. -/
 private theorem issuance_of_floor_all_runs {g x y : ForkedBeaconState preset}
@@ -3217,8 +3224,8 @@ private theorem issuance_of_floor_all_runs {g x y : ForkedBeaconState preset}
   obtain ⟨genesis, parameters, caps, aligned, _, endEpoch, guard, small, -⟩ := supported
   -- The floor at every epoch through the end of the branch comes from an induction on the epoch.
   exact issuance_of_endpoint_floor shared tail high gloas support twoSlots electra
-    (fun head reach headFlag within total read => floor_all_runs shared genesis parameters caps
-      aligned gloas guard electra twoSlots producer head headFlag
+    (fun head reach headFlag headEarly within total read => floor_all_runs shared genesis
+      parameters caps aligned gloas guard electra twoSlots producer head headFlag headEarly
       (fun later => (registryGrows_of_chainSteps reach.chainSteps).trans
         (small (Nat.le_trans later (fork_le_of_chainSteps reach.chainSteps))))
       (within.trans endEpoch) total read)
@@ -3277,7 +3284,8 @@ theorem floor_all_runs_electra {g x : ForkedBeaconState preset} {high : Nat}
         getTotalActiveBalance u.state = .ok total →
         stakeFloorAt config x high (ix x u) ≤ total.toNat :=
   fun head early => floor_all_runs_electraWith shared genesis parameters caps aligned false guard
-    electra twoSlots head (fun _ => early) (registry_small_of_early early)
+    electra twoSlots head (fun _ => early) (Nat.lt_trans early (by decide))
+    (registry_small_of_early early)
 
 /-- From Electra, this is the penalty bound of a branch with every floor proved. -/
 theorem penaltyProducer_electraWith {g x y : ForkedBeaconState preset}
@@ -3299,8 +3307,8 @@ theorem penaltyProducer_electraWith {g x y : ForkedBeaconState preset}
   have support := supported
   obtain ⟨genesis, parameters, caps, aligned, _, endEpoch, guard, small, -⟩ := supported
   exact penaltyProducer_of_prior_floor shared tail high gloas support twoSlots electra
-    (fun head reach headFlag before total read => floor_all_runs_electraWith shared genesis
-      parameters caps aligned gloas guard electra twoSlots head headFlag
+    (fun head reach headFlag headEarly before total read => floor_all_runs_electraWith shared
+      genesis parameters caps aligned gloas guard electra twoSlots head headFlag headEarly
       (fun later => (registryGrows_of_chainSteps reach.chainSteps).trans
         (small (Nat.le_trans later (fork_le_of_chainSteps reach.chainSteps))))
       (by omega) total read) events replayed
@@ -3369,20 +3377,22 @@ theorem ceilingFloor_electraWith {g x y : ForkedBeaconState preset}
     -- The total active balance at `y` is at least the floor `T_minus` at its epoch.
     ∀ total, getTotalActiveBalance y.state = .ok total →
       stakeFloorAtWith config gloas x high (ix x y) ≤ total.toNat := by
-  obtain ⟨genesis, parameters, caps, aligned, flag, endEpoch, guard, small, -⟩ := id supported
-  have unit := ceiling_unit_of_guardWith shared genesis aligned electra guard
-  have ceilings := activeStake_le_ceilingOn shared genesis tail electra gloas flag high
+  obtain ⟨genesis, parameters, caps, aligned, flag, endEpoch, guard, small, early⟩ := id supported
+  have unit := ceiling_unit_of_guardWith shared genesis aligned electra
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) guard
+  have ceilings := activeStake_le_ceilingOn shared genesis tail electra gloas flag early high
     endEpoch guard aligned unit
-    (fun head headFlag within events read => otherCredit_le_allowanceWith_electra shared genesis
-      head caps aligned electra gloas headFlag twoSlots high within guard read)
-    (fun head reach headFlag before total read => floor_all_runs_electraWith shared genesis
-      parameters caps aligned gloas guard electra twoSlots head headFlag
+    (fun head headFlag headEarly within events read => otherCredit_le_allowanceWith_electra
+      shared genesis head caps aligned electra gloas headFlag headEarly twoSlots high
+        within guard read)
+    (fun head reach headFlag headEarly before total read => floor_all_runs_electraWith shared
+      genesis parameters caps aligned gloas guard electra twoSlots head headFlag headEarly
       (fun later => (registryGrows_of_chainSteps reach.chainSteps).trans
         (small (Nat.le_trans later (fork_le_of_chainSteps reach.chainSteps))))
       (by omega) total read)
   exact ⟨ceilings.1, ceilings.2,
     floor_all_runs_electraWith shared genesis parameters caps aligned gloas guard electra twoSlots
-      tail flag small endEpoch⟩
+      tail flag early small endEpoch⟩
 
 theorem ceilingFloor_electra {g x y : ForkedBeaconState preset}
     -- The run `shared` leads to the start `x`, and the branch `tail` from `x` to `y`.
@@ -3420,8 +3430,8 @@ theorem LedgerCuts.roundLedger_closed_electraWith (gloas : Bool)
       (getCurrentEpoch u.state).toNat < (getCurrentEpoch y.state).toNat → ∀ total,
       getTotalActiveBalance u.state = .ok total →
       stakeFloorAtWith config gloas x high (ix x u) ≤ total.toNat :=
-    fun head reach headFlag before total read => floor_all_runs_electraWith shared genesis
-      parameters caps aligned gloas guard electra twoSlots head headFlag
+    fun head reach headFlag headEarly before total read => floor_all_runs_electraWith shared genesis
+      parameters caps aligned gloas guard electra twoSlots head headFlag headEarly
       (fun later => (registryGrows_of_chainSteps reach.chainSteps).trans
         (small (Nat.le_trans later (fork_le_of_chainSteps reach.chainSteps))))
       (by omega) total read
@@ -3429,7 +3439,7 @@ theorem LedgerCuts.roundLedger_closed_electraWith (gloas : Bool)
     (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) guard
   exact ledger.roundLedger_of_floor gloas shared supported electra twoSlots strict
     (fun pre post _ before => (eligible_le_ceiling_of_floor shared genesis caps aligned
-      electra twoSlots pre post gloas flag high endEpoch before guard unit strict).trans
+      electra twoSlots pre post gloas flag early high endEpoch before guard unit strict).trans
         (Nat.le_add_right _ _))
 
 theorem LedgerCuts.roundLedger_closed_electra
@@ -3788,8 +3798,9 @@ private theorem pre_segment_penalties_le
   have within : ix x m ≤ driftHorizon x high + 1 := by unfold ix driftHorizon; omega
   apply segment_penalties_core shared supported.1
     (pre_altair shared (toM.append mid) high supported early) (.inr early)
-    high false supported.2.2.2.2.2.2 toM mid (fun _ => Nat.lt_trans early (by decide)) endpoint
-    ?_ ?_ starts (fun head _ headFlag => floor head (headFlag rfl)) eligible replayed
+    high false supported.2.2.2.2.2.2 toM mid (fun _ => Nat.lt_trans early (by decide))
+    (Nat.lt_trans early (by decide)) endpoint ?_ ?_ starts
+    (fun head _ headFlag _ => floor head (headFlag rfl)) eligible replayed
   · intro total totalOk
     have value := (getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok totalOk)).2.2
     rw [value]

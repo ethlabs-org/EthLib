@@ -563,7 +563,7 @@ The withdrawal sweep pays only a nonzero address (`is_fully_withdrawable_validat
 
 So a refund record with the zero address is never withdrawable, and its balance is not refunded.
 
-[EIP-8365]: https://eips.ethereum.org/EIPS/eip-8365#deposit-processing
+[EIP-8365]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8365.md#deposit-processing
 -/
 def applyPendingDeposit (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (deposit : PendingDeposit) :

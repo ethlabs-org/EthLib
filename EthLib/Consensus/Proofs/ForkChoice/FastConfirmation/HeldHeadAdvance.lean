@@ -232,7 +232,7 @@ theorem HeldHeadAdvanceInputs.chainWitness {start : RunStart} {step : BlockStep}
       (show s.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs by omega)
       budgeted (Run.signersAtEnds_of_pq pq run) opened
       (inputs.charged s heldS run)
-    exact ⟨run.blockSpent, startEpoch, blocks + count, budgeted.2, chain, fits, cover⟩
+    exact ⟨run.spent, startEpoch, blocks + count, budgeted.2, chain, fits, cover⟩
   have forward := e.forwardReachableWith (anchorState := anchorState)
     (anchorBlock := anchorBlock) inputs.stores k w member
   -- Each held state of the store within the horizon has such a run, by induction on its slot.

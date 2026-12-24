@@ -66,7 +66,7 @@ private theorem block {L : List PendingConsolidation} {e : Epoch} {fork : Fork}
     · obtain ⟨w, read, kept⟩ := life.validators _ v found
       have exit := kept.exitEpoch assigned
       exact .inr ⟨w, read, by rw [exit]; exact later, by rw [exit]; exact assigned⟩
-  · obtain ⟨w, read, later, assigned⟩ := new c fresh
+  · obtain ⟨w, read, later, assigned, -⟩ := new.1 c fresh
     exact .inr ⟨w, read, UInt64.lt_of_le_of_lt epoch later, assigned⟩
 
 /-- An epoch stage drops at most a prefix of the queue and keeps every assigned exit. -/

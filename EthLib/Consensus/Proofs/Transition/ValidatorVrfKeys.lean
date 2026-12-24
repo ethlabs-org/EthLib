@@ -91,7 +91,7 @@ private theorem slashValidator {slashedIndex : ValidatorIndex}
   obtain ⟨run, done⟩ := slashValidator_ok computed
   refine (initiateValidatorExit run.exitedOk).trans <|
     (setValidator run.validatorOk run.markedOk rfl).trans (of_data ?_)
-  rw [done, run.validators_result, increaseBalance_validators run.lastOk,
+  rw [done, run.validators_result, increaseBalance_validators run.whistleblowerPaidOk,
     increaseBalance_validators run.raisedOk, decreaseBalance_validators run.loweredOk]
 
 /-- A new validator joins at the end of the registry. -/
@@ -426,6 +426,9 @@ private theorem epochStage {stage : EpochStage}
     · unfold processHistoricalRootsUpdate at edge
       simp only [bind_ok_iff, liftAccessor_ok] at edge
       obtain ⟨_, _, edge⟩ := edge
+      -- A span of no epoch is an error.
+      split at edge
+      · cases edge
       split at edge
       · simp only [bind_ok_iff, liftSsz_ok, pure, Except.pure, Except.ok.injEq] at edge
         obtain ⟨_, _, _, _, rfl⟩ := edge

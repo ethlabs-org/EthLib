@@ -93,7 +93,7 @@ theorem forkOfScheduledDigest_of_found {genesisValidatorsRoot : Root} {digest : 
 
 Izar runs the rules of Heze until task 525 stage 2, so its wire types are known. -/
 theorem forkOfScheduledDigest_izar {genesisValidatorsRoot : Root} {digest : ForkDigest}
-    {start : Epoch} (found : forkOfDigest config genesisValidatorsRoot digest = some start)
+    {start : Epoch} (found : firstEpochOfDigest config genesisValidatorsRoot digest = some start)
     (scheduled : start ≠ FAR_FUTURE_EPOCH) (izar : config.consensusForkAtEpoch start = .izar) :
     forkOfScheduledDigest config genesisValidatorsRoot digest = .ok .izar := by
   rw [← izar]
@@ -103,7 +103,7 @@ theorem forkOfScheduledDigest_izar {genesisValidatorsRoot : Root} {digest : Fork
 
 With `allowPq` it names PQ. -/
 theorem forkOfScheduledDigest_pq {genesisValidatorsRoot : Root} {digest : ForkDigest}
-    {start : Epoch} (found : forkOfDigest config genesisValidatorsRoot digest = some start)
+    {start : Epoch} (found : firstEpochOfDigest config genesisValidatorsRoot digest = some start)
     (scheduled : start ≠ FAR_FUTURE_EPOCH) (pq : config.consensusForkAtEpoch start = .pq) :
     forkOfScheduledDigest config genesisValidatorsRoot digest =
         .error (.forkNotSpecified .pq) ∧

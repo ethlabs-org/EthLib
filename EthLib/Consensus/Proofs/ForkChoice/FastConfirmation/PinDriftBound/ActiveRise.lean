@@ -1190,6 +1190,8 @@ private theorem prefix_prologue
   rw [Run.snoc_append_eq] at replayedC
   obtain ⟨e1, replayed1, t, rfl⟩ := Run.balanceEvents_prefix pre _ highC _ replayedC
   exact ⟨v, rfl, e1, t, replayed1, rfl, fun electra => Internal.prefix_deposits_clean h electra pre
+    (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps
+      ((Run.nil.snoc step).append post).chainSteps) h.beforeIzar) (by decide))
     highC replayed1 v (by simpa using (Bool.and_eq_true_iff.mp flag).1)⟩
 
 /-- The credits of a key over the run before a step are at most those over the whole run. -/

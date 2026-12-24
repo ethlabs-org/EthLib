@@ -1806,7 +1806,8 @@ theorem otherCredit_le_allowanceAt_electra {g x y : ForkedBeaconState preset}
     -- The funding credits other than rewards and sync credits fit the allowance read at `x`.
     (events.map otherCredit).sum ≤ whistleblowerAllowanceAt (config := config) x high :=
   otherCredit_le_allowanceAtWith_electra shared genesis tail caps aligned electra false
-    (fun _ => early) (Nat.lt_trans early (by decide)) twoSlots high endEpoch guard replayed issued deposited
+    (fun _ => early) (Nat.lt_trans early (by decide)) twoSlots high endEpoch guard replayed
+    issued deposited
 
 /-- The scheduled cohort is already funded by the initial pre-active reserve. -/
 private theorem scheduled_reserve_le_pre {g x : ForkedBeaconState preset}

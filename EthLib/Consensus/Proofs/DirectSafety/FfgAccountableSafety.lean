@@ -517,9 +517,9 @@ theorem accountable_safety_slack_of_forked_runs {β : Type*} [Preorder β] {bloc
   have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by omega
   -- Each branch finalizes its checkpoint with its own active sets, hence with `V` and `U`.
   have finalLeft := Models.Ffg.SlackFinalized.congr_sets leftSets
-    ((shared.append toLeft).slackFinalized genesis positive window apart meetsLeft)
+    ((shared.append toLeft).slackFinalized genesis leftBefore positive window apart meetsLeft)
   have finalRight := Models.Ffg.SlackFinalized.congr_sets rightSets
-    ((shared.append toRight).slackFinalized genesis positive window apart meetsRight)
+    ((shared.append toRight).slackFinalized genesis rightBefore positive window apart meetsRight)
   -- Join the two derivations under the unions of their weights and votes.
   obtain ⟨h₁, h₂⟩ := Models.Ffg.SlackFinalized.union finalLeft finalRight
   let V₀ := unslashedSetAt x.state

@@ -1661,9 +1661,20 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
         slotEpoch (fun g member => (indexed g member).1)
       obtain ⟨balances, previous, current, payments, shaped⟩ :=
         foldlM_processAttestation_shape (by decide) attestedOk
+      -- So each attestation has the same attesters in both states.
+      have sameSets : ∀ (pq : Fork.pq ≤ .pq) (epoch : Epoch),
+          getAttestingSet attested pq epoch = getAttestingSet input pq epoch := fun _ _ => by
+        rw [shaped]; rfl
+      have sameAttesters : ∀ attestation,
+          getAttestingIndices attested attestation = getAttestingIndices input attestation :=
+        fun attestation => getAttestingIndices_eq_of_eq (by rw [shaped]) (by rw [shaped])
+          attestation fun pq => sameSets pq _
       refine ⟨attested, attestedOk, fun g member rooted m mIn => ?_,
         fun _ => ⟨spent, holdsA, participationA⟩,
-        fun _ => ⟨count, by rw [shaped]; exact counted, capped⟩⟩
+        fun _ => ⟨count, by
+          unfold getOrbitAttestationSignatureCount at counted ⊢
+          simp only [sameSets, sameAttesters]
+          exact counted, capped⟩⟩
       have flag := flagged g member
         (by simp only [getBlockRoot, getBlockRootAtSlot_congr slotI kept.blockRoots]; exact rooted)
         m mIn

@@ -159,6 +159,11 @@ theorem keys_size_le_of_indexedCall {fork : Fork} {state : BeaconState preset fo
     {indexed : IndexedAttestation preset fork} {call : Array BLSPubkey × ByteArray × BLSSignature}
     (called : indexedCall config state indexed = some call) :
     call.1.size ≤ preset.largestAttesters := by
+  -- Only before Izar does an indexed attestation give a call.
+  unfold indexedCall at called
+  split at called
+  swap
+  · cases called
   have sized := size_of_checkCall_eq_some called
   have limit := indexed.attestingIndices.size_le_limit
   simp only [Array.length_toList] at sized
@@ -193,12 +198,41 @@ theorem keys_size_le_of_mem_blockAggregateCalls {fork : Fork}
     obtain ⟨_, -, _, -, called⟩ := inCall
     exact keys_size_le_of_indexedCall called
 
+/-- From Izar a block gives no aggregate call, since no indexed attestation gives one. -/
+private theorem blockAggregateCalls_of_izar {fork : Fork} (izar : .izar ≤ fork)
+    (engine : ExecutionEngine preset fork) (before : BeaconState preset fork)
+    (block : BeaconBlock preset fork) :
+    blockAggregateCalls config checks engine before block = [] := by
+  have none (state : BeaconState preset fork) (indexed : IndexedAttestation preset fork) :
+      indexedCall config state indexed = none := by
+    unfold indexedCall
+    exact dite_eq_right (Nat.not_lt_of_le izar)
+  refine List.eq_nil_iff_forall_not_mem.mpr fun call member => ?_
+  unfold blockAggregateCalls at member
+  split at member
+  · simp at member
+  split at member
+  · simp at member
+  rcases List.mem_append.mp member with slashing | attestation
+  · obtain ⟨state, slashing, -, inCalls⟩ := exists_of_mem_foldlMCollect slashing
+    simp [slashingCalls, none] at inCalls
+  · split at attestation
+    · simp at attestation
+    obtain ⟨state, attestation, -, inCall⟩ := exists_of_mem_foldlMCollect attestation
+    unfold attestationCall at inCall
+    simp [none] at inCall
+
 /-- A block gives at most the bound on the calls of a block. -/
 theorem length_blockAggregateCalls_le {fork : Fork}
     (engine : ExecutionEngine preset fork) (before : BeaconState preset fork)
     (block : BeaconBlock preset fork) :
     (blockAggregateCalls config checks engine before block).length ≤
       preset.largestAggregateCallsPerBlock := by
+  by_cases early : fork < .izar
+  swap
+  · rw [blockAggregateCalls_of_izar (Nat.le_of_not_lt early)]
+    exact Nat.zero_le _
+  have beforePq : ¬Fork.pq ≤ fork := fun pq => early.not_ge (Nat.le_trans (by decide) pq)
   -- Two calls for each attester slashing, and one for each attestation.
   have slashings := length_foldlMCollect_le
     (g := processAttesterSlashing (preset := preset) (fork := fork) config checks)
@@ -217,7 +251,7 @@ theorem length_blockAggregateCalls_le {fork : Fork}
     have slashingCount := block.body.attesterSlashings.size_le_limit
     have attestationCount := block.body.attestations.size_le_limit
     unfold Preset.largestAggregateCallsPerBlock
-    simp only [parameters] at slashingCount attestationCount
+    simp only [parameters, ge_iff_le, beforePq, ↓reduceIte] at slashingCount attestationCount
     by_cases electra : Fork.pectra ≤ fork <;>
       simp only [electra, ↓reduceIte] at slashingCount attestationCount <;> omega
   simp only [List.map_const', List.sum_replicate_nat]

@@ -9,6 +9,7 @@ public import EthLib.Consensus.Proofs.Transition.DepartureQueue.Seats
 public import EthLib.Consensus.Proofs.ForkSchedule
 import Mathlib.Algebra.Order.BigOperators.Group.List
 import Batteries.Data.UInt
+import EthLib.Base.Proofs.Nat
 import EthLib.Consensus.Proofs.Transition.ValidatorStep
 import EthLib.Consensus.Proofs.Transition.Totality.Rewards
 import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
@@ -219,34 +220,25 @@ theorem ExitChurnOrder.mainnet : ExitChurnOrder Config.mainnet :=
 theorem ExitChurnOrder.minimal : ExitChurnOrder Config.minimal :=
   ⟨by decide, by decide, by decide, by decide, by decide⟩
 
-/-- Rounding down to an increment keeps the order of two amounts. -/
-theorem roundToIncrement_mono {a b : Gwei} (le : a.toNat ≤ b.toNat) :
-    (roundToIncrement preset a).toNat ≤ (roundToIncrement preset b).toNat := by
-  rw [toNat_roundToIncrement, toNat_roundToIncrement]
-  -- Each side is its quotient by the increment times the increment.
-  generalize preset.EFFECTIVE_BALANCE_INCREMENT.toNat = n
-  have left := Nat.div_add_mod a.toNat n
-  have right := Nat.div_add_mod b.toNat n
-  have quotient := Nat.mul_le_mul_left n (Nat.div_le_div_right (c := n) le)
-  omega
-
 /-- The exit churn per epoch that the bound charges at a total `T`. -/
 abbrev exitCapAt (config : Config) (preset : Preset) (T : Gwei) : ℕ :=
-  (roundToIncrement preset (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
-    (T / config.CHURN_LIMIT_QUOTIENT_GLOAS))).toNat
+  let share := max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+    (T.toNat / config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat)
+  share - share % preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
 /-- The consolidation churn per epoch that the bound charges at a total `T`. -/
 abbrev consolidationCapAt (config : Config) (preset : Preset) (T : Gwei) : ℕ :=
-  (roundToIncrement preset (T / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat
+  let share := T.toNat / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat
+  share - share % preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
 /-- A share of a smaller total by a larger quotient, floored at the least churn, is smaller. -/
 private theorem share_le {total T q q' : Gwei} (totalLe : total.toNat ≤ T.toNat)
-    (quotients : q'.toNat ≤ q.toNat) (positive : 0 < q'.toNat) (least : Gwei) :
-    (roundToIncrement preset (max least (total / q))).toNat ≤
-      (roundToIncrement preset (max least (T / q'))).toNat := by
-  apply roundToIncrement_mono
-  rw [UInt64.toNat_max, UInt64.toNat_max, UInt64.toNat_div, UInt64.toNat_div]
-  exact max_le_max_left _ (Nat.div_le_div totalLe quotients (by omega))
+    (quotients : q'.toNat ≤ q.toNat) (positive : 0 < q'.toNat) {least rate : Gwei}
+    (rounded : roundToIncrement preset (max least (total / q)) = .ok rate) :
+    rate.toNat ≤ max least.toNat (T.toNat / q'.toNat) -
+      max least.toNat (T.toNat / q'.toNat) % preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+  rw [toNat_roundToIncrement rounded, UInt64.toNat_max, UInt64.toNat_div]
+  exact rounded_mono _ (max_le_max_left _ (Nat.div_le_div totalLe quotients (by omega)))
 
 /-- The balance churn of a state with a total at most `T` is at most the exit churn at `T`. -/
 private theorem balanceChurn_le (order : ExitChurnOrder config) {fork : Fork}
@@ -254,8 +246,8 @@ private theorem balanceChurn_le (order : ExitChurnOrder config) {fork : Fork}
     (totals : ∀ total, getTotalActiveBalance s = .ok total → total.toNat ≤ T.toNat)
     (computed : getBalanceChurnLimit config s = .ok balance) :
     balance.toNat ≤ exitCapAt config preset T := by
-  obtain ⟨total, totalOk, -, rfl⟩ := getBalanceChurnLimit_ok_iff.mp computed
-  exact share_le (totals total totalOk) order.exitQuotient order.exitPositive _
+  obtain ⟨total, totalOk, -, rounded⟩ := getBalanceChurnLimit_ok_iff.mp computed
+  exact share_le (totals total totalOk) order.exitQuotient order.exitPositive rounded
 
 /-- Before Gloas the consolidation churn is the balance churn less the activation and exit churn.
 
@@ -270,25 +262,20 @@ private theorem consolidationShare_le (order : ExitChurnOrder config) {fork : Fo
     Except.ok.injEq] at exitOk
   obtain ⟨_, same, rfl⟩ := exitOk
   cases same
-  obtain ⟨total, totalOk, -, rfl⟩ := getBalanceChurnLimit_ok_iff.mp balanceOk
+  obtain ⟨total, totalOk, -, balanceRounded⟩ := getBalanceChurnLimit_ok_iff.mp balanceOk
   rw [UInt64.toNat_min]
-  generalize hb : (roundToIncrement preset (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
-    (total / config.CHURN_LIMIT_QUOTIENT))).toNat = b
-  by_cases small : b ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat
+  by_cases small : balance.toNat ≤ config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat
   · rw [Nat.min_eq_right small, Nat.sub_self]
     exact Nat.zero_le _
   -- A balance churn above the cap is the share itself, since the least churn is below the cap.
-  have rounded := hb ▸ toNat_roundToIncrement preset
-    (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA (total / config.CHURN_LIMIT_QUOTIENT))
-  rw [UInt64.toNat_max] at rounded
+  have rounded := toNat_roundToIncrement balanceRounded
+  rw [UInt64.toNat_max, UInt64.toNat_div] at rounded
   have share : config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat ≤
-      (total / config.CHURN_LIMIT_QUOTIENT).toNat := by
+      total.toNat / config.CHURN_LIMIT_QUOTIENT.toNat := by
     have := order.least
     omega
-  have wider : b ≤ (roundToIncrement preset (total / config.CHURN_LIMIT_QUOTIENT)).toNat := by
-    rw [toNat_roundToIncrement, rounded, Nat.max_eq_right share]
-  refine Nat.le_trans (Nat.sub_le _ _) (wider.trans (roundToIncrement_mono ?_))
-  rw [UInt64.toNat_div, UInt64.toNat_div]
+  rw [Nat.max_eq_right share] at rounded
+  refine Nat.le_trans (Nat.sub_le _ _) (rounded.le.trans (rounded_mono _ ?_))
   exact Nat.div_le_div (totals total totalOk) order.consolidationQuotient
     (by have := order.consolidationPositive; omega)
 
@@ -299,8 +286,8 @@ theorem exitChurnLimit_le_exitCapAt (order : ExitChurnOrder config) {fork : Fork
     (computed : exitChurnLimitAtFork config s = .ok rate) : rate.toNat ≤ exitCapAt config preset T := by
   by_cases gloas : .glamsterdam ≤ fork
   · simp only [exitChurnLimitAtFork, gloas, ↓reduceIte] at computed
-    obtain ⟨total, totalOk, -, rfl⟩ := getExitChurnLimit_ok_iff.mp computed
-    exact share_le (totals total totalOk) (Nat.le_refl _) order.exitPositive _
+    obtain ⟨total, totalOk, -, rounded⟩ := getExitChurnLimit_ok_iff.mp computed
+    exact share_le (totals total totalOk) (Nat.le_refl _) order.exitPositive rounded
   · simp only [exitChurnLimitAtFork, gloas, ↓reduceIte, getActivationExitChurnLimit, bind_ok_iff,
       pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨balance, balanceOk, rfl⟩ := computed
@@ -314,12 +301,10 @@ theorem consolidationChurnLimit_le_capAt (order : ExitChurnOrder config) {fork :
     (computed : getConsolidationChurnLimit config s = .ok rate) :
     rate.toNat ≤ consolidationCapAt config preset T := by
   by_cases gloas : .glamsterdam ≤ fork
-  · simp only [getConsolidationChurnLimit, gloas, ↓reduceIte, liftArith, bind_ok_iff,
-      mapError_ok_iff, divChecked_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨total, totalOk, share, ⟨-, value⟩, rfl⟩ := computed
-    apply roundToIncrement_mono
-    rw [value, UInt64.toNat_div]
-    exact Nat.div_le_div_right (totals total totalOk)
+  · obtain ⟨total, totalOk, -, rounded⟩ :=
+      (getConsolidationChurnLimit_ok_iff_of_gloas gloas).mp computed
+    rw [toNat_roundToIncrement rounded, UInt64.toNat_div]
+    exact rounded_mono _ (Nat.div_le_div_right (totals total totalOk))
   · simp only [getConsolidationChurnLimit, gloas, ↓reduceIte, bind_ok_iff, pure, Except.pure,
       Except.ok.injEq] at computed
     obtain ⟨balance, balanceOk, exit, exitOk, rfl⟩ := computed

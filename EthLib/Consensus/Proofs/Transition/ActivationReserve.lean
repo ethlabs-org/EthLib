@@ -33,8 +33,10 @@ theorem Run.unassigned_assignment_resources_of_pending_law {g x u : ForkedBeacon
     (caps : CapOrder preset)
     -- The two caps and the least balance to activate are whole numbers of increments.
     (aligned : MaxEffectiveBalancesAligned preset)
-    -- The state `x` is from Electra on, and `cap` is a capacity per epoch.
-    (electra : .pectra ≤ x.fork) (cap : Nat)
+    -- The state `x` is from Electra on.
+    (electra : .pectra ≤ x.fork)
+    -- The state `u` is before Izar, and `cap` is a capacity per epoch.
+    (early : u.fork < .izar) (cap : Nat)
     -- The pending-deposit law, which the funding layer discharges, up to the fork of `u`.
     (pendingLaw : ∀ {f : Fork} (a b : BeaconState preset f) (e : .pectra ≤ f),
       -- The pending deposits take `a` to `b`, and the balances of `a` match its registry.
@@ -88,7 +90,7 @@ theorem Run.unassigned_assignment_resources_of_pending_law {g x u : ForkedBeacon
   let candidate := fun i : Nat => decide
     ((x.state.validators.data[i]?.map (·.activationEpoch)).getD FAR_FUTURE_EPOCH =
       FAR_FUTURE_EPOCH)
-  have bound := preKeyCharge_run shared genesis head caps aligned electra
+  have bound := preKeyCharge_run shared genesis head caps aligned electra early
     candidate cap pendingLaw blockLaw
   have initial : (∑ i ∈ Finset.range x.state.validators.data.size,
       preKeyCharge candidate x.state i) =
@@ -165,7 +167,8 @@ theorem Run.scheduled_activation_reserve {g x : ForkedBeaconState preset}
     change _ < 18446744073709551615
     change v.activationEpoch.toNat ≠ 18446744073709551615 at different
     omega
-  have reserve := (run_scheduled_reserve run genesis caps aligned epochFinite) early i v found
+  have reserve := (run_scheduled_reserve run genesis caps aligned
+    (Nat.lt_trans early (by decide)) epochFinite) early i v found
       (UInt64.lt_iff_toNat_lt.mp future) assigned
   exact reserve.1
 

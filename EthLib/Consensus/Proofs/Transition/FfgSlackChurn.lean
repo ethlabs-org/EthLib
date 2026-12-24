@@ -365,6 +365,13 @@ theorem LinkWithChurn.le_of_run {x y : ForkedBeaconState preset}
   have churn := stake_sdiff_processSlot_le_of_run tail electra early twoSlots cap big rates
     bounded cachedOk recent
   unfold LinkWithChurn at link
+  -- Before PQ the voters of the justification are the active validators.
+  have beforePq : ¬ .pq ≤ y.fork :=
+    Nat.not_le_of_lt (Nat.lt_trans early (by decide : Fork.glamsterdam < .pq))
+  have voters : justificationVoters cached = getActiveValidatorIndices cached := by
+    funext _
+    simp only [justificationVoters, beforePq, ↓reduceDIte]
+  rw [voters] at link
   omega
 
 end EthLib.Consensus

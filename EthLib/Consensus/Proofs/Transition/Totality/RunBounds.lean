@@ -282,16 +282,8 @@ private theorem listsKept_addValidatorToRegistry {pubkey withdrawalCredentials a
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
     ListsKept state after := by
-  unfold addValidatorToRegistry at computed
-  split at computed
-  · simp only [addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
-    exact .of_eq
-  split at computed
-  · cases computed
-    exact .of_eq
-  · cases computed
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok computed
+  exact .of_eq
 
 /-- The relation satisfies the laws of the epoch steps. -/
 private theorem listsEpochFrameLaws : EpochFrameLaws (@ListsKept preset fork) where
@@ -495,7 +487,7 @@ private theorem listsKept_slashValidator {config : Config} {slashedIndex : Valid
     ListsKept state after := by
   obtain ⟨run, rfl⟩ := slashValidator_ok computed
   have marked : ListsKept run.marked { run.marked with slashings := run.slashings } := .of_eq
-  have last : ListsKept run.last run.result := by
+  have last : ListsKept run.whistleblowerPaid run.result := by
     unfold SlashValidatorRun.result
     split
     · exact .of_eq
@@ -504,7 +496,7 @@ private theorem listsKept_slashValidator {config : Config} {slashedIndex : Valid
     (listsKept_setValidator run.markedOk).trans <| marked.trans <|
     (listsKept_decreaseBalance run.loweredOk).trans <|
     (listsKept_increaseBalance run.raisedOk).trans <|
-    (listsKept_increaseBalance run.lastOk).trans last
+    (listsKept_increaseBalance run.whistleblowerPaidOk).trans last
 
 private theorem listsKept_processAttestation {config : Config} {checks : SignatureChecks}
     {parentSlot : Slot} {attestation : Attestation preset fork} (altair : .altair ≤ fork)
@@ -722,16 +714,6 @@ private theorem listsRise_processBuilderDepositRequest {config : Config}
     exact (ListsRise.refl _).mono (le_refl _) (Nat.zero_le _)
   exact listsRise_applyBuilderDepositRequest computed
 
-private theorem size_appendWithinLimit {switch : Base.Fork} {α : Type} {limit : Nat}
-    {list after : Serialization.Ssz.ForkList switch fork α limit} {item : α}
-    (computed : appendWithinLimit list item = .ok after) :
-    after.data.size = list.data.size + 1 := by
-  unfold appendWithinLimit at computed
-  split at computed
-  · cases computed
-    simp
-  · cases computed
-
 /-- A partial withdrawal joins the queue, and changes nothing else of the three lists. -/
 private theorem requestPartialWithdrawal_lists {config : Config} {electra : .pectra ≤ fork}
     {index : ValidatorIndex} {validator : Validator} {amount owed : Gwei}
@@ -749,7 +731,7 @@ private theorem requestPartialWithdrawal_lists {config : Config} {electra : .pec
   · simp only [bind_ok_iff, liftAccessor_ok, Except.ok.injEq] at computed
     obtain ⟨⟨_, _⟩, churned, _, _, pending, appended, rfl⟩ := computed
     obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps churned
-    exact .inr ⟨size_appendWithinLimit appended, rfl, rfl⟩
+    exact .inr ⟨by simp [appendWithinLimit_data appended], rfl, rfl⟩
   · cases computed
     exact .inl (.refl _)
 

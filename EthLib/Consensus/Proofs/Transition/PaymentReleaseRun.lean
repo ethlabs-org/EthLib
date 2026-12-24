@@ -239,10 +239,11 @@ theorem PaymentRun.nodup {gloas : .glamsterdam ≤ fork} {released : List Slot}
 
 /-! ## Upgrades keep the payments -/
 
-/-- From Gloas on, the upgrade to the next fork is the upgrade from Gloas to Heze. -/
+/-- From Gloas, an upgrade that ends before Izar is the upgrade from Gloas to Heze. -/
 theorem upgradeNext_eq_upgradeToHeze {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok post) (early : .glamsterdam ≤ pre.fork) :
+    (computed : upgradeNext config checks pre = .ok post) (early : .glamsterdam ≤ pre.fork)
+    (beforeIzar : post.val.fork < .izar) :
     ∃ state : BeaconState preset .glamsterdam, pre = ⟨.glamsterdam, state⟩ ∧
       post.val = ⟨.hegota, upgradeHezeFields config state⟩ := by
   obtain ⟨fork, state⟩ := pre
@@ -254,17 +255,57 @@ theorem upgradeNext_eq_upgradeToHeze {pre : ForkedBeaconState preset}
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact ⟨state, rfl, rfl⟩
   case hegota =>
-    simp only [upgradeNext] at computed
-    cases computed
+    obtain ⟨⟨_, _⟩, later⟩ := post
+    exact absurd (Nat.lt_of_lt_of_le beforeIzar (Nat.succ_le_of_lt later)) (Nat.lt_irrefl _)
+  case izar =>
+    obtain ⟨⟨_, _⟩, later⟩ := post
+    exact absurd (Nat.lt_trans beforeIzar later) (Nat.lt_irrefl _)
+  case pq =>
+    obtain ⟨⟨_, _⟩, later⟩ := post
+    exact absurd (Nat.lt_trans beforeIzar (Nat.lt_trans (by decide : Fork.izar < .pq) later))
+      (Nat.lt_irrefl _)
   all_goals
     dsimp only at early
     exact absurd early (by decide)
+
+/-- A payment open after the upgrade to Izar was open before it.
+
+That upgrade keeps each pending payment or empties it, and carries the latest bid and header. -/
+theorem PaymentOpen.of_upgradeToIzar1880 {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (computed : upgradeToIzar1880 config pre = .ok post)
+    {slot : Slot} (held : PaymentOpen post (by decide) slot) :
+    PaymentOpen pre (by decide) slot := by
+  obtain ⟨sameSlot, header, -, bid⟩ := upgradeToIzar1880_builderFields computed
+  have current : getCurrentEpoch post = getCurrentEpoch pre := by
+    simp only [getCurrentEpoch, sameSlot]
+  have previous : getPreviousEpoch post = getPreviousEpoch pre := by
+    simp only [getPreviousEpoch, current]
+  rcases held with ⟨position, placed, amount⟩ | ⟨latest, bidSlot, late, value⟩
+  · refine .inl ⟨position, by
+      simpa only [slotPaymentPosition, current, previous] using placed, ?_⟩
+    rcases upgradeToIzar1880_paymentAt computed position.toNat with same | empty
+    · rwa [same] at amount
+    · rw [empty] at amount
+      exact absurd amount (by decide)
+  · rw [bid] at bidSlot value
+    rw [header] at latest
+    by_cases lateBefore : latePaymentOpen pre (by decide) = true
+    · exact .inr ⟨latest, bidSlot, lateBefore, value⟩
+    -- Otherwise the window held the payment of the latest block before the upgrade.
+    simp only [latePaymentOpen, parentPaymentPosition, ← latest] at lateBefore
+    split at lateBefore
+    · exact absurd rfl lateBefore
+    · next position placed =>
+      refine .inl ⟨position, placed, UInt64.pos_iff_ne_zero.mpr fun zero => lateBefore ?_⟩
+      simpa using zero
 
 /-- From Gloas on, a payment open after the upgrades due at a slot was open before them.
 
 The upgrade to Heze copies the slot, the pending payments and the latest block header.
 
-Of the latest bid, it keeps the slot and the value. -/
+Of the latest bid, it keeps the slot and the value.
+
+The upgrade to Izar may also empty a pending payment. -/
 theorem paymentOpen_of_processUpgrades {forked after : ForkedBeaconState preset}
     (computed : processUpgrades config checks forked = .ok after)
     (early : .glamsterdam ≤ forked.fork) (late : .glamsterdam ≤ after.fork) {slot : Slot}
@@ -274,8 +315,25 @@ theorem paymentOpen_of_processUpgrades {forked after : ForkedBeaconState preset}
       PaymentOpen upgraded.state late slot → PaymentOpen forked.state early slot)
     (fun {pre post} ⟨since, back⟩ stepOk => ?_) ⟨early, fun _ _ held => held⟩ computed).2
     late slot held
+  have onward := Nat.le_trans since (Nat.le_of_lt post.2)
+  by_cases beforeIzar : post.val.fork < .izar
+  case neg =>
+    -- The upgrade to Izar starts from Heze and keeps or empties each payment.
+    obtain ⟨fork, state⟩ := pre
+    cases fork
+    case hegota =>
+      simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at stepOk
+      obtain ⟨_, upgradedOk, rfl⟩ := stepOk
+      exact ⟨onward, fun _ slot held => back since slot (held.of_upgradeToIzar1880 upgradedOk)⟩
+    case glamsterdam =>
+      simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at stepOk
+      obtain ⟨_, -, rfl⟩ := stepOk
+      exact absurd (by decide : Fork.hegota < .izar) beforeIzar
+    all_goals first
+      | exact absurd since (by dsimp only; decide)
+      | (simp only [upgradeNext] at stepOk; cases stepOk)
   -- The upgrade to Heze copies every field that a payment reads.
-  obtain ⟨state, rfl, same⟩ := upgradeNext_eq_upgradeToHeze stepOk since
+  obtain ⟨state, rfl, same⟩ := upgradeNext_eq_upgradeToHeze stepOk since beforeIzar
   obtain ⟨post, _⟩ := post
   dsimp only at same
   subst same

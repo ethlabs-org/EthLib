@@ -90,7 +90,7 @@ open Cryptography.Kzg in
 /-- The build of the column sidecars of a block, in full. -/
 theorem getDataColumnSidecars_eq_ok_iff {preset : Preset} {fork : Fork}
     -- Before Gloas, the signed header, the commitments and their branch of the block.
-    {header : Until .glamsterdam fork SignedBeaconBlockHeader}
+    {header : Until .glamsterdam fork (SignedBeaconBlockHeader fork)}
     {commitments : Until .glamsterdam fork (BlobKZGCommitments preset fork)}
     {branch : Until .glamsterdam fork
       (Vector Bytes32 preset.KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH.toNat)}
@@ -165,7 +165,7 @@ theorem getDataColumnSidecars_eq_ok_iff {preset : Preset} {fork : Fork}
         · simp [before, counted before, empty, none, pure, Except.pure, bind, Except.bind]
         · simp [before, empty, none, pure, Except.pure, bind, Except.bind]
       obtain ⟨fits, bounded⟩ := full empty none
-      exact getDataColumnSidecars_exists_ok fits counted fun _ => bounded
+      exact getDataColumnSidecars_exists_ok fits counted fun _ _ => bounded
     rw [built]
     obtain ⟨madeLengths, madeEntries⟩ := getDataColumnSidecars_spec built
     congr 1

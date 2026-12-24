@@ -576,11 +576,13 @@ It writes the set of `w = c + 2`, where `c` is the current epoch, and reads the 
 
 The ring window holds that set, and its members are in the registry.
 
-The seed of `w` exists, the registry fits the shuffle, and the entry budget fits 64 bits. -/
+The seed of `w` exists, the registry and the rounds fit the shuffle, and the entry budget fits 64 bits. -/
 theorem processAttestingSetUpdate_exists_ok {fork : Fork} {state : BeaconState preset fork}
-    (pq : .pq ≤ fork) (window : RingWindow preset) (ring : RingHolds state (getCurrentEpoch state).toNat)
+    (pq : .pq ≤ fork) (window : RingWindow preset)
+    (ring : RingHolds state (getCurrentEpoch state).toNat)
     (inRange : AttestingSetsInRange state)
     (few : state.validators.data.size ≤ 2 ^ 40)
+    (rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256)
     (seedRoom : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 +
       preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -629,7 +631,7 @@ theorem processAttestingSetUpdate_exists_ok {fork : Fork} {state : BeaconState p
   obtain ⟨attestingSet, setOk⟩ := computeAttestingSet_exists_ok (config := config)
     (state := { state with coreEntryBalance := fun _ => kept }) (epoch := w) (core := core)
     (candidates := candidates) (by omega) lookahead (candidatesLength.trans few)
-    coreFits (by unfold AttestingSetFits at fits; omega)
+    rounds coreFits (by unfold AttestingSetFits at fits; omega)
   have nonzero : preset.ATTESTING_SET_EPOCHS ≠ 0 := by rw [window.2]; decide
   rw [processAttestingSetUpdate_eq]
   simp only [liftArith, shiftedOk, wOk, Except.mapError, bind, Except.bind, candidatesOk]

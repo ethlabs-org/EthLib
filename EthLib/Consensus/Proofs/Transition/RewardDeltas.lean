@@ -405,7 +405,7 @@ theorem getFlagIndexDeltas_getD_lt {altair : .altair ≤ fork}
     (computed : getFlagIndexDeltas config state altair flagIndex = .ok { rewards, penalties })
     (j : Nat) :
     (rewards.getD j 0).toNat < 2 ^ 58 ∧ (penalties.getD j 0).toNat < 2 ^ 58 := by
-  obtain ⟨_, _, _, eligible, -, _, -, -, -, -, eligibleOk, folded⟩ :=
+  obtain ⟨_, _, _, eligible, -, -, -, _, -, -, eligibleOk, folded⟩ :=
     getFlagIndexDeltas_ok_iff.mp computed
   -- Only the step of the validator at the position changes its entries, and they start at zero.
   have entry := foldlM_entry (entry := fun deltas : RewardsAndPenalties =>
@@ -1374,7 +1374,7 @@ theorem getFlagIndexDeltas_size {config : Config} {altair : .altair ≤ fork}
     (computed : getFlagIndexDeltas config state altair flag = .ok deltas) :
     deltas.rewards.size = state.validators.data.size ∧
       deltas.penalties.size = state.validators.data.size := by
-  obtain ⟨_, _, _, _, -, -, -, -, -, _, _, folded⟩ := getFlagIndexDeltas_ok_iff.mp computed
+  obtain ⟨_, _, _, _, -, -, -, _, -, -, -, folded⟩ := getFlagIndexDeltas_ok_iff.mp computed
   refine foldlM_ok_invariant (fun deltas : RewardsAndPenalties =>
       deltas.rewards.size = state.validators.data.size ∧
         deltas.penalties.size = state.validators.data.size)

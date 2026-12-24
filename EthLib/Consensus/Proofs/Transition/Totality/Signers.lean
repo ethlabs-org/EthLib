@@ -162,6 +162,8 @@ theorem NoExitAtBoundary.isActiveValidator_currentEpoch (noExit : NoExitAtBounda
 
 It assumes that no unslashed validator active in the previous epoch exits at the current epoch. -/
 theorem NoExitAtBoundary.mem_getActiveValidatorIndices (noExit : NoExitAtBoundary state)
+    -- Before PQ a validator that is active attests.
+    (beforePq : fork < .pq)
     {index : ValidatorIndex} {validator : Validator}
     (found : getValidator state index = .ok validator)
     (unslashed : validator.slashed = false)
@@ -170,21 +172,24 @@ theorem NoExitAtBoundary.mem_getActiveValidatorIndices (noExit : NoExitAtBoundar
   obtain ⟨other, read, wasActive⟩ := isActiveAt_eq_true_iff.mp wasActive
   have present := getValidator_eq_ok_iff.mp found
   obtain rfl : other = validator := Option.some.inj (read.symm.trans present)
-  exact mem_getActiveValidatorIndices_of_isActiveAt (isActiveAt_eq_true_iff.mpr ⟨other, present,
-    noExit.isActiveValidator_currentEpoch (Array.mem_of_getElem? present) unslashed wasActive⟩)
+  exact mem_getActiveValidatorIndices_of_isActiveAt beforePq <|
+    isActiveAt_eq_true_iff.mpr ⟨other, present,
+    noExit.isActiveValidator_currentEpoch (Array.mem_of_getElem? present) unslashed wasActive⟩
 
 /-- From Altair, the signers hold at most the total active balance under a condition on the exits.
 
 It assumes that no unslashed validator active in the previous epoch exits at the current epoch. -/
-theorem NoExitAtBoundary.signersWithinActive (altair : .altair ≤ fork)
+theorem NoExitAtBoundary.signersWithinActive (altair : .altair ≤ fork) (beforePq : fork < .pq)
     (noExit : NoExitAtBoundary state) : SignersWithinActive state := by
   refine .of_signersActive altair fun flagIndex indices listed index member => ?_
   -- A signer is active in the previous epoch and not slashed.
   obtain ⟨activeBefore, ⟨validator, found, unslashed⟩, -⟩ :=
     mem_getUnslashedParticipatingIndices listed index member
-  have wasActive := isActiveAt_eq_true_iff.mpr ((mem_iff_of_getActiveValidatorIndicesChecked_ok
+  have wasActive := isActiveAt_eq_true_iff.mpr (by
+    simpa only [isAttestingAtFork_of_lt beforePq] using
+      (mem_iff_of_getActiveValidatorIndicesChecked_ok (.of_lt beforePq _)
     (getActiveValidatorIndicesChecked_of_getUnslashedParticipatingIndices listed)).mp activeBefore)
-  exact noExit.mem_getActiveValidatorIndices found unslashed wasActive
+  exact noExit.mem_getActiveValidatorIndices beforePq found unslashed wasActive
 
 /-- At the genesis epoch no validator exits at the boundary.
 

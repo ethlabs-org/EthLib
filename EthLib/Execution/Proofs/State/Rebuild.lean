@@ -27,7 +27,7 @@ open EthLib.Cryptography.Hash.Keccak (keccak256)
 
 A creation at such an account wipes its storage, which a block access list does not record.
 
-[eip8253]: https://github.com/ethereum/EIPs/blob/d2be3735b2f894e1e35f54de408159b5c7e14a94/EIPS/eip-8253.md#motivation -/
+[eip8253]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8253.md#motivation -/
 structure RebuildInvariant (tx : TransactionState) : Prop where
   /-- Each returned code has the hash under which it is read. -/
   code : ∀ hash code, tx.getCode hash = .ok code → keccak256 code = hash

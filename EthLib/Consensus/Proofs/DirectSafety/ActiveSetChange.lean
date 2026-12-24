@@ -83,8 +83,9 @@ private theorem stake_exitingBy_le (x : ForkedBeaconState preset) (e : Epoch)
   obtain ⟨inside, v', found', exit⟩ := Finset.mem_filter.mp member
   rw [found, Option.some.injEq] at found'
   subst found'
-  obtain ⟨v'', found'', active⟩ := (mem_getActiveValidatorIndices within).mp
-    (List.mem_toFinset.mp inside)
+  obtain ⟨v'', found'', active⟩ := (mem_getActiveValidatorIndices within
+    (.of_lt (Nat.lt_trans early (by decide)) _)).mp (List.mem_toFinset.mp inside)
+  rw [isAttestingAtFork_of_lt (Nat.lt_trans early (by decide))] at active
   rw [found, Option.some.injEq] at found''
   subst found''
   have exitNat := UInt64.le_iff_toNat_le.mp exit
@@ -120,7 +121,9 @@ private theorem activeSetChange_le_exitingBy {x y : ForkedBeaconState preset}
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
   have withinX := BeaconState.registryWithinLimit_of_lt xEarly x.state
   have withinY := BeaconState.registryWithinLimit_of_lt early y.state
-  have lifecycle := tail.registryLifecycle
+  have xPq : x.fork < .pq := Nat.lt_trans xEarly (by decide)
+  have yPq : y.fork < .pq := Nat.lt_trans early (by decide)
+  have lifecycle := tail.registryLifecycle (Nat.lt_trans early (by decide))
   have afterNat := UInt64.le_iff_toNat_le.mp after
   have notFarNat := UInt64.lt_iff_toNat_lt.mp notFar
   -- A validator of `x` keeps an assigned exit epoch and an assigned activation epoch at `y`.
@@ -147,12 +150,14 @@ private theorem activeSetChange_le_exitingBy {x y : ForkedBeaconState preset}
     refine stake_le_registry_sum x _ _ fun i member vx foundX => ?_
     obtain ⟨inA, notV⟩ := Finset.mem_sdiff.mp member
     obtain ⟨vy, foundY, activeY⟩ :=
-      (mem_getActiveValidatorIndices withinY).mp (List.mem_toFinset.mp inA)
+      (mem_getActiveValidatorIndices withinY (.of_lt yPq _)).mp (List.mem_toFinset.mp inA)
+    rw [isAttestingAtFork_of_lt yPq] at activeY
     have inactive : isActiveValidator vx (getCurrentEpoch x.state) = false := by
       cases active : isActiveValidator vx (getCurrentEpoch x.state)
       · rfl
       · exact absurd (List.mem_toFinset.mpr
-          ((mem_getActiveValidatorIndices withinX).mpr ⟨vx, foundX, active⟩)) notV
+          ((mem_getActiveValidatorIndices withinX (.of_lt xPq _)).mpr
+            ⟨vx, foundX, by rwa [isAttestingAtFork_of_lt xPq]⟩)) notV
     -- An exit at `x` by its epoch is kept, so the validator could not be active at `e`.
     have pending : getCurrentEpoch x.state < vx.exitEpoch := by
       refine UInt64.lt_iff_toNat_lt.mpr (Nat.lt_of_not_le fun exited => ?_)
@@ -175,11 +180,12 @@ private theorem activeSetChange_le_exitingBy {x y : ForkedBeaconState preset}
       ((tail.departureCharges.filter fun c => c.epoch ≤ e.toNat).map (·.amount)).sum +
         tail.departureDrop (· ≤ e.toNat) := by
     refine tail.chargedExitStake_le (· ≤ e.toNat) (balanceAt x.state) Ch
-      fun i member => ?_
+      (fun i member => ?_) (Nat.lt_trans early (by decide))
     obtain ⟨inLeft, notInh⟩ := Finset.mem_filter.mp member
     obtain ⟨inV, notA⟩ := Finset.mem_sdiff.mp inLeft
     obtain ⟨vx, foundX, activeX⟩ :=
-      (mem_getActiveValidatorIndices withinX).mp (List.mem_toFinset.mp inV)
+      (mem_getActiveValidatorIndices withinX (.of_lt xPq _)).mp (List.mem_toFinset.mp inV)
+    rw [isAttestingAtFork_of_lt xPq] at activeX
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeX
     have actX := UInt64.le_iff_toNat_le.mp activeX.1
     have activated : vx.activationEpoch ≠ FAR_FUTURE_EPOCH := fun far => by
@@ -191,7 +197,8 @@ private theorem activeSetChange_le_exitingBy {x y : ForkedBeaconState preset}
       cases active : isActiveValidator vy e
       · rfl
       · exact absurd (List.mem_toFinset.mpr
-          ((mem_getActiveValidatorIndices withinY).mpr ⟨vy, foundY, active⟩)) notA
+          ((mem_getActiveValidatorIndices withinY (.of_lt yPq _)).mpr
+            ⟨vy, foundY, by rwa [isAttestingAtFork_of_lt yPq]⟩)) notA
     simp only [isActiveValidator, Bool.and_eq_false_iff, decide_eq_false_iff_not] at inactive
     have exitY : vy.exitEpoch.toNat ≤ e.toNat := by
       rcases inactive with late | gone

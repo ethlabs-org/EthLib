@@ -288,9 +288,10 @@ Then it stops at the limit of the payload. -/
 private theorem getBuilderWithdrawals_loop_short {prior : Array Withdrawal} {limit : UInt64} :
     ∀ (queue : List BuilderPendingWithdrawal) (withdrawals : Array Withdrawal)
       (next : WithdrawalIndex) (processed : Nat)
-      {result : Array Withdrawal × WithdrawalIndex × Nat},
+      {result : WithdrawalsPart},
     getBuilderWithdrawals.loop prior limit queue withdrawals next processed = .ok result →
-    result.2.2 < processed + queue.length → limit.toNat ≤ prior.size + result.1.size
+    result.processedCount < processed + queue.length →
+      limit.toNat ≤ prior.size + result.withdrawals.size
   | [], _, _, _, _, computed, short => by
     simp only [getBuilderWithdrawals.loop, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
@@ -309,10 +310,10 @@ private theorem getBuilderWithdrawals_loop_short {prior : Array Withdrawal} {lim
 private theorem getBuildersSweepWithdrawals_loop_full {gloas : .glamsterdam ≤ fork}
     {prior : Array Withdrawal} {epoch : Epoch} {count : Nat} {limit : UInt64} :
     ∀ (visits : Nat) (withdrawals : Array Withdrawal) (next : WithdrawalIndex)
-      (index : BuilderIndex) (processed : Nat) {result : Array Withdrawal × WithdrawalIndex × Nat},
+      (index : BuilderIndex) (processed : Nat) {result : WithdrawalsPart},
     limit.toNat ≤ prior.size + withdrawals.size →
     getBuildersSweepWithdrawals.loop state gloas prior epoch count limit visits withdrawals next
-      index processed = .ok result → result.1 = withdrawals
+      index processed = .ok result → result.withdrawals = withdrawals
   | 0, _, _, _, _, _, _, computed => by
     simp only [getBuildersSweepWithdrawals.loop, pure, Except.pure, Except.ok.injEq] at computed
     subst computed

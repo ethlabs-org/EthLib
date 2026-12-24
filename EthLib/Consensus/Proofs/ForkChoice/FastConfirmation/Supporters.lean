@@ -119,13 +119,13 @@ private theorem image_unslashedBalancesOf {state : BeaconState preset fork}
 
 /-- The tally indices are the registry positions of the voters of fork choice. -/
 private theorem tally_indices {state : BeaconState preset fork}
-    {balances : List (ValidatorIndex × Gwei)} (within : state.RegistryWithinLimit)
+    {balances : List (ValidatorIndex × Gwei)} (indexable : state.RegistryIndexable)
     (read : Store.forkChoiceBalances state = .ok balances) :
     ((balances.map (·.1)).toFinset).image UInt64.toNat = Store.forkVoters state := by
   rcases forkChoiceBalances_ok_cases read with ⟨notPq, rfl⟩ | ⟨pq, indices, indicesOk, rfl⟩
-  · rw [image_unslashedBalancesOf within]
+  · rw [image_unslashedBalancesOf indexable]
     simp only [forkVoters, notPq, ↓reduceDIte]
-  · rw [image_unslashedBalancesOf within]
+  · rw [image_unslashedBalancesOf indexable]
     simp only [forkVoters, pq, ↓reduceDIte, indicesOk]
 
 /-- Reindexing the tally preserves the stake of every selected set of validators. -/

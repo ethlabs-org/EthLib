@@ -1197,10 +1197,14 @@ Two PQ caps cover the exit and the consolidation that overshoot their churn.
 
 It is the formula of `exitReserveBoundWithin` at the PQ cap. -/
 def pinExitEnvelope (config : Config) (preset : Preset) (epochs : ℕ) : ℕ :=
-  epochs * ((roundToIncrement preset (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
-      (pinCoreTotal config preset / config.CHURN_LIMIT_QUOTIENT_GLOAS))).toNat +
-    (roundToIncrement preset
-      (pinCoreTotal config preset / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat) +
+  epochs * ((max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+          ((pinCoreTotal config preset).toNat / config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat) -
+        max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+          ((pinCoreTotal config preset).toNat / config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat) %
+            preset.EFFECTIVE_BALANCE_INCREMENT.toNat) +
+    ((pinCoreTotal config preset).toNat / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat -
+        (pinCoreTotal config preset).toNat / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat %
+          preset.EFFECTIVE_BALANCE_INCREMENT.toNat)) +
   2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
 
 /-- Whether a validator of the call's state exits in the pin's window.
@@ -1712,13 +1716,17 @@ def pinDeepLimit (_preset : Preset) : ℕ :=
 /-- The exit churn of one epoch at the largest PQ total: the per-epoch exit term of the envelope.
 -/
 def pinExitChurn (config : Config) (preset : Preset) : ℕ :=
-  (roundToIncrement preset (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
-    (pinCoreTotal config preset / config.CHURN_LIMIT_QUOTIENT_GLOAS))).toNat
+  max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+      ((pinCoreTotal config preset).toNat / config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat) -
+    max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+      ((pinCoreTotal config preset).toNat / config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat) %
+        preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
 /-- The consolidation churn of one epoch at the largest PQ total: the envelope's other term. -/
 def pinConsolidationChurn (config : Config) (preset : Preset) : ℕ :=
-  (roundToIncrement preset
-    (pinCoreTotal config preset / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat
+  (pinCoreTotal config preset).toNat / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat -
+    (pinCoreTotal config preset).toNat / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat %
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
 /-- What the exit queue of a state carries above a cap, where the carry still counts.
 

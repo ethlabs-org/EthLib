@@ -71,11 +71,9 @@ private theorem ChainStep.registries_le {forked after : ForkedBeaconState preset
   cases step with
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
-    -- The upgrades keep the slot, the validators, the number of builders and the latest header.
+    -- The upgrades keep the slot, the latest header, and the numbers of validators and builders.
     have slot := processUpgrades_slot upgraded
-    have validators :=
-      DirectSafety.processUpgrades_validators_of_electra (s := ⟨forked.fork, advanced⟩)
-        (Nat.le_trans (by decide) early) upgraded
+    have validators := processUpgrades_validators_size upgraded
     have header := latestBlockHeader_processUpgrades upgraded
     have builders := processUpgrades_builders_size upgraded early late
     dsimp only at slot validators header builders

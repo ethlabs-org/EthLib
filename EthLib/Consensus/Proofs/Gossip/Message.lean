@@ -181,7 +181,7 @@ theorem validateGossipMessage_eq_error {e : ForkChoiceError}
 
 /-- An arrival of a vote: the store, the time in ms and the vote. -/
 private abbrev PayloadVoteEvent (preset : Preset) (fork : Fork) :=
-  Store preset fork × UInt64 × PayloadAttestationMessage
+  Store preset fork × UInt64 × PayloadAttestationMessage fork
 
 /-- The vote of an arrival passes the checks of its topic on a record of messages seen. -/
 private def payloadVotePasses (config : Config) (checks : SignatureChecks)
@@ -228,14 +228,16 @@ private theorem advancePayloadVote_eq {gloas : .glamsterdam ≤ fork}
         (message := .payloadAttestationMessage gloas event.2.2) validated notAccepted]
       simp [Except.toOption, accepted]
 
-/-- A vote that passes its checks on some record is from Gloas on. -/
-private theorem gloasSlot_of_payloadVotePasses {gloas : .glamsterdam ≤ fork}
+/-- A vote that passes its checks on some record is from the epoch floor of its fork on. -/
+private theorem floorSlot_of_payloadVotePasses {gloas : .glamsterdam ≤ fork}
     {event : PayloadVoteEvent preset fork}
     (passes : payloadVotePasses config checks gloas seen event = true) :
-    config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset event.2.2.data.slot := by
-  by_cases early : config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset event.2.2.data.slot
+    payloadAttestationEpochFloor config fork ≤
+      computeEpochAtSlot preset event.2.2.data.slot := by
+  by_cases early : payloadAttestationEpochFloor config fork ≤
+      computeEpochAtSlot preset event.2.2.data.slot
   · exact early
-  -- Before Gloas the first check rejects the vote.
+  -- Before the floor the first check rejects the vote.
   simp [payloadVotePasses, validatePayloadAttestationMessage, early, rejectUnless,
     ValidationResult.andThenM, pure, Except.pure, Except.toOption] at passes
 
@@ -246,7 +248,7 @@ private theorem payloadVotePasses_prepend {gloas : .glamsterdam ≤ fork}
       ((event.2.2.data.slot, event.2.2.validatorIndex) ∉ keys &&
         payloadVotePasses config checks gloas seen event) := by
   by_cases mem : (event.2.2.data.slot, event.2.2.validatorIndex) ∈ keys
-  -- A vote with a prepended key that passed would be from Gloas on, so it is ignored instead.
+  -- A vote with a prepended key that passed would be from the floor on, so it is ignored instead.
   · simp only [mem, not_true_eq_false, decide_false, Bool.false_and]
     cases passes : payloadVotePasses config checks gloas (prependPayloadVoteKeys seen keys) event
     · rfl
@@ -254,7 +256,7 @@ private theorem payloadVotePasses_prepend {gloas : .glamsterdam ≤ fork}
           (prependPayloadVoteKeys seen keys).payloadAttestationValidators :=
         List.mem_append.mpr (.inl mem)
       simp [payloadVotePasses, validatePayloadAttestationMessage_of_seen
-        (gloasSlot_of_payloadVotePasses passes) known, Except.toOption] at passes
+        (floorSlot_of_payloadVotePasses passes) known, Except.toOption] at passes
   -- Any other vote reads the record at a key that the prepended keys do not hold.
   · simp only [mem, not_false_eq_true, decide_true, Bool.true_and]
     unfold payloadVotePasses
@@ -295,7 +297,7 @@ theorem foldl_validateGossipMessage_payloadAttestationMessage
     -- Let `initial` be the starting record of messages seen.
     (initial : Seen)
     -- Let `events` be the arrivals of votes in order: each with its store and its time in ms.
-    (events : List (Store preset fork × UInt64 × PayloadAttestationMessage)) :
+    (events : List (Store preset fork × UInt64 × PayloadAttestationMessage fork)) :
     -- The keys of the votes that pass their checks on `initial`, in arrival order.
     let keys := (events.filter fun event =>
       decide ((validatePayloadAttestationMessage config checks initial event.1 gloas
@@ -319,9 +321,9 @@ theorem validatePayloadAttestationMessage_after_run
     -- Let `initial` be the starting record of messages seen.
     (initial : Seen)
     -- Let `events` be the arrivals of votes in order: each with its store and its time in ms.
-    (events : List (Store preset fork × UInt64 × PayloadAttestationMessage))
+    (events : List (Store preset fork × UInt64 × PayloadAttestationMessage fork))
     -- Let `vote` be a later vote, checked on `store` at the time `time` in ms.
-    (store : Store preset fork) (time : UInt64) (vote : PayloadAttestationMessage) :
+    (store : Store preset fork) (time : UInt64) (vote : PayloadAttestationMessage fork) :
     -- The record of messages seen after dispatching the votes in turn.
     let finalSeen := events.foldl (fun seen event =>
       ((validateGossipMessage config checks setup blockHashOf seen event.1 statuses event.2.1
@@ -347,7 +349,7 @@ theorem validatePayloadAttestationMessage_after_run
     obtain ⟨event, inFilter, sameKey⟩ := List.mem_map.mp mem
     have passes : payloadVotePasses config checks gloas initial event = true :=
       (List.mem_filter.mp inFilter).2
-    have gloasSlot := gloasSlot_of_payloadVotePasses passes
+    have gloasSlot := floorSlot_of_payloadVotePasses passes
     rw [show event.2.2.data.slot = vote.data.slot from congrArg Prod.fst sameKey] at gloasSlot
     exact validatePayloadAttestationMessage_of_seen gloasSlot
       (List.mem_append.mpr (.inl (by simpa [List.mem_eraseDups] using mem)))

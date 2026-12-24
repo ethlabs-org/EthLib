@@ -251,7 +251,9 @@ theorem Run.signersAtEnds_of_noExitAtBoundary
     (noExit : ∀ {before after : ForkedBeaconState preset}
       (ok : advanceSlotAcross config checks before = .ok after), run.Contains (.slot ok) →
       (before.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
-        NoExitAtBoundary before.state) :
+        NoExitAtBoundary before.state)
+    -- The run ends before PQ, where a validator that is active attests.
+    (beforePq : last.fork < .pq) :
     -- At each slot step that ends an epoch, the signers hold at most the active balance.
     run.SignersAtEnds := by
   intro before _ step member
@@ -265,7 +267,10 @@ theorem Run.signersAtEnds_of_noExitAtBoundary
       · obtain ⟨pre, -, -⟩ := run.contains_split (.slot ok) member
         exact pendingWellFormed_of_chainSteps (delay (Nat.lt_of_not_le altair)) pre.chainSteps
           wellFormed
-    exact (noExit ok member ends).signersWithinActive_of_processSlot formed cachedOk
+    obtain ⟨-, post, -⟩ := run.contains_split (.slot ok) member
+    have early : before.fork < .pq := Nat.lt_of_le_of_lt
+      (fork_le_of_chainSteps (.head (Step.slot ok).chainStep post.chainSteps)) beforePq
+    exact (noExit ok member ends).signersWithinActive_of_processSlot early formed cachedOk
   | block engine signed due ok => trivial
 
 /-- A run that ends before Izar keeps the facts of a chain, with its blocks counted. -/
@@ -523,9 +528,11 @@ theorem advanceSlotAcross_exists_ok_of_run_of_noExitAtBoundary
   -- The facts of a chain hold well formed pending attestations, and the run keeps them.
   advanceSlotAcross_exists_ok_of_run conditions fits covers inclusion withdrawable
     activationIncrement holds room run early bounded spentLe
-    (run.signersAtEnds_of_noExitAtBoundary (fun _ => inclusion) holds.wellFormed noExit)
+    (run.signersAtEnds_of_noExitAtBoundary (fun _ => inclusion) holds.wellFormed noExit
+      (Nat.lt_trans early (by decide)))
     sized within
     (fun ends _ cachedOk => (noExitLast ends).signersWithinActive_of_processSlot
+      (Nat.lt_trans early (by decide))
       (pendingWellFormed_of_chainSteps inclusion run.chainSteps holds.wellFormed) cachedOk)
     draws upgradeDraws indices izarInputs limit
 

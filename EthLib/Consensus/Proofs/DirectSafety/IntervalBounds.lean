@@ -6647,8 +6647,9 @@ private theorem funding_deposit_le_churnWindow {g x y : ForkedBeaconState preset
     (activationRateWith (config := config) gloas x high events)
     (fun _ step contained aFork _ cached reset _ validators slot trace churnOk => by
       obtain ⟨_, read, bound⟩ := Apriori.depositChurn_le_activationChurnFor_of_stages
-        (fun off => Nat.lt_of_le_of_lt aFork (flag off)) cached reset validators slot trace
-        churnOk
+        (fun off => Nat.lt_of_le_of_lt aFork (flag off))
+        (Nat.lt_trans (Nat.lt_of_le_of_lt aFork early) (by decide)) cached reset validators slot
+        trace churnOk
       exact bound.trans (Apriori.activationChurnFor_mono gloas (total_le_window_of_contains
         shared tail genesis caps slots gloas flag high endEpoch events replayed step contained
         read)))

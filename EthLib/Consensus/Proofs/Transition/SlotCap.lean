@@ -123,7 +123,8 @@ theorem slot_max_eq (pq : .pq ≤ fork) (ok : advanceSlot config checks s = .ok 
     ∃ w, t.validators.data[i]? = some w ∧
       maxEffectiveBalanceAtFork preset fork w =
         maxEffectiveBalanceAtFork preset fork v := by
-  obtain ⟨_, _, _, -, cache, epoch, rfl⟩ := advanceSlot_ok ok
+  obtain ⟨run, rfl⟩ := advanceSlot_steps ok
+  obtain ⟨_, _, _, cache, _, epoch⟩ := run
   obtain ⟨_, rfl⟩ := processSlot_ok cache
   rcases processEpochIfLastSlot_cases epoch with ⟨-, processed⟩ | ⟨-, rfl⟩
   · obtain ⟨w, read, same⟩ := StoredKept.epoch pq processed i v found

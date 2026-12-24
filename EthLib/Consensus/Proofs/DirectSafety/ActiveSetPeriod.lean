@@ -67,7 +67,9 @@ theorem departureCharges_le_departureBudgetAt_of_guard {g x y : ForkedBeaconStat
     -- The cut ends by epoch `high + 1`, the end of the window of the budget.
     have endpoint : (getCurrentEpoch m.state).toNat ≤ high + 1 :=
       (step.chainStep.epoch_le_succ).trans (by have := inside step (.last pre step); omega)
-    have unit := ceiling_unit_of_guard shared genesis aligned electra guard
+    have unit := ceiling_unit_of_guard shared genesis aligned electra
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps (pre.snoc step).chainSteps)
+        (Nat.lt_trans cutEarly (by decide))) guard
     have budget := departures_le_budget shared (pre.snoc step) genesis caps cutEarly high guard
       -- From Electra no step of the cut is before Electra.
       (fun s member _ before => by
@@ -78,10 +80,11 @@ theorem departureCharges_le_departureBudgetAt_of_guard {g x y : ForkedBeaconStat
       (fun s member _ _ rate computed => by
         obtain ⟨total, read⟩ := consolidationChurnLimit_total_any_fork computed
         have ceiling := stepTotal_le_ceiling shared genesis (pre.snoc step) electra false
-          (fun _ => cutEarly) high endpoint guard aligned unit
-          (fun head headFlag within _ ok => otherCredit_le_allowanceWith_electra shared genesis
-            head caps aligned electra false headFlag twoSlots high within guard ok)
-          (fun head headFlag before total read => floor_all_runs_electra shared genesis
+          (fun _ => cutEarly) (Nat.lt_trans cutEarly (by decide)) high endpoint guard aligned unit
+          (fun head headFlag headEarly within _ ok => otherCredit_le_allowanceWith_electra shared
+            genesis head caps aligned electra false headFlag headEarly twoSlots high within guard
+            ok)
+          (fun head headFlag _ before total read => floor_all_runs_electra shared genesis
             parameters caps aligned guard electra twoSlots head (headFlag rfl) (by omega) total
             read)
           s member read

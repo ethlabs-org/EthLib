@@ -1197,7 +1197,8 @@ def emitGroup (state : BeaconState preset .pq) :
     if fits : bits.size ≤ maxAttesters preset .pq then
       if h : signatures.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
           preset.MAX_COMMITTEES_PER_SLOT.toNat then
-        return ⟨⟨bits, fits⟩, data, AttestationSignature.ofXmss (Nat.le_refl _) ⟨signatures, h⟩,
+        return ⟨⟨bits, withinBound_forkLimit_same fits⟩, data,
+          AttestationSignature.ofXmss (Nat.le_refl _) ⟨signatures, h⟩,
           fun _ => ⟨Vector.ofFn fun i => committees.contains i.val.toUInt64⟩⟩
       else throw (.tooManyBits members.length (maxAttesters preset .pq))
     else throw (.tooManyBits bits.size (maxAttesters preset .pq))
@@ -1331,8 +1332,12 @@ private theorem committee_nodup {state : BeaconState preset .pq}
       (computeEpochAtSlot preset slot)).toArray.size < 2 ^ 64 :=
     Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right _
       (Nat.zero_lt_of_lt (UInt64.lt_iff_toNat_lt.mp positionLt))) countFits
-  have small := le_of_computeCommittee sizeFits committeeOk
-  rw [computeCommittee_eq positionLt small countFits, Except.ok.injEq] at committeeOk
+  -- An empty committee has no repeat, and a nonempty one read the shuffle.
+  rcases Nat.eq_zero_or_pos committee.size with empty | nonempty
+  · simp [Array.size_eq_zero_iff.mp empty]
+  have small := le_of_computeCommittee committeeOk nonempty
+  have rounds := shuffleRoundCount_le_of_computeCommittee committeeOk nonempty
+  rw [computeCommittee_eq positionLt small rounds countFits, Except.ok.injEq] at committeeOk
   subst committeeOk
   -- The committee is a slice of a permutation of the active indices.
   rw [List.toList_toArray]
@@ -2488,7 +2493,7 @@ theorem committeeAttesters_of_split {f : ValidatorIndex → Bool}
   obtain ⟨attesters, computed⟩ :
       ∃ attesters, committeeAttesters bits before.length committee = .ok attesters := by
     unfold committeeAttesters
-    rw [ite_eq_right (by omega)]
+    rw [dite_eq_right (by omega)]
     exact ⟨_, rfl⟩
   refine ⟨attesters, computed, fun index => ?_⟩
   rw [mem_committeeAttesters_iff computed]
@@ -2546,7 +2551,8 @@ theorem attestationCommitteesSize_of_split {fork : Fork} {state : BeaconState pr
     have rest : attestationCommitteesSize state data bits is (before.length + c.size) =
         .ok bits.size := by simpa using ih split
     -- The committee read the shuffle of its epoch, which read the checked count.
-    obtain ⟨active, shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee committeeOk
+    obtain ⟨active, shuffled, shuffleOk⟩ :=
+      attesterShuffle_ok_of_getBeaconCommittee committeeOk (Array.size_pos_of_mem vIn)
     rw [attestationCommitteesSize_cons, slotEpoch,
       getCommitteeCountPerSlotChecked_of_shuffle shuffleOk, committeeOk]
     simp only [liftAccessor, mapError_ok_bind, ensure, below, ↓reduceIte, ok_bind, attestersOk,
@@ -2700,8 +2706,9 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
     simp [size, bind, Except.bind]
   -- The signers, cut from the shuffle of the epoch of the slot.
   obtain ⟨i0, iIn0⟩ := List.exists_mem_of_ne_nil _ Lnonempty
-  obtain ⟨c0, -, read0⟩ := exists_of_mem_forall₂ reads.flip iIn0
-  obtain ⟨active, shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee read0
+  obtain ⟨c0, -, read0, -, v0, vIn0, -⟩ := exists_of_mem_forall₂ reads'.flip iIn0
+  obtain ⟨active, shuffled, shuffleOk⟩ :=
+    attesterShuffle_ok_of_getBeaconCommittee read0 (Array.size_pos_of_mem vIn0)
   obtain ⟨attesters, attestersOk, attesterMembers⟩ :=
     committeesAttestersOf_of_split shuffleOk (f := f) (bits := a.aggregationBits.bits) reads split
   simp only [List.length_nil] at attestersOk
@@ -2727,7 +2734,7 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
   --
   -- The signers are at most the bits, which the type bounds.
   have fitsPq : (sorted.map (·.attesterIndex)).length ≤ maxAttesters preset .pq :=
-    Nat.le_trans (length_getAttestingIndices_le indicesOk) a.aggregationBits.bound
+    Nat.le_trans (length_getAttestingIndices_le indicesOk) a.aggregationBits.size_le_limit
   refine ⟨_, by
     simp only [getIndexedAttestation, indicesOk, bind, Except.bind, indexedAttestationOf]
     rw [dite_eq_left fitsPq]
@@ -2740,7 +2747,7 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
   have sortedLength : sorted.length = members.length := by simp [sortedEq]
   have increasing := sortedAttesters_increasing distinct
   unfold isValidIndexedAttestation
-  simp only [List.toList_toArray]
+  simp only [ForkList.data_ofSszList, List.toList_toArray]
   -- The type of the indices bounds their count, so only the first two shapes are checked.
   have shape : ¬(sorted.map (·.attesterIndex) = [] ∨
       sorted.map (·.attesterIndex) ≠ sortedSet (sorted.map (·.attesterIndex))) := by
@@ -2752,7 +2759,8 @@ theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
   have size : (a.signature.xmss (Nat.le_refl _)).data.size =
       (sorted.map (·.attesterIndex)).length := by
     rw [signatures, List.size_toArray, List.length_map, List.length_map]
-  rw [ite_eq_right shape, dite_eq_left (show Fork.pq ≤ Fork.pq by decide), dite_eq_left size]
+  refine (ite_eq_right shape).trans ?_
+  refine (dite_eq_left (show Fork.pq ≤ Fork.pq by decide)).trans ((dite_eq_left size).trans ?_)
   simp only [sameData, domainOk, rootOk, liftAccessor, liftSsz, Except.mapError, bind,
     Except.bind, pure, Except.pure]
   refine allM_ok_true_of_forall fun i _ => ?_
@@ -3013,14 +3021,14 @@ private theorem xmssKeysKept_slashValidator {slashedIndex : ValidatorIndex}
     (computed : slashValidator config s slashedIndex whistleblowerIndex = .ok t) :
     XmssKeysKept s t := by
   obtain ⟨run, done⟩ := slashValidator_ok computed
-  have cancelled : XmssKeysKept run.last t := by
+  have cancelled : XmssKeysKept run.whistleblowerPaid t := by
     rw [done, run.result_writes]
     rfl
   refine (xmssKeysKept_initiateValidatorExit run.exitedOk).trans <|
     ((xmssKeysKept_setValidator run.validatorOk run.markedOk rfl).trans ?_).trans <|
     (xmssKeysKept_decreaseBalance run.loweredOk).trans <|
     (xmssKeysKept_increaseBalance run.raisedOk).trans <|
-    (xmssKeysKept_increaseBalance run.lastOk).trans cancelled
+    (xmssKeysKept_increaseBalance run.whistleblowerPaidOk).trans cancelled
   rfl
 
 /-- A proposer slashing keeps the validator keys. -/

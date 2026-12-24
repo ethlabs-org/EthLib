@@ -567,7 +567,7 @@ theorem activatedEligible_initializeBeaconStateFromEth1 {eth1BlockHash : Hash32}
     refine foldlM_ok_invariant ActivatedEligible (fun _ _ _ held step => ?_) afterDeposits
       activatedOk
     simp only [activateAtGenesis, bind_ok_iff, liftAccessor_ok] at step
-    obtain ⟨validator, found, _, _, set⟩ := step
+    obtain ⟨validator, found, _, _, _, _, set⟩ := step
     refine EligibleKept.activatedEligible
       (.setValidatorAt (getValidatorAt_eq_ok_iff.mp found) set fun kept => ?_)
       (Nat.le_of_eq (sameSizes_setValidatorAt set).1) held

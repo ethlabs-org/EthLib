@@ -1187,17 +1187,11 @@ theorem getAttestingSet_of_getAttestingIndices (pq : .pq ≤ fork)
     {attester : ValidatorIndex} (member : attester ∈ attesters) :
     ∃ attestingSet, getAttestingSet state pq (computeEpochAtSlot preset attestation.data.slot) =
       .ok attestingSet := by
-  unfold getAttestingIndices at attestersOk
-  split at attestersOk
-  · cases attestersOk
-    simp at member
-  · obtain ⟨⟨active, shuffled⟩, shuffleOk, -⟩ := bind_ok_iff.mp attestersOk
-    have checked := getActiveValidatorIndicesChecked_of_attesterShuffle shuffleOk
-    unfold getActiveValidatorIndicesChecked at checked
-    simp only [pq, ↓reduceDIte, bind, Except.bind] at checked
-    split at checked
-    · cases checked
-    · exact ⟨_, ‹_›⟩
+  -- An attester is active in the epoch, and from PQ the active indices come from the held set.
+  have active := mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk member
+  cases read : getAttestingSet state pq (computeEpochAtSlot preset attestation.data.slot) with
+  | ok attestingSet => exact ⟨attestingSet, rfl⟩
+  | error e => simp [getActiveValidatorIndices, pq, read] at active
 
 /-- From PQ, the flag reward of an attester at a held target set is at most `max B (B * C / K)`.
 

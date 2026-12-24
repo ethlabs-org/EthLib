@@ -40,14 +40,21 @@ variable {config : Config} {store : Store preset fork}
 theorem getCurrentTargetScore_eq_ok_iff {head : Root} {score : Gwei} :
     -- The estimate of the votes for the current target of `head` is `score`.
     store.getCurrentTargetScore config head = .ok score ↔
-      -- Exactly then, a target, a state and a list `counted` of validator indices exist.
-      ∃ (target : Checkpoint) (state : BeaconState preset fork) (counted : List ValidatorIndex),
+      -- Exactly then, a target, a state and lists `active` and `counted` of indices exist.
+      ∃ (target : Checkpoint) (state : BeaconState preset fork)
+        (active counted : List ValidatorIndex),
         -- The current target in the chain of `head` is computed as `target`.
         store.getCurrentTarget config head = .ok target ∧
         -- The pulled-up state of `head` is computed as `state`.
         store.getPulledUpHeadState config head = .ok state ∧
-        -- The active validators of its current epoch that are not slashed there are `counted`.
-        (getActiveValidatorIndices state (getCurrentEpoch state)).filterM
+        -- The voters of its current epoch are `active`.
+        --
+        -- From PQ they are its core, and before PQ the active validators.
+        (if pq : .pq ≤ fork then
+            (·.core.data.toList) <$> getAttestingSet state pq (getCurrentEpoch state)
+          else getActiveValidatorIndicesChecked state (getCurrentEpoch state)) = .ok active ∧
+        -- Those of them that are not slashed there are `counted`.
+        active.filterM
           (fun index => return !(← validatorAt state index).slashed) =
             (Except.ok counted : Except ForkChoiceError (List ValidatorIndex)) ∧
         -- Each counted non-equivocator with a latest vote has the checkpoint of its vote computed.
@@ -106,9 +113,11 @@ theorem getCurrentTargetScore_eq_ok_iff {head : Root} {score : Gwei} :
           simp [equivocating, checkpointOk, Ne.symm same, zero, Except.toOption]
   constructor
   · intro scoreOk
-    simp only [getCurrentTargetScore, bind_ok_iff] at scoreOk
-    obtain ⟨target, targetOk, state, stateOk, counted, countedOk, summed⟩ := scoreOk
-    refine ⟨target, state, counted, targetOk, stateOk, countedOk, ?_,
+    simp only [getCurrentTargetScore, bind_ok_iff, mapError_ok_iff] at scoreOk
+    obtain ⟨target, targetOk, state, stateOk, active, activeOk, counted, countedOk, summed⟩ :=
+      scoreOk
+    refine ⟨target, state, active, counted, targetOk, stateOk, activeOk,
+      by simpa only [bind_ok_iff] using countedOk, ?_,
       toNat_eq_of_sumGwei summed fun index _ computed computedOk => part _ _ computedOk⟩
     intro index member message latest honest
     obtain ⟨weights, weightsOk, -⟩ := sumGwei_eq_ok_iff.mp summed
@@ -116,10 +125,12 @@ theorem getCurrentTargetScore_eq_ok_iff {head : Root} {score : Gwei} :
     simp only [latest, honest, ↓reduceIte, bind_ok_iff] at computedOk
     obtain ⟨checkpoint, checkpointOk, -⟩ := computedOk
     exact ⟨checkpoint, checkpointOk⟩
-  · rintro ⟨target, state, counted, targetOk, stateOk, countedOk, found, equality⟩
+  · rintro ⟨target, state, active, counted, targetOk, stateOk, activeOk, countedOk, found,
+      equality⟩
     unfold getCurrentTargetScore
     refine bind_ok_iff.mpr ⟨target, targetOk, bind_ok_iff.mpr ⟨state, stateOk,
-      bind_ok_iff.mpr ⟨counted, countedOk, sumGwei_eq_ok_of_each ?_ part equality⟩⟩⟩
+      bind_ok_iff.mpr ⟨active, mapError_ok_iff.mpr activeOk,
+        bind_ok_iff.mpr ⟨counted, countedOk, sumGwei_eq_ok_of_each ?_ part equality⟩⟩⟩⟩
     intro index member
     cases latest : store.latestMessages[index]? with
     | none => exact ⟨0, by simp [pure, Except.pure]⟩

@@ -365,15 +365,17 @@ theorem SyncCommittee.participantKeys_eq_empty_of_syncParticipantPubkeys
 The reward divides by the committee size, so that size is not zero.
 
 The list has one entry per seat. -/
-theorem SyncAggregateRun.members_ne_nil {altair : .altair ≤ fork}
+theorem SyncAggregateRun.members_ne_nil {during : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
-    (run : SyncAggregateRun config checks state altair aggregate) :
+    (run : SyncAggregateRun config checks state during aggregate) :
     (run.members.zip aggregate.syncCommitteeBits.bits.toArray).toList ≠ [] := by
   -- The last division of the reward is by the committee size, which is therefore not zero.
+  have beforePq : ¬.pq ≤ fork := fun pq =>
+    Nat.not_le_of_lt during.2 (Nat.le_trans (by decide) pq)
   have nonzero : preset.SYNC_COMMITTEE_SIZE ≠ 0 := by
     intro zero
     have computed := run.rewardOk
-    simp only [syncParticipantReward, bind_ok_iff, liftAccessor_ok, liftArith,
+    simp only [syncParticipantReward, beforePq, ↓reduceIte, bind_ok_iff, liftAccessor_ok, liftArith,
       mapError_ok_iff] at computed
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, divided⟩ := computed
     simp [divChecked, zero] at divided
@@ -390,10 +392,10 @@ theorem SyncAggregateRun.members_ne_nil {altair : .altair ≤ fork}
 /-- Run again on the result of a run, the step is the reward fold of that run, from that result.
 
 The fold keeps the reward, the share, the members and the proposer of the first run. -/
-theorem processSyncAggregate_replay {altair : .altair ≤ fork}
+theorem processSyncAggregate_replay {during : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
-    (run : SyncAggregateRun config checks state altair aggregate) :
-    processSyncAggregate config checks run.result altair aggregate =
+    (run : SyncAggregateRun config checks state during aggregate) :
+    processSyncAggregate config checks run.result during aggregate =
       (run.members.zip aggregate.syncCommitteeBits.bits.toArray).foldlM
         (applySyncReward run.reward run.proposerReward (getBeaconProposerIndex state))
         run.result := by
@@ -442,6 +444,8 @@ private theorem syncParticipantReward_ne_unknown {error : TransitionError}
     (failed : syncParticipantReward state = .error error) (key : BLSPubkey) :
     error ≠ .unknownSyncCommitteeMember key := by
   unfold syncParticipantReward at failed
+  split at failed
+  · cases failed
   rcases bind_eq_error failed with total | ⟨_, -, failed⟩
   · exact liftAccessor_ne_unknown total key
   rcases bind_eq_error failed with perIncrement | ⟨_, -, failed⟩
@@ -491,14 +495,16 @@ private theorem syncParticipantPubkeys_ne_unknown {committee : SyncCommittee pre
 /-- On a state whose registry holds every current committee key, the step finds every member.
 
 No other part of the sync aggregate step returns the unknown member error. -/
-theorem processSyncAggregate_ne_unknownSyncCommitteeMember {altair : .altair ≤ fork}
+theorem processSyncAggregate_ne_unknownSyncCommitteeMember
+    -- The fork is from Altair to Heze, where a block has a sync aggregate.
+    {during : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
     -- A validator of the registry holds every key of the current sync committee.
-    (held : ∀ key ∈ (state.currentSyncCommittee altair).value.pubkeys.toList,
+    (held : ∀ key ∈ (state.currentSyncCommittee during).value.pubkeys.toList,
       ∃ validator ∈ state.validators.data, validator.pubkey = key)
     {error : TransitionError}
     -- The sync aggregate step fails with `error`.
-    (failed : processSyncAggregate config checks state altair aggregate = .error error)
+    (failed : processSyncAggregate config checks state during aggregate = .error error)
     (key : BLSPubkey) :
     -- The failure is not an unknown sync committee member.
     error ≠ .unknownSyncCommitteeMember key := by
@@ -522,7 +528,7 @@ theorem processSyncAggregate_ne_unknownSyncCommitteeMember {altair : .altair ≤
   · exact liftAccessor_ne_unknown share key
   rcases bind_eq_error failed with lookup | ⟨_, -, failed⟩
   · -- The lookup fails on a key of the current committee, which a validator of the registry holds.
-    have onList : (state.currentSyncCommittee altair).value.pubkeys.toArray.toList.mapM
+    have onList : (state.currentSyncCommittee during).value.pubkeys.toArray.toList.mapM
         (validatorIndexOfPubkey state) = .error error := by
       rw [← Array.toList_mapM, lookup]
       rfl

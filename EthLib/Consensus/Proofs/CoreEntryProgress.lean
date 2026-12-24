@@ -493,15 +493,11 @@ theorem getCoreEntryChurnLimit_ge {state : BeaconState preset fork} {churn : Gwe
     (aligned : config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat %
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0) :
     config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat ≤ churn.toNat := by
-  unfold getCoreEntryChurnLimit getExitChurnLimit at computed
-  obtain ⟨total, -, computed⟩ := bind_ok_iff.mp computed
-  obtain ⟨share, -, computed⟩ := bind_ok_iff.mp computed
-  simp only [pure, Except.pure, Except.ok.injEq] at computed
-  subst computed
-  rw [toNat_roundToIncrement, UInt64.toNat_max]
+  obtain ⟨total, -, -, rounded⟩ := getExitChurnLimit_ok_iff.mp computed
+  rw [toNat_roundToIncrement rounded, UInt64.toNat_max]
   generalize config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat = least at aligned ⊢
   generalize preset.EFFECTIVE_BALANCE_INCREMENT.toNat = step at aligned ⊢
-  generalize share.toNat = rest
+  generalize (total / config.CHURN_LIMIT_QUOTIENT_GLOAS).toNat = rest
   -- Rounding down to a multiple of `step` keeps a multiple of `step` below it.
   have floor : least ≤ max least rest - max least rest % step := by
     have high : least ≤ max least rest := Nat.le_max_left _ _

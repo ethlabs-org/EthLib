@@ -23,7 +23,7 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config}
 
 /-- **Finality can resume after a leak**, from Altair. -/
 theorem finality_after_leakRun
-    [∀ f, LawfulSszType (BeaconState preset f)]
+    [∀ f, LawfulSszProjection (BeaconState preset f)]
     [∀ f, LawfulSszType (BeaconBlockBody preset f)]
     [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
     -- The mixes must span more than the seed lookahead plus two epochs.
@@ -74,6 +74,8 @@ theorem finality_after_leakRun
     (committeesPositive : 0 < preset.MAX_COMMITTEES_PER_SLOT)
     -- A seed lookahead of at least two epochs fixes the active sets of the next two epochs.
     (lookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The seed of a committee is fixed an epoch before the activity of its epoch is.
+    (seedLookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- A run from a genesis state `g` reaches the end of the leak run.
     {g : ForkedBeaconState preset} (shared : Run config .bls g ⟨fork, states epochs⟩)
     -- The state `g` is a genesis state.
@@ -156,11 +158,14 @@ theorem finality_after_leakRun
         (states epochs).currentJustifiedCheckpoint.epoch < y.state.finalizedCheckpoint.epoch ∧
         -- No voter is slashable among the old votes and the votes of the run.
         ∀ i ∈ voters.toFinset, ¬SlashableIn (old ∪ run.votes) i := by
-  refine (twoThirdsMargin_of_leakRun altair apart bands biasPos quotientPos compounding aligned
-    run covered removedLe strong).imp_right fun held => ?_
+  -- The empty run from the end meets the conditions, which put the fork before Izar.
+  have beforeIzar : fork < .izar := (continuation _ .nil (Run.honest_of_blockCount .nil rfl)
+    (Run.blocksAt_of_blockCount .nil rfl) (Nat.le_add_right _ _)).beforeIzar
+  refine (twoThirdsMargin_of_leakRun altair (Nat.lt_trans beforeIzar (by decide)) apart bands
+    biasPos quotientPos compounding aligned run covered removedLe strong).imp_right fun held => ?_
   exact plausible_liveness_beacon_fork safety caps aligned roots periodFits increment scaled
-    incrementLe inclusion committeesPositive lookahead shared genesis altair late gloasRoots guard
-    voterActive unslashed (fun epoch after upTo excluded _ few => held excluded
+    incrementLe inclusion committeesPositive lookahead seedLookahead shared genesis altair late
+    gloasRoots guard voterActive unslashed (fun epoch after upTo excluded _ few => held excluded
       (few.trans (removals epoch after upTo))) safe fresh proposed continuation
 
 end EthLib.Consensus

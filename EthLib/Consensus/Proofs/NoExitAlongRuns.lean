@@ -52,7 +52,7 @@ private theorem operations_validators {state input after : BeaconState preset fo
   by_cases gloas : .glamsterdam ≤ fork
   · obtain ⟨run, rfl⟩ := processOperations_steps_of_gloas gloas computed
     rw [run.result_eq_changed,
-      foldlM_nil_ok (honest.changes (Nat.le_trans (by decide) gloas)) run.changedOk,
+      foldlM_nil_ok honest.changes run.changedOk,
       foldlM_nil_ok honest.voluntaryExits run.exitedOk, attested run.attestedOk,
       foldlM_nil_ok honest.attesterSlashings run.attesterSlashedOk,
       foldlM_nil_ok honest.proposerSlashings run.proposerSlashedOk]
@@ -64,11 +64,17 @@ private theorem operations_validators {state input after : BeaconState preset fo
       honest.requests ⟨electra, Nat.lt_of_not_le gloas⟩
     simp only [processExecutionRequests, noDeposit, noWithdrawal, noConsolidation,
       Array.foldlM_empty, pure, Except.pure, bind, Except.bind, Except.ok.injEq] at requestsOk
-    simp only [processBlsToExecutionChanges, capella, ↓reduceDIte, honest.changes capella,
+    have beforeIzar : fork < .izar := Nat.lt_trans (Nat.lt_of_not_le gloas) (by decide)
+    have noChange := honest.changes
+    simp only [BeaconBlockBody.credentialChanges, capella, beforeIzar, and_self,
+      ↓reduceDIte] at noChange
+    have noExit := honest.voluntaryExits
+    simp only [BeaconBlockBody.exits, beforeIzar, ↓reduceDIte] at noExit
+    simp only [processBlsToExecutionChanges, capella, beforeIzar, and_self, ↓reduceDIte, noChange,
       Array.foldlM_empty, pure, Except.pure, Except.ok.injEq] at changesOk
     subst requestsOk changesOk
-    rw [foldlM_nil_ok honest.voluntaryExits exitsOk,
-      foldlM_nil_ok (honest.deposits_eq_empty_of_fusaka fulu) depositsOk, attested attestedOk,
+    rw [foldlM_nil_ok noExit exitsOk,
+      foldlM_nil_ok (honest.deposits_eq_empty_of_fusaka fulu _) depositsOk, attested attestedOk,
       foldlM_nil_ok honest.attesterSlashings attestersOk,
       foldlM_nil_ok honest.proposerSlashings proposersOk]
 
@@ -79,14 +85,14 @@ private theorem parent_validators {state after : BeaconState preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     after.validators = state.validators := by
   rcases processParentExecutionPayload_ok computed with ⟨_, _, rfl⟩ | ⟨_, settled, _, _, _, _, _,
-    _, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, _, rfl⟩
+    _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, _, _, rfl⟩
   · rfl
-  obtain ⟨deposits, withdrawals, consolidations, builders, exits⟩ :=
+  obtain ⟨deposits, withdrawals, consolidations, builders, exits, -⟩ :=
     ExecutionRequests.isEmpty_iff.mp noRequest
+  dsimp only
   rw [foldlM_nil_ok exits exitsOk, foldlM_nil_ok builders buildersOk,
     foldlM_nil_ok consolidations consolidationsOk, foldlM_nil_ok withdrawals withdrawalsOk,
     foldlM_nil_ok deposits depositsOk]
-  change settled.validators = state.validators
   rw [settleParentPayment_eq settledOk]
 
 /-- An honest block from Fulu keeps the validators. -/
@@ -105,7 +111,7 @@ private theorem honestBlock_validators {engine : ExecutionEngine preset fork}
       (fun ok => by obtain ⟨_, _, rfl⟩ := processBlockHeader_eq ok; rfl)
       (fun _ ok => processBlockExecution_validators ok)
       (fun ok => by obtain ⟨_, rfl⟩ := processRandao_eq ok; rfl)
-      (fun ok => by obtain ⟨-, -, rest⟩ := processEth1Data_eq ok; rw [← rest]))
+      (fun _ ok => by obtain ⟨-, -, rest⟩ := processEth1Data_eq ok; rw [← rest]))
     (fun ok => operations_validators honest fulu ok)
     (fun _ => rfl)
     (fun ok => by obtain ⟨_, rfl⟩ := processSyncAggregate_eq ok; rfl)
@@ -131,7 +137,7 @@ private theorem Kept.trans {one two three : Array Validator} (first : Kept one t
 
 /-- The stages of an epoch other than the registry updates keep exit epochs. -/
 private theorem kept_trace {stages : List EpochStage}
-    {s t : BeaconState preset fork}
+    {s t : BeaconState preset fork} (beforePq : fork < .pq)
     (trace : EpochTrace (EpochStage.action config checks) stages s t) :
     EpochStage.registry ∉ stages → Kept s.validators.data t.validators.data := by
   induction trace with
@@ -141,13 +147,14 @@ private theorem kept_trace {stages : List EpochStage}
     refine Kept.trans ?_ (ih fun member => absent (List.mem_cons_of_mem _ member))
     have edge := EpochStage.action_cases.mp first
     by_cases special : k ≠ .registry ∧ k ≠ .pendingDeposits ∧ k ≠ .effectiveBalances
-    · exact .of_eq (congrArg (·.data) (edge.validators_eq special))
+    · exact .of_eq (congrArg (·.data) (edge.validators_eq
+        ⟨special.1, special.2.1, special.2.2, fun pq => absurd pq (Nat.not_le_of_lt beforePq)⟩))
     · cases k
       case registry => exact absurd (List.mem_cons_self ..) absent
       case pendingDeposits =>
         simp only [EpochStage.Edge] at edge
         by_cases electra : Fork.pectra ≤ fork
-        · rw [dite_eq_left electra] at edge
+        · rw [dite_eq_left electra, processPendingDepositsAtFork_of_before _ _ _ _ beforePq] at edge
           exact fun i v found => ⟨v, processPendingDeposits_getElem? edge i v found, rfl, rfl⟩
         · rw [dite_eq_right electra] at edge
           exact .of_eq (by rw [edge])
@@ -174,9 +181,9 @@ private theorem head_eq {s t : BeaconState preset fork}
   have one := EpochStage.action_cases.mp one
   have two := EpochStage.action_cases.mp two
   have three := EpochStage.action_cases.mp three
-  exact ⟨(three.validators_eq ⟨nofun, nofun, nofun⟩).trans
-      ((two.validators_eq ⟨nofun, nofun, nofun⟩).trans
-        (one.validators_eq ⟨nofun, nofun, nofun⟩)),
+  exact ⟨(three.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩).trans
+      ((two.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩).trans
+        (one.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)),
     three.slot_eq.trans (two.slot_eq.trans one.slot_eq)⟩
 
 private theorem currentEpoch_congr {s t : BeaconState preset fork} (same : t.slot = s.slot) :
@@ -188,6 +195,8 @@ private theorem currentEpoch_congr {s t : BeaconState preset fork} (same : t.slo
 private theorem kept_epoch {bound : Epoch} {s t : BeaconState preset fork}
     -- The fork is at least Electra.
     (electra : .pectra ≤ fork)
+    -- The fork is before PQ.
+    (beforePq : fork < .pq)
     -- If epoch + lookahead < bound, each active, unslashed, unexited validator exceeds ejection.
     (floor : (getCurrentEpoch s).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < bound.toNat →
       ∀ v ∈ s.validators.data, v.slashed = false → v.exitEpoch = FAR_FUTURE_EPOCH →
@@ -223,7 +232,7 @@ private theorem kept_epoch {bound : Epoch} {s t : BeaconState preset fork}
         omega
     · exact ⟨unslashed, .inl rfl⟩
     · exact ⟨unslashed, .inl rfl⟩
-  obtain ⟨u, foundU, slashedU, exitU⟩ := kept_trace rest (by decide) i w foundW
+  obtain ⟨u, foundU, slashedU, exitU⟩ := kept_trace beforePq rest (by decide) i w foundW
   exact ⟨u, foundU, slashedU.trans middle.1, by rw [exitU]; exact middle.2⟩
 
 /-! ## Slot steps and honest runs -/
@@ -264,13 +273,17 @@ private theorem lt_far {epoch : Epoch} (notFar : epoch ≠ FAR_FUTURE_EPOCH) :
 /-- A slot step sets no exit up to the bound, above the ejection floor. -/
 private theorem moved_slot {bound : Epoch} {m n : ForkedBeaconState preset}
     (notFar : bound ≠ FAR_FUTURE_EPOCH) (electra : .pectra ≤ m.fork)
-    (ok : advanceSlotAcross config checks m = .ok n) (floor : Floor config bound m) :
+    (ok : advanceSlotAcross config checks m = .ok n) (beforeIzar : n.fork < .izar)
+    (floor : Floor config bound m) :
     Moved bound m.state.validators.data n.state.validators.data := by
+  have beforePq : m.fork < .pq := Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le
+    (Nat.lt_trans beforeIzar (by decide))
   have flags := slashedFlagAt_advanceSlotAcross ok
-  have fresh := (Step.slot ok).new_validators_unassigned
+  have fresh := (Step.slot ok).new_validators_unassigned beforeIzar
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   have kept :=
     DirectSafety.processUpgrades_validators_of_electra (s := ⟨m.fork, advanced⟩) electra upgraded
+      beforeIzar
   have epoch : ∀ (i : Nat) (v : Validator), m.state.validators.data[i]? = some v →
       v.slashed = false → ∃ w, n.state.validators.data[i]? = some w ∧ w.slashed = false ∧
         (w.exitEpoch = v.exitEpoch ∨ bound < w.exitEpoch) := by
@@ -288,7 +301,7 @@ private theorem moved_slot {bound : Epoch} {m n : ForkedBeaconState preset}
         have := congrArg UInt64.toNat boundary
         rwa [UInt64.toNat_mod, run.next_toNat] at this
       rw [← cachedValidators]
-      refine kept_epoch electra ?_ epochOk
+      refine kept_epoch electra beforePq ?_ epochOk
       rw [cachedValidators, cachedEpoch]
       exact floor ends
     · rw [same, cachedValidators]
@@ -321,7 +334,9 @@ private theorem moved_run {bound : Epoch} {honest : Finset ValidatorIndex}
     -- The bound is below `FAR_FUTURE_EPOCH`.
     (notFar : bound ≠ FAR_FUTURE_EPOCH)
     -- The run starts at or after Fulu.
-    (fulu : .fusaka ≤ first.fork) :
+    (fulu : .fusaka ≤ first.fork)
+    -- The run ends before Izar, whose upgrade can lower exits.
+    (beforeIzar : last.fork < .izar) :
     -- Under honesty and the ejection floor, exits only move past `bound`.
     run.Honest config honest payloadVote key →
     (∀ {before after : ForkedBeaconState preset}
@@ -333,13 +348,14 @@ private theorem moved_run {bound : Epoch} {honest : Finset ValidatorIndex}
   | @snoc middle last pre step ih =>
     intro honestRun floor
     have middleFork : first.fork ≤ middle.fork := fork_le_of_chainSteps pre.chainSteps
-    refine (ih (fun other member => honestRun other (.earlier member step))
+    refine (ih (Nat.lt_of_le_of_lt step.chainStep.fork_le beforeIzar)
+      (fun other member => honestRun other (.earlier member step))
       (fun ok member => floor ok (.earlier member step))).trans ?_
     have good := honestRun step (.last pre step)
     cases step with
     | slot ok =>
       exact moved_slot notFar (Nat.le_trans (by decide) (Nat.le_trans fulu middleFork)) ok
-        (floor ok (.last pre _))
+        beforeIzar (floor ok (.last pre _))
     | block engine signed due ok =>
       obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
       have same := honestBlock_validators good.2.1 (Nat.le_trans fulu middleFork) run.processedOk
@@ -362,13 +378,15 @@ private theorem noExit_iff {first last : ForkedBeaconState preset}
     -- Exits only moved past the last epoch along the run.
     (moved : Moved (getCurrentEpoch last.state) first.state.validators.data
       last.state.validators.data)
+    -- The run ends before Izar.
+    (beforeIzar : last.fork < .izar)
     -- Activation-before-exit order at `first`.
     (ordered : ActivationExitOrder first.state) :
     -- `NoExitAtBoundary` at `last` is decided by `first`'s registry.
     NoExitAtBoundary last.state ↔ ∀ v ∈ first.state.validators.data, v.slashed = false →
       isActiveValidator v (getPreviousEpoch last.state) = true →
         v.exitEpoch ≠ getCurrentEpoch last.state := by
-  have life := run.registryLifecycle
+  have life := run.registryLifecycle beforeIzar
   constructor
   · intro noExit v member clean active exits
     obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member
@@ -460,6 +478,8 @@ private theorem ejected_slot {m n : ForkedBeaconState preset}
     (electra : .pectra ≤ m.fork)
     -- Slot step from `m` to `n`.
     (ok : advanceSlotAcross config checks m = .ok n)
+    -- The step ends before Izar.
+    (beforeIzar : n.fork < .izar)
     -- The slot ends an epoch.
     (ends : (m.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
     -- Target validator lookup at `i`.
@@ -478,8 +498,11 @@ private theorem ejected_slot {m n : ForkedBeaconState preset}
       (getCurrentEpoch m.state).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < w.exitEpoch.toNat ∧
       -- With positive withdrawability delay, its exit epoch is finite.
       (0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat → w.exitEpoch ≠ FAR_FUTURE_EPOCH) := by
+  have beforePq : m.fork < .pq := Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le
+    (Nat.lt_trans beforeIzar (by decide))
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
-  rw [DirectSafety.processUpgrades_validators_of_electra (s := ⟨m.fork, advanced⟩) electra upgraded]
+  rw [DirectSafety.processUpgrades_validators_of_electra (s := ⟨m.fork, advanced⟩) electra upgraded
+    beforeIzar]
   obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
   have cachedValidators : run.cached.validators = m.state.validators := by rw [cachedEq]
@@ -515,7 +538,7 @@ private theorem ejected_slot {m n : ForkedBeaconState preset}
       omega
     · exact absurd ⟨active, low⟩ high
     · exact absurd ⟨active, low⟩ high
-  obtain ⟨u, foundU, -, same⟩ := kept_trace rest (by decide) i w foundW
+  obtain ⟨u, foundU, -, same⟩ := kept_trace beforePq rest (by decide) i w foundW
   refine ⟨u, foundU, ?_, ?_⟩
   · have first := late.1
     rw [UInt64.le_iff_toNat_le, activation] at first
@@ -536,6 +559,8 @@ theorem Run.Honest.noExitAtBoundary_iff
     (honestRun : run.Honest config honest payloadVote key)
     -- The run starts at or after Fulu.
     (fulu : .fusaka ≤ first.fork)
+    -- The run ends before Izar, whose upgrade can lower exits.
+    (beforeIzar : last.fork < .izar)
     -- The last epoch is not `FAR_FUTURE_EPOCH`.
     (notFar : getCurrentEpoch last.state ≠ FAR_FUTURE_EPOCH)
     -- At epoch ends with epoch + lookahead < last, active unslashed unexited ones exceed ejection.
@@ -556,8 +581,8 @@ theorem Run.Honest.noExitAtBoundary_iff
         isActiveValidator validator (getPreviousEpoch last.state) = true →
           validator.exitEpoch ≠ getCurrentEpoch last.state :=
   noExit_iff run notFar
-    (moved_run run notFar fulu honestRun fun ok member ends soon =>
-      floor ok member ends soon) ordered
+    (moved_run run notFar fulu beforeIzar honestRun fun ok member ends soon =>
+      floor ok member ends soon) beforeIzar ordered
 
 /-- On honest runs from Fulu with no reached ejection or scheduled exit, signers fit each epoch. -/
 theorem Run.Honest.signersAtEnds_of_unscheduled
@@ -569,6 +594,8 @@ theorem Run.Honest.signersAtEnds_of_unscheduled
     (honestRun : run.Honest config honest payloadVote key)
     -- The run starts at or after Fulu.
     (fulu : .fusaka ≤ first.fork)
+    -- The run ends before Izar, whose upgrade can lower exits.
+    (beforeIzar : last.fork < .izar)
     -- The last epoch is not `FAR_FUTURE_EPOCH`.
     (notFar : getCurrentEpoch last.state ≠ FAR_FUTURE_EPOCH)
     -- At epoch ends with epoch + lookahead < last, active unslashed unexited ones exceed ejection.
@@ -590,6 +617,7 @@ theorem Run.Honest.signersAtEnds_of_unscheduled
   refine run.signersAtEnds_of_noExitAtBoundary
     (fun old => absurd old (Nat.not_lt_of_le (Nat.le_trans (by decide) fulu)))
     (.of_altair (Nat.le_trans (by decide) fulu) _) ?_
+    (Nat.lt_trans beforeIzar (by decide))
   intro before after ok member _
   obtain ⟨start, tail, rfl⟩ := run.contains_split _ member
   have ahead : getCurrentEpoch before.state ≤ getCurrentEpoch last.state :=
@@ -600,6 +628,8 @@ theorem Run.Honest.signersAtEnds_of_unscheduled
       ((start.snoc (.slot ok)).append tail).Contains step :=
     (Run.contains_append _ _ _).mpr (.inl (.earlier member _))
   refine noExit_of_unscheduled start ahead (moved_run start (fun far => ?_) fulu
+    (Nat.lt_of_le_of_lt (Nat.le_trans (Step.slot ok).chainStep.fork_le
+      (fork_le_of_chainSteps tail.chainSteps)) beforeIzar)
     (fun step member => honestRun step (inside member))
     (fun ok member ends soon => floor ok (inside member) ends
       (Nat.lt_of_lt_of_le soon (UInt64.le_iff_toNat_le.mp ahead)))) unscheduled
@@ -616,6 +646,8 @@ theorem Run.Honest.signersWithinActive_of_unexited
     (honestRun : run.Honest config honest payloadVote key)
     -- The run starts at or after Fulu.
     (fulu : .fusaka ≤ first.fork)
+    -- The run ends before Izar, whose upgrade can lower exits.
+    (beforeIzar : last.fork < .izar)
     -- The last epoch is not `FAR_FUTURE_EPOCH`.
     (notFar : getCurrentEpoch last.state ≠ FAR_FUTURE_EPOCH)
     -- At epoch ends with epoch + lookahead < last, active unslashed unexited ones exceed ejection.
@@ -635,8 +667,8 @@ theorem Run.Honest.signersWithinActive_of_unexited
     {cached : BeaconState preset last.fork} (cachedOk : processSlot last.state = .ok cached) :
     -- `SignersWithinActive` holds at `cached`.
     SignersWithinActive cached :=
-  NoExitAtBoundary.signersWithinActive_of_processSlot
-    (noExit_of_unexited (moved_run run notFar fulu honestRun fun ok member ends soon =>
+  NoExitAtBoundary.signersWithinActive_of_processSlot (Nat.lt_trans beforeIzar (by decide))
+    (noExit_of_unexited (moved_run run notFar fulu beforeIzar honestRun fun ok member ends soon =>
         floor ok member ends soon) unexited)
     (.of_altair (Nat.le_trans (by decide)
       (Nat.le_trans fulu (fork_le_of_chainSteps run.chainSteps))) _) cachedOk
@@ -652,6 +684,8 @@ theorem exists_ejected_not_noExitAtBoundary
     (honestRun : run.Honest config honest payloadVote key)
     -- The step starts at or after Fulu.
     (fulu : .fusaka ≤ before.fork)
+    -- The run ends before Izar, whose upgrade can lower exits.
+    (beforeIzar : last.fork < .izar)
     -- The last epoch is not `FAR_FUTURE_EPOCH`.
     (notFar : getCurrentEpoch last.state ≠ FAR_FUTURE_EPOCH)
     -- The slot step ends an epoch.
@@ -682,20 +716,22 @@ theorem exists_ejected_not_noExitAtBoundary
       (getCurrentEpoch last.state = ejected.exitEpoch → ¬ NoExitAtBoundary last.state) := by
   have forward : before.fork ≤ after.fork := (Step.slot ok).chainStep.fork_le
   have electra : Fork.pectra ≤ before.fork := Nat.le_trans (by decide) fulu
+  have afterIzar : after.fork < .izar :=
+    Nat.lt_of_le_of_lt (fork_le_of_chainSteps run.chainSteps) beforeIzar
   obtain ⟨ejected, foundAfter, late, assignedExit⟩ :=
-    ejected_slot electra ok ends found unset eligible active low
+    ejected_slot electra ok afterIzar ends found unset eligible active low
   refine ⟨ejected, foundAfter, late, assignedExit, fun reached noExit => ?_⟩
   have zero : (0 : Epoch) ≠ FAR_FUTURE_EPOCH := by decide
   have cleanAfter : ejected.slashed = false := by
     simpa only [slashedFlagAt, found, foundAfter, Option.map_some, Option.getD_some, clean]
       using slashedFlagAt_advanceSlotAcross ok position
   obtain ⟨w, foundW, cleanW⟩ := (moved_run (bound := 0) run zero (Nat.le_trans fulu forward)
-    honestRun (fun _ _ _ soon => absurd soon (Nat.not_lt_zero _))).1 position ejected
+    beforeIzar honestRun (fun _ _ _ soon => absurd soon (Nat.not_lt_zero _))).1 position ejected
       foundAfter cleanAfter
   obtain ⟨u, foundU, step⟩ :=
-    ((Run.nil.snoc (Step.slot ok)).registryLifecycle).validators position validator found
+    ((Run.nil.snoc (Step.slot ok)).registryLifecycle afterIzar).validators position validator found
   obtain rfl : u = ejected := Option.some.inj (foundU.symm.trans foundAfter)
-  obtain ⟨z, foundZ, rest⟩ := run.registryLifecycle.validators position u foundU
+  obtain ⟨z, foundZ, rest⟩ := (run.registryLifecycle beforeIzar).validators position u foundU
   obtain rfl : z = w := Option.some.inj (foundZ.symm.trans foundW)
   obtain ⟨started, -⟩ := active_iff.mp active
   have assigned : validator.activationEpoch ≠ FAR_FUTURE_EPOCH := Internal.assigned_of_active active

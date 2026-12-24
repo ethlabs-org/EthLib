@@ -186,7 +186,8 @@ theorem Run.stake_slashedIn_le {x y : ForkedBeaconState preset} (run : Run confi
 The caps of the preset are assumed in order, and the state is before Izar. -/
 theorem Run.balanceAt_le_largestEffectiveBalance {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis config checks g) (caps : CapOrder preset)
-    (beforeIzar : x.fork < .izar) (index : ℕ) : balanceAt x.state index ≤ preset.largestEffectiveBalance := by
+    (beforeIzar : x.fork < .izar) (index : ℕ) :
+    balanceAt x.state index ≤ preset.largestEffectiveBalance := by
   unfold balanceAt
   cases found : x.state.validators.data[index]? with
   | none => simp

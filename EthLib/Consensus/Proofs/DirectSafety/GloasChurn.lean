@@ -365,6 +365,8 @@ theorem depositChurn_le_activationChurnFor_of_stages {checks : SignatureChecks}
     {a : ForkedBeaconState preset} {gloas : Bool}
     -- The flag must be set from Gloas on.
     (flag : gloas = false → a.fork < .glamsterdam)
+    -- The state `a` is before PQ.
+    (before : a.fork < .pq)
     -- The states where the six stages start and end.
     (cached reset : BeaconState preset a.fork)
     {churn : Gwei}
@@ -397,7 +399,7 @@ theorem depositChurn_le_activationChurnFor_of_stages {checks : SignatureChecks}
   obtain ⟨total, read⟩ := exitChurnLimitAtFork_total_any_fork exitOk
   refine ⟨total, ?_, depositChurnLimitAtFork_le_activationChurnFor flag read churnOk⟩
   -- The six stages keep the total active balance of `a`.
-  rw [← depositStages_total_eq cached reset validators slot trace]
+  rw [← depositStages_total_eq before cached reset validators slot trace]
   exact read
 
 /-- The deposit churn of an epoch is at most the exit churn envelope of the total at `a`. -/
@@ -405,6 +407,8 @@ theorem depositChurn_le_exitChurnFor_of_stages {checks : SignatureChecks}
     {a : ForkedBeaconState preset} {gloas : Bool}
     -- The flag must be set from Gloas on.
     (flag : gloas = false → a.fork < .glamsterdam)
+    -- The state `a` is before PQ.
+    (before : a.fork < .pq)
     -- The states where the six stages start and end.
     (cached reset : BeaconState preset a.fork)
     {churn : Gwei}
@@ -422,7 +426,8 @@ theorem depositChurn_le_exitChurnFor_of_stages {checks : SignatureChecks}
       -- The churn is at most the exit churn envelope of `total`.
       churn.toNat ≤ exitChurnFor preset config gloas total.toNat :=
   let ⟨total, read, bound⟩ :=
-    depositChurn_le_activationChurnFor_of_stages flag cached reset validators slot trace churnOk
+    depositChurn_le_activationChurnFor_of_stages flag before cached reset validators slot trace
+      churnOk
   ⟨total, read, bound.trans (activationChurnFor_le_exitChurnFor gloas _)⟩
 
 end Apriori

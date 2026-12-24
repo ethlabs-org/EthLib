@@ -653,7 +653,7 @@ private theorem kept_passPendingConsolidations {nextEpoch : Epoch} {index : Nat}
         ∃ c ∈ consolidation :: rest, c.targetIndex.toNat = i :=
       fun _ ⟨c, member, same⟩ => ⟨c, List.mem_cons_of_mem _ member, same⟩
     obtain ⟨_, -, ⟨-, passed, read, passedOk, rfl⟩ | ⟨-, -, rfl⟩ |
-      ⟨-, -, _, _, _, passed, read, -, loweredOk, raisedOk, passedOk, rfl⟩⟩ :=
+      ⟨-, -, _, _, raised, passed, read, -, loweredOk, raisedOk, passedOk, rfl⟩⟩ :=
       passPendingConsolidations_steps computed
     · obtain ⟨same, lower, scores⟩ :=
         kept_passPendingConsolidations (result := (passed, read)) passedOk

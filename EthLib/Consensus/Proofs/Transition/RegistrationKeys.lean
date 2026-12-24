@@ -104,7 +104,7 @@ theorem slashValidator_pqKeysDistinct {index : ValidatorIndex}
   obtain ⟨_, lowered⟩ := setBalance_ok set
   obtain ⟨_, set⟩ := increaseBalance_ok run.raisedOk
   obtain ⟨_, raised⟩ := setBalance_ok set
-  obtain ⟨_, set⟩ := increaseBalance_ok run.lastOk
+  obtain ⟨_, set⟩ := increaseBalance_ok run.whistleblowerPaidOk
   obtain ⟨_, last⟩ := setBalance_ok set
   rw [run.result_writes, last]
   change PqKeysDistinct run.raised heze
@@ -209,7 +209,7 @@ private theorem pqKeys_parent {checks : SignatureChecks} {gloas : .glamsterdam �
     rw [settleParentPayment_eq pay]
     exact held
   have one := foldlM_ok_invariant (PqKeysDistinct · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, _, _, _, _, rfl⟩ := processDepositRequest_ok before ok
+    obtain ⟨_, _, _, _, _, rfl⟩ := processDepositRequest_ok_of_lt_izar before ok
     exact h) zero deposits
   have two := foldlM_ok_invariant (PqKeysDistinct · heze)
     (fun _ _ _ h ok => pqKeys_withdrawalRequest ok h) one withdrawals
@@ -280,10 +280,7 @@ private theorem pqKeys_pendingDeposit {checks : SignatureChecks} {d : PendingDep
   · rw [increaseBalance_frame raised]; exact held
   rotate_left
   · exact absurd pq (Nat.not_le_of_lt heze.2)
-  have altair : .altair ≤ fork := Nat.le_trans (by decide) heze.1
-  simp only [addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,
-    liftAccessor_ok, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at added
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := added
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok added
   exact held
 
 private theorem pqKeys_pendingConsolidations {electra : .pectra ≤ fork}
@@ -343,7 +340,7 @@ private theorem pqKeys_epoch {checks : SignatureChecks}
   case slashingsReset => obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge; exact h
   case randaoReset => obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge; exact h
   case history =>
-    obtain ⟨_, updated⟩ := processHistoricalSummariesUpdate_eq edge
+    obtain ⟨-, -, updated⟩ := processHistoricalSummariesUpdate_eq edge
     split at updated
     · obtain ⟨_, _, _, _, _, same⟩ := updated
       rw [← same] at h

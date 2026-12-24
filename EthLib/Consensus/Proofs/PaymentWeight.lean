@@ -13,6 +13,7 @@ import EthLib.Consensus.Proofs.Transition.BuilderDebtBlock
 import EthLib.Consensus.Proofs.Transition.EffectiveKept
 import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 import EthLib.Consensus.Proofs.Transition.PaymentReleaseInvariants
+import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 import EthLib.Consensus.Proofs.Transition.TargetSlots
 
 /-!
@@ -134,6 +135,7 @@ private theorem slotPayment_upgradeToIzar1880 {pre : BeaconState preset .hegota}
   have position : slotPaymentPosition post slot = slotPaymentPosition pre slot := by
     simp only [slotPaymentPosition, getPreviousEpoch, getCurrentEpoch,
       (upgradeFrame_upgradeToIzar1880 upgraded).slot]
+    rfl
   unfold slotPayment
   rw [position]
   split
@@ -146,6 +148,7 @@ private theorem paymentSide_upgradeToIzar1880 {pre : BeaconState preset .hegota}
     (slot : Slot) : paymentSide post slot = paymentSide pre slot := by
   simp only [paymentSide, getPreviousEpoch, getCurrentEpoch,
     (upgradeFrame_upgradeToIzar1880 upgraded).slot]
+  rfl
 
 /-- The upgrade to Izar keeps the participation flags of both epochs. -/
 private theorem recentParticipation_upgradeToIzar1880 {pre : BeaconState preset .hegota}
@@ -534,6 +537,8 @@ private theorem attestations_weight {fork : Fork}
         mid.validators = first.validators →
         -- The state `mid` has the RANDAO mixes of `first`.
         mid.randaoMixes = first.randaoMixes →
+        -- The state `mid` reads the attesting sets of `first`.
+        SetsKept first mid →
         -- The state `mid` has the slot of `pre`.
         mid.slot = pre.slot →
         -- The state `mid` has the block roots of `pre`.
@@ -560,11 +565,11 @@ private theorem attestations_weight {fork : Fork}
           weightAt last gloas slot ≤ bound + Models.stake weight voters' ∧
           -- Each voter is marked in the epoch of the slot.
           ∀ v ∈ voters', Marked last slot v
-  | [], _, _, _, voters, _, _, _, _, folded, le, marked, _ => by
+  | [], _, _, _, voters, _, _, _, _, _, folded, le, marked, _ => by
     cases folded
     exact ⟨voters, fun _ member => .inl member, le, marked⟩
-  | attestation :: rest, inBlock, mid, last, voters, validators, mixes, slotEq, roots, folded,
-      le, marked, within => by
+  | attestation :: rest, inBlock, mid, last, voters, validators, mixes, sets, slotEq, roots,
+      folded, le, marked, within => by
     rw [List.foldlM_cons] at folded
     obtain ⟨next, nextOk, restOk⟩ := bind_ok_iff.mp folded
     obtain ⟨gained, grown, gainedFrom, gainedLe, gainedMarked⟩ := attestation_weight
@@ -577,7 +582,8 @@ private theorem attestations_weight {fork : Fork}
     obtain ⟨final, finalFrom, finalLe, finalMarked⟩ :=
       attestations_weight indices sized balances rest
         (fun other member => inBlock other (List.mem_cons_of_mem _ member))
-        (registry.1.trans validators) (registry.2.trans mixes) (inputs.slot.trans slotEq)
+        (registry.1.trans validators) (registry.2.trans mixes)
+        (sets.trans (setsKept_processAttestation nextOk)) (inputs.slot.trans slotEq)
         (inputs.blockRoots.trans roots) restOk gainedLe gainedMarked (within.trans grown)
     refine ⟨final, fun i member => ?_, finalLe, finalMarked⟩
     rcases finalFrom i member with old | voted
@@ -590,7 +596,8 @@ private theorem attestations_weight {fork : Fork}
         attests⟩, slotIs, ?_, by rwa [validators, sized] at inside⟩
       · rw [← indices attestation (inBlock attestation here),
           ← getAttestingIndices_eq_of_eq (congrArg (·.data) validators)
-            (congrArg (·.elements) mixes)]
+            (congrArg (·.elements) mixes) attestation
+            fun pq => sets.getAttestingSet_eq pq _]
         exact attestersOk
       · rw [← isAttestationSameSlot_congr slotEq roots]
         exact same
@@ -754,6 +761,7 @@ private theorem block_weight
   obtain ⟨voted, votedFrom, votedLe, votedMarked⟩ :=
     attestations_weight (gloas := gloas) indices sizeEq firstBalances
       block.body.attestations.data.toList (fun _ member => Array.mem_toList_iff.mp member) rfl rfl
+      (SetsKept.refl _)
       frame.slot frame.blockRoots ops.attestedOk firstLe
       (fun v member => (marked v member).of_blockFrame frame) subset_rfl
   -- After the attestations, the block keeps the builder fields and is a block frame.
@@ -789,9 +797,12 @@ private theorem slotsPerEpoch_le_of_processEpoch {fork : Fork} (fulu : .fusaka �
   rw [EpochStage.action_cases] at step
   simp only [EpochStage.Edge, fulu, ↓reduceDIte] at step
   obtain ⟨epoch, last, epochNat, drawn, -⟩ := processProposerLookahead_spec step
-  unfold getBeaconProposerIndices at drawn
-  simp only [bind_ok_iff] at drawn
-  obtain ⟨_, -, _, -, proposersOk⟩ := drawn
+  -- From PQ and before it, the draw computes a proposer for each slot of the epoch.
+  obtain ⟨seed, candidates, proposersOk⟩ : ∃ seed candidates,
+      computeProposerIndices before epoch seed candidates = .ok last := by
+    unfold getBeaconProposerIndices at drawn
+    split at drawn <;> simp only [bind_ok_iff] at drawn <;> obtain ⟨_, -, _, -, ok⟩ := drawn <;>
+      exact ⟨_, _, ok⟩
   obtain ⟨start, startOk, each⟩ := computeProposerIndices_eq_ok_iff.mp proposersOk
   have positive := preset.slotsPerEpoch_toNat_pos
   have lastSlot := (each (preset.SLOTS_PER_EPOCH.toNat - 1) (by omega)).1
@@ -1464,6 +1475,8 @@ private theorem attestations_gains {fork : Fork}
         mid.validators = first.validators →
         -- The state `mid` has the RANDAO mixes of `first`.
         mid.randaoMixes = first.randaoMixes →
+        -- The state `mid` reads the attesting sets of `first`.
+        SetsKept first mid →
         -- The state `mid` has the slot of `pre`.
         mid.slot = pre.slot →
         -- The state `mid` has the block roots of `pre`.
@@ -1477,12 +1490,12 @@ private theorem attestations_gains {fork : Fork}
             (slotPayment mid gloas slot).weight.toNat +
                 Models.stake balance (freshVoters voters slot ⟨fork, mid⟩ ⟨fork, last⟩) ≤
               (slotPayment last gloas slot).weight.toNat)
-  | [], _, mid, _, _, _, _, _, folded => by
+  | [], _, mid, _, _, _, _, _, _, folded => by
     cases folded
     refine ⟨rfl, fun _ => ?_⟩
     rw [stake_freshVoters_self]
     exact Nat.le_refl _
-  | attestation :: rest, inBlock, mid, last, validators, mixes, slotEq, roots, folded => by
+  | attestation :: rest, inBlock, mid, last, validators, mixes, sets, slotEq, roots, folded => by
     rw [List.foldlM_cons] at folded
     obtain ⟨next, nextOk, restOk⟩ := bind_ok_iff.mp folded
     have here := List.mem_cons_self (a := attestation) (l := rest)
@@ -1494,7 +1507,8 @@ private theorem attestations_gains {fork : Fork}
           refine ⟨attestation, inBlock attestation here, rfl, attesters, ?_, attests⟩
           rw [← indices attestation (inBlock attestation here),
             ← getAttestingIndices_eq_of_eq (congrArg (·.data) validators)
-              (congrArg (·.elements) mixes)]
+              (congrArg (·.elements) mixes) attestation
+            fun pq => sets.getAttestingSet_eq pq _]
           exact attestersOk
         obtain ⟨slotIs, same⟩ := votes i member attestation.data vote epochs
         refine ⟨slotIs, ?_⟩
@@ -1504,7 +1518,8 @@ private theorem attestations_gains {fork : Fork}
     have inputs := payloadInputs_processAttestation nextOk
     obtain ⟨withdrawal', gains'⟩ := attestations_gains indices balances votes rest
       (fun other member => inBlock other (List.mem_cons_of_mem _ member))
-      (registry.1.trans validators) (registry.2.trans mixes) (inputs.slot.trans slotEq)
+      (registry.1.trans validators) (registry.2.trans mixes)
+      (sets.trans (setsKept_processAttestation nextOk)) (inputs.slot.trans slotEq)
       (inputs.blockRoots.trans roots) restOk
     refine ⟨withdrawal'.trans withdrawal, fun positive => ?_⟩
     have one := gains positive
@@ -1732,6 +1747,7 @@ private theorem block_gains
   obtain ⟨withdrawal, gains⟩ :=
     attestations_gains (gloas := gloas) indices firstBalances votes
       block.body.attestations.data.toList (fun _ member => Array.mem_toList_iff.mp member) rfl rfl
+      (SetsKept.refl _)
       frame.slot frame.blockRoots ops.attestedOk
   -- After the attestations, the block keeps the builder fields and is a block frame.
   have exitsBuilder := BuilderFrame.foldlM

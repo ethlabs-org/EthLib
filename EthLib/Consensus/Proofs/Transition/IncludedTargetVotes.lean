@@ -80,7 +80,8 @@ private theorem getValidator_of_participating_read {state : BeaconState preset f
       cases flagged : (if epoch = getCurrentEpoch state then
           (state.currentEpochParticipation altair).data
         else (state.previousEpochParticipation altair).data)[v.toNat]? <;>
-        simp_all [bind, Except.bind]
+        by_cases large : 8 ≤ flagIndex <;>
+        simp_all [bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
   · simp only [recent, ↓reduceIte] at read
     cases read
 

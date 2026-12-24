@@ -29,10 +29,10 @@ It assumes that the pending attestations are well formed.
 
 Every state from Altair meets that premise, since it reads only states before Altair. -/
 theorem NoExitAtBoundary.signersWithinActive_of_pendingWellFormed
-    (noExit : NoExitAtBoundary state) (wellFormed : PendingWellFormed state) :
+    (beforePq : fork < .pq) (noExit : NoExitAtBoundary state) (wellFormed : PendingWellFormed state) :
     SignersWithinActive state := by
   by_cases altair : .altair ≤ fork
-  · exact noExit.signersWithinActive altair
+  · exact noExit.signersWithinActive altair beforePq
   have before : fork < .altair := Nat.lt_of_not_le altair
   refine .of_attestersActive before fun attestations attesters matching listed index member => ?_
   -- A signer signs a pending attestation of the list, and is not slashed.
@@ -42,10 +42,10 @@ theorem NoExitAtBoundary.signersWithinActive_of_pendingWellFormed
   subst matching
   split at pending
   -- At the genesis epoch the list is that of the current epoch, whose signers are active in it.
-  · exact mem_getActiveValidatorIndices_of_isActiveAt
+  · exact mem_getActiveValidatorIndices_of_isActiveAt beforePq
       (wellFormed.signer_active before (current := true) pending signersOk signed)
   -- Otherwise the signer is active in the previous epoch, and it does not exit at the boundary.
-  · exact noExit.mem_getActiveValidatorIndices found unslashed
+  · exact noExit.mem_getActiveValidatorIndices beforePq found unslashed
       (wellFormed.signer_active before (current := false) pending signersOk signed)
 
 /-- After the caching of a slot, the signers hold at most the total active balance.
@@ -54,10 +54,11 @@ It assumes, in the state before the caching, the condition on the exits.
 
 It assumes that the pending attestations of that state are well formed. -/
 theorem NoExitAtBoundary.signersWithinActive_of_processSlot {cached : BeaconState preset fork}
-    (noExit : NoExitAtBoundary state) (wellFormed : PendingWellFormed state)
+    (beforePq : fork < .pq) (noExit : NoExitAtBoundary state)
+    (wellFormed : PendingWellFormed state)
     (cachedOk : processSlot state = .ok cached) : SignersWithinActive cached := by
   -- The caching of the slot keeps the registry, the slot and the pending attestations.
   obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
-  exact noExit.signersWithinActive_of_pendingWellFormed wellFormed
+  exact noExit.signersWithinActive_of_pendingWellFormed beforePq wellFormed
 
 end EthLib.Consensus

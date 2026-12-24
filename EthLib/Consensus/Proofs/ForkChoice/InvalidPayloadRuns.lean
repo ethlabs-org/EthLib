@@ -35,9 +35,9 @@ inductive ReachableWithInvalidPayloads (config : Config) (anchorState : BeaconSt
     getForkchoiceStore config anchorState anchorBlock = .ok store →
       ReachableWithInvalidPayloads config anchorState anchorBlock store
   /-- The store after a tick. -/
-  | tick {store after : Store preset fork} {timeMs : UInt64} :
+  | tick {store after : Store preset fork} {timeMs : UInt64} {checks : SignatureChecks} :
     ReachableWithInvalidPayloads config anchorState anchorBlock store →
-      store.onTick config timeMs = .ok after →
+      store.onTick config timeMs checks = .ok after →
       ReachableWithInvalidPayloads config anchorState anchorBlock after
   /-- The store after a signed block. -/
   | block {store after : Store preset fork} {checks : SignatureChecks}
@@ -59,7 +59,8 @@ inductive ReachableWithInvalidPayloads (config : Config) (anchorState : BeaconSt
       ReachableWithInvalidPayloads config anchorState anchorBlock after
   /-- From Gloas, the store after a vote of a member of the payload committee. -/
   | payloadAttestation {store after : Store preset fork} {checks : SignatureChecks}
-      {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage} {isFromBlock : Bool} :
+      {gloas : .glamsterdam ≤ fork} {message : PayloadAttestationMessage fork}
+      {isFromBlock : Bool} :
     ReachableWithInvalidPayloads config anchorState anchorBlock store →
       store.onPayloadAttestationMessage config checks gloas message isFromBlock = .ok after →
       ReachableWithInvalidPayloads config anchorState anchorBlock after

@@ -407,12 +407,11 @@ theorem isHeadWeak_ok_iff {root : Root} {weak : Bool} :
         stateKnown, blockKnown, score, ⟨indices, indicesOk, rfl⟩, mapped, each, fits, rfl⟩
     · rintro ⟨justified, threshold, state, block, votes, voters, committees, known, computed,
         stateKnown, blockKnown, score, ⟨indices, indicesOk, rfl⟩, mapped, each, fits, rfl⟩
-      -- The slot has a first committee, so its shuffle has a value, and the checked count too.
+      -- The slot has a first committee, which reads the checked count.
       obtain ⟨first, firstOk⟩ := mapM_ok_of_mem mapped 0
         (List.mem_range.mpr (UInt64.le_iff_toNat_le.mp
           (one_le_getCommitteeCountPerSlot state (computeEpochAtSlot preset block.slot))))
-      obtain ⟨active, shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee firstOk
-      have counted := getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk
+      have counted := getCommitteeCountPerSlotChecked_of_getBeaconCommittee firstOk
       exact ⟨justified, known, threshold, computed, state, stateKnown, block, blockKnown, votes,
         score, indices, indicesOk, _, rfl, _, by rw [counted]; rfl, _,
         (forIn_committees_ok_iff votes.toNat_lt).mpr ⟨committees, mapped, each, rfl, fits⟩, rfl⟩
@@ -430,8 +429,7 @@ theorem isHeadWeak_ok_iff {root : Root} {weak : Bool} :
       obtain ⟨first, firstOk⟩ := mapM_ok_of_mem mapped 0
         (List.mem_range.mpr (UInt64.le_iff_toNat_le.mp
           (one_le_getCommitteeCountPerSlot state (computeEpochAtSlot preset block.slot))))
-      obtain ⟨active, shuffled, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee firstOk
-      have counted := getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk
+      have counted := getCommitteeCountPerSlotChecked_of_getBeaconCommittee firstOk
       exact ⟨justified, known, threshold, computed, state, stateKnown, block, blockKnown, votes,
         score, _, rfl, _, by rw [counted]; rfl, _,
         (forIn_committees_ok_iff votes.toNat_lt).mpr ⟨committees, mapped, each, rfl, fits⟩, rfl⟩

@@ -22,7 +22,7 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-- The calls of both headers of a proposer slashing, under the key of its proposer in the state. -/
 def proposerSlashingCalls {fork : Fork} (config : Config) (state : BeaconState preset fork)
-    (slashing : ProposerSlashing) : List (BLSPubkey × ByteArray × BLSSignature) :=
+    (slashing : ProposerSlashing fork) : List (BLSPubkey × ByteArray × BLSSignature) :=
   match state.validators.data[slashing.signedHeader1.message.proposerIndex.toNat]? with
   | none => []
   | some proposer =>
