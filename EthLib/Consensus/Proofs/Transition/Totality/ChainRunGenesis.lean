@@ -245,7 +245,11 @@ def SyncKeysValid (config : Config) (checks : SignatureChecks) (state : BeaconSt
 
 So it asks only that each search ends once it has a validator to pick.
 
-Before Izar it also says that each draw has an active validator to pick.
+Before Izar it also holds the need for active validators.
+
+A proposer or sync committee draw needs one.
+
+From Gloas each slot's payload committee needs a member, so an epoch needs `SLOTS_PER_EPOCH`.
 
 `DrawsEndOfKeys.drawsEndOfCandidates` proves the keys from genesis under BLS checks. -/
 def DrawsEndOfKeys (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset)

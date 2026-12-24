@@ -145,7 +145,11 @@ structure ValidNextBlock {fork : Base.Fork} (config : Config) (limits : BlockLim
     (signed.message.slot.toNat - reached.state.slot.toNat)
   /-- Each search on the way that has a validator to pick ends, which depends on hashes.
 
-  Before Izar it also says that each draw has a validator to pick, and that its keys are valid. -/
+  Before Izar it also says that the keys are valid, and holds the need for active validators.
+
+  A proposer or sync committee draw needs one.
+
+  From Gloas each slot's payload committee needs a member, so an epoch needs `SLOTS_PER_EPOCH`. -/
   draws : DrawsEndOfCandidates config checks reached
     (signed.message.slot.toNat - reached.state.slot.toNat)
   /-- The states on the way have lists within their limits, so each of them has a root. -/

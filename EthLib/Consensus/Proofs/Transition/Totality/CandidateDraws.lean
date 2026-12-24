@@ -647,6 +647,12 @@ def CandidatesFillAtEnds (config : Config) (checks : SignatureChecks)
 
 On mainnet these are 32 unslashed validators, active in `E + 2`.
 
+A proposer draw needs one validator, but each slot has a payload committee of its own.
+
+It is drawn from the slot's attesters, so the 32 slots need 32 validators.
+
+`DrawsEnd` contains the same condition, wherever its bounds on balances and the registry hold.
+
 The upgrade at `U` exits every validator with no registration, so those left are registered.
 
 An exit booked before the upgrade can take effect at `U + 2`.

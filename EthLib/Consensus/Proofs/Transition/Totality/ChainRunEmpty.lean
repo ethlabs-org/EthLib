@@ -631,7 +631,11 @@ No rule keeps them, and exits booked before the upgrade can take effect at its t
 
 `draws` stays: whether a weighted search ends depends on hashes.
 
-Before Izar it also says that each draw has an active validator to pick.
+Before Izar it also holds the need for active validators.
+
+A proposer or sync committee draw needs one.
+
+From Gloas each slot's payload committee needs a member, so an epoch needs `SLOTS_PER_EPOCH`.
 
 `chain` takes the blocks up to the last one as accepted.
 
