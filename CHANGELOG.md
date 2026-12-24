@@ -9,6 +9,12 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, `eq_of_mem_committees` (new, `Consensus/Proofs/Accessors.lean`) states that no validator is in two committees of one epoch, with no limit on the registry.
+  A committee with a value comes from a checked read of the active indices, so no index is active twice.
+  `eq_of_mem_getBeaconCommittee` now reads it, and keeps its statement.
+  `Consensus/Proofs/LivenessVotes.lean` drops its private copy of the proof.
+  No existing statement changes.
+
 - In Lean, a call from a sender at the nonce `2^64 - 1` makes the whole `eth_simulateV1` request return an error ([#7295](https://github.com/ethereum/EthLib/pull/7295)).
   This holds with validation or without, as the [notes of the method](https://github.com/ethereum/execution-apis/blob/074c220c6a19b89f5c75642c23a44e036c35a60c/docs-api/docs/ethsimulatev1-notes.mdx#nonce-limit) require.
   `ChainView.simulateCallState` (new, `Execution/Proofs/Rpc/SimulateBlocks.lean`) gives the state just before a call of the request, after the earlier blocks, the gap blocks and the earlier calls.
