@@ -44,7 +44,7 @@ The [historical floor check](scripts/xmss-review/README.md) and [two-step bounda
 
 ## The call pays for what balances can move
 
-**Status: written in Lean, build and review pending.**
+**Status: approved, built and reviewed.**
 
 The headlines assumed `PinEndsTransport`: no epoch end on either branch reads more rises or falls of effective balance than the call reads.
 An ordinary chain can break it with one proposer reward, and the theorems then said nothing about that run.
@@ -59,6 +59,8 @@ new: max (quorumReserve …) (pinMoveCharge …) + pinCohortCoeff d · pinCohort
 
 `pinMoveCharge` has four parts.
 Each weight is joint: it covers both branches together.
+`pinDepth` adds two to the gap between the call's epoch and the finalized state's epoch.
+Depths 2, 3 and 4 therefore mean that finality is 0, 1 and 2 epochs behind the call.
 
 | Part | What it covers | Weight at depths 2, 3, 4 |
 |---|---|---|

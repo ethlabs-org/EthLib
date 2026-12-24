@@ -4899,6 +4899,8 @@ So its stake exceeds a third of that sum.
 The pinned-checkpoint step pays for cross-state drift with that per-call reserve, carried by the count.
 The drift bound covers `pectra ≤ fork < glamsterdam` under the pin's assumptions below.
 From PQ the reserve adds a core term, and `justifiedPinnedAt_of_pq_setting` derives the pin of each call within depth 4 from three named premises: `PinCoreLedgerLaw`, `PinExitTurnoverLaw` and `PinBalanceDriftWithin`.
+`pinDepth` is the call's epoch plus two minus the finalized state's epoch.
+Depths 2, 3 and 4 correspond to finality 0, 1 and 2 epochs behind the call.
 The reserve and the call's `margin` pay for slashed core members.
 Its conclusion admits new slashings that cost more than `margin`, `PinSlashOverAt`, as an alternative.
 The PQ headline supplies the first two from genesis, by `pinCoreLedgerLaw_of_genesis` and `pinExitTurnoverLaw_of_run`, and derives `PinBalanceDriftWithin` from the run, by `PinMove.pinBalanceDriftWithin_of_pq`.

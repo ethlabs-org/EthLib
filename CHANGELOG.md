@@ -21,6 +21,8 @@ To exit a validator, send a withdrawal request with amount 0 from its execution 
 
 The PQ headlines used to assume that no epoch end on either branch moves more balance than the call reads. One proposer reward could break that. Now each call's reserve charges what balances can move after its finalized state, and the assumption is gone.
 
+The limit remains depth 4. Depth adds two to the finality gap, so depths 2, 3 and 4 mean finality is 0, 1 and 2 epochs behind the call.
+
 - Changed: the six `confirmedWalk_end_on_honest_heads_pq` forms and the four uncharged preset forms lose the premise `transport`. Drop that argument at each call.
 - Changed: `pinCallAllowance` reads `max (quorumReserve …) (pinMoveCharge …) + pinCohortCoeff d * pinCohort … + 9 * pinCorrelation …`. The weighted epoch ends and the consolidation inflow are gone, and the new charge counts the landings itself. On an ordinary mainnet it is smaller. After a mass slashing or a leak of many months it can be larger (`SOUNDNESS.md`).
 - Changed: `slashCharge_of_unslashed` takes no transport and is in `PinSlashCharge`, with `unslashed_of_not_coreSlashed` and `pinSlashSlack_eq_zero`.
