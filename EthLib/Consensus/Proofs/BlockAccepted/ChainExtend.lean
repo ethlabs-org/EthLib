@@ -140,4 +140,112 @@ theorem ChainHolds.izarBlockRoom {engine : ExecutionEngine Preset.mainnet .pq}
       attesting := fun _ turned => holds.attestationRoom conditions (Nat.le_refl _) raised within
         bounded (by omega) (by rw [member.orbitSize]; omega) rewards room.stored room.paid turned }
 
+/-- The conditions on the envelope of an Izar block: its signature and its state root.
+
+They apply when the transition validates its result. -/
+structure ValidIzarEnvelope (config : Config) (checks : SignatureChecks)
+    (engine : ExecutionEngine Preset.mainnet .pq) (state : BeaconState Preset.mainnet .pq)
+    (signed : SignedBeaconBlock Preset.mainnet .pq) : Prop where
+  /-- The proposer signed the block. -/
+  signature : XmssSigned config checks state
+    (getValidatorXmssPubkey state (by decide) signed.message.proposerIndex)
+    DOMAIN_BEACON_PROPOSER none signed.message (signed.xmssSignature (by decide))
+  /-- The block names the root of the state that its steps give. -/
+  rooted : ∀ after, processBlock config checks engine state signed.message = .ok after →
+    hashTreeRoot after = .ok signed.message.stateRoot
+
+/-- **A valid Izar block extends a chain of accepted blocks**, on a mainnet schedule.
+
+`ScenarioChainWithinAt` asks for the success of each block, which the conditions here replace. -/
+theorem ScenarioChainWithinAt.exists_block_of_valid
+    {engine : ExecutionEngine Preset.mainnet .pq}
+    {forked reached : ForkedBeaconState Preset.mainnet}
+    {signed : SignedBeaconBlock Preset.mainnet .pq} {validateResult : Bool}
+    (scheduled : config.ScheduledFrom Config.mainnet)
+    (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale .pq)
+    (holds : ChainHolds config start step budget startEpoch blocks forked.state)
+    (chain : ScenarioChainWithinAt config limits least checks forked count spent reached)
+    -- The block is within the limits, and what it spends is within the allowance.
+    (bounded : BlockBounded limits signed.message.body)
+    (spentLe : spent + blockSpend signed.message.body ≤ step.allowance)
+    -- The slot of the block is later than the last one, within the epochs of the chain.
+    (within : signed.message.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
+      startEpoch + epochs)
+    {advanced : BeaconState Preset.mainnet .pq}
+    (advancedOk : processSlotsAcross config checks reached signed.message.slot =
+      .ok ⟨.pq, advanced⟩)
+    (ends : ScenarioEndsFromAt config least checks reached
+      (signed.message.slot.toNat - reached.state.slot.toNat))
+    (floor : TotalActiveFloor config advanced)
+    -- The rewards of the attestations of one block fit on top of the balances.
+    (rewards : attestationBudget config (start.spend spent) (step.spend spent) limits budget epochs +
+      Preset.mainnet.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
+        (64 * (Preset.mainnet.baseRewardCeilingAt .pq * max 1 scale)) / 448 +
+      Preset.mainnet.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
+        (64 * (Preset.mainnet.baseRewardCeilingAt .pq * max 1 scale)) < 2 ^ 64)
+    -- The builders and the withdrawal index have room for one more payload.
+    (room : ChainRoom builders index advanced)
+    (buildersFit : builders + Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤
+      2 ^ 40)
+    (indexFits : index + Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat < 2 ^ 64)
+    (deposits : builderBalanceSum advanced (by decide) +
+      (((signed.message.body.parentExecutionRequests (by decide)).builderDeposits
+        (by decide)).data.toList.map (·.amount.toNat)).sum < 2 ^ 64)
+    -- The block is valid on the state at its slot.
+    (valid : ValidIzarBlock config checks advanced signed.message)
+    (envelope : validateResult = true →
+      ValidIzarEnvelope config checks engine advanced signed) :
+    ∃ after, stateTransitionAcross config checks engine reached signed validateResult =
+        .ok after ∧
+      ScenarioChainWithinAt config limits least checks forked (count + 1)
+        (spent + blockSpend signed.message.body) ⟨.pq, after⟩ := by
+  have member : MainnetMember config := scheduled.eq
+  obtain ⟨later, slotsOk⟩ : reached.state.slot.toNat < signed.message.slot.toNat ∧
+      advanceSlotsAcross config checks (signed.message.slot.toNat - reached.state.slot.toNat)
+        reached = .ok ⟨.pq, advanced⟩ := by
+    simp only [processSlotsAcross, bind_ok_iff, ensure_ok_iff] at advancedOk
+    obtain ⟨_, later, slotsOk⟩ := advancedOk
+    exact ⟨UInt64.lt_iff_toNat_lt.mp later, slotsOk⟩
+  obtain ⟨dep, load⟩ := spentLe
+  simp only [ChainSpend.add_deposits, ChainSpend.add_load] at dep load
+  have priorLe : spent ≤ step.allowance := ⟨by omega, by omega⟩
+  -- The slots before the block keep the facts of the chain.
+  have before := chain.holds member numbers
+    (fork_le_of_chainSteps (advanceSlotsAcross_chainSteps slotsOk)) holds priorLe
+    ((Nat.div_le_div_right later.le).trans within)
+  have time : (reached.state.slot.toNat +
+      (signed.message.slot.toNat - reached.state.slot.toNat)) /
+        Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs := by
+    rwa [Nat.add_sub_cancel' later.le]
+  have epochEnds := ends.epochsOpen member numbers priorLe before time
+  have advancedHolds := ChainHolds.of_advanceSlotsAcross
+    ((numbers.conditionsAt member).spend priorLe) (Nat.le_refl _) _ before time ends.signers
+    (fun i lt s so b c rd pq => (epochEnds i lt s so b c rd pq).supplyOpen)
+    (fun _ => member.delays) (by intro _; decide) (fun _ _ => by decide) slotsOk
+  have advancedSlot : advanced.slot.toNat = signed.message.slot.toNat := by
+    have := advanceSlotsAcross_slot _ slotsOk
+    dsimp only at this
+    omega
+  obtain ⟨-, raised⟩ := raised_of_slots (by decide) before.counted advancedHolds.started
+    advancedSlot later within
+  obtain ⟨_, found, -⟩ := valid.header.unslashed
+  have blockRoom := advancedHolds.izarBlockRoom (checks := checks) (engine := engine) scheduled
+    numbers priorLe raised (by rwa [getCurrentEpoch_toNat, advancedSlot]) bounded rewards room
+    buildersFit indexFits deposits ⟨_, valid.header.proposer,
+      (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp found)).1⟩
+  have : NeZero Preset.mainnet.SLOTS_PER_HISTORICAL_ROOT.toNat := ⟨by decide⟩
+  have : NeZero Preset.mainnet.EPOCHS_PER_HISTORICAL_VECTOR.toNat := ⟨by decide⟩
+  obtain ⟨after, applied⟩ := applySignedBlock_exists_ok_of_valid (validateResult := validateResult)
+    (by decide) Preset.mainnet_withdrawalsFit (by decide) valid blockRoom
+    (fun validate => (envelope validate).signature) (fun validate => (envelope validate).rooted)
+  have ok : stateTransitionAcross config checks engine reached signed validateResult =
+      .ok after := by
+    have consensus : Fork.pq.consensus = Fork.pq := by decide
+    simp only [stateTransitionAcross, advancedOk, consensus, and_self, ↓reduceDIte, bind,
+      Except.bind]
+    exact applied
+  exact ⟨after, ok, .block chain bounded ends (fun _ _ read => by
+    cases Except.ok.inj (slotsOk.symm.trans read)
+    exact floor) ok⟩
+
 end EthLib.Consensus
