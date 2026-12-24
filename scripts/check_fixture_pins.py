@@ -54,7 +54,8 @@ def scanned_files(root: Path) -> list[Path]:
     files = []
     for tree in TREES:
         for path in sorted((root / tree).rglob("*")):
-            if path.is_file() and (path.suffix in (".py", ".md") or path.name == "SHA256SUMS"):
+            # No linked file is read: the content check reports a linked manifest.
+            if regular_file(path) and (path.suffix in (".py", ".md") or path.name == "SHA256SUMS"):
                 files.append(path)
     return files
 
@@ -64,7 +65,7 @@ def readme(directory: Path, root: Path) -> Path | None:
     for candidate in (directory, *directory.parents):
         if candidate == root or root not in candidate.parents:
             return None
-        if (candidate / "README.md").is_file():
+        if regular_file(candidate / "README.md"):
             return candidate / "README.md"
     return None
 
@@ -440,6 +441,12 @@ def check(root: Path, members: dict[str, list[str]] | None = None) -> list[str]:
     return problems
 
 
+def linked_tree(root: Path, tree: str) -> bool:
+    """Whether a test tree, or a directory above it inside the repository, is a link."""
+    parts = tree.split("/")
+    return any((root / "/".join(parts[:depth])).is_symlink() for depth in range(1, len(parts) + 1))
+
+
 def regular_file(path: Path) -> bool:
     """Whether a path is a file itself, not a link to one."""
     return not path.is_symlink() and path.is_file()
@@ -507,8 +514,8 @@ def check_contents(root: Path) -> list[str]:
     for tree in TREES:
         top = root / tree
         # A linked tree is not walked: its manifests would be checked through the link.
-        if top.is_symlink():
-            problems.append(f"{tree}: the test tree is a link")
+        if linked_tree(root, tree):
+            problems.append(f"{tree}: the test tree is a link, or lies under one")
             continue
         if not top.is_dir():
             continue
@@ -586,6 +593,12 @@ def check_directory(
 
 def main() -> int:
     """Print each problem that the check finds, and return the exit code."""
+    # A linked test tree is reported before any file is read through it.
+    linked = [tree for tree in TREES if linked_tree(ROOT, tree)]
+    for tree in linked:
+        print(f"{tree}: the test tree is a link, or lies under one", file=sys.stderr)
+    if linked:
+        return 1
     cache = os.environ.get(ARCHIVES, "")
     members = archive_members(ROOT, Path(cache) if cache else None)
     problems = check(ROOT, members) + check_contents(ROOT)

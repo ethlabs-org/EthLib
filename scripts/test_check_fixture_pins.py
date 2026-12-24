@@ -43,6 +43,28 @@ OTHER_CASE = {
 }
 
 
+@contextlib.contextmanager
+def forbid_reads(target: Path):
+    """Raise on any read of the file `target`, or of a file below it, by whatever path."""
+    target = target.resolve()
+
+    def guarded(original):
+        def read(self, *args, **kwargs):
+            resolved = self.resolve()
+            if resolved == target or target in resolved.parents:
+                raise AssertionError(f"read through a link: {self}")
+            return original(self, *args, **kwargs)
+
+        return read
+
+    with (
+        mock.patch.object(Path, "open", guarded(Path.open)),
+        mock.patch.object(Path, "read_text", guarded(Path.read_text)),
+        mock.patch.object(Path, "read_bytes", guarded(Path.read_bytes)),
+    ):
+        yield
+
+
 def digest(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -382,13 +404,49 @@ class Pins(unittest.TestCase):
 
     def test_linked_tree(self):
         # Its files still hash right through the link, so a check that walked it would pass.
+        for linked, top in (
+            ("tests", "tests"),
+            ("bindings/python/tests", "bindings/python/tests"),
+            ("bindings/python", "bindings/python/tests"),
+            ("bindings", "bindings/python/tests"),
+        ):
+            with self.subTest(linked=linked):
+                tree = self.contents_tree()
+                shutil.move(tree.root / linked, tree.root / "real")
+                os.symlink(tree.root / "real", tree.root / linked)
+                message = f"{top}: the test tree is a link, or lies under one"
+                self.assertIn(message, pins.check_contents(tree.root))
+                self.assertEqual(self.main_exit_code(tree), 1)
+
+    def test_linked_tree_is_not_read(self):
+        # Any read of a file behind the link raises, so `main` must reject the root first.
         for top in ("tests", "bindings/python/tests"):
             with self.subTest(top=top):
                 tree = self.contents_tree()
                 shutil.move(tree.root / top, tree.root / "real")
                 os.symlink(tree.root / "real", tree.root / top)
-                self.assertIn(f"{top}: the test tree is a link", pins.check_contents(tree.root))
-                self.assertEqual(self.main_exit_code(tree), 1)
+                with forbid_reads(tree.root / "real"):
+                    self.assertEqual(self.main_exit_code(tree), 1)
+
+    def test_linked_manifest_is_not_read(self):
+        # Any read of the manifest behind the link raises, in the citation scan too.
+        tree = self.contents_tree()
+        shutil.move(tree.root / "tests/suite/a/SHA256SUMS", tree.root / "saved")
+        os.symlink("../../../saved", tree.root / "tests/suite/a/SHA256SUMS")
+        with forbid_reads(tree.root / "saved"):
+            self.assertEqual(self.main_exit_code(tree), 1)
+
+    def test_manifest_linked_to_bytes(self):
+        # The target is no UTF-8 text, so a read before the rejection would raise.
+        tree = self.contents_tree()
+        (tree.root / "blob").write_bytes(b"\xff\xfe\x00 binary")
+        (tree.root / "tests/suite/a/SHA256SUMS").unlink()
+        os.symlink(tree.root / "blob", tree.root / "tests/suite/a/SHA256SUMS")
+        self.assertIn(
+            "tests/suite/a/SHA256SUMS: a link in place of a SHA256SUMS",
+            pins.check_contents(tree.root),
+        )
+        self.assertEqual(self.main_exit_code(tree), 1)
 
     def test_manifest_without_content_check(self):
         tree = self.contents_tree()
