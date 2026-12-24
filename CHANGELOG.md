@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: the Izar block collector checks the data of single attestations
+
+EthLib follows consensus-specs `51803c2f4`, where PR 6077 adds data checks to `is_valid_single_attestation_for_block`.
+
+- Changed: `computeBlockAttestations` skips a single attestation whose target is not the previous or the current epoch, or not the epoch of its slot. It also skips one before its inclusion delay, with a data index other than 0 or 1 (or 1 for a vote for the block of its own slot), or with a source other than the justified checkpoint of its target epoch. It reads the committee count at the target epoch.
+- Added: `singleDataIncludable`, the data checks in the order of the specification.
+- Changed: `processBlock_honestBlock_gathersTimely` drops the premises `recent`, `slotEpoch`, `early`, `source` and `indexed`.
+- Changed: `collectCheck_of_pqSignedDuty` takes the premise `includable`. `AttesterReadsKept.of_frames` takes the slot, the block roots and the two justified checkpoints. `collectOrbit_ok_of_collectCheck` takes an eligible single.
+
 ### Changed: the Izar block topic requires one signature for each attester
 
 EthLib follows consensus-specs `3c2f7efb5`, where PR 6076 adds two checks to the Izar block topic.

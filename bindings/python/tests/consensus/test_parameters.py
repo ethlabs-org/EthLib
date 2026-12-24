@@ -57,7 +57,7 @@ HEZE_PRESET: dict[str, JsonValue] = {
 # From configs/{name}.yaml of pq-fast/gloas-min-ring at bc90a2e25.
 def pq_config(name: str) -> dict[str, JsonValue]:
     return {
-        # From configs/{name}.yaml at 3c2f7efb5.
+        # From configs/{name}.yaml at 51803c2f4.
         "IZAR_FORK_VERSION": {"mainnet": "0x09000000", "minimal": "0x09000001"}[name],
         "IZAR_FORK_EPOCH": "18446744073709551615",
         "UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY": "16384",

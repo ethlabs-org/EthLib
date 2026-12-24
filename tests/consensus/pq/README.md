@@ -6,9 +6,9 @@ The Izar specification has no released vectors yet, so its executable form wrote
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 In the Lean code the fork tag of Izar is `.pq`.
 
-## Izar cases at 3c2f7efb5
+## Izar cases at 51803c2f4
 
-`minimal/izar/` and `mainnet/izar/` come from the merged Izar specification, ethlabs-org/consensus-specs `3c2f7efb5de3e00f6c00c40f7c2c56336aa5dfff`.
+`minimal/izar/` and `mainnet/izar/` come from the merged Izar specification, ethlabs-org/consensus-specs `51803c2f41f84883a442a33faa5cd90dbee8bcbf`.
 Every fork before Izar is at epoch 0 and Izar is at epoch 2, on the minimal preset.
 The states come from `upgrade_to_izar` on 64 validators at slot 16.
 
@@ -52,6 +52,10 @@ The specification's test helper takes a leaf modulo the size of the key, so the 
 `validator/block_attestations/`, for the family `izar-block-attestations`, holds calls of `compute_block_attestations`.
 `data.yaml` gives the three limits of the call, whether the case lowered them, and whether signatures were checked.
 A call that raises has `raises: true` and no attestations.
+The single attestations are made on the anchor at slot 64, and the proposer collects them on the anchor processed to a later slot.
+That is the proposal state of the specification's test helper `get_proposal_state` (PR 6077).
+Thirteen cases follow the tests of `test/izar/unittests/validator/test_validator.py`, one call each.
+The two genesis-slot tests need an Izar state at slot 0, so Lean checks cover them instead.
 
 `ssz_static/`, for the family `izar-ssz-static`, holds an attestation, its indexed form and a slashing with their roots.
 
