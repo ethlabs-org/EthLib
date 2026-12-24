@@ -9,6 +9,10 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, seven more proofs about a request for a partial withdrawal read `requestPartialWithdrawal_steps` or `requestPartialWithdrawal_cases` in place of their own walk through `requestPartialWithdrawal` ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
+  They are `registryLifecycle_requestPartialWithdrawal` and a private `requestPartialWithdrawal` in `Consensus/Proofs/Transition/RegistryLifecycle.lean`, and in the same folder `blockKeeps_requestPartialWithdrawal` (`ActiveKept.lean`), `builderFrame_requestPartialWithdrawal` (`BuilderDebtBid.lean`), `partialWithdrawal_call` (`DepartureQueue/Sites.lean`), `partialWithdrawal_queueAppend` (`EffectiveFall.lean`) and `pendingPartialsKept_withdrawalRequest` (`PartialWithdrawalQueueBound.lean`).
+  No existing statement changes.
+
 - In Lean, five more proofs about the end of a paid call read `finishCall_eq_ok` in place of their own walk through `finishCall` ([#7232](https://github.com/ethereum/EthLib/pull/7232)).
   They are `sends_finishCall` and `callStep_target_ne` in `Execution/Proofs/Evm/Call/StepRules.lean`, and in the same folder `keeps_finishCall` (`MemoryPaid.lean`), `shortCaller_finishCall` (`NoninterferenceRun.lean`) and `sameMoves_callStep` (`LoggedMoves.lean`).
   No existing statement changes.
