@@ -241,9 +241,11 @@ def SyncKeysValid (config : Config) (checks : SignatureChecks) (state : BeaconSt
       ∀ validator ∈ ready.validators.data,
         ∃ point, Cryptography.Bls.G1.keyValidatePoint validator.pubkey.bytes = .ok point
 
-/-- `DrawsEnd`, but each epoch end may take the BLS keys that it reads as valid.
+/-- `DrawsEnd` without the field `keys` of its epoch ends.
 
-So it asks only that each random search ends. -/
+Each epoch end may take that field as given (`SyncKeysValid`), so only the searches must end.
+
+`DrawsEndOfKeys.drawsEnd` proves the field from genesis under BLS checks. -/
 def DrawsEndOfKeys (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset)
     (count : Nat) : Prop :=
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
