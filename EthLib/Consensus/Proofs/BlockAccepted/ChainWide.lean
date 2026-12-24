@@ -6,7 +6,11 @@ public import EthLib.Consensus.Proofs.Transition.Totality.ChainRunWide
 /-!
 # Proofs: valid blocks are accepted on a wide mainnet chain
 
-The wide scenario starts from at most 48 million ETH and covers 4441 epochs.
+The wide scenario starts from at most 48 million ETH of balances and pending deposits.
+
+The effective balances may sum to 64 million ETH, 4/3 of that, since they follow the balances late.
+
+It covers 4441 epochs.
 
 Its numbers leave room for the attestation rewards of one more block.
 
@@ -107,7 +111,9 @@ def builderEtherMainnetWide : Nat := 100 * (128 * 10 ^ 6 * 10 ^ 9)
 
 /-- **A list of valid blocks is accepted on a wide mainnet chain**, within 4441 epochs.
 
-The numbers of the scenario are discharged. -/
+The numbers of the scenario are discharged.
+
+The 4 million ETH and the 350,000 requests below are limits of the scenario, not of the protocol. -/
 theorem exists_scenarioChain_of_valid_pqMainnetWide
     {engine : ∀ fork, ExecutionEngine Preset.mainnet fork} {startEpoch blocks : Nat}
     {forked : ForkedBeaconState Preset.mainnet}

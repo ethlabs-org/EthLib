@@ -14,11 +14,21 @@ import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 
 Each block is valid on the state at its slot, after the blocks before it.
 
-So the slots before each block pass, and the transition accepts the block.
+So the slots before each block pass, and the state transition accepts the block.
 
-The conditions never assume that the slots or a block succeed.
+No condition assumes that a block, or a whole slot, succeeds.
 
-They hold for each state that the slots reach, or that the blocks before reach.
+They do assume three things about the slots on the way:
+
+- the random draws of proposers and committees return a result;
+- the lists of each state stay within the sizes that give it a root;
+- the epoch ends meet the floors of active stake.
+
+The conditions hold for each state that the slots reach, or that the blocks before reach.
+
+The fork choice has rules of its own, and a block that the transition accepts may fail them.
+
+The start state is at Gloas or later, so a list never holds the first block of Gloas.
 -/
 
 @[expose] public section
@@ -101,7 +111,17 @@ private theorem ScenarioNumbers.mono {last earlier : Fork} (le : earlier ≤ las
 
 /-- The conditions on the next block of a chain, on the state before its slots.
 
-None of them assumes that the slots or the block succeed. -/
+None of them assumes that the block, or a whole slot, succeeds.
+
+`draws` and `izarInputs` do assume that each random draw on the way returns a result.
+
+`sized` assumes that each state on the way has a root, and `ends` that the stake floors hold.
+
+Some conditions are stricter than the protocol:
+
+- `bounded` caps the deposits and the requests of the block, where the protocol has no such cap;
+- `ends` and the last part of `valid` ask for floors of active stake;
+- `ValidBid.outside` is stricter for a builder that asks to exit. -/
 structure ValidNextBlock {fork : Base.Fork} (config : Config) (limits : BlockLimits) (least : Nat)
     (checks : SignatureChecks) (engine : ExecutionEngine Preset.mainnet fork)
     (validateResult : Bool) (reached : ForkedBeaconState Preset.mainnet)
@@ -116,14 +136,18 @@ structure ValidNextBlock {fork : Base.Fork} (config : Config) (limits : BlockLim
   Before Izar it asks for the signers only below `signerStakeFloor`. -/
   ends : ScenarioEndsAboveFloor config least checks reached
     (signed.message.slot.toNat - reached.state.slot.toNat)
-  /-- The draws of proposers and committees on the way end. -/
+  /-- The draws of proposers and committees on the way return a result.
+
+  So each epoch drawn has a candidate, and each search among the candidates ends.
+
+  `DrawsEnd.of_candidates` splits it into these two parts. -/
   draws : DrawsEnd config checks reached (signed.message.slot.toNat - reached.state.slot.toNat)
-  /-- The states on the way have lists within their limits. -/
+  /-- The states on the way have lists within their limits, so each of them has a root. -/
   sized : StatesSized config checks reached (signed.message.slot.toNat - reached.state.slot.toNat)
   /-- An upgrade to Izar on the way has its indices. -/
   indices : IzarUpgradeIndices config checks reached
     (signed.message.slot.toNat - reached.state.slot.toNat)
-  /-- It also has enough registered validators. -/
+  /-- It also has enough registered validators, and its draws return a result. -/
   izarInputs : IzarUpgradeInputs config checks reached
     (signed.message.slot.toNat - reached.state.slot.toNat)
   /-- The block is from Gloas, and valid on the state of its fork that the slots reach. -/
@@ -132,7 +156,9 @@ structure ValidNextBlock {fork : Base.Fork} (config : Config) (limits : BlockLim
       advanced = ⟨fork, state⟩ ∧ ValidBlock config checks state gloas signed.message ∧
       -- When the transition validates its result, the signature and the state root count too.
       (validateResult = true → ValidEnvelope config checks engine state signed) ∧
-      -- From PQ the candidates of the orbit are within the active stake.
+      -- From PQ the count of orbit candidates, times 16 ETH, is within the active stake.
+      --
+      -- It holds for the previous and the current epoch.
       (.pq ≤ fork → TotalActiveFloor config state)
 
 /-- **A valid block after a chain of accepted blocks is accepted**, slots included.

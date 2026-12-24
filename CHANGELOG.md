@@ -33,20 +33,24 @@ On a Heze topic, a vote for a slot of the first Izar epoch now keeps Heze's 64 s
 For a registry with distinct keys, `upgradeToIzar1880_keys_of_distinct` gives the previous first-match statement.
 The historical `computePendingDepositsWith` still takes the first match.
 
-### Added: a valid Izar block is accepted
+### Added: a valid block from Gloas on is accepted
 
 The chain theorems took the success of each block as a premise.
 These theorems prove it from conditions on the block and on the state before it.
-None of the conditions assumes that a step succeeds.
+A list of blocks from Gloas on, across the upgrades to Heze and Izar, is accepted by the state transition when each block is valid.
+No condition assumes that a block, or a whole slot, succeeds.
+The theorems do assume that the random draws of proposers and committees return a result, that each state has a root, and that the epoch ends meet the floors of active stake.
+The fork choice has rules of its own, which these theorems do not cover.
 
-- Added: `ValidNextBlock` and `ValidIzarBlocks`, the conditions on the next block of a chain and on a list of blocks, in `BlockAccepted/ChainBlocks.lean`. They keep the premises on the slots before each block: the epoch-end floors, the draws, the sizes of the states and the inputs of a due Izar upgrade. The list form also asks that the balances of the builders at the start plus all builder deposits of the blocks fit 64 bits. That is a strengthening of a condition on each block, which it implies, but it can be checked on the start state and the list. Before Izar the epoch ends ask for the signers only below `signerStakeFloor`, and the theorems take and give `ScenarioChainAboveFloor`.
-- Added: `ScenarioChainAboveFloor.exists_next_of_valid`, that a valid block after a chain is accepted, slots included, and `exists_scenarioChain_of_valid` for a list of blocks. The chain starts at Gloas or later, from a state with the room of `AnchorRoom`.
+- Added: `ValidNextBlock` and `ValidBlocks`, the conditions on the next block of a chain and on a list of blocks, in `BlockAccepted/ChainBlocks.lean`. They keep the premises on the slots before each block: the epoch-end floors, the draws, a root for each state and the inputs of a due Izar upgrade. Some conditions are stricter than the protocol, and PQ-FORK.md lists them.
+- Added: `ScenarioChainAboveFloor.exists_next_of_valid`, that a valid block after a chain is accepted, slots included, and `exists_scenarioChain_of_valid` for a list of blocks. The chain starts at Gloas or later, from a state with the room of `AnchorRoom`, so a list never holds the first block of Gloas.
+- Added: the premise `etherFits` of the list forms. The balances of the builders at the start plus all builder deposits of the blocks fit 64 bits. It is a strengthening of a condition on each block, which it implies, but it can be checked on the start state and the list.
 - Added: `exists_scenarioChain_of_valid_pqMainnetWide`, the list form with the mainnet numbers, over 4,441 epochs. In `BlockAccepted/ChainWide.lean`.
 - Added: `AnchorRoom.of_genesis`, that a run from genesis gives the structure of that room, so only numbers stay to check.
-- Added: `exists_ok_of_validBlocks_of_genesis`, that from genesis with BLS checks a list of valid blocks and the slots after it process, in `BlockAccepted/ChainGenesis.lean`. The start state needs only bounds on its numbers. The history gives the sizes of the states, the indices of the Izar upgrade and the keys that the draws read, so `ValidNextBlockOfHistory` asks for fewer facts than `ValidNextBlock`.
+- Added: `exists_ok_of_validBlocks_of_genesis`, that a list of valid blocks and the slots after it process, on a start state that a run from genesis with BLS checks reaches. In `BlockAccepted/ChainGenesis.lean`. The blocks of that run are taken as accepted. The start state needs only bounds on its numbers.
 - Added: `HonestBlock.validIzarBlock`, that an honest proposer's block meets the conditions on its contents. The honest proposer builds its own payload and includes no slashing, and its parent payload has no request. In `BlockAccepted/HonestProposer.lean`.
 - Added: `HonestIzarBlock.validIzarBlock`, the same for a proposer that may build on a parent payload with requests, take the bid of a builder and include valid slashings. In `BlockAccepted/HonestPayload.lean`.
-- Added: `HonestBid.of_accept`, that a bid that `validateExecutionPayloadBid` accepts meets the conditions on the bid of a block, with four checks left to the proposer.
+- Added: `HonestBid.of_accept`, that a bid that `validateExecutionPayloadBid` accepts meets the conditions on the bid of a block. The proposer still checks the root of the parent block and the requests of the parent payload.
 - Added: `exists_checks_of_validateExecutionPayloadBid_eq_accept`, what an accepted bid passed, and `getRandaoMix_current_processSlots`, that slots carry the current RANDAO mix into later epochs.
 - Added: `ChainHolds.processSlotsAcross_exists_ok_stake` and `processSlotsAcross_exists_ok_of_scenarioAboveFloor`, the slot theorems that ask for the signers only below a stake. The theorems at any stake keep their statements.
 
