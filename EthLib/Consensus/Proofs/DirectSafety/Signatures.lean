@@ -762,8 +762,9 @@ theorem accountableKeys_subset_signedConflictKeys {g x a b : ForkedBeaconState p
 
 /-- Direct accountable safety, for the keys that signed conflicting objects.
 
-Evidence identifies the signers, but votes cast during the EIP-8560 pause cannot be slashed
-in a block then or replayed for slashing after Izar (EIP-8530).
+EIP-8560 (Security Considerations, `ac34b0a5`) rules out attester slashings for offenses during
+the pause and earlier offenses whose proof no block included before activation. Both remain
+attributable. Izar rejects slashings of pre-fork messages (EIP-8530, Pre-Fork Offenses).
 
 Its hypotheses are those of direct accountable safety and the signature assumptions.
 
