@@ -7085,7 +7085,7 @@ Not yet released.
 
 - In Lean, the mainnet bounds on a run of slots and on a chain of blocks cover the current mainnet state.
   Mainnet has held more than 36 million ETH since July 2025, so the mainnet slot theorems said nothing about it.
-  `RunStart.mainnet` (`Consensus/Proofs/Transition/Totality/RunStep.lean`) allows 48 million ETH in balances and pending deposits, where it allowed 36 million.
+  `RunStart.mainnet` (`Consensus/Proofs/Transition/Totality/RunStep.lean`) allows 53 million ETH in balances and pending deposits, where it allowed 36 million.
   It allows inactivity scores up to `2^12`, where it allowed only zero.
   `BlockLimits.mainnet` (`Consensus/Proofs/Transition/Totality/ChainRun.lean`) allows a block to deposit 200,000 ETH, where it allowed 10,000.
   `BlockStep.mainnet` (same file) allows the chain to deposit 8 million ETH, where it allowed a million, and reserves 200,000 ETH for one more block.

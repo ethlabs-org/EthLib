@@ -697,7 +697,7 @@ def BlockStep.mainnet : BlockStep :=
     --
     -- The attestations of one block pay at most 70,315 ETH at the budget.
     rewards := 6 * 10 ^ 9, departures := 19 * 10 ^ 15, cap := 70315 * 10 ^ 9,
-    -- The top of the potential over 6500 epochs is about 364 million ETH.
+    -- The top of the potential over 6500 epochs is about 369 million ETH.
     --
     -- The whistleblower rewards of the chain are at most 778,000 ETH.
     --
@@ -795,7 +795,7 @@ theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 4
   -- It counts the slashed bound in the slashed balances.
   have top : RunStart.chainTop (RunStart.mainnet startEpoch) Preset.mainnet BlockStep.mainnet 6500 =
       { RunStart.mainnet startEpoch with
-        supply := 48 * 10 ^ 15 + 208032 * 10 ^ 9 + (6500 + 1 + 1) * (6 * 10 ^ 9) +
+        supply := 53 * 10 ^ 15 + 208032 * 10 ^ 9 + (6500 + 1 + 1) * (6 * 10 ^ 9) +
           19 * 10 ^ 15 + 70315 * 10 ^ 9 +
           778 * 10 ^ 12 + (8 * 10 ^ 15 + 2 * 10 ^ 14)
         effective := 36 * 10 ^ 15 + 208032 * (16 * 32 * 10 ^ 9)
@@ -868,7 +868,7 @@ theorem processSlotsAcross_exists_ok_of_chain_mainnet
     (early : startEpoch ≤ 2 ^ 40)
     -- The state keeps the facts of a chain with the mainnet start, step and budget of `2^57` Gwei.
     --
-    -- The start allows 48 million ETH in balances and pending deposits, and scores of `2^12`.
+    -- The start allows 53 million ETH in balances and pending deposits, and scores of `2^12`.
     --
     -- On 2026-12-24 mainnet held 44,876,845 ETH, and its largest score was 20.
     (holds : ChainHolds Config.mainnet (RunStart.mainnet startEpoch) BlockStep.mainnet (2 ^ 57)
