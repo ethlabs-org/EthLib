@@ -95,7 +95,7 @@ theorem exists_scenarioChain_of_valid_pqMainnetWide
     ∃ last, items.foldlM (fun state signed => do
         let after ← stateTransitionAcross config checks engine state signed validateResult
         return ⟨.pq, after⟩) forked = .ok last ∧
-      ScenarioChainWithinAt config BlockLimits.mainnetWide (16 * 10 ^ 9) checks forked
+      ScenarioChainAboveFloor config BlockLimits.mainnetWide (16 * 10 ^ 9) checks forked
         items.length ((items.map fun signed => blockSpend signed.message.body).foldl (· + ·) 0)
         last := by
   have deposits : Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat = 64 := by decide

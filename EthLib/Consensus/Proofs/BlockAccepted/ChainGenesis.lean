@@ -41,7 +41,7 @@ structure ValidNextBlockOfHistory (config : Config) (limits : BlockLimits) (leas
   /-- Its body is within the limits. -/
   bounded : BlockBounded limits signed.message.body
   /-- Each epoch end on the way meets the floors and the limits of the chain. -/
-  ends : ScenarioEndsFromAt config least .bls reached
+  ends : ScenarioEndsAboveFloor config least .bls reached
     (signed.message.slot.toNat - reached.state.slot.toNat)
   /-- The random searches of the draws on the way end. -/
   draws : DrawsEndOfKeys config .bls reached
@@ -77,7 +77,7 @@ private theorem ValidNextBlockOfHistory.validNextBlock
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale .pq)
     (genesis : Genesis config .bls g) (run : Run config .bls g forked)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
-    (chain : ScenarioChainWithinAt config limits least .bls forked count spent reached)
+    (chain : ScenarioChainAboveFloor config limits least .bls forked count spent reached)
     (spentLe : spent ≤ step.allowance)
     (within : signed.message.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
       startEpoch + epochs)
@@ -87,7 +87,7 @@ private theorem ValidNextBlockOfHistory.validNextBlock
   have reachedFork : reached.fork ≤ .pq := by
     generalize reached.fork = fork
     cases fork <;> decide
-  have history := run.chainSteps.trans chain.aboveFloor.chainSteps
+  have history := run.chainSteps.trans chain.chainSteps
   -- Phase 0 has no queue, no payment and no registration.
   have none : ∀ {later : Fork}, .altair ≤ later → ¬ later ≤ g.fork := fun altair le =>
     absurd (Nat.le_trans altair le) (by rw [genesis.phase0]; decide)
@@ -105,6 +105,11 @@ private theorem ValidNextBlockOfHistory.validNextBlock
       (signed.message.slot.toNat - reached.state.slot.toNat)) /
         Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs := by
     rwa [Nat.add_sub_cancel' later.le]
+  have signers : SignersOrStakeAtEnds config .bls budget
+      (Preset.mainnet.epochIssuanceBeforeAltair budget + (step.spend spent).epochOrbit) reached
+      (signed.message.slot.toNat - reached.state.slot.toNat) := by
+    have raised := next.ends.signers numbers
+    exact raised
   have opened := next.ends.epochsOpen member numbers spentLe before time
   exact
     { later := next.later
@@ -115,8 +120,8 @@ private theorem ValidNextBlockOfHistory.validNextBlock
         have stepsWithin : (reached.state.slot.toNat + steps) /
             Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs :=
           (Nat.div_le_div_right (by omega)).trans time
-        have stateHolds := ChainHolds.of_advanceSlotsAcross conditions (Nat.le_refl _) steps before
-          stepsWithin (fun i lt => next.ends.signers i (by omega))
+        have stateHolds := ChainHolds.of_advanceSlotsAcross_stake conditions (Nat.le_refl _) steps
+          before stepsWithin (fun i lt => signers i (by omega))
           (fun i lt s so b c rd pq => (opened i (by omega) s so b c rd pq).supplyOpen)
           (fun _ => member.delays) (by intro _; decide) (fun _ _ => by decide) stateOk
         exact stateHolds.sized_of_gloas conditions
@@ -135,7 +140,7 @@ private theorem validIzarBlocks_of_history {engine : ExecutionEngine Preset.main
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale .pq)
     (genesis : Genesis config .bls g) (run : Run config .bls g forked)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
-    (chain : ScenarioChainWithinAt config limits least .bls forked count spent reached)
+    (chain : ScenarioChainAboveFloor config limits least .bls forked count spent reached)
     (spentLe : (items.map fun signed => blockSpend signed.message.body).foldl (· + ·) spent ≤
       step.allowance)
     (within : ∀ signed ∈ items, signed.message.slot.toNat /
@@ -187,11 +192,7 @@ The history proves the structure of that state, so its conditions are only numbe
 
 The list lasts at most 4441 epochs, and spends at most the allowance of the scenario.
 
-After its last block, the slots of the same window process too, under conditions on them only.
-
-Between blocks, the epoch ends ask for the signers at any stake.
-
-After the last block they ask for them only below the stake floor. -/
+After its last block, the slots of the same window process too, under conditions on them only. -/
 theorem exists_ok_of_validBlocks_of_genesis {engine : ExecutionEngine Preset.mainnet .pq}
     {validateResult : Bool} {g forked : ForkedBeaconState Preset.mainnet}
     {items : List (SignedBeaconBlock Preset.mainnet .pq)}
@@ -258,7 +259,7 @@ theorem exists_ok_of_validBlocks_of_genesis {engine : ExecutionEngine Preset.mai
   refine ⟨last, ran, fun slot later slotWithin signers floors draws izarInputs => ?_⟩
   obtain ⟨after, ok, -⟩ :=
     processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis scheduled genesis run
-      altair early bounded chain.aboveFloor spentLe later slotWithin signers floors draws izarInputs
+      altair early bounded chain spentLe later slotWithin signers floors draws izarInputs
   exact ⟨after, ok⟩
 
 end EthLib.Consensus
