@@ -31,6 +31,12 @@ The family `izar-switch-votes` of `lake exe known-answers` runs a node where the
 A bid for a slot of F or later is checked in the state of its parent block at the slot of the bid, across the upgrade when the parent is a Heze block (`CrossingView.bid_accept_crosses`).
 That rests on the second choice above, and the payload status of the head is an input like the head.
 
+No check of the block topic asks for a slot from F on, so an Izar block for a Heze slot can pass, though no state transition takes it.
+The family `izar-switch-block` of `lake exe known-answers` runs one.
+
+Preferences and bids on an Izar topic for a Heze slot have no verdict in EthLib, since their checks ask for an Izar state.
+The specification's code reads the Heze state, where no XMSS key exists, so it rejects them at the signature at the latest.
+
 The view does not cover envelopes or column sidecars.
 
 A view alone does not say that its two stores belong to one node.

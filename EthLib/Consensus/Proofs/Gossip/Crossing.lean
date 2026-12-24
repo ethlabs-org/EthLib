@@ -118,6 +118,63 @@ theorem ForkedBeaconState.izarStateAt_crosses {state : BeaconState preset .hegot
     exact loop _ state slots
   · cases typed
 
+/-- **A Heze state from before `S` that reaches a slot from `S` on is an Izar state there.** -/
+theorem ForkedBeaconState.izarStateAt_of_processSlotsAcross {state : BeaconState preset .hegota}
+    {slot : Slot} {after : ForkedBeaconState preset}
+    (before : state.slot.toNat < config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat)
+    (izar : config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat ≤ slot.toNat)
+    (computed : processSlotsAcross config checks ⟨.hegota, state⟩ slot = .ok after) :
+    ∃ reached : BeaconState preset .pq,
+      (⟨.hegota, state⟩ : ForkedBeaconState preset).izarStateAt config checks slot = .ok reached ∧
+        after = ⟨.pq, reached⟩ := by
+  have loop : ∀ (count : Nat) (state : BeaconState preset .hegota),
+      state.slot.toNat < config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat →
+      config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat ≤ state.slot.toNat + count →
+      advanceSlotsAcross config checks count ⟨.hegota, state⟩ = .ok after →
+      ∃ reached, after = ⟨.pq, reached⟩ := by
+    intro count
+    induction count with
+    | zero => intro state low high; omega
+    | succ count more =>
+      intro state low high ok
+      obtain ⟨middle, middleOf, rest⟩ := bind_ok_iff.mp ok
+      obtain ⟨next, nextOf, upgrades⟩ := bind_ok_iff.mp middleOf
+      have step := advanceSlot_slot nextOf
+      dsimp only at step
+      rcases processUpgrades_heze upgrades with rfl | ⟨post, rfl, -⟩
+      · by_cases reaches : next.slot.toNat =
+            config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat
+        · -- The upgrade is due at `S`, so the state cannot stay a Heze state.
+          exfalso
+          have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by
+            rcases Nat.eq_zero_or_pos preset.SLOTS_PER_EPOCH.toNat with zero | positive
+            · rw [zero, Nat.mul_zero] at low; omega
+            · exact positive
+          have due : upgradeDue config (⟨.hegota, next⟩ : ForkedBeaconState preset) = true := by
+            simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq]
+            refine ⟨UInt64.toNat_inj.mp ?_, UInt64.toNat_inj.mp ?_⟩
+            · rw [UInt64.toNat_mod, reaches]; simp
+            · unfold computeEpochAtSlot
+              rw [UInt64.toNat_div, reaches, Nat.mul_div_cancel _ positive]
+          rw [processUpgrades, ite_eq_left due] at upgrades
+          obtain ⟨upgraded, upgradedOf, after⟩ := bind_ok_iff.mp upgrades
+          simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at upgradedOf
+          obtain ⟨post, -, rfl⟩ := upgradedOf
+          rw [processUpgrades_of_not_due (by simp [upgradeDue, Config.nextFork])] at after
+          cases after
+        · exact more next (by omega) (by omega) rest
+      · rw [advanceSlotsAcross_of_izar] at rest
+        cases left : advanceSlots config checks count post with
+        | error => rw [left] at rest; cases rest
+        | ok last => rw [left] at rest; cases rest; exact ⟨last, rfl⟩
+  have whole := computed
+  unfold processSlotsAcross at computed
+  obtain ⟨_, -, slots⟩ := bind_ok_iff.mp computed
+  obtain ⟨reached, equal⟩ := loop _ state before (by dsimp only; omega) slots
+  subst equal
+  refine ⟨reached, ?_, rfl⟩
+  simp [izarStateAt, whole, toIzar, bind, Except.bind, Except.mapError]
+
 /-! ## Votes for the last Heze epoch, read in the upgraded state -/
 
 /-- **R1: the upgrade leaves no attesting set for the epoch before `F`.**
@@ -425,8 +482,12 @@ theorem validateBeaconBlock_of_onlyIzar {seen : Seen} {signed : SignedBeaconBloc
             (by decide)).message.parentBlockHash =
               (parent.body.signedExecutionPayloadBid (by decide)).message.blockHash <;>
           simp (config := { decide := true }) [equal]
-      simp only [Option.map_some, ForkedBeaconState.izarStateAt_of_izar, full]
-      rfl
+      have steps : processSlotsAcross config checks ⟨.pq, parentState⟩ signed.message.slot =
+          (processSlots config checks parentState signed.message.slot).map
+            (ForkedBeaconState.mk .pq) :=
+        processSlotsAcross_of_before (by simp [Config.nextFork])
+      simp only [Option.map_some, steps, full]
+      cases processSlots config checks parentState signed.message.slot <;> rfl
 
 theorem shufflingDependentRoot_of_onlyIzar (root : Root) (epoch : Epoch) :
     view.shufflingDependentRoot root epoch = view.izar.getShufflingDependentRoot root epoch := by
@@ -813,7 +874,9 @@ theorem payloadVote_far_from_head_error {message : PayloadAttestationMessage .pq
 
 Its signature is checked with the key of its proposer in the head state.
 
-Its proposer is the one of the parent state at the slot of the block. -/
+Its proposer is the one of the parent state at the slot of the block.
+
+That state is a Heze state when both the parent and the slot are from before `F`. -/
 theorem block_accept_reads {signed : SignedBeaconBlock preset .pq}
     (accepted : view.validateBeaconBlock config checks seen signed currentTimeMs = .ok accept) :
     ∃ state proposer parentState advanced, view.headState config = .ok state ∧
@@ -822,8 +885,8 @@ theorem block_accept_reads {signed : SignedBeaconBlock preset .pq}
         signed.message proposer.pubkey signed.message.proposerIndex signed.signature
         signed.xmssSignature = .ok true ∧
       view.state? signed.message.parentRoot = some parentState ∧
-      parentState.izarStateAt config checks signed.message.slot = .ok advanced ∧
-      getBeaconProposerIndex advanced = .ok signed.message.proposerIndex := by
+      processSlotsAcross config checks parentState signed.message.slot = .ok advanced ∧
+      getBeaconProposerIndex advanced.state = .ok signed.message.proposerIndex := by
   unfold validateBeaconBlock at accepted
   obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
   obtain ⟨future, -, accepted⟩ := bind_ok_iff.mp accepted
@@ -857,7 +920,33 @@ theorem block_accept_reads {signed : SignedBeaconBlock preset .pq}
         have isValid : valid = true := by simpa using signatureOk
         have isExpected : signed.message.proposerIndex = expected := by simpa using same
         exact ⟨state, proposer, parentState, advanced, stateOf, found, isValid ▸ validOf, held,
-          advancedOf, isExpected ▸ mapError_ok_iff.mp expectedOf⟩
+          mapError_ok_iff.mp advancedOf, isExpected ▸ mapError_ok_iff.mp expectedOf⟩
+
+/-- **R5: from `S` on, a block on a Heze parent has the proposer that the upgrade drew.**
+
+It is never the one of the lookahead that a node cached before the upgrade. -/
+theorem block_accept_crosses {signed : SignedBeaconBlock preset .pq}
+    {parent : BeaconState preset .hegota}
+    (accepted : view.validateBeaconBlock config checks seen signed currentTimeMs = .ok accept)
+    (parentOf : view.state? signed.message.parentRoot = some ⟨.hegota, parent⟩)
+    (before : parent.slot.toNat < config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat)
+    (izar : config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat ≤
+      signed.message.slot.toNat) :
+    ∃ (pre : BeaconState preset .hegota) (post advanced : BeaconState preset .pq) (count : Nat),
+      upgradeToIzar1880 config pre = .ok post ∧
+      computeEpochAtSlot preset pre.slot = config.IZAR_FORK_EPOCH ∧
+      advanceSlots config checks count post = .ok advanced ∧
+      getBeaconProposerIndex advanced = .ok signed.message.proposerIndex := by
+  obtain ⟨-, -, other, advanced, -, -, -, same, advancedOf, proposer⟩ :=
+    block_accept_reads accepted
+  rw [parentOf, Option.some.injEq] at same
+  subst same
+  obtain ⟨state, stateOf, equal⟩ :=
+    ForkedBeaconState.izarStateAt_of_processSlotsAcross before izar advancedOf
+  subst equal
+  obtain ⟨pre, post, count, upgraded, epoch, -, rest⟩ :=
+    ForkedBeaconState.izarStateAt_crosses stateOf
+  exact ⟨pre, post, state, count, upgraded, epoch, rest, proposer⟩
 
 /-- **BID: what an accepted bid reads, with a parent of either fork.**
 

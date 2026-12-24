@@ -77,6 +77,10 @@ def ForkedBeaconState.izarLookaheadState (config : Config) (checks : SignatureCh
     Except ForkChoiceError (BeaconState preset .pq) :=
   if forked.state.slot < start then forked.izarStateAt config checks start else forked.toIzar
 
+/-- The hash of the latest execution block of a state, or none before Gloas. -/
+def ForkedBeaconState.latestBlockHash? (forked : ForkedBeaconState preset) : Option Hash32 :=
+  if gloas : .glamsterdam ≤ forked.fork then some (forked.state.latestBlockHash gloas) else none
+
 namespace CrossingView
 
 variable (config : Config) (checks : SignatureChecks) (view : CrossingView preset)
@@ -335,7 +339,11 @@ def bidBlockHash? (root : Root) : Option Hash32 :=
 
 /-- The checks of an Izar block, with a parent and a head of either fork.
 
-They are those of `validateGloasBeaconBlock`, in the same order. -/
+They are those of `validateGloasBeaconBlock`, in the same order.
+
+No check asks for a slot from `IZAR_FORK_EPOCH` on, since the networking text has none.
+
+So an Izar block for a Heze slot can pass, though no state transition takes it. -/
 def validateBeaconBlock (seen : Seen) (signed : SignedBeaconBlock preset .pq)
     (currentTimeMs : UInt64) : Except ForkChoiceError ValidationResult :=
   let block := signed.message
@@ -390,14 +398,14 @@ def validateBeaconBlock (seen : Seen) (signed : SignedBeaconBlock preset .pq)
   -- REJECT unless the parent block of the bid is the parent of the block.
   (rejectUnless (bid.parentBlockRoot == block.parentRoot)
     "bid's parent does not equal block's parent").andThenM fun _ => do
-  -- The state of the parent at the slot of the block, across the upgrade when it is a Heze state.
-  let advanced ← parentState.izarStateAt config checks block.slot
+  -- The state of the parent at the slot of the block, with the upgrade when the slot is past it.
+  let advanced ← (processSlotsAcross config checks parentState block.slot).mapError .transition
   -- REJECT unless the proposer of the block is the proposer of its slot in that state.
-  let expected ← (getBeaconProposerIndex advanced).mapError .accessor
+  let expected ← (getBeaconProposerIndex advanced.state).mapError .accessor
   (rejectUnless (block.proposerIndex == expected)
     "block proposer_index does not match expected proposer").andThenM fun _ =>
   -- When the parent is empty, REJECT unless the bid builds on the latest block hash of that state.
-  return rejectUnless (full || bid.parentBlockHash == advanced.latestBlockHash (by decide))
+  return rejectUnless (full || some bid.parentBlockHash == advanced.latestBlockHash?)
     "bid does not build on the parent's execution head"
 
 /-! ## Bids -/
