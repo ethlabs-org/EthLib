@@ -566,11 +566,7 @@ A listed case must disagree in that way, so the list cannot go stale.
 
   The block topic is `validate_beacon_block_gossip`, and Gloas and Heze keep both rules.
 
-  Fork choice accepts such a block too, where `on_block` rejects it (`fulu/fork-choice.md`).
-
-- An Izar attestation from before the upgrade is ignored with another reason.
-
-  `validate_beacon_attestation_gossip` says "attestation epoch is before the izar upgrade". -/
+  Fork choice accepts such a block too, where `on_block` rejects it (`fulu/fork-choice.md`). -/
 def knownDisagreements : List (String × String) :=
   let gossipCases :=
     ["gossip_attester_slashing/pyspec_tests/gossip_attester_slashing__ignore_at_activation_epoch",
@@ -582,9 +578,6 @@ def knownDisagreements : List (String × String) :=
       "step 18: accepted, and the specification rejects") ::
     gossipCases.map fun case =>
       (s!"minimal/{fork}/networking/{case}", "the outcomes are [((some valid), none)]")
-  ("minimal/izar/networking/gossip_beacon_attestation/pyspec_tests/\
-      gossip_beacon_attestation__ignore_epoch_before_upgrade",
-    "the outcomes are [((some ignore), (some (attestation epoch is before the PQ upgrade)))]") ::
   ["fulu", "gloas", "heze"].flatMap atFork
 
 /-- The check of one case, by its runner and handler. -/

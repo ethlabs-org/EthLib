@@ -532,7 +532,7 @@ theorem validateSingleAttestationPq_of_pre_upgrade_target {pq : .pq ≤ fork}
     (early : attestation.data.target.epoch < config.IZAR_FORK_EPOCH) :
     validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
         subnetId =
-      .ok (.ignore "attestation epoch is before the PQ upgrade") := by
+      .ok (.ignore "attestation epoch is before the izar upgrade") := by
   have voted : votedBlockOutcome store attestation.data.beaconBlockRoot = accept :=
     votedBlockOutcome_eq_accept.mpr ⟨known, validated⟩
   have same : (attestation.data.target.epoch ==
@@ -589,7 +589,7 @@ theorem validateSingleAttestationPq_eq
           computeEpochAtSlot preset attestation.data.slot)
           "attestation epoch does not match target epoch").andThen fun _ =>
         (ignoreUnless (decide (config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch))
-          "attestation epoch is before the PQ upgrade").andThen fun _ =>
+          "attestation epoch is before the izar upgrade").andThen fun _ =>
         (ignoreUnless (!decide (next < getCurrentEpoch head))
           "attestation epoch is older than the head state's previous epoch").andThen fun _ =>
         (rejectUnless (decide (attestation.committeeIndex <

@@ -352,7 +352,7 @@ def validateSingleAttestationPq (config : Config) (checks : SignatureChecks) (se
   --
   -- It comes before the head state is read, so a pre-upgrade head state is not read for it.
   (ignoreUnless (config.IZAR_FORK_EPOCH ≤ data.target.epoch)
-    "attestation epoch is before the PQ upgrade").andThenM fun _ => do
+    "attestation epoch is before the izar upgrade").andThenM fun _ => do
   -- The committees of the target epoch, from the head state processed to it.
   let head ← gossipHeadState config store
   -- IGNORE when the head state does not hold the attesting set of the target epoch:
