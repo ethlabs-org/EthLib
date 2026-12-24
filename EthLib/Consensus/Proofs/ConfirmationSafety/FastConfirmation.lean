@@ -54,29 +54,29 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointWithin
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepKeyPath
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepJoint
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveActivation
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveActive
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveActive
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveBand
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveBranch
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveCall
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveBranch
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveCall
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveCharge
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveDebit
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveDrift
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveDue
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveEntrants
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveDebit
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveDrift
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveDue
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveEntrants
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveFloor
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveJoint
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveLanding
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveMember
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveOrbit
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveLanding
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveMember
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveOrbit
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMovePath
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMovePresets
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMovePrices
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveShared
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMovePrices
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveShared
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveSlashed
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveTotal
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveTotal
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveWeights
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveWhistle
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveWindow
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveWhistle
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveWindow
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinReserve
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDriftBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustified
@@ -103,8 +103,8 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Supporters
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetCount
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetVotes
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowCapacity
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmationSafety
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmationUncharged
+public import EthLib.Consensus.Proofs.ConfirmationSafety.FastConfirmationSafety
+public import EthLib.Consensus.Proofs.ConfirmationSafety.FastConfirmationUncharged
 
 /-!
 # Proofs: the fast confirmation rule

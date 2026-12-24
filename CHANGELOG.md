@@ -44,6 +44,16 @@ On mainnet and minimal the bound is a genesis registry of at most 2^20 validator
   - `Execution.quorumDriftWithin` and `Execution.quorumDriftWithin_of_pq`.
 - Unchanged: every existing theorem keeps its statement. Every other reader of `AnchorRegistryRoom` still takes it as a premise.
 
+### Changed: imports for fast confirmation safety
+
+The fast confirmation safety proofs use both fork choice and accountable safety.
+They now sit above both directories so fork choice no longer depends on proofs that import it.
+The theorem names and statements stay the same.
+
+- Replace `EthLib.Consensus.Proofs.ForkChoice.FastConfirmation` with `EthLib.Consensus.Proofs.ConfirmationSafety.FastConfirmation` for the whole collection.
+- For `FastConfirmationSafety` and `FastConfirmationUncharged`, replace `Proofs.ForkChoice` with `Proofs.ConfirmationSafety`.
+- For `PinMovePrices`, `PinMoveWindow`, `PinMoveDebit`, `PinMoveDue`, `PinMoveLanding`, `PinMoveActive`, `PinMoveShared`, `PinMoveOrbit`, `PinMoveWhistle`, `PinMoveTotal`, `PinMoveMember`, `PinMoveEntrants`, `PinMoveBranch`, `PinMoveCall` and `PinMoveDrift`, replace `Proofs.ForkChoice.FastConfirmation` with `Proofs.ConfirmationSafety`.
+
 ### Added: a mainnet chain theorem at Izar from 48 million ETH, for 4,441 epochs
 
 The 1,894-epoch theorem starts from at most 36 million ETH and allows 10,000 ETH of deposits in a block, so it leaves out many mainnet windows.
@@ -1779,7 +1789,7 @@ pq-orbit-swarm task 390, stage 2: within depth 4, the bridge part of the `Bridge
 
 ### The generic PQ headlines take a withdrawal delay of at least 3
 
-- **Statement change:** `Execution.confirmedWalk_end_on_honest_heads_pq` and `Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead` (`Proofs/ForkChoice/FastConfirmationSafety.lean`) take `3 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY` in place of `1 ≤`, the depth condition `pinDepth − 1 ≤ delay` at depth 4 that the consolidation inflow's charge reads (pq-orbit-swarm task 349, integrator's ruling). With a delay of 1 or 2, a charged source can still earn at `fin`'s epoch. Mainnet and minimal set it to 2^8.
+- **Statement change:** `Execution.confirmedWalk_end_on_honest_heads_pq` and `Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead` (`Proofs/ConfirmationSafety/FastConfirmationSafety.lean`) take `3 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY` in place of `1 ≤`, the depth condition `pinDepth − 1 ≤ delay` at depth 4 that the consolidation inflow's charge reads (pq-orbit-swarm task 349, integrator's ruling). With a delay of 1 or 2, a charged source can still earn at `fin`'s epoch. Mainnet and minimal set it to 2^8.
 
   ```text
   old: (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -2570,7 +2580,7 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
   Its credentials start with `0x01` or `0x02`, its effective balance is the largest one of the sweep, and its balance exceeds it.
   `not_withdrawable_of_lt_pectra` was the only theorem that named the rule, so the proof coverage report had no pair for it from Electra on.
 
-- In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) states fast confirmation safety from PQ, where fork choice counts the core only.
+- In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` (`Consensus/Proofs/ConfirmationSafety/FastConfirmationSafety.lean`) states fast confirmation safety from PQ, where fork choice counts the core only.
   The root an honest call stores lies on every up-to-date honest head from the following slot through the limit.
   Otherwise two honest stores collide, accountable-safety evidence holds, core stake was slashed near a state an honest store reads (`PinCoreSlashed`), or two keys of the run derive one legacy key (`LegacyKeyCollision pre.legacyKeys`).
   It is a skeleton (cross-family review pending): `PinBalanceDriftWithin` and the open fields of `HeldHeadAdvanceInputs` are named premises that no theorem derives from PQ, listed in PQ-FORK "Fast confirmation safety has a PQ headline"; `ReceiverCommitteeWindowsRead` and `NearWindowCounts` follow from `HeldHeadAdvanceInputs`, and `QuorumDriftWithin` (with `upgraded` and `delays`) and `CheckpointVoterTotalsRead` from the run.
@@ -3014,7 +3024,7 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 - In Lean, at every fork before Gloas, Phase 0 included, the root that any one call of an honest validator stores lies on later honest heads, under the run premises and the obligations of each call (part of [#2056](https://github.com/ethereum/EthLib/issues/2056)).
   It lies on every up-to-date honest head from the start of the following slot through the inclusive time limit.
   Otherwise two honest stores collide or accountable-safety evidence holds.
-  `Execution.confirmedWalk_end_on_honest_heads` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) assumes the obligations of each call of the run.
+  `Execution.confirmedWalk_end_on_honest_heads` (`Consensus/Proofs/ConfirmationSafety/FastConfirmationSafety.lean`) assumes the obligations of each call of the run.
   It assumes a quorum drift within each call's reserve only before Altair, and derives it from Altair.
   That premise is itself a disjunction: the bound, or a collision of two honest stores.
   No endpoint yet derives the call obligations or the drift premise before Altair.
@@ -4841,7 +4851,7 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
   The fast confirmation headline and the skeleton's read premises are unchanged.
 - In Lean, `attestingSetFits_mainnet` and `attestingSetFits_minimal` move from `Consensus/AttestingSets.lean` to `Consensus/Proofs/AttestingSetUpdate.lean`, with their names and statements unchanged, since a specification module holds no theorem.
   A caller that imports only `EthLib.Consensus.AttestingSets` now imports `EthLib.Consensus.Proofs.AttestingSetUpdate` too.
-- In Lean, the PQ fast confirmation headlines (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) have two forms.
+- In Lean, the PQ fast confirmation headlines (`Consensus/Proofs/ConfirmationSafety/FastConfirmationSafety.lean`) have two forms.
   `Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead`, `…_pq_mainnet_of_windowsRead` and `…_pq_minimal_of_windowsRead` are the earlier statements, with `windowsRead : … ReceiverCommitteeWindowsRead …`, under new names.
   `Execution.confirmedWalk_end_on_honest_heads_pq`, `…_pq_mainnet` and `…_pq_minimal` take `heldAdvance : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon limit` in place of `windowsRead`, with `start`, `step`, `limits`, `budget`, `epochs` and `lastEpoch` implicit; their conclusions are unchanged.
   A caller that passes `windowsRead` renames its call to the `_of_windowsRead` form.
@@ -4853,7 +4863,7 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
   From PQ, within depth 4, it charges `5 * (MAX_EFFECTIVE_BALANCE_PQ + d * pinCoreChurn) + 7 * (pinExitEnvelope d + pinCohort) + pinTurnover`; past depth 4 it is three times the call's core.
   On mainnet at depth 4 the charge is 251,904 ETH with an empty cohort, before the turnover.
   `CallObligations` and `JustifiedPinned` read the new reserve through `pinReserve`; PQ-FORK "The PQ pin has a core term and an assembly from three named premises" gives the reasons.
-- In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` and its `_mainnet` and `_minimal` corollaries (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) drop `pinned : JustifiedPinned …` and take `ledger : PinCoreLedgerLaw …` and `balance : PinBalanceDriftWithin …`.
+- In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` and its `_mainnet` and `_minimal` corollaries (`Consensus/Proofs/ConfirmationSafety/FastConfirmationSafety.lean`) drop `pinned : JustifiedPinned …` and take `ledger : PinCoreLedgerLaw …` and `balance : PinBalanceDriftWithin …`.
   Their conclusion gains the alternative `PinCoreSlashed (e := e) g limit` before `LegacyKeyCollision pre.legacyKeys`.
   A caller reads the old conclusion's alternatives with `.inl`, and the collision with `.inr (.inr _)`.
 - In Lean, `Run.withdrawableKept_of_same_epoch` (`Consensus/Proofs/Transition/BranchLedger.lean`) drops its PQ premises `lookahead : .pq ≤ x.fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` and `wellFormed : AttestingSetsWellFormed x.state` (integrator recheck of the BranchLedger review; pq-orbit-swarm task 150, PQ-FORK `Transition.BranchLedger`).
@@ -5310,7 +5320,7 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 
 - In Lean, the fast confirmation endpoints derive `JustifiedPinned` from Electra up to Gloas, with `justifiedPinned_of_setting`.
   `Execution.callInvariant_of_run` and `Execution.confirmedRoot_covers` (`Consensus/Proofs/ForkChoice/FastConfirmation/ConfirmedCallStep.lean`) assume `JustifiedPinned` only outside `pectra ≤ fork < glamsterdam`.
-  `Execution.confirmedWalk_end_on_honest_heads` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) assumes it only before Electra.
+  `Execution.confirmedWalk_end_on_honest_heads` (`Consensus/Proofs/ConfirmationSafety/FastConfirmationSafety.lean`) assumes it only before Electra.
   From Electra up to Gloas, each takes instead `JustifiedPinned`, or `PinGuarded` within the limit and `PinPresetFacts` of the preset.
   `PinPresetFacts.mainnet` and `PinPresetFacts.minimal` prove the preset facts.
   The conclusions are unchanged.

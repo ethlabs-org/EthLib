@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmationSafety
+public import EthLib.Consensus.Proofs.ConfirmationSafety.FastConfirmationSafety
 import EthLib.Consensus.Proofs.ForkChoice.CheckpointBlocks
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CheckpointConsistency
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinSlashCharge

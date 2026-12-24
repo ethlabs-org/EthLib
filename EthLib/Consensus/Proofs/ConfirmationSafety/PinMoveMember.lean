@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveTotal
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveTotal
 import EthLib.Consensus.Proofs.Transition.BranchLedger
 
 /-!

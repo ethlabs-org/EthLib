@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveWindow
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveWindow
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPartialQueue
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.PqPartialQueue
 import all EthLib.Consensus.Proofs.AccountableSafetyPq.PqPartialQueue
