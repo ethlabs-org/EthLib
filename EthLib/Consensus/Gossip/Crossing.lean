@@ -65,6 +65,14 @@ def ForkedBeaconState.izarStateAt (config : Config) (checks : SignatureChecks)
     Except ForkChoiceError (BeaconState preset .pq) := do
   (← (processSlotsAcross config checks forked slot).mapError .transition).toIzar
 
+/-- The Izar state of a dependent block at the start of a lookahead, or later if it is later.
+
+It is `lookaheadState` for a state of either fork. -/
+def ForkedBeaconState.izarLookaheadState (config : Config) (checks : SignatureChecks)
+    (forked : ForkedBeaconState preset) (start : Slot) :
+    Except ForkChoiceError (BeaconState preset .pq) :=
+  if forked.state.slot < start then forked.izarStateAt config checks start else forked.toIzar
+
 namespace CrossingView
 
 variable (config : Config) (checks : SignatureChecks) (view : CrossingView preset)
@@ -395,9 +403,7 @@ def validateProposerPreferences (seen : Seen) (signed : SignedProposerPreference
   (ignoreUnless (view.isValidDependentRoot preferences.dependentRoot dependentSlot)
     "dependent block is not a possible dependent block").andThenM fun _ => do
   -- The state of the dependent block at the start of the lookahead, across the upgrade.
-  let state ← if dependentState.state.slot < start then
-      dependentState.izarStateAt config checks start
-    else dependentState.toIzar
+  let state ← dependentState.izarLookaheadState config checks start
   -- REJECT unless the validator is the proposer of the proposal slot in its lookahead.
   let proposer ← lookaheadProposer state (by decide) start preferences.proposalSlot
   (rejectUnless (proposer == preferences.validatorIndex)

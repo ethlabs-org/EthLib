@@ -242,7 +242,9 @@ public import EthLib.Consensus.Proofs.Gossip.BlockHandler
 public import EthLib.Consensus.Proofs.Gossip.LightClient
 public import EthLib.Consensus.Proofs.Gossip.Bounds
 public import EthLib.Consensus.Proofs.Gossip.CrossSeed
+public import EthLib.Consensus.Proofs.Gossip.Crossing
 public import EthLib.Consensus.Proofs.Gossip.Decode
+public import EthLib.Consensus.Proofs.Gossip.IzarSwitch
 public import EthLib.Consensus.Proofs.Gossip.Message
 public import EthLib.Consensus.Proofs.Gossip.Operations
 public import EthLib.Consensus.Proofs.Gossip.Payload

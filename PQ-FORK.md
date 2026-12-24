@@ -1,5 +1,34 @@
 # Minimal PQ fork
 
+## Gossip around the switch to Izar
+
+`Proofs/Gossip/IzarSwitch.lean` states what the Izar and Heze topics say of a message just before, during and after the switch.
+`Gossip/Crossing.lean` gives the checks of four Izar topics while a node still reads Heze blocks and states.
+Let F be `IZAR_FORK_EPOCH` and S its first slot, at [consensus-specs df787fc2e](https://github.com/ethereum/consensus-specs/blob/df787fc2e6dd3d4d7ee11612c9204b76f5da542f/specs/izar/p2p-interface.md).
+
+### The crossing view
+
+A `Store` holds blocks and states of one fork.
+A `CrossingView` puts a Heze store and an Izar store side by side, with the root of the head.
+Its checks are those of votes, payload votes, blocks and preferences of proposers.
+On a view with no Heze block, each gives what the check on an Izar store gives (`CrossingView.validateSingleAttestation_of_onlyIzar` and three more).
+
+Two choices are EthLib's own:
+
+- **The head is an input.** Fork choice across the switch is not modelled, so no theorem says which head a node picks.
+- **Processing slots crosses the upgrade.** The vote topic, the expected proposer and the preferences call `process_slots` on a block state, and the function alone never runs `upgrade_to_izar`. The Izar fork choice text says that the state of a checkpoint crosses "the upgrade inside `process_slots`", and the validator guide has a client compute these committees from the upgraded state. The view follows those texts.
+
+The payload vote and block topics read `get_head_state`, which processes a Heze head to S and no further.
+So with a Heze head a payload vote for F + 2 or later has no verdict (`CrossingView.payloadVote_far_from_head_error`).
+The specification fails an assertion there.
+
+The view does not cover bids, envelopes, column sidecars or slashings.
+
+### Known differences on the Heze topics
+
+- The committee of a Heze vote or aggregate comes from the state of the voted block, advanced to the target epoch. The networking text reads the head state without advancing it, and checks the committee range and the subnet before the clock. For example, a vote from a future slot with a committee index out of range is a REJECT there and an IGNORE in EthLib.
+- The attester slashing pause before Izar has its own entry below.
+
 ## The subnet of a vote follows the fork of its topic
 
 Around the switch, the topic of a vote and its slot can be on different sides of `IZAR_FORK_EPOCH`.

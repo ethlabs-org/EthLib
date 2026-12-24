@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: the gossip rules around the switch to Izar
+
+PQ-FORK.md describes the model and its limits.
+
+- Added: `CrossingView`, a Heze store and an Izar store with a head, and its checks `validateSingleAttestation`, `validatePayloadAttestationMessage`, `validateBeaconBlock` and `validateProposerPreferences`, in `Gossip/Crossing.lean`.
+- Added: `ForkedBeaconState.izarStateAt`, the Izar state at a slot from a state of either fork.
+- Added: theorems on the topics, the clock, the votes, the preferences and the attester slashing pause at the switch, in `Proofs/Gossip/IzarSwitch.lean`.
+- Added: theorems on what the crossing checks read, in `Proofs/Gossip/Crossing.lean`.
+- Added: `LawfulSszType SingleAttestationPq`.
+
 ### Changed: the subnet of an attestation takes the fork of its topic
 
 `computeSubnetForAttestation` takes the fork of the topic after the configuration.
