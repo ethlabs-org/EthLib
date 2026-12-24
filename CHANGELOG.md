@@ -39,7 +39,7 @@ The chain theorems took the success of each block as a premise.
 These theorems prove it from conditions on the block and on the state before it.
 None of the conditions assumes that a step succeeds.
 
-- Added: `ValidNextBlock` and `ValidIzarBlocks`, the conditions on the next block of a chain and on a list of blocks, in `BlockAccepted/ChainBlocks.lean`. They keep the premises on the slots before each block: the epoch-end floors, the draws, the sizes of the states and the inputs of a due Izar upgrade. The list form also asks that the balances of the builders at the start plus all builder deposits of the blocks fit 64 bits.
+- Added: `ValidNextBlock` and `ValidIzarBlocks`, the conditions on the next block of a chain and on a list of blocks, in `BlockAccepted/ChainBlocks.lean`. They keep the premises on the slots before each block: the epoch-end floors, the draws, the sizes of the states and the inputs of a due Izar upgrade. The list form also asks that the balances of the builders at the start plus all builder deposits of the blocks fit 64 bits. That is not weaker than a condition on each block, since it implies one, but it can be checked on the start state and the list.
 - Added: `ScenarioChainWithinAt.exists_next_of_valid`, that a valid block after a chain is accepted, slots included, and `exists_scenarioChain_of_valid` for a list of blocks. The chain starts at Gloas or later, from a state with the room of `AnchorRoom`.
 - Added: `exists_scenarioChain_of_valid_pqMainnetWide`, the list form with the mainnet numbers, over 4,441 epochs. In `BlockAccepted/ChainWide.lean`.
 - Added: `AnchorRoom.of_genesis`, that a run from genesis gives the structure of that room, so only numbers stay to check.
