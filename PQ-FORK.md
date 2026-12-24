@@ -1,5 +1,26 @@
 # Minimal PQ fork
 
+## The subnet of a vote follows the fork of its topic
+
+Around the switch, the topic of a vote and its slot can be on different sides of `IZAR_FORK_EPOCH`.
+Heze's [`compute_subnet_for_attestation`](https://github.com/ethereum/consensus-specs/blob/df787fc2e6dd3d4d7ee11612c9204b76f5da542f/specs/phase0/validator.md#broadcast-attestation) divides by `ATTESTATION_SUBNET_COUNT`, whatever the slot.
+Izar's divides by `ATTESTATION_SUBNET_COUNT_IZAR`, which is 1.
+`computeSubnetForAttestation` used the fork at the slot, so it gave a Heze vote for a slot of the first Izar epoch the one subnet of Izar.
+It now takes the fork of the topic.
+
+For example, let `IZAR_FORK_EPOCH = 1` on mainnet with 64 committees per slot.
+Slot 32 is the first slot of Izar.
+A vote of committee 5 at slot 32 has subnet 5 on a Heze topic and subnet 0 on an Izar topic (`computeSubnetForAttestation_topicFork`).
+Before, the Heze topic of subnet 5 rejected that vote as being for the wrong subnet.
+
+| Declaration | Before | After |
+|---|---|---|
+| `computeSubnetForAttestation` | `preset config committeesPerSlot slot committeeIndex` | adds `fork` after `config` |
+| `computeSubnetForAttestation_lt` | subnet 0 if the fork at the slot is `.pq` or later | subnet 0 if `fork` is `.pq` or later |
+| `validateBeaconAttestation_eq`, `validateSingleAttestation_eq` and their `_eq_accept` and `_ignored` forms, `validateBeaconAttestation_recordAttestation` | premise `subnetOf` on the fork at the slot | premise `subnetOf` on the fork of the store |
+
+The C export keeps its arguments and uses the fork at the slot, which is the fork an honest attester sends to.
+
 ## The Izar upgrade uses the last validator with a matching key
 
 The model follows [Izar at 0df637d5f](https://github.com/ethereum/consensus-specs/blob/0df637d5fd58a87d6a21e6c99f728fdc09dc8667/specs/izar/fork.md#L309-L330).

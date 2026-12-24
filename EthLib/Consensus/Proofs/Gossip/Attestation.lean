@@ -264,7 +264,7 @@ The checks of the clock and of the ancestors are computed too, and have their ow
 theorem validateSingleAttestation_eq
     (head : store.blockStateAtEpoch config checks attestation.data.beaconBlockRoot
       attestation.data.target.epoch = .ok state)
-    (subnetOf : computeSubnetForAttestation preset config
+    (subnetOf : computeSubnetForAttestation preset config fork
       (getCommitteeCountPerSlot state attestation.data.target.epoch) attestation.data.slot
       attestation.committeeIndex = .ok subnet)
     (clock : voteTimeOutcome config store attestation.data.slot currentTimeMs
@@ -329,7 +329,7 @@ This holds once its inputs are computed. -/
 theorem validateSingleAttestation_eq_accept
     (head : store.blockStateAtEpoch config checks attestation.data.beaconBlockRoot
       attestation.data.target.epoch = .ok state)
-    (subnetOf : computeSubnetForAttestation preset config
+    (subnetOf : computeSubnetForAttestation preset config fork
       (getCommitteeCountPerSlot state attestation.data.target.epoch) attestation.data.slot
       attestation.committeeIndex = .ok subnet)
     (clock : voteTimeOutcome config store attestation.data.slot currentTimeMs
@@ -371,7 +371,7 @@ Each case after the first needs the checks before it to pass. -/
 theorem validateSingleAttestation_ignored
     (head : store.blockStateAtEpoch config checks attestation.data.beaconBlockRoot
       attestation.data.target.epoch = .ok state)
-    (subnetOf : computeSubnetForAttestation preset config
+    (subnetOf : computeSubnetForAttestation preset config fork
       (getCommitteeCountPerSlot state attestation.data.target.epoch) attestation.data.slot
       attestation.committeeIndex = .ok subnet)
     (clock : voteTimeOutcome config store attestation.data.slot currentTimeMs
@@ -759,7 +759,7 @@ The checks of the clock and of the ancestors are computed too, and have their ow
 theorem validateBeaconAttestation_eq
     (head : store.blockStateAtEpoch config checks attestation.data.beaconBlockRoot
       attestation.data.target.epoch = .ok state)
-    (subnetOf : computeSubnetForAttestation preset config
+    (subnetOf : computeSubnetForAttestation preset config fork
       (getCommitteeCountPerSlot state attestation.data.target.epoch) attestation.data.slot
       attestation.data.index = .ok subnet)
     (clock : voteTimeOutcome config store attestation.data.slot currentTimeMs
@@ -821,7 +821,7 @@ This holds once its inputs are computed. -/
 theorem validateBeaconAttestation_eq_accept
     (head : store.blockStateAtEpoch config checks attestation.data.beaconBlockRoot
       attestation.data.target.epoch = .ok state)
-    (subnetOf : computeSubnetForAttestation preset config
+    (subnetOf : computeSubnetForAttestation preset config fork
       (getCommitteeCountPerSlot state attestation.data.target.epoch) attestation.data.slot
       attestation.data.index = .ok subnet)
     (clock : voteTimeOutcome config store attestation.data.slot currentTimeMs
@@ -864,7 +864,7 @@ Each case needs the checks before it to pass. -/
 theorem validateBeaconAttestation_ignored
     (head : store.blockStateAtEpoch config checks attestation.data.beaconBlockRoot
       attestation.data.target.epoch = .ok state)
-    (subnetOf : computeSubnetForAttestation preset config
+    (subnetOf : computeSubnetForAttestation preset config fork
       (getCommitteeCountPerSlot state attestation.data.target.epoch) attestation.data.slot
       attestation.data.index = .ok subnet)
     (clock : voteTimeOutcome config store attestation.data.slot currentTimeMs
@@ -904,7 +904,7 @@ This holds once its inputs are computed, which do not read the keys. -/
 theorem validateBeaconAttestation_recordAttestation
     (head : store.blockStateAtEpoch config checks attestation.data.beaconBlockRoot
       attestation.data.target.epoch = .ok state)
-    (subnetOf : computeSubnetForAttestation preset config
+    (subnetOf : computeSubnetForAttestation preset config fork
       (getCommitteeCountPerSlot state attestation.data.target.epoch) attestation.data.slot
       attestation.data.index = .ok subnet)
     (clock : voteTimeOutcome config store attestation.data.slot currentTimeMs

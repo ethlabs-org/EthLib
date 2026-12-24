@@ -189,16 +189,19 @@ def Config.gossipTopics (config : Config) (fork : Fork) : List GossipTopic :=
 /--
 The subnet of an attestation, from the committees per slot, its slot and its committee index.
 
-The committees before it in its epoch, plus its index, modulo the number of subnets.
+The committees before it in its epoch, plus its index, modulo the number of subnets of the fork.
+
+The fork is that of the topic, which need not be the fork at the slot.
+
+On a Heze topic a vote for a slot of the first Izar epoch keeps the count of Heze.
 
 A product or a sum of 2^64 or more is an error, as in 64-bit arithmetic.
 -/
-def computeSubnetForAttestation (preset : Preset) (config : Config)
+def computeSubnetForAttestation (preset : Preset) (config : Config) (fork : Fork)
     (committeesPerSlot : UInt64) (slot : Slot) (committeeIndex : CommitteeIndex) :
     Except (SubnetError ShuffleError) SubnetID := do
-  -- At ring PQ `bc90a2e25` attestations have one subnet.
-  let count := if .pq ≤ config.forkAtEpoch (computeEpochAtSlot preset slot) then 1
-    else config.ATTESTATION_SUBNET_COUNT
+  -- From Izar attestations have one subnet, as EIP-8558 specifies.
+  let count := if .pq ≤ fork then 1 else config.ATTESTATION_SUBNET_COUNT
   -- A zero count of attestation subnets is an error.
   if count = 0 then throw .zeroSubnetCount
   -- Let `k` be the committees per slot, `s` the slot and `c` the committee index.

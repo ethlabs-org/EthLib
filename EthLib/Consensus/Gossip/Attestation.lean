@@ -194,8 +194,8 @@ def validateBeaconAttestation (config : Config) (checks : SignatureChecks) (seen
   let committees ← (getCommitteeCountPerSlotChecked state data.target.epoch).mapError .accessor
   (rejectUnless (data.index < committees) "committee index out of range").andThenM fun _ => do
   -- REJECT unless the subnet of the topic is that of the committee at the slot of the vote.
-  let subnet ← (computeSubnetForAttestation preset config committees data.slot data.index).mapError
-    SubnetError.toForkChoice
+  let subnet ← (computeSubnetForAttestation preset config fork committees data.slot
+    data.index).mapError SubnetError.toForkChoice
   (rejectUnless (subnet == subnetId) "attestation is for wrong subnet").andThenM fun _ => do
   -- REJECT unless exactly one bit is set.
   (rejectUnless (bits.count true == 1) "attestation is not unaggregated").andThenM fun _ => do
@@ -272,8 +272,8 @@ def validateSingleAttestation (config : Config) (checks : SignatureChecks) (seen
   let committees ← (getCommitteeCountPerSlotChecked state data.target.epoch).mapError .accessor
   (rejectUnless (index < committees) "committee index out of range").andThenM fun _ => do
   -- REJECT unless the subnet of the topic is that of the committee at the slot of the vote.
-  let subnet ← (computeSubnetForAttestation preset config committees data.slot index).mapError
-    SubnetError.toForkChoice
+  let subnet ← (computeSubnetForAttestation preset config fork committees data.slot
+    index).mapError SubnetError.toForkChoice
   (rejectUnless (subnet == subnetId) "attestation is for wrong subnet").andThenM fun _ => do
   -- REJECT unless the attester is a member of the committee, as EIP-7549 specifies.
   let committee ← (getBeaconCommittee state data.slot index).mapError .accessor
@@ -419,8 +419,8 @@ def validateSingleAttestationIzar (config : Config) (checks : SignatureChecks) (
   let committees ← (getCommitteeCountPerSlotChecked state data.target.epoch).mapError .accessor
   (rejectUnless (index < committees) "committee index out of range").andThenM fun _ => do
   -- REJECT unless the subnet of the topic is that of the committee at the slot of the vote.
-  let subnet ← (computeSubnetForAttestation preset config committees data.slot index).mapError
-    SubnetError.toForkChoice
+  let subnet ← (computeSubnetForAttestation preset config fork committees data.slot
+    index).mapError SubnetError.toForkChoice
   (rejectUnless (subnet == subnetId) "attestation is for wrong subnet").andThenM fun _ => do
   -- IGNORE unless the clock allows the slot and the epoch of the vote.
   (← voteTimeOutcome config store data.slot currentTimeMs "attestation slot is from a future slot"

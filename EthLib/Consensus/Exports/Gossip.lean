@@ -51,13 +51,18 @@ The arguments are the name of the configuration and the name of the fork. -/
 @[export eth_consensus_gossip_topics]
 def gossipTopicsExport (args : PyValue) : Result PyValue := pyExport gossipTopicsOf args
 
-/-- The subnet of an attestation, from the committees per slot, its slot and its committee. -/
+/-- The subnet of an attestation, from the committees per slot, its slot and its committee.
+
+The fork is the one at the slot, whose topics an honest attester uses. -/
 @[export eth_consensus_compute_subnet_for_attestation]
 def computeSubnetForAttestationExport (name : ByteArray)
     (committeesPerSlot slot committeeIndex : UInt64) : Result UInt64 := do
   let name ← nameOf name
-  toResult "subnet rejected" (computeSubnetForAttestation (← presetOf name) (← configOf name)
-    committeesPerSlot slot committeeIndex)
+  let preset ← presetOf name
+  let config ← configOf name
+  let fork := config.forkAtEpoch (computeEpochAtSlot preset slot)
+  toResult "subnet rejected"
+    (computeSubnetForAttestation preset config fork committeesPerSlot slot committeeIndex)
 
 /-- The subnet of a blob sidecar at a fork, from its blob index. -/
 @[export eth_consensus_compute_subnet_for_blob_sidecar]
