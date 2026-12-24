@@ -9,6 +9,7 @@ public import EthLib.Consensus.Proofs.BlockAccepted.ChainGenesis
 public import EthLib.Consensus.Proofs.BlockAccepted.ChainRoom
 public import EthLib.Consensus.Proofs.BlockAccepted.ChainWide
 public import EthLib.Consensus.Proofs.BlockAccepted.HonestAttestations
+public import EthLib.Consensus.Proofs.BlockAccepted.HonestPayload
 public import EthLib.Consensus.Proofs.BlockAccepted.HonestProposer
 public import EthLib.Consensus.Proofs.BlockAccepted.Operations
 public import EthLib.Consensus.Proofs.LegacyKeccakKeys

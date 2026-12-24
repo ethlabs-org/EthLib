@@ -121,6 +121,86 @@ theorem mixesKeptBut_advanceSlot (computed : advanceSlot config checks state = .
     show readCircular run.epoched.randaoMixes.elements other = _
     rw [same, cachedMixes]
 
+/-! ## The current mix along slots -/
+
+/-- From Altair, the epoch step copies the current RANDAO mix to the next epoch. -/
+private theorem getRandaoMix_processEpochAltair {altair : .altair ≤ fork} {mix : Bytes32}
+    (computed : processEpochAltair config checks state altair = .ok after)
+    (read : getRandaoMix state (getCurrentEpoch state) = .ok mix) :
+    getRandaoMix after (getCurrentEpoch state + 1) = .ok mix := by
+  have epochOk : processEpoch config checks state = .ok after := by
+    rwa [processEpoch_of_altair altair]
+  obtain ⟨cleared, mixed, initial, mixedOk, rest⟩ := processEpoch_cut .randaoReset epochOk
+  -- The stages before and after the RANDAO reset keep the mixes and the slot.
+  have head := initial.transport Kept Kept.laws.refl Kept.laws.trans
+    fun _ member _ _ ok => Kept.of_action (ne_of_mem_of_not_mem member (by decide)) ok
+  have tail := rest.transport Kept Kept.laws.refl Kept.laws.trans
+    fun _ member _ _ ok => Kept.of_action (ne_of_mem_of_not_mem member (by decide)) ok
+  have epoch : getCurrentEpoch cleared = getCurrentEpoch state := by
+    simp only [getCurrentEpoch, head.2]
+  obtain ⟨next, copied, randaoMixes, nextEq, copiedOk, written, rfl⟩ :=
+    processRandaoMixesReset_eq (EpochStage.action_cases.mp mixedOk)
+  rw [epoch] at nextEq copiedOk
+  unfold getRandaoMix at read copiedOk ⊢
+  rw [head.1, read] at copiedOk
+  cases copiedOk
+  have plain := writeCircularRooted_elements cleared.randaoMixes next mix
+  rw [written] at plain
+  rw [← eq_add_one_of_toNat nextEq, tail.1]
+  exact readCircular_writeCircular plain.symm
+
+/-- From Altair, a slot keeps the RANDAO mix of the current epoch, also into a new epoch. -/
+theorem getRandaoMix_current_advanceSlot (altair : .altair ≤ fork) {mix : Bytes32}
+    (computed : advanceSlot config checks state = .ok after)
+    (read : getRandaoMix state (getCurrentEpoch state) = .ok mix) :
+    getRandaoMix after (getCurrentEpoch after) = .ok mix := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+  have cachedMixes : run.cached.randaoMixes = state.randaoMixes := by rw [cachedEq]
+  have cachedSlot : run.cached.slot = state.slot := by rw [cachedEq]
+  have cachedEpoch : getCurrentEpoch run.cached = getCurrentEpoch state := by
+    simp only [getCurrentEpoch, cachedSlot]
+  have cachedRead : getRandaoMix run.cached (getCurrentEpoch run.cached) = .ok mix := by
+    rw [cachedEpoch]
+    unfold getRandaoMix at read ⊢
+    rwa [cachedMixes]
+  obtain ⟨boundary, epochedOk⟩ | ⟨within, same⟩ := epochIfLast_cases run.epochedOk
+  · have epochs := nextSlot_epoch_of_boundary run.next_toNat boundary
+    have reached : getCurrentEpoch run.result = getCurrentEpoch run.cached + 1 := by
+      apply eq_add_one_of_toNat
+      rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, cachedSlot]
+      exact epochs
+    rw [processEpoch_of_altair altair] at epochedOk
+    rw [reached]
+    show getRandaoMix run.epoched (getCurrentEpoch run.cached + 1) = _
+    exact getRandaoMix_processEpochAltair epochedOk cachedRead
+  · have epochs := nextSlot_epoch_of_inside run.next_toNat within
+    have kept : getCurrentEpoch run.result = getCurrentEpoch run.cached := by
+      apply UInt64.toNat_inj.mp
+      rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, cachedSlot]
+      exact epochs
+    rw [kept]
+    show getRandaoMix run.epoched (getCurrentEpoch run.cached) = _
+    rw [same]
+    exact cachedRead
+
+/-- From Altair, a run of slots keeps the RANDAO mix of the current epoch, also into new epochs. -/
+theorem getRandaoMix_current_processSlots (altair : .altair ≤ fork) {mix : Bytes32} {slot : Slot}
+    (computed : processSlots config checks state slot = .ok after)
+    (read : getRandaoMix state (getCurrentEpoch state) = .ok mix) :
+    getRandaoMix after (getCurrentEpoch after) = .ok mix := by
+  simp only [processSlots, bind_ok_iff, ensure_ok_iff] at computed
+  obtain ⟨_, -, run⟩ := computed
+  generalize slot.toNat - state.slot.toNat = count at run
+  induction count generalizing state with
+  | zero =>
+    simp only [advanceSlots, pure, Except.pure, Except.ok.injEq] at run
+    exact run ▸ read
+  | succ count ih =>
+    simp only [advanceSlots, bind_ok_iff] at run
+    obtain ⟨_, first, rest⟩ := run
+    exact ih (getRandaoMix_current_advanceSlot altair first read) rest
+
 /-! ## The steps of a block -/
 
 /-- Two states with the same slot, whose RANDAO mixes agree except at the current epoch. -/
