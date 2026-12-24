@@ -384,17 +384,7 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
       computeBlockAttestations config .bls state singles [] = .ok block.body.attestations.data)
     (ordered : GuideOrdered state singles)
     (oneData : ∀ a ∈ singles, ∀ b ∈ singles, a.data.slot = b.data.slot → a.data = b.data)
-    (recent : ∀ v ∈ singles, v.data.target.epoch = getPreviousEpoch state ∨
-      v.data.target.epoch = getCurrentEpoch state)
-    (slotEpoch : ∀ v ∈ singles, v.data.target.epoch = computeEpochAtSlot preset v.data.slot)
-    (past : ∀ v ∈ singles, v.data.slot < state.slot)
-    (early : ∀ v ∈ singles,
-      v.data.slot.toNat + preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat ≤ state.slot.toNat)
-    (source : ∀ v ∈ singles, v.data.source =
-      if v.data.target.epoch = getCurrentEpoch state then state.currentJustifiedCheckpoint
-      else state.previousJustifiedCheckpoint)
-    (indexed : ∀ v ∈ singles, v.data.index < 2 ∧
-      (isAttestationSameSlot state v.data = .ok true → v.data.index = 0)) :
+    (past : ∀ v ∈ singles, v.data.slot < state.slot) :
     (∃ after, processBlock config .bls engine state block = .ok after ∧
       ∃ pre, pre.Sublist (singles.filter (timelyAt state)) ∧
         min preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
@@ -415,14 +405,14 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
   refine (computeBlockAttestations_covers_timely_or_collision carried holds.within sets.nodup
     sets.inRange committeeRoom timelyFit past oneData).imp ?_ id
   rintro ⟨groups, pre, collected, isPrefix, count, covered⟩
-  -- Each group holds the data of a single of the input.
-  have groupData : ∀ g ∈ groups, ∃ m ∈ singles, m.data = g.1 := by
+  -- Each group holds the data of an eligible single of the input, which passes the data checks.
+  have groupData : ∀ g ∈ groups, ∃ m ∈ singles, m.data = g.1 ∧ IncludableData state m.data := by
     intro g gIn
     obtain ⟨a, -, group⟩ := exists_mem_of_forall₂ collected.2.2.1 gIn
     obtain ⟨-, nonempty, -, members, -⟩ := group
     obtain ⟨m, mIn⟩ := List.exists_mem_of_ne_nil _ nonempty
-    obtain ⟨mInput, mData, -⟩ := members m mIn
-    exact ⟨m, mInput, mData⟩
+    obtain ⟨mInput, mData, r, eligible⟩ := members m mIn
+    exact ⟨m, mInput, mData, collectCheck_includable eligible⟩
   -- The groups hold at most the signature cap of members.
   have signers := Nat.mul_le_mul_right (64 * (preset.baseRewardCeilingAt .pq * max 1 scale))
     (Nat.le_of_add_right_le collected.2.1)
@@ -432,15 +422,15 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
     scaled incrementLe holds participation storedBound paymentRoom pqRoom positions signatureBudget
     collected
     sets held previousHeld fitPrevious fitCurrent wide (by omega)
-    (fun g gIn => by obtain ⟨m, mIn, eq⟩ := groupData g gIn; rw [← eq]; exact recent m mIn)
-    (fun g gIn => by obtain ⟨m, mIn, eq⟩ := groupData g gIn; rw [← eq]; exact slotEpoch m mIn)
+    (fun g gIn => by obtain ⟨m, -, eq, facts⟩ := groupData g gIn; rw [← eq]; exact facts.recent)
+    (fun g gIn => by obtain ⟨m, -, eq, facts⟩ := groupData g gIn; rw [← eq]; exact facts.slotEpoch)
     (fun g gIn => by
-      obtain ⟨m, mIn, eq⟩ := groupData g gIn
+      obtain ⟨m, mIn, eq, -⟩ := groupData g gIn
       rw [← eq]
       exact UInt64.lt_iff_toNat_lt.mp (past m mIn))
-    (fun g gIn => by obtain ⟨m, mIn, eq⟩ := groupData g gIn; rw [← eq]; exact early m mIn)
-    (fun g gIn => by obtain ⟨m, mIn, eq⟩ := groupData g gIn; rw [← eq]; exact source m mIn)
-    (fun g gIn => by obtain ⟨m, mIn, eq⟩ := groupData g gIn; rw [← eq]; exact indexed m mIn)
+    (fun g gIn => by obtain ⟨m, -, eq, facts⟩ := groupData g gIn; rw [← eq]; exact facts.early)
+    (fun g gIn => by obtain ⟨m, -, eq, facts⟩ := groupData g gIn; rw [← eq]; exact facts.source)
+    (fun g gIn => by obtain ⟨m, -, eq, facts⟩ := groupData g gIn; rw [← eq]; exact facts.indexed)
   refine ⟨after, processed, pre, isPrefix, count, fun v vIn r eligible target => ?_⟩
   -- The group that covers the single holds a member with its attester and its data.
   obtain ⟨g, gIn, gData, m, mIn, mIndex⟩ := covered v vIn r eligible

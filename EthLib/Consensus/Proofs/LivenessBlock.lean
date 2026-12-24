@@ -918,6 +918,7 @@ The data has a root, which the collector returns. -/
 private theorem collectCheck_of_xmssVerify {state : BeaconState preset .pq}
     {s : SingleAttestationPq} {committee : Array ValidatorIndex} {domain : Domain} {root : Root}
     {dataRoot : Root} (inRange : AttestingSetsInRange state)
+    (includable : singleDataIncludable state s.data = .ok true)
     (below : s.committeeIndex <
       getCommitteeCountPerSlot state (computeEpochAtSlot preset s.data.slot))
     (committeeOk : getBeaconCommittee state s.data.slot s.committeeIndex = .ok committee)
@@ -929,8 +930,12 @@ private theorem collectCheck_of_xmssVerify {state : BeaconState preset .pq}
       (pqSigningMessage root) s.signature = true)
     (rooted : hashTreeRoot s.data = .ok dataRoot) :
     collectCheck config .bls state s = .ok (some dataRoot) := by
-  have notAbove : ¬s.committeeIndex ≥ getCommitteeCountPerSlot state
-      (computeEpochAtSlot preset s.data.slot) := UInt64.not_le.mpr below
+  -- The collector reads the count at the target epoch, which is the epoch of the slot.
+  have slotEpoch := (singleDataIncludable_eq_true includable).slotEpoch
+  have counted := getCommitteeCountPerSlotChecked_of_getBeaconCommittee committeeOk
+  rw [← slotEpoch] at counted below
+  have notAbove : ¬s.committeeIndex ≥ getCommitteeCountPerSlot state s.data.target.epoch :=
+    UInt64.not_le.mpr below
   have contains : (!committee.contains s.attesterIndex) = false := by simpa using seat
   -- A member of a committee is active, so the registry holds its record and its key.
   have inside := lt_size_of_mem_getActiveValidatorIndices inRange
@@ -948,9 +953,9 @@ private theorem collectCheck_of_xmssVerify {state : BeaconState preset .pq}
     rw [← key, verified]
     rfl
   unfold collectCheck
-  simp only [getCommitteeCountPerSlotChecked_of_getBeaconCommittee committeeOk, notAbove,
-    ↓reduceIte, committeeOk, Except.mapError, bind, Except.bind, contains, Bool.false_eq_true,
-    domainOk, found, rootOk, passes, rooted, pure, Except.pure]
+  simp only [includable, Bool.not_true, counted, notAbove, ↓reduceIte, committeeOk,
+    Except.mapError, bind, Except.bind, contains, Bool.false_eq_true, domainOk, found, rootOk,
+    passes, rooted, pure, Except.pure]
 
 /-- From PQ, an honest proposer gathers the votes of a gap of at most 16 slots, up to the cap.
 
@@ -1242,9 +1247,21 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
     intro v voter
     obtain ⟨member, below, committeeOk, seat⟩ := seatOf v voter
     have sameEpoch := ((windowMem _).mp member).1
-    rw [singleEq]
-    refine collectCheck_of_xmssVerify (committee := membersOf v) sets.inRange ?_ ?_ seat
-      (domainOk _)
+    -- The vote data of the slot meets the conditions of attestation processing.
+    have includable : singleDataIncludable state (single v).data = .ok true := by
+      obtain ⟨sameEpoch', before, within⟩ := (windowMem (slotOf v)).mp member
+      obtain ⟨small, sameSlot⟩ :=
+        conditions.payloadVotes (by decide) (slotOf v) sameEpoch' before within
+      rw [singleEq, voteDataEq]
+      refine singleDataIncludable_of_conditions (by have := roots.twoSlots; omega) gloasRoots
+        conditions.slotRoom (.inr rfl) sameEpoch'.symm before ?_ (by simp)
+        ⟨small, sameSlot _ rfl (headOk (slotOf v) member)⟩
+      have := UInt64.lt_iff_toNat_lt.mp before
+      dsimp only
+      omega
+    rw [singleEq] at includable ⊢
+    refine collectCheck_of_xmssVerify (committee := membersOf v) sets.inRange includable ?_ ?_
+      seat (domainOk _)
       (signingOk _) (signatureOk v voter) (dataRootOk _)
     · show indexOf v < getCommitteeCountPerSlot state
         (computeEpochAtSlot preset (voteData (slotOf v)).slot)

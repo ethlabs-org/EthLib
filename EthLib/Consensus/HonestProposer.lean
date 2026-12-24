@@ -329,17 +329,44 @@ def slashingSignatureCount (attesterSlashings : List (AttesterSlashing preset fo
   (attesterSlashings.map fun slashing => slashing.attestation1.attestingIndices.data.size +
     slashing.attestation2.attestingIndices.data.size).sum
 
-/-- PQ `compute_block_attestations`. The caller supplies includable singles in priority order.
+/-- The data checks of `is_valid_single_attestation_for_block` (izar `validator.md:381`).
+
+A block on the state can include a single attestation with this data only if they pass.
+
+They are the conditions that attestation processing puts on the data.
+
+That is consensus-specs 51803c2f4. -/
+def singleDataIncludable (state : BeaconState preset .pq) (data : AttestationData) :
+    Except ProposerError Bool := do
+  -- The target is the previous or the current epoch, and it is the epoch of the slot.
+  if data.target.epoch < getPreviousEpoch state then return false
+  if data.target.epoch > getCurrentEpoch state then return false
+  if data.target.epoch ≠ computeEpochAtSlot preset data.slot then return false
+  -- The inclusion delay has passed; the `uint64` sum overflows only for a slot near `2^64`.
+  let earliest ← (addChecked data.slot preset.MIN_ATTESTATION_INCLUSION_DELAY).mapError .arith
+  if earliest > state.slot then return false
+  -- The data index is 0 or 1, and 0 for a vote for the block of its own slot.
+  if data.index ≥ 2 then return false
+  let sameSlot ← (isAttestationSameSlot state data).mapError .accessor
+  if sameSlot && data.index ≠ 0 then return false
+  -- The source is the justified checkpoint of the target's epoch.
+  if data.target.epoch = getCurrentEpoch state then
+    return decide (data.source = state.currentJustifiedCheckpoint)
+  return decide (data.source = state.previousJustifiedCheckpoint)
+
+/-- PQ `compute_block_attestations`. The caller supplies singles in priority order.
 
 It also takes the attester slashings of the block, whose signatures count toward the block's cap.
 
 It fails when those signatures alone exceed `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`.
 
+A single that `is_valid_single_attestation_for_block` rejects is skipped and uses no budget.
+
 At most `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` of the signatures are of orbit validators.
 
 At that cap a further orbit single is skipped, so later core singles still fit.
 
-That is `validator.md:369–372` at pq-orbit f48ccf95a. -/
+That is izar `validator.md:369–372` and `:430` at consensus-specs 51803c2f4. -/
 def computeBlockAttestations (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset .pq) (singles : List SingleAttestationPq)
     (attesterSlashings : List (AttesterSlashing preset .pq)) :
@@ -355,9 +382,12 @@ def computeBlockAttestations (config : Config) (checks : SignatureChecks)
   let mut orbitCount := 0
   for s in singles do
     if count == signatureBudget then break
+    -- A single whose data a block cannot include is skipped (izar `validator.md:381`).
+    if !(← singleDataIncludable state s.data) then continue
     let epoch := computeEpochAtSlot preset s.data.slot
-    if s.committeeIndex ≥ (← (getCommitteeCountPerSlotChecked state epoch).mapError .accessor) then
-      continue
+    -- The committee count is that of the target epoch.
+    let perSlot ← (getCommitteeCountPerSlotChecked state s.data.target.epoch).mapError .accessor
+    if s.committeeIndex ≥ perSlot then continue
     let committee ← (getBeaconCommittee state s.data.slot s.committeeIndex).mapError .accessor
     if !committee.contains s.attesterIndex then continue
     let domain ← (getDomain config state DOMAIN_BEACON_ATTESTER (some s.data.target.epoch)).mapError
