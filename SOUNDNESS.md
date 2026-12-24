@@ -13626,12 +13626,20 @@ So from London to before Glamsterdam, the base fee that a block passes on is at 
 Here `S` is the supply before the block plus the ether it creates, and `t` is its target, its gas limit over 2.
 It stays below `2^64` while `S / (t + 1)` stays below `2^63` (`stateTransition_expectedBaseFee_lt_two_pow_64`).
 The supply is a sum of balances with no bound of its own, so these bounds alone do not keep the base fee below `2^64`.
-With a mainnet supply near `1.2 · 10^26` wei, about `2^86.6`, `S / (t + 1)` is below `2^63` from a target of about 13 million gas, below the mainnet target.
+On mainnet that sum is more than the ether in circulation.
+The deposit contract keeps the ether of each deposit, and a withdrawal credits ether to an account again.
+At block 26,700,000, on 24 December 2026, it was about `1.72 · 10^26` wei, about `2^87.2`.
+That is the 122.37 million ether issued on the execution layer, less the 4.65 million burned, plus the 54.72 million withdrawn from the beacon chain.
+The first number is the `EthSupply` of [Etherscan](https://docs.etherscan.io/api-reference/endpoint/ethsupply2), and the other two are sums over the blocks in the public [Xatu data](https://github.com/ethpandaops/xatu-data).
+With this `S`, `S / (t + 1)` is below `2^63` from a target of about 18.7 million gas, and the mainnet target is 30 million.
+Mainnet has not always met this premise.
+With a target of about 15 million, most blocks from 3 November 2024 to 3 February 2025 did not, so the theorem says nothing about them.
 From Glamsterdam, the gas used of the header counts the gas before the refunds, by EIP-7778, and the burn counts the gas after them.
 A refund is at most a fifth of the gas that a transaction uses before the refund, by EIP-3529.
 So the burn covers at least four fifths of the gas used of the header, and the same bounds hold with `5 S / 4` in place of `S` (`stateTransition_expectedBaseFee_le_five_fourths`, `stateTransition_expectedBaseFee_lt_two_pow_64_five_fourths`, same file).
 These forms hold from London, since before Glamsterdam the burn covers all the gas used of the header.
-With the same supply, `5 S / 4 / (t + 1)` is below `2^63` from a target of about 16 million gas, below the mainnet target.
+With the same `S`, `5 S / 4 / (t + 1)` is below `2^63` from a target of about 23.4 million gas, also below the mainnet target.
+Almost no mainnet block from London, on 5 August 2021, to 21 July 2025 met the premise of this form.
 A rise needs a block above its target, whose senders pay the base fee from balances below `2^256`.
 From London, a block that passes the transition with a base fee below `2^256` passes on a base fee below `2^256` (`stateTransition_expectedBaseFee_lt_two_pow_256`, `Proofs/Blocks/BaseFeeBound.lean`).
 A block above its target holds a transaction, since a block with no transaction uses no gas (`stateTransition_gasUsed_of_nil`, `Proofs/Blocks/BodyGas.lean`).
@@ -14302,6 +14310,10 @@ The advance applies no block, so the theorem covers a run of empty slots, with t
 The horizon is a number of epochs that the conditions of the run fix (`RunConditions`).
 It is at most the epochs in which the inactivity scores, which grow by the score bias, still fit with the largest cap (`Preset.horizon`).
 On mainnet, from scores of zero, that is 2251799 epochs, about 27 years, and the mainnet corollary uses `2.25 * 10^6`.
+That corollary (`processSlotsAcross_exists_ok_mainnet`) and the mainnet forms of the chain theorems below start from `RunStart.mainnet`.
+It takes balances plus pending deposits of at most 36 million ether, and leaves room for what a run adds.
+Mainnet holds more: the balances of its validators alone were 44.68 million ether on 23 December 2026, at epoch 497813, by the `canonical_beacon_validators` table of the public [Xatu data](https://github.com/ethpandaops/xatu-data).
+So none of these forms applies to a run that starts at today's mainnet state.
 The state at the start must keep the facts of a run (`RunHolds`).
 They are the invariant of the state transition, the shape of the state and the bounds of the start.
 They also include `JustifiedEarly`, and before Altair the facts that a block checked on each pending attestation.
@@ -14473,6 +14485,7 @@ The epoch limit before Altair needs no hypothesis from Fulu.
 `Run.Honest.advanceSlotAcross_exists_ok_mainnet` states it on mainnet, for a chain of 6500 epochs from any first epoch up to `2^40`.
 `chainConditions_mainnet` and `blockStep_covers_mainnet` (`Proofs/Transition/Totality/ChainRun.lean`) give the conditions of the chain and the cover there, and the mainnet preset and configuration meet the two delays and the increment.
 The mainnet form keeps as assumptions the facts of a chain at a first state from Fulu, the room for a block there, the signers, the draws, the sized state from Gloas, and the next slot within the 6500 epochs.
+Those facts include the limit of 36 million ether of `RunStart.mainnet`, which mainnet now exceeds.
 The room holds when no block is counted, as above.
 `Run.Honest.advanceSlotAcross_exists_ok_of_noExitAtBoundary` (`Consensus/Proofs/HonestRunSlotSteps.lean`) is `advanceSlotAcross_exists_ok_of_run_of_noExitAtBoundary` for an honest `Run` that starts at a fork from Fulu on.
 It takes the hypotheses of `Run.Honest.advanceSlotAcross_exists_ok`, with `NoExitAtBoundary` in place of the two on the signers.
