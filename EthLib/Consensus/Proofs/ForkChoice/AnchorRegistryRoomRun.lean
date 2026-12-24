@@ -69,11 +69,9 @@ private theorem Genesis.epoch_eq_zero {g : ForkedBeaconState preset}
   have slot := (initializeBeaconStateFromEth1_checkpoints initialized).1
   rw [getCurrentEpoch_toNat, slot, show GENESIS_SLOT.toNat = 0 from rfl, Nat.zero_div]
 
-/-- The anchor's registry room follows from a run from genesis to the anchor.
+/-- On a run from genesis to the anchor, the room holds if the total fits the registry limit.
 
-Genesis is at epoch 0, so blocks count for each epoch up to the anchor's.
-
-Pending deposits count up to the later of the anchor's epoch and the horizon. -/
+The total is the genesis registry plus the bounded growth. -/
 theorem AnchorRegistryRoom.of_genesis {g : ForkedBeaconState preset}
     {anchorState : BeaconState preset fork} (genesis : Genesis config checks g)
     (pre : Run config checks g ⟨fork, anchorState⟩)
