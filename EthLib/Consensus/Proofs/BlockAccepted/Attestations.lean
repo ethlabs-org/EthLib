@@ -313,8 +313,10 @@ private theorem AttestationRoom.step {budget scoreBound scale signers own : Nat}
     room.proposer, by rw [unit]; omega⟩
 
 /-- A valid attestation stays valid when only balances, flags and pending payments change. -/
-private theorem ValidAttestation.of_shaped {electra : .pectra ≤ fork} {attestation : Attestation preset fork}
-    (valid : ValidAttestation config checks state electra attestation) (shaped : Shaped state after) :
+private theorem ValidAttestation.of_shaped {electra : .pectra ≤ fork}
+    {attestation : Attestation preset fork}
+    (valid : ValidAttestation config checks state electra attestation)
+    (shaped : Shaped state after) :
     ValidAttestation config checks after electra attestation := by
   obtain ⟨_, _, _, _, rfl⟩ := shaped
   exact ⟨⟨valid.data.afterPrevious, valid.data.beforeCurrent, valid.data.slotEpoch,
@@ -333,7 +335,8 @@ theorem foldlM_processAttestation_exists_ok_of_valid {budget scoreBound scale si
       getAttestingIndices state attestation = .ok attesters →
         attesters.length ≤ own attestation)
     -- Each attestation is valid in the state where the first one runs.
-    (valid : ∀ attestation ∈ attestations, ValidAttestation config checks state electra attestation) :
+    (valid : ∀ attestation ∈ attestations,
+      ValidAttestation config checks state electra attestation) :
     ∃ after,
       attestations.foldlM (processAttestation config checks · parentSlot ·) state = .ok after ∧
       ∃ spent, spent ≤
