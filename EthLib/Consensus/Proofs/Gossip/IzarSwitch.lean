@@ -306,7 +306,13 @@ theorem epochAtTime_lt_switch_iff {genesisTimeMs timeMs : UInt64} {slot : Slot}
 
 One node is in an epoch before `F` and the other in one from `F` on, in either order.
 
-So both should disconnect, however close their clocks are. -/
+So both should disconnect, however close their clocks are.
+
+It rests on `digestsIdentify`, a finite check that the digests of a schedule tell its forks apart.
+
+Compiled code passed that check for mainnet with `F` at 600,000 and for minimal with `F` at 2.
+
+No theorem states it for those schedules. -/
 theorem status_across_switch {genesisValidatorsRoot : Root} {localEpoch peerEpoch : Epoch}
     {localDigest : ForkDigest} {peer : Status fork}
     (identify : digestsIdentify config genesisValidatorsRoot = true)
@@ -692,7 +698,9 @@ theorem izarVote_of_accepted_hezeVote {izarStore : Store preset .pq}
 
 Both sides of the switch share the messages seen.
 
-So a node that takes a Heze vote for an epoch from `F` on then ignores the Izar vote for it. -/
+So a node that takes a Heze vote for an epoch from `F` on then ignores the Izar vote for it.
+
+Only the validator can cause that, since the Heze vote carries its own BLS signature. -/
 theorem izarVote_silenced_by_hezeVote {pq : .pq ≤ fork} {setup : Cryptography.Kzg.TrustedSetup}
     {hezeStore : Store preset .hegota} {blockHashOf : BlockHashOf preset .hegota}
     {hezeSeen after : Seen} {hezeSubnet hezeTimeMs : UInt64} {old : SingleAttestation}
