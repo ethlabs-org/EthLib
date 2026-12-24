@@ -8911,7 +8911,7 @@ Take two runs from a genesis that cache different headers at a slot, the fork sl
 It asks that the fork slot is positive, that the buffer of roots covers two epochs, and that each run cached a header from the fork slot on by the first slot of its finalized epoch.
 The last condition makes the two finalized blocks conflict, and it implies the start of the window; the epochs of the window alone do not give it.
 `accountable_safety_slack_of_forked_runs_recorded` (same file) joins these results to the form with slashing counts, for branches split at the slot of `x`.
-It derives the order, the conflict, the two maps of active sets and the start of the window, unless the runs hold hash evidence.
+It derives the root links of every step in the recorded order, the conflict, the two maps of active sets and the start of the window, unless the runs hold hash evidence.
 The caller still gives the stake bound `large` of each step and the queue bounds of each branch.
 
 `accountable_safety_slack_of_forked_runs` takes the two slashed terms as a caller bound; the form with slashing counts derives them, as above.

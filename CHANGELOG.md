@@ -12,7 +12,7 @@ Not yet released.
 - In Lean, FFG accountable safety holds on a real fork, in the root order that the two branches record ([#NNNN](https://github.com/ethereum/EthLib/pull/NNNN)).
   `accountable_safety_slack_of_forked_runs_recorded` (new, `Consensus/Proofs/DirectSafety/RecordedOrder.lean`) takes two branches from `x` that cache different headers at the slot of `x`.
   Unless the objects the runs hash hold hash evidence, it gives the bound of `accountable_safety_slack_of_forked_runs_slashingCount`.
-  It derives the order on blocks, the conflict of the finalized blocks, the maps of active sets and the start of the window.
+  It derives the root links of every step in the recorded order, the conflict of the finalized blocks, the maps of active sets and the start of the window.
   No existing statement changes.
 
 - In Lean, `tracksPromise_of_receiveRpc` (new, `Networking/Proofs/Gossip/Promises.lean`) follows one IWANT promise across scored router calls, including disconnections and decay ([#7238](https://github.com/ethereum/EthLib/pull/7238)).
