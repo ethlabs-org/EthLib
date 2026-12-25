@@ -296,6 +296,12 @@ _ROUTER: dict[str, object] = {
 }
 _BEFORE_THE_FORK: dict[str, dict[str, object]] = {
     "consensus_on_invalidated_payload": {"first": bytes(32)},
+    "consensus_status_verdict": {
+        "local_digest": bytes(4),
+        "fork_digest": bytes(4),
+        "finalized_root": bytes(32),
+        "head_root": bytes(32),
+    },
     "engine_new_payload_routes": {"config": _CHAIN},
     "engine_read_get_payload_result": {"method": "engine_getPayloadV6"},
     "eth_receipts_match": {"version": 69},
@@ -321,10 +327,14 @@ def test_izar_is_not_yet_specified(export: str) -> None:
         given.get(argument.arg, _BY_NAME.get(argument.arg, _placeholder(argument)))
         for argument in _exports_with_a_fork_name()[export]
     ]
-    # The upgrade says which name runs it, and every other export says only that it has no Izar.
+    # The upgrade says which name runs it. The others, except t8n, say only that they have no Izar.
     advice = "this export does not support it yet"
     if export == "consensus_upgrade_state":
         advice = "its upgrade runs as fork pq"
-    with raises(EthLibError, f"fork izar not yet specified: Izar is a draft, and {advice}") as info:
+    message = f"fork izar not yet specified: Izar is a draft, and {advice}"
+    # t8n reads the network names of the test tools, such as Berlin, and izar is none of them.
+    if export == "t8n":
+        message = "unsupported fork izar"
+    with raises(EthLibError, message) as info:
         getattr(_native, export)(*values)
     assert info.value.code == 0
