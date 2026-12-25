@@ -511,7 +511,8 @@ theorem Run.consLedger {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (cap
         (called.call.epoch ≠ FAR_FUTURE_EPOCH →
           ∃ w, m.state.validators.data[i]? = some w ∧ w.exitEpoch = called.call.epoch) ∧
         called.call.epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64) ∧
-      (∀ p called, cons[p]? = some called → ∀ i, called.index = some i →
+      (∀ (p : Nat) (called : IndexedDepartureCall preset config), cons[p]? = some called →
+        ∀ i, called.index = some i →
         ∃ (a b : ForkedBeaconState preset) (pre : Run config checks x a)
           (step : Step config checks a b) (rest : Run config checks b m),
           (pre.snoc step).append rest = r ∧
@@ -523,7 +524,8 @@ theorem Run.consLedger {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (cap
               (Nat.le_trans (by decide) pq) (fork_le_of_chainSteps first.chainSteps))).data.toList =
             (x.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList ++
               added.take k ∧
-          ∀ p < k, ∀ called, cons[p]? = some called → ∀ i, called.index = some i →
+          ∀ p < k, ∀ called : IndexedDepartureCall preset config, cons[p]? = some called →
+            ∀ i, called.index = some i →
             ∃ (a b : ForkedBeaconState preset) (pre : Run config checks x a)
               (step : Step config checks a b) (mid : Run config checks b u),
               (pre.snoc step).append mid = first ∧
@@ -531,9 +533,9 @@ theorem Run.consLedger {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (cap
                   a.state.validators.data.size ≤ i) := by
   induction r with
   | nil =>
-    refine ⟨[], [], [], by simp, rfl, .nil _ _, fun _ member => by cases member,
-      fun _ member => by cases member, fun _ member => by cases member,
-      fun p called found => by simp at found, ?_⟩
+    refine ⟨[], [], [], by simp, rfl, .nil _ _, (fun _ member => by cases member),
+      (fun _ member => by cases member), (fun _ member => by cases member),
+      (fun p called found => by simp at found), ?_⟩
     intro u first second split
     refine ⟨0, Nat.le_refl _, [], ?_, fun p small => absurd small (Nat.not_lt_zero _)⟩
     cases second with
@@ -550,7 +552,8 @@ theorem Run.consLedger {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (cap
       (Nat.le_trans (by decide) pqMid)
     have toMid := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
     -- The bookings of the whole run: the prefix's, then the last step's.
-    have books : ∀ p called, (consP ++ consS)[p]? = some called → ∀ i, called.index = some i →
+    have books : ∀ (p : Nat) (called : IndexedDepartureCall preset config),
+        (consP ++ consS)[p]? = some called → ∀ i, called.index = some i →
         ∃ (a b : ForkedBeaconState preset) (pre' : Run config checks x a)
           (step' : Step config checks a b) (rest : Run config checks b m),
           (pre'.snoc step').append rest = pre.snoc step ∧
