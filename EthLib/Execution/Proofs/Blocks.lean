@@ -2,10 +2,13 @@ module
 
 public import EthLib.Execution.Proofs.Blocks.AccessListAgrees
 public import EthLib.Execution.Proofs.Blocks.AccessListBuilder
+public import EthLib.Execution.Proofs.Blocks.AccessListChain
 public import EthLib.Execution.Proofs.Blocks.AccessListComplete
 public import EthLib.Execution.Proofs.Blocks.AccessListCoverage
 public import EthLib.Execution.Proofs.Blocks.AccessListFollow
+public import EthLib.Execution.Proofs.Blocks.AccessListNonces
 public import EthLib.Execution.Proofs.Blocks.AccessListRebuild
+public import EthLib.Execution.Proofs.Blocks.AccessListRepair
 public import EthLib.Execution.Proofs.Blocks.AccessListSupport
 public import EthLib.Execution.Proofs.Blocks.ApplyAccessList
 public import EthLib.Execution.Proofs.Blocks.BaseFeeBound
@@ -77,7 +80,9 @@ public import EthLib.Execution.Proofs.Blocks.SystemCall.LowGas
 public import EthLib.Execution.Proofs.Blocks.SystemCall.RequestQueue
 public import EthLib.Execution.Proofs.Blocks.SystemCall.WithdrawalRequests
 public import EthLib.Execution.Proofs.Blocks.SystemCallFollow
+public import EthLib.Execution.Proofs.Blocks.TransactionsFromAccessList
 public import EthLib.Execution.Proofs.Blocks.Transition
+public import EthLib.Execution.Proofs.Blocks.TransitionFromAccessList
 public import EthLib.Execution.Proofs.Blocks.TypedRoots
 public import EthLib.Execution.Proofs.Blocks.Unfold
 public import EthLib.Execution.Proofs.Blocks.Validity
