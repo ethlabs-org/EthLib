@@ -44,7 +44,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
     genesisTimeMs) J}
 
 /-- The proposer's store is at the slot of the proposal when it chooses the parent. -/
-private theorem ProposalAt.currentSlot {v : ValidatorIndex} {next : Slot} {time n : ℕ}
+theorem ProposalAt.currentSlot {v : ValidatorIndex} {next : Slot} {time n : ℕ}
     {signed : SignedBeaconBlock preset fork} (proposal : ProposalAt e v next time n signed) :
     ((e.world n).state v).getCurrentSlot config = .ok next := by
   -- The store accepted the block under a fresh root, so its clock gave a current slot.
