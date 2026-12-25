@@ -885,6 +885,9 @@ theorem ringSplit (window : RingWindow preset) (bands : preset.IncrementWithinUp
     have prefixEq : ((pre.append pre').snoc (Step.slot slot)).append post' = pre.snoc step := by
       have single : pre.snoc step = pre.append (Run.nil.snoc step) := rfl
       rw [single, hsplit', Run.append_assoc]
+      first
+        | rfl
+        | simp only [Run.append]
     have tailEq :
         ((pre.append pre').snoc (Step.slot slot)).append (post'.append rest) = tail := by
       rw [← hsplit, ← prefixEq, Run.append_assoc]
