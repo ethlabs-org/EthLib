@@ -42,7 +42,6 @@ theorem Step.pathCredits_le_credits {m n : ForkedBeaconState preset}
     have same := processUpgrades_eq_of_pq (forked := ⟨m.fork, advanced⟩) pq upgraded
     subst same
     simp only [Step.balancePath, advancedOk, Except.toOption, pathCredits]
-    dsimp only at level ⊢
     omega
 
 /-- **From PQ, the balance increases along a run's path are within its recorded credits.**
