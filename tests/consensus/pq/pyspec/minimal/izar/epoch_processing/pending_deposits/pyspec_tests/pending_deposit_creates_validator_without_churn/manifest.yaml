@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: epoch_processing
+handler: pending_deposits
+suite: pyspec_tests
+case: pending_deposit_creates_validator_without_churn

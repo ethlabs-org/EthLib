@@ -1,11 +1,12 @@
 """Regenerate every case of the specification's Izar reference tests, and pack them."""
 
-# Usage: python izar_reftests.py SPEC OUT [--workers N] [--coverage DIR]
+# Usage: python izar_reftests.py SPEC OUT [--preset P] [--workers N] [--coverage DIR]
 #
-# SPEC is a clean checkout of ethereum/consensus-specs at the commit `PIN`, after `make build`.
+# SPEC is a clean checkout of ethlabs-org/consensus-specs at the commit `PIN`, after `make build`.
 # OUT is an empty directory.
 # `OUT/tree` receives the cases, laid out as `tests/consensus/pq` holds them.
-# `OUT/izar-reftests-<PIN>-minimal.tar.gz` is that tree, packed.
+# `OUT/izar-reftests-<PIN>-<P>.tar.gz` is that tree, packed.
+# P is `minimal`, the default, or `mainnet`; the recorded unit tests run on minimal alone.
 # The same files give the same bytes of the archive.
 # With `--coverage`, `izar_coverage_recorder.py` records what each case runs.
 
@@ -19,7 +20,7 @@ import sys
 import tarfile
 from pathlib import Path
 
-PIN = "df787fc2e6dd3d4d7ee11612c9204b76f5da542f"
+PIN = "3c62d1ab78cc9f016540ca4bcbbae6f805238b11"
 HERE = Path(__file__).resolve().parent
 SPEC_TESTS = "tests/core/pyspec/eth_consensus_specs"
 # The tests of EIP-8560 at the forks before Izar, and no other test.
@@ -34,9 +35,9 @@ def git(spec, *arguments):
     return subprocess.check_output(["git", "-C", str(spec), *arguments], text=True).strip()
 
 
-def pytest(spec, log, plugins, arguments, environment):
+def pytest(spec, log, plugins, arguments, environment, preset="minimal"):
     """Run the specification's tests, with the plugins of this directory."""
-    command = ["uv", "run", "--frozen", "pytest", "-p", "no:cacheprovider", "--preset=minimal"]
+    command = ["uv", "run", "--frozen", "pytest", "-p", "no:cacheprovider", f"--preset={preset}"]
     for plugin in plugins:
         command += ["-p", plugin]
     path = os.pathsep.join([str(HERE), os.environ.get("PYTHONPATH", "")])
@@ -46,7 +47,7 @@ def pytest(spec, log, plugins, arguments, environment):
     print(f"{log.name}: {log.read_text().strip().splitlines()[-1]}", flush=True)
 
 
-def generate(spec, out, workers, coverage):
+def generate(spec, out, workers, coverage, preset):
     reftests = out / "reftests"
     plugins = ["izar_coverage_recorder"] if coverage else []
     recorded = {"ETHLIB_COVERAGE": str(coverage)} if coverage else {}
@@ -58,6 +59,7 @@ def generate(spec, out, workers, coverage):
         plugins,
         [*parallel, "--fork=izar", *vectors, SPEC_TESTS],
         recorded,
+        preset,
     )
     for fork in ("fulu", "gloas", "heze"):
         pytest(
@@ -66,7 +68,10 @@ def generate(spec, out, workers, coverage):
             plugins,
             [f"--fork={fork}", "-k", BOUNDARY, *vectors, SPEC_TESTS],
             recorded,
+            preset,
         )
+    if preset != "minimal":
+        return
     pytest(
         spec,
         out / "unittests.log",
@@ -76,13 +81,15 @@ def generate(spec, out, workers, coverage):
     )
 
 
-def assemble(out):
+def assemble(out, preset):
     """Lay the cases out as `tests/consensus/pq` holds them."""
     tree = out / "tree"
     shutil.copytree(out / "reftests", tree / "pyspec")
     # No reader needs the readable form of an SSZ value, and it is most of the bytes.
     for value in tree.glob("pyspec/*/*/ssz_static/*/*/*/value.yaml"):
         value.unlink()
+    if preset != "minimal":
+        return tree
     shutil.copytree(
         out / "unittests" / "gossip",
         tree / "pyspec" / "minimal" / "izar" / "networking",
@@ -114,6 +121,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("spec", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--preset", choices=["minimal", "mainnet"], default="minimal")
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--coverage", type=Path)
     options = parser.parse_args()
@@ -124,9 +132,9 @@ def main():
     if any(out.iterdir()):
         sys.exit(f"{out} is not empty")
     coverage = options.coverage.resolve() if options.coverage else None
-    generate(spec, out, options.workers, coverage)
-    tree = assemble(out)
-    archive = out / f"izar-reftests-{PIN[:9]}-minimal.tar.gz"
+    generate(spec, out, options.workers, coverage, options.preset)
+    tree = assemble(out, options.preset)
+    archive = out / f"izar-reftests-{PIN[:9]}-{options.preset}.tar.gz"
     pack(tree, archive)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     files = sum(1 for path in tree.rglob("*") if path.is_file())

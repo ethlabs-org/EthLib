@@ -254,15 +254,49 @@ def heze_deposit(pubkey, kind=b"\x01", amount=32):
     )
 
 
-def fork_pending_deposits():
-    """Deposits to a registered, an unregistered and a new validator, and to an XMSS key."""
+def write_leftover_deposits():
+    """The deposits still pending at the upgrade, which it applies at once.
+
+    The rule for a deposit to a new key may change, so its cases are all here, apart from others.
+    Run `main` again after a change: these cases and the assertions below say what the rule is.
+    """
     pre = heze_state(registered=range(1, VALIDATORS))
+    # A top-up of a registered validator, and of validator 0, which the upgrade exits.
     pre.pending_deposits.append(heze_deposit(pre.validators[5].pubkey, amount=1))
     pre.pending_deposits.append(heze_deposit(pre.validators[0].pubkey, amount=2))
-    pre.pending_deposits.append(heze_deposit(b"\xab" * 48))
+    post = write_fork("leftover_top_ups", pre)
+    assert len(post.validators) == VALIDATORS and len(post.pending_deposits) == 0
+    assert post.balances[5] == pre.balances[5] + ETH
+    assert post.balances[0] == pre.balances[0] + 2 * ETH
+    assert post.validators[0].exit_epoch == FORK_EPOCH
+    assert post.deposit_balance_to_consume == 0
+
+    pre = heze_state()
+    new = b"\xab" * 48
+    # A new key creates one exited validator for each of its withdrawal credentials.
+    pre.pending_deposits.append(heze_deposit(new))
+    pre.pending_deposits.append(heze_deposit(new, amount=3))
+    pre.pending_deposits.append(heze_deposit(new, kind=b"\x02"))
+    # A key in the form of an XMSS key is a new key like any other.
     pre.pending_deposits.append(heze_deposit(bytes(8) + b"\xcd" * 40))
-    pre.pending_deposits.append(heze_deposit(b"\xab" * 48, kind=b"\x00"))
-    return pre
+    post = write_fork("leftover_new_keys_exited", pre)
+    assert len(post.validators) == VALIDATORS + 3 and len(post.pending_deposits) == 0
+    delay = int(izar.config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
+    for index, amount in zip(range(VALIDATORS, VALIDATORS + 3), (35, 32, 32), strict=True):
+        validator = post.validators[index]
+        assert post.balances[index] == amount * ETH
+        assert validator.exit_epoch == FORK_EPOCH
+        assert validator.withdrawable_epoch == FORK_EPOCH + delay
+    first = post.validators[VALIDATORS]
+    assert first.pubkey != post.validators[VALIDATORS + 1].pubkey
+    assert first.vrf_root == izar.compute_legacy_vrf_root(new)
+
+    pre = heze_state()
+    # A deposit with BLS withdrawal credentials creates no validator, and is not refunded.
+    pre.pending_deposits.append(heze_deposit(new, kind=b"\x00"))
+    post = write_fork("leftover_bls_credentials_dropped", pre)
+    assert len(post.validators) == VALIDATORS and len(post.pending_deposits) == 0
+    assert sum(post.balances) == sum(pre.balances)
 
 
 def fork_builders():
@@ -375,8 +409,11 @@ def write_fork(name, pre, values=None, expected="applied"):
 
 
 def write_forks():
-    # The preset has a seat for every validator, so its orbit is empty.
-    write_fork("every_validator_registered", heze_state(), {})
+    # The configuration has a seat for every validator, so its orbit is empty.
+    post = write_fork("every_validator_registered", heze_state(), {})
+    assert int(izar.config.CORE_SIZE) >= VALIDATORS
+    attesting_set = izar.get_attesting_set(post, izar.Epoch(FORK_EPOCH))
+    assert len(attesting_set.core) == VALIDATORS and len(attesting_set.orbit) == 0
     write_fork("sweep_thresholds", fork_sweep_thresholds())
     write_fork("unfinalized_registrations_dropped", fork_unfinalized_registrations())
     write_fork("legacy_exits", fork_legacy_exits())
@@ -385,13 +422,15 @@ def write_forks():
     assert post.balances[10] == 110 * ETH and post.balances[1] == 23 * ETH
     pre = fork_refused_consolidations()
     assert write_fork("refused_consolidations", pre).balances == pre.balances
-    post = write_fork("pending_deposits", fork_pending_deposits())
-    assert len(post.pending_deposits) == 4
+    write_leftover_deposits()
     write_fork("builders", fork_builders())
     post = write_fork("core_and_orbit", fork_core_and_orbit(), {"CORE_SIZE": 24, "ORBIT_SIZE": 12})
     sets = [izar.get_attesting_set(post, izar.Epoch(FORK_EPOCH + step)) for step in range(2)]
     assert sets[0].core == sets[1].core and sets[0].orbit != sets[1].orbit
-    write_fork("queues_carried", fork_queues())
+    # Each balance to consume keeps its value, except that of the deposits, which becomes zero.
+    post = write_fork("queues_carried", fork_queues())
+    assert post.deposit_balance_to_consume == 0 and fork_queues().deposit_balance_to_consume > 0
+    assert post.exit_balance_to_consume == 2 * ETH
     # The fewest candidates that fill the committees of an epoch, and none.
     fewest = int(izar.SLOTS_PER_EPOCH)
     write_fork("fewest_registrations", heze_state(registered=range(VALIDATORS - fewest, 64)))
@@ -403,14 +442,18 @@ def write_forks():
 # The operations
 
 
-def izar_state(slot=STATE_SLOT, values=None):
-    """An upgraded state epochs after the fork, with a core, an orbit and validators outside."""
+def izar_state(slot=STATE_SLOT, values=None, unregistered=()):
+    """An upgraded state epochs after the fork, with a core, an orbit and validators outside.
+
+    The validators of `unregistered` have no registration, so the upgrade exits them.
+    """
     rng = random.Random(7)
     balances = [rng.choice([32, 33, 40, 64, 200]) for _ in range(VALIDATORS)]
     pre = heze_state(balances, ())
     for index in range(VALIDATORS):
-        # Room above every balance, so that a consolidation has a target.
-        register(pre, index, threshold=1000)
+        if index not in unregistered:
+            # Room above every balance, so that a consolidation has a target.
+            register(pre, index, threshold=1000)
     for number in range(3):
         add_builder(pre, number, 50 + number)
     with configured(OPERATION_CONFIG if values is None else values):
@@ -474,21 +517,118 @@ def partial_withdrawal(index, amount=ETH):
     )
 
 
-def write_deposit_requests(state):
-    request = izar.DepositRequest(
-        pubkey=key48(b"\x77" * 40),
-        withdrawal_credentials=b"\x01" + b"\x00" * 11 + ADDRESS,
-        amount=32 * ETH,
-        signature=b"\x09" * 96,
-        index=5,
+def registration(index, pq_data, threshold):
+    """A validator PQ registration request of a validator by its BLS key, from its address."""
+    return heze.ValidatorPQRegistrationRequest(
+        source_address=ADDRESS,
+        validator_pubkey=HEZE.validators[index].pubkey,
+        pq_data=pq_data,
+        sweep_threshold=threshold,
     )
+
+
+def write_registration_requests():
+    """A late registration of a validator that the upgrade exited, and each reason to ignore one."""
+    late = UNREGISTERED
+    state = izar_state(unregistered=(late,))
+    validator = state.validators[late]
+    assert validator.pubkey == izar.compute_legacy_xmss_pubkey(HEZE.validators[late].pubkey)
+    assert validator.exit_epoch != FAR and not validator.slashed
+    effective = int(validator.effective_balance) // ETH
+    pq_data = bytes(LATE_KEY) + b"\x5a" * 40
+    request = registration(late, pq_data, effective)
+
+    def balance(amount):
+        def mutate(pre):
+            pre.balances[late] = amount
+
+        return mutate
+
+    def pending(pre):
+        pre.pending_deposits.append(izar_deposit(key48(LATE_KEY), 32 * ETH))
+
+    used = bytes(state.validators[3].pubkey) + b"\x5a" * 40
+    post = write_operation(
+        "validator_pq_registration_request", "late_registration", "applied", state, request
+    )
+    # The balance moves to a deposit for the new key, with the requested sweep threshold.
+    assert post.balances[late] == 0
+    deposit = post.pending_deposits[len(post.pending_deposits) - 1]
+    assert deposit.pubkey == key48(LATE_KEY) and deposit.amount == state.balances[late]
+    assert deposit.withdrawal_credentials[:3] == b"\x02" + effective.to_bytes(2, "little")
+    assert bytes(deposit.signature) == b"\x5a" * 40 + bytes(56)
     rows = [
-        ("new_key", "applied", {}, None),
-        ("legacy_key", "ignored", {"pubkey": b"\xab" * 48}, None),
-        # One byte in front of the key is enough for a BLS key.
-        ("one_nonzero_prefix_byte", "ignored", {"pubkey": bytes(7) + b"\x01" + b"\x77" * 40}, None),
+        ("threshold_above_effective_balance", "applied", {"sweep_threshold": 2048}, None),
+        ("balance_at_activation_balance", "applied", {}, balance(32 * ETH)),
+        ("balance_below_activation_balance", "ignored", {}, balance(32 * ETH - 1)),
+        ("threshold_below_effective_balance", "ignored", {"sweep_threshold": effective - 1}, None),
+        ("registered_validator", "ignored", {"validator_pubkey": HEZE.validators[3].pubkey}, None),
+        ("wrong_address", "ignored", {"source_address": OTHER_ADDRESS}, None),
+        ("slashed", "ignored", {}, set_validator(late, slashed=True)),
+        ("consolidation", "ignored", {"pq_data": bytes(32) + b"\x01" * 48}, None),
+        ("key_of_a_validator", "ignored", {"pq_data": used}, None),
+        ("key_of_a_pending_deposit", "ignored", {}, pending),
     ]
-    variants("deposit_request", state, request, rows)
+    variants("validator_pq_registration_request", state, request, rows)
+
+
+def write_removed_requests(state):
+    """The requests of a full parent that Izar no longer processes, each alone."""
+    credentials = b"\x01" + b"\x00" * 11 + ADDRESS
+    builder_credentials = bytes(izar.BUILDER_WITHDRAWAL_PREFIX) + b"\x00" * 11 + ADDRESS
+    known = state.builders[len(state.builders) - 2].pubkey
+    deposits = [
+        izar.DepositRequest(
+            pubkey=pubkey,
+            withdrawal_credentials=credentials,
+            amount=32 * ETH,
+            signature=b"\x09" * 96,
+            index=number,
+        )
+        for number, pubkey in enumerate((key48(b"\x77" * 40), b"\xab" * 48))
+    ]
+    builder_deposits = [
+        izar.BuilderDepositRequest(
+            pubkey=pubkey,
+            withdrawal_credentials=builder_credentials,
+            amount=12 * ETH,
+            signature=b"\x09" * 96,
+        )
+        for pubkey in (key48(b"\x78" * 40), key48(known), b"\xab" * 48)
+    ]
+    registrations = [
+        heze.BuilderPQRegistrationRequest(
+            source_address=ADDRESS, builder_pubkey=b"\xab" * 48, pq_data=b"\x01" * 40
+        )
+    ]
+    rows = [
+        ("deposit_requests_ignored", {"deposits": deposits}),
+        ("builder_deposit_requests_ignored", {"builder_deposits": builder_deposits}),
+        ("builder_registration_requests_ignored", {"builder_pq_registrations": registrations}),
+    ]
+    for name, lists in rows:
+        requests = izar.ExecutionRequests()
+        for field, data in lists.items():
+            setattr(requests, field, type(getattr(requests, field))(data=data))
+        pre = state.copy()
+        pre.latest_execution_payload_bid.execution_requests_root = izar.hash_tree_root(requests)
+        block = izar.BeaconBlock(
+            slot=pre.slot,
+            body=izar.BeaconBlockBody(
+                signed_execution_payload_bid=izar.SignedExecutionPayloadBid(
+                    message=izar.ExecutionPayloadBid(
+                        parent_block_hash=pre.latest_execution_payload_bid.block_hash
+                    )
+                ),
+                parent_execution_requests=requests,
+            ),
+        )
+        post = write_operation("parent_execution_payload", name, "applied", pre, block)
+        # The payload counts as available, and nothing else changes.
+        expected = pre.copy()
+        with configured(OPERATION_CONFIG):
+            izar.apply_parent_execution_payload(expected, izar.ExecutionRequests())
+        assert post == expected, name
 
 
 def write_withdrawal_requests(state):
@@ -599,64 +739,6 @@ def write_consolidation_requests(state):
         ("low_churn", "ignored", {}, low_churn),
     ]
     variants("consolidation_request", state, request, rows)
-
-
-def write_builder_deposit_requests(state):
-    count = len(state.builders)
-    known = count - 2
-    request = izar.BuilderDepositRequest(
-        pubkey=key48(b"\x77" * 40),
-        withdrawal_credentials=bytes(izar.BUILDER_WITHDRAWAL_PREFIX) + b"\x00" * 11 + ADDRESS,
-        amount=12 * ETH,
-        signature=b"\x09" * 96,
-    )
-    legacy = b"\xab" * 48
-    credentials = bytes(request.withdrawal_credentials)
-    legacy_key = izar.compute_deposit_pubkey(izar.Bytes48(legacy), izar.Bytes32(credentials))
-    top_up = {"pubkey": key48(state.builders[known].pubkey)}
-
-    def builder(**values):
-        def mutate(pre):
-            for field, value in values.items():
-                setattr(pre.builders[known], field, value)
-
-        return mutate
-
-    def no_builder(pre):
-        pre.builders = izar.Builders()
-
-    rows = [
-        ("new_builder", "applied", {}, None),
-        ("new_builder_empty_registry", "applied", {}, no_builder),
-        ("new_builder_with_zero_key", "applied", {"pubkey": bytes(48)}, None),
-        ("new_builder_reuses_swept_place", "applied", {}, builder(withdrawable_epoch=5, balance=0)),
-        ("exiting_place_not_reused", "applied", {}, builder(withdrawable_epoch=6, balance=0)),
-        ("unswept_place_not_reused", "applied", {}, builder(withdrawable_epoch=5, balance=1)),
-        ("legacy_key_exits_at_once", "applied", {"pubkey": legacy}, None),
-        ("top_up", "applied", top_up, None),
-        ("top_up_of_exited_builder", "applied", top_up, builder(withdrawable_epoch=5, balance=0)),
-        ("top_up_of_unswept_builder", "applied", top_up, builder(withdrawable_epoch=5, balance=1)),
-        # The derived key of a legacy deposit, which already names a builder.
-        (
-            "legacy_top_up",
-            "applied",
-            {"pubkey": legacy},
-            builder(pubkey=legacy_key, execution_address=ADDRESS),
-        ),
-        (
-            "legacy_top_up_with_other_address",
-            "ignored",
-            {"pubkey": legacy},
-            builder(pubkey=legacy_key, execution_address=OTHER_ADDRESS),
-        ),
-        (
-            "validator_credentials",
-            "ignored",
-            {"withdrawal_credentials": b"\x01" + b"\x00" * 11 + ADDRESS},
-            None,
-        ),
-    ]
-    variants("builder_deposit_request", state, request, rows)
 
 
 def write_builder_exit_requests(state):
@@ -873,10 +955,10 @@ def write_withdrawals(state):
 
 def write_operations():
     state = izar_state()
-    write_deposit_requests(state)
+    write_registration_requests()
+    write_removed_requests(state)
     write_withdrawal_requests(state)
     write_consolidation_requests(state)
-    write_builder_deposit_requests(state)
     write_builder_exit_requests(state)
     write_attestations(state)
     write_slashings(state)
@@ -1129,7 +1211,8 @@ def write_epoch_steps():
 
 
 def izar_deposit(pubkey, amount, credentials=b"\x01" + b"\x00" * 11 + ADDRESS, slot=3):
-    signature = b"\x5a" * 40 + b"\x09" * 56
+    # A late registration puts the VRF root of its validator first, then zero bytes.
+    signature = b"\x5a" * 40 + bytes(56)
     return izar.PendingDeposit(
         pubkey=pubkey,
         withdrawal_credentials=credentials,
@@ -1140,60 +1223,59 @@ def izar_deposit(pubkey, amount, credentials=b"\x01" + b"\x00" * 11 + ADDRESS, s
 
 
 def write_pending_deposits(state):
-    """Each case fills the queue; the churn is that of the preset, 64 ETH and more."""
+    """Each deposit of the queue, from a late registration, creates a validator without churn."""
     handler = "pending_deposits"
 
-    def step(name, *deposits, change=None):
+    def step(name, *deposits):
         pre = state.copy()
-        if change is not None:
-            change(pre)
         for deposit in deposits:
             pre.pending_deposits.append(deposit)
         return write_epoch_step(handler, name, pre)
 
-    new = key48(b"\x77" * 40)
-
     def threshold(increments):
-        return b"\x01" + increments.to_bytes(2, "little") + b"\x00" * 9 + ADDRESS
+        return b"\x02" + increments.to_bytes(2, "little") + b"\x00" * 9 + ADDRESS
 
-    post = step("top_up", izar_deposit(key48(state.validators[4].pubkey), 3 * ETH))
-    assert len(post.validators) == VALIDATORS
-    post = step("new_validator", izar_deposit(new, 32 * ETH))
-    assert len(post.validators) == VALIDATORS + 1
+    def keys(first, count):
+        return [key48(bytes([number]) * 40) for number in range(first, first + count)]
+
+    post = step("new_validator", izar_deposit(key48(b"\x77" * 40), 32 * ETH))
+    assert len(post.validators) == VALIDATORS + 1 and len(post.pending_deposits) == 0
+    created = post.validators[VALIDATORS]
+    assert created.pubkey == b"\x77" * 40 and created.vrf_root == b"\x5a" * 40
+    assert created.activation_epoch == FAR and created.exit_epoch == FAR
     # The credentials name the sweep threshold; one out of range gives the highest.
     rows = [31, 32, 40, 8192, 8193]
     deposits = [
-        izar_deposit(key48(bytes([number]) * 40), ETH + 1, threshold(increments))
-        for number, increments in enumerate(rows, 1)
+        izar_deposit(key, ETH + 1, threshold(increments))
+        for key, increments in zip(keys(1, len(rows)), rows, strict=True)
     ]
     post = step("new_validators_with_thresholds", *deposits)
     held = [int(validator.max_effective_balance) // ETH for validator in post.validators][-5:]
     assert held == [8192, 32, 40, 8192, 8192]
-    # The validator of a BLS key exits at once, and one with BLS credentials is not created.
-    legacy = izar_deposit(b"\xab" * 48, 32 * ETH)
-    no_address = izar_deposit(b"\xac" * 48, 32 * ETH, b"\x00" + b"\x07" * 31)
-    post = step("legacy_keys", legacy, no_address)
-    assert len(post.validators) == VALIDATORS + 1
-    assert post.validators[-1].exit_epoch == izar.get_current_epoch(state)
-
-    def exits(pre):
-        epoch = izar.get_current_epoch(pre)
-        pre.validators[4].exit_epoch, pre.validators[4].withdrawable_epoch = 3, epoch
-        pre.validators[5].exit_epoch, pre.validators[5].withdrawable_epoch = 3, epoch + 1
-
-    keys = [key48(state.validators[index].pubkey) for index in (4, 5, 6)]
-    queue = [izar_deposit(key, 100 * ETH) for key in keys]
-    post = step("withdrawn_and_exited_validators", *queue, change=exits)
-    assert [deposit.pubkey for deposit in post.pending_deposits] == [keys[1]]
+    # The deposits are far above the churn of the preset, and none waits for it.
+    with configured(SIZES):
+        churn = int(izar.get_activation_churn_limit(state))
+    large = [izar_deposit(key, 2048 * ETH, threshold(2048)) for key in keys(1, 3)]
+    assert 2048 * ETH > churn
+    post = step("no_churn", *large)
+    assert len(post.validators) == VALIDATORS + 3 and len(post.pending_deposits) == 0
+    assert post.deposit_balance_to_consume == state.deposit_balance_to_consume
     finalized = int(state.finalized_checkpoint.epoch) * int(izar.SLOTS_PER_EPOCH)
-    queue = [izar_deposit(keys[2], ETH, slot=finalized + late) for late in (0, 1)]
+    late = keys(1, 2)
+    queue = [
+        izar_deposit(key, 32 * ETH, slot=finalized + delay)
+        for key, delay in zip(late, (0, 1), strict=True)
+    ]
     post = step("deposit_not_finalized", *queue)
-    assert len(post.pending_deposits) == 1
-    post = step("churn_limit", izar_deposit(keys[2], 60 * ETH), izar_deposit(new, 900 * ETH))
-    assert len(post.pending_deposits) == 1 and post.deposit_balance_to_consume > 0
-    limit = int(izar.MAX_PENDING_DEPOSITS_PER_EPOCH)
-    post = step("deposit_limit", *[izar_deposit(keys[2], ETH)] * (limit + 1))
-    assert len(post.pending_deposits) == 1
+    assert len(post.validators) == VALIDATORS + 1 and len(post.pending_deposits) == 1
+    # The limit of the queue in each epoch is Izar's own, above that of earlier forks.
+    limit = int(izar.MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR)
+    assert limit > int(heze.MAX_PENDING_DEPOSITS_PER_EPOCH)
+    post = step("deposits_at_limit", *[izar_deposit(key, 32 * ETH) for key in keys(1, limit)])
+    assert len(post.validators) == VALIDATORS + limit and len(post.pending_deposits) == 0
+    over = [izar_deposit(key, 32 * ETH) for key in keys(1, limit + 1)]
+    post = step("deposit_limit", *over)
+    assert len(post.validators) == VALIDATORS + limit and len(post.pending_deposits) == 1
 
 
 # Blocks and slots
@@ -1287,11 +1369,17 @@ def write_blocks(name, pre, blocks, expected="applied", values=None):
 
 
 def every_request(state):
-    """One request of each Izar type that changes the state, and one of each that does not."""
+    """Two requests of each type, one that changes the state and one that does not.
+
+    Izar processes no deposit and no builder deposit, so neither of those changes the state.
+    """
     validators, builder = state.validators, state.builders[len(state.builders) - 1]
     credentials = b"\x01" + b"\x00" * 11 + ADDRESS
     builder_credentials = bytes(izar.BUILDER_WITHDRAWAL_PREFIX) + b"\x00" * 11 + ADDRESS
-    index = state.balances.index(max(state.balances))
+    # The largest balance of a validator that the upgrade did not exit.
+    balances = list(state.balances)
+    balances[UNREGISTERED] = 0
+    index = balances.index(max(balances))
     source, target = [who for who in (3, 9, 12, 15, 18) if who != index][:2]
     ignored = key48(b"\x66" * 40)
 
@@ -1327,6 +1415,11 @@ def every_request(state):
     def exit_of_builder(address):
         return izar.BuilderExitRequest(source_address=address, pubkey=key48(builder.pubkey))
 
+    def late_registration(address):
+        request = registration(UNREGISTERED, bytes(LATE_KEY) + b"\x5a" * 40, 2048)
+        request.source_address = address
+        return request
+
     lists = izar.ExecutionRequests
     return lists(
         deposits=izar.DepositRequests(
@@ -1344,6 +1437,9 @@ def every_request(state):
         builder_exits=izar.BuilderExitRequests(
             data=[exit_of_builder(OTHER_ADDRESS), exit_of_builder(builder.execution_address)]
         ),
+        validator_pq_registrations=izar.ValidatorPQRegistrationRequests(
+            data=[late_registration(OTHER_ADDRESS), late_registration(ADDRESS)]
+        ),
     )
 
 
@@ -1359,15 +1455,20 @@ def write_request_blocks(state):
         izar.state_transition(held, parent)
         child = sign_block(held, build_block(held, second, requests))
     post = write_blocks("every_request_type", pre, [parent, child])
+    # The one new deposit is that of the late registration.
     assert len(post.pending_deposits) == len(pre.pending_deposits) + 1
+    assert post.pending_deposits[len(post.pending_deposits) - 1].pubkey == key48(LATE_KEY)
+    assert post.balances[UNREGISTERED] == 0 and len(post.validators) == len(pre.validators)
     assert len(post.pending_partial_withdrawals) == len(post.pending_consolidations) == 1
-    assert len(post.builders) == len(pre.builders) + 1
+    assert len(post.builders) == len(pre.builders)
     assert post.builders[len(pre.builders) - 1].withdrawable_epoch != FAR
+    # The validator that registers late was exited by the upgrade; the withdrawal exits another.
     exits = [validator.exit_epoch != FAR for validator in post.validators]
-    assert sum(exits) == 1, sum(exits)
+    assert sum(exits) == 2, sum(exits)
 
     # The parent's bid commits to each list, so a block with one request less of a type is rejected.
     lists = "deposits withdrawals consolidations builder_deposits builder_exits"
+    lists += " validator_pq_registrations"
     for name in lists.split():
         short = requests.copy()
         setattr(short, name, type(getattr(short, name))(data=list(getattr(short, name))[1:]))
@@ -1380,30 +1481,26 @@ def write_request_blocks(state):
     write_blocks("empty_parent", held, [empty])
     write_blocks("invalid_requests_of_empty_parent", held, [invalid], "rejected")
 
-    # The registrations of Heze stay in the type, and Izar does not process them.
-    registrations = izar.ExecutionRequests(
-        validator_pq_registrations=izar.ValidatorPQRegistrationRequests(
-            data=[
-                heze.ValidatorPQRegistrationRequest(
-                    source_address=ADDRESS, validator_pubkey=b"\xab" * 48, pq_data=b"\x01" * 80
-                )
-            ]
-        ),
-        builder_pq_registrations=izar.BuilderPQRegistrationRequests(
-            data=[
-                heze.BuilderPQRegistrationRequest(
-                    source_address=ADDRESS, builder_pubkey=b"\xab" * 48, pq_data=b"\x01" * 40
-                )
-            ]
-        ),
+    # The types that Izar no longer processes stay in the requests, and change nothing.
+    removed = requests.copy()
+    removed.withdrawals = izar.WithdrawalRequests()
+    removed.consolidations = izar.ConsolidationRequests()
+    removed.builder_exits = izar.BuilderExitRequests()
+    removed.validator_pq_registrations = izar.ValidatorPQRegistrationRequests()
+    removed.builder_pq_registrations = izar.BuilderPQRegistrationRequests(
+        data=[
+            heze.BuilderPQRegistrationRequest(
+                source_address=ADDRESS, builder_pubkey=b"\xab" * 48, pq_data=b"\x01" * 40
+            )
+        ]
     )
     committed = held.copy()
-    committed.latest_execution_payload_bid.execution_requests_root = izar.hash_tree_root(
-        registrations
-    )
+    committed.latest_execution_payload_bid.execution_requests_root = izar.hash_tree_root(removed)
     with configured(OPERATION_CONFIG):
-        block = sign_block(committed, build_block(committed, second, registrations))
-    write_blocks("registration_requests_have_no_effect", committed, [block])
+        block = sign_block(committed, build_block(committed, second, removed))
+    post = write_blocks("removed_requests_have_no_effect", committed, [block])
+    assert post.validators == committed.validators and post.builders == committed.builders
+    assert post.pending_deposits == committed.pending_deposits
 
     # A parent before the fork commits to the same root, since the type did not change.
     def before_fork(value):
@@ -1415,8 +1512,7 @@ def write_request_blocks(state):
             return pre, sign_block(pre, build_block(pre, second, value))
 
     old = requests.copy()
-    old.validator_pq_registrations = registrations.validator_pq_registrations
-    old.builder_pq_registrations = registrations.builder_pq_registrations
+    old.builder_pq_registrations = removed.builder_pq_registrations
     pre, block = before_fork(old)
     write_blocks("requests_of_parent_before_fork", pre, [block])
     return held, second
@@ -1566,10 +1662,8 @@ def write_epochs():
     with configured(values):
         core = set(izar.get_attesting_set(state, izar.Epoch(4)).core)
     outside = [index for index in range(VALIDATORS) if index not in core]
-    # A deposit takes one validator above the core, an exit frees a seat, and a request waits.
-    state.pending_deposits.append(
-        izar_deposit(key48(state.validators[outside[0]].pubkey), 300 * ETH)
-    )
+    # A balance rise takes one validator above the core, and an exit frees a seat.
+    state.balances[outside[0]] += 300 * ETH
     leaver = min(core)
     state.validators[leaver].exit_epoch, state.validators[leaver].withdrawable_epoch = 5, 261
     for index in range(VALIDATORS):
@@ -1586,7 +1680,6 @@ def write_epochs():
         "CHURN_LIMIT_QUOTIENT_GLOAS": 64,
     }
     waiting = state.copy()
-    waiting.pending_deposits = izar.PendingDeposits()
     waiting.validators[leaver].exit_epoch = waiting.validators[leaver].withdrawable_epoch = FAR
     waiting.validators[outside[0]].effective_balance = 700 * ETH
     waiting.balances[outside[0]] = 700 * ETH
@@ -1635,7 +1728,7 @@ def main():
     write_operations()
     write_attesting_set_updates()
     write_epoch_steps()
-    held, slot = write_request_blocks(izar_state())
+    held, slot = write_request_blocks(izar_state(unregistered=(UNREGISTERED,)))
     write_other_blocks(held, slot)
     write_signature_limits()
     write_epochs()
@@ -1646,6 +1739,9 @@ HEZE = heze_anchor()
 PQ_DATA = [registration.pq_data for registration in HEZE.validator_pq_registrations]
 # The keys of the builders are those of validators past the registry.
 BUILDER_KEYS = [xmss.SkToPk(privkey(100 + index)) for index in range(3)]
+# The validator that registers after the upgrade, and the key it registers.
+UNREGISTERED = 40
+LATE_KEY = xmss.SkToPk(privkey(200))
 
 
 if __name__ == "__main__":

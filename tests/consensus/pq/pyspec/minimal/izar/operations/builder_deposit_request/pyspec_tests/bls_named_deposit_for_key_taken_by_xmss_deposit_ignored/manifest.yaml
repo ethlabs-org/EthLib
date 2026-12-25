@@ -1,6 +1,0 @@
-preset: minimal
-fork: izar
-runner: operations
-handler: builder_deposit_request
-suite: pyspec_tests
-case: bls_named_deposit_for_key_taken_by_xmss_deposit_ignored

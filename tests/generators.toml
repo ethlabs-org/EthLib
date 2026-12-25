@@ -61,7 +61,7 @@ imports = ["py_lean_pq"]
 
 [generators."izar pyspec, EthLib scenarios"]
 computes = "the Izar Python specification of ethlabs-org/consensus-specs, unchanged, called by three scripts that EthLib wrote; each case records what one of its functions returns, or that it raises, with XMSS in py-lean-pq"
-version = "ethlabs-org/consensus-specs 8a27297a9, package eth-consensus-specs 1.7.2, py-lean-pq 0.26.0, with the libraries of its uv.lock"
+version = "ethlabs-org/consensus-specs 3c62d1ab7, package eth-consensus-specs 1.7.4, py-lean-pq 0.26.0, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md, and the izar_*.py scripts of tests/consensus/pq/generator"
 imports = ["eth_consensus_specs", "snappy", "ssz"]
 
@@ -71,19 +71,19 @@ version = "ethlabs-org/consensus-specs 6490624da (consensus-specs PR 6080), pack
 source = "tests/consensus/pq/README.md"
 
 [generators."izar pyspec reference tests"]
-computes = "the Python specifications of ethereum/consensus-specs, unchanged, run by pytest with --reftests on their own tests, with XMSS in py-lean-pq"
-version = "ethereum/consensus-specs df787fc2e, package eth-consensus-specs 1.7.4, py-lean-pq 0.26.0, with the libraries of its uv.lock"
+computes = "the Python specifications of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on their own tests, with XMSS in py-lean-pq"
+version = "ethlabs-org/consensus-specs 3c62d1ab7, package eth-consensus-specs 1.7.4, py-lean-pq 0.26.0, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md"
 
 [generators."izar pyspec unit tests, recorded"]
-computes = "the Izar Python specification of ethereum/consensus-specs, unchanged, run by pytest on its own unit tests, while a plugin that EthLib wrote records the inputs and the results of two calls"
-version = "ethereum/consensus-specs df787fc2e, package eth-consensus-specs 1.7.4, py-lean-pq 0.26.0, with the libraries of its uv.lock"
+computes = "the Izar Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest on its own unit tests, while a plugin that EthLib wrote records the inputs and the results of two calls"
+version = "ethlabs-org/consensus-specs 3c62d1ab7, package eth-consensus-specs 1.7.4, py-lean-pq 0.26.0, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/izar_unittest_vectors.py"
 imports = ["eth_consensus_specs", "pytest", "snappy"]
 
 [generators."pq pyspec Heze registrations"]
 computes = "the Heze Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its tests of the two PQ registration requests"
-version = "ethlabs-org/consensus-specs pq-orbit 9950691c4, with the libraries of its uv.lock"
+version = "ethlabs-org/consensus-specs 3c62d1ab7, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md"
 
 [generators."pyspec v1.7.0-alpha.12"]

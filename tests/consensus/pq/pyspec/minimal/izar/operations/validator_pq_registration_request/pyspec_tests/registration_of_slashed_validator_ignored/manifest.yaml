@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: operations
+handler: validator_pq_registration_request
+suite: pyspec_tests
+case: registration_of_slashed_validator_ignored

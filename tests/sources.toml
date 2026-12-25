@@ -47,10 +47,11 @@ directories = [
 commit = "5693a0f899bf77f02e59c567e88c8ac22302555a"
 directories = ["tests/consensus/pq"]
 
-# The Izar cases of tests/consensus/pq, minimal and mainnet, from the merged Izar specification.
-# They exclude tests/consensus/pq/minimal/izar/transition, which the next pin covers.
-[repositories."ethlabs-org/consensus-specs (Izar)"]
-commit = "8a27297a9e99b469517fc63fbffb38b3704ee0e1"
+# The Izar specification with late registration, branch izar-late-registration.
+# It wrote the cases of tests/consensus/pq: minimal and mainnet, apart from
+# tests/consensus/pq/minimal/izar/transition, and pyspec, unittests and minimal/heze.
+[repositories."ethlabs-org/consensus-specs, Izar late registration"]
+commit = "3c62d1ab78cc9f016540ca4bcbbae6f805238b11"
 directories = ["tests/consensus/pq"]
 
 # The two Izar transition cases of tests/consensus/pq/minimal/izar/transition, from consensus-specs PR 6080.
@@ -61,30 +62,16 @@ directories = ["tests/consensus/pq"]
 commit = "6490624dadf655cbf52ea87a17d33854e78152a8"
 directories = ["tests/consensus/pq"]
 
-# The cases of tests/consensus/pq/pyspec and tests/consensus/pq/unittests.
-# They are local outputs of the specification's own tests at consensus-specs v1.7.4 and PR 6090.
-# Upstream publishes no Izar vectors for them.
-[repositories."ethereum/consensus-specs, Izar reference tests"]
-commit = "df787fc2e6dd3d4d7ee11612c9204b76f5da542f"
-directories = ["tests/consensus/pq"]
-
-# The Heze registration cases of tests/consensus/pq/minimal/heze, generated at pq-orbit 9950691c4,
-# which carries consensus-specs PR 5987's consolidation registrations (pq-orbit-swarm task 526).
-[repositories."ethlabs-org/consensus-specs (Heze consolidation registrations)"]
-commit = "9950691c45feacf496351dd5f2710cb014d21669"
-directories = ["tests/consensus/pq"]
-
 # The PQ fork of the consensus specification, whose PQ known answers EthLib wrote.
 [repositories."ethlabs-org/consensus-specs"]
 commit = "bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590"
 directories = []
 
 # The sizes of the attesting sets in configs/mainnet.yaml and configs/minimal.yaml.
-# A Python test reads them as values.
-# The case fork_random_large_validator_set of tests/consensus/pq/pyspec also comes from this commit.
+# A Python test reads them as values. No vector directory comes from this commit.
 [repositories."ethereum/consensus-specs, attesting set sizes"]
 commit = "f01f20046ebee9803b9bdbbdb79b3b323854a358"
-directories = ["tests/consensus/pq"]
+directories = []
 
 # The PQ presets that a Python test reads as values.
 # No vector directory comes from these commits.
