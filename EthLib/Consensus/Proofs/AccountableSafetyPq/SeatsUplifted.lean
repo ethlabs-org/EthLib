@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingSplit
 public import EthLib.Consensus.Proofs.Transition.OrbitSizes
 public import EthLib.Consensus.Proofs.Transition.RingHolds
 public import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
+public import EthLib.Consensus.Proofs.Transition.AttestingSetsCounted
 
 /-!
 # The candidates per orbit seat of a later state (S4)
@@ -75,6 +76,20 @@ theorem written_count (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) {fork : Fork}
     simp [writtenEpoch, bind, Except.bind, pure, Except.pure]
   exact ⟨fits, written, candidates, read, candidatesOk, computeAttestingSet_count_le writtenOk⟩
 
+/-- A trace of the epoch stages from a state ends at one state. -/
+private theorem epochTrace_unique' {fork : Fork} {stages : List EpochStage}
+    {s t t' : BeaconState preset fork}
+    (one : EpochTrace (EpochStage.action config checks) stages s t)
+    (two : EpochTrace (EpochStage.action config checks) stages s t') : t = t' := by
+  induction one generalizing t' with
+  | nil => cases two; rfl
+  | cons ok _ ih =>
+    cases two with
+    | cons ok' rest' =>
+      rw [ok] at ok'
+      cases ok'
+      exact ih rest'
+
 /-- An update of a run, seen from the state after its slot, without its bands.
 
 That state holds the validators the update read, one epoch on, and reads its sets as its output. -/
@@ -91,10 +106,7 @@ theorem updateAt_after {first last : ForkedBeaconState preset}
   obtain ⟨epochEq, -, -, -, -⟩ := input.facts pq
   obtain ⟨slotRun, next, computed, contains, boundary, epoched, head, updated⟩ := input
   obtain ⟨before, next', head', updated', tail⟩ := processEpoch_cut .attestingSetUpdate epoched
-  have same : u = before := by
-    have := (EpochTrace.run_ok_iff.mpr head).symm.trans (EpochTrace.run_ok_iff.mpr head')
-    exact Except.ok.inj this
-  subst same
+  obtain rfl := epochTrace_unique' head head'
   rw [updated] at updated'
   cases updated'
   have edge := EpochStage.action_cases.mp updated
@@ -134,10 +146,12 @@ theorem candidates_le {xs n u : BeaconState preset .pq}
   obtain ⟨nodup, each⟩ := getAttestingCandidates_spec listed
   have grown := (run_validators_size_le_of_gloas (show Fork.glamsterdam ≤ Fork.pq by decide)
     pre (Nat.le_refl _)).2
-  change n.validators.data.size ≤ xs.validators.data.size + _ at grown
+  change n.validators.data.size ≤ xs.validators.data.size +
+    preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+      ((getCurrentEpoch n).toNat - (getCurrentEpoch xs).toNat) at grown
   have lengthEq : candidates.length = (candidates.map (·.toNat)).toFinset.card := by
-    rw [List.toFinset_card_of_nodup (nodup.map_on fun a _ b _ same => UInt64.toNat_inj.mp same),
-      List.length_map]
+    rw [List.toFinset_card_of_nodup
+      (List.Nodup.map_on (fun a _ b _ same => UInt64.toNat_inj.mp same) nodup), List.length_map]
   have inside : (candidates.map (·.toNat)).toFinset ⊆
       drawable (⟨.pq, xs⟩ : ForkedBeaconState preset) ∪
         Finset.Ico xs.validators.data.size n.validators.data.size := by
@@ -251,7 +265,7 @@ theorem count_le_uplift (window : RingWindow preset) (orbit : 0 < config.ORBIT_S
       rw [UInt64.toNat_add, show (2 : UInt64).toNat = 2 from rfl, Nat.mod_eq_of_lt (by omega)]
       omega
     rw [eIs] at readAfter listed
-    obtain ⟨pre, post, hsplit⟩ := Run.contains_split tail (Step.slot slot) contains
+    obtain ⟨pre, post, -⟩ := Run.contains_split tail (Step.slot slot) contains
     obtain ⟨t, same, kept⟩ := runKept_of_pq (config := config) (checks := checks) pq post
     cases same
     have apart : RingApart n ys e :=
@@ -285,7 +299,7 @@ theorem count_le_uplift (window : RingWindow preset) (orbit : 0 < config.ORBIT_S
 The preset reads the seed one epoch ahead and keeps three sets, and the orbit has a seat. -/
 theorem seatsUplifted (window : RingWindow preset) (orbit : 0 < config.ORBIT_SIZE.toNat) :
     SeatsUplifted config checks preset := by
-  intro g x y genesis shared tail px py high A events _ cover _ _
+  intro g x y genesis shared tail px py high _ _ _ cover _ _
   obtain ⟨fx, xs⟩ := x
   obtain rfl : fx = .pq := fork_eq_pq px
   obtain ⟨fy, ys⟩ := y
