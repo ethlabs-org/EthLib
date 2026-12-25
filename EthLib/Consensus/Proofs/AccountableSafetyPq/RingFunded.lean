@@ -632,4 +632,197 @@ theorem Run.consLedger {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (cap
           rw [List.getElem?_append_left (by omega)] at found
           exact booksFirst p below called found i named
 
+/-! ## Each consolidation source gains in one slot at most -/
+
+/-- A positive gain is the effective balance of an unslashed source that can withdraw. -/
+theorem gain_pos {f : Fork} {s : BeaconState preset f} {next : Epoch} {e : PendingConsolidation}
+    (positive : 0 < consolidationGain s next e) :
+    ∃ w, s.validators.data[e.sourceIndex.toNat]? = some w ∧ w.slashed = false ∧
+      w.withdrawableEpoch ≤ next ∧ consolidationGain s next e = w.effectiveBalance.toNat := by
+  unfold consolidationGain at positive ⊢
+  split at positive
+  · rename_i w read
+    simp only [read]
+    split at positive
+    · rename_i ready
+      simp only [ready, and_self, ↓reduceIte]
+      exact ⟨w, rfl, ready.1, ready.2, rfl⟩
+    · simp at positive
+  · simp at positive
+
+/-- A slot step that ends an epoch moves the epoch on by one. -/
+theorem crossing_epoch {u n : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks u = .ok n)
+    (cross : (u.state.slot + 1) % preset.SLOTS_PER_EPOCH = 0) :
+    (getCurrentEpoch n.state).toNat = (getCurrentEpoch u.state).toNat + 1 := by
+  apply advanceSlotAcross_epoch_of_lastSlot ok
+  have next := (advanceSlotAcross_cases ok).1
+  have bound := n.state.slot.toNat_lt
+  have value := congrArg UInt64.toNat cross
+  rw [UInt64.toNat_mod, UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)] at value
+  simpa using value
+
+/-- Source `j` gains at a slot of `r`: the slot ends an epoch, and `j`'s entry in the queue at
+the slot's start can move. -/
+def SourceGains {x m : ForkedBeaconState preset} (r : Run config checks x m) (j : Nat) : Prop :=
+  ∃ (u n : ForkedBeaconState preset) (first : Run config checks x u)
+    (ok : advanceSlotAcross config checks u = .ok n) (second : Run config checks n m),
+    (first.snoc (.slot ok)).append second = r ∧
+    ∃ pq : .pq ≤ u.fork, (u.state.slot + 1) % preset.SLOTS_PER_EPOCH = 0 ∧
+      ∃ e ∈ (u.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList,
+        e.sourceIndex.toNat = j ∧ 0 < consolidationGain u.state (getCurrentEpoch u.state + 1) e
+
+/-- **A source that gained at an earlier slot cannot gain again.**
+
+Its withdrawable epoch stays, so it is at most the epoch after that slot's.
+
+Every queued source can withdraw only after the current epoch. -/
+theorem gains_once {g x mid : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (history : Run config checks g x) (pre : Run config checks x mid) (pq : .pq ≤ x.fork)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits) {j : Nat} (before : SourceGains pre j)
+    {e : PendingConsolidation}
+    (member : e ∈ (mid.state.pendingConsolidations (Nat.le_trans (Nat.le_trans (by decide) pq)
+      (fork_le_of_chainSteps pre.chainSteps))).data.toList)
+    (named : e.sourceIndex.toNat = j)
+    (positive : 0 < consolidationGain mid.state (getCurrentEpoch mid.state + 1) e) : False := by
+  obtain ⟨u, n, first, ok, second, split, pqU, cross, e', member', named', positive'⟩ := before
+  obtain ⟨v, read, -, ready, -⟩ := gain_pos positive'
+  obtain ⟨w, readMid, unslashed, -, -⟩ := gain_pos positive
+  -- The source has an assigned exit at the earlier slot, since it is queued there.
+  obtain ⟨v', read', -, -, assigned⟩ := ((history.append first).pendingConsolidation_invariant
+    genesis (Nat.le_trans (by decide) pqU) delay (fun _ => delays)).2 e' member'
+  obtain rfl : v' = v := Option.some.inj (read'.symm.trans read)
+  -- Its withdrawable epoch is the same at `mid`, where it is unslashed.
+  have between : Run config checks u mid := ((Run.nil (first := u)).snoc (.slot ok)).append second
+  rw [named'] at read
+  rw [named] at readMid
+  obtain ⟨w', readMid', -, kept⟩ := between.withdrawableKept_pq pqU j v read assigned
+  obtain rfl : w' = w := Option.some.inj (readMid'.symm.trans readMid)
+  obtain ⟨-, same⟩ := kept unslashed
+  -- At `mid` every queued source withdraws after the current epoch.
+  have ordered := (((history.append pre).pendingConsolidationsOrdered genesis delay
+    (fun _ => delays.delay)).2 (Nat.le_trans (Nat.le_trans (by decide) pq)
+      (fork_le_of_chainSteps pre.chainSteps))).2.1 e member w (by rw [named]; exact readMid)
+  have late := ordered.2.2
+  -- The earlier slot ends an epoch, which `mid` has reached.
+  have stepped := crossing_epoch ok cross
+  have reached := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps second.chainSteps)
+  have readyNat := UInt64.le_iff_toNat_le.mp ready
+  have bound := (getCurrentEpoch n.state).toNat_lt
+  rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)] at readyNat
+  rw [same] at late
+  omega
+
+/-- A queue's gains are at most a bound on each gaining source, summed over those sources. -/
+theorem sum_gains_le (gain : PendingConsolidation → Nat) (B : Nat → Nat) :
+    ∀ l : List PendingConsolidation, (l.map (·.sourceIndex.toNat)).Nodup →
+      (∀ e ∈ l, 0 < gain e → gain e ≤ B e.sourceIndex.toNat) →
+      (l.map gain).sum ≤
+        ∑ j ∈ ((l.filter fun e => 0 < gain e).map (·.sourceIndex.toNat)).toFinset, B j
+  | [], _, _ => by simp
+  | e :: rest, nodup, bound => by
+    have ih := sum_gains_le gain B rest (List.nodup_cons.mp nodup).2
+      (fun e' member => bound e' (.tail _ member))
+    have fresh := (List.nodup_cons.mp nodup).1
+    simp only [List.map_cons, List.sum_cons, List.filter_cons]
+    by_cases positive : 0 < gain e
+    · simp only [positive, decide_true, ↓reduceIte, List.map_cons, List.toFinset_cons]
+      have outside : e.sourceIndex.toNat ∉
+          ((rest.filter fun e => 0 < gain e).map (·.sourceIndex.toNat)).toFinset := by
+        intro inside
+        apply fresh
+        obtain ⟨e', member, same⟩ := List.mem_map.mp (List.mem_toFinset.mp inside)
+        exact List.mem_map.mpr ⟨e', (List.mem_filter.mp member).1, same⟩
+      rw [Finset.sum_insert outside]
+      have := bound e (.head _) positive
+      omega
+    · simp only [positive, decide_false, Bool.false_eq_true, ↓reduceIte]
+      omega
+
+open Classical in
+/-- **A run's gains are at most a bound on each gaining source, summed over those sources.**
+
+Each source gains in one slot at most (`gains_once`), and each queue names it once. -/
+theorem Run.gains_le_sources {g x m : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (r : Run config checks x m) (pq : .pq ≤ x.fork)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits) (B : Nat → Nat)
+    (bound : ∀ {u n : ForkedBeaconState preset} (first : Run config checks x u)
+      (ok : advanceSlotAcross config checks u = .ok n) (second : Run config checks n m),
+      (first.snoc (.slot ok)).append second = r → ∀ (pqU : .pq ≤ u.fork),
+        (u.state.slot + 1) % preset.SLOTS_PER_EPOCH = 0 →
+        ∀ e ∈ (u.state.pendingConsolidations (Nat.le_trans (by decide) pqU)).data.toList,
+          0 < consolidationGain u.state (getCurrentEpoch u.state + 1) e →
+          consolidationGain u.state (getCurrentEpoch u.state + 1) e ≤ B e.sourceIndex.toNat) :
+    r.gains ≤
+      ∑ j ∈ (Finset.range m.state.validators.data.size).filter (SourceGains r), B j := by
+  induction r with
+  | nil => exact Nat.zero_le _
+  | @snoc mid z pre step ih =>
+    have previous := ih fun first ok second split pqU cross e member positive =>
+      bound first ok (second.snoc step) (congrArg (fun run => run.snoc step) split) pqU cross e
+        member positive
+    have grows := registryGrows_of_chainSteps ((Run.nil (first := mid)).snoc step).chainSteps
+    -- The earlier sources stay gaining sources of the longer run.
+    have older : (Finset.range mid.state.validators.data.size).filter (SourceGains pre) ⊆
+        (Finset.range z.state.validators.data.size).filter (SourceGains (pre.snoc step)) := by
+      intro j member
+      obtain ⟨inside, gained⟩ := Finset.mem_filter.mp member
+      obtain ⟨u, n, first, ok, second, split, rest⟩ := gained
+      refine Finset.mem_filter.mpr ⟨Finset.mem_range.mpr
+        (Nat.lt_of_lt_of_le (Finset.mem_range.mp inside) grows), u, n, first, ok, second.snoc step,
+        congrArg (fun run => run.snoc step) split, rest⟩
+    simp only [Run.gains]
+    cases step with
+    | block engine signed due ok =>
+      simp only [slotGains, Nat.add_zero]
+      exact previous.trans (Finset.sum_le_sum_of_subset older)
+    | slot ok =>
+      unfold slotGains
+      split
+      · rename_i pqMid
+        split
+        · rename_i cross
+          have invariant := ((history.append pre).pendingConsolidation_invariant genesis
+            (Nat.le_trans (by decide) pqMid) delay (fun _ => delays))
+          set queue := (mid.state.pendingConsolidations
+            (Nat.le_trans (by decide) pqMid)).data.toList
+          have nodup : (queue.map (·.sourceIndex.toNat)).Nodup := by
+            rw [← List.map_map]
+            exact invariant.1.map (fun _ _ same => UInt64.toNat_inj.mp same)
+          have now := sum_gains_le (fun e => consolidationGain mid.state
+            (getCurrentEpoch mid.state + 1) e) B queue nodup
+            (fun e member positive => bound pre ok .nil rfl pqMid cross e member positive)
+          set fresh := ((queue.filter fun e => 0 < consolidationGain mid.state
+            (getCurrentEpoch mid.state + 1) e).map (·.sourceIndex.toNat)).toFinset
+          -- The sources gaining now gained at no earlier slot.
+          have apart : Disjoint ((Finset.range mid.state.validators.data.size).filter
+              (SourceGains pre)) fresh := by
+            rw [Finset.disjoint_left]
+            intro j earlier now
+            obtain ⟨e, member, named⟩ := List.mem_map.mp (List.mem_toFinset.mp now)
+            obtain ⟨inQueue, positive⟩ := List.mem_filter.mp member
+            exact gains_once genesis history pre pq delay delays
+              (Finset.mem_filter.mp earlier).2 inQueue named (of_decide_eq_true positive)
+          have newer : fresh ⊆
+              (Finset.range z.state.validators.data.size).filter (SourceGains (pre.snoc
+                (.slot ok))) := by
+            intro j now
+            obtain ⟨e, member, named⟩ := List.mem_map.mp (List.mem_toFinset.mp now)
+            obtain ⟨inQueue, positive⟩ := List.mem_filter.mp member
+            obtain ⟨w, read, -, -, -⟩ := gain_pos (of_decide_eq_true positive)
+            have inside := (Array.getElem?_eq_some_iff.mp read).1
+            refine Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (by omega), mid, z, pre, ok, .nil,
+              rfl, pqMid, cross, e, inQueue, named, of_decide_eq_true positive⟩
+          have whole := Finset.sum_le_sum_of_subset (f := B)
+            (Finset.union_subset older newer)
+          rw [Finset.sum_union apart] at whole
+          omega
+        · simp only [Nat.add_zero]
+          exact previous.trans (Finset.sum_le_sum_of_subset older)
+      · simp only [Nat.add_zero]
+        exact previous.trans (Finset.sum_le_sum_of_subset older)
+
 end EthLib.Consensus.DirectSafety
