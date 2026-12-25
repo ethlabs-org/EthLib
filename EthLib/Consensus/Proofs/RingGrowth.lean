@@ -487,7 +487,7 @@ theorem totalFloor_le_of_lost {d total : Nat} {o : StakeSeen} {W A : Nat} (two :
 
 So at the room the ceiling is the one that `windowCeiling_pinCoreTotal` proves. -/
 def ringRoom (config : Config) (preset : Preset) : Nat :=
-  (pinCoreTotal config preset).toNat
+  (Models.Network.pinCoreTotal config preset).toNat
 
 /-- The least stake that the growth does not pass, or the room of the ring. -/
 noncomputable def ringCeiling (config : Config) (preset : Preset) (o : StakeSeen) (W : Nat) :
