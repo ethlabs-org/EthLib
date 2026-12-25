@@ -172,6 +172,7 @@ instance : ApiSpelling (AttesterSlashing preset fork) := .unmarked
 instance : ApiSpelling (AggregateAndProof preset fork) := .unmarked
 instance : ApiSpelling (SignedAggregateAndProof preset fork) := .unmarked
 instance : ApiSpelling SingleAttestation := .unmarked
+instance : ApiSpelling SingleAttestationPq := .unmarked
 instance : ApiSpelling (SyncCommittee preset) := .unmarked
 instance : ApiSpelling (SyncAggregate preset) := .unmarked
 instance : ApiSpelling SyncCommitteeMessage := .unmarked

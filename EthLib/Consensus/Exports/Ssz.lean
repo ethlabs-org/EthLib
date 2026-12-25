@@ -77,7 +77,11 @@ def containerOf (preset : Preset) (fork : Fork) (name : String) : Option BeaconC
   | "ForkData", _, _ => some ⟨ForkData⟩
   | "SigningData", _, _ => some ⟨SigningData⟩
   | "Checkpoint", _, _ => some ⟨Checkpoint⟩
-  | "Validator", _, _ => some ⟨Validator⟩
+  -- From Izar the registry holds validators of another layout, and this gives the same one.
+  | "Validator", _, fork =>
+    if .izar ≤ fork then
+      some { type := Validator, codec := Validator.sszAt fork, spelling := .unmarked }
+    else some ⟨Validator⟩
   | "AttestationData", _, _ => some ⟨AttestationData⟩
   -- Altair replaces the pending attestations of a state by participation flags.
   | "PendingAttestation", preset, fork =>
@@ -100,7 +104,10 @@ def containerOf (preset : Preset) (fork : Fork) (name : String) : Option BeaconC
   | "AttesterSlashing", preset, fork => some ⟨AttesterSlashing preset fork⟩
   | "AggregateAndProof", preset, fork => some ⟨AggregateAndProof preset fork⟩
   | "SignedAggregateAndProof", preset, fork => some ⟨SignedAggregateAndProof preset fork⟩
-  | "SingleAttestation", _, fork => if .pectra ≤ fork then some ⟨SingleAttestation⟩ else none
+  -- From Izar a subnet vote carries one XMSS signature.
+  | "SingleAttestation", _, fork =>
+    if .izar ≤ fork then some ⟨SingleAttestationPq⟩
+    else if .pectra ≤ fork then some ⟨SingleAttestation⟩ else none
   | "SyncCommittee", preset, fork => if .altair ≤ fork then some ⟨SyncCommittee preset⟩ else none
   | "SyncAggregate", preset, fork => if .altair ≤ fork then some ⟨SyncAggregate preset⟩ else none
   | "SyncCommitteeMessage", _, fork => if .altair ≤ fork then some ⟨SyncCommitteeMessage⟩ else none
@@ -169,7 +176,10 @@ def containerOf (preset : Preset) (fork : Fork) (name : String) : Option BeaconC
   | "ExecutionPayloadHeader", preset, fork =>
     if .bellatrix ≤ fork ∧ fork < .glamsterdam then some ⟨ExecutionPayloadHeader preset fork⟩
     else none
-  | "Builder", _, fork => if .glamsterdam ≤ fork then some ⟨Builder⟩ else none
+  | "Builder", _, fork =>
+    if .izar ≤ fork then
+      some { type := Builder, codec := Builder.sszAt fork, spelling := .unmarked }
+    else if .glamsterdam ≤ fork then some ⟨Builder⟩ else none
   | "BuilderPendingPayment", _, fork =>
     if .glamsterdam ≤ fork then some ⟨BuilderPendingPayment⟩ else none
   | "BuilderPendingWithdrawal", _, fork =>
