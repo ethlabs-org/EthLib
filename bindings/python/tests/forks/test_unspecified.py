@@ -306,9 +306,16 @@ _BEFORE_THE_FORK: dict[str, dict[str, object]] = {
 }
 
 
+def test_the_stub_lists_the_exports_with_a_fork_name() -> None:
+    # A stub that moved or changed its annotations would leave the next test with no case.
+    assert len(_exports_with_a_fork_name()) > 150
+
+
 @pytest.mark.parametrize("export", sorted(_exports_with_a_fork_name()))
 def test_izar_is_not_yet_specified(export: str) -> None:
-    # A new export with a fork name is in this list at once, so it cannot read izar as Heze.
+    # A new export with a fork name is in this list at once, so it cannot accept izar.
+    # Every fork argument is izar at once, so this shows only that the first one read is refused.
+    # Fork names inside bytes or a config are not set to izar here.
     given = _BEFORE_THE_FORK.get(export, {})
     values = [
         given.get(argument.arg, _BY_NAME.get(argument.arg, _placeholder(argument)))

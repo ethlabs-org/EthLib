@@ -9,7 +9,7 @@ Not yet released.
 
 ### Changed: the exports reject the fork name `izar`, and `pq` runs the Izar upgrade
 
-The C exports and the Python package answered the fork name `izar` with the rules of Heze, without an error.
+The C exports and the Python package answered the fork name `izar` with a mix of Heze's rules and part of Izar's, without an error.
 Every export now rejects it as not yet specified, with code 0, since Izar is a draft.
 This covers the request/response and gossip decoders, which read `izar` as a tag with only part of Izar's layouts.
 `upgrade_state` ran the Heze to Izar upgrade under the name `izar`, and failed under `pq`.
@@ -316,7 +316,7 @@ pq-orbit-swarm task 525, stage 2. Breaking: three signed headlines change, pendi
 - Removed: `upgradeToPqFromHeze`, `upgradeToPqMerged`, `upgradeToPqMergedLookahead`, `upgradeIzarFields`, `izarAsHeze`, `upgradeToIzar_ok_iff` and the module `Proofs/Transition/Totality/IzarPremises.lean` with its equivalence lemmas.
 - Changed: from Izar, block attestations carry no signature, the subnet vote, the block, the header, the payload attestation and the proposer preferences are XMSS-signed, the sync committees end, and preregistrations, voluntary exit requests and the request key form start. The attesting sets, the signature counts and the core and orbit stay at PQ.
 - Changed: `validateSingleAttestationIzar` (task 530) checks the XMSS `SingleAttestationPq`, and `GossipMessage.validate` rejects the BLS single attestation from Izar. `validateSingleAttestationIzar_of_before` and `GossipMessage.validate_singleAttestation_izar` are restated on the XMSS form.
-- Changed: the gossip message exports and the req/resp exports read their fork with `forkUpTo .izar`, so they reach Izar.
+- Changed: the gossip message exports and the req/resp exports read their fork with `forkUpTo .izar`.
 - Changed headlines: `accountable_safety_signed` and `accountable_safety_signed_third` take the antecedent from `.izar` and the premise `votes : VoteChecksSigned shared` on the shared prefix, as do their `_or_keySplit` forms; new `VoteChecksSigned.append`; `Execution.confirmedRoot_covers_of_lt_pq` takes `delays` and `keys` from `.izar`. New corollaries `accountable_safety_signed_of_izar_eq_pq`, `accountable_safety_signed_third_of_izar_eq_pq` and `Execution.confirmedRoot_covers_of_lt_pq_of_izar_eq_pq`, with `processUpgrades_fork_ne_izar`, `Run.fork_ne_izar`, `Run.pq_le_of_izar_le` and `VoteChecksSigned.of_izar_eq_pq`.
 - Changed run premises: the Heze arm of `UpgradeReady` is `UpgradeReadyIzar`, no longer `True`; `IzarUpgradeTotal`, `IzarUpgradeDrawsEnd`, `IzarUpgradeLiveAt`, `IzarUpgradeContext` and `IzarUpgradeObligations` cover the upgrade to Izar, and `PqUpgradeTotal`, `PqUpgradeDrawsEnd`, `PqUpgradeLiveAt` and `PqUpgradeContext` the upgrade to PQ from the Izar state.
 - Changed: `ForkEpochsSeparated` asks for Electra before Izar, not before PQ.
@@ -346,7 +346,7 @@ pq-orbit-swarm task 525, stage 1. No headline statement changes; the statement c
 
 - New fork and configuration: `Fork.izar`, `Config.IZAR_FORK_VERSION` and `Config.IZAR_FORK_EPOCH`. `Fork.name`, `Fork.consensus`, `Config.forkAtEpoch`, `Config.forkVersion`, `Config.nextFork`, the fork digest epochs, the Beacon API configuration and `forksBeforePq` list Izar.
 - New upgrade: `recastList`, `recastBid`, `upgradeIzarFields`, `upgradeToIzar` and `izarAsHeze` (`Transition/Upgrade.lean`); `upgradeNext` upgrades Heze to Izar and Izar to PQ.
-- Changed: `forkOf` (`Exports/Parameters.lean`) accepts every fork up to Izar, so the consensus exports that read a fork name, such as `process_slots` and `state_transition`, run at an Izar state. PQ is still not yet specified there. `forkOf_of_forkUpTo` and `forkOf_of_fusaka` read the name up to Izar (`forkUpTo .izar`).
+- Changed: `forkOf_of_forkUpTo` and `forkOf_of_fusaka` (`Exports/Parameters.lean`) read the name up to Izar (`forkUpTo .izar`).
 - Kernel control `QuorumWitness`: `cfg` sets `IZAR_FORK_EPOCH := 10` with PQ, and the written states follow the upgrade through Izar: `q80`'s previous version is `IZAR_FORK_VERSION`, and the state roots of `q81` to `q103` are rewritten. No other field changes.
 - `tests/execution/history/rules.tsv` lists each fork-indexed rule at Izar, with the value it has at Heze.
 - Scope: `ScheduledFrom` fixes `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` through `withForkEpochs`, so the headline forms that take it cover no schedule with Izar before PQ. PQ-FORK has the row.

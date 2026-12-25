@@ -17,13 +17,15 @@ namespace EthLib.Exports
 
 /-- The fork with a name given as UTF-8 bytes, written as its case is, such as `bellatrix`.
 
-An unknown name has code 0, since no error type of the specification covers it. -/
+An unknown name has code 0, since no error type of the specification covers it.
+
+The name `izar` is refused too, with code 0. -/
 def forkOfName (name : ByteArray) : Result Base.Fork := do
   -- Bytes that are not UTF-8 name no fork.
   let some name := String.fromUTF8? name | rejectArgument none "fork name is not UTF-8"
   -- The name must be the case of a fork, letter for letter.
   match Base.Fork.ofName? name with
-  -- `izar` is an old tag with no rules of its own, so an export would answer it with Heze's.
+  -- `izar` is an old tag: an export would answer it with Heze's rules and only part of Izar's.
   --
   -- Izar is a draft, and its complete rules have the tag `pq`.
   | some .izar =>
