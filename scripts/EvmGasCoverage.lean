@@ -332,7 +332,7 @@ public def haltRules : Option EvmError → Array String
   | some .revert => #["halt.revert"]
   -- No error, or an error that aborts the whole run, halts no frame.
   | none | some (.state _) | some (.unspecifiedOpcode _) | some (.encoding _)
-  | some (.wordOverflow _) | some (.unknownBlockHash _) => #[]
+  | some (.forkNotYetSpecified _) | some (.wordOverflow _) | some (.unknownBlockHash _) => #[]
 
 /-- The gas return, refund, reservoir, halt and precompile rules of a completed child frame. -/
 public def childGasRules (child : Evm fork Meter) : Array String := Id.run do
