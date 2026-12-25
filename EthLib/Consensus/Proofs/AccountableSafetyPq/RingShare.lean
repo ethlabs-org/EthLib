@@ -1,0 +1,98 @@
+module
+
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingAssembly
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingSplit
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.SeatsUplifted
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowPaid
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowLostParts
+
+/-!
+# The accountable share at the ring ceiling, with the proved parts discharged
+
+`accountable_share_at_ceiling_of_parts` takes four parts of the ring ceiling as hypotheses.
+
+Here `RingSplit`, `SeatsUplifted`, `WindowPaid` (from its recurrence), `WindowLost` and
+`TotalFloored` come from their proofs.
+
+The hypotheses left are the parts still open: `RingFunded`, `WindowRecurrence`,
+`NewKeysCredited`, `CreditsFunded` and `OrbitKeys`.
+
+Five parameter facts are new to the headline.
+
+`ringParameters_mainnet` and `ringParameters_minimal` prove them for both presets.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus.DirectSafety
+
+open Base StakeFall Models.Network
+
+variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+
+/-- **The accountable share at the ring ceiling that `x` shows, given the open parts.**
+
+It is `accountable_share_directAt` at that ceiling, without its two ceiling premises.
+
+The parts that are proved are discharged here.
+
+The five premises after the open parts are the parameter facts that `accountable_share_directAt`
+does not take. -/
+theorem accountable_share_at_ceiling_of_open (funded : RingFunded config checks preset)
+    (recurrence : WindowRecurrence config checks preset)
+    (newKeys : NewKeysCredited config checks preset)
+    (credits : CreditsFunded config checks preset) (orbitKeys : OrbitKeys config checks preset)
+    -- S4 needs a nonempty orbit.
+    (orbit : 0 < config.ORBIT_SIZE.toNat)
+    -- The slashing and reward divisors are `q - 2`.
+    (three : 3 ≤ preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat)
+    -- The initial slashing penalty is set against the whistleblower reward.
+    (quotients : preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1 ≤
+      preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat)
+    -- The per-key hysteresis is at most twice the increment.
+    (term : StakeFall.windowTerm preset ≤ 2 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    -- The leak inequality of each key is scaled by `D`.
+    (positive : 0 < config.INACTIVITY_SCORE_BIAS.toNat *
+      preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat)
+    {g x a b : ForkedBeaconState preset}
+    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
+    (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (possessed : shared.RegistrationsPossessed)
+    (caps : CapOrder preset) (raised : .izar ≤ x.fork →
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (order : ExitChurnOrder config)
+    (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (room : AnchorRegistryRoom preset x.state (b.state.finalizedCheckpoint.epoch + 1))
+    (upgraded : PqInSharedPrefix x)
+    (start : (getCurrentEpoch x.state).toNat ≤ b.state.finalizedCheckpoint.epoch.toNat + 1)
+    (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
+    (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
+    (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
+    (conflict : Conflict (shared.append left) (shared.append right)
+      a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
+    {total : UInt64} (core : getTotalCoreBalance x.state upgraded = .ok total) :
+    let A := UInt64.ofNat (ringCeiling config preset (stakeSeen config x upgraded)
+      (windowEpochs x b.state.finalizedCheckpoint.epoch.toNat))
+    (total.toNat ≤
+        3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
+          directChargesPqAt config preset
+            (windowEpochs x b.state.finalizedCheckpoint.epoch.toNat) A +
+          directObservedPqAt (config := config) x b.state.finalizedCheckpoint.epoch.toNat A left
+            right ∨
+      HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
+    LegacyKeyCollision shared.legacyKeys := by
+  -- The Izar maximum is at least the Electra one, since `x` is at PQ.
+  have rise := raised (Nat.le_trans (by decide) upgraded)
+  have paid := windowPaid_of_recurrence three recurrence
+  have seats := seatsUplifted (config := config) (checks := checks) window orbit
+  have lost := windowLost_of_parts paid newKeys credits orbitKeys seats rise window delays
+    withdrawDelay twoSlots three positive
+  have floored := totalFloored_of_lost quotients caps bands order term lost
+  exact accountable_share_at_ceiling_of_parts (ringSplit window bands withdrawDelay) funded paid
+    floored shared left right parameters genesis possessed caps raised window order fits bands
+    delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict core
+
+end EthLib.Consensus.DirectSafety
