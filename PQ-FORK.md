@@ -35,12 +35,13 @@ No check of the block topic asks for a slot from F on, so an Izar block for a He
 The family `izar-switch-block` of `lake exe known-answers` runs one.
 
 Izar's checks run only once the clock reaches the first slot of F, and a node can keep earlier messages until then.
-From that time on, preferences on an Izar topic for a Heze slot are ignored, since the slot is past (`CrossingView.preferences_before_switch_ignored`).
+From that time on, preferences on an Izar topic for a Heze slot are ignored when the clock disparity is below a slot, since the slot is past (`CrossingView.preferences_before_switch_ignored`).
 The specification's code gives the same verdict.
 
 A bid on an Izar topic for the last Heze slot can still pass the clock check, within the clock disparity.
-It then has no verdict in EthLib, since the check asks for an Izar state.
-The specification's code reads the Heze state, where no XMSS key exists, so it rejects the bid at the signature at the latest.
+When the disparity is below a slot, no bid for an earlier Heze slot can.
+If the bid also passes every check up to the one of its RANDAO mix, it has no verdict in EthLib, since the next check asks for an Izar state.
+The specification's code reads the Heze state, where the builder has no XMSS key, so it never accepts the bid.
 
 Envelopes and column sidecars read the block that they name, and never the head (`Gossip/CrossingPayload.lean`).
 
