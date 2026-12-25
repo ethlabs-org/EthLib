@@ -2,6 +2,8 @@ module
 
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.StakeCeiling
 public import EthLib.Consensus.Proofs.RingGrowth
+public import EthLib.Consensus.Proofs.Transition.FfgStake
+public import EthLib.Consensus.Proofs.StakeFall.Ledger
 
 /-!
 # The parts of the ceiling on the attesting stake
@@ -46,9 +48,55 @@ def FlooredBefore {x u : ForkedBeaconState preset} (tail : Run config checks x u
     (rest : Run config checks n u), (pre.snoc step).append rest = tail →
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat
 
-/-- The positions of the attesting set of the current epoch. -/
-def ringPositions (y : ForkedBeaconState preset) (pq : .pq ≤ y.fork) : Finset Nat :=
-  corePositions y pq (getCurrentEpoch y.state) ∪ orbitPositions y pq (getCurrentEpoch y.state)
+/-- The positions of the attesting set that a state reads for its current epoch.
+
+It is empty where the read fails.
+
+The bounds below use it only at a state whose total active balance reads, so that read succeeds. -/
+def ringOf (s : ForkedBeaconState preset) (pq : .pq ≤ s.fork) : Finset Nat :=
+  match getAttestingSet s.state pq (getCurrentEpoch s.state) with
+  | .ok set => (set.members.map (·.toNat)).toFinset
+  | .error _ => ∅
+
+/-- The states whose total the ceiling bounds: the end of the tail and each update input. -/
+def RingRead {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    (s : ForkedBeaconState preset) : Prop :=
+  s = y ∨ ∃ mid, Run.UpdateAt tail mid s.state
+
+/-- **From PQ the total active balance is the ring's effective stake, or one increment.**
+
+The read of the total succeeds only if the read of the attesting set does.
+
+So the empty fallback of `ringOf` never meets a total that reads. -/
+theorem getTotalActiveBalance_ringOf {s : ForkedBeaconState preset} (ps : .pq ≤ s.fork)
+    {total : Gwei} (ok : getTotalActiveBalance s.state = .ok total) :
+    (∑ i ∈ ringOf s ps, effectiveAt s i) < 2 ^ 64 ∧
+      total.toNat = max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+        (∑ i ∈ ringOf s ps, effectiveAt s i) := by
+  obtain ⟨fork, state⟩ := s
+  unfold getTotalActiveBalance getActiveValidatorIndicesChecked at ok
+  simp only [ps, ↓reduceDIte] at ok
+  cases read : getAttestingSet state ps (getCurrentEpoch state) with
+  | error e => simp [read, bind, Except.bind] at ok
+  | ok set =>
+    simp only [read, bind, Except.bind, pure, Except.pure] at ok
+    obtain ⟨-, fits, value⟩ := getTotalBalance_ok_iff_stake.mp ok
+    -- The ring is the image of the members, and an index names one position.
+    have ring : (∑ i ∈ ringOf ⟨fork, state⟩ ps, effectiveAt ⟨fork, state⟩ i) =
+        Models.stake (fun index => balanceAt state index.toNat) set.members.toFinset := by
+      unfold ringOf
+      simp only [read]
+      rw [List.toFinset_map, Finset.sum_image fun a _ b _ same => UInt64.toNat_inj.mp same]
+      rfl
+    rw [ring]
+    exact ⟨fits, value⟩
+
+/-- Credits only grow as events are added, so a replay bounds the credits of each of its prefixes. -/
+theorem credits_le_of_prefix (i : Nat) {one two : List (BalanceEvent preset)}
+    (prefix_ : one <+: two) : credits i one ≤ credits i two := by
+  obtain ⟨rest, rfl⟩ := prefix_
+  rw [credits_append]
+  exact Nat.le_add_right _ _
 
 /-- A statement on each tail from a PQ state of a run from genesis.
 
@@ -64,13 +112,18 @@ def OnWindow (config : Config) (checks : SignatureChecks) (preset : Preset)
       tail.balanceEvents high = .ok events → BoundedBefore tail (UInt64.ofNat A) →
       claim tail px py (high + 1 - (getCurrentEpoch x.state).toNat) A events
 
-/-- **S2.** The total of a later state splits into the ring at `x`, entrants and credits. -/
+/-- **S2.** The ring of a later state splits into the ring at `x`, entrants and credits.
+
+A later state is the end of the tail or an update input inside it.
+
+An update input sees only part of the replay, and credits only grow with the replay. -/
 def RingSplit (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
-  OnWindow config checks preset fun {x y} _ px py W A events =>
-    ∑ i ∈ ringPositions y py, effectiveAt y i ≤
-      (stakeSeen config x px).ring + preset.upwardBand * config.CORE_SIZE.toNat +
-        entriesWithin config preset (stakeSeen config x px) W A +
-        ∑ i ∈ ringPositions y py, credits i events
+  OnWindow config checks preset fun {x y} tail px _ W A events =>
+    ∀ (s : ForkedBeaconState preset) (ps : .pq ≤ s.fork), RingRead tail s →
+      ∑ i ∈ ringOf s ps, effectiveAt s i ≤
+        (stakeSeen config x px).ring + preset.upwardBand * config.CORE_SIZE.toNat +
+          entriesWithin config preset (stakeSeen config x px) W A +
+          ∑ i ∈ ringOf s ps, credits i events
 
 /-- The credits of the events of one source, over all keys. -/
 def creditsOf (source : BalanceSource) (events : List (BalanceEvent preset)) : Nat :=
@@ -88,10 +141,11 @@ A source can pass on what it earned, and it has left the ring by then.
 
 So a reward counts once, for the source or for a member. -/
 def RingFunded (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
-  OnWindow config checks preset fun {x y} _ px py W A events =>
-    ∑ i ∈ ringPositions y py, credits i events ≤
-      fundedWithin config preset (stakeSeen config x px) W A +
-        creditsOf .rewards events + creditsOf .slashings events
+  OnWindow config checks preset fun {x y} tail px _ W A events =>
+    ∀ (s : ForkedBeaconState preset) (ps : .pq ≤ s.fork), RingRead tail s →
+      ∑ i ∈ ringOf s ps, credits i events ≤
+        fundedWithin config preset (stakeSeen config x px) W A +
+          creditsOf .rewards events + creditsOf .slashings events
 
 /-- **S4.** The orbit of each later epoch has at most this many candidates per seat. -/
 def SeatsUplifted (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
@@ -118,7 +172,9 @@ def TotalFloored (config : Config) (checks : SignatureChecks) (preset : Preset) 
     ∀ d, 2 ≤ d → ∀ total, getBaseRewardTotal config y.state = .ok total →
       totalFloor config preset d (stakeSeen config x px) W A ≤ total.toNat
 
-/-- **The parts fit the growth**, at a state whose earlier totals stay above the floor. -/
+/-- **The parts fit the growth**, at each state the ceiling reads.
+
+The earlier totals of the tail must stay above the floor. -/
 theorem ringStake_le_growth (split : RingSplit config checks preset)
     (funded : RingFunded config checks preset) (paid : WindowPaid config checks preset)
     {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
@@ -126,14 +182,15 @@ theorem ringStake_le_growth (split : RingSplit config checks preset)
     (py : .pq ≤ y.fork) {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (replayed : tail.balanceEvents high = .ok events) (bounded : BoundedBefore tail (UInt64.ofNat A))
-    (total : ∑ i ∈ ringPositions y py, effectiveAt y i < 2 ^ 64)
     (floor : FlooredBefore tail (totalFloor config preset floorDivisor (stakeSeen config x px)
-      (high + 1 - (getCurrentEpoch x.state).toNat) A)) :
-    ∑ i ∈ ringPositions y py, effectiveAt y i ≤
+      (high + 1 - (getCurrentEpoch x.state).toNat) A))
+    (s : ForkedBeaconState preset) (ps : .pq ≤ s.fork) (read : RingRead tail s)
+    (total : ∑ i ∈ ringOf s ps, effectiveAt s i < 2 ^ 64) :
+    ∑ i ∈ ringOf s ps, effectiveAt s i ≤
       ringGrowth config preset (stakeSeen config x px)
         (high + 1 - (getCurrentEpoch x.state).toNat) A := by
-  have one := split genesis shared tail px py high A events fits cover replayed bounded
-  have two := funded genesis shared tail px py high A events fits cover replayed bounded
+  have one := split genesis shared tail px py high A events fits cover replayed bounded s ps read
+  have two := funded genesis shared tail px py high A events fits cover replayed bounded s ps read
   by_cases enough : rootSpend config preset (stakeSeen config x px)
       (high + 1 - (getCurrentEpoch x.state).toNat) <
       Nat.sqrt (totalFloor config preset floorDivisor (stakeSeen config x px)
