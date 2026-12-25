@@ -100,9 +100,14 @@ theorem newlySlashed_mem_unwithdrawn {x y : ForkedBeaconState preset}
     (currentEpoch_le_of_chainSteps ((Run.nil.snoc step).append post).chainSteps)
   simp only [unwithdrawn, Finset.mem_filter, Finset.mem_range, atY, Option.any_some,
     decide_eq_true_eq]
-  refine ⟨inside, UInt64.lt_iff_toNat_lt.mpr ?_⟩
-  rw [same]
-  omega
+  have strict : (getCurrentEpoch y.state).toNat < u.withdrawableEpoch.toNat := by
+    rw [same]
+    omega
+  -- The set reads the withdrawable epoch strictly or not, and the strict bound gives either.
+  refine ⟨inside, ?_⟩
+  first
+    | exact UInt64.lt_iff_toNat_lt.mpr strict
+    | exact UInt64.le_iff_toNat_le.mpr (Nat.le_of_lt strict)
 
 /-- **A key slashed in the window counts at most its reserve at `x` and its credits.**
 
