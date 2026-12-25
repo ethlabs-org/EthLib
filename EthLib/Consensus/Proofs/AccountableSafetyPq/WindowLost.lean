@@ -164,12 +164,12 @@ That is the form of the rewards' own recurrence.
 
 Then the penalties, over the root less what the payments use up, fit the reward base. -/
 theorem le_paidWithin_of_penalties {P Q S root : Nat} {o : StakeSeen} {W A : Nat}
-    (quotient : 0 < preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1)
+    (quotient : 0 < preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2)
     (enough : rootSpend config preset o W < root)
     (penalties : P * root ≤ earned config preset o W A +
       (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W * (Q + S))
     (rewards : Q ≤ paidWithin config preset o W A root)
-    (slashings : S * (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1) ≤
+    (slashings : S * (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2) ≤
       o.registry + fundedWithin config preset o W A + paidWithin config preset o W A root) :
     P ≤ paidWithin config preset o W A root := by
   have open_ : ¬ root ≤ rootSpend config preset o W := Nat.not_le.mpr enough
@@ -185,7 +185,7 @@ theorem le_paidWithin_of_penalties {P Q S root : Nat} {o : StakeSeen} {W A : Nat
   dsimp only at enough rewards slashings ⊢
   generalize (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W = all
     at penalties enough rewards slashings ⊢
-  generalize preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1 = q
+  generalize preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2 = q
     at quotient slashings enough rewards ⊢
   generalize o.registry + fundedWithin config preset o W A = B at slashings rewards ⊢
   generalize earned config preset o W A = N at penalties rewards slashings ⊢
