@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingCeiling
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsPeriod
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalancePricing
+public import EthLib.Consensus.Proofs.Transition.FinalizedEpoch
 
 /-!
 # The ring ceiling bounds every window, given its parts
@@ -128,8 +129,9 @@ theorem windowCeiling_ringCeiling_of_parts (split : RingSplit config checks pres
   -- The Izar maximum is at least the Electra one, since `x` is at PQ.
   have rise := raised (Nat.le_trans (by decide) px)
   -- The ceiling fits a `Gwei`, since the room of the ring is one.
-  have room : ringRoom config preset < 2 ^ 64 := UInt64.toNat_lt _
-  have fitsC := ringCeiling_lt config preset (stakeSeen config x px) (windowEpochs x high) room
+  have roomFits : ringRoom config preset < 2 ^ 64 := UInt64.toNat_lt _
+  have fitsC :=
+    ringCeiling_lt config preset (stakeSeen config x px) (windowEpochs x high) roomFits
   have value : (UInt64.ofNat (ringCeiling config preset (stakeSeen config x px)
       (windowEpochs x high))).toNat =
       ringCeiling config preset (stakeSeen config x px) (windowEpochs x high) :=
@@ -204,22 +206,26 @@ theorem windowCeiling_ringCeiling_of_parts (split : RingSplit config checks pres
           change _ ≤ ringGrowth config preset (stakeSeen config x px) (windowEpochs x high) _
             at grows
           omega
-      refine windowCeiling_of_step tail high (fun total ok => ?_) fun pre s within earlier => ?_
-      · rw [value]
-        exact (bound Run.nil early BoundedBefore.nil).1 total ok
-      · obtain ⟨last, inputs⟩ := bound (pre.snoc s) within (BoundedBefore.of_snoc earlier)
-        refine ⟨fun total ok => by rw [value]; exact last total ok,
-          fun {fork} {_mid update} updated total ok => ?_⟩
-        rw [value]
-        -- The update input of the step is one of the tail through it, at its last step.
-        obtain ⟨slotRun, next, computed, member, rest⟩ := updated
-        obtain ⟨p0, -, -⟩ := (Run.nil.snoc s).contains_split _ member
-        have pa := Nat.le_trans px (fork_le_of_chainSteps pre.chainSteps)
-        have ps := Nat.le_trans pa (fork_le_of_chainSteps p0.chainSteps)
-        obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded (pre.snoc s) genesis high
-        exact inputs ⟨fork, update⟩ ps events
-          ⟨_, _, pre, s, .nil, rfl, ⟨_, ⟨slotRun, next, computed, member, rest⟩⟩, replayed⟩
-          total ok
+      -- `@` keeps Lean from filling the implicit state that `WindowCeiling` unfolds to.
+      exact @windowCeiling_of_step preset config checks x u tail high _
+        (fun total ok => by
+          rw [value]
+          exact (bound Run.nil early BoundedBefore.nil).1 total ok)
+        (fun pre s within earlier => by
+          obtain ⟨last, inputs⟩ := bound (pre.snoc s) within (BoundedBefore.of_snoc earlier)
+          refine ⟨fun total ok => by rw [value]; exact last total ok,
+            fun {fork} {_mid update} updated total ok => ?_⟩
+          rw [value]
+          -- The update input of the step is one of the tail through it, at its last step.
+          obtain ⟨slotRun, next, computed, member, rest⟩ := updated
+          obtain ⟨p0, -, -⟩ := (Run.nil.snoc s).contains_split _ member
+          have pa := Nat.le_trans px (fork_le_of_chainSteps pre.chainSteps)
+          have ps := Nat.le_trans pa (fork_le_of_chainSteps p0.chainSteps)
+          obtain ⟨events, replayed, -⟩ :=
+            shared.balanceEvents_bounded (pre.snoc s) genesis high
+          exact inputs ⟨fork, update⟩ ps events
+            ⟨_, _, pre, s, .nil, rfl, ⟨_, ⟨slotRun, next, computed, member, rest⟩⟩, replayed⟩
+            total ok)
   · -- At the room of the ring the ceiling is `pinCoreTotal`.
     rw [atRoom]
     show WindowCeiling tail high (UInt64.ofNat (pinCoreTotal config preset).toNat)
