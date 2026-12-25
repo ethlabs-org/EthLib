@@ -99,14 +99,24 @@ def ParentRequestsPass (config : Config) (state : BeaconState preset fork)
 
 /-- The parent payload of a valid block succeeds, once its validator requests do. -/
 theorem processParentExecutionPayload_exists_ok [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
-    {state : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
-    {body : BeaconBlockBody preset fork} (slots : preset.SLOTS_PER_EPOCH ≠ 0)
-    (valid : ValidParent config state gloas body) (room : BuilderRoom config state gloas body)
+    {state : BeaconState preset fork}
+    -- The state is from Gloas or later.
+    {gloas : .glamsterdam ≤ fork}
+    {body : BeaconBlockBody preset fork}
+    -- An epoch has at least one slot.
+    (slots : preset.SLOTS_PER_EPOCH ≠ 0)
+    -- The block names a valid parent payload and carries the requests for it.
+    (valid : ValidParent config state gloas body)
+    -- The builders' fields have the room that the parent payload needs.
+    (room : BuilderRoom config state gloas body)
+    -- The withdrawal and consolidation requests of the parent payload succeed.
     (requests : ParentRequestsPass config state gloas body)
     -- The registry has at most `2^40` validators.
     (validators : state.validators.data.size ≤ 2 ^ 40) :
+    -- The parent payload processes.
     ∃ parented, processParentExecutionPayload config checks state gloas body =
         .ok parented ∧
+      -- The latest block hash is then the parent block hash of the bid of the block.
       parented.latestBlockHash gloas =
         (body.signedExecutionPayloadBid gloas).message.parentBlockHash := by
   by_cases other : (body.signedExecutionPayloadBid gloas).message.parentBlockHash ≠
@@ -334,22 +344,35 @@ theorem queuedWithdrawalsFunded_processParentExecutionPayload {fork : Fork}
 The parent payload may carry any requests. -/
 theorem processWithdrawals_exists_ok_of_parent {fork : Fork} {gloas : .glamsterdam ≤ fork}
     {state parented headed : BeaconState preset fork} {block : BeaconBlock preset fork}
-    (fits : preset.WithdrawalsFit) (holds : Invariant state)
+    -- The preset meets the bounds of the withdrawals.
+    (fits : preset.WithdrawalsFit)
+    -- The state meets the invariant.
+    (holds : Invariant state)
+    -- The registry has at least one validator.
     (nonempty : 0 < state.validators.data.size)
+    -- The registry has at most `2^40` validators.
     (validatorsFit : state.validators.data.size ≤ 2 ^ 40)
     -- The builders stay within `2^40` after the deposits of one payload.
     (buildersFit : (state.builders gloas).data.size +
       preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤ 2 ^ 40)
-    (debt : BuilderDebtCovered state gloas) (queued : QueuedWithdrawalsFunded state gloas)
+    -- The balance of each builder covers what it owes and what the late path may add.
+    (debt : BuilderDebtCovered state gloas)
+    -- Each queued builder withdrawal has a positive amount.
+    (queued : QueuedWithdrawalsFunded state gloas)
     -- The indices of one payload of withdrawals fit 64 bits.
     (indexRoom : (state.nextWithdrawalIndex (Nat.le_trans (by decide) gloas)).toNat +
       preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat < 2 ^ 64)
+    -- The queue of partial withdrawals is within its limit.
     (partialsFit : (state.pendingPartialWithdrawals (Nat.le_trans (by decide) gloas)).data.size ≤
       preset.PENDING_PARTIAL_WITHDRAWALS_LIMIT.toNat)
+    -- The parent payload of the block processes.
     (parentOk : processParentExecutionPayload config checks state gloas block.body = .ok parented)
+    -- The header of the block then processes.
     (headedOk : processBlockHeader parented block = .ok headed)
+    -- The fork is Capella or later.
     (capella : .shapella ≤ fork)
     (payload : Until .glamsterdam fork (ExecutionPayload preset fork)) :
+    -- The withdrawals then process.
     ∃ withdrawn, processWithdrawals headed capella payload = .ok withdrawn := by
   obtain ⟨settled, -, -⟩ := debt.headed parentOk headedOk
   have parentHolds := (frame_processParentExecutionPayload parentOk).toFrame.invariant holds

@@ -40,7 +40,9 @@ Ten of them are there from Gloas on, and Heze holds two lists of registrations b
 
 The other fields have types that bound their counts. -/
 theorem BeaconState.sized_of_counts [LawfulSszProjection (BeaconState preset fork)]
+    -- A state at Gloas or later.
     {state : BeaconState preset fork} (gloas : .glamsterdam ≤ fork)
+    -- Each of the ten progressive lists from Gloas on has fewer than 2^256 elements.
     (counts : state.validators.data.size < 2 ^ 256 ∧ state.balances.data.size < 2 ^ 256 ∧
       (state.previousEpochParticipation (Nat.le_trans (by decide) gloas)).data.size < 2 ^ 256 ∧
       (state.currentEpochParticipation (Nat.le_trans (by decide) gloas)).data.size < 2 ^ 256 ∧
@@ -50,9 +52,11 @@ theorem BeaconState.sized_of_counts [LawfulSszProjection (BeaconState preset for
       (state.pendingConsolidations (Nat.le_trans (by decide) gloas)).data.size < 2 ^ 256 ∧
       (state.builders gloas).data.size < 2 ^ 256 ∧
       (state.builderPendingWithdrawals gloas).data.size < 2 ^ 256)
+    -- From Heze and before Izar, each list of registrations has fewer than 2^256 elements.
     (registrations : ∀ heze : .hegota ≤ fork ∧ fork < .izar,
       (state.validatorPqRegistrations heze).data.size < 2 ^ 256 ∧
         (state.builderPqRegistrations heze).data.size < 2 ^ 256) :
+    -- Then the state is sized.
     SszType.Sized state := by
   have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) gloas
   have bellatrix : Fork.bellatrix ≤ fork := Nat.le_trans (by decide) gloas
@@ -123,11 +127,18 @@ At Heze that one is the list of builder registrations, so its count is a premise
 theorem ChainHolds.sized_of_gloas [LawfulSszProjection (BeaconState preset fork)] {start : RunStart}
     {step : BlockStep} {budget epochs lastEpoch startEpoch blocks : Nat}
     {state : BeaconState preset fork}
+    -- The chain meets its conditions.
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
+    -- The state keeps the facts of the chain, after `blocks` blocks.
     (holds : ChainHolds config start step budget startEpoch blocks state)
-    (counted : (getCurrentEpoch state).toNat ≤ startEpoch + epochs) (gloas : .glamsterdam ≤ fork)
+    -- The current epoch is within the epochs of the chain.
+    (counted : (getCurrentEpoch state).toNat ≤ startEpoch + epochs)
+    -- The state is at Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    -- From Heze and before Izar, the builder registrations number fewer than 2^256.
     (registered : ∀ heze : .hegota ≤ fork ∧ fork < .izar,
       (state.builderPqRegistrations heze).data.size < 2 ^ 256) :
+    -- Then the state is sized.
     SszType.Sized state := by
   have altair : Fork.altair ≤ fork := Nat.le_trans (by decide) gloas
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) gloas

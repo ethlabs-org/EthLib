@@ -70,7 +70,8 @@ private theorem processUpgrades_heze {state : BeaconState preset .hegota}
       simp [upgradeDue, Config.nextConsensusFork]
     rw [processUpgrades_of_not_due done] at rest
     cases rest
-    simp only [upgradeDue, Config.nextConsensusFork, Option.any_some, Bool.and_eq_true, beq_iff_eq] at due
+    simp only [upgradeDue, Config.nextConsensusFork, Option.any_some, Bool.and_eq_true,
+      beq_iff_eq] at due
     exact .inr ⟨post, rfl, upgraded, due.2, due.1⟩
   · cases computed
     exact .inl rfl
@@ -80,11 +81,16 @@ private theorem processUpgrades_heze {state : BeaconState preset .hegota}
 The upgraded state then advances as an Izar state for the slots that are left. -/
 theorem ForkedBeaconState.izarStateAt_crosses {state : BeaconState preset .hegota} {slot : Slot}
     {reached : BeaconState preset .pq}
+    -- The Heze state, read at the slot, gives the Izar state `reached`.
     (computed : (⟨.hegota, state⟩ : ForkedBeaconState preset).izarStateAt config checks slot =
       .ok reached) :
+    -- Some Heze state `pre` upgrades to the Izar state `post`.
     ∃ pre post count, upgradeToIzar1880 config pre = .ok post ∧
+      -- The state `pre` is in the epoch `F`.
       computeEpochAtSlot preset pre.slot = config.IZAR_FORK_EPOCH ∧
+      -- It is at the first slot of its epoch.
       pre.slot % preset.SLOTS_PER_EPOCH = 0 ∧
+      -- The state `post` advances by some count of slots to `reached`.
       advanceSlots config checks count post = .ok reached := by
   have loop : ∀ (count : Nat) (state : BeaconState preset .hegota),
       advanceSlotsAcross config checks count ⟨.hegota, state⟩ = .ok ⟨.pq, reached⟩ →
@@ -121,11 +127,16 @@ theorem ForkedBeaconState.izarStateAt_crosses {state : BeaconState preset .hegot
 /-- **A Heze state from before `S` that reaches a slot from `S` on is an Izar state there.** -/
 theorem ForkedBeaconState.izarStateAt_of_processSlotsAcross {state : BeaconState preset .hegota}
     {slot : Slot} {after : ForkedBeaconState preset}
+    -- The Heze state is at a slot before `S`, the first slot of the epoch `F`.
     (before : state.slot.toNat < config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat)
+    -- The slot reached is `S` or later.
     (izar : config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat ≤ slot.toNat)
+    -- Processing the slots across the switch gives the state `after`.
     (computed : processSlotsAcross config checks ⟨.hegota, state⟩ slot = .ok after) :
+    -- Reading the Heze state at the slot gives an Izar state `reached`.
     ∃ reached : BeaconState preset .pq,
       (⟨.hegota, state⟩ : ForkedBeaconState preset).izarStateAt config checks slot = .ok reached ∧
+        -- The state `after` is that Izar state.
         after = ⟨.pq, reached⟩ := by
   have loop : ∀ (count : Nat) (state : BeaconState preset .hegota),
       state.slot.toNat < config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat →
@@ -151,7 +162,8 @@ theorem ForkedBeaconState.izarStateAt_of_processSlotsAcross {state : BeaconState
             · rw [zero, Nat.mul_zero] at low; omega
             · exact positive
           have due : upgradeDue config (⟨.hegota, next⟩ : ForkedBeaconState preset) = true := by
-            simp only [upgradeDue, Config.nextConsensusFork, Option.any_some, Bool.and_eq_true, beq_iff_eq]
+            simp only [upgradeDue, Config.nextConsensusFork, Option.any_some, Bool.and_eq_true,
+              beq_iff_eq]
             refine ⟨UInt64.toNat_inj.mp ?_, UInt64.toNat_inj.mp ?_⟩
             · rw [UInt64.toNat_mod, reaches]; simp
             · unfold computeEpochAtSlot
@@ -432,9 +444,14 @@ theorem headState_of_onlyIzar {node : ForkChoiceNode}
 /-- **On an Izar store the crossing checks of a payload vote are those of the Izar topic.** -/
 theorem validatePayloadAttestationMessage_of_onlyIzar {seen : Seen}
     {message : PayloadAttestationMessage .pq} {currentTimeMs : UInt64} {node : ForkChoiceNode}
-    (headOf : view.izar.getHead config = .ok node) (same : node.root = view.head)
+    -- The Izar store gives the head node `node`.
+    (headOf : view.izar.getHead config = .ok node)
+    -- Its root is the head of the view.
+    (same : node.root = view.head)
+    -- Each Izar state held for the head is in the epoch `F` or later.
     (late : ∀ state, view.izar.blockStates[view.head]? = some state →
       config.IZAR_FORK_EPOCH ≤ getCurrentEpoch state) :
+    -- The check on the view gives what the check on the Izar store gives.
     view.validatePayloadAttestationMessage config checks seen message currentTimeMs =
       EthLib.Consensus.validatePayloadAttestationMessage config checks seen view.izar (by decide)
         message currentTimeMs := by
@@ -586,9 +603,14 @@ theorem validateProposerSlashing_of_onlyIzar {seen : Seen} {slashing : ProposerS
 /-- **On an Izar store the crossing checks of an attester slashing are those of the topic.** -/
 theorem validateAttesterSlashing_of_onlyIzar {seen : Seen}
     {slashing : AttesterSlashing preset .pq} {currentTimeMs : UInt64} {node : ForkChoiceNode}
-    (headOf : view.izar.getHead config = .ok node) (same : node.root = view.head)
+    -- The Izar store gives the head node `node`.
+    (headOf : view.izar.getHead config = .ok node)
+    -- Its root is the head of the view.
+    (same : node.root = view.head)
+    -- Each Izar state held for the head is in the epoch `F` or later.
     (late : ∀ state, view.izar.blockStates[view.head]? = some state →
       config.IZAR_FORK_EPOCH ≤ getCurrentEpoch state) :
+    -- The check on the view gives what the check on the Izar store gives.
     view.validateAttesterSlashing config checks seen slashing currentTimeMs =
       EthLib.Consensus.validateAttesterSlashing config checks seen view.izar slashing
         currentTimeMs := by
@@ -610,16 +632,24 @@ The state is that of the head, processed to the target epoch.
 
 So two nodes with different heads can give one vote different verdicts. -/
 theorem vote_accept_reads_head {vote : SingleAttestationPq}
+    -- The view accepts the vote.
     (accepted : view.validateSingleAttestation config checks seen statuses vote currentTimeMs
       subnetId = .ok accept) :
+    -- The view holds the state `head` of its head.
     ∃ head state committee attester signingRoot,
       view.blockState view.head = .ok head ∧
+      -- That state, processed to the target epoch when it is earlier, is `state`.
       headStateAtEpoch config checks head vote.data.target.epoch = .ok state ∧
+      -- In `state`, the committee of the vote is `committee`.
       getBeaconCommittee state vote.data.slot vote.committeeIndex = .ok committee ∧
+      -- The attester is in that committee.
       vote.attesterIndex ∈ committee ∧
+      -- In `state`, the attester is the validator `attester`.
       getValidator state vote.attesterIndex = .ok attester ∧
+      -- In `state`, the vote data has the signing root `signingRoot`.
       signingRootAtEpoch config state DOMAIN_BEACON_ATTESTER vote.data.target.epoch vote.data =
         .ok signingRoot ∧
+      -- The XMSS check passes for the key of the attester, the message of that root and the vote.
       checks.xmssVerify attester.xmssPubkey (pqSigningMessage signingRoot) vote.signature =
         true := by
   unfold validateSingleAttestation at accepted
@@ -654,23 +684,39 @@ The vote passes the checks before the committee, and its slot is in its target e
 theorem vote_rejected_of_not_in_head_committee {vote : SingleAttestationPq}
     {head : ForkedBeaconState preset} {state : BeaconState preset .pq} {next : Epoch}
     {committees : UInt64} {committee : Array ValidatorIndex}
+    -- No vote of the attester for the target epoch was seen.
     (fresh : (vote.data.target.epoch, vote.attesterIndex) ∉ seen.attestationValidatorEpochs)
+    -- The index in the vote data is valid for Izar.
     (index : isValidDataIndex .pq vote.data.index = true)
+    -- The view knows the voted block.
     (known : (view.header? vote.data.beaconBlockRoot).isSome = true)
+    -- The view holds a state for the voted block.
     (valid : (view.state? vote.data.beaconBlockRoot).isSome = true)
+    -- The checks of the clock on the slot of the vote accept it.
     (clock : voteTimeOutcome config view.izar vote.data.slot currentTimeMs
       "attestation slot is from a future slot"
       "attestation epoch is not current or previous epoch" = .ok accept)
+    -- The target epoch is the epoch of the slot of the vote.
     (sameEpoch : vote.data.target.epoch = computeEpochAtSlot preset vote.data.slot)
+    -- The target epoch is `F` or later.
     (izar : config.IZAR_FORK_EPOCH ≤ vote.data.target.epoch)
+    -- The view holds the state `head` of its head.
     (headOf : view.blockState view.head = .ok head)
+    -- The target epoch plus one is `next`, with no overflow.
     (nextOf : addChecked vote.data.target.epoch 1 = .ok next)
+    -- The epoch of the head state is at most `next`.
     (recent : getCurrentEpoch head.state ≤ next)
+    -- The head state, processed to the target epoch when it is earlier, is `state`.
     (stateOf : headStateAtEpoch config checks head vote.data.target.epoch = .ok state)
+    -- In `state`, the target epoch has `committees` committees per slot.
     (countOf : getCommitteeCountPerSlotChecked state vote.data.target.epoch = .ok committees)
+    -- The committee index of the vote is below that count.
     (inRange : vote.committeeIndex < committees)
+    -- In `state`, the committee of the vote is `committee`.
     (committeeOf : getBeaconCommittee state vote.data.slot vote.committeeIndex = .ok committee)
+    -- The attester is not in that committee.
     (absent : vote.attesterIndex ∉ committee) :
+    -- The view rejects the vote on subnet 0, as its attester is not in the committee.
     view.validateSingleAttestation config checks seen statuses vote currentTimeMs 0 =
       .ok (.reject "attester is not a member of the committee") := by
   have notOld : ¬ next < getCurrentEpoch head.state := UInt64.not_lt.mpr recent
@@ -690,12 +736,18 @@ The Izar vote has the same data, with any attester, committee, signature and sub
 The messages seen can hold the Heze vote or not. -/
 theorem vote_ignored_of_accepted_hezeVote {hezeSeen : Seen} {hezeTimeMs hezeSubnet : UInt64}
     {old : SingleAttestation} {new : SingleAttestationPq} {time : ValidationResult}
+    -- The Heze part of the view accepted the Heze vote `old`.
     (accepted : EthLib.Consensus.validateSingleAttestation config checks hezeSeen view.heze statuses
       (by decide) old hezeTimeMs hezeSubnet = .ok accept)
-    (before : old.data.target.epoch < config.IZAR_FORK_EPOCH) (sameData : new.data = old.data)
+    -- Its target epoch is before `F`.
+    (before : old.data.target.epoch < config.IZAR_FORK_EPOCH)
+    -- The Izar vote `new` has the same data.
+    (sameData : new.data = old.data)
+    -- The checks of the clock on the slot of the vote, on the Izar part, give some result.
     (clock : voteTimeOutcome config view.izar old.data.slot currentTimeMs
       "attestation slot is from a future slot"
       "attestation epoch is not current or previous epoch" = .ok time) :
+    -- The view ignores the Izar vote, for some reason.
     ∃ reason, view.validateSingleAttestation config checks seen statuses new currentTimeMs
       subnetId = .ok (.ignore reason) := by
   obtain ⟨-, index, known, valid, -, same⟩ :=
@@ -737,10 +789,16 @@ It is `vote_ignored_of_accepted_hezeVote` where both votes meet the same clock.
 A consistent view has one genesis time, so the clock passes for the Izar vote as well. -/
 theorem vote_ignored_of_accepted_hezeVote_together {hezeSeen : Seen} {hezeSubnet : UInt64}
     {old : SingleAttestation} {new : SingleAttestationPq}
+    -- The view is consistent.
     (consistent : view.isConsistent config = true)
+    -- The Heze part of the view accepts the Heze vote `old` at the same time.
     (accepted : EthLib.Consensus.validateSingleAttestation config checks hezeSeen view.heze statuses
       (by decide) old currentTimeMs hezeSubnet = .ok accept)
-    (before : old.data.target.epoch < config.IZAR_FORK_EPOCH) (sameData : new.data = old.data) :
+    -- Its target epoch is before `F`.
+    (before : old.data.target.epoch < config.IZAR_FORK_EPOCH)
+    -- The Izar vote `new` has the same data.
+    (sameData : new.data = old.data) :
+    -- The view ignores the Izar vote, for some reason.
     ∃ reason, view.validateSingleAttestation config checks seen statuses new currentTimeMs
       subnetId = .ok (.ignore reason) := by
   have genesis : view.heze.genesisTimeMs = view.izar.genesisTimeMs := by
@@ -770,10 +828,14 @@ There the Heze vote is accepted, and the Izar vote is accepted only without it. 
 theorem vote_silenced_by_hezeVote {setup : Cryptography.Kzg.TrustedSetup}
     {blockHashOf : BlockHashOf preset .hegota} {hezeSeen after : Seen}
     {hezeSubnet hezeTimeMs : UInt64} {old : SingleAttestation} {new : SingleAttestationPq}
+    -- The Heze part accepts the Heze vote `old`, and the messages seen become `after`.
     (accepted : validateGossipMessage config checks setup blockHashOf hezeSeen view.heze statuses
       hezeTimeMs (.singleAttestation (by decide) old hezeSubnet) = .ok (accept, after))
+    -- The Izar vote `new` has the same target epoch.
     (sameTarget : new.data.target.epoch = old.data.target.epoch)
+    -- It has the same attester.
     (sameAttester : new.attesterIndex = old.attesterIndex) :
+    -- With the messages seen `after`, the view ignores the Izar vote as already seen.
     view.validateSingleAttestation config checks after statuses new currentTimeMs subnetId =
       .ok (.ignore "already seen attestation for this epoch and validator") := by
   have validated := validateGossipMessage_outcome accepted
@@ -801,12 +863,18 @@ theorem headStateAtEpoch_crosses {head : BeaconState preset .hegota} {target : E
 
 The state is that of the head, and of the first slot of `F` when the head is a Heze block. -/
 theorem payloadVote_accept_reads_head {message : PayloadAttestationMessage .pq}
+    -- The view accepts the payload vote.
     (accepted : view.validatePayloadAttestationMessage config checks seen message currentTimeMs =
       .ok accept) :
+    -- The head state of the view is `state`.
     ∃ state validator committee, view.headState config = .ok state ∧
+      -- In `state`, the voter is the validator `validator`.
       state.validators.data[message.validatorIndex.toNat]? = some validator ∧
+      -- In `state`, the payload committee of the slot is `committee`.
       getPtc config state (by decide) message.data.slot = .ok committee ∧
+      -- The voter is in that committee.
       message.validatorIndex ∈ committee.toList ∧
+      -- In `state`, the voter signed the vote data, under the key of `validator`.
       isValidForkSignatureAtSlot config checks state DOMAIN_PTC_ATTESTER message.data.slot
         message.data validator.pubkey message.validatorIndex message.signature
         message.xmssSignature = .ok true := by
@@ -838,16 +906,27 @@ With a Heze head the state is of epoch `F`, and the lookahead is one epoch.
 So a payload vote for `F + 2` or later is an error, where the specification fails an assertion. -/
 theorem payloadVote_far_from_head_error {message : PayloadAttestationMessage .pq}
     {state : BeaconState preset .pq} {validator : Validator} {parent : Root} {last : Epoch}
+    -- The slot of the vote is in the epoch `F` or later.
     (floor : config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset message.data.slot)
+    -- No payload vote of the voter for the slot was seen.
     (fresh : (message.data.slot, message.validatorIndex) ∉ seen.payloadAttestationValidators)
+    -- The slot of the vote is the current slot of the clock.
     (clock : view.izar.isCurrentSlot config message.data.slot currentTimeMs = .ok true)
+    -- The view knows the voted block, at the slot of the vote, with the parent `parent`.
     (known : view.header? message.data.beaconBlockRoot = some (message.data.slot, parent))
+    -- The view holds a state for the voted block.
     (valid : (view.state? message.data.beaconBlockRoot).isSome = true)
+    -- The head state of the view is `state`.
     (stateOf : view.headState config = .ok state)
+    -- In `state`, the voter is the validator `validator`.
     (found : state.validators.data[message.validatorIndex.toNat]? = some validator)
+    -- The slot of the vote is in the Gloas fork epoch or later.
     (ordered : config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset message.data.slot)
+    -- The epoch of `state` plus `MIN_SEED_LOOKAHEAD` is `last`, with no overflow.
     (lastOf : addChecked (getCurrentEpoch state) preset.MIN_SEED_LOOKAHEAD = .ok last)
+    -- The epoch of the slot of the vote is after `last`.
     (far : last < computeEpochAtSlot preset message.data.slot) :
+    -- The check fails with an error: the slot is out of range of the payload committees.
     view.validatePayloadAttestationMessage config checks seen message currentTimeMs =
       .error (.accessor (.ptcSlotOutOfRange message.data.slot state.slot)) := by
   obtain ⟨blockState, held⟩ := Option.isSome_iff_exists.mp valid
@@ -874,14 +953,21 @@ Its proposer is the one of the parent state at the slot of the block.
 
 `processSlotsAcross` gives that state, and it runs the upgrade only at the first slot of `F`. -/
 theorem block_accept_reads {signed : SignedBeaconBlock preset .pq}
+    -- The view accepts the block.
     (accepted : view.validateBeaconBlock config checks seen signed currentTimeMs = .ok accept) :
+    -- The head state of the view is `state`.
     ∃ state proposer parentState advanced, view.headState config = .ok state ∧
+      -- In `state`, the proposer is the validator `proposer`.
       state.validators.data[signed.message.proposerIndex.toNat]? = some proposer ∧
+      -- In `state`, the proposer signed the block, under the key of `proposer`.
       isValidForkSignatureAtSlot config checks state DOMAIN_BEACON_PROPOSER signed.message.slot
         signed.message proposer.pubkey signed.message.proposerIndex signed.signature
         signed.xmssSignature = .ok true ∧
+      -- The view holds the state `parentState` of the parent.
       view.state? signed.message.parentRoot = some parentState ∧
+      -- That state, processed to the slot of the block, is `advanced`.
       processSlotsAcross config checks parentState signed.message.slot = .ok advanced ∧
+      -- In `advanced`, the proposer of the slot is the proposer of the block.
       getBeaconProposerIndex advanced.state = .ok signed.message.proposerIndex := by
   unfold validateBeaconBlock at accepted
   obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
@@ -925,15 +1011,23 @@ It is read in the upgraded state, not in the lookahead that a node cached before
 The two can still name the same validator. -/
 theorem block_accept_crosses {signed : SignedBeaconBlock preset .pq}
     {parent : BeaconState preset .hegota}
+    -- The view accepts the block.
     (accepted : view.validateBeaconBlock config checks seen signed currentTimeMs = .ok accept)
+    -- The state of its parent is the Heze state `parent`.
     (parentOf : view.state? signed.message.parentRoot = some ⟨.hegota, parent⟩)
+    -- That state is at a slot before `S`.
     (before : parent.slot.toNat < config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat)
+    -- The block is at `S` or later.
     (izar : config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat ≤
       signed.message.slot.toNat) :
+    -- Some Heze state `pre` upgrades to the Izar state `post`.
     ∃ (pre : BeaconState preset .hegota) (post advanced : BeaconState preset .pq) (count : Nat),
       upgradeToIzar1880 config pre = .ok post ∧
+      -- The state `pre` is in the epoch `F`.
       computeEpochAtSlot preset pre.slot = config.IZAR_FORK_EPOCH ∧
+      -- The state `post` advances by some count of slots to `advanced`.
       advanceSlots config checks count post = .ok advanced ∧
+      -- In `advanced`, the proposer of the slot is the proposer of the block.
       getBeaconProposerIndex advanced = .ok signed.message.proposerIndex := by
   obtain ⟨-, -, other, advanced, -, -, -, same, advancedOf, proposer⟩ :=
     block_accept_reads accepted
@@ -956,18 +1050,27 @@ The RANDAO mix comes from the state of the parent as it is.
 
 The preferences are those seen for the slot, on either topic. -/
 theorem bid_accept_reads {signed : SignedExecutionPayloadBid preset .pq} {status : PayloadStatus}
+    -- The view accepts the bid.
     (accepted : view.validateExecutionPayloadBid config checks seen status signed currentTimeMs =
       .ok accept) :
+    -- The view holds the state `parentState` of the parent block.
     ∃ parentState state builder root preferences,
       view.state? signed.message.parentBlockRoot = some parentState ∧
+      -- The RANDAO mix of that state, at its own epoch, is the one in the bid.
       getRandaoMix parentState.state (getCurrentEpoch parentState.state) =
         .ok signed.message.prevRandao ∧
+      -- The dependent root of the parent, for the epoch of the slot of the bid, is `root`.
       view.shufflingDependentRoot signed.message.parentBlockRoot
         (computeEpochAtSlot preset signed.message.slot) = .ok root ∧
+      -- The preferences seen for the slot and that root are `preferences`.
       seen.proposerPreferencesFor (signed.message.slot, root) = some preferences ∧
+      -- The parent state, read as an Izar state at the slot of the bid, is `state`.
       parentState.izarStateAt config checks signed.message.slot = .ok state ∧
+      -- In `state`, the builder of the bid is `builder`.
       (state.builders (by decide)).data[signed.message.builderIndex.toNat]? = some builder ∧
+      -- In `state`, that builder is active.
       isActiveBuilder state (by decide) signed.message.builderIndex = .ok true ∧
+      -- In `state`, the signature of the bid is valid.
       verifyExecutionPayloadBidSignature config checks state (by decide) signed = .ok true := by
   unfold validateExecutionPayloadBid at accepted
   obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
@@ -1025,12 +1128,18 @@ theorem bid_accept_reads {signed : SignedExecutionPayloadBid preset .pq} {status
 A Heze head or parent is no reason to reject it. -/
 theorem bid_accept_crosses {signed : SignedExecutionPayloadBid preset .pq} {status : PayloadStatus}
     {parent : BeaconState preset .hegota}
+    -- The state of the parent block is the Heze state `parent`.
     (parentOf : view.state? signed.message.parentBlockRoot = some ⟨.hegota, parent⟩)
+    -- The view accepts the bid.
     (accepted : view.validateExecutionPayloadBid config checks seen status signed currentTimeMs =
       .ok accept) :
+    -- Some Heze state `pre` upgrades to the Izar state `post`.
     ∃ pre post count state, upgradeToIzar1880 config pre = .ok post ∧
+      -- The state `pre` is in the epoch `F`.
       computeEpochAtSlot preset pre.slot = config.IZAR_FORK_EPOCH ∧
+      -- The state `post` advances by some count of slots to `state`.
       advanceSlots config checks count post = .ok state ∧
+      -- In `state`, the signature of the bid is valid.
       verifyExecutionPayloadBidSignature config checks state (by decide) signed = .ok true := by
   obtain ⟨other, state, -, -, -, same, -, -, -, stateOf, -, -, valid⟩ := bid_accept_reads accepted
   rw [parentOf, Option.some.injEq] at same
@@ -1056,13 +1165,18 @@ So the check never reaches a Heze state at a Heze slot, and it neither accepts n
 The clock disparity is below a slot. -/
 theorem preferences_before_switch_ignored {view : CrossingView preset} {seen : Seen}
     {signed : SignedProposerPreferences .pq} {currentTimeMs : UInt64} {past : Bool}
+    -- The Izar part computes whether the proposal slot is past, with no error.
     (computed : view.izar.isPastSlot config signed.message.proposalSlot currentTimeMs =
       .ok past)
+    -- The clock disparity is below the length of a slot.
     (small : config.MAXIMUM_GOSSIP_CLOCK_DISPARITY.toNat < config.SLOT_DURATION_MS.toNat)
+    -- The time is at or after the start of `S`, the first slot of Izar.
     (reached : Proofs.Gossip.IzarSwitch.switchMs preset config view.izar.genesisTimeMs ≤
       currentTimeMs.toNat)
+    -- The proposal slot is before `S`.
     (before : signed.message.proposalSlot.toNat <
       config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat) :
+    -- The view ignores the preferences, for some reason.
     ∃ reason, view.validateProposerPreferences config checks seen signed currentTimeMs =
       .ok (.ignore reason) := by
   have isPast := Proofs.Gossip.IzarSwitch.isPastSlot_of_before_switch computed small reached before
@@ -1083,14 +1197,20 @@ The state is that of the dependent block at the start of the lookahead.
 
 For `F + 1` that start is the first slot of `F`, so a Heze state is read across the upgrade. -/
 theorem preferences_accept_reads_dependent {signed : SignedProposerPreferences .pq}
+    -- The view accepts the preferences.
     (accepted : view.validateProposerPreferences config checks seen signed currentTimeMs =
       .ok accept) :
+    -- The view holds the state `dependentState` of the dependent block.
     ∃ dependentState start state, view.state? signed.message.dependentRoot = some dependentState ∧
+      -- The lookahead for the epoch of the proposal slot starts at the slot `start`.
       computeShufflingLookaheadStartSlot preset
         (computeEpochAtSlot preset signed.message.proposalSlot) = .ok start ∧
+      -- The dependent state, read as an Izar state for that lookahead, is `state`.
       dependentState.izarLookaheadState config checks start = .ok state ∧
+      -- In the lookahead of `state`, the proposer of the slot is the signer of the preferences.
       lookaheadProposer state (by decide) start signed.message.proposalSlot =
         .ok signed.message.validatorIndex ∧
+      -- In `state`, the signature of the preferences is valid.
       isValidProposerPreferencesSignature config checks state signed = .ok true := by
   unfold validateProposerPreferences at accepted
   obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
@@ -1121,11 +1241,16 @@ theorem preferences_accept_reads_dependent {signed : SignedProposerPreferences .
 /-- **R9: a Heze dependent block is read across the upgrade.** -/
 theorem izarLookaheadState_crosses {dependent : BeaconState preset .hegota} {start : Slot}
     {state : BeaconState preset .pq}
+    -- The Heze dependent state, read as an Izar state for the lookahead, is `state`.
     (stateOf : (⟨.hegota, dependent⟩ : ForkedBeaconState preset).izarLookaheadState config checks
       start = .ok state) :
+    -- Some Heze state `pre` upgrades to the Izar state `post`.
     ∃ pre post count, upgradeToIzar1880 config pre = .ok post ∧
+      -- The state `pre` is in the epoch `F`.
       computeEpochAtSlot preset pre.slot = config.IZAR_FORK_EPOCH ∧
+      -- It is at the first slot of its epoch.
       pre.slot % preset.SLOTS_PER_EPOCH = 0 ∧
+      -- The state `post` advances by some count of slots to `state`.
       advanceSlots config checks count post = .ok state := by
   unfold ForkedBeaconState.izarLookaheadState at stateOf
   split at stateOf
@@ -1155,20 +1280,31 @@ The proposer, its key and the epoch are those of the head state.
 So a Heze head is no reason to reject. -/
 theorem proposerSlashing_accept_iff {slashing : ProposerSlashing .pq}
     {state : BeaconState preset .pq} {proposer : Validator} {valid1 valid2 : Bool}
+    -- The head state of the view is `state`.
     (stateOf : view.headState config = .ok state)
+    -- In `state`, the proposer of the first header is the validator `proposer`.
     (found : state.validators.data[slashing.signedHeader1.message.proposerIndex.toNat]? =
       some proposer)
+    -- The check of the signature of the first header, under its key, gives `valid1`.
     (first : isValidHeaderSignature config checks state proposer.pubkey
       slashing.signedHeader1.message.proposerIndex slashing.signedHeader1 = .ok valid1)
+    -- The check of the signature of the second header, under the same key, gives `valid2`.
     (second : isValidHeaderSignature config checks state proposer.pubkey
       slashing.signedHeader1.message.proposerIndex slashing.signedHeader2 = .ok valid2) :
+    -- The view accepts the slashing exactly when the following hold.
     view.validateProposerSlashing config checks seen slashing = .ok accept ↔
+      -- No proposer slashing of that proposer was seen.
       slashing.signedHeader1.message.proposerIndex ∉ seen.proposerSlashingIndices ∧
+        -- The two headers have the same slot.
         slashing.signedHeader1.message.slot = slashing.signedHeader2.message.slot ∧
+        -- They have the same proposer.
         slashing.signedHeader1.message.proposerIndex =
           slashing.signedHeader2.message.proposerIndex ∧
+        -- They differ.
         slashing.signedHeader1.message ≠ slashing.signedHeader2.message ∧
+        -- The proposer is slashable at the epoch of `state`.
         isSlashableValidator proposer (getCurrentEpoch state) = true ∧
+        -- Both signatures are valid.
         valid1 = true ∧ valid2 = true := by
   unfold validateProposerSlashing
   simp only [stateOf, found, first, second, bind, Except.bind, andThenM_eq_ok_accept,
@@ -1180,19 +1316,33 @@ theorem proposerSlashing_accept_iff {slashing : ProposerSlashing .pq}
 The registry, the keys and the epoch are those of the head state. -/
 theorem attesterSlashing_accept_iff {slashing : AttesterSlashing preset .pq}
     {state : BeaconState preset .pq} {valid1 valid2 opened : Bool}
+    -- The Izar part computes whether the topic is open at that time, as `opened`.
     (clock : attesterSlashingsOpen config view.izar currentTimeMs = .ok opened)
+    -- The head state of the view is `state`.
     (stateOf : view.headState config = .ok state)
+    -- The check of the first attestation in `state` gives `valid1`.
     (first : isValidIndexedAttestation config checks state slashing.attestation1 = .ok valid1)
+    -- The check of the second attestation in `state` gives `valid2`.
     (second : isValidIndexedAttestation config checks state slashing.attestation2 = .ok valid2) :
+    -- The view accepts the slashing exactly when the following hold.
     view.validateAttesterSlashing config checks seen slashing currentTimeMs = .ok accept ↔
+      -- The topic is open, and the slashing carries at most the signatures a block carries.
       opened = true ∧ attesterSlashingSignaturesFit slashing = true ∧
+        -- Some validator named by both attestations has no attester slashing seen.
         (slashableIndices slashing).any (!seen.attesterSlashingIndices.contains ·) = true ∧
+        -- The data of the two attestations is slashable.
         isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true ∧
+        -- Every index of the first attestation names a validator of `state`.
         indicesInRange state slashing.attestation1 = true ∧
+        -- Every index of the second attestation names a validator of `state`.
         indicesInRange state slashing.attestation2 = true ∧
+        -- The first attestation passes the checks of its structure.
         indexedAttestationStructure (by decide) 1 slashing.attestation1 = accept ∧
+        -- The second attestation passes the checks of its structure.
         indexedAttestationStructure (by decide) 2 slashing.attestation2 = accept ∧
+        -- Some validator named by both is slashable in `state`.
         (slashableIndices slashing).any (isSlashableIndex state) = true ∧
+        -- Both attestations are valid.
         valid1 = true ∧ valid2 = true := by
   unfold validateAttesterSlashing
   simp only [clock, stateOf, first, second, bind, Except.bind, Except.mapError,

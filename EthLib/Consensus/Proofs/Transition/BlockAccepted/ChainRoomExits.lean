@@ -28,16 +28,20 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {start : RunStar
 The withdrawal requests of the block may start exits before its slashings do. -/
 theorem ChainHolds.exitRoom (gloas : .glamsterdam ≤ fork)
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
+    -- The epochs of the chain end no later than the last epoch.
     (fits : startEpoch + epochs ≤ lastEpoch)
     (covers : step.Covers preset limits start budget epochs fork)
+    -- The increment is at most the least balance to activate.
     (activation : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     (holds : ChainHolds config start step budget startEpoch blocks state)
     -- One more block is within the most blocks of the chain.
     (raised : blocks + 1 ≤ preset.chainBlocks epochs)
+    -- The current epoch is within the epochs of the chain.
     (within : (getCurrentEpoch state).toNat ≤ startEpoch + epochs)
     -- The requests of the block cost at most what the limits allow.
     {owed : Nat} (owedLe : owed ≤ limits.withdrawals *
       (budget / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1)) :
+    -- The state has room for exits, with `owed` epochs left for the requests.
     ExitRoom config state owed := by
   have le : (getCurrentEpoch state).toNat - startEpoch ≤ epochs := by omega
   have baseRun := conditions.at (elapsed := (getCurrentEpoch state).toNat - startEpoch)
@@ -105,21 +109,26 @@ theorem partialExitCost_le_limits {body : BeaconBlockBody preset fork} {cap : Na
 /-- **A state of a chain has room for the slashings of one more block.** -/
 theorem ChainHolds.slashingRoom (gloas : .glamsterdam ≤ fork)
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
+    -- The epochs of the chain end no later than the last epoch.
     (fits : startEpoch + epochs ≤ lastEpoch)
     (covers : step.Covers preset limits start budget epochs fork)
+    -- The increment is at most the least balance to activate.
     (activation : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
-    -- The slashings vector is not empty, and the slashed balances count at least once.
+    -- The slashings vector is not empty.
     (vector : preset.EPOCHS_PER_SLASHINGS_VECTOR ≠ 0)
     -- The quotient of the first penalty is not zero.
     (penalty : (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT ≠ 0)
+    -- The slashed balances count at least once.
     (multiplier : 1 ≤ (parameters preset fork).PROPORTIONAL_SLASHING_MULTIPLIER.toNat)
     (holds : ChainHolds config start step budget startEpoch blocks state)
     -- One more block is within the most blocks of the chain.
     (raised : blocks + 1 ≤ preset.chainBlocks epochs)
+    -- The current epoch is within the epochs of the chain.
     (within : (getCurrentEpoch state).toNat ≤ startEpoch + epochs)
     -- The slot has a proposer in the registry.
     (proposer : ∃ index, getBeaconProposerIndex state = .ok index ∧
       index.toNat < state.validators.data.size) :
+    -- The state has room for slashings.
     SlashingRoom config state := by
   have le : (getCurrentEpoch state).toNat - startEpoch ≤ epochs := by omega
   have baseRun := conditions.at (elapsed := (getCurrentEpoch state).toNat - startEpoch)

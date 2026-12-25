@@ -52,12 +52,15 @@ theorem ValidBlock.of_izar (header : ValidHeader config checks state block)
 
 The proposer holds a place in the registry, is not slashed, and proposes once at its slot. -/
 theorem HonestBlock.validHeader (honest : HonestBlock config state key block)
+    -- The state holds no block at its slot yet.
     (fresh : state.latestBlockHeader.slot < state.slot)
+    -- The proposer is in the registry and not slashed.
     (unslashed : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
       validator.slashed = false)
     (sized : Sized block.body)
     -- The slot is a leaf of the VRF tree of the proposer.
     (inTree : state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat) :
+    -- The header and the reveal of the block are valid on the state.
     ValidHeader config checks state block := by
   obtain ⟨seed, root, reveal⟩ := honest.vrfReveal (by decide)
   refine ⟨honest.slot, fresh, honest.proposer, unslashed, honest.parent, sized,
@@ -103,17 +106,20 @@ theorem HonestBlock.validIzarBlock (honest : HonestBlock config state key block)
     -- The attestations are those that the collector emits, for a block with no slashing.
     (collected : CollectedGroups config checks state singles [] groups
       block.body.attestations.data)
-    -- The proposer is not slashed, and the state holds no block at its slot yet.
+    -- The state holds no block at its slot yet.
     (fresh : state.latestBlockHeader.slot < state.slot)
+    -- The proposer is in the registry and not slashed.
     (unslashed : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
       validator.slashed = false)
     (sized : Sized block.body) (within : state.RegistryWithinLimit)
     -- The slot is a leaf of the VRF tree of the proposer.
     (inTree : state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
-    -- A slot has a committee position, and one attestation has room for the signature cap.
+    -- A slot has at least one committee position.
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
+    -- One attestation has room for the signature cap of a block.
     (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat) :
+    -- The block is a valid Izar block on the state.
     ValidBlock config checks state (by decide) block :=
   .of_izar (honest.validHeader fresh unslashed sized inTree) honest.validParent honest.validBid
     { signatureCounts := fun _ => CollectedGroups.hasValidSignatureCounts
@@ -133,11 +139,14 @@ That its signature verifies is an assumption about the honest signer, not a proo
 theorem ValidEnvelope.of_honest {engine : ExecutionEngine Preset.mainnet .pq}
     {state after : BeaconState Preset.mainnet .pq} {block : BeaconBlock Preset.mainnet .pq}
     {root : Root} {signature : XMSSSignature}
-    -- The state root is that of the state after the block, which never reads it.
+    -- The steps of the block take the state to the state after.
     (processed : processBlock config .bls engine state block = .ok after)
+    -- The state root is that of the state after the block, which never reads it.
     (rooted : hashTreeRoot after = .ok root)
+    -- The honest proposer's leanXMSS signature of the block with that root verifies.
     (signs : HonestXmssBlockSignature config state (by decide) { block with stateRoot := root }
       signature) :
+    -- The block with that root and signature is a valid envelope.
     ValidEnvelope config .bls engine state
       { message := { block with stateRoot := root }
         signature := fun before => absurd before (by decide)

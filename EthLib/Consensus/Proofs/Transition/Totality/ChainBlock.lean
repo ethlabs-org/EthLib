@@ -293,11 +293,17 @@ From PQ it takes `PqEpochSupplyOpen`, the open assumption of the PQ run supply b
 theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
     {budget epochs lastEpoch startEpoch blocks : Nat}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
+    -- The epochs of the chain end at or before the last epoch.
     (fits : startEpoch + epochs ≤ lastEpoch) :
+    -- Each run of `count` slots keeps the facts of the chain, under the conditions below.
     ∀ (count : Nat) {forked next : ForkedBeaconState preset},
+      -- The facts of the chain hold at the state before the slots.
       ChainHolds config start step budget startEpoch blocks forked.state →
+      -- The epoch of the last slot is within the epochs of the chain.
       (forked.state.slot.toNat + count) / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
+      -- At the end of each epoch before PQ, the signers hold at most the active balance.
       SignersAtEnds config checks forked count →
+      -- From PQ, the open assumption on the supply holds at each epoch end.
       PqEpochSupplyOpen config checks budget step.epochOrbit forked count →
       -- An upgrade to Izar on the way needs the delays to fit, so only a run reaching Izar does.
       (.izar ≤ next.fork → config.UpgradeDelayFits) →
@@ -306,7 +312,9 @@ theorem ChainHolds.of_advanceSlotsAcross {start : RunStart} {step : BlockStep}
       -- A run that crosses Izar needs Electra's largest effective balance to be at most Izar's.
       (forked.fork < .izar → .izar ≤ next.fork →
         preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) →
+      -- The slots process and reach the next state.
       advanceSlotsAcross config checks count forked = .ok next →
+      -- The facts of the chain then hold there, with the same count of blocks.
       ChainHolds config start step budget startEpoch blocks next.state :=
   fun count _ _ holds within signers pqOpen delays izarAligned order computed =>
     ChainHolds.of_advanceSlotsAcross_stake conditions fits count holds within signers.orStake pqOpen
@@ -1217,10 +1225,13 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     {forked : ForkedBeaconState preset} {signed : SignedBeaconBlock preset fork}
     {validateResult : Bool} {after : BeaconState preset fork}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
+    -- The epochs of the chain end at or before the last epoch.
     (fits : startEpoch + epochs ≤ lastEpoch)
+    -- The step covers the limits on a block body.
     (covers : step.Covers preset limits start budget epochs fork)
-    -- The least inclusion delay and the withdrawal delay are positive.
+    -- The least inclusion delay is positive.
     (inclusion : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
+    -- The withdrawal delay is positive.
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The increment is at most the least balance to activate.
     (activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
@@ -1231,11 +1242,15 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     -- A block past the upgrade that crosses Izar needs the two largest effective balances in order.
     (order : forked.fork < .izar → .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The facts of the chain hold at the state before the slots that lead to the block.
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     -- A PQ block pays the orbit's uplift, which the orbit bound of the step must cover.
     (orbitCharge : PqBlockCharge config checks step.orbit forked signed after)
+    -- The body of the block is within the limits.
     (bounded : BlockBounded limits signed.message.body)
+    -- What the block spends is within the allowance.
     (spentLe : blockSpend signed.message.body ≤ step.allowance)
+    -- The epoch of the block is within the epochs of the chain.
     (within : signed.message.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
     -- At the end of each epoch before the block, the signers hold at most the active balance.
     (signers : SignersAtEnds config checks forked
@@ -1247,8 +1262,10 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     -- The sum is the issuance of the budget plus the epoch orbit term `step.epochOrbit`.
     (pqOpen : PqEpochSupplyOpen config checks budget step.epochOrbit forked
       (signed.message.slot.toNat - forked.state.slot.toNat))
+    -- The slots and the block process and reach the state after.
     (computed :
       stateTransitionAcross config checks engine forked signed validateResult = .ok after) :
+    -- The facts then hold after the block, with one more block and what it spends moved.
     ChainHolds config (start.spend (blockSpend signed.message.body))
       (step.spend (blockSpend signed.message.body)) budget startEpoch (blocks + 1) after :=
   ChainHolds.of_stateTransitionAcross_stake conditions fits covers inclusion withdrawable

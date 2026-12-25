@@ -631,16 +631,27 @@ theorem ChainHolds.processSlotsAcross_exists_ok_stake
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
     {start : RunStart} {step : BlockStep} {budget epochs lastEpoch startEpoch blocks : Nat}
     {forked : ForkedBeaconState preset} {slot : Slot}
+    -- The chain meets its conditions.
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
-    (fits : startEpoch + epochs ≤ lastEpoch) (delays : config.UpgradeDelayFits)
+    -- The chain ends by the last epoch of the conditions.
+    (fits : startEpoch + epochs ≤ lastEpoch)
+    -- The withdrawability delays of the configuration fit the upgrade to PQ.
+    (delays : config.UpgradeDelayFits)
+    -- The state keeps the facts of the chain, after `blocks` blocks.
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
+    -- The target slot is after the slot of the state.
     (later : forked.state.slot < slot)
+    -- The target slot is within the epochs of the chain.
     (within : slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
+    -- At each epoch end before PQ, the signers are within the active balance, or stake covers them.
     (signers : SignersOrStakeAtEnds config checks budget
       (preset.epochIssuanceBeforeAltair budget + step.epochOrbit) forked
       (slot.toNat - forked.state.slot.toNat))
+    -- The draws of the run end.
     (draws : DrawsEnd config checks forked (slot.toNat - forked.state.slot.toNat))
+    -- Each state from Gloas that the run reaches before its end is sized.
     (sized : StatesSized config checks forked (slot.toNat - forked.state.slot.toNat))
+    -- A run that starts before Altair ends within the epoch limit before Altair.
     (limit : EpochLimitBeforeAltair forked (slot.toNat - forked.state.slot.toNat))
     -- At a due upgrade from Heze, each stored index names an entry.
     --
@@ -660,7 +671,9 @@ theorem ChainHolds.processSlotsAcross_exists_ok_stake
     -- Only the states that the run reaches before its end read it, so a run before Izar does not.
     (izarAligned : ∀ steps < slot.toNat - forked.state.slot.toNat, ∀ state,
       advanceSlotsAcross config checks steps forked = .ok state → IzarAlignment preset state.fork) :
+    -- The slots advance to the target slot.
     ∃ after, processSlotsAcross config checks forked slot = .ok after ∧
+      -- The state after them keeps the facts of the chain.
       ChainHolds config start step budget startEpoch blocks after.state := by
   have ahead := UInt64.lt_iff_toNat_lt.mp later
   obtain ⟨after, afterOk, afterHolds⟩ := advanceSlotsAcross_chain conditions fits delays
@@ -1212,10 +1225,16 @@ theorem ScenarioEnds.flagNumerator {f n} (ends : ScenarioEnds checks f n) {steps
 The orbit bound may then be any number, since only a PQ block reads it. -/
 private theorem BlockStep.Covers.with_whistle {step : BlockStep} {limits : BlockLimits}
     {start : RunStart} {budget epochs orbit whistle : Nat} {fork : Fork}
-    (covers : step.Covers preset limits start budget epochs fork) (beforePq : ¬.pq ≤ fork)
+    -- The step covers the limits at the fork.
+    (covers : step.Covers preset limits start budget epochs fork)
+    -- The fork is before PQ.
+    (beforePq : ¬.pq ≤ fork)
+    -- The new whistle bound is at most that of the step.
     (le : whistle ≤ step.whistle)
+    -- The top of the run plus the largest slashed balances is at most `511` times the new bound.
     (enough : start.potentialTop preset step budget epochs fork +
       limits.slashingsAt fork * preset.largestCapAt fork ≤ 511 * whistle) :
+    -- The step with the new whistle bound and any orbit bound still covers the limits.
     ({ step with orbit := orbit, whistle := whistle } : BlockStep).Covers preset limits start
       budget epochs fork := by
   have rewards := covers.rewards
@@ -2014,13 +2033,21 @@ private theorem ScenarioEndsAboveFloor.signers {f n}
 
 /-- Prove the generic epoch inputs at a cached boundary using only earlier epoch ends. -/
 private theorem ScenarioEndsAboveFloor.epochsOpen {f n}
-    (ends : ScenarioEndsAboveFloor config least checks f n) (member : MainnetMember config)
+    -- At each epoch end of the run, the conditions of the scenario hold.
+    (ends : ScenarioEndsAboveFloor config least checks f n)
+    -- The configuration is mainnet with its fork epochs moved.
+    (member : MainnetMember config)
+    -- The numbers of the scenario hold.
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale last)
+    -- The blocks so far spend at most the allowance of the step.
     (spentLe : spent ≤ step.allowance)
+    -- The state keeps the facts of the chain, with the bounds raised by what the blocks spent.
     (holds : ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
       blocks f.state)
+    -- The end of the run is within the epochs of the chain.
     (within : (f.state.slot.toNat + n) / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
       startEpoch + epochs) :
+    -- From PQ, the open inputs hold at each epoch end of the run.
     PqEpochsOpen config checks (start.spend spent) (step.spend spent) budget epochs f
       n := by
   have signers : SignersOrStakeAtEnds config checks budget
@@ -2084,13 +2111,21 @@ private theorem ScenarioEndsAboveFloor.epochsOpen {f n}
 
 /-- The epoch inputs from the condition on the signers at any stake. -/
 private theorem ScenarioEndsFromAt.epochsOpen {f n}
-    (ends : ScenarioEndsFromAt config least checks f n) (member : MainnetMember config)
+    -- At each epoch end of the run, the conditions of the scenario hold.
+    (ends : ScenarioEndsFromAt config least checks f n)
+    -- The configuration is mainnet with its fork epochs moved.
+    (member : MainnetMember config)
+    -- The numbers of the scenario hold.
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale last)
+    -- The blocks so far spend at most the allowance of the step.
     (spentLe : spent ≤ step.allowance)
+    -- The state keeps the facts of the chain, with the bounds raised by what the blocks spent.
     (holds : ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
       blocks f.state)
+    -- The end of the run is within the epochs of the chain.
     (within : (f.state.slot.toNat + n) / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
       startEpoch + epochs) :
+    -- From PQ, the open inputs hold at each epoch end of the run.
     PqEpochsOpen config checks (start.spend spent) (step.spend spent) budget epochs f n :=
   ends.aboveFloor.epochsOpen member numbers spentLe holds within
 
@@ -2298,13 +2333,21 @@ private theorem ScenarioChainAboveFloor.holds {count : Nat}
 
 /-- The charge of each block, from the condition on the signers at any stake. -/
 private theorem ScenarioChainWithinAt.holds {count : Nat} {f r : ForkedBeaconState Preset.mainnet}
+    -- A history of `count` bounded blocks leads from `f` to `r`.
     (chain : ScenarioChainWithinAt config limits least checks f count spent r)
+    -- The configuration is mainnet with its fork epochs moved.
     (member : MainnetMember config)
+    -- The numbers of the scenario hold.
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale last)
+    -- The fork reached is at most the fork of the last block.
     (reachedLe : r.fork ≤ last)
+    -- The first state keeps the facts of the chain, after `blocks` blocks.
     (holds : ChainHolds config start step budget startEpoch blocks f.state)
+    -- The blocks spend at most the allowance of the step.
     (spentLe : spent ≤ step.allowance)
+    -- The state reached is within the epochs of the chain.
     (within : r.state.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs) :
+    -- The state reached keeps the facts of the chain, with the bounds raised by what was spent.
     ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
       (blocks + count) r.state :=
   chain.aboveFloor.holds member numbers reachedLe holds spentLe within
@@ -2312,21 +2355,36 @@ private theorem ScenarioChainWithinAt.holds {count : Nat} {f r : ForkedBeaconSta
 /-- The scenario under a member of the mainnet family, with the Izar inputs as premises. -/
 private theorem processSlotsAcross_exists_ok_of_scenarioMember {count : Nat}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
+    -- The configuration is mainnet with its fork epochs moved.
     (member : MainnetMember config)
+    -- The numbers of the scenario hold, up to the fork reached.
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale reached.fork)
+    -- The first state keeps the facts of the chain, after `blocks` blocks.
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
+    -- A history of `count` bounded blocks leads from `forked` to `reached`.
     (chain : ScenarioChainAboveFloor config limits least checks forked count spent reached)
+    -- The blocks spend at most the allowance of the step.
     (spentLe : spent ≤ step.allowance)
+    -- The target slot is after the slot of the state reached.
     (later : reached.state.slot < slot)
+    -- The target slot is within the epochs of the chain.
     (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
+    -- At each epoch end of the run, the conditions of the scenario hold.
     (ends : ScenarioEndsAboveFloor config least checks reached
       (slot.toNat - reached.state.slot.toNat))
+    -- The draws of the run end.
     (draws : DrawsEnd config checks reached (slot.toNat - reached.state.slot.toNat))
+    -- Each state from Gloas that the run reaches before its end is sized.
     (sized : StatesSized config checks reached (slot.toNat - reached.state.slot.toNat))
+    -- A run that starts before Altair ends within the epoch limit before Altair.
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
+    -- At a due upgrade from Heze, each stored index names an entry.
     (indices : IzarUpgradeIndices config checks reached (slot.toNat - reached.state.slot.toNat))
+    -- At each due upgrade from Heze, enough validators are registered and the draws end.
     (izarInputs : IzarUpgradeInputs config checks reached (slot.toNat - reached.state.slot.toNat)) :
+    -- The slots advance to the target slot.
     ∃ after, processSlotsAcross config checks reached slot = .ok after ∧
+      -- The state after them keeps the facts of the chain, with the bounds raised by the blocks.
       ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
         (blocks + count) after.state := by
   have lt := UInt64.lt_iff_toNat_lt.mp later
@@ -2386,21 +2444,35 @@ The premises do not make either slot reachable.
 The due Izar upgrade takes its indices and inputs as premises over the final advance. -/
 theorem processSlotsAcross_exists_ok_of_scenarioAt {config : Config} {count : Nat}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
+    -- The configuration is mainnet with any fork epochs.
     (scheduled : config.RescheduledFrom Config.mainnet)
+    -- The numbers of the scenario hold, up to the fork reached.
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale reached.fork)
+    -- The first state keeps the facts of the chain, after `blocks` blocks.
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
+    -- A history of `count` bounded blocks leads from `forked` to `reached`.
     (chain : ScenarioChainWithinAt config limits least checks forked count spent reached)
+    -- The blocks spend at most the allowance of the step.
     (spentLe : spent ≤ step.allowance)
+    -- The target slot is after the slot of the state reached.
     (later : reached.state.slot < slot)
     -- The advance ends within the epochs of the chain.
     (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
+    -- At each epoch end of the run, the conditions of the scenario hold.
     (ends : ScenarioEndsFromAt config least checks reached (slot.toNat - reached.state.slot.toNat))
+    -- The draws of the run end.
     (draws : DrawsEnd config checks reached (slot.toNat - reached.state.slot.toNat))
+    -- Each state from Gloas that the run reaches before its end is sized.
     (sized : StatesSized config checks reached (slot.toNat - reached.state.slot.toNat))
+    -- A run that starts before Altair ends within the epoch limit before Altair.
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
+    -- At a due upgrade from Heze, each stored index names an entry.
     (indices : IzarUpgradeIndices config checks reached (slot.toNat - reached.state.slot.toNat))
+    -- At each due upgrade from Heze, enough validators are registered and the draws end.
     (izarInputs : IzarUpgradeInputs config checks reached (slot.toNat - reached.state.slot.toNat)) :
+    -- The slots advance to the target slot.
     ∃ after, processSlotsAcross config checks reached slot = .ok after ∧
+      -- The state after them keeps the facts of the chain, with the bounds raised by the blocks.
       ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
         (blocks + count) after.state :=
   processSlotsAcross_exists_ok_of_scenarioMember scheduled numbers holds chain.aboveFloor
@@ -2411,22 +2483,36 @@ theorem processSlotsAcross_exists_ok_of_scenarioAt {config : Config} {count : Na
 Above `signerStakeFloor` the budget covers the rewards of any signers. -/
 theorem processSlotsAcross_exists_ok_of_scenarioAboveFloor {config : Config} {count : Nat}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
+    -- The configuration is mainnet with any fork epochs.
     (scheduled : config.RescheduledFrom Config.mainnet)
+    -- The numbers of the scenario hold, up to the fork reached.
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale reached.fork)
+    -- The first state keeps the facts of the chain, after `blocks` blocks.
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
+    -- A history of `count` bounded blocks leads from `forked` to `reached`.
     (chain : ScenarioChainAboveFloor config limits least checks forked count spent reached)
+    -- The blocks spend at most the allowance of the step.
     (spentLe : spent ≤ step.allowance)
+    -- The target slot is after the slot of the state reached.
     (later : reached.state.slot < slot)
     -- The advance ends within the epochs of the chain.
     (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
+    -- At each epoch end of the run, the conditions of the scenario hold.
     (ends : ScenarioEndsAboveFloor config least checks reached
       (slot.toNat - reached.state.slot.toNat))
+    -- The draws of the run end.
     (draws : DrawsEnd config checks reached (slot.toNat - reached.state.slot.toNat))
+    -- Each state from Gloas that the run reaches before its end is sized.
     (sized : StatesSized config checks reached (slot.toNat - reached.state.slot.toNat))
+    -- A run that starts before Altair ends within the epoch limit before Altair.
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
+    -- At a due upgrade from Heze, each stored index names an entry.
     (indices : IzarUpgradeIndices config checks reached (slot.toNat - reached.state.slot.toNat))
+    -- At each due upgrade from Heze, enough validators are registered and the draws end.
     (izarInputs : IzarUpgradeInputs config checks reached (slot.toNat - reached.state.slot.toNat)) :
+    -- The slots advance to the target slot.
     ∃ after, processSlotsAcross config checks reached slot = .ok after ∧
+      -- The state after them keeps the facts of the chain, with the bounds raised by the blocks.
       ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
         (blocks + count) after.state :=
   processSlotsAcross_exists_ok_of_scenarioMember scheduled numbers holds chain spentLe later

@@ -95,7 +95,9 @@ Before Izar the body types bound the names of the slashings, and from Izar the s
 
 The body types also bound the withdrawal and the consolidation requests. -/
 theorem ValidBlock.blockBounded_mainnetObserved {fork : Base.Fork}
+    -- A state at a fork from Gloas on.
     {state : BeaconState Preset.mainnet fork} {gloas : .glamsterdam ≤ fork}
+    -- The block is valid on the state.
     {block : BeaconBlock Preset.mainnet fork} (valid : ValidBlock config checks state gloas block)
     -- The blocks of Izar carry the tag `.pq`, and `.izar` marks a state inside its upgrade.
     (complete : fork ≠ .izar)
@@ -103,6 +105,7 @@ theorem ValidBlock.blockBounded_mainnetObserved {fork : Base.Fork}
     (amount : blockDepositAmount block.body ≤ 2 * 10 ^ 14)
     -- They are at most `2^14 - 2`.
     (count : (block.body.parentExecutionRequests gloas).deposits.data.size ≤ 2 ^ 14 - 2) :
+    -- The body of the block is within the observed limits of mainnet.
     BlockBounded BlockLimits.mainnetObserved block.body := by
   have early : ¬fork < .glamsterdam := Nat.not_lt_of_le gloas
   have consolidations := (block.body.parentExecutionRequests gloas).consolidations.size_le_limit
@@ -221,13 +224,17 @@ theorem exists_scenarioChain_of_valid_pqMainnetObserved
     {forked : ForkedBeaconState Preset.mainnet} {ether : Nat}
     {items : List ((fork : Base.Fork) × SignedBeaconBlock Preset.mainnet fork)}
     {validateResult : Bool}
-    (scheduled : config.RescheduledFrom Config.mainnet) (early : startEpoch ≤ 2 ^ 40)
+    -- The configuration is mainnet with any fork epochs.
+    (scheduled : config.RescheduledFrom Config.mainnet)
+    -- The chain starts at epoch `2^40` or earlier.
+    (early : startEpoch ≤ 2 ^ 40)
     -- The first state has the facts of a chain, and room for the builders and the withdrawals.
     (holds : ChainHolds config (RunStart.mainnetObserved startEpoch) BlockStep.pqMainnetObserved
       (171 * 10 ^ 15) startEpoch blocks forked.state)
     --
     -- `ether` bounds what the builders hold, and at Fulu what the pending deposits can give them.
     (anchor : AnchorRoom (2 ^ 39) (2 ^ 63) ether (171 * 10 ^ 15) forked)
+    -- Before Gloas, `ether` is at least `171 * 10^15`, the budget of the chain facts.
     (waiting : forked.fork < .glamsterdam → 171 * 10 ^ 15 ≤ ether)
     -- The bound is far above the 128,512 slots of 4016 epochs.
     (few : items.length ≤ 2 ^ 32)
@@ -237,14 +244,18 @@ theorem exists_scenarioChain_of_valid_pqMainnetObserved
     -- All blocks together deposit at most 5 million ETH and carry at most 350,000 requests.
     (spentLe : (items.map fun signed => blockSpend signed.2.message.body).foldl (· + ·) 0 ≤
       BlockStep.pqMainnetObserved.allowance)
+    -- Each block is at most 4015 epochs after the first epoch.
     (within : ∀ signed ∈ items, signed.2.message.slot.toNat /
       Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 4015)
+    -- Each block is valid after the ones before it.
     (valid : ValidBlocks config BlockLimits.mainnetObserved (16 * 10 ^ 9) checks engine
       validateResult items forked) :
+    -- The transition accepts every block of the list and reaches `last`.
     ∃ last, items.foldlM (fun state signed => do
         let after ← stateTransitionAcross config checks (engine signed.1) state signed.2
           validateResult
         return ⟨signed.1, after⟩) forked = .ok last ∧
+      -- The run is a history of blocks within the observed limits, as the scenario records it.
       ScenarioChainAboveFloor config BlockLimits.mainnetObserved (16 * 10 ^ 9) checks forked
         items.length ((items.map fun signed => blockSpend signed.2.message.body).foldl (· + ·) 0)
         last := by

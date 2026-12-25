@@ -190,19 +190,26 @@ theorem Run.partialSumsFit {g x : ForkedBeaconState preset} (genesis : Genesis c
 
 The history gives every structural fact, and the conditions bound numbers only. -/
 theorem AnchorRoom.of_genesis {builders index ether budget : Nat}
-    {g forked : ForkedBeaconState Preset.mainnet} (genesis : Genesis config checks g)
-    (run : Run config checks g forked) (fulu : .fusaka ≤ forked.fork)
+    {g forked : ForkedBeaconState Preset.mainnet}
+    -- The state `g` is a genesis state.
+    (genesis : Genesis config checks g)
+    -- A run of steps leads from `g` to the state `forked`.
+    (run : Run config checks g forked)
+    -- The state `forked` is from Fulu on.
+    (fulu : .fusaka ≤ forked.fork)
     -- Each registry holds at most `2^40` entries.
     (validatorsFit : forked.state.validators.data.size ≤ 2 ^ 40) (buildersFit : builders ≤ 2 ^ 40)
     -- The builders are at most `builders`, and hold at most `ether` Gwei.
     (counted : ∀ gloas : .glamsterdam ≤ forked.fork,
       (forked.state.builders gloas).data.size ≤ builders)
+    -- From Gloas the builder balances sum to at most `ether`.
     (held : ∀ gloas : .glamsterdam ≤ forked.fork, builderBalanceSum forked.state gloas ≤ ether)
     -- The next withdrawal index is at most `index`.
     (indexed : ∀ capella : .shapella ≤ forked.fork,
       (forked.state.nextWithdrawalIndex capella).toNat ≤ index)
     -- The budget bounds the weight that each pending payment can reach.
     (weights : .glamsterdam ≤ forked.fork → WeightsWithin budget forked) :
+    -- The state has room to start a chain of blocks within these bounds.
     AnchorRoom builders index ether budget forked where
   pending := by
     have sums := run.partialSumsFit genesis

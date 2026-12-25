@@ -58,11 +58,14 @@ theorem CollectedGroup.validAttestation {data : AttestationData}
     {members : List SingleAttestationPq} {attestation : Attestation preset .pq}
     (group : CollectedGroup config checks state singles data members attestation)
     (within : state.RegistryWithinLimit)
-    -- A slot has a committee position, and one attestation has room for the signature cap.
+    -- A slot has a committee position.
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
+    -- One attestation has room for the signature cap of a block.
     (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
+    -- The group has at most the signature cap of a block in members.
     (few : members.length ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) :
+    -- The attestation is valid on the state.
     ValidAttestation config checks state (by decide) attestation := by
   have recent := group.includable
   obtain ⟨committeesOk, indicesOk, -⟩ :=
@@ -178,10 +181,12 @@ theorem CollectedGroups.validAttestations
     (collected : CollectedGroups config checks state singles slashings groups
       body.attestations.data)
     (within : state.RegistryWithinLimit)
-    -- A slot has a committee position, and one attestation has room for the signature cap.
+    -- A slot has a committee position.
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
+    -- One attestation has room for the signature cap of a block.
     (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat) :
+    -- Each attestation of the block is valid on the state.
     ∀ attestation ∈ body.attestations.data,
       ValidAttestation config checks state (by decide) attestation := by
   intro attestation member
@@ -209,11 +214,14 @@ theorem CollectedGroups.orbitCount
     (collected : CollectedGroups config checks state singles slashings groups
       body.attestations.data)
     (within : state.RegistryWithinLimit)
-    -- A slot has a committee position, and one attestation has room for the signature cap.
+    -- A slot has a committee position.
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
+    -- One attestation has room for the signature cap of a block.
     (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat) :
+    -- The count of the orbit signatures of the block succeeds.
     ∃ count, getOrbitAttestationSignatureCount state (by decide) body = .ok count ∧
+      -- That count is within the orbit cap of a block.
       count ≤ preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := by
   have emitted : ∀ group ∈ groups, ∃ attestation,
       CollectedGroup config checks state singles group.1 group.2 attestation := by

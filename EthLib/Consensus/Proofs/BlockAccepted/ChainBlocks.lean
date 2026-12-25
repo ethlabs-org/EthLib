@@ -176,19 +176,25 @@ theorem ScenarioChainAboveFloor.exists_next_of_valid {fork : Base.Fork} {ether :
     -- The builders and the withdrawal index have room for the payload of the block.
     (buildersFit : builders + Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤
       2 ^ 40)
+    -- The withdrawal index has room for the withdrawals of one payload, below 2^64.
     (indexFits : index + Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat < 2 ^ 64)
     -- The balances of the builders and the builder deposits of the block fit 64 bits together.
     (etherFits : ether + blockBuilderDeposits signed.message.body < 2 ^ 64)
     -- The block is within the allowance and the epochs of the chain, and it is valid.
     (spentLe : spent + blockSpend signed.message.body ≤ step.allowance)
+    -- The epoch of the block is at most the last epoch of the chain.
     (within : signed.message.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
       startEpoch + epochs)
     (next : ValidNextBlock config limits least checks engine validateResult reached signed) :
+    -- The transition accepts the block.
     ∃ after, stateTransitionAcross config checks engine reached signed validateResult =
         .ok after ∧
+      -- The chain with the block is again a chain of accepted blocks.
       ScenarioChainAboveFloor config limits least checks forked (count + 1)
         (spent + blockSpend signed.message.body) ⟨fork, after⟩ ∧
+      -- The block is from Gloas or later.
       .glamsterdam ≤ fork ∧
+      -- The state after the block has the room, with the payload of the block added.
       AnchorRoom (builders + Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat)
         (index + Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat)
         (ether + blockBuilderDeposits signed.message.body) budget ⟨fork, after⟩ := by
@@ -305,6 +311,7 @@ theorem exists_scenarioChain_of_valid {ether : Nat}
     -- The builders and the withdrawal index have room for the payload of each block.
     (buildersFit : builders + items.length *
       Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤ 2 ^ 40)
+    -- The withdrawal index has room for the withdrawals of each payload, below 2^64.
     (indexFits : index + items.length *
       Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat < 2 ^ 64)
     -- The balances of the builders and all builder deposits fit 64 bits together.
@@ -313,13 +320,16 @@ theorem exists_scenarioChain_of_valid {ether : Nat}
     -- The blocks are within the allowance and the epochs of the chain, and each is valid.
     (spentLe : (items.map fun signed => blockSpend signed.2.message.body).foldl (· + ·) spent ≤
       step.allowance)
+    -- The epoch of each block is at most the last epoch of the chain.
     (within : ∀ signed ∈ items, signed.2.message.slot.toNat /
       Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
     (valid : ValidBlocks config limits least checks engine validateResult items reached) :
+    -- The transition accepts each block in turn, and reaches a last state.
     ∃ last, items.foldlM (fun state signed => do
         let after ← stateTransitionAcross config checks (engine signed.1) state signed.2
           validateResult
         return ⟨signed.1, after⟩) reached = .ok last ∧
+      -- The chain with the blocks is again a chain of accepted blocks.
       ScenarioChainAboveFloor config limits least checks forked (count + items.length)
         ((items.map fun signed => blockSpend signed.2.message.body).foldl (· + ·) spent) last := by
   induction items generalizing count spent reached builders index ether with
@@ -374,8 +384,10 @@ theorem processSlotsAcross_exists_ok_of_validBlocks {ether : Nat}
     -- Before Gloas, the pending deposits can become builders at the upgrade.
     (waiting : forked.fork < .glamsterdam →
       start.load + 2 * step.allowance.load ≤ builders ∧ budget ≤ ether)
+    -- The builders have room for the builder deposit requests of each payload, up to 2^40.
     (buildersFit : builders + items.length *
       Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤ 2 ^ 40)
+    -- The withdrawal index has room for the withdrawals of each payload, below 2^64.
     (indexFits : index + items.length *
       Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat < 2 ^ 64)
     -- The balances of the builders and all builder deposits fit 64 bits together.
@@ -384,13 +396,16 @@ theorem processSlotsAcross_exists_ok_of_validBlocks {ether : Nat}
     -- The blocks are within the allowance and the epochs of the chain, and each is valid.
     (spentLe : (items.map fun signed => blockSpend signed.2.message.body).foldl (· + ·) 0 ≤
       step.allowance)
+    -- The epoch of each block is at most the last epoch of the chain.
     (within : ∀ signed ∈ items, signed.2.message.slot.toNat /
       Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
     (valid : ValidBlocks config limits least checks engine validateResult items forked) :
+    -- The transition accepts each block in turn, and reaches a last state.
     ∃ last, items.foldlM (fun state signed => do
         let after ← stateTransitionAcross config checks (engine signed.1) state signed.2
           validateResult
         return ⟨signed.1, after⟩) forked = .ok last ∧
+      -- The slots to a later slot within the epochs pass, when the conditions on the way hold.
       ∀ slot : Slot, last.state.slot < slot →
         slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
         ScenarioEndsAboveFloor config least checks last (slot.toNat - last.state.slot.toNat) →

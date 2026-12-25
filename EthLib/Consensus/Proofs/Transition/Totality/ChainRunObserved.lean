@@ -321,12 +321,15 @@ The other premises are those of `processSlotsAcross_exists_ok_of_chain_pqMainnet
 theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObserved {startEpoch blocks count : Nat}
     {spent : ChainSpend}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
+    -- The first epoch of the chain is at most `2^40`.
     (early : startEpoch ≤ 2 ^ 40)
     (holds : ChainHolds Config.mainnet (RunStart.mainnetObserved startEpoch)
       BlockStep.pqMainnetObserved (171 * 10 ^ 15) startEpoch blocks forked.state)
     (chain : ScenarioChainWithin BlockLimits.mainnetObserved (16 * 10 ^ 9) checks forked count spent
       reached)
+    -- The blocks of the chain spend at most the allowance of the step.
     (spentLe : spent ≤ BlockStep.pqMainnetObserved.allowance)
+    -- The target slot is after the slot of the reached state.
     (later : reached.state.slot < slot)
     -- The advance ends at most 4015 epochs past the first epoch of the chain.
     (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 4015)
@@ -335,7 +338,9 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObserved {startEpoch bloc
     (draws : DrawsEnd Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (sized : StatesSized Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat)) :
+    -- The slots up to the target slot process.
     ∃ after, processSlotsAcross Config.mainnet checks reached slot = .ok after ∧
+      -- The facts of the chain then hold after the slots, counting its blocks and what they spend.
       ChainHolds Config.mainnet ((RunStart.mainnetObserved startEpoch).spend spent)
         (BlockStep.pqMainnetObserved.spend spent) (171 * 10 ^ 15) startEpoch (blocks + count)
         after.state :=
@@ -353,12 +358,15 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled {config
     {startEpoch blocks count : Nat} {spent : ChainSpend}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
     (scheduled : config.RescheduledFrom Config.mainnet)
+    -- The first epoch of the chain is at most `2^40`.
     (early : startEpoch ≤ 2 ^ 40)
     (holds : ChainHolds config (RunStart.mainnetObserved startEpoch)
       BlockStep.pqMainnetObserved (171 * 10 ^ 15) startEpoch blocks forked.state)
     (chain : ScenarioChainWithinAt config BlockLimits.mainnetObserved (16 * 10 ^ 9) checks forked
       count spent reached)
+    -- The blocks of the chain spend at most the allowance of the step.
     (spentLe : spent ≤ BlockStep.pqMainnetObserved.allowance)
+    -- The target slot is after the slot of the reached state.
     (later : reached.state.slot < slot)
     -- The advance ends at most 4015 epochs past the first epoch of the chain.
     (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 4015)
@@ -369,7 +377,9 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled {config
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
     (indices : IzarUpgradeIndices config checks reached (slot.toNat - reached.state.slot.toNat))
     (izarInputs : IzarUpgradeInputs config checks reached (slot.toNat - reached.state.slot.toNat)) :
+    -- The slots up to the target slot process.
     ∃ after, processSlotsAcross config checks reached slot = .ok after ∧
+      -- The facts of the chain then hold after the slots, counting its blocks and what they spend.
       ChainHolds config ((RunStart.mainnetObserved startEpoch).spend spent)
         (BlockStep.pqMainnetObserved.spend spent) (171 * 10 ^ 15) startEpoch (blocks + count)
         after.state :=
@@ -427,6 +437,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_star
     {startEpoch blocks count : Nat} {spent : ChainSpend}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
     (scheduled : config.RescheduledFrom Config.mainnet)
+    -- The first epoch of the chain is at most `2^40`.
     (early : startEpoch ≤ 2 ^ 40)
     (holds : ChainHolds config (RunStart.mainnetObserved startEpoch)
       BlockStep.pqMainnetObserved (171 * 10 ^ 15) startEpoch blocks forked.state)
@@ -434,7 +445,9 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_star
     (facts : forked.fork < .izar → IzarUpgradeStart forked.state)
     (chain : ScenarioChainAboveFloor config BlockLimits.mainnetObserved (16 * 10 ^ 9) checks forked
       count spent reached)
+    -- The blocks of the chain spend at most the allowance of the step.
     (spentLe : spent ≤ BlockStep.pqMainnetObserved.allowance)
+    -- The target slot is after the slot of the reached state.
     (later : reached.state.slot < slot)
     -- The advance ends at most 4015 epochs past the first epoch of the chain.
     (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 4015)
@@ -450,7 +463,9 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_star
     -- Each search that has a validator to pick ends, which depends on hashes.
     (draws : DrawsEndOfCandidates config checks reached (slot.toNat - reached.state.slot.toNat))
     (izarInputs : IzarUpgradeInputs config checks reached (slot.toNat - reached.state.slot.toNat)) :
+    -- The slots up to the target slot process.
     ∃ after, processSlotsAcross config checks reached slot = .ok after ∧
+      -- The facts of the chain then hold after the slots, counting its blocks and what they spend.
       ChainHolds config ((RunStart.mainnetObserved startEpoch).spend spent)
         (BlockStep.pqMainnetObserved.spend spent) (171 * 10 ^ 15) startEpoch (blocks + count)
         after.state := by
@@ -471,6 +486,7 @@ It is `processSlotsAcross_exists_ok_of_chain_pqMainnetWide_of_start` with the ob
 theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObserved_of_start
     {startEpoch blocks count : Nat} {spent : ChainSpend}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
+    -- The first epoch of the chain is at most `2^40`.
     (early : startEpoch ≤ 2 ^ 40)
     (holds : ChainHolds Config.mainnet (RunStart.mainnetObserved startEpoch)
       BlockStep.pqMainnetObserved (171 * 10 ^ 15) startEpoch blocks forked.state)
@@ -479,7 +495,9 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObserved_of_start
       (forked.state.builderPqRegistrations heze).data.size ≤ 2 ^ 64)
     (chain : ScenarioChainAboveFloor Config.mainnet BlockLimits.mainnetObserved (16 * 10 ^ 9) checks
       forked count spent reached)
+    -- The blocks of the chain spend at most the allowance of the step.
     (spentLe : spent ≤ BlockStep.pqMainnetObserved.allowance)
+    -- The target slot is after the slot of the reached state.
     (later : reached.state.slot < slot)
     -- The advance ends at most 4015 epochs past the first epoch of the chain.
     (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 4015)
@@ -497,7 +515,9 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObserved_of_start
     -- Each search that has a validator to pick ends, which depends on hashes.
     (draws : DrawsEndOfCandidates Config.mainnet checks reached
       (slot.toNat - reached.state.slot.toNat)) :
+    -- The slots up to the target slot process.
     ∃ after, processSlotsAcross Config.mainnet checks reached slot = .ok after ∧
+      -- The facts of the chain then hold after the slots, counting its blocks and what they spend.
       ChainHolds Config.mainnet ((RunStart.mainnetObserved startEpoch).spend spent)
         (BlockStep.pqMainnetObserved.spend spent) (171 * 10 ^ 15) startEpoch (blocks + count)
         after.state :=
@@ -521,14 +541,18 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_gene
     (scheduled : config.RescheduledFrom Config.mainnet)
     -- The chain runs from genesis to the state where the window of 4015 epochs starts.
     (genesis : Genesis config .bls g) (run : Run config .bls g forked)
+    -- The start state is at Altair or later.
     (altair : .altair ≤ forked.fork)
+    -- The epoch of the start state is at most `2^40`.
     (early : (getCurrentEpoch forked.state).toNat ≤ 2 ^ 40)
     -- The numbers of the start state are within those of `RunStart.mainnetObserved`.
     (bounded : RunBounded config (RunStart.mainnetObserved (getCurrentEpoch forked.state).toNat)
       (171 * 10 ^ 15) 0 forked.state)
     (chain : ScenarioChainAboveFloor config BlockLimits.mainnetObserved (16 * 10 ^ 9) .bls forked
       count spent reached)
+    -- The blocks of the chain spend at most the allowance of the step.
     (spentLe : spent ≤ BlockStep.pqMainnetObserved.allowance)
+    -- The target slot is after the slot of the reached state.
     (later : reached.state.slot < slot)
     -- The advance ends at most 4015 epochs past the epoch of the start state.
     (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
@@ -545,7 +569,9 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_gene
     -- Each search that has a validator to pick ends, which depends on hashes.
     (draws : DrawsEndOfKeys config .bls reached (slot.toNat - reached.state.slot.toNat))
     (izarInputs : IzarUpgradeInputs config .bls reached (slot.toNat - reached.state.slot.toNat)) :
+    -- The slots up to the target slot process.
     ∃ after, processSlotsAcross config .bls reached slot = .ok after ∧
+      -- The facts of the chain then hold after the slots, counting its blocks and what they spend.
       ChainHolds config
         ((RunStart.mainnetObserved (getCurrentEpoch forked.state).toNat).spend spent)
         (BlockStep.pqMainnetObserved.spend spent) (171 * 10 ^ 15)

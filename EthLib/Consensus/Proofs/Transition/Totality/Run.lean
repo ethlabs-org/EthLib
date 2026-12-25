@@ -179,10 +179,13 @@ private theorem RunHolds.signers {start : RunStart} {budget startEpoch : Nat} {f
 /-- The signers of a run meet the epoch ends of a chain, which also accept enough active stake. -/
 private theorem RunHolds.signersOrStake {start : RunStart} {budget startEpoch rise : Nat}
     {fork : Fork} {state : BeaconState preset fork}
+    -- A state of a run.
     (holds : RunHolds config start budget startEpoch state)
+    -- In the first two epochs of the run, the signers before PQ hold at most the active balance.
     (signers : (getCurrentEpoch state).toNat < startEpoch + 2 →
       (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot state = .ok cached → fork < .pq → SignersWithinActive cached) :
+    -- At an epoch end before PQ, the signers are within the active balance, or the stake covers.
     (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       ∀ cached, processSlot state = .ok cached → fork < .pq →
         SignersWithinActive cached ∨ StakeCovers budget rise cached :=

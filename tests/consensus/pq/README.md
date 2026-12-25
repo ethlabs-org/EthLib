@@ -187,9 +187,6 @@ Those tests write no vectors, so `generator/izar_unittest_vectors.py` records th
 
 `fulu/`, `gloas/` and `heze/` hold the EIP-8560 boundary of PRs 6081 and 6090, in gossip and in `on_block`.
 
-`knownDisagreements` in `scripts/KnownAnswers/Reftests.lean` lists the cases on which EthLib disagrees, each with its reason.
-A listed case that agrees fails the run.
-
 ### What no case covers
 
 - `genesis`, `light_client`, `merkle_proof` and `sync`: the specification writes no Izar case for them.

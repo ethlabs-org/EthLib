@@ -86,14 +86,17 @@ theorem ChainHolds.attestationRoom (gloas : .glamsterdam ≤ fork) {scale : Nat}
     {engine : ExecutionEngine Preset.mainnet fork} {block : BeaconBlock Preset.mainnet fork}
     {first : BeaconState Preset.mainnet fork}
     (conditions : ChainConditions Preset.mainnet config start step budget epochs lastEpoch)
+    -- The epochs of the chain end no later than the last epoch of the conditions.
     (fits : startEpoch + epochs ≤ lastEpoch)
     (holds : ChainHolds config start step budget startEpoch blocks state)
     -- One more block is within the most blocks of the chain.
     (raised : blocks + 1 ≤ Preset.mainnet.chainBlocks epochs)
+    -- The epoch of the state is at most the last epoch of the chain.
     (within : (getCurrentEpoch state).toNat ≤ startEpoch + epochs)
     (bounded : BlockBounded limits block.body)
     -- From PQ the registry bounds the scaling of the rewards of the orbit.
     (few : state.validators.data.size < 2 ^ 26)
+    -- From PQ the registry holds at most scale times the orbit size.
     (seats : .pq ≤ fork → state.validators.data.size ≤ scale * config.ORBIT_SIZE.toNat)
     -- The rewards of the attestations of one block fit on top of the balances.
     (rewards : attestationBudget config start step limits budget epochs +
@@ -107,6 +110,7 @@ theorem ChainHolds.attestationRoom (gloas : .glamsterdam ≤ fork) {scale : Nat}
     (paid : PaymentRoom state)
     (turned : SlashingTurn config checks engine state block
       block.body.attesterSlashings.data.size first) :
+    -- The state after the slashings has room for the attestations of the block.
     AttestationRoom (attestationBudget config start step limits budget epochs)
       (start.scores + config.INACTIVITY_SCORE_BIAS.toNat * epochs) scale
       (attesterCap Preset.mainnet fork) first := by

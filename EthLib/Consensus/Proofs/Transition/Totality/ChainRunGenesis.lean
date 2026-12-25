@@ -147,13 +147,27 @@ The history proves the other facts of `ChainHolds`.
 The state is from Altair on, so it has no pending attestation. -/
 theorem ChainHolds.of_genesis {checks : SignatureChecks} {g x : ForkedBeaconState preset}
     {start : RunStart} {step : BlockStep} {budget : Nat}
-    (genesis : Genesis config checks g) (run : Run config checks g x) (altair : .altair ≤ x.fork)
-    (caps : CapOrder preset) (window : RingWindow preset)
+    -- The state `g` is a genesis state.
+    (genesis : Genesis config checks g)
+    -- A run of steps leads from `g` to the state `x`.
+    (run : Run config checks g x)
+    -- The state `x` is from Altair on.
+    (altair : .altair ≤ x.fork)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The preset has the ring window of attesting sets.
+    (window : RingWindow preset)
+    -- The Electra cap is at most the Izar cap.
     (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The attestation inclusion delay is positive.
     (inclusion : 0 < preset.MIN_ATTESTATION_INCLUSION_DELAY.toNat)
+    -- The validator withdrawability delay is positive.
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The numbers of `x` are within the bounds of the run, with no epoch elapsed.
     (bounded : RunBounded config start budget 0 x.state)
+    -- The sum of the effective balances of `x` is within the budget.
     (budgeted : effectiveBalanceSum x.state ≤ budget) :
+    -- The state `x` starts a chain at its own epoch, with no block yet.
     ChainHolds config start step budget (getCurrentEpoch x.state).toNat 0 x.state := by
   have early : g.fork < .pq := Nat.lt_trans genesis.before (by decide)
   refine RunHolds.toChainHolds_step (startEpoch := (getCurrentEpoch x.state).toNat)
@@ -271,17 +285,23 @@ The theorem covers the crossing into Izar only when no block follows it. -/
 theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis
     {count : Nat} {spent : ChainSpend}
     {g forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
+    -- The configuration is the mainnet one with any fork epochs.
     (scheduled : config.RescheduledFrom Config.mainnet)
     -- The chain runs from genesis to the state where the window of 4441 epochs starts.
     (genesis : Genesis config .bls g) (run : Run config .bls g forked)
+    -- The start state is from Altair on.
     (altair : .altair ≤ forked.fork)
+    -- Its epoch is at most `2^40`.
     (early : (getCurrentEpoch forked.state).toNat ≤ 2 ^ 40)
     -- The numbers of the start state are within those of `RunStart.mainnetWide`.
     (bounded : RunBounded config (RunStart.mainnetWide (getCurrentEpoch forked.state).toNat)
       (171 * 10 ^ 15) 0 forked.state)
+    -- A chain of `count` blocks, which spend `spent`, leads from the start state to `reached`.
     (chain : ScenarioChainAboveFloor config BlockLimits.mainnetWide (16 * 10 ^ 9) .bls forked
       count spent reached)
+    -- The blocks of the chain spend at most the allowance of the block step.
     (spentLe : spent ≤ BlockStep.pqMainnetWide.allowance)
+    -- The slot to reach is after the slot of the last state of the chain.
     (later : reached.state.slot < slot)
     -- The advance ends at most 4441 epochs past the epoch of the start state.
     (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
@@ -297,8 +317,11 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis
     (enough : EnoughActiveAtEnds config .bls reached (slot.toNat - reached.state.slot.toNat))
     -- Each search that has a validator to pick ends, which depends on hashes.
     (draws : DrawsEndOfKeys config .bls reached (slot.toNat - reached.state.slot.toNat))
+    -- Each prefix of the advance meets the inputs of its next Izar upgrade.
     (izarInputs : IzarUpgradeInputs config .bls reached (slot.toNat - reached.state.slot.toNat)) :
+    -- Processing the slots from the last state of the chain to the slot succeeds.
     ∃ after, processSlotsAcross config .bls reached slot = .ok after ∧
+      -- The state after holds the facts of a chain of `count` blocks from the start state.
       ChainHolds config
         ((RunStart.mainnetWide (getCurrentEpoch forked.state).toNat).spend spent)
         (BlockStep.pqMainnetWide.spend spent) (171 * 10 ^ 15)

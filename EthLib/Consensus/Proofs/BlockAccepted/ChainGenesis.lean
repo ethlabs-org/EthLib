@@ -79,15 +79,25 @@ def ValidBlocksOfHistory (config : Config) (limits : BlockLimits) (least : Nat)
 private theorem ValidNextBlockOfHistory.validNextBlock {fork : Fork}
     {engine : ExecutionEngine Preset.mainnet fork} {validateResult : Bool}
     {g forked reached : ForkedBeaconState Preset.mainnet}
-    {signed : SignedBeaconBlock Preset.mainnet fork} (member : MainnetMember config)
+    {signed : SignedBeaconBlock Preset.mainnet fork}
+    -- The configuration is mainnet with its fork epochs moved.
+    (member : MainnetMember config)
+    -- The numbers of the scenario hold, with PQ as the fork of the last block.
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale .pq)
+    -- A run from genesis reaches the state where the chain starts.
     (genesis : Genesis config .bls g) (run : Run config .bls g forked)
+    -- The bounds of the chain hold at that state.
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
+    -- A chain of blocks above the floor goes from that state to the reached state.
     (chain : ScenarioChainAboveFloor config limits least .bls forked count spent reached)
+    -- The chain so far spends at most the allowance of a step.
     (spentLe : spent ≤ step.allowance)
+    -- The epoch of the block is at most `epochs` past the start epoch.
     (within : signed.message.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
       startEpoch + epochs)
+    -- The block meets the conditions that the history does not prove.
     (next : ValidNextBlockOfHistory config limits least engine validateResult reached signed) :
+    -- The block then meets all the conditions of a next block.
     ValidNextBlock config limits least .bls engine validateResult reached signed := by
   have later := UInt64.lt_iff_toNat_lt.mp next.later
   have reachedFork : reached.fork ≤ .pq := by
@@ -144,16 +154,25 @@ private theorem ValidNextBlockOfHistory.validNextBlock {fork : Fork}
 private theorem validBlocks_of_history {engine : ∀ fork, ExecutionEngine Preset.mainnet fork}
     {validateResult : Bool} {g forked reached : ForkedBeaconState Preset.mainnet}
     {items : List ((fork : Fork) × SignedBeaconBlock Preset.mainnet fork)}
+    -- The configuration is mainnet with its fork epochs moved.
     (member : MainnetMember config)
+    -- The numbers of the scenario hold, with PQ as the fork of the last block.
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale .pq)
+    -- A run from genesis reaches the state where the chain starts.
     (genesis : Genesis config .bls g) (run : Run config .bls g forked)
+    -- The bounds of the chain hold at that state.
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
+    -- A chain of blocks above the floor goes from that state to the reached state.
     (chain : ScenarioChainAboveFloor config limits least .bls forked count spent reached)
+    -- The chain so far and the blocks of the list spend at most the allowance of a step.
     (spentLe : (items.map fun signed => blockSpend signed.2.message.body).foldl (· + ·) spent ≤
       step.allowance)
+    -- The epoch of each block is at most `epochs` past the start epoch.
     (within : ∀ signed ∈ items, signed.2.message.slot.toNat /
       Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
+    -- Each block meets the conditions that the history does not prove.
     (valid : ValidBlocksOfHistory config limits least engine validateResult items reached) :
+    -- The blocks then meet all the conditions of valid blocks.
     ValidBlocks config limits least .bls engine validateResult items reached := by
   induction items generalizing count spent reached with
   | nil => trivial
@@ -240,7 +259,10 @@ theorem exists_ok_of_validBlocks_of_genesis {engine : ∀ fork, ExecutionEngine 
     {items : List ((fork : Fork) × SignedBeaconBlock Preset.mainnet fork)}
     (scheduled : config.RescheduledFrom Config.mainnet)
     (genesis : Genesis config .bls g) (run : Run config .bls g forked)
-    (fulu : .fusaka ≤ forked.fork) (window : WindowBounded config forked items)
+    -- The start state is at Fulu or later.
+    (fulu : .fusaka ≤ forked.fork)
+    -- The start state and the blocks are within the bounds of one window.
+    (window : WindowBounded config forked items)
     -- Before Izar an epoch end asks for the signers only below 3 million ETH of active stake.
     --
     -- From Izar it asks for 16 ETH of active stake for each orbit candidate, and 16 ETH in total.
@@ -248,10 +270,12 @@ theorem exists_ok_of_validBlocks_of_genesis {engine : ∀ fork, ExecutionEngine 
     -- The signers of the previous epoch may have at most 19,456 ETH above the active stake.
     (valid : ValidBlocksOfHistory config BlockLimits.mainnetObserved (16 * 10 ^ 9) engine
       validateResult items forked) :
+    -- The blocks process one after another and reach a last state.
     ∃ last, items.foldlM (fun state signed => do
         let after ← stateTransitionAcross config .bls (engine signed.1) state signed.2
           validateResult
         return ⟨signed.1, after⟩) forked = .ok last ∧
+      -- Each later slot of the window processes from it, under the conditions on its slots.
       ∀ slot : Slot, last.state.slot < slot →
         slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
           (getCurrentEpoch forked.state).toNat + 4015 →
@@ -388,10 +412,16 @@ theorem exists_ok_of_validWindows_of_genesis
     {windows : List (List ((fork : Fork) × SignedBeaconBlock Preset.mainnet fork))}
     (scheduled : config.RescheduledFrom Config.mainnet)
     (genesis : Genesis config .bls g) (run : Run config .bls g forked)
-    (fulu : .fusaka ≤ forked.fork) (valid : ValidWindows config engine windows forked) :
+    -- The start state is at Fulu or later.
+    (fulu : .fusaka ≤ forked.fork)
+    -- Each list of blocks is valid in its window.
+    (valid : ValidWindows config engine windows forked) :
+    -- All the blocks process one after another and reach a last state.
     ∃ last, windows.flatten.foldlM (fun state signed => do
         let after ← stateTransitionAcross config .bls (engine signed.1) state signed.2 true
-        return ⟨signed.1, after⟩) forked = .ok last ∧ Nonempty (Run config .bls g last) := by
+        return ⟨signed.1, after⟩) forked = .ok last ∧
+      -- A run from genesis reaches the last state.
+      Nonempty (Run config .bls g last) := by
   induction windows generalizing forked with
   | nil => exact ⟨forked, rfl, ⟨run⟩⟩
   | cons items rest ih =>

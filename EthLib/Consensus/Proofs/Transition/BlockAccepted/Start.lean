@@ -162,13 +162,23 @@ theorem operationsInput_exists_of_valid [LawfulSszType (BeaconBlockBody preset f
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
     {engine : ExecutionEngine preset fork}
     {state : BeaconState preset fork} {block : BeaconBlock preset fork}
+    -- The fork is Gloas or later.
     {gloas : .glamsterdam ≤ fork}
-    (slots : preset.SLOTS_PER_EPOCH ≠ 0) (fits : preset.WithdrawalsFit)
+    -- An epoch has at least one slot.
+    (slots : preset.SLOTS_PER_EPOCH ≠ 0)
+    -- The withdrawals of the preset fit in their bounds.
+    (fits : preset.WithdrawalsFit)
+    -- The header of the block is valid on the state.
     (header : ValidHeader config checks state block)
+    -- The block takes its parent payload as it should.
     (parent : ValidParent config state gloas block.body)
+    -- The bid of the block is valid on the state.
     (bid : ValidBid config checks state gloas block.body)
+    -- The state has what the steps before the operations need.
     (room : StartRoom config state gloas block.body)
+    -- The withdrawal and consolidation requests of the parent payload succeed.
     (requests : ParentRequestsPass config state gloas block.body) :
+    -- Then the steps before the operations succeed and give the state that the operations start at.
     ∃ input, OperationsInput config checks engine state block input := by
   obtain ⟨parented, parentOk, hash⟩ := processParentExecutionPayload_exists_ok (checks := checks)
     slots parent room.builders requests room.validators

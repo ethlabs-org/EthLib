@@ -193,12 +193,20 @@ variable {start : RunStart} {step : BlockStep} {limits : BlockLimits}
 
 The set of the previous epoch is empty, so no signer counts and the orbit has no candidate. -/
 private theorem ScenarioNumbers.epochOpen_of_previousSetEmpty (member : MainnetMember config)
+    -- The numbers of the scenario.
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale last)
+    -- A state, and a chain that spent no more than its allowance.
     {state : BeaconState Preset.mainnet fork} (spentLe : spent ≤ step.allowance)
+    -- The state keeps the facts of the chain with what it spent, after `blocks` blocks.
     (holds : ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
       blocks state)
-    (within : (getCurrentEpoch state).toNat ≤ startEpoch + epochs) (pq : .pq ≤ fork)
+    -- The current epoch is within the epochs of the chain.
+    (within : (getCurrentEpoch state).toNat ≤ startEpoch + epochs)
+    -- The state is at PQ or later.
+    (pq : .pq ≤ fork)
+    -- Each read of the attesting set of the previous epoch gives the empty set.
     (empty : PreviousSetEmpty state) :
+    -- Then the state meets the open inputs of its epoch.
     PqEpochOpenAt config checks (start.spend spent) (step.spend spent) budget epochs state pq := by
   have cond := numbers.conditionsAt member |>.spend spentLe
   have run := holds.run cond within
@@ -407,7 +415,9 @@ private theorem processSlotsAcross_exists_ok_of_scenarioEmpty {count first : Nat
       (start.chainTop Preset.mainnet step epochs) budget epochs)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     (chain : ScenarioChainAboveFloor config limits least checks forked count spent reached)
+    -- The chain spent no more than its allowance.
     (spentLe : spent ≤ step.allowance)
+    -- The slot is after the slot of the state reached.
     (later : reached.state.slot < slot)
     -- The advance ends within the epochs of the chain.
     (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
@@ -425,7 +435,9 @@ private theorem processSlotsAcross_exists_ok_of_scenarioEmpty {count first : Nat
       (min (slot.toNat - reached.state.slot.toNat) (64 - reached.state.slot.toNat % 32)))
     (draws : DrawsEnd config checks reached (slot.toNat - reached.state.slot.toNat))
     (izarInputs : IzarUpgradeInputs config checks reached (slot.toNat - reached.state.slot.toNat)) :
+    -- The slots up to `slot` succeed from the state reached.
     ∃ after, processSlotsAcross config checks reached slot = .ok after ∧
+      -- The state after keeps the facts of the chain with what it spent, after all its blocks.
       ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
         (blocks + count) after.state := by
   have lt := UInt64.lt_iff_toNat_lt.mp later
@@ -650,6 +662,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start
     {startEpoch blocks count : Nat} {spent : ChainSpend}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
     (scheduled : config.RescheduledFrom Config.mainnet)
+    -- The chain starts at an epoch of at most 2^40.
     (early : startEpoch ≤ 2 ^ 40)
     (holds : ChainHolds config (RunStart.mainnetWide startEpoch)
       BlockStep.pqMainnetWide (171 * 10 ^ 15) startEpoch blocks forked.state)
@@ -657,7 +670,9 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start
     (facts : forked.fork < .izar → IzarUpgradeStart forked.state)
     (chain : ScenarioChainAboveFloor config BlockLimits.mainnetWide (16 * 10 ^ 9) checks forked
       count spent reached)
+    -- The chain spent no more than its allowance.
     (spentLe : spent ≤ BlockStep.pqMainnetWide.allowance)
+    -- The slot is after the slot of the state reached.
     (later : reached.state.slot < slot)
     -- The advance ends at most 4441 epochs past the first epoch of the chain.
     (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 4441)
@@ -673,7 +688,9 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start
     -- Each search that has a validator to pick ends, which depends on hashes.
     (draws : DrawsEndOfCandidates config checks reached (slot.toNat - reached.state.slot.toNat))
     (izarInputs : IzarUpgradeInputs config checks reached (slot.toNat - reached.state.slot.toNat)) :
+    -- The slots up to `slot` succeed from the state reached.
     ∃ after, processSlotsAcross config checks reached slot = .ok after ∧
+      -- The state after keeps the facts of the chain with what it spent, after all its blocks.
       ChainHolds config ((RunStart.mainnetWide startEpoch).spend spent)
         (BlockStep.pqMainnetWide.spend spent) (171 * 10 ^ 15) startEpoch (blocks + count)
         after.state := by
@@ -700,6 +717,7 @@ What stays then is `enough`, `draws` and the floors at the first two epoch ends.
 theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWide_of_start
     {startEpoch blocks count : Nat} {spent : ChainSpend}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
+    -- The chain starts at an epoch of at most 2^40.
     (early : startEpoch ≤ 2 ^ 40)
     (holds : ChainHolds Config.mainnet (RunStart.mainnetWide startEpoch)
       BlockStep.pqMainnetWide (171 * 10 ^ 15) startEpoch blocks forked.state)
@@ -708,7 +726,9 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWide_of_start
       (forked.state.builderPqRegistrations heze).data.size ≤ 2 ^ 64)
     (chain : ScenarioChainAboveFloor Config.mainnet BlockLimits.mainnetWide (16 * 10 ^ 9) checks
       forked count spent reached)
+    -- The chain spent no more than its allowance.
     (spentLe : spent ≤ BlockStep.pqMainnetWide.allowance)
+    -- The slot is after the slot of the state reached.
     (later : reached.state.slot < slot)
     -- The advance ends at most 4441 epochs past the first epoch of the chain.
     (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 4441)
@@ -726,7 +746,9 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWide_of_start
     -- Each search that has a validator to pick ends, which depends on hashes.
     (draws : DrawsEndOfCandidates Config.mainnet checks reached
       (slot.toNat - reached.state.slot.toNat)) :
+    -- The slots up to `slot` succeed from the state reached.
     ∃ after, processSlotsAcross Config.mainnet checks reached slot = .ok after ∧
+      -- The state after keeps the facts of the chain with what it spent, after all its blocks.
       ChainHolds Config.mainnet ((RunStart.mainnetWide startEpoch).spend spent)
         (BlockStep.pqMainnetWide.spend spent) (171 * 10 ^ 15) startEpoch (blocks + count)
         after.state :=

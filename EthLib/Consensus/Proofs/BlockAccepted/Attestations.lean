@@ -120,15 +120,22 @@ structure AttestationRoom (budget scoreBound scale signers : Nat)
 /-- The committees of an attestation have the total size that its bits number. -/
 private theorem attestationCommitteesSize_of_committees {data : AttestationData}
     {bits : Array Bool} {count : UInt64}
+    -- The target epoch has `count` committees per slot.
     (countOk : getCommitteeCountPerSlotChecked state data.target.epoch = .ok count) :
+    -- Take committee indices, their committees and an offset into the bits.
     ∀ {indices : List CommitteeIndex} {committees : List (Array ValidatorIndex)} (offset : Nat),
+      -- Each index gives its committee at the slot of the data.
       List.Forall₂ (fun index committee =>
         getBeaconCommittee state data.slot index = .ok committee) indices committees →
+      -- Each index is below the count.
       (∀ index ∈ indices, index < count) →
+      -- The committees fit in the bits after the offset.
       offset + (committees.map (·.size)).sum ≤ bits.size →
+      -- Each committee has a set bit among its own bits.
       (∀ (k : Nat) (committee : Array ValidatorIndex), committees[k]? = some committee →
         ∃ j < committee.size,
           bits[offset + ((committees.take k).map (·.size)).sum + j]? = some true) →
+      -- The size computed from the offset is the offset plus the total size of the committees.
       attestationCommitteesSize state data bits indices offset =
         .ok (offset + (committees.map (·.size)).sum)
   | _, _, offset, .nil, _, _, _ => by simp [attestationCommitteesSize_nil]
@@ -203,14 +210,21 @@ theorem ValidAttestation.indexed {electra : .pectra ≤ fork} {attestation : Att
 
 /-- **A valid attestation succeeds**, in a state with room for its attesters. -/
 theorem processAttestation_exists_ok_of_valid {budget scoreBound scale signers own : Nat}
-    {electra : .pectra ≤ fork} (gloas : .glamsterdam ≤ fork)
+    -- The fork is Electra or later.
+    {electra : .pectra ≤ fork}
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
     {attestation : Attestation preset fork} (parentSlot : Slot)
+    -- The state has room for `signers` attesters.
     (room : AttestationRoom budget scoreBound scale signers state)
     -- The room covers its attesters.
     (counted : own ≤ signers)
+    -- The attestation has at most `own` attesters.
     (attesting : ∀ attesters, getAttestingIndices state attestation = .ok attesters →
       attesters.length ≤ own)
+    -- The attestation is valid in the state.
     (valid : ValidAttestation config checks state electra attestation) :
+    -- Processing the attestation succeeds.
     ∃ after, processAttestation config checks state parentSlot attestation = .ok after := by
   have early := valid.data.early
   have delay := room.delay
@@ -278,14 +292,22 @@ theorem processAttestation_exists_ok_of_valid {budget scoreBound scale signers o
 
 It also changes only balances, flags and pending payments. -/
 private theorem AttestationRoom.step {budget scoreBound scale signers own : Nat}
+    -- The fork is Gloas or later.
     (gloas : .glamsterdam ≤ fork) {attestation : Attestation preset fork} {parentSlot : Slot}
+    -- The state has room for `signers` attesters.
     (room : AttestationRoom budget scoreBound scale signers state)
+    -- The room covers the attesters of the attestation.
     (counted : own ≤ signers)
+    -- The attestation has at most `own` attesters.
     (attesters : ∀ attesters, getAttestingIndices state attestation = .ok attesters →
       attesters.length ≤ own)
+    -- Processing the attestation gives the state `after`.
     (ok : processAttestation config checks state parentSlot attestation = .ok after) :
+    -- The state after has room for `signers - own`, with the budget raised by their rewards.
     AttestationRoom (budget + own * (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) / 448)
-      scoreBound scale (signers - own) after ∧ Shaped state after := by
+      scoreBound scale (signers - own) after ∧
+      -- The step changes only balances, flags and pending payments.
+      Shaped state after := by
   have rewards := room.rewards
   have twoSlots := room.roots.twoSlots
   have reach := room.gloasRoots
@@ -337,22 +359,32 @@ private theorem ValidAttestation.of_shaped {electra : .pectra ≤ fork}
 
 They keep the budget, raised by at most the rewards of the proposer. -/
 theorem foldlM_processAttestation_exists_ok_of_valid {budget scoreBound scale signers : Nat}
-    {electra : .pectra ≤ fork} (gloas : .glamsterdam ≤ fork)
+    -- The fork is Electra or later.
+    {electra : .pectra ≤ fork}
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
     {attestations : List (Attestation preset fork)} (parentSlot : Slot)
+    -- The state has room for `signers` attesters.
     (room : AttestationRoom budget scoreBound scale signers state)
     -- The room covers a bound on the attesters of each attestation.
     (own : Attestation preset fork → Nat) (counted : (attestations.map own).sum ≤ signers)
+    -- Each attestation has at most its bound of attesters.
     (attesting : ∀ attestation ∈ attestations, ∀ attesters,
       getAttestingIndices state attestation = .ok attesters →
         attesters.length ≤ own attestation)
     -- Each attestation is valid in the state where the first one runs.
     (valid : ∀ attestation ∈ attestations,
       ValidAttestation config checks state electra attestation) :
+    -- Processing the attestations in order succeeds, with the state `after`.
     ∃ after,
       attestations.foldlM (processAttestation config checks · parentSlot ·) state = .ok after ∧
+      -- The rewards of the proposer add at most `spent` to the budget, within this bound.
       ∃ spent, spent ≤
           signers * (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) / 448 ∧
-        WithinBudget (budget + spent) scoreBound after ∧ ParticipationMatches after := by
+        -- The state after is within the budget raised by `spent`.
+        WithinBudget (budget + spent) scoreBound after ∧
+        -- Its lists of flags have one entry for each validator.
+        ParticipationMatches after := by
   induction attestations generalizing state budget signers with
   | nil => exact ⟨state, rfl, 0, Nat.zero_le _, room.holds, room.participation⟩
   | cons first rest ih =>
@@ -380,7 +412,11 @@ theorem foldlM_processAttestation_exists_ok_of_valid {budget scoreBound scale si
 
 The slashings of a block are such steps, and so are the steps before its operations. -/
 theorem ValidAttestation.of_kept {electra : .pectra ≤ fork} {attestation : Attestation preset fork}
-    (valid : ValidAttestation config checks state electra attestation) (frame : Frame state after)
+    -- The attestation is valid in the state before the steps.
+    (valid : ValidAttestation config checks state electra attestation)
+    -- The steps are a frame: they keep the slot and the checkpoints, among other fields.
+    (frame : Frame state after)
+    -- The members of the attesting sets are in the registry.
     (inRange : AttestingSetsInRange state)
     -- The steps keep the block roots.
     (blockRoots : after.blockRoots = state.blockRoots)
@@ -390,6 +426,7 @@ theorem ValidAttestation.of_kept {electra : .pectra ≤ fork} {attestation : Att
     -- They keep the seed of its committees.
     (seed : getSeed after attestation.data.target.epoch DOMAIN_BEACON_ATTESTER =
       getSeed state attestation.data.target.epoch DOMAIN_BEACON_ATTESTER) :
+    -- The attestation is valid in the state after the steps.
     ValidAttestation config checks after electra attestation := by
   have epoch : getCurrentEpoch after = getCurrentEpoch state := by
     simp only [getCurrentEpoch, frame.slot]

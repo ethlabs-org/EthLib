@@ -152,14 +152,23 @@ private theorem foldlM_applySyncReward_exists_ok {reward share : Gwei} {proposer
 /-- A valid sync aggregate succeeds when its reward has a value and each balance has room. -/
 private theorem processSyncAggregate_exists_ok {during : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
+    -- The reward of one participant has a value.
     (rewarded : ∃ reward, syncParticipantReward state = .ok reward)
-    (within : state.RegistryWithinLimit) (matched : BalancesMatch state)
+    -- The registry is within its limit.
+    (within : state.RegistryWithinLimit)
+    -- The registry and the balances have one entry for each validator.
+    (matched : BalancesMatch state)
+    -- Each key of the current sync committee is the key of a validator.
     (keys : ∀ key ∈ (state.currentSyncCommittee during).value.pubkeys.toList,
       key ∈ validatorKeys state)
+    -- The proposer is computed and is in the registry.
     (chosen : ∃ index, getBeaconProposerIndex state = .ok index ∧
       index.toNat < state.validators.data.size)
+    -- Each balance can grow by `2^59` and stay within 64 bits.
     (balances : ∀ balance ∈ state.balances.data, balance.toNat + 2 ^ 59 ≤ 2 ^ 64)
+    -- The sync aggregate is valid on the state.
     (valid : ValidSyncAggregate config checks state during aggregate) :
+    -- The sync aggregate then processes.
     ∃ after, processSyncAggregate config checks state during aggregate = .ok after := by
   obtain ⟨pubkeys, domain, root, signingRoot, pubkeysOk, domainOk, rootOk, signingRootOk,
     verified⟩ := valid.signed
@@ -289,15 +298,21 @@ private theorem balances_result_eq_attested {body : BeaconBlockBody preset fork}
 The aggregate is valid on the state before the block, and that state has the room for it. -/
 theorem OperationsGloasRun.processSyncAggregate_exists_ok_of_valid {budget scoreBound : Nat}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
-    {input : BeaconState preset fork} {parentSlot : Slot} {gloas : .glamsterdam ≤ fork}
+    {input : BeaconState preset fork} {parentSlot : Slot}
+    -- The block is from Gloas or later.
+    {gloas : .glamsterdam ≤ fork}
+    -- The fork is from Altair and before Izar.
     {during : .altair ≤ fork ∧ fork < .izar}
     -- The steps before the sync aggregate succeed.
     (started : OperationsInput config checks engine state block input)
     (run : OperationsGloasRun config checks input block.body gloas parentSlot)
+    -- The state before the block has what the rewards of a sync aggregate need.
     (room : SyncAggregateRoom budget scoreBound state during)
-    -- The rewards of one aggregate are below `2^59` in total.
+    -- Each balance after the attestations has room for `2^59` more.
     (balances : ∀ balance ∈ run.attested.balances.data, balance.toNat + 2 ^ 59 ≤ 2 ^ 64)
+    -- The sync aggregate of the block is valid on the state before the block.
     (valid : ValidSyncAggregate config checks state during (block.body.syncAggregate during)) :
+    -- The sync aggregate of the block then processes after the operations.
     ∃ after, processSyncAggregate config checks run.result during
       (block.body.syncAggregate during) = .ok after := by
   have fulu : .fusaka ≤ fork := Nat.le_trans (by decide) gloas

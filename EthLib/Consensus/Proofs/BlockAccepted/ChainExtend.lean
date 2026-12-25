@@ -39,27 +39,35 @@ structure ChainRoom (builders index budget : Nat) (state : BeaconState Preset.ma
 /-- **The facts of a chain give a block within the limits all its room**, on a mainnet schedule. -/
 theorem ChainHolds.blockRoom {engine : ExecutionEngine Preset.mainnet fork}
     {state : BeaconState Preset.mainnet fork} {block : BeaconBlock Preset.mainnet fork}
-    (gloas : .glamsterdam ≤ fork) (scheduled : config.RescheduledFrom Config.mainnet)
+    -- The block is from Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    (scheduled : config.RescheduledFrom Config.mainnet)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale fork)
+    -- The chain spent no more than its allowance.
     (spentLe : spent ≤ step.allowance)
     (holds : ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch blocks
       state)
     -- One more block is within the most blocks of the chain.
     (raised : blocks + 1 ≤ Preset.mainnet.chainBlocks epochs)
+    -- The epoch of the state is at most the last epoch of the chain.
     (within : (getCurrentEpoch state).toNat ≤ startEpoch + epochs)
     (bounded : BlockBounded limits block.body)
     -- The rewards of one block fit on top of the balances.
     (rewards : BlockRewardsFit config start step limits budget epochs scale fork)
     (room : ChainRoom builders index budget state)
+    -- The builders have room for the builder deposit requests of one payload, up to 2^40.
     (buildersFit : builders + Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤
       2 ^ 40)
+    -- The withdrawal index has room for the withdrawals of one payload, below 2^64.
     (indexFits : index + Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat < 2 ^ 64)
     -- The builder deposits of the block overflow no balance.
     (deposits : BuilderDepositsFit state gloas block.body)
     -- The state holds no block at its slot yet, and the slot has a proposer in the registry.
     (fresh : state.latestBlockHeader.slot < state.slot)
+    -- The proposer index of the slot is computed, and it is in the registry.
     (proposer : ∃ index, getBeaconProposerIndex state = .ok index ∧
       index.toNat < state.validators.data.size) :
+    -- The block has the room that its checked arithmetic needs on the state.
     BlockRoom config checks engine state gloas block
       (attestationBudget config start step limits budget epochs)
       (start.scores + config.INACTIVITY_SCORE_BIAS.toNat * epochs) (blockScale fork scale) := by
@@ -190,31 +198,39 @@ theorem ScenarioChainAboveFloor.exists_block_of_valid {gloas : .glamsterdam ≤ 
     (chain : ScenarioChainAboveFloor config limits least checks forked count spent reached)
     -- The block is within the limits, and what it spends is within the allowance.
     (bounded : BlockBounded limits signed.message.body)
+    -- The spend of the chain with the block is within the allowance.
     (spentLe : spent + blockSpend signed.message.body ≤ step.allowance)
     -- The slot of the block is later than the last one, within the epochs of the chain.
     (within : signed.message.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
       startEpoch + epochs)
     {advanced : BeaconState Preset.mainnet fork}
+    -- The slots before the block pass, and reach a state at the fork of the block.
     (advancedOk : processSlotsAcross config checks reached signed.message.slot =
       .ok ⟨fork, advanced⟩)
     (ends : ScenarioEndsAboveFloor config least checks reached
       (signed.message.slot.toNat - reached.state.slot.toNat))
+    -- From PQ the orbit candidates, times the ejection balance, are within the base-reward total.
     (floor : .pq ≤ fork → TotalActiveFloor config advanced)
     -- The rewards of one block fit on top of the balances.
     (rewards : BlockRewardsFit config start step limits budget epochs scale fork)
     -- The builders and the withdrawal index have room for one more payload.
     (room : ChainRoom builders index budget advanced)
+    -- The builders have room for the builder deposit requests of one payload, up to 2^40.
     (buildersFit : builders + Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤
       2 ^ 40)
+    -- The withdrawal index has room for the withdrawals of one payload, below 2^64.
     (indexFits : index + Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat < 2 ^ 64)
     -- The builder deposits of the block overflow no balance.
     (deposits : BuilderDepositsFit advanced gloas signed.message.body)
     -- The block is valid on the state at its slot.
     (valid : ValidBlock config checks advanced gloas signed.message)
+    -- When the transition validates its result, the signature and the state root are valid too.
     (envelope : validateResult = true →
       ValidEnvelope config checks engine advanced signed) :
+    -- The transition accepts the block.
     ∃ after, stateTransitionAcross config checks engine reached signed validateResult =
         .ok after ∧
+      -- The chain with the block is again a chain of accepted blocks.
       ScenarioChainAboveFloor config limits least checks forked (count + 1)
         (spent + blockSpend signed.message.body) ⟨fork, after⟩ := by
   have member : MainnetMember config := scheduled

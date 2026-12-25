@@ -1221,8 +1221,7 @@ def report (name : String) (family : IO Tally) : IO Bool := do
   let stop ← IO.monoNanosNow
   let millis := (stop - start).toFloat / 1000000
   -- One line per family, then the paths of up to five cases that disagree.
-  let known := if tally.known = 0 then "" else s!", {tally.known} disagree as listed"
-  IO.println s!"{name}: {tally.run} cases, {tally.failed} disagree{known}, {millis} ms"
+  IO.println s!"{name}: {tally.run} cases, {tally.failed} disagree, {millis} ms"
   for n in tally.names do IO.println s!"  disagrees: {n}"
   -- A family fails when any case disagrees, or when it finds no case.
   return tally.failed == 0 && tally.run > 0

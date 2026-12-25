@@ -64,14 +64,19 @@ theorem mem_gossipTopics_izar_iff {topic : GossipTopic} :
 
 /-- The topics that Heze lists. -/
 theorem mem_gossipTopics_heze_iff {topic : GossipTopic} :
+    -- Heze lists a topic exactly when one of the following holds.
     topic ∈ config.gossipTopics .hegota ↔
+      -- It is one of the topics in this list.
       topic ∈ [.beaconBlock, .proposerSlashing, .attesterSlashing, .executionPayloadBid,
           .executionPayload, .payloadAttestationMessage, .proposerPreferences,
           .beaconAggregateAndProof, .voluntaryExit, .blsToExecutionChange,
           .syncCommitteeContributionAndProof, .lightClientFinalityUpdate,
           .lightClientOptimisticUpdate] ∨
+        -- It is an attestation subnet topic.
         topic ∈ subnetTopics config.ATTESTATION_SUBNET_COUNT .beaconAttestation ∨
+        -- It is a sync committee subnet topic.
         topic ∈ subnetTopics SYNC_COMMITTEE_SUBNET_COUNT .syncCommittee ∨
+        -- It is a data column subnet topic.
         topic ∈ subnetTopics config.DATA_COLUMN_SIDECAR_SUBNET_COUNT .dataColumnSidecar := by
   have blobs : config.blobSidecarSubnetCount .hegota = 0 := by
     simp (config := { decide := true }) [Config.blobSidecarSubnetCount]
@@ -95,11 +100,15 @@ They are the aggregates, the exits, the credential changes and the sync committe
 
 They are also the light client topics and every attestation subnet but subnet 0. -/
 theorem removed_at_izar_iff {topic : GossipTopic} :
+    -- Heze lists a topic and Izar does not exactly when one of the following holds.
     topic ∈ config.gossipTopics .hegota ∧ topic ∉ config.gossipTopics .pq ↔
+      -- It is one of the topics in this list.
       topic ∈ [.beaconAggregateAndProof, .voluntaryExit, .blsToExecutionChange,
           .syncCommitteeContributionAndProof, .lightClientFinalityUpdate,
           .lightClientOptimisticUpdate] ∨
+        -- It is a sync committee subnet topic.
         topic ∈ subnetTopics SYNC_COMMITTEE_SUBNET_COUNT .syncCommittee ∨
+        -- It is an attestation subnet topic other than subnet 0.
         (topic ∈ subnetTopics config.ATTESTATION_SUBNET_COUNT .beaconAttestation ∧
           topic ≠ .beaconAttestation 0) := by
   rw [mem_gossipTopics_izar_iff, mem_gossipTopics_heze_iff]
@@ -181,12 +190,17 @@ end Digest
 
 Each is a vote, a payload vote, the preferences of a proposer or a proposer slashing. -/
 theorem messageDesc_fixedSize_switch :
+    -- The fixed size of the message of a topic at a fork.
     let size (fork : Fork) (topic : GossipTopic) := (topic.messageDesc preset fork).fixedSize
+    -- A vote is 240 bytes at Heze and 2408 at Izar.
     size .hegota (.beaconAttestation 0) = some 240 ∧ size .pq (.beaconAttestation 0) = some 2408 ∧
+      -- A payload vote is 146 bytes at Heze and 2314 at Izar.
       size .hegota .payloadAttestationMessage = some 146 ∧
       size .pq .payloadAttestationMessage = some 2314 ∧
+      -- The preferences of a proposer are 172 bytes at Heze and 2340 at Izar.
       size .hegota .proposerPreferences = some 172 ∧
       size .pq .proposerPreferences = some 2340 ∧
+      -- A proposer slashing is 416 bytes at Heze and 4752 at Izar.
       size .hegota .proposerSlashing = some 416 ∧ size .pq .proposerSlashing = some 4752 := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> rfl
 
@@ -211,12 +225,16 @@ So a Heze vote, payload vote, preference or proposer slashing on an Izar topic i
 
 These four topics are the ones whose messages have one fixed size on each side. -/
 theorem heze_message_not_izar {data : ByteArray} :
+    -- Bytes that decode as a Heze vote do not decode as an Izar vote.
     (∀ a, SszType.deserialize SingleAttestation data = .ok a →
         ∀ b, SszType.deserialize SingleAttestationPq data ≠ .ok b) ∧
+      -- The same holds for a payload vote.
       (∀ a, SszType.deserialize (PayloadAttestationMessage .hegota) data = .ok a →
         ∀ b, SszType.deserialize (PayloadAttestationMessage .pq) data ≠ .ok b) ∧
+      -- The same holds for the signed preferences of a proposer.
       (∀ a, SszType.deserialize (SignedProposerPreferences .hegota) data = .ok a →
         ∀ b, SszType.deserialize (SignedProposerPreferences .pq) data ≠ .ok b) ∧
+      -- The same holds for a proposer slashing.
       (∀ a, SszType.deserialize (ProposerSlashing .hegota) data = .ok a →
         ∀ b, SszType.deserialize (ProposerSlashing .pq) data ≠ .ok b) :=
   ⟨fun _ read => deserialize_ne_ok_of_fixedSize (left := 240) (right := 2408) rfl rfl (by decide)
@@ -334,16 +352,24 @@ theorem status_across_switch {genesisValidatorsRoot : Root} {localEpoch peerEpoc
 The clocks can be one millisecond apart. -/
 theorem status_across_switch_clocks {genesisValidatorsRoot : Root}
     {genesisTimeMs localTimeMs peerTimeMs : UInt64} {localSlot peerSlot : Slot}
+    -- An epoch has at least one slot.
     {localDigest : ForkDigest} {peer : Status fork} (epochs : 0 < preset.SLOTS_PER_EPOCH)
+    -- The digests of the schedule tell its forks apart.
     (identify : digestsIdentify config genesisValidatorsRoot = true)
+    -- The local clock is in `localSlot`.
     (localAt : computeSlotAtTimeMs config genesisTimeMs localTimeMs = .ok localSlot)
+    -- The clock of the peer is in `peerSlot`.
     (peerAt : computeSlotAtTimeMs config genesisTimeMs peerTimeMs = .ok peerSlot)
+    -- The local digest is that of the epoch of the local slot.
     (localOf : computeForkDigest config genesisValidatorsRoot
       (computeEpochAtSlot preset localSlot) = .ok localDigest)
+    -- The digest in the status of the peer is that of the epoch of its slot.
     (peerOf : computeForkDigest config genesisValidatorsRoot
       (computeEpochAtSlot preset peerSlot) = .ok peer.forkDigest)
+    -- One clock is before `S` and the other is not.
     (across : ¬ (localTimeMs.toNat < switchMs preset config genesisTimeMs ↔
       peerTimeMs.toNat < switchMs preset config genesisTimeMs)) :
+    -- The check of the status finds the peer on another fork.
     peer.isOnOtherFork config genesisValidatorsRoot (computeEpochAtSlot preset localSlot) =
       .ok true :=
   status_across_switch identify localOf peerOf (by
@@ -399,10 +425,14 @@ theorem isFutureSlot_eq_false_iff {slot : Slot} {future : Bool}
 
 The disparity widens the range at both ends. -/
 theorem isWithinSlotRange_iff {slot : Slot} {range : UInt64} {within : Bool}
+    -- The check of the range gives `within`.
     (clock : store.isWithinSlotRange config slot range currentTimeMs = .ok within) :
+    -- The clock is in the range exactly when both bounds below hold.
     within = true ↔
+      -- The first slot starts at most the disparity after the clock.
       slotStartMs config store.genesisTimeMs slot.toNat ≤
           currentTimeMs.toNat + config.MAXIMUM_GOSSIP_CLOCK_DISPARITY.toNat ∧
+        -- The clock is at most the disparity after the end of the last slot of the range.
         currentTimeMs.toNat ≤
           slotStartMs config store.genesisTimeMs (slot.toNat + range.toNat + 1) +
             config.MAXIMUM_GOSSIP_CLOCK_DISPARITY.toNat := by
@@ -491,12 +521,18 @@ At the switch the first slot is the last one of Heze, and the second is `S`.
 
 So a payload vote of each side passes the clock only within the disparity of the switch. -/
 theorem isCurrentSlot_both_iff {slot next : Slot} {first second : Bool}
+    -- The second slot follows the first.
     (following : next.toNat = slot.toNat + 1)
+    -- The check of the first slot gives `first`.
     (firstOf : store.isCurrentSlot config slot currentTimeMs = .ok first)
+    -- The check of the second slot gives `second`.
     (secondOf : store.isCurrentSlot config next currentTimeMs = .ok second) :
+    -- The clock is in both slots exactly when both bounds below hold.
     first = true ∧ second = true ↔
+      -- The second slot starts at most the disparity after the clock.
       slotStartMs config store.genesisTimeMs next.toNat ≤
           currentTimeMs.toNat + config.MAXIMUM_GOSSIP_CLOCK_DISPARITY.toNat ∧
+        -- The clock is at most the disparity after the start of the second slot.
         currentTimeMs.toNat ≤ slotStartMs config store.genesisTimeMs next.toNat +
           config.MAXIMUM_GOSSIP_CLOCK_DISPARITY.toNat := by
   rw [isCurrentSlot_iff firstOf, isCurrentSlot_iff secondOf, following]
@@ -560,11 +596,15 @@ variable {checks : SignatureChecks} {seen : Seen} {statuses : PayloadStatuses}
 
 /-- A vote whose clock checks pass is inside the window of its slot and of its epoch. -/
 theorem voteTime_window {slot : Slot} {futureReason epochReason : String}
+    -- The fork is Deneb or later.
     (deneb : .dencun ≤ fork)
+    -- The clock checks of the vote accept it.
     (passed : voteTimeOutcome config store slot currentTimeMs futureReason epochReason =
       .ok accept) :
+    -- The slot starts at most the disparity after the clock.
     slotStartMs config store.genesisTimeMs slot.toNat ≤
         currentTimeMs.toNat + config.MAXIMUM_GOSSIP_CLOCK_DISPARITY.toNat ∧
+      -- The clock is at most the disparity after the end of the epoch after that of the slot.
       currentTimeMs.toNat ≤ epochStartMs preset config store.genesisTimeMs
           ((computeEpochAtSlot preset slot).toNat + 2) +
         config.MAXIMUM_GOSSIP_CLOCK_DISPARITY.toNat := by
@@ -580,13 +620,18 @@ theorem voteTime_window {slot : Slot} {futureReason epochReason : String}
 
 /-- What an accepted Izar vote says of its data, before any state is read. -/
 theorem izarVote_accept {pq : .pq ≤ fork} {vote : SingleAttestationPq}
+    -- The store accepts the Izar vote.
     (accepted : validateSingleAttestationPq config checks seen store statuses pq vote currentTimeMs
       subnetId = .ok accept) :
+    -- No vote of this validator for the target epoch was seen.
     (vote.data.target.epoch, vote.attesterIndex) ∉ seen.attestationValidatorEpochs ∧
+      -- The clock checks of the vote accept it.
       voteTimeOutcome config store vote.data.slot currentTimeMs
         "attestation slot is from a future slot"
         "attestation epoch is not current or previous epoch" = .ok accept ∧
+      -- The target epoch is the epoch of the slot.
       vote.data.target.epoch = computeEpochAtSlot preset vote.data.slot ∧
+      -- The target epoch is `F` or later.
       config.IZAR_FORK_EPOCH ≤ vote.data.target.epoch := by
   unfold validateSingleAttestationPq at accepted
   obtain ⟨fresh, accepted⟩ := andThenM_eq_ok_accept.mp accepted
@@ -602,14 +647,20 @@ theorem izarVote_accept {pq : .pq ≤ fork} {vote : SingleAttestationPq}
 
 /-- What an accepted Heze vote says of its data and of the voted block. -/
 theorem hezeVote_accept {electra : .pectra ≤ fork} {vote : SingleAttestation}
+    -- The store accepts the Heze vote.
     (accepted : validateSingleAttestation config checks seen store statuses electra vote
       currentTimeMs subnetId = .ok accept) :
+    -- No vote of this validator for the target epoch was seen.
     (vote.data.target.epoch, vote.attesterIndex) ∉ seen.attestationValidatorEpochs ∧
+      -- The index in the data is valid at the fork.
       isValidDataIndex fork vote.data.index = true ∧
+      -- The store holds the voted block and its state.
       vote.data.beaconBlockRoot ∈ store.blocks ∧ vote.data.beaconBlockRoot ∈ store.blockStates ∧
+      -- The clock checks of the vote accept it.
       voteTimeOutcome config store vote.data.slot currentTimeMs
         "attestation slot is from a future slot"
         "attestation epoch is not current or previous epoch" = .ok accept ∧
+      -- The target epoch is the epoch of the slot.
       vote.data.target.epoch = computeEpochAtSlot preset vote.data.slot := by
   unfold validateSingleAttestation at accepted
   obtain ⟨fresh, accepted⟩ := andThenM_eq_ok_accept.mp accepted
@@ -676,12 +727,20 @@ The messages seen can differ, so this holds before and after the Heze vote is re
 theorem izarVote_of_accepted_hezeVote {izarStore : Store preset .pq}
     {hezeStore : Store preset .hegota} {hezeSeen izarSeen : Seen} {hezeSubnet : UInt64}
     {old : SingleAttestation} {new : SingleAttestationPq}
+    -- The Heze store accepts the Heze vote.
     (accepted : validateSingleAttestation config checks hezeSeen hezeStore statuses (by decide) old
       currentTimeMs hezeSubnet = .ok accept)
-    (before : old.data.target.epoch < config.IZAR_FORK_EPOCH) (sameData : new.data = old.data)
+    -- The target epoch of the Heze vote is before `F`.
+    (before : old.data.target.epoch < config.IZAR_FORK_EPOCH)
+    -- The Izar vote carries the same data.
+    (sameData : new.data = old.data)
+    -- The two stores have the same genesis time.
     (genesis : izarStore.genesisTimeMs = hezeStore.genesisTimeMs)
+    -- The Izar store holds the voted block.
     (known : old.data.beaconBlockRoot ∈ izarStore.blocks)
+    -- The Izar store holds the state after the voted block.
     (valid : old.data.beaconBlockRoot ∈ izarStore.blockStates) :
+    -- The Izar store ignores the Izar vote.
     ∃ reason, validateSingleAttestationPq config checks izarSeen izarStore statuses (by decide) new
       currentTimeMs subnetId = .ok (.ignore reason) := by
   obtain ⟨-, index, -, -, time, same⟩ := hezeVote_accept accepted
@@ -711,10 +770,14 @@ theorem izarVote_silenced_by_hezeVote {pq : .pq ≤ fork} {setup : Cryptography.
     {hezeStore : Store preset .hegota} {blockHashOf : BlockHashOf preset .hegota}
     {hezeSeen after : Seen} {hezeSubnet hezeTimeMs : UInt64} {old : SingleAttestation}
     {new : SingleAttestationPq}
+    -- The Heze store accepts the Heze vote, and the messages seen become `after`.
     (accepted : validateGossipMessage config checks setup blockHashOf hezeSeen hezeStore statuses
       hezeTimeMs (.singleAttestation (by decide) old hezeSubnet) = .ok (accept, after))
+    -- The Izar vote has the same target epoch.
     (sameTarget : new.data.target.epoch = old.data.target.epoch)
+    -- The Izar vote has the same attester.
     (sameAttester : new.attesterIndex = old.attesterIndex) :
+    -- With the messages seen `after`, any store ignores the Izar vote as already seen.
     validateSingleAttestationPq config checks after store statuses pq new currentTimeMs subnetId =
       .ok (.ignore "already seen attestation for this epoch and validator") := by
   have validated := validateGossipMessage_outcome accepted
@@ -737,11 +800,16 @@ theorem recordAttestation_before_switch {old new : Epoch} {attester other : Vali
 
 /-- **An aggregate is on no Izar topic, and a Heze one for an epoch before `F` ends at `F + 1`.** -/
 theorem hezeAggregate_not_late {signed : SignedAggregateAndProof preset fork}
+    -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
+    -- The target epoch of the aggregate is before `F`.
     (before : signed.message.aggregate.data.target.epoch < config.IZAR_FORK_EPOCH)
+    -- The store accepts the aggregate.
     (accepted : validateAggregateAndProof config checks seen store statuses signed currentTimeMs =
       .ok accept) :
+    -- Izar lists no aggregate topic.
     .beaconAggregateAndProof ∉ config.gossipTopics .pq ∧
+      -- The clock is at most the disparity after the start of epoch `F + 1`.
       currentTimeMs.toNat ≤ epochStartMs preset config store.genesisTimeMs
         (config.IZAR_FORK_EPOCH.toNat + 1) + config.MAXIMUM_GOSSIP_CLOCK_DISPARITY.toNat := by
   refine ⟨by simp [mem_gossipTopics_izar_iff, subnetTopics], ?_⟩
@@ -892,11 +960,16 @@ theorem izarPreferences_for_switch_not_accepted (pq : .pq ≤ fork)
 
 /-- **PREF-2: the first preferences for `F` are ignored on an Izar topic**, at any time. -/
 theorem izarPreferences_for_switch_ignored (pq : .pq ≤ fork)
+    -- `F` is not the genesis epoch.
     {signed : SignedProposerPreferences fork} (late : config.IZAR_FORK_EPOCH ≠ GENESIS_EPOCH)
+    -- Gloas starts no later than Izar.
     (ordered : config.GLOAS_FORK_EPOCH ≤ config.IZAR_FORK_EPOCH)
+    -- The preferences are for a slot of `F`.
     (atSwitch : computeEpochAtSlot preset signed.message.proposalSlot = config.IZAR_FORK_EPOCH)
+    -- The node holds no preferences for that slot and dependent root.
     (fresh : seen.proposerPreferencesFor
       (signed.message.proposalSlot, signed.message.dependentRoot) = none) :
+    -- The store ignores the preferences.
     validateProposerPreferences config checks seen store gloas signed currentTimeMs =
       .ok (.ignore "proposal epoch is the upgrade epoch") := by
   have izar : Fork.izar ≤ fork := Nat.le_trans (by decide) pq
@@ -926,10 +999,14 @@ Every message on an Izar topic, whatever its verdict, keeps the node without the
 theorem noSwitchPreferences_izar {pqStore : Store preset .pq}
     {setup : Cryptography.Kzg.TrustedSetup} {blockHashOf : BlockHashOf preset .pq}
     {statuses : PayloadStatuses} {message : GossipMessage preset .pq} {outcome : ValidationResult}
+    -- `F` is not the genesis epoch.
     {after : Seen} (late : config.IZAR_FORK_EPOCH ≠ GENESIS_EPOCH)
+    -- The messages seen hold no preferences for a slot of `F`.
     (without : NoSwitchPreferences preset config seen)
+    -- The Izar store gives a verdict on the message, and the messages seen become `after`.
     (validated : validateGossipMessage config checks setup blockHashOf seen pqStore statuses
       currentTimeMs message = .ok (outcome, after)) :
+    -- The messages seen `after` still hold no preferences for a slot of `F`.
     NoSwitchPreferences preset config after := by
   have verdict := validateGossipMessage_outcome validated
   cases accepted : outcome.isAccept with
@@ -1014,12 +1091,17 @@ end Preferences
 
 It runs from the disable epoch until `S`, and the disparity moves both ends earlier. -/
 theorem attesterSlashingsOpen_eq_false_iff {opened : Bool} (izar : .izar ≤ fork)
+    -- An epoch has at least one slot.
     (epochs : 0 < preset.SLOTS_PER_EPOCH)
+    -- The check of the clock gives `opened`.
     (clock : attesterSlashingsOpen config store currentTimeMs = .ok opened) :
+    -- Attester slashings are paused exactly when both bounds below hold.
     opened = false ↔
+      -- The disable epoch starts at most the disparity after the clock.
       epochStartMs preset config store.genesisTimeMs
             config.ATTESTER_SLASHINGS_DISABLED_EPOCH.toNat ≤
           currentTimeMs.toNat + config.MAXIMUM_GOSSIP_CLOCK_DISPARITY.toNat ∧
+        -- The clock plus the disparity is before `S`.
         currentTimeMs.toNat + config.MAXIMUM_GOSSIP_CLOCK_DISPARITY.toNat <
           switchMs preset config store.genesisTimeMs := by
   have fulu : .fusaka ≤ fork := Nat.le_trans (by decide) izar
@@ -1058,13 +1140,16 @@ They are accept, ignore, reject, and an error where a step of the rules has no v
 theorem verdict_exactly_one {checks : SignatureChecks} {seen : Seen}
     {statuses : PayloadStatuses} {setup : Cryptography.Kzg.TrustedSetup}
     {blockHashOf : BlockHashOf preset fork} (message : GossipMessage preset fork) :
+    -- The verdict on the message, and the four results that it can be.
     let verdict := message.validate config checks setup blockHashOf seen store statuses
       currentTimeMs
     let accepts := verdict = .ok accept
     let ignores := ∃ reason, verdict = .ok (.ignore reason)
     let rejects := ∃ reason, verdict = .ok (.reject reason)
     let fails := ∃ error, verdict = .error error
+    -- The verdict is one of the four, and accept excludes ignore and reject.
     (accepts ∨ ignores ∨ rejects ∨ fails) ∧ ¬(accepts ∧ ignores) ∧ ¬(accepts ∧ rejects) ∧
+      -- Each other pair of results also excludes each other.
       ¬(accepts ∧ fails) ∧ ¬(ignores ∧ rejects) ∧ ¬(ignores ∧ fails) ∧ ¬(rejects ∧ fails) := by
   intro verdict
   rcases verdict with error | _ | _ | _ <;> simp
@@ -1075,20 +1160,30 @@ The reads are the clock, the head state, its advance and the committee.
 
 They are also the attester, the signing root and the ancestors with the payload. -/
 theorem izarVote_verdict_of_reads {checks : SignatureChecks} {seen : Seen}
+    -- An Izar vote on a store from Izar on.
     {statuses : PayloadStatuses} {subnetId : UInt64} {pq : .pq ≤ fork} {vote : SingleAttestationPq}
     {head state : BeaconState preset fork} {next : Epoch} {time ancestry : ValidationResult}
     {committee : Array ValidatorIndex} {attester : Validator} {signingRoot : Root}
+    -- The head state is read.
     (headOf : gossipHeadState config store = .ok head)
+    -- The epoch after the target epoch does not overflow.
     (nextOf : addChecked vote.data.target.epoch 1 = .ok next)
+    -- The head state advances to the target epoch.
     (advanced : gossipStateAtEpoch config checks head vote.data.target.epoch = .ok state)
+    -- The clock checks of the vote give a result.
     (clock : voteTimeOutcome config store vote.data.slot currentTimeMs
       "attestation slot is from a future slot"
       "attestation epoch is not current or previous epoch" = .ok time)
+    -- The committee of the vote is read.
     (committeeOf : getBeaconCommittee state vote.data.slot vote.committeeIndex = .ok committee)
+    -- The attester is read.
     (found : getValidator state vote.attesterIndex = .ok attester)
+    -- The signing root of the data is computed.
     (rootOf : signingRootAtEpoch config state DOMAIN_BEACON_ATTESTER vote.data.target.epoch
       vote.data = .ok signingRoot)
+    -- The check of the ancestors with the payload gives a result.
     (ancestryOf : voteOutcome store statuses vote.data = .ok ancestry) :
+    -- The store gives the vote a verdict, with no error.
     ∃ verdict, validateSingleAttestationPq config checks seen store statuses pq vote currentTimeMs
       subnetId = .ok verdict :=
   ⟨_, validateSingleAttestationPq_eq headOf nextOf advanced clock committeeOf found rootOf rfl

@@ -289,19 +289,36 @@ The sum is the issuance of a budget plus `extra`.
 
 Either the signers hold at most the active balance, or the active stake covers any signers. -/
 theorem measure_le_of_head_of_signers_or_stake {config : Config} {checks : SignatureChecks}
-    {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
+    {measure : BeaconState preset fork → Nat}
+    -- The deltas at one position raise the measure by at most the reward there.
+    (raise : DeltasRaise measure)
+    -- The measure reads only the registry, the balances and the queue of pending deposits.
     (reads : ReadsSupply measure)
-    {budget extra : Nat} (within : state.RegistryWithinLimit) (early : fork < .pq)
+    {budget extra : Nat}
+    -- The registry is within its limit.
+    (within : state.RegistryWithinLimit)
+    -- The fork is before PQ.
+    (early : fork < .pq)
+    -- The increment is positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    -- The increment times the base reward factor fits 64 bits.
     (perIncrement :
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    -- The effective balances sum to less than `2^64`.
     (summed : effectiveBalanceSum state < 2 ^ 64)
+    -- The budget is at least the sum of the effective balances and at least one increment.
     (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget)
-    (sized : ParticipationMatches state) (resolved : PendingResolved state)
+    -- From Altair, the lists of participation flags have one entry for each validator.
+    (sized : ParticipationMatches state)
+    -- Before Altair, the committee and the signers of each recent pending attestation succeed.
+    (resolved : PendingResolved state)
+    -- The signers hold at most the active balance, or the active stake covers any signers.
     (signers : SignersWithinActive state ∨
       StakeCovers budget (preset.epochIssuanceBeforeAltair budget + extra) state)
+    -- The justification, inactivity and rewards steps of the epoch go from the state to after.
     (trace : EpochTrace (action config checks) [.justification, .inactivity, .rewards]
       state after) :
+    -- The measure then grows by at most the issuance of the budget plus `extra`.
     measure after ≤ measure state + (preset.epochIssuanceBeforeAltair budget + extra) := by
   rcases signers with signers | ⟨altair, covers⟩
   · have := measure_le_of_head_of_signers raise reads within early increment perIncrement summed

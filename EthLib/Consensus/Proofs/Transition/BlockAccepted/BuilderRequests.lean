@@ -51,13 +51,20 @@ private theorem mem_putBuilder {index : Nat} {inside : index < (state.builders g
 private theorem addBuilderToRegistry_exists_ok {pubkey : Cryptography.Bls.BLSPubkey}
     {version : UInt8} {address : ExecutionAddress} {amount : Gwei} {slot : Slot}
     {xmssPubkey : XMSSPubkey} {high : Nat}
+    -- The registry of builders has fewer than `2^64` builders.
     (size : (state.builders gloas).data.size < 2 ^ 64)
+    -- Each builder balance is at most `high`.
     (balances : ∀ builder ∈ (state.builders gloas).data, builder.balance.toNat ≤ high) :
+    -- Registering the builder succeeds, with the state `after`.
     ∃ after, addBuilderToRegistry state gloas pubkey version address amount slot xmssPubkey =
         .ok after ∧
+      -- The slot stays.
       after.slot = state.slot ∧
+      -- The index for a new builder is inside the registry after.
       getIndexForNewBuilder state gloas < (after.builders gloas).data.size ∧
+      -- The registry grows by at most one builder.
       (after.builders gloas).data.size ≤ (state.builders gloas).data.size + 1 ∧
+      -- Each builder balance after is at most `high` plus the amount.
       ∀ builder ∈ (after.builders gloas).data, builder.balance.toNat ≤ high + amount.toNat := by
   have le := getIndexForNewBuilder_le (state := state) (gloas := gloas)
   have small : getIndexForNewBuilder state gloas < 2 ^ 64 := by omega
@@ -102,11 +109,17 @@ theorem processBuilderDepositRequest_exists_ok
     -- A legacy deposit starts the exit of its new builder, whose epoch must fit.
     (delay : (getCurrentEpoch state).toNat + config.MIN_BUILDER_WITHDRAWABILITY_DELAY.toNat <
       2 ^ 64)
+    -- Each builder balance is at most `high`.
     (balances : ∀ builder ∈ (state.builders gloas).data, builder.balance.toNat ≤ high)
+    -- The amount added to `high` stays below `2^64`.
     (room : high + request.amount.toNat < 2 ^ 64) :
+    -- The deposit succeeds, with the state `after`.
     ∃ after, processBuilderDepositRequest config checks state gloas request = .ok after ∧
+      -- The slot stays.
       after.slot = state.slot ∧
+      -- The registry grows by at most one builder.
       (after.builders gloas).data.size ≤ (state.builders gloas).data.size + 1 ∧
+      -- Each builder balance after is at most `high` plus the amount.
       ∀ builder ∈ (after.builders gloas).data,
         builder.balance.toNat ≤ high + request.amount.toNat := by
   have unchanged : ∀ builder ∈ (state.builders gloas).data,
@@ -189,11 +202,17 @@ theorem processBuilderDepositRequest_exists_ok
 
 /-- A list of builder deposits succeeds when each balance has room for all of them. -/
 theorem foldlM_processBuilderDepositRequest_exists_ok :
+    -- A list of builder deposits, a state and a bound `high` on the balances.
     ∀ {requests : List BuilderDepositRequest} {state : BeaconState preset fork} {high : Nat},
+      -- The registry of builders has room for one more builder per deposit, up to `2^64`.
       (state.builders gloas).data.size + requests.length ≤ 2 ^ 64 →
+      -- The current epoch plus the builder withdrawability delay fits in 64 bits.
       (getCurrentEpoch state).toNat + config.MIN_BUILDER_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 →
+      -- Each builder balance is at most `high`.
       (∀ builder ∈ (state.builders gloas).data, builder.balance.toNat ≤ high) →
+      -- The sum of all amounts added to `high` stays below `2^64`.
       high + (requests.map (·.amount.toNat)).sum < 2 ^ 64 →
+      -- Processing the deposits in order succeeds.
       ∃ after, requests.foldlM (processBuilderDepositRequest config checks · gloas ·) state =
         .ok after
   | [], state, _, _, _, _, _ => ⟨state, rfl⟩

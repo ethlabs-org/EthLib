@@ -37,7 +37,8 @@ abbrev XmssSigned {α : Type} [SszType α] (config : Config) (checks : Signature
 abbrev BlsSigned {α : Type} [SszType α] (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (key : BLSPubkey) (kind : DomainType)
     (epoch : Option Epoch) (message : α) (signature : BLSSignature) : Prop :=
-  Signed config state kind epoch message fun root => checks.verify key (bytesOfVector root) signature
+  Signed config state kind epoch message fun root =>
+    checks.verify key (bytesOfVector root) signature
 
 /-- A BLS signature of an object verifies under several keys together. -/
 abbrev BlsAggregateSigned {α : Type} [SszType α] (config : Config) (checks : SignatureChecks)

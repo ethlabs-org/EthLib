@@ -480,7 +480,13 @@ theorem deltasRaise_supply :
 Justification changes only the checkpoints and their bits, and the scores only the scores. -/
 private theorem rewardsHead_reads {config : Config} {checks : SignatureChecks}
     {measure : BeaconState preset fork → Nat}
-    (reads : ReadsSupply measure) (altair : .altair ≤ fork) (before : fork < .pq)
+    -- The measure reads only the registry, the balances and the queue of pending deposits.
+    (reads : ReadsSupply measure)
+    -- The fork is Altair or later.
+    (altair : .altair ≤ fork)
+    -- The fork is before PQ.
+    (before : fork < .pq)
+    -- The registry is within its limit.
     (within : state.RegistryWithinLimit)
     -- The increment is positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
@@ -499,15 +505,21 @@ private theorem rewardsHead_reads {config : Config} {checks : SignatureChecks}
     -- Justification and finalization, the update of the scores and the rewards reach `after`.
     (trace : EpochTrace (action config checks) [.justification, .inactivity, .rewards]
       state after) :
+    -- The rewards and penalties take some state `scored` to `after`.
     ∃ scored perReward, processRewardsAndPenalties config scored = .ok after ∧
+      -- Its registry is indexable, and its total active balance is `total`.
       scored.RegistryIndexable ∧ getTotalActiveBalance scored = .ok total ∧
+      -- The base reward per increment of `total` succeeds with `perReward`.
       getBaseRewardPerIncrement preset total = .ok perReward ∧
+      -- That reward is `increment * BASE_REWARD_FACTOR / sqrt(total)`, both rounded down.
       perReward.toNat = preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
         preset.BASE_REWARD_FACTOR.toNat / Nat.sqrt total.toNat ∧
+      -- In `scored`, each flag has participating indices of the same total balance.
       (∀ flagIndex, ∃ indices,
         getUnslashedParticipatingIndices scored altair flagIndex.val.toUInt64
             (getPreviousEpoch scored) = .ok indices ∧
           getTotalBalance scored indices = .ok (participatingBalance flagIndex)) ∧
+      -- The measure of `scored` is that of the state before the epoch.
       measure scored = measure state := by
   obtain _ | ⟨justifiedOk, trace⟩ := trace
   obtain _ | ⟨scoredOk, trace⟩ := trace
@@ -577,16 +589,21 @@ theorem measure_le_of_head_of_lt {config : Config} {checks : SignatureChecks}
     -- The base reward must fit.
     (perIncrement :
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    -- The total active balance of the state before the epoch succeeds with `total`.
     {total : Gwei} (active : getTotalActiveBalance state = .ok total)
+    -- The balance that set each flag in the previous epoch.
     {participatingBalance : Fin PARTICIPATION_FLAG_WEIGHTS.length → Gwei}
+    -- For each flag, the unslashed participating indices and their total balance succeed.
     (weighed : ∀ flagIndex, ∃ indices,
       getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
           (getPreviousEpoch state) = .ok indices ∧
         getTotalBalance state indices = .ok (participatingBalance flagIndex))
     -- No flag of the previous epoch may have been set by more balance than is active.
     (kept : ∀ flagIndex, participatingBalance flagIndex ≤ total)
+    -- Justification and finalization, the update of the scores and the rewards reach `after`.
     (trace : EpochTrace (action config checks) [.justification, .inactivity, .rewards]
       state after) :
+    -- The measure rises by at most the issuance bound of `total`.
     measure after ≤ measure state + preset.epochIssuance total.toNat := by
   obtain ⟨scored, per, rewardedEq, indexable, activeScored, perOk, perValue, weighedScored, same⟩ :=
     rewardsHead_reads reads altair before within increment perIncrement active weighed trace
@@ -612,24 +629,38 @@ The rewards grow with the square of the signers' stake over the active stake.
 So `fits` compares them at signers of `signed` Gwei, the most that any flag has. -/
 theorem measure_le_of_head_of_signed {config : Config} {checks : SignatureChecks}
     {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
-    (reads : ReadsSupply measure) (altair : .altair ≤ fork) (before : fork < .pq)
+    -- The measure reads only the registry, the balances and the queue of pending deposits.
+    (reads : ReadsSupply measure)
+    -- The fork is Altair or later.
+    (altair : .altair ≤ fork)
+    -- The fork is before PQ.
+    (before : fork < .pq)
+    -- The registry is within its limit.
     (within : state.RegistryWithinLimit)
+    -- The increment is positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    -- The base reward of one increment fits.
     (perIncrement :
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    -- The total active balance of the state before the epoch succeeds with `total`.
     {total : Gwei} (active : getTotalActiveBalance state = .ok total)
+    -- The balance that set each flag in the previous epoch.
     {participatingBalance : Fin PARTICIPATION_FLAG_WEIGHTS.length → Gwei}
+    -- For each flag, the unslashed participating indices and their total balance succeed.
     (weighed : ∀ flagIndex, ∃ indices,
       getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
           (getPreviousEpoch state) = .ok indices ∧
         getTotalBalance state indices = .ok (participatingBalance flagIndex))
+    -- Each flag was set by at most `signed` Gwei.
     {signed rise : Nat} (few : ∀ flagIndex, (participatingBalance flagIndex).toNat ≤ signed)
     -- The three flags have weights that add up to 54, out of 64.
     (fits : 54 * (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat /
         Nat.sqrt total.toNat) * (signed / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2 ≤
       rise * (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64))
+    -- Justification and finalization, the update of the scores and the rewards reach `after`.
     (trace : EpochTrace (action config checks) [.justification, .inactivity, .rewards]
       state after) :
+    -- The measure rises by at most `rise`.
     measure after ≤ measure state + rise := by
   obtain ⟨scored, per, rewardedEq, indexable, activeScored, perOk, perValue, weighedScored, same⟩ :=
     rewardsHead_reads reads altair before within increment perIncrement active weighed trace

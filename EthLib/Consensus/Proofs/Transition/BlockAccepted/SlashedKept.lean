@@ -68,16 +68,22 @@ theorem participationMatches_slashed (shaped : Shaped state)
 
 /-- Up to its attestations, a block keeps every stored maximum and the caps that they set. -/
 theorem storedMaxima_slashed (started : OperationsInput config checks engine state block input)
+    -- The proposer slashings of the block run from that state and reach `proposed`.
     (proposedOk : block.body.proposerSlashings.data.toList.foldlM
       (processProposerSlashing config checks) input = .ok proposed)
+    -- The attester slashings then run and reach `first`.
     (slashedOk : block.body.attesterSlashings.data.toList.foldlM
       (processAttesterSlashing config checks) proposed = .ok first)
+    -- From Izar, each stored maximum before the block is at most the Izar cap of the preset.
     (bounded : .izar ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- From Izar, each effective balance before the block is at most its stored maximum.
     (within : .izar ≤ fork → ∀ v ∈ state.validators.data,
       v.effectiveBalance ≤ v.maxEffectiveBalance) :
+    -- From Izar, each stored maximum after the slashings is at most the Izar cap of the preset.
     (.izar ≤ fork → ∀ v ∈ first.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) ∧
+      -- From Izar, each effective balance after the slashings is at most its stored maximum.
       (.izar ≤ fork → ∀ v ∈ first.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance) := by
   have kept : Keeps state first :=
     (started.step_of Keeps Keeps.refl Keeps.trans
@@ -94,16 +100,23 @@ theorem storedMaxima_slashed (started : OperationsInput config checks engine sta
 
 Before Izar a request can only raise that cap, and from Izar it is the stored maximum. -/
 theorem effectiveBalance_capped_slashed (caps : CapOrder preset)
+    -- The block starts its operations at `input`, after the steps before them.
     (started : OperationsInput config checks engine state block input)
+    -- The proposer slashings of the block run from that state and reach `proposed`.
     (proposedOk : block.body.proposerSlashings.data.toList.foldlM
       (processProposerSlashing config checks) input = .ok proposed)
+    -- The attester slashings then run and reach `first`.
     (slashedOk : block.body.attesterSlashings.data.toList.foldlM
       (processAttesterSlashing config checks) proposed = .ok first)
+    -- Before the block, each effective balance is within the bound of its validator.
     (capped : EffectiveBalancesCapped state)
+    -- From Izar, each stored maximum before the block is at most the Izar cap of the preset.
     (bounded : .izar ≤ fork → ∀ v ∈ state.validators.data,
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- From Izar, each effective balance before the block is at most its stored maximum.
     (within : .izar ≤ fork → ∀ v ∈ state.validators.data,
       v.effectiveBalance ≤ v.maxEffectiveBalance) :
+    -- After the slashings, each effective balance is at most its validator's cap at the fork.
     ∀ v ∈ first.validators.data,
       v.effectiveBalance ≤ maxEffectiveBalanceAtFork preset fork v := by
   by_cases izar : .izar ≤ fork

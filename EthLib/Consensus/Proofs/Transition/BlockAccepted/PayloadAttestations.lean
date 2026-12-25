@@ -123,20 +123,29 @@ The members of the committees are then validators too. -/
 theorem ValidPayloadAttestation.changed {attestation : PayloadAttestation preset}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     {input proposed first attested exited changed : BeaconState preset fork} {parentSlot : Slot}
-    {gloas : .glamsterdam ≤ fork} (inside : PtcMembersInside state)
+    -- The fork is Gloas or later.
+    {gloas : .glamsterdam ≤ fork}
+    -- Each member of a committee of the window is a validator of the registry.
+    (inside : PtcMembersInside state)
     (valid : ValidPayloadAttestation config checks state gloas block.parentRoot attestation)
     -- The steps before the payload attestations succeed.
     (started : OperationsInput config checks engine state block input)
+    -- The proposer slashings of the block pass on the input state.
     (proposedOk : block.body.proposerSlashings.data.toList.foldlM
       (processProposerSlashing config checks) input = .ok proposed)
+    -- Then the attester slashings of the block pass.
     (slashedOk : block.body.attesterSlashings.data.toList.foldlM
       (processAttesterSlashing config checks) proposed = .ok first)
+    -- Then the attestations of the block pass.
     (attestedOk : block.body.attestations.data.toList.foldlM
       (processAttestation config checks · parentSlot ·) first = .ok attested)
+    -- Then the voluntary exits of the block pass.
     (exitedOk : block.body.exits.toList.foldlM (processVoluntaryExit config checks) attested =
       .ok exited)
+    -- Then the credential changes of the block pass.
     (changedOk : block.body.credentialChanges.toList.foldlM
       (processBlsToExecutionChange config checks) exited = .ok changed) :
+    -- The committee members are validators, and the vote is valid after the credential changes.
     PtcMembersInside changed ∧ ValidPayloadAttestation config checks changed gloas
       changed.latestBlockHeader.parentRoot attestation := by
   have frame := (frame_operationsInput started).toFrame.trans <|

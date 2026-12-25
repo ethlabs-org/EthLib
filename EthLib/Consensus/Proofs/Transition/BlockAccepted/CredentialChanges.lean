@@ -199,12 +199,16 @@ theorem ValidCredentialChange.exited {signed : SignedBLSToExecutionChange}
     (valid : ValidCredentialChange config checks state signed)
     -- The steps before the changes succeed.
     (started : OperationsInput config checks engine state block input)
+    -- The proposer slashings of the block pass on the input state.
     (proposedOk : block.body.proposerSlashings.data.toList.foldlM
       (processProposerSlashing config checks) input = .ok proposed)
+    -- Then the attester slashings of the block pass.
     (slashedOk : block.body.attesterSlashings.data.toList.foldlM
       (processAttesterSlashing config checks) proposed = .ok first)
+    -- Then the attestations of the block pass.
     (attestedOk : block.body.attestations.data.toList.foldlM
       (processAttestation config checks · parentSlot ·) first = .ok attested)
+    -- Then the voluntary exits of the block pass.
     (exitedOk : block.body.exits.toList.foldlM (processVoluntaryExit config checks) attested =
       .ok exited) : ValidCredentialChange config checks exited signed := by
   have root := ((frame_operationsInput started).toFrame.trans <|

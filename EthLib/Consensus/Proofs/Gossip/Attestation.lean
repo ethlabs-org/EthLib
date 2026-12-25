@@ -731,16 +731,24 @@ It is the guard in izar/p2p-interface.md.
 It needs only the checks before the guard to pass, and reads no head state. -/
 theorem validateSingleAttestationPq_of_pre_upgrade_target {pq : .pq ≤ fork}
     {attestation : SingleAttestationPq}
+    -- No attestation of this attester for this target epoch was seen.
     (fresh : (attestation.data.target.epoch, attestation.attesterIndex) ∉
       seen.attestationValidatorEpochs)
+    -- The index in the data is allowed.
     (index : isValidDataIndex fork attestation.data.index = true)
+    -- The store knows the block voted for.
     (known : attestation.data.beaconBlockRoot ∈ store.blocks)
+    -- The store holds the state of that block.
     (validated : attestation.data.beaconBlockRoot ∈ store.blockStates)
+    -- The checks of the clock on the slot accept.
     (clock : voteTimeOutcome config store attestation.data.slot currentTimeMs
       "attestation slot is from a future slot"
       "attestation epoch is not current or previous epoch" = .ok accept)
+    -- The target epoch is the epoch of the slot.
     (sameEpoch : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot)
+    -- The target epoch is before `IZAR_FORK_EPOCH`.
     (early : attestation.data.target.epoch < config.IZAR_FORK_EPOCH) :
+    -- The attestation is ignored for its epoch before the upgrade.
     validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
         subnetId =
       .ok (.ignore "attestation epoch is before the izar upgrade") := by
@@ -773,20 +781,30 @@ the head state at the target epoch, the clock, the committee and the signing roo
 
 The XMSS check and the ancestry checks are inputs too. -/
 theorem validateSingleAttestationPq_eq
+    -- The head state is `head`.
     (headOf : gossipHeadState config store = .ok head)
+    -- The target epoch plus one is `next`.
     (nextOf : addChecked attestation.data.target.epoch 1 = .ok next)
+    -- The head state at the target epoch is `state`.
     (advanced : gossipStateAtEpoch config checks head attestation.data.target.epoch = .ok state)
+    -- The checks of the clock on the slot give `time`.
     (clock : voteTimeOutcome config store attestation.data.slot currentTimeMs
       "attestation slot is from a future slot"
       "attestation epoch is not current or previous epoch" = .ok time)
+    -- The committee of the slot and the index is `committee`.
     (committeeOf : getBeaconCommittee state attestation.data.slot attestation.committeeIndex =
       .ok committee)
+    -- The attester is the validator `attester`.
     (found : getValidator state attestation.attesterIndex = .ok attester)
+    -- The signing root of the data at the target epoch is `signingRoot`.
     (rootOf : signingRootAtEpoch config state DOMAIN_BEACON_ATTESTER attestation.data.target.epoch
       attestation.data = .ok signingRoot)
+    -- The XMSS check of the signature gives `valid`.
     (signature : checks.xmssVerify attester.xmssPubkey (pqSigningMessage signingRoot)
       attestation.signature = valid)
+    -- The checks of the ancestors and the payload give `ancestry`.
     (ancestryOf : voteOutcome store statuses attestation.data = .ok ancestry) :
+    -- The outcome is the chain of checks in order.
     validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
         subnetId =
       .ok ((ignoreUnless (!seen.attestationValidatorEpochs.contains

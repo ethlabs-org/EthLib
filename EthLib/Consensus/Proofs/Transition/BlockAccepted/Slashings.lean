@@ -222,6 +222,7 @@ theorem ValidAttesterSlashing.of_frame {slashing : AttesterSlashing preset fork}
         isSlashableValidator validator (getCurrentEpoch state) = true →
           index ∉ later ∧ ∃ current, getValidator after index = .ok current ∧
             isSlashableValidator current (getCurrentEpoch after) = true) :
+    -- The slashing is valid after the step, with the later list as the earlier slashings.
     ValidAttesterSlashing config checks after later slashing := by
   obtain ⟨index, common, apart, validator, found, slashable⟩ := valid.slashable
   obtain ⟨outside, current, read, still⟩ := kept index common apart validator found slashable
@@ -261,12 +262,14 @@ theorem foldlM_processProposerSlashing_kept {slashings : List (ProposerSlashing 
 
 /-- **The valid proposer slashings of a block succeed**, when their proposers are distinct. -/
 theorem foldlM_processProposerSlashing_exists_ok_of_valid
+    -- A list of proposer slashings, at a fork from Gloas on.
     {slashings : List (ProposerSlashing fork)} (gloas : .glamsterdam ≤ fork)
     (room : SlashingRoom config state)
     -- Each slashing is valid in the state where the first one runs.
     (valid : ∀ slashing ∈ slashings, ValidProposerSlashing config checks state slashing)
     -- No two slash one proposer.
     (apart : (slashings.map (·.signedHeader1.message.proposerIndex)).Nodup) :
+    -- The proposer slashings all succeed, one after another.
     ∃ after, slashings.foldlM (processProposerSlashing config checks) state = .ok after := by
   induction slashings generalizing state with
   | nil => exact ⟨state, rfl⟩
@@ -390,12 +393,18 @@ private theorem foldlM_slashIfSlashable_kept {indices : List ValidatorIndex}
 
 They set the flag when one of the validators is slashable before them. -/
 private theorem foldlM_slashIfSlashable_exists_ok {indices : List ValidatorIndex} {flag : Bool}
-    (gloas : .glamsterdam ≤ fork) (room : SlashingRoom config state)
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    (room : SlashingRoom config state)
+    -- Each index is a position of the registry.
     (inside : ∀ index ∈ indices, index.toNat < state.validators.data.size)
+    -- No index appears twice.
     (distinct : indices.Nodup)
+    -- The flag is already set, or a listed validator is slashable.
     (some : flag = true ∨ ∃ index ∈ indices, ∃ validator,
       getValidator state index = .ok validator ∧
         isSlashableValidator validator (getCurrentEpoch state) = true) :
+    -- The steps succeed, and they end with the flag set.
     ∃ after, indices.foldlM (slashIfSlashable config) (state, flag) = .ok (after, true) := by
   induction indices generalizing state flag with
   | nil =>
@@ -489,11 +498,14 @@ theorem foldlM_processAttesterSlashing_kept {slashings : List (AttesterSlashing 
 Each one names a slashable validator that no slashing before it in the block slashes. -/
 theorem foldlM_processAttesterSlashing_exists_ok_of_valid
     {slashings : List (AttesterSlashing preset fork)} {earlier : List ValidatorIndex}
-    (gloas : .glamsterdam ≤ fork) (room : SlashingRoom config state)
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    (room : SlashingRoom config state)
     -- Each is valid in the state where the first one runs, after the earlier slashings.
     (valid : ∀ (position : Nat) (slashing : AttesterSlashing preset fork),
       slashings[position]? = some slashing → ValidAttesterSlashing config checks state
         (earlier ++ (slashings.take position).flatMap slashingIndices) slashing) :
+    -- The attester slashings all succeed, one after another.
     ∃ after, slashings.foldlM (processAttesterSlashing config checks) state = .ok after := by
   induction slashings generalizing state earlier with
   | nil => exact ⟨state, rfl⟩
@@ -514,6 +526,7 @@ theorem foldlM_processAttesterSlashing_exists_ok_of_valid
 
 /-- **All the valid slashings of a block succeed**, the proposer slashings first. -/
 theorem slashings_exists_ok_of_valid {proposers : List (ProposerSlashing fork)}
+    -- A list of attester slashings, at a fork from Gloas on.
     {attesters : List (AttesterSlashing preset fork)} (gloas : .glamsterdam ≤ fork)
     (room : SlashingRoom config state)
     -- Each proposer slashing is valid in the state where the operations start.
@@ -525,9 +538,13 @@ theorem slashings_exists_ok_of_valid {proposers : List (ProposerSlashing fork)}
       attesters[position]? = some slashing → ValidAttesterSlashing config checks state
         (proposers.map (·.signedHeader1.message.proposerIndex) ++
           (attesters.take position).flatMap slashingIndices) slashing) :
+    -- Two states: one after the proposer slashings, one after the attester slashings.
     ∃ proposed after,
+      -- The proposer slashings succeed.
       proposers.foldlM (processProposerSlashing config checks) state = .ok proposed ∧
+      -- Then the attester slashings succeed.
       attesters.foldlM (processAttesterSlashing config checks) proposed = .ok after ∧
+      -- The state after has the room for slashings, and it keeps the frame of the state before.
       SlashingRoom config after ∧ Frame state after := by
   obtain ⟨proposed, proposedOk⟩ :=
     foldlM_processProposerSlashing_exists_ok_of_valid gloas room proposersValid apart

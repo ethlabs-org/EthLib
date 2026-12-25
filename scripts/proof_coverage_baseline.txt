@@ -91,6 +91,7 @@ touched pectra EthLib.Consensus.AttesterSlashings
 touched fusaka EthLib.Consensus.AttesterSlashings
 touched glamsterdam EthLib.Consensus.AttesterSlashings
 touched hegota EthLib.Consensus.AttesterSlashings
+touched hegota EthLib.Consensus.AttestingSet.empty
 touched pq EthLib.Consensus.AttestingSet.empty
 touched phase0 EthLib.Consensus.AttestingSet.members
 touched altair EthLib.Consensus.AttestingSet.members
@@ -16365,6 +16366,8 @@ touched fusaka EthLib.Consensus.statusVerdict
 touched glamsterdam EthLib.Consensus.statusVerdict
 touched hegota EthLib.Consensus.statusVerdict
 touched pq EthLib.Consensus.statusVerdict
+touched hegota EthLib.Consensus.subnetTopics
+touched pq EthLib.Consensus.subnetTopics
 touched phase0 EthLib.Consensus.sumDeltas
 touched altair EthLib.Consensus.sumDeltas
 touched bellatrix EthLib.Consensus.sumDeltas

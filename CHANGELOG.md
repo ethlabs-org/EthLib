@@ -7,6 +7,13 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: theorems on slashings ask for a nonzero penalty quotient
+
+`slashValidator` gives an error when `MIN_SLASHING_PENALTY_QUOTIENT` is zero, so a theorem that a slashing succeeds needs a nonzero one.
+
+- Added: the field `penalty` of `SlashingRoom`, and the premise `penalty` of `ChainHolds.slashingRoom`. The mainnet preset meets both, so the mainnet chain theorems keep their statements.
+- Removed: the premise `increment` of `RunBounded.of_processEpoch`, which no proof step used.
+
 ### Added: mainnet slot theorems at Izar that admit every past mainnet block, for 4,015 epochs
 
 The 4,441-epoch theorems start from at most 48 million ETH and let the slashings of a block name 1,024 validators.

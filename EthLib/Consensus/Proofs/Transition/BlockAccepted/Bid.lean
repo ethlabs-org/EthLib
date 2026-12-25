@@ -81,12 +81,18 @@ A new builder takes the place only of a builder that can already withdraw. -/
 private theorem BuilderCanPay.addBuilderToRegistry {index : BuilderIndex} {builder : Builder}
     {amount topUps : Nat} {pubkey : Cryptography.Bls.BLSPubkey} {version : UInt8}
     {address : ExecutionAddress} {deposited : Gwei} {slot : Slot} {xmssPubkey : XMSSPubkey}
+    -- The builder at the index can pay the amount before the step.
     (pays : BuilderCanPay state gloas index builder amount topUps)
+    -- The builder has not started to exit.
     (stays : builder.withdrawableEpoch = FAR_FUTURE_EPOCH)
+    -- The current epoch is not the far future epoch.
     (early : getCurrentEpoch state ≠ FAR_FUTURE_EPOCH)
+    -- Registering the new builder succeeds and gives `after`.
     (computed : addBuilderToRegistry state gloas pubkey version address deposited slot xmssPubkey =
       .ok after) :
+    -- The builder can still pay the amount after the step.
     BuilderCanPay after gloas index builder amount topUps ∧
+      -- The new builder goes to another position than the index.
       getIndexForNewBuilder state gloas ≠ index.toNat := by
   obtain ⟨balance, found, enough⟩ := pays
   have insideIndex := (Array.getElem?_eq_some_iff.mp found).1
@@ -114,10 +120,15 @@ private theorem BuilderCanPay.addBuilderToRegistry {index : BuilderIndex} {build
 private theorem BuilderCanPay.processBuilderDepositRequest
     {index : BuilderIndex} {builder : Builder} {amount topUps : Nat}
     {request : BuilderDepositRequest}
+    -- The builder at the index can pay the amount before the deposit.
     (pays : BuilderCanPay state gloas index builder amount topUps)
+    -- The builder has not started to exit.
     (stays : builder.withdrawableEpoch = FAR_FUTURE_EPOCH)
+    -- The current epoch is not the far future epoch.
     (early : getCurrentEpoch state ≠ FAR_FUTURE_EPOCH)
+    -- The builder deposit request succeeds and gives `after`.
     (computed : processBuilderDepositRequest config checks state gloas request = .ok after) :
+    -- The builder can still pay the amount after the deposit.
     BuilderCanPay after gloas index builder amount topUps := by
   unfold Consensus.processBuilderDepositRequest at computed
   split at computed
@@ -236,14 +247,21 @@ private theorem FirstWithKey.addBuilderToRegistry {index : BuilderIndex}
 private theorem BuilderCanPay.processBuilderDepositRequest_topUp
     {index : BuilderIndex} {builder : Builder} {amount topUps : Nat}
     {request : BuilderDepositRequest}
+    -- The builder can pay the amount when the top-up of this deposit is counted.
     (pays : BuilderCanPay state gloas index builder amount
       (builderTopUp fork builder request + topUps))
+    -- No builder before the index has the key of the builder.
     (first : FirstWithKey state gloas index builder.pubkey)
+    -- The builder has not started to exit.
     (stays : builder.withdrawableEpoch = FAR_FUTURE_EPOCH)
+    -- The current epoch is not the far future epoch.
     (early : getCurrentEpoch state ≠ FAR_FUTURE_EPOCH)
+    -- The builder deposit request succeeds and gives `after`.
     (computed : Consensus.processBuilderDepositRequest config checks state gloas request =
       .ok after) :
+    -- After the deposit, the builder can pay the amount without that top-up.
     BuilderCanPay after gloas index builder amount topUps ∧
+      -- Still no builder before the index has its key.
       FirstWithKey after gloas index builder.pubkey := by
   have whole := computed
   obtain ⟨balance, found, enough⟩ := pays
@@ -384,15 +402,24 @@ private theorem BuilderCanPay.processBuilderExitRequest {index : BuilderIndex} {
 
 They lower its balance by what they take off its debt. -/
 private theorem BuilderCanPay.processWithdrawals {index : BuilderIndex} {builder : Builder}
+    -- An amount, at a fork from Capella on.
     {amount : Nat} {capella : .shapella ≤ fork}
     {payload : Until .glamsterdam fork (ExecutionPayload preset fork)}
+    -- The builder at the index can pay the amount before the withdrawals.
     (pays : BuilderCanPay state gloas index builder amount)
+    -- The builder has not started to exit.
     (stays : builder.withdrawableEpoch = FAR_FUTURE_EPOCH)
+    -- The current epoch is not the far future epoch.
     (early : getCurrentEpoch state ≠ FAR_FUTURE_EPOCH)
+    -- Inside the block, the balance of each builder covers its debt.
     (settled : BuilderDebtSettled state gloas)
+    -- The registry has at most 2^40 validators.
     (validatorsFit : state.validators.data.size ≤ 2 ^ 40)
+    -- There are at most 2^40 builders.
     (buildersFit : (state.builders gloas).data.size ≤ 2 ^ 40)
+    -- The withdrawals succeed and give `after`.
     (computed : processWithdrawals state capella payload = .ok after) :
+    -- The builder can still pay the amount after the withdrawals.
     BuilderCanPay after gloas index builder amount := by
   cases full : isParentBlockFull state gloas
   · rw [processWithdrawals_of_parentEmpty payload gloas full, Except.ok.injEq] at computed
@@ -480,14 +507,21 @@ It may add the value of an old parent to what the builder owes.
 No request of the payload may start the exit of the builder. -/
 theorem BuilderCanPay.processParentExecutionPayload
     {index : BuilderIndex} {builder : Builder} {amount : Nat} {body : BeaconBlockBody preset fork}
+    -- With the deposits of the parent payload, the builder can pay its added debt and the amount.
     (pays : BuilderCanPay state gloas index builder (parentPayloadDebt state gloas body index +
       amount) (parentPayloadTopUps state gloas body index builder))
+    -- The builder has not started to exit.
     (stays : builder.withdrawableEpoch = FAR_FUTURE_EPOCH)
+    -- The current epoch is not the far future epoch.
     (early : getCurrentEpoch state ≠ FAR_FUTURE_EPOCH)
+    -- After the payload, there are fewer than 2^64 builders.
     (size : (after.builders gloas).data.size < 2 ^ 64)
+    -- No exit request of the payload names the key of the builder from its own address.
     (other : ∀ request ∈ ((body.parentExecutionRequests gloas).builderExits gloas).data,
       request.pubkey = builder.pubkey → request.sourceAddress ≠ builder.executionAddress)
+    -- The parent payload succeeds and gives `after`.
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    -- The builder can then pay the amount.
     BuilderCanPay after gloas index builder amount := by
   rcases processParentExecutionPayload_ok computed with ⟨empty, -, rfl⟩ |
     ⟨full, settled, _, _, consolidated, funded, exited, _, _, _, settledOk, depositsOk,
@@ -650,21 +684,33 @@ structure ValidBid (config : Config) (checks : SignatureChecks) (state : BeaconS
 /-- The bid of a valid block passes after the parent payload, the header and the withdrawals. -/
 theorem processExecutionPayloadBid_exists_ok {state parented headed withdrawn :
       BeaconState preset fork} {block : BeaconBlock preset fork}
+    -- The bid meets its conditions on the state before the block.
     (valid : ValidBid config checks state gloas block.body)
+    -- An epoch has at least one slot.
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
+    -- The latest block header is from an earlier slot than the state.
     (fresh : state.latestBlockHeader.slot < state.slot)
+    -- The current epoch is not the far future epoch.
     (early : getCurrentEpoch state ≠ FAR_FUTURE_EPOCH)
+    -- The balance of each builder covers its debt and the value reserved for its late bid.
     (debt : BuilderDebtCovered state gloas)
+    -- After the header, the registry has at most 2^40 validators.
     (validatorsFit : headed.validators.data.size ≤ 2 ^ 40)
+    -- After the header, there are at most 2^40 builders.
     (buildersFit : (headed.builders gloas).data.size ≤ 2 ^ 40)
+    -- The parent payload succeeds and gives `parented`.
     (parentOk : processParentExecutionPayload config checks state gloas block.body =
       .ok parented)
+    -- The latest block hash is then the parent block hash that the bid names.
     (hash : parented.latestBlockHash gloas =
       (block.body.signedExecutionPayloadBid gloas).message.parentBlockHash)
+    -- The block header then passes and gives `headed`.
     (headedOk : processBlockHeader parented block = .ok headed)
     {payload : Until .glamsterdam fork (ExecutionPayload preset fork)}
+    -- The withdrawals then pass and give `withdrawn`.
     (withdrawnOk : processWithdrawals headed (Nat.le_trans (by decide) gloas) payload =
       .ok withdrawn) :
+    -- The bid then passes.
     ∃ bidded, processExecutionPayloadBid config checks withdrawn gloas
       (block.body.signedExecutionPayloadBid gloas) = .ok bidded := by
   -- The three steps keep what the bid reads, but for the latest block hash.

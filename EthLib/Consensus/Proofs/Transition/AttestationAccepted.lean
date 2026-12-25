@@ -610,11 +610,19 @@ The payment it weighs gains at most the balances of its new attesters, who leave
 The epoch must have a slot, and twice its slots must fit in 64 bits. -/
 theorem processAttestation_paymentWeight_add_unflagged_le {attestation : Attestation preset fork}
     {parentSlot : Slot} {after : BeaconState preset fork}
+    -- The epoch has a slot.
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    -- Twice its slots fit in 64 bits.
     (fits : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
+    -- Processing the attestation gives the state `after`.
     (computed : processAttestation config checks state parentSlot attestation = .ok after)
-    (inRange : AttestingSetsInRange state) (gloas : .glamsterdam ≤ fork) (position : Nat)
+    -- The members of the attesting sets are in the registry.
+    (inRange : AttestingSetsInRange state)
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork) (position : Nat)
+    -- The position is one of the pending payments, of two epochs of slots.
     (inside : position < 2 * preset.SLOTS_PER_EPOCH.toNat) :
+    -- The weight at the position plus the unflagged balance of its epoch does not rise.
     (after.builderPendingPayments gloas)[position].weight.toNat +
         unflaggedBalance after (recentParticipation after (Nat.le_trans (by decide) gloas)
           (decide (preset.SLOTS_PER_EPOCH.toNat ≤ position))) ≤

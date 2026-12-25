@@ -93,9 +93,13 @@ theorem processBlock_paymentReach_le (positive : 0 < preset.SLOTS_PER_EPOCH.toNa
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     -- The members of each attesting set are in the registry.
     (inRange : AttestingSetsInRange state)
+    -- The block takes `state` to `after`.
     (computed : processBlock config checks engine state block = .ok after)
+    -- The fork is Gloas or later, and `position` is a payment.
     (gloas : .glamsterdam ≤ fork) {position : Nat}
+    -- The position is within the two epochs of payments.
     (inside : position < 2 * preset.SLOTS_PER_EPOCH.toNat) :
+    -- The reach of that payment after the block is at most its reach before.
     paymentReach after gloas position ≤ paymentReach state gloas position := by
   obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
   unfold processOperations at operated
@@ -316,7 +320,9 @@ theorem WeightsWithin.processBlock (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (holds : WeightsWithin budget ⟨fork, state⟩)
     -- The members of each attesting set are in the registry.
     (inRange : AttestingSetsInRange state)
+    -- The block takes `state` to `after`.
     (computed : processBlock config checks engine state block = .ok after) :
+    -- The weights of the payments after the block are within the bounds.
     WeightsWithin budget ⟨fork, after⟩ :=
   ⟨holds.gloas,
     fun position early => (processBlock_paymentReach_le positive fits inRange computed holds.gloas

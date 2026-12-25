@@ -74,8 +74,10 @@ theorem processVoluntaryExit_exists_ok_of_valid {signed : SignedVoluntaryExit}
     -- From Electra no partial withdrawal waits for the validator.
     (unqueued : ∀ electra : .pectra ≤ fork,
       getPendingBalanceToWithdraw state electra signed.message.validatorIndex = .ok 0)
+    -- Starting the exit of the validator succeeds.
     (exits : ∃ after, initiateValidatorExit config state signed.message.validatorIndex =
       .ok after) :
+    -- The voluntary exit succeeds.
     ∃ after, processVoluntaryExit config checks state signed = .ok after := by
   obtain ⟨after, exited⟩ := exits
   obtain ⟨validator, found, active, stays, served, domain, root, domainOk, rootOk, verified⟩ :=
@@ -104,9 +106,15 @@ theorem processVoluntaryExit_exists_ok_of_valid {signed : SignedVoluntaryExit}
 
 /-- A valid exit stays valid while its validator keeps its key and activation, and stays. -/
 private theorem ValidVoluntaryExit.of_kept {signed : SignedVoluntaryExit}
+    -- The exit is valid on `state`.
     (valid : ValidVoluntaryExit config checks state signed)
-    (slot : after.slot = state.slot) (versions : after.forkVersions = state.forkVersions)
+    -- The slot stays.
+    (slot : after.slot = state.slot)
+    -- The fork versions stay.
+    (versions : after.forkVersions = state.forkVersions)
+    -- The genesis validators root stays.
     (root : after.genesisValidatorsRoot = state.genesisValidatorsRoot)
+    -- If the validator has an activation epoch, it keeps its key and that epoch, and stays.
     (kept : ∀ old, getValidator state signed.message.validatorIndex = .ok old →
       old.activationEpoch ≠ FAR_FUTURE_EPOCH →
       ∃ later, getValidator after signed.message.validatorIndex = .ok later ∧
@@ -137,21 +145,28 @@ A bound covers the first epoch of a new exit, the end of the exit queue and each
 
 The bound plus the cost still owed plus the withdrawal delay is below `2^64 - 1`. -/
 theorem foldlM_processVoluntaryExit_exists_ok_of_valid {exits : List SignedVoluntaryExit}
+    -- A bound on exit epochs, and the fork is Gloas or later.
     {bound : Nat} (gloas : .glamsterdam ≤ fork)
-    -- The churn quotient of exits is not 0, and the increment is positive and at most the churn.
+    -- The churn quotient of exits is not 0.
     (quotient : config.CHURN_LIMIT_QUOTIENT_GLOAS ≠ 0)
+    -- The increment is positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT)
+    -- The increment is at most the least churn.
     (minimum : preset.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA)
     -- The registry is within its limit, and its effective balances sum below `2^64`.
     (within : state.RegistryWithinLimit) (summed : effectiveBalanceSum state < 2 ^ 64)
+    -- The first epoch of a new exit is at most the bound.
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ bound)
+    -- From Electra the end of the exit queue is at most the bound.
     (queue : ∀ electra : .pectra ≤ fork, (state.earliestExitEpoch electra).toNat ≤ bound)
+    -- Each exit epoch set in the registry is at most the bound.
     (started : ExitsBelow state bound)
     -- The churn carried plus three times the exit churn ceiling is below `2^64`.
     (carried : ∀ electra : .pectra ≤ fork,
       (state.exitBalanceToConsume electra).toNat + 3 * exitChurnCeiling config state < 2 ^ 64)
     -- From PQ the exit churn reads the attesting set of the current epoch.
     (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state (getCurrentEpoch state))
+    -- The bound plus the cost still owed plus the withdrawal delay is below `2^64 - 1`.
     (room : bound + exitCost preset state + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
       2 ^ 64 - 1)
     -- Each exit is valid, and no two name one validator.
@@ -159,6 +174,7 @@ theorem foldlM_processVoluntaryExit_exists_ok_of_valid {exits : List SignedVolun
       ∀ electra : .pectra ≤ fork,
         getPendingBalanceToWithdraw state electra signed.message.validatorIndex = .ok 0)
     (apart : (exits.map (·.message.validatorIndex)).Nodup) :
+    -- The exits succeed in order.
     ∃ after, exits.foldlM (processVoluntaryExit config checks) state = .ok after := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) gloas
   rw [exitCost_eq_exitCostAt] at room
@@ -255,7 +271,10 @@ The conditions on the validator are those that the earlier steps of the block ca
 theorem ValidVoluntaryExit.attested {signed : SignedVoluntaryExit}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     {input proposed first attested : BeaconState preset fork} {parentSlot : Slot}
-    (valid : ValidVoluntaryExit config checks state signed) (gloas : .glamsterdam ≤ fork)
+    -- The exit is valid on the state before the block.
+    (valid : ValidVoluntaryExit config checks state signed)
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
     -- After the withdrawals its validator has not started to exit, and no withdrawal waits.
     (opened : ExitOpenAfterWithdrawals config checks state gloas block
       signed.message.validatorIndex)
@@ -265,12 +284,16 @@ theorem ValidVoluntaryExit.attested {signed : SignedVoluntaryExit}
         block.body.attesterSlashings.data.toList.flatMap slashingIndices)
     -- The steps before the exits succeed.
     (started : OperationsInput config checks engine state block input)
+    -- The proposer slashings take `input` to `proposed`.
     (proposedOk : block.body.proposerSlashings.data.toList.foldlM
       (processProposerSlashing config checks) input = .ok proposed)
+    -- The attester slashings take `proposed` to `first`.
     (slashedOk : block.body.attesterSlashings.data.toList.foldlM
       (processAttesterSlashing config checks) proposed = .ok first)
+    -- The attestations take `first` to `attested`.
     (attestedOk : block.body.attestations.data.toList.foldlM
       (processAttestation config checks · parentSlot ·) first = .ok attested) :
+    -- The exit is valid on `attested`, and from Electra no partial withdrawal waits for it.
     ValidVoluntaryExit config checks attested signed ∧ ∀ electra : .pectra ≤ fork,
       getPendingBalanceToWithdraw attested electra signed.message.validatorIndex = .ok 0 := by
   -- From the state before the block, the validator keeps its key and its activation.

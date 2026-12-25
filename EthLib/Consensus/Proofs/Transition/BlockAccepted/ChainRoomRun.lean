@@ -53,6 +53,7 @@ structure PendingRoom (builders index budget : Nat) (forked : ForkedBeaconState 
 
 /-- A run of slots keeps the room of the payments and the queues, with its upgrades. -/
 theorem PendingRoom.advanceSlotsAcross (positive : preset.PaymentQuorumPositive) :
+    -- For a number of slots, a state and the state after those slots.
     ∀ (count : Nat) {forked next : ForkedBeaconState preset},
       PendingRoom builders index budget forked →
       -- The effective balances after each slot of the run are within the budget.
@@ -90,11 +91,14 @@ theorem PendingRoom.processBlock {fork : Fork} {engine : ExecutionEngine Preset.
     (room : PendingRoom builders index budget ⟨fork, state⟩)
     -- The members of each attesting set are in the registry.
     (inRange : AttestingSetsInRange state)
-    -- The registries of validators and of builders have room after the block.
+    -- The registry of validators after the block holds at most `2^40` entries.
     (validatorsFit : after.validators.data.size ≤ 2 ^ 40)
+    -- The bound on builders plus the builder deposits of one payload is at most `2^40`.
     (buildersFit : builders + Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤
       2 ^ 40)
+    -- The block takes `state` to `after`.
     (computed : processBlock config checks engine state block = .ok after) :
+    -- The room holds after the block, with the bounds raised by one payload.
     PendingRoom (builders + Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat)
       (index + Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat) budget ⟨fork, after⟩ :=
   ⟨room.payments.processBlock paymentQuorumPositive_presets.1 (by decide) validatorsFit buildersFit
@@ -116,6 +120,7 @@ theorem ChainHolds.pendingRoom_advanceSlotsAcross {last : Fork}
     {forked next : ForkedBeaconState Preset.mainnet}
     (scheduled : config.RescheduledFrom Config.mainnet)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale last)
+    -- The spend is within the allowance of the step.
     (spentLe : spent ≤ step.allowance)
     (holds : ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch blocks
       forked.state)
@@ -125,7 +130,9 @@ theorem ChainHolds.pendingRoom_advanceSlotsAcross {last : Fork}
     -- The epoch ends on the way meet the floors and the limits of the chain.
     (ends : ScenarioEndsAboveFloor config least checks forked count)
     (room : PendingRoom builders index budget forked)
+    -- The slots take `forked` to `next`.
     (computed : advanceSlotsAcross config checks count forked = .ok next) :
+    -- The room holds after the slots.
     PendingRoom builders index budget next := by
   have member : MainnetMember config := scheduled
   have conditions := (numbers.conditionsAt member).spend spentLe

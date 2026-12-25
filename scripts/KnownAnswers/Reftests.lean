@@ -647,32 +647,6 @@ def sszStatic (s : Suite) (name : String) (case : System.FilePath) : Verdict := 
 
 /-! ## The tree of cases -/
 
-/-- The cases on which EthLib disagrees with the specification today, with what EthLib gives.
-
-A listed case must disagree in that way, so the list cannot go stale.
-
-- EthLib has no EIP-8560 before Izar.
-
-  At `ATTESTER_SLASHINGS_DISABLED_EPOCH` it still accepts an attester slashing on gossip.
-
-  That holds for the slashing alone (`validate_attester_slashing_gossip`) and in a block.
-
-  The block topic is `validate_beacon_block_gossip`, and Gloas and Heze keep both rules.
-
-  Fork choice accepts such a block too, where `on_block` rejects it (`fulu/fork-choice.md`). -/
-def knownDisagreements : List (String × String) :=
-  let gossipCases :=
-    ["gossip_attester_slashing/pyspec_tests/gossip_attester_slashing__ignore_at_activation_epoch",
-      "gossip_beacon_block/pyspec_tests/\
-        gossip_beacon_block__reject_attester_slashing_at_activation_epoch"]
-  let atFork (fork : String) : List (String × String) :=
-    (s!"minimal/{fork}/fork_choice/on_block/pyspec_tests/\
-        on_block_attester_slashing_activation_epoch",
-      "step 18: accepted, and the specification rejects") ::
-    gossipCases.map fun case =>
-      (s!"minimal/{fork}/networking/{case}", "the outcomes are [((some valid), none)]")
-  ["fulu", "gloas", "heze"].flatMap atFork
-
 /-- The check of one case, by its runner and handler. -/
 def runCase (s : Suite) (runner handler : String) (case : System.FilePath) : Verdict :=
   match runner with
@@ -702,32 +676,20 @@ def forkOfDirectory : String → Option Base.Fork
   | _ => none
 
 /-- The count of one handler's cases. -/
-def handlerCases (s : Suite) (forkName runner : String) (handler : System.FilePath) :
-    IO Tally := do
+def handlerCases (s : Suite) (runner : String) (handler : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
   let handlerName := handler.fileName.getD ""
   for suite in ← caseDirs handler do
     for case in ← caseDirs suite do
       let verdict ← try runCase s runner handlerName case
         catch e => pure (.error (toString e))
-      let path := "/".intercalate
-        [s.presetName, forkName, runner, handlerName, suite.fileName.getD "", case.fileName.getD ""]
-      match knownDisagreements.lookup path, verdict with
-      | none, .ok () => tally := tally.add case.toString true
-      | none, .error reason => tally := tally.add s!"{case}: {reason}" false
-      | some expected, .ok () =>
-        tally := tally.add s!"{case}: agrees, and is listed as disagreeing with: {expected}" false
-      | some expected, .error reason =>
-        if reason.startsWith expected then tally := tally.addKnown
-        else tally := tally.add s!"{case}: disagrees otherwise than listed: {reason}" false
+      match verdict with
+      | .ok () => tally := tally.add case.toString true
+      | .error reason => tally := tally.add s!"{case}: {reason}" false
   return tally
 
 /-- Every family of a tree of cases: one for each preset, fork, runner and handler. -/
 def families (pyspec : System.FilePath) : IO (Array (String × IO Tally)) := do
-  -- Each listed case must be in the tree, or its entry would pass unread.
-  for (path, _) in knownDisagreements do
-    unless ← (pyspec / path).isDir do
-      throw (IO.userError s!"a listed disagreement has no case: {path}")
   let mut all := #[]
   for presetDir in ← caseDirs pyspec do
     let presetName := presetDir.fileName.getD ""
@@ -744,7 +706,7 @@ def families (pyspec : System.FilePath) : IO (Array (String × IO Tally)) := do
         for handler in ← caseDirs runnerDir do
           let name := s!"pyspec {presetName}/{forkName}/{runner}/{handler.fileName.getD ""}"
           all := all.push
-            (name, handlerCases ⟨presetName, preset, config, fork⟩ forkName runner handler)
+            (name, handlerCases ⟨presetName, preset, config, fork⟩ runner handler)
   return all
 
 end KnownAnswers.Reftests

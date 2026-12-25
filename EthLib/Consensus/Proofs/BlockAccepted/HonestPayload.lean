@@ -269,27 +269,39 @@ The topic ignores a bid more than `MIN_SEED_LOOKAHEAD` epochs after it, 1 in bot
 So the payment of the parent is still pending, and the topic counted it. -/
 theorem HonestBid.of_accept {seen : Seen} {store : Store preset .pq}
     {signed : SignedExecutionPayloadBid preset .pq} {currentTimeMs : UInt64}
+    -- The seed lookahead is at most one epoch.
     (oneEpoch : preset.MIN_SEED_LOOKAHEAD.toNat ≤ 1)
+    -- The bid topic accepts the bid.
     (valid : validateExecutionPayloadBid config checks seen store (by decide) signed
       currentTimeMs = .ok .accept) :
+    -- The store holds the state `before` of the parent block.
     ∃ before advanced builder,
       store.blockStates[signed.message.parentBlockRoot]? = some before ∧
+      -- That state, processed to the slot of the bid, is `advanced`.
       processSlots config checks before signed.message.slot = .ok advanced ∧
+      -- In `advanced`, the builder of the bid is `builder`.
       getBuilder advanced (by decide) signed.message.builderIndex = .ok builder ∧
+      -- Take a block body that carries the bid.
       ∀ body : BeaconBlockBody preset .pq,
         body.signedExecutionPayloadBid (by decide) = signed →
+        -- In `advanced`, fewer than `2^64` builders exist.
         (small : (advanced.builders (by decide)).data.size < 2 ^ 64) →
+        -- The bid names the block root at the slot before that of `advanced`.
         (root : getBlockRootAtSlot advanced (advanced.slot - 1) =
           .ok signed.message.parentBlockRoot) →
+        -- With a full parent, the body carries the requests of the parent payload in the store.
         (full : signed.message.parentBlockHash =
             (advanced.latestExecutionPayloadBid (by decide)).blockHash →
           ∀ envelope, (store.payloads (by decide))[signed.message.parentBlockRoot]? =
             some envelope →
               body.parentExecutionRequests (by decide) = envelope.executionRequests) →
+        -- With an empty parent, the body carries no parent requests.
         (empty : signed.message.parentBlockHash ≠
             (advanced.latestExecutionPayloadBid (by decide)).blockHash →
           (body.parentExecutionRequests (by decide)).isEmpty (by decide) = true) →
+        -- The state `before` is at the slot of its latest block header.
         (posted : before.latestBlockHeader.slot = before.slot) →
+        -- Then the bid is the bid of an honest block in `advanced`.
         HonestBid config checks advanced body := by
   obtain ⟨before, advanced, builder, _, held, slots, found, -, -, exit, fresh, blobs, mix,
     version, active, covered, signature, near⟩ :=
@@ -388,6 +400,7 @@ theorem HonestIzarBlock.validIzarBlock (honest : HonestIzarBlock config checks s
       block.body.attesterSlashings.data.toList groups block.body.attestations.data)
     -- The proposer is not slashed, and the state holds no block at its slot yet.
     (fresh : state.latestBlockHeader.slot < state.slot)
+    -- The proposer is a validator that is not slashed.
     (unslashed : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
       validator.slashed = false)
     (sized : Sized block.body) (within : state.RegistryWithinLimit)
@@ -395,8 +408,10 @@ theorem HonestIzarBlock.validIzarBlock (honest : HonestIzarBlock config checks s
     (inTree : state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     -- A slot has a committee position, and one attestation has room for the signature cap.
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
+    -- The signature cap of a block is at most the seats of the committees of one slot.
     (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat) :
+    -- The block is valid in the state.
     ValidBlock config checks state (by decide) block := by
   obtain ⟨seed, root, reveal⟩ := honest.vrfReveal
   refine .of_izar ⟨honest.slot, fresh, honest.proposer, unslashed, honest.parent, sized,

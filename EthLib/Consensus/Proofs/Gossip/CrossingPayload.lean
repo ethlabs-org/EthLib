@@ -107,10 +107,15 @@ theorem envelope_for_heze_block_not_accepted {blockHashOf : BlockHashOf preset .
 It is the highest gas limit that a payload can have after the one of the parent. -/
 theorem maxPayloadGasLimit_of_full_parent {slot parentSlot : Slot} {parentRoot nextRoot : Root}
     {blockHash nextHash : Hash32} {bound gasLimit : UInt64}
+    -- The parent is a known block, with its slot and its own parent.
     (parent : view.header? parentRoot = some (parentSlot, nextRoot))
+    -- The bid of the parent has the block hash that the child names.
     (full : view.bidBlockHash? parentRoot = some blockHash)
+    -- The bid of the parent has a parent block hash.
     (next : view.bidParentHash? parentRoot = some nextHash)
+    -- The node holds the verified payload of the parent, with its gas limit.
     (held : view.payloadGasLimit? parentRoot = some gasLimit) :
+    -- The limit is the highest gas limit after the one of that payload, or its arithmetic error.
     view.maxPayloadGasLimit slot parentRoot blockHash bound =
       (maxGasLimitAfter gasLimit).mapError .arith := by
   rw [maxPayloadGasLimit]

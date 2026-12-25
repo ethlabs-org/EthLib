@@ -73,13 +73,19 @@ variable {engine : ExecutionEngine preset fork}
 
 /-- **The slashings of a valid block succeed** where its operations start. -/
 theorem slashings_exists_ok_of_operationsInput {gloas : .glamsterdam ≤ fork}
+    -- Each validator of the state before the block may withdraw no earlier than it exits.
     (ordered : ExitsOrdered state)
+    -- The state where the operations start has room for slashings.
     (room : SlashingRoom config input)
+    -- The slashings and the attestations of the block are valid on the state before it.
     (valid : ValidVotes config checks state gloas block.body)
+    -- The operations of the block start at `input`.
     (started : OperationsInput config checks engine state block input) :
+    -- The proposer slashings succeed.
     ∃ proposed first,
       block.body.proposerSlashings.data.toList.foldlM (processProposerSlashing config checks)
         input = .ok proposed ∧
+      -- The attester slashings then succeed, and the state after them has room for slashings.
       block.body.attesterSlashings.data.toList.foldlM (processAttesterSlashing config checks)
         proposed = .ok first ∧ SlashingRoom config first := by
   have frame := (frame_operationsInput started).toFrame
@@ -103,16 +109,24 @@ theorem slashings_exists_ok_of_operationsInput {gloas : .glamsterdam ≤ fork}
 
 /-- The steps before the attestations keep the active indices and the seed of a recent epoch. -/
 private theorem committeeReads_slashed
+    -- The seed lookahead plus two is below the number of RANDAO mixes kept.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The operations of the block start at `input`.
     (started : OperationsInput config checks engine state block input)
+    -- The proposer slashings take `input` to `proposed`.
     (proposedOk : block.body.proposerSlashings.data.toList.foldlM
       (processProposerSlashing config checks) input = .ok proposed)
+    -- The attester slashings take `proposed` to `first`.
     (slashedOk : block.body.attesterSlashings.data.toList.foldlM
       (processAttesterSlashing config checks) proposed = .ok first)
+    -- The epoch is the previous or the current epoch of the state before the block.
     {epoch : Epoch} (recent : epoch = getPreviousEpoch state ∨ epoch = getCurrentEpoch state) :
+    -- The steps form a block frame and keep every read of an attesting set.
     BlockFrame state first ∧ SetsKept state first ∧
+      -- They keep the active indices of the epoch.
       getActiveValidatorIndicesChecked first epoch =
         getActiveValidatorIndicesChecked state epoch ∧
+      -- They keep the attester seed of the epoch.
       getSeed first epoch DOMAIN_BEACON_ATTESTER =
         getSeed state epoch DOMAIN_BEACON_ATTESTER := by
   have votes := beforeVotes_attestationsStart started proposedOk slashedOk
@@ -138,15 +152,22 @@ private theorem committeeReads_slashed
 
 /-- A valid attestation is valid where the attestations of the block start. -/
 theorem ValidAttestation.slashed {electra : .pectra ≤ fork}
+    -- The seed lookahead plus two is below the number of RANDAO mixes kept.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- From PQ every member of an attesting set of the state is a registry position.
     (inRange : AttestingSetsInRange state)
+    -- The operations of the block start at `input`.
     (started : OperationsInput config checks engine state block input)
+    -- The proposer slashings take `input` to `proposed`.
     (proposedOk : block.body.proposerSlashings.data.toList.foldlM
       (processProposerSlashing config checks) input = .ok proposed)
+    -- The attester slashings take `proposed` to `first`.
     (slashedOk : block.body.attesterSlashings.data.toList.foldlM
       (processAttesterSlashing config checks) proposed = .ok first)
+    -- The attestation is valid on the state before the block.
     {attestation : Attestation preset fork}
     (valid : ValidAttestation config checks state electra attestation) :
+    -- It is also valid on the state after the slashings.
     ValidAttestation config checks first electra attestation := by
   obtain ⟨frame, -, active, seed⟩ := committeeReads_slashed apart started proposedOk slashedOk
     valid.data.recent
@@ -154,18 +175,26 @@ theorem ValidAttestation.slashed {electra : .pectra ≤ fork}
 
 /-- The count of orbit signatures after the attestations is that before the block. -/
 private theorem orbitCount_attested (gloas : .glamsterdam ≤ fork) (pq : .pq ≤ fork)
+    -- The fork is Electra or later.
     {electra : .pectra ≤ fork}
+    -- The seed lookahead plus two is below the number of RANDAO mixes kept.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The operations of the block start at `input`.
     (started : OperationsInput config checks engine state block input)
+    -- The proposer slashings take `input` to `proposed`.
     (proposedOk : block.body.proposerSlashings.data.toList.foldlM
       (processProposerSlashing config checks) input = .ok proposed)
+    -- The attester slashings take `proposed` to `first`.
     (slashedOk : block.body.attesterSlashings.data.toList.foldlM
       (processAttesterSlashing config checks) proposed = .ok first)
+    -- Each attestation of the block is valid on the state before it.
     (valid : ∀ attestation ∈ block.body.attestations.data,
       ValidAttestation config checks state electra attestation)
     {attested : BeaconState preset fork} {parentSlot : Slot}
+    -- The attestations take `first` to `attested`.
     (attestedOk : block.body.attestations.data.toList.foldlM
       (processAttestation config checks · parentSlot ·) first = .ok attested) :
+    -- The count of orbit signatures on `attested` is that on the state before the block.
     getOrbitAttestationSignatureCount attested pq block.body =
       getOrbitAttestationSignatureCount state pq block.body := by
   have reads : ∀ attestation ∈ block.body.attestations.data.toList,
@@ -241,14 +270,15 @@ The attestations keep the count of orbit signatures, which PQ caps after them.
 
 They also keep the room for the voluntary exits after them. -/
 theorem votes_exists_ok_of_valid {gloas : .glamsterdam ≤ fork}
+    -- The seed lookahead plus two is below the number of RANDAO mixes kept.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (ordered : ExitsOrdered state) (inRange : AttestingSetsInRange state)
     (nodup : AttestingSetsNodup state)
     (valid : ValidVotes config checks state gloas block.body)
     (started : OperationsInput config checks engine state block input)
     (room : SlashingRoom config input)
-    -- The state after the slashings has room for the attestations.
     {budget scoreBound scale : Nat}
+    -- The state after the slashings has room for the attestations.
     (attesting : ∀ proposed first,
       block.body.proposerSlashings.data.toList.foldlM (processProposerSlashing config checks)
         input = .ok proposed →
@@ -256,13 +286,17 @@ theorem votes_exists_ok_of_valid {gloas : .glamsterdam ≤ fork}
         proposed = .ok first →
       AttestationRoom budget scoreBound scale (attesterCap preset fork) first)
     (parentSlot : Slot) :
+    -- The proposer slashings succeed.
     ∃ proposed first attested,
       block.body.proposerSlashings.data.toList.foldlM (processProposerSlashing config checks)
         input = .ok proposed ∧
+      -- The attester slashings succeed after them.
       block.body.attesterSlashings.data.toList.foldlM (processAttesterSlashing config checks)
         proposed = .ok first ∧
+      -- The attestations succeed after them.
       block.body.attestations.data.toList.foldlM
         (processAttestation config checks · parentSlot ·) first = .ok attested ∧
+      -- From PQ the count of orbit signatures after them is that before the block.
       (∀ pq : .pq ≤ fork, getOrbitAttestationSignatureCount attested pq block.body =
         getOrbitAttestationSignatureCount state pq block.body) ∧
       -- The room for exits stays, and the budget rises by the rewards of the proposer at most.
@@ -378,12 +412,18 @@ structure BlockRoom (config : Config) (checks : SignatureChecks)
 
 The state after its attestations keeps the budget, raised by the rewards of the proposer. -/
 theorem operationsGloasRun_exists_of_valid {engine : ExecutionEngine preset fork}
+    -- The state before the block and the state where its operations start, from Gloas.
     {state input : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
     {block : BeaconBlock preset fork} {budget scoreBound scale : Nat}
+    -- The seed lookahead plus two is below the number of RANDAO mixes kept.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The contents of the block are valid on the state before it.
     (valid : ValidBlock config checks state gloas block)
+    -- The checked arithmetic of the block has room in that state.
     (room : BlockRoom config checks engine state gloas block budget scoreBound scale)
+    -- The operations of the block start at `input`.
     (started : OperationsInput config checks engine state block input) (parentSlot : Slot) :
+    -- The operations succeed, and after the attestations the budget rises by the proposer rewards.
     ∃ run : OperationsGloasRun config checks input block.body gloas parentSlot,
       WithinBudget (budget + attesterCap preset fork *
         (64 * (preset.baseRewardCeilingAt fork * max 1 scale)) / 448) scoreBound
@@ -433,12 +473,20 @@ theorem processBlock_exists_ok_of_valid [LawfulSszType (BeaconBlockBody preset f
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
     {engine : ExecutionEngine preset fork} {state : BeaconState preset fork}
+    -- The fork is Gloas or later.
     {gloas : .glamsterdam ≤ fork}
     {block : BeaconBlock preset fork} {budget scoreBound scale : Nat}
-    (slots : preset.SLOTS_PER_EPOCH ≠ 0) (fits : preset.WithdrawalsFit)
+    -- An epoch has at least one slot.
+    (slots : preset.SLOTS_PER_EPOCH ≠ 0)
+    -- The preset meets the bounds that the withdrawals need.
+    (fits : preset.WithdrawalsFit)
+    -- The seed lookahead plus two is below the number of RANDAO mixes kept.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The contents of the block are valid on the state before it.
     (valid : ValidBlock config checks state gloas block)
+    -- The checked arithmetic of the block has room in that state.
     (room : BlockRoom config checks engine state gloas block budget scoreBound scale) :
+    -- The block passes all its steps.
     ∃ after, processBlock config checks engine state block = .ok after := by
   obtain ⟨input, started⟩ := operationsInput_exists_of_valid (engine := engine) slots fits
     valid.header valid.parent valid.bid room.start
@@ -488,12 +536,19 @@ theorem applySignedBlock_exists_ok_of_valid [LawfulSszType (BeaconBlockBody pres
     [NeZero preset.SLOTS_PER_HISTORICAL_ROOT.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
     {engine : ExecutionEngine preset fork} {state : BeaconState preset fork}
+    -- The fork is Gloas or later.
     {gloas : .glamsterdam ≤ fork}
     {signed : SignedBeaconBlock preset fork} {validateResult : Bool}
     {budget scoreBound scale : Nat}
-    (slots : preset.SLOTS_PER_EPOCH ≠ 0) (fits : preset.WithdrawalsFit)
+    -- An epoch has at least one slot.
+    (slots : preset.SLOTS_PER_EPOCH ≠ 0)
+    -- The preset meets the bounds that the withdrawals need.
+    (fits : preset.WithdrawalsFit)
+    -- The seed lookahead plus two is below the number of RANDAO mixes kept.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The contents of the block are valid on the state before it.
     (valid : ValidBlock config checks state gloas signed.message)
+    -- The checked arithmetic of the block has room in that state.
     (room : BlockRoom config checks engine state gloas signed.message budget scoreBound scale)
     -- When the result is validated, the proposer signed the block.
     (signature : validateResult = true → ValidBlockSignature config checks state signed)
@@ -501,6 +556,7 @@ theorem applySignedBlock_exists_ok_of_valid [LawfulSszType (BeaconBlockBody pres
     (rooted : validateResult = true → ∀ after,
       processBlock config checks engine state signed.message = .ok after →
         hashTreeRoot after = .ok signed.message.stateRoot) :
+    -- The signed block applies.
     ∃ after, applySignedBlock config checks engine state signed validateResult = .ok after := by
   obtain ⟨after, processed⟩ :=
     processBlock_exists_ok_of_valid (engine := engine) slots fits apart valid room

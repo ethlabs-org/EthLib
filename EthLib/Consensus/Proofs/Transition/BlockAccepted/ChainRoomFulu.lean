@@ -65,8 +65,11 @@ theorem FuluRoom.advanceSlotAcross (positive : preset.PaymentQuorumPositive)
     (queued : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
       (∀ electra, (advanced.pendingDeposits electra).data.size ≤ builders) ∧
         pendingDepositSum advanced ≤ budget)
+    -- The effective balances of `next` are within the budget.
     (summed : effectiveBalanceSum next.state ≤ budget)
+    -- The slot and its upgrades take `forked` to `next`.
     (computed : advanceSlotAcross config checks forked = .ok next) :
+    -- Then `next` keeps the Fulu room, or has the Gloas room with builders within the budget.
     RoomFromFulu builders index budget next := by
   have keys := holds.keys.advanceSlotAcross computed
   have votes := holds.votes.advanceSlotAcross computed
@@ -131,6 +134,7 @@ theorem FuluRoom.advanceSlotAcross (positive : preset.PaymentQuorumPositive)
 
 /-- A run of slots from Fulu keeps the room, with its upgrades. -/
 theorem FuluRoom.advanceSlotsAcross (positive : preset.PaymentQuorumPositive) :
+    -- A run of `count` slots from a state with the Fulu room keeps the room, as below.
     ∀ (count : Nat) {forked next : ForkedBeaconState preset}, FuluRoom index forked →
       -- After each slot of the run and before its upgrades, the pending deposits are bounded.
       (∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
@@ -176,6 +180,7 @@ theorem ChainHolds.fuluRoom_advanceSlotsAcross {last : Fork}
     {forked next : ForkedBeaconState Preset.mainnet}
     (scheduled : config.RescheduledFrom Config.mainnet)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale last)
+    -- The chain spent no more than its allowance.
     (spentLe : spent ≤ step.allowance)
     (holds : ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch blocks
       forked.state)
@@ -187,7 +192,9 @@ theorem ChainHolds.fuluRoom_advanceSlotsAcross {last : Fork}
     -- The epoch ends on the way meet the floors and the limits of the chain.
     (ends : ScenarioEndsAboveFloor config least checks forked count)
     (room : FuluRoom index forked)
+    -- The slots, with the upgrades on the way, take `forked` to `next`.
     (computed : advanceSlotsAcross config checks count forked = .ok next) :
+    -- Then `next` keeps the Fulu room, or has the Gloas room with builders within the budget.
     RoomFromFulu builders index budget next := by
   have member : MainnetMember config := scheduled
   have conditions := (numbers.conditionsAt member).spend spentLe

@@ -548,14 +548,26 @@ So the answer never says that the signature is invalid. -/
 theorem backfillBlock_before_izar {blockFork : Base.Fork} {config : Config}
     {checks : SignatureChecks} {anchorState : BeaconState preset fork} {childSlot : Slot}
     {signed : SignedBeaconBlock preset blockFork} {block : ResponseBlock} {proposer : Validator}
-    {domain : Domain} {signingRoot : Root} (before : blockFork < .izar) (izar : .izar ≤ fork)
-    (rooted : ResponseBlock.ofSigned signed = .ok block) (lower : block.slot < childSlot)
+    {domain : Domain} {signingRoot : Root}
+    -- The block is from before Izar.
+    (before : blockFork < .izar)
+    -- The anchor state is from Izar or later.
+    (izar : .izar ≤ fork)
+    -- The block that a response check reads from the signed block is `block`.
+    (rooted : ResponseBlock.ofSigned signed = .ok block)
+    -- Its slot is below the slot of the block above.
+    (lower : block.slot < childSlot)
+    -- It is not the genesis block.
     (notGenesis : block.slot ≠ GENESIS_SLOT)
+    -- Its proposer is in the registry of the anchor state.
     (found : getValidator anchorState signed.message.proposerIndex = .ok proposer)
+    -- The proposer domain at the epoch of its slot is `domain`.
     (domainOf : computeDomain config DOMAIN_BEACON_PROPOSER
       (config.computeForkVersion (computeEpochAtSlot preset signed.message.slot))
       anchorState.genesisValidatorsRoot = .ok domain)
+    -- Its signing root under that domain is `signingRoot`.
     (rootOf : computeSigningRoot signed.message domain = .ok signingRoot) :
+    -- The backfill answers that no key exists for the scheme of the block.
     backfillBlock config checks anchorState block.root childSlot signed =
       .error (.noKeyForScheme block.root) := by
   have old : ¬ .izar ≤ blockFork := Nat.not_le_of_lt before

@@ -133,12 +133,17 @@ private theorem ParentRequestsRoom.canRequest {owed : Nat}
 
 /-- An amount within the epochs owed is placed in the exit queue, and its withdrawal fits. -/
 private theorem ExitRoom.computeExitEpoch_exists_ok (gloas : .glamsterdam ≤ fork) {owed : Nat}
+    -- The state has room for exits, with `owed` epochs left.
     (room : ExitRoom config state owed) {amount : Gwei}
+    -- The amount plus the exit churn ceiling is below `2^64`.
     (fits : amount.toNat + exitChurnCeiling config state < 2 ^ 64)
+    -- The amount in increments, plus one, is at most the epochs owed.
     (cost : amount.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1 ≤ owed) :
+    -- The exit epoch is computed, and it sets the churn left and the end of the queue.
     ∃ epoch left, computeExitEpochAndUpdateChurn config state electra amount =
         .ok ({ state with
           exitBalanceToConsume := fun _ => left, earliestExitEpoch := fun _ => epoch }, epoch) ∧
+      -- The epoch plus the withdrawal delay is below `2^64`.
       epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 := by
   obtain ⟨bound, first, queues, exits, space⟩ := room.queue
   obtain ⟨queue, consolidations⟩ := queues electra
@@ -304,6 +309,7 @@ theorem foldlM_processWithdrawalRequest_exists_ok (gloas : .glamsterdam ≤ fork
     (capped : balanceSum state ≤ cap)
     (room : ParentRequestsRoom config state
       ((requests.map (withdrawalRequestCost preset cap)).sum + owed)) :
+    -- The requests succeed, and the state after them keeps the room for `owed` epochs.
     ∃ after, requests.foldlM (processWithdrawalRequest config · electra ·) state =
       .ok after ∧ ParentRequestsRoom config after owed := by
   induction requests generalizing state with
@@ -345,12 +351,19 @@ private theorem ExitRoom.consolidationChurn (gloas : .glamsterdam ≤ fork) {owe
 
 /-- A source with no exit is queued to consolidate, when the churn is above the least balance. -/
 private theorem ExitRoom.queueConsolidation_exists_ok (gloas : .glamsterdam ≤ fork) {owed : Nat}
+    -- The state has room for exits, with `owed` epochs left.
     (room : ExitRoom config state owed) {sourceIndex targetIndex : ValidatorIndex}
+    -- The source is the validator at its index.
     {source : Validator} (found : state.validators.data[sourceIndex.toNat]? = some source)
+    -- The source has no exit epoch.
     (stays : source.exitEpoch = FAR_FUTURE_EPOCH) {churn : Gwei}
+    -- The churn of consolidations is `churn`.
     (churnOk : getConsolidationChurnLimit config state = .ok churn)
+    -- The churn is above the least balance to activate.
     (above : preset.MIN_ACTIVATION_BALANCE < churn)
+    -- The churn is at most the exit churn ceiling.
     (churnLe : churn.toNat ≤ exitChurnCeiling config state) :
+    -- The source is queued to consolidate.
     ∃ after, queueConsolidation config state electra sourceIndex source targetIndex =
       .ok after := by
   obtain ⟨bound, first, queues, -, space⟩ := room.queue
@@ -440,12 +453,19 @@ private theorem liftAccessor_bind {α β : Type} (value : α) (rest : α → Exc
 
 /-- The checks of a consolidation request on its two validators succeed, and so its queueing. -/
 private theorem consolidationQueued_exists_ok (gloas : .glamsterdam ≤ fork) {owed : Nat}
+    -- The state has room for the requests, with `owed` epochs left.
     (room : ParentRequestsRoom config state owed) {sourceIndex targetIndex : ValidatorIndex}
+    -- The source is the validator at its index.
     {source target : Validator} (found : state.validators.data[sourceIndex.toNat]? = some source)
+    -- The target is the validator at its index.
     (targeted : state.validators.data[targetIndex.toNat]? = some target)
+    -- The churn of consolidations is `churn`.
     {churn : Gwei} (churnOk : getConsolidationChurnLimit config state = .ok churn)
+    -- The churn is above the least balance to activate.
     (above : preset.MIN_ACTIVATION_BALANCE < churn)
+    -- The churn is at most the exit churn ceiling.
     (churnLe : churn.toNat ≤ exitChurnCeiling config state) :
+    -- The checks on the two validators and the queueing succeed.
     ∃ after, (do
       if .izar ≤ fork then
         let consolidated ← liftAccessor (liftArith
@@ -709,16 +729,23 @@ theorem parentRequestsPass_of_room (gloas : .glamsterdam ≤ fork)
 theorem ParentRequestsRoom.requested (gloas : .glamsterdam ≤ fork)
     {body : BeaconBlockBody preset fork} {owed cap : Nat}
     {settled deposited withdrawn consolidated : BeaconState preset fork}
+    -- The cap is at least the sum of the balances.
     (capped : balanceSum state ≤ cap)
+    -- The state has room for the requests, with the epochs they can take and `owed` more.
     (room : ParentRequestsRoom config state (partialExitCost preset cap body + owed))
+    -- Settling the parent payment gives `settled`.
     (settledOk : settleParentPayment state gloas = .ok settled)
+    -- The deposit requests take `settled` to `deposited`.
     (depositedOk : (body.parentExecutionRequests gloas).deposits.data.toList.foldlM
       (processDepositRequest · electra ·) settled = .ok deposited)
+    -- The withdrawal requests take `deposited` to `withdrawn`.
     (withdrawnOk : (body.parentExecutionRequests gloas).withdrawals.data.toList.foldlM
       (processWithdrawalRequest config · electra ·) deposited = .ok withdrawn)
+    -- The consolidation requests take `withdrawn` to `consolidated`.
     (consolidatedOk :
       (body.parentExecutionRequests gloas).consolidations.data.toList.foldlM
         (processConsolidationRequest config · electra ·) withdrawn = .ok consolidated) :
+    -- The state `consolidated` keeps the room for `owed` epochs.
     ParentRequestsRoom config consolidated owed := by
   rw [partialExitCost_eq gloas] at room
   have balances : balanceSum deposited = balanceSum state :=

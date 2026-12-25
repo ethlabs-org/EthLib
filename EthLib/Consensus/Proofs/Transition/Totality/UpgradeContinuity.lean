@@ -224,13 +224,19 @@ private theorem UpgradesPass.snoc' {first reached : ForkedBeaconState preset}
 /-- A slot that upgrades to Izar leaves enough validators active at an offset from its epoch. -/
 private theorem advanceSlotAcross_enoughActiveAt {first after : ForkedBeaconState preset}
     {offset : Nat}
-    (ok : advanceSlotAcross config checks first = .ok after) (early : first.fork ≠ .pq)
+    -- One slot and its upgrades take `first` to `after`.
+    (ok : advanceSlotAcross config checks first = .ok after)
+    -- The state before is not from PQ.
+    (early : first.fork ≠ .pq)
+    -- The state after is from PQ.
     (pq : after.fork = .pq)
+    -- A Heze state on the way with an upgrade due has enough validators active `offset` epochs on.
     (enough : ∀ advanced, advanceSlot config checks first.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨first.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true →
         ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ →
           RegisteredActiveAfter pre offset) :
+    -- Enough validators are active `offset` epochs after `IZAR_FORK_EPOCH`.
     EnoughActiveAt after.state (config.IZAR_FORK_EPOCH + offset.toUInt64) := by
   obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
   have held := processUpgrades_induction_due (forked := ⟨first.fork, advanced⟩)
