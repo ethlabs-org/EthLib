@@ -6,17 +6,18 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.SeatsUplifted
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowPaid
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowLostParts
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.NewKeysCredited
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.OrbitKeys
 
 /-!
 # The accountable share at the ring ceiling, with the proved parts discharged
 
 `accountable_share_at_ceiling_of_parts` takes four parts of the ring ceiling as hypotheses.
 
-Here `RingSplit`, `SeatsUplifted`, `NewKeysCredited`, `WindowPaid` (from its recurrence),
-`WindowLost` and `TotalFloored` come from their proofs.
+Here `RingSplit`, `SeatsUplifted`, `NewKeysCredited`, `OrbitKeys`, `WindowPaid` (from its
+recurrence), `WindowLost` and `TotalFloored` come from their proofs.
 
-The hypotheses left are the parts still open: `RingFunded`, `WindowRecurrence`, `CreditsFunded`
-and `OrbitKeys`.
+The hypotheses left are the parts still open: `RingFunded`, `WindowRecurrence` and
+`CreditsFunded`.
 
 Five parameter facts are new to the headline.
 
@@ -41,7 +42,7 @@ The five premises after the open parts are the parameter facts that `accountable
 does not take. -/
 theorem accountable_share_at_ceiling_of_open (funded : RingFunded config checks preset)
     (recurrence : WindowRecurrence config checks preset)
-    (credits : CreditsFunded config checks preset) (orbitKeys : OrbitKeys config checks preset)
+    (credits : CreditsFunded config checks preset)
     -- S4 needs a nonempty orbit.
     (orbit : 0 < config.ORBIT_SIZE.toNat)
     -- The slashing and reward divisors are `q - 2`.
@@ -91,6 +92,8 @@ theorem accountable_share_at_ceiling_of_open (funded : RingFunded config checks 
     @windowPaid_of_recurrence preset config checks three recurrence
   have newKeys : NewKeysCredited config checks preset :=
     @newKeysCredited preset config checks withdrawDelay
+  have orbitKeys : OrbitKeys config checks preset :=
+    @DirectSafety.orbitKeys preset config checks window withdrawDelay
   have seats : SeatsUplifted config checks preset :=
     @seatsUplifted preset config checks window orbit
   have lost : WindowLost config checks preset :=
