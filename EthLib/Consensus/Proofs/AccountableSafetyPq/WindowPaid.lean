@@ -26,7 +26,7 @@ Attesters earn on their base, on what they were paid, and on what slashings paid
 
 A slashing pays a fixed share of a stake that the payments can have raised. -/
 def WindowRecurrence (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
-  OnWindow config checks preset fun {x y} tail px _ W A events =>
+  OnWindow config checks preset fun {x y} tail px _ _ W A events =>
     let o := stakeSeen config x px
     ∀ T, rootSpend config preset o W < Nat.sqrt T → FlooredBefore tail T →
       creditsOf .rewards events * Nat.sqrt T ≤ earned config preset o W A +
@@ -34,18 +34,6 @@ def WindowRecurrence (config : Config) (checks : SignatureChecks) (preset : Pres
             (creditsOf .rewards events + creditsOf .slashings events) ∧
         creditsOf .slashings events * (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1) ≤
           o.registry + fundedWithin config preset o W A + creditsOf .rewards events
-
-/-- **The losses of the steady stake of a window, given a floor `T` on the total.**
-
-The kept stake misses the total at the end by at most the priced penalties. -/
-def WindowLost (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
-  OnWindow config checks preset fun {x y} tail px _ W A _ =>
-    let o := stakeSeen config x px
-    ∀ T, rootSpend config preset o W < Nat.sqrt T → FlooredBefore tail T →
-      ∀ total, getBaseRewardTotal config y.state = .ok total →
-        keptBeforeFlags config preset o W A ≤ total.toNat +
-          paidWithin config preset o W A (Nat.sqrt T) +
-          slashingWithin config preset o W A (Nat.sqrt T)
 
 /-- **S5, S6 from the recurrences**, when the whistleblower quotient is at least 2. -/
 theorem windowPaid_of_recurrence
@@ -79,8 +67,10 @@ private theorem runLength_append {x m y : ForkedBeaconState preset} (one : Run c
 Each total before the end is above the floor, by induction on the prefixes of the tail.
 
 So `WindowLost` applies at the floor itself, and the losses leave at least half the kept stake. -/
-theorem totalFloored_of_lost (lost : WindowLost config checks preset) :
-    TotalFloored config checks preset := by
+theorem totalFloored_of_lost
+    (quotients : preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1 ≤
+      preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat)
+    (lost : WindowLost config checks preset) : TotalFloored config checks preset := by
   intro g x y genesis shared tail px py high A events fits cover replayed bounded
   -- The claim for every tail from `x` of at most `n` steps.
   suffices key : ∀ n {y : ForkedBeaconState preset} (tail : Run config checks x y)
@@ -127,7 +117,7 @@ theorem totalFloored_of_lost (lost : WindowLost config checks preset) :
     unfold totalFloor at prior
     dsimp only at prior
     rwa [if_neg open_] at prior
-  have loss := lost genesis shared tail px py high A events fits cover replayed bounded _
+  have loss := lost quotients genesis shared tail px py high A events fits cover replayed bounded _
     (Nat.lt_of_not_le enough) floor total totalOk
   have := Nat.div_le_div_left two (by omega)
     (a := keptBeforeFlags config preset (stakeSeen config x px)
