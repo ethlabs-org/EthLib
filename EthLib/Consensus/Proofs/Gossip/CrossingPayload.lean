@@ -82,7 +82,9 @@ theorem validateExecutionPayloadEnvelope_of_onlyIzar (only : view.OnlyIzar)
   unfold validateExecutionPayloadEnvelope EthLib.Consensus.validateExecutionPayloadEnvelope
   simp only [either, ↓reduceIte, maxPayloadGasLimit_of_onlyIzar only]
 
-/-- **ENV: no Izar envelope for a Heze block is accepted.** -/
+/-- **ENV: no Izar envelope for a Heze block is accepted.**
+
+It holds by the definition, which assumes that no XMSS signature is valid under a Heze key. -/
 theorem envelope_for_heze_block_not_accepted {blockHashOf : BlockHashOf preset .pq}
     {signed : SignedExecutionPayloadEnvelope preset .pq}
     (heze : (view.header? signed.message.beaconBlockRoot).isSome)

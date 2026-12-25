@@ -83,9 +83,13 @@ For an Izar block they are those of `validateExecutionPayloadEnvelope`, in the s
 
 For a Heze block the text goes through the same checks, and the last one is the signature.
 
-An XMSS signature cannot be valid under a key of the Heze state, so that envelope never passes.
+This definition takes it as given that no XMSS signature is valid under a key of a Heze state.
 
-The reason here is that of the signature, where the text can give an earlier one. -/
+Such a key has 48 bytes, and an XMSS key has 40, so EthLib has no check to run on it.
+
+So the envelope is rejected here for its signature, where the text can give an earlier reason.
+
+Each check of the text that is left out here can only reject the envelope or fail. -/
 def validateExecutionPayloadEnvelope (blockHashOf : BlockHashOf preset .pq) (seen : Seen)
     (signed : SignedExecutionPayloadEnvelope preset .pq) :
     Except ForkChoiceError ValidationResult :=

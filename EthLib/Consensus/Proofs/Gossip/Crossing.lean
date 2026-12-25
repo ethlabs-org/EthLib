@@ -876,7 +876,7 @@ Its signature is checked with the key of its proposer in the head state.
 
 Its proposer is the one of the parent state at the slot of the block.
 
-That state is a Heze state when both the parent and the slot are from before `F`. -/
+`processSlotsAcross` gives that state, and it runs the upgrade only at the first slot of `F`. -/
 theorem block_accept_reads {signed : SignedBeaconBlock preset .pq}
     (accepted : view.validateBeaconBlock config checks seen signed currentTimeMs = .ok accept) :
     ∃ state proposer parentState advanced, view.headState config = .ok state ∧
@@ -924,7 +924,9 @@ theorem block_accept_reads {signed : SignedBeaconBlock preset .pq}
 
 /-- **R5: from `S` on, a block on a Heze parent has the proposer that the upgrade drew.**
 
-It is never the one of the lookahead that a node cached before the upgrade. -/
+It is read in the upgraded state, not in the lookahead that a node cached before the upgrade.
+
+The two can still name the same validator. -/
 theorem block_accept_crosses {signed : SignedBeaconBlock preset .pq}
     {parent : BeaconState preset .hegota}
     (accepted : view.validateBeaconBlock config checks seen signed currentTimeMs = .ok accept)
