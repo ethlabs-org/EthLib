@@ -42,14 +42,15 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 /-- The entries `added` extend the queue of pending consolidations from `s` to `t`.
 
 Each names the source of the call at its place in `calls`. -/
-private def ConsAppended {fork : Fork} (electra : .pectra ≤ fork) (s t : BeaconState preset fork)
+def ConsAppended {fork : Fork} (electra : .pectra ≤ fork) (s t : BeaconState preset fork)
     (calls : List (IndexedDepartureCall preset config)) (added : List PendingConsolidation) :
     Prop :=
   (t.pendingConsolidations electra).data.toList =
       (s.pendingConsolidations electra).data.toList ++ added ∧
     calls.map (·.index) = added.map fun c => some c.sourceIndex.toNat
 
-private theorem ConsAppended.append {fork : Fork} {electra : .pectra ≤ fork}
+/-- Appended entries compose: two parts append their entries in order. -/
+theorem ConsAppended.append {fork : Fork} {electra : .pectra ≤ fork}
     {s t u : BeaconState preset fork} {first second : List (IndexedDepartureCall preset config)}
     {a b : List PendingConsolidation}
     (one : ConsAppended electra s t first a) (two : ConsAppended electra t u second b) :
@@ -61,7 +62,7 @@ private theorem ConsAppended.append {fork : Fork} {electra : .pectra ≤ fork}
 The consolidation calls trace the consolidation queue, and append their entries.
 
 Each reads the consolidation churn and the epoch of `s`. -/
-private structure PqConsSites (config : Config) {fork : Fork} (electra : .pectra ≤ fork)
+structure PqConsSites (config : Config) {fork : Fork} (electra : .pectra ≤ fork)
     (s t : BeaconState preset fork) : Prop where
   kept : SitePrefix s t
   frame : SiteFrame s t
@@ -74,7 +75,7 @@ private structure PqConsSites (config : Config) {fork : Fork} (electra : .pectra
       computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first
 
 /-- A step that keeps the queue of pending consolidations and its churn makes no call. -/
-private theorem PqConsSites.of_kept {fork : Fork} {electra : .pectra ≤ fork}
+theorem PqConsSites.of_kept {fork : Fork} {electra : .pectra ≤ fork}
     {s t : BeaconState preset fork} (kept : SitePrefix s t) (frame : SiteFrame s t)
     (queue : SamePendingQueue s t)
     (epoch : t.earliestConsolidationEpoch electra = s.earliestConsolidationEpoch electra)
@@ -86,12 +87,13 @@ private theorem PqConsSites.of_kept {fork : Fork} {electra : .pectra ≤ fork}
   · unfold SamePendingQueue at queue
     rw [queue, List.append_nil]
 
-private theorem PqConsSites.refl {fork : Fork} {electra : .pectra ≤ fork}
+/-- A state traces the queue to itself, with no call. -/
+theorem PqConsSites.refl {fork : Fork} {electra : .pectra ≤ fork}
     (s : BeaconState preset fork) : PqConsSites config electra s s :=
   .of_kept (.refl s) ⟨SetsKept.refl s, rfl⟩ rfl rfl rfl
 
 /-- The second part's calls read the churn and the epoch of its input, which the first keeps. -/
-private theorem PqConsSites.trans {fork : Fork} {electra : .pectra ≤ fork}
+theorem PqConsSites.trans {fork : Fork} {electra : .pectra ≤ fork}
     {s t u : BeaconState preset fork}
     (one : PqConsSites config electra s t) (two : PqConsSites config electra t u) :
     PqConsSites config electra s u := by
@@ -112,7 +114,7 @@ private theorem PqConsSites.trans {fork : Fork} {electra : .pectra ≤ fork}
       exact ⟨rate, first⟩
 
 /-- Each step of a fold keeps the relation, so the fold keeps it. -/
-private theorem PqConsSites.fold {fork : Fork} {α : Type} {electra : .pectra ≤ fork}
+theorem PqConsSites.fold {fork : Fork} {α : Type} {electra : .pectra ≤ fork}
     {operation : BeaconState preset fork → α → Except TransitionError (BeaconState preset fork)}
     (each : ∀ s a t, operation s a = .ok t → PqConsSites config electra s t)
     {items : List α} {s t : BeaconState preset fork} (ok : items.foldlM operation s = .ok t) :
@@ -121,7 +123,7 @@ private theorem PqConsSites.fold {fork : Fork} {α : Type} {electra : .pectra �
     (fun one two => one.trans two) each ok
 
 /-- A step that keeps the registry, the slot, the queues and the sets makes no call. -/
-private theorem PqConsSites.of_same {fork : Fork} {electra : .pectra ≤ fork}
+theorem PqConsSites.of_same {fork : Fork} {electra : .pectra ≤ fork}
     {s t : BeaconState preset fork} (validators : t.validators = s.validators)
     (slot : t.slot = s.slot) (queue : SamePendingQueue s t)
     (queues : departureQueues electra t = departureQueues electra s) (frame : SetsKept s t) :
@@ -132,7 +134,8 @@ private theorem PqConsSites.of_same {fork : Fork} {electra : .pectra ≤ fork}
     ⟨frame, congrArg (·.data.size) validators⟩ queue
     (congrArg (·.2.2.1) queues) (congrArg (·.2.2.2.1) queues)
 
-private theorem PqConsSites.slash {fork : Fork} {s t : BeaconState preset fork}
+/-- A slashing keeps the queue of pending consolidations, so it makes no call. -/
+theorem PqConsSites.slash {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) {index : ValidatorIndex} {whistleblower : Option ValidatorIndex}
     (ok : slashValidator config s index whistleblower = .ok t) :
     PqConsSites config electra s t := by
@@ -142,7 +145,8 @@ private theorem PqConsSites.slash {fork : Fork} {s t : BeaconState preset fork}
     ⟨(setsSame_slashValidator ok).setsKept, (sameSizes_slashValidator ok).1⟩
     (QueueKept.slash ok).queue (congrArg Prod.fst frame) (congrArg (·.2.1) frame)
 
-private theorem PqConsSites.exit {fork : Fork} {s t : BeaconState preset fork}
+/-- Starting an exit keeps the queue of pending consolidations, so it makes no call. -/
+theorem PqConsSites.exit {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) {index : ValidatorIndex}
     (ok : initiateValidatorExit config s index = .ok t) : PqConsSites config electra s t := by
   have frame := initiateExit_consolidationFrame electra ok
@@ -153,7 +157,7 @@ private theorem PqConsSites.exit {fork : Fork} {s t : BeaconState preset fork}
     (congrArg Prod.fst frame) (congrArg (·.2.1) frame)
 
 /-- From PQ, the operations of a block keep the queue of pending consolidations and its churn. -/
-private theorem pqConsSitesLaws {fork : Fork} (pq : .pq ≤ fork) (electra : .pectra ≤ fork) :
+theorem pqConsSitesLaws {fork : Fork} (pq : .pq ≤ fork) (electra : .pectra ≤ fork) :
     BlockPreRequestLaws (preset := preset) config checks (PqConsSites config electra) := by
   let sites := sitePrefixPreRequestLaws (preset := preset) (config := config)
     (checks := checks) (fork := fork)
@@ -185,7 +189,7 @@ private theorem pqConsSitesLaws {fork : Fork} (pq : .pq ≤ fork) (electra : .pe
         (congrArg (·.2.2.2.1) queues) }
 
 /-- Queueing a consolidation appends its entry, naming its source and target. -/
-private theorem queueConsolidation_queue {fork : Fork} {s t : BeaconState preset fork}
+theorem queueConsolidation_queue {fork : Fork} {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
     (ok : queueConsolidation config s electra sourceIndex source targetIndex = .ok t) :
     (t.pendingConsolidations electra).data.toList =
@@ -198,7 +202,7 @@ private theorem queueConsolidation_queue {fork : Fork} {s t : BeaconState preset
   rfl
 
 /-- A consolidation request queues at most one entry, with its call at the churn of its input. -/
-private theorem PqConsSites.request {fork : Fork} (electra : .pectra ≤ fork)
+theorem PqConsSites.request {fork : Fork} (electra : .pectra ≤ fork)
     {s t : BeaconState preset fork} {request : ConsolidationRequest}
     (ok : processConsolidationRequest config s electra request = .ok t) :
     PqConsSites config electra s t := by
@@ -227,7 +231,7 @@ private theorem PqConsSites.request {fork : Fork} (electra : .pectra ≤ fork)
 /-- From PQ, the parent payload's consolidation calls append their entries to the queue.
 
 Each call reads the consolidation churn and the epoch of the state before the payload. -/
-private theorem parentPayload_cons_pq {fork : Fork}
+theorem parentPayload_cons_pq {fork : Fork}
     (gloas : .glamsterdam ≤ fork) (electra : .pectra ≤ fork) {s parented : BeaconState preset fork}
     {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok parented) :
@@ -282,7 +286,7 @@ private theorem parentPayload_cons_pq {fork : Fork}
 /-- From PQ, a block's consolidation calls trace the consolidation queue and append their entries.
 
 Each call reads the consolidation churn and the epoch of the block's input. -/
-private theorem block_cons_pq {fork : Fork} (pq : .pq ≤ fork)
+theorem block_cons_pq {fork : Fork} (pq : .pq ≤ fork)
     {engine : ExecutionEngine preset fork} {s t : BeaconState preset fork}
     {block : BeaconBlock preset fork}
     (ok : processBlock config checks engine s block = .ok t) :
@@ -351,7 +355,7 @@ private theorem block_cons_pq {fork : Fork} (pq : .pq ≤ fork)
 /-! ## The pending consolidations of an epoch -/
 
 /-- An epoch removes a prefix of the queue of pending consolidations and keeps its churn. -/
-private theorem epoch_cons {fork : Fork} {s t : BeaconState preset fork}
+theorem epoch_cons {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) (ok : processEpoch config checks s = .ok t) :
     (∃ removed : List PendingConsolidation,
       removed ++ (t.pendingConsolidations electra).data.toList =
@@ -384,7 +388,7 @@ private theorem epoch_cons {fork : Fork} {s t : BeaconState preset fork}
 The step removes a prefix of the queue.
 
 Each call reads the consolidation churn and the epoch of the step's input. -/
-private theorem step_cons_pq {x y : ForkedBeaconState preset}
+theorem step_cons_pq {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (pq : .pq ≤ x.fork) (electra : .pectra ≤ x.fork)
     (targetElectra : .pectra ≤ y.fork) :
     ∃ (calls : List (IndexedDepartureCall preset config))
