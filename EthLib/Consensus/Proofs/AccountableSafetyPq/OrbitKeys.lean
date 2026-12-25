@@ -241,7 +241,7 @@ theorem orbitPrice_eq_reserve {pq : (Fork.pq) ≤ .pq} {xs : BeaconState preset 
     rw [UInt64.ofNat_toNat]
     exact plain
   unfold orbitPrice
-  rw [if_pos cond]
+  rw [ite_eq_left cond]
 
 /-! ## The prices of one orbit -/
 
@@ -318,13 +318,13 @@ theorem orbit_keys_at (window : RingWindow preset) (bands : preset.IncrementWith
     have price : ∀ v ∈ S.orbit.data.toList.toFinset,
         orbitPrice (config := config) pq xs updates e v.toNat = reserveAt ⟨.pq, xs⟩ v.toNat :=
       fun v h => by
-        rw [orbitPrice_eq_reserve (.inl low), if_pos (inRange v (List.mem_toFinset.mp h))]
+        rw [orbitPrice_eq_reserve (.inl low), ite_eq_left (inRange v (List.mem_toFinset.mp h))]
     rw [Finset.sum_congr rfl price, sum_reserveAt_eq]
     refine ⟨?_, fun j hj => ?_⟩
     · unfold orbitSeatPrice
       by_cases past : e.toNat ≤ (getCurrentEpoch xs).toNat
-      · simp only [if_pos past, orbitPositions_eq (s := ⟨.pq, xs⟩) readX, le_refl]
-      · rw [if_neg past]
+      · simp only [ite_eq_left past, orbitPositions_eq (s := ⟨.pq, xs⟩) readX, le_refl]
+      · rw [ite_eq_right past]
         have isNext : e = getCurrentEpoch xs + 1 := by
           apply UInt64.toNat_inj.mp
           have := e.toNat_lt
@@ -495,8 +495,8 @@ theorem orbit_keys_at (window : RingWindow preset) (bands : preset.IncrementWith
         · omega
         · exact h inC
       unfold orbitPrice
-      rw [if_neg cond, dif_pos hex, readU, Option.map_some, Option.getD_some, UInt64.ofNat_toNat,
-        uEq]
+      rw [ite_eq_right cond, dite_eq_left hex, readU, Option.map_some, Option.getD_some, uEq]
+      exact congrArg (· + preset.upwardBand) (congrArg (effectiveBalanceNat _) UInt64.ofNat_toNat)
     choose! σ hσ hpop hprice using priceC
     have keyRange : ∀ v ∈ S.orbit.data.toList, ∃ val, nK.validators.data[v.toNat]? = some val ∧
         isActiveValidator val e = true ∧ val.slashed = false := fun v h => by
@@ -553,14 +553,15 @@ theorem orbit_keys_at (window : RingWindow preset) (bands : preset.IncrementWith
       have bankEq : (stakeSeen config ⟨.pq, xs⟩ pq).bank = (xs.coreEntryBalance pq).toNat := rfl
       have notPast : ¬ e.toNat ≤ (getCurrentEpoch xs).toNat := by omega
       unfold orbitSeatPrice entriesWithin
-      rw [if_neg notPast, bankEq]
+      rw [ite_eq_right notPast, bankEq]
       omega
     · -- Each key: its reserve, its popped stake and a band, or only its credits.
       obtain ⟨v, hv, rfl⟩ := Finset.mem_image.mp hj
       have inO := List.mem_toFinset.mp hv
       by_cases inC : v ∈ heldCore pq xs (getCurrentEpoch xs + 1)
       · rw [hprice v inO inC]
-        obtain ⟨midI, inputI, -, -⟩ := ledgerZ.onRun (σ v) (hσ v inO inC)
+        have hi := hσ v inO inC
+        obtain ⟨midI, inputI, -, -⟩ := ledgerZ.onRun (σ v) hi
         have present : v.toNat < short[σ v].validators.data.size := by
           have member := hpop v inO inC
           unfold updatePopped at member
@@ -573,9 +574,9 @@ theorem orbit_keys_at (window : RingWindow preset) (bands : preset.IncrementWith
         omega
       · rw [orbitPrice_eq_reserve (.inr inC)]
         by_cases inside : v.toNat < xs.validators.data.size
-        · rw [if_pos inside]
+        · rw [ite_eq_left inside]
           exact old _ inside
-        · rw [if_neg inside]
+        · rw [ite_eq_right inside, Nat.zero_add]
           exact new _ (Nat.le_of_not_lt inside)
 
 /-! ## K3 -/
