@@ -7495,6 +7495,16 @@ Not yet released.
 
 ### Changes that break callers
 
+- In Lean and in the Python bindings, the merge check of the fork choice accepts a terminal block of proof of work whose parent hash is zero, as consensus-specs PR 5952 (ce7e716e50) does ([#6978](https://github.com/ethereum/EthLib/issues/6978)).
+  Without a configured terminal block hash, `validateMergeBlock` (`Consensus/ForkChoice/Handlers.lean`) still looks up the block that the payload follows first, and fails with `unknownPowBlock` when it is missing.
+  When that block's parent hash is zero, it then checks only the terminal total difficulty and fails with `notTerminalPowBlock` below it, where it failed with `unknownPowBlock` on the missing parent before.
+  No shipped network reaches this path: Holesky and Hoodi start merged at slot 0, and mainnet and Sepolia never offer a terminal block at execution genesis.
+  This removes the mismatch with `Engine/PreparePayload.lean`, which already treats a block whose parent hash is zero as terminal, so the fork choice now accepts the terminal block that the proposer picks.
+  `validateMergeBlock_ok` (`Consensus/Proofs/ForkChoice/Handlers.lean`) now gives one block of proof of work: with a zero parent hash it must reach the terminal total difficulty, and otherwise it must have a known parent and be terminal with it.
+  A caller that destructured the old `∃ terminal parent, …` case splits on `terminal.parentHash = ZERO_HASH`; in the other case the old conjuncts follow, with the parent under its own existential.
+  `validateMergeBlock_of_payloadHeadBlockHash_of_difficulty` (`Engine/Proofs/PreparePayload.lean`) drops its hypothesis that no block of the chain names the zero hash as its parent; a caller drops that argument.
+  `test_merge_block_on_genesis` (`bindings/python/tests/consensus/test_fork_choice.py`) checks such a block at the terminal total difficulty and below it.
+
 - In Lean and in the Python bindings, the events of the fork choice no longer fail on the old head block when an invalid payload removes it ([#7285](https://github.com/ethereum/EthLib/pull/7285)).
   The depth of the reorganization is measured on the blocks of the earlier store.
   On the pinned case `bellatrix/sync/optimistic/pyspec_tests/from_syncing_to_invalid` they give a head event and a reorganization of depth 3, which the Python suite checks.
