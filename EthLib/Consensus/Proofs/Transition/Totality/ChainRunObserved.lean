@@ -352,7 +352,7 @@ The window here has 4015 epochs. -/
 theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled {config : Config}
     {startEpoch blocks count : Nat} {spent : ChainSpend}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
-    (scheduled : config.ScheduledFrom Config.mainnet)
+    (scheduled : config.RescheduledFrom Config.mainnet)
     (early : startEpoch ≤ 2 ^ 40)
     (holds : ChainHolds config (RunStart.mainnetObserved startEpoch)
       BlockStep.pqMainnetObserved (171 * 10 ^ 15) startEpoch blocks forked.state)
@@ -426,7 +426,7 @@ It has the observed limits, and that docstring says what each premise asks. -/
 theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_start
     {startEpoch blocks count : Nat} {spent : ChainSpend}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
-    (scheduled : config.ScheduledFrom Config.mainnet)
+    (scheduled : config.RescheduledFrom Config.mainnet)
     (early : startEpoch ≤ 2 ^ 40)
     (holds : ChainHolds config (RunStart.mainnetObserved startEpoch)
       BlockStep.pqMainnetObserved (171 * 10 ^ 15) startEpoch blocks forked.state)
@@ -454,7 +454,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_star
       ChainHolds config ((RunStart.mainnetObserved startEpoch).spend spent)
         (BlockStep.pqMainnetObserved.spend spent) (171 * 10 ^ 15) startEpoch (blocks + count)
         after.state := by
-  have member : MainnetMember config := scheduled.eq
+  have member : MainnetMember config := scheduled
   exact processSlotsAcross_exists_ok_of_scenarioEmpty member
     (scenarioNumbers_pqMainnetObserved early reached.fork) (member.quietRunObserved startEpoch)
     holds chain spentLe later within
@@ -518,7 +518,7 @@ It has the observed limits, so the start holds at most 53 million ETH. -/
 theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_genesis
     {count : Nat} {spent : ChainSpend}
     {g forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
-    (scheduled : config.ScheduledFrom Config.mainnet)
+    (scheduled : config.RescheduledFrom Config.mainnet)
     -- The chain runs from genesis to the state where the window of 4015 epochs starts.
     (genesis : Genesis config .bls g) (run : Run config .bls g forked)
     (altair : .altair ≤ forked.fork)
@@ -550,7 +550,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_gene
         ((RunStart.mainnetObserved (getCurrentEpoch forked.state).toNat).spend spent)
         (BlockStep.pqMainnetObserved.spend spent) (171 * 10 ^ 15)
         (getCurrentEpoch forked.state).toNat count after.state := by
-  have member : MainnetMember config := scheduled.eq
+  have member : MainnetMember config := scheduled
   -- Phase 0 has no queue, no payment and no registration.
   have phase0 := genesis.phase0
   have none : ∀ {later : Fork}, .altair ≤ later → ¬ later ≤ g.fork := fun altair le =>

@@ -39,7 +39,7 @@ structure ChainRoom (builders index budget : Nat) (state : BeaconState Preset.ma
 /-- **The facts of a chain give a block within the limits all its room**, on a mainnet schedule. -/
 theorem ChainHolds.blockRoom {engine : ExecutionEngine Preset.mainnet fork}
     {state : BeaconState Preset.mainnet fork} {block : BeaconBlock Preset.mainnet fork}
-    (gloas : .glamsterdam ≤ fork) (scheduled : config.ScheduledFrom Config.mainnet)
+    (gloas : .glamsterdam ≤ fork) (scheduled : config.RescheduledFrom Config.mainnet)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale fork)
     (spentLe : spent ≤ step.allowance)
     (holds : ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch blocks
@@ -63,7 +63,7 @@ theorem ChainHolds.blockRoom {engine : ExecutionEngine Preset.mainnet fork}
     BlockRoom config checks engine state gloas block
       (attestationBudget config start step limits budget epochs)
       (start.scores + config.INACTIVITY_SCORE_BIAS.toNat * epochs) (blockScale fork scale) := by
-  have member : MainnetMember config := scheduled.eq
+  have member : MainnetMember config := scheduled
   have conditions := (numbers.conditionsAt member).spend spentLe
   have covers := (numbers.covers fork (Nat.le_refl _)).spend spentLe
   have roomy := numbers.room
@@ -184,7 +184,7 @@ theorem ScenarioChainAboveFloor.exists_block_of_valid {gloas : .glamsterdam ≤ 
     {engine : ExecutionEngine Preset.mainnet fork}
     {forked reached : ForkedBeaconState Preset.mainnet}
     {signed : SignedBeaconBlock Preset.mainnet fork} {validateResult : Bool}
-    (scheduled : config.ScheduledFrom Config.mainnet)
+    (scheduled : config.RescheduledFrom Config.mainnet)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale fork)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     (chain : ScenarioChainAboveFloor config limits least checks forked count spent reached)
@@ -217,7 +217,7 @@ theorem ScenarioChainAboveFloor.exists_block_of_valid {gloas : .glamsterdam ≤ 
         .ok after ∧
       ScenarioChainAboveFloor config limits least checks forked (count + 1)
         (spent + blockSpend signed.message.body) ⟨fork, after⟩ := by
-  have member : MainnetMember config := scheduled.eq
+  have member : MainnetMember config := scheduled
   obtain ⟨later, slotsOk⟩ : reached.state.slot.toNat < signed.message.slot.toNat ∧
       advanceSlotsAcross config checks (signed.message.slot.toNat - reached.state.slot.toNat)
         reached = .ok ⟨fork, advanced⟩ := by

@@ -1714,7 +1714,7 @@ section Numbers
 variable {start : RunStart} {step : BlockStep} {limits : BlockLimits}
   {budget epochs startEpoch least scale blocks : Nat} {last fork : Fork} {spent : ChainSpend}
 
-/-- `config` is `Config.mainnet` with its fork epochs moved, as `ScheduledFrom.eq` gives.
+/-- `config` is `Config.mainnet` with its fork epochs moved, as `RescheduledFrom` says.
 
 The numbers read no fork epoch, so they hold for `config` as for `Config.mainnet`. -/
 private def MainnetMember (config : Config) : Prop :=
@@ -2386,7 +2386,7 @@ The premises do not make either slot reachable.
 The due Izar upgrade takes its indices and inputs as premises over the final advance. -/
 theorem processSlotsAcross_exists_ok_of_scenarioAt {config : Config} {count : Nat}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
-    (scheduled : config.ScheduledFrom Config.mainnet)
+    (scheduled : config.RescheduledFrom Config.mainnet)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale reached.fork)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     (chain : ScenarioChainWithinAt config limits least checks forked count spent reached)
@@ -2403,7 +2403,7 @@ theorem processSlotsAcross_exists_ok_of_scenarioAt {config : Config} {count : Na
     ∃ after, processSlotsAcross config checks reached slot = .ok after ∧
       ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
         (blocks + count) after.state :=
-  processSlotsAcross_exists_ok_of_scenarioMember scheduled.eq numbers holds chain.aboveFloor
+  processSlotsAcross_exists_ok_of_scenarioMember scheduled numbers holds chain.aboveFloor
     spentLe later within ends.aboveFloor draws sized limit indices izarInputs
 
 /-- `processSlotsAcross_exists_ok_of_scenarioAt` that asks for the signers only below a stake.
@@ -2411,7 +2411,7 @@ theorem processSlotsAcross_exists_ok_of_scenarioAt {config : Config} {count : Na
 Above `signerStakeFloor` the budget covers the rewards of any signers. -/
 theorem processSlotsAcross_exists_ok_of_scenarioAboveFloor {config : Config} {count : Nat}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
-    (scheduled : config.ScheduledFrom Config.mainnet)
+    (scheduled : config.RescheduledFrom Config.mainnet)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale reached.fork)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     (chain : ScenarioChainAboveFloor config limits least checks forked count spent reached)
@@ -2429,7 +2429,7 @@ theorem processSlotsAcross_exists_ok_of_scenarioAboveFloor {config : Config} {co
     ∃ after, processSlotsAcross config checks reached slot = .ok after ∧
       ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch
         (blocks + count) after.state :=
-  processSlotsAcross_exists_ok_of_scenarioMember scheduled.eq numbers holds chain spentLe later
+  processSlotsAcross_exists_ok_of_scenarioMember scheduled numbers holds chain spentLe later
     within ends draws sized limit indices izarInputs
 
 end Numbers

@@ -16,7 +16,7 @@ import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 
 A chain of blocks needs room for the payments, the builders and the queued withdrawals.
 
-Every state that a run from genesis reaches at Gloas or later has the structural part of it.
+Every state that a run from genesis reaches at Fulu or later has the structural part of it.
 
 Only the bounds on its numbers remain as conditions.
 -/
@@ -189,31 +189,48 @@ theorem Run.partialSumsFit {g x : ForkedBeaconState preset} (genesis : Genesis c
 
 /-! ## The start of a chain -/
 
-/-- **A state that a run from genesis reaches at Gloas or later can start a chain of blocks.**
+/-- **A state that a run from genesis reaches at Fulu or later can start a chain of blocks.**
 
 The history gives every structural fact, and the conditions bound numbers only. -/
-theorem AnchorRoom.of_genesis {builders index budget : Nat}
+theorem AnchorRoom.of_genesis {builders index ether budget : Nat}
     {g forked : ForkedBeaconState Preset.mainnet} (genesis : Genesis config checks g)
-    (run : Run config checks g forked) (gloas : .glamsterdam ≤ forked.fork)
+    (run : Run config checks g forked) (fulu : .fusaka ≤ forked.fork)
     -- Each registry holds at most `2^40` entries.
     (validatorsFit : forked.state.validators.data.size ≤ 2 ^ 40) (buildersFit : builders ≤ 2 ^ 40)
-    -- The builders are at most `builders`, and the next withdrawal index is at most `index`.
-    (counted : (forked.state.builders gloas).data.size ≤ builders)
-    (indexed : (forked.state.nextWithdrawalIndex (Nat.le_trans (by decide) gloas)).toNat ≤ index)
+    -- The builders are at most `builders`, and hold at most `ether` Gwei.
+    (counted : ∀ gloas : .glamsterdam ≤ forked.fork,
+      (forked.state.builders gloas).data.size ≤ builders)
+    (held : ∀ gloas : .glamsterdam ≤ forked.fork, builderBalanceSum forked.state gloas ≤ ether)
+    -- The next withdrawal index is at most `index`.
+    (indexed : ∀ capella : .shapella ≤ forked.fork,
+      (forked.state.nextWithdrawalIndex capella).toNat ≤ index)
     -- The budget bounds the weight that each pending payment can reach.
-    (weights : WeightsWithin budget forked) : AnchorRoom builders index budget forked where
-  pending :=
-    { payments :=
-        { gloas
-          facts := run.paymentFacts paymentQuorumPositive_presets.1 (by decide) genesis
-            (fun _ => validatorsFit) (fun _ => counted.trans buildersFit) gloas
-          builders := counted }
-      queues := { gloas, sums := run.partialSumsFit genesis, index := indexed }
-      weights
-      committees := run.ptcMembersInside genesis
-      keys := run.syncKeysInside fun during =>
-        absurd during.1 (by rw [genesis.phase0]; decide)
-      votes := run.eth1VotesWithin genesis }
+    (weights : .glamsterdam ≤ forked.fork → WeightsWithin budget forked) :
+    AnchorRoom builders index ether budget forked where
+  pending := by
+    have sums := run.partialSumsFit genesis
+    have keys := run.syncKeysInside fun during =>
+      absurd during.1 (by rw [genesis.phase0]; decide)
+    have votes := run.eth1VotesWithin genesis
+    by_cases gloas : .glamsterdam ≤ forked.fork
+    · exact .inr
+        { payments :=
+            { gloas
+              facts := run.paymentFacts paymentQuorumPositive_presets.1 (by decide) genesis
+                (fun _ => validatorsFit) (fun gloas => (counted gloas).trans buildersFit) gloas
+              builders := counted gloas }
+          queues := { gloas, sums, index := indexed _ }
+          weights := weights gloas
+          committees := run.ptcMembersInside genesis
+          keys, votes }
+    · -- A run from genesis is only at consensus forks, and Fulu is the last one before Gloas.
+      have consensus := run.consensus (by rw [genesis.phase0]; rfl)
+      have only : forked.fork = .fusaka := by
+        revert fulu gloas consensus
+        generalize forked.fork = fork
+        cases fork <;> decide
+      exact .inl { fulu := only, sums, indexed, keys, votes }
+  ether := held
   stored := run.effectiveBalance_le_maxEffectiveBalance genesis .mainnet
 
 end EthLib.Consensus

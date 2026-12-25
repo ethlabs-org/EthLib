@@ -649,7 +649,7 @@ There too it asks for the signers only below that floor. -/
 theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start
     {startEpoch blocks count : Nat} {spent : ChainSpend}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
-    (scheduled : config.ScheduledFrom Config.mainnet)
+    (scheduled : config.RescheduledFrom Config.mainnet)
     (early : startEpoch ≤ 2 ^ 40)
     (holds : ChainHolds config (RunStart.mainnetWide startEpoch)
       BlockStep.pqMainnetWide (171 * 10 ^ 15) startEpoch blocks forked.state)
@@ -677,7 +677,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start
       ChainHolds config ((RunStart.mainnetWide startEpoch).spend spent)
         (BlockStep.pqMainnetWide.spend spent) (171 * 10 ^ 15) startEpoch (blocks + count)
         after.state := by
-  have member : MainnetMember config := scheduled.eq
+  have member : MainnetMember config := scheduled
   exact processSlotsAcross_exists_ok_of_scenarioEmpty member
     (scenarioNumbers_pqMainnetWide early reached.fork) (member.quietRun startEpoch) holds chain
     spentLe later within

@@ -129,10 +129,10 @@ theorem ValidBlock.blockBounded_mainnetObserved {fork : Base.Fork}
 
 /-- With the observed limits the budget of the attestations is at most 2.8 billion ETH. -/
 private theorem attestationBudget_le_pqMainnetObserved
-    (scheduled : config.ScheduledFrom Config.mainnet) (startEpoch : Nat) :
+    (scheduled : config.RescheduledFrom Config.mainnet) (startEpoch : Nat) :
     attestationBudget config (RunStart.mainnetObserved startEpoch) BlockStep.pqMainnetObserved
       BlockLimits.mainnetObserved (171 * 10 ^ 15) 4015 ≤ 28 * 10 ^ 17 := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := scheduled.eq
+  obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
   -- The bound reads no fork epoch and no start epoch.
   have deposit : depositChurnBound Config.mainnet = 256 * 10 ^ 9 := by decide
   have exit : exitChurnBound Preset.mainnet Config.mainnet (171 * 10 ^ 15) =
@@ -149,7 +149,7 @@ private theorem attestationBudget_le_pqMainnetObserved
 /-- **With the observed limits the rewards of one block fit 64 bits**, at each fork from Gloas.
 
 The largest sum is at most `6.4 * 10^18`, and `2^64` is about `18.4 * 10^18`. -/
-theorem blockRewardsFit_pqMainnetObserved (scheduled : config.ScheduledFrom Config.mainnet)
+theorem blockRewardsFit_pqMainnetObserved (scheduled : config.RescheduledFrom Config.mainnet)
     (startEpoch : Nat) (fork : Base.Fork) (gloas : .glamsterdam ≤ fork) :
     BlockRewardsFit config (RunStart.mainnetObserved startEpoch) BlockStep.pqMainnetObserved
       BlockLimits.mainnetObserved (171 * 10 ^ 15) 4015 3321 fork := by
@@ -218,22 +218,22 @@ The numbers of the scenario are discharged.
 The 5 million ETH and the 350,000 requests below are limits of the scenario, not of the protocol. -/
 theorem exists_scenarioChain_of_valid_pqMainnetObserved
     {engine : ∀ fork, ExecutionEngine Preset.mainnet fork} {startEpoch blocks : Nat}
-    {forked : ForkedBeaconState Preset.mainnet}
+    {forked : ForkedBeaconState Preset.mainnet} {ether : Nat}
     {items : List ((fork : Base.Fork) × SignedBeaconBlock Preset.mainnet fork)}
     {validateResult : Bool}
-    (scheduled : config.ScheduledFrom Config.mainnet) (early : startEpoch ≤ 2 ^ 40)
+    (scheduled : config.RescheduledFrom Config.mainnet) (early : startEpoch ≤ 2 ^ 40)
     -- The first state has the facts of a chain, and room for the builders and the withdrawals.
     (holds : ChainHolds config (RunStart.mainnetObserved startEpoch) BlockStep.pqMainnetObserved
       (171 * 10 ^ 15) startEpoch blocks forked.state)
-    (anchor : AnchorRoom (2 ^ 39) (2 ^ 63) (171 * 10 ^ 15) forked)
+    --
+    -- `ether` bounds what the builders hold, and at Fulu what the pending deposits can give them.
+    (anchor : AnchorRoom (2 ^ 39) (2 ^ 63) ether (171 * 10 ^ 15) forked)
+    (waiting : forked.fork < .glamsterdam → 171 * 10 ^ 15 ≤ ether)
     -- The bound is far above the 128,512 slots of 4016 epochs.
     (few : items.length ≤ 2 ^ 32)
     -- The builders hold and receive at most 100 times 128 million ETH.
-    --
-    -- `anchor` puts the first state at Gloas or later, so this always applies.
-    (ether : ∀ gloas : .glamsterdam ≤ forked.fork, builderBalanceSum forked.state gloas +
-      (items.map fun signed => blockBuilderDeposits signed.2.message.body).sum ≤
-        builderEtherMainnetObserved)
+    (etherLe : ether + (items.map fun signed => blockBuilderDeposits signed.2.message.body).sum ≤
+      builderEtherMainnetObserved)
     -- All blocks together deposit at most 5 million ETH and carry at most 350,000 requests.
     (spentLe : (items.map fun signed => blockSpend signed.2.message.body).foldl (· + ·) 0 ≤
       BlockStep.pqMainnetObserved.allowance)
@@ -252,9 +252,10 @@ theorem exists_scenarioChain_of_valid_pqMainnetObserved
   have withdrawals : Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat = 16 := by decide
   have accepted := exists_scenarioChain_of_valid scheduled
     (scenarioNumbers_pqMainnetObserved early .pq)
-    (blockRewardsFit_pqMainnetObserved scheduled startEpoch) holds anchor .start
+    (blockRewardsFit_pqMainnetObserved scheduled startEpoch) holds .start anchor
+    (fun fulu => ⟨by change 2700000 + 2 * 350000 ≤ 2 ^ 39; decide, waiting fulu⟩)
     (by rw [deposits]; omega) (by rw [withdrawals]; omega)
-    (fun gloas => Nat.lt_of_le_of_lt (ether gloas) (by decide)) spentLe within valid
+    (Nat.lt_of_le_of_lt etherLe (by decide)) spentLe within valid
   rwa [Nat.zero_add] at accepted
 
 end EthLib.Consensus
