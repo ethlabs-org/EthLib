@@ -1138,4 +1138,119 @@ theorem Run.split_of_mem_departureCharges {x y : ForkedBeaconState preset}
           exact ⟨v, w, atM, atN, fresh.1, fresh.2, rfl, rfl⟩
         · cases picked
 
+/-! ## The initial slashing penalty of one key -/
+
+/-- Whether a step from `a` to `b` slashes position `i`: unslashed at `a`, slashed at `b`. -/
+def slashFlip (a b : ForkedBeaconState preset) (i : Nat) : Bool :=
+  !(a.state.validators.data[i]?.map (·.slashed)).getD false &&
+    (b.state.validators.data[i]?.map (·.slashed)).getD false
+
+/-- **From PQ, a tail's slashing events take from `j` at most its first penalty, once.**
+
+Either they take nothing, or one step of the tail slashes `j`.
+
+Then they take at most its effective balance at that step's input over the quotient.
+
+The tail ends short of half a slashings vector, so no correlation penalty lands. -/
+theorem Run.slashingFalls_le_flip {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (raised : .izar ≤ x.fork →
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (short : (getCurrentEpoch y.state).toNat + (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
+      (getCurrentEpoch x.state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
+    {high : Nat} {events : List (BalanceEvent preset)}
+    (replayed : tail.balanceEvents high = .ok events)
+    {j : Nat} {v : Validator} (atX : x.state.validators.data[j]? = some v)
+    (unslashed : v.slashed = false) (fits : j < 2 ^ 64) :
+    slashingFalls j events = 0 ∨ ∃ (a b : ForkedBeaconState preset) (step : Step config checks a b),
+      tail.Contains step ∧ slashFlip a b j = true ∧
+      slashingFalls j events ≤
+        effectiveAt a j / preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat := by
+  induction tail generalizing events with
+  | nil =>
+    cases replayed
+    exact .inl (by simp [slashingFalls])
+  | @snoc m n pre step ih =>
+    have mn := UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨prior, priorOk, rest⟩ := replayed
+    have previous := ih (by omega) priorOk
+    split at rest
+    swap
+    · cases rest
+      rcases previous with zero | ⟨a, b, s, inPre, flip, le⟩
+      · exact .inl zero
+      · exact .inr ⟨a, b, s, .earlier inPre step, flip, le⟩
+    rename_i within
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+    obtain ⟨added, addedOk, rfl⟩ := rest
+    rw [slashingFalls_append]
+    have reach := history.append pre
+    have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    -- The step takes at most the charge at its input, and only if it slashes `j`.
+    have stepBound : slashingFalls j added ≤
+        if slashFlip m n j then
+          effectiveAt m j / preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat
+        else 0 := by
+      cases step with
+      | @block f s t engine signed due ok =>
+        have electra : Fork.pectra ≤ f := Nat.le_trans (by decide) pqM
+        have quotient : (EthLib.Consensus.parameters preset f).MIN_SLASHING_PENALTY_QUOTIENT =
+            preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA := by
+          simp [EthLib.Consensus.parameters, electra]
+        have falls := block_slashingFalls_le pqM (reach.invariant genesis.invariant) addedOk fits
+          (c := effectiveAt ⟨f, s⟩ j / preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat)
+          (by rw [quotient])
+        have single : (Run.nil.snoc (Step.block engine signed due ok)).balanceEvents high =
+            .ok added := by
+          simp [Run.balanceEvents, within, addedOk, bind, Except.bind, pure, Except.pure]
+        have count := (Run.whistleblower_sites genesis reach
+          (Run.nil.snoc (Step.block engine signed due ok)) pqM caps
+          (fun _ => raised (Nat.le_trans (by decide) pq)) single).2 j
+        have same : added.countP (newlySlashedBy j) = added.countP (fun e =>
+            !(e.before.state.validators.data[j]?.map (·.slashed)).getD true &&
+              (e.after.state.validators.data[j]?.map (·.slashed)).getD false) := rfl
+        rw [← same] at count
+        unfold slashFlip
+        split
+        · rename_i flipped
+          simp only [flipped, ↓reduceIte] at count
+          calc slashingFalls j added
+              ≤ added.countP (newlySlashedBy j) *
+                (effectiveAt ⟨f, s⟩ j / preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) :=
+                falls
+            _ ≤ 1 * (effectiveAt ⟨f, s⟩ j / preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) :=
+                Nat.mul_le_mul_right _ count
+            _ = _ := Nat.one_mul _
+        · rename_i kept
+          simp only [kept, Bool.false_eq_true, ↓reduceIte, Nat.le_zero] at count
+          rw [count, Nat.zero_mul] at falls
+          exact falls
+      | slot ok =>
+        rw [slot_slashingFalls_zero pre ok pq caps delay addedOk atX unslashed (by omega)]
+        exact Nat.zero_le _
+    by_cases flipped : slashFlip m n j = true
+    · -- `j` is unslashed at `m`, so no earlier step slashed it.
+      have none : slashingFalls j prior = 0 := by
+        rcases previous with zero | ⟨a, b, s, inPre, flip, -⟩
+        · exact zero
+        · exfalso
+          obtain ⟨p, r, -⟩ := pre.contains_split s inPre
+          have atB : (b.state.validators.data[j]?.map (·.slashed)).getD false = true := by
+            simp only [slashFlip, Bool.and_eq_true] at flip
+            exact flip.2
+          have atM := r.slashedPersistence.flag j atB
+          simp only [slashFlip, atM, Bool.not_true, Bool.false_and,
+            Bool.false_eq_true] at flipped
+      rw [none, Nat.zero_add]
+      simp only [flipped, ↓reduceIte] at stepBound
+      exact .inr ⟨m, n, step, .last pre step, flipped, stepBound⟩
+    · simp only [flipped, Bool.false_eq_true, ↓reduceIte, Nat.le_zero] at stepBound
+      rw [stepBound, Nat.add_zero]
+      rcases previous with zero | ⟨a, b, s, inPre, flip, le⟩
+      · exact .inl zero
+      · exact .inr ⟨a, b, s, .earlier inPre step, flip, le⟩
+
 end EthLib.Consensus.DirectSafety
