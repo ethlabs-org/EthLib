@@ -49,6 +49,9 @@ theorem callStep_fails_of_routes
     (hcode : evm.state.getCode (evm.state.getAccount (toAddressMasked a)).codeHash = .ok calleeCode)
     -- The route goes from that code to the code that runs, through an EIP-7702 delegation if any.
     (hroute : Routes fork evm.state calleeCode route)
+    -- A route through a delegate runs no precompile over the delegation at the address.
+    (follow : route.isSome →
+      precompileOverDelegation evm.message.txEnv (toAddressMasked a) = false)
     -- The gas of the frame is less than the price of the call before the gas it passes on.
     (hgas : evm.gas <
       -- That price is the access to the address.
@@ -59,7 +62,7 @@ theorem callStep_fails_of_routes
       (extendMemory evm.memory.size [(i, isz), (o, osz)]).cost) :
     -- The step fails, or halts the frame with an error.
     StepFails (callStep kind evm) := by
-  obtain ⟨stack, -, h⟩ := callStep_of_routes hfork hst hcode hroute rfl rfl rfl
+  obtain ⟨stack, -, h⟩ := callStep_of_routes hfork hst hcode hroute follow rfl rfl rfl
   simp only at h
   generalize callBaseCost fork (AccessKind.of (toAddressMasked a) evm.substate.accessedAddresses) =
     cb at h hgas
@@ -100,6 +103,9 @@ theorem callStep_deep_of_routes
     (hcode : evm.state.getCode (evm.state.getAccount (toAddressMasked a)).codeHash = .ok calleeCode)
     -- The route goes from that code to the code that runs, through an EIP-7702 delegation if any.
     (hroute : Routes fork evm.state calleeCode route)
+    -- A route through a delegate runs no precompile over the delegation at the address.
+    (follow : route.isSome →
+      precompileOverDelegation evm.message.txEnv (toAddressMasked a) = false)
     -- One more frame would pass the limit on the depth.
     (hdeep : STACK_DEPTH_LIMIT < evm.message.depth + 1)
     -- The gas of the frame covers at least the price of the access, the route and memory.
@@ -130,7 +136,7 @@ theorem callStep_deep_of_routes
         (callBaseCost fork (AccessKind.of (toAddressMasked a) evm.substate.accessedAddresses) +
         routeCost fork (evm.substate.accessedAddresses.insert (toAddressMasked a)) route +
         (extendMemory evm.memory.size [(i, isz), (o, osz)]).cost) := by
-  obtain ⟨stack, hstack, h⟩ := callStep_of_routes hfork hst hcode hroute rfl rfl rfl
+  obtain ⟨stack, hstack, h⟩ := callStep_of_routes hfork hst hcode hroute follow rfl rfl rfl
   simp only at h
   generalize callBaseCost fork (AccessKind.of (toAddressMasked a) evm.substate.accessedAddresses) =
     cb at h hgas ⊢
@@ -190,6 +196,8 @@ private theorem callStep_fails_of_missing_any_value
     (hpectra : .pectra ≤ fork)
     -- The code of the address delegates to `d`.
     (hdelegate : delegatedAddress calleeCode = some d)
+    -- No precompile runs over the delegation at the address.
+    (follow : precompileOverDelegation evm.message.txEnv (toAddressMasked a) = false)
     -- The state fails to give the code of `d`, with the error `e`.
     (hmissing : evm.state.getCode (evm.state.getAccount d).codeHash = .error e) :
     -- The step fails, or halts the frame with an error.
@@ -198,9 +206,10 @@ private theorem callStep_fails_of_missing_any_value
     state, substate, error⟩
   simp only at hst
   subst hst
-  simp only at hcode hmissing ⊢
+  simp only at hcode hmissing follow ⊢
   have hfork : Fork.berlin ≤ fork := Nat.le_trans (by decide) hpectra
-  have hdel' : (if Fork.pectra ≤ fork then delegatedAddress calleeCode else none) = some d := by
+  have hdel' : delegateOf message.txEnv (toAddressMasked a) calleeCode = some d := by
+    rw [delegateOf_of_not_precompileOverDelegation follow]
     simp [hpectra, hdelegate]
   have hab : (EvmError.state e).aborts = true := rfl
   have hab' : EvmError.outOfGas.aborts = false := rfl
@@ -269,11 +278,13 @@ theorem callStep_fails_of_missing
     (hpectra : .pectra ≤ fork)
     -- The code of the address delegates to `d`.
     (hdelegate : delegatedAddress calleeCode = some d)
+    -- No precompile runs over the delegation at the address.
+    (follow : precompileOverDelegation evm.message.txEnv (toAddressMasked a) = false)
     -- The state fails to give the code of `d`, with the error `e`.
     (hmissing : evm.state.getCode (evm.state.getAccount d).codeHash = .error e) :
     -- The step fails, or halts the frame with an error.
     StepFails (callStep kind evm) :=
-  callStep_fails_of_missing_any_value (v := 0) hst hcode hpectra hdelegate hmissing
+  callStep_fails_of_missing_any_value (v := 0) hst hcode hpectra hdelegate follow hmissing
 
 /-- CALL or CALLCODE at any value fails, or halts, when the state lacks the code of its delegate. -/
 theorem callStep_fails_of_missing_of_sendsValue
@@ -293,13 +304,15 @@ theorem callStep_fails_of_missing_of_sendsValue
     (hpectra : .pectra ≤ fork)
     -- The code of the address delegates to `d`.
     (hdelegate : delegatedAddress calleeCode = some d)
+    -- No precompile runs over the delegation at the address.
+    (follow : precompileOverDelegation evm.message.txEnv (toAddressMasked a) = false)
     -- The state fails to give the code of `d`, with the error `e`.
     (hmissing : evm.state.getCode (evm.state.getAccount d).codeHash = .error e) :
     -- The step fails, or halts the frame with an error.
     StepFails (callStep kind evm) :=
   callStep_fails_of_missing_any_value
     (by simpa only [hkind, ↓reduceIte, List.cons_append, List.nil_append] using hst)
-    hcode hpectra hdelegate hmissing
+    hcode hpectra hdelegate follow hmissing
 
 /-- A call step fails under any meter when the state lacks the code at its address. -/
 theorem callStep_fails_of_getCode_error
