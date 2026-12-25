@@ -576,7 +576,8 @@ theorem orbit_keys_at (window : RingWindow preset) (bands : preset.IncrementWith
         have replayed : (preZ.append restZ).balanceEvents high = .ok before := by
           rw [← hpre]
           exact beforeOk
-        have bound := update_member_le bands genesis shared restZ coverM replayed inputI present
+        have bound := update_member_le bands genesis shared restZ coverM replayed (pq := pq)
+          inputI present
         omega
       · rw [orbitPrice_eq_reserve (.inr inC)]
         by_cases inside : v.toNat < xs.validators.data.size
