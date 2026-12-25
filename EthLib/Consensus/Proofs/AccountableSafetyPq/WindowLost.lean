@@ -998,8 +998,8 @@ theorem Run.liveDebits_le {x y : ForkedBeaconState preset}
           cachedOk replayOk wellM (indexable pre _ split) S' (O := Oh)
           (fun j member => Nat.lt_of_lt_of_le (inside j (sub member)) sizes)
           ((Finset.sum_le_sum_of_subset sub).trans (weight pre _ split))
-          (fun late set read => by
-            refine le_trans ?_ (orbitHeld pre _ split early late set read)
+          (fun set read => by
+            refine le_trans ?_ (orbitHeld pre _ split early forkM set read)
             unfold orbitWeight
             exact Finset.sum_le_sum_of_subset sub)
           floorM positive (uplift pre _ split forkM)
@@ -1014,8 +1014,8 @@ theorem Run.liveDebits_le {x y : ForkedBeaconState preset}
           cachedOk replayOk wellM (indexable pre _ split) S' (O := O)
           (fun j member => Nat.lt_of_lt_of_le (inside j (sub member)) sizes)
           ((Finset.sum_le_sum_of_subset sub).trans (weight pre _ split))
-          (fun late set read => by
-            refine le_trans ?_ (orbitLe pre _ split (by omega) late set read)
+          (fun set read => by
+            refine le_trans ?_ (orbitLe pre _ split (by omega) forkM set read)
             unfold orbitWeight
             exact Finset.sum_le_sum_of_subset sub)
           floorM positive (uplift pre _ split forkM)
