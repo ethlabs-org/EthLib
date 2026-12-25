@@ -330,30 +330,19 @@ theorem windowLost_of_parts (paid : WindowPaid config checks preset)
   -- The churns of each step are those at `A`.
   obtain ⟨exitRates, consolidationRates⟩ := BoundedBefore.rates order bounded
   have scored := scoresAtMost_maxScore (config := config) px
-  -- The kept stake from the losses.
-  refine kept_le_of_losses (count := (steady x).card) positive short ?steadyLe ?main ?split ?bands
-    (exits_le_window window px cover A) ?flags
-    (slashings_le_window newKeys funded caps raised window bands delays delay twoSlots
-      quotients three genesis shared tail px py fits cover replayed bounded short rewardsLe)
-  case flags =>
-    refine le_paidWithin_of_penalties (by omega) enough ?_ rewardsLe (by omega)
-    exact flagPrice_mul_le (k := epochAt y - epochAt x) (by simp only [epochAt]; omega)
-      (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _)
-  case steadyLe =>
+  -- The flag price fits the rewards bound.
+  have flagsLe := le_paidWithin_of_penalties (by omega) enough
+    (flagPrice_mul_le (T := T) (R := creditsOf .rewards events) (S := creditsOf .slashings events)
+      (k := epochAt y - epochAt x) (by simp only [epochAt]; omega)
+      (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _))
+    rewardsLe (by omega)
+  have slashingsLe := slashings_le_window newKeys funded caps raised window bands delays delay
+    twoSlots quotients three genesis shared tail px py fits cover replayed bounded short rewardsLe
+  have steadyLe : o.steady ≤ o.steadyEffective := by
     simp only [ho, stakeSeen]
     exact Finset.sum_le_sum fun j _ => Nat.min_le_left _ _
-  case main =>
-    intro small
-    have losses := steady_le_losses window twoSlots genesis caps raised bands shared tail px within
-      cover replayed _ _ exitRates consolidationRates (b := o.maxScore)
-      (L := leakSum config o.maxScore W) scored
-      (leakSum_mono (by simp only [epochAt]; omega))
-      (le_of_lt (by rw [inactivityQuotient_eq]; exact small)) positiveT weight orbitHeld
-      orbitLate floor uplift totalStake
-    rw [inactivityQuotient_eq] at losses
-    exact losses
-  case split => omega
-  case bands =>
+  have bandsLe : (steady x).card * preset.upwardBand ≤
+      2 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat * o.steadyCount := by
     have band : preset.upwardBand ≤ 2 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
       unfold StakeFall.windowTerm at windowBands
       omega
@@ -363,5 +352,16 @@ theorem windowLost_of_parts (paid : WindowPaid config checks preset)
         ≤ (steady x).card * (2 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat) :=
           Nat.mul_le_mul_left _ band
       _ = 2 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat * (steady x).card := Nat.mul_comm _ _
+  -- The steady stake from the losses, at the leak term below the quotient.
+  have mainLe := fun (small : leakSum config o.maxScore W <
+      config.INACTIVITY_SCORE_BIAS.toNat * preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat) =>
+    steady_le_losses window twoSlots genesis caps raised bands shared tail px within cover
+      replayed _ _ exitRates consolidationRates (b := o.maxScore)
+      (L := leakSum config o.maxScore W) scored
+      (leakSum_mono (by simp only [epochAt]; omega)) (le_of_lt small) positiveT weight orbitHeld
+      orbitLate floor uplift totalStake
+  -- The kept stake from the losses.
+  exact kept_le_of_losses (count := (steady x).card) positive short steadyLe mainLe
+    (by omega) bandsLe (exits_le_window window px cover A) flagsLe slashingsLe
 
 end EthLib.Consensus.DirectSafety
