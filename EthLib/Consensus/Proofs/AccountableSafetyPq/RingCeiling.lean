@@ -119,8 +119,8 @@ def TotalFloored (config : Config) (checks : SignatureChecks) (preset : Preset) 
       totalFloor config preset d (stakeSeen config x px) W A ≤ total.toNat
 
 /-- **The parts fit the growth**, at a state whose earlier totals stay above the floor. -/
-theorem ringStake_le_growth (split : Split config checks preset)
-    (funded : Funded config checks preset) (paid : Paid config checks preset)
+theorem ringStake_le_growth (split : RingSplit config checks preset)
+    (funded : RingFunded config checks preset) (paid : WindowPaid config checks preset)
     {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
     (py : .pq ≤ y.fork) {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)

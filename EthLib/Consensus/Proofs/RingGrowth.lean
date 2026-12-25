@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.StakeChurn
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
 public import EthLib.Consensus.Proofs.StakeFall.RunPath
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreChain
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumReserve
 public import Mathlib.Data.Finset.Powerset
 public import Mathlib.Data.Nat.Find
 public import Mathlib.Data.Nat.Sqrt
@@ -479,9 +480,11 @@ theorem totalFloor_le_of_lost {d total : Nat} {o : StakeSeen} {W A : Nat} (two :
     have := Nat.div_le_div_left two (by omega) (a := keptBeforeFlags config preset o W A)
     omega
 
-/-- What the largest ring can hold. -/
+/-- What the largest ring can hold, as `pinCoreTotal` bounds it.
+
+So at the room the ceiling is the one that `windowCeiling_pinCoreTotal` proves. -/
 def ringRoom (config : Config) (preset : Preset) : Nat :=
-  (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+  (pinCoreTotal config preset).toNat
 
 /-- The least stake that the growth does not pass, or the room of the ring. -/
 noncomputable def ringCeiling (config : Config) (preset : Preset) (o : StakeSeen) (W : Nat) :
