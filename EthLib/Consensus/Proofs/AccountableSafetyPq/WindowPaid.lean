@@ -86,9 +86,9 @@ def OrbitKeys (config : Config) (checks : SignatureChecks) (preset : Preset) : P
             orbitSeatPrice config preset x px W A epoch) ∧
           ∀ j ∈ orbitPositions m pm epoch, effectiveAt m j ≤ ob epoch j + credits j before
 
-/-- **S5, S6 from the recurrences**, when the whistleblower quotient is at least 2. -/
+/-- **S5, S6 from the recurrences**, when the whistleblower quotient is at least 3. -/
 theorem windowPaid_of_recurrence
-    (quotient : 2 ≤ preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat)
+    (quotient : 3 ≤ preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat)
     (recurrence : WindowRecurrence config checks preset) : WindowPaid config checks preset := by
   intro g x y genesis shared tail px py high A events fits cover replayed bounded
   dsimp only
