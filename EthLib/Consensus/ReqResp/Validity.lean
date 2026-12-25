@@ -161,6 +161,19 @@ namespace EthLib.Consensus
 
 open Base Serialization.Ssz
 
+/-- Whether the status of a peer names another fork digest than the node has at an epoch.
+
+The epoch is that of the node's own clock, not that of its head.
+
+Clients should then disconnect at once, since the chain of the peer is on another fork.
+
+The rule has no allowance for two clocks on either side of a fork.
+
+The other reason to disconnect, a finalized checkpoint off the node's chain, is not modelled. -/
+def Status.isOnOtherFork {fork : Fork} (config : Config) (genesisValidatorsRoot : Root)
+    (epoch : Epoch) (peer : Status fork) : Except Err Bool := do
+  return peer.forkDigest != (← computeForkDigest config genesisValidatorsRoot epoch)
+
 /-- What a response check reads from a block: its slot, the root of its parent and its own root.
 
 The blocks of one response can belong to several forks, and this form is the same for each. -/

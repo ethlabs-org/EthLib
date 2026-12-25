@@ -1,0 +1,9 @@
+topic: attester_slashing
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+messages:
+- {current_time_ms: 0, message: 
+    attester_slashing_0xfe980f75ed45b02d81b9bdb7797dd99171495dcfa991162b924c039be9dbf5d6,
+  expected: reject, reason: validator index out of range in indexed attestation 
+    2}

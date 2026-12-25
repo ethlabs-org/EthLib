@@ -1,0 +1,10 @@
+topic: beacon_attestation
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+- {block: 
+    block_0xba6885330d7079919da3a15efbf8841a692b7d5ebc1b19e2f89cfbad3045dd7b}
+messages:
+- {subnet_id: 0, current_time_ms: 6500, message: 
+    single_attestation_0x4831fb42abd4ad94424135f3608d0e5a388400834ca429b441a777dadfd34892,
+  expected: reject, reason: same-slot attestation must attest with index 0}

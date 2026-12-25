@@ -286,6 +286,46 @@ theorem processBlock_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
       capBoundAt preset f v ≤ capBoundAt preset f w :=
   (CapStep.block caps ok).1.monotone i v found
 
+/-- **A slot that ends from Izar keeps each effective balance at most its stored maximum.**
+
+The slot may cross the upgrade into Izar.
+
+A slot that starts before Izar needs each effective balance at most its bound (`capped`).
+
+A slot that starts from Izar needs it at most the stored maximum (`within`). -/
+theorem effectiveBalance_le_maxEffectiveBalance_advanceSlotAcross {s t : ForkedBeaconState preset}
+    (caps : CapOrder preset) (ok : advanceSlotAcross config checks s = .ok t)
+    (capped : s.fork < .izar → EffectiveBalancesCapped s.state)
+    (within : .izar ≤ s.fork → ∀ v ∈ s.state.validators.data,
+      v.effectiveBalance ≤ v.maxEffectiveBalance)
+    (izar : .izar ≤ t.fork) :
+    ∀ v ∈ t.state.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance := by
+  obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
+  -- Before Izar each balance is within its cap, and from Izar within the stored maximum.
+  let Law (s : ForkedBeaconState preset) : Prop :=
+    (s.fork < .izar → EffectiveBalancesCapped s.state) ∧
+      (.izar ≤ s.fork → ∀ v ∈ s.state.validators.data,
+        v.effectiveBalance ≤ v.maxEffectiveBalance)
+  suffices law : Law t from law.2 izar
+  refine processUpgrades_induction (property := Law) ?_ ?_ upgrades
+  · intro s t law upgraded
+    have early : s.fork < .izar :=
+      Nat.lt_of_not_le fun late => StoredBound.upgradeNext_ne_ok_of_izar late upgraded
+    refine ⟨fun before => upgradeNext_capped caps
+      (fun _ late => absurd late (Nat.not_le_of_lt before)) upgraded (law.1 early),
+      fun late => ?_⟩
+    obtain ⟨state, post, rfl, reached, upgradeOk⟩ :=
+      upgradeNext_toPq upgraded (upgradeNext_pq_of_izar_le upgraded late)
+    rw [reached]
+    refine upgradeToIzar1880_effectiveBalance_le (fun v member => ?_) upgradeOk
+    have heze : Fork.hegota < .izar := by decide
+    have capped := law.1 heze v member
+    rw [capBoundAt_of_lt_izar heze] at capped
+    exact capped
+  · exact ⟨fun early => advanceSlot_capped slotOk
+        (fun late => absurd late (Nat.not_le_of_lt early)) (capped early),
+      fun late => effectiveBalance_le_maxEffectiveBalance_advanceSlot late slotOk (within late)⟩
+
 /-- **From Izar, every effective balance is at most the validator's own stored maximum.**
 
 This holds for every validator of a state that a run from genesis reaches, exited or not.
@@ -307,32 +347,8 @@ theorem Run.effectiveBalance_le_maxEffectiveBalance {g x : ForkedBeaconState pre
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       exact effectiveBalance_le_maxEffectiveBalance_processBlock izar blockRun.processedOk (ih izar)
     | slot ok =>
-      obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
-      -- Before Izar each balance is within its cap, and from Izar within the stored maximum.
-      let Law (s : ForkedBeaconState preset) : Prop :=
-        (s.fork < .izar → EffectiveBalancesCapped s.state) ∧
-          (.izar ≤ s.fork → ∀ v ∈ s.state.validators.data,
-            v.effectiveBalance ≤ v.maxEffectiveBalance)
-      suffices law : Law l from law.2 izar
-      refine processUpgrades_induction (property := Law) ?_ ?_ upgrades
-      · intro s t law upgraded
-        have early : s.fork < .izar :=
-          Nat.lt_of_not_le fun late => StoredBound.upgradeNext_ne_ok_of_izar late upgraded
-        refine ⟨fun before => upgradeNext_capped caps
-          (fun _ late => absurd late (Nat.not_le_of_lt before)) upgraded (law.1 early),
-          fun late => ?_⟩
-        obtain ⟨state, post, rfl, reached, upgradeOk⟩ :=
-          upgradeNext_toPq upgraded (upgradeNext_pq_of_izar_le upgraded late)
-        rw [reached]
-        refine upgradeToIzar1880_effectiveBalance_le (fun v member => ?_) upgradeOk
-        have heze : Fork.hegota < .izar := by decide
-        have capped := law.1 heze v member
-        rw [capBoundAt_of_lt_izar heze] at capped
-        exact capped
-      · refine ⟨fun early => ?_, fun late => ?_⟩
-        · exact advanceSlot_capped slotOk (fun late => absurd late (Nat.not_le_of_lt early))
-            (pre.effectiveBalance_le_capBoundAt genesis caps
-              (fun late => absurd late (Nat.not_le_of_lt early)))
-        · exact effectiveBalance_le_maxEffectiveBalance_advanceSlot late slotOk (ih late)
+      exact effectiveBalance_le_maxEffectiveBalance_advanceSlotAcross caps ok
+        (fun early => pre.effectiveBalance_le_capBoundAt genesis caps
+          (fun late => absurd late (Nat.not_le_of_lt early))) ih izar
 
 end EthLib.Consensus

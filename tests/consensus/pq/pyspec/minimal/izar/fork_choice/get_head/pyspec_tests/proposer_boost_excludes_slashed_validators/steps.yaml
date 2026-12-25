@@ -1,0 +1,58 @@
+- checks:
+    head:
+      slot: 0
+      root: '0x4afbb8c02677c90159b02438f31e9504b13db25951c5e26271e64b7a152bc20c'
+      payload_status: 0
+- {tick: 12}
+- checks:
+    time: 12
+    head:
+      slot: 0
+      root: '0x4afbb8c02677c90159b02438f31e9504b13db25951c5e26271e64b7a152bc20c'
+      payload_status: 0
+    justified_checkpoint:
+      epoch: 0
+      root: '0x4afbb8c02677c90159b02438f31e9504b13db25951c5e26271e64b7a152bc20c'
+    finalized_checkpoint:
+      epoch: 0
+      root: '0x4afbb8c02677c90159b02438f31e9504b13db25951c5e26271e64b7a152bc20c'
+    proposer_boost_root: '0x0000000000000000000000000000000000000000000000000000000000000000'
+- {block: 
+    block_0xc21ba254c86b37f1ed354cb8bd1e2cb7781098119373023a17b6b0a1e4571082, 
+    valid: true}
+- checks:
+    time: 12
+    head:
+      slot: 1
+      root: '0xc21ba254c86b37f1ed354cb8bd1e2cb7781098119373023a17b6b0a1e4571082'
+      payload_status: 0
+    justified_checkpoint:
+      epoch: 0
+      root: '0x4afbb8c02677c90159b02438f31e9504b13db25951c5e26271e64b7a152bc20c'
+    finalized_checkpoint:
+      epoch: 0
+      root: '0x4afbb8c02677c90159b02438f31e9504b13db25951c5e26271e64b7a152bc20c'
+    proposer_boost_root: '0x0000000000000000000000000000000000000000000000000000000000000000'
+- {block: 
+    block_0x4d032e2c2a6315ccbddd778be469cffa36507d66a05ffa3c8e2f96a9cf36b368, 
+    valid: true}
+- checks:
+    time: 12
+    head:
+      slot: 2
+      root: '0x4d032e2c2a6315ccbddd778be469cffa36507d66a05ffa3c8e2f96a9cf36b368'
+      payload_status: 0
+    justified_checkpoint:
+      epoch: 0
+      root: '0x4afbb8c02677c90159b02438f31e9504b13db25951c5e26271e64b7a152bc20c'
+    finalized_checkpoint:
+      epoch: 0
+      root: '0x4afbb8c02677c90159b02438f31e9504b13db25951c5e26271e64b7a152bc20c'
+    proposer_boost_root: '0x4d032e2c2a6315ccbddd778be469cffa36507d66a05ffa3c8e2f96a9cf36b368'
+- {attestation: 
+    attestation_0x7ba3aa194c344b33aed917b98f331e32bbf06e0baae484c8c7824f7776eefab4}
+- checks:
+    head:
+      slot: 1
+      root: '0xc21ba254c86b37f1ed354cb8bd1e2cb7781098119373023a17b6b0a1e4571082'
+      payload_status: 0

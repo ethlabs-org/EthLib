@@ -288,7 +288,7 @@ theorem validateSingleAttestation_eq
     (counted : getCommitteeCountPerSlotChecked current attestation.data.target.epoch =
       .ok (getCommitteeCountPerSlot current attestation.data.target.epoch))
     -- With the count of `current` at the target epoch, the committee's subnet is `subnet`.
-    (subnetOf : computeSubnetForAttestation preset config
+    (subnetOf : computeSubnetForAttestation preset config fork
       (getCommitteeCountPerSlot current attestation.data.target.epoch) attestation.data.slot
       attestation.committeeIndex = .ok subnet)
     -- The voted block's state, advanced to the start of the target epoch when earlier, is `state`.
@@ -374,7 +374,7 @@ theorem validateSingleAttestation_eq_accept
     (counted : getCommitteeCountPerSlotChecked current attestation.data.target.epoch =
       .ok (getCommitteeCountPerSlot current attestation.data.target.epoch))
     -- With the count of `current` at the target epoch, the committee's subnet is `subnet`.
-    (subnetOf : computeSubnetForAttestation preset config
+    (subnetOf : computeSubnetForAttestation preset config fork
       (getCommitteeCountPerSlot current attestation.data.target.epoch) attestation.data.slot
       attestation.committeeIndex = .ok subnet)
     -- The voted block's state, advanced to the start of the target epoch when earlier, is `state`.
@@ -441,7 +441,7 @@ theorem validateSingleAttestation_ignored
     (counted : getCommitteeCountPerSlotChecked current attestation.data.target.epoch =
       .ok (getCommitteeCountPerSlot current attestation.data.target.epoch))
     -- With the count of `current` at the target epoch, the committee's subnet is `subnet`.
-    (subnetOf : computeSubnetForAttestation preset config
+    (subnetOf : computeSubnetForAttestation preset config fork
       (getCommitteeCountPerSlot current attestation.data.target.epoch) attestation.data.slot
       attestation.committeeIndex = .ok subnet)
     -- The voted block's state, advanced to the start of the target epoch when earlier, is `state`.
@@ -551,7 +551,7 @@ theorem validateSingleAttestation_of_wrong_subnet
     (inRange : attestation.committeeIndex <
       getCommitteeCountPerSlot current attestation.data.target.epoch)
     -- With the count of `current` at the target epoch, the committee's subnet is `subnet`.
-    (subnetOf : computeSubnetForAttestation preset config
+    (subnetOf : computeSubnetForAttestation preset config fork
       (getCommitteeCountPerSlot current attestation.data.target.epoch) attestation.data.slot
       attestation.committeeIndex = .ok subnet)
     -- The subnet `subnet` is not the subnet of the topic.
@@ -576,7 +576,7 @@ theorem subnet_of_validateSingleAttestation_accept
       -- The committee index is below the count of `current` at the target epoch.
       attestation.committeeIndex < getCommitteeCountPerSlot current attestation.data.target.epoch ∧
       -- With that count, the subnet of the committee is `subnetId`, the subnet of the topic.
-      computeSubnetForAttestation preset config
+      computeSubnetForAttestation preset config fork
         (getCommitteeCountPerSlot current attestation.data.target.epoch)
         attestation.data.slot attestation.committeeIndex = .ok subnetId := by
   unfold validateSingleAttestation at accepted
@@ -607,7 +607,7 @@ theorem subnet_of_validateSingleAttestation_accept
           by_cases hidx : attestation.committeeIndex <
               getCommitteeCountPerSlot current attestation.data.target.epoch
           · simp only [hidx, rejectUnless] at accepted
-            cases hsub : computeSubnetForAttestation preset config
+            cases hsub : computeSubnetForAttestation preset config fork
                 (getCommitteeCountPerSlot current attestation.data.target.epoch)
                 attestation.data.slot attestation.committeeIndex with
             | error => simp [hsub] at accepted
@@ -743,7 +743,7 @@ theorem validateSingleAttestationPq_of_pre_upgrade_target {pq : .pq ≤ fork}
     (early : attestation.data.target.epoch < config.IZAR_FORK_EPOCH) :
     validateSingleAttestationPq config checks seen store statuses pq attestation currentTimeMs
         subnetId =
-      .ok (.ignore "attestation epoch is before the PQ upgrade") := by
+      .ok (.ignore "attestation epoch is before the izar upgrade") := by
   have voted : votedBlockOutcome store attestation.data.beaconBlockRoot = accept :=
     votedBlockOutcome_eq_accept.mpr ⟨known, validated⟩
   have same : (attestation.data.target.epoch ==
@@ -800,7 +800,7 @@ theorem validateSingleAttestationPq_eq
           computeEpochAtSlot preset attestation.data.slot)
           "attestation epoch does not match target epoch").andThen fun _ =>
         (ignoreUnless (decide (config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch))
-          "attestation epoch is before the PQ upgrade").andThen fun _ =>
+          "attestation epoch is before the izar upgrade").andThen fun _ =>
         (ignoreUnless (!decide (next < getCurrentEpoch head))
           "attestation epoch is older than the head state's previous epoch").andThen fun _ =>
         (rejectUnless (decide (attestation.committeeIndex <
@@ -968,7 +968,7 @@ theorem validateBeaconAttestation_eq
     (counted : getCommitteeCountPerSlotChecked current attestation.data.target.epoch =
       .ok (getCommitteeCountPerSlot current attestation.data.target.epoch))
     -- With the count of `current` at the target epoch, the committee's subnet is `subnet`.
-    (subnetOf : computeSubnetForAttestation preset config
+    (subnetOf : computeSubnetForAttestation preset config fork
       (getCommitteeCountPerSlot current attestation.data.target.epoch) attestation.data.slot
       attestation.data.index = .ok subnet)
     -- The voted block's state, advanced to the start of the target epoch when earlier, is `state`.
@@ -1053,7 +1053,7 @@ theorem validateBeaconAttestation_eq_accept
     (counted : getCommitteeCountPerSlotChecked current attestation.data.target.epoch =
       .ok (getCommitteeCountPerSlot current attestation.data.target.epoch))
     -- With the count of `current` at the target epoch, the committee's subnet is `subnet`.
-    (subnetOf : computeSubnetForAttestation preset config
+    (subnetOf : computeSubnetForAttestation preset config fork
       (getCommitteeCountPerSlot current attestation.data.target.epoch) attestation.data.slot
       attestation.data.index = .ok subnet)
     -- The voted block's state, advanced to the start of the target epoch when earlier, is `state`.
@@ -1117,7 +1117,7 @@ theorem validateBeaconAttestation_ignored
     (counted : getCommitteeCountPerSlotChecked current attestation.data.target.epoch =
       .ok (getCommitteeCountPerSlot current attestation.data.target.epoch))
     -- With the count of `current` at the target epoch, the committee's subnet is `subnet`.
-    (subnetOf : computeSubnetForAttestation preset config
+    (subnetOf : computeSubnetForAttestation preset config fork
       (getCommitteeCountPerSlot current attestation.data.target.epoch) attestation.data.slot
       attestation.data.index = .ok subnet)
     -- The voted block's state, advanced to the start of the target epoch when earlier, is `state`.
@@ -1186,7 +1186,7 @@ theorem validateBeaconAttestation_recordAttestation
     (counted : getCommitteeCountPerSlotChecked current attestation.data.target.epoch =
       .ok (getCommitteeCountPerSlot current attestation.data.target.epoch))
     -- With the count of `current` at the target epoch, the committee's subnet is `subnet`.
-    (subnetOf : computeSubnetForAttestation preset config
+    (subnetOf : computeSubnetForAttestation preset config fork
       (getCommitteeCountPerSlot current attestation.data.target.epoch) attestation.data.slot
       attestation.data.index = .ok subnet)
     -- The voted block's state, advanced to the start of the target epoch when earlier, is `state`.
@@ -1263,7 +1263,7 @@ theorem validateBeaconAttestation_of_wrong_subnet
     (inRange : attestation.data.index <
       getCommitteeCountPerSlot current attestation.data.target.epoch)
     -- With the count of `current` at the target epoch, the committee's subnet is `subnet`.
-    (subnetOf : computeSubnetForAttestation preset config
+    (subnetOf : computeSubnetForAttestation preset config fork
       (getCommitteeCountPerSlot current attestation.data.target.epoch) attestation.data.slot
       attestation.data.index = .ok subnet)
     -- The subnet `subnet` is not the subnet of the topic.
@@ -1286,7 +1286,7 @@ theorem subnet_of_validateBeaconAttestation_accept
       -- The committee index is below the count of `current` at the target epoch.
       attestation.data.index < getCommitteeCountPerSlot current attestation.data.target.epoch ∧
       -- With that count, the subnet of the committee is `subnetId`, the subnet of the topic.
-      computeSubnetForAttestation preset config
+      computeSubnetForAttestation preset config fork
         (getCommitteeCountPerSlot current attestation.data.target.epoch)
         attestation.data.slot attestation.data.index = .ok subnetId := by
   unfold validateBeaconAttestation at accepted
@@ -1307,7 +1307,7 @@ theorem subnet_of_validateBeaconAttestation_accept
       by_cases hidx : attestation.data.index <
           getCommitteeCountPerSlot current attestation.data.target.epoch
       · simp only [hidx, rejectUnless] at accepted
-        cases hsub : computeSubnetForAttestation preset config
+        cases hsub : computeSubnetForAttestation preset config fork
             (getCommitteeCountPerSlot current attestation.data.target.epoch)
             attestation.data.slot attestation.data.index with
         | error => simp [hsub] at accepted

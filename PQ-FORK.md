@@ -1,5 +1,97 @@
 # Minimal PQ fork
 
+## Gossip around the switch to Izar
+
+`Proofs/Gossip/IzarSwitch.lean` states what the Izar and Heze topics say of a message just before, during and after the switch.
+`Gossip/Crossing.lean` gives the checks of four Izar topics while a node still reads Heze blocks and states.
+Let F be `IZAR_FORK_EPOCH` and S its first slot, at [consensus-specs df787fc2e](https://github.com/ethereum/consensus-specs/blob/df787fc2e6dd3d4d7ee11612c9204b76f5da542f/specs/izar/p2p-interface.md).
+
+### The crossing view
+
+A `Store` holds blocks and states of one fork.
+A `CrossingView` puts a Heze store and an Izar store side by side, with the root of the head.
+Its checks are those of votes, payload votes, blocks, bids, preferences of proposers and both kinds of slashings.
+On a view with no Heze block, each gives what the check on an Izar store gives (`CrossingView.validateSingleAttestation_of_onlyIzar` and six more).
+
+Two choices are EthLib's own:
+
+- **The head is an input.** Fork choice across the switch is not modelled, so no theorem says which head a node picks.
+- **Processing slots crosses the upgrade.** The vote topic, the expected proposer and the preferences call `process_slots` on a block state, and the function alone never runs `upgrade_to_izar`. The Izar fork choice text says that the state of a checkpoint crosses "the upgrade inside `process_slots`", and the validator guide has a client compute these committees from the upgraded state. The view follows those texts.
+
+The payload vote, block and slashing topics read `get_head_state`, which processes a Heze head to S and no further.
+So with a Heze head a payload vote for F + 2 or later has no verdict (`CrossingView.payloadVote_far_from_head_error`).
+The specification fails an assertion there.
+
+A slashing is therefore checked against the upgraded head state (`CrossingView.proposerSlashing_accept_iff`, `CrossingView.attesterSlashing_accept_iff`).
+A Heze head is no reason to reject one.
+
+A Heze vote for an epoch from F on silences the Izar vote of its validator (`CrossingView.vote_silenced_by_hezeVote`).
+The family `izar-switch-votes` of `lake exe known-answers` runs a node where the Heze topic accepts such a vote.
+
+A bid for a slot of F or later is checked in the state of its parent block at the slot of the bid, across the upgrade when the parent is a Heze block (`CrossingView.bid_accept_crosses`).
+That rests on the second choice above, and the payload status of the head is an input like the head.
+
+No check of the block topic asks for a slot from F on, so an Izar block for a Heze slot can pass, though no state transition takes it.
+The family `izar-switch-block` of `lake exe known-answers` runs one.
+
+Preferences and bids on an Izar topic for a Heze slot have no verdict in EthLib, since their checks ask for an Izar state.
+The specification's code reads the Heze state, where no XMSS key exists, so it rejects them at the signature at the latest.
+
+Envelopes and column sidecars read the block that they name, and never the head (`Gossip/CrossingPayload.lean`).
+
+- The envelope of the first Izar block has a limit on its transactions that comes from the last full Heze payload. A store of one fork stops the walk at the fork and uses the gas limit of the bid. For a Heze payload with a gas limit of 60,000,000, the text allows 60,058,592 gas and 14,662 transactions, at 4,096 gas each. The bid alone, with a limit of 60,000,000, allows 14,648.
+- No Izar envelope for a Heze block is accepted (`CrossingView.envelope_for_heze_block_not_accepted`).
+- A column sidecar has the same fields at both forks, and no check ties its slot to the fork of the topic. So a sidecar for a Heze block gets the same verdict on both topics (`CrossingView.validateDataColumnSidecar_of_heze_block`).
+
+A view alone does not say that its two stores belong to one node.
+Their clocks and finalized checkpoints can differ, and a root can have its block in one store and its state in the other.
+`CrossingView.isConsistent` says when they could belong to one node.
+A theorem about every view also holds for the views of real nodes.
+
+### Known differences on the Heze topics
+
+- The committee of a Heze vote or aggregate comes from the state of the voted block, advanced to the target epoch. The networking text reads the head state without advancing it, and checks the committee range and the subnet before the clock. For example, a vote from a future slot with a committee index out of range is a REJECT there and an IGNORE in EthLib.
+- The attester slashing pause before Izar has its own entry below.
+
+## The subnet of a vote follows the fork of its topic
+
+Around the switch, the topic of a vote and its slot can be on different sides of `IZAR_FORK_EPOCH`.
+Heze's [`compute_subnet_for_attestation`](https://github.com/ethereum/consensus-specs/blob/df787fc2e6dd3d4d7ee11612c9204b76f5da542f/specs/phase0/validator.md#broadcast-attestation) divides by `ATTESTATION_SUBNET_COUNT`, whatever the slot.
+Izar's divides by `ATTESTATION_SUBNET_COUNT_IZAR`, which is 1.
+`computeSubnetForAttestation` used the fork at the slot, so it gave a Heze vote for a slot of the first Izar epoch the one subnet of Izar.
+It now takes the fork of the topic.
+
+For example, let `IZAR_FORK_EPOCH = 1` on mainnet with 64 committees per slot.
+Slot 32 is the first slot of Izar.
+A vote of committee 5 at slot 32 has subnet 5 on a Heze topic and subnet 0 on an Izar topic (`computeSubnetForAttestation_topicFork`).
+Before, the Heze topic of subnet 5 rejected that vote as being for the wrong subnet.
+
+| Declaration | Before | After |
+|---|---|---|
+| `computeSubnetForAttestation` | `preset config committeesPerSlot slot committeeIndex` | adds `fork` after `config` |
+| `computeSubnetForAttestation_lt` | subnet 0 if the fork at the slot is `.pq` or later | subnet 0 if `fork` is `.pq` or later |
+| `validateBeaconAttestation_eq`, `validateSingleAttestation_eq` and their `_eq_accept` and `_ignored` forms, `validateBeaconAttestation_recordAttestation` | premise `subnetOf` on the fork at the slot | premise `subnetOf` on the fork of the store |
+
+The C export keeps its arguments and uses the fork at the slot, which is the fork an honest attester sends to.
+
+## Blocks from before Izar below an Izar anchor
+
+The source says that a node MUST check the proposer signatures of the blocks it backfills.
+An Izar state holds no BLS key, so it cannot check one from before Izar.
+Izar drops the check for the envelopes of those blocks and says nothing about the blocks themselves.
+
+`backfillBlock` used to check the BLS signature with the key field of the Izar registry.
+That field holds 8 zero bytes and an XMSS key, and no BLS signature verifies under it (`verify_requestPubkey`).
+So every honest block from before Izar got `invalidSignature`, and a node would have blamed the peer that served it.
+
+It now gives `BackfillError.noKeyForScheme`, also for an Izar block below an anchor from before Heze.
+The backfill still stops there, since the source has the signature checked: a node needs the BLS keys from elsewhere.
+
+| Declaration | Before | After |
+|---|---|---|
+| `BackfillError` | no such case | adds `noKeyForScheme (root)` |
+| `backfillBlock_ok`, `backfillBlock_ok_of_lt_pq` | the BLS check passed | also: the anchor is before Izar |
+
 ## The Izar upgrade uses the last validator with a matching key
 
 The model follows [Izar at 0df637d5f](https://github.com/ethereum/consensus-specs/blob/0df637d5fd58a87d6a21e6c99f728fdc09dc8667/specs/izar/fork.md#L309-L330).
@@ -10067,7 +10159,15 @@ Retired or changed by the port of the base reward total and the handover:
     The orbit is charged by the same count bound: 11,856,487,444,480 Gwei an epoch, plus 5,305,359,424 Gwei for the excess of the previous signers. No draw probability enters.
     The absolute floor at PQ epoch ends is 16 ETH. At 15 ETH the worst-case bound on the flag numerator exceeds 64 bits at this budget; the numerator of an actual state may still fit.
     The supply-ratio ceiling leaves 1,192,955,416,064 Gwei at 4,441 epochs. At 4,442 the bound exceeds it.
-    Both PQ forms are instances of `processSlotsAcross_exists_ok_of_scenario`, which takes the arithmetic as `ScenarioNumbers`. `ScenarioChainWithin` and `ScenarioEndsFrom` carry the block limits and the floor as parameters.
+    All PQ forms are instances of `processSlotsAcross_exists_ok_of_scenario`, which takes the arithmetic as `ScenarioNumbers`. `ScenarioChainWithin` and `ScenarioEndsFrom` carry the block limits and the floor as parameters.
+
+    **`processSlotsAcross_exists_ok_of_chain_pqMainnetObserved` covers 4,015 epochs from 53 million ETH** (`Totality/ChainRunObserved`). It keeps the budget of 171 million ETH, the 350,000 requests, the 2,700,000 validators plus pending deposits and the 16 ETH least stake.
+    `BlockLimits.mainnetWide` lets the slashings of a block name 1,024 validators. Slot 12,557,229 names 32,895 and slot 13,677,461 names 30,119, so the wide forms leave out a chain with either block.
+    `BlockLimits.mainnetObserved` allows 131,088 before Izar: one attester slashing of `2^17` signers and 16 proposer slashings. From Izar it allows 144, since the attester slashings of a block carry at most 128 signatures. `BlockLimits.slashingsAt` picks the limit of the fork.
+    One limit of 131,088 at every fork would cost about 100 epochs, since Izar's cap makes each slashed validator four times as large.
+    The supply-ratio ceiling leaves 6,059,164,610,560 Gwei at 4,015 epochs. At 4,016 the bound exceeds it.
+    The stake floor of the companions before Izar is unchanged. It needs about 9,606 ETH an epoch at most, and `epochOrbit` is still 11,862 ETH.
+    `Observed` in place of `Wide` names the companion of each wide form below.
 
     **`processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled` is the wide form on a schedule with an Izar date** (`Totality/ChainRunWide`). Under the stated conditions, a chain with blocks that starts before Izar can process its slots through the upgrade, up to the supplied target slot. That slot lies within 4,441 epochs of `startEpoch`. Reaching that limit is not guaranteed.
     Its `config` is any `config.ScheduledFrom Config.mainnet`: mainnet with its nine fork epochs moved and ordered, and Izar below the sentinel. Crossing needs such a config; `Config.mainnet` does not yet schedule Izar.
@@ -10078,6 +10178,26 @@ Retired or changed by the port of the base reward total and the handover:
     Over the final advance it takes `ScenarioEndsFromAt config (16 * 10^9)`, `DrawsEnd`, `StatesSized`, `EpochLimitBeforeAltair`, `IzarUpgradeIndices` and the guarded `IzarUpgradeInputs`, all under `config`. `IzarUpgradeInputs` asks, for each offset 0 and 1, for at least 32 distinct registered validators that qualify at that offset; the two sets may differ. These witnesses meet the registration clause only, not the end of the upgrade's draws and not `indices`.
     The draws, the candidate counts that the upgrade assesses separately for `U` and `U + 1`, and the stake floors at the early PQ epoch ends stay premises. No single chain has been shown to satisfy all the premises.
     It is an instance of `processSlotsAcross_exists_ok_of_scenarioAt`, which takes `scheduled`, `ScenarioChainWithinAt`, `ScenarioEndsFromAt` and both Izar inputs. `ScenarioEndsFrom` is `ScenarioEndsFromAt Config.mainnet`, and `ScenarioChainWithin` keeps its constructors. Both earlier chain theorems keep their statements.
+
+    **A valid block from Gloas on is accepted** (`BlockAccepted/`). `ScenarioChainAboveFloor` takes the success of each block as a premise. `ScenarioChainAboveFloor.exists_next_of_valid` proves it for one block, and `exists_scenarioChain_of_valid` for a list, which may cross the upgrades to Heze and Izar. The conditions are on the blocks (`ValidNextBlock`, `ValidBlocks`) and on the first state (`ChainHolds` and `AnchorRoom`). The chain starts at Gloas or later, so a list never holds the first block of Gloas. `exists_scenarioChain_of_valid_pqMainnetObserved` puts in mainnet numbers, over 4,015 epochs (`Totality/ChainRunObserved`). They allow 53 million ETH at the start and as many names in the slashings of a block as its types allow: 131,088 before Izar, and 144 from Izar by the signature cap.
+    These list theorems first had a form with the wide limits over 4,441 epochs. The 4,015-epoch form replaced it, because the wide limits leave out two real blocks and one true set of mainnet limits is easier to read than two.
+    No condition assumes that a block, or a whole slot, succeeds. The random draws at the epoch ends take two premises. From Izar, at each epoch end `E`, at least 32 unslashed validators are active in `E + 2` (`EnoughActiveAtEnds`). Each search that has a validator to pick ends (`DrawsEndOfCandidates`), which before Izar still contains the need for active validators: one for a proposer or sync committee draw, and from Gloas 32, so that each slot's payload committee has a member. `IzarUpgradeInputs` asks the same two things of the upgrade: enough registered validators, and draws that end. Each state on the way is assumed to have a root (`StatesSized`), and the epoch ends to meet the stake floors. "Accepted" means by the state transition: the fork choice may still reject a block, for example one with an attester slashing during the pause of EIP-8560.
+    The conditions keep the premises of the slots before each block (`ScenarioEndsAboveFloor`, `EnoughActiveAtEnds`, `DrawsEndOfCandidates`, `StatesSized`, `IzarUpgradeIndices` and `IzarUpgradeInputs`), and `TotalActiveFloor` before a block of Izar. The first asks for the signers only below `signerStakeFloor`. The slots pass by `processSlotsAcross_exists_ok_of_scenarioAboveFloor`, and `processSlotsAcross_exists_ok_of_scenarioAt` keeps its statement. One premise on the whole list (`etherFits`) bounds the balances of the builders at the start plus all builder deposits, so no deposit overflows a balance. It is a strengthening of the condition on each block (`BuilderDepositsFit`), which it implies. It replaces that condition because a reader can check it on the start state and the list of blocks. The other one reads states that exist only once the blocks run.
+    From genesis, `AnchorRoom.of_genesis` and `exists_ok_of_validBlocks_of_genesis` leave only numbers to check on the start state (`RunBounded` and the bounds on the builders, the withdrawal index and the pending payments). The run from genesis to that state takes its blocks as accepted. The state after a window is again one that a run from genesis reaches. So `exists_ok_of_validWindows_of_genesis` starts the next window there, when its numbers are within the same bounds.
+    These conditions are stricter than the protocol. (1) A block brings in at most 200,000 ETH and `2^14 - 2` deposit requests, and the list at most 5 million ETH and 350,000 requests. (2) The builders hold and receive at most 12.8 billion ETH. (3) The orbit candidates times 16 ETH are within the active stake, and the epoch ends meet the stake floors. (4) The builder of an outside bid has not asked to exit in the same payload, even when the protocol would skip that exit because it still owes something. (5) The withdrawal index has room for 16 withdrawals in each block, also after an empty parent. (6) The body of the block has a root (`ValidHeader.sized`). The spec computes the root of any list. The condition asks that each count fits 256 bits, so no real block fails it. Two earlier ones are gone: an exit request from another address no longer counts, and the deposits to the builder in the same payload do.
+    One schedule leaves a full parent with no valid child. The parent is a Gloas block and the child an Izar block, which needs the Heze and Izar upgrades at one epoch, or no Heze block between them. The spec then hashes the Izar form of the requests, while the bid of the parent commits to the Gloas form, whose fields differ. The next proposer must build on the payload before that parent. `ValidParent` follows the spec here.
+    `HonestBlock.validIzarBlock` gives the conditions on the contents for the honest proposer of the model, which builds its own payload and carries no slashing, on a parent payload with no request. `HonestIzarBlock.validIzarBlock` drops these restrictions (`BlockAccepted/HonestPayload`). The proposer carries the requests of the envelope that it saw for the parent, takes its own bid or that of a builder, and includes only valid slashings.
+    `HonestBid.of_accept` gives the conditions on a builder's bid from `validateExecutionPayloadBid`. The topic ignores a bid more than one epoch after its parent block. So the payment of the parent is still pending, and the topic counts it as the block does. A bid that a proposer gets in another way, for an older parent, needs one more check: the parent payload queues the value of the old bid (`parentPayloadDebt`).
+
+    **Three companions ask less about the empty slots after the last block** (`Totality/ChainRunEmpty`). They reach the conclusions of the wide forms, and the wide forms keep their statements.
+    `processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start` drops `StatesSized`, `EpochLimitBeforeAltair` and `IzarUpgradeIndices`. Before Izar it asks four facts of the start state instead (`IzarUpgradeStart`). Each nonzero builder payment names a builder, and each validator registration targets a validator. No validator has `2^64` Gwei or more queued in partial withdrawals. There are at most `2^64` builder registrations. A chain whose last block is before Altair must also start by epoch 1,995,559.
+    `processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis` starts from a state at Altair or later that a run from genesis with BLS checks reaches (`Totality/ChainRunGenesis`). It asks only for the numbers of that state (`RunBounded`). The run proves the other facts of `ChainHolds` and the four of `IzarUpgradeStart`. It also proves that each BLS key of the registry before Izar is valid, so `DrawsEndOfKeys` asks only that each search ends once it has a validator to pick.
+    `processSlotsAcross_exists_ok_of_chain_pqMainnetWide_of_start` is the form under `Config.mainnet`, for a chain at Izar.
+    Let `E` be the epoch of the last block. The companions read the signers and the stake floors at the ends of `E` and `E + 1` only, because an empty slot adds no signer. The floors are premises only if the last block is at Izar.
+    If the last block is before Izar, only the end of `U` can be an Izar epoch end with a flag still set, with `U = E + 1`. The upgrade writes an empty attesting set for `E`, so no validator counts as a signer there and the orbit has no candidate.
+    From Altair until Izar, the companions ask for the signers only with less than 3 million ETH active (`signerStakeFloor`), at these two ends and at the epoch ends between blocks (`ScenarioChainAboveFloor`). A validator that exits at the boundary still earns, so signers outside the active set can hold more than it. With `P` ETH of signers and `T` ETH active, the flag rewards of an epoch are at most `54/64 * b * P^2 / T` Gwei, where `b` is the base reward per increment. At `P` = 171 million, `T` = 3 million and `b` = 1168 that is about 9,606 ETH. The `epochOrbit` term of the budget, 11,862 ETH per epoch, is unused before Izar and covers it, so the window stays 4,441 epochs. Without a floor, those rewards can exceed the budget as the active stake falls to zero.
+    `DrawsEnd` also needs a candidate for each draw, so the companions state that as a premise of its own (`EnoughActiveAtEnds`): from Izar, at each epoch end `E`, at least 32 unslashed validators are active in `E + 2`. `EnoughRegistered` covers `U` and `U + 1` only. If every registered validator has an exit booked for `U + 2`, the upgrade succeeds and the end of `U` finds no candidate. `CandidatesFillAtEnds.of_upgradeToPq` gives the count for the first three ends from `RegisteredActiveAtUpgrade`, on a run with no block. Before Izar, `DrawsEndOfCandidates` still contains the need for active validators, 32 of them from Gloas.
+    That premise, `DrawsEndOfCandidates` and `IzarUpgradeInputs` stay. The bounds on the start state (`ChainHolds`, or `RunBounded` from genesis) and the conditions at the epoch ends between blocks (`ScenarioChainAboveFloor`, with the signers only below the floor) also stay.
 
     At `2^57` Gwei, PQ block flag weight including the orbit is 34,060,912,696,096,832; division by 448 gives 76,028,822,982,359 Gwei, 177,017,641 below the 76,029 ETH cap.
     The cached epoch-end floor and participation allowance add no block charge.
@@ -11748,7 +11868,7 @@ At PQ, XMSS verifies the raw signing root under the key returned by the anchor's
 A pre-Heze anchor rejects a non-genesis PQ block, so success implies the anchor is at least Heze without a new premise.
 A missing registration returns a zero key; acceptance alone proves neither registration nor signer authenticity.
 
-`backfillBlock_ok_of_lt_pq` recovers the old BLS conclusion for any anchor when the block is before PQ.
+`backfillBlock_ok_of_lt_pq` recovers the old BLS conclusion when the block is before PQ, and says that the anchor is before Izar.
 `mem_backfillBlocks` uses root equality; `chain_backfillBlocks` uses root equality and slot order.
 Neither caller needs a new assumption.
 The owner's targeted build passed with warnings as errors and only standard axioms across 22 theorems.

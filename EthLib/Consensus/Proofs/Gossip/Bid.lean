@@ -329,8 +329,10 @@ theorem builderMayExit_eq_error_iff {state : BeaconState preset fork}
     | some envelope => simp [latest, pure, Except.pure]
   · simp [latest, pure, Except.pure]
 
-/-- A valid bid finds its parent state, that state at its slot, its builder and its bid limit. -/
-private theorem steps_of_validateExecutionPayloadBid
+/-- A valid bid finds the parent state, that state advanced to its slot, its builder and its limit.
+
+The count of its key is below that limit, and every check on the bid and its builder passes. -/
+theorem exists_checks_of_validateExecutionPayloadBid_eq_accept
     -- The topic accepts the bid.
     (valid : validateExecutionPayloadBid config checks seen store gloas signed currentTimeMs =
       .ok accept) :
@@ -348,7 +350,23 @@ private theorem steps_of_validateExecutionPayloadBid
         seen.executionPayloadBidCount (signed.message.slot, signed.message.parentBlockHash,
           signed.message.parentBlockRoot, signed.message.builderIndex) < limit.toNat ∧
         -- The check whether the parent payload asks the builder to exit answers no.
-        builderMayExit store gloas advanced signed.message builder = .ok false := by
+        builderMayExit store gloas advanced signed.message builder = .ok false ∧
+        -- Every other check on the bid and its builder passes.
+        signed.message.blockHash ≠ signed.message.parentBlockHash ∧
+        signed.message.blobKzgCommitments.data.size ≤ (config.getBlobParameters
+          (computeEpochAtSlot preset signed.message.slot)).maxBlobsPerBlock.toNat ∧
+        getRandaoMix state (getCurrentEpoch state) = .ok signed.message.prevRandao ∧
+        builder.version = PAYLOAD_BUILDER_VERSION ∧
+        isActiveBuilder advanced gloas signed.message.builderIndex = .ok true ∧
+        canBuilderCoverBid advanced gloas signed.message.builderIndex signed.message.value =
+          .ok true ∧
+        verifyExecutionPayloadBidSignature config checks advanced gloas signed = .ok true ∧
+        (computeEpochAtSlot preset signed.message.slot).toNat ≤
+          (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat := by
+  -- A check that maps its error passes as the check itself.
+  have plain : ∀ {ε α : Type} {wrap : ε → ForkChoiceError} {result : Except ε α} {value : α},
+      result.mapError wrap = .ok value → result = .ok value := fun {_ _ _ result _} mapped => by
+    cases result <;> simp_all [Except.mapError]
   unfold validateExecutionPayloadBid at valid
   replace valid := (andThenM_eq_ok_accept.mp valid).2
   obtain ⟨_, -, valid⟩ := bind_ok_iff.mp valid
@@ -356,8 +374,8 @@ private theorem steps_of_validateExecutionPayloadBid
   obtain ⟨_, -, valid⟩ := bind_ok_iff.mp valid
   replace valid := (andThenM_eq_ok_accept.mp valid).2
   replace valid := (andThenM_eq_ok_accept.mp valid).2
-  replace valid := (andThenM_eq_ok_accept.mp valid).2
-  replace valid := (andThenM_eq_ok_accept.mp valid).2
+  obtain ⟨fresh, valid⟩ := andThenM_eq_ok_accept.mp valid
+  obtain ⟨blobs, valid⟩ := andThenM_eq_ok_accept.mp valid
   cases known : store.blocks[signed.message.parentBlockRoot]? with
   | none => simp [known, pure, Except.pure] at valid
   | some _ =>
@@ -367,8 +385,8 @@ private theorem steps_of_validateExecutionPayloadBid
   | none => simp [held, pure, Except.pure] at valid
   | some state =>
   simp only [held] at valid
-  obtain ⟨_, -, valid⟩ := bind_ok_iff.mp valid
-  replace valid := (andThenM_eq_ok_accept.mp valid).2
+  obtain ⟨lookahead, ahead, valid⟩ := bind_ok_iff.mp valid
+  obtain ⟨near, valid⟩ := andThenM_eq_ok_accept.mp valid
   obtain ⟨dependentRoot, -, valid⟩ := bind_ok_iff.mp valid
   cases preferred : seen.proposerPreferencesFor (signed.message.slot, dependentRoot) with
   | none => simp [preferred, pure, Except.pure] at valid
@@ -383,35 +401,35 @@ private theorem steps_of_validateExecutionPayloadBid
   replace valid := (andThenM_eq_ok_accept.mp valid).2
   obtain ⟨_, -, valid⟩ := bind_ok_iff.mp valid
   replace valid := (andThenM_eq_ok_accept.mp valid).2
-  obtain ⟨_, -, valid⟩ := bind_ok_iff.mp valid
-  replace valid := (andThenM_eq_ok_accept.mp valid).2
+  obtain ⟨mix, mixOk, valid⟩ := bind_ok_iff.mp valid
+  obtain ⟨same, valid⟩ := andThenM_eq_ok_accept.mp valid
   obtain ⟨advanced, slots, valid⟩ := bind_ok_iff.mp valid
-  replace slots : processSlots config checks state signed.message.slot = .ok advanced := by
-    revert slots
-    cases processSlots config checks state signed.message.slot <;> simp [Except.mapError]
   cases found : (advanced.builders gloas).data[signed.message.builderIndex.toNat]? with
   | none => simp [found, pure, Except.pure] at valid
   | some builder =>
   simp only [found] at valid
-  replace valid := (andThenM_eq_ok_accept.mp valid).2
-  obtain ⟨_, -, valid⟩ := bind_ok_iff.mp valid
-  replace valid := (andThenM_eq_ok_accept.mp valid).2
+  obtain ⟨version, valid⟩ := andThenM_eq_ok_accept.mp valid
+  obtain ⟨active, activeOk, valid⟩ := bind_ok_iff.mp valid
+  obtain ⟨isActive, valid⟩ := andThenM_eq_ok_accept.mp valid
   obtain ⟨limit, bounded, valid⟩ := bind_ok_iff.mp valid
-  have under := (andThenM_eq_ok_accept.mp valid).1
-  replace bounded : getBuilderBidLimit advanced gloas signed.message.builderIndex = .ok limit := by
-    revert bounded
-    cases getBuilderBidLimit advanced gloas signed.message.builderIndex <;>
-      simp [Except.mapError]
   -- The exit check runs only if the count is below the limit.
-  replace valid := (andThenM_eq_ok_accept.mp valid).2
-  obtain ⟨_, -, valid⟩ := bind_ok_iff.mp valid
-  replace valid := (andThenM_eq_ok_accept.mp valid).2
+  obtain ⟨under, valid⟩ := andThenM_eq_ok_accept.mp valid
+  obtain ⟨covered, coveredOk, valid⟩ := bind_ok_iff.mp valid
+  obtain ⟨isCovered, valid⟩ := andThenM_eq_ok_accept.mp valid
   obtain ⟨exiting, exit, valid⟩ := bind_ok_iff.mp valid
-  have staying := (andThenM_eq_ok_accept.mp valid).1
-  refine ⟨state, advanced, builder, limit, rfl, slots, found, bounded, by simpa using under, ?_⟩
-  cases exiting
-  · exact exit
-  · simp at staying
+  obtain ⟨staying, valid⟩ := andThenM_eq_ok_accept.mp valid
+  obtain ⟨verified, signature, valid⟩ := bind_ok_iff.mp valid
+  have passed : verified = true := by simpa [pure, Except.pure] using valid
+  have stays : exiting = false := by simpa using staying
+  have current : signed.message.prevRandao = mix := by simpa using same
+  have activeTrue : active = true := by simpa using isActive
+  have coveredTrue : covered = true := by simpa using isCovered
+  subst passed stays activeTrue coveredTrue current
+  refine ⟨state, advanced, builder, limit, rfl, plain slots, found, plain bounded,
+    by simpa using under, exit, by simpa using fresh, by simpa using blobs, plain mixOk,
+    by simpa using version, plain activeOk, plain coveredOk, plain signature, ?_⟩
+  rw [← (addChecked_ok_iff.mp (plain ahead)).2]
+  exact UInt64.le_iff_toNat_le.mp (by simpa using near)
 
 /-- For a valid bid, the exit check answers no. -/
 theorem builderMayExit_of_validateExecutionPayloadBid_eq_accept
@@ -428,8 +446,8 @@ theorem builderMayExit_of_validateExecutionPayloadBid_eq_accept
         (advanced.builders gloas).data[signed.message.builderIndex.toNat]? = some builder ∧
         -- The check whether the parent payload asks that builder to exit answers no.
         builderMayExit store gloas advanced signed.message builder = .ok false := by
-  obtain ⟨state, advanced, builder, _, held, slots, found, _, _, exit⟩ :=
-    steps_of_validateExecutionPayloadBid valid
+  obtain ⟨state, advanced, builder, _, held, slots, found, _, _, exit, -⟩ :=
+    exists_checks_of_validateExecutionPayloadBid_eq_accept valid
   exact ⟨state, advanced, builder, held, slots, found, exit⟩
 
 /-- A valid bid finds its builder below its bid limit, so a full count admits no valid bid. -/
@@ -449,7 +467,7 @@ theorem lt_limit_of_validateExecutionPayloadBid_eq_accept
         seen.executionPayloadBidCount (signed.message.slot, signed.message.parentBlockHash,
           signed.message.parentBlockRoot, signed.message.builderIndex) < limit.toNat := by
   obtain ⟨state, advanced, _, limit, held, slots, _, bounded, under, _⟩ :=
-    steps_of_validateExecutionPayloadBid valid
+    exists_checks_of_validateExecutionPayloadBid_eq_accept valid
   exact ⟨state, advanced, limit, held, slots, bounded, under⟩
 
 /-- After a valid bid, the count of its builder for its slot and parents is at most its limit. -/

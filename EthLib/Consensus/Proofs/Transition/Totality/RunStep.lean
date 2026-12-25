@@ -490,9 +490,13 @@ theorem processEpoch_exists_ok_of_run
     -- The current epoch plus one plus the longest seed lookahead is at most the exit ceiling.
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
-    -- The run assumes that the signers of the previous epoch hold at most the active balance.
-    (signers : fork < .pq → SignersWithinActive state)
-    -- The run assumes the epoch draws end at the states they read, with valid keys from Altair.
+    -- Before PQ, the supply after the rewards of the epoch is below `2^63`.
+    --
+    -- The signers or the active stake give that (`measure_le_of_head_of_signers_or_stake`).
+    (rewardsRoom : fork < .pq → ∀ rewarded,
+      EpochTrace (EpochStage.action config checks) [.justification, .inactivity, .rewards] state
+        rewarded → balanceSum rewarded + pendingDepositSum rewarded < 2 ^ 63)
+    -- The draws end, which the run assumes.
     (draws : EpochDrawsEnd config checks state)
     -- Before Altair, the epoch is within the epoch limit.
     (limit : fork < .altair → (getCurrentEpoch state).toNat ≤ preset.epochLimitBeforeAltair)
@@ -664,9 +668,7 @@ theorem processEpoch_exists_ok_of_run
           capBoundAt_of_lt_izar early validator ▸ shaped.capped validator member)
         summedLe tripled funded (holds.scores _)
         scoreRoom active (fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩)
-        (fun flagIndex => (signers beforePq total active).2 altair flagIndex _ _ (listed flagIndex)
-          (weighed flagIndex))
-        supply invariant.ordered invariant.settled
+        (by omega) (rewardsRoom beforePq) invariant.ordered invariant.settled
         (ceiling := start.ceilingAt preset budget elapsed + 1) (by omega) (holds.queue electra)
         (fun validator member set => (holds.exits validator member set).trans (Nat.le_succ _))
         (by omega) conditions.minimum conditions.maximum exitCarried depositCarried
@@ -728,19 +730,15 @@ theorem RunBounded.of_processEpoch_of_run
     (params : IzarAlignment preset fork)
     -- The state keeps the shape that the epoch steps assume.
     (shaped : Shaped state)
-    -- Before Altair, the committee and the signers of each recent pending attestation succeed.
-    (resolved : PendingResolved state)
     -- The state is fewer epochs past the start than the run counts.
     (counted : elapsed < epochs)
     -- The current epoch plus one plus the longest seed lookahead is at most the exit ceiling.
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
-    -- Only the supply step before PQ reads the signers.
-    (signers : fork < .pq → SignersWithinActive state)
-    -- From PQ, the epoch raises the supply by at most the issuance plus `extra`.
+    -- The epoch raises the supply by at most the issuance plus `extra`.
     --
     -- See `RunBounded.of_processEpoch`.
-    (pqSupply : .pq ≤ fork → balanceSum after + pendingDepositSum after ≤
+    (supplied : balanceSum after + pendingDepositSum after ≤
       balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget +
         extra)
     -- From PQ the members of the attesting sets are in the registry, as on a run.
@@ -755,9 +753,8 @@ theorem RunBounded.of_processEpoch_of_run
   have exitRoom := conditions.exitRoom
   exact holds.of_processEpoch invariant conditions.aligned params
     (holds.size_le.trans conditions.load.1) (increment_pos conditions.positive)
-    (conditions.fit .phase0 (by decide)).perIncrement (by omega)
-    (max_le ((le_max_left _ _).trans conditions.effectiveStart) summedLe)
-    shaped.participationMatches resolved signers pqSupply first conditions.minimum
+    (by omega) (max_le ((le_max_left _ _).trans conditions.effectiveStart) summedLe)
+    supplied first conditions.minimum
     conditions.maximum (by omega) conditions.churnRoom inRange conditions.caps shaped.capped
     shaped.storedBound computed
 

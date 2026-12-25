@@ -268,6 +268,55 @@ theorem measure_le_of_head_of_signers {config : Config} {checks : SignatureCheck
     have issued := preset.epochIssuanceBeforeAltair_mono totalBudget
     omega
 
+/-- From Altair, the active stake covers the rewards of an epoch, whoever signed.
+
+The rewards grow with the square of the signers' stake over the active stake.
+
+So signers that left the active set can earn more than the budget once little stake is active.
+
+The signers have at most `budget` Gwei, and the rewards may take `rise` Gwei.
+
+On mainnet 3 million ETH of active stake is enough (`stakeCovers_mainnetWide`). -/
+def StakeCovers (budget rise : Nat) (state : BeaconState preset fork) : Prop :=
+  .altair ≤ fork ∧ ∀ total, getTotalActiveBalance state = .ok total →
+    54 * (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat /
+        Nat.sqrt total.toNat) * (budget / preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ^ 2 ≤
+      rise * (total.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * 64)
+
+/-- The first three steps of the epoch raise a measure by at most a sum.
+
+The sum is the issuance of a budget plus `extra`.
+
+Either the signers hold at most the active balance, or the active stake covers any signers. -/
+theorem measure_le_of_head_of_signers_or_stake {config : Config} {checks : SignatureChecks}
+    {measure : BeaconState preset fork → Nat} (raise : DeltasRaise measure)
+    (reads : ReadsSupply measure)
+    {budget extra : Nat} (within : state.RegistryWithinLimit) (early : fork < .pq)
+    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    (perIncrement :
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
+    (summed : effectiveBalanceSum state < 2 ^ 64)
+    (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget)
+    (sized : ParticipationMatches state) (resolved : PendingResolved state)
+    (signers : SignersWithinActive state ∨
+      StakeCovers budget (preset.epochIssuanceBeforeAltair budget + extra) state)
+    (trace : EpochTrace (action config checks) [.justification, .inactivity, .rewards]
+      state after) :
+    measure after ≤ measure state + (preset.epochIssuanceBeforeAltair budget + extra) := by
+  rcases signers with signers | ⟨altair, covers⟩
+  · have := measure_le_of_head_of_signers raise reads within early increment perIncrement summed
+      budgeted sized resolved signers trace
+    omega
+  obtain ⟨total, active, -, -⟩ := getTotalActiveBalance_exists_ok_of_lt early within summed
+  choose indices listed inside using fun flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length =>
+    getUnslashedParticipatingIndices_exists_ok_of_lt early within altair flagIndex.val.toUInt64
+      (Or.inl rfl) sized
+  choose participatingBalance weighed few using fun flagIndex =>
+    getTotalBalance_exists_ok (inside flagIndex) summed
+  exact measure_le_of_head_of_signed raise reads altair early within increment perIncrement active
+    (fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩)
+    (fun flagIndex => (few flagIndex).trans budgeted) (covers total active) trace
+
 /-- One epoch raises the balances and the pending deposits by at most the issuance of a budget. -/
 theorem processEpoch_supply_le_of_signers {config : Config} {checks : SignatureChecks}
     -- The registry must be within its limit.

@@ -7,11 +7,118 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: mainnet slot theorems at Izar that admit every past mainnet block, for 4,015 epochs
+
+The 4,441-epoch theorems start from at most 48 million ETH and let the slashings of a block name 1,024 validators.
+Two mainnet blocks name more: slot 12,557,229 names 32,895 validators, and slot 13,677,461 names 30,119.
+A second set of forms has limits that every mainnet block has met, and covers 426 epochs fewer.
+It starts from at most 53 million ETH and allows 5 million ETH of deposits in a chain.
+SOUNDNESS.md gives its limits beside the mainnet figures.
+
+- Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetObserved` and `processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled`, in `Totality/ChainRunObserved.lean`. Each has the premises of the `pqMainnetWide` form of the same name, with the new limits.
+- Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetObserved_of_start`, `processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_start` and `processSlotsAcross_exists_ok_of_chain_pqMainnetObservedScheduled_of_genesis`, the companions with fewer conditions, in the same file.
+- Changed: the `whistle` and `slashed` fields of `BlockStep.Covers` read `BlockLimits.slashingsAt limits fork`, as `BlockBounded.slashings` does.
+- Unchanged: the limits and horizons of the 1,894-epoch and 4,441-epoch slot theorems.
+
+### Added: the gossip rules around the switch to Izar
+
+PQ-FORK.md describes the model and its limits.
+
+- Added: `CrossingView`, a Heze store and an Izar store with a head, and its checks `validateSingleAttestation`, `validatePayloadAttestationMessage`, `validateBeaconBlock`, `validateExecutionPayloadBid`, `validateProposerPreferences`, `validateProposerSlashing` and `validateAttesterSlashing`, in `Gossip/Crossing.lean`.
+- Added: `CrossingView.validateExecutionPayloadEnvelope` and `CrossingView.validateDataColumnSidecar`, in `Gossip/CrossingPayload.lean`.
+- Added: `validateExecutionPayloadEnvelopeWith`, the checks of an envelope with the highest gas limit given.
+- Added: `BackfillError.noKeyForScheme`, which `backfillBlock` gives when the state has no key for the scheme of a block, instead of `invalidSignature`.
+- Added: `Status.isOnOtherFork`, whether the status of a peer names another fork digest.
+- Added: `CrossingView.isConsistent`, whether one node could hold both parts of a crossing view.
+- Added: `ForkedBeaconState.izarStateAt`, the Izar state at a slot from a state of either fork.
+- Added: theorems on the topics, the clock, the votes, the preferences and the attester slashing pause at the switch, in `Proofs/Gossip/IzarSwitch.lean`.
+- Added: theorems on what the crossing checks read, in `Proofs/Gossip/Crossing.lean`.
+- Added: `LawfulSszType SingleAttestationPq`.
+
+### Changed: the reason for ignoring an attestation from before the Izar upgrade
+
+Izar gossip ignores an attestation whose target epoch is before the upgrade.
+The reason is now "attestation epoch is before the izar upgrade", as in the specification.
+It was "attestation epoch is before the PQ upgrade", so a caller that compares the text must change it.
+
+### Changed: the subnet of an attestation takes the fork of its topic
+
+`computeSubnetForAttestation` takes the fork of the topic after the configuration.
+On a Heze topic, a vote for a slot of the first Izar epoch now keeps Heze's 64 subnets, where it had the one subnet of Izar.
+
+- Changed: `computeSubnetForAttestation` and `computeSubnetForAttestation_lt`. Pass `config.forkAtEpoch (computeEpochAtSlot preset slot)` for the old result.
+- Changed: the premise `subnetOf` of the `validateBeaconAttestation` and `validateSingleAttestation` theorems reads the fork of the store.
+- Added: `computeSubnetForAttestation_topicFork`, one vote with subnet 5 on a Heze topic and subnet 0 on an Izar topic.
+- Unchanged: the C export and the Python function.
+
 ### Changed: the Izar upgrade uses the last match for a repeated BLS key
 
 `IzarUpgrade.deposits` and `upgradeToIzar1880_keys` now follow consensus-specs PR 6066 at `0df637d5f`.
 For a registry with distinct keys, `upgradeToIzar1880_keys_of_distinct` gives the previous first-match statement.
 The historical `computePendingDepositsWith` still takes the first match.
+
+### Added: a valid block from Gloas on is accepted
+
+The chain theorems took the success of each block as a premise.
+These theorems prove it from conditions on the block and on the state before it.
+A list of blocks from Gloas on, across the upgrades to Heze and Izar, is accepted by the state transition when each block is valid.
+No condition assumes that a block, or a whole slot, succeeds.
+The theorems do assume that the random draws of proposers and committees return a result, that each state has a root, and that the epoch ends meet the floors of active stake.
+The fork choice has rules of its own, which these theorems do not cover.
+
+- Added: `ValidNextBlock` and `ValidBlocks`, the conditions on the next block of a chain and on a list of blocks, in `BlockAccepted/ChainBlocks.lean`. They keep the premises on the slots before each block: the epoch-end floors, the draws, a root for each state and the inputs of a due Izar upgrade. Some conditions are stricter than the protocol, and PQ-FORK.md lists them.
+- Added: `ScenarioChainAboveFloor.exists_next_of_valid`, that a valid block after a chain is accepted, slots included, and `exists_scenarioChain_of_valid` for a list of blocks. The chain starts at Gloas or later, from a state with the room of `AnchorRoom`, so a list never holds the first block of Gloas.
+- Added: the premise `etherFits` of the list forms. The balances of the builders at the start plus all builder deposits of the blocks fit 64 bits. It is a strengthening of a condition on each block, which it implies, but it can be checked on the start state and the list.
+- Added: `exists_scenarioChain_of_valid_pqMainnetObserved`, the list form with numbers that each mainnet block so far has met, over 4,015 epochs. In `BlockAccepted/ChainObserved.lean`.
+- Added: `BlockLimits.mainnetObserved`, `RunStart.mainnetObserved` and `BlockStep.pqMainnetObserved`, in `Totality/ChainRunObserved.lean`. The slashings of a block may name 131,088 validators before Izar and 144 from Izar, which the block types and the signature cap give. The wide limits allow 1,024, which real blocks have passed. `ValidBlock.blockBounded_mainnetObserved` leaves only the deposit requests to check.
+- Changed: `BlockBounded.slashings` reads `BlockLimits.slashingsAt` at the fork of the block, and `BlockLimits` gains `slashingsIzar`, equal to `slashings` by default. Migration: `BlockLimits.slashingsAt` unfolds to the old limit where the default applies.
+- Added: `AnchorRoom.of_genesis`, that a run from genesis gives the structure of that room, so only numbers stay to check.
+- Added: `exists_ok_of_validBlocks_of_genesis`, that a list of valid blocks and the slots after it process, on a start state that a run from genesis with BLS checks reaches. In `BlockAccepted/ChainGenesis.lean`. The blocks of that run are taken as accepted. The start state needs only bounds on its numbers.
+- Added: `exists_ok_of_validWindows_of_genesis`, that the next window can start where a window of valid blocks ends, when that state is again within the bounds (`WindowBounded`). So the length of one window does not limit the chain.
+- Added: `HonestBlock.validIzarBlock`, that an honest proposer's block meets the conditions on its contents. The honest proposer builds its own payload and includes no slashing, and its parent payload has no request. In `BlockAccepted/HonestProposer.lean`.
+- Added: `HonestIzarBlock.validIzarBlock`, the same for a proposer that may build on a parent payload with requests, take the bid of a builder and include valid slashings. In `BlockAccepted/HonestPayload.lean`.
+- Added: `HonestBid.of_accept`, that a bid that `validateExecutionPayloadBid` accepts meets the conditions on the bid of a block. The proposer still checks the root of the parent block and the requests of the parent payload.
+- Added: `exists_checks_of_validateExecutionPayloadBid_eq_accept`, what an accepted bid passed, and `getRandaoMix_current_processSlots`, that slots carry the current RANDAO mix into later epochs.
+- Added: `ChainHolds.processSlotsAcross_exists_ok_stake` and `processSlotsAcross_exists_ok_of_scenarioAboveFloor`, the slot theorems that ask for the signers only below a stake. The theorems at any stake keep their statements.
+
+### Added: a stake floor in place of the signer condition before Izar
+
+A chain theorem needs a bound on the rewards of each epoch.
+The rewards grow with the square of the signers' stake over the active stake.
+A validator that exits at an epoch boundary still earns for its votes, so the signers can hold more than the active stake.
+The budget of a mainnet chain already sets aside 11,862 ETH in each epoch for the orbit rewards of Izar.
+Before Izar that amount covers the rewards of any signers once 3 million ETH is active.
+So from Altair until Izar, the companions below ask for the signers only with less than 3 million ETH active.
+The window stays 4,441 epochs.
+
+- Added: `signerStakeFloor`, `SignersWithinActiveBelowFloor`, `ScenarioEndsAboveFloor` and `ScenarioChainAboveFloor`, in `Totality/ChainRun.lean`. `ScenarioChainWithinAt.aboveFloor` and `ScenarioChainWithin.aboveFloor` give the weaker history from the original ones.
+- Added: `SignersEarlyBelowFloor`, the condition on the signers after the last block, in `Totality/ChainRunEmpty.lean`. `SignersEarlyBeforePq.belowFloor` gives it from the original condition.
+- Added: `StakeCovers` and `measure_le_of_head_of_signers_or_stake`, the bound on the rewards of an epoch from either condition, in `Totality/Signers.lean`.
+- Changed: `ChainHolds.of_advanceSlotAcross_quiet` and `ChainHolds.advanceSlotAcross_exists_ok_quiet` accept either condition at an epoch end.
+- Changed: `processEpoch_exists_ok_of_run` and `processEpoch_total_of_electra` take the room for the supply after the rewards in place of the signers. `RunBounded.of_processEpoch`, `RunBounded.of_processEpoch_of_run` and `processEpoch_supplyPotential_le` take one bound on the rise at every fork.
+- Unchanged: the original chain theorems keep their statements.
+
+### Added: the chain theorems through Izar with fewer conditions on the last empty slots
+
+Three companions to the 4,441-epoch chain theorems reach the same conclusions.
+After the last block no one signs, so only the end of its epoch and the next epoch end read a signer.
+The companions ask for the signers and the stake floors at those two ends only.
+A chain whose last block is before Izar needs no floor.
+The companions derive the sizes of the states and the indices of the upgrade.
+The epoch limit applies only to a chain whose last block is before Altair.
+The draws, the validators they pick from and the upgrade's registrations stay premises.
+
+- Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start`, from any bounded start. Before Izar the start state meets `IzarUpgradeStart`, four facts that can be checked on it. In `Totality/ChainRunEmpty.lean`.
+- Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis`, from a start at Altair or later that a run from genesis with BLS checks reaches. It asks for the numbers of the start state (`RunBounded`) and derives every other fact, so it needs no epoch limit. In `Totality/ChainRunGenesis.lean`.
+- Added: `EnoughActiveAtEnds`, a premise of all three forms and of the theorems on valid blocks, in `Totality/CandidateDraws.lean`. From Izar, at each epoch end `E`, at least 32 unslashed validators are active in `E + 2`. `DrawsEnd` contained this condition without naming it. An exit booked before the upgrade can break it at the third epoch of Izar, which `EnoughRegistered` does not cover.
+- Added: `DrawsEndOfKeys`, the draws premise of the genesis form. It says that each search ends once it has a validator to pick (`DrawsEndOfCandidates`), and may take each BLS key that a draw reads as valid. `DrawsEndOfKeys.drawsEndOfCandidates` proves the keys from genesis.
+- Added: `ChainHolds.of_genesis`, that the numbers of a state on a run from genesis make it the start of a chain, with `Run.justifiedEarly` and `Run.flagsActive`.
+- Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetWide_of_start`, the same under `Config.mainnet`, for a chain already at Izar.
+- Added: `ChainHolds.sized_of_gloas`, that a state of a chain has a root from Gloas on, in `Totality/StatesSized.lean`. `ChainHolds.sized` keeps its statement and is now an instance of it.
+- Added: `ChainStep.builderRegistrationsBounded`, a bound on the builder registrations of Heze along a chain, in `Totality/BuilderRegistrations.lean`.
+- Changed: `BeaconState.sized_of_counts` holds from Gloas, not only from Izar. It also takes the counts of the two registration lists of Heze.
+- Moved: `commitmentSized_progressiveList`, `BeaconState.sized_of_counts` and `advanceSlotAcross_headerSlot` from `HeldStatesSized.lean` to the two new files above.
+- Unchanged: the original chain theorems keep their statements.
 
 ### Added: the 4,441-epoch chain theorem on a schedule with an Izar date
 
@@ -9664,6 +9771,8 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 - The docstrings that quote PQ spec tags and section names match `pq-orbit` `21ca930a0`, which tags the attesting set's changes `[New in PQ:EIP8558]` and `[Modified in PQ:EIP8558]` and renames the PQ domain table "Domains". No statement changes.
 
 ### Changes that break callers
+- The SSZ and Beacon API exports give Izar's layouts of `Validator`, `Builder` and `SingleAttestation` for the fork name `izar`, where they gave the earlier ones.
+  A caller that reads or writes one of the three as `izar` switches to the new layout; a `SingleAttestation` then carries one XMSS signature.
 - In Lean, `Step.pinEndReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/PinBalanceDrift.lean`) weighs each epoch end at the drift's weights only, `2 * G + 4 * L` on branch A and `3 * G + 2 * L` on branch B, and `pinUpliftCharge` is `5 * pinUplift`.
   So `BridgeFits` gets weaker and `PinBranchDriftWithin` stronger; `pinBranchDriftWithin_of_run` proves it with the same hypotheses, and the allowance does not change.
   A caller that proved the earlier `BridgeFits` states it as `BridgeFitsJoint` and applies `BridgeFits.of_joint`; PQ-FORK "From PQ the branch side of `BridgeFits` charges the drift's weights only" gives the reasons.

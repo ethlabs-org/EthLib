@@ -42,7 +42,8 @@ theorem validateExecutionPayloadEnvelope_of_seen
       seen.executionPayloadEnvelopes) :
     validateExecutionPayloadEnvelope config checks blockHashOf seen store gloas signed =
       .ok (.ignore "already seen envelope for this block root from this builder") := by
-  simp [validateExecutionPayloadEnvelope, known, pure, Except.pure]
+  simp [validateExecutionPayloadEnvelope, validateExecutionPayloadEnvelopeWith,
+    known, pure, Except.pure]
 
 /-- After a valid envelope, an envelope of the same builder for the same block is ignored. -/
 theorem validateExecutionPayloadEnvelope_recordExecutionPayloadEnvelope
@@ -134,7 +135,7 @@ theorem validateExecutionPayloadEnvelope_eq
           "payload's block hash is not computed correctly").andThen fun _ =>
         -- Reject it unless the signature is valid.
         rejectUnless valid "invalid envelope signature") := by
-  unfold validateExecutionPayloadEnvelope
+  unfold validateExecutionPayloadEnvelope validateExecutionPayloadEnvelopeWith
   simp only [known, held, finalized, rooted, timed, withdrawn, bounded, counted, expected,
     signature, bind, Except.bind, pure, Except.pure, Except.mapError, ignoreUnless_andThenM,
     ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen,
@@ -259,7 +260,8 @@ theorem validateExecutionPayloadEnvelope_of_unknown
     (unknown : store.blocks[signed.message.beaconBlockRoot]? = none) :
     validateExecutionPayloadEnvelope config checks blockHashOf seen store gloas signed =
       .ok (.ignore "envelope's block has not been seen") := by
-  simp [validateExecutionPayloadEnvelope, fresh, unknown, pure, Except.pure]
+  simp [validateExecutionPayloadEnvelope, validateExecutionPayloadEnvelopeWith,
+    fresh, unknown, pure, Except.pure]
 
 /-- An envelope whose block is known without a state is rejected, after the seen keys. -/
 theorem validateExecutionPayloadEnvelope_of_failed
@@ -269,7 +271,8 @@ theorem validateExecutionPayloadEnvelope_of_failed
     (failed : store.blockStates[signed.message.beaconBlockRoot]? = none) :
     validateExecutionPayloadEnvelope config checks blockHashOf seen store gloas signed =
       .ok (.reject "envelope's block failed validation") := by
-  simp [validateExecutionPayloadEnvelope, fresh, known, failed, pure, Except.pure]
+  simp [validateExecutionPayloadEnvelope, validateExecutionPayloadEnvelopeWith,
+    fresh, known, failed, pure, Except.pure]
 
 end Envelope
 

@@ -1,6 +1,18 @@
 module
 
 public import EthLib.Consensus.Proofs.Accessors
+public import EthLib.Consensus.Proofs.BlockAccepted.AnchorGenesis
+public import EthLib.Consensus.Proofs.BlockAccepted.Attestations
+public import EthLib.Consensus.Proofs.BlockAccepted.ChainBlocks
+public import EthLib.Consensus.Proofs.BlockAccepted.ChainExtend
+public import EthLib.Consensus.Proofs.BlockAccepted.ChainGenesis
+public import EthLib.Consensus.Proofs.BlockAccepted.ChainObserved
+public import EthLib.Consensus.Proofs.BlockAccepted.ChainRoom
+public import EthLib.Consensus.Proofs.BlockAccepted.HonestAttestations
+public import EthLib.Consensus.Proofs.BlockAccepted.HonestPayload
+public import EthLib.Consensus.Proofs.BlockAccepted.HonestProposer
+public import EthLib.Consensus.Proofs.BlockAccepted.Operations
+public import EthLib.Consensus.Proofs.BlockAccepted.SyncAggregate
 public import EthLib.Consensus.Proofs.LegacyKeccakKeys
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.AccountableBound
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.BoundaryPricing
@@ -304,7 +316,10 @@ public import EthLib.Consensus.Proofs.Gossip.LightClient
 public import EthLib.Consensus.Proofs.Gossip.Bounds
 public import EthLib.Consensus.Proofs.Gossip.ClockReads
 public import EthLib.Consensus.Proofs.Gossip.CrossSeed
+public import EthLib.Consensus.Proofs.Gossip.Crossing
+public import EthLib.Consensus.Proofs.Gossip.CrossingPayload
 public import EthLib.Consensus.Proofs.Gossip.Decode
+public import EthLib.Consensus.Proofs.Gossip.IzarSwitch
 public import EthLib.Consensus.Proofs.Gossip.Message
 public import EthLib.Consensus.Proofs.Gossip.Operations
 public import EthLib.Consensus.Proofs.Gossip.Payload
@@ -426,6 +441,24 @@ public import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
 public import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
 public import EthLib.Consensus.Proofs.Transition.BlobLimits
 public import EthLib.Consensus.Proofs.Transition.Block
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Bid
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.BuilderEther
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.BuilderRequests
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomExits
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomPayments
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomQueues
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomRun
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomWeights
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.CredentialChanges
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ParentPayload
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.PayloadAttestations
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Requests
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Room
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Signed
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.SlashedKept
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Slashings
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Start
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.VoluntaryExits
 public import EthLib.Consensus.Proofs.Transition.BlockCredits
 public import EthLib.Consensus.Proofs.Transition.BlockLedger
 public import EthLib.Consensus.Proofs.Transition.BlockRewards
@@ -476,6 +509,7 @@ public import EthLib.Consensus.Proofs.Transition.EpochPending
 public import EthLib.Consensus.Proofs.Transition.EpochReads
 public import EthLib.Consensus.Proofs.Transition.EpochRewards
 public import EthLib.Consensus.Proofs.Transition.EpochUpdates
+public import EthLib.Consensus.Proofs.Transition.Eth1VotesRoom
 public import EthLib.Consensus.Proofs.Transition.Execution
 public import EthLib.Consensus.Proofs.Transition.ExitSlashing
 public import EthLib.Consensus.Proofs.Transition.FfgFinality
@@ -558,6 +592,7 @@ public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 public import EthLib.Consensus.Proofs.Transition.ProposerBalance
 public import EthLib.Consensus.Proofs.Transition.ProposerLookahead
 public import EthLib.Consensus.Proofs.Transition.PtcKept
+public import EthLib.Consensus.Proofs.Transition.PtcMembers
 public import EthLib.Consensus.Proofs.Transition.RandaoRun
 public import EthLib.Consensus.Proofs.Transition.RegisteredDeposits
 public import EthLib.Consensus.Proofs.Transition.RegisteredEligible
@@ -597,6 +632,7 @@ public import EthLib.Consensus.Proofs.Transition.StoredBound
 public import EthLib.Consensus.Proofs.Transition.SyncAggregate
 public import EthLib.Consensus.Proofs.Transition.SyncAggregateKeys
 public import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
+public import EthLib.Consensus.Proofs.Transition.SyncKeysInside
 public import EthLib.Consensus.Proofs.Transition.TargetFlags
 public import EthLib.Consensus.Proofs.Transition.TargetPending
 public import EthLib.Consensus.Proofs.Transition.TargetSlots
@@ -606,10 +642,14 @@ public import EthLib.Consensus.Proofs.Transition.Totality.AltairWitness
 public import EthLib.Consensus.Proofs.Transition.Totality.AtCap
 public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 public import EthLib.Consensus.Proofs.Transition.Totality.BuilderPayments
+public import EthLib.Consensus.Proofs.Transition.Totality.BuilderRegistrations
 public import EthLib.Consensus.Proofs.Transition.Totality.CandidateDraws
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainHolds
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRun
+public import EthLib.Consensus.Proofs.Transition.Totality.ChainRunEmpty
+public import EthLib.Consensus.Proofs.Transition.Totality.ChainRunGenesis
+public import EthLib.Consensus.Proofs.Transition.Totality.ChainRunObserved
 public import EthLib.Consensus.Proofs.Transition.Totality.ChainRunWide
 public import EthLib.Consensus.Proofs.Transition.Totality.Consolidations
 public import EthLib.Consensus.Proofs.Transition.Totality.Departures
@@ -671,6 +711,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.SlashedBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.SlashValidator
 public import EthLib.Consensus.Proofs.Transition.Totality.Slashings
 public import EthLib.Consensus.Proofs.Transition.Totality.Slot
+public import EthLib.Consensus.Proofs.Transition.Totality.StatesSized
 public import EthLib.Consensus.Proofs.Transition.Totality.Supply
 public import EthLib.Consensus.Proofs.Transition.Totality.SupplyBeforeAltair
 public import EthLib.Consensus.Proofs.Transition.Totality.SupplyBlock

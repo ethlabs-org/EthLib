@@ -13,11 +13,13 @@ import EthLib.Base.Proofs.FilterM
 import Std.Data.TreeMap.Lemmas
 
 /-!
-# Draft: success of the direct Heze to Izar upgrade
+# Proofs: the direct Heze to Izar upgrade succeeds
 
 `upgradeToIzar1880_ok` proves `Izar1880Statement` with both draw and registration premises visible.
 
-Do not adopt this draft until the Izar balance bound for core ranking is settled.
+Core ranking fails only on an effective balance above `MAX_EFFECTIVE_BALANCE_IZAR`.
+
+`update_ok` proves that the upgrade leaves none, and `beforeDraws_ok` passes that to the ranking.
 
 ## 1. Facts to derive from a run
 
@@ -119,7 +121,7 @@ def IzarPqUpgradeDrawsEnd (config : Config) (pre : BeaconState preset .hegota) :
         ∃ c, computeBalanceWeightedSelection t xs (proposerSlotSeed seed slot)
           (ptcSize preset .pq) false = .ok c
 
-/-- Draft projections of the run context and the structural facts needed in addition to it. -/
+/-- The facts of the Heze state that the upgrade needs. `IzarUpgradeContext.of_run` gives them. -/
 structure Izar1880RunFacts (config : Config) (pre : BeaconState preset .hegota) : Prop where
   finalized : pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64
   few : pre.validators.data.size ≤ 2 ^ 40
@@ -146,7 +148,7 @@ structure Izar1880RunFacts (config : Config) (pre : BeaconState preset .hegota) 
   committees : pre.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
     preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64
 
-/-- Draft projections of the preset conditions used by the direct upgrade. -/
+/-- The conditions on the preset and the configuration that the upgrade needs. -/
 structure Izar1880PresetFacts (preset : Preset) (config : Config) : Prop where
   slots : 6 ≤ preset.SLOTS_PER_EPOCH.toNat
   ptc : preset.PTC_SIZE_PQ.toNat ≤ preset.PTC_SIZE.toNat
@@ -166,7 +168,7 @@ structure Izar1880PresetFacts (preset : Preset) (config : Config) : Prop where
   fits : AttestingSetFits preset config
   orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat
 
-/-- The proposed general statement, without a premise that any part of the upgrade succeeds. -/
+/-- The general statement, without a premise that any part of the upgrade succeeds. -/
 def Izar1880Statement (config : Config) (pre : BeaconState preset .hegota) : Prop :=
   Izar1880RunFacts config pre → Izar1880PresetFacts preset config →
   EnoughRegistered config pre → IzarPqUpgradeDrawsEnd config pre →

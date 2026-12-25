@@ -176,6 +176,18 @@ private theorem RunHolds.signers {start : RunStart} {budget startEpoch : Nat} {f
   · obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
     exact (holds.quiet (by omega)).signers
 
+/-- The signers of a run meet the epoch ends of a chain, which also accept enough active stake. -/
+private theorem RunHolds.signersOrStake {start : RunStart} {budget startEpoch rise : Nat}
+    {fork : Fork} {state : BeaconState preset fork}
+    (holds : RunHolds config start budget startEpoch state)
+    (signers : (getCurrentEpoch state).toNat < startEpoch + 2 →
+      (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      ∀ cached, processSlot state = .ok cached → fork < .pq → SignersWithinActive cached) :
+    (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      ∀ cached, processSlot state = .ok cached → fork < .pq →
+        SignersWithinActive cached ∨ StakeCovers budget rise cached :=
+  fun boundary cached cachedOk early => .inl (holds.signers signers boundary cached cachedOk early)
+
 /-- One slot keeps the absence of signers of a run, with the upgrades on the way. -/
 private theorem RunHolds.quiet_of_advanceSlotAcross {start : RunStart} {budget startEpoch : Nat}
     {forked next : ForkedBeaconState preset}
@@ -317,7 +329,7 @@ theorem RunHolds.advanceSlotAcross_exists_ok_pq
     ∃ next, advanceSlotAcross config checks forked = .ok next := by
   exact ChainHolds.advanceSlotAcross_exists_ok_quiet (conditions.toChain consolidation) fits
     (holds.toChainHolds (holds.budgeted conditions within)) sized within
-    (holds.signers signers) (holds.pqEpoch pqEarly pqRun) (holds.izarAligned pqRun)
+    (holds.signersOrStake signers) (holds.pqEpoch pqEarly pqRun) (holds.izarAligned pqRun)
     draws upgradeDraws indices izarInputs limit
 
 /-- One slot of a bounded run succeeds, with the upgrades due at the slot it reaches. -/
@@ -412,7 +424,7 @@ theorem RunHolds.of_advanceSlotAcross_pq {start : RunStart}
   obtain ⟨quietCurrent, quiet⟩ := holds.quiet_of_advanceSlotAcross computed
   exact RunHolds.of_chainHolds (ChainHolds.of_advanceSlotAcross_quiet
     (conditions.toChain consolidation) fits (holds.toChainHolds (holds.budgeted conditions within))
-    within (holds.signers signers)
+    within (holds.signersOrStake signers)
     (fun boundary cached cachedOk pq => (holds.pqEpoch pqEarly pqRun boundary cached cachedOk pq).elim
       (fun opened => .inr opened.supplyOpen) (fun quiet => .inl quiet.1))
     (holds.izarAligned pqRun) (fun _ => delays) order computed)
@@ -1244,7 +1256,7 @@ theorem RunHolds.advanceSlotAcross_exists_ok_pqReserved
   · -- In the early chain, an epoch end takes its open inputs at the early step.
     exact ChainHolds.advanceSlotAcross_exists_ok_quiet
       (conditions.earlySegment (by omega) consolidation) (by omega) (early segment) sized
-      (by omega) (holds.signers signers)
+      (by omega) (holds.signersOrStake signers)
       (fun boundary cached cachedOk pq =>
         .inl (pqEarly (by omega) boundary cached cachedOk pq))
       (holds.izarAligned pqRun) draws upgradeDraws indices izarInputs limit
@@ -1317,7 +1329,7 @@ theorem RunHolds.of_advanceSlotAcross_pqReserved {start : RunStart}
   · -- The early chain carries the slot, with the supply input of each epoch end it takes.
     have nextEarly := ChainHolds.of_advanceSlotAcross_quiet
       (conditions.earlySegment (by omega) consolidation) (by omega) (early segment) (by omega)
-      (holds.signers signers)
+      (holds.signersOrStake signers)
       (fun boundary cached cachedOk pq =>
         .inr (pqEarly (by omega) boundary cached cachedOk pq).supplyOpen)
       (holds.izarAligned pqRun) (fun _ => delays) order computed

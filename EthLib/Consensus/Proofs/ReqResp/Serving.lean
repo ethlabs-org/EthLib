@@ -425,7 +425,9 @@ theorem backfillBlock_ok {blockFork : Base.Fork} {config : Config} {checks : Sig
             (pqSigningMessage signingRoot) (signed.xmssSignature pq) = true
         else
           -- Before Izar the BLS signature verifies under the key of the proposer.
-          checks.verify proposer.pubkey (bytesOfVector signingRoot)
+          --
+          -- The anchor state is before Izar too, since the upgrade to Izar replaces the BLS keys.
+          fork < .izar ∧ checks.verify proposer.pubkey (bytesOfVector signingRoot)
             (signed.signature (Nat.lt_of_not_le pq)) = true) := by
   unfold backfillBlock at computed
   cases rooted : ResponseBlock.ofSigned signed with
@@ -459,7 +461,7 @@ theorem backfillBlock_ok {blockFork : Base.Fork} {config : Config} {checks : Sig
                 -- The check accepted the signature of the scheme of the fork of the block.
                 by_cases pq : .izar ≤ blockFork
                 · by_cases heze : .hegota ≤ fork
-                  · simp only [pq, heze, ↓reduceDIte] at computed
+                  · simp only [pq, heze, ↓reduceDIte, pure, Except.pure] at computed
                     split at computed
                     · rename_i valid
                       cases computed
@@ -469,15 +471,17 @@ theorem backfillBlock_ok {blockFork : Base.Fork} {config : Config} {checks : Sig
                       exact ⟨heze, valid⟩
                     · simp [throw, throwThe, MonadExceptOf.throw] at computed
                   · simp [pq, heze, throw, throwThe, MonadExceptOf.throw] at computed
-                · simp only [pq, ↓reduceDIte] at computed
-                  split at computed
-                  · rename_i valid
-                    cases computed
-                    refine ⟨rfl, same, lower, fun _ => ⟨proposer, domain, signingRoot, rfl,
-                      rfl, signedRoot, ?_⟩⟩
-                    simp only [pq, ↓reduceDIte]
-                    exact valid
-                  · simp [throw, throwThe, MonadExceptOf.throw] at computed
+                · by_cases late : .izar ≤ fork
+                  · simp [pq, late, throw, throwThe, MonadExceptOf.throw] at computed
+                  · simp only [pq, late, ↓reduceDIte, ↓reduceIte, pure, Except.pure] at computed
+                    split at computed
+                    · rename_i valid
+                      cases computed
+                      refine ⟨rfl, same, lower, fun _ => ⟨proposer, domain, signingRoot, rfl,
+                        rfl, signedRoot, ?_⟩⟩
+                      simp only [pq, ↓reduceDIte]
+                      exact ⟨Nat.lt_of_not_le late, valid⟩
+                    · simp [throw, throwThe, MonadExceptOf.throw] at computed
       · simp [throw, throwThe, MonadExceptOf.throw] at computed
     · simp [throw, throwThe, MonadExceptOf.throw] at computed
 
@@ -507,6 +511,8 @@ theorem backfillBlock_ok_of_lt_pq {blockFork : Base.Fork} {config : Config}
           anchorState.genesisValidatorsRoot = .ok domain ∧
         -- The signing root is that of the message under the domain.
         computeSigningRoot signed.message domain = .ok signingRoot ∧
+        -- The anchor state is before Izar, so it still has the BLS key of the proposer.
+        fork < .izar ∧
         -- The key of the proposer verifies the signature of the block over the signing root.
         checks.verify proposer.pubkey (bytesOfVector signingRoot)
           (signed.signature before) = true) := by
@@ -517,6 +523,64 @@ theorem backfillBlock_ok_of_lt_pq {blockFork : Base.Fork} {config : Config}
   split at valid
   · exact absurd ‹_› (Nat.not_le_of_lt before)
   · exact valid
+
+/-- **R15: below an Izar anchor, no block from before Izar is backfilled, but for genesis.**
+
+An honest block and a forged one get the same answer, since the state has no BLS key. -/
+theorem backfillBlock_before_izar_genesis {blockFork : Base.Fork} {config : Config}
+    {checks : SignatureChecks} {anchorState : BeaconState preset fork} {expected : Root}
+    {childSlot : Slot} {signed : SignedBeaconBlock preset blockFork} {block : ResponseBlock}
+    (before : blockFork < .izar) (izar : .izar ≤ fork)
+    (computed : backfillBlock config checks anchorState expected childSlot signed = .ok block) :
+    block.slot = GENESIS_SLOT := by
+  obtain ⟨-, -, -, signs⟩ := backfillBlock_ok_of_lt_pq before computed
+  by_contra notGenesis
+  obtain ⟨_, _, _, -, -, -, early, -⟩ := signs notGenesis
+  exact absurd izar (Nat.not_le_of_lt early)
+
+/-- **R15: below an Izar anchor, a linked block from before Izar gives `noKeyForScheme`.**
+
+The block is the parent that the block above names, at a lower slot, and is not genesis.
+
+Its proposer is in the registry, and its signing root can be computed.
+
+So the answer never says that the signature is invalid. -/
+theorem backfillBlock_before_izar {blockFork : Base.Fork} {config : Config}
+    {checks : SignatureChecks} {anchorState : BeaconState preset fork} {childSlot : Slot}
+    {signed : SignedBeaconBlock preset blockFork} {block : ResponseBlock} {proposer : Validator}
+    {domain : Domain} {signingRoot : Root} (before : blockFork < .izar) (izar : .izar ≤ fork)
+    (rooted : ResponseBlock.ofSigned signed = .ok block) (lower : block.slot < childSlot)
+    (notGenesis : block.slot ≠ GENESIS_SLOT)
+    (found : getValidator anchorState signed.message.proposerIndex = .ok proposer)
+    (domainOf : computeDomain config DOMAIN_BEACON_PROPOSER
+      (config.computeForkVersion (computeEpochAtSlot preset signed.message.slot))
+      anchorState.genesisValidatorsRoot = .ok domain)
+    (rootOf : computeSigningRoot signed.message domain = .ok signingRoot) :
+    backfillBlock config checks anchorState block.root childSlot signed =
+      .error (.noKeyForScheme block.root) := by
+  have old : ¬ .izar ≤ blockFork := Nat.not_le_of_lt before
+  unfold backfillBlock
+  simp [rooted, lower, notGenesis, found, domainOf, rootOf, old, izar, Except.mapError, bind,
+    Except.bind, throw, throwThe, MonadExceptOf.throw]
+
+/-- **R15: no BLS signature verifies under the key field of an upgraded validator.**
+
+The field starts with 8 zero bytes, and a BLS key sets the top bit of its first byte.
+
+So a check with the field would call every honest block from before Izar invalid. -/
+theorem verify_requestPubkey (key : XMSSPubkey) (message : ByteArray)
+    (signature : Cryptography.Bls.BLSSignature) :
+    Cryptography.Bls.Signatures.verify (requestPubkey key) message signature = false := by
+  have invalid : Cryptography.Bls.G1.keyValidatePoint (requestPubkey key).bytes =
+      .error .invalidG1Point := by
+    have first : (requestPubkey key).bytes[0] = 0 := by
+      unfold requestPubkey XMSS_DEPOSIT_PREFIX
+      rw [Vector.getElem_append_left (by decide), Vector.getElem_replicate]
+    unfold Cryptography.Bls.G1.keyValidatePoint Cryptography.Bls.G1.uncompress
+    simp [first, bind, Except.bind]
+  unfold Cryptography.Bls.Signatures.verify Cryptography.Bls.Signatures.coreVerify
+  simp only [exactBytes?_packBytes, invalid]
+  split <;> simp
 
 /-- Each backfilled block passed the checks of one block, the signature of its proposer among them.
 

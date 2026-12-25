@@ -603,18 +603,24 @@ private theorem recordPaymentWeight_exists
   rw [weighed]
   exact ⟨_, rfl⟩
 
-/-- From Gloas, an attestation keeps the room of each pending payment.
+/-- From Gloas, an attestation raises no weight of a payment past the unflagged balances it uses.
 
 The payment it weighs gains at most the balances of its new attesters, who leave the unflagged set.
 
 The epoch must have a slot, and twice its slots must fit in 64 bits. -/
-theorem processAttestation_paymentRoom {attestation : Attestation preset fork}
+theorem processAttestation_paymentWeight_add_unflagged_le {attestation : Attestation preset fork}
     {parentSlot : Slot} {after : BeaconState preset fork}
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
     (fits : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
     (computed : processAttestation config checks state parentSlot attestation = .ok after)
-    (room : PaymentRoom state) (inRange : AttestingSetsInRange state) : PaymentRoom after := by
-  intro gloas position inside
+    (inRange : AttestingSetsInRange state) (gloas : .glamsterdam ≤ fork) (position : Nat)
+    (inside : position < 2 * preset.SLOTS_PER_EPOCH.toNat) :
+    (after.builderPendingPayments gloas)[position].weight.toNat +
+        unflaggedBalance after (recentParticipation after (Nat.le_trans (by decide) gloas)
+          (decide (preset.SLOTS_PER_EPOCH.toNat ≤ position))) ≤
+      (state.builderPendingPayments gloas)[position].weight.toNat +
+        unflaggedBalance state (recentParticipation state (Nat.le_trans (by decide) gloas)
+          (decide (preset.SLOTS_PER_EPOCH.toNat ≤ position))) := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) gloas
   rw [processAttestation_of_altair altair] at computed
   obtain ⟨run, result⟩ := processAttestationAltair_steps computed
@@ -658,12 +664,10 @@ theorem processAttestation_paymentRoom {attestation : Attestation preset fork}
     rw [same]
   obtain ⟨below, side⟩ := attestationPaymentPosition_spec positive fits current
     attestation.data.slot
-  have earlier := room gloas position inside
   rw [unflagged after validators, flags]
   by_cases target : position = attestationPaymentPosition preset current attestation.data.slot
   · subst target
     rw [side, ite_eq_left rfl]
-    rw [side] at earlier
     -- The payment gains at most the balances of the new attesters.
     obtain ⟨sameSlot, sameOk⟩ := recordPaymentWeight_sameSlot final
     have found : (run.raised.builderPendingPayments gloas)[
@@ -686,7 +690,7 @@ theorem processAttestation_paymentRoom {attestation : Attestation preset fork}
     rw [unflagged run.raised raisedValidators, unflagged run.raised raisedValidators] at bound
     have recent : recentParticipation state altair current = (if current = true then
         state.currentEpochParticipation altair else state.previousEpochParticipation altair) := rfl
-    rw [recent] at earlier
+    rw [recent]
     dsimp only
     split at weightEq <;> omega
   · -- Every other payment keeps its weight.
@@ -700,7 +704,7 @@ theorem processAttestation_paymentRoom {attestation : Attestation preset fork}
     rw [read]
     split
     · rename_i same
-      rw [same] at earlier
+      rw [same]
       -- The list of its epoch only gains flags.
       have bound := paymentWeight_add_unflagged_le (state := state) (attesters := []) kept
         List.nodup_nil nofun
@@ -708,9 +712,22 @@ theorem processAttestation_paymentRoom {attestation : Attestation preset fork}
       have recent : recentParticipation state altair current = (if current = true then
           state.currentEpochParticipation altair
         else state.previousEpochParticipation altair) := rfl
-      rw [recent] at earlier
+      rw [recent]
       omega
-    · exact earlier
+    · exact Nat.le_refl _
+
+/-- From Gloas, an attestation keeps the room of each pending payment.
+
+The epoch must have a slot, and twice its slots must fit in 64 bits. -/
+theorem processAttestation_paymentRoom {attestation : Attestation preset fork}
+    {parentSlot : Slot} {after : BeaconState preset fork}
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (fits : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
+    (computed : processAttestation config checks state parentSlot attestation = .ok after)
+    (room : PaymentRoom state) (inRange : AttestingSetsInRange state) : PaymentRoom after :=
+  fun gloas position inside => Nat.lt_of_le_of_lt
+    (processAttestation_paymentWeight_add_unflagged_le positive fits computed inRange gloas
+      position inside) (room gloas position inside)
 
 /-- Before PQ, an attestation keeps the room of the pending payments, with no attesting set read. -/
 theorem processAttestation_paymentRoom_of_lt {attestation : Attestation preset fork}

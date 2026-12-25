@@ -105,6 +105,28 @@ theorem processRandaoMixesReset_total [NeZero preset.EPOCHS_PER_HISTORICAL_VECTO
     Except.mapError, bind, Except.bind]
   exact ⟨_, rfl⟩
 
+/-- The vote on the deposit contract passes when the votes leave room for one more. -/
+theorem processEth1Data_exists_ok (before : fork < .hegota) {state : BeaconState preset fork}
+    {body : BeaconBlockBody preset fork}
+    (room : (state.eth1DataVotes before).data.size <
+      preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat)
+    (fits : preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64) :
+    ∃ after, processEth1Data before state body = .ok after := by
+  -- The length of the period is a product that does not overflow.
+  have product : Uint64.mulChecked preset.EPOCHS_PER_ETH1_VOTING_PERIOD preset.SLOTS_PER_EPOCH =
+      .ok (preset.EPOCHS_PER_ETH1_VOTING_PERIOD * preset.SLOTS_PER_EPOCH) :=
+    Uint64.mulChecked_ok_iff.mpr ⟨fits, by rw [UInt64.toNat_mul]; omega⟩
+  have bound : ((state.eth1DataVotes before).data.push (body.eth1Data before)).size ≤
+      preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat := by
+    rw [Array.size_push]
+    omega
+  unfold processEth1Data
+  simp only [bound, ↓reduceDIte, liftAccessor, liftArith, product, Except.mapError, bind,
+    Except.bind, pure, Except.pure]
+  split
+  · exact ⟨_, rfl⟩
+  · exact ⟨_, rfl⟩
+
 /-- Before Heze: the reset of the votes on the deposit contract succeeds when a next slot exists.
 
 A period of the votes must also have an epoch. -/

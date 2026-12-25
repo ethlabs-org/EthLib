@@ -584,12 +584,18 @@ private theorem Kept.epochStage {stage : EpochStage} {state after : BeaconState 
     have kept := keptLaws.epochEdge (by simp) ok
     exact .of_frame ⟨kept.1.toFrame, kept.2⟩
 
+/-- Any stages of an epoch keep the relation. -/
+private theorem Kept.epochTrace {stages : List EpochStage} {state after : BeaconState preset fork}
+    (trace : EpochTrace (EpochStage.action config checks) stages state after) :
+    Kept config checks inputs state after :=
+  trace.transport (Kept config checks inputs) Kept.refl
+    (fun one two => one.trans two) fun _ _ _ _ ok => .epochStage ok
+
 /-- An epoch keeps the relation. -/
 private theorem Kept.processEpoch {state after : BeaconState preset fork}
     (computed : Consensus.processEpoch config checks state = .ok after) :
     Kept config checks inputs state after :=
-  (processEpoch_trace computed).transport (Kept config checks inputs) Kept.refl
-    (fun one two => one.trans two) fun _ _ _ _ ok => .epochStage ok
+  .epochTrace (processEpoch_trace computed)
 
 /-- A slot keeps the relation. -/
 private theorem Kept.advanceSlot {state after : BeaconState preset fork}

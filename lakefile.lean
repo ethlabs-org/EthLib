@@ -163,6 +163,11 @@ lean_exe «known-answers» where
   srcDir := "scripts"
   root := `KnownAnswers
 
+/-- The readers and runners that `known-answers` imports. -/
+lean_lib «KnownAnswersSupport» where
+  srcDir := "scripts"
+  roots := #[`KnownAnswers.Common, `KnownAnswers.Yaml, `KnownAnswers.Reftests]
+
 /-- The reader of the private Izar fork fixtures of consensus-specs 1880af939. -/
 lean_lib «IzarForkFixtures» where
   srcDir := "scripts"

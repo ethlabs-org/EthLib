@@ -188,8 +188,8 @@ def validateBeaconAttestation (config : Config) (checks : SignatureChecks) (seen
   -- REJECT unless the committee index is below that count.
   (rejectUnless (data.index < committees) "committee index out of range").andThenM fun _ => do
   -- REJECT unless the subnet of the topic is that of the committee at the slot of the vote.
-  let subnet ← (computeSubnetForAttestation preset config committees data.slot data.index).mapError
-    SubnetError.toForkChoice
+  let subnet ← (computeSubnetForAttestation preset config fork committees data.slot
+    data.index).mapError SubnetError.toForkChoice
   (rejectUnless (subnet == subnetId) "attestation is for wrong subnet").andThenM fun _ => do
   -- IGNORE unless the clock allows the slot of the vote.
   (← voteTimeOutcome config store data.slot currentTimeMs "attestation slot is from a future slot"
@@ -267,8 +267,8 @@ def validateSingleAttestation (config : Config) (checks : SignatureChecks) (seen
   -- REJECT unless the committee index is below that count.
   (rejectUnless (index < committees) "committee index out of range").andThenM fun _ => do
   -- REJECT unless the subnet of the topic is that of the committee at the slot of the vote.
-  let subnet ← (computeSubnetForAttestation preset config committees data.slot index).mapError
-    SubnetError.toForkChoice
+  let subnet ← (computeSubnetForAttestation preset config fork committees data.slot
+    index).mapError SubnetError.toForkChoice
   (rejectUnless (subnet == subnetId) "attestation is for wrong subnet").andThenM fun _ => do
   -- IGNORE unless the clock allows the slot of the vote.
   (← voteTimeOutcome config store data.slot currentTimeMs "attestation slot is from a future slot"
@@ -358,7 +358,7 @@ def validateSingleAttestationPq (config : Config) (checks : SignatureChecks) (se
   --
   -- It comes before the head state is read, so a pre-upgrade head state is not read for it.
   (ignoreUnless (config.IZAR_FORK_EPOCH ≤ data.target.epoch)
-    "attestation epoch is before the PQ upgrade").andThenM fun _ => do
+    "attestation epoch is before the izar upgrade").andThenM fun _ => do
   -- The committees of the target epoch, from the head state processed to it.
   let head ← gossipHeadState config store
   -- IGNORE when the head state does not hold the attesting set of the target epoch:
@@ -425,8 +425,8 @@ def validateSingleAttestationIzar (config : Config) (checks : SignatureChecks) (
   let committees ← (getCommitteeCountPerSlotChecked state data.target.epoch).mapError .accessor
   (rejectUnless (index < committees) "committee index out of range").andThenM fun _ => do
   -- REJECT unless the subnet of the topic is that of the committee at the slot of the vote.
-  let subnet ← (computeSubnetForAttestation preset config committees data.slot index).mapError
-    SubnetError.toForkChoice
+  let subnet ← (computeSubnetForAttestation preset config fork committees data.slot
+    index).mapError SubnetError.toForkChoice
   (rejectUnless (subnet == subnetId) "attestation is for wrong subnet").andThenM fun _ => do
   -- IGNORE unless the clock allows the slot and the epoch of the vote.
   (← voteTimeOutcome config store data.slot currentTimeMs "attestation slot is from a future slot"

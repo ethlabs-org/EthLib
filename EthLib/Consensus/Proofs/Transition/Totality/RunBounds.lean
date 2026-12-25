@@ -933,29 +933,18 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     (within : state.RegistryWithinLimit)
     -- The effective balance increment must be positive.
     (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-    -- The increment times the base reward factor must be below `2^64`.
-    (perIncrement :
-      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     -- The sum of the effective balances must be below `2^64`.
     (summed : effectiveBalanceSum state < 2 ^ 64)
     -- The budget must cover one increment and the sum of the effective balances.
     (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget)
-    -- From Altair, the lists of participation flags must have one entry for each validator.
-    (sized : ParticipationMatches state)
-    -- Before Altair, the committee and the signers of each recent pending attestation must succeed.
-    (resolved : PendingResolved state)
-    -- As no theorem derives it, runs assume previous signers hold at most the total active balance.
+    -- The epoch raises the supply by at most the issuance of the budget plus `extra`.
     --
-    -- Only the supply step before PQ reads it.
-    (signers : fork < .pq → SignersWithinActive state)
-    -- From PQ the epoch raises the supply by at most the issuance of the budget plus `extra`.
+    -- Before PQ the signers or the active stake bound it (`processEpoch_supply_le_of_signers`).
     --
-    -- Together, the budget's issuance and `extra` cover a sum (`PqIssuanceFits`).
+    -- From PQ, the budget's issuance and `extra` cover a sum (`PqIssuanceFits`).
     --
     -- That sum is the slack issuance plus the smaller orbit bound.
-    --
-    -- Before PQ the signers bound it by the issuance alone.
-    (pqSupply : .pq ≤ fork → balanceSum after + pendingDepositSum after ≤
+    (supplyLe : balanceSum after + pendingDepositSum after ≤
       balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget +
         extra)
     -- The current epoch plus one plus the seed lookahead must be at most the exit ceiling.
@@ -991,13 +980,6 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     RunBounded config { start with supply := start.supply + extra } budget (elapsed + 1) after := by
   have loadLe := processEpoch_registryLoad_le computed
   have effectiveLe := processEpoch_effectiveBalanceSum_le invariant aligned params computed
-  have supplyLe : balanceSum after + pendingDepositSum after ≤
-      balanceSum state + pendingDepositSum state + preset.epochIssuanceBeforeAltair budget +
-        extra := by
-    by_cases before : fork < .pq
-    · exact (processEpoch_supply_le_of_signers within before increment perIncrement summed
-        budgeted sized resolved (signers before) computed).trans (Nat.le_add_right _ _)
-    · exact pqSupply (Nat.le_of_not_lt before)
   have rootsLe := processEpoch_historicalRoots_size_le computed
   have slashedLe := processEpoch_slashedBalanceSum_le computed
   -- The weight of the registry load is at least one, so the registry size is within the bound.

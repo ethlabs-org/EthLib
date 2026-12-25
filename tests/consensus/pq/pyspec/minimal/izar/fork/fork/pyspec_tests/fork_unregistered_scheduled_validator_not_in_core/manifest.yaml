@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: fork
+handler: fork
+suite: pyspec_tests
+case: fork_unregistered_scheduled_validator_not_in_core

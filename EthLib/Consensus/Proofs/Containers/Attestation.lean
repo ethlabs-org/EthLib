@@ -120,6 +120,9 @@ instance [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat] :
 
 instance : LawfulSszType SingleAttestation := .container (by decide) (fun _ => rfl) (fun _ => rfl)
 
+instance : LawfulSszType SingleAttestationPq :=
+  .container (by decide) (fun _ => rfl) (fun _ => rfl)
+
 /-- The upgrade of an attestation to Gloas keeps its bits, data, signature and committee bits. -/
 theorem Attestation.upgradeToGloas_spec (pre : Attestation preset .fusaka) :
     pre.upgradeToGloas.aggregationBits.bits = pre.aggregationBits.bits ∧

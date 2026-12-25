@@ -106,6 +106,10 @@ inductive BackfillError where
   | notLower (slot childSlot : Slot)
   /-- The signature of the proposer of the block with the root does not verify. -/
   | invalidSignature (root : Root)
+  /-- The state has no key of the scheme of the block with the root, so no signature is checked.
+
+  It says nothing about the block or about the peer that sent it. -/
+  | noKeyForScheme (root : Root)
   deriving Repr
 
 /-- One backfilled block: it is the parent of the block after it, and its proposer signed it.
@@ -117,6 +121,14 @@ The genesis block has no proposer, so its signature is not checked.
 The fork of the block chooses the scheme: BLS before Izar, leanXMSS from Izar.
 
 The BLS key and, from Heze, the registered XMSS key are read from the anchor state.
+
+An Izar state holds no BLS key, since the upgrade of [EIP-8530] replaces each one.
+
+So below an Izar anchor, a block from before Izar gives `noKeyForScheme`.
+
+A node must check that signature, so it needs a BLS key from another source.
+
+[EIP-8530]: https://eips.ethereum.org/EIPS/eip-8530
 
 The result is what a response check reads from the block. -/
 def backfillBlock {blockFork : Base.Fork} (config : Config) (checks : SignatureChecks)
@@ -135,13 +147,14 @@ def backfillBlock {blockFork : Base.Fork} (config : Config) (checks : SignatureC
     anchorState.genesisValidatorsRoot).mapError .ssz
   let signingRoot ← (computeSigningRoot signed.message domain).mapError .ssz
   -- The signature is BLS before Izar, and leanXMSS from Izar.
-  let valid := if izar : .izar ≤ blockFork then
+  let valid ← if izar : .izar ≤ blockFork then
     if heze : .hegota ≤ fork then
-      checks.xmssVerify (getValidatorXmssPubkey anchorState heze signed.message.proposerIndex)
-        (pqSigningMessage signingRoot) (signed.xmssSignature izar)
-    else false
-    else checks.verify proposer.pubkey (bytesOfVector signingRoot)
-      (signed.signature (Nat.lt_of_not_le izar))
+      pure (checks.xmssVerify (getValidatorXmssPubkey anchorState heze signed.message.proposerIndex)
+        (pqSigningMessage signingRoot) (signed.xmssSignature izar))
+    else throw (.noKeyForScheme block.root)
+    else if .izar ≤ fork then throw (.noKeyForScheme block.root)
+    else pure (checks.verify proposer.pubkey (bytesOfVector signingRoot)
+      (signed.signature (Nat.lt_of_not_le izar)))
   unless valid do
     throw (.invalidSignature block.root)
   return block

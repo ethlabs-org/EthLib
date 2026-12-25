@@ -5664,6 +5664,9 @@ The caller supplies the relation between the two histories.
 The new blocks come first, each below the old earliest available slot, and that slot does not rise.
 No theorem derives that relation from a backfill.
 
+The upgrade to Izar replaces the BLS keys, so an Izar state has none.
+Below an Izar anchor a block from before Izar gives `noKeyForScheme`, for an honest block and for a forged one (`backfillBlock_before_izar`).
+
 A node that also backfills the envelopes of those blocks checks each one with `verifyBackfilledExecutionPayloadEnvelope`, as in consensus-specs #5771.
 The block after it, in the canonical chain, must name the block hash of the payload as its parent hash, and the envelope must match its block and the bid of its block, as the live check of an envelope does.
 The execution layer must accept the block hash of the payload.
@@ -14474,6 +14477,15 @@ In exchange it allows 2,700,000 validators plus pending deposits at the start an
 Mainnet held 2,427,697 validators plus pending deposits on 2026-12-24. Since 2025-06-24 the largest block deposited 163,200 ETH, the largest measured deposit window of 4,450 epochs held 3,467,241 ETH, and the largest measured request window of 4,442 epochs held 103,058 requests.
 It assumes at least 16 ETH of active stake at each PQ epoch end, where the 1,894-epoch theorem assumes 13 ETH. The candidate floor is the same. So is the limit on previous signers, who may hold at most 19,456 ETH more than the base-reward total.
 The mainnet readings predate Izar, so they do not show that a chain at Izar meets the candidate floor or the limit on the excess of previous signers.
+This form also leaves out real blocks from before Izar: the slashings of a block may name at most 1,024 validators, and two mainnet blocks name more. Slot 12,557,229 names 32,895 validators and slot 13,677,461 names 30,119.
+
+`processSlotsAcross_exists_ok_of_chain_pqMainnetObserved` covers 4,015 epochs, about 17.8 days. Up to 2026-12-24, every mainnet block since genesis has met its limits, and every mainnet state since Electra.
+Before Electra the start counts each validator twice, so a mainnet state with more than 1,350,000 validators was above the limit of 2,700,000. The last epoch before Electra had 1,905,368 validators.
+It allows 53 million ETH at the start and 5 million ETH of deposits in the whole chain. The most on mainnet was about 45.7 million ETH in balances and pending deposits, read at the end of each day, and 3,193,694 ETH of deposits in 4,016 epochs in a row.
+The slashings of a block may name 131,088 validators before Izar, and 144 from Izar. No block body before Izar can hold more, and no valid Izar block names more (`ValidBlock.blockBounded_mainnetObserved`).
+The other limits and premises are those of the 4,441-epoch theorem.
+The theorems on lists of valid blocks use these limits (`exists_scenarioChain_of_valid_pqMainnetObserved`, `exists_ok_of_validBlocks_of_genesis`).
+All these figures predate Izar. Read them again once Izar has a mainnet date, since stake and deposits can pass the limits before then.
 
 One condition on the exits gives the hypothesis on the signers at an epoch end (`SignersWithinActive`, `Proofs/Transition/Totality/Signers.lean`).
 `NoExitAtBoundary` (same file) says that no unslashed validator that is active in the previous epoch has its exit epoch equal to the current epoch.
