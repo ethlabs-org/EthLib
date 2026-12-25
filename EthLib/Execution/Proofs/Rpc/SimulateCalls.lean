@@ -321,10 +321,10 @@ It assumes that no receipt log of the block comes from `0xee…ee`.
 
 Code at that address, from the chain or from a state override, can emit such a log. -/
 theorem simulateBlock_json_dropTransferLogs {chain chain' : BlockChain} {base : RecentBlock}
-    {fork : Fork} {number time : Nat} {request : BlockStateCall} {validation : Bool}
+    {fork : Fork} {number time : Nat} {request : BlockStateCall} {validation precompileCode : Bool}
     {budget budget' : Nat} {b : SimulatedBlock}
     -- The block simulates to `b`.
-    (h : simulateBlock chain base fork number time request validation budget =
+    (h : simulateBlock chain base fork number time request validation precompileCode budget =
       .ok (chain', budget', b))
     -- No log of a receipt of `b` comes from `0xee…ee`.
     (noSimulatedAddress : ∀ receipt ∈ b.record.receipts, ∀ log ∈ receipt.2.logs,
