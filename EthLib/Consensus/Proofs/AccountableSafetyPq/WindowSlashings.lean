@@ -106,11 +106,7 @@ theorem newlySlashed_mem_unwithdrawn {x y : ForkedBeaconState preset}
   have strict : (getCurrentEpoch y.state).toNat < u.withdrawableEpoch.toNat := by
     rw [same]
     omega
-  -- The set reads the withdrawable epoch strictly or not, and the strict bound gives either.
-  refine ⟨inside, ?_⟩
-  first
-    | exact UInt64.lt_iff_toNat_lt.mpr strict
-    | exact UInt64.le_iff_toNat_le.mpr (Nat.le_of_lt strict)
+  exact ⟨inside, UInt64.le_iff_toNat_le.mpr (Nat.le_of_lt strict)⟩
 
 /-- **A key slashed in the window counts at most its reserve at `x` and its credits.**
 
@@ -297,14 +293,14 @@ theorem mem_unwithdrawn_of_eligibleWeight {m : ForkedBeaconState preset}
           have exits := UInt64.lt_iff_toNat_lt.mp active.2
           omega
         · split at eligible
-          · cases next : addChecked (getPreviousEpoch m.state) 1 with
+          · cases next : Uint64.addChecked (getPreviousEpoch m.state) 1 with
             | error e =>
               simp [next, liftArith, liftAccessor, Except.mapError, bind, Except.bind]
                 at eligible
             | ok r =>
               simp [next, liftArith, liftAccessor, Except.mapError, bind, Except.bind, pure,
                 Except.pure] at eligible
-              have sum := (addChecked_ok_iff.mp next).2
+              have sum := (Uint64.addChecked_ok_iff.mp next).2
               have later := UInt64.lt_iff_toNat_lt.mp eligible
               simp only [UInt64.toNat_one] at sum
               omega
