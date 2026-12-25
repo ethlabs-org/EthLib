@@ -556,86 +556,6 @@ theorem Run.rewardCredits_le_epochs {x y : ForkedBeaconState preset}
 
 /-! ## The proposer credits of a block, at any weight per target epoch -/
 
-/-! ## Proposer credits over a run, one drop per epoch crossed -/
-
-/-- **From PQ, a step quantity paid by a block's flags telescopes, one drop per epoch.**
-
-It is `Run.stepSum_le_flags_of` with a drop bound that depends on the epoch it leaves.
-
-The previous list that a slot drops is bounded at the slot's input, by the epoch of that input.
-
-Only the inputs of steps are read. -/
-theorem Run.stepSum_le_flags_epochs {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (pq : .pq ≤ x.fork)
-    (q : (z y : ForkedBeaconState preset) → Step config checks z y → Nat)
-    (base : ForkedBeaconState preset → Epoch → Nat → Nat) (count : Nat) (L : Nat → Nat)
-    (slotZero : ∀ {z w : ForkedBeaconState preset} (ok : advanceSlotAcross config checks z = .ok w),
-      q z w (Step.slot ok) = 0)
-    (reads : ForkedBeaconState preset → Prop)
-    (paid : ∀ {f : Fork} {s t : BeaconState preset f} {engine : ExecutionEngine preset f}
-      {signed : SignedBeaconBlock preset f} {due : upgradeDue config ⟨f, s⟩ = false}
-      {ok : applySignedBlock config checks engine s signed true = .ok t} (_pqF : .pq ≤ f),
-      reads ⟨f, s⟩ →
-      q ⟨f, s⟩ ⟨f, t⟩ (Step.block engine signed due ok) * 448 +
-          flagPotential base ⟨f, s⟩ count ≤ flagPotential base ⟨f, t⟩ count)
-    (slot : ∀ {z w : ForkedBeaconState preset}
-      (_ok : advanceSlotAcross config checks z = .ok w) (_pqZ : .pq ≤ z.fork),
-      reads z → ParticipationMatches z.state →
-      ∃ d, flagPotential base z count ≤ flagPotential base w count + d ∧
-        d ≤ previousFlagPotential base z count ∧ (epochAt w = epochAt z → d = 0))
-    (held : ∀ {m n : ForkedBeaconState preset} (pre : Run config checks x m)
-      (step : Step config checks m n) (rest : Run config checks n y),
-      (pre.snoc step).append rest = run →
-      reads m ∧ ParticipationMatches m.state ∧ previousFlagPotential base m count ≤ L (epochAt m)) :
-    Run.stepSum q run * 448 + flagPotential base x count ≤
-      flagPotential base y count +
-        ∑ k ∈ Finset.range (epochAt y - epochAt x), L (epochAt x + k) := by
-  induction run with
-  | nil => simp [Run.stepSum]
-  | @snoc z w pre step ih =>
-    have prior := ih fun pre' step' rest' same =>
-      held pre' step' (rest'.snoc step) (by rw [← same]; rfl)
-    have pqZ : .pq ≤ z.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-    obtain ⟨readsZ, sizedZ, boundZ⟩ := held pre step .nil rfl
-    have xz := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
-    have zwEpoch := UInt64.le_iff_toNat_le.mp
-      (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
-    simp only [Run.stepSum]
-    cases step with
-    | @block f s t engine signed due ok =>
-      have paidStep := @paid f s t engine signed due ok pqZ readsZ
-      have same : epochAt (⟨f, t⟩ : ForkedBeaconState preset) = epochAt ⟨f, s⟩ := by
-        obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-        simp only [epochAt, getCurrentEpoch, (frame_processBlock blockRun.processedOk).slot]
-      rw [same]
-      generalize q _ _ (Step.block engine signed due ok) = A at paidStep ⊢
-      generalize flagPotential base (⟨f, s⟩ : ForkedBeaconState preset) count = R0 at paidStep prior
-      generalize flagPotential base (⟨f, t⟩ : ForkedBeaconState preset) count = R1 at paidStep ⊢
-      generalize Run.stepSum q pre = B at prior ⊢
-      generalize ∑ k ∈ Finset.range (epochAt (⟨f, s⟩ : ForkedBeaconState preset) - epochAt x),
-        L (epochAt x + k) = E at prior ⊢
-      generalize flagPotential base x count = F at prior ⊢
-      calc (B + A) * 448 + F = (B * 448 + F) + A * 448 := by ring
-        _ ≤ (R0 + E) + A * 448 := Nat.add_le_add_right prior _
-        _ = (A * 448 + R0) + E := by ring
-        _ ≤ R1 + E := Nat.add_le_add_right paidStep _
-    | slot ok =>
-      obtain ⟨d, drop, small, zero⟩ := slot ok pqZ readsZ sizedZ
-      have succ := (Step.slot ok).chainStep.epoch_le_succ
-      rw [slotZero ok, Nat.add_zero]
-      by_cases moved : epochAt w = epochAt z
-      · rw [zero moved] at drop
-        rw [moved]
-        omega
-      · have before : epochAt x ≤ epochAt z := xz
-        have count' : epochAt w - epochAt x = (epochAt z - epochAt x) + 1 := by
-          have : epochAt w = epochAt z + 1 := by simp only [epochAt] at moved succ ⊢; omega
-          omega
-        have more : ∑ k ∈ Finset.range (epochAt w - epochAt x), L (epochAt x + k) =
-            ∑ k ∈ Finset.range (epochAt z - epochAt x), L (epochAt x + k) + L (epochAt z) := by
-          simp only [count', Finset.sum_range_succ, Nat.add_sub_cancel' before]
-        omega
-
 end EthLib.Consensus.DirectSafety
 
 namespace EthLib.Consensus
@@ -840,6 +760,137 @@ theorem block_rewards_le_flags_base {f : Fork} (pq : .pq ≤ f) {checks : Signat
     base count = R2 at paidFlags ⊢
   calc A * 448 + R0 ≤ B * 448 + R1 := Nat.add_le_add (Nat.mul_le_mul_right _ sub) grow
     _ ≤ R2 := paidFlags
+
+
+/-- A heavier weight weighs a list of flags at least as much. -/
+theorem flagSumOf_mono_base {fork : Fork} {low high : Nat → Nat}
+    (le : ∀ j, low j ≤ high j) (count : Nat) (participation : EpochParticipation preset fork) :
+    flagSumOf low count participation ≤ flagSumOf high count participation := by
+  unfold flagSumOf
+  refine List.sum_le_sum fun j _ => ?_
+  rw [BlockCredits.flagTerm, BlockCredits.flagTerm]
+  unfold flagValue
+  refine List.sum_le_sum fun flag _ => ?_
+  split
+  · exact Nat.mul_le_mul_right _ (le j)
+  · exact Nat.le_refl _
+
+/-- **From PQ, a slot drops at most the previous list, at a weight that does not fall.**
+
+At an epoch boundary the old current list becomes the previous one, weighed no lighter.
+
+Inside an epoch nothing drops. -/
+theorem slot_flagSum_base {z w : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks z = .ok w) (pq : .pq ≤ z.fork)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (base : ForkedBeaconState preset → Epoch → Nat → Nat) (count : Nat)
+    (sized : ParticipationMatches z.state) (mono : ∀ e j, base z e j ≤ base w e j) :
+    ∃ d, flagPotential base z count ≤ flagPotential base w count + d ∧
+      d ≤ previousFlagPotential base z count ∧ (epochAt w = epochAt z → d = 0) := by
+  obtain ⟨fork, zs⟩ := z
+  obtain ⟨after, afterOk, rfl⟩ := advanceSlotAcross_of_pq pq ok
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨run, rfl⟩ := advanceSlot_steps afterOk
+  obtain ⟨w, cachedEq⟩ := processSlot_ok run.cachedOk
+  have cachedFlags :
+      (run.cached.previousEpochParticipation altair = zs.previousEpochParticipation altair) ∧
+        run.cached.currentEpochParticipation altair = zs.currentEpochParticipation altair := by
+    rw [cachedEq]
+    exact ⟨rfl, rfl⟩
+  have epochBound : (getCurrentEpoch zs).toNat + 1 < 2 ^ 64 := by
+    have hlt := zs.slot.toNat_lt
+    have hdiv : (getCurrentEpoch zs).toNat * preset.SLOTS_PER_EPOCH.toNat ≤ zs.slot.toNat := by
+      rw [getCurrentEpoch_toNat]
+      exact Nat.div_mul_le_self _ _
+    have htwo : 2 * (getCurrentEpoch zs).toNat ≤
+        (getCurrentEpoch zs).toNat * preset.SLOTS_PER_EPOCH.toNat := by
+      simpa [Nat.mul_comm] using Nat.mul_le_mul_left (getCurrentEpoch zs).toNat twoSlots
+    omega
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
+  · -- The epoch moves the current list to the previous one and empties the current list.
+    have sizedC : ParticipationMatches run.cached := by
+      intro a
+      rw [cachedEq]
+      exact sized a
+    have nextEpoch : getCurrentEpoch run.result = getCurrentEpoch zs + 1 := by
+      have step := nextSlot_epoch_of_boundary (preset := preset) run.next_toNat last
+      apply UInt64.toNat_inj.mp
+      rw [getCurrentEpoch_toNat, Base.Uint64.toNat_add_of_lt (by simpa using epochBound),
+        getCurrentEpoch_toNat]
+      exact step
+    have addNat : (getCurrentEpoch zs + 1).toNat = (getCurrentEpoch zs).toNat + 1 := by
+      rw [Base.Uint64.toNat_add_of_lt (by simpa using epochBound)]
+      simp
+    have nextDiv : run.next.toNat / preset.SLOTS_PER_EPOCH.toNat =
+        zs.slot.toNat / preset.SLOTS_PER_EPOCH.toNat + 1 := by
+      have step := congrArg UInt64.toNat nextEpoch
+      rw [addNat] at step
+      simpa only [getCurrentEpoch_toNat] using step
+    have prevEq : getPreviousEpoch run.result = getCurrentEpoch zs := by
+      apply UInt64.toNat_inj.mp
+      rw [getPreviousEpoch_toNat]
+      have positive : getCurrentEpoch run.result ≠ 0 := by
+        rw [nextEpoch]
+        intro zero
+        have z := congrArg UInt64.toNat zero
+        rw [addNat] at z
+        simp at z
+      have prevBound : (getPreviousEpoch run.result).toNat + 1 < 2 ^ 64 := by
+        rw [getPreviousEpoch_toNat]
+        have current : (getCurrentEpoch run.result).toNat = (getCurrentEpoch zs).toNat + 1 := by
+          rw [nextEpoch, addNat]
+        omega
+      have add := getPreviousEpoch_add_one positive
+      have addNat' := congrArg UInt64.toNat add
+      rw [Base.Uint64.toNat_add_of_lt prevBound, nextEpoch, addNat] at addNat'
+      simp only [getCurrentEpoch_toNat, getPreviousEpoch_toNat, UInt64.toNat_one] at addNat' ⊢
+      omega
+    -- The new previous list weighs the old current one, at a weight no lighter.
+    have rotZ := processEpoch_flagSum_ge altair epochOk sizedC
+      (base ⟨fork, zs⟩ (getCurrentEpoch zs)) count
+    rw [cachedFlags.2] at rotZ
+    have heavier := flagSumOf_mono_base (fun j => mono (getCurrentEpoch zs) j) count
+      (run.epoched.previousEpochParticipation altair)
+    refine ⟨previousFlagPotential base ⟨fork, zs⟩ count, ?_, Nat.le_refl _, ?_⟩
+    · simp only [flagPotential, previousFlagPotential, altair, ↓reduceDIte]
+      rw [prevEq]
+      change _ ≤ (flagSumOf _ count (run.epoched.previousEpochParticipation altair) + _) + _
+      omega
+    · intro sameEpoch
+      exfalso
+      have zero : run.next.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 := by
+        simpa only [UInt64.toNat_mod, UInt64.toNat_zero] using congrArg UInt64.toNat last
+      have dvd : preset.SLOTS_PER_EPOCH.toNat ∣ zs.slot.toNat + 1 := by
+        rw [← run.next_toNat]
+        exact Nat.dvd_of_mod_eq_zero zero
+      have step := sameEpoch
+      simp only [epochAt, getCurrentEpoch_toNat, AdvanceSlotRun.result, run.next_toNat,
+        Nat.succ_div, dvd, ↓reduceIte] at step
+      omega
+  · -- Inside an epoch the flags stay, and the weight does not fall.
+    have sameEpoch : getCurrentEpoch run.result = getCurrentEpoch zs := by
+      have step := nextSlot_epoch_of_inside (preset := preset) run.next_toNat inside
+      apply UInt64.toNat_inj.mp
+      rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat]
+      exact step
+    have prevFlags : run.result.previousEpochParticipation altair =
+        zs.previousEpochParticipation altair := by
+      change run.epoched.previousEpochParticipation altair = _
+      rw [same, cachedEq]
+    have currFlags : run.result.currentEpochParticipation altair =
+        zs.currentEpochParticipation altair := by
+      change run.epoched.currentEpochParticipation altair = _
+      rw [same, cachedEq]
+    have prevSame : getPreviousEpoch run.result = getPreviousEpoch zs := by
+      unfold getPreviousEpoch
+      rw [sameEpoch]
+    refine ⟨0, ?_, Nat.zero_le _, fun _ => rfl⟩
+    simp only [flagPotential, altair, ↓reduceDIte, Nat.add_zero]
+    change _ ≤ flagSumOf _ _ (run.result.previousEpochParticipation altair) +
+      flagSumOf _ _ (run.result.currentEpochParticipation altair)
+    rw [prevSame, sameEpoch, prevFlags, currFlags]
+    exact Nat.add_le_add (flagSumOf_mono_base (fun j => mono _ j) _ _)
+      (flagSumOf_mono_base (fun j => mono _ j) _ _)
 
 end EthLib.Consensus
 
