@@ -311,7 +311,8 @@ theorem updateAt_written (window : RingWindow preset) (bands : preset.IncrementW
         fun k member _ _ ok => setsKept_epochStage (fun same => by
           subst same; exact absurd member (by decide)) ok
     exact tailSets.getAttestingSet_eq pq e
-  · exact hysteresis_of_pq_boundary computed pq bands (UInt64.lt_iff_toNat_lt.mpr (by omega))
+  · exact hysteresis_of_pq_boundary computed pq bands (UInt64.lt_iff_toNat_lt.mpr
+      (show (getCurrentEpoch m).toNat < (getCurrentEpoch slotRun.result).toNat by omega))
   · exact ⟨computed, contains⟩
 
 /-! ## The core chain of a ledger -/
@@ -557,9 +558,9 @@ theorem sum_split_four {α : Type} (M : Finset α) (p q r : α → Prop) [Decida
     ∑ v ∈ M, f v = ∑ v ∈ M.filter p, f v + ∑ v ∈ (M.filter (¬ p ·)).filter q, f v +
       ∑ v ∈ ((M.filter (¬ p ·)).filter (¬ q ·)).filter r, f v +
       ∑ v ∈ ((M.filter (¬ p ·)).filter (¬ q ·)).filter (¬ r ·), f v := by
-  rw [← Finset.sum_filter_add_sum_filter_not M p f,
-    ← Finset.sum_filter_add_sum_filter_not (M.filter (¬ p ·)) q f,
-    ← Finset.sum_filter_add_sum_filter_not ((M.filter (¬ p ·)).filter (¬ q ·)) r f]
+  rw [← Finset.sum_filter_add_sum_filter_not M p (fun v => f v),
+    ← Finset.sum_filter_add_sum_filter_not (M.filter (¬ p ·)) q (fun v => f v),
+    ← Finset.sum_filter_add_sum_filter_not ((M.filter (¬ p ·)).filter (¬ q ·)) r (fun v => f v)]
   omega
 
 /-- A pointwise bound by two terms bounds the sum by the two sums. -/
@@ -674,7 +675,6 @@ theorem ring_le_of_read (window : RingWindow preset) (bands : preset.IncrementWi
         rw [UInt64.toNat_inj.mp same, coreC] at hv'
         exact notCore (List.mem_toFinset.mp hv')
     have ring := ringAt_le_ring (config := config) ⟨.pq, xs⟩ pq which
-    dsimp only at step1 splitRes coreBound seatBound ring ⊢
     omega
   · -- The set was written by an update of the run, at least two epochs after `x`.
     have far : (getCurrentEpoch xs).toNat + 2 ≤ e.toNat := by omega
@@ -750,7 +750,6 @@ theorem ring_le_of_read (window : RingWindow preset) (bands : preset.IncrementWi
       (b := fun v => credits v.toNat events) (fun v h => by
         have bound := Run.CoreLedger.entrant_le window bands genesis shared more ledger cover replayed
           (hσ v h) (hadm v h)
-        dsimp only
         rw [List.getElem?_eq_getElem (hσ v h), Option.map_some, Option.getD_some]
         omega)
     rw [Finset.sum_add_distrib, Finset.sum_const, smul_eq_mul] at three
@@ -808,7 +807,6 @@ theorem ring_le_of_read (window : RingWindow preset) (bands : preset.IncrementWi
     unfold entriesWithin
     rw [bankEq]
     rw [← hB]
-    dsimp only at parts partsCredits one oneRes three admittedLe two twoRes four ring ⊢
     omega
 
 /-! ## S2 -/
@@ -901,7 +899,8 @@ theorem ringSplit (window : RingWindow preset) (bands : preset.IncrementWithinUp
       rw [← epochEq, ← setsEq]
       exact read
     have bound := ring_le_of_read window bands delay genesis shared (pre.append pre')
-      (Run.nil.snoc (Step.slot slot)) (fun input => ceiling.2 input) (by omega) earlyOk
+      (Run.nil.snoc (Step.slot slot)) (fun input => ceiling.2 input)
+      (show (getCurrentEpoch n).toNat ≤ high + 1 by omega) earlyOk
       (Nat.le_refl _) (Nat.le_succ _) readMid
     have effEq : ∀ v ∈ S.members.toFinset,
         effectiveAt ⟨.pq, ss⟩ v.toNat = effectiveAt ⟨.pq, n⟩ v.toNat := fun v _ => by
