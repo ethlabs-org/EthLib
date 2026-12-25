@@ -10077,7 +10077,7 @@ This form also leaves out real blocks from before Izar: the slashings of a block
 
 `processSlotsAcross_exists_ok_of_chain_pqMainnetObserved` covers 4,015 epochs, about 17.8 days. Up to 2026-12-24, every mainnet block since genesis has met its limits, and every mainnet state since Electra.
 Before Electra the start counts each validator twice, so a mainnet state with more than 1,350,000 validators was above the limit of 2,700,000. The last epoch before Electra had 1,905,368 validators.
-It allows 53 million ETH at the start and 5 million ETH of deposits in the whole chain. The most on mainnet was 45,658,223 ETH in balances and pending deposits, and 3,193,694 ETH of deposits in 4,016 epochs in a row.
+It allows 53 million ETH at the start and 5 million ETH of deposits in the whole chain. The most on mainnet was about 45.7 million ETH in balances and pending deposits, read at the end of each day, and 3,193,694 ETH of deposits in 4,016 epochs in a row.
 The slashings of a block may name 131,088 validators before Izar, and 144 from Izar. No block body before Izar can hold more, and no valid Izar block names more (`ValidBlock.blockBounded_mainnetObserved`).
 The other limits and premises are those of the 4,441-epoch theorem.
 The theorems on lists of valid blocks use these limits (`exists_scenarioChain_of_valid_pqMainnetObserved`, `exists_ok_of_validBlocks_of_genesis`).
