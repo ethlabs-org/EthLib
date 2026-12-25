@@ -58,7 +58,7 @@ It is empty where the read fails.
 The bounds below use it only at a state whose total active balance reads, so that read succeeds. -/
 def ringOf (s : ForkedBeaconState preset) (pq : .pq ≤ s.fork) : Finset Nat :=
   match getAttestingSet s.state pq (getCurrentEpoch s.state) with
-  | .ok set => (set.members.map (·.toNat)).toFinset
+  | .ok set => set.members.toFinset.image (·.toNat)
   | .error _ => ∅
 
 /-- `s` is an update input of the last step of a prefix of the tail.
@@ -98,7 +98,7 @@ theorem getTotalActiveBalance_ringOf {s : ForkedBeaconState preset} (ps : .pq �
         Models.stake (fun index => balanceAt state index.toNat) set.members.toFinset := by
       unfold ringOf
       simp only [read]
-      rw [List.toFinset_map, Finset.sum_image fun a _ b _ same => UInt64.toNat_inj.mp same]
+      rw [Finset.sum_image fun a _ b _ same => UInt64.toNat_inj.mp same]
       rfl
     rw [ring]
     exact ⟨fits, value⟩
@@ -188,7 +188,7 @@ def SeatsUplifted (config : Config) (checks : SignatureChecks) (preset : Preset)
 
 The root of the floor must pass what rewards on earlier rewards use up. -/
 def WindowPaid (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
-  OnWindow config checks preset fun {x y} tail px _ _ W A events =>
+  OnWindow config checks preset fun {x _y} tail px _ _ W A events =>
     let o := stakeSeen config x px
     ∀ T, rootSpend config preset o W < Nat.sqrt T → FlooredBefore tail T →
       creditsOf .rewards events ≤
