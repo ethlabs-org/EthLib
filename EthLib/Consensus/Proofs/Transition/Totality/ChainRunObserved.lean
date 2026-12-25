@@ -63,7 +63,7 @@ The other bounds follow from the budget and the registry, as in `BlockStep.pqMai
 def BlockStep.pqMainnetObserved : BlockStep :=
   { BlockStep.pqMainnetWide with
     whistle := 1442202 * 10 ^ 9, slashed := 739 * 10 ^ 15,
-    allowance := ⟨5 * 10 ^ 15, 350000⟩ }
+    allowance := { deposits := 5 * 10 ^ 15, load := 350000 } }
 
 private theorem chainBlocks_observed : Preset.mainnet.chainBlocks 4015 = 128512 := by decide
 

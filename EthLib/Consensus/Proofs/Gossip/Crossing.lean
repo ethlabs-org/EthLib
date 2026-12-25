@@ -512,7 +512,7 @@ theorem shufflingDependentRoot_of_onlyIzar (root : Root) (epoch : Epoch) :
     cases view.izar.getAncestor ⟨root, .pending⟩ start <;> rfl
 
 theorem isBidCompatibleWithHead_of_onlyIzar {status : PayloadStatus}
-    (headOf : view.izar.getHead config = .ok ⟨view.head, status⟩)
+    (headOf : view.izar.getHead config = .ok { root := view.head, payloadStatus := status })
     (bid : ExecutionPayloadBid preset .pq) :
     view.isBidCompatibleWithHead status bid =
       view.izar.isBidCompatibleWithHead config (by decide) bid := by
@@ -546,7 +546,7 @@ theorem builderMayExit_of_onlyIzar (state : BeaconState preset .pq)
 /-- **On an Izar store the crossing checks of a bid are those of the Izar topic.** -/
 theorem validateExecutionPayloadBid_of_onlyIzar {seen : Seen} {status : PayloadStatus}
     {signed : SignedExecutionPayloadBid preset .pq} {currentTimeMs : UInt64}
-    (headOf : view.izar.getHead config = .ok ⟨view.head, status⟩) :
+    (headOf : view.izar.getHead config = .ok { root := view.head, payloadStatus := status }) :
     view.validateExecutionPayloadBid config checks seen status signed currentTimeMs =
       EthLib.Consensus.validateExecutionPayloadBid config checks seen view.izar (by decide) signed
         currentTimeMs := by

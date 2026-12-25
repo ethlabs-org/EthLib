@@ -445,7 +445,7 @@ def isBidCompatibleAt {fork : Fork} (store : Store preset fork) (gloas : .glamst
 The arrival time, the payload votes and the rival blocks of the head are those of its own part. -/
 def isBidCompatibleWithHead (headStatus : PayloadStatus) (bid : ExecutionPayloadBid preset .pq) :
     Except ForkChoiceError Bool :=
-  let head : ForkChoiceNode := ⟨view.head, headStatus⟩
+  let head : ForkChoiceNode := { root := view.head, payloadStatus := headStatus }
   if view.izar.blocks.contains view.head then isBidCompatibleAt view.izar (by decide) head bid
   else isBidCompatibleAt view.heze (by decide) head bid
 
