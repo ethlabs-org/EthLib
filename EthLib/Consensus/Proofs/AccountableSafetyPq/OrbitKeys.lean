@@ -529,7 +529,8 @@ theorem orbit_keys_at (window : RingWindow preset) (bands : preset.IncrementWith
       have epochs : short.length ≤ high + 1 - (getCurrentEpoch xs).toNat := by omega
       have churnScaled := Nat.mul_le_mul_right (exitChurnAt config preset (UInt64.ofNat A)) epochs
       have bandCard := Nat.mul_le_mul_right preset.upwardBand
-        (orbitCard _ (Finset.filter_subset _ _))
+        (orbitCard (S.orbit.data.toList.toFinset.filter
+          (· ∈ heldCore pq xs (getCurrentEpoch xs + 1))) (Finset.filter_subset _ _))
       have plainSum : ∑ v ∈ S.orbit.data.toList.toFinset.filter
           (¬ · ∈ heldCore pq xs (getCurrentEpoch xs + 1)),
           orbitPrice (config := config) pq xs updates e v.toNat ≤
@@ -538,7 +539,10 @@ theorem orbit_keys_at (window : RingWindow preset) (bands : preset.IncrementWith
           orbitPrice_eq_reserve (config := config) (updates := updates) (e := e)
             (.inr (Finset.mem_filter.mp h).2), ← Finset.sum_filter, sum_reserveAt_eq]
         refine reserveOf_le_largestReserve ?_ ((Finset.card_image_le).trans
-          (orbitCard _ ((Finset.filter_subset _ _).trans (Finset.filter_subset _ _))))
+          (orbitCard ((S.orbit.data.toList.toFinset.filter
+            (¬ · ∈ heldCore pq xs (getCurrentEpoch xs + 1))).filter
+              (fun v => v.toNat < xs.validators.data.size))
+            ((Finset.filter_subset _ _).trans (Finset.filter_subset _ _))))
         intro i hi
         obtain ⟨v, hv, rfl⟩ := Finset.mem_image.mp hi
         obtain ⟨hv', inside⟩ := Finset.mem_filter.mp hv
