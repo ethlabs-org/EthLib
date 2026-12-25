@@ -4,7 +4,6 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.StakeCeiling
 public import EthLib.Consensus.Proofs.RingGrowth
 public import EthLib.Consensus.Proofs.Transition.FfgStake
 public import EthLib.Consensus.Proofs.StakeFall.Ledger
-public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Issuance
 
 /-!
 # The parts of the ceiling on the attesting stake
@@ -104,7 +103,9 @@ theorem getTotalActiveBalance_ringOf {s : ForkedBeaconState preset} (ps : .pq �
     rw [ring]
     exact ⟨fits, value⟩
 
-/-- Credits only grow as events are added, so a replay bounds the credits of each of its prefixes. -/
+/-- Credits only grow as events are added.
+
+So a replay bounds the credits of each of its prefixes. -/
 theorem credits_le_of_prefix (i : Nat) {one two : List (BalanceEvent preset)}
     (prefix_ : one <+: two) : credits i one ≤ credits i two := by
   obtain ⟨rest, rfl⟩ := prefix_
@@ -115,7 +116,9 @@ theorem credits_le_of_prefix (i : Nat) {one two : List (BalanceEvent preset)}
 
 It may assume the ceiling only before the end of the tail.
 
-The claim reads the last replayed epoch `high`, the window `W` and the stake `A` that churns read. -/
+The claim reads the last replayed epoch `high` and the window `W`.
+
+It also reads the stake `A` that the churns read. -/
 def OnWindow (config : Config) (checks : SignatureChecks) (preset : Preset)
     (claim : ∀ {x y : ForkedBeaconState preset} (_ : Run config checks x y)
       (_ : .pq ≤ x.fork) (_ : .pq ≤ y.fork) (_ : Nat) (_ : Nat) (_ : Nat)
@@ -198,24 +201,34 @@ def TotalFloored (config : Config) (checks : SignatureChecks) (preset : Preset) 
     ∀ d, 2 ≤ d → ∀ total, getBaseRewardTotal config y.state = .ok total →
       totalFloor config preset d (stakeSeen config x px) W A ≤ total.toNat
 
-/-- **The eligible stake of the registry** is its reserves at `x`, what the window funded and paid.
+/-- **The stake not yet withdrawable** is bounded by the reserves at `x` and the window's credits.
 
-The rewards of a pass are paid on this stake, so `earned` reads it. -/
+Proposer rewards read the base reward at the previous or the current epoch.
+
+So a fresh activation earns, and `earned` reads every key that is not yet withdrawable. -/
 def EligibleFunded (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
   OnWindow config checks preset fun {x y} _ px _ _ W A events =>
-    ∑ j ∈ Finset.range y.state.validators.data.size, Apriori.Internal.eligibleWeight y.state j ≤
+    ∑ j ∈ (Finset.range y.state.validators.data.size).filter (fun j =>
+        (y.state.validators.data[j]?).any fun v =>
+          decide (getCurrentEpoch y.state < v.withdrawableEpoch)),
+        effectiveAt y j ≤
       (stakeSeen config x px).registry + fundedWithin config preset (stakeSeen config x px) W A +
         creditsOf .rewards events + creditsOf .slashings events
 
-/-- **The eligible stake of an orbit drawn after `x`** is what `earned` prices for an orbit seat.
+/-- **The stake of an orbit drawn after `x`** is what `earned` prices for an orbit seat.
 
-The seats at `x`, the core members the entries displaced, their bands, and the window's credits. -/
+It is the seats at `x`, the core members that the entries displaced and their bands.
+
+The window's credits come on top.
+
+It holds for the orbits of the previous and the current epoch, which the rewards read. -/
 def OrbitFunded (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
   OnWindow config checks preset fun {x y} _ px py _ W A events =>
-    (getCurrentEpoch x.state).toNat + 1 ≤ (getPreviousEpoch y.state).toNat →
-      ∑ j ∈ orbitPositions y py (getPreviousEpoch y.state),
-          Apriori.Internal.eligibleWeight y.state j ≤
-        (stakeSeen config x px).seats + entriesWithin config preset (stakeSeen config x px) W A / 2 +
+    ∀ epoch, (epoch = getPreviousEpoch y.state ∨ epoch = getCurrentEpoch y.state) →
+      (getCurrentEpoch x.state).toNat + 1 ≤ epoch.toNat →
+      ∑ j ∈ orbitPositions y py epoch, effectiveAt y j ≤
+        (stakeSeen config x px).seats +
+          entriesWithin config preset (stakeSeen config x px) W A / 2 +
           config.ORBIT_SIZE.toNat * preset.upwardBand +
           fundedWithin config preset (stakeSeen config x px) W A +
           creditsOf .rewards events + creditsOf .slashings events
@@ -231,7 +244,8 @@ def WindowLost (config : Config) (checks : SignatureChecks) (preset : Preset) : 
     ∀ T, rootSpend config preset o W < Nat.sqrt T → FlooredBefore tail T →
       ∀ total, getBaseRewardTotal config y.state = .ok total →
         keptBeforeFlags config preset o W A ≤ total.toNat +
-          paidWithin config preset o W A (Nat.sqrt T) + slashingWithin config preset o W A (Nat.sqrt T)
+          paidWithin config preset o W A (Nat.sqrt T) +
+          slashingWithin config preset o W A (Nat.sqrt T)
 
 /-- **The parts fit the growth** at the end of a tail whose earlier totals stay above the floor. -/
 theorem ringStake_le_growth (split : RingSplit config checks preset)
@@ -244,7 +258,8 @@ theorem ringStake_le_growth (split : RingSplit config checks preset)
     (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
     (py : .pq ≤ y.fork) {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
-    (replayed : tail.balanceEvents high = .ok events) (bounded : BoundedBefore tail (UInt64.ofNat A))
+    (replayed : tail.balanceEvents high = .ok events)
+    (bounded : BoundedBefore tail (UInt64.ofNat A))
     (floor : FlooredBefore tail (totalFloor config preset floorDivisor (stakeSeen config x px)
       (high + 1 - (getCurrentEpoch x.state).toNat) A))
     (total : ∑ i ∈ ringOf y py, effectiveAt y i < 2 ^ 64) :
@@ -287,7 +302,8 @@ theorem ringStake_le_growth_update (split : RingSplit config checks preset)
     (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
     (py : .pq ≤ y.fork) {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
-    (replayed : tail.balanceEvents high = .ok events) (bounded : BoundedBefore tail (UInt64.ofNat A))
+    (replayed : tail.balanceEvents high = .ok events)
+    (bounded : BoundedBefore tail (UInt64.ofNat A))
     (floor : FlooredBefore tail (totalFloor config preset floorDivisor (stakeSeen config x px)
       (high + 1 - (getCurrentEpoch x.state).toNat) A))
     (s : ForkedBeaconState preset) (ps : .pq ≤ s.fork) {before : List (BalanceEvent preset)}

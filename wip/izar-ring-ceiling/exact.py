@@ -22,7 +22,12 @@ for name, o in rows.items():
     w = longest(o)
     print(f'{name:50s} longest {w}, A {fix(o, w) // G}',
           [(W, fix(o, W) // G, round(sh(o, W), 2)) for W in (860, 967)])
-o = rows['exact, held orbits at 2 x seats']
+for surplus in (35800, 71600):
+    o = real(held=2 * seats, surplus=surplus * G, **common)
+    w = longest(o)
+    print(f'exact, held 2 x seats, surplus {surplus:6d} ETH            longest {w}, A {fix(o, w) // G}',
+          [(W, fix(o, W) // G, round(sh(o, W), 2)) for W in (860, 967)])
+o = real(held=2 * seats, surplus=35800 * G, **common)
 for W in (860, 967):
     a = fix(o, W); p, T = parts(o, W, a)
     print(W, {k: v // G for k, v in p.items()}, 'T', T // G, 'A', a // G,
