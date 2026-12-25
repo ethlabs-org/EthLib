@@ -15,7 +15,7 @@ Not yet released.
   EthLib does not derive these heads.
   If the block's empty node is viable, the stake of these voters must cover its weight, including any proposer boost it receives.
   `ProposalAt.latestNode_full_of_next_slot_votes` (new, same file) shows that the proposer counts each of these votes for the full node or for a node below it.
-  `ProposalAt.currentSlot` and `VoteAt.latestNode_at_proposal` (`Consensus/Proofs/ForkChoice/BuilderReveal.lean`) are now public.
+  `ProposalAt.currentSlot`, `VoteAt.latestNode_at_proposal` and `not_epoch_lt_of_lt_next` (`Consensus/Proofs/ForkChoice/BuilderReveal.lean`) are now public.
   No existing statement changes.
 
 - In Lean, the opcode positions of a code stored as one number can be read from that number ([#7308](https://github.com/ethereum/EthLib/pull/7308)).

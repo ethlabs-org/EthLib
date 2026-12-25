@@ -181,7 +181,7 @@ The delay bound follows [arXiv 2405.00549v4, Sections 2 and 3.1][fcr].
 -/
 
 /-- A slot before the slot after a vote is in no later epoch than the vote. -/
-private theorem not_epoch_lt_of_lt_next {slot next s : Slot}
+theorem not_epoch_lt_of_lt_next {slot next s : Slot}
     -- The slot `next` follows the slot `slot`.
     (nextOk : Uint64.addChecked slot 1 = .ok next)
     -- The slot `s` is before `next`.

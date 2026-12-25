@@ -14447,7 +14447,8 @@ The delivery, agreement and committee conditions are those of the skipped slots 
 The theorem also assumes that the proposer's head at slot 102 goes through the block at slot 100.
 EthLib does not derive these heads of the voters and of the proposer.
 If the empty node is viable, the stake of the voters must cover its weight, including any proposer boost it receives.
-For example, with 128 ETH of honest votes the condition holds for up to 128 ETH on the empty node.
+For example, with 128 ETH of honest votes the condition holds while the empty node weighs at most 128 ETH.
+The voters must be active and unslashed in the proposer's justified state, and the proof shows that the proposer reads that state.
 The proposal then builds on the block and its payload, or on a block of slot 101 that does.
 
 No theorem states these remaining cases of reveal safety:

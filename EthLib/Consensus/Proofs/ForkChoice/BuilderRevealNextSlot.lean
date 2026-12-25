@@ -75,9 +75,10 @@ variable
     s.blocks[anchorBlock.parentRoot]? = none ∧
     -- Assumed: the voter's head goes through the block.
     (∀ h, s.getHead config = .ok h → s.isAncestor h { root } = .ok true) ∧
-    ∃ ns tv av, s.getFilteredNodeTree config = .ok ns ∧
-      -- The full node of the block is viable there.
-      { root, payloadStatus := .full } ∈ ns ∧
+    -- The full node of the block is viable there.
+    (∀ nodes, s.getFilteredNodeTree config = .ok nodes →
+      { root, payloadStatus := .full } ∈ nodes) ∧
+    ∃ tv av,
       -- More than half of the payload committee voted that the payload came on time.
       (s.payloadTimelinessVote gloas)[root]? = some tv ∧
       ptcThreshold preset < tv.toList.countP (· == some true) ∧
@@ -96,8 +97,8 @@ theorem ProposalAt.latestNode_full_of_next_slot_votes
     ∀ w ∈ backers, ∃ node, ((e.world n).state v).latestNode w = some node ∧
       (Store.nodeTree lower).Ancestor (some root, some true) node := by
   intro w hw
-  obtain ⟨voter, c, k, a, i, vote, committees, checkpoint, absent, above, ns, tv, av, filtered,
-    viable, times, timely, data, available⟩ := votes w hw
+  obtain ⟨voter, c, k, a, i, vote, committees, checkpoint, absent, above, viable, tv, av,
+    times, timely, data, available⟩ := votes w hw
   -- The votes reach the proposer before its slot starts.
   obtain ⟨_, beginOk, timeEq⟩ := proposal.atStart
   obtain ⟨_, _, prevOk, dueOk, -⟩ := id deadline
@@ -123,23 +124,19 @@ theorem ProposalAt.latestNode_full_of_next_slot_votes
     obtain ⟨b, bFound, -⟩ := Store.getAncestor_ok_cases walk
     exact same _ _ _ (voted' ▸ headFound) bFound ▸ bFound
   -- No slot lies between the vote and the proposal, so the vote is still the latest.
-  have free s (epochLt : computeEpochAtSlot preset voted < computeEpochAtSlot preset s)
-      (before : s < next) : assignment.committee w s = none := by
-    have sum := (Uint64.addChecked_ok_iff.mp nextOk).2
-    simp only [UInt64.toNat_one] at sum
-    have := epoch_le_of_slot_le (preset := preset) s voted
-      (by rw [UInt64.lt_iff_toNat_lt] at before; omega)
-    rw [UInt64.lt_iff_toNat_lt] at epochLt
-    omega
   obtain ⟨-, count⟩ := vote.latestNode_at_proposal anchored start anchorSlot honest proposal gloas
     nextOk le_rfl proposal.currentSlot (by rw [proposal.atTime]; exact proposal.upToDate) sync fits
-    agree deadline voter committees free known bound checkpoint
+    agree deadline voter committees
+    (fun _ lo hi => absurd lo (not_epoch_lt_of_lt_next nextOk hi)) known bound checkpoint
   have sum := (Uint64.addChecked_ok_iff.mp votedOk).2
   simp only [UInt64.toNat_one] at sum
   have earlier : block.slot < voted := UInt64.lt_iff_toNat_lt.mpr (by omega)
+  -- The voter has a head, so it computed its viable nodes.
+  obtain ⟨_, filtered, -⟩ := bind_ok_iff.mp headOk
   -- The payload committee puts the voter's head on the full node or on a child that builds on it.
   obtain ⟨h, read, named, -, cases⟩ := vote.head_full_of_timely anchored start anchorSlot voter
-    deadline dueOk inside absent held votedOk times timely data available filtered viable above
+    deadline dueOk inside absent held votedOk times timely data available filtered
+    (viable _ filtered) above
   obtain rfl : h = head := Except.ok.inj (read.symm.trans headOk)
   rcases cases with ⟨rfl, index⟩ | ⟨child, childFound, atVoted, parentEq, index, hash⟩
   · -- The block predates the vote, so index 1 counts for the full node.
@@ -170,28 +167,29 @@ This holds whatever the proposer of the slot between does.
 
 The heads of the proposer and of the honest voters of the slot between must go through the block.
 
-These voters' stake must cover the votes for the block without its payload. -/
+These voters' stake must cover the weight of the viable empty node, including any boost. -/
 theorem ProposalAt.payload_included_of_next_slot_votes
-    {state : BeaconState preset fork}
-    -- The proposer holds the state of its justified checkpoint.
-    (stateOk : ((e.world n).state v).checkpointState
-      ((e.world n).state v).justifiedCheckpoint = .ok state)
-    -- The selected validators are active and unslashed in that state.
-    (active : backers.image UInt64.toNat ⊆ Store.voters state)
-    {nodes : List ForkChoiceNode}
-    -- These are the viable nodes at the proposal.
-    (tree : ((e.world n).state v).getFilteredNodeTree config = .ok nodes)
+    -- The selected validators are active and unslashed in the proposer's justified state.
+    --
+    -- The proof shows that the reads of this state and of the viable nodes succeed.
+    (active : ∀ state, ((e.world n).state v).checkpointState
+      ((e.world n).state v).justifiedCheckpoint = .ok state →
+        backers.image UInt64.toNat ⊆ Store.voters state)
     -- The full node of the block is viable.
-    (fullIn : { root, payloadStatus := .full } ∈ nodes)
+    (fullIn : ∀ nodes, ((e.world n).state v).getFilteredNodeTree config = .ok nodes →
+      { root, payloadStatus := .full } ∈ nodes)
     -- Assumed: the proposer's head goes through the block.
     (through : ∀ head, ((e.world n).state v).getHead config = .ok head →
       ((e.world n).state v).isAncestor head { root } = .ok true)
     -- If the empty node is viable, their stake covers its weight, including any boost it receives.
     --
+    -- The stakes are those in the proposer's justified state.
+    --
     -- A boost at this event names a block of the proposal slot, not of the slot between.
-    (light : { root, payloadStatus := .empty } ∈ nodes →
-      let s := (e.world n).state v
-      ∀ lower : s.ParentsBelow,
+    (light : let s := (e.world n).state v
+      ∀ state nodes, s.checkpointState s.justifiedCheckpoint = .ok state →
+      s.getFilteredNodeTree config = .ok nodes →
+      { root, payloadStatus := .empty } ∈ nodes → ∀ lower : s.ParentsBelow,
         weight (Store.voters state).insertNone
           (boostStake (balanceAt state) (s.boostScoreOfGloas config gloas))
           ((Store.nodeView lower nodes).withBoost (s.boostedNode config gloas))
@@ -212,12 +210,21 @@ theorem ProposalAt.payload_included_of_next_slot_votes
   have second := (Uint64.addChecked_ok_iff.mp nextOk).2
   simp only [UInt64.toNat_one] at first second
   obtain ⟨head, parent, headOk, headRoot, parentFound, status⟩ := proposal.onHead
+  -- The proposer has a head, so it computed its viable nodes.
+  obtain ⟨nodes, tree, -⟩ := bind_ok_iff.mp headOk
+  have fullIn := fullIn nodes tree
+  -- The justified block is no later than the block, so the proposer's head read its state.
+  obtain ⟨justified, justifiedFound⟩ := Store.filterNodeTree_known tree
+  have older := (Store.filterNodeTree_root_ancestor lower tree _ fullIn).height_le
+  rw [Store.blockTree_height_of justifiedFound, Store.blockTree_height_of found] at older
+  obtain ⟨state, stateOk⟩ := Store.checkpointState_justified_of_getHead tree headOk fullIn
+    (by simp) fun _ => ⟨next, justified, proposal.currentSlot, justifiedFound, by omega⟩
   -- At the proposal the two nodes have their ordinary weights, and full wins a tie.
   have full := Store.isAncestor_full_getHead_of_empty_weight_le lower gloas found votedOk
     proposal.currentSlot (UInt64.ne_of_lt (UInt64.lt_iff_toNat_lt.mpr (by omega)))
     stateOk tree fullIn (by
       intro emptyIn
-      refine (light emptyIn lower).trans ?_
+      refine (light state nodes stateOk tree emptyIn lower).trans ?_
       rw [weight_withBoost]
       refine Nat.le_trans ?_ (Nat.le_add_right _ _)
       apply stake_mono
@@ -225,7 +232,7 @@ theorem ProposalAt.payload_included_of_next_slot_votes
       obtain ⟨w, hw, rfl⟩ := Finset.mem_image.mp member
       obtain ⟨node, latest, below⟩ := proposal.latestNode_full_of_next_slot_votes anchored start
         anchorSlot sync fits honest found votedOk nextOk agree deadline votes lower w hw
-      refine Finset.mem_filter.mpr ⟨active member, node, ?_, below⟩
+      refine Finset.mem_filter.mpr ⟨active state stateOk member, node, ?_, below⟩
       show ((e.world n).state v).latestNode w.toNat.toUInt64 = _
       rwa [show w.toNat.toUInt64 = w from UInt64.ofNat_toNat]) headOk (through head headOk)
   -- The head is before the proposal slot.
