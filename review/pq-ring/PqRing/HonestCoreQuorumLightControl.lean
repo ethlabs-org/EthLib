@@ -57,8 +57,11 @@ theorem light_core_mainnet :
     let w := 32 * 10 ^ 9
     let B := c * w
     let top := slotMembers c * w
+    -- The sizes and the carry bound.
     c = 7168 ∧ Config.mainnet.ORBIT_SIZE.toNat = 1024 ∧ carryBound = 24576 * 10 ^ 9 ∧
+      -- The least share with no carry.
       meets 718 B (charge 0 top) = true ∧ meets 717 B (charge 0 top) = false ∧
+      -- The least share at the carry bound.
       meets 896 B (charge carryBound top) = true ∧
       meets 895 B (charge carryBound top) = false := by
   decide +kernel
@@ -77,7 +80,9 @@ theorem light_core_6144 :
     let w := 32 * 10 ^ 9
     let B := c * w
     let top := (c + 2048 + 31) / 32 * w
+    -- The least share with no carry.
     meets 726 B (charge 0 top) = true ∧ meets 725 B (charge 0 top) = false ∧
+      -- The least share at the carry bound.
       meets 935 B (charge carryBound top) = true ∧
       meets 934 B (charge carryBound top) = false := by
   decide +kernel
@@ -99,8 +104,11 @@ theorem mixed_core_mainnet :
     let heavy := c / 10
     let B := heavy * cap + (c - heavy) * (32 * 10 ^ 9)
     let top := slotMembers c * cap
+    -- The capped members fill a whole slot.
     c = 7168 ∧ slotMembers c ≤ heavy ∧
+      -- Full honesty meets neither charge.
       meets 1000 B (charge 0 top) = false ∧ meets 1000 B (capCharge 0 top) = false ∧
+      -- Nor does it at the former size.
       (let c' := 6144
        let heavy' := c' / 10
        let B' := heavy' * cap + (c' - heavy') * (32 * 10 ^ 9)

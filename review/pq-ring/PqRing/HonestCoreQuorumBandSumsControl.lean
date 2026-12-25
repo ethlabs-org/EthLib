@@ -75,11 +75,14 @@ theorem table :
     let cap := Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
     let B := (2 + 2) * proposerListMainnet 4 / 448
     let Pen := HonestCoreQuorumRiseFallControl.penHeadline
+    -- The cap that the capped rows use.
     cap = 8192 * e ∧
+      -- A 32 ETH core: the least honest count at each carry, and one less fails.
       meets B Pen (32 * e) 0 5724 = true ∧ meets B Pen (32 * e) 0 5723 = false ∧
       meets B Pen (32 * e) (2048 * e) 5766 = true ∧ meets B Pen (32 * e) (2048 * e) 5765 = false ∧
       meets B Pen (32 * e) (24576 * e) 6229 = true ∧
       meets B Pen (32 * e) (24576 * e) 6228 = false ∧
+      -- A core at the cap: the least honest count at each carry.
       meets B Pen cap 0 5038 = true ∧ meets B Pen cap 0 5037 = false ∧
       meets B Pen cap (2048 * e) 5038 = true ∧ meets B Pen cap (2048 * e) 5037 = false ∧
       meets B Pen cap (24576 * e) 5040 = true ∧ meets B Pen cap (24576 * e) 5039 = false := by
@@ -111,10 +114,12 @@ theorem table_492 :
     let cap := Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
     let B := 4 * proposerAttestingList (8192 * 10 ^ 9) (8192 * 10 ^ 9) 1036 / 448
     let Pen := HonestCoreQuorumRiseFallControl.penHeadline
+    -- A 32 ETH core: the least honest count at each carry, and one less fails.
     meets B Pen (32 * e) 0 5539 = true ∧ meets B Pen (32 * e) 0 5538 = false ∧
       meets B Pen (32 * e) (2048 * e) 5581 = true ∧ meets B Pen (32 * e) (2048 * e) 5580 = false ∧
       meets B Pen (32 * e) (24576 * e) 6043 = true ∧
       meets B Pen (32 * e) (24576 * e) 6042 = false ∧
+      -- A core at the cap: the least honest count at each carry.
       meets B Pen cap 0 5037 = true ∧ meets B Pen cap 0 5036 = false ∧
       meets B Pen cap (2048 * e) 5037 = true ∧ meets B Pen cap (2048 * e) 5036 = false ∧
       meets B Pen cap (24576 * e) 5039 = true ∧ meets B Pen cap (24576 * e) 5038 = false := by

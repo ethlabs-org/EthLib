@@ -64,9 +64,12 @@ theorem honestCoreMargin_mainnet :
     let slots := Preset.mainnet.SLOTS_PER_EPOCH.toNat
     let w := Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
     let n := (c + o + (slots - 1)) / slots
+    -- The core size, the orbit size and the members of a slot.
     c = 7168 ∧ o = 1024 ∧ n = 256 ∧
+      -- The whole margin beyond twice the core.
       2 * (3 * w + Models.Network.coreEntryChurnCap Config.mainnet Preset.mainnet) + 3 * (n * w) =
         6344704 * 10 ^ 9 ∧
+      -- The last slot's part of it.
       3 * (n * w) = 6291456 * 10 ^ 9 := by
   decide +kernel
 

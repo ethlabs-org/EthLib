@@ -87,7 +87,9 @@ theorem minimal_constants {config : Config} (scheduled : config.ScheduledFrom Co
 
 `C` is `coreEntryChurnCap`, 512 caps, so `5C` is 2,560 caps by `minimal_constants`. -/
 theorem genesisTop_margin_needs {config : Config} (scheduled : config.ScheduledFrom Config.minimal)
+    -- `x` is a state on the minimal preset, from PQ.
     {x : BeaconState Preset.minimal .pq} (honest : Finset ValidatorIndex) {R F : Nat}
+    -- The margin of the theorem holds at `x`.
     (margin : 2 * stake (fun v => balanceAt x v.toNat)
           (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) +
         2 * ((x.coreEntryBalance (by decide)).toNat +
@@ -100,9 +102,11 @@ theorem genesisTop_margin_needs {config : Config} (scheduled : config.ScheduledF
           Models.Network.coreEntryChurnCap config Preset.minimal)) ≤
       3 * stake (fun v => balanceAt x v.toNat)
         (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)))) :
+    -- The core stake is at least five churn caps.
     5 * Models.Network.coreEntryChurnCap config Preset.minimal ≤
         stake (fun v => balanceAt x v.toNat)
           (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) ∧
+      -- In balance caps, that is 2,560.
       2560 * Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤
         stake (fun v => balanceAt x v.toNat)
           (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) := by
@@ -117,7 +121,9 @@ theorem genesisTop_margin_needs {config : Config} (scheduled : config.ScheduledF
 
 That is 4,096 caps by `minimal_constants`. -/
 theorem genesis_margin_needs {config : Config} (scheduled : config.ScheduledFrom Config.minimal)
+    -- `x` is a state on the minimal preset, from PQ.
     {x : BeaconState Preset.minimal .pq} (honest : Finset ValidatorIndex) {R F : Nat}
+    -- The margin of the theorem holds at `x`.
     (margin : 2 * stake (fun v => balanceAt x v.toNat)
           (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) +
         2 * ((x.coreEntryBalance (by decide)).toNat +
@@ -127,6 +133,7 @@ theorem genesis_margin_needs {config : Config} (scheduled : config.ScheduledFrom
             Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR.toNat)) ≤
       3 * stake (fun v => balanceAt x v.toNat)
         (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)))) :
+    -- The core stake is at least 4,096 balance caps.
     4096 * Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤
       stake (fun v => balanceAt x v.toNat)
         (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) := by
@@ -176,10 +183,15 @@ The cap form's, 736 ETH, exceeds three times the 7 honest members, 672 ETH. -/
 theorem xLevel_counts :
     let C := Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
     let w := 32 * 10 ^ 9
+    -- The churn floor.
     C = 64 * 10 ^ 9 ∧
+      -- The top form: 22 members are the least that meet it.
       (∀ k < 22, 3 * ((k - 1) * w) < topCharge k C) ∧ topCharge 22 C ≤ 3 * (21 * w) ∧
+      -- The cap form: 13 members are the least that meet it.
       (∀ k < 13, 3 * ((k - 1) * w) < capCharge k C) ∧ capCharge 13 C ≤ 3 * (12 * w) ∧
+      -- At 8 members the top charge exceeds the whole core.
       topCharge 8 C = 928 * 10 ^ 9 ∧ 3 * (8 * w) = 768 * 10 ^ 9 ∧
+      -- At 8 members the cap charge exceeds the 7 honest members.
       capCharge 8 C = 736 * 10 ^ 9 ∧ 3 * (7 * w) = 672 * 10 ^ 9 := by
   decide +kernel
 
@@ -197,13 +209,16 @@ The cap form charges 146,500 ETH (`M` = the cap).
 
 Both are within three times the honest stake, 172,032 ETH. -/
 theorem heavy_meets :
+    -- The cap, the increment, the core stake, and the churn cap at that stake.
     let cap := Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR.toNat
     let inc := Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat
     let T := 7 * cap + 32 * 10 ^ 9
     let churn := max Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
       (T / Config.minimal.CHURN_LIMIT_QUOTIENT_GLOAS.toNat)
     let C := churn - churn % inc
+    -- The churn cap at this stake, and the top form.
     C = 3586 * 10 ^ 9 ∧ 2 * T + 5 * C + 3 * cap ≤ 3 * (7 * cap) ∧
+      -- The cap form.
       2 * T + 2 * C + 3 * cap ≤ 3 * (7 * cap) := by
   decide +kernel
 

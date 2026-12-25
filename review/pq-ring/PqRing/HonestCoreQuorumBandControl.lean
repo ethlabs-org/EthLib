@@ -82,16 +82,21 @@ It needs 5,038, 5,038 and 5,040 under the new one (70.28%, 70.28%, 70.31%). -/
 theorem table :
     let e := 10 ^ 9
     let cap := Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+    -- The constants, read from the mainnet configuration and preset.
     c = 7168 ∧ slotN = 256 ∧ cc = 2048 * e ∧ w = 1500000000 ∧ cap = 8192 * e ∧
+      -- A 32 ETH core under the old margin: least counts, and none at the carry bound.
       oldMeets (32 * e) 0 6934 = true ∧ oldMeets (32 * e) 0 6933 = false ∧
       oldMeets (32 * e) (2048 * e) 7040 = true ∧ oldMeets (32 * e) (2048 * e) 7039 = false ∧
       oldMeets (32 * e) (24576 * e) 7168 = false ∧
+      -- A 32 ETH core under the new margin.
       newMeets (32 * e) 0 5808 = true ∧ newMeets (32 * e) 0 5807 = false ∧
       newMeets (32 * e) (2048 * e) 5850 = true ∧ newMeets (32 * e) (2048 * e) 5849 = false ∧
       newMeets (32 * e) (24576 * e) 6305 = true ∧ newMeets (32 * e) (24576 * e) 6304 = false ∧
+      -- A core at the cap under the old margin.
       oldMeets cap 0 5043 = true ∧ oldMeets cap 0 5042 = false ∧
       oldMeets cap (2048 * e) 5043 = true ∧ oldMeets cap (2048 * e) 5042 = false ∧
       oldMeets cap (24576 * e) 5048 = true ∧ oldMeets cap (24576 * e) 5047 = false ∧
+      -- A core at the cap under the new margin.
       newMeets cap 0 5038 = true ∧ newMeets cap 0 5037 = false ∧
       newMeets cap (2048 * e) 5038 = true ∧ newMeets cap (2048 * e) 5037 = false ∧
       newMeets cap (24576 * e) 5040 = true ∧ newMeets cap (24576 * e) 5039 = false := by

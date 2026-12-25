@@ -42,10 +42,14 @@ theorem drift_core_mainnet :
     let w := 32 * 10 ^ 9
     let B := c * w
     let top := slotMembers c * w
+    -- The band.
     band = 10752 * 10 ^ 9 ∧
+      -- The least share with no carry.
       meets 968 B (driftCharge 0 top) = true ∧ meets 967 B (driftCharge 0 top) = false ∧
+      -- The least share at a carry of 2,048 ETH.
       meets 983 B (driftCharge (2048 * 10 ^ 9) top) = true ∧
       meets 982 B (driftCharge (2048 * 10 ^ 9) top) = false ∧
+      -- No share at the carry bound.
       meets 1000 B (driftCharge carryBound top) = false := by
   decide +kernel
 
@@ -68,7 +72,9 @@ theorem drift_capped_mainnet :
     let w := Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
     let B := c * w
     let top := slotMembers c * w
+    -- The least share with no carry.
     meets 704 B (driftCharge 0 top) = true ∧ meets 703 B (driftCharge 0 top) = false ∧
+      -- The least share at the carry bound.
       meets 705 B (driftCharge carryBound top) = true ∧
       meets 704 B (driftCharge carryBound top) = false := by
   decide +kernel
@@ -96,7 +102,9 @@ theorem penalty_price_mainnet :
     let cap := Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
     let E := Config.mainnet.CORE_SIZE.toNat * cap
     let orbit := Config.mainnet.ORBIT_SIZE.toNat
+    -- The price in ETH at each weight of the previous orbit.
     pen E 0 = 40 ∧ pen E (orbit * 32 * 10 ^ 9) = 55 ∧ pen E (orbit * cap) = 3901 ∧
+      -- At the `_card` form, and whether six prices fit the slack of 22,528 ETH.
       pen E E = 27067 ∧ 6 * 55 ≤ 22528 ∧ 22528 < 6 * 3901 := by
   decide +kernel
 
@@ -137,14 +145,19 @@ Even with no carry, no honest share of a 32 ETH core meets it.
 
 A capped core needs 70.4%, and 70.5% at the carry bound. -/
 theorem proposer_price_mainnet :
+    -- The charge with both prices, then the core size and the two balances.
     let priced (a top : Nat) := driftCharge a top + 10 * 7533271973888 + 6 * penHeadline
     let c := Config.mainnet.CORE_SIZE.toNat
     let w := 32 * 10 ^ 9
     let cap := Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+    -- The proposer price, from its source.
     (2 + 2) * proposerListMainnet 4 / 448 = 7533271973888 ∧
+      -- A 32 ETH core has no share, even with no carry.
       meets 1000 (c * w) (priced 0 (slotMembers c * w)) = false ∧
+      -- A core at the cap with no carry.
       meets 704 (c * cap) (priced 0 (slotMembers c * cap)) = true ∧
       meets 703 (c * cap) (priced 0 (slotMembers c * cap)) = false ∧
+      -- A core at the cap at the carry bound.
       meets 705 (c * cap) (priced carryBound (slotMembers c * cap)) = true ∧
       meets 704 (c * cap) (priced carryBound (slotMembers c * cap)) = false :=
   ⟨proposerWindow_mainnet.1, by rw [penHeadline_eq]; decide +kernel⟩
@@ -165,13 +178,17 @@ This row is a sensitivity row, not a proved price: it takes `B` at that figure.
 
 A capped core needs 70.4%, and 70.5% at the carry bound. -/
 theorem proposer_price_492 :
+    -- The charge with both prices, then the core size and the two balances.
     let priced (a top : Nat) := driftCharge a top + 10 * 1518006697984 + 6 * penHeadline
     let c := Config.mainnet.CORE_SIZE.toNat
     let w := 32 * 10 ^ 9
     let cap := Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+    -- A 32 ETH core has no share, even with no carry.
     meets 1000 (c * w) (priced 0 (slotMembers c * w)) = false ∧
+      -- A core at the cap with no carry.
       meets 704 (c * cap) (priced 0 (slotMembers c * cap)) = true ∧
       meets 703 (c * cap) (priced 0 (slotMembers c * cap)) = false ∧
+      -- A core at the cap at the carry bound.
       meets 705 (c * cap) (priced carryBound (slotMembers c * cap)) = true ∧
       meets 704 (c * cap) (priced carryBound (slotMembers c * cap)) = false := by
   rw [penHeadline_eq]
