@@ -238,10 +238,16 @@ def paidWithin (config : Config) (preset : Preset) (o : StakeSeen) (W A root : N
   if root ≤ rootSpend config preset o W then 2 ^ 64 else
     rewardBase config preset o W A / (root - rootSpend config preset o W)
 
-/-- The whistleblower rewards of the window, at most, each validator slashed once. -/
+/-- The whistleblower rewards of the window, at most, each validator slashed once.
+
+A slashed stake can hold earlier whistleblower rewards too.
+
+With `S` such rewards, `slashed * (q - 1) ≤ B + S` and `S * (q - 2) ≤ B`.
+
+So `B / (q - 2)` covers both. -/
 def slashingWithin (config : Config) (preset : Preset) (o : StakeSeen) (W A root : Nat) : Nat :=
   (o.registry + fundedWithin config preset o W A + paidWithin config preset o W A root) /
-    (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1)
+    (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2)
 
 /-- The steady stake at `x` that stays in the total, before the flag and slashing penalties. -/
 def keptBeforeFlags (config : Config) (preset : Preset) (o : StakeSeen) (W A : Nat) : Nat :=
@@ -421,7 +427,7 @@ Attesters earn on their base, on what they were paid and on what slashings paid 
 
 A slashing pays a fixed share of a stake that the payments can have raised. -/
 theorem le_paidWithin_of_recurrence {paid slashed root : Nat} {o : StakeSeen} {W A : Nat}
-    (quotient : 0 < preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1)
+    (quotientTwo : 0 < preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2)
     (enough : rootSpend config preset o W < root)
     (rewards : paid * root ≤ earned config preset o W A +
       (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W *
@@ -430,6 +436,7 @@ theorem le_paidWithin_of_recurrence {paid slashed root : Nat} {o : StakeSeen} {W
       o.registry + fundedWithin config preset o W A + paid) :
     paid ≤ paidWithin config preset o W A root ∧
       slashed ≤ slashingWithin config preset o W A root := by
+  have quotient : 0 < preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1 := by omega
   have first : paid ≤ paidWithin config preset o W A root := by
     unfold paidWithin
     simp only [Nat.not_le.mpr enough, ↓reduceIte]
@@ -472,8 +479,12 @@ theorem le_paidWithin_of_recurrence {paid slashed root : Nat} {o : StakeSeen} {W
     omega
   refine ⟨first, ?_⟩
   unfold slashingWithin
-  rw [Nat.le_div_iff_mul_le quotient]
-  omega
+  -- The slashed share of the paid stake, then the smaller divisor of `slashingWithin`.
+  have once : slashed ≤ (o.registry + fundedWithin config preset o W A +
+      paidWithin config preset o W A root) /
+      (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1) :=
+    (Nat.le_div_iff_mul_le (by omega)).mpr (by omega)
+  exact Nat.le_trans once (Nat.div_le_div_left (by omega) quotientTwo)
 
 /-- **The step of the floor.** If a total misses the kept stake by the priced losses, it holds.
 
