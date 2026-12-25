@@ -296,7 +296,7 @@ These limits decide which mainnet windows the theorem covers.
 Up to 2026-12-24, each mainnet block since genesis has met them, and each state since Electra.
 
 - The balances and pending deposits start at most at 53 million ETH.
-  The most was 45,658,223 ETH, on 2026-10-09.
+  The most was about 45.7 million ETH, read at the end of each day.
 - The validators plus the pending deposits start at most at 2,700,000.
   Mainnet had 2,427,732 at epoch 498240, the most so far.
   Before Electra each validator counts twice, and mainnet then passed the limit.
