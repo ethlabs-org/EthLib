@@ -9,6 +9,15 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, a timely payload stays in the chain of an honest proposal two slots after its block, whatever the proposer of the slot between does (part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
+  `ProposalAt.payload_included_of_next_slot_votes` (new, `Consensus/Proofs/ForkChoice/BuilderRevealNextSlot.lean`) says that the proposal builds on the block and its payload, or on a block of the slot between that does.
+  It assumes that the heads of the honest voters of the slot between, and the head of the proposer, go through the block.
+  EthLib does not derive these heads.
+  If the block's empty node is viable, the stake of these voters must cover its weight, including any proposer boost it receives.
+  `ProposalAt.latestNode_full_of_next_slot_votes` (new, same file) shows that the proposer counts each of these votes for the full node or for a node below it.
+  `ProposalAt.currentSlot` and `VoteAt.latestNode_at_proposal` (`Consensus/Proofs/ForkChoice/BuilderReveal.lean`) are now public.
+  No existing statement changes.
+
 - In Lean, the opcode positions of a code stored as one number can be read from that number ([#7308](https://github.com/ethereum/EthLib/pull/7308)).
   `NatCode.positionsFrom` (new, `Execution/Proofs/Evm/Logic/NatCode.lean`) walks the opcodes on the number.
   `NatCode.opcodePositionsFrom_ofNat` (new, same file) states that, from any start and fuel, they are the opcode positions of the stored code.
