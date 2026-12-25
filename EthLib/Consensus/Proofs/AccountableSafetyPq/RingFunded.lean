@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingCeiling
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailChargesPricing
+public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveLanding
 
 /-!
 # Proofs: the ring's members are credited at most what the window funds
@@ -311,6 +312,104 @@ theorem unwithdrawn_of_live {g m n u : ForkedBeaconState preset}
       rw [far] at forkEpoch
       omega
     · rw [lowered] at late
+      omega
+
+/-! ## Consolidations, one slot at a time -/
+
+/-- What the queue of pending consolidations at a slot's start can move, if the slot runs an
+epoch: the effective balance of each unslashed source that can withdraw by the next epoch. -/
+noncomputable def slotGains {u w : ForkedBeaconState preset} (step : Step config checks u w) :
+    Nat :=
+  match step with
+  | .slot _ =>
+    if pq : .pq ≤ u.fork then
+      if (u.state.slot + 1) % preset.SLOTS_PER_EPOCH = 0 then
+        (((u.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList).map
+          fun e => consolidationGain u.state (getCurrentEpoch u.state + 1) e).sum
+      else 0
+    else 0
+  | .block _ _ _ _ => 0
+
+/-- Entries credit each target only its own gains, so a set of targets gets at most all of them. -/
+theorem sum_targets_le (K : Finset Nat) (g : PendingConsolidation → Nat) :
+    ∀ l : List PendingConsolidation,
+      ∑ j ∈ K, (l.map fun e => if e.targetIndex.toNat = j then g e else 0).sum ≤ (l.map g).sum
+  | [] => by simp
+  | e :: rest => by
+    have ih := sum_targets_le K g rest
+    have one : ∑ j ∈ K, (if e.targetIndex.toNat = j then g e else 0) ≤ g e := by
+      rw [Finset.sum_ite_eq]
+      split <;> omega
+    simp only [List.map_cons, List.sum_cons, Finset.sum_add_distrib]
+    omega
+
+/-- **From PQ, a slot's consolidation events credit any positions at most the slot's gains.** -/
+theorem slot_consolidations_le {g m n : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g m)
+    (ok : advanceSlotAcross config checks m = .ok n) (pq : .pq ≤ m.fork)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits) {events : List (BalanceEvent preset)}
+    (replayed : (Step.slot ok).balanceEvents = .ok events) (K : Finset Nat) :
+    ∑ j ∈ K, consolidationCreditsAt j events ≤ slotGains (Step.slot (checks := checks) ok) := by
+  have each : ∀ j,
+      consolidationCreditsAt j events ≤ (Step.slot (checks := checks) ok).pinInflow j :=
+    fun j => PinMove.slot_landings_le genesis history ok pq delay delays replayed j
+  refine (Finset.sum_le_sum fun j _ => each j).trans ?_
+  unfold Step.pinInflow slotGains
+  simp only [pq, ↓reduceDIte]
+  split
+  · exact sum_targets_le K _ _
+  · simp
+
+/-- The gains of a run's slots, summed. -/
+noncomputable def Run.gains {x y : ForkedBeaconState preset} :
+    Run config checks x y → Nat
+  | .nil => 0
+  | .snoc pre step => pre.gains + slotGains step
+
+theorem consolidationCreditsAt_append (j : Nat) (one two : List (BalanceEvent preset)) :
+    consolidationCreditsAt j (one ++ two) =
+      consolidationCreditsAt j one + consolidationCreditsAt j two := by
+  simp [consolidationCreditsAt, List.filter_append, List.map_append, List.sum_append]
+
+/-- **From PQ, a tail's consolidation events credit any positions at most its slots' gains.** -/
+theorem Run.consolidations_le_gains {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits) {high : Nat}
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    (K : Finset Nat) :
+    ∑ j ∈ K, consolidationCreditsAt j events ≤ tail.gains := by
+  induction tail generalizing events with
+  | nil =>
+    cases replayed
+    simp [consolidationCreditsAt]
+  | @snoc m z pre step ih =>
+    have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨prior, priorOk, last⟩ := replayed
+    have previous := ih priorOk
+    split at last
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at last
+      obtain ⟨added, addedOk, rfl⟩ := last
+      simp only [consolidationCreditsAt_append, Finset.sum_add_distrib, Run.gains]
+      have now : ∑ j ∈ K, consolidationCreditsAt j added ≤ slotGains step := by
+        cases step with
+        | block engine signed due ok =>
+          have none := Step.block_balanceEvents_no_consolidations addedOk
+          have zero : ∀ j, consolidationCreditsAt j added = 0 := fun j => by
+            unfold consolidationCreditsAt
+            rw [List.filter_eq_nil_iff.mpr fun e member same =>
+              none e member (of_decide_eq_true same)]
+            rfl
+          simp [zero]
+        | slot ok =>
+          exact slot_consolidations_le genesis (history.append pre) ok pqM delay delays addedOk K
+      omega
+    · simp only [pure, Except.pure, Except.ok.injEq] at last
+      subst last
+      simp only [Run.gains]
       omega
 
 end EthLib.Consensus.DirectSafety
