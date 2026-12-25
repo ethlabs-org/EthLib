@@ -29,7 +29,7 @@ open Base
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-- At the end of an epoch, a slot of the previous epoch reaches the quorum iff its weight does. -/
-private theorem reachesQuorum_iff {fork : Fork} {state after : BeaconState preset fork}
+theorem reachesQuorum_iff {fork : Fork} {state after : BeaconState preset fork}
     -- The fork is Gloas or later.
     {gloas : .glamsterdam ≤ fork}
     -- The slot step takes `state` to `after`.
