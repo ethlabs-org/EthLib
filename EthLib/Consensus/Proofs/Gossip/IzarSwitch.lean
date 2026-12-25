@@ -834,6 +834,36 @@ end PayloadVotes
 
 /-! ## Preferences and bids -/
 
+/-- From `S` on, each slot before `S` is past, when the clock disparity is below a slot. -/
+theorem isPastSlot_of_before_switch {fork : Fork} {store : Store preset fork} {slot : Slot}
+    {currentTimeMs : UInt64} {past : Bool}
+    (computed : store.isPastSlot config slot currentTimeMs = .ok past)
+    (small : config.MAXIMUM_GOSSIP_CLOCK_DISPARITY.toNat < config.SLOT_DURATION_MS.toNat)
+    (reached : switchMs preset config store.genesisTimeMs ≤ currentTimeMs.toNat)
+    (before : slot.toNat < config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat) :
+    past = true := by
+  have next : slotStartMs config store.genesisTimeMs slot.toNat + config.SLOT_DURATION_MS.toNat ≤
+      switchMs preset config store.genesisTimeMs := by
+    unfold switchMs epochStartMs slotStartMs
+    have := Nat.mul_le_mul_right config.SLOT_DURATION_MS.toNat (Nat.succ_le_of_lt before)
+    rw [Nat.succ_mul] at this
+    omega
+  unfold Store.isPastSlot at computed
+  obtain ⟨future, futureOf, computed⟩ := bind_ok_iff.mp computed
+  have now : future = false := (isFutureSlot_eq_false_iff futureOf).mpr (by omega)
+  subst now
+  simp only [Bool.false_eq_true, ↓reduceIte, bind_ok_iff, mapError_ok_iff] at computed
+  obtain ⟨start, startOf, latest, latestOf, computed⟩ := computed
+  cases computed
+  have latestNat := (addChecked_ok_iff.mp latestOf).2
+  unfold computeTimeAtSlotMs at startOf
+  obtain ⟨offset, offsetOf, startOf⟩ := bind_ok_iff.mp startOf
+  have offsetNat := (mulChecked_ok_iff.mp offsetOf).2
+  have startNat := (addChecked_ok_iff.mp startOf).2
+  unfold slotStartMs at next
+  rw [decide_eq_true_iff, UInt64.lt_iff_toNat_lt, latestNat, startNat, offsetNat]
+  omega
+
 section Preferences
 
 variable {checks : SignatureChecks} {seen : Seen} {gloas : .glamsterdam ≤ fork}

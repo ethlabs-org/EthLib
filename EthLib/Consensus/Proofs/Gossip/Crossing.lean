@@ -1053,6 +1053,34 @@ theorem bid_for_switch_not_accepted {signed : SignedExecutionPayloadBid preset .
   obtain ⟨-, -, -, root, preferences, -, -, -, held, -⟩ := bid_accept_reads accepted
   exact without _ root preferences held atSwitch
 
+/-- **From `S` on, preferences for a slot before `S` are ignored on an Izar topic.**
+
+So the check never reaches a Heze state at a Heze slot, and it neither accepts nor rejects them.
+
+The clock disparity is below a slot. -/
+theorem preferences_before_switch_ignored {view : CrossingView preset} {seen : Seen}
+    {signed : SignedProposerPreferences .pq} {currentTimeMs : UInt64} {past : Bool}
+    (computed : view.izar.isPastSlot config signed.message.proposalSlot currentTimeMs =
+      .ok past)
+    (small : config.MAXIMUM_GOSSIP_CLOCK_DISPARITY.toNat < config.SLOT_DURATION_MS.toNat)
+    (reached : Proofs.Gossip.IzarSwitch.switchMs preset config view.izar.genesisTimeMs ≤
+      currentTimeMs.toNat)
+    (before : signed.message.proposalSlot.toNat <
+      config.IZAR_FORK_EPOCH.toNat * preset.SLOTS_PER_EPOCH.toNat) :
+    ∃ reason, view.validateProposerPreferences config checks seen signed currentTimeMs =
+      .ok (.ignore reason) := by
+  have isPast := Proofs.Gossip.IzarSwitch.isPastSlot_of_before_switch computed small reached before
+  subst isPast
+  unfold CrossingView.validateProposerPreferences
+  simp only [ignoreUnless_andThenM, computed, bind, Except.bind]
+  split
+  · split
+    · split
+      · exact ⟨_, rfl⟩
+      · exact ⟨_, rfl⟩
+    · exact ⟨_, rfl⟩
+  · exact ⟨_, rfl⟩
+
 /-- **R9: the proposer and the key of accepted preferences come from the dependent block.**
 
 The state is that of the dependent block at the start of the lookahead.

@@ -26,6 +26,10 @@ They are votes, payload votes, blocks, bids, preferences and the two kinds of sl
 
 The checks, their order and their reasons are those of the topic on a store of Izar alone.
 
+A node runs these checks only once its clock reaches the first slot of Izar.
+
+It can keep earlier messages until then, and the checks here do not test for that start.
+
 Two choices are EthLib's own.
 
 - The head is an input, since fork choice across the switch is not modelled.
