@@ -14095,8 +14095,18 @@ The premise reads the quorum on the state before the slot step.
 `getBuilderPaymentQuorumThreshold_processSlot_epochBeforePayments` shows that this quorum equals the quorum read before the step of the payments, as `ReachesQuorum` reads it.
 That quorum must be at most the weight at the start of the run plus the stake of the voters.
 Then the slot step that ends that epoch releases the payment: it appends the payment to the builder pending withdrawals.
-A later payload then pays that withdrawal; no theorem here states that the queue drains.
-The theorem assumes the facts on the payments at the last state.
+`Run.chargedWithdrawals_of_queued` (`Consensus/Proofs/Transition/WithdrawalRun.lean`) states when a block charges a withdrawal queued there.
+Charged means that the block lists it among the withdrawals that the next payload must carry.
+Each block that builds on a full parent charges up to `MAX_WITHDRAWALS_PER_PAYLOAD - 1` withdrawals from the front of the queue, 15 on mainnet.
+So the first `n` entries of the queue are charged once `n / 15` such blocks follow, with the quotient rounded up.
+The run then charges one withdrawal for each of these entries, in the order of the queue, and no withdrawal answers for two entries.
+Each names the builder, the amount and the recipient of its entry.
+The theorem matches entries and withdrawals by these values, and does not say which slot an entry comes from.
+The theorem assumes nothing on the votes or on dishonest validators, but it takes the number of such blocks as given.
+It does not show that the balance of the builder covers the amount, that this payload is delivered, or that the execution layer credits the recipient.
+The queue itself may never be empty, since new entries can join its end.
+While payloads are missing, the state keeps the charged withdrawals for the next one (`payloadExpectedWithdrawals_applySignedBlock_of_parentEmpty`).
+`Run.slotPaymentReleased_of_quorum` assumes the facts on the payments at the last state.
 `PaymentFacts.chainSteps` gives them from the facts at a Gloas state, with at least two slots in an epoch and at most `2^40` entries in each registry.
 
 `Run.slotPaymentPaid_of_quorum` (same file) drops the assumption that the payment is still open at the last state.
