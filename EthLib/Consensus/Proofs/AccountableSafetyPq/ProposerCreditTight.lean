@@ -157,13 +157,21 @@ theorem flagSumOf_attestingBase_le {fork : Fork} (coreW orbW count : Nat)
 
 /-- The base reward read at `index` is at most the balance reward at a balance above it. -/
 theorem baseReward_le_balanceRewardAt {fork : Fork} (altair : .altair ≤ fork)
+    -- A state, a total balance, a validator index and a base reward.
     {s : BeaconState preset fork} {total : Gwei} {index : ValidatorIndex} {base : Gwei}
+    -- The floor `T` on the total is positive.
     {v : Validator} {T balance : Nat} (positive : 0 < T) (config : Config)
+    -- The base-reward total of the state is `total`.
     (totalOk : getBaseRewardTotal config s = .ok total)
+    -- Under any configuration, that total is at least `T`.
     (floor : ∀ (config : Config) total, getBaseRewardTotal config s = .ok total → T ≤ total.toNat)
+    -- The base reward at the index is `base`.
     (baseOk : getBaseReward s total index = .ok base)
+    -- The index names the validator `v`.
     (found : s.validators.data[index.toNat]? = some v)
+    -- The effective balance of `v` is at most `balance`.
     (balanceLe : v.effectiveBalance.toNat ≤ balance) :
+    -- The base reward is at most the reward of `balance` at the floor `T`.
     base.toNat ≤ balanceRewardAt preset T balance := by
   obtain ⟨v', per, found', perOk, baseValue⟩ := getBaseReward_eq_mul_of_altair altair baseOk
   rw [found] at found'

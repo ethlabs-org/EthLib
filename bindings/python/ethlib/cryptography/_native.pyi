@@ -1471,11 +1471,6 @@ def consensus_reqresp_decode_chunk(name: str, config: dict[str, Any] | None, gen
     """One response chunk at the bounds of its fork, with that fork, the code, context and payload."""
     ...
 
-<<<<<<< HEAD
-def consensus_reqresp_response_valid(name: str, fork: str, protocol: str, request: bytes, items: list[tuple[int | bytes, ...]] | tuple[tuple[int | bytes, ...], ...], genesis_validators_root: bytes | None, /) -> bool:
-||||||| e57de10159afd4
-def consensus_reqresp_response_valid(name: str, fork: str, protocol: str, request: bytes, items: list[tuple[int | bytes, ...]] | tuple[tuple[int | bytes, ...], ...], committee: list[int] | tuple[int, ...], genesis_validators_root: bytes | None, /) -> bool:
-=======
 def consensus_reqresp_read_stream(name: str, config: dict[str, Any] | None, genesis_validators_root: bytes, fork: str, protocol: str, max_chunks: int, data: bytes, /) -> tuple[list[tuple[str, int, bytes, bytes]], str | ConsensusError | tuple[int, bytes | ConsensusError]]:
     """The successful chunks of a response stream, each at its fork's bounds, and why reading stopped."""
     ...
@@ -1485,7 +1480,6 @@ def consensus_reqresp_handle_request(name: str, fork: str, protocol: str, data: 
     ...
 
 def consensus_reqresp_response_valid(name: str, config: dict[str, Any] | None, fork: str, protocol: str, request: bytes, items: list[tuple[int | bytes, ...]] | tuple[tuple[int | bytes, ...], ...], genesis_validators_root: bytes | None, /) -> bool:
->>>>>>> 10ff91e01
     """Whether a response is valid for its request, as a Boolean."""
     ...
 

@@ -4348,32 +4348,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "The JSON response of the header endpoint for a signed block, as a `dict`.\n\nThe first arguments build the store as a fork choice case does.\n\nThe last argument is the SSZ bytes of the signed block."},
@@ -4428,32 +4406,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "The JSON response of the headers endpoint, as a `dict`.\n\nThe first arguments build the store as a fork choice case does.\n\nThen come the SSZ bytes of the signed headers that the node holds, the slot and the parent root."},
@@ -4538,32 +4494,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "The JSON response of the envelope endpoint, as a `dict`.\n\nThe first arguments build the store as a fork choice case does.\n\nThen come the root of the block and the SSZ bytes of the signed envelope."},
@@ -4618,32 +4552,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "The SSZ body of the envelope answer, as `bytes`.\n\nThe arguments are those of the JSON answer."},
@@ -4720,32 +4632,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "The JSON response of the bootstrap endpoint, as a `dict`.\n\nThe first arguments build the store as a fork choice case does.\n\nThen come replacements of values of the configuration of the bootstrap, and the root of the block.\n\nThe fork choice keeps the named configuration, as a fork choice case does."},
@@ -4800,32 +4690,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "The SSZ body of the bootstrap answer, as `bytes`.\n\nThe arguments are those of the JSON answer."},
@@ -4986,32 +4854,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "The JSON response of the attestation data endpoint, as a `dict`.\n\nThe first arguments build the store as a fork choice case does.\n\nThen come the roots not yet verified, the slot and the committee index."},
@@ -5067,32 +4913,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "The JSON response of the payload attestation data endpoint, as a `dict`, or None for 204.\n\nThe first arguments build the store as a fork choice case does.\n\nThen come the slot, and whether the payload and its blob data were seen."},
@@ -5147,32 +4971,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "The JSON response of the fork choice endpoint, as a `dict`.\n\nThe first arguments build the store as a fork choice case does.\n\nThen come the roots not yet verified, and replacements of the configuration or None."},
@@ -5229,6 +5031,8 @@
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "targetBeforeUpgrade", "code": 54},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
    "error_class": "ForkChoiceError",
    "docstring":
@@ -5284,32 +5088,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "The JSON response of the heads endpoint, as a `dict`.\n\nThe first arguments build the store as a fork choice case does.\n\nThen come the roots not yet verified, and replacements of the configuration or None."},
@@ -5364,32 +5146,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "The JSON response of the syncing endpoint, as a `dict`.\n\nThe first arguments build the store as a fork choice case does.\n\nThen come the roots not yet verified, the syncing flag and the offline flag.\n\nLast come replacements of the configuration, or None."},
@@ -5444,32 +5204,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "The events of the fork choice between two stores of a case.\n\nThe first arguments build the store as a fork choice case does.\n\nNext comes the number of first steps that the earlier store takes.\n\nThen come the genesis root, and the roots of the blocks whose payload is not yet verified.\n\nLast come replacements of the configuration, or None."},
@@ -5525,32 +5263,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "The event of the last run of the fast confirmation rule in a case that passed.\n\nThe first arguments build the store as a fork choice case does.\n\nThen come replacements of the configuration, or None.\n\nThe slot of the clock is that of the store at the run.\n\nA case with no run that passed gives code 0."},
@@ -5687,6 +5403,7 @@
       {"constructor": "exitPendingWithdrawal", "code": 77},
       {"constructor": "parentRequestsNotEmpty", "code": 78},
       {"constructor": "wrongParentRequestsRoot", "code": 79},
+      {"constructor": "tooManyOperations", "code": 80},
       {"constructor": "attestationIndexAboveOne", "code": 81},
       {"constructor": "invalidEnvelopeSignature", "code": 82},
       {"constructor": "envelopeWrongBlockRoot", "code": 83},
@@ -5944,32 +5661,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "The answer to each query, against the store after the steps of a fork choice case.\n\nThe arguments are the preset, the fork, the anchor state and the anchor block in SSZ, and the steps.\n\nThen come whether the signature checks run, and the queries."},
@@ -6417,6 +6112,7 @@
       {"constructor": "exitPendingWithdrawal", "code": 77},
       {"constructor": "parentRequestsNotEmpty", "code": 78},
       {"constructor": "wrongParentRequestsRoot", "code": 79},
+      {"constructor": "tooManyOperations", "code": 80},
       {"constructor": "attestationIndexAboveOne", "code": 81},
       {"constructor": "invalidEnvelopeSignature", "code": 82},
       {"constructor": "envelopeWrongBlockRoot", "code": 83},
@@ -6572,32 +6268,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "From Gloas: whether a builder serves a request for a bid.\n\nThe arguments start with a fork choice case, whose steps build the builder's store.\n\nThen come the state, the preferences that the builder knows, and the slot of the request.\n\nThen come the parent hash, the parent root and the key of the request.\n\nBytes that do not decode have code 0, and a value that cannot be read keeps its own code."},
@@ -6653,32 +6327,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "From Gloas: None when a proposer accepts a fetched bid, or the name of the rule that refuses it.\n\nThe arguments start with a fork choice case, whose steps build the proposer's store.\n\nThen come replacements of the configuration of the preset, the state and the requested parent hash.\n\nThen come the preferences that the proposer knows, and the gas limit and requests of the parent.\n\nThe signed bid comes last.\n\nBytes that do not decode have code 0, and a value that cannot be read keeps its own code."},
@@ -8448,6 +8100,7 @@
       {"constructor": "exitPendingWithdrawal", "code": 77},
       {"constructor": "parentRequestsNotEmpty", "code": 78},
       {"constructor": "wrongParentRequestsRoot", "code": 79},
+      {"constructor": "tooManyOperations", "code": 80},
       {"constructor": "attestationIndexAboveOne", "code": 81},
       {"constructor": "invalidEnvelopeSignature", "code": 82},
       {"constructor": "envelopeWrongBlockRoot", "code": 83},
@@ -8544,6 +8197,7 @@
       {"constructor": "exitPendingWithdrawal", "code": 77},
       {"constructor": "parentRequestsNotEmpty", "code": 78},
       {"constructor": "wrongParentRequestsRoot", "code": 79},
+      {"constructor": "tooManyOperations", "code": 80},
       {"constructor": "attestationIndexAboveOne", "code": 81},
       {"constructor": "invalidEnvelopeSignature", "code": 82},
       {"constructor": "envelopeWrongBlockRoot", "code": 83},
@@ -8640,6 +8294,7 @@
       {"constructor": "exitPendingWithdrawal", "code": 77},
       {"constructor": "parentRequestsNotEmpty", "code": 78},
       {"constructor": "wrongParentRequestsRoot", "code": 79},
+      {"constructor": "tooManyOperations", "code": 80},
       {"constructor": "attestationIndexAboveOne", "code": 81},
       {"constructor": "invalidEnvelopeSignature", "code": 82},
       {"constructor": "envelopeWrongBlockRoot", "code": 83},
@@ -8736,6 +8391,7 @@
       {"constructor": "exitPendingWithdrawal", "code": 77},
       {"constructor": "parentRequestsNotEmpty", "code": 78},
       {"constructor": "wrongParentRequestsRoot", "code": 79},
+      {"constructor": "tooManyOperations", "code": 80},
       {"constructor": "attestationIndexAboveOne", "code": 81},
       {"constructor": "invalidEnvelopeSignature", "code": 82},
       {"constructor": "envelopeWrongBlockRoot", "code": 83},
@@ -8831,6 +8487,7 @@
       {"constructor": "exitPendingWithdrawal", "code": 77},
       {"constructor": "parentRequestsNotEmpty", "code": 78},
       {"constructor": "wrongParentRequestsRoot", "code": 79},
+      {"constructor": "tooManyOperations", "code": 80},
       {"constructor": "attestationIndexAboveOne", "code": 81},
       {"constructor": "invalidEnvelopeSignature", "code": 82},
       {"constructor": "envelopeWrongBlockRoot", "code": 83},
@@ -8927,6 +8584,7 @@
       {"constructor": "exitPendingWithdrawal", "code": 77},
       {"constructor": "parentRequestsNotEmpty", "code": 78},
       {"constructor": "wrongParentRequestsRoot", "code": 79},
+      {"constructor": "tooManyOperations", "code": 80},
       {"constructor": "attestationIndexAboveOne", "code": 81},
       {"constructor": "invalidEnvelopeSignature", "code": 82},
       {"constructor": "envelopeWrongBlockRoot", "code": 83},
@@ -9023,6 +8681,7 @@
       {"constructor": "exitPendingWithdrawal", "code": 77},
       {"constructor": "parentRequestsNotEmpty", "code": 78},
       {"constructor": "wrongParentRequestsRoot", "code": 79},
+      {"constructor": "tooManyOperations", "code": 80},
       {"constructor": "attestationIndexAboveOne", "code": 81},
       {"constructor": "invalidEnvelopeSignature", "code": 82},
       {"constructor": "envelopeWrongBlockRoot", "code": 83},
@@ -9119,6 +8778,7 @@
       {"constructor": "exitPendingWithdrawal", "code": 77},
       {"constructor": "parentRequestsNotEmpty", "code": 78},
       {"constructor": "wrongParentRequestsRoot", "code": 79},
+      {"constructor": "tooManyOperations", "code": 80},
       {"constructor": "attestationIndexAboveOne", "code": 81},
       {"constructor": "invalidEnvelopeSignature", "code": 82},
       {"constructor": "envelopeWrongBlockRoot", "code": 83},
@@ -9215,6 +8875,7 @@
       {"constructor": "exitPendingWithdrawal", "code": 77},
       {"constructor": "parentRequestsNotEmpty", "code": 78},
       {"constructor": "wrongParentRequestsRoot", "code": 79},
+      {"constructor": "tooManyOperations", "code": 80},
       {"constructor": "attestationIndexAboveOne", "code": 81},
       {"constructor": "invalidEnvelopeSignature", "code": 82},
       {"constructor": "envelopeWrongBlockRoot", "code": 83},
@@ -9311,6 +8972,7 @@
       {"constructor": "exitPendingWithdrawal", "code": 77},
       {"constructor": "parentRequestsNotEmpty", "code": 78},
       {"constructor": "wrongParentRequestsRoot", "code": 79},
+      {"constructor": "tooManyOperations", "code": 80},
       {"constructor": "attestationIndexAboveOne", "code": 81},
       {"constructor": "invalidEnvelopeSignature", "code": 82},
       {"constructor": "envelopeWrongBlockRoot", "code": 83},
@@ -10215,32 +9877,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "From Bellatrix: whether a block carries a payload other than the empty one.\n\nFrom Gloas: whether the bid of the block names a nonzero block hash."},
@@ -10296,32 +9936,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "From Bellatrix: whether a block may be imported optimistically, given the known blocks.\n\nThe clock is at a slot, and the user sets the number of slots to wait."},
@@ -10377,32 +9995,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "From Bellatrix: the latest node at or above a node that is verified or of genesis.\n\nThe arguments are the names of the preset and the fork, the blocks and the optimistic roots.\n\nThen come the root of a block and the code of the status of its payload in the node.\n\nIt returns the root of the answer and the code of its status."},
@@ -10458,32 +10054,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "From Bellatrix: the optimistic roots after the payload of a block is found valid, as a list.\n\nThe arguments are the names of the preset and the fork, the blocks and the optimistic roots.\n\nThen comes the root of a block."},
@@ -10539,32 +10113,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "From Bellatrix: the optimistic roots after a block is found the first invalid one, as a list.\n\nThe arguments are the names of the preset and the fork, the blocks and the optimistic roots.\n\nThen comes the root of the first invalid block."},
@@ -10620,32 +10172,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "From Bellatrix: whether a node is optimistic, after a run of fork choice steps.\n\nThe first seven arguments are those of the fork choice run.\n\nThen come the optimistic roots, the root of the head of the node and the code of its status."},
@@ -11218,6 +10748,7 @@
       {"constructor": "exitPendingWithdrawal", "code": 77},
       {"constructor": "parentRequestsNotEmpty", "code": 78},
       {"constructor": "wrongParentRequestsRoot", "code": 79},
+      {"constructor": "tooManyOperations", "code": 80},
       {"constructor": "attestationIndexAboveOne", "code": 81},
       {"constructor": "invalidEnvelopeSignature", "code": 82},
       {"constructor": "envelopeWrongBlockRoot", "code": 83},
@@ -11283,32 +10814,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "The handler outcomes of each step of a fork choice case, from an anchor state and block.\n\nEach input gives a nonempty list of outcomes.\n\nAn admitted block gives its admission, then its attestations and slashings.\n\nA rejected block gives only its error.\n\nA rejected handler changes nothing itself, and later handlers still run.\n\nAn invalid verdict still applies its removal, even when the step is rejected.\n\nThe arguments are the preset, the fork, the anchor state and the anchor block in SSZ, and the steps.\n\nThen come whether the signature checks run, and replacements of values of the configuration."},
@@ -11365,6 +10874,8 @@
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "targetBeforeUpgrade", "code": 54},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
    "error_class": "ForkChoiceError",
    "docstring":
@@ -11421,32 +10932,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "Validate the messages of a topic in turn, against the store of an anchor and later blocks.\n\nThe arguments are the names of the preset and the fork, the anchor state and the anchor block.\n\nThen come the later blocks, the finalized checkpoint or none, the topic and the messages.\n\nThen come replacements of values of the configuration, and whether the signature checks run.\n\nEvery topic is specified here up to Heze."},
@@ -11501,32 +10990,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "Answer the requests to pool and publish endpoints in turn.\n\nThe arguments are the names of the preset and the fork, the anchor state and the anchor block.\n\nThen come the later blocks, the finalized checkpoint or none, and the requests.\n\nThen come replacements of values of the configuration, and whether the signature checks run.\n\nEach answer gives its status code, the position and the message of each item that failed.\n\nIt also gives the events of the request, each as the name of its topic and its JSON data."},
@@ -11582,32 +11049,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "The event that an object gives if gossip accepts it, by the name of its gossip topic.\n\nIt runs no gossip validation.\n\nThe arguments are the names of the preset and the fork, the topic and the SSZ bytes of the object.\n\nThe event is its topic and its JSON data, or none for a topic without an event."},
@@ -13303,7 +12748,8 @@
       {"constructor": "noRequest", "code": 302},
       {"constructor": "topicNotAtFork", "code": 303},
       {"constructor": "unknownDigest", "code": 305},
-      {"constructor": "unscheduledDigest", "code": 306}]},
+      {"constructor": "unscheduledDigest", "code": 306},
+      {"constructor": "forkNotSpecified", "code": 307}]},
     {"type": "EthLib.Networking.ReqResp.ReqRespError",
      "codes":
      [{"constructor": "varint", "code": 1},
@@ -13334,7 +12780,8 @@
       {"constructor": "noRequest", "code": 302},
       {"constructor": "topicNotAtFork", "code": 303},
       {"constructor": "unknownDigest", "code": 305},
-      {"constructor": "unscheduledDigest", "code": 306}]},
+      {"constructor": "unscheduledDigest", "code": 306},
+      {"constructor": "forkNotSpecified", "code": 307}]},
     {"type": "EthLib.Networking.ReqResp.ReqRespError",
      "codes":
      [{"constructor": "varint", "code": 1},
@@ -13358,13 +12805,7 @@
    "The SSZ bytes of a request at a fork, or its error and the error chunk of the response.\n\nThe arguments are the name of the preset and the configuration, the fork, the ID and the request.\n\nThe fork must define the protocol, and the payload must deserialize as its request type.\n\nA protocol without request content takes no bytes, and gives empty bytes."},
   {"summary": "Whether a response is valid for its request, as a Boolean.",
    "signature":
-<<<<<<< HEAD
-   "(name: str, fork: str, protocol: str, request: bytes, items: list[tuple[int | bytes, ...]] | tuple[tuple[int | bytes, ...], ...], genesis_validators_root: bytes | None) -> bool",
-||||||| e57de10159afd4
-   "(name: str, fork: str, protocol: str, request: bytes, items: list[tuple[int | bytes, ...]] | tuple[tuple[int | bytes, ...], ...], committee: list[int] | tuple[int, ...], genesis_validators_root: bytes | None) -> bool",
-=======
    "(name: str, config: dict[str, Any] | None, fork: str, protocol: str, request: bytes, items: list[tuple[int | bytes, ...]] | tuple[tuple[int | bytes, ...], ...], genesis_validators_root: bytes | None) -> bool",
->>>>>>> 10ff91e01
    "sequence_reader": "list_or_tuple",
    "operation": "EthLib.Consensus.Exports.reqRespResponseValidExport",
    "method": "consensus_reqresp_response_valid",
@@ -13459,13 +12900,7 @@
       {"constructor": "activeFieldsWordWidth", "code": 78}]}],
    "error_class": "ConsensusError",
    "docstring":
-<<<<<<< HEAD
-   "Whether a response is valid for its request, as a Boolean.\n\nThe arguments are the name of the preset and the configuration, the fork and the protocol ID.\n\nThey go on with the request as SSZ bytes and the items of the response.\n\nEach item is the tuple of what the check reads, in the order of the fields of its form.\n\nA block is its slot, parent root and root; a sidecar its slot, block root and index.\n\nAn envelope is its slot, block root, parent hash and block hash.\n\nA light client update is the slot of its attested header and the fork digest of its chunk.\n\nA light client bootstrap is the slot and root of its beacon header and the fork digest of its chunk.\n\nThe root of the genesis validators is read only for light clients, and must then be given.\n\nA protocol without a check of its response, such as status, has code 0."},
-||||||| e57de10159afd4
-   "Whether a response is valid for its request, as a Boolean.\n\nThe arguments are the name of the preset and the configuration, the fork and the protocol ID.\n\nThey go on with the request as SSZ bytes, the items of the response and the committee.\n\nEach item is the tuple of what the check reads, in the order of the fields of its form.\n\nA block is its slot, parent root and root; a sidecar its slot, block root and index.\n\nAn envelope is its slot, block root, parent hash and block hash.\n\nAn inclusion list is its slot, validator index and dependent root.\n\nA light client update is the slot of its attested header and the fork digest of its chunk.\n\nA light client bootstrap is the slot and root of its beacon header and the fork digest of its chunk.\n\nThe committee is read only for inclusion lists, and must then have one validator per seat.\n\nThe root of the genesis validators is read only for light clients, and must then be given.\n\nA protocol without a check of its response, such as status, has code 0."},
-=======
    "Whether a response is valid for its request, as a Boolean.\n\nThe arguments are the name of the preset and the configuration, the replacements and the fork.\n\nThen come the protocol ID, the request as SSZ bytes and the items of the response.\n\nThe configuration of the name holds, with the replacements that a `dict` gives.\n\nEach item is the tuple of what the check reads, in the order of the fields of its form.\n\nA block is its slot, parent root and root; a sidecar its slot, block root and index.\n\nAn envelope is its slot, block root, parent hash and block hash.\n\nA light client update is the slot of its attested header and the fork digest of its chunk.\n\nA light client bootstrap is the slot and root of its beacon header and the fork digest of its chunk.\n\nThe root of the genesis validators is read only for light clients, and must then be given.\n\nA protocol without a check of its response, such as status, has code 0."},
->>>>>>> 10ff91e01
   {"summary": "The largest length of the payload of a gossip topic at a fork.",
    "signature": "(name: str, fork: str, topic: str) -> int",
    "sequence_reader": null,
@@ -19365,36 +18800,8 @@
       {"constructor": "tooDeepReorg", "code": 38006}]}],
    "error_class": "EngineError",
    "docstring":
-<<<<<<< HEAD
-   "The responses to a script of Engine API requests, from a node that knows one block.\n\nThe arguments are the configuration, the state after the block and the block.\n\nThen come the two totals and the requests.\n\nThe result has the response and the forkchoice state of the node after each request."},
-  {"summary":
-||||||| e57de10159afd4
-   "The responses to a script of Engine API requests, from a node that knows one block.\n\nThe arguments are the configuration, the state after the block and the block.\n\nThen come the two totals and the requests.\n\nThe result has the response and the forkchoice state of the node after each request."},
-  {"summary":
-   "The answer to an `engine_getInclusionListV1` request, from the candidates of the node.",
-   "signature":
-   "(candidates: list[bytes] | tuple[bytes, ...], request: dict[str, Any]) -> list[str]",
-   "sequence_reader": "list_or_tuple",
-   "operation": "EthLib.Engine.Exports.getInclusionListExport",
-   "method": "engine_get_inclusion_list",
-   "errors":
-   [{"type": "EthLib.Engine.EngineError",
-     "codes":
-     [{"constructor": "invalidParams", "code": 32602},
-      {"constructor": "unsupportedFork", "code": 38005},
-      {"constructor": "invalidForkchoiceState", "code": 38002},
-      {"constructor": "tooLargeRequest", "code": 38004},
-      {"constructor": "invalidPayloadAttributes", "code": 38003},
-      {"constructor": "unknownPayload", "code": 38001},
-      {"constructor": "tooDeepReorg", "code": 38006}]}],
-   "error_class": "EngineError",
-   "docstring":
-   "The answer to an `engine_getInclusionListV1` request, from the candidates of the node.\n\nThe arguments are the candidates, in the order that the node prefers, and the request."},
-  {"summary":
-=======
    "The responses to a script of Engine API requests, from a node that knows one block.\n\nThe arguments are the configuration, the state after the block and the block.\n\nThen come the two totals and the requests.\n\nThe result has the response, the forkchoice state and the custody columns after each request."},
   {"summary":
->>>>>>> 10ff91e01
    "The answer to an `engine_exchangeCapabilities` request: the methods that EthLib defines.",
    "signature": "(request: dict[str, Any]) -> list[str]",
    "sequence_reader": null,
@@ -19630,32 +19037,10 @@
       {"constructor": "notInPtc", "code": 40},
       {"constructor": "ptcVoteNotCurrent", "code": 41},
       {"constructor": "invalidPayloadAttestation", "code": 42},
-<<<<<<< 0ee9e77f093525c4df09743e62427d593a104263
-<<<<<<< HEAD
       {"constructor": "supportDiscountAboveMaximum", "code": 53},
       {"constructor": "targetBeforeUpgrade", "code": 54},
-      {"constructor": "ptcPositionOutOfRange", "code": 55}]}],
-||||||| e57de10159afd4
-      {"constructor": "unknownInclusionListSatisfaction", "code": 43},
-      {"constructor": "futureInclusionList", "code": 44},
-      {"constructor": "inclusionListTooOld", "code": 45},
-      {"constructor": "invalidInclusionListSize", "code": 46},
-      {"constructor": "emptyInclusionListTransaction", "code": 47},
-      {"constructor": "dependentBlockTooLate", "code": 48},
-      {"constructor": "notPossibleDependentBlock", "code": 49},
-      {"constructor": "notInInclusionListCommittee", "code": 50},
-      {"constructor": "invalidInclusionListSignature", "code": 51},
-      {"constructor": "payloadNotOptimistic", "code": 52},
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
->>>>>>> 10ff91e01
-||||||| 0ad0b3a1c5de73
-      {"constructor": "supportDiscountAboveMaximum", "code": 53}]}],
-=======
-      {"constructor": "supportDiscountAboveMaximum", "code": 53},
+      {"constructor": "ptcPositionOutOfRange", "code": 55},
       {"constructor": "attesterSlashingsDisabled", "code": 61}]}],
->>>>>>> 7faf2bc9f
    "error_class": "ForkChoiceError",
    "docstring":
    "From Bellatrix: the 32 bytes of the finalized block hash of a store.\n\nThe arguments are the preset, the fork, the anchor state and the anchor block, and the steps.\n\nThen come whether the signature checks run, and replacements of values of the configuration."},

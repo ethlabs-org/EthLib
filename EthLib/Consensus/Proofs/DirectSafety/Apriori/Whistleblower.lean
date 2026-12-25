@@ -107,14 +107,21 @@ private theorem slashing_step_support {config : Config} {checks : SignatureCheck
 
 /-- At every fork, replay newly slashes an index at most once and only if the run does. -/
 private theorem slashing_run_count_le {config : Config} {checks : SignatureChecks}
+    -- A run from `g` to `x`.
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
+    -- A run from `x` to `y`, where `g` is a genesis state.
     (tail : Run config checks x y) (genesis : Genesis (config := config) (checks := checks) g)
+    -- The epoch of `y` is at most `high + 1`.
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    -- The replay of the later run through `high` records `events`.
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    -- A registry position.
     (i : Nat) :
+    -- Count the events that newly slash the validator at that position.
     (events.countP fun e =>
       !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
         (e.after.state.validators.data[i]?.map (·.slashed)).getD false) ≤
+      -- That count is at most 1 if it is slashed at `y`, and 0 otherwise.
       if (y.state.validators.data[i]?.map (·.slashed)).getD false then 1 else 0 := by
   induction tail generalizing events with
   | nil => cases replayed; simp
@@ -147,19 +154,27 @@ private theorem slashing_run_count_le {config : Config} {checks : SignatureCheck
 
 /-- At every fork, step input bounds support one charge per newly slashed index. -/
 private theorem slashing_run_support {config : Config} {checks : SignatureChecks}
+    -- A run from `g` to `x`.
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
+    -- A run from `x` to `y`, where `g` is a genesis state.
     (tail : Run config checks x y) (genesis : Genesis (config := config) (checks := checks) g)
+    -- An epoch bound, a set of positions and a charge for each position.
     (high : Nat) (keys : Finset Nat) (charge : Nat → Nat)
+    -- Each step of the later run that newly slashes a position finds it in `keys`.
     (bounded : ∀ {a b} (step : Step config checks a b), tail.Contains step →
       ∀ i ∈ Finset.range b.state.validators.data.size,
         (!(a.state.validators.data[i]?.map (·.slashed)).getD false &&
           (b.state.validators.data[i]?.map (·.slashed)).getD false) = true →
         i ∈ keys ∧
+          -- Its charge covers the whistleblower reward of its effective balance.
           effectiveAt a i /
             (EthLib.Consensus.parameters preset a.fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat ≤
               charge i)
+    -- The replay of the later run through `high` records `events`.
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    -- The credit limit of each slashing event is bounded.
     ∀ e ∈ events, (if e.source = .slashings then e.creditLimit else 0) ≤
+      -- The bound is the sum of the charges of the positions that it newly slashes.
       ∑ i ∈ keys, if !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
           (e.after.state.validators.data[i]?.map (·.slashed)).getD false then charge i else 0 := by
   induction tail generalizing events with
@@ -611,12 +626,19 @@ theorem single_balanceEvents {u v : ForkedBeaconState preset}
 
 A position new in the step starts from nothing. -/
 private theorem step_weight {g u v : ForkedBeaconState preset}
+    -- A run from the genesis state `g` to `u`.
     (shared : Run config checks g u) (genesis : Genesis (config := config) (checks := checks) g)
+    -- A step from `u` to `v`, which ends before Izar.
     (step : Step config checks u v) (early : v.fork < .izar)
+    -- The step does not cross the upgrade to Izar.
     (within : IzarUncrossed u.fork v.fork)
+    -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The balance events of the step are `events`, and `i` is a registry position.
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) (i : Nat) :
+    -- The weight at `v` is bounded.
     weight v i ≤
+      -- The bound is the weight at `u`, or 0 for a new position, plus the credits.
       (if i < u.state.validators.data.size then weight u i else 0) + creditOf events i := by
   let run : Run config checks u v := Run.nil.snoc step
   have covered := coverage_run run within _ (Nat.le_succ _) (single_balanceEvents step replayed)
@@ -758,11 +780,17 @@ private theorem step_base_split {g u v : ForkedBeaconState preset}
 
 That weight is the weight of the keys that leave the slashable base in the step. -/
 private theorem step_slashing_le {g u v : ForkedBeaconState preset}
+    -- A run from the genesis state `g` to `u`.
     (shared : Run config checks g u) (genesis : Genesis (config := config) (checks := checks) g)
+    -- A step from `u` to `v` before Izar, with the caps of the preset in order.
     (step : Step config checks u v) (caps : CapOrder preset) (early : v.fork < .izar)
+    -- The state `u` is from Electra.
     (electra : .pectra ≤ u.fork)
+    -- The balance events of the step are `events`.
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
+    -- Take `WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA` times the slashing credits.
     preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat * slashCredits events ≤
+      -- That is at most the weight at `u` of the keys that leave the slashable base.
       ∑ i ∈ Finset.range u.state.validators.data.size,
         if pooled u i && !pooled v i then weight u i else 0 := by
   have holds := (run_justified_separated shared genesis).1
@@ -1465,12 +1493,19 @@ private theorem slot_credits_le {g u v : ForkedBeaconState preset}
 
 The credits are its fund and deposit funding credits, less `WQ` times its slashing credits. -/
 private theorem step_base_bound {g u v : ForkedBeaconState preset}
+    -- A run from the genesis state `g` to `u`.
     (shared : Run config checks g u) (genesis : Genesis (config := config) (checks := checks) g)
+    -- A step from `u` to `v` before Izar, with the caps of the preset in order.
     (step : Step config checks u v) (caps : CapOrder preset) (early : v.fork < .izar)
+    -- The state `u` is from Electra.
     (electra : .pectra ≤ u.fork)
+    -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The balance events of the step are `events`.
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
+    -- Take `WQ` times the slashing credits, plus the slashable base at `v`.
     preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat * slashCredits events + slashableBase v ≤
+      -- That is at most the base at `u` plus the fund and deposit funding credits.
       slashableBase u + (events.map fundCredit).sum + (events.map funding_deposit_credit).sum := by
   have split := step_base_split shared genesis step caps early delay replayed
   rw [creditOf_exchange] at split

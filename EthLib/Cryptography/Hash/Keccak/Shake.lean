@@ -54,8 +54,26 @@ def shake256 (msg : ByteArray) (length : Nat) : ByteArray :=
 
 /-- SHAKE256 of a byte string, with its `n` bytes of output as a vector. -/
 def shake256Vector (msg : ByteArray) (n : Nat) : Vector UInt8 n :=
-  -- Byte `i` of the vector is byte `i` of the output, which has `n` bytes.
   let out := shake256 msg n
-  Vector.ofFn fun i => out.get! i
+  have size : out.size = n := by
+    -- The squeezing phase appends one byte for each byte asked for.
+    have squeezed (k : Nat) : ∀ (S : State) (p : Nat) (start : ByteArray),
+        (Internal.squeezeBytes keccakF RATE_256 k S p start).size = start.size + k := by
+      induction k with
+      | zero => exact fun _ _ _ => rfl
+      | succ k ih =>
+        intro S p start
+        rw [Internal.squeezeBytes]
+        split
+        · rw [ih, ByteArray.size_push]
+          omega
+        · split
+          · rename_i last
+            rw [ByteArray.size_push, last]
+          · rw [ih, ByteArray.size_push]
+            omega
+    -- The output starts empty.
+    exact (squeezed n _ _ _).trans (Nat.zero_add n)
+  ⟨out.data, size⟩
 
 end EthLib.Cryptography.Hash.Keccak

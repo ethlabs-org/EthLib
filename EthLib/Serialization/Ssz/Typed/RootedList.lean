@@ -273,11 +273,6 @@ namespace RootedForkList
 variable {switch fork : Fork} {α : Type} {codec : SszType α} {limit : Nat}
   {progressive : Option Nat}
 
-/-- Before the switch, a rooted list stays within its limit. -/
-theorem size_le (l : RootedForkList switch fork α limit progressive) (before : fork < switch) :
-    l.data.size ≤ limit :=
-  le_of_forkLimit l.bound before
-
 /-- A list with the levels of its trees, built from the leaves up on their first read. -/
 def ofData (data : Array α)
     (bound : withinBound (forkLimit switch fork limit progressive) data.size) :

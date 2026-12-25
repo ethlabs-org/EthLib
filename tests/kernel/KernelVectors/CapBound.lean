@@ -39,7 +39,7 @@ def capBoundKey (high : UInt8) (effective : Gwei) : Validator where
 /-- A key storing 8,192 ETH, at 8,192 ETH, exceeds the cap read before PQ: 2,048 ETH at Heze. -/
 theorem capBound_pre_pq_reading_fails :
     ¬ (capBoundKey 0x20 8192000000000).effectiveBalance ≤
-      withdrawalMaxEffectiveBalance Preset.mainnet .hegota (capBoundKey 0x20 8192000000000) := by
+      maxEffectiveBalanceAtFork Preset.mainnet .hegota (capBoundKey 0x20 8192000000000) := by
   decide
 
 /-- The record after the direct upgrade without a registration. -/
@@ -50,18 +50,18 @@ def capBoundUpgraded (high : UInt8) (effective : Gwei) : Validator :=
 /-- At 8,192 ETH the key exceeds the 2,048 ETH cap that the upgrade stored. -/
 theorem capBound_pq_reading_fails :
     ¬ (capBoundUpgraded 0x20 8192000000000).effectiveBalance ≤
-      withdrawalMaxEffectiveBalance Preset.mainnet .pq (capBoundUpgraded 0x20 8192000000000) := by
+      maxEffectiveBalanceAtFork Preset.mainnet .pq (capBoundUpgraded 0x20 8192000000000) := by
   decide
 
 /-- A key at 2,048 ETH meets the PQ cap, whatever count it stores. -/
 theorem capBound_pq_electra_holds :
     (capBoundUpgraded 0x20 2048000000000).effectiveBalance ≤
-      withdrawalMaxEffectiveBalance Preset.mainnet .pq (capBoundUpgraded 0x20 2048000000000) := by
+      maxEffectiveBalanceAtFork Preset.mainnet .pq (capBoundUpgraded 0x20 2048000000000) := by
   decide
 
 /-- The fork permits 8,192 ETH, but the four unregistered keys each keep a 2,048 ETH cap. -/
 theorem capBound_eq_cap_pq_cases : ∀ high ∈ [0x20, 0x08, 0x00, 0xff],
     capBoundAt Preset.mainnet .pq (capBoundUpgraded high 0) = 8192000000000 ∧
-      withdrawalMaxEffectiveBalance Preset.mainnet .pq (capBoundUpgraded high 0) =
+      maxEffectiveBalanceAtFork Preset.mainnet .pq (capBoundUpgraded high 0) =
         2048000000000 := by
   decide

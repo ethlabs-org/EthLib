@@ -395,6 +395,7 @@ private theorem effective_loss_le_of_routed_floor
     (floor : ∀ p ∈ tail.balancePath,
       -- That bound is the smaller of the key's effective balance and balance at `x`.
       min (effectiveAt x i) (actualBalanceAt x i) ≤ actualBalanceAt p i + debt)
+    -- The branch ends before PQ.
     (early : y.fork < .pq) :
     -- The effective balance at `x` is at most the one at `y` plus its slack at `x` and `debt`.
     effectiveAt x i ≤ effectiveAt y i + (effectiveAt x i - actualBalanceAt x i) + debt +

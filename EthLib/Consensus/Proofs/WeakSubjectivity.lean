@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Churn
 public import EthLib.Consensus.Proofs.Containers.Block
 public import EthLib.Consensus.Proofs.Time
 public import EthLib.Consensus.WeakSubjectivity
+public import EthLib.Serialization.Proofs.Ssz.Typed.RootedList
 import EthLib.Consensus.Proofs.Transition.FfgStake
 import Batteries.Data.UInt
 
