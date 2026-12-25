@@ -156,7 +156,11 @@ theorem steady_stayers_le {g x y : ForkedBeaconState preset}
 
 A penalty is at most what the same flag would pay, so the penalties `P` are earned like rewards.
 
-Their recurrence reads the rewards `Q` and the slashings `S` of the window, which `WindowPaid` bounds.
+Their recurrence reads the rewards `Q` and the whistleblower rewards `S` of the window.
+
+`Q` is within `paidWithin`, and `S` is a share of the base and that bound.
+
+That is the form of the rewards' own recurrence.
 
 Then the penalties, over the root less what the payments use up, fit the reward base. -/
 theorem le_paidWithin_of_penalties {P Q S root : Nat} {o : StakeSeen} {W A : Nat}
@@ -165,31 +169,31 @@ theorem le_paidWithin_of_penalties {P Q S root : Nat} {o : StakeSeen} {W A : Nat
     (penalties : P * root ≤ earned config preset o W A +
       (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W * (Q + S))
     (rewards : Q ≤ paidWithin config preset o W A root)
-    (slashings : S ≤ slashingWithin config preset o W A root) :
+    (slashings : S * (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1) ≤
+      o.registry + fundedWithin config preset o W A + paidWithin config preset o W A root) :
     P ≤ paidWithin config preset o W A root := by
   have open_ : ¬ root ≤ rootSpend config preset o W := Nat.not_le.mpr enough
   have paidEq : paidWithin config preset o W A root =
       rewardBase config preset o W A / (root - rootSpend config preset o W) := by
     unfold paidWithin
     simp only [open_, ↓reduceIte]
-  rw [paidEq] at rewards ⊢
+  rw [paidEq] at rewards slashings ⊢
   rw [Nat.le_div_iff_mul_le (by omega)]
-  unfold slashingWithin at slashings
-  rw [paidEq] at slashings
-  unfold rootSpend at enough ⊢
-  unfold rewardBase at paidEq ⊢
-  dsimp only at enough paidEq ⊢
+  clear paidEq
+  unfold rootSpend at enough rewards slashings ⊢
+  unfold rewardBase at rewards slashings ⊢
+  dsimp only at enough rewards slashings ⊢
   generalize (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W = all
-    at penalties enough paidEq ⊢
+    at penalties enough rewards slashings ⊢
   generalize preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1 = q
-    at quotient slashings enough paidEq ⊢
-  generalize o.registry + fundedWithin config preset o W A = B at slashings paidEq ⊢
-  generalize earned config preset o W A = N at penalties paidEq ⊢
+    at quotient slashings enough rewards ⊢
+  generalize o.registry + fundedWithin config preset o W A = B at slashings rewards ⊢
+  generalize earned config preset o W A = N at penalties rewards slashings ⊢
   generalize hp : (N + all * (B / q + 1)) / (root - (all + all / q + 1)) = p
-    at rewards slashings ⊢
+    at rewards slashings
   -- The slashings, rounded up, cost at most the base share and a share of the rewards bound.
   have share : S ≤ B / q + 1 + p / q := by
-    refine Nat.le_trans slashings ?_
+    refine Nat.le_trans ((Nat.le_div_iff_mul_le quotient).mpr slashings) ?_
     refine Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul quotient).mpr ?_)
     have hB := Nat.lt_div_mul_add (a := B) quotient
     have hP := Nat.lt_div_mul_add (a := p) quotient
@@ -213,32 +217,18 @@ theorem le_paidWithin_of_penalties {P Q S root : Nat} {o : StakeSeen} {W A : Nat
     have : all * (Q + S) = all * Q + all * S := by ring
     have : p * (all + all / q + 1) = all * p + p * (all / q + 1) := by ring
     omega
-  -- The rewards bound is the floor of the base over the open root, so one more passes the base.
-  have floor : (N + all * (B / q + 1)) < (p + 1) * (root - (all + all / q + 1)) := by
+  -- `p` times the open root is within the base, and `P` times the root within it and `p` spent.
+  generalize hd : root - (all + all / q + 1) = d at hp ⊢
+  have spentEq : root = d + (all + all / q + 1) := by omega
+  have under : p * d ≤ N + all * (B / q + 1) := by
     rw [← hp]
-    exact Nat.lt_succ_mul_div_of_pos (by omega) |>.trans_eq' rfl |> fun h => by
-      have := Nat.lt_div_mul_add (a := N + all * (B / q + 1))
-        (b := root - (all + all / q + 1)) (by omega)
-      rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm]
-      omega
-  by_contra above
-  have big : p + 1 ≤ P := by
-    by_contra small
-    have : P ≤ p := by omega
-    have := Nat.mul_le_mul_right (root - (all + all / q + 1)) this
-    have : (N + all * (B / q + 1)) / (root - (all + all / q + 1)) *
-        (root - (all + all / q + 1)) ≤ N + all * (B / q + 1) := Nat.div_mul_le_self _ _
-    rw [hp] at this
-    omega
-  -- `P` times the root is at most the base and `p` times what the payments use up.
-  have split : root = (root - (all + all / q + 1)) + (all + all / q + 1) := by omega
+    exact Nat.div_mul_le_self _ _
   have total : P * root ≤ N + all * (B / q + 1) + p * (all + all / q + 1) := by omega
-  have lower := Nat.mul_le_mul_right (root - (all + all / q + 1)) big
-  have expand : P * root = P * (root - (all + all / q + 1)) + P * (all + all / q + 1) := by
-    conv_lhs => rw [split]
-    ring
-  have more := Nat.mul_le_mul_right (all + all / q + 1) (Nat.le_of_succ_le big)
-  omega
+  rw [spentEq, Nat.mul_add] at total
+  by_cases small : P ≤ p
+  · exact (Nat.mul_le_mul_right d small).trans under
+  · have more := Nat.mul_le_mul_right (all + all / q + 1) (Nat.le_of_not_le small)
+    omega
 
 open Apriori.Internal in
 /-- **`Run.penaltyDebits_inactivity` with the floor on the total only before the end.**
@@ -593,5 +583,104 @@ theorem BoundedBefore.rates (order : ExitChurnOrder config) {x u : ForkedBeaconS
       computed,
     fun step member _ _ computed =>
       consolidationChurnLimit_le_capAt order (totals step member) computed⟩
+
+/-! ## The inactivity penalties of one key -/
+
+/-- **An inactivity update raises a score by at most the bias**, whatever the recovery rate. -/
+theorem processInactivityUpdates_score_le {f : Fork} {state after : BeaconState preset f}
+    {altair : .altair ≤ f} (computed : processInactivityUpdates config state altair = .ok after)
+    {j b : Nat}
+    (scored : ∀ s, (state.inactivityScores altair).data[j]? = some s → s.toNat ≤ b) :
+    ∀ s, (after.inactivityScores altair).data[j]? = some s →
+      s.toNat ≤ b + config.INACTIVITY_SCORE_BIAS.toNat := by
+  intro s found
+  by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
+  · rw [processInactivityUpdates_genesis altair genesis, Except.ok.injEq] at computed
+    subst computed
+    have := scored s found
+    omega
+  obtain ⟨eligible, -, others, each⟩ := processInactivityUpdates_scores genesis computed
+  by_cases named : ∃ index ∈ eligible, index.toNat = j
+  · obtain ⟨index, member, rfl⟩ := named
+    obtain ⟨hitters, leak, old, new, -, -, foundOld, foundNew, value⟩ := each index member
+    rw [found, Option.some.injEq] at foundNew
+    subst foundNew
+    have oldLe := scored old foundOld
+    split at value <;> split at value <;> omega
+  · have kept := others j fun index listed same => named ⟨index, listed, same⟩
+    rw [found] at kept
+    have := scored s kept.symm
+    omega
+
+/-- **From PQ, a slot's inactivity penalty at a position, times the quotient.**
+
+It is at most the effective balance at the slot's input times the score bound there plus the bias.
+
+The pass reads the registry of the slot's input and the scores after one update. -/
+theorem Step.inactivityPenalty_mul_le {g m z : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g m) (pq : .pq ≤ m.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (ok : advanceSlotAcross config checks m = .ok z) {j b : Nat}
+    (inside : j < m.state.validators.data.size)
+    (scored : ∀ (altair : .altair ≤ m.fork) s,
+      (m.state.inactivityScores altair).data[j]? = some s → s.toNat ≤ b) :
+    Step.inactivityPenalty j (Step.slot ok) * inactivityQuotient preset config ≤
+      effectiveAt m j * (b + config.INACTIVITY_SCORE_BIAS.toNat) := by
+  have altair : .altair ≤ m.fork := Nat.le_trans (by decide) pq
+  have holds := history.invariant genesis.invariant
+  by_cases succ : epochAt z = epochAt m + 1
+  swap
+  · simp [Step.inactivityPenalty, succ]
+  cases cachedOk : processSlot m.state with
+  | error _ => simp [Step.inactivityPenalty, succ, cachedOk]
+  | ok cached =>
+  cases justOk : processJustificationAndFinalization cached with
+  | error _ => simp [Step.inactivityPenalty, succ, cachedOk, inactivityEntryAt, altair, justOk]
+  | ok just =>
+  cases updateOk : processInactivityUpdates config just altair with
+  | error _ =>
+    simp [Step.inactivityPenalty, succ, cachedOk, inactivityEntryAt, altair, justOk, updateOk]
+  | ok pass =>
+  cases deltasOk : getInactivityPenaltyDeltas config pass with
+  | error _ =>
+    simp [Step.inactivityPenalty, succ, cachedOk, inactivityEntryAt, altair, justOk, updateOk,
+      deltasOk]
+  | ok deltas =>
+  obtain ⟨rewards, penalties⟩ := deltas
+  have entry : Step.inactivityPenalty j (Step.slot ok) = (penalties.getD j 0).toNat := by
+    simp [Step.inactivityPenalty, succ, cachedOk, inactivityEntryAt, altair, justOk, updateOk,
+      deltasOk]
+  rw [entry]
+  have justified : EpochStage.Edge config checks .justification cached just := justOk
+  have updated : EpochStage.Edge config checks .inactivity just pass := by
+    simpa only [EpochStage.Edge, altair, ↓reduceDIte] using updateOk
+  obtain ⟨validators, -, -, -, indexKept⟩ := epochPass_kept lookahead cachedOk justified updated
+  have insidePass : j < pass.validators.data.size := by rw [validators]; exact inside
+  obtain ⟨matching, -, perPosition⟩ :=
+    getInactivityPenaltyDeltas_getD_of_altair altair (indexKept holds.registryIndexable) deltasOk
+  obtain ⟨eligible, -, -, free, charged⟩ := perPosition j insidePass
+  by_cases pays : eligible = true ∧ j.toUInt64 ∉ matching
+  · obtain ⟨score, found, value⟩ := charged pays.1 pays.2
+    rw [value, (pq_penalty_constants (preset := preset) (config := config) pq).2]
+    -- The pass reads the effective balance of the slot's input.
+    have effective : (pass.validators.data[j]'insidePass).effectiveBalance.toNat =
+        effectiveAt m j := by
+      have read : m.state.validators.data[j]? = some (pass.validators.data[j]'insidePass) := by
+        rw [← validators]
+        exact Array.getElem?_eq_getElem insidePass
+      simp [effectiveAt, read]
+    -- The score after the update is at most the bound plus the bias.
+    obtain ⟨_, cachedEq⟩ := processSlot_ok cachedOk
+    have scoreLe := processInactivityUpdates_score_le updateOk (b := b) (fun s within => by
+      rw [processJustificationAndFinalization_inactivityScores justOk, cachedEq] at within
+      exact scored altair s within) score found
+    rw [effective]
+    exact (Nat.div_mul_le_self _ _).trans (Nat.mul_le_mul_left _ scoreLe)
+  · have zero := free (by
+      by_cases e : eligible = true
+      · exact .inr (Classical.not_not.mp fun no => pays ⟨e, no⟩)
+      · exact .inl (by simpa using e))
+    rw [zero]
+    simp
 
 end EthLib.Consensus.DirectSafety
