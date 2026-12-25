@@ -14107,8 +14107,27 @@ The theorem assumes three of the facts on the payments at the end state, which h
 `PaymentFacts.chainSteps` carries them along chain steps within one fork, with at least two slots in an epoch and at most `2^40` entries in each registry.
 `advanceSlot_paymentRelease_iff` (`Consensus/Proofs/ProposerPayment.lean`) gives the test of that step.
 It releases the slot exactly when the weight before the step reaches the quorum read on that state.
-The withhold theorem covers only that release by quorum.
-A block that settles a delivered payload of the withheld block pays the bid on another path, and the theorem does not exclude it.
+`Execution.slotPaymentNotReleased_of_withheld` covers only that release by quorum, and not a child block that applies the payload.
+
+`Execution.paymentNotReleased_of_withheld` (`Consensus/Proofs/ForkChoice/BuilderWithhold.lean`) covers both routes, so it states builder withhold safety whole.
+It takes a run that starts at the state of the late block and goes through the end of the next epoch.
+The conclusion is about the steps of that run itself, and not about some list of releases that fits its first and last state.
+At each end of an epoch in the run, the payment of the late block does not reach the quorum.
+Each block of the run releases at most the payment of its parent, and that payment is not the one of the late block.
+The list of a block is exact, since the queue after the step of the parent payload is the queue before it with the withdrawals of that list.
+The exact list of the last slot step does not hold the payment either.
+Once another block follows, the payment is closed, so no later step releases it either.
+If no block follows by then, the payment can stay open for the first child.
+An honest store accepts such a child on the payload only after a signed envelope verified that payload.
+Besides the premises on the votes and the dishonest stake above, the theorem follows the store of one honest validator.
+That store holds the late block, and each block of the run whose parent is the late block.
+No envelope that this validator received for the late block has a valid signature of the builder, as `verifyExecutionPayloadEnvelopeSignature` checks it on the state of the block.
+Envelopes with a bad signature may arrive, since anyone can send one.
+The store accepts a child that builds on the payload only once it has verified that payload, and only a signed envelope verifies it.
+So the child builds on the parent without its payload, and the state settles no payment (`Store.Reachable.parentVerified_or_anchor`, `Consensus/Proofs/ForkChoice/StoreEntries.lean`).
+The late block must come after the anchor block, and its state root must not be zero.
+A zero state root would be a preimage of zero, but no theorem here assumes that none exists.
+The theorem assumes the facts on the payments at the state of the late block, and a run within one fork.
 
 `Run.slotPaymentWeight_ge` (`Consensus/Proofs/PaymentWeight.lean`) bounds that weight from below.
 Along a run from Gloas that starts after the slot, the weight grows by at least the stake of a set of voters.

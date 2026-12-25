@@ -9,6 +9,14 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, builder withhold safety of EIP-7732 now covers both ways to pay for a late block (part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
+  `Execution.paymentNotReleased_of_withheld` (new, `Consensus/Proofs/ForkChoice/BuilderWithhold.lean`) shows that no slot or block of a run releases its payment through the end of the next epoch.
+  An honest store must follow the chain, and must have received no envelope for the block with a valid signature of the builder.
+  The dishonest stake in the committees of the slot must stay below the quorum.
+  `Store.Reachable.parentVerified_or_anchor` (new, `Consensus/Proofs/ForkChoice/StoreEntries.lean`) states that a reachable store verified the payload of each full parent of a held block other than the anchor.
+  `stored_latestBid` (`Consensus/Proofs/ForkChoice/BuilderReveal.lean`) is now public.
+  No existing statement changes.
+
 - In Lean, from Gloas, a payment whose votes reach the quorum is released once, or a slashing of its proposer cancels it ([#7297](https://github.com/ethereum/EthLib/pull/7297), part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
   Take a run that starts after the slot of the block, with the payment funded at its start.
   The payment is released exactly once and the withdrawal read at the start is queued, unless a block first slashes the proposer that the payment names.
