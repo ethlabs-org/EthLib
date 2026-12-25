@@ -1071,4 +1071,41 @@ theorem Run.liveEntries_eq_zero {x y : ForkedBeaconState preset}
     have here : live n j = false := dead pre step .nil rfl
     simp [Run.liveEntries, prev, here]
 
+/-! ## The keys that leave the count -/
+
+/-- **A departure charge of a run comes from one step**, which assigns the exit it charges.
+
+The validator has no exit at the step's input and one at its output.
+
+The charge reads its effective balance at the input, and the exit at the output. -/
+theorem Run.split_of_mem_departureCharges {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) {c : DepartureCharge} (mem : c ∈ tail.departureCharges) :
+    ∃ (b n : ForkedBeaconState preset) (pre : Run config checks x b)
+      (step : Step config checks b n) (rest : Run config checks n y),
+      (pre.snoc step).append rest = tail ∧ ∃ v w,
+        b.state.validators.data[c.index]? = some v ∧ n.state.validators.data[c.index]? = some w ∧
+        v.exitEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+        c.amount = v.effectiveBalance.toNat ∧ c.epoch = w.exitEpoch.toNat := by
+  induction tail with
+  | nil => simp [Run.departureCharges] at mem
+  | @snoc m n pre step ih =>
+    simp only [Run.departureCharges, List.mem_append] at mem
+    rcases mem with earlier | here
+    · obtain ⟨b, n', p, s, r, same, rest⟩ := ih earlier
+      exact ⟨b, n', p, s, r.snoc step, by subst same; rfl, rest⟩
+    · refine ⟨m, n, pre, step, .nil, rfl, ?_⟩
+      obtain ⟨⟨v, i⟩, listed, picked⟩ := List.mem_filterMap.mp here
+      have atM : m.state.validators.data[i]? = some v := by
+        simpa only [List.mem_zipIdx_iff_getElem?, Array.getElem?_toList] using listed
+      dsimp only at picked
+      split at picked
+      · cases picked
+      · rename_i w atN
+        split at picked
+        · rename_i fresh
+          cases picked
+          simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at fresh
+          exact ⟨v, w, atM, atN, fresh.1, fresh.2, rfl, rfl⟩
+        · cases picked
+
 end EthLib.Consensus.DirectSafety
