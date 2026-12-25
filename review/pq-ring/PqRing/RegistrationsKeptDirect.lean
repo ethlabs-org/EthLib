@@ -202,7 +202,7 @@ private theorem registeredAt_parent {gloas : .glamsterdam ≤ fork}
     (ok : processParentExecutionPayload config checks state gloas body = .ok after)
     {i : ValidatorIndex} (registered : RegisteredAt state i) : RegisteredAt after i := by
   rcases processParentExecutionPayload_ok ok with ⟨_, _, rfl⟩ |
-    ⟨_, settled, _, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
+    ⟨_, settled, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
       builders, exits, registrations, _, rfl⟩
   · exact registered
   have zero : RegisteredAt settled i := by
@@ -536,10 +536,11 @@ theorem registration_crossing {pre : BeaconState preset .hegota} {t z : BeaconSt
   · exact .inr (.inl (Nat.le_of_not_lt inside))
   by_cases legacy : legacyAfter pre t i
   · exact .inr (.inr ⟨legacy, causes_of_legacyAfter upgraded registered legacy⟩)
-  · -- The segment keeps every key of the registry of `t`, which is that of `pre`.
-    have size := (upgradeToIzar1880_validators upgraded).2.1
-    have insideT : i.toNat < t.validators.data.size := size ▸ inside
-    exact .inl ⟨legacy, by rw [segment.keeps.kept i insideT, upgradeToIzar1880_keyOf upgraded]⟩
+  · -- The segment keeps every key of the registry of `t`, which extends that of `pre`.
+    have size := (upgradeToIzar1880_validators upgraded).2.1.1
+    have insideT : i.toNat < t.validators.data.size := Nat.lt_of_lt_of_le inside size
+    exact .inl ⟨legacy, by
+      rw [segment.keeps.kept i insideT, upgradeToIzar1880_keyOf upgraded i inside]⟩
 
 /-- **H3 from any state of a Heze run.** A registration at `x` stays one at `pre`.
 

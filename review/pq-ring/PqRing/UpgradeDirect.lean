@@ -4,7 +4,7 @@ import EthLib.Consensus.Proofs.Transition.IzarValidators
 import EthLib.Consensus.Proofs.Transition.IzarConsolidations
 import EthLib.Consensus.Proofs.Transition.IzarEffectiveBalance
 import EthLib.Consensus.Proofs.Transition.LegacyValidatorExits
-import EthLib.Consensus.Proofs.Transition.DepositBinding
+import EthLib.Consensus.Proofs.Transition.LegacyDeposits
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
 
 /-!
@@ -18,7 +18,7 @@ It replaces the two-step crossing of `PqRing.Upgrade`, which this file does not 
 
 It is the data of its last applied registration, or the pair derived from its BLS key.
 
-`upgradeToIzar1880_keyOf` states that the upgraded state holds that key.
+`upgradeToIzar1880_keyOf` states that the upgraded state holds that key, at each Heze index.
 
 `legacyAfter` reads which validators hold their own derived key after the upgrade.
 
@@ -40,16 +40,19 @@ variable {preset : Preset} {config : Config}
 The exits write only dates, and the effective balance pass writes only effective balances. -/
 theorem upgradeToIzar1880_records {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
+    -- The registry of the Heze state converts to `converted`.
     ∃ converted, upgradeValidatorsToIzar LegacyKeccak.computeLegacyXmssPubkey
         LegacyKeccak.computeLegacyVrfRoot
         (izarSweepThreshold preset preset.MAX_EFFECTIVE_BALANCE_IZAR) pre = .ok converted ∧
-      post.validators.data.size = pre.validators.data.size ∧
+      -- The upgrade keeps each index, and can add validators at the end.
+      pre.validators.data.size ≤ post.validators.data.size ∧
+      -- Each validator of the Heze registry has the keys of its converted record.
       ∀ (i : Nat) (v : IzarValidator) (w : Validator), converted[i]? = some v →
         post.validators.data[i]? = some w → w.xmssPubkey = v.pubkey ∧ w.vrfRoot = v.vrfRoot := by
   simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
     Except.ok.injEq] at ok
-  obtain ⟨_, -, converted, convertedOk, ⟨_, _, _⟩, -, first, firstOk, moved, movedOk, pending,
-    pendingOk, _, -, exited, exitedOk, updated, updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
+  obtain ⟨_, -, converted, convertedOk, ⟨_, _, _⟩, -, first, firstOk, moved, movedOk, _, -,
+    exited, exitedOk, applied, appliedOk, updated, updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
   have size := upgradeValidatorsToIzar_size convertedOk
   -- The registry starts as the converted records, and the consolidations move only balances.
   have firstEq : first.validators.data = converted.map IzarUpgrade.record := by
@@ -78,20 +81,27 @@ theorem upgradeToIzar1880_records {pre : BeaconState preset .hegota}
   obtain ⟨exitedSize, exits⟩ := legacyValidatorExitsWith_ok_iff.mp exitedOk
   have setsEq : sets.validators.data = updated.validators.data := by
     rw [upgradeAttestingSets_frame setsOk]
-  have updatedSize : updated.validators.data.size = exited.size :=
+  have updatedSize : updated.validators.data.size = applied.validators.data.size :=
     (sameSizes_processEffectiveBalanceUpdates updatedOk).1
+  -- The leftover deposits keep every validator at its position, and may add some after them.
+  have leftovers := IzarUpgrade.processLegacyDeposits_frame appliedOk
+  have grown : exited.size ≤ applied.validators.data.size := leftovers.size_le
   refine ⟨converted, convertedOk, ?_, fun i v w found read => ?_⟩
-  · change sets.validators.data.size = _
-    rw [setsEq, updatedSize, exitedSize, Array.size_map, size]
+  · change _ ≤ sets.validators.data.size
+    rw [setsEq, updatedSize]
+    rw [exitedSize, Array.size_map, size] at grown
+    exact grown
   · -- The exits write only dates, and the last pass writes only effective balances.
     change sets.validators.data[i]? = some w at read
     rw [setsEq] at read
     obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp found
     have bound : i < (converted.map IzarUpgrade.record).size := by simpa using inside
     have exitInside : i < exited.size := by omega
+    have appliedEq : applied.validators.data[i]? = some (exited[i]'exitInside) :=
+      (leftovers.getElem? exitInside).trans (Array.getElem?_eq_getElem exitInside)
     obtain ⟨_, _, _, _, -, written, -⟩ :=
       (IzarEffectiveBalance.processEffectiveBalanceUpdates_ok updatedOk).2 i
-        (exited[i]'exitInside) (Array.getElem?_eq_getElem exitInside)
+        (exited[i]'exitInside) appliedEq
     obtain rfl := Option.some.inj (read.symm.trans written)
     obtain ⟨old, -, notLegacy, isLegacy⟩ := exits i bound
     clear written
@@ -124,28 +134,24 @@ def directKeyOf (pre : BeaconState preset .hegota) (i : ValidatorIndex) : Option
     | none => LegacyKeccak.computeLegacyXmssPubkey v.pubkey.bytes ++
         LegacyKeccak.computeLegacyVrfRoot v.pubkey.bytes
 
-/-- **U4.2 on the direct upgrade.** After it, each index holds the key that `directKeyOf` gives.
+/-- **U4.2 on the direct upgrade.** After it, each Heze index holds the key of `directKeyOf`.
 
-It takes no premise beyond the upgrade's success. -/
+The upgrade appends a validator for each leftover deposit of an unknown key.
+
+Those indices are past the Heze registry, where `directKeyOf` gives none, so they are left out. -/
 theorem upgradeToIzar1880_keyOf {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post)
-    (i : ValidatorIndex) : keyOf post i = directKeyOf pre i := by
+    (i : ValidatorIndex) (registry : i.toNat < pre.validators.data.size) :
+    keyOf post i = directKeyOf pre i := by
   obtain ⟨converted, convertedOk, size, keys⟩ := upgradeToIzar1880_records ok
   obtain ⟨s, slot, each⟩ := upgradeValidatorsToIzar_getElem? convertedOk
   unfold keyOf directKeyOf
   rw [slot]
   dsimp only
   cases found : pre.validators.data[i.toNat]? with
-  | none =>
-    have outside : post.validators.data.size ≤ i.toNat := by
-      rw [size]
-      exact Array.getElem?_eq_none_iff.mp found
-    rw [Array.getElem?_eq_none outside]
-    rfl
+  | none => exact absurd (Array.getElem?_eq_none_iff.mp found) (Nat.not_le.mpr registry)
   | some v =>
-    have inside : i.toNat < post.validators.data.size := by
-      rw [size]
-      exact (Array.getElem?_eq_some_iff.mp found).1
+    have inside : i.toNat < post.validators.data.size := Nat.lt_of_lt_of_le registry size
     have record := each i.toNat
     rw [found, Option.map_some] at record
     obtain ⟨xmss, vrf⟩ := keys i.toNat _ _ record (Array.getElem?_eq_getElem inside)
