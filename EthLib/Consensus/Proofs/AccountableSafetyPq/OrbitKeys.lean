@@ -557,6 +557,7 @@ theorem orbit_keys_at (window : RingWindow preset) (bands : preset.IncrementWith
         exact notC hv''
       have bankEq : (stakeSeen config ⟨.pq, xs⟩ pq).bank = (xs.coreEntryBalance pq).toNat := rfl
       have notPast : ¬ e.toNat ≤ (getCurrentEpoch xs).toNat := by omega
+      refine le_trans (le_of_eq splitSum.symm) ?_
       unfold orbitSeatPrice entriesWithin
       rw [ite_eq_right notPast, bankEq]
       omega
