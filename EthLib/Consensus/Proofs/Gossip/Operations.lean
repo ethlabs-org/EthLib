@@ -359,7 +359,7 @@ theorem attesterSlashingsOpen_of_paused
 
 That is the first slot of epoch 501,248, where the pause starts.
 
-EIP-8560, §Activation and End, gives the epoch. -/
+EIP-8560 at ac34b0a5761332f33805f910d6aab52ccc495954, §Activation and End, gives the epoch. -/
 theorem attesterSlashingsAllowed_mainnet {fork : Fork} {block : BeaconBlock Preset.mainnet fork}
     -- The fork is Fulu or later.
     (fulu : .fusaka ≤ fork)
@@ -379,7 +379,9 @@ theorem attesterSlashingsAllowed_mainnet {fork : Fork} {block : BeaconBlock Pres
 
 /-- On mainnet, the topic stops taking attester slashings 500 ms before 2027-01-07 06:27:35 UTC.
 
-EIP-8560, §Activation and End, gives that time, which is 1,799,303,255 in Unix seconds.
+EIP-8560 at ac34b0a5761332f33805f910d6aab52ccc495954, §Activation and End, gives that time.
+
+It is 1,799,303,255 in Unix seconds.
 
 The networking specification adds the clock disparity, 500 ms, so the pause starts that much early.
 
