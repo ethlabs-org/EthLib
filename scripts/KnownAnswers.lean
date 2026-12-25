@@ -879,7 +879,8 @@ def izarSwitchVotes (root : System.FilePath) : IO Tally := do
     let data : Consensus.AttestationData :=
       ⟨slot, 0, head.root, state.currentJustifiedCheckpoint, ⟨epoch, head.root⟩⟩
     let key ← run "no key" (Cryptography.Bls.Signatures.SecretKey.fromBytes
-      (Base.bytesOfVector (Vector.ofFn fun i : Fin 32 => if i = 31 then attester.toUInt8 + 1 else 0)))
+      (Base.bytesOfVector
+        (Vector.ofFn fun i : Fin 32 => if i = 31 then attester.toUInt8 + 1 else 0)))
     let vote (signingRoot : Except Consensus.ForkChoiceError Consensus.Root) :
         Except String Consensus.SingleAttestation := do
       let message := Base.bytesOfVector (← run "no signing root" signingRoot)

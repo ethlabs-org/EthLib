@@ -318,7 +318,7 @@ private theorem getAttestingIndices_of_shaped (shaped : Shaped state after)
     (attestation : Attestation preset fork) :
     getAttestingIndices after attestation = getAttestingIndices state attestation := by
   obtain ⟨_, _, _, _, rfl⟩ := shaped
-  exact getAttestingIndices_eq_of_eq rfl rfl attestation fun _ => rfl
+  refine getAttestingIndices_eq_of_eq ?_ ?_ attestation fun _ => ?_ <;> rfl
 
 /-- A valid attestation stays valid when only balances, flags and pending payments change. -/
 private theorem ValidAttestation.of_shaped {electra : .pectra ≤ fork}
