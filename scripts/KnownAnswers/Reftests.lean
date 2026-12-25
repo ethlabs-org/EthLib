@@ -583,16 +583,7 @@ def custody (s : Suite) (handler : String) (case : System.FilePath) : Verdict :=
 The export names most containers, and the lists of a block or a payload have their names here. -/
 def sszTypeOf (preset : Consensus.Preset) (fork : Base.Fork) (name : String) :
     Option Consensus.Exports.Container :=
-  -- From Izar these three have a layout that the export's lookup does not give.
-  --
-  -- The state's registries switch to it by the fork, and an attestation has a type of its own.
-  if .izar ≤ fork && name == "Validator" then
-    some { type := Consensus.Validator, codec := Consensus.Validator.sszAt fork }
-  else if .izar ≤ fork && name == "Builder" then
-    some { type := Consensus.Builder, codec := Consensus.Builder.sszAt fork }
-  else if .pq ≤ fork && name == "SingleAttestation" then
-    some ⟨Consensus.SingleAttestationPq⟩
-  else match Consensus.Exports.containerOf preset fork name with
+  match Consensus.Exports.containerOf preset fork name with
   | some container => some ⟨container.type⟩
   | none => match name with
     | "AggregationBits" =>
