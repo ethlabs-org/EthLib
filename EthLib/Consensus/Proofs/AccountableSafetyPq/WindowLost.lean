@@ -28,7 +28,7 @@ This module proves its parts.
 
 namespace EthLib.Consensus.DirectSafety
 
-open Base StakeFall
+open Base StakeFall Models.Network
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
@@ -684,8 +684,8 @@ theorem Step.inactivityPenalty_mul_le {g m z : ForkedBeaconState preset}
     simp
 
 /-- The inactivity penalties a run charges one position. -/
-noncomputable def Run.keyInactivity {x y : ForkedBeaconState preset} (j : Nat)
-    (run : Run config checks x y) : Nat :=
+noncomputable def _root_.EthLib.Consensus.Run.keyInactivity {x y : ForkedBeaconState preset}
+    (j : Nat) (run : Run config checks x y) : Nat :=
   Run.stepSum (fun _ _ step => Step.inactivityPenalty j step) run
 
 /-- The scores over `k` epochs from a bound `b`, each epoch adding the bias: the leak term. -/
@@ -850,14 +850,15 @@ theorem key_leak_le {m E0 M Y I L D : Nat} (minLe : m ≤ E0) (floorLe : m ≤ Y
 
 open Apriori.Internal in
 /-- The penalty debits a step records at position `j`, or 0 if its replay fails. -/
-noncomputable def Step.penaltyDebitAt {m n : ForkedBeaconState preset} (j : Nat)
-    (step : Step config checks m n) : Nat :=
+noncomputable def _root_.EthLib.Consensus.Step.penaltyDebitAt {m n : ForkedBeaconState preset}
+    (j : Nat) (step : Step config checks m n) : Nat :=
   match step.balanceEvents with
   | .ok added => (added.map (penaltyDebit j)).sum
   | .error _ => 0
 
 /-- The penalty debits at `j` of the steps whose output still counts `j`, within the horizon. -/
-noncomputable def Run.liveDebits {x : ForkedBeaconState preset} (high : Nat)
+noncomputable def _root_.EthLib.Consensus.Run.liveDebits {x : ForkedBeaconState preset}
+    (high : Nat)
     (live : ForkedBeaconState preset → Nat → Bool) (j : Nat) :
     {y : ForkedBeaconState preset} → Run config checks x y → Nat
   | _, .nil => 0
@@ -866,7 +867,7 @@ noncomputable def Run.liveDebits {x : ForkedBeaconState preset} (high : Nat)
       if live y j ∧ (getCurrentEpoch m.state).toNat ≤ high + 1 then step.penaltyDebitAt j else 0
 
 /-- The inactivity penalties at `j` of the steps whose output still counts `j`. -/
-noncomputable def Run.liveEntries {x : ForkedBeaconState preset}
+noncomputable def _root_.EthLib.Consensus.Run.liveEntries {x : ForkedBeaconState preset}
     (live : ForkedBeaconState preset → Nat → Bool) (j : Nat) :
     {y : ForkedBeaconState preset} → Run config checks x y → Nat
   | _, .nil => 0
@@ -878,21 +879,29 @@ open Apriori.Internal in
 
 A key counts at a step while its output still counts it, so keys can leave at different steps.
 
-Each epoch's flag price reads the weights of the whole set `S`, which bound those of the part. -/
+Each epoch's flag price reads the weights of the whole set `S`, which bound those of the part.
+
+The two passes from the epoch of `x` read orbits that `x` holds, priced at `Oh`, the rest at `O`. -/
 theorem Run.liveDebits_le {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (pq : .pq ≤ x.fork)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {high : Nat} (live : ForkedBeaconState preset → Nat → Bool)
     (S : Finset Nat) (inside : ∀ j ∈ S, j < x.state.validators.data.size)
     (wellFormed : AttestingSetsWellFormed x.state)
-    {E O T U : Nat} (positive : 0 < T)
+    {E O Oh T U : Nat} (positive : 0 < T)
     (indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), run = pre.append rest → m.state.RegistryIndexable)
     (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), run = pre.append rest →
       ∑ j ∈ S, eligibleWeight m.state j ≤ E)
+    (orbitHeld : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest → epochAt m ≤ epochAt x + 1 →
+      ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        orbitWeight m.state set S ≤ Oh)
     (orbitLe : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
-      (rest : Run config checks m y), run = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      (rest : Run config checks m y), run = pre.append rest → epochAt x + 1 < epochAt m →
+      ∀ (late : .pq ≤ m.fork) set,
       getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
         orbitWeight m.state set S ≤ O)
     (floor : FlooredBefore run T)
@@ -903,6 +912,7 @@ theorem Run.liveDebits_le {x y : ForkedBeaconState preset}
     ∑ j ∈ S, run.liveDebits high live j ≤
       (epochAt y - epochAt x) *
           (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) +
+        min (epochAt y - epochAt x) 2 * ((U - 1) * flagPenaltyPrice preset Oh T) +
         ∑ j ∈ S, run.liveEntries live j := by
   induction run with
   | nil => simp [Run.liveDebits, Run.liveEntries]
@@ -914,6 +924,7 @@ theorem Run.liveDebits_le {x y : ForkedBeaconState preset}
       floor pre step .nil rfl
     have prior := ih (fun pre' rest' same => indexable pre' (rest'.snoc step)
       (by rw [same]; rfl)) (fun pre' rest' same => weight pre' (rest'.snoc step)
+      (by rw [same]; rfl)) (fun pre' rest' same => orbitHeld pre' (rest'.snoc step)
       (by rw [same]; rfl)) (fun pre' rest' same => orbitLe pre' (rest'.snoc step)
       (by rw [same]; rfl)) (fun pre' s rest' same => floor pre' s (rest'.snoc step)
       (by subst same; rfl)) (fun pre' rest' same => uplift pre' (rest'.snoc step)
@@ -937,11 +948,15 @@ theorem Run.liveDebits_le {x y : ForkedBeaconState preset}
       simp only [Run.liveEntries, Finset.sum_add_distrib]
       rw [hS', Finset.sum_filter]
     rw [debitsSnoc, entriesSnoc]
-    have grow : (epochAt m - epochAt x) *
-          (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) ≤
-        (epochAt z - epochAt x) *
-          (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) :=
-      Nat.mul_le_mul_right _ (by simp only [epochAt]; omega)
+    set fE := flagPenaltyPrice preset E T
+    set fO := (U - 1) * flagPenaltyPrice preset O T
+    set fH := (U - 1) * flagPenaltyPrice preset Oh T
+    have grow : (epochAt m - epochAt x) * (fE + fO) + min (epochAt m - epochAt x) 2 * fH ≤
+        (epochAt z - epochAt x) * (fE + fO) + min (epochAt z - epochAt x) 2 * fH := by
+      have one : epochAt m - epochAt x ≤ epochAt z - epochAt x := by
+        simp only [epochAt]; omega
+      exact Nat.add_le_add (Nat.mul_le_mul_right _ one)
+        (Nat.mul_le_mul_right _ (min_le_min_right _ one))
     split
     swap
     · omega
@@ -968,34 +983,49 @@ theorem Run.liveDebits_le {x y : ForkedBeaconState preset}
       have sizes := registryGrows_of_chainSteps pre.chainSteps
       have wellM := pre.attestingSetsWellFormed lookahead wellFormed
       have sub : S' ⊆ S := Finset.filter_subset _ _
-      have priced := epochReplay_penaltyDebits_entries (checks := checks) forkM lookahead
-        cachedOk replayOk wellM (indexable pre _ split) S'
-        (fun j member => Nat.lt_of_lt_of_le (inside j (sub member)) sizes)
-        ((Finset.sum_le_sum_of_subset sub).trans (weight pre _ split))
-        (fun late set read => by
-          refine le_trans ?_ (orbitLe pre _ split forkM late set read)
-          unfold orbitWeight
-          exact Finset.sum_le_sum_of_subset sub)
-        floorM positive (uplift pre _ split forkM)
-      obtain ⟨weights, -⟩ := pq_penalty_constants (preset := preset) (config := config) forkM
-      simp only [weights] at priced
-      have key : ∑ j ∈ S', (post.2.map (penaltyDebit j)).sum ≤
-          flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T +
-            ∑ j ∈ S', inactivityEntryAt config cached j := priced
       have entries : ∑ j ∈ S', Step.inactivityPenalty j (Step.slot ok) =
           ∑ j ∈ S', inactivityEntryAt config cached j := by
         simp [Step.inactivityPenalty, ← next, cachedOk]
-      have more : (epochAt m - epochAt x) *
-            (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) +
-            (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) =
-          (epochAt z - epochAt x) *
-            (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) := by
-        rw [← Nat.succ_mul]
-        congr 1
+      obtain ⟨weights, -⟩ := pq_penalty_constants (preset := preset) (config := config) forkM
+      have steps : epochAt z - epochAt x = (epochAt m - epochAt x) + 1 := by
         rw [← next]
         simp only [epochAt] at xm ⊢
         omega
-      omega
+      rw [steps]
+      -- Each pass is priced at the orbit it reads: held by `x`, or drawn later.
+      by_cases early : epochAt m ≤ epochAt x + 1
+      · have priced := epochReplay_penaltyDebits_entries (checks := checks) forkM lookahead
+          cachedOk replayOk wellM (indexable pre _ split) S' (O := Oh)
+          (fun j member => Nat.lt_of_lt_of_le (inside j (sub member)) sizes)
+          ((Finset.sum_le_sum_of_subset sub).trans (weight pre _ split))
+          (fun late set read => by
+            refine le_trans ?_ (orbitHeld pre _ split early late set read)
+            unfold orbitWeight
+            exact Finset.sum_le_sum_of_subset sub)
+          floorM positive (uplift pre _ split forkM)
+        simp only [weights] at priced
+        have key : ∑ j ∈ S', (post.2.map (penaltyDebit j)).sum ≤
+            fE + fH + ∑ j ∈ S', inactivityEntryAt config cached j := priced
+        have held : min (epochAt m - epochAt x + 1) 2 = min (epochAt m - epochAt x) 2 + 1 := by
+          omega
+        rw [held, Nat.add_mul, Nat.add_mul, Nat.one_mul, Nat.one_mul]
+        omega
+      · have priced := epochReplay_penaltyDebits_entries (checks := checks) forkM lookahead
+          cachedOk replayOk wellM (indexable pre _ split) S' (O := O)
+          (fun j member => Nat.lt_of_lt_of_le (inside j (sub member)) sizes)
+          ((Finset.sum_le_sum_of_subset sub).trans (weight pre _ split))
+          (fun late set read => by
+            refine le_trans ?_ (orbitLe pre _ split (by omega) late set read)
+            unfold orbitWeight
+            exact Finset.sum_le_sum_of_subset sub)
+          floorM positive (uplift pre _ split forkM)
+        simp only [weights] at priced
+        have key : ∑ j ∈ S', (post.2.map (penaltyDebit j)).sum ≤
+            fE + fO + ∑ j ∈ S', inactivityEntryAt config cached j := priced
+        have later : min (epochAt m - epochAt x + 1) 2 = min (epochAt m - epochAt x) 2 := by
+          omega
+        rw [later, Nat.add_mul, Nat.one_mul]
+        omega
 
 theorem Run.liveDebits_append {x b y : ForkedBeaconState preset} (high : Nat)
     (live : ForkedBeaconState preset → Nat → Bool) (j : Nat) (pre : Run config checks x b)
