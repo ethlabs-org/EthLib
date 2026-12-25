@@ -8,7 +8,7 @@ def seen(c,seat,**k):
 def parts(o,W,A):
     F=64; q=4095; ent=o['bank']+W*ex(A); landed=o['con']+CAP+max(0,W+1-o['landing'])*co(A); left=o['con']+CAP+W*co(A)
     fund=o['dep']+W*256*G+o['queued'](W)+landed+64*max(0,W-256)*(5*G//4)+o.get('surplus',0)
-    up=max(1,o['hu'],(o['drawable']+(o['dep']+W*256*G)//(32*G)+K-1)//K)
+    up=max(1,o['hu'],(o['drawable']+W*16+K-1)//K)
     B=o['registry']+fund; orb=o['seats']+ent//2+K*5*G//4+fund; al=(W+2)*F*up; xt=(W+2)*F*(up-1); cut=al+al//(q-1)+1
     def paid(r): return 2**64 if r<=cut else ((W+2)*F*B+xt*orb+2*F*(up-1)*o['held']+al*(B//(q-1)+1))//(r-cut)
     sl=lambda r:(B+paid(r))//(q-1)
