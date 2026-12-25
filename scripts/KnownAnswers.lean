@@ -1021,6 +1021,8 @@ end KnownAnswers
 
 public def main (args : List String) : IO UInt32 := do
   -- Run it as `lake exe known-answers`, optionally followed by the repository root.
+  --
+  -- A second argument names another tree of reference tests, such as the full set of an archive.
   let root : System.FilePath := args.headD "."
   -- The Python suite also covers each family, through the bindings.
   --
@@ -1059,7 +1061,10 @@ public def main (args : List String) : IO UInt32 := do
     let agrees ← KnownAnswers.report name family
     ok := ok && agrees
   -- The specification's own reference tests, one family for each runner and handler.
-  let reftests ← KnownAnswers.Reftests.families root
+  let pyspec : System.FilePath := match args with
+    | _ :: dir :: _ => dir
+    | _ => root / "tests/consensus/pq/pyspec"
+  let reftests ← KnownAnswers.Reftests.families pyspec
   for (name, family) in reftests do
     let agrees ← KnownAnswers.report name family
     ok := ok && agrees

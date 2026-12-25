@@ -1,0 +1,11 @@
+topic: proposer_preferences
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+messages:
+- {current_time_ms: 0, message: 
+    proposer_preferences_0x408258547ee690c0b6378e92316f62d86a09b897263a4e1c1f3b634bcb5c2658,
+  expected: ignore, reason: proposer for the proposal slot is not yet known}
+- {current_time_ms: 0, message: 
+    proposer_preferences_0xd3a410e9790485b4bf045972bc819bd41a9d04c4dfc20a39af0a96ccd6f29086,
+  expected: ignore, reason: proposer for the proposal slot is not yet known}

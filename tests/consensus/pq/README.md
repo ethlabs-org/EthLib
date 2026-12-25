@@ -140,42 +140,79 @@ The layout is that of consensus-specs, `<preset>/<fork>/<runner>/<handler>/<suit
 `lake exe known-answers` prints one family for each handler, and runs each case through EthLib's definitions.
 A case agrees when EthLib gives what the files give, and rejects a step that has no state after it.
 
-The cases are those that the commits after PR 6080 added or changed:
+### A small set is here, and the full set is an archive
 
-- `izar/fork/` and `izar/transition/`: every upgrade case, since PR 6066 rewrote the upgrade, and PR 6084's builder payments.
-- `izar/fork_choice/`: the core stake of PR 6088, and PR 6081's block with an attester slashing.
-- `izar/networking/`: the gossip cases of PRs 6081 and 6086.
-- `fulu/`, `gloas/` and `heze/`: the EIP-8560 boundary of PRs 6081 and 6090, in gossip and in `on_block`.
-  The `on_block` test at the activation epoch is older, and shows the side that rejects.
+The specification's tests write 7,975 Izar cases on the minimal preset, and the tree holds 553 of them.
+`lake exe known-answers` agreed with all 7,975 when it read the full set.
+
+| Runner | Cases written | Cases here |
+| --- | --- | --- |
+| `epoch_processing` | 173 | 20 |
+| `operations` | 406 | 93 |
+| `rewards` | 46 | 4 |
+| `fork` | 48 | 48 |
+| `transition` | 32 | 32 |
+| `sanity` | 84 | 13 |
+| `finality` | 5 | 1 |
+| `random` | 16 | 1 |
+| `fork_choice` | 99 | 44 |
+| `networking` | 267 | 148 |
+| `fast_confirmation` | 196 | 19 |
+| `ssz_static` | 6,603 | 130 |
+
+`generator/izar_select.py` chose the cases.
+They hold every handler, every outcome and reason of each gossip topic, and every limit of an SSZ list.
+They also run each line, branch and raise site of the specification that any Izar case runs after its setup.
+Every case of the changes after consensus-specs PR 6080 stays.
+
+`generator/izar_reftests.py` regenerates the full set and packs it into one archive, with the same bytes on every run.
+The archive is `izar-reftests-df787fc2e-minimal.tar.gz`, 131,219,425 bytes, with sha256
+`ce6409b5cb17966eec4d46bf33562c6bfa5229935946c7b1f5473b9badf5aa76`.
+It is not published, so no test fetches it yet.
+To run it, unpack it into `$FULL` and run `lake exe known-answers . "$FULL/pyspec"`.
+
+To build both again, in a checkout of `df787fc2e`, with `$ETHLIB` the root of an EthLib checkout:
+
+```bash
+make build
+generator="$ETHLIB/tests/consensus/pq/generator"
+python3 "$generator/izar_reftests.py" . "$OUT" --coverage "$COVERAGE"
+python3 "$generator/izar_select.py" "$OUT/tree" "$COVERAGE" "$ETHLIB/tests/consensus/pq/pyspec"
+```
+
+### What is in the tree besides
 
 `izar/networking/*/unittests/` and `unittests/minimal/izar/validator/block_attestations/` hold calls of PRs 6086 and 6087.
 Those tests write no vectors, so `generator/izar_unittest_vectors.py` records the calls while they run.
 
-Of the other commits after PR 6080, PRs 6070 and 6082 change only the fork choice compliance generator, which has no Izar configuration.
-PR 6085's unit tests build a fork choice store that holds Heze and Izar blocks, and EthLib's store holds one fork's blocks.
-So EthLib runs none of them.
+`fulu/`, `gloas/` and `heze/` hold the EIP-8560 boundary of PRs 6081 and 6090, in gossip and in `on_block`.
 
 `knownDisagreements` in `scripts/KnownAnswers/Reftests.lean` lists the cases on which EthLib disagrees, each with its reason.
 A listed case that agrees fails the run.
 
-In a checkout of `df787fc2e`, with `$ETHLIB` the root of an EthLib checkout and `$OUT` an empty directory:
+### What no case covers
 
-```bash
-make build
-spec=tests/core/pyspec/eth_consensus_specs
-uv run pytest -n 8 --preset=minimal --fork=izar --reftests --reftests-output="$OUT/reftests" $spec
-for fork in fulu gloas heze; do
-  uv run pytest --preset=minimal --fork=$fork -k "before_activation or activation_epoch" \
-    --reftests --reftests-output="$OUT/reftests" $spec
-done
-ETHLIB_VECTORS="$OUT/unittests" PYTHONPATH="$ETHLIB/tests/consensus/pq/generator" \
-  uv run pytest -p izar_unittest_vectors --preset=minimal --fork=izar \
-  $spec/test/izar/unittests/validator/test_validator.py $spec/test/izar/unittests/test_networking.py
-```
+- `genesis`, `light_client`, `merkle_proof` and `sync`: the specification writes no Izar case for them.
+- The fork choice compliance tests: their generator has no Izar configuration.
+- The mainnet preset.
+- Fork choice across the upgrade.
+  PR 6085's unit tests build a store that holds Heze and Izar blocks, and EthLib's store holds one fork's blocks.
 
-Then copy the cases named above from `$OUT/reftests` to `pyspec/`, `$OUT/unittests/gossip` to `pyspec/minimal/izar/networking`, and `$OUT/unittests/validator` to `unittests/minimal/izar/validator`.
+PRs 6070 and 6082 change only the compliance generator.
+The `bls`, `kzg` and `shuffling` cases depend on no fork, and other directories of `tests/` hold them.
 
-The three scripts of the section at 8a27297a9 give the same bytes at this commit, so no expected value there has moved.
+### Where the runner departs from the vector format
+
+A gossip case can give a `finalized_checkpoint`.
+The [format](https://github.com/ethereum/consensus-specs/blob/df787fc2e6dd3d4d7ee11612c9204b76f5da542f/tests/formats/networking/gossip_validation.md#L144-L146) puts it in the store and in every state.
+At Izar the runner gives it only to the states of a later epoch than the checkpoint's.
+An earlier state cannot hold it: the finality delay of its next epoch transition falls below zero.
+Without this, 42 of the 49 `gossip_execution_payload_bid` cases disagree.
+
+The specification's own [test helper](https://github.com/ethereum/consensus-specs/blob/df787fc2e6dd3d4d7ee11612c9204b76f5da542f/tests/core/pyspec/eth_consensus_specs/test/helpers/gloas/bid.py#L26-L45) sets it on the store and the head state, and on no other state.
+So the format and the helper that writes the cases do not say the same.
+
+The exports `gossip_validation` and the Beacon API publish export follow the format, at every fork.
 
 ## XMSS cases of py-lean-pq 0.26.0
 
