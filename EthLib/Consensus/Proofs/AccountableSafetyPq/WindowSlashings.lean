@@ -892,6 +892,102 @@ theorem slot_flagSum_base {z w : ForkedBeaconState preset}
     exact Nat.add_le_add (flagSumOf_mono_base (fun j => mono _ j) _ _)
       (flagSumOf_mono_base (fun j => mono _ j) _ _)
 
+
+/-- The weight of a position of an attesting set: `coreB` for a member, and `U - 1` times `orbB`
+more for an orbit member. -/
+def ringWeight (U : Nat) (coreB orbB : Nat → Nat) (set : AttestingSet preset) (j : Nat) : Nat :=
+  (if j ∈ set.members.map (·.toNat) then coreB j else 0) +
+    (if j ∈ set.orbit.data.toList.map (·.toNat) then (U - 1) * orbB j else 0)
+
+/-- The ring weight of an epoch's attesting set at a state, and zero where no set is read. -/
+def ringBase (U : Nat) (coreB : Nat → Nat) (orbB : Epoch → Nat → Nat) {fork : Fork}
+    (s : BeaconState preset fork) (epoch : Epoch) (j : Nat) : Nat :=
+  if pq : .pq ≤ fork then
+    match getAttestingSet s pq epoch with
+    | .ok set => ringWeight U coreB (orbB epoch) set j
+    | .error _ => 0
+  else 0
+
+/-- **The ring weight bounds the rewards read at the members of a recent attesting set.**
+
+A member reads the base reward of its effective balance, which `coreB` bounds.
+
+An orbit member reads that reward scaled by candidates over seats, at most `U` times.
+
+The first time is in `coreB`, and the other `U - 1` times are in `orbB`. -/
+theorem reads_ring {fork : Fork} (pq : .pq ≤ fork) {s : BeaconState preset fork}
+    {T U : Nat} (positive : 0 < T) (coreB : Nat → Nat) (orbB : Epoch → Nat → Nat)
+    (floor : ∀ (config : Config) total, getBaseRewardTotal config s = .ok total →
+      T ≤ total.toNat)
+    (uplift : ∀ epoch set, (epoch = getPreviousEpoch s ∨ epoch = getCurrentEpoch s) →
+      getAttestingSet s pq epoch = .ok set →
+        0 < set.orbit.data.size →
+          set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+    (coreLe : ∀ (index : ValidatorIndex) v, s.validators.data[index.toNat]? = some v →
+      balanceRewardAt preset T v.effectiveBalance.toNat ≤ coreB index.toNat)
+    (orbLe : ∀ epoch set, (epoch = getPreviousEpoch s ∨ epoch = getCurrentEpoch s) →
+      getAttestingSet s pq epoch = .ok set →
+        ∀ index ∈ set.orbit.data.toList, ∀ v, s.validators.data[index.toNat]? = some v →
+          balanceRewardAt preset T v.effectiveBalance.toNat ≤ orbB epoch index.toNat) :
+    BlockCredits.ReadsMembers s pq (ringBase U coreB orbB s) := by
+  intro index total reward target set recent read listed totalOk rewardOk
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  have baseW : ringBase U coreB orbB s target index.toNat =
+      ringWeight U coreB (orbB target) set index.toNat := by
+    simp only [ringBase, dite_eq_left pq, read]
+  rw [baseW]
+  have inMembers : index.toNat ∈ set.members.map (·.toNat) := List.mem_map.mpr ⟨index, listed, rfl⟩
+  obtain ⟨config, totalOk⟩ := totalOk
+  simp only [attesterRewardAt, pq, ↓reduceDIte] at rewardOk
+  unfold getAttesterBaseReward at rewardOk
+  obtain ⟨baseReward, baseOk, rewardOk⟩ := bind_ok_iff.mp rewardOk
+  obtain ⟨set', setOk, rewardOk⟩ := bind_ok_iff.mp rewardOk
+  have sameSet : set' = set := by
+    rw [read] at setOk
+    exact (Except.ok.inj setOk).symm
+  rw [sameSet] at rewardOk
+  obtain ⟨v, per, found, perOk, baseValue⟩ := getBaseReward_eq_mul_of_altair altair baseOk
+  have baseLe : baseReward.toNat ≤ balanceRewardAt preset T v.effectiveBalance.toNat := by
+    rw [baseValue, balanceRewardAt]
+    exact Nat.mul_le_mul (Nat.le_refl _)
+      (perIncrement_le_floor positive (floor config total totalOk) perOk)
+  have core := coreLe index v found
+  split at rewardOk
+  · simp only [pure, Except.pure, Except.ok.injEq] at rewardOk
+    subst rewardOk
+    simp only [ringWeight, inMembers, ↓reduceIte]
+    omega
+  · rename_i member
+    have inOrbit : index ∈ set.orbit.data.toList := by simpa using member
+    have inMap : index.toNat ∈ set.orbit.data.toList.map (·.toNat) :=
+      List.mem_map.mpr ⟨index, inOrbit, rfl⟩
+    simp only [ringWeight, inMembers, inMap, ↓reduceIte]
+    have orb := orbLe target set recent read index inOrbit v found
+    simp only [liftArith, mapError_ok_iff, bind_ok_iff] at rewardOk
+    obtain ⟨product, productOk, seats, seatsOk, quotient⟩ := rewardOk
+    obtain ⟨-, productValue⟩ := Uint64.mulChecked_ok_iff.mp productOk
+    obtain ⟨nonzero, value⟩ := Uint64.divChecked_ok_iff.mp quotient
+    obtain ⟨-, seatsValue⟩ := Uint64.ofNatChecked_ok_iff.mp seatsOk
+    have seatsPos : 0 < set.orbit.data.size := by
+      rcases Nat.eq_zero_or_pos set.orbit.data.size with zero | pos
+      · exact absurd (UInt64.toNat_inj.mp (by rw [seatsValue, zero]; rfl)) nonzero
+      · exact pos
+    have count := uplift target set recent read seatsPos
+    rw [value, productValue, seatsValue]
+    have scaled : baseReward.toNat * U ≤
+        coreB index.toNat + (U - 1) * orbB target index.toNat := by
+      calc baseReward.toNat * U ≤ baseReward.toNat * (1 + (U - 1)) :=
+            Nat.mul_le_mul_left _ (by omega)
+        _ = baseReward.toNat + (U - 1) * baseReward.toNat := by ring
+        _ ≤ coreB index.toNat + (U - 1) * orbB target index.toNat :=
+            Nat.add_le_add (by omega) (Nat.mul_le_mul_left _ (by omega))
+    calc baseReward.toNat * set.orbitCandidateCount.toNat / set.orbit.data.size
+        ≤ baseReward.toNat * (U * set.orbit.data.size) / set.orbit.data.size :=
+          Nat.div_le_div_right (Nat.mul_le_mul_left _ count)
+      _ = baseReward.toNat * U := by
+          rw [← Nat.mul_assoc, Nat.mul_div_cancel _ seatsPos]
+      _ ≤ _ := scaled
+
 end EthLib.Consensus
 
 namespace EthLib.Consensus.DirectSafety
