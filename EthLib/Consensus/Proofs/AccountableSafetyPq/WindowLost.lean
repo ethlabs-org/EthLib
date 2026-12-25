@@ -779,4 +779,71 @@ theorem Run.keyInactivity_mul_le {g x y : ForkedBeaconState preset}
       rw [same] at scaled entry
       omega
 
+/-! ## One key: its floor, its peak and its leak -/
+
+/-- **From PQ, a key's effective balance on a run peaks at its opening one or below its end.**
+
+Take a state `m` on a run from `x` to `z`, where the key still exits after `z`.
+
+Above its opening value, the effective balance at `m` is funded by the floor at `m`.
+
+That floor reaches `z`, less the charges and one upward band. -/
+theorem effectiveAt_le_peak {g x z m : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (pre : Run config checks x m)
+    (after : Run config checks m z) (pq : .pq ≤ x.fork)
+    (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (within : z.state.RegistryWithinLimit) {high : Nat}
+    (cover : (getCurrentEpoch z.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)}
+    (replayed : (pre.append after).balanceEvents high = .ok events)
+    {i : Nat} (inside : i < x.state.validators.data.size)
+    (stays : ∀ w, z.state.validators.data[i]? = some w → getCurrentEpoch z.state < w.exitEpoch) :
+    effectiveAt m i ≤
+      max (effectiveAt x i) (effectiveAt z i + charged i events + preset.upwardBand) := by
+  obtain ⟨first, firstOk⟩ := pre.balanceEvents_ok_any_fork high
+  obtain ⟨second, secondOk⟩ := after.balanceEvents_ok_any_fork high
+  have joined := Apriori.Internal.balanceEvents_append pre after high firstOk secondOk
+  obtain rfl := Except.ok.inj (replayed.symm.trans joined)
+  rw [charged_append]
+  have epochs := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps after.chainSteps)
+  have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+  have insideM : i < m.state.validators.data.size :=
+    Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
+  have funded := run_effective_le_level genesis history pre after pq caps within inside stays
+    (by omega) firstOk
+  rw [← charged_eq] at funded
+  have floor := steady_floor genesis (history.append pre) after pqM caps bands within cover
+    secondOk insideM stays
+  omega
+
+/-- **One key's floor, net of its leak.**
+
+`m` is the key's floor at `x` and `E0` its effective balance there.
+
+`Y` bounds its effective balance at a later state, plus the charges and one band, from below.
+
+`M` is its peak effective balance, and `I` its inactivity penalties, at most `M` times `L / D`.
+
+Then the floor less the leak on `E0` is within `Y` less the inactivity penalties. -/
+theorem key_leak_le {m E0 M Y I L D : Nat} (minLe : m ≤ E0) (floorLe : m ≤ Y)
+    (peakLe : M ≤ max E0 Y) (inactivity : I * D ≤ M * L) (leak : L ≤ D) :
+    m * D + I * D ≤ Y * D + E0 * L := by
+  by_cases low : M ≤ E0
+  · have one : I * D ≤ E0 * L := inactivity.trans (Nat.mul_le_mul_right _ low)
+    have two : m * D ≤ Y * D := Nat.mul_le_mul_right _ floorLe
+    omega
+  · have high : M ≤ Y := by omega
+    have split : D = (D - L) + L := by omega
+    have one : I * D ≤ Y * L := inactivity.trans (Nat.mul_le_mul_right _ high)
+    have two : m * (D - L) ≤ Y * (D - L) := Nat.mul_le_mul_right _ floorLe
+    have three : m * L ≤ E0 * L := Nat.mul_le_mul_right _ minLe
+    have expandM : m * D = m * (D - L) + m * L := by
+      conv_lhs => rw [split]
+      ring
+    have expandY : Y * D = Y * (D - L) + Y * L := by
+      conv_lhs => rw [split]
+      ring
+    omega
+
 end EthLib.Consensus.DirectSafety
