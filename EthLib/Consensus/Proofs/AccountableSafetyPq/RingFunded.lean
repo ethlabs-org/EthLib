@@ -528,7 +528,9 @@ theorem Run.consLedger {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (cap
         ∃ (a b : ForkedBeaconState preset) (pre : Run config checks x a)
           (step : Step config checks a b) (rest : Run config checks b m),
           (pre.snoc step).append rest = r ∧
-            (effectiveAt a i = called.call.amount.toNat ∨ a.state.validators.data.size ≤ i)) ∧
+            ((effectiveAt a i = called.call.amount.toNat ∧
+                ∀ v, a.state.validators.data[i]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH) ∨
+              a.state.validators.data.size ≤ i)) ∧
       ∀ {u : ForkedBeaconState preset} (first : Run config checks x u)
         (second : Run config checks u m), first.append second = r →
         ∃ k ≤ cons.length, ∃ removedFirst : List PendingConsolidation,
@@ -541,7 +543,8 @@ theorem Run.consLedger {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (cap
             ∃ (a b : ForkedBeaconState preset) (pre : Run config checks x a)
               (step : Step config checks a b) (mid : Run config checks b u),
               (pre.snoc step).append mid = first ∧
-                (effectiveAt a i = called.call.amount.toNat ∨
+                ((effectiveAt a i = called.call.amount.toNat ∧
+                    ∀ v, a.state.validators.data[i]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH) ∨
                   a.state.validators.data.size ≤ i) := by
   induction r with
   | nil =>
@@ -569,7 +572,8 @@ theorem Run.consLedger {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (cap
         ∃ (a b : ForkedBeaconState preset) (pre' : Run config checks x a)
           (step' : Step config checks a b) (rest : Run config checks b m),
           (pre'.snoc step').append rest = pre.snoc step ∧
-            (effectiveAt a i = called.call.amount.toNat ∨
+            ((effectiveAt a i = called.call.amount.toNat ∧
+                ∀ v, a.state.validators.data[i]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH) ∨
               a.state.validators.data.size ≤ i) := by
       intro p called found i named
       by_cases early : p < consP.length
