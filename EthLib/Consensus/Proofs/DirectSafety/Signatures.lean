@@ -239,9 +239,9 @@ theorem indexedCall_eq_some_iff {fork : Fork}
         call.2 = (bytesOfVector root, indexed.signature.bls before) := by
   unfold indexedCall
   by_cases before : fork < .izar
-  · rw [dif_pos before, checkCall_eq_some_iff]
+  · rw [dite_eq_left before, checkCall_eq_some_iff]
     exact ⟨fun called => ⟨before, called⟩, fun ⟨_, called⟩ => called⟩
-  · rw [dif_neg before]
+  · rw [dite_eq_right before]
     exact ⟨fun called => by simp at called, fun ⟨early, _⟩ => absurd early before⟩
 
 /-- The call of a check of an indexed payload attestation, when each of its reads succeeds.
@@ -300,14 +300,14 @@ theorem headerCall_eq_some_iff {fork : Fork} {state : BeaconState preset fork} {
         call = (key, bytesOfVector root, header.signature before) := by
   unfold headerCall
   by_cases before : fork < .izar
-  · rw [dif_pos before]
+  · rw [dite_eq_left before]
     simp only [Option.bind_eq_some_iff, bind, pure, Option.some.injEq, toOption_eq_some_iff]
     constructor
     · rintro ⟨domain, domainOk, root, rootOk, rfl⟩
       exact ⟨before, domain, root, domainOk, rootOk, rfl⟩
     · rintro ⟨_, domain, root, domainOk, rootOk, rfl⟩
       exact ⟨domain, domainOk, root, rootOk, rfl⟩
-  · rw [dif_neg before]
+  · rw [dite_eq_right before]
     exact ⟨fun called => by simp at called, fun ⟨early, _⟩ => absurd early before⟩
 
 /-- The aggregate calls of the accepted checks of indexed attestations that blocks of the run made.

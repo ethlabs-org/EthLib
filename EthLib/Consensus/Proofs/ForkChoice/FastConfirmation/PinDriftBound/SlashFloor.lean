@@ -250,7 +250,8 @@ theorem epochFloor {g m n : ForkedBeaconState preset} (shared : Run config check
           rw [epoch]
         refine ⟨Or.inl ?_, ⟨fun clean => ?_, fun slashed => ?_⟩, ?_,
           fun evs hevs => no_crossing_of_regime_any_fork shared pre' genesis caps step regime
-            hevs⟩
+            (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post'.chainSteps)
+              (Nat.lt_trans hn (by decide))) hevs⟩
         · obtain ⟨w', found', life⟩ :=
             (post'.registryLifecycle hn).validators iv.toNat w found
           have kept := hexit w' found'

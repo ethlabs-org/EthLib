@@ -146,7 +146,7 @@ theorem Execution.finalized_runs_of_call {limit : ℕ} {horizon : Epoch} {anchor
     · simp only [pure, Except.pure, Except.ok.injEq] at parsed
       exact .inl parsed.symm
   -- Take the pulled-up state itself as the state that a store counts.
-  obtain ⟨-, split, toFin, ⟨fromFin⟩, ⟨toPulled⟩, -, -, -⟩ :=
+  obtain ⟨-, -, split, toFin, ⟨fromFin⟩, ⟨toPulled⟩, -, -, -⟩ :=
     setting_runs_of_call anchored initial anchorSlot positive genesis pre forkWindow bounded
       caller callTime pulledOk targetOk ancOk finHeld finAnchor ancReads caller callTime
       (fun _ _ _ left right => Option.some.inj (left.symm.trans right)) headStored reach

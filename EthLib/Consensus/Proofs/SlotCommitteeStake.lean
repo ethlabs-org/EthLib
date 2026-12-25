@@ -150,7 +150,7 @@ theorem quorum_without_slot_of_stakeMarginWith {g x w : ForkedBeaconState preset
   -- So the active validators of the epoch of the slot are those of `x`.
   have wBefore : w.fork < .pq := Nat.lt_trans early (by decide)
   have same :=
-    (activeKept_of_chainSteps_of_beforePq tail.chainSteps (Nat.lt_trans early (by decide)))
+    (activeKept_of_chainSteps_of_beforePq tail.chainSteps early)
     |>.getActiveValidatorIndices_eq fixed
       (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) wBefore) wBefore
   -- Each member of the committees is active in the epoch of the slot.

@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginFall
 public import EthLib.Consensus.Proofs.DirectSafety.RiseBudget
+import all EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginDrift
 
 /-!
 # The unslashed rise of the margin drift from the gain budget
@@ -103,11 +104,17 @@ theorem runDriftReserve_of_guard {g : ForkedBeaconState preset}
         ((getCurrentEpoch source).toNat + 3) + slashedRise)
     -- The drift reserve is three falls, the rise and the rise of the proposer score it allows.
     RunDriftReserve (config := config) (checks := checks) (J := J) source
-      (3 * fall + rise + scoreRiseBound preset config rise) :=
-  runDriftReserve_of_within
+      (3 * fall + rise + scoreRiseBound preset config rise) := by
+  have beforePq : fork < .pq := Nat.lt_trans early (by decide)
+  have rises := runBalanceRiseWithin_of_gainBudget (J := J) shared genesis parameters caps aligned
+    twoSlots early guard
+  exact runDriftReserve_of_within
     (runFallWithin_of_drift shared genesis parameters caps aligned twoSlots early guard)
-    (runRiseWithin_of_balanceRise (Nat.lt_trans early (by decide)) lookahead
-      (runBalanceRiseWithin_of_gainBudget shared genesis parameters caps aligned twoSlots early
-        guard) slashedRises)
+    (runRiseWithin_of_balanceRise beforePq lookahead rises slashedRises)
+    -- Before Gloas the limit of the registry keeps each index in 64 bits.
+    (runScoreRiseWithin_of_lt beforePq
+      (fun state _ _ => BeaconState.RegistryWithinLimit.indexable (state.validators.size_le early))
+      fun _ run gap clean =>
+        activeRise_le_of_balanceRise beforePq lookahead rises slashedRises run gap clean)
 
 end EthLib.Consensus.Models.Network

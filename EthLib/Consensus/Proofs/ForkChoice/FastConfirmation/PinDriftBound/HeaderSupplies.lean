@@ -1324,7 +1324,7 @@ private theorem cut_whistle
   -- That balance is the one at the split.
   --
   -- It changes only at an epoch update, and `pre` is in one epoch.
-  refine (slashing_credits_le toB pre h.genesis h.caps high endEpoch
+  refine (slashing_credits_le toB pre h.genesis high endEpoch
     (Finset.range pulled.validators.data.size)
     (fun j => if P j then balanceAt split j / quotient else 0) ?_ replayed).trans ?_
   · intro a a' step contained j inside flip

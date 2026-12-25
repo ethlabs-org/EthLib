@@ -1166,7 +1166,7 @@ private theorem stateDrift_scheduledReserve_le {x y : ForkedBeaconState preset}
     omega
   have reservation := sched.reservation_bound
   have nonreference := nonreference_boundary_leWith (config := config) cuts uniqueX uniqueY
-    xIndexable gloas funded
+    early xIndexable gloas funded
   unfold stateDrift
   rw [loss]
   simp only [driftWith, guard, ↓reduceIte]
@@ -1264,6 +1264,7 @@ private theorem commonLedger_of_cuts {g x y : ForkedBeaconState preset}
     old
   -- The slashed common stake is paid from the common reserve of the scheduled keys.
   have reserve := commonSlashed_le_commonReserve_of_indexable sched uniqueX uniqueY
+    (Nat.lt_trans xEarly (by decide))
     (run_justified_separated shared genesis).1.registryIndexable within
     -- The cutoff is below the far future.
     --
@@ -2092,7 +2093,7 @@ def BlockOperationReplay (x : ForkedBeaconState preset) (high : Nat)
 Its sites are the block's consolidation sites. -/
 def BlockReplay : Prop :=
   ∀ (x : ForkedBeaconState preset) (high : Nat) (rounding : Nat → Nat) {fork : Fork}
-    (electra : .pectra ≤ fork)
+    (electra : .pectra ≤ fork) (_early : fork < .izar)
     (_delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (_compounding : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     {s t : BeaconState preset fork} (engine : ExecutionEngine preset fork)
@@ -2117,6 +2118,7 @@ def SlotStepReplay : Prop :=
     (_twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (_delayTwo : 2 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (_electraX : .pectra ≤ x.fork) (electra : .pectra ≤ u.fork)
+    (_early : v.fork < .izar)
     (_endEpoch : (getCurrentEpoch u.state).toNat ≤ high + 1)
     (ok : advanceSlotAcross config checks u = .ok v) {events : List (BalanceEvent preset)}
     (_replayed : (Step.slot ok).balanceEvents = .ok events)

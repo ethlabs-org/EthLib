@@ -51,28 +51,29 @@ def slashedRiseBudget (x : ForkedBeaconState preset) (high : Nat) : Nat :=
 private theorem effectiveAt_le_drawCap {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (regime : .pectra ≤ x.fork ∨ y.fork < .pectra) (i : Nat) :
+    (regime : .pectra ≤ x.fork ∨ y.fork < .pectra) (early : y.fork < .izar) (i : Nat) :
     effectiveAt y i ≤ drawCap preset x.fork := by
   cases found : y.state.validators.data[i]? with
   | none => simp [effectiveAt, found]
   | some w =>
-    have bounded := (shared.append tail).effectiveBalance_capped genesis caps w
-      (Array.mem_of_getElem? found)
+    have bounded := (shared.append tail).effectiveBalance_capped genesis caps
+      (fun late => absurd late (Nat.not_le_of_lt early)) w (Array.mem_of_getElem? found)
     have forkLe := fork_le_of_chainSteps tail.chainSteps
-    have largest : maxEffectiveBalanceAtFork preset y.fork w ≤
+    have notIzar : ¬ .izar ≤ y.fork := Nat.not_le_of_lt early
+    have largest : capMaxAt preset y.fork ≤
         (if .pectra ≤ x.fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA
           else preset.MAX_EFFECTIVE_BALANCE) := by
-      unfold maxEffectiveBalanceAtFork getMaxEffectiveBalance
+      unfold capMaxAt
       by_cases electra : .pectra ≤ x.fork
       · have yElectra : .pectra ≤ y.fork := Nat.le_trans electra forkLe
-        simp only [yElectra, electra, ↓reduceIte]
-        split
-        · exact UInt64.le_refl _
-        · exact caps.compounding
+        simp only [notIzar, yElectra, electra, ↓reduceIte]
+        exact UInt64.le_refl _
       · have before : ¬ .pectra ≤ y.fork := Nat.not_le_of_lt (regime.resolve_left electra)
-        simp [electra, before]
+        simp [notIzar, electra, before]
     have capped := UInt64.le_iff_toNat_le.mp (UInt64.le_trans bounded largest)
+    have startNotIzar : ¬ .izar ≤ x.fork := fun late => notIzar (Nat.le_trans late forkLe)
     unfold drawCap
+    rw [ite_eq_right startNotIzar]
     split <;> simp_all [effectiveAt]
 
 /-- Within the seed lookahead of `x`, the rise of the slashed active stake at `y` fits the room. -/
@@ -84,7 +85,9 @@ theorem slashedRiseCorrection_le_budget {g x y : ForkedBeaconState preset}
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
     -- Either `x` is from Electra, or `y` is before Electra.
-    (regime : .pectra ≤ x.fork ∨ y.fork < .pectra) {high : Nat}
+    (regime : .pectra ≤ x.fork ∨ y.fork < .pectra)
+    -- The state `y` is before Izar.
+    (early : y.fork < .izar) {high : Nat}
     -- The epoch of `y` is at most `high + 1`.
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The epoch of `y` is at most the epoch of `x` plus the seed lookahead.
@@ -95,10 +98,11 @@ theorem slashedRiseCorrection_le_budget {g x y : ForkedBeaconState preset}
   classical
   have later := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
   -- Up to the fixed epoch of `x`, every position keeps its activity of `x`.
-  have kept := activeKept_of_chainSteps tail.chainSteps (getCurrentEpoch y.state) (by
-    rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
-    have := (getCurrentEpoch y.state).toNat_lt
-    omega)
+  have kept := activeKept_of_chainSteps_of_beforePq tail.chainSteps early
+    (getCurrentEpoch y.state) (by
+      rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
+      have := (getCurrentEpoch y.state).toNat_lt
+      omega)
   let room (i : Nat) : Nat :=
     if (x.state.validators.data[i]?).any fun v =>
         decide (v.activationEpoch.toNat ≤ high + 1) &&
@@ -122,7 +126,7 @@ theorem slashedRiseCorrection_le_budget {g x y : ForkedBeaconState preset}
             decide ((getCurrentEpoch x.state).toNat < v.exitEpoch.toNat)) = true := by
         simp only [found, Option.any_some, Bool.and_eq_true, decide_eq_true_eq]
         omega
-      have cap := effectiveAt_le_drawCap shared tail genesis caps regime i
+      have cap := effectiveAt_le_drawCap shared tail genesis caps regime early i
       simp only [room, inside, ↓reduceIte]
       omega
     · exact Nat.zero_le _
@@ -163,6 +167,6 @@ theorem slashedRiseCorrection_le_budget_of_guard {g x y : ForkedBeaconState pres
     slashedRiseCorrection x y ≤ slashedRiseBudget x high :=
   slashedRiseCorrection_le_budget shared tail genesis caps
     (regime_of_supported shared tail ⟨genesis, parameters, caps, aligned, early, endEpoch, guard⟩)
-    endEpoch fixed
+    (Nat.lt_trans early (by decide)) endEpoch fixed
 
 end EthLib.Consensus.DirectSafety

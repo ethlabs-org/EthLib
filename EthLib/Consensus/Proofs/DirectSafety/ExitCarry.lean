@@ -197,6 +197,8 @@ private theorem scheduled_le_charges {w x : ForkedBeaconState preset}
     -- Every exit assigned at `w` falls at or before the epoch of `x`.
     (settled : ∀ (i : Nat) (v : Validator), w.state.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH → v.exitEpoch.toNat ≤ (getCurrentEpoch x.state).toNat)
+    -- The run ends before Izar.
+    (early : x.fork < .izar)
     -- Exits count through epoch `high + 1`.
     (high : Nat) :
     -- The active stake at `x` that exits by epoch `high + 1` is at most the rise of the charges.
@@ -242,7 +244,7 @@ private theorem scheduled_le_charges {w x : ForkedBeaconState preset}
         obtain ⟨⟨⟨_, late⟩, assigned⟩, bounded⟩ := chosen
         have late := UInt64.lt_iff_toNat_lt.mp late
         obtain ⟨c, member, index, epoch⟩ :=
-          scheduled_charge suffix settled i v found assigned late (Nat.lt_trans early (by decide))
+          scheduled_charge suffix settled i v found assigned late early
         have inside : i ∈ indices := by
           refine List.mem_toFinset.mpr (List.mem_map.mpr ⟨c, ?_, index⟩)
           refine List.mem_filter.mpr ⟨member, ?_⟩
@@ -378,7 +380,7 @@ theorem exitCarryExcess_le_of_settled {g w x : ForkedBeaconState preset}
       intro called _ chosen
       simp only [Bool.and_eq_true, decide_eq_true_eq] at chosen ⊢
       omega)
-  have scheduled := scheduled_le_charges suffix settled high
+  have scheduled := scheduled_le_charges suffix settled (Nat.lt_trans early (by decide)) high
   -- The queues left at `x`, from Electra.
   have carry : queueCarry x high =
       (if (x.state.earliestExitEpoch xElectra).toNat ≤ high + 1 then

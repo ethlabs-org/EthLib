@@ -514,9 +514,12 @@ theorem Execution.finalized_ancestor_of_heads_or_apriori
       HonestCollision (e := e) last ∨
       -- Or honest held runs give hash evidence or an a priori bound, void if the drift guard fails.
       AnchorAprioriEvidence (e := e) pre horizon last := by
-  rcases e.finalized_ancestor_of_heads_or_evidence pre genesis parameters sync admitted fits
+  -- Before Izar no run crosses the Izar upgrade, so no legacy keys collide there.
+  rcases (e.finalized_ancestor_of_heads_or_evidence pre genesis
+      (pre.registrationsPossessed_of_uncrossed (.inl beforeIzar)) parameters sync admitted fits
       anchored start anchorSlot boundary slots bounded roots absent early enough terminal caller
-      receiver beginOk atStart nextOk followingOk afterNext byLast ready headOk with
+      receiver beginOk atStart nextOk followingOk afterNext byLast ready headOk).resolve_right
+        (NoLegacyKeyCollision.of_lt_pq pre beforeIzar) with
     descends | collision | direct
   · exact .inl descends
   · exact .inr (.inl collision)
@@ -691,9 +694,12 @@ theorem Execution.observedRestart_covers_or_apriori
     -- Or honest held runs give hash evidence or an a priori bound, void if the drift guard fails.
     AnchorAprioriEvidence (e := e) pre horizon limit := by
   have long : 1 < preset.SLOTS_PER_EPOCH := UInt64.lt_iff_toNat_lt.mpr (by simp; omega)
-  rcases e.observedRestart_covers_or_evidence pre genesis parameters sync admitted fits anchored
-      start anchorSlot anchorBoundary slots long roots absent bounded heldEarly enough terminal
-      signedAll caller anchorBefore atSlots calls nBound slotOk replaces with
+  -- Before Izar no run crosses the Izar upgrade, so no legacy keys collide there.
+  rcases (e.observedRestart_covers_or_evidence pre
+      (pre.registrationsPossessed_of_uncrossed (.inl beforeIzar)) genesis parameters sync admitted
+      fits anchored start anchorSlot anchorBoundary slots long roots absent bounded heldEarly
+      enough terminal signedAll caller anchorBefore atSlots calls nBound slotOk
+      replaces).resolve_right (NoLegacyKeyCollision.of_lt_pq pre beforeIzar) with
     cover | collision | direct | justified
   · exact .inl cover
   · exact .inr (.inl collision)

@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.PlausibleLiveness
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakRun
+import EthLib.Consensus.Proofs.PlausibleLivenessSteps
 
 /-!
 # Proofs: finality can resume after an inactivity leak

@@ -143,7 +143,7 @@ private theorem epochSuffix_effective {fork : Fork} {consolidated z : BeaconStat
   have payEdge := EpochStage.action_cases.mp payOk
   have betweenSame := sameBalancesRegistryScores_between between
   have validators : ready.validators = consolidated.validators :=
-    betweenSame.2.1.trans (payEdge.validators_eq ⟨nofun, nofun, nofun⟩)
+    betweenSame.2.1.trans (payEdge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩)
   have balances : ready.balances = consolidated.balances :=
     betweenSame.1.trans (payEdge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩)
   have updatedOk : processEffectiveBalanceUpdates _ = .ok _ :=
@@ -320,9 +320,9 @@ theorem reservedReplay_epochNext_lowered {fork : Fork}
     -- The prefix keeps effective balances and caps up to the consolidation output.
     have prefixOk := epoch.epochBeforePayments depositsOk consolidationsOk
     have kept :=
-      effectiveKept_epochBeforePayments_of_lt prefixOk early
+      effectiveKept_epochBeforePayments_of_lt prefixOk (Nat.lt_trans early (by decide))
     -- Before Izar the bound that the epoch keeps is the cap.
-    have beforeIzar : fork < .izar := Nat.lt_trans early (by decide)
+    have beforeIzar : fork < .izar := early
     have capsC : ∀ v ∈ consolidated.validators.data,
         v.effectiveBalance ≤ maxEffectiveBalanceAtFork preset fork v := fun v member =>
       capBoundAt_of_lt_izar beforeIzar v ▸ capped_epochBeforePayments prefixOk

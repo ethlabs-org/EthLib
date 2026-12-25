@@ -1117,7 +1117,7 @@ theorem prefix_deposits_clean
     obtain ⟨p1, p2, -⟩ := pre.contains_split (Step.slot ok) contains
     have holds := Run.invariant h.genesis.invariant ((toFin.append fromFin).append p1)
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, one, two, -⟩ :=
-      (Step.balanceEvents_sites_any_fork (Step.slot ok) holds h.caps.compounding replayedEs) e inEs
+      (Step.balanceEvents_sites_any_fork (Step.slot ok) holds h.caps replayedEs) e inEs
     obtain ⟨x, found, flagged⟩ : ∃ x, e.before.state.validators.data[v.toNat]? = some x ∧
         x.slashed = true := by
       unfold slashedFlagAt at slashed

@@ -28,18 +28,20 @@ open Base Uint64 Models
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
   {J : Set ValidatorIndex}
 
-/-- Before PQ, with a seed lookahead of at least four, the room at the source pays the slashed rise.
+/-- Before Izar, the room at the source pays the slashed rise.
+
+The seed lookahead is at least four epochs.
 
 A run from a genesis state reaches the source. -/
 theorem runSlashedRiseWithin_of_room {g : ForkedBeaconState preset}
     {source : BeaconState preset fork} (shared : Run config checks g ⟨fork, source⟩)
-    (early : fork < .pq)
+    (early : fork < .izar)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (lookahead : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) :
     RunSlashedRiseWithin (config := config) (checks := checks) (J := J) source
       (DirectSafety.slashedRiseBudget ⟨fork, source⟩ ((getCurrentEpoch source).toNat + 3)) := by
   -- The attesting test before PQ is the active test.
-  have off : ¬ .pq ≤ fork := Nat.not_le_of_lt early
+  have off : ¬ .pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
   intro state run gap _
   obtain ⟨tail⟩ := run
   -- The source and the later state share their fork, so they share the regime of Electra.
@@ -47,7 +49,7 @@ theorem runSlashedRiseWithin_of_room {g : ForkedBeaconState preset}
     by_cases electra : .pectra ≤ fork
     · exact .inl electra
     · exact .inr (Nat.lt_of_not_le electra)
-  have bound := DirectSafety.slashedRiseCorrection_le_budget shared tail genesis caps regime
+  have bound := DirectSafety.slashedRiseCorrection_le_budget shared tail genesis caps regime early
     (high := (getCurrentEpoch source).toNat + 3) (by exact gap) (by simp only; omega)
   refine le_of_eq_of_le (Finset.sum_congr rfl fun i _ => ?_) bound
   -- Each term is the rise of the direct-safety sum, read at the same position.

@@ -607,7 +607,8 @@ private theorem charge_rise_fold
     have zCounted := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps r2.chainSteps)
     obtain ⟨flag, -, fold⟩ := rise_fold i highC (pre.snoc step) seen r1 (by omega)
       (.inl (Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) yIzar))
-    obtain ⟨-, mono, -⟩ := rise_fold i highC ((pre.snoc step).append r1) flag r2 endEpochC (.inl yIzar)
+    obtain ⟨-, mono, -⟩ := rise_fold i highC ((pre.snoc step).append r1) flag r2 endEpochC
+      (.inl yIzar)
     rw [← Run.append_assoc, eq] at mono
     have net := Internal.netScan_append i highC r1 r2
     have credit := Internal.creditScan_append (fun _ => false) (fun s => decide (s ≠ .rewards)) i
@@ -2309,7 +2310,7 @@ theorem budget_capSlots (h : Setting config checks g split fin pulled anc counte
                 preset.MAX_DEPOSITS.toNat * preset.MAX_EFFECTIVE_BALANCE.toNat) = _
       rw [ite_eq_right_of_eq_false _ _ (eq_false low), Internal.depositRecipients_eq]
       unfold drawCap
-      rw [ite_eq_right (Nat.not_le_of_lt h.beforeIzar)]
+      rw [ite_eq_right (show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt h.beforeIzar)]
       by_cases electra : .pectra ≤ fork
       · simp only [electra, ↓reduceIte]
       · simp only [electra, ↓reduceIte]
@@ -2773,7 +2774,7 @@ private theorem flow_whist
   have hD0e : D0 = t.depthFin * MPD * M := by
     rw [hD0, hMPD, hM, ht, Internal.depositRecipients_eq]
     unfold drawCap
-    rw [ite_eq_right (Nat.not_le_of_lt h.beforeIzar)]
+    rw [ite_eq_right (show ¬ Fork.izar ≤ fork from Nat.not_le_of_lt h.beforeIzar)]
     by_cases electra : .pectra ≤ fork
     · simp only [electra, ↓reduceIte]
     · simp only [electra, ↓reduceIte]

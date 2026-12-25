@@ -162,7 +162,7 @@ theorem firstUpdate_of_slot_replay_any_fork
       (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le (Nat.lt_trans early (by decide)))
       (Array.getElem?_eq_some_iff.mp located).1 lower
   have stepReplay := slot_epoch_events_eq ok cachedOk checked last replay advanceOk noCrossing
-  have resource := slot_update_deficit_resources shared pre genesis caps ok (.inl early)
+  have resource := slot_update_deficit_resources shared pre genesis caps ok early
     small delay
     stepReplay i v u w initial located final unslashed clean short high endEpoch retained
     (noCrossing _ stepReplay) trace balance unmarked debt capped covered advanceOk finalBalances
@@ -1267,8 +1267,8 @@ theorem stopped_partial_occurrences_any_fork {g x y : ForkedBeaconState preset}
     (fun i => floorPartialDebit (UInt64.ofNat i)) prefixes
   have subset (e : BalanceEvent preset) (member : e ∈ events) :
       carrier ⊆ Finset.range e.before.state.validators.data.size := by
-    have life := (replay_event_provenance_any_fork shared tail genesis high endEpoch
-      events replayed e member).1
+    obtain ⟨_, _, _, _, _, _, _, life, _⟩ := replay_event_provenance_any_fork shared tail genesis
+      high endEpoch events replayed e member
     intro i inside
     exact Finset.mem_range.mpr ((indices i inside).trans_le life.size_le)
   have bound : (events.map fun e => ∑ i ∈ carrier,

@@ -1164,6 +1164,8 @@ private theorem blockReplay_gloas
     (electra : .pectra ≤ fork)
     -- The fork is Gloas or later.
     (gloas : .glamsterdam ≤ fork)
+    -- The fork is before Izar.
+    (beforeIzar : fork < .izar)
     -- The withdrawability delay is at least one epoch.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The activation balance is at most the maximum effective balance of Electra.
@@ -1194,6 +1196,8 @@ private theorem blockReplay_gloas
   obtain ⟨⟨proposed, propEvents⟩, proposedRec, replay⟩ := bind_ok_iff.mp replay
   obtain ⟨⟨slashedS, slashEvents⟩, slashedRec, replay⟩ := bind_ok_iff.mp replay
   obtain ⟨⟨attested, attEvents⟩, attestedRec, replay⟩ := bind_ok_iff.mp replay
+  -- Before Izar the block holds its other operations.
+  simp only [beforeIzar, ↓reduceDIte] at replay
   obtain ⟨⟨exited, exitEvents⟩, exitRec, replay⟩ := bind_ok_iff.mp replay
   obtain ⟨⟨changed, changeEvents⟩, changeRec, replay⟩ := bind_ok_iff.mp replay
   obtain ⟨⟨attended, attendEvents⟩, payloadRec, syncRec⟩ := bind_ok_iff.mp replay
@@ -1214,7 +1218,7 @@ private theorem blockReplay_gloas
   have proposedOk := recordFold_plain _ _ _ _ _ proposedRec
   have slashedOk := recordFold_plain _ _ _ _ _ slashedRec
   have attestedOk := recordFold_plain _ _ _ _ _ attestedRec
-  have exitsList : signed.message.body.voluntaryExits.data.toList.foldlM
+  have exitsList : (signed.message.body.voluntaryExits beforeIzar).data.toList.foldlM
       (processVoluntaryExit config checks) attested = .ok exited := by
     simpa only [Array.foldlM_toList] using exitedOk
   -- The guard is the block's assignment bound; it holds of every ownership with lower originals.
@@ -1240,7 +1244,7 @@ private theorem blockReplay_gloas
     exact .of_data rfl
   have blsLife : RegistryLifecycle exited changed := by
     have folded := changedOk
-    simp only [processBlsToExecutionChanges, capella, ↓reduceDIte] at folded
+    simp only [processBlsToExecutionChanges, capella, beforeIzar, and_self, ↓reduceDIte] at folded
     exact RegistryLifecycle.foldlM (fun _ _ _ one => registryLifecycle_processBlsToExecutionChange
       one) (by simpa only [← Array.foldlM_toList] using folded)
   -- The lifecycle from the payload of the parent to the block output.
@@ -1308,8 +1312,9 @@ private theorem blockReplay_gloas
       · exact absurd full empty
     rename_i full
     obtain ⟨empty, -, -⟩ | ⟨fullEq, settled, deposited, withdrawn, consolidated,
-      builderDeposited, builderExited, bits, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, builderExitsOk, bitsOk, rfl⟩ :=
+      builderDeposited, builderExited, validatorRegistrations, builderRegistrations, bits,
+      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, builderExitsOk,
+      registrationsOk, bitsOk, rfl⟩ :=
       processParentExecutionPayload_ok paidRun
     · exact absurd empty full
     obtain ⟨carried, carriedOk, rest⟩ := bind_ok_iff.mp paidOk
@@ -1320,7 +1325,8 @@ private theorem blockReplay_gloas
     have consPlain := recordFold_plain _ _ _ _ _ recordedOk
     rw [consolidationsOk, Except.ok.injEq] at consPlain
     subst consPlain
-    simp only [carryBalance, buildersOk, builderExitsOk, liftAccessor, bitsOk, Except.mapError,
+    simp only [carryBalance, buildersOk, builderExitsOk, registrationsOk, liftAccessor, bitsOk,
+        Except.mapError,
       bind, Except.bind, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at last
     obtain ⟨rfl, rfl⟩ := last
     -- The settlement keeps every field but the queues of builder payments and withdrawals.
@@ -1335,7 +1341,8 @@ private theorem blockReplay_gloas
       keptTrans (keptSame kSix.1) <| keptTrans
         (keptFold (fun _ _ _ one => ⟨registryLifecycle_processDepositRequest one,
           effectiveKept_depositRequest one⟩) depositsOk)
-        (keptFold (fun _ _ _ one => ⟨registryLifecycle_processWithdrawalRequest one,
+        (keptFold (fun _ _ _ one => ⟨registryLifecycle_processWithdrawalRequest
+            (Nat.lt_trans beforeIzar (by decide)) one,
           effectiveKept_withdrawalRequest one⟩) withdrawalsOk)
     -- The lifecycle from the end of the consolidation requests to the block output.
     have parentTail : RegistryLifecycle consolidated t :=
@@ -1391,18 +1398,23 @@ private theorem blockReplay_gloas
         electra withdrawn consolidated addedC wide := ⟨replayC, epochC, factsC⟩
     have recordStage : Stage (config := config) (checks := checks) G x high rounding electra
         builderExited { builderExited with
+          validatorPqRegistrations := validatorRegistrations
+          builderPqRegistrations := builderRegistrations
           executionPayloadAvailability := fun _ => ⟨bits⟩
           latestBlockHash := fun _ => (s.latestExecutionPayloadBid gloas).blockHash } [] [] :=
       -- The payment and the requests of the parent keep its bid, whose hash is recorded.
       --
       -- They also keep the header, whose slot is the one marked available.
       have kept := payloadInputs_parentSteps settledOk depositsOk withdrawalsOk consolidationsOk
-        buildersOk builderExitsOk (bits := bits) (hash := 0)
+        buildersOk builderExitsOk
       have bid :
           builderExited.latestExecutionPayloadBid gloas = s.latestExecutionPayloadBid gloas :=
         congrFun kept.latestExecutionPayloadBid gloas
       have header : builderExited.latestBlockHeader = s.latestBlockHeader := kept.latestBlockHeader
-      bid ▸ Stage.kept (.cons (.payloadRecord gloas (header ▸ bitsOk)) .nil)
+      bid ▸ Stage.kept (.cons (.pqRegistrations registrationsOk)
+          (.cons (.payloadRecord (s := { builderExited with
+            validatorPqRegistrations := validatorRegistrations
+            builderPqRegistrations := builderRegistrations }) gloas (header ▸ bitsOk)) .nil))
         ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ (BlockFrame.of_validators ⟨rfl, rfl⟩)
     exact (settleStage.append (depositStage.append (withdrawalStage.append
       (consolidationStage.append (builderStage.append recordStage lower) lower) lower) lower)
@@ -1454,12 +1466,13 @@ private theorem blockReplay_gloas
 /-- The replay of a block is one operation under the block's assignment bound. -/
 theorem blockReplay_proved :
     BlockReplay (preset := preset) (config := config) (checks := checks) := by
-  intro x high rounding fork electra delay compounding s t engine signed due ok events replayed
+  intro x high rounding fork electra beforeIzar delay compounding s t engine signed due ok events
+      replayed
   by_cases early : fork < .glamsterdam
   · exact blockReplay_early x high rounding electra early delay compounding engine signed due ok
       replayed
-  · exact blockReplay_gloas x high rounding electra (Nat.le_of_not_lt early) delay compounding
-      engine signed due ok replayed
+  · exact blockReplay_gloas x high rounding electra (Nat.le_of_not_lt early) beforeIzar delay
+      compounding engine signed due ok replayed
 
 end
 

@@ -4261,7 +4261,7 @@ theorem futureCover_of_kept {x : ForkedBeaconState preset} {fork : Fork}
       exact laterU
   · by_cases unset : w₀.exitEpoch = FAR_FUTURE_EPOCH
     · rw [unset]
-      exact UInt64.lt_of_lt_of_le laterU (le_far _)
+      exact UInt64.lt_of_lt_of_le laterU (le_farFuture _)
     · rw [← life.exitEpoch unset]
       exact currentU
   · by_cases unset : w₀.exitEpoch = FAR_FUTURE_EPOCH

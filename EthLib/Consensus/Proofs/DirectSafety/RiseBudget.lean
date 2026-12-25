@@ -37,7 +37,9 @@ private theorem counted_key {g x y : ForkedBeaconState preset}
     -- A run from `g` to `x`, and a tail from `x` to `y`.
     (shared : Run config checks g x) (tail : Run config checks x y)
     -- The run starts at a genesis state built from deposits.
-    (genesis : Genesis (config := config) (checks := checks) g) {i : Nat}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    -- The state `y` is before Izar.
+    (early : y.fork < .izar) {i : Nat}
     -- The index `i` holds a validator active at the current epoch of `y` and unslashed there.
     (counted : (isActiveAt y.state (getCurrentEpoch y.state) i &&
         (y.state.validators.data[i]?).any (!·.slashed)) = true) :
@@ -49,10 +51,21 @@ private theorem counted_key {g x y : ForkedBeaconState preset}
       effectiveAt y i - effectiveAt x i ≤ effectiveWeight y.state v.pubkey -
           Models.supported (unslashedKeys x.state) (effectiveWeight x.state) v.pubkey := by
   classical
-  have xUnique := shared.pubkeysDistinct genesis
-  have yUnique := (shared.append tail).pubkeysDistinct genesis
+  have earlyX : x.fork < .izar :=
+    Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
+  have xUnique := shared.pubkeysDistinct genesis earlyX
+  have yUnique := (shared.append tail).pubkeysDistinct genesis early
   have xIndexable := (run_justified_separated shared genesis).1.registryIndexable
   have yIndexable := (run_justified_separated (shared.append tail) genesis).1.registryIndexable
+  -- Before PQ the keys of an epoch are those of its active validators.
+  have keysIff {z : ForkedBeaconState preset} (indexable : z.state.RegistryIndexable)
+      (before : z.fork < .izar) (epoch : Epoch) (key : Cryptography.Bls.BLSPubkey) :
+      key ∈ keysAt z.state (getActiveValidatorIndices z.state epoch) ↔
+        ∃ (i : Nat) (v : Validator), z.state.validators.data[i]? = some v ∧ v.pubkey = key ∧
+          isActiveValidator v epoch = true := by
+    have pq : z.fork < .pq := Nat.lt_trans before (by decide)
+    simpa only [isAttestingAtFork_of_lt pq] using
+      mem_keysAt_epoch_of_indexable indexable (.of_lt pq _) epoch key
   simp only [Bool.and_eq_true] at counted
   obtain ⟨activeY, fresh⟩ := counted
   obtain ⟨v, foundY, activeV⟩ := isActiveAt_eq_true_iff.mp activeY
@@ -63,24 +76,24 @@ private theorem counted_key {g x y : ForkedBeaconState preset}
   have position {j : Nat} {u : Validator} (found : x.state.validators.data[j]? = some u)
       (key : u.pubkey = v.pubkey) : j = i := by
     obtain ⟨w, foundW, same⟩ := validators_getElem?_of_validatorKeys_prefix
-      (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps).1 found
+      (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.inl early)).1 found
     exact yUnique.index_eq foundW foundY (same.trans key)
   have activeKeyY : v.pubkey ∈ activeKeys y.state :=
-    (mem_keysAt_epoch_of_indexable yIndexable _ _).mpr ⟨i, v, foundY, rfl, activeV⟩
+    (keysIff yIndexable early _ _).mpr ⟨i, v, foundY, rfl, activeV⟩
   refine ⟨v, foundY, ?_, ?_⟩
   · simp only [Finset.mem_sdiff, recentKeys, Finset.mem_filter, Finset.mem_union, previousOnly,
       not_and, not_not]
     refine ⟨⟨Or.inl activeKeyY, not_slashedAt yUnique memberY vFresh⟩, fun previous => ?_⟩
     by_contra current
-    obtain ⟨j, u, found, key, activeP⟩ := (mem_keysAt_epoch_of_indexable xIndexable _ _).mp previous
+    obtain ⟨j, u, found, key, activeP⟩ := (keysIff xIndexable earlyX _ _).mp previous
     obtain rfl := position found key
     -- A key active at the previous epoch of `x` and not at its current one has exited by then.
     have inactive : isActiveValidator u (getCurrentEpoch x.state) = false := by
       cases flag : isActiveValidator u (getCurrentEpoch x.state)
       · rfl
-      · exact absurd ((mem_keysAt_epoch_of_indexable xIndexable _ _).mpr
+      · exact absurd ((keysIff xIndexable earlyX _ _).mpr
           ⟨j, u, found, key, flag⟩) current
-    obtain ⟨later, foundL, life⟩ := tail.registryLifecycle.validators j u found
+    obtain ⟨later, foundL, life⟩ := (tail.registryLifecycle early).validators j u found
     obtain rfl : later = v := Option.some.inj (foundL.symm.trans foundY)
     have previousLe := UInt64.le_iff_toNat_le.mp (getPreviousEpoch_le x.state)
     have epochLe := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
@@ -96,7 +109,7 @@ private theorem counted_key {g x y : ForkedBeaconState preset}
       omega
   · by_cases unslashedX : v.pubkey ∈ unslashedKeys x.state
     · obtain ⟨activeKeyX, notSlashed⟩ := Finset.mem_filter.mp unslashedX
-      obtain ⟨j, u, found, key, -⟩ := (mem_keysAt_epoch_of_indexable xIndexable _ _).mp activeKeyX
+      obtain ⟨j, u, found, key, -⟩ := (keysIff xIndexable earlyX _ _).mp activeKeyX
       obtain rfl := position found key
       have memberX : u ∈ x.state.validators.data.toList :=
         Array.mem_toList_iff.mpr (Array.mem_of_getElem? found)
@@ -116,13 +129,15 @@ theorem riseCorrection_le_gainBudget {g x y : ForkedBeaconState preset}
     riseCorrection x y ≤ gainBudget (config := config) x high := by
   classical
   refine le_trans ?_ (gainWithoutPreviousOnly_le_gainBudget shared tail high supported twoSlots)
-  have unique := (shared.append tail).pubkeysDistinct supported.1
+  obtain ⟨genesis, _, _, _, before, _⟩ := id supported
+  have early : y.fork < .izar := Nat.lt_trans before (by decide)
+  have unique := (shared.append tail).pubkeysDistinct genesis early
   let key (i : Nat) : Cryptography.Bls.BLSPubkey :=
     ((y.state.validators.data[i]?).map (·.pubkey)).getD default
   let counted := (Finset.range y.state.validators.data.size).filter fun i =>
     (isActiveAt y.state (getCurrentEpoch y.state) i &&
       (y.state.validators.data[i]?).any (!·.slashed)) = true
-  have facts (i : Nat) (member : i ∈ counted) := counted_key shared tail supported.1
+  have facts (i : Nat) (member : i ∈ counted) := counted_key shared tail genesis early
     (Finset.mem_filter.mp member).2
   unfold riseCorrection gainWithoutPreviousOnly
   rw [← Finset.sum_filter]

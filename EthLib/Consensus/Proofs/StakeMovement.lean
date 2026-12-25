@@ -624,7 +624,7 @@ theorem quorum_of_stakeMarginWith {g x w : ForkedBeaconState preset}
     (fun i member => by simpa [justificationVoters, xPq] using activeBefore i member)
   -- The guard keeps the whole window on one side of Electra.
   have regime := Internal.regime_of_supportedWith shared tail
-    ⟨genesis, parameters, caps, aligned, flag, window, guard, room⟩
+    ⟨genesis, parameters, caps, aligned, flag, window, guard, room, before⟩
   -- The guard asks for a withdrawal delay of at least two epochs.
   have delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
     have := guard.2.2.2.2.2.2.2.2.2.1
@@ -633,7 +633,7 @@ theorem quorum_of_stakeMarginWith {g x w : ForkedBeaconState preset}
     regime noSlashing
   -- The a priori drift of accountable safety bounds the movement, from the first state alone.
   have drifted := stateDrift_le_driftWith shared tail genesis parameters caps aligned twoSlots
-    gloas flag room window guard
+    gloas flag before room window guard
   unfold stateDrift at drifted
   unfold stakeMarginWith at margin
   omega

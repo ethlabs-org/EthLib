@@ -420,19 +420,21 @@ theorem slashing_quotient_of_electra
   have notBefore : ¬ x.fork < .pectra := Nat.not_lt_of_ge electra
   simp only [preElectraEpochs, notBefore, ↓reduceIte, minSlashingPenaltyQuotient, Nat.lt_irrefl,
     minSlashingPenaltyQuotient_of_electra later]
-/-- Let a step start at Electra or end before it, at any fork.
+/-- Let a step start at Electra or end before it, and end before PQ.
 
 Then no balance event of the step is the Electra upgrade crossing. -/
 theorem no_crossing_of_regime_any_fork
     (shared : Run config checks g x) (pre : Run config checks x m)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (step : Step config checks m n) (regime : .pectra ≤ m.fork ∨ n.fork < .pectra)
+    (early : n.fork < .pq)
     (replayed : step.balanceEvents = .ok events) :
     ∀ e ∈ events, e.source ≠ .crossing := by
   have holds := (run_justified_separated (shared.append pre) genesis).1
   intro e member crossing
   have facts := step.balanceEvents_sites_any_fork holds caps replayed e member
-  have window := facts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 crossing
+  have window := (facts.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 crossing).resolve_right
+    (Nat.not_le_of_lt early)
   rcases regime with later | before
   · exact Nat.not_lt_of_ge later window.1
   · exact Nat.not_lt_of_ge window.2 before
@@ -443,11 +445,12 @@ Then no balance event of the step is the Electra upgrade crossing. -/
 theorem no_crossing_of_regime
     (shared : Run config checks g x) (pre : Run config checks x m)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (step : Step config checks m n) (_early : n.fork < .glamsterdam)
+    (step : Step config checks m n) (early : n.fork < .glamsterdam)
     (regime : .pectra ≤ m.fork ∨ n.fork < .pectra)
     (replayed : step.balanceEvents = .ok events) :
     ∀ e ∈ events, e.source ≠ .crossing :=
-  no_crossing_of_regime_any_fork shared pre genesis caps step regime replayed
+  no_crossing_of_regime_any_fork shared pre genesis caps step regime
+    (Nat.lt_trans early (by decide)) replayed
 /-- A guarded branch starts at Electra or ends before it, with either value of the Gloas flag. -/
 theorem regime_of_supportedWith {gloas : Bool} (shared : Run config checks g x)
     (tail : Run config checks x y) (supported : SupportedWith gloas shared tail high) :
@@ -608,7 +611,9 @@ private theorem prefix_account_regime
         (regime_prefix regime ((Run.nil.snoc step).append post)), ?_⟩
     intro added addedOk
     exact no_crossing_of_regime_any_fork shared head genesis caps step
-      (step_regime regime head post) addedOk
+      (step_regime regime head post)
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps)
+        (Nat.lt_trans early (by decide))) addedOk
   obtain ⟨account, trace, balance, debt, covered, unmarked, cap, _path⟩ :=
     unslashed_floor_run shared pre genesis caps (by omega)
       small early localHigh localEndpoint
@@ -694,7 +699,7 @@ private theorem firstUpdate_of_guarded_slot_regime
       simp [clean] at marked
   obtain ⟨account, trace, balance, debt, covered, unflagged, capped⟩ :=
     prefix_account_regime shared pre genesis caps guard
-      (regime_prefix regime (Run.nil.snoc (.slot ok))) outerSmall
+      (regime_prefix regime (Run.nil.snoc (.slot ok))) outerSmall outerEarly
       (outerEpoch.trans endpoint) (outerEpoch.trans localEndpoint) i v u initial located
       unslashed unmarked activated
       (prefix_exit_gt_of_endpoint edge u w located final retained) prefixReplay
@@ -704,7 +709,7 @@ private theorem firstUpdate_of_guarded_slot_regime
     aligned small early (by omega) i v u w initial located final unslashed clean advanceOk decreases
     ordered prefixReplay (short_window_of_guardWith guard endpoint edge) localEndpoint retained
     (fun found replay => no_crossing_of_regime_any_fork shared pre genesis caps (.slot ok)
-      (step_regime regime pre .nil) replay) trace balance unflagged debt capped covered
+      (step_regime regime pre .nil) (Nat.lt_trans early (by decide)) replay) trace balance unflagged debt capped covered
   exact ⟨first⟩
 /-- An unslashed key that drops on a guarded branch and exits after it has a first update. -/
 private theorem firstUpdate_of_firstDown_regime
@@ -952,7 +957,9 @@ private theorem retained_effective_loss_positive_regime
         (regime_prefix regime ((Run.nil.snoc step).append post)), ?_⟩
     intro added addedOk
     exact no_crossing_of_regime_any_fork shared pre genesis caps step
-      (step_regime regime pre post) addedOk
+      (step_regime regime pre post)
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps)
+        (Nat.lt_trans early (by decide))) addedOk
   obtain ⟨last, _, _, debt, _, _, _, path⟩ := unslashed_floor_run shared tail genesis caps
     (by omega) small early
     ((getCurrentEpoch y.state).toNat - 1) (by omega)
@@ -2234,7 +2241,9 @@ theorem NewCohortCuts.stopped_debit_regimeWith {gloas : Bool}
       (regime_prefix regime ((Run.nil.snoc step).append (post.append (ledger.stops i).post)))
   · intro added addedOk
     exact no_crossing_of_regime_any_fork shared pre genesis caps step
-      (step_regime regime pre (post.append (ledger.stops i).post)) addedOk
+      (step_regime regime pre (post.append (ledger.stops i).post))
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps (post.append (ledger.stops i).post).chainSteps)
+        (Nat.lt_trans early (by decide))) addedOk
 /-- A stopped key of the new cohort loses at most its charge and debit, read without Gloas. -/
 theorem NewCohortCuts.stopped_debit_regime
     -- The branch `tail` runs from `x` to `y`.

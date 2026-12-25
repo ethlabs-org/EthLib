@@ -220,8 +220,10 @@ theorem accountable_safety_of_activeSetRuns_of_period {β : Type*} [Preorder β]
   refine ⟨l, r, lo₁, hi₁, lo₂, hi₂, hl, hr, ?_⟩
   -- Before Gloas, the period at `x` counts the balance churn.
   have before : ¬ Base.Fork.glamsterdam ≤ x.fork := Nat.not_le_of_lt notGloas
+  have notPq : ¬ Base.Fork.pq ≤ x.fork := fun pq => before (Nat.le_trans (by decide) pq)
   -- The window spends at most `SAFETY_DECAY` percent of half the total.
-  have spent := churn_le_of_computeWeakSubjectivityPeriod_eq_ok electra periodOk totalOk
+  have spent := churn_le_of_computeWeakSubjectivityPeriod_eq_ok electra periodOk
+    (by simpa only [wsBalance, notPq, ↓reduceDIte] using totalOk)
     (by simp only [before, ↓reduceIte]; exact churnOk) within
   have twice := Nat.mul_assoc 2 SAFETY_DECAY.toNat total.toNat
   unfold activeSetPeriodExcess

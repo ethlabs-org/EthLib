@@ -142,10 +142,12 @@ private theorem contains_epochs {g a u w : ForkedBeaconState preset} (run : Run 
   exact ⟨currentEpoch_le_of_chainSteps pre.chainSteps,
     UInt64.le_trans step.chainStep.currentEpoch_le (currentEpoch_le_of_chainSteps post.chainSteps)⟩
 
-/-- At any fork, a segment that starts in an epoch either stays in it or ends it with one slot. -/
+/-- Before PQ, a segment that starts in an epoch either stays in it or ends it with one slot. -/
 theorem segment_events_cases_any_fork {m n : ForkedBeaconState preset}
     -- The segment `mid` runs from `m` to `n`.
     (mid : Run config checks m n)
+    -- The state `n` is before PQ, whose rewards pass also records reserve events.
+    (early : n.fork < .pq)
     -- The start `m` is at Altair or later.
     (altair : .altair ≤ m.fork)
     -- The segment ends by the epoch `high + 1`.
@@ -222,7 +224,8 @@ theorem segment_events_cases_any_fork {m n : ForkedBeaconState preset}
   -- The epoch passes are the rewards pass, then slashings, deposits and consolidations.
   have altairU : .altair ≤ u.fork := Nat.le_trans altair (fork_le_of_chainSteps inner.chainSteps)
   obtain ⟨just, pass, rewarded, later, justified, scored, rewardedOk, recordedEq, laterSources,
-    rewardSources⟩ := epochReplay_events_of_lt_pq altairU (Nat.lt_trans uEarly (by decide))
+    rewardSources⟩ := epochReplay_events_of_lt_pq altairU
+      (Nat.lt_of_le_of_lt (Step.slot boundary).chainStep.fork_le early)
       (epochBalanceReplay_trace recordOk)
   simp only at recordedEq
   subst recordedEq
@@ -284,7 +287,8 @@ theorem segment_events_cases {m n : ForkedBeaconState preset}
             -- The rewards pass records reward, penalty and inactivity events only.
             (∀ e ∈ rewarded.2,
               e.source = .rewards ∨ e.source = .penalties ∨ e.source = .inactivity)) := by
-  rcases segment_events_cases_any_fork mid altair high endEpoch starts replayed with same |
+  rcases segment_events_cases_any_fork mid (Nat.lt_trans early (by decide)) altair high endEpoch starts
+      replayed with same |
     ⟨u, inner, boundary, during, crossings, cached, split, rest⟩
   · exact .inl same
   · exact .inr ⟨u, inner, boundary, during, crossings, cached, split,
@@ -355,7 +359,7 @@ private theorem segment_penalties_core {g x m n : ForkedBeaconState preset}
     positiveFloor _ (by unfold ix driftHorizon; omega)
   -- The blocks of the segment pay the sync debits of the epoch.
   have syncOnly {z : ForkedBeaconState preset} (inner : Run config checks m z)
-      (same : getCurrentEpoch z.state = getCurrentEpoch m.state)
+      (zEarly : z.fork < .izar) (same : getCurrentEpoch z.state = getCurrentEpoch m.state)
       {during : List (BalanceEvent preset)} (duringOk : inner.balanceEvents high = .ok during) :
       (∀ i, i < m.state.validators.data.size → effectiveAt z i = effectiveAt m i) ∧
       PenaltyFree during ∧ sourceDebits .sync during ≤
@@ -366,22 +370,25 @@ private theorem segment_penalties_core {g x m n : ForkedBeaconState preset}
         getBaseRewardPerIncrement preset total = .ok perIncrement →
         sourceDebits .sync during * 28 ≤ preset.epochIssuanceBeforeAltair total.toNat := by
     obtain ⟨effective, free, reads, syncCredits⟩ :=
-      epoch_sync_data inner mAltair same high duringOk
+      epoch_sync_data inner mAltair zEarly same high duringOk
     refine ⟨effective, free, ?_, fun total _ totalOk _ => syncCredits total totalOk⟩
     rcases reads with ⟨total, perIncrement, totalOk, per⟩ | quiet
     · exact sync_penalty_envelopeWith (syncCredits total totalOk) (totalBound total totalOk)
         floorCeiling floorPositive
     · exact quiet ▸ Nat.zero_le _
   -- A segment runs inside its epoch, and its last step may be the slot that ends the epoch.
-  rcases segment_events_cases_any_fork mid mAltair high endEpoch starts replayed with same |
+  rcases segment_events_cases_any_fork mid (Nat.lt_trans early (by decide)) mAltair high endEpoch
+      starts replayed with same |
     ⟨u, inner, boundary, during, crossings, cached, rfl, uEpoch, crossing, duringOk,
       cachedOk, crossingsFree, crossingsQuiet, kind⟩
   · -- A segment inside its epoch pays only the sync debits of its blocks.
-    obtain ⟨_, free, syncBound, _⟩ := syncOnly mid same replayed
+    obtain ⟨_, free, syncBound, _⟩ := syncOnly mid early same replayed
     rw [penaltyDebits_zero _ free, Nat.zero_add] at debits
     exact debits.trans syncBound
+  have uEarly : u.fork < .izar :=
+    Nat.lt_of_le_of_lt (Step.slot boundary).chainStep.fork_le early
   -- The blocks inside the epoch pay its sync debits and no penalty.
-  obtain ⟨effective, free, syncBound, syncCredits⟩ := syncOnly inner uEpoch duringOk
+  obtain ⟨effective, free, syncBound, syncCredits⟩ := syncOnly inner uEarly uEpoch duringOk
   -- The slot that ends the epoch pays its rewards pass.
   rcases kind with rfl | ⟨just, pass, rewarded, later, justified, scored, rewardedOk, rfl,
     laterSources, rewardSources⟩
@@ -425,8 +432,6 @@ private theorem segment_penalties_core {g x m n : ForkedBeaconState preset}
     (setsKept_epochStage (by decide) (EpochStage.action_cases.mpr justified)).trans
       (setsKept_epochStage (by decide) (EpochStage.action_cases.mpr scored))
   -- Before Gloas no attesting set is read, so every member is in range.
-  have uEarly : u.fork < .izar :=
-    Nat.lt_of_le_of_lt (Step.slot boundary).chainStep.fork_le early
   have uBefore : u.fork < .pq := Nat.lt_trans uEarly (by decide)
   have totalSame := total_active_congr_atFork activeKept passEpoch effectiveKept
     (fun pq pq' => by
@@ -1213,7 +1218,7 @@ private theorem retained_pending_funded {fork : Fork} {s t : BeaconState preset 
       (fun i low _ => Array.getElem?_eq_none (by omega)),
     retained_eq_funding x s _ next indexable]
   refine funding_pending_funded_extra electra gloas flag matched ordered
-    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))) _ ?_ ok
+    (fun pq => absurd pq (Nat.not_le_of_lt early)) _ ?_ ok
   -- Each virtual source is a key whose withdrawable epoch is after `next`.
   intro d member v read
   obtain ⟨i, chosen, rfl⟩ := List.mem_map.mp member
@@ -1723,6 +1728,8 @@ private theorem retained_block {fork : Fork} {s t : BeaconState preset fork}
     (x : ForkedBeaconState preset) (cutoff : Epoch) (indexable : s.RegistryIndexable)
     -- The least balance to activate is at most the cap of a compounding key.
     (caps : CapOrder preset)
+    -- The fork is before Izar.
+    (early : fork < .izar)
     (engine : ExecutionEngine preset fork) (block : BeaconBlock preset fork)
     -- The block takes `s` to `t`.
     (ok : processBlock config checks engine s block = .ok t)
@@ -1750,7 +1757,7 @@ private theorem retained_block {fork : Fork} {s t : BeaconState preset fork}
   -- Every virtual source after the block was one before it, and the block keeps fixed supports.
   have tIndexable : t.RegistryIndexable := (frame_processBlock ok).registryIndexable indexable
   have sources := retained_block_sources x cutoff caps
-    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))) ok ordered oldSize
+    (fun pq => absurd pq (Nat.not_le_of_lt early)) ok ordered oldSize
     cutoffLe slashedBound
   have carry := depositCarry_processBlock ok
   have same : fundingCarry ⟨fork, t⟩ = fundingCarry ⟨fork, s⟩ := by
@@ -1798,6 +1805,8 @@ private theorem retained_block_reachable {g x : ForkedBeaconState preset} {high 
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     -- The run `pre` leads from `x` to the state `s` before the block; the caps are in order.
     (pre : Run config checks x ⟨fork, s⟩) (caps : CapOrder preset) {gloas : Bool}
+    -- The fork is before Izar.
+    (early : fork < .izar)
     -- The guard holds at `x`, with the Gloas flag `gloas`, for the window through `high + 1`.
     (guard : aprioriGuardAtWith config gloas x high)
     (engine : ExecutionEngine preset fork) (block : BeaconBlock preset fork)
@@ -1817,7 +1826,7 @@ private theorem retained_block_reachable {g x : ForkedBeaconState preset} {high 
     retainedFundingPotential x t (fundingSources t) cutoff ≤
       retainedFundingPotential x s (fundingSources s) cutoff + (events.map fundingCredit).sum := by
   have holds := (run_justified_separated (shared.append pre) genesis).1
-  exact retained_block x cutoff holds.registryIndexable caps engine block ok events
+  exact retained_block x cutoff holds.registryIndexable caps early engine block ok events
     funded holds.exitsOrdered (registryGrows_of_chainSteps pre.chainSteps) cutoffLe
     (retained_slashed_bound pre caps guard cutoff
       ((UInt64.le_iff_toNat_le.mp cutoffLe).trans endEpoch)
@@ -1869,8 +1878,8 @@ private theorem retained_run_bound {g x y : ForkedBeaconState preset}
         simpa using retained_slot x aElectra gloas stepFlag bEarly holds.registryIndexable delay
           holds.balancesMatch holds.exitsOrdered
           (fun witness => reached.pendingConsolidation_invariant genesis witness (by omega)
-            (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans
-              (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le bEarly) (by decide)))))
+            (fun pq => absurd pq (Nat.not_le_of_lt
+              (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le bEarly))))
           (registryGrows_of_chainSteps pre.chainSteps) ok added addedOk
       | @block fork s t engine signed due ok =>
         obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
@@ -1887,7 +1896,7 @@ private theorem retained_run_bound {g x y : ForkedBeaconState preset}
           · exact funding_block_extra_gloas (Nat.le_of_not_lt before) holds.balancesMatch engine
               signed.message processed added
               (Step.balanceEvents_block_gloas (Nat.le_of_not_lt before) addedOk)
-        have result := retained_block_reachable shared genesis pre caps guard engine
+        have result := retained_block_reachable shared genesis pre caps bEarly guard engine
           signed.message processed added (getCurrentEpoch s) funded (UInt64.le_refl _) within
         have carry := depositCarry_processBlock processed
         have slot := (frame_processBlock processed).slot
@@ -2768,7 +2777,8 @@ private theorem floor_bound_of_guards {g x y : ForkedBeaconState preset}
     refine ⟨?_, short_window_of_guardWith guard endEpoch ((Run.nil.snoc step).append post),
       quotients pre step post, fun added addedOk =>
         no_crossing_of_regime_any_fork shared pre genesis caps step (regime pre step post)
-          addedOk⟩
+          (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post.chainSteps)
+            (Nat.lt_trans early (by decide))) addedOk⟩
     -- An assigned exit stays until `y`; an unassigned one is past the window.
     by_cases assigned : u.exitEpoch = FAR_FUTURE_EPOCH
     · rw [assigned]; exact far
@@ -2779,7 +2789,7 @@ private theorem floor_bound_of_guards {g x y : ForkedBeaconState preset}
       rw [← life.exitEpoch assigned]
       exact later
   obtain ⟨last, _, _, debt, _, z, located, _, _, path⟩ :=
-    FloorTrace.run shared tail genesis caps (by omega) small high endEpoch
+    FloorTrace.run shared tail genesis caps (by omega) small early high endEpoch
       (UInt64.ofNat i) v
       (by rwa [back]) unslashed activated (min (effectiveAt x i) (actualBalanceAt x i))
       (base x i) (minSlashingPenaltyQuotient preset (preElectraEpochs config x high))
@@ -2882,6 +2892,8 @@ private theorem prefix_witness_issuance_actual {v r y : ForkedBeaconState preset
     (inner : Run config checks r y) (split : tail = pre.append inner)
     -- The state `r` is at Electra or later.
     (electra : .pectra ≤ r.fork)
+    -- The state `y` is before Izar.
+    (early : y.fork < .izar)
     -- The states `y` and `r` are in the same epoch.
     (same : getCurrentEpoch y.state = getCurrentEpoch r.state)
     -- Every effective balance at `r` is a whole number of increments.
@@ -2923,7 +2935,7 @@ private theorem prefix_witness_issuance_actual {v r y : ForkedBeaconState preset
   have exactReplay := balanceEvents_append pre inner high beforeOk duringOk
   rw [← split] at exactReplay
   obtain rfl := Except.ok.inj (replayed.symm.trans exactReplay)
-  have insideBound := epoch_prefix_issuance_le inner electra same aligned inc unit
+  have insideBound := epoch_prefix_issuance_le inner electra early same aligned inc unit
     previousLe currentLe ratio high duringOk
   simp only [sourceCredits_append, same, Finset.sum_range_succ]
   omega
@@ -2980,7 +2992,7 @@ private theorem issuance_of_endpoint_floor {g x y : ForkedBeaconState preset}
     intro total totalOk
     have lower := floor pre inner rFlag rEarly (by rw [same]) total totalOk
     exact ratio.trans (Nat.mul_le_mul_left _ lower)
-  have all := prefix_witness_issuance_actual tail pre inner split rElectra same
+  have all := prefix_witness_issuance_actual tail pre inner split rElectra early same
     ((run_justified_separated (shared.append pre) genesis).1.aligned aligned
       fun late => absurd late (Nat.not_le_of_lt rEarly)).1 guard.1
     (stakeCeilingAtWith config gloas x high) (unit.trans (mono (Nat.zero_le _))) previous current
@@ -3725,7 +3737,7 @@ private theorem pre_total_transport (shared : Run config checks g x)
   have altair := Nat.le_trans (pre_altair shared tail high supported early)
     (fork_le_of_chainSteps pre.chainSteps)
   obtain ⟨events, replayed⟩ := inner.balanceEvents_ok supported.2.2.2.2.1 high
-  exact epoch_total_transport inner altair same high replayed computed
+  exact epoch_total_transport inner altair (Nat.lt_trans early (by decide)) same high replayed computed
 
 end
 section

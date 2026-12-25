@@ -371,7 +371,7 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
       (fun v => balanceAt state v.toNat)
     unfold Models.stake at pin quorum ⊢
     beta_reduce at pin quorum ⊢
-    omega).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans beforeIzar (by decide)))
+    omega).resolve_right (NoLegacyKeyCollision.of_lt_pq pre beforeIzar)
   obtain ⟨v, voter, i, before, m, sent, data, member, target', slotLt⟩ := signed
   exact ⟨v, voter, i, before, m, sent, data, member, target', slotLt⟩
 
@@ -569,7 +569,7 @@ theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint_of_setti
     originEpochOk descends nextOk firstOk beginOk covers callBound byTime ready sameEpoch
     (pre.registrationsPossessed_of_uncrossed (.of_lt_izar beforeIzar))
     early (pins u caller n)
-    ).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans beforeIzar (by decide)))
+    ).resolve_right (NoLegacyKeyCollision.of_lt_pq pre beforeIzar)
 
 end
 

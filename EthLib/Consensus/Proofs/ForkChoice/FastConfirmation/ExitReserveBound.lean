@@ -283,7 +283,8 @@ private theorem consolidationShare_le (order : ExitChurnOrder config) {fork : Fo
 theorem exitChurnLimit_le_exitCapAt (order : ExitChurnOrder config) {fork : Fork}
     {s : BeaconState preset fork} {T rate : Gwei}
     (totals : ∀ total, getTotalActiveBalance s = .ok total → total.toNat ≤ T.toNat)
-    (computed : exitChurnLimitAtFork config s = .ok rate) : rate.toNat ≤ exitCapAt config preset T := by
+    (computed : exitChurnLimitAtFork config s = .ok rate) :
+    rate.toNat ≤ exitCapAt config preset T := by
   by_cases gloas : .glamsterdam ≤ fork
   · simp only [exitChurnLimitAtFork, gloas, ↓reduceIte] at computed
     obtain ⟨total, totalOk, -, rounded⟩ := getExitChurnLimit_ok_iff.mp computed
@@ -593,8 +594,8 @@ theorem crossing_before_izar {u w : ForkedBeaconState preset}
                 rw [← reached] at still
                 obtain ⟨fork, state⟩ := pre
                 simp only at early scheduled
-                cases fork <;> simp only [Config.nextConsensusFork, Option.some.injEq, Prod.mk.injEq,
-                  reduceCtorEq] at scheduled <;>
+                cases fork <;> simp only [Config.nextConsensusFork, Option.some.injEq,
+                  Prod.mk.injEq, reduceCtorEq] at scheduled <;>
                   obtain ⟨rfl, rfl⟩ := scheduled <;>
                   first | rfl | (exfalso; revert early; decide) | (exfalso; revert still; decide)
               refine .inr ⟨due.2.trans (epochs.1 electra), ?_⟩
@@ -662,7 +663,7 @@ private theorem genesis_noExits {g : ForkedBeaconState preset}
     refine foldlM_ok_invariant (fun s => NoExits s) (fun a _ b before computed => ?_) one
       activatedOk
     simp only [activateAtGenesis, bind_ok_iff, liftAccessor_ok] at computed
-    obtain ⟨validator, found, _, _, set⟩ := computed
+    obtain ⟨validator, found, _, _, _, -, set⟩ := computed
     obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
     intro i w read
     simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
@@ -1359,8 +1360,8 @@ theorem Run.exitReserveWithin_le_tight {g : ForkedBeaconState preset} {fork : Fo
     obtain ⟨pre, post, same⟩ := input_split (restIn member)
     obtain ⟨preRest, -, -⟩ := input_split member
     exact totals pre post same (Nat.le_trans xElectra (fork_le_of_chainSteps preRest.chainSteps))
-  obtain ⟨exitsBefore, exitsAfter, consolidations, matched, exitCases, consolidationTrace, exitRates,
-      consolidationRates⟩ :=
+  obtain ⟨exitsBefore, exitsAfter, consolidations, matched, exitCases, consolidationTrace,
+      exitRates, consolidationRates⟩ :=
     DirectSafety.Run.departureCallTraces_seats rest xElectra
       (consolidationCapAt config preset T) (exitCapAt config preset T)
       (fun _ member => by

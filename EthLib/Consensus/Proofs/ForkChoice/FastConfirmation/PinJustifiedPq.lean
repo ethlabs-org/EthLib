@@ -1772,7 +1772,7 @@ theorem justifiedPinnedAt_of_pq_setting [DecidablePred (· ∈ J)] {anchor : Sto
     have reach : state = base ∨ ∃ slot, processSlots config .bls base slot = .ok state :=
       shape.imp id fun ⟨slot', _, _, _, _, _, ok⟩ => ⟨slot', ok⟩
     -- The split state of the call and the counting state.
-    obtain ⟨pulledEpoch, split, ⟨toFin⟩, ⟨fromFin⟩, ⟨toPulled⟩, ⟨toCounted⟩, finalizedS,
+    obtain ⟨pulledEpoch, -, split, ⟨toFin⟩, ⟨fromFin⟩, ⟨toPulled⟩, ⟨toCounted⟩, finalizedS,
         laterS⟩ :=
       setting_runs_of_call anchored start anchorSlot positive genesis pre
         forkWindow bounded caller callTime pulledOk targetOk

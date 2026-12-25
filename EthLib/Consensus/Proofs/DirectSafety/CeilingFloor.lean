@@ -18,14 +18,14 @@ open Base Apriori Apriori.Internal
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- Under the guard, the first ceiling of the window holds one increment, at any fork. -/
+/-- Under the guard, the first ceiling of the window holds one increment, before Izar. -/
 theorem increment_le_ceiling_of_guard {g x : ForkedBeaconState preset} {high : Nat}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset) (aligned : MaxEffectiveBalancesAligned preset)
-    (guard : aprioriGuardAt config x high) :
+    (beforeIzar : x.fork < .izar) (guard : aprioriGuardAt config x high) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAt config x high 0 := by
   by_cases electra : .pectra ≤ x.fork
-  · exact ceiling_unit_of_guard shared genesis aligned electra guard
+  · exact ceiling_unit_of_guard shared genesis aligned electra beforeIzar guard
   -- Before Electra, the window has an epoch before the fork.
   have before : x.fork < .pectra := Nat.lt_of_not_le electra
   have positive : 0 < preElectraEpochs config x high := by
@@ -43,7 +43,10 @@ theorem increment_le_ceiling_of_guard {g x : ForkedBeaconState preset} {high : N
   have scheduled := Nat.mul_le_mul_left preset.MIN_ACTIVATION_BALANCE.toNat
     (Nat.le_add_right (referenceCount x) (scheduledActivationCount x))
   rw [first]
-  exact (increment_le_reference shared genesis aligned guard).trans
+  exact (increment_le_reference shared genesis
+    (shared.registrationsPossessed_of_uncrossed (.inl beforeIzar)) (.of_lt_pq shared beforeIzar)
+    aligned (izarAlignment_of_run_of_lt_pq shared genesis (Nat.lt_trans beforeIzar (by decide)))
+    guard).trans
     (reference.trans (cap.trans scheduled))
 
 /-- The previous-only stake at `x` is the sum over the registry positions of `x`. -/
@@ -85,7 +88,14 @@ theorem pre_previous_ceiling {g x y : ForkedBeaconState preset}
   have genesis := supported.1
   have yIndexable := (run_justified_separated (shared.append tail) genesis).1.registryIndexable
   have endpoint := supported.2.2.2.2.2.1
-  have life := tail.registryLifecycle
+  have life := tail.registryLifecycle (Nat.lt_trans early (by decide))
+  -- Before PQ the active indices are those of the active validators.
+  have notPq : y.fork < .pq := Nat.lt_trans early (by decide)
+  have member_iff {epoch : Epoch} {i : ValidatorIndex} :
+      i ∈ getActiveValidatorIndices y.state epoch ↔ ∃ v,
+        y.state.validators.data[i.toNat]? = some v ∧ isActiveValidator v epoch = true := by
+    simpa only [isAttestingAtFork_of_lt notPq] using
+      mem_getActiveValidatorIndices_of_indexable yIndexable (.of_lt notPq _)
   have later := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
   have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
   -- The keys not yet activated at `x`, or not yet exited at `x`.
@@ -98,7 +108,7 @@ theorem pre_previous_ceiling {g x y : ForkedBeaconState preset}
         isActiveValidator w (getCurrentEpoch x.state) = false ∧
         getCurrentEpoch y.state = getCurrentEpoch x.state := by
     intro i inside notW
-    obtain ⟨v, found, active⟩ := (mem_getActiveValidatorIndices_of_indexable yIndexable).mp
+    obtain ⟨v, found, active⟩ := member_iff.mp
       (List.mem_toFinset.mp inside)
     cases old : x.state.validators.data[i.toNat]? with
     | none => simp [W, old] at notW
@@ -139,7 +149,7 @@ theorem pre_previous_ceiling {g x y : ForkedBeaconState preset}
       refine Finset.card_le_card fun n member => ?_
       obtain ⟨i, chosen, rfl⟩ := Finset.mem_image.mp member
       obtain ⟨inside, keep⟩ := Finset.mem_filter.mp chosen
-      obtain ⟨v, found, active⟩ := (mem_getActiveValidatorIndices_of_indexable yIndexable).mp
+      obtain ⟨v, found, active⟩ := member_iff.mp
         (List.mem_toFinset.mp inside)
       simp only [Finset.mem_filter, Finset.mem_range, found, Option.any_some, bne_iff_ne, ne_eq,
         Bool.and_eq_true]
@@ -149,7 +159,7 @@ theorem pre_previous_ceiling {g x y : ForkedBeaconState preset}
           (fun i => W i = true), preset.MAX_EFFECTIVE_BALANCE.toNat := by
             apply Finset.sum_le_sum
             intro i member
-            obtain ⟨v, found, _⟩ := (mem_getActiveValidatorIndices_of_indexable yIndexable).mp
+            obtain ⟨v, found, _⟩ := member_iff.mp
               (List.mem_toFinset.mp (Finset.mem_filter.mp member).1)
             simpa [effectiveAt, found] using
               pre_validator_cap shared tail high supported early v (Array.mem_of_getElem? found)

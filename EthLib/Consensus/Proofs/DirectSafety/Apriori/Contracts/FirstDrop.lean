@@ -180,8 +180,8 @@ private theorem floor_slot_before_update {g x m y : ForkedBeaconState preset}
     (caps : CapOrder preset)
     -- A slot, with its upgrades, leads from `m` to `y`.
     (ok : advanceSlotAcross config checks m = .ok y)
-    -- The slot does not cross the upgrade to Izar, which moves balances with no event.
-    (within : IzarUncrossed m.fork y.fork)
+    -- The state `y` is before Izar.
+    (early : y.fork < .izar)
     -- From Gloas, the registry at `y` has at most `2 ^ 40` keys.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The withdrawability delay is positive.
@@ -234,7 +234,7 @@ private theorem floor_slot_before_update {g x m y : ForkedBeaconState preset}
   have holds := (run_justified_separated (shared.append pre) genesis).1
   obtain ⟨advanced, advanceOk, upgrades⟩ := bind_ok_iff.mp ok
   obtain ⟨p, first, second, path, split, empty, start, ends, linked,
-    _empty', _, _, _, crossed⟩ := step.balanceChain within replayed
+    _empty', _, _, _, crossed⟩ := step.balanceChain (.inl early) replayed
   have pathEq : step.balancePath = [m, ⟨m.fork, advanced⟩, y] := by
     simp [step, Step.balancePath, advanceOk, Except.toOption]
   have point : p = ⟨m.fork, advanced⟩ := by
@@ -252,7 +252,7 @@ private theorem floor_slot_before_update {g x m y : ForkedBeaconState preset}
   have slash := slot_delayed_slashing_nondebit pre ok caps holds delay replayed
     i v u initial middle (shared.slashedActivated genesis caps delay) unslashed short
   obtain ⟨before, folded, nil, finish, debt, kept, used⟩ := FloorTrace.step_events step caps
-    small holds replayed i u w middle final high
+    early small holds replayed i u w middle final high
     (fun e member => (sites e member).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans endEpoch)
     (fun e member pending => by
       have bound := (sites e member).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 pending
@@ -286,8 +286,8 @@ theorem slot_update_deficit_resources {g x m y : ForkedBeaconState preset}
     (caps : CapOrder preset)
     -- A slot, with its upgrades, leads from `m` to `y`.
     (ok : advanceSlotAcross config checks m = .ok y)
-    -- The slot does not cross the upgrade to Izar, which moves balances with no event.
-    (within : IzarUncrossed m.fork y.fork)
+    -- The state `y` is before Izar.
+    (early : y.fork < .izar)
     -- From Gloas, the registry at `y` has at most `2 ^ 40` keys.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
     -- The withdrawability delay is positive.
@@ -356,7 +356,7 @@ theorem slot_update_deficit_resources {g x m y : ForkedBeaconState preset}
   have budget : (if account.slashedHigh.isSome then 1 else 0) +
       events.countP (floorSlash i.toNat) ≤ 1 := by simp [unmarked, zero]
   obtain ⟨before, actual, folded, actualOk, atBefore, exactDebt, sameHigh, used⟩ :=
-    floor_slot_before_update shared pre genesis caps ok within small delay replayed i v u w
+    floor_slot_before_update shared pre genesis caps ok early small delay replayed i v u w
       initial located final unslashed short high endEpoch retained noCrossing trace balance
       budget capped
   have same : actual = advanced := Except.ok.inj (actualOk.symm.trans advanceOk)
@@ -875,7 +875,7 @@ It holds on one fork, or from Fulu through any later upgrade.
 It assumes a positive increment within the upward band. -/
 private theorem hysteresis_of_crossing_slot_from_fulu {m n : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks m = .ok n) (bands : preset.IncrementWithinUpwardBand)
-    (stable : n.fork ≤ m.fork ∨ .fusaka ≤ m.fork)
+    (stable : n.fork ≤ m.fork ∨ .fusaka ≤ m.fork) (early : n.fork < .izar)
     (crossing : (getCurrentEpoch m.state).toNat < (getCurrentEpoch n.state).toNat) :
     Hysteresis n.state := by
   -- This generalizes the shared crossing-slot lemma of the effective balances.
@@ -893,9 +893,12 @@ private theorem hysteresis_of_crossing_slot_from_fulu {m n : ForkedBeaconState p
     have target : Fork.pectra ≤ n.fork := Nat.le_trans electra
       (processUpgrades_fork_le (forked := ⟨m.fork, next⟩) upgraded)
     obtain ⟨validators, balances, -⟩ :=
-      processUpgrades_retained_data (s := ⟨m.fork, next⟩) electra upgraded target
+      processUpgrades_retained_data (s := ⟨m.fork, next⟩) electra upgraded target early
+    have after : ¬ .izar ≤ n.fork := Nat.not_le_of_lt early
+    have before : ¬ .izar ≤ m.fork :=
+      Nat.not_le_of_lt (Nat.lt_of_le_of_lt (ChainStep.slot ok).fork_le early)
     exact banded.of_data validators balances fun _ => by
-      simp only [maxEffectiveBalanceAtFork, target, electra, ↓reduceIte]
+      simp only [maxEffectiveBalanceAtFork, after, before, target, electra, ↓reduceIte]
 
 /-- The trace accounts for the branch debits and bounds its high-water and slash marks. -/
 private theorem FloorTrace.run_of_le_cap_with_potential
@@ -994,7 +997,8 @@ private theorem FloorTrace.run_of_le_cap_with_potential
   | nil =>
     have empty : events = [] := Except.ok.inj replayed.symm
     subst events
-    have cap := shared.effectiveBalance_capped_of_lt_pq genesis caps early v (Array.mem_of_getElem? initial)
+    have cap :=
+      shared.effectiveBalance_capped_of_lt_pq genesis caps early v (Array.mem_of_getElem? initial)
     have capped : max low (effectiveAt x i.toNat) ≤
         (maxEffectiveBalanceAtFork preset x.fork v).toNat := by
       have atStart : effectiveAt x i.toNat = v.effectiveBalance.toNat := by
@@ -1047,7 +1051,8 @@ private theorem FloorTrace.run_of_le_cap_with_potential
       · simp only [Run.append, split]
       · exact found
     obtain ⟨before, trace, balance, debt, effective, u, middle, capped, flagged, earlier,
-      priorHigh, priorNone, priorPot⟩ := ih middleSmall middleEarly middleEpoch (route.imp_right (Nat.le_trans
+      priorHigh, priorNone, priorPot⟩ :=
+        ih middleSmall middleEarly middleEpoch (route.imp_right (Nat.le_trans
           step.chainStep.fork_le)) priorGuards priorOk
     -- The registry never shrinks, so the index is still there at `n`.
     obtain ⟨w, final⟩ : ∃ w, n.state.validators.data[i.toNat]? = some w :=
@@ -1250,7 +1255,7 @@ private theorem FloorTrace.run_of_le_cap_with_potential
           omega
         have ok := slot_of_crossing step crossing
         have succ := (ChainStep.slot ok).epoch_le_succ
-        have hyst := hysteresis_of_crossing_slot_from_fulu ok bands stable crossing
+        have hyst := hysteresis_of_crossing_slot_from_fulu ok bands stable early crossing
         have matched : n.state.balances.data.size = n.state.validators.data.size :=
           reachable_balancesMatch (shared.append (pre.snoc step)) genesis
         have insideN : i.toNat < n.state.validators.data.size :=
@@ -1399,7 +1404,8 @@ theorem FloorTrace.run_of_le_cap_general_any_fork
         (v.slashed = true → last.slashedHigh = none) := by
   -- The trace with the potential floor gives every part but that floor.
   obtain ⟨last, trace, balance, debt, effective, w, final, capped, used, path, marks, none, -⟩ :=
-    FloorTrace.run_of_le_cap_with_potential shared tail genesis caps delay small early high endEpoch i v
+    FloorTrace.run_of_le_cap_with_potential shared tail genesis caps delay small early high
+        endEpoch i v
       initial route low base quotient low_le positive guards replayed
   exact ⟨last, trace, balance, debt, effective, w, final, capped, used, path, marks, none⟩
 
@@ -1568,7 +1574,8 @@ theorem FloorTrace.run_of_le_cap_of_route_any_fork
           -- It is marked slashed only if the key ends the branch slashed.
           (if c.slashedHigh.isSome then 1 else 0) ≤ (if w.slashed then 1 else 0) := by
   obtain ⟨last, trace, balance, debt, effective, w, final, capped, used, path, -⟩ :=
-    FloorTrace.run_of_le_cap_general_any_fork shared tail genesis caps delay small early high endEpoch i v
+    FloorTrace.run_of_le_cap_general_any_fork shared tail genesis caps delay small early high
+        endEpoch i v
       initial route low base quotient low_le positive
       (fun pre step post split w found => by
         obtain ⟨retained, short, quotient_le, noCrossing⟩ := guards pre step post split w found
@@ -1722,7 +1729,8 @@ theorem FloorTrace.run_potential_floor_once_any_fork
       have := clean z found
       simp [marked] at this
   obtain ⟨last, -, -, -, -, w, -, -, -, -, -, -, potential⟩ :=
-    FloorTrace.run_of_le_cap_with_potential shared tail genesis caps delay small early high endEpoch i v
+    FloorTrace.run_of_le_cap_with_potential shared tail genesis caps delay small early high
+        endEpoch i v
       initial (route.elim (fun f => .inl (.inr (Nat.le_trans (by decide : Fork.pectra ≤ .fusaka)
           f))) Or.inr) 0 0 quotient (Nat.zero_le _) positive
       (fun pre step post split w found => by
@@ -1872,7 +1880,8 @@ theorem FloorTrace.run_potential_floor_slash_any_fork
           -- The bound also adds `ρd` times the band plus `slack`.
           ρd * (preset.downwardBand + slack) := by
   obtain ⟨-, -, -, -, -, w, found, -, -, -, -, -, potential⟩ :=
-    FloorTrace.run_of_le_cap_with_potential shared tail genesis caps delay small early high endEpoch i v
+    FloorTrace.run_of_le_cap_with_potential shared tail genesis caps delay small early high
+        endEpoch i v
       initial (route.elim (fun f => .inl (.inr (Nat.le_trans (by decide : Fork.pectra ≤ .fusaka)
           f))) Or.inr) 0 0 quotient (Nat.zero_le _) (by omega)
       (fun pre step post split w found => by
@@ -2045,7 +2054,8 @@ private theorem FloorTrace.run_of_le_cap
   -- A sweep or a switch to compounding leaves at least the floor, and the largest only grows.
   --
   -- Each step extends the trace, keeping the carried account.
-  FloorTrace.run_of_le_cap_of_route_any_fork shared tail genesis caps delay small early high endEpoch i v
+  FloorTrace.run_of_le_cap_of_route_any_fork shared tail genesis caps delay small early high
+      endEpoch i v
     initial unslashed (Or.inl (Or.inl activated)) low base quotient low_le positive
     (fun pre step post split w found => by
       obtain ⟨retained, rest⟩ := guards pre step post split w found
@@ -2124,7 +2134,8 @@ theorem FloorTrace.run
           -- It is marked slashed only if the key ends the branch slashed.
           (if c.slashedHigh.isSome then 1 else 0) ≤ (if w.slashed then 1 else 0) :=
   -- Each step extends the trace, keeping the carried account.
-  FloorTrace.run_of_le_cap shared tail genesis caps delay small early high endEpoch i v initial unslashed
+  FloorTrace.run_of_le_cap shared tail genesis caps delay small early high endEpoch i v initial
+      unslashed
     activated low base quotient
     (low_le.trans (effectiveAt_le_withdrawalMax shared genesis caps
       (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) initial)) positive

@@ -557,7 +557,7 @@ theorem TargetCountBounds.of_remaining [DecidablePred (· ∈ J)] {margin : ℕ}
     participantsOk ⟨lastSlot, lastOk, weightOk⟩
   have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
   -- Before PQ the total is the active balance, and the past committees end at the last slot.
-  rw [dif_neg notPq] at totalOk
+  rw [dite_eq_right notPq] at totalOk
   simp only [pastFfgParticipants, notPq, ↓reduceIte, lastOk, Except.mapError, bind,
     Except.bind] at participantsOk
   obtain ⟨byzantine, honest⟩ := bounds state total soFar slot epochStart lastSlot

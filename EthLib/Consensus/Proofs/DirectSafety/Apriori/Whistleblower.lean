@@ -67,6 +67,8 @@ private theorem slashing_step_support {config : Config} {checks : SignatureCheck
     (holds : Invariant x.state)
     -- `MIN_ACTIVATION_BALANCE` is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
     (caps : CapOrder preset)
+    -- The state `y` is before Izar.
+    (early : y.fork < .izar)
     -- The balance events of the step are `events`.
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events)
     -- The event `e` is one of them.
@@ -93,7 +95,8 @@ private theorem slashing_step_support {config : Config} {checks : SignatureCheck
       have input := bridge source positive
       apply le_trans (support source)
       apply le_trans (Finset.sum_le_sum fun i _ => ?_)
-        (Finset.sum_le_sum_of_subset (Finset.range_mono (during.trans after).size_le))
+        (Finset.sum_le_sum_of_subset (Finset.range_mono ((during early).trans (after
+            early)).size_le))
       change (if chosen e i then _ else _) ≤ if chosen e i then _ else _
       split_ifs
       · rw [input i, fork source positive]
@@ -102,165 +105,8 @@ private theorem slashing_step_support {config : Config} {checks : SignatureCheck
       exact Nat.zero_le _
   · simp [source]
 
-/-- Persistence composes the per-step single-slashing count over the replay of a run. -/
-private theorem slashing_run_count_le {config : Config} {checks : SignatureChecks}
-    -- A run from the genesis `g` to `x`, then the branch `tail` from `x` to `y`.
-    {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
-    (tail : Run config checks x y)
-    -- The state `g` is a genesis state built from deposits.
-    (genesis : Genesis (config := config) (checks := checks) g)
-    -- `MIN_ACTIVATION_BALANCE` is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-    (caps : CapOrder preset)
-    -- The window runs through epoch `high + 1`, and the epoch of `y` is in it.
-    (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
-    -- The events of the steps of the branch that start by epoch `high + 1` are `events`.
-    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
-    -- A registry index.
-    (i : Nat) :
-    -- Count the events that newly slash the index: it is unslashed before and slashed after.
-    (events.countP fun e =>
-      !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
-        (e.after.state.validators.data[i]?.map (·.slashed)).getD false) ≤
-      -- There is at most one if the index is slashed at `y`, and none otherwise.
-      if (y.state.validators.data[i]?.map (·.slashed)).getD false then 1 else 0 := by
-  induction tail generalizing events with
-  | nil => cases replayed; simp
-  | @snoc middle last pre step ih =>
-    have selected := (UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le).trans endEpoch
-    simp only [Run.balanceEvents, bind_ok_iff] at replayed
-    obtain ⟨prior, priorOk, rest⟩ := replayed
-    simp only [selected, ↓reduceIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-    obtain ⟨added, addedOk, rfl⟩ := rest
-    have previous := ih selected priorOk
-    have next := slashing_step_count_le step
-      (run_justified_separated (shared.append pre) genesis).1 caps addedOk i
-    rw [List.countP_append]
-    cases flag : (middle.state.validators.data[i]?.map (·.slashed)).getD false with
-    | false =>
-      simp only [flag, Bool.not_false, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
-        at previous next
-      omega
-    | true =>
-      have marked : (last.state.validators.data[i]?.map (·.slashed)).getD false = true := by
-        cases found : middle.state.validators.data[i]? with
-        | none => simp [found] at flag
-        | some v =>
-          have was : v.slashed = true := by simpa [found] using flag
-          obtain ⟨w, final, slashed⟩ := step.slashedPersistence i v found was
-          simp [final, slashed]
-      simp only [flag, marked, Bool.not_true, Bool.false_and, Bool.false_eq_true,
-        ↓reduceIte] at previous next ⊢
-      omega
-
-/-- Per-index event bounds sum once over the complete run, not once per step. -/
-private theorem slashing_run_charge_le {config : Config} {checks : SignatureChecks}
-    -- A run from the genesis `g` to `x`, then the branch `tail` from `x` to `y`.
-    {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
-    (tail : Run config checks x y)
-    -- The state `g` is a genesis state built from deposits.
-    (genesis : Genesis (config := config) (checks := checks) g)
-    -- `MIN_ACTIVATION_BALANCE` is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-    (caps : CapOrder preset)
-    -- The window runs through epoch `high + 1`, and the epoch of `y` is in it.
-    (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
-    -- The events of the steps of the branch that start by epoch `high + 1` are `events`.
-    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
-    -- A set of indices `keys`, and a charge for each index.
-    (keys : Finset Nat) (charge : Nat → Nat)
-    -- The slashing credit limit of each event is at most a sum over `keys`.
-    (supported : ∀ e ∈ events,
-      (if e.source = .slashings then e.creditLimit else 0) ≤
-        -- That sum is the charge of each index of `keys` that the event newly slashes.
-        ∑ i ∈ keys, if !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
-            (e.after.state.validators.data[i]?.map (·.slashed)).getD false then charge i else 0) :
-    -- The slashing credit limits of the events sum to at most the charges of `keys`, each once.
-    (events.map fun e => if e.source = .slashings then e.creditLimit else 0).sum ≤
-      ∑ i ∈ keys, charge i := by
-  apply once_only_charge_le events keys _ _ charge supported
-  intro i _
-  have counted :=
-    slashing_run_count_le shared tail genesis caps high endEpoch replayed i
-  exact counted.trans (by split <;> omega)
-
-/-- Bounds at the inputs of the run's steps support one charge per newly slashed index. -/
-private theorem slashing_run_support {config : Config} {checks : SignatureChecks}
-    -- A run from the genesis `g` to `x`, then the branch `tail` from `x` to `y`.
-    {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
-    (tail : Run config checks x y)
-    -- The state `g` is a genesis state built from deposits.
-    (genesis : Genesis (config := config) (checks := checks) g)
-    -- `MIN_ACTIVATION_BALANCE` is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-    (caps : CapOrder preset)
-    -- The window bound `high`, a set of indices `keys`, and a charge for each index.
-    (high : Nat) (keys : Finset Nat) (charge : Nat → Nat)
-    -- Take each step of the branch, and each index slashed after the step but not before it.
-    (bounded : ∀ {a b} (step : Step config checks a b), tail.Contains step →
-      ∀ i ∈ Finset.range b.state.validators.data.size,
-        (!(a.state.validators.data[i]?.map (·.slashed)).getD false &&
-          (b.state.validators.data[i]?.map (·.slashed)).getD false) = true →
-        -- The index is in `keys`.
-        i ∈ keys ∧
-          -- Its effective balance before the step, over `WQ` at that fork, is at most its charge.
-          effectiveAt a i /
-            (EthLib.Consensus.parameters preset a.fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat ≤
-              charge i)
-    -- The events of the steps of the branch that start by epoch `high + 1` are `events`.
-    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
-    -- The slashing credit limit of each event is at most a sum over `keys`.
-    ∀ e ∈ events, (if e.source = .slashings then e.creditLimit else 0) ≤
-      -- That sum is the charge of each index of `keys` that the event newly slashes.
-      ∑ i ∈ keys, if !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
-          (e.after.state.validators.data[i]?.map (·.slashed)).getD false then charge i else 0 := by
-  induction tail generalizing events with
-  | nil => cases replayed; simp
-  | @snoc middle last pre step ih =>
-    simp only [Run.balanceEvents, bind_ok_iff] at replayed
-    obtain ⟨prior, priorOk, rest⟩ := replayed
-    have previous := ih
-      (fun one member => bounded one (.earlier member step)) priorOk
-    split at rest
-    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
-      obtain ⟨added, addedOk, rfl⟩ := rest
-      intro e member
-      rcases List.mem_append.mp member with old | new
-      · exact previous e old
-      · have support := slashing_step_support step
-          (run_justified_separated (shared.append pre) genesis).1 caps addedOk e new
-        let selected (i : Nat) : Bool :=
-          !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
-            (e.after.state.validators.data[i]?.map (·.slashed)).getD false
-        have charged (i : Nat) (inside : i ∈ Finset.range last.state.validators.data.size)
-            (chosen : selected i = true) := by
-          have positive : 0 < added.countP (fun event =>
-              !(event.before.state.validators.data[i]?.map (·.slashed)).getD true &&
-                (event.after.state.validators.data[i]?.map (·.slashed)).getD false) :=
-            List.countP_pos_iff.mpr ⟨e, new, chosen⟩
-          have counted := slashing_step_count_le step
-            (run_justified_separated (shared.append pre) genesis).1 caps addedOk i
-          have active : (!(middle.state.validators.data[i]?.map (·.slashed)).getD false &&
-              (last.state.validators.data[i]?.map (·.slashed)).getD false) = true := by
-            split at counted
-            · assumption
-            · omega
-          exact bounded step (.last pre step) i inside active
-        change (if e.source = .slashings then e.creditLimit else 0) ≤ _ at support
-        apply support.trans
-        change (∑ i ∈ Finset.range last.state.validators.data.size,
-          if selected i then _ else _) ≤ _
-        rw [← Finset.sum_filter]
-        apply le_trans (Finset.sum_le_sum fun i inside => (charged i
-          (Finset.mem_filter.mp inside).1 (Finset.mem_filter.mp inside).2).2)
-        rw [← Finset.sum_filter]
-        apply Finset.sum_le_sum_of_subset
-        intro i inside
-        exact Finset.mem_filter.mpr ⟨(charged i
-          (Finset.mem_filter.mp inside).1 (Finset.mem_filter.mp inside).2).1,
-            (Finset.mem_filter.mp inside).2⟩
-    · cases rest
-      exact previous
-
 /-- At every fork, replay newly slashes an index at most once and only if the run does. -/
-private theorem slashing_run_count_le_any {config : Config} {checks : SignatureChecks}
+private theorem slashing_run_count_le {config : Config} {checks : SignatureChecks}
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
     (tail : Run config checks x y) (genesis : Genesis (config := config) (checks := checks) g)
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
@@ -300,7 +146,7 @@ private theorem slashing_run_count_le_any {config : Config} {checks : SignatureC
       omega
 
 /-- At every fork, step input bounds support one charge per newly slashed index. -/
-private theorem slashing_run_support_any {config : Config} {checks : SignatureChecks}
+private theorem slashing_run_support {config : Config} {checks : SignatureChecks}
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
     (tail : Run config checks x y) (genesis : Genesis (config := config) (checks := checks) g)
     (high : Nat) (keys : Finset Nat) (charge : Nat → Nat)
@@ -385,37 +231,12 @@ Each event can credit at most the whistleblower reward for the keys it newly sla
 The reward uses effective balances at the start of the step.
 
 A replay newly slashes an index at most once over the run. -/
-theorem slashing_credits_le_any {config : Config} {checks : SignatureChecks}
-    {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
-    (tail : Run config checks x y) (genesis : Genesis (config := config) (checks := checks) g)
-    (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
-    (keys : Finset Nat) (charge : Nat → Nat)
-    (bounded : ∀ {a b} (step : Step config checks a b), tail.Contains step →
-      ∀ i ∈ Finset.range b.state.validators.data.size,
-        (!(a.state.validators.data[i]?.map (·.slashed)).getD false &&
-          (b.state.validators.data[i]?.map (·.slashed)).getD false) = true →
-        i ∈ keys ∧
-          effectiveAt a i /
-            (EthLib.Consensus.parameters preset a.fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat ≤
-              charge i)
-    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
-    (events.map fun e => if e.source = .slashings then e.creditLimit else 0).sum ≤
-      ∑ i ∈ keys, charge i := by
-  apply once_only_charge_le events keys _ _ charge
-    (slashing_run_support_any shared tail genesis high keys charge bounded replayed)
-  intro i _
-  exact (slashing_run_count_le_any shared tail genesis high endEpoch replayed i).trans
-    (by split <;> omega)
-
-/-- Uniform per-index bounds over step inputs pay all slashing credits only once. -/
 theorem slashing_credits_le {config : Config} {checks : SignatureChecks}
     -- A run from the genesis `g` to `x`, then the branch `tail` from `x` to `y`.
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
     (tail : Run config checks x y)
     -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
-    -- `MIN_ACTIVATION_BALANCE` is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-    (caps : CapOrder preset)
     -- The window runs through epoch `high + 1`, and the epoch of `y` is in it.
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- A set of indices `keys`, and a charge for each index.
@@ -435,9 +256,12 @@ theorem slashing_credits_le {config : Config} {checks : SignatureChecks}
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
     -- The slashing credit limits of the events sum to at most the charges of `keys`, each once.
     (events.map fun e => if e.source = .slashings then e.creditLimit else 0).sum ≤
-      ∑ i ∈ keys, charge i :=
-  slashing_run_charge_le shared tail genesis caps high endEpoch replayed keys charge
-    (slashing_run_support shared tail genesis caps high keys charge bounded replayed)
+      ∑ i ∈ keys, charge i := by
+  apply once_only_charge_le events keys _ _ charge
+    (slashing_run_support shared tail genesis high keys charge bounded replayed)
+  intro i _
+  exact (slashing_run_count_le shared tail genesis high endEpoch replayed i).trans
+    (by split <;> omega)
 
 /-- Within either cap regime, newly slashed indices pay the slashing credits once. -/
 private theorem slashing_credits_le_newly_slashed {config : Config} {checks : SignatureChecks}
@@ -450,6 +274,8 @@ private theorem slashing_credits_le_newly_slashed {config : Config} {checks : Si
     (regime : .pectra ≤ x.fork ∨ y.fork < .pectra)
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
+    -- The state `y` is before Izar.
+    (early : y.fork < .izar)
     -- The window runs through epoch `high + 1`, and the epoch of `y` is in it.
     (high : Nat) (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     -- The events of the steps of the branch that start by epoch `high + 1` are `events`.
@@ -468,7 +294,7 @@ private theorem slashing_credits_le_newly_slashed {config : Config} {checks : Si
   let keys := (Finset.range y.state.validators.data.size).filter fun i =>
     !(x.state.validators.data[i]?.map (·.slashed)).getD false &&
       (y.state.validators.data[i]?.map (·.slashed)).getD false
-  apply le_trans (slashing_credits_le shared tail genesis caps high endEpoch keys
+  apply le_trans (slashing_credits_le shared tail genesis high endEpoch keys
     (fun _ => (if .pectra ≤ x.fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
         else preset.MAX_EFFECTIVE_BALANCE.toNat) /
       (if .pectra ≤ x.fork then preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat
@@ -485,6 +311,8 @@ private theorem slashing_credits_le_newly_slashed {config : Config} {checks : Si
           (Nat.le_trans step.chainStep.fork_le (fork_le_of_chainSteps post.chainSteps))
             before) atSite).elim
     · exact fun electra => Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)
+  have aEarly : a.fork < .izar := Nat.lt_of_le_of_lt
+    (Nat.le_trans step.chainStep.fork_le (fork_le_of_chainSteps post.chainSteps)) early
   have flags : (a.state.validators.data[i]?.map (·.slashed)).getD false = false ∧
       (b.state.validators.data[i]?.map (·.slashed)).getD false = true := by
     simpa only [Bool.and_eq_true, Bool.not_eq_true'] using marked
@@ -506,7 +334,7 @@ private theorem slashing_credits_le_newly_slashed {config : Config} {checks : Si
         simp [read, kept] at flags
   refine ⟨Finset.mem_filter.mpr ⟨Finset.mem_range.mpr
     (Nat.lt_of_lt_of_le (Finset.mem_range.mp inside)
-      (post.registryLifecycle (Nat.lt_trans early (by decide))).size_le),
+      (post.registryLifecycle early).size_le),
       by simp [first, last]⟩, ?_⟩
   have cap : effectiveAt a i ≤
       (if .pectra ≤ x.fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
@@ -521,7 +349,7 @@ private theorem slashing_credits_le_newly_slashed {config : Config} {checks : Si
           (if .pectra ≤ x.fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA
             else preset.MAX_EFFECTIVE_BALANCE) := by
         -- Before Izar the largest cap is that of the regime, which `x` shares.
-        have notIzar : ¬ Fork.izar ≤ a.fork := Nat.not_le_of_lt (Nat.lt_trans aEarly (by decide))
+        have notIzar : ¬ Fork.izar ≤ a.fork := Nat.not_le_of_lt aEarly
         unfold capMaxAt
         by_cases electra : .pectra ≤ x.fork
         · simp only [notIzar, sameRegime.mpr electra, electra, ↓reduceIte]
@@ -568,8 +396,8 @@ private theorem slashing_credits_le_allowance {g x y : ForkedBeaconState preset}
         (scheduledActivationCount x) (unassignedPreStake x) (fundingCarry x)
         (exitedSlashableCount x) (driftHorizon x high) (preElectraEpochs config x high) := by
   have charged := slashing_credits_le_newly_slashed shared tail genesis regime
-    caps high endEpoch replayed
-  have classified := newly_slashed_count_le shared genesis tail caps
+    caps early high endEpoch replayed
+  have classified := newly_slashed_count_le shared genesis tail caps early
   have index : (getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat ≤
       driftHorizon x high + 1 := by unfold driftHorizon; omega
   have count : ((Finset.range y.state.validators.data.size).filter fun i =>
@@ -784,7 +612,8 @@ theorem single_balanceEvents {u v : ForkedBeaconState preset}
 A position new in the step starts from nothing. -/
 private theorem step_weight {g u v : ForkedBeaconState preset}
     (shared : Run config checks g u) (genesis : Genesis (config := config) (checks := checks) g)
-    (step : Step config checks u v) (within : IzarUncrossed u.fork v.fork)
+    (step : Step config checks u v) (early : v.fork < .izar)
+    (within : IzarUncrossed u.fork v.fork)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) (i : Nat) :
     weight v i ≤
@@ -866,6 +695,8 @@ private theorem step_base_split {g u v : ForkedBeaconState preset}
     (step : Step config checks u v)
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
+    -- The state `v` is before Izar.
+    (early : v.fork < .izar)
     -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     -- The balance events of the step are `events`.
@@ -878,7 +709,7 @@ private theorem step_base_split {g u v : ForkedBeaconState preset}
         if pooled v i then creditOf events i else 0 := by
   have holds := (run_justified_separated shared genesis).1
   have grows :=
-    (RegistryLifecycle.chainStep step.chainStep (Nat.lt_trans early (by decide))).size_le
+    (RegistryLifecycle.chainStep step.chainStep early).size_le
   let kept (i : Nat) := if pooled u i && pooled v i then weight u i else 0
   have pointwise : ∀ i ∈ Finset.range v.state.validators.data.size,
       (if pooled v i then weight v i else 0) ≤
@@ -887,7 +718,8 @@ private theorem step_base_split {g u v : ForkedBeaconState preset}
     intro i _
     cases member : pooled v i
     · simp
-    · have bound := step_weight shared genesis step (.inl (Nat.lt_trans early (by decide))) delay replayed i
+    · have bound :=
+        step_weight shared genesis step early (.inl early) delay replayed i
       simp only [↓reduceIte]
       split
       · rename_i present
@@ -899,8 +731,7 @@ private theorem step_base_split {g u v : ForkedBeaconState preset}
           | true =>
             obtain ⟨z, read, marked⟩ := step.slashedPersistence i _ found flag
             simp [pooled, read, marked] at member
-        have before := pooled_of_step step caps holds i _ found unslashed (.inl member)
-          (Nat.lt_trans early (by decide))
+        have before := pooled_of_step step caps holds i _ found unslashed (.inl member) early
         simpa [kept, before, member, present] using bound
       · rename_i absent
         simpa [absent] using bound
@@ -928,7 +759,8 @@ private theorem step_base_split {g u v : ForkedBeaconState preset}
 That weight is the weight of the keys that leave the slashable base in the step. -/
 private theorem step_slashing_le {g u v : ForkedBeaconState preset}
     (shared : Run config checks g u) (genesis : Genesis (config := config) (checks := checks) g)
-    (step : Step config checks u v) (caps : CapOrder preset) (electra : .pectra ≤ u.fork)
+    (step : Step config checks u v) (caps : CapOrder preset) (early : v.fork < .izar)
+    (electra : .pectra ≤ u.fork)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat * slashCredits events ≤
       ∑ i ∈ Finset.range u.state.validators.data.size,
@@ -939,7 +771,7 @@ private theorem step_slashing_le {g u v : ForkedBeaconState preset}
     simp [EthLib.Consensus.parameters, electra]
   let quotientN := preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat
   have charged := countP_charge_le events _ _ _ _
-    (slashing_step_support step holds caps replayed)
+    (slashing_step_support step holds caps early replayed)
   rw [quotient] at charged
   unfold slashCredits
   apply (Nat.mul_le_mul_left quotientN charged).trans
@@ -960,8 +792,7 @@ private theorem step_slashing_le {g u v : ForkedBeaconState preset}
           simp [present]
         have flag : u.state.validators.data[i].slashed = false := by
           simpa [found] using newly.1
-        have before := pooled_of_step step caps holds i _ found flag (.inr newly.2)
-          (Nat.lt_trans early (by decide))
+        have before := pooled_of_step step caps holds i _ found flag (.inr newly.2) early
         have after : pooled v i = false := by
           cases read : v.state.validators.data[i]? with
           | none => simp [read] at newly
@@ -1050,7 +881,7 @@ private theorem kept_credits_le_fund (e : BalanceEvent preset) (n : Nat)
 /-- The events of one step are within their limits, and their credits have five sources. -/
 private theorem step_event_limits {g u v : ForkedBeaconState preset}
     (shared : Run config checks g u) (genesis : Genesis (config := config) (checks := checks) g)
-    (step : Step config checks u v)
+    (step : Step config checks u v) (early : v.fork < .izar)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     ∀ e ∈ events, e.credits ≤ e.creditLimit ∧ u.fork ≤ e.before.fork ∧
       (0 < e.creditLimit → e.source = .rewards ∨ e.source = .sync ∨
@@ -1062,7 +893,11 @@ private theorem step_event_limits {g u v : ForkedBeaconState preset}
   intro e member
   have sources := step.balanceEvents_credit_sources_any_fork
     (run_justified_separated shared genesis).1 replayed e member
-  exact ⟨(bounded e member).1, sources.1, sources.2⟩
+  refine ⟨(bounded e member).1, sources.1, fun positive => ?_⟩
+  -- Only the crossing into PQ is another source with a credit.
+  rcases sources.2 positive with kind | kind | kind | kind | kind | ⟨pq, -⟩
+  iterate 5 simp [kind]
+  exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
 
 /-- From Electra, a block credits the slashable base at most its fund credits. -/
 private theorem block_credits_le {g : ForkedBeaconState preset} {fork : Fork}
@@ -1078,6 +913,8 @@ private theorem block_credits_le {g : ForkedBeaconState preset} {fork : Fork}
     (genesis : Genesis (config := config) (checks := checks) g)
     -- `MIN_ACTIVATION_BALANCE` is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
     (caps : CapOrder preset)
+    -- The fork is before Izar.
+    (beforeIzar : fork < .izar)
     -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
     {events : List (BalanceEvent preset)}
@@ -1090,7 +927,7 @@ private theorem block_credits_le {g : ForkedBeaconState preset} {fork : Fork}
       if keep i then actualBalanceAt e.after i - actualBalanceAt e.before i else 0) ≤
         fundCredit e := by
   let step : Step config checks ⟨fork, s⟩ ⟨fork, t⟩ := .block engine signed due ok
-  have limits := step_event_limits shared genesis step replayed
+  have limits := step_event_limits shared genesis step beforeIzar replayed
   -- A block records no pending consolidation, and its deposit events credit nothing.
   have noDeposits : funding_no_deposits events := by
     by_cases early : fork < .glamsterdam
@@ -1207,6 +1044,8 @@ private theorem deposit_le_funding {g u v : ForkedBeaconState preset}
     (step : Step config checks u v)
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
+    -- The state `v` is before Izar.
+    (early : v.fork < .izar)
     -- The state `u` is from Electra.
     (electra : .pectra ≤ u.fork)
     -- The balance events of the step are `events`.
@@ -1256,7 +1095,7 @@ private theorem deposit_le_funding {g u v : ForkedBeaconState preset}
             false := by
         by_cases present : i < u.state.validators.data.size
         · have before := pooled_before shared genesis step caps i present member
-            (Nat.lt_trans early (by decide))
+            early
           have found : u.state.validators.data[i]? = some u.state.validators.data[i] := by
             simp [present]
           simp only [pooled, found, Option.map_some, Option.getD_some, Bool.and_eq_true,
@@ -1288,6 +1127,8 @@ private theorem pass_le_freed {g u v : ForkedBeaconState preset}
     (step : Step config checks u v)
     -- `MIN_ACTIVATION_BALANCE` is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
     (caps : CapOrder preset)
+    -- The state `v` is before Izar.
+    (early : v.fork < .izar)
     -- The state `u` is from Electra.
     (electra : .pectra ≤ u.fork)
     -- The withdrawal delay is positive.
@@ -1328,7 +1169,8 @@ private theorem pass_le_freed {g u v : ForkedBeaconState preset}
       -- The bound is the weight at `u` of the positions in the slashable base at `u`, not at `v`.
       ∑ i ∈ Finset.range u.state.validators.data.size,
         if pooled u i && !pooled v i then weight u i else 0 := by
-  have uBefore : ¬.izar ≤ u.fork := fun izar => absurd (Nat.lt_of_le_of_lt izar uEarly) (by decide)
+  have uEarly : u.fork < .izar := Nat.lt_of_le_of_lt step.chainStep.fork_le early
+  have uBefore : ¬.izar ≤ u.fork := Nat.not_le_of_lt uEarly
   have invariant := Run.pendingConsolidation_invariant shared genesis electra delay
     (absurd · uBefore)
   have ordered :=
@@ -1467,6 +1309,8 @@ private theorem slot_credits_le {g u v : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks u = .ok v)
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
+    -- The state `v` is before Izar.
+    (early : v.fork < .izar)
     -- The state `u` is from Electra.
     (electra : .pectra ≤ u.fork)
     -- The withdrawability delay is positive.
@@ -1483,7 +1327,7 @@ private theorem slot_credits_le {g u v : ForkedBeaconState preset}
           -- The other terms are its fund credits and its deposit funding credits.
           (events.map fundCredit).sum + (events.map funding_deposit_credit).sum := by
   let step : Step config checks u v := .slot ok
-  have limits := step_event_limits shared genesis step replayed
+  have limits := step_event_limits shared genesis step early replayed
   have ordinary (e : BalanceEvent preset) (member : e ∈ events)
       (notDeposit : e.source ≠ .deposits) (notTransfer : e.source ≠ .consolidations) :
       poolCredit v e ≤ fundCredit e :=
@@ -1534,7 +1378,7 @@ private theorem slot_credits_le {g u v : ForkedBeaconState preset}
         ⟨.consolidations, ⟨u.fork, deposited⟩, ⟨u.fork, middle⟩,
           consumedConsolidations deposited middle electra,
           consumedConsolidations deposited middle electra⟩] ++ crossings := by simp
-  have deposit := deposit_le_funding shared genesis step caps electra replayed cachedOk
+  have deposit := deposit_le_funding shared genesis step caps early electra replayed cachedOk
     stages depMember
   -- The pass reads the queue, the effective balances and the epoch at the start of the slot.
   obtain ⟨_, epochReset, _⟩ := prefix_withdrawable electra
@@ -1578,13 +1422,12 @@ private theorem slot_credits_le {g u v : ForkedBeaconState preset}
       (mutatorEpochFrameLaws.processPendingDepositsAtFork depositedOk).toFrame.slot]
   have final : v.state.validators.data = updated.validators.data := by
     rw [processUpgrades_validators_of_electra (s := ⟨u.fork, advanced⟩) electra upgrades
-      (Nat.lt_trans early (by decide)),
-      advancedValidators]
+      early, advancedValidators]
   have nextEpoch : (getCurrentEpoch v.state).toNat = (getCurrentEpoch u.state).toNat + 1 := by
     rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat,
       show v.state.slot = next from (processUpgrades_slot upgrades).trans advancedSlot]
     exact nextSlot_epoch_of_boundary sum last
-  have transfer := pass_le_freed shared genesis step caps electra delay replayed
+  have transfer := pass_le_freed shared genesis step caps early electra delay replayed
     consolidatedOk consMember queue effective epochDeposited paidValidators paidBalances updatedOk
     final nextEpoch
   have consKeep := (kept_credits_le _ v.state.validators.data.size (pooled v)
@@ -1623,25 +1466,28 @@ private theorem slot_credits_le {g u v : ForkedBeaconState preset}
 The credits are its fund and deposit funding credits, less `WQ` times its slashing credits. -/
 private theorem step_base_bound {g u v : ForkedBeaconState preset}
     (shared : Run config checks g u) (genesis : Genesis (config := config) (checks := checks) g)
-    (step : Step config checks u v) (caps : CapOrder preset) (electra : .pectra ≤ u.fork)
+    (step : Step config checks u v) (caps : CapOrder preset) (early : v.fork < .izar)
+    (electra : .pectra ≤ u.fork)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
     preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat * slashCredits events + slashableBase v ≤
       slashableBase u + (events.map fundCredit).sum + (events.map funding_deposit_credit).sum := by
-  have split := step_base_split shared genesis step caps delay replayed
+  have split := step_base_split shared genesis step caps early delay replayed
   rw [creditOf_exchange] at split
   change _ ≤ _ + (events.map (poolCredit v)).sum at split
   cases step with
   | @block fork s t engine signed due ok =>
-    have slashing := step_slashing_le shared genesis (.block engine signed due ok) caps electra
+    have slashing := step_slashing_le shared genesis (.block engine signed due ok) caps early
+      electra
       replayed
     have credits := List.sum_le_sum fun e member =>
-      block_credits_le shared genesis caps electra replayed
+      block_credits_le shared genesis caps early electra replayed
         t.validators.data.size (pooled ⟨fork, t⟩) e member
     change (events.map (poolCredit ⟨fork, t⟩)).sum ≤ _ at credits
     omega
   | slot ok =>
-    obtain ⟨zero, credits⟩ := slot_credits_le shared genesis ok caps electra delay replayed
+    obtain ⟨zero, credits⟩ := slot_credits_le shared genesis ok caps early electra delay
+      replayed
     rw [zero, Nat.mul_zero]
     omega
 
@@ -1655,6 +1501,8 @@ private theorem run_base_bound {g x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
+    -- The state `y` is before Izar.
+    (early : y.fork < .izar)
     -- The state `x` is from Electra.
     (electra : .pectra ≤ x.fork)
     -- The withdrawability delay is positive.
@@ -1677,8 +1525,8 @@ private theorem run_base_bound {g x y : ForkedBeaconState preset}
     obtain ⟨prior, priorOk, rest⟩ := replayed
     simp only [selected, ↓reduceIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
     obtain ⟨added, addedOk, rfl⟩ := rest
-    have previous := ih selected priorOk
-    have current := step_base_bound (shared.append pre) genesis step caps
+    have previous := ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early) selected priorOk
+    have current := step_base_bound (shared.append pre) genesis step caps early
       (Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)) delay addedOk
     simp only [slashCredits, List.map_append, List.sum_append] at previous current ⊢
     rw [Nat.mul_add]
@@ -1694,6 +1542,8 @@ private theorem slashingCredits_le_base {g x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
     -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
+    -- The state `y` is before Izar.
+    (early : y.fork < .izar)
     -- The state `x` is from Electra.
     (electra : .pectra ≤ x.fork)
     -- The withdrawability delay is positive.
@@ -1709,7 +1559,7 @@ private theorem slashingCredits_le_base {g x y : ForkedBeaconState preset}
       slashableBase x + sourceCredits .rewards events + sourceCredits .sync events +
         -- The deposit funding credits add to that bound.
         (events.map funding_deposit_credit).sum := by
-  have bound := run_base_bound shared genesis tail caps electra delay high endEpoch replayed
+  have bound := run_base_bound shared genesis tail caps early electra delay high endEpoch replayed
   rw [fundCredit_sum] at bound
   change _ * slashCredits events ≤ _
   generalize slashCredits events = paid at bound ⊢
@@ -1766,7 +1616,7 @@ theorem otherCredit_le_allowanceAtWith_electra {g x y : ForkedBeaconState preset
   split
   · refine le_min omega ?_
     obtain ⟨-, -, -, -, -, -, -, -, -, delay, -, -, -, -⟩ := guard
-    have base := slashingCredits_le_base shared genesis tail caps electra (by omega) high
+    have base := slashingCredits_le_base shared genesis tail caps early electra (by omega) high
       endEpoch replayed
     rw [otherCredit_sum_electra shared tail genesis (Nat.lt_trans early (by decide)) electra
       (by omega) replayed]

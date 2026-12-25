@@ -297,7 +297,8 @@ private theorem floor_guards
       · exact .inr (Nat.lt_of_le_of_lt (fork_le_of_chainSteps after.chainSteps)
           (Nat.lt_of_not_le electra))
     exact DirectSafety.Apriori.Internal.no_crossing_of_regime_any_fork (toFin.append pre) before
-      h.genesis h.caps step regime addedOk
+      h.genesis h.caps step regime
+      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps after.chainSteps) h.beforePq) addedOk
 
 /-- R's balance of a key that is not withdrawable in the window falls only by its debit events. -/
 theorem key_floorR_from
@@ -2188,8 +2189,11 @@ private theorem gloas_block_flip_balance
   -- The requests of builders and the record of the payload keep the registry and the balances.
   obtain ⟨last, lastEvents⟩ := Internal.carryBalance_cases lastOk
   simp only [bind_ok_iff, liftAccessor_ok] at last
-  obtain ⟨builderDeposited, buildersOk, builderExited, exitsOk, bits, -, last⟩ := last
+  obtain ⟨builderDeposited, buildersOk, builderExited, exitsOk, recorded, recordedKeys, _, -,
+    last⟩ := last
   simp only [pure, Except.pure, Except.ok.injEq] at last
+  -- The records of PQ keys change neither the registry nor the balances.
+  obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq recordedKeys
   have written : paid.1.validators = builderExited.validators ∧
       paid.1.balances = builderExited.balances := by
     rw [← last]
@@ -4163,8 +4167,10 @@ theorem deposits_active_le
     simp [zero]
   have forkLe := ((toFin.append fromFin).withdrawnConsolidationCredit_eq_zero tailC h.genesis
     h.beforePq (Internal.Setting.delay h) replayedC e member).2.2
-  obtain ⟨-, life, life', ordered, matched, -, epoch⟩ := replay_event_provenance_any_fork
+  obtain ⟨-, life, life', ordered, matched, -, epoch, -⟩ := replay_event_provenance_any_fork
     (toFin.append fromFin) tailC h.genesis highC endEpochC _ replayedC e member
+  replace life := life h.beforeIzar
+  replace life' := life' h.beforeIzar
   have union := deposit_each_le e
     (S ∪ P.filter fun v => ¬ slashedFlagAt e.before.state v.toNat = some true) dep
     (Nat.le_trans electra forkLe) matched fun v inUnion a found => ?_
@@ -4245,7 +4251,7 @@ theorem slashing_charge
           env i / (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat else cr i) := by
   classical
   obtain ⟨shared⟩ := h.toFin
-  refine slashing_credits_le (shared.append fromFin) tailC h.genesis h.caps
+  refine slashing_credits_le (shared.append fromFin) tailC h.genesis
     highC endEpochC _ _ ?_ replayedC
   intro a b step member i inside flag
   obtain ⟨pre, post, -, -⟩ :=
@@ -4310,7 +4316,8 @@ theorem effectiveAt_le_cap_pre {g0 x : ForkedBeaconState preset} (shared : Run c
     have beforeIzar : x.fork < .izar := Nat.lt_trans (Nat.lt_of_not_le before) (by decide)
     have capped := DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax shared genesis caps
       beforeIzar found
-    simpa [maxEffectiveBalanceAtFork, before, Nat.not_le_of_lt beforeIzar] using capped
+    have notIzar : ¬ Fork.izar ≤ x.fork := Nat.not_le_of_lt beforeIzar
+    simpa [maxEffectiveBalanceAtFork, before, notIzar] using capped
 
 open DirectSafety.Apriori DirectSafety.Apriori.Internal in
 /-- A key that a step slashes with no exit is charged its effective balance before the step. -/

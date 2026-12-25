@@ -2674,6 +2674,8 @@ theorem run_queue_provenance_any_fork {g x outer : ForkedBeaconState preset}
     (shared : Run config checks g x) (pre : Run config checks x outer)
     -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- The run ends before Izar, whose upgrade can lower assigned exits.
+    (early : outer.fork < .izar)
     -- The run ends by the epoch `high + 1`.
     (endEpoch : (getCurrentEpoch outer.state).toNat ≤ high + 1)
     -- The run from `x` records its balance events, for the bound `high`, as `events`.
@@ -2697,7 +2699,7 @@ theorem run_queue_provenance_any_fork {g x outer : ForkedBeaconState preset}
   refine (history.counters_provenance prior).2
     (fun e member =>
       (replay_event_provenance_any_fork shared pre genesis high endEpoch events replayed e
-        member).1)
+        member).1 early)
     ?_
   -- The initial tags carry exactly the entries of `x`'s queue.
   intro c member
@@ -2713,8 +2715,8 @@ theorem run_queue_provenance {g x outer : ForkedBeaconState preset}
     (shared : Run config checks g x) (pre : Run config checks x outer)
     -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
-    -- The run ends before Gloas, which the proof does not read.
-    (_early : outer.fork < .glamsterdam)
+    -- The run ends before Gloas.
+    (early : outer.fork < .glamsterdam)
     -- The run ends by the epoch `high + 1`.
     (endEpoch : (getCurrentEpoch outer.state).toNat ≤ high + 1)
     -- The run from `x` records its balance events, for the bound `high`, as `events`.
@@ -2735,7 +2737,8 @@ theorem run_queue_provenance {g x outer : ForkedBeaconState preset}
   -- Each recorded event of the run has the registry lifecycle from `x` to its state.
   --
   -- So each event keeps this provenance.
-  run_queue_provenance_any_fork shared pre genesis endEpoch replayed electraX history prior
+  run_queue_provenance_any_fork shared pre genesis (Nat.lt_trans early (by decide)) endEpoch
+    replayed electraX history prior
 
 end
 

@@ -169,6 +169,8 @@ theorem selected_call_commonLedgerWith {g x y : ForkedBeaconState preset} {gloas
     (flag : gloas = false → y.fork < .glamsterdam)
     -- From Gloas, the registry at the end of the tail has at most `2^40` keys.
     (small : .glamsterdam ≤ y.fork → y.state.validators.data.size ≤ 2 ^ 40)
+    -- The tail ends before Izar.
+    (early : y.fork < .izar)
     -- The epochs of the window run from `low` to `high`.
     (high low : Nat)
     -- The a priori guard with the flag holds at `x` through `high + 1`.
@@ -194,6 +196,8 @@ theorem selected_call_commonLedgerWith {g x y : ForkedBeaconState preset} {gloas
   -- The call's step and the rest of the tail lead from the call's input to the end.
   have steps := ((Run.nil.snoc (.slot call.advanced)).append post).chainSteps
   have cached := call.cached_frame x
+  have beforeEarly : call.before.fork < .izar :=
+    Nat.lt_of_le_of_lt (fork_le_of_chainSteps steps) early
   have bounded : (getCurrentEpoch call.before.state).toNat ≤ high + 1 := by
     have target := call.currentEpoch_le
     rw [cached.1] at target
@@ -251,7 +255,7 @@ theorem selected_call_commonLedger {g x y : ForkedBeaconState preset}
   selected_call_commonLedgerWith (gloas := false)
     (fun z shared tail high supported => ledger z shared tail high supported.toSupported)
     shared tail parameters genesis caps aligned twoSlots (fun _ => early)
-    (registry_small_of_early early) high low guard starts call lower upper cutoff cutoffLe absent
+    (registry_small_of_early early) (Nat.lt_trans early (by decide)) high low guard starts call lower upper cutoff cutoffLe absent
 
 /-- A successful checked active-index read identifies the validator behind every selected key. -/
 private theorem cached_active_member {fork : Fork} {s : BeaconState preset fork}
@@ -575,6 +579,8 @@ theorem commonSlashed_le_commonReserve_of_indexable {x y : ForkedBeaconState pre
     (unique : PubkeysDistinct x.state)
     -- The keys of the registry are distinct at `y`.
     (uniqueY : PubkeysDistinct y.state)
+    -- `x` is before PQ, where each active key attests.
+    (beforePq : x.fork < .pq)
     -- The registry at `x` fits 64-bit indices.
     (indexable : x.state.RegistryIndexable)
     -- The cutoff is at most `high + 1`.
@@ -609,7 +615,9 @@ theorem commonSlashed_le_commonReserve_of_indexable {x y : ForkedBeaconState pre
     obtain ⟨unslashed, u, listed, key, exits⟩ := member
     have active : k ∈ activeKeys x.state := (Finset.mem_filter.mp unslashed).1
     have clean : ¬ SlashedAt x.state k := (Finset.mem_filter.mp unslashed).2
-    obtain ⟨i, w, found, wKey, wActive⟩ := (mem_keysAt_epoch_of_indexable indexable _ k).mp active
+    obtain ⟨i, w, found, wKey, wActive⟩ :=
+      (mem_keysAt_epoch_of_indexable indexable (.of_lt beforePq _) _ k).mp active
+    rw [isAttestingAtFork_of_lt beforePq] at wActive
     have wListed : w ∈ x.state.validators.data.toList := by
       simpa using Array.mem_of_getElem? found
     have same : u = w := List.inj_on_of_nodup_map distinct listed wListed (key.trans wKey.symm)
@@ -710,6 +718,7 @@ theorem commonSlashed_le_commonReserve {x y : ForkedBeaconState preset}
     commonSlashed x y (exitedBefore x cutoff) ≤
       ∑ i ∈ allocation.scheduled, allocation.commonReserve i :=
   commonSlashed_le_commonReserve_of_indexable allocation unique uniqueY
+    (Nat.lt_trans early (by decide))
     (BeaconState.RegistryWithinLimit.indexable (x.state.validators.size_le early)) within finite
     apart
 end
@@ -784,6 +793,8 @@ private theorem NewCohortCuts.boundary_keys {x y : ForkedBeaconState preset}
     (uniqueX : PubkeysDistinct x.state)
     -- The keys of the registry are distinct at `y`.
     (uniqueY : PubkeysDistinct y.state)
+    -- The tail ends before Izar.
+    (early : y.fork < .izar)
     -- The registry at `x` fits 64-bit indices.
     (indexable : x.state.RegistryIndexable) :
     -- Some set `keys` of keys carries the gains.
@@ -793,8 +804,9 @@ private theorem NewCohortCuts.boundary_keys {x y : ForkedBeaconState preset}
       -- The boundary gains of the cohort are the gains in effective balance of those keys.
       ∑ i ∈ cuts.boundary, (effectiveAt y i - effectiveAt x i) =
         ∑ k ∈ keys, (effectiveWeight y.state k - effectiveWeight x.state k) := by
-  have kept := (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.inl (Nat.lt_trans
-      early (by decide)))).1
+  have kept := (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.inl early)).1
+  have xPq : x.fork < .pq :=
+    Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) (by decide)
   have reads (i : Nat) (member : i ∈ cuts.boundary) : ∃ v w,
       x.state.validators.data[i]? = some v ∧ y.state.validators.data[i]? = some w ∧
       w.pubkey = v.pubkey ∧ isActiveValidator v (getCurrentEpoch x.state) = true ∧
@@ -821,7 +833,8 @@ private theorem NewCohortCuts.boundary_keys {x y : ForkedBeaconState preset}
     rw [← named, keyed]
     have activeX : w.pubkey ∈ activeKeys x.state := by
       unfold activeKeys
-      exact (mem_keysAt_epoch_of_indexable indexable _ _).mpr ⟨i, v, before, same.symm, active⟩
+      exact (mem_keysAt_epoch_of_indexable indexable (.of_lt xPq _) _ _).mpr
+        ⟨i, v, before, same.symm, by rw [isAttestingAtFork_of_lt xPq]; exact active⟩
     have unslashed : w.pubkey ∈ unslashedKeys x.state := by
       unfold unslashedKeys
       refine Finset.mem_filter.mpr ⟨activeX, ?_⟩
@@ -854,6 +867,8 @@ theorem nonreference_boundary_leWith {x y : ForkedBeaconState preset}
     (uniqueX : PubkeysDistinct x.state)
     -- The keys of the registry are distinct at `y`.
     (uniqueY : PubkeysDistinct y.state)
+    -- The tail ends before Izar.
+    (early : y.fork < .izar)
     -- The registry at `x` fits 64-bit indices.
     (indexable : x.state.RegistryIndexable)
     -- The budgets are those of the Gloas flag `gloas`.
@@ -867,7 +882,7 @@ theorem nonreference_boundary_leWith {x y : ForkedBeaconState preset}
     -- The sum is within twice the new-boundary term of the drift with the flag.
     2 * max (windowEdgeLoadWith (config := config) gloas x high)
       (gainBudgetWith (config := config) gloas x high) := by
-  obtain ⟨keys, inside, same⟩ := cuts.boundary_keys uniqueX uniqueY indexable
+  obtain ⟨keys, inside, same⟩ := cuts.boundary_keys uniqueX uniqueY early indexable
   have gain := nonreference_boundary_gain_le keys inside
   have right := le_max_right (windowEdgeLoadWith (config := config) gloas x high)
     (gainBudgetWith (config := config) gloas x high)
@@ -894,7 +909,7 @@ theorem nonreference_boundary_le {x y : ForkedBeaconState preset}
       ∑ i ∈ cuts.boundary, (effectiveAt y i - effectiveAt x i)) ≤
     -- The sum is within twice the new-boundary term of the drift.
     2 * max (windowEdgeLoad (config := config) x high) (gainBudget (config := config) x high) :=
-  nonreference_boundary_leWith cuts uniqueX uniqueY
+  nonreference_boundary_leWith cuts uniqueX uniqueY (Nat.lt_trans early (by decide))
     (BeaconState.RegistryWithinLimit.indexable (x.state.validators.size_le
       (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early))) false funded
 end
@@ -1570,8 +1585,10 @@ theorem oldBoundary_leWith {g x y : ForkedBeaconState preset} {gloas : Bool}
   obtain ⟨genesis, _, _, _, _, endEpoch, guard, _, early⟩ := supported
   -- Each position of the registry of `x` fits 64 bits.
   have xIndexable := (run_justified_separated shared genesis).1.registryIndexable
-  have uniqueX := shared.pubkeysDistinct genesis
-    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
+  have xEarly : x.fork < .izar :=
+    Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early
+  have xPq : x.fork < .pq := Nat.lt_trans xEarly (by decide)
+  have uniqueX := shared.pubkeysDistinct genesis xEarly
   have uniqueY := (shared.append tail).pubkeysDistinct genesis early
   have epochs := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
   set E := (getCurrentEpoch x.state).toNat with hE
@@ -1632,7 +1649,8 @@ theorem oldBoundary_leWith {g x y : ForkedBeaconState preset} {gloas : Bool}
     have same := recent_inactive_same_epoch_any_fork shared tail genesis twoSlots early
       (Finset.mem_sdiff.mpr ⟨Finset.mem_inter.mpr ⟨recentY, recentX⟩, notNow⟩)
     refine ⟨congrArg UInt64.toNat same, ?_⟩
-    obtain ⟨i, old, found, keyEq, _⟩ := (mem_keysAt_epoch_of_indexable xIndexable _ k).mp before
+    obtain ⟨i, old, found, keyEq, _⟩ :=
+      (mem_keysAt_epoch_of_indexable xIndexable (.of_lt xPq _) _ k).mp before
     obtain ⟨v, current, vKey⟩ := validators_getElem?_of_validatorKeys_prefix
       (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps
         (.inl early)).1 found
@@ -1664,12 +1682,15 @@ theorem oldBoundary_leWith {g x y : ForkedBeaconState preset} {gloas : Bool}
           -- A previous-only key names a validator active at the previous epoch only.
           obtain ⟨before, notNow⟩ := Finset.mem_sdiff.mp member
           obtain ⟨i, v, found, key, activeBefore⟩ :=
-            (mem_keysAt_epoch_of_indexable xIndexable _ k).mp before
+            (mem_keysAt_epoch_of_indexable xIndexable (.of_lt xPq _) _ k).mp before
+          rw [isAttestingAtFork_of_lt xPq] at activeBefore
           refine ⟨v, by simpa using Array.mem_of_getElem? found, key, ?_⟩
           have inactive : isActiveValidator v (getCurrentEpoch x.state) = false := by
             by_contra activeNow
-            exact notNow ((mem_keysAt_epoch_of_indexable xIndexable _ k).mpr
-              ⟨i, v, found, key, by simpa using activeNow⟩)
+            exact notNow ((mem_keysAt_epoch_of_indexable xIndexable (.of_lt xPq _) _ k).mpr
+              ⟨i, v, found, key, by
+                rw [isAttestingAtFork_of_lt xPq]
+                simpa using activeNow⟩)
           simp [activeBefore, inactive]
   have b0 := B0_le_Bd x high
   -- In the epoch of `x`, a previous-only key counts once as gain and twice as boundary.

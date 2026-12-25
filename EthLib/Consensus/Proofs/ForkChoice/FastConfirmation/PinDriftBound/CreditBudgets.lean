@@ -254,7 +254,8 @@ private theorem pending_key_claim
           exact assignedU far
       rw [none]
       rfl
-    have debits := Internal.Run.partialDebit_le (fromFin.append pre) electra h.beforeIzar
+    have debits := Internal.Run.partialDebit_le (fromFin.append pre) electra
+      (Nat.lt_of_le_of_lt aFork h.beforeIzar)
       (h.indexable_of_fin (fromFin.append pre))
       (getCurrentEpoch pulled).toNat ((getCurrentEpoch pulled).toNat + 1) aInside
       (Internal.window_short h) v priorOk
@@ -820,7 +821,8 @@ private theorem propN_epoch_le
       (fun e => e.creditLimit) inner replayed fun e member _ =>
         Internal.sum_keyCredit_le_creditLimit S e (bounded e member).1
     simpa [sourceCredits] using this
-  obtain ⟨reads, data⟩ := epoch_credits_data_of_altair inner h.altair same highC replayed
+  obtain ⟨reads, data⟩ := epoch_credits_data_of_altair inner h.altair
+    (Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps) h.beforeIzar) same highC replayed
   -- A run with no reads of the rate credits nothing.
   rcases reads with ⟨total, perIncrement, totalOk, per⟩ | ⟨quiet, -⟩
   swap
@@ -3507,7 +3509,8 @@ theorem slash_floor_across
         m1.state.validators.data[v.toNat]? = some u →
         (getCurrentEpoch mS).toNat - 1 + 1 < u.withdrawableEpoch.toNat := by
       intro m1 toM1 toM u foundU
-      have m1Before : m1.fork < .izar := Nat.lt_trans low (by decide)
+      have m1Before : m1.fork < .izar :=
+        Nat.lt_of_le_of_lt (fork_le_of_chainSteps toM.chainSteps) h.beforeIzar
       by_cases flag : u.slashed = true
       · have := slashed_beyond_horizon h v toC inside clean toM1 u foundU flag
         omega
@@ -4740,7 +4743,7 @@ theorem effectiveAt_le_drawCap {g0 x : ForkedBeaconState preset} (shared : Run c
     (early : x.fork < .izar) (i : ℕ) :
     effectiveAt x i ≤ drawCap preset x.fork := by
   unfold drawCap
-  rw [ite_eq_right (Nat.not_le_of_lt early)]
+  rw [ite_eq_right (show ¬ Fork.izar ≤ x.fork from Nat.not_le_of_lt early)]
   split_ifs with electra
   · exact effectiveAt_le_electra shared genesis caps early i
   · exact effectiveAt_le_cap_pre shared genesis caps electra i

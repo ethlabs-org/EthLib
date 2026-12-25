@@ -241,7 +241,7 @@ theorem segment_passDebit_le_guarded {m n : ForkedBeaconState preset}
     (found.map (penaltyDebit v)).sum ≤
       -- The bound is `pen` when `n` is at a later epoch than `m`, and zero otherwise.
       if getCurrentEpoch m.state < getCurrentEpoch n.state then pen else 0 := by
-  rcases DirectSafety.Apriori.Internal.segment_events_cases_any_fork mid altair high endEpoch
+  rcases DirectSafety.Apriori.Internal.segment_events_cases_any_fork mid early altair high endEpoch
       starts replayed with same | ⟨u, inner, boundary, during, crossings, cached, rfl, uEpoch,
       crossing, duringOk, cachedOk, crossingsFree, -, kind⟩
   · -- A segment inside its epoch runs only blocks, which record no penalty.
@@ -727,7 +727,8 @@ theorem total_within_guard {g x z : ForkedBeaconState preset} {high : ℕ}
     obtain ⟨ceiling, -, floor⟩ := DirectSafety.ceilingFloor shared run high
       ⟨genesis, parameters, caps, aligned, flag beforeGloas, within, apriori⟩ twoSlots
     have unit := (DirectSafety.increment_le_ceiling_of_guard shared genesis caps aligned
-      apriori).trans (stakeCeilingAt_mono (Nat.zero_le (ix x z)))
+      (Nat.lt_trans beforeGloas (by decide)) apriori).trans
+      (stakeCeilingAt_mono (Nat.zero_le (ix x z)))
     refine ⟨floor total totalOk, ?_⟩
     rw [value]
     exact max_le unit ceiling
@@ -1025,7 +1026,7 @@ theorem first_floor_of_guard {g x : ForkedBeaconState preset} {high : ℕ}
       exact ceiling_unit_of_guardWith shared genesis aligned (Nat.le_trans (by decide) gloas)
         early apriori
     · rw [decide_eq_false gloas]
-      exact DirectSafety.increment_le_ceiling_of_guard shared genesis caps aligned
+      exact DirectSafety.increment_le_ceiling_of_guard shared genesis caps aligned early
         (guard.apriori (Nat.lt_of_not_le gloas))
   -- So the first floor is at least two thirds of an increment.
   --

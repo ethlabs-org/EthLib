@@ -274,7 +274,7 @@ private theorem step_recent {g x m n : ForkedBeaconState preset}
     ∀ e ∈ events, (Recent i e.before ↔ Recent i m) := by
   intro e member
   have plain := Apriori.Internal.no_crossing_of_regime_any_fork shared pre genesis caps step
-    regime replayed e member
+    regime (Nat.lt_trans early (by decide)) replayed e member
   have epoch := step_event_epoch (shared.append pre) genesis step replayed e member plain
   have previous : getPreviousEpoch e.before.state = getPreviousEpoch m.state := by
     simp only [getPreviousEpoch, epoch]
@@ -383,7 +383,7 @@ private theorem step_floor {g x m n : ForkedBeaconState preset}
   have reached := shared.append pre
   have holds := (run_justified_separated reached genesis).1
   have plain := Apriori.Internal.no_crossing_of_regime_any_fork shared pre genesis caps step
-    regime replayed e member
+    regime (Nat.lt_trans early (by decide)) replayed e member
   have epoch := step_event_epoch reached genesis step replayed e member plain
   obtain ⟨u', atM', recentM⟩ :=
     (step_recent shared pre genesis caps step early regime replayed i v found active e member).mp
@@ -409,8 +409,8 @@ private theorem step_floor {g x m n : ForkedBeaconState preset}
       (min low (actualBalanceAt e.before (UInt64.ofNat i).toNat)) 0 1
       ⟨actualBalanceAt e.before (UInt64.ofNat i).toNat, 0, 0, none⟩
       ⟨actualBalanceAt e.before (UInt64.ofNat i).toNat, 0, 0, none⟩ := .nil
-  have trace := Apriori.Internal.FloorTrace.event_any_fork step caps small holds replayed e
-    member ordinary plain (UInt64.ofNat i) u z (by rw [index]; exact atM)
+  have trace := Apriori.Internal.FloorTrace.event_any_fork step caps early small holds replayed
+    e member ordinary plain (UInt64.ofNat i) u z (by rw [index]; exact atM)
     (by rw [index]; exact atN) (getCurrentEpoch m.state).toNat (by rw [epoch]; omega)
     (fun _ => by rw [epoch]) (.inr ⟨retained, by omega⟩) start rfl capped
   have floor := trace.balance_floor_general (Nat.le_add_right_of_le (Nat.min_le_right _ _))
@@ -459,7 +459,7 @@ private theorem step_floor_capped {g x m n : ForkedBeaconState preset}
   have reached := shared.append pre
   have holds := (run_justified_separated reached genesis).1
   have plain := Apriori.Internal.no_crossing_of_regime_any_fork shared pre genesis caps step
-    regime replayed e member
+    regime (Nat.lt_trans early (by decide)) replayed e member
   have epoch := step_event_epoch reached genesis step replayed e member plain
   obtain ⟨u, atM, recentM⟩ :=
     (step_recent shared pre genesis caps step early regime replayed i v found active e member).mp
@@ -471,7 +471,7 @@ private theorem step_floor_capped {g x m n : ForkedBeaconState preset}
     toNat_toUInt64_of_indexable (run_justified_separated shared genesis).1.registryIndexable
       (Array.getElem?_eq_some_iff.mp found).1
   have retained := retained_of_recent reached genesis twoSlots delay mEarly atM recentM
-  have sites := step.balanceEvents_sites_any_fork holds caps.compounding replayed e member
+  have sites := step.balanceEvents_sites_any_fork holds caps replayed e member
   have inside := (Array.getElem?_eq_some_iff.mp atM).1
   have floorLe := Nat.min_le_right low (actualBalanceAt e.before i)
   cases source : e.source with
@@ -479,8 +479,8 @@ private theorem step_floor_capped {g x m n : ForkedBeaconState preset}
   | crossing => exact absurd source plain
   | withdrawals =>
     -- The sweep pays at most down to the cap of the key at the sweep.
-    obtain ⟨w, read, -, floor⟩ := Apriori.Internal.withdrawal_site_floor step caps small holds
-      replayed e member source (UInt64.ofNat i) u z (by rw [index]; exact atM)
+    obtain ⟨w, read, -, floor⟩ := Apriori.Internal.withdrawal_site_floor step caps early small
+      holds replayed e member source (UInt64.ofNat i) u z (by rw [index]; exact atM)
       (by rw [index]; exact atN) (getCurrentEpoch m.state).toNat (by rw [epoch]; omega)
       (.inr ⟨retained, by omega⟩)
     rw [index] at read floor
@@ -494,7 +494,12 @@ private theorem step_floor_capped {g x m n : ForkedBeaconState preset}
       unchanged | ⟨capped, bound⟩
     · omega
     · obtain ⟨w, read, -⟩ := recent
-      have top := UInt64.le_iff_toNat_le.mp (bound w read)
+      -- The event starts at a fork no later than that of `n`.
+      have eventEarly : e.before.fork < .izar := Nat.lt_of_le_of_lt
+        (replay_event_fork_le_any_fork reached (Run.nil.snoc step) genesis
+          (getCurrentEpoch n.state).toNat (Nat.le_succ _) events
+          (Apriori.Internal.single_balanceEvents step replayed) e member) early
+      have top := UInt64.le_iff_toNat_le.mp (bound eventEarly w read)
       have lowW := lowCap (.inr source) w read
       rw [capped]
       omega
@@ -506,10 +511,12 @@ private theorem step_floor_capped {g x m n : ForkedBeaconState preset}
   | rewards | deposits =>
     have rise := sites.2.2.2.1 (by simp [source]) i inside
     omega
+  -- No step records a reserve event.
+  | reserve => exact absurd source (step.balanceEvents_no_reserve replayed e member)
   | consolidations =>
     -- A key that cannot withdraw next epoch keeps its balance through pending consolidations.
-    obtain ⟨w, read, arm⟩ := step.consolidation_withdrawable holds (by omega) replayed member
-      source i u atM
+    obtain ⟨w, read, arm⟩ := step.consolidation_withdrawable holds early (by omega) replayed
+      member source i u atM
     have waiting : getCurrentEpoch e.before.state + 1 < w.withdrawableEpoch := by
       apply UInt64.lt_iff_toNat_lt.mpr
       rw [UInt64.toNat_add]

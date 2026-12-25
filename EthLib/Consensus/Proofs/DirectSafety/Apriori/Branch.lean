@@ -750,7 +750,8 @@ theorem _root_.EthLib.Consensus.Run.withdrawnConsolidationCredit_eq_zero
             fun positive => by
               rcases sites.2 positive with kind | kind | kind | kind | kind | ⟨pq, -⟩
               iterate 5 simp [kind]
-              exact absurd pq (Nat.not_le_of_lt early), Nat.le_trans (fork_le_of_chainSteps pre.chainSteps) sites.1⟩
+              exact absurd pq (Nat.not_le_of_lt early), Nat.le_trans (fork_le_of_chainSteps
+                  pre.chainSteps) sites.1⟩
       · cases rest
         exact ih priorEarly priorOk bounded
   exact key tail early ok bounded

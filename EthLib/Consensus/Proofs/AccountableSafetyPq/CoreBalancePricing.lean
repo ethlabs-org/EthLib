@@ -2370,13 +2370,7 @@ theorem reads_split {f : Fork} (pq : .pq ≤ f) {m : BeaconState preset f} {T U 
   obtain ⟨baseReward, baseOk, rewardOk⟩ := bind_ok_iff.mp rewardOk
   obtain ⟨set, setOk, rewardOk⟩ := bind_ok_iff.mp rewardOk
   -- The base reward is the effective balance in increments, at the floor's reward per increment.
-  obtain ⟨per, perOk⟩ : ∃ per, getBaseRewardPerIncrement preset total = .ok per := by
-    have copy := baseOk
-    simp only [getBaseReward, altair, ↓reduceIte, bind_ok_iff, liftArith, mapError_ok_iff]
-      at copy
-    obtain ⟨_, _, per, perOk, _⟩ := copy
-    exact ⟨per, perOk⟩
-  obtain ⟨v, found, baseValue⟩ := getBaseReward_eq_mul_of_altair altair perOk baseOk
+  obtain ⟨v, per, found, perOk, baseValue⟩ := getBaseReward_eq_mul_of_altair altair baseOk
   have perLe := perIncrement_le_floor positive (floor config total totalOk) perOk
   have ebLe := capped v (Array.mem_of_getElem? found)
   have baseLe : baseReward.toNat ≤ capRewardAt preset T := by

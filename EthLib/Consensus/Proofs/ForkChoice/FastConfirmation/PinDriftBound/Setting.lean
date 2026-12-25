@@ -2564,8 +2564,7 @@ private theorem blockReplay_deposit_keys_pre {f : Fork} (pre : f < .pectra)
       depositFold_keys pre _ _ _ _ ∅ rewardedHeld depositOk
     have changedHeld := carry (carry depositedHeld exitOk) changedOk
     refine ⟨D, ?_, ?_⟩
-    · have bound := (block.body.deposits (Nat.lt_trans early (by decide))).size_le
-      simp only [show ¬Fork.glamsterdam ≤ _ from Nat.not_le_of_lt early, ↓reduceIte] at bound
+    · have bound := (block.body.deposits (Nat.lt_trans early (by decide))).size_le early
       simp only [Finset.card_empty, Array.length_toList, Nat.zero_add] at card
       omega
     · split at rest

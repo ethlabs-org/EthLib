@@ -314,7 +314,7 @@ theorem whistle_le (setup : Setup history state) {y : ForkedBeaconState preset}
   obtain ⟨events, replayed, -⟩ :=
     history.balanceEvents_bounded run setup.genesis (getCurrentEpoch y.state).toNat
   refine (whistle_le_events P setup.genesis history run _ (Nat.le_succ _) replayed).trans ?_
-  have credits := slashing_credits_le_any history run setup.genesis _ (Nat.le_succ _)
+  have credits := slashing_credits_le history run setup.genesis _ (Nat.le_succ _)
     (newlySlashed ⟨.pq, fin⟩ y)
     (fun i => reach i / (parameters preset .pq).WHISTLEBLOWER_REWARD_QUOTIENT.toNat)
     (fun {a b} step member i inside marks => by
