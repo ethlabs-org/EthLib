@@ -1426,4 +1426,281 @@ theorem steady_leaver_exit (window : RingWindow preset)
     exit_after_lookahead window twoSlots pq tail atX far activated atY set,
     UInt64.le_iff_toNat_le.mp exitLe⟩
 
+/-! ## The steady stake, its losses and the total at `y` -/
+
+/-- A filtered list sums to at most the list. -/
+theorem filter_map_sum_le {α : Type} (l : List α) (p : α → Bool) (f : α → Nat) :
+    ((l.filter p).map f).sum ≤ (l.map f).sum := by
+  induction l with
+  | nil => simp
+  | cons a rest ih =>
+    simp only [List.filter_cons, List.map_cons, List.sum_cons]
+    split
+    · simp only [List.map_cons, List.sum_cons]
+      omega
+    · omega
+
+/-- **The steady stake at `x`, net of its leak, is the total at `y` and the window's losses.**
+
+Each steady key stays active at `y` or leaves the active set by `y`.
+
+A key that stays keeps its floor less its charges and one band (`key_floor_leak` at `y`).
+
+A key that leaves keeps it up to the booking of its exit, at its booked price there.
+
+The booked prices and the partial withdrawals share the exit churn.
+
+That is `Run.bookingsPartials_le_jointAt`.
+
+The flag penalties are priced per epoch (`Run.liveDebits_le`); the inactivity penalties cancel.
+
+The slashings come on top. Everything is scaled by the inactivity quotient. -/
+theorem steady_le_losses (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (caps : CapOrder preset)
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (bands : preset.IncrementWithinUpwardBand)
+    (history : Run config checks g x) (tail : Run config checks x y) (pq : .pq ≤ x.fork)
+    (within : y.state.RegistryWithinLimit) {high : Nat}
+    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    (e k : Nat)
+    (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
+      tail.Contains step → ∀ rate : Gwei,
+        exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ e)
+    (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
+      tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
+        getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ k)
+    {b L : Nat} (scored : ScoresAtMost b x)
+    (leakLe : leakSum config b (epochAt y - epochAt x) ≤ L)
+    (leakD : L ≤ inactivityQuotient preset config)
+    {E O Oh T U : Nat} (positive : 0 < T)
+    (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest →
+      ∑ j ∈ steady x, Apriori.Internal.eligibleWeight m.state j ≤ E)
+    (orbitHeld : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → epochAt m ≤ epochAt x + 1 →
+      ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        orbitWeight m.state set (steady x) ≤ Oh)
+    (orbitLe : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → epochAt x + 1 < epochAt m →
+      ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        orbitWeight m.state set (steady x) ≤ O)
+    (floor : FlooredBefore tail T)
+    (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+    {total : Gwei} (totalOk : getTotalActiveStake y.state = .ok total) :
+    (∑ j ∈ steady x, min (effectiveAt x j) (min (actualBalanceAt x j) (capAt x j))) *
+        inactivityQuotient preset config ≤
+      (total.toNat +
+          ((x.state.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList.map
+            (·.amount.toNat)).sum +
+          preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
+          (epochAt y + 1 - (epochAt x + preset.MAX_SEED_LOOKAHEAD.toNat)) * e +
+          (epochAt y - (epochAt x + preset.MAX_SEED_LOOKAHEAD.toNat)) * k +
+          queueCarryExcess e k x.state +
+          (steady x).card * preset.upwardBand +
+          ((epochAt y - epochAt x) *
+              (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) +
+            min (epochAt y - epochAt x) 2 * ((U - 1) * flagPenaltyPrice preset Oh T)) +
+          ∑ j ∈ steady x, slashingFalls j events) * inactivityQuotient preset config +
+        (∑ j ∈ steady x, effectiveAt x j) * L := by
+  obtain ⟨xf, xs⟩ := x
+  obtain ⟨yf, ys⟩ := y
+  obtain rfl : xf = .pq := fork_eq_pq_of_le pq
+  obtain rfl : yf = .pq :=
+    fork_eq_pq_of_le (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps))
+  set D := inactivityQuotient preset config with hD
+  set S := steady (⟨.pq, xs⟩ : ForkedBeaconState preset) with hS
+  set T' := S.filter (fun j => activeAt (⟨.pq, ys⟩ : ForkedBeaconState preset) j = true) with hT
+  set V := S.filter (fun j => ¬ activeAt (⟨.pq, ys⟩ : ForkedBeaconState preset) j = true)
+    with hV
+  have izarX : Fork.izar ≤ Fork.pq := by decide
+  have indexable := (history.invariant genesis.invariant).registryIndexable
+  have small : ∀ i ∈ S, i < 2 ^ 64 := fun i member =>
+    Nat.lt_of_lt_of_le (mem_steady member).1 indexable
+  have epochs := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
+  have izarLe : config.IZAR_FORK_EPOCH.toNat ≤ (getCurrentEpoch xs).toNat :=
+    UInt64.le_iff_toNat_le.mp (history.izarForkEpoch_le genesis izarX)
+  -- Each leaving key has its exit charged by the tail, inside the window.
+  set post : Finset ValidatorIndex := V.image UInt64.ofNat with hpost
+  have charged : ∀ v ∈ post, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+      (getCurrentEpoch xs).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
+      charge.epoch ≤ (getCurrentEpoch ys).toNat := by
+    intro v member
+    obtain ⟨j, jV, rfl⟩ := Finset.mem_image.mp member
+    obtain ⟨jS, leaves⟩ := Finset.mem_filter.mp jV
+    obtain ⟨old, w, atX, far, atY, set, late, due⟩ :=
+      steady_leaver_exit window twoSlots pq tail jS (by simpa using leaves)
+    obtain ⟨charge, inTail, index, epoch⟩ :=
+      departure_charge_of_assigned_lowered tail j old w atX atY far set
+    have epochEq : charge.epoch = w.exitEpoch.toNat := by
+      rcases epoch with same | ⟨-, atFork⟩
+      · exact same
+      · exfalso
+        rw [atFork] at late
+        omega
+    refine ⟨charge, inTail, ?_, by omega, by omega⟩
+    rw [index, UInt64.toNat_ofNat_of_lt' (small j jS)]
+  obtain ⟨booked, priced, exits⟩ := Run.bookingsPartials_le_jointAt genesis caps
+    (fun _ => raised) pq history tail e k exitRates consolidationRates post charged replayed S
+    small
+  dsimp only at exits
+  set live := countsIn T' with hlive
+  set val : Nat → Nat := fun j =>
+    if activeAt (⟨.pq, ys⟩ : ForkedBeaconState preset) j = true then
+      effectiveAt ⟨.pq, ys⟩ j else booked (UInt64.ofNat j) with hval
+  -- Each steady key, net of its leak, fits its value, its charges and one band.
+  have perKey : ∀ j ∈ S,
+      min (effectiveAt ⟨.pq, xs⟩ j)
+            (min (actualBalanceAt ⟨.pq, xs⟩ j) (capAt ⟨.pq, xs⟩ j)) * D +
+          tail.liveEntries live j * D ≤
+        (val j + preset.upwardBand + tail.liveDebits high live j + slashingFalls j events +
+            StakeFall.partials j events) * D + effectiveAt ⟨.pq, xs⟩ j * L := by
+    intro j jS
+    obtain ⟨inside, v, atX, active, -, far⟩ := mem_steady jS
+    by_cases stay : activeAt (⟨.pq, ys⟩ : ForkedBeaconState preset) j = true
+    · -- A key that stays: its value is its effective balance at `y`.
+      have jT : j ∈ T' := Finset.mem_filter.mpr ⟨jS, stay⟩
+      have stays : ∀ w, ys.validators.data[j]? = some w → getCurrentEpoch ys < w.exitEpoch := by
+        intro w read
+        simp only [activeAt, read, Option.any_some, isActiveValidator, Bool.and_eq_true,
+          decide_eq_true_eq] at stay
+        exact stay.2
+      have one := key_floor_leak genesis history tail pq caps bands window.seedRoom within cover
+        replayed live inside stays scored leakLe leakD
+      have debits : (events.map (Apriori.Internal.penaltyDebit j)).sum =
+          tail.liveDebits high live j :=
+        (Run.liveDebits_of_live high live j tail (fun _ _ _ _ => by
+          simp [hlive, countsIn, jT]) replayed).symm
+      have split : charged j events =
+          tail.liveDebits high live j + slashingFalls j events + StakeFall.partials j events := by
+        rw [charged_eq, penalties_eq_debits_add_slashingFalls, debits]
+      have valEq : val j = effectiveAt ⟨.pq, ys⟩ j := by simp [hval, stay]
+      rw [split] at one
+      rw [valEq]
+      have same : effectiveAt ⟨.pq, ys⟩ j +
+            (tail.liveDebits high live j + slashingFalls j events + StakeFall.partials j events) +
+            preset.upwardBand =
+          effectiveAt ⟨.pq, ys⟩ j + preset.upwardBand + tail.liveDebits high live j +
+            slashingFalls j events + StakeFall.partials j events := by omega
+      rw [same] at one
+      exact one
+    · -- A key that leaves: its value is its booked price, its floor read at the booking.
+      have jV : j ∈ V := Finset.mem_filter.mpr ⟨jS, stay⟩
+      have jT : j ∉ T' := fun member => stay (Finset.mem_filter.mp member).2
+      obtain ⟨charge, inTail, index, amount⟩ :=
+        priced (UInt64.ofNat j) (Finset.mem_image_of_mem _ jV)
+      have index' : charge.index = j := by
+        rw [index, UInt64.toNat_ofNat_of_lt' (small j jS)]
+      obtain ⟨bb, nn, pre, step, rest, same, vb, wn, atB, atN, farB, setN, amountEq, -⟩ :=
+        Run.split_of_mem_departureCharges tail inTail
+      rw [index'] at atB atN
+      obtain ⟨before, beforeOk, initial⟩ := Run.balanceEvents_prefix pre
+        ((Run.nil.snoc step).append rest) high events
+        (by rw [← Run.snoc_append_eq, same]; exact replayed)
+      have later := currentEpoch_le_of_chainSteps ((Run.nil.snoc step).append rest).chainSteps
+      have withinB : bb.state.RegistryWithinLimit :=
+        Nat.le_trans (registryGrows_of_chainSteps ((Run.nil.snoc step).append rest).chainSteps)
+          within
+      have coverB : (getCurrentEpoch bb.state).toNat ≤ high + 1 :=
+        Nat.le_trans (UInt64.le_iff_toNat_le.mp later) cover
+      have staysB : ∀ w, bb.state.validators.data[j]? = some w →
+          getCurrentEpoch bb.state < w.exitEpoch := by
+        intro w read
+        rw [atB, Option.some.injEq] at read
+        subst read
+        rw [farB]
+        have := getCurrentEpoch_succ_lt_farFuture twoSlots bb.state
+        exact UInt64.lt_iff_toNat_lt.mpr (by omega)
+      have leakB : leakSum config b (epochAt bb - epochAt ⟨.pq, xs⟩) ≤ L :=
+        (leakSum_mono (by
+          simp only [epochAt]
+          have := UInt64.le_iff_toNat_le.mp later
+          omega)).trans leakLe
+      have one := key_floor_leak genesis history pre pq caps bands window.seedRoom withinB coverB
+        beforeOk live inside staysB scored leakB leakD
+      have effB : effectiveAt bb j = val j := by
+        have : val j = booked (UInt64.ofNat j) := by simp [hval, stay]
+        rw [this, ← amount, amountEq]
+        simp [effectiveAt, atB]
+      -- After the booking the key no longer counts.
+      have izarN : Fork.izar ≤ nn.fork :=
+        Nat.le_trans izarX (Nat.le_trans (fork_le_of_chainSteps pre.chainSteps)
+          step.chainStep.fork_le)
+      have deadN : live nn j = false := by
+        simp [hlive, countsIn, exitFar, jT, atN, setN]
+      have entries : tail.liveEntries live j = pre.liveEntries live j := by
+        rw [← same, Run.liveEntries_append,
+          Run.liveEntries_eq_zero_of_set rest izarN T' jT atN setN]
+        simp [Run.liveEntries, deadN]
+      have debits : pre.liveDebits high live j ≤ tail.liveDebits high live j := by
+        rw [← same, Run.liveDebits_append]
+        show pre.liveDebits high live j + _ + _ ≥ _
+        omega
+      have preDebits : pre.liveDebits high live j =
+          (before.map (Apriori.Internal.penaltyDebit j)).sum :=
+        Run.liveDebits_of_far high T' j pre izarX inside atB farB beforeOk
+      obtain ⟨more, rfl⟩ := initial
+      have chargedLe : charged j before ≤
+          tail.liveDebits high live j + slashingFalls j (before ++ more) +
+            StakeFall.partials j (before ++ more) := by
+        rw [charged_eq, penalties_eq_debits_add_slashingFalls, ← preDebits, slashingFalls_append,
+          partials_append]
+        omega
+      have scaled := Nat.mul_le_mul_right D (show effectiveAt bb j + charged j before +
+          preset.upwardBand ≤ val j + preset.upwardBand + tail.liveDebits high live j +
+            slashingFalls j (before ++ more) + StakeFall.partials j (before ++ more) by omega)
+      rw [entries]
+      omega
+  have summed := Finset.sum_le_sum perKey
+  simp only [Finset.sum_add_distrib, ← Finset.sum_mul] at summed
+  -- The values: the stayers' effective balances at `y`, then the leavers' booked prices.
+  have values : ∑ j ∈ S, val j =
+      ∑ j ∈ T', effectiveAt ⟨.pq, ys⟩ j + ∑ j ∈ V, booked (UInt64.ofNat j) := by
+    rw [hval, Finset.sum_ite]
+  have stayers : ∑ j ∈ T', effectiveAt ⟨.pq, ys⟩ j ≤ total.toNat := by
+    have atY := sum_le_activeStakeSum (y := ⟨.pq, ys⟩) T'
+      (fun i member => (Finset.mem_filter.mp member).2)
+    have read := getTotalActiveStake_eq_activeStake (s := ⟨.pq, ys⟩) totalOk
+    unfold activeStake at read
+    omega
+  have leavers : ∑ j ∈ V, booked (UInt64.ofNat j) = Models.stake booked post := by
+    unfold Models.stake
+    rw [hpost, Finset.sum_image fun a inA c inC same =>
+      by
+        have one := congrArg UInt64.toNat same
+        rwa [UInt64.toNat_ofNat_of_lt' (small a (Finset.mem_filter.mp inA).1),
+          UInt64.toNat_ofNat_of_lt' (small c (Finset.mem_filter.mp inC).1)] at one]
+  -- The flag penalties: the live debits less the live inactivity penalties.
+  have flags := Run.liveDebits_le tail pq window.seedRoom (high := high) live S
+    (fun j member => (mem_steady member).1)
+    (history.attestingSetsWellFormed window.seedRoom
+      (.of_lt (by rw [genesis.phase0]; decide) _))
+    positive
+    (fun pre _ _ => ((history.append pre).invariant genesis.invariant).registryIndexable)
+    weight orbitHeld orbitLe floor uplift
+  have pending : (((xs.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList.filter
+        fun entry => entry.withdrawableEpoch.toNat ≤ (getCurrentEpoch ys).toNat).map
+          (·.amount.toNat)).sum ≤
+      ((xs.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList.map
+        (·.amount.toNat)).sum :=
+    filter_map_sum_le _ _ _
+  simp only [epochAt] at summed flags ⊢
+  set P := ∑ j ∈ S, tail.liveDebits high live j
+  set I := ∑ j ∈ S, tail.liveEntries live j
+  have flagsD := Nat.mul_le_mul_right D flags
+  simp only [Nat.add_mul] at summed flagsD ⊢
+  rw [values, Nat.add_mul, leavers] at summed
+  have exitsD := Nat.mul_le_mul_right D (show Models.stake booked post +
+      ∑ i ∈ S, StakeFall.partials i events ≤ _ from exits)
+  have pendingD := Nat.mul_le_mul_right D pending
+  have stayersD := Nat.mul_le_mul_right D stayers
+  simp only [Nat.add_mul, Finset.sum_const, smul_eq_mul] at summed exitsD ⊢
+  omega
+
 end EthLib.Consensus.DirectSafety
