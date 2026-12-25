@@ -9,6 +9,16 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, builder withhold safety of EIP-7732 now covers both ways to pay for a late block ([#7303](https://github.com/ethereum/EthLib/pull/7303), part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
+  `Execution.paymentNotReleased_of_withheld` (new, `Consensus/Proofs/ForkChoice/BuilderWithhold.lean`) covers a run within one fork, from the late block through the end of the next epoch.
+  No slot step and no block of the run releases the payment, and neither does the slot step that ends the next epoch.
+  One honest store must hold the late block and each block of the run built directly on it, and must have received no envelope for the late block with a valid signature of the builder.
+  The dishonest stake of the slot must be below the quorum, each member at the larger of its effective balances at the two ends of the run.
+  `Store.Reachable.anchor_or_parentVerified` (new, `Consensus/Proofs/ForkChoice/StoreEntries.lean`) states that, from Gloas, a reachable store holds the parent of each held block other than the anchor, and verified the payload of that parent when the block builds on it.
+  `Store.Reachable.blockState_latestBid` (new, `Consensus/Proofs/ForkChoice/BlockStates.lean`) states that, from Gloas, a block state other than the anchor holds the bid of its block.
+  `advanceSlot_latestBid` (new, `Consensus/Proofs/Transition/BlockRoots.lean`) states that a slot step keeps the latest bid.
+  No existing statement changes.
+
 - In Lean, three private copies of public theorems are gone ([#7300](https://github.com/ethereum/EthLib/pull/7300)).
   `Cryptography/Proofs/Bls/G1SubgroupSpan.lean` reads `prime_sq_dvd_card_of_independent` of `Bls/CofactorSpan.lean` in place of its own copy, and drops the copy of `prime_dvd_card_of_annihilated` that only that one used.
   `Execution/Proofs/Evm/Call/EmptyStorage.lean` reads `code_size_ne_zero_of_step_child` in place of its own copy.
@@ -7144,6 +7154,18 @@ Not yet released.
   `Bucket.evict` drops a dead node and adds the new one; `Table.insert` and `Table.evict` work on the bucket of the node.
   `bucketIndex_eq_none_iff`, `bucketIndex_eq_some_iff`, `Bucket.insert_eq_full_iff`, `Bucket.entries_insert_of_forall_ne`, `Bucket.entries_insert_of_mem`, `Bucket.nodup_of_insert_eq_updated`, `Bucket.entries_evict_of_mem`, `Bucket.entries_evict_of_insert_eq_full`, `Bucket.nodup_evict`, `Table.bucketIndex_of_mem_insert` and `Table.bucketIndex_of_mem_evict` (new, `Networking/Proofs/Discv5/Table.lean`) state its properties.
   The Python function `discv5.bucket_index` (new) gives the bucket of a node ID.
+
+- In Lean, `applyAccessList` (new, `Execution/Blocks/ApplyAccessList.lean`) applies the block access list of EIP-7928 to a state, as a node on snap/2 does while it downloads the state by EIP-8189 ([#7304](https://github.com/ethereum/EthLib/pull/7304)).
+  An entry that leaves its account empty deletes it with its storage.
+  Take a block from Glamsterdam that passes its transition, and any list with the hash in its header.
+  Take a state that agrees with the state before the block on some accounts, and on some of their slots (`State.AgreesOn`, new, `Execution/Proofs/State/Agreement.lean`).
+  After the list, it agrees with the state after the block on the same part (`agreesOn_applyAccessList_of_stateTransition`, new, `Execution/Proofs/Blocks/ApplyAccessList.lean`).
+  From the whole state before the block, the list gives the state root in the header (`stateRoot_applyAccessList_of_stateTransition`, new, same file).
+  The only other case is a Keccak-256 collision with the list that the block built (`CollidesWithBuilt`, new, same file), by `BlockAccessList.hash_binding` (new, `Execution/Proofs/Blocks/BlockAccessList.lean`).
+  That case can fail: the list that the block builds is no collision with itself (`not_collidesWithBuilt_build`, new, same file).
+  Shared lemmas support them: `stateRoot_congr`, `storageRoot_congr` and `getD_storage` (new or now public, `Execution/Proofs/State/Root.lean`), `getElem?_ofList_eq_lookup` and `mem_of_getElem?_ofList` (new, `Base/Proofs/ExtTreeMap.lean`) and `nodup_slots_of_checkAccount` (new).
+  The premises are those of `stateTransition_rebuild_of_wipeAllowed` and no empty account before the block, and for a part also no storage without an account.
+  No existing public statement changes.
 
 - In Lean, `servesAccountRange` (new, `Execution/Network/Snap.lean`) says whether an AccountRange answer follows GetAccountRange (0x00) of snap.md, for the accounts that a node holds under each state root ([#7182](https://github.com/ethereum/EthLib/pull/7182)).
   It wants the accounts from the starting hash up to the limit hash, then the first account after the limit hash, and it accepts any prefix of them, with at least one account when one is wanted.

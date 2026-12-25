@@ -13869,6 +13869,8 @@ The state root tells an empty account from no account, up to a hash collision.
 The rebuild from the block access list (see A2) reads both as the empty account.
 If the state before the block holds no empty account, that state and the list also tell which addresses have no account after it (`stateTransition_absent_iff_of_wipeAllowed`, `Execution/Proofs/Blocks/BodyFollow.lean`).
 This takes the premises of the rebuild.
+The list records no deletion, so applying it deletes each account that it leaves empty, with its storage (`applyAccountChanges`, `Execution/Blocks/ApplyAccessList.lean`).
+The theorems on the state after a list take the same hypothesis on empty accounts (see A2).
 A theorem that needs a state with no empty account takes that as a hypothesis.
 The other theorems describe EthLib's reading of a state that holds one.
 
@@ -14132,8 +14134,35 @@ The theorem assumes three of the facts on the payments at the end state, which h
 `PaymentFacts.chainSteps` carries them along chain steps within one fork, with at least two slots in an epoch and at most `2^40` entries in each registry.
 `advanceSlot_paymentRelease_iff` (`Consensus/Proofs/ProposerPayment.lean`) gives the test of that step.
 It releases the slot exactly when the weight before the step reaches the quorum read on that state.
-The withhold theorem covers only that release by quorum.
-A block that settles a delivered payload of the withheld block pays the bid on another path, and the theorem does not exclude it.
+`Execution.slotPaymentNotReleased_of_withheld` covers only that release by quorum, and not a child block that applies the payload.
+
+`Execution.paymentNotReleased_of_withheld` (`Consensus/Proofs/ForkChoice/BuilderWithhold.lean`) covers both routes along a run within one fork, Gloas or later.
+The run starts at the state of the late block and ends in the next epoch, and one more slot step ends that epoch.
+A payment that a fork upgrade itself makes is outside the theorem.
+The conclusion is about the steps of that run itself, and not about some list of releases that fits its first and last state.
+Each slot step of the run releases the payments of a list without the late block: at an epoch end exactly the payments that reach the quorum, and none at another slot.
+Each block of the run releases at most the payment of its parent, and never the one of the late block.
+The rest of the block releases nothing, and may only pay out a prefix of the queue.
+The queue after each slot step and each parent payload step is the queue before it with the withdrawals of its list.
+Two open payments can have the same withdrawal, so the theorem pins each list down: by the quorum at a slot step, and by the parent at a block.
+The list of the last slot step holds exactly the payments that reach the quorum, and not the late one.
+If another block has followed by the end of that epoch, the payment is then closed.
+A closed payment of an earlier slot stays closed, and a step releases only open payments (`PaymentRelease`, `Consensus/Proofs/Transition/PaymentRelease.lean`).
+If no block follows by then, the payment can stay open for the first child.
+An honest store accepts such a child on the payload only after an envelope with a valid signature of the builder verified that payload.
+The premises on the votes are those of `Execution.slotPaymentNotReleased_of_withheld`.
+Its premise on the starting weight plus the dishonest stake becomes one on the dishonest stake alone, since the facts on the payments give the payment no weight at the state of the late block.
+Besides them, the theorem follows the store of one honest validator.
+That store holds the late block, its state, and each block of the run whose parent is the late block.
+No envelope that this validator received for the late block has a valid signature of the builder, as `verifyExecutionPayloadEnvelopeSignature` checks it on the state of the block.
+Envelopes with a bad signature may arrive, since anyone can send one.
+The store accepts a child that builds on the payload only once it has verified that payload (`Store.Reachable.anchor_or_parentVerified`, `Consensus/Proofs/ForkChoice/StoreEntries.lean`).
+Only an envelope with a valid signature verifies it.
+So the child builds on the parent without its payload, and the state settles no payment for it.
+The late block must come after the anchor block, and its state root must not be zero.
+A zero state root would be a preimage of zero, but no theorem here assumes that none exists.
+The theorem assumes the facts on the payments at the state of the late block, and at most `2^40` entries in each registry at the end of the run.
+The preset must have a positive payment quorum, at least two slots in an epoch, and a ring of RANDAO mixes longer than the seed lookahead plus two epochs.
 
 `Run.slotPaymentWeight_ge` (`Consensus/Proofs/PaymentWeight.lean`) bounds that weight from below.
 Along a run from Gloas that starts after the slot, the weight grows by at least the stake of a set of voters.
@@ -14571,6 +14600,33 @@ Unless a creation lands on it, such an account loses ether only after it signs a
 Each of them raises its nonce, so none of the 28 becomes empty and is deleted as one.
 Only a creation at one of them wipes its storage, and a creation reaches none of them without a spent nonce or a Keccak-256 preimage, as the paragraph on EIP-7610 under A1 explains.
 So the assumption holds on every mainnet block where no creation lands on one of the 28 accounts.
+
+A node that syncs over snap/2 does not run the blocks that it missed ([EIP-8189](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8189.md#synchronization-algorithm)).
+It checks the list of each block against its header, and applies the list while it still downloads the state.
+So it applies the list to the part of the state that it holds, and it verifies the state root at the end.
+`applyAccessList` (`Execution/Blocks/ApplyAccessList.lean`) applies one list to a state.
+An entry that leaves its account empty deletes the account with its storage, as a transaction does (`destroyAccount`, `Execution/State/Tracker.lean`).
+
+Take a block that meets the hypotheses of the rebuild, and any list with the hash in its header.
+Take a state that agrees with the state before the block at some addresses, and at some slots of those addresses (`State.AgreesOn`, `Execution/Proofs/State/Agreement.lean`).
+After the list, it agrees with the state after the block at the same addresses and slots (`agreesOn_applyAccessList_of_stateTransition`, `Execution/Proofs/Blocks/ApplyAccessList.lean`).
+The only other case is a Keccak-256 collision between the encodings of that list and of the list that the block built (`CollidesWithBuilt`, same file).
+The theorem says nothing of the other addresses and slots, whatever the state holds there.
+It needs the account of each held slot to be held too.
+At an account that the state lacks, an entry starts from the empty account, so it can delete the storage there.
+Two more hypotheses are on the whole state before the block.
+No account is empty (see A1), and no empty or absent account holds a word of storage other than 0 (`EmptyAccountsHoldNoStorage`, `Execution/Proofs/Transactions/Refund.lean`).
+The second is needed: a block that only reads an address without an account keeps the words there, and the entry deletes them.
+With no empty account, every state that a state trie holds meets it, since the storage of an account is under its leaf.
+
+From the whole state before the block, the list gives the state root in the header, or such a collision (`stateRoot_applyAccessList_of_stateTransition`, `Execution/Proofs/Blocks/ApplyAccessList.lean`).
+This needs no hypothesis on storage without an account, since the root reads none.
+The root covers the hash of each code, and not the code that a node stores under it.
+After any list, the state holds the code of the account at an address, if it held the code of the account there before (`exists_getCode_applyAccessList`, same file).
+Each code read still has the hash that it is read under, if that held before (`keccak256_eq_of_getCode_applyAccessList`, same file).
+These theorems are about one block.
+They do not cover the download itself.
+Nor do they cover the switch of the pivot block after a reorganization, where a node deletes entries and fetches them again.
 
 Whatever those hypotheses leave unproved is part of what a reader trusts.
 
