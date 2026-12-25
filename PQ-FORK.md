@@ -233,7 +233,7 @@ The stored maximum stays fixed for an existing validator from Izar onward.
 `Run.effectiveBalance_le_maxEffectiveBalance` separately proves that each effective balance fits its stored maximum on a run from genesis with `CapOrder`, including for exited validators.
 The lowered-maximum example below describes the earlier pin.
 
-The review witness `PqRing.LateWriteWitness` covers only the two-step upgrade (`upgrade_to_izar` then `upgrade_to_pq`).
+The review witness [`PqRing.LateWriteWitness`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/LateWriteWitness.lean) covers only the two-step upgrade (`upgrade_to_izar` then `upgrade_to_pq`).
 The direct upgrade at `IZAR_FORK_EPOCH` has no such example in EthLib.
 The consensus-specs fork test [test_fork_drops_unfinalized_registrations at 0a523c914](https://github.com/ethlabs-org/consensus-specs/blob/0a523c914337c6d275fbac8fed61fecace6a1ff3/tests/core/pyspec/eth_consensus_specs/test/izar/fork/test_izar_fork_finalized_registrations.py#L55-L75) covers that case: the upgrade keeps the validator registration at the finalized slot and drops the one written a slot later.
 
@@ -540,22 +540,22 @@ Mainnet and minimal meet all of these but the first.
 The `PqRing` and `KernelControls` targets hold review files.
 CI builds neither, and no file of the library, the proofs or the exports imports them.
 
-36 of the 60 `PqRing` files do not build.
+22 of the 46 `PqRing` files do not build.
 They fail, or import a file that fails, for reasons that predate the merge of master on 25 December 2026.
 Do not cite a result from them until they build again:
 
 ```text
-AccountableSafetyTwoStep AttesterActivityControl BoundaryControl BuilderFinalityControl
-CandidateDecayControl CoreConsolidationDriftControl CoreEntryProgressControl
-CrossingReplayControl Deposits DrawProposerControl DrawPtcControl DrawSyncControl
-ElectraCapDrawControl EntryCreditControl HeadWeakSlashedControl HezeKeys
+AttesterActivityControl BoundaryControl CandidateDecayControl
+CoreConsolidationDriftControl CoreEntryProgressControl CrossingReplayControl
+DrawPtcControl DrawSyncControl EntryCreditControl HeadWeakSlashedControl
 HonestCoreQuorumBandControl HonestCoreQuorumBandSumsControl HonestCoreQuorumControl
 HonestCoreQuorumLightControl HonestCoreQuorumMinimalControl
-HonestCoreQuorumRiseFallControl LateWriteWitness NoMergeControl OpeningSurplusControl
-PqHonestKeysControl RegisteredExecutionControl RegistrationsKeptHeze
-RegistryElectraControl RegistryElectraPqControl RegistryQControl RetainedGain
-RingFinalityControl TargetExitControl Upgrade XmssDepositControl
+HonestCoreQuorumRiseFallControl OpeningSurplusControl RegistryElectraControl
+RegistryElectraPqControl RegistryQControl RetainedGain TargetExitControl
 ```
+
+The 14 files that covered only the two-step upgrade, or a rule that no longer holds, are removed.
+This document links them at [an earlier commit](https://github.com/ethlabs-org/EthLib/tree/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring).
 
 Two `KernelControls` files do not build either: `EpochCrossingControl` and `BalanceWeightsWitnessControl`.
 Each ends in a `decide` that the kernel does not reduce to a value.
@@ -948,11 +948,11 @@ Applying consolidations at the upgrade (U1) stays with pq-orbit-swarm task 529; 
 
 ### Ring
 
-- **Changed:** `lateWrite_or_derived_of_upgradeLegacy` and H3, `registration_crossing` (`PqRing.RegistrationsKeptHeze`).
+- **Changed:** `lateWrite_or_derived_of_upgradeLegacy` and H3, `registration_crossing` ([`PqRing.RegistrationsKeptHeze`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/RegistrationsKeptHeze.lean)).
   - Old: the fourth arm's cause is `lateWrite pre i ∨ derivedKeyRegistered pre i`.
   - New: `lateWrite pre i ∨ derivedKeyRegistered pre i ∨ consolidationRegistered pre i`.
   - Reason: a finalized consolidation registration with no derived key is now dropped by the upgrade, so the old two causes do not cover it (`consolidationRegistered` is new).
-- **Changed:** `hezePqData_eq_regsNaming` (`PqRing.HezeKeys`) filters on `r.targetIndex == r.validatorIndex` as well.
+- **Changed:** `hezePqData_eq_regsNaming` ([`PqRing.HezeKeys`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/HezeKeys.lean)) filters on `r.targetIndex == r.validatorIndex` as well.
 - **Renamed and restated:** `NoMergeControl.prefix_request_accepted` → `prefix_request_ignored`.
   - Old: Heze appends a registration whose data is 32 zero bytes then a key that no validator holds.
   - New: Heze ignores it: the request is a consolidation naming no validator (heze:661-664); `decide +kernel` checks it.
@@ -2905,10 +2905,10 @@ The `withdrawal_credentials[12:]` address slices are unchanged.
 | `Shake256Collision` (`DepositBinding.lean:24–26`), and through it `computeValidatorDepositPubkey_legacy_eq` and `validatorDepositRecordPubkey_legacy_eq` | two distinct inputs whose 36 SHAKE256 output bytes (`shake256Bytes36`) agree | two distinct inputs whose 40 output bytes (`shake256Bytes40`) agree |
 | `requestVrfRoot` (`DepositLedger.lean`) and its readers | the first 36 bytes of the signature | the first 40 |
 | `validatorPqKeys`, `processValidatorPqRegistrationRequest_keys_nodup` (`PqRegistrations.lean`) | distinct 36-byte keys | distinct 40-byte keys |
-| `skToPk_ne_requestPubkey` (`review/pq-ring/PqRing/PqHonestKeysControl.lean`) | no BLS key equals 12 zero bytes then a 36-byte key | no BLS key equals 8 zero bytes then a 40-byte key |
+| `skToPk_ne_requestPubkey` ([`PqRing/PqHonestKeysControl.lean`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/PqHonestKeysControl.lean)) | no BLS key equals 12 zero bytes then a 36-byte key | no BLS key equals 8 zero bytes then a 40-byte key |
 | `size_encodeSignature` (`Cryptography/Proofs/Xmss/SingleTreeSigner.lean`) | an encoded signature has 1,894 bytes | 2,264 bytes |
 | `addValidatorPq_notLegacy` (`review/pq-ring/PqRing/Keys.lean`) | the new validator's VRF root is `deposit.signature.extract 0 36` | `extract 0 40` |
-| `upgradeLegacy_registeredKey` (`review/pq-ring/PqRing/Upgrade.lean`) | the ring key is `pqKey reg.pqData ++ reg.pqData.extract 36 72` | `++ reg.pqData.extract 40 80` |
+| `upgradeLegacy_registeredKey` ([`PqRing/Upgrade.lean`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/Upgrade.lean)) | the ring key is `pqKey reg.pqData ++ reg.pqData.extract 36 72` | `++ reg.pqData.extract 40 80` |
 
 The proofs keep their shape: only prefix lengths, extract offsets and binder widths change, as pq-orbit-swarm task 450 made them.
 Byte 0 of the request form is still zero, and byte 0 of a compressed BLS key never is, so task 434's argument that no PQ key field is a BLS key (`skToPk_ne_requestPubkey`, `old_registered_false`) is unchanged; its wording now says eight zero bytes.
@@ -3767,7 +3767,7 @@ The 1 ETH minimum is taken from the deposit contract, not from the consensus spe
 
 From PQ the liveness premises ask for the honest validators' XMSS keys. Before, they asked for BLS keys, which no PQ state of a run holds, so `plausible_liveness_pq` and `exists_honestBlock_gathersVotesPq` were vacuous on every run from genesis with a non-empty `honest`.
 
-- **The contradiction:** on a run from a genesis state, `Run.validators_keysAt` gives every key field of a PQ state the request form `XMSS_DEPOSIT_PREFIX ++ xmssPubkey`, whose byte 0 is zero. Byte 0 of a compressed BLS key is never zero: the compression flag `0x80` is set, and the point at infinity is `0xc0`. So the old `registered` premise, `validator.pubkey = Signatures.skToPk (key index)` at every fork, has no PQ state of a run with a non-empty `honest`. `PqProposalConditions.propose` puts the proposer in `honest`. The control `PqHonestKeysControl.old_registered_false` (`review/pq-ring/PqRing/PqHonestKeysControl.lean`) proves this.
+- **The contradiction:** on a run from a genesis state, `Run.validators_keysAt` gives every key field of a PQ state the request form `XMSS_DEPOSIT_PREFIX ++ xmssPubkey`, whose byte 0 is zero. Byte 0 of a compressed BLS key is never zero: the compression flag `0x80` is set, and the point at infinity is `0xc0`. So the old `registered` premise, `validator.pubkey = Signatures.skToPk (key index)` at every fork, has no PQ state of a run with a non-empty `honest`. `PqProposalConditions.propose` puts the proposer in `honest`. The control `PqHonestKeysControl.old_registered_false` ([`PqRing/PqHonestKeysControl.lean`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/PqHonestKeysControl.lean)) proves this.
 - **`ProposalConditions.registered`** (`Proofs/LivenessBlock.lean`):
 
   ```text
@@ -3990,7 +3990,8 @@ The steady 512-compounding row is positive at depth 2 and 90%, but its reserve i
 
 ### Controls
 
-- **New:** `review/pq-ring/PqRing/ElectraCapDrawControl.lean`. At PQ on mainnet a balance of 4,096 ETH with draw value `r = 40000`, and one of 2,048 ETH with `r = 65535`, are accepted, as at Heze; the old threshold refused both.
+- **New:** [`PqRing/ElectraCapDrawControl.lean`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/ElectraCapDrawControl.lean). At PQ on mainnet a balance of 4,096 ETH with draw value `r = 40000`, and one of 2,048 ETH with `r = 65535`, are accepted, as at Heze; the old threshold refused both.
+  This control is historical: from Izar the draws compare with `MAX_EFFECTIVE_BALANCE_IZAR`, 8,192 ETH.
 - **Changed:** `EntryCreditControl` now banks `min(2 · 2,048, 2,048) = 2,048` ETH for two departures of 2,048 ETH (4,096 ETH under the old bank), and ranks a 257 ETH candidate at a deficit of 1,791 ETH (7,935 ETH under the old rank).
   Its spend is `2,048 + 257 = 2,305` ETH.
 - **Changed:** `TargetExitControl`'s PQ half keeps credentials whose bytes 1 and 2 hold 8,192: `pqTarget_cap_2048` shows the cap is 2,048 ETH, and `pq_target_active_at_2048` that the consolidation raises the balance to 8,192 ETH and the effective balance only to 2,048 ETH.
@@ -4177,7 +4178,9 @@ The three listed documentation commits between them (`5e6d4d8fd`, `3aa8c09c6`, `
 
 ### Control
 
-`review/pq-ring/PqRing/BuilderFinalityControl.lean`, built by `lake build PqRing`: on BoundaryControl's Heze state, finalized at slot 0, builder 0 registers at slot 0 and builder 1 at slot 1.
+The historical control [`PqRing/BuilderFinalityControl.lean`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/BuilderFinalityControl.lean) covers the two-step upgrade only.
+The direct upgrade at `IZAR_FORK_EPOCH` has no such filter: `builderKeys` reads every Heze builder registration, finalized or not.
+On BoundaryControl's Heze state, finalized at slot 0, builder 0 registers at slot 0 and builder 1 at slot 1.
 `unfinalized_builder_exited`: after any successful upgrade builder 0 has no withdrawable epoch and builder 1 is withdrawable at the upgrade epoch, 10; `unfinalized_builder_exited_exists` shows such an upgrade.
 Before this change the filter kept builder 1's registration, so builder 1 kept `FAR_FUTURE_EPOCH` and the statement was false.
 The state is constructed, not a run from genesis.
@@ -4256,7 +4259,7 @@ accountable_safety_from_upgrade (AccountableSafetyTwoStep.lean in PR #394):
 U4.5 still compares the two tips' keys; both upgrades now drop the late writes.
 That tips which agree on finality give each index the same key, or the derived key on one of them, is not claimed here: it is the first step of the `PqInSharedPrefix` follow-up.
 
-**Agreement with `upgradeToPq` on the crossing** (`review/pq-ring/PqRing/Upgrade.lean`).
+**Agreement with `upgradeToPq` on the crossing** ([`PqRing/Upgrade.lean`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/Upgrade.lean)).
 - `upgradeToPqRing_agrees (ok : upgradeToPqRing config rc pre = .ok r) : ∃ post lookahead, upgradeToPq config pre = .ok post ∧ r.beacon = { post with proposerLookahead := fun _ => lookahead }`.
   The ring's beacon state is the library's post-state in every field but the proposer lookahead, which the ring draws itself.
   It rests on `computeValidators_ring_eq`: the ring's `compute_validators` and the library's give the same validators when both succeed.
@@ -4265,10 +4268,10 @@ That tips which agree on finality give each index the same key, or the derived k
 - `hezeKeyOf_removeUnfinalized_processParentPqRegistrations` (`HezeKeys.lean`) is the payload step of U4.5 on the filtered states.
   The old `hezeKeyOf_processParentPqRegistrations` stays, on the unfiltered states.
 
-**Control.** `review/pq-ring/PqRing/RingFinalityControl.lean`, built by `lake build PqRing`: `ring_unfinalized_builder_exited` says that after any successful ring upgrade of BuilderFinalityControl's `hezeBuilders`, builder 0 has no withdrawable epoch and builder 1, registered one slot after the finalized slot, is withdrawable at 10, the upgrade epoch.
+**Historical control, for the two-step upgrade only.** In [`PqRing/RingFinalityControl.lean`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/RingFinalityControl.lean), `ring_unfinalized_builder_exited` says that after any successful ring upgrade of BuilderFinalityControl's `hezeBuilders`, builder 0 has no withdrawable epoch and builder 1, registered one slot after the finalized slot, is withdrawable at 10, the upgrade epoch.
 It follows from `upgradeToPqRing_agrees` and `unfinalized_builder_exited`; on the ring model before task 421 builder 1 kept `FAR_FUTURE_EPOCH`, so the statement was false.
 The kernel does not reduce the ring upgrade (`decide +kernel` gets stuck), so the control has no kernel-checked witness that the upgrade succeeds.
-An executable check in the same file stands in: a `#guard_msgs` around a compiled `#eval` fails `lake build PqRing` unless the ring upgrade of `hezeBuilders` succeeds with withdrawable epochs `FAR_FUTURE_EPOCH` and 10.
+An executable check in the same file stands in: a `#guard_msgs` around a compiled `#eval` fails the build of that file unless the ring upgrade of `hezeBuilders` succeeds with withdrawable epochs `FAR_FUTURE_EPOCH` and 10.
 It is a regression test of compiled code, not a kernel witness.
 
 ## The drift-weighted core churn raises the pin's core charge (pq-orbit 5f07d0fe8, pq-orbit-swarm task 396)
@@ -4452,7 +4455,7 @@ The dropped premises and changed definitions:
 
 ### Controls
 
-- **New:** `review/pq-ring/PqRing/NoMergeControl.lean`, built by `lake build PqRing`.
+- **New:** [`PqRing/NoMergeControl.lean`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/NoMergeControl.lean), a historical control for the two-step upgrade.
   `prefix_kept`: on BoundaryControl's Heze state, validator 1 registers 24 zero bytes then the key of validator 0, a registered compounding validator with the same address, which the old merge took as a target.
   After any successful upgrade validator 1 keeps its 8,192 ETH balance and has no exit, and `prefix_kept_exists` shows such an upgrade.
   `prefix_request_accepted`: Heze appends a registration whose data is 24 zero bytes then a key that no validator holds, which the old handler refused.
@@ -8501,7 +8504,7 @@ PQ still carries the two request lists in `ExecutionRequests` (`:639–640`) and
   `processParentPqRegistrations` keeps its signature: it tests `.hegota ≤ fork ∧ fork < .pq` itself (`ParentPayload.lean:150–160`) and returns `.ok state` outside that interval, so from PQ it ignores the requests.
 - The typed operation dispatch (`Exports/Transition.lean:160–169`) runs `validator_pq_registration_request` and `builder_pq_registration_request` only under the same test, so from PQ `runOperation` rejects both operation names, as before Heze.
 - Every predicate and lemma that reads a list takes that proof in place of `.hegota ≤ fork`: `validatorPqKeys`, `PqRegistrationsDistinct`, `RegisteredValidatorsEligible`, `OwnersDistinct`, `PqKeysDistinct`, `regsNaming`, `mergeSources`, the request and removal lemmas of `PqRegistrations`, and their callers.
-  Among them are `processParentPqRegistrations_eligible` (`PqRegistrations.lean`) and the ring's `processValidatorPqRegistrationRequest_regsNaming` and `processBuilderPqRegistrationRequest_keeps` (`PqRing/HezeKeys.lean`).
+  Among them are `processParentPqRegistrations_eligible` (`PqRegistrations.lean`) and the ring's `processValidatorPqRegistrationRequest_regsNaming` and `processBuilderPqRegistrationRequest_keeps` ([`PqRing/HezeKeys.lean`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/HezeKeys.lean)).
   Run statements of the form `∀ heze : .hegota ≤ x.fork, x.fork < .pq → P x.state heze` become `∀ heze before, P x.state ⟨heze, before⟩`, with the same content.
   They are `Run.registeredEligible`, `Run.validatorPqOwnersDistinct`, `Run.validatorPqKeysDistinct`, `ChainStep.registeredEligible`, `RegistryLifecycleTo.chainStep`, `Run.registryLifecycleTo`, `ChainStep.reachedExitsKept`, `Run.reachedExitsKept`, `upgradeNext_reachedExitsKept`, `Run.retired_validator`, `Run.slashedActivated_of`, the `Run.newly_slashed_withdrawableEpoch*`, `Run.slashed_withdrawableEpoch_mono_epoch*` and `Run.slashed_withdrawable_eq*` theorems, `RegisteredUnslashed.of_eligible`, `UpgradeReady.of_run`, `CapStep.processUpgrades`, `CapStep.run`, `CapStep.upgrade`, the field `ChainHolds.registrations`, and their private helpers.
   `upgradeNext_registeredEligible`, `upgradeNext_ownersDistinct` and `upgradeNext_pqKeysDistinct` conclude for `⟨late, before⟩`.
@@ -9717,7 +9720,7 @@ A registry index alone guarantees neither read succeeds.
     - `upgradeToPqMerged_records_activated` and `upgradeToPq_records_activated`: **open**. The successor is "a member of the post-upgrade ring is active at the set's epoch, so its activation epoch is not `FAR_FUTURE_EPOCH`", by L7's `eaff43a28` route (UpgradeAttestingSets), with no key premise. It lands when that branch is merged.
 - Previous-epoch reads precede the set update: with three slots, the update at `E` writes `E + 2` over the slot of `E - 1`, so after it the previous epoch's `getAttestingSet` fails with `staleAttestingSet` (R3 `getAttestingSet_previousEpoch_after_update`). `process_epoch` runs rewards and eligibility before `process_attesting_set_update`.
 - A registered validator below `MIN_ACTIVATION_BALANCE` waits at eligibility `FAR_FUTURE_EPOCH`: since e181c0d1e a new XMSS key registers whatever its balance, but the activation queue guard still needs the minimum, so the validator is queued only after a top-up (R3 `applyPendingDeposit_newKey`, `processRegistryUpdates_queue`).
-- A new PQ validator either registers (an XMSS key no registration holds) or exits at once (838e0dff4). The earlier rule (e181c0d1e) also left the validator unchanged when an older registration already named its new index. The two rules agree when every registration names an index below the registry size: the new index is the old registry size, so no registration names it and the extra case never applies. That premise is `registrationsInRegistry` of `applyPendingDeposit_registered_nodup`. On the ring the key row K2 (`upgrade_depositKey`) needs less: only that no registration at the deposit's state `s₀` names the new index `|s₀.validators|`. The premise is read at `s₀`, not at the upgrade, because an abstract stamped step may append a registration that names any index at or past its old size. Three corollaries discharge it. `upgrade_depositKey_of_keyEntries` asks that the key entries (not the consolidation entries) of the Heze registrations are in range; by `upgradeToPqRing_inRange_iff` this is exactly `InRange` after a successful upgrade, which every stamped PQ step keeps. `upgrade_depositKey_of_hezeInRange` asks `HezeInRange` of the Heze state. `upgrade_depositKey_of_run` (`PqRing.HezeKeys`) proves `HezeInRange` on a run from the Phase 0 genesis, through EthLib's `Run.registeredEligible`. Upgrade success alone does not give `InRange`: the ring upgrade no longer reads the registrations through `computeAttesterRecords`. On the main line its source is `RegistrationsAppend`.
+- A new PQ validator either registers (an XMSS key no registration holds) or exits at once (838e0dff4). The earlier rule (e181c0d1e) also left the validator unchanged when an older registration already named its new index. The two rules agree when every registration names an index below the registry size: the new index is the old registry size, so no registration names it and the extra case never applies. That premise is `registrationsInRegistry` of `applyPendingDeposit_registered_nodup`. On the ring the key row K2 (`upgrade_depositKey`) needs less: only that no registration at the deposit's state `s₀` names the new index `|s₀.validators|`. The premise is read at `s₀`, not at the upgrade, because an abstract stamped step may append a registration that names any index at or past its old size. Three corollaries discharge it. `upgrade_depositKey_of_keyEntries` asks that the key entries (not the consolidation entries) of the Heze registrations are in range; by `upgradeToPqRing_inRange_iff` this is exactly `InRange` after a successful upgrade, which every stamped PQ step keeps. `upgrade_depositKey_of_hezeInRange` asks `HezeInRange` of the Heze state. `upgrade_depositKey_of_run` ([`PqRing.HezeKeys`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/HezeKeys.lean)) proves `HezeInRange` on a run from the Phase 0 genesis, through EthLib's `Run.registeredEligible`. Upgrade success alone does not give `InRange`: the ring upgrade no longer reads the registrations through `computeAttesterRecords`. On the main line its source is `RegistrationsAppend`.
 - Ideal rewards: the endpoint reports the unscaled core ideal, the per-epoch expected ideal for every registered validator; a realized orbit epoch pays `C / K` times it, and an epoch outside the attesting set pays 0.
 - `getAttestingSet` raises `attestingSetNotHeld` where the spec's assertion fails. The executable spec reads the active indices, committee counts and churn limits through the checked forms, which raise there. The total `getActiveValidatorIndices`, `getCommitteeCountPerSlot` and `isAttestingAtFork` stay for proofs; each is documented as not the spec function, and no library code calls them.
 - `AttestingSets.lean`: `getTotalActiveStake`, `getCoreEntryChurnLimit`, `getCoreEntrants`, `getSmallestCoreValidatorIndex`, `canEnterCore`, `enterCore`, `updateCore`, `computeOrbit` and `computeAttestingSet`. `getBaseRewardTotal` is `getTotalActiveStake` at PQ.
@@ -11284,7 +11287,7 @@ There, on a constructed mainnet state, not one reached from genesis, at PQ the c
 The PTC witnesses do the same: `review/pq-ring/PqRing/DrawPtcControl.lean` shows that at PQ the committee members of slot 160 are empty, so the PTC draw fails, while at Heze the same registry draws (`ptc_pq_empty`).
 The proposer witnesses showed the old `ProposersDrawEnd.of_atCap` and `ProposersDrawEnd.of_eq` false at PQ; **superseded**.
 Since `dd2b0acf1` (spec e181c0d1e) the PQ proposer candidates are every active unslashed validator, not the attesting set.
-`review/pq-ring/PqRing/DrawProposerControl.lean` shows the proposer draws ending on a PQ state where the sync draw fails (`proposers_pq_draw`).
+The historical control [`PqRing/DrawProposerControl.lean`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/DrawProposerControl.lean) shows the proposer draws ending on a PQ state where the sync draw fails (`proposers_pq_draw`).
 An unslashed validator at the draw cap, activated at 0 and replaced at 3, passes ordinary activity at epoch 5 but cannot sign at PQ.
 **Superseded:** that validator was inactive at PQ through the handover arm of `isActiveValidatorAtFork`, which `f1c690a5d` dropped, since spec 488ade24c keeps the base `is_active_validator`.
 Since `5df7d26e2` the PQ draws that read `getActiveValidatorIndices` see the attesting records, and since `a6ac38d91` (spec fa80959a1) the members of the stored attesting set.
@@ -12153,16 +12156,16 @@ H2 does not bound the stake of registrations present at `pre` that the upgrade d
 No charge and no finality premise covers it, by r2180.
 The named option for a later honest-core reader is an honesty clause in that reader: an honest validator never writes its registration after the finalized slot of the upgrade state, and never registers a derived key. That is a behaviour definition, not a chain premise. Those two conditions do not cover a finalized consolidation registration, which the upgrade also drops until pq-orbit-swarm task 529 applies it; H3 itself needs no new premise for it.
 
-`PqRing.RegistrationsKeptHeze` is the port of `work/pari/pq-ring-regkept-port2` (2cbf36598) onto the key model, with the form of [#14/7729397791](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7729397791) as ruled in r2180. Cross-family review r2183 (a5f9): documentation changes only.
+[`PqRing.RegistrationsKeptHeze`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/RegistrationsKeptHeze.lean) is the port of `work/pari/pq-ring-regkept-port2` (2cbf36598) onto the key model, with the form of [#14/7729397791](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7729397791) as ruled in r2180. Cross-family review r2183 (a5f9): documentation changes only.
 
 - **`RegisteredAt` reads Heze only.** Before: `∃ heze : .hegota ≤ fork, …`. After: `∃ during : .hegota ≤ fork ∧ fork < .pq, …`. The key model types the registration list `During .hegota .pq`, so the PQ state has none; before PQ the meaning is unchanged, and `Held`, `lostRegistrations`, H1, H2 and the ejection rows keep their statements.
-- **`upgradeToPq_validatorPqRegistrations` is removed:** the upgrade no longer copies a list. `upgradeToPq_keyOf` and `upgradeToPq_exited` (`PqRing.Upgrade`) read the upgrade instead.
+- **`upgradeToPq_validatorPqRegistrations` is removed:** the upgrade no longer copies a list. `upgradeToPq_keyOf` and `upgradeToPq_exited` ([`PqRing.Upgrade`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/Upgrade.lean)) read the upgrade instead.
 - **H3, `registration_crossing`.** Before: `(upgraded : upgradeToPq config pre = .ok t) (segment : KChain t z) (registered : RegisteredAt x i) : (keyOf z i).isSome ∨ i ∈ lostRegistrations x pre ∨ i ∉ active(pre)`. With record keys its first arm holds for every index of the registry, so the statement said nothing.
   After: `(segment : KChain t z (upgradeLegacy (removeUnfinalizedPqRegistrations pre)) L)` and the conclusion `(¬ L i ∧ keyOf z i = hezeKeyOf (removeUnfinalizedPqRegistrations pre) i) ∨ i ∈ lostRegistrations x pre ∨ i ∉ active(pre) ∨ (RegisteredAt pre i ∧ upgradeLegacy (removeUnfinalizedPqRegistrations pre) i ∧ (lateWrite pre i ∨ derivedKeyRegistered pre i ∨ consolidationRegistered pre i))`; the third cause is from task 526.
   `lateWrite pre i`: a registration of `i` at `pre` has `slot > finalized.epoch × SLOTS_PER_EPOCH`. `derivedKeyRegistered pre i`: a registration of `i` names the derived key of a validator of `pre`, which `get_validator_pq_registrations` filters out. `consolidationRegistered pre i`: a registration of `i` targets another validator, which that function also filters out. At least one of the three causes follows from the definitions alone (`lateWrite_or_derived_of_upgradeLegacy`).
 - **Control, `lateWriteControl`.** A constructed mainnet Heze state at slot 1 with one registration, of index 0, written at slot 1, one past the finalized slot 0: the index is registered, its write is late, `getValidatorPqRegistrations (removeUnfinalizedPqRegistrations pre) = #[]`, and the index is in `L₀`.
   It checks the upgrade's filters only, as r2180 asks; it is not a run from genesis, and the upgrade itself fails on it, because every index is in `L₀` and no proposer candidate is left.
-  **H3 premises: consistency witness only (pq-orbit-swarm task 446; constructed state, not a genesis run).** `PqRing.LateWriteWitness.only_fourth_arm` is a kernel-checked consistency check, not a run from genesis: BoundaryControl's minimal Heze state with a ninth active validator, index 8, whose registration was written at slot 1, one past the finalized slot 0.
+  **H3 premises: consistency witness only (pq-orbit-swarm task 446; constructed state, not a genesis run).** [`PqRing.LateWriteWitness.only_fourth_arm`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/LateWriteWitness.lean) is a kernel-checked consistency check, not a run from genesis: BoundaryControl's minimal Heze state with a ninth active validator, index 8, whose registration was written at slot 1, one past the finalized slot 0.
   The upgrade from it succeeds (`upgradeToPq_heze_ok`; validators 0 to 7 stay registered and keep it live), and with `x = pre`, `z = t` and `KChain.refl` from `L₀`, arms 1 to 3 of H3 fail at index 8 and arm 4 holds, with the cause `lateWrite`.
 - **Scope: H3 starts from EthLib's `upgradeToPq` output, not the ring's `upgradeToPqRing`.** Both use the same registration filters and key assignment, but the ring's upgrade overwrites the validator array and sets up the ring sets and lookahead, so the output states differ. A later ring reader can reuse the proof, parameterized by the key equation; no theorem is renamed or added for it.
 - **Proof drift, no statement change:** registration removal is a swap-remove (`mem_swapRemoveRegistration`), so the ejection control threads that no two registrations share an index (`RegsNodup`, private); `RegisteredValidatorsEligible` is read through `.eligible` (r1078); the PQ term of `Run.exitReserveWithin_le` is `0` before PQ.
@@ -12215,7 +12218,7 @@ Cross-family review pending.
   `KChain.refl s : KChain s s` → `KChain.refl s L : KChain s s L L`.
   `KStep.refl`, `.trans`, `KChain.keeps`, `.append` and `.registrationsKept` take the sets; `KStep.of_frame`, `.of_processRegistryUpdates` and `.of_addValidatorPq` conclude `KStep before after L (legacyNext before after L)`.
   New: `LegacyCreated`, `legacyNext`, `legacyNext_of_size`, `KChain.legacy_lt_size_iff`, `addValidatorPq_size`, `addValidatorPq_legacyCreated` and `EpochsMoved.exited`, an exit or an activation keeps the K0 clause of one validator.
-- **The base at the upgrade (`PqRing.Upgrade`).** `L₀ = upgradeLegacy merged := {i | i < |merged.validators| ∧ (pqRegisteredIndices merged).contains i = false}`, read from the registrations that `get_validator_pq_registrations` keeps on the merged Heze state.
+- **The base at the upgrade ([`PqRing.Upgrade`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/Upgrade.lean)).** `L₀ = upgradeLegacy merged := {i | i < |merged.validators| ∧ (pqRegisteredIndices merged).contains i = false}`, read from the registrations that `get_validator_pq_registrations` keeps on the merged Heze state.
   Completeness, `upgradeLegacy_complete`: `∀ i < |merged.validators|, ¬ L₀ i → (pqRegisteredIndices merged).contains i = true`.
   `upgradeToPqRing_exited (ok) (merge : mergeConsolidationRegistrations pre = .ok merged) : LegacyExited (upgradeLegacy merged) (get_current_epoch(pre)) r.beacon`, from `compute_validators`' exit `min(v.exit_epoch, epoch)`.
   The headline `upgrade_legacy_not_active (ok) (merge) (segment : KChain r.beacon s (upgradeLegacy merged) L) (legacy : L i) (found) (active) (late : epoch(pre) ≤ e) : False` takes no other premise; `merge` names the merge's result, which is a function of `pre`.
@@ -12485,7 +12488,7 @@ At PQ, a fresh deposit with non-BLS withdrawal credentials creates a validator w
 `DepositsWitnessed.keys` retains the signed-deposit alternative for keys inherited from before PQ.
 `Run.depositsWitnessed_of_before` recovers the old keys clause before PQ; its `.queued` clause comes from `Run.depositsWitnessed` itself.
 The invalid-BLS successful-insertion kernel control that this change requires was `review/pq-unit3-f-controls/XmssDepositControl.lean` at `d5e3e857a`, kernel-checked there against an older library (the file's last commit is `b3af0e2ea`; it reads the removed `applyPendingDepositPq`, `createsValidator` and `isXmssDeposit`, and is not built).
-`review/pq-ring/PqRing/XmssDepositControl.lean` re-checks it against the current library, which `lake build PqRing` builds (pq-orbit-swarm task 351).
+The historical control [`PqRing/XmssDepositControl.lean`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/XmssDepositControl.lean) re-checked it against the library of its time (pq-orbit-swarm task 351).
 It calls `applyPendingDeposit` once on a constructed PQ state with an empty registry; it is not a run from genesis.
 A deposit with an XMSS-prefixed key, compounding credentials and a signature that every check rejects still inserts a validator with that key and no exit (`xmssDeposit_inserted`).
 The insertion also holds for every `SignatureChecks`, `bls` included, since that path reads no signature (`nonBls_checks_unread`, `xmssDeposit_inserted_any`).
@@ -12686,8 +12689,8 @@ The narrowing of the sync committee readers to `fork < .pq` is accepted, because
   `effectiveBalanceCapOf` and `withdrawalMaxEffectiveBalance` do not change.
 - **Reason:** spec [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request) (upstream #5975), heze/beacon-chain.md:622–624: a validator with any execution credentials can register.
   The invariant still holds along a run: registration needs execution credentials, a switch to compounding keeps them, and a BLS change applies only to `0x00` credentials.
-- **Evidence:** arbitrary-state control `review/pq-ring/PqRing/RegisteredExecutionControl.lean`, which `lake build PqRing` builds, on a constructed minimal Heze state that is not a run from genesis (pq-orbit-swarm task 351).
-  It re-checks against the current library `review/pq-unit3-registered-execution/RegisteredExecutionControl.lean` at `4e8b24424`, kernel-checked there against an older library.
+- **Evidence:** historical arbitrary-state control [`PqRing/RegisteredExecutionControl.lean`](https://github.com/ethlabs-org/EthLib/blob/d2aa130bad2b757f92fbb2bfc58618540f26ea43/review/pq-ring/PqRing/RegisteredExecutionControl.lean), on a constructed minimal Heze state that is not a run from genesis (pq-orbit-swarm task 351).
+  It re-checked against the library of its time `review/pq-unit3-registered-execution/RegisteredExecutionControl.lean` at `4e8b24424`, kernel-checked there against an older library.
   Its one validator is active, unexited and has `0x01` credentials.
   `compoundingForm_fails`: its registration request succeeds, and after it the compounding form fails.
   `registered_eligible`: after that success the current `RegisteredValidatorsEligible` holds, with execution credentials and distinct owners.
