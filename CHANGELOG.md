@@ -9,6 +9,61 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, from Gloas, the chain from the anchor block to any node of a fork choice store has the shape that the serving rule for envelopes by range takes ([#7314](https://github.com/ethereum/EthLib/pull/7314)).
+  `Store.Reachable.getAncestorRoots_committed` (new, `Consensus/Proofs/ReqResp/EnvelopeServingReachable.lean`) gives the chain from the anchor block to any fork choice node of a reachable store, in the form that `chainPayloads` takes.
+  The slots of that chain increase, and a payload is part of the chain exactly when its block is a full ancestor of that node.
+  The bids of the chain link when each state of the store names hashes of the bid of its block.
+  `Store.Reachable.isPayloadVerified_of_isAncestor_full` (new, same file) proves that the store has verified the payload of each full ancestor below a fork choice node.
+  Both theorems need an anchor block that is not after the anchor state.
+  `payloadsOnChain_eq_chainPayloads` (new, same file) is about an optimistic store that knows the blocks of the chain.
+  It picks the roots of the same payloads if the bids link above the oldest block.
+  When a block is below the head, any expected hash must be a hash of the bid of the head.
+  `bidParentHash_of_stateTransition` (now public, `Consensus/Proofs/ForkChoice/Reachable.lean`) states that a block builds on a hash of its parent's bid, if the state before the block names such hashes.
+  No existing statement changes.
+
+- In Lean, from Dencun, the nonces of an entry of a block access list rise strictly from one position to the next (`nonces_rise_of_mem_build`, new, `Execution/Proofs/Blocks/AccessListNonces.lean`) ([#7313](https://github.com/ethereum/EthLib/pull/7313)).
+  Each of them is above the nonce that the account had before the block (`nonce_gt_of_mem_build`, new, same file), so none is 0 (`nonce_ne_zero_of_mem_build`, new, same file).
+  The theorems are about the list that a body builds.
+  Only the rise needs a block with fewer than `2^32 - 1` transactions, as each valid block from Fusaka has.
+  So no body from Dencun builds a list with a nonce of 0, or with two nonces of one entry that do not rise.
+  `AccessListBuilder.recordCall_nonces` (new, `Execution/Proofs/Blocks/AccessListFollow.lean`) gives the nonce changes that a builder holds after it records a call.
+  `AccessListBuilder.mem_build_iff` (new, `Execution/Proofs/Blocks/AccessListBuilder.lean`) says that an entry is in the built list exactly when it is that of a record.
+  `AccessListBuilder.toChanges_mem_build` follows from it, and moves there from `Execution/Proofs/Blocks/AccessListCoverage.lean`.
+  No existing statement changes.
+
+- In Lean, from Dencun, no block adds an account to those that hold storage with nonce 0 and no code, the accounts that EIP-8253 lists ([#7312](https://github.com/ethereum/EthLib/pull/7312)).
+  Two theorems give this fact together.
+  An account with a nonce above 0 or a code before the block has one of them after it (`hasNonceOrCode_stateTransition`, new, `Execution/Proofs/Blocks/BodyFollow.lean`).
+  An account that the block leaves with neither keeps the storage that it had, or loses it whole (`keptOrWiped_stateTransition`, new, same file).
+  Both theorems take the premise of the existing `rebuildReady_stateTransition` on the state before the block.
+  Each code matches its hash, and no account with nonce 0 has the code hash of a delegation indicator.
+  Mainnet meets the premise, and a block from Dencun keeps it for the next one.
+  `RebuildEnd.keptOrWiped` (new, `Execution/Proofs/Evm/Call/Rebuild.lean`) states the fact on storage for a transaction state with the rebuild property.
+  No existing statement changes.
+
+- In Lean, when no receipt log of a simulated block comes from `0xee…ee`, its answer without traced transfers is its answer with them, with the logs from `0xee…ee` dropped and the logs left numbered again ([#7309](https://github.com/ethereum/EthLib/pull/7309)).
+  `simulateBlock_json_dropTransferLogs` (new, `Execution/Proofs/Rpc/SimulateCalls.lean`) states it.
+  `SimulatedBlock.dropTransferLogs` (new, same file) drops those logs from the result of each call, and `callsJson_false_dropTransferLogs` (new, same file) states that dropping them changes no untraced call result, which reads only the receipt logs.
+
+- In Lean, the opcode positions of a code stored as one number can be read from that number ([#7308](https://github.com/ethereum/EthLib/pull/7308)).
+  `NatCode.positionsFrom` (new, `Execution/Proofs/Evm/Logic/NatCode.lean`) walks the opcodes on the number.
+  `NatCode.opcodePositionsFrom_ofNat` (new, same file) states that, from any start and fuel, they are the opcode positions of the stored code.
+  The four request contracts prove their `supportedCode_CODE` through it, which cuts the kernel time of these proofs.
+  No existing statement changes.
+
+- In Lean, `ChainRunTo.agreesOn_foldl_applyAccessList` (new, `Execution/Proofs/Blocks/AccessListChain.lean`) is about the block access lists of a run of blocks from Glamsterdam ([#7307](https://github.com/ethereum/EthLib/pull/7307)).
+  A node on snap/2 applies the lists of the blocks that it missed, in block order.
+  The part of the state that it holds then agrees with the state after the run.
+  The only other case is a Keccak-256 collision of one list with the one that its block built.
+  That case can fail: it does when each list is the one that its block builds (`not_exists_collidesWithBuilt_build`, new, same file).
+  Each list must have the hash in the header of its block.
+  Each block may wipe storage only at an account that had a nonce, a code or no storage before it.
+  The other premises on the state are on the state before the run alone, since a block keeps each of them.
+  `rebuildReady_stateTransition` (new, `Execution/Proofs/Blocks/BodyFollow.lean`) shows it from Dencun for the hashes of codes and for delegations, and the existing `stateTransition_noEmptyAccount` from Paris for empty accounts.
+  `emptyAccountsHoldNoStorage_stateTransition` (new, `Execution/Proofs/Blocks/EmptyStorage.lean`) shows it from Paris for storage.
+  If no empty or absent account holds a word other than 0 before a block, none does after it.
+  No existing statement changes.
+
 - In Lean, along a run within one fork, Gloas or later, the front entries of the queue of builder withdrawals are charged once enough blocks build on a full parent ([#7305](https://github.com/ethereum/EthLib/pull/7305), part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
   `Run.chargedWithdrawals_of_queued` (new, `Consensus/Proofs/Transition/WithdrawalRun.lean`) gives each of these entries its own charged withdrawal, in order.
   `Run.builderPendingWithdrawals_drop_fullParentCount` (new, same file) shows that these entries have left the queue.
@@ -7133,12 +7188,38 @@ Not yet released.
 
 ### Additions
 
+- In C and Python, `apply_block_access_list` (new, `ethlib.execution.blocks`) applies a block access list to a state, as `applyAccessList` does in Lean ([#7310](https://github.com/ethereum/EthLib/pull/7310)).
+  From Glamsterdam, a header commits to such a list, by EIP-7928.
+  The list is in RLP form, and the state has the form that `state_transition` takes and returns.
+  The result is the state root and the state after the list.
+  A state that does not read raises `BlockError` with code 0.
+  A list that does not decode raises `BlockError` with the code of its RLP error.
+  The C symbol is `eth_apply_block_access_list`, from `applyBlockAccessListExport` over `applyBlockAccessListOf` (new, `Execution/Exports/Transition.lean`).
+  `encodeState` (new, same file) gives the root and the accounts of a state, for this export and that of the state transition.
+  `block_access_list_hash` gives the hash to compare with the header, and `check_block_access_list` checks the order and the size of the list.
+  The list is not checked here, so the list of another block gives a wrong state and no error.
+  The state must hold no empty account, by EIP-7523 from Paris, since the list can delete one that the block keeps.
+  In both cases a caller sees the error only by comparing the root with the one in the header.
+  On a part of the state, the result need not be right at an account or a slot that the part lacks.
+
 - In Lean, `splitNodes` (new, `Networking/Discv5/Exchange.lean`) gives the NODES messages that carry the records of a FINDNODE answer, a given number of records in each ([#7258](https://github.com/ethereum/EthLib/pull/7258)).
   It follows NODES Response of `discv5-wire.md`, which allows several NODES messages for one query and fixes no count of records per message.
   `splitRecords` (new, same file) cuts the records into groups of that count, which must be positive, and an empty answer still gets one message.
   Every message has the request ID and, as `total`, the number of messages.
   `flatten_splitRecords`, `length_le_of_mem_splitRecords`, `length_eq_of_mem_dropLast_splitRecords`, `length_splitNodes`, `mem_splitNodes_iff`, `valid_of_mem_splitNodes` and `acceptNodes_splitNodes` (new, `Networking/Proofs/Discv5/Exchange.lean`) state that the groups join back to the records, the size of each group, the number of messages, the form and validity of each message, and that a requester whose limit covers that number keeps every message.
   The Python function `discv5.split_nodes` (new) gives the encoded messages.
+
+- In Lean, from Fulu, `serveColumnsByRange` (new, `Consensus/ReqResp/ColumnServing.lean`) gives the answer of a node to a request for data column sidecars by range ([#7311](https://github.com/ethereum/EthLib/pull/7311)).
+  For each of its first blocks in the range, the node serves every requested column that it holds, once, in increasing order of index.
+  The node skips a requested column that it does not hold, a choice of EthLib, since the source does not name such a column.
+  The limit counts blocks, a choice of EthLib, so the limit never cuts a block.
+  A range that starts below the earliest available slot gets ResourceUnavailable, a choice of EthLib, as for blocks.
+  `ColumnHistory` and `ColumnsByRangeAnswer` (new, same file) are the columns that a node holds and the answer of the node.
+  `serveColumnsByRange_eq_sidecars_iff` (new, `Consensus/Proofs/ReqResp/ColumnServing.lean`) states the served sidecars for held blocks whose slots increase, and `serveColumnsByRange_eq_resourceUnavailable_iff` (new, same file) states when a node answers ResourceUnavailable.
+  `isValidDataColumnSidecarsByRangeResponse_iff_of_serveColumnsByRange` (new, same file) proves, for such blocks and requested held columns below `NUMBER_OF_COLUMNS`, that a nonempty answer passes the check exactly when the node holds every requested column.
+  `DataColumnSidecarsByRangeRequest.sortedColumns` and `DataColumnSidecarsByRangeRequest.columnRow` (new, `Consensus/ReqResp/Validity.lean`) give the sorted requested columns and the sidecars of one block, and `joinColumnSidecars` is now the join of `columnRow`, with the same values.
+  Shared lemmas support these theorems: `mem_joinColumnSidecars`, `joinColumnSidecars_pairwise`, `isValidDataColumnSidecarsByRangeResponse_joinColumnSidecars` and `eq_of_pairwise_before` (now public, `Consensus/Proofs/ReqResp/ColumnJoin.lean`), and `length_joinColumnSidecars_le` (new, same file).
+  No existing public statement changes.
 
 - In Lean, `findnodeResult` (new, `Networking/Discv5/Exchange.lean`) gives the records that a discv5 node returns for a FINDNODE, from its own record and its node table ([#7256](https://github.com/ethereum/EthLib/pull/7256)).
   It follows FINDNODE Request of `discv5-wire.md` and the liveness rule of `discv5-theory.md`.
