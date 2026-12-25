@@ -126,7 +126,7 @@ def source : BeaconState Preset.minimal .pq where
 
 /-- The minimal configuration with an orbit of one validator.
 
-`CORE_SIZE` stays the minimal 7168.
+`CORE_SIZE` stays the minimal 224.
 
 The core stays empty all the same: validator 1, the only candidate with no exit, is never funded.
 

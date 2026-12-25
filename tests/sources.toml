@@ -79,6 +79,12 @@ directories = ["tests/consensus/pq"]
 commit = "bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590"
 directories = []
 
+# The sizes of the attesting sets in configs/mainnet.yaml and configs/minimal.yaml.
+# A Python test reads them as values. No vector directory comes from this commit.
+[repositories."ethereum/consensus-specs, attesting set sizes"]
+commit = "f01f20046ebee9803b9bdbbdb79b3b323854a358"
+directories = []
+
 # The PQ presets that a Python test reads as values.
 # No vector directory comes from these commits.
 [repositories."ethlabs-org/consensus-specs (PQ core 7,168 and orbit cap)"]

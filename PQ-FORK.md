@@ -108,6 +108,22 @@ For example, with keys `[A, B, A]`, a deposit for A takes the converted key at i
 The core remains in rank order: the new set in `initialize_attesting_sets` serves only membership tests.
 The fixture sources retain the commits that generated them.
 
+## The minimal configuration has 224 core and 32 orbit seats
+
+[Izar at f01f20046](https://github.com/ethereum/consensus-specs/commit/f01f20046ebee9803b9bdbbdb79b3b323854a358) (PR 6094) lowers `CORE_SIZE` from 7,168 to 224 and `ORBIT_SIZE` from 1,024 to 32 in configs/minimal.yaml.
+Mainnet is unchanged.
+
+| On minimal | Before | After |
+|---|---|---|
+| Signatures of two slots, `2 × (CORE_SIZE + ORBIT_SIZE) / 8` | 2,048 | 64 |
+| Largest attested stake, at 8,192 ETH a member | 67,108,864 ETH | 2,097,152 ETH |
+| Exit and core entry churn at that stake (`pinExitChurn`, `pinCoreChurn`) | 4,194,304 ETH | 131,072 ETH |
+| Consolidation churn at that stake (`pinConsolidationChurn`) | 2,097,152 ETH | 65,536 ETH |
+
+- **`minimal_attestationFloor_lt_twoSlots` is removed**, because it is false at the new sizes. It said that two slots of attestations do not fit a block that carries the most slashing signatures. Now they fit exactly, 64 of 64 (`attestationBudget_floor_minimal`). One slot is 32 of the whole 128. No theorem used the removed one.
+- **`Run.admits_minimal` covers fewer runs.** It asks that the update retains fewer than `CORE_SIZE` members, which is now 224 and was 7,168. Its text does not change.
+- **No other theorem changes its statement.** `HonestCoreQuorumMinimalControl.lean` and its [entry](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal-pq-orbit-swarm-task-465) still use the old sizes.
+
 ## The anchor's registry room follows from bounded growth since genesis
 
 `AnchorRegistryRoom preset anchorState horizon` says that the anchor's registry, plus `MAX_PENDING_DEPOSITS_PER_EPOCH` for each epoch up to the horizon, fits `VALIDATOR_REGISTRY_LIMIT`.
@@ -2805,7 +2821,7 @@ Old → new: no existing statement changes. `updateWritten_honestQuorum` and `qu
 ## CORE_SIZE 7,168 and ORBIT_SIZE 1,024 (pq-orbit fb56b74f1 and eda0e51e7, pq-orbit-swarm task 453)
 
 **Status: ported; cross-family review clean at a530ff164.**
-`Config.mainnet` sets `CORE_SIZE := 7168` and `ORBIT_SIZE := 2 ^ 10`, from 6,144 and 2,048 (pq-orbit fb56b74f1); `Config.minimal` inherits both, as configs/minimal.yaml does.
+`Config.mainnet` sets `CORE_SIZE := 7168` and `ORBIT_SIZE := 2 ^ 10`, from 6,144 and 2,048 (pq-orbit fb56b74f1); `Config.minimal` inherited both at that pin, and sets 224 and 32 since consensus-specs `f01f20046`.
 `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` is 128 on mainnet and 16 on minimal, from 256 and 32 (pq-orbit eda0e51e7).
 The attesting set stays at 8,192, so every figure that reads only `CORE_SIZE + ORBIT_SIZE` is unchanged.
 No function changes. The ring model's `RingConfig.mainnet` and `RingConfig.minimal` take the same sizes.
@@ -5889,12 +5905,12 @@ The proof has three steps:
 - From PQ `getActiveValidatorIndices` lists the selected validators of a state at an epoch: the members of its attesting set, core and orbit together.
   Registry-active validators outside the selected set still count in `getTotalActiveStake`, but not in `ActiveStakeAtMost`.
   A run from before PQ keeps each set within `CORE_SIZE` and `ORBIT_SIZE` (`Run.attestingSetsSized_of_lt`).
-  So the checkpoint ceiling counts at most `CORE_SIZE + ORBIT_SIZE` selected validators, the current core plus the orbit, which is 8,192 on mainnet and minimal (`card_getActiveValidatorIndices_le_of_sized`).
+  So the checkpoint ceiling counts at most `CORE_SIZE + ORBIT_SIZE` selected validators, the current core plus the orbit, which is 8,192 on mainnet and 256 on minimal (`card_getActiveValidatorIndices_le_of_sized`).
 - `ActiveStakeAtMost` sums `balanceAt`, the effective balance.
   A run from genesis keeps each effective balance at most `capMaxAt`, which is `MAX_EFFECTIVE_BALANCE_PQ` from PQ (`Run.effectiveBalance_capped`).
   It reads `caps : CapOrder preset`, which the headline already takes.
 
-On mainnet and minimal the bound is `(7,168 + 1,024) · 8,192` ETH, that is `6.7108864 · 10^16` Gwei, below `2 * 10^17`.
+On mainnet the bound is `(7,168 + 1,024) · 8,192` ETH, that is `6.7108864 · 10^16` Gwei, below `2 * 10^17`. On minimal it is `(224 + 32) · 8,192` ETH, 32 times less.
 The SSZ limit of a set does not give the ceiling: two lists of `ATTESTING_SET_LIMIT` = `2^14` members at 8,192 ETH hold about `2.68 · 10^17` Gwei.
 
 `stakeFits` is a fact of the preset and the configuration, not an assumption on the run.
@@ -9349,12 +9365,12 @@ For scale, pq-cl's realistic range is about 0.2–0.7% of attesting stake at 100
 The near exit bound of `ReceiverExits` charges the source stake that a window epoch omits. From PQ the orbit is redrawn every epoch, so a source attester can leave a later set with no exit.
 
 - **Control (constructed state, not a run from genesis):** `review/pq-ring/PqRing/OrbitRedrawControl.lean` and `OrbitRedrawDraws.lean`, built by `lake build PqRing`, standard axioms only (pq-orbit-swarm task 355).
-  The state is a minimal-preset PQ state at the first slot of epoch 11, with three validators of 32 ETH and equal RANDAO mixes. Its configuration is the minimal one with `ORBIT_SIZE = 1`; `CORE_SIZE` stays 7,168, and the candidates are `[0, 1, 2]`. Validator 1 has no exit; validators 0 and 2 exit at epoch 1000.
+  The state is a minimal-preset PQ state at the first slot of epoch 11, with three validators of 32 ETH and equal RANDAO mixes. Its configuration is the minimal one with `ORBIT_SIZE = 1`; `CORE_SIZE` stays 224, and the candidates are `[0, 1, 2]`. Validator 1 has no exit; validators 0 and 2 exit at epoch 1000.
   The core stays empty, because validator 1, the only candidate with no exit, needs 32 ETH and the entry budget is 0.5 ETH (`entrant_unfunded`).
   Each set of the ring is tagged with its epoch and is the set the orbit draw gives for it (`drawn_10`, `drawn_11`, `drawn_12`). The PQ attesting-set update succeeds and writes the set of epoch 13, with an empty core (`redrawn_ok`, `redrawn_ring`, `redrawn_core`).
   Validator 1 is the set of epoch 11 and is in neither set of epochs 12 and 13 (`redraw_drops`). So epoch 13 omits 32 ETH of source stake, while the near exit reserve over two epochs is 0 (`omitted_exceeds_reserve`).
   `dropped_voter_unreserved` holds at every fork, configuration and core size: a source voter that a later read omits, and that has no exit, adds its whole stake to the omitted stake and nothing to the near exit reserve. The control is its instance (`redraw_instance`).
-- **Not shown:** that a run from genesis reaches such a state; that a run state at epoch 13 holds the set that the update wrote; and the same redraw at the minimal and mainnet orbit size of 1,024. A redraw can drop an orbit member only when the candidates outside the core outnumber `ORBIT_SIZE`. With three candidates and an orbit of 1,024 nothing drops; on mainnet the candidates outside the core of 7,168 far exceed 1,024.
+- **Not shown:** that a run from genesis reaches such a state; that a run state at epoch 13 holds the set that the update wrote; and the same redraw at the orbit size of minimal, 32, or of mainnet, 1,024. A redraw can drop an orbit member only when the candidates outside the core outnumber `ORBIT_SIZE`. With three candidates nothing drops at either size; on mainnet the candidates outside the core of 7,168 far exceed 1,024.
 
 The source-read proofs, `ExitReserveBound`, `ConfirmedCalls` and `ReceiverExits` elaborate in the library build.
 `ConfirmedCallStep` was unbuilt on pq-ring ed90bb356 behind `PinDriftBound.Setting:781`; it is now imported and built (`EthLib/Consensus/Proofs/ConfirmationSafety/FastConfirmation.lean:10`).
@@ -12901,8 +12917,8 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   `attestationBudget_floor_of_processBlock` shows `cap - MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK ≤ cap - c` for the slashings of every PQ block that a state accepts, with no premise on the slashings.
   - Mainnet, `attestationBudget_floor_mainnet`: `1,024 - 128 = 896 ≤ cap - c`, and two slots of the attesting set need `2 × (CORE_SIZE + ORBIT_SIZE) / SLOTS_PER_EPOCH = 2 × 8,192 / 32 = 512 ≤ 896`, so they fit beside any slashings that the block carries.
   - Minimal, `attestationBudget_floor_minimal`: `128 - 64 = 64 ≤ cap - c`.
-    The two-slot statement does not hold there: `minimal_attestationFloor_lt_twoSlots` checks `64 < 2 × 8,192 / 8 = 2,048`, and that even the whole cap of 128 is below one slot, `8,192 / 8 = 1,024`.
-    Measured against the baseline, this adds nothing: at `fcf6be687` the minimal cap of 128 was already below one slot of its configured attesting set, since the minimal preset lowers the cap for tests and keeps the mainnet `CORE_SIZE` and `ORBIT_SIZE`.
+    Since `CORE_SIZE` is 224 and `ORBIT_SIZE` 32 on minimal, two slots need `2 × 256 / 8 = 64` signatures, so they fit exactly. Before, they needed 2,048 ([entry](#the-minimal-configuration-has-224-core-and-32-orbit-seats)).
+    At `fcf6be687` the minimal cap of 128 was below one slot of its configured attesting set, since the minimal preset lowered the cap for tests and kept the mainnet `CORE_SIZE` and `ORBIT_SIZE`.
     The spec's note that the cap must exceed the slashing limit by two slots ([beacon-chain.md:500–504](https://github.com/ethlabs-org/consensus-specs/blob/55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495/specs/_features/pq/beacon-chain.md#L500-L504)) holds on mainnet only; it is a statement about the mainnet values, and the library states it for them alone.
 - **Merge of `55b1cd6c3`:** `getAttestationSignatureCount` now adds `getAttesterSlashingSignatureCount`, so `CollectedGroups.signatureCount_le` is re-proved through `getAttesterSlashingSignatureCount_eq`; its statement is unchanged.
 - **Additions:** `CollectedGroups.signatureCount_le` (`Proofs/HonestBlockAttestationCap`): a body with the emitted groups and the slashings they were collected for has `getAttestationSignatureCount body ≤ cap`.

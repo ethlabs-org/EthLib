@@ -1503,7 +1503,7 @@ theorem AttestingSetsActive.of_processAttestingSetUpdate {state after : BeaconSt
 /-- The mainnet parameters fit: `7168 + 1024 ≤ 16384`. -/
 theorem attestingSetFits_mainnet : AttestingSetFits Preset.mainnet Config.mainnet := by decide
 
-/-- The minimal parameters fit: `7168 + 1024 ≤ 16384`. -/
+/-- The minimal parameters fit: `224 + 32 ≤ 16384`. -/
 theorem attestingSetFits_minimal : AttestingSetFits Preset.minimal Config.minimal := by decide
 
 end EthLib.Consensus

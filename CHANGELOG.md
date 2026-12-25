@@ -13,6 +13,15 @@ PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar
 A core of 32 ETH members needs a 79.85% honest share with no core entry carry, not 76.58%, and 86.90% at the largest carry, not 78.33%.
 The theorems keep their statements.
 
+### Changed: the minimal configuration has smaller attesting sets
+
+`Config.minimal` follows consensus-specs `f01f20046`, which sets `CORE_SIZE` to 224 and `ORBIT_SIZE` to 32.
+Both were the mainnet values, 7,168 and 1,024.
+Two slots of attestations then need 64 signatures, which fit a block beside its attester slashings.
+
+- Changed: `Config.minimal`, and the minimal parameters of the C exports and the Python package.
+- Removed: `minimal_attestationFloor_lt_twoSlots`, which said that two slots do not fit. It is false at the new sizes.
+
 ### Changed: theorems on slashings ask for a nonzero penalty quotient
 
 `slashValidator` gives an error when `MIN_SLASHING_PENALTY_QUOTIENT` is zero, so a theorem that a slashing succeeds needs a nonzero one.

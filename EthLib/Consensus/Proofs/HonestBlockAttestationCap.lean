@@ -319,21 +319,4 @@ theorem attestationBudget_floor_minimal {fork : Base.Fork} {config : Config}
     decide
   exact numbers ▸ floor
 
-/-- On minimal, two slots of the attesting set do not fit that floor.
-
-They need `2 × (CORE_SIZE + ORBIT_SIZE) / SLOTS_PER_EPOCH = 2 × 8192 / 8 = 2048`.
-
-The floor is `128 - 64 = 64`.
-
-Even the whole cap of 128 holds less than one such slot, 1024. -/
-theorem minimal_attestationFloor_lt_twoSlots :
-    Preset.minimal.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
-        Preset.minimal.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat <
-      2 * (Config.minimal.CORE_SIZE.toNat + Config.minimal.ORBIT_SIZE.toNat) /
-        Preset.minimal.SLOTS_PER_EPOCH.toNat ∧
-    Preset.minimal.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat <
-      (Config.minimal.CORE_SIZE.toNat + Config.minimal.ORBIT_SIZE.toNat) /
-        Preset.minimal.SLOTS_PER_EPOCH.toNat := by
-  decide
-
 end EthLib.Consensus
