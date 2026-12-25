@@ -3,6 +3,8 @@ module
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingCeiling
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailChargesPricing
 public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveLanding
+public import EthLib.Consensus.Proofs.Transition.BranchLedger
+public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 
 /-!
 # Proofs: the ring's members are credited at most what the window funds
@@ -411,5 +413,58 @@ theorem Run.consolidations_le_gains {g x y : ForkedBeaconState preset}
       subst last
       simp only [Run.gains]
       omega
+
+/-! ## Withdrawable epochs along a run -/
+
+/-- **From PQ, a run keeps the withdrawable epoch of each validator with an assigned exit.**
+
+The epoch only rises, and a validator unslashed at the end was unslashed at the start, with the
+same withdrawable epoch. -/
+theorem _root_.EthLib.Consensus.Run.withdrawableKept_pq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork) :
+    ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
+      v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+      ∃ w, y.state.validators.data[i]? = some w ∧ v.withdrawableEpoch ≤ w.withdrawableEpoch ∧
+        (w.slashed = false → v.slashed = false ∧ w.withdrawableEpoch = v.withdrawableEpoch) := by
+  induction run with
+  | nil => exact fun i v found _ => ⟨v, found, UInt64.le_refl _, fun unslashed => ⟨unslashed, rfl⟩⟩
+  | @snoc m z pre step ih =>
+    intro i v found assigned
+    have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    obtain ⟨w, middle, bound, exact⟩ := ih i v found assigned
+    -- The exit stays assigned along the run.
+    obtain ⟨w', middle', kept⟩ :=
+      (pre.registryLifecycle_of_pq (Nat.le_trans (by decide) pq)).validators i v found
+    have same : w' = w := Option.some.inj (middle'.symm.trans middle)
+    subst w'
+    have assignedW : w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
+      rw [kept.exitEpoch assigned]
+      exact assigned
+    obtain ⟨u, final, bound', exact'⟩ : ∃ u, z.state.validators.data[i]? = some u ∧
+        w.withdrawableEpoch ≤ u.withdrawableEpoch ∧
+        (u.slashed = false → w.slashed = false ∧ u.withdrawableEpoch = w.withdrawableEpoch) := by
+      cases step with
+      | slot ok => exact Step.slot_withdrawalKept ok pqM i w middle assignedW
+      | block engine signed due ok =>
+        obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+        obtain ⟨lives, life, persist⟩ := livesStep_processBlock blockRun.processedOk
+        obtain ⟨u, read, -⟩ := life.validators i w middle
+        obtain ⟨le, moved⟩ := lives.withdrawableKept i w u middle read assignedW
+        refine ⟨u, read, le, fun unslashed => ⟨?_, ?_⟩⟩
+        · cases hw : w.slashed
+          · rfl
+          · obtain ⟨u', read', slashed⟩ := persist i w middle hw
+            have : u' = u := Option.some.inj (read'.symm.trans read)
+            subst this
+            rw [slashed] at unslashed
+            cases unslashed
+        · rcases moved with slashed | eq
+          · rw [slashed] at unslashed
+            cases unslashed
+          · exact eq
+    refine ⟨u, final, UInt64.le_trans bound bound', fun unslashed => ?_⟩
+    obtain ⟨between, later⟩ := exact' unslashed
+    obtain ⟨first, earlier⟩ := exact between
+    exact ⟨first, later.trans earlier⟩
 
 end EthLib.Consensus.DirectSafety
