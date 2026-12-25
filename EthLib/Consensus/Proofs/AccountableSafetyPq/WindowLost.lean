@@ -143,4 +143,92 @@ theorem steady_stayers_le {g x y : ForkedBeaconState preset}
   unfold activeStake at read
   omega
 
+/-- **The flag penalties fit `paidWithin`** when they follow the rewards' recurrence.
+
+A penalty is at most what the same flag would pay, so the penalties `P` are earned like rewards.
+
+Their recurrence reads the rewards `Q` and the slashings `S` of the window, which `WindowPaid` bounds.
+
+Then the penalties, over the root less what the payments use up, fit the reward base. -/
+theorem le_paidWithin_of_penalties {P Q S root : Nat} {o : StakeSeen} {W A : Nat}
+    (quotient : 0 < preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1)
+    (enough : rootSpend config preset o W < root)
+    (penalties : P * root ≤ earned config preset o W A +
+      (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W * (Q + S))
+    (rewards : Q ≤ paidWithin config preset o W A root)
+    (slashings : S ≤ slashingWithin config preset o W A root) :
+    P ≤ paidWithin config preset o W A root := by
+  have open_ : ¬ root ≤ rootSpend config preset o W := Nat.not_le.mpr enough
+  have paidEq : paidWithin config preset o W A root =
+      rewardBase config preset o W A / (root - rootSpend config preset o W) := by
+    unfold paidWithin
+    simp only [open_, ↓reduceIte]
+  rw [paidEq] at rewards ⊢
+  rw [Nat.le_div_iff_mul_le (by omega)]
+  unfold slashingWithin at slashings
+  rw [paidEq] at slashings
+  unfold rootSpend at enough ⊢
+  unfold rewardBase at paidEq ⊢
+  dsimp only at enough paidEq ⊢
+  generalize (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W = all
+    at penalties enough paidEq ⊢
+  generalize preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1 = q
+    at quotient slashings enough paidEq ⊢
+  generalize o.registry + fundedWithin config preset o W A = B at slashings paidEq ⊢
+  generalize earned config preset o W A = N at penalties paidEq ⊢
+  generalize hp : (N + all * (B / q + 1)) / (root - (all + all / q + 1)) = p
+    at rewards slashings ⊢
+  -- The slashings, rounded up, cost at most the base share and a share of the rewards bound.
+  have share : S ≤ B / q + 1 + p / q := by
+    refine Nat.le_trans slashings ?_
+    refine Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul quotient).mpr ?_)
+    have hB := Nat.lt_div_mul_add (a := B) quotient
+    have hP := Nat.lt_div_mul_add (a := p) quotient
+    have : (B / q + 1 + p / q).succ * q = B / q * q + p / q * q + q + q := by
+      rw [Nat.succ_eq_add_one]
+      ring
+    omega
+  have inner : all * (p / q) ≤ p * (all / q + 1) := by
+    have over : all ≤ (all / q + 1) * q := by
+      have := Nat.lt_div_mul_add (a := all) quotient
+      have : (all / q + 1) * q = all / q * q + q := by ring
+      omega
+    calc all * (p / q) ≤ (all / q + 1) * q * (p / q) := Nat.mul_le_mul_right _ over
+      _ = (all / q + 1) * (p / q * q) := by ring
+      _ ≤ (all / q + 1) * p := Nat.mul_le_mul_left _ (Nat.div_mul_le_self _ _)
+      _ = p * (all / q + 1) := Nat.mul_comm _ _
+  have cost : all * (Q + S) ≤ all * (B / q + 1) + p * (all + all / q + 1) := by
+    have one := Nat.mul_le_mul_left all rewards
+    have two := Nat.mul_le_mul_left all share
+    have : all * (B / q + 1 + p / q) = all * (B / q + 1) + all * (p / q) := by ring
+    have : all * (Q + S) = all * Q + all * S := by ring
+    have : p * (all + all / q + 1) = all * p + p * (all / q + 1) := by ring
+    omega
+  -- The rewards bound is the floor of the base over the open root, so one more passes the base.
+  have floor : (N + all * (B / q + 1)) < (p + 1) * (root - (all + all / q + 1)) := by
+    rw [← hp]
+    exact Nat.lt_succ_mul_div_of_pos (by omega) |>.trans_eq' rfl |> fun h => by
+      have := Nat.lt_div_mul_add (a := N + all * (B / q + 1))
+        (b := root - (all + all / q + 1)) (by omega)
+      rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm]
+      omega
+  by_contra above
+  have big : p + 1 ≤ P := by
+    by_contra small
+    have : P ≤ p := by omega
+    have := Nat.mul_le_mul_right (root - (all + all / q + 1)) this
+    have : (N + all * (B / q + 1)) / (root - (all + all / q + 1)) *
+        (root - (all + all / q + 1)) ≤ N + all * (B / q + 1) := Nat.div_mul_le_self _ _
+    rw [hp] at this
+    omega
+  -- `P` times the root is at most the base and `p` times what the payments use up.
+  have split : root = (root - (all + all / q + 1)) + (all + all / q + 1) := by omega
+  have total : P * root ≤ N + all * (B / q + 1) + p * (all + all / q + 1) := by omega
+  have lower := Nat.mul_le_mul_right (root - (all + all / q + 1)) big
+  have expand : P * root = P * (root - (all + all / q + 1)) + P * (all + all / q + 1) := by
+    conv_lhs => rw [split]
+    ring
+  have more := Nat.mul_le_mul_right (all + all / q + 1) (Nat.le_of_succ_le big)
+  omega
+
 end EthLib.Consensus.DirectSafety
