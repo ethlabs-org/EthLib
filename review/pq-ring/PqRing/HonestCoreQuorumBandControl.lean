@@ -10,7 +10,7 @@ This is the control of pq-orbit-swarm task 471.
 
 The sizes are `CORE_SIZE = 7,168` and `N = 256` slot members, from `Config.mainnet`.
 
-The churn cap `cc` is `coreEntryChurnCap`, 512 ETH, read from `Config.mainnet`.
+The churn cap `cc` is `coreEntryChurnCap`, 2,048 ETH, read from `Config.mainnet`.
 
 The band `w` is `StakeFall.windowTerm`, 1.5 ETH, read from `Preset.mainnet`.
 
@@ -68,33 +68,33 @@ def newMeets (eb E h : Nat) : Bool :=
   decide (2 * B + 2 * (E + cc) + 3 * top +
       (2 * (d * (c - h) + c * d) + d * h + 2 * (slotN * d)) ≤ 3 * (h * eb))
 
-/-- **The smallest honest counts, old and new, at carry 0, 512 ETH and the bound of 6,144 ETH.**
+/-- **The smallest honest counts, old and new, at carry 0, 2,048 ETH and the bound of 24,576 ETH.**
 
-A 32 ETH core needs 6,854 and 6,880 of 7,168 members under the old margin (95.62%, 95.98%).
+A 32 ETH core needs 6,934 and 7,040 of 7,168 members under the old margin (96.74%, 98.21%).
 
 At the carry bound no honest count meets it.
 
-Under the new margin it needs 5,777, 5,788 and 5,901 (80.59%, 80.75%, 82.32%).
+Under the new margin it needs 5,808, 5,850 and 6,305 (81.03%, 81.61%, 87.96%).
 
-A core at the cap needs 5,064, 5,064 and 5,069 under the old margin (70.65%, 70.65%, 70.72%).
+A core at the cap needs 5,043, 5,043 and 5,048 under the old margin (70.35%, 70.35%, 70.42%).
 
-It needs 5,047, 5,047 and 5,049 under the new one (70.41%, 70.41%, 70.44%). -/
+It needs 5,038, 5,038 and 5,040 under the new one (70.28%, 70.28%, 70.31%). -/
 theorem table :
     let e := 10 ^ 9
-    let cap := Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
-    c = 7168 ∧ slotN = 256 ∧ cc = 512 * e ∧ w = 1500000000 ∧ cap = 2048 * e ∧
-      oldMeets (32 * e) 0 6854 = true ∧ oldMeets (32 * e) 0 6853 = false ∧
-      oldMeets (32 * e) (512 * e) 6880 = true ∧ oldMeets (32 * e) (512 * e) 6879 = false ∧
-      oldMeets (32 * e) (6144 * e) 7168 = false ∧
-      newMeets (32 * e) 0 5777 = true ∧ newMeets (32 * e) 0 5776 = false ∧
-      newMeets (32 * e) (512 * e) 5788 = true ∧ newMeets (32 * e) (512 * e) 5787 = false ∧
-      newMeets (32 * e) (6144 * e) 5901 = true ∧ newMeets (32 * e) (6144 * e) 5900 = false ∧
-      oldMeets cap 0 5064 = true ∧ oldMeets cap 0 5063 = false ∧
-      oldMeets cap (512 * e) 5064 = true ∧ oldMeets cap (512 * e) 5063 = false ∧
-      oldMeets cap (6144 * e) 5069 = true ∧ oldMeets cap (6144 * e) 5068 = false ∧
-      newMeets cap 0 5047 = true ∧ newMeets cap 0 5046 = false ∧
-      newMeets cap (512 * e) 5047 = true ∧ newMeets cap (512 * e) 5046 = false ∧
-      newMeets cap (6144 * e) 5049 = true ∧ newMeets cap (6144 * e) 5048 = false := by
+    let cap := Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+    c = 7168 ∧ slotN = 256 ∧ cc = 2048 * e ∧ w = 1500000000 ∧ cap = 8192 * e ∧
+      oldMeets (32 * e) 0 6934 = true ∧ oldMeets (32 * e) 0 6933 = false ∧
+      oldMeets (32 * e) (2048 * e) 7040 = true ∧ oldMeets (32 * e) (2048 * e) 7039 = false ∧
+      oldMeets (32 * e) (24576 * e) 7168 = false ∧
+      newMeets (32 * e) 0 5808 = true ∧ newMeets (32 * e) 0 5807 = false ∧
+      newMeets (32 * e) (2048 * e) 5850 = true ∧ newMeets (32 * e) (2048 * e) 5849 = false ∧
+      newMeets (32 * e) (24576 * e) 6305 = true ∧ newMeets (32 * e) (24576 * e) 6304 = false ∧
+      oldMeets cap 0 5043 = true ∧ oldMeets cap 0 5042 = false ∧
+      oldMeets cap (2048 * e) 5043 = true ∧ oldMeets cap (2048 * e) 5042 = false ∧
+      oldMeets cap (24576 * e) 5048 = true ∧ oldMeets cap (24576 * e) 5047 = false ∧
+      newMeets cap 0 5038 = true ∧ newMeets cap 0 5037 = false ∧
+      newMeets cap (2048 * e) 5038 = true ∧ newMeets cap (2048 * e) 5037 = false ∧
+      newMeets cap (24576 * e) 5040 = true ∧ newMeets cap (24576 * e) 5039 = false := by
   decide +kernel
 
 /-- **The new coefficients are needed: 2 for a non-honest rise, 1 for an honest fall.**
