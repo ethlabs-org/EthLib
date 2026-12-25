@@ -300,7 +300,9 @@ public import EthLib.Consensus.Proofs.Models.ForkChoice.PayloadTree
 public import EthLib.Consensus.Proofs.ReqResp.Bounds
 public import EthLib.Consensus.Proofs.ReqResp.Chunk
 public import EthLib.Consensus.Proofs.ReqResp.ColumnJoin
+public import EthLib.Consensus.Proofs.ReqResp.ColumnServing
 public import EthLib.Consensus.Proofs.ReqResp.Concurrency
+public import EthLib.Consensus.Proofs.ReqResp.EnvelopeServing
 public import EthLib.Consensus.Proofs.ReqResp.Handshake
 public import EthLib.Consensus.Proofs.ReqResp.Messages
 public import EthLib.Consensus.Proofs.ReqResp.ResponseBounds
@@ -352,6 +354,7 @@ public import EthLib.Consensus.Proofs.Transition.BuilderDebtSlots
 public import EthLib.Consensus.Proofs.Transition.BuilderDebtWithdrawals
 public import EthLib.Consensus.Proofs.Transition.BuilderKeys
 public import EthLib.Consensus.Proofs.Transition.BuilderPayments
+public import EthLib.Consensus.Proofs.Transition.BuilderRegistry
 public import EthLib.Consensus.Proofs.Transition.BuilderRequests
 public import EthLib.Consensus.Proofs.Transition.Chain
 public import EthLib.Consensus.Proofs.Transition.ChainRoots
