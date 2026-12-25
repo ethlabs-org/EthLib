@@ -333,6 +333,17 @@ noncomputable def slotGains {u w : ForkedBeaconState preset} (step : Step config
     else 0
   | .block _ _ _ _ => 0
 
+/-- The gains of a slot step, read without the match on the step. -/
+theorem slotGains_slot {u w : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks u = .ok w) :
+    slotGains (Step.slot (checks := checks) ok) =
+      if pq : .pq ≤ u.fork then
+        if (u.state.slot + 1) % preset.SLOTS_PER_EPOCH = 0 then
+          (((u.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList).map
+            fun e => consolidationGain u.state (getCurrentEpoch u.state + 1) e).sum
+        else 0
+      else 0 := rfl
+
 /-- Entries credit each target only its own gains, so a set of targets gets at most all of them. -/
 theorem sum_targets_le (K : Finset Nat) (g : PendingConsolidation → Nat) :
     ∀ l : List PendingConsolidation,
@@ -658,8 +669,11 @@ theorem crossing_epoch {u n : ForkedBeaconState preset}
   apply advanceSlotAcross_epoch_of_lastSlot ok
   have next := (advanceSlotAcross_cases ok).1
   have bound := n.state.slot.toNat_lt
+  have succ : (u.state.slot + 1).toNat = u.state.slot.toNat + 1 := by
+    rw [UInt64.toNat_add, UInt64.toNat_one]
+    omega
   have value := congrArg UInt64.toNat cross
-  rw [UInt64.toNat_mod, UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)] at value
+  rw [UInt64.toNat_mod, succ] at value
   simpa using value
 
 /-- Source `j` gains at a slot of `r`: the slot ends an epoch, and `j`'s entry in the queue at
@@ -692,13 +706,15 @@ theorem gains_once {g x mid : ForkedBeaconState preset} (genesis : Genesis confi
   -- The source has an assigned exit at the earlier slot, since it is queued there.
   obtain ⟨v', read', -, -, assigned⟩ := ((history.append first).pendingConsolidation_invariant
     genesis (Nat.le_trans (by decide) pqU) delay (fun _ => delays)).2 e' member'
-  obtain rfl : v' = v := Option.some.inj (read'.symm.trans read)
+  have sameV : v' = v := Option.some.inj (read'.symm.trans read)
+  rw [sameV] at assigned
   -- Its withdrawable epoch is the same at `mid`, where it is unslashed.
   have between : Run config checks u mid := ((Run.nil (first := u)).snoc (.slot ok)).append second
   rw [named'] at read
   rw [named] at readMid
   obtain ⟨w', readMid', -, kept⟩ := between.withdrawableKept_pq pqU j v read assigned
-  obtain rfl : w' = w := Option.some.inj (readMid'.symm.trans readMid)
+  have sameW : w' = w := Option.some.inj (readMid'.symm.trans readMid)
+  rw [sameW] at kept
   obtain ⟨-, same⟩ := kept unslashed
   -- At `mid` every queued source withdraws after the current epoch.
   have ordered := (((history.append pre).pendingConsolidationsOrdered genesis delay
@@ -780,7 +796,7 @@ theorem Run.gains_le_sources {g x m : ForkedBeaconState preset}
       simp only [slotGains, Nat.add_zero]
       exact previous.trans (Finset.sum_le_sum_of_subset older)
     | slot ok =>
-      unfold slotGains
+      rw [slotGains_slot]
       split
       · rename_i pqMid
         split
@@ -790,8 +806,9 @@ theorem Run.gains_le_sources {g x m : ForkedBeaconState preset}
           set queue := (mid.state.pendingConsolidations
             (Nat.le_trans (by decide) pqMid)).data.toList
           have nodup : (queue.map (·.sourceIndex.toNat)).Nodup := by
-            rw [← List.map_map]
-            exact invariant.1.map (fun _ _ same => UInt64.toNat_inj.mp same)
+            have mapped := List.Nodup.map (f := UInt64.toNat)
+              (fun _ _ same => UInt64.toNat_inj.mp same) invariant.1
+            simpa [List.map_map, Function.comp_def] using mapped
           have now := sum_gains_le (fun e => consolidationGain mid.state
             (getCurrentEpoch mid.state + 1) e) B queue nodup
             (fun e member positive => bound pre ok .nil rfl pqMid cross e member positive)
