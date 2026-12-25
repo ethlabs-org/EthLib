@@ -58,7 +58,7 @@ It is empty where the read fails.
 The bounds below use it only at a state whose total active balance reads, so that read succeeds. -/
 def ringOf (s : ForkedBeaconState preset) (pq : .pq ≤ s.fork) : Finset Nat :=
   match getAttestingSet s.state pq (getCurrentEpoch s.state) with
-  | .ok set => (set.members.map (·.toNat)).toFinset
+  | .ok set => set.members.toFinset.image (·.toNat)
   | .error _ => ∅
 
 /-- `s` is an update input of the last step of a prefix of the tail.
@@ -98,7 +98,7 @@ theorem getTotalActiveBalance_ringOf {s : ForkedBeaconState preset} (ps : .pq �
         Models.stake (fun index => balanceAt state index.toNat) set.members.toFinset := by
       unfold ringOf
       simp only [read]
-      rw [List.toFinset_map, Finset.sum_image fun a _ b _ same => UInt64.toNat_inj.mp same]
+      rw [Finset.sum_image fun a _ b _ same => UInt64.toNat_inj.mp same]
       rfl
     rw [ring]
     exact ⟨fits, value⟩
@@ -165,6 +165,7 @@ So a reward counts once, for the source or for a member. -/
 def RingFunded (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
   CapOrder preset →
   preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR →
+  RingWindow preset → preset.IncrementWithinUpwardBand → config.UpgradeDelayFits →
   1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
   2 ≤ preset.SLOTS_PER_EPOCH.toNat →
   OnWindow config checks preset fun {x y} tail px py high W A events =>
@@ -187,7 +188,7 @@ def SeatsUplifted (config : Config) (checks : SignatureChecks) (preset : Preset)
 
 The root of the floor must pass what rewards on earlier rewards use up. -/
 def WindowPaid (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
-  OnWindow config checks preset fun {x y} tail px _ _ W A events =>
+  OnWindow config checks preset fun {x _y} tail px _ _ W A events =>
     let o := stakeSeen config x px
     ∀ T, rootSpend config preset o W < Nat.sqrt T → FlooredBefore tail T →
       creditsOf .rewards events ≤
@@ -252,6 +253,8 @@ theorem ringStake_le_growth (split : RingSplit config checks preset)
     (funded : RingFunded config checks preset) (paid : WindowPaid config checks preset)
     (caps : CapOrder preset)
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
@@ -267,7 +270,7 @@ theorem ringStake_le_growth (split : RingSplit config checks preset)
       ringGrowth config preset (stakeSeen config x px)
         (high + 1 - (getCurrentEpoch x.state).toNat) A := by
   have one := (split genesis shared tail px py high A events fits cover replayed bounded).1
-  have two := (funded caps raised withdrawDelay twoSlots genesis shared tail px py high A events
+  have two := (funded caps raised window bands delays withdrawDelay twoSlots genesis shared tail px py high A events
     fits cover replayed bounded).1
   by_cases enough : rootSpend config preset (stakeSeen config x px)
       (high + 1 - (getCurrentEpoch x.state).toNat) <
@@ -296,6 +299,8 @@ theorem ringStake_le_growth_update (split : RingSplit config checks preset)
     (funded : RingFunded config checks preset) (paid : WindowPaid config checks preset)
     (caps : CapOrder preset)
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
@@ -314,7 +319,7 @@ theorem ringStake_le_growth_update (split : RingSplit config checks preset)
         (high + 1 - (getCurrentEpoch x.state).toNat) A := by
   have one := (split genesis shared tail px py high A events fits cover replayed bounded).2
     s ps before input
-  have two := (funded caps raised withdrawDelay twoSlots genesis shared tail px py high A events
+  have two := (funded caps raised window bands delays withdrawDelay twoSlots genesis shared tail px py high A events
     fits cover replayed bounded).2 s ps before input
   by_cases enough : rootSpend config preset (stakeSeen config x px)
       (high + 1 - (getCurrentEpoch x.state).toNat) <
