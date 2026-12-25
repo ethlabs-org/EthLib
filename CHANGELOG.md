@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, two anchored epochs in a row finalize the first once each includes the votes of two thirds of the stake (part of [#6516](https://github.com/ethereum/EthLib/issues/6516)).
+  An epoch is anchored when every up-to-date honest head descends from the block at its first slot.
+  `VoteCoverage.finalized` (new, `Consensus/Proofs/VoteInclusion.lean`) states it in the network model, from honest votes to the finalized checkpoint.
+  No existing statement changes.
+
 - In Lean, the receipt objects of a block reconcile with its blob gas and blob fees ([#7293](https://github.com/ethereum/EthLib/pull/7293)).
   For a canonical block after the lowest in a valid view, `Valid.sum_blobGasUsed_eq_header` (new, `Execution/Proofs/Rpc/Receipt.lean`) sums their blob gas to the header field.
   `Valid.sum_blobFee_eq_header` (new, same file) sums their blob fees to that gas times the block's price per blob gas.

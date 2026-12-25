@@ -6427,6 +6427,16 @@ Each epoch needs an anchored execution at its fork, with a store anchor that pre
 The two executions may have different honest validators; only the chain links them.
 The theorem does not construct a network execution across a fork upgrade, and an upgrade epoch has no such anchor on a real chain.
 Honest votes at their deadlines in the next epoch then have source `(e, C)` and target the next boundary block.
+
+`VoteCoverage.finalized` (same file) states finality for two such epochs in a row, `e` and `e + 1`.
+Each epoch must be anchored, and its blocks must include the votes of unslashed voters with two thirds of the active stake at its end.
+Then the slot step at the end of `e + 1` finalizes `(e, C)`.
+The theorem joins `VoteCoverage.included`, once for each epoch, to `Run.finalized_of_included`.
+A block includes a vote at least one slot after the vote.
+So the voters of the last slot of each epoch belong in its missed set, about one voter in 32 on mainnet.
+The two epochs may have different voters, missed sets and honest validators.
+It keeps the premises of `VoteCoverage` for each epoch: the anchored condition, synchrony, and honest aggregators and proposers with room.
+So it is not a liveness theorem for every execution, since attacks that keep honest views split break the anchored condition.
 Synchrony alone supplies neither a whole epoch of common heads nor a proposer with room.
 
 ### Fast confirmation rule

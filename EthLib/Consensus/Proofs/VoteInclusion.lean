@@ -401,4 +401,61 @@ theorem VoteCoverage.next_source
   obtain ⟨-, target, source, -⟩ := anchored.link_of_vote apart honest vote inside due
   exact ⟨source.trans justified, target⟩
 
+/-- Two consecutive anchored epochs whose blocks hold two thirds of the votes finalize the first.
+
+The missed set of each epoch holds the voters whose votes no block of that epoch includes. -/
+theorem VoteCoverage.finalized
+    -- The first epoch covers every voter outside its missed set.
+    (coverage : VoteCoverage e run root voters missed)
+    -- The buffer of mixes leaves room for the seed lookahead.
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The first epoch is at or after Altair.
+    (altair : .altair ≤ fork)
+    -- It ends at its last slot.
+    (lastSlot : (last.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
+    -- It is past the first two epochs.
+    (late : GENESIS_EPOCH + 1 < getCurrentEpoch last)
+    -- The last state reads the anchored root.
+    (rootOk : getBlockRoot last (getCurrentEpoch last) = .ok root)
+    -- The covered voters are unslashed at that state.
+    (unslashed : ∀ v ∈ voters \ missed, (last.validators.data[v.toNat]?).map (·.slashed) =
+      some false)
+    -- They hold two thirds of the active stake, with effective balances.
+    (quorum : 2 * stake (fun index => balanceAt last index.toNat)
+        (getActiveValidatorIndices last (getCurrentEpoch last)).toFinset ≤
+      3 * stake (fun index => balanceAt last index.toNat) (voters \ missed))
+    {nextFork : Fork} {nextFirst nextLast : BeaconState preset nextFork}
+    -- The slot step that ends the first epoch starts the next run.
+    (advanced : advanceSlotAcross config checks { fork, state := last } =
+      .ok { fork := nextFork, state := nextFirst })
+    {nextRun : Run config checks { fork := nextFork, state := nextFirst }
+      { fork := nextFork, state := nextLast }}
+    {sources' : BlockSources preset nextFork} {anchorState' : BeaconState preset nextFork}
+    {anchorBlock' : BeaconBlock preset nextFork} {assignment' : Assignment preset}
+    {J' : Set ValidatorIndex} {e' : Execution (honestForkChoice config checks sources'
+      anchorState' anchorBlock' assignment' genesisTimeMs) J'} {nextRoot : Root}
+    {nextVoters nextMissed : Finset ValidatorIndex}
+    -- The next epoch covers every voter outside its own missed set.
+    (nextCoverage : VoteCoverage e' nextRun nextRoot nextVoters nextMissed)
+    -- It ends at its last slot.
+    (nextLastSlot : (nextLast.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
+    -- Its last state reads its anchored root.
+    (nextRootOk : getBlockRoot nextLast (getCurrentEpoch nextLast) = .ok nextRoot)
+    -- The voters that it covers are unslashed at that state.
+    (nextUnslashed : ∀ v ∈ nextVoters \ nextMissed,
+      (nextLast.validators.data[v.toNat]?).map (·.slashed) = some false)
+    -- They hold two thirds of the active stake there, with effective balances.
+    (nextQuorum : 2 * stake (fun index => balanceAt nextLast index.toNat)
+        (getActiveValidatorIndices nextLast (getCurrentEpoch nextLast)).toFinset ≤
+      3 * stake (fun index => balanceAt nextLast index.toNat) (nextVoters \ nextMissed))
+    {after : ForkedBeaconState preset}
+    -- The slot step at the end of the next epoch succeeds.
+    (nextAdvanced : advanceSlotAcross config checks { fork := nextFork, state := nextLast } =
+      .ok after) :
+    -- It finalizes the boundary block of the first epoch.
+    after.state.finalizedCheckpoint = { epoch := getCurrentEpoch last, root } :=
+  run.finalized_of_included apart altair coverage.anchored.same lastSlot late rootOk
+    (coverage.included apart) unslashed quorum advanced nextRun nextCoverage.anchored.same
+    nextLastSlot nextRootOk (nextCoverage.included apart) nextUnslashed nextQuorum nextAdvanced
+
 end EthLib.Consensus.Models.Network
