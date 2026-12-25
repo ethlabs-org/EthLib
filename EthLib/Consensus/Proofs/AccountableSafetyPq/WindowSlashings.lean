@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingCeiling
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailChargesPricing
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalancePricing
 public import EthLib.Consensus.Proofs.CoreEntryProgress
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.ProposerCreditTight
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Chain
 import EthLib.Consensus.Proofs.Transition.ChainRoots
@@ -551,5 +552,221 @@ theorem Run.rewardCredits_le_epochs {x y : ForkedBeaconState preset}
     · simp only [pure, Except.pure, Except.ok.injEq] at last
       subst last
       omega
+
+
+/-! ## The proposer credits of a block, at any weight per target epoch -/
+
+end EthLib.Consensus.DirectSafety
+
+namespace EthLib.Consensus
+
+open Base Cryptography.Bls Uint64
+
+variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+
+open BlockLedger
+
+/-- Two states with the same validators, slot and attesting sets keep attesting reads. -/
+theorem readsAttesting_of_same_base {f : Fork} (pq : .pq ≤ f) {s t : BeaconState preset f}
+    (validators : t.validators = s.validators) (slot : t.slot = s.slot) (sets : SetsKept s t)
+    {base : Epoch → Nat → Nat} (held : BlockCredits.ReadsAttesting s pq base) :
+    BlockCredits.ReadsAttesting t pq base := by
+  have inRange : AttestingSetsInRange t := by
+    apply AttestingSetsInRange.of_kept sets _ held.1
+    rw [validators]
+  refine ⟨inRange, ?_⟩
+  intro index total reward target set recent read listed totalOk rewardOk
+  have current : getCurrentEpoch t = getCurrentEpoch s := by
+    simp only [getCurrentEpoch, slot]
+  have previous : getPreviousEpoch t = getPreviousEpoch s := by
+    simp only [getPreviousEpoch, current]
+  rw [previous, current] at recent
+  have readS : getAttestingSet s pq target = .ok set := by
+    rw [← sets.getAttestingSet_eq pq]
+    exact read
+  have insideS : index.toNat < s.validators.data.size := held.1 pq target set readS index listed
+  have totalS : ∃ config : Config, getBaseRewardTotal config s = .ok total := by
+    obtain ⟨config, ok⟩ := totalOk
+    refine ⟨config, ?_⟩
+    rw [← ok]
+    unfold getBaseRewardTotal getTotalActiveStake getTotalBalance getCurrentEpoch
+    simp only [pq, ↓reduceIte]
+    rw [validators, slot]
+  have base' : getBaseReward t total index = getBaseReward s total index := by
+    unfold getBaseReward getValidator
+    rw [validators]
+  rw [BlockCredits.attesterRewardAt_congr sets base'] at rewardOk
+  exact held.2 index total reward target set recent readS listed totalS rewardOk
+
+open DirectSafety in
+/-- **From PQ, a block's attestation events credit `S` at most the flag growth over 448.**
+
+Only the members of the target epoch's attesting set are weighed. -/
+theorem attestations_rises_le_flags_base {f : Fork} (pq : .pq ≤ f) {checks : SignatureChecks}
+    (parent : Slot)
+    (limits : Attestation preset f → BeaconState preset f → Except TransitionError (Nat × Nat))
+    (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) (base : Epoch → Nat → Nat) {count : Nat}
+    (big : 2 ^ 64 ≤ count) :
+    ∀ (atts : List (Attestation preset f)) {pre post : BalanceReplay preset f},
+      atts.foldlM (fun pre att => recordBalance .rewards (limits att)
+        (processAttestation config checks · parent att) pre) pre = .ok post →
+      BlockCredits.ReadsAttesting pre.1 pq base →
+      ∃ added, post.2 = pre.2 ++ added ∧
+        (added.map fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum * 448 +
+            BlockCredits.recentFlagSumEpoch pre.1 (Nat.le_trans (by decide) pq)
+              base count ≤
+          BlockCredits.recentFlagSumEpoch post.1 (Nat.le_trans (by decide) pq)
+              base count ∧
+        post.1.validators = pre.1.validators ∧ post.1.slot = pre.1.slot ∧ SetsKept pre.1 post.1
+  | [], pre, post, ok, _ => by
+    cases ok
+    exact ⟨[], by simp, by simp, rfl, rfl, SetsKept.refl _⟩
+  | att :: rest, pre, post, ok, reads => by
+    simp only [List.foldlM_cons, bind_ok_iff] at ok
+    obtain ⟨middle, first, tail⟩ := ok
+    simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at first
+    obtain ⟨⟨credit, debit⟩, -, after, computed, rfl⟩ := first
+    have validators := (processAttestation_registry computed).1
+    have slot := (frame_processAttestation computed).slot
+    have sets := setsKept_processAttestation computed
+    have step := attestation_rises_le_flags_attesting pq computed S fits _ big reads.2
+    obtain ⟨added, split, flags, validators', slot', sets'⟩ :=
+      attestations_rises_le_flags_base pq parent limits S fits base big rest tail
+        (readsAttesting_of_same_base pq validators slot sets reads)
+    refine ⟨⟨.rewards, ⟨f, pre.1⟩, ⟨f, after⟩, credit, debit⟩ :: added, ?_, ?_,
+      validators'.trans validators, slot'.trans slot, sets.trans sets'⟩
+    · rw [split]
+      simp
+    · have head : (∑ i ∈ S, StakeFall.creditAt i
+          (⟨.rewards, ⟨f, pre.1⟩, ⟨f, after⟩, credit, debit⟩ : BalanceEvent preset)) =
+          ∑ i ∈ S, (actualBalanceAt ⟨f, after⟩ i - actualBalanceAt ⟨f, pre.1⟩ i) := rfl
+      simp only [List.map_cons, List.sum_cons]
+      rw [head, Nat.add_mul]
+      generalize ∑ i ∈ S, (actualBalanceAt ⟨f, after⟩ i - actualBalanceAt ⟨f, pre.1⟩ i) = A
+        at step ⊢
+      generalize (added.map fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum = B at flags ⊢
+      generalize BlockCredits.recentFlagSumEpoch pre.1 (Nat.le_trans (by decide) pq)
+        base count = R0 at step ⊢
+      generalize BlockCredits.recentFlagSumEpoch after (Nat.le_trans (by decide) pq)
+        base count = R1 at step flags
+      generalize BlockCredits.recentFlagSumEpoch post.1 (Nat.le_trans (by decide) pq)
+        base count = R2 at flags ⊢
+      calc A * 448 + B * 448 + R0 = B * 448 + (A * 448 + R0) := by ring
+        _ ≤ B * 448 + R1 := Nat.add_le_add_left step _
+        _ ≤ R2 := flags
+
+open DirectSafety in
+set_option maxHeartbeats 1000000 in
+/-- **From PQ, a block's reward events credit `S` at most the growth of the flags over 448.**
+
+Only the members of the target epoch's attesting set are weighed. -/
+theorem block_rewards_le_flags_base {f : Fork} (pq : .pq ≤ f) {checks : SignatureChecks}
+    (gloas : .glamsterdam ≤ f) (engine : ExecutionEngine preset f) {s : BeaconState preset f}
+    (block : BeaconBlock preset f) {post : BalanceReplay preset f}
+    (ok : gloasBlockBalanceReplay (config := config) (checks := checks) gloas engine s block =
+      .ok post)
+    (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) (base : Epoch → Nat → Nat) {count : Nat}
+    (big : 2 ^ 64 ≤ count)
+    (reads : BlockCredits.ReadsAttesting s pq
+      base)
+    (sized : ParticipationMatches s) :
+    ((post.2.filter fun e => decide (e.source = .rewards)).map
+        fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum * 448 +
+        BlockCredits.recentFlagSumEpoch s (Nat.le_trans (by decide) pq)
+          base count ≤
+      BlockCredits.recentFlagSumEpoch post.1 (Nat.le_trans (by decide) pq)
+        base count := by
+  have altair : .altair ≤ f := Nat.le_trans (by decide) pq
+  have bellatrix : .bellatrix ≤ f := Nat.le_trans (by decide) gloas
+  simp only [gloasBlockBalanceReplay, bind_ok_iff] at ok
+  obtain ⟨paid, paidOk, headed, headedOk, executed, executedOk, randao, randaoOk, voted,
+    votedOk, proposed, proposedOk, attested, attestedOk, rewarded, rewardedOk, rest⟩ := ok
+  have notEarly : ¬ f < .izar := fun izar => Nat.not_lt_of_le pq (Nat.lt_trans izar (by decide))
+  simp only [notEarly, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at rest
+  subst rest
+  have parent := parentBalanceReplay_parent paidOk
+  simp only [carryBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at headedOk randaoOk
+  obtain ⟨headedState, headerOk, rfl⟩ := headedOk
+  obtain ⟨randaoState, revealOk, rfl⟩ := randaoOk
+  simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at executedOk
+  obtain ⟨⟨wCredit, wDebit⟩, -, executedState, executionOk, rfl⟩ := executedOk
+  have notHeze : ¬ f < .hegota := Nat.not_lt_of_le (Nat.le_trans (by decide) pq)
+  simp only [notHeze, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at votedOk
+  subst votedOk
+  have started : OperationsInput config checks engine s block randaoState :=
+    ⟨paid.1, headedState, executedState, randaoState,
+      by simp only [gloas, ↓reduceDIte]; exact parent, headerOk,
+      by simp only [bellatrix, ↓reduceDIte]; exact executionOk, revealOk,
+      by simp only [notHeze, ↓reduceDIte, pure, Except.pure]⟩
+  have readsV := (BlockCredits.steady_operationsInput started).readsAttesting
+    (setsKept_operationsInput started) reads
+  have flagsV : BlockCredits.FlagKeeps s randaoState :=
+    BlockCredits.FlagKeeps.of_flags (frame_operationsInput started).toFrame.registryGrows
+      (flags_operationsInput started)
+  let KF := fun a b : BeaconState preset f => BlockCredits.Kept a b ∧ BlockCredits.FlagKeeps a b
+  have keptProposed := recordFold_rel .slashings _ _ KF
+    (fun a => ⟨BlockCredits.Kept.refl a, BlockCredits.FlagKeeps.refl a⟩)
+    (fun one two => ⟨one.1.trans two.1, one.2.trans two.2⟩)
+    (fun _ _ _ computed => ⟨BlockCredits.kept_processProposerSlashing computed, by
+      obtain ⟨_, _, _, _, _, credited⟩ := BlockCredits.credited_processProposerSlashing computed
+      exact credited.grow⟩) _ proposedOk
+  have keptAttested := recordFold_rel .slashings _ _ KF
+    (fun a => ⟨BlockCredits.Kept.refl a, BlockCredits.FlagKeeps.refl a⟩)
+    (fun one two => ⟨one.1.trans two.1, one.2.trans two.2⟩)
+    (fun _ _ _ computed => ⟨BlockCredits.kept_processAttesterSlashing computed, by
+      obtain ⟨_, _, _, _, _, credited⟩ := BlockCredits.credited_processAttesterSlashing computed
+      exact credited.grow⟩) _ attestedOk
+  obtain ⟨⟨keptP, flagsP⟩, addedP, splitP, sourcesP⟩ := keptProposed
+  obtain ⟨⟨keptA, flagsA⟩, addedA, splitA, sourcesA⟩ := keptAttested
+  have readsA := keptA.readsAttesting (keptP.readsAttesting readsV)
+  obtain ⟨addedR, splitR, paidFlags, -, -, -⟩ :=
+    attestations_rises_le_flags_base pq _ _ S fits base big _ rewardedOk readsA
+  have sameEpoch : getCurrentEpoch attested.1 = getCurrentEpoch s :=
+    keptA.steady.epoch.trans (keptP.steady.epoch.trans
+      (BlockCredits.steady_operationsInput started).epoch)
+  have grow0 := recentFlagSumEpoch_mono_of_matches ((flagsV.trans flagsP).trans flagsA) sized
+    altair base count sameEpoch
+  have grow : BlockCredits.recentFlagSumEpoch s (Nat.le_trans (by decide) pq)
+      base count ≤
+      BlockCredits.recentFlagSumEpoch attested.1 (Nat.le_trans (by decide) pq)
+        base count := by
+    exact grow0
+  have quiet : ∀ e ∈ attested.2, e.source ≠ .rewards := by
+    intro e member
+    rw [splitA, splitP] at member
+    simp only [List.mem_append] at member
+    rcases member with ((parentEv | withdrawal) | slashing) | slashing
+    · rcases parentBalanceReplay_sources paidOk e parentEv with none | excess
+      · cases none
+      · rw [excess]; decide
+    · simp only [List.mem_singleton] at withdrawal
+      subst withdrawal
+      simp
+    · rw [sourcesP e slashing]; decide
+    · rw [sourcesA e slashing]; decide
+  have none : attested.2.filter (fun e => decide (e.source = .rewards)) = [] :=
+    List.filter_eq_nil_iff.mpr fun e member => by simpa using quiet e member
+  rw [splitR, List.filter_append, none, List.nil_append]
+  have sub := sum_filter_le addedR (fun e => decide (e.source = .rewards))
+    (fun e => ∑ i ∈ S, StakeFall.creditAt i e)
+  generalize ((addedR.filter fun e => decide (e.source = .rewards)).map
+    fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum = A at sub paidFlags
+  generalize (addedR.map fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum = B at sub paidFlags
+  generalize BlockCredits.recentFlagSumEpoch s (Nat.le_trans (by decide) pq)
+    base count = R0 at grow paidFlags
+  generalize BlockCredits.recentFlagSumEpoch attested.1 (Nat.le_trans (by decide) pq)
+    base count = R1 at grow paidFlags
+  generalize BlockCredits.recentFlagSumEpoch rewarded.1 (Nat.le_trans (by decide) pq)
+    base count = R2 at paidFlags ⊢
+  calc A * 448 + R0 ≤ B * 448 + R1 := Nat.add_le_add (Nat.mul_le_mul_right _ sub) grow
+    _ ≤ R2 := paidFlags
+
+end EthLib.Consensus
+
+namespace EthLib.Consensus.DirectSafety
+
+open Base StakeFall Models.Network
+
+variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 end EthLib.Consensus.DirectSafety
