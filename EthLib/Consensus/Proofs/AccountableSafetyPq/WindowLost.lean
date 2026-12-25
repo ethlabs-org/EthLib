@@ -1847,14 +1847,15 @@ theorem kept_le_of_losses {o : StakeSeen} {W A total X F Z count paid slashed : 
       preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat)
     (short : W < preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2)
     (steadyLe : o.steady ≤ o.steadyEffective)
+    {Y : Nat}
     (main : leakSum config o.maxScore W <
         config.INACTIVITY_SCORE_BIAS.toNat * preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat →
       o.steady * (config.INACTIVITY_SCORE_BIAS.toNat *
           preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat) ≤
-        (total + X + count * preset.upwardBand + F + Z) *
-            (config.INACTIVITY_SCORE_BIAS.toNat *
+        Y * (config.INACTIVITY_SCORE_BIAS.toNat *
               preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat) +
           o.steadyEffective * leakSum config o.maxScore W)
+    (split : Y ≤ total + X + count * preset.upwardBand + F + Z)
     (bands : count * preset.upwardBand ≤
       2 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat * o.steadyCount)
     (exits : X ≤ o.exitBacklog + W * exitChurnAt config preset (UInt64.ofNat A) +
@@ -1865,7 +1866,7 @@ theorem kept_le_of_losses {o : StakeSeen} {W A total X F Z count paid slashed : 
   dsimp only
   rw [if_neg (by omega)]
   generalize hD : config.INACTIVITY_SCORE_BIAS.toNat *
-    preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat = D at positive main
+    preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat = D at positive main ⊢
   have sumEq : W * o.maxScore + config.INACTIVITY_SCORE_BIAS.toNat * (W * (W + 1) / 2) =
       leakSum config o.maxScore W := rfl
   rw [sumEq]
@@ -1876,7 +1877,6 @@ theorem kept_le_of_losses {o : StakeSeen} {W A total X F Z count paid slashed : 
   · rw [Nat.min_eq_right (by omega)]
     generalize leakSum config o.maxScore W = L at big main
     have scaled := main (by omega)
-    generalize total + X + count * preset.upwardBand + F + Z = Y at scaled
     have under : o.steady - Y ≤ o.steadyEffective * L / D := by
       rw [Nat.le_div_iff_mul_le positive, Nat.sub_mul]
       omega
