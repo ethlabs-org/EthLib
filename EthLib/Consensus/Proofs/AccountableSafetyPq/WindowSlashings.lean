@@ -233,4 +233,137 @@ theorem slashings_recurrence {g x y : ForkedBeaconState preset}
     omega
   omega
 
+/-! ## The eligible stake at each prefix -/
+
+/-- The credits of one source grow as events are added. -/
+theorem creditsOf_le_of_prefix (source : BalanceSource) {one two : List (BalanceEvent preset)}
+    (prefix_ : one <+: two) : creditsOf source one ≤ creditsOf source two := by
+  obtain ⟨rest, rfl⟩ := prefix_
+  simp only [creditsOf, List.map_append, List.sum_append]
+  exact Nat.le_add_right _ _
+
+/-- The reserves at `x` of any positions are at most the registry at `x`.
+
+Past the registry of `x` a reserve is zero. -/
+theorem reserve_sum_le_registry {x : ForkedBeaconState preset} (px : .pq ≤ x.fork)
+    (matched : BalancesMatch x.state) (S : Finset Nat) :
+    ∑ j ∈ S, reserveAt x j ≤ (stakeSeen config x px).registry := by
+  show _ ≤ reserveOf x (Finset.range x.state.validators.data.size)
+  refine Finset.sum_le_sum_of_ne_zero fun j _ nonzero => ?_
+  rw [Finset.mem_range]
+  by_contra outside
+  exact nonzero (reserveAt_eq_zero matched (Nat.le_of_not_lt outside))
+
+/-- An eligible key counts at most its effective balance. -/
+theorem eligibleWeight_le_effectiveAt (m : ForkedBeaconState preset) (j : Nat) :
+    Apriori.Internal.eligibleWeight m.state j ≤ effectiveAt m j := by
+  unfold Apriori.Internal.eligibleWeight effectiveAt
+  cases m.state.validators.data[j]? with
+  | none => exact Nat.le_refl _
+  | some v =>
+    simp only [Option.map_some, Option.getD_some]
+    split <;> omega
+
+/-- **An eligible key cannot withdraw yet.**
+
+It is active at the previous epoch, so it exits at the current epoch or later and withdraws no
+earlier. Or it is slashed with a withdrawable epoch after the previous epoch. -/
+theorem mem_unwithdrawn_of_eligibleWeight {m : ForkedBeaconState preset}
+    (ordered : ExitsOrdered m.state) {j : Nat}
+    (nonzero : Apriori.Internal.eligibleWeight m.state j ≠ 0) : j ∈ unwithdrawn m := by
+  have previous := getPreviousEpoch_toNat m.state
+  cases found : m.state.validators.data[j]? with
+  | none => simp [Apriori.Internal.eligibleWeight, found] at nonzero
+  | some v =>
+    have inside := (Array.getElem?_eq_some_iff.mp found).1
+    have orderedV := UInt64.le_iff_toNat_le.mp (ordered v (Array.mem_of_getElem? found))
+    simp only [unwithdrawn, Finset.mem_filter, Finset.mem_range, found, Option.any_some,
+      decide_eq_true_eq]
+    refine ⟨inside, UInt64.le_iff_toNat_le.mpr ?_⟩
+    cases eligible : isEligibleValidator m.fork (getPreviousEpoch m.state) v with
+    | error e => simp [Apriori.Internal.eligibleWeight, found, eligible] at nonzero
+    | ok b =>
+      cases b with
+      | false => simp [Apriori.Internal.eligibleWeight, found, eligible] at nonzero
+      | true =>
+        unfold isEligibleValidator at eligible
+        split at eligible
+        · rename_i active
+          simp only [isActiveValidatorAtFork, isActiveValidator, Bool.and_eq_true,
+            decide_eq_true_eq] at active
+          have exits := UInt64.lt_iff_toNat_lt.mp active.2
+          omega
+        · split at eligible
+          · cases next : addChecked (getPreviousEpoch m.state) 1 with
+            | error e =>
+              simp [next, liftArith, liftAccessor, Except.mapError, bind, Except.bind]
+                at eligible
+            | ok r =>
+              simp [next, liftArith, liftAccessor, Except.mapError, bind, Except.bind, pure,
+                Except.pure] at eligible
+              have sum := (addChecked_ok_iff.mp next).2
+              have later := UInt64.lt_iff_toNat_lt.mp eligible
+              simp only [UInt64.toNat_one] at sum
+              omega
+          · cases eligible
+
+/-- **E. The eligible stake at a prefix is at most the registry and the window's credits.**
+
+A key counts its reserve at `x` and its credits by S1, or its credits by `NewKeysCredited`.
+
+An eligible key cannot withdraw yet, so `CreditsFunded` at the prefix bounds those credits. -/
+theorem eligibleWeight_le_funded (newKeys : NewKeysCredited config checks preset)
+    (funded : CreditsFunded config checks preset) (caps : CapOrder preset)
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
+    {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
+    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    (replayed : tail.balanceEvents high = .ok events)
+    (bounded : BoundedBefore tail (UInt64.ofNat A))
+    {m : ForkedBeaconState preset} (pre : Run config checks x m) (rest : Run config checks m y)
+    (split : pre.append rest = tail) {before : List (BalanceEvent preset)}
+    (beforeOk : pre.balanceEvents high = .ok before) :
+    ∑ j ∈ Finset.range m.state.validators.data.size, Apriori.Internal.eligibleWeight m.state j ≤
+      (stakeSeen config x px).registry +
+        fundedWithin config preset (stakeSeen config x px)
+          (high + 1 - (getCurrentEpoch x.state).toNat) A +
+        creditsOf .rewards events + creditsOf .slashings events := by
+  subst split
+  have pm : .pq ≤ m.fork := Nat.le_trans px (fork_le_of_chainSteps pre.chainSteps)
+  have coverM : (getCurrentEpoch m.state).toNat ≤ high + 1 :=
+    Nat.le_trans (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)) cover
+  obtain ⟨found, foundOk, prefix_⟩ := Run.balanceEvents_prefix pre rest high events replayed
+  rw [beforeOk] at foundOk
+  obtain rfl : before = found := Except.ok.inj foundOk
+  have boundedPre : BoundedBefore pre (UInt64.ofNat A) := fun pre' step' rest' same =>
+    bounded pre' step' (rest'.append rest) (by rw [Run.append_assoc, same])
+  -- Each key counts at most its reserve at `x` and its credits before `m`.
+  have keyBound : ∀ j, effectiveAt m j ≤ reserveAt x j + credits j before := fun j => by
+    by_cases inside : j < x.state.validators.data.size
+    · exact effectiveAt_le_reserveAt_add_credits pre px coverM beforeOk inside
+    · have := newKeys genesis shared pre px pm high A before fits coverM beforeOk boundedPre j
+        (Nat.le_of_not_lt inside)
+      omega
+  have orderedM := (Run.invariant (Genesis.invariant genesis) (shared.append pre)).exitsOrdered
+  have matched := (Run.invariant (Genesis.invariant genesis) shared).balancesMatch
+  have credited := funded caps raised window bands delays delay twoSlots genesis shared pre px pm
+    high A before fits coverM beforeOk boundedPre
+  have rewards := creditsOf_le_of_prefix .rewards prefix_
+  have slashings := creditsOf_le_of_prefix .slashings prefix_
+  have reserves := reserve_sum_le_registry (config := config) px matched (unwithdrawn m)
+  calc ∑ j ∈ Finset.range m.state.validators.data.size, Apriori.Internal.eligibleWeight m.state j
+      ≤ ∑ j ∈ unwithdrawn m, Apriori.Internal.eligibleWeight m.state j :=
+        Finset.sum_le_sum_of_ne_zero fun j _ nonzero =>
+          mem_unwithdrawn_of_eligibleWeight orderedM nonzero
+    _ ≤ ∑ j ∈ unwithdrawn m, (reserveAt x j + credits j before) :=
+        Finset.sum_le_sum fun j _ => (eligibleWeight_le_effectiveAt m j).trans (keyBound j)
+    _ = ∑ j ∈ unwithdrawn m, reserveAt x j + ∑ j ∈ unwithdrawn m, credits j before :=
+        Finset.sum_add_distrib
+    _ ≤ _ := by omega
+
 end EthLib.Consensus.DirectSafety
