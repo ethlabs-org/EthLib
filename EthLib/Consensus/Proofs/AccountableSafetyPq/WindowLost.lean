@@ -1703,4 +1703,136 @@ theorem steady_le_losses (window : RingWindow preset)
   simp only [Nat.add_mul, Finset.sum_const, smul_eq_mul] at summed exitsD ⊢
   omega
 
+/-! ## The flag price of the window -/
+
+/-- The flag penalty price, times the root of the total, is at most the base reward factor's share.
+
+The source and target weights are 15 and 26 of 64 from PQ, so their part is below one. -/
+theorem flagPenaltyPrice_mul_le (X T : Nat) :
+    flagPenaltyPrice preset X T * Nat.sqrt T ≤ preset.BASE_REWARD_FACTOR.toNat * X := by
+  unfold flagPenaltyPrice
+  have weights : (participationFlagWeight .pq ⟨0, by decide⟩).toNat +
+      (participationFlagWeight .pq ⟨1, by decide⟩).toNat ≤ WEIGHT_DENOMINATOR.toNat := by
+    decide
+  have denominator : WEIGHT_DENOMINATOR.toNat = 64 := by decide
+  generalize (participationFlagWeight .pq ⟨0, by decide⟩).toNat +
+    (participationFlagWeight .pq ⟨1, by decide⟩).toNat = c at weights
+  rw [denominator] at weights ⊢
+  by_cases zero : Nat.sqrt T = 0
+  · rw [zero, Nat.mul_zero]
+    exact Nat.zero_le _
+  have whole := Nat.div_mul_le_self (c * preset.BASE_REWARD_FACTOR.toNat * X) (64 * Nat.sqrt T)
+  have share : c * preset.BASE_REWARD_FACTOR.toNat * X ≤
+      64 * (preset.BASE_REWARD_FACTOR.toNat * X) := by
+    have := Nat.mul_le_mul_right (preset.BASE_REWARD_FACTOR.toNat * X) weights
+    calc c * preset.BASE_REWARD_FACTOR.toNat * X
+        = c * (preset.BASE_REWARD_FACTOR.toNat * X) := by ring
+      _ ≤ _ := this
+  generalize c * preset.BASE_REWARD_FACTOR.toNat * X / (64 * Nat.sqrt T) = q at whole
+  have : q * Nat.sqrt T * 64 ≤ 64 * (preset.BASE_REWARD_FACTOR.toNat * X) := by
+    calc q * Nat.sqrt T * 64 = q * (64 * Nat.sqrt T) := by ring
+      _ ≤ _ := whole.trans share
+  omega
+
+/-- The candidates per orbit seat are at least one. -/
+theorem one_le_upliftWithin {o : StakeSeen} {W : Nat} : 1 ≤ upliftWithin config preset o W := by
+  unfold upliftWithin
+  omega
+
+/-- **The flag price of a window, times the root, fits what `earned` prices and the payments.**
+
+Each of at most `W` epochs prices the eligible weight `E` and the orbit uplift on `O`.
+
+The two passes that read orbits `x` holds price `Oh` instead.
+
+Each weight is a funded amount and the window's rewards `R` and whistleblower rewards `S`. -/
+theorem flagPrice_mul_le {o : StakeSeen} {W A k T R S E O Oh : Nat} (epochs : k ≤ W)
+    (eligible : E ≤ o.registry + fundedWithin config preset o W A + R + S)
+    (late : O ≤ o.seats + entriesWithin config preset o W A / 2 +
+      config.ORBIT_SIZE.toNat * preset.upwardBand + fundedWithin config preset o W A + R + S)
+    (held : Oh ≤ o.heldOrbits + fundedWithin config preset o W A + R + S) :
+    (k * (flagPenaltyPrice preset E T +
+          (upliftWithin config preset o W - 1) * flagPenaltyPrice preset O T) +
+        min k 2 * ((upliftWithin config preset o W - 1) * flagPenaltyPrice preset Oh T)) *
+      Nat.sqrt T ≤
+    earned config preset o W A +
+      (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W * (R + S) := by
+  have one := one_le_upliftWithin (config := config) (preset := preset) (o := o) (W := W)
+  have fE := flagPenaltyPrice_mul_le (preset := preset) E T
+  have fO := flagPenaltyPrice_mul_le (preset := preset) O T
+  have fH := flagPenaltyPrice_mul_le (preset := preset) Oh T
+  unfold earned
+  dsimp only
+  generalize upliftWithin config preset o W = U at one ⊢
+  generalize preset.BASE_REWARD_FACTOR.toNat = F at fE fO fH ⊢
+  generalize fundedWithin config preset o W A = Fu at eligible late held ⊢
+  generalize o.seats + entriesWithin config preset o W A / 2 +
+    config.ORBIT_SIZE.toNat * preset.upwardBand = Q at late ⊢
+  generalize flagPenaltyPrice preset E T = pE at fE ⊢
+  generalize flagPenaltyPrice preset O T = pO at fO ⊢
+  generalize flagPenaltyPrice preset Oh T = pH at fH ⊢
+  generalize Nat.sqrt T = r at fE fO fH ⊢
+  obtain ⟨u, rfl⟩ : ∃ u, U = u + 1 := ⟨U - 1, by omega⟩
+  simp only [Nat.add_sub_cancel]
+  have twice : min k 2 ≤ 2 := Nat.min_le_right _ _
+  -- Each price times the root is at most its weight times the factor.
+  have a := Nat.mul_le_mul_left k fE
+  have b := Nat.mul_le_mul_left (k * u) fO
+  have c := Nat.mul_le_mul_left (min k 2 * u) fH
+  have a' := Nat.mul_le_mul_left (k * F) eligible
+  have b' := Nat.mul_le_mul_left (k * F * u) late
+  have c' := Nat.mul_le_mul_left (min k 2 * F * u) held
+  have kW := Nat.mul_le_mul_right (F * (o.registry + Fu + R + S)) epochs
+  have kW' := Nat.mul_le_mul_right (F * u * (Q + Fu + R + S)) epochs
+  have two := Nat.mul_le_mul_right (F * u * (o.heldOrbits + Fu + R + S)) twice
+  nlinarith [Nat.zero_le (F * u * Fu), Nat.zero_le (F * u * Q), Nat.zero_le (F * (R + S)),
+    Nat.zero_le (F * o.registry), Nat.zero_le (F * Fu), Nat.zero_le (F * u * (R + S))]
+
+/-! ## The kept stake -/
+
+/-- **The kept stake fits the total, the rewards and the slashings, given the window's losses.**
+
+`main` is `steady_le_losses` at the leak term `L`, when `L` is below the quotient.
+
+At or above the quotient the leak takes the whole steady stake, so nothing is kept. -/
+theorem kept_le_of_losses {o : StakeSeen} {W A total X F Z count paid slashed : Nat}
+    (positive : 0 < config.INACTIVITY_SCORE_BIAS.toNat *
+      preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat)
+    (short : W < preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2)
+    (steadyLe : o.steady ≤ o.steadyEffective)
+    (main : leakSum config o.maxScore W <
+        config.INACTIVITY_SCORE_BIAS.toNat * preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat →
+      o.steady * (config.INACTIVITY_SCORE_BIAS.toNat *
+          preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat) ≤
+        (total + X + count * preset.upwardBand + F + Z) *
+            (config.INACTIVITY_SCORE_BIAS.toNat *
+              preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat) +
+          o.steadyEffective * leakSum config o.maxScore W)
+    (bands : count * preset.upwardBand ≤
+      2 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat * o.steadyCount)
+    (exits : X ≤ o.exitBacklog + W * exitChurnAt config preset (UInt64.ofNat A) +
+      leftWithin config preset o W A)
+    (flags : F ≤ paid) (slashings : Z ≤ slashed) :
+    keptBeforeFlags config preset o W A ≤ total + paid + slashed := by
+  unfold keptBeforeFlags
+  dsimp only
+  rw [if_neg (by omega)]
+  generalize hD : config.INACTIVITY_SCORE_BIAS.toNat *
+    preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat = D at positive main
+  have sumEq : W * o.maxScore + config.INACTIVITY_SCORE_BIAS.toNat * (W * (W + 1) / 2) =
+      leakSum config o.maxScore W := rfl
+  rw [sumEq]
+  by_cases big : D ≤ leakSum config o.maxScore W
+  · -- The leak takes everything.
+    rw [Nat.min_eq_left big, Nat.mul_div_cancel _ positive]
+    omega
+  · rw [Nat.min_eq_right (by omega)]
+    generalize leakSum config o.maxScore W = L at big main
+    have scaled := main (by omega)
+    generalize total + X + count * preset.upwardBand + F + Z = Y at scaled
+    have under : o.steady - Y ≤ o.steadyEffective * L / D := by
+      rw [Nat.le_div_iff_mul_le positive, Nat.sub_mul]
+      omega
+    omega
+
 end EthLib.Consensus.DirectSafety
