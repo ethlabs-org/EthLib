@@ -62,6 +62,8 @@ structure StakeSeen where
   registry : Nat
   /-- The backed stake of the validators that are active, unslashed and not exiting. -/
   steady : Nat
+  /-- The effective stake of the same validators, which the inactivity penalties read. -/
+  steadyEffective : Nat
   /-- The count of those validators. -/
   steadyCount : Nat
   /-- The count of the validators that can still be drawn. -/
@@ -139,6 +141,7 @@ noncomputable def stakeSeen (config : Config) (x : ForkedBeaconState preset) (pq
       reserveOf x (orbitPositions x pq now)
     registry := reserveOf x all
     steady := ∑ i ∈ steady x, min (effectiveAt x i) (min (actualBalanceAt x i) (capAt x i))
+    steadyEffective := ∑ i ∈ steady x, effectiveAt x i
     steadyCount := (steady x).card
     drawable := (drawable x).card
     heldUplift := max (upliftAt x pq (getPreviousEpoch x.state))
@@ -206,7 +209,7 @@ Every key earns on what the rewards of the window added to it, and an orbit seat
 A slashing pays back `1 / 4096` of a slashed stake, which the rewards can have raised too. -/
 def rootSpend (config : Config) (preset : Preset) (o : StakeSeen) (W : Nat) : Nat :=
   let all := (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W
-  all + all / (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1) + 1
+  all + all / (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2) + 1
 
 /-- What the rewards of the window are earned on, before anything the window itself paid. -/
 def earned (config : Config) (preset : Preset) (o : StakeSeen) (W A : Nat) : Nat :=
@@ -224,7 +227,7 @@ def rewardBase (config : Config) (preset : Preset) (o : StakeSeen) (W A : Nat) :
   earned config preset o W A +
     (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W *
       ((o.registry + fundedWithin config preset o W A) /
-        (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1) + 1)
+        (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2) + 1)
 
 /-- What the rewards pass and the proposers pay in the window, at a root of the total stake.
 
@@ -235,17 +238,24 @@ def paidWithin (config : Config) (preset : Preset) (o : StakeSeen) (W A root : N
   if root ≤ rootSpend config preset o W then 2 ^ 64 else
     rewardBase config preset o W A / (root - rootSpend config preset o W)
 
-/-- The whistleblower rewards of the window, at most, each validator slashed once. -/
+/-- The whistleblower rewards of the window, at most, each validator slashed once.
+
+A slashed stake can hold earlier whistleblower rewards too.
+
+With `S` such rewards, `slashed * (q - 1) ≤ B + S` and `S * (q - 2) ≤ B`.
+
+So `B / (q - 2)` covers both. -/
 def slashingWithin (config : Config) (preset : Preset) (o : StakeSeen) (W A root : Nat) : Nat :=
   (o.registry + fundedWithin config preset o W A + paidWithin config preset o W A root) /
-    (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1)
+    (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2)
 
 /-- The steady stake at `x` that stays in the total, before the flag and slashing penalties. -/
 def keptBeforeFlags (config : Config) (preset : Preset) (o : StakeSeen) (W A : Nat) : Nat :=
   let D := config.INACTIVITY_SCORE_BIAS.toNat * preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat
   let leak := min D (W * o.maxScore + config.INACTIVITY_SCORE_BIAS.toNat * (W * (W + 1) / 2))
   if preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2 ≤ W then 0 else
-    o.steady * (D - leak) / D -
+    -- The leak is charged on effective balances, which can run ahead of the balances.
+    o.steady - o.steadyEffective * leak / D -
       2 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat * o.steadyCount -
       o.exitBacklog - W * exitChurnAt config preset (UInt64.ofNat A) -
       leftWithin config preset o W A
@@ -415,17 +425,20 @@ theorem ringGrowth_mono (le : A ≤ A') (fits : A' < 2 ^ 64) :
 
 Attesters earn on their base, on what they were paid and on what slashings paid them.
 
-A slashing pays a fixed share of a stake that the payments can have raised. -/
+A slashing pays a fixed share of a stake that the payments can have raised.
+
+That stake can hold earlier whistleblower rewards, so the share is read at `q - 2`. -/
 theorem le_paidWithin_of_recurrence {paid slashed root : Nat} {o : StakeSeen} {W A : Nat}
-    (quotient : 0 < preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1)
+    (quotientTwo : 0 < preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2)
     (enough : rootSpend config preset o W < root)
     (rewards : paid * root ≤ earned config preset o W A +
       (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W *
         (paid + slashed))
-    (slashings : slashed * (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1) ≤
+    (slashings : slashed * (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2) ≤
       o.registry + fundedWithin config preset o W A + paid) :
     paid ≤ paidWithin config preset o W A root ∧
       slashed ≤ slashingWithin config preset o W A root := by
+  have quotient : 0 < preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2 := quotientTwo
   have first : paid ≤ paidWithin config preset o W A root := by
     unfold paidWithin
     simp only [Nat.not_le.mpr enough, ↓reduceIte]
@@ -435,7 +448,7 @@ theorem le_paidWithin_of_recurrence {paid slashed root : Nat} {o : StakeSeen} {W
     dsimp only at enough ⊢
     generalize (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W = all
       at rewards enough ⊢
-    generalize preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1 = q
+    generalize preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2 = q
       at quotient slashings enough ⊢
     generalize o.registry + fundedWithin config preset o W A = B at slashings ⊢
     generalize earned config preset o W A = N at rewards ⊢
