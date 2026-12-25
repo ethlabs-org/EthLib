@@ -41,10 +41,10 @@ theorem sum_creditsAtOf_le (source : BalanceSource) (Q : Finset Nat) :
     have head := sum_creditAt_le_credits Q e
     by_cases h : e.source = source
     · simp only [creditsAtOf, creditsOf, List.map_cons, List.sum_cons, Finset.sum_add_distrib,
-        if_pos h] at ih ⊢
+        ite_eq_left h] at ih ⊢
       omega
-    · simp only [creditsAtOf, creditsOf, List.map_cons, List.sum_cons, Finset.sum_add_distrib,
-        if_neg h, Finset.sum_const_zero, Nat.zero_add] at ih ⊢
+    · simp only [creditsAtOf, creditsOf, List.map_cons, List.sum_cons, ite_eq_right h,
+        Nat.zero_add] at ih ⊢
       omega
 
 /-- Credits of an event with credit only from four sources go to one of them. -/
@@ -148,7 +148,7 @@ private theorem append_snoc {x m n y z : ForkedBeaconState preset} (pre : Run co
     (step : Step config checks m n) (rest : Run config checks n y) (last : Step config checks y z) :
     (pre.snoc step).append (rest.snoc last) = ((pre.snoc step).append rest).snoc last := rfl
 
-open Internal in
+open _root_.EthLib.Consensus.DirectSafety.Internal in
 /-- **From PQ, a tail's deposits credit keys, each up to its own epoch, at most the deposit churn.**
 
 Key `j` counts the deposit events of slots whose epoch plus one is below `W j`.
@@ -271,7 +271,7 @@ theorem ringOf_active {s : ForkedBeaconState preset} (ps : .pq ≤ s.fork)
       sets.active ps _ set read index inList _ (Array.getElem?_eq_getElem inside)⟩
   · simp at member
 
-open Internal in
+open _root_.EthLib.Consensus.Internal in
 /-- **A key live at a later state could not withdraw at any earlier slot that crosses an epoch.**
 
 Live means unexited, or exiting no earlier than the later state's epoch. -/
