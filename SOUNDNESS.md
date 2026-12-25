@@ -14430,10 +14430,13 @@ The proposal names the block at slot 100 as its parent and builds on the block h
 This result still assumes the ancestry of the pending node and the votes of the payload committee in the voters' stores.
 For one skipped slot, the proposal itself supplies the up-to-date event (`ProposalAt.extendsPayload_of_skipped_slot`).
 
-`ProposalAt.payload_included_of_next_slot_votes` (`Consensus/Proofs/ForkChoice/BuilderRevealNextSlot.lean`) covers a dishonest proposer in the slot after the block.
+`ProposalAt.payload_included_of_next_slot_votes` (`Consensus/Proofs/ForkChoice/BuilderRevealNextSlot.lean`) covers a dishonest or missing proposal in the slot after the block.
 For example, take a block at slot 100 with a timely payload, honest votes at the deadline of slot 101 and an honest proposal at slot 102.
 The proposer of slot 101 may build on the block without its payload, send two blocks or send none.
 No premise mentions its blocks.
+A missing proposal is the case of one skipped slot (`ProposalAt.extendsPayload_of_skipped_slot`).
+This theorem covers that case too, without the premise that the voters hold no child of the block from slot 101.
+If the proposer holds no such child either, the proposal names the block at slot 100 itself as its parent.
 
 The theorem assumes that each voter's head at slot 101 goes through the block at slot 100.
 It also requires a viable full node and both payload committee majorities in the voter's store.
@@ -14442,19 +14445,14 @@ So the proposer of slot 102 counts each of these votes for the full node or for 
 The delivery, agreement and committee conditions are those of the skipped slots above.
 
 The theorem also assumes that the proposer's head at slot 102 goes through the block at slot 100.
+EthLib does not derive these heads of the voters and of the proposer.
 If the empty node is viable, the stake of the voters must cover its weight, including any proposer boost it receives.
 For example, with 128 ETH of honest votes the condition holds for up to 128 ETH on the empty node.
 The proposal then builds on the block and its payload, or on a block of slot 101 that does.
 
-Two theorems in the same file give the assumed heads from a stake margin.
-`VoteAt.isAncestor_getHead_of_votes` does so for the voters of slot 101, from the honest votes for the block at slot 100.
-`ProposalAt.isAncestor_getHead_of_next_slot_votes` does so for the proposer of slot 102, from the honest votes of slot 101.
-In both, the votes of one slot must exceed all stake against the block plus the proposer boost.
-One slot carries about 1/32 of the stake on mainnet, so the margin fails when many votes of earlier slots stand against the block.
-
 No theorem states these remaining cases of reveal safety:
 
-- The heads assumed above, when votes of several earlier slots stand against the block.
+- The heads assumed above for a dishonest or missing proposal in the next slot.
 - Several skipped slots after the block when a selected voter has a duty in a later epoch before the proposal.
 - Several skipped slots after the block when the proposer is not up to date with the block in the slot after the first skipped slot.
 - The child staying in the chain at later slots from an honest stake fraction alone, without a stake lead assumed in each later store.

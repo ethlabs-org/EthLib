@@ -195,7 +195,7 @@ private theorem not_epoch_lt_of_lt_next {slot next s : Slot}
     Nat.div_le_div_right (c := preset.SLOTS_PER_EPOCH.toNat) (by omega : s.toNat ≤ slot.toNat)
 
 /-- A proposer counts a delivered vote if the voter has no duty in a later epoch before it. -/
-private theorem VoteAt.latestNode_at_proposal {anchor : Store preset fork}
+theorem VoteAt.latestNode_at_proposal {anchor : Store preset fork}
     -- The anchor state and block give the anchor store.
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     -- All honest validators start there.
