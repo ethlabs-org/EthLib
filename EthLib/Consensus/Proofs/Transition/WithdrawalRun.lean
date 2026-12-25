@@ -905,7 +905,9 @@ private theorem queueMoves_block {gloas : .glamsterdam ≤ fork}
 
 /-- What one step within a fork, Gloas or later, does to the queue of builder withdrawals.
 
-It appends entries at the end. A block on a full parent then drops the front ones, and charges them.
+It appends entries at the end.
+
+A block on a full parent then drops the front ones, and charges them.
 
 So it can charge an entry that it appends itself.
 
@@ -957,7 +959,9 @@ theorem Run.builderPendingWithdrawals_drop_fullParentCount
     {first last : BeaconState preset fork}
     -- A run of slots and blocks inside that fork.
     (run : Run config checks ⟨fork, first⟩ ⟨fork, last⟩) :
-    -- Take the first queue, then all entries that the steps append. The first `taken` have left.
+    -- Take the first queue, then all entries that the steps append.
+    --
+    -- The first `taken` have left.
     ∃ taken, (last.builderPendingWithdrawals gloas).data.toList =
         ((first.builderPendingWithdrawals gloas).data.toList ++
           run.stepList Step.queuedBuilderWithdrawals).drop taken ∧

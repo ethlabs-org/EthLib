@@ -14284,7 +14284,7 @@ A block that releases the payment of its parent appends the entry first, and the
 So it charges that entry at once when fewer than `MAX_WITHDRAWALS_PER_PAYLOAD - 1` entries are ahead of it.
 Otherwise, and for a release at an epoch end, the entry is in the queue after the step, and the theorems above apply to the rest of the run.
 The number of blocks needed then depends on how many entries precede the payment, and no theorem here bounds that number.
-No theorem here bounds the charges from above, so a second withdrawal with the same values is not excluded.
+The matching withdrawals form a sublist of the run's charges, so another charge can have the same values.
 The queue itself need never become empty, since new entries can join its end.
 While payloads are missing, the state keeps the charged withdrawals for the next one (`payloadExpectedWithdrawals_applySignedBlock_of_parentEmpty`, same file).
 
