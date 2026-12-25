@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailChargesPricing
 public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveLanding
 public import EthLib.Consensus.Proofs.Transition.BranchLedger
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
+public import EthLib.Consensus.Proofs.Transition.DepartureQueue.PqConsolidations
 
 /-!
 # Proofs: the ring's members are credited at most what the window funds
