@@ -22,7 +22,9 @@ Such a run stays before Izar, since no upgrade ends at the `.izar` tag.
 
 That is `Run.registeredAt_kept`.
 
-This replaces H1 and H2 of `PqRing.RegistrationsKeptHeze`: no Heze run loses a registration.
+This replaces H1 and H2 of `PqRing.RegistrationsKeptHeze` (historical snapshot).
+
+No Heze run loses a registration.
 
 It assumes neither that a registered validator has no exit nor that keys are distinct.
 

@@ -43,51 +43,56 @@ def meets (B Pen eb E h : Nat) : Bool :=
 
 /-- **The figures the tables take, from their sources, in Gwei.**
 
-`B` is 1,883.32 ETH (`proposerWindow_mainnet`) or task 492's 379.50 ETH (`proposerTight_mainnet`).
+`B` is 7,533.27 ETH (`proposerWindow_mainnet`) or task 492's 1,518.01 ETH (`proposerTight_mainnet`).
 
-`Pen` is `penHeadline`, about 975.29 ETH. -/
+`Pen` is `penHeadline`, about 3,901.16 ETH. -/
 theorem sources :
-    (2 + 2) * proposerListMainnet 4 / 448 = 1883317993472 ∧
-      4 * proposerAttestingList (2048 * 10 ^ 9) (2048 * 10 ^ 9) 1036 / 448 = 379501674496 ∧
-      HonestCoreQuorumRiseFallControl.penHeadline = 975289095954 :=
+    (2 + 2) * proposerListMainnet 4 / 448 = 7533271973888 ∧
+      4 * proposerAttestingList (8192 * 10 ^ 9) (8192 * 10 ^ 9) 1036 / 448 = 1518006697984 ∧
+      HonestCoreQuorumRiseFallControl.penHeadline = 3901156385886 :=
   ⟨proposerWindow_mainnet.1, proposerTight_mainnet.2.2.2.2.1,
     HonestCoreQuorumRiseFallControl.penHeadline_eq⟩
 
-/-- **With task 459's proposer price, a 32 ETH core needs 76.58% honest stake at no carry.**
+/-- **With task 459's proposer price, a 32 ETH core needs 79.85% honest stake at no carry.**
 
-`B` is task 459's two-epoch price over four orbits, 1,883.32 ETH (`proposerWindow_mainnet`).
+`B` is task 459's two-epoch price over four orbits, 7,533.27 ETH (`proposerWindow_mainnet`).
 
 The four-orbit size assumes that `Orb` covers the tail's orbits with `4 · ORBIT_SIZE` positions.
 
 It also needs no position newly slashed on any qualifying tail, so the whistleblower part is zero.
 
-`Pen` is the headline penalty price `penHeadline`, about 975.29 ETH.
+`Pen` is the headline penalty price `penHeadline`, about 3,901.16 ETH.
 
-The 32 ETH core needs 5,489, 5,500 and 5,615 of 7,168 members at carry 0, 512 ETH and 6,144 ETH.
+The 32 ETH core needs 5,724, 5,766 and 6,229 of 7,168 members.
 
-That is 76.58%, 76.73% and 78.33%.
+Those are for a carry of 0, 2,048 ETH and 24,576 ETH.
 
-A capped core needs 5,042, 5,043 and 5,044 (70.34%, 70.35%, 70.37%). -/
+That is 79.85%, 80.44% and 86.90%.
+
+A capped core needs 5,038, 5,038 and 5,040 (70.28%, 70.28%, 70.31%). -/
 theorem table :
     let e := 10 ^ 9
-    let cap := Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+    let cap := Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
     let B := (2 + 2) * proposerListMainnet 4 / 448
     let Pen := HonestCoreQuorumRiseFallControl.penHeadline
-    cap = 2048 * e ∧
-      meets B Pen (32 * e) 0 5489 = true ∧ meets B Pen (32 * e) 0 5488 = false ∧
-      meets B Pen (32 * e) (512 * e) 5500 = true ∧ meets B Pen (32 * e) (512 * e) 5499 = false ∧
-      meets B Pen (32 * e) (6144 * e) 5615 = true ∧
-      meets B Pen (32 * e) (6144 * e) 5614 = false ∧
-      meets B Pen cap 0 5042 = true ∧ meets B Pen cap 0 5041 = false ∧
-      meets B Pen cap (512 * e) 5043 = true ∧ meets B Pen cap (512 * e) 5042 = false ∧
-      meets B Pen cap (6144 * e) 5044 = true ∧ meets B Pen cap (6144 * e) 5043 = false := by
+    -- The cap that the capped rows use.
+    cap = 8192 * e ∧
+      -- A 32 ETH core: the least honest count at each carry, and one less fails.
+      meets B Pen (32 * e) 0 5724 = true ∧ meets B Pen (32 * e) 0 5723 = false ∧
+      meets B Pen (32 * e) (2048 * e) 5766 = true ∧ meets B Pen (32 * e) (2048 * e) 5765 = false ∧
+      meets B Pen (32 * e) (24576 * e) 6229 = true ∧
+      meets B Pen (32 * e) (24576 * e) 6228 = false ∧
+      -- A core at the cap: the least honest count at each carry.
+      meets B Pen cap 0 5038 = true ∧ meets B Pen cap 0 5037 = false ∧
+      meets B Pen cap (2048 * e) 5038 = true ∧ meets B Pen cap (2048 * e) 5037 = false ∧
+      meets B Pen cap (24576 * e) 5040 = true ∧ meets B Pen cap (24576 * e) 5039 = false := by
   obtain ⟨hB, -, hPen⟩ := sources
   rw [hB, hPen]
   decide +kernel
 
-/-- **A sensitivity assuming `BlockCreditWithin x 379501674496`: a 32 ETH core needs 75.93%.**
+/-- **A sensitivity assuming `BlockCreditWithin x 1518006697984`: a 32 ETH core needs 77.27%.**
 
-The figure is `Run.proposerCredits_le_attesting_cap` over two epochs at `U = 1,036`, 379.50 ETH.
+The figure is `Run.proposerCredits_le_attesting_cap` over two epochs at `U = 1,036`, 1,518.01 ETH.
 
 That bounds actual reward events, while `BlockCreditWithin` bounds task 457's `flagCredit`.
 
@@ -99,23 +104,25 @@ Read as a proposer price alone, it takes no position newly slashed.
 
 The bound of `flagCredit` by this price is task 504's.
 
-The 32 ETH core needs 5,443, 5,453 and 5,569 members at carry 0, 512 ETH and 6,144 ETH.
+The 32 ETH core needs 5,539, 5,581 and 6,043 members at carry 0, 2,048 ETH and 24,576 ETH.
 
-That is 75.93%, 76.07% and 77.69%.
+That is 77.27%, 77.86% and 84.31%.
 
-A capped core needs 5,042, 5,042 and 5,044 (70.34%, 70.34%, 70.37%). -/
+A capped core needs 5,037, 5,037 and 5,039 (70.27%, 70.27%, 70.30%). -/
 theorem table_492 :
     let e := 10 ^ 9
-    let cap := Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
-    let B := 4 * proposerAttestingList (2048 * 10 ^ 9) (2048 * 10 ^ 9) 1036 / 448
+    let cap := Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
+    let B := 4 * proposerAttestingList (8192 * 10 ^ 9) (8192 * 10 ^ 9) 1036 / 448
     let Pen := HonestCoreQuorumRiseFallControl.penHeadline
-    meets B Pen (32 * e) 0 5443 = true ∧ meets B Pen (32 * e) 0 5442 = false ∧
-      meets B Pen (32 * e) (512 * e) 5453 = true ∧ meets B Pen (32 * e) (512 * e) 5452 = false ∧
-      meets B Pen (32 * e) (6144 * e) 5569 = true ∧
-      meets B Pen (32 * e) (6144 * e) 5568 = false ∧
-      meets B Pen cap 0 5042 = true ∧ meets B Pen cap 0 5041 = false ∧
-      meets B Pen cap (512 * e) 5042 = true ∧ meets B Pen cap (512 * e) 5041 = false ∧
-      meets B Pen cap (6144 * e) 5044 = true ∧ meets B Pen cap (6144 * e) 5043 = false := by
+    -- A 32 ETH core: the least honest count at each carry, and one less fails.
+    meets B Pen (32 * e) 0 5539 = true ∧ meets B Pen (32 * e) 0 5538 = false ∧
+      meets B Pen (32 * e) (2048 * e) 5581 = true ∧ meets B Pen (32 * e) (2048 * e) 5580 = false ∧
+      meets B Pen (32 * e) (24576 * e) 6043 = true ∧
+      meets B Pen (32 * e) (24576 * e) 6042 = false ∧
+      -- A core at the cap: the least honest count at each carry.
+      meets B Pen cap 0 5037 = true ∧ meets B Pen cap 0 5036 = false ∧
+      meets B Pen cap (2048 * e) 5037 = true ∧ meets B Pen cap (2048 * e) 5036 = false ∧
+      meets B Pen cap (24576 * e) 5039 = true ∧ meets B Pen cap (24576 * e) 5038 = false := by
   obtain ⟨-, hB492, hPen⟩ := sources
   rw [hB492, hPen]
   decide +kernel

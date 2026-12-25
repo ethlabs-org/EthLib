@@ -39,9 +39,9 @@ def slotMembers (core : Nat) : Nat :=
 def capCharge (a top : Nat) : Nat :=
   2 * a + 2 * Models.Network.coreEntryChurnCap Config.mainnet Preset.mainnet + 3 * top
 
-/-- The carry bound of task 396, `3 · MAX_EFFECTIVE_BALANCE_ELECTRA`: 6,144 ETH on mainnet. -/
+/-- The carry bound of task 396, `3 · MAX_EFFECTIVE_BALANCE_IZAR`: 24,576 ETH on mainnet. -/
 def carryBound : Nat :=
-  3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
 
 /-- Whether an honest share of `p` per mille of core stake `B` meets the charge `K`. -/
 def meets (p B K : Nat) : Bool :=
@@ -49,18 +49,21 @@ def meets (p B K : Nat) : Bool :=
 
 /-- **A core of 32 ETH validators at `CORE_SIZE = 7,168`, read from `Config.mainnet`.**
 
-With no carry it needs 70.7% honest stake (707 per mille meets, 706 does not).
+With no carry it needs 71.8% honest stake (718 per mille meets, 717 does not).
 
-With the carry at its bound of `3 · 2,048 ETH` it needs 75.1%. -/
+With the carry at its bound of `3 · 8,192 ETH` it needs 89.6%. -/
 theorem light_core_mainnet :
     let c := Config.mainnet.CORE_SIZE.toNat
     let w := 32 * 10 ^ 9
     let B := c * w
     let top := slotMembers c * w
-    c = 7168 ∧ Config.mainnet.ORBIT_SIZE.toNat = 1024 ∧ carryBound = 6144 * 10 ^ 9 ∧
-      meets 707 B (charge 0 top) = true ∧ meets 706 B (charge 0 top) = false ∧
-      meets 751 B (charge carryBound top) = true ∧
-      meets 750 B (charge carryBound top) = false := by
+    -- The sizes and the carry bound.
+    c = 7168 ∧ Config.mainnet.ORBIT_SIZE.toNat = 1024 ∧ carryBound = 24576 * 10 ^ 9 ∧
+      -- The least share with no carry.
+      meets 718 B (charge 0 top) = true ∧ meets 717 B (charge 0 top) = false ∧
+      -- The least share at the carry bound.
+      meets 896 B (charge carryBound top) = true ∧
+      meets 895 B (charge carryBound top) = false := by
   decide +kernel
 
 #print axioms light_core_mainnet
@@ -69,15 +72,19 @@ theorem light_core_mainnet :
 
 Those were the sizes before pq-orbit fb56b74f1; this row is historical arithmetic on literal sizes.
 
-With no carry it needed 71.3%, and with the carry at its bound 76.5%. -/
+The churn cap and the carry bound are today's.
+
+With no carry it needs 72.6%, and with the carry at its bound 93.5%. -/
 theorem light_core_6144 :
     let c := 6144
     let w := 32 * 10 ^ 9
     let B := c * w
     let top := (c + 2048 + 31) / 32 * w
-    meets 713 B (charge 0 top) = true ∧ meets 712 B (charge 0 top) = false ∧
-      meets 765 B (charge carryBound top) = true ∧
-      meets 764 B (charge carryBound top) = false := by
+    -- The least share with no carry.
+    meets 726 B (charge 0 top) = true ∧ meets 725 B (charge 0 top) = false ∧
+      -- The least share at the carry bound.
+      meets 935 B (charge carryBound top) = true ∧
+      meets 934 B (charge carryBound top) = false := by
   decide +kernel
 
 #print axioms light_core_6144
@@ -86,26 +93,22 @@ theorem light_core_6144 :
 
 The capped members outnumber a slot's members, so the top stake is `N` members at the cap.
 
-At `CORE_SIZE = 7,168` from `Config.mainnet` it needs 98.1% with no carry and 98.7% at the bound.
+At `CORE_SIZE = 7,168` no honest share meets either charge, even with no carry.
 
-There the cap form of `quorum_of_genesis` needs 98.1% and 98.3%, so it charges less.
+The same holds at the former size `CORE_SIZE = 6,144` (literal).
 
-At the former size `CORE_SIZE = 6,144` (literal), no honest share met either charge.
-
-So the source weights help only a core whose heaviest `N` members are light. -/
+So both forms help only a core whose heaviest `N` members are light. -/
 theorem mixed_core_mainnet :
     let c := Config.mainnet.CORE_SIZE.toNat
-    let cap := Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+    let cap := Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat
     let heavy := c / 10
     let B := heavy * cap + (c - heavy) * (32 * 10 ^ 9)
     let top := slotMembers c * cap
+    -- The capped members fill a whole slot.
     c = 7168 ∧ slotMembers c ≤ heavy ∧
-      meets 981 B (charge 0 top) = true ∧ meets 980 B (charge 0 top) = false ∧
-      meets 987 B (charge carryBound top) = true ∧
-      meets 986 B (charge carryBound top) = false ∧
-      meets 981 B (capCharge 0 top) = true ∧ meets 980 B (capCharge 0 top) = false ∧
-      meets 983 B (capCharge carryBound top) = true ∧
-      meets 982 B (capCharge carryBound top) = false ∧
+      -- Full honesty meets neither charge.
+      meets 1000 B (charge 0 top) = false ∧ meets 1000 B (capCharge 0 top) = false ∧
+      -- Nor does it at the former size.
       (let c' := 6144
        let heavy' := c' / 10
        let B' := heavy' * cap + (c' - heavy') * (32 * 10 ^ 9)
