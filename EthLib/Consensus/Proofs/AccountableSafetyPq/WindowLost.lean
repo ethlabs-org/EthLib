@@ -846,4 +846,229 @@ theorem key_leak_le {m E0 M Y I L D : Nat} (minLe : m ≤ E0) (floorLe : m ≤ Y
       ring
     omega
 
+/-! ## Penalty debits of keys that leave the count at different steps -/
+
+open Apriori.Internal in
+/-- The penalty debits a step records at position `j`, or 0 if its replay fails. -/
+noncomputable def Step.penaltyDebitAt {m n : ForkedBeaconState preset} (j : Nat)
+    (step : Step config checks m n) : Nat :=
+  match step.balanceEvents with
+  | .ok added => (added.map (penaltyDebit j)).sum
+  | .error _ => 0
+
+/-- The penalty debits at `j` of the steps whose output still counts `j`, within the horizon. -/
+noncomputable def Run.liveDebits {x : ForkedBeaconState preset} (high : Nat)
+    (live : ForkedBeaconState preset → Nat → Bool) (j : Nat) :
+    {y : ForkedBeaconState preset} → Run config checks x y → Nat
+  | _, .nil => 0
+  | y, .snoc (middle := m) pre step =>
+    Run.liveDebits high live j pre +
+      if live y j ∧ (getCurrentEpoch m.state).toNat ≤ high + 1 then step.penaltyDebitAt j else 0
+
+/-- The inactivity penalties at `j` of the steps whose output still counts `j`. -/
+noncomputable def Run.liveEntries {x : ForkedBeaconState preset}
+    (live : ForkedBeaconState preset → Nat → Bool) (j : Nat) :
+    {y : ForkedBeaconState preset} → Run config checks x y → Nat
+  | _, .nil => 0
+  | y, .snoc pre step =>
+    Run.liveEntries live j pre + if live y j then Step.inactivityPenalty j step else 0
+
+open Apriori.Internal in
+/-- **`Run.penaltyDebits_inactivity_before` for a count that each step's output decides.**
+
+A key counts at a step while its output still counts it, so keys can leave at different steps.
+
+Each epoch's flag price reads the weights of the whole set `S`, which bound those of the part. -/
+theorem Run.liveDebits_le {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {high : Nat} (live : ForkedBeaconState preset → Nat → Bool)
+    (S : Finset Nat) (inside : ∀ j ∈ S, j < x.state.validators.data.size)
+    (wellFormed : AttestingSetsWellFormed x.state)
+    {E O T U : Nat} (positive : 0 < T)
+    (indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest → m.state.RegistryIndexable)
+    (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest →
+      ∑ j ∈ S, eligibleWeight m.state j ≤ E)
+    (orbitLe : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        orbitWeight m.state set S ≤ O)
+    (floor : FlooredBefore run T)
+    (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    ∑ j ∈ S, run.liveDebits high live j ≤
+      (epochAt y - epochAt x) *
+          (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) +
+        ∑ j ∈ S, run.liveEntries live j := by
+  induction run with
+  | nil => simp [Run.liveDebits, Run.liveEntries]
+  | @snoc m z pre step ih =>
+    have forkM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have xm := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have mz := UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le
+    have floorM : ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat :=
+      floor pre step .nil rfl
+    have prior := ih (fun pre' rest' same => indexable pre' (rest'.snoc step)
+      (by rw [same]; rfl)) (fun pre' rest' same => weight pre' (rest'.snoc step)
+      (by rw [same]; rfl)) (fun pre' rest' same => orbitLe pre' (rest'.snoc step)
+      (by rw [same]; rfl)) (fun pre' s rest' same => floor pre' s (rest'.snoc step)
+      (by subst same; rfl)) (fun pre' rest' same => uplift pre' (rest'.snoc step)
+      (by rw [same]; rfl))
+    -- The part of `S` that the step's output still counts.
+    set S' := S.filter fun j => live z j = true with hS'
+    have debitsSnoc : ∑ j ∈ S, (pre.snoc step).liveDebits high live j =
+        ∑ j ∈ S, pre.liveDebits high live j +
+          if (getCurrentEpoch m.state).toNat ≤ high + 1 then ∑ j ∈ S', step.penaltyDebitAt j
+          else 0 := by
+      simp only [Run.liveDebits, Finset.sum_add_distrib]
+      congr 1
+      split
+      · rename_i within
+        rw [hS', Finset.sum_filter]
+        exact Finset.sum_congr rfl fun j _ => by simp [within]
+      · rename_i outside
+        exact Finset.sum_eq_zero fun j _ => by simp [outside]
+    have entriesSnoc : ∑ j ∈ S, (pre.snoc step).liveEntries live j =
+        ∑ j ∈ S, pre.liveEntries live j + ∑ j ∈ S', Step.inactivityPenalty j step := by
+      simp only [Run.liveEntries, Finset.sum_add_distrib]
+      rw [hS', Finset.sum_filter]
+    rw [debitsSnoc, entriesSnoc]
+    have grow : (epochAt m - epochAt x) *
+          (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) ≤
+        (epochAt z - epochAt x) *
+          (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) :=
+      Nat.mul_le_mul_right _ (by simp only [epochAt]; omega)
+    split
+    swap
+    · omega
+    rename_i within
+    obtain ⟨added, addedOk⟩ := step.balanceEvents_ok_any_fork
+    have atStep : ∀ j, step.penaltyDebitAt j = (added.map (penaltyDebit j)).sum := fun j => by
+      simp [Step.penaltyDebitAt, addedOk]
+    simp only [atStep]
+    cases step with
+    | block engine signed due ok =>
+      have free := Step.block_balanceEvents_no_penalties addedOk
+      have zero : ∀ j, (added.map (penaltyDebit j)).sum = 0 := fun j =>
+        List.sum_eq_zero fun _ member => by
+          obtain ⟨e, inside, rfl⟩ := List.mem_map.mp member
+          simp [penaltyDebit, (free e inside).1, (free e inside).2]
+      simp only [zero, Finset.sum_const_zero, Nat.add_zero]
+      omega
+    | slot ok =>
+      rcases slot_events_pq ok forkM addedOk with
+        rfl | ⟨cached, post, cachedOk, replayOk, rfl, next⟩
+      · simp only [List.map_nil, List.sum_nil, Finset.sum_const_zero, Nat.add_zero]
+        omega
+      have split : pre.snoc (Step.slot ok) = pre.append (Run.nil.snoc (Step.slot ok)) := rfl
+      have sizes := registryGrows_of_chainSteps pre.chainSteps
+      have wellM := pre.attestingSetsWellFormed lookahead wellFormed
+      have sub : S' ⊆ S := Finset.filter_subset _ _
+      have priced := epochReplay_penaltyDebits_entries (checks := checks) forkM lookahead
+        cachedOk replayOk wellM (indexable pre _ split) S'
+        (fun j member => Nat.lt_of_lt_of_le (inside j (sub member)) sizes)
+        ((Finset.sum_le_sum_of_subset sub).trans (weight pre _ split))
+        (fun late set read => by
+          refine le_trans ?_ (orbitLe pre _ split forkM late set read)
+          unfold orbitWeight
+          exact Finset.sum_le_sum_of_subset sub)
+        floorM positive (uplift pre _ split forkM)
+      obtain ⟨weights, -⟩ := pq_penalty_constants (preset := preset) (config := config) forkM
+      simp only [weights] at priced
+      have key : ∑ j ∈ S', (post.2.map (penaltyDebit j)).sum ≤
+          flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T +
+            ∑ j ∈ S', inactivityEntryAt config cached j := priced
+      have entries : ∑ j ∈ S', Step.inactivityPenalty j (Step.slot ok) =
+          ∑ j ∈ S', inactivityEntryAt config cached j := by
+        simp [Step.inactivityPenalty, ← next, cachedOk]
+      have more : (epochAt m - epochAt x) *
+            (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) +
+            (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) =
+          (epochAt z - epochAt x) *
+            (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) := by
+        rw [← Nat.succ_mul]
+        congr 1
+        rw [← next]
+        simp only [epochAt] at xm ⊢
+        omega
+      omega
+
+theorem Run.liveDebits_append {x b y : ForkedBeaconState preset} (high : Nat)
+    (live : ForkedBeaconState preset → Nat → Bool) (j : Nat) (pre : Run config checks x b)
+    (rest : Run config checks b y) :
+    (pre.append rest).liveDebits high live j =
+      pre.liveDebits high live j + rest.liveDebits high live j := by
+  induction rest with
+  | nil => rfl
+  | snoc rest step ih =>
+    show (pre.append rest).liveDebits high live j + _ = _ + (rest.liveDebits high live j + _)
+    rw [ih, Nat.add_assoc]
+
+theorem Run.liveEntries_append {x b y : ForkedBeaconState preset}
+    (live : ForkedBeaconState preset → Nat → Bool) (j : Nat) (pre : Run config checks x b)
+    (rest : Run config checks b y) :
+    (pre.append rest).liveEntries live j = pre.liveEntries live j + rest.liveEntries live j := by
+  induction rest with
+  | nil => rfl
+  | snoc rest step ih =>
+    show (pre.append rest).liveEntries live j + _ = _ + (rest.liveEntries live j + _)
+    rw [ih, Nat.add_assoc]
+
+open Apriori.Internal in
+/-- On a run whose every step output counts `j`, the live debits are all the penalty debits. -/
+theorem Run.liveDebits_of_live {x b : ForkedBeaconState preset} (high : Nat)
+    (live : ForkedBeaconState preset → Nat → Bool) (j : Nat) (pre : Run config checks x b)
+    (allLive : ∀ {a n : ForkedBeaconState preset} (p : Run config checks x a)
+      (s : Step config checks a n) (r : Run config checks n b), (p.snoc s).append r = pre →
+        live n j = true)
+    {before : List (BalanceEvent preset)} (ok : pre.balanceEvents high = .ok before) :
+    pre.liveDebits high live j = (before.map (penaltyDebit j)).sum := by
+  induction pre generalizing before with
+  | nil =>
+    cases ok
+    rfl
+  | @snoc m n pre step ih =>
+    simp only [Run.balanceEvents, bind_ok_iff] at ok
+    obtain ⟨prior, priorOk, last⟩ := ok
+    have prev := ih (fun p s r same => allLive p s (r.snoc step) (by subst same; rfl)) priorOk
+    have here : live n j = true := allLive pre step .nil rfl
+    simp only [Run.liveDebits, prev, here, true_and]
+    split at last
+    · rename_i within
+      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at last
+      obtain ⟨added, addedOk, rfl⟩ := last
+      simp [within, Step.penaltyDebitAt, addedOk, List.map_append, List.sum_append]
+    · rename_i outside
+      simp only [pure, Except.pure, Except.ok.injEq] at last
+      subst last
+      simp [outside]
+
+/-- Live inactivity penalties are among all of a key's inactivity penalties. -/
+theorem Run.liveEntries_le_keyInactivity {x y : ForkedBeaconState preset}
+    (live : ForkedBeaconState preset → Nat → Bool) (j : Nat) (run : Run config checks x y) :
+    run.liveEntries live j ≤ run.keyInactivity j := by
+  induction run with
+  | nil => exact Nat.le_refl _
+  | snoc pre step ih =>
+    show pre.liveEntries live j + _ ≤ pre.keyInactivity j + Step.inactivityPenalty j step
+    split <;> omega
+
+/-- A run none of whose step outputs counts `j` has no live inactivity penalties at `j`. -/
+theorem Run.liveEntries_eq_zero {x y : ForkedBeaconState preset}
+    (live : ForkedBeaconState preset → Nat → Bool) (j : Nat) (run : Run config checks x y)
+    (dead : ∀ {a n : ForkedBeaconState preset} (p : Run config checks x a)
+      (s : Step config checks a n) (r : Run config checks n y), (p.snoc s).append r = run →
+        live n j = false) :
+    run.liveEntries live j = 0 := by
+  induction run with
+  | nil => rfl
+  | @snoc m n pre step ih =>
+    have prev := ih fun p s r same => dead p s (r.snoc step) (by subst same; rfl)
+    have here : live n j = false := dead pre step .nil rfl
+    simp [Run.liveEntries, prev, here]
+
 end EthLib.Consensus.DirectSafety
