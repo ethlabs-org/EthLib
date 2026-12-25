@@ -10,6 +10,8 @@ import EthLib.Consensus.Proofs.Transition.SlashedFlags
 import EthLib.Consensus.Proofs.Transition.StateTransition
 import EthLib.Consensus.Proofs.DirectSafety.Apriori.Issuance
 import EthLib.Consensus.Proofs.DirectSafety.Apriori.Whistleblower
+import EthLib.Consensus.Proofs.Transition.RunAttestingSets
+import EthLib.Consensus.Proofs.Transition.Totality.OrbitRewards
 
 /-!
 # The whistleblower payments of a window, from the per-key funding parts
@@ -364,6 +366,99 @@ theorem eligibleWeight_le_funded (newKeys : NewKeysCredited config checks preset
         Finset.sum_le_sum fun j _ => (eligibleWeight_le_effectiveAt m j).trans (keyBound j)
     _ = ∑ j ∈ unwithdrawn m, reserveAt x j + ∑ j ∈ unwithdrawn m, credits j before :=
         Finset.sum_add_distrib
+    _ ≤ _ := by omega
+
+/-! ## The orbit stake at each prefix -/
+
+/-- **An orbit member of the previous or the current epoch cannot withdraw yet.**
+
+It is active at its epoch, so it exits at the current epoch or later, and withdraws no earlier. -/
+theorem orbitPositions_subset_unwithdrawn {m : ForkedBeaconState preset}
+    (wellFormed : AttestingSetsWellFormed m.state) (ordered : ExitsOrdered m.state)
+    (pm : .pq ≤ m.fork) {epoch : Epoch}
+    (recent : epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) :
+    orbitPositions m pm epoch ⊆ unwithdrawn m := by
+  intro j member
+  rw [orbitPositions] at member
+  revert member
+  cases read : getAttestingSet m.state pm epoch with
+  | error e => intro member; simp at member
+  | ok set =>
+    intro member
+    simp only [List.mem_toFinset, List.mem_map] at member
+    obtain ⟨i, inOrbit, rfl⟩ := member
+    have inArray : i ∈ set.orbit.data := Array.mem_toList_iff.mp inOrbit
+    have perm := Base.mergeSort_perm (set.core.data.toList ++ set.orbit.data.toList)
+      (fun a b => decide (a ≤ b))
+    have inMembers : i ∈ set.members := perm.symm.subset (List.mem_append_right _ inOrbit)
+    have inside := (wellFormed.orbit pm read).2 i inArray
+    obtain ⟨v, found⟩ : ∃ v, m.state.validators.data[i.toNat]? = some v :=
+      ⟨_, Array.getElem?_eq_getElem inside⟩
+    have active := wellFormed.active pm epoch set read i inMembers v found
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+    have exits := UInt64.lt_iff_toNat_lt.mp active.2
+    have orderedV := UInt64.le_iff_toNat_le.mp (ordered v (Array.mem_of_getElem? found))
+    have previous := getPreviousEpoch_toNat m.state
+    simp only [unwithdrawn, Finset.mem_filter, Finset.mem_range, found, Option.any_some,
+      decide_eq_true_eq]
+    refine ⟨inside, UInt64.le_iff_toNat_le.mpr ?_⟩
+    rcases recent with rfl | rfl <;> omega
+
+/-- **O. The orbit stake at a prefix is at most its seat price and the window's credits.**
+
+`OrbitKeys` prices each seat and bounds its member by the price and its credits.
+
+An orbit member cannot withdraw yet, so `CreditsFunded` at the prefix bounds those credits.
+
+The price splits the orbits that `x` holds from the later ones, by the epoch. -/
+theorem orbitEffective_le_price (funded : CreditsFunded config checks preset)
+    (orbitKeys : OrbitKeys config checks preset) (caps : CapOrder preset)
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
+    (py : .pq ≤ y.fork) {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
+    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    (replayed : tail.balanceEvents high = .ok events)
+    (bounded : BoundedBefore tail (UInt64.ofNat A))
+    {m : ForkedBeaconState preset} (pre : Run config checks x m) (rest : Run config checks m y)
+    (split : pre.append rest = tail) (pm : .pq ≤ m.fork) {before : List (BalanceEvent preset)}
+    (beforeOk : pre.balanceEvents high = .ok before) (epoch : Epoch)
+    (recent : epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) :
+    ∑ j ∈ orbitPositions m pm epoch, effectiveAt m j ≤
+      orbitSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A epoch +
+        fundedWithin config preset (stakeSeen config x px)
+          (high + 1 - (getCurrentEpoch x.state).toNat) A +
+        creditsOf .rewards events + creditsOf .slashings events := by
+  obtain ⟨ob, priced⟩ := orbitKeys bands genesis shared tail px py high A events fits cover
+    replayed bounded
+  obtain ⟨prices, perKey⟩ := priced pre rest split pm before beforeOk epoch recent
+  subst split
+  have coverM : (getCurrentEpoch m.state).toNat ≤ high + 1 :=
+    Nat.le_trans (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)) cover
+  obtain ⟨found, foundOk, prefix_⟩ := Run.balanceEvents_prefix pre rest high events replayed
+  rw [Except.ok.inj (foundOk.symm.trans beforeOk)] at prefix_
+  have boundedPre : BoundedBefore pre (UInt64.ofNat A) := fun pre' step' rest' same =>
+    bounded pre' step' (rest'.append rest) (by rw [Run.append_assoc, same])
+  have credited := funded caps raised window bands delays delay twoSlots genesis shared pre px pm
+    high A before fits coverM beforeOk boundedPre
+  have rewards := creditsOf_le_of_prefix .rewards prefix_
+  have slashings := creditsOf_le_of_prefix .slashings prefix_
+  have orderedM := (Run.invariant (Genesis.invariant genesis) (shared.append pre)).exitsOrdered
+  have wellFormed : AttestingSetsWellFormed m.state :=
+    (shared.append pre).attestingSetsWellFormed lookahead
+      (.of_lt (by rw [genesis.phase0]; decide) _)
+  have members := Finset.sum_le_sum_of_subset (f := fun j => credits j before)
+    (orbitPositions_subset_unwithdrawn wellFormed orderedM pm recent)
+  calc ∑ j ∈ orbitPositions m pm epoch, effectiveAt m j
+      ≤ ∑ j ∈ orbitPositions m pm epoch, (ob epoch j + credits j before) :=
+        Finset.sum_le_sum perKey
+    _ = ∑ j ∈ orbitPositions m pm epoch, ob epoch j +
+          ∑ j ∈ orbitPositions m pm epoch, credits j before := Finset.sum_add_distrib
     _ ≤ _ := by omega
 
 end EthLib.Consensus.DirectSafety
