@@ -1788,6 +1788,47 @@ theorem flagPrice_mul_le {o : StakeSeen} {W A k T R S E O Oh : Nat} (epochs : k 
   nlinarith [Nat.zero_le (F * u * Fu), Nat.zero_le (F * u * Q), Nat.zero_le (F * (R + S)),
     Nat.zero_le (F * o.registry), Nat.zero_le (F * Fu), Nat.zero_le (F * u * (R + S))]
 
+/-- **The exit term of `steady_le_losses` fits what the kept stake takes off for exits.**
+
+The queues' carries above the churns are within the carries that `x` shows.
+
+Each churn counts at most once per epoch of the window, as the lookahead is at least one. -/
+theorem exits_le_window (window : RingWindow preset) {x : ForkedBeaconState preset}
+    (px : .pq ≤ x.fork) {high : Nat} {y : ForkedBeaconState preset}
+    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1) (A : Nat) :
+    ((x.state.pendingPartialWithdrawals (Nat.le_trans (by decide) px)).data.toList.map
+          (·.amount.toNat)).sum +
+        preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
+        (epochAt y + 1 - (epochAt x + preset.MAX_SEED_LOOKAHEAD.toNat)) *
+          exitChurnAt config preset (UInt64.ofNat A) +
+        (epochAt y - (epochAt x + preset.MAX_SEED_LOOKAHEAD.toNat)) *
+          consolidationChurnAt config preset (UInt64.ofNat A) +
+        queueCarryExcess (exitChurnAt config preset (UInt64.ofNat A))
+          (consolidationChurnAt config preset (UInt64.ofNat A)) x.state ≤
+      (stakeSeen config x px).exitBacklog +
+        (high + 1 - (getCurrentEpoch x.state).toNat) * exitChurnAt config preset (UInt64.ofNat A) +
+        leftWithin config preset (stakeSeen config x px)
+          (high + 1 - (getCurrentEpoch x.state).toNat) A := by
+  have seed := window.seedRoom
+  have exitsOpen := Nat.mul_le_mul_right (exitChurnAt config preset (UInt64.ofNat A))
+    (show epochAt y + 1 - (epochAt x + preset.MAX_SEED_LOOKAHEAD.toNat) ≤
+      high + 1 - (getCurrentEpoch x.state).toNat by simp only [epochAt]; omega)
+  have consolidationsOpen := Nat.mul_le_mul_right
+    (consolidationChurnAt config preset (UInt64.ofNat A))
+    (show epochAt y - (epochAt x + preset.MAX_SEED_LOOKAHEAD.toNat) ≤
+      high + 1 - (getCurrentEpoch x.state).toNat by simp only [epochAt]; omega)
+  have electra : .pectra ≤ x.fork := Nat.le_trans (by decide) px
+  have carries : queueCarryExcess (exitChurnAt config preset (UInt64.ofNat A))
+      (consolidationChurnAt config preset (UInt64.ofNat A)) x.state ≤
+      (x.state.exitBalanceToConsume electra).toNat +
+        (x.state.consolidationBalanceToConsume electra).toNat := by
+    unfold queueCarryExcess exitCarryExcess consolidationCarryExcess
+    simp only [electra, ↓reduceDIte]
+    split <;> split <;> omega
+  unfold leftWithin
+  simp only [stakeSeen]
+  omega
+
 /-! ## The kept stake -/
 
 /-- **The kept stake fits the total, the rewards and the slashings, given the window's losses.**
