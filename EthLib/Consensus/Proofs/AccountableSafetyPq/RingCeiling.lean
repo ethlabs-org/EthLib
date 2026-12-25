@@ -196,9 +196,12 @@ def WindowPaid (config : Config) (checks : SignatureChecks) (preset : Preset) : 
         creditsOf .slashings events ≤
           slashingWithin config preset o W A (Nat.sqrt T)
 
-/-- **S7.** The total active stake stays above the floor, for every divisor from 2 on. -/
+/-- **S7.** The total active stake stays above the floor, for every divisor from 2 on.
+
+It holds at a state whose registry is within its limit, which the withdrawal sweep reads. -/
 def TotalFloored (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
   OnWindow config checks preset fun {x y} _ px _ _ W A _ =>
+    y.state.RegistryWithinLimit →
     ∀ d, 2 ≤ d → ∀ total, getBaseRewardTotal config y.state = .ok total →
       totalFloor config preset d (stakeSeen config x px) W A ≤ total.toNat
 
@@ -240,8 +243,11 @@ A slashed key pays at least what its whistleblower is paid, which the preset fac
 def WindowLost (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
   preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1 ≤
       preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat →
+  CapOrder preset → preset.IncrementWithinUpwardBand → ExitChurnOrder config →
+  StakeFall.windowTerm preset ≤ 2 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat →
   OnWindow config checks preset fun {x y} tail px _ _ W A _ =>
     let o := stakeSeen config x px
+    y.state.RegistryWithinLimit →
     ∀ T, rootSpend config preset o W < Nat.sqrt T → FlooredBefore tail T →
       ∀ total, getBaseRewardTotal config y.state = .ok total →
         keptBeforeFlags config preset o W A ≤ total.toNat +
