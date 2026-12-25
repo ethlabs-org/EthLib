@@ -35,6 +35,57 @@ def WindowRecurrence (config : Config) (checks : SignatureChecks) (preset : Pres
         creditsOf .slashings events * (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1) ≤
           o.registry + fundedWithin config preset o W A + creditsOf .rewards events
 
+/-- The positions whose validator cannot withdraw yet: it becomes withdrawable after this epoch.
+
+A position leaves this set for good, since the epoch only grows and a withdrawable epoch that has
+passed is never moved. -/
+def unwithdrawn (y : ForkedBeaconState preset) : Finset Nat :=
+  (Finset.range y.state.validators.data.size).filter fun j =>
+    (y.state.validators.data[j]?).any fun v =>
+      decide (getCurrentEpoch y.state < v.withdrawableEpoch)
+
+/-- **K2.** The keys that cannot withdraw yet were credited at most what the window funds and pays.
+
+Only a withdrawn key takes a deposit outside the churn, and a withdrawn key stays withdrawn.
+
+So every credit to a key that cannot withdraw yet came through a funded or paid source. -/
+def CreditsFunded (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
+  CapOrder preset →
+  preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR →
+  RingWindow preset → preset.IncrementWithinUpwardBand → config.UpgradeDelayFits →
+  1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
+  2 ≤ preset.SLOTS_PER_EPOCH.toNat →
+  OnWindow config checks preset fun {x y} _ px _ _ W A events =>
+    ∑ j ∈ unwithdrawn y, credits j events ≤
+      fundedWithin config preset (stakeSeen config x px) W A +
+        creditsOf .rewards events + creditsOf .slashings events
+
+/-- The price of the seats of an epoch's orbit, before the window's credits.
+
+While `x` holds the orbit it is the orbit's reserves at `x`.
+
+A later orbit is priced at the seats, the displaced core members, and their bands. -/
+def orbitSeatPrice (config : Config) (preset : Preset) (x : ForkedBeaconState preset)
+    (px : .pq ≤ x.fork) (W A : Nat) (epoch : Epoch) : Nat :=
+  if epoch.toNat ≤ (getCurrentEpoch x.state).toNat then reserveOf x (orbitPositions x px epoch)
+  else (stakeSeen config x px).seats + entriesWithin config preset (stakeSeen config x px) W A / 2 +
+    config.ORBIT_SIZE.toNat * preset.upwardBand
+
+/-- **K3.** Each orbit seat has a price `ob`, and its member counts at most that and its credits.
+
+The price is one function for the whole tail, so a bound that reads it only grows along the tail.
+
+The prices of an orbit sum to at most `orbitSeatPrice`. -/
+def OrbitKeys (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
+  OnWindow config checks preset fun {x y} tail px _ high W A _ =>
+    ∃ ob : Epoch → Nat → Nat, ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), pre.append rest = tail → ∀ (pm : .pq ≤ m.fork) before,
+      pre.balanceEvents high = .ok before → ∀ epoch,
+        (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
+        (∑ j ∈ orbitPositions m pm epoch, ob epoch j ≤
+            orbitSeatPrice config preset x px W A epoch) ∧
+          ∀ j ∈ orbitPositions m pm epoch, effectiveAt m j ≤ ob epoch j + credits j before
+
 /-- **S5, S6 from the recurrences**, when the whistleblower quotient is at least 2. -/
 theorem windowPaid_of_recurrence
     (quotient : 2 ≤ preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat)
