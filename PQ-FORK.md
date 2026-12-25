@@ -39,7 +39,7 @@ The specification's code reads the Heze state, where no XMSS key exists, so it r
 
 Envelopes and column sidecars read the block that they name, and never the head (`Gossip/CrossingPayload.lean`).
 
-- The envelope of the first Izar block has a limit on its transactions that comes from the last full Heze payload. A store of one fork stops the walk at the fork and uses the gas limit of the bid. For a Heze payload with a gas limit of 60,000,000, the text allows 60,058,592 gas and 2,859 transactions. The bid alone, with a limit of 60,000,000, allows 2,857.
+- The envelope of the first Izar block has a limit on its transactions that comes from the last full Heze payload. A store of one fork stops the walk at the fork and uses the gas limit of the bid. For a Heze payload with a gas limit of 60,000,000, the text allows 60,058,592 gas and 14,662 transactions, at 4,096 gas each. The bid alone, with a limit of 60,000,000, allows 14,648.
 - No Izar envelope for a Heze block is accepted (`CrossingView.envelope_for_heze_block_not_accepted`).
 - A column sidecar has the same fields at both forks, and no check ties its slot to the fork of the topic. So a sidecar for a Heze block gets the same verdict on both topics (`CrossingView.validateDataColumnSidecar_of_heze_block`).
 
