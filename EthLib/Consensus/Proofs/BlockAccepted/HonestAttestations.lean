@@ -106,12 +106,11 @@ theorem CollectedGroup.validAttestation {data : AttestationData}
     exact UInt64.lt_of_lt_of_le (memberRead m mIn).1 le
   obtain ⟨first, firstIn⟩ := List.exists_mem_of_ne_nil _ nonempty
   obtain ⟨-, _, firstRead, -⟩ := memberRead first firstIn
-  obtain ⟨_, _, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee firstRead
   have size : attestation.aggregationBits.bits.size = (committees.map (·.size)).sum := by
     rw [bits]
     simp [groupSeats, List.length_flatMap]
   refine ⟨recent, ⟨_, committees, by
-      rw [recent.slotEpoch]; exact getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk,
+      rw [recent.slotEpoch]; exact getCommitteeCountPerSlotChecked_of_getBeaconCommittee firstRead,
     ?_, by rw [named]; exact reads, size, ?_⟩, _, indicesOk, ?_,
     fun before => absurd before (by decide), fun _ => ⟨?_, ?_⟩⟩
   · intro index listed
