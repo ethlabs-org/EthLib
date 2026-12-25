@@ -232,7 +232,7 @@ After the last block, the slots of the same window process too, under conditions
 theorem exists_ok_of_validBlocks_of_genesis {engine : ∀ fork, ExecutionEngine Preset.mainnet fork}
     {validateResult : Bool} {g forked : ForkedBeaconState Preset.mainnet}
     {items : List ((fork : Fork) × SignedBeaconBlock Preset.mainnet fork)}
-    (scheduled : config.ScheduledFrom Config.mainnet)
+    (scheduled : config.RescheduledFrom Config.mainnet)
     (genesis : Genesis config .bls g) (run : Run config .bls g forked)
     (gloas : .glamsterdam ≤ forked.fork) (window : WindowBounded config forked items)
     -- Before Izar an epoch end asks for the signers only below 3 million ETH of active stake.
@@ -260,7 +260,7 @@ theorem exists_ok_of_validBlocks_of_genesis {engine : ∀ fork, ExecutionEngine 
         IzarUpgradeInputs config .bls last (slot.toNat - last.state.slot.toNat) →
         ∃ after, processSlotsAcross config .bls last slot = .ok after := by
   obtain ⟨early, bounded, counted, indexed, weights, ether, few, spentLe, within⟩ := window
-  have member : MainnetMember config := scheduled.eq
+  have member : MainnetMember config := scheduled
   have altair : .altair ≤ forked.fork := Nat.le_trans (by decide) gloas
   -- The effective balances are at most 4/3 of 53 million ETH.
   have budgeted : effectiveBalanceSum forked.state ≤ 171 * 10 ^ 15 := by
@@ -368,7 +368,7 @@ theorem exists_ok_of_validWindows_of_genesis
     {engine : ∀ fork, ExecutionEngine Preset.mainnet fork}
     {g forked : ForkedBeaconState Preset.mainnet}
     {windows : List (List ((fork : Fork) × SignedBeaconBlock Preset.mainnet fork))}
-    (scheduled : config.ScheduledFrom Config.mainnet)
+    (scheduled : config.RescheduledFrom Config.mainnet)
     (genesis : Genesis config .bls g) (run : Run config .bls g forked)
     (gloas : .glamsterdam ≤ forked.fork) (valid : ValidWindows config engine windows forked) :
     ∃ last, windows.flatten.foldlM (fun state signed => do

@@ -217,20 +217,24 @@ abbrev withForkEpochs (base : Config)
     FULU_FORK_EPOCH := fulu, GLOAS_FORK_EPOCH := gloas, HEZE_FORK_EPOCH := heze,
     IZAR_FORK_EPOCH := izar }
 
+/-- `config` is `base` with any fork epochs, which need not be in order or below the sentinel.
+
+So a configuration also counts whose later forks have no date yet. -/
+def RescheduledFrom (config base : Config) : Prop :=
+  ∃ altair bellatrix capella deneb electra fulu gloas heze pq,
+    config = base.withForkEpochs altair bellatrix capella deneb electra fulu gloas heze pq
+
 /-- `config` is `base` with a schedule below the sentinel: only the fork epochs differ.
 
 Izar is the last scheduled epoch. It may still lie beyond the last reachable slot. -/
 def ScheduledFrom (config base : Config) : Prop :=
   config.ForkEpochsOrdered ∧ config.IZAR_FORK_EPOCH < FAR_FUTURE_EPOCH ∧
-    ∃ altair bellatrix capella deneb electra fulu gloas heze pq,
-      config = base.withForkEpochs altair bellatrix capella deneb electra fulu gloas heze pq
+    config.RescheduledFrom base
 
 /-- A member of the family of `base` keeps every field of `base` but the fork epochs.
 
 Any fact about `base` that reads no fork epoch holds for it, through this equation. -/
-theorem ScheduledFrom.eq (scheduled : config.ScheduledFrom base) :
-    ∃ altair bellatrix capella deneb electra fulu gloas heze pq,
-      config = base.withForkEpochs altair bellatrix capella deneb electra fulu gloas heze pq :=
+theorem ScheduledFrom.eq (scheduled : config.ScheduledFrom base) : config.RescheduledFrom base :=
   scheduled.2.2
 
 /-- In the family every fork epoch, Altair's first, is below the sentinel `FAR_FUTURE_EPOCH`. -/

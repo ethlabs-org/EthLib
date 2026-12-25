@@ -309,7 +309,7 @@ The theorem covers the crossing into Izar only when no block follows it. -/
 theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis
     {count : Nat} {spent : ChainSpend}
     {g forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
-    (scheduled : config.ScheduledFrom Config.mainnet)
+    (scheduled : config.RescheduledFrom Config.mainnet)
     -- The chain runs from genesis to the state where the window of 4441 epochs starts.
     (genesis : Genesis config .bls g) (run : Run config .bls g forked)
     (altair : .altair ≤ forked.fork)
@@ -341,7 +341,7 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis
         ((RunStart.mainnetWide (getCurrentEpoch forked.state).toNat).spend spent)
         (BlockStep.pqMainnetWide.spend spent) (171 * 10 ^ 15)
         (getCurrentEpoch forked.state).toNat count after.state := by
-  have member : MainnetMember config := scheduled.eq
+  have member : MainnetMember config := scheduled
   -- Phase 0 has no queue, no payment and no registration.
   have phase0 := genesis.phase0
   have none : ∀ {later : Fork}, .altair ≤ later → ¬ later ≤ g.fork := fun altair le =>

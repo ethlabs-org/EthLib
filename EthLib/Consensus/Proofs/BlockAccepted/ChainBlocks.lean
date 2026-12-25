@@ -180,7 +180,7 @@ theorem ScenarioChainAboveFloor.exists_next_of_valid {fork : Base.Fork}
     {engine : ExecutionEngine Preset.mainnet fork}
     {forked reached : ForkedBeaconState Preset.mainnet}
     {signed : SignedBeaconBlock Preset.mainnet fork} {validateResult : Bool}
-    (scheduled : config.ScheduledFrom Config.mainnet)
+    (scheduled : config.RescheduledFrom Config.mainnet)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale .pq)
     -- The rewards of one block fit on top of the balances, at each fork of the blocks.
     (rewards : ∀ fork, .glamsterdam ≤ fork →
@@ -205,7 +205,7 @@ theorem ScenarioChainAboveFloor.exists_next_of_valid {fork : Base.Fork}
         .ok after ∧
       ScenarioChainAboveFloor config limits least checks forked (count + 1)
         (spent + blockSpend signed.message.body) ⟨fork, after⟩ := by
-  have member : MainnetMember config := scheduled.eq
+  have member : MainnetMember config := scheduled
   have later := UInt64.lt_iff_toNat_lt.mp next.later
   have priorLe : spent ≤ step.allowance := by
     obtain ⟨dep, load⟩ := spentLe
@@ -277,7 +277,7 @@ theorem exists_scenarioChain_of_valid {engine : ∀ fork, ExecutionEngine Preset
     {forked reached : ForkedBeaconState Preset.mainnet}
     {items : List ((fork : Base.Fork) × SignedBeaconBlock Preset.mainnet fork)}
     {validateResult : Bool}
-    (scheduled : config.ScheduledFrom Config.mainnet)
+    (scheduled : config.RescheduledFrom Config.mainnet)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale .pq)
     -- The rewards of one block fit on top of the balances, at each fork of the blocks.
     (rewards : ∀ fork, .glamsterdam ≤ fork →
@@ -360,7 +360,7 @@ theorem processSlotsAcross_exists_ok_of_validBlocks
     {forked : ForkedBeaconState Preset.mainnet}
     {items : List ((fork : Base.Fork) × SignedBeaconBlock Preset.mainnet fork)}
     {validateResult : Bool}
-    (scheduled : config.ScheduledFrom Config.mainnet)
+    (scheduled : config.RescheduledFrom Config.mainnet)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale .pq)
     -- The rewards of one block fit on top of the balances, at each fork of the blocks.
     (rewards : ∀ fork, .glamsterdam ≤ fork →
@@ -402,7 +402,7 @@ theorem processSlotsAcross_exists_ok_of_validBlocks
     etherFits spentLe within valid
   refine ⟨last, ran, fun slot later slotWithin ends enough draws sized limit indices
     izarInputs => ?_⟩
-  have member : MainnetMember config := scheduled.eq
+  have member : MainnetMember config := scheduled
   have reachedFork : last.fork ≤ .pq := by
     generalize last.fork = fork
     cases fork <;> decide

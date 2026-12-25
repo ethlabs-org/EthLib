@@ -129,10 +129,10 @@ theorem ValidBlock.blockBounded_mainnetObserved {fork : Base.Fork}
 
 /-- With the observed limits the budget of the attestations is at most 2.8 billion ETH. -/
 private theorem attestationBudget_le_pqMainnetObserved
-    (scheduled : config.ScheduledFrom Config.mainnet) (startEpoch : Nat) :
+    (scheduled : config.RescheduledFrom Config.mainnet) (startEpoch : Nat) :
     attestationBudget config (RunStart.mainnetObserved startEpoch) BlockStep.pqMainnetObserved
       BlockLimits.mainnetObserved (171 * 10 ^ 15) 4015 ≤ 28 * 10 ^ 17 := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := scheduled.eq
+  obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
   -- The bound reads no fork epoch and no start epoch.
   have deposit : depositChurnBound Config.mainnet = 256 * 10 ^ 9 := by decide
   have exit : exitChurnBound Preset.mainnet Config.mainnet (171 * 10 ^ 15) =
@@ -149,7 +149,7 @@ private theorem attestationBudget_le_pqMainnetObserved
 /-- **With the observed limits the rewards of one block fit 64 bits**, at each fork from Gloas.
 
 The largest sum is at most `6.4 * 10^18`, and `2^64` is about `18.4 * 10^18`. -/
-theorem blockRewardsFit_pqMainnetObserved (scheduled : config.ScheduledFrom Config.mainnet)
+theorem blockRewardsFit_pqMainnetObserved (scheduled : config.RescheduledFrom Config.mainnet)
     (startEpoch : Nat) (fork : Base.Fork) (gloas : .glamsterdam ≤ fork) :
     BlockRewardsFit config (RunStart.mainnetObserved startEpoch) BlockStep.pqMainnetObserved
       BlockLimits.mainnetObserved (171 * 10 ^ 15) 4015 3321 fork := by
@@ -221,7 +221,7 @@ theorem exists_scenarioChain_of_valid_pqMainnetObserved
     {forked : ForkedBeaconState Preset.mainnet}
     {items : List ((fork : Base.Fork) × SignedBeaconBlock Preset.mainnet fork)}
     {validateResult : Bool}
-    (scheduled : config.ScheduledFrom Config.mainnet) (early : startEpoch ≤ 2 ^ 40)
+    (scheduled : config.RescheduledFrom Config.mainnet) (early : startEpoch ≤ 2 ^ 40)
     -- The first state has the facts of a chain, and room for the builders and the withdrawals.
     (holds : ChainHolds config (RunStart.mainnetObserved startEpoch) BlockStep.pqMainnetObserved
       (171 * 10 ^ 15) startEpoch blocks forked.state)

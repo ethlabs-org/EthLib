@@ -491,7 +491,7 @@ No single chain has been shown to meet all the premises. -/
 theorem processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled {config : Config}
     {startEpoch blocks count : Nat} {spent : ChainSpend}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
-    (scheduled : config.ScheduledFrom Config.mainnet)
+    (scheduled : config.RescheduledFrom Config.mainnet)
     (early : startEpoch ≤ 2 ^ 40)
     (holds : ChainHolds config (RunStart.mainnetWide startEpoch)
       BlockStep.pqMainnetWide (171 * 10 ^ 15) startEpoch blocks forked.state)

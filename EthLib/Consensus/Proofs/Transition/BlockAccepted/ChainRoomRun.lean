@@ -92,7 +92,7 @@ variable {start : RunStart} {step : BlockStep} {limits : BlockLimits} {spent : C
 The budget is that of the chain, which bounds the effective balances. -/
 theorem ChainHolds.pendingRoom_advanceSlotsAcross {last : Fork}
     {forked next : ForkedBeaconState Preset.mainnet}
-    (scheduled : config.ScheduledFrom Config.mainnet)
+    (scheduled : config.RescheduledFrom Config.mainnet)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale last)
     (spentLe : spent ≤ step.allowance)
     (holds : ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch blocks
@@ -105,7 +105,7 @@ theorem ChainHolds.pendingRoom_advanceSlotsAcross {last : Fork}
     (room : PendingRoom builders index budget forked)
     (computed : advanceSlotsAcross config checks count forked = .ok next) :
     PendingRoom builders index budget next := by
-  have member : MainnetMember config := scheduled.eq
+  have member : MainnetMember config := scheduled
   have conditions := (numbers.conditionsAt member).spend spentLe
   have opened := ends.epochsOpen member numbers spentLe holds within
   have signers : SignersOrStakeAtEnds config checks budget
@@ -130,7 +130,7 @@ theorem ChainHolds.pendingRoom_advanceSlotsAcross {last : Fork}
 
 Each block raises the bounds on the builders and on the withdrawal index by one payload. -/
 theorem ScenarioChainAboveFloor.pendingRoom {forked reached : ForkedBeaconState Preset.mainnet}
-    (scheduled : config.ScheduledFrom Config.mainnet)
+    (scheduled : config.RescheduledFrom Config.mainnet)
     (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale reached.fork)
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     (chain : ScenarioChainAboveFloor config limits least checks forked count spent reached)
@@ -144,7 +144,7 @@ theorem ScenarioChainAboveFloor.pendingRoom {forked reached : ForkedBeaconState 
     (room : PendingRoom builders index budget forked) :
     PendingRoom (builders + count * Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat)
       (index + count * Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat) budget reached := by
-  have member : MainnetMember config := scheduled.eq
+  have member : MainnetMember config := scheduled
   generalize reachedFork : reached.fork = last at numbers
   replace reachedFork : reached.fork ≤ last := Nat.le_of_eq (congrArg _ reachedFork)
   induction chain with
