@@ -1173,11 +1173,17 @@ theorem VoterStep.of_plain {block : BeaconBlock preset fork}
 
 /-- One step of a validator keeps its balance capped by the sweep, and its key and caps. -/
 private theorem VoterStep.kept {index : Nat} {key : Cryptography.Bls.BLSPubkey}
+    -- One step of the validator at `index` with `key` takes `state` to `after`.
     (step : VoterStep config checks index key state after) {validator : Validator}
+    -- The validator at `index` before the step is `validator`, and its key is `key`.
     (found : state.validators.data[index]? = some validator) (keyed : validator.pubkey = key) :
+    -- Its balance, counted up to the voter's cap, does not fall.
     CappedNotLowered index (voterCap (preset := preset) (fork := fork) validator) state after ∧
+      -- The position holds a validator with the same key after the step.
       ∃ now, after.validators.data[index]? = some now ∧ now.pubkey = validator.pubkey ∧
+        -- Its effective balance is the same.
         now.effectiveBalance = validator.effectiveBalance ∧
+        -- Its largest effective balance is the same.
         maxEffectiveBalanceAtFork preset fork now =
           maxEffectiveBalanceAtFork preset fork validator := by
   cases step with
@@ -1194,17 +1200,25 @@ private theorem VoterStep.kept {index : Nat} {key : Cryptography.Bls.BLSPubkey}
 
 The cap must be within the voter's cap of each validator. -/
 private theorem voterSteps_kept_by (cap : Gwei → Gwei → Gwei)
+    -- The cap of each validator is at most its voter's cap.
     (within : ∀ validator : Validator,
       cap (maxEffectiveBalanceAtFork preset fork validator) validator.effectiveBalance ≤
         voterCap (preset := preset) (fork := fork) validator)
     {index : Nat} {key : Cryptography.Bls.BLSPubkey}
+    -- Zero or more steps of the validator at `index` with `key` take `state` to `after`.
     (steps : Relation.ReflTransGen (VoterStep config checks index key) state after)
+    -- The validator at `index` before the steps is `validator`.
     {validator : Validator} (found : state.validators.data[index]? = some validator)
+    -- Its key is `key`.
     (keyed : validator.pubkey = key) :
+    -- The position holds a validator with that key after the steps.
     ∃ now, after.validators.data[index]? = some now ∧ now.pubkey = key ∧
+      -- Its effective balance is the same.
       now.effectiveBalance = validator.effectiveBalance ∧
+      -- Its largest effective balance is the same.
       maxEffectiveBalanceAtFork preset fork now =
         maxEffectiveBalanceAtFork preset fork validator ∧
+      -- Its balance, counted up to the cap, does not fall.
       CappedNotLowered index
         (cap (maxEffectiveBalanceAtFork preset fork validator) validator.effectiveBalance)
         state after := by

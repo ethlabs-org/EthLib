@@ -220,7 +220,8 @@ theorem processSlashings_total
     --
     -- That set must be held, and its members must be registry positions.
     (inRange : AttestingSetsInRange state)
-    (held : AttestingSetHeld state (getCurrentEpoch state))    -- Each effective balance is below 2^63 Gwei, at every fork.
+    (held : AttestingSetHeld state (getCurrentEpoch state))
+    -- Each effective balance is below 2^63 Gwei, at every fork.
     (effective : ∀ validator ∈ state.validators.data, validator.effectiveBalance.toNat < 2 ^ 63)
     -- The sum of the slashed balances of the recent epochs fits.
     (fits : slashedBalanceSum state < 2 ^ 64)

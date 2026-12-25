@@ -156,7 +156,8 @@ private theorem fall_le_loss_add_boundary {source state : BeaconState preset for
     refine Finset.sum_le_sum fun v member => ?_
     obtain ⟨inP, inU⟩ := Finset.mem_filter.mp member
     obtain ⟨a, found, -, bound⟩ :=
-      fall_at_le run sourceKeys stateKeys indexable indexableState sourceRange stateRange inU (clean v inP)
+      fall_at_le run sourceKeys stateKeys indexable indexableState sourceRange stateRange inU
+        (clean v inP)
     simp only [key, found, Option.map_some, Option.getD_some]
     exact bound
   -- Distinct keys of the source give distinct positions distinct keys.
@@ -180,7 +181,8 @@ private theorem fall_le_loss_add_boundary {source state : BeaconState preset for
     obtain ⟨v, member, rfl⟩ := Finset.mem_image.mp reached
     obtain ⟨inP, inU⟩ := Finset.mem_filter.mp member
     obtain ⟨a, found, charged, -⟩ :=
-      fall_at_le run sourceKeys stateKeys indexable indexableState sourceRange stateRange inU (clean v inP)
+      fall_at_le run sourceKeys stateKeys indexable indexableState sourceRange stateRange inU
+        (clean v inP)
     simp only [key, found, Option.map_some, Option.getD_some]
     exact charged
   -- Their boundary parts sit inside the boundary stake.
@@ -228,8 +230,8 @@ theorem runFallWithin_of_drift {g : ForkedBeaconState preset} {source : BeaconSt
     (shared.pubkeysDistinct genesis (Nat.lt_trans early (by decide)))
     ((shared.append tail).pubkeysDistinct genesis (Nat.lt_trans early (by decide)))
     (BeaconState.RegistryWithinLimit.indexable (BeaconState.registryWithinLimit_of_lt early source))
-    (BeaconState.RegistryWithinLimit.indexable (BeaconState.registryWithinLimit_of_lt early state)) (.of_lt before _) (.of_lt before _)
-    before
+    (BeaconState.RegistryWithinLimit.indexable (BeaconState.registryWithinLimit_of_lt early state))
+    (.of_lt before _) (.of_lt before _) before
     fun v member => clean v (honest v member)
   unfold DirectSafety.stateDrift at bound
   omega

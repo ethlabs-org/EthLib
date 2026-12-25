@@ -62,8 +62,8 @@ theorem idealAttestationRewards_ok_of_run {state : BeaconState preset fork}
     have := conditions.tripled
     omega
   obtain ⟨rewarded, justifiedOk⟩ := processJustificationAndFinalization_total_of_lt
-    (Nat.lt_trans before (by decide)) conditions.roots last room within invariant.ordered invariant.settled tripled shaped.participationMatches
-    resolved
+    (Nat.lt_trans before (by decide)) conditions.roots last room within invariant.ordered
+    invariant.settled tripled shaped.participationMatches resolved
   -- Justification and finalization change only the checkpoints and their bits.
   have kept : rewarded.slot = state.slot ∧ rewarded.validators = state.validators := by
     rw [processJustificationAndFinalization_eq justifiedOk]

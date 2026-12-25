@@ -60,7 +60,8 @@ structure PayloadAttestationMessage (fork : Fork) where
 instance {fork : Fork} : SszType (PayloadAttestationMessage fork) :=
   .container ["validator_index", "data", "signature"]
     (fun m => (m.validatorIndex, m.data, m.signature, m.xmssSignature))
-    (fun (validatorIndex, data, signature, xmssSignature) => { validatorIndex, data, signature, xmssSignature })
+    (fun (validatorIndex, data, signature, xmssSignature) =>
+      { validatorIndex, data, signature, xmssSignature })
 
 /-- The size of one slot's payload committee at the fork. -/
 def ptcSize (preset : Preset) (fork : Fork) : UInt64 :=

@@ -42,6 +42,7 @@ inductive Value where
 /-- The four whitespace characters of RFC 8259 §2. -/
 def whitespace (c : Char) : Bool :=
   -- RFC 8259 §2: `ws = *( %x20 / %x09 / %x0A / %x0D )`.
+  --
   -- Space.
   c = '\x20' ||
   -- Horizontal tab.
@@ -142,6 +143,7 @@ def hexDigit (p : text.Pos) : Option (Nat × text.Pos) :=
 /-- Read four hexadecimal digits, RFC 8259 §7: their value and the position after them. -/
 def hex4 (p : text.Pos) : Option (Nat × text.Pos) := do
   -- RFC 8259 §7: `4HEXDIG`, with the core rule `HEXDIG` of RFC 5234, Appendix B.1.
+  --
   -- §7 lets its letters A to F be uppercase or lowercase.
   --
   -- The four digits, the most significant first.
@@ -175,7 +177,9 @@ def unicodeEscape (p : text.Pos) : Option (Char × text.Pos) := do
       -- For example, `\uD834\uDD1E` gives U+1D11E, the G clef of §7.
       return (Char.ofNat (0x10000 + 1024 * (n - 0xd800) + low - 0xdc00), tail)
     -- Not in RFC 8259: its grammar admits an unpaired surrogate, such as `\uDEAD`.
+    --
     -- §8.2 leaves the meaning of one unpredictable, and EthLib refuses it, high or low.
+    --
     -- A Lean string holds no surrogate code point.
     else none
   -- A low surrogate with no high surrogate before it: refused for the same reason.
@@ -214,6 +218,7 @@ The decoded characters are appended to those read before. -/
 def string (fuel : Nat) (p : text.Pos) (acc : String) : Option (String × text.Pos) :=
   match fuel with
   -- Each step reads a run without an escape, then the closing quote or one escape.
+  --
   -- So the fuel bounds the count of escapes, not the length of the string.
   | 0 => none
   | n + 1 =>
@@ -293,6 +298,7 @@ def number (p : text.Pos) : Option (Number × text.Pos) := do
   -- The optional exponent.
   let (exponent, p) ← exponentPart p
   -- The value is `m * 10^(x - f)`, for `m` the digits of the integer and the fraction together.
+  --
   -- `x` is the exponent and `f` the count of fraction digits, so no precision is lost.
   --
   -- For example, `-1.25e3` gives `-125 * 10^(3 - 2)`.
@@ -316,6 +322,7 @@ def value (fuel : Nat) (p : text.Pos) : Option (Value × text.Pos) :=
       let c := p.get h
       let q := p.next h
       -- §3: `value = false / null / true / object / array / number / string`.
+      --
       -- A string, §7.
       if c = '"' then do
         let (content, q) ← string n q ""

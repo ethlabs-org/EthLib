@@ -627,7 +627,8 @@ With them a case shows that EthLib rejected the same call, and not another one. 
 def izarRejectedCalls (calls : List (ByteArray × Bool)) : Consensus.SignatureChecks :=
   { verify := fun _ _ _ => false, fastAggregateVerify := fun _ _ _ => false
     xmssVerify := fun key message signature =>
-      let input := Base.bytesOfVector key ++ Base.bytesOfVector message ++ Base.bytesOfVector signature
+      let input :=
+        Base.bytesOfVector key ++ Base.bytesOfVector message ++ Base.bytesOfVector signature
       calls.lookup (Cryptography.Hash.Sha256.hash input) == some false }
 
 /-- An SSZ object of an Izar case, or an error when its file is missing or does not decode. -/
@@ -691,7 +692,8 @@ def izarOnBlock (root : System.FilePath) : IO Tally := do
     let availability := (store.payloadDataAvailabilityVote (by decide))[blockRoot]?
     tally := tally
       |>.add s!"{case}: block" (store.blocks.contains blockRoot)
-      |>.add s!"{case}: head" (some (Base.bytesOfVector head) == (field yaml "head_root").bind hexBytes)
+      |>.add s!"{case}: head"
+        (some (Base.bytesOfVector head) == (field yaml "head_root").bind hexBytes)
       |>.add s!"{case}: state"
         (stateRoot.map Base.bytesOfVector == (field yaml "state_root").bind hexBytes)
       |>.add s!"{case}: timeliness votes"

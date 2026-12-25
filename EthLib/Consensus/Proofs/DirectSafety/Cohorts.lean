@@ -1279,6 +1279,7 @@ Its validator exits at the epoch of the start, and that exit persists along the 
 theorem recent_inactive_same_epoch_any_fork {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y)
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- The run ends before the sweep of the upgrade to Izar, which moves exits.
     (early : y.fork < .izar)

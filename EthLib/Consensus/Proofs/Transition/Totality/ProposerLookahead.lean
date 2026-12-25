@@ -239,11 +239,17 @@ The two forks must be on the same side of Electra, and on the same side of Gloas
 Both must be before Izar. -/
 theorem getBeaconProposerIndices_eq_of_eq_of_fork {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'} (epoch : Epoch)
+    -- The two states have the same validators.
     (validators : other.validators.data = state.validators.data)
+    -- They have the same RANDAO mixes.
     (mixes : other.randaoMixes.elements = state.randaoMixes.elements)
+    -- Both forks are Electra or later, or neither is.
     (electra : .pectra ≤ fork' ↔ .pectra ≤ fork)
+    -- Both forks are Gloas or later, or neither is.
     (gloas : .glamsterdam ≤ fork' ↔ .glamsterdam ≤ fork)
+    -- Both forks are before Izar.
     (early : fork < .izar := by decide) (early' : fork' < .izar := by decide) :
+    -- The two states give the same proposer indices for the epoch.
     getBeaconProposerIndices other epoch = getBeaconProposerIndices state epoch := by
   have beforeIzar : ¬.izar ≤ fork := Nat.not_le_of_lt early
   have beforeIzar' : ¬.izar ≤ fork' := Nat.not_le_of_lt early'

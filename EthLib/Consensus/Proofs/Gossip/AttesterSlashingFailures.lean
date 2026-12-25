@@ -119,15 +119,25 @@ end Chain
 
 Spec: `validate_attester_slashing_gossip`, `specs/_features/pq/p2p-interface.md`, at `3d396fa7a`. -/
 theorem validateAttesterSlashing_range2_before_structure {reason : String}
+    -- The fork is PQ or later.
     (pq : Fork.pq ≤ fork)
+    -- The topic takes attester slashings at this time.
     (opened : attesterSlashingsOpen config store currentTimeMs = .ok true)
+    -- The head state of the store is `state`.
     (head : store.getHeadState config = .ok state)
+    -- The slashing has at most the signatures that a block carries.
     (fits : attesterSlashingSignaturesFit slashing = true)
+    -- Some validator that both attestations name was not seen in a slashing before.
     (fresh : ∃ index ∈ slashableIndices slashing, index ∉ seen.attesterSlashingIndices)
+    -- The two attestation data are slashable.
     (data : isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true)
+    -- Every index of the first attestation names a validator of the state.
     (range1 : indicesInRange state slashing.attestation1 = true)
+    -- Some index of the second attestation names no validator of the state.
     (range2 : indicesInRange state slashing.attestation2 = false)
+    -- The structure checks reject the first attestation.
     (_bad1 : indexedAttestationStructure pq 1 slashing.attestation1 = .reject reason) :
+    -- The slashing is rejected for the index out of range in the second attestation.
     validateAttesterSlashing config checks seen store slashing currentTimeMs =
       .ok (.reject "validator index out of range in indexed attestation 2") := by
   have freshAny : (slashableIndices slashing).any (!seen.attesterSlashingIndices.contains ·) =

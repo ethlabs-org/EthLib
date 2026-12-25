@@ -25,12 +25,18 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 It holds for every parent, call and head of the caller, within the store epochs' horizon. -/
 public theorem HeldHeadAdvanceInputs.nearWindowCounts {start : RunStart} {step : BlockStep}
     {limits : BlockLimits} {budget epochs lastEpoch : ℕ} {horizon : Epoch} {limit : ℕ}
+    -- The inputs to advance a held honest state through the horizon hold.
     (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
       limit)
+    -- The next consensus fork, if any, starts after the horizon.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
+    -- Up to the limit, the current epoch of each honest store is at most the horizon.
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- The caller `u` is honest, and the parent root and the parent block are arbitrary.
     {u : ValidatorIndex} (caller : u ∈ J) (parentRoot : Root) (parent : BeaconBlock preset fork)
+    -- The call `n` and the head of the caller are arbitrary too.
     (n : ℕ) (callerHead : Root) :
+    -- The caller's shuffling sources advance through each near receiver's window, up to the limit.
     NearWindowCounts (e := e) parentRoot parent u n callerHead limit := by
   intro w hw k _ current _ last epoch low high _ _ _ currentOk epochOk _ _ lastOk pq
   -- The caller's store is honest and held at the call, a time up to the limit.

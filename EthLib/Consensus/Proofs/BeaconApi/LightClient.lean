@@ -278,11 +278,17 @@ theorem IsUpdatesAnswer.length_le_limit {α : Type} {known : Std.TreeMap UInt64 
 /-- The pieces of an encoded chunk: the fork, the digest of its epoch and the update's bytes. -/
 private theorem encodeUpdateChunk_ok {config : Config} {genesisValidatorsRoot : Root}
     {fork : Fork} {update : LightClientUpdate preset fork} {chunk : ByteArray}
+    -- The encoder turns the update into the chunk.
     (encoded : encodeUpdateChunk config genesisValidatorsRoot update = .ok chunk) :
+    -- The fork of the update is Altair or later, and before Izar.
     ∃ digest payload, (.altair ≤ fork ∧ ¬ .izar ≤ fork) ∧
+      -- It is the consensus fork of the context epoch of the update.
       fork = config.consensusForkAtEpoch (contextEpoch update) ∧
+      -- The fork digest of that epoch is `digest`.
       computeForkDigest config genesisValidatorsRoot (contextEpoch update) = .ok digest ∧
+      -- The update encodes to `payload`, and its size plus the 4 bytes of the digest fits 64 bits.
       SszType.serialize update = .ok payload ∧ 4 + payload.size < 2 ^ 64 ∧
+      -- The chunk is that size in 8 little-endian bytes, then the digest, then the payload.
       chunk = ⟨(ByteOrder.toLE 8 (4 + payload.size)).toArray⟩ ++ ⟨digest.toArray⟩ ++ payload := by
   by_cases altair : .altair ≤ fork ∧ ¬ .izar ≤ fork
   · by_cases same : fork = config.consensusForkAtEpoch (contextEpoch update)

@@ -123,7 +123,9 @@ public theorem link_of_anchored_duty {anchor : Store preset fork}
     {v : ValidatorIndex} (honest : v ∈ J) {k : ℕ} {data : AttestationData}
     (duty : MaySign config checks sources anchorState anchorBlock assignment genesisTimeMs v
       (e.world k).time ((e.world k).view v) ((e.world k).state v) data)
+    -- The event `k` is at time `first` or later, and before time `T`.
     (low : first ≤ (e.world k).time) (lt : (e.world k).time < T)
+    -- The event `k` is by `time`.
     (bound : (e.world k).time ≤ time)
     -- The slot of the vote lies in the epoch `epoch`.
     {epoch : Epoch} {boundary : Slot} (inEpoch : computeEpochAtSlot preset data.slot = epoch)

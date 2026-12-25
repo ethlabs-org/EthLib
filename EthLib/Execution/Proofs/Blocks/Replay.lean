@@ -66,7 +66,9 @@ theorem KeepsNonces.trans {a b c : BlockState} (hab : KeepsNonces fork a b)
 Its type must exist at the fork of the block. -/
 theorem processTransaction_nonceAbove {env : BlockEnvironment fork} {block : BlockState}
     {tx : Transaction} {included : Included} {out : TransactionOutput} {address : Address}
+    -- The type of the transaction exists at the fork.
     {n : Nat} (hfork : tx.type.since ≤ fork)
+    -- Processing the transaction succeeds with `out`.
     (h : processTransaction env block included tx = .ok out)
     -- The nonce of the sender is not the greatest nonce of EIP-2681.
     (guard : ((TransactionState.ofBlock block).getAccount included.sender).nonce ≠

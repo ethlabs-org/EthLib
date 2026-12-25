@@ -140,6 +140,7 @@ private theorem foldlM_rewrite_iff {ε : Type}
           { rewards := r.setIfInBounds i.toNat (f r[i.toNat]!)
             penalties := p.setIfInBounds i.toNat (f p[i.toNat]!) }
         else { rewards := r, penalties := p }) :
+    -- Take a list with no repeated index, two arrays and a result.
     ∀ (l : List ValidatorIndex) (r p : Array Gwei) (out : RewardsAndPenalties), l.Nodup →
       (l.foldlM g { rewards := r, penalties := p } = .ok out ↔ (∀ i ∈ l, resolves i) ∧
         (∀ i ∈ l, scales i → i.toNat < r.size ∧ i.toNat < p.size ∧ fit r[i.toNat]! ∧
@@ -213,6 +214,7 @@ theorem scaleOrbitDeltas_ok_iff (state : BeaconState preset fork) (pq : .pq ≤ 
     (set : AttestingSet preset) (rewards penalties : Array Gwei)
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
     (nodup : set.orbit.data.toList.Nodup) {out : RewardsAndPenalties} :
+    -- The scaling succeeds with `out` exactly when the parts below hold.
     scaleOrbitDeltas state pq { rewards, penalties } = .ok out ↔
       -- Every orbit index resolves to a validator of the registry.
       (∀ i ∈ set.orbit.data, i.toNat < state.validators.data.size) ∧
@@ -295,13 +297,19 @@ Each unslashed orbit entry becomes `d * C / K`, and every other entry stays.
 The premises are those of `scaleOrbitDeltas_ok_iff`, split. -/
 theorem scaleOrbitDeltas_ok (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (set : AttestingSet preset) (rewards penalties : Array Gwei)
+    -- The attesting set of the previous epoch is `set`.
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    -- The orbit has no repeated member.
     (nodup : set.orbit.data.toList.Nodup)
+    -- Every orbit index resolves to a validator of the registry.
     (resolves : ∀ i ∈ set.orbit.data, i.toNat < state.validators.data.size)
+    -- Each unslashed orbit index is inside both arrays.
     (inside : ∀ i ∈ set.unslashedOrbit state, i.toNat < rewards.size ∧ i.toNat < penalties.size)
+    -- At each such index, both deltas times the candidate count fit 64 bits.
     (fits : ∀ i ∈ set.unslashedOrbit state,
       (rewards[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64 ∧
         (penalties[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64) :
+    -- The scaling succeeds, and scales both arrays at the unslashed orbit indices.
     scaleOrbitDeltas state pq { rewards, penalties } =
       .ok { rewards := set.scaledAtUnslashed state rewards
             penalties := set.scaledAtUnslashed state penalties } :=
@@ -316,14 +324,22 @@ It also gives that every orbit index resolves to a validator.
 Its checked products give `d * C < 2^64` for each unslashed orbit delta. -/
 theorem scaleOrbitDeltas_eq_of_ok (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (set : AttestingSet preset) (rewards penalties : Array Gwei)
+    -- The attesting set of the previous epoch is `set`.
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    -- The orbit has no repeated member.
     (nodup : set.orbit.data.toList.Nodup) {out : RewardsAndPenalties}
+    -- The scaling succeeds with `out`.
     (ok : scaleOrbitDeltas state pq { rewards, penalties } = .ok out) :
+    -- The result has both arrays scaled at the unslashed orbit indices.
     out = { rewards := set.scaledAtUnslashed state rewards
             penalties := set.scaledAtUnslashed state penalties } ∧
+      -- Every orbit index resolves to a validator of the registry.
       (∀ i ∈ set.orbit.data, i.toNat < state.validators.data.size) ∧
+      -- Each unslashed orbit index is inside both arrays.
       ∀ i ∈ set.unslashedOrbit state, i.toNat < rewards.size ∧ i.toNat < penalties.size ∧
+        -- Its reward times the candidate count fits 64 bits.
         (rewards[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64 ∧
+        -- So does its penalty.
         (penalties[i.toNat]!).toNat * set.orbitCandidateCount.toNat < 2 ^ 64 :=
   have facts := (scaleOrbitDeltas_ok_iff state pq set rewards penalties read nodup).mp ok
   ⟨facts.2.2, facts.1, facts.2.1⟩

@@ -47,6 +47,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     (membership : VotersInHeadWindow (e := e) block.parentRoot (e.world n).time time)
     {anchor : Store preset fork}
     (anchorCtx : AnchorCtx (e := e) anchor)
+    -- The anchor state has the properties that valid blocks keep, and the caller `u` is honest.
     (sound : Invariant anchorState) {u : ValidatorIndex} (caller : u ∈ J)
     (callerUpToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
@@ -163,6 +164,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     -- `voterLossIn_le_voterLossBound` gives one such `B`.
     (lossBound : voterLossIn ((e.world n).state u) ((e.world k).state w) config source window ≤
       B) :
+    -- One of the cases below holds.
     (
     -- The receiver's head descends from the block, or honest stores collide, or evidence exists.
     (((e.world k).state w).isAncestor receiverHead { root } = .ok true ∨
@@ -212,6 +214,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The Byzantine threshold is at most 50 percent.
     (preGloas : fork < .glamsterdam) {time : ℕ}
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (votes : ValidatedDutyVotes (e := e) time)
@@ -221,6 +224,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     (membership : VotersInHeadWindow (e := e) block.parentRoot (e.world n).time time)
     {anchor : Store preset fork}
     (anchorCtx : AnchorCtx (e := e) anchor)
+    -- The anchor state has the properties that valid blocks keep, and the caller `u` is honest.
     (sound : Invariant anchorState) {u : ValidatorIndex} (caller : u ∈ J)
     (callerUpToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
@@ -245,6 +249,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     {shift : ℕ} {support discount adversary : Gwei} (registry : source.RegistryIndexable)
     (aligned : EffectiveBalancesAligned source)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
+    -- The score of the pending node of `root` in the tally of `source` is `support`.
     (supportOk : ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes source)
       { root } = .ok support)
     (discountOk : ((e.world n).state u).computeEmptySlotSupportDiscount config head source root =

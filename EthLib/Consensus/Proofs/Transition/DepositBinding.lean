@@ -47,11 +47,16 @@ Two legacy deposits that reach one XMSS key name one BLS key and one set of cred
 
 Otherwise their two hash inputs collide in Keccak-256. -/
 theorem computeValidatorDepositPubkey_legacy_eq {key other : Vector UInt8 48}
+    -- The key `key` is a legacy key.
     {credentials otherCredentials : Bytes32} (legacy : isLegacyPubkey key = true)
+    -- The key `other` is a legacy key.
     (otherLegacy : isLegacyPubkey other = true)
+    -- The two keys, each with its credentials, give the same deposit key.
     (same : computeValidatorDepositPubkey key credentials =
       computeValidatorDepositPubkey other otherCredentials) :
+    -- The two keys are equal, and so are the credentials.
     (key = other ∧ credentials = otherCredentials) ∨
+      -- Or the two hash inputs collide in Keccak-256.
       Keccak256Collision ((bytesOfVector (key ++ credentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN)
         ((bytesOfVector (other ++ otherCredentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
   simp only [computeValidatorDepositPubkey, legacy, otherLegacy, ↓reduceIte] at same
@@ -70,11 +75,16 @@ theorem computeValidatorDepositPubkey_legacy_eq {key other : Vector UInt8 48}
 
 Otherwise their two hash inputs collide in Keccak-256. -/
 theorem validatorDepositRecordPubkey_legacy_eq (pq : .izar ≤ fork) {one other : PendingDeposit}
+    -- The deposit `one` names a legacy key.
     (legacy : isLegacyPubkey one.pubkey.bytes = true)
+    -- The deposit `other` names a legacy key.
     (otherLegacy : isLegacyPubkey other.pubkey.bytes = true)
+    -- The two deposits have the same record key.
     (same : validatorDepositRecordPubkey fork one.pubkey one.withdrawalCredentials =
       validatorDepositRecordPubkey fork other.pubkey other.withdrawalCredentials) :
+    -- The two deposits name the same key and the same credentials.
     (one.pubkey = other.pubkey ∧ one.withdrawalCredentials = other.withdrawalCredentials) ∨
+      -- Or their two hash inputs collide in Keccak-256.
       Keccak256Collision
         ((bytesOfVector (one.pubkey.bytes ++ one.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN)
@@ -496,16 +506,25 @@ Otherwise the two deposits' hash inputs collide in Keccak-256 (a hash collision)
 
 A record is not a payout: an actual withdrawal needs an address other than zero. -/
 theorem depositTargetPosition_refund_credentials {first deposit : PendingDeposit}
+    -- The fork is Izar or later.
     (pq : .izar ≤ fork) {position : Nat} {refund : Validator}
+    -- The validator at `position` is `refund`.
     (found : state.validators.data[position]? = some refund)
+    -- The deposit `first` names a legacy key.
     (firstLegacy : isLegacyPubkey first.pubkey.bytes = true)
+    -- The key of `refund` is the record key of `first`.
     (record : refund.pubkey = validatorDepositRecordPubkey fork first.pubkey
       first.withdrawalCredentials)
+    -- The validator `refund` pays the address in the credentials of `first`.
     (paid : refund.executionAddress = depositExecutionAddress first.withdrawalCredentials)
+    -- The deposit `deposit` names a legacy key.
     (legacy : isLegacyPubkey deposit.pubkey.bytes = true)
+    -- The deposit `deposit` reaches the validator at `position`.
     (reached : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials =
       some position) :
+    -- The credentials of `deposit` hold the address that `refund` pays.
     depositExecutionAddress deposit.withdrawalCredentials = refund.executionAddress ∨
+      -- Or the hash inputs of the two deposits collide in Keccak-256.
       Keccak256Collision
         ((bytesOfVector (deposit.pubkey.bytes ++ deposit.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN)

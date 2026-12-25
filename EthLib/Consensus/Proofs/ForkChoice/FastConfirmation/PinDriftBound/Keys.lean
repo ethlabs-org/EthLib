@@ -2800,12 +2800,19 @@ That key's withdrawable epoch is at least the step's end epoch.
 
 The step starts at or after Electra. -/
 private theorem Step.charge_deposit_credit_zero {a b : ForkedBeaconState preset}
+    -- The step goes from `a` to `b`, and `a` is from Electra.
     (step : Step config checks a b) (electra : .pectra ≤ a.fork)
+    -- The state `b` is before Izar.
     (early : b.fork < .izar)
+    -- The step replays to the balance events `events`.
     {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events)
+    -- The key `i` is in the registry of `a`.
     (i : ℕ) (inside : i < a.state.validators.data.size) (w : Validator)
+    -- At `b` the key is `w`, with an exit epoch before the far future epoch.
     (found : b.state.validators.data[i]? = some w) (exited : w.exitEpoch.toNat < 2 ^ 64 - 1)
+    -- The current epoch of `b` is at most the withdrawable epoch of the key.
     (held : (getCurrentEpoch b.state).toNat ≤ w.withdrawableEpoch.toNat) :
+    -- The deposits of the step credit nothing to the key.
     ((events.filter (·.source = .deposits)).map (PinDrift.Internal.keyCredit i)).sum = 0 := by
   refine PinDrift.Internal.Run.exiting_deposit_credit_zero_of_exited (Run.nil.snoc step)
     electra (Nat.lt_trans early (by decide)) (getCurrentEpoch b.state).toNat

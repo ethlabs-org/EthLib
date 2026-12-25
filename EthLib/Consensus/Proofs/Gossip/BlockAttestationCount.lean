@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Accessors
+import EthLib.Consensus.Proofs.HonestProposer
 public import EthLib.Consensus.Proofs.ShufflePermutation
 public import EthLib.Consensus.Proofs.Transition.Block
 public import EthLib.Consensus.Proofs.Transition.Operations
@@ -38,36 +39,6 @@ theorem length_sortedSet_of_nodup {indices : List ValidatorIndex} (nodup : indic
     (sortedSet indices).length = indices.length :=
   ((List.perm_ext_iff_of_nodup ((sortedSet_sorted indices).imp UInt64.ne_of_lt) nodup).mpr
     fun _ => mem_sortedSet).length_eq
-
-/-- The committee indices of a bitvector of at most `2^64` bits increase strictly. -/
-private theorem filterMap_zipIdx_sorted {F : Bool × Nat → Option CommitteeIndex}
-    (hF : ∀ bit position, F (bit, position) = if bit then some position.toUInt64 else none) :
-    ∀ (bits : List Bool) (start : Nat), start + bits.length ≤ 2 ^ 64 →
-      ((bits.zipIdx start).filterMap F).Pairwise (· < ·) ∧
-        ∀ index ∈ (bits.zipIdx start).filterMap F, start ≤ index.toNat
-  | [], _, _ => by simp
-  | bit :: rest, start, fits => by
-    simp only [List.length_cons] at fits
-    obtain ⟨sorted, above⟩ := filterMap_zipIdx_sorted hF rest (start + 1) (by omega)
-    have read : start.toUInt64.toNat = start := by
-      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-    rw [List.zipIdx_cons, List.filterMap_cons, hF]
-    cases bit
-    · rw [show (if false = true then some start.toUInt64 else none) = none from rfl]
-      exact ⟨sorted, fun index mem => Nat.le_of_succ_le (above index mem)⟩
-    · rw [show (if true = true then some start.toUInt64 else none) = some start.toUInt64 from rfl]
-      simp only [List.pairwise_cons, List.mem_cons]
-      refine ⟨⟨fun index mem => UInt64.lt_iff_toNat_lt.mpr (by rw [read]; exact above index mem),
-        sorted⟩, ?_⟩
-      rintro index (rfl | mem)
-      · exact Nat.le_of_eq read.symm
-      · exact Nat.le_of_succ_le (above index mem)
-
-/-- The committee indices of a bitvector of at most `2^64` bits increase strictly. -/
-theorem getCommitteeIndices_sorted {n : Nat} (small : n ≤ 2 ^ 64) (bits : Bitvector n) :
-    (getCommitteeIndices bits).Pairwise (· < ·) := by
-  unfold getCommitteeIndices
-  exact (filterMap_zipIdx_sorted (fun _ _ => rfl) bits.bits.toList 0 (by simpa using small)).1
 
 /-- The member of the shuffle of an epoch at a position. -/
 private def cutMember (preset : Preset) (active : Array ValidatorIndex) (seed : Bytes32)
@@ -144,7 +115,9 @@ private theorem filterMap_zipIdx_map_range {bits : Array Bool} {offset : Nat}
     rw [List.range_succ, List.map_append, List.zipIdx_append, List.filterMap_append,
       filterMap_zipIdx_map_range hG n, List.filter_append, List.map_append]
     by_cases bit : bits.getD (offset + n) false = true <;>
-      simp [hG, bit, -Array.getD_eq_getD_getElem?]
+      simp only [List.length_map, List.length_range, List.map_cons, List.map_nil,
+        List.zipIdx_cons, List.zipIdx_nil, List.filterMap_cons, List.filterMap_nil,
+        List.filter_cons, List.filter_nil, Nat.zero_add, hG, bit, Bool.false_eq_true, ↓reduceIte]
 
 /-- The attesters of a committee listed by positions are the members whose bit is set. -/
 private theorem committeeAttesters_of_range {bits : Array Bool} {offset n : Nat}
@@ -375,7 +348,7 @@ theorem length_getAttestingIndices_of_nodup (pq : .pq ≤ fork) {state : BeaconS
   subst computed
   obtain ⟨-, lengthEq, positions, listedEq, positionsSorted, positionsBound⟩ :=
     committees_walk seedOk shuffleOk _ 0 0 size listed
-      (getCommitteeIndices_sorted (Nat.le_of_lt (UInt64.toNat_lt _)) _)
+      (getCommitteeIndices_sorted _ (Nat.le_of_lt (UInt64.toNat_lt _)))
       (fun _ _ => Nat.zero_le _) sizeOk listedOk
   -- The shuffle of the attesting set reads each position below its size once.
   have small : (getActiveValidatorIndices state

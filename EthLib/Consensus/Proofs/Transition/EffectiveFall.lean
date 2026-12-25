@@ -1403,6 +1403,7 @@ theorem processParentExecutionPayload_floor {f : Fork} {s parented t : BeaconSta
     (life : RegistryLifecycle parented t)
     {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
     (later : getCurrentEpoch s < val.withdrawableEpoch)
+    -- Before Izar, the effective balance of the validator is at most its cap.
     (capped : f < .izar → val.effectiveBalance ≤ maxEffectiveBalanceAtFork preset f val)
     (exiting : ∀ w, t.validators.data[v.toNat]? = some w → getCurrentEpoch s < w.exitEpoch) :
     ∃ wp, parented.validators.data[v.toNat]? = some wp ∧

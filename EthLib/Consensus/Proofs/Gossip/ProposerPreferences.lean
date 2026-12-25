@@ -82,7 +82,8 @@ theorem validateProposerPreferences_eq_accept
         -- The epoch of the proposal slot is at least the Gloas fork epoch.
         config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset signed.message.proposalSlot ∧
         proposalAtUpgrade config fork
-          (computeEpochAtSlot preset signed.message.proposalSlot) = false ∧        -- The proposal slot did not start more than the disparity ago.
+          (computeEpochAtSlot preset signed.message.proposalSlot) = false ∧
+        -- The proposal slot did not start more than the disparity ago.
         past = false ∧
         -- The slot `start` begins at most the disparity after the clock.
         future = false ∧

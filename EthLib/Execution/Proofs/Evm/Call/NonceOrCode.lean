@@ -58,9 +58,13 @@ private theorem keepsNonceOrCode_depositCode_of_prepared (hfork : .spuriousDrago
     {state prepared : TransactionState} {address : Address} {evm after : Evm fork Meter}
     -- The nonce of the new address is not the greatest nonce of EIP-2681.
     (guard : (state.getAccount address).nonce ≠ MAX_NONCE)
+    -- The preparation of the creation takes `state` to `prepared`.
     (hp : prepareCreation fork state address = .ok prepared)
+    -- The init code keeps each nonce or code of `prepared`, and its block state.
     (hk : KeepsNonceOrCode prepared evm.state) (hpar : evm.state.blockState = prepared.blockState)
+    -- The message runs at the address of the creation.
     (htarget : evm.message.currentTarget = address)
+    -- The deposit of the code gives `after`, which then keeps each nonce or code of `state`.
     (hd : depositCode fork state evm = .ok after) : KeepsNonceOrCode state after.state := by
   have k0 := keepsNonceOrCode_prepareCreation guard hp
   -- From Spurious Dragon, a creation raises the nonce of its address to 1 before it deposits code.

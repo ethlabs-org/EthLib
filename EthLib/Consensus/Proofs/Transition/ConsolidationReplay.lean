@@ -45,7 +45,7 @@ theorem findValidatorByPubkey_map_val_of_validatorKeys {post : Base.Fork}
     simp [Function.comp_def]
   rw [search, search, keys]
 
-/-- From Electra until Izar, a consolidation request on the state that it returned returns that state.
+/-- From Electra until Izar, a consolidation request on the state that it returned keeps that state.
 
 So a copy that directly follows the request changes nothing, when the delay is positive. -/
 theorem processConsolidationRequest_replay_noop {electra : .pectra ≤ fork}

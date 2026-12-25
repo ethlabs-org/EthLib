@@ -3603,7 +3603,8 @@ private theorem coverage_upgrades {s t : ForkedBeaconState preset}
       have nextEarly : next.val.fork < .izar := by
         rcases within with early | late
         · exact Nat.lt_of_le_of_lt (processUpgrades_fork_le rest) early
-        · have pq := upgradeNext_pq_of_izar_le nextOk (Nat.le_trans late (Nat.le_of_lt next.property))
+        · have pq :=
+            upgradeNext_pq_of_izar_le nextOk (Nat.le_trans late (Nat.le_of_lt next.property))
           have above := next.property
           revert pq late merge above
           generalize next.val.fork = after
@@ -3790,7 +3791,8 @@ theorem coverage_run {x y : ForkedBeaconState preset} (run : Run config checks x
     simp only [selected, ↓reduceIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
     obtain ⟨added, addedOk, rfl⟩ := rest
     have priorCover := ih (within.prefix step.chainStep.fork_le) selected priorOk
-    have addedCover := coverage_step step (within.suffix (fork_le_of_chainSteps pre.chainSteps)) addedOk
+    have addedCover :=
+      coverage_step step (within.suffix (fork_le_of_chainSteps pre.chainSteps)) addedOk
     obtain ⟨initialPath, prefixEq⟩ := Run.balancePath_last pre
     have stepStarts : ∃ rest, step.balancePath = middle :: rest :=
       List.head?_eq_some_iff.mp (Step.balancePath_ends step).1
@@ -3905,7 +3907,8 @@ private theorem run_balanceChain_prefixes {x y : ForkedBeaconState preset}
     obtain ⟨added, addedOk, rfl⟩ := rest
     obtain ⟨whole, prefixes⟩ :=
       ih (within.prefix step.chainStep.fork_le) selected priorOk
-    obtain ⟨p, first, second, path, rfl, one, two, _⟩ := step_balanceChain step (within.suffix (fork_le_of_chainSteps pre.chainSteps)) addedOk
+    obtain ⟨p, first, second, path, rfl, one, two, _⟩ :=
+      step_balanceChain step (within.suffix (fork_le_of_chainSteps pre.chainSteps)) addedOk
     have toMid := balanceChain_append whole one
     refine ⟨by simpa only [List.append_assoc] using balanceChain_append toMid two, ?_⟩
     intro q member
@@ -4818,17 +4821,26 @@ private theorem depositChurnLimitAtFork_le_max {fork : Fork} {s : BeaconState pr
 /-- The pending deposits of an epoch, with any applicator, end with one pass from the front. -/
 private theorem funding_process_writes {fork : Fork} {s t : BeaconState preset fork}
     {electra : .pectra ≤ fork} {applyOne}
+    -- The pass over the pending deposits takes `s` to `t`.
     (computed : processPendingDeposits config checks s electra applyOne = .ok t) :
+    -- The step reads and computes these values.
     ∃ nextEpoch churn available finalizedSlot pass pending carried,
+      -- The next epoch is `nextEpoch`.
       liftArith (Uint64.addChecked (getCurrentEpoch s) 1) = .ok nextEpoch ∧
+      -- The deposit churn limit of `s` is `churn`.
       depositChurnLimitAtFork config s = .ok churn ∧
+      -- The balance available is the one carried in `s` plus that limit.
       liftArith (Uint64.addChecked (s.depositBalanceToConsume electra) churn) = .ok available ∧
+      -- The first slot of the finalized epoch is `finalizedSlot`.
       liftArith (computeStartSlotAtEpoch preset s.finalizedCheckpoint.epoch) =
         .ok finalizedSlot ∧
+      -- The pass over the queue of `s`, from the front, returns `pass`.
       passPendingDeposits config checks (depositWaits s finalizedSlot) nextEpoch available
           s 0 0 #[] (s.pendingDeposits electra).data.toList applyOne = .ok pass ∧
+        -- The state `t` is that of the pass, with the queue and the carried balance replaced.
         t = { pass.1.state with
           pendingDeposits := fun _ => pending, depositBalanceToConsume := fun _ => carried } ∧
+        -- The carried balance is what the pass left if it reached the churn, and zero otherwise.
         carried.toNat =
           if pass.1.churnReached then available.toNat - pass.1.processed.toNat else 0 := by
   unfold processPendingDeposits at computed
@@ -5955,16 +5967,23 @@ With none, a rejected entrant becomes withdrawable in the same pass.
 
 A later deposit to it is then credited outside the churn. -/
 private theorem funding_pending_capacity_atFork {fork : Fork} {s t : BeaconState preset fork}
+    -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
+    -- From Izar the withdrawal delay is positive.
     (withdrawal : .izar ≤ fork → 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The pending deposits pass succeeds from `s` with `t`.
     (ok : processPendingDepositsAtFork config checks s electra = .ok t)
+    -- Each validator of `s` has one balance.
     (matched : BalancesMatch s)
     (cap : Nat)
+    -- The deposit churn at `s`, when it is computed, is at most `cap`.
     (capOk : ∀ churn, depositChurnLimitAtFork config s = .ok churn → churn.toNat ≤ cap) :
+    -- Sum the balance rises, without the validators already withdrawable at `s`.
     (∑ i ∈ Finset.range t.validators.data.size,
       if (s.validators.data[i]?.map (fun v =>
           decide (v.withdrawableEpoch.toNat ≤ (getCurrentEpoch s).toNat))).getD false then 0
       else actualBalanceAt ⟨fork, t⟩ i - actualBalanceAt ⟨fork, s⟩ i) +
+      -- With the carry after, the sum is at most the carry before plus `cap`.
       (t.depositBalanceToConsume electra).toNat ≤
         (s.depositBalanceToConsume electra).toNat + cap := by
   -- From b002504af every fork applies the same pending deposit.

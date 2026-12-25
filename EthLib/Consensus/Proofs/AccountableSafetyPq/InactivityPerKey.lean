@@ -326,24 +326,37 @@ noncomputable def Run.inactivityPenalties {checks : SignatureChecks}
 
 It is `passPenalties_le_priced` with the inactivity penalties left as their entries. -/
 theorem passPenalties_le_priced_entries {f : Fork} (pq : .pq ≤ f) {state : BeaconState preset f}
+    -- Each registry position fits a 64-bit index, and the attesting sets are well formed.
     (indexable : state.RegistryIndexable) (wellFormed : AttestingSetsWellFormed state)
     {set : AttestingSet preset}
+    -- The attesting set of the previous epoch is `set`.
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
     {rewarded : BalanceReplay preset f}
+    -- The replay of the rewards pass from `state`, with no event before it, gives `rewarded`.
     (replayed : replayRewards (config := config) (state, []) = .ok rewarded) {total : Gwei}
+    -- The base-reward total is `total`.
     (active : getBaseRewardTotal config state = .ok total) (S : Finset Nat)
+    -- Each position of `S` is in the registry.
     (inside : ∀ j ∈ S, j < state.validators.data.size) {deltas : RewardsAndPenalties}
+    -- The inactivity penalty deltas are `deltas`.
     (inactive : getInactivityPenaltyDeltas config state = .ok deltas)
+    -- The eligible weight of `S` is at most `E`.
     {E O T U : Nat} (weight : ∑ j ∈ S, eligibleWeight state j ≤ E)
+    -- The eligible weight of `S` in the orbit is at most `O`, and `T` is at most the total.
     (orbitLe : orbitWeight state set S ≤ O) (floor : T ≤ total.toNat)
+    -- `T` is positive, and the orbit was drawn from at most `U` candidates per seat.
     (positive : 0 < T) (uplift : set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    -- The penalty debits of `S` in the pass are at most the sum of three parts.
     ∑ j ∈ S, (rewarded.2.map (penaltyDebit j)).sum ≤
+      -- The first part prices the first two flags on the weight `E`.
       ((participationFlagWeight f ⟨0, by decide⟩).toNat +
           (participationFlagWeight f ⟨1, by decide⟩).toNat) *
           preset.BASE_REWARD_FACTOR.toNat * E / (WEIGHT_DENOMINATOR.toNat * T.sqrt) +
+        -- The second part prices the same two flags on the orbit weight `O`, times `U - 1`.
         (U - 1) * (((participationFlagWeight f ⟨0, by decide⟩).toNat +
           (participationFlagWeight f ⟨1, by decide⟩).toNat) *
           preset.BASE_REWARD_FACTOR.toNat * O / (WEIGHT_DENOMINATOR.toNat * T.sqrt)) +
+        -- The third part is the inactivity penalties of `S`.
         ∑ j ∈ S, (deltas.penalties.getD j 0).toNat := by
   have kernel := passPenalties_le_pq_entries pq indexable wellFormed read replayed active S inside
     inactive

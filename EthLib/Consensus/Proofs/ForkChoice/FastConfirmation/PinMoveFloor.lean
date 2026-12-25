@@ -41,6 +41,7 @@ theorem block_floor_of_later {fork : Fork} (pq : .pq ≤ fork)
       (Nat.le_trans (by decide) pq) engine s block = .ok (t, events))
     {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
     (later : getCurrentEpoch s < val.withdrawableEpoch)
+    -- The amount `L` is at most the largest effective balance of `val`.
     (L : Nat) (limit : L ≤ (maxEffectiveBalanceAtFork preset fork val).toNat)
     -- An exit that the block assigns comes after the epoch.
     (fresh : ∀ w, t.validators.data[v.toNat]? = some w → val.exitEpoch = FAR_FUTURE_EPOCH →

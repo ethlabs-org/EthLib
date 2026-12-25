@@ -336,6 +336,7 @@ theorem componentDelta_exists_ok {leak : Bool}
 private theorem getAttestationComponentDeltas_exists_le
     -- A budget, and a bound on the base rewards.
     {budget ceiling : Nat}
+    -- The fork is before PQ.
     (early : fork < .pq)
     -- The registry is within its limit.
     (within : state.RegistryWithinLimit)

@@ -1047,7 +1047,8 @@ private theorem caller_margin_sets
   · intro v supporter
     obtain ⟨balances, read, listed, -⟩ := Store.mem_supportersOf supporter
     rcases Store.forkChoiceBalances_ok_cases read with ⟨notPq, rfl⟩ | ⟨pq, indices, indicesOk, rfl⟩
-    · obtain ⟨validator, found, attesting⟩ := Store.attesting_of_mem_supportersOf indexable supporter
+    · obtain ⟨validator, found, attesting⟩ :=
+        Store.attesting_of_mem_supportersOf indexable supporter
       exact Store.mem_countedMembers.mpr ⟨inRange v supporter, ⟨validator, found, fun _ => attesting⟩,
         fun pq => absurd pq notPq⟩
     · obtain ⟨validator, found, -, inIndices⟩ := Store.mem_unslashedBalancesOf indexable listed
@@ -3686,6 +3687,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     (dutyCtx : DutyCtx (e := e) Δ time) (windows : AssignmentWindowAgreement (e := e) time)
     {anchor : Store preset fork}
     (anchorCtx : AnchorCtx (e := e) anchor) (sound : Invariant anchorState)
+    -- The caller `u` is honest.
     {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
     (callerUpToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
@@ -4272,12 +4274,14 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The fork is before Gloas.
     (preGloas : fork < .glamsterdam) {time : ℕ}
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (votes : ValidatedDutyVotes (e := e) time)
     (dutyCtx : DutyCtx (e := e) Δ time) (windows : AssignmentWindowAgreement (e := e) time)
     {anchor : Store preset fork}
     (anchorCtx : AnchorCtx (e := e) anchor) (sound : Invariant anchorState)
+    -- The caller `u` is honest.
     {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ}
     (callerUpToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))

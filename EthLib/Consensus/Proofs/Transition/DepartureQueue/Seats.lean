@@ -328,12 +328,19 @@ private theorem ChargesCovered.mono {charges : List DepartureCharge}
 
 /-- Before Izar, a block step's calls give its seat form, with every departure matched. -/
 private theorem seatStep_of_lt {x y : ForkedBeaconState preset}
+    -- The step goes from `x` to `y`, and `x` is from Electra.
     (step : Step config checks x y) (electra : .pectra ≤ x.fork)
+    -- The state `y` is from Electra and before Izar.
     (targetElectra : .pectra ≤ y.fork) (targetEarly : y.fork < .izar) (cap exitCap : Nat)
+    -- Each registry position of `x` fits a 64-bit index.
     (indexable : x.state.RegistryIndexable)
-    (exitRates : ∀ rate : Gwei, exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap)
+    -- The exit churn limit of `x` is at most `exitCap` when it computes.
+    (exitRates : ∀ rate : Gwei,
+      exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap)
+    -- The consolidation churn limit of `x` is at most `cap` when it computes.
     (rates : ∀ rate : Gwei,
       getConsolidationChurnLimit config x.state = .ok rate → rate.toNat ≤ cap) :
+    -- The step has its seat form: calls for its departures, which trace both queues.
     SeatStep (config := config) exitCap cap step electra targetElectra := by
   obtain ⟨exits, consolidations, -, covered, exitTrace, consolidationTrace, exitBelow,
     consolidationBelow, -⟩ :=
@@ -356,21 +363,35 @@ It keeps the consolidation queue.
 
 Its upgrades have their form. -/
 private theorem slot_lt_form {x y : ForkedBeaconState preset}
+    -- The state `x` is from Electra and before Izar.
     {advanced : BeaconState preset x.fork} (electra : .pectra ≤ x.fork) (early : x.fork < .izar)
+    -- The advance of `x` by one slot gives `advanced`.
     (advancedOk : advanceSlot config checks x.state = .ok advanced)
+    -- The upgrades due at that slot take `advanced` to `y`.
     (upgraded : processUpgrades config checks ⟨x.fork, advanced⟩ = .ok y)
+    -- The step goes from `x` to `y`.
     (step : Step config checks x y) (exitCap : Nat)
+    -- Each registry position of `x` fits a 64-bit index.
     (indexable : x.state.RegistryIndexable)
-    (exitRates : ∀ rate : Gwei, exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap) :
+    -- The exit churn limit of `x` is at most `exitCap` when it computes.
+    (exitRates : ∀ rate : Gwei,
+      exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap) :
+    -- There are exit calls with the properties below.
     ∃ calls : List (IndexedDepartureCall preset config),
+      -- Each departure has its call, or exits at the Izar fork epoch, at most the epoch of `y`.
       ChargesCovered step.departureCharges calls (getCurrentEpoch y.state).toNat ∧
+      -- Each call has a rate of at most `exitCap`.
       (∀ called ∈ calls, called.call.rate.toNat ≤ exitCap) ∧
+      -- The calls trace the exit queue from `x` to `advanced`.
       DepartureQueueTrace (x.state.earliestExitEpoch electra)
         (x.state.exitBalanceToConsume electra) (calls.map (·.call))
         (advanced.earliestExitEpoch electra) (advanced.exitBalanceToConsume electra) ∧
+      -- The advance keeps the epoch of the consolidation queue.
       advanced.earliestConsolidationEpoch electra = x.state.earliestConsolidationEpoch electra ∧
+      -- It keeps the balance to consume of the consolidation queue.
       advanced.consolidationBalanceToConsume electra =
         x.state.consolidationBalanceToConsume electra ∧
+      -- The upgrades from `advanced` to `y` have their form.
       UpgradesForm config checks ⟨x.fork, advanced⟩ y electra := by
   obtain ⟨calls, -, trace, covered, rates, -⟩ :=
     slot_indexedTrace electra (Nat.lt_trans early (by decide)) indexable exitCap exitRates
@@ -416,13 +437,22 @@ private theorem slot_lt_form {x y : ForkedBeaconState preset}
 
 /-- A slot from before Izar whose upgrades stay before Izar gives its seat form. -/
 private theorem seatStep_slot_lt {x y : ForkedBeaconState preset}
+    -- The state `x` is from Electra and before Izar.
     {advanced : BeaconState preset x.fork} (electra : .pectra ≤ x.fork) (early : x.fork < .izar)
+    -- The slot does not cross from before Izar to Izar or later.
     (across : ¬ (x.fork < .izar ∧ .izar ≤ y.fork))
+    -- The advance of `x` by one slot gives `advanced`.
     (advancedOk : advanceSlot config checks x.state = .ok advanced)
+    -- The upgrades due at that slot take `advanced` to `y`.
     (upgraded : processUpgrades config checks ⟨x.fork, advanced⟩ = .ok y)
+    -- The step goes from `x` to `y`, and `y` is from Electra.
     (step : Step config checks x y) (targetElectra : .pectra ≤ y.fork) (cap exitCap : Nat)
+    -- Each registry position of `x` fits a 64-bit index.
     (indexable : x.state.RegistryIndexable)
-    (exitRates : ∀ rate : Gwei, exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap) :
+    -- The exit churn limit of `x` is at most `exitCap` when it computes.
+    (exitRates : ∀ rate : Gwei,
+      exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap) :
+    -- The step has its seat form: calls for its departures, which trace both queues.
     SeatStep (config := config) exitCap cap step electra targetElectra := by
   obtain ⟨calls, covered, rates, trace, epochField, balanceField, _, e₂, b₂, -, cases⟩ :=
     slot_lt_form electra early advancedOk upgraded step exitCap indexable exitRates
@@ -468,7 +498,8 @@ private def CrossStep (exitCap : Nat) {x y : ForkedBeaconState preset}
 private theorem crossStep_of_step {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (electra : .pectra ≤ x.fork) (early : x.fork < .izar)
     (crossing : .izar ≤ y.fork) (exitCap : Nat) (indexable : x.state.RegistryIndexable)
-    (exitRates : ∀ rate : Gwei, exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap) :
+    (exitRates : ∀ rate : Gwei,
+      exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap) :
     CrossStep (config := config) exitCap step electra := by
   cases step with
   | slot ok =>
@@ -525,15 +556,25 @@ The caching of the slot and the slot increment keep the registry and both queues
 
 No upgrade follows. -/
 private theorem seatStep_slot_pq {x y : ForkedBeaconState preset}
+    -- The state `x` is from Izar.
     {advanced : BeaconState preset x.fork} (pq : .izar ≤ x.fork)
+    -- The advance of `x` by one slot gives `advanced`.
     (advancedOk : advanceSlot config checks x.state = .ok advanced)
+    -- The upgrades due at that slot take `advanced` to `y`.
     (upgraded : processUpgrades config checks ⟨x.fork, advanced⟩ = .ok y)
+    -- The step goes from `x` to `y`, and `x` is from Electra.
     (step : Step config checks x y) (electra : .pectra ≤ x.fork)
+    -- The state `y` is from Electra.
     (targetElectra : .pectra ≤ y.fork) (cap exitCap : Nat)
+    -- Each registry position of `x` fits a 64-bit index.
     (indexable : x.state.RegistryIndexable)
-    (exitRates : ∀ rate : Gwei, exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap)
+    -- The exit churn limit of `x` is at most `exitCap` when it computes.
+    (exitRates : ∀ rate : Gwei,
+      exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap)
+    -- The consolidation churn limit of `x` is at most `cap` when it computes.
     (rates : ∀ rate : Gwei,
       getConsolidationChurnLimit config x.state = .ok rate → rate.toNat ≤ cap) :
+    -- The step has its seat form: calls for its departures, which trace both queues.
     SeatStep (config := config) exitCap cap step electra targetElectra := by
   obtain ⟨-, te, validators, slot, ee, eb, ce, cb⟩ := upgrades_keep_of_izar pq electra upgraded
   have epochY : getCurrentEpoch y.state = getCurrentEpoch advanced := by
@@ -587,14 +628,23 @@ private theorem seatStep_slot_pq {x y : ForkedBeaconState preset}
 
 /-- A block from Izar gives its seat form: its exits have their calls. -/
 private theorem seatStep_block_pq {fork : Fork} {before after : BeaconState preset fork}
+    -- The fork is Izar or later.
     (pq : .izar ≤ fork) (engine : ExecutionEngine preset fork)
+    -- No upgrade is due at `before`.
     (signed : SignedBeaconBlock preset fork) (due : upgradeDue config ⟨fork, before⟩ = false)
+    -- The signed block takes `before` to `after`.
     (ok : applySignedBlock config checks engine before signed true = .ok after)
+    -- The fork is Electra or later.
     (electra : .pectra ≤ fork) (cap exitCap : Nat)
+    -- Each registry position of `before` fits a 64-bit index.
     (indexable : before.RegistryIndexable)
-    (exitRates : ∀ rate : Gwei, exitChurnLimitAtFork config before = .ok rate → rate.toNat ≤ exitCap)
+    -- The exit churn limit of `before` is at most `exitCap` when it computes.
+    (exitRates : ∀ rate : Gwei,
+      exitChurnLimitAtFork config before = .ok rate → rate.toNat ≤ exitCap)
+    -- The consolidation churn limit of `before` is at most `cap` when it computes.
     (rates : ∀ rate : Gwei,
       getConsolidationChurnLimit config before = .ok rate → rate.toNat ≤ cap) :
+    -- The block step has its seat form: calls for its departures, which trace both queues.
     SeatStep (config := config) (x := ⟨fork, before⟩) (y := ⟨fork, after⟩) exitCap cap
       (.block engine signed due ok) electra electra := by
   obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
@@ -607,13 +657,21 @@ private theorem seatStep_block_pq {fork : Fork} {before after : BeaconState pres
 
 /-- Every step from Electra that does not cross to Izar gives its seat form. -/
 private theorem seatStep_of_step {x y : ForkedBeaconState preset}
+    -- The step goes from `x` to `y`, and `x` is from Electra.
     (step : Step config checks x y) (electra : .pectra ≤ x.fork)
+    -- The state `y` is from Electra.
     (targetElectra : .pectra ≤ y.fork) (cap exitCap : Nat)
+    -- The step does not cross from before Izar to Izar or later.
     (across : ¬ (x.fork < .izar ∧ .izar ≤ y.fork))
+    -- Each registry position of `x` fits a 64-bit index.
     (indexable : x.state.RegistryIndexable)
-    (exitRates : ∀ rate : Gwei, exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap)
+    -- The exit churn limit of `x` is at most `exitCap` when it computes.
+    (exitRates : ∀ rate : Gwei,
+      exitChurnLimitAtFork config x.state = .ok rate → rate.toNat ≤ exitCap)
+    -- The consolidation churn limit of `x` is at most `cap` when it computes.
     (rates : ∀ rate : Gwei,
       getConsolidationChurnLimit config x.state = .ok rate → rate.toNat ≤ cap) :
+    -- The step has its seat form: calls for its departures, which trace both queues.
     SeatStep (config := config) exitCap cap step electra targetElectra := by
   by_cases pq : .izar ≤ x.fork
   · cases step with
@@ -808,49 +866,70 @@ The upgrade to Izar carries the exit queue of `pre` to `post`.
 
 The other calls trace the consolidation queue from `x` to `y`, which the upgrade carries. -/
 theorem Run.departureCallTraces_seatsLowered {x y : ForkedBeaconState preset}
+    -- The run goes from `x` to `y`, and `x` is from Electra.
     (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (cap exitCap : Nat)
+    -- At the start of each step, each registry position fits a 64-bit index.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
+    -- At the start of each step, the exit churn limit is at most `exitCap` when it computes.
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, the consolidation churn limit there is at most `cap` when it computes.
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
+    -- There are exit calls before and after the upgrade, and consolidation calls.
     ∃ before after consolidations : List (IndexedDepartureCall preset config),
+      -- Each departure of the run is one of two kinds.
       (∀ charge ∈ tail.departureCharges,
+        -- It has a call with its index, its epoch and its amount.
         (∃ called ∈ before ++ after ++ consolidations, called.index = some charge.index ∧
           called.call.epoch.toNat = charge.epoch ∧ called.call.amount.toNat = charge.amount) ∨
+        -- Or it exits at the Izar fork epoch, which is at most the current epoch of `y`.
         (charge.epoch ≤ (getCurrentEpoch y.state).toNat ∧
           charge.epoch = config.IZAR_FORK_EPOCH.toNat)) ∧
-      ((¬ (x.fork < .izar ∧ .izar ≤ y.fork) ∧ after = [] ∧
+      -- Either the run does not cross from before Izar to Izar or later.
+      ((¬ (x.fork < .izar ∧ .izar ≤ y.fork) ∧
+          -- Then no call is after the upgrade.
+          after = [] ∧
+          -- The exit calls trace the exit queue from `x` to `y`.
           DepartureQueueTrace (x.state.earliestExitEpoch electra)
             (x.state.exitBalanceToConsume electra) (before.map (·.call))
             (y.state.earliestExitEpoch
               (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))
             (y.state.exitBalanceToConsume
               (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))) ∨
+        -- Or the run crosses from before Izar to Izar or later.
         (x.fork < .izar ∧ .izar ≤ y.fork ∧
+          -- Then it upgrades a Heze state `pre` to `post`.
           ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
             tail.IzarUpgrade pre post ∧
+            -- The calls before the upgrade trace the exit queue from `x` to `pre`.
             DepartureQueueTrace (x.state.earliestExitEpoch electra)
               (x.state.exitBalanceToConsume electra) (before.map (·.call))
               (pre.earliestExitEpoch (by decide)) (pre.exitBalanceToConsume (by decide)) ∧
+            -- The upgrade keeps the epoch of the exit queue.
             post.earliestExitEpoch (by decide) = pre.earliestExitEpoch (by decide) ∧
+            -- It keeps the balance to consume of the exit queue.
             post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
+            -- The calls after the upgrade trace the exit queue from `post` to `y`.
             DepartureQueueTrace (post.earliestExitEpoch (by decide))
               (post.exitBalanceToConsume (by decide)) (after.map (·.call))
               (y.state.earliestExitEpoch
                 (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))
               (y.state.exitBalanceToConsume
                 (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps))))) ∧
+      -- The consolidation calls trace the consolidation queue from `x` to `y`.
       DepartureQueueTrace (x.state.earliestConsolidationEpoch electra)
         (x.state.consolidationBalanceToConsume electra) (consolidations.map (·.call))
         (y.state.earliestConsolidationEpoch
           (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))
         (y.state.consolidationBalanceToConsume
           (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps))) ∧
+      -- Each exit call has a rate of at most `exitCap`.
       (∀ called ∈ before ++ after, called.call.rate.toNat ≤ exitCap) ∧
+      -- Each consolidation call has a rate of at most `cap`.
       (∀ called ∈ consolidations, called.call.rate.toNat ≤ cap) :=
   run_seats_of_steps tail electra cap exitCap fun step contained uElectra wElectra =>
     ⟨fun across => seatStep_of_step step uElectra wElectra cap exitCap across
@@ -878,48 +957,69 @@ The upgrade to Izar carries the exit queue of `pre` to `post`.
 
 The other calls trace the consolidation queue from `x` to `y`, which the upgrade carries. -/
 theorem Run.departureCallTraces_seats {x y : ForkedBeaconState preset}
+    -- The run goes from `x` to `y`, and `x` is from Electra.
     (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (cap exitCap : Nat)
+    -- At the start of each step, each registry position fits a 64-bit index.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
+    -- At the start of each step, the exit churn limit is at most `exitCap` when it computes.
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, the consolidation churn limit there is at most `cap` when it computes.
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
+    -- There are exit calls before and after the upgrade, and consolidation calls.
     ∃ before after consolidations : List (IndexedDepartureCall preset config),
+      -- Each departure of the run is one of two kinds.
       (∀ charge ∈ tail.departureCharges,
+        -- It has a call with its index, its epoch and its amount.
         (∃ called ∈ before ++ after ++ consolidations, called.index = some charge.index ∧
           called.call.epoch.toNat = charge.epoch ∧ called.call.amount.toNat = charge.amount) ∨
+        -- Or its exit is at most the current epoch of `y`.
         charge.epoch ≤ (getCurrentEpoch y.state).toNat) ∧
-      ((¬ (x.fork < .izar ∧ .izar ≤ y.fork) ∧ after = [] ∧
+      -- Either the run does not cross from before Izar to Izar or later.
+      ((¬ (x.fork < .izar ∧ .izar ≤ y.fork) ∧
+          -- Then no call is after the upgrade.
+          after = [] ∧
+          -- The exit calls trace the exit queue from `x` to `y`.
           DepartureQueueTrace (x.state.earliestExitEpoch electra)
             (x.state.exitBalanceToConsume electra) (before.map (·.call))
             (y.state.earliestExitEpoch
               (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))
             (y.state.exitBalanceToConsume
               (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))) ∨
+        -- Or the run crosses from before Izar to Izar or later.
         (x.fork < .izar ∧ .izar ≤ y.fork ∧
+          -- Then it upgrades a Heze state `pre` to `post`.
           ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
             tail.IzarUpgrade pre post ∧
+            -- The calls before the upgrade trace the exit queue from `x` to `pre`.
             DepartureQueueTrace (x.state.earliestExitEpoch electra)
               (x.state.exitBalanceToConsume electra) (before.map (·.call))
               (pre.earliestExitEpoch (by decide)) (pre.exitBalanceToConsume (by decide)) ∧
+            -- The upgrade keeps the epoch of the exit queue.
             post.earliestExitEpoch (by decide) = pre.earliestExitEpoch (by decide) ∧
+            -- It keeps the balance to consume of the exit queue.
             post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
+            -- The calls after the upgrade trace the exit queue from `post` to `y`.
             DepartureQueueTrace (post.earliestExitEpoch (by decide))
               (post.exitBalanceToConsume (by decide)) (after.map (·.call))
               (y.state.earliestExitEpoch
                 (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))
               (y.state.exitBalanceToConsume
                 (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps))))) ∧
+      -- The consolidation calls trace the consolidation queue from `x` to `y`.
       DepartureQueueTrace (x.state.earliestConsolidationEpoch electra)
         (x.state.consolidationBalanceToConsume electra) (consolidations.map (·.call))
         (y.state.earliestConsolidationEpoch
           (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))
         (y.state.consolidationBalanceToConsume
           (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps))) ∧
+      -- Each exit call has a rate of at most `exitCap`.
       (∀ called ∈ before ++ after, called.call.rate.toNat ≤ exitCap) ∧
+      -- Each consolidation call has a rate of at most `cap`.
       (∀ called ∈ consolidations, called.call.rate.toNat ≤ cap) := by
   obtain ⟨before, after, consolidations, covered, rest⟩ :=
     Run.departureCallTraces_seatsLowered tail electra cap exitCap indexable exitRates rates

@@ -401,14 +401,23 @@ theorem processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap
 Its cap is the largest effective balance of the validator. -/
 theorem processEffectiveBalanceUpdates_effectiveBalance_eq_cap {fork : Fork}
     {state after : BeaconState preset fork}
+    -- The effective balance updates take `state` to `after`.
     (computed : processEffectiveBalanceUpdates state = .ok after) {index : Nat}
+    -- The position `index` holds `validator` in the registry of `state`.
     {validator : Validator} (found : state.validators.data[index]? = some validator)
+    -- The position holds `balance` in the balances of `state`.
     {balance : Gwei} (owned : state.balances.data[index]? = some balance) :
+    -- The update reads some cap and gives some effective balance.
     ∃ cap effectiveBalance : Gwei,
+      -- The cap is either the effective balance before the update.
       (cap = validator.effectiveBalance ∨
+        -- Or it is the largest effective balance of the validator.
         cap = maxEffectiveBalanceAtFork preset fork validator) ∧
+      -- Before PQ it is the largest effective balance.
       (fork < .pq → cap = maxEffectiveBalanceAtFork preset fork validator) ∧
+      -- In `after` the validator has the updated effective balance.
       after.validators.data[index]? = some { validator with effectiveBalance } ∧
+      -- That is the update of the old one, with the cap and the balance.
       updatedEffectiveBalance preset cap balance validator.effectiveBalance =
         .ok effectiveBalance := by
   obtain ⟨effectiveBalance, read, updated⟩ :=

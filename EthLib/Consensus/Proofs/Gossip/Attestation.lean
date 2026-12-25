@@ -348,17 +348,17 @@ theorem validateSingleAttestation_eq
   by_cases same : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot
   · unfold validateSingleAttestation
     simp only [dataIndexOutcome, atHead, counted, head, subnetOf, clock, committeeOf,
-      getValidator, found, signature, ancestryOf, bind, Except.bind, pure, Except.pure, Except.mapError,
-      ignoreUnless_andThenM, ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen,
-      apply_ite (Except.ok (ε := ForkChoiceError))]
+      getValidator, found, signature, ancestryOf, bind, Except.bind, pure, Except.pure,
+      Except.mapError, ignoreUnless_andThenM, ignoreUnless_andThen, rejectUnless_andThenM,
+      rejectUnless_andThen, apply_ite (Except.ok (ε := ForkChoiceError))]
     cases votedBlockOutcome store attestation.data.beaconBlockRoot <;> cases time <;>
       simp only [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure,
         apply_ite (Except.ok (ε := ForkChoiceError))]
   · have differ : (attestation.data.target.epoch ==
         computeEpochAtSlot preset attestation.data.slot) = false := by simpa using same
     unfold validateSingleAttestation
-    simp only [dataIndexOutcome, atHead, counted, subnetOf, clock, differ, bind, Except.bind, pure, Except.pure,
-      Except.mapError, ignoreUnless_andThenM, ignoreUnless_andThen,
+    simp only [dataIndexOutcome, atHead, counted, subnetOf, clock, differ, bind, Except.bind, pure,
+      Except.pure, Except.mapError, ignoreUnless_andThenM, ignoreUnless_andThen,
       rejectUnless, Bool.false_eq_true, ↓reduceIte, apply_ite (Except.ok (ε := ForkChoiceError))]
     cases votedBlockOutcome store attestation.data.beaconBlockRoot <;> cases time <;>
       simp only [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure]
@@ -1028,8 +1028,8 @@ theorem validateBeaconAttestation_eq
   by_cases same : attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot
   · unfold validateBeaconAttestation
     simp only [atHead, counted, head, subnetOf, clock, committeeOf, attesterOf, indexedOf,
-      signature, ancestryOf, bind, Except.bind, pure, Except.pure, Except.mapError, ignoreUnless_andThenM,
-      ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen]
+      signature, ancestryOf, bind, Except.bind, pure, Except.pure, Except.mapError,
+      ignoreUnless_andThenM, ignoreUnless_andThen, rejectUnless_andThenM, rejectUnless_andThen]
     cases votedBlockOutcome store attestation.data.beaconBlockRoot <;> cases time <;>
       simp only [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure,
         apply_ite (Except.ok (ε := ForkChoiceError))]
@@ -1037,7 +1037,8 @@ theorem validateBeaconAttestation_eq
         computeEpochAtSlot preset attestation.data.slot) = false := by simpa using same
     unfold validateBeaconAttestation
     simp only [atHead, counted, subnetOf, clock, differ, bind, Except.bind, pure, Except.pure,
-      Except.mapError, ignoreUnless_andThenM, ignoreUnless_andThen, rejectUnless, Bool.false_eq_true, ↓reduceIte]
+      Except.mapError, ignoreUnless_andThenM, ignoreUnless_andThen, rejectUnless,
+      Bool.false_eq_true, ↓reduceIte]
     cases votedBlockOutcome store attestation.data.beaconBlockRoot <;> cases time <;>
       simp only [ValidationResult.andThenM, ValidationResult.andThen, pure, Except.pure]
     -- The checks before the clock are the same on both sides.

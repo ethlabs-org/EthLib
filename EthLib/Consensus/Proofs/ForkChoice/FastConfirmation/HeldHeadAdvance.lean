@@ -201,12 +201,18 @@ The open inputs at each epoch end come from `epochsOpen` at the held parent of e
 So the run to each held state is the store's own chain of blocks, built block by block. -/
 theorem HeldHeadAdvanceInputs.chainWitness {start : RunStart} {step : BlockStep}
     {limits : BlockLimits} {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
+    -- The inputs of an advance through the epochs up to the horizon hold.
     (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
       limit)
+    -- The horizon is before the first epoch of the next consensus fork, if there is one.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
+    -- The fork is PQ or later.
     (pq : .pq ≤ fork) {state : BeaconState preset fork}
+    -- An honest store holds the state at a time up to the limit.
     (held : HeldHonestState (e := e) limit state)
+    -- The epoch of the state is at most the horizon.
     (within : state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat) :
+    -- The state is a state of a chain, with some spending, start epoch and count of blocks.
     ∃ spent startEpoch blocks,
       ChainWitness config start step budget epochs lastEpoch horizon state spent startEpoch
         blocks := by
@@ -302,14 +308,22 @@ theorem HeldHeadAdvanceInputs.chainWitness {start : RunStart} {step : BlockStep}
 The advance stays within the registry limit. The horizon precedes the next scheduled fork. -/
 theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
     {limits : BlockLimits} {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
+    -- The inputs of an advance through the epochs up to the horizon hold.
     (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
       limit)
+    -- The horizon is before the first epoch of the next consensus fork, if there is one.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
+    -- The fork is PQ or later.
     (pq : .pq ≤ fork) {state : BeaconState preset fork}
+    -- An honest store holds the state at a time up to the limit.
     (held : HeldHonestState (e := e) limit state)
+    -- The epoch of the state is before `epoch`.
     {epoch : Epoch} {startSlot : Slot} (behind : getCurrentEpoch state < epoch)
+    -- The epoch `epoch` is at most the horizon, and `startSlot` is its first slot.
     (within : epoch ≤ horizon) (startOk : computeStartSlotAtEpoch preset epoch = .ok startSlot) :
+    -- Processing the slots from the state to `startSlot` succeeds.
     ∃ shuffled, processSlots config .bls state startSlot = .ok shuffled ∧
+      -- The registry of the result is within its limit.
       shuffled.RegistryWithinLimit := by
   obtain ⟨rootsNonzero, mixesNonzero, lookahead, positive⟩ := inputs.conditions.advanceFacts
   have := inputs.projection
@@ -468,12 +482,18 @@ The store is held at a time up to the limit, and the window ends in an epoch up 
 This is the receiver read's `ShufflingSourcesAdvance`, and the caller's for `NearWindowCounts`. -/
 theorem HeldHeadAdvanceInputs.shufflingSourcesAdvance {start : RunStart} {step : BlockStep}
     {limits : BlockLimits} {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
+    -- The inputs of an advance through the epochs up to the horizon hold.
     (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
       limit)
+    -- The horizon is before the first epoch of the next consensus fork, if there is one.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
+    -- The fork is PQ or later, and the validator `w` is honest.
     (pq : .pq ≤ fork) {w : ValidatorIndex} (member : w ∈ J) {k : Nat}
+    -- Event `k` happens by the time `limit`.
     (time : (e.world k).time ≤ limit) {head : Root} {first last : Slot}
+    -- The epoch of the last slot is at most the horizon.
     (inHorizon : computeEpochAtSlot preset last ≤ horizon) :
+    -- In the store of `w`, the states behind the slots of the window advance to their epochs.
     ((e.world k).state w).ShufflingSourcesAdvance config head first last := by
   intro slot _ high ancestor source startSlot _ sourceOk behind startOk
   have found : ((e.world k).state w).blockStates[ancestor.root]? = some source := by

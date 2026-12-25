@@ -39,19 +39,31 @@ The run to the anchor starts at genesis, before PQ, so the anchor holds its ring
 The anchor's registry room and the bounded epochs keep each held registry within the limit. -/
 theorem HeldHeadAdvanceInputs.receiverCommitteeWindowsRead {start : RunStart} {step : BlockStep}
     {limits : BlockLimits} {budget epochs lastEpoch : Nat} {horizon : Epoch} {limit : Nat}
+    -- The inputs for advancing a held honest state through the horizon hold up to `limit`.
     (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
       limit)
+    -- The horizon is before the epoch of the next fork, if there is one.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
+    -- The fork is PQ or later, with the ring window and the bounds that let committee windows read.
     (pq : .pq ≤ fork) (ringWindow : RingWindow preset) (fit : config.CommitteeWindowsFit preset)
+    -- A slot has a positive duration.
     (slots : 0 < config.SLOT_DURATION_MS) {g : ForkedBeaconState preset}
+    -- A run leads from the genesis state `g` to the anchor state.
     (pre : Run config checks g ⟨fork, anchorState⟩) (genesis : Genesis config checks g)
     {anchor : Store preset fork}
+    -- The fork-choice store built from the anchor state and block is `anchor`.
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    -- Each honest store starts as `anchor`, and the anchor block is at the anchor state's slot.
     (initial : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    -- Through `limit`, the current epoch of each honest store is at most the horizon.
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- The registry of the anchor state leaves room in the registry limit up to the horizon.
     (room : AnchorRegistryRoom preset anchorState horizon)
+    -- Through `limit`, honest stores do not hold the parent of the anchor block.
     (absent : AnchorParentAbsent (e := e) limit) :
+    -- Take a parent block whose slot is at or after that of the anchor block.
     ∀ parentRoot parent call, anchorBlock.slot ≤ parent.slot →
+      -- The committee windows of honest receivers near that parent read, from the call to `limit`.
       ReceiverCommitteeWindowsRead (e := e) parentRoot parent call limit := by
   intro parentRoot parent call anchorLe w receiver k head current first last epoch _ high _ headOk
     _ currentOk epochOk _ firstOk lastOk _

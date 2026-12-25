@@ -269,18 +269,28 @@ private theorem createdFrom_status {f : Fork} {s mid : BeaconState preset f}
 
 They credit the validators that do not withdraw at most the churn available. -/
 theorem rise_pendingDeposits_processed {f : Fork} {s t : BeaconState preset f}
+    -- The pending deposits take `s` to `t`, at a fork from Electra.
     {electra : .pectra ≤ f} (ok : processPendingDeposits config checks s electra = .ok t)
+    -- The state `s` has one balance for each validator.
     (matched : BalancesMatch s) :
+    -- There are a credit for each position and a set of positions.
     ∃ (credit : ℕ → ℕ) (keys : Finset ℕ),
-      keys.card ≤ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat ∧ (∀ i ∉ keys, credit i = 0) ∧
+      -- The set has at most the limit of pending deposits per epoch.
+      keys.card ≤ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat ∧
+      -- Each position outside the set has a credit of zero.
+      (∀ i ∉ keys, credit i = 0) ∧
+      -- The balance of each validator of `s` rises by at most its credit.
       (∀ i < s.validators.data.size,
         actualBalanceAt ⟨f, t⟩ i ≤ actualBalanceAt ⟨f, s⟩ i + credit i) ∧
+      -- Some amount `processed` plus the balance left at `t` is at most that at `s` plus the churn.
       ∃ processed : ℕ, (∀ churn : Gwei, depositChurnLimitAtFork config s = .ok churn →
         processed + (t.depositBalanceToConsume electra).toNat ≤
           (s.depositBalanceToConsume electra).toNat + churn.toNat) ∧
+      -- The credits of keys withdrawable from the next epoch or later sum to at most `processed`.
       (∀ (U : Finset ℕ), (∀ i ∈ U, ∃ v, s.validators.data[i]? = some v ∧
           ¬ v.withdrawableEpoch < getCurrentEpoch s + 1) →
         ∑ i ∈ U, credit i ≤ processed) ∧
+      -- With a positive delay, that sum plus the appended balances is at most `processed`.
       (1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
         ∀ (U : Finset ℕ), (∀ i ∈ U, ∃ v, s.validators.data[i]? = some v ∧
           ¬ v.withdrawableEpoch < getCurrentEpoch s + 1) →

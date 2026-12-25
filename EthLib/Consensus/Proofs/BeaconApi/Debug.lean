@@ -712,10 +712,13 @@ theorem nodeView_ptcCounts {tally : Except ForkChoiceError VoteTally} {node : Fo
 
 A missing list reads as the empty votes of the committee at the fork. -/
 theorem ptcCounts_le_size (gloas : .glamsterdam ≤ fork) (root : Root) :
+    -- The count of attesters is at most the length of the timeliness votes.
     (ptcCounts store config root).attesterCount.toNat ≤
         (((store.payloadTimelinessVote gloas)[root]?).getD (emptyPtcVotes preset fork)).size ∧
+      -- The count of availability yes votes is at most that length too.
       (ptcCounts store config root).availabilityYesCount.toNat ≤
         (((store.payloadTimelinessVote gloas)[root]?).getD (emptyPtcVotes preset fork)).size ∧
+      -- The count of data yes votes is at most the length of the data availability votes.
       (ptcCounts store config root).dataAvailabilityYesCount.toNat ≤
         (((store.payloadDataAvailabilityVote gloas)[root]?).getD
           (emptyPtcVotes preset fork)).size := by
@@ -745,9 +748,12 @@ theorem ptcCounts_le (root : Root)
         votes.size ≤ (ptcSize preset fork).toNat) ∧
       ∀ votes ∈ (store.payloadDataAvailabilityVote gloas)[root]?,
         votes.size ≤ (ptcSize preset fork).toNat) :
+    -- The count of attesters is at most the size of the committee.
     (ptcCounts store config root).attesterCount.toNat ≤ (ptcSize preset fork).toNat ∧
+      -- The count of availability yes votes is at most the count of attesters.
       (ptcCounts store config root).availabilityYesCount ≤
         (ptcCounts store config root).attesterCount ∧
+      -- The count of data availability yes votes is at most the size of the committee.
       (ptcCounts store config root).dataAvailabilityYesCount.toNat ≤
         (ptcSize preset fork).toNat := by
   by_cases gloas : .glamsterdam ≤ fork

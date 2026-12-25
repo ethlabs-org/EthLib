@@ -777,6 +777,7 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
     (membership : VotersInHeadWindow (e := e) block.parentRoot (e.world n).time time)
     {anchor : Store preset fork}
     (anchorCtx : AnchorCtx (e := e) anchor)
+    -- The anchor state has the properties that valid blocks keep, and the caller `u` is honest.
     (sound : Invariant anchorState) {u : ValidatorIndex} (caller : u ∈ J)
     (callerUpToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
@@ -801,6 +802,7 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
     {shift : ℕ} {support discount adversary : Gwei} (registry : source.RegistryIndexable)
     (aligned : EffectiveBalancesAligned source)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
+    -- The score of the pending node of `root` in the tally of `source` is `support`.
     (supportOk : ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes source)
       { root } = .ok support)
     (discountOk : ((e.world n).state u).computeEmptySlotSupportDiscount config head source root =
@@ -1193,6 +1195,7 @@ public theorem Execution.honestHeadsCover_of_historical_anchor [DecidablePred (�
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The Byzantine threshold is at most 50 percent.
     (preGloas : fork < .glamsterdam) {time : ℕ}
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (votes : ValidatedDutyVotes (e := e) time)
@@ -1202,6 +1205,7 @@ public theorem Execution.honestHeadsCover_of_historical_anchor [DecidablePred (�
     (newVoters : NewlyActiveVotersInHeadWindow (e := e) block.parentRoot (e.world n).time time)
     {anchor : Store preset fork}
     (anchorCtx : AnchorCtx (e := e) anchor)
+    -- The anchor state has the properties that valid blocks keep, and the caller `u` is honest.
     (sound : Invariant anchorState) {u : ValidatorIndex} (caller : u ∈ J)
     (callerUpToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
@@ -1226,6 +1230,7 @@ public theorem Execution.honestHeadsCover_of_historical_anchor [DecidablePred (�
     {shift : ℕ} {support discount adversary : Gwei} (registry : source.RegistryIndexable)
     (aligned : EffectiveBalancesAligned source)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
+    -- The score of the pending node of `root` in the tally of `source` is `support`.
     (supportOk : ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes source)
       { root } = .ok support)
     (discountOk : ((e.world n).state u).computeEmptySlotSupportDiscount config head source root =
@@ -1356,6 +1361,7 @@ public theorem Execution.honestHeadsCover_of_signed_justification [DecidablePred
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The Byzantine threshold is at most 50 percent.
     (preGloas : fork < .glamsterdam) {time : ℕ}
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (votes : ValidatedDutyVotes (e := e) time)
@@ -1365,6 +1371,7 @@ public theorem Execution.honestHeadsCover_of_signed_justification [DecidablePred
     (newVoters : NewlyActiveVotersInHeadWindow (e := e) block.parentRoot (e.world n).time time)
     {anchor : Store preset fork}
     (anchorCtx : AnchorCtx (e := e) anchor)
+    -- The anchor state has the properties that valid blocks keep, and the caller `u` is honest.
     (sound : Invariant anchorState) {u : ValidatorIndex} (caller : u ∈ J)
     (callerUpToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
@@ -1389,6 +1396,7 @@ public theorem Execution.honestHeadsCover_of_signed_justification [DecidablePred
     {shift : ℕ} {support discount adversary : Gwei} (registry : source.RegistryIndexable)
     (aligned : EffectiveBalancesAligned source)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
+    -- The score of the pending node of `root` in the tally of `source` is `support`.
     (supportOk : ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes source)
       { root } = .ok support)
     (discountOk : ((e.world n).state u).computeEmptySlotSupportDiscount config head source root =
@@ -1531,6 +1539,7 @@ public theorem Execution.honestHeadsCover_of_byzantine_bound [DecidablePred (· 
     (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The Byzantine threshold is at most 50 percent.
     (preGloas : fork < .glamsterdam) {time : ℕ}
     (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
     (votes : ValidatedDutyVotes (e := e) time)
@@ -1539,6 +1548,7 @@ public theorem Execution.honestHeadsCover_of_byzantine_bound [DecidablePred (· 
     (newVoters : NewlyActiveVotersInHeadWindow (e := e) block.parentRoot (e.world n).time time)
     {anchor : Store preset fork}
     (anchorCtx : AnchorCtx (e := e) anchor)
+    -- The anchor state has the properties that valid blocks keep, and the caller `u` is honest.
     (sound : Invariant anchorState) {u : ValidatorIndex} (caller : u ∈ J)
     (callerUpToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
@@ -1563,6 +1573,7 @@ public theorem Execution.honestHeadsCover_of_byzantine_bound [DecidablePred (· 
     {shift : ℕ} {support discount adversary : Gwei} (registry : source.RegistryIndexable)
     (aligned : EffectiveBalancesAligned source)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
+    -- The score of the pending node of `root` in the tally of `source` is `support`.
     (supportOk : ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes source)
       { root } = .ok support)
     (discountOk : ((e.world n).state u).computeEmptySlotSupportDiscount config head source root =
@@ -1963,6 +1974,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
     (newVoters : NewlyActiveVotersInHeadWindow (e := e) block.parentRoot (e.world n).time time)
     {anchor : Store preset fork}
     (anchorCtx : AnchorCtx (e := e) anchor)
+    -- The anchor state has the properties that valid blocks keep, and the caller `u` is honest.
     (sound : Invariant anchorState) {u : ValidatorIndex} (caller : u ∈ J)
     (callerUpToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
@@ -1986,6 +1998,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
     {shift : ℕ} {support discount adversary : Gwei} (registry : source.RegistryIndexable)
     (aligned : EffectiveBalancesAligned source)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
+    -- The score of the pending node of `root` in the tally of `source` is `support`.
     (supportOk : ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes source)
       { root } = .ok support)
     (discountOk : ((e.world n).state u).computeEmptySlotSupportDiscount config head source root =
@@ -2170,6 +2183,7 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
     (newVoters : NewlyActiveVotersInHeadWindow (e := e) block.parentRoot (e.world n).time time)
     {anchor : Store preset fork}
     (anchorCtx : AnchorCtx (e := e) anchor)
+    -- The anchor state has the properties that valid blocks keep, and the caller `u` is honest.
     (sound : Invariant anchorState) {u : ValidatorIndex} (caller : u ∈ J)
     (callerUpToDate : UpToDate config checks sources (e.world n).time ((e.world n).view u)
       ((e.world n).state u))
@@ -2193,6 +2207,7 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
     {shift : ℕ} {support discount adversary : Gwei} (registry : source.RegistryIndexable)
     (aligned : EffectiveBalancesAligned source)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
+    -- The score of the pending node of `root` in the tally of `source` is `support`.
     (supportOk : ((e.world n).state u).scoreFromTally (((e.world n).state u).tallyVotes source)
       { root } = .ok support)
     (discountOk : ((e.world n).state u).computeEmptySlotSupportDiscount config head source root =

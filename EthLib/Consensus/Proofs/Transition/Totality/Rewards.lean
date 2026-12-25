@@ -586,13 +586,20 @@ theorem getBaseRewardPerIncrement_eq_div (positive : preset.EFFECTIVE_BALANCE_IN
 
 It is the whole increments of the cap times the reward of one increment. -/
 theorem getBaseReward_le_mul (altair : .altair ≤ fork) {cap : Nat} {total per : Gwei}
+    -- The increment is not zero.
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    -- The base reward per increment is `per`.
     (perOk : getBaseRewardPerIncrement preset total = .ok per)
+    -- The whole increments of the cap times that reward fit in 64 bits.
     (fits : cap / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * per.toNat < 2 ^ 64)
     {index : ValidatorIndex} {validator : Validator}
+    -- The validator at `index` is `validator`.
     (found : state.validators.data[index.toNat]? = some validator)
+    -- Its effective balance is at most `cap`.
     (capped : validator.effectiveBalance.toNat ≤ cap) :
+    -- The base reward of the validator succeeds.
     ∃ base, getBaseReward state total index = .ok base ∧
+      -- It is at most the whole increments of the cap times the reward per increment.
       base.toNat ≤ cap / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * per.toNat := by
   have bound : (validator.effectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT).toNat *
       per.toNat ≤ cap / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * per.toNat := by
@@ -1579,7 +1586,8 @@ private theorem processRewardsAndPenalties_total_core
           (fun flagIndex d computed => by
             obtain ⟨sizes, bound⟩ := raw flagIndex d computed
             have old := getFlagIndexDeltas_reward_le (rewards := d.rewards)
-              (penalties := d.penalties) positive.increment fit within summed sized wellFormed.inRange previousHeld totalOk
+              (penalties := d.penalties) positive.increment fit within summed sized
+              wellFormed.inRange previousHeld totalOk
               low baseTotalOk baseOk computed i inRegistry
             have denominator : WEIGHT_DENOMINATOR.toNat = 64 := by decide
             rw [denominator] at old ⊢

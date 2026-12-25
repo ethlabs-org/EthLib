@@ -158,8 +158,9 @@ private theorem window_churn_le_of_lt_pq {fork : Fork} {state : BeaconState pres
     -- From Gloas the churn is the weighted churn, and before it the balance churn.
     (churnOk : if .glamsterdam ≤ fork then gloasWeightedChurn config state = .ok churn
       else getBalanceChurnLimit config state = .ok churn)
-    -- The window is at most the period less the withdrawal delay.
+    -- The window is a number of epochs.
     {window : Nat}
+    -- The window is at most the period less the withdrawal delay.
     (within : window ≤ period.toNat - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
     -- That many epochs, at `churn` each, total at most `SAFETY_DECAY / 200` of the total balance.
     200 * (window * churn.toNat) ≤ SAFETY_DECAY.toNat * total.toNat := by

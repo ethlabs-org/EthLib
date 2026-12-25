@@ -592,6 +592,7 @@ private theorem eq_target_or_later_duty_of_pin
     -- The slot `first` is the first slot of the epoch of `slot`.
     (firstOk : computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok first)
     -- The slot `last` is the slot before `slot`.
+    --
     -- From the head, the caller reads the committees from `first` to `last` as `participants`.
     (participantsOk : pastFfgParticipants ((e.world n).state u) config head.root first slot =
       .ok participants)

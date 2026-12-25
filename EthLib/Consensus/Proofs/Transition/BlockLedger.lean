@@ -152,12 +152,17 @@ It also keeps whether each existing validator compounds.
 
 Before Izar it keeps the largest effective balance too. -/
 private theorem Ledger.of_kept {fork : Fork} {s t : BeaconState preset fork}
+    -- The balances of `t` are those of `s`.
     (balances : t.balances.data = s.balances.data)
+    -- Each validator of `s` has a validator at its position in `t`.
     (kept : ∀ (v : ValidatorIndex) validator, s.validators.data[v.toNat]? = some validator →
       ∃ later, t.validators.data[v.toNat]? = some later ∧
+        -- Whether its credentials compound stays.
         hasCompoundingWithdrawalCredential later = hasCompoundingWithdrawalCredential validator ∧
+        -- Before Izar, its largest effective balance stays too.
         (fork < .izar → maxEffectiveBalanceAtFork preset fork later =
           maxEffectiveBalanceAtFork preset fork validator)) :
+    -- The ledger holds with no validator paid or converted, and with all amounts zero.
     Ledger s t ∅ ∅ 0 0 0 where
   up v := by simp [actualBalanceAt, balances]
   down v _ _ := by simp [actualBalanceAt, balances]

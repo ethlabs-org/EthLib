@@ -2004,6 +2004,7 @@ theorem walk_holds [DecidablePred (· ∈ J)]
         (((e.world n).state u).tallyVotes source) member = .ok true)
     -- The call's assumed obligations hold, among them its realized guard and the window reserve.
     (obligations : CallObligations (e := e) margin limit u optimistic n fcr after) :
+    -- Either the stored root is held, or one of the evidence alternatives holds.
     (
     -- Every up-to-date honest store holds the stored root from the call to the limit.
     HonestHoldsFrom (e := e) after.confirmedRoot (e.world n).time limit ∨
@@ -2325,6 +2326,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       (∀ member ∈ members, HonestHeadsCover (e := e) member (e.world n).time T) →
       -- Each member is then viable at `T`, with a justified epoch at most `epoch` in the tree case.
       ∀ member ∈ members, RootViableAt (e := e) member T epoch) :
+    -- Either the members cover honest heads, or one of the evidence alternatives holds.
     (
     -- Every member covers honest heads from the call through time `limit`.
     (∀ member ∈ members, HonestHeadsCover (e := e) member (e.world n).time (limit + 1)) ∨
@@ -2587,6 +2589,7 @@ theorem walkMembers_cover [DecidablePred (· ∈ J)]
       ((e.world n).state u).block block.parentRoot = .ok parent →
       SourceOnParentChain ((e.world n).state u) after.currentEpochObservedJustifiedCheckpoint
         block.parentRoot parent) :
+    -- Either the walked members are covered, or one of the evidence alternatives holds.
     (
     -- Up-to-date honest heads descend from each walked member from the call to the limit.
     (∀ m ∈ chain ++ [after.confirmedRoot],

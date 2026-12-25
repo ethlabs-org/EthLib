@@ -1423,6 +1423,7 @@ theorem onPayloadAttestationMessage_getPayloadAttestationMessageSignature
     -- The fork is from Gloas to Heze, where the message carries a BLS signature.
     {config : Config} {store : Store preset fork} {gloas : .glamsterdam ≤ fork}
     {state : BeaconState preset fork} {message : PayloadAttestationMessage fork}
+    -- The fork is before Izar.
     {key : Signatures.SecretKey} {signature : BLSSignature} (before : fork < .izar)
     -- The message names a known block, whose state is `state`.
     (known : store.blockStates[message.data.beaconBlockRoot]? = some state)

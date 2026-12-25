@@ -271,8 +271,8 @@ theorem Store.ForwardReachableWith.lt_two_mul_honest_supportersOf_of_partialRang
       discount.toNat + 2 * stake (fun v => balanceAt balanceSource v.toNat)
         -- The stake is that of the honest validators the tally of the source counts for the block.
         {v ∈ store.supportersOf balanceSource { root } | v ∈ J} :=
-  Store.lt_two_mul_honest_supportersOf_of_isOneConfirmed indexable cover slotOk blockOk parentOk boostOk
-    firstOk lastOk maximumOk discountOk adversaryOk rangeOk participantsOk confirmed
+  Store.lt_two_mul_honest_supportersOf_of_isOneConfirmed indexable cover slotOk blockOk parentOk
+    boostOk firstOk lastOk maximumOk discountOk adversaryOk rangeOk participantsOk confirmed
     (reached.supportersOf_mem_committees anchorSlot minLookahead maxLookahead ring slotOk
       blockOk startLe lastOk descends partialRange participantsOk window)
     aligned increment dishonest byzantine

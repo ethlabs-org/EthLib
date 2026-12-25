@@ -998,7 +998,8 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
       have resultEpoch := getCurrentEpoch_toNat slotRun.result
       have midEpochNat := getCurrentEpoch_toNat m
       have resultSlot : slotRun.result.slot = slotRun.next := rfl
-      obtain ⟨lastSlot, epochedOk⟩ | ⟨notLast, kept⟩ := processEpochIfLastSlot_cases slotRun.epochedOk
+      obtain ⟨lastSlot, epochedOk⟩ | ⟨notLast, kept⟩ :=
+        processEpochIfLastSlot_cases slotRun.epochedOk
       · have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
         obtain ⟨update, next, head, updated, tail⟩ :=
           processEpoch_cut .attestingSetUpdate epochedOk

@@ -988,6 +988,7 @@ theorem Execution.honestHeadsExist_or_evidence_of_gloas {Δ : ℕ}
     (window : .pq ≤ fork → RingWindow preset)
     -- The claim holds from every start time `first`.
     (first : ℕ) :
+    -- Either the stores have heads, or two stores collide, or one gives direct-safety evidence.
     (
     -- From `first` to `last`, every up-to-date honest store has a head.
     HonestHeadsExist (e := e) first last ∨
@@ -1107,6 +1108,7 @@ theorem Execution.honestHeadsExist_or_evidence_of_gated {Δ : ℕ}
     (fit : .glamsterdam ≤ fork → config.CommitteeWindowsFit preset)
     -- The claim holds from every start time `first`.
     (first : ℕ) :
+    -- Either the stores have heads, or two stores collide, or one gives direct-safety evidence.
     (
     -- From `first` to `last`, every up-to-date honest store has a head.
     HonestHeadsExist (e := e) first last ∨
@@ -1320,6 +1322,7 @@ theorem Execution.rootInFilteredTree_of_checked_or_evidence [DecidablePred (· �
         { root := ((e.world k).state w).justifiedCheckpoint.root } = .ok true)
     -- The root is not the receiver's justified block.
     (strict : root ≠ ((e.world k).state w).justifiedCheckpoint.root) :
+    -- Either the root is in the receiver's tree, or one of the four alternatives below holds.
     (
     -- The pending node of the root is in the receiver's filtered tree.
     ({ root } : ForkChoiceNode) ∈ nodes ∨
@@ -1445,6 +1448,7 @@ theorem Execution.honestTargetVotes_signed_of_checked_or_evidence {anchor : Stor
     (window : .pq ≤ fork → RingWindow preset)
     -- From PQ the caller's committee window of each epoch reads its active validators (open).
     (windowsRead : CallerEpochWindowsRead (e := e) time) :
+    -- Either the voters exist, or two stores collide, or one gives direct-safety evidence.
     (
     -- Either a state, a total and a set of voters exist.
     (∃ (state : BeaconState preset fork) (total : Gwei) (voters : Finset ValidatorIndex),

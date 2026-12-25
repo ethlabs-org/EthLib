@@ -50,7 +50,9 @@ def attestationShapes (slashing : AttesterSlashing preset fork) : ValidationResu
 -- So the two orders are the same function there, reasons included.
 /-- A reordering of the checks of an attester slashing on its topic, cheapest first.
 
-It is a proof-side order, not the rule of the topic, and it keeps the checks before the ranges in place.
+It is a proof-side order, not the rule of the topic.
+
+It keeps the checks before the ranges in place.
 
 From Fulu the first check ignores a slashing while the topic takes none.
 
@@ -136,6 +138,7 @@ theorem validateAttesterSlashingCheapFirst_eq {valid1 valid2 opened : Bool} {cur
         -- REJECT unless the indices of the first attestation are nonempty and strictly increasing.
         (attestationShapes slashing).andThen fun _ =>
         -- REJECT unless the indices of the second attestation are nonempty and strictly increasing.
+        --
         -- REJECT unless a validator that both name is slashable at the current epoch of `state`.
         (rejectUnless ((slashableIndices slashing).any (isSlashableIndex state))
           "no slashable validators in intersection").andThen fun _ =>

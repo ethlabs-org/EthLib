@@ -594,27 +594,48 @@ private theorem slashing_exit_site {fork : Fork} {s t : BeaconState preset fork}
 
 private theorem exit_sites_fold_invariant {fork : Fork} {α ε : Type}
     {operation : BeaconState preset fork → α → Except ε (BeaconState preset fork)}
+    -- The fork is Electra or later.
     (electra : .pectra ≤ fork)
+    -- Take a property `invariant` of states.
     (invariant : BeaconState preset fork → Prop)
+    -- Each operation from a state with the invariant has calls with the properties below.
     (localTrace : ∀ s item t, operation s item = .ok t → invariant s →
       ∃ calls : List (IndexedDepartureCall preset config),
+        -- The calls trace the exit queue from `s` to `t`.
         DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
           (calls.map (·.call)) (t.earliestExitEpoch electra) (t.exitBalanceToConsume electra) ∧
+        -- They cover each newly assigned exit, and their entries join the partial withdrawals.
         DepartureCoverage s t calls ∧ PartialsAppended electra s t calls ∧
+        -- Each call has the exit churn limit of `s` as its rate.
         ∀ called ∈ calls, exitChurnLimitAtFork config s = .ok called.call.rate ∧
+          -- It starts at the activation exit epoch of the current epoch of `s`.
           computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first)
+    -- Each operation keeps each validator at its position, with its assigned epochs.
     (lifecycle : ∀ s item t, operation s item = .ok t → RegistryLifecycle s t)
+    -- Each operation from the invariant keeps activity, effective balances, slot and invariant.
     (frame : ∀ s item t, operation s item = .ok t → invariant s →
       SitePrefix s t ∧ t.slot = s.slot ∧ invariant t)
     {items : List α} {s t : BeaconState preset fork}
+    -- The operations on `items` take `s` to `t`, and `s` has the invariant.
     (ok : items.foldlM operation s = .ok t) (initial : invariant s) :
+    -- There are exit calls with the properties below.
     ∃ calls : List (IndexedDepartureCall preset config),
+      -- The calls trace the exit queue from `s` to `t`.
       DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
         (calls.map (·.call)) (t.earliestExitEpoch electra) (t.exitBalanceToConsume electra) ∧
+      -- They cover each newly assigned exit, and their entries join the partial withdrawals.
       DepartureCoverage s t calls ∧ PartialsAppended electra s t calls ∧
+      -- Each call reads some state `site`.
       ∀ called ∈ calls, ∃ site : BeaconState preset fork,
-        SitePrefix s site ∧ site.slot = s.slot ∧ invariant site ∧
+        -- From `s` to `site`, the registry never shrinks, and activity and effective balances stay.
+        SitePrefix s site ∧
+        -- The slot of `site` is that of `s`.
+        site.slot = s.slot ∧
+        -- The invariant holds at `site`.
+        invariant site ∧
+        -- The rate of the call is the exit churn limit of `site`.
         exitChurnLimitAtFork config site = .ok called.call.rate ∧
+        -- The first epoch of the call is the activation exit epoch of the current epoch of `site`.
         computeActivationExitEpoch preset (getCurrentEpoch site) = .ok called.call.first := by
   induction items generalizing s with
   | nil =>
@@ -849,6 +870,7 @@ private theorem callsFrom_of_sites {fork : Fork} {s : BeaconState preset fork}
 
 /-- Calls that read a state with the slot of `s` start no earlier than the epoch of `s`. -/
 private theorem exit_sites_bounds {fork : Fork} {s : BeaconState preset fork}
+    -- The fork is before PQ.
     (early : fork < .pq)
     -- The exit churn limit of `s`, when it is computed, is at most `exitCap`.
     (exitCap : Nat) (below : ExitRateBelow config exitCap s)
@@ -3258,16 +3280,27 @@ private theorem setsKept_updateRegistryEntryElectra {fork : Fork} {s t : BeaconS
 
 The registry pass keeps the attesting sets and writes registry entries in place. -/
 private theorem registry_fold_exit_sites_framed {fork : Fork} {s t : BeaconState preset fork}
+    -- The fork is Electra or later, and each registry position of `s` fits a 64-bit index.
     (electra : .pectra ≤ fork) (indexable : s.RegistryIndexable) {activation : Epoch}
     {indices : List Nat}
+    -- The activation epoch is past the epoch of `s` plus the longest seed lookahead.
     (later : (getCurrentEpoch s).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < activation.toNat)
+    -- The registry updates at `indices` take `s` to `t`.
     (ok : indices.foldlM (updateRegistryEntryElectra config activation) s = .ok t) :
+    -- There are exit calls with the properties below.
     ∃ calls : List (IndexedDepartureCall preset config),
+      -- The calls trace the exit queue from `s` to `t`.
       DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
         (calls.map (·.call)) (t.earliestExitEpoch electra) (t.exitBalanceToConsume electra) ∧
+      -- They cover each newly assigned exit.
       DepartureCoverage s t calls ∧
+      -- Each call reads some state `site`.
       ∀ called ∈ calls, ∃ site : BeaconState preset fork,
-        SitePrefix s site ∧ SiteFrame s site ∧
+        -- From `s` to `site`, the registry never shrinks, and activity and effective balances stay.
+        SitePrefix s site ∧
+        -- The state `site` has the attesting sets and the registry size of `s`.
+        SiteFrame s site ∧
+        -- The rate of the call is the exit churn limit of `site`.
         exitChurnLimitAtFork config site = .ok called.call.rate := by
   have lifecycle : ∀ (a : BeaconState preset fork) (index : Nat) (b : BeaconState preset fork),
       updateRegistryEntryElectra config activation a index = .ok b → RegistryLifecycle a b := by
@@ -3454,14 +3487,22 @@ From PQ they write no queue and no exit.
 
 From PQ the stages before the registry pass keep the attesting sets. -/
 private theorem epoch_departures {fork : Fork} {s t : BeaconState preset fork}
+    -- The fork is Electra or later, and each registry position of `s` fits a 64-bit index.
     (electra : .pectra ≤ fork) (indexable : s.RegistryIndexable)
+    -- The epoch transition takes `s` to `t`.
     (ok : processEpoch config checks s = .ok t) :
+    -- There are exit calls with the properties below.
     ∃ calls : List (IndexedDepartureCall preset config),
+      -- The calls cover each newly assigned exit.
       DepartureCoverage s t calls ∧
+      -- They trace the exit queue from `s` to `t`.
       DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
         (calls.map (·.call)) (t.earliestExitEpoch electra) (t.exitBalanceToConsume electra) ∧
+      -- The epoch of the consolidation queue stays.
       t.earliestConsolidationEpoch electra = s.earliestConsolidationEpoch electra ∧
+      -- The balance to consume of the consolidation queue stays.
       t.consolidationBalanceToConsume electra = s.consolidationBalanceToConsume electra ∧
+      -- Each call has the exit churn limit of `s` as its rate.
       ∀ called ∈ calls, exitChurnLimitAtFork config s = .ok called.call.rate := by
   obtain ⟨rewarded, registered, head, entriesOk, tail⟩ := processEpoch_registryCut ok
   -- The stages before the registry pass keep the slot, the registry, the queues and the sets.

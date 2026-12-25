@@ -171,9 +171,11 @@ inductive BackfillEnvelopeError where
 /-- Gloas `verify_backfilled_execution_payload_envelope`.
 
 The envelope of a block is checked against that block and its child in the canonical chain. -/
-def verifyBackfilledExecutionPayloadEnvelope {nextConsensusFork : Base.Fork} (gloas : .glamsterdam ≤ fork)
+def verifyBackfilledExecutionPayloadEnvelope {nextConsensusFork : Base.Fork}
+    (gloas : .glamsterdam ≤ fork)
     (nextGloas : .glamsterdam ≤ nextConsensusFork) (block : BeaconBlock preset fork)
-    (nextBlock : BeaconBlock preset nextConsensusFork) (envelope : ExecutionPayloadEnvelope preset fork)
+    (nextBlock : BeaconBlock preset nextConsensusFork)
+    (envelope : ExecutionPayloadEnvelope preset fork)
     (engine : ExecutionEngine preset fork) : Except BackfillEnvelopeError Unit := do
   -- The child of the block in the canonical chain builds on the payload of the envelope.
   let nextBid := (nextBlock.body.signedExecutionPayloadBid nextGloas).message

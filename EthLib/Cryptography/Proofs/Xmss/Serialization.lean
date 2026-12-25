@@ -110,7 +110,8 @@ theorem decodePublicKey_encodePublicKey (pk : PublicKey) :
     decodePublicKey (encodePublicKey pk) = .ok pk := by
   have held := Holds.refl (encodePublicKey pk)
   unfold encodePublicKey at held
-  have size : (bytesOfVector pk.root.bytes ++ bytesOfVector pk.publicParam.bytes).size = PUB_KEY_SIZE := by
+  have size :
+      (bytesOfVector pk.root.bytes ++ bytesOfVector pk.publicParam.bytes).size = PUB_KEY_SIZE := by
     simp [PUB_KEY_SIZE, DIGEST_LEN, PUBLIC_PARAM_LEN]
   unfold decodePublicKey encodePublicKey
   rw [ite_eq_left_of_eq_true _ _ (eq_true size)]

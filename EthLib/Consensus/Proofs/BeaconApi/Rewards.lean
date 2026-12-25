@@ -1521,6 +1521,7 @@ private theorem netDelta_of_lt {deltas : RewardsAndPenalties} {i n : Nat}
 /-- One scaling of `scaleOrbitDeltas` keeps the number of entries. -/
 private theorem scaleOrbit_size {values out : Array Gwei} {index : ValidatorIndex} {C : UInt64}
     {K : Nat}
+    -- Replacing the entry at `index` by its value times `C` over `K` succeeds with `out`.
     (ok : (if inside : index.toNat < values.size then do
         let scaled ← liftAccessor (liftArith do
           Uint64.divChecked (← Uint64.mulChecked values[index.toNat] C) (← Uint64.ofNatChecked K))
@@ -2280,12 +2281,18 @@ theorem idealAttestationRewards_lt_of_altair (altair : .altair ≤ fork)
 
 It assumes that the inactivity penalty quotient of the fork is at least 2. -/
 private theorem response_ne_range_of_flags (altair : .altair ≤ fork)
+    -- The inactivity penalty quotient of the fork is at least 2.
     (quotient : 2 ≤ (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
+    -- The request names an epoch and the validators `ids`.
     (config : Config) (epoch : Epoch) (ids : List ValidatorId)
+    -- Take the state before the rewards, and each entry of the rewards that it gives.
     (bounds : ∀ s, stateBeforeRewards config state = .ok s →
       ∀ es, attestationRewards config s ids = .ok es → ∀ e ∈ es,
+        -- The head and target rewards of the entry fit signed 64-bit integers.
         -2^63 ≤ e.head ∧ e.head < 2^63 ∧ -2^63 ≤ e.target ∧ e.target < 2^63 ∧
+        -- Its source reward fits too.
         -2^63 ≤ e.source ∧ e.source < 2^63) :
+    -- The response is not the error of a reward out of range.
     attestationRewardsResponse config state epoch ids ≠ .error rewardOutOfRange := by
   intro refused
   obtain ⟨-, -, -, rewarded, ideal, entries, prepared, idealed, answered, unfit⟩ :=

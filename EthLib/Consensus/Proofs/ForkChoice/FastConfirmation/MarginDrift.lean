@@ -1133,14 +1133,21 @@ Before PQ it bounds the active rise by joins plus the effective rises.
 The effective rises are those of the positions unslashed and slashed in the later state. -/
 private theorem activeRise_le_of_balanceRise (early : fork < .pq)
     {source : BeaconState preset fork} {rise slashedRise : ℕ}
+    -- The seed lookahead is at least four epochs.
     (lookahead : 4 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- Within four epochs, the positions unslashed later rise by at most `rise`.
     (rises : RunBalanceRiseWithin (config := config) (checks := checks) (J := J) source rise)
+    -- Within four epochs, the positions slashed later rise by at most `slashedRise`.
     (slashedRises : RunSlashedRiseWithin (config := config) (checks := checks) (J := J) source
       slashedRise)
     {state : BeaconState preset fork}
+    -- A run leads from the source to the state.
     (run : Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩))
+    -- The state is at most four epochs after the source.
     (gap : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4)
+    -- No honest validator is slashed in the state.
     (clean : ∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) :
+    -- The active stake rises by at most the scheduled activations plus the two bounds.
     activeRise source state ≤ activationReserveWithin source 4 + (rise + slashedRise) := by
   have off : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt early
   obtain ⟨later, kept⟩ := activeKept_four early lookahead run gap
@@ -1283,17 +1290,28 @@ From PQ it is omitted there from the sets of the state's epoch and the next.
 
 Or the store is more than one epoch past both states, and it is omitted from the state's core. -/
 private theorem omitted_of_dropped (pq : .pq ≤ fork)
+    -- The state can follow the source by slots and blocks.
     {source state : BeaconState preset fork} (kept : RunKept source state)
     {balances : List (ValidatorIndex × Gwei)}
+    -- The voters of fork choice in the state, with their balances, are `balances`.
     (stateRead : Store.forkChoiceBalances state = .ok balances)
+    -- Each registry position of the source fits a 64-bit index.
     (sourceIndexable : source.RegistryIndexable) {v : ValidatorIndex}
+    -- The validator `v` is a voter of fork choice in the source.
     (counted : v ∈ ((Store.forkChoiceBalances source).toOption.getD []).map (·.1))
+    -- It is not slashed in the state.
     (unslashed : (slashedFlagAt state v.toNat).getD false = false)
+    -- It is not a voter of fork choice in the state.
     (dropped : v ∉ balances.map (·.1)) :
+    -- Either `v` is a voter of the source's window, and not active in the epoch of the state.
     (v ∈ windowVoters source ∧ v ∉ getActiveValidatorIndices state (getCurrentEpoch state) ∧
+        -- It is not active in the next epoch either.
         v ∉ getActiveValidatorIndices state (getCurrentEpoch state + 1)) ∨
+      -- Or the attesting set of the source at its epoch is `now`.
       ∃ now final, getAttestingSet source pq (getCurrentEpoch source) = .ok now ∧
+        -- The attesting set of the state at its epoch is `final`.
         getAttestingSet state pq (getCurrentEpoch state) = .ok final ∧
+        -- The validator `v` is in the core of `now`, and not in that of `final`.
         v ∈ now.core.data.toList ∧ v ∉ final.core.data.toList := by
   -- The source counts the voter, so its read succeeded and names it.
   cases sourceRead : Store.forkChoiceBalances source with

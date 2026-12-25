@@ -337,10 +337,14 @@ theorem processBuilderExitRequest_cases {request : BuilderExitRequest}
 private theorem addBuilderToRegistry_registry {pubkey : BLSPubkey} {version : UInt8}
     {executionAddress : ExecutionAddress} {amount : Gwei} {slot : Slot}
     {xmssPubkey : XMSSPubkey}
+    -- Adding the builder to the registry of `state` succeeds with `after`.
     (computed : addBuilderToRegistry state gloas pubkey version executionAddress amount slot
       xmssPubkey = .ok after) :
+    -- Only the builder registry changes.
     (∃ builders, after = { state with builders }) ∧
+      -- The builder registry does not get shorter.
       (state.builders gloas).data.size ≤ (after.builders gloas).data.size ∧
+      -- It gets longer by at most one entry.
       (after.builders gloas).data.size ≤ (state.builders gloas).data.size + 1 := by
   refine ⟨?_, builders_size_addBuilderToRegistry computed⟩
   simp only [addBuilderToRegistry, bind_ok_iff] at computed

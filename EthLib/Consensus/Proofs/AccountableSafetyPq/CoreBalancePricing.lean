@@ -132,11 +132,16 @@ theorem Run.scoresAtMost {checks : SignatureChecks} {x y : ForkedBeaconState pre
 
 The churned deposits are those it credits inside the churn. -/
 theorem processPendingDeposits_processed_add_carry_le {fork : Fork} {checks : SignatureChecks}
+    -- The states share one fork, which is Electra or later.
     {state after : BeaconState preset fork} {electra : .pectra ≤ fork}
+    -- The function `applyOne` applies one deposit to a state, and may fail.
     {applyOne : BeaconState preset fork → PendingDeposit →
       Except TransitionError (BeaconState preset fork)}
+    -- Processing the pending deposits of `state` succeeds with `after`.
     (computed : processPendingDeposits config checks state electra applyOne = .ok after) :
+    -- The deposit churn limit of `state` is some amount `churn`.
     ∃ (churn processed : Gwei), depositChurnLimitAtFork config state = .ok churn ∧
+      -- The amount `processed` and the balance left at `after` fit that of `state` plus `churn`.
       processed.toNat + (after.depositBalanceToConsume electra).toNat ≤
         (state.depositBalanceToConsume electra).toNat + churn.toNat := by
   obtain ⟨_, churn, available, _, pass, _, carried, _, churnOk, availableOk, _, passOk, rfl, _,

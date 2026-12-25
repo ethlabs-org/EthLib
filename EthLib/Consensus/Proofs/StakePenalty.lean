@@ -89,28 +89,41 @@ Here `e` is the effective balance and `B Q` the score bias times the penalty quo
 
 The rate is `w F B Q + 64 R score`, for the weight `w` of the source and target flags. -/
 theorem penaltyEntries_rate_le (altair : .altair ≤ fork) (indexable : state.RegistryIndexable)
+    -- The total that the base rewards read is `total`.
     {total : Gwei} (based : getBaseRewardTotal config state = .ok total)
     {source target head inactivity : RewardsAndPenalties}
+    -- The deltas of the source flag are `source`.
     (sourceOk : getFlagIndexDeltas config state altair ⟨0, by decide⟩ = .ok source)
+    -- The deltas of the target flag are `target`.
     (targetOk : getFlagIndexDeltas config state altair ⟨1, by decide⟩ = .ok target)
+    -- The deltas of the head flag are `head`.
     (headOk : getFlagIndexDeltas config state altair ⟨2, by decide⟩ = .ok head)
+    -- The inactivity penalty deltas are `inactivity`.
     (inactivityOk : getInactivityPenaltyDeltas config state = .ok inactivity)
+    -- The position `j` is in the registry, and `R` is positive.
     {j : Nat} (inside : j < state.validators.data.size) {R : Nat} (positive : 0 < R)
+    -- The number `R` is at most the integer square root of `total`.
     (root : R ≤ total.toNat.sqrt)
+    -- The score bias `B` times the penalty quotient `Q` of the fork is positive.
     (quotient : 0 < config.INACTIVITY_SCORE_BIAS.toNat *
       (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat) :
+    -- Either the four penalties at `j` are all 0.
     (source.penalties.getD j 0).toNat + (target.penalties.getD j 0).toNat +
         (head.penalties.getD j 0).toNat + (inactivity.penalties.getD j 0).toNat = 0 ∨
+      -- Or `64 * R * (B * Q)` times the sum of the four penalties has the bound below.
       (64 * R * (config.INACTIVITY_SCORE_BIAS.toNat *
           (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)) *
         ((source.penalties.getD j 0).toNat + (target.penalties.getD j 0).toNat +
           (head.penalties.getD j 0).toNat + (inactivity.penalties.getD j 0).toNat) ≤
+      -- The bound is the effective balance at `j` times the rate.
       state.validators.data[j].effectiveBalance.toNat *
+        -- The rate starts with the source and target weights, times the reward factor and `B * Q`.
         (((participationFlagWeight fork ⟨0, by decide⟩).toNat +
             (participationFlagWeight fork ⟨1, by decide⟩).toNat) *
           preset.BASE_REWARD_FACTOR.toNat *
           (config.INACTIVITY_SCORE_BIAS.toNat *
             (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat) +
+        -- It adds `64 * R` times the inactivity score at `j`, or 0 without a score.
         64 * R * (((state.inactivityScores altair).data[j]?.map UInt64.toNat).getD 0)) := by
   rcases penaltyEntries_le altair indexable based sourceOk targetOk headOk inactivityOk inside with
     zero | ⟨base, _, baseOk, sum⟩

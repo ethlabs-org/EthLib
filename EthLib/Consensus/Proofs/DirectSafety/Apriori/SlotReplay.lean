@@ -824,7 +824,8 @@ private theorem reservedReplay_slotStep :
       reservedReplay_slot_last (eventPosition := eventPosition)
         (paymentPosition := paymentPosition) (callPosition := callPosition) shared pre genesis
         caps twoSlots delayTwo electra
-        (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) endEpoch run.cachedOk epochedOk sum last middleOk
+        (Nat.lt_of_le_of_lt (Step.slot ok).chainStep.fork_le early) endEpoch run.cachedOk
+        epochedOk sum last middleOk
         recordOk reserve assignment erasure prior retired cover future fresh provenance
         initialZero
     obtain ⟨_, _, upgraded, upgradeReplay, _, upgradeRetired, upgradeCover, upgradeFuture⟩ :=

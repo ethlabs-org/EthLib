@@ -935,13 +935,21 @@ private theorem _root_.EthLib.Consensus.Run.departure_origin_of_fresh
 From PQ it may since have moved outside the queue. -/
 private theorem _root_.EthLib.Consensus.Run.departure_origin
     {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    -- The position `i` is in the registry of `x`.
     (i : Nat) (inside : i < x.state.validators.data.size)
+    -- The validator at position `i` of `y` is `v`.
     (v : Validator) (found : y.state.validators.data[i]? = some v)
+    -- The exit epoch of `v` is assigned.
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    -- Either `x` holds a validator `old` at the position.
     (∃ old, x.state.validators.data[i]? = some old ∧
+      -- It has the exit epoch of `v`, or from Izar `v` exits at the Izar fork epoch.
       (old.exitEpoch = v.exitEpoch ∨ (.izar ≤ y.fork ∧ v.exitEpoch = config.IZAR_FORK_EPOCH))) ∨
+      -- Or the run has a departure charge of the position.
       ∃ charge ∈ tail.departureCharges, charge.index = i ∧
+        -- The charge has the exit epoch of `v`.
         (charge.epoch = v.exitEpoch.toNat ∨
+          -- Or, from Izar, `v` exits at the Izar fork epoch.
           (.izar ≤ y.fork ∧ v.exitEpoch = config.IZAR_FORK_EPOCH)) :=
   -- The registry never shrinks, so no step of the run appends at the position.
   tail.departure_origin_of_fresh i (fun step member _ large _ => by

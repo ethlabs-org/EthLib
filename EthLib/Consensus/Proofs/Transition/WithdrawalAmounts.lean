@@ -441,26 +441,42 @@ Then it moves on to the next validator. -/
 private theorem getValidatorsSweepWithdrawals_loop_step {prior : Array Withdrawal} {epoch : Epoch}
     {count limit visits : Nat} {withdrawals : Array Withdrawal} {next : WithdrawalIndex}
     {index : ValidatorIndex} {processed : Nat} {result : WithdrawalsPart}
+    -- The withdrawals so far are fewer than the limit.
     (room : ¬limit ≤ prior.size + withdrawals.size)
+    -- The sweep, with at least one visit left, returns `result`.
     (computed : getValidatorsSweepWithdrawals.loop state prior epoch count limit (visits + 1)
       withdrawals next index processed = .ok result) :
+    -- One visit reads the values below, and goes on from the values it leaves.
     ∃ validator left cap appended following following',
+      -- The validator at `index` is `validator`.
       getValidator state index = .ok validator ∧
+      -- Its balance after the withdrawals so far is `left`.
       getBalanceAfterWithdrawals state index (prior ++ withdrawals) = .ok left ∧
+      -- The cap that the sweep reads for it is `cap`.
       SweepCap state index validator cap ∧
+      -- Either it is fully withdrawable.
       ((isFullyWithdrawableValidator fork validator left epoch = true ∧
+          -- The sweep then appends a withdrawal of all that is left.
           appendWithdrawal withdrawals next index (withdrawalAddress fork validator)
             left = .ok (appended, following)) ∨
+        -- Or it is not fully withdrawable.
         (isFullyWithdrawableValidator fork validator left epoch = false ∧
+          -- It has a withdrawal address, an effective balance at the cap, and more than that left.
           (hasWithdrawalAddress fork validator && validator.effectiveBalance == cap &&
             decide (cap < left)) = true ∧
+          -- The sweep then appends a withdrawal of what is above the cap.
           appendWithdrawal withdrawals next index (withdrawalAddress fork validator)
             (left - cap) = .ok (appended, following)) ∨
+        -- Or it is not fully withdrawable.
         (isFullyWithdrawableValidator fork validator left epoch = false ∧
+          -- One of the three conditions of a partial withdrawal fails.
           (hasWithdrawalAddress fork validator && validator.effectiveBalance == cap &&
             decide (cap < left)) = false ∧
+          -- The withdrawals and the next withdrawal index then stay.
           appended = withdrawals ∧ following = next)) ∧
+      -- The index after `index` is `following'`.
       liftAccessor (liftArith (addChecked index 1)) = .ok following' ∧
+      -- The sweep goes on from there, modulo the count, with one visit less and the same result.
       getValidatorsSweepWithdrawals.loop state prior epoch count limit visits appended following
         (following'.toNat % count).toUInt64 (processed + 1) = .ok result := by
   simp only [getValidatorsSweepWithdrawals.loop, room, ↓reduceIte] at computed

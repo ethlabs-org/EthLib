@@ -100,7 +100,8 @@ def verifyExecutionPayloadEnvelopeSignature (config : Config) (checks : Signatur
     -- The signature verifies under the key of the signer, in the current epoch.
     let pubkey ← envelopeSignerKey state gloas signed.message.builderIndex
     let signingRoot ← builderSigningRoot config state signed.message
-    return checks.verify pubkey (bytesOfVector signingRoot) (signed.signature (Nat.lt_of_not_le izar))
+    return checks.verify pubkey (bytesOfVector signingRoot)
+      (signed.signature (Nat.lt_of_not_le izar))
 
 /-- From Gloas: the payload request of an envelope, for the execution layer.
 

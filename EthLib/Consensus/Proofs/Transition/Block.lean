@@ -236,11 +236,16 @@ theorem processRandao_eq {config : Config} {checks : SignatureChecks}
 /-- Before Izar the reveal is the proposer's signature of the current epoch in the RANDAO domain.
 -/
 theorem randaoRevealValid_of_lt_pq {config : Config} {checks : SignatureChecks}
+    -- The fork is before Izar.
     (before : fork < .izar) (state : BeaconState preset fork) (body : BeaconBlockBody preset fork)
     (index : ValidatorIndex) (proposer : Validator) :
+    -- The check of the reveal runs the steps below.
     randaoRevealValid config checks state body index proposer = (do
+      -- The domain is the RANDAO domain of the state.
       let domain ← liftAccessor (getDomain config state DOMAIN_RANDAO)
+      -- The signing root is that of the current epoch under the domain.
       let signingRoot ← liftSsz (computeSigningRoot (getCurrentEpoch state) domain)
+      -- The key of the proposer verifies the reveal over the signing root.
       return checks.verify proposer.pubkey (bytesOfVector signingRoot)
         (body.randaoReveal before)) := by
   simp only [randaoRevealValid, before, ↓reduceDIte]

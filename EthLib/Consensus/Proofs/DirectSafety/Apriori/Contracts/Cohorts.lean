@@ -709,7 +709,8 @@ private theorem firstUpdate_of_guarded_slot_regime
     aligned small early (by omega) i v u w initial located final unslashed clean advanceOk decreases
     ordered prefixReplay (short_window_of_guardWith guard endpoint edge) localEndpoint retained
     (fun found replay => no_crossing_of_regime_any_fork shared pre genesis caps (.slot ok)
-      (step_regime regime pre .nil) (Nat.lt_trans early (by decide)) replay) trace balance unflagged debt capped covered
+      (step_regime regime pre .nil) (Nat.lt_trans early (by decide)) replay)
+    trace balance unflagged debt capped covered
   exact ⟨first⟩
 /-- An unslashed key that drops on a guarded branch and exits after it has a first update. -/
 private theorem firstUpdate_of_firstDown_regime
@@ -1019,11 +1020,17 @@ private theorem replay_and_drop_of_heq
   exact ⟨rfl, Iff.rfl⟩
 private theorem NewCohortCuts.stopped_replay
     {x y : ForkedBeaconState preset} {tail : Run config checks x y}
+    -- The cuts `ledger` of the branch, and its new cohort on them.
     {ledger : LedgerCuts tail} (cohort : NewCohortCuts tail high ledger)
+    -- The keys at `y` are distinct, and `y` is before Izar.
     (unique : PubkeysDistinct y.state) (early : y.fork < .izar)
+    -- Each position of the registry at `y` fits a 64-bit index.
     (indexable : y.state.RegistryIndexable)
+    -- The key `i` is on the boundary or departed.
     (member : i ∈ cohort.boundary ∪ cohort.departed) :
+    -- The run to the cut of `i` and the run to its stop have the same balance events.
     (ledger.headRun i).balanceEvents high = (ledger.stops i).pre.balanceEvents high ∧
+      -- The effective balance of `i` has a first fall on one run exactly when it has on the other.
       (FirstDown (ledger.headRun i) i ↔ FirstDown (ledger.stops i).pre i) := by
   obtain ⟨_, v, w, _before, after, _active, _unset, _assigned, inactive⟩ :=
     cohort.charged_cohort_of_indexable unique early indexable member

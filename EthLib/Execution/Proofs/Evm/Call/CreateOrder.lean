@@ -168,9 +168,12 @@ private theorem viewOf_prepareCreation {fork : Fork} {tx prepared : TransactionS
     (guard : (tx.getAccount address).nonce ≠ MAX_NONCE)
     -- The preparation of the address succeeds with `prepared`.
     (h : prepareCreation fork tx address = .ok prepared) :
+    -- The view after the preparation depends on the fork.
     viewOf prepared = if fork ≥ .spuriousDragon then
+        -- From Spurious Dragon, the storage is wiped, the creation marked and the nonce raised.
         (((viewOf tx).wipe address).markCreated address).setAccount address
           (some { tx.getAccount address with nonce := (tx.getAccount address).nonce + 1 })
+      -- Before, the storage is wiped and the creation marked.
       else ((viewOf tx).wipe address).markCreated address := by
   rcases prepareCreation_eq_ok h with ⟨hfork, hinc⟩ | ⟨hfork, rfl⟩
   · rw [ite_eq_left hfork,

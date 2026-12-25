@@ -359,36 +359,58 @@ theorem lt_two_mul_honest_supportersOf_of_weighed {J : Set ValidatorIndex}
     {balanceSource : BeaconState preset fork} {currentSlot firstSlot lastSlot startSlot : Slot}
     {block parentBlock : BeaconBlock preset fork}
     {proposerScore maximumSupport discount adversary : Gwei}
+    -- The registry positions of the balance source fit 64-bit indices.
     (indexable : balanceSource.RegistryIndexable)
+    -- The current slot of the store is `currentSlot`.
     (slotOk : store.getCurrentSlot config = .ok currentSlot)
+    -- The store holds `block` at `root`.
     (blockOk : store.block root = .ok block)
+    -- The parent of `block` is `parentBlock`.
     (parentOk : store.block block.parentRoot = .ok parentBlock)
+    -- The proposer score of the balance source is `proposerScore`.
     (boostOk : computeProposerScore config balanceSource = .ok proposerScore)
+    -- The slot after that of the parent is `firstSlot`.
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
+    -- The slot before the current slot is `lastSlot`.
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
+    -- The committee weight from `firstSlot` to `lastSlot` is `maximumSupport`.
     (maximumOk : store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot
       lastSlot = .ok maximumSupport)
+    -- The support discount for the empty slots before the block is `discount`.
     (discountOk : store.computeEmptySlotSupportDiscount config head balanceSource root =
       .ok discount)
+    -- The adversarial weight of the block is `adversary`.
     (adversaryOk : store.getAdversarialWeight config head balanceSource root = .ok adversary)
+    -- That is also the adversarial weight from `startSlot` to `lastSlot`.
     (rangeOk : store.computeAdversarialWeight config head balanceSource startSlot lastSlot =
       .ok adversary)
+    -- The block is one-confirmed, with the tally of the balance source.
     (confirmed : store.isOneConfirmed config optimistic head balanceSource
       (store.tallyVotes balanceSource) root = .ok true)
+    -- The set `W` has each supporter of the pending node of `root`.
     (supportersIn : store.supportersOf balanceSource ⟨root, .pending⟩ ⊆ W)
+    -- The set `W` has each active member of the committees from `startSlot` to `lastSlot`.
     (membersIn : ∀ participants,
       store.getCommitteesBetweenSlots config head startSlot lastSlot = .ok participants →
         activeMembers balanceSource participants ⊆ W)
+    -- The committee weight of those slots is at least the stake of `W`.
     (weighed : ∀ weight, store.computeCommitteeWeightBetweenSlots config head balanceSource
       startSlot lastSlot = .ok weight →
       stake (fun v => balanceAt balanceSource v.toNat) W ≤ weight.toNat)
+    -- Each effective balance of the source is a whole number of increments.
     (aligned : EffectiveBalancesAligned balanceSource)
+    -- The increment is a multiple of 100 Gwei.
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
+    -- No equivocating validator of the store is in `J`.
     (dishonest : ∀ v ∈ store.equivocatingIndices, v ∉ J)
+    -- The part of `W` outside `J` holds at most the Byzantine threshold, a percentage of its stake.
     (byzantine : ByzantineStakeAtMost (fun v => balanceAt balanceSource v.toNat) W J
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100) :
+    -- The maximum support plus the proposer score is less than the sum below.
     maximumSupport.toNat + proposerScore.toNat <
+      -- The sum is the discount plus twice a stake.
       discount.toNat + 2 * stake (fun v => balanceAt balanceSource v.toNat)
+        -- The stake is that of the supporters of the pending node of `root` in `J`.
         {v ∈ store.supportersOf balanceSource ⟨root, .pending⟩ | v ∈ J} := by
   apply honest_supporters_of_weighed indexable slotOk blockOk parentOk boostOk firstOk lastOk
     maximumOk discountOk adversaryOk rangeOk confirmed supportersIn weighed aligned increment
@@ -402,34 +424,55 @@ theorem lt_two_mul_honest_supportersOf_of_counted {J : Set ValidatorIndex}
     {currentSlot firstSlot lastSlot startSlot : Slot} {block parentBlock : BeaconBlock preset fork}
     {participants : Std.TreeSet ValidatorIndex}
     {proposerScore maximumSupport discount adversary : Gwei}
+    -- The registry positions of the balance source fit 64-bit indices.
     (indexable : balanceSource.RegistryIndexable)
+    -- The current slot of the store is `currentSlot`.
     (slotOk : store.getCurrentSlot config = .ok currentSlot)
+    -- The store holds `block` at `root`.
     (blockOk : store.block root = .ok block)
+    -- The parent of `block` is `parentBlock`.
     (parentOk : store.block block.parentRoot = .ok parentBlock)
+    -- The proposer score of the balance source is `proposerScore`.
     (boostOk : computeProposerScore config balanceSource = .ok proposerScore)
+    -- The slot after that of the parent is `firstSlot`.
     (firstOk : addChecked parentBlock.slot 1 = .ok firstSlot)
+    -- The slot before the current slot is `lastSlot`.
     (lastOk : subChecked currentSlot 1 = .ok lastSlot)
+    -- The committee weight from `firstSlot` to `lastSlot` is `maximumSupport`.
     (maximumOk : store.computeCommitteeWeightBetweenSlots config head balanceSource firstSlot
       lastSlot = .ok maximumSupport)
+    -- The support discount for the empty slots before the block is `discount`.
     (discountOk : store.computeEmptySlotSupportDiscount config head balanceSource root =
       .ok discount)
+    -- The adversarial weight of the block is `adversary`.
     (adversaryOk : store.getAdversarialWeight config head balanceSource root = .ok adversary)
+    -- That is also the adversarial weight from `startSlot` to `lastSlot`.
     (rangeOk : store.computeAdversarialWeight config head balanceSource startSlot lastSlot =
       .ok adversary)
+    -- The members of the committees from `startSlot` to `lastSlot` are `participants`.
     (participantsOk : store.getCommitteesBetweenSlots config head startSlot lastSlot =
       .ok participants)
+    -- The block is one-confirmed, with the tally of the balance source.
     (confirmed : store.isOneConfirmed config optimistic head balanceSource
       (store.tallyVotes balanceSource) root = .ok true)
+    -- Each supporter of the pending node of `root` is one of these members.
     (supportersIn : ∀ v ∈ store.supportersOf balanceSource ⟨root, .pending⟩,
       v ∈ participants)
+    -- Each effective balance of the source is a whole number of increments.
     (aligned : EffectiveBalancesAligned balanceSource)
+    -- The increment is a multiple of 100 Gwei.
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
+    -- No equivocating validator of the store is in `J`.
     (dishonest : ∀ v ∈ store.equivocatingIndices, v ∉ J)
+    -- The counted members outside `J` hold at most the Byzantine threshold, a stake percentage.
     (byzantine : ByzantineStakeAtMost (fun v => balanceAt balanceSource v.toNat)
       (countedMembers balanceSource participants) J
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100) :
+    -- The maximum support plus the proposer score is less than the sum below.
     maximumSupport.toNat + proposerScore.toNat <
+      -- The sum is the discount plus twice a stake.
       discount.toNat + 2 * stake (fun v => balanceAt balanceSource v.toNat)
+        -- The stake is that of the supporters of the pending node of `root` in `J`.
         {v ∈ store.supportersOf balanceSource ⟨root, .pending⟩ | v ∈ J} := by
   refine honest_supporters_of_weighed indexable slotOk blockOk parentOk boostOk firstOk lastOk
     maximumOk discountOk adversaryOk rangeOk confirmed ?_ ?_ aligned increment dishonest

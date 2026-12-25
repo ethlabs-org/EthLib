@@ -138,16 +138,23 @@ theorem MeasuredParticipationLeActive.of_reads {state : BeaconState preset fork}
 
 /-- Altair `get_flag_index_deltas`: a share of at most one cannot raise a weighted base reward. -/
 theorem getFlagIndexDeltas_le_of_measured {config : Config} {state : BeaconState preset fork}
+    -- The fork is Altair or later, and the registry is within its limit.
     {altair : .altair ≤ fork} (within : state.RegistryWithinLimit)
+    -- Before PQ, the measured balance of each flag is at most the active balance.
     (measured : fork < .pq → MeasuredParticipationLeActive state altair) {bound : Nat}
+    -- Each base reward of the registry is at most `bound`.
     (baseLe : ∀ {baseTotal base : Gwei} {index : ValidatorIndex},
       index.toNat < state.validators.data.size → getBaseRewardTotal config state = .ok baseTotal →
       getBaseReward state baseTotal index = .ok base → base.toNat ≤ bound)
     {flag : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
+    -- The deltas of the flag are `rewards` and `penalties`.
     (computed : getFlagIndexDeltas config state altair flag = .ok { rewards, penalties })
+    -- The position `j` is in the registry.
     (j : Nat) (inside : j < state.validators.data.size) :
+    -- The reward times the weight denominator is at most `bound` times the weight of the flag.
     (rewards.getD j 0).toNat * WEIGHT_DENOMINATOR.toNat ≤
         bound * (participationFlagWeight fork flag).toNat ∧
+      -- The penalty times the weight denominator is at most `bound` times the weight of the flag.
       (penalties.getD j 0).toNat * WEIGHT_DENOMINATOR.toNat ≤
         bound * (participationFlagWeight fork flag).toNat := by
   obtain ⟨indices, p, n, _, listed, weighed, active, based, entries⟩ :=
@@ -288,14 +295,19 @@ theorem OrbitScaleFitAt.product_lt {state : BeaconState preset fork} {pq : .pq �
 
 Each unslashed orbit entry becomes `d * C / K`, and every other entry stays. -/
 theorem scaleOrbitDeltas_flag_ok {state : BeaconState preset fork} (pq : .pq ≤ fork)
+    -- The attesting sets are well formed, and the orbit fits the scale `scale`.
     (wellFormed : AttestingSetsWellFormed state) {scale : Nat} (fit : OrbitScaleFit state pq scale)
     {set : AttestingSet preset}
+    -- The attesting set of the previous epoch is `set`.
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
     {rewards penalties : Array Gwei}
+    -- The rewards and the penalties have one entry for each validator.
     (sizes : rewards.size = state.validators.data.size ∧
       penalties.size = state.validators.data.size)
+    -- Each entry times 64 is below `2^38 * 64`.
     (small : ∀ j < state.validators.data.size,
       (rewards.getD j 0).toNat * 64 < 2 ^ 38 * 64 ∧ (penalties.getD j 0).toNat * 64 < 2 ^ 38 * 64) :
+    -- The scaling succeeds, and scales the entries of the unslashed orbit members.
     scaleOrbitDeltas state pq { rewards, penalties } =
       .ok { rewards := set.scaledAtUnslashed state rewards
             penalties := set.scaledAtUnslashed state penalties } := by
@@ -595,8 +607,9 @@ theorem processRewardsAndPenalties_measure_le_pq {config : Config} {fork : Base.
       getUnslashedParticipatingIndices state altair flagIndex.val.toUInt64
           (getPreviousEpoch state) = .ok indices ∧
         getTotalBalance state indices = .ok (participatingBalance flagIndex))
-    -- Each raw reward of a flag is at most `r`.
+    -- Take a bound `r` for each flag.
     {r : Fin PARTICIPATION_FLAG_WEIGHTS.length → Nat}
+    -- Each raw reward of a flag is at most `r`.
     (bounded : ∀ flagIndex (d : RewardsAndPenalties),
       getFlagIndexDeltas config state altair flagIndex = .ok d →
       ∀ j < state.validators.data.size, (d.rewards.getD j 0).toNat ≤ r flagIndex) :
@@ -699,8 +712,9 @@ theorem processRewardsAndPenalties_measure_le_pq_scaled {config : Config} {fork 
         getTotalBalance state indices = .ok (participatingBalance flagIndex))
     -- The candidates are at most `scale` per orbit seat.
     {scale : Nat} (scaleFit : set.orbitCandidateCount.toNat ≤ scale * set.orbit.data.size)
-    -- The raw rewards of a flag at the orbit sum to at most `o`.
+    -- Take a bound `o` for each flag.
     {o : Fin PARTICIPATION_FLAG_WEIGHTS.length → Nat}
+    -- The raw rewards of a flag at the orbit sum to at most `o`.
     (orbitBounded : ∀ flagIndex (d : RewardsAndPenalties),
       getFlagIndexDeltas config state altair flagIndex = .ok d →
       (set.orbit.data.toList.map fun i => (d.rewards.getD i.toNat 0).toNat).sum ≤ o flagIndex) :

@@ -163,10 +163,15 @@ theorem forkChoiceBalances_ok_cases {state : BeaconState preset fork}
 
 It is counted: by a voter list, a member of it, and without one, active in the epoch. -/
 theorem mem_unslashedBalancesOf {state : BeaconState preset fork}
+    -- The registry positions fit 64-bit indices, and there may be a list of voters.
     (indexable : state.RegistryIndexable) {voters : Option (List ValidatorIndex)}
+    -- The validator `v` is in the unslashed balances that the voters select.
     {v : ValidatorIndex} (member : v ∈ (unslashedBalancesOf state voters).map (·.1)) :
+    -- The registry holds a validator at `v`.
     ∃ validator, state.validators.data[v.toNat]? = some validator ∧
+      -- That validator is not slashed.
       validator.slashed = false ∧
+      -- The voters name `v`, or without a list its validator is active in the current epoch.
       (match voters with
         | some indices => v ∈ indices
         | none => isActiveValidator validator (getCurrentEpoch state) = true) := by

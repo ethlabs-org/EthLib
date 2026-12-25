@@ -141,18 +141,26 @@ private theorem slot_partials_zero_pq {z y : ForkedBeaconState preset}
 
 /-- From PQ, a step pays each validator from the queue at most its entries that it removes. -/
 private theorem step_partials_paid_pq {x y : ForkedBeaconState preset}
+    -- A step leads from `x` to `y`, and the fork of `x` is PQ or later, so also Electra or later.
     (step : Step config checks x y) (pq : .pq ≤ x.fork) (electra : .pectra ≤ x.fork)
+    -- The fork of `y` is Electra or later, and the registry positions of `x` fit 64-bit indices.
     (targetElectra : .pectra ≤ y.fork) (indexable : x.state.RegistryIndexable) :
+    -- There are a list `exits` of calls to the exit queue and a list `removed` of queue entries.
     ∃ (exits : List (IndexedDepartureCall preset config))
       (removed : List PendingPartialWithdrawal),
+      -- The calls lead in order from the exit queue of `x` to that of `y`.
       DepartureQueueTrace (x.state.earliestExitEpoch electra)
         (x.state.exitBalanceToConsume electra) (exits.map (·.call))
         (y.state.earliestExitEpoch targetElectra) (y.state.exitBalanceToConsume targetElectra) ∧
+      -- Each call reads the exit churn of `x` and the activation-exit epoch of its current epoch.
       (∀ called ∈ exits, exitChurnLimitAtFork config x.state = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch x.state) = .ok called.call.first) ∧
+      -- The removed entries, then the queue of `y`, are the queue of `x`, then the calls' entries.
       removed ++ (y.state.pendingPartialWithdrawals targetElectra).data.toList =
         (x.state.pendingPartialWithdrawals electra).data.toList ++ exits.filterMap (·.entry) ∧
+      -- Each removed entry is withdrawable by the current epoch of `x`.
       (∀ entry ∈ removed, entry.withdrawableEpoch ≤ getCurrentEpoch x.state) ∧
+      -- The queue pays each position in the step at most the sum of its removed entries.
       ∀ events, step.balanceEvents = .ok events → ∀ i, StakeFall.partials i events ≤
         ((removed.filter (·.validatorIndex = UInt64.ofNat i)).map (·.amount.toNat)).sum := by
   cases step with
@@ -188,31 +196,43 @@ Each position of `P` fits a 64-bit index.
 
 Any set of positions of a registry within `VALIDATOR_REGISTRY_LIMIT`, 2^40 on mainnet, meets it. -/
 theorem Run.partialQueue_paid_pq {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    -- The fork of `x` is PQ or later, and `exitCap` is a bound on the exit churn.
     (pq : .pq ≤ x.fork) (exitCap : Nat)
+    -- The registry positions of the input of each step fit 64-bit indices.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
+    -- Each exit churn limit read at the input of a step is at most `exitCap`.
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     {high : Nat} {events : List (BalanceEvent preset)}
+    -- The steps of the run that start by epoch `high + 1` record the balance events `events`.
     (replayed : tail.balanceEvents high = .ok events)
+    -- The set `P` holds positions below `2 ^ 64`.
     (P : Finset Nat) (small : ∀ i ∈ P, i < 2 ^ 64) :
+    -- There are a list `removed` of queue entries and a list `exits` of calls to the exit queue.
     ∃ (removed : List PendingPartialWithdrawal)
       (exits : List (IndexedDepartureCall preset config)),
+      -- The removed entries, then the queue of `y`, are the queue of `x`, then the calls' entries.
       removed ++ (y.state.pendingPartialWithdrawals (Nat.le_trans (Nat.le_trans (by decide) pq)
           (fork_le_of_chainSteps tail.chainSteps))).data.toList =
         (x.state.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList ++
           exits.filterMap (·.entry) ∧
+      -- Each removed entry is withdrawable by the current epoch of `y`.
       (∀ entry ∈ removed, entry.withdrawableEpoch ≤ getCurrentEpoch y.state) ∧
+      -- The calls lead in order from the exit queue of `x` to that of `y`.
       DepartureQueueTrace (x.state.earliestExitEpoch (Nat.le_trans (by decide) pq))
         (x.state.exitBalanceToConsume (Nat.le_trans (by decide) pq)) (exits.map (·.call))
         (y.state.earliestExitEpoch (Nat.le_trans (Nat.le_trans (by decide) pq)
           (fork_le_of_chainSteps tail.chainSteps)))
         (y.state.exitBalanceToConsume (Nat.le_trans (Nat.le_trans (by decide) pq)
           (fork_le_of_chainSteps tail.chainSteps))) ∧
+      -- The first epoch of each call is at least the epoch of `x` plus `1 + MAX_SEED_LOOKAHEAD`.
       DepartureCallsFrom ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
         exits ∧
+      -- Each call reads a churn of at most `exitCap`.
       (∀ called ∈ exits, called.call.rate.toNat ≤ exitCap) ∧
+      -- The queue pays the positions of `P` in `events` at most the sum of the removed entries.
       ∑ i ∈ P, StakeFall.partials i events ≤ (removed.map (·.amount.toNat)).sum := by
   -- Each position is paid at most its own removed entries.
   suffices each : ∀ {y : ForkedBeaconState preset} (tail : Run config checks x y)
@@ -335,22 +355,32 @@ That start is the earliest exit epoch at `x`, when it is later.
 
 An entry that the run queues is due `D` epochs after its exit-churn epoch. -/
 theorem Run.partials_le_exitChurn_pq {x y : ForkedBeaconState preset}
+    -- A run leads from `x`, at PQ or later, to `y`, and `exitCap` is a bound on the exit churn.
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (exitCap : Nat)
+    -- The registry positions of the input of each step fit 64-bit indices.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
+    -- Each exit churn limit read at the input of a step is at most `exitCap`.
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
     {high : Nat} {events : List (BalanceEvent preset)}
+    -- The steps of the run that start by epoch `high + 1` record the balance events `events`.
     (replayed : tail.balanceEvents high = .ok events)
+    -- The set `P` holds positions below `2 ^ 64`.
     (P : Finset Nat) (small : ∀ i ∈ P, i < 2 ^ 64)
+    -- The current epoch of `y` is at most `C`.
     (C : Nat) (endpoint : (getCurrentEpoch y.state).toNat ≤ C) :
+    -- The queue pays the positions of `P` in `events` at most the sum of three terms.
     ∑ i ∈ P, StakeFall.partials i events ≤
+      -- The first term is the sum of the entries queued at `x` that are withdrawable by epoch `C`.
       (((x.state.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList.filter
           fun entry => entry.withdrawableEpoch.toNat ≤ C).map (·.amount.toNat)).sum +
+        -- The second is the exit balance left at `x`, if its epoch is at most `C` less the delay.
         (if (x.state.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat ≤
             C - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat then
           (x.state.exitBalanceToConsume (Nat.le_trans (by decide) pq)).toNat else 0) +
+        -- The third is `exitCap` for each epoch from the first open one to `C` less the delay.
         (C - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat + 1 -
           max ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
             (x.state.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat) * exitCap := by

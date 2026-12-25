@@ -268,24 +268,33 @@ Each call reads the churn and the epoch of the block's input.
 The read of the queue after the header pays each validator at most its removed entries. -/
 private theorem block_partials_pq {fork : Fork} (pq : .izar ≤ fork)
     {engine : ExecutionEngine preset fork} {s t : BeaconState preset fork}
+    -- The registry positions of `s` fit 64-bit indices.
     {block : BeaconBlock preset fork} (indexable : s.RegistryIndexable)
+    -- Processing the block on `s` succeeds with `t`.
     (ok : processBlock config checks engine s block = .ok t) :
+    -- There are a list `exits` of calls to the exit queue and a list `removed` of queue entries.
     ∃ (exits : List (IndexedDepartureCall preset config))
       (removed : List PendingPartialWithdrawal),
+      -- The calls lead in order from the exit queue of `s` to that of `t`.
       DepartureQueueTrace (s.earliestExitEpoch (Nat.le_trans (by decide) pq))
         (s.exitBalanceToConsume (Nat.le_trans (by decide) pq)) (exits.map (·.call))
         (t.earliestExitEpoch (Nat.le_trans (by decide) pq))
         (t.exitBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
+      -- Each call reads the exit churn of `s` and the activation-exit epoch of its current epoch.
       (∀ called ∈ exits, exitChurnLimitAtFork config s = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first) ∧
+      -- The removed entries, then the queue of `t`, are the queue of `s`, then the calls' entries.
       removed ++ (t.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList =
         (s.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList ++
           exits.filterMap (·.entry) ∧
+      -- Each removed entry is withdrawable by the current epoch of `s`.
       (∀ entry ∈ removed, entry.withdrawableEpoch ≤ getCurrentEpoch s) ∧
+      -- Take the state `parented` after the parent payload, and `headed` after the header.
       ∀ (parented headed : BeaconState preset fork),
         processParentExecutionPayload config checks s (Nat.le_trans (by decide) pq) block.body =
           .ok parented →
         processBlockHeader parented block = .ok headed → ∀ v : ValidatorIndex,
+          -- The queue read at `headed` pays each validator at most the sum of its removed entries.
           queuePaidOf headed v ≤
             ((removed.filter (·.validatorIndex = v)).map (·.amount.toNat)).sum := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
@@ -396,13 +405,20 @@ private theorem block_partials_pq {fork : Fork} (pq : .izar ≤ fork)
 
 They append their partial withdrawals, and read the churn and the epoch of the epoch's input. -/
 private theorem epoch_partials {fork : Fork} {s t : BeaconState preset fork}
+    -- The fork is Electra or later, and the registry positions of `s` fit 64-bit indices.
     (electra : .pectra ≤ fork) (indexable : s.RegistryIndexable)
+    -- The epoch processing of `s` succeeds with `t`.
     (ok : processEpoch config checks s = .ok t) :
+    -- There is a list `calls` of calls to the exit queue.
     ∃ calls : List (IndexedDepartureCall preset config),
+      -- The calls lead in order from the exit queue of `s` to that of `t`.
       DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
         (calls.map (·.call)) (t.earliestExitEpoch electra) (t.exitBalanceToConsume electra) ∧
+      -- The calls append their entries, in order, to the queue of partial withdrawals.
       PartialsAppended electra s t calls ∧
+      -- Each call reads the exit churn of `s`.
       ∀ called ∈ calls, exitChurnLimitAtFork config s = .ok called.call.rate ∧
+        -- Its first epoch is the activation-exit epoch of the current epoch of `s`.
         computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first := by
   obtain ⟨rewarded, registered, head, entriesOk, tail⟩ := processEpoch_registryCut ok
   -- The stages before the registry pass keep the slot, the registry, the queues and the sets.
@@ -507,13 +523,20 @@ private theorem epoch_partials {fork : Fork} {s t : BeaconState preset fork}
 
 They read the churn and the epoch of the slot's input. -/
 private theorem slot_partials {fork : Fork} {s t : BeaconState preset fork}
+    -- The fork is Electra or later, and the registry positions of `s` fit 64-bit indices.
     (electra : .pectra ≤ fork) (indexable : s.RegistryIndexable)
+    -- Advancing `s` by one slot succeeds with `t`.
     (ok : advanceSlot config checks s = .ok t) :
+    -- There is a list `calls` of calls to the exit queue.
     ∃ calls : List (IndexedDepartureCall preset config),
+      -- The calls lead in order from the exit queue of `s` to that of `t`.
       DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
         (calls.map (·.call)) (t.earliestExitEpoch electra) (t.exitBalanceToConsume electra) ∧
+      -- The calls append their entries, in order, to the queue of partial withdrawals.
       PartialsAppended electra s t calls ∧
+      -- Each call reads the exit churn of `s`.
       ∀ called ∈ calls, exitChurnLimitAtFork config s = .ok called.call.rate ∧
+        -- Its first epoch is the activation-exit epoch of the current epoch of `s`.
         computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
   obtain ⟨writes, cachedEq⟩ := processSlot_ok run.cachedOk
@@ -540,17 +563,24 @@ The step removes a prefix of the queue, each entry due by its epoch.
 
 Each call reads the churn and the epoch of the step's input. -/
 private theorem step_partials_pq {x y : ForkedBeaconState preset}
+    -- A step leads from `x` to `y`, and the fork of `x` is PQ or later, so also Electra or later.
     (step : Step config checks x y) (pq : .pq ≤ x.fork) (electra : .pectra ≤ x.fork)
+    -- The fork of `y` is Electra or later, and the registry positions of `x` fit 64-bit indices.
     (targetElectra : .pectra ≤ y.fork) (indexable : x.state.RegistryIndexable) :
+    -- There are a list `exits` of calls to the exit queue and a list `removed` of queue entries.
     ∃ (exits : List (IndexedDepartureCall preset config))
       (removed : List PendingPartialWithdrawal),
+      -- The calls lead in order from the exit queue of `x` to that of `y`.
       DepartureQueueTrace (x.state.earliestExitEpoch electra)
         (x.state.exitBalanceToConsume electra) (exits.map (·.call))
         (y.state.earliestExitEpoch targetElectra) (y.state.exitBalanceToConsume targetElectra) ∧
+      -- Each call reads the exit churn of `x` and the activation-exit epoch of its current epoch.
       (∀ called ∈ exits, exitChurnLimitAtFork config x.state = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch x.state) = .ok called.call.first) ∧
+      -- The removed entries, then the queue of `y`, are the queue of `x`, then the calls' entries.
       removed ++ (y.state.pendingPartialWithdrawals targetElectra).data.toList =
         (x.state.pendingPartialWithdrawals electra).data.toList ++ exits.filterMap (·.entry) ∧
+      -- Each removed entry is withdrawable by the current epoch of `x`.
       ∀ entry ∈ removed, entry.withdrawableEpoch ≤ getCurrentEpoch x.state := by
   cases step with
   | slot ok =>
@@ -568,23 +598,33 @@ private theorem step_partials_pq {x y : ForkedBeaconState preset}
 
 Its blocks remove entries, each due by the run's end. -/
 private theorem run_partials_pq {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    -- The fork of `x` is PQ or later, and both forks are Electra or later.
     (pq : .pq ≤ x.fork) (electra : .pectra ≤ x.fork) (targetElectra : .pectra ≤ y.fork)
+    -- The number `exitCap` is a bound on the exit churn.
     (exitCap : Nat)
+    -- The registry positions of the input of each step fit 64-bit indices.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
+    -- Each exit churn limit read at the input of a step is at most `exitCap`.
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap) :
+    -- There are a list `removed` of queue entries and a list `exits` of calls to the exit queue.
     ∃ (removed : List PendingPartialWithdrawal)
       (exits : List (IndexedDepartureCall preset config)),
+      -- The removed entries, then the queue of `y`, are the queue of `x`, then the calls' entries.
       removed ++ (y.state.pendingPartialWithdrawals targetElectra).data.toList =
         (x.state.pendingPartialWithdrawals electra).data.toList ++ exits.filterMap (·.entry) ∧
+      -- Each removed entry is withdrawable by the current epoch of `y`.
       (∀ entry ∈ removed, entry.withdrawableEpoch ≤ getCurrentEpoch y.state) ∧
+      -- The calls lead in order from the exit queue of `x` to that of `y`.
       DepartureQueueTrace (x.state.earliestExitEpoch electra)
         (x.state.exitBalanceToConsume electra) (exits.map (·.call))
         (y.state.earliestExitEpoch targetElectra) (y.state.exitBalanceToConsume targetElectra) ∧
+      -- The first epoch of each call is at least the epoch of `x` plus `1 + MAX_SEED_LOOKAHEAD`.
       DepartureCallsFrom ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
         exits ∧
+      -- Each call reads a churn of at most `exitCap`.
       ∀ called ∈ exits, called.call.rate.toNat ≤ exitCap := by
   induction tail with
   | nil =>
@@ -631,28 +671,38 @@ Each starts at or after the epoch of `x` plus one plus `MAX_SEED_LOOKAHEAD`.
 
 Each spends at most `exitCap` an epoch, the bound on the exit churn at every step's input. -/
 theorem _root_.EthLib.Consensus.Run.partialQueue_pq {x y : ForkedBeaconState preset}
+    -- A run leads from `x` to `y`.
     (tail : Run config checks x y)
+    -- The fork of `x` is PQ or later, and `exitCap` is a bound on the exit churn.
     (pq : .pq ≤ x.fork) (exitCap : Nat)
+    -- The registry positions of the input of each step fit 64-bit indices.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
+    -- Each exit churn limit read at the input of a step is at most `exitCap`.
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap) :
+    -- There are a list `removed` of queue entries and a list `exits` of calls to the exit queue.
     ∃ (removed : List PendingPartialWithdrawal)
       (exits : List (IndexedDepartureCall preset config)),
+      -- The removed entries, then the queue of `y`, are the queue of `x`, then the calls' entries.
       removed ++ (y.state.pendingPartialWithdrawals (Nat.le_trans (Nat.le_trans (by decide) pq)
           (fork_le_of_chainSteps tail.chainSteps))).data.toList =
         (x.state.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList ++
           exits.filterMap (·.entry) ∧
+      -- Each removed entry is withdrawable by the current epoch of `y`.
       (∀ entry ∈ removed, entry.withdrawableEpoch ≤ getCurrentEpoch y.state) ∧
+      -- The calls lead in order from the exit queue of `x` to that of `y`.
       DepartureQueueTrace (x.state.earliestExitEpoch (Nat.le_trans (by decide) pq))
         (x.state.exitBalanceToConsume (Nat.le_trans (by decide) pq)) (exits.map (·.call))
         (y.state.earliestExitEpoch (Nat.le_trans (Nat.le_trans (by decide) pq)
           (fork_le_of_chainSteps tail.chainSteps)))
         (y.state.exitBalanceToConsume (Nat.le_trans (Nat.le_trans (by decide) pq)
           (fork_le_of_chainSteps tail.chainSteps))) ∧
+      -- The first epoch of each call is at least the epoch of `x` plus `1 + MAX_SEED_LOOKAHEAD`.
       DepartureCallsFrom ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
         exits ∧
+      -- Each call reads a churn of at most `exitCap`.
       ∀ called ∈ exits, called.call.rate.toNat ≤ exitCap :=
   run_partials_pq tail pq _ _ exitCap indexable exitRates
 

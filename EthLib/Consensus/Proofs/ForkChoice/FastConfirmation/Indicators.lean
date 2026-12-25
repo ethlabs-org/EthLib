@@ -681,7 +681,8 @@ theorem sub_computeCommitteeWeightBetweenSlots_le_remaining {head : Root}
         -- The second is what the total exceeds the stake of all those active validators by.
         (total - stake (fun v => balanceAt balanceSource v.toNat)
           (getActiveValidatorIndices balanceSource (getCurrentEpoch balanceSource)).toFinset) := by
-  refine (sub_computeCommitteeWeightBetweenSlots_le total before checked participantsOk weightOk).trans
+  refine (sub_computeCommitteeWeightBetweenSlots_le total before checked participantsOk
+      weightOk).trans
     (Nat.add_le_add_right (stake_mono fun v member => ?_) _)
   obtain ⟨active, outside⟩ := Finset.mem_filter.mp member
   -- An active validator outside the committees so far is in a committee of a slot to come.
@@ -1207,11 +1208,16 @@ theorem willCurrentTargetBeJustified_eq_ok_true_iff {head : Root} :
 /-- When the two-thirds test accepts, three times the support reaches twice the balance. -/
 theorem two_mul_le_three_mul_of_willCurrentTargetBeJustified {head : Root}
     {state : BeaconState preset fork} {total support : Gwei}
+    -- The pulled-up state of the head is `state`.
     (stateOk : store.getPulledUpHeadState config head = .ok state)
+    -- The total of `state` is `total`, its core balance from PQ and its active balance before.
     (totalOk : (if pq : .pq ≤ fork then getTotalCoreBalance state pq
       else getTotalActiveBalance state) = .ok total)
+    -- The honest support for the current target is `support`.
     (supportOk : store.computeHonestFfgSupportForCurrentTarget config head = .ok support)
+    -- The two-thirds test accepts the head.
     (justified : store.willCurrentTargetBeJustified config head = .ok true) :
+    -- Twice the total is at most three times the support.
     2 * total.toNat ≤ 3 * support.toNat := by
   obtain ⟨state', total', support', twice, thrice, stateOk', totalOk', supportOk', twiceOk,
     thriceOk, le⟩ := willCurrentTargetBeJustified_eq_ok_true_iff.mp justified

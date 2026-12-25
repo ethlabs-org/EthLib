@@ -79,13 +79,19 @@ theorem getPtc_ok_of_advanceSlot
 
 The two states may be at different forks. -/
 theorem getPtc_toList_of_window {post : Base.Fork} {state : BeaconState preset fork}
+    -- The fork of `state` is Gloas or later.
     {other : BeaconState preset post} {gloas : .glamsterdam ≤ fork}
+    -- The fork of `other` is Gloas or later too.
     {gloas' : .glamsterdam ≤ post} {slot : Slot}
     {committee : PayloadTimelinessCommittee preset post}
+    -- The two states have the same current epoch.
     (same : getCurrentEpoch other = getCurrentEpoch state)
+    -- Their windows of committees list the same members.
     (window : (other.ptcWindow gloas').elements.toList.map Vector.toList =
       (state.ptcWindow gloas).elements.toList.map Vector.toList)
+    -- The committee of the slot in `other` is `committee`.
     (computed : getPtc config other gloas' slot = .ok committee) :
+    -- The committee of the slot in `state` has the same members.
     Vector.toList <$> getPtc config state gloas slot = .ok committee.toList := by
   obtain ⟨position, positionOk, inside, found⟩ := getPtc_ok computed
   -- The two windows hold the same members at the position of the slot.

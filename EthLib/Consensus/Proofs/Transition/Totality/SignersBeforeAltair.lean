@@ -29,7 +29,8 @@ It assumes that the pending attestations are well formed.
 
 Every state from Altair meets that premise, since it reads only states before Altair. -/
 theorem NoExitAtBoundary.signersWithinActive_of_pendingWellFormed
-    (beforePq : fork < .pq) (noExit : NoExitAtBoundary state) (wellFormed : PendingWellFormed state) :
+    (beforePq : fork < .pq) (noExit : NoExitAtBoundary state)
+    (wellFormed : PendingWellFormed state) :
     SignersWithinActive state := by
   by_cases altair : .altair ≤ fork
   · exact noExit.signersWithinActive altair beforePq

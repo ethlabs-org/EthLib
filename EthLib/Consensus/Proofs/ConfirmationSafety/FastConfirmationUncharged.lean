@@ -96,24 +96,41 @@ def CallObligationsUncharged [DecidablePred (· ∈ J)] (limit : ℕ) (u : Valid
 
 /-- **The finalized state that a call reads is on the run from genesis to its pulled-up head.** -/
 theorem Execution.finalized_runs_of_call {limit : ℕ} {horizon : Epoch} {anchor : Store preset fork}
+    -- A run leads from `g` to the anchor state.
     {g : ForkedBeaconState preset} (pre : Run config .bls g ⟨fork, anchorState⟩)
+    -- The state `g` is a genesis built from deposits.
     (genesis : Genesis config .bls g)
+    -- The store `anchor` is built from the anchor state and block.
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    -- The anchor block is at the slot of the anchor state.
     (anchorSlot : anchorBlock.slot = anchorState.slot)
+    -- Every honest store starts at the anchor store, and a slot lasts a positive time.
     (initial : ∀ x ∈ J, e.start x = anchor) (slots : 0 < config.SLOT_DURATION_MS)
+    -- An epoch has a slot, and the preset meets the conditions of the direct safety proof.
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (parameters : DirectSafety.Parameters preset)
+    -- The horizon is before the first epoch of the next consensus fork, if there is one.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
+    -- Up to the limit, honest stores read current epochs at most `horizon`.
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- Up to the limit, honest stores hold only blocks with nonzero state roots.
     (roots : HeldBlockStateRootsNonzero (e := e) limit)
+    -- The caller `u` is honest, and event `n` happens by the time `limit`.
     {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ} (callTime : (e.world n).time ≤ limit)
     {head : Root} {pulled anc fin : BeaconState preset fork} {target : Checkpoint}
+    -- The caller's pulled-up state of `head` is `pulled`.
     (pulledOk : ((e.world n).state u).getPulledUpHeadState config head = .ok pulled)
+    -- The caller's current target in the chain of `head` is `target`.
     (targetOk : ((e.world n).state u).getCurrentTarget config head = .ok target)
+    -- The caller's store holds the state `anc` of the target's block.
     (ancOk : ((e.world n).state u).blockStates[target.root]? = some anc)
+    -- If the finalized epoch of `anc` is after the anchor's, the caller holds `fin` at its root.
     (finHeld : getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
       ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin)
+    -- If the finalized epoch of `anc` is at most the anchor's, `fin` is the anchor state.
     (finAnchor : anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) :
+    -- A run leads from `g` to the finalized state `fin`.
     Nonempty (Run config .bls g ⟨fork, fin⟩) ∧
+      -- A run leads from `fin` to the pulled-up state `pulled`.
       Nonempty (Run config .bls ⟨fork, fin⟩ ⟨fork, pulled⟩) := by
   obtain ⟨sound, -, -⟩ := DirectSafety.run_justified_separated pre genesis
   have reached := e.forwardReachableWith (anchorState := anchorState) (anchorBlock := anchorBlock)
@@ -160,19 +177,32 @@ theorem Execution.finalized_runs_of_call {limit : ℕ} {horizon : Epoch} {anchor
 /-- **Without a slashed core member, the uncharged obligations of a call are the charged ones.** -/
 theorem Execution.callObligations_of_uncharged [DecidablePred (· ∈ J)] {limit : ℕ}
     {horizon : Epoch} {anchor : Store preset fork} {g : ForkedBeaconState preset}
+    -- The fork is PQ or later, and a run leads from `g` to the anchor state.
     (pq : .pq ≤ fork) (pre : Run config .bls g ⟨fork, anchorState⟩)
+    -- The state `g` is a genesis built from deposits.
     (genesis : Genesis config .bls g)
+    -- The store `anchor` is built from the anchor state and block.
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    -- The anchor block is at the slot of the anchor state.
     (anchorSlot : anchorBlock.slot = anchorState.slot)
+    -- Every honest store starts at the anchor store, and a slot lasts a positive time.
     (initial : ∀ x ∈ J, e.start x = anchor) (slots : 0 < config.SLOT_DURATION_MS)
+    -- An epoch has a slot, and the preset meets the conditions of the direct safety proof.
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (parameters : DirectSafety.Parameters preset)
+    -- The horizon is before the first epoch of the next consensus fork, if there is one.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
+    -- Up to the limit, honest stores read current epochs at most `horizon`.
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- Up to the limit, honest stores hold only blocks with nonzero state roots.
     (roots : HeldBlockStateRootsNonzero (e := e) limit)
+    -- Up to the limit, no core member near a state that an honest store reads is slashed.
     (none : ¬ PinCoreSlashed (e := e) g limit)
+    -- The caller `u` is honest, and event `n` happens by the time `limit`.
     {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ} (callTime : (e.world n).time ≤ limit)
     {fcr after : FastConfirmationStore}
+    -- The call at event `n` has its obligations without the charge for slashing penalties.
     (obligations : CallObligationsUncharged (e := e) limit u optimistic n fcr after) :
+    -- The call then has its charged obligations at margin `0`.
     CallObligations (e := e) 0 limit u optimistic n fcr after := by
   intro head slot start source chain later headOk slotOk selects sourceOk rootsOk
   obtain ⟨counts, rest⟩ :=
@@ -237,36 +267,56 @@ private theorem callTime_mono {u : ValidatorIndex} {events : List ℕ} {firstSlo
 
 The calls are cut after the one at `i`, since a later one can be past the limit. -/
 theorem Execution.charged_of_uncharged [DecidablePred (· ∈ J)] {limit : ℕ} {horizon : Epoch}
+    -- The fork is PQ or later.
     {anchor : Store preset fork} {g : ForkedBeaconState preset} (pq : .pq ≤ fork)
+    -- A run leads from `g` to the anchor state, and `g` is a genesis built from deposits.
     (pre : Run config .bls g ⟨fork, anchorState⟩) (genesis : Genesis config .bls g)
+    -- The store `anchor` is built from the anchor state and block.
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    -- The anchor block is at the slot of the anchor state.
     (anchorSlot : anchorBlock.slot = anchorState.slot)
+    -- Every honest store starts at the anchor store, and a slot lasts a positive time.
     (initial : ∀ x ∈ J, e.start x = anchor) (slots : 0 < config.SLOT_DURATION_MS)
+    -- An epoch has a slot, and the preset meets the conditions of the direct safety proof.
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (parameters : DirectSafety.Parameters preset)
+    -- The horizon is before the first epoch of the next consensus fork, if there is one.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
+    -- Up to the limit, honest stores read current epochs at most `horizon`.
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- Up to the limit, honest stores hold only blocks with nonzero state roots.
     (roots : HeldBlockStateRootsNonzero (e := e) limit)
+    -- Up to the limit, no core member near a state that an honest store reads is slashed.
     (none : ¬ PinCoreSlashed (e := e) g limit)
+    -- The caller `u` is honest, with its call events and the slot of its first call.
     {u : ValidatorIndex} (caller : u ∈ J) {events : List ℕ} {firstSlot : Slot}
+    -- The calls are at the starts of consecutive slots from the first slot.
     (atSlots : ∀ i n, events[i]? = some n → ∃ slot begin,
       ((e.world n).state u).getCurrentSlot config = .ok slot ∧
       slot.toNat = firstSlot.toNat + i ∧
       computeTimeAtSlotMs config genesisTimeMs slot = .ok begin ∧
       (e.world n).time = begin.toNat)
     {first : FastConfirmationStore} {i n : ℕ} {fcr after : FastConfirmationStore}
+    -- The call at index `i` is at event `n`, and takes the store `fcr` to `after`.
     (calls : CallAt (e := e) u optimistic events first i n fcr after)
+    -- That event happens by the time `limit`.
     (callTime : (e.world n).time ≤ limit)
+    -- Each call has its obligations without the charge for slashing penalties.
     (obligations : ∀ j m input out, CallAt (e := e) u optimistic events first j m input out →
       CallObligationsUncharged (e := e) limit u optimistic m input out) :
+    -- Up to the call at `i`, no new slashing costs more than the margin `0`.
     ¬ PinSlashOver (e := e) g limit 0 u (events.take (i + 1)) i ∧
+      -- The call at `i` is also a call of the list cut after it.
       CallAt (e := e) u optimistic (events.take (i + 1)) first i n fcr after ∧
+      -- The calls of the cut list are at the starts of consecutive slots from the first slot.
       (∀ j m, (events.take (i + 1))[j]? = some m → ∃ slot begin,
         ((e.world m).state u).getCurrentSlot config = .ok slot ∧
         slot.toNat = firstSlot.toNat + j ∧
         computeTimeAtSlotMs config genesisTimeMs slot = .ok begin ∧
         (e.world m).time = begin.toNat) ∧
+      -- Each call of the cut list has its charged obligations at margin `0`.
       (∀ j m input out, CallAt (e := e) u optimistic (events.take (i + 1)) first j m input out →
         CallObligations (e := e) 0 limit u optimistic m input out) ∧
+      -- The deep slashing alternative on the cut list gives the one on the whole list.
       (PinDeepCoreSlashed (e := e) g limit u (events.take (i + 1)) i →
         PinDeepCoreSlashed (e := e) g limit u events i) := by
   obtain ⟨never, -⟩ := slashCharge_of_unslashed none

@@ -718,24 +718,31 @@ theorem honestSlotAggregate_exists_ok
 
 The committees with an honest member are some of them, so they fit too. -/
 theorem honestSlotAggregate_exists_ok_of_slot_fits (electra : .pectra ≤ fork)
+    -- The fork is before Izar, and a slot can have a committee.
     (beforePq : fork < .izar) (positive : 0 < preset.MAX_COMMITTEES_PER_SLOT)
     {honest : Finset ValidatorIndex} {key : ValidatorIndex → Signatures.SecretKey}
     {data : AttestationData} {committees : List (Array ValidatorIndex)}
+    -- The committees of the slot, read at each position below the count, are `committees`.
     (committeesOk : (List.range
         (getCommitteeCountPerSlot state (computeEpochAtSlot preset data.slot)).toNat).mapM
       (fun position => getBeaconCommittee state data.slot position.toUInt64) = .ok committees)
+    -- The sizes of the committees add up to at most the attesters that one attestation covers.
     (fits : (committees.map Array.size).sum ≤ maxAttesters preset fork)
+    -- Some committee of the slot has an honest member.
     (someHonest : ∃ committee ∈ committees, honestSigners honest committee ≠ [])
+    -- The honest signatures of the data in a committee do not aggregate to the point at infinity.
     (committeesApart : ∀ committee ∈ committees, honestSigners honest committee ≠ [] →
       ∀ domain root,
         getDomain config state DOMAIN_BEACON_ATTESTER (some data.target.epoch) = .ok domain →
         computeSigningRoot data domain = .ok root →
           Signatures.Apart ((honestSigners honest committee).map key) (Base.bytesOfVector root))
+    -- Neither do those of all the honest members of the slot.
     (slotApart : ∀ domain root,
       getDomain config state DOMAIN_BEACON_ATTESTER (some data.target.epoch) = .ok domain →
       computeSigningRoot data domain = .ok root →
         Signatures.Apart ((committees.flatMap (honestSigners honest)).map key)
           (Base.bytesOfVector root)) :
+    -- The honest aggregate of the slot is built.
     ∃ attestation,
       honestSlotAggregate electra config state honest key data = .ok attestation :=
   honestSlotAggregate_exists_ok electra beforePq positive committeesOk

@@ -270,7 +270,8 @@ namespace RootedForkList
 -- The codec is implicit, so that a list whose type names another codec keeps it.
 --
 -- Such a list is written `@RootedForkList switch fork α codec limit`, so its operations stay here.
-variable {switch fork : Fork} {α : Type} {codec : SszType α} {limit : Nat} {progressive : Option Nat}
+variable {switch fork : Fork} {α : Type} {codec : SszType α} {limit : Nat}
+  {progressive : Option Nat}
 
 /-- Before the switch, a rooted list stays within its limit. -/
 theorem size_le (l : RootedForkList switch fork α limit progressive) (before : fork < switch) :

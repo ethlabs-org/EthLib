@@ -2326,19 +2326,32 @@ Or from PQ the validator has no activation epoch, as an unseated entrant that ex
 
 A validator not activated by the start epoch may still have an activation scheduled later. -/
 private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBeaconState preset}
+    -- The fork of `forked` is Altair or later, and a step leads from it to `after`.
     (altair : .altair ≤ forked.fork) (step : ChainStep config checks forked after)
+    -- The registry of `forked` holds `v` at the position `i`.
     {i : Nat} {v w : Validator} (before : forked.state.validators.data[i]? = some v)
+    -- The registry of `after` holds `w` there, and the exit of `v` is not assigned.
     (later : after.state.validators.data[i]? = some w) (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
+    -- The exit of `w` is assigned.
     (set : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    -- Either `v` activates by the current epoch of `forked`.
     v.activationEpoch ≤ getCurrentEpoch forked.state ∨
+      -- Or the step crosses into Izar, with the three states below on the way.
       (∃ (advanced : BeaconState preset forked.fork) (heze : BeaconState preset .hegota)
           (upgraded : BeaconState preset .pq),
+        -- The slot leads from `forked` to `advanced`.
         advanceSlot config checks forked.state = .ok advanced ∧
+          -- Upgrades due at that slot lead from `advanced` to the Heze state `heze`.
           DueUpgradePrefix config checks ⟨forked.fork, advanced⟩ ⟨.hegota, heze⟩ ∧
+          -- The next upgrade is due at `heze`.
           upgradeDue config ⟨.hegota, heze⟩ = true ∧
+          -- The step starts before Izar and ends at Izar or later.
           forked.fork < .izar ∧ .izar ≤ after.fork ∧
+          -- The upgrade to Izar takes `heze` to `upgraded`.
           upgradeToIzar1880 config heze = .ok upgraded ∧
+          -- The exit epoch of `w` is the current epoch of `heze`.
           w.exitEpoch = getCurrentEpoch heze) ∨
+      -- Or the step starts at Izar or later, and `v` has no assigned activation epoch.
       (.izar ≤ forked.fork ∧ v.activationEpoch = FAR_FUTURE_EPOCH) := by
   cases step with
   | slot computed =>
@@ -2435,12 +2448,19 @@ The upgrade to Izar gives one when it lowers an exit to the Izar fork epoch.
 
 In the second, the validator had no assigned activation before the step. -/
 theorem ChainStep.exit_assigned_activated {forked after : ForkedBeaconState preset}
+    -- The fork of `forked` is Altair or later, and a step leads from it to `after`.
     (altair : .altair ≤ forked.fork) (step : ChainStep config checks forked after)
+    -- The registry of `forked` holds `v` at the position `i`.
     {i : Nat} {v w : Validator} (before : forked.state.validators.data[i]? = some v)
+    -- The registry of `after` holds `w` there, and the exit of `v` is not assigned.
     (later : after.state.validators.data[i]? = some w) (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
+    -- The exit of `w` is assigned.
     (set : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    -- Either `v` activates by the current epoch of `forked`.
     v.activationEpoch ≤ getCurrentEpoch forked.state ∨
+      -- Or the step ends at Izar or later, and one of two facts holds.
       (.izar ≤ after.fork ∧
+        -- The exit of `w` is outside the exit queue, or `v` has no assigned activation epoch.
         (PqUnqueuedExit config w ∨ v.activationEpoch = FAR_FUTURE_EPOCH)) := by
   rcases step.exit_assigned_activated_cases altair before later unset set with activated |
     ⟨_, heze, _, -, -, due, -, reached, -, lowered⟩ | ⟨pq, unactivated⟩

@@ -2788,6 +2788,7 @@ theorem replay_event_provenance_any_fork {g x y : ForkedBeaconState preset}
     (events : List (BalanceEvent preset)) (replayed : tail.balanceEvents high = .ok events)
     -- An event of those events.
     (event : BalanceEvent preset) (member : event ∈ events) :
+    -- The first three parts assume that the run ends before Izar.
     (y.fork < .izar →
     -- Each validator of `x` keeps its index and assigned epochs up to the start of the event.
     RegistryLifecycle x.state event.before.state) ∧
@@ -6170,11 +6171,17 @@ theorem intervalGain_active_key {fork : Fork} (s : BeaconState preset fork)
     (BeaconState.RegistryWithinLimit.indexable (s.validators.size_le early)) unique i v found
 
 private theorem intervalGain_reference_at {g x y : ForkedBeaconState preset}
+    -- A run leads from `g` to `x`, and a later run leads from `x` to `y`.
     (shared : Run config checks g x) (tail : Run config checks x y)
+    -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- The later run ends before Izar.
     (early : y.fork < .izar)
+    -- The registry of `y` holds `w` at the position `i`.
     (i : Nat) (w : Validator) (after : y.state.validators.data[i]? = some w) :
+    -- Take the weight of the key of `w` at `x`, or 0 if the key is not active there.
     Models.supported (activeKeys x.state) (effectiveWeight x.state) w.pubkey =
+      -- It is the effective balance at `i` if the validator there is active at `x`, and else 0.
       (if (x.state.validators.data[i]?.map fun v =>
         isActiveValidator v (getCurrentEpoch x.state)).getD false then effectiveAt x i else 0) := by
   have ⟨_, _, _, _, initialized⟩ := genesis
@@ -6329,12 +6336,19 @@ private def intervalGain_initial (x : ForkedBeaconState preset) (i : Nat) : Nat 
     else 0
 
 private theorem intervalGain_path_bound {g x y : ForkedBeaconState preset}
+    -- A run leads from `g` to `x`, and a later run leads from `x` to `y`.
     (shared : Run config checks g x) (tail : Run config checks x y)
+    -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- The withdrawability delay of the config is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The later run ends before Izar.
     (early : y.fork < .izar) :
+    -- The gain is at most the initial terms at `x`, over the recently active positions of `y`.
     referenceGain x y ≤ (∑ i ∈ intervalGain_indices y, intervalGain_initial x i) +
+      -- The balance increases at those positions along the later run are added.
       ∑ i ∈ intervalGain_indices y, pathCredits i tail.balancePath := by
   refine (intervalGain_reference_sum shared tail genesis early).trans ?_
   rw [← Finset.sum_add_distrib]

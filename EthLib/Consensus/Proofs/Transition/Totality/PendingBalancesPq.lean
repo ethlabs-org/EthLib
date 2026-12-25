@@ -190,7 +190,8 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
       consolidations⟩ :=
       processPendingDepositsPq_total config checks state pq
         (by simpa only [gloas, ↓reduceIte] using quotient electra) (increment electra) loaded
-        matched sized scored capped inputs.funded inputs.summed (churned electra) fits finalized inputs.active
+        matched sized scored capped inputs.funded inputs.summed (churned electra) fits finalized
+        inputs.active
         inputs.held inputs.exitRoom
     -- The deposits raise the balances by at most the amounts they take from the queue.
     have sums : balanceSum deposited + pendingDepositSum deposited ≤

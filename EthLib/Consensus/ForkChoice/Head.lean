@@ -590,7 +590,8 @@ def getHead : Except ForkChoiceError ForkChoiceNode := do
   --
   -- Each weight counts every vote, as `w(G, B, M)` does, where Gasper restricts it to `G'`.
   else
-    store.getHeadFrom config (store.justifiedTally config) nodes { root := store.justifiedCheckpoint.root }
+    store.getHeadFrom config (store.justifiedTally config) nodes
+      { root := store.justifiedCheckpoint.root }
 
 end Store
 

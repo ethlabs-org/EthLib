@@ -53,13 +53,19 @@ It is read from a validator with the same effective balance and credentials.
 
 From Izar the two also have the same stored maximum. -/
 theorem sweepMaxEffectiveBalance_between {entry validator : Validator}
+    -- The two validators have the same effective balance.
     (_sameBalance : entry.effectiveBalance = validator.effectiveBalance)
+    -- They have the same withdrawal credentials.
     (sameCredentials : entry.withdrawalCredentials = validator.withdrawalCredentials)
+    -- From Izar, they have the same stored maximum effective balance.
     (stored : .izar ≤ fork → entry.maxEffectiveBalance = validator.maxEffectiveBalance) :
+    -- The cap of `entry` is at least the lesser of the cap and the balance of `validator`.
     min (maxEffectiveBalanceAtFork preset fork validator) validator.effectiveBalance ≤
         maxEffectiveBalanceAtFork preset fork entry ∧
+      -- The cap of `entry` is at most the cap of `validator`.
       (maxEffectiveBalanceAtFork preset fork entry ≤
           maxEffectiveBalanceAtFork preset fork validator ∨
+        -- Or it is at most the effective balance of `validator`.
         maxEffectiveBalanceAtFork preset fork entry ≤ validator.effectiveBalance) := by
   have cap : maxEffectiveBalanceAtFork preset fork entry =
       maxEffectiveBalanceAtFork preset fork validator :=

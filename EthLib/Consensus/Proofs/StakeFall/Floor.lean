@@ -186,6 +186,7 @@ theorem block_floor_of_withdrawable {fork : Fork} (pq : .pq ≤ fork)
       (Nat.le_trans (by decide) pq) engine s block = .ok (t, events))
     {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
     (later : getCurrentEpoch s < val.withdrawableEpoch)
+    -- The amount `L` is at most the largest effective balance of `val`.
     (L : Nat) (limit : L ≤ (maxEffectiveBalanceAtFork preset fork val).toNat)
     -- Read after the block, it cannot withdraw in full in the epoch.
     --
@@ -347,15 +348,23 @@ After the block, its balance plus what the block's recorded passes charge it is 
 It must exit after the epoch, read after the block. -/
 theorem block_floor {fork : Fork} (pq : .pq ≤ fork) {s t : BeaconState preset fork}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    -- The registry of `t` is within its limit, and in `s` none may withdraw before it exits.
     (within : t.RegistryWithinLimit) (ordered : ExitsOrdered s)
+    -- The block takes `s` to `t`.
     (computed : processBlock config checks engine s block = .ok t)
     {events : List (BalanceEvent preset)}
+    -- The replay of the balances of the block ends at `t` with `events`.
     (replayed : gloasBlockBalanceReplay (config := config) (checks := checks)
       (Nat.le_trans (by decide) pq) engine s block = .ok (t, events))
+    -- The registry of `s` holds `val` at the index of the validator `v`.
     {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
+    -- The epoch of `s` is before the withdrawable epoch of `val`.
     (later : getCurrentEpoch s < val.withdrawableEpoch)
+    -- The amount `L` is at most the largest effective balance of `val`.
     (L : Nat) (limit : L ≤ (maxEffectiveBalanceAtFork preset fork val).toNat)
+    -- In `t`, the validator exits after the epoch of `s`.
     (exiting : ∀ w, t.validators.data[v.toNat]? = some w → getCurrentEpoch s < w.exitEpoch) :
+    -- The balance up to `L` is at most the capped balance in `t` plus what the events charge.
     min (actualBalanceAt ⟨fork, s⟩ v.toNat) L ≤
       min (actualBalanceAt ⟨fork, t⟩ v.toNat) (capAt ⟨fork, t⟩ v.toNat) + charged v.toNat events :=
   block_floor_of_withdrawable pq within ordered computed replayed found later L limit

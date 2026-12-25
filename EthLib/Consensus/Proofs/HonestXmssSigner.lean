@@ -69,12 +69,17 @@ The state must register the encoding of the signer's public key for the proposer
 The slot of the block must be in the epoch of the state. Any leaf of the key verifies. -/
 theorem honestXmssBlockSignature_of_getBlockXmssSignature {config : Config}
     {state : BeaconState preset fork} {block : BeaconBlock preset fork} {leaves : KeyLeaves}
+    -- The fork is Izar or later.
     {privkey : Bytes32} {leafIndex : UInt64} {signature : XMSSSignature} (pq : .izar ≤ fork)
+    -- The state registers the encoding of the signer's public key for the proposer.
     (registered : bytesOfVector (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
       block.proposerIndex) = encodePublicKey (publicKey privkey leaves))
+    -- The slot of the block is in the current epoch of the state.
     (current : computeEpochAtSlot preset block.slot = getCurrentEpoch state)
+    -- The signer signs the block with the result `signature`.
     (signed : getBlockXmssSignature config state pq block leaves privkey leafIndex =
       .ok signature) :
+    -- The signature of the block verifies under the registered key.
     HonestXmssBlockSignature config state pq block signature := by
   unfold getBlockXmssSignature xmssSignAtEpoch at signed
   rw [current] at signed

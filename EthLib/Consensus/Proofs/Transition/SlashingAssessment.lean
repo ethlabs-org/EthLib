@@ -119,14 +119,22 @@ Here `s` is the epoch of the slashing and `x` the exit epoch that the exit queue
 The validator is marked slashed. -/
 theorem slashValidator_withdrawableEpoch_of_fresh {state after : BeaconState preset fork}
     {index : ValidatorIndex} {whistleblower : Option ValidatorIndex} {validator : Validator}
+    -- The registry of `state` holds `validator` at `index`.
     (found : getValidator state index = .ok validator)
+    -- The exit of that validator is not assigned.
     (fresh : validator.exitEpoch = FAR_FUTURE_EPOCH)
+    -- Slashing the validator succeeds with `after`.
     (computed : slashValidator config state index whistleblower = .ok after) :
+    -- The registry of `after` holds a slashed validator at `index`.
     ∃ slashed, getValidator after index = .ok slashed ∧ slashed.slashed = true ∧
+      -- Its exit epoch is the one that the exit queue of `state` gives for its effective balance.
       (∃ queued, exitEpochAndUpdateChurnAtFork config state validator.effectiveBalance =
         .ok (queued, slashed.exitEpoch)) ∧
+      -- Its withdrawable epoch is the later of the two epochs below.
       slashed.withdrawableEpoch.toNat =
+        -- The first is the current epoch plus `EPOCHS_PER_SLASHINGS_VECTOR`.
         max ((getCurrentEpoch state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
+          -- The second is its exit epoch plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
           (slashed.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) := by
   obtain ⟨run, rfl⟩ := slashValidator_ok computed
   obtain ⟨read, readOk, ⟨started, -⟩ | ⟨-, queued, exitEpoch, withdrawableEpoch, queue, summed,

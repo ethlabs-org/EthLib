@@ -516,8 +516,9 @@ private theorem ScheduledFree.effective
     (found : getValidatorAt s i = .ok v)
     -- The balance at the position `i` of `s` is `balance`.
     (read : getBalanceAt s i = .ok balance)
-    -- The cap of the update is the effective balance of `v` or the cap of `v`.
+    -- The update reads a cap `cap`.
     {cap : Gwei}
+    -- The cap of the update is the effective balance of `v` or the cap of `v`.
     (capOf : cap = v.effectiveBalance ∨ cap = maxEffectiveBalanceAtFork preset f v)
     -- The update of the effective balance of `v`, under that cap, gives `result`.
     (scalar : updatedEffectiveBalance preset cap balance v.effectiveBalance = .ok result)
@@ -635,8 +636,9 @@ private theorem UnassignedEligibleBalance.effective
     (found : getValidatorAt s i = .ok v)
     -- The balance at the position `i` of `s` is `balance`.
     (read : getBalanceAt s i = .ok balance)
-    -- The cap of the update is the effective balance of `v` or the cap of `v`.
+    -- The update reads a cap `cap`.
     {cap : Gwei}
+    -- The cap of the update is the effective balance of `v` or the cap of `v`.
     (capOf : cap = v.effectiveBalance ∨ cap = maxEffectiveBalanceAtFork preset f v)
     -- The update of the effective balance of `v`, under that cap, gives `result`.
     (scalar : updatedEffectiveBalance preset cap balance v.effectiveBalance = .ok result)
@@ -2903,22 +2905,35 @@ It was just added with no activation, no exit and no slashing.
 
 So only its exit and withdrawable epochs change. -/
 private theorem CapStep.exitAtOnce {f : Fork} {s added t : BeaconState preset f}
+    -- The deposit has a key, credentials, an amount, an XMSS key and a VRF root.
     {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
+    -- The fork is Izar or later.
     {index : ValidatorIndex} {validator : Validator} {withdrawable : Epoch} (pq : .izar ≤ f)
+    -- The registry of `added` is that of `s` with the validator of the deposit at the end.
     (pushed : added.validators.data = s.validators.data.push
       (validatorOfDeposit preset f key credentials amount xmssPubkey vrfRoot))
+    -- The index is the position of that validator.
     (atEnd : index.toNat = s.validators.data.size)
+    -- The registry of `added` holds `validator` at the index.
     (read : getValidator added index = .ok validator)
+    -- The current epoch plus the withdrawability delay is `withdrawable`.
     (sum : Base.Uint64.addChecked (getCurrentEpoch added)
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY = .ok withdrawable)
+    -- Setting the exit to the current epoch, and that withdrawable epoch, takes `added` to `t`.
     (set : added.setValidator index { validator with
       exitEpoch := getCurrentEpoch added, withdrawableEpoch := withdrawable } = .ok t) :
+    -- The change from `added` to `t` keeps what `CapStepR` states.
     CapStepR config added t ∧
+      -- Unassigned validators keep their funding and eligibility threshold.
       (UnassignedEligibleBalance added → UnassignedEligibleBalance t) ∧
+      -- The validators of queued partial withdrawals keep their assigned activation.
       (∀ c, PartialsAt c added → PartialsAt c t) ∧
+      -- Scheduled keys keep their activation reserve.
       (ScheduledFree added → ScheduledFree t) ∧
+      -- The charge of each candidate does not rise.
       (∀ candidate j, preKeyCharge candidate t j ≤ preKeyCharge candidate added j) ∧
+      -- The balances do not change.
       t.balances = added.balances := by
   have found := getValidator_eq_ok_iff.mp read
   rw [pushed, atEnd, Array.getElem?_push_size, Option.some.injEq] at found
@@ -6505,17 +6520,26 @@ private theorem CapStep.upgrades
 
 /-- Upgrades that end before Izar need no premise on the preset. -/
 private theorem CapStep.upgrades_early {s t : ForkedBeaconState preset}
+    -- The caps of the preset are in order, and the upgrades end before Izar.
     (caps : CapOrder preset) (early : t.fork < .izar)
+    -- Processing the upgrades of `s` succeeds with `t`.
     (ok : processUpgrades config checks s = .ok t) :
+    -- The change from `s` to `t` keeps what `CapStepR` states.
     CapStepR config s.state t.state ∧
+      -- The validators of queued partial withdrawals keep their assigned activation.
       (∀ c, PartialsAt c s.state → PartialsAt c t.state) ∧
+      -- Assume that each effective balance of `s` is at most its cap.
       ((∀ v ∈ s.state.validators.data,
           v.effectiveBalance ≤ maxEffectiveBalanceAtFork preset s.fork v) →
+        -- Then unassigned validators keep their funding and eligibility threshold.
         UnassignedEligibleBalance s.state → UnassignedEligibleBalance t.state) ∧
+      -- From Electra, the charge of each candidate does not change.
       (.pectra ≤ s.fork → ∀ candidate i,
         preKeyCharge candidate t.state i = preKeyCharge candidate s.state i) ∧
+      -- If `t` is at Electra or later, assume each effective balance of `s` is at most its cap.
       ((.pectra ≤ t.fork → ∀ v ∈ s.state.validators.data,
           v.effectiveBalance ≤ maxEffectiveBalanceAtFork preset s.fork v) →
+        -- Then scheduled keys keep their activation reserve.
         ScheduledFree s.state → ScheduledFree t.state) := by
   obtain ⟨step, partials, funded, charge, scheduled⟩ :=
     CapStep.upgrades caps (fun _ late => absurd late (Nat.not_le_of_lt early)) ok
@@ -6688,12 +6712,19 @@ private theorem CapStep.run_of
             (fun early => minimum_cap caps early) valid.balancesMatch targets held)
 
 private theorem CapStepR.run {s t : ForkedBeaconState preset}
+    -- A run leads from `s` to `t`.
     (run : Run config checks s t)
+    -- The caps of the preset are in order.
     (caps : CapOrder preset)
+    -- The run ends before Izar.
     (early : t.fork < .izar) :
+    -- The run keeps what `CapStepR` states, and the activations of queued partial withdrawals.
     CapStepR config s.state t.state ∧ (∀ c, PartialsAt c s.state → PartialsAt c t.state) ∧
+      -- It keeps the properties that each valid block keeps.
       (Invariant s.state → Invariant t.state) ∧
+      -- Assume that `s` is a genesis state, and that the caps are whole numbers of increments.
       (Genesis (config := config) (checks := checks) s → MaxEffectiveBalancesAligned preset →
+        -- If the epoch of `t` is before the far future, its unassigned validators are funded.
         getCurrentEpoch t.state < FAR_FUTURE_EPOCH → UnassignedEligibleBalance t.state) :=
   (CapStep.run_of run .nil caps t.fork early
     ⟨CapStepR.refl _, fun _ => id, id,

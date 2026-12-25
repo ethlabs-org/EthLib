@@ -200,6 +200,7 @@ theorem Execution.justifiedSigned_at [DecidablePred (· ∈ J)] {anchor : Store 
       -- Three times the stake of the quorum voters outside `p` is less than twice `total`.
       3 * stake (fun v => balanceAt state v.toNat) {v ∈ quorumVoters state | ¬p v} <
         2 * total.toNat) :
+    -- One of the cases below holds.
     (
     -- Some validator `v` is in `p`.
     ∃ v, p v ∧
@@ -462,6 +463,7 @@ theorem Execution.justifiedHonestlySigned [DecidablePred (· ∈ J)] {anchor : S
     (afterAnchor : getCurrentEpoch anchorState ≤ epoch)
     -- Byzantine stake is below two thirds wherever an honest store counts votes for a later target.
     (byzantine : ByzantineCountedStake (e := e) epoch first last) :
+    -- One of the cases below holds.
     (
     -- In the window, an up-to-date honest store's later justified checkpoint has an honest signer.
     JustifiedHonestlySigned (e := e) epoch first last) ∨

@@ -811,7 +811,8 @@ theorem shape_of_mem_getDataColumnSidecars {preset : Preset} {fork : Fork}
 open Cryptography.Kzg in
 /-- A sidecar of the column builder passes its shape check exactly when two conditions hold. -/
 theorem verifyDataColumnSidecar_eq_true_iff_of_getDataColumnSidecars {preset : Preset}
-    {config : Config} {fork : Fork} {header : Until .glamsterdam fork (SignedBeaconBlockHeader fork)}
+    {config : Config} {fork : Fork}
+    {header : Until .glamsterdam fork (SignedBeaconBlockHeader fork)}
     {commitments : Until .glamsterdam fork (BlobKZGCommitments preset fork)}
     {branch : Until .glamsterdam fork
       (Vector Bytes32 preset.KZG_COMMITMENTS_INCLUSION_PROOF_DEPTH.toNat)}

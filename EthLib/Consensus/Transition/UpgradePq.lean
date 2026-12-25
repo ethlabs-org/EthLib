@@ -419,7 +419,8 @@ def upgradeToIzarMergedLookahead (config : Config) (pre : BeaconState preset .he
     eth1Data := fun before => absurd before (by decide)
     eth1DataVotes := fun before => absurd before (by decide)
     eth1DepositIndex := fun before => absurd before (by decide)
-    validators := .ofData validators (withinBound_forkLimit_none fun before => absurd before (by decide))
+    validators := .ofData validators
+      (withinBound_forkLimit_none fun before => absurd before (by decide))
     balances := carryList (by decide) pre.balances
     randaoMixes := pre.randaoMixes
     slashings := pre.slashings

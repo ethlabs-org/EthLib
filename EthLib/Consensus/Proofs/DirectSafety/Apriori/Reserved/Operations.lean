@@ -4332,6 +4332,7 @@ theorem reserveCut_of_kept {x : ForkedBeaconState preset} {high : Nat} {fork : F
     -- The reserve cut holds at `v` for the current epoch of `u`, `suffix` and `o`.
     ReserveCut x high ⟨fork, v⟩ (getCurrentEpoch u) suffix o := by
   -- The step may assign an activation, an exit and a withdrawable epoch, or set a slashed flag.
+  --
   -- Each validator after the step is one before it, with the same fields that matter.
   have lookup : ∀ (i : Nat) (w : Validator), v.validators.data[i]? = some w →
       ∃ w₀, u.validators.data[i]? = some w₀ ∧ w.pubkey = w₀.pubkey ∧
@@ -5184,13 +5185,20 @@ theorem endpointCover_pendingTransfer {x : ForkedBeaconState preset} {fork : For
 The potential of a key grows by at most the payment's growth, which its held tokens gain. -/
 private theorem reserveCut_transfer_reference {u v : ForkedBeaconState preset}
     {i growth original count count' : Nat} {w : Validator} {effective : Gwei}
+    -- The key `i` at `v` is `w` with the effective balance `effective`.
     (located : v.state.validators.data[i]? = some { w with effectiveBalance := effective })
+    -- The key `i` at `u` is `w`.
     (wasAt : u.state.validators.data[i]? = some w)
+    -- From `u` to `v`, the effective balance grows by at most `growth`.
     (raised : effectiveAt v i ≤ effectiveAt u i + growth)
+    -- The balance capped at the key's largest effective balance grows by at most `growth`.
     (capped : min (actualBalanceAt v i) (maxEffectiveBalanceAtFork preset v.fork w).toNat ≤
       min (actualBalanceAt u i) (maxEffectiveBalanceAtFork preset u.fork w).toNat + growth)
+    -- The count `count'` covers `count` and the growth.
     (gain : count + growth ≤ count')
+    -- At `u`, the potential of the key is at most `original` plus `count`.
     (bound : potential u i ≤ original + count) :
+    -- At `v`, the potential of the key is at most `original` plus `count'`.
     potential v i ≤ original + count' := by
   simp only [potential, effectiveAt, located, wasAt, Option.map_some,
     Option.getD_some] at raised bound ⊢
@@ -5205,13 +5213,18 @@ The effective balance and the capped balance each grow by at most the payment's 
 The endpoint tokens gain that growth. -/
 private theorem reserveCut_transfer_scheduled {u v : ForkedBeaconState preset}
     {i growth base count count' : Nat} {w : Validator}
+    -- From `u` to `v`, the effective balance grows by at most `growth`.
     (raised : effectiveAt v i ≤ effectiveAt u i + growth)
+    -- The balance capped at the key's largest effective balance grows by at most `growth`.
     (capped : min (actualBalanceAt v i) (maxEffectiveBalanceAtFork preset v.fork w).toNat ≤
       min (actualBalanceAt u i) (maxEffectiveBalanceAtFork preset u.fork w).toNat + growth)
+    -- The count `count'` covers `count` and the growth.
     (gain : count + growth ≤ count')
+    -- At `u`, the effective and the capped balance are at most `base` plus `count`.
     (bound : max (effectiveAt u i)
       (min (actualBalanceAt u i) (maxEffectiveBalanceAtFork preset u.fork w).toNat) ≤
         base + count) :
+    -- At `v`, the effective and the capped balance are at most `base` plus `count'`.
     max (effectiveAt v i)
       (min (actualBalanceAt v i) (maxEffectiveBalanceAtFork preset v.fork w).toNat) ≤
         base + count' := by
@@ -5224,13 +5237,18 @@ The effective balance and the capped balance each grow by at most the payment's 
 The held tokens gain that growth. -/
 private theorem reserveCut_transfer_idle {u v : ForkedBeaconState preset}
     {i growth count count' : Nat} {w : Validator}
+    -- From `u` to `v`, the effective balance grows by at most `growth`.
     (raised : effectiveAt v i ≤ effectiveAt u i + growth)
+    -- The balance capped at the key's largest effective balance grows by at most `growth`.
     (capped : min (actualBalanceAt v i) (maxEffectiveBalanceAtFork preset v.fork w).toNat ≤
       min (actualBalanceAt u i) (maxEffectiveBalanceAtFork preset u.fork w).toNat + growth)
+    -- The count `count'` covers `count` and the growth.
     (gain : count + growth ≤ count')
+    -- At `u`, the effective and the capped balance are at most `count`.
     (bound : max (effectiveAt u i)
       (min (actualBalanceAt u i) (maxEffectiveBalanceAtFork preset u.fork w).toNat) ≤
         count) :
+    -- At `v`, the effective and the capped balance are at most `count'`.
     max (effectiveAt v i)
       (min (actualBalanceAt v i) (maxEffectiveBalanceAtFork preset v.fork w).toNat) ≤
         count' := by
@@ -5243,14 +5261,21 @@ The capped balance and the effective balance each grow by at most the payment's 
 The endpoint tokens gain that growth. -/
 private theorem reserveCut_transfer_activePending {u v : ForkedBeaconState preset}
     {i growth base count count' : Nat} {w : Validator}
+    -- From `u` to `v`, the effective balance grows by at most `growth`.
     (raised : effectiveAt v i ≤ effectiveAt u i + growth)
+    -- The balance capped at the key's largest effective balance grows by at most `growth`.
     (capped : min (actualBalanceAt v i) (maxEffectiveBalanceAtFork preset v.fork w).toNat ≤
       min (actualBalanceAt u i) (maxEffectiveBalanceAtFork preset u.fork w).toNat + growth)
+    -- The count `count'` covers `count` and the growth.
     (gain : count + growth ≤ count')
+    -- At `u`, the capped and the effective balance are at most `base` plus `count`.
     (bound : min (actualBalanceAt u i) (maxEffectiveBalanceAtFork preset u.fork w).toNat ≤
         base + count ∧ effectiveAt u i ≤ base + count) :
+    -- At `v`, the capped balance is at most `base` plus `count'`.
     min (actualBalanceAt v i) (maxEffectiveBalanceAtFork preset v.fork w).toNat ≤
-        base + count' ∧ effectiveAt v i ≤ base + count' := by
+        base + count' ∧
+      -- At `v`, the effective balance is at most `base` plus `count'`.
+      effectiveAt v i ≤ base + count' := by
   constructor <;> omega
 
 /-- The endpoint clause of the reserve cut across a transfer.

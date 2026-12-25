@@ -2597,6 +2597,7 @@ private theorem reachable_replay_middle_bounds
     -- The replay of the epoch passes ends at `middle`, before the effective-balance updates.
     (replayed : epochBalanceReplay (config := config) (checks := checks) cached =
       .ok (middle, events))
+    -- The fork is before PQ.
     (early : outer.fork < .pq)
     -- The key `i` is in the registry of `outer`.
     (inside : i < outer.state.validators.data.size)

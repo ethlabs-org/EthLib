@@ -266,7 +266,8 @@ theorem slackFinalized_chainRoot_of_chainSteps
     -- So a state before Izar reads an epoch before the Izar fork epoch.
     --
     -- The upgrade to Izar keeps the exits of that epoch.
-    (ordered : config.ForkEpochsOrdered) (altair : 0 < config.ALTAIR_FORK_EPOCH)    -- Each step on a run between them that ends an epoch must meet the bound on the stake.
+    (ordered : config.ForkEpochsOrdered) (altair : 0 < config.ALTAIR_FORK_EPOCH)
+    -- Each step on a run between them that ends an epoch must meet the bound on the stake.
     (large : ∀ forked after,
       -- A run of steps goes from the genesis state to `forked`.
       Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ forked →

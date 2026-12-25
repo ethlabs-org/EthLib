@@ -68,7 +68,7 @@ private theorem epoch_lt_of_boundary {before after : ForkedBeaconState preset}
 theorem Run.slackFinalized [Preorder β] (run : Run config checks g last)
     -- The state `g` is a genesis state, built from deposits at Phase 0.
     (genesis : Genesis config checks g)
-    -- The run ends before Izar, whose upgrade lowers exits, so the last state gives each active set.
+    -- The run ends before Izar, whose upgrade lowers exits: the last state gives each active set.
     (before : last.fork < .izar)
     -- An epoch must have at least one slot.
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)

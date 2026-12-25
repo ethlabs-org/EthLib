@@ -127,10 +127,15 @@ theorem responseChunkFork_success {digest : ForkDigest} {rest : ByteArray}
 
 At PQ the protocol version must allow a PQ digest. -/
 theorem responseChunkFork_digest {digest : ForkDigest} {rest : ByteArray} {start : Epoch}
+    -- The protocol sends a digest with each chunk.
     (sends : id.sendsDigest = true)
+    -- The first epoch with the digest is `start`.
     (found : firstEpochOfDigest config genesisValidatorsRoot digest = some start)
+    -- That epoch is not the far future epoch.
     (scheduled : start ≠ FAR_FUTURE_EPOCH)
+    -- If the fork of that epoch is PQ or later, the protocol version allows a PQ digest.
     (supported : .pq ≤ config.consensusForkAtEpoch start → id.allowsPqDigest = true) :
+    -- A chunk of the success code, the digest and any bytes has the fork of that epoch.
     responseChunkFork config genesisValidatorsRoot fork id
       (⟨#[ResponseCode.success.toByte]⟩ ++ ⟨digest.toArray⟩ ++ rest) =
       .ok (config.consensusForkAtEpoch start) := by

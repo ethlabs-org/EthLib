@@ -183,7 +183,8 @@ def validateBeaconAttestation (config : Config) (checks : SignatureChecks) (seen
   -- IGNORE unless the block voted for is known, and REJECT unless it passed validation.
   (votedBlockOutcome store data.beaconBlockRoot).andThenM fun _ => do
   -- The count of committees per slot of the target epoch, in the head state.
-  let committees ← (getCommitteeCountPerSlotChecked (← store.headState config) data.target.epoch).mapError .accessor
+  let committees ← (getCommitteeCountPerSlotChecked (← store.headState config)
+    data.target.epoch).mapError .accessor
   -- REJECT unless the committee index is below that count.
   (rejectUnless (data.index < committees) "committee index out of range").andThenM fun _ => do
   -- REJECT unless the subnet of the topic is that of the committee at the slot of the vote.
@@ -261,7 +262,8 @@ def validateSingleAttestation (config : Config) (checks : SignatureChecks) (seen
   -- IGNORE unless the block voted for is known, and REJECT unless it passed validation.
   (votedBlockOutcome store data.beaconBlockRoot).andThenM fun _ => do
   -- The count of committees per slot of the target epoch, in the head state.
-  let committees ← (getCommitteeCountPerSlotChecked (← store.headState config) data.target.epoch).mapError .accessor
+  let committees ← (getCommitteeCountPerSlotChecked (← store.headState config)
+    data.target.epoch).mapError .accessor
   -- REJECT unless the committee index is below that count.
   (rejectUnless (index < committees) "committee index out of range").andThenM fun _ => do
   -- REJECT unless the subnet of the topic is that of the committee at the slot of the vote.

@@ -638,6 +638,7 @@ theorem plausible_liveness_beaconWith
     have one : (GENESIS_EPOCH + 1 : Epoch).toNat = 1 := rfl
     omega
   -- So the two epochs are justified, and the first is finalized.
+  --
   -- The continuation ends both epochs before Izar, hence before the PQ core filter.
   have pre1 : ¬ .pq ≤ z1.fork := Nat.not_le_of_lt
     (Nat.lt_trans conditions1.beforeIzar (by decide : Fork.izar < .pq))

@@ -169,9 +169,11 @@ private theorem reference_le_ceiling_initial
     (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
+    -- No two keys of the run derive one legacy key, and `x` is at Electra or later.
     (keys : NoLegacyKeyCollision shared) (electra : .pectra ≤ x.fork)
     -- Before PQ it holds by `AttestingSetsWellFormed.of_lt`.
     (sets : AttestingSetsWellFormed x.state) (gloas : Bool) :
+    -- The reference stake at `x` is at most the ceiling at epoch 0 of the window.
     referenceStake x ≤ stakeCeilingAtWith config gloas x high 0 := by
   -- Each current member is a registry position, and active at the current epoch.
   have indexable := (run_justified_separated shared genesis).1.registryIndexable
@@ -198,9 +200,11 @@ theorem floor_le_ceilingWith
     (shared : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)
     (possessed : shared.RegistrationsPossessed)
+    -- No two keys of the run derive one legacy key, and `x` is at Electra or later.
     (keys : NoLegacyKeyCollision shared) (electra : .pectra ≤ x.fork)
     -- Before PQ it holds by `AttestingSetsWellFormed.of_lt`.
     (sets : AttestingSetsWellFormed x.state) (gloas : Bool) (t : Nat) :
+    -- At each `t`, the floor is at most the ceiling.
     stakeFloorAtWith config gloas x high t ≤ stakeCeilingAtWith config gloas x high t :=
   (floor_le_initialWith gloas x high t).trans ((floor_initial_le_referenceWith gloas x high).trans
     ((reference_le_ceiling_initial shared genesis possessed keys electra sets gloas).trans
@@ -253,12 +257,18 @@ theorem izarAlignment_minimal (fork : Fork) : IzarAlignment Preset.minimal fork 
 
 From Izar the largest effective balance of the preset must be a whole number of increments. -/
 theorem increment_le_referenceWith
+    -- The run `shared` leads from `g` to `x`.
     (shared : Run config checks g x)
+    -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- The registrations are held by the owners of their keys, and no two legacy keys collide.
     (possessed : shared.RegistrationsPossessed) (keys : NoLegacyKeyCollision shared)
+    -- The largest effective balances are whole increments, and from Izar the increment is small.
     (aligned : MaxEffectiveBalancesAligned preset) (params : IzarAlignment preset x.fork)
     {gloas : Bool}
+    -- The guard holds at `x`, with the flag `gloas`, for the window through `high + 1`.
     (guard : aprioriGuardAtWith config gloas x high) :
+    -- The reference stake at `x` is at least one increment.
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ referenceStake x := by
   have positiveFloor : 0 < stakeFloorAtWith config gloas x high 0 := by
     exact guard.2.2.2.2.2.2.2.2.2.2.2.1 0 (by omega)

@@ -1546,11 +1546,17 @@ Each bucket of 256 positions has a four-byte number, and each round a one-byte n
 
 The Phase 0 beacon chain specification encodes them so, §Helpers, Misc. -/
 theorem attesterShuffle_ok_of_le {state : BeaconState preset fork} {epoch : Epoch}
+    -- The epoch plus the length of the history of mixes fits in 64 bits.
     (seedRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    -- The seed lookahead is shorter than the history of mixes.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- The registry holds at most `2^40` validators.
     (few : state.validators.data.size ≤ 2 ^ 40)
+    -- The shuffle has at most 256 rounds, and from PQ no attesting set repeats a member.
     (rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256) (nodup : AttestingSetsNodup state)
+    -- From PQ, set members are registry positions, and the set of the epoch is held.
     (inRange : AttestingSetsInRange state) (held : AttestingSetHeld state epoch) :
+    -- The shuffle succeeds, and returns the active validators of the epoch with some shuffle.
     ∃ shuffled, attesterShuffle state epoch =
       .ok ((getActiveValidatorIndices state epoch).toArray, shuffled) := by
   obtain ⟨seed, seedOk⟩ := getSeed_ok (state := state) (epoch := epoch) DOMAIN_BEACON_ATTESTER

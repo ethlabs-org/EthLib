@@ -84,7 +84,8 @@ private structure PqExitSites (config : Config) {fork : Fork} (electra : .pectra
   calls : ∃ calls : List (IndexedDepartureCall preset config),
     DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
       (calls.map (·.call)) (t.earliestExitEpoch electra) (t.exitBalanceToConsume electra) ∧
-    DepartureCoverage s t calls ∧ ∀ called ∈ calls, exitChurnLimitAtFork config s = .ok called.call.rate
+    DepartureCoverage s t calls ∧
+    ∀ called ∈ calls, exitChurnLimitAtFork config s = .ok called.call.rate
 
 private theorem PqExitSites.of_queues {fork : Fork} {electra : .pectra ≤ fork}
     {s t : BeaconState preset fork} (life : RegistryLifecycle s t) (kept : SitePrefix s t)
@@ -319,20 +320,30 @@ private theorem consolidationRequests_calls {fork : Fork} (electra : .pectra ≤
 
 Each call reads the churn of the state before the payload. -/
 private theorem parentPayload_calls_pq {fork : Fork}
+    -- The fork is Gloas or later, so also Electra or later.
     (gloas : .glamsterdam ≤ fork) (electra : .pectra ≤ fork) {s parented : BeaconState preset fork}
+    -- The registry positions of `s` fit 64-bit indices.
     {body : BeaconBlockBody preset fork} (indexable : s.RegistryIndexable)
+    -- Processing the parent execution payload on `s` succeeds with `parented`.
     (ok : processParentExecutionPayload config checks s gloas body = .ok parented) :
+    -- There are calls `exits` to the exit queue and calls `cons` to the consolidation queue.
     ∃ exits cons : List (IndexedDepartureCall preset config),
+      -- Each validator of `s` keeps its index and assigned epochs in `parented`.
       RegistryLifecycle s parented ∧
+      -- The calls cover each exit that the payload assigns to a validator of `s`.
       DepartureCoverage s parented (exits ++ cons) ∧
+      -- The exit calls lead in order from the exit queue of `s` to that of `parented`.
       DepartureQueueTrace (s.earliestExitEpoch electra) (s.exitBalanceToConsume electra)
         (exits.map (·.call)) (parented.earliestExitEpoch electra)
         (parented.exitBalanceToConsume electra) ∧
+      -- The other calls lead in order from the consolidation queue of `s` to that of `parented`.
       DepartureQueueTrace (s.earliestConsolidationEpoch electra)
         (s.consolidationBalanceToConsume electra) (cons.map (·.call))
         (parented.earliestConsolidationEpoch electra)
         (parented.consolidationBalanceToConsume electra) ∧
+      -- Each exit call reads the exit churn of `s`.
       (∀ called ∈ exits, exitChurnLimitAtFork config s = .ok called.call.rate) ∧
+      -- Each consolidation call reads the consolidation churn of `s`.
       (∀ called ∈ cons, getConsolidationChurnLimit config s = .ok called.call.rate) := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
     ⟨-, settled, deposited, withdrawn, consolidated, builderDeposited, exited,
@@ -425,20 +436,28 @@ private theorem parentPayload_calls_pq {fork : Fork}
 Every exit goes through the exit queue. -/
 private theorem block_seats_pq {fork : Fork} (pq : .izar ≤ fork)
     {engine : ExecutionEngine preset fork} {s t : BeaconState preset fork}
+    -- The registry positions of `s` fit 64-bit indices.
     {block : BeaconBlock preset fork} (indexable : s.RegistryIndexable)
+    -- Processing the block on `s` succeeds with `t`.
     (ok : processBlock config checks engine s block = .ok t) :
+    -- There are calls to the exit queue and calls to the consolidation queue.
     ∃ exits consolidations : List (IndexedDepartureCall preset config),
+      -- The calls cover each exit that the block assigns to a validator of `s`.
       DepartureCoverage s t (exits ++ consolidations) ∧
+      -- The exit calls lead in order from the exit queue of `s` to that of `t`.
       DepartureQueueTrace (s.earliestExitEpoch (Nat.le_trans (by decide) pq))
         (s.exitBalanceToConsume (Nat.le_trans (by decide) pq)) (exits.map (·.call))
         (t.earliestExitEpoch (Nat.le_trans (by decide) pq))
         (t.exitBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
+      -- The other calls lead in order from the consolidation queue of `s` to that of `t`.
       DepartureQueueTrace (s.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
         (s.consolidationBalanceToConsume (Nat.le_trans (by decide) pq))
         (consolidations.map (·.call))
         (t.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
         (t.consolidationBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
+      -- Each exit call reads the exit churn of `s`.
       (∀ called ∈ exits, exitChurnLimitAtFork config s = .ok called.call.rate) ∧
+      -- Each consolidation call reads the consolidation churn of `s`.
       (∀ called ∈ consolidations, getConsolidationChurnLimit config s = .ok called.call.rate) := by
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq

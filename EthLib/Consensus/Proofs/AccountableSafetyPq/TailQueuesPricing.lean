@@ -54,15 +54,22 @@ open DirectSafety Cryptography.Bls in
 
 The keys are those of the state `s`, and the cutoff is the epoch of the tail's end. -/
 theorem partialsOf_le_price {checks : SignatureChecks} {g x u : ForkedBeaconState preset}
+    -- A run leads from the genesis state `g` to `x`.
     (genesis : Genesis config checks g) (history : Run config checks g x)
+    -- The tail runs from `x`, at PQ or later, to `u`.
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (exitCap : Nat)
+    -- The exit churn limit at the start of each step of the tail is at most `exitCap`.
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
     {high : Nat} {events : List (BalanceEvent preset)}
+    -- The tail replays to the balance events `events`.
     (replayed : tail.balanceEvents high = .ok events)
+    -- Each registry position of `s` fits a 64-bit index.
     (s : ForkedBeaconState preset) (indexable : s.state.RegistryIndexable) (K : Finset BLSPubkey)
+    -- Each key of `K` is the key of a validator of `s`.
     (present : ∀ k ∈ K, ∃ v ∈ s.state.validators.data.toList, v.pubkey = k) :
+    -- What partial withdrawals pay these keys is at most the price by the epoch of `u`.
     partialsOf s K events ≤ partialsPrice config x (getCurrentEpoch u.state).toNat exitCap := by
   have steps : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → a.state.RegistryIndexable := fun step member => by
@@ -92,34 +99,49 @@ That price holds for every key set, so it enters twice for the falls and three t
 `exitCap` bounds the exit churn at the input of every step of the tail. -/
 theorem Run.balanceChargesCap_le_priced_queues {checks : SignatureChecks}
     {g x u : ForkedBeaconState preset}
+    -- A run leads from the genesis state `g` to `x`.
     (genesis : Genesis config checks g) (history : Run config checks g x)
+    -- The tail runs from `x`, at PQ or later, to `u`, and the caps of the preset are in order.
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    -- If `x` is at Izar or later, Izar's largest effective balance is at least Electra's.
     (raised : .izar ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The least seed lookahead plus one is at most the largest seed lookahead.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The inactivity score bias is at most the recovery rate of the scores.
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
+    -- The epoch of `u` plus half the slashings vector is below that of `x` plus the whole vector.
     (short : (getCurrentEpoch u.state).toNat + (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
       (getCurrentEpoch x.state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
     {high : Nat} {events : List (BalanceEvent preset)}
+    -- The tail replays to the balance events `events`.
     (replayed : tail.balanceEvents high = .ok events)
+    -- Every inactivity score at `x` is at most `bound`, and `T` is positive.
     {bound : Nat} (scored : ScoresAtMost bound x) {T U : Nat} (positive : 0 < T)
+    -- The base reward total of each state of the tail is at least `T`.
     (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m u), tail = pre.append rest →
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    -- At each state of the tail, the previous orbit has at most `U` candidates for each member.
     (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m u), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
       getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
         set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
     (exitCap : Nat)
+    -- The exit churn limit at the start of each step of the tail is at most `exitCap`.
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap) :
+    -- The balance charges of the tail are at most a sum of two parts.
     balanceChargesCap tail high ≤
+      -- The first part is twice the prices of the penalties, the new slashings and the partials.
       2 * (keysPenaltyPrice tail (refKeys x.state).card T U bound +
           (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsPrice config x (getCurrentEpoch u.state).toNat exitCap) +
+        -- The second part is three times such prices, plus the bands, the headroom and the deficit.
         3 * (keysPenaltyPrice tail (recentRefKeys u.state).card T U bound +
           (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +

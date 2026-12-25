@@ -358,20 +358,30 @@ private theorem setValidatorAtPinned {i : Nat} {old v : Validator}
 
 /-- A write of one validator, whose new value keeps each property of the old one. -/
 private theorem setValidatorAt {i : Nat} {old v : Validator}
+    -- The validator `old` is at `i` in `state`.
     (found : getValidatorAt state i = .ok old)
+    -- Writing `v` at `i` gives `after`.
     (set : state.setValidatorAt i v = .ok after)
+    -- If `old` activates no later than it exits, so does `v`.
     (keeps : Ord config fork old → Ord config fork v)
+    -- If `old` waits the withdrawal delay after an assigned exit, so does `v`.
     (delays : Delayed config old → Delayed config v)
+    -- If `old` has the gap between activation and exit, or a PQ exit off the queue, so does `v`.
     (gaps : Gap preset old ∨ Unq config fork old → Gap preset v ∨ Unq config fork v)
+    -- If `old` with an assigned activation was eligible by the finalized epoch, so is `v`.
     (eligibles : EligibleStep state.finalizedCheckpoint.epoch old v)
+    -- If `old` meets the upper bound on its withdrawable epoch, so does `v`.
     (uppers : Upper config fork old → Upper config fork v := by exact id)
+    -- Given the gap, if `old` has reached its activation epoch where needed, so has `v`.
     (reaches : Gap preset old ∨ Unq config fork old →
       (Reached (getCurrentEpoch state) old ∨ Unq config fork old) ∧
         (.izar ≤ fork → Pin config (getCurrentEpoch state) old) →
       (Reached (getCurrentEpoch state) v ∨ Unq config fork v) ∧
         (.izar ≤ fork → Pin config (getCurrentEpoch state) v) := by exact fun _ h => h)
+    -- If a slashed `old` has an activation epoch already reached, so does `v` once slashed.
     (slashes : SlashedReached (getCurrentEpoch state) old →
       SlashedReached (getCurrentEpoch state) v := by exact id) :
+    -- The write keeps the properties of the state.
     Kept config state after :=
   setValidatorAtPinned found set (fun _ => keeps) (fun _ => delays) (fun _ => gaps) eligibles
     (fun _ => uppers) reaches slashes
@@ -554,18 +564,28 @@ private theorem setValidator_same {i : ValidatorIndex} {old v : Validator}
 
 /-- A step whose registry holds members of the state and new values with the properties. -/
 private theorem ofNew {t : BeaconState preset fork} {N : Validator → Prop}
+    -- Each validator of `t` is one of `state` or a new value.
     (members : ∀ x ∈ t.validators.data, x ∈ state.validators.data ∨ N x)
+    -- The finalized checkpoint and the slot stay.
     (finalized : t.finalizedCheckpoint = state.finalizedCheckpoint) (slot : t.slot = state.slot)
+    -- If the validators of `state` activate no later than they exit, so do the new values.
     (ord : OrderW config state → ∀ w, N w → Ord config fork w)
+    -- If those of `state` wait the withdrawal delay after an assigned exit, so do the new values.
     (del : ExitDelay config state → ∀ w, N w → Delayed config w)
+    -- If those of `state` have the gap between activation and exit, so do the new values.
     (gap : ExitGap config state → ∀ w, N w → Gap preset w ∨ Unq config fork w)
+    -- Given the fork epoch reached, if those of `state` were eligible in time, so are the new ones.
     (elig : ForkReached config state → Eligible state → ∀ w, N w →
       Elig state.finalizedCheckpoint.epoch w)
+    -- If those of `state` meet the upper bound on their withdrawable epoch, so do the new values.
     (up : ExitUpper config state → ∀ w, N w → Upper config fork w)
+    -- Given the gap, if those of `state` have reached activation, so have the new values.
     (reach : ExitGap config state → Activated config state → ∀ w, N w →
       (Reached (getCurrentEpoch state) w ∨ Unq config fork w) ∧
         (.izar ≤ fork → Pin config (getCurrentEpoch state) w))
+    -- If the slashed ones of `state` have reached activation, so have the slashed new values.
     (slash : SlashedActivated state → ∀ w, N w → SlashedReached (getCurrentEpoch state) w) :
+    -- The step keeps the properties of the state.
     Kept config state t := by
   have epochEq : getCurrentEpoch t = getCurrentEpoch state := by
     simp only [getCurrentEpoch, slot]
@@ -591,18 +611,28 @@ private theorem ofNew {t : BeaconState preset fork} {N : Validator → Prop}
 
 /-- A step whose registry is that of the state but for one new value with the properties. -/
 private theorem ofMembers {t : BeaconState preset fork} {w : Validator}
+    -- Each validator of `t` is one of `state` or the new value `w`.
     (members : ∀ x ∈ t.validators.data, x ∈ state.validators.data ∨ x = w)
+    -- The finalized checkpoint and the slot stay.
     (finalized : t.finalizedCheckpoint = state.finalizedCheckpoint) (slot : t.slot = state.slot)
+    -- If the validators of `state` activate no later than they exit, so does `w`.
     (ord : OrderW config state → Ord config fork w)
+    -- If those of `state` wait the withdrawal delay after an assigned exit, so does `w`.
     (del : ExitDelay config state → Delayed config w)
+    -- If those of `state` have the gap between activation and exit, so does `w`.
     (gap : ExitGap config state → Gap preset w ∨ Unq config fork w)
+    -- Given the fork epoch reached, if those of `state` were eligible in time, so is `w`.
     (elig : ForkReached config state → Eligible state →
       Elig state.finalizedCheckpoint.epoch w)
+    -- If those of `state` meet the upper bound on their withdrawable epoch, so does `w`.
     (up : ExitUpper config state → Upper config fork w)
+    -- Given the gap, if those of `state` have reached activation, so has `w`.
     (reach : ExitGap config state → Activated config state →
       (Reached (getCurrentEpoch state) w ∨ Unq config fork w) ∧
         (.izar ≤ fork → Pin config (getCurrentEpoch state) w))
+    -- If the slashed ones of `state` have reached activation, so has `w` once slashed.
     (slash : SlashedActivated state → SlashedReached (getCurrentEpoch state) w) :
+    -- The step keeps the properties of the state.
     Kept config state t :=
   ofNew members finalized slot (fun h _ e => e ▸ ord h) (fun h _ e => e ▸ del h)
     (fun h _ e => e ▸ gap h) (fun r h _ e => e ▸ elig r h) (fun h _ e => e ▸ up h)

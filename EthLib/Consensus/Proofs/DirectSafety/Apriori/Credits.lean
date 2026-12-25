@@ -124,6 +124,7 @@ private theorem participation_gain {f : Fork} {s : BeaconState preset f} {total 
     -- The earned flags, the attesters, the flags before, and the flags after with the numerator.
     {earned : List UInt64} {target : Epoch} {attesters : List ValidatorIndex}
     {participation : EpochParticipation preset f} {result : EpochParticipation preset f × Gwei}
+    -- The fork is before PQ.
     (before : f < .pq)
     -- No attester is listed twice.
     (distinct : (attesters.map UInt64.toNat).Nodup)
@@ -1469,12 +1470,18 @@ theorem epoch_sync_data {r s : ForkedBeaconState preset}
 
 /-- Successful total reads transport backwards through the generic same-epoch certificate. -/
 theorem epoch_total_transport {r s : ForkedBeaconState preset}
+    -- A run leads from `r` to `s`, and the fork of `r` is Altair or later.
     (inner : Run config checks r s) (altair : .altair ≤ r.fork)
+    -- The run ends before Izar.
     (early : s.fork < .izar)
+    -- The two states are in the same epoch.
     (same : getCurrentEpoch s.state = getCurrentEpoch r.state)
     (high : Nat) {events : List (BalanceEvent preset)}
+    -- The steps of the run that start by epoch `high + 1` record the balance events `events`.
     (replayed : inner.balanceEvents high = .ok events) {total : Gwei}
+    -- The total active balance of `s` is `total`.
     (computed : getTotalActiveBalance s.state = .ok total) :
+    -- The total active balance of `r` is `total` too.
     getTotalActiveBalance r.state = .ok total := by
   have effective := (epoch_credits_generic inner altair early same high replayed).1
   -- The run stays before PQ, so its active indices are the active validators.

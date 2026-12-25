@@ -255,7 +255,8 @@ theorem selected_call_commonLedger {g x y : ForkedBeaconState preset}
   selected_call_commonLedgerWith (gloas := false)
     (fun z shared tail high supported => ledger z shared tail high supported.toSupported)
     shared tail parameters genesis caps aligned twoSlots (fun _ => early)
-    (registry_small_of_early early) (Nat.lt_trans early (by decide)) high low guard starts call lower upper cutoff cutoffLe absent
+    (registry_small_of_early early) (Nat.lt_trans early (by decide)) high low guard starts
+    call lower upper cutoff cutoffLe absent
 
 /-- A successful checked active-index read identifies the validator behind every selected key. -/
 private theorem cached_active_member {fork : Fork} {s : BeaconState preset fork}

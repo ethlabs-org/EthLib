@@ -1561,10 +1561,15 @@ private theorem getHeadFrom_of_heaviestChild_none {tally : Except ForkChoiceErro
 
 /-- Before PQ, without the justified state, the head walks from its block with a failed tally. -/
 private theorem getHead_eq_getHeadFrom_of_missing_justified {nodes : List ForkChoiceNode}
+    -- The fork is before PQ.
     (early : fork < .pq)
+    -- The store holds no state for its justified checkpoint.
     (missing : store.checkpointStates[store.justifiedCheckpoint]? = none)
+    -- The filtered tree of the store is `nodes`.
     (tree : store.getFilteredNodeTree config = .ok nodes)
+    -- The fork is before Gloas, or the tree has a node.
     (walks : fork < .glamsterdam ∨ nodes ≠ []) :
+    -- The head is the walk from the justified block, whose tally fails with that missing state.
     store.getHead config =
       store.getHeadFrom config (.error (.unknownCheckpointState store.justifiedCheckpoint))
         nodes { root := store.justifiedCheckpoint.root } := by

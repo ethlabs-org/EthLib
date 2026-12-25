@@ -87,7 +87,8 @@ theorem AttestingSetsWellFormed.of_stateTransition
     (computed : stateTransition config checks engine state signed validateResult = .ok after)
     (held : AttestingSetsWellFormed state) : AttestingSetsWellFormed after := by
   obtain ⟨run, rfl⟩ := stateTransition_steps computed
-  exact (held.of_processSlots lookahead run.advancedOk).of_processBlock lookahead run.block.processedOk
+  exact (held.of_processSlots lookahead run.advancedOk).of_processBlock lookahead
+    run.block.processedOk
 
 /-- A state that a run reaches from a state before PQ has well formed attesting sets.
 

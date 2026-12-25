@@ -151,7 +151,8 @@ def Config.gossipTopics (config : Config) (fork : Fork) : List GossipTopic :=
   -- Ring PQ p2p-interface at `bc90a2e25` drops the BLS-era topics and uses one subnet.
   if .pq ≤ fork then
     [.beaconBlock, .beaconAttestation 0, .proposerSlashing, .attesterSlashing] ++
-      subnetTopics config.DATA_COLUMN_SIDECAR_SUBNET_COUNT .dataColumnSidecar ++ GossipTopic.gloasTopics
+      subnetTopics config.DATA_COLUMN_SIDECAR_SUBNET_COUNT .dataColumnSidecar ++
+      GossipTopic.gloasTopics
   -- Izar removes the aggregate, exit, sync committee and credential change topics.
   --
   -- That is izar p2p-interface at 9950691c4 (lines 139-149, 253-337, 742-747).
@@ -162,7 +163,8 @@ def Config.gossipTopics (config : Config) (fork : Fork) : List GossipTopic :=
   else if .izar ≤ fork then
     [.beaconBlock] ++ subnetTopics config.ATTESTATION_SUBNET_COUNT .beaconAttestation ++
       [.proposerSlashing, .attesterSlashing] ++
-      subnetTopics config.DATA_COLUMN_SIDECAR_SUBNET_COUNT .dataColumnSidecar ++ GossipTopic.gloasTopics
+      subnetTopics config.DATA_COLUMN_SIDECAR_SUBNET_COUNT .dataColumnSidecar ++
+      GossipTopic.gloasTopics
   else
   -- Phase 0 has the block and aggregate topics, and `ATTESTATION_SUBNET_COUNT` attestation subnets.
   [.beaconBlock, .beaconAggregateAndProof] ++

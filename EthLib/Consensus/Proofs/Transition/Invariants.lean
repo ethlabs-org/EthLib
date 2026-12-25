@@ -853,10 +853,13 @@ private theorem registryGrows_addValidatorToRegistry {pubkey : BLSPubkey}
 
 /-- A validator from a deposit has a whole number of increments as effective balance. -/
 private theorem validatorOfDeposit_aligned (maxAligned : MaxEffectiveBalancesAligned preset)
+    -- Take the keys, the VRF root, the credentials and the amount of a deposit.
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (pubkey : BLSPubkey) (withdrawalCredentials : Bytes32) (amount : Gwei)
+    -- From Izar, the stored maximum of the validator is a whole number of increments.
     (cap : .izar ≤ fork → (validatorOfDeposit preset fork pubkey withdrawalCredentials
       amount xmssPubkey vrfRoot).maxEffectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
+    -- The effective balance of the validator is a whole number of increments.
     (validatorOfDeposit preset fork pubkey withdrawalCredentials amount xmssPubkey
       vrfRoot).effectiveBalance %
       preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
@@ -2756,12 +2759,18 @@ theorem BlockRun.frame_syncAggregate {block : BeaconBlock preset fork}
 
 The block frame is the sync aggregate from Altair through Heze, and otherwise nothing. -/
 theorem processBlock_operationsInput {block : BeaconBlock preset fork}
+    -- The block takes `state` to `after`.
     (computed : processBlock config checks engine state block = .ok after) :
+    -- The steps before the operations take `state` to `input`.
     ∃ input last, OperationsInput config checks engine state block input ∧
+      -- The operations take `input` to `last`.
       processOperations config checks input block.body state.latestBlockHeader.slot = .ok last ∧
+      -- The step from `last` to `after` is a block frame.
       BlockFrame last after ∧
+      -- From Altair and before Izar, the sync aggregate takes `last` to `after`.
       (if during : .altair ≤ fork ∧ fork < .izar then
           processSyncAggregate config checks last during (block.body.syncAggregate during)
+        -- At any other fork, `after` is `last`.
         else pure last) = .ok after := by
   obtain ⟨run, rfl⟩ := processBlock_ok computed
   exact ⟨_, _, .of_run run.input, run.operatedOk, run.frame_syncAggregate, run.syncAggregate_ok⟩

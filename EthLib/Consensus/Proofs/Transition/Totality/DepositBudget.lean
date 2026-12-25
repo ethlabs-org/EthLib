@@ -79,13 +79,21 @@ The run starts at a consensus fork, at the slot of its latest block header.
 
 Each block body is within the limits; the signers hold at most the active balance at epoch ends. -/
 theorem Run.chainReaches {limits : BlockLimits} {budget : Nat} {x : ForkedBeaconState preset}
+    -- The state `x` is at a consensus fork.
     (consensus : x.fork.consensus = x.fork)
+    -- The slot of `x` is that of its latest block header.
     (fresh : x.state.latestBlockHeader.slot = x.state.slot) :
+    -- Take a run from `x` to a state `y` before PQ.
     ∀ {y : ForkedBeaconState preset} (run : Run config checks x y), y.fork < .pq →
+      -- Its blocks are within the limits, and its signers within the active balance at epoch ends.
       run.BlocksBounded limits → run.SignersAtEnds →
+      -- A chain of blocks reaches a state `u` from `x`, and spends what the run spends.
       ∃ count u k, ChainReaches config checks limits budget 0 0 x count run.spent u ∧
+        -- The slot of `u` is that of its latest block header.
         u.state.latestBlockHeader.slot = u.state.slot ∧
+        -- The advance of `u` by `k` slots, with the upgrades on the way, gives `y`.
         advanceSlotsAcross config checks k u = .ok y ∧
+        -- On those slots, the signers hold at most the active balance at each epoch end.
         EthLib.Consensus.SignersAtEnds config checks u k := by
   intro y run
   induction run with

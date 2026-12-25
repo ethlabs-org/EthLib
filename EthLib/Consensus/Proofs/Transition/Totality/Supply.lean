@@ -704,7 +704,8 @@ private theorem measure_le_of_head_pq {config : Config} {checks : SignatureCheck
   have bounded : ∀ flagIndex (d : RewardsAndPenalties),
       getFlagIndexDeltas config scored altair flagIndex = .ok d →
       ∀ j < scored.validators.data.size,
-        (d.rewards.getD j 0).toNat ≤ (bound * (participationFlagWeight fork flagIndex).toNat) / 64 := by
+        (d.rewards.getD j 0).toNat ≤
+          (bound * (participationFlagWeight fork flagIndex).toNat) / 64 := by
     rintro flagIndex ⟨rewards, penalties⟩ computed j lt
     exact (Nat.le_div_iff_mul_le (by decide : 0 < 64)).mpr
       (getFlagIndexDeltas_le_of_measured withinS (fun early => (Nat.not_lt_of_ge pq early).elim) fitS.baseLe computed j lt).1

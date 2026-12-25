@@ -128,16 +128,26 @@ From PQ, each epoch end meets the open inputs of the supply bound.
 From PQ, each block's orbit charge is within `orbit`. -/
 theorem Run.chainReaches_of_inputs {limits : BlockLimits} {budget orbit epochOrbit : Nat}
     {x : ForkedBeaconState preset}
+    -- The fork of `x` is a consensus fork.
     (consensus : x.fork.consensus = x.fork)
+    -- The state `x` is at the slot of its latest block header.
     (fresh : x.state.latestBlockHeader.slot = x.state.slot) :
+    -- Take a run from `x` to any state `y`.
     ∀ {y : ForkedBeaconState preset} (run : Run config checks x y),
+      -- Its blocks are within the limits, and its epoch ends meet the conditions of their fork.
       run.BlocksBounded limits → run.SignersAtEnds → run.PqSupplyOpenAtEnds budget epochOrbit →
+      -- From PQ, the orbit's charge before and after each block is within `orbit`.
       run.PqBlocksCharged orbit →
+      -- Then `x` reaches a state `u` by `count` blocks, which spend what the run spends.
       ∃ count u k, ChainReaches config checks limits budget orbit epochOrbit x count
           run.spent u ∧
+        -- The state `u` is at the slot of its latest block header.
         u.state.latestBlockHeader.slot = u.state.slot ∧
+        -- The state `y` is `k` slots after `u`.
         advanceSlotsAcross config checks k u = .ok y ∧
+        -- At the epoch ends of those slots before PQ, the signers hold at most the active balance.
         EthLib.Consensus.SignersAtEnds config checks u k ∧
+        -- At the epoch ends of those slots from PQ, the inputs of the supply bound hold.
         PqEpochSupplyOpen config checks budget epochOrbit u k := by
   intro y run
   induction run with
@@ -241,6 +251,7 @@ theorem Run.chainHolds_of_inputs {start : RunStart} {step : BlockStep} {limits :
     (budgeted : run.DepositBudget limits step.allowance) (signers : run.SignersAtEnds)
     (opened : run.PqSupplyOpenAtEnds budget step.epochOrbit)
     (charged : run.PqBlocksCharged step.orbit) :
+    -- The chain facts hold at `y` after some more blocks, with the spending of the run moved.
     ∃ count, ChainHolds config (start.spend run.spent) (step.spend run.spent) budget
       startEpoch (blocks + count) y.state := by
   obtain ⟨count, u, k, reach, -, adv, sig, sup⟩ :=

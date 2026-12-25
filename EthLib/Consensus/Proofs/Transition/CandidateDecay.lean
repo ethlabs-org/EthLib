@@ -167,24 +167,35 @@ private theorem trace_epoch_le_end {earliest epoch : Epoch} {available left : Gw
 
 The bound is the slashings, the cheap departures and the queue budgets divided by `p`. -/
 private theorem card_le_of_charged {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    -- The state `x` is at PQ or later, and its epoch is not before the Izar fork epoch.
     (pq : .pq ≤ x.fork) (upgraded : config.IZAR_FORK_EPOCH ≤ getCurrentEpoch x.state)
+    -- The price `p` is positive.
     (D : Finset Nat) (high p : Nat) (positive : 0 < p) (cap exitCap : Nat)
+    -- Each step of the run starts with registry positions that fit 64 bits.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
+    -- Each step of the run starts with an exit churn limit of at most `exitCap`.
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, each step of the run starts with a consolidation churn of at most `cap`.
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap)
+    -- Each position of `D` slashed at `y` is a slashed candidate.
     (slashed : ∀ i ∈ D, slashedFlagAt y.state i = some true → i ∈ slashedCandidates x y)
+    -- Each other position of `D` has a charge, past the epoch of `x` and at most `high`.
     (charged : ∀ i ∈ D, slashedFlagAt y.state i ≠ some true →
       ∃ charge ∈ tail.departureCharges, charge.index = i ∧
         (getCurrentEpoch x.state).toNat < charge.epoch ∧ charge.epoch ≤ high) :
+    -- The state `x` is at Electra or later, since it is at PQ or later.
     let ex : .pectra ≤ x.fork := Nat.le_trans (by decide) pq
+    -- The size of `D` is at most the slashed candidates, the cheap departures and a quotient.
     D.card ≤ (slashedCandidates x y).card + cheapDepartures tail high p +
+      -- The quotient is over `p`, and counts the budget of the exit queue.
       (queueBudget (x.state.earliestExitEpoch ex).toNat (x.state.exitBalanceToConsume ex).toNat
           high exitCap +
+        -- It also counts the budget of the consolidation queue.
         queueBudget (x.state.earliestConsolidationEpoch ex).toNat
           (x.state.consolidationBalanceToConsume ex).toNat high cap) / p := by
   intro ex
@@ -318,22 +329,33 @@ A stored epoch can lie far before the current epoch of `x`, and then the budget 
 
 `exitCap` and `cap` bound the exit and the consolidation churn where each step starts. -/
 theorem Run.candidates_decay {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    -- The state `x` is at PQ or later, and its epoch is not before the Izar fork epoch.
     (pq : .pq ≤ x.fork) (upgraded : config.IZAR_FORK_EPOCH ≤ getCurrentEpoch x.state)
+    -- The epoch `high` is not before that of `x`, and is not the far future epoch.
     (high : Epoch) (late : getCurrentEpoch x.state ≤ high) (finite : high < FAR_FUTURE_EPOCH)
+    -- The price `p` is positive.
     (p : Nat) (positive : 0 < p) (cap exitCap : Nat)
+    -- Each step of the run starts with registry positions that fit 64 bits.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
+    -- Each step of the run starts with an exit churn limit of at most `exitCap`.
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, each step of the run starts with a consolidation churn of at most `cap`.
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
+    -- The state `x` is at Electra or later, since it is at PQ or later.
     let ex : .pectra ≤ x.fork := Nat.le_trans (by decide) pq
+    -- The dropped candidates are at most the slashed ones plus the two terms below.
     (droppedCandidates x y high).card ≤ (slashedCandidates x y).card +
+      -- The first term is the cheap departures.
       cheapDepartures tail high.toNat p +
+      -- The second term is over `p`, and counts the budget of the exit queue.
       (queueBudget (x.state.earliestExitEpoch ex).toNat (x.state.exitBalanceToConsume ex).toNat
           high.toNat exitCap +
+        -- It also counts the budget of the consolidation queue.
         queueBudget (x.state.earliestConsolidationEpoch ex).toNat
           (x.state.consolidationBalanceToConsume ex).toNat high.toNat cap) / p := by
   apply card_le_of_charged tail pq upgraded _ high.toNat p positive cap exitCap indexable
@@ -376,24 +398,38 @@ Then the queue term of `Run.candidates_decay` is at most both carries and both c
 
 The epochs run from the current epoch of `x` to `high`. -/
 theorem Run.candidates_decay_elapsed {x y : ForkedBeaconState preset}
+    -- The run starts at `x`, at PQ or later.
     (tail : Run config checks x y) (pq : .pq ≤ x.fork)
+    -- The epoch of `x` is not before the Izar fork epoch.
     (upgraded : config.IZAR_FORK_EPOCH ≤ getCurrentEpoch x.state)
+    -- The epoch `high` is not before that of `x`, and is not the far future epoch.
     (high : Epoch) (late : getCurrentEpoch x.state ≤ high) (finite : high < FAR_FUTURE_EPOCH)
+    -- The price `p` is positive.
     (p : Nat) (positive : 0 < p) (cap exitCap : Nat)
+    -- Each step of the run starts with registry positions that fit 64 bits.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
+    -- Each step of the run starts with an exit churn limit of at most `exitCap`.
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, each step of the run starts with a consolidation churn of at most `cap`.
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
+    -- The state `x` is at Electra or later, since it is at PQ or later.
     let ex : .pectra ≤ x.fork := Nat.le_trans (by decide) pq
+    -- The earliest exit epoch of `x` is not before its current epoch.
     getCurrentEpoch x.state ≤ x.state.earliestExitEpoch ex →
+    -- Neither is its earliest consolidation epoch.
     getCurrentEpoch x.state ≤ x.state.earliestConsolidationEpoch ex →
+    -- The dropped candidates are at most the slashed ones plus the two terms below.
     (droppedCandidates x y high).card ≤ (slashedCandidates x y).card +
+      -- The first term is the cheap departures.
       cheapDepartures tail high.toNat p +
+      -- The second term is over `p`, and counts the balances left in the two queues.
       ((x.state.exitBalanceToConsume ex).toNat + (x.state.consolidationBalanceToConsume ex).toNat +
+        -- It also counts both caps for each epoch from that of `x` to `high`.
         (high.toNat - (getCurrentEpoch x.state).toNat) * (exitCap + cap)) / p := by
   intro ex exitOpen consolidationOpen
   have bound : (droppedCandidates x y high).card ≤ (slashedCandidates x y).card +
@@ -458,25 +494,38 @@ That is the later of the two queue epochs at `y`.
 
 Every exit booked in the run completes by then. -/
 theorem Run.openCandidates_decay {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    -- The state `x` is at PQ or later, and its epoch is not before the Izar fork epoch.
     (pq : .pq ≤ x.fork) (upgraded : config.IZAR_FORK_EPOCH ≤ getCurrentEpoch x.state)
+    -- The epoch `epoch` is not before that of `x`, and is not the far future epoch.
     (epoch : Epoch) (late : getCurrentEpoch x.state ≤ epoch) (finite : epoch < FAR_FUTURE_EPOCH)
+    -- The price `p` is positive.
     (p : Nat) (positive : 0 < p) (cap exitCap : Nat)
+    -- Each step of the run starts with registry positions that fit 64 bits.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
+    -- Each step of the run starts with an exit churn limit of at most `exitCap`.
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, each step of the run starts with a consolidation churn of at most `cap`.
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
+    -- The state `x` is at Electra or later, since it is at PQ or later.
     let ex : .pectra ≤ x.fork := Nat.le_trans (by decide) pq
+    -- So is the state `y`, since a fork never goes back.
     let ey : .pectra ≤ y.fork := Nat.le_trans ex (fork_le_of_chainSteps tail.chainSteps)
+    -- The bound `high` is the later of the earliest exit and consolidation epochs of `y`.
     let high :=
       max (y.state.earliestExitEpoch ey).toNat (y.state.earliestConsolidationEpoch ey).toNat
+    -- The closed candidates are at most the slashed ones plus the two terms below.
     (closedCandidates x y epoch).card ≤ (slashedCandidates x y).card +
+      -- The first term is the cheap departures.
       cheapDepartures tail high p +
+      -- The second term is over `p`, and counts the budget of the exit queue.
       (queueBudget (x.state.earliestExitEpoch ex).toNat (x.state.exitBalanceToConsume ex).toNat
           high exitCap +
+        -- It also counts the budget of the consolidation queue.
         queueBudget (x.state.earliestConsolidationEpoch ex).toNat
           (x.state.consolidationBalanceToConsume ex).toNat high cap) / p := by
   intro ex ey high
@@ -555,20 +604,30 @@ Let `x` have at least `SLOTS_PER_EPOCH` open candidates more than `Run.candidate
 
 Then the candidates of `high` at `y` fill the slots. -/
 theorem Run.candidatesFill_of_decay {x y : ForkedBeaconState preset}
+    -- The run starts at `x`, at PQ or later.
     (tail : Run config checks x y) (pq : .pq ≤ x.fork)
+    -- The epoch of `x` is not before the Izar fork epoch.
     (upgraded : config.IZAR_FORK_EPOCH ≤ getCurrentEpoch x.state)
+    -- The epoch `high` is not before that of `x`, and is not the far future epoch.
     (high : Epoch) (late : getCurrentEpoch x.state ≤ high) (finite : high < FAR_FUTURE_EPOCH)
+    -- The price `p` is positive.
     (p : Nat) (positive : 0 < p) (cap exitCap : Nat)
+    -- Each step of the run starts with registry positions that fit 64 bits.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
+    -- The registry positions of `y` fit 64 bits too.
     (fits : y.state.RegistryIndexable)
+    -- Each step of the run starts with an exit churn limit of at most `exitCap`.
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, each step of the run starts with a consolidation churn of at most `cap`.
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
+    -- The state `x` is at Electra or later, since it is at PQ or later.
     let ex : .pectra ≤ x.fork := Nat.le_trans (by decide) pq
+    -- The slots of an epoch, plus the bound on the lost candidates, are at most the open ones.
     preset.SLOTS_PER_EPOCH.toNat + (slashedCandidates x y).card +
         cheapDepartures tail high.toNat p +
         (queueBudget (x.state.earliestExitEpoch ex).toNat (x.state.exitBalanceToConsume ex).toNat
@@ -576,6 +635,7 @@ theorem Run.candidatesFill_of_decay {x y : ForkedBeaconState preset}
           queueBudget (x.state.earliestConsolidationEpoch ex).toNat
             (x.state.consolidationBalanceToConsume ex).toNat high.toNat cap) / p ≤
         (openCandidates x.state (getCurrentEpoch x.state)).card →
+      -- Then the candidates of `high` at `y` fill the slots.
       CandidatesFill y.state high := by
   intro ex enough pqY candidates computed
   have bound := Run.candidates_decay tail pq upgraded high late finite p positive cap exitCap
@@ -596,29 +656,42 @@ Then any core of at most `CORE_SIZE` misses an open candidate of `epoch` at `y`.
 
 The core admits only such candidates. -/
 theorem Run.coreEntrant_of_decay {x y : ForkedBeaconState preset}
+    -- The run starts at `x`, at PQ or later.
     (tail : Run config checks x y) (pq : .pq ≤ x.fork)
+    -- The epoch of `x` is not before the Izar fork epoch.
     (upgraded : config.IZAR_FORK_EPOCH ≤ getCurrentEpoch x.state)
+    -- The epoch `epoch` is not before that of `x`, and is not the far future epoch.
     (epoch : Epoch) (late : getCurrentEpoch x.state ≤ epoch) (finite : epoch < FAR_FUTURE_EPOCH)
+    -- The price `p` is positive.
     (p : Nat) (positive : 0 < p) (cap exitCap : Nat)
+    -- Each step of the run starts with registry positions that fit 64 bits.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
+    -- Each step of the run starts with an exit churn limit of at most `exitCap`.
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, each step of the run starts with a consolidation churn of at most `cap`.
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap)
+    -- The list `core` has at most `CORE_SIZE` members.
     (core : List ValidatorIndex) (seats : core.length ≤ config.CORE_SIZE.toNat) :
+    -- The state `x` is at Electra or later, since it is at PQ or later.
     let ex : .pectra ≤ x.fork := Nat.le_trans (by decide) pq
+    -- So is the state `y`, since a fork never goes back.
     let ey : .pectra ≤ y.fork := Nat.le_trans ex (fork_le_of_chainSteps tail.chainSteps)
+    -- The bound `high` is the later of the earliest exit and consolidation epochs of `y`.
     let high :=
       max (y.state.earliestExitEpoch ey).toNat (y.state.earliestConsolidationEpoch ey).toNat
+    -- The core size, plus the bound on the lost candidates, is below the count of open ones.
     config.CORE_SIZE.toNat + (slashedCandidates x y).card + cheapDepartures tail high p +
         (queueBudget (x.state.earliestExitEpoch ex).toNat (x.state.exitBalanceToConsume ex).toNat
             high exitCap +
           queueBudget (x.state.earliestConsolidationEpoch ex).toNat
             (x.state.consolidationBalanceToConsume ex).toNat high cap) / p <
         (openCandidates x.state (getCurrentEpoch x.state)).card →
+      -- Then some open candidate of `epoch` at `y` is not in the core.
       ∃ i ∈ openCandidates y.state epoch, ∀ j ∈ core, j.toNat ≠ i := by
   intro ex ey high enough
   classical

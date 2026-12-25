@@ -705,8 +705,8 @@ theorem onChainAggregate_checks_of_gossip
     · exact within gloas
     · exact state.validators.size_le (Nat.lt_of_not_le gloas)
   have disjoint := nodup_flatten_of_distinct_committees within
-    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans electra.2 (by decide)))) fits aggregatesData
-    slotEpoch checked distinct attesters
+    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans electra.2 (by decide)))) fits
+    aggregatesData slotEpoch checked distinct attesters
   refine ⟨checkAttestationCommittees_of_computeOnChainAggregate aggregatesData
     (fun aggregate member => by
       obtain ⟨-, -, index, one, -⟩ := each aggregate member

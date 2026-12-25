@@ -46,11 +46,16 @@ theorem isValidDepositSignature_exists_ok (config : Config) (checks : SignatureC
 The increment must not be zero, since the effective balance is rounded down to it. -/
 theorem addValidatorToRegistry_exists_ok {state : BeaconState preset fork}
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
+    -- The increment of an effective balance is not zero.
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    -- The balances and the participation flags have one entry for each validator.
     (matched : BalancesMatch state) (sized : ParticipationMatches state)
+    -- From Altair, the list of scores has one entry for each validator.
     (scored : InactivityScoresMatch state)
+    -- The registry is below its limit.
     (room : state.validators.data.size < preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     (pubkey : Cryptography.Bls.BLSPubkey) (credentials : Bytes32) (amount : Gwei) :
+    -- Adding the validator of the deposit succeeds.
     ∃ after, addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot
       = .ok after := by
   have small : state.validators.data.size < 2 ^ 64 :=

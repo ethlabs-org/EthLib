@@ -528,6 +528,7 @@ theorem validateGloasBeaconBlock_reject_of_onBlock
   -- The handler counts the attesting indices of an attestation as a set, not its set bits.
   --
   -- A repeated validator with two set bits makes them differ, and nothing here rules it out.
+  --
   -- The handler checks the attester slashings as the topic does.
   obtain ⟨run⟩ := Store.onBlock_run root new added
   have allowed := Store.validateOnBlock_attesterSlashingsAllowed run.validOk

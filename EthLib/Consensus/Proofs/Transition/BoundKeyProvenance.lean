@@ -671,12 +671,18 @@ A holder created by a legacy deposit with the same record key pays the address o
 
 Otherwise the two hash inputs collide. -/
 theorem BoundKeyHolder.executionAddress_eq {pre : BeaconState preset .hegota}
+    -- The upgrade to Izar takes `pre` to `p`.
     {p : BeaconState preset .pq} (upgraded : upgradeToIzar1880 config pre = .ok p)
     {d : PendingDeposit}
+    -- The legacy deposit `d` is carried into `p`, and no applied registration has its bound key.
     (carried : CarriedLegacyDeposit p d) (separated : RegisteredKeysSeparated pre d) {i : Nat}
+    -- The holder `v` at position `i` comes from the upgrade or from a carried legacy deposit.
     {v : Validator} (holder : BoundKeyHolder p i v)
+    -- The key of `v` is the record key of `d`.
     (named : v.pubkey = validatorDepositRecordPubkey .pq d.pubkey d.withdrawalCredentials) :
+    -- The holder pays the address in the credentials of `d`.
     v.executionAddress = depositExecutionAddress d.withdrawalCredentials ∨
+      -- Or the hash input of the bound key of `d` collides with another input in Keccak-256.
       ∃ other, Keccak256Collision other
         ((bytesOfVector (d.pubkey.bytes ++ d.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
@@ -738,21 +744,32 @@ Or Keccak-256 collides, on the hash input of the bound key and another input.
 No registration that the upgrade applies may register the bound key (`RegisteredKeysSeparated`). -/
 theorem Run.carriedLegacyDeposit_cases {pre : BeaconState preset .hegota}
     {p : BeaconState preset .pq} {fork : Fork} {s u : BeaconState preset fork}
+    -- The upgrade to Izar takes `pre` to `p`.
     (upgraded : upgradeToIzar1880 config pre = .ok p)
+    -- The legacy deposit `d`, without BLS credentials, is carried into `p`.
     {d : PendingDeposit} (carried : CarriedLegacyDeposit p d)
+    -- No registration that the upgrade applies has the key bound by `d`.
     (separated : RegisteredKeysSeparated pre d)
+    -- A slot of a run from `p` applies its pending deposits on the state `s`.
     (input : PendingDepositsInput config checks p s) {stop : PendingDeposit → Bool}
+    -- Take the values of one pass over the pending deposits, at a fork from Electra.
     {nextEpoch : Epoch} {available processed : Gwei} {count : Nat} {electra : .pectra ≤ fork}
     {pass : PendingDepositsPass preset fork} {read applied moved : List PendingDeposit}
     {statuses : List (Bool × Bool)}
+    -- The pass over the pending deposits of `s` reads, applies and moves these lists.
     (facts : PassPendingDepositsFacts config checks stop nextEpoch available s processed count #[]
       (s.pendingDeposits electra).data.toList pass read applied moved statuses)
+    -- The pass applies `before`, then `d`, then `after`.
     {before after : List PendingDeposit} (split : applied = before ++ d :: after)
+    -- The deposits `before` take `s` to `u`.
     (reached : before.foldlM (applyPendingDeposit config checks) s = .ok u) :
+    -- No validator of `u` holds the key bound by `d`.
     depositTargetPosition u d.pubkey d.withdrawalCredentials = none ∨
+      -- Or the first holder of that key pays the address in the credentials of `d`.
       (∃ i v, depositTargetPosition u d.pubkey d.withdrawalCredentials = some i ∧
         u.validators.data[i]? = some v ∧
         v.executionAddress = depositExecutionAddress d.withdrawalCredentials) ∨
+      -- Or the hash input of the bound key of `d` collides with another input in Keccak-256.
       ∃ other, Keccak256Collision other
         ((bytesOfVector (d.pubkey.bytes ++ d.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
@@ -792,39 +809,64 @@ Otherwise Keccak-256 collides.
 The record is a refund record: an actual withdrawal needs an address other than zero. -/
 theorem Run.carriedLegacyDeposit_refund {pre : BeaconState preset .hegota}
     {p : BeaconState preset .pq} {fork : Fork} {s u u' : BeaconState preset fork}
+    -- The upgrade to Izar takes `pre` to `p`.
     (upgraded : upgradeToIzar1880 config pre = .ok p)
+    -- The legacy deposit `d`, without BLS credentials, is carried into `p`.
     {d : PendingDeposit} (carried : CarriedLegacyDeposit p d)
+    -- No applied registration has the key bound by `d`, and `p` has one balance per validator.
     (separated : RegisteredKeysSeparated pre d) (matched : BalancesMatch p)
+    -- A slot of a run from `p` applies its pending deposits on the state `s`.
     (input : PendingDepositsInput config checks p s) {stop : PendingDeposit → Bool}
+    -- Take the values of one pass over the pending deposits, at a fork from Electra.
     {nextEpoch : Epoch} {available processed : Gwei} {count : Nat} {electra : .pectra ≤ fork}
     {pass : PendingDepositsPass preset fork} {read applied moved : List PendingDeposit}
     {statuses : List (Bool × Bool)}
+    -- The pass over the pending deposits of `s` reads, applies and moves these lists.
     (facts : PassPendingDepositsFacts config checks stop nextEpoch available s processed count #[]
       (s.pendingDeposits electra).data.toList pass read applied moved statuses)
+    -- The pass applies `before`, then `d`, then `after`.
     {before after : List PendingDeposit} (split : applied = before ++ d :: after)
+    -- The deposits `before` take `s` to `u`.
     (reached : before.foldlM (applyPendingDeposit config checks) s = .ok u)
+    -- The deposit `d` takes `u` to `u'`.
     (computed : applyPendingDeposit config checks u d = .ok u') :
+    -- Either the deposit creates a refund record `refund`, with the properties below.
     (∃ refund : Validator,
+      -- The record is appended to the registry.
       u'.validators.data = u.validators.data.push refund ∧
+      -- The amount of `d` is appended to the balances.
       u'.balances.data = u.balances.data.push d.amount ∧
+      -- The record pays the address in the credentials of `d`.
       refund.executionAddress = depositExecutionAddress d.withdrawalCredentials ∧
+      -- Its largest effective balance is the one that the credentials of `d` give.
       refund.maxEffectiveBalance = getDepositMaxEffectiveBalance preset d.withdrawalCredentials ∧
+      -- Its key is the record key of `d`.
       refund.pubkey = validatorDepositRecordPubkey fork d.pubkey d.withdrawalCredentials ∧
+      -- It exits at the current epoch of `u`.
       refund.exitEpoch = getCurrentEpoch u ∧
+      -- It is withdrawable one withdrawability delay after that epoch.
       refund.withdrawableEpoch.toNat =
         (getCurrentEpoch u).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧
+      -- Each deposit at `u'` with the key and the credentials of `d` reaches the record.
       ∀ follow : PendingDeposit, follow.pubkey = d.pubkey →
         follow.withdrawalCredentials = d.withdrawalCredentials →
         depositTargetPosition u' follow.pubkey follow.withdrawalCredentials =
             some u.validators.data.size ∧
+          -- Such a deposit adds its amount to the balance of the record.
           applyPendingDeposit config checks u' follow = liftAccessor (do
             increaseBalance u' (← liftArith (Uint64.ofNatChecked u.validators.data.size))
               follow.amount)) ∨
+      -- Or the deposit tops up a validator `v` at position `i`, with the properties below.
       (∃ (i : Nat) (v : Validator) (index : ValidatorIndex),
+        -- The first holder of the key bound by `d` is at position `i`.
         depositTargetPosition u d.pubkey d.withdrawalCredentials = some i ∧
+        -- The validator at position `i` of `u` is `v`.
         u.validators.data[i]? = some v ∧
+        -- It pays the address in the credentials of `d`.
         v.executionAddress = depositExecutionAddress d.withdrawalCredentials ∧
+        -- The amount of `d` is added to its balance.
         index.toNat = i ∧ increaseBalance u index d.amount = .ok u') ∨
+      -- Or the hash input of the bound key of `d` collides with another input in Keccak-256.
       ∃ other, Keccak256Collision other
         ((bytesOfVector (d.pubkey.bytes ++ d.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
@@ -886,26 +928,41 @@ Then `Run.carriedLegacyDeposit_cases` holds.
 Its one premise is `RegisteredKeysSeparated pre d`. -/
 theorem Run.carriedLegacyDeposit_cases_of_contains {g x : ForkedBeaconState preset}
     {p : BeaconState preset .pq} {fork : Fork} {a s u : BeaconState preset fork}
+    -- The run ends at `a`, and a step leads from `x` to the state `p`.
     (run : Run config checks g ⟨fork, a⟩) (step : Step config checks x ⟨.pq, p⟩)
+    -- The step is in the run.
     (member : run.Contains step) {pre : BeaconState preset .hegota}
+    -- The upgrade to Izar takes `pre` to `p`.
     (upgraded : upgradeToIzar1880 config pre = .ok p)
+    -- One slot step runs from `a`.
     (slotRun : AdvanceSlotRun config checks a)
+    -- The epoch transition of that slot takes the cached state to the epoched one.
     (epoched : Consensus.processEpoch config checks slotRun.cached = .ok slotRun.epoched)
+    -- The epoch stages before the pending deposits take the cached state to `s`.
     (trace : EpochTrace (EpochStage.action config checks)
       (EpochStage.stagesBefore .pendingDeposits) slotRun.cached s)
+    -- The legacy deposit `d`, without BLS credentials, is carried into `p`.
     {d : PendingDeposit} (carried : CarriedLegacyDeposit p d)
+    -- No registration that the upgrade applies has the key bound by `d`.
     (separated : RegisteredKeysSeparated pre d) {stop : PendingDeposit → Bool}
+    -- Take the values of one pass over the pending deposits, at a fork from Electra.
     {nextEpoch : Epoch} {available processed : Gwei} {count : Nat} {electra : .pectra ≤ fork}
     {pass : PendingDepositsPass preset fork} {read applied moved : List PendingDeposit}
     {statuses : List (Bool × Bool)}
+    -- The pass over the pending deposits of `s` reads, applies and moves these lists.
     (facts : PassPendingDepositsFacts config checks stop nextEpoch available s processed count #[]
       (s.pendingDeposits electra).data.toList pass read applied moved statuses)
+    -- The pass applies `before`, then `d`, then `after`.
     {before after : List PendingDeposit} (split : applied = before ++ d :: after)
+    -- The deposits `before` take `s` to `u`.
     (reached : before.foldlM (applyPendingDeposit config checks) s = .ok u) :
+    -- No validator of `u` holds the key bound by `d`.
     depositTargetPosition u d.pubkey d.withdrawalCredentials = none ∨
+      -- Or the first holder of that key pays the address in the credentials of `d`.
       (∃ i v, depositTargetPosition u d.pubkey d.withdrawalCredentials = some i ∧
         u.validators.data[i]? = some v ∧
         v.executionAddress = depositExecutionAddress d.withdrawalCredentials) ∨
+      -- Or the hash input of the bound key of `d` collides with another input in Keccak-256.
       ∃ other, Keccak256Collision other
         ((bytesOfVector (d.pubkey.bytes ++ d.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
@@ -924,44 +981,73 @@ Then `Run.carriedLegacyDeposit_refund` holds.
 Its one premise is `RegisteredKeysSeparated pre d`. -/
 theorem Run.carriedLegacyDeposit_refund_of_genesis {g x : ForkedBeaconState preset}
     {p : BeaconState preset .pq} {fork : Fork} {a s u u' : BeaconState preset fork}
+    -- The state `g` is a genesis state, and the run leads from it to `a`.
     (genesis : Genesis config checks g) (run : Run config checks g ⟨fork, a⟩)
+    -- A step of the run leads from `x` to the state `p`.
     (step : Step config checks x ⟨.pq, p⟩) (member : run.Contains step)
+    -- The upgrade to Izar takes `pre` to `p`.
     {pre : BeaconState preset .hegota} (upgraded : upgradeToIzar1880 config pre = .ok p)
+    -- One slot step runs from `a`.
     (slotRun : AdvanceSlotRun config checks a)
+    -- The epoch transition of that slot takes the cached state to the epoched one.
     (epoched : Consensus.processEpoch config checks slotRun.cached = .ok slotRun.epoched)
+    -- The epoch stages before the pending deposits take the cached state to `s`.
     (trace : EpochTrace (EpochStage.action config checks)
       (EpochStage.stagesBefore .pendingDeposits) slotRun.cached s)
+    -- The legacy deposit `d`, without BLS credentials, is carried into `p`.
     {d : PendingDeposit} (carried : CarriedLegacyDeposit p d)
+    -- No registration that the upgrade applies has the key bound by `d`.
     (separated : RegisteredKeysSeparated pre d) {stop : PendingDeposit → Bool}
+    -- Take the values of one pass over the pending deposits, at a fork from Electra.
     {nextEpoch : Epoch} {available processed : Gwei} {count : Nat} {electra : .pectra ≤ fork}
     {pass : PendingDepositsPass preset fork} {read applied moved : List PendingDeposit}
     {statuses : List (Bool × Bool)}
+    -- The pass over the pending deposits of `s` reads, applies and moves these lists.
     (facts : PassPendingDepositsFacts config checks stop nextEpoch available s processed count #[]
       (s.pendingDeposits electra).data.toList pass read applied moved statuses)
+    -- The pass applies `before`, then `d`, then `after`.
     {before after : List PendingDeposit} (split : applied = before ++ d :: after)
+    -- The deposits `before` take `s` to `u`.
     (reached : before.foldlM (applyPendingDeposit config checks) s = .ok u)
+    -- The deposit `d` takes `u` to `u'`.
     (computed : applyPendingDeposit config checks u d = .ok u') :
+    -- Either the deposit creates a refund record `refund`, with the properties below.
     (∃ refund : Validator,
+      -- The record is appended to the registry.
       u'.validators.data = u.validators.data.push refund ∧
+      -- The amount of `d` is appended to the balances.
       u'.balances.data = u.balances.data.push d.amount ∧
+      -- The record pays the address in the credentials of `d`.
       refund.executionAddress = depositExecutionAddress d.withdrawalCredentials ∧
+      -- Its largest effective balance is the one that the credentials of `d` give.
       refund.maxEffectiveBalance = getDepositMaxEffectiveBalance preset d.withdrawalCredentials ∧
+      -- Its key is the record key of `d`.
       refund.pubkey = validatorDepositRecordPubkey fork d.pubkey d.withdrawalCredentials ∧
+      -- It exits at the current epoch of `u`.
       refund.exitEpoch = getCurrentEpoch u ∧
+      -- It is withdrawable one withdrawability delay after that epoch.
       refund.withdrawableEpoch.toNat =
         (getCurrentEpoch u).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧
+      -- Each deposit at `u'` with the key and the credentials of `d` reaches the record.
       ∀ follow : PendingDeposit, follow.pubkey = d.pubkey →
         follow.withdrawalCredentials = d.withdrawalCredentials →
         depositTargetPosition u' follow.pubkey follow.withdrawalCredentials =
             some u.validators.data.size ∧
+          -- Such a deposit adds its amount to the balance of the record.
           applyPendingDeposit config checks u' follow = liftAccessor (do
             increaseBalance u' (← liftArith (Uint64.ofNatChecked u.validators.data.size))
               follow.amount)) ∨
+      -- Or the deposit tops up a validator `v` at position `i`, with the properties below.
       (∃ (i : Nat) (v : Validator) (index : ValidatorIndex),
+        -- The first holder of the key bound by `d` is at position `i`.
         depositTargetPosition u d.pubkey d.withdrawalCredentials = some i ∧
+        -- The validator at position `i` of `u` is `v`.
         u.validators.data[i]? = some v ∧
+        -- It pays the address in the credentials of `d`.
         v.executionAddress = depositExecutionAddress d.withdrawalCredentials ∧
+        -- The amount of `d` is added to its balance.
         index.toNat = i ∧ increaseBalance u index d.amount = .ok u') ∨
+      -- Or the hash input of the bound key of `d` collides with another input in Keccak-256.
       ∃ other, Keccak256Collision other
         ((bytesOfVector (d.pubkey.bytes ++ d.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by

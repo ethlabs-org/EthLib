@@ -2233,11 +2233,17 @@ It leaves the balance of the key within the activation balance plus the credits 
 
 The step starts at or after Electra, at a state whose registry positions fit a 64-bit index. -/
 private theorem step_flip_balance {m n : ForkedBeaconState preset} (step : Step config checks m n)
+    -- The registry positions of `m` fit 64-bit indices, and its fork is Electra or later.
     (indexable : m.state.RegistryIndexable) (electra : .pectra ≤ m.fork)
+    -- The step ends before Izar.
     (early : n.fork < .izar)
+    -- The registry and the balances of `m` have one entry for each validator.
     (sizes : BalancesMatch m.state)
+    -- At `m`, the cap of the position `i` is at most `MIN_ACTIVATION_BALANCE`.
     (i : ℕ) (flat : ¬preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt m i)
+    -- At `n`, that cap is above `MIN_ACTIVATION_BALANCE`.
     (large : preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt n i) :
+    -- The balance at `n` is at most `MIN_ACTIVATION_BALANCE` plus the credits of the step.
     actualBalanceAt n i ≤ preset.MIN_ACTIVATION_BALANCE.toNat +
       Internal.stepCredit (fun _ => true) (fun _ => true) i step := by
   obtain ⟨events, replayed⟩ := step.balanceEvents_ok_any_fork
@@ -2293,12 +2299,19 @@ Both bounds add the same credits, so the smaller of the two bases carries them.
 
 The step starts at or after Electra, at a state whose registry positions fit a 64-bit index. -/
 theorem step_flip_min {m n : ForkedBeaconState preset} (step : Step config checks m n)
+    -- The registry positions of `m` fit 64-bit indices, and its fork is Electra or later.
     (indexable : m.state.RegistryIndexable) (electra : .pectra ≤ m.fork)
+    -- The step ends before Izar.
     (early : n.fork < .izar)
+    -- The registry and the balances of `m` have one entry for each validator.
     (sizes : BalancesMatch m.state)
+    -- At `m`, the cap of the position `i` is at most `MIN_ACTIVATION_BALANCE`.
     (i : ℕ) (flat : ¬preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt m i)
+    -- At `n`, that cap is above `MIN_ACTIVATION_BALANCE`.
     (large : preset.MIN_ACTIVATION_BALANCE.toNat < PinTerms.capAt n i) :
+    -- The balance at `n` is at most the smaller of the balance at `m` and `MIN_ACTIVATION_BALANCE`.
     actualBalanceAt n i ≤ min (actualBalanceAt m i) preset.MIN_ACTIVATION_BALANCE.toNat +
+      -- The credits of the step are added to that.
       Internal.stepCredit (fun _ => true) (fun _ => true) i step := by
   obtain ⟨events, replayed⟩ := step.balanceEvents_ok_any_fork
   have base := Internal.step_balance_le_events step (.inl early) i replayed

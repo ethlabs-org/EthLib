@@ -328,12 +328,19 @@ It also holds when the candidate count equals the orbit size.
 
 Each step `y * C / K` then returns `y`. -/
 theorem scaleOrbitDeltas_le_of_cap {pq : .pq ≤ fork} {set : AttestingSet preset}
+    -- The attesting set of the previous epoch is `set`.
     (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    -- Scaling the orbit deltas of `raw` succeeds with `scaled`.
     {raw scaled : RewardsAndPenalties} (ok : scaleOrbitDeltas state pq raw = .ok scaled)
+    -- The reward at the position `j` is at most `limit`.
     (j limit : Nat) (r : (raw.rewards.getD j 0).toNat ≤ limit)
+    -- The penalty there is at most `limit`.
     (p : (raw.penalties.getD j 0).toNat ≤ limit)
+    -- Either `limit` is at least the largest 64-bit value over the size of the orbit.
     (cap : (2^64-1) / set.orbit.data.size ≤ limit ∨
+      -- Or the orbit has as many members as candidates.
       set.orbitCandidateCount.toNat = set.orbit.data.size) :
+    -- The scaled reward and the scaled penalty at `j` are at most `limit`.
     (scaled.rewards.getD j 0).toNat ≤ limit ∧ (scaled.penalties.getD j 0).toNat ≤ limit := by
   unfold scaleOrbitDeltas at ok
   simp only [read, liftAccessor, Except.mapError, ok_bind] at ok

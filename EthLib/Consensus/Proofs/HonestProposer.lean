@@ -324,11 +324,15 @@ The transition runs without the checks of the result. -/
 theorem computeNewStateRoot_eq_ok_iff {config : Config} {checks : SignatureChecks}
     {engine : ExecutionEngine preset fork} {state : BeaconState preset fork}
     {block : BeaconBlock preset fork} {root : Root} :
+    -- The new state root of the block is `root` exactly when the two facts below hold.
     computeNewStateRoot config checks engine state block = .ok root ↔
+      -- The transition on the block with empty signatures, without result checks, gives `post`.
       ∃ post, stateTransition config checks engine state
           { message := block, signature := fun _ => Vector.replicate 96 0
             xmssSignature := fun _ => Vector.replicate _ 0 } false =
-        .ok post ∧ SszType.hashTreeRoot post = .ok root := by
+        .ok post ∧
+      -- The hash tree root of `post` is `root`.
+      SszType.hashTreeRoot post = .ok root := by
   unfold computeNewStateRoot
   simp only [bind_ok_iff, mapError_ok_iff]
 

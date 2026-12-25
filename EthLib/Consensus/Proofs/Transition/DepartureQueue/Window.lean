@@ -390,26 +390,38 @@ The exit calls trace the exit queue of `x`, and the other calls trace its consol
 
 Each exit call has rate at most `exitCap`, and each consolidation call at most `cap`. -/
 theorem Run.departureCallTraces {x y : ForkedBeaconState preset}
+    -- The run starts at Electra or later, and ends before Izar.
     (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .izar)
     (cap exitCap : Nat)
+    -- Each step of the run starts with registry positions that fit 64 bits.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
+    -- Each step of the run starts with an exit churn limit of at most `exitCap`.
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
+    -- The consolidation churn limit of each consolidation site of the run is at most `cap`.
     (rates : ∀ site ∈ tail.consolidationSites,
       ∀ (_h : .pectra ≤ site.fork) (rate : Gwei),
         getConsolidationChurnLimit config site.state = .ok rate → rate.toNat ≤ cap) :
+    -- The run makes a list of exit calls and a list of consolidation calls.
     ∃ exits consolidations : List (IndexedDepartureCall preset config),
+      -- Each departure charge of the run has a call.
       (∀ charge ∈ tail.departureCharges, ∃ called ∈ exits ++ consolidations,
+        -- The call has the position and the exit epoch of the charge.
         called.index = some charge.index ∧ called.call.epoch.toNat = charge.epoch ∧
+          -- It has the amount of the charge.
           called.call.amount.toNat = charge.amount) ∧
+      -- The exit calls trace the exit queue from that of `x`.
       (∃ epoch left, DepartureQueueTrace (x.state.earliestExitEpoch electra)
         (x.state.exitBalanceToConsume electra) (exits.map (·.call)) epoch left) ∧
+      -- The consolidation calls trace the consolidation queue from that of `x`.
       (∃ epoch left, DepartureQueueTrace (x.state.earliestConsolidationEpoch electra)
         (x.state.consolidationBalanceToConsume electra) (consolidations.map (·.call)) epoch
           left) ∧
+      -- The rate of each exit call is at most `exitCap`.
       (∀ called ∈ exits, called.call.rate.toNat ≤ exitCap) ∧
+      -- The rate of each consolidation call is at most `cap`.
       (∀ called ∈ consolidations, called.call.rate.toNat ≤ cap) := by
   obtain ⟨exits, consolidations, -, matched, exitTrace, consolidationTrace,
     exitCalls, consolidationCalls, -⟩ :=
@@ -423,26 +435,38 @@ theorem Run.departureCallTraces {x y : ForkedBeaconState preset}
 
 A consolidation site reads the churn of the input of its step, so the step rates bound it. -/
 theorem Run.departureCallTraces_ofStepRates {x y : ForkedBeaconState preset}
+    -- The run starts at Electra or later, and ends before Izar.
     (tail : Run config checks x y) (electra : .pectra ≤ x.fork) (early : y.fork < .izar)
     (cap exitCap : Nat)
+    -- Each step of the run starts with registry positions that fit 64 bits.
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
+    -- Each step of the run starts with an exit churn limit of at most `exitCap`.
     (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config u.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, each step of the run starts with a consolidation churn of at most `cap`.
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
+    -- The run makes a list of exit calls and a list of consolidation calls.
     ∃ exits consolidations : List (IndexedDepartureCall preset config),
+      -- Each departure charge of the run has a call.
       (∀ charge ∈ tail.departureCharges, ∃ called ∈ exits ++ consolidations,
+        -- The call has the position and the exit epoch of the charge.
         called.index = some charge.index ∧ called.call.epoch.toNat = charge.epoch ∧
+          -- It has the amount of the charge.
           called.call.amount.toNat = charge.amount) ∧
+      -- The exit calls trace the exit queue from that of `x`.
       (∃ epoch left, DepartureQueueTrace (x.state.earliestExitEpoch electra)
         (x.state.exitBalanceToConsume electra) (exits.map (·.call)) epoch left) ∧
+      -- The consolidation calls trace the consolidation queue from that of `x`.
       (∃ epoch left, DepartureQueueTrace (x.state.earliestConsolidationEpoch electra)
         (x.state.consolidationBalanceToConsume electra) (consolidations.map (·.call)) epoch
           left) ∧
+      -- The rate of each exit call is at most `exitCap`.
       (∀ called ∈ exits, called.call.rate.toNat ≤ exitCap) ∧
+      -- The rate of each consolidation call is at most `cap`.
       (∀ called ∈ consolidations, called.call.rate.toNat ≤ cap) :=
   Run.departureCallTraces tail electra early cap exitCap indexable exitRates
     fun site member siteElectra rate computed => by

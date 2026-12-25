@@ -279,14 +279,20 @@ Its held block states do too:
 each follows from the anchor by a run (`Run.attestingSetsSized`). -/
 theorem Store.Reachable.attestingSetsSized_of_blockState {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
+    -- The store is reachable from the anchor state and block.
     (reachable : Store.Reachable config anchorState anchorBlock store)
+    -- Each known block other than the anchor has the state that its transition gives.
     (imported : store.BlockStatesFromParents config (· = checks) anchorState anchorBlock)
+    -- Each held block state is before the start of the next consensus fork.
     (early : ∀ next ∈ config.nextConsensusFork fork,
       ∀ ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄,
       store.blockStates[root]? = some state →
       state.slot.toNat < next.2.toNat * preset.SLOTS_PER_EPOCH.toNat)
+    -- The attesting sets of the anchor state are within the sizes.
     (anchorSized : AttestingSetsSized config anchorState)
+    -- The store holds the block state `state` at `root`.
     ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄ (held : store.blockStates[root]? = some state) :
+    -- The attesting sets of `state` are within the sizes.
     AttestingSetsSized config state :=
   (reachable.nonempty_run_of_blockState imported early held).some.attestingSetsSized anchorSized
 
@@ -299,11 +305,17 @@ An anchor that a run reaches from before PQ is sized (`Run.attestingSetsSized_of
 It is sized because that run's upgrade to PQ writes sized sets (`upgradeToPq_sized`). -/
 theorem Store.Reachable.attestingSetsSized_of_blockState_of_last {checks : SignatureChecks}
     {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
+    -- The store is reachable from the anchor state and block.
     (reachable : Store.Reachable config anchorState anchorBlock store)
+    -- Each known block other than the anchor has the state that its transition gives.
     (imported : store.BlockStatesFromParents config (· = checks) anchorState anchorBlock)
+    -- No consensus fork follows this one.
     (last : config.nextConsensusFork fork = none)
+    -- The attesting sets of the anchor state are within the sizes.
     (anchorSized : AttestingSetsSized config anchorState)
+    -- The store holds the block state `state` at `root`.
     ⦃root : Root⦄ ⦃state : BeaconState preset fork⦄ (held : store.blockStates[root]? = some state) :
+    -- The attesting sets of `state` are within the sizes.
     AttestingSetsSized config state :=
   reachable.attestingSetsSized_of_blockState imported
     (fun next scheduled => by rw [last] at scheduled; cases scheduled) anchorSized held

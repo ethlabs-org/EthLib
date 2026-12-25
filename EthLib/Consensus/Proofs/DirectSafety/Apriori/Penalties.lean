@@ -287,8 +287,8 @@ theorem segment_events_cases {m n : ForkedBeaconState preset}
             -- The rewards pass records reward, penalty and inactivity events only.
             (∀ e ∈ rewarded.2,
               e.source = .rewards ∨ e.source = .penalties ∨ e.source = .inactivity)) := by
-  rcases segment_events_cases_any_fork mid (Nat.lt_trans early (by decide)) altair high endEpoch starts
-      replayed with same |
+  rcases segment_events_cases_any_fork mid (Nat.lt_trans early (by decide)) altair high endEpoch
+      starts replayed with same |
     ⟨u, inner, boundary, during, crossings, cached, split, rest⟩
   · exact .inl same
   · exact .inr ⟨u, inner, boundary, during, crossings, cached, split,
@@ -1195,7 +1195,6 @@ private theorem retained_pending_funded {fork : Fork} {s t : BeaconState preset 
     (matched : BalancesMatch s)
     -- At `s`, each key withdraws no earlier than it exits.
     (ordered : ExitsOrdered s)
-    -- At `s`, each key activates no later than it exits.
     -- The registry at `s` is at least as long as that of `x`.
     (oldSize : x.state.validators.data.size ≤ s.validators.data.size)
     -- The pending deposits take `s` to `t`.
@@ -1385,7 +1384,6 @@ private theorem retained_pending_balances {fork : Fork} {s t : BeaconState prese
     (matched : BalancesMatch s)
     -- At `s`, each key withdraws no earlier than it exits.
     (ordered : ExitsOrdered s)
-    -- At `s`, each key activates no later than it exits.
     -- The pending sources of `s` are distinct, have activated and keep their exit and delay.
     (pending : PendingConsolidationInvariant config s)
     -- The registry at `s` is at least as long as that of `x`.
@@ -1442,7 +1440,6 @@ private theorem retained_before {fork : Fork} {s t : BeaconState preset fork}
     (matched : BalancesMatch s)
     -- At `s`, each key withdraws no earlier than it exits.
     (ordered : ExitsOrdered s)
-    -- At `s`, each key activates no later than it exits.
     -- The pending sources of `s` are distinct, have activated and keep their exit and delay.
     (pending : PendingConsolidationInvariant config s)
     -- The registry at `s` is at least as long as that of `x`.
@@ -1506,7 +1503,6 @@ private theorem retained_epoch {fork : Fork} {s t middle : BeaconState preset fo
     (matched : BalancesMatch s)
     -- At `s`, each key withdraws no earlier than it exits.
     (ordered : ExitsOrdered s)
-    -- At `s`, each key activates no later than it exits.
     -- The pending sources of `s` are distinct, have activated and keep their exit and delay.
     (pending : PendingConsolidationInvariant config s)
     -- The registry at `s` is at least as long as that of `x`.
@@ -1616,7 +1612,6 @@ private theorem retained_slot {a b : ForkedBeaconState preset}
     (matched : BalancesMatch a.state)
     -- At `a`, each key withdraws no earlier than it exits.
     (ordered : ExitsOrdered a.state)
-    -- At `a`, each key activates no later than it exits.
     -- The pending sources of `a` are distinct, have activated and keep their exit and delay.
     (pending : PendingConsolidationInvariant config a.state)
     -- The registry at `a` is at least as long as that of `x`.
@@ -1779,12 +1774,18 @@ The key was unslashed at `x`, so its new slashing delays withdrawal by the slash
 
 The guard keeps the window below half that vector. -/
 private theorem retained_slashed_bound {x s : ForkedBeaconState preset} {high : Nat}
+    -- The run `pre` leads from `x` to `s`, and the effective-balance caps are in order.
     (pre : Run config checks x s) (caps : CapOrder preset) {gloas : Bool}
+    -- The guard of a branch from `x` through `high + 1` holds.
     (guard : aprioriGuardAtWith config gloas x high) (cutoff : Epoch)
+    -- The cutoff is at most `high + 1`.
     (cutoffLe : cutoff.toNat ≤ high + 1)
+    -- At `x`, each slashed validator has an assigned activation epoch that `x` has reached.
     (activated : SlashedActivated x.state) :
+    -- Take a key that is active and unslashed at `x`.
     ∀ (i : Nat) (v : Validator), (x.state.validators.data[i]?).any (fun old =>
         isActiveValidator old (getCurrentEpoch x.state) && !old.slashed) = true →
+      -- If it is slashed at `s`, it becomes withdrawable only after the cutoff.
       s.state.validators.data[i]? = some v → v.slashed = true → cutoff < v.withdrawableEpoch := by
   obtain ⟨-, -, -, -, -, -, -, -, -, delay, short, -, -, -⟩ := guard
   intro i v cohort found slashed
@@ -3737,7 +3738,8 @@ private theorem pre_total_transport (shared : Run config checks g x)
   have altair := Nat.le_trans (pre_altair shared tail high supported early)
     (fork_le_of_chainSteps pre.chainSteps)
   obtain ⟨events, replayed⟩ := inner.balanceEvents_ok supported.2.2.2.2.1 high
-  exact epoch_total_transport inner altair (Nat.lt_trans early (by decide)) same high replayed computed
+  exact epoch_total_transport inner altair (Nat.lt_trans early (by decide)) same high replayed
+    computed
 
 end
 section

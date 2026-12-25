@@ -614,7 +614,7 @@ private theorem moves_of_chainSteps {first last : ForkedBeaconState preset}
 
 /-! ## Payments -/
 
-/-- The withdrawal names a builder, or it pays the withdrawal address of the validator that it names. -/
+/-- The withdrawal names a builder, or pays the withdrawal address of the validator it names. -/
 private def PaysCredentialAddress (s : BeaconState preset fork) (x : Withdrawal) : Prop :=
   (.glamsterdam ≤ fork ∧ isBuilderIndex x.validatorIndex = true) ∨
     ∃ v, getValidator s x.validatorIndex = .ok v ∧ x.address = withdrawalAddress fork v

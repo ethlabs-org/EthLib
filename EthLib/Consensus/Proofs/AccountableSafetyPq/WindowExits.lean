@@ -1383,15 +1383,22 @@ private theorem le_foldr_max : ∀ (l : List ℕ) (a : ℕ), a ∈ l → a ≤ l
 
 /-- **Each step of a PQ tail reads churns at most the PQ churns at `pinCoreTotal`.** -/
 theorem Run.pinChurnRates {g : ForkedBeaconState preset} {fork : Fork}
+    -- The state `g` is a genesis state, and the effective-balance caps of the preset are in order.
     (genesis : Genesis config checks g) (caps : CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
     (raised : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The churn constants of the config are in order.
     (order : ExitChurnOrder config)
+    -- A full core and orbit at the Izar maximum fit `2 * 10^17` Gwei, and the fork is PQ or later.
     (fits : RingStakeFits config preset) (pq : .pq ≤ fork) {x u : BeaconState preset fork}
+    -- A run leads from `g` to `x`, and its tail leads from `x` to `u`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩) :
+    -- The exit churn limit at the input of each step of the tail is at most `pinExitChurn`.
     (∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ pinExitChurn config preset) ∧
+    -- From Electra, the consolidation churn limit there is at most `pinConsolidationChurn`.
     ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate →
@@ -1637,38 +1644,59 @@ The bookings land by any epoch `H`, which may be after the tail's end.
 
 `Run.windowBookings_le_open` splits it into two disjoint sets and cancels the index-less calls. -/
 private theorem Run.windowExitsPartials_le_open_post {g : ForkedBeaconState preset} {fork : Fork}
+    -- The state `g` is a genesis state, and the effective-balance caps of the preset are in order.
     (genesis : Genesis config checks g) (caps : CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
     (raised : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The fork is PQ or later.
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
+    -- A run leads from `g` to `x`, and its tail leads from `x` to `u`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
+    -- Two numbers bound the churns, one for exits and one for consolidations.
     (exitCap consolidationCap : ℕ)
+    -- The exit churn limit at the input of each step of the tail is at most `exitCap`.
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, the consolidation churn limit there is at most `consolidationCap`.
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
+    -- The epoch `c` is at least the current epoch of `x` plus `MAX_SEED_LOOKAHEAD`.
     (c : ℕ) (start : (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat ≤ c)
+    -- The window ends at epoch `H`, and `post` is a set of validators.
     (H : ℕ) (post : Finset ValidatorIndex)
+    -- Each validator of `post` has a charge of the tail that lands after `c` and by `H`.
     (charged : ∀ v ∈ post, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
       c < charge.epoch ∧ charge.epoch ≤ H) :
+    -- Each validator of `post` has a charge of the tail with its amount in `booked`.
     ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail post booked ∧
+      -- There is a list `exits` of calls to the exit queue.
       ∃ exits : List (IndexedDepartureCall preset config),
+        -- The calls lead in order from the exit queue of `x` to that of `u`.
         DepartureQueueTrace (x.earliestExitEpoch (Nat.le_trans (by decide) pq))
           (x.exitBalanceToConsume (Nat.le_trans (by decide) pq)) (exits.map (·.call))
           (u.earliestExitEpoch (Nat.le_trans (by decide) pq))
           (u.exitBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
+        -- The exit queue opens at its epoch at `x`, or at `c + 1` if that is later.
         let openExit := max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat (c + 1)
+        -- The consolidation queue opens at its epoch at `x`, or at `c + 1` if that is later.
         let openConsolidation :=
           max (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat (c + 1)
+        -- The list `partials` holds the calls without an index that land after `c` and by `H`.
         let partials := exits.filter fun p =>
           p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
+        -- The largest amount of these calls is `largest`, or 0 without a call.
         let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
+        -- The booked stake of `post` plus the amounts of these calls is at most the terms below.
         Models.stake booked post + (partials.map fun p => p.call.amount.toNat).sum ≤
+          -- The first terms are one Izar maximum, and the larger of it and `largest`.
           max preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat largest +
             preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
+            -- Each churn bound counts once per epoch from the opening of its queue to `H`.
             (H + 1 - openExit) * exitCap + (H + 1 - openConsolidation) * consolidationCap +
+            -- The last term is what the queues of `x` carry above the two bounds.
             queueCarryExcess exitCap consolidationCap x := by
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
   -- Where `x`'s queues count, they carry a churn and their excess above it.
@@ -1699,33 +1727,54 @@ They also fit two maximal balances and what the queues carry at `x` above the ch
 
 The churns bound each step's churn reads, and two disjoint charged sets share the bound. -/
 theorem Run.windowBookings_le_open {g : ForkedBeaconState preset} {fork : Fork}
+    -- The state `g` is a genesis state, and the effective-balance caps of the preset are in order.
     (genesis : Genesis config checks g) (caps : CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
     (raised : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The fork is PQ or later.
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
+    -- A run leads from `g` to `x`, and its tail leads from `x` to `u`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
+    -- Two numbers bound the churns, one for exits and one for consolidations.
     (exitCap consolidationCap : ℕ)
+    -- The exit churn limit at the input of each step of the tail is at most `exitCap`.
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, the consolidation churn limit there is at most `consolidationCap`.
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
+    -- The sets `one` and `two` of validators are disjoint.
     (one two : Finset ValidatorIndex) (apart : Disjoint one two)
+    -- Each validator of the two sets has a charge of the tail.
     (charged : ∀ v ∈ one ∪ two, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+      -- The charge lands after the current epoch of `x` plus `MAX_SEED_LOOKAHEAD`.
       (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
+      -- It lands by the current epoch of `u`.
       charge.epoch ≤ (getCurrentEpoch u).toNat) :
+    -- Each validator of `one` has a charge of the tail with its amount in `booked`.
     ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail one booked ∧
+      -- Each validator of `two` has one too.
       PinPostBooked config checks tail two booked ∧
+      -- The booked stakes of the two sets add up to that of their union.
       Models.stake booked one + Models.stake booked two = Models.stake booked (one ∪ two) ∧
+      -- The epoch `c` is the current epoch of `x` plus `MAX_SEED_LOOKAHEAD`.
       let c := (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat
+      -- The epoch `H` is the current epoch of `u`.
       let H := (getCurrentEpoch u).toNat
+      -- The booked stake of the union is at most the sum of the terms below.
       Models.stake booked (one ∪ two) ≤
+        -- The first term is two Izar maxima.
         2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
+          -- The exit bound counts once per epoch from the opening of the exit queue to `H`.
           (H + 1 - max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat (c + 1)) *
             exitCap +
+          -- The consolidation bound counts once per epoch from the opening of its queue to `H`.
           (H + 1 - max (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat
             (c + 1)) * consolidationCap +
+          -- The last term is what the queues of `x` carry above the two bounds.
           queueCarryExcess exitCap consolidationCap x := by
   obtain ⟨booked, priced, exits, -, ineq⟩ :=
     Run.windowExitsPartials_le_open_post genesis caps raised pq shared tail exitCap consolidationCap
@@ -1753,31 +1802,49 @@ theorem Run.windowBookings_le_open {g : ForkedBeaconState preset} {fork : Fork}
 
 It is `Run.windowBookings_le_open` with the window's ends as arguments (pq-orbit-swarm task 490). -/
 theorem Run.windowBookings_le_from {g : ForkedBeaconState preset} {fork : Fork}
+    -- The state `g` is a genesis state, and the effective-balance caps of the preset are in order.
     (genesis : Genesis config checks g) (caps : CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
     (raised : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The fork is PQ or later.
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
+    -- A run leads from `g` to `x`, and its tail leads from `x` to `u`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
+    -- Two numbers bound the churns, one for exits and one for consolidations.
     (exitCap consolidationCap : ℕ)
+    -- The exit churn limit at the input of each step of the tail is at most `exitCap`.
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, the consolidation churn limit there is at most `consolidationCap`.
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
+    -- The epoch `c` is at least the current epoch of `x` plus `MAX_SEED_LOOKAHEAD`.
     (c : ℕ) (start : (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat ≤ c) (H : ℕ)
+    -- The sets `one` and `two` of validators are disjoint.
     (one two : Finset ValidatorIndex) (apart : Disjoint one two)
+    -- Each validator of the two sets has a charge of the tail that lands after `c` and by `H`.
     (charged : ∀ v ∈ one ∪ two, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
       c < charge.epoch ∧ charge.epoch ≤ H) :
+    -- Each validator of `one` has a charge of the tail with its amount in `booked`.
     ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail one booked ∧
+      -- Each validator of `two` has one too.
       PinPostBooked config checks tail two booked ∧
+      -- The booked stakes of the two sets add up to that of their union.
       Models.stake booked one + Models.stake booked two = Models.stake booked (one ∪ two) ∧
+      -- The booked stake of the union is at most the sum of the terms below.
       Models.stake booked (one ∪ two) ≤
+        -- The first term is two Izar maxima.
         2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
+          -- The exit bound counts once per epoch from the opening of the exit queue to `H`.
           (H + 1 - max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat (c + 1)) *
             exitCap +
+          -- The consolidation bound counts once per epoch from the opening of its queue to `H`.
           (H + 1 - max (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat
             (c + 1)) * consolidationCap +
+          -- The last term is what the queues of `x` carry above the two bounds.
           queueCarryExcess exitCap consolidationCap x := by
   obtain ⟨booked, priced, exits, -, ineq⟩ :=
     Run.windowExitsPartials_le_open_post genesis caps raised pq shared tail exitCap consolidationCap
@@ -1806,33 +1873,51 @@ Each queue that opens after `c` carries at most its churn and `XE` or `XC`.
 
 It is `Run.windowBookings_le_from` for one set, with each queue's carry as an argument. -/
 theorem Run.windowBookings_le_carry {g : ForkedBeaconState preset} {fork : Fork}
+    -- The state `g` is a genesis state, and the effective-balance caps of the preset are in order.
     (genesis : Genesis config checks g) (caps : CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
     (raised : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The fork is PQ or later.
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
+    -- A run leads from `g` to `x`, and its tail leads from `x` to `u`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
+    -- Two numbers bound the churns, one for exits and one for consolidations.
     (exitCap consolidationCap : ℕ)
+    -- The exit churn limit at the input of each step of the tail is at most `exitCap`.
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, the consolidation churn limit there is at most `consolidationCap`.
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
+    -- The epoch `c` is at least the current epoch of `x`.
     (c : ℕ) (start : (getCurrentEpoch x).toNat ≤ c) (H : ℕ)
+    -- The set `post` holds validators.
     (post : Finset ValidatorIndex)
+    -- Each validator of `post` has a charge of the tail that lands after `c` and by `H`.
     (charged : ∀ v ∈ post, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
       c < charge.epoch ∧ charge.epoch ≤ H)
+    -- Two numbers bound the carries, `XE` for the exit queue and `XC` for the consolidation queue.
     (XE XC : ℕ)
+    -- If the exit queue of `x` opens after `c`, its balance left is at most `exitCap + XE`.
     (exitOpen : c < (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat →
       (x.exitBalanceToConsume (Nat.le_trans (by decide) pq)).toNat ≤ exitCap + XE)
+    -- If the consolidation queue opens after `c`, its balance is at most `consolidationCap + XC`.
     (consolidationOpen : c < (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat →
       (x.consolidationBalanceToConsume (Nat.le_trans (by decide) pq)).toNat ≤
         consolidationCap + XC) :
+    -- Each validator of `post` has a charge of the tail with its amount in `booked`.
     ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail post booked ∧
+      -- The booked stake of `post` is at most the sum of the terms below.
       Models.stake booked post ≤
+        -- The first term is two Izar maxima.
         2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
+          -- The exit bound counts once per epoch from the opening of the exit queue to `H`.
           (H + 1 - max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat (c + 1)) *
             exitCap +
+          -- The consolidation bound counts likewise for its queue, and the two carries are added.
           (H + 1 - max (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat
             (c + 1)) * consolidationCap + (XE + XC) := by
   obtain ⟨booked, priced, exits, -, ineq⟩ :=
@@ -4041,10 +4126,13 @@ def TailCeiling {x u : ForkedBeaconState preset} (tail : Run config checks x u) 
 
 It reads a consolidation churn of at most `consolidationCapAt A`. -/
 theorem TailCeiling.rates (order : ExitChurnOrder config) {x u : ForkedBeaconState preset}
+    -- The total active balance is at most `A` at each state and each update input of the tail.
     {tail : Run config checks x u} {A : Gwei} (ceiling : TailCeiling tail A) :
+    -- The exit churn limit at the input of each step of the tail is at most `exitCapAt` of `A`.
     (∀ {a b : ForkedBeaconState preset} (step : Step config checks a b), tail.Contains step →
       ∀ rate : Gwei, exitChurnLimitAtFork config a.state = .ok rate →
         rate.toNat ≤ exitCapAt config preset A) ∧
+    -- The consolidation churn limit there is at most `consolidationCapAt` of `A`.
     (∀ {a b : ForkedBeaconState preset} (step : Step config checks a b), tail.Contains step →
       ∀ rate : Gwei, getConsolidationChurnLimit config a.state = .ok rate →
         rate.toNat ≤ consolidationCapAt config preset A) := by
@@ -4929,49 +5017,81 @@ One `Run.windowBookings_le_open` call prices both parts.
 
 Each queue opens after the seed lookahead, so it counts at most the window's epochs after it. -/
 theorem leavingBooked_le_caps (window : RingWindow preset) {fork : Fork} (caps : CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
     (raised : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The state `g` is a genesis state built from deposits.
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    -- The fork is PQ or later.
     (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    -- A run leads from `g` to `x`, and its tail leads from `x` to `y`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
     (possessed : shared.RegistrationsPossessed)
+    -- No two BLS keys of the whole run derive one legacy key at the upgrade.
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
+    -- The core updates of the tail have the inputs `long`, with the churn `churn`.
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
+    -- Take a set `leaving` of keys, and a bound on each of the two churns.
     (leaving : Finset BLSPubkey) (exitCap consolidationCap : ℕ)
+    -- The exit churn limit at the input of each step of the tail is at most `exitCap`.
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, the consolidation churn limit there is at most `consolidationCap`.
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap) :
+      -- The first sum is over the leaving keys that are unslashed keys of the next core of `x`.
       ∑ k ∈ (leaving.filter (· ∈ nextRefKeys x)).filter
+        -- The core that `x` holds for the next epoch has a validator `v` with the key.
         (fun k => ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1), ∃ old w,
+          -- The registry of `x` holds `v` with that key.
           x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
+          -- The registry of `y` holds `v` too, and at `x` its exit is not assigned.
           y.validators.data[v.toNat]? = some w ∧ old.exitEpoch = FAR_FUTURE_EPOCH ∧
+          -- At `y` its exit is assigned, and is at most the current epoch of `y`.
           w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
+          -- The tail has a departure charge for `v`.
           (∃ charge ∈ tail.departureCharges, charge.index = v.toNat) ∧
+          -- Take any state `ms` of the tail.
           ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
             (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+            -- If `v` has no assigned exit there, the unslashed held cores of `ms` have the key.
             pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
               w'.exitEpoch = FAR_FUTURE_EPOCH → k ∈ heldRefKeys ms),
+        -- Each key counts its least effective balance over the states of the tail that hold it.
         (minWeight tail k).getD 0 +
+      -- The second sum is over the leaving keys outside that core, for an update input `long[i]`.
       ∑ k ∈ leaving.filter (fun k => k ∉ nextRefKeys x ∧ ∃ v i, ∃ hi : i < long.length,
+          -- The update writes `v` into its core, and the core that it reads does not have `v`.
           v ∈ updateWritten config pq long[i] \ updateRead pq long[i] ∧
+          -- The registry of `y` holds `v` with the key.
           ∃ wy, y.validators.data[v.toNat]? = some wy ∧ wy.pubkey = k ∧
+          -- The tail has a departure charge for `v`.
           (∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+            -- That charge lands after the current epoch of `x` plus `MAX_SEED_LOOKAHEAD`.
             (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
+            -- It lands by the current epoch of `y`.
             charge.epoch ≤ (getCurrentEpoch y).toNat) ∧
+          -- Take any state `ms` of the tail.
           ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
             (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+            -- Assume that the exit of `v` is not assigned there, and that `ms` is in a later epoch.
             pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
               w'.exitEpoch = FAR_FUTURE_EPOCH →
               (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
+                -- Then the unslashed held cores of `ms` have the key.
                 wy.pubkey ∈ heldRefKeys ms), (minWeight tail k).getD 0 ≤
+      -- The two sums are at most two Izar maxima plus the terms below.
       2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
+        -- Both churn bounds count once per epoch of the window.
         ((getCurrentEpoch y).toNat - ((getCurrentEpoch x).toNat +
           preset.MAX_SEED_LOOKAHEAD.toNat)) *
           (exitCap + consolidationCap) +
+        -- The last term is what the queues of `x` carry above the two bounds.
         queueCarryExcess exitCap consolidationCap x := by
   classical
   set HB := (leaving.filter (· ∈ nextRefKeys x)).filter
@@ -5937,60 +6057,102 @@ The churns are any that bound the extended tail's reads, as in `leavingBooked_le
 This is `leavingBooked_le_open` with the extra set (pq-orbit-swarm task 490). -/
 theorem leavingBooked_le_open_with (window : RingWindow preset) {fork : Fork} (caps :
   CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
     (raised : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The state `g` is a genesis state built from deposits.
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    -- The fork is PQ or later.
     (pq : .pq ≤ fork) {x y z : BeaconState preset fork}
+    -- A run leads from `g` to `x`, and its tail leads from `x` to `y`.
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    -- A further run leads from `y` to `z`.
     (rest : Run config checks ⟨fork, y⟩ ⟨fork, z⟩)
+    -- The registrations at the upgrade to Izar are held by the owners of their keys.
     (possessed : shared.RegistrationsPossessed)
+    -- No two BLS keys of the run from `g` to `y` derive one legacy key at the upgrade.
     (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
+    -- The core updates of the tail have the inputs `long`, with the churn `churn`.
     {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
+    -- Take a set `leaving` of keys, and a bound on each of the two churns.
     (leaving : Finset BLSPubkey) (exitCap consolidationCap : ℕ)
+    -- The exit churn limit at the input of each step from `x` to `z` is at most `exitCap`.
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       (tail.append rest).Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
+    -- From Electra, the consolidation churn limit there is at most `consolidationCap`.
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       (tail.append rest).Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
+    -- The current epoch of `y` is at most `H`, and `extra` is a set of validators.
     (H : ℕ) (within : (getCurrentEpoch y).toNat ≤ H) (extra : Finset ValidatorIndex)
+    -- Each validator of `extra` has a charge on the run from `x` to `z`.
     (chargedExtra : ∀ v ∈ extra, ∃ c ∈ (tail.append rest).departureCharges,
+      -- The charge lands after the current epoch of `x` plus `MAX_SEED_LOOKAHEAD`.
       c.index = v.toNat ∧ (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < c.epoch ∧
+      -- It lands by `H`.
       c.epoch ≤ H)
+    -- Assume that the tail has a charge for a validator of `extra` by the current epoch of `y`.
     (apartExtra : ∀ v ∈ extra, ∀ c ∈ tail.departureCharges, c.index = v.toNat →
       c.epoch ≤ (getCurrentEpoch y).toNat → ∀ w, y.validators.data[v.toNat]? = some w →
+        -- Then its key at `y` is not in `leaving`.
         w.pubkey ∉ leaving) :
+    -- Each validator of `extra` has a charge from `x` to `z` with its amount in `booked`.
     ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks (tail.append rest) extra booked ∧
+      -- The first sum is over the leaving keys that are unslashed keys of the next core of `x`.
       ∑ k ∈ (leaving.filter (· ∈ nextRefKeys x)).filter
+        -- The core that `x` holds for the next epoch has a validator `v` with the key.
         (fun k => ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1), ∃ old w,
+          -- The registry of `x` holds `v` with that key.
           x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
+          -- The registry of `y` holds `v` too, and at `x` its exit is not assigned.
           y.validators.data[v.toNat]? = some w ∧ old.exitEpoch = FAR_FUTURE_EPOCH ∧
+          -- At `y` its exit is assigned, and is at most the current epoch of `y`.
           w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
+          -- The tail has a departure charge for `v`.
           (∃ charge ∈ tail.departureCharges, charge.index = v.toNat) ∧
+          -- Take any state `ms` of the tail.
           ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
             (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+            -- If `v` has no assigned exit there, the unslashed held cores of `ms` have the key.
             pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
               w'.exitEpoch = FAR_FUTURE_EPOCH → k ∈ heldRefKeys ms),
+        -- Each key counts its least effective balance over the states of the tail that hold it.
         (minWeight tail k).getD 0 +
+      -- The second sum is over the leaving keys outside that core, for an update input `long[i]`.
       ∑ k ∈ leaving.filter (fun k => k ∉ nextRefKeys x ∧ ∃ v i, ∃ hi : i < long.length,
+          -- The update writes `v` into its core, and the core that it reads does not have `v`.
           v ∈ updateWritten config pq long[i] \ updateRead pq long[i] ∧
+          -- The registry of `y` holds `v` with the key.
           ∃ wy, y.validators.data[v.toNat]? = some wy ∧ wy.pubkey = k ∧
+          -- The tail has a departure charge for `v`.
           (∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+            -- That charge lands after the current epoch of `x` plus `MAX_SEED_LOOKAHEAD`.
             (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
+            -- It lands by the current epoch of `y`.
             charge.epoch ≤ (getCurrentEpoch y).toNat) ∧
+          -- Take any state `ms` of the tail.
           ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
             (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+            -- Assume that the exit of `v` is not assigned there, and that `ms` is in a later epoch.
             pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
               w'.exitEpoch = FAR_FUTURE_EPOCH →
               (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
+                -- Then the unslashed held cores of `ms` have the key.
                 wy.pubkey ∈ heldRefKeys ms), (minWeight tail k).getD 0 +
+        -- The two sums plus the booked stake of `extra` are at most the terms below.
         Models.stake booked extra ≤
+      -- The first term is two Izar maxima.
       2 * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
+        -- The exit bound counts once per epoch from the opening of the exit queue to `H`.
         (H + 1 - max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
           ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat + 1)) * exitCap +
+        -- The consolidation bound counts once per epoch from the opening of its queue to `H`.
         (H + 1 - max (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat
           ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat + 1)) * consolidationCap +
+        -- The last term is what the queues of `x` carry above the two bounds.
         queueCarryExcess exitCap consolidationCap x := by
   classical
   set HB := (leaving.filter (· ∈ nextRefKeys x)).filter

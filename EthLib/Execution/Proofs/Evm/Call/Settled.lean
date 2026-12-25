@@ -299,9 +299,13 @@ theorem createSettled_depositCode {message : Message fork} {state prepared : Tra
     {substate : Substate} {meter : Meter} {evm after : Evm fork Meter}
     -- The nonce of the new address is not the greatest nonce of EIP-2681.
     (guard : (state.getAccount message.currentTarget).nonce ≠ MAX_NONCE)
+    -- Preparing the creation on `state` succeeds with `prepared`.
     (hprep : prepareCreation fork state message.currentTarget = .ok prepared)
+    -- The run of the init code keeps the settled accounts, nonces, block state and message.
     (hmcall : CallSettled message prepared substate meter evm)
+    -- Depositing the code succeeds with `after`.
     (hdep : depositCode fork state evm = .ok after) :
+    -- The creation keeps the settled accounts, the nonces and the block state.
     CreateSettled message state substate meter after := by
   obtain ⟨⟨⟨hs, hn⟩, hp⟩, hm⟩ := hmcall
   have hpar : evm.state.blockState = state.blockState := hp.trans

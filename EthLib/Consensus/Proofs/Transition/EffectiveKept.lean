@@ -172,12 +172,18 @@ Before Izar the bound `capBoundAt` is the cap of the validator.
 
 A run that crosses into Izar needs Izar's cap to be at least Electra's (`order`). -/
 theorem Run.validatorCap_mono_of_mem_balancePath {x y : ForkedBeaconState preset}
+    -- A run leads from `x` to `y`, and the caps of the preset are in order.
     (run : Run config checks x y) (caps : CapOrder preset)
+    -- A run that crosses Izar needs Electra's largest effective balance to be at most Izar's.
     (order : x.fork < .izar → .izar ≤ y.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) (i : Nat)
+    -- The state `p` is on the balance path of the run.
     {p : ForkedBeaconState preset} (member : p ∈ run.balancePath) (u : Validator)
+    -- The validator at position `i` of `p` is `u`.
     (found : p.state.validators.data[i]? = some u) :
+    -- The state `y` holds a validator `w` at that position.
     ∃ w, y.state.validators.data[i]? = some w ∧
+      -- The cap bound of `u` in `p` is at most that of `w` in `y`.
       capBoundAt preset p.fork u ≤ capBoundAt preset y.fork w := by
   rcases run.mem_balancePath_split member with
     ⟨before, rest, -⟩ | ⟨m, _, before, _, rest, adv, -, -, rfl, up⟩
@@ -2418,14 +2424,23 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_min_capAt
 The reference is at most the cap at `x`, and before Izar no cap on the path falls below it. -/
 theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor_of_lt_pq
     {x y : ForkedBeaconState preset}
+    -- The branch `tail` runs from `x` to `y`, and the caps of the preset are in order.
     (tail : Run config checks x y) (caps : CapOrder preset)
+    -- The registry of `x` holds `v` at position `i`.
     (i : Nat) (v : Validator) (found : x.state.validators.data[i]? = some v)
+    -- The validator `v` has an activation epoch.
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH) (reference : Gwei)
+    -- The reference is a whole number of increments.
     (aligned : reference.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
+    -- On the balance path, the balance is at least the reference.
     (floor : ∀ p ∈ tail.balancePath, reference.toNat ≤ actualBalanceAt p i)
+    -- The reference is at most the effective balance at `x`.
     (previous : reference.toNat ≤ effectiveAt x i)
+    -- It is also at most the largest effective balance of `v` at the fork of `x`.
     (cap : reference ≤ maxEffectiveBalanceAtFork preset x.fork v)
+    -- The branch ends before Izar.
     (early : y.fork < .izar) :
+    -- The effective balance at `y` is at least the reference.
     reference.toNat ≤ effectiveAt y i := by
   rcases tail.effectiveAt_ge_of_balanceFloor i v found activated reference aligned floor previous
     with reached | ⟨p, member, low⟩
@@ -3000,18 +3015,30 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_noEscape
 /-- Before Izar, an effective balance keeps at least its value at `x` unless it falls. -/
 theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_noEscape_of_lt
     {x y : ForkedBeaconState preset}
+    -- The branch `tail` runs from `x` to `y`, and the caps of the preset are in order.
     (tail : Run config checks x y) (caps : CapOrder preset)
+    -- The registry of `x` holds `v` at position `i`.
     (i : Nat) (v : Validator) (found : x.state.validators.data[i]? = some v)
+    -- The validator `v` has an activation epoch.
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH)
+    -- The effective balance at `x` is a whole number of increments.
     (aligned : effectiveAt x i % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
+    -- It is at most the largest effective balance of `v` at the fork of `x`.
     (cap : effectiveAt x i ≤ (maxEffectiveBalanceAtFork preset x.fork v).toNat)
+    -- No balance on the path is more than the downward band below that effective balance.
     (low : ∀ p ∈ tail.balancePath, effectiveAt x i ≤ actualBalanceAt p i + preset.downwardBand)
+    -- Take a state `p` of the path and a later state `q`.
     (escape : ∀ p q, [p, q].Sublist tail.balancePath →
+      -- Suppose the balance at `p` exceeds the effective balance at `x` by over the upward band.
       effectiveAt x i + preset.upwardBand < actualBalanceAt p i →
+      -- Suppose the largest effective balance at `p` is above the effective balance at `x` too.
       (∃ w, p.state.validators.data[i]? = some w ∧
         effectiveAt x i < (maxEffectiveBalanceAtFork preset p.fork w).toNat) →
+      -- Then the balance at `q` is at least the effective balance at `x`.
       effectiveAt x i ≤ actualBalanceAt q i)
+    -- The branch ends before Izar.
     (early : y.fork < .izar) :
+    -- The effective balance at `y` is at least that at `x`.
     effectiveAt x i ≤ effectiveAt y i :=
   (balanceDrift_escape_run tail i v found
     (tail.outsideAll_of_lt (Nat.lt_trans early (by decide)) i) activated aligned

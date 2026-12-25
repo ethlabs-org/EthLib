@@ -1371,6 +1371,7 @@ private theorem shouldApplyProposerBoost_exists {anchorState : BeaconState prese
     {balances : List (ValidatorIndex × Gwei)}
     (balancesOk : forkChoiceBalances state = .ok balances)
     -- Each set of validators that the weak-head test can add weighs at most that cap in that state.
+    --
     -- Each set of validators active in that state or known to equivocate weighs at most that cap.
     (heads : store.HeadWeightAtMost (2 * 10 ^ 17) state)
     -- Each equivocator active in a held block's state has a place in the justified state.

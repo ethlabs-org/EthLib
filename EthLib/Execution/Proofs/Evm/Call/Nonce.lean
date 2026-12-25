@@ -282,10 +282,16 @@ theorem nonceLe_prepareCreation_depositCode {state prepared : TransactionState}
     {address : Address} {evm after : Evm fork Meter}
     -- The nonce of the new address is not the greatest nonce of EIP-2681.
     (guard : (state.getAccount address).nonce ≠ MAX_NONCE)
+    -- The preparation of the address succeeds with `prepared`.
     (hp : prepareCreation fork state address = .ok prepared)
+    -- The init code lowers no nonce and keeps the block state.
     (hm : NonceLe prepared evm.state ∧ evm.state.blockState = prepared.blockState)
+    -- The deposit of code succeeds with `after`.
     (hd : depositCode fork state evm = .ok after) :
-    NonceLe state after.state ∧ after.state.blockState = state.blockState :=
+    -- The creation lowers no nonce from the state it is sent from.
+    NonceLe state after.state ∧
+      -- It keeps the block state.
+      after.state.blockState = state.blockState :=
   ⟨nonceLe_depositCode ((nonceLe_prepareCreation guard hp).trans hm.1)
       (hm.2.trans (blockState_prepareCreation hp)) hd,
     (blockState_depositCode hd).trans (hm.2.trans (blockState_prepareCreation hp))⟩

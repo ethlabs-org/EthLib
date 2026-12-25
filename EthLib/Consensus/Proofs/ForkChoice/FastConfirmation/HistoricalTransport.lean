@@ -724,21 +724,32 @@ It is `Store.weight_add_weight_add_stake_le_stake_withBoost_of_isChild` for anot
 That voter set is other than `Store.voters`. -/
 private theorem weight_add_weight_add_stake_le_of_isChild_any {β : Type} {T : BlockTree β}
     (G : View ℕ β T) {state : BeaconState preset fork} {voterSet : Finset ℕ}
+    -- The registry positions of the state fit 64-bit indices.
     (indexable : state.RegistryIndexable)
+    -- Each voter is a position of the registry.
     (range : ∀ i ∈ voterSet, i < state.validators.data.size)
+    -- One block may have the boost, whose score is `score`.
     (boosted : Option β) (score : ℕ)
+    -- Take three blocks and two sets of validators.
     {parent child sibling : β} {N window : Finset ValidatorIndex}
+    -- The blocks `child` and `sibling` are children of `parent`.
     (isChild : T.IsChild child parent) (siblingIsChild : T.IsChild sibling parent)
+    -- They are different blocks.
     (distinct : sibling ≠ child)
+    -- The set `window` has each voter that supports one of the two blocks.
     (supportersInside : ∀ i ∈ supporters voterSet G child ∪ supporters voterSet G sibling,
       i.toUInt64 ∈ window)
+    -- The set `N` is part of `window`.
     (inside : N ⊆ window)
+    -- No member of `N` is a voter that supports one of the two blocks.
     (neither : ∀ v ∈ N, v.toNat ∉ supporters voterSet G child ∧
       v.toNat ∉ supporters voterSet G sibling) :
+    -- Add the weights of the two blocks, with the boost, and the stake of `N`.
     weight voterSet.insertNone (boostStake (balanceAt state) score) (G.withBoost boosted) child +
       weight voterSet.insertNone (boostStake (balanceAt state) score)
         (G.withBoost boosted) sibling +
       stake (fun v => balanceAt state v.toNat) N ≤
+    -- The sum is at most the stake of `window` plus the score of the boost.
     stake (fun v => balanceAt state v.toNat) window + score := by
   classical
   refine (Nat.add_le_add_right (weight_withBoost_add_le isChild siblingIsChild (Ne.symm distinct)

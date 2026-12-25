@@ -98,11 +98,17 @@ private theorem exists_ok_bind' {α β ε : Type} {x : Except ε α} {g : α →
 Then the attesting set of the core is computed. -/
 theorem computeAttestingSet_exists_ok {state : BeaconState preset .pq} {epoch : Epoch}
     {core candidates : List ValidatorIndex}
+    -- The epoch plus the length of the history of mixes fits in 64 bits.
     (epochRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    -- The shortest seed lookahead is shorter than the history of mixes.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- There are at most `2 ^ 40` candidates, and the shuffle has at most 256 rounds.
     (small : candidates.length ≤ 2 ^ 40) (rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256)
+    -- The core fits `ATTESTING_SET_LIMIT`.
     (coreFits : core.length ≤ preset.ATTESTING_SET_LIMIT.toNat)
+    -- The size of an orbit fits `ATTESTING_SET_LIMIT`.
     (orbitFits : config.ORBIT_SIZE.toNat ≤ preset.ATTESTING_SET_LIMIT.toNat) :
+    -- Computing the attesting set of the epoch succeeds.
     ∃ attestingSet, computeAttestingSet config state epoch core candidates = .ok attestingSet := by
   have poolSmall : (candidates.filter (!core.contains ·)).length ≤ 2 ^ 40 :=
     Nat.le_trans (List.length_filter_le _ _) small
@@ -250,12 +256,19 @@ Let every effective balance be at most `MAX_EFFECTIVE_BALANCE_IZAR` too.
 
 Then the upgrade's attesting set of an epoch is computed. -/
 theorem computeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {epoch : Epoch}
+    -- The epoch plus the length of the history of mixes fits in 64 bits.
     (epochRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    -- The current epoch plus that length fits in 64 bits.
     (rankRoom : (getCurrentEpoch post).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    -- Each effective balance is at most `MAX_EFFECTIVE_BALANCE_IZAR`.
     (cap : ∀ v ∈ post.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The shortest seed lookahead is shorter than the history of mixes.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- There are at most `2 ^ 40` validators, and the shuffle has at most 256 rounds.
     (few : post.validators.data.size ≤ 2 ^ 40) (rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256)
+    -- A full core and a full orbit fit `ATTESTING_SET_LIMIT`.
     (fits : AttestingSetFits preset config) :
+    -- Computing the upgrade's attesting set of the epoch succeeds.
     ∃ attestingSet, computeUpgradeAttestingSet config post epoch = .ok attestingSet := by
   obtain ⟨upgradeCore, coreOk⟩ :=
     computeUpgradeCore_exists_ok (config := config) rankRoom cap lookahead few
@@ -281,13 +294,21 @@ theorem computeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {ep
 
 Then the upgrade writes that set. -/
 theorem writeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {epoch : Epoch}
+    -- The epoch plus the length of the history of mixes fits in 64 bits.
     (epochRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    -- The current epoch plus that length fits in 64 bits.
     (rankRoom : (getCurrentEpoch post).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
+    -- Each effective balance is at most `MAX_EFFECTIVE_BALANCE_IZAR`.
     (cap : ∀ v ∈ post.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The shortest seed lookahead is shorter than the history of mixes.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- There are at most `2 ^ 40` validators, and the shuffle has at most 256 rounds.
     (few : post.validators.data.size ≤ 2 ^ 40) (rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256)
+    -- A full core and a full orbit fit `ATTESTING_SET_LIMIT`.
     (fits : AttestingSetFits preset config)
+    -- The ring of attesting sets has at least one slot.
     (ring : preset.ATTESTING_SET_EPOCHS ≠ 0) :
+    -- Writing the upgrade's attesting set of the epoch succeeds.
     ∃ written, writeUpgradeAttestingSet config post epoch = .ok written := by
   obtain ⟨attestingSet, setOk⟩ :=
     computeUpgradeAttestingSet_exists_ok (config := config) epochRoom rankRoom cap lookahead few
@@ -316,13 +337,20 @@ theorem writeUpgradePreviousSet_exists_ok {post : BeaconState preset .pq}
 
 The seed of the next epoch needs room for that epoch plus the history of mixes. -/
 theorem upgradeAttestingSets_exists_ok {post : BeaconState preset .pq}
+    -- The next epoch plus the length of the history of mixes fits in 64 bits.
     (nextRoom : (getCurrentEpoch post).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat <
       2 ^ 64)
+    -- The shortest seed lookahead is shorter than the history of mixes.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    -- There are at most `2 ^ 40` validators, and the shuffle has at most 256 rounds.
     (few : post.validators.data.size ≤ 2 ^ 40) (rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256)
+    -- A full core and a full orbit fit `ATTESTING_SET_LIMIT`.
     (fits : AttestingSetFits preset config)
+    -- Each effective balance is at most `MAX_EFFECTIVE_BALANCE_IZAR`.
     (cap : ∀ v ∈ post.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The ring of attesting sets has at least one slot.
     (ring : preset.ATTESTING_SET_EPOCHS ≠ 0) :
+    -- The upgrade of the attesting sets succeeds.
     ∃ written, upgradeAttestingSets config post = .ok written := by
   have nextFits : (getCurrentEpoch post).toNat + (1 : UInt64).toNat < 2 ^ 64 := by
     simp only [UInt64.toNat_one]; omega

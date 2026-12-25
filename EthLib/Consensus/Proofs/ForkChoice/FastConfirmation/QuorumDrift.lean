@@ -967,16 +967,26 @@ private theorem anchorEpoch_le_target
     {e : Execution (honestForkChoice config .bls sources anchorState anchorBlock assignment
       genesisTimeMs) J}
     {limit : ℕ} {anchor : Store preset fork} {horizon : Epoch}
+    -- The anchor store is the store of the anchor state and block.
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    -- Honest stores start at the anchor store, and the anchor block is at the anchor state's slot.
     (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    -- An epoch has at least one slot.
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    -- The next consensus fork, if any, starts after the horizon.
     (window : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
+    -- Up to the limit, the current epoch of each honest store is at most the horizon.
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- The caller `u` is honest, and its call is at the limit or before.
     {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ} (callTime : (e.world n).time ≤ limit)
     {head : Root} {pulled anc : BeaconState preset fork} {target : Checkpoint}
+    -- The pulled-up state of the head is `pulled`.
     (pulledOk : ((e.world n).state u).getPulledUpHeadState config head = .ok pulled)
+    -- The current target in the chain of the head is `target`.
     (targetOk : ((e.world n).state u).getCurrentTarget config head = .ok target)
+    -- The caller's store holds the block state `anc` at the target root.
     (held : ((e.world n).state u).blockStates[target.root]? = some anc) :
+    -- The epoch of the anchor state is at most the epoch of the target.
     getCurrentEpoch anchorState ≤ target.epoch := by
   obtain ⟨-, -, boundary, boundaryOk, ancLe, -, -, ⟨ancRun⟩, -⟩ :=
     call_lookahead_run anchored start anchorSlot positive window bounded caller callTime pulledOk
@@ -1007,6 +1017,7 @@ theorem Execution.quorumDriftWithin_of_pq
     (room : AnchorRegistryRoom preset anchorState horizon)
     -- The anchor's epoch is after the PQ fork epoch.
     (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
+    -- The next consensus fork, if any, starts after the horizon.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -1071,6 +1082,7 @@ theorem Execution.quorumDriftWithin_of_pq_of_genesisRoom
       preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     -- The anchor's epoch is after the PQ fork epoch.
     (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
+    -- The next consensus fork, if any, starts after the horizon.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)

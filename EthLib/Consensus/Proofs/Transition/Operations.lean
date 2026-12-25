@@ -1507,9 +1507,12 @@ theorem validatorOfDeposit_effectiveBalance_le_maxEffectiveBalanceAtFork (pubkey
 theorem getValidatorFromDeposit_ok_iff {pubkey : BLSPubkey} {withdrawalCredentials : Bytes32}
     {amount : Gwei} {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {validator : Validator} :
+    -- The deposit creates `validator`.
     getValidatorFromDeposit preset fork pubkey withdrawalCredentials amount xmssPubkey vrfRoot =
         .ok validator ↔
+      -- This holds exactly when the increment is not zero.
       preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0 ∧
+        -- The created validator is that of the deposit.
         validatorOfDeposit preset fork pubkey withdrawalCredentials amount xmssPubkey vrfRoot =
           validator := by
   simp only [getValidatorFromDeposit, validatorOfDeposit, bind_ok_iff, roundToIncrement_ok_iff,
@@ -1839,8 +1842,10 @@ theorem balancesMatch_addValidatorToRegistryAltair {altair : .altair ≤ fork} {
 theorem addValidatorToRegistry_validators_eq_push {pubkey : BLSPubkey}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
+    -- Adding the validator of the deposit takes `state` to `after`.
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
+    -- The registry gets the validator of the deposit at its end.
     after.validators.data = state.validators.data.push
       (validatorOfDeposit preset fork pubkey withdrawalCredentials amount xmssPubkey
         vrfRoot) := by
@@ -1886,12 +1891,16 @@ That needs one balance for each validator. -/
 theorem addValidatorToRegistry_push {pubkey : BLSPubkey}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
+    -- Adding the validator of the deposit takes `state` to `after`.
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after)
+    -- The registry and the balances have one entry for each validator.
     (holds : BalancesMatch state) :
+    -- The registry gets the validator of the deposit at its end.
     after.validators.data = state.validators.data.push
         (validatorOfDeposit preset fork pubkey withdrawalCredentials amount xmssPubkey
           vrfRoot) ∧
+      -- The balances get the amount at their end.
       after.balances.data = state.balances.data.push amount := by
   obtain ⟨run, rfl⟩ := addValidatorToRegistry_ok computed
   -- The balance goes at the size of the registry, which is the size of the balances.
@@ -2002,17 +2011,24 @@ The validator it writes is that of the deposit, with its exit and withdrawable e
 theorem exitAtOnce_spec {added : BeaconState preset fork} {pubkey : BLSPubkey}
     {credentials : Bytes32} {amount : Gwei}
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
+    -- Adding the validator of the deposit takes `state` to `added`.
     (addedOk : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot
       = .ok added)
+    -- The index is the size of the registry of `state`.
     {index : ValidatorIndex} (position : index.toNat = state.validators.data.size)
+    -- The validator of `added` at that index is `validator`.
     {validator : Validator} (read : getValidator added index = .ok validator)
     {exit withdrawable : Epoch}
+    -- Writing it with the given exit and withdrawable epochs takes `added` to `after`.
     (written : added.setValidator index
       { validator with exitEpoch := exit, withdrawableEpoch := withdrawable } = .ok after) :
+    -- The registry gets the validator of the deposit at its end, with those two epochs.
     after.validators.data = state.validators.data.push
         { validatorOfDeposit preset fork pubkey credentials amount xmssPubkey vrfRoot with
           exitEpoch := exit, withdrawableEpoch := withdrawable } ∧
+      -- The balances and the deposit index are those of `added`.
       after.balances = added.balances ∧ after.eth1DepositIndex = added.eth1DepositIndex ∧
+      -- So is the data of the deposit contract.
       after.eth1Data = added.eth1Data := by
   have pushed := addValidatorToRegistry_validators_eq_push addedOk
   have found := getValidator_eq_ok_iff.mp read
@@ -2160,10 +2176,14 @@ Each validator after is the validator at the same index before, or the validator
 theorem addValidatorToRegistry_validator {pubkey : BLSPubkey} {withdrawalCredentials : Bytes32}
     {amount : Gwei}
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
+    -- Adding the validator of the deposit takes `state` to `after`.
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after)
+    -- The validator at position `i` of `after` is `validator`.
     {i : Nat} {validator : Validator} (found : after.validators.data[i]? = some validator) :
+    -- Either it is the validator at that position of `state`.
     state.validators.data[i]? = some validator ∨
+      -- Or it is the validator of the deposit.
       validator = validatorOfDeposit preset fork pubkey withdrawalCredentials amount
         xmssPubkey vrfRoot := by
   obtain ⟨run, rfl⟩ := addValidatorToRegistry_ok computed
@@ -2323,6 +2343,7 @@ theorem applyPendingDeposit_new_valid {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after)
     -- The registry and the balances have one entry for each validator.
     (holds : BalancesMatch state) :
+    -- The deposit adds one validator.
     ∃ validator,
       -- The registry gets the validator at its end.
       after.validators.data = state.validators.data.push validator ∧
@@ -2934,12 +2955,17 @@ The registry and the balances stay.
 
 Every other field stays too, except the start index of the deposit requests. -/
 theorem processDepositRequest_ok_of_lt_izar {electra : .pectra ≤ fork} {request : DepositRequest}
+    -- The fork is before Izar.
     (beforePq : fork < .izar)
+    -- The deposit request takes `state` to `after`.
     (computed : processDepositRequest state electra request = .ok after) :
+    -- The queue of deposits gets the request at its end, with the slot of the state.
     (after.pendingDeposits electra).data = (state.pendingDeposits electra).data.push
         ⟨request.pubkey, request.withdrawalCredentials, request.amount, request.signature,
           state.slot⟩ ∧
+      -- The validators and the balances stay.
       after.validators = state.validators ∧ after.balances = state.balances ∧
+      -- Only the start index of the deposit requests and the queue can change.
       ∃ start pending,
         after = { state with depositRequestsStartIndex := start, pendingDeposits := pending } := by
   obtain ⟨run, rfl⟩ := processDepositRequest_ok computed

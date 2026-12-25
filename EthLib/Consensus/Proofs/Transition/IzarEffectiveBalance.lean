@@ -115,13 +115,20 @@ Each position it visits takes the effective balance of its own validator and bal
 
 The other validators stay. -/
 theorem foldlM_updateEffectiveBalance_ok {fork : Fork} :
+    -- The list has no repeated position.
     ∀ {l : List Nat} {s s' : BeaconState preset fork}, l.Nodup →
+      -- The updates at the positions of the list take `s` to `s'`.
       l.foldlM updateEffectiveBalance s = .ok s' →
+      -- The balances stay, and the rest holds for each validator `v` of `s` at a position `i`.
       s'.balances = s.balances ∧ ∀ i v, s.validators.data[i]? = some v →
+        -- A validator off the list stays.
         (i ∉ l → s'.validators.data[i]? = some v) ∧
+        -- A validator on the list has a balance `bal`.
         (i ∈ l → ∃ bal r, s.balances.data[i]? = some bal ∧
+          -- Its updated effective balance is `r`.
           updatedEffectiveBalance preset (maxEffectiveBalanceAtFork preset fork v) bal
             v.effectiveBalance = .ok r ∧
+          -- It takes `r` as its effective balance.
           s'.validators.data[i]? = some { v with effectiveBalance := r })
   | [], s, s', _, ok => by
     simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at ok
@@ -158,14 +165,21 @@ It gives each validator the effective balance of its own balance.
 
 That is the old one inside the band, else the balance in whole increments, capped. -/
 theorem processEffectiveBalanceUpdates_ok {fork : Fork} {s s' : BeaconState preset fork}
+    -- The effective balance updates take `s` to `s'`.
     (ok : processEffectiveBalanceUpdates s = .ok s') :
+    -- The balances stay, and the rest holds for each validator `v` of `s` at a position `i`.
     s'.balances = s.balances ∧ ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+      -- The validator has a balance `bal`.
       ∃ bal r down up : Gwei, s.balances.data[i]? = some bal ∧
+        -- It takes `r` as its effective balance.
         s'.validators.data[i]? = some { v with effectiveBalance := r } ∧
+        -- The downward band `down` is a step of hysteresis times the downward multiplier.
         down.toNat = (preset.EFFECTIVE_BALANCE_INCREMENT / preset.HYSTERESIS_QUOTIENT).toNat *
           preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat ∧
+        -- The upward band `up` is a step of hysteresis times the upward multiplier.
         up.toNat = (preset.EFFECTIVE_BALANCE_INCREMENT / preset.HYSTERESIS_QUOTIENT).toNat *
           preset.HYSTERESIS_UPWARD_MULTIPLIER.toNat ∧
+        -- The value `r` is the update of the old one with those bands, the cap and the balance.
         r.toNat = updated preset.EFFECTIVE_BALANCE_INCREMENT.toNat down.toNat up.toNat
           (maxEffectiveBalanceAtFork preset fork v).toNat v.effectiveBalance.toNat
           bal.toNat := by

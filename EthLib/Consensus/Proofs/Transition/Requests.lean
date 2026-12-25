@@ -1279,12 +1279,19 @@ structure WithdrawalAccepted (config : Config) (state : BeaconState preset fork)
 
 The validator's `0x01` or `0x02` credentials name the request's address. -/
 theorem WithdrawalAccepted.iff_of_lt_izar (early : fork < .izar) {request : WithdrawalRequest}
+    -- Take a validator index and a validator.
     {index : ValidatorIndex} {validator : Validator} :
+    -- The request is accepted exactly when the five facts below hold.
     WithdrawalAccepted config state request index validator ↔
+      -- The registry finds the public key of the request at the index.
       (findValidatorByPubkey state request.validatorPubkey).map (·.val) = some index.toNat ∧
+        -- The registry holds the validator at the index.
         state.validators.data[index.toNat]? = some validator ∧
+        -- The validator has execution withdrawal credentials.
         hasExecutionWithdrawalCredential validator = true ∧
+        -- The address in its credentials is the source address of the request.
         credentialAddress validator.withdrawalCredentials = request.sourceAddress ∧
+        -- The validator may request a withdrawal.
         canRequestWithdrawal config state validator = .ok true := by
   have key := isAuthorizedRequestSource_iff_of_lt_izar early (validator := validator)
     (source := request.sourceAddress)
@@ -1322,8 +1329,8 @@ theorem canRequestWithdrawal_eq_ok_true_iff {validator : Validator} :
     · simp_all
     · exact absurd exiting exiting'
   · rename_i passed
-    simp only [isActiveValidatorAtFork_eq, Bool.or_eq_true, Bool.not_eq_true, bne_iff_ne, not_or, ne_eq,
-      Classical.not_not] at passed
+    simp only [isActiveValidatorAtFork_eq, Bool.or_eq_true, Bool.not_eq_true, bne_iff_ne, not_or,
+      ne_eq, Classical.not_not] at passed
     -- Otherwise the sum of the activation epoch and the period decides, and an overflow fails.
     by_cases fits : validator.activationEpoch.toNat + config.SHARD_COMMITTEE_PERIOD.toNat < 2 ^ 64
     · rw [addChecked_of_lt fits]

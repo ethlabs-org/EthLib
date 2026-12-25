@@ -890,7 +890,8 @@ private theorem processParentExecutionPayload_applied
     (ok : processParentExecutionPayload config checks pre gloas body = .ok mid) :
     -- The parent requests hash to the root in the parent bid, and applying them gives `mid`.
     parentRequestsRoot config (pre.latestExecutionPayloadBid gloas) gloas
-        (body.parentExecutionRequests gloas) = .ok (pre.latestExecutionPayloadBid gloas).executionRequestsRoot ∧
+        (body.parentExecutionRequests gloas) =
+          .ok (pre.latestExecutionPayloadBid gloas).executionRequestsRoot ∧
       applyParentExecutionPayload config checks pre gloas
         (body.parentExecutionRequests gloas) = .ok mid := by
   unfold processParentExecutionPayload at ok

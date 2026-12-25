@@ -89,7 +89,8 @@ def keyValues (seed : Seed) (leaves : KeyLeaves) : Digest × Vector UInt8 32 :=
 def secrets (publicParam : Digest) (seed : Seed) (kind : UInt8) (keyPair word2 word3 : UInt32)
     (count : Nat) : Vector Digest count :=
   let out := Hash.Keccak.shake256Vector
-    (bytesOfVector publicParam ++ address kind keyPair word2 word3 ++ bytesOfVector seed) (20 * count)
+    (bytesOfVector publicParam ++ address kind keyPair word2 word3 ++ bytesOfVector seed)
+    (20 * count)
   Vector.ofFn fun i => Vector.ofFn fun k =>
     out[20 * i.val + k.val]'(by have := i.isLt; have := k.isLt; omega)
 

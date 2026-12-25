@@ -947,8 +947,11 @@ theorem getConsolidationChurnLimit_eq_error_iff {config : Config}
     {state : BeaconState preset fork}
     -- From PQ the buffer of attesting sets has an entry.
     (held : .pq ≤ fork → preset.ATTESTING_SET_EPOCHS ≠ 0) :
+    -- The churn limit fails with a division by zero exactly when the two facts below hold.
     getConsolidationChurnLimit config state = .error (.arith .divisionByZero) ↔
+      -- The total active balance computes.
       (∃ total, getTotalActiveBalance state = .ok total) ∧
+        -- The quotient that the fork reads is zero, or the increment is zero.
         ((if .glamsterdam ≤ fork then config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT
           else config.CHURN_LIMIT_QUOTIENT) = 0 ∨ preset.EFFECTIVE_BALANCE_INCREMENT = 0) := by
   unfold getConsolidationChurnLimit

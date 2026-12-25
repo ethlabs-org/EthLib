@@ -1599,6 +1599,7 @@ theorem Execution.mem_supportersOf_of_duty_epoch_or_accountable {Δ first time :
       assignment.committee v slot = some committeeIndex)
     -- From PQ the interval starts in the upgrade epoch or later (spec 11946ee99).
     (upgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ computeEpochAtSlot preset begin) :
+    -- One of the cases below holds.
     (
     -- The receiver's store counts `v` among the supporters of `root`, read from `state`.
     ((v ∈ ((e.world k).state w).supportersOf state { root } ∨
@@ -1769,6 +1770,7 @@ theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable {Δ first time
               assignment.committee v slot = some committeeIndex})
     -- The receiver's head is `head`.
     (headOk : ((e.world k).state w).getHead config = .ok head) :
+    -- One of the cases below holds.
     (
     -- The receiver's head descends from `root`.
     (((e.world k).state w).isAncestor head { root } = .ok true ∨

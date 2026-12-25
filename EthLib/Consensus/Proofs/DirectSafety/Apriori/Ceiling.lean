@@ -691,7 +691,7 @@ private theorem apriori_prefix_witness {g v y : ForkedBeaconState preset}
       have uElectra : .pectra ≤ u.fork :=
         Nat.le_trans rElectra (fork_le_of_chainSteps inner.chainSteps)
       have rEpoch := congrArg UInt64.toNat same
-      have rIzar : r.fork < .izar := 
+      have rIzar : r.fork < .izar :=
         Nat.lt_of_le_of_lt (fork_le_of_chainSteps inner.chainSteps) uEarly
       have aligned := ((run_justified_separated (shared.append toR) genesis).1.aligned
         maxAligned fun izar => absurd izar (Nat.not_le_of_lt rIzar)).1
@@ -1495,6 +1495,7 @@ private theorem epoch_delayed_slashing_nondebit {x m n : ForkedBeaconState prese
     (cachedOk : processSlot m.state = .ok cached)
     -- If the key is slashed at `x`, its exit epoch is assigned.
     (activated : SlashedActivated x.state)
+    -- One of two cases holds for the slashing of the key.
     (start :
       -- The key is not slashed at `x`, and the epoch of `m` lies in the short window after `x`.
       (v.slashed = false ∧
@@ -1640,6 +1641,7 @@ private theorem slot_delayed_slashing_nondebit_general {x m n : ForkedBeaconStat
     (located : m.state.validators.data[i.toNat]? = some u)
     -- If the key is slashed at the start, its exit is assigned.
     (activated : SlashedActivated x.state)
+    -- One of two cases holds for the slashing of the key.
     (start :
       -- The key is unslashed at the start, and the slot is within the short window of its slash.
       (v.slashed = false ∧
@@ -3003,6 +3005,7 @@ private theorem FloorTrace.slot_step {g x m y : ForkedBeaconState preset}
     -- The key has an assigned activation epoch, the step starts from Electra, or its fork is fixed.
     (route : (u.activationEpoch ≠ FAR_FUTURE_EPOCH ∨ .pectra ≤ m.fork) ∨
       y.fork ≤ m.fork)
+    -- One of two cases holds for the slashing of the key.
     (window :
       -- The key is not slashed at `x`, and the epoch of `m` lies in the short window after `x`.
       (v.slashed = false ∧

@@ -291,6 +291,7 @@ private theorem charge_epoch_start
     (highC : ℕ) {a b : ForkedBeaconState preset} (aFork : a.fork = fork)
     -- A run `pre` leads from the split to `a`, and a step from `a` to `b`.
     (pre : Run config checks ⟨fork, split⟩ a) (step : Step config checks a b) (i : ℕ)
+    -- The state `b` is before Izar.
     (bEarly : b.fork < .izar)
     -- The epoch of `a` is less than the far future epoch.
     (below : getCurrentEpoch a.state < FAR_FUTURE_EPOCH)

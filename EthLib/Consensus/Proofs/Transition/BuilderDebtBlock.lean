@@ -309,13 +309,21 @@ theorem buildersAndPayments_ok {pre : BeaconState preset .hegota} {builders : Bu
 
 /-- The fields that the payments and the withdrawals read, after the direct upgrade to Izar. -/
 private theorem upgradeToIzar1880_payloadFields {pre : BeaconState preset .hegota}
+    -- The direct upgrade to Izar takes `pre` to `post`.
     {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
-    (post.slot = pre.slot ∧ post.latestBlockHeader = pre.latestBlockHeader ∧
+    -- The upgrade keeps the slot.
+    (post.slot = pre.slot ∧
+      -- It keeps the latest block header.
+      post.latestBlockHeader = pre.latestBlockHeader ∧
+      -- The builders, their pending payments and withdrawals are those that the upgrade computes.
       IzarUpgrade.buildersAndPayments pre = .ok (post.builders (by decide),
         post.builderPendingPayments (by decide), post.builderPendingWithdrawals (by decide)) ∧
+      -- The latest execution payload bid is that of `pre`, recast to PQ.
       post.latestExecutionPayloadBid (by decide) =
         recastBid .pq (pre.latestExecutionPayloadBid (by decide))) ∧
+      -- The upgrade keeps the next withdrawal index.
       post.nextWithdrawalIndex (by decide) = pre.nextWithdrawalIndex (by decide) ∧
+      -- It keeps the expected withdrawals of the payload.
       (post.payloadExpectedWithdrawals (by decide)).data =
         (pre.payloadExpectedWithdrawals (by decide)).data := by
   simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
@@ -623,20 +631,28 @@ They keep or grow the registry of builders.
 They add at most one builder for each builder deposit request that a payload may carry. -/
 private theorem builders_size_parentSteps {requests : ExecutionRequests preset fork}
     {settled deposited withdrawn consolidated builderDeposited exited : BeaconState preset fork}
+    -- The settlement of the parent payment takes `state` to `settled`.
     (settledOk : settleParentPayment state gloas = .ok settled)
+    -- The deposit requests take `settled` to `deposited`.
     (depositsOk : requests.deposits.data.toList.foldlM
       (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
+    -- The withdrawal requests take `deposited` to `withdrawn`.
     (withdrawalsOk : requests.withdrawals.data.toList.foldlM
       (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
       .ok withdrawn)
+    -- The consolidation requests take `withdrawn` to `consolidated`.
     (consolidationsOk : requests.consolidations.data.toList.foldlM
       (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
       .ok consolidated)
+    -- The builder deposit requests take `consolidated` to `builderDeposited`.
     (buildersOk : (requests.builderDeposits gloas).data.toList.foldlM
       (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
+    -- The builder exit requests take `builderDeposited` to `exited`.
     (exitsOk : (requests.builderExits gloas).data.toList.foldlM
       (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
+    -- The registry of builders does not shrink.
     (state.builders gloas).data.size ≤ (exited.builders gloas).data.size ∧
+      -- It grows by at most the limit of builder deposit requests per payload.
       (exited.builders gloas).data.size ≤ (state.builders gloas).data.size +
         preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat := by
   have paid := settleParentPayment_builders settledOk

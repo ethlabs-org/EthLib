@@ -89,7 +89,9 @@ theorem eligibilityKept_epochStage {stage : EpochStage} {a b : BeaconState prese
     simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at ok
     obtain ⟨_, found, _, _, _, _, set⟩ := ok
     exact .setValidatorAt found set rfl
-  all_goals exact .of_validators (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))
+  all_goals
+    exact .of_validators
+      (congrArg (·.data) (edge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩))
 
 /-- The registry updates from a state `ready` keep each effective balance of `ready`.
 

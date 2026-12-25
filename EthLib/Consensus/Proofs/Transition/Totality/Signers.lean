@@ -165,9 +165,13 @@ theorem NoExitAtBoundary.mem_getActiveValidatorIndices (noExit : NoExitAtBoundar
     -- Before PQ a validator that is active attests.
     (beforePq : fork < .pq)
     {index : ValidatorIndex} {validator : Validator}
+    -- The validator at `index` is `validator`.
     (found : getValidator state index = .ok validator)
+    -- It is not slashed.
     (unslashed : validator.slashed = false)
+    -- It is active in the previous epoch.
     (wasActive : isActiveAt state (getPreviousEpoch state) index.toNat = true) :
+    -- It is active in the current epoch.
     index ∈ getActiveValidatorIndices state (getCurrentEpoch state) := by
   obtain ⟨other, read, wasActive⟩ := isActiveAt_eq_true_iff.mp wasActive
   have present := getValidator_eq_ok_iff.mp found

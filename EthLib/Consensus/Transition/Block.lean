@@ -93,7 +93,8 @@ def BeaconBlockBody.mixReveal (body : BeaconBlockBody preset fork) (mix : Bytes3
   -- The secret is that of the slot that the reveal opens.
   else
     let secret := (body.vrfReveal (Nat.le_of_not_lt before))[0]
-    Cryptography.Hash.Sha256.hash32 (bytesOfVector mix ++ bytesOfVector secret ++ bytesOfVector DOMAIN_RANDAO)
+    Cryptography.Hash.Sha256.hash32
+      (bytesOfVector mix ++ bytesOfVector secret ++ bytesOfVector DOMAIN_RANDAO)
 
 /-- The state after the RANDAO reveal of a block.
 

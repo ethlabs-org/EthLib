@@ -487,15 +487,27 @@ This is `backfillBlock_ok` with the fork of the block before Izar. -/
 theorem backfillBlock_ok_of_lt_pq {blockFork : Base.Fork} {config : Config}
     {checks : SignatureChecks} {anchorState : BeaconState preset fork} {expected : Root}
     {childSlot : Slot} {signed : SignedBeaconBlock preset blockFork} {block : ResponseBlock}
+    -- The fork of the block is before Izar.
     (before : blockFork < .izar)
+    -- The backfill check accepts the signed block and gives `block`.
     (computed : backfillBlock config checks anchorState expected childSlot signed = .ok block) :
-    ResponseBlock.ofSigned signed = .ok block ∧ block.root = expected ∧ block.slot < childSlot ∧
+    -- The result is what a response check reads from the signed block.
+    ResponseBlock.ofSigned signed = .ok block ∧
+      -- Its root is the expected root.
+      block.root = expected ∧
+      -- Its slot is below the slot of its child.
+      block.slot < childSlot ∧
+      -- Unless the block is at the genesis slot, a proposer, a domain and a signing root exist.
       (block.slot ≠ GENESIS_SLOT → ∃ proposer domain signingRoot,
+        -- The proposer is the validator of the anchor state at the block's proposer index.
         getValidator anchorState signed.message.proposerIndex = .ok proposer ∧
+        -- The domain is the proposer domain at the fork version of the block's epoch.
         computeDomain config DOMAIN_BEACON_PROPOSER
           (config.computeForkVersion (computeEpochAtSlot preset signed.message.slot))
           anchorState.genesisValidatorsRoot = .ok domain ∧
+        -- The signing root is that of the message under the domain.
         computeSigningRoot signed.message domain = .ok signingRoot ∧
+        -- The key of the proposer verifies the signature of the block over the signing root.
         checks.verify proposer.pubkey (bytesOfVector signingRoot)
           (signed.signature before) = true) := by
   obtain ⟨rooted, same, lower, signs⟩ := backfillBlock_ok computed
@@ -613,6 +625,7 @@ theorem isValidBlocksByRangeResponse_of_backfillFromAnchor {config : Config}
 
 /-- A backfilled envelope passes exactly when each check of the specification holds. -/
 theorem verifyBackfilledExecutionPayloadEnvelope_ok_iff {nextConsensusFork : Base.Fork}
+    -- The fork of the block and the fork of the next block are Gloas or later.
     {gloas : .glamsterdam ≤ fork} {nextGloas : .glamsterdam ≤ nextConsensusFork}
     {block : BeaconBlock preset fork} {nextBlock : BeaconBlock preset nextConsensusFork}
     {envelope : ExecutionPayloadEnvelope preset fork} {engine : ExecutionEngine preset fork} :

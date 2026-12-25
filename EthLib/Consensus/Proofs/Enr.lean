@@ -304,7 +304,8 @@ theorem readConsensusEntries_consensusPairs {config : Config} {genesisValidators
         { eth2
           attnets := some attnets
           -- From Altair, the sync committee subnets read back too.
-          syncnets := if ConsensusKey.syncnets.atFork ( config.consensusForkAtEpoch epoch) then some syncnets else none
+          syncnets := if ConsensusKey.syncnets.atFork ( config.consensusForkAtEpoch epoch)
+            then some syncnets else none
           -- From Fulu, the custody group count reads back.
           cgc := if .fusaka ≤ config.consensusForkAtEpoch epoch then some cgc else none
           -- From Fulu, `nfd` reads back.

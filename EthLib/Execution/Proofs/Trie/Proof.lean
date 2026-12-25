@@ -249,6 +249,7 @@ A leaf may have an empty path.
 
 The checks read each child for its size and its shape only, and do not decode it. -/
 theorem decodeNode_eq_ok_iff (item : Item) (node : InternalNode) :
+    -- The item decodes to the node exactly when the facts below hold.
     decodeNode item = .ok node ↔
       -- The item is the RLP structure of the node.
       item = unencoded (some node) ∧

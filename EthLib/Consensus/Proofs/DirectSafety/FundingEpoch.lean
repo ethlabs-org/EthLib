@@ -448,6 +448,7 @@ theorem funding_epoch {fork : Fork} {s t middle : BeaconState preset fork}
     -- Each validator may withdraw no earlier than it exits.
     (ordered : ExitsOrdered s)
     -- Each validator activates no later than it exits.
+    --
     -- From Electra, pending sources are distinct, activated, with a set exit and withdrawal delay.
     (pending : PendingConsolidationInvariant config s)
     -- The epoch takes `s` to `t`.
