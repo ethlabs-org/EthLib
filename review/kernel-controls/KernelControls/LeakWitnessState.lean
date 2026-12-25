@@ -65,16 +65,16 @@ def s0 : BeaconState Preset.minimal .pq := { Ring.EnterCoreControl.s0 with
   slot := 87
   -- The latest header already holds a state root, so no slot puts a state's root into a header.
   latestBlockHeader := ⟨70, 1, Vector.replicate 32 6, Vector.replicate 32 3, Vector.replicate 32 8⟩
-  validators := .ofData ((List.range 8).map validatorOf).toArray (fun h => absurd h (by decide))
-  balances := ⟨((List.range 8).map balanceOf).toArray, fun h => absurd h (by decide)⟩
+  validators := .ofData ((List.range 8).map validatorOf).toArray rfl
+  balances := ⟨((List.range 8).map balanceOf).toArray, rfl⟩
   previousJustifiedCheckpoint := ⟨2, Vector.replicate 32 0⟩
   currentJustifiedCheckpoint := ⟨2, Vector.replicate 32 0⟩
   finalizedCheckpoint := ⟨2, Vector.replicate 32 0⟩
   previousEpochParticipation := fun _ =>
-    ⟨((List.range 8).map flagsOf).toArray, fun h => absurd h (by decide)⟩
+    ⟨((List.range 8).map flagsOf).toArray, rfl⟩
   currentEpochParticipation := fun _ =>
-    ⟨((List.range 8).map flagsOf).toArray, fun h => absurd h (by decide)⟩
-  inactivityScores := fun _ => ⟨Array.replicate 8 0, fun h => absurd h (by decide)⟩
+    ⟨((List.range 8).map flagsOf).toArray, rfl⟩
+  inactivityScores := fun _ => ⟨Array.replicate 8 0, rfl⟩
   -- The ring holds epoch 9 in slot 0, epoch 10 in slot 1 and epoch 11 in slot 2.
   attestingSets := fun _ => #v[set 9, set 10, set 11] }
 
@@ -130,7 +130,8 @@ def block (state : BeaconState Preset.minimal .pq) (slots : List Slot)
     graffiti := Vector.replicate 32 0
     proposerSlashings := ⟨#[], by decide⟩
     attesterSlashings := ⟨#[], by decide⟩
-    attestations := ⟨(slots.map (attestation state)).toArray, by simpa using few⟩
+    attestations := ⟨(slots.map (attestation state)).toArray,
+      Serialization.Ssz.withinBound_forkLimit_same (by simpa using few)⟩
     deposits := fun h => absurd h (by decide)
     voluntaryExits := fun h => absurd h (by decide)
     syncAggregate := fun h => absurd h.2 (by decide)

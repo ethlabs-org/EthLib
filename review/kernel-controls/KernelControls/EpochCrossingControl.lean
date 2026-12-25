@@ -63,11 +63,11 @@ def state : BeaconState Preset.minimal .pq := { Ring.EnterCoreControl.s0 with
   slot := 87
   validators := .ofData ((List.range 8).map fun i =>
       Ring.EnterCoreControl.validatorWith (i + 1).toUInt8 2048000000000).toArray
-    (fun h => absurd h (by decide))
-  balances := ⟨Array.replicate 8 2048000000000, fun h => absurd h (by decide)⟩
-  previousEpochParticipation := fun _ => ⟨Array.replicate 8 7, fun h => absurd h (by decide)⟩
-  currentEpochParticipation := fun _ => ⟨Array.replicate 8 0, fun h => absurd h (by decide)⟩
-  inactivityScores := fun _ => ⟨Array.replicate 8 0, fun h => absurd h (by decide)⟩
+    rfl
+  balances := ⟨Array.replicate 8 2048000000000, rfl⟩
+  previousEpochParticipation := fun _ => ⟨Array.replicate 8 7, rfl⟩
+  currentEpochParticipation := fun _ => ⟨Array.replicate 8 0, rfl⟩
+  inactivityScores := fun _ => ⟨Array.replicate 8 0, rfl⟩
   validatorPqRegistrations := fun _ => ⟨((List.range 8).map fun i =>
     (⟨i.toUInt64, Vector.replicate _ (i + 1).toUInt8, i.toUInt64, 0, 0⟩ :
       ValidatorPQRegistration)).toArray⟩

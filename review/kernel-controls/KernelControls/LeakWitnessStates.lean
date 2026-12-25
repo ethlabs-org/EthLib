@@ -50,11 +50,11 @@ def c87 : BeaconState Preset.minimal .pq := { s0 with
 /-- The state at slot 87 after `processSlot` and `processEpoch`. -/
 def e87 : BeaconState Preset.minimal .pq := { c87 with
   balances := ⟨#[2048000000000, 2048000000000, 2048000000000, 2048000000000, 1023987962373,
-      1023987962373, 1023987962373, 1023987962373], fun h => absurd h (by decide)⟩
-  currentEpochParticipation := fun _ => ⟨#[0, 0, 0, 0, 0, 0, 0, 0], fun h => absurd h (by decide)⟩
+      1023987962373, 1023987962373, 1023987962373], rfl⟩
+  currentEpochParticipation := fun _ => ⟨#[0, 0, 0, 0, 0, 0, 0, 0], rfl⟩
   justificationBits := ⟨#v[true, true, false, false]⟩
   currentJustifiedCheckpoint := ⟨10, Vector.replicate 32 4⟩
-  inactivityScores := fun _ => ⟨#[0, 0, 0, 0, 4, 4, 4, 4], fun h => absurd h (by decide)⟩
+  inactivityScores := fun _ => ⟨#[0, 0, 0, 0, 4, 4, 4, 4], rfl⟩
   proposerLookahead := fun _ => #v[0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 3, 0, 6, 0, 3, 3]
   ptcWindow := fun _ => .ofVector #v[#v[0, 0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0, 0, 0, 0], #v[0,
       0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0,
@@ -323,11 +323,11 @@ def c95 : BeaconState Preset.minimal .pq := { s95 with
 /-- The state at slot 95 after `processSlot` and `processEpoch`. -/
 def e95 : BeaconState Preset.minimal .pq := { c95 with
   balances := ⟨#[2048000000000, 2048000000000, 2048000000000, 2048000000000, 1023975863711,
-      1023975863711, 1023975863711, 1023975863711], fun h => absurd h (by decide)⟩
-  previousEpochParticipation := fun _ => ⟨#[0, 0, 0, 0, 0, 0, 0, 0], fun h => absurd h (by decide)⟩
+      1023975863711, 1023975863711, 1023975863711], rfl⟩
+  previousEpochParticipation := fun _ => ⟨#[0, 0, 0, 0, 0, 0, 0, 0], rfl⟩
   justificationBits := ⟨#v[false, true, true, false]⟩
   previousJustifiedCheckpoint := ⟨10, Vector.replicate 32 4⟩
-  inactivityScores := fun _ => ⟨#[0, 0, 0, 0, 8, 8, 8, 8], fun h => absurd h (by decide)⟩
+  inactivityScores := fun _ => ⟨#[0, 0, 0, 0, 8, 8, 8, 8], rfl⟩
   proposerLookahead := fun _ => #v[0, 5, 3, 0, 6, 0, 3, 3, 0, 3, 5, 2, 1, 1, 0, 2]
   ptcWindow := fun _ => .ofVector #v[#v[0, 0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0, 0, 0, 0], #v[0,
       0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0, 0, 0, 0, 0], #v[0, 0, 0, 0,
@@ -469,8 +469,8 @@ def r98 : BeaconState Preset.minimal .pq := { x98 with
 /-- The state after the block of slot 98 (`processOperations`): the last state of the run. -/
 def sF : BeaconState Preset.minimal .pq := { r98 with
   balances := ⟨#[2048000000000, 2048000000000, 2048000000000, 2048008679896, 1023975863711,
-      1023975863711, 1023975863711, 1023975863711], fun h => absurd h (by decide)⟩
+      1023975863711, 1023975863711, 1023975863711], rfl⟩
   previousEpochParticipation := fun _ => ⟨#[2, 2, 2, 2, 0, 0, 0, 0],
-      fun h => absurd h (by decide)⟩ }
+      rfl⟩ }
 
 end EthLib.Consensus.LeakWitness
