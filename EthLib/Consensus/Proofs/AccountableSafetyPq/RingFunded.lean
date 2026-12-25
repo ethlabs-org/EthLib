@@ -362,7 +362,7 @@ theorem slot_consolidations_le {g m n : ForkedBeaconState preset}
   · simp
 
 /-- The gains of a run's slots, summed. -/
-noncomputable def Run.gains {x y : ForkedBeaconState preset} :
+noncomputable def _root_.EthLib.Consensus.Run.gains {x y : ForkedBeaconState preset} :
     Run config checks x y → Nat
   | .nil => 0
   | .snoc pre step => pre.gains + slotGains step
