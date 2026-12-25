@@ -209,7 +209,7 @@ Every key earns on what the rewards of the window added to it, and an orbit seat
 A slashing pays back `1 / 4096` of a slashed stake, which the rewards can have raised too. -/
 def rootSpend (config : Config) (preset : Preset) (o : StakeSeen) (W : Nat) : Nat :=
   let all := (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W
-  all + all / (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1) + 1
+  all + all / (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2) + 1
 
 /-- What the rewards of the window are earned on, before anything the window itself paid. -/
 def earned (config : Config) (preset : Preset) (o : StakeSeen) (W A : Nat) : Nat :=
@@ -227,7 +227,7 @@ def rewardBase (config : Config) (preset : Preset) (o : StakeSeen) (W A : Nat) :
   earned config preset o W A +
     (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W *
       ((o.registry + fundedWithin config preset o W A) /
-        (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1) + 1)
+        (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2) + 1)
 
 /-- What the rewards pass and the proposers pay in the window, at a root of the total stake.
 
@@ -425,18 +425,20 @@ theorem ringGrowth_mono (le : A ≤ A') (fits : A' < 2 ^ 64) :
 
 Attesters earn on their base, on what they were paid and on what slashings paid them.
 
-A slashing pays a fixed share of a stake that the payments can have raised. -/
+A slashing pays a fixed share of a stake that the payments can have raised.
+
+That stake can hold earlier whistleblower rewards, so the share is read at `q - 2`. -/
 theorem le_paidWithin_of_recurrence {paid slashed root : Nat} {o : StakeSeen} {W A : Nat}
     (quotientTwo : 0 < preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2)
     (enough : rootSpend config preset o W < root)
     (rewards : paid * root ≤ earned config preset o W A +
       (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W *
         (paid + slashed))
-    (slashings : slashed * (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1) ≤
+    (slashings : slashed * (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2) ≤
       o.registry + fundedWithin config preset o W A + paid) :
     paid ≤ paidWithin config preset o W A root ∧
       slashed ≤ slashingWithin config preset o W A root := by
-  have quotient : 0 < preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1 := by omega
+  have quotient : 0 < preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2 := quotientTwo
   have first : paid ≤ paidWithin config preset o W A root := by
     unfold paidWithin
     simp only [Nat.not_le.mpr enough, ↓reduceIte]
@@ -446,7 +448,7 @@ theorem le_paidWithin_of_recurrence {paid slashed root : Nat} {o : StakeSeen} {W
     dsimp only at enough ⊢
     generalize (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W = all
       at rewards enough ⊢
-    generalize preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1 = q
+    generalize preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2 = q
       at quotient slashings enough ⊢
     generalize o.registry + fundedWithin config preset o W A = B at slashings ⊢
     generalize earned config preset o W A = N at rewards ⊢
@@ -479,12 +481,8 @@ theorem le_paidWithin_of_recurrence {paid slashed root : Nat} {o : StakeSeen} {W
     omega
   refine ⟨first, ?_⟩
   unfold slashingWithin
-  -- The slashed share of the paid stake, then the smaller divisor of `slashingWithin`.
-  have once : slashed ≤ (o.registry + fundedWithin config preset o W A +
-      paidWithin config preset o W A root) /
-      (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1) :=
-    (Nat.le_div_iff_mul_le (by omega)).mpr (by omega)
-  exact Nat.le_trans once (Nat.div_le_div_left (by omega) quotientTwo)
+  rw [Nat.le_div_iff_mul_le quotient]
+  omega
 
 /-- **The step of the floor.** If a total misses the kept stake by the priced losses, it holds.
 

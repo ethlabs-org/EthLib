@@ -19,8 +19,9 @@ This module states them as propositions.
 - `SeatsUplifted`: the candidates per orbit seat.
 - `WindowPaid`: the rewards and the whistleblower payments.
 - `TotalFloored`: a floor on the total active stake, which the rewards read.
-- `EligibleFunded`: the eligible stake of the registry, which the rewards are paid on.
-- `OrbitFunded`: the eligible stake of an orbit drawn after `x`.
+- `NewKeysCredited`: a key created after `x` counts at most its credits.
+- `CreditsFunded`: the credits of the keys that cannot withdraw yet.
+- `OrbitKeys`: a price for each orbit seat, which the rewards read.
 - `WindowLost`: what the total can lose, which the floor reads.
 
 `ringStake_le_growth` and `ringStake_le_growth_update` derive the growth bound from them.
@@ -60,6 +61,13 @@ def ringOf (s : ForkedBeaconState preset) (pq : .pq ≤ s.fork) : Finset Nat :=
   match getAttestingSet s.state pq (getCurrentEpoch s.state) with
   | .ok set => set.members.toFinset.image (·.toNat)
   | .error _ => ∅
+
+/-- **K1.** A key created after `x` counts at most its credits since `x`.
+
+It is S1 for positions past the registry of `x`, where the reserve at `x` is zero. -/
+def NewKeysCredited (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
+  OnWindow config checks preset fun {x y} _ _ _ _ _ _ events =>
+    ∀ j, x.state.validators.data.size ≤ j → effectiveAt y j ≤ credits j events
 
 /-- `s` is an update input of the last step of a prefix of the tail.
 
@@ -186,10 +194,13 @@ def SeatsUplifted (config : Config) (checks : SignatureChecks) (preset : Preset)
 
 /-- **S5, S6.** Rewards and whistleblower payments, given a floor `T` on the total.
 
-The root of the floor must pass what rewards on earlier rewards use up. -/
+The root of the floor must pass what rewards on earlier rewards use up.
+
+The window is shorter than the slashings vector, which a positive floor implies. -/
 def WindowPaid (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
   OnWindow config checks preset fun {x _y} tail px _ _ W A events =>
     let o := stakeSeen config x px
+    W < preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat →
     ∀ T, rootSpend config preset o W < Nat.sqrt T → FlooredBefore tail T →
       creditsOf .rewards events ≤
           paidWithin config preset o W A (Nat.sqrt T) ∧
@@ -205,37 +216,57 @@ def TotalFloored (config : Config) (checks : SignatureChecks) (preset : Preset) 
     ∀ d, 2 ≤ d → ∀ total, getBaseRewardTotal config y.state = .ok total →
       totalFloor config preset d (stakeSeen config x px) W A ≤ total.toNat
 
-/-- **The stake not yet withdrawable** is bounded by the reserves at `x` and the window's credits.
+/-- The positions whose validator cannot withdraw yet: it becomes withdrawable after this epoch.
 
-Proposer rewards read the base reward at the previous or the current epoch.
+A position leaves this set for good, since the epoch only grows and a withdrawable epoch that has
+passed is never moved. -/
+def unwithdrawn (y : ForkedBeaconState preset) : Finset Nat :=
+  (Finset.range y.state.validators.data.size).filter fun j =>
+    (y.state.validators.data[j]?).any fun v =>
+      decide (getCurrentEpoch y.state < v.withdrawableEpoch)
 
-So a fresh activation earns, and `earned` reads every key that is not yet withdrawable. -/
-def EligibleFunded (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
+/-- **K2.** The keys that cannot withdraw yet were credited at most what the window funds and pays.
+
+Only a withdrawn key takes a deposit outside the churn, and a withdrawn key stays withdrawn.
+
+So every credit to a key that cannot withdraw yet came through a funded or paid source. -/
+def CreditsFunded (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
+  CapOrder preset →
+  preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR →
+  RingWindow preset → preset.IncrementWithinUpwardBand → config.UpgradeDelayFits →
+  1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat →
+  2 ≤ preset.SLOTS_PER_EPOCH.toNat →
   OnWindow config checks preset fun {x y} _ px _ _ W A events =>
-    ∑ j ∈ (Finset.range y.state.validators.data.size).filter (fun j =>
-        (y.state.validators.data[j]?).any fun v =>
-          decide (getCurrentEpoch y.state < v.withdrawableEpoch)),
-        effectiveAt y j ≤
-      (stakeSeen config x px).registry + fundedWithin config preset (stakeSeen config x px) W A +
+    ∑ j ∈ unwithdrawn y, credits j events ≤
+      fundedWithin config preset (stakeSeen config x px) W A +
         creditsOf .rewards events + creditsOf .slashings events
 
-/-- **The stake of an orbit drawn after `x`** is what `earned` prices for an orbit seat.
+/-- The price of the seats of an epoch's orbit, before the window's credits.
 
-It is the seats at `x`, the core members that the entries displaced and their bands.
+While `x` holds the orbit it is the orbit's reserves at `x`.
 
-The window's credits come on top.
+A later orbit is priced at the seats, the displaced core members, and their bands. -/
+def orbitSeatPrice (config : Config) (preset : Preset) (x : ForkedBeaconState preset)
+    (px : .pq ≤ x.fork) (W A : Nat) (epoch : Epoch) : Nat :=
+  if epoch.toNat ≤ (getCurrentEpoch x.state).toNat then reserveOf x (orbitPositions x px epoch)
+  else (stakeSeen config x px).seats + entriesWithin config preset (stakeSeen config x px) W A / 2 +
+    config.ORBIT_SIZE.toNat * preset.upwardBand
 
-It holds for the orbits of the previous and the current epoch, which the rewards read. -/
-def OrbitFunded (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
-  OnWindow config checks preset fun {x y} _ px py _ W A events =>
-    ∀ epoch, (epoch = getPreviousEpoch y.state ∨ epoch = getCurrentEpoch y.state) →
-      (getCurrentEpoch x.state).toNat + 1 ≤ epoch.toNat →
-      ∑ j ∈ orbitPositions y py epoch, effectiveAt y j ≤
-        (stakeSeen config x px).seats +
-          entriesWithin config preset (stakeSeen config x px) W A / 2 +
-          config.ORBIT_SIZE.toNat * preset.upwardBand +
-          fundedWithin config preset (stakeSeen config x px) W A +
-          creditsOf .rewards events + creditsOf .slashings events
+/-- **K3.** Each orbit seat has a price `ob`, and its member counts at most that and its credits.
+
+The price is one function for the whole tail, so a bound that reads it only grows along the tail.
+
+The prices of an orbit sum to at most `orbitSeatPrice`. -/
+def OrbitKeys (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
+  preset.IncrementWithinUpwardBand →
+  OnWindow config checks preset fun {x y} tail px _ high W A _ =>
+    ∃ ob : Epoch → Nat → Nat, ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), pre.append rest = tail → ∀ (pm : .pq ≤ m.fork) before,
+      pre.balanceEvents high = .ok before → ∀ epoch,
+        (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
+        (∑ j ∈ orbitPositions m pm epoch, ob epoch j ≤
+            orbitSeatPrice config preset x px W A epoch) ∧
+          ∀ j ∈ orbitPositions m pm epoch, effectiveAt m j ≤ ob epoch j + credits j before
 
 /-- **The total loses at most what the flags and slashings take**, given a floor `T` on the total.
 
@@ -253,6 +284,27 @@ def WindowLost (config : Config) (checks : SignatureChecks) (preset : Preset) : 
         keptBeforeFlags config preset o W A ≤ total.toNat +
           paidWithin config preset o W A (Nat.sqrt T) +
           slashingWithin config preset o W A (Nat.sqrt T)
+
+/-- A positive floor leaves the window shorter than the slashings vector.
+
+From half that vector on, nothing of the steady stake is kept. -/
+theorem window_lt_of_totalFloor {d : Nat} {o : StakeSeen} {W A : Nat}
+    (pos : 0 < totalFloor config preset d o W A) :
+    W < preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat := by
+  unfold totalFloor at pos
+  dsimp only at pos
+  split at pos
+  · omega
+  · have kept : 0 < keptBeforeFlags config preset o W A := by
+      rcases Nat.eq_zero_or_pos (keptBeforeFlags config preset o W A) with zero | positive
+      · rw [zero, Nat.zero_div] at pos
+        omega
+      · exact positive
+    unfold keptBeforeFlags at kept
+    dsimp only at kept
+    split at kept
+    · omega
+    · omega
 
 /-- **The parts fit the growth** at the end of a tail whose earlier totals stay above the floor. -/
 theorem ringStake_le_growth (split : RingSplit config checks preset)
@@ -276,14 +328,19 @@ theorem ringStake_le_growth (split : RingSplit config checks preset)
       ringGrowth config preset (stakeSeen config x px)
         (high + 1 - (getCurrentEpoch x.state).toNat) A := by
   have one := (split genesis shared tail px py high A events fits cover replayed bounded).1
-  have two := (funded caps raised window bands delays withdrawDelay twoSlots genesis shared tail px py high A events
+  have two := (funded caps raised window bands delays withdrawDelay twoSlots genesis shared tail
+    px py high A events
     fits cover replayed bounded).1
   by_cases enough : rootSpend config preset (stakeSeen config x px)
       (high + 1 - (getCurrentEpoch x.state).toNat) <
       Nat.sqrt (totalFloor config preset floorDivisor (stakeSeen config x px)
         (high + 1 - (getCurrentEpoch x.state).toNat) A)
-  · obtain ⟨three, four⟩ :=
-      paid genesis shared tail px py high A events fits cover replayed bounded _ enough floor
+  · -- A positive floor leaves the window shorter than the slashings vector.
+    have short := window_lt_of_totalFloor (Nat.pos_of_ne_zero fun zero => by
+      rw [zero, Nat.sqrt_zero] at enough
+      omega)
+    obtain ⟨three, four⟩ :=
+      paid genesis shared tail px py high A events fits cover replayed bounded short _ enough floor
     unfold ringGrowth
     dsimp only at one two three four ⊢
     omega
@@ -325,14 +382,19 @@ theorem ringStake_le_growth_update (split : RingSplit config checks preset)
         (high + 1 - (getCurrentEpoch x.state).toNat) A := by
   have one := (split genesis shared tail px py high A events fits cover replayed bounded).2
     s ps before input
-  have two := (funded caps raised window bands delays withdrawDelay twoSlots genesis shared tail px py high A events
+  have two := (funded caps raised window bands delays withdrawDelay twoSlots genesis shared tail
+    px py high A events
     fits cover replayed bounded).2 s ps before input
   by_cases enough : rootSpend config preset (stakeSeen config x px)
       (high + 1 - (getCurrentEpoch x.state).toNat) <
       Nat.sqrt (totalFloor config preset floorDivisor (stakeSeen config x px)
         (high + 1 - (getCurrentEpoch x.state).toNat) A)
-  · obtain ⟨three, four⟩ :=
-      paid genesis shared tail px py high A events fits cover replayed bounded _ enough floor
+  · -- A positive floor leaves the window shorter than the slashings vector.
+    have short := window_lt_of_totalFloor (Nat.pos_of_ne_zero fun zero => by
+      rw [zero, Nat.sqrt_zero] at enough
+      omega)
+    obtain ⟨three, four⟩ :=
+      paid genesis shared tail px py high A events fits cover replayed bounded short _ enough floor
     unfold ringGrowth
     dsimp only at one two three four ⊢
     omega
