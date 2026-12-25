@@ -43,7 +43,7 @@ theorem div_le_slashingShare {B R S P q m : Nat} (three : 3 ≤ q) (quotients : 
     omega
   rw [Nat.le_div_iff_mul_le (by omega)]
   have whole := Nat.div_mul_le_self (B + R + S) (q - 1)
-  apply Nat.le_of_mul_le_mul_right (a := q - 1) _ (by omega)
+  refine Nat.le_of_mul_le_mul_right ?_ (show 0 < q - 1 by omega)
   calc (B + R + S) / (q - 1) * (q - 2) * (q - 1)
       = (B + R + S) / (q - 1) * (q - 1) * (q - 2) := by ring
     _ ≤ (B + R + S) * (q - 2) := Nat.mul_le_mul_right _ whole
@@ -237,7 +237,9 @@ theorem windowLost_of_parts (paid : WindowPaid config checks preset)
   have short : W < preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2 := by omega
   -- The floor on the total is positive, since its root passes what the payments use up.
   have rootPos : 0 < Nat.sqrt T := by
-    have : 0 < rootSpend config preset o W := by unfold rootSpend; dsimp only; omega
+    have : 0 < rootSpend config preset o W := by
+      unfold rootSpend
+      exact Nat.succ_pos _
     omega
   have positiveT : 0 < T := by
     rcases Nat.eq_zero_or_pos T with zero | pos
@@ -296,7 +298,8 @@ theorem windowLost_of_parts (paid : WindowPaid config checks preset)
           o.heldOrbits + fundedWithin config preset o W A + creditsOf .rewards events +
             creditsOf .slashings events := by
     intro m pre rest same early late set read
-    have price := heldPrice_le (config := config) px (W := W) (A := A)
+    have price : orbitSeatPrice config preset x px W A (getPreviousEpoch m.state) ≤
+        o.heldOrbits := heldPrice_le px
       (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)) early
     have := orbitAt pre rest same late set read
     omega
@@ -309,7 +312,9 @@ theorem windowLost_of_parts (paid : WindowPaid config checks preset)
             config.ORBIT_SIZE.toNat * preset.upwardBand + fundedWithin config preset o W A +
               creditsOf .rewards events + creditsOf .slashings events := by
     intro m pre rest same drawn late set read
-    have price := latePrice_eq (config := config) px (W := W) (A := A) drawn
+    have price : orbitSeatPrice config preset x px W A (getPreviousEpoch m.state) =
+        o.seats + entriesWithin config preset o W A / 2 +
+          config.ORBIT_SIZE.toNat * preset.upwardBand := latePrice_eq px drawn
     have := orbitAt pre rest same late set read
     omega
   have uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
