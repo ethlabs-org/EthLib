@@ -128,7 +128,7 @@ So below an Izar anchor, a block from before Izar gives `noKeyForScheme`.
 
 A node must check that signature, so it needs a BLS key from another source.
 
-[EIP-8530]: https://eips.ethereum.org/EIPS/eip-8530
+[EIP-8530]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8530.md
 
 The result is what a response check reads from the block. -/
 def backfillBlock {blockFork : Base.Fork} (config : Config) (checks : SignatureChecks)

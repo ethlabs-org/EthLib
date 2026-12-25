@@ -163,7 +163,7 @@ def write_messages(test, messages):
             f"expected: {message['expected']}"
         )
         if message["reason"] is not None:
-            entry += f", reason: \"{message['reason']}\""
+            entry += f', reason: "{message["reason"]}"'
         blocks = "".join(f"- {{block: {name}}}\n" for name in message["blocks"])
         meta = f"topic: {topic}\nblocks:\n{blocks}messages:\n{entry}}}\n"
         (path / "meta.yaml").write_text(meta)
