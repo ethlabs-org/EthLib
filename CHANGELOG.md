@@ -10,7 +10,7 @@ Not yet released.
 ### Proof additions
 
 - In Lean, builder withhold safety of EIP-7732 now covers both ways to pay for a late block (part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
-  `Execution.paymentNotReleased_of_withheld` (new, `Consensus/Proofs/ForkChoice/BuilderWithhold.lean`) shows that neither the votes nor a child block release its payment through the end of the next epoch.
+  `Execution.paymentNotReleased_of_withheld` (new, `Consensus/Proofs/ForkChoice/BuilderWithhold.lean`) shows that no slot or block of a run releases its payment through the end of the next epoch.
   An honest store must follow the chain, and must have received no envelope for the block with a valid signature of the builder.
   The dishonest stake in the committees of the slot must stay below the quorum.
   `Store.Reachable.parentVerified_or_anchor` (new, `Consensus/Proofs/ForkChoice/StoreEntries.lean`) states that a reachable store verified the payload of each full parent of a held block other than the anchor.

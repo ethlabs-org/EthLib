@@ -14058,7 +14058,11 @@ This theorem covers only that release by quorum, and not a child block that appl
 
 `Execution.paymentNotReleased_of_withheld` (same file) covers both routes, so it states builder withhold safety whole.
 It takes a run that starts at the state of the late block and goes through the end of the next epoch.
-No step of that run releases the payment.
+The conclusion is about the steps of that run itself, and not about some list of releases that fits its first and last state.
+At each end of an epoch in the run, the payment of the late block does not reach the quorum.
+In a block right after the late one, the step of the parent payload leaves the state as it is, so it queues no withdrawal.
+Any other block pays at most for another parent (`processBlock_paymentRelease`).
+The exact list of the last slot step does not hold the payment either.
 Once another block follows, the payment is closed, so no later step releases it either.
 If no block follows by then, the payment can stay open for the first child.
 An honest store accepts such a child on the payload only after a signed envelope verified that payload.
