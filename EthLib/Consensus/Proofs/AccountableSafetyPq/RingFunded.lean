@@ -254,4 +254,63 @@ theorem Run.depositCreditsBefore_le {g x y : ForkedBeaconState preset}
         omega
       omega
 
+/-! ## The ring's members are live -/
+
+/-- A member of a state's ring is a validator active at the state's epoch. -/
+theorem ringOf_active {s : ForkedBeaconState preset} (ps : .pq ≤ s.fork)
+    (sets : AttestingSetsWellFormed s.state) {i : Nat} (member : i ∈ ringOf s ps) :
+    ∃ v, s.state.validators.data[i]? = some v ∧
+      isActiveValidator v (getCurrentEpoch s.state) = true := by
+  unfold ringOf at member
+  split at member
+  · rename_i set read
+    obtain ⟨index, listed, rfl⟩ := Finset.mem_image.mp member
+    have inList := List.mem_toFinset.mp listed
+    have inside := sets.inRange ps _ set read index inList
+    exact ⟨_, Array.getElem?_eq_getElem inside,
+      sets.active ps _ set read index inList _ (Array.getElem?_eq_getElem inside)⟩
+  · simp at member
+
+open Internal in
+/-- **A key live at a later state could not withdraw at any earlier slot that crosses an epoch.**
+
+Live means unexited, or exiting no earlier than the later state's epoch. -/
+theorem unwithdrawn_of_live {g m n u : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g m)
+    (ok : advanceSlotAcross config checks m = .ok n) (rest : Run config checks n u)
+    (pq : .pq ≤ m.fork) (caps : CapOrder preset) {j : Nat}
+    (live : ∃ v, u.state.validators.data[j]? = some v ∧
+      (v.exitEpoch = FAR_FUTURE_EPOCH ∨ (getCurrentEpoch u.state).toNat ≤ v.exitEpoch.toNat))
+    (crossed : (getCurrentEpoch m.state).toNat < (getCurrentEpoch n.state).toNat)
+    (w : Validator) (atN : n.state.validators.data[j]? = some w) :
+    (getCurrentEpoch m.state).toNat < w.withdrawableEpoch.toNat := by
+  by_contra withdrawn
+  have nu := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
+  have forkEpoch := UInt64.le_iff_toNat_le.mp
+    (history.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
+  have top : (getCurrentEpoch u.state).toNat ≤ FAR_FUTURE_EPOCH.toNat :=
+    Nat.le_of_lt_succ (getCurrentEpoch u.state).toNat_lt
+  have exitLe := UInt64.le_iff_toNat_le.mp
+    (((history.snoc (.slot ok)).invariant genesis.invariant).exitsOrdered w
+      (Array.mem_of_getElem? atN))
+  have assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH := fun far => by
+    rw [far] at exitLe
+    omega
+  obtain ⟨v, atU, exitU⟩ := live
+  -- The rest of the run starts at PQ, so it does not cross into Izar.
+  have uncrossed := CapStep.run rest caps fun early _ =>
+    absurd (Nat.le_trans (by decide) (Nat.le_trans pq (Step.slot ok).chainStep.fork_le))
+      (Nat.not_le_of_lt early)
+  rcases (uncrossed.1.frozen j w v atN atU assigned).1 with same | ⟨-, lowered⟩
+  · rcases exitU with far | late
+    · exact assigned (same ▸ far)
+    · rw [same] at late
+      omega
+  · rcases exitU with far | late
+    · rw [lowered] at far
+      rw [far] at forkEpoch
+      omega
+    · rw [lowered] at late
+      omega
+
 end EthLib.Consensus.DirectSafety
