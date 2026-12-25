@@ -489,7 +489,8 @@ theorem Run.rewardCredits_le_epochs {x y : ForkedBeaconState preset}
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat) :
     ∑ j ∈ S, (events.map (rewardCredit j)).sum ≤
       Run.blockRewardCredits S run +
-        ∑ e ∈ Finset.Ico (epochAt x) (epochAt y), epochRewardPrice preset (E e) (O e) T U := by
+        ∑ k ∈ Finset.range (epochAt y - epochAt x),
+          epochRewardPrice preset (E (epochAt x + k)) (O (epochAt x + k)) T U := by
   induction run generalizing events with
   | nil =>
     cases replayed
@@ -504,9 +505,11 @@ theorem Run.rewardCredits_le_epochs {x y : ForkedBeaconState preset}
     have prior := ih earlierOk fun pre' step' rest' same =>
       reads pre' step' (rest'.snoc step) (by rw [← same]; rfl)
     obtain ⟨⟨indexable, matched⟩, weight, orbit, floor⟩ := reads pre step .nil rfl
-    have grow : ∑ e ∈ Finset.Ico (epochAt x) (epochAt m), epochRewardPrice preset (E e) (O e) T U ≤
-        ∑ e ∈ Finset.Ico (epochAt x) (epochAt z), epochRewardPrice preset (E e) (O e) T U :=
-      Finset.sum_le_sum_of_subset (Finset.Ico_subset_Ico_right (by simp only [epochAt]; omega))
+    have grow : ∑ k ∈ Finset.range (epochAt m - epochAt x),
+          epochRewardPrice preset (E (epochAt x + k)) (O (epochAt x + k)) T U ≤
+        ∑ k ∈ Finset.range (epochAt z - epochAt x),
+          epochRewardPrice preset (E (epochAt x + k)) (O (epochAt x + k)) T U :=
+      Finset.sum_le_sum_of_subset (Finset.range_subset.mpr (by simp only [epochAt]; omega))
     have blocks : Run.blockRewardCredits S (pre.snoc step) =
         Run.blockRewardCredits S pre + Step.blockRewardCredits S step := rfl
     rw [blocks]
@@ -534,12 +537,16 @@ theorem Run.rewardCredits_le_epochs {x y : ForkedBeaconState preset}
             lookahead cachedOk replayOk wellM indexable matched S weight
             (fun set read => (orbit forkM set read).1) floor positive
             (fun set read => (orbit forkM set read).2)
-          have top : ∑ e ∈ Finset.Ico (epochAt x) (epochAt z),
-                epochRewardPrice preset (E e) (O e) T U =
-              ∑ e ∈ Finset.Ico (epochAt x) (epochAt m), epochRewardPrice preset (E e) (O e) T U +
+          have before : epochAt x ≤ epochAt m := xm
+          have count : epochAt z - epochAt x = (epochAt m - epochAt x) + 1 := by
+            have : epochAt m + 1 = epochAt z := next
+            omega
+          have top : ∑ k ∈ Finset.range (epochAt z - epochAt x),
+                epochRewardPrice preset (E (epochAt x + k)) (O (epochAt x + k)) T U =
+              ∑ k ∈ Finset.range (epochAt m - epochAt x),
+                  epochRewardPrice preset (E (epochAt x + k)) (O (epochAt x + k)) T U +
                 epochRewardPrice preset (E (epochAt m)) (O (epochAt m)) T U := by
-            rw [← next]
-            exact Finset.sum_Ico_succ_top (by simp only [epochAt]; omega) _
+            simp only [count, Finset.sum_range_succ, Nat.add_sub_cancel' before]
           omega
     · simp only [pure, Except.pure, Except.ok.injEq] at last
       subst last
