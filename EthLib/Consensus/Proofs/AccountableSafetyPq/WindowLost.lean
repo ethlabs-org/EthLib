@@ -1413,6 +1413,7 @@ theorem steady_leaver_exit (window : RingWindow preset)
     refine Finset.mem_filter.mpr ⟨Finset.mem_range.mpr inside, ?_, by simp [leaves]⟩
     simp [activeAt, atX, active]
   obtain ⟨w, atY, exitLe⟩ := leaver_exit tail pq leaver
+  dsimp only at exitLe
   have bound := getCurrentEpoch_succ_lt_farFuture twoSlots ys
   have set : w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
     intro same
@@ -1528,7 +1529,7 @@ theorem steady_le_losses (window : RingWindow preset)
     UInt64.le_iff_toNat_le.mp (history.izarForkEpoch_le genesis izarX)
   -- Each leaving key has its exit charged by the tail, inside the window.
   set post : Finset ValidatorIndex := V.image UInt64.ofNat with hpost
-  have charged : ∀ v ∈ post, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+  have chargedPost : ∀ v ∈ post, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
       (getCurrentEpoch xs).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
       charge.epoch ≤ (getCurrentEpoch ys).toNat := by
     intro v member
@@ -1547,7 +1548,7 @@ theorem steady_le_losses (window : RingWindow preset)
     refine ⟨charge, inTail, ?_, by omega, by omega⟩
     rw [index, UInt64.toNat_ofNat_of_lt' (small j jS)]
   obtain ⟨booked, priced, exits⟩ := Run.bookingsPartials_le_jointAt genesis caps
-    (fun _ => raised) pq history tail e k exitRates consolidationRates post charged replayed S
+    (fun _ => raised) pq history tail e k exitRates consolidationRates post chargedPost replayed S
     small
   dsimp only at exits
   set live := countsIn T' with hlive
@@ -1619,8 +1620,9 @@ theorem steady_le_losses (window : RingWindow preset)
         exact UInt64.lt_iff_toNat_lt.mpr (by omega)
       have leakB : leakSum config b (epochAt bb - epochAt ⟨.pq, xs⟩) ≤ L :=
         (leakSum_mono (by
-          simp only [epochAt]
           have := UInt64.le_iff_toNat_le.mp later
+          dsimp only at this
+          simp only [epochAt]
           omega)).trans leakLe
       have one := key_floor_leak genesis history pre pq caps bands window.seedRoom withinB coverB
         beforeOk live inside staysB scored leakB leakD
@@ -1659,6 +1661,10 @@ theorem steady_le_losses (window : RingWindow preset)
       omega
   have summed := Finset.sum_le_sum perKey
   simp only [Finset.sum_add_distrib, ← Finset.sum_mul] at summed
+  have upEq : ∑ _j ∈ S, preset.upwardBand = S.card * preset.upwardBand := by
+    rw [Finset.sum_const, smul_eq_mul]
+  rw [upEq] at summed
+  generalize S.card * preset.upwardBand = bandsTotal at summed ⊢
   -- The values: the stayers' effective balances at `y`, then the leavers' booked prices.
   have values : ∑ j ∈ S, val j =
       ∑ j ∈ T', effectiveAt ⟨.pq, ys⟩ j + ∑ j ∈ V, booked (UInt64.ofNat j) := by
@@ -1700,7 +1706,7 @@ theorem steady_le_losses (window : RingWindow preset)
       ∑ i ∈ S, StakeFall.partials i events ≤ _ from exits)
   have pendingD := Nat.mul_le_mul_right D pending
   have stayersD := Nat.mul_le_mul_right D stayers
-  simp only [Nat.add_mul, Finset.sum_const, smul_eq_mul] at summed exitsD ⊢
+  simp only [Nat.add_mul] at summed exitsD ⊢
   omega
 
 /-! ## The flag price of the window -/
