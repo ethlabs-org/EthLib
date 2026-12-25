@@ -39,13 +39,13 @@ def state : BeaconState Preset.minimal .pq := { Ring.EnterCoreControl.s0 with
   slot := 87
   validators := .ofData ((List.range 8).map fun i =>
       Ring.EnterCoreControl.validatorWith (i + 1).toUInt8 2048000000000).toArray
-    (fun h => absurd h (by decide))
-  balances := ⟨Array.replicate 8 2048000000000, fun h => absurd h (by decide)⟩
+    rfl
+  balances := ⟨Array.replicate 8 2048000000000, rfl⟩
   -- Position 0 has no flags for epoch 9, position 2 only source and target, the others all three.
   previousEpochParticipation := fun _ =>
-    ⟨#[0, 7, 3, 7, 7, 7, 7, 7], fun h => absurd h (by decide)⟩
-  currentEpochParticipation := fun _ => ⟨Array.replicate 8 0, fun h => absurd h (by decide)⟩
-  inactivityScores := fun _ => ⟨Array.replicate 8 0, fun h => absurd h (by decide)⟩
+    ⟨#[0, 7, 3, 7, 7, 7, 7, 7], rfl⟩
+  currentEpochParticipation := fun _ => ⟨Array.replicate 8 0, rfl⟩
+  inactivityScores := fun _ => ⟨Array.replicate 8 0, rfl⟩
   validatorPqRegistrations := fun _ => ⟨((List.range 8).map fun i =>
     (⟨i.toUInt64, Vector.replicate _ (i + 1).toUInt8, i.toUInt64, 0, 0⟩ :
       ValidatorPQRegistration)).toArray⟩
@@ -110,7 +110,7 @@ theorem okAnd_true {α : Type} {e : Except TransitionError α} {f : α → Bool}
 /-- The slot from `state` to slot 88, its balance replay and the facts, in one evaluation. -/
 def check : Bool :=
   okAnd (processSlot state) fun cached =>
-  okAnd (epochIfLast Config.minimal .acceptAll 88 cached) fun ep =>
+  okAnd (processEpochIfLastSlot Config.minimal .acceptAll 88 cached) fun ep =>
   okAnd (epochBalanceReplay (config := Config.minimal) (checks := .acceptAll) cached) fun replay =>
   okAnd (processUpgrades Config.minimal .acceptAll ⟨.pq, { ep with slot := 88 }⟩) fun u =>
   okAnd (upgradeBalanceReplay (config := Config.minimal) (checks := .acceptAll)
@@ -138,7 +138,7 @@ theorem step_of_check (h : check = true) :
   have advanced : advanceSlot Config.minimal .acceptAll x.state = .ok { ep with slot := 88 } := by
     change (liftAccessor (liftArith (Uint64.addChecked x.state.slot 1)) >>= fun next =>
       processSlot state >>= fun cached =>
-      epochIfLast Config.minimal .acceptAll next cached >>= fun ep =>
+      processEpochIfLastSlot Config.minimal .acceptAll next cached >>= fun ep =>
       (pure { ep with slot := next } : Except TransitionError _)) = _
     rw [nextOk, ok_bind, cachedOk, ok_bind, epOk, ok_bind]
     rfl
@@ -318,6 +318,7 @@ theorem witness_of_check (h : check = true) : WeightsWitnessed := by
     obtain ⟨-, -, -, cap, -⟩ := perU i below
     unfold riseOf riseChargesAt
     rw [Finset.sum_singleton, posU i below, surplusX i below, cap, Nat.zero_min, Nat.add_zero]
+    simp only [ite_self, Nat.add_zero]
   -- Only key 0 has a fall charge, and only keys 1 and 2 have credits.
   have fall : ∀ i < 8, fallOf ev (key i) = if i = 0 then 20744032 else 0 := by
     intro i below

@@ -50,8 +50,8 @@ def validatorWith (key : UInt8) (b : Gwei) : Validator :=
 def base (carry : Gwei) (core : List ValidatorIndex) : BeaconState Preset.minimal .pq :=
   { OrbitRedrawControl.source with
     validators := .ofData #[validatorWith 7 32000000000, validatorWith 8 2048000000000,
-      validatorWith 9 64000000000] (fun h => absurd h (by decide))
-    balances := ⟨#[32000000000, 2048000000000, 64000000000], fun h => absurd h (by decide)⟩
+      validatorWith 9 64000000000] rfl
+    balances := ⟨#[32000000000, 2048000000000, 64000000000], rfl⟩
     attestingSets := fun _ => #v[OrbitRedrawControl.setOf 12 core [0] 3,
       OrbitRedrawControl.setOf 10 [] [2] 3, OrbitRedrawControl.setOf 11 [] [1] 3]
     coreEntryBalance := fun _ => carry }

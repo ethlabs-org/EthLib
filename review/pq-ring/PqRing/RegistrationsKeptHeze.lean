@@ -341,7 +341,7 @@ private theorem held_parent {gloas : .glamsterdam ≤ fork} (heze : .hegota ≤ 
     rw [settleParentPayment_eq pay]
     exact held
   have one := foldlM_ok_invariant (Held · i) (fun _ _ _ h ok => by
-    obtain ⟨_, _, _, _, _, rfl⟩ := processDepositRequest_ok before ok
+    obtain ⟨_, _, _, _, _, rfl⟩ := processDepositRequest_ok_of_lt_izar before ok
     exact h) zero deposits
   have two := foldlM_ok_invariant (Held · i)
     (fun _ _ _ h ok => held_withdrawalRequest before delay ok h) one withdrawals
@@ -481,7 +481,7 @@ private theorem held_epoch (heze : .hegota ≤ fork) (before : fork < .izar)
   case slashingsReset => obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge; exact h
   case randaoReset => obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge; exact h
   case history =>
-    obtain ⟨_, updated⟩ := processHistoricalSummariesUpdate_eq edge
+    obtain ⟨_, _, updated⟩ := processHistoricalSummariesUpdate_eq edge
     split at updated
     · obtain ⟨_, _, _, _, _, same⟩ := updated
       rw [← same] at h
@@ -513,7 +513,7 @@ theorem advanceSlot_held (heze : .hegota ≤ fork) (before : fork < .izar)
     rw [written]
     exact held
   change Held run.epoched i
-  rcases epochIfLast_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
   · exact held_epoch heze before delay epoch cached
   · exact same ▸ cached
 
@@ -954,7 +954,7 @@ private theorem kept_stage {good : Epoch → Gwei → Prop} {e0 : Gwei} {i : Nat
   case randaoReset =>
     obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge; exact held
   case history =>
-    obtain ⟨_, updated⟩ := processHistoricalSummariesUpdate_eq edge
+    obtain ⟨_, _, updated⟩ := processHistoricalSummariesUpdate_eq edge
     split at updated
     · obtain ⟨_, _, _, _, _, same⟩ := updated
       rw [← same] at held
@@ -1028,7 +1028,7 @@ theorem advanceSlot_ejects (heze : .hegota ≤ fork) (before : fork < .izar)
     obtain ⟨_, written⟩ := processSlot_ok run.cachedOk
     rw [written]
     exact initial
-  rcases epochIfLast_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
   · exact epoch_ejects heze before epoch cached unset final assigned
   · have kept : run.epoched.validators.data[i]? = some v := same ▸ cached
     exact absurd (Option.some.inj (kept.symm.trans final) ▸ unset) assigned
