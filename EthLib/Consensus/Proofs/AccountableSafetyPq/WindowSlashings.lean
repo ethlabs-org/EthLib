@@ -1,6 +1,9 @@
 module
 
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingCeiling
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailChargesPricing
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalancePricing
+public import EthLib.Consensus.Proofs.CoreEntryProgress
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Chain
 import EthLib.Consensus.Proofs.Transition.ChainRoots
@@ -12,7 +15,6 @@ import EthLib.Consensus.Proofs.DirectSafety.Apriori.Issuance
 import EthLib.Consensus.Proofs.DirectSafety.Apriori.Whistleblower
 import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 import EthLib.Consensus.Proofs.Transition.Totality.OrbitRewards
-import EthLib.Consensus.Proofs.AccountableSafetyPq.TailChargesPricing
 
 /-!
 # The whistleblower payments of a window, from the per-key funding parts
