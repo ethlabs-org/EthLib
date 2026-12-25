@@ -467,4 +467,165 @@ theorem _root_.EthLib.Consensus.Run.withdrawableKept_pq {x y : ForkedBeaconState
     obtain ⟨first, earlier⟩ := exact between
     exact ⟨first, later.trans earlier⟩
 
+/-! ## The consolidation ledger of a run, read on each prefix -/
+
+/-- A step of a one-step run is the last step of any run that ends with it. -/
+private theorem contains_single {x m z : ForkedBeaconState preset} {pre : Run config checks x m}
+    {step : Step config checks m z} {u w : ForkedBeaconState preset}
+    {other : Step config checks u w}
+    (contained : ((Run.nil (first := m)).snoc step).Contains other) :
+    (pre.snoc step).Contains other := by
+  cases contained with
+  | last => exact .last pre step
+  | earlier member => cases member
+
+/-- **From PQ, a run's consolidation calls, with each prefix's bookings.**
+
+It is `Run.consolidationQueue_pq_booked` with one list of calls for the whole run.
+
+Each prefix ends with the queue at `x` and the first `k` entries the run appends, less a prefix.
+
+Each of those `k` calls books its source within that prefix. -/
+theorem Run.consLedger {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (cap : Nat)
+    {m : ForkedBeaconState preset} (r : Run config checks x m)
+    (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      r.Contains step → ∀ rate : Gwei,
+        getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
+    ∃ (removed added : List PendingConsolidation)
+      (cons : List (IndexedDepartureCall preset config)),
+      removed ++ (m.state.pendingConsolidations (Nat.le_trans (Nat.le_trans (by decide) pq)
+          (fork_le_of_chainSteps r.chainSteps))).data.toList =
+        (x.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList ++ added ∧
+      cons.map (·.index) = added.map (fun c => some c.sourceIndex.toNat) ∧
+      DepartureQueueTrace (x.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
+        (x.state.consolidationBalanceToConsume (Nat.le_trans (by decide) pq))
+        (cons.map (·.call))
+        (m.state.earliestConsolidationEpoch (Nat.le_trans (Nat.le_trans (by decide) pq)
+          (fork_le_of_chainSteps r.chainSteps)))
+        (m.state.consolidationBalanceToConsume (Nat.le_trans (Nat.le_trans (by decide) pq)
+          (fork_le_of_chainSteps r.chainSteps))) ∧
+      DepartureCallsFrom ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
+        cons ∧
+      (∀ called ∈ cons, called.call.rate.toNat ≤ cap) ∧
+      (∀ called ∈ cons, ∀ i, called.index = some i →
+        (called.call.epoch ≠ FAR_FUTURE_EPOCH →
+          ∃ w, m.state.validators.data[i]? = some w ∧ w.exitEpoch = called.call.epoch) ∧
+        called.call.epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64) ∧
+      (∀ p called, cons[p]? = some called → ∀ i, called.index = some i →
+        ∃ (a b : ForkedBeaconState preset) (pre : Run config checks x a)
+          (step : Step config checks a b) (rest : Run config checks b m),
+          (pre.snoc step).append rest = r ∧
+            (effectiveAt a i = called.call.amount.toNat ∨ a.state.validators.data.size ≤ i)) ∧
+      ∀ {u : ForkedBeaconState preset} (first : Run config checks x u)
+        (second : Run config checks u m), first.append second = r →
+        ∃ k ≤ cons.length, ∃ removedFirst : List PendingConsolidation,
+          removedFirst ++ (u.state.pendingConsolidations (Nat.le_trans
+              (Nat.le_trans (by decide) pq) (fork_le_of_chainSteps first.chainSteps))).data.toList =
+            (x.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList ++
+              added.take k ∧
+          ∀ p < k, ∀ called, cons[p]? = some called → ∀ i, called.index = some i →
+            ∃ (a b : ForkedBeaconState preset) (pre : Run config checks x a)
+              (step : Step config checks a b) (mid : Run config checks b u),
+              (pre.snoc step).append mid = first ∧
+                (effectiveAt a i = called.call.amount.toNat ∨
+                  a.state.validators.data.size ≤ i) := by
+  induction r with
+  | nil =>
+    refine ⟨[], [], [], by simp, rfl, .nil _ _, fun _ member => by cases member,
+      fun _ member => by cases member, fun _ member => by cases member,
+      fun p called found => by simp at found, ?_⟩
+    intro u first second split
+    refine ⟨0, Nat.le_refl _, [], ?_, fun p small => absurd small (Nat.not_lt_zero _)⟩
+    cases second with
+    | nil => simp
+    | snoc second last => simp [Run.append] at split
+  | @snoc mid m pre step ih =>
+    have pqMid : .pq ≤ mid.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    obtain ⟨removedP, addedP, consP, queueP, indexP, traceP, fromP, ratesP, exitP, bookP,
+      prefixP⟩ := ih (fun step' contained => rates step' (.earlier contained step))
+    obtain ⟨removedS, addedS, consS, queueS, indexS, traceS, fromS, ratesS, bookedS⟩ :=
+      Run.consolidationQueue_pq_booked ((Run.nil (first := mid)).snoc step) pqMid cap
+        (fun step' contained => rates step' (contains_single contained))
+    have stepLife := ((Run.nil (first := mid)).snoc step).registryLifecycle_of_pq
+      (Nat.le_trans (by decide) pqMid)
+    have toMid := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    -- The bookings of the whole run: the prefix's, then the last step's.
+    have books : ∀ p called, (consP ++ consS)[p]? = some called → ∀ i, called.index = some i →
+        ∃ (a b : ForkedBeaconState preset) (pre' : Run config checks x a)
+          (step' : Step config checks a b) (rest : Run config checks b m),
+          (pre'.snoc step').append rest = pre.snoc step ∧
+            (effectiveAt a i = called.call.amount.toNat ∨
+              a.state.validators.data.size ≤ i) := by
+      intro p called found i named
+      by_cases early : p < consP.length
+      · rw [List.getElem?_append_left early] at found
+        obtain ⟨a, b, pre', step', rest, split, amount⟩ := bookP p called found i named
+        exact ⟨a, b, pre', step', rest.snoc step, congrArg (fun run => run.snoc step) split,
+          amount⟩
+      · rw [List.getElem?_append_right (Nat.le_of_not_lt early)] at found
+        obtain ⟨⟨a, b, pre', step', rest, split, amount⟩, -, -⟩ :=
+          bookedS called (List.mem_of_getElem? found) i named
+        refine ⟨a, b, pre.append pre', step', rest, ?_, amount⟩
+        calc ((pre.append pre').snoc step').append rest
+            = (pre.append (pre'.snoc step')).append rest := rfl
+          _ = pre.append ((pre'.snoc step').append rest) := (Run.append_assoc _ _ _).symm
+          _ = pre.append ((Run.nil (first := mid)).snoc step) := by rw [split]
+          _ = pre.snoc step := rfl
+    have whole : (removedP ++ removedS) ++ (m.state.pendingConsolidations
+          (Nat.le_trans (Nat.le_trans (by decide) pq)
+            (fork_le_of_chainSteps (pre.snoc step).chainSteps))).data.toList =
+        (x.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList ++
+          (addedP ++ addedS) := by
+      rw [List.append_assoc, queueS, ← List.append_assoc, queueP, List.append_assoc]
+    refine ⟨removedP ++ removedS, addedP ++ addedS, consP ++ consS, whole, ?_, ?_, ?_, ?_, ?_,
+      books, ?_⟩
+    · rw [List.map_append, List.map_append, indexP, indexS]
+    · simpa only [List.map_append] using traceP.append traceS
+    · intro called member
+      rcases List.mem_append.mp member with member | member
+      · exact fromP called member
+      · have bound := fromS called member
+        omega
+    · intro called member
+      rcases List.mem_append.mp member with member | member
+      · exact ratesP called member
+      · exact ratesS called member
+    · intro called member i named
+      rcases List.mem_append.mp member with member | member
+      · obtain ⟨exit, fits⟩ := exitP called member i named
+        refine ⟨fun far => ?_, fits⟩
+        obtain ⟨w, found, same⟩ := exit far
+        obtain ⟨later, read, kept⟩ := stepLife.validators i w found
+        exact ⟨later, read, (kept.exitEpoch (by rw [same]; exact far)).trans same⟩
+      · obtain ⟨-, exit, fits⟩ := bookedS called member i named
+        exact ⟨exit, fits⟩
+    · intro u first second split
+      cases second with
+      | nil =>
+        simp only [Run.append] at split
+        subst split
+        refine ⟨(consP ++ consS).length, Nat.le_refl _, removedP ++ removedS, ?_, ?_⟩
+        · have lengths : (consP ++ consS).length = (addedP ++ addedS).length := by
+            have := congrArg List.length (show (consP ++ consS).map (·.index) =
+              (addedP ++ addedS).map (fun c => some c.sourceIndex.toNat) by
+                rw [List.map_append, List.map_append, indexP, indexS])
+            simpa using this
+          rw [lengths, List.take_length]
+          exact whole
+        · intro p _ called found i named
+          exact books p called found i named
+      | snoc second last =>
+        simp only [Run.append, Run.snoc.injEq] at split
+        obtain ⟨rfl, joined, -⟩ := split
+        obtain ⟨k, small, removedFirst, queueFirst, booksFirst⟩ :=
+          prefixP first second (eq_of_heq joined)
+        refine ⟨k, Nat.le_trans small (by simp), removedFirst, ?_, ?_⟩
+        · have lengths : consP.length = addedP.length := by
+            simpa using congrArg List.length indexP
+          rw [List.take_append_of_le_length (by omega)]
+          exact queueFirst
+        · intro p below called found i named
+          rw [List.getElem?_append_left (by omega)] at found
+          exact booksFirst p below called found i named
+
 end EthLib.Consensus.DirectSafety
