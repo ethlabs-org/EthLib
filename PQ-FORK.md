@@ -557,9 +557,13 @@ RegistryElectraControl RegistryElectraPqControl RegistryQControl RetainedGain
 RingFinalityControl TargetExitControl Upgrade XmssDepositControl
 ```
 
-`KernelControls.EpochCrossingControl` does not build either.
-The kernel does not reduce its `advanceSlot` example to a value, and it did not before that merge.
-The four `KernelControls.QuorumWitness` files fail too, since they import `PqRing.BoundaryControl`.
+Two `KernelControls` files do not build either: `EpochCrossingControl` and `BalanceWeightsWitnessControl`.
+Each ends in a `decide` that the kernel does not reduce to a value.
+`EpochCrossingControl` failed in the same way before that merge.
+The four `QuorumWitness` files fail too, since they import `PqRing.BoundaryControl`.
+
+The `LeakWitness` files build.
+`LeakWitnessCross0` needs about 57 GiB of memory, and `LeakWitnessCross1` about 48 GiB.
 
 ## Earlier specifications and proof statements
 

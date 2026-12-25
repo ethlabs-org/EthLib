@@ -87,14 +87,8 @@ private theorem noPendingLaws : EpochFrameLaws (@KeepsNoPending preset fork) whe
     obtain ⟨_, rfl⟩ := setValidatorAt_ok set
     exact id
   addValidatorToRegistry := fun computed _ => by
-    unfold addValidatorToRegistry at computed
-    split at computed
-    · rename_i altair
-      exact fun _ early => absurd altair (Nat.not_le_of_lt early)
-    split at computed
-    · cases computed
-      exact id
-    · cases computed
+    obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok computed
+    exact id
   eth1DataVotes _ _ := id
   inactivityScores _ _ := id
   slashings _ _ := id
@@ -126,7 +120,7 @@ private theorem Genesis.noPending {checks : SignatureChecks} {g : ForkedBeaconSt
   have activations := foldlM_ok_rel KeepsNoPending noPendingLaws.refl noPendingLaws.trans
     (fun _ _ _ ok => by
       simp only [activateAtGenesis, bind_ok_iff, liftAccessor_ok] at ok
-      obtain ⟨_, _, _, _, set⟩ := ok
+      obtain ⟨_, _, _, _, _, _, set⟩ := ok
       exact keepsNoPending_setValidatorAt set) activatedOk
   rw [eq]
   exact activations (deposits fun _ => ⟨rfl, rfl⟩)
@@ -183,38 +177,6 @@ theorem ChainHolds.of_genesis {checks : SignatureChecks} {g x : ForkedBeaconStat
       scheduled := run.fork_ne_izar genesis } budgeted
 
 /-! ## The keys that the draws read -/
-
-/-- A BLS signature that verifies has a valid key. -/
-private theorem keyValidatePoint_of_verify {key : Cryptography.Bls.BLSPubkey} {message : ByteArray}
-    {signature : Cryptography.Bls.BLSSignature}
-    (verified : Cryptography.Bls.Signatures.verify key message signature = true) :
-    ∃ point, Cryptography.Bls.G1.keyValidatePoint key.bytes = .ok point := by
-  unfold Cryptography.Bls.Signatures.verify Cryptography.Bls.Signatures.coreVerify at verified
-  simp only [exactBytes?_bytesOfVector] at verified
-  split at verified
-  · cases verified
-  · rw [Bool.and_eq_true] at verified
-    obtain ⟨-, checked⟩ := verified
-    split at checked
-    · cases checked
-    · rename_i point ok
-      exact ⟨point, ok⟩
-
-/-- Before Izar, a registry whose keys come from accepted deposits has only valid BLS keys. -/
-private theorem DepositsWitnessed.keysValid {inputs : DepositData → Prop}
-    {state : BeaconState preset fork} (early : fork < .izar)
-    (held : DepositsWitnessed config .bls inputs state) :
-    ∀ validator ∈ state.validators.data,
-      ∃ point, Cryptography.Bls.G1.keyValidatePoint validator.pubkey.bytes = .ok point := by
-  intro validator member
-  obtain ⟨data, -, same, accepted⟩ := held.keys validator.pubkey
-    (List.mem_map_of_mem (Array.mem_toList_iff.mpr member))
-  rw [← same]
-  have valid := accepted.resolve_right fun ⟨late, _⟩ => Nat.not_le_of_lt early late
-  simp only [isValidDepositSignature, isValidDepositMessageSignature, bind_ok_iff, pure,
-    Except.pure, Except.ok.injEq] at valid
-  obtain ⟨_, -, _, -, verified⟩ := valid
-  exact keyValidatePoint_of_verify verified
 
 /-- Before Izar, each step of a chain keeps the relation to the accepted deposits. -/
 private theorem Kept.of_chainSteps {checks : SignatureChecks} {x y : ForkedBeaconState preset}

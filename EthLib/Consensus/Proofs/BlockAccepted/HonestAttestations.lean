@@ -159,9 +159,7 @@ private theorem CollectedGroup.held {data : AttestationData}
   obtain ⟨member, listed⟩ := List.exists_mem_of_ne_nil _ group.2.1
   obtain ⟨-, same, _, eligible⟩ := group.2.2.2.1 member listed
   obtain ⟨-, ⟨_, read, -⟩, -⟩ := collectCheck_some eligible
-  obtain ⟨_, _, shuffleOk⟩ := attesterShuffle_ok_of_getBeaconCommittee read
-  simp only [attesterShuffle, bind_ok_iff] at shuffleOk
-  obtain ⟨_, -, _, indices, -⟩ := shuffleOk
+  have indices := getActiveValidatorIndicesChecked_of_getBeaconCommittee read
   unfold getActiveValidatorIndicesChecked at indices
   rw [dite_eq_left (show Fork.pq ≤ Fork.pq by decide)] at indices
   obtain ⟨set, setOk, -⟩ := bind_ok_iff.mp indices

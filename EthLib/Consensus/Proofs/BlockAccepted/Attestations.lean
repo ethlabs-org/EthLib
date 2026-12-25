@@ -140,10 +140,9 @@ private theorem attestationCommitteesSize_of_committees {data : AttestationData}
     -- The marked seat gives the committee an attester.
     obtain ⟨attesters, attestersOk, some⟩ : ∃ attesters,
         committeeAttesters bits offset committee = .ok attesters ∧ attesters ≠ [] := by
-      unfold committeeAttesters
-      rw [ite_eq_right (by omega)]
-      refine ⟨_, rfl, List.ne_nil_of_mem (a := committee[seat]) (List.mem_filterMap.mpr
-        ⟨(committee[seat], seat), ?_, ?_⟩)⟩
+      refine ⟨_, committeeAttesters_eq_ok_iff.mpr ⟨fun _ => by omega, rfl⟩,
+        List.ne_nil_of_mem (a := committee[seat]) (List.mem_filterMap.mpr
+          ⟨(committee[seat], seat), ?_, ?_⟩)⟩
       · exact List.mem_zipIdx_iff_getElem?.mpr (by simp [seatLt])
       · simp [Array.getD_eq_getD_getElem?, set]
     have later := attestationCommitteesSize_of_committees countOk (bits := bits)
@@ -180,11 +179,13 @@ theorem ValidAttestation.indexed {electra : .pectra ≤ fork} {attestation : Att
       isValidIndexedAttestation config checks state indexed = .ok true := by
   obtain ⟨attesters, attestersOk, nonempty, aggregate, each⟩ := valid.signed
   have fits : attesters.length ≤ maxAttesters preset fork :=
-    Nat.le_trans (length_getAttestingIndices_le attestersOk) attestation.aggregationBits.bound
+    Nat.le_trans (length_getAttestingIndices_le attestersOk)
+      attestation.aggregationBits.size_le_limit
   have registered : ∀ index ∈ attesters, index.toNat < state.validators.data.size :=
     fun _ member => lt_size_of_mem_getActiveValidatorIndices inRange
       (mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk member)
-  refine ⟨⟨⟨attesters.toArray, by simpa using fits⟩, attestation.data, attestation.signature⟩,
+  refine ⟨⟨.ofSszList ⟨attesters.toArray, by simpa using fits⟩, attestation.data,
+      attestation.signature⟩,
     ?_, ValidIndexed.isValidIndexedAttestation ⟨by simpa using nonempty, ?_, ?_,
       fun before => by simpa using aggregate before, fun pq => by simpa using (each pq).1,
       fun pq position index signature atIndex atSignature => ?_⟩⟩
@@ -312,15 +313,25 @@ private theorem AttestationRoom.step {budget scoreBound scale signers own : Nat}
     room.previousHeld, room.fitCurrent, room.fitPrevious, participation, room.pqRoom, paid,
     room.proposer, by rw [unit]; omega⟩
 
+/-- An attestation keeps its attesters when only balances, flags and pending payments change. -/
+private theorem getAttestingIndices_of_shaped (shaped : Shaped state after)
+    (attestation : Attestation preset fork) :
+    getAttestingIndices after attestation = getAttestingIndices state attestation := by
+  obtain ⟨_, _, _, _, rfl⟩ := shaped
+  exact getAttestingIndices_eq_of_eq rfl rfl attestation fun _ => rfl
+
 /-- A valid attestation stays valid when only balances, flags and pending payments change. -/
 private theorem ValidAttestation.of_shaped {electra : .pectra ≤ fork}
     {attestation : Attestation preset fork}
     (valid : ValidAttestation config checks state electra attestation)
     (shaped : Shaped state after) :
     ValidAttestation config checks after electra attestation := by
+  obtain ⟨attesters, read, signed⟩ := valid.signed
+  rw [← getAttestingIndices_of_shaped shaped attestation] at read
   obtain ⟨_, _, _, _, rfl⟩ := shaped
   exact ⟨⟨valid.data.afterPrevious, valid.data.beforeCurrent, valid.data.slotEpoch,
-    valid.data.early, valid.data.indexed, valid.data.source⟩, valid.committees, valid.signed⟩
+    valid.data.early, valid.data.indexed, valid.data.source⟩, valid.committees,
+    attesters, read, signed⟩
 
 /-- **The valid attestations of a block succeed**, in a state with room for their attesters.
 
@@ -355,7 +366,7 @@ theorem foldlM_processAttestation_exists_ok_of_valid {budget scoreBound scale si
     obtain ⟨after, restOk, spent, spentLe, holds, participation⟩ := ih roomed (by omega)
       (fun attestation member attesters attestersOk =>
         attesting attestation (List.mem_cons_of_mem _ member) attesters (by
-          obtain ⟨_, _, _, _, rfl⟩ := shaped
+          rw [← getAttestingIndices_of_shaped shaped attestation]
           exact attestersOk))
       fun attestation member =>
         (valid attestation (List.mem_cons_of_mem _ member)).of_shaped shaped

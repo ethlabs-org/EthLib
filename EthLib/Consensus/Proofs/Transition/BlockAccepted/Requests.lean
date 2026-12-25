@@ -116,8 +116,9 @@ private theorem ParentRequestsRoom.period {owed : Nat} (room : ParentRequestsRoo
 /-- Whether a validator may send a request is read. -/
 private theorem ParentRequestsRoom.canRequest {owed : Nat}
     (room : ParentRequestsRoom config state owed)
-    (validator : Validator) : ∃ allowed, canRequest config state validator = .ok allowed := by
-  unfold EthLib.Consensus.canRequest
+    (validator : Validator) :
+    ∃ allowed, canRequestWithdrawal config state validator = .ok allowed := by
+  unfold canRequestWithdrawal
   by_cases active : isActiveValidatorAtFork fork validator (getCurrentEpoch state) = true
   · by_cases stays : validator.exitEpoch = FAR_FUTURE_EPOCH
     · simp only [active, stays, room.period active, liftAccessor, liftArith, Except.mapError,
@@ -166,12 +167,11 @@ private theorem ExitRoom.computeExitEpoch_exists_ok (gloas : .glamsterdam ≤ fo
 
 /-- A list that lost its limit takes one more element. -/
 private theorem appendWithinLimit_of_unlimited {switch fork : Base.Fork} {α : Type} {limit : Nat}
-    (unlimited : ¬fork < switch) (list : Serialization.Ssz.ForkList switch fork α limit)
+    (unlimited : ¬fork < switch) (list : Serialization.Ssz.ForkList switch fork α limit none)
     (item : α) : ∃ longer, appendWithinLimit list item = .ok longer ∧
-      longer.data = list.data.push item := by
-  unfold appendWithinLimit
-  rw [dite_eq_left fun before => absurd before unlimited]
-  exact ⟨_, rfl, rfl⟩
+      longer.data = list.data.push item :=
+  ⟨_, appendWithinLimit_of_fits
+    (Serialization.Ssz.withinBound_forkLimit_none fun before => absurd before unlimited) item, rfl⟩
 
 /-- **A withdrawal request succeeds**, and keeps room for the partial withdrawals that wait. -/
 private theorem processWithdrawalRequest_total (gloas : .glamsterdam ≤ fork) {owed cap : Nat}
@@ -328,10 +328,13 @@ private theorem ExitRoom.consolidationChurn (gloas : .glamsterdam ≤ fork) {owe
       churn.toNat ≤ exitChurnCeiling config state := by
   obtain ⟨total, totalOk, -, -⟩ :=
     getTotalActiveBalance_exists_ok room.within (room.summed gloas) room.inRange room.held
-  have computed : getConsolidationChurnLimit config state = .ok (roundToIncrement preset
-      (total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)) := by
+  -- The share of the total rounds down, since the increment is not zero.
+  obtain ⟨churn, rounded⟩ : ∃ churn, roundToIncrement preset
+      (total / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT) = .ok churn :=
+    ⟨_, roundToIncrement_ok_iff.mpr ⟨(UInt64.ne_of_lt room.increment).symm, rfl⟩⟩
+  have computed : getConsolidationChurnLimit config state = .ok churn := by
     simp only [getConsolidationChurnLimit, gloas, totalOk, divChecked, room.consolidationQuotient,
-      liftArith, Except.mapError, bind, Except.bind, pure, Except.pure, ↓reduceIte]
+      rounded, liftArith, Except.mapError, bind, Except.bind, ↓reduceIte]
   refine ⟨_, computed, (getConsolidationChurnLimit_le_ceiling computed).trans ?_⟩
   unfold consolidationChurnCeiling exitChurnCeiling
   have one := Nat.div_le_self (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat

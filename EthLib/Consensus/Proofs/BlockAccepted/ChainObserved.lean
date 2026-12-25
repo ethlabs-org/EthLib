@@ -32,7 +32,7 @@ private theorem blockSlashingCount_le_of_signatures {fork : Base.Fork}
     {body : BeaconBlockBody Preset.mainnet fork}
     (signatures : hasValidSignatureCounts body = true) :
     blockSlashingCount body ≤ 2 ^ 7 + 2 ^ 4 := by
-  have proposers := body.proposerSlashings.bound
+  have proposers := body.proposerSlashings.size_le_limit
   have proposerLimit : Preset.mainnet.MAX_PROPOSER_SLASHINGS.toNat = 16 := by decide
   have signatureLimit : Preset.mainnet.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat = 128 := by
     decide
@@ -67,8 +67,8 @@ From Electra it has one, of at most `2^17` signers. -/
 private theorem blockSlashingCount_le_of_lt_izar {fork : Base.Fork} (early : fork < .izar)
     (body : BeaconBlockBody Preset.mainnet fork) :
     blockSlashingCount body ≤ 2 ^ 17 + 2 ^ 4 := by
-  have proposers := body.proposerSlashings.bound
-  have attesters := body.attesterSlashings.bound
+  have proposers := body.proposerSlashings.size_le_limit
+  have attesters := body.attesterSlashings.size_le_limit
   have names : (body.attesterSlashings.data.toList.map fun slashing =>
       slashing.attestation1.attestingIndices.data.size).sum ≤
         body.attesterSlashings.data.size * maxAttesters Preset.mainnet fork := by
@@ -76,7 +76,7 @@ private theorem blockSlashingCount_le_of_lt_izar {fork : Base.Fork} (early : for
       slashing.attestation1.attestingIndices.data.size) (maxAttesters Preset.mainnet fork) (by
         intro size member
         obtain ⟨slashing, -, rfl⟩ := List.mem_map.mp member
-        exact slashing.attestation1.attestingIndices.bound)
+        exact slashing.attestation1.attestingIndices.size_le_limit)
     simpa using summed
   have most : (parameters Preset.mainnet fork).MAX_ATTESTER_SLASHINGS.toNat *
       maxAttesters Preset.mainnet fork ≤ 2 ^ 17 := by
@@ -105,8 +105,8 @@ theorem ValidBlock.blockBounded_mainnetObserved {fork : Base.Fork}
     (count : (block.body.parentExecutionRequests gloas).deposits.data.size ≤ 2 ^ 14 - 2) :
     BlockBounded BlockLimits.mainnetObserved block.body := by
   have early : ¬fork < .glamsterdam := Nat.not_lt_of_le gloas
-  have consolidations := (block.body.parentExecutionRequests gloas).consolidations.bound
-  have withdrawals := (block.body.parentExecutionRequests gloas).withdrawals.bound
+  have consolidations := (block.body.parentExecutionRequests gloas).consolidations.size_le_limit
+  have withdrawals := (block.body.parentExecutionRequests gloas).withdrawals.size_le_limit
   have twoLimit : Preset.mainnet.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat = 2 := by decide
   have sixteenLimit : Preset.mainnet.MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD.toNat = 16 := by decide
   refine ⟨amount, ?_, ?_, ?_, ?_⟩

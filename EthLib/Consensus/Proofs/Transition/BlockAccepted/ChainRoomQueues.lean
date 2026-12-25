@@ -158,14 +158,14 @@ private theorem slashValidator {slashedIndex : ValidatorIndex}
     QueuesKept state after := by
   obtain ⟨run, rfl⟩ := slashValidator_ok computed
   have marked : QueuesKept run.marked { run.marked with slashings := run.slashings } := ⟨rfl, rfl⟩
-  have last : QueuesKept run.last run.result := by
+  have last : QueuesKept run.whistleblowerPaid run.result := by
     unfold SlashValidatorRun.result
     split
     · exact ⟨rfl, rfl⟩
     · exact refl _
   exact (initiateValidatorExit run.exitedOk).trans <| (setValidator run.markedOk).trans <|
     marked.trans <| (decreaseBalance run.loweredOk).trans <| (increaseBalance run.raisedOk).trans <|
-    (increaseBalance run.lastOk).trans last
+    (increaseBalance run.whistleblowerPaidOk).trans last
 
 private theorem processAttestation {parentSlot : Slot} {attestation : Attestation preset fork}
     (altair : .altair ≤ fork)
@@ -486,7 +486,7 @@ private theorem upgradeToIzar1880_queues {pre : BeaconState preset .hegota}
   have raised := processEffectiveBalanceUpdates_frame updatedOk
   constructor
   · have queue : sets.pendingPartialWithdrawals (by decide) =
-        ⟨partials, fun h => absurd h (by decide)⟩ := by rw [drawn, raised]
+        ⟨partials, rfl⟩ := by rw [drawn, raised]
     dsimp only
     rw [queue]
     rw [← Array.toArray_toList (xs := (pre.pendingPartialWithdrawals (by decide)).data),

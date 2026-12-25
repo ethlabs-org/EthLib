@@ -213,7 +213,7 @@ private theorem attesterBound_sum_le {body : BeaconBlockBody preset fork}
     (body.attestations.data.toList.map attesterBound).sum ≤ attesterCap preset fork := by
   by_cases pq : .pq ≤ fork
   rotate_left
-  · have few := body.attestations.bound
+  · have few := body.attestations.size_le_limit
     have same : attesterBound = fun _ : Attestation preset fork => maxAttesters preset fork :=
       funext fun _ => ite_eq_right pq
     rw [same, attesterCap, ite_eq_right pq, List.map_const', List.sum_replicate, smul_eq_mul,
@@ -286,7 +286,8 @@ theorem votes_exists_ok_of_valid {gloas : .glamsterdam ≤ fork}
           rw [getAttestingIndices_eq_of_seed active seed] at attestersOk
           exact Nat.le_of_eq (length_getAttestingIndices_of_nodup pq nodup
             (fits.checkAttestationCommittees gloas) attestersOk)
-        · exact (length_getAttestingIndices_le attestersOk).trans attestation.aggregationBits.bound)
+        · exact (length_getAttestingIndices_le attestersOk).trans
+            attestation.aggregationBits.size_le_limit)
       fun attestation member => (valid.attestations attestation
         (Array.mem_toList_iff.mp member)).slashed apart inRange started proposedOk slashedOk
   have raised := Nat.add_le_add_left spentLe budget
@@ -422,25 +423,10 @@ theorem operationsGloasRun_exists_of_valid {engine : ExecutionEngine preset fork
           (votes one List.mem_cons_self).1 fun attestation member =>
             (votes attestation member).2
     · simp [BeaconBlockBody.payloadVotes, before, pure, Except.pure]
-  refine ⟨⟨proposed, first, attested, exited, changed, changed, fun before => ?_,
-    block.body.proposerSlashings.bound, block.body.attesterSlashings.bound,
-    block.body.attestations.bound, valid.votes.signatureCounts, ?_, ?_, ?_, proposedOk, slashedOk,
-    attestedOk, exitedOk, changedOk, payloadAttestedOk, fun pq => ?_⟩, holds⟩
-  · simpa [gloas] using (block.body.deposits before).bound
-  · unfold BeaconBlockBody.exits
-    split
-    · exact (block.body.voluntaryExits _).bound
-    · exact Nat.zero_le _
-  · unfold BeaconBlockBody.credentialChanges
-    split
-    · exact (block.body.blsToExecutionChanges _).bound
-    · exact Nat.zero_le _
-  · unfold BeaconBlockBody.payloadVotes
-    split
-    · exact (block.body.payloadAttestations _).bound
-    · exact Nat.zero_le _
-  · rw [kept pq]
-    exact valid.votes.orbitCount pq
+  refine ⟨⟨proposed, first, attested, exited, changed, changed, valid.votes.signatureCounts,
+    proposedOk, slashedOk, attestedOk, exitedOk, changedOk, payloadAttestedOk, fun pq => ?_⟩, holds⟩
+  rw [kept pq]
+  exact valid.votes.orbitCount pq
 
 /-- **A valid block from Gloas passes all its steps**, on a state at its slot with room for it. -/
 theorem processBlock_exists_ok_of_valid [LawfulSszType (BeaconBlockBody preset fork)]
