@@ -9,6 +9,13 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, the exact-once release of a funded slot payment now pairs the slot with its own queued withdrawal (part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
+  `Run.slotPaymentReleasedOnce_or_cancelled_of_quorum` (`Consensus/Proofs/ProposerPayment.lean`) and `Execution.slotPaymentReleasedOnce_or_cancelled_of_included_votes` (`Consensus/Proofs/ForkChoice/ProposerPayment.lean`) have a stronger conclusion.
+  The slot and its withdrawal stand at the same place of the list of released slots and the list of queued withdrawals.
+  Before, the withdrawal was only a member of its list, and nothing tied it to the slot.
+  `List.of_mem_zip` gives the earlier form.
+  `PaymentRun.length_eq` (new, `Consensus/Proofs/Transition/PaymentReleaseRun.lean`) states that a run queues one withdrawal for each payment that it releases.
+
 - In Lean, `eq_of_mem_beaconCommittees` (new, `Consensus/Proofs/Accessors.lean`) states that no validator is in two beacon committees of one epoch, without the registry limit ([#7299](https://github.com/ethereum/EthLib/pull/7299)).
   It still needs the active count times the committee count of the epoch to fit in 64 bits.
   `eq_of_mem_getBeaconCommittee` now follows from it and keeps its statement.
