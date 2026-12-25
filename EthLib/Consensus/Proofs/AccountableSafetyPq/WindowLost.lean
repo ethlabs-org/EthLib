@@ -1626,6 +1626,7 @@ theorem steady_le_losses (window : RingWindow preset)
           omega)).trans leakLe
       have one := key_floor_leak genesis history pre pq caps bands window.seedRoom withinB coverB
         beforeOk live inside staysB scored leakB leakD
+      rw [← hD] at one
       have effB : effectiveAt bb j = val j := by
         have : val j = booked (UInt64.ofNat j) := by simp [hval, stay]
         rw [this, ← amount, amountEq]
@@ -1659,12 +1660,13 @@ theorem steady_le_losses (window : RingWindow preset)
             slashingFalls j (before ++ more) + StakeFall.partials j (before ++ more) by omega)
       rw [entries]
       omega
+  generalize preset.upwardBand = up at perKey ⊢
   have summed := Finset.sum_le_sum perKey
   simp only [Finset.sum_add_distrib, ← Finset.sum_mul] at summed
-  have upEq : ∑ _j ∈ S, preset.upwardBand = S.card * preset.upwardBand := by
+  have upEq : ∑ _j ∈ S, up = S.card * up := by
     rw [Finset.sum_const, smul_eq_mul]
   rw [upEq] at summed
-  generalize S.card * preset.upwardBand = bandsTotal at summed ⊢
+  generalize S.card * up = bandsTotal at summed ⊢
   -- The values: the stayers' effective balances at `y`, then the leavers' booked prices.
   have values : ∑ j ∈ S, val j =
       ∑ j ∈ T', effectiveAt ⟨.pq, ys⟩ j + ∑ j ∈ V, booked (UInt64.ofNat j) := by
@@ -1864,7 +1866,8 @@ theorem kept_le_of_losses {o : StakeSeen} {W A total X F Z count paid slashed : 
     keptBeforeFlags config preset o W A ≤ total + paid + slashed := by
   unfold keptBeforeFlags
   dsimp only
-  rw [if_neg (by omega)]
+  split
+  · omega
   generalize hD : config.INACTIVITY_SCORE_BIAS.toNat *
     preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat = D at positive main ⊢
   have sumEq : W * o.maxScore + config.INACTIVITY_SCORE_BIAS.toNat * (W * (W + 1) / 2) =
@@ -1880,6 +1883,11 @@ theorem kept_le_of_losses {o : StakeSeen} {W A total X F Z count paid slashed : 
     have under : o.steady - Y ≤ o.steadyEffective * L / D := by
       rw [Nat.le_div_iff_mul_le positive, Nat.sub_mul]
       omega
+    generalize o.steadyEffective * L / D = Q at under ⊢
+    generalize 2 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat * o.steadyCount = B2 at bands ⊢
+    generalize W * exitChurnAt config preset (UInt64.ofNat A) = G at exits ⊢
+    generalize leftWithin config preset o W A = H at exits ⊢
+    generalize count * preset.upwardBand = C at bands split
     omega
 
 end EthLib.Consensus.DirectSafety
