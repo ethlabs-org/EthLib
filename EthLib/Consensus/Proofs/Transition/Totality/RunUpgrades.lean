@@ -637,6 +637,36 @@ private theorem RunBounded.of_upgradeToFulu {pre : BeaconState preset .pectra}
     (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) rfl (by decide) (fun _ _ => rfl)
     (fun gloas => absurd gloas (by decide))
 
+/-- The upgrade to Gloas makes at most one builder for each pending deposit of the Fulu state. -/
+theorem upgradeToGloas_builders_size_le {checks : SignatureChecks}
+    {pre : BeaconState preset .fusaka} {after : BeaconState preset .glamsterdam}
+    (computed : upgradeToGloas config checks pre = .ok after) :
+    (after.builders (by decide)).data.size ≤ (pre.pendingDeposits (by decide)).data.size := by
+  unfold upgradeToGloas at computed
+  obtain ⟨root, -, rest⟩ := bind_ok_iff.mp computed
+  obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
+  unfold onboardBuildersFromPendingDeposits at onboarded
+  obtain ⟨⟨folded, kept⟩, foldedOk, done⟩ := bind_ok_iff.mp onboarded
+  cases done
+  rw [← Array.foldlM_toList] at foldedOk
+  have := foldlM_onboardDeposit_builders foldedOk
+  simpa [upgradeFields, toGloasList] using this
+
+/-- The upgrade to Gloas moves at most the pending deposits to the balances of the builders. -/
+theorem upgradeToGloas_builderBalanceSum_le {checks : SignatureChecks}
+    {pre : BeaconState preset .fusaka} {after : BeaconState preset .glamsterdam}
+    (computed : upgradeToGloas config checks pre = .ok after) :
+    builderBalanceSum after (by decide) ≤ pendingDepositSum pre := by
+  unfold upgradeToGloas at computed
+  obtain ⟨root, -, rest⟩ := bind_ok_iff.mp computed
+  obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
+  have funded := (onboardBuildersFromPendingDeposits_spec onboarded).2
+  have empty : builderBalanceSum { upgradeFields config pre root with
+      ptcWindow := fun _ => window } (by decide) = 0 := rfl
+  rw [empty, Nat.zero_add] at funded
+  rw [pendingDepositSum_of_electra (by decide)]
+  exact (Nat.le_add_right _ _).trans funded
+
 /-- The upgrade to Gloas keeps the bounds, since its onboarding only removes pending deposits. -/
 private theorem RunBounded.of_upgradeToGloas {pre : BeaconState preset .fusaka}
     {after : BeaconState preset .glamsterdam} (holds : RunBounded config start budget elapsed pre)
@@ -644,19 +674,10 @@ private theorem RunBounded.of_upgradeToGloas {pre : BeaconState preset .fusaka}
     (load : registryLoadFactor .glamsterdam * registryLoad after ≤ start.load)
     (computed : upgradeToGloas config checks pre = .ok after) :
     RunBounded config start budget elapsed after := by
+  have made := upgradeToGloas_builders_size_le computed
   unfold upgradeToGloas at computed
   obtain ⟨root, -, rest⟩ := bind_ok_iff.mp computed
   obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
-  -- The builders are made from the pending deposits, at most one from each.
-  have made : (after.builders (by decide)).data.size ≤
-      (pre.pendingDeposits (by decide)).data.size := by
-    have folding := onboarded
-    unfold onboardBuildersFromPendingDeposits at folding
-    obtain ⟨⟨folded, kept⟩, foldedOk, done⟩ := bind_ok_iff.mp folding
-    cases done
-    rw [← Array.foldlM_toList] at foldedOk
-    have := foldlM_onboardDeposit_builders foldedOk
-    simpa [upgradeFields, toGloasList] using this
   obtain ⟨⟨builders, pending, rfl⟩, funded⟩ := onboardBuildersFromPendingDeposits_spec onboarded
   have empty : builderBalanceSum { upgradeFields config pre root with
       ptcWindow := fun _ => window } (by decide) = 0 := rfl

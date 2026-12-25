@@ -360,6 +360,7 @@ public import EthLib.Consensus.Proofs.Transition.BlockAccepted.Bid
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.BuilderEther
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.BuilderRequests
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomExits
+public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomFulu
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomPayments
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomQueues
 public import EthLib.Consensus.Proofs.Transition.BlockAccepted.ChainRoomRun

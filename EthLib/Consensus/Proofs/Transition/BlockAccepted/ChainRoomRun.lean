@@ -82,6 +82,28 @@ theorem PendingRoom.advanceSlotsAcross (positive : preset.PaymentQuorumPositive)
         holds.votes.advanceSlotAcross reachedOk⟩
       shifted rest
 
+/-- **A block keeps the room of the payments and the queues.**
+
+It raises the bounds on the builders and on the withdrawal index by one payload. -/
+theorem PendingRoom.processBlock {fork : Fork} {engine : ExecutionEngine Preset.mainnet fork}
+    {state after : BeaconState Preset.mainnet fork} {block : BeaconBlock Preset.mainnet fork}
+    (room : PendingRoom builders index budget ⟨fork, state⟩)
+    -- The members of each attesting set are in the registry.
+    (inRange : AttestingSetsInRange state)
+    -- The registries of validators and of builders have room after the block.
+    (validatorsFit : after.validators.data.size ≤ 2 ^ 40)
+    (buildersFit : builders + Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤
+      2 ^ 40)
+    (computed : processBlock config checks engine state block = .ok after) :
+    PendingRoom (builders + Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat)
+      (index + Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat) budget ⟨fork, after⟩ :=
+  ⟨room.payments.processBlock paymentQuorumPositive_presets.1 (by decide) validatorsFit buildersFit
+      computed,
+    room.queues.processBlock computed,
+    room.weights.processBlock (by decide) (by decide) inRange computed,
+    fun early => (room.committees early).processBlock computed,
+    room.keys.processBlock computed, room.votes.processBlock computed⟩
+
 section Chain
 
 variable {start : RunStart} {step : BlockStep} {limits : BlockLimits} {spent : ChainSpend}
@@ -125,78 +147,6 @@ theorem ChainHolds.pendingRoom_advanceSlotsAcross {last : Fork}
     rwa [getCurrentEpoch_toNat, advanceSlotsAcross_slot steps reachedOk]
   have run := reachedHolds.run conditions time
   exact reachedHolds.bounded.effective_le run (by omega)
-
-/-- **A chain of accepted blocks keeps the room of the payments and the queues.**
-
-Each block raises the bounds on the builders and on the withdrawal index by one payload. -/
-theorem ScenarioChainAboveFloor.pendingRoom {forked reached : ForkedBeaconState Preset.mainnet}
-    (scheduled : config.RescheduledFrom Config.mainnet)
-    (numbers : ScenarioNumbers start step limits budget epochs startEpoch least scale reached.fork)
-    (holds : ChainHolds config start step budget startEpoch blocks forked.state)
-    (chain : ScenarioChainAboveFloor config limits least checks forked count spent reached)
-    (spentLe : spent ≤ step.allowance)
-    -- The chain ends within its epochs.
-    (within : reached.state.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
-      startEpoch + epochs)
-    -- The registry of builders has room for the builder deposits of every block.
-    (buildersFit : builders +
-      count * Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤ 2 ^ 40)
-    (room : PendingRoom builders index budget forked) :
-    PendingRoom (builders + count * Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat)
-      (index + count * Preset.mainnet.MAX_WITHDRAWALS_PER_PAYLOAD.toNat) budget reached := by
-  have member : MainnetMember config := scheduled
-  generalize reachedFork : reached.fork = last at numbers
-  replace reachedFork : reached.fork ≤ last := Nat.le_of_eq (congrArg _ reachedFork)
-  induction chain with
-  | start => simpa only [Nat.zero_mul, Nat.add_zero] using room
-  | @block count prior r fork engine signed validateResult after before bounded ends floor ok ih =>
-    obtain ⟨advanced, later, advancedOk, advancedSlot, blockOk⟩ := stateTransitionAcross_advanced ok
-    have blockWithin : signed.message.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
-        startEpoch + epochs := by rwa [← (stateTransitionAcross_slot ok).2]
-    have priorLe : prior ≤ step.allowance := by
-      obtain ⟨dep, load⟩ := spentLe
-      simp only [ChainSpend.add_deposits, ChainSpend.add_load] at dep load
-      exact ⟨by omega, by omega⟩
-    have earlier := fork_le_of_chainSteps (stateTransitionAcross_chainSteps ok)
-    have rFork := Nat.le_trans earlier reachedFork
-    have rWithin := (Nat.div_le_div_right later.le).trans blockWithin
-    have rHolds := before.holds member numbers rFork holds priorLe rWithin
-    have time : (r.state.slot.toNat + (signed.message.slot.toNat - r.state.slot.toNat)) /
-        Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs := by
-      rwa [Nat.add_sub_cancel' later.le]
-    have raised : builders +
-        count * Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat +
-          Preset.mainnet.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ≤ 2 ^ 40 := by
-      rwa [Nat.succ_mul, ← Nat.add_assoc] at buildersFit
-    have advancedRoom := rHolds.pendingRoom_advanceSlotsAcross scheduled numbers priorLe time
-      ends (ih priorLe rWithin (Nat.le_trans (Nat.le_add_right _ _) raised) rFork) advancedOk
-    -- The block reads attesting sets whose members are in the registry.
-    have opened := ends.epochsOpen member numbers priorLe rHolds time
-    have signers : SignersOrStakeAtEnds config checks budget
-        (Preset.mainnet.epochIssuanceBeforeAltair budget + (step.spend prior).epochOrbit) r
-        (signed.message.slot.toNat - r.state.slot.toNat) := by
-      have raised := ends.signers numbers
-      exact raised
-    have advancedHolds := ChainHolds.of_advanceSlotsAcross_stake
-      ((numbers.conditionsAt member).spend priorLe) (Nat.le_refl _) _ rHolds time signers
-      (fun i lt s so b c rd pq => (opened i lt s so b c rd pq).supplyOpen)
-      (fun _ => member.delays) (by intro _; decide) (fun _ _ => by decide) advancedOk
-    -- The registry of validators stays within the load of the chain.
-    have few : after.validators.data.size ≤ 2 ^ 40 := by
-      have whole := (ScenarioChainAboveFloor.block before bounded ends floor ok).holds member
-        numbers reachedFork holds spentLe within
-      have size := whole.bounded.size_le
-      change after.validators.data.size ≤ start.load + 2 * _ at size
-      have := numbers.load
-      have := spentLe.2
-      omega
-    rw [Nat.succ_mul, Nat.succ_mul, ← Nat.add_assoc, ← Nat.add_assoc]
-    exact ⟨advancedRoom.payments.processBlock paymentQuorumPositive_presets.1 (by decide) few raised
-        blockOk,
-      advancedRoom.queues.processBlock blockOk,
-      advancedRoom.weights.processBlock (by decide) (by decide) advancedHolds.sets.inRange blockOk,
-      fun early => (advancedRoom.committees early).processBlock blockOk,
-      advancedRoom.keys.processBlock blockOk, advancedRoom.votes.processBlock blockOk⟩
 
 end Chain
 

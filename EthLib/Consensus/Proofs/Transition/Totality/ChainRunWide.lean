@@ -395,9 +395,9 @@ The 4441 epochs form one window from `startEpoch`, across the block history and 
 
 Let `H` be `config.HEZE_FORK_EPOCH` and `U` be `config.IZAR_FORK_EPOCH`.
 
-`config` must schedule Izar below the sentinel; `Config.mainnet` does not yet, so it is no member.
+`config` is mainnet with any fork epochs, so Izar may also have no date, as on mainnet today.
 
-The crossing happens at the first slot of `U`.
+A crossing happens at the first slot of `U`.
 
 It needs `startEpoch < U ≤ startEpoch + 4441`, and the target slot must reach the first slot of `U`.
 

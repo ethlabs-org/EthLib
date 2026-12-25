@@ -1291,7 +1291,7 @@ section Numbers
 variable {start : RunStart} {step : BlockStep} {limits : BlockLimits}
   {budget epochs startEpoch least scale blocks : Nat} {last fork : Fork} {spent : ChainSpend}
 
-/-- `config` is `Config.mainnet` with its fork epochs moved, as `ScheduledFrom.eq` gives.
+/-- `config` is `Config.mainnet` with its fork epochs moved, as `RescheduledFrom` says.
 
 The numbers read no fork epoch, so they hold for `config` as for `Config.mainnet`. -/
 private def MainnetMember (config : Config) : Prop :=
