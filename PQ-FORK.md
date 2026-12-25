@@ -535,6 +535,32 @@ Mainnet and minimal meet all of these but the first.
 
 `inflowWeights_le` is now `jointKeyWeights_le`, which also bounds the fall weights.
 
+## Files that do not build
+
+The `PqRing` and `KernelControls` targets hold review files.
+CI builds neither, and no file of the library, the proofs or the exports imports them.
+
+36 of the 60 `PqRing` files do not build.
+They fail, or import a file that fails, for reasons that predate the merge of master on 25 December 2026.
+Do not cite a result from them until they build again:
+
+```text
+AccountableSafetyTwoStep AttesterActivityControl BoundaryControl BuilderFinalityControl
+CandidateDecayControl CoreConsolidationDriftControl CoreEntryProgressControl
+CrossingReplayControl Deposits DrawProposerControl DrawPtcControl DrawSyncControl
+ElectraCapDrawControl EntryCreditControl HeadWeakSlashedControl HezeKeys
+HonestCoreQuorumBandControl HonestCoreQuorumBandSumsControl HonestCoreQuorumControl
+HonestCoreQuorumLightControl HonestCoreQuorumMinimalControl
+HonestCoreQuorumRiseFallControl LateWriteWitness NoMergeControl OpeningSurplusControl
+PqHonestKeysControl RegisteredExecutionControl RegistrationsKeptHeze
+RegistryElectraControl RegistryElectraPqControl RegistryQControl RetainedGain
+RingFinalityControl TargetExitControl Upgrade XmssDepositControl
+```
+
+`KernelControls.EpochCrossingControl` does not build either.
+The kernel does not reduce its `advanceSlot` example to a value, and it did not before that merge.
+The four `KernelControls.QuorumWitness` files fail too, since they import `PqRing.BoundaryControl`.
+
 ## Earlier specifications and proof statements
 
 The entries below record earlier pins. References to a separate `PQ_FORK_EPOCH`, a two-step upgrade or a registration that rules out a booked exit apply only to those versions.

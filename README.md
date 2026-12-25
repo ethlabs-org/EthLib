@@ -12,20 +12,19 @@
 >
 > **We are checking the Izar fast-confirmation results for the same gap.** Their proofs also rely on the stored maximum never falling and effective balance never exceeding it. Both assumptions can fail. We have not established whether the conclusions fail.
 >
-> **The first comparison covered the state transition. It did not cover fork choice or peer-to-peer gossip.** Independent reviews confirmed five fixes: removal of obsolete preregistration fields, request layout and sweep dispatch, builder deposit credentials, legacy builder exits, and reward and penalty scaling for slashed orbit members. Broader checks found the following differences from the Izar specification.
+> **The first comparison covered only the state transition.** Independent reviews confirmed five fixes: removal of obsolete preregistration fields, request layout and sweep dispatch, builder deposit credentials, legacy builder exits, and reward and penalty scaling for slashed orbit members.
+> The known-answer tests now also run the specification's Izar cases for fork choice, fast confirmation and gossip. They cover the inputs they hold, and do not prove agreement on every input.
 >
-> 1. **Fork choice cannot import a new Izar block.** `addBlock` calls `recordBlockPtcVotes`, which returns `forkNotYetSpecified` from `.pq` (Izar) onward. Even if the state transition succeeds, the handler cannot grow the store beyond its anchor. Already-known blocks can still take the no-op path. Do not rely on fork choice, fast confirmation or safety results about these stores to describe a growing Izar chain.
-> 2. **An attester slashing can name a validator outside the registry.** The specification rejects the invalid index. `isValidIndexedAttestation` instead passes an all-zero XMSS key to the signature checker. With `SignatureChecks.acceptAll` the model can accept a block the specification rejects. Agreement here would require that no signature verifies under the zero key. This has not been proved.
-> 3. **The network decoders reject Izar messages.** The gossip decoder rejects the PQ fork digest. The request and response protocols also reject that digest for beacon blocks and execution payload envelopes.
-> 4. **This review snapshot still uses `py-lean-pq` 0.24.0b1.** Its verifier rejects signatures from the pinned 0.26.0 implementation.
->    The [separate verifier fix](https://github.com/ethlabs-org/EthLib/commit/8cd7a974083ceea02c6e1baa90176d786ae24b1f) passed the 32 Izar checks with real signature verification.
->    That fix is not in this snapshot. The older known-answer cases still need a separate check.
+> 1. Fork choice imports Izar blocks. An Izar block carries no votes of the payload committee, so `recordBlockPtcVotes` records the block with empty votes.
+> 2. `isValidIndexedAttestation` gives an error when it reaches an index outside the registry, as the specification does. A signature that fails before that index gives false. Both reject the slashing.
+> 3. The gossip decoder and the response chunks for blocks and payload envelopes read the digest of the `pq` tag, which holds the Izar rules. The other response types and the light client answers of the Beacon API still refuse it.
+> 4. The XMSS verifier and its test cases follow `py-lean-pq` 0.26.0.
 >
 > **Fast confirmation requires an anchor after the Izar epoch.** Set `IZAR_FORK_EPOCH` to a finite epoch on the intended schedule. Both default presets leave it at `FAR_FUTURE_EPOCH`, so neither default admits such an anchor. There is no separate PQ activation date.
 >
 > **The direct upgrade does not guarantee later proposer draws.** For the crossing proof, each of the next three draws needs enough registered validators who remain active and unslashed. See [the upgrade assumptions](PQ-FORK.md#one-epoch-controls-the-direct-upgrade).
 >
-> **The library and every proof build at this snapshot.** The build treats warnings as errors, and the declaration check finds no axiom beyond the three standard ones. This shows that each theorem holds as written, about the model. It does not lift the warnings above.
+> **The library and every proof of the `Proofs` target build at this snapshot.** Some files outside that target do not, and [PQ-FORK.md](PQ-FORK.md#files-that-do-not-build) lists them. The build treats warnings as errors, and the declaration check finds no axiom beyond the three standard ones. This shows that each theorem holds as written, about the model. It does not lift the warnings above.
 
 # EthLib
 
