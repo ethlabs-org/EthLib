@@ -80,10 +80,11 @@ commit = "bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590"
 directories = []
 
 # The sizes of the attesting sets in configs/mainnet.yaml and configs/minimal.yaml.
-# A Python test reads them as values. No vector directory comes from this commit.
+# A Python test reads them as values.
+# The case fork_random_large_validator_set of tests/consensus/pq/pyspec also comes from this commit.
 [repositories."ethereum/consensus-specs, attesting set sizes"]
 commit = "f01f20046ebee9803b9bdbbdb79b3b323854a358"
-directories = []
+directories = ["tests/consensus/pq"]
 
 # The PQ presets that a Python test reads as values.
 # No vector directory comes from these commits.

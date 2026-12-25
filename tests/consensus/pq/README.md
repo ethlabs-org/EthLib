@@ -180,6 +180,15 @@ python3 "$generator/izar_reftests.py" . "$OUT" --coverage "$COVERAGE"
 python3 "$generator/izar_select.py" "$OUT/tree" "$COVERAGE" "$ETHLIB/tests/consensus/pq/pyspec"
 ```
 
+### One case has the new minimal sizes
+
+The minimal configuration has a core of 224 and an orbit of 32 since `f01f20046ebee9803b9bdbbdb79b3b323854a358`.
+Most cases name their sizes in `config.yaml`, so they still run with 7,168 and 1,024.
+The fork cases have no such file and take the sizes of `Config.minimal`.
+Of the 48, only `fork_random_large_validator_set` has more candidates than a core holds.
+Its `post.ssz_snappy` comes from `f01f20046`, and `pre.ssz_snappy` is the same at both commits.
+The archive below `$FULL` still holds the older file, so that case disagrees there.
+
 ### What is in the tree besides
 
 `izar/networking/*/unittests/` and `unittests/minimal/izar/validator/block_attestations/` hold calls of PRs 6086 and 6087.
