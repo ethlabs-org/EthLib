@@ -520,7 +520,8 @@ theorem orbit_keys_at (window : RingWindow preset) (bands : preset.IncrementWith
         rw [hprice v (List.mem_toFinset.mp inO) inC,
           List.getElem?_eq_getElem (hσ v (List.mem_toFinset.mp inO) inC), Option.map_some,
           Option.getD_some]
-      have popped := sum_le_corePoppedSum pq short _ σ fun v h => by
+      have popped := sum_le_corePoppedSum pq short (S.orbit.data.toList.toFinset.filter
+          (· ∈ heldCore pq xs (getCurrentEpoch xs + 1))) σ fun v h => by
         obtain ⟨inO, inC⟩ := Finset.mem_filter.mp h
         exact ⟨hσ v (List.mem_toFinset.mp inO) inC, hpop v (List.mem_toFinset.mp inO) inC⟩
       have spent := Run.CoreLedger.popped_le_churn ledgerZ (T := UInt64.ofNat A)
