@@ -34,6 +34,7 @@ theorem Step.pathCredits_le_credits {m n : ForkedBeaconState preset}
     have level := block_level pq i
       (Step.balanceEvents_block_gloas (Nat.le_trans (by decide) pq) ok)
     simp only [Step.balancePath, pathCredits]
+    dsimp only at level ⊢
     omega
   | slot computed =>
     have level := slot_level computed pq i ok
@@ -41,6 +42,7 @@ theorem Step.pathCredits_le_credits {m n : ForkedBeaconState preset}
     have same := processUpgrades_eq_of_pq (forked := ⟨m.fork, advanced⟩) pq upgraded
     subst same
     simp only [Step.balancePath, advancedOk, Except.toOption, pathCredits]
+    dsimp only at level ⊢
     omega
 
 /-- **From PQ, the balance increases along a run's path are within its recorded credits.**
