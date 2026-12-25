@@ -188,7 +188,7 @@ theorem addValidatorToRegistry_registrations {b b' : BeaconState preset .pq} {pu
   unfold addValidatorToRegistry at h
   simp only [show Fork.altair ≤ Fork.pq from by decide, ↓reduceDIte, addValidatorToRegistryAltair,
     liftAccessor_ok, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at h
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := h
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := h
   rfl
 
 /-- D1. A deposit that reaches no validator changes nothing, or appends a validator.
@@ -332,7 +332,7 @@ theorem applyPendingDeposit_newKey_not_candidate {checks : SignatureChecks} {s :
         (by show b'.validators.data[i.toNat]? = _; rw [pushed, fresh]; exact Array.getElem?_push_size) ?_ e
       apply UInt64.le_iff_toNat_le.mpr
       have := (getCurrentEpoch s.beacon).toNat_lt
-      simp only [depositValidatorPq, getValidatorFromDeposit]
+      simp only [depositValidatorPq, validatorOfDeposit, validatorOfRounded]
       omega
 
 /-! ## The registry pass -/
@@ -656,15 +656,15 @@ That is below `MIN_ACTIVATION_BALANCE`, so it may not join the activation queue.
 def low : Validator :=
   ⟨⟨Vector.replicate 48 7⟩, Vector.replicate 32 2, 16000000000, false, FAR_FUTURE_EPOCH,
     FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH,
-    Validator.zeroKey, Validator.zeroKey⟩
+    Validator.zeroKey, Validator.zeroKey, Vector.replicate 20 0, 0, 0⟩
 
 /-- The constructed state of `EnterCoreControl` with `low` alone.
 
 Its finalized epoch is at `FAR_FUTURE_EPOCH`. -/
 def farFinal : RingState Preset.minimal :=
   ⟨{ s0 with
-      validators := .ofData #[low] (fun h => absurd h (by decide))
-      balances := ⟨#[16000000000], fun h => absurd h (by decide)⟩
+      validators := .ofData #[low] rfl
+      balances := ⟨#[16000000000], rfl⟩
       finalizedCheckpoint := ⟨FAR_FUTURE_EPOCH, Vector.replicate 32 0⟩ },
     Vector.replicate ATTESTING_SET_EPOCHS (.empty 0), 0⟩
 

@@ -47,12 +47,14 @@ private theorem shuffled_position {k : Nat} {count position : UInt64} {seed : By
   · rename_i lt
     split at ok
     · rename_i fits
-      simp only [Except.ok.injEq] at ok
-      subst ok
-      refine ⟨lt, ?_⟩
-      have bound := Shuffle.shuffledIndex_lt (rounds := preset.SHUFFLE_ROUND_COUNT.toNat)
-        (seed := seed) (UInt64.lt_iff_toNat_lt.mp lt)
-      exact UInt64.toNat_ofNat_of_lt' (by change _ < 2 ^ 64; omega)
+      split at ok
+      · simp only [Except.ok.injEq] at ok
+        subst ok
+        refine ⟨lt, ?_⟩
+        have bound := Shuffle.shuffledIndex_lt (rounds := preset.SHUFFLE_ROUND_COUNT.toNat)
+          (seed := seed) (UInt64.lt_iff_toNat_lt.mp lt)
+        exact UInt64.toNat_ofNat_of_lt' (by have := count.toNat_lt; change _ < 2 ^ 64; omega)
+      · cases ok
     · cases ok
   · cases ok
 

@@ -209,7 +209,7 @@ private theorem registeredAt_parent {gloas : .glamsterdam ≤ fork}
     rw [settleParentPayment_eq pay]
     exact registered
   have one := foldlM_ok_invariant (RegisteredAt · i) (fun _ _ _ h ok => by
-    obtain ⟨_, _, _, _, _, rfl⟩ := processDepositRequest_ok heze.2 ok
+    obtain ⟨_, _, _, _, _, rfl⟩ := processDepositRequest_ok_of_lt_izar heze.2 ok
     exact h) zero deposits
   have two := foldlM_ok_invariant (RegisteredAt · i)
     (fun _ _ _ h ok => registeredAt_withdrawalRequest ok h) one withdrawals
@@ -332,7 +332,7 @@ private theorem registeredAt_epoch (heze : .hegota ≤ fork ∧ fork < .izar)
   case slashingsReset => obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge; exact h
   case randaoReset => obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge; exact h
   case history =>
-    obtain ⟨_, updated⟩ := processHistoricalSummariesUpdate_eq edge
+    obtain ⟨_, _, updated⟩ := processHistoricalSummariesUpdate_eq edge
     split at updated
     · obtain ⟨_, _, _, _, _, same⟩ := updated
       rw [← same] at h
@@ -363,7 +363,7 @@ theorem advanceSlot_registeredAt (heze : .hegota ≤ fork ∧ fork < .izar)
     rw [written]
     exact registered
   change RegisteredAt run.epoched i
-  rcases epochIfLast_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
+  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
   · exact registeredAt_epoch heze epoch cached
   · exact same ▸ cached
 
