@@ -109,7 +109,7 @@ theorem effective_le_of_hysteresis_path {n w : ForkedBeaconState preset}
     (path : BalancePath preset (pointAt n i) (pointAt w i) a) :
     effectiveAt w i ≤ effectiveAt n i + preset.upwardBand + a := by
   have funded := path.funded
-  obtain ⟨capped, -⟩ := path.effective_le_max_cap
+  obtain ⟨capped, -⟩ := BalancePath.effective_le_max_cap path
   simp only [pointAt] at funded capped
   by_cases below : effectiveAt n i < capAt n i
   · have := actualBalanceAt_le_of_hysteresis held matched below
@@ -674,6 +674,7 @@ theorem ring_le_of_read (window : RingWindow preset) (bands : preset.IncrementWi
         rw [UInt64.toNat_inj.mp same, coreC] at hv'
         exact notCore (List.mem_toFinset.mp hv')
     have ring := ringAt_le_ring (config := config) ⟨.pq, xs⟩ pq which
+    dsimp only at step1 splitRes coreBound seatBound ring ⊢
     omega
   · -- The set was written by an update of the run, at least two epochs after `x`.
     have far : (getCurrentEpoch xs).toNat + 2 ≤ e.toNat := by omega
@@ -744,7 +745,7 @@ theorem ring_le_of_read (window : RingWindow preset) (bands : preset.IncrementWi
     choose! σ hσ hadm using charged
     have three := sum_le_sum_add ((S.members.toFinset.filter
         (¬ · ∈ heldCore pq xs (getCurrentEpoch xs + 1))).filter (· ∈ S.core.data.toList))
-      (a := fun v => (updates[σ v]?.map fun u => effectiveBalanceNat u v).getD 0 +
+      (f := fun v => effectiveAt w v.toNat) (a := fun v => (updates[σ v]?.map fun u => effectiveBalanceNat u v).getD 0 +
         preset.upwardBand)
       (b := fun v => credits v.toNat events) (fun v h => by
         have bound := Run.CoreLedger.entrant_le window bands genesis shared more ledger cover replayed
@@ -807,6 +808,7 @@ theorem ring_le_of_read (window : RingWindow preset) (bands : preset.IncrementWi
     unfold entriesWithin
     rw [bankEq]
     rw [← hB]
+    dsimp only at parts partsCredits one oneRes three admittedLe two twoRes four ring ⊢
     omega
 
 /-! ## S2 -/
