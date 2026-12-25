@@ -86,13 +86,20 @@ theorem accountable_share_at_ceiling_of_open (funded : RingFunded config checks 
     LegacyKeyCollision shared.legacyKeys := by
   -- The Izar maximum is at least the Electra one, since `x` is at PQ.
   have rise := raised (Nat.le_trans (by decide) upgraded)
-  have paid := windowPaid_of_recurrence three recurrence
-  have seats := seatsUplifted (config := config) (checks := checks) window orbit
-  have lost := windowLost_of_parts paid newKeys credits orbitKeys seats rise window delays
-    withdrawDelay twoSlots three positive
-  have floored := totalFloored_of_lost quotients caps bands order term lost
-  exact accountable_share_at_ceiling_of_parts (ringSplit window bands withdrawDelay) funded paid
-    floored shared left right parameters genesis possessed caps raised window order fits bands
-    delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict core
+  -- Each part is an `OnWindow` claim, so `@` keeps Lean from filling its implicit states.
+  have paid : WindowPaid config checks preset :=
+    @windowPaid_of_recurrence preset config checks three recurrence
+  have seats : SeatsUplifted config checks preset :=
+    @seatsUplifted preset config checks window orbit
+  have lost : WindowLost config checks preset :=
+    @windowLost_of_parts preset config checks paid newKeys credits orbitKeys seats rise window
+      delays withdrawDelay twoSlots three positive
+  have floored : TotalFloored config checks preset :=
+    @totalFloored_of_lost preset config checks quotients caps bands order term lost
+  have split : RingSplit config checks preset :=
+    @ringSplit preset config checks window bands withdrawDelay
+  exact accountable_share_at_ceiling_of_parts split funded paid floored shared left right
+    parameters genesis possessed caps raised window order fits bands delays withdrawDelay twoSlots
+    room upgraded start enoughA enoughB ordered conflict core
 
 end EthLib.Consensus.DirectSafety
