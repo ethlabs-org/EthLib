@@ -215,7 +215,7 @@ def builderEtherMainnetObserved : Nat := 100 * (128 * 10 ^ 6 * 10 ^ 9)
 
 The numbers of the scenario are discharged.
 
-The 4 million ETH and the 350,000 requests below are limits of the scenario, not of the protocol. -/
+The 5 million ETH and the 350,000 requests below are limits of the scenario, not of the protocol. -/
 theorem exists_scenarioChain_of_valid_pqMainnetObserved
     {engine : ∀ fork, ExecutionEngine Preset.mainnet fork} {startEpoch blocks : Nat}
     {forked : ForkedBeaconState Preset.mainnet} {ether : Nat}
