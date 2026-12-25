@@ -14060,7 +14060,8 @@ This theorem covers only that release by quorum, and not a child block that appl
 It takes a run that starts at the state of the late block and goes through the end of the next epoch.
 No step of that run releases the payment.
 Once another block follows, the payment is closed, so no later step releases it either.
-If no block follows by then, the payment can stay open for the first child, which needs a payload with a signed envelope.
+If no block follows by then, the payment can stay open for the first child.
+An honest store accepts such a child on the payload only after a signed envelope verified that payload.
 Besides the premises on the votes and the dishonest stake above, the theorem follows the store of one honest validator.
 That store holds the late block, and each block of the run whose parent is the late block.
 No envelope that this validator received for the late block has a valid signature of the builder, as `verifyExecutionPayloadEnvelopeSignature` checks it on the state of the block.
