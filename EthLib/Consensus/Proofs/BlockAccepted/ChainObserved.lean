@@ -208,14 +208,14 @@ It is 100 times 128 million ETH, and below `2^64`.
 
 A builder can withdraw ETH and deposit it again, so the supply of ETH gives no bound by itself.
 
-To pass it, builders must deposit about 99,000 ETH on average in each slot of 4015 epochs. -/
+To pass it, builders must deposit about 99,600 ETH on average in each slot of 4015 epochs. -/
 def builderEtherMainnetObserved : Nat := 100 * (128 * 10 ^ 6 * 10 ^ 9)
 
 /-- **A list of valid blocks is accepted within the observed limits of mainnet**, over 4015 epochs.
 
 The numbers of the scenario are discharged.
 
-The 4 million ETH and the 350,000 requests below are limits of the scenario, not of the protocol. -/
+The 5 million ETH and the 350,000 requests below are limits of the scenario, not of the protocol. -/
 theorem exists_scenarioChain_of_valid_pqMainnetObserved
     {engine : ∀ fork, ExecutionEngine Preset.mainnet fork} {startEpoch blocks : Nat}
     {forked : ForkedBeaconState Preset.mainnet}

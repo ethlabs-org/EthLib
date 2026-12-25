@@ -258,6 +258,12 @@ The proposer builds on that state, and checks what the topic does not:
 
 The state in the store is that of its block, at the slot of that block (`posted`).
 
+Every state that `on_block` stores meets `posted`.
+
+The anchor meets it when its state is the one after the anchor block.
+
+The root check of the store gives that up to a hash collision.
+
 The topic ignores a bid more than `MIN_SEED_LOOKAHEAD` epochs after it, 1 in both presets.
 
 So the payment of the parent is still pending, and the topic counted it. -/
