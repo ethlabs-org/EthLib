@@ -14091,7 +14091,16 @@ The premise reads the quorum on the state before the slot step.
 `getBuilderPaymentQuorumThreshold_processSlot_epochBeforePayments` shows that this quorum equals the quorum read before the step of the payments, as `ReachesQuorum` reads it.
 That quorum must be at most the weight at the start of the run plus the stake of the voters.
 Then the slot step that ends that epoch releases the payment: it appends the payment to the builder pending withdrawals.
-A later payload then pays that withdrawal; no theorem here states that the queue drains.
+`Run.chargedWithdrawals_of_queued` (`Consensus/Proofs/Transition/WithdrawalRun.lean`) states when a block charges a withdrawal queued there.
+Charged means that the block lists it among the withdrawals that the next payload must carry.
+Each block that builds on a full parent charges up to `MAX_WITHDRAWALS_PER_PAYLOAD - 1` withdrawals from the front of the queue, 15 on mainnet.
+So a withdrawal for an entry with `p` entries before it is charged by the time `p / 15 + 1` such blocks follow, with the quotient rounded down.
+The charged withdrawal names the builder, the amount and the recipient of the entry.
+When two entries are equal, one withdrawal can answer for both.
+The theorem assumes nothing on the votes or on dishonest validators, but it takes the number of such blocks as given.
+It does not show that the balance of the builder covers the amount, that this payload is delivered, or that the execution layer credits the recipient.
+The queue itself may never be empty, since new entries can join its end.
+While payloads are missing, the state keeps the charged withdrawals for the next one (`payloadExpectedWithdrawals_applySignedBlock_of_parentEmpty`).
 The theorem assumes the facts on the payments at the last state.
 `PaymentFacts.chainSteps` gives them from the facts at a Gloas state, with at least two slots in an epoch and at most `2^40` entries in each registry.
 
