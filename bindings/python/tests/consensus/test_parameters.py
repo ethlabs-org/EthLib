@@ -113,7 +113,6 @@ TIMELINE = {
     "bpo2": "fulu",
     "glamsterdam": "gloas",
     "hegota": "heze",
-    "izar": "izar",
 }
 
 # The preset values that a fork replaces.

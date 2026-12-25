@@ -218,8 +218,8 @@ The exports `gossip_validation` and the Beacon API publish export follow the for
 
 The `ssz_static` cases call `containerOf`, which the SSZ and API exports use, at the `pq` fork.
 At Izar it gives Izar's layouts of `Validator`, `Builder` and `SingleAttestation`.
-Python callers can't ask those exports for `pq`, since Izar is still a draft.
-The name `izar`, an older tag with only part of Izar's layouts, does reach these three.
+Python callers can't ask those exports for Izar's containers yet.
+Those exports reject the names `pq` and `izar`, since Izar is still a draft.
 
 ## XMSS cases of py-lean-pq 0.26.0
 

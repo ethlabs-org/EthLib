@@ -49,6 +49,24 @@ def run_case(preset: str, fork: str, case) -> None:
     assert got == snappy.decompress((case / "post.ssz_snappy").read_bytes())
 
 
+# The specification's own cases of the upgrade from Heze to Izar, which EthLib names `pq`.
+IZAR = FILES.parent / "pq" / "pyspec" / "minimal" / "izar" / "fork" / "fork" / "pyspec_tests"
+
+
+@pytest.mark.parametrize("case", sorted(IZAR.iterdir()), ids=lambda case: case.name)
+def test_izar_upgrade(case: Path) -> None:
+    pre = snappy.decompress((case / "pre.ssz_snappy").read_bytes())
+    post = snappy.decompress((case / "post.ssz_snappy").read_bytes())
+    assert consensus.upgrade_state("minimal", "pq", pre) == post
+
+
+def test_izar_upgrade_by_its_old_name() -> None:
+    message = "fork izar not yet specified: Izar is a draft, and its upgrade runs as fork pq"
+    with raises(consensus.TransitionError, message) as info:
+        consensus.upgrade_state("minimal", "izar", b"")
+    assert info.value.code == 0
+
+
 def _cases() -> list[pytest.ParameterSet]:
     """Every vendored case, as its preset, fork and directory."""
     cases = []

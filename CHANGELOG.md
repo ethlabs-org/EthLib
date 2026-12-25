@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: the exports reject the fork name `izar`, and `pq` runs the Izar upgrade
+
+The C exports and the Python package answered the fork name `izar` with the rules of Heze, without an error.
+Every export now rejects it as not yet specified, with code 0, since Izar is a draft.
+This covers the request/response and gossip decoders, which read `izar` as a tag with only part of Izar's layouts.
+`upgrade_state` ran the Heze to Izar upgrade under the name `izar`, and failed under `pq`.
+It now runs that upgrade under `pq`, from a Heze state.
+
 ### Changed: the Izar upgrade uses the last match for a repeated BLS key
 
 `IzarUpgrade.deposits` and `upgradeToIzar1880_keys` now follow consensus-specs PR 6066 at `0df637d5f`.
@@ -4800,8 +4808,6 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 - The docstrings that quote PQ spec tags and section names match `pq-orbit` `21ca930a0`, which tags the attesting set's changes `[New in PQ:EIP8558]` and `[Modified in PQ:EIP8558]` and renames the PQ domain table "Domains". No statement changes.
 
 ### Changes that break callers
-- The SSZ and Beacon API exports give Izar's layouts of `Validator`, `Builder` and `SingleAttestation` for the fork name `izar`, where they gave the earlier ones.
-  A caller that reads or writes one of the three as `izar` switches to the new layout; a `SingleAttestation` then carries one XMSS signature.
 - In Lean, `Step.pinEndReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/PinBalanceDrift.lean`) weighs each epoch end at the drift's weights only, `2 * G + 4 * L` on branch A and `3 * G + 2 * L` on branch B, and `pinUpliftCharge` is `5 * pinUplift`.
   So `BridgeFits` gets weaker and `PinBranchDriftWithin` stronger; `pinBranchDriftWithin_of_run` proves it with the same hypotheses, and the allowance does not change.
   A caller that proved the earlier `BridgeFits` states it as `BridgeFitsJoint` and applies `BridgeFits.of_joint`; PQ-FORK "From PQ the branch side of `BridgeFits` charges the drift's weights only" gives the reasons.

@@ -1,15 +1,18 @@
 """Exports reject a fork whose rules EthLib does not hold yet."""
 
+import ast
 import json
 from pathlib import Path
 
 import pytest
 
 from ethlib import consensus
+from ethlib.cryptography import _native
 from ethlib.errors import EthLibError
 from ethlib.execution import blocks, fees, pow as proof_of_work, transactions
 from ethlib.execution.network import check_body
 from ethlib.networking import enr
+from ethlib.networking.gossip import router, rpc
 from ethlib.precompiles import price, run
 from ethlib.serialization import rlp
 from ethlib.state import rewards_root, withdrawals_root
@@ -224,3 +227,97 @@ def test_scheduled_forks_before_pq_reach_the_transition(export: str) -> None:
             raise AssertionError(f"an empty state passed at {fork}")
     with raises(EthLibError, "fork pq not yet specified"):
         TRANSITIONS[export]("pq")
+
+
+# Every native export, as the stub of the extension lists them.
+_STUB = _REPO / "bindings" / "python" / "ethlib" / "cryptography" / "_native.pyi"
+
+
+def _takes_a_fork_name(argument: ast.arg) -> bool:
+    annotation = ast.unparse(argument.annotation) if argument.annotation else ""
+    return "fork" in argument.arg and annotation in ("str", "str | None", "list[str]")
+
+
+def _exports_with_a_fork_name() -> dict[str, list[ast.arg]]:
+    """The arguments of each export that takes the name of a fork."""
+    exports = {}
+    for node in ast.parse(_STUB.read_text()).body:
+        if isinstance(node, ast.FunctionDef):
+            arguments = [*node.args.posonlyargs, *node.args.args]
+            if any(_takes_a_fork_name(argument) for argument in arguments):
+                exports[node.name] = arguments
+    return exports
+
+
+def _placeholder(argument: ast.arg) -> object:
+    """A value of the argument's type that lets an export reach its fork."""
+    annotation = ast.unparse(argument.annotation) if argument.annotation else ""
+    if _takes_a_fork_name(argument):
+        return ["izar"] if annotation == "list[str]" else "izar"
+    if annotation.endswith("| None"):
+        return None
+    plain = {"str": "mainnet", "bytes": b"", "int": 0, "bool": False}
+    if annotation in plain:
+        return plain[annotation]
+    return {} if annotation.startswith("dict") else []
+
+
+# The exports that read an argument before the fork refuse an empty one.
+# These values pass, by the argument's name: roots and hashes, public keys and addresses.
+_ROOTS = ("root", "data_root", "genesis_root", "genesis_validators_root", "trusted", "head")
+_HASHES = ("parent_hash", "parent_root", "eth1_block_hash")
+_BY_NAME: dict[str, object] = {
+    **dict.fromkeys((*_ROOTS, *_HASHES), bytes(32)),
+    "pubkey": bytes(48),
+    "fee_recipient": bytes(20),
+    "type": "update",
+}
+
+# The other values that an export reads before its fork, by export and argument.
+_CHAIN = {"chainId": 1, "depositContractAddress": bytes(20), "activations": []}
+_ROUTER: dict[str, object] = {
+    "params": router._params_value(router.parameters(12000, 32)),
+    "choices": router._choices_value(
+        router.ClientChoices(
+            d_score=0,
+            d_out=0,
+            gossip_factor=(0, 1),
+            gossip_round_up=False,
+            flood_publish=False,
+            prune_backoff_s=1,
+            unsubscribe_backoff_s=1,
+            max_ihave_messages=0,
+            max_ihave_length=0,
+            gossip_retransmission=0,
+            max_idontwant_messages=0,
+        )
+    ),
+    "state": router._state_value(router.RouterState()),
+}
+_BEFORE_THE_FORK: dict[str, dict[str, object]] = {
+    "consensus_on_invalidated_payload": {"first": bytes(32)},
+    "engine_new_payload_routes": {"config": _CHAIN},
+    "engine_read_get_payload_result": {"method": "engine_getPayloadV6"},
+    "eth_receipts_match": {"version": 69},
+    "genesis_block": {"params": (bytes(20), 0, 0, 0, b"", bytes(32), bytes(8), 0, 0, 0)},
+    "gossip_publish": {**_ROUTER, "message": rpc._message_value(rpc.Message(topic=""))},
+    "gossip_receive_rpc": {**_ROUTER, "rpc": rpc._rpc_value(rpc.Rpc())},
+    "state_transition": {"config": _CHAIN, "state": b"\xc0"},
+}
+
+
+@pytest.mark.parametrize("export", sorted(_exports_with_a_fork_name()))
+def test_izar_is_not_yet_specified(export: str) -> None:
+    # A new export with a fork name is in this list at once, so it cannot read izar as Heze.
+    given = _BEFORE_THE_FORK.get(export, {})
+    values = [
+        given.get(argument.arg, _BY_NAME.get(argument.arg, _placeholder(argument)))
+        for argument in _exports_with_a_fork_name()[export]
+    ]
+    # The upgrade says which name runs it, and every other export says only that it has no Izar.
+    advice = "this export does not support it yet"
+    if export == "consensus_upgrade_state":
+        advice = "its upgrade runs as fork pq"
+    with raises(EthLibError, f"fork izar not yet specified: Izar is a draft, and {advice}") as info:
+        getattr(_native, export)(*values)
+    assert info.value.code == 0
