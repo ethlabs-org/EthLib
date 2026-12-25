@@ -151,11 +151,8 @@ private theorem partialSumsFit_upgradeNext {pre : ForkedBeaconState preset}
     cases final
     exact fun _ => .inr ⟨(by decide : Fork.pectra ≤ .pectra), by simp [carryFields, carryList]⟩
   · obtain ⟨_, upgraded, rfl⟩ := ok
-    unfold upgradeToGloas at upgraded
-    obtain ⟨root, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨⟨builders, deposits, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
-    have carried := (upgradeFields_lists (config := config) state root).2.2.2.1
+    obtain ⟨root, _, _, _, rfl, -⟩ := upgradeToGloas_steps upgraded
+    have carried := (upgradeGloasFields_lists (config := config) state root).2.2.2.1
     exact fun _ => .inr ⟨(by decide : Fork.pectra ≤ .fusaka), by simp [carried]⟩
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded

@@ -250,13 +250,9 @@ theorem getBeaconCommittee_before_upgrade {pre : BeaconState preset .hegota}
       getAttestingSet_before_upgrade three upgraded late]
     simp [AttestingSet.members_eq_mergeSort, AttestingSet.empty, bind, Except.bind, pure,
       Except.pure]
-  unfold getBeaconCommittee attesterShuffle at committeeOf
-  simp only [none, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at committeeOf
-  obtain ⟨_, ⟨seed, -, _, rfl, count, -, shuffled, -, rfl⟩, perSlot, -, cut⟩ := committeeOf
-  unfold beaconCommitteeOf at cut
-  obtain ⟨position, -, cut⟩ := bind_ok_iff.mp cut
-  obtain ⟨total, -, cut⟩ := bind_ok_iff.mp cut
-  have size := (size_of_shuffledCommittee (mapError_ok_iff.mp cut)).2
+  have active := getActiveValidatorIndicesChecked_ok none
+  have size := size_of_getBeaconCommittee committeeOf
+  rw [← active] at size
   exact Array.eq_empty_of_size_eq_zero (by simpa using size)
 
 namespace CrossingView
@@ -1201,7 +1197,7 @@ theorem attesterSlashing_accept_iff {slashing : AttesterSlashing preset .pq}
   unfold validateAttesterSlashing
   simp only [clock, stateOf, first, second, bind, Except.bind, Except.mapError,
     andThenM_eq_ok_accept, ignoreUnless_eq_accept, rejectUnless_eq_accept, pure, Except.pure,
-    Except.ok.injEq, Bool.not_eq_true']
+    Except.ok.injEq]
 
 end Reads
 

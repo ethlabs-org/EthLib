@@ -176,12 +176,12 @@ theorem slashValidator_others {fork : Fork} {state after : BeaconState preset fo
   have last := increaseBalance_potential run.whistleblowerPaidOk 0
   rw [done, run.result_writes]
   refine ⟨?_, fun other apart => ?_⟩
-  · show run.last.pendingDeposits = _
+  · show run.whistleblowerPaid.pendingDeposits = _
     rw [last.2.2.1, raised.2.2.1, lowered.2.2.1]
     show run.marked.pendingDeposits = _
     rw [marked]
     exact pending
-  · show run.last.validators.data[other]? = _
+  · show run.whistleblowerPaid.validators.data[other]? = _
     rw [last.1, raised.1, lowered.1]
     show run.marked.validators.data[other]? = _
     rw [marked, ← others other apart]

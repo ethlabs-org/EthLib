@@ -231,7 +231,7 @@ private theorem nextWithdrawalIndex_initiateValidatorExit {fork : Fork}
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · rfl
   obtain ⟨_, rfl⟩ := setValidator_ok set
-  unfold exitQueue at queue
+  unfold exitEpochAndUpdateChurnAtFork at queue
   split at queue
   · obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps queue
     rfl

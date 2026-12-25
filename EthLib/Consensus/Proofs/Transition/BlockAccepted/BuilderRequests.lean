@@ -344,7 +344,8 @@ theorem pendingBuilderTotal_settleParentPayment_le
     · cases computed
       simp only [pendingBuilderTotal, lateParentValue, found, true_and, Array.toList_push,
         owedBy_append]
-      split <;> simp_all [owedBy] <;> omega
+      split <;> simp_all [owedBy]
+      omega
     · cases computed
       exact Nat.le_add_right _ _
 

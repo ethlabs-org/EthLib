@@ -931,8 +931,6 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
     (params : IzarAlignment preset fork)
     -- The registry must be within its limit.
     (within : state.RegistryWithinLimit)
-    -- The effective balance increment must be positive.
-    (increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     -- The sum of the effective balances must be below `2^64`.
     (summed : effectiveBalanceSum state < 2 ^ 64)
     -- The budget must cover one increment and the sum of the effective balances.

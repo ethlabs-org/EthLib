@@ -76,7 +76,7 @@ private theorem initiateValidatorExit {index : ValidatorIndex}
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · exact refl _
   refine QueuesKept.trans ?_ (setValidator set)
-  unfold exitQueue at queue
+  unfold exitEpochAndUpdateChurnAtFork at queue
   split at queue
   · obtain ⟨_, ⟨⟩⟩ := computeExitEpochAndUpdateChurn_steps queue
     exact ⟨rfl, rfl⟩
@@ -88,16 +88,8 @@ private theorem addValidatorToRegistry {pubkey withdrawalCredentials amount}
     {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) : QueuesKept state after := by
-  unfold Consensus.addValidatorToRegistry at computed
-  split at computed
-  · simp only [addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff, pure, Except.pure,
-      Except.ok.injEq] at computed
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := computed
-    exact ⟨rfl, rfl⟩
-  split at computed
-  · cases computed
-    exact ⟨rfl, rfl⟩
-  · cases computed
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok computed
+  exact ⟨rfl, rfl⟩
 
 /-- The steps of an epoch other than the payments and the rotation of the flags keep both. -/
 private theorem laws : EpochFrameLaws (@QueuesKept preset fork) where

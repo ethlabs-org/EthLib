@@ -249,8 +249,10 @@ theorem ScenarioChainAboveFloor.exists_block_of_valid {gloas : .glamsterdam ≤ 
     have := advanceSlotsAcross_slot _ slotsOk
     dsimp only at this
     omega
-  obtain ⟨-, raised⟩ := raised_of_slots (by decide) before.counted advancedHolds.started
-    advancedSlot later within
+  have raised := le_chainBlocks_of_counted (by decide)
+    (counted_of_slots (by decide) before.counted advancedHolds.started
+      (by rw [advancedSlot]; exact later))
+    (by rw [advancedSlot]; exact within)
   obtain ⟨_, found, -⟩ := valid.header.unslashed
   have blockRoom := advancedHolds.blockRoom gloas (checks := checks) (engine := engine)
     scheduled numbers priorLe raised (by rwa [getCurrentEpoch_toNat, advancedSlot]) bounded rewards

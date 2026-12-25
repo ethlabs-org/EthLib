@@ -752,7 +752,7 @@ theorem RunBounded.of_processEpoch_of_run
   have stepLe := start.ceilingAt_succ_le (preset := preset) (budget := budget) counted
   have exitRoom := conditions.exitRoom
   exact holds.of_processEpoch invariant conditions.aligned params
-    (holds.size_le.trans conditions.load.1) (increment_pos conditions.positive)
+    (holds.size_le.trans conditions.load.1)
     (by omega) (max_le ((le_max_left _ _).trans conditions.effectiveStart) summedLe)
     supplied first conditions.minimum
     conditions.maximum (by omega) conditions.churnRoom inRange conditions.caps shaped.capped

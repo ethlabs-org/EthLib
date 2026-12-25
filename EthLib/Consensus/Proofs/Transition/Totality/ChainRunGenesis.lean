@@ -82,7 +82,7 @@ private theorem noPendingLaws : EpochFrameLaws (@KeepsNoPending preset fork) whe
   initiateValidatorExit := fun computed => by
     obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
     · exact id
-    obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+    obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
     rw [setValidator_eq_setValidatorAt] at set
     obtain ⟨_, rfl⟩ := setValidatorAt_ok set
     exact id
@@ -190,7 +190,7 @@ private theorem keyValidatePoint_of_verify {key : Cryptography.Bls.BLSPubkey} {m
     (verified : Cryptography.Bls.Signatures.verify key message signature = true) :
     ∃ point, Cryptography.Bls.G1.keyValidatePoint key.bytes = .ok point := by
   unfold Cryptography.Bls.Signatures.verify Cryptography.Bls.Signatures.coreVerify at verified
-  simp only [exactBytes?_packBytes] at verified
+  simp only [exactBytes?_bytesOfVector] at verified
   split at verified
   · cases verified
   · rw [Bool.and_eq_true] at verified

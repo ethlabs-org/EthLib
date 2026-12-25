@@ -40,7 +40,7 @@ private theorem initiateValidatorExit_registrationsWithin {index : ValidatorInde
     (held : BuilderRegistrationsWithin n state heze) : BuilderRegistrationsWithin n after heze := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
   · exact held
-  obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+  obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
   rw [setValidator_eq_setValidatorAt] at set
   obtain ⟨_, rfl⟩ := setValidatorAt_ok set
   exact held
@@ -82,7 +82,7 @@ private theorem slashValidator_registrationsWithin {index : ValidatorIndex}
   obtain ⟨_, lowered⟩ := setBalance_ok set
   obtain ⟨_, set⟩ := increaseBalance_ok run.raisedOk
   obtain ⟨_, raised⟩ := setBalance_ok set
-  obtain ⟨_, set⟩ := increaseBalance_ok run.lastOk
+  obtain ⟨_, set⟩ := increaseBalance_ok run.whistleblowerPaidOk
   obtain ⟨_, last⟩ := setBalance_ok set
   rw [run.result_writes, last]
   change BuilderRegistrationsWithin n run.raised heze
@@ -207,7 +207,6 @@ private theorem within_parent {checks : SignatureChecks} {gloas : .glamsterdam �
     (held : BuilderRegistrationsWithin n state heze) :
     BuilderRegistrationsWithin
       (n + preset.MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD.toNat) after heze := by
-  have before : fork < .izar := heze.2
   rcases processParentExecutionPayload_ok ok with ⟨_, _, rfl⟩ |
     ⟨_, settled, _, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
       builders, exits, registrations, _, rfl⟩
@@ -216,7 +215,7 @@ private theorem within_parent {checks : SignatureChecks} {gloas : .glamsterdam �
     rw [settleParentPayment_eq pay]
     exact held
   have one := foldlM_ok_invariant (BuilderRegistrationsWithin n · heze) (fun _ _ _ h ok => by
-    obtain ⟨_, _, _, _, _, rfl⟩ := processDepositRequest_ok before ok
+    obtain ⟨_, rfl⟩ := processDepositRequest_ok ok
     exact h) zero deposits
   have two := foldlM_ok_invariant (BuilderRegistrationsWithin n · heze)
     (fun _ _ _ h ok => within_withdrawalRequest ok h) one withdrawals
@@ -303,10 +302,7 @@ private theorem within_pendingDeposit {checks : SignatureChecks} {d : PendingDep
   · rw [increaseBalance_frame raised]; exact held
   rotate_left
   · exact absurd pq (Nat.not_le_of_lt heze.2)
-  have altair : .altair ≤ fork := Nat.le_trans (by decide) heze.1
-  simp only [addValidatorToRegistry, altair, ↓reduceDIte, addValidatorToRegistryAltair,
-    liftAccessor_ok, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at added
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := added
+  obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok added
   exact held
 
 private theorem within_pendingConsolidations {electra : .pectra ≤ fork}
@@ -368,7 +364,7 @@ private theorem within_epoch {checks : SignatureChecks}
   case slashingsReset => obtain ⟨_, _, _, _, rfl⟩ := processSlashingsReset_eq edge; exact h
   case randaoReset => obtain ⟨_, _, _, _, _, _, rfl⟩ := processRandaoMixesReset_eq edge; exact h
   case history =>
-    obtain ⟨_, updated⟩ := processHistoricalSummariesUpdate_eq edge
+    obtain ⟨-, -, updated⟩ := processHistoricalSummariesUpdate_eq edge
     split at updated
     · obtain ⟨_, _, _, _, _, same⟩ := updated
       rw [← same] at h

@@ -9,7 +9,7 @@ public import EthLib.Consensus.Transition.Requests
 import all EthLib.Consensus.Proofs.Transition.BlockAccepted.Room
 -- The proofs use the private bounds on the exit churn and the steps of the two requests.
 import all EthLib.Consensus.Proofs.Transition.Totality.ExitsBlock
--- The proofs use the private `exitChurnLimit_exists_ok`.
+-- The proofs use the private `exitChurnLimitAtFork_exists_ok`.
 import all EthLib.Consensus.Proofs.Transition.Totality.RegistryElectra
 -- The proofs use the private steps that keep the attesting sets.
 import all EthLib.Consensus.Proofs.Transition.SetsKeptBlock
@@ -141,7 +141,7 @@ private theorem ExitRoom.computeExitEpoch_exists_ok (gloas : .glamsterdam ≤ fo
       epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 := by
   obtain ⟨bound, first, queues, exits, space⟩ := room.queue
   obtain ⟨queue, consolidations⟩ := queues electra
-  obtain ⟨churn, churnOk, lower, upper⟩ := exitChurnLimit_exists_ok (config := config)
+  obtain ⟨churn, churnOk, lower, upper⟩ := exitChurnLimitAtFork_exists_ok (config := config)
     (by rw [ite_eq_left gloas]; exact room.exitQuotient) room.within (room.summed gloas)
     room.increment room.minimum (fun _ => room.maximum) room.inRange room.held
   have positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
@@ -152,7 +152,7 @@ private theorem ExitRoom.computeExitEpoch_exists_ok (gloas : .glamsterdam ≤ fo
     change (_ % 2 ^ 64) = _
     exact Nat.mod_eq_of_lt (by omega)
   have shares := Nat.div_le_div_left (a := amount.toNat) lower positive
-  obtain ⟨epoch, left, placed⟩ := churnQueue_exists_ok
+  obtain ⟨epoch, left, placed⟩ := placeInChurnQueue_exists_ok
     (earliestEpoch := state.earliestExitEpoch electra) (firstEpoch := firstEpoch)
     (perEpochChurn := churn) (churnLeft := state.exitBalanceToConsume electra)
     (amount := amount) (by omega) (by rw [UInt64.toNat_max]; omega) (by omega)
@@ -215,7 +215,7 @@ private theorem processWithdrawalRequest_total (gloas : .glamsterdam ≤ fork) {
       have kept : after.pendingPartialWithdrawals = state.pendingPartialWithdrawals := by
         obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok exited
         · rfl
-        · obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
+        · obtain ⟨_, _, rfl⟩ := exitEpochAndUpdateChurnAtFork_eq queue
           obtain ⟨_, rfl⟩ := setValidator_ok set
           rfl
       simpa only [queuedPartialSum, kept] using room.partials electra
@@ -376,15 +376,15 @@ private theorem ExitRoom.queueConsolidation_exists_ok (gloas : .glamsterdam ≤ 
     exact Nat.mod_eq_of_lt (by omega)
   have shares := Nat.div_le_div_left (a := source.effectiveBalance.toNat)
     (show preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ churn.toNat by omega) positive
-  obtain ⟨epoch, left, placed⟩ := churnQueue_exists_ok
+  obtain ⟨epoch, left, placed⟩ := placeInChurnQueue_exists_ok
     (earliestEpoch := state.earliestConsolidationEpoch electra) (firstEpoch := firstEpoch)
     (perEpochChurn := churn) (churnLeft := state.consolidationBalanceToConsume electra)
     (amount := source.effectiveBalance) (by omega) (by rw [UInt64.toNat_max]; omega) (by omega)
   have computed := computeConsolidationEpochAndUpdateChurn_eq_result
     { firstEpoch, firstEpochOk := computeActivationExitEpoch_ok_iff.mpr ⟨by omega, firstValue⟩,
       perEpochChurn := churn, perEpochChurnOk := churnOk, epoch, left, placed }
-  have epochLe := consolidationChurn_bound room.increment room.activation first queue churnOk
-    above computed
+  have epochLe := consolidationChurn_bound room.activation first queue churnOk above
+    computed
   change epoch.toNat ≤ _ at epochLe
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   have delayed : epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 := by
