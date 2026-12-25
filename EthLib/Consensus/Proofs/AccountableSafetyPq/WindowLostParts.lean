@@ -331,6 +331,12 @@ theorem windowLost_of_parts (paid : WindowPaid config checks preset)
   obtain ⟨exitRates, consolidationRates⟩ := BoundedBefore.rates order bounded
   have scored := scoresAtMost_maxScore (config := config) px
   -- The flag price fits the rewards bound.
+  -- The payments, read through the abbreviations of the window.
+  have rewardsAt : creditsOf .rewards events ≤ paidWithin config preset o W A (Nat.sqrt T) :=
+    rewardsLe
+  have recurrenceAt : creditsOf .slashings events *
+      (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2) ≤
+      o.registry + fundedWithin config preset o W A + creditsOf .rewards events := recurrence
   have flagsLe := le_paidWithin_of_penalties (by omega) enough
     (flagPrice_mul_le (T := T) (R := creditsOf .rewards events) (S := creditsOf .slashings events)
       (k := epochAt y - epochAt x) (by simp only [epochAt]; omega)
