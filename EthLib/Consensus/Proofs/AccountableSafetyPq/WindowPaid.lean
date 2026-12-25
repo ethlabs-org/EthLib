@@ -70,21 +70,24 @@ So `WindowLost` applies at the floor itself, and the losses leave at least half 
 theorem totalFloored_of_lost
     (quotients : preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1 ≤
       preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat)
+    (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (churns : ExitChurnOrder config)
+    (term : StakeFall.windowTerm preset ≤ 2 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
     (lost : WindowLost config checks preset) : TotalFloored config checks preset := by
-  intro g x y genesis shared tail px py high A events fits cover replayed bounded
+  intro g x y genesis shared tail px py high A events fits cover replayed bounded limit
   -- The claim for every tail from `x` of at most `n` steps.
   suffices key : ∀ n {y : ForkedBeaconState preset} (tail : Run config checks x y)
       (py : .pq ≤ y.fork) (events : List (BalanceEvent preset)), runLength tail ≤ n →
       (getCurrentEpoch y.state).toNat ≤ high + 1 → tail.balanceEvents high = .ok events →
-      BoundedBefore tail (UInt64.ofNat A) → ∀ d, 2 ≤ d → ∀ total,
+      BoundedBefore tail (UInt64.ofNat A) → y.state.RegistryWithinLimit → ∀ d, 2 ≤ d → ∀ total,
         getBaseRewardTotal config y.state = .ok total →
         totalFloor config preset d (stakeSeen config x px)
           (high + 1 - (getCurrentEpoch x.state).toNat) A ≤ total.toNat from
-    key _ tail py events (Nat.le_refl _) cover replayed bounded
+    key _ tail py events (Nat.le_refl _) cover replayed bounded limit
   intro n
   induction n using Nat.strong_induction_on with
   | _ n ih =>
-  intro y tail py events short cover replayed bounded d two total totalOk
+  intro y tail py events short cover replayed bounded limit d two total totalOk
   unfold totalFloor
   dsimp only
   split
@@ -112,13 +115,16 @@ theorem totalFloored_of_lost
       intro a b pre' step' rest' same
       exact bounded pre' step' (rest'.append ((Run.nil.snoc step).append rest))
         (by rw [Run.append_assoc, same, ← Run.snoc_append_eq])
+    -- The registry only grows, so the limit at the end holds at `m`.
+    have limitPre : m.state.RegistryWithinLimit := Nat.le_trans
+      (registryGrows_of_chainSteps ((Run.nil.snoc step).append rest).chainSteps) limit
     have prior := ih (runLength pre) later pre pm before (Nat.le_refl _) epoch beforeOk boundedPre
-      d two mTotal mOk
+      limitPre d two mTotal mOk
     unfold totalFloor at prior
     dsimp only at prior
     rwa [ite_eq_right open_] at prior
-  have loss := lost quotients genesis shared tail px py high A events fits cover replayed bounded _
-    (Nat.lt_of_not_le enough) floor total totalOk
+  have loss := lost quotients caps bands churns term genesis shared tail px py high A events fits
+    cover replayed bounded limit _ (Nat.lt_of_not_le enough) floor total totalOk
   have := Nat.div_le_div_left two (by omega)
     (a := keptBeforeFlags config preset (stakeSeen config x px)
       (high + 1 - (getCurrentEpoch x.state).toNat) A)
