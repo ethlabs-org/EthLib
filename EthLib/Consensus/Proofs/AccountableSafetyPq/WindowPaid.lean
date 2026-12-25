@@ -1,0 +1,137 @@
+module
+
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingCeiling
+import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.Chain
+
+/-!
+# The rewards of a window and the floor on its total, from their recurrences
+
+`WindowPaid` (S5, S6) follows from two recurrences on what a window pays.
+
+`TotalFloored` (S7) follows from `WindowLost` by induction on the prefixes of a tail.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus.DirectSafety
+
+open Base StakeFall
+
+variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+
+/-- **The recurrences of the rewards and the whistleblower payments of a window.**
+
+Attesters earn on their base, on what they were paid, and on what slashings paid them.
+
+A slashing pays a fixed share of a stake that the payments can have raised. -/
+def WindowRecurrence (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
+  OnWindow config checks preset fun {x y} tail px _ W A events =>
+    let o := stakeSeen config x px
+    ∀ T, rootSpend config preset o W < Nat.sqrt T → FlooredBefore tail T →
+      creditsOf .rewards events * Nat.sqrt T ≤ earned config preset o W A +
+          (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W *
+            (creditsOf .rewards events + creditsOf .slashings events) ∧
+        creditsOf .slashings events * (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1) ≤
+          o.registry + fundedWithin config preset o W A + creditsOf .rewards events
+
+/-- **The losses of the steady stake of a window, given a floor `T` on the total.**
+
+The kept stake misses the total at the end by at most the priced penalties. -/
+def WindowLost (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
+  OnWindow config checks preset fun {x y} tail px _ W A _ =>
+    let o := stakeSeen config x px
+    ∀ T, rootSpend config preset o W < Nat.sqrt T → FlooredBefore tail T →
+      ∀ total, getBaseRewardTotal config y.state = .ok total →
+        keptBeforeFlags config preset o W A ≤ total.toNat +
+          paidWithin config preset o W A (Nat.sqrt T) +
+          slashingWithin config preset o W A (Nat.sqrt T)
+
+/-- **S5, S6 from the recurrences**, when the whistleblower quotient is at least 2. -/
+theorem windowPaid_of_recurrence
+    (quotient : 2 ≤ preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat)
+    (recurrence : WindowRecurrence config checks preset) : WindowPaid config checks preset := by
+  intro g x y genesis shared tail px py high A events fits cover replayed bounded
+  dsimp only
+  intro T enough floor
+  obtain ⟨rewards, slashings⟩ :=
+    recurrence genesis shared tail px py high A events fits cover replayed bounded T enough floor
+  exact le_paidWithin_of_recurrence (by omega) enough rewards slashings
+
+/-- The count of the steps of a run. -/
+private def runLength {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → Run config checks x y → Nat
+  | _, .nil => 0
+  | _, .snoc pre _ => runLength pre + 1
+
+private theorem runLength_append {x m y : ForkedBeaconState preset} (one : Run config checks x m)
+    (two : Run config checks m y) :
+    runLength (one.append two) = runLength one + runLength two := by
+  induction two with
+  | nil => rfl
+  | snoc two step ih =>
+    show runLength (one.append two) + 1 = runLength one + (runLength two + 1)
+    rw [ih]
+    omega
+
+/-- **S7 from `WindowLost`.**
+
+Each total before the end is above the floor, by induction on the prefixes of the tail.
+
+So `WindowLost` applies at the floor itself, and the losses leave at least half the kept stake. -/
+theorem totalFloored_of_lost (lost : WindowLost config checks preset) :
+    TotalFloored config checks preset := by
+  intro g x y genesis shared tail px py high A events fits cover replayed bounded
+  -- The claim for every tail from `x` of at most `n` steps.
+  suffices key : ∀ n {y : ForkedBeaconState preset} (tail : Run config checks x y)
+      (py : .pq ≤ y.fork) (events : List (BalanceEvent preset)), runLength tail ≤ n →
+      (getCurrentEpoch y.state).toNat ≤ high + 1 → tail.balanceEvents high = .ok events →
+      BoundedBefore tail (UInt64.ofNat A) → ∀ d, 2 ≤ d → ∀ total,
+        getBaseRewardTotal config y.state = .ok total →
+        totalFloor config preset d (stakeSeen config x px)
+          (high + 1 - (getCurrentEpoch x.state).toNat) A ≤ total.toNat from
+    key _ tail py events (Nat.le_refl _) cover replayed bounded
+  intro n
+  induction n using Nat.strong_induction_on with
+  | _ n ih =>
+  intro y tail py events short cover replayed bounded d two total totalOk
+  unfold totalFloor
+  dsimp only
+  split
+  · exact Nat.zero_le _
+  rename_i open_
+  obtain ⟨enough, half⟩ := not_or.mp open_
+  -- Each total before the end is at least the floor, which is the kept stake over `d` here.
+  have floor : FlooredBefore tail (keptBeforeFlags config preset (stakeSeen config x px)
+      (high + 1 - (getCurrentEpoch x.state).toNat) A / d) := by
+    intro m n' pre step rest split mTotal mOk
+    subst split
+    have later : runLength pre < n := by
+      have : runLength (pre.snoc step) = runLength pre + 1 := rfl
+      rw [runLength_append, this] at short
+      omega
+    have pm : .pq ≤ m.fork := Nat.le_trans px (fork_le_of_chainSteps pre.chainSteps)
+    have epoch : (getCurrentEpoch m.state).toNat ≤ high + 1 := Nat.le_trans
+      (UInt64.le_iff_toNat_le.mp
+        (currentEpoch_le_of_chainSteps ((Run.nil.snoc step).append rest).chainSteps))
+      cover
+    obtain ⟨before, beforeOk, -⟩ := Run.balanceEvents_prefix pre ((Run.nil.snoc step).append rest)
+      high events (by rw [← Run.snoc_append_eq]; exact replayed)
+    -- A strict prefix of `pre` is a strict prefix of the tail.
+    have boundedPre : BoundedBefore pre (UInt64.ofNat A) := by
+      intro a b pre' step' rest' same
+      exact bounded pre' step' (rest'.append ((Run.nil.snoc step).append rest))
+        (by rw [Run.append_assoc, same, ← Run.snoc_append_eq])
+    have prior := ih (runLength pre) later pre pm before (Nat.le_refl _) epoch beforeOk boundedPre
+      d two mTotal mOk
+    unfold totalFloor at prior
+    dsimp only at prior
+    rwa [if_neg open_] at prior
+  have loss := lost genesis shared tail px py high A events fits cover replayed bounded _
+    (Nat.lt_of_not_le enough) floor total totalOk
+  have := Nat.div_le_div_left two (by omega)
+    (a := keptBeforeFlags config preset (stakeSeen config x px)
+      (high + 1 - (getCurrentEpoch x.state).toNat) A)
+  omega
+
+end EthLib.Consensus.DirectSafety
