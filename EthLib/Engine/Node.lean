@@ -82,8 +82,9 @@ def KnownBlock.toRecentBlock (b : KnownBlock) : RecentBlock :=
 
 /-- A known block as the forkchoice update reads it: its parent, validity, number and time. -/
 def KnownBlock.toKnownPayload (b : KnownBlock) : KnownPayload :=
-  ⟨b.toRecentBlock.header.parentHash, b.validity.isValid, b.toRecentBlock.header.number,
-    b.toRecentBlock.header.timestamp.toNat, b.powTotalDifficulty⟩
+  { parentHash := b.toRecentBlock.header.parentHash, valid := b.validity.isValid
+    number := b.toRecentBlock.header.number, timestamp := b.toRecentBlock.header.timestamp.toNat
+    powTotalDifficulty := b.powTotalDifficulty }
 
 /-- An execution node, as the Engine API sees it. -/
 structure Node where

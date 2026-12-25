@@ -339,24 +339,25 @@ def decodeEra1 (bytes : ByteArray) : Except Era1Error Era1 := do
   let accumulator ← bytes32Of acc
   let root ← accumulatorRoot blocks
   unless root = accumulator do throw (.accumulator root accumulator)
-  return ⟨index.startingNumber, index.offsets, blocks, others, accumulator⟩
+  return { startingNumber := index.startingNumber, offsets := index.offsets, blocks, others
+           accumulator }
 
 /-! ### The writer -/
 
 /-- The records of a block: its three parts in Snappy framing, then its total difficulty. -/
 def era1BlockRecords (block : Era1Block) : List Record :=
   -- `block-tuple := CompressedHeader | CompressedBody | CompressedReceipts | TotalDifficulty`.
-  [⟨COMPRESSED_HEADER, Networking.Snappy.encodeFrames block.header⟩,
-    ⟨COMPRESSED_BODY, Networking.Snappy.encodeFrames block.body⟩,
-    ⟨COMPRESSED_RECEIPTS, Networking.Snappy.encodeFrames block.receipts⟩,
+  [{ type := COMPRESSED_HEADER, data := Networking.Snappy.encodeFrames block.header },
+    { type := COMPRESSED_BODY, data := Networking.Snappy.encodeFrames block.body },
+    { type := COMPRESSED_RECEIPTS, data := Networking.Snappy.encodeFrames block.receipts },
     -- The total difficulty is 32 bytes, little-endian.
-    ⟨TOTAL_DIFFICULTY, ⟨(ByteOrder.toLE 32 block.totalDifficulty.toNat).toArray⟩⟩]
+    { type := TOTAL_DIFFICULTY, data := ⟨(ByteOrder.toLE 32 block.totalDifficulty.toNat).toArray⟩ }]
 
 /-- The records of a file before its index: Version, the blocks, the others, the Accumulator. -/
 def era1FrontRecords (era1 : Era1) : List Record :=
   -- `era1 := Version | block-tuple* | other-entries* | Accumulator | BlockIndex`.
-  (⟨E2store.VERSION, .empty⟩ :: era1.blocks.flatMap era1BlockRecords) ++ era1.others ++
-    [⟨ACCUMULATOR, ⟨era1.accumulator.toArray⟩⟩]
+  ({ type := E2store.VERSION, data := .empty } :: era1.blocks.flatMap era1BlockRecords) ++
+    era1.others ++ [{ type := ACCUMULATOR, data := ⟨era1.accumulator.toArray⟩ }]
 
 /-- The offsets of the index of an era1 file, for the records that the writer makes.
 
@@ -379,7 +380,9 @@ def encodeEra1 (era1 : Era1) : Except Era1Error ByteArray := do
   -- The index holds the first number in 8 bytes.
   unless era1.startingNumber < 2 ^ 64 do throw (.e2store (.startTooLarge era1.startingNumber))
   -- `block-index := starting-number | index | index | index ... | count`.
-  let index := E2store.encodeIndex ⟨era1.startingNumber, era1Offsets era1⟩
-  (E2store.encode (era1FrontRecords era1 ++ [⟨BLOCK_INDEX, index⟩])).mapError .e2store
+  let index := E2store.encodeIndex { startingNumber := era1.startingNumber
+                                     offsets := era1Offsets era1 }
+  (E2store.encode (era1FrontRecords era1 ++ [{ type := BLOCK_INDEX, data := index }])).mapError
+    .e2store
 
 end EthLib.Execution.History

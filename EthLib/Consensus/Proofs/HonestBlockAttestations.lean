@@ -1197,9 +1197,13 @@ def emitGroup (state : BeaconState preset .pq) :
     if fits : bits.size ≤ maxAttesters preset .pq then
       if h : signatures.size ≤ preset.MAX_VALIDATORS_PER_COMMITTEE.toNat *
           preset.MAX_COMMITTEES_PER_SLOT.toNat then
-        return ⟨⟨bits, withinBound_forkLimit_same fits⟩, data,
-          AttestationSignature.ofXmss (Nat.le_refl _) ⟨signatures, h⟩,
-          fun _ => ⟨Vector.ofFn fun i => committees.contains i.val.toUInt64⟩⟩
+        return {
+          aggregationBits := { bits, bound := withinBound_forkLimit_same fits }
+          data
+          signature := AttestationSignature.ofXmss (Nat.le_refl _)
+            { data := signatures, bound := h }
+          committeeBits := fun _ =>
+            { bits := Vector.ofFn fun i => committees.contains i.val.toUInt64 } }
       else throw (.tooManyBits members.length (maxAttesters preset .pq))
     else throw (.tooManyBits bits.size (maxAttesters preset .pq))
 

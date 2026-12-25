@@ -116,9 +116,11 @@ private theorem e2hsBlockRecords_eq_ok_iff {i : Nat} {block : E2hsBlock}
           -- Its proof is the proof of the block.
           withProof.proof.data = block.proof.data ∧
           -- The records hold those bytes, the body and the receipts, each compressed.
-          recs = [⟨COMPRESSED_HEADER_WITH_PROOF, Networking.Snappy.encodeFrames data⟩,
-            ⟨COMPRESSED_BODY, Networking.Snappy.encodeFrames block.body⟩,
-            ⟨COMPRESSED_RECEIPTS, Networking.Snappy.encodeFrames block.receipts⟩] := by
+          recs = [{ type := COMPRESSED_HEADER_WITH_PROOF
+                    data := Networking.Snappy.encodeFrames data },
+            { type := COMPRESSED_BODY, data := Networking.Snappy.encodeFrames block.body },
+            { type := COMPRESSED_RECEIPTS
+              data := Networking.Snappy.encodeFrames block.receipts }] := by
   unfold e2hsBlockRecords
   constructor
   · intro made
@@ -258,9 +260,9 @@ private theorem readE2hsBlock_of_write {start i : Nat} {h b r : E2store.Record}
     (hp : wp.proof.data = block.proof.data) :
     -- The records of those bytes, the body and the receipts, compressed, read as the same block.
     readE2hsBlock start i
-      (⟨COMPRESSED_HEADER_WITH_PROOF, Networking.Snappy.encodeFrames data⟩,
-        ⟨COMPRESSED_BODY, Networking.Snappy.encodeFrames block.body⟩,
-        ⟨COMPRESSED_RECEIPTS, Networking.Snappy.encodeFrames block.receipts⟩) =
+      ({ type := COMPRESSED_HEADER_WITH_PROOF, data := Networking.Snappy.encodeFrames data },
+        { type := COMPRESSED_BODY, data := Networking.Snappy.encodeFrames block.body },
+        { type := COMPRESSED_RECEIPTS, data := Networking.Snappy.encodeFrames block.receipts }) =
       .ok (block, parent) := by
   obtain ⟨d, wp0, hd, hdec, hh0, hp0, hb, hrc⟩ := readE2hsBlock_parts hr
   -- The writer's header with its proof is the one that was read.

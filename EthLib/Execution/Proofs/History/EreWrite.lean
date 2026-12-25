@@ -189,11 +189,11 @@ private theorem readProof_ereProofRecord {i : Nat} {proofType : ProofType} {obje
 
 /-- The record of a compressed part, as the writer makes it. -/
 private def partRecord (type : UInt16) (bytes : ByteArray) : E2store.Record :=
-  ⟨type, Networking.Snappy.encodeFrames bytes⟩
+  { type, data := Networking.Snappy.encodeFrames bytes }
 
 /-- The record of a total difficulty, as the writer makes it. -/
 private def tdRecord (td : Base.U256) : E2store.Record :=
-  ⟨TOTAL_DIFFICULTY, ⟨(Base.ByteOrder.toLE 32 td.toNat).toArray⟩⟩
+  { type := TOTAL_DIFFICULTY, data := ⟨(Base.ByteOrder.toLE 32 td.toNat).toArray⟩ }
 
 /-- Two optional records, both there or both missing, that read alike, map alike. -/
 private theorem option_mapM_congr {α β : Type} {f : α → Except EreError β} {o o' : Option α}
@@ -480,17 +480,21 @@ private theorem readEreBlocks_write {start : Nat} {parts : List BlockRecords}
     {H B R T P : List E2store.Record}
     -- The header records hold the headers, compressed.
     (hH : H = blocks.map fun block =>
-      (⟨COMPRESSED_HEADER, Networking.Snappy.encodeFrames block.header⟩ : E2store.Record))
+      ({ type := COMPRESSED_HEADER, data := Networking.Snappy.encodeFrames block.header } :
+        E2store.Record))
     -- The body records hold the bodies, compressed.
     (hB : B = blocks.map fun block =>
-      (⟨COMPRESSED_BODY, Networking.Snappy.encodeFrames block.body⟩ : E2store.Record))
+      ({ type := COMPRESSED_BODY, data := Networking.Snappy.encodeFrames block.body } :
+        E2store.Record))
     -- The receipts records hold the receipts that there are, compressed.
     (hR : R = blocks.filterMap fun block =>
       block.receipts.map fun receipts =>
-        (⟨COMPRESSED_SLIM_RECEIPTS, Networking.Snappy.encodeFrames receipts⟩ : E2store.Record))
+        ({ type := COMPRESSED_SLIM_RECEIPTS, data := Networking.Snappy.encodeFrames receipts } :
+        E2store.Record))
     -- The records of the total difficulty hold those that there are, on 32 bytes, little-endian.
     (hT : T = blocks.filterMap fun block => block.totalDifficulty.map fun td =>
-      (⟨TOTAL_DIFFICULTY, ⟨(Base.ByteOrder.toLE 32 td.toNat).toArray⟩⟩ : E2store.Record))
+      ({ type := TOTAL_DIFFICULTY, data := ⟨(Base.ByteOrder.toLE 32 td.toNat).toArray⟩ } :
+        E2store.Record))
     -- The proof records are the ones that the writer makes.
     (hP : ereProofRecords 0 blocks = .ok P) :
     -- Those parts, joined block by block, read as the same blocks.

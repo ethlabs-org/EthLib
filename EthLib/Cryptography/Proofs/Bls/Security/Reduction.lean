@@ -636,7 +636,8 @@ theorem State.viewHash_comm
 omit [CommRing F] [SampleableType F] in
 /-- A table with one input, after one hash call, read as a map. -/
 theorem State.view_singleton (x : M) (t : F) :
-    (⟨[(x, t)], [], 1⟩ : State F M).view = (Function.update (fun _ => none) x (some t), 1) := by
+    ({ table := [(x, t)], signed := [], calls := 1 } : State F M).view =
+      (Function.update (fun _ => none) x (some t), 1) := by
   refine Prod.ext (funext fun y => ?_) rfl
   by_cases hy : y = x
   · subst hy

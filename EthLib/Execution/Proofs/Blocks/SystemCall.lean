@@ -196,7 +196,8 @@ Its writes join the block state, and the builder after the record is the new bui
 theorem BodyState.joinCall_eq_ok {body body' : BodyState} {tx : State.TransactionState}
     (h : body.joinCall tx = .ok body') :
     ∃ builder, body.accessListBuilder.recordCall tx = .ok builder ∧
-      body' = ⟨tx.incorporateTxIntoBlock.blockState, builder⟩ := by
+      body' =
+        { blockState := tx.incorporateTxIntoBlock.blockState, accessListBuilder := builder } := by
   unfold BodyState.joinCall at h
   obtain ⟨b, hb, h⟩ := bind_ok_iff.mp h
   cases h

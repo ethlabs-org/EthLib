@@ -1005,7 +1005,8 @@ theorem processTransaction_gasUsed_of_lt_london {env : BlockEnvironment fork}
         -- The refund is the refund counter of the message, at most half of the gas used before it.
         min ((tx.gas.toNat - output.gasLeft) / 2) output.refund ∧
       -- The block counts that gas used, no state gas, and the blob gas of the transaction.
-      out.blockGas = ⟨out.gasUsed, 0, calculateTotalBlobGas tx⟩ := by
+      out.blockGas =
+        { execution := out.gasUsed, state := 0, blob := calculateTotalBlobGas tx } := by
   have hGlam : fork < .glamsterdam := Nat.lt_trans hlt (by decide)
   obtain ⟨target, bought, message, output, _, hTarget, hBought, hMessage, hOutput, hBlock,
       hSettle, -⟩ :=
@@ -1049,7 +1050,8 @@ theorem processTransaction_gasUsed_of_london_of_lt_pectra {env : BlockEnvironmen
         -- The refund is the refund counter, at most a fifth of the gas used before it.
         min ((tx.gas.toNat - output.gasLeft) / 5) output.refund ∧
       -- The block counts that gas used, no state gas, and the blob gas of the transaction.
-      out.blockGas = ⟨out.gasUsed, 0, calculateTotalBlobGas tx⟩ := by
+      out.blockGas =
+        { execution := out.gasUsed, state := 0, blob := calculateTotalBlobGas tx } := by
   have hGlam : fork < .glamsterdam := Nat.lt_trans hlt (by decide)
   obtain ⟨target, bought, message, output, _, hTarget, hBought, hMessage, hOutput, hBlock,
       hSettle, -⟩ :=
@@ -1093,7 +1095,8 @@ theorem processTransaction_gasUsed {env : BlockEnvironment fork} {block : State.
         -- By EIP-7623 (specification), it is the call data floor instead, when that is larger.
         (calldataFloor fork included.sender tx) ∧
       -- The block counts that gas used, no state gas, and the blob gas of the transaction.
-      out.blockGas = ⟨out.gasUsed, 0, calculateTotalBlobGas tx⟩ := by
+      out.blockGas =
+        { execution := out.gasUsed, state := 0, blob := calculateTotalBlobGas tx } := by
   obtain ⟨target, bought, message, output, _, hTarget, hBought, hMessage, hOutput, hBlock,
       hSettle, -⟩ :=
     processTransaction_eq_ok_of_lt hlt h

@@ -100,7 +100,8 @@ def toConsensus (r : WireReceipt fork) : Except ReceiptError (TxType × Receipt 
 
 /-- The receipt that eth/69 sends for a receipt in consensus form: the filter left out. -/
 def ofConsensus : TxType × Receipt fork → WireReceipt fork
-  | (t, r) => ⟨t.toByte, r.outcome, r.cumulativeGasUsed, r.logs⟩
+  | (t, r) => { txType := t.toByte, outcome := r.outcome
+                cumulativeGasUsed := r.cumulativeGasUsed, logs := r.logs }
 
 end WireReceipt
 

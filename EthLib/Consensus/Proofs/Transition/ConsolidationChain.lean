@@ -145,7 +145,11 @@ def start : BeaconState Preset.minimal .pq where
     RootedVector.ofVector (Vector.replicate _ BuilderPendingPayment.empty)
   builderPendingWithdrawals := fun _ => ⟨#[]⟩
   latestExecutionPayloadBid := fun _ =>
-    ⟨default, default, default, default, default, 0, 0, 0, 0, 0, ⟨#[], withinBound_zero _⟩, default⟩
+    { parentBlockHash := default, parentBlockRoot := default, blockHash := default
+      prevRandao := default, feeRecipient := default, gasLimit := 0, builderIndex := 0
+      slot := 0, value := 0, executionPayment := 0
+      blobKzgCommitments := { data := #[], bound := withinBound_zero _ }
+      executionRequestsRoot := default }
   payloadExpectedWithdrawals := fun _ => ⟨#[], withinBound_zero _⟩
   ptcWindow := fun _ => RootedVector.ofVector (Vector.replicate _ (Vector.replicate _ 0))
   validatorPqRegistrations := fun h => absurd h (by decide)

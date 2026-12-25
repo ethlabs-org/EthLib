@@ -310,7 +310,7 @@ theorem DepositTreeSnapshot.calculateRoot_eq_ok_iff {snapshot : DepositTreeSnaps
         -- The root mixes the count, as 32 little-endian bytes, into the climb from the zero leaf.
         (⟨root.toArray⟩ : ByteArray) = mixIn
           ⟨(Cryptography.Merkle.climb (m := Id) (fun _ => DepositMerkleTree.hashPair)
-            ⟨0, count⟩ (DepositMerkleTree.zeroNode 0)
+            { level := 0, index := count } (DepositMerkleTree.zeroNode 0)
             ((List.range depth).map fun i =>
               -- For a set bit, the level takes the next finalized root, counting from the last.
               if count.testBit i then

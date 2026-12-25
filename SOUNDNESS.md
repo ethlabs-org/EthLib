@@ -7496,7 +7496,7 @@ The reserve is loose before Altair: a Phase 0 block pays no proposer for its att
 So it may overstate the drift before Altair; whether it fits the confirmation margin is open at every fork.
 
 From Gloas, a room at genesis and a bound on the anchor's epoch can replace `room`.
-`Execution.confirmedWalk_end_on_honest_heads_of_genesisRoom` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) takes instead, from Gloas, `GenesisRegistryRoom` of the genesis state through the epoch after the horizon.
+`Execution.confirmedWalk_end_on_honest_heads_of_genesisRoom` (`Consensus/Proofs/ConfirmationSafety/FastConfirmationSafety.lean`) takes instead, from Gloas, `GenesisRegistryRoom` of the genesis state through the epoch after the horizon.
 It also takes, from Gloas, `anchorInHorizon`, that the anchor's epoch is at most the epoch after the horizon.
 Its premises place no honest event at or before the limit, so it cannot derive that bound from the stores, as the a priori endpoints below do.
 `anchorRegistryRoom_of_run` (`Consensus/Proofs/ForkChoice/BlockRuns.lean`) carries the room along the run from genesis to the anchor.
@@ -11731,7 +11731,7 @@ It also needs the first slot after the epoch to fit, and the bound on the slot o
 `dutiesResponse_ptc_error_code` follows: such an answer fails only with code 400.
 `dutiesResponse_ptc_error` does not ask the epoch to be within the seed lookahead, so it covers the code 400 that an epoch past it gets.
 That error is reachable only at the next epoch, under a preset whose seed lookahead is zero.
-`assignedProposers_of_chainSteps` (`Consensus/Proofs/Transition/AssignedProposers.lean`) shows that, from Fulu, each entry of the lookahead names a validator of the registry.
+`assignedProposers_of_chainSteps` (`Consensus/Proofs/Transition/AssignedProposersRun.lean`) shows that, from Fulu, each entry of the lookahead names a validator of the registry.
 It holds along any chain from a state that has this property, as every state before Fulu has (`AssignedProposers.of_lt_fusaka`).
 `dutiesResponse_proposer_error_code_of_chainSteps` (`Consensus/Proofs/BeaconApi/DutiesReachable.lean`) follows: at the last state of such a chain, from Fulu, a proposer answer that fails has code 400.
 `Run.assignedProposers` and `dutiesResponse_proposer_error_code_of_run` are the case of a run from the Phase 0 genesis state of deposits.

@@ -75,7 +75,8 @@ structure EthSession where
 
 /-- The session at its start, before any message, on a negotiated version. -/
 def EthSession.init (version : EthVersion) : EthSession :=
-  ⟨version, none, false, [], [], [], []⟩
+  { version, remoteStatus := none, statusSent := false, pendingRequests := [], sentTxs := []
+    receivedTxs := [], announcedTxs := [] }
 
 /-- The hashes that this node sent, and that the peer sent or announced.
 

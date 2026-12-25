@@ -183,7 +183,8 @@ abbrev CheckInclusionRun.result {fork : Fork} {chainId : UInt64} {env : BlockEnv
   -- The sender and the intrinsic gas of the run, and the blob gas of the transaction.
   --
   -- The price per gas is the effective gas price at the base fee of the block.
-  ⟨run.sender, run.intrinsicGas, effectiveGasPrice (baseFeeOf env) tx, calculateTotalBlobGas tx⟩
+  { sender := run.sender, intrinsicGas := run.intrinsicGas
+    gasPrice := effectiveGasPrice (baseFeeOf env) tx, blobGasUsed := calculateTotalBlobGas tx }
 
 /-- The gas and the blob gas of the transaction fit in what the block has left. -/
 theorem CheckInclusionRun.checkBlockGas_ok {fork : Fork} {chainId : UInt64}

@@ -255,9 +255,9 @@ Each branch keeps its last nodes, one per level on the path from the index to th
 def normalizedClaim (gindex : Nat) (firstLeaf : Vector UInt8 32)
     (firstBranch : List (Vector UInt8 32)) (secondLeaf : Vector UInt8 32)
     (secondBranch : List (Vector UInt8 32)) : BranchClaim :=
-  ⟨gindex % 2 ^ Nat.log2 gindex, firstLeaf,
-    firstBranch.drop (firstBranch.length - Nat.log2 gindex), secondLeaf,
-    secondBranch.drop (secondBranch.length - Nat.log2 gindex)⟩
+  { index := gindex % 2 ^ Nat.log2 gindex, firstLeaf
+    firstBranch := firstBranch.drop (firstBranch.length - Nat.log2 gindex), secondLeaf
+    secondBranch := secondBranch.drop (secondBranch.length - Nat.log2 gindex) }
 
 /-- Two different leaves whose normalized branches pass at one index and one root win. -/
 theorem branchWins_of_isValidNormalizedMerkleBranch {gindex : Nat}

@@ -235,7 +235,7 @@ def decodeE2hs (bytes : ByteArray) : Except E2hsError E2hs := do
     offsets.getD i 0 ≠ (starts.getD (1 + 3 * i) 0 : Int)
   if let some i := misplaced then throw (.blockOffset i)
   let blocks ← readE2hsBlocks index.startingNumber 0 none triples
-  return ⟨index.startingNumber, index.offsets, blocks, others⟩
+  return { startingNumber := index.startingNumber, offsets := index.offsets, blocks, others }
 
 /-- The name of a file: the network, the era, and the short hash of its last block. -/
 def e2hsFileName (network : String) (e2hs : E2hs) : String :=
@@ -260,11 +260,13 @@ def e2hsBlockRecords (i : Nat) (block : E2hsBlock) : Except E2hsError (List Reco
   -- The header and its proof must fit the limits of their SSZ lists.
   if h : block.header.data.size ≤ MAX_HEADER_LENGTH then
     if p : block.proof.data.size ≤ MAX_HEADER_PROOF_LENGTH then
-      let withProof : HeaderWithProof := ⟨⟨block.header.data, h⟩, ⟨block.proof.data, p⟩⟩
+      let withProof : HeaderWithProof :=
+        { header := ⟨block.header.data, h⟩, proof := ⟨block.proof.data, p⟩ }
       let withProof ← (Ssz.SszType.encode withProof).mapError (.ssz i)
       -- `block-tuple := CompressedHeaderWithProof | CompressedBody | CompressedReceipts`.
-      return [⟨COMPRESSED_HEADER_WITH_PROOF, frames withProof⟩,
-        ⟨COMPRESSED_BODY, frames block.body⟩, ⟨COMPRESSED_RECEIPTS, frames block.receipts⟩]
+      return [{ type := COMPRESSED_HEADER_WITH_PROOF, data := frames withProof },
+        { type := COMPRESSED_BODY, data := frames block.body },
+        { type := COMPRESSED_RECEIPTS, data := frames block.receipts }]
     else throw (.ssz i (.overLimit MAX_HEADER_PROOF_LENGTH block.proof.size))
   else throw (.ssz i (.overLimit MAX_HEADER_LENGTH block.header.size))
 
@@ -295,9 +297,10 @@ def encodeE2hs (e2hs : E2hs) : Except E2hsError ByteArray := do
   unless e2hs.startingNumber < 2 ^ 64 do throw (.e2store (.startTooLarge e2hs.startingNumber))
   -- A file is the Version record, three records per block, the other records, and the index.
   let groups ← e2hsBlocksRecords 0 e2hs.blocks
-  let front := (⟨E2store.VERSION, .empty⟩ :: groups.flatten) ++ e2hs.others
+  let front := ({ type := E2store.VERSION, data := .empty } :: groups.flatten) ++ e2hs.others
   -- `block-index := starting-number | index | index | index ... | count`.
-  let index := E2store.encodeIndex ⟨e2hs.startingNumber, e2hsOffsets groups⟩
-  (E2store.encode (front ++ [⟨BLOCK_INDEX, index⟩])).mapError .e2store
+  let index := E2store.encodeIndex { startingNumber := e2hs.startingNumber
+                                     offsets := e2hsOffsets groups }
+  (E2store.encode (front ++ [{ type := BLOCK_INDEX, data := index }])).mapError .e2store
 
 end EthLib.Execution.History

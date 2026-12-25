@@ -506,7 +506,8 @@ def decodeEre (bytes : ByteArray) : Except EreError Ere := do
     let root ← preMergeRoot blocks
     unless root = accumulator do throw (.accumulator root accumulator)
     return accumulator
-  return ⟨index.startingNumber, components, index.offsets, blocks, others, accumulator⟩
+  return { startingNumber := index.startingNumber, components, offsets := index.offsets, blocks
+           others, accumulator }
 
 /-! ### The writer -/
 
@@ -522,11 +523,11 @@ def encodeDynamicIndex (index : DynamicIndex) : ByteArray :=
 
 The proof of block 0, which the reader keeps unread, is written back as it was read. -/
 def ereProofRecord (i : Nat) : EreProof → Except EreError Record
-  | .genesis data => .ok ⟨PROOF, data⟩
+  | .genesis data => .ok { type := PROOF, data }
   -- `snappyFramed(rlp([proof-type, ssz(...)]))`.
   | .typed proofType object => do
     let bytes ← (Rlp.encode (.list [.scalar proofType.toNat, .bytes object])).mapError (.rlp i)
-    return ⟨PROOF, Networking.Snappy.encodeFrames bytes⟩
+    return { type := PROOF, data := Networking.Snappy.encodeFrames bytes }
 
 /-- The Proof records of the blocks from the block `i` on, for the blocks that hold one. -/
 def ereProofRecords : Nat → List EreBlock → Except EreError (List Record)
@@ -554,13 +555,14 @@ Each part is in Snappy framing, and each total difficulty is 32 bytes, little-en
 def ereRuns (blocks : List EreBlock) : Except EreError EreRuns := do
   let frames := Networking.Snappy.encodeFrames
   return {
-    headers := blocks.map fun block => ⟨COMPRESSED_HEADER, frames block.header⟩
-    bodies := blocks.map fun block => ⟨COMPRESSED_BODY, frames block.body⟩
+    headers := blocks.map fun block => { type := COMPRESSED_HEADER, data := frames block.header }
+    bodies := blocks.map fun block => { type := COMPRESSED_BODY, data := frames block.body }
     receipts := blocks.filterMap fun block =>
-      block.receipts.map fun receipts => ⟨COMPRESSED_SLIM_RECEIPTS, frames receipts⟩
+      block.receipts.map fun receipts => { type := COMPRESSED_SLIM_RECEIPTS
+                                           data := frames receipts }
     proofs := ← ereProofRecords 0 blocks
     totalDifficulties := blocks.filterMap fun block => block.totalDifficulty.map fun td =>
-      ⟨TOTAL_DIFFICULTY, ⟨(ByteOrder.toLE 32 td.toNat).toArray⟩⟩ }
+      { type := TOTAL_DIFFICULTY, data := ⟨(ByteOrder.toLE 32 td.toNat).toArray⟩ } }
 
 /-- The parts that the runs hold, by their types, in the order of the index, as the reader finds. -/
 def EreRuns.components (runs : EreRuns) : List UInt16 :=
@@ -569,10 +571,11 @@ def EreRuns.components (runs : EreRuns) : List UInt16 :=
 /-- The records of an ere file before its index, with these runs of the parts of its blocks. -/
 def ereFrontRecords (ere : Ere) (runs : EreRuns) : List Record :=
   -- The AccumulatorRoot record, if any, comes right before the index.
-  let acc := ere.accumulator.toList.map fun root => (⟨ACCUMULATOR, ⟨root.toArray⟩⟩ : Record)
+  let acc := ere.accumulator.toList.map fun root =>
+    ({ type := ACCUMULATOR, data := ⟨root.toArray⟩ } : Record)
   -- The runs come in the order header, body, receipts, proofs, total difficulties.
-  (⟨E2store.VERSION, .empty⟩ :: runs.headers) ++ runs.bodies ++ runs.receipts ++ runs.proofs ++
-    runs.totalDifficulties ++ ere.others ++ acc
+  ({ type := E2store.VERSION, data := .empty } :: runs.headers) ++ runs.bodies ++
+    runs.receipts ++ runs.proofs ++ runs.totalDifficulties ++ ere.others ++ acc
 
 /-- The offsets of the index of an ere file, for the runs of records that the writer makes.
 
@@ -618,8 +621,12 @@ def encodeEre (ere : Ere) : Except EreError ByteArray := do
   unless ere.startingNumber < 2 ^ 64 do throw (.e2store (.startTooLarge ere.startingNumber))
   let runs ← ereRuns ere.blocks
   -- The index names the parts that the runs hold.
-  let index := encodeDynamicIndex ⟨ere.startingNumber, runs.components.length, ereOffsets ere runs⟩
-  (E2store.encode (ereFrontRecords ere runs ++ [⟨DYNAMIC_BLOCK_INDEX, index⟩])).mapError .e2store
+  let index := encodeDynamicIndex { startingNumber := ere.startingNumber
+                                    componentCount := runs.components.length
+                                    offsets := ereOffsets ere runs }
+  (E2store.encode
+    (ereFrontRecords ere runs ++ [{ type := DYNAMIC_BLOCK_INDEX, data := index }])).mapError
+    .e2store
 
 /-! ### The name of a file -/
 

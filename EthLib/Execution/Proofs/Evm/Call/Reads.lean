@@ -123,8 +123,8 @@ private theorem accessDelegation_of_delegate {evm after : Evm fork Meter} {addre
     -- The delegate holds a code `delegateCode`.
     ∃ delegateCode, (evm.state.getAccountCode delegate).mapError EvmError.state = .ok delegateCode ∧
       -- The callee runs that code at the delegate, as delegated, at the price of its access.
-      callee = ⟨delegate, delegateCode, true,
-        accountAccessCost fork (accessAddress evm delegate).1⟩ ∧
+      callee = { codeAddress := delegate, code := delegateCode, delegated := true
+                 accessCost := accountAccessCost fork (accessAddress evm delegate).1 } ∧
       -- The frame is the frame after the access to the delegate, with its account read recorded.
       after = recordAccountRead (accessAddress evm delegate).2 delegate := by
   unfold accessDelegation at h

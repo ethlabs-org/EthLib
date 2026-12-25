@@ -467,8 +467,8 @@ abbrev ApplyTransactionRun.result {env : BlockEnvironment fork} {index : Nat}
     logs := before.logs ++ run.out.logs.toList
     -- The result holds the message output, the gas before the refund, the error and simulated logs.
     transactionResults := before.transactionResults ++
-      [⟨run.out.messageOutput, run.out.gasBeforeRefund, run.out.error,
-        run.out.simulatedLogs.toList⟩] }
+      [{ output := run.out.messageOutput, gasBeforeRefund := run.out.gasBeforeRefund,
+         error := run.out.error, simulatedLogs := run.out.simulatedLogs.toList }] }
 
 /-- A transaction that enters the body gives a run whose result is the output it returns. -/
 theorem applyTransaction_steps {env : BlockEnvironment fork} {index : Nat}

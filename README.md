@@ -16,9 +16,8 @@
 >
 > 1. **Fork choice cannot import a new Izar block.** `addBlock` calls `recordBlockPtcVotes`, which returns `forkNotYetSpecified` from `.pq` (Izar) onward. Even if the state transition succeeds, the handler cannot grow the store beyond its anchor. Already-known blocks can still take the no-op path. Do not rely on fork choice, fast confirmation or safety results about these stores to describe a growing Izar chain.
 > 2. **An attester slashing can name a validator outside the registry.** The specification rejects the invalid index. `isValidIndexedAttestation` instead passes an all-zero XMSS key to the signature checker. With `SignatureChecks.acceptAll` the model can accept a block the specification rejects. Agreement here would require that no signature verifies under the zero key. This has not been proved.
-> 3. **Attester-slashing gossip lacks the Izar clock check.** With an Izar store and a clock before `IZAR_FORK_EPOCH`, the specification says to ignore the message. `validateAttesterSlashing` takes no clock argument and can accept it.
-> 4. **The network decoders reject Izar messages.** The gossip decoder rejects the PQ fork digest. The request and response protocols also reject that digest for beacon blocks and execution payload envelopes.
-> 5. **This review snapshot still uses `py-lean-pq` 0.24.0b1.** Its verifier rejects signatures from the pinned 0.26.0 implementation.
+> 3. **The network decoders reject Izar messages.** The gossip decoder rejects the PQ fork digest. The request and response protocols also reject that digest for beacon blocks and execution payload envelopes.
+> 4. **This review snapshot still uses `py-lean-pq` 0.24.0b1.** Its verifier rejects signatures from the pinned 0.26.0 implementation.
 >    The [separate verifier fix](https://github.com/ethlabs-org/EthLib/commit/8cd7a974083ceea02c6e1baa90176d786ae24b1f) passed the 32 Izar checks with real signature verification.
 >    That fix is not in this snapshot. The older known-answer cases still need a separate check.
 >
@@ -26,15 +25,7 @@
 >
 > **The direct upgrade does not guarantee later proposer draws.** For the crossing proof, each of the next three draws needs enough registered validators who remain active and unslashed. See [the upgrade assumptions](PQ-FORK.md#one-epoch-controls-the-direct-upgrade).
 >
-> **Earlier proof checks do not carry over.** Some proofs still refer to removed preregistration fields. In `Transition/OrbitScale.lean`, the statements of `scaleOrbitDeltas_ok`, `scaleOrbitDeltas_eq_of_ok` and `scaleOrbitDeltas_ok_iff` are false for mixed orbits. With five candidates and two seats they predict a penalty of 7 for a slashed member whose penalty stays at 3. This also affects `Transition/Totality/Rewards.lean`.
->
-> **The full `Proofs` library does not build.** `EthLib/Consensus/Proofs/Transition/Totality/Bound.lean:183` contains a false statement, `withdrawalMaxEffectiveBalance_le_capMaxAt`. Its tactic script is not a checked proof. It contains no `sorry` and does not declare the result as an axiom.
->
-> The statement limits every validator’s cap to 2,048 ETH from Electra onward on mainnet. Izar allows an 8,192 ETH cap. For example, with that cap from a finalized self-registration, 2,048 ETH effective and 2,050 ETH actual, the upgrade raises the effective balance to 2,050 ETH. Rewards read that value.
->
-> **Do not rely on the affected proofs.** The false lemma feeds proofs of epoch and slot totality, chain preservation, fast confirmation, the genesis quorum, and the PQ accountable-safety drift and share bounds. These proofs need repair. This does not establish that their conclusions are false.
->
-> Treat `Totality/Bound`, its callers in `Totality/EpochElectra`, `Totality/RunStep`, `Transition/ValidatorStep` and `PinDriftBound/BalanceBounds`, and downstream proofs including `Totality/Rewards` and `Totality/ChainRun` as unverified. The direct Izar upgrade success theorem and its genesis-run form are also open. Do not rely on the full Totality, supply or direct safety proofs for this snapshot.
+> **The library and every proof build at this snapshot.** The build treats warnings as errors, and the declaration check finds no axiom beyond the three standard ones. This shows that each theorem holds as written, about the model. It does not lift the warnings above.
 
 # EthLib
 

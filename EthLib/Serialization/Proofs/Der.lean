@@ -29,7 +29,8 @@ open EthLib.Base
 
 /-- A header moved `a` octets later. -/
 private def shift (a : Nat) (h : Header) : Header :=
-  ⟨h.tag, h.encodingStart + a, h.contentStart + a, h.contentEnd + a⟩
+  { tag := h.tag, encodingStart := h.encodingStart + a, contentStart := h.contentStart + a
+    contentEnd := h.contentEnd + a }
 
 /-- A header at an offset is the header at the start of the bytes from there, shifted back. -/
 private theorem headerAt_shift {input : ByteArray} {stop : Nat} (pos : Nat)

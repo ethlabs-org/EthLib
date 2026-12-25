@@ -127,7 +127,7 @@ variable {F}
 
 /-- The state of the game against key `i` alone: the same hashes, and the requests to `i`. -/
 def MultiState.toState (i : Fin n) (st : MultiState n F G₁ M) : State F G₁ M :=
-  ⟨st.msg.toState i, st.key⟩
+  { msg := st.msg.toState i, key := st.key }
 
 /-- Answer the oracles against `n` keys with those of key `i` alone and known keys `b`. -/
 def guessImpl (i : Fin n) (b : Fin n → F) :
@@ -259,7 +259,8 @@ private theorem run_impl_guess
             (guessProofs g₁ i b (a • t • g₂) >>=
               multiRun adversary fun j => Function.update b i a j • g₁)).run
             -- The key part starts with the honest key `a g1` and its scalar `t`, after one call.
-            ⟨Security.MultiState.init, ⟨[(a • g₁, t)], [], 1⟩⟩ := by
+            { msg := Security.MultiState.init
+              key := { table := [(a • g₁, t)], signed := [], calls := 1 } } := by
   have hcoins := fun {α : Type} (p : ProbComp α) =>
     Security.run_simulateQ_liftM_of_coins (impl (M := M) (G₁ := G₁) g₂ a) (fun _ _ => rfl) p
   have hpk : ∀ i (b : Fin n → F), Function.update (fun j => b j • g₁) i (a • g₁) =

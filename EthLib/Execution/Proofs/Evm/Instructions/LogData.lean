@@ -238,8 +238,9 @@ theorem logStep_cons {evm : Evm fork Meter} {start size : U256}
         -- Memory grows to cover the range.
         let memory := memoryExtend evm.memory growth.expandBy
         -- The log holds the current account, the topics top first, and the range of grown memory.
-        let log : Log := ⟨evm.message.currentTarget, words.map U256.toBeBytes,
-          memoryReadBytes memory start.toNat size.toNat⟩
+        let log : Log := { address := evm.message.currentTarget
+                           topics := words.map U256.toBeBytes
+                           data := memoryReadBytes memory start.toNat size.toNat }
         return { evm with
           -- The operands leave the stack.
           stack := ⟨rest, by
