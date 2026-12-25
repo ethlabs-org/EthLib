@@ -7212,6 +7212,14 @@ Not yet released.
 
 ### Changes that break callers
 
+- In Lean, the exact-once release of a funded slot payment now pairs the slot with its own queued withdrawal (part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
+  The conclusions of `Run.slotPaymentReleasedOnce_or_cancelled_of_quorum` (`Consensus/Proofs/ProposerPayment.lean`) and `Execution.slotPaymentReleasedOnce_or_cancelled_of_included_votes` (`Consensus/Proofs/ForkChoice/ProposerPayment.lean`) change, and their premises stay.
+  Where the payment is released, they gave `openWithdrawal first gloas slot ∈ queued ++ more.map (openWithdrawal middle gloas)`.
+  They now give `(slot, openWithdrawal first gloas slot) ∈ (released ++ more).zip (queued ++ more.map (openWithdrawal middle gloas))`.
+  So the slot and its withdrawal stand at the same place of the two lists.
+  For a proof `paired` of the new form, `(List.of_mem_zip paired).2` proves the earlier one.
+  `PaymentRun.length_eq` (new, `Consensus/Proofs/Transition/PaymentReleaseRun.lean`) states that a run queues one withdrawal for each payment that it releases.
+
 - In Lean and in the Python bindings, the events of the fork choice no longer fail on the old head block when an invalid payload removes it ([#7285](https://github.com/ethereum/EthLib/pull/7285)).
   The depth of the reorganization is measured on the blocks of the earlier store.
   On the pinned case `bellatrix/sync/optimistic/pyspec_tests/from_syncing_to_invalid` they give a head event and a reorganization of depth 3, which the Python suite checks.
