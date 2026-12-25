@@ -26,7 +26,7 @@ Attesters earn on their base, on what they were paid, and on what slashings paid
 
 A slashing pays a fixed share of a stake that the payments can have raised. -/
 def WindowRecurrence (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
-  OnWindow config checks preset fun {x y} tail px _ _ W A events =>
+  OnWindow config checks preset fun {x _} tail px _ _ W A events =>
     let o := stakeSeen config x px
     ∀ T, rootSpend config preset o W < Nat.sqrt T → FlooredBefore tail T →
       creditsOf .rewards events * Nat.sqrt T ≤ earned config preset o W A +
@@ -94,7 +94,7 @@ theorem totalFloored_of_lost
   -- Each total before the end is at least the floor, which is the kept stake over `d` here.
   have floor : FlooredBefore tail (keptBeforeFlags config preset (stakeSeen config x px)
       (high + 1 - (getCurrentEpoch x.state).toNat) A / d) := by
-    intro m n' pre step rest split mTotal mOk
+    intro m _ pre step rest split mTotal mOk
     subst split
     have later : runLength pre < n := by
       have : runLength (pre.snoc step) = runLength pre + 1 := rfl
