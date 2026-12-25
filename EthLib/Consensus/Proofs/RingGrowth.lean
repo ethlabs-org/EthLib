@@ -263,12 +263,15 @@ def totalFloor (config : Config) (preset : Preset) (d : Nat) (o : StakeSeen) (W 
 
 /-- **What the attesting stake can reach over `W` epochs, when the churns read a stake `A`.**
 
-The rewards are cut at `2^64`, which no total reaches, so the growth stays monotone in `A`. -/
+The rewards are cut at `2^64`, which no total reaches, so the growth stays monotone in `A`.
+
+A total balance is never below one increment, so neither is the growth. -/
 def ringGrowth (config : Config) (preset : Preset) (o : StakeSeen) (W A : Nat) : Nat :=
   let root := Nat.sqrt (totalFloor config preset floorDivisor o W A)
-  o.ring + preset.upwardBand * config.CORE_SIZE.toNat + entriesWithin config preset o W A +
-    fundedWithin config preset o W A +
-    min (2 ^ 64) (slashingWithin config preset o W A root + paidWithin config preset o W A root)
+  max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    (o.ring + preset.upwardBand * config.CORE_SIZE.toNat + entriesWithin config preset o W A +
+      fundedWithin config preset o W A +
+      min (2 ^ 64) (slashingWithin config preset o W A root + paidWithin config preset o W A root))
 
 /-! ## The growth is monotone in the stake that the churns read -/
 
