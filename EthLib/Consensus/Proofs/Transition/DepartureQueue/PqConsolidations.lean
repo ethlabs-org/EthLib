@@ -58,7 +58,8 @@ private theorem ConsAppended.append {fork : Fork} {electra : .pectra ≤ fork}
     ConsAppended electra s u (first ++ second) (a ++ b) :=
   ⟨by rw [two.1, one.1, List.append_assoc], by rw [List.map_append, List.map_append, one.2, two.2]⟩
 
-/-- Each call books its source at the source's effective balance at `s`, or the source is new.
+/-- Each call books its source at the source's effective balance at `s`, with no exit set there,
+or the source is new.
 
 Unless the call's epoch is the far future, the source exits at it in `t`.
 
@@ -66,7 +67,9 @@ The withdrawal delay after the call's epoch fits an epoch. -/
 def ConsBooked (config : Config) {fork : Fork} (s t : BeaconState preset fork)
     (calls : List (IndexedDepartureCall preset config)) : Prop :=
   ∀ called ∈ calls, ∀ i, called.index = some i →
-    (effectiveAt ⟨fork, s⟩ i = called.call.amount.toNat ∨ s.validators.data.size ≤ i) ∧
+    ((effectiveAt ⟨fork, s⟩ i = called.call.amount.toNat ∧
+        ∀ v, s.validators.data[i]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH) ∨
+      s.validators.data.size ≤ i) ∧
     (called.call.epoch ≠ FAR_FUTURE_EPOCH →
       ∃ w, t.validators.data[i]? = some w ∧ w.exitEpoch = called.call.epoch) ∧
     called.call.epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64
@@ -82,17 +85,24 @@ private theorem ConsBooked.after {fork : Fork} {s t u : BeaconState preset fork}
   obtain ⟨later, read, kept⟩ := life.validators i w found
   exact ⟨later, read, (kept.exitEpoch (by rw [same]; exact far)).trans same⟩
 
-/-- Bookings stay booked after an earlier part that keeps effective balances. -/
+/-- Bookings stay booked after an earlier part that keeps effective balances and assigned exits.
+
+An exit set before the part would still be set after it. -/
 private theorem ConsBooked.before {fork : Fork} {s t u : BeaconState preset fork}
     {calls : List (IndexedDepartureCall preset config)} (booked : ConsBooked config t u calls)
-    (grows : s.validators.data.size ≤ t.validators.data.size) (effective : EffectiveKept s t) :
-    ConsBooked config s u calls := by
+    (grows : s.validators.data.size ≤ t.validators.data.size) (effective : EffectiveKept s t)
+    (life : RegistryLifecycle s t) : ConsBooked config s u calls := by
   intro called member i named
   obtain ⟨amount, exit, fits⟩ := booked called member i named
   refine ⟨?_, exit, fits⟩
   by_cases inside : i < s.validators.data.size
-  · rcases amount with amount | beyond
-    · exact .inl ((effective i inside).symm.trans amount)
+  · rcases amount with ⟨amount, unset⟩ | beyond
+    · refine .inl ⟨(effective i inside).symm.trans amount, fun v found => ?_⟩
+      by_contra assigned
+      obtain ⟨w, read, kept⟩ := life.validators i v found
+      have same := kept.exitEpoch assigned
+      rw [unset w read] at same
+      exact assigned same.symm
     · omega
   · exact .inr (Nat.le_of_not_lt inside)
 
@@ -159,7 +169,8 @@ private theorem PqConsSites.trans {fork : Fork} {electra : .pectra ≤ fork}
     simp only [getCurrentEpoch, one.kept.active.1]
   refine ⟨one.kept.trans two.kept, one.frame.trans two.frame, ⟨first ++ later, a ++ b, ?_,
     firstAppended.append laterAppended, ?_, (firstBooked.after two.life).append
-      (laterBooked.before one.kept.grows one.kept.effective)⟩, one.life.trans two.life⟩
+      (laterBooked.before one.kept.grows one.kept.effective one.life)⟩,
+    one.life.trans two.life⟩
   · simpa only [List.map_append] using firstTrace.append laterTrace
   · intro called member
     rcases List.mem_append.mp member with member | member
@@ -297,8 +308,12 @@ private theorem PqConsSites.request {fork : Fork} (electra : .pectra ≤ fork)
       have same : run.result.validators = run.written.validators := rfl
       rw [same, written, Option.some.injEq] at nextAt
       subst nextAt
-      refine ⟨.inl ?_, fun _ => ⟨_, getValidator_eq_ok_iff.mp nextRead, nextExit⟩, ?_⟩
+      refine ⟨.inl ⟨?_, fun v found => ?_⟩,
+        fun _ => ⟨_, getValidator_eq_ok_iff.mp nextRead, nextExit⟩, ?_⟩
       · simp [effectiveAt, accepted.sourceAt, amount]
+      · rw [accepted.sourceAt, Option.some.injEq] at found
+        subst found
+        exact accepted.sourceStays
       · have fits := (Uint64.addChecked_ok_iff.mp run.withdrawalOk).1
         rw [← nextExit]
         exact fits
@@ -422,7 +437,8 @@ private theorem block_cons_pq {fork : Fork} (pq : .pq ≤ fork)
     exact header.trans (executed.trans revealed)
   refine ⟨toResult.trans opsSites.kept, inputFrame.trans opsSites.frame, ⟨parentCalls ++ opCalls,
     a ++ b, ?_, ⟨?_, ?_⟩, ?_, (parentBooked.after (headLife.trans opsSites.life)).append
-      (opBooked.before toResult.grows toResult.effective)⟩,
+      (opBooked.before toResult.grows toResult.effective
+        (parentSites.life.trans headLife))⟩,
     parentSites.life.trans (headLife.trans opsSites.life)⟩
   · rw [headFields.1, headFields.2] at opTrace
     rw [List.map_append]
@@ -490,7 +506,9 @@ private theorem step_cons_pq {x y : ForkedBeaconState preset}
       (∀ called ∈ calls, getConsolidationChurnLimit config x.state = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch x.state) = .ok called.call.first) ∧
       ∀ called ∈ calls, ∀ i, called.index = some i →
-        (effectiveAt x i = called.call.amount.toNat ∨ x.state.validators.data.size ≤ i) ∧
+        ((effectiveAt x i = called.call.amount.toNat ∧
+            ∀ v, x.state.validators.data[i]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH) ∨
+          x.state.validators.data.size ≤ i) ∧
         (called.call.epoch ≠ FAR_FUTURE_EPOCH →
           ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch = called.call.epoch) ∧
         called.call.epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 := by
@@ -533,7 +551,7 @@ private theorem step_cons_pq {x y : ForkedBeaconState preset}
 It is `Run.consolidationQueue_pq` with one more fact for each call that names a source `i`.
 
 - Some step of the run books it: the call's amount is `i`'s effective balance at the step's
-  input, or `i` is not yet in the registry there.
+  input, where `i` has no exit set, or `i` is not yet in the registry there.
 - Unless the call's epoch is the far future, `i` exits at it at the end of the run.
 - The withdrawal delay after the call's epoch fits an epoch. -/
 theorem _root_.EthLib.Consensus.Run.consolidationQueue_pq_booked {x y : ForkedBeaconState preset}
@@ -561,7 +579,9 @@ theorem _root_.EthLib.Consensus.Run.consolidationQueue_pq_booked {x y : ForkedBe
         (∃ (a b : ForkedBeaconState preset) (pre : Run config checks x a)
           (step : Step config checks a b) (rest : Run config checks b y),
           (pre.snoc step).append rest = tail ∧
-            (effectiveAt a i = called.call.amount.toNat ∨ a.state.validators.data.size ≤ i)) ∧
+            ((effectiveAt a i = called.call.amount.toNat ∧
+                ∀ v, a.state.validators.data[i]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH) ∨
+              a.state.validators.data.size ≤ i)) ∧
         (called.call.epoch ≠ FAR_FUTURE_EPOCH →
           ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch = called.call.epoch) ∧
         called.call.epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 := by
@@ -586,7 +606,9 @@ theorem _root_.EthLib.Consensus.Run.consolidationQueue_pq_booked {x y : ForkedBe
           (∃ (a b : ForkedBeaconState preset) (pre : Run config checks x a)
             (step : Step config checks a b) (rest : Run config checks b y),
             (pre.snoc step).append rest = tail ∧
-              (effectiveAt a i = called.call.amount.toNat ∨ a.state.validators.data.size ≤ i)) ∧
+              ((effectiveAt a i = called.call.amount.toNat ∧
+                  ∀ v, a.state.validators.data[i]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH) ∨
+                a.state.validators.data.size ≤ i)) ∧
           (called.call.epoch ≠ FAR_FUTURE_EPOCH →
             ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch = called.call.epoch) ∧
           called.call.epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64
