@@ -708,7 +708,7 @@ A slot keeps the size of the registry.
 
 A block appends validators only in its operations, with no epoch assigned. -/
 private theorem Step.new_exits_unassigned_beforeElectra {m n : ForkedBeaconState preset}
-    (step : Step config checks m n) (early : m.fork < .pectra) :
+    (step : Step config checks m n) (early : m.fork < .pectra) (late : n.fork < .pq) :
     ∀ (i : ℕ) (w : Validator), m.state.validators.data.size ≤ i →
       n.state.validators.data[i]? = some w → w.exitEpoch = FAR_FUTURE_EPOCH := by
   cases step with
@@ -721,11 +721,7 @@ private theorem Step.new_exits_unassigned_beforeElectra {m n : ForkedBeaconState
       · rw [processEpoch_size_beforeElectra early epochedOk, cachedEq]
       · rw [same, cachedEq]
     have upgraded : n.state.validators.data.size = m.state.validators.data.size :=
-      (processUpgrades_induction (config := config) (checks := checks)
-        (forked := ⟨m.fork, run.result⟩) (after := n)
-        (property := fun post => post.state.validators.data.size = m.state.validators.data.size)
-        (fun {_ _} held next => (upgradeNext_validators_size_eq next).trans held)
-        epoched upgrades)
+      (processUpgrades_validators_size upgrades (.of_lt_pq late)).trans epoched
     intro i w large found
     have := (Array.getElem?_eq_some_iff.mp found).1
     omega
@@ -746,7 +742,7 @@ private theorem Step.new_exits_unassigned_beforeElectra {m n : ForkedBeaconState
         exact found
     exact (fresh i v (by simp only at same; rw [same]; exact large) lastFound).2
 
-/-- Take a run from genesis whose steps all start before Electra.
+/-- Take a run from genesis whose steps all start before Electra, and that ends before PQ.
 
 Along it, each assigned exit has a charge of its validator, at most `MAX_EFFECTIVE_BALANCE`.
 
@@ -754,13 +750,20 @@ The validator exists with no exit at the input of the step that assigns it.
 
 So the step charges the effective balance there, which the pre-Electra cap bounds. -/
 private theorem Run.exit_charge_beforeElectra {g y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state, and the preset orders its effective-balance caps.
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    -- A run goes from `g` to `y`.
     (run : Run config checks g y)
+    -- Each step of the run starts before Electra, and `y` is before Izar.
     (before : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
-      run.Contains step → u.fork < .pectra)
+      run.Contains step → u.fork < .pectra) (late : y.fork < .pq)
+    -- The validator at index `i` of `y` is `v`.
     (i : ℕ) (v : Validator) (found : y.state.validators.data[i]? = some v)
+    -- It has an assigned exit.
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    -- Some departure charge of the run is of `i`.
     ∃ c ∈ run.departureCharges, c.index = i ∧
+      -- Its amount is at most the largest effective balance before Electra.
       c.amount ≤ preset.MAX_EFFECTIVE_BALANCE.toNat := by
   induction run generalizing v with
   | nil => exact absurd (genesis_noExits genesis i v found) assigned
@@ -770,7 +773,7 @@ private theorem Run.exit_charge_beforeElectra {g y : ForkedBeaconState preset}
     | none =>
       have large : middle.state.validators.data.size ≤ i :=
         Nat.not_lt.mp fun inside => by simp [Array.getElem?_eq_getElem inside] at old
-      exact absurd (Step.new_exits_unassigned_beforeElectra step middleEarly i v large found)
+      exact absurd (Step.new_exits_unassigned_beforeElectra step middleEarly late i v large found)
         assigned
     | some w =>
       by_cases far : w.exitEpoch = FAR_FUTURE_EPOCH
@@ -786,7 +789,8 @@ private theorem Run.exit_charge_beforeElectra {g y : ForkedBeaconState preset}
             (fun late => (notIzar late).elim) (Array.mem_of_getElem? old)
           simpa only [capMaxAt, notIzar, notElectra, ↓reduceIte] using capped
       · obtain ⟨c, member, index, amount⟩ :=
-          ih (fun later contained => before later (.earlier contained _)) w old far
+          ih (fun later contained => before later (.earlier contained _))
+            (Nat.lt_trans middleEarly (by decide)) w old far
         exact ⟨c, List.mem_append_left _ member, index, amount⟩
 
 /-! ## Validators appended mid-run -/
@@ -854,12 +858,23 @@ private theorem applyPendingDeposit_exits {f : Fork} {s t : BeaconState preset f
 
 /-- From Izar the pending deposits of an epoch keep every exit.
 
-Each validator that they append has no exit, or has the exit at the current epoch. -/
+Each validator that they append has no exit.
+
+Only the pass through the churn can also append one that exits at the current epoch.
+
+The complete Izar state does not run that pass. -/
 private theorem pendingDepositsPq_exits {f : Fork} {s t : BeaconState preset f}
     (pq : .izar ≤ f)
-    (ok : processPendingDeposits config checks s (Nat.le_trans (by decide) pq) = .ok t)
+    (ok : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) = .ok t)
     (holds : AppendedExits s.validators.data.size (getCurrentEpoch s) s) :
     AppendedExits s.validators.data.size (getCurrentEpoch s) t := by
+  unfold processPendingDepositsAtFork at ok
+  split at ok
+  · obtain ⟨_, -, registry, -⟩ := processPendingDepositsIzar_registry ok
+    intro i w le read
+    rw [registry, Array.getElem?_append_right le] at read
+    obtain ⟨_, -, rfl⟩ := List.mem_map.mp (List.mem_toArray.mp (Array.mem_of_getElem? read))
+    exact .inl (by simp [pendingValidator, validatorOfDeposit, validatorOfRounded])
   obtain ⟨run, rfl⟩ := processPendingDeposits_applied ok
   have kept : run.next.slot = s.slot ∧
       AppendedExits s.validators.data.size (getCurrentEpoch s) run.next := by
@@ -924,7 +939,7 @@ private theorem processEpoch_exits_izar {f : Fork} {s t : BeaconState preset f}
     omega
   have atDeposited : AppendedExits s.validators.data.size (getCurrentEpoch s) deposited := by
     have edge := EpochStage.action_cases.mp depositedOk
-    simp only [EpochStage.Edge, electra, ↓reduceDIte, processPendingDepositsAtFork] at edge
+    simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
     have epochEq : getCurrentEpoch reset = getCurrentEpoch s := by
       simp only [getCurrentEpoch, slotEq]
     rw [← size, ← epochEq] at atReset ⊢
@@ -1051,14 +1066,21 @@ private theorem Step.appended_exits {m n : ForkedBeaconState preset}
             (by rw [← upgradeNext_validators_of_electra preElectra next late]; exact found)
         -- Only the upgrade from Heze reaches Izar, and it ends at the tag `.pq`.
         have pq := upgradeNext_pq_of_izar_le next reached
-        obtain ⟨state, rfl, -, sizeEq, each⟩ := upgradeNext_validators_of_pq next pq
+        have fresh := fun {i w} (new : pre.state.validators.data.size ≤ i)
+          (found : post.val.state.validators.data[i]? = some w) =>
+          upgradeNext_new_of_pq next pq new found
+        obtain ⟨state, rfl, -, -, each⟩ := upgradeNext_validators_of_pq next pq
         have stateFar := preFar (by decide : Fork.hegota < .izar)
         have epochEq : getCurrentEpoch state = getCurrentEpoch advanced := by
           simp only [getCurrentEpoch, ← slot]
         rw [← epochEq]
         intro i w large found
         have inside := (Array.getElem?_eq_some_iff.mp found).1
-        have insidePre : i < state.validators.data.size := by omega
+        by_cases insidePre : i < state.validators.data.size
+        case neg =>
+          -- A validator that the upgrade adds has exited at the current epoch.
+          exact .inr (Nat.le_of_eq (congrArg UInt64.toNat
+            (fresh (Nat.le_of_not_lt insidePre) found).2.2.2.1))
         -- The registry before the upgrade has no exit at the appended positions.
         have old := stateFar i _ large (Array.getElem?_eq_getElem insidePre)
         -- The upgrade keeps that exit, or sets it to the current epoch at most.
@@ -1285,7 +1307,7 @@ theorem Run.exitReserveWithin_le_tight {g : ForkedBeaconState preset} {fork : Fo
       obtain ⟨-, ⟨w, found, assigned⟩, -⟩ := Finset.mem_filter.mp member
       -- The exit was assigned before Electra, by a charge of at most `MAX_EFFECTIVE_BALANCE`.
       obtain ⟨charge, charged, index, amount⟩ :=
-        Run.exit_charge_beforeElectra genesis caps (head.snoc crossing) headBefore v.toNat w
+        Run.exit_charge_beforeElectra genesis caps (head.snoc crossing) headBefore xEarly v.toNat w
           found assigned
       have inRun : charge ∈ run.departureCharges := by
         rw [← split, Run.departureCharges_append]

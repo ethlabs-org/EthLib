@@ -287,7 +287,7 @@ theorem payloadInputs_parentSteps {requests : ExecutionRequests preset fork}
     -- From Gloas, settling the payment of the parent takes `state` to `settled`.
     (settledOk : settleParentPayment state gloas = .ok settled)
     -- The deposit requests take `settled` to `deposited`.
-    (depositsOk : requests.deposits.data.toList.foldlM
+    (depositsOk : requests.appliedDeposits.toList.foldlM
       (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
     -- The withdrawal requests take `deposited` to `withdrawn`.
     (withdrawalsOk : requests.withdrawals.data.toList.foldlM
@@ -298,7 +298,7 @@ theorem payloadInputs_parentSteps {requests : ExecutionRequests preset fork}
       (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
       .ok consolidated)
     -- The builder deposit requests take `consolidated` to `builderDeposited`.
-    (buildersOk : (requests.builderDeposits gloas).data.toList.foldlM
+    (buildersOk : (requests.appliedBuilderDeposits gloas).toList.foldlM
       (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
     -- The builder exit requests take `builderDeposited` to `exited`.
     (exitsOk : (requests.builderExits gloas).data.toList.foldlM
@@ -329,8 +329,10 @@ theorem payloadInputs_applyParentExecutionPayload {requests : ExecutionRequests 
     consolidations builders exits
   have allKept : PayloadInputs state requested := by
     apply kept.trans
-    obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
-    constructor <;> rfl
+    exact processParentPqRegistrations_of PayloadInputs .refl (fun one two => one.trans two)
+      (fun _ _ _ => by constructor <;> rfl) (fun run => by
+        obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+        constructor <;> rfl) last
   exact ⟨allKept.slot, allKept.genesisTime, allKept.randaoMixes, allKept.blockRoots,
     allKept.latestExecutionPayloadHeader, allKept.latestBlockHeader, rfl,
     allKept.latestExecutionPayloadBid, allKept.proposerLookahead⟩
@@ -950,8 +952,8 @@ private theorem applyParentExecutionPayload_writeAvailability
     (computed : applyParentExecutionPayload config checks state gloas requests = .ok after) :
     writeCircular (state.executionPayloadAvailability gloas).bits
       state.latestBlockHeader.slot true = .ok (after.executionPayloadAvailability gloas).bits := by
-  obtain ⟨settled, _, _, _, _, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
-    consolidationsOk, buildersOk, exitsOk, -, written, rfl⟩ :=
+  obtain ⟨settled, _, _, _, _, _, registered, _, settledOk, depositsOk, withdrawalsOk,
+    consolidationsOk, buildersOk, exitsOk, registeredOk, written, rfl⟩ :=
     applyParentExecutionPayload_ok computed
   let laws := KeptLaws.eq (σ := BeaconState preset fork) BeaconState.executionPayloadAvailability
   -- A step that writes only the registry keeps the record of payload availability.
@@ -960,7 +962,7 @@ private theorem applyParentExecutionPayload_writeAvailability
     fun step => step.keeps (R := fun s t => t.executionPayloadAvailability =
       s.executionPayloadAvailability) fun _ _ => rfl
   -- The payment keeps the record, and so does each list of requests in turn.
-  have kept : exited.executionPayloadAvailability = state.executionPayloadAvailability :=
+  have kept : registered.executionPayloadAvailability = state.executionPayloadAvailability :=
     laws.trans (show settled.executionPayloadAvailability = state.executionPayloadAvailability by
       rw [settleParentPayment_eq settledOk]) <|
     laws.trans (laws.foldlM (fun _ _ _ s => by
@@ -970,9 +972,14 @@ private theorem applyParentExecutionPayload_writeAvailability
     laws.trans (laws.foldlM (fun _ _ _ s =>
       viaRegistry (writesRegistry_processConsolidationRequest s)) consolidationsOk) <|
     laws.trans (laws.foldlM (fun _ _ _ s => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders s; rfl) buildersOk)
-    (laws.foldlM (fun _ _ _ s => by
+      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders s; rfl) buildersOk) <|
+    laws.trans (laws.foldlM (fun _ _ _ s => by
       obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders s; rfl) exitsOk)
+    (processParentPqRegistrations_of (fun s t => t.executionPayloadAvailability =
+        s.executionPayloadAvailability) (fun _ => rfl) (fun one two => two.trans one)
+      (fun _ _ _ => rfl) (fun run => by
+        obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+        rfl) registeredOk)
   exact kept ▸ written
 
 /-- From Gloas, the step on the parent payload sets the bit of the slot of a full parent. -/

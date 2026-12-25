@@ -197,8 +197,8 @@ theorem processParentExecutionPayload (lawful : BuilderKeyLaw config checks law)
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     BuilderKeysHold law after := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, -, rfl⟩
   · exact held
   -- The payment and the requests of validators keep the builders.
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
@@ -208,7 +208,8 @@ theorem processParentExecutionPayload (lawful : BuilderKeyLaw config checks law)
     (fun _ _ _ before ok => before.processBuilderDepositRequest lawful early ok) consolidated
     buildersOk
   exact (foldlM_ok_invariant (BuilderKeysHold law)
-    (fun _ _ _ before ok => before.processBuilderExitRequest ok) deposited exitsOk).of_eq rfl
+    (fun _ _ _ before ok => before.processBuilderExitRequest ok) deposited exitsOk).of_eq
+    (builderFrame_parentPqRegistrations registeredOk).builders
 
 /-- Before Izar, a block keeps a law of new keys. -/
 theorem processBlock (lawful : BuilderKeyLaw config checks law) (early : fork < .izar)

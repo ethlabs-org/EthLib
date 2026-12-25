@@ -36,6 +36,7 @@ open Base
 
 variable {preset : Preset} {fork : Fork} {config : Config}
   {state after : BeaconState preset fork} {heze : .hegota ≤ fork ∧ fork < .izar}
+  {P : Slot → Array ValidatorPQRegistration → Prop}
 
 /-- From Heze, each validator holds at most one PQ registration. -/
 def OwnersDistinct (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .izar) :
@@ -49,42 +50,68 @@ theorem upgradeToHeze_ownersDistinct {pre : BeaconState preset .glamsterdam}
   obtain rfl := upgradeToHeze_ok_iff.mp ok
   simp [OwnersDistinct, upgradeHezeFields]
 
+/-! ## Steps on the registrations
+
+Each step keeps a property of the slot and the registrations that each write of a request keeps. -/
+
+/-- A property of the slot and the registrations of a Heze state. -/
+def RegistrationsHold (P : Slot → Array ValidatorPQRegistration → Prop)
+    (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .izar) : Prop :=
+  P state.slot (state.validatorPqRegistrations heze).data
+
+/-- A validator PQ registration request changes nothing, or writes one entry at the state's slot. -/
+theorem processValidatorPqRegistrationRequest_written {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequest state heze request = .ok after) :
+    after = state ∨ ∃ registration : ValidatorPQRegistration,
+      after = { state with validatorPqRegistrations := fun _ =>
+        ⟨writtenRegistrations (state.validatorPqRegistrations heze).data registration⟩ } ∧
+      registration.slot = state.slot := by
+  unfold processValidatorPqRegistrationRequest at computed
+  simp only [bind, Except.bind, pure, Except.pure] at computed
+  repeat' split at computed
+  all_goals cases computed
+  all_goals first
+    | exact .inl rfl
+    | exact .inr ⟨_, rfl, rfl⟩
+
 /-- A write of the registry keeps the registrations. -/
 private theorem owners_putValidator {i : Nat} {inside : i < state.validators.data.size}
-    {v : Validator} (held : OwnersDistinct state heze) :
-    OwnersDistinct (state.putValidator i inside v) heze := held
+    {v : Validator} (held : RegistrationsHold P state heze) :
+    RegistrationsHold P (state.putValidator i inside v) heze := held
 
 /-- An exit leaves the registration owners unchanged. -/
-theorem initiateValidatorExit_ownersDistinct {index : ValidatorIndex}
+theorem initiateValidatorExit_registrationsHold {index : ValidatorIndex}
     (computed : initiateValidatorExit config state index = .ok after)
-    (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
-  unfold OwnersDistinct
-  rw [initiateValidatorExit_validatorPqRegistrations computed]
+    (held : RegistrationsHold P state heze) : RegistrationsHold P after heze := by
+  unfold RegistrationsHold
+  rw [initiateValidatorExit_validatorPqRegistrations computed,
+    (frame_initiateValidatorExit computed).slot]
   exact held
 
 /-- Queueing a consolidation keeps the source's registration. -/
-theorem queueConsolidation_ownersDistinct {electra : .pectra ≤ fork}
+theorem queueConsolidation_registrationsHold {electra : .pectra ≤ fork}
     {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
+    (found : state.validators.data[sourceIndex.toNat]? = some source)
     (ok : queueConsolidation config state electra sourceIndex source targetIndex = .ok after)
-    (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
-  unfold OwnersDistinct
-  rw [queueConsolidation_validatorPqRegistrations ok]
+    (held : RegistrationsHold P state heze) : RegistrationsHold P after heze := by
+  unfold RegistrationsHold
+  rw [queueConsolidation_validatorPqRegistrations ok, (frame_queueConsolidation found ok).slot]
   exact held
 
 /-- A setter of one validator keeps the registrations. -/
 private theorem owners_setValidatorAt {i : Nat} {w : Validator}
-    (write : state.setValidatorAt i w = .ok after) (held : OwnersDistinct state heze) :
-    OwnersDistinct after heze := by
+    (write : state.setValidatorAt i w = .ok after) (held : RegistrationsHold P state heze) :
+    RegistrationsHold P after heze := by
   obtain ⟨_, rfl⟩ := setValidatorAt_ok write
   exact held
 
 /-- Slashing initiates an exit, then writes the validator and balances. -/
-theorem slashValidator_ownersDistinct {index : ValidatorIndex}
+theorem slashValidator_registrationsHold {index : ValidatorIndex}
     {whistleblower : Option ValidatorIndex}
     (ok : slashValidator config state index whistleblower = .ok after)
-    (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
+    (held : RegistrationsHold P state heze) : RegistrationsHold P after heze := by
   obtain ⟨run, rfl⟩ := slashValidator_ok ok
-  have exited := initiateValidatorExit_ownersDistinct run.exitedOk held
+  have exited := initiateValidatorExit_registrationsHold run.exitedOk held
   have write := run.markedOk
   rw [setValidator_eq_setValidatorAt] at write
   have marked := owners_setValidatorAt write exited
@@ -95,37 +122,38 @@ theorem slashValidator_ownersDistinct {index : ValidatorIndex}
   obtain ⟨_, set⟩ := increaseBalance_ok run.whistleblowerPaidOk
   obtain ⟨_, last⟩ := setBalance_ok set
   rw [run.result_writes, last]
-  change OwnersDistinct run.raised heze
+  change RegistrationsHold P run.raised heze
   rw [raised]
-  change OwnersDistinct run.lowered heze
+  change RegistrationsHold P run.lowered heze
   rw [lowered]
   exact marked
 
 private theorem owners_operations {checks : SignatureChecks} {body : BeaconBlockBody preset fork}
     {parent : Slot} (ok : processOperations config checks state body parent = .ok after)
-    (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
-  let R := fun s t : BeaconState preset fork => OwnersDistinct s heze → OwnersDistinct t heze
+    (held : RegistrationsHold P state heze) : RegistrationsHold P after heze := by
+  let R := fun s t : BeaconState preset fork =>
+    RegistrationsHold P s heze → RegistrationsHold P t heze
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) heze.1
   obtain ⟨p, s, a, prop, slash, attest, rest⟩ := processOperations_folds_of R (fun _ => id)
     (fun h k => k ∘ h) (fun {_ _} {early} => (Nat.not_lt_of_ge heze.1 early).elim)
-    (fun step => initiateValidatorExit_ownersDistinct (processVoluntaryExit_initiates step))
+    (fun step => initiateValidatorExit_registrationsHold (processVoluntaryExit_initiates step))
     (fun step => by
       obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok step
       have write := run.nextOk
       rw [setValidator_eq_setValidatorAt] at write
       exact owners_setValidatorAt write)
     (fun {_ _ _} {early} => (Nat.not_lt_of_ge gloas early.2).elim) ok
-  have hp := foldlM_ok_invariant (OwnersDistinct · heze) (fun _ _ _ h x =>
-    slashValidator_ownersDistinct (slashValidator_of_processProposerSlashing x) h) held prop
-  have hs := foldlM_ok_invariant (OwnersDistinct · heze) (fun _ _ _ h x => by
+  have hp := foldlM_ok_invariant (RegistrationsHold P · heze) (fun _ _ _ h x =>
+    slashValidator_registrationsHold (slashValidator_of_processProposerSlashing x) h) held prop
+  have hs := foldlM_ok_invariant (RegistrationsHold P · heze) (fun _ _ _ h x => by
     have folded := foldlM_slashIfSlashable_of_processAttesterSlashing x
-    exact foldlM_ok_invariant (fun pair => OwnersDistinct pair.1 heze)
+    exact foldlM_ok_invariant (fun pair => RegistrationsHold P pair.1 heze)
       (fun ⟨_, _⟩ _ ⟨_, _⟩ h step => by
         obtain ⟨_, ⟨_, slashed, _⟩ | ⟨_, rfl, _⟩⟩ := slashIfSlashable_cases step
-        · exact slashValidator_ownersDistinct slashed h
+        · exact slashValidator_registrationsHold slashed h
         · exact h) h folded) hp slash
   apply rest
-  apply foldlM_ok_invariant (OwnersDistinct · heze) _ hs attest
+  apply foldlM_ok_invariant (RegistrationsHold P · heze) _ hs attest
   intro s att t h step
   have altair : .altair ≤ fork := Nat.le_trans (by decide) heze.1
   rw [processAttestation, dite_eq_left altair] at step
@@ -138,10 +166,10 @@ private theorem owners_operations {checks : SignatureChecks} {body : BeaconBlock
 
 private theorem owners_withdrawalRequest {electra : .pectra ≤ fork} {request : WithdrawalRequest}
     (ok : processWithdrawalRequest config state electra request = .ok after)
-    (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
+    (held : RegistrationsHold P state heze) : RegistrationsHold P after heze := by
   rcases withdrawalRequest_cases ok with rfl | ⟨_, _, _, exit⟩ | ⟨_, _, _, _, partialOk⟩
   · exact held
-  · exact initiateValidatorExit_ownersDistinct exit held
+  · exact initiateValidatorExit_registrationsHold exit held
   simp only [requestPartialWithdrawal, bind_ok_iff, liftAccessor_ok, pure, Except.pure] at partialOk
   obtain ⟨_, _, _, _, rest⟩ := partialOk
   split at rest
@@ -155,71 +183,81 @@ private theorem owners_withdrawalRequest {electra : .pectra ≤ fork} {request :
 private theorem owners_consolidationRequest {electra : .pectra ≤ fork}
     {request : ConsolidationRequest}
     (ok : processConsolidationRequest config state electra request = .ok after)
-    (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
-  rcases consolidationRequest_cases ok with rfl | ⟨_, _, _, switch⟩ | ⟨_, _, _, _, _, queue⟩
+    (held : RegistrationsHold P state heze) : RegistrationsHold P after heze := by
+  rcases consolidationRequest_cases ok with rfl | ⟨_, _, _, switch⟩ | ⟨_, _, _, _, accepted, queue⟩
   · exact held
   · obtain ⟨run, rfl⟩ := switchToCompoundingValidator_steps switch
     obtain ⟨_, written⟩ := queueExcessActiveBalance_writes run.queuedOk
-    change OwnersDistinct run.queued heze
+    change RegistrationsHold P run.queued heze
     rw [written]
-    change OwnersDistinct run.switched heze
+    change RegistrationsHold P run.switched heze
     have write := run.switchedOk
     rw [setValidator_eq_setValidatorAt] at write
     exact owners_setValidatorAt write held
-  · exact queueConsolidation_ownersDistinct queue held
+  · exact queueConsolidation_registrationsHold accepted.sourceAt queue held
 
-/-- A payload's registration requests keep the owners distinct. -/
+/-- A payload's registration requests keep a property that each write keeps. -/
 private theorem owners_parentPqRegistrations {requests : ExecutionRequests preset fork}
     (computed : processParentPqRegistrations state requests = .ok after)
-    (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
+    (write : ∀ slot registrations (r : ValidatorPQRegistration), r.slot = slot →
+      P slot registrations → P slot (writtenRegistrations registrations r))
+    (held : RegistrationsHold P state heze) : RegistrationsHold P after heze := by
   unfold processParentPqRegistrations at computed
   simp only [heze] at computed
   obtain ⟨mid, validators, builders⟩ := bind_ok_iff.mp computed
   rw [← Array.foldlM_toList] at validators builders
-  have first : OwnersDistinct mid heze := foldlM_ok_invariant (OwnersDistinct · heze)
-    (fun _ _ _ old ok => processValidatorPqRegistrationRequest_indices_nodup ok old) held
-    validators
-  exact foldlM_ok_invariant (OwnersDistinct · heze) (fun _ _ _ old ok => by
+  have first : RegistrationsHold P mid heze := foldlM_ok_invariant (RegistrationsHold P · heze)
+    (fun _ _ _ old ok => by
+      obtain rfl | ⟨r, rfl, same⟩ := processValidatorPqRegistrationRequest_written ok
+      · exact old
+      · exact write _ _ r same old) held validators
+  exact foldlM_ok_invariant (RegistrationsHold P · heze) (fun _ _ _ old ok => by
     obtain ⟨_, rfl⟩ := processBuilderPqRegistrationRequest_eq ok
     exact old) first builders
 
 private theorem owners_parent {checks : SignatureChecks} {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks state gloas body = .ok after)
-    (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
+    (write : ∀ slot registrations (r : ValidatorPQRegistration), r.slot = slot →
+      P slot registrations → P slot (writtenRegistrations registrations r))
+    (held : RegistrationsHold P state heze) : RegistrationsHold P after heze := by
   have before : fork < .izar := heze.2
   rcases processParentExecutionPayload_ok ok with ⟨_, _, rfl⟩ |
-    ⟨_, settled, _, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
+    ⟨_, settled, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
       builders, exits, registrations, _, rfl⟩
   · exact held
-  have zero : OwnersDistinct settled heze := by
+  have zero : RegistrationsHold P settled heze := by
     rw [settleParentPayment_eq pay]
     exact held
-  have one := foldlM_ok_invariant (OwnersDistinct · heze) (fun _ _ _ h ok => by
+  have one := foldlM_ok_invariant (RegistrationsHold P · heze) (fun _ _ _ h ok => by
     obtain ⟨_, _, _, _, _, rfl⟩ := processDepositRequest_ok_of_lt_izar before ok
     exact h) zero deposits
-  have two := foldlM_ok_invariant (OwnersDistinct · heze)
+  have two := foldlM_ok_invariant (RegistrationsHold P · heze)
     (fun _ _ _ h ok => owners_withdrawalRequest ok h) one withdrawals
-  have three := foldlM_ok_invariant (OwnersDistinct · heze)
+  have three := foldlM_ok_invariant (RegistrationsHold P · heze)
     (fun _ _ _ h ok => owners_consolidationRequest ok h) two consolidations
-  have four := foldlM_ok_invariant (OwnersDistinct · heze) (fun _ _ _ h ok => by
+  have four := foldlM_ok_invariant (RegistrationsHold P · heze) (fun _ _ _ h ok => by
     obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
     exact h) three builders
-  have five := foldlM_ok_invariant (OwnersDistinct · heze) (fun _ _ _ h ok => by
+  have five := foldlM_ok_invariant (RegistrationsHold P · heze) (fun _ _ _ h ok => by
     obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
     exact h) four exits
-  have preserved := owners_parentPqRegistrations registrations five
+  have preserved := owners_parentPqRegistrations registrations write five
   exact preserved
 
-/-- A Heze block keeps the owners distinct. -/
-theorem processBlock_ownersDistinct {engine : ExecutionEngine preset fork}
+/-- A Heze block keeps a property of the registrations that each write keeps. -/
+theorem processBlock_registrationsHold {engine : ExecutionEngine preset fork}
     {checks : SignatureChecks} {block : BeaconBlock preset fork}
     (ok : processBlock config checks engine state block = .ok after)
-    (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
-  let R := fun s t : BeaconState preset fork => OwnersDistinct s heze → OwnersDistinct t heze
+    -- The property holds after a write at the slot of the state.
+    (write : ∀ slot registrations (r : ValidatorPQRegistration), r.slot = slot →
+      P slot registrations → P slot (writtenRegistrations registrations r))
+    (held : RegistrationsHold P state heze) : RegistrationsHold P after heze := by
+  let R := fun s t : BeaconState preset fork =>
+    RegistrationsHold P s heze → RegistrationsHold P t heze
   obtain ⟨_, _, started, operated, _, synced⟩ := processBlock_operationsInput ok
   have input := started.step_of R (fun _ => id) (fun a b => b ∘ a)
-    (fun _ paid => owners_parent paid)
+    (fun _ paid => owners_parent paid write)
     (fun headed => by obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed; exact id)
     (fun _ exec => processBlockExecution_of_writes R id (fun a b => b ∘ a)
       (fun withdrew => processWithdrawals_of R id (fun _ applied =>
@@ -236,11 +274,11 @@ theorem processBlock_ownersDistinct {engine : ExecutionEngine preset fork}
   exact preserved
 
 /-- Registry writes keep registrations, including on ejection. -/
-theorem processRegistryUpdates_ownersDistinct
+theorem processRegistryUpdates_registrationsHold
     (ok : processRegistryUpdates config state = .ok after)
-    (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
+    (held : RegistrationsHold P state heze) : RegistrationsHold P after heze := by
   refine processRegistryUpdates_invariant_of_electra (Nat.le_trans (by decide) heze.1)
-    (OwnersDistinct · heze) ?_ held ok
+    (RegistrationsHold P · heze) ?_ held ok
   intro epoch _ current i next prior step
   simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at step
   obtain ⟨v, read, step⟩ := step
@@ -251,7 +289,7 @@ theorem processRegistryUpdates_ownersDistinct
   split at step
   · simp only [bind_ok_iff, liftAccessor_ok] at step
     obtain ⟨_, _, exit⟩ := step
-    exact initiateValidatorExit_ownersDistinct exit prior
+    exact initiateValidatorExit_registrationsHold exit prior
   split at step
   · exact owners_setValidatorAt (liftAccessor_ok.mp step) prior
   · cases step
@@ -260,7 +298,7 @@ theorem processRegistryUpdates_ownersDistinct
 /-- Before Izar a pending deposit writes no registration. -/
 private theorem owners_pendingDeposit {checks : SignatureChecks} {d : PendingDeposit}
     (ok : applyPendingDeposit config checks state d = .ok after)
-    (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
+    (held : RegistrationsHold P state heze) : RegistrationsHold P after heze := by
   rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
     ⟨-, _, added, rfl | ⟨_, _, _, pq, -⟩⟩
   · exact held
@@ -272,11 +310,12 @@ private theorem owners_pendingDeposit {checks : SignatureChecks} {d : PendingDep
 
 private theorem owners_pendingConsolidations {electra : .pectra ≤ fork}
     (ok : processPendingConsolidations state electra = .ok after)
-    (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
+    (held : RegistrationsHold P state heze) : RegistrationsHold P after heze := by
   simp only [processPendingConsolidations, bind_ok_iff, pure, Except.pure] at ok
   obtain ⟨_, _, ⟨_, _⟩, passed, eq⟩ := ok
   cases eq
-  let R := fun s t : BeaconState preset fork => OwnersDistinct s heze → OwnersDistinct t heze
+  let R := fun s t : BeaconState preset fork =>
+    RegistrationsHold P s heze → RegistrationsHold P t heze
   exact (passPendingConsolidations_of R (fun _ => id) (fun a b => b ∘ a) (fun _ => True)
     (fun _ _ _ lowered raised => by
       rw [increaseBalance_frame raised]
@@ -286,9 +325,10 @@ private theorem owners_pendingConsolidations {electra : .pectra ≤ fork}
 
 private theorem owners_epoch {checks : SignatureChecks}
     (ok : processEpoch config checks state = .ok after)
-    (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
+    (held : RegistrationsHold P state heze) : RegistrationsHold P after heze := by
   have before : fork < .izar := heze.2
-  let R := fun s t : BeaconState preset fork => OwnersDistinct s heze → OwnersDistinct t heze
+  let R := fun s t : BeaconState preset fork =>
+    RegistrationsHold P s heze → RegistrationsHold P t heze
   apply (processEpoch_trace ok).transport R (fun _ => id) (fun a b => b ∘ a) _ held
   intro stage _ s t action h
   have edge := EpochStage.action_cases.mp action
@@ -303,7 +343,7 @@ private theorem owners_epoch {checks : SignatureChecks}
   case justification => rw [processJustificationAndFinalization_eq edge]; exact h
   case inactivity => rw [processInactivityUpdates_frame edge]; exact h
   case rewards => rw [processRewardsAndPenalties_frame edge]; exact h
-  case registry => exact processRegistryUpdates_ownersDistinct edge h
+  case registry => exact processRegistryUpdates_registrationsHold edge h
   case slashings => rw [processSlashings_frame edge]; exact h
   case eth1Reset => exact edge ▸ h
   case attestingSetUpdate =>
@@ -319,7 +359,7 @@ private theorem owners_epoch {checks : SignatureChecks}
   case pendingConsolidations => exact owners_pendingConsolidations edge h
   case payments => rw [processBuilderPendingPayments_eq edge]; exact h
   case effectiveBalances =>
-    refine processEffectiveBalanceUpdates_induction (OwnersDistinct · heze) ?_ h edge
+    refine processEffectiveBalanceUpdates_induction (RegistrationsHold P · heze) ?_ h edge
     intro _ _ _ prior step
     simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at step
     obtain ⟨_, _, _, _, _, _, write⟩ := step
@@ -348,19 +388,41 @@ private theorem owners_epoch {checks : SignatureChecks}
     obtain ⟨_, _, _, _, rfl⟩ := edge
     exact h
 
+/-- Before Izar a slot keeps a property of the registrations that the next slot number keeps. -/
+theorem advanceSlot_registrationsHold {checks : SignatureChecks}
+    (ok : advanceSlot config checks state = .ok after)
+    (next : ∀ registrations, P state.slot registrations → P after.slot registrations)
+    (held : RegistrationsHold P state heze) : RegistrationsHold P after heze := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps ok
+  -- The stages also keep the slot.
+  let Q : Slot → Array ValidatorPQRegistration → Prop := fun slot registrations =>
+    slot = state.slot ∧ P slot registrations
+  have cached : RegistrationsHold Q run.cached heze := by
+    obtain ⟨_, written⟩ := processSlot_ok run.cachedOk
+    rw [written]
+    exact ⟨rfl, held⟩
+  have epoched : RegistrationsHold Q run.epoched heze := by
+    rcases processEpochIfLastSlot_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
+    · exact owners_epoch epoch cached
+    · exact same ▸ cached
+  exact next _ (epoched.1 ▸ epoched.2)
+
+/-- A Heze block keeps the owners distinct. -/
+theorem processBlock_ownersDistinct {engine : ExecutionEngine preset fork}
+    {checks : SignatureChecks} {block : BeaconBlock preset fork}
+    (ok : processBlock config checks engine state block = .ok after)
+    (held : OwnersDistinct state heze) : OwnersDistinct after heze :=
+  processBlock_registrationsHold (P := fun _ registrations =>
+    (registrations.toList.map fun r : ValidatorPQRegistration => r.validatorIndex).Nodup) ok
+    (fun _ _ _ _ distinct => writtenRegistrations_indices_nodup distinct) held
+
 /-- Before Izar a slot keeps the owners distinct. -/
 theorem advanceSlot_ownersDistinct {checks : SignatureChecks}
     (ok : advanceSlot config checks state = .ok after)
-    (held : OwnersDistinct state heze) : OwnersDistinct after heze := by
-  obtain ⟨run, rfl⟩ := advanceSlot_steps ok
-  have cached : OwnersDistinct run.cached heze := by
-    obtain ⟨_, written⟩ := processSlot_ok run.cachedOk
-    rw [written]
-    exact held
-  change OwnersDistinct run.epoched heze
-  rcases processEpochIfLastSlot_cases run.epochedOk with ⟨_, epoch⟩ | ⟨_, same⟩
-  · exact owners_epoch epoch cached
-  · exact same ▸ cached
+    (held : OwnersDistinct state heze) : OwnersDistinct after heze :=
+  advanceSlot_registrationsHold (P := fun _ registrations =>
+    (registrations.toList.map fun r : ValidatorPQRegistration => r.validatorIndex).Nodup) ok
+      (fun _ => id) held
 
 /-- An upgrade into Heze starts with no registration, and the upgrade to Izar removes the lists. -/
 theorem upgradeNext_ownersDistinct {checks : SignatureChecks} {x : ForkedBeaconState preset}

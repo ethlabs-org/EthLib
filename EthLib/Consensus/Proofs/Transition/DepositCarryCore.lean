@@ -131,16 +131,16 @@ private theorem depositCarry_upgradeToElectra {s : BeaconState preset .dencun}
     · exact kept_excess queueOk) compounded
   exact congrFun (two.trans one) (by decide)
 
-/-- The direct upgrade to Izar copies the carry of the Heze state, and no later step writes it. -/
+/-- The direct upgrade to Izar drops the carry, since Izar's deposits take no churn. -/
 private theorem depositCarry_upgradeToIzar1880 {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
-    post.depositBalanceToConsume (by decide) = pre.depositBalanceToConsume (by decide) := by
+    post.depositBalanceToConsume (by decide) = 0 := by
   simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
     Except.ok.injEq] at ok
-  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, first, firstOk, moved, movedOk, _, -, _, -, _, -, updated,
+  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, first, firstOk, moved, movedOk, _, -, _, -, _,
+    leftoversOk, updated,
     updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
-  have firstEq : first.depositBalanceToConsume (by decide) =
-      pre.depositBalanceToConsume (by decide) := by
+  have firstEq : first.depositBalanceToConsume (by decide) = 0 := by
     unfold IzarUpgrade.initial at firstOk
     dsimp only at firstOk
     split at firstOk
@@ -163,54 +163,58 @@ private theorem depositCarry_upgradeToIzar1880 {pre : BeaconState preset .hegota
     · cases step
       exact held
   change sets.depositBalanceToConsume (by decide) = _
-  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk]
+  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk,
+    (IzarUpgrade.processLegacyDeposits_frame leftoversOk).rest]
   exact (congrFun movedEq (by decide)).trans firstEq
 
 private theorem kept_upgradeNext {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (ok : upgradeNext config checks s = .ok t) :
-    (if h : .pectra ≤ t.val.fork then (t.val.state.depositBalanceToConsume h).toNat else 0) =
+    (if h : .pectra ≤ t.val.fork then (t.val.state.depositBalanceToConsume h).toNat else 0) ≤
       (if h : .pectra ≤ s.fork then (s.state.depositBalanceToConsume h).toNat else 0) := by
   obtain ⟨fork, state⟩ := s
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
   · obtain ⟨_, _, rfl⟩ := ok
-    rfl
-  · subst ok; rfl
-  · subst ok; rfl
-  · subst ok; rfl
+    exact Nat.le_refl _
+  · subst ok; exact Nat.le_refl _
+  · subst ok; exact Nat.le_refl _
+  · subst ok; exact Nat.le_refl _
   · obtain ⟨_, upgraded, rfl⟩ := ok
     simp only [show Fork.pectra ≤ .pectra from by decide, ↓reduceDIte]
     rw [depositCarry_upgradeToElectra upgraded]
-    rfl
+    exact Nat.le_refl _
   · obtain ⟨_, upgraded, rfl⟩ := ok
     simp only [upgradeToFulu, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
       Except.ok.injEq] at upgraded
     obtain ⟨_, _, rfl⟩ := upgraded
-    rfl
+    exact Nat.le_refl _
   -- Onboarding the builders at Gloas leaves the carry alone, and Heze carries every field.
   · obtain ⟨_, upgraded, rfl⟩ := ok
     simp only [show Fork.pectra ≤ .glamsterdam from by decide,
       show Fork.pectra ≤ .fusaka from by decide, ↓reduceDIte]
-    rw [(upgradeToGloas_kept upgraded).2.2]
+    exact Nat.le_of_eq (by rw [(upgradeToGloas_kept upgraded).2.2])
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
-    rfl
-  -- Izar copies the carry of the Heze state into its first state.
+    exact Nat.le_refl _
+  -- Izar starts with no carry.
   · obtain ⟨_, upgraded, rfl⟩ := ok
     simp only [show Fork.pectra ≤ .pq from by decide, show Fork.pectra ≤ .hegota from by decide,
       ↓reduceDIte]
     rw [depositCarry_upgradeToIzar1880 upgraded]
+    exact Nat.zero_le _
 
-/-- The upgrades of a slot keep the deposit carry, at every fork. -/
+/-- The upgrades of a slot never raise the deposit carry, at every fork.
+
+Only the upgrade to Izar writes it, to 0. -/
 theorem depositCarry_processUpgrades {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) :
-    (if h : .pectra ≤ t.fork then (t.state.depositBalanceToConsume h).toNat else 0) =
+    (if h : .pectra ≤ t.fork then (t.state.depositBalanceToConsume h).toNat else 0) ≤
       (if h : .pectra ≤ s.fork then (s.state.depositBalanceToConsume h).toNat else 0) :=
   processUpgrades_induction (property := fun u =>
-      (if h : .pectra ≤ u.fork then (u.state.depositBalanceToConsume h).toNat else 0) =
+      (if h : .pectra ≤ u.fork then (u.state.depositBalanceToConsume h).toNat else 0) ≤
         (if h : .pectra ≤ s.fork then (s.state.depositBalanceToConsume h).toNat else 0))
-    (fun held nextOk => (kept_upgradeNext nextOk).trans held) rfl ok
+    (fun held nextOk => Nat.le_trans (kept_upgradeNext nextOk) held) (Nat.le_refl _) ok
 
 end EthLib.Consensus

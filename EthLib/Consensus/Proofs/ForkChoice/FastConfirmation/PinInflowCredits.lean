@@ -45,9 +45,9 @@ private theorem actual_le_of_notRaised {s t : BeaconState preset fork} {i : ℕ}
     simp only [found, Option.map_some, Option.getD_some]
     exact UInt64.le_iff_toNat_le.mp le
 
-/-- From PQ, an epoch credits an exited, ineligible validator only consolidation transfers.
+/-- From PQ, an epoch credits an ineligible validator only consolidation transfers.
 
-The validator is not yet withdrawable, so its pending deposits wait.
+No pending deposit credits it, since each one creates its own validator.
 
 It is not eligible, so the rewards leave its balance alone.
 
@@ -57,13 +57,17 @@ That is read at the state `d` that the consolidations pass reads.
 
 It has the epoch input's slot and queue, and it keeps the input's registry facts. -/
 theorem processEpoch_exitedBalance_le (pq : .pq ≤ fork) {c t : BeaconState preset fork}
+    -- The epoch transition takes `c` to `t`, and each position of `c` fits a validator index.
     (ok : processEpoch config checks c = .ok t) (indexable : c.RegistryIndexable)
+    -- The validator at index `i` of `c` is `v`.
     {i : ℕ} {v : Validator} (found : c.validators.data[i]? = some v)
-    (ineligible : eligibleAtPosition c v i = false)
-    (exited : v.exitEpoch ≠ FAR_FUTURE_EPOCH)
-    (held : (getCurrentEpoch c).toNat < v.withdrawableEpoch.toNat) :
+    -- It is not eligible at its position.
+    (ineligible : eligibleAtPosition c v i = false) :
+    -- Some state `d` has the slot of `c`.
     ∃ d : BeaconState preset fork, d.slot = c.slot ∧
+      -- It has the pending consolidations of `c` and keeps the registry facts of `c`.
       d.pendingConsolidations = c.pendingConsolidations ∧ RegistryKept c d ∧
+      -- The balance at `i` rises by at most the consolidations into `i`, each read at `d`.
       actualBalanceAt ⟨fork, t⟩ i ≤ actualBalanceAt ⟨fork, c⟩ i +
         (((c.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList).map fun cons =>
           if cons.targetIndex.toNat = i then consolidationGain d (getCurrentEpoch c + 1) cons
@@ -134,23 +138,13 @@ theorem processEpoch_exitedBalance_le (pq : .pq ≤ fork) {c t : BeaconState pre
     case eth1Reset =>
       exact .of_balances (edge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩) i
     all_goals exact absurd member (by decide)
-  have rEpoch : getCurrentEpoch r = getCurrentEpoch c := by
-    simp only [getCurrentEpoch, rKept.2.2.1, bSlot, headKept.2.2.1]
-  -- The pending deposits wait for the exited validator.
-  have depEdge : processPendingDeposits config checks r electra = .ok d := by
-    simpa [EpochStage.action, electra, processPendingDepositsAtFork] using depOk
+  -- The pending deposits only add validators.
+  have depEdge : processPendingDepositsIzar r electra = .ok d := by
+    simpa [EpochStage.action, electra, pq, processPendingDepositsAtFork] using depOk
   have crKept := bKept.trans rKept.2.1
-  obtain ⟨w, wFound, life⟩ := crKept.life.validators i v found
-  have wExit : w.exitEpoch = v.exitEpoch := life.exitEpoch exited
-  have wHeld := (crKept.withdrawable i v w found wFound exited).1
+  obtain ⟨w, wFound, -⟩ := crKept.life.validators i v found
   have dBalance : d.balances.data[i]? = r.balances.data[i]? :=
-    PinDrift.Internal.processPendingDeposits_exited_balance depEdge wFound
-      (by
-        rw [wExit]
-        have : v.exitEpoch.toNat ≠ 2 ^ 64 - 1 := fun h => exited (UInt64.toNat_inj.mp h)
-        have := v.exitEpoch.toNat_lt
-        omega)
-      (by rw [rEpoch]; exact Nat.lt_of_lt_of_le held (UInt64.le_iff_toNat_le.mp wHeld))
+    (processPendingDepositsIzar_frame depEdge).balances i (Array.getElem?_eq_some_iff.mp wFound).1
   have depEdge' := EpochStage.action_cases.mp depOk
   have dKept : RegistryKept c d := crKept.trans depEdge'.registryKept
   have dSlot : d.slot = c.slot := by rw [depEdge'.slot_eq, rKept.2.2.1, bSlot, headKept.2.2.1]

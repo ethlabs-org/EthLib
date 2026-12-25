@@ -1728,9 +1728,149 @@ theorem ledger_processExecutionRequests {body : BeaconBlockBody preset fork}
   simp only [Array.length_toList] at card
   omega
 
-/-- From Gloas, the payload of the parent changes no balance outside a set of converted validators.
+/-- A late registration takes the balance of one validator, and keeps the rest.
 
-The set has no more members than a payload can carry consolidation requests.
+That validator holds the key derived from the BLS key of the request, and it keeps its place. -/
+private theorem ledger_lateRegistration {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest} (run : LateRegistration s pq request t) :
+    ∃ v : ValidatorIndex, Ledger s t {v} ∅ 0 0 0 ∧
+      ∃ validator, s.validators.data[v.toNat]? = some validator ∧ validator.slashed = false ∧
+        validator.pubkey =
+          requestPubkey (computeLegacyXmssPubkey request.validatorPubkey.bytes) := by
+  have validators := run.validators_eq
+  have found := run.found
+  simp only [findValidatorByPubkey] at found
+  have named : s.validators.data[run.position].pubkey =
+      requestPubkey (computeLegacyXmssPubkey request.validatorPubkey.bytes) := by
+    simpa using (Array.findFinIdx?_eq_some_iff.mp found).1
+  have down := fun v : ValidatorIndex => down_lateRegistration run v.toNat
+  obtain ⟨i, inside, _, eq, same, -⟩ := run.after_eq
+  have others : ∀ v : ValidatorIndex, v ≠ run.index →
+      t.balances.data[v.toNat]? = s.balances.data[v.toNat]? := by
+    intro v other
+    rw [eq]
+    exact Array.getElem?_set_ne inside fun hit =>
+      other (UInt64.toNat_inj.mp (by rw [run.index_eq, ← same, hit]))
+  refine ⟨run.index, {
+    up := fun v => ?_
+    down := fun v notPaid _ => ?_
+    converted := fun v member => absurd member (Finset.notMem_empty v)
+    lowered := fun v member => absurd member (Finset.notMem_empty v)
+    kept := fun v validator _ found =>
+      ⟨validator, by rw [validators]; exact found, rfl, fun _ => rfl⟩
+    fresh := fun v member => absurd member (Finset.notMem_empty v)
+    switched := fun v member => absurd member (Finset.notMem_empty v) }, _, ?_, run.notSlashed,
+      named⟩
+  · simp only [Pi.zero_apply, Nat.add_zero, actualBalanceAt]
+    cases read : s.balances.data[v.toNat]? with
+    | none =>
+      have outside := Array.getElem?_eq_none_iff.mp read
+      have missing : t.balances.data[v.toNat]? = none := by
+        rw [eq]
+        exact Array.getElem?_eq_none (by simpa [BeaconState.putBalance] using outside)
+      simp [missing]
+    | some balance =>
+      obtain ⟨later, atLater, low⟩ := down v balance read
+      simpa [atLater] using UInt64.le_iff_toNat_le.mp low
+  · simp only [Finset.mem_singleton] at notPaid
+    simp only [Pi.zero_apply, Nat.add_zero, actualBalanceAt, others v notPaid, Nat.le_refl]
+  · rw [run.index_eq]
+    exact Array.getElem?_eq_getElem run.position.isLt
+
+/-- The PQ registration requests of a payload take whole balances, and move no other balance.
+
+Each such balance is that of an unslashed validator that a late registration names.
+
+There is at most one for each request. -/
+private theorem ledger_processParentPqRegistrations {requests : ExecutionRequests preset fork}
+    (computed : processParentPqRegistrations s requests = .ok t) :
+    ∃ late : Finset ValidatorIndex, Ledger s t late ∅ 0 0 0 ∧
+      late.card ≤ (if .pq ≤ fork then
+        preset.MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD.toNat else 0) ∧
+      ∀ v ∈ late, ∃ validator, s.validators.data[v.toNat]? = some validator ∧
+        validator.slashed = false ∧ ¬ requests.NoLateRegistration validator.pubkey := by
+  by_cases pq : .pq ≤ fork
+  swap
+  · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq (Nat.lt_of_not_le pq) computed
+    exact ⟨∅, Ledger.of_eq rfl rfl, Nat.zero_le _,
+      fun v member => absurd member (Finset.notMem_empty v)⟩
+  unfold processParentPqRegistrations at computed
+  rw [dite_eq_right fun heze => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt heze.2),
+    dite_eq_left pq, ← Array.foldlM_toList] at computed
+  have each : ∀ (items : List ValidatorPQRegistrationRequest) (s : BeaconState preset fork),
+      (∀ request ∈ items, request ∈ (requests.validatorPqRegistrations
+        (Nat.le_trans (by decide) pq)).data.toList) →
+      items.foldlM (processValidatorPqRegistrationRequestIzar · pq ·) s = .ok t →
+      ∃ late : Finset ValidatorIndex, Ledger s t late ∅ 0 0 0 ∧ late.card ≤ items.length ∧
+        ∀ v ∈ late, ∃ validator, s.validators.data[v.toNat]? = some validator ∧
+          validator.slashed = false ∧ ¬ requests.NoLateRegistration validator.pubkey := by
+    intro items
+    induction items with
+    | nil =>
+      intro s _ ok
+      cases ok
+      exact ⟨∅, Ledger.refl _, by simp, fun v member => absurd member (Finset.notMem_empty v)⟩
+    | cons request items ih =>
+      intro s sub ok
+      rw [List.foldlM_cons, bind_ok_iff] at ok
+      obtain ⟨middle, first, others⟩ := ok
+      obtain ⟨late, ledger, card, named⟩ :=
+        ih middle (fun r member => sub r (List.mem_cons_of_mem _ member)) others
+      rcases processValidatorPqRegistrationRequestIzar_cases first with rfl | ⟨⟨run⟩⟩
+      · exact ⟨late, ledger, by simp only [List.length_cons]; omega, named⟩
+      obtain ⟨v, one, validator, found, clean, key⟩ := ledger_lateRegistration run
+      refine ⟨{v} ∪ late, by simpa only [Finset.empty_union, add_zero] using one.trans ledger,
+        ?_, fun u member => ?_⟩
+      · have := Finset.card_union_le {v} late
+        simp only [Finset.card_singleton] at this
+        simp only [List.length_cons]
+        omega
+      rcases Finset.mem_union.mp member with new | old
+      · rw [Finset.mem_singleton] at new
+        subst new
+        exact ⟨validator, found, clean, fun unnamed => unnamed pq request
+          (Array.mem_toList_iff.mp (sub request List.mem_cons_self)) key.symm⟩
+      · obtain ⟨w, atMiddle, names⟩ := named u old
+        rw [run.validators_eq] at atMiddle
+        exact ⟨w, atMiddle, names⟩
+  obtain ⟨late, ledger, card, named⟩ := each _ s (fun _ member => member) computed
+  refine ⟨late, ledger, ?_, named⟩
+  have bound := (requests.validatorPqRegistrations (Nat.le_trans (by decide) pq)).bound
+  rw [ite_eq_left pq]
+  simp only [Array.length_toList] at card
+  omega
+
+/-- The validators after the payload of the parent have the keys of those before it.
+
+One that is unslashed after it was unslashed before it. -/
+private theorem key_before_parentPayload {gloas : .glamsterdam ≤ fork}
+    {body : BeaconBlockBody preset fork}
+    (computed : processParentExecutionPayload config checks s gloas body = .ok t) {i : ℕ}
+    {w : Validator} (found : t.validators.data[i]? = some w) :
+    ∃ v, s.validators.data[i]? = some v ∧ v.pubkey = w.pubkey ∧
+      (w.slashed = false → v.slashed = false) := by
+  have frame := (frame_processParentExecutionPayload computed).toFrame
+  have marked := frame.slashed i
+  obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp found
+  have old : i < s.validators.data.size := (effectiveKept_parentPayload computed).2 ▸ inside
+  have keyed := frame.pubkeysPrefix.getElem
+    (i := i) (by simpa [validatorKeys] using old)
+  simp only [validatorKeys, List.getElem_map, Array.getElem_toList] at keyed
+  refine ⟨_, Array.getElem?_eq_getElem old, keyed, fun clean => ?_⟩
+  cases flag : s.validators.data[i].slashed
+  · rfl
+  · rw [marked _ _ (Array.getElem?_eq_getElem old) found flag] at clean
+    exact clean
+
+/-- From Gloas, the payload of the parent changes no balance outside two sets of validators.
+
+One set holds the validators whose whole balance a late registration takes.
+
+It is empty before Izar, and has no more members than a payload can carry registrations.
+
+The other set holds the converted validators.
+
+It has no more members than a payload can carry consolidation requests.
 
 No balance rises.
 
@@ -1739,13 +1879,24 @@ A converted balance falls to no less than the smaller of its old balance and the
 theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
-    ∃ conv : Finset ValidatorIndex, Ledger s t ∅ conv 0 0 0 ∧
-      conv.card ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat := by
+    -- No balance rises, and off `late` and the converted set `conv` no balance falls.
+    ∃ late conv : Finset ValidatorIndex, Ledger s t late conv 0 0 0 ∧
+      -- The set `late` is empty before Izar, and has at most a payload's registration requests.
+      late.card ≤ (if .pq ≤ fork then
+        preset.MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD.toNat else 0) ∧
+      -- The set `conv` has at most a payload's consolidation requests.
+      conv.card ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat ∧
+      -- A late registration of the payload names each validator of the first set, unslashed.
+      ∀ v ∈ late, ∃ validator, s.validators.data[v.toNat]? = some validator ∧
+        validator.slashed = false ∧
+          ¬ (body.parentExecutionRequests gloas).NoLateRegistration validator.pubkey := by
+  have keyed := fun i w => key_before_parentPayload computed (i := i) (w := w)
   have bound := (body.parentExecutionRequests gloas).consolidations.size_le_limit
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
-  · exact ⟨∅, Ledger.refl _, Nat.zero_le _⟩
+    ⟨-, settled, _, _, _, _, _, registered, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, registeredOk, -, rfl⟩
+  · exact ⟨∅, ∅, Ledger.refl _, Nat.zero_le _, Nat.zero_le _,
+      fun v member => absurd member (Finset.notMem_empty v)⟩
   -- Settling the payment and the requests of builders keep the balances and the validators.
   have settledEq := settleParentPayment_eq settledOk
   have settle := Ledger.of_eq (s := s) (t := settled) (by rw [settledEq]) (by rw [settledEq])
@@ -1756,10 +1907,22 @@ theorem ledger_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
     exact Ledger.of_eq rfl rfl) exitsOk
   obtain ⟨conv, requests, card⟩ := ledger_requests depositsOk withdrawalsOk consolidationsOk
-  refine ⟨conv, (((settle.zero_left requests).zero_right builders).zero_right exits).zero_right
-    (Ledger.of_eq rfl rfl), ?_⟩
-  simp only [Array.length_toList] at card
-  omega
+  obtain ⟨late, registrations, few, named⟩ := ledger_processParentPqRegistrations registeredOk
+  have before := ((settle.zero_left requests).zero_right builders).zero_right exits
+  have whole : Ledger s registered late conv 0 0 0 := by
+    simpa only [Finset.empty_union, Finset.union_empty, add_zero] using
+      before.trans registrations
+  refine ⟨late, conv, whole.zero_right (Ledger.of_eq rfl rfl), few, ?_, fun v member => ?_⟩
+  · simp only [Array.length_toList] at card
+    omega
+  -- The steps before the registrations keep each key at its position.
+  obtain ⟨validator, found, clean, names⟩ := named v member
+  have validators := processParentPqRegistrations_of
+    (fun a b : BeaconState preset fork => b.validators = a.validators) (fun _ => rfl)
+    (fun one two => two.trans one) (fun _ _ _ => rfl) (fun run => run.validators_eq) registeredOk
+  rw [← validators] at found
+  obtain ⟨old, atStart, same, unslashed⟩ := keyed v.toNat validator found
+  exact ⟨old, atStart, unslashed clean, same ▸ names⟩
 
 /-- Each validator keeps its place and its stored largest effective balance. -/
 private def MaximaKept (s t : BeaconState preset fork) : Prop :=
@@ -1873,19 +2036,29 @@ private theorem BalancesMaximaKept.consolidationRequest (izar : .izar ≤ fork)
     rw [same]
     rfl
 
-/-- From Izar, the parent payload step moves no balance and writes no stored maximum.
+/-- From Izar, the parent payload step moves a balance only by a late registration.
 
-Each validator of the first state keeps its place. -/
+It keeps the balance at each position whose validator no late registration of the payload names.
+
+It keeps the balance of a slashed validator too.
+
+It writes no stored maximum, and each validator of the first state keeps its place. -/
 theorem processParentExecutionPayload_balances_maxima (izar : .izar ≤ fork)
+    -- The fork is Gloas or later.
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
+    -- Processing the parent payload of `body` takes `s` to `t`.
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
-    t.balances = s.balances ∧
+    -- A balance stays when no late registration of the payload names its unslashed validator.
+    (∀ i : ℕ, (∀ v, s.validators.data[i]? = some v → v.slashed = false →
+        (body.parentExecutionRequests gloas).NoLateRegistration v.pubkey) →
+      t.balances.data[i]? = s.balances.data[i]?) ∧
+      -- Each validator of `s` keeps its place and its stored maximum.
       ∀ (i : ℕ) (v : Validator), s.validators.data[i]? = some v →
         ∃ w, t.validators.data[i]? = some w ∧ w.maxEffectiveBalance = v.maxEffectiveBalance := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
-  · exact BalancesMaximaKept.of_eq rfl rfl
+    ⟨-, settled, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, -, rfl⟩
+  · exact ⟨fun _ _ => rfl, fun _ v found => ⟨v, found, rfl⟩⟩
   have settledEq := settleParentPayment_eq settledOk
   have settle := BalancesMaximaKept.of_eq (s := s) (t := settled) (by rw [settledEq])
     (by rw [settledEq])
@@ -1910,8 +2083,17 @@ theorem processParentExecutionPayload_balances_maxima (izar : .izar ≤ fork)
     (fun _ _ _ ok => by
       obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
       exact .of_eq rfl rfl) exitsOk
-  exact ((((settle.trans deposited).trans withdrawn).trans consolidated).trans builders).trans
-    (exits.trans (.of_eq rfl rfl))
+  have before := ((((settle.trans deposited).trans withdrawn).trans consolidated).trans
+    builders).trans exits
+  have validators := processParentPqRegistrations_of
+    (fun a b : BeaconState preset fork => b.validators = a.validators) (fun _ => rfl)
+    (fun one two => two.trans one) (fun _ _ _ => rfl) (fun run => run.validators_eq) registeredOk
+  refine ⟨fun i unnamed => ?_, (before.2.trans (.of_eq validators)).trans (.of_eq rfl)⟩
+  refine (processParentPqRegistrations_balance registeredOk fun w found clean => ?_).trans
+    (by rw [before.1])
+  obtain ⟨v, atStart, same, unslashed⟩ := key_before_parentPayload computed (i := i) (w := w)
+    (by rw [← validators] at found; exact found)
+  exact same ▸ unnamed v atStart (unslashed clean)
 
 /-- The sync aggregate step keeps the registry and the current sync committee. -/
 theorem processSyncAggregate_kept {altair : .altair ≤ fork ∧ fork < .izar}

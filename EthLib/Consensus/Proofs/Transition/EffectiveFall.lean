@@ -31,6 +31,7 @@ import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
 import EthLib.Consensus.Proofs.Transition.BalanceCappedBlock
 import EthLib.Consensus.Proofs.Transition.BranchLedger
+public import EthLib.Consensus.Proofs.Transition.LateRegistrants
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import EthLib.Base.Proofs.Nat
 import Batteries.Data.UInt
@@ -1310,7 +1311,12 @@ theorem processParentExecutionPayload_floor_of_later {f : Fork} {s parented : Be
         actualBalanceAt ⟨f, parented⟩ v.toNat := by
   have electra : .pectra ≤ f := Nat.le_trans (by decide) gloas
   have notIzar : ¬ Fork.izar ≤ f := Nat.not_le_of_lt early
-  obtain ⟨conv, ledger, -⟩ := BlockLedger.ledger_processParentExecutionPayload computed
+  obtain ⟨late, conv, ledger, few, -⟩ :=
+    BlockLedger.ledger_processParentExecutionPayload computed
+  -- Before Izar there is no late registration.
+  obtain rfl : late = ∅ := by
+    have before : ¬ .pq ≤ f := fun pq => notIzar (Nat.le_trans (by decide) pq)
+    simpa [before] using few
   obtain ⟨kept, size⟩ := effectiveKept_parentPayload computed
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   obtain ⟨wp, foundP⟩ : ∃ wp, parented.validators.data[v.toNat]? = some wp :=
@@ -1364,20 +1370,38 @@ A switch to compounding credentials lowers a balance only to the activation bala
 
 That is the largest effective balance of a validator that did not compound before.
 
-From Izar no request switches a validator, and the payload moves no balance. -/
+From Izar no request switches a validator, and only a late registration moves a balance.
+
+So the payload must not name the validator in a late registration, which takes all its balance. -/
 theorem processParentExecutionPayload_capFloor {f : Fork} {s parented : BeaconState preset f}
+    -- The fork is Gloas or later.
     {gloas : .glamsterdam ≤ f} {body : BeaconBlockBody preset f}
+    -- Processing the parent payload of `body` takes `s` to `parented`.
     (computed : processParentExecutionPayload config checks s gloas body = .ok parented)
+    -- The validator at `v` of `s` is `val`.
     {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
-    {L : ℕ} (limit : f < .izar → L ≤ (maxEffectiveBalanceAtFork preset f val).toNat) :
+    -- Before Izar the floor `L` is within the largest effective balance of `val`.
+    {L : ℕ} (limit : f < .izar → L ≤ (maxEffectiveBalanceAtFork preset f val).toNat)
+    -- Unless `val` is slashed, no late registration of the payload names its key.
+    (unnamed : val.slashed = false →
+      (body.parentExecutionRequests gloas).NoLateRegistration val.pubkey) :
+    -- The balance at `v` after the payload is at least the smaller of its balance before and `L`.
     min (actualBalanceAt ⟨f, s⟩ v.toNat) L ≤ actualBalanceAt ⟨f, parented⟩ v.toNat := by
   have electra : .pectra ≤ f := Nat.le_trans (by decide) gloas
   by_cases izar : .izar ≤ f
-  · have same := (BlockLedger.processParentExecutionPayload_balances_maxima izar computed).1
+  · have same := (BlockLedger.processParentExecutionPayload_balances_maxima izar computed).1 v.toNat
+      fun w found' => by
+        obtain rfl := Option.some.inj (found.symm.trans found')
+        exact unnamed
     simp only [actualBalanceAt, same]
     exact Nat.min_le_left _ _
   have limit := limit (Nat.lt_of_not_le izar)
-  obtain ⟨conv, ledger, -⟩ := BlockLedger.ledger_processParentExecutionPayload computed
+  obtain ⟨late, conv, ledger, few, -⟩ :=
+    BlockLedger.ledger_processParentExecutionPayload computed
+  -- Before Izar there is no late registration.
+  obtain rfl : late = ∅ := by
+    have before : ¬ .pq ≤ f := fun pq => izar (Nat.le_trans (by decide) pq)
+    simpa [before] using few
   by_cases converted : v ∈ conv
   · have fresh := ledger.fresh v converted val found
     have lowered := ledger.lowered v converted (Finset.notMem_empty v)
@@ -1405,7 +1429,11 @@ theorem processParentExecutionPayload_floor {f : Fork} {s parented t : BeaconSta
     (later : getCurrentEpoch s < val.withdrawableEpoch)
     -- Before Izar, the effective balance of the validator is at most its cap.
     (capped : f < .izar → val.effectiveBalance ≤ maxEffectiveBalanceAtFork preset f val)
-    (exiting : ∀ w, t.validators.data[v.toNat]? = some w → getCurrentEpoch s < w.exitEpoch) :
+    -- At `t` the validator exits after the current epoch of `s`.
+    (exiting : ∀ w, t.validators.data[v.toNat]? = some w → getCurrentEpoch s < w.exitEpoch)
+    -- From Izar, no late registration of the payload names the validator.
+    (unnamed : val.slashed = false →
+      (body.parentExecutionRequests gloas).NoLateRegistration val.pubkey) :
     ∃ wp, parented.validators.data[v.toNat]? = some wp ∧
       -- Its record keeps its effective balance.
       wp.effectiveBalance = val.effectiveBalance ∧
@@ -1418,7 +1446,7 @@ theorem processParentExecutionPayload_floor {f : Fork} {s parented t : BeaconSta
   suffices laterAt : ∀ wp, parented.validators.data[v.toNat]? = some wp →
       getCurrentEpoch s < wp.withdrawableEpoch by
     have floor := processParentExecutionPayload_capFloor computed found
-      fun early => UInt64.le_iff_toNat_le.mp (capped early)
+      (fun early => UInt64.le_iff_toNat_le.mp (capped early)) unnamed
     obtain ⟨wp, foundP, effP, laterP⟩ :=
       processParentExecutionPayload_record_of_later computed found laterAt
     refine ⟨wp, foundP, effP, laterP, fun early => ?_, floor⟩
@@ -1556,7 +1584,10 @@ private theorem block_floor {f : Fork}
     -- In `t`, it exits after the epoch of `s`.
     (exiting : ∀ w, t.validators.data[v.toNat]? = some w → getCurrentEpoch s < w.exitEpoch)
     -- In `t`, it is not slashed.
-    (unslashed : ∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false) :
+    (unslashed : ∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false)
+    -- From Izar, no late registration of the block names it.
+    (unnamed : ∀ gloas : .glamsterdam ≤ f, val.slashed = false →
+      (block.body.parentExecutionRequests gloas).NoLateRegistration val.pubkey) :
     -- The lesser of the balance and the effective balance of `v` in `s` is at most a bound.
     min (actualBalanceAt ⟨f, s⟩ v.toNat) val.effectiveBalance.toNat ≤
       -- The bound is the balance of `v` in `t`, plus two amounts.
@@ -1619,7 +1650,7 @@ private theorem block_floor {f : Fork}
     by_cases gloas : .glamsterdam ≤ f
     · have paid := run.input.parentedOk gloas
       obtain ⟨wp, rest⟩ := processParentExecutionPayload_floor caps ordered paid lifeTail found
-        later capped exiting
+        later capped exiting (unnamed gloas)
       exact ⟨wp, rest.1, rest.2.1, rest.2.2.1, rest.2.2.2.1, rest.2.2.2.2,
         (effectiveKept_parentPayload paid).2, (frame_processParentExecutionPayload paid).slot⟩
     · rw [run.input.parentedBefore (Nat.lt_of_not_le gloas)]
@@ -2010,20 +2041,28 @@ They append only entries not yet withdrawable. -/
 private theorem parent_queueAppend_requests {fork : Fork}
     {s settled deposited withdrawn consolidated builderDeposited exited :
       BeaconState preset fork}
+    -- The fork is Gloas or later.
     {gloas : .glamsterdam ≤ fork} {requests : ExecutionRequests preset fork}
+    -- Settling the parent's payment takes `s` to `settled`.
     (settledOk : settleParentPayment s gloas = .ok settled)
-    (depositsOk : requests.deposits.data.toList.foldlM
+    -- The deposit requests then give `deposited`.
+    (depositsOk : requests.appliedDeposits.toList.foldlM
       (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
+    -- The withdrawal requests give `withdrawn`.
     (withdrawalsOk : requests.withdrawals.data.toList.foldlM
       (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
       .ok withdrawn)
+    -- The consolidation requests give `consolidated`.
     (consolidationsOk : requests.consolidations.data.toList.foldlM
       (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
       .ok consolidated)
-    (buildersOk : (requests.builderDeposits gloas).data.toList.foldlM
+    -- The builder deposit requests give `builderDeposited`.
+    (buildersOk : (requests.appliedBuilderDeposits gloas).toList.foldlM
       (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
+    -- The builder exit requests give `exited`.
     (exitsOk : (requests.builderExits gloas).data.toList.foldlM
       (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
+    -- The queue of partial withdrawals of `exited` only adds entries not yet withdrawable at `s`.
     QueueAppend s exited := by
   have settledEq := settleParentPayment_eq settledOk
   have settledSame : PartialsSame s settled := fun _ => by rw [settledEq]
@@ -2061,11 +2100,17 @@ private theorem parent_queueAppend {fork : Fork} {s t : BeaconState preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) :
     QueueAppend s t := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, -, rfl⟩
   · exact .of_same (PartialsSame.refl _)
-  · exact (parent_queueAppend_requests settledOk depositsOk withdrawalsOk consolidationsOk
-      buildersOk exitsOk).trans_same fun _ => rfl
+  · -- A late registration writes one balance and the queue of pending deposits.
+    have registrations := processParentPqRegistrations_of PartialsSame PartialsSame.refl
+      (fun one two => one.trans two) (fun _ _ _ _ => rfl)
+      (fun run => by
+        obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+        exact fun _ => rfl) registeredOk
+    exact (parent_queueAppend_requests settledOk depositsOk withdrawalsOk consolidationsOk
+      buildersOk exitsOk).trans_same registrations
 
 /-- From Electra, the queue of a block over the state that its withdrawals start from. -/
 private theorem block_partialLedger {fork : Fork} {s t : BeaconState preset fork}
@@ -2910,6 +2955,10 @@ theorem effectiveFall_le_of_scales_risers
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     -- The run to `y` does not cross into Izar, whose upgrade moves balances.
     (uncrossed : IzarUncrossed R.fork y.fork)
+    -- From Izar, every holder of a derived key has exited at `R`.
+    --
+    -- So no late registration takes the balance of a validator that is still active.
+    (derivedExited : .pq ≤ R.fork → DerivedKeysExited R.state)
     -- The boundary run has at most one block.
     (single : boundary.blockCount ≤ 1)
     -- The block count of the boundary run plus `m` is at most `n`.
@@ -3243,10 +3292,19 @@ theorem effectiveFall_le_of_scales_risers
         simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at isActiveT
         rw [sEpochR]
         exact UInt64.lt_of_le_of_lt epR isActiveT.2
+      -- From Izar it still has to exit at `R`, so no late registration can take it.
+      have unnamed : ∀ gloas : .glamsterdam ≤ f, valS.slashed = false →
+          (signed.message.body.parentExecutionRequests gloas).NoLateRegistration valS.pubkey := by
+        intro _ clean pqF
+        obtain ⟨⟨forkS, keysS, -⟩, -⟩ := readsAt toS sEpochR
+        simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at isActiveR
+        exact (((derivedExited (forkS ▸ pqF)).unclaimable foundR
+          (UInt64.lt_of_le_of_lt epR isActiveR.2)).later keysS toS.slashedPersistence foundR
+            foundS).unnamed _ clean pqF
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       have floor := block_floor (s := s) caps withinT
         invS.balancesMatch invS.exitsOrdered blockRun.processedOk foundS later capS exiting
-        clearAfter
+        clearAfter unnamed
       rw [effS] at floor
       -- From Altair the sync amount is the one read at `P`, and before it there is none.
       split at floor
@@ -3811,6 +3869,10 @@ theorem effectiveFall_le_of_scales
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     -- The run to `y` does not cross into Izar, whose upgrade moves balances.
     (uncrossed : IzarUncrossed R.fork y.fork)
+    -- From Izar, every holder of a derived key has exited at `R`.
+    --
+    -- So no late registration takes the balance of a validator that is still active.
+    (derivedExited : .pq ≤ R.fork → DerivedKeysExited R.state)
     (single : boundary.blockCount ≤ 1) {m n : ℕ} (counted : boundary.blockCount + m ≤ n)
     (credit : ValidatorIndex → ℕ) :
     -- Every read is at `P`, except the queue of partial withdrawals, which is read at `T`.
@@ -3895,7 +3957,7 @@ theorem effectiveFall_le_of_scales
     rw [callEpoch]; exact getCurrentEpoch_le_activityFixedEpoch R.state
   exact effectiveFall_le_of_scales_risers genesis history boundary tailP tailS caps bands
     withdrawDelay delays order lookahead orbit hysteresis within boundaryEpoch
-    callEpoch next uncrossed single counted credit
+    callEpoch next uncrossed derivedExited single counted credit
     (fun i => isActiveAt P.state (getCurrentEpoch P.state) i)
     fun _ act => ⟨_, UInt64.le_refl _, low, act⟩
 
@@ -3937,6 +3999,10 @@ theorem effectiveFall_le
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     -- The run to `y` does not cross into Izar, whose upgrade moves balances.
     (uncrossed : IzarUncrossed R.fork y.fork)
+    -- From Izar, every holder of a derived key has exited at `R`.
+    --
+    -- So no late registration takes the balance of a validator that is still active.
+    (derivedExited : .pq ≤ R.fork → DerivedKeysExited R.state)
     (single : boundary.blockCount ≤ 1) {m n : ℕ} (counted : boundary.blockCount + m ≤ n)
     (credit : ValidatorIndex → ℕ) :
     -- Every read is at `P`, except the queue of partial withdrawals, which is read at `T`.
@@ -4020,6 +4086,6 @@ theorem effectiveFall_le
   effectiveFall_le_of_scales genesis history boundary tailP tailS caps bands withdrawDelay delays
     order lookahead (scale := fun _ => scale)
     (fun pq set read _ _ => orbit pq set read) hysteresis
-    within boundaryEpoch callEpoch next uncrossed single counted credit
+    within boundaryEpoch callEpoch next uncrossed derivedExited single counted credit
 
 end EthLib.Consensus

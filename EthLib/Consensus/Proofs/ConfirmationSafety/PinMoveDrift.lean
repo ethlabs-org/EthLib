@@ -139,6 +139,8 @@ theorem pinBalanceDriftWithin_of_pq {anchor : Store preset fork}
     (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     (room : AnchorRegistryRoom preset anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g last)
     (long : 1 < preset.SLOTS_PER_EPOCH) (exitWindow : preset.SeedLookaheadAtLeastThree)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (bands : preset.IncrementWithinUpwardBand)
@@ -195,10 +197,19 @@ theorem pinBalanceDriftWithin_of_pq {anchor : Store preset fork}
       (currentEpoch_le_of_chainSteps anchorToFin.chainSteps)
     dsimp only at reached
     omega
+  have afterUpgrade : config.IZAR_FORK_EPOCH < getCurrentEpoch fin :=
+    UInt64.lt_of_lt_of_le upgraded (currentEpoch_le_of_chainSteps anchorToFin.chainSteps)
   have setup : Setup toFin pulled :=
     { genesis, caps, activation, order, window := ringWindow, bands, delays, delay := withdrawDelay
       twoSlots, seed := exitWindow, vector, apart := by omega, positive, call := finPulled
       shallow := by unfold pinDepth at shallow; omega
+      derivedExited := (toFin.derivedKeysExitedBy_of_genesis genesis
+        (registered u caller n _ pulled time pulledOk
+          (toFin.append (fromFin.append toPulled))).of_append (Nat.le_refl _)).mono
+            (UInt64.le_iff_toNat_le.mpr (by
+              have := getPreviousEpoch_toNat fin
+              have := UInt64.lt_iff_toNat_lt.mp afterUpgrade
+              omega))
       within }
   have drift := call_drift_le setup fromFin (UInt64.le_iff_toNat_le.mp laterE) near voters
     (fun v member => (voting v member).2.1) branchA branchB

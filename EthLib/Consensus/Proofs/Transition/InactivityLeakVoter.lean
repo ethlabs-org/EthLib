@@ -275,7 +275,13 @@ theorem processPendingDepositsAtFork_balanceNotLowered {electra : .pectra ≤ fo
     ValidatorsKept state after ∧ BalanceNotLowered index state after ∧
       after.pendingConsolidations = state.pendingConsolidations := by
   unfold processPendingDepositsAtFork at computed
-  exact processPendingDeposits_balanceNotLowered computed inside
+  split at computed
+  · have frame := processPendingDepositsIzar_frame computed
+    refine ⟨fun i old found => ⟨old, (frame.getElem? (Array.getElem?_eq_some_iff.mp found).1).trans
+      found, rfl, rfl, rfl, rfl⟩, fun earlier found => ⟨earlier, (frame.balances index inside).trans
+        found, UInt64.le_refl _⟩, ?_⟩
+    rw [frame.rest]
+  · exact processPendingDeposits_balanceNotLowered computed inside
 
 /-- A pass over pending consolidations lowers no balance of a validator that cannot yet leave. -/
 theorem passPendingConsolidations_balanceNotLowered_of_waiting {nextEpoch : Epoch} {index : Nat} :

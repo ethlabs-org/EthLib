@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingDepositsPq
 public import EthLib.Consensus.Proofs.Transition.Totality.Consolidations
+import EthLib.Consensus.Proofs.Transition.Totality.PqDepositPostconditions
 
 /-!
 # Proofs: the pending balances of an epoch succeed at every fork
@@ -10,11 +11,9 @@ From Electra the step runs the pending deposits, then the pending consolidations
 
 Before PQ the bounds of `processPendingBalances_total_of_beforePq` suffice.
 
-From PQ a deposit can exit a new validator at once and book a refill.
+From PQ each deposit taken from the queue adds one validator, with no churn.
 
-Its churn reads the attesting set of the current epoch.
-
-So from PQ the step needs the bounds of `PendingBalancesPqInputs` as well.
+There the theorem also takes the bounds of `PendingBalancesPqInputs`.
 -/
 
 @[expose] public section
@@ -107,16 +106,12 @@ structure PendingBalancesPqInputs (config : Config) (state : BeaconState preset 
   funded : balanceSum state + pendingDepositSum state < 2 ^ 63
   /-- The effective balances plus the amounts in the queue fit in 64 bits. -/
   summed : effectiveBalanceSum state + pendingDepositSum state < 2 ^ 64
-  /-- Each member of the attesting set of the current epoch is a position of the registry.
-
-  The churn of the deposits reads the total active balance at that epoch. -/
+  /-- Each member of the attesting set of the current epoch is a position of the registry. -/
   active : ∀ i ∈ getActiveValidatorIndices state (getCurrentEpoch state),
     i.toNat < state.validators.data.size
   /-- The attesting set of the current epoch is held. -/
   held : AttestingSetHeld state (getCurrentEpoch state)
-  /-- The current epoch plus the withdrawability delay fits in 64 bits.
-
-  A new validator that the deposit does not register exits at once, at that epoch. -/
+  /-- The current epoch plus the withdrawability delay fits in 64 bits. -/
   exitRoom :
     (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64
 
@@ -197,15 +192,17 @@ theorem processPendingBalances_total (config : Config) (checks : SignatureChecks
     have sums : balanceSum deposited + pendingDepositSum deposited ≤
         balanceSum state + pendingDepositSum state := by
       have pqOk := depositedOk
-      unfold processPendingDepositsAtFork at pqOk
-      have total := processPendingDeposits_total_le_of balanceSum_applyPendingDeposit_le pqOk
-      unfold pendingDepositSum
-      simpa only [electra, ↓reduceDIte] using total
+      rw [processPendingDepositsAtFork_of_pq _ _ _ _ pq] at pqOk
+      exact processPendingDepositsIzar_sum_le balanceSum (fun _ => True)
+        (fun added _ => ⟨trivial, balanceSum_addValidatorToRegistry_le added⟩)
+        (fun _ _ => rfl) pqOk trivial
     have carried : (deposited.depositBalanceToConsume electra).toNat ≤
         (state.depositBalanceToConsume electra).toNat + depositChurnCap config fork := by
+      -- From PQ no deposit takes churn, so the carry stays.
       have pqOk := depositedOk
-      unfold processPendingDepositsAtFork at pqOk
-      exact processPendingDeposits_depositBalanceToConsume_le_of pqOk
+      rw [processPendingDepositsAtFork_of_pq _ _ _ _ pq] at pqOk
+      rw [(processPendingDepositsIzar_frame pqOk).rest]
+      exact Nat.le_add_right _ _
     have epoch : getCurrentEpoch deposited = getCurrentEpoch state := by
       simp only [getCurrentEpoch, frame.toFrame.slot]
     -- The consolidations move balance inside the registry.

@@ -1124,7 +1124,7 @@ private theorem reservedReplay_run
   -- The replay starts at `x` with the initial ownership and its initial reserved frame.
   obtain ⟨initialOwned, initial, frame, cover, future⟩ :=
     reservedFrame_initial shared genesis
-      (shared.registrationsPossessed_of_uncrossed (.inl beforeIzar))
+      (shared.registrationsPossessed_of_lt_izar beforeIzar)
       (.of_lt_pq shared beforeIzar) high electraX rounding (fun pq => absurd
       (Nat.lt_of_le_of_lt (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)) early)
       (by decide)) fun pq => absurd

@@ -9,6 +9,7 @@ import Mathlib.Tactic.Ring
 import EthLib.Consensus.Proofs.Transition.RewardDeltas
 public import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
+import EthLib.Consensus.Proofs.Transition.Totality.PqDepositPostconditions
 public import EthLib.Consensus.Proofs.Transition.Totality.Rewards
 public import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoad
 import EthLib.Consensus.Proofs.Transition.Totality.SyncCommittee
@@ -168,19 +169,20 @@ theorem EffectiveWithinBalances.of_processEffectiveBalanceUpdates (matched : Bal
   · have outside : after.validators.data.size ≤ index := by rw [sizes.1]; omega
     simp [Array.getElem?_eq_none outside]
 
-/-- After the update of the effective balances, their sum is at most a multiple of the balances. -/
-theorem processEffectiveBalanceUpdates_effectiveBalanceSum_le
-    -- The balances and the registry have the same size.
-    (matched : BalancesMatch state)
-    -- Each effective balance before the update is a whole number of increments.
-    (aligned : EffectiveBalancesAligned state)
+/-- After the update of the effective balances, their sum is at most a multiple of the balances.
+
+Each effective balance before it is a whole number of increments, or at most its balance. -/
+theorem processEffectiveBalanceUpdates_effectiveBalanceSum_le_of (matched : BalancesMatch state)
+    -- Each effective balance is a whole number of increments, or at most its balance.
+    (each : ∀ (i : Nat) (v : Validator) (b : Gwei), state.validators.data[i]? = some v →
+      state.balances.data[i]? = some b →
+        v.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∨ v.effectiveBalance ≤ b)
     -- The update of the effective balances takes `state` to `after`.
     (computed : processEffectiveBalanceUpdates state = .ok after) :
-    -- The multiple is the quotient over the quotient less the downward multiplier, 4/3 on mainnet.
-    --
-    -- Quotient 4, multiplier 1 on mainnet: Phase 0 beacon chain specification, §Presets, Misc.
+    -- The scaled sum of the effective balances is at most the scaled sum of the balances.
     effectiveBalanceSum after *
         (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
+      -- The first scale is the quotient less the downward multiplier, and the second the quotient.
       balanceSum after * preset.HYSTERESIS_QUOTIENT.toNat := by
   -- The effective balances follow the balances within the hysteresis band.
   --
@@ -199,7 +201,28 @@ theorem processEffectiveBalanceUpdates_effectiveBalanceSum_le
   obtain ⟨effectiveBalance, updated, scalar⟩ :=
     processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap computed found owned
   rw [updated, owned]
-  exact updatedEffectiveBalance_mul_le (aligned _ (Array.getElem_mem _)) scalar
+  rcases each _ _ _ found owned with whole | low
+  · exact updatedEffectiveBalance_mul_le whole scalar
+  · have le := updatedEffectiveBalance_le_max scalar
+    have low := UInt64.le_iff_toNat_le.mp low
+    exact Nat.mul_le_mul (le.trans (Nat.max_le.mpr ⟨low, Nat.le_refl _⟩)) (Nat.sub_le _ _)
+
+/-- After the update of the effective balances, their sum is at most a multiple of the balances. -/
+theorem processEffectiveBalanceUpdates_effectiveBalanceSum_le
+    -- The balances and the registry have the same size.
+    (matched : BalancesMatch state)
+    -- Each effective balance before the update is a whole number of increments.
+    (aligned : EffectiveBalancesAligned state)
+    -- The update of the effective balances takes `state` to `after`.
+    (computed : processEffectiveBalanceUpdates state = .ok after) :
+    -- The multiple is the quotient over the quotient less the downward multiplier, 4/3 on mainnet.
+    --
+    -- Quotient 4, multiplier 1 on mainnet: Phase 0 beacon chain specification, §Presets, Misc.
+    effectiveBalanceSum after *
+        (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
+      balanceSum after * preset.HYSTERESIS_QUOTIENT.toNat := by
+  exact processEffectiveBalanceUpdates_effectiveBalanceSum_le_of matched
+    (fun _ v _ found _ => .inl (aligned v (Array.mem_of_getElem? found))) computed
 
 /-- A positive total times a factor, over its root, is at most the factor times the root plus 2. -/
 theorem mul_div_sqrt_le {total : Nat} (positive : 0 < total) (factor : Nat) :
@@ -341,10 +364,14 @@ theorem supply_le_of_action {config : Config} {checks : SignatureChecks}
   case pendingDeposits =>
     split at edge
     · rename_i electra
-      unfold pendingDepositSum
-      simp only [electra, ↓reduceDIte]
       unfold processPendingDepositsAtFork at edge
-      exact processPendingDeposits_total_le edge
+      split at edge
+      · exact processPendingDepositsIzar_sum_le balanceSum (fun _ => True)
+          (fun added _ => ⟨trivial, balanceSum_addValidatorToRegistry_le added⟩)
+          (fun _ _ => rfl) edge trivial
+      · unfold pendingDepositSum
+        simp only [electra, ↓reduceDIte]
+        exact processPendingDeposits_total_le edge
     · subst edge
       exact Nat.le_refl _
   case payments =>

@@ -88,7 +88,7 @@ This states what the proofs of those two requests give. -/
 def ParentRequestsPass (config : Config) (state : BeaconState preset fork)
     (gloas : .glamsterdam ≤ fork) (body : BeaconBlockBody preset fork) : Prop :=
   ∀ settled deposited, settleParentPayment state gloas = .ok settled →
-    (body.parentExecutionRequests gloas).deposits.data.toList.foldlM
+    (body.parentExecutionRequests gloas).appliedDeposits.toList.foldlM
       (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited →
     ∃ withdrawn, (body.parentExecutionRequests gloas).withdrawals.data.toList.foldlM
         (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
@@ -112,7 +112,10 @@ theorem processParentExecutionPayload_exists_ok [NeZero preset.SLOTS_PER_HISTORI
     -- The withdrawal and consolidation requests of the parent payload succeed.
     (requests : ParentRequestsPass config state gloas body)
     -- The registry has at most `2^40` validators.
-    (validators : state.validators.data.size ≤ 2 ^ 40) :
+    (validators : state.validators.data.size ≤ 2 ^ 40)
+    -- From Izar a late registration reads a balance and computes a sweep threshold in Gwei.
+    (late : .pq ≤ fork → BalancesMatch state ∧
+      65535 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64) :
     -- The parent payload processes.
     ∃ parented, processParentExecutionPayload config checks state gloas body =
         .ok parented ∧
@@ -129,7 +132,7 @@ theorem processParentExecutionPayload_exists_ok [NeZero preset.SLOTS_PER_HISTORI
     (gloas := gloas) slots
   obtain ⟨deposited, depositedOk⟩ := foldlM_processDepositRequest_exists_ok (preset := preset)
     gloas (Nat.le_trans (by decide) gloas)
-    (body.parentExecutionRequests gloas).deposits.data.toList settled
+    (body.parentExecutionRequests gloas).appliedDeposits.toList settled
   obtain ⟨withdrawn, withdrawnOk, consolidated, consolidatedOk⟩ :=
     requests settled deposited settledOk depositedOk
   have frame := builderFrame_validatorRequests depositedOk withdrawnOk consolidatedOk
@@ -141,15 +144,23 @@ theorem processParentExecutionPayload_exists_ok [NeZero preset.SLOTS_PER_HISTORI
       config.MIN_BUILDER_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 := by
     simpa only [getCurrentEpoch, slot] using room.delay
   have few := room.builders
-  have bound := ((body.parentExecutionRequests gloas).builderDeposits gloas).bound
   have depositsFit := room.balances.sum
+  -- The block applies its builder deposits, or none of them from Izar.
+  obtain ⟨bound, applied⟩ : ((body.parentExecutionRequests gloas).appliedBuilderDeposits
+        gloas).size ≤ preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat ∧
+      (((body.parentExecutionRequests gloas).appliedBuilderDeposits gloas).toList.map
+        (·.amount.toNat)).sum ≤ (((body.parentExecutionRequests gloas).builderDeposits
+          gloas).data.toList.map (·.amount.toNat)).sum := by
+    unfold ExecutionRequests.appliedBuilderDeposits
+    split
+    · simp
+    · exact ⟨((body.parentExecutionRequests gloas).builderDeposits gloas).bound, Nat.le_refl _⟩
   -- Each balance has room for every builder deposit of the block.
   obtain ⟨funded, fundedOk⟩ := foldlM_processBuilderDepositRequest_exists_ok (config := config)
     (checks := checks) (gloas := gloas) (state := consolidated)
     (high := 2 ^ 64 - 1 - (((body.parentExecutionRequests gloas).builderDeposits
       gloas).data.toList.map (·.amount.toNat)).sum)
-    (requests := ((body.parentExecutionRequests gloas).builderDeposits
-      gloas).data.toList)
+    (requests := ((body.parentExecutionRequests gloas).appliedBuilderDeposits gloas).toList)
     (by rw [builders, Array.length_toList]; omega) delay
     (fun builder member => by
       rw [builders] at member
@@ -192,30 +203,35 @@ theorem processParentExecutionPayload_exists_ok [NeZero preset.SLOTS_PER_HISTORI
     (by simpa only [getCurrentEpoch, kept.1] using delay) owed
   -- The registrations run last at Heze, over the positions of the two registries.
   have exitedFrame := foldlM_ok_rel (fun s t : BeaconState preset fork =>
-      t.validators = s.validators ∧
-        (t.builders gloas).data.size = (s.builders gloas).data.size) (fun _ => ⟨rfl, rfl⟩)
-    (fun one two => ⟨two.1.trans one.1, two.2.trans one.2⟩) (fun _ _ _ ok => by
+      SameSizes s t ∧ (t.builders gloas).data.size = (s.builders gloas).data.size)
+    (fun _ => ⟨⟨rfl, rfl⟩, rfl⟩)
+    (fun one two => ⟨one.1.trans two.1, two.2.trans one.2⟩) (fun _ _ _ ok => by
       rcases processBuilderExitRequest_cases ok with rfl | ⟨_, _, _, _, _, stopped⟩
-      · exact ⟨rfl, rfl⟩
+      · exact ⟨⟨rfl, rfl⟩, rfl⟩
       · obtain ⟨_, _, rfl⟩ := initiateBuilderExit_eq_ok_iff.mp stopped
-        exact ⟨rfl, by simp [BeaconState.putBuilder]⟩) exitedOk
-  have registry : exited.validators.data.size = state.validators.data.size := by
-    have fundedSame := foldlM_ok_invariant (fun s : BeaconState preset fork =>
-      s.validators = consolidated.validators) (fun _ _ _ before ok => by
+        exact ⟨⟨rfl, rfl⟩, by simp [BeaconState.putBuilder]⟩) exitedOk
+  have sizes : SameSizes state exited := by
+    have settledSame : SameSizes state settled := by
+      rw [settleParentPayment_eq settledOk]
+      exact ⟨rfl, rfl⟩
+    have fundedSame := foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans
+      (fun _ _ _ ok => by
         obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
-        exact before) rfl fundedOk
-    have depositedSame := foldlM_ok_invariant (fun s : BeaconState preset fork =>
-      s.validators = settled.validators) (fun _ _ _ before ok => by
+        exact ⟨rfl, rfl⟩) fundedOk
+    have depositedSame := foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans
+      (fun _ _ _ ok => by
         obtain ⟨_, _, _, rfl⟩ := processDepositRequest_fields ok
-        exact before) rfl depositedOk
+        exact ⟨rfl, rfl⟩) depositedOk
     have withdrawnSame := foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans
       (fun _ _ _ ok => sameSizes_processWithdrawalRequest ok) withdrawnOk
     have consolidatedSame := foldlM_ok_rel SameSizes SameSizes.refl SameSizes.trans
       (fun _ _ _ ok => sameSizes_processConsolidationRequest ok) consolidatedOk
-    rw [exitedFrame.1, fundedSame, consolidatedSame.1, withdrawnSame.1, depositedSame,
-      settleParentPayment_eq settledOk]
+    exact settledSame.trans <| depositedSame.trans <| withdrawnSame.trans <|
+      consolidatedSame.trans <| fundedSame.trans exitedFrame.1
   obtain ⟨registered, registeredOk⟩ := processParentPqRegistrations_exists_ok (state := exited)
-    (body.parentExecutionRequests gloas) (by omega) (fun _ => by rw [exitedFrame.2]; omega)
+    (body.parentExecutionRequests gloas) (by rw [sizes.1]; omega)
+    (fun _ => by rw [exitedFrame.2]; omega)
+    (fun pq => ⟨balancesMatch_of_sameSizes sizes (late pq).1, (late pq).2⟩)
   obtain ⟨bits, written⟩ := writeCircular_total (registered.executionPayloadAvailability
     gloas).bits state.latestBlockHeader.slot true
   refine ⟨{ registered with
@@ -298,8 +314,8 @@ theorem nextWithdrawalIndex_processParentExecutionPayload {fork : Fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     after.nextWithdrawalIndex = state.nextWithdrawalIndex := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, settled, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, -, rfl⟩
   · rfl
   have rel {α : Type} {step : BeaconState preset fork → α → Except TransitionError _}
       (each : ∀ s x t, step s x = .ok t → t.nextWithdrawalIndex = s.nextWithdrawalIndex)
@@ -310,7 +326,12 @@ theorem nextWithdrawalIndex_processParentExecutionPayload {fork : Fork}
       (fun one two => two.trans one) each ok
   have paid : settled.nextWithdrawalIndex = state.nextWithdrawalIndex := by
     rw [settleParentPayment_eq settledOk]
-  exact (rel (fun _ _ _ ok => by
+  have registered := processParentPqRegistrations_of (fun a b : BeaconState preset fork =>
+      b.nextWithdrawalIndex = a.nextWithdrawalIndex) (fun _ => rfl)
+    (fun one two => two.trans one) (fun _ _ _ => rfl) (fun run => by
+      obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+      rfl) registeredOk
+  exact registered.trans <| (rel (fun _ _ _ ok => by
       obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok; rfl) exitsOk).trans <|
     (rel (fun _ _ _ ok => by
       obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok; rfl) buildersOk).trans <|
@@ -329,14 +350,15 @@ theorem queuedWithdrawalsFunded_processParentExecutionPayload {fork : Fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     QueuedWithdrawalsFunded after gloas := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, -, rfl⟩
   · exact queued
   have validators := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
   have builders := builderRequests_paymentFields buildersOk exitsOk
   intro entry member
   change entry ∈ (BeaconState.builderPendingWithdrawals _ gloas).data.toList at member
-  rw [builders.2.2.1, validators.withdrawals] at member
+  rw [(builderFrame_parentPqRegistrations registeredOk).withdrawals, builders.2.2.1,
+    validators.withdrawals] at member
   exact (settleParentPayment_queue settledOk entry member).elim (queued entry) id
 
 /-- The withdrawals of a block succeed after its parent payload and its header.

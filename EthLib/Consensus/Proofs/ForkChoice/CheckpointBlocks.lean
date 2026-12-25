@@ -1032,7 +1032,7 @@ theorem Store.ForwardReachable.registriesWithinLimit_of_room
   -- A state within the horizon that grew only by its epochs fits in the room of the anchor.
   have within : ∀ state : BeaconState preset fork, getCurrentEpoch state ≤ horizon →
       state.validators.data.size ≤ anchorState.validators.data.size +
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+        maxPendingDepositsPerEpoch preset *
           ((getCurrentEpoch state).toNat - (getCurrentEpoch anchorState).toNat) →
       state.RegistryWithinLimit :=
     fun _ le bound => registryWithinLimit_of_anchorRoom bound le room
@@ -1110,50 +1110,6 @@ theorem Store.ForwardReachable.finalized_epoch_le_previous
 section Finality
 
 variable {checks : SignatureChecks}
-
-/-- A pull-up can finalize the previous epoch, but no checkpoint more recent than that. -/
-private theorem finalized_pull_bound {state after : BeaconState preset fork} {base : ℕ}
-    (bound : state.finalizedCheckpoint.epoch.toNat ≤ base ∨
-      state.finalizedCheckpoint.epoch.toNat + 2 ≤ (getCurrentEpoch state).toNat)
-    (pulled : processJustificationAndFinalization state = .ok after) :
-    after.finalizedCheckpoint.epoch.toNat ≤ base ∨
-      after.finalizedCheckpoint.epoch.toNat + 1 ≤ (getCurrentEpoch state).toNat := by
-  rcases processJustificationAndFinalization_ok pulled with rfl | ⟨t, p, c, weighed⟩
-  · omega
-  · obtain ⟨_, _, _, _, _, _, _, _, _, _, final⟩ :=
-      weighJustificationAndFinalization_bits weighed
-    rcases final with same | ⟨same, _, gap⟩ | ⟨same, _, gap⟩
-    · rw [same]
-      omega
-    · rw [same]
-      rcases gap with gap | ⟨_, gap⟩ <;> omega
-    · rw [same]
-      rcases gap with gap | ⟨_, gap⟩ <;> omega
-
-private theorem finalized_advance_bound {state after : BeaconState preset fork} {base : ℕ}
-    (bound : state.finalizedCheckpoint.epoch.toNat ≤ base ∨
-      state.finalizedCheckpoint.epoch.toNat + 2 ≤ (getCurrentEpoch state).toNat)
-    (advanced : advanceSlot config checks state = .ok after) :
-    after.finalizedCheckpoint.epoch.toNat ≤ base ∨
-      after.finalizedCheckpoint.epoch.toNat + 2 ≤ (getCurrentEpoch after).toNat := by
-  obtain ⟨run, rfl⟩ := advanceSlot_steps advanced
-  have frame := frame_processSlot run.cachedOk
-  obtain ⟨boundary, epochedOk⟩ | ⟨inside, same⟩ := processEpochIfLastSlot_cases run.epochedOk
-  · -- Crossing the boundary adds the second epoch of age to the pull-up bound.
-    obtain ⟨justified, pulled, rest⟩ := processEpoch_frame epochedOk
-    have cachedBound : run.cached.finalizedCheckpoint.epoch.toNat ≤ base ∨
-        run.cached.finalizedCheckpoint.epoch.toNat + 2 ≤ (getCurrentEpoch run.cached).toNat := by
-      simpa only [frame.finalized, getCurrentEpoch, frame.slot] using bound
-    have bound' := finalized_pull_bound cachedBound pulled
-    have step := nextSlot_epoch_of_boundary run.next_toNat boundary
-    rw [rest.toFrame.finalized]
-    simp only [getCurrentEpoch_toNat, frame.slot] at bound' ⊢
-    omega
-  · rw [AdvanceSlotRun.result, same]
-    have step := nextSlot_epoch_of_inside run.next_toNat inside
-    simp only [getCurrentEpoch_toNat] at bound ⊢
-    rw [frame.finalized, step]
-    exact bound
 
 private theorem finalized_transition_bound
     -- The states before and after, a bound, a signed block and an execution engine.

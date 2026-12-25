@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.BlockCredits
+public import EthLib.Consensus.Proofs.Transition.LateRegistrants
 public import EthLib.Consensus.Proofs.Transition.EffectiveKept
 public import EthLib.Consensus.Proofs.Transition.Trace
 public import EthLib.Consensus.Proofs.Transition.FfgStake
@@ -26,6 +27,7 @@ import EthLib.Consensus.Proofs.Transition.ValidatorStep
 import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
 import EthLib.Consensus.Proofs.Transition.Withdrawals
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
+import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 import EthLib.Consensus.Proofs.Participation
 import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 
@@ -292,6 +294,7 @@ private structure Tally (config : Config) (a s : BeaconState preset fork)
     (deb conv props sl : Finset ValidatorIndex) (pc : ValidatorIndex → ℕ)
     (credits shares : ℕ) (keys : Finset ValidatorIndex) (dep : ValidatorIndex → ℕ) : Prop where
   within : Within a s
+  opened : BalancesMatch a
   matched : BalancesMatch s
   persist : ∀ (v : ValidatorIndex) validator, a.validators.data[v.toNat]? = some validator →
     validator.slashed = true → slashedAt s v = true
@@ -300,7 +303,10 @@ private structure Tally (config : Config) (a s : BeaconState preset fork)
       (if .pectra ≤ fork then preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat else 0)) *
       n
   convSub : conv ⊆ deb
-  down : ∀ v, v ∉ deb → actualBalanceAt ⟨fork, a⟩ v.toNat ≤
+  registered : validatorKeys a <+: validatorKeys s
+  -- From Izar a late registration can take a whole balance, but not of an unclaimable validator.
+  down : ∀ v, v ∉ deb → (.pq ≤ fork → ∀ validator, a.validators.data[v.toNat]? = some validator →
+    Unclaimable validator) → actualBalanceAt ⟨fork, a⟩ v.toNat ≤
     actualBalanceAt ⟨fork, s⟩ v.toNat + slashBackAt s v + n * syncAt s (syncRewardAt a) v
   up : ∀ v, actualBalanceAt ⟨fork, s⟩ v.toNat ≤
     actualBalanceAt ⟨fork, a⟩ v.toNat + n * syncAt s (syncRewardAt a) v + pc v + dep v
@@ -346,11 +352,13 @@ private structure Tally (config : Config) (a s : BeaconState preset fork)
 private theorem Tally.start (a : BeaconState preset fork) (matched : BalancesMatch a)
     (inRange : AttestingSetsInRange a) : Tally config a a [⟨fork, a⟩] 0 ∅ ∅ ∅ ∅ 0 0 0 ∅ 0 where
   within := Within.refl a inRange
+  opened := matched
   matched := matched
   persist v validator found flag := by simp [slashedAt, found, flag]
   debCard := by simp
   convSub := Finset.empty_subset _
-  down v _ := by simp
+  registered := List.prefix_refl _
+  down v _ _ := by simp
   up v := by simp
   rises m member v := by
     obtain rfl := List.mem_singleton.mp member
@@ -443,9 +451,9 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
       (credits' shares' : ℕ) (keys' : Finset ValidatorIndex) (dep' : ValidatorIndex → ℕ),
       Tally config a t (path ++ [⟨fork, s⟩, ⟨fork, t⟩]) (n + 1) deb' conv' props' sl' pc'
         credits' shares' keys' dep' := by
-  obtain ⟨paid, cv, slashed, blockKeys, sync, other, slash, blockDep, proposer, credit, share,
-    ledger, paidCard, convCard, credited, depositedB, keysCard, indexB, penalized, newly, rewards,
-    earlyB, lateB, syncRead, potential, livesB, lifeB, eligibleB⟩ :=
+  obtain ⟨paid, late, cv, slashed, blockKeys, sync, other, slash, blockDep, proposer, credit, share,
+    ledger, paidCard, lateCard, lateNamed, convCard, credited, depositedB, keysCard, indexB,
+    penalized, newly, rewards, earlyB, lateB, syncRead, potential, livesB, lifeB, eligibleB⟩ :=
     block_balances wellFormed tally.matched computed
   have frame := frame_processBlock computed
   have steady : Steady s t := ⟨stepKeeps_processBlock computed, effectiveKept_processBlock computed⟩
@@ -508,11 +516,13 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
     sl ∪ slashed, fun v => pc v + other v, credits + credit, shares + share, keys ∪ blockKeys,
     fun v => dep v + blockDep v,
     { within := within
+      opened := tally.opened
       matched := frame.balancesMatch tally.matched
       persist := fun v validator found flag =>
         slashedAt_of_frame frame (tally.persist v validator found flag)
       debCard := ?_
       convSub := Finset.union_subset_union tally.convSub Finset.subset_union_right
+      registered := tally.registered.trans frame.pubkeysPrefix
       down := ?_
       up := ?_
       rises := ?_
@@ -542,10 +552,27 @@ private theorem Tally.block {a s t : BeaconState preset fork} {engine : Executio
     have three := tally.debCard
     rw [Nat.mul_succ]
     omega
-  · intro v notIn
+  · intro v notIn underived
     simp only [Finset.mem_union, not_or] at notIn
-    have h1 := tally.down v notIn.1
-    have h2 := ledger.down v notIn.2.1 notIn.2.2
+    by_cases inside : v.toNat < a.validators.data.size
+    swap
+    · -- A validator that joined after the start has no balance there.
+      have outside : a.balances.data.size ≤ v.toNat := by
+        rw [tally.opened]
+        exact Nat.le_of_not_lt inside
+      simp [actualBalanceAt, Array.getElem?_eq_none outside]
+    -- The parent payload has no late registration that can take the validator.
+    have notLate : v ∉ late := fun member => by
+      have pq : .pq ≤ fork := by
+        by_contra before
+        rw [ite_eq_right before, Nat.le_zero, Finset.card_eq_zero] at lateCard
+        exact Finset.notMem_empty v (lateCard ▸ member)
+      obtain ⟨_, validator, found, clean, named⟩ := lateNamed v member
+      have start := Array.getElem?_eq_getElem inside
+      exact named (((underived pq _ start).later tally.registered tally.persists start
+        found).unnamed _ clean)
+    have h1 := tally.down v notIn.1 underived
+    have h2 := ledger.down v (by simp [notIn.2.1, notLate]) notIn.2.2
     have h3 := slashLe v
     have h4 := syncLe v
     have h5 := Nat.mul_le_mul_left n (syncMono v)
@@ -1029,7 +1056,11 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
       -- The credited validators number at most the credit limit.
       creditedKeys.card ≤ creditedP ∧
       -- Off the debited validators, a balance falls by at most its slashing and sync penalties.
-      (∀ v, v ∉ debitedKeys → actualBalanceAt x v.toNat ≤
+      --
+      -- From Izar this asks for a validator that no late registration can take.
+      (∀ v, v ∉ debitedKeys → (.pq ≤ y.fork → ∀ validator,
+        x.state.validators.data[v.toNat]? = some validator → Unclaimable validator) →
+          actualBalanceAt x v.toNat ≤
         actualBalanceAt y v.toNat + slashBack v.toNat + blocks * sync v.toNat) ∧
       -- A balance rises by at most the sync rewards of the blocks and its other credits.
       (∀ v, actualBalanceAt y v.toNat ≤
@@ -1293,8 +1324,8 @@ theorem Run.balanceCorrections_of_same_epoch {x y : ForkedBeaconState preset}
   · have := Finset.card_union_le props keys
     have := propsCard
     omega
-  · intro v notIn
-    have := tally.down v notIn
+  · intro v notIn underived
+    have := tally.down v notIn underived
     rw [syncEq v] at this
     exact this
   · intro v

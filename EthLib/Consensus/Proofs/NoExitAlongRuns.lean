@@ -85,14 +85,20 @@ private theorem parent_validators {state after : BeaconState preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     after.validators = state.validators := by
   rcases processParentExecutionPayload_ok computed with ⟨_, _, rfl⟩ | ⟨_, settled, _, _, _, _, _,
-    _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, _, _, rfl⟩
+    _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk, registeredOk,
+    _, rfl⟩
   · rfl
   obtain ⟨deposits, withdrawals, consolidations, builders, exits, -⟩ :=
     ExecutionRequests.isEmpty_iff.mp noRequest
+  -- The PQ registration requests keep the validators, whichever they are.
+  have registered := processParentPqRegistrations_of (fun a b => b.validators = a.validators)
+    (fun _ => rfl) (fun one two => two.trans one) (fun _ _ _ => rfl)
+    (fun run => run.validators_eq) registeredOk
   dsimp only
-  rw [foldlM_nil_ok exits exitsOk, foldlM_nil_ok builders buildersOk,
+  rw [registered, foldlM_nil_ok exits exitsOk,
+    foldlM_nil_ok (by simp [ExecutionRequests.appliedBuilderDeposits, builders]) buildersOk,
     foldlM_nil_ok consolidations consolidationsOk, foldlM_nil_ok withdrawals withdrawalsOk,
-    foldlM_nil_ok deposits depositsOk]
+    foldlM_nil_ok (by simp [ExecutionRequests.appliedDeposits, deposits]) depositsOk]
   rw [settleParentPayment_eq settledOk]
 
 /-- An honest block from Fulu keeps the validators. -/

@@ -254,8 +254,8 @@ theorem funding_slot_of {x y : ForkedBeaconState preset}
   obtain ⟨crossings, crossingOk, _⟩ := upgradeBalanceReplay_bounded upgrades
   have fundedUpgrade := upgradeBound upgrades crossingOk
   have carryUpgrade := depositCarry_processUpgrades upgrades
-  change fundingCarry y = fundingCarry ⟨x.fork, advanced⟩ at carryUpgrade
-  rw [carryUpgrade]
+  change fundingCarry y ≤ fundingCarry ⟨x.fork, advanced⟩ at carryUpgrade
+  refine (Nat.add_le_add_left carryUpgrade _).trans ?_
   have slotUpgrade := processUpgrades_slot upgrades
   obtain ⟨run, advancedEq⟩ := advanceSlot_steps advanceOk
   have sum := run.next_toNat

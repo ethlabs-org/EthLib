@@ -307,7 +307,8 @@ private theorem selected_call_absence {g x y : ForkedBeaconState preset}
     rw [validators]
     exact formed.active pq epoch attestingSet readOk
   have unique := call.toEpochCall.pubkeysDistinct_of_keys genesis
-    (possessed.append (tail.registrationsPossessed_of_uncrossed within)) (keys.append tail within)
+    (possessed.applied.append (tail.appliedKeysPossessed_of_uncrossed within)) (keys.append tail
+      within)
   have epochLower : cutoff ≤ (getCurrentEpoch call.cached).toNat := by
     have target := call.targetEpoch
     cases current : call.current <;>
@@ -403,14 +404,14 @@ theorem cachedAbsence_proved :
       exact selected_call_absence shared left genesis parameters call
         (.of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) earlyA)
           (by decide)) _) (.inl earlyA)
-        (shared.registrationsPossessed_of_uncrossed (.inl startEarly)) (.of_lt_pq shared startEarly)
+        (shared.registrationsPossessed_of_lt_izar startEarly) (.of_lt_pq shared startEarly)
         _ later lower
     | inr call =>
       obtain ⟨_, tail, _⟩ := call.toEpochCall.selected_prefix
       exact selected_call_absence shared right genesis parameters call
         (.of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) earlyB)
           (by decide)) _) (.inl earlyB)
-        (shared.registrationsPossessed_of_uncrossed (.inl startEarly)) (.of_lt_pq shared startEarly)
+        (shared.registrationsPossessed_of_lt_izar startEarly) (.of_lt_pq shared startEarly)
         _ later lower
   exact ⟨selected one (Nat.min_le_left _ _), selected two (Nat.min_le_right _ _)⟩
 
@@ -458,7 +459,7 @@ theorem reducedTransfer_proved :
   rcases DirectSafety.Internal.accountable_safety_at_calls_reference shared left right parameters
       genesis b.state.finalizedCheckpoint enoughA enoughB (.inr (.inr rfl)) ordered conflict
       (.inl earlyA) (.inl earlyB)
-      (shared.registrationsPossessed_of_uncrossed (.inl startEarly)) (.of_lt_pq shared startEarly)
+      (shared.registrationsPossessed_of_lt_izar startEarly) (.of_lt_pq shared startEarly)
       (fun e f => refKeys x.state \ exitedBefore x (min e f))
       (fun _ _ => Finset.sdiff_subset) with
     ⟨one, two, lowerOne, upperOne, lowerTwo, upperTwo, bound⟩ | hashes

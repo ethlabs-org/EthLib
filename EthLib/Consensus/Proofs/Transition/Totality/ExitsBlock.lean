@@ -1051,12 +1051,18 @@ private theorem moves_parentPayload (rates : Rates preset config)
     simp only [partialExitCost, blockWithdrawalRequests, gloas, ↓reduceDIte]
   rw [cost]
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, -, -, recorded⟩
+    ⟨-, settled, _, _, _, _, exited, registered, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, registeredOk, -, recorded⟩
   · exact (Moves.refl _).mono (Nat.zero_le _)
   have last : Plain exited b := by
-    rw [recorded]
-    exact Plain.of_validators
+    have marked : Plain registered b := by
+      rw [recorded]
+      exact Plain.of_validators
+    refine Plain.trans ?_ marked
+    exact processParentPqRegistrations_of Plain Plain.refl Plain.trans
+      (fun _ _ _ => Plain.of_validators) (fun run => by
+        obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+        exact Plain.of_validators) registeredOk
   have settledPlain : Plain a settled := by
     rw [settleParentPayment_eq settledOk]
     exact Plain.of_validators

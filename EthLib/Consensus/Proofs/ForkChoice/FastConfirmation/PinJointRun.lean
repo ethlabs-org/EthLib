@@ -2099,7 +2099,9 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
 
 `jointDrift_le_ends` with no inflow: each end charges its whole kept rise.
 
-`PinBranchDrift.end_bounds` bounds the rises and the falls at every end. -/
+`PinBranchDrift.end_bounds` bounds the rises and the falls at every end.
+
+It asks that at `b` every holder of a derived key has exited. -/
 theorem jointDrift_le_keptEnds {g : ForkedBeaconState preset}
     {b split pulled counted fin : BeaconState preset .pq}
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
@@ -2111,7 +2113,7 @@ theorem jointDrift_le_keptEnds {g : ForkedBeaconState preset}
     -- A new slashing's penalty comes after the pin's window.
     (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
     (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
-    (hysteresis : Hysteresis b)
+    (hysteresis : Hysteresis b) (derivedExited : DerivedKeysExited b)
     (startSlot : b.slot.toNat = (getCurrentEpoch b).toNat * preset.SLOTS_PER_EPOCH.toNat)
     (splitEpoch : getCurrentEpoch split = getCurrentEpoch b)
     (fixedB : getCurrentEpoch pulled + 1 ≤ activityFixedEpoch b)
@@ -2171,8 +2173,8 @@ theorem jointDrift_le_keptEnds {g : ForkedBeaconState preset}
     dsimp only at wLe
     have registry := within ⟨.pq, z⟩ ⟨fromFin.append pre⟩ (by dsimp only; omega)
     simpa only [Nat.sub_zero] using (PinBranchDrift.end_bounds genesis bands withdrawDelay caps
-      activation window delays order toB toSplit hysteresis startSlot
-      splitEpoch fixedB run computed member crossing registry (anc := fin)).1 V risers
+      activation window delays order toB toSplit hysteresis derivedExited
+      startSlot splitEpoch fixedB run computed member crossing registry (anc := fin)).1 V risers
   -- The fallers' falls at an end of a branch are at most the end's falls.
   --
   -- What a due slashing penalty takes is left out of them, as `slashLost`.
@@ -2196,7 +2198,8 @@ theorem jointDrift_le_keptEnds {g : ForkedBeaconState preset}
     dsimp only at wLe
     have registry := within ⟨.pq, z⟩ ⟨fromFin.append pre⟩ (by dsimp only; omega)
     have bound := (PinBranchDrift.end_bounds genesis bands withdrawDelay caps activation window
-      delays order toB toSplit hysteresis startSlot splitEpoch fixedB run computed member crossing
+      delays order toB toSplit hysteresis derivedExited startSlot splitEpoch fixedB run computed
+      member crossing
       registry (anc := fin)).2 C risers
     refine le_trans (le_of_eq (Finset.sum_congr rfl fun v inside => ?_)) bound
     simp only [PinSlashCharge.slashLost, held v inside, ↓reduceIte]

@@ -110,6 +110,10 @@ theorem ValidBlock.blockBounded_mainnetObserved {fork : Base.Fork}
   have early : ¬fork < .glamsterdam := Nat.not_lt_of_le gloas
   have consolidations := (block.body.parentExecutionRequests gloas).consolidations.size_le_limit
   have withdrawals := (block.body.parentExecutionRequests gloas).withdrawals.size_le_limit
+  have registrations (heze : .hegota ≤ fork) :=
+    ((block.body.parentExecutionRequests gloas).validatorPqRegistrations heze).bound
+  have registrationLimit :
+      Preset.mainnet.MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD.toNat = 2 ^ 10 := by decide
   have twoLimit : Preset.mainnet.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat = 2 := by decide
   have sixteenLimit : Preset.mainnet.MAX_WITHDRAWAL_REQUESTS_PER_PAYLOAD.toNat = 16 := by decide
   refine ⟨amount, ?_, ?_, ?_, ?_⟩
@@ -118,7 +122,12 @@ theorem ValidBlock.blockBounded_mainnetObserved {fork : Base.Fork}
   · simp only [blockLoadBound, blockDepositCount, blockRequestCount, early, gloas, and_false,
       ↓reduceDIte]
     change _ ≤ 2 ^ 14
-    omega
+    by_cases pq : .pq ≤ fork
+    · have := registrations (Nat.le_trans (by decide) pq)
+      simp only [pq, ↓reduceDIte]
+      omega
+    · simp only [pq, ↓reduceDIte]
+      omega
   · by_cases izar : .izar ≤ fork
     · rw [BlockLimits.slashingsAt, ite_eq_left izar]
       refine blockSlashingCount_le_of_signatures (valid.votes.signatureCounts ?_)

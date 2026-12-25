@@ -70,23 +70,6 @@ private theorem StoredKept.entry {epoch : Epoch} {j : Nat}
   · exact .write (getValidatorAt_eq_ok_iff.mp read) (liftAccessor_ok.mp ok) rfl
   · cases ok; exact .same rfl
 
-private theorem StoredKept.deposit {d : PendingDeposit}
-    (ok : applyPendingDeposit config checks s d = .ok t) : StoredKept s t := by
-  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ | ⟨-, added, add, rest⟩
-  · exact .same rfl
-  · exact .same (increaseBalance_validators raised)
-  intro i v found
-  have inside := (Array.getElem?_eq_some_iff.mp found).1
-  have read : added.validators.data[i]? = some v := by
-    simp [addValidatorToRegistry_validators_eq_push add, Array.getElem?_push,
-      Nat.ne_of_lt inside, found]
-  refine ⟨v, ?_, rfl⟩
-  rcases rest with rfl | ⟨index, _, _, -, position, -, -, written⟩
-  · exact read
-  obtain ⟨_, rfl⟩ := setValidator_ok written
-  simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-    show index.toNat ≠ i by omega, read]
-
 private theorem StoredKept.epoch (pq : .pq ≤ fork)
     (ok : processEpoch config checks s = .ok t) : StoredKept s t := by
   apply (processEpoch_trace ok).transport StoredKept (fun _ => .same rfl) (fun a b => a.trans b)
@@ -99,8 +82,9 @@ private theorem StoredKept.epoch (pq : .pq ≤ fork)
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact processPendingDeposits_of StoredKept (fun _ => .same rfl) (fun a b => a.trans b)
-        (fun one => .deposit one) (fun _ _ _ => .same rfl) edge
+    · rw [processPendingDepositsAtFork_of_pq _ _ _ _ pq] at edge
+      exact fun i v found => ⟨v, ((processPendingDepositsIzar_frame edge).getElem?
+        (Array.getElem?_eq_some_iff.mp found).1).trans found, rfl⟩
     · subst edge; exact .same rfl
   case pendingConsolidations =>
     simp only [EpochStage.Edge] at edge

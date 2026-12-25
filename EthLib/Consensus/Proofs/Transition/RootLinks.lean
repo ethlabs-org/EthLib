@@ -54,7 +54,8 @@ private theorem latestBlockHeader_upgradeToIzar1880 {pre : BeaconState preset .h
     post.latestBlockHeader = pre.latestBlockHeader := by
   simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
     Except.ok.injEq] at ok
-  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, first, firstOk, moved, movedOk, _, -, _, -, _, -, updated,
+  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, first, firstOk, moved, movedOk, _, -, _, -, _,
+    leftoversOk, updated,
     updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
   have firstEq : first.latestBlockHeader = pre.latestBlockHeader := by
     unfold IzarUpgrade.initial at firstOk
@@ -80,7 +81,8 @@ private theorem latestBlockHeader_upgradeToIzar1880 {pre : BeaconState preset .h
     · cases step
       exact held
   change sets.latestBlockHeader = _
-  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk]
+  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk,
+    (IzarUpgrade.processLegacyDeposits_frame leftoversOk).rest]
   exact movedEq.trans firstEq
 
 /-- Each upgrade keeps the latest block header. -/

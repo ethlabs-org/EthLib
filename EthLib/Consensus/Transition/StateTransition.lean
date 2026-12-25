@@ -85,12 +85,11 @@ def processSlot (state : BeaconState preset fork) :
   -- From Gloas the payload of slot `s + 1` is marked as not yet available.
   processNextPayloadAvailability state
 
-/-- Run the pending deposit queue.
-
-From PQ the spec restates only `apply_pending_deposit`, so one applicator serves every fork. -/
+/-- Run the pending deposit queue. Izar has a rule of its own. -/
 def processPendingDepositsAtFork (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (electra : .pectra ≤ fork) :=
-  processPendingDeposits config checks state electra
+  if .pq ≤ fork then processPendingDepositsIzar state electra
+  else processPendingDeposits config checks state electra
 
 /-- From Electra: the state after the pending deposits, then the pending consolidations.
 

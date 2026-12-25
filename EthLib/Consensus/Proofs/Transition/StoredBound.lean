@@ -303,29 +303,6 @@ private theorem keeps_processBuilderExitRequest {gloas : .glamsterdam ≤ fork}
     obtain ⟨_, rfl⟩ := setBuilder_ok set
     exact Keeps.of_data
 
-private theorem keeps_processValidatorPqRegistrationRequest
-    {heze : .hegota ≤ fork ∧ fork < .izar}
-    {request : ValidatorPQRegistrationRequest}
-    (computed : processValidatorPqRegistrationRequest state heze request = .ok after) :
-    Keeps state after := by
-  unfold processValidatorPqRegistrationRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact Keeps.of_data)
-
-private theorem keeps_processBuilderPqRegistrationRequest {heze : .hegota ≤ fork ∧ fork < .izar}
-    {request : BuilderPQRegistrationRequest}
-    (computed : processBuilderPqRegistrationRequest state heze request = .ok after) :
-    Keeps state after := by
-  unfold processBuilderPqRegistrationRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact Keeps.of_data)
-
 private theorem keeps_processParentRequests {gloas : .glamsterdam ≤ fork}
     {requests : ExecutionRequests preset fork}
     (computed : processParentRequests config checks state gloas requests = .ok after) :
@@ -342,15 +319,11 @@ private theorem keeps_processParentRequests {gloas : .glamsterdam ≤ fork}
     (Keeps.foldlM (fun _ _ _ ok => keeps_processBuilderDepositRequest ok)
       buildersOk).trans <|
     (Keeps.foldlM (fun _ _ _ ok => keeps_processBuilderExitRequest ok) exitsOk).trans ?_
-  unfold processParentPqRegistrations at computed
-  split at computed
-  · simp only [bind_ok_iff, ← Array.foldlM_toList] at computed
-    obtain ⟨_, validatorsOk, buildersOk⟩ := computed
-    exact (Keeps.foldlM (fun _ _ _ ok => keeps_processValidatorPqRegistrationRequest ok)
-      validatorsOk).trans
-      (Keeps.foldlM (fun _ _ _ ok => keeps_processBuilderPqRegistrationRequest ok) buildersOk)
-  · cases computed
-    exact Keeps.refl _
+  exact processParentPqRegistrations_of Keeps Keeps.refl (fun one two => one.trans two)
+    (fun _ _ _ => Keeps.of_data)
+    (fun run => by
+      obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+      exact Keeps.of_data) computed
 
 /-- The parent execution payload keeps each stored maximum. -/
 private theorem keeps_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
@@ -572,6 +545,10 @@ A deposit adds at most one validator, whose stored maximum meets the bound. -/
 private theorem keeps_processPendingDeposits {electra : .pectra ≤ fork}
     (computed : processPendingDepositsAtFork config checks state electra = .ok after) :
     Keeps state after := by
+  unfold processPendingDepositsAtFork at computed
+  split at computed
+  · exact processPendingDepositsIzar_of Keeps .refl (fun one two => one.trans two)
+      (fun added => keeps_addValidatorToRegistry added) (fun _ _ _ => .of_data) computed
   refine processPendingDeposits_of Keeps .refl (fun one two => one.trans two) (fun applied => ?_)
     (fun _ _ _ => .of_data) computed
   rcases applyPendingDeposit_cases applied with rfl | ⟨_, raised⟩ |

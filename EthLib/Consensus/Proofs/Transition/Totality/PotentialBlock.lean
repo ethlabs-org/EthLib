@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Potential
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialSteps
 import EthLib.Consensus.Proofs.Transition.Invariants
 import EthLib.Consensus.Proofs.Transition.Operations
+import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoadBlock
 
 /-!
 # Proofs: a block raises the supply potential only by what flows in
@@ -98,6 +99,71 @@ theorem potentialRise_executionRequests {epoch : Nat} {s t : BeaconState preset 
         consolidations)
   simpa using whole
 
+/-- From Izar, the slashings of a block body name no validator with a derived key.
+
+Nobody can sign for a derived key, so no signed evidence against such a validator should exist.
+
+The condition reads the keys of a state. -/
+def SlashesUnderived (state : BeaconState preset fork) (body : BeaconBlockBody preset fork) :
+    Prop :=
+  (∀ slashing ∈ body.proposerSlashings.data,
+      UnderivedAt state slashing.signedHeader1.message.proposerIndex) ∧
+    ∀ slashing ∈ body.attesterSlashings.data,
+      ∀ index ∈ slashingIndices slashing, UnderivedAt state index
+
+/-- Before Izar the condition asks nothing. -/
+theorem SlashesUnderived.of_lt_pq (early : fork < .pq) (state : BeaconState preset fork)
+    (body : BeaconBlockBody preset fork) : SlashesUnderived state body :=
+  ⟨fun _ _ late => absurd late (Nat.not_le_of_lt early),
+    fun _ _ _ _ late => absurd late (Nat.not_le_of_lt early)⟩
+
+/-- A body with no slashing meets the condition. -/
+theorem SlashesUnderived.of_empty (state : BeaconState preset fork)
+    {body : BeaconBlockBody preset fork} (proposers : body.proposerSlashings.data = #[])
+    (attesters : body.attesterSlashings.data = #[]) : SlashesUnderived state body :=
+  ⟨by simp [proposers], by simp [attesters]⟩
+
+/-- A step that keeps the keys and adds no validator keeps the condition. -/
+theorem SlashesUnderived.of_frame {a b : BeaconState preset fork}
+    {body : BeaconBlockBody preset fork} (underived : SlashesUnderived a body) (frame : Frame a b)
+    (size : b.validators.data.size = a.validators.data.size) : SlashesUnderived b body :=
+  ⟨fun slashing member => (underived.1 slashing member).of_frame frame size,
+    fun slashing member index named =>
+      (underived.2 slashing member index named).of_frame frame size⟩
+
+/-- The slashings of a block bring only their share of the new slashed balances. -/
+private theorem potentialRise_slashings {epoch : Nat} {a proposed b : BeaconState preset fork}
+    {body : BeaconBlockBody preset fork}
+    -- The withdrawal delay is positive.
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The slashings of `body` name no validator with a derived key at `a`.
+    (underived : SlashesUnderived a body)
+    -- The proposer slashings take `a` to `proposed`.
+    (proposersOk : body.proposerSlashings.data.toList.foldlM
+      (processProposerSlashing config checks) a = .ok proposed)
+    -- The attester slashings take `proposed` to `b`.
+    (attestersOk : body.attesterSlashings.data.toList.foldlM
+      (processAttesterSlashing config checks) proposed = .ok b) :
+    -- The slashings raise the supply potential only by their share of the new slashed balances.
+    PotentialRise epoch 0 a b := by
+  -- Each slashing keeps the keys, so the condition holds at each turn.
+  have proposers := foldlM_ok_invariant_of_mem
+    (fun s => PotentialRise epoch 0 a s ∧ SlashesUnderived s body)
+    (fun s slashing t member ⟨rise, held⟩ ok =>
+      ⟨by simpa using rise.trans (potentialRise_proposerSlashing delay
+        (held.1 slashing (Array.mem_toList_iff.mp member)) ok),
+        held.of_frame (frame_processProposerSlashing ok).toFrame
+          (loadKept_processProposerSlashing ok).1⟩)
+    ⟨PotentialRiseOn.refl epoch a, underived⟩ proposersOk
+  exact (foldlM_ok_invariant_of_mem
+    (fun s => PotentialRise epoch 0 a s ∧ SlashesUnderived s body)
+    (fun s slashing t member ⟨rise, held⟩ ok =>
+      ⟨by simpa using rise.trans (potentialRise_attesterSlashing delay
+        (held.2 slashing (Array.mem_toList_iff.mp member)) ok),
+        held.of_frame (frame_processAttesterSlashing ok).toFrame
+          (loadKept_processAttesterSlashing ok).1⟩)
+    proposers attestersOk).1
+
 /-- The operations run the slashings, the attestations, then the steps that bring deposits. -/
 theorem potentialRise_operations
     -- An epoch, the states before and after the operations, a block body and the parent slot.
@@ -107,6 +173,8 @@ theorem potentialRise_operations
     (caps : CapOrder preset)
     -- The withdrawal delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- From Izar, the slashings name no validator with a derived key.
+    (underived : SlashesUnderived input body)
     -- The operations of the body take `input` to `last`.
     (computed : processOperations config checks input body parentSlot = .ok last) :
     -- The proposer slashings take `input` to a state `proposersDone`.
@@ -130,23 +198,13 @@ theorem potentialRise_operations
           ((body.executionRequests ⟨electra, Nat.lt_of_not_le gloas⟩).deposits.data.toList.map
             (·.amount.toNat)).sum
         else 0)) attested last := by
-  have slashings {a proposed b : BeaconState preset fork}
-      {attesters : List (AttesterSlashing preset fork)}
-      (proposersOk : body.proposerSlashings.data.toList.foldlM
-        (processProposerSlashing config checks) a = .ok proposed)
-      (attestersOk : attesters.foldlM (processAttesterSlashing config checks) proposed = .ok b) :
-      PotentialRise epoch 0 a b :=
-    (PotentialRiseOn.foldlM_zero (fun _ _ _ ok => potentialRise_proposerSlashing delay ok)
-      proposersOk).trans
-      (PotentialRiseOn.foldlM_zero (fun _ _ _ ok => potentialRise_attesterSlashing delay ok)
-        attestersOk)
   unfold processOperations at computed
   split at computed
   · rename_i gloas
     obtain ⟨run, rfl⟩ := processOperationsGloas_steps computed
     rw [run.result_eq_changed]
     refine ⟨_, _, _, run.proposerSlashedOk, run.attesterSlashedOk, run.attestedOk,
-      slashings run.proposerSlashedOk run.attesterSlashedOk, ?_⟩
+      potentialRise_slashings delay underived run.proposerSlashedOk run.attesterSlashedOk, ?_⟩
     have whole := (PotentialRiseOn.foldlM_zero
       (fun _ _ _ ok => potentialRise_voluntaryExit (epoch := epoch) delay ok) run.exitedOk).trans
         (PotentialRiseOn.foldlM_zero
@@ -156,7 +214,8 @@ theorem potentialRise_operations
   simp only [bind_ok_iff, ensure_ok_iff, ← Array.foldlM_toList] at computed
   obtain ⟨_, _, _, _, _, proposersOk, _, attestersOk, _, attestedOk, _, depositedOk, exited,
     exitsOk, changed, changesOk, requestsOk⟩ := computed
-  refine ⟨_, _, _, proposersOk, attestersOk, attestedOk, slashings proposersOk attestersOk, ?_⟩
+  refine ⟨_, _, _, proposersOk, attestersOk, attestedOk,
+    potentialRise_slashings delay underived proposersOk attestersOk, ?_⟩
   have deposits := PotentialRiseOn.foldlM
     (amount := fun deposit : Deposit => deposit.data.amount.toNat)
     (fun _ _ _ ok => potentialRise_deposit (epoch := epoch) delay ok) depositedOk
@@ -180,6 +239,14 @@ theorem potentialRise_operations
   simp only [early, gloas, ↓reduceDIte]
   simpa using whole
 
+/-- The steps before the operations keep the condition, since from Gloas they add no validator. -/
+private theorem SlashesUnderived.of_input {engine : ExecutionEngine preset fork}
+    {state input : BeaconState preset fork} {block : BeaconBlock preset fork}
+    (underived : SlashesUnderived state block.body)
+    (started : OperationsInput config checks engine state block input) :
+    SlashesUnderived input block.body :=
+  underived.of_frame (frame_operationsInput started).toFrame started.validators_size_eq
+
 /-- A block raises the supply potential at its epoch by at most what flows in. -/
 theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
@@ -193,6 +260,8 @@ theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
     (exiting : SlashedExitAssigned state)
     -- The withdrawal delay is positive, so a slashing in the block starts an exit.
     (withdrawable : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- From Izar, the slashings of the block name no validator with a derived key.
+    (underived : SlashesUnderived state block.body)
     -- The block takes `state` to `after`.
     (computed : processBlock config checks engine state block = .ok after) :
     -- The supply potential at the current epoch of `state` rises by at most these amounts.
@@ -219,7 +288,7 @@ theorem processBlock_supplyPotential_le {engine : ExecutionEngine preset fork}
   have started := OperationsInput.of_run run.input
   obtain ⟨proposersDone, first, attested, proposersOk, slashingsOk, attestedOk, slashed,
     tail⟩ := potentialRise_operations (epoch := (getCurrentEpoch state).toNat) caps withdrawable
-      run.operatedOk
+      (underived.of_input started) run.operatedOk
   have head := potentialRise_operationsInput (epoch := (getCurrentEpoch state).toNat) caps
     withdrawable started
   -- The attestations raise the potential by at most what they raise the balances.
@@ -290,7 +359,8 @@ theorem processBlock_supplyPotential_le_of_lt {engine : ExecutionEngine preset f
           flagRewardWeight preset (blockPerIncrement preset config state) state) / 448 +
         syncRewardCap preset state := by
   have bound :=
-    processBlock_supplyPotential_le matched capped caps exiting withdrawable computed
+    processBlock_supplyPotential_le matched capped caps exiting withdrawable
+      (.of_lt_pq early state block.body) computed
   simp only [orbitFlagWeight_of_lt_pq early, Nat.add_zero] at bound
   exact bound
 

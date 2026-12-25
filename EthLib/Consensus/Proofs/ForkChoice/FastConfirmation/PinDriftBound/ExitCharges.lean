@@ -2187,16 +2187,23 @@ private theorem gloas_block_flip_balance
         (BlockLedger.ledger_depositWithdrawalRequests depositsOk withdrawalsOk))
   obtain ⟨v0, found0, same0⟩ := toCarried key v found
   -- The requests of builders and the record of the payload keep the registry and the balances.
+  obtain ⟨⟨b1, b2⟩, builtOk, lastOk⟩ := bind_ok_iff.mp lastOk
+  obtain ⟨⟨k1, k2⟩, recordedKeys, lastOk⟩ := bind_ok_iff.mp lastOk
+  obtain ⟨built, builtEvents⟩ := Internal.carryBalance_cases builtOk
+  obtain ⟨builderDeposited, buildersOk, exitsOk⟩ := bind_ok_iff.mp built
+  dsimp only at buildersOk exitsOk
+  -- Before Izar the records of PQ keys change neither the registry nor the balances.
+  have beforePq : fork < .pq := Nat.lt_trans early (by decide)
+  unfold registrationBalanceReplay at recordedKeys
+  rw [dite_eq_right (show ¬ .pq ≤ fork from Nat.not_le_of_lt beforePq)] at recordedKeys
+  obtain ⟨keys, keysEvents⟩ := Internal.carryBalance_cases recordedKeys
+  obtain ⟨_, _, keysEq⟩ := processParentPqRegistrations_eq beforePq keys
   obtain ⟨last, lastEvents⟩ := Internal.carryBalance_cases lastOk
-  simp only [bind_ok_iff, liftAccessor_ok] at last
-  obtain ⟨builderDeposited, buildersOk, builderExited, exitsOk, recorded, recordedKeys, _, -,
-    last⟩ := last
-  simp only [pure, Except.pure, Except.ok.injEq] at last
-  -- The records of PQ keys change neither the registry nor the balances.
-  obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq recordedKeys
-  have written : paid.1.validators = builderExited.validators ∧
-      paid.1.balances = builderExited.balances := by
-    rw [← last]
+  simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at last
+  obtain ⟨_, -, last⟩ := last
+  dsimp only at keysEq last keysEvents builtEvents
+  have written : paid.1.validators = b1.validators ∧ paid.1.balances = b1.balances := by
+    rw [← last, keysEq]
     exact ⟨rfl, rfl⟩
   have frozen : ∀ {α : Type} {g : BeaconState preset fork → α → Except TransitionError _}
       (each : ∀ x a y, g x a = .ok y → y.validators = x.validators ∧ y.balances = x.balances)
@@ -2223,7 +2230,7 @@ private theorem gloas_block_flip_balance
   obtain ⟨Ec, rEq, -, switchedBound⟩ := excess_fold _ key _ _ _ _ _ recordedOk
   have bound := switchedBound v0 found0 (same0.trans plain) w0 found1 (same.symm.trans switched)
   dsimp only at eventsEq rise lastEvents carriedEvents
-  rw [eventsEq, lastEvents, rEq, carriedEvents]
+  rw [eventsEq, lastEvents, keysEvents, builtEvents, rEq, carriedEvents]
   simp only [List.nil_append, List.map_append, List.sum_append]
   omega
 
@@ -2822,7 +2829,7 @@ theorem joinedKeys_class {g : ForkedBeaconState preset}
         · right
           have slashed : w.slashed = true := by simpa using unslashed
           have delayed := Internal.slashed_waits (rf.append rs) h.genesis
-            ((rf.append rs).registrationsPossessed_of_uncrossed (.inl (Setting.beforeIzar h)))
+            ((rf.append rs).registrationsPossessed_of_lt_izar ((Setting.beforeIzar h)))
             (.of_lt_pq (rf.append rs) (Setting.beforeIzar h)) rp rc h.caps
             (Internal.Setting.delay h)
             found slashed (by simp [foundU, uUnslashed])
@@ -3020,8 +3027,8 @@ theorem exit_charged
       cases slashed : w.slashed
       · exact .inl rfl
       · have delayed := Internal.slashed_waits (shared.append fromFin) h.genesis
-          ((shared.append fromFin).registrationsPossessed_of_uncrossed
-            (.inl (Setting.beforeIzar h)))
+          ((shared.append fromFin).registrationsPossessed_of_lt_izar
+            ((Setting.beforeIzar h)))
           (.of_lt_pq (shared.append fromFin) (Setting.beforeIzar h)) toPulled tailC
           h.caps (Internal.Setting.delay h) foundW slashed (by simp [foundU, unslashedC])
         have := UInt64.le_iff_toNat_le.mp h.finalized
@@ -3907,7 +3914,7 @@ private theorem deposit_events_le
     (getCurrentEpoch pulled).toNat efOk tailOk
   -- Each step of the run is at the setting's fork, so it reads the pin's deposit cap.
   have capacity := DirectSafety.funding_deposit_capacity_rate toFin (fromFin.append tail)
-    h.genesis (getCurrentEpoch pulled).toNat within (ef ++ events) fullOk
+    h.genesis (getCurrentEpoch pulled).toNat within (ef ++ events) fullOk h.beforePq
     (fun _ => Internal.Setting.delay h)
     (if .glamsterdam ≤ fork then config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat
       else config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT.toNat)
@@ -4094,7 +4101,7 @@ private theorem slashed_deposit_held
     · exact ⟨_, Array.getElem?_eq_getElem inside⟩
     · have mEarly := Nat.lt_of_le_of_lt step.chainStep.fork_le earlyN
       have := Internal.fresh_unslashed toM step h.genesis
-        (toM.registrationsPossessed_of_uncrossed (.inl mEarly)) (.of_lt_pq toM mEarly)
+        (toM.appliedKeysPossessed_of_uncrossed (.inl mEarly)) (.of_lt_pq toM mEarly)
         (Nat.le_of_not_lt inside) foundN
       simp [this] at slashedN
   have cleanM : bm.slashed = false := by

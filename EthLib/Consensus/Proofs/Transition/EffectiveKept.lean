@@ -1068,7 +1068,10 @@ private theorem effectiveKept_pendingDepositsAtFork {f : Fork} {s t : BeaconStat
     {electra : .pectra ≤ f}
     (ok : processPendingDepositsAtFork config checks s electra = .ok t) : EffectiveKept s t := by
   unfold processPendingDepositsAtFork at ok
-  exact effectiveKept_pendingDeposits ok
+  split at ok
+  · intro i inside
+    simp only [effectiveAt, (processPendingDepositsIzar_frame ok).getElem? inside]
+  · exact effectiveKept_pendingDeposits ok
 
 /-! ## The pending consolidations keep each effective balance -/
 
@@ -3533,7 +3536,14 @@ private theorem admissionFunded_pendingDepositsAtFork {f : Fork} {s t : BeaconSt
     (matched : BalancesMatch s)
     (ok : processPendingDepositsAtFork config checks s electra = .ok t) : AdmissionFunded n t := by
   unfold processPendingDepositsAtFork at ok
-  exact admissionFunded_pendingDeposits holds matched ok
+  split at ok
+  · have funded := processPendingDepositsIzar_of
+      (fun a b => AdmissionFunded n a ∧ BalancesMatch a → AdmissionFunded n b ∧ BalancesMatch b)
+      (fun _ prior => prior) (fun one two prior => two (one prior))
+      (fun added prior => ⟨admissionFunded_add prior.1 prior.2 added,
+        balancesMatch_addValidatorToRegistry added prior.2⟩) (fun _ _ _ prior => prior) ok
+    exact (funded ⟨holds, matched⟩).1
+  · exact admissionFunded_pendingDeposits holds matched ok
 
 private theorem admissionFunded_passConsolidations {f : Fork} {n : Nat} {nextEpoch : Epoch}
     {entries : List PendingConsolidation} {s : BeaconState preset f} {result}

@@ -275,7 +275,13 @@ private theorem validatorKeysKept_stage (pq : .izar ≤ fork) {k : EpochStage}
   cases k <;> simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
   case registry => exact validatorKeysKept_processRegistryUpdates electra edge
   case pendingDeposits =>
-    rw [processPendingDepositsAtFork] at edge
+    unfold processPendingDepositsAtFork at edge
+    split at edge
+    · refine processPendingDepositsIzar_of ValidatorKeysKept .refl (fun one two => one.trans two)
+        (fun added held => held.push (addValidatorToRegistry_validators_eq_push added) ?_)
+        (fun _ _ _ => .of_validators rfl) edge
+      simp only [Validator.KeysAt, pq, ↓reduceIte]
+      exact ⟨rfl, by simp only [validatorOfDeposit, validatorOfRounded, pq, ↓reduceIte]⟩
     exact processPendingDeposits_of ValidatorKeysKept .refl (fun one two => one.trans two)
       (fun ok => validatorKeysKept_applyPendingDeposit pq ok)
       (fun _ _ _ => .of_validators rfl) edge
@@ -584,8 +590,8 @@ private theorem builderKeysKept_processParentExecutionPayload (pq : .izar ≤ fo
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     BuilderKeysKept state after := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, -, rfl⟩
   · exact .refl _
   -- The requests of validators keep the builders.
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
@@ -595,7 +601,7 @@ private theorem builderKeysKept_processParentExecutionPayload (pq : .izar ≤ fo
     (fun _ _ _ ok => builderKeysKept_processBuilderExitRequest ok) exitsOk
   exact (BuilderKeysKept.of_builders (settleParentPayment_builders settledOk)).trans <|
     (BuilderKeysKept.of_builders frame.builders).trans <| deposited.trans <| exited.trans
-      (.of_builders rfl)
+      (.of_builders (builderFrame_parentPqRegistrations registeredOk).builders)
 
 /-- From Izar, a slot keeps each builder in request form. -/
 private theorem builderKeysKept_advanceSlot {state after : BeaconState preset fork}
@@ -654,8 +660,8 @@ theorem upgradeToIzar1880_registryKeysAt {pre : BeaconState preset .hegota}
   refine ⟨?_, fun gloas builder member => ?_⟩
   · simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
       Except.ok.injEq] at ok
-    obtain ⟨_, -, vs, -, ⟨builders, _, _⟩, -, first, firstOk, moved, movedOk, _, -, _, -, exited,
-      exitedOk, updated, updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
+    obtain ⟨_, -, vs, -, ⟨builders, _, _⟩, -, first, firstOk, moved, movedOk, _, -, exited,
+      exitedOk, applied, leftoversOk, updated, updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
     -- The registry starts as the converted records, which hold their keys.
     have converted : ValidatorsKeysAt first := by
       unfold IzarUpgrade.initial at firstOk
@@ -696,8 +702,16 @@ theorem upgradeToIzar1880_registryKeysAt {pre : BeaconState preset .hegota}
         unfold legacyValidatorExit
         repeat' split
         all_goals exact old
+    -- A validator of a leftover deposit starts with its keys in the form of a request.
+    have applies : ∀ v ∈ applied.validators.data, v.KeysAt .pq := by
+      intro v member
+      rcases (IzarUpgrade.processLegacyDeposits_mem leftoversOk).2 v member with
+        old | ⟨_, _, -, rfl⟩
+      · exact exits v old
+      · simp only [Validator.KeysAt, izar, ↓reduceIte]
+        exact ⟨rfl, rfl⟩
     have settled : ValidatorsKeysAt updated :=
-      processEffectiveBalanceUpdates_keeps izar (·.KeysAt .pq) (fun _ _ _ keys => keys) exits
+      processEffectiveBalanceUpdates_keeps izar (·.KeysAt .pq) (fun _ _ _ keys => keys) applies
         updatedOk
     exact settled.of_validators (by rw [upgradeAttestingSets_frame setsOk])
   · have paid := (upgradeToIzar1880_builderFields ok).2.2.1

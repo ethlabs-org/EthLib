@@ -290,6 +290,16 @@ theorem builderFrame_validatorRequests
     BuilderFrame.foldlM (fun _ _ _ ok => builderFrame_processConsolidationRequest ok)
       consolidationsOk
 
+/-- The PQ registration requests of a payload keep the builder fields. -/
+theorem builderFrame_parentPqRegistrations {requests : ExecutionRequests preset fork}
+    (computed : processParentPqRegistrations state requests = .ok after) :
+    BuilderFrame state after :=
+  processParentPqRegistrations_of BuilderFrame .refl .trans
+    (fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩)
+    (fun run => by
+      obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩) computed
+
 /-- The builder deposit and exit requests, run in turn, keep the fields of the payments. -/
 theorem builderRequests_paymentFields
     -- The fork is Gloas or later.
@@ -565,8 +575,8 @@ theorem BuilderDebtCovered.processParentExecutionPayload {gloas : .glamsterdam �
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     BuilderDebtSettled after gloas := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, requested, _, _, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, settled, _, _, _, _, exited, requested, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, registeredOk, -, rfl⟩
   · -- An empty parent leaves the state as it is.
     --
     -- Its payload never pays.
@@ -583,9 +593,12 @@ theorem BuilderDebtCovered.processParentExecutionPayload {gloas : .glamsterdam �
       frame.payments frame.withdrawals paid
     have deposited := foldlM_ok_invariant (fun s => BuilderDebtSettled s gloas)
       (fun _ _ _ before ok => before.processBuilderDepositRequest ok) validators buildersOk
-    have exited := foldlM_ok_invariant (fun s => BuilderDebtSettled s gloas)
+    have left := foldlM_ok_invariant (fun s => BuilderDebtSettled s gloas)
       (fun _ _ _ before ok => before.processBuilderExitRequest ok) deposited exitsOk
-    exact BuilderDebtSettled.of_eq (state := requested) rfl rfl rfl rfl exited
+    have registered := builderFrame_parentPqRegistrations registeredOk
+    exact BuilderDebtSettled.of_eq (state := exited) (after := { requested with
+        executionPayloadAvailability := _, latestBlockHash := _ })
+      registered.slot registered.builders registered.payments registered.withdrawals left
 
 /-! ## The header -/
 

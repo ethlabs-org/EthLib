@@ -4,7 +4,9 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalancePricing
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.OrbitBalanceScenario
 public import EthLib.Consensus.Proofs.Transition.SlashedExit
 public import EthLib.Consensus.Proofs.Transition.EffectiveRiseCredits
+public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowExits
+import EthLib.Consensus.Proofs.Transition.BoundKeySteps
 
 /-!
 # Proofs: the remaining tail balance charges from PQ, priced a priori
@@ -800,29 +802,43 @@ theorem Run.rewardCredits_le {checks : SignatureChecks} {x y : ForkedBeaconState
 open DirectSafety in
 /-- **From PQ, a slot's deposit event is its epoch's pending-deposits pass.**
 
-It runs from `reset`, which carries the slot start's deposit churn, to `deposited`.
+It runs from `reset`, which holds the slot start's queue of pending deposits, to `deposited`.
 
-The slot's end keeps the carry of `deposited`.
+The slot's end keeps the queue of `deposited`.
+
+The pass only adds validators (`slot_depositCredits_eq_zero`).
 
 A slot without an epoch records no deposit event. -/
 theorem slot_deposits_pq {checks : SignatureChecks} {m n : ForkedBeaconState preset}
+    -- Advancing `m` across one slot gives `n`, and `m` is at Izar or later.
     (ok : advanceSlotAcross config checks m = .ok n) (pq : .pq ≤ m.fork)
+    -- The state `m` holds the invariant.
     (holds : Invariant m.state)
+    -- The slot step replays to the balance events `events`.
     {events : List (BalanceEvent preset)} (replayed : (Step.slot ok).balanceEvents = .ok events) :
+    -- No event is a deposit event, and `n` keeps the pending deposits of `m`.
     (∀ e ∈ events, e.source ≠ .deposits) ∧ (∃ final : BeaconState preset m.fork,
-        n = ⟨m.fork, final⟩ ∧ ∀ electra : .pectra ≤ m.fork,
-          final.depositBalanceToConsume electra = m.state.depositBalanceToConsume electra) ∨
+        n = ⟨m.fork, final⟩ ∧ final.pendingDeposits = m.state.pendingDeposits) ∨
+      -- Or the pass of pending deposits takes a state `reset` to `deposited`.
       ∃ (electra : .pectra ≤ m.fork) (reset deposited final : BeaconState preset m.fork),
-        processPendingDeposits config checks reset electra = .ok deposited ∧
+        processPendingDepositsIzar reset electra = .ok deposited ∧
+        -- The deposit events are that one pass, with the deposits it consumed.
         events.filter (fun e => e.source = .deposits) =
           [⟨.deposits, ⟨m.fork, reset⟩, ⟨m.fork, deposited⟩,
             consumedDeposits reset deposited electra, 0⟩] ∧
+        -- The registry of `reset` is at least as long as that of `m`.
         m.state.validators.data.size ≤ reset.validators.data.size ∧
-        reset.depositBalanceToConsume electra = m.state.depositBalanceToConsume electra ∧
+        -- The state `reset` has the pending deposits of `m`.
+        reset.pendingDeposits = m.state.pendingDeposits ∧
+        -- It has the slot of `m`, one balance for each validator, and no withdrawal before an exit.
         reset.slot = m.state.slot ∧ BalancesMatch reset ∧ ExitsOrdered reset ∧
+        -- The registry of `n` follows that of `reset`, up to the Izar fork epoch.
         RegistryLifecycleTo config.IZAR_FORK_EPOCH reset n.state ∧
+        -- The state `n` is `final`.
         n = ⟨m.fork, final⟩ ∧
-        final.depositBalanceToConsume electra = deposited.depositBalanceToConsume electra ∧
+        -- The state `final` has the pending deposits of `deposited`.
+        final.pendingDeposits = deposited.pendingDeposits ∧
+        -- A cap step takes `reset` to a state with the validators of `final`.
         ∃ done : BeaconState preset m.fork, CapStep config reset done ∧
           done.validators = final.validators := by
   have electra : .pectra ≤ m.fork := Nat.le_trans (by decide) pq
@@ -858,18 +874,16 @@ theorem slot_deposits_pq {checks : SignatureChecks} {m n : ForkedBeaconState pre
     subst sameNext
     have edge := EpochStage.action_cases.mp depositsOk
     simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
+    rw [processPendingDepositsAtFork_of_pq _ _ _ _ pq] at edge
     have first := head.transport (fun (first second : BeaconState preset m.fork) =>
-        second.depositBalanceToConsume = first.depositBalanceToConsume)
+        second.pendingDeposits = first.pendingDeposits)
       (fun _ => rfl) (fun one two => Eq.trans two one) fun stage member _ _ done =>
-      (EpochStage.action_cases.mp done).depositCarry (by
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-        rcases member with rfl | rfl | rfl | rfl | rfl | rfl <;> decide)
+      (loadKept_epochStage (ne_of_mem_of_not_mem member (by decide)) done).2
     have third := tail.transport (fun (first second : BeaconState preset m.fork) =>
-        second.depositBalanceToConsume = first.depositBalanceToConsume)
+        second.pendingDeposits = first.pendingDeposits)
       (fun _ => rfl) (fun one two => Eq.trans two one) fun stage member _ _ done =>
-      (EpochStage.action_cases.mp done).depositCarry
-        (ne_of_mem_of_not_mem member (by decide))
-    have cachedCarry : run.cached.depositBalanceToConsume = m.state.depositBalanceToConsume := by
+      (loadKept_epochStage (ne_of_mem_of_not_mem member (by decide)) done).2
+    have cachedQueue : run.cached.pendingDeposits = m.state.pendingDeposits := by
       obtain ⟨_, written⟩ := processSlot_ok run.cachedOk
       rw [written]
     have life := (Step.slot ok).balanceEvents_lifecycle_pq holds pq replayed
@@ -905,24 +919,23 @@ theorem slot_deposits_pq {checks : SignatureChecks} {m n : ForkedBeaconState pre
     rw [resetEq] at matched
     obtain ⟨ordered, -, grown, lifeTo⟩ := life _ depositMember
     refine .inr ⟨electra, before, next, _, edge, ?_, grown.size_le,
-      by rw [first, cachedCarry], slot, matched, ordered, lifeTo, rfl, ?_,
+      by rw [first, cachedQueue], slot, matched, ordered, lifeTo, rfl, ?_,
       run.epoched, CapStep.epochTrace (.cons depositsOk tail), by rw [advancedEq]⟩
     · rw [split, List.filter_append, List.filter_append,
         List.filter_eq_nil_iff.mpr fun e member same => by
           rcases recordedSources e member with s | s | s <;> simp_all]
       simp [electra]
     · rw [advancedEq]
-      show run.epoched.depositBalanceToConsume electra = _
-      rw [third]
+      exact third
   · left
     have stepEvents : (Step.slot ok).balanceEvents = .ok [] := by
       simp [Step.balanceEvents, run.cachedOk, run.liftedNextOk, inside, advancedOk, crossed,
         pure, Except.pure, bind, Except.bind]
     rw [Except.ok.inj (replayed.symm.trans stepEvents)]
-    refine ⟨fun e member => (by cases member), advanced, rfl, fun electra => ?_⟩
+    refine ⟨fun e member => (by cases member), advanced, rfl, ?_⟩
     obtain ⟨_, written⟩ := processSlot_ok run.cachedOk
     rw [advancedEq]
-    show run.epoched.depositBalanceToConsume electra = _
+    show run.epoched.pendingDeposits = _
     rw [same, written]
 
 /-- What some events' deposit events credit position `j`. -/
@@ -933,293 +946,23 @@ theorem depositCredits_append (j : Nat) (one two : List (DirectSafety.BalanceEve
     depositCredits j (one ++ two) = depositCredits j one + depositCredits j two := by
   simp [depositCredits, List.filter_append, List.map_append, List.sum_append]
 
-/-- Entries of a list of numbers at distinct positions sum to at most the list's sum. -/
-theorem sum_getD_le (l : List Nat) (T : Finset Nat) : ∑ i ∈ T, (l[i]?).getD 0 ≤ l.sum := by
-  calc ∑ i ∈ T, (l[i]?).getD 0 = ∑ i ∈ T.filter (· < l.length), (l[i]?).getD 0 := by
-        refine (Finset.sum_filter_of_ne fun i _ positive => ?_).symm
-        refine Nat.lt_of_not_le fun beyond => positive ?_
-        simp [List.getElem?_eq_none beyond]
-    _ ≤ ∑ i ∈ Finset.range l.length, (l[i]?).getD 0 :=
-        Finset.sum_le_sum_of_subset fun i member => by
-          simpa using (Finset.mem_filter.mp member).2
-    _ = l.sum := by
-        rw [Finset.sum_range]
-        simp only [Fin.is_lt, List.getElem?_eq_getElem, Option.getD_some]
-        exact Fin.sum_univ_getElem l
-
 open DirectSafety in
-/-- **From PQ, a slot's deposit events credit some keys at most the churn the pass uses.**
+/-- **From PQ, a slot's deposit events credit no validator that the slot starts with.**
 
-Each key of `S` that is in the registry after the slot can withdraw only after the slot's epoch.
-
-The keys of `S` that the pass adds are credited by deposits that take churn, given the delay.
-
-Their credits and the end's carry are at most the start's carry and one churn per epoch crossed. -/
-theorem slot_depositCredits_le_of_unwithdrawn {checks : SignatureChecks}
-    {g m n : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (history : Run config checks g m)
+Each pending deposit creates its own validator, so none is a top-up. -/
+theorem slot_depositCredits_eq_zero {checks : SignatureChecks} {m n : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks m = .ok n) (pq : .pq ≤ m.fork)
+    (holds : Invariant m.state)
     {events : List (BalanceEvent preset)} (replayed : (Step.slot ok).balanceEvents = .ok events)
-    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) (S : Finset Nat)
-    (held : ∀ j ∈ S, (getCurrentEpoch m.state).toNat < (getCurrentEpoch n.state).toNat →
-      ∀ v, n.state.validators.data[j]? = some v →
-        (getCurrentEpoch m.state).toNat < v.withdrawableEpoch.toNat)
-    (electra : .pectra ≤ m.fork) :
-    ∃ final : BeaconState preset m.fork, n = ⟨m.fork, final⟩ ∧
-      ∑ j ∈ S, depositCredits j events + (final.depositBalanceToConsume electra).toNat ≤
-        (m.state.depositBalanceToConsume electra).toNat +
-          ((getCurrentEpoch n.state).toNat - (getCurrentEpoch m.state).toNat) *
-            depositChurnCap config m.fork := by
-  have holds := history.invariant genesis.invariant
-  rcases slot_deposits_pq ok pq holds replayed with ⟨none, final, nEq, keep⟩ |
-    ⟨electra', reset, deposited, final, passOk, filtered, grown, resetCarry, slot, matched,
-      ordered, lifeTo, nEq, finalCarry, done, dates, doneEq⟩
-  · refine ⟨final, nEq, ?_⟩
-    have zero : ∀ j, depositCredits j events = 0 := fun j => by
-      unfold depositCredits
-      rw [List.filter_eq_nil_iff.mpr fun e member same => none e member (of_decide_eq_true same)]
-      rfl
-    simp only [zero, Finset.sum_const_zero, Nat.zero_add, keep electra]
-    exact Nat.le_add_right _ _
-  refine ⟨final, nEq, ?_⟩
-  -- The slot crosses an epoch, so its end is one epoch after its start.
-  have crossing : (getCurrentEpoch m.state).toNat + 1 ≤ (getCurrentEpoch n.state).toNat := by
-    rcases slot_events_pq ok pq replayed with nil | ⟨_, _, _, _, _, next⟩
-    · subst nil
-      simp at filtered
-    · simp only [epochAt] at next
-      omega
-  have resetEpoch : getCurrentEpoch reset = getCurrentEpoch m.state := by
-    simp only [getCurrentEpoch, slot]
-  -- Each key of `S` in the registry at the pass is not withdrawn there.
-  let old := S.filter (· < reset.validators.data.size)
-  have notWithdrawn : ∀ j ∈ old, ∃ w, reset.validators.data[j]? = some w ∧
-      ¬ w.withdrawableEpoch < getCurrentEpoch reset + 1 := by
-    intro j selected
-    obtain ⟨member, inside⟩ := Finset.mem_filter.mp selected
-    refine ⟨_, Array.getElem?_eq_getElem inside, fun withdrawn => ?_⟩
-    set w := reset.validators.data[j]
-    have early : w.withdrawableEpoch.toNat ≤ (getCurrentEpoch m.state).toNat := by
-      rw [resetEpoch] at withdrawn
-      have := UInt64.lt_iff_toNat_lt.mp withdrawn
-      rw [Uint64.toNat_add_of_lt (by
-        have := (getCurrentEpoch n.state).toNat_lt
-        simp only [UInt64.toNat_one]
-        omega)] at this
-      simp only [UInt64.toNat_one] at this
-      omega
-    have exitLe := UInt64.le_iff_toNat_le.mp (ordered w (Array.getElem_mem inside))
-    have small := (getCurrentEpoch n.state).toNat_lt
-    have assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH := fun far => by
-      rw [far] at exitLe
-      have : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-      omega
-    -- No later stage of the epoch moves the withdrawable epoch of such a key.
-    obtain ⟨v, atDone, -⟩ := dates.monotone j w (Array.getElem?_eq_getElem inside)
-    have same : v.withdrawableEpoch = w.withdrawableEpoch := by
-      cases flag : w.slashed
-      · exact (dates.retired ⟨fun _ => by omega,
-          .of_izar_le (Nat.le_trans (by decide) pq)⟩ j w v
-          (Array.getElem?_eq_getElem inside) atDone
-          (UInt64.le_iff_toNat_le.mpr (by rw [resetEpoch]; omega)) flag
-          (UInt64.le_iff_toNat_le.mpr (by rw [resetEpoch]; omega))).2.2
-      · exact ((dates.withdrawal j w v (Array.getElem?_eq_getElem inside) atDone).1 flag
-          assigned).2.2
-    have later := held j member (by omega) v (by rw [nEq]; exact doneEq ▸ atDone)
-    rw [same] at later
-    omega
-  -- The pass credits the keys of `S` at most the churn it processes.
-  obtain ⟨credit, -, -, -, rises, processed, churnBound, -, sumBound⟩ :=
-    rise_pendingDeposits_processed passOk matched
-  obtain ⟨_, churn, _, _, _, _, churnOk, _⟩ := processPendingDeposits_pass passOk
-  have capped := depositChurnLimitAtFork_le_cap churnOk
-  have used := churnBound churn churnOk
-  have credited : ∀ j, depositCredits j events =
-      actualBalanceAt ⟨m.fork, deposited⟩ j - actualBalanceAt ⟨m.fork, reset⟩ j := by
-    intro j
-    simp only [depositCredits, filtered, List.map_cons, List.map_nil, List.sum_cons,
-      List.sum_nil, Nat.add_zero, StakeFall.creditAt]
-  have each : ∀ j ∈ old, depositCredits j events ≤ credit j := by
-    intro j selected
-    have rise := rises j (Finset.mem_filter.mp selected).2
-    rw [credited]
-    omega
-  -- The keys the pass adds hold at most the balances it adds.
-  have added : ∑ j ∈ S.filter (¬ · < reset.validators.data.size), depositCredits j events ≤
-      balancesFrom reset.validators.data.size deposited := by
-    let n := reset.validators.data.size
-    let l := (deposited.balances.data.toList.drop n).map (·.toNat)
-    have each : ∀ j ∈ S.filter (¬ · < n), depositCredits j events ≤ (l[j - n]?).getD 0 := by
-      intro j selected
-      have later := Nat.le_of_not_lt (Finset.mem_filter.mp selected).2
-      rw [credited]
-      have value : actualBalanceAt ⟨m.fork, deposited⟩ j = (l[j - n]?).getD 0 := by
-        simp only [actualBalanceAt, l, List.getElem?_map, List.getElem?_drop,
-          Array.getElem?_toList, Nat.add_sub_cancel' later]
-      omega
-    refine (Finset.sum_le_sum each).trans ?_
-    calc ∑ j ∈ S.filter (¬ · < n), (l[j - n]?).getD 0
-        = ∑ i ∈ (S.filter (¬ · < n)).image (· - n), (l[i]?).getD 0 :=
-          (Finset.sum_image (f := fun i => (l[i]?).getD 0) fun i one j two same => by
-            have := Nat.le_of_not_lt (Finset.mem_filter.mp one).2
-            have := Nat.le_of_not_lt (Finset.mem_filter.mp two).2
-            omega).symm
-      _ ≤ l.sum := sum_getD_le l _
-  have oldSum := Finset.sum_le_sum each
-  have bound := sumBound delay old notWithdrawn
-  have split : ∑ j ∈ S, depositCredits j events = ∑ j ∈ old, depositCredits j events +
-      ∑ j ∈ S.filter (¬ · < reset.validators.data.size), depositCredits j events :=
-    (Finset.sum_filter_add_sum_filter_not S (· < reset.validators.data.size) _).symm
-  have once : depositChurnCap config m.fork ≤
-      ((getCurrentEpoch n.state).toNat - (getCurrentEpoch m.state).toNat) *
-        depositChurnCap config m.fork :=
-    Nat.le_mul_of_pos_left _ (by omega)
-  rw [finalCarry, ← resetCarry]
-  omega
-
-open DirectSafety in
-/-- **From PQ, a slot's deposit events credit some keys at most the churn the pass uses.**
-
-The keys of `S` are, at a later state `u`, unexited or exiting from `u`'s epoch on.
-
-Each that is in the registry at the pass's start is then not withdrawn at the pass.
-
-A withdrawn key would have exited by the slot's epoch, and that exit stays or falls to the PQ fork.
-
-So it would not be live at `u`.
-
-The keys of `S` that the pass adds are credited by deposits that take churn, given the delay.
-
-Their credits and the end's carry are at most the start's carry and one churn per epoch crossed. -/
-theorem slot_depositCredits_le {checks : SignatureChecks} {g m n u : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (history : Run config checks g m)
-    (ok : advanceSlotAcross config checks m = .ok n) (rest : Run config checks n u)
-    (pq : .pq ≤ m.fork) (caps : CapOrder preset)
-    {events : List (BalanceEvent preset)} (replayed : (Step.slot ok).balanceEvents = .ok events)
-    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) (S : Finset Nat)
-    (live : ∀ j ∈ S, ∃ v, u.state.validators.data[j]? = some v ∧
-      (v.exitEpoch = FAR_FUTURE_EPOCH ∨ (getCurrentEpoch u.state).toNat ≤ v.exitEpoch.toNat))
-    (electra : .pectra ≤ m.fork) :
-    ∃ final : BeaconState preset m.fork, n = ⟨m.fork, final⟩ ∧
-      ∑ j ∈ S, depositCredits j events + (final.depositBalanceToConsume electra).toNat ≤
-        (m.state.depositBalanceToConsume electra).toNat +
-          ((getCurrentEpoch n.state).toNat - (getCurrentEpoch m.state).toNat) *
-            depositChurnCap config m.fork := by
-  refine slot_depositCredits_le_of_unwithdrawn genesis history ok pq replayed delay S
-    (fun j member crossed w atN => ?_) electra
-  -- A key that could withdraw by the slot's epoch would have exited, so it is not live at `u`.
-  by_contra withdrawn
-  have nu := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
-  have forkEpoch := UInt64.le_iff_toNat_le.mp
-    (history.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
-  have top : (getCurrentEpoch u.state).toNat ≤ FAR_FUTURE_EPOCH.toNat :=
-    Nat.le_of_lt_succ (getCurrentEpoch u.state).toNat_lt
-  have exitLe := UInt64.le_iff_toNat_le.mp
-    (((history.snoc (.slot ok)).invariant genesis.invariant).exitsOrdered w
-      (Array.mem_of_getElem? atN))
-  have assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH := fun far => by
-    rw [far] at exitLe
-    omega
-  obtain ⟨v, atU, exitU⟩ := live j member
-  -- The rest of the run starts at PQ, so it does not cross into Izar.
-  have uncrossed := CapStep.run rest caps fun early _ =>
-    absurd (Nat.le_trans (by decide) (Nat.le_trans pq (Step.slot ok).chainStep.fork_le))
-      (Nat.not_le_of_lt early)
-  rcases (uncrossed.1.frozen j w v atN atU assigned).1 with same | ⟨-, lowered⟩
-  · rcases exitU with far | late
-    · exact assigned (same ▸ far)
-    · rw [same] at late
-      omega
-  · rcases exitU with far | late
-    · rw [lowered] at far
-      rw [far] at forkEpoch
-      omega
-    · rw [lowered] at late
-      omega
-
-open DirectSafety in
-/-- **From PQ, a tail's deposit events credit live keys at most the deposit churn.**
-
-The tail runs from `x`, on a run from genesis, to `y` within the horizon `high + 1`.
-
-The keys of `S` are, at a later state `u`, unexited or exiting from `u`'s epoch on.
-
-They may be in the registry at `x` or added by the tail's deposits; the latter needs the delay.
-
-Their deposit credits and the carry at `y` are at most the carry at `x` and the cap per epoch. -/
-theorem Run.depositCredits_le {checks : SignatureChecks} {g x y u : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (history : Run config checks g x)
-    (tail : Run config checks x y) (rest : Run config checks y u) (pq : .pq ≤ x.fork)
-    (caps : CapOrder preset) {high : Nat}
-    (within : (getCurrentEpoch y.state).toNat ≤ high + 1)
-    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
-    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) (S : Finset Nat)
-    (live : ∀ j ∈ S, ∃ v, u.state.validators.data[j]? = some v ∧
-      (v.exitEpoch = FAR_FUTURE_EPOCH ∨ (getCurrentEpoch u.state).toNat ≤ v.exitEpoch.toNat)) :
-    ∑ j ∈ S, depositCredits j events +
-        (y.state.depositBalanceToConsume (Nat.le_trans (by decide)
-          (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)))).toNat ≤
-      (x.state.depositBalanceToConsume (Nat.le_trans (by decide) pq)).toNat +
-        (epochAt y - epochAt x) * depositChurnCap config .pq := by
-  induction tail generalizing events with
-  | nil =>
-    cases replayed
-    simp [depositCredits]
-  | @snoc m z pre step ih =>
-    have mz := UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le
-    have xm := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
-    have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-    have forkM : m.fork = .pq := fork_eq_pq_of_le pqM
-    simp only [Run.balanceEvents, bind_ok_iff] at replayed
-    obtain ⟨prior, priorOk, last⟩ := replayed
-    have previous := ih ((Run.nil.snoc step).append rest) (by omega) priorOk
-    have selected : (getCurrentEpoch m.state).toNat ≤ high + 1 := by omega
-    simp only [selected, ↓reduceIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at last
-    obtain ⟨added, addedOk, rfl⟩ := last
-    simp only [depositCredits_append, Finset.sum_add_distrib]
-    have reach := history.append pre
-    cases step with
-    | @block f s t engine signed due ok =>
-      have gloas : Fork.glamsterdam ≤ f := Nat.le_trans (by decide) pqM
-      have none := Step.block_balanceEvents_no_deposits_gloas gloas addedOk
-      have zero : ∀ j, depositCredits j added = 0 := fun j => by
-        unfold depositCredits
-        rw [List.filter_eq_nil_iff.mpr fun e member same => none e member (of_decide_eq_true same)]
-        rfl
-      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-      have carry : blockRun.result.depositBalanceToConsume = s.depositBalanceToConsume := by
-        simpa [ApplySignedBlockRun.result] using depositCarry_processBlock blockRun.processedOk
-      have sameEpoch : epochAt (⟨f, blockRun.result⟩ : ForkedBeaconState preset) =
-          epochAt ⟨f, s⟩ := by
-        simp only [epochAt, getCurrentEpoch, (frame_processBlock blockRun.processedOk).slot]
-      simp only [zero, Finset.sum_const_zero, Nat.add_zero]
-      rw [sameEpoch]
-      simp only [carry]
-      exact previous
-    | slot ok =>
-      obtain ⟨final, rfl, bound⟩ := slot_depositCredits_le genesis reach ok rest pqM caps addedOk
-        delay S live (Nat.le_trans (by decide) pqM)
-      have capEq : depositChurnCap config m.fork = depositChurnCap config .pq := by rw [forkM]
-      rw [capEq] at bound
-      simp only [epochAt] at previous ⊢
-      dsimp only at bound mz ⊢
-      have split : ((getCurrentEpoch final).toNat - (getCurrentEpoch x.state).toNat) *
-            depositChurnCap config .pq =
-          ((getCurrentEpoch m.state).toNat - (getCurrentEpoch x.state).toNat) *
-              depositChurnCap config .pq +
-            ((getCurrentEpoch final).toNat - (getCurrentEpoch m.state).toNat) *
-              depositChurnCap config .pq := by
-        rw [← Nat.add_mul]
-        congr 1
-        omega
-      omega
-
-/-! ## The credit sum by source -/
-
-/-- What some events of one source credit, over all positions. -/
-def sourceCredits (source : DirectSafety.BalanceSource)
-    (events : List (DirectSafety.BalanceEvent preset)) : Nat :=
-  (events.map fun e => if e.source = source then e.credits else 0).sum
+    {j : Nat} (inside : j < m.state.validators.data.size) : depositCredits j events = 0 := by
+  rcases slot_deposits_pq ok pq holds replayed with ⟨none, -⟩ |
+    ⟨electra, reset, deposited, _, passOk, filtered, grown, -⟩
+  · unfold depositCredits
+    rw [List.filter_eq_nil_iff.mpr fun e member same => none e member (of_decide_eq_true same)]
+    rfl
+  · have kept := (processPendingDepositsIzar_frame passOk).balances j
+      (Nat.lt_of_lt_of_le inside grown)
+    simp [depositCredits, filtered, StakeFall.creditAt, actualBalanceAt, kept]
 
 open DirectSafety in
 /-- An event credits any positions at most its credits. -/
@@ -1234,6 +977,198 @@ theorem sum_creditAt_le_credits (P : Finset Nat) (e : BalanceEvent preset) :
         Finset.sum_le_sum_of_subset fun j member => by
           simpa using (Finset.mem_filter.mp member).2
     _ = e.credits := rfl
+
+open DirectSafety in
+/-- **From PQ, a slot's deposit events credit any keys at most what leaves the queue.**
+
+No churn limits this: a pass serves up to `MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR` deposits whole. -/
+theorem slot_depositCredits_le {checks : SignatureChecks} {m n : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks m = .ok n) (pq : .pq ≤ m.fork)
+    (holds : Invariant m.state)
+    {events : List (BalanceEvent preset)} (replayed : (Step.slot ok).balanceEvents = .ok events)
+    (S : Finset Nat) :
+    ∑ j ∈ S, depositCredits j events + pendingDepositSum n.state ≤
+      pendingDepositSum m.state := by
+  have queues {s t : BeaconState preset m.fork} (same : t.pendingDeposits = s.pendingDeposits) :
+      pendingDepositSum t = pendingDepositSum s := by simp only [pendingDepositSum, same]
+  rcases slot_deposits_pq ok pq holds replayed with ⟨none, final, rfl, keep⟩ |
+    ⟨electra, reset, deposited, final, passOk, filtered, -, start, -, matched, -, -, rfl, last, -⟩
+  · have zero : ∀ j, depositCredits j events = 0 := fun j => by
+      unfold depositCredits
+      rw [List.filter_eq_nil_iff.mpr fun e member same => none e member (of_decide_eq_true same)]
+      rfl
+    simp only [zero, Finset.sum_const_zero, Nat.zero_add, queues keep, Nat.le_refl]
+  rw [show pendingDepositSum final = _ from queues last,
+    show pendingDepositSum m.state = _ from (queues start).symm]
+  simp only [depositCredits, filtered, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
+    Nat.add_zero]
+  have credits := sum_creditAt_le_credits S ⟨.deposits, ⟨m.fork, reset⟩, ⟨m.fork, deposited⟩,
+    consumedDeposits reset deposited electra, 0⟩
+  have used := (pending_deposit_rises_atFork reset deposited matched electra
+    ((processPendingDepositsAtFork_of_pq config checks reset electra pq).trans passOk)).2.1
+  -- The queue is the deposits that the pass serves, then the queue that stays.
+  obtain ⟨ready, split, -⟩ := (processPendingDepositsIzar_frame passOk).registry
+  have amounts := congrArg pendingAmount split
+  simp only [pendingAmount, List.map_append, List.sum_append] at amounts
+  simp only [pendingDepositSum_of_electra electra, pendingAmount]
+  change _ ≤ balanceCredits reset deposited at credits
+  unfold consumedDeposits at used
+  omega
+
+/-- What a step's block adds to the queue of pending deposits, in Gwei.
+
+From PQ these are the balances that its late registrations move. -/
+def Step.queuedDeposits {checks : SignatureChecks} {z y : ForkedBeaconState preset}
+    (step : Step config checks z y) : Nat :=
+  match step with
+  | .block .. => pendingDepositSum y.state - pendingDepositSum z.state
+  | .slot _ => 0
+
+/-- What the blocks of a run add to the queue of pending deposits, in Gwei. -/
+noncomputable def Run.queuedDeposits {checks : SignatureChecks} {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) : Nat :=
+  Run.stepSum (fun _ _ step => Step.queuedDeposits step) run
+
+open DirectSafety in
+/-- From PQ, a block credits nothing by a deposit event. -/
+private theorem block_depositCredits_eq_zero {checks : SignatureChecks} {f : Fork}
+    {s t : BeaconState preset f} {engine : ExecutionEngine preset f}
+    {signed : SignedBeaconBlock preset f} {due : upgradeDue config ⟨f, s⟩ = false}
+    {ok : applySignedBlock config checks engine s signed true = .ok t} (pq : .pq ≤ f)
+    {events : List (BalanceEvent preset)}
+    (replayed : (Step.block engine signed due ok).balanceEvents = .ok events) (j : Nat) :
+    depositCredits j events = 0 := by
+  have none := Step.block_balanceEvents_no_deposits_gloas (Nat.le_trans (by decide) pq) replayed
+  unfold depositCredits
+  rw [List.filter_eq_nil_iff.mpr fun e member same => none e member (of_decide_eq_true same)]
+  rfl
+
+open DirectSafety in
+/-- From PQ, a tail's deposit events credit no validator that the tail starts with. -/
+theorem Run.depositCredits_eq_zero {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) {high : Nat}
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    {j : Nat} (inside : j < x.state.validators.data.size) : depositCredits j events = 0 := by
+  induction tail generalizing events with
+  | nil =>
+    cases replayed
+    rfl
+  | @snoc m z pre step ih =>
+    have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨prior, priorOk, last⟩ := replayed
+    split at last
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at last
+      obtain ⟨added, addedOk, rfl⟩ := last
+      rw [depositCredits_append, ih priorOk, Nat.zero_add]
+      cases step with
+      | block engine signed due ok =>
+        exact block_depositCredits_eq_zero pqM addedOk j
+      | slot ok =>
+        exact slot_depositCredits_eq_zero ok pqM ((history.append pre).invariant genesis.invariant)
+          addedOk (Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps))
+    · cases last
+      exact ih priorOk
+
+open DirectSafety in
+/-- **From PQ, a tail's deposit events credit any keys at most what the queue pays out.**
+
+That is the queue at `x` and what the tail's blocks add to it, less the queue at `y`.
+
+Only the validators that the tail adds have such credits (`Run.depositCredits_eq_zero`).
+
+No churn limits them. -/
+theorem Run.depositCredits_le {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state, and a run goes from `g` to `x`.
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    -- A tail goes from `x` to `y`, and `x` is at Izar or later.
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) {high : Nat}
+    -- The current epoch of `y` is at most `high + 1`.
+    (within : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    -- The tail replays to the balance events `events`.
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    -- The set `S` holds any positions.
+    (S : Finset Nat) :
+    -- The credits to `S` and the queue at `y` are at most the queue at `x` and what blocks add.
+    ∑ j ∈ S, depositCredits j events + pendingDepositSum y.state ≤
+      pendingDepositSum x.state + tail.queuedDeposits := by
+  induction tail generalizing events with
+  | nil =>
+    cases replayed
+    simp [depositCredits]
+  | @snoc m z pre step ih =>
+    have mz := UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le
+    have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨prior, priorOk, last⟩ := replayed
+    have previous := ih (by omega) priorOk
+    have selected : (getCurrentEpoch m.state).toNat ≤ high + 1 := by omega
+    simp only [selected, ↓reduceIte, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at last
+    obtain ⟨added, addedOk, rfl⟩ := last
+    simp only [depositCredits_append, Finset.sum_add_distrib]
+    have whole : (pre.snoc step).queuedDeposits = pre.queuedDeposits + step.queuedDeposits := rfl
+    rw [whole]
+    cases step with
+    | block engine signed due ok =>
+      simp only [block_depositCredits_eq_zero pqM addedOk, Finset.sum_const_zero,
+        Step.queuedDeposits] at previous ⊢
+      omega
+    | slot ok =>
+      have bound := slot_depositCredits_le ok pqM
+        ((history.append pre).invariant genesis.invariant) addedOk S
+      simp only [Step.queuedDeposits]
+      omega
+
+/-- What some events' deposit events credit the positions of `P` that joined after `x`. -/
+def newDepositCredits (x : ForkedBeaconState preset) (P : Finset Nat)
+    (events : List (DirectSafety.BalanceEvent preset)) : Nat :=
+  ∑ j ∈ P.filter (x.state.validators.data.size ≤ ·), depositCredits j events
+
+/-- When each position of `P` is in the registry at `x`, none has such credits. -/
+theorem newDepositCredits_eq_zero {x : ForkedBeaconState preset} {P : Finset Nat}
+    (inside : ∀ j ∈ P, j < x.state.validators.data.size)
+    (events : List (DirectSafety.BalanceEvent preset)) : newDepositCredits x P events = 0 := by
+  unfold newDepositCredits
+  rw [Finset.filter_eq_empty_iff.mpr fun j member => Nat.not_le_of_lt (inside j member)]
+  rfl
+
+open DirectSafety in
+/-- From PQ, a tail's deposit events credit only the positions that joined after its start. -/
+theorem Run.depositCredits_eq_new {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) {high : Nat}
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    (P : Finset Nat) : ∑ j ∈ P, depositCredits j events = newDepositCredits x P events :=
+  (Finset.sum_filter_of_ne fun _ _ credited => Nat.le_of_not_lt fun inside =>
+    credited (Run.depositCredits_eq_zero genesis history tail pq replayed inside)).symm
+
+open DirectSafety in
+/-- **From PQ, the deposits of the positions that join are at most what the queue pays out.**
+
+That is the queue at `x` and what the tail's blocks add to it, less the queue at `y`. -/
+theorem Run.newDepositCredits_le {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state, and a run goes from `g` to `x`.
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    -- A tail goes from `x` to `y`, and `x` is at Izar or later.
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) {high : Nat}
+    -- The current epoch of `y` is at most `high + 1`.
+    (within : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    -- The tail replays to the balance events `events`.
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    -- The set `P` holds any positions.
+    (P : Finset Nat) :
+    -- The new deposits of `P` and the queue at `y` are at most the queue at `x` and what is added.
+    newDepositCredits x P events + pendingDepositSum y.state ≤
+      pendingDepositSum x.state + tail.queuedDeposits :=
+  Run.depositCredits_le genesis history tail pq within replayed _
+
+/-! ## The credit sum by source -/
+
+/-- What some events of one source credit, over all positions. -/
+def sourceCredits (source : DirectSafety.BalanceSource)
+    (events : List (DirectSafety.BalanceEvent preset)) : Nat :=
+  (events.map fun e => if e.source = source then e.credits else 0).sum
 
 open DirectSafety DirectSafety.Apriori.Internal in
 /-- **Events whose credit has four sources credit `P` their rewards, deposits and two pools.**
@@ -1485,18 +1420,34 @@ From `m` to `u` it rises to at most its cap at `u` and its charges after `m`.
 
 So the penalties and partials of the tail count once. -/
 theorem key_rise_cap {checks : SignatureChecks} {g x u : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis config checks g)
+    -- A run goes from `g` to `x` and a tail from `x` to `u`, and `x` is at Izar or later.
     (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    -- The preset orders its caps, and the increment is positive and within the upward band.
     (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawal delays fit the upgrade.
     (fits : config.UpgradeDelayFits)
+    -- The withdrawal delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The longest seed lookahead exceeds the least one.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (unique : PubkeysDistinct x.state) {horizon : Epoch}
+    -- The keys of `x` and of its deposit queue are distinct.
+    (unique : KeysDistinct pq x.state)
+    -- The registrations of the run to `x` are held by the owners of their keys.
+    (possessed : history.RegistrationsPossessed)
+    {horizon : Epoch}
+    -- The registry of `x` leaves room up to the horizon.
     (room : AnchorRegistryRoom preset x.state horizon)
+    -- The current epoch of `u` is at most the horizon, and a core held at `u` has `k`.
     (inHorizon : getCurrentEpoch u.state ≤ horizon) {k : BLSPubkey} (held : k ∈ heldRefKeys u.state)
+    -- The current epoch of `u` is at most `high + 1`.
     {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    -- The tail replays to the balance events `events`.
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    -- The rise of `k` from its least held weight is at most its charge by headroom at `u`.
     effectiveWeight u.state k - (minWeight tail k).getD 0 ≤
       riseCapAt x u (keyPosition u.state k) events := by
   have wide := key_rise genesis history tail pq caps bands unique held cover replayed
@@ -1505,9 +1456,7 @@ theorem key_rise_cap {checks : SignatureChecks} {g x u : ForkedBeaconState prese
   set j := keyPosition u.state k
   have izar : Fork.izar ≤ Fork.pq := by decide
   -- The key sits at its position at `u`.
-  have uniqueU :=
-    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_izar_le (Nat.le_trans
-      izar pq))).2 unique
+  have uniqueU := unique.chainSteps tail.chainSteps
   obtain ⟨i', v', found', key'⟩ := present_of_held held
   obtain ⟨vk, readK, keyK⟩ := keyPosition_spec (s := u.state) (k := k)
     ⟨v', by simpa using Array.mem_of_getElem? found', key'⟩
@@ -1534,11 +1483,11 @@ theorem key_rise_cap {checks : SignatureChecks} {g x u : ForkedBeaconState prese
   obtain ⟨w, least⟩ := minWeight_isSome_of_held_end tail held
   obtain ⟨m, pre, rest, split, heldM, price⟩ := minWeight_attained tail least
   have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-  obtain ⟨keptM, distinctM⟩ := validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps
+  obtain ⟨keptM, -⟩ := validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps
     (.of_izar_le (Nat.le_trans izar pq))
   obtain ⟨vm, foundM, sameM⟩ := validators_getElem?_of_validatorKeys_prefix keptM foundX
   have atM := effectiveWeight_eq_effectiveAt_of_run pqM (Run.nil : Run config checks m m)
-    (distinctM unique) foundM
+    (unique.chainSteps pre.chainSteps) foundM
   rw [sameM, keyX] at atM
   have etaM : effectiveAt (⟨m.fork, m.state⟩ : ForkedBeaconState preset) j = effectiveAt m j := rfl
   rw [etaM] at atM
@@ -1556,7 +1505,8 @@ theorem key_rise_cap {checks : SignatureChecks} {g x u : ForkedBeaconState prese
   have below := minWeight_le_end pre heldM
   rw [leastM, Option.getD_some] at below
   have fall := key_fall_of_run genesis history pre pq caps bands fits withdrawDelay twoSlots
-    lookahead unique room (UInt64.le_trans mLe inHorizon) foundX (keyX ▸ leastM) coverM firstOk
+    lookahead unique possessed room (UInt64.le_trans mLe inHorizon) foundX (keyX ▸ leastM)
+    coverM firstOk
     (d := openingDeficitAt x j) (by unfold openingDeficitAt; omega)
   have atX := effectiveWeight_eq_effectiveAt_of_run pq (Run.nil : Run config checks x x) unique
     foundX
@@ -1565,14 +1515,12 @@ theorem key_rise_cap {checks : SignatureChecks} {g x u : ForkedBeaconState prese
   have eta : effectiveAt (⟨x.fork, x.state⟩ : ForkedBeaconState preset) j = effectiveAt x j := rfl
   rw [eta] at fall
   -- From PQ the fork stays, so the registry grows by at most the deposits of each epoch.
-  have forkLe : u.fork ≤ x.fork := by
-    have atEnd := pqU
-    revert atEnd pq
-    cases u.fork <;> cases x.fork <;> decide
+  have forkLe : u.fork ≤ x.fork :=
+    Nat.le_of_eq (congrArg _ ((fork_eq_pq_of_le pqU).trans (fork_eq_pq_of_le pq).symm))
   have size := (run_validators_size_le_of_gloas (Nat.le_trans (by decide) pq) tail forkLe).2
-  have more : preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+  have more : maxPendingDepositsPerEpoch preset *
       ((getCurrentEpoch u.state).toNat - (getCurrentEpoch x.state).toNat) ≤
-      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+      maxPendingDepositsPerEpoch preset *
         (horizon.toNat - (getCurrentEpoch x.state).toNat) :=
     Nat.mul_le_mul_left _ (Nat.sub_le_sub_right (UInt64.le_iff_toNat_le.mp inHorizon) _)
   have withinU : u.state.RegistryWithinLimit := by
@@ -1581,9 +1529,14 @@ theorem key_rise_cap {checks : SignatureChecks} {g x u : ForkedBeaconState prese
     omega
   -- From `m` to `u`, the key keeps its effective balance or ends within its cap and the charges.
   have unwithdrawnU := unwithdrawn_of_held genesis (history.append tail) .nil pqU rfl fits
-    withdrawDelay twoSlots lookahead uniqueU readK (keyK ▸ held)
+    withdrawDelay twoSlots lookahead uniqueU.registry readK (keyK ▸ held)
+  -- The key is held at `u`, so no late registration can take the validator.
+  have underived : ∀ v, m.state.validators.data[j]? = some v → Unclaimable v := fun v atM' =>
+    (unclaimable_of_held genesis history tail pq twoSlots lookahead uniqueU.registry possessed
+      foundX readK (keyK ▸ held)).of_run pre (Nat.le_trans izar pq) foundX atM'
   have level := StakeFall.run_effective_le_level_of_withdrawable genesis (history.append pre) rest
-    .nil pqM caps withinU (Array.getElem?_eq_some_iff.mp foundM).1 unwithdrawnU cover lastOk
+    .nil pqM caps withinU (Array.getElem?_eq_some_iff.mp foundM).1 unwithdrawnU underived cover
+    lastOk
   -- The charges before `m` and after it are those of the whole tail.
   have whole := StakeFall.charged_eq j (first ++ last)
   have before := StakeFall.charged_eq j first
@@ -1595,24 +1548,41 @@ theorem key_rise_cap {checks : SignatureChecks} {g x u : ForkedBeaconState prese
 /-- **From PQ, keys held at `u` rise from their least held prices by their headroom charges.**
 -/
 theorem heldKeys_rise_le_cap {checks : SignatureChecks} {g x u : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis config checks g)
+    -- A run goes from `g` to `x` and a tail from `x` to `u`, and `x` is at Izar or later.
     (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    -- The preset orders its caps, and the increment is positive and within the upward band.
     (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawal delays fit the upgrade.
     (fits : config.UpgradeDelayFits)
+    -- The withdrawal delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The longest seed lookahead exceeds the least one.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (unique : PubkeysDistinct x.state) {horizon : Epoch}
+    -- The keys of `x` and of its deposit queue are distinct.
+    (unique : KeysDistinct pq x.state)
+    -- The registrations of the run to `x` are held by the owners of their keys.
+    (possessed : history.RegistrationsPossessed)
+    {horizon : Epoch}
+    -- The registry of `x` leaves room up to the horizon.
     (room : AnchorRegistryRoom preset x.state horizon)
+    -- The current epoch of `u` is at most the horizon.
     (inHorizon : getCurrentEpoch u.state ≤ horizon)
+    -- The cores held at `u` hold the keys of `S`.
     (S : Finset BLSPubkey) (sub : S ⊆ heldRefKeys u.state)
+    -- The current epoch of `u` is at most `high + 1`.
     {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    -- The tail replays to the balance events `events`.
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    -- The rises of the keys of `S` from their least held weights are at most their charges.
     ∑ k ∈ S, (effectiveWeight u.state k - (minWeight tail k).getD 0) ≤
       riseChargesCap x u S events :=
   Finset.sum_le_sum fun _ member =>
     key_rise_cap genesis history tail pq caps bands fits withdrawDelay twoSlots lookahead unique
-      room inHorizon (sub member) cover replayed
+      possessed room inHorizon (sub member) cover replayed
 
 end RiseCap
 
@@ -1671,7 +1641,8 @@ def CoreBalanceLawCap (checks : SignatureChecks) (balance : ForkedBeaconState pr
   1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
   ∀ horizon : Epoch, AnchorRegistryRoom preset x.state horizon → high + 1 ≤ horizon.toNat →
   shared.RegistrationsPossessed → ¬ LegacyKeyCollision shared.legacyKeys →
-  PqInSharedPrefix x → (getCurrentEpoch u.state).toNat ≤ high + 1 →
+  PqInSharedPrefix x →
+  (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreBalanceDrift tail ≤ balance x high + balanceChargesCap tail high
 
 /-- **The core balance law by headroom** (pq-orbit-swarm task 494).
@@ -1684,18 +1655,18 @@ theorem coreBalanceLawCap {checks : SignatureChecks} :
     inHorizon possessed keys upgraded within
   classical
   have pq : .pq ≤ x.fork := upgraded
-  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
+  have unique := shared.keysDistinct_of_noLegacyKeyCollision genesis possessed.applied keys pq
   obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis high
   have tailEv : tailEvents tail high = events := by
     simp [tailEvents, replayed, Except.toOption]
   have inH : getCurrentEpoch u.state ≤ horizon := UInt64.le_iff_toNat_le.mpr (by omega)
   have falls := refKeys_fall_le genesis shared tail pq caps bands delays withdrawDelay twoSlots
-    ring.seedRoom unique room inH within replayed
+    ring.seedRoom unique possessed room inH within replayed
   have recent := heldKeys_rise_le_cap genesis shared tail pq caps bands delays withdrawDelay
-    twoSlots ring.seedRoom unique room inH (recentRefKeys u.state)
+    twoSlots ring.seedRoom unique possessed room inH (recentRefKeys u.state)
     (recentRefKeys_subset_heldRefKeys _) within replayed
   have boundary := heldKeys_rise_le_cap genesis shared tail pq caps bands delays withdrawDelay
-    twoSlots ring.seedRoom unique room inH (recentRefKeys u.state \ refKeys u.state)
+    twoSlots ring.seedRoom unique possessed room inH (recentRefKeys u.state \ refKeys u.state)
     (Finset.sdiff_subset.trans (recentRefKeys_subset_heldRefKeys _)) within replayed
   have filtered : ∑ k ∈ (refKeys x.state).filter (¬ SlashedAt u.state ·),
       (effectiveWeight x.state k - (minWeight tail k).getD 0) ≤

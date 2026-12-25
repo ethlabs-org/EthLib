@@ -430,11 +430,12 @@ theorem bookedKept_processPendingDeposits_of_pq (pq : .pq ≤ fork)
     {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) =
       .ok t) : BookedKept (Nat.le_trans (by decide) pq) s t := by
-  simp only [processPendingDepositsAtFork] at computed
-  exact processPendingDeposits_of (BookedKept _) BookedKept.refl (fun one two => one.trans two)
-    (fun ok => ⟨(earliestLeLaws _).applyPendingDeposit ok,
-      fun _ => eligibleKept_applyPendingDeposit ok⟩)
-    (fun _ _ _ => .of_kept (UInt64.le_refl _) (.of_data rfl)) computed
+  refine .of_kept ((earliestLeLaws _).processPendingDepositsAtFork computed) ?_
+  rw [processPendingDepositsAtFork_of_pq _ _ _ _ pq] at computed
+  exact processPendingDepositsIzar_of EligibleKept EligibleKept.refl
+    (fun one two => one.trans two)
+    (fun added => .push (addValidatorToRegistry_validators_eq_push added))
+    (fun _ _ _ => .of_data rfl) computed
 
 /-- From PQ, the deposit stage is in the relation, given a PQ fork epoch below `FAR_FUTURE_EPOCH`.
 
@@ -573,7 +574,7 @@ private theorem finalized_stage {k : EpochStage} (other : k ≠ .justification)
       rfl
   case pendingDeposits =>
     split at edge
-    · exact (frame_processPendingDeposits edge).finalized
+    · exact (mutatorEpochFrameLaws.processPendingDepositsAtFork edge).finalized
     · rw [edge]
   all_goals exact absurd ⟨nofun, nofun, nofun⟩ ordinary
 
@@ -772,7 +773,8 @@ theorem eligibleKept_upgradeToPq {pre : BeaconState preset .hegota}
     (ok : upgradeToIzar1880 config pre = .ok post) : EligibleKept pre post := by
   obtain ⟨-, size, each⟩ := upgradeToIzar1880_validators ok
   intro i v read held
-  have inside : i < post.validators.data.size := size ▸ (Array.getElem?_eq_some_iff.mp read).1
+  have inside : i < post.validators.data.size :=
+    Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp read).1 size.1
   have found := Array.getElem?_eq_getElem inside
   obtain ⟨-, eligibility, activation, -, -⟩ := each i v _ read found
   exact ⟨_, found, assignedEligible_of_marks activation eligibility held⟩
@@ -784,9 +786,11 @@ theorem activatedEligible_upgradeToPq {pre : BeaconState preset .hegota}
     (ok : upgradeToIzar1880 config pre = .ok post)
     (held : ActivatedEligible pre) : ActivatedEligible post := by
   intro i w read
-  have size := (upgradeToIzar1880_validators ok).2.1
-  have inside : i < pre.validators.data.size :=
-    size ▸ (Array.getElem?_eq_some_iff.mp read).1
+  by_cases inside : i < pre.validators.data.size
+  case neg =>
+    -- A validator of a leftover deposit has no activation epoch.
+    obtain ⟨_, _, _, -, -, rfl⟩ := upgradeToIzar1880_new ok (Nat.le_of_not_lt inside) read
+    exact fun assigned => absurd rfl assigned
   obtain ⟨w', read', good⟩ := eligibleKept_upgradeToPq finalized ok i _
     (Array.getElem?_eq_getElem inside) (held i _ (Array.getElem?_eq_getElem inside))
   rw [read] at read'

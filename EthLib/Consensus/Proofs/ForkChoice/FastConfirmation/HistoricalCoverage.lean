@@ -1340,8 +1340,8 @@ public theorem Execution.honestHeadsCover_of_historical_anchor [DecidablePred (Â
     firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned increment supportOk
     discountOk adversaryOk callerTime sourceReads drift reserve reference referenceTime
     referenceUpToDate referenceSlotOk finishOk bounded roots unslashed ceiling scoreFits
-    parameters genesis pre (pre.registrationsPossessed_of_uncrossed
-      (.of_lt_izar (Nat.lt_trans preGloas (by decide)))) heldEarly enough terminal headDescends
+    parameters genesis pre (pre.registrationsPossessed_of_lt_izar
+      ((Nat.lt_trans preGloas (by decide)))) heldEarly enough terminal headDescends
       historicalBelow callerEpochOk
     historicalEpochOk near epochStartOk epochStartTimeOk historyCovers absent parentCovers fit
     -- The assumed viability gives no epoch, so the largest epoch is the bound.
@@ -1503,8 +1503,8 @@ public theorem Execution.honestHeadsCover_of_signed_justification [DecidablePred
     firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned increment supportOk
     discountOk adversaryOk callerTime sourceReads drift reserve reference referenceTime
     referenceUpToDate referenceSlotOk finishOk bounded roots unslashed ceiling scoreFits
-    parameters genesis pre (pre.registrationsPossessed_of_uncrossed
-      (.of_lt_izar (Nat.lt_trans preGloas (by decide)))) heldEarly enough terminal headDescends
+    parameters genesis pre (pre.registrationsPossessed_of_lt_izar
+      ((Nat.lt_trans preGloas (by decide)))) heldEarly enough terminal headDescends
       historicalBelow callerEpochOk
     historicalEpochOk near epochStartOk epochStartTimeOk historyCovers absent parentCovers fit
     (fun T low high covers w receiver k nodes hd atTime upToDate headOk tree => by
@@ -1665,8 +1665,8 @@ public theorem Execution.honestHeadsCover_of_byzantine_bound [DecidablePred (Â· 
     historicalEpochOk near epochStartOk epochStartTimeOk historyCovers absent parentCovers fit
     consistent leaf
     ((Execution.justifiedHonestlySigned anchored start anchorSlot anchorHeader anchorZero slots
-        parameters ringWindow delay genesis pre (pre.registrationsPossessed_of_uncrossed
-      (.of_lt_izar (Nat.lt_trans preGloas (by decide))))
+        parameters ringWindow delay genesis pre (pre.registrationsPossessed_of_lt_izar
+      ((Nat.lt_trans preGloas (by decide))))
         roots absent heldEarly bounded enough terminal afterAnchor
         byzantine
         ).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide))))

@@ -421,7 +421,7 @@ theorem Store.ForwardReachableWith.Internal.pubkeysDistinct_of_blockState {confi
     (reachable.linked_of_unknown anchorSlot unknownParent) forward.blockStatesFromParents early
     pre held
   exact (pre.append tail).pubkeysDistinct_of_keys genesis
-    (possessed.append (tail.registrationsPossessed_of_uncrossed (IzarUncrossed.refl _)))
+    (possessed.applied.append (tail.appliedKeysPossessed_of_uncrossed (IzarUncrossed.refl _)))
     (keys.append tail (IzarUncrossed.refl _))
 
 /-- An index outside the registry has no key and contributes no balance. -/
@@ -616,7 +616,7 @@ theorem Store.ForwardReachableWith.Internal.countedRun_enoughStake {config : Con
   --
   -- With distinct keys, the stake of the active keys is that of the active indices.
   have unique := call.pubkeysDistinct_of_keys genesis
-    (possessed.append (tail.registrationsPossessed_of_uncrossed (IzarUncrossed.refl _)))
+    (possessed.applied.append (tail.appliedKeysPossessed_of_uncrossed (IzarUncrossed.refl _)))
     (keys.append tail (IzarUncrossed.refl _))
   rwa [stake_justificationKeys_eq unique] at floor
 

@@ -792,14 +792,27 @@ theorem HeaderCheck.proposerIndex_eq {g x a : ForkedBeaconState preset}
     post).izarUncrossed_prefix within
   -- The registry at `x` is a prefix of the registry before the block.
   have prefixed := (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps preWithin).1
-  -- The block keeps the keys and their distinctness up to the check.
+  -- From Izar the keys before the block are distinct too, and no step up to the check adds one.
+  --
+  -- Before Izar the frame of these steps keeps the keys distinct.
   have frame : BlockFrame c.before c.checked :=
     (frame_operationsInput c.started).trans
       (BlockFrame.foldlM (fun _ _ _ ok => frame_processProposerSlashing ok) c.earlier)
-  have distinct := frame.pubkeysDistinct
-    ((shared.append pre).pubkeysDistinct_of_keys genesis
-      (possessed.append (pre.registrationsPossessed_of_uncrossed preWithin))
-      (keys.append pre preWithin))
+  have start := (shared.append pre).pubkeysDistinct_of_keys genesis
+    (possessed.applied.append (pre.appliedKeysPossessed_of_uncrossed preWithin))
+    (keys.append pre preWithin)
+  have distinct : PubkeysDistinct c.checked := by
+    by_cases early : c.fork < .pq
+    · exact frame.pubkeysDistinct early start
+    have size : c.checked.validators.data.size = c.before.validators.data.size :=
+      (foldlM_ok_rel (fun s t : BeaconState preset c.fork =>
+          t.validators.data.size = s.validators.data.size) (fun _ => rfl)
+        (fun one two => two.trans one)
+        (fun _ _ _ ok => (sameSizes_processProposerSlashing ok).1) c.earlier).trans
+        c.started.validators_size_eq
+    unfold PubkeysDistinct
+    rw [validatorKeys_eq_of_prefix_size frame.pubkeysPrefix size]
+    exact start
   -- The key of `x` stays at its index, and the proposer index holds the same key.
   obtain ⟨w, wFound, wKey⟩ :=
     validators_getElem?_of_validatorKeys_prefix (prefixed.trans frame.pubkeysPrefix) found
@@ -1201,8 +1214,8 @@ theorem accountable_safety_signed_of_beforePq {g x a b : ForkedBeaconState prese
   refine (accountable_safety_signed shared left right parameters genesis
     (fun late => late.elim (fun l => absurd l (Nat.not_le_of_lt (Nat.lt_trans ha (by decide))))
       (fun l => absurd l (Nat.not_le_of_lt (Nat.lt_trans hb (by decide)))))
-    (shared.registrationsPossessed_of_uncrossed
-      (.inl (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) ha)))
+    (shared.registrationsPossessed_of_lt_izar
+      ((Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) ha)))
     enoughA enoughB ordered conflict
     aggregate (xmssVoteSoundOn_before (shared.append left) (shared.append right)
       (Nat.lt_trans ha (by decide)) (Nat.lt_trans hb (by decide)) signed) single
@@ -1337,8 +1350,8 @@ theorem accountable_safety_signed_third_of_beforePq {g x a b : ForkedBeaconState
   refine (accountable_safety_signed_third shared left right parameters genesis
     (fun late => late.elim (fun l => absurd l (Nat.not_le_of_lt (Nat.lt_trans ha (by decide))))
       (fun l => absurd l (Nat.not_le_of_lt (Nat.lt_trans hb (by decide)))))
-    (shared.registrationsPossessed_of_uncrossed
-      (.inl (Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) ha)))
+    (shared.registrationsPossessed_of_lt_izar
+      ((Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) ha)))
     enoughA enoughB ordered conflict
     aggregate (xmssVoteSoundOn_before (shared.append left) (shared.append right)
       (Nat.lt_trans ha (by decide)) (Nat.lt_trans hb (by decide)) signed) single

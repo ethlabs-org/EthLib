@@ -194,21 +194,30 @@ private theorem operations {fork : Fork} {s t : BeaconState preset fork}
 
 private theorem parent_requests {fork : Fork}
     {s settled deposited withdrawn consolidated builderDeposited exited : BeaconState preset fork}
+    -- The fork is Gloas or later, and `requests` are execution requests.
     {gloas : .glamsterdam ≤ fork} {requests : ExecutionRequests preset fork}
+    -- Settling the parent's payment takes `s` to `settled`.
     (settledOk : settleParentPayment s gloas = .ok settled)
-    (depositsOk : requests.deposits.data.toList.foldlM
+    -- The deposit requests then give `deposited`.
+    (depositsOk : requests.appliedDeposits.toList.foldlM
       (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
+    -- The withdrawal requests give `withdrawn`.
     (withdrawalsOk : requests.withdrawals.data.toList.foldlM
       (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
       .ok withdrawn)
+    -- The consolidation requests give `consolidated`.
     (consolidationsOk : requests.consolidations.data.toList.foldlM
       (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
       .ok consolidated)
-    (buildersOk : (requests.builderDeposits gloas).data.toList.foldlM
+    -- The builder deposit requests give `builderDeposited`.
+    (buildersOk : (requests.appliedBuilderDeposits gloas).toList.foldlM
       (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
+    -- The builder exit requests give `exited`.
     (exitsOk : (requests.builderExits gloas).data.toList.foldlM
       (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
+    -- Take a cutoff before the epoch of `s` plus the withdrawal delay.
     ∀ cutoff, cutoff < (getCurrentEpoch s).toNat +
+      -- Then the partials of `exited` due by it are a sublist of those of `s`.
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat → Inherited cutoff s exited := by
   have settledEq := settleParentPayment_eq settledOk
   have first : RequestsKeep (config := config) s settled :=
@@ -237,12 +246,18 @@ private theorem parent_payload {fork : Fork} {s t : BeaconState preset fork}
     RequestsKeep (config := config) s t := by
   refine ⟨(frame_processParentExecutionPayload ok).slot, ?_⟩
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, -, rfl⟩
   · exact fun cutoff _ => Inherited.refl cutoff _
-  · exact fun cutoff short =>
+  · -- A late registration writes one balance and the queue of pending deposits.
+    have registrations := processParentPqRegistrations_of PartialsSame PartialsSame.refl
+      (fun one two => one.trans two) (fun _ _ _ _ => rfl)
+      (fun run => by
+        obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+        exact fun _ => rfl) registeredOk
+    exact fun cutoff short =>
       (parent_requests settledOk depositsOk withdrawalsOk consolidationsOk
-        buildersOk exitsOk cutoff short).trans (.of_same fun _ => rfl)
+        buildersOk exitsOk cutoff short).trans (.of_same registrations)
 
 private theorem execution_queue {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) {engine : ExecutionEngine preset fork}

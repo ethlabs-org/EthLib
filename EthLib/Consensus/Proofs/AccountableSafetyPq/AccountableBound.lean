@@ -154,22 +154,41 @@ def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat)
 
 The core drift is read at any membership budget whose law holds. -/
 theorem derivedDrift_le_coreDriftWith {budget balance : ForkedBeaconState preset → Nat → Nat}
+    -- The core membership law holds for the membership budget `budget`.
     (membership : CoreMembershipLawPqWith (preset := preset) (config := config) (checks := checks)
       budget)
+    -- The core balance law holds for the balance budget `balance`.
     (balances : CoreBalanceLaw (config := config) (checks := checks) balance)
+    -- A shared run goes from `g` to `x`.
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
+    -- A tail goes from `x` to `y`, and the window ends at epoch `high + 1`.
     (tail : Run config checks x y) (high : Nat)
+    -- The state `g` is a genesis state, and the preset orders its effective-balance caps.
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
     (raised : .izar ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
+    -- The ring window holds, and the configuration orders its churn constants.
+    (ring : RingWindow preset) (order : ExitChurnOrder config)
+    -- A full core and a full orbit at the Izar maximum fit `2 * 10^17` Gwei.
+    (fits : RingStakeFits config preset)
+    -- The increment is positive and within the upward band, and the delays fit the upgrade.
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
+    -- The withdrawal delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
+    -- The registry of `x` leaves room up to the horizon, and the window ends by the horizon.
     (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    -- The registrations of the shared run are held by the owners of their keys.
     (possessed : shared.RegistrationsPossessed)
+    -- No two keys of the shared run derive one legacy key at the upgrade to Izar.
     (keys : ¬ LegacyKeyCollision shared.legacyKeys)
-    (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
+    -- The state `x` is at Izar or later.
+    (upgraded : PqInSharedPrefix x)
+    -- The current epoch of `x` is at most `high + 1`.
+    (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
+    -- The tail's drift is at most the core drift, the opening, twice the carry and its charges.
     derivedDrift high tail ≤
       coreDriftWith budget balance x high + openingRotation x +
         2 * pinCarryExcess (config := config) x.state + derivedBalanceCharges high tail := by
@@ -237,21 +256,40 @@ theorem accountableDriftBoundPqWith_of_laws {budget balance : ForkedBeaconState 
 
 /-- A tail's observed drift is at most the core drift, the opening, the carry and its charges. -/
 theorem derivedDrift_le_coreDrift {balance : ForkedBeaconState preset → Nat → Nat}
+    -- The core membership law holds for its own budget.
     (membership : CoreMembershipLawPq (preset := preset) (config := config) (checks := checks))
+    -- The core balance law holds for the balance budget `balance`.
     (balances : CoreBalanceLaw (config := config) (checks := checks) balance)
+    -- A shared run goes from `g` to `x`.
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
+    -- A tail goes from `x` to `y`, and the window ends at epoch `high + 1`.
     (tail : Run config checks x y) (high : Nat)
+    -- The state `g` is a genesis state, and the preset orders its effective-balance caps.
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
     (raised : .izar ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
+    -- The ring window holds, and the configuration orders its churn constants.
+    (ring : RingWindow preset) (order : ExitChurnOrder config)
+    -- A full core and a full orbit at the Izar maximum fit `2 * 10^17` Gwei.
+    (fits : RingStakeFits config preset)
+    -- The increment is positive and within the upward band, and the delays fit the upgrade.
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
+    -- The withdrawal delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
+    -- The registry of `x` leaves room up to the horizon, and the window ends by the horizon.
     (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    -- The registrations of the shared run are held by the owners of their keys.
     (possessed : shared.RegistrationsPossessed)
+    -- No two keys of the shared run derive one legacy key at the upgrade to Izar.
     (keys : ¬ LegacyKeyCollision shared.legacyKeys)
-    (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
+    -- The state `x` is at Izar or later.
+    (upgraded : PqInSharedPrefix x)
+    -- The current epoch of `x` is at most `high + 1`.
+    (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
+    -- The tail's drift is at most the core drift, the opening, twice the carry and its charges.
     derivedDrift high tail ≤
       coreDrift (config := config) balance x high + openingRotation x +
         2 * pinCarryExcess (config := config) x.state + derivedBalanceCharges high tail :=
@@ -349,26 +387,46 @@ theorem coreMembershipLawPqAt_atWith :
 It is at most the budget at `A`, the balance budget, the opening, the carry at `A` and charges. -/
 theorem derivedDrift_le_coreDriftAtWith {budget : ForkedBeaconState preset → Nat → Gwei → Nat}
     {balance : ForkedBeaconState preset → Nat → Nat}
+    -- The core membership law holds at each ceiling for the membership budget `budget`.
     (membership : CoreMembershipLawPqAtWith (preset := preset) (config := config)
       (checks := checks) budget)
+    -- The core balance law holds for the balance budget `balance`.
     (balances : CoreBalanceLaw (config := config) (checks := checks) balance)
     {g x y : ForkedBeaconState preset}
+    -- The shared run goes to `x`, the tail to `y`, and the window ends at epoch `high + 1`.
     (shared : Run config checks g x) (tail : Run config checks x y) (high : Nat) (A : Gwei)
+    -- The state `g` is a genesis state, and the preset orders its effective-balance caps.
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
     (raised : .izar ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
+    -- The ring window holds, and the configuration orders its churn constants.
+    (ring : RingWindow preset) (order : ExitChurnOrder config)
+    -- A full core and a full orbit at the Izar maximum fit `2 * 10^17` Gwei.
+    (fits : RingStakeFits config preset)
+    -- The increment is positive and within the upward band, and the delays fit the upgrade.
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
+    -- The withdrawal delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
+    -- The registry of `x` leaves room up to the horizon, and the window ends by the horizon.
     (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    -- The registrations of the shared run are held by the owners of their keys.
     (possessed : shared.RegistrationsPossessed)
+    -- No two keys of the shared run derive one legacy key at the upgrade to Izar.
     (keys : ¬ LegacyKeyCollision shared.legacyKeys)
-    (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1)
+    -- The state `x` is at Izar or later.
+    (upgraded : PqInSharedPrefix x)
+    -- The current epoch of `x` is at most `high + 1`.
+    (start : (getCurrentEpoch x.state).toNat ≤ high + 1)
+    -- `A` bounds the total active balance of each state of the tail in the window.
     (ceiling : WindowCeiling tail high A) :
+    -- The tail's drift is at most the budget at `A`, the balance budget, the opening and charges.
     derivedDrift high tail ≤
       budget x high A +
         balance x high + openingRotation x +
+        -- It also pays twice the carry of the queues above the churns at `A`.
         2 * queueCarryExcess (exitCapAt config preset A) (consolidationCapAt config preset A)
           x.state + derivedBalanceCharges high tail := by
   refine derivedDrift_le_of_splits high start tail
@@ -436,8 +494,8 @@ theorem accountableDriftBoundPqAtWith_of_laws {budget : ForkedBeaconState preset
     (balances : CoreBalanceLaw (config := config) (checks := checks) balance) :
     AccountableDriftBoundPqAtWith (config := config) (checks := checks) budget balance := by
   intro g x a b shared left right parameters genesis possessed caps raised window order fits bands
-    delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict A ceilingLeft
-    ceilingRight
+    delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
+    A ceilingLeft ceilingRight
   -- A collision of the prefix's legacy keys is the bound's last alternative.
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
@@ -618,22 +676,40 @@ It is at most the membership budget at `A`, the balance budget, the opening, the
 
 The carry is read at the churns at `A`. -/
 theorem derivedDrift_le_coreDriftAt {g x y : ForkedBeaconState preset}
+    -- The shared run goes to `x`, the tail to `y`, and the window ends at epoch `high + 1`.
     (shared : Run config checks g x) (tail : Run config checks x y) (high : Nat) (A : Gwei)
+    -- The state `g` is a genesis state, and the preset orders its effective-balance caps.
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
     (raised : .izar ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
+    -- The ring window holds, and the configuration orders its churn constants.
+    (ring : RingWindow preset) (order : ExitChurnOrder config)
+    -- A full core and a full orbit at the Izar maximum fit `2 * 10^17` Gwei.
+    (fits : RingStakeFits config preset)
+    -- The increment is positive and within the upward band, and the delays fit the upgrade.
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
+    -- The withdrawal delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
+    -- The registry of `x` leaves room up to the horizon, and the window ends by the horizon.
     (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    -- The registrations of the shared run are held by the owners of their keys.
     (possessed : shared.RegistrationsPossessed)
+    -- No two keys of the shared run derive one legacy key at the upgrade to Izar.
     (keys : ¬ LegacyKeyCollision shared.legacyKeys)
-    (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1)
+    -- The state `x` is at Izar or later.
+    (upgraded : PqInSharedPrefix x)
+    -- The current epoch of `x` is at most `high + 1`.
+    (start : (getCurrentEpoch x.state).toNat ≤ high + 1)
+    -- `A` bounds the total active balance of each state of the tail in the window.
     (ceiling : WindowCeiling tail high A) :
+    -- The tail's drift is at most the budget at `A`, the balance budget, the opening and charges.
     derivedDrift high tail ≤
       coreMembershipBudgetPqAt (config := config) x high A +
         coreBalanceBudget x high + openingRotation x +
+        -- It also pays twice the carry of the queues above the churns at `A`.
         2 * queueCarryExcess (exitCapAt config preset A) (consolidationCapAt config preset A)
           x.state + derivedBalanceCharges high tail :=
   derivedDrift_le_coreDriftAtWith coreMembershipLawPqAt coreBalanceLaw shared tail high A genesis
@@ -684,8 +760,8 @@ theorem accountableDriftBoundPqAt {g x a b : ForkedBeaconState preset}
     LegacyKeyCollision shared.legacyKeys :=
   accountableDriftBoundPqAt_atWith shared left right parameters genesis possessed
     caps raised window order fits
-    bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict A
-    ceilingLeft ceilingRight
+    bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered
+    conflict A ceilingLeft ceilingRight
 
 /-- **Direct accountable safety from PQ on the net membership budget at a ceiling `A`.** -/
 theorem accountableDriftBoundPqNetAt :

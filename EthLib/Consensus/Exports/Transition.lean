@@ -124,8 +124,9 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
         (← decodeInput SignedBLSToExecutionChange operation))
     else rejectArgument none s!"no operation bls_to_execution_change at {fork.name}"
   | "deposit_request" =>
-    if electra : .pectra ≤ fork then do
-      toResult none (processDepositRequest state electra (← decodeInput DepositRequest operation))
+    -- Izar removes the deposit requests and the builder deposit requests.
+    if electra : .pectra ≤ fork ∧ fork < .pq then do
+      toResult none (processDepositRequest state electra.1 (← decodeInput DepositRequest operation))
     else rejectArgument none s!"no operation deposit_request at {fork.name}"
   | "withdrawal_request" =>
     if electra : .pectra ≤ fork then do
@@ -149,8 +150,8 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
         (← decodeInput (SignedExecutionPayloadBid preset fork) operation))
     else rejectArgument none s!"no operation execution_payload_bid at {fork.name}"
   | "builder_deposit_request" =>
-    if gloas : .glamsterdam ≤ fork then do
-      toResult none (processBuilderDepositRequest config checks state gloas
+    if gloas : .glamsterdam ≤ fork ∧ fork < .pq then do
+      toResult none (processBuilderDepositRequest config checks state gloas.1
         (← decodeInput BuilderDepositRequest operation))
     else rejectArgument none s!"no operation builder_deposit_request at {fork.name}"
   | "builder_exit_request" =>
@@ -161,6 +162,9 @@ def runOperation {preset : Preset} {fork : Fork} (config : Config) (checks : Sig
   | "validator_pq_registration_request" =>
     if heze : .hegota ≤ fork ∧ fork < .izar then do
       toResult none (processValidatorPqRegistrationRequest state heze
+        (← decodeInput ValidatorPQRegistrationRequest operation))
+    else if pq : .pq ≤ fork then do
+      toResult none (processValidatorPqRegistrationRequestIzar state pq
         (← decodeInput ValidatorPQRegistrationRequest operation))
     else rejectArgument none s!"no operation validator_pq_registration_request at {fork.name}"
   | "builder_pq_registration_request" =>
@@ -240,7 +244,7 @@ def runEpochStep {preset : Preset} {fork : Fork} (config : Config) (handler : St
   | "pending_deposits" | "pending_deposits_churn" =>
     -- The deposits to new keys are checked with BLS, as the vectors expect.
     if electra : .pectra ≤ fork then
-      toResult none (processPendingDeposits config .bls state electra)
+      toResult none (processPendingDepositsAtFork config .bls state electra)
     else rejectArgument none s!"no epoch step pending_deposits at {fork.name}"
   | "pending_consolidations" =>
     if electra : .pectra ≤ fork then toResult none (processPendingConsolidations state electra)

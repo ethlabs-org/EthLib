@@ -257,10 +257,10 @@ private theorem eligibleAppended_of_kept {s t : BeaconState preset fork} (kept :
 theorem eligibleAppended_processPendingDeposits (pq : .pq ≤ fork) {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) =
       .ok t) : EligibleKept s t ∧ AppendedEligible s t := by
-  simp only [processPendingDepositsAtFork] at computed
-  exact processPendingDeposits_of (fun s t => EligibleKept s t ∧ AppendedEligible s t)
+  rw [processPendingDepositsAtFork_of_pq _ _ _ _ pq] at computed
+  exact processPendingDepositsIzar_of (fun s t => EligibleKept s t ∧ AppendedEligible s t)
     (fun _ => eligibleAppended_of_kept (.refl _) (Nat.le_refl _)) eligibleAppended_trans
-    (fun ok => ⟨eligibleKept_applyPendingDeposit ok, appendedEligible_applyPendingDeposit ok⟩)
+    (fun added => appendedEligible_addValidatorToRegistry added)
     (fun _ _ _ => eligibleAppended_of_kept (.of_data rfl) (Nat.le_refl _)) computed
 
 /-- From PQ, each stage of an epoch keeps Q at old indices and meets it at appended ones.

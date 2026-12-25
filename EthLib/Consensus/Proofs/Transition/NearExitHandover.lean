@@ -324,9 +324,13 @@ theorem nearExitKept_processRegistryUpdates (pq : .pq ≤ fork) {electra : .pect
 theorem nearExitKept_processPendingDeposits (pq : .pq ≤ fork) {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s (Nat.le_trans (by decide) pq) =
       .ok t) : NearExitKept (Nat.le_trans (by decide) pq) s t := by
-  simp only [processPendingDepositsAtFork] at computed
-  exact processPendingDeposits_of (NearExitKept _) NearExitKept.refl
-    (fun one two => one.trans two) (fun ok => nearExitKept_applyPendingDeposit ok)
+  rw [processPendingDepositsAtFork_of_pq _ _ _ _ pq] at computed
+  exact processPendingDepositsIzar_of (NearExitKept _) NearExitKept.refl
+    (fun one two => one.trans two)
+    (fun added => .push (addValidatorToRegistry_validators_eq_push added)
+      (addValidatorToRegistry_slot added) (by
+        obtain ⟨_, rfl⟩ := addValidatorToRegistry_ok added
+        exact UInt64.le_refl _))
     (fun _ _ _ => .of_validators rfl rfl rfl) computed
 
 /-- From PQ, an epoch is in the relation, given a PQ fork epoch and old checkpoints below FAR. -/

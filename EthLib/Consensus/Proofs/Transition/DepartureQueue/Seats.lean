@@ -103,10 +103,9 @@ private theorem upgradeToIzar_exitsLowered {pre : BeaconState preset .hegota}
     (due : getCurrentEpoch pre = config.IZAR_FORK_EPOCH) :
     ExitsLowered (config := config) (getCurrentEpoch pre).toNat pre post := by
   obtain ⟨-, size, dates⟩ := upgradeToIzar1880_validators ok
-  refine ⟨Nat.le_of_eq size.symm, fun i v found => ?_⟩
+  refine ⟨size.1, fun i v found => ?_⟩
   have inside : i < post.validators.data.size := by
-    rw [size]
-    exact (Array.getElem?_eq_some_iff.mp found).1
+    exact Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1 size.1
   have read := Array.getElem?_eq_getElem inside
   obtain ⟨-, -, -, exit, -⟩ := dates i v _ found read
   refine ⟨_, read, ?_⟩
@@ -137,8 +136,8 @@ private theorem upgradeToIzar_queues {pre : BeaconState preset .hegota}
         pre.earliestConsolidationEpoch (by decide) := by
   simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
     Except.ok.injEq] at ok
-  obtain ⟨_, -, _, -, _, -, first, firstOk, moved, movedOk, _, -, _, -, _, -, updated, updatedOk,
-    sets, setsOk, _, -, _, -, rfl⟩ := ok
+  obtain ⟨_, -, _, -, _, -, first, firstOk, moved, movedOk, _, -, _, -, _, leftoversOk,
+    updated, updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
   -- The consolidations of the upgrade move only balances.
   have movedEq : moved = { first with balances := moved.balances } := by
     simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at movedOk
@@ -156,7 +155,8 @@ private theorem upgradeToIzar_queues {pre : BeaconState preset .hegota}
       exact swap _
     · cases step
       exact held
-  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk, movedEq]
+  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk,
+    (IzarUpgrade.processLegacyDeposits_frame leftoversOk).rest, movedEq]
   unfold IzarUpgrade.initial at firstOk
   dsimp only at firstOk
   split at firstOk

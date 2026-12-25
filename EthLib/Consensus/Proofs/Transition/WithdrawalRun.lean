@@ -133,8 +133,8 @@ private theorem attestation {x : Attestation preset fork} {p : Slot}
 private theorem parent {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) : LedgerKept s t := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, settled, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, -, rfl⟩
   · exact refl _
   have fold {α ε : Type} {f : BeaconState preset fork → α → Except ε _}
       (each : ∀ s x t, f s x = .ok t → LedgerKept s t) {items : List α}
@@ -155,7 +155,11 @@ private theorem parent {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody p
       exact ⟨rfl, rfl, rfl⟩) buildersOk).trans <|
     (fold (fun _ _ _ ok => by
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
-      exact ⟨rfl, rfl, rfl⟩) exitsOk).trans ⟨rfl, rfl, rfl⟩
+      exact ⟨rfl, rfl, rfl⟩) exitsOk).trans <|
+    (processParentPqRegistrations_of LedgerKept refl (fun one two => one.trans two)
+      (fun _ _ _ => ⟨rfl, rfl, rfl⟩) (fun run => by
+        obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+        exact ⟨rfl, rfl, rfl⟩) registeredOk).trans ⟨rfl, rfl, rfl⟩
 
 /-- Every epoch stage keeps the withdrawal fields. -/
 private theorem edge {k : EpochStage} (ok : EpochStage.action config checks k s = .ok t) :
@@ -185,9 +189,7 @@ private theorem edge {k : EpochStage} (ok : EpochStage.action config checks k s 
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact processPendingDeposits_of LedgerKept refl (fun one two => one.trans two)
-        (fun ok => of_writes (writesRegistry_applyPendingDeposit ok)) (fun _ _ _ => ⟨rfl, rfl, rfl⟩)
-        edge
+    · exact laws.toEpochFrameBaseLaws.processPendingDepositsAtFork edge
     · exact edge ▸ refl _
   all_goals simp at ordinary
 
@@ -397,7 +399,7 @@ private theorem latestBlockHash_of_parentFull {gloas : .glamsterdam ≤ fork}
       (s.latestExecutionPayloadBid gloas).blockHash) :
     t.latestBlockHash gloas = (s.latestExecutionPayloadBid gloas).blockHash := by
   rcases processParentExecutionPayload_ok ok with ⟨differs, -, -⟩ |
-    ⟨-, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, -, -, rfl⟩
+    ⟨-, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, registeredOk, -, rfl⟩
   · exact absurd full differs
   · rfl
 

@@ -151,7 +151,7 @@ theorem activeCount_le_refCount {g x : ForkedBeaconState preset}
     activeCount x.state ≤ referenceCount x :=
   -- Applied registrations must also avoid keys derived for other validators.
   activeCount_le_refCount_of_activeKeysDistinct shared genesis sets
-    (.of_pubkeysDistinct (shared.pubkeysDistinct_of_keys genesis possessed keys)
+    (.of_pubkeysDistinct (shared.pubkeysDistinct_of_keys genesis possessed.applied keys)
       (activeIndices_inside shared genesis))
 
 /-- The active validators at `x` are at most its active keys, on a run from genesis.
@@ -208,7 +208,7 @@ theorem windowActivations_le_countPath {g x z : ForkedBeaconState preset}
   windowActivations_le tail early _
     (Nat.add_le_add_right (activeCount_le_refCount shared genesis
       (AttestingSetsWellFormed.of_lt xEarly _).nodup
-      (shared.registrationsPossessed_of_uncrossed (.inl xIzar)) (.of_lt_pq shared xIzar)) _)
+      (shared.registrationsPossessed_of_lt_izar xIzar) (.of_lt_pq shared xIzar)) _)
       fun _ => Nat.le_refl _
 
 /-- Before Electra, the active validators at each state of a branch from `x` follow `A_t`.

@@ -228,7 +228,7 @@ theorem upgradeNext_reachedExitsKept {pre : ForkedBeaconState preset}
   intro index validator found _ reached
   dsimp only at reached
   have inside : index < post.val.state.validators.data.size :=
-    size ▸ (Array.getElem?_eq_some_iff.mp found).1
+    Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1 size.1
   have read := Array.getElem?_eq_getElem inside
   refine ⟨_, read, ?_⟩
   obtain ⟨-, -, -, exit, -⟩ := dates index validator _ found read

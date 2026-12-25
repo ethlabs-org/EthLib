@@ -436,7 +436,7 @@ theorem coreBalance_creditedCap {g x u : ForkedBeaconState preset}
       voterCredit excluded Q x u + creditedChargesCapAt excluded Q tail high := by
   classical
   have pq : .pq ≤ x.fork := upgraded
-  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
+  have unique := shared.keysDistinct_of_noLegacyKeyCollision genesis possessed.applied keys pq
   obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis high
   have tailEv : tailEvents tail high = events := by
     simp [tailEvents, replayed, Except.toOption]
@@ -489,21 +489,22 @@ theorem coreBalance_creditedCap {g x u : ForkedBeaconState preset}
       ∑ k ∈ S, (effectiveWeight x.state k - (minWeight tail k).getD 0) ≤
         fallChargesOn x S events :=
     Finset.sum_le_sum fun k member => refKey_fall_le genesis shared tail pq caps bands delays
-      withdrawDelay twoSlots ring.seedRoom unique room inH within replayed (sub member)
+      withdrawDelay twoSlots ring.seedRoom unique possessed room inH within replayed (sub
+      member)
   have outside := fallOn (refKeys x.state \ Q) Finset.sdiff_subset
   have excludedFalls := fallOn Ve
     ((Finset.filter_subset _ _).trans Finset.inter_subset_left)
   -- Each rise is at most its charges.
   have recent := heldKeys_rise_le_cap genesis shared tail pq caps bands delays withdrawDelay
       twoSlots
-    lookahead unique room inH (recentRefKeys u.state) (recentRefKeys_subset_heldRefKeys _) within
-    replayed
+    lookahead unique possessed room inH (recentRefKeys u.state)
+    (recentRefKeys_subset_heldRefKeys _) within replayed
   have boundary := heldKeys_rise_le_cap genesis shared tail pq caps bands delays withdrawDelay
-    twoSlots lookahead unique room inH (recentRefKeys u.state \ refKeys u.state)
+    twoSlots lookahead unique possessed room inH (recentRefKeys u.state \ refKeys u.state)
     (Finset.sdiff_subset.trans (recentRefKeys_subset_heldRefKeys _)) within replayed
   have voters := heldKeys_rise_le_cap genesis shared tail pq caps bands delays withdrawDelay
       twoSlots
-    lookahead unique room inH V heldV within replayed
+    lookahead unique possessed room inH V heldV within replayed
   have fallSplit := splitRef fun k => effectiveWeight x.state k - (minWeight tail k).getD 0
   have voterFalls := splitV fun k => effectiveWeight x.state k - (minWeight tail k).getD 0
   have voterRises := splitV fun k => effectiveWeight u.state k - (minWeight tail k).getD 0
@@ -757,48 +758,82 @@ Their falls fit `coreBalanceLawCap`.
 
 `N` is the stake at `x` of `x`'s non-voters still in the core and of its departed keys. -/
 theorem formBGood_at {budget : ForkedBeaconState preset → Nat → Nat}
+    -- The core membership law holds for the membership budget `budget`.
     (law : CoreMembershipLawPqWith (preset := preset) (config := config) (checks := checks)
       budget)
+    -- A shared run goes from `g` to `x`.
     {g x u : ForkedBeaconState preset} (shared : Run config checks g x)
+    -- A tail goes from `x` to `u`, and the window ends at epoch `high + 1`.
     (pre : Run config checks x u) (high : Nat) (excluded : Finset BLSPubkey)
+    -- The state `g` is a genesis state, and the preset orders its effective-balance caps.
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
     (raised : .izar ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
+    -- The ring window holds, and the configuration orders its churn constants.
+    (ring : RingWindow preset) (order : ExitChurnOrder config)
+    -- A full core and a full orbit at the Izar maximum fit `2 * 10^17` Gwei.
+    (fits : RingStakeFits config preset)
+    -- The increment is positive and within the upward band, and the delays fit the upgrade.
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
+    -- The withdrawal delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The longest seed lookahead exceeds the least one.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The inactivity score bias is at most the recovery rate.
     (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
+    -- The registry of `x` leaves room up to the horizon.
     {horizon : Epoch} (room : AnchorRegistryRoom preset x.state horizon)
+    -- The window ends by the horizon.
     (inHorizon : high + 1 ≤ horizon.toNat)
+    -- The registrations of the shared run are held by the owners of their keys.
     (possessed : shared.RegistrationsPossessed)
+    -- No two keys of the shared run derive one legacy key at the upgrade to Izar.
     (keys : ¬ LegacyKeyCollision shared.legacyKeys)
-    (upgraded : PqInSharedPrefix x) (within : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    -- The state `x` is at Izar or later.
+    (upgraded : PqInSharedPrefix x)
+    -- The current epoch of `u` is at most `high + 1`.
+    (within : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    -- The tail spans fewer epochs than half the slashings vector, rounded up.
     (short : (getCurrentEpoch u.state).toNat + (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
       (getCurrentEpoch x.state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
+    -- The tail spans at most `W` epochs, and at most `L` of them leak.
     {W L : Nat} (epochs : epochAt u - epochAt x ≤ W) (few : pre.leakEpochs ≤ L)
+    -- Each inactivity score of `x` is at most `bound`, and `T` is positive.
     {bound : Nat} (scored : ScoresAtMost bound x) {T U : Nat} (positive : 0 < T)
+    -- Each state of the tail has a base reward total of at least `T`.
     (floor : ∀ {m : ForkedBeaconState preset} (pre' : Run config checks x m)
       (rest : Run config checks m u), pre = pre'.append rest →
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    -- From Izar, each orbit of the tail was drawn from at most `U` candidates per member.
     (uplift : ∀ {m : ForkedBeaconState preset} (pre' : Run config checks x m)
       (rest : Run config checks m u), pre = pre'.append rest → ∀ (late : .pq ≤ m.fork) set,
       getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
         set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+    -- The keys of `Q` are a quorum at `u`.
     (Q : Finset BLSPubkey) (quorum : Q ∈ quorumsAt u) :
+    -- Form B's two steps hold at `u` and `Q`, at the penalty rate of the tail.
     FormBGood (penaltyRateNum preset config W L T bound) (penaltyRateDen preset config T)
+      -- The stake at `x` of the reference keys of `x`.
       (Models.stake (effectiveWeight x.state) (refKeys x.state))
+      -- The stake at `x` of the keys of `excluded`.
       (Models.stake (effectiveWeight x.state) excluded)
+      -- The drift rate of form B on the tail.
       (formBDriftRateAt pre high)
+      -- The budget, the opening, twice the carry, `3 W` orbit prices and the drift charges.
       (budget x high + openingRotation x + 2 * pinCarryExcess (config := config) x.state +
         3 * (W * orbitPenaltyPrice preset config T U) + formBDriftChargesAt pre high)
+      -- Twice the eligible rise of the reference keys of `x`.
       (2 * eligibleRise pre high (refKeys x.state))
+      -- Twice the budget, the opening and the carry, `2 W` orbit prices and the quorum charges.
       (2 * (budget x high + openingRotation x + 2 * pinCarryExcess (config := config) x.state) +
         2 * (W * orbitPenaltyPrice preset config T U) + formBQuorumChargesAt pre high)
+      -- The drift from `x` to `u`, less what `Q` credits.
       (stateDrift x u - voterCredit excluded Q x u) := by
   have pq : .pq ≤ x.fork := upgraded
-  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
+  have unique := shared.keysDistinct_of_noLegacyKeyCollision genesis possessed.applied keys pq
   obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded pre genesis high
   have tailEv : tailEvents pre high = events := by
     simp [tailEvents, replayed, Except.toOption]
@@ -905,7 +940,7 @@ theorem formBGood_at {budget : ForkedBeaconState preset → Nat → Nat}
     simp only [Finset.mem_sdiff, Finset.mem_inter] at inN2
     have endLe := minWeight_le_end pre (refKeys_subset_heldRefKeys _ inN2.1.2)
     have fall := refKey_fall_le genesis shared pre pq caps bands delays withdrawDelay twoSlots
-      lookahead unique room inH within replayed inN2.1.1
+      lookahead unique possessed room inH within replayed inN2.1.1
     omega
   have pN2 := priced ((refKeys x.state ∩ refKeys u.state) \ Q) subN2
   have riseN2 := riseLe ((refKeys x.state ∩ refKeys u.state) \ Q) subN2
@@ -934,7 +969,7 @@ theorem formBGood_at {budget : ForkedBeaconState preset → Nat → Nat}
     exact Nat.add_le_add_left (Finset.sum_le_sum_of_subset
       (Finset.inter_subset_left.trans recentQ)) _
   have risesRecent := heldKeys_rise_le_cap genesis shared pre pq caps bands delays withdrawDelay
-    twoSlots lookahead unique room inH (recentRefKeys u.state)
+    twoSlots lookahead unique possessed room inH (recentRefKeys u.state)
     (recentRefKeys_subset_heldRefKeys _) within replayed
   -- The quorum's boundary stake: least prices and rises.
   have boundaryStake : Models.stake (effectiveWeight u.state) (Q \ refKeys u.state) ≤
@@ -949,7 +984,7 @@ theorem formBGood_at {budget : ForkedBeaconState preset → Nat → Nat}
     exact Nat.add_le_add_left (Finset.sum_le_sum_of_subset (Finset.sdiff_subset_sdiff recentQ
       (Finset.Subset.refl _))) _
   have risesBoundary := heldKeys_rise_le_cap genesis shared pre pq caps bands delays withdrawDelay
-    twoSlots lookahead unique room inH (recentRefKeys u.state \ refKeys u.state)
+    twoSlots lookahead unique possessed room inH (recentRefKeys u.state \ refKeys u.state)
     (Finset.sdiff_subset.trans (recentRefKeys_subset_heldRefKeys _)) within replayed
   -- The departed keys: least prices, and falls from the balance drift.
   have departedStake : Models.stake (effectiveWeight x.state) (((refKeys x.state \ refKeys u.state)
@@ -1052,9 +1087,9 @@ theorem accountableDriftBoundPqCredited_of_law {budget : ForkedBeaconState prese
     AccountableDriftBoundPqCreditedWith (preset := preset) (config := config) (checks := checks)
       budget W L T U bound := by
   intro g x a b shared left right parameters genesis possessed caps raised window order fits bands
-    delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict lookahead
-    recovers windowW short scored positive pricedLeft pricedRight high C acc ra rd membership
-    orbit Ra Rd Ga Gd
+    delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
+    lookahead recovers windowW short scored positive pricedLeft pricedRight high C acc ra rd
+    membership orbit Ra Rd Ga Gd
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr (.inr keys)
   rcases accountable_safety_credited shared left right parameters genesis (fun _ => upgraded)

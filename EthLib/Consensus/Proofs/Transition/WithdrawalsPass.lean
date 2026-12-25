@@ -1163,14 +1163,34 @@ private theorem processParentExecutionPayload_fields
       ∀ entry ∈ (after.builderPendingWithdrawals gloas).data.toList,
         entry ∈ (state.builderPendingWithdrawals gloas).data.toList ∨ 0 < entry.amount := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, one, two, three, four, five, -, -, rfl⟩
+    ⟨-, settled, _, _, _, _, _, registered, _, settledOk, one, two, three, four, five, six, -, rfl⟩
   · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ member => .inl member⟩
   · -- Each of the five lists of requests is empty, so each fold returns its start.
-    simp only [ExecutionRequests.isEmpty, Bool.and_eq_true, Array.isEmpty_iff] at empty
-    obtain ⟨⟨⟨⟨⟨deposits, withdrawals⟩, consolidations⟩, builderDeposits⟩, exits⟩, -⟩ := empty
-    simp only [deposits, withdrawals, consolidations, builderDeposits, exits, Array.toList_empty,
+    --
+    -- From Heze the two lists of PQ registrations are empty too.
+    obtain ⟨deposits, withdrawals, consolidations, builderDeposits, exits, counted⟩ :=
+      ExecutionRequests.isEmpty_iff.mp empty
+    simp only [ExecutionRequests.appliedDeposits, ExecutionRequests.appliedBuilderDeposits,
+      deposits, withdrawals, consolidations, builderDeposits, exits, ite_self, Array.toList_empty,
       List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at one two three four five
     subst one two three four five
+    have pqEmpty (heze : .hegota ≤ fork) :
+        ((body.parentExecutionRequests gloas).validatorPqRegistrations heze).data = #[] ∧
+        ((body.parentExecutionRequests gloas).builderPqRegistrations heze).data = #[] := by
+      simp only [ExecutionRequests.pqCount, heze, ↓reduceDIte] at counted
+      exact ⟨Array.eq_empty_of_size_eq_zero (by omega), Array.eq_empty_of_size_eq_zero (by omega)⟩
+    have kept : settled = registered := by
+      unfold processParentPqRegistrations at six
+      split at six
+      · rename_i heze
+        rw [(pqEmpty heze.1).1, (pqEmpty heze.1).2] at six
+        exact Except.ok.inj six
+      · split at six
+        · rename_i pq
+          rw [(pqEmpty (Nat.le_trans (by decide) pq)).1] at six
+          exact Except.ok.inj six
+        · exact Except.ok.inj six
+    subst kept
     have queue := settleParentPayment_queue settledOk
     rw [settleParentPayment_eq settledOk] at queue ⊢
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, queue⟩

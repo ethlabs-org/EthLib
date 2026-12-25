@@ -1577,7 +1577,7 @@ private def parentConsolidationSites {fork : Fork} (config : Config) (gloas : .g
     return []
   let requests := body.parentExecutionRequests gloas
   let state ← settleParentPayment state gloas
-  let state ← requests.deposits.data.toList.foldlM (processDepositRequest · electra ·) state
+  let state ← requests.appliedDeposits.toList.foldlM (processDepositRequest · electra ·) state
   let state ← requests.withdrawals.data.toList.foldlM
     (processWithdrawalRequest config · electra ·) state
   return (← consolidationRequestsSites config electra state requests.consolidations.data.toList).2
@@ -1801,6 +1801,23 @@ private theorem settle_sitePrefix {fork : Fork} {gloas : .glamsterdam ≤ fork}
   rw [same]
   rfl
 
+/-- The PQ registration requests keep the registry, the slot and both departure queues.
+
+At Izar a late registration writes only one balance and the queue of pending deposits. -/
+private theorem parentPqRegistrations_kept {fork : Fork} {s t : BeaconState preset fork}
+    {requests : ExecutionRequests preset fork} (electra : .pectra ≤ fork)
+    (ok : processParentPqRegistrations s requests = .ok t) :
+    t.validators = s.validators ∧ t.slot = s.slot ∧
+      departureQueues electra t = departureQueues electra s :=
+  processParentPqRegistrations_of (fun a b => b.validators = a.validators ∧ b.slot = a.slot ∧
+      departureQueues electra b = departureQueues electra a)
+    (fun _ => ⟨rfl, rfl, rfl⟩)
+    (fun one two => ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.trans one.2.2⟩)
+    (fun _ _ _ => ⟨rfl, rfl, rfl⟩)
+    (fun run => by
+      obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+      exact ⟨rfl, rfl, rfl⟩) ok
+
 /-- The sites of a full parent payload lie after the payment of its builder.
 
 Each of them keeps the activity and the effective balances of the state before the payload. -/
@@ -1871,8 +1888,9 @@ private theorem parentPayload_sites {fork : Fork}
         -- The first epoch of the call is the activation exit epoch of the current epoch of `site`.
         computeActivationExitEpoch preset (getCurrentEpoch site) = .ok called.call.first := by
   rcases processParentExecutionPayload_ok ok with ⟨empty, _, rfl⟩ |
-    ⟨full, settled, deposited, withdrawn, consolidated, builderDeposited, exited, _, _, bits,
-      settledOk, depositedOk, withdrawnOk, consolidatedOk, buildersOk, exitsOk, -, -, parentedEq⟩
+    ⟨full, settled, deposited, withdrawn, consolidated, builderDeposited, exited, registered, bits,
+      settledOk, depositedOk, withdrawnOk, consolidatedOk, buildersOk, exitsOk, registeredOk, -,
+      parentedEq⟩
   -- An empty parent runs no request.
   · refine ⟨[], ?_, [], [], .of_data rfl, .nil _ _, .nil _ _, .of_kept rfl, by simp,
       by simp [ConsolidationCallSites], by simp, by simp⟩
@@ -1906,12 +1924,14 @@ private theorem parentPayload_sites {fork : Fork}
       (fun _ _ _ kept ok => by
         obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
         exact kept) deposits exitsOk
+  -- So do the PQ registration requests.
+  have registrations := parentPqRegistrations_kept electra registeredOk
   have parentQueues : departureQueues electra parented = departureQueues electra consolidated := by
     rw [parentedEq]
-    exact builders.1
+    exact registrations.2.2.trans builders.1
   have parentData : parented.validators = consolidated.validators := by
     rw [parentedEq]
-    exact builders.2
+    exact registrations.1.trans builders.2
   -- The queues that each fold starts from are those of the state before the payload.
   have startQueues : departureQueues electra deposited = departureQueues electra s :=
     depositedFrame.trans settledQueues
@@ -2711,7 +2731,7 @@ theorem Step.consolidationSites_of_parent_request {fork : Fork}
     -- The payment of the builder of the parent payload takes `s` to `settled`.
     (settledOk : settleParentPayment s gloas = .ok settled)
     -- The deposit requests of the parent take `settled` to `deposited`.
-    (depositedOk : (signed.message.body.parentExecutionRequests gloas).deposits.data.toList.foldlM
+    (depositedOk : (signed.message.body.parentExecutionRequests gloas).appliedDeposits.toList.foldlM
       (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
     -- The withdrawal requests of the parent take `deposited` to `withdrawn`.
     (withdrawnOk :

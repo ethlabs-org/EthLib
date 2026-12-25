@@ -205,80 +205,32 @@ theorem stepShared_le {g x y : ForkedBeaconState preset} (genesis : Genesis conf
 variable {g : ForkedBeaconState preset} {fin state : BeaconState preset .pq}
   {history : Run config checks g ⟨.pq, fin⟩}
 
-/-- No validator of `S` can withdraw at any state from `fin` to `y`. -/
-def Unwithdrawn (fin : BeaconState preset .pq) (S : Finset ℕ) (config : Config)
-    (checks : SignatureChecks) (y : ForkedBeaconState preset) : Prop :=
-  ∀ i ∈ S, ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, fin⟩ m →
-    Run config checks m y → ∀ v, m.state.validators.data[i]? = some v →
-      (getCurrentEpoch m.state).toNat < v.withdrawableEpoch.toNat
+/-- From PQ, a step credits no validator of its start by a deposit.
 
-/-- **The deposits of a run credit such validators at most the carry and the churn.** -/
-theorem deposits_le (setup : Setup history state) {y : ForkedBeaconState preset}
-    (run : Run config checks ⟨.pq, fin⟩ y) (S : Finset ℕ)
-    (held : Unwithdrawn fin S config checks y) :
-    ∑ i ∈ S, runSum (stepDeposit i) run ≤ pinDepositCarry fin +
-      ((getCurrentEpoch y.state).toNat - (getCurrentEpoch fin).toNat) *
-        config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat := by
-  suffices strong : ∀ {z : ForkedBeaconState preset} (run : Run config checks ⟨.pq, fin⟩ z),
-      Run config checks z y → ∀ electra : .pectra ≤ z.fork,
-      ∑ i ∈ S, runSum (stepDeposit i) run + (z.state.depositBalanceToConsume electra).toNat ≤
-        pinDepositCarry fin + ((getCurrentEpoch z.state).toNat - (getCurrentEpoch fin).toNat) *
-          config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat by
-    exact (Nat.le_add_right _ _).trans
-      (strong run .nil (Nat.le_trans (by decide) (Setup.pq run)))
-  intro z run
+Each pending deposit creates its own validator. -/
+theorem stepDeposit_eq_zero {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (history : Run config checks g x) (step : Step config checks x y) (pq : .pq ≤ x.fork) {i : ℕ}
+    (inside : i < x.state.validators.data.size) : stepDeposit i step = 0 := by
+  cases step with
+  | block => rfl
+  | slot ok =>
+    obtain ⟨events, eventsOk⟩ :=
+      (Step.slot ok : Step config checks x y).balanceEvents_ok_any_fork
+    have same : stepEvents (Step.slot (checks := checks) ok) = events := by
+      simp [stepEvents, eventsOk]
+    simp only [stepDeposit, same]
+    exact slot_depositCredits_eq_zero ok pq (history.invariant genesis.invariant) eventsOk inside
+
+/-- **The deposits of a run credit no validator of the finalized state.** -/
+theorem deposits_eq_zero (setup : Setup history state) {y : ForkedBeaconState preset}
+    (run : Run config checks ⟨.pq, fin⟩ y) {i : ℕ} (inside : i < fin.validators.data.size) :
+    runSum (stepDeposit i) run = 0 := by
   induction run with
-  | nil =>
-    intro _ electra
-    have carry : pinDepositCarry fin = (fin.depositBalanceToConsume electra).toNat :=
-      dite_eq_left electra
-    simp [runSum, carry]
-  | @snoc m z pre step ih =>
-    intro rest electra
-    have pqM := Setup.pq pre
-    have electraM : .pectra ≤ m.fork := Nat.le_trans (by decide) pqM
-    have fm := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
-    have mz := UInt64.le_iff_toNat_le.mp
-      (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
-    dsimp only at fm
-    have prior := ih ((Run.nil.snoc step).append rest) electraM
-    simp only [runSum, Finset.sum_add_distrib]
-    cases step with
-    | @block f s t engine signed due ok =>
-      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-      have carry : blockRun.result.depositBalanceToConsume = s.depositBalanceToConsume := by
-        simpa [ApplySignedBlockRun.result] using depositCarry_processBlock blockRun.processedOk
-      have sameEpoch : getCurrentEpoch blockRun.result = getCurrentEpoch s := by
-        simp only [getCurrentEpoch, (frame_processBlock blockRun.processedOk).slot]
-      simp only [stepDeposit, Finset.sum_const_zero, Nat.add_zero, carry, sameEpoch]
-      exact prior
-    | slot ok =>
-      obtain ⟨events, eventsOk⟩ :=
-        (Step.slot ok : Step config checks m z).balanceEvents_ok_any_fork
-      have same : stepEvents (Step.slot (checks := checks) ok) = events := by
-        simp [stepEvents, eventsOk]
-      have delay := setup.delay
-      obtain ⟨final, rfl, bound⟩ := slot_depositCredits_le_of_unwithdrawn setup.genesis
-        (history.append pre) ok pqM eventsOk (by omega) S (fun i member cross v found => by
-          have := held i member (pre.snoc (.slot ok)) rest v found
-          omega) electraM
-      have cap : depositChurnCap config m.fork =
-          config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat := by
-        rw [depositChurnCap, ite_eq_left (show Fork.glamsterdam ≤ m.fork from
-          Nat.le_trans (by decide) pqM)]
-      rw [cap] at bound
-      simp only [stepDeposit, same]
-      dsimp only at bound mz ⊢
-      have split : ((getCurrentEpoch final).toNat - (getCurrentEpoch fin).toNat) *
-            config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat =
-          ((getCurrentEpoch m.state).toNat - (getCurrentEpoch fin).toNat) *
-              config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat +
-            ((getCurrentEpoch final).toNat - (getCurrentEpoch m.state).toNat) *
-              config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat := by
-        rw [← Nat.add_mul]
-        congr 1
-        omega
-      omega
+  | nil => rfl
+  | snoc pre step ih =>
+    simp only [runSum, ih, Nat.zero_add]
+    exact stepDeposit_eq_zero setup.genesis (history.append pre) step (Setup.pq pre)
+      (Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps))
 
 /-- The votes in a run's blocks pay some validators what `Run.blockRewardCredits` counts. -/
 theorem rewards_eq (S : Finset ℕ) {x y : ForkedBeaconState preset}

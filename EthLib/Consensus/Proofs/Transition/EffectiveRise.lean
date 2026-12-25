@@ -100,9 +100,12 @@ private theorem run_queueFrom {x y : ForkedBeaconState preset} (tail : Run confi
 /-! ### What the epoch keeps up to the update of the effective balances -/
 
 private theorem pendingDeposits_validators {f : Fork} {s t : BeaconState preset f}
-    {electra : .pectra ≤ f} (ok : processPendingDeposits config checks s electra = .ok t)
+    {electra : .pectra ≤ f} (ok : processPendingDepositsAtFork config checks s electra = .ok t)
     (i : ℕ) (inside : i < s.validators.data.size) :
     t.validators.data[i]? = s.validators.data[i]? := by
+  unfold processPendingDepositsAtFork at ok
+  split at ok
+  · exact (processPendingDepositsIzar_frame ok).getElem? inside
   rw [Array.getElem?_eq_getElem inside]
   exact processPendingDeposits_getElem? ok i _ (Array.getElem?_eq_getElem inside)
 
@@ -386,6 +389,41 @@ theorem rise_pendingDeposits {f : Fork} {s t : BeaconState preset f}
     have availLe := UInt64.le_iff_toNat_le.mp within
     simp only [UInt64.toNat_zero, Nat.zero_add] at used
     omega
+
+/-- `rise_pendingDeposits` for the pending deposits stage, at every fork from Electra.
+
+At Izar each deposit adds a validator, so no position of `s` gains anything. -/
+theorem rise_pendingDepositsAtFork {f : Fork} {s t : BeaconState preset f}
+    -- The fork is Electra or later.
+    {electra : .pectra ≤ f}
+    -- The pending deposits take `s` to `t`.
+    (ok : processPendingDepositsAtFork config checks s electra = .ok t)
+    -- The registry and the balances of `s` have one entry for each validator.
+    (matched : BalancesMatch s) :
+    -- Some credit for each position, and a set of credited positions.
+    ∃ (credit : ℕ → ℕ) (keys : Finset ℕ),
+      -- At most the limit of pending deposits per epoch are credited.
+      keys.card ≤ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat ∧
+      -- The other positions get no credit.
+      (∀ i ∉ keys, credit i = 0) ∧
+      -- Each position of `s` gains at most its credit.
+      (∀ i < s.validators.data.size,
+        actualBalanceAt ⟨f, t⟩ i ≤ actualBalanceAt ⟨f, s⟩ i + credit i) ∧
+      -- Take a set `U` of validators whose withdrawable epoch is at or after the next epoch.
+      ∀ U : Finset ℕ, (∀ i ∈ U, ∃ v, s.validators.data[i]? = some v ∧
+          ¬ v.withdrawableEpoch < getCurrentEpoch s + 1) →
+        -- The credits of `U` are at most the balance left to consume plus the deposit churn.
+        ∑ i ∈ U, credit i ≤ (s.depositBalanceToConsume electra).toNat +
+          ((depositChurnLimitAtFork config s).toOption.getD 0).toNat := by
+  unfold processPendingDepositsAtFork at ok
+  split at ok
+  · have frame := processPendingDepositsIzar_frame ok
+    refine ⟨fun _ => 0, ∅, by simp, fun _ _ => rfl, fun i inside => ?_, fun _ _ => by simp⟩
+    exact Nat.le_of_eq (by simp only [actualBalanceAt, frame.balances i inside, Nat.add_zero])
+  · obtain ⟨churn, -, -, -, -, -, -, churned, -⟩ := pendingDeposits_pass ok
+    obtain ⟨credit, keys, card, off, bound, sums⟩ := rise_pendingDeposits ok matched
+    refine ⟨credit, keys, card, off, bound, fun U later => ?_⟩
+    simpa only [churned, Except.toOption, Option.getD_some] using sums U churn churned later
 
 /-- A consolidation moves at most the effective balance of a due source that is not slashed. -/
 def consolidationGain {f : Fork} (s : BeaconState preset f) (next : Epoch)
@@ -741,9 +779,8 @@ theorem rise_epoch {f : Fork} {c t : BeaconState preset f}
           (reset.validators.data[i]?).map withoutEffective := by
         rw [last, effectiveUpdates_others uOk i, paidV]
         by_cases electra : .pectra ≤ f
-        · have dOk : processPendingDeposits config checks reset electra = .ok deposited := by
-            simpa only [EpochStage.Edge, electra, ↓reduceDIte, processPendingDepositsAtFork]
-              using dE
+        · have dOk : processPendingDepositsAtFork config checks reset electra = .ok deposited := by
+            simpa only [EpochStage.Edge, electra, ↓reduceDIte] using dE
           have cOk : processPendingConsolidations deposited electra = .ok before := by
             simpa only [EpochStage.Edge, electra, ↓reduceDIte] using cE
           rw [pendingConsolidations_validators cOk, pendingDeposits_validators dOk i inside]
@@ -1682,8 +1719,10 @@ theorem effectiveRise_le_pq_risers_split
       else 0
     -- Assume the debited set holds at most `debited` validators, the payload limits of `n` blocks.
     debitedKeys.card ≤ debited →
-    -- Off that set, a balance at `R` exceeds that at `P` by at most the slashing and sync amounts.
-    (∀ v, v ∉ debitedKeys → actualBalanceAt R v.toNat ≤
+    -- Off that set, a riser's balance at `R` exceeds that at `P` by at most two amounts.
+    --
+    -- They are its slashing and sync amounts.
+    (∀ v, v ∉ debitedKeys → upcoming v.toNat → actualBalanceAt R v.toNat ≤
       actualBalanceAt P v.toNat + slashBack v.toNat + syncP v.toNat) →
     -- Before Izar, the largest effective balance stays off that set.
     (P.fork < .izar → ∀ v validator, v ∉ debitedKeys →
@@ -2146,20 +2185,21 @@ theorem effectiveRise_le_pq_risers_split
         by simp, fun _ _ => rfl, by simp, by simp, fun _ => Nat.zero_le _⟩
     simp only [electra, ↓reduceDIte] at pendingOk
     obtain ⟨deposited, depositedOk, consolidatedOk⟩ := bind_ok_iff.mp pendingOk
-    change processPendingDeposits config checks reset electra = .ok deposited at depositedOk
+    have depositedEdge : EpochStage.Edge config checks .pendingDeposits reset deposited := by
+      simpa only [EpochStage.Edge, electra, ↓reduceDIte] using depositedOk
     have matchedReset := resetMatch invZ.balancesMatch
     obtain ⟨pd, pdKeys, pdCard, pdOff, pdBound, pdSumFn⟩ :=
-      rise_pendingDeposits depositedOk matchedReset
+      rise_pendingDepositsAtFork depositedOk matchedReset
     obtain ⟨-, passed, _, _, pass, -, rfl⟩ := processPendingConsolidations_eq consolidatedOk
     obtain ⟨-, csBound⟩ := passConsolidations_gain pass
     have depositedSlot : deposited.slot = reset.slot :=
-      (frame_processPendingDeposits depositedOk).slot
+      (mutatorEpochFrameLaws.processPendingDepositsAtFork depositedOk).slot
     have depositedEpoch : getCurrentEpoch deposited = e := by
       rw [← resetEpoch]; simp only [getCurrentEpoch, depositedSlot]
     have depositedQueue : deposited.pendingConsolidations electra =
         zs.pendingConsolidations electra := by
       rw [show deposited.pendingConsolidations = reset.pendingConsolidations from
-        processPendingDeposits_pendingConsolidations depositedOk, resetQueue]
+        depositedEdge.samePendingQueue nofun, resetQueue]
     have depositedRead := pendingDeposits_validators depositedOk
     -- Every entry of the queue at `z` that can pay is in the due list of `P`, with its value.
     have into : ∀ c ∈ (deposited.pendingConsolidations electra).data.toList,
@@ -2250,15 +2290,14 @@ theorem effectiveRise_le_pq_risers_split
       simp only [due, electra, dite_true]
       exact (List.Nodup.of_map _ (holdsP electra).1).filter _
     obtain ⟨gainSum, keysCard⟩ := gain_sum_le (·.targetIndex.toNat) nodupList nodupDue into
-    -- The churn of the pending deposits reads the total active balance of `P`.
-    obtain ⟨churn, -, -, -, -, -, -, churned, -⟩ := pendingDeposits_pass depositedOk
-    -- The churn reads only the total, which `P` reads too.
-    have churnValue : churn.toNat = depositChurn := by
+    -- The deposit churn reads only the total active balance, which `P` reads too.
+    have churnValue : ((depositChurnLimitAtFork config reset).toOption.getD 0).toNat =
+        depositChurn := by
       have same : depositChurnLimitAtFork config q = depositChurnLimitAtFork config reset := by
         unfold depositChurnLimitAtFork getActivationChurnLimit getExitChurnLimit
           getActivationExitChurnLimit getBalanceChurnLimit
         rw [totalPR, ← totalZR, ← totalResetZ]
-      simp only [depositChurn, state, same, churned, Except.toOption, Option.getD_some]
+      simp only [depositChurn, state, same]
     have carry : (reset.depositBalanceToConsume electra).toNat =
         (q.depositBalanceToConsume electra).toNat := by
       rw [resetCarry, run_depositCarry toZ zEpoch electra electra,
@@ -2285,7 +2324,7 @@ theorem effectiveRise_le_pq_risers_split
         rw [List.mem_toFinset, List.mem_map]
         exact ⟨c, List.mem_filter.mpr ⟨cMem, decide_eq_true (Nat.pos_of_ne_zero nonzero)⟩, hit⟩
       · rfl
-    · have bound := pdSumFn (positions.filter fun i => upcoming i = true) churn churned
+    · have bound := pdSumFn (positions.filter fun i => upcoming i = true)
         (fun i member => by
           -- A riser is active at the reset at its epoch, so it exits after the current one.
           obtain ⟨ep, low, high, up⟩ := risers i (Finset.mem_filter.mp member).2
@@ -2650,7 +2689,7 @@ theorem effectiveRise_le_pq_risers_split
           (cap := capAt ⟨F, r⟩ i) (debited := UInt64.ofNat i ∈ debitedKeys) upd debitedI
           (by rw [creditEq]; omega)
           (fun off => by
-            have := offDebited (UInt64.ofNat i) off
+            have := offDebited (UInt64.ofNat i) off (by rw [idx]; exact up)
             rw [idx] at this
             exact this.trans (Nat.le_of_eq (Nat.add_assoc _ _ _)))
       refine ⟨headroomI, fun noDep absent => ?_, fun noDep present => ?_⟩
@@ -2694,7 +2733,7 @@ theorem effectiveRise_le_pq_risers_split
     refine ⟨headroomI, ?_, ?_⟩
     · intro noDep absent
       rw [noDep] at one
-      have nondebited := offDebited (UInt64.ofNat i) absent
+      have nondebited := offDebited (UInt64.ofNat i) absent (by rw [idx]; exact up)
       rw [idx] at nondebited
       obtain ⟨later, readP, sameCap⟩ :=
         capsKept before (UInt64.ofNat i) vR absent (by rw [idx]; exact readR)
@@ -3147,8 +3186,10 @@ theorem effectiveRise_le_pq_risers_inside
     let headroom := ∑ i ∈ positions with upcoming i, (capMax - effective i)
     -- Take a set of debited validators, at most the payload limits per block.
     debitedKeys.card ≤ debited →
-    -- Off that set, a balance at `R` exceeds that at `P` by at most the slashing and sync amounts.
-    (∀ v, v ∉ debitedKeys → actualBalanceAt R v.toNat ≤
+    -- Off that set, a riser's balance at `R` exceeds that at `P` by at most two amounts.
+    --
+    -- They are its slashing and sync amounts.
+    (∀ v, v ∉ debitedKeys → upcoming v.toNat → actualBalanceAt R v.toNat ≤
       actualBalanceAt P v.toNat + slashBack v.toNat + syncP v.toNat) →
     -- Before Izar, the largest effective balance stays off that set.
     (P.fork < .izar → ∀ v validator, v ∉ debitedKeys →
@@ -3345,8 +3386,10 @@ theorem effectiveRise_le_pq_risers
     let headroom := ∑ i ∈ positions with upcoming i, (capMax - effective i)
     -- Take a set of debited validators, at most the payload limits per block.
     debitedKeys.card ≤ debited →
-    -- Off that set, a balance at `R` exceeds that at `P` by at most the slashing and sync amounts.
-    (∀ v, v ∉ debitedKeys → actualBalanceAt R v.toNat ≤
+    -- Off that set, a riser's balance at `R` exceeds that at `P` by at most two amounts.
+    --
+    -- They are its slashing and sync amounts.
+    (∀ v, v ∉ debitedKeys → upcoming v.toNat → actualBalanceAt R v.toNat ≤
       actualBalanceAt P v.toNat + slashBack v.toNat + syncP v.toNat) →
     -- Before Izar, the largest effective balance stays off that set.
     (P.fork < .izar → ∀ v validator, v ∉ debitedKeys →
@@ -3559,8 +3602,10 @@ theorem effectiveRise_le_pq
     let headroom := ∑ i ∈ positions with upcoming i, (capMax - effective i)
     -- Take a set of debited validators, at most the payload limits per block.
     debitedKeys.card ≤ debited →
-    -- Off that set, a balance at `R` exceeds that at `P` by at most the slashing and sync amounts.
-    (∀ v, v ∉ debitedKeys → actualBalanceAt R v.toNat ≤
+    -- Off that set, a riser's balance at `R` exceeds that at `P` by at most two amounts.
+    --
+    -- They are its slashing and sync amounts.
+    (∀ v, v ∉ debitedKeys → upcoming v.toNat → actualBalanceAt R v.toNat ≤
       actualBalanceAt P v.toNat + slashBack v.toNat + syncP v.toNat) →
     -- Before Izar, the largest effective balance stays off that set.
     (P.fork < .izar → ∀ v validator, v ∉ debitedKeys →
@@ -3728,7 +3773,9 @@ theorem effectiveRise_le
   -- The branch of `y` leaves the epoch at one slot, from its last state `z` in the epoch.
   obtain ⟨z, z', toZ, edge, fromZ', split, zEpochN, z'EpochN⟩ :=
     tailS.cross_split _ (Nat.le_refl _) (by omega)
-  have bound := fun debitedCard offDebited capsKept =>
+  -- Before PQ the premises cover every validator off the debited set.
+  have bound := fun debitedCard
+      (offDebited : ∀ v, v ∉ debitedKeys → actualBalanceAt R v.toNat ≤ _) capsKept =>
     (effectiveRise_le_pq_risers_split genesis history tailP tailS caps withdrawDelay bands
       hysteresis
       (fun _ _ rest => Nat.le_trans (registryGrows_of_chainSteps rest.chainSteps) within)
@@ -3738,7 +3785,8 @@ theorem effectiveRise_le
       (Finset.range P.state.validators.data.size) (scale := fun _ => 1)
       (attesterScale := fun _ => 1) (fun pq => absurd pq notPq) (fun pq => absurd pq notPq)
       (fun i => isActiveAt P.state (getCurrentEpoch P.state + 1) i)
-      (upcoming_risers maxLookahead callEpoch next) debitedCard offDebited capsKept).1
+      (upcoming_risers maxLookahead callEpoch next) debitedCard
+      (fun v off _ => offDebited v off) capsKept).1
   -- Every position is in `keys`, so the sum runs over the validators active in the next epoch.
   have all : ∀ p : ℕ → Bool, (Finset.range P.state.validators.data.size).filter
       (fun i => p i = true ∧ i ∈ Finset.range P.state.validators.data.size) =

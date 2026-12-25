@@ -445,22 +445,37 @@ If all of this happened before `x`, the sweep excess at `x` charges it.
 
 At the first state of `t`'s epoch the position is present and cannot withdraw.
 
+At `x` no late registration can take its balance.
+
 The registry there is within its limit. -/
 theorem position_fall_between {g x s t : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- A run goes from `g` to `x`, then to `s`, then to `t`.
     (history : Run config checks g x) (pre : Run config checks x s) (rest : Run config checks s t)
+    -- The state `x` is at Izar or later, the preset orders its caps, and the increment fits.
     (pq : .pq ≤ x.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The position `i` is in the registry of `x`.
     {i : Nat} (insideX : i < x.state.validators.data.size)
+    -- The current epoch of `t` is at most `high + 1`.
     {high : Nat} (cover : (getCurrentEpoch t.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)}
+    -- The run from `x` to `t` replays to the balance events `events`.
     (replayed : (pre.append rest).balanceEvents high = .ok events)
+    -- Each state `R` of the run in the epoch of `t` has the position `i`.
     (entry : ∀ {R : ForkedBeaconState preset}, Run config checks x R → Run config checks R t →
       getCurrentEpoch R.state = getCurrentEpoch t.state →
+      -- There `i` cannot withdraw yet, and if it is slashed it has not exited yet.
       i < R.state.validators.data.size ∧ (∀ w, R.state.validators.data[i]? = some w →
         getCurrentEpoch R.state < w.withdrawableEpoch ∧
           (w.slashed = true → getCurrentEpoch R.state < w.exitEpoch)) ∧
-        R.state.RegistryWithinLimit) :
+        -- The registry of `R` is within its limit.
+        R.state.RegistryWithinLimit ∧
+        -- No late registration can take the balance of the validator at `i` of `x`.
+        ∀ v, x.state.validators.data[i]? = some v → Unclaimable v) :
+    -- The effective balance at `i` at `s` is at most that at `t` plus the charges of `i`.
     effectiveAt s i ≤ effectiveAt t i + StakeFall.penalties i events +
+      -- They are its penalties, its partials, the window term, its deficit and its sweep excess.
       StakeFall.partials i events + StakeFall.windowTerm preset + openingDeficitAt x i +
         StakeFall.openingSweepExcessAt x i := by
   have insideS : i < s.state.validators.data.size :=
@@ -478,7 +493,13 @@ theorem position_fall_between {g x s t : ForkedBeaconState preset}
   have pqS : .pq ≤ s.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
   have atR := StakeFall.hysteresis_of_pq_boundary okR
     (Nat.le_trans pqS (fork_le_of_chainSteps r1.chainSteps)) bands entered
-  obtain ⟨insideR, unwithdrawnR, withinR⟩ := entry (pre.append seg) r2 epochR
+  obtain ⟨insideR, unwithdrawnR, withinR, underivedX⟩ := entry (pre.append seg) r2 epochR
+  -- What no late registration can take at `x`, none can take later.
+  have late : .izar ≤ x.fork := Nat.le_trans (by decide) pq
+  have underivedS : ∀ v, s.state.validators.data[i]? = some v → Unclaimable v := by
+    intro v found
+    have atX := Array.getElem?_eq_getElem insideX
+    exact (underivedX _ atX).of_run pre late atX found
   have keptT : effectiveAt t i = effectiveAt R i :=
     r2.effectiveKept_of_same_epoch epochR.symm i insideR
   have coverR : (getCurrentEpoch R.state).toNat ≤ high + 1 := by rw [epochR]; exact cover
@@ -496,12 +517,12 @@ theorem position_fall_between {g x s t : ForkedBeaconState preset}
   subst joined
   -- The effective balance at `s` is the one at `x`, or within the floor at `s` and the charges.
   have level := StakeFall.run_effective_le_level_of_withdrawable genesis history pre seg pq caps
-    withinR insideX unwithdrawnR coverS firstOk
+    withinR insideX unwithdrawnR underivedX coverS firstOk
   -- From `x` to `s` and from `s` to `R`, the floor falls by the charges only.
   have floorS := StakeFall.run_floor_of_withdrawable genesis history pre seg pq caps withinR
-    insideX unwithdrawnR (Nat.le_refl _) coverS firstOk
+    insideX unwithdrawnR underivedX (Nat.le_refl _) coverS firstOk
   have floorR := StakeFall.run_floor_of_withdrawable genesis (history.append pre) seg .nil pqS caps
-    withinR insideS unwithdrawnR (Nat.le_refl _) coverR secondOk
+    withinR insideS unwithdrawnR underivedS (Nat.le_refl _) coverR secondOk
   -- At `x` the floor is below the effective balance by the band, the deficit and the excess.
   have opening := StakeFall.opening_floor (s := x) (i := i)
     (show .izar ≤ x.fork from Nat.le_trans (by decide) pq)
@@ -526,22 +547,40 @@ At the first state `R` of `t`'s epoch it is present and active.
 
 Exits are ordered, so it cannot withdraw there.
 
-The registry at `R` fits the limit by `x`'s room. -/
+The registry at `R` fits the limit by `x`'s room.
+
+At `x` every unslashed holder of a derived key has exited, so none is a member. -/
 theorem core_entry {g : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis (config := config) (checks := checks) g) {x t : BeaconState preset .pq}
+    -- A run goes from `g` to `x` at Izar.
     (history : Run config checks g ⟨.pq, x⟩)
+    -- At `x` each unslashed holder of a derived key has exited.
+    (derivedExited : DerivedKeysExited x)
+    -- The longest seed lookahead is at least two, and the attesting sets of `t` are well formed.
     (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) (sets : AttestingSetsWellFormed t)
+    -- The registry of `x` leaves room up to the horizon.
     {horizon : Epoch} (room : AnchorRegistryRoom preset x horizon)
+    -- The current epoch of `t` is at most the horizon.
     (inHorizon : (getCurrentEpoch t).toNat ≤ horizon.toNat)
     {attestingSet : AttestingSet preset}
+    -- Reading the attesting set of the current epoch of `t` gives `attestingSet`.
     (read : getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet)
+    -- The validator `v` is a member of its core.
     {v : ValidatorIndex} (member : v ∈ attestingSet.core.data)
+    -- A run goes from `x` to `R`.
     {R : ForkedBeaconState preset} (first : Run config checks ⟨.pq, x⟩ R)
+    -- A run goes from `R` to `t`, and `R` is in the epoch of `t`.
     (second : Run config checks R ⟨.pq, t⟩) (same : getCurrentEpoch R.state = getCurrentEpoch t) :
+    -- The position of `v` is in the registry of `R`.
     v.toNat < R.state.validators.data.size ∧ (∀ w, R.state.validators.data[v.toNat]? = some w →
+      -- There `v` cannot withdraw yet, and if it is slashed it has not exited yet.
       getCurrentEpoch R.state < w.withdrawableEpoch ∧
         (w.slashed = true → getCurrentEpoch R.state < w.exitEpoch)) ∧
-      R.state.RegistryWithinLimit := by
+      -- The registry of `R` is within its limit.
+      R.state.RegistryWithinLimit ∧
+      -- No late registration can take the balance of the validator at `v` of `x`.
+      ∀ w, x.validators.data[v.toNat]? = some w → Unclaimable w := by
   have pqR : .pq ≤ R.fork := fork_le_of_chainSteps first.chainSteps
   have listed : v ∈ attestingSet.members := by
     unfold AttestingSet.members
@@ -558,7 +597,12 @@ theorem core_entry {g : ForkedBeaconState preset}
   have ordered := ((history.append first).invariant genesis.invariant).exitsOrdered wR
     (Array.mem_of_getElem? foundR)
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at isActive
-  refine ⟨(Array.getElem?_eq_some_iff.mp foundR).1, fun w' found' => ?_, ?_⟩
+  refine ⟨(Array.getElem?_eq_some_iff.mp foundR).1, fun w' found' => ?_, ?_,
+    fun w' found => ?_⟩
+  rotate_right
+  · exact derivedExited.unclaimable_of_active
+      (first.registryLifecycle_of_pq (show Fork.izar ≤ Fork.pq by decide))
+      (currentEpoch_le_of_chainSteps first.chainSteps) activeR found
   · rw [foundR, Option.some.injEq] at found'
     subst found'
     exact ⟨UInt64.lt_of_lt_of_le isActive.2 ordered, fun _ => isActive.2⟩
@@ -569,9 +613,9 @@ theorem core_entry {g : ForkedBeaconState preset}
     have size := (run_validators_size_le_of_gloas (x := ⟨.pq, x⟩)
       (show Fork.glamsterdam ≤ Fork.pq by decide) first forkLe).2
     have epochs : (getCurrentEpoch R.state).toNat ≤ horizon.toNat := by rw [same]; exact inHorizon
-    have more : preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+    have more : maxPendingDepositsPerEpoch preset *
         ((getCurrentEpoch R.state).toNat - (getCurrentEpoch x).toNat) ≤
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat * (horizon.toNat - (getCurrentEpoch x).toNat) :=
+        maxPendingDepositsPerEpoch preset * (horizon.toNat - (getCurrentEpoch x).toNat) :=
       Nat.mul_le_mul_left _ (by omega)
     unfold AnchorRegistryRoom at room
     show R.state.validators.data.size ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat
@@ -595,20 +639,33 @@ noncomputable def subsetFallCharges (x : BeaconState preset .pq)
 
 `S` as the honest members of the core gives the premise `falls` of `quorum_of_x`. -/
 theorem subsetFall_le_charges {g : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis (config := config) (checks := checks) g) {x s t : BeaconState preset .pq}
+    -- A run goes from `g` to `x` at Izar, and on to `s`.
     (history : Run config checks g ⟨.pq, x⟩) (pre : Run config checks ⟨.pq, x⟩ ⟨.pq, s⟩)
+    -- A run goes from `s` to `t`, and the preset orders its caps.
     (rest : Run config checks ⟨.pq, s⟩ ⟨.pq, t⟩) (caps : CapOrder preset)
-    (bands : preset.IncrementWithinUpwardBand)
+    -- The increment fits the band, and at `x` each unslashed holder of a derived key has exited.
+    (bands : preset.IncrementWithinUpwardBand) (derivedExited : DerivedKeysExited x)
+    -- The longest seed lookahead is at least two, and the attesting sets of `t` are well formed.
     (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) (sets : AttestingSetsWellFormed t)
+    -- The state `t` is at most two epochs past `x`.
     (early : (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2)
+    -- The registry of `x` leaves room up to the horizon.
     {horizon : Epoch} (room : AnchorRegistryRoom preset x horizon)
+    -- The current epoch of `t` is at most the horizon.
     (inHorizon : (getCurrentEpoch t).toNat ≤ horizon.toNat)
+    -- The current epoch of `t` is at most `high + 1`.
     {high : Nat} (cover : (getCurrentEpoch t).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)}
+    -- The run from `x` to `t` replays to the balance events `events`.
     (replayed : (pre.append rest).balanceEvents high = .ok events)
     {attestingSet : AttestingSet preset}
+    -- Reading the attesting set of the current epoch of `t` gives `attestingSet`.
     (read : getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet)
+    -- The validators of `S` are members of its core.
     {S : Finset ValidatorIndex} (sub : ∀ v ∈ S, v ∈ attestingSet.core.data) :
+    -- The balance of `S` at `s` is at most that at `t` plus the fall charges of `S` from `x`.
     stake (fun v => balanceAt s v.toNat) S ≤
       stake (fun v => balanceAt t v.toNat) S + subsetFallCharges x events S := by
   unfold stake subsetFallCharges
@@ -617,8 +674,8 @@ theorem subsetFall_le_charges {g : ForkedBeaconState preset}
   have inside := (pre.append rest).core_lt_size seedLookahead sets early read (sub v member)
   have one := position_fall_between genesis history pre rest (Nat.le_refl _) caps bands inside
     cover replayed fun first second same =>
-      core_entry genesis history seedLookahead sets room inHorizon read (sub v member) first
-        second same
+      core_entry genesis history derivedExited seedLookahead sets room inHorizon read
+        (sub v member) first second same
   show effectiveAt ⟨.pq, s⟩ v.toNat ≤ effectiveAt ⟨.pq, t⟩ v.toNat + _
   omega
 
@@ -849,22 +906,37 @@ It adds the window term of each of `CORE_SIZE` members.
 
 The honest members are unslashed at every state of the window, and `x` has the registry room. -/
 theorem falls_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    -- The longest seed lookahead is at least two epochs, and the preset orders its caps.
     (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) (caps : CapOrder preset)
+    -- The increment is positive and within the upward band.
     (bands : preset.IncrementWithinUpwardBand) {g : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis (config := config) (checks := checks) g) {x : BeaconState preset .pq}
+    -- A run goes from `g` to `x` at Izar, and `honest` is a set of validators.
     (history : Run config checks g ⟨.pq, x⟩) (honest : Finset ValidatorIndex)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- At `x` each unslashed holder of a derived key has exited.
+    (derivedExited : DerivedKeysExited x)
+    -- The registry of `x` leaves room up to two epochs past it.
     (room : AnchorRegistryRoom preset x (getCurrentEpoch x + 2))
+    -- The honest validators are unslashed at each state of the window.
     (unslashed : HonestUnslashed config checks x honest)
+    -- The penalties of at most `CORE_SIZE` validators are at most `Pen`.
     {Pen Par : Nat} (penalties : PenaltiesWithin config checks x config.CORE_SIZE.toNat Pen)
+    -- Their partial withdrawals are at most `Par`.
     (partials : PartialsWithin config checks x config.CORE_SIZE.toNat Par) :
+    -- Take runs from `x` to `s` and from `s` to `u`, with `u` at most two epochs past `x`.
     ∀ (s u : BeaconState preset .pq), Nonempty (Run config checks ⟨.pq, x⟩ ⟨.pq, s⟩) →
       Nonempty (Run config checks ⟨.pq, s⟩ ⟨.pq, u⟩) →
       (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      -- Take the attesting set of the current epoch of `u`.
       ∀ attestingSet : AttestingSet preset,
         getAttestingSet u (by decide) (getCurrentEpoch u) = .ok attestingSet →
+        -- The honest core members' balance at `s` is at most that at `u` plus charges.
         stake (fun v => balanceAt s v.toNat) (honest.filter (· ∈ attestingSet.core.data)) ≤
           stake (fun v => balanceAt u v.toNat) (honest.filter (· ∈ attestingSet.core.data)) +
+            -- They are `Pen`, `Par`, a window term per member, and the deficits and excess of `x`.
             (Pen + Par + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
               positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) +
               StakeFall.registrySweepExcess (⟨.pq, x⟩ : ForkedBeaconState preset)) := by
@@ -890,8 +962,8 @@ theorem falls_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     exact within
   obtain ⟨events, replayed, -⟩ :=
     history.balanceEvents_bounded (pre.append rest) genesis ((getCurrentEpoch x).toNat + 1)
-  have fall := subsetFall_le_charges genesis history pre rest caps bands seedLookahead sets
-    within room horizon (by omega) replayed read inCore
+  have fall := subsetFall_le_charges genesis history pre rest caps bands derivedExited seedLookahead
+    sets within room horizon (by omega) replayed read inCore
   have inside : ∀ v ∈ S, v.toNat < x.validators.data.size := fun v member =>
     (pre.append rest).core_lt_size seedLookahead sets within read (inCore v member)
   have penaltySum := penalties (pre.append rest) replayed within S card inside fun v member =>
@@ -932,6 +1004,8 @@ theorem quorum_of_genesis_sums (caps : CapOrder preset)
     {g : ForkedBeaconState preset} (genesis : Genesis config .bls g)
     {x : BeaconState preset .pq} (shared : Run config .bls g ⟨.pq, x⟩)
     (honest : Finset ValidatorIndex)
+    -- No registration on the run to `x` names a Keccak digest as its key.
+    (possessed : shared.RegistrationsPossessed)
     (room : AnchorRegistryRoom preset x (getCurrentEpoch x + 2))
     (unslashed : HonestUnslashed config .bls x honest)
     {Cred Pen Par R F : Nat}
@@ -975,8 +1049,9 @@ theorem quorum_of_genesis_sums (caps : CapOrder preset)
       (subsetRises_of_sums lookahead seedLookahead caps bands genesis shared credits
         s u first second within set read S sub).trans (Nat.add_le_add_left riseBound _))
     (fun s u first second within set read =>
-      (falls_of_sums lookahead seedLookahead caps bands genesis shared honest twoSlots room
-        unslashed penalties partials s u first second within set read).trans
+      (falls_of_sums lookahead seedLookahead caps bands genesis shared honest twoSlots
+        (shared.derivedKeysExited_of_genesis genesis possessed (Nat.le_refl _)) room unslashed
+          penalties partials s u first second within set read).trans
         (Nat.add_le_add_left fallBound _))
     active margin
 

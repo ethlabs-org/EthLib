@@ -188,8 +188,11 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
         (fun _ _ _ ok => writesRegistry_processConsolidationRequest ok) consolidationsOk).trans <|
     (foldlM (fun _ _ _ ok => processBuilderDepositRequest ok) buildersOk).trans <|
     (foldlM (fun _ _ _ ok => processBuilderExitRequest ok) exitsOk).trans ?_
-  obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
-  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  exact processParentPqRegistrations_of SameSyncCommittees .refl (fun one two => one.trans two)
+    (fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl⟩)
+    (fun run => by
+      obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+      exact ⟨rfl, rfl, rfl, rfl, rfl⟩) last
 
 private theorem applyExpectedWithdrawals {capella : .shapella ≤ fork}
     {expected : ExpectedWithdrawals}
@@ -468,7 +471,11 @@ private theorem processPendingDeposits {electra : .pectra ≤ fork}
 private theorem processPendingDepositsAtFork {electra : .pectra ≤ fork}
     (ok : Consensus.processPendingDepositsAtFork config checks state electra = .ok after) :
     SameSyncCommittees state after := by
-  exact processPendingDeposits ok
+  unfold Consensus.processPendingDepositsAtFork at ok
+  split at ok
+  · rw [(processPendingDepositsIzar_frame ok).rest]
+    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  · exact processPendingDeposits ok
 
 private theorem processPendingConsolidations {electra : .pectra ≤ fork}
     (ok : Consensus.processPendingConsolidations state electra = .ok after) :

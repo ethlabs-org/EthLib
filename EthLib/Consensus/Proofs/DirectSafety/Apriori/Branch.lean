@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Issuance
 public import EthLib.Consensus.Proofs.DirectSafety.IntervalBounds
+import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoadUpgrades
 
 /-!
 # The inputs of a branch drift
@@ -218,7 +219,10 @@ On a run from genesis it is zero at every deposit event.
 /-- The credit to withdrawable pending sources is part of the credits of the event. -/
 private theorem withdrawnConsolidationCredit_le_credits (event : BalanceEvent preset) :
     withdrawnConsolidationCredit event ≤ event.credits := by
-  unfold withdrawnConsolidationCredit BalanceEvent.credits
+  unfold withdrawnConsolidationCredit
+  split
+  · exact Nat.le_refl _
+  unfold BalanceEvent.credits
   split
   · rename_i electra
     rw [funding_sum_zipIdx event.before.state.validators.data.toList (fun v i =>
@@ -256,6 +260,8 @@ private theorem withdrawnConsolidationCredit_le_credits (event : BalanceEvent pr
 Every pending source there withdraws after the current epoch. -/
 private theorem withdrawnConsolidationCredit_eq_zero_of_ordered {s t : BeaconState preset fork}
     {source : BalanceSource} {credit debit : Nat}
+    -- From Izar every credit of a deposit event counts, so the state is before it.
+    (beforePq : fork < .pq)
     -- The pending consolidations of `s` are ordered, with the current epoch of `s` as bound.
     (holds : PendingConsolidationsOrdered config (getCurrentEpoch s).toNat s) :
     -- The event from `s` to `t`, of any source and limits, credits no withdrawable pending source.
@@ -266,6 +272,8 @@ private theorem withdrawnConsolidationCredit_eq_zero_of_ordered {s t : BeaconSta
           creditLimit := credit
           debitLimit := debit } = 0 := by
   unfold withdrawnConsolidationCredit
+  have notPq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
+  simp only [notPq, ↓reduceIte]
   split
   · rename_i electra
     obtain ⟨-, sources, -⟩ := holds.2 electra
@@ -444,7 +452,7 @@ private theorem epochBalanceReplay_deposits {checks : SignatureChecks}
         · rcases List.mem_append.mp mem with mem | mem
           · exact held.2.1 e mem deposit
           · rw [List.mem_singleton.mp mem]
-            exact withdrawnConsolidationCredit_eq_zero_of_ordered held.1
+            exact withdrawnConsolidationCredit_eq_zero_of_ordered beforePq held.1
         · obtain ⟨before, beforeOrd, sites⟩ := held.2.2 matched ordered
           refine ⟨(frame_processPendingDeposits deposited).balancesMatch before,
             (frame_processPendingDeposits deposited).exitsOrdered beforeOrd,
@@ -531,7 +539,10 @@ private theorem stepBalanceEvents_deposits {checks : SignatureChecks}
       have part := withdrawnConsolidationCredit_le_credits e
       omega
     -- Before Electra, the credit to a withdrawable source is zero by definition.
-    · rw [withdrawnConsolidationCredit, dite_eq_right electra]
+    · have notPq : ¬ Fork.pq ≤ e.before.fork :=
+        fun pq => electra (Nat.le_trans (by decide) pq)
+      rw [withdrawnConsolidationCredit]
+      simp only [notPq, electra, ↓reduceIte, ↓reduceDIte]
   | slot across =>
     -- The slot replays the epoch only at its last slot, then records the upgrade crossings.
     --
@@ -823,52 +834,26 @@ private theorem ScoresBelowAt.pass {f : Fork} {s cached just pass : BeaconState 
     ScoreKept.of_scores (processJustificationAndFinalization_inactivityScores justified) i) ?_)
   exact ScoresBelowAt.of_kept (fun i _ => ScoreKept.of_scores rfl i) below
 
-open IzarUpgrade in
-/-- The upgrade to Izar keeps the inactivity scores. -/
-private theorem inactivityScores_upgradeToIzar1880 {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
-    (post.inactivityScores (by decide)).data = (pre.inactivityScores (by decide)).data := by
-  simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, first, built, moved, transfers, _, -, _, -, _, -, updated,
-    updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
-  -- The first state copies the scores.
-  have start : (first.inactivityScores (by decide)).data =
-      (pre.inactivityScores (by decide)).data := by
-    unfold initial at built
-    dsimp only at built
-    split at built
-    · cases built
-      rfl
-    · cases built
-  -- The consolidations of the upgrade move only balances.
-  have same : moved.inactivityScores = first.inactivityScores := by
-    simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at transfers
-    obtain ⟨_, -, fold⟩ := transfers
-    refine foldlM_ok_invariant (fun s => s.inactivityScores = first.inactivityScores) ?_ rfl fold
-    rintro s ⟨_, _⟩ t held step
-    simp only [bind_ok_iff] at step
-    obtain ⟨_, -, _, -, step⟩ := step
-    split at step
-    · simp only [applyConsolidation, bind_ok_iff] at step
-      obtain ⟨_, -, _, -, _, -, _, -, _, lowered, raised⟩ := step
-      obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp lowered
-      obtain ⟨_, -, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
-      exact held
-    · cases step
-      exact held
-  show (sets.inactivityScores (by decide)).data = _
-  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk]
-  exact (congrArg (fun scores => (scores (by decide)).data) same).trans start
+/-- An upgrade from Altair that does not cross into Electra keeps the scores.
 
-/-- An upgrade from Altair that does not cross into Electra keeps the scores. -/
+The upgrade to Izar also adds a score of zero for each validator that it adds. -/
 private theorem upgradeNext_scores {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (altair : .altair ≤ pre.fork)
     (era : .pectra ≤ pre.fork ∨ post.val.fork < .pectra)
-    (later : .altair ≤ post.val.fork) :
-    (post.val.state.inactivityScores later).data = (pre.state.inactivityScores altair).data := by
+    (later : .altair ≤ post.val.fork) (i : Nat) (score : UInt64)
+    (found : (post.val.state.inactivityScores later).data[i]? = some score) :
+    (pre.state.inactivityScores altair).data[i]? = some score ∨ score = 0 := by
   obtain ⟨fork, state⟩ := pre
+  by_cases heze : fork = .hegota
+  · subst heze
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    exact ((IzarUpgradeCarried.of_ok upgraded).scores.above i score found).imp_right And.left
+  -- Any other upgrade carries the list.
+  suffices same : (post.val.state.inactivityScores later).data =
+      (state.inactivityScores altair).data from .inl (same ▸ found)
+  clear found
   cases fork
   case altair | bellatrix | shapella =>
     simp only [upgradeNext, pure, Except.pure, Except.ok.injEq] at computed
@@ -885,11 +870,7 @@ private theorem upgradeNext_scores {pre : ForkedBeaconState preset}
     obtain ⟨_, _, rfl⟩ := computed
     dsimp only at era
     exact absurd era (by decide)
-  case hegota =>
-    -- The upgrade to Izar carries the scores.
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    exact inactivityScores_upgradeToIzar1880 upgraded
+  case hegota => exact absurd rfl heze
   case fusaka =>
     -- The upgrade to Gloas onboards builders, and carries the scores.
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
@@ -921,10 +902,10 @@ private theorem ScoresBelowAt.upgrades {s t : ForkedBeaconState preset} {n : Nat
   have rising := post.property
   obtain ⟨low, preBelow⟩ := held (postEra.imp id fun before => Nat.lt_trans rising before)
   refine ⟨Nat.le_trans low (Nat.le_of_lt rising), fun later i member score found => ?_⟩
-  have same := upgradeNext_scores stepOk (Nat.le_trans altair low)
-    (postEra.imp (fun electra => Nat.le_trans electra low) id) later
-  rw [same] at found
-  exact preBelow (Nat.le_trans altair low) i member score found
+  rcases upgradeNext_scores stepOk (Nat.le_trans altair low)
+    (postEra.imp (fun electra => Nat.le_trans electra low) id) later i score found with old | rfl
+  · exact preBelow (Nat.le_trans altair low) i member score old
+  · exact Nat.zero_le _
 
 /-- A step from Altair keeps the bound of the scores below `n`, or raises it by the bias.
 

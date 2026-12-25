@@ -118,8 +118,8 @@ private theorem builderBalanceSum_parentPayload_le {gloas : .glamsterdam ≤ for
     builderBalanceSum after gloas ≤
       builderBalanceSum state gloas + blockBuilderDeposits body := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, consolidated, funded, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, settled, _, _, consolidated, funded, exited, registered, _, settledOk, depositsOk,
+      withdrawalsOk, consolidationsOk, buildersOk, exitsOk, registeredOk, -, rfl⟩
   · exact Nat.le_add_right _ _
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
   have kept : builderBalanceSum consolidated gloas = builderBalanceSum state gloas :=
@@ -129,7 +129,16 @@ private theorem builderBalanceSum_parentPayload_le {gloas : .glamsterdam ≤ for
     foldlM_ok_rel (fun a b : BeaconState preset fork =>
       builderBalanceSum b gloas = builderBalanceSum a gloas) (fun _ => rfl)
       (fun one two => two.trans one) (fun _ _ _ ok => builderBalanceSum_exit ok) exitsOk
-  change builderBalanceSum exited gloas ≤ _
+  have last : builderBalanceSum registered gloas = builderBalanceSum exited gloas :=
+    builderBalanceSum_congr (builderFrame_parentPqRegistrations registeredOk).builders
+  -- From Izar no builder deposit of the payload is applied.
+  have applied : (((body.parentExecutionRequests gloas).appliedBuilderDeposits gloas).toList.map
+      (·.amount.toNat)).sum ≤
+      (((body.parentExecutionRequests gloas).builderDeposits gloas).data.toList.map
+        (·.amount.toNat)).sum := by
+    unfold ExecutionRequests.appliedBuilderDeposits
+    split <;> simp
+  change builderBalanceSum registered gloas ≤ _
   rw [blockBuilderDeposits, dite_eq_left gloas]
   omega
 

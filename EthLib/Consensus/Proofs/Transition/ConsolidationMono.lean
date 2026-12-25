@@ -358,6 +358,16 @@ At most `MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD` requests run, and each books at
 def blockCharge (preset : Preset) : Nat :=
   preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * requestCharge preset
 
+/-- The PQ registration requests keep the cursor, late registrations included. -/
+private theorem cursorKept_processParentPqRegistrations {electra : .pectra ≤ fork}
+    {s t : BeaconState preset fork} {requests : ExecutionRequests preset fork}
+    (ok : processParentPqRegistrations s requests = .ok t) : CursorKept electra s t :=
+  processParentPqRegistrations_of (CursorKept electra) (fun _ => rfl)
+    (fun one two => one.trans two) (fun _ _ _ => rfl)
+    (fun run => by
+      obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+      rfl) ok
+
 /-- From Gloas, the requests of a full parent charge at most `blockCharge`. -/
 private theorem consolidationCharged_applyParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {s t : BeaconState preset fork} {requests : ExecutionRequests preset fork}
@@ -397,22 +407,7 @@ private theorem consolidationCharged_applyParentExecutionPayload {gloas : .glams
     refine (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processBuilderDepositRequest ok)
       buildersOk).trans ((CursorKept.foldlM
         (fun _ _ _ ok => cursorKept_processBuilderExitRequest ok) exitsOk).trans ?_)
-    unfold processParentPqRegistrations at ran
-    split at ran
-    · simp only [bind_ok_iff, ← Array.foldlM_toList] at ran
-      obtain ⟨_, validatorsOk, buildersOk⟩ := ran
-      refine CursorKept.trans (CursorKept.foldlM (fun _ _ _ ok => ?_) validatorsOk)
-        (CursorKept.foldlM (fun _ _ _ ok => ?_) buildersOk)
-      · unfold processValidatorPqRegistrationRequest at ok
-        simp only [bind, Except.bind, pure, Except.pure] at ok
-        repeat' split at ok
-        all_goals first | (cases ok; done) | (cases ok; rfl)
-      · unfold processBuilderPqRegistrationRequest at ok
-        simp only [bind, Except.bind, pure, Except.pure] at ok
-        repeat' split at ok
-        all_goals first | (cases ok; done) | (cases ok; rfl)
-    · cases ran
-      rfl
+    exact cursorKept_processParentPqRegistrations ran
   have front : ConsolidationCharged electra
       ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) 0 s withdrawn :=
     .of_kept (settledKept.trans depositsKept)
@@ -798,7 +793,8 @@ theorem upgradeToIzar1880_earliestConsolidationEpoch {pre : BeaconState preset .
       post.slot = pre.slot := by
   simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
     Except.ok.injEq] at ok
-  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, first, firstOk, moved, movedOk, _, -, _, -, _, -, updated,
+  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, first, firstOk, moved, movedOk, _, -, _, -, _,
+    leftoversOk, updated,
     updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
   -- The consolidations of the upgrade move only balances.
   have movedEq : moved = { first with balances := moved.balances } := by
@@ -817,7 +813,8 @@ theorem upgradeToIzar1880_earliestConsolidationEpoch {pre : BeaconState preset .
       exact swap _
     · cases step
       exact held
-  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk, movedEq]
+  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk,
+    (IzarUpgrade.processLegacyDeposits_frame leftoversOk).rest, movedEq]
   unfold IzarUpgrade.initial at firstOk
   dsimp only at firstOk
   split at firstOk
@@ -1251,22 +1248,7 @@ private theorem consolidationCharged_applyParentExecutionPayload_capped
     refine (CursorKept.foldlM (fun _ _ _ ok => cursorKept_processBuilderDepositRequest ok)
       buildersOk).trans ((CursorKept.foldlM
         (fun _ _ _ ok => cursorKept_processBuilderExitRequest ok) exitsOk).trans ?_)
-    unfold processParentPqRegistrations at ran
-    split at ran
-    · simp only [bind_ok_iff, ← Array.foldlM_toList] at ran
-      obtain ⟨_, validatorsOk, buildersOk⟩ := ran
-      refine CursorKept.trans (CursorKept.foldlM (fun _ _ _ ok => ?_) validatorsOk)
-        (CursorKept.foldlM (fun _ _ _ ok => ?_) buildersOk)
-      · unfold processValidatorPqRegistrationRequest at ok
-        simp only [bind, Except.bind, pure, Except.pure] at ok
-        repeat' split at ok
-        all_goals first | (cases ok; done) | (cases ok; rfl)
-      · unfold processBuilderPqRegistrationRequest at ok
-        simp only [bind, Except.bind, pure, Except.pure] at ok
-        repeat' split at ok
-        all_goals first | (cases ok; done) | (cases ok; rfl)
-    · cases ran
-      rfl
+    exact cursorKept_processParentPqRegistrations ran
   have front : ConsolidationCharged electra
       ((getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) 0 s withdrawn :=
     .of_kept (settledKept.trans depositsKept)

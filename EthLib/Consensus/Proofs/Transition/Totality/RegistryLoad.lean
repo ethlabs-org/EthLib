@@ -205,9 +205,20 @@ private theorem processPendingDeposits_load_le
 The sum is the validators plus the pending deposits. -/
 theorem processPendingDepositsAtFork_registryLoad_le {electra : .pectra ≤ fork}
     (computed : processPendingDepositsAtFork config checks state electra = .ok after) :
-    registryLoad after ≤ registryLoad state :=
-  -- From PQ the stage applies the same `applyPendingDeposit` as before it.
-  processPendingDeposits_registryLoad_le computed
+    registryLoad after ≤ registryLoad state := by
+  unfold processPendingDepositsAtFork at computed
+  split at computed
+  · -- From PQ each ready deposit leaves the queue and adds one validator.
+    obtain ⟨slot, -, registry, queue⟩ := processPendingDepositsIzar_registry computed
+    have := (readyPendingDeposits_prefix (state := state) (electra := electra)
+      (finalizedSlot := slot)).length_le
+    rw [Array.length_toList (xs := (state.pendingDeposits electra).data)] at this
+    unfold registryLoad
+    simp only [electra, ↓reduceDIte, registry, queue, Array.size_append, Array.size_extract,
+      Nat.min_self]
+    simp only [List.size_toArray, List.length_map]
+    omega
+  · exact processPendingDeposits_registryLoad_le computed
 
 /-- Justification and finalization keep the registry size and the queue. -/
 theorem loadKept_justification

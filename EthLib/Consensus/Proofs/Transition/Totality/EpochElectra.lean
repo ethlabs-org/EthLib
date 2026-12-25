@@ -315,6 +315,14 @@ private theorem storedBound_processPendingDeposits {config : Config} {checks : S
       v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR) :
     ∀ v ∈ t.validators.data, v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR := by
   unfold processPendingDepositsAtFork at computed
+  split at computed
+  · obtain ⟨_, -, registry⟩ := (processPendingDepositsIzar_frame computed).registry
+    intro v member
+    rw [registry, Array.mem_append] at member
+    rcases member with old | new
+    · exact stored v old
+    · obtain ⟨_, _, rfl⟩ := List.mem_map.mp (List.mem_toArray.mp new)
+      exact getValidatorFromDeposit_maxEffectiveBalance_le_izar izar
   obtain ⟨run, rfl⟩ := processPendingDeposits_applied computed
   exact (foldlM_ok_invariant (fun s : BeaconState preset fork => ∀ v ∈ s.validators.data,
     v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)

@@ -21,6 +21,7 @@ A block lowers a balance in a few ways:
 - From Capella, a withdrawal lowers the balance that it names.
 - From Electra, a withdrawal request queues a partial withdrawal.
 - From Electra, a request to switch to compounding moves the balance above the activation balance.
+- From Izar, a late registration moves the whole balance of a validator without a registered key.
 
 Every other step of a block raises a balance or keeps it.
 
@@ -126,17 +127,22 @@ private theorem min_withdrawalMax_effective_le_voterCap (validator : Validator) 
   · exact UInt64.le_refl _
   · exact min_withdrawalMax_effective_le_sweepMax validator
 
-/-- No withdrawal or consolidation request comes from a key.
+/-- No withdrawal or consolidation request comes from a key, and no late registration names it.
 
 A consolidation request comes from the key of its source.
 
-This excludes more than a block needs: only a switch to compounding lowers a balance at once.
+From Izar a late registration takes the whole balance of a validator without a registered key.
+
+This excludes more than a block needs.
+
+Of the other two kinds, only a switch to compounding lowers a balance at once.
 
 A withdrawal request only queues a partial withdrawal or starts an exit. -/
 def ExecutionRequests.NoneFrom (key : Cryptography.Bls.BLSPubkey)
     (requests : ExecutionRequests preset fork) : Prop :=
   (∀ request ∈ requests.withdrawals.data, request.validatorPubkey ≠ key) ∧
-    ∀ request ∈ requests.consolidations.data, request.sourcePubkey ≠ key
+    (∀ request ∈ requests.consolidations.data, request.sourcePubkey ≠ key) ∧
+      requests.NoLateRegistration key
 
 /-! ## Balances that do not fall -/
 
@@ -731,16 +737,26 @@ private theorem moved_processParentExecutionPayload {gloas : .glamsterdam ≤ fo
       (unrequested.1 request (Array.mem_toList_iff.mp member))) two withdrawalsOk
   have four := Still.foldlM (fun _ request _ member held ok =>
     still_processConsolidationRequest ok (held.2.1.trans found)
-      (unrequested.2 request (Array.mem_toList_iff.mp member))) three consolidationsOk
+      (unrequested.2.1 request (Array.mem_toList_iff.mp member))) three consolidationsOk
   have five := Still.foldlM (fun _ _ _ _ _ ok => by
     obtain ⟨_, _, _, rfl⟩ := processBuilderDepositRequest_builders ok
     exact Still.of_eq rfl rfl rfl index) four buildersOk
   have six := Still.foldlM (fun _ _ _ _ _ ok => by
     obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
     exact Still.of_eq rfl rfl rfl index) five exitsOk
-  have moved := start.still six
-  obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
-  exact moved.still (Still.of_eq rfl rfl rfl index)
+  -- No late registration names the key, so none takes the balance.
+  have seven : Still index exited requested := by
+    have kept := processParentPqRegistrations_of (fun s t => t.validators = s.validators ∧
+        t.pendingPartialWithdrawals = s.pendingPartialWithdrawals) (fun _ => ⟨rfl, rfl⟩)
+      (fun one two => ⟨two.1.trans one.1, two.2.trans one.2⟩) (fun _ _ _ => ⟨rfl, rfl⟩)
+      (fun run => by
+        obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+        exact ⟨rfl, rfl⟩) last
+    refine ⟨processParentPqRegistrations_balance last fun now atNow _ => ?_, by rw [kept.1],
+      by rw [kept.2]; exact id⟩
+    rw [six.2.1, found, Option.some.injEq] at atNow
+    exact atNow ▸ unrequested.2.2
+  exact (start.still six).still seven
 
 /-- The execution part of a block keeps the capped balance of a validator not yet withdrawable. -/
 private theorem capped_processBlockExecution {body : BeaconBlockBody preset fork}
@@ -853,7 +869,7 @@ private theorem rise_processOperations {body : BeaconBlockBody preset fork} {par
       obtain ⟨now, atNow, key⟩ := held.keyed found
       refine (still_processConsolidationRequest ok atNow ?_).rise
       rw [key]
-      exact requests.2 request (Array.mem_toList_iff.mp member)) two consolidationsOk
+      exact requests.2.1 request (Array.mem_toList_iff.mp member)) two consolidationsOk
   · simp only [pure, Except.pure, Except.ok.injEq] at requestsOk
     exact requestsOk ▸ changed
 
@@ -1146,6 +1162,9 @@ theorem VoterStep.of_plain {block : BeaconBlock preset fork}
     (noParentRequest : ∀ gloas : .glamsterdam ≤ fork,
       (block.body.parentExecutionRequests gloas).withdrawals.data = #[] ∧
         (block.body.parentExecutionRequests gloas).consolidations.data = #[])
+    -- From Izar, none of its parent requests is a late registration that names the key.
+    (noLateRegistration : ∀ gloas : .glamsterdam ≤ fork,
+      (block.body.parentExecutionRequests gloas).NoLateRegistration key)
     -- The validator at `index` may not yet withdraw.
     (unwithdrawable : ∀ validator, state.validators.data[index]? = some validator →
       getCurrentEpoch state < validator.withdrawableEpoch)
@@ -1166,10 +1185,12 @@ theorem VoterStep.of_plain {block : BeaconBlock preset fork}
     exact full altair bit (Array.mem_toList_iff.mp (List.of_mem_zip inside).2)
   · obtain ⟨withdrawals, consolidations⟩ := noRequest electra
     exact ⟨fun _ member => by simp [withdrawals] at member,
-      fun _ member => by simp [consolidations] at member⟩
+      fun _ member => by simp [consolidations] at member,
+      fun pq => absurd (Nat.le_trans (by decide : Fork.glamsterdam ≤ .pq) pq)
+        (Nat.not_le_of_lt electra.2)⟩
   · obtain ⟨withdrawals, consolidations⟩ := noParentRequest gloas
     exact ⟨fun _ member => by simp [withdrawals] at member,
-      fun _ member => by simp [consolidations] at member⟩
+      fun _ member => by simp [consolidations] at member, noLateRegistration gloas⟩
 
 /-- One step of a validator keeps its balance capped by the sweep, and its key and caps. -/
 private theorem VoterStep.kept {index : Nat} {key : Cryptography.Bls.BLSPubkey}

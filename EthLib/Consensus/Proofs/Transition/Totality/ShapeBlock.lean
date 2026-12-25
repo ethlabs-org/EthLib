@@ -360,8 +360,8 @@ private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState p
       (computed : items.foldlM step a = .ok b) : R a b :=
     foldlM_ok_rel R refl trans each computed
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, settled, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, -, rfl⟩
   · exact refl _
   have first : Kept s settled := by
     rw [settleParentPayment_eq settledOk]
@@ -375,7 +375,11 @@ private theorem parentPayload_rel (R : BeaconState preset fork → BeaconState p
       exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) buildersOk) <|
     trans (fold (fun _ _ _ ok => kept (by
       obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
-      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) exitsOk)
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) exitsOk) <|
+    trans (processParentPqRegistrations_of R refl trans
+      (fun _ _ _ => kept ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) (fun run => kept (by
+        obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) registeredOk)
       (kept ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
 
 /-- From Gloas, the payload of the parent keeps the facts. -/

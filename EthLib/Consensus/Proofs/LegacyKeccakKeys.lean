@@ -34,6 +34,13 @@ theorem keccakBytes40_extract_tail (data : ByteArray) :
   exact (Vector.getElem_append_right (n := 32) (by omega) (by omega)).trans
     (Vector.getElem_replicate _)
 
+/-- A key whose last 8 bytes are not all zero is no padded Keccak-256 digest. -/
+theorem ne_keccakBytes40_of_extract_tail_ne {pubkey : XMSSPubkey}
+    (tail : pubkey.extract 32 40 ≠ Vector.replicate 8 0) (data : ByteArray) :
+    pubkey ≠ keccakBytes40 data := by
+  rintro rfl
+  exact tail (keccakBytes40_extract_tail data)
+
 /-- **The last 8 bytes of a derived XMSS key are zero.**
 
 So a key whose last 8 bytes are not all zero is the derived key of no BLS key. -/

@@ -5,6 +5,7 @@ public import EthLib.Consensus.Transition.UpgradePq
 public import EthLib.Consensus.Transition.IzarConsolidations
 public import EthLib.Consensus.Transition.IzarThresholds
 public import EthLib.Consensus.Transition.LegacyValidatorExits
+public import EthLib.Consensus.Transition.Operations
 public import EthLib.Consensus.Transition.EpochUpdates
 
 /-!
@@ -74,20 +75,56 @@ def buildersAndPayments (pre : BeaconState preset .hegota) :
 def legacy (old v : Validator) : Bool :=
   v.xmssPubkey == LegacyKeccak.computeLegacyXmssPubkey old.pubkey.bytes
 
-/-- A matched deposit follows the last matching validator, even after a consolidation.
+/-- Izar `process_legacy_deposits`, for one deposit of the Heze queue.
 
-In `process_legacy_deposits` at 0df637d5f each new index overwrites the previous one.
+`known` holds the last index of each BLS key of the Heze registry.
 
-The first match in reverse order gives that same last index. -/
-def deposits (pre : BeaconState preset .hegota) (validators : Array Validator) :
-    Except TransitionError (Array PendingDeposit) := do
-  let positions := firstKeyPositions pre.validators.data.reverse
-  (pre.pendingDeposits (by decide)).data.filterMapM fun d => do
-    match positions[d.pubkey]?.map (pre.validators.data.size - 1 - ·) with
-    | none => return if isLegacyPubkey d.pubkey.bytes then some d else none
-    | some i =>
-      let some v := validators[i]? | throw (.accessor (.indexOutOfRange i.toUInt64))
-      return some { d with pubkey := v.pubkey }
+`created` holds the index of each validator that an earlier deposit of the queue created.
+
+A deposit for a known key tops up that validator.
+
+Any other deposit with BLS withdrawal credentials is dropped.
+
+A further deposit creates a validator that has exited, or tops up the one with its key.
+
+Neither finality nor a signature is checked. -/
+def applyLegacyDeposit (config : Config) (known : Std.TreeMap Cryptography.Bls.BLSPubkey Nat)
+    (acc : BeaconState preset .pq × Std.TreeMap XMSSPubkey ValidatorIndex)
+    (deposit : PendingDeposit) :
+    Except TransitionError (BeaconState preset .pq × Std.TreeMap XMSSPubkey ValidatorIndex) := do
+  let (state, created) := acc
+  if let some position := known[deposit.pubkey]? then
+    let index ← liftAccessor (liftArith (ofNatChecked position))
+    return (← liftAccessor (increaseBalance state index deposit.amount), created)
+  if deposit.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0] then return acc
+  -- Deposits with different withdrawal credentials get different validators.
+  let key := keccakBytes40 ((bytesOfVector
+    (deposit.pubkey.bytes ++ deposit.withdrawalCredentials)).push
+    LEGACY_DEPOSIT_PUBKEY_DOMAIN)
+  if let some index := created[key]? then
+    return (← liftAccessor (increaseBalance state index deposit.amount), created)
+  let index ← liftAccessor (getIndexForNewValidator state)
+  let added ← addValidatorToRegistry state (requestPubkey key)
+    deposit.withdrawalCredentials deposit.amount key
+    (LegacyKeccak.computeLegacyVrfRoot deposit.pubkey.bytes)
+  -- The new validator has exited, so its balance is paid back after the usual delay.
+  let epoch := getCurrentEpoch added
+  let withdrawableEpoch ←
+    liftAccessor (liftArith (addChecked epoch config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
+  let validator ← liftAccessor (getValidator added index)
+  let exited ← liftAccessor
+    (added.setValidator index { validator with exitEpoch := epoch, withdrawableEpoch })
+  return (exited, created.insert key index)
+
+/-- Izar `process_legacy_deposits`: the whole Heze queue applied to the upgraded state, in order.
+
+A later validator with the same BLS key overwrites an earlier one in the dictionary of keys. -/
+def processLegacyDeposits (config : Config) (pre : BeaconState preset .hegota)
+    (post : BeaconState preset .pq) : Except TransitionError (BeaconState preset .pq) := do
+  let known := pre.validators.data.zipIdx.foldl (init := ({} : Std.TreeMap _ Nat))
+    fun known (v, i) => known.insert v.pubkey i
+  return (← (pre.pendingDeposits (by decide)).data.foldlM (applyLegacyDeposit config known)
+    (post, {})).1
 
 /-- Build the state before any transfer. The old queue is read only from `pre`. -/
 def initial (config : Config) (pre : BeaconState preset .hegota) (validators : Array Validator)
@@ -130,7 +167,7 @@ def initial (config : Config) (pre : BeaconState preset .hegota) (validators : A
     nextWithdrawalValidatorIndex := fun _ => pre.nextWithdrawalValidatorIndex (by decide)
     historicalSummaries := fun _ => pre.historicalSummaries (by decide)
     depositRequestsStartIndex := fun h => absurd h.2 (by decide)
-    depositBalanceToConsume := fun _ => pre.depositBalanceToConsume (by decide)
+    depositBalanceToConsume := fun _ => 0
     exitBalanceToConsume := fun _ => pre.exitBalanceToConsume (by decide)
     earliestExitEpoch := fun _ => pre.earliestExitEpoch (by decide)
     consolidationBalanceToConsume := fun _ => pre.consolidationBalanceToConsume (by decide)
@@ -158,7 +195,7 @@ open IzarUpgrade
 
 /-- Upgrade Heze directly to Izar.
 
-Transfer balances before exits.
+Transfer balances before exits, and apply the leftover deposits after them.
 
 Then update effective balances once before drawing attesting sets, proposers and committees. -/
 def upgradeToIzar1880 (config : Config) (pre : BeaconState preset .hegota) :
@@ -172,18 +209,16 @@ def upgradeToIzar1880 (config : Config) (pre : BeaconState preset .hegota) :
     let v ← getValidator s i
     return ⟨v.activationEpoch, v.slashed, v.exitEpoch, legacy (← getValidator pre i) v⟩)
     (fun s i => return (← getValidator s i).maxEffectiveBalance) post)
-  let pending ← deposits pre post.validators.data
   let partials ← (pre.pendingPartialWithdrawals (by decide)).data.filterM fun w => do
     return !(← isLegacyValidator LegacyKeccak.computeLegacyXmssPubkey pre vs w.validatorIndex)
   let exited ← liftAccessor (initiateLegacyValidatorExits legacy epoch
     config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre.validators.data post.validators.data)
-  let post ← processEffectiveBalanceUpdates { post with
+  let post ← processLegacyDeposits config pre { post with
     validators := .ofData exited
       (withinBound_forkLimit_none fun h => absurd h (by decide))
-    pendingDeposits := fun _ => ⟨pending,
-      withinBound_forkLimit_none fun h => absurd h (by decide)⟩
     pendingPartialWithdrawals := fun _ => ⟨partials,
       withinBound_forkLimit_none fun h => absurd h (by decide)⟩ }
+  let post ← processEffectiveBalanceUpdates post
   let post ← liftAccessor (upgradeAttestingSets config { post with
     builderPendingPayments := fun _ => payments
     builderPendingWithdrawals := fun _ => withdrawals })

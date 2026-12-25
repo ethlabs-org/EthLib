@@ -70,7 +70,7 @@ theorem ScenarioChainAboveFloor.chainSteps {forked reached : ForkedBeaconState P
     Relation.ReflTransGen (ChainStep config checks) forked reached := by
   induction chain with
   | start => exact .refl
-  | block _ _ _ _ ok ih => exact ih.trans (stateTransitionAcross_chainSteps ok)
+  | block _ _ _ _ _ ok ih => exact ih.trans (stateTransitionAcross_chainSteps ok)
 
 end History
 

@@ -45,7 +45,10 @@ theorem present_of_active (setup : Setup history state) {i : ℕ} {t : Epoch}
     Present config ⟨.pq, fin⟩ i ((getCurrentEpoch fin).toNat + 3) := by
   have seed := setup.seed
   have delay := setup.delay
-  refine ⟨t, ?_, active, by omega⟩
+  have previous := getPreviousEpoch_toNat fin
+  refine ⟨⟨t, ?_, active, by omega⟩, fun v found =>
+    setup.derivedExited.unclaimable_of_active (.refl fin)
+      (UInt64.le_iff_toNat_le.mpr (by omega)) active found⟩
   rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
   have := t.toNat_lt
   dsimp only

@@ -812,20 +812,27 @@ private theorem listsRise_processConsolidationRequest {config : Config}
 
 They keep the other lists within their bounds. -/
 private theorem listsRise_parentRequests {config : Config} {checks : SignatureChecks}
+    -- The fork is Gloas or later.
     {gloas : .glamsterdam ≤ fork} {requests : ExecutionRequests preset fork}
     {settled deposited withdrawn consolidated builderDeposited exited : BeaconState preset fork}
-    (depositsOk : requests.deposits.data.toList.foldlM
+    -- The deposit requests take `settled` to `deposited`.
+    (depositsOk : requests.appliedDeposits.toList.foldlM
       (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
+    -- The withdrawal requests give `withdrawn`.
     (withdrawalsOk : requests.withdrawals.data.toList.foldlM
       (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
       .ok withdrawn)
+    -- The consolidation requests give `consolidated`.
     (consolidationsOk : requests.consolidations.data.toList.foldlM
       (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
       .ok consolidated)
-    (buildersOk : (requests.builderDeposits gloas).data.toList.foldlM
+    -- The builder deposit requests give `builderDeposited`.
+    (buildersOk : (requests.appliedBuilderDeposits gloas).toList.foldlM
       (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
+    -- The builder exit requests give `exited`.
     (exitsOk : (requests.builderExits gloas).data.toList.foldlM
       (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
+    -- No builder withdrawal is added, and at most a payload's builder deposits add builders.
     ListsRise 0 preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat settled exited := by
   have deposits := ListsRise.foldlM_zero (fun _ _ _ ok => listsRise_processDepositRequest ok)
     depositsOk
@@ -837,9 +844,12 @@ private theorem listsRise_parentRequests {config : Config} {checks : SignatureCh
     buildersOk
   have exits := ListsRise.foldlM_zero (fun _ _ _ ok => listsRise_processBuilderExitRequest ok)
     exitsOk
-  have count : (requests.builderDeposits gloas).data.toList.length ≤
+  have count : (requests.appliedBuilderDeposits gloas).toList.length ≤
       preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat := by
-    simpa using (requests.builderDeposits gloas).bound
+    unfold ExecutionRequests.appliedBuilderDeposits
+    split
+    · simp
+    · simpa using (requests.builderDeposits gloas).bound
   exact ((deposits.trans withdrawals).trans ((consolidations.trans builders).trans exits)).mono
     (by omega) (by simp only [Nat.mul_one]; omega)
 
@@ -851,13 +861,20 @@ private theorem listsRise_processParentExecutionPayload {config : Config}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     ListsRise 1 preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat state after := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, -, rfl⟩
   · exact (ListsRise.refl _).mono (Nat.zero_le _) (Nat.zero_le _)
   · have tail := listsRise_parentRequests depositsOk withdrawalsOk consolidationsOk buildersOk
       exitsOk
+    -- The PQ registration requests keep every list that the bounds read.
+    have registrations := processParentPqRegistrations_of (ListsRise 0 0) ListsRise.refl
+      (fun one two => by simpa using one.trans two) (fun _ _ _ => ListsRise.of_eq)
+      (fun run => by
+        obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+        exact ListsRise.of_eq) registeredOk
     exact ((listsRise_settleParentPayment settledOk).trans
-      (tail.trans (ListsRise.of_eq (state := _)))).mono (by omega) (by omega)
+      (tail.trans (registrations.trans (ListsRise.of_eq (state := _))))).mono
+        (by omega) (by omega)
 
 /-- From Gloas, a block adds at most one builder pending withdrawal and its parent's deposits.
 

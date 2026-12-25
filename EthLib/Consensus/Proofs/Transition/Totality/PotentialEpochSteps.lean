@@ -9,6 +9,7 @@ import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
+import EthLib.Consensus.Proofs.Transition.Totality.PqDepositPostconditions
 import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoad
 
 /-!
@@ -32,13 +33,13 @@ open Base EpochStage
 variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
 
 /-- The shares of the validators in the supply potential, at an epoch. -/
-def shareSum (state : BeaconState preset fork) (epoch : Nat) : Nat :=
+noncomputable def shareSum (state : BeaconState preset fork) (epoch : Nat) : Nat :=
   ((List.range state.validators.data.size).map (potentialShareAt state epoch)).sum
 
 /-- The supply potential without the slashed balances, at an epoch.
 
 It is the pending deposits and the share of each validator. -/
-def sharedPotential (state : BeaconState preset fork) (epoch : Nat) : Nat :=
+noncomputable def sharedPotential (state : BeaconState preset fork) (epoch : Nat) : Nat :=
   pendingDepositSum state + shareSum state epoch
 
 /-- The supply potential is the slashed balances and the rest. -/
@@ -87,6 +88,12 @@ theorem potentialShare_mono (validator : Validator) {low high : Nat} (le : low �
     (epoch : Nat) : potentialShare validator low epoch ≤ potentialShare validator high epoch := by
   simpa [Nat.sub_eq_zero_of_le le] using potentialShare_le_add validator high low epoch
 
+/-- A share at a fork does not rise when the balance falls. -/
+theorem forkShare_mono (fork : Fork) (validator : Validator) {low high : Nat} (le : low ≤ high)
+    (epoch : Nat) :
+    forkShare fork validator low epoch ≤ forkShare fork validator high epoch := by
+  simpa [Nat.sub_eq_zero_of_le le] using forkShare_le_add fork validator high low epoch
+
 /-- A record that keeps the flag and the stake, and the exit and withdrawal of an exiting one.
 
 Its withdrawal may move only when it is slashed. -/
@@ -131,7 +138,8 @@ theorem sharedPotential_processRegistryUpdates {a b : BeaconState preset fork} {
   unfold potentialShareAt
   rw [processRegistryUpdates_balances computed, found, read]
   simp only [Option.map_some, Option.getD_some]
-  refine potentialShare_le_of_kept same.2.2.2 same.2.1 (fun exiting => ?_) _ epoch
+  refine forkShare_le_of same.1 same.2.2.2 <|
+    potentialShare_le_of_kept same.2.2.2 same.2.1 (fun exiting => ?_) _ epoch
   obtain ⟨w', read', kept⟩ := life.validators j _ found exiting
   rw [read, Option.some.injEq] at read'
   subst read'
@@ -154,11 +162,11 @@ theorem sharedPotential_processSlashings {a b : BeaconState preset fork} {epoch 
   | some validator =>
     simp only [Option.map_some, Option.getD_some]
     cases later : b.balances.data[j]? with
-    | none => exact potentialShare_mono validator (Nat.zero_le _) epoch
+    | none => exact forkShare_mono fork validator (Nat.zero_le _) epoch
     | some low =>
       obtain ⟨high, earlier, le⟩ := balanceNotRaised_processSlashings computed j low later
       rw [earlier]
-      exact potentialShare_mono validator (UInt64.le_iff_toNat_le.mp le) epoch
+      exact forkShare_mono fork validator (UInt64.le_iff_toNat_le.mp le) epoch
 
 /-- The update of the effective balances does not raise the rest of the supply potential.
 
@@ -179,7 +187,27 @@ theorem sharedPotential_processEffectiveBalanceUpdates {a b : BeaconState preset
   simp only [Option.map_some, Option.getD_some]
   rcases choice with same | ⟨below, -⟩
   · rw [same]
-  · exact potentialShare_setEffective_le _ (UInt64.le_iff_toNat_le.mp below) epoch
+  · refine forkShare_le_of ?_ ?_ ?_
+    · rfl
+    · rfl
+    · exact potentialShare_setEffective_le _ (UInt64.le_iff_toNat_le.mp below) epoch
+
+/-- A step raises the shares by at most what it raises the potential by.
+
+It must keep the slashed balances and the queue. -/
+private theorem shareSum_le_of_supplyPotential {s t : BeaconState preset fork} {epoch amount : Nat}
+    (moved : t.slashings = s.slashings ∧ t.pendingDeposits = s.pendingDeposits ∧
+      supplyPotential t epoch ≤ supplyPotential s epoch + amount) :
+    shareSum t epoch ≤ shareSum s epoch + amount := by
+  obtain ⟨slashings, pending, bound⟩ := moved
+  rw [supplyPotential_eq_shared, supplyPotential_eq_shared] at bound
+  -- The slashed balances stay, and so does the queue.
+  have same : slashedBalanceSum t = slashedBalanceSum s := by
+    unfold slashedBalanceSum
+    rw [slashings]
+  unfold sharedPotential at bound
+  rw [pendingDepositSum_eq_of_pendingDeposits pending] at bound
+  omega
 
 /-- A pending deposit raises the shares by at most its amount.
 
@@ -219,16 +247,11 @@ theorem shareSum_applyPendingDeposit {s t : BeaconState preset fork} {deposit : 
     refine ⟨first.1, first.2.1, Nat.le_trans ?_ first.2.2⟩
     refine supplyPotential_putValidator added inside _ epoch fun balance => ?_
     rw [stored]
-    apply potentialShare_le_of_far far <;> rfl
-  obtain ⟨slashings, pending, bound⟩ := moved
-  rw [supplyPotential_eq_shared, supplyPotential_eq_shared] at bound
-  -- The slashed balances stay, and so does the queue.
-  have same : slashedBalanceSum t = slashedBalanceSum s := by
-    unfold slashedBalanceSum
-    rw [slashings]
-  unfold sharedPotential at bound
-  rw [pendingDepositSum_eq_of_pendingDeposits pending] at bound
-  omega
+    refine forkShare_le_of ?_ ?_ ?_
+    · rfl
+    · rfl
+    · apply potentialShare_le_of_far far <;> rfl
+  exact shareSum_le_of_supplyPotential moved
 
 /-- From Electra, the pending deposits do not raise the rest of the supply potential.
 
@@ -266,6 +289,16 @@ theorem potentialShare_of_withdrawable {validator : Validator}
     (withdrawable : validator.withdrawableEpoch.toNat ≤ epoch) (balance : Nat) :
     potentialShare validator balance epoch = balance := by
   simp [potentialShare, unslashed, exiting, withdrawable]
+
+/-- At every fork that share is the balance, whatever the key of the validator is. -/
+theorem forkShare_of_withdrawable (fork : Fork) {validator : Validator}
+    (unslashed : validator.slashed = false)
+    (exiting : validator.exitEpoch ≠ FAR_FUTURE_EPOCH) {epoch : Nat}
+    (withdrawable : validator.withdrawableEpoch.toNat ≤ epoch) (balance : Nat) :
+    forkShare fork validator balance epoch = balance := by
+  unfold forkShare
+  rw [potentialShare_of_withdrawable unslashed exiting withdrawable, unslashed]
+  split <;> rfl
 
 /-- One consolidation moves an amount from a source whose share is its balance to a target. -/
 theorem shareSum_consolidate
@@ -320,7 +353,7 @@ theorem shareSum_consolidate
       unfold potentialShareAt
       simp only [BeaconState.putBalance, Array.getElem?_set_self insideBalance,
         Array.getElem?_eq_getElem inside, stored, Option.map_some, Option.getD_some, read,
-        Nat.add_zero, potentialShare_of_withdrawable unslashed exiting withdrawable,
+        Nat.add_zero, forkShare_of_withdrawable fork unslashed exiting withdrawable,
         Uint64.toNat_saturatingSub, balanceEq]
       omega)
     (.inl inside)
@@ -470,7 +503,15 @@ theorem sharedPotential_edge {current : Epoch} {epoch : Nat} {stage : EpochStage
     simp only [Edge] at edge
     split at edge
     · unfold processPendingDepositsAtFork at edge
-      exact sharedPotential_processPendingDeposits shape.matched edge
+      split at edge
+      · have bound := processPendingDepositsIzar_sum_le (fun s => shareSum s epoch) BalancesMatch
+          (fun added matched => ⟨balancesMatch_addValidatorToRegistry added matched,
+            shareSum_le_of_supplyPotential
+              (addValidatorToRegistry_potential matched added epoch)⟩)
+          (fun _ _ => rfl) edge shape.matched
+        unfold sharedPotential
+        omega
+      · exact sharedPotential_processPendingDeposits shape.matched edge
     · subst edge
       exact Nat.le_refl _
   case pendingConsolidations =>
@@ -554,6 +595,7 @@ theorem sharedPotential_le_supply (state : BeaconState preset fork) (epoch : Nat
     | none => exact Nat.zero_le _
     | some validator =>
       simp only [Option.map_some, Option.getD_some]
+      refine (forkShare_le fork _ _ _).trans ?_
       unfold potentialShare
       split
       · exact Nat.zero_le _

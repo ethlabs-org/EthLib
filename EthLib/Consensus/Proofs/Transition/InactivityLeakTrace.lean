@@ -118,7 +118,12 @@ theorem stored_epoch {altair : .altair ≤ fork}
     have atReset : reset.validators.data[i]? = some entry := by
       rw [← resetEq, processSlashings_frame (EpochStage.action_cases.mp slashedOk)]
       exact atEntry
-    have atDeposit := processPendingDeposits_getElem? deposits i entry atReset
+    have atDeposit : deposited.validators.data[i]? = some entry := by
+      unfold processPendingDepositsAtFork at deposits
+      split at deposits
+      · exact ((processPendingDepositsIzar_frame deposits).getElem?
+          (Array.getElem?_eq_some_iff.mp atReset).1).trans atReset
+      · exact processPendingDeposits_getElem? deposits i entry atReset
     have kept := (processPendingConsolidations_kept moves).1.2.2 i
     rw [atDeposit] at kept
     obtain ⟨current, atCurrent, fields⟩ := Option.map_eq_some_iff.mp kept

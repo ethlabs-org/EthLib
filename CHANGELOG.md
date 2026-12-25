@@ -7,6 +7,29 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: Izar lets an unregistered validator register late
+
+The model of Izar follows consensus-specs `izar-late-registration` at `3c62d1ab7`.
+PQ-FORK.md describes the rules, what is proved and what is assumed.
+
+- Changed: from Izar a validator PQ registration request moves the whole balance of an unregistered validator to a pending deposit for its new key.
+- Changed: at Izar an epoch creates one validator for each finalized pending deposit, at most `MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR`, without churn or top-ups.
+- Changed: the upgrade to Izar applies the whole Heze queue of pending deposits, so it can add validators. The upgraded queue is empty and `depositBalanceToConsume` is 0.
+- Changed: from Izar the deposit requests and builder deposit requests of a payload change nothing.
+- Added: the preset value `MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR`, 128 on mainnet and 32 on minimal.
+- Added: `LateRegistration.ether`, `LateStakeOwned.added`, `lateRegistration_index_eq`, `Run.keysDistinct_or_legacyKeyCollision` and `usableKey_eq_of_branches`.
+- Changed: `Run.RegistrationsPossessed` covers late registrations and every Keccak-256 digest. The accountable-safety theorems keep their text and so assume more.
+- Changed: the fast-confirmation theorems at Izar, `Execution.quorumDriftWithin_of_pq` and `quorum_of_genesis_sums` take the same assumption as a new premise.
+- Changed: the theorems that a chain accepts valid blocks take `BlockSlashesUnderived`, that from Izar no slashing names a validator with a derived key.
+- Changed: `LegacyKeyCollision` reads hash inputs, so that it covers the leftover deposits.
+- Changed: `Run.validators_size_le`, `AnchorRegistryRoom.of_run`, `AnchorRegistryRoom.of_genesis` and `GenesisRegistryRoom` count `Run.leftovers`, the validators that the upgrade to Izar adds. The mainnet and minimal forms ask for at most `2^27` of them.
+- Changed: the registry bounds use `maxPendingDepositsPerEpoch`, the larger limit of the two forks. `genesisRegistryRoom_mainnet` reaches 1717775564 epochs.
+- Changed: `boundaryRowMainnet`, `refillRowMainnet` and `narrowRowMainnet` have no term for deposit churn. Their observed term counts the deposits of core members that joined after the start (`newDepositCredits`).
+- Renamed: `Run.recentCreditRises_le_depositChurn` to `Run.recentCreditRises_le_newDeposits`, and `registries_le_of_chainSteps` and `registriesFit_of_chainSteps` to `registries_le_of_run` and `registriesFit_of_run`. The last two take a `Run`.
+- Removed: `validators_le_of_chainSteps`. Use `Run.validators_size_le`.
+- Removed: `perKeyCreditsRow_mainnet` and `perKeyCreditsRowBooked_mainnet`. Without the churn term they equal `tailCreditsRow_mainnet` and `tailCreditsRowBooked_mainnet`.
+- Removed: the modules `DepositBinding`, `DepositLedger`, `RefundInactive` and `BoundKeyProvenance`, on the earlier rule for deposits from Heze.
+
 ### Corrected: the mainnet figures of the honest core quorum
 
 PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar allows 8,192 ETH.

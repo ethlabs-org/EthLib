@@ -216,7 +216,7 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
     (altair : .altair ≤ fork) (beforeIzar : fork < .izar)
     -- From Gloas, the anchor's registry has room for each epoch's deposits through `horizon + 1`.
     (room : .glamsterdam ≤ fork → anchorState.validators.data.size +
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+        maxPendingDepositsPerEpoch preset *
           (horizon.toNat + 1 - (getCurrentEpoch anchorState).toNat) ≤
         preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     -- The horizon is before the epoch of the next fork.
@@ -285,8 +285,8 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
   have signed := (Execution.justifiedSigned_at (epoch := getCurrentEpoch anchorState) anchored
     start anchorSlot anchorHeader anchorZero slots parameters
     (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans beforeIzar (by decide)))) delay genesis
-    pre (pre.registrationsPossessed_of_uncrossed
-      (.of_lt_izar beforeIzar)) roots absent
+    pre (pre.registrationsPossessed_of_lt_izar
+      (beforeIzar)) roots absent
     heldEarly bounded enough terminal (UInt64.le_refl _) receiver high slotOk later
     (· ∈ voters)
     fun root base state totalC held shape rootRead _ justifiedLe' near inside totalOkC => by
@@ -334,7 +334,7 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
       ancOk finHeld finAnchor lag
     -- From Gloas the anchor's room covers the finalized registry through the epoch after the call.
     have finRoom : .glamsterdam ≤ fork → fin.validators.data.size +
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+        maxPendingDepositsPerEpoch preset *
           ((getCurrentEpoch pulled).toNat + 1 - (getCurrentEpoch fin).toNat) ≤ 2 ^ 40 := by
       intro gloas
       obtain ⟨anchorFin, size⟩ := run_validators_size_le_of_gloas (x := ⟨fork, anchorState⟩)
@@ -344,11 +344,11 @@ theorem justifiedPinned_of_setting [DecidablePred (· ∈ J)] {anchor : Store pr
       have pulledHorizon : (getCurrentEpoch pulled).toNat ≤ horizon.toNat := by
         rw [pulledEpoch, targetEpoch]
         exact UInt64.le_iff_toNat_le.mp (bounded u caller n epoch callTime epochOk)
-      have joined : preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+      have joined : maxPendingDepositsPerEpoch preset *
             ((getCurrentEpoch fin).toNat - (getCurrentEpoch anchorState).toNat) +
-          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+          maxPendingDepositsPerEpoch preset *
             ((getCurrentEpoch pulled).toNat + 1 - (getCurrentEpoch fin).toNat) ≤
-          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+          maxPendingDepositsPerEpoch preset *
             (horizon.toNat + 1 - (getCurrentEpoch anchorState).toNat) := by
         rw [← Nat.mul_add]
         exact Nat.mul_le_mul_left _ (by simp only at anchorFin finPulled; omega)
@@ -404,7 +404,7 @@ variable [DecidablePred (· ∈ J)] {anchor : Store preset fork} {g : ForkedBeac
   (altair : .altair ≤ fork) (beforeIzar : fork < .izar)
   -- From Gloas, an assumption on the anchor: its registry has room past the horizon.
   (room : .glamsterdam ≤ fork → anchorState.validators.data.size +
-      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+      maxPendingDepositsPerEpoch preset *
         (horizon.toNat + 1 - (getCurrentEpoch anchorState).toNat) ≤
       preset.VALIDATOR_REGISTRY_LIMIT.toNat)
   (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
@@ -530,7 +530,7 @@ theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint_of_setti
     (altair : .altair ≤ fork) (beforeIzar : fork < .izar)
     -- From Gloas, an assumption on the anchor: its registry has room past the horizon.
     (room : .glamsterdam ≤ fork → anchorState.validators.data.size +
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+        maxPendingDepositsPerEpoch preset *
           (horizon.toNat + 1 - (getCurrentEpoch anchorState).toNat) ≤
         preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     -- The horizon is before the epoch of the next fork.
@@ -567,7 +567,7 @@ theorem Execution.justified_eq_currentTarget_of_noConflictingCheckpoint_of_setti
     anchorBoundary slots fits windows params roots absent genesis pre storeBound enough terminal
     caller receiver headOk check targetOk reserved afterAnchor callOk callBeginOk atCall
     originEpochOk descends nextOk firstOk beginOk covers callBound byTime ready sameEpoch
-    (pre.registrationsPossessed_of_uncrossed (.of_lt_izar beforeIzar))
+    (pre.registrationsPossessed_of_lt_izar beforeIzar)
     early (pins u caller n)
     ).resolve_right (NoLegacyKeyCollision.of_lt_pq pre beforeIzar)
 

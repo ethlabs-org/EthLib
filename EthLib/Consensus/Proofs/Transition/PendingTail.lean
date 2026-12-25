@@ -565,7 +565,13 @@ private theorem pendingTail_processPendingDepositsAtFork {config : Config}
     (finite : epoch < FAR_FUTURE_EPOCH)
     (tail : PendingTail count epoch state) : PendingTail count epoch after := by
   unfold processPendingDepositsAtFork at run
-  exact pendingTail_processPendingDeposits run finite tail
+  split at run
+  · exact processPendingDepositsIzar_of
+      (fun s t => PendingTail count epoch s → PendingTail count epoch t)
+      (fun _ tail => tail) (fun one two tail => two (one tail))
+      (fun added tail => pendingTail_addValidator added finite tail)
+      (fun _ _ _ tail => tail) run tail
+  · exact pendingTail_processPendingDeposits run finite tail
 
 /-- Every stage after justification preserves the slot and the finalized checkpoint exactly. -/
 theorem frame_epochStage {config : Config} {checks : SignatureChecks}

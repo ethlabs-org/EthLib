@@ -362,9 +362,10 @@ theorem stake_le_add_referenceLoss {g x w : ForkedBeaconState preset}
     stake (fun i => balanceAt x.state i.toNat) honest ≤
       stake (fun i => balanceAt w.state i.toNat) honest + referenceLoss x w := by
   classical
-  have dx := shared.pubkeysDistinct_of_keys genesis possessed keys
+  have dx := shared.pubkeysDistinct_of_keys genesis possessed.applied keys
   have dw := (shared.append tail).pubkeysDistinct_of_keys genesis
-    (possessed.append (tail.registrationsPossessed_of_uncrossed within)) (keys.append tail within)
+    (possessed.applied.append (tail.appliedKeysPossessed_of_uncrossed within))
+    (keys.append tail within)
   have inRangeX := shared.attestingSetsInRange (.of_lt (by rw [genesis.phase0]; decide) _)
   have inRangeW := (shared.append tail).attestingSetsInRange
     (.of_lt (by rw [genesis.phase0]; decide) _)
@@ -619,7 +620,7 @@ theorem quorum_of_stakeMarginWith {g x w : ForkedBeaconState preset}
   have wPq : ¬ Fork.pq ≤ w.fork := Nat.not_le.mpr (Nat.lt_trans before (by decide))
   have xPq : ¬ Fork.pq ≤ x.fork := Nat.not_le.mpr (Nat.lt_trans xEarly (by decide))
   have lost := stake_le_add_referenceLoss shared tail genesis (.of_lt_izar before)
-    (shared.registrationsPossessed_of_uncrossed (.inl xEarly)) (.of_lt_pq _ xEarly)
+    (shared.registrationsPossessed_of_lt_izar xEarly) (.of_lt_pq _ xEarly)
     (fun i member => by simpa [justificationVoters, wPq] using active i member) unslashed
     (fun i member => by simpa [justificationVoters, xPq] using activeBefore i member)
   -- The guard keeps the whole window on one side of Electra.

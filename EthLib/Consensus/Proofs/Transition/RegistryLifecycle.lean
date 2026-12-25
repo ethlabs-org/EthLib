@@ -477,9 +477,14 @@ theorem EpochStage.Edge.exitQueue {stage : EpochStage} {s t : BeaconState preset
       exact ⟨congrArg (·.earliestExitEpoch) restored, congrArg (·.exitBalanceToConsume) restored⟩
   case pendingDeposits =>
     split at edge
-    · exact processPendingDeposits_of ExitQueueKept (fun _ => ⟨rfl, rfl⟩)
-        (fun one two => one.trans two) (fun step => exitQueue_applyPendingDeposit step)
-        (fun _ _ _ => ⟨rfl, rfl⟩) edge
+    · unfold processPendingDepositsAtFork at edge
+      split at edge
+      · exact processPendingDepositsIzar_of ExitQueueKept (fun _ => ⟨rfl, rfl⟩)
+          (fun one two => one.trans two) (fun added => exitQueue_addValidatorToRegistry added)
+          (fun _ _ _ => ⟨rfl, rfl⟩) edge
+      · exact processPendingDeposits_of ExitQueueKept (fun _ => ⟨rfl, rfl⟩)
+          (fun one two => one.trans two) (fun step => exitQueue_applyPendingDeposit step)
+          (fun _ _ _ => ⟨rfl, rfl⟩) edge
     · subst edge
       exact ⟨rfl, rfl⟩
   case attestingSetUpdate =>
@@ -1313,7 +1318,10 @@ theorem EpochStage.Edge.registryLifecycle_atFork {k : EpochStage}
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact registryLifecycle_processPendingDeposits edge
+    · rw [processPendingDepositsAtFork_of_pq _ _ _ _ pq] at edge
+      exact processPendingDepositsIzar_of RegistryLifecycle .refl (fun one two => one.trans two)
+        (fun added => registryLifecycle_addValidatorToRegistry added)
+        (fun _ _ _ => .of_data rfl) edge
     · exact edge ▸ .refl _
   case effectiveBalances => exact registryLifecycle_processEffectiveBalanceUpdates edge
   case pendingConsolidations =>
@@ -1729,9 +1737,10 @@ theorem registryLifecycleTo_upgradeNext_pq {pre : ForkedBeaconState preset}
     (ok : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
     RegistryLifecycleTo (getCurrentEpoch pre.state) pre.state post.val.state := by
   obtain ⟨state, rfl, -, size, dates⟩ := upgradeNext_validators_of_pq ok pq
-  refine ⟨Nat.le_of_eq size.symm, fun i v found => ?_⟩
+  refine ⟨size.1, fun i v found => ?_⟩
   have inside : i < state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
-  have outside : i < post.val.state.validators.data.size := size ▸ inside
+  have outside : i < post.val.state.validators.data.size :=
+    Nat.lt_of_lt_of_le inside size.1
   have read := Array.getElem?_eq_getElem outside
   refine ⟨_, read, ?_⟩
   obtain ⟨-, -, activation, exit, -⟩ := dates i v _ found read
@@ -1856,7 +1865,8 @@ theorem registryActivationsKept_upgradeNext_pq {pre : ForkedBeaconState preset}
   obtain ⟨state, rfl, -, size, dates⟩ := upgradeNext_validators_of_pq ok pq
   refine ⟨fun i v found => ?_⟩
   have inside : i < state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
-  have outside : i < post.val.state.validators.data.size := size ▸ inside
+  have outside : i < post.val.state.validators.data.size :=
+    Nat.lt_of_lt_of_le inside size.1
   have read := Array.getElem?_eq_getElem outside
   obtain ⟨-, -, activation, -, -⟩ := dates i v _ found read
   exact ⟨_, read, fun _ => activation⟩

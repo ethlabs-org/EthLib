@@ -93,18 +93,6 @@ private theorem epochFrameLaws : EpochFrameLaws (@RootsSlotKept preset fork) whe
   proposerLookahead _ _ := ⟨rfl, rfl, rfl⟩
   ptcWindow _ _ := ⟨rfl, rfl, rfl⟩
 
-/-- Applying a pending deposit keeps roots and slot. -/
-private theorem pendingDeposit {d : PendingDeposit}
-    (ok : applyPendingDeposit config checks s d = .ok t) : RootsSlotKept s t := by
-  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ |
-    ⟨_, _, addedOk, rfl | ⟨_, _, _, -, -, -, -, exited⟩⟩
-  · exact refl _
-  · exact of_writes (writesRegistry_increaseBalance raised)
-  · exact addValidator addedOk
-  · -- From Izar a legacy deposit also exits its new validator.
-    exact (addValidator addedOk).trans
-      (of_writes (writesRegistry_setValidatorAt (by rwa [← setValidator_eq_setValidatorAt])))
-
 /-- Every epoch stage keeps block roots, state roots and slot. -/
 private theorem epochStage {k : EpochStage} (ok : EpochStage.action config checks k s = .ok t) :
     RootsSlotKept s t := by
@@ -133,8 +121,7 @@ private theorem epochStage {k : EpochStage} (ok : EpochStage.action config check
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact processPendingDeposits_of RootsSlotKept refl (fun one two => one.trans two)
-        (fun ok => pendingDeposit ok) (fun _ _ _ => ⟨rfl, rfl, rfl⟩) edge
+    · exact epochFrameLaws.toEpochFrameBaseLaws.processPendingDepositsAtFork edge
     · exact edge ▸ refl _
   all_goals simp at ordinary
 
@@ -211,8 +198,8 @@ private theorem upgradeToIzar1880_historyFields {pre : BeaconState preset .hegot
       post.stateRoots = pre.stateRoots ∧ post.slot = pre.slot := by
   simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
     Except.ok.injEq] at ok
-  obtain ⟨_, -, _, -, _, -, first, firstOk, moved, movedOk, _, -, _, -, _, -, updated, updatedOk,
-    sets, setsOk, _, -, _, -, rfl⟩ := ok
+  obtain ⟨_, -, _, -, _, -, first, firstOk, moved, movedOk, _, -, _, -, _, leftoversOk,
+    updated, updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
   -- The consolidations of the upgrade move only balances.
   have movedEq : moved = { first with balances := moved.balances } := by
     simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at movedOk
@@ -230,7 +217,8 @@ private theorem upgradeToIzar1880_historyFields {pre : BeaconState preset .hegot
       exact swap _
     · cases step
       exact held
-  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk, movedEq]
+  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk,
+    (IzarUpgrade.processLegacyDeposits_frame leftoversOk).rest, movedEq]
   unfold IzarUpgrade.initial at firstOk
   dsimp only at firstOk
   split at firstOk
@@ -722,8 +710,8 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     (ok : Consensus.processParentExecutionPayload config checks s gloas body = .ok t) :
     RootsSlotKept s t := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, settled, _, _, _, _, exited, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, registeredOk, -, rfl⟩
   · exact refl _
   · have first : RootsSlotKept s settled := by
       rw [settleParentPayment_eq settledOk]
@@ -736,7 +724,11 @@ private theorem processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
         WritesRegistry.laws.foldlM
           (fun _ _ _ ok => writesRegistry_processConsolidationRequest ok) consolidationsOk).trans <|
       (foldlM (fun _ _ _ ok => processBuilderDepositRequest ok) buildersOk).trans <|
-      (foldlM (fun _ _ _ ok => processBuilderExitRequest ok) exitsOk).trans ⟨rfl, rfl, rfl⟩
+      (foldlM (fun _ _ _ ok => processBuilderExitRequest ok) exitsOk).trans <|
+      (processParentPqRegistrations_of RootsSlotKept refl (fun one two => one.trans two)
+        (fun _ _ _ => ⟨rfl, rfl, rfl⟩) (fun run => by
+          obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+          exact ⟨rfl, rfl, rfl⟩) registeredOk).trans ⟨rfl, rfl, rfl⟩
 
 /-- Applying expected withdrawals keeps roots and slot. -/
 private theorem applyExpectedWithdrawals {capella : .shapella ≤ fork}

@@ -177,6 +177,11 @@ structure HeldHeadAdvanceInputs (start : RunStart) (step : BlockStep) (limits : 
   The bound is the step's orbit bound. -/
   charged : ∀ state, HeldHonestState (e := e) limit state →
     ∀ run : Run config .bls ⟨fork, anchorState⟩ ⟨fork, state⟩, run.PqBlocksCharged step.orbit
+  /-- From Izar, no slashing on a run from the anchor to a held honest state names a derived key.
+
+  Nobody can sign for a derived key, so a block should hold no evidence against its holder. -/
+  underived : ∀ state, HeldHonestState (e := e) limit state →
+    ∀ run : Run config .bls ⟨fork, anchorState⟩ ⟨fork, state⟩, run.SlashesUnderived
   /-- From a held honest state, the proposer and payload draws up to the horizon end.
 
   Each ends once its list is not empty (`PqDrawsEndAtEnds`).
@@ -237,7 +242,7 @@ theorem HeldHeadAdvanceInputs.chainWitness {start : RunStart} {step : BlockStep}
       inputs.consensus inputs.fresh anchorHolds
       (show s.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs by omega)
       budgeted (Run.signersAtEnds_of_pq pq run) opened
-      (inputs.charged s heldS run)
+      (inputs.charged s heldS run) (inputs.underived s heldS run)
     exact ⟨run.spent, startEpoch, blocks + count, budgeted.2, chain, fits, cover⟩
   have forward := e.forwardReachableWith (anchorState := anchorState)
     (anchorBlock := anchorBlock) inputs.stores k w member

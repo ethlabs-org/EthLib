@@ -30,7 +30,9 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-- A block keeps the floor of a validator that can't withdraw in full in the epoch.
 
-It may be slashed and exited, before the block or by it. -/
+It may be slashed and exited, before the block or by it.
+
+No late registration of the parent payload may name it, since that takes the whole balance. -/
 theorem block_floor_of_later {fork : Fork} (pq : .pq ≤ fork)
     {s t : BeaconState preset fork}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
@@ -45,7 +47,10 @@ theorem block_floor_of_later {fork : Fork} (pq : .pq ≤ fork)
     (L : Nat) (limit : L ≤ (maxEffectiveBalanceAtFork preset fork val).toNat)
     -- An exit that the block assigns comes after the epoch.
     (fresh : ∀ w, t.validators.data[v.toNat]? = some w → val.exitEpoch = FAR_FUTURE_EPOCH →
-      w.exitEpoch ≠ FAR_FUTURE_EPOCH → getCurrentEpoch s < w.exitEpoch) :
+      w.exitEpoch ≠ FAR_FUTURE_EPOCH → getCurrentEpoch s < w.exitEpoch)
+    -- Unless `val` is slashed, no late registration of the parent payload names its key.
+    (unnamed : val.slashed = false → (block.body.parentExecutionRequests
+      (Nat.le_trans (by decide) pq)).NoLateRegistration val.pubkey) :
     min (actualBalanceAt ⟨fork, s⟩ v.toNat) L ≤
       min (actualBalanceAt ⟨fork, t⟩ v.toNat) (capAt ⟨fork, t⟩ v.toNat) +
         charged v.toNat events := by
@@ -101,7 +106,9 @@ theorem block_floor_of_later {fork : Fork} (pq : .pq ≤ fork)
   -- The payload of the parent keeps the floor and the record of the validator.
   obtain ⟨wp, foundP, -, laterP⟩ :=
     processParentExecutionPayload_record_of_later paid found laterAt
-  have floorP := (parent_floor izar paid v.toNat).2
+  have floorP := (parent_floor izar paid v.toNat fun u read => by
+    obtain rfl := Option.some.inj (found.symm.trans read)
+    exact unnamed).2
   simp only [capAt, found, foundP, Option.map_some, Option.getD_some] at floorP
   -- The sweep reads the stored maximum. The later operations keep it.
   obtain ⟨w, foundT, same⟩ := BlockLedger.processOperations_maxEffectiveBalance gloas operatedOk

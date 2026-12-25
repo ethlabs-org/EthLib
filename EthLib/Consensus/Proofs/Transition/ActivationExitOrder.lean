@@ -1503,11 +1503,13 @@ private theorem upgradeDirect {pre : BeaconState preset .hegota} {post : BeaconS
     (due : getCurrentEpoch pre = config.IZAR_FORK_EPOCH)
     (frame : UpgradeFrame config pre post) (ok : upgradeToIzar1880 config pre = .ok post) :
     Kept config pre post := by
-  obtain ⟨fit, size, each⟩ := upgradeToIzar1880_validators ok
+  obtain ⟨fit, -, each⟩ := upgradeToIzar1880_validators ok
   have epochEq : getCurrentEpoch post = getCurrentEpoch pre := by
     simp only [getCurrentEpoch, frame.slot]
   -- Each validator after the upgrade is the one at its position before it, with new exit dates.
-  have pull : ∀ w ∈ post.validators.data, ∃ v ∈ pre.validators.data,
+  --
+  -- Any other is one of a leftover deposit, which never activates and exits at the fork epoch.
+  have pull : ∀ w ∈ post.validators.data, (∃ v ∈ pre.validators.data,
       w.slashed = v.slashed ∧
       w.activationEpoch = v.activationEpoch ∧
       w.activationEligibilityEpoch = v.activationEligibilityEpoch ∧
@@ -1515,13 +1517,29 @@ private theorem upgradeDirect {pre : BeaconState preset .hegota} {post : BeaconS
         (w.exitEpoch = getCurrentEpoch pre ∧
           (getCurrentEpoch pre = FAR_FUTURE_EPOCH → w.withdrawableEpoch = FAR_FUTURE_EPOCH) ∧
           (getCurrentEpoch pre).toNat + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-            w.withdrawableEpoch.toNat)) := by
+            w.withdrawableEpoch.toNat))) ∨
+      (Unq config .pq w ∧ Delayed config w ∧ (∀ bound, Elig bound w) ∧
+        Pin config (getCurrentEpoch pre) w ∧ Upper config .pq w ∧ w.slashed = false) := by
     intro w member
     obtain ⟨i, inside, rfl⟩ := Array.mem_iff_getElem.mp member
-    have insidePre : i < pre.validators.data.size := size ▸ inside
+    by_cases insidePre : i < pre.validators.data.size
+    case neg =>
+      obtain ⟨withdrawable, _, _, -, sum, same⟩ :=
+        upgradeToIzar1880_new ok (Nat.le_of_not_lt insidePre) (Array.getElem?_eq_getElem inside)
+      rw [same]
+      have total := Uint64.addChecked_ok_iff.mp sum
+      refine .inr ⟨⟨by decide, .inr (.inl due)⟩, fun _ => Nat.le_of_eq total.2.symm,
+        fun _ assigned => absurd rfl assigned, fun _ _ => ⟨UInt64.le_refl _, .inl due⟩,
+        ⟨fun far => ?_, fun early => absurd early (by decide)⟩, rfl⟩
+      -- A far exit leaves no room for a delay, so the withdrawable epoch is far too.
+      have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+      have exitNat : (getCurrentEpoch pre).toNat = _ := congrArg UInt64.toNat far
+      apply UInt64.toNat_inj.mp
+      change withdrawable.toNat = _
+      omega
     obtain ⟨slashed, eligibility, activation, exit, withdrawable⟩ :=
       each i _ _ (Array.getElem?_eq_getElem insidePre) (Array.getElem?_eq_getElem inside)
-    refine ⟨_, Array.getElem_mem insidePre, slashed, activation, eligibility, ?_⟩
+    refine .inl ⟨_, Array.getElem_mem insidePre, slashed, activation, eligibility, ?_⟩
     rw [exit, withdrawable]
     exact legacy_dates_cases fit
   refine ⟨fun _ h w member => ?_, fun fits _ h w member => ?_, fun _ h w member => ?_,
@@ -1529,14 +1547,20 @@ private theorem upgradeDirect {pre : BeaconState preset .hegota} {post : BeaconS
     fun _ _ => by rw [epochEq, due]; exact UInt64.le_refl _,
     fun _ h w member => ?_, fun _ h w member => ?_,
     fun g h w member => ?_, fun h w member => ?_⟩ <;>
-    obtain ⟨v, old, slashed, activation, eligibility, kind⟩ := pull w member
+    obtain ⟨v, old, slashed, activation, eligibility, kind⟩ |
+      ⟨unq, delayed, eligible, pin, upper, clean⟩ := pull w member
   · exact (directOne (preset := preset) due activation eligibility kind).1 (h v old)
+  · exact .inr unq
   · exact (directOne (preset := preset) due activation eligibility kind).2.1
       (fits (by decide) (by decide)) (h v old)
+  · exact delayed
   · exact (directOne (preset := preset) due activation eligibility kind).2.2.1 (h v old)
+  · exact .inr unq
   · rw [frame.finalized]
     exact (directOne (preset := preset) due activation eligibility kind).2.2.2.1 _ (h v old)
+  · exact eligible _
   · exact (directOne (preset := preset) due activation eligibility kind).2.2.2.2.2.2 (h v old)
+  · exact upper
   · -- The activated validators keep their reach, and an exit before the activation is pinned.
     have gap := (g v old).resolve_right (noUnq (by decide))
     refine ⟨?_, fun _ => ?_⟩
@@ -1548,10 +1572,12 @@ private theorem upgradeDirect {pre : BeaconState preset .hegota} {post : BeaconS
         have := gap assigned
         apply UInt64.le_iff_toNat_le.mpr
         omega
+  · exact ⟨.inr unq, fun _ => by rw [epochEq]; exact pin⟩
   · -- The upgrade keeps the slashed flag and the activation epoch.
     intro flag
     rw [epochEq, activation]
     exact h v old (slashed.symm.trans flag)
+  · exact fun flag => absurd (clean.symm.trans flag) (by decide)
 
 private theorem upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
@@ -1635,7 +1661,12 @@ private theorem edge {stage : EpochStage} (later : stage ≠ .justification)
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact processPendingDeposits edge
+    · unfold processPendingDepositsAtFork at edge
+      split at edge
+      · exact processPendingDepositsIzar_of (Kept config) refl (fun one two => one.trans two)
+          (fun added => append (addValidatorToRegistry_validators_eq_push added) rfl rfl
+            (addValidator_keeps added).2 (addValidator_keeps added).1) (fun _ _ _ => of_data) edge
+      · exact processPendingDeposits edge
     · exact edge ▸ refl _
   case effectiveBalances => exact processEffectiveBalanceUpdates edge
   case justification => exact absurd rfl later

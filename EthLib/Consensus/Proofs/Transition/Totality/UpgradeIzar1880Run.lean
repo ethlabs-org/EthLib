@@ -454,7 +454,8 @@ private theorem processValidatorPqRegistrationRequest {heze : .hegota ≤ fork �
     | (rw [← Except.ok.inj computed]; exact written _ (named owner) (named target))
     | obtain ⟨_, target, computed⟩ := bind_ok_iff.mp computed
 
-private theorem processParentPqRegistrations {requests : ExecutionRequests preset fork}
+private theorem processParentPqRegistrations (early : fork < .izar)
+    {requests : ExecutionRequests preset fork}
     (held : UpgradeIndicesInside state)
     (computed : processParentPqRegistrations state requests = .ok after) :
     UpgradeIndicesInside after := by
@@ -468,8 +469,11 @@ private theorem processParentPqRegistrations {requests : ExecutionRequests prese
     repeat' split at ok
     all_goals cases ok
     all_goals first | exact h | exact h.of_kept
-  · cases computed
-    exact held
+  · split at computed
+    · rename_i pq
+      exact absurd (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq) (Nat.not_le_of_lt early)
+    · cases computed
+      exact held
 
 private theorem processParentExecutionPayload (early : fork < .izar)
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
@@ -498,7 +502,7 @@ private theorem processParentExecutionPayload (early : fork < .izar)
     |>.foldlM (fun _ _ _ h ok => h.processConsolidationRequest early ok) consolidations
     |>.foldlM (fun _ _ _ h ok => h.processBuilderDepositRequest early ok) builders
     |>.foldlM (fun _ _ _ h ok => h.processBuilderExitRequest ok) exits
-    |>.processParentPqRegistrations registered).of_kept
+    |>.processParentPqRegistrations early registered).of_kept
 
 /-! ## Blocks -/
 
@@ -1057,7 +1061,11 @@ private theorem processPendingBalances (electra : .pectra ≤ fork) (early : for
   unfold Consensus.processPendingBalances at computed
   rw [dite_eq_left electra] at computed
   obtain ⟨middle, deposited, consolidated⟩ := bind_ok_iff.mp computed
-  unfold processPendingDepositsAtFork processPendingDeposits at deposited
+  have notPq : ¬.pq ≤ fork := fun pq =>
+    absurd (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq) (Nat.not_le_of_lt early)
+  unfold processPendingDepositsAtFork at deposited
+  rw [ite_eq_right notPq] at deposited
+  unfold processPendingDeposits at deposited
   iterate 4 obtain ⟨_, -, deposited⟩ := bind_ok_iff.mp deposited
   obtain ⟨_, passed, deposited⟩ := bind_ok_iff.mp deposited
   have one := held.passPendingDeposits (Nat.le_trans (by decide) electra) early passed

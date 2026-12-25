@@ -87,23 +87,14 @@ private theorem JoinsAfter.registry {n E : ℕ} (electra : .pectra ≤ fork)
 /-- A new validator of a deposit has no activation. -/
 private theorem JoinsAfter.deposit {n E : ℕ} (small : E < FAR_FUTURE_EPOCH.toNat)
     {s t : BeaconState preset fork} {deposit : PendingDeposit}
-    (ok : applyPendingDeposit config checks s deposit = .ok t) (holds : JoinsAfter n E s) :
+    (added : addPendingValidator s deposit = .ok t) (holds : JoinsAfter n E s) :
     JoinsAfter n E t := by
-  rcases applyPendingDeposit_cases ok with rfl | ⟨_, raised⟩ | ⟨-, added, addedOk, outcome⟩
-  · exact holds
-  · exact holds.of_data (congrArg (·.data) (increaseBalance_validators raised))
-  have pushed := addValidatorToRegistry_validators_eq_push addedOk
-  have here : JoinsAfter n E added := by
-    intro i w above found
-    rw [pushed, Array.getElem?_push] at found
-    split at found
-    · cases found
-      exact small
-    · exact holds i w above found
-  rcases outcome with rfl | ⟨index, validator, _, -, -, read, -, set⟩
-  · exact here
-  · rw [setValidator_eq_setValidatorAt] at set
-    exact here.set set fun above => here _ validator above (getValidator_eq_ok_iff.mp read)
+  intro i w above found
+  rw [addValidatorToRegistry_validators_eq_push added, Array.getElem?_push] at found
+  split at found
+  · cases found
+    exact small
+  · exact holds i w above found
 
 /-- An epoch keeps such activations late. -/
 private theorem JoinsAfter.epoch {n E : ℕ} (pq : .pq ≤ fork)
@@ -123,9 +114,9 @@ private theorem JoinsAfter.epoch {n E : ℕ} (pq : .pq ≤ fork)
   cases k
   case registry => exact holds.registry electra small far edge
   case pendingDeposits =>
-    have computed : processPendingDeposits config checks a electra = .ok b := by
-      simpa [EpochStage.action, electra, processPendingDepositsAtFork] using step
-    exact processPendingDeposits_of (fun x y => JoinsAfter n E x → JoinsAfter n E y)
+    have computed : processPendingDepositsIzar a electra = .ok b := by
+      simpa [EpochStage.action, electra, processPendingDepositsAtFork, pq] using step
+    exact processPendingDepositsIzar_of (fun x y => JoinsAfter n E x → JoinsAfter n E y)
       (fun _ => id) (fun one two => two ∘ one) (fun ok holds => holds.deposit small ok)
       (fun _ _ _ holds => holds.of_data rfl) computed holds
   case effectiveBalances =>
@@ -168,8 +159,8 @@ theorem joins_after {g x y : ForkedBeaconState preset} (genesis : Genesis config
     | block engine signed due ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       have reach := history.append pre
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, -, -, -, -, -, -, -, -, -, -, -, -, lives,
-          -⟩ :=
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -,
+          lives, -⟩ :=
         BlockCredits.block_balances
           (AttestingSetsWellFormed.of_run_of_lt seedRoom reach (by rw [genesis.phase0]; decide))
           (reach.invariant genesis.invariant).balancesMatch blockRun.processedOk

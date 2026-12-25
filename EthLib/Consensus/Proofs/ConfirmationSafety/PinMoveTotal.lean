@@ -87,23 +87,20 @@ theorem rewards_le (setup : Setup history state) {m : ForkedBeaconState preset}
           ring
       _ ≤ _ := Nat.mul_le_mul_right _ (Nat.mul_div_le_mul_div_assoc _ _ _)
 
-/-- Deposits and proposer rewards together are within `pinPaid`. -/
+/-- Deposits and proposer rewards together are within `pinPaid`.
+
+The deposits are 0, so the part of `pinPaid` for them is slack. -/
 private theorem paid_le (setup : Setup history state) {m y : ForkedBeaconState preset}
     (pre : Run config checks ⟨.pq, fin⟩ m) (run : Run config checks ⟨.pq, fin⟩ y)
     (early : (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch state).toNat)
-    (short : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch state).toNat + 1)
-    (S : Finset ℕ) (inside : ∀ i ∈ S, i < fin.validators.data.size)
-    (held : Unwithdrawn fin S config checks y) :
+    (S : Finset ℕ) (inside : ∀ i ∈ S, i < fin.validators.data.size) :
     ∑ i ∈ S, runSum (stepDeposit i) run + ∑ i ∈ S, runSum (stepReward i) pre ≤
       pinPaid config (Nat.le_refl _) state fin (pinDepth state fin - 1) := by
-  have deposits := deposits_le setup run S held
-  have rewards := rewards_le setup pre early S fun i member => setup.small (inside i member)
-  unfold pinPaid
-  dsimp only
-  refine (Nat.add_le_add deposits rewards).trans (Nat.add_le_add_right (Nat.add_le_add_left
-    (Nat.mul_le_mul_right _ ?_) _) _)
-  unfold pinDepth
-  omega
+  have deposits : ∑ i ∈ S, runSum (stepDeposit i) run = 0 :=
+    Finset.sum_eq_zero fun i member => deposits_eq_zero setup run (inside i member)
+  rw [deposits, Nat.zero_add]
+  exact (rewards_le setup pre early S fun i member => setup.small (inside i member)).trans
+    (Nat.le_add_left _ _)
 
 /-- The largest of some balances, by count, bound the sum over any set of that size. -/
 private theorem sum_le_top (S : Finset ℕ) {count : ℕ}
@@ -230,7 +227,6 @@ theorem whistle_total (setup : Setup history state) (estimated : Estimated confi
   have two := estimated.quotient
   set N := newlySlashed (⟨.pq, fin⟩ : ForkedBeaconState preset) ⟨.pq, m⟩
   obtain ⟨inside, few⟩ := newlySlashed_facts setup pre (by dsimp only; omega)
-  have held := newlySlashed_unwithdrawn setup pre (by dsimp only; omega)
   set q := (parameters preset .pq).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
   -- A source of a landing counts at its maximum, and any other validator at its credits.
   set reach : ℕ → ℕ := fun i => if pinInflowCharged m fin i then capAt ⟨.pq, fin⟩ i else
@@ -294,8 +290,7 @@ theorem whistle_total (setup : Setup history state) (estimated : Estimated confi
         pinLandingMass state fin + (∑ i ∈ N, reach i) / q := by
     have split := Finset.sum_le_sum fun i (_ : i ∈ B) => shared_split setup pre i
     simp only [Finset.sum_add_distrib] at split
-    have paid := paid_le setup pre pre early (by dsimp only; omega) B insideB
-      fun i member => held i (Finset.mem_filter.mp member).1
+    have paid := paid_le setup pre pre early B insideB
     have landed := landing_credits setup pre (by omega) estimated.deep B
       fun i member => (Finset.mem_filter.mp member).2
     have whistles := bound B
@@ -322,32 +317,35 @@ theorem whistle_total (setup : Setup history state) (estimated : Estimated confi
 
 /-- **The deposits and the proposers' rewards of a window are within their charge.** -/
 theorem shared_rest (setup : Setup history state) (estimated : Estimated config state fin)
+    -- A run goes from `fin` to a state `m` at Izar.
     {m y : BeaconState preset .pq} (pre : Run config checks ⟨.pq, fin⟩ ⟨.pq, m⟩)
+    -- Advancing `m` across one slot gives `y`.
     (ok : advanceSlotAcross config checks ⟨.pq, m⟩ = .ok ⟨.pq, y⟩)
+    -- The current epoch of `m` is at most that of the call's state.
     (early : (getCurrentEpoch m).toNat ≤ (getCurrentEpoch state).toNat)
-    (short : (getCurrentEpoch y).toNat ≤ (getCurrentEpoch state).toNat + 1) (P : Finset ℕ)
-    (inside : ∀ i ∈ P, i < fin.validators.data.size)
-    (held : Unwithdrawn fin P config checks ⟨.pq, y⟩) :
+    -- The positions of `P` are in the registry of `fin`.
+    (P : Finset ℕ) (inside : ∀ i ∈ P, i < fin.validators.data.size) :
+    -- The run to `y` credits `P` deposits, proposer rewards and whistleblower rewards.
     ∑ i ∈ P, runSum (stepDeposit i) (pre.snoc (.slot ok)) +
         ∑ i ∈ P, runSum (stepReward i) (pre.snoc (.slot ok)) +
           ∑ i ∈ P, runSum (stepWhistle i) (pre.snoc (.slot ok)) ≤
+      -- Together they are at most the pin's payments and slashing rise, at its depth less one.
       pinPaid config (Nat.le_refl _) state fin (pinDepth state fin - 1) +
         pinSlashingRise config (Nat.le_refl _) state fin (pinDepth state fin - 1) :=
-  Nat.add_le_add (paid_le setup pre (pre.snoc (.slot ok)) early short P inside held)
+  Nat.add_le_add (paid_le setup pre (pre.snoc (.slot ok)) early P inside)
     (whistle_total setup estimated pre early P)
 
 /-- **The shared credits of a window are within their charge.**
 
 The run ends with an epoch, no later than the call's.
 
-No validator of `P` can withdraw by then, and none is the source of a landing. -/
+Each validator of `P` is in the registry of `fin`, and none is the source of a landing. -/
 theorem shared_total (setup : Setup history state) (estimated : Estimated config state fin)
     {m y : BeaconState preset .pq} (pre : Run config checks ⟨.pq, fin⟩ ⟨.pq, m⟩)
     (ok : advanceSlotAcross config checks ⟨.pq, m⟩ = .ok ⟨.pq, y⟩)
     (early : (getCurrentEpoch m).toNat ≤ (getCurrentEpoch state).toNat)
     (short : (getCurrentEpoch y).toNat ≤ (getCurrentEpoch state).toNat + 1) (P : Finset ℕ)
     (inside : ∀ i ∈ P, i < fin.validators.data.size)
-    (held : Unwithdrawn fin P config checks ⟨.pq, y⟩)
     (outside : ∀ i ∈ P, ¬ pinInflowCharged y fin i) :
     ∑ i ∈ P, runSum (stepShared i) (pre.snoc (.slot ok)) ≤
       pinPaid config (Nat.le_refl _) state fin (pinDepth state fin - 1) +
@@ -356,36 +354,9 @@ theorem shared_total (setup : Setup history state) (estimated : Estimated config
   have split := Finset.sum_le_sum fun i (_ : i ∈ P) =>
     shared_split setup (pre.snoc (.slot ok)) i
   simp only [Finset.sum_add_distrib] at split
-  have rest := shared_rest setup estimated pre ok early short P inside held
+  have rest := shared_rest setup estimated pre ok early P inside
   have landed := landing_credits setup (pre.snoc (.slot ok)) short estimated.deep P outside
   omega
-
-/-- A slot's deposits credit at most `MAX_PENDING_DEPOSITS_PER_EPOCH` old validators. -/
-private theorem deposit_count {m z : ForkedBeaconState preset} {g : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (history : Run config checks g m)
-    (ok : advanceSlotAcross config checks m = .ok z) (pq : .pq ≤ m.fork) (P : Finset ℕ)
-    (inside : ∀ i ∈ P, i < m.state.validators.data.size) :
-    (P.filter fun i => stepDeposit i (Step.slot (checks := checks) ok) ≠ 0).card ≤
-      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
-  obtain ⟨events, eventsOk⟩ :=
-    (Step.slot ok : Step config checks m z).balanceEvents_ok_any_fork
-  have same : stepEvents (Step.slot (checks := checks) ok) = events := by
-    simp [stepEvents, eventsOk]
-  simp only [stepDeposit, same, depositCredits]
-  rcases slot_deposits_pq ok pq (history.invariant genesis.invariant) eventsOk with ⟨none, -⟩ |
-    ⟨electra, reset, deposited, final, passOk, filtered, grown, -, -, matched, -⟩
-  · have empty : events.filter (fun e => decide (e.source = .deposits)) = [] :=
-      List.filter_eq_nil_iff.mpr fun e member same => none e member (of_decide_eq_true same)
-    simp [empty]
-  · rw [filtered]
-    obtain ⟨credit, keys, few, off, rise, -⟩ := rise_pendingDeposits_processed passOk matched
-    refine (Finset.card_le_card fun i member => ?_).trans few
-    obtain ⟨old, positive⟩ := Finset.mem_filter.mp member
-    by_contra away
-    have := rise i (Nat.lt_of_lt_of_le (inside i old) grown)
-    rw [off i away] at this
-    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, creditAt] at positive
-    omega
 
 /-- **The shared credits of a window reach few validators.** -/
 theorem toll_total (setup : Setup history state) (estimated : Estimated config state fin)
@@ -477,24 +448,22 @@ theorem toll_total (setup : Setup history state) (estimated : Estimated config s
       have next : (getCurrentEpoch a.state).toNat + 1 = (getCurrentEpoch b.state).toNat := next
       have few : (P.filter fun i => stepShared i (Step.slot (checks := checks) ok) ≠ 0).card ≤
           each := by
+        -- No deposit credits an old validator, so each shared credit is a landing.
         have cover : (P.filter fun i => stepShared i (Step.slot (checks := checks) ok) ≠ 0) ⊆
-            (P.filter fun i => stepDeposit i (Step.slot (checks := checks) ok) ≠ 0) ∪
-              ((pinLandings state fin).map (·.targetIndex.toNat)).toFinset := by
+            ((pinLandings state fin).map (·.targetIndex.toNat)).toFinset := by
           intro i member
           obtain ⟨old, positive⟩ := Finset.mem_filter.mp member
           have parts := stepShared_le setup.genesis (history.append head)
             (Step.slot (checks := checks) ok) pqA i
           simp only [stepReward, stepWhistle, Nat.add_zero] at parts
-          by_cases landed : stepLanded i (Step.slot (checks := checks) ok) = 0
-          · exact Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨old, by omega⟩)
-          · obtain ⟨e, listed, target⟩ := landing_target setup head (Step.slot ok) (by omega)
-              estimated.deep landed
-            exact Finset.mem_union_right _ (List.mem_toFinset.mpr
-              (List.mem_map.mpr ⟨e, listed, target⟩))
-        refine (Finset.card_le_card cover).trans ((Finset.card_union_le _ _).trans
-          (Nat.add_le_add (deposit_count setup.genesis (history.append head) ok pqA P
-            fun i member => Nat.lt_of_lt_of_le (inside i member) sizes) ?_))
-        exact (List.toFinset_card_le _).trans (le_of_eq (List.length_map _))
+          have deposited := stepDeposit_eq_zero setup.genesis (history.append head)
+            (Step.slot (checks := checks) ok) pqA (Nat.lt_of_lt_of_le (inside i old) sizes)
+          obtain ⟨e, listed, target⟩ := landing_target setup head (Step.slot ok) (by omega)
+            estimated.deep (i := i) (by omega)
+          exact List.mem_toFinset.mpr (List.mem_map.mpr ⟨e, listed, target⟩)
+        refine (Finset.card_le_card cover).trans ((List.toFinset_card_le _).trans ?_)
+        rw [List.length_map]
+        exact Nat.le_add_left _ _
       have count : (head.snoc (Step.slot ok)).blockCount = head.blockCount := rfl
       rw [count, show (getCurrentEpoch b.state).toNat - (getCurrentEpoch fin).toNat =
         (getCurrentEpoch a.state).toNat - (getCurrentEpoch fin).toNat + 1 by omega]

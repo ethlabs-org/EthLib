@@ -76,7 +76,10 @@ theorem IzarUpgradeContext.of_run {pre : BeaconState preset .hegota}
     (ended : (getCurrentEpoch pre).toNat ≤ lastEpoch) (shaped : Shaped pre)
     (finalized : PqFinalizedNotAhead pre) (indices : UpgradeIndicesInside pre)
     (bounds : IzarUpgradeBounds preset config) : IzarUpgradeContext config pre := by
-  have size := holds.size_le
+  have load : pre.validators.data.size + (pre.pendingDeposits (by decide)).data.size ≤
+      start.load := by
+    have := holds.load
+    simpa [registryLoadFactor, registryLoad] using! this
   have slotRoom := conditions.slotRoom
   have epochRoom := conditions.epochRoom
   have delayRoom := conditions.pqDelayRoom
@@ -85,7 +88,25 @@ theorem IzarUpgradeContext.of_run {pre : BeaconState preset .hegota}
       lastEpoch + preset.MIN_SEED_LOOKAHEAD.toNat + 2 by omega)
   refine ⟨{
     finalized := finalized.finalizedSlot_lt
-    few := size.trans conditions.load.2.2
+    few := load.trans conditions.load.2.2
+    room := load.trans conditions.load.1
+    supply := by
+      have := holds.supply
+      have := conditions.supplyRoom
+      have := Nat.mul_le_mul_right (preset.epochIssuanceBeforeAltair budget) counted
+      have : pendingDepositSum pre = pendingAmount (pre.pendingDeposits (by decide)).data.toList :=
+        rfl
+      omega
+    flags := shaped.participationMatches
+    scores := shaped.inactivityScoresMatch
+    leftoverDelay := by
+      have := conditions.exitRoom
+      have := conditions.firstStart
+      -- The exit ceiling grows by at least one for each epoch.
+      have := Nat.le_mul_of_pos_right epochs
+        (show 0 < start.exitStep preset budget from Nat.succ_pos _)
+      unfold RunStart.ceilingAt at *
+      omega
     effective := by
       change effectiveBalanceSum pre < _
       have := holds.effective_le conditions counted
@@ -99,14 +120,6 @@ theorem IzarUpgradeContext.of_run {pre : BeaconState preset .hegota}
       · exact cap
       · exact UInt64.le_trans cap conditions.caps.compounding
     balances := shaped.balancesMatch
-    low := by
-      intro b member
-      obtain ⟨i, hi, rfl⟩ := Array.getElem_of_mem member
-      have := balance_le_balanceSum pre hi
-      have := holds.supply
-      have := conditions.supplyRoom
-      have := Nat.mul_le_mul_right (preset.epochIssuanceBeforeAltair budget) counted
-      omega
     registrations := indices.registrations (by decide)
     payments := indices.payments (by decide)
     pairs := shaped.inside (by decide)
@@ -115,7 +128,7 @@ theorem IzarUpgradeContext.of_run {pre : BeaconState preset .hegota}
     delay := by omega
     seed := by omega
     slots := by omega
-    committees := Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ size))
+    committees := Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ load))
       conditions.loadRoom.2.2 }, ?_⟩
   exact ⟨conditions.slots, conditions.ptcPq, conditions.caps.compounding, bounds.electra,
     bounds.small, conditions.positive.increment, conditions.positive.hysteresis,

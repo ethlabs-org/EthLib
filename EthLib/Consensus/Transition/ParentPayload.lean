@@ -83,6 +83,18 @@ def ExecutionRequests.toGloas (requests : ExecutionRequests preset fork)
   validatorPqRegistrations := fun heze => absurd heze (by decide)
   builderPqRegistrations := fun heze => absurd heze (by decide)
 
+/-- The deposit requests of a payload that the next block applies: none from Izar.
+
+Izar removes deposits, those of a payload from before the upgrade included. -/
+def ExecutionRequests.appliedDeposits (requests : ExecutionRequests preset fork) :
+    Array DepositRequest :=
+  if .pq ≤ fork then #[] else requests.deposits.data
+
+/-- From Gloas: the builder deposit requests that the next block applies: none from Izar. -/
+def ExecutionRequests.appliedBuilderDeposits (requests : ExecutionRequests preset fork)
+    (gloas : .glamsterdam ≤ fork) : Array BuilderDepositRequest :=
+  if .pq ≤ fork then #[] else (requests.builderDeposits gloas).data
+
 /-- From Gloas: the position of the pending payment of the block at a slot, if it has one.
 
 The position is read against the epoch of the state.
@@ -128,6 +140,8 @@ def settleParentPayment (state : BeaconState preset fork) (gloas : .glamsterdam 
 
 The registrations of validators run first, then those of builders.
 
+From Izar a validator's registration is a late one, and those of builders are ignored.
+
 Before Heze nothing changes. -/
 def processParentPqRegistrations (state : BeaconState preset fork)
     (requests : ExecutionRequests preset fork) :
@@ -137,6 +151,9 @@ def processParentPqRegistrations (state : BeaconState preset fork)
       (processValidatorPqRegistrationRequest · heze ·) state
     (requests.builderPqRegistrations heze.1).data.foldlM
       (processBuilderPqRegistrationRequest · heze ·) state
+  else if pq : .pq ≤ fork then
+    (requests.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.foldlM
+      (processValidatorPqRegistrationRequestIzar · pq ·) state
   else return state
 
 /-- From Gloas: the state after the requests of the parent payload. -/
@@ -148,18 +165,16 @@ def processParentRequests (config : Config) (checks : SignatureChecks)
   -- The deposit requests run first, then the withdrawal and consolidation requests.
   --
   -- They run at the slot of the new block, not that of the parent.
-  let state ← requests.deposits.data.foldlM (processDepositRequest · electra ·) state
+  let state ← requests.appliedDeposits.foldlM (processDepositRequest · electra ·) state
   let state ← requests.withdrawals.data.foldlM (processWithdrawalRequest config · electra ·) state
   let state ←
     requests.consolidations.data.foldlM (processConsolidationRequest config · electra ·) state
   -- The builder deposit requests follow, then the builder exit requests, as EIP-8282 specifies.
-  let state ← (requests.builderDeposits gloas).data.foldlM
+  let state ← (requests.appliedBuilderDeposits gloas).foldlM
     (processBuilderDepositRequest config checks · gloas ·) state
   let state ←
     (requests.builderExits gloas).data.foldlM (processBuilderExitRequest config · gloas ·) state
-  -- At Heze the PQ registrations follow.
-  --
-  -- Izar keeps their lists but does not process them.
+  -- From Heze the PQ registrations follow.
   processParentPqRegistrations state requests
 
 /-- From Gloas: the state after the payload of a full parent, given its requests.

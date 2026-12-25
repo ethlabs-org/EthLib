@@ -1126,9 +1126,13 @@ private theorem blockKeeps_prefixStage {k : EpochStage} (member : k ∈ EpochSta
     · exact edge ▸ BlockKeeps.refl _
   · split at edge
     · unfold processPendingDepositsAtFork at edge
-      exact processPendingDeposits_of BlockKeeps BlockKeeps.refl (fun one two => one.trans two)
-        (fun applied => blockKeeps_applyPendingDeposit applied)
-        (fun _ _ _ => BlockKeeps.of_validators) edge
+      split at edge
+      · exact processPendingDepositsIzar_of BlockKeeps BlockKeeps.refl
+          (fun one two => one.trans two) (fun added => blockKeeps_addValidatorToRegistry added)
+          (fun _ _ _ => BlockKeeps.of_validators) edge
+      · exact processPendingDeposits_of BlockKeeps BlockKeeps.refl (fun one two => one.trans two)
+          (fun applied => blockKeeps_applyPendingDeposit applied)
+          (fun _ _ _ => BlockKeeps.of_validators) edge
     · exact edge ▸ BlockKeeps.refl _
   · split at edge
     · exact blockKeeps_processPendingConsolidations edge
@@ -1709,30 +1713,43 @@ theorem upgradeDue_izar_epoch {heze : BeaconState preset .hegota}
     beq_iff_eq] at due
   exact due.2
 
-/-- The direct upgrade to Izar keeps the size of the registry.
+/-- The direct upgrade to Izar adds at most one validator for each pending deposit.
 
-It also gives the slashed flag and the epochs of each validator.
+It also gives the slashed flag and the epochs of each old validator.
 
 `upgradeNext_validators_of_pq` explains them. -/
 theorem upgradeToIzar1880_validators {pre : BeaconState preset .hegota}
+    -- The upgrade from Heze takes `pre` to `post` at Izar.
     {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
+    -- The current epoch of `pre` plus the unregistered withdrawal delay fits 64 bits.
     (getCurrentEpoch pre).toNat + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
         2 ^ 64 ∧
-      post.validators.data.size = pre.validators.data.size ∧
+      -- The upgrade keeps every validator of `pre`.
+      (pre.validators.data.size ≤ post.validators.data.size ∧
+        -- It adds at most one validator for each pending deposit of `pre`.
+        post.validators.data.size ≤
+          pre.validators.data.size + (pre.pendingDeposits (by decide)).data.size) ∧
+      -- Take a validator `v` of `pre` and the validator `w` at its index after the upgrade.
       ∀ (i : Nat) (v w : Validator), pre.validators.data[i]? = some v →
         post.validators.data[i]? = some w →
+        -- A legacy validator takes the exit dates of the upgrade, and any other keeps its own.
         let dates := if IzarUpgrade.legacy v w then
           legacyValidatorExit (getCurrentEpoch pre)
             (getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) v v
           else v
+        -- The upgrade keeps the slashed flag.
         w.slashed = v.slashed ∧
+          -- It keeps the epoch of activation eligibility.
           w.activationEligibilityEpoch = v.activationEligibilityEpoch ∧
+          -- It keeps the activation epoch.
           w.activationEpoch = v.activationEpoch ∧
+          -- The exit and withdrawable epochs are those dates.
           w.exitEpoch = dates.exitEpoch ∧ w.withdrawableEpoch = dates.withdrawableEpoch := by
+  have grown := upgradeToIzar1880_validators_size ok
   simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
     Except.ok.injEq] at ok
   obtain ⟨epoch, epochOk, vs, vsOk, ⟨builders, payments, withdrawals⟩, -, first, firstOk, moved,
-    movedOk, pending, -, partials, -, exited, exitedOk, updated, updatedOk, sets, setsOk,
+    movedOk, partials, -, exited, exitedOk, applied, leftoversOk, updated, updatedOk, sets, setsOk,
     lookahead, -, window, -, rfl⟩ := ok
   have current : epoch = getCurrentEpoch pre := by
     simp only [liftArith, mapError_ok_iff] at epochOk
@@ -1768,13 +1785,9 @@ theorem upgradeToIzar1880_validators {pre : BeaconState preset .hegota}
   obtain ⟨exitedSize, exits⟩ := legacyValidatorExitsWith_ok_iff.mp exitedOk
   have setsEq : sets.validators.data = updated.validators.data := by
     rw [upgradeAttestingSets_frame setsOk]
-  have updatedSize : updated.validators.data.size = exited.size :=
-    (sameSizes_processEffectiveBalanceUpdates updatedOk).1
   have movedSize : moved.validators.data.size = pre.validators.data.size := by
     rw [movedEq, firstEq, Array.size_map, upgradeValidatorsToIzar_size vsOk]
-  refine ⟨fits, ?_, fun i v w found read => ?_⟩
-  · change sets.validators.data.size = _
-    rw [setsEq, updatedSize, exitedSize, movedSize]
+  refine ⟨fits, grown, fun i v w found read => ?_⟩
   change sets.validators.data[i]? = some w at read
   rw [setsEq] at read
   have inside : i < moved.validators.data.size := by
@@ -1783,10 +1796,13 @@ theorem upgradeToIzar1880_validators {pre : BeaconState preset .hegota}
   obtain ⟨old, oldFound, notLegacy, isLegacy⟩ := exits i inside
   obtain rfl := Option.some.inj (found.symm.trans oldFound)
   have exitInside : i < exited.size := by omega
-  -- The final pass writes only the effective balance.
+  -- The leftover deposits keep this validator, and the final pass writes only its balance.
+  have appliedEq : applied.validators.data[i]? = some (exited[i]'exitInside) :=
+    ((IzarUpgrade.processLegacyDeposits_frame leftoversOk).getElem? exitInside).trans
+      (Array.getElem?_eq_getElem exitInside)
   obtain ⟨_, balance, _, _, -, written, -⟩ :=
     (IzarEffectiveBalance.processEffectiveBalanceUpdates_ok updatedOk).2 i
-      (exited[i]'exitInside) (Array.getElem?_eq_getElem exitInside)
+      (exited[i]'exitInside) appliedEq
   obtain rfl := Option.some.inj (read.symm.trans written)
   -- The converted record has the flag and the dates of the Heze validator.
   have vsInside : i < vs.size := by
@@ -1822,7 +1838,9 @@ theorem upgradeToIzar1880_validators {pre : BeaconState preset .hegota}
       | exact ⟨slashed, eligibility, activation, exit, withdraw⟩
       | exact ⟨slashed, eligibility, activation, rfl, rfl⟩
 
-/-- The upgrade to Izar starts from Heze, keeps the registry's size and sets each validator's dates.
+/-- The upgrade to Izar starts from Heze and sets the dates of each validator there.
+
+It may add validators at the end of the registry, at most one for each pending deposit.
 
 It keeps the slashed flag and both activation epochs.
 
@@ -1833,25 +1851,61 @@ It takes the exit and withdrawable epochs of `legacyValidatorExit`; any other ke
 The upgrade also writes keys, addresses, thresholds and balances, which this theorem leaves out. -/
 theorem upgradeNext_validators_of_pq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    -- The next upgrade takes `pre` to `post`, at Izar or later.
     (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
+    -- The state `pre` is a Heze state `state`.
     ∃ state : BeaconState preset .hegota, pre = ⟨.hegota, state⟩ ∧
+      -- The current epoch of `state` plus the unregistered withdrawal delay fits 64 bits.
       (getCurrentEpoch state).toNat +
           config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 ∧
-      post.val.state.validators.data.size = state.validators.data.size ∧
+      -- The upgrade keeps every validator of `state`.
+      (state.validators.data.size ≤ post.val.state.validators.data.size ∧
+        -- It adds at most one validator for each pending deposit of `state`.
+        post.val.state.validators.data.size ≤
+          state.validators.data.size + (state.pendingDeposits (by decide)).data.size) ∧
+      -- Take a validator `v` of `state` and the validator `w` at its index after the upgrade.
       ∀ (i : Nat) (v w : Validator), state.validators.data[i]? = some v →
         post.val.state.validators.data[i]? = some w →
+        -- A legacy validator takes the exit dates of the upgrade, and any other keeps its own.
         let dates := if IzarUpgrade.legacy v w then
           legacyValidatorExit (getCurrentEpoch state)
             (getCurrentEpoch state + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) v v
           else v
+        -- The upgrade keeps the slashed flag.
         w.slashed = v.slashed ∧
+          -- It keeps the epoch of activation eligibility.
           w.activationEligibilityEpoch = v.activationEligibilityEpoch ∧
+          -- It keeps the activation epoch.
           w.activationEpoch = v.activationEpoch ∧
+          -- The exit and withdrawable epochs are those dates.
           w.exitEpoch = dates.exitEpoch ∧ w.withdrawableEpoch = dates.withdrawableEpoch := by
   obtain ⟨state, upgraded, rfl, reached, ok⟩ := upgradeNext_toPq computed pq
   refine ⟨state, rfl, ?_⟩
   rw [reached]
   exact upgradeToIzar1880_validators ok
+
+/-- What the upgrade to Izar gives each validator that it adds, one of a leftover deposit.
+
+It is not slashed and never activates, and it has exited at the upgrade epoch. -/
+theorem upgradeNext_new_of_pq {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    -- The next upgrade takes `pre` to `post`, at Izar or later.
+    (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) {i : Nat}
+    -- The index `i` is past the registry of `pre`.
+    (new : pre.state.validators.data.size ≤ i) {w : Validator}
+    -- The validator at `i` after the upgrade is `w`.
+    (found : post.val.state.validators.data[i]? = some w) :
+    -- It is not slashed, and it is never eligible for activation.
+    w.slashed = false ∧ w.activationEligibilityEpoch = FAR_FUTURE_EPOCH ∧
+      -- It never activates, and it exits at the current epoch of `pre`.
+      w.activationEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = getCurrentEpoch pre.state ∧
+      -- It can withdraw at that epoch plus the withdrawal delay, which does not overflow.
+      Uint64.addChecked (getCurrentEpoch pre.state) config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY =
+        .ok w.withdrawableEpoch := by
+  obtain ⟨state, upgraded, rfl, reached, ok⟩ := upgradeNext_toPq computed pq
+  rw [reached] at found
+  obtain ⟨_, _, _, -, delay, rfl⟩ := upgradeToIzar1880_new ok new found
+  exact ⟨rfl, rfl, rfl, rfl, delay⟩
 
 /-- One step of a chain never shrinks the registry, nor moves the current epoch back.
 
@@ -2402,12 +2456,12 @@ private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBe
       exact (starts i v z before middle unset fun far => set (equal.trans far)).elim .inl
         fun unactivated => .inr (.inr unactivated)
     rw [same] at later
-    -- The upgrade to Izar keeps the registry's size, so the index was in the Heze registry.
-    have inside : i < heze.validators.data.size := by
-      have size : post.validators.data.size = heze.validators.data.size :=
-        (upgradeToIzar1880_validators ok).2.1
-      rw [← size]
-      exact (Array.getElem?_eq_some_iff.mp later).1
+    -- A validator of a leftover deposit exits at the upgrade epoch.
+    by_cases inside : i < heze.validators.data.size
+    case neg =>
+      obtain ⟨_, _, _, -, -, rfl⟩ := upgradeToIzar1880_new ok (Nat.le_of_not_lt inside) later
+      exact .inr (.inl ⟨advanced, heze, post, advancedOk, path, due,
+        Nat.lt_of_le_of_lt early (by decide), izar, ok, rfl⟩)
     by_cases still : heze.validators.data[i].exitEpoch = FAR_FUTURE_EPOCH
     · -- With no exit before it, the upgrade exits the validator at the upgrade epoch.
       have dates := (upgradeToIzar1880_validators ok).2.2 i _ _

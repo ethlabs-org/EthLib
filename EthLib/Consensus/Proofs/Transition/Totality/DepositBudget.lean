@@ -149,7 +149,7 @@ theorem Run.chainReaches {limits : BlockLimits} {budget : Nat} {x : ForkedBeacon
         exact ChainReaches.block reach blockBounded (by rw [diff]; exact sig)
           (fun steps below r rOk _ _ _ pq => absurd pq (Nat.not_le_of_lt
             (fork_lt_pq_of_prefix (by omega) rOk adv early)))
-          (fun pq => absurd pq (Nat.not_le_of_lt early)) computed
+          (fun pq => absurd pq (Nat.not_le_of_lt early)) (.of_lt_pq early _ _) computed
 
 /-! ## The effective balances within the budget -/
 

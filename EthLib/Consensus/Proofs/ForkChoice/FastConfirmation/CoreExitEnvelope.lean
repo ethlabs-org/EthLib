@@ -68,7 +68,7 @@ theorem Run.scheduledCap_kept {g : ForkedBeaconState preset} {s : BeaconState pr
       have history := pre.append path
       have sets := history.attestingSetsWellFormed lookahead
         (.of_lt (by rw [genesis.phase0]; decide) _)
-      obtain ⟨_, conv, _, _, _, _, _, _, _, _, _, ledger, -⟩ :=
+      obtain ⟨_, _, conv, _, _, _, _, _, _, _, _, _, ledger, -⟩ :=
         BlockCredits.block_balances sets
           (history.invariant genesis.invariant).balancesMatch blockRun.processedOk
       -- A conversion would change a noncompounding source into a compounding validator.

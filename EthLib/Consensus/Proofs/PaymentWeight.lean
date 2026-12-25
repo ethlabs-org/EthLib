@@ -150,12 +150,15 @@ private theorem paymentSide_upgradeToIzar1880 {pre : BeaconState preset .hegota}
     (upgradeFrame_upgradeToIzar1880 upgraded).slot]
   rfl
 
-/-- The upgrade to Izar keeps the participation flags of both epochs. -/
+/-- The upgrade to Izar keeps the participation flags of both epochs.
+
+A validator that it adds starts with no flag. -/
 private theorem recentParticipation_upgradeToIzar1880 {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (upgraded : upgradeToIzar1880 config pre = .ok post)
     (current : Bool) :
-    (recentParticipation post (by decide) current).data =
-      (recentParticipation pre (by decide) current).data := by
+    Appended pre.validators.data.size post.validators.data.size
+      (recentParticipation pre (by decide) current).data
+      (recentParticipation post (by decide) current).data := by
   obtain ⟨previousFlags, currentFlags⟩ := upgradeToIzar1880_participation upgraded
   cases current
   · exact previousFlags
@@ -1028,7 +1031,9 @@ private theorem step_weight
           refine held.imp id (And.imp id fun marks v member _ current side => ?_)
           rw [paymentSide_upgradeToIzar1880 upgradedOk] at side
           obtain ⟨flags, inside⟩ := marks v member (by decide) current side
-          exact ⟨by rw [recentParticipation_upgradeToIzar1880 upgradedOk]; exact flags,
+          exact ⟨by
+            rw [(recentParticipation_upgradeToIzar1880 upgradedOk current).below _ inside]
+            exact flags,
             Nat.lt_of_lt_of_le inside (upgradeFrame_upgradeToIzar1880 upgradedOk).registryGrows⟩
         · refine Or.inl ?_
           rw [weightAt_eq_slotPayment, cleared]
@@ -1976,8 +1981,10 @@ private theorem step_gains
           refine held.imp id (And.imp id fun back v voted => back v ?_)
           obtain ⟨_, current, flags, side, found, nonzero⟩ := voted
           rw [paymentSide_upgradeToIzar1880 upgradedOk] at side
-          rw [recentParticipation_upgradeToIzar1880 upgradedOk] at found
-          exact ⟨by decide, current, flags, side, found, nonzero⟩
+          -- A validator that the upgrade adds has no flag set.
+          have old := ((recentParticipation_upgradeToIzar1880 upgradedOk current).above _ flags
+            found).resolve_right fun zero => nonzero zero.1
+          exact ⟨by decide, current, flags, side, old, nonzero⟩
         · exact Or.inl cleared)
       (forked := ⟨u.fork, advanced⟩)
       (fun gloas' => slot_payment gloas' advancedOk slot)

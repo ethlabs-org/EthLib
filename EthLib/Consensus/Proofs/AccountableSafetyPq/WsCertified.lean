@@ -99,8 +99,8 @@ theorem accountable_of_certifiedWindowPq {g x a b : ForkedBeaconState preset}
     LegacyKeyCollision shared.legacyKeys := by
   rcases accountable_share_direct shared left right parameters genesis possessed
     caps raised window order fits
-    bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
-    core with bound | collision
+    bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered
+    conflict core with bound | collision
   · rcases bound with direct | hashes
     · set high := b.state.finalizedCheckpoint.epoch.toNat
       refine .inl (.inl (certified_of_charges
@@ -177,8 +177,8 @@ theorem accountable_of_certifiedWindowPqAt {g x a b : ForkedBeaconState preset}
     LegacyKeyCollision shared.legacyKeys := by
   rcases accountable_share_directAt shared left right parameters genesis possessed
     caps raised window order fits
-    bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
-    core A ceilingLeft ceilingRight with bound | collision
+    bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered
+    conflict core A ceilingLeft ceilingRight with bound | collision
   · rcases bound with direct | hashes
     · set high := b.state.finalizedCheckpoint.epoch.toNat
       refine .inl (.inl (certified_of_charges
@@ -273,8 +273,8 @@ theorem accountable_of_certifiedWindowPqNetAt {g x a b : ForkedBeaconState prese
   · exact .inr keys
   rcases accountable_share_direct_netAt shared left right parameters genesis possessed
     caps raised window order
-    fits bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
-    core A ceilingLeft ceilingRight with bound | collision
+    fits bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB
+    ordered conflict core A ceilingLeft ceilingRight with bound | collision
   · rcases bound with direct | hashes
     · set high := b.state.finalizedCheckpoint.epoch.toNat
       have queued := Run.windowQueuedCoreExitStake_le_queueBoundAt genesis caps raised window

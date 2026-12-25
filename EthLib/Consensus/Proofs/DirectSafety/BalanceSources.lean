@@ -531,6 +531,54 @@ private theorem depositStep_bounds {fork : Fork} {s t : BeaconState preset fork}
     · rw [read i]
       simp [actualBalanceAt, pushed.2, Array.getElem?_push, apart]
 
+/-- A fold of deposit steps raises few balances, by at most the amounts of its deposits. -/
+private theorem deposit_steps_rises {fork : Fork}
+    {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)}
+    -- Each application of a deposit is a deposit step.
+    (stepOk : ∀ {a b : BeaconState preset fork} {d : PendingDeposit},
+      applyOne a d = .ok b → DepositStep a d b)
+    -- The registry and the balances of `s` have one entry for each validator.
+    (ds : List PendingDeposit) (s t : BeaconState preset fork) (hm : BalancesMatch s)
+    -- Folding the deposits `ds` from `s` gives `t`.
+    (ok : ds.foldlM applyOne s = .ok t) :
+    -- No balance falls from `s` to `t`.
+    balanceDebits s t = 0 ∧
+      -- The balances rise by at most the amounts of the deposits.
+      balanceCredits s t ≤ (ds.map fun d => d.amount.toNat).sum ∧
+      -- The balances do not shrink.
+      s.balances.data.size ≤ t.balances.data.size ∧
+      -- At most one balance rises for each deposit.
+      ((Finset.range t.balances.data.size).filter fun i =>
+        actualBalanceAt ⟨fork, s⟩ i < actualBalanceAt ⟨fork, t⟩ i).card ≤ ds.length := by
+  induction ds generalizing s with
+  | nil =>
+    cases ok
+    simp [balanceCredits, balanceDebits]
+  | cons d ds ih =>
+    simp only [List.foldlM_cons, bind_ok_iff] at ok
+    obtain ⟨u, first, last⟩ := ok
+    obtain ⟨hu, a1, a2, sizes, j, kept⟩ := depositStep_bounds hm (stepOk first)
+    have b := ih u hu last
+    have credits := credits_triangle_growing s u t b.2.2.1
+    have debits := debits_triangle_growing s u t sizes
+    have subset : ((Finset.range t.balances.data.size).filter fun i =>
+        actualBalanceAt ⟨fork, s⟩ i < actualBalanceAt ⟨fork, t⟩ i) ⊆
+        insert j ((Finset.range t.balances.data.size).filter fun i =>
+          actualBalanceAt ⟨fork, u⟩ i < actualBalanceAt ⟨fork, t⟩ i) := by
+      intro i member
+      rw [Finset.mem_filter] at member
+      rw [Finset.mem_insert, Finset.mem_filter]
+      by_cases rise : actualBalanceAt ⟨fork, u⟩ i < actualBalanceAt ⟨fork, t⟩ i
+      · exact .inr ⟨member.1, rise⟩
+      · left
+        by_contra apart
+        have := kept i apart
+        omega
+    have count := (Finset.card_le_card subset).trans (Finset.card_insert_le _ _)
+    simp only [List.map_cons, List.sum_cons, List.length_cons]
+    exact ⟨by omega, by omega, sizes.trans b.2.2.1, by omega⟩
+
 /-- A pass whose every deposit is a deposit step raises few balances, by at most what it uses. -/
 private theorem pending_deposit_rises_of
     -- The states before and after the pass.
@@ -553,43 +601,8 @@ private theorem pending_deposit_rises_of
       ((Finset.range t.balances.data.size).filter fun i =>
         actualBalanceAt ⟨fork, s⟩ i < actualBalanceAt ⟨fork, t⟩ i).card ≤
           preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
-  have fold (ds : List PendingDeposit) (s t : BeaconState preset fork)
-      (hm : BalancesMatch s)
-      (ok : ds.foldlM applyOne s = .ok t) :
-      balanceDebits s t = 0 ∧
-        balanceCredits s t ≤ (ds.map fun d => d.amount.toNat).sum ∧
-        s.balances.data.size ≤ t.balances.data.size ∧
-        ((Finset.range t.balances.data.size).filter fun i =>
-          actualBalanceAt ⟨fork, s⟩ i < actualBalanceAt ⟨fork, t⟩ i).card ≤ ds.length := by
-    induction ds generalizing s with
-    | nil =>
-      cases ok
-      simp [balanceCredits, balanceDebits]
-    | cons d ds ih =>
-      simp only [List.foldlM_cons, bind_ok_iff] at ok
-      obtain ⟨u, first, last⟩ := ok
-      obtain ⟨hu, a1, a2, sizes, j, kept⟩ := depositStep_bounds hm (stepOk first)
-      have b := ih u hu last
-      have credits := credits_triangle_growing s u t b.2.2.1
-      have debits := debits_triangle_growing s u t sizes
-      have subset : ((Finset.range t.balances.data.size).filter fun i =>
-          actualBalanceAt ⟨fork, s⟩ i < actualBalanceAt ⟨fork, t⟩ i) ⊆
-          insert j ((Finset.range t.balances.data.size).filter fun i =>
-            actualBalanceAt ⟨fork, u⟩ i < actualBalanceAt ⟨fork, t⟩ i) := by
-        intro i member
-        rw [Finset.mem_filter] at member
-        rw [Finset.mem_insert, Finset.mem_filter]
-        by_cases rise : actualBalanceAt ⟨fork, u⟩ i < actualBalanceAt ⟨fork, t⟩ i
-        · exact .inr ⟨member.1, rise⟩
-        · left
-          by_contra apart
-          have := kept i apart
-          omega
-      have count := (Finset.card_le_card subset).trans (Finset.card_insert_le _ _)
-      simp only [List.map_cons, List.sum_cons, List.length_cons]
-      exact ⟨by omega, by omega, sizes.trans b.2.2.1, by omega⟩
   obtain ⟨run, rfl⟩ := processPendingDeposits_applied ok
-  have bounds := fold run.applied s run.next «matches» run.applies
+  have bounds := deposit_steps_rises stepOk run.applied s run.next «matches» run.applies
   have amounts := (run.perm.map (fun d => d.amount.toNat)).sum_eq
   -- Postponed deposits return to the queue, so only applied amounts are consumed.
   have consumed : consumedDeposits s run.result electra =
@@ -614,18 +627,55 @@ theorem pending_deposit_rises {fork : Fork} (s t : BeaconState preset fork)
           preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat :=
   pending_deposit_rises_of s t «matches» electra depositStep_applyPendingDeposit ok
 
-/-- At every fork, the executed pending-deposit stage raises few balances.
+/-- From Izar, the pending deposits raise few balances, by at most what they use.
 
-From b002504af every fork runs the same pass, whose registration writes no balance. -/
-theorem pending_deposit_rises_atFork {fork : Fork} (s t : BeaconState preset fork)
-    («matches» : BalancesMatch s)
-    (electra : .pectra ≤ fork)
-    (ok : processPendingDepositsAtFork config checks s electra = .ok t) :
+Each deposit creates one validator, and an epoch applies a bounded number of them. -/
+private theorem pending_deposit_rises_izar {fork : Fork} (s t : BeaconState preset fork)
+    («matches» : BalancesMatch s) (electra : .pectra ≤ fork)
+    (ok : processPendingDepositsIzar s electra = .ok t) :
     balanceDebits s t = 0 ∧ balanceCredits s t ≤ consumedDeposits s t electra ∧
       ((Finset.range t.balances.data.size).filter fun i =>
         actualBalanceAt ⟨fork, s⟩ i < actualBalanceAt ⟨fork, t⟩ i).card ≤
-          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat :=
-  pending_deposit_rises s t «matches» electra ok
+          preset.MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR.toNat := by
+  obtain ⟨slot, applied, pending, -, fold, rest, rfl⟩ := processPendingDepositsIzar_ok ok
+  have bounds := deposit_steps_rises (fun added => .inr (.inr ⟨_, _, _, _, added, rfl, rfl⟩))
+    _ s applied «matches» fold
+  -- The queue is the ready deposits, then the queue that stays.
+  have consumed : consumedDeposits s { applied with pendingDeposits := fun _ => pending } electra =
+      ((readyPendingDeposits s electra slot).map fun d => d.amount.toNat).sum := by
+    unfold consumedDeposits
+    rw [← readyPendingDeposits_append (electra := electra) (finalizedSlot := slot), rest]
+    simp only [List.map_append, List.sum_append]
+    omega
+  rw [consumed]
+  exact ⟨bounds.1, bounds.2.1, bounds.2.2.2.trans (List.length_take_le _ _)⟩
+
+/-- At every fork, the executed pending-deposit stage raises few balances.
+
+Izar has a limit of its own on the pending deposits of an epoch. -/
+theorem pending_deposit_rises_atFork {fork : Fork} (s t : BeaconState preset fork)
+    -- The registry and the balances of `s` have one entry for each validator.
+    («matches» : BalancesMatch s)
+    -- The state is at Electra or later.
+    (electra : .pectra ≤ fork)
+    -- The pending-deposits stage of the fork takes `s` to `t`.
+    (ok : processPendingDepositsAtFork config checks s electra = .ok t) :
+    -- No balance falls, and the balances rise by at most the deposits that the stage consumed.
+    balanceDebits s t = 0 ∧ balanceCredits s t ≤ consumedDeposits s t electra ∧
+      -- The number of balances that rise is at most the limit of pending deposits per epoch.
+      ((Finset.range t.balances.data.size).filter fun i =>
+        actualBalanceAt ⟨fork, s⟩ i < actualBalanceAt ⟨fork, t⟩ i).card ≤
+          -- From Izar that limit is the one of Izar.
+          (if .pq ≤ fork then preset.MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR
+            else preset.MAX_PENDING_DEPOSITS_PER_EPOCH).toNat := by
+  unfold processPendingDepositsAtFork at ok
+  split at ok
+  · rename_i pq
+    rw [ite_eq_left pq]
+    exact pending_deposit_rises_izar s t «matches» electra ok
+  · rename_i before
+    rw [ite_eq_right before]
+    exact pending_deposit_rises s t «matches» electra ok
 
 /-- This covers top-ups and withdrawn-key exceptions without charging an unprocessed queue. -/
 theorem pending_deposit_bound {fork : Fork} (s t : BeaconState preset fork)
@@ -934,44 +984,28 @@ theorem activeNotWithdrawable_processRegistryUpdates {fork : Fork} (pq : .pq ≤
           rw [this]; exact late) step))
     (.refl _) computed
 
-/-- A pending deposit keeps the order.
-
-A credit keeps the validators, and a new validator is not yet active.
-
-A registration writes only the registrations. -/
-private theorem settledKept_applyPendingDeposit {fork : Fork} {deposit : PendingDeposit}
-    {a b : BeaconState preset fork}
-    (computed : applyPendingDeposit config checks a deposit = .ok b) : SettledKept a b :=
-  applyPendingDeposit_of SettledKept SettledKept.refl (fun one two => one.trans two)
-    (fun raise => .of_validators (by rw [increaseBalance_validators raise])
-      (by obtain ⟨_, set⟩ := increaseBalance_ok raise; exact setBalance_slot set))
-    (fun add => by
-      have pushed := addValidatorToRegistry_validators_eq_push add
-      -- The new validator has no activation epoch, so it is active in no epoch.
-      refine .of_each (activeStep_addValidatorToRegistry add).1 fun i w read before => ?_
-      rw [pushed, Array.getElem?_push] at read
-      split at read
-      · rw [Option.some.injEq] at read
-        subst read
-        exact settled_of_far rfl _
-      · exact before w read)
-    (fun _ added position read _ written => by
-      -- From PQ the exit write touches only the validator just added, which never activated.
-      obtain ⟨inside, rfl⟩ := setValidator_ok written
-      refine SettledKept.put inside fun _ => settled_of_far ?_ _
-      rw [getValidator_eq_ok_iff, addValidatorToRegistry_validators_eq_push added, position,
-        Array.getElem?_push_size, Option.some.injEq] at read
-      subst read
-      simp [validatorOfDeposit, validatorOfRounded]) computed
+/-- A new validator keeps the order: it has no activation epoch, so it is active in no epoch. -/
+private theorem settledKept_addValidatorToRegistry {fork : Fork} {a b : BeaconState preset fork}
+    {pubkey : BLSPubkey} {credentials : Bytes32} {amount : Gwei} {xmssPubkey : XMSSPubkey}
+    {vrfRoot : VRFRoot}
+    (add : addValidatorToRegistry a pubkey credentials amount xmssPubkey vrfRoot = .ok b) :
+    SettledKept a b := by
+  refine .of_each (activeStep_addValidatorToRegistry add).1 fun i w read before => ?_
+  rw [addValidatorToRegistry_validators_eq_push add, Array.getElem?_push] at read
+  split at read
+  · rw [Option.some.injEq] at read
+    subst read
+    exact settled_of_far rfl _
+  · exact before w read
 
 /-- From PQ, the pending deposits keep `ActiveNotWithdrawable`. -/
-theorem activeNotWithdrawable_processPendingDepositsAtFork {fork : Fork} (_pq : .pq ≤ fork)
+theorem activeNotWithdrawable_processPendingDepositsAtFork {fork : Fork} (pq : .pq ≤ fork)
     {electra : .pectra ≤ fork} {a b : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks a electra = .ok b) :
     b.slot = a.slot ∧ (ActiveNotWithdrawable a → ActiveNotWithdrawable b) := by
-  unfold processPendingDepositsAtFork at computed
-  exact processPendingDeposits_of SettledKept SettledKept.refl (fun one two => one.trans two)
-    (fun step => settledKept_applyPendingDeposit step)
+  rw [processPendingDepositsAtFork_of_pq _ _ _ _ pq] at computed
+  exact processPendingDepositsIzar_of SettledKept SettledKept.refl (fun one two => one.trans two)
+    (fun add => settledKept_addValidatorToRegistry add)
     (fun _ _ _ => .of_validators rfl rfl) computed
 
 /-- Withdrawals debit at most their amounts, and credit nothing.

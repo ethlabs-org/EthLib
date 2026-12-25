@@ -126,7 +126,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
     (room : .glamsterdam ≤ fork →
         -- The room covers a full deposit pass in each epoch through the one after the horizon.
         anchorState.validators.data.size +
-          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+          maxPendingDepositsPerEpoch preset *
             (horizon.toNat + 1 - (getCurrentEpoch anchorState).toNat) ≤
         -- The sum is at most the registry limit, which from Gloas the type alone does not enforce.
         preset.VALIDATOR_REGISTRY_LIMIT.toNat)
@@ -251,7 +251,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads [DecidablePred (· ∈ J)]
     fun gloas => anchorRegistryRoom_of_next (room gloas)
   -- Before Izar the run derives no legacy key, which removes the collision alternative.
   rcases (e.callInvariant_of_run pre
-      (pre.registrationsPossessed_of_uncrossed (.of_lt_izar before)) rfl anchorGenesis sync slots
+      (pre.registrationsPossessed_of_lt_izar before) rfl anchorGenesis sync slots
       minLookahead exitWindow ring roomAt weights supply (fun pq => absurd pq notPq)
       -- The receivers' windows are asked for only from PQ.
       (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ pq => absurd pq notPq)
@@ -335,7 +335,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_of_genesisRoom [DecidablePre
     -- From Gloas, an assumption on genesis: its registry leaves room for the deposits.
     (genesisRoom : .glamsterdam ≤ fork →
       -- The room covers each epoch and slot through the epoch after the horizon.
-      GenesisRegistryRoom preset g.state (horizon.toNat + 1))
+      GenesisRegistryRoom preset g.state pre.leftovers (horizon.toNat + 1))
     -- From Gloas the head weights of the configuration fit, as they do on mainnet and minimal.
     (weights : .glamsterdam ≤ fork → config.HeadWeightsFit preset (2 * 10 ^ 17))
     -- From Gloas, an assumption on the run: honest justified states bound each weak-head weight.
@@ -579,6 +579,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom preset anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
     -- The attesting sets at the PQ cap hold at most this stake, as on mainnet and minimal.
@@ -656,7 +658,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
   -- From PQ the run gives the quorum drift bound, since the anchor is past the Izar fork epoch.
   have drift : QuorumDriftWithin (e := e) horizon limit :=
     e.quorumDriftWithin_of_pq pq anchored initial anchorSlot slots fit.positive genesis pre room
-      upgraded forkWindow bounded
+      upgraded forkWindow bounded registered
       (by have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := exitWindow; omega)
       band (by omega) caps activation ringWindow (UInt64.lt_iff_toNat_lt.mp long) izarCap
       (by have := pqFits; rw [Nat.mul_assoc] at this; omega) delays
@@ -692,7 +694,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
       (pinExitTurnoverLaw_of_run genesis ringWindow exitWindow
         (by exact UInt64.lt_iff_toNat_lt.mp long))
       (PinMove.pinBalanceDriftWithin_of_pq pq genesis anchored initial upgraded
-        room bounded long exitWindow ring band withdrawDelay caps activation ringWindow delays
+        room bounded registered long exitWindow ring band withdrawDelay caps activation
+        ringWindow delays
         (izarCap (Nat.le_trans (by decide) pq)) vector)
       (pinRunLedgerLaw_of_genesis caps izarCap ringWindow (by
         have := UInt64.lt_iff_toNat_lt.mp long
@@ -809,10 +812,13 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead_of_genesis
     (genesisRoom : g.state.validators.data.size +
         preset.MAX_DEPOSITS.toNat *
           (((getCurrentEpoch anchorState).toNat + 1) * preset.SLOTS_PER_EPOCH.toNat) +
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-          max horizon.toNat (getCurrentEpoch anchorState).toNat ≤
+        maxPendingDepositsPerEpoch preset *
+          max horizon.toNat (getCurrentEpoch anchorState).toNat +
+        pre.leftovers ≤
       preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
     -- The attesting sets at the PQ cap hold at most this stake, as on mainnet and minimal.
@@ -892,10 +898,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead_of_genesis
     pq upgraded delays pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
     initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
     exitWindow ring long parameters half maxAligned params increment band delay withdrawDelay caps
-    activation ringWindow pqFits izarCap vector weights forkWindow bounded roots absent unslashed
-    stakeFits scoreFits enough terminal deepBalance order byzantine included windowsRead reference
-    caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations slotOk
-    nextOk followingOk
+    activation ringWindow pqFits izarCap vector weights forkWindow bounded registered roots
+    absent unslashed stakeFits scoreFits enough terminal deepBalance order byzantine included
+    windowsRead reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls
+    obligations slotOk nextOk followingOk
 
 /-- From PQ, the root stored by an honest call lies on each up-to-date honest head.
 
@@ -1023,6 +1029,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom preset anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
     -- The attesting sets at the PQ cap hold at most this stake, as on mainnet and minimal.
@@ -1097,8 +1105,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     votes prompt windows fit minLookahead exitWindow ring long parameters
     half maxAligned params increment
     band delay withdrawDelay caps activation ringWindow pqFits izarCap vector weights forkWindow
-    room bounded roots absent unslashed stakeFits scoreFits enough terminal deepBalance
-    order
+    room bounded registered roots absent unslashed stakeFits scoreFits enough terminal
+    deepBalance order
     byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq ringWindow fit slots pre genesis
       anchored initial anchorSlot bounded room absent)
@@ -1180,10 +1188,13 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_genesisRoom [Decidable
     (genesisRoom : g.state.validators.data.size +
         preset.MAX_DEPOSITS.toNat *
           (((getCurrentEpoch anchorState).toNat + 1) * preset.SLOTS_PER_EPOCH.toNat) +
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-          max horizon.toNat (getCurrentEpoch anchorState).toNat ≤
+        maxPendingDepositsPerEpoch preset *
+          max horizon.toNat (getCurrentEpoch anchorState).toNat +
+        pre.leftovers ≤
       preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
     -- The attesting sets at the PQ cap hold at most this stake, as on mainnet and minimal.
@@ -1256,10 +1267,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_genesisRoom [Decidable
     pq upgraded delays pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
     initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
     exitWindow ring long parameters half maxAligned params increment band delay withdrawDelay caps
-    activation ringWindow pqFits izarCap vector weights forkWindow bounded roots absent unslashed
-    stakeFits scoreFits enough terminal deepBalance order byzantine included heldAdvance reference
-    caller confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk
-    followingOk
+    activation ringWindow pqFits izarCap vector weights forkWindow bounded registered roots
+    absent unslashed stakeFits scoreFits enough terminal deepBalance order byzantine included
+    heldAdvance reference caller confirmationEpoch anchorEpochBefore upToDate atSlots calls
+    obligations slotOk nextOk followingOk
 end
 
 section
@@ -1350,6 +1361,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom Preset.mainnet anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
     (scoreFits : config.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
@@ -1428,8 +1441,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     band delay (by dsimp only [Config.withForkEpochs]; decide)
     caps activation RingWindow.mainnet windowVoterStakeFits_mainnet (fun _ => by decide)
     (by decide)
-    ⟨Config.headWeightsFit_mainnet.1, Config.headWeightsFit_mainnet.2⟩ forkWindow room bounded roots
-    absent unslashed
+    ⟨Config.headWeightsFit_mainnet.1, Config.headWeightsFit_mainnet.2⟩ forkWindow room bounded
+    registered roots absent unslashed
     checkpointStakeFits_mainnet
     scoreFits enough terminal deepBalance
     ⟨ExitChurnOrder.mainnet.1, ExitChurnOrder.mainnet.2, ExitChurnOrder.mainnet.3,
@@ -1495,9 +1508,15 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead_of
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- The genesis registry has at most `2^20` validators.
     (genesisSize : g.state.validators.data.size ≤ 2 ^ 20)
+    -- The upgrade to Izar adds at most `2^27` validators for leftover deposits.
+    --
+    -- The deposit contract takes at least 1 ETH a deposit, so more would need over `2^27` ETH.
+    (few : pre.leftovers ≤ 2 ^ 27)
     -- The anchor is within the horizon, which is below `2^30` epochs.
     (anchorWithin : getCurrentEpoch anchorState ≤ horizon) (small : horizon.toNat < 2 ^ 30)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
     (scoreFits : config.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
@@ -1566,13 +1585,14 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead_of
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
-    (room := AnchorRegistryRoom.of_genesis_mainnet genesis pre genesisSize anchorWithin small)
+    (room := AnchorRegistryRoom.of_genesis_mainnet genesis pre genesisSize few anchorWithin
+      small)
     scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
     initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
     exitWindow ring long parameters half maxAligned increment band delay caps activation forkWindow
-    bounded roots absent unslashed scoreFits enough terminal deepBalance byzantine included
-    windowsRead reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls
-    obligations slotOk nextOk followingOk
+    bounded registered roots absent unslashed scoreFits enough terminal deepBalance byzantine
+    included windowsRead reference caller counts confirmationEpoch anchorEpochBefore upToDate
+    atSlots calls obligations slotOk nextOk followingOk
 
 /-- On mainnet, from PQ the root stored by an honest call lies on each up-to-date honest head.
 
@@ -1650,6 +1670,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom Preset.mainnet anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
     (scoreFits : config.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
@@ -1716,7 +1738,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters
     half maxAligned
-    increment band delay caps activation forkWindow room bounded roots absent
+    increment band delay caps activation forkWindow room bounded registered roots absent
     unslashed scoreFits enough terminal deepBalance byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.mainnet fit slots pre
       genesis anchored initial anchorSlot bounded room absent)
@@ -1784,9 +1806,15 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_genesisRoom
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- The genesis registry has at most `2^20` validators.
     (genesisSize : g.state.validators.data.size ≤ 2 ^ 20)
+    -- The upgrade to Izar adds at most `2^27` validators for leftover deposits.
+    --
+    -- The deposit contract takes at least 1 ETH a deposit, so more would need over `2^27` ETH.
+    (few : pre.leftovers ≤ 2 ^ 27)
     -- The anchor is within the horizon, which is below `2^30` epochs.
     (anchorWithin : getCurrentEpoch anchorState ≤ horizon) (small : horizon.toNat < 2 ^ 30)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
     (scoreFits : config.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
@@ -1848,12 +1876,13 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_genesisRoom
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq_mainnet
-    (room := AnchorRegistryRoom.of_genesis_mainnet genesis pre genesisSize anchorWithin small)
+    (room := AnchorRegistryRoom.of_genesis_mainnet genesis pre genesisSize few anchorWithin
+      small)
     scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
     initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
     exitWindow ring long parameters half maxAligned increment band delay caps activation forkWindow
-    bounded roots absent unslashed scoreFits enough terminal deepBalance byzantine included
-    heldAdvance reference caller confirmationEpoch anchorEpochBefore upToDate atSlots calls
+    bounded registered roots absent unslashed scoreFits enough terminal deepBalance byzantine
+    included heldAdvance reference caller confirmationEpoch anchorEpochBefore upToDate atSlots calls
     obligations slotOk nextOk followingOk
 end
 
@@ -1945,6 +1974,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom Preset.minimal anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
     (scoreFits : config.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
@@ -2023,8 +2054,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     band delay (by dsimp only [Config.withForkEpochs]; decide)
     caps activation RingWindow.minimal windowVoterStakeFits_minimal (fun _ => by decide)
     (by decide)
-    ⟨Config.headWeightsFit_minimal.1, Config.headWeightsFit_minimal.2⟩ forkWindow room bounded roots
-    absent unslashed
+    ⟨Config.headWeightsFit_minimal.1, Config.headWeightsFit_minimal.2⟩ forkWindow room bounded
+    registered roots absent unslashed
     checkpointStakeFits_minimal
     scoreFits enough terminal deepBalance
     ⟨ExitChurnOrder.minimal.1, ExitChurnOrder.minimal.2, ExitChurnOrder.minimal.3,
@@ -2090,9 +2121,15 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead_of
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- The genesis registry has at most `2^20` validators.
     (genesisSize : g.state.validators.data.size ≤ 2 ^ 20)
+    -- The upgrade to Izar adds at most `2^27` validators for leftover deposits.
+    --
+    -- The deposit contract takes at least 1 ETH a deposit, so more would need over `2^27` ETH.
+    (few : pre.leftovers ≤ 2 ^ 27)
     -- The anchor is within the horizon, which is below `2^30` epochs.
     (anchorWithin : getCurrentEpoch anchorState ≤ horizon) (small : horizon.toNat < 2 ^ 30)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
     (scoreFits : config.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
@@ -2161,13 +2198,14 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead_of
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
-    (room := AnchorRegistryRoom.of_genesis_minimal genesis pre genesisSize anchorWithin small)
+    (room := AnchorRegistryRoom.of_genesis_minimal genesis pre genesisSize few anchorWithin
+      small)
     scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
     initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
     exitWindow ring long parameters half maxAligned increment band delay caps activation forkWindow
-    bounded roots absent unslashed scoreFits enough terminal deepBalance byzantine included
-    windowsRead reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls
-    obligations slotOk nextOk followingOk
+    bounded registered roots absent unslashed scoreFits enough terminal deepBalance byzantine
+    included windowsRead reference caller counts confirmationEpoch anchorEpochBefore upToDate
+    atSlots calls obligations slotOk nextOk followingOk
 
 /-- On minimal, from PQ the root stored by an honest call lies on each up-to-date honest head.
 
@@ -2245,6 +2283,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom Preset.minimal anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
     (scoreFits : config.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
@@ -2311,7 +2351,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters
     half maxAligned
-    increment band delay caps activation forkWindow room bounded roots absent
+    increment band delay caps activation forkWindow room bounded registered roots absent
     unslashed scoreFits enough terminal deepBalance byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.minimal fit slots pre
       genesis anchored initial anchorSlot bounded room absent)
@@ -2379,9 +2419,15 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_genesisRoom
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- The genesis registry has at most `2^20` validators.
     (genesisSize : g.state.validators.data.size ≤ 2 ^ 20)
+    -- The upgrade to Izar adds at most `2^27` validators for leftover deposits.
+    --
+    -- The deposit contract takes at least 1 ETH a deposit, so more would need over `2^27` ETH.
+    (few : pre.leftovers ≤ 2 ^ 27)
     -- The anchor is within the horizon, which is below `2^30` epochs.
     (anchorWithin : getCurrentEpoch anchorState ≤ horizon) (small : horizon.toNat < 2 ^ 30)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
     (scoreFits : config.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
@@ -2443,12 +2489,13 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_genesisRoom
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
   Execution.confirmedWalk_end_on_honest_heads_pq_minimal
-    (room := AnchorRegistryRoom.of_genesis_minimal genesis pre genesisSize anchorWithin small)
+    (room := AnchorRegistryRoom.of_genesis_minimal genesis pre genesisSize few anchorWithin
+      small)
     scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
     initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
     exitWindow ring long parameters half maxAligned increment band delay caps activation forkWindow
-    bounded roots absent unslashed scoreFits enough terminal deepBalance byzantine included
-    heldAdvance reference caller confirmationEpoch anchorEpochBefore upToDate atSlots calls
+    bounded registered roots absent unslashed scoreFits enough terminal deepBalance byzantine
+    included heldAdvance reference caller confirmationEpoch anchorEpochBefore upToDate atSlots calls
     obligations slotOk nextOk followingOk
 end
 

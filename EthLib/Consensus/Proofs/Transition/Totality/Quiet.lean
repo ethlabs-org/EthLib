@@ -285,10 +285,11 @@ private theorem upgradeNext_quiet {pre : ForkedBeaconState preset}
   | hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨after, afterOk, rfl⟩ := computed
-    -- The upgrade to Izar carries both lists of flags.
+    -- The upgrade to Izar carries both lists of flags, and adds zeros for its new validators.
     obtain ⟨previous, current⟩ := upgradeToIzar1880_participation afterOk
     exact quiet_of_flags (fork := .hegota) (fork' := .pq) (by decide) (by decide)
-      (kept_of_eq previous) (kept_of_eq current)
+      (fun i flags found => (previous.above i flags found).imp_right And.left)
+      (fun i flags found => (current.above i flags found).imp_right And.left)
   | _ => cases computed
 
 /-- The upgrades due at a slot keep the absence of signers in the current epoch. -/

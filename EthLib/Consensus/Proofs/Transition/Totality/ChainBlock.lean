@@ -698,6 +698,35 @@ def PqBlockCharge (config : Config) (checks : SignatureChecks) (orbit : Nat) {fo
       orbitFlagBound preset config advanced ≤ orbit) ∧
     orbitFlagBound preset config after ≤ orbit
 
+/-- From Izar, the slashings of a block name no validator with a key derived from a BLS key.
+
+Nobody can sign for a derived key, so a chain should hold no signed evidence against one.
+
+A late registration can move the stake of such a validator and leave its effective balance.
+
+A slashing would then record that effective balance, while the stake counts for its new owner.
+
+The condition reads the state at the slot of the block. -/
+def BlockSlashesUnderived (config : Config) (checks : SignatureChecks) {fork : Fork}
+    (forked : ForkedBeaconState preset) (signed : SignedBeaconBlock preset fork) : Prop :=
+  .pq ≤ fork → ∀ advanced, advanceSlotsAcross config checks
+      (signed.message.slot.toNat - forked.state.slot.toNat) forked = .ok ⟨fork, advanced⟩ →
+    SlashesUnderived advanced signed.message.body
+
+/-- Before Izar the condition on the slashings of a block asks nothing. -/
+theorem BlockSlashesUnderived.of_lt_pq {fork : Fork} (early : fork < .pq)
+    (forked : ForkedBeaconState preset) (signed : SignedBeaconBlock preset fork) :
+    BlockSlashesUnderived config checks forked signed :=
+  fun pq => absurd pq (Nat.not_le_of_lt early)
+
+/-- A block with no slashing meets the condition. -/
+theorem BlockSlashesUnderived.of_empty {fork : Fork} {forked : ForkedBeaconState preset}
+    {signed : SignedBeaconBlock preset fork}
+    (proposers : signed.message.body.proposerSlashings.data = #[])
+    (attesters : signed.message.body.attesterSlashings.data = #[]) :
+    BlockSlashesUnderived config checks forked signed :=
+  fun _ _ _ => .of_empty _ proposers attesters
+
 /-- The cap on the rewards of a block, with the orbit's charge of its state. -/
 private theorem blockRewardCap_le_charge {fork : Fork} {state : BeaconState preset fork}
     {budget : Nat}
@@ -748,6 +777,8 @@ private theorem ChainCharge.of_processBlock
     (flagsAfter : FlagsActive after)
     -- After the block, the effective balances are within their caps.
     (cappedAfter : EffectiveBalancesCapped after)
+    -- From Izar, the slashings of the block name no validator with a derived key.
+    (underived : SlashesUnderived state block.body)
     -- The block takes `state` to `after`.
     (computed : processBlock config checks engine state block = .ok after) :
     -- The charge holds after the block, with one more block and its spend moved into the start.
@@ -770,7 +801,7 @@ private theorem ChainCharge.of_processBlock
   -- The weights: Altair beacon chain specification, §Constants, Incentivization weights.
   have supplied := processBlock_supply_le computed
   have potential := processBlock_supplyPotential_le shaped.balancesMatch shaped.capped
-    caps exiting withdrawable computed
+    caps exiting withdrawable underived computed
   rw [supplyPotential_eq_shared, supplyPotential_eq_shared] at potential
   -- The sync rewards are within the supply step.
   have syncLe := (syncRewardCap_le budgeted).trans covers.supply
@@ -979,6 +1010,8 @@ theorem ChainHolds.of_processBlock
     -- The orbit bound of the step covers it at the states before and after the block.
     (orbitCharge : .pq ≤ fork → orbitFlagBound preset config state ≤ step.orbit ∧
       orbitFlagBound preset config after ≤ step.orbit)
+    -- From Izar, the slashings of the block name no validator with a derived key.
+    (underived : SlashesUnderived state block.body)
     -- The block body is within the limits.
     (bounded : BlockBounded limits block.body)
     -- What the block spends is within the allowance.
@@ -1048,7 +1081,7 @@ theorem ChainHolds.of_processBlock
   have chargeOf := fun budgetedAfter =>
     ChainCharge.of_processBlock covers budgeted budgetedAfter
     holds.shaped conditions.run.caps holds.exiting withdrawable
-    (fun pq => (orbitCharge pq).2) charge flagsAfter shaped.capped blockOk
+    (fun pq => (orbitCharge pq).2) charge flagsAfter shaped.capped underived blockOk
   -- The supply with what the block can pay fits in the budget, with the rewards of one more epoch.
   obtain ⟨depositsLe, loadLe⟩ := spentLe
   have reserved : blockSpend block.body ≤ step.allowance + step.reserve :=
@@ -1162,6 +1195,8 @@ theorem ChainHolds.of_stateTransitionAcross_stake
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     -- A PQ block pays the orbit's uplift, which the orbit bound of the step must cover.
     (orbitCharge : PqBlockCharge config checks step.orbit forked signed after)
+    -- From Izar, the slashings of the block name no validator with a derived key.
+    (underived : BlockSlashesUnderived config checks forked signed)
     -- The block body is within the limits.
     (bounded : BlockBounded limits signed.message.body)
     -- What the block spends is within the allowance.
@@ -1202,7 +1237,11 @@ theorem ChainHolds.of_stateTransitionAcross_stake
     (by rw [advancedSlot]; exact later)
   exact ChainHolds.of_processBlock conditions fits covers inclusion withdrawable
     activationIncrement advancedHolds
-    (fun pq => ⟨(orbitCharge pq).1 advanced advancedOk, (orbitCharge pq).2⟩) bounded spentLe
+    (fun pq => ⟨(orbitCharge pq).1 advanced advancedOk, (orbitCharge pq).2⟩)
+    (by
+      by_cases pq : .pq ≤ fork
+      · exact underived pq advanced advancedOk
+      · exact .of_lt_pq (Nat.lt_of_not_le pq) _ _) bounded spentLe
     (by rw [advancedSlot]; exact within)
     counted blockOk
 
@@ -1246,6 +1285,8 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     (holds : ChainHolds config start step budget startEpoch blocks forked.state)
     -- A PQ block pays the orbit's uplift, which the orbit bound of the step must cover.
     (orbitCharge : PqBlockCharge config checks step.orbit forked signed after)
+    -- From Izar, the slashings of the block name no validator with a derived key.
+    (underived : BlockSlashesUnderived config checks forked signed)
     -- The body of the block is within the limits.
     (bounded : BlockBounded limits signed.message.body)
     -- What the block spends is within the allowance.
@@ -1269,7 +1310,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     ChainHolds config (start.spend (blockSpend signed.message.body))
       (step.spend (blockSpend signed.message.body)) budget startEpoch (blocks + 1) after :=
   ChainHolds.of_stateTransitionAcross_stake conditions fits covers inclusion withdrawable
-    activationIncrement delays izarAligned order holds orbitCharge bounded spentLe within
+    activationIncrement delays izarAligned order holds orbitCharge underived bounded spentLe within
     signers.orStake pqOpen computed
 
 /-- The proposer read after some slashings of a block is the block's, inside the balances. -/

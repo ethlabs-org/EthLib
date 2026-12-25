@@ -5,7 +5,6 @@ public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveActive
 public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveOrbit
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveActivation
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreWindow
-import EthLib.Consensus.Proofs.Transition.RetiredValidator
 import EthLib.Consensus.Proofs.Transition.SlashedFlags
 import EthLib.Consensus.Proofs.Transition.BranchLedger
 import EthLib.Consensus.Proofs.Transition.BlockCreditBound
@@ -216,44 +215,6 @@ theorem newlySlashed_facts (setup : Setup history state) {y : ForkedBeaconState 
         refine size.trans ?_
         simp only [Run.blockCount, Nat.succ_mul]
         omega
-
-/-- **No newly slashed validator could withdraw during the run.**
-
-A slashing needs a validator that can't withdraw yet, and it then delays the withdrawal. -/
-theorem newlySlashed_unwithdrawn (setup : Setup history state) {y : ForkedBeaconState preset}
-    (run : Run config checks ⟨.pq, fin⟩ y)
-    (short : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch fin).toNat + 3) :
-    Unwithdrawn fin (newlySlashed ⟨.pq, fin⟩ y) config checks y := by
-  intro i member m pre rest v found
-  have inside := (newlySlashed_facts setup run short).1 i member
-  have flags := (Finset.mem_filter.mp member).2
-  simp only [Bool.and_eq_true, Bool.not_eq_true'] at flags
-  obtain ⟨clean, flag⟩ := flags
-  have delay := setup.delay
-  have vector := setup.vector
-  have fm := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
-  have my := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
-  dsimp only at fm
-  have start := Array.getElem?_eq_getElem inside
-  have cleanStart : fin.validators.data[i].slashed = false := by simpa [start] using clean
-  cases slashed : v.slashed with
-  | true =>
-    have far := (pre.newly_slashed_withdrawableEpoch_of_caps setup.caps (by omega) i _ v start
-      found cleanStart slashed).2
-    dsimp only at far
-    omega
-  | false =>
-    by_contra reached
-    have order := UInt64.le_iff_toNat_le.mp
-      (((history.append pre).invariant setup.genesis.invariant).exitsOrdered v
-        (Array.mem_of_getElem? found))
-    cases read : y.state.validators.data[i]? with
-    | none => simp [read] at flag
-    | some w =>
-      have stays := (rest.retired_validator setup.caps (fun _ => by omega) i v w found read
-        (UInt64.le_iff_toNat_le.mpr (by omega)) slashed (UInt64.le_iff_toNat_le.mpr
-          (by omega))).1
-      simp [read, stays] at flag
 
 /-- The slashing rewards of a run, over any validators, are within its slashing events. -/
 private theorem whistle_le_events (P : Finset ℕ) {g x y : ForkedBeaconState preset}

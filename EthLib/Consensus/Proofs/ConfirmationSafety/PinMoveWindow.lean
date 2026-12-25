@@ -42,6 +42,8 @@ structure Setup {g : ForkedBeaconState preset} {fin : BeaconState preset .pq}
   positive : 0 < (getCurrentEpoch fin).toNat
   call : (getCurrentEpoch fin).toNat ≤ (getCurrentEpoch state).toNat
   shallow : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch fin).toNat + 2
+  /-- Every holder of a derived key had exited before `fin`'s epoch. -/
+  derivedExited : DerivedKeysExitedBy (getPreviousEpoch fin) fin
   /-- Up to the call's epoch each later state has its registry within the limit. -/
   within : ∀ z : ForkedBeaconState preset, Nonempty (Run config checks ⟨.pq, fin⟩ z) →
     (getCurrentEpoch z.state).toNat ≤ (getCurrentEpoch state).toNat →

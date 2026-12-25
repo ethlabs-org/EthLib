@@ -356,7 +356,8 @@ def FallEntry {checks : SignatureChecks} (x t : ForkedBeaconState preset) (i : N
     i < R.state.validators.data.size ∧ (∀ w, R.state.validators.data[i]? = some w →
       getCurrentEpoch R.state < w.withdrawableEpoch ∧
         (w.slashed = true → getCurrentEpoch R.state < w.exitEpoch)) ∧
-      R.state.RegistryWithinLimit
+      R.state.RegistryWithinLimit ∧
+      ∀ v, x.state.validators.data[i]? = some v → Unclaimable v
 
 /-- **From PQ, a position's fall over the first hop, inside a tail's replay.**
 
@@ -584,16 +585,28 @@ theorem epoch_add_two_toNat (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
 
 The core has at most `CORE_SIZE` members. -/
 theorem heldCore_next_facts {checks : SignatureChecks} (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    -- The ring has three slots, and the longest seed lookahead is at least two epochs.
     (three : preset.ATTESTING_SET_EPOCHS = 3) (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {g : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis (config := config) (checks := checks) g) {x s : BeaconState preset .pq}
+    -- A run goes from `g` to `x` at Izar.
     (history : Run config checks g ⟨.pq, x⟩)
+    -- At `x` each unslashed holder of a derived key has exited.
+    (derivedExited : DerivedKeysExited x)
+    -- The registry of `x` leaves room up to two epochs past it.
     (room : AnchorRegistryRoom preset x (getCurrentEpoch x + 2))
+    -- A run goes from `x` to `s`.
     (pre : Run config checks ⟨.pq, x⟩ ⟨.pq, s⟩)
+    -- The state `s` is one epoch past `x`.
     (nextS : (getCurrentEpoch s).toNat = (getCurrentEpoch x).toNat + 1) :
+    -- Each member of the core of the next epoch that `x` holds is in the registry of `x`.
     (∀ v ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1),
       v.toNat < x.validators.data.size ∧
+        -- It meets the entry condition of a fall on the runs from `x` to `s`.
         FallEntry (config := config) (checks := checks) ⟨.pq, x⟩ ⟨.pq, s⟩ v.toNat) ∧
+      -- That core has at most `CORE_SIZE` members.
       (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)).card ≤
         config.CORE_SIZE.toNat := by
   classical
@@ -631,8 +644,8 @@ theorem heldCore_next_facts {checks : SignatureChecks} (lookahead : preset.MIN_S
     refine ⟨fun v member => ?_, card_le_coreSize sizedS readS (fun _ h => h)⟩
     have inCore : v ∈ attestingSet.core.data := by simpa using member
     exact ⟨pre.core_lt_size seedLookahead sets (by omega) readS inCore,
-      fun first second sameR => core_entry genesis history seedLookahead sets room inHorizon readS
-        inCore first second sameR⟩
+      fun first second sameR => core_entry genesis history derivedExited seedLookahead sets room
+        inHorizon readS inCore first second sameR⟩
 
 /-- **The honest core quorum of `plausible_liveness_pq`, band form, from the window sums.**
 
@@ -670,6 +683,8 @@ theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
     {g : ForkedBeaconState preset} (genesis : Genesis config .bls g)
     {x : BeaconState preset .pq} (shared : Run config .bls g ⟨.pq, x⟩)
     (honest : Finset ValidatorIndex)
+    -- No registration on the run to `x` names a Keccak digest as its key.
+    (possessed : shared.RegistrationsPossessed)
     (room : AnchorRegistryRoom preset x (getCurrentEpoch x + 2))
     (unslashed : HonestUnslashed config .bls x honest)
     {Cred Pen Par : Nat}
@@ -711,6 +726,7 @@ theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
         3 * stake (fun index => balanceAt t index.toNat)
           (honest.filter (· ∈ attestingSet.core.data) \
             (committees.flatMap Array.toList).toFinset) := by
+  have derivedExited := shared.derivedKeysExited_of_genesis genesis possessed (Nat.le_refl _)
   classical
   intro t run after within attestingSet read committees committeesOk
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
@@ -739,8 +755,8 @@ theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
   have insideW : ∀ v ∈ W, v.toNat < x.validators.data.size := fun v member =>
     run.core_lt_size seedLookahead setsT within read (inW v member)
   have entryW : ∀ v ∈ W, FallEntry (config := config) (checks := .bls) ⟨.pq, x⟩ ⟨.pq, t⟩ v.toNat :=
-    fun v member {_} first second sameR => core_entry genesis shared seedLookahead setsT room
-      horizonT read (inW v member) first second sameR
+    fun v member {_} first second sameR => core_entry genesis shared derivedExited seedLookahead
+      setsT room horizonT read (inW v member) first second sameR
   have cardW : W.card ≤ config.CORE_SIZE.toNat := card_le_coreSize sizedT read (fun _ h => h)
   have cardHT : (H ∩ T).card ≤ N := (Finset.card_le_card Finset.inter_subset_right).trans count
   have unslashedH : ∀ v ∈ H, ∀ w', t.validators.data[v.toNat]? = some w' → w'.slashed = false :=
@@ -818,8 +834,8 @@ theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
       obtain ⟨mid, update, aft, input, -, -, -, -, moved, ⟨toAfter⟩, -, -⟩ :=
         Run.core_two_epochs lookahead three (Nat.le_refl _) run sized
           (shared.attestingSetsNodup_of_lt early) two
-      exact (heldCore_next_facts lookahead three seedLookahead twoSlots genesis shared room toAfter
-        moved).2
+      exact (heldCore_next_facts lookahead three seedLookahead twoSlots genesis shared
+        derivedExited room toAfter moved).2
     refine quorum_two_epochs_charged lookahead three seedLookahead run sized
       (shared.attestingSetsNodup_of_lt early) two read honest
       (M := w * (2 * ((C₁ \ H).card + config.CORE_SIZE.toNat) + H.card + 3 * N) + 3 * Xr + Xf)
@@ -830,7 +846,7 @@ theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
       active margin
     intro s ⟨pre⟩ ⟨rest⟩ nextS
     obtain ⟨factsC, -⟩ := heldCore_next_facts lookahead three seedLookahead twoSlots genesis shared
-      room pre nextS
+      derivedExited room pre nextS
     obtain ⟨events, replayed, -⟩ :=
       shared.balanceEvents_bounded (pre.append rest) genesis ((getCurrentEpoch x).toNat + 1)
     have cover : (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 1 + 1 := by omega

@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.ActiveKept
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.RegisteredEligible
+import EthLib.Consensus.Proofs.Transition.PendingDepositActivity
 import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 
 /-!
@@ -175,18 +176,25 @@ theorem activeKeptTo_upgradeNext_pq {pre : ForkedBeaconState preset}
   have epochs := fun {i v w} (before : pre.state.validators.data[i]? = some v)
     (later : post.val.state.validators.data[i]? = some w) =>
     upgradeNext_epochs_of_pq computed pq before later
+  have fresh := fun {i w} (new : pre.state.validators.data.size ≤ i)
+    (later : post.val.state.validators.data[i]? = some w) =>
+    upgradeNext_new_of_pq computed pq new later
   obtain ⟨state, rfl, -, size, -⟩ := upgradeNext_validators_of_pq computed pq
   intro epoch _ position
   cases found : state.validators.data[position]? with
   | none =>
-    -- The registry keeps its size, so the position holds no validator after it either.
-    have none : post.val.state.validators.data[position]? = none := by
-      rw [Array.getElem?_eq_none_iff] at found ⊢
-      omega
-    exact .inl (by simp only [isActiveAt, found, none, Option.map_none, Option.getD_none])
+    -- A validator that the upgrade adds there never activates.
+    refine .inl ?_
+    cases later : post.val.state.validators.data[position]? with
+    | none => simp only [isActiveAt, found, later, Option.map_none, Option.getD_none]
+    | some w =>
+      have far := (fresh (Array.getElem?_eq_none_iff.mp found) later).2.2.1
+      simp only [isActiveAt, found, later, Option.map_none, Option.getD_none, Option.map_some,
+        Option.getD_some]
+      exact active_false_of_far (fork := .pq) far
   | some v =>
     have inside : position < post.val.state.validators.data.size :=
-      size ▸ (Array.getElem?_eq_some_iff.mp found).1
+      Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1 size.1
     have later := Array.getElem?_eq_getElem inside
     obtain ⟨activation, exit⟩ := epochs found later
     simp only [isActiveAt, found, later, Option.map_some, Option.getD_some, isActiveValidator,

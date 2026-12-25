@@ -120,6 +120,8 @@ theorem pinJointWithin_of_run {anchor : Store preset fork} {g : ForkedBeaconStat
     (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     (room : AnchorRegistryRoom preset anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g last)
     (long : 1 < preset.SLOTS_PER_EPOCH) (exitWindow : preset.SeedLookaheadAtLeastThree)
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 3 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -203,8 +205,12 @@ theorem pinJointWithin_of_run {anchor : Store preset fork} {g : ForkedBeaconStat
       (currentEpoch_le_of_chainSteps anchorToFin.chainSteps)
     dsimp only at reached
     omega
+  have exited : DerivedKeysExited b :=
+    toB.derivedKeysExited_of_genesis genesis
+      (registered u caller n _ pulled time pulledOk
+        (toB.append (toSplit.append toPulled))).of_append (Nat.le_refl _)
   exact PinJointRun.jointDrift_le_keptEnds genesis bands (by omega) caps activation ringWindow
-    delays order twoSlots exitWindow vector toB toSplit banded startSlot epochB.symm fixedB
+    delays order twoSlots exitWindow vector toB toSplit banded exited startSlot epochB.symm fixedB
     fixedS toFin fromFin positive finSplit pulledCounted near (by omega) (by omega) within pq'
     voters (fun v member => (voting v member).2.1) branchA branchB
 

@@ -40,28 +40,43 @@ private theorem slot_dvd_of_crossing {x y : ForkedBeaconState preset}
 
 /-- From PQ, each state of a branch run has a first state of its epoch, right after its transition.
 
-That state is reached from genesis and starts its epoch.
+That state is `b` or follows it, and it starts its epoch.
 
 It keeps the hysteresis band and fixes the activity of the window. -/
 theorem epochStart_of_branch {g : ForkedBeaconState preset} {b split : BeaconState preset .pq}
+    -- The state `g` is a genesis state.
     {windowEnd : Epoch} (genesis : Genesis config checks g)
+    -- The increment is positive and within the upward band.
     (bands : preset.IncrementWithinUpwardBand)
+    -- The preset orders its caps, and the activation balance is at most the cap before Electra.
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
+    -- A run goes from `g` to `b` at Izar, and on to `split`.
     (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
+    -- The state `b` is within the bands of hysteresis.
     (hysteresis : Hysteresis b)
+    -- The state `b` is at the first slot of its epoch.
     (startSlot : b.slot.toNat = (getCurrentEpoch b).toNat * preset.SLOTS_PER_EPOCH.toNat)
+    -- The state `split` is in the epoch of `b`.
     (splitEpoch : getCurrentEpoch split = getCurrentEpoch b)
+    -- The window ends by the epoch whose activity `b` already fixes.
     (fixed : windowEnd ≤ activityFixedEpoch b) :
+    -- Take any run from `split` to a state `y`.
     ∀ {y : ForkedBeaconState preset} (_ : Run config checks ⟨.pq, split⟩ y),
-      ∃ st : BeaconState preset .pq, Nonempty (Run config checks g ⟨.pq, st⟩) ∧
+      -- A state `st` follows `b`.
+      ∃ st : BeaconState preset .pq, Nonempty (Run config checks ⟨.pq, b⟩ ⟨.pq, st⟩) ∧
+        -- A run goes from `g` to `st`.
+        Nonempty (Run config checks g ⟨.pq, st⟩) ∧
+        -- A run goes from `st` to `y`, and `st` is within the bands of hysteresis.
         Nonempty (Run config checks ⟨.pq, st⟩ y) ∧ Hysteresis st ∧
+        -- The state `st` is at the first slot of its epoch.
         st.slot.toNat = (getCurrentEpoch st).toNat * preset.SLOTS_PER_EPOCH.toNat ∧
+        -- The state `y` is in the epoch of `st`, and `st` still fixes the activity of the window.
         getCurrentEpoch y.state = getCurrentEpoch st ∧ windowEnd ≤ activityFixedEpoch st := by
   intro y run
   induction run with
-  | nil => exact ⟨b, ⟨toB⟩, ⟨toSplit⟩, hysteresis, startSlot, splitEpoch, fixed⟩
+  | nil => exact ⟨b, ⟨.nil⟩, ⟨toB⟩, ⟨toSplit⟩, hysteresis, startSlot, splitEpoch, fixed⟩
   | @snoc middle after pre step ih =>
-    obtain ⟨st, ⟨toSt⟩, ⟨fromSt⟩, banded, slotSt, epochM, fixedSt⟩ := ih
+    obtain ⟨st, ⟨bToSt⟩, ⟨toSt⟩, ⟨fromSt⟩, banded, slotSt, epochM, fixedSt⟩ := ih
     have middlePq : middle.fork = .pq := eq_pq_of_le (fork_le_of_chainSteps pre.chainSteps)
     have afterPq : after.fork = .pq :=
       eq_pq_of_le (fork_le_of_chainSteps (pre.snoc step).chainSteps)
@@ -76,7 +91,7 @@ theorem epochStart_of_branch {g : ForkedBeaconState preset} {b split : BeaconSta
     swap
     · have sameE : getCurrentEpoch as = getCurrentEpoch ms :=
         UInt64.le_antisymm (UInt64.not_lt.mp cross) (UInt64.le_iff_toNat_le.mpr stepLe)
-      exact ⟨st, ⟨toSt⟩, ⟨fromSt.snoc step⟩, banded, slotSt, sameE.trans epochM, fixedSt⟩
+      exact ⟨st, ⟨bToSt⟩, ⟨toSt⟩, ⟨fromSt.snoc step⟩, banded, slotSt, sameE.trans epochM, fixedSt⟩
     obtain ⟨ok, rfl⟩ := step.eq_slot_of_crossing cross
     have crossNat := UInt64.lt_iff_toNat_lt.mp cross
     have divides := slot_dvd_of_crossing ok cross
@@ -84,8 +99,10 @@ theorem epochStart_of_branch {g : ForkedBeaconState preset} {b split : BeaconSta
       UInt64.toNat_inj.mp (by rw [UInt64.toNat_mod, Nat.mod_eq_zero_of_dvd divides]; rfl)
     have bandedAs := hysteresis_of_run_slot genesis bands caps activation (toSt.append fromSt) ok
       first
-    refine ⟨as, ⟨(toSt.append fromSt).snoc (.slot ok)⟩, ⟨.nil⟩, bandedAs, ?_, rfl,
-      UInt64.le_trans fixedSt (activityFixedEpoch_mono (UInt64.le_iff_toNat_le.mpr (by
+    refine ⟨as, ⟨(bToSt.append fromSt).snoc (.slot ok)⟩, ⟨(toSt.append fromSt).snoc (.slot ok)⟩,
+      ⟨.nil⟩, bandedAs, ?_, rfl, UInt64.le_trans fixedSt (activityFixedEpoch_mono
+      (UInt64.le_iff_toNat_le.mpr
+      (by
         have := congrArg UInt64.toNat epochM; dsimp only at this crossNat ⊢; omega)))⟩
     rw [getCurrentEpoch_toNat, Nat.div_mul_cancel divides]
 
@@ -97,34 +114,56 @@ Keys that are risers of the pin at `z` rise over it by at most the end's kept ri
 
 They fall over it by at most the end's falls.
 
-A key whose slashing penalty the end charges is left out, by `pinSlashDue`. -/
+A key whose slashing penalty the end charges is left out, by `pinSlashDue`.
+
+At `b` every holder of a derived key has exited.
+
+A riser's activity is fixed at `b`, so no late registration can take it. -/
 theorem end_bounds {g : ForkedBeaconState preset} {b split last anc : BeaconState preset .pq}
+    -- The state `g` is a genesis state.
     {windowEnd : Epoch} (genesis : Genesis config checks g)
+    -- The increment is positive and within the upward band.
     (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawal delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The preset orders its caps, and the activation balance is at most the cap before Electra.
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
+    -- The preset has the ring window, and the withdrawal delays fit the upgrade.
     (window : RingWindow preset) (delays : config.UpgradeDelayFits)
+    -- The largest effective balance of Electra is at most that of Izar.
     (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- A run goes from `g` to `b` at Izar, and on to `split`.
     (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
-    (hysteresis : Hysteresis b)
+    -- The state `b` is within the bands, and each unslashed holder of a derived key has exited.
+    (hysteresis : Hysteresis b) (derivedExited : DerivedKeysExited b)
+    -- The state `b` is at the first slot of its epoch.
     (startSlot : b.slot.toNat = (getCurrentEpoch b).toNat * preset.SLOTS_PER_EPOCH.toNat)
+    -- The state `split` is in the epoch of `b`.
     (splitEpoch : getCurrentEpoch split = getCurrentEpoch b)
+    -- The window ends by the epoch whose activity `b` already fixes.
     (fixed : windowEnd ≤ activityFixedEpoch b)
+    -- A run goes from `split` to `last`.
     (full : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
     {z : BeaconState preset .pq} {w : ForkedBeaconState preset}
+    -- Advancing `z` across one slot gives `w`.
     (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w)
+    -- That slot step is a step of the run to `last`.
     (member : full.Contains (Step.slot computed))
+    -- The slot step ends the epoch of `z`.
     (cross : getCurrentEpoch z < getCurrentEpoch w.state)
+    -- The registry of `z` is within its limit.
     (within : z.RegistryWithinLimit) :
+    -- The upcoming validators of any set `V` rise by at most the kept rise of the epoch end.
     (∀ V : Finset ValidatorIndex, (∀ v ∈ V, pinUpcomingAt z windowEnd v.toNat = true) →
       ∑ v ∈ V, (effectiveAt w v.toNat - balanceAt z v.toNat) ≤
         (pinEndGainLoss config z anc windowEnd).keptRise) ∧
+    -- Past their slashing dues, the upcoming validators of any set `C` fall by at most the falls.
     (∀ C : Finset ValidatorIndex, (∀ v ∈ C, pinUpcomingAt z windowEnd v.toNat = true) →
       ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat -
           pinSlashDue ⟨.pq, z⟩ v.toNat) ≤
         (pinEndGainLoss config z anc windowEnd).falls) := by
   obtain ⟨pre, post, -⟩ := Run.contains_split full (Step.slot computed) member
-  obtain ⟨st, ⟨toSt⟩, ⟨fromSt⟩, banded, slotSt, epochM, fixedSt⟩ :=
+  obtain ⟨st, ⟨bToSt⟩, ⟨toSt⟩, ⟨fromSt⟩, banded, slotSt, epochM, fixedSt⟩ :=
     epochStart_of_branch genesis bands caps activation toB toSplit hysteresis startSlot splitEpoch
       fixed pre
   have afterPq : w.fork = .pq :=
@@ -145,10 +184,23 @@ theorem end_bounds {g : ForkedBeaconState preset} {b split last anc : BeaconStat
     have blocks := fromSt.blocks_le_slots (a := st.slot.toNat) (b := z.slot.toNat) le_rfl le_rfl
     rw [slotSt, ← epochM] at blocks
     exact blocks
+  -- A riser is active at an epoch that `b` fixes, so no late registration can take it.
+  have fromB := toSplit.append pre
+  have underived : ∀ i, pinUpcomingAt z windowEnd i = true → ∀ v : Validator,
+      st.validators.data[i]? = some v → Unclaimable v := by
+    intro i up v atSt
+    obtain ⟨ep, low, high, active⟩ := pinUpcomingAt_active noWrap up
+    have reached := UInt64.le_trans (currentEpoch_le_of_chainSteps fromB.chainSteps) low
+    rw [activeKept_of_chainSteps_of_pq fromB.chainSteps
+      (show Fork.izar ≤ Fork.pq by decide) ep
+      (UInt64.le_trans high fixed) i] at active
+    obtain ⟨o, atB, -⟩ := isActiveAt_eq_true_iff.mp active
+    exact (derivedExited.unclaimable_of_active (.refl b) reached active atB).of_run bToSt
+      (show Fork.izar ≤ Fork.pq by decide) atB atSt
   refine ⟨fun V risers => ?_, fun C risers => ?_⟩
   · have endRise := pinEndRise_le_keptRise (anc := anc) (windowEnd := windowEnd) (Nat.le_refl _)
       genesis toSt fromSt computed within bands withdrawDelay caps window delays order banded
-      epochM nextNat counted fixedSt (V.image UInt64.toNat)
+      underived epochM nextNat counted fixedSt (V.image UInt64.toNat)
     refine (voters_sum_le (fun i => effectiveAt ⟨.pq, ws⟩ i - balanceAt z i)
       (positions := (Finset.range z.validators.data.size).filter
         fun i => pinUpcomingAt z windowEnd i = true ∧ i ∈ V.image UInt64.toNat)

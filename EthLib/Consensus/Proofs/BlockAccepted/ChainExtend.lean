@@ -124,7 +124,8 @@ theorem ChainHolds.blockRoom {engine : ExecutionEngine Preset.mainnet fork}
             have := congrArg UInt64.toNat same
             omega
           votes := fun before => room.pending.votes.room (by decide) fresh before
-          period := fun _ => by decide }
+          period := fun _ => by decide
+          threshold := fun _ => by decide }
       requests :=
         { exits := holds.exitRoom gloas conditions (Nat.le_refl _) covers (by decide)
             raised within (partialExitCost_le_limits bounded ((Nat.le_add_right _ _).trans funded))
@@ -211,6 +212,8 @@ theorem ScenarioChainAboveFloor.exists_block_of_valid {gloas : .glamsterdam ≤ 
       (signed.message.slot.toNat - reached.state.slot.toNat))
     -- From PQ the orbit candidates, times the ejection balance, are within the base-reward total.
     (floor : .pq ≤ fork → TotalActiveFloor config advanced)
+    -- From Izar the slashings name no validator with a derived key, for which nobody can sign.
+    (underived : SlashesUnderived advanced signed.message.body)
     -- The rewards of one block fit on top of the balances.
     (rewards : BlockRewardsFit config start step limits budget epochs scale fork)
     -- The builders and the withdrawal index have room for one more payload.
@@ -289,6 +292,8 @@ theorem ScenarioChainAboveFloor.exists_block_of_valid {gloas : .glamsterdam ≤ 
     exact applied
   exact ⟨after, ok, .block chain bounded ends (fun pq _ read => by
     cases Except.ok.inj (slotsOk.symm.trans read)
-    exact floor pq) ok⟩
+    exact floor pq) (fun _ _ read => by
+    cases Except.ok.inj (slotsOk.symm.trans read)
+    exact underived) ok⟩
 
 end EthLib.Consensus

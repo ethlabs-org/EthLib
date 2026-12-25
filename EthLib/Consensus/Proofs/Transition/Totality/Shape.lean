@@ -11,6 +11,7 @@ import EthLib.Consensus.Proofs.Transition.EpochRewards
 import EthLib.Consensus.Proofs.Transition.EpochUpdates
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.Invariants
+import EthLib.Consensus.Proofs.Transition.LegacyValidatorExits
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.StateTransition
@@ -193,6 +194,16 @@ private theorem Sized.of_processPendingDepositsAtFork {electra : .pectra ≤ for
     (computed : processPendingDepositsAtFork config checks s electra = .ok t) (sized : Sized s) :
     Sized t := by
   unfold processPendingDepositsAtFork at computed
+  split at computed
+  · have frame := processPendingDepositsIzar_frame computed
+    refine ⟨balancesMatch_processPendingDepositsIzar computed sized.balancesMatch,
+      fun altair => ⟨(frame.previous altair).size (sized.participationMatches altair).1,
+        (frame.current altair).size (sized.participationMatches altair).2⟩,
+      fun altair => (frame.scores altair).size (sized.inactivityScoresMatch altair),
+      fun electra c member => ?_⟩
+    have queue : t.pendingConsolidations = s.pendingConsolidations := by rw [frame.rest]
+    obtain ⟨source, target⟩ := sized.inside electra c (queue ▸ member)
+    exact ⟨Nat.lt_of_lt_of_le source frame.size_le, Nat.lt_of_lt_of_le target frame.size_le⟩
   exact processPendingDeposits_of (fun s t => Sized s → Sized t) (fun _ => id)
     (fun one two held => two (one held)) (fun step held => held.of_applyPendingDeposit step)
     (fun _ _ _ held => held.of_eq) computed sized
@@ -530,15 +541,12 @@ private theorem QueueKept.queueCompoundingExcess {s t : BeaconState preset fork}
 open IzarUpgrade in
 private theorem upgradeToIzar1880_lists {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToIzar1880 config pre = .ok post) :
-    (post.previousEpochParticipation (by decide)).data =
-      (pre.previousEpochParticipation (by decide)).data ∧
-    (post.currentEpochParticipation (by decide)).data =
-      (pre.currentEpochParticipation (by decide)).data ∧
-    (post.inactivityScores (by decide)).data = (pre.inactivityScores (by decide)).data ∧
+    Appended pre.validators.data.size post.validators.data.size
+      (pre.inactivityScores (by decide)).data (post.inactivityScores (by decide)).data ∧
     (post.pendingConsolidations (by decide)).data = #[] := by
   unfold upgradeToIzar1880 at ok
   obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, converted, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨⟨_, _, _⟩, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨start, built, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨moved, transfers, ok⟩ := bind_ok_iff.mp ok
@@ -564,20 +572,43 @@ private theorem upgradeToIzar1880_lists {pre : BeaconState preset .hegota}
       exact swap _
     · cases applied; exact held
   obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨exited, exitsOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨applied, leftovers, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨_, balances, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨_, drawn, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨_, -, result⟩ := bind_ok_iff.mp ok
   cases result
-  rw [upgradeAttestingSets_frame (liftAccessor_ok.mp drawn),
-    processEffectiveBalanceUpdates_frame balances, same]
-  unfold initial at built
-  dsimp only at built
-  split at built
-  · cases built; exact ⟨rfl, rfl, rfl, rfl⟩
-  · cases built
+  have appended := processLegacyDeposits_frame leftovers
+  -- The registry has the size of the Heze registry until the leftover deposits.
+  have size : exited.size = pre.validators.data.size := by
+    replace exitsOk := liftAccessor_ok.mp exitsOk
+    unfold initiateLegacyValidatorExits at exitsOk
+    obtain ⟨_, -, exitsOk⟩ := bind_ok_iff.mp exitsOk
+    rw [(legacyValidatorExitsWith_ok_iff.mp exitsOk).1, same]
+    unfold initial at built
+    dsimp only at built
+    split at built
+    · cases built
+      exact (Array.size_map ..).trans (upgradeValidatorsToIzar_size converted)
+    · cases built
+  have carried : (moved.inactivityScores (by decide)).data =
+        (pre.inactivityScores (by decide)).data ∧
+      (moved.pendingConsolidations (by decide)).data = #[] := by
+    rw [same]
+    unfold initial at built
+    dsimp only at built
+    split at built
+    · cases built; exact ⟨rfl, rfl⟩
+    · cases built
+  rw [upgradeAttestingSets_frame (liftAccessor_ok.mp drawn)]
+  dsimp only
+  rw [(sameSizes_processEffectiveBalanceUpdates balances).1,
+    processEffectiveBalanceUpdates_frame balances, ← size, ← carried.1]
+  refine ⟨appended.scores, ?_⟩
+  dsimp only
+  rw [appended.rest]
+  exact carried.2
 
 /-- The upgrade to the next fork keeps the shape of the state.
 
@@ -597,7 +628,6 @@ theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
   have stored := fun early izar => maxEffectiveBalance_le_izar_upgradeNext caps izar
     (order early izar) shaped.capped computed
   have matched := (upgradeFrame_upgradeNext computed).balancesMatch shaped.balancesMatch
-  have size := upgradeNext_validators_size_eq computed
   obtain ⟨fork, state⟩ := pre
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
@@ -661,10 +691,14 @@ theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
     exact shaped.of_carried capped (by decide) matched (by decide) (by decide) rfl rfl rfl rfl
       (fun _ c member => ⟨by decide, member⟩)
   · obtain ⟨_, upgraded, rfl⟩ := computed
-    dsimp only at shaped capped matched stored size ⊢
-    obtain ⟨previous, current, scores, empty⟩ := upgradeToIzar1880_lists upgraded
-    refine shaped.of_carried_inside capped (stored (by decide)) matched (by decide) (by decide)
-      size previous current scores fun _ c member => ?_
+    dsimp only at shaped capped matched stored ⊢
+    -- Each list grows with the registry, and the queue of consolidations is empty.
+    obtain ⟨scores, empty⟩ := upgradeToIzar1880_lists upgraded
+    obtain ⟨previous, current⟩ := upgradeToIzar1880_participation upgraded
+    refine ⟨matched, fun _ => ⟨previous.size (shaped.participationMatches (by decide)).1,
+      current.size (shaped.participationMatches (by decide)).2⟩,
+      fun _ => scores.size (shaped.inactivityScoresMatch (by decide)), capped,
+      stored (by decide), fun _ c member => ?_⟩
     simp [empty] at member
 
 /-- The upgrades due at a slot keep the shape of the state, under the same conditions. -/

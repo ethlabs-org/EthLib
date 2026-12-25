@@ -68,7 +68,7 @@ theorem of_frame (frame : Frame s t) : SlashedPersistence s t := by
 theorem of_upgradeFrame {f h : Fork} {s : BeaconState preset f} {t : BeaconState preset h}
     (frame : UpgradeFrame config s t) : SlashedPersistence s t := by
   intro i v found flag
-  have same := frame.slashed i
+  have same := frame.slashed_of_lt (Array.getElem?_eq_some_iff.mp found).1
   simp only [slashedFlagAt] at same
   rw [found] at same
   obtain ⟨w, read, marked⟩ := Option.map_eq_some_iff.mp same

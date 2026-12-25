@@ -1609,18 +1609,34 @@ Its cap at `x` is at most its effective balance there.
 
 That falls to its least price by at most its charged fall (`key_fall_of_run`). -/
 theorem key_rise_tight {checks : SignatureChecks} {g x u : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis config checks g)
+    -- A run goes from `g` to `x` and a tail from `x` to `u`, and `x` is at Izar or later.
     (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    -- The preset orders its caps, and the increment is positive and within the upward band.
     (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawal delays fit the upgrade.
     (fits : config.UpgradeDelayFits)
+    -- The withdrawal delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The longest seed lookahead exceeds the least one.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (unique : PubkeysDistinct x.state) {horizon : Epoch}
+    -- The keys of `x` and of its deposit queue are distinct.
+    (unique : KeysDistinct pq x.state)
+    -- The registrations of the run to `x` are held by the owners of their keys.
+    (possessed : history.RegistrationsPossessed)
+    {horizon : Epoch}
+    -- The registry of `x` leaves room up to the horizon.
     (room : AnchorRegistryRoom preset x.state horizon)
+    -- The current epoch of `u` is at most the horizon, and a core held at `u` has `k`.
     (inHorizon : getCurrentEpoch u.state ≤ horizon) {k : BLSPubkey} (held : k ∈ heldRefKeys u.state)
+    -- The current epoch of `u` is at most `high + 1`.
     {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    -- The tail replays to the balance events `events`.
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    -- The rise of `k` from its least held weight is at most its tight charge at `u`.
     effectiveWeight u.state k - (minWeight tail k).getD 0 ≤
       riseTightAt x u (keyPosition u.state k) events := by
   have wide := key_rise genesis history tail pq caps bands unique held cover replayed
@@ -1648,7 +1664,7 @@ theorem key_rise_tight {checks : SignatureChecks} {g x u : ForkedBeaconState pre
     rw [← sameKey, readK, keyK]
   obtain ⟨w, least⟩ := minWeight_isSome_of_held_end tail held
   have fall := key_fall_of_run genesis history tail pq caps bands fits withdrawDelay twoSlots
-    lookahead unique room inHorizon foundX (keyX ▸ least) cover replayed
+    lookahead unique possessed room inHorizon foundX (keyX ▸ least) cover replayed
     (d := openingDeficitAt x j) (by unfold openingDeficitAt; omega)
   have atX := effectiveWeight_eq_effectiveAt_of_run pq (Run.nil : Run config checks x x) unique
     foundX
@@ -1694,24 +1710,41 @@ theorem key_rise_tight {checks : SignatureChecks} {g x u : ForkedBeaconState pre
 
 It is `heldKeys_rise_le` with `riseChargesTight`, which is at most `riseChargesAt`. -/
 theorem heldKeys_rise_le_tight {checks : SignatureChecks} {g x u : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis config checks g)
+    -- A run goes from `g` to `x` and a tail from `x` to `u`, and `x` is at Izar or later.
     (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    -- The preset orders its caps, and the increment is positive and within the upward band.
     (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawal delays fit the upgrade.
     (fits : config.UpgradeDelayFits)
+    -- The withdrawal delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The longest seed lookahead exceeds the least one.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (unique : PubkeysDistinct x.state) {horizon : Epoch}
+    -- The keys of `x` and of its deposit queue are distinct.
+    (unique : KeysDistinct pq x.state)
+    -- The registrations of the run to `x` are held by the owners of their keys.
+    (possessed : history.RegistrationsPossessed)
+    {horizon : Epoch}
+    -- The registry of `x` leaves room up to the horizon.
     (room : AnchorRegistryRoom preset x.state horizon)
+    -- The current epoch of `u` is at most the horizon.
     (inHorizon : getCurrentEpoch u.state ≤ horizon)
+    -- The cores held at `u` hold the keys of `S`.
     (S : Finset BLSPubkey) (sub : S ⊆ heldRefKeys u.state)
+    -- The current epoch of `u` is at most `high + 1`.
     {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    -- The tail replays to the balance events `events`.
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    -- The rises of the keys of `S` from their least held weights are at most their tight charges.
     ∑ k ∈ S, (effectiveWeight u.state k - (minWeight tail k).getD 0) ≤
       riseChargesTight x u S events :=
   Finset.sum_le_sum fun _ member =>
     key_rise_tight genesis history tail pq caps bands fits withdrawDelay twoSlots lookahead unique
-      room inHorizon (sub member) cover replayed
+      possessed room inHorizon (sub member) cover replayed
 
 end RiseTight
 

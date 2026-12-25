@@ -744,15 +744,14 @@ private theorem RunBounded.of_upgradeToIzar {start : RunStart} {budget elapsed :
     RunBounded config start budget elapsed post := by
   have kept := IzarUpgradeCarried.of_ok ok
   have supplied := holds.supply
-  have deposits := kept.deposits
-  have balances := kept.balances
+  have carried := kept.supply matched
   refine ⟨by omega, .inr ((kept.effective matched aligned).trans
       (Nat.mul_le_mul_right _ (by omega))), load, fun _ score member => ?_, ?_,
     fun _ => by rw [kept.exitQueue]; exact holds.queue (by decide),
     fun _ => by rw [kept.consolidationQueue]; exact holds.consolidations (by decide),
     by rw [kept.roots]; exact holds.roots,
     fun _ => by rw [kept.summaries]; exact holds.summaries (by decide),
-    fun _ => by rw [kept.depositChurn]; exact holds.depositChurn (by decide),
+    fun _ => by rw [kept.depositChurn]; exact Nat.zero_le _,
     fun _ => by rw [kept.exitChurn]; exact holds.exitChurn (by decide),
     fun _ => by rw [kept.consolidationChurn]; exact holds.consolidationChurn (by decide),
     fun _ => by rw [kept.consolidations]; exact Nat.zero_le _,
@@ -768,8 +767,10 @@ private theorem RunBounded.of_upgradeToIzar {start : RunStart} {budget elapsed :
       omega,
     fun _ => by rw [kept.builders, kept.header]; exact holds.builders (by decide),
     fun _ => kept.partials.trans (holds.partialWithdrawals (by decide))⟩
-  · rw [kept.scores] at member
-    exact holds.scores (by decide) score member
+  · obtain ⟨i, found⟩ := Array.getElem?_of_mem member
+    rcases kept.scores.above i score found with old | ⟨rfl, -⟩
+    · exact holds.scores (by decide) score (Array.mem_of_getElem? old)
+    · exact Nat.zero_le _
   · intro v member set
     rcases kept.exits v member with ⟨old, inside, same⟩ | early
     · rw [same] at set ⊢
@@ -908,9 +909,12 @@ theorem RunBounded.of_processUpgrades
     rw [slot]
   exact bounded.of_upgradeNext kept aligned covered (by rw [epoch]; exact first) stepOk
 
-/-- An upgrade does not raise the balances plus the pending deposits, and keeps the slashings. -/
+/-- An upgrade does not raise the balances plus the pending deposits, and keeps the slashings.
+
+The registry must have one balance for each validator. -/
 theorem upgradeNext_supply_le {pre : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (matched : BalancesMatch pre.state)
     (computed : upgradeNext config checks pre = .ok next) :
     balanceSum next.val.state + pendingDepositSum next.val.state ≤
         balanceSum pre.state + pendingDepositSum pre.state ∧
@@ -975,13 +979,12 @@ theorem upgradeNext_supply_le {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact ⟨Nat.le_of_eq rfl, rfl⟩
-  -- The upgrade to Izar moves balance between validators, and can only remove pending deposits.
+  -- The upgrade to Izar moves balance between validators, and moves the queue to them.
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     have kept := IzarUpgradeCarried.of_ok upgraded
-    exact ⟨Nat.add_le_add (Nat.le_of_eq kept.balances) kept.deposits,
-      slashedBalanceSum_eq_of_slashings kept.slashings⟩
+    exact ⟨kept.supply matched, slashedBalanceSum_eq_of_slashings kept.slashings⟩
   all_goals simp only [upgradeNext] at computed; cases computed
 
 /-- An upgrade keeps the slashed balances, entry by entry. -/
@@ -1033,19 +1036,24 @@ theorem upgradeNext_slashings {pre : ForkedBeaconState preset}
 
 /-- The upgrades due at a slot do not raise the balances plus the pending deposits.
 
-They keep the slashed balances. -/
+They keep the slashed balances.
+
+The registry must have one balance for each validator. -/
 theorem processUpgrades_supply_le {forked after : ForkedBeaconState preset}
+    (matched : BalancesMatch forked.state)
     (computed : processUpgrades config checks forked = .ok after) :
     balanceSum after.state + pendingDepositSum after.state ≤
         balanceSum forked.state + pendingDepositSum forked.state ∧
       slashedBalanceSum after.state = slashedBalanceSum forked.state :=
-  processUpgrades_induction
-    (property := fun state => balanceSum state.state + pendingDepositSum state.state ≤
+  (processUpgrades_induction
+    (property := fun state => BalancesMatch state.state ∧
+      balanceSum state.state + pendingDepositSum state.state ≤
         balanceSum forked.state + pendingDepositSum forked.state ∧
       slashedBalanceSum state.state = slashedBalanceSum forked.state)
-    (fun ⟨supplied, slashed⟩ stepOk =>
-      ⟨(upgradeNext_supply_le stepOk).1.trans supplied,
-        (upgradeNext_supply_le stepOk).2.trans slashed⟩)
-    ⟨Nat.le_refl _, rfl⟩ computed
+    (fun ⟨held, supplied, slashed⟩ stepOk =>
+      ⟨(upgradeFrame_upgradeNext stepOk).balancesMatch held,
+        (upgradeNext_supply_le held stepOk).1.trans supplied,
+        (upgradeNext_supply_le held stepOk).2.trans slashed⟩)
+    ⟨matched, Nat.le_refl _, rfl⟩ computed).2
 
 end EthLib.Consensus

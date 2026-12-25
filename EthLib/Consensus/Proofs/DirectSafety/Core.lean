@@ -169,7 +169,7 @@ The proof of possession of the registration contract justifies it.
 No two keys of the run may derive one legacy key at the upgrade to PQ. -/
 theorem quorum_voters_recent {g a : ForkedBeaconState preset} (run : Run config checks g a)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
-    (call : QuorumCall run) (possessed : run.RegistrationsPossessed)
+    (call : QuorumCall run) (possessed : run.AppliedKeysPossessed)
     (keys : NoLegacyKeyCollision run) : call.voters ⊆ recentRefKeys call.cached :=
   counted_recent (cached_participation run parameters genesis call.toEpochCall).1
     (call.toEpochCall.pubkeysDistinct_of_keys genesis possessed keys)
@@ -187,7 +187,7 @@ No two keys of the run may derive one legacy key at the upgrade to PQ. -/
 theorem view_voters_recent {g a : ForkedBeaconState preset} (run : Run config checks g a)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
     {view : TerminalView a} (call : ViewQuorum run view)
-    (possessed : run.RegistrationsPossessed) (keys : NoLegacyKeyCollision run) :
+    (possessed : run.AppliedKeysPossessed) (keys : NoLegacyKeyCollision run) :
     call.voters ⊆ recentRefKeys call.state.state := by
   cases call with
   | inl c => exact quorum_voters_recent run parameters genesis c possessed keys

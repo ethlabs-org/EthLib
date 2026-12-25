@@ -8,7 +8,6 @@ import EthLib.Consensus.Proofs.Transition.Invariants
 import EthLib.Consensus.Proofs.Transition.PendingDepositActivity
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.Requests
-import EthLib.Consensus.Proofs.Transition.Totality.PqDepositCreditFrame
 import EthLib.Consensus.Proofs.Transition.EpochUpdates
 
 /-!
@@ -251,29 +250,32 @@ private theorem edge_kept (pq : .pq ≤ fork) {stage : EpochStage} {s t : Beacon
   · subst deposits
     have computed : processPendingDepositsAtFork config checks s electra = .ok t := by
       simpa only [EpochStage.Edge, electra, ↓reduceDIte] using edge
-    have unfolded := computed
-    unfold processPendingDepositsAtFork at unfolded
+    rw [processPendingDepositsAtFork_of_pq _ _ _ _ pq] at computed
     -- The deposits keep activity at the current epoch, at every position.
     have active : t.slot = s.slot ∧ ∀ p, isActiveAt t (getCurrentEpoch s) p =
         isActiveAt s (getCurrentEpoch s) p := by
-      refine processPendingDeposits_of
+      refine processPendingDepositsIzar_of
         (fun a b : BeaconState preset fork => b.slot = a.slot ∧
           ∀ p, isActiveAt b (getCurrentEpoch a) p = isActiveAt a (getCurrentEpoch a) p)
-        (fun _ => ⟨rfl, fun _ => rfl⟩) (fun {a b _} one two => ?_) (fun step => ?_)
-        (fun _ _ _ => ⟨rfl, fun _ => rfl⟩) unfolded
+        (fun _ => ⟨rfl, fun _ => rfl⟩) (fun {a b _} one two => ?_)
+        (fun {a _ d} added => ?_) (fun _ _ _ => ⟨rfl, fun _ => rfl⟩) computed
       · have epoch : getCurrentEpoch b = getCurrentEpoch a := by
           simp only [getCurrentEpoch, one.1]
         exact ⟨two.1.trans one.1, fun p => by rw [← epoch, two.2 p, epoch, one.2 p]⟩
-      · obtain ⟨slot', same⟩ := applyPendingDeposit_forkActiveAt step
-        refine ⟨slot', fun p => ?_⟩
-        have := same p
-        simpa only [isActiveAtFork, isActiveAt, isActiveValidatorAtFork] using this
+      · refine ⟨addValidatorToRegistry_slot added, fun p => ?_⟩
+        unfold isActiveAt
+        rw [addValidatorToRegistry_validators_eq_push added, Array.getElem?_push]
+        by_cases atEnd : p = a.validators.data.size
+        · -- The new validator has no activation epoch.
+          have inactive : isActiveValidator (pendingValidator preset fork d)
+              (getCurrentEpoch a) = false := active_false_of_far (fork := fork) rfl
+          unfold pendingValidator at inactive
+          simp [atEnd, inactive]
+        · simp [atEnd]
     -- The deposits keep the effective balance at each position of the registry.
     have effective : EffectiveKept s t :=
-      processPendingDeposits_of (fun a b : BeaconState preset fork => EffectiveKept a b)
-        (fun _ _ w found => ⟨w, found, rfl⟩) (fun one two => one.trans two)
-        (fun step => applyPendingDeposit_effectiveBalance_at step)
-        (fun _ _ _ _ w found => ⟨w, found, rfl⟩) unfolded
+      fun _ w found => ⟨w, ((processPendingDepositsIzar_frame computed).getElem?
+        (Array.getElem?_eq_some_iff.mp found).1).trans found, rfl⟩
     exact ⟨slot, sets, effective, active.2⟩
   by_cases consolidations : stage = .pendingConsolidations
   · subst consolidations

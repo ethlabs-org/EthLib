@@ -269,7 +269,12 @@ private theorem upgradeNext {pre : ForkedBeaconState preset}
     SlashedKept pre.state post.val.state := by
   rcases within with early | late
   · have frame := upgradeFrame_upgradeNext ok
-    exact SlashedKept.of_flags (frame.pubkeysPrefix early) frame.slashed
+    have size := upgradeNext_validators_size_eq ok (Nat.lt_trans early (by decide))
+    refine SlashedKept.of_flags (frame.pubkeysPrefix early) fun position => ?_
+    by_cases inside : position < pre.state.validators.data.size
+    · exact frame.slashed_of_lt inside
+    · simp only [slashedFlagAt, Array.getElem?_eq_none (Nat.le_of_not_lt inside),
+        Array.getElem?_eq_none (size.trans_le (Nat.le_of_not_lt inside))]
   -- From Izar the registry stays.
   · exact SlashedKept.of_validators (upgradeNext_validators_of_izar_le ok late)
 

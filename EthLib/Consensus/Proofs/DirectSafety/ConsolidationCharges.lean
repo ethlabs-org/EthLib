@@ -74,7 +74,8 @@ private theorem ReplayQueue.edge (early : fork < .pq) {s : BeaconState preset fo
   · subst deposits
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact held.keep queue (effectiveKept_pendingDeposits edge)
+    · rw [processPendingDepositsAtFork_of_before _ _ _ _ early] at edge
+      exact held.keep queue (effectiveKept_pendingDeposits edge)
         (registryLifecycle_processPendingDeposits edge).size_le credits
     · exact held.keep queue (by rw [← edge]; exact EffectiveKept.refl _)
         (Nat.le_of_eq (by rw [edge])) credits

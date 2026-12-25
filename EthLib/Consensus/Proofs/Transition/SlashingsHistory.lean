@@ -29,9 +29,12 @@ private def HistoryKept (s t : BeaconState preset fork) : Prop :=
 private theorem processPendingDepositsAtFork_history {electra : .pectra ≤ fork}
     {s t : BeaconState preset fork}
     (computed : processPendingDepositsAtFork config checks s electra = .ok t) :
-    HistoryKept s t :=
-  -- From PQ the stage applies the same `applyPendingDeposit` as before it.
-  processPendingDeposits_history computed
+    HistoryKept s t := by
+  unfold processPendingDepositsAtFork at computed
+  split at computed
+  · rw [(processPendingDepositsIzar_frame computed).rest]
+    exact ⟨rfl, rfl, rfl⟩
+  · exact processPendingDeposits_history computed
 
 /-- An epoch stage keeps three fields, unless it is the slashings reset or the history update.
 

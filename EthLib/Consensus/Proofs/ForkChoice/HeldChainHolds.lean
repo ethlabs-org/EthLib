@@ -101,6 +101,24 @@ def Run.PqBlocksCharged (orbit : Nat) {x : ForkedBeaconState preset} :
   | _, .nil => True
   | _, .snoc run step => run.PqBlocksCharged orbit ∧ step.PqCharged orbit
 
+/-- From Izar, the slashings of a block step name no validator with a key derived from a BLS key.
+
+Nobody can sign for a derived key.
+
+The condition reads the state before the block, and a slot step asks nothing. -/
+def Step.SlashesUnderived {m l : ForkedBeaconState preset} (step : Step config checks m l) :
+    Prop :=
+  match step with
+  | .slot _ => True
+  | .block (before := before) _ signed _ _ =>
+    EthLib.Consensus.SlashesUnderived before signed.message.body
+
+/-- From Izar, the slashings of each block of the run name no validator with a derived key. -/
+def Run.SlashesUnderived {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → Run config checks x y → Prop
+  | _, .nil => True
+  | _, .snoc run step => run.SlashesUnderived ∧ step.SlashesUnderived
+
 /-- A run from a state at PQ or later asks nothing of the signers: each of its states is from PQ.
 -/
 theorem Run.signersAtEnds_of_pq {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork)
@@ -125,7 +143,9 @@ Before PQ, the signers hold at most the active balance at epoch ends.
 
 From PQ, each epoch end meets the open inputs of the supply bound.
 
-From PQ, each block's orbit charge is within `orbit`. -/
+From PQ, each block's orbit charge is within `orbit`.
+
+From Izar, no slashing names a validator with a derived key. -/
 theorem Run.chainReaches_of_inputs {limits : BlockLimits} {budget orbit epochOrbit : Nat}
     {x : ForkedBeaconState preset}
     -- The fork of `x` is a consensus fork.
@@ -138,6 +158,8 @@ theorem Run.chainReaches_of_inputs {limits : BlockLimits} {budget orbit epochOrb
       run.BlocksBounded limits → run.SignersAtEnds → run.PqSupplyOpenAtEnds budget epochOrbit →
       -- From PQ, the orbit's charge before and after each block is within `orbit`.
       run.PqBlocksCharged orbit →
+      -- From Izar, no slashing names a validator with a derived key.
+      run.SlashesUnderived →
       -- Then `x` reaches a state `u` by `count` blocks, which spend what the run spends.
       ∃ count u k, ChainReaches config checks limits budget orbit epochOrbit x count
           run.spent u ∧
@@ -152,17 +174,17 @@ theorem Run.chainReaches_of_inputs {limits : BlockLimits} {budget orbit epochOrb
   intro y run
   induction run with
   | nil =>
-    intro _ _ _ _
+    intro _ _ _ _ _
     exact ⟨0, x, 0, .start, fresh, rfl, fun _ below => absurd below (Nat.not_lt_zero _),
       fun _ below => absurd below (Nat.not_lt_zero _)⟩
   | @snoc m _ run step ih =>
-    intro bounded signers opened charged
+    intro bounded signers opened charged underived
     have ⟨boundedBefore, blockBounded⟩ := Run.blocksBounded_snoc.mp bounded
     have ⟨signersBefore, signersHere⟩ := Run.signersAtEnds_snoc.mp signers
     cases step with
     | slot ok =>
       obtain ⟨count, u, k, reach, header, adv, sig, sup⟩ :=
-        ih boundedBefore signersBefore opened.1 charged.1
+        ih boundedBefore signersBefore opened.1 charged.1 underived.1
       refine ⟨count, u, k + 1, reach, header, advanceSlotsAcross_succ_of_ok k adv ok, ?_, ?_⟩
       · intro steps below r rOk
         rcases Nat.lt_succ_iff_lt_or_eq.mp below with lt | rfl
@@ -176,7 +198,7 @@ theorem Run.chainReaches_of_inputs {limits : BlockLimits} {budget orbit epochOrb
           exact opened.2
     | @block fork before after engine signed due okBlock =>
       obtain ⟨count, u, k, reach, header, adv, sig, sup⟩ :=
-        ih boundedBefore signersBefore opened charged.1
+        ih boundedBefore signersBefore opened charged.1 underived.1
       obtain ⟨blockRun, afterEq⟩ := applySignedBlock_steps okBlock
       obtain ⟨atSlot, newer, -⟩ := processBlock_parentRoot blockRun.processedOk
       cases k with
@@ -210,11 +232,15 @@ theorem Run.chainReaches_of_inputs {limits : BlockLimits} {budget orbit epochOrb
             rw [diff, adv, Except.ok.injEq, ForkedBeaconState.mk.injEq] at advancedOk
             obtain rfl := eq_of_heq advancedOk.2
             exact (charged.2 pq).1, (charged.2 pq).2⟩
+        have clean : BlockSlashesUnderived config checks u signed := fun _ advanced advancedOk => by
+          rw [diff, adv, Except.ok.injEq, ForkedBeaconState.mk.injEq] at advancedOk
+          obtain rfl := eq_of_heq advancedOk.2
+          exact underived.2
         refine ⟨count + 1, ⟨_, after⟩, 0, ?_, headerSlot_of_applySignedBlock okBlock, rfl,
           fun _ below => absurd below (Nat.not_lt_zero _),
           fun _ below => absurd below (Nat.not_lt_zero _)⟩
         exact ChainReaches.block reach blockBounded (by rw [diff]; exact sig)
-          (by rw [diff]; exact sup) charge computed
+          (by rw [diff]; exact sup) charge clean computed
 
 /-! ## The facts of a chain along a run -/
 
@@ -228,7 +254,9 @@ Before PQ the signers hold at most the active balance at epoch ends.
 
 From PQ each epoch end meets the open inputs of the supply bound at the step's epoch orbit term.
 
-From PQ each block's orbit charge is within the step's orbit bound. -/
+From PQ each block's orbit charge is within the step's orbit bound.
+
+From Izar no slashing names a validator with a derived key. -/
 theorem Run.chainHolds_of_inputs {start : RunStart} {step : BlockStep} {limits : BlockLimits}
     {budget epochs lastEpoch startEpoch blocks : Nat} {x y : ForkedBeaconState preset}
     (conditions : ChainConditions preset config start step budget epochs lastEpoch)
@@ -250,12 +278,13 @@ theorem Run.chainHolds_of_inputs {start : RunStart} {step : BlockStep} {limits :
     (within : y.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
     (budgeted : run.DepositBudget limits step.allowance) (signers : run.SignersAtEnds)
     (opened : run.PqSupplyOpenAtEnds budget step.epochOrbit)
-    (charged : run.PqBlocksCharged step.orbit) :
+    (charged : run.PqBlocksCharged step.orbit) (underived : run.SlashesUnderived) :
     -- The chain facts hold at `y` after some more blocks, with the spending of the run moved.
     ∃ count, ChainHolds config (start.spend run.spent) (step.spend run.spent) budget
       startEpoch (blocks + count) y.state := by
   obtain ⟨count, u, k, reach, -, adv, sig, sup⟩ :=
     run.chainReaches_of_inputs (budget := budget) consensus fresh budgeted.1 signers opened charged
+      underived
   have uLe : u.fork ≤ y.fork := fork_le_of_chainSteps (advanceSlotsAcross_chainSteps adv)
   have slotY := advanceSlotsAcross_slot k adv
   have holdsU := ChainHolds.of_chainReaches conditions fits
@@ -308,16 +337,18 @@ theorem Store.Reachable.chainHolds_of_blockState {fork : Fork}
     -- An assumption on the store's chain: every run from the anchor state meets the inputs.
     (inputs : ∀ run : Run config checks ⟨fork, anchorState⟩ ⟨fork, state⟩,
       run.DepositBudget limits step.allowance ∧ run.SignersAtEnds ∧
-        run.PqSupplyOpenAtEnds budget step.epochOrbit ∧ run.PqBlocksCharged step.orbit) :
+        run.PqSupplyOpenAtEnds budget step.epochOrbit ∧ run.PqBlocksCharged step.orbit ∧
+        run.SlashesUnderived) :
     ∃ spent count, spent ≤ step.allowance ∧
       ChainHolds config (start.spend spent) (step.spend spent) budget startEpoch (blocks + count)
         state := by
   obtain ⟨run⟩ := reachable.nonempty_run_of_blockState imported early held
-  obtain ⟨budgeted, signers, opened, charged⟩ := inputs run
+  obtain ⟨budgeted, signers, opened, charged, underived⟩ := inputs run
   obtain ⟨count, chain⟩ := run.chainHolds_of_inputs conditions fits covers inclusion
     activationIncrement delays params
     (fun early izar => by exact absurd izar (Nat.not_le_of_lt early))
     consensus fresh holds within budgeted signers opened charged
+    underived
   exact ⟨run.spent, count, budgeted.2, chain⟩
 
 /-- On mainnet, a state that a reachable PQ store holds keeps the facts of a PQ chain.
@@ -330,22 +361,34 @@ PQ is a consensus fork with no next fork, so no upgrade is due at any held slot.
 
 The other premises are those of `Store.Reachable.chainHolds_of_blockState`. -/
 theorem Store.Reachable.chainHolds_of_blockState_pqMainnet {fork : Fork} (pq : .pq ≤ fork)
+    -- The anchor state, the anchor block and the store are on mainnet at a fork from Izar.
     {anchorState : BeaconState Preset.mainnet fork}
     {anchorBlock : BeaconBlock Preset.mainnet fork} {store : Store Preset.mainnet fork}
+    -- The store is reachable from the anchor.
     (reachable : Store.Reachable Config.mainnet anchorState anchorBlock store)
+    -- Each known block of the store has its state, computed with the checks `checks`.
     (imported : store.BlockStatesFromParents Config.mainnet (· = checks) anchorState anchorBlock)
+    -- The chain starts at an epoch up to `2^40`.
     {startEpoch blocks : Nat} (earlyEpoch : startEpoch ≤ 2 ^ 40)
+    -- The anchor's latest block header is at its own slot.
     (fresh : anchorState.latestBlockHeader.slot = anchorState.slot)
+    -- The anchor state keeps the facts of the chain, after `blocks` blocks.
     (holds : ChainHolds Config.mainnet (RunStart.mainnet startEpoch) BlockStep.pqMainnet (2 ^ 57)
       startEpoch blocks anchorState)
     {root : Root} {state : BeaconState Preset.mainnet fork}
+    -- The store holds `state` at `root`.
     (held : store.blockStates[root]? = some state)
+    -- The state is at most 1894 epochs past the start of the chain.
     (within : state.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 1894)
+    -- Each run from the anchor to `state` is within the deposit budget.
     (inputs : ∀ run : Run Config.mainnet checks ⟨fork, anchorState⟩ ⟨fork, state⟩,
       run.DepositBudget BlockLimits.mainnet BlockStep.pqMainnet.allowance ∧
+        -- It meets the supply bound's open inputs, charges its blocks and slashes no derived key.
         run.PqSupplyOpenAtEnds (2 ^ 57) BlockStep.pqMainnet.epochOrbit ∧
-        run.PqBlocksCharged BlockStep.pqMainnet.orbit) :
+        run.PqBlocksCharged BlockStep.pqMainnet.orbit ∧ run.SlashesUnderived) :
+    -- Some `spent` is within the allowance of a block step.
     ∃ spent count, spent ≤ BlockStep.pqMainnet.allowance ∧
+      -- The state keeps the facts of the chain, after `spent` is spent and `count` more blocks.
       ChainHolds Config.mainnet ((RunStart.mainnet startEpoch).spend spent)
         (BlockStep.pqMainnet.spend spent) (2 ^ 57) startEpoch (blocks + count) state := by
   -- PQ is the last fork.

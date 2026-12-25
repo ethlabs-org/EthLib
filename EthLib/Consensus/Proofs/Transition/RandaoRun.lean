@@ -53,7 +53,8 @@ private theorem randaoMixes_upgradeToIzar1880 {pre : BeaconState preset .hegota}
     MixesEq pre post := by
   simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
     Except.ok.injEq] at ok
-  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, first, built, moved, transfers, _, -, _, -, _, -, updated,
+  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, first, built, moved, transfers, _, -, _, -, _,
+    leftoversOk, updated,
     updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
   -- The first state copies the mixes.
   have start : first.randaoMixes = pre.randaoMixes := by
@@ -80,7 +81,8 @@ private theorem randaoMixes_upgradeToIzar1880 {pre : BeaconState preset .hegota}
     · cases step
       exact held
   show pre.randaoMixes = sets.randaoMixes
-  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk]
+  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk,
+    (processLegacyDeposits_frame leftoversOk).rest]
   exact (same.trans start).symm
 
 /-- A fork upgrade keeps the RANDAO mixes. -/

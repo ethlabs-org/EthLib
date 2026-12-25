@@ -461,8 +461,8 @@ private theorem account_parentPayload
           -- The account is what it owes at `state`, with the latest bid for the parent payment.
           builderPaymentAccount state gloas index := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, same⟩ |
-    ⟨-, settled, _, _, _, _, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, settled, _, _, _, _, _, requested, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, registeredOk, -, rfl⟩
   · subst after
     refine ⟨fun _ => .inl rfl, fun index => ?_⟩
     cases located : parentPosition state with
@@ -487,17 +487,18 @@ private theorem account_parentPayload
       omega
   · have validators := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
     obtain ⟨-, payments, withdrawals, -⟩ := builderRequests_paymentFields buildersOk exitsOk
-    have read : ∀ i, paymentAt exited gloas i = paymentAt settled gloas i :=
-      fun i => by simp only [paymentAt, payments, validators.payments]
+    have registered := builderFrame_parentPqRegistrations registeredOk
+    have read : ∀ i, paymentAt requested gloas i = paymentAt settled gloas i :=
+      fun i => by simp only [paymentAt, registered.payments, payments, validators.payments]
     refine ⟨fun i => ?_, fun index => ?_⟩
-    · change paymentAt exited gloas i = _ ∨ paymentAt exited gloas i = _
+    · change paymentAt requested gloas i = _ ∨ paymentAt requested gloas i = _
       rw [read]
       exact paymentAt_settleParentPayment settledOk i
-    · change owedBy index (paymentQueue exited gloas) +
-        sumPositions _ (paymentValue exited gloas index) ≤ _
-      rw [show paymentQueue exited gloas = paymentQueue settled gloas by
-        simp only [paymentQueue, withdrawals, validators.withdrawals]]
-      have kept : sumPositions (2 * epochSize preset) (paymentValue exited gloas index) =
+    · change owedBy index (paymentQueue requested gloas) +
+        sumPositions _ (paymentValue requested gloas index) ≤ _
+      rw [show paymentQueue requested gloas = paymentQueue settled gloas by
+        simp only [paymentQueue, registered.withdrawals, withdrawals, validators.withdrawals]]
+      have kept : sumPositions (2 * epochSize preset) (paymentValue requested gloas index) =
           sumPositions (2 * epochSize preset) (paymentValue settled gloas index) :=
         sumPositions_congr fun i _ => by simp only [paymentValue, read]
       rw [kept]

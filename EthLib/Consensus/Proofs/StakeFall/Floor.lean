@@ -52,14 +52,24 @@ theorem slot_cap_le {s t : ForkedBeaconState preset} (pq : .pq ≤ s.fork)
     obtain ⟨w, read, same⟩ := slot_max_eq pq advancedOk i v found
     simp [capAt, found, read, same]
 
-/-- From Izar the parent keeps the balance and every stored maximum, so it preserves their floor. -/
+/-- From Izar the parent keeps every stored maximum, and a balance that no late registration names.
+
+So it preserves the floor of such a validator. -/
 theorem parent_floor {fork : Fork} (izar : .izar ≤ fork) {s t : BeaconState preset fork}
+    -- The fork is Gloas or later.
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
-    (paid : processParentExecutionPayload config checks s gloas body = .ok t) (i : Nat) :
-    t.balances = s.balances ∧
+    -- Processing the parent payload of `body` takes `s` to `t`.
+    (paid : processParentExecutionPayload config checks s gloas body = .ok t) (i : Nat)
+    -- No late registration of the parent payload names the key of an unslashed validator at `i`.
+    (unnamed : ∀ v, s.validators.data[i]? = some v → v.slashed = false →
+      (body.parentExecutionRequests gloas).NoLateRegistration v.pubkey) :
+    -- The balance at `i` stays the same.
+    t.balances.data[i]? = s.balances.data[i]? ∧
+      -- The smaller of the balance and the cap at `i` does not fall.
       min (actualBalanceAt ⟨fork, s⟩ i) (capAt ⟨fork, s⟩ i) ≤
         min (actualBalanceAt ⟨fork, t⟩ i) (capAt ⟨fork, t⟩ i) := by
   obtain ⟨balances, kept⟩ := BlockLedger.processParentExecutionPayload_balances_maxima izar paid
+  have balances := balances i unnamed
   refine ⟨balances, ?_⟩
   cases found : s.validators.data[i]? with
   | none => simp [capAt, found]
@@ -175,7 +185,9 @@ theorem actualBalanceAt_le_of_notLowered {fork : Fork} {s t : BeaconState preset
 
 /-- `block_floor` for a validator that cannot withdraw in full at the end of the block.
 
-It need not exit after the epoch; a slashed one must. -/
+It need not exit after the epoch; a slashed one must.
+
+No late registration of the parent payload may name it, since that takes the whole balance. -/
 theorem block_floor_of_withdrawable {fork : Fork} (pq : .pq ≤ fork)
     {s t : BeaconState preset fork}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
@@ -193,7 +205,10 @@ theorem block_floor_of_withdrawable {fork : Fork} (pq : .pq ≤ fork)
     -- If it is slashed there, it also exits after the epoch.
     (unwithdrawn : ∀ w, t.validators.data[v.toNat]? = some w →
       getCurrentEpoch s < w.withdrawableEpoch ∧
-        (w.slashed = true → getCurrentEpoch s < w.exitEpoch)) :
+        (w.slashed = true → getCurrentEpoch s < w.exitEpoch))
+    -- Unless `val` is slashed, no late registration of the parent payload names its key.
+    (unnamed : val.slashed = false → (block.body.parentExecutionRequests
+      (Nat.le_trans (by decide) pq)).NoLateRegistration val.pubkey) :
     min (actualBalanceAt ⟨fork, s⟩ v.toNat) L ≤
       min (actualBalanceAt ⟨fork, t⟩ v.toNat) (capAt ⟨fork, t⟩ v.toNat) +
         charged v.toNat events := by
@@ -252,7 +267,9 @@ theorem block_floor_of_withdrawable {fork : Fork} (pq : .pq ≤ fork)
   -- The payload of the parent keeps the floor and the record of the validator.
   obtain ⟨wp, foundP, -, laterP⟩ :=
     processParentExecutionPayload_record_of_later paid found laterAt
-  have floorP := (parent_floor izar paid v.toNat).2
+  have floorP := (parent_floor izar paid v.toNat fun u read => by
+    obtain rfl := Option.some.inj (found.symm.trans read)
+    exact unnamed).2
   simp only [capAt, found, foundP, Option.map_some, Option.getD_some] at floorP
   -- The sweep reads the stored maximum. The later operations keep it.
   obtain ⟨w, foundT, same⟩ := BlockLedger.processOperations_maxEffectiveBalance gloas operatedOk
@@ -345,7 +362,9 @@ The floor is the smaller of its balance before the block and an amount `L` withi
 
 After the block, its balance plus what the block's recorded passes charge it is at least the floor.
 
-It must exit after the epoch, read after the block. -/
+It must exit after the epoch, read after the block.
+
+No late registration of the parent payload may name it. -/
 theorem block_floor {fork : Fork} (pq : .pq ≤ fork) {s t : BeaconState preset fork}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     -- The registry of `t` is within its limit, and in `s` none may withdraw before it exits.
@@ -363,14 +382,17 @@ theorem block_floor {fork : Fork} (pq : .pq ≤ fork) {s t : BeaconState preset 
     -- The amount `L` is at most the largest effective balance of `val`.
     (L : Nat) (limit : L ≤ (maxEffectiveBalanceAtFork preset fork val).toNat)
     -- In `t`, the validator exits after the epoch of `s`.
-    (exiting : ∀ w, t.validators.data[v.toNat]? = some w → getCurrentEpoch s < w.exitEpoch) :
+    (exiting : ∀ w, t.validators.data[v.toNat]? = some w → getCurrentEpoch s < w.exitEpoch)
+    -- No late registration of the parent payload names the key of `val`.
+    (unnamed : val.slashed = false → (block.body.parentExecutionRequests
+      (Nat.le_trans (by decide) pq)).NoLateRegistration val.pubkey) :
     -- The balance up to `L` is at most the capped balance in `t` plus what the events charge.
     min (actualBalanceAt ⟨fork, s⟩ v.toNat) L ≤
       min (actualBalanceAt ⟨fork, t⟩ v.toNat) (capAt ⟨fork, t⟩ v.toNat) + charged v.toNat events :=
   block_floor_of_withdrawable pq within ordered computed replayed found later L limit
-    fun w read => ⟨UInt64.lt_of_lt_of_le (exiting w read)
+    (fun w read => ⟨UInt64.lt_of_lt_of_le (exiting w read)
       ((frame_processBlock computed).exitsOrdered ordered w (Array.mem_of_getElem? read)),
-      fun _ => exiting w read⟩
+      fun _ => exiting w read⟩) unnamed
 
 /-- One recorded pass keeps the balance plus the charge from falling, if the pass itself does. -/
 theorem record_floor {fork : Fork} (i : Nat) (source : BalanceSource)

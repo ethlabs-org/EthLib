@@ -178,7 +178,7 @@ private theorem reference_le_ceiling_initial
   -- Each current member is a registry position, and active at the current epoch.
   have indexable := (run_justified_separated shared genesis).1.registryIndexable
   refine (funding_active_le x (fun i member v found => ?_)
-    (shared.pubkeysDistinct_of_keys genesis possessed keys)).trans
+    (shared.pubkeysDistinct_of_keys genesis possessed.applied keys)).trans
     (funded_le_ceiling_initialWith electra gloas)
   obtain ⟨w, read, listed⟩ :=
     (mem_getActiveValidatorIndices_of_indexable indexable sets.inRange).mp member
@@ -215,7 +215,7 @@ theorem floor_le_ceilingWith_of_lt_izar
     (genesis : Genesis (config := config) (checks := checks) g) (electra : .pectra ≤ x.fork)
     (before : x.fork < .izar) (gloas : Bool) (t : Nat) :
     stakeFloorAtWith config gloas x high t ≤ stakeCeilingAtWith config gloas x high t :=
-  floor_le_ceilingWith shared genesis (shared.registrationsPossessed_of_uncrossed (.inl before))
+  floor_le_ceilingWith shared genesis (shared.registrationsPossessed_of_lt_izar before)
     (.of_lt_pq shared before) electra (.of_lt (Nat.lt_trans before (by decide)) _) gloas t
 theorem floor_le_ceiling
     (shared : Run config checks g x)
@@ -274,7 +274,7 @@ theorem increment_le_referenceWith
     exact guard.2.2.2.2.2.2.2.2.2.2.2.1 0 (by omega)
   have positiveStake : 0 < referenceStake x :=
     positiveFloor.trans_le (floor_initial_le_referenceWith gloas x high)
-  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
+  have unique := shared.pubkeysDistinct_of_keys genesis possessed.applied keys
   have inRange := shared.attestingSetsInRange (.of_lt (by rw [genesis.phase0]; decide) _)
   have inside : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
       i.toNat < x.state.validators.data.size := fun i member =>
@@ -318,10 +318,10 @@ theorem ceiling_unit_of_guardWith
     (before : x.fork < .izar) {gloas : Bool} (guard : aprioriGuardAtWith config gloas x high) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ stakeCeilingAtWith config gloas x high 0 :=
   (increment_le_referenceWith shared genesis
-    (shared.registrationsPossessed_of_uncrossed (.inl before)) (.of_lt_pq shared before) aligned
+    (shared.registrationsPossessed_of_lt_izar before) (.of_lt_pq shared before) aligned
     (izarAlignment_of_run_of_lt_pq shared genesis (Nat.lt_trans before (by decide))) guard).trans
     (reference_le_ceiling_initial shared genesis
-      (shared.registrationsPossessed_of_uncrossed (.inl before)) (.of_lt_pq shared before) electra
+      (shared.registrationsPossessed_of_lt_izar before) (.of_lt_pq shared before) electra
       (.of_lt (Nat.lt_trans before (by decide)) _) gloas)
 
 theorem ceiling_unit_of_guard

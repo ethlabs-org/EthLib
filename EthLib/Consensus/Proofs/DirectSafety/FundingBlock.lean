@@ -692,9 +692,30 @@ private theorem funding_consolidation_request {fork : Fork} {a b : BeaconState p
       exact Nat.sub_eq_zero_of_le (min_le_left _ _)
   exact ⟨matchedB, by omega⟩
 
+/-- A late registration lowers one balance and raises none, so it does not raise the potential. -/
+private theorem funding_late_registration {fork : Fork} {a b : BeaconState preset fork}
+    {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest} (matched : BalancesMatch a)
+    (ok : processValidatorPqRegistrationRequestIzar a pq request = .ok b) :
+    BalancesMatch b ∧ fundingPotential b (fundingSources b ++ extra) ≤
+      fundingPotential a (fundingSources a ++ extra) := by
+  have zero := (late_registration_bounds (request := request) rfl ok).1
+  rcases processValidatorPqRegistrationRequestIzar_cases ok with rfl | ⟨⟨run⟩⟩
+  · exact ⟨matched, Nat.le_refl _⟩
+  have data := congrArg (·.data) run.validators_eq
+  have matchedB := run.frame.balancesMatch matched
+  have sources : fundingSources b = fundingSources a := by
+    obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+    rfl
+  have bound := funding_block_change (extra := extra) (.of_life (.of_data data) run.frame.slot)
+    (congrArg Array.size data) matchedB (effectiveKept_data data)
+    (fun i pending => Or.inl (sources ▸ pending))
+  exact ⟨matchedB, by omega⟩
+
 /-- From Gloas, the replay of the payload of the parent does not raise the potential.
 
-Its consolidation requests only lower balances, and its other stages keep them. -/
+Its consolidation requests and late registrations only lower balances.
+
+Its other stages keep them. -/
 private theorem funding_parent_replay {fork : Fork} {s : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     {pre post : BalanceReplay preset fork} (initial : FundingReplay extra s pre)
@@ -751,25 +772,35 @@ private theorem funding_parent_replay {fork : Fork} {s : BeaconState preset fork
         simp only [reduceCtorEq, false_and, or_self, ↓reduceIte]
         exact (funding_consolidation_request h ok).2.trans (Nat.le_add_right _ _))
       carriedBound recordedOk
-  apply funding_block_carry _ recordedBound last
-  intro a b matched step
-  obtain ⟨builderDeposited, buildersOk, step⟩ := bind_ok_iff.mp step
-  obtain ⟨exited, exitsOk, step⟩ := bind_ok_iff.mp step
+  obtain ⟨built, builtOk, registrations⟩ := bind_ok_iff.mp last
+  obtain ⟨registered, registeredOk, written⟩ := bind_ok_iff.mp registrations
   -- The requests of builders leave validator funding unchanged.
-  have buildersBound := funding_block_fold (extra := extra) (fun a _ b h ok => by
-      obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
-      exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) matched buildersOk
-  have exitsBound := funding_block_fold (extra := extra) (fun a _ b h ok => by
-      obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
-      exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) buildersBound.1 exitsOk
-  -- The registration step touches no balance or funding queue.
-  obtain ⟨registered, registeredOk, step⟩ := bind_ok_iff.mp step
-  obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq registeredOk
+  have builtBound : FundingReplay extra s built := by
+    apply funding_block_carry _ recordedBound builtOk
+    intro a b matched step
+    obtain ⟨builderDeposited, buildersOk, exitsOk⟩ := bind_ok_iff.mp step
+    have buildersBound := funding_block_fold (extra := extra) (fun a _ b h ok => by
+        obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
+        exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) matched buildersOk
+    have exitsBound := funding_block_fold (extra := extra) (fun a _ b h ok => by
+        obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
+        exact ⟨h, (fundingPotential_same rfl rfl rfl rfl).le⟩) buildersBound.1 exitsOk
+    exact ⟨exitsBound.1, exitsBound.2.trans buildersBound.2⟩
+  -- Each late registration records its event and raises nothing.
+  have registeredBound := registrationBalanceReplay_induction (FundingReplay extra s)
+    (fun _ _ _ h => ⟨h.1, (fundingPotential_same rfl rfl rfl rfl).le.trans h.2⟩)
+    (fun h step => funding_block_record
+      (fun _ _ ok matched => (funding_late_registration (extra := extra) matched ok).1)
+      (fun _ _ matched ok =>
+        (funding_late_registration matched ok).2.trans (Nat.le_add_right _ _)) h step)
+    builtBound registeredOk
+  -- The record of the payload touches no balance or funding queue.
+  apply funding_block_carry _ registeredBound written
+  intro a b matched step
   obtain ⟨bits, -, step⟩ := bind_ok_iff.mp step
   simp only [pure, Except.pure, Except.ok.injEq] at step
   subst step
-  exact ⟨exitsBound.1, (fundingPotential_same rfl rfl rfl rfl).le.trans
-    (exitsBound.2.trans buildersBound.2)⟩
+  exact ⟨matched, (fundingPotential_same rfl rfl rfl rfl).le⟩
 
 /-- From Gloas, the funding replay of a block, stage by stage. -/
 private theorem funding_block_replay_gloas {fork : Fork} {s : BeaconState preset fork}

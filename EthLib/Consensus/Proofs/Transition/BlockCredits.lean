@@ -1480,13 +1480,20 @@ theorem block_balances {engine : ExecutionEngine preset fork}
     -- The block takes `s` to `t`.
     (computed : processBlock config checks engine s block = .ok t) :
     -- Some sets of validators, amounts per validator, a proposer and two credits exist.
-    ∃ (paid conv slashed keys : Finset ValidatorIndex)
+    ∃ (paid late conv slashed keys : Finset ValidatorIndex)
       (sync other slash deposit : ValidatorIndex → ℕ) (proposer : ValidatorIndex)
       (credit share : ℕ),
       -- The balances move by the ledger of these sets and amounts, with credits `other + deposit`.
-      Ledger s t paid conv sync (other + deposit) slash ∧
+      Ledger s t (paid ∪ late) conv sync (other + deposit) slash ∧
       -- From Capella, withdrawals pay at most `MAX_WITHDRAWALS_PER_PAYLOAD` validators.
       paid.card ≤ (if .shapella ≤ fork then preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat else 0) ∧
+      -- From Izar, late registrations take the balances of at most a payload's limit of validators.
+      late.card ≤ (if .pq ≤ fork then
+        preset.MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD.toNat else 0) ∧
+      -- A late registration of the parent payload names each of them, and none is slashed.
+      (∀ v ∈ late, ∃ (gloas : .glamsterdam ≤ fork) (validator : Validator),
+        s.validators.data[v.toNat]? = some validator ∧ validator.slashed = false ∧
+          ¬ (block.body.parentExecutionRequests gloas).NoLateRegistration validator.pubkey) ∧
       -- From Electra, consolidation requests convert at most a payload's limit of validators.
       conv.card ≤
         -- From Electra the limit is per payload; from Gloas the requests run in the parent payload.
@@ -1554,17 +1561,27 @@ theorem block_balances {engine : ExecutionEngine preset fork}
   have headedOk := run.input.headedOk
   have revealedOk := run.input.revealedOk
   -- From Gloas the payload of the parent runs first, and its requests convert validators.
-  obtain ⟨convPre, parentLedger, convPreCount, steadyParent, livesParent, lifeParent⟩ :
-      ∃ conv : Finset ValidatorIndex, Ledger s run.input.parented ∅ conv 0 0 0 ∧
+  --
+  -- From Izar its late registrations also take whole balances.
+  obtain ⟨late, convPre, parentLedger, lateCount, lateNamed, convPreCount, steadyParent,
+      livesParent, lifeParent⟩ :
+      ∃ late conv : Finset ValidatorIndex, Ledger s run.input.parented late conv 0 0 0 ∧
+        late.card ≤ (if .pq ≤ fork then
+          preset.MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD.toNat else 0) ∧
+        (∀ v ∈ late, ∃ (gloas : .glamsterdam ≤ fork) (validator : Validator),
+          s.validators.data[v.toNat]? = some validator ∧ validator.slashed = false ∧
+            ¬ (block.body.parentExecutionRequests gloas).NoLateRegistration validator.pubkey) ∧
         conv.card ≤ (if .glamsterdam ≤ fork then
           preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat else 0) ∧
         Steady s run.input.parented ∧ Lives s run.input.parented ∧
         RegistryLifecycle s run.input.parented := by
     by_cases gloas : .glamsterdam ≤ fork
     · have paidOk := run.input.parentedOk gloas
-      obtain ⟨conv, ledger, count⟩ := ledger_processParentExecutionPayload paidOk
+      obtain ⟨late, conv, ledger, few, count, named⟩ :=
+        ledger_processParentExecutionPayload paidOk
       have effective := effectiveKept_parentPayload paidOk
-      refine ⟨conv, ledger, by simpa [gloas] using count,
+      refine ⟨late, conv, ledger, few, fun v member => ⟨gloas, named v member⟩,
+        by simpa [gloas] using count,
         ⟨⟨Nat.le_of_eq effective.2.symm, ?_⟩, effective.1⟩,
         (livesLifecycle_processParentExecutionPayload paidOk).1, ?_⟩
       · exact processParentExecutionPayload_step_of ActiveStep ActiveStep.refl ActiveStep.trans
@@ -1574,7 +1591,9 @@ theorem block_balances {engine : ExecutionEngine preset fork}
           paidOk
       · exact (livesLifecycle_processParentExecutionPayload paidOk).2
     · rw [run.input.parentedBefore (Nat.lt_of_not_le gloas)]
-      exact ⟨∅, Ledger.refl s, Nat.zero_le _, steady_of_validators rfl rfl, Lives.refl s,
+      exact ⟨∅, ∅, Ledger.refl s, Nat.zero_le _,
+        fun v member => absurd member (Finset.notMem_empty v), Nat.zero_le _,
+        steady_of_validators rfl rfl, Lives.refl s,
         .refl s⟩
   -- From Bellatrix the withdrawals and the payload or the bid follow the header.
   obtain ⟨paid, executedLedger, paidCount, steadyExecuted, sameExecuted, indexExecuted⟩ :
@@ -1613,8 +1632,8 @@ theorem block_balances {engine : ExecutionEngine preset fork}
     exact first.trans <| (indexKept_processBlockHeader headedOk).trans <|
       indexExecuted.trans <| (indexKept_processRandao revealedOk).trans votedStep.2.2.2
   -- The header, the withdrawals and the bid or payload, the reveal and the vote.
-  have toVoted : Ledger s run.input.result paid convPre 0 0 0 := by
-    simpa only [Finset.empty_union, Finset.union_empty, add_zero] using
+  have toVoted : Ledger s run.input.result (paid ∪ late) convPre 0 0 0 := by
+    simpa only [Finset.union_comm late paid, Finset.empty_union, Finset.union_empty, add_zero] using
       (((parentLedger.zero_right (ledger_processBlockHeader headedOk)).trans
         executedLedger).zero_right (ledger_processRandao revealedOk)).zero_right votedStep.1
   have steadyVoted : Steady s run.input.result :=
@@ -1702,10 +1721,11 @@ theorem block_balances {engine : ExecutionEngine preset fork}
     simp only [Pi.add_apply, Pi.zero_apply]
     omega
   rw [rearranged] at whole
-  refine ⟨paid ∪ ∅ ∪ ∅, convPre ∪ conv ∪ ∅, slashed, keys, 0 + 0 + sync,
+  rw [show paid ∪ late ∪ ∅ ∪ ∅ = paid ∪ late by simp] at whole
+  refine ⟨paid, late, convPre ∪ conv ∪ ∅, slashed, keys, 0 + 0 + sync,
     0 + other + fun v => if v = proposer' then share else 0, 0 + slash + 0, deposit,
     if 0 < share then proposer' else proposer, credit, share,
-    whole, by simpa using paidCount, ?_, ?_, ops.deposited, keysCount, ?_, ?_, ?_, ?_, ?_,
+    whole, paidCount, lateCount, lateNamed, ?_, ?_, ops.deposited, keysCount, ?_, ?_, ?_, ?_, ?_,
     fun izar => (syncEarly (.inr izar)).2,
     fun during => (syncBound during.1).2.2 during.2,
     ?_, ?_, ?_, ?_⟩

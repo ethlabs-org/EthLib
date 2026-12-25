@@ -1385,8 +1385,7 @@ private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
     (upgradeNext_pq_of_izar_le computed (Nat.le_of_not_lt beforeIzar))
   intro index validator found set
   have inside : index < post.val.state.validators.data.size := by
-    rw [size]
-    exact (Array.getElem?_eq_some_iff.mp found).1
+    exact Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1 size.1
   have read := Array.getElem?_eq_getElem inside
   obtain ⟨-, -, -, exit, -⟩ := dates index validator _ found read
   have le : post.val.state.validators.data[index].exitEpoch.toNat ≤

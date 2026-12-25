@@ -234,8 +234,8 @@ private theorem parentPayload_cons_pq {fork : Fork}
     PqConsSites config electra s parented := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
     ⟨-, settled, deposited, withdrawn, consolidated, builderDeposited, exited,
-      validatorRegistrations, builderRegistrations, bits, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
+      registered, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk,
+      exitsOk, registeredOk, -, rfl⟩
   · exact .refl _
   have settledSites : PqConsSites config electra s settled := by
     obtain ⟨kept, validators, queues⟩ := settle_sitePrefix electra settledOk
@@ -270,14 +270,20 @@ private theorem parentPayload_cons_pq {fork : Fork}
     .fold (fun _ _ _ step => by
       obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders step
       exact .of_same rfl rfl rfl rfl ⟨rfl, rfl⟩) exitsOk
-  have recordedSites : PqConsSites config electra exited { exited with
-      validatorPqRegistrations := validatorRegistrations
-      builderPqRegistrations := builderRegistrations
+  -- A late registration writes one balance and the queue of pending deposits.
+  have registeredSites : PqConsSites config electra exited registered :=
+    processParentPqRegistrations_of (PqConsSites config electra) .refl
+      (fun one two => one.trans two)
+      (fun _ _ _ => .of_same rfl rfl rfl rfl ⟨rfl, rfl⟩)
+      (fun run => by
+        obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+        exact .of_same rfl rfl rfl rfl ⟨rfl, rfl⟩) registeredOk
+  have recordedSites : PqConsSites config electra registered { registered with
       executionPayloadAvailability := fun _ => ⟨bits⟩
       latestBlockHash := fun _ => (s.latestExecutionPayloadBid gloas).blockHash } :=
     .of_same rfl rfl rfl rfl ⟨rfl, rfl⟩
   exact settledSites.trans (depositedSites.trans (withdrawnSites.trans (consolidatedSites.trans
-    (builderSites.trans (builderExitSites.trans recordedSites)))))
+    (builderSites.trans (builderExitSites.trans (registeredSites.trans recordedSites))))))
 
 /-- From PQ, a block's consolidation calls trace the consolidation queue and append their entries.
 

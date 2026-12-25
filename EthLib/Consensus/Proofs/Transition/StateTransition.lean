@@ -730,12 +730,18 @@ theorem relation_of_stateTransition
   exact trans (relation_of_processSlots R refl trans slot run.advancedOk)
     (block run.block.processedOk)
 
-/-- Before PQ the pending deposit stage uses the original applicator. -/
+/-- Before Izar the pending deposit stage is the pass through the churn. -/
 theorem processPendingDepositsAtFork_of_before (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (electra : .pectra ≤ fork) (_before : fork < .pq) :
+    (state : BeaconState preset fork) (electra : .pectra ≤ fork) (before : fork < .pq) :
     processPendingDepositsAtFork config checks state electra =
       processPendingDeposits config checks state electra :=
-  -- From the deposit port one applicator serves every fork, so the stage is the pass itself.
-  rfl
+  ite_eq_right (Nat.not_le_of_lt before)
+
+/-- From Izar the pending deposit stage is Izar's own rule. -/
+theorem processPendingDepositsAtFork_of_pq (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) (electra : .pectra ≤ fork) (pq : .pq ≤ fork) :
+    processPendingDepositsAtFork config checks state electra =
+      processPendingDepositsIzar state electra :=
+  ite_eq_left pq
 
 end EthLib.Consensus

@@ -37,13 +37,21 @@ It holds for keys absent at `x` too: it starts at the least-price state, as `key
 
 It charges no rise of the cap: `position_rise` covers it with the opening surplus. -/
 theorem key_rise_credit {g x u : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- A run goes from `g` to `x` and a tail from `x` to `u`, and `x` is at Izar or later.
     (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    -- The preset orders its caps, and the increment is positive and within the upward band.
     (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
-    (unique : PubkeysDistinct x.state) {k : Cryptography.Bls.BLSPubkey}
+    -- The keys of `x` and of its deposit queue are distinct.
+    (unique : KeysDistinct pq x.state) {k : Cryptography.Bls.BLSPubkey}
+    -- A core held at `u` has the key `k`.
     (held : k ∈ heldRefKeys u.state)
+    -- The current epoch of `u` is at most `high + 1`.
     {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    -- The tail replays to the balance events `events`.
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    -- The rise of `k` from its least held weight is at most its credit form at its position at `u`.
     effectiveWeight u.state k - (minWeight tail k).getD 0 ≤
       creditRiseAt x (keyPosition u.state k) events := by
   obtain ⟨w, least⟩ := minWeight_isSome_of_held_end tail held
@@ -51,15 +59,13 @@ theorem key_rise_credit {g x u : ForkedBeaconState preset}
   obtain ⟨j, v, foundM, key⟩ := present_of_held heldM
   subst key
   have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-  have uniqueM :=
-    (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps (.of_izar_le (Nat.le_trans (by
-      decide) pq))).2 unique
-  obtain ⟨keptU, distinctU⟩ :=
+  have uniqueM := unique.chainSteps pre.chainSteps
+  obtain ⟨keptU, -⟩ :=
     validatorKeys_prefix_and_distinct_of_chainSteps rest.chainSteps (.of_izar_le (Nat.le_trans (by
       decide) pqM))
   obtain ⟨vu, foundU, keyU⟩ := validators_getElem?_of_validatorKeys_prefix keptU foundM
   have position : keyPosition u.state v.pubkey = j := by
-    rw [← keyU]; exact keyPosition_eq (distinctU uniqueM) foundU
+    rw [← keyU]; exact keyPosition_eq (uniqueM.chainSteps rest.chainSteps).registry foundU
   rw [position, least, Option.getD_some]
   have atU := effectiveWeight_eq_effectiveAt_of_run pqM rest uniqueM foundM
   have atM :=
@@ -98,45 +104,78 @@ theorem riseMinAt_le_cap (x u : ForkedBeaconState preset) (i : Nat)
 
 It is `key_rise_capRise` and `key_rise_credit` together. -/
 theorem key_rise_min {g x u : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis config checks g)
+    -- A run goes from `g` to `x` and a tail from `x` to `u`, and `x` is at Izar or later.
     (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    -- The preset orders its caps, and the increment is positive and within the upward band.
     (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawal delays fit the upgrade.
     (fits : config.UpgradeDelayFits)
+    -- The withdrawal delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The longest seed lookahead exceeds the least one.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (unique : PubkeysDistinct x.state) {horizon : Epoch}
+    -- The keys of `x` and of its deposit queue are distinct.
+    (unique : KeysDistinct pq x.state)
+    -- The registrations of the run to `x` are held by the owners of their keys.
+    (possessed : history.RegistrationsPossessed)
+    {horizon : Epoch}
+    -- The registry of `x` leaves room up to the horizon.
     (room : AnchorRegistryRoom preset x.state horizon)
+    -- The current epoch of `u` is at most the horizon, and a core held at `u` has `k`.
     (inHorizon : getCurrentEpoch u.state ≤ horizon) {k : BLSPubkey} (held : k ∈ heldRefKeys u.state)
+    -- The current epoch of `u` is at most `high + 1`.
     {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    -- The tail replays to the balance events `events`.
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    -- The rise of `k` from its least held weight is at most its charge per key at `u`.
     effectiveWeight u.state k - (minWeight tail k).getD 0 ≤
       riseMinAt x u (keyPosition u.state k) events :=
   le_min
     (key_rise_capRise genesis history tail pq caps bands fits withdrawDelay twoSlots lookahead
-      unique room inHorizon held cover replayed)
+      unique possessed room inHorizon held cover replayed)
     (key_rise_credit genesis history tail pq caps bands unique held cover replayed)
 
 /-- **From PQ, keys held at `u` rise from their least held prices by their charges per key.** -/
 theorem heldKeys_rise_le_min {g x u : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis config checks g)
+    -- A run goes from `g` to `x` and a tail from `x` to `u`, and `x` is at Izar or later.
     (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    -- The preset orders its caps, and the increment is positive and within the upward band.
     (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawal delays fit the upgrade.
     (fits : config.UpgradeDelayFits)
+    -- The withdrawal delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The longest seed lookahead exceeds the least one.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (unique : PubkeysDistinct x.state) {horizon : Epoch}
+    -- The keys of `x` and of its deposit queue are distinct.
+    (unique : KeysDistinct pq x.state)
+    -- The registrations of the run to `x` are held by the owners of their keys.
+    (possessed : history.RegistrationsPossessed)
+    {horizon : Epoch}
+    -- The registry of `x` leaves room up to the horizon.
     (room : AnchorRegistryRoom preset x.state horizon)
+    -- The current epoch of `u` is at most the horizon.
     (inHorizon : getCurrentEpoch u.state ≤ horizon)
+    -- The cores held at `u` hold the keys of `S`.
     (S : Finset BLSPubkey) (sub : S ⊆ heldRefKeys u.state)
+    -- The current epoch of `u` is at most `high + 1`.
     {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    -- The tail replays to the balance events `events`.
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    -- The rises of the keys of `S` from their least held weights are at most their charges per key.
     ∑ k ∈ S, (effectiveWeight u.state k - (minWeight tail k).getD 0) ≤
       ∑ k ∈ S, riseMinAt x u (keyPosition u.state k) events :=
   Finset.sum_le_sum fun _ member =>
     key_rise_min genesis history tail pq caps bands fits withdrawDelay twoSlots lookahead unique
-      room inHorizon (sub member) cover replayed
+      possessed room inHorizon (sub member) cover replayed
 
 /-- The rise charges per key of the keys `S` held at `u`. -/
 noncomputable def riseChargesMin (x u : ForkedBeaconState preset) (S : Finset BLSPubkey)
@@ -306,7 +345,7 @@ open DirectSafety.Apriori.Internal in
 
 Their credits split by source (`credits_sum_le_sources`), at their positions at `u`.
 
-The deposits are priced only as one pool (`Run.depositCredits_le`): there is no bound per key.
+Only a key that joined after `x` has deposit credits (`Run.depositCredits_eq_zero`).
 
 The slashing and consolidation credits are their whole pools. -/
 theorem Run.creditRises_le_sources {g x u : ForkedBeaconState preset}
@@ -355,7 +394,7 @@ They keep task 499's reference state and its leak schedule, and its rise weight 
 
 The keys by credits pay one epoch's reward price per epoch (`Run.rewardCredits_le`).
 
-They pay `D` for the rest of their credits: block rewards, the deposit pool and the two pools.
+They pay `D` for the rest of their credits: block rewards, the two pools and new keys' deposits.
 
 Their opening surplus is 0 at the reference state. -/
 
@@ -382,9 +421,6 @@ def perKeyMinRowMainnet (U n L fall rise c D : Nat) : Nat :=
 theorem perKeyMinRow_zero (U n L fall rise D : Nat) :
     perKeyMinRowMainnet U n L fall rise 0 D = perKeyRowMainnet U n L fall rise := by
   simp [perKeyMinRowMainnet, perKeyRowMainnet]
-
-theorem depositChurnCap_pq_mainnet : depositChurnCap Config.mainnet .pq = 256 * 10 ^ 9 := by
-  decide
 
 theorem rewardRowMainnet_values :
     rewardRowMainnet 10 14336 = 58595775321 ∧ rewardRowMainnet 10 7168 = 40762278483 ∧
@@ -413,9 +449,11 @@ At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodR
 
 **Sensitivity, not a bound: the per-key rows with the pools priced per key at 0.**
 
-There is no per-key deposit bound: deposit churn is one global counter.
+From Izar no deposit credits a key that the reference state holds.
 
-So `D` here is 0 by assumption: the deposit, consolidation and slashing pools and block rewards.
+`D` here is 0 by assumption.
+
+It holds the new keys' deposits, the consolidation and slashing pools and the block rewards.
 
 Every missing recent key is by credits.
 
@@ -467,81 +505,22 @@ Task 495's joint and credit rows take the partial price off the rises, assuming 
 
 The per-key minimum does not do that. A key's headroom form pays its own partials.
 
-The credit form pays no partials but pays the deposit pool and the consolidation pool.
+The credit form pays no partials but pays the consolidation pool, and a new key pays its deposit.
 
 So with `C` empty the row is task 495's proved row, `tailQueuesRowMainnet`, which fits up to 608.
 
-With every recent key by credits the rows below are lower bounds on its price.
+With every recent key by credits, task 495's two credit rows are lower bounds on its price.
 
-Their failures transfer to the price; their fits do not.
+They price the consolidations at booked churn and by the entries' cap.
+
+The first gives no share from 678 epochs (`tailCreditsRowBooked_mainnet`).
+
+The second gives no share from 264 epochs (`tailCreditsRow_mainnet`).
+
+These failures transfer to the price; the rows' fits do not.
 
 They keep the rises' flag price where the credit form pays the higher reward price.
 
 A mixed `C` pays both pools. -/
-
-section Revisit
-
-open DirectSafety
-
-/-- Task 495's credit row with consolidations at booked churn, plus the deposit pool at weight 3.
-
-It prices every recent key by credits, with factor 1 as task 495's what-if. -/
-def perKeyCreditsRowBookedMainnet (W : Nat) : Nat :=
-  tailCreditsRowBookedMainnet W + 3 * (W * depositChurnCap Config.mainnet .pq)
-
-/-- Task 495's credit row with consolidations by the entries' cap, plus the deposit pool. -/
-def perKeyCreditsRowMainnet (W : Nat) : Nat :=
-  tailCreditsRowMainnet W + 3 * (W * depositChurnCap Config.mainnet .pq)
-
-/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
-
-No such ring is expected on mainnet, and this says nothing about a real core.
-
-At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
-
-**Every key by credits, consolidations at booked churn: no share from 646 epochs.**
-
-This lower bound on the price exceeds the room at W = 646 and at W = 860, so the price does too.
-
-It fits at 645, which does not show that the price fits there. -/
-theorem perKeyCreditsRowBooked_mainnet :
-    10 * (2 * perKeyCreditsRowBookedMainnet 645) ≤
-        3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 645 ∧
-      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 646 <
-        10 * (2 * perKeyCreditsRowBookedMainnet 646) ∧
-      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
-        10 * (2 * perKeyCreditsRowBookedMainnet 860) := by
-  obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
-  simp only [perKeyCreditsRowBookedMainnet, tailCreditsRowBookedMainnet, tailQueuesJointRowMainnet,
-    tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec, Models.Network.pinExitChurn_mainnet,
-    Models.Network.pinConsolidationChurn_mainnet, depositChurnCap_pq_mainnet]
-  decide +kernel
-
-/-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
-
-No such ring is expected on mainnet, and this says nothing about a real core.
-
-At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodRoom_mainnet`).
-
-**Every key by credits, consolidations by the entries' cap: no share from 264 epochs.**
-
-This lower bound on the price exceeds the room at W = 264 and at W = 860, so the price does too.
-
-It fits at 263, which does not show that the price fits there. -/
-theorem perKeyCreditsRow_mainnet :
-    10 * (2 * perKeyCreditsRowMainnet 263) ≤
-        3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 263 ∧
-      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 264 <
-        10 * (2 * perKeyCreditsRowMainnet 264) ∧
-      3 * maxRingCore - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
-        10 * (2 * perKeyCreditsRowMainnet 860) := by
-  obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
-  simp only [perKeyCreditsRowMainnet, tailCreditsRowMainnet, consolidationCreditsPriceMainnet,
-    tailQueuesJointRowMainnet, tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec,
-    Models.Network.pinExitChurn_mainnet, Models.Network.pinConsolidationChurn_mainnet,
-    depositChurnCap_pq_mainnet]
-  decide +kernel
-
-end Revisit
 
 end EthLib.Consensus

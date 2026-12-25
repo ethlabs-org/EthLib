@@ -2,9 +2,11 @@ module
 
 public import EthLib.Consensus.Transition.UpgradeIzar
 public import EthLib.Consensus.Proofs.Transition.IzarThresholds
+import EthLib.Consensus.Proofs.Transition.IzarCapAtDeposit
 import EthLib.Consensus.Proofs.Transition.IzarConsolidations
 import EthLib.Consensus.Proofs.Transition.IzarEffectiveBalance
 import EthLib.Consensus.Proofs.Transition.IzarValidators
+import EthLib.Consensus.Proofs.Transition.LegacyDeposits
 import EthLib.Consensus.Proofs.Transition.LegacyValidatorExits
 import EthLib.Consensus.Proofs.Transition.UpgradeSweepThreshold
 
@@ -143,7 +145,10 @@ theorem upgradeToIzar1880_capsValid
     (ordered : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (electra : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (small : preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 48)
-    (aligned : MaxEffectiveBalancesAligned preset) {pre : BeaconState preset .hegota}
+    (aligned : MaxEffectiveBalancesAligned preset)
+    -- A leftover deposit can give its validator the Izar maximum.
+    (izarAligned : preset.MAX_EFFECTIVE_BALANCE_IZAR % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
+    {pre : BeaconState preset .hegota}
     (bounded : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (effective : EffectiveBalancesAligned pre) {config : Config} {post : BeaconState preset .pq}
     (ok : upgradeToIzar1880 config pre = .ok post) :
@@ -160,9 +165,9 @@ theorem upgradeToIzar1880_capsValid
   have valid :=
     upgradeValidatorsToIzar_capsValid ordered electra small aligned bounded effective upgraded
   rw [← registry] at valid
-  obtain ⟨pending, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨partials, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨exited, exits, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨deposited, leftovers, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨updated, balances, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨sets, drawn, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨lookahead, -, ok⟩ := bind_ok_iff.mp ok
@@ -172,7 +177,11 @@ theorem upgradeToIzar1880_capsValid
   change v ∈ sets.validators.data at member
   rw [attesting_sets_keep_registry (mapError_ok_iff.mp drawn)] at member
   apply processEffectiveBalanceUpdates_capsValid _ balances v member
-  exact initiateLegacyValidatorExits_capsValid valid (mapError_ok_iff.mp exits)
+  -- A leftover deposit adds a validator whose cap comes from its credentials.
+  intro v member
+  rcases (processLegacyDeposits_mem leftovers).2 v member with old | ⟨_, d, -, rfl⟩
+  · exact initiateLegacyValidatorExits_capsValid valid (mapError_ok_iff.mp exits) v old
+  · exact ⟨getDepositMaxEffectiveBalance_le_izar, getDepositMaxEffectiveBalance_aligned izarAligned⟩
 
 /-! ## Bounds without alignment -/
 
@@ -241,17 +250,24 @@ theorem processEffectiveBalanceUpdates_keeps {fork : Fork} {s t : BeaconState pr
 It holds after the direct upgrade when the exits and the effective balance update keep it. -/
 private theorem upgradeToIzar1880_of_records {pre : BeaconState preset .hegota}
     {config : Config} {post : BeaconState preset .pq} (property : Validator → Prop)
+    -- A change keeping the credentials, the effective balance and the maximum keeps the property.
     (exitKeeps : ∀ v w : Validator, w.withdrawalCredentials = v.withdrawalCredentials →
       w.effectiveBalance = v.effectiveBalance → w.maxEffectiveBalance = v.maxEffectiveBalance →
       property v → property w)
+    -- An update to the same effective balance, or to one within the maximum, keeps it.
     (updateKeeps : ∀ (v : Validator) (r : Gwei),
       (r = v.effectiveBalance ∨ r ≤ v.maxEffectiveBalance) →
       property v → property { v with effectiveBalance := r })
+    -- Each validator of a leftover deposit has it.
+    (leftover : ∀ epoch withdrawable d, property (leftoverValidator preset epoch withdrawable d))
+    -- The direct upgrade from Heze takes `pre` to `post`.
     (ok : upgradeToIzar1880 config pre = .ok post)
+    -- Every record that the conversion of the validators of `pre` gives has it.
     (converted : ∀ vs : Array IzarValidator,
       upgradeValidatorsToIzar computeLegacyXmssPubkey computeLegacyVrfRoot
         (izarSweepThreshold preset preset.MAX_EFFECTIVE_BALANCE_IZAR) pre = .ok vs →
       ∀ v ∈ vs.map record, property v) :
+    -- Every validator of `post` has it.
     ∀ v ∈ post.validators.data, property v := by
   unfold upgradeToIzar1880 at ok
   obtain ⟨epoch, -, ok⟩ := bind_ok_iff.mp ok
@@ -263,9 +279,9 @@ private theorem upgradeToIzar1880_of_records {pre : BeaconState preset .hegota}
     rw [consolidations_keep_registry (mapError_ok_iff.mp transfers), initial_registry built]
   have valid := converted vs upgraded
   rw [← registry] at valid
-  obtain ⟨pending, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨partials, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨exited, exits, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨deposited, leftovers, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨updated, balances, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨sets, drawn, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨lookahead, -, ok⟩ := bind_ok_iff.mp ok
@@ -275,7 +291,11 @@ private theorem upgradeToIzar1880_of_records {pre : BeaconState preset .hegota}
   change v ∈ sets.validators.data at member
   rw [attesting_sets_keep_registry (mapError_ok_iff.mp drawn)] at member
   refine processEffectiveBalanceUpdates_keeps (by decide) property updateKeeps ?_ balances v member
-  exact initiateLegacyValidatorExits_keeps property exitKeeps valid (mapError_ok_iff.mp exits)
+  intro v member
+  rcases (processLegacyDeposits_mem leftovers).2 v member with old | ⟨_, d, -, rfl⟩
+  · exact initiateLegacyValidatorExits_keeps property exitKeeps valid (mapError_ok_iff.mp exits) v
+      old
+  · exact leftover _ _ d
 
 /-- **After the direct upgrade, every stored maximum is at most `MAX_EFFECTIVE_BALANCE_IZAR`.**
 
@@ -290,7 +310,8 @@ theorem upgradeToIzar1880_capsBounded {pre : BeaconState preset .hegota}
     {config : Config} (ok : upgradeToIzar1880 config pre = .ok post) :
     ∀ v ∈ post.validators.data, v.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR :=
   upgradeToIzar1880_of_records (·.maxEffectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (fun _ _ _ _ same held => same ▸ held) (fun _ _ _ held => held) ok
+    (fun _ _ _ _ same held => same ▸ held) (fun _ _ _ held => held)
+    (fun _ _ _ => getDepositMaxEffectiveBalance_le_izar) ok
     fun _ upgraded v member => by
       obtain ⟨w, hw, rfl⟩ := Array.mem_map.mp member
       exact upgradeValidatorsToIzar_thresholdsBounded ordered electra bounded upgraded w hw
@@ -309,7 +330,8 @@ theorem upgradeToIzar1880_effectiveBalance_le {pre : BeaconState preset .hegota}
     ∀ v ∈ post.validators.data, v.effectiveBalance ≤ v.maxEffectiveBalance :=
   upgradeToIzar1880_of_records (fun v => v.effectiveBalance ≤ v.maxEffectiveBalance)
     (fun _ _ _ effective cap held => effective ▸ cap ▸ held)
-    (fun _ _ choice held => choice.elim (fun same => same ▸ held) id) ok
+    (fun _ _ choice held => choice.elim (fun same => same ▸ held) id)
+    (fun _ _ _ => Std.min_le_right) ok
     fun vs upgraded v member => by
       obtain ⟨w, hw, rfl⟩ := Array.mem_map.mp member
       obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem hw
@@ -338,7 +360,8 @@ theorem upgradeToIzar1880_credentials_effective {pre : BeaconState preset .hegot
   intro v member
   refine ⟨?_, fun bounded stored => ?_⟩
   · refine upgradeToIzar1880_of_records (·.withdrawalCredentials = Vector.replicate 32 0)
-      (fun _ _ same _ _ held => same.trans held) (fun _ _ _ held => held) ok
+      (fun _ _ same _ _ held => same.trans held) (fun _ _ _ held => held)
+      (fun _ _ _ => rfl) ok
       (fun _ _ v member => ?_) v member
     obtain ⟨w, -, rfl⟩ := Array.mem_map.mp member
     rfl
@@ -350,7 +373,8 @@ theorem upgradeToIzar1880_credentials_effective {pre : BeaconState preset .hegot
       (fun v r choice held capV => by
         rcases choice with rfl | low
         · exact held capV
-        · exact UInt64.le_trans low capV) ok
+        · exact UInt64.le_trans low capV)
+      (fun _ _ _ cap => UInt64.le_trans Std.min_le_right cap) ok
       (fun vs upgraded w member _ => by
         obtain ⟨x, hx, rfl⟩ := Array.mem_map.mp member
         obtain ⟨i, hi, rfl⟩ := Array.getElem_of_mem hx

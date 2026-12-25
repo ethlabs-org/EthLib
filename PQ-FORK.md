@@ -98,15 +98,46 @@ The backfill still stops there, since the source has the signature checked: a no
 | `BackfillError` | no such case | adds `noKeyForScheme (root)` |
 | `backfillBlock_ok`, `backfillBlock_ok_of_lt_pq` | the BLS check passed | also: the anchor is before Izar |
 
-## The Izar upgrade uses the last validator with a matching key
+## Late registration in Izar
 
-The model follows [Izar at 0df637d5f](https://github.com/ethereum/consensus-specs/blob/0df637d5fd58a87d6a21e6c99f728fdc09dc8667/specs/izar/fork.md#L309-L330).
-In `process_legacy_deposits`, a later index overwrites an earlier one for the same BLS key.
-For example, with keys `[A, B, A]`, a deposit for A takes the converted key at index 2 instead of index 0.
-`IzarUpgrade.deposits` builds the index once in reverse order and converts positions back to registry indices.
-`PubkeysDistinct.lastKeyIndex_eq` proves that this gives the original lookup when keys are distinct.
-The core remains in rank order: the new set in `initialize_attesting_sets` serves only membership tests.
-The fixture sources retain the commits that generated them.
+A validator that registered no XMSS key before Izar can register one after it.
+The model follows [`izar-late-registration` at 3c62d1ab7](https://github.com/ethlabs-org/consensus-specs/tree/3c62d1ab78cc9f016540ca4bcbbae6f805238b11/specs/izar).
+
+- **The upgrade settles the Heze deposit queue** (`processLegacyDeposits`). A deposit for a known BLS key tops up its validator. A deposit for an unknown key creates a validator that has already exited, so its amount is withdrawn later. With `0x00` credentials the amount is lost, since nobody could withdraw it.
+- **A late registration moves the whole balance** of an unregistered validator to a pending deposit for its new key (`processValidatorPqRegistrationRequestIzar`).
+- **An epoch creates one validator for each finalized pending deposit** (`processPendingDepositsIzar`), at most 128 on mainnet, and no churn limits it.
+- **Deposit and builder deposit requests change nothing from Izar.**
+
+### What is proved
+
+| Property | Theorem |
+|---|---|
+| The upgrade loses only the amounts of deposits with `0x00` credentials for unknown keys | `upgradeToIzar1880_balanceSum`, `LeftoversApplied.ether` |
+| A late registration, and the deposit pass after it, neither create nor lose ETH | `LateRegistration.ether`, `processPendingDepositsIzar_ether` |
+| Each validator that an epoch adds pays the address of the unregistered validator that gave up its balance | `LateStakeOwned.added`, kept by each block and slot |
+| No two validators of a state share a key, unless Keccak-256 has a collision | `Run.keysDistinct_or_legacyKeyCollision` |
+| Two branches from a common state after the first slot of epoch `IZAR_FORK_EPOCH - 2` have at most one usable key at an index, if one of them has finalized nothing newer than that state | `usableKey_eq_of_branches` |
+| A late registration gets the same index and key on every later state that has its validator | `lateRegistration_index_eq` |
+| Of two branches at Izar, one with nothing new finalized, one registry order extends the other | `validatorKeys_prefix_or_prefix_of_izarBranches` |
+| From Izar each validator with a derived key is slashed or has exited | `Run.derivedKeysExited_of_genesis` |
+
+### What is assumed
+
+`Run.RegistrationsPossessed` says that no applied registration and no queued late registration names a padded Keccak-256 digest as its key.
+The registration contract checks a proof of possession ([EIP-8483](https://eips.ethereum.org/EIPS/eip-8483)), and nobody holds a secret key for a digest.
+The transition itself does not check it.
+The accountable-safety theorems always took a premise of this name, and it now covers late registrations and every digest.
+The fast-confirmation theorems at Izar take `HonestRegistrationsPossessed`, the same for the runs that their calls read.
+
+`BlockSlashesUnderived` says that no slashing of a block names a validator with a derived key.
+The theorems that a chain accepts valid blocks take it from Izar.
+
+### What is no longer true
+
+- `PubkeysDistinct` holds along a run only up to a collision, and from Izar a block needs `KeysDistinct`, which counts the queued registrations too.
+- The upgrade can grow the registry, by `Run.leftovers`.
+- Deposit churn bounds no stake that joins from Izar. The accountable-safety rows read the deposits of new core members as observed (`newDepositCredits`), and drop the churn term.
+- The sections below that name `DepositBinding`, `DepositLedger`, `RefundInactive` or `BoundKeyProvenance` describe the earlier rule for deposits from Heze. Those files are gone.
 
 ## The minimal configuration has 224 core and 32 orbit seats
 
@@ -126,29 +157,32 @@ Mainnet is unchanged.
 
 ## The anchor's registry room follows from bounded growth since genesis
 
-`AnchorRegistryRoom preset anchorState horizon` says that the anchor's registry, plus `MAX_PENDING_DEPOSITS_PER_EPOCH` for each epoch up to the horizon, fits `VALIDATOR_REGISTRY_LIMIT`.
+`AnchorRegistryRoom preset anchorState horizon` says that the anchor's registry, plus `maxPendingDepositsPerEpoch` for each epoch up to the horizon, fits `VALIDATOR_REGISTRY_LIMIT`.
 It is a premise of the fast-confirmation theorems.
 On a run from genesis to the anchor it follows if the genesis registry plus bounded growth fits the limit (pq-orbit-swarm task 448).
 
 ### How fast the registry grows
 
-Two paths append to the registry of validators:
+Three paths append to the registry of validators:
 - **Block deposits (`processDeposit`), from Phase 0 to Electra.** A block carries at most `MAX_DEPOSITS`, each adds at most one validator, and a run has at most one block per slot. In Electra a new validator still joins at once, with balance 0. From Fulu a block must carry none, and from Gloas its list limit is 0.
-- **Pending deposits (`processPendingDeposits`), from Electra on.** The end of an epoch reads at most `MAX_PENDING_DEPOSITS_PER_EPOCH`, and each adds at most one validator.
+- **Pending deposits (`processPendingDepositsAtFork`), from Electra on.** The end of an epoch reads at most `maxPendingDepositsPerEpoch`, and each adds at most one validator. On mainnet that is 16 before Izar and 128 from Izar.
+- **Leftover deposits, at the upgrade to Izar.** Each deposit of the Heze queue for an unknown key adds at most one validator. `Run.leftovers` counts them.
 
 Deposit requests only queue.
 Builder deposits and the onboarding at Gloas write the registry of builders, and the PQ registrations of Heze are separate lists.
 Consolidations add no validator.
-Every upgrade keeps the size of the registry, the direct upgrade from Heze to Izar included (`upgradeNext_validators_size_eq`).
+Every other upgrade keeps the size of the registry (`upgradeNext_validators_size_eq`).
 
 | Forks | Most added per epoch, mainnet | Minimal |
 |---|---|---|
 | Phase 0 to Deneb | 512 | 128 |
 | Electra | 528 | 144 |
-| Fulu to Izar | 16 | 16 |
+| Fulu to Heze | 16 | 16 |
+| Izar | 128 | 32 |
 
 `Run.validators_size_le` (`Proofs/Transition/RegistryGrowth.lean`) uses one rate for every fork.
-It counts `MAX_DEPOSITS * SLOTS_PER_EPOCH` for each epoch the run touches, and `MAX_PENDING_DEPOSITS_PER_EPOCH` for each epoch it crosses.
+It counts `MAX_DEPOSITS * SLOTS_PER_EPOCH` for each epoch the run touches, and `maxPendingDepositsPerEpoch` for each epoch it crosses.
+It adds `Run.leftovers`, which is zero on a run that does not cross into Izar.
 A run inside one epoch crosses none but touches one, since its blocks can still add validators.
 From Fulu the bound is loose, because blocks then add none.
 
@@ -157,7 +191,7 @@ From Fulu the bound is loose, because blocks then add none.
 `Proofs/ForkChoice/AnchorRegistryRoomRun.lean` derives the room.
 - `AnchorRegistryRoom.of_run` starts from any state with a run to the anchor.
 - `AnchorRegistryRoom.of_genesis` starts from genesis, at epoch 0.
-- `AnchorRegistryRoom.of_genesis_mainnet` and `AnchorRegistryRoom.of_genesis_minimal` take a genesis registry of at most `2^20` validators, an anchor within the horizon and a horizon below `2^30` epochs. On mainnet `2^20 + (512 + 16) * 2^30 < 2^40`, and on minimal `2^20 + (128 + 16) * 2^30 < 2^40`.
+- `AnchorRegistryRoom.of_genesis_mainnet` and `AnchorRegistryRoom.of_genesis_minimal` take a genesis registry of at most `2^20` validators, an anchor within the horizon and a horizon below `2^30` epochs. They also take at most `2^27` leftover deposits, which would hold over 134 million ETH. On mainnet `2^20 + 2^27 + (512 + 128) * 2^30 < 2^40`, and on minimal `2^20 + 2^27 + (128 + 32) * 2^30 < 2^40`.
 
 The anchor can be past the horizon in the first two, so they count pending deposits up to the later of the two epochs.
 
@@ -169,10 +203,10 @@ Each has a form with the suffix `_of_genesisRoom` that replaces `room` and keeps
 |---|---|
 | `Execution.confirmedWalk_end_on_honest_heads_pq` | the bound of `of_genesis` |
 | `Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead` | the bound of `of_genesis` |
-| `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet` | the three bounds of `of_genesis_mainnet` |
-| `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead` | the three bounds of `of_genesis_mainnet` |
-| `Execution.confirmedWalk_end_on_honest_heads_pq_minimal` | the three bounds of `of_genesis_minimal` |
-| `Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead` | the three bounds of `of_genesis_minimal` |
+| `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet` | the four bounds of `of_genesis_mainnet` |
+| `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead` | the four bounds of `of_genesis_mainnet` |
+| `Execution.confirmedWalk_end_on_honest_heads_pq_minimal` | the four bounds of `of_genesis_minimal` |
+| `Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead` | the four bounds of `of_genesis_minimal` |
 | `Execution.isAncestor_getHead_of_duty_epoch_or_accountable` | the bound of `of_genesis`, asked only from Gloas |
 | `Execution.callerEpochWindowsRead_of_run` | the bound of `of_genesis` |
 | `Execution.quorumDriftWithin` | the bound of `of_genesis`, asked only from Gloas |

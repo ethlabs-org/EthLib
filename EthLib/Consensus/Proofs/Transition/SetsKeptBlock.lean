@@ -172,8 +172,8 @@ private theorem setsSame_processParentExecutionPayload {gloas : .glamsterdam ≤
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     SetsSame state after := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, settled, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, -, rfl⟩
   · rfl
   have one : SetsSame state settled := by rw [settleParentPayment_eq settledOk]
   have two := setsSame_foldlM (fun _ _ _ ok => setsSame_processDepositRequest ok) depositsOk
@@ -186,7 +186,11 @@ private theorem setsSame_processParentExecutionPayload {gloas : .glamsterdam ≤
   have six := setsSame_foldlM (fun _ _ _ ok => by
     obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
     rfl) exitsOk
-  exact six.trans (five.trans (four.trans (three.trans (two.trans one))))
+  have seven := processParentPqRegistrations_of SetsSame (fun _ => rfl)
+    (fun one two => two.trans one) (fun _ _ _ => rfl) (fun run => by
+      obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+      rfl) registeredOk
+  exact seven.trans <| six.trans (five.trans (four.trans (three.trans (two.trans one))))
 
 private theorem setsSame_processBlockExecution {body : BeaconBlockBody preset fork}
     {bellatrix : .bellatrix ≤ fork}

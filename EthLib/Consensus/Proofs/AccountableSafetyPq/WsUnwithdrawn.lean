@@ -131,8 +131,8 @@ theorem accountable_unwithdrawn_share {g x a b : ForkedBeaconState preset}
       b.state.finalizedCheckpoint.epoch.toNat)).trans (Models.stake_union_le _ _)
   rcases accountable_share_direct shared left right parameters genesis possessed
     caps raised window order fits
-    bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict core
-    with bound | collision
+    bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered
+    conflict core with bound | collision
   · rcases bound with direct | hashes
     · exact .inl (.inl (by omega))
     · exact .inl (.inr hashes)
@@ -508,9 +508,9 @@ theorem exitedAccountable_le {g x a b : ForkedBeaconState preset}
   obtain rfl : af = fork :=
     (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps left.chainSteps))).trans
       (fork_eq_pq pq).symm
-  have uniqueX := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed keys
+  have uniqueX := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed.applied keys
   have uniqueA := Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append left) genesis
-    (registrationsPossessed_append_of_izar shared left (Nat.le_trans (by decide) pq) possessed)
+    (appliedKeysPossessed_append_of_izar shared left (Nat.le_trans (by decide) pq) possessed)
     (noLegacyKeyCollision_append_of_pq shared left (Nat.le_trans (by decide) pq) keys)
   have sets := (Run.attestingSetsWellFormed window.seedRoom shared
     (.of_lt (by rw [genesis.phase0]; decide) _)).active
@@ -671,8 +671,8 @@ theorem accountable_unwithdrawn_share_exited {g x a b : ForkedBeaconState preset
     exact Finset.sum_le_sum fun k _ => by omega
   rcases accountable_unwithdrawn_share shared left right parameters genesis possessed
     caps raised window order fits
-    bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict core
-    with bound | collision
+    bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered
+    conflict core with bound | collision
   · rcases bound with split | hashes
     · exact .inl (.inl (by omega))
     · exact .inl (.inr hashes)

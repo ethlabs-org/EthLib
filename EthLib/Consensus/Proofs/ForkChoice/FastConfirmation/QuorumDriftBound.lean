@@ -282,7 +282,7 @@ theorem quorumDrift_le_quorumReserve
       (debitedCard.trans (Nat.mul_le_mul_left _ blocksLe))
       (fun v off => by
         -- Before PQ the ledger's seats are the sync committee's seats.
-        have gain := (gainSide v off).trans
+        have gain := (gainSide v off fun pq => absurd pq (Nat.not_le_of_lt early)).trans
           (Nat.add_le_add_left (Nat.mul_le_mul_right _ blocksLe) _)
         by_cases altair : Fork.altair ≤ fork
         · simp only [altair, beforeIzar, and_self, syncSeats, ↓reduceDIte, ↓reduceIte] at gain ⊢
@@ -327,7 +327,8 @@ theorem quorumDrift_le_quorumReserve
         (fun izar => absurd izar (Nat.not_le_of_lt beforeIzar))
         (fun pq => absurd pq (Nat.not_le_of_lt early))
         (fun pq => absurd pq (Nat.not_le_of_lt early)) hysteresis within middleEpoch callEpoch next
-        (.refl _) single counted (fun v => pc v + deposit v)
+        (.refl _) (fun pq => absurd pq (Nat.not_le_of_lt early)) single counted
+        (fun v => pc v + deposit v)
         (fun v => (lossSide v).trans (by
           -- Before PQ the ledger's seats are the sync committee's seats.
           by_cases altair : Fork.altair ≤ fork
@@ -560,7 +561,11 @@ private theorem credited_guard {S P sr b n bd : ℕ} {E : Prop} [Decidable E] (l
 
 /-- From PQ, the quorum of a call drifts by at most its reserve from its state to a later state.
 
-The total is the balance of the core. -/
+The total is the balance of the core.
+
+At the boundary state every holder of a derived key has exited.
+
+So no late registration takes the balance of a voter or of a riser. -/
 theorem quorumDrift_le_quorumReserve_of_pq
     {g : ForkedBeaconState preset}
     {boundary middle pulled anc state : BeaconState preset fork} (pq : .pq ≤ fork)
@@ -587,6 +592,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
     --
     -- At most one block lies between the boundary state and the middle state.
     (hysteresis : Hysteresis boundary) (single : edge.blockCount ≤ 1)
+    (derivedExited : DerivedKeysExited boundary)
     (counted : edge.blockCount + tailP.blockCount ≤
       pulled.slot.toNat - currentEpochStart pulled + 1)
     (queue : ∀ electra : .pectra ≤ fork,
@@ -794,9 +800,15 @@ theorem quorumDrift_le_quorumReserve_of_pq
       (scale := orbitScaleAt pulled) (attesterScale := attesterScaleAt pulled) orbitFit
       (fun _ _ _ which read _ member => le_attesterScaleAt pq which read member)
       (debitedCard.trans (Nat.mul_le_mul_left _ blocksLe))
-      (fun v off => by
+      (fun v off riser => by
+        -- A riser is active in the next epoch, so no late registration can take it.
+        have underived := fun (_ : .pq ≤ fork) validator found =>
+          derivedExited.unclaimable_of_active
+            ((edge.append tailP).registryLifecycle_of_fork_eq rfl)
+            (UInt64.le_iff_toNat_le.mpr (by rw [nextNat, callEpoch]; exact Nat.le_succ _)) riser
+            (v := validator) found
         -- From PQ no validator has a sync seat.
-        have gain := (gainSide v off).trans
+        have gain := (gainSide v off underived).trans
           (Nat.add_le_add_left (Nat.mul_le_mul_right _ blocksLe) _)
         simp only [altair, notIzar, and_false, ↓reduceIte, ↓reduceDIte, syncSeats,
           Nat.mul_zero, Nat.zero_mul] at gain ⊢
@@ -852,7 +864,8 @@ theorem quorumDrift_le_quorumReserve_of_pq
   -- Across it the voters' stake falls by at most the reserve's loss.
   obtain ⟨below, owed, belowOff, belowSum, falls⟩ := effectiveFall_le_of_scales (scale := sc)
     genesis history edge tailP tailS caps bands withdrawDelay (fun _ => delays) izarCap
-    (fun _ => window.seedRoom) scFit hysteresis within middleEpoch callEpoch next (.refl _) single
+    (fun _ => window.seedRoom) scFit hysteresis within middleEpoch callEpoch next (.refl _)
+    (fun _ => derivedExited) single
     counted
     (fun v => pc v + deposit v)
     (fun v => (lossSide v).trans (by

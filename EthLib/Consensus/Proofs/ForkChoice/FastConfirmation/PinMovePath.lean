@@ -145,10 +145,13 @@ theorem charged_le_stepLoss_add_stepDebit (i : ℕ) {x y : ForkedBeaconState pre
 
 /-- Validator `i` is active at an epoch that `x` fixes, at most the delay before epoch `last`.
 
-So it can't withdraw in full by then. -/
+So it cannot withdraw in full by then.
+
+No late registration can take its balance either. -/
 def Present (config : Config) (x : ForkedBeaconState preset) (i last : ℕ) : Prop :=
-  ∃ t : Epoch, t ≤ activityFixedEpoch x.state ∧ isActiveAt x.state t i = true ∧
-    last ≤ t.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
+  (∃ t : Epoch, t ≤ activityFixedEpoch x.state ∧ isActiveAt x.state t i = true ∧
+    last ≤ t.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) ∧
+  ∀ v, x.state.validators.data[i]? = some v → Unclaimable v
 
 /-- A present validator is active at the same epoch in each later state. -/
 theorem Present.active {x : ForkedBeaconState preset} {i last : ℕ}
@@ -156,7 +159,7 @@ theorem Present.active {x : ForkedBeaconState preset} {i last : ℕ}
     ∃ t : Epoch, last ≤ t.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧
       ∀ {m : ForkedBeaconState preset}, Run config checks x m →
         ∃ w, m.state.validators.data[i]? = some w ∧ w.activationEpoch ≤ t ∧ t < w.exitEpoch := by
-  obtain ⟨t, fixed, active, late⟩ := present
+  obtain ⟨⟨t, fixed, active, late⟩, -⟩ := present
   refine ⟨t, late, fun {m} run => ?_⟩
   have kept := activeKept_of_chainSteps_of_pq run.chainSteps (Nat.le_trans (by decide) pq)
   rw [← kept t fixed i] at active
@@ -224,6 +227,10 @@ theorem step_floor {g x m n : ForkedBeaconState preset} {i last : ℕ}
         holds.registryIndexable)
     have foundV : s.validators.data[(UInt64.ofNat i).toNat]? = some val := by
       rw [small]; exact found
+    -- No late registration can take the validator at `x`, so none can take it later.
+    obtain ⟨start, atStart, -⟩ := always .nil
+    have unnamed := ((present.2 start atStart).of_run run (Nat.le_trans (by decide) pq) atStart
+      found).unnamed (signed.message.body.parentExecutionRequests (Nat.le_trans (by decide) fork))
     have block := block_floor_of_later fork
       (within (by rw [sameEpoch]; exact UInt64.lt_irrefl _)) holds.exitsOrdered processed
       blockReplay foundV later (capAt ⟨f, s⟩ i) (by simp [capAt, found])
@@ -250,7 +257,7 @@ theorem step_floor {g x m n : ForkedBeaconState preset} {i last : ℕ}
           obtain rfl : w = u := by
             exact Option.some.inj (read.symm.trans foundU)
           simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at live
-          exact live.2)
+          exact live.2) unnamed
     rw [small] at block
     exact block
   | slot ok =>

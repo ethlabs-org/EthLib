@@ -2,12 +2,12 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.BlockStates
 public import EthLib.Consensus.Proofs.ForkChoice.Checkpoints
+public import EthLib.Consensus.Proofs.Transition.RegistryGrowth
 public import EthLib.Consensus.Proofs.Transition.RunKept
 public import EthLib.Consensus.Proofs.Transition.Trace
 import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.Totality.RegistryLoadBlock
-import EthLib.Consensus.Proofs.Transition.ValidatorRoom
 import EthLib.Consensus.Proofs.Containers.State
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 
@@ -374,27 +374,27 @@ theorem Store.Reachable.validators_size_le_of_gloas
     (∀ (root : Root) (state : BeaconState preset fork), store.blockStates[root]? = some state →
       -- Its registry exceeds the anchor's by at most one epoch of pending deposits per epoch since.
       state.validators.data.size ≤ anchorState.validators.data.size +
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+        maxPendingDepositsPerEpoch preset *
           ((getCurrentEpoch state).toNat - (getCurrentEpoch anchorState).toNat)) ∧
     -- Each checkpoint state that the store caches is bounded as below.
     (∀ (checkpoint : Checkpoint) (state : BeaconState preset fork),
       store.checkpointStates[checkpoint]? = some state →
       -- Its registry exceeds the anchor's by at most one epoch of pending deposits per epoch since.
       state.validators.data.size ≤ anchorState.validators.data.size +
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+        maxPendingDepositsPerEpoch preset *
           ((getCurrentEpoch state).toNat - (getCurrentEpoch anchorState).toNat)) := by
   -- Each held state is at or after the anchor's epoch, and the bound passes along each block.
   have blocks : ∀ (root : Root) (state : BeaconState preset fork),
       store.blockStates[root]? = some state →
       (getCurrentEpoch anchorState).toNat ≤ (getCurrentEpoch state).toNat ∧
         state.validators.data.size ≤ anchorState.validators.data.size +
-          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+          maxPendingDepositsPerEpoch preset *
             ((getCurrentEpoch state).toNat - (getCurrentEpoch anchorState).toNat) := by
     intro root state held
     refine reachable.blockState_induction reachable.blockStatesFromParents
       (fun _ state => (getCurrentEpoch anchorState).toNat ≤ (getCurrentEpoch state).toNat ∧
         state.validators.data.size ≤ anchorState.validators.data.size +
-          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+          maxPendingDepositsPerEpoch preset *
             ((getCurrentEpoch state).toNat - (getCurrentEpoch anchorState).toNat))
       (fun _ _ => ⟨Nat.le_refl _, by simp⟩) ?_ held
     intro _ _ _ _ _ _ _ _ _ _ _ _ _ transitioned ⟨first, one⟩
@@ -419,7 +419,7 @@ From Gloas the type of the registry does not bound it.
 With it, each held registry fits within the limit through the horizon. -/
 def AnchorRegistryRoom (preset : Preset) (anchorState : BeaconState preset fork)
     (horizon : Epoch) : Prop :=
-  anchorState.validators.data.size + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+  anchorState.validators.data.size + maxPendingDepositsPerEpoch preset *
       (horizon.toNat - (getCurrentEpoch anchorState).toNat) ≤
     preset.VALIDATOR_REGISTRY_LIMIT.toNat
 
@@ -429,11 +429,14 @@ The state is meant as the first state of a run, but any state fits.
 
 The room covers one epoch of pending deposits for each epoch up to the horizon.
 
-It also covers `MAX_DEPOSITS` for each slot from slot zero to the end of the horizon's epoch. -/
+It also covers `MAX_DEPOSITS` for each slot from slot zero to the end of the horizon's epoch.
+
+It also covers `leftovers`, the validators that the upgrade to Izar adds. -/
 def GenesisRegistryRoom {first : Fork} (preset : Preset) (genesis : BeaconState preset first)
-    (horizon : ℕ) : Prop :=
-  genesis.validators.data.size + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat * horizon +
-      preset.MAX_DEPOSITS.toNat * ((horizon + 1) * preset.SLOTS_PER_EPOCH.toNat) ≤
+    (leftovers horizon : ℕ) : Prop :=
+  genesis.validators.data.size + maxPendingDepositsPerEpoch preset * horizon +
+      preset.MAX_DEPOSITS.toNat * ((horizon + 1) * preset.SLOTS_PER_EPOCH.toNat) +
+      leftovers ≤
     preset.VALIDATOR_REGISTRY_LIMIT.toNat
 
 /-- The anchor's registry room follows from the room of the first state of a run to the anchor. -/
@@ -445,68 +448,70 @@ theorem anchorRegistryRoom_of_run {checks : SignatureChecks} {g : ForkedBeaconSt
     -- The anchor's epoch is at most the horizon.
     (anchorInHorizon : (getCurrentEpoch anchorState).toNat ≤ horizon)
     -- The first state of the run leaves room under the registry limit through the horizon.
-    (room : GenesisRegistryRoom preset g.state horizon) :
+    (room : GenesisRegistryRoom preset g.state pre.leftovers horizon) :
     -- The anchor's registry plus the pending deposit cap per epoch to the horizon fits the limit.
-    anchorState.validators.data.size + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+    anchorState.validators.data.size + maxPendingDepositsPerEpoch preset *
         (horizon - (getCurrentEpoch anchorState).toNat) ≤
       preset.VALIDATOR_REGISTRY_LIMIT.toNat := by
-  have grown := validators_le_of_chainSteps pre.chainSteps
+  have grown := pre.validators_size_le positive
   dsimp only at grown
-  -- The anchor's slot is before the end of the horizon's epoch.
-  have slot : anchorState.slot.toNat < ((getCurrentEpoch anchorState).toNat + 1) *
-      preset.SLOTS_PER_EPOCH.toNat := by
-    rw [getCurrentEpoch_toNat]
-    exact Nat.lt_mul_of_div_lt (Nat.lt_succ_self _) positive
+  -- The run touches at most the epochs up to the horizon.
   have slots := Nat.mul_le_mul_left preset.MAX_DEPOSITS.toNat
-    (Nat.le_trans (Nat.sub_le anchorState.slot.toNat g.state.latestBlockHeader.slot.toNat)
-      (Nat.le_trans (Nat.le_of_lt slot)
-        (Nat.mul_le_mul_right _ (Nat.add_le_add_right anchorInHorizon 1))))
-  have pending : ((getCurrentEpoch anchorState).toNat - (getCurrentEpoch g.state).toNat) *
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat +
-      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+    (Nat.mul_le_mul_right preset.SLOTS_PER_EPOCH.toNat
+      (show (getCurrentEpoch anchorState).toNat + 1 - (getCurrentEpoch g.state).toNat ≤
+        horizon + 1 by omega))
+  have pending : maxPendingDepositsPerEpoch preset *
+        ((getCurrentEpoch anchorState).toNat - (getCurrentEpoch g.state).toNat) +
+      maxPendingDepositsPerEpoch preset *
         (horizon - (getCurrentEpoch anchorState).toNat) ≤
-      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat * horizon := by
-    rw [Nat.mul_comm, ← Nat.mul_add]
+      maxPendingDepositsPerEpoch preset * horizon := by
+    rw [← Nat.mul_add]
     exact Nat.mul_le_mul_left _ (by omega)
   unfold GenesisRegistryRoom at room
-  rw [Nat.mul_comm (anchorState.slot.toNat - _)] at grown
   omega
 
 /-- On mainnet, the room of a run's first state reads only its registry and the horizon.
 
-An epoch adds at most 16 validators of pending deposits and 32 blocks of 16 deposits each.
+An epoch adds at most 128 validators of pending deposits and 32 blocks of 16 deposits each.
 
 The extra 512 is the blocks of the horizon's own epoch.
+
+The `leftovers` are the validators that the upgrade to Izar adds.
 
 The Phase 0 beacon chain specification sets 32 slots, §Presets, Time parameters.
 
 It sets 16 deposits a block, §Presets, Max operations per block.
 
-The Electra beacon chain specification sets 16 pending deposits an epoch.
+The Izar beacon chain specification sets 128 pending deposits an epoch.
 
 It does so in §Presets, Pending deposits processing. -/
 theorem genesisRegistryRoom_mainnet_iff {first : Fork}
-    {genesis : BeaconState Preset.mainnet first} {horizon : ℕ} :
-    GenesisRegistryRoom Preset.mainnet genesis horizon ↔
-      genesis.validators.data.size + 528 * horizon + 512 ≤ 2 ^ 40 := by
+    {genesis : BeaconState Preset.mainnet first} {leftovers horizon : ℕ} :
+    GenesisRegistryRoom Preset.mainnet genesis leftovers horizon ↔
+      genesis.validators.data.size + 640 * horizon + 512 + leftovers ≤ 2 ^ 40 := by
   unfold GenesisRegistryRoom
-  have pending : Preset.mainnet.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat = 16 := by decide
+  have pending : maxPendingDepositsPerEpoch Preset.mainnet = 128 := by decide
   have deposits : Preset.mainnet.MAX_DEPOSITS.toNat = 16 := by decide
   have slots : Preset.mainnet.SLOTS_PER_EPOCH.toNat = 32 := by decide
   have limit : Preset.mainnet.VALIDATOR_REGISTRY_LIMIT.toNat = 2 ^ 40 := by decide
   simp only [pending, deposits, slots, limit]
   omega
 
-/-- On mainnet, a state with at most `2^20` validators leaves room for horizons up to 2082406399.
+/-- On mainnet, a state with at most `2^20` validators leaves room for horizons up to 1717775564.
 
-That is about 25,000 years at 12-second slots.
+That is about 20,900 years at 12-second slots.
+
+The upgrade to Izar may add `2^27` validators.
+
+The deposit contract takes at least 1 ETH a deposit, so more would need over `2^27` ETH.
 
 The Phase 0 beacon chain specification sets 32 slots an epoch, §Presets, Time parameters.
 
 It sets slots of 12000 ms, §Configs, Time parameters. -/
 theorem genesisRegistryRoom_mainnet {first : Fork} {genesis : BeaconState Preset.mainnet first}
-    (small : genesis.validators.data.size ≤ 2 ^ 20) {horizon : ℕ}
-    (inHorizon : horizon ≤ 2082406399) : GenesisRegistryRoom Preset.mainnet genesis horizon :=
+    (small : genesis.validators.data.size ≤ 2 ^ 20) {leftovers horizon : ℕ}
+    (few : leftovers ≤ 2 ^ 27) (inHorizon : horizon ≤ 1717775564) :
+    GenesisRegistryRoom Preset.mainnet genesis leftovers horizon :=
   genesisRegistryRoom_mainnet_iff.mpr (by omega)
 
 /-- Every held block state of a store has its registry within the limit of the preset. -/
@@ -524,14 +529,14 @@ That term allows the preset's most pending deposits per epoch, for each epoch si
 theorem registryWithinLimit_of_anchorRoom {anchor state : BeaconState preset fork}
     {horizon : Epoch}
     (size : state.validators.data.size ≤ anchor.validators.data.size +
-      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+      maxPendingDepositsPerEpoch preset *
         ((getCurrentEpoch state).toNat - (getCurrentEpoch anchor).toNat))
     (inHorizon : getCurrentEpoch state ≤ horizon)
     (room : AnchorRegistryRoom preset anchor horizon) : state.RegistryWithinLimit := by
   have epochs := UInt64.le_iff_toNat_le.mp inHorizon
-  have more : preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+  have more : maxPendingDepositsPerEpoch preset *
       ((getCurrentEpoch state).toNat - (getCurrentEpoch anchor).toNat) ≤
-      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+      maxPendingDepositsPerEpoch preset *
         (horizon.toNat - (getCurrentEpoch anchor).toNat) :=
     Nat.mul_le_mul_left _ (by omega)
   unfold AnchorRegistryRoom at room
@@ -547,7 +552,7 @@ private theorem step_validators_size_le_of_gloas {checks : SignatureChecks}
     (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch y.state).toNat ∧
       y.state.validators.data.size ≤ m.state.validators.data.size +
         ((getCurrentEpoch y.state).toNat - (getCurrentEpoch m.state).toNat) *
-          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
+          maxPendingDepositsPerEpoch preset := by
   have chain := step.chainStep
   obtain ⟨_, _⟩ := m
   obtain ⟨_, _⟩ := y
@@ -561,7 +566,7 @@ theorem run_validators_size_le_of_gloas {checks : SignatureChecks}
     ∀ {y : ForkedBeaconState preset}, Run config checks x y → y.fork ≤ x.fork →
       (getCurrentEpoch x.state).toNat ≤ (getCurrentEpoch y.state).toNat ∧
         y.state.validators.data.size ≤ x.state.validators.data.size +
-          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+          maxPendingDepositsPerEpoch preset *
             ((getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat) := by
   intro y run same
   induction run with

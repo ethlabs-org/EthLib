@@ -454,9 +454,7 @@ private theorem processPendingConsolidations_validators {fork : Fork} {electra :
   cases ok
   exact passPendingConsolidations_validators passedOk
 
-/-- From Electra and before PQ, every epoch stage except registry updates keeps both queues.
-
-From PQ a pending deposit that activates books consolidation churn. -/
+/-- From Electra, every epoch stage except registry updates keeps both queues. -/
 private theorem epochStage_departureQueues {fork : Fork} {stage : EpochStage}
     {s t : BeaconState preset fork} (electra : .pectra ≤ fork)
     (edge : EpochStage.Edge config checks stage s t) (other : stage ≠ .registry) :
@@ -490,7 +488,12 @@ private theorem epochStage_departureQueues {fork : Fork} {stage : EpochStage}
       repeat' (split at edge <;> try cases edge)
       all_goals rfl
     · exact edge ▸ rfl
-  case pendingDeposits => exact pendingDeposits_departureQueues electra edge
+  case pendingDeposits =>
+    unfold processPendingDepositsAtFork at edge
+    split at edge
+    · rw [(processPendingDepositsIzar_frame edge).rest]
+      rfl
+    · exact pendingDeposits_departureQueues electra edge
   case pendingConsolidations => exact processPendingConsolidations_departureQueues electra edge
   case effectiveBalances => exact effectiveBalances_departureQueues electra edge
   case slashingsReset =>
@@ -535,18 +538,22 @@ private theorem epochStage_departureQueues {fork : Fork} {stage : EpochStage}
       rfl
     · exact edge ▸ rfl
 
-/-- Before PQ, every epoch stage except registry updates assigns no exit and keeps the entries.
--/
+/-- Every epoch stage except registry updates assigns no exit and keeps the entries. -/
 private theorem epochStage_coverage {fork : Fork} {stage : EpochStage}
     {s t : BeaconState preset fork}
     (edge : EpochStage.Edge config checks stage s t) (other : stage ≠ .registry) :
     DepartureCoverage (config := config) s t [] ∧ RegistryLifecycle s t := by
+  have life := edge.registryLifecycle_atFork
   cases stage
   case registry => exact absurd rfl other
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact ⟨pendingDeposits_coverage edge, registryLifecycle_processPendingDeposits edge⟩
+    · unfold processPendingDepositsAtFork at edge
+      split at edge
+      · obtain ⟨_, -, registry⟩ := (processPendingDepositsIzar_frame edge).registry
+        exact ⟨.of_append registry, life⟩
+      · exact ⟨pendingDeposits_coverage edge, life⟩
     · exact edge ▸ ⟨.of_data rfl, .refl _⟩
   -- On the ring the pending consolidations move balances only, at every fork.
   case pendingConsolidations =>

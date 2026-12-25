@@ -86,8 +86,9 @@ structure UpgradeFrame (config : Config) {fork post : Fork} (pre : BeaconState p
   flags : ∀ (altair : .altair ≤ fork) (current : Bool) (position : Nat),
     TargetFlagAt (recentParticipation after (Nat.le_trans altair forward) current) position →
       TargetFlagAt (recentParticipation pre altair current) position
-  -- It keeps the slashed flag at each position of the registry.
-  slashed : ∀ position, slashedFlagAt after position = slashedFlagAt pre position
+  -- It keeps the slashed flag at each position of the registry, and slashes no new validator.
+  slashed : ∀ position, slashedFlagAt after position = slashedFlagAt pre position ∨
+    (slashedFlagAt pre position = none ∧ slashedFlagAt after position = some false)
   -- When the next sweep of withdrawals starts inside the registry before it, it does after it.
   sweepStartInside : SweepStartInside pre → SweepStartInside after
   -- So does the next sweep of builders, inside the registry of builders.
@@ -174,7 +175,7 @@ theorem UpgradeFrame.of_carried
   flags altair current position flagged := by
     obtain ⟨flags, found, set⟩ := flagged
     exact ⟨flags, by rw [← participation altair current]; exact found, set⟩
-  slashed _ := by unfold slashedFlagAt; rw [validators]
+  slashed _ := .inl (by unfold slashedFlagAt; rw [validators])
   sweepStartInside holds capella := by
     rw [sweepStart capella, validators]
     split
@@ -198,11 +199,12 @@ theorem UpgradeFrame.of_carried
 
 /-- An upgrade frame followed by a block frame of the new fork is an upgrade frame.
 
-It needs the steps after the upgrade to keep every slashed flag, since a block frame may slash. -/
+It needs the steps after the upgrade to slash no validator, since a block frame may slash. -/
 theorem UpgradeFrame.trans_blockFrame {fork post : Fork} {pre : BeaconState preset fork}
     {middle after : BeaconState preset post} (one : UpgradeFrame config pre middle)
     (two : BlockFrame middle after)
-    (slashed : ∀ position, slashedFlagAt after position = slashedFlagAt middle position) :
+    (slashed : ∀ position, slashedFlagAt after position = slashedFlagAt middle position ∨
+      (slashedFlagAt middle position = none ∧ slashedFlagAt after position = some false)) :
     UpgradeFrame config pre after where
   forward := one.forward
   slot := two.slot.trans one.slot
@@ -216,17 +218,43 @@ theorem UpgradeFrame.trans_blockFrame {fork post : Fork} {pre : BeaconState pres
   currentVersion := by rw [two.forkVersions]; exact one.currentVersion
   registryGrows := Nat.le_trans one.registryGrows two.registryGrows
   pubkeysPrefix early := (one.pubkeysPrefix early).trans two.pubkeysPrefix
-  pubkeysDistinct early := two.pubkeysDistinct ∘ one.pubkeysDistinct early
+  pubkeysDistinct early := two.pubkeysDistinct (Nat.lt_trans early (by decide)) ∘
+    one.pubkeysDistinct early
   balancesMatch := two.balancesMatch ∘ one.balancesMatch
   exitsOrdered := two.exitsOrdered ∘ one.exitsOrdered
   aligned maxAligned params := two.aligned maxAligned params ∘ one.aligned maxAligned params
   flags altair current position flagged :=
     one.flags altair current position (flagged.of_flagsKeptOrZero two.flags)
-  slashed position := (slashed position).trans (one.slashed position)
+  slashed position := by
+    rcases slashed position with same | ⟨none, clean⟩
+    · rw [same]
+      exact one.slashed position
+    · rcases one.slashed position with same | ⟨-, some⟩
+      · exact .inr ⟨same.symm.trans none, clean⟩
+      · rw [none] at some
+        cases some
   sweepStartInside := two.sweepStartInside ∘ one.sweepStartInside
   builderSweepStartInside := two.builderSweepStartInside ∘ one.builderSweepStartInside
   partialWithdrawalsInside := two.partialWithdrawalsInside ∘ one.partialWithdrawalsInside
   registryIndexable := two.registryIndexable ∘ one.registryIndexable
+
+/-- An upgrade keeps the slashed flag of each validator that it started with. -/
+theorem UpgradeFrame.slashed_of_lt {fork post : Fork} {pre : BeaconState preset fork}
+    {after : BeaconState preset post} (frame : UpgradeFrame config pre after) {position : Nat}
+    (inside : position < pre.validators.data.size) :
+    slashedFlagAt after position = slashedFlagAt pre position := by
+  rcases frame.slashed position with same | ⟨none, -⟩
+  · exact same
+  · simp [slashedFlagAt, Array.getElem?_eq_getElem inside] at none
+
+/-- An upgrade slashes no validator, with an absent validator read as unslashed. -/
+theorem UpgradeFrame.slashed_getD {fork post : Fork} {pre : BeaconState preset fork}
+    {after : BeaconState preset post} (frame : UpgradeFrame config pre after) (position : Nat) :
+    (slashedFlagAt after position).getD false = (slashedFlagAt pre position).getD false := by
+  rcases frame.slashed position with same | ⟨none, clean⟩
+  · rw [same]
+  · rw [none, clean]
+    rfl
 
 /-- An upgrade frame carries the invariant from the state before to the state after. -/
 theorem UpgradeFrame.invariant {fork post : Fork} {pre : BeaconState preset fork}
@@ -614,7 +642,8 @@ private theorem upgradeToElectra_frame_spec
   have frame : UpgradeFrame config pre after := by
     refine UpgradeFrame.trans_blockFrame ?_
       ((BlockFrame.foldlM (fun _ _ _ ok => frame_queuePreActivation ok) queued).trans
-        (BlockFrame.foldlM (fun _ _ _ ok => frame_queueCompoundingExcess ok) compounded)) flags
+        (BlockFrame.foldlM (fun _ _ _ ok => frame_queueCompoundingExcess ok) compounded))
+      fun i => .inl (flags i)
     have altair : Fork.altair ≤ Fork.dencun := by decide
     exact UpgradeFrame.of_carried (by decide) (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl
       rfl rfl

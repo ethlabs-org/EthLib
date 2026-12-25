@@ -72,7 +72,11 @@ theorem eligibilityKept_epochStage {stage : EpochStage} {a b : BeaconState prese
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · exact fun i v found => ⟨v, processPendingDeposits_getElem? edge i v found, rfl⟩
+    · unfold processPendingDepositsAtFork at edge
+      split at edge
+      · exact fun i v found => ⟨v, ((processPendingDepositsIzar_frame edge).getElem?
+          (Array.getElem?_eq_some_iff.mp found).1).trans found, rfl⟩
+      · exact fun i v found => ⟨v, processPendingDeposits_getElem? edge i v found, rfl⟩
     · subst edge
       exact .refl _
   case pendingConsolidations =>

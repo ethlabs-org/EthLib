@@ -123,8 +123,8 @@ private theorem parentPayload_release
   have parentHeader : parented.latestBlockHeader = state.latestBlockHeader :=
     (payloadInputs_processParentExecutionPayload parentOk).latestBlockHeader
   rcases processParentExecutionPayload_ok parentOk with ⟨empty, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, -, -, parentedEq⟩
+    ⟨-, settled, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, registeredOk, -, parentedEq⟩
   -- An empty parent releases nothing, and its bid does not build on the latest bid.
   · exact ⟨[], .refl _ gloas, nofun, List.nil_sublist _, fun full => absurd full empty⟩
   have settledHeader : settled.latestBlockHeader = state.latestBlockHeader := by
@@ -135,7 +135,8 @@ private theorem parentPayload_release
   have frame := builderFrame_validatorRequests depositsOk withdrawalsOk consolidationsOk
   obtain ⟨slot, payments, withdrawals, bid⟩ := builderRequests_paymentFields buildersOk exitsOk
   have kept : PaymentFields settled parented :=
-    ((PaymentFields.of_frame frame).trans ⟨slot, payments, withdrawals, bid⟩).trans
+    (((PaymentFields.of_frame frame).trans ⟨slot, payments, withdrawals, bid⟩).trans
+      (.of_frame (builderFrame_parentPqRegistrations registeredOk))).trans
       (by rw [parentedEq]; exact ⟨rfl, rfl, rfl, rfl⟩)
   have closes := closed_of_fields release (fun paid member => by
     rw [List.mem_singleton.mp (sub.subset member)]

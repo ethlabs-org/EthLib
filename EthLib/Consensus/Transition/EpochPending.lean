@@ -24,6 +24,8 @@ A deposit to a withdrawn validator is credited outside the churn.
 
 A deposit to a validator that exits waits at the end of the queue.
 
+Izar has a rule of its own, `processPendingDepositsIzar`.
+
 [EIP-7251]: https://eips.ethereum.org/EIPS/eip-7251#consensus-layer-1
 [EIP-8061]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8061.md#deposit-processing
 -/
@@ -180,5 +182,38 @@ def processPendingDeposits (config : Config) (checks : SignatureChecks)
   return { pass.1.state with
     pendingDeposits := fun _ => pending
     depositBalanceToConsume := fun _ => carried }
+
+/-- From Izar: the pending deposits at the front of the queue that an epoch applies.
+
+They entered the queue at or before the first slot of the finalized epoch.
+
+An epoch applies at most `MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR` of them. -/
+def readyPendingDeposits (state : BeaconState preset fork) (electra : .pectra ≤ fork)
+    (finalizedSlot : Slot) : List PendingDeposit :=
+  ((state.pendingDeposits electra).data.toList.takeWhile (·.slot ≤ finalizedSlot)).take
+    preset.MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR.toNat
+
+/-- Izar `process_pending_deposits`: the state after the pending deposits of an epoch.
+
+Every pending deposit comes from a late registration, whose key no validator holds.
+
+So each one creates a validator, in order, with no lookup, no signature check and no churn.
+
+The validator holds the XMSS key that the deposit names and the VRF root in its signature field. -/
+def processPendingDepositsIzar (state : BeaconState preset fork) (electra : .pectra ≤ fork) :
+    Except TransitionError (BeaconState preset fork) := do
+  -- The first slot of the finalized epoch.
+  let finalizedSlot ← liftAccessor
+    (liftArith (computeStartSlotAtEpoch preset state.finalizedCheckpoint.epoch))
+  let ready := readyPendingDeposits state electra finalizedSlot
+  let applied ← ready.foldlM (init := state) fun state deposit =>
+    let key := requestXmssPubkey deposit.pubkey.bytes
+    addValidatorToRegistry state (requestPubkey key) deposit.withdrawalCredentials deposit.amount
+      key (deposit.signature.extract 0 40)
+  -- The queue keeps the deposits not reached.
+  let queue := state.pendingDeposits electra
+  let pending : PendingDeposits preset fork :=
+    ⟨queue.data.extract ready.length, Serialization.Ssz.withinBound_of_le (by simp) queue.bound⟩
+  return { applied with pendingDeposits := fun _ => pending }
 
 end EthLib.Consensus

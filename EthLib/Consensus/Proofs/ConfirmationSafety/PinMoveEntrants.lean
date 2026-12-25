@@ -274,8 +274,8 @@ theorem entrants_total (setup : Setup history state) (estimated : Estimated conf
   have present : ∀ i ∈ S, Present config ⟨.pq, fin⟩ i (getCurrentEpoch y).toNat :=
     fun i member => by
       obtain ⟨v, listed, rfl⟩ := ofS i member
-      obtain ⟨t, fixed, active, late⟩ := (facts v listed).2.present
-      exact ⟨t, fixed, active, by omega⟩
+      obtain ⟨⟨t, fixed, active, late⟩, underived⟩ := (facts v listed).2.present
+      exact ⟨⟨t, fixed, active, by omega⟩, underived⟩
   -- The gaps of each entrant are terms of `pinOutsideRise` and `pinOutsideFall`.
   set above : ℕ → ℕ := fun i => pinReachedBalance fin i - balanceAt fin i - preset.upwardBand
   set below : ℕ → ℕ := fun i => min (pinDueByCall state fin i +
@@ -361,15 +361,8 @@ theorem entrants_total (setup : Setup history state) (estimated : Estimated conf
   have shared : ∑ i ∈ S, runSum (stepShared i) r ≤
       pinPaid config (Nat.le_refl _) state fin ends +
         pinSlashingRise config (Nat.le_refl _) state fin ends + pinLandingMass state fin := by
-    refine shared_total setup estimated pre ok early short S inside
-      (fun i member {k} head rest v found => ?_) fun i member =>
-        not_charged setup (present i member)
-    have kEpoch := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
-    dsimp only at kEpoch
-    obtain ⟨w, read, later⟩ := (present i member).withdrawable setup.genesis history head
-      (Nat.le_refl _) setup.delays setup.twoSlots kEpoch
-    obtain rfl := Option.some.inj (found.symm.trans read)
-    exact UInt64.lt_iff_toNat_lt.mp later
+    exact shared_total setup estimated pre ok early short S inside fun i member =>
+      not_charged setup (present i member)
   have capped : ∀ i ∈ S, effectiveAt ⟨.pq, fin⟩ i ≤ capAt ⟨.pq, fin⟩ i :=
     fun i member => setup.effective_le_cap .nil (inside i member)
   -- The stake of the entrants stays within `pinEntrantStake` at each state of the run.

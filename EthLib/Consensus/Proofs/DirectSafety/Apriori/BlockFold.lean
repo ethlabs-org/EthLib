@@ -1312,11 +1312,15 @@ private theorem blockReplay_gloas
       · exact absurd full empty
     rename_i full
     obtain ⟨empty, -, -⟩ | ⟨fullEq, settled, deposited, withdrawn, consolidated,
-      builderDeposited, builderExited, validatorRegistrations, builderRegistrations, bits,
-      settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, builderExitsOk,
-      registrationsOk, bitsOk, rfl⟩ :=
+      builderDeposited, builderExited, registered, bits, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, builderExitsOk, registrationsOk, bitsOk, rfl⟩ :=
       processParentExecutionPayload_ok paidRun
     · exact absurd empty full
+    -- Before Izar the PQ registrations write only the two lists of registrations.
+    have beforePq : fork < .pq := Nat.lt_trans beforeIzar (by decide)
+    have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt beforePq
+    obtain ⟨validatorRegistrations, builderRegistrations, rfl⟩ :=
+      processParentPqRegistrations_eq beforePq registrationsOk
     obtain ⟨carried, carriedOk, rest⟩ := bind_ok_iff.mp paidOk
     obtain ⟨⟨recState, recEvents⟩, recordedOk, last⟩ := bind_ok_iff.mp rest
     simp only [carryBalance, settledOk, depositsOk, withdrawalsOk, bind, Except.bind, pure,
@@ -1325,8 +1329,8 @@ private theorem blockReplay_gloas
     have consPlain := recordFold_plain _ _ _ _ _ recordedOk
     rw [consolidationsOk, Except.ok.injEq] at consPlain
     subst consPlain
-    simp only [carryBalance, buildersOk, builderExitsOk, registrationsOk, liftAccessor, bitsOk,
-        Except.mapError,
+    simp only [registrationBalanceReplay, notPq, ↓reduceDIte, carryBalance,
+      buildersOk, builderExitsOk, registrationsOk, liftAccessor, bitsOk, Except.mapError,
       bind, Except.bind, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at last
     obtain ⟨rfl, rfl⟩ := last
     -- The settlement keeps every field but the queues of builder payments and withdrawals.
@@ -1539,7 +1543,7 @@ theorem depositExits_provedWith {gloas : Bool} {g x y : ForkedBeaconState preset
             (exitFlowAtWith (config := config) gloas x high)).sum := by
   obtain ⟨genesis, parameters, caps, aligned, flag, endEpoch, guard, small, early⟩ := id supported
   have bound := funding_deposit_run_rate shared tail genesis high endEpoch events replayed
-    (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_of_lt_of_le early (by decide))))
+    (Nat.lt_trans early (by decide)) (fun izar => absurd izar (Nat.not_le_of_lt early))
     (fun e => exitFlowAtWith (config := config) gloas x high (e - (getCurrentEpoch x.state).toNat))
     (fun pre step member aFork aEpoch cached reset churn validators slot trace churnOk => by
       -- The step and the rest of the branch lead from the epoch's input to the end.

@@ -22,6 +22,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Slot
 public import EthLib.Consensus.Proofs.Transition.Totality.SupplyBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.UpgradePqRun
 import EthLib.Consensus.Proofs.Transition.FinalizedEpoch
+import EthLib.Consensus.Proofs.Transition.PendingDepositActivity
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.UpgradeAttestingSets
 import Std.Data.TreeSet.Lemmas
@@ -948,9 +949,9 @@ private theorem processUpgrades_sharedPotential_le {forked after : ForkedBeaconS
       ⟨Nat.le_trans ordered (Nat.le_of_lt post.property), fun later => ?_⟩)
     ⟨Nat.le_refl _, fun _ => ⟨shaped, budgeted, Nat.le_add_right _ _⟩⟩ computed).2
       (Nat.le_refl _)).2.2
-  obtain ⟨supplyLe, slashedEq⟩ := upgradeNext_supply_le stepOk
   have forward := post.property
   obtain ⟨held, supplied, bound⟩ := reached (Nat.le_trans (Nat.le_of_lt forward) later)
+  obtain ⟨supplyLe, slashedEq⟩ := upgradeNext_supply_le held.balancesMatch stepOk
   have grows := (upgradeFrame_upgradeNext stepOk).registryGrows
   refine ⟨upgradeNext_shaped caps (fun early izar => order
     (Nat.lt_of_le_of_lt ordered early) (Nat.le_trans izar later)) stepOk held,
@@ -1140,6 +1141,9 @@ private theorem departedSince_upgradeIzar {pre : ForkedBeaconState preset}
     (ok : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork)
     (slot : post.val.state.slot = pre.state.slot) (first : Nat) :
     departedSince post.val.state first = departedSince pre.state first := by
+  have fresh := fun {i w} (new : pre.state.validators.data.size ≤ i)
+    (later : post.val.state.validators.data[i]? = some w) =>
+    upgradeNext_new_of_pq ok pq new later
   obtain ⟨state, rfl, -, size, dates⟩ := upgradeNext_validators_of_pq ok pq
   have epoch : getCurrentEpoch post.val.state = getCurrentEpoch state := by
     simp only [getCurrentEpoch, slot]
@@ -1148,14 +1152,29 @@ private theorem departedSince_upgradeIzar {pre : ForkedBeaconState preset}
   congr 1
   refine List.map_congr_left fun y member => ?_
   rw [List.mem_range'_1] at member
-  rw [departingAt_eq_countP, departingAt_eq_countP, size]
+  rw [departingAt_eq_countP, departingAt_eq_countP]
+  -- A validator that the upgrade adds never activates, so it never departs.
+  have inactive : ∀ p, state.validators.data.size ≤ p → ∀ e, isActiveAt post.val.state e p =
+      false := by
+    intro p new e
+    unfold isActiveAt
+    cases read : post.val.state.validators.data[p]? with
+    | none => rfl
+    | some w => exact active_false_of_far (fork := .pq) (fresh new read).2.2.1
+  obtain ⟨extra, grown⟩ := Nat.exists_eq_add_of_le size.1
+  have none : (List.map (state.validators.data.size + ·) (List.range extra)).countP
+      (departs post.val.state y) = 0 := List.countP_eq_zero.mpr fun p member => by
+    obtain ⟨q, -, rfl⟩ := List.mem_map.mp member
+    simp [departs, inactive _ (Nat.le_add_right _ q)]
+  rw [grown, List.range_add, List.countP_append, none, Nat.add_zero]
   congr 1
   funext p
-  unfold departs isActiveAt
   by_cases hi : p < state.validators.data.size
   case neg =>
-    rw [Array.getElem?_eq_none (show state.validators.data.size ≤ p by omega),
-      Array.getElem?_eq_none (show post.val.state.validators.data.size ≤ p by omega)]
+    have old : ∀ e, isActiveAt state e p = false := fun e => by
+      simp [isActiveAt, Array.getElem?_eq_none (Nat.le_of_not_lt hi)]
+    simp only [departs, inactive p (Nat.le_of_not_lt hi), old]
+  unfold departs isActiveAt
   have ho : p < post.val.state.validators.data.size := by omega
   obtain ⟨-, -, active, exit, -⟩ := dates p _ _ (Array.getElem?_eq_getElem hi)
     (Array.getElem?_eq_getElem ho)
@@ -1820,7 +1839,7 @@ private theorem ChainHolds.of_processUpgrades
     (by omega : (getCurrentEpoch forked.state).toNat - startEpoch ≤ epochs)
   have potentialLe := processUpgrades_sharedPotential_le (budget := budget) run.caps order
     holds.shaped (by omega) computed (getCurrentEpoch forked.state).toNat
-  obtain ⟨supplyLe, slashedEq⟩ := processUpgrades_supply_le computed
+  obtain ⟨supplyLe, slashedEq⟩ := processUpgrades_supply_le holds.shaped.balancesMatch computed
   have supplyBefore := charge.supply
   have potentialBefore := charge.potential
   -- The upgrades keep who left the active set.
@@ -1831,10 +1850,12 @@ private theorem ChainHolds.of_processUpgrades
     (departureReward_mono (preset := preset) (processUpgrades_fork_le computed))
   -- An upgrade to Izar uses the room that the bound has from Izar, within the registry's load.
   have size : after.state.validators.data.size ≤ start.load :=
-    (processUpgrades_induction
-      (property := fun z => z.state.validators.data.size = forked.state.validators.data.size)
-      (fun same ok => (upgradeNext_validators_size_eq ok).trans same) rfl computed).trans_le
-      bounded.size_le
+    -- An upgrade adds a validator only in the place of a pending deposit.
+    have load := processUpgrades_induction
+      (property := fun z => registryLoadFactor z.fork * registryLoad z.state ≤ start.load)
+      (fun held ok => (upgradeNext_weightedRegistryLoad_le ok).trans held) bounded.load computed
+    have factor : 1 ≤ registryLoadFactor after.fork := one_le_registryLoadFactor _
+    (Nat.le_add_right _ _).trans ((Nat.le_mul_of_pos_left _ factor).trans load)
   have room : (if .izar ≤ forked.fork then izarPotentialRise preset start.load else 0) +
       (if forked.fork < .izar ∧ .izar ≤ after.fork then
         izarPotentialRise preset after.state.validators.data.size else 0) ≤

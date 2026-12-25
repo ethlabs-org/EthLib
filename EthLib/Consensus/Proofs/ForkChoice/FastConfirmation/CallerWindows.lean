@@ -197,7 +197,7 @@ theorem Execution.callerEpochWindowsRead_of_run {time : ℕ} {horizon : Epoch}
         ((getCurrentEpoch source).toNat - (getCurrentEpoch anchorState).toNat) +
           ((getCurrentEpoch mid).toNat - (getCurrentEpoch source).toNat) := by omega
     have swap := Nat.mul_comm ((getCurrentEpoch mid).toNat - (getCurrentEpoch source).toNat)
-      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat
+      (maxPendingDepositsPerEpoch preset)
     rw [split, Nat.mul_add]
     omega
   -- So the window reads, and the read holds the epoch's active validators.
@@ -228,8 +228,9 @@ theorem Execution.callerEpochWindowsRead_of_run_of_genesisRoom {time : ℕ} {hor
     (genesisRoom : g.state.validators.data.size +
         preset.MAX_DEPOSITS.toNat *
           (((getCurrentEpoch anchorState).toNat + 1) * preset.SLOTS_PER_EPOCH.toNat) +
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-          max horizon.toNat (getCurrentEpoch anchorState).toNat ≤
+        maxPendingDepositsPerEpoch preset *
+          max horizon.toNat (getCurrentEpoch anchorState).toNat +
+        pre.leftovers ≤
       preset.VALIDATOR_REGISTRY_LIMIT.toNat) :
     CallerEpochWindowsRead (e := e) time :=
   Execution.callerEpochWindowsRead_of_run

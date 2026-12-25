@@ -489,20 +489,22 @@ private theorem step_floor_capped {g x m n : ForkedBeaconState preset}
       simp [Apriori.Internal.floorPenaltyDebit, Apriori.Internal.penaltyDebit, source]
     omega
   | excess =>
+    -- The event starts at a fork no later than that of `n`.
+    have eventEarly : e.before.fork < .izar := Nat.lt_of_le_of_lt
+      (replay_event_fork_le_any_fork reached (Run.nil.snoc step) genesis
+        (getCurrentEpoch n.state).toNat (Nat.le_succ _) events
+        (Apriori.Internal.single_balanceEvents step replayed) e member) early
     -- A capped request stops at the activation balance, at least the cap of the key.
     rcases step.balanceEvents_excess_cap holds replayed e member source i with
-      unchanged | ⟨capped, bound⟩
+      unchanged | ⟨capped, bound⟩ | ⟨late, -⟩
     · omega
     · obtain ⟨w, read, -⟩ := recent
-      -- The event starts at a fork no later than that of `n`.
-      have eventEarly : e.before.fork < .izar := Nat.lt_of_le_of_lt
-        (replay_event_fork_le_any_fork reached (Run.nil.snoc step) genesis
-          (getCurrentEpoch n.state).toNat (Nat.le_succ _) events
-          (Apriori.Internal.single_balanceEvents step replayed) e member) early
       have top := UInt64.le_iff_toNat_le.mp (bound eventEarly w read)
       have lowW := lowCap (.inr source) w read
       rw [capped]
       omega
+    · -- Before Izar no request is a late registration.
+      exact absurd late (Nat.not_le_of_lt (Nat.lt_trans eventEarly (by decide)))
   | penalties | inactivity | sync =>
     -- The penalty debit pays the whole loss.
     simp only [Apriori.Internal.floorPenaltyDebit, Apriori.Internal.penaltyDebit, source]

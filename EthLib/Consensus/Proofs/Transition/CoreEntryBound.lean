@@ -380,9 +380,9 @@ theorem upgradeToIzar1880_coreEntryWithin {pre : BeaconState preset .hegota}
   obtain ⟨⟨builders, payments, withdrawals⟩, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨start, built, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨moved, transfers, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨partials, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨out, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨applied, leftoversOk, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨updated, balances, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨sets, drawn, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
@@ -397,13 +397,15 @@ theorem upgradeToIzar1880_coreEntryWithin {pre : BeaconState preset .hegota}
       rfl
     · cases built
   have afterMoves := processConsolidations_coreEntryBalance (liftAccessor_ok.mp transfers)
+  have afterLeftovers := congrArg BeaconState.coreEntryBalance
+    (IzarUpgrade.processLegacyDeposits_frame leftoversOk).rest
   have afterUpdate := congrArg BeaconState.coreEntryBalance
     (processEffectiveBalanceUpdates_frame balances)
   have afterSets := congrArg BeaconState.coreEntryBalance
     (upgradeAttestingSets_frame (liftAccessor_ok.mp drawn))
   intro pq
-  simp only [] at afterUpdate afterSets ⊢
-  rw [afterSets, afterUpdate, afterMoves, zero]
+  simp only [] at afterLeftovers afterUpdate afterSets ⊢
+  rw [afterSets, afterUpdate, afterLeftovers, afterMoves, zero]
   exact .inr rfl
 
 end EthLib.Consensus

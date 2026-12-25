@@ -150,14 +150,14 @@ private theorem active_stake_le_window {g x y : ForkedBeaconState preset}
   omega
 
 private theorem registry_slot_bound {s t : ForkedBeaconState preset}
-    (ok : advanceSlotAcross config checks s = .ok t) :
+    (ok : advanceSlotAcross config checks s = .ok t) (early : t.fork < .pq) :
     t.state.slot.toNat = s.state.slot.toNat + 1 ∧
       t.state.validators.data.size ≤ s.state.validators.data.size +
         ((getCurrentEpoch t.state).toNat - (getCurrentEpoch s.state).toNat) *
-          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
+          maxPendingDepositsPerEpoch preset := by
   simp only [advanceSlotAcross, bind_ok_iff] at ok
   obtain ⟨advanced, slot, upgrades⟩ := ok
-  have size := processUpgrades_validators_size upgrades
+  have size := processUpgrades_validators_size upgrades (.of_lt_pq early)
   have slotEq := processUpgrades_slot upgrades
   have nextSlot := advanceSlot_slot slot
   have growth := advanceSlot_validators_size_le slot
@@ -182,7 +182,9 @@ private def registry_block_allowance (s : ForkedBeaconState preset) : Nat :=
 
 private theorem registry_run_bound {x y : ForkedBeaconState preset}
     -- A run goes from `x` to `y`.
-    (tail : Run config checks x y) :
+    (tail : Run config checks x y)
+    -- The run ends before Izar, so no upgrade adds a validator.
+    (early : y.fork < .pq) :
     -- The slot of `y` is at least that of `x`.
     x.state.slot.toNat ≤ y.state.slot.toNat ∧
       -- The registry size of `y` plus one block's deposits, if its slot has no block, is bounded.
@@ -193,7 +195,7 @@ private theorem registry_run_bound {x y : ForkedBeaconState preset}
           (y.state.slot.toNat + 1 - x.state.slot.toNat) * preset.MAX_DEPOSITS.toNat +
           -- The second term is the pending deposit limit for each epoch the run enters.
           ((getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat) *
-            preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
+            maxPendingDepositsPerEpoch preset := by
   induction tail with
   | nil =>
     constructor
@@ -202,14 +204,14 @@ private theorem registry_run_bound {x y : ForkedBeaconState preset}
       unfold registry_block_allowance
       split <;> omega
   | @snoc middle last pre step ih =>
-    obtain ⟨slotsUntil, bound⟩ := ih
+    obtain ⟨slotsUntil, bound⟩ := ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early)
     have epochsBefore : (getCurrentEpoch x.state).toNat ≤
         (getCurrentEpoch middle.state).toNat := by
       rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat]
       exact Nat.div_le_div_right slotsUntil
     cases step with
     | slot ok =>
-      obtain ⟨slot, growth⟩ := registry_slot_bound ok
+      obtain ⟨slot, growth⟩ := registry_slot_bound ok early
       have epochsAfter : (getCurrentEpoch middle.state).toNat ≤
           (getCurrentEpoch last.state).toNat := by
         rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat]
@@ -252,11 +254,11 @@ private theorem registry_run_bound {x y : ForkedBeaconState preset}
 
 /-- The registry window is independent of the endpoint, including a mid-epoch start. -/
 private theorem registry_le_window {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    (high : Nat)
+    (early : y.fork < .pq) (high : Nat)
     (endEpoch : (getCurrentEpoch y.state).toNat ≤ high + 1)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) :
     y.state.validators.data.size ≤ registryWindow x high := by
-  obtain ⟨slots, bound⟩ := registry_run_bound tail
+  obtain ⟨slots, bound⟩ := registry_run_bound tail early
   have epochs : (getCurrentEpoch x.state).toNat ≤ (getCurrentEpoch y.state).toNat := by
     rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat]
     exact Nat.div_le_div_right slots
@@ -277,7 +279,7 @@ private theorem registry_le_window {x y : ForkedBeaconState preset} (tail : Run 
     rw [Nat.sub_mul]
     omega
   have deposits := Nat.mul_le_mul_right preset.MAX_DEPOSITS.toNat slotCount
-  have pending := Nat.mul_le_mul_right preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat epochCount
+  have pending := Nat.mul_le_mul_right (maxPendingDepositsPerEpoch preset) epochCount
   unfold registryWindow
   rw [Nat.mul_add, ← Nat.mul_assoc]
   omega
@@ -424,7 +426,8 @@ private theorem active_stake_le_window_of_prefix {g x a y : ForkedBeaconState pr
             exact Nat.zero_le _
         _ = _ := by simp
     have size := (registryGrows_of_chainSteps rest.chainSteps).trans
-      (registry_le_window (pre.append rest) high endEpoch slots)
+      (registry_le_window (pre.append rest) (Nat.lt_trans early (by decide)) high endEpoch
+        slots)
     exact weight.trans (by
       simpa only [activeStakeWindowWith, funded, ↓reduceIte] using
         Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat size)
@@ -521,11 +524,10 @@ private theorem activeCount_le_countWindow {g x y u w : ForkedBeaconState preset
   · -- The active validators follow the count path from `x`.
     exact (Apriori.Internal.activeCount_le_countPath shared genesis pre before).trans
       (Apriori.Internal.countPath_monotone _ _ (by unfold driftHorizon; omega))
-  · -- The registry only grows, and its size at `y` is within the registry window.
+  · -- The step starts before Izar, so the registry where it starts is within the window.
     exact (activeCount_le_size u.state
       fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide)))).trans
-      ((registryGrows_of_chainSteps rest.chainSteps).trans
-        (registry_le_window tail high endEpoch slots))
+      (registry_le_window pre (Nat.lt_trans before (by decide)) high (later.trans endEpoch) slots)
 
 /-- A step of a run starts at a fork at most the fork where the run ends. -/
 private theorem contains_fork_le {x y u w : ForkedBeaconState preset}
@@ -1348,10 +1350,41 @@ private def intervalLoss_WithdrawalSite {fork : Fork} (start s t : BeaconState p
           processBlockHeader parented block = .ok s) ∧
       processBlockExecution config checks engine s block.body bellatrix = .ok t
 
-/-- An `.excess` event of a block runs from `s` to `t`, as one consolidation request. -/
+/-- An `.excess` event of a block runs from `s` to `t`, as one request.
+
+It is a consolidation request, or from Izar a validator PQ registration request. -/
 private def intervalLoss_ExcessSite {fork : Fork} (s t : BeaconState preset fork) : Prop :=
-  ∃ (electra : .pectra ≤ fork) (request : ConsolidationRequest),
-    processConsolidationRequest config s electra request = .ok t
+  (∃ (electra : .pectra ≤ fork) (request : ConsolidationRequest),
+    processConsolidationRequest config s electra request = .ok t) ∨
+  ∃ (pq : .pq ≤ fork) (request : ValidatorPQRegistrationRequest),
+    processValidatorPqRegistrationRequestIzar s pq request = .ok t
+
+/-- The request of an `.excess` event keeps a balance, caps it or, from Izar, moves it whole.
+
+It caps only the balance of a key with execution credentials. -/
+private theorem intervalLoss_excess_balance {fork : Fork} {s t : BeaconState preset fork}
+    -- The step from `s` to `t` runs a consolidation request or a PQ registration request.
+    (site : intervalLoss_ExcessSite (config := config) s t) (i : Nat) :
+    -- The balance at `i` stays the same.
+    actualBalanceAt ⟨fork, t⟩ i = actualBalanceAt ⟨fork, s⟩ i ∨
+      -- Or from Electra it is capped at the activation balance, for eth1 withdrawal credentials.
+      (actualBalanceAt ⟨fork, t⟩ i =
+          min (actualBalanceAt ⟨fork, s⟩ i) preset.MIN_ACTIVATION_BALANCE.toNat ∧
+        .pectra ≤ fork ∧ ∃ v, s.validators.data[i]? = some v ∧
+          hasEth1WithdrawalCredential v = true) ∨
+      -- Or from Izar the request moves the whole balance away.
+      (.pq ≤ fork ∧ actualBalanceAt ⟨fork, t⟩ i = 0) := by
+  rcases site with ⟨electra, request, ok⟩ | ⟨pq, request, ok⟩
+  · rcases consolidationRequest_balance ok i with same | ⟨capped, held⟩
+    · exact .inl same
+    · exact .inr (.inl ⟨capped, electra, held⟩)
+  rcases processValidatorPqRegistrationRequestIzar_cases ok with rfl | ⟨⟨run⟩⟩
+  · exact .inl rfl
+  obtain ⟨index, inside, _, rfl, -⟩ := run.after_eq
+  by_cases same : index = i
+  · subst same
+    exact .inr (.inr ⟨pq, by simp [actualBalanceAt, BeaconState.putBalance, inside]⟩)
+  · exact .inl (by simp [actualBalanceAt, BeaconState.putBalance, same])
 
 /-- An event of a block, from the start `start` of the block.
 
@@ -1531,7 +1564,7 @@ private theorem intervalLoss_block_record {fork : Fork} {start : BeaconState pre
       -- A withdrawal event runs the withdrawals of the block after its header.
       (source = .withdrawals →
         intervalLoss_WithdrawalSite (config := config) (checks := checks) start pre.1 t) ∧
-      -- An excess event runs one consolidation request.
+      -- An excess event runs one consolidation request or one validator PQ registration.
       (source = .excess →
         intervalLoss_ExcessSite (config := config) pre.1 t) ∧
       -- The event, with any limits, has the plain facts of an event of a block or an epoch.
@@ -2123,7 +2156,7 @@ private theorem intervalLoss_sites_block {fork : Fork} {s : BeaconState preset f
           (fun _ _ ok => ⟨effectiveKept_consolidationRequest ok,
             fun caps => processConsolidationRequest_validatorCap_mono caps ok⟩)
           (fun _ _ _ _ _ _ h => by cases h) h
-          (fun _ ok => by exact ⟨nofun, fun _ => ⟨electra, request, ok⟩,
+          (fun _ ok => by exact ⟨nofun, fun _ => .inl ⟨electra, request, ok⟩,
             fun _ _ => ⟨nofun, nofun, nofun, nofun⟩⟩) ok
           (zeroCredit := by
             intro credit debit limited _
@@ -2171,7 +2204,9 @@ private theorem intervalLoss_parent_step {fork : Fork} {s t : BeaconState preset
 
 /-- From Gloas, the replay of the payload of the parent keeps the sites of a block.
 
-Each consolidation request of the parent records its own event. -/
+Each consolidation request of the parent records its own event.
+
+So does each validator PQ registration request from Izar. -/
 private theorem intervalLoss_sites_parent {fork : Fork} {start : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     {pre post : BalanceReplay preset fork}
@@ -2222,32 +2257,56 @@ private theorem intervalLoss_sites_parent {fork : Fork} {start : BeaconState pre
       (fun _ _ ok => ⟨effectiveKept_consolidationRequest ok,
         fun caps => processConsolidationRequest_validatorCap_mono caps ok⟩)
       (fun _ _ _ _ _ _ h => by cases h) h
-      (fun _ ok => by exact ⟨nofun, fun _ => ⟨_, request, ok⟩,
+      (fun _ ok => by exact ⟨nofun, fun _ => .inl ⟨_, request, ok⟩,
         fun _ _ => ⟨nofun, nofun, nofun, nofun⟩⟩) ok
       (zeroCredit := by
         intro credit debit limited _
         exact (Prod.mk.inj (Except.ok.inj limited)).1.symm))
     carriedSites recordedOk
-  -- The requests of builders and the record of the payload keep the registry.
-  refine intervalLoss_block_carry (fun a b step => ?_) recordedSites last
-  obtain ⟨builderDeposited, buildersOk, step⟩ := bind_ok_iff.mp step
-  obtain ⟨exited, exitsOk, step⟩ := bind_ok_iff.mp step
-  have one := intervalLoss_sites_fold _ (fun _ _ _ ok => keep
-    (frame_processBuilderDepositRequest ok)
-    (by obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok; rfl)) _ buildersOk
-  have two := intervalLoss_sites_fold _ (fun _ _ _ ok => keep
-    (frame_processBuilderExitRequest ok)
-    (by obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok; rfl)) _ exitsOk
-  -- Neither the registration step nor recording the payload changes the validators.
-  obtain ⟨registered, registeredOk, step⟩ := bind_ok_iff.mp step
+  obtain ⟨built, builtOk, last⟩ := bind_ok_iff.mp last
+  obtain ⟨registered, registeredOk, last⟩ := bind_ok_iff.mp last
+  -- The requests of builders keep the registry.
+  have builtSites := intervalLoss_block_carry (fun a b step => by
+      obtain ⟨builderDeposited, buildersOk, exitsOk⟩ := bind_ok_iff.mp step
+      have one := intervalLoss_sites_fold _ (fun _ _ _ ok => keep
+        (frame_processBuilderDepositRequest ok)
+        (by obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok; rfl)) _ buildersOk
+      have two := intervalLoss_sites_fold _ (fun _ _ _ ok => keep
+        (frame_processBuilderExitRequest ok)
+        (by obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok; rfl)) _ exitsOk
+      exact ⟨one.1.trans two.1, one.2.trans two.2 one.1.grows⟩)
+    recordedSites builtOk
+  -- From Izar each validator PQ registration request records its own event.
+  have request {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest}
+      {a b : BeaconState preset fork}
+      (ok : processValidatorPqRegistrationRequestIzar a pq request = .ok b) :
+      intervalLoss_SiteStep (config := config) ⟨fork, a⟩ ⟨fork, b⟩ ∧
+        intervalLoss_KeepStep a b := by
+    rcases processValidatorPqRegistrationRequestIzar_cases ok with rfl | ⟨⟨run⟩⟩
+    · exact ⟨.refl _, .of_data rfl⟩
+    · exact keep run.frame run.validators_eq
+  have registeredSites := registrationBalanceReplay_induction
+    (intervalLoss_BlockSites (config := config) (checks := checks) start)
+    (fun p v b h => intervalLoss_block_carry
+      (action := fun s => pure { s with
+        validatorPqRegistrations := v
+        builderPqRegistrations := b })
+      (fun _ _ ok => by
+        obtain rfl := Except.ok.inj ok
+        exact keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl) h rfl)
+    (fun h ok => intervalLoss_block_record (fun _ _ ok => (request ok).1)
+      (fun _ _ ok => (request ok).2) (fun _ _ _ _ _ _ h => by cases h) h
+      (fun _ ok => by exact ⟨nofun, fun _ => .inr ⟨_, _, ok⟩,
+        fun _ _ => ⟨nofun, nofun, nofun, nofun⟩⟩) ok
+      (zeroCredit := by
+        intro credit debit limited _
+        exact (Prod.mk.inj (Except.ok.inj limited)).1.symm))
+    builtSites registeredOk
+  -- The record of the payload keeps the registry.
+  refine intervalLoss_block_carry (fun a b step => ?_) registeredSites last
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
-  obtain ⟨bits, -, recordedState⟩ := step
-  obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq registeredOk
-  have three := keep (a := exited) (b := b)
-    (by subst recordedState; exact BlockFrame.of_validators ⟨rfl, rfl⟩)
-    (by subst recordedState; rfl)
-  exact ⟨one.1.trans (two.1.trans three.1),
-    one.2.trans (two.2.trans three.2 two.1.grows) one.1.grows⟩
+  obtain ⟨_, -, rfl⟩ := step
+  exact keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl
 
 private theorem intervalLoss_sites_block_gloas {fork : Fork} {s : BeaconState preset fork}
     (gloas : .glamsterdam ≤ fork) (engine : ExecutionEngine preset fork)
@@ -2402,10 +2461,9 @@ private theorem intervalLoss_sites_upgradeNext {s : ForkedBeaconState preset}
     · obtain ⟨heze, rfl, -, size, dates⟩ :=
         upgradeNext_validators_of_pq ok (upgradeNext_pq_of_izar_le ok late)
       rw [← upgradeDue_izar_epoch due]
-      refine ⟨Nat.le_of_eq size.symm, fun i v found => ?_⟩
+      refine ⟨size.1, fun i v found => ?_⟩
       have inside : i < t.val.state.validators.data.size := by
-        rw [size]
-        exact (Array.getElem?_eq_some_iff.mp found).1
+        exact Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1 size.1
       have read := Array.getElem?_eq_getElem inside
       obtain ⟨-, -, activation, exit, -⟩ := dates i v _ found read
       refine ⟨_, read, fun _ => .inl activation, fun set => ?_⟩
@@ -2421,7 +2479,7 @@ private theorem intervalLoss_sites_upgradeNext {s : ForkedBeaconState preset}
           · exact .inl rfl
           · exact .inr ⟨UInt64.not_le.mp ‹_›, rfl⟩
     · exact (registryLifecycle_upgradeNext ok (Nat.lt_of_not_le late)).lifecycleTo _
-  refine ⟨Nat.le_of_eq (upgradeNext_validators_size_eq ok).symm,
+  refine ⟨frame.registryGrows,
     registryLifecycle_upgradeNext ok, ?_, frame.balancesMatch, frame.exitsOrdered,
     Nat.le_of_lt t.property, .of_upgradeFrame frame, lifeTo⟩
   simp [getCurrentEpoch, frame.slot]
@@ -2448,23 +2506,23 @@ private theorem intervalLoss_sites_upgrades {s t : ForkedBeaconState preset}
       (∀ i : Nat, (events.countP fun e =>
         !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
           (e.after.state.validators.data[i]?.map (·.slashed)).getD false) = 0) ∧
-      -- Each slashed flag of `t` is that of `s`, and the same positions are filled.
-      ∀ i : Nat, t.state.validators.data[i]?.map (·.slashed) =
-        s.state.validators.data[i]?.map (·.slashed) := by
+      -- Each slashed flag of `t` is that of `s`, with an absent validator read as unslashed.
+      ∀ i : Nat, (t.state.validators.data[i]?.map (·.slashed)).getD false =
+        (s.state.validators.data[i]?.map (·.slashed)).getD false := by
   fun_induction processUpgrades config checks s generalizing t with
   | case1 s due ih =>
     obtain ⟨next, nextOk, restOk⟩ := bind_ok_iff.mp ok
     obtain ⟨events, replay, last, sites, counts, flags⟩ := ih next restOk
     have first : intervalLoss_SiteStep (config := config) s next.val :=
       intervalLoss_sites_upgradeNext due nextOk
-    have finalFlags : ∀ i : Nat, t.state.validators.data[i]?.map (·.slashed) =
-        s.state.validators.data[i]?.map (·.slashed) :=
-      fun i => (flags i).trans ((upgradeFrame_upgradeNext nextOk).slashed i)
+    have finalFlags : ∀ i : Nat, (t.state.validators.data[i]?.map (·.slashed)).getD false =
+        (s.state.validators.data[i]?.map (·.slashed)).getD false :=
+      fun i => (flags i).trans ((upgradeFrame_upgradeNext nextOk).slashed_getD i)
     -- No crossing flags a validator newly slashed: the upgrades keep every flag.
     have noNew (i : Nat) :
         (!(s.state.validators.data[i]?.map (·.slashed)).getD true &&
           (next.val.state.validators.data[i]?.map (·.slashed)).getD false) = false := by
-      have same := (upgradeFrame_upgradeNext nextOk).slashed i
+      have same := (upgradeFrame_upgradeNext nextOk).slashed_getD i
       cases a : s.state.validators.data[i]? <;>
         cases b : next.val.state.validators.data[i]? <;>
         simp_all [slashedFlagAt]
@@ -2477,10 +2535,7 @@ private theorem intervalLoss_sites_upgrades {s t : ForkedBeaconState preset}
         refine ⟨_, rfl, first.trans last, ?_, ?_, finalFlags⟩
         case refine_2 =>
           intro i
-          have same := (upgradeFrame_upgradeNext nextOk).slashed i
-          cases a : s.state.validators.data[i]? <;>
-            cases b : next.val.state.validators.data[i]? <;>
-            simp_all [slashedFlagAt]
+          simp [noNew i, counts i]
         intro e member
         rcases List.mem_cons.mp member with rfl | member
         · exact ⟨.refl _, first, last, rfl, .inl ⟨dencun, electra, rfl⟩⟩
@@ -2677,9 +2732,9 @@ private theorem intervalLoss_step_sites {x y : ForkedBeaconState preset}
       intro i v found flag
       obtain ⟨w, read, marked⟩ := (Step.slot ok).slashedPersistence i v found flag
       have same := upgradeFlags i
-      rw [read] at same
-      obtain ⟨z, located, slashed⟩ := Option.map_eq_some_iff.mp same.symm
-      exact ⟨z, located, slashed.trans marked⟩
+      cases located : advanced.validators.data[i]? with
+      | none => simp [located, read, marked] at same
+      | some z => exact ⟨z, rfl, by simpa [located, read, marked] using same.symm⟩
     have crossingBound : ∀ e ∈ crossings,
         intervalLoss_EventBetween (config := config) (checks := checks) x y e := by
       intro e member
@@ -4481,14 +4536,16 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_sites_any_fork
             ∀ i : ValidatorIndex, (x.fork < .glamsterdam ∨ isBuilderIndex i = false) →
               actualBalanceAt e.after i.toNat =
                 actualBalanceAt e.before i.toNat - withdrawnFrom expected.withdrawals i)) ∧
-      -- A consolidation request event either keeps the balance at each index.
+      -- An excess event either keeps the balance at each index.
       (e.source = .excess → ∀ i, actualBalanceAt e.after i = actualBalanceAt e.before i ∨
         -- Or it caps that balance at the activation balance.
         (actualBalanceAt e.after i =
             min (actualBalanceAt e.before i) preset.MIN_ACTIVATION_BALANCE.toNat ∧
           -- Before Izar, it caps only a key whose cap at `x` is at most the activation balance.
           (x.fork < .izar → ∀ v, x.state.validators.data[i]? = some v →
-            maxEffectiveBalanceAtFork preset x.fork v ≤ preset.MIN_ACTIVATION_BALANCE))) ∧
+            maxEffectiveBalanceAtFork preset x.fork v ≤ preset.MIN_ACTIVATION_BALANCE)) ∨
+        -- Or from Izar a late registration moves that whole balance to a pending deposit.
+        (.pq ≤ x.fork ∧ actualBalanceAt e.after i = 0)) ∧
       -- Rewards and deposits lower no balance of the registry at the start of the step.
       (e.source = .rewards ∨ e.source = .deposits → ∀ i, i < x.state.validators.data.size →
         actualBalanceAt e.before i ≤ actualBalanceAt e.after i) ∧
@@ -4635,11 +4692,11 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_sites_any_fork
   · exact step.balanceEvents_withdrawals_any_fork holds replayed e member source
   · rcases kind with crossing | ⟨s, t, atStart, atEnd, keep, -, request, -, -⟩ | epoch | merge
     · rw [crossing.1] at source; cases source
-    · obtain ⟨electra, request, ok⟩ := request source
-      rw [atStart, atEnd]
-      rcases consolidationRequest_balance ok i with same | ⟨capped, v, found, eth1⟩
+    · rw [atStart, atEnd]
+      rcases intervalLoss_excess_balance (request source) i with
+        same | ⟨capped, electra, v, found, eth1⟩ | moved
       · exact .inl same
-      · refine .inr ⟨capped, fun before w located => ?_⟩
+      · refine .inr (.inl ⟨capped, fun before w located => ?_⟩)
         obtain ⟨z, read, mono⟩ := keep.2 caps i w located
         rw [found, Option.some.injEq] at read
         subst z
@@ -4653,6 +4710,7 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_sites_any_fork
         have notIzar : ¬ Fork.izar ≤ x.fork := Nat.not_le_of_lt before
         simpa [maxEffectiveBalanceAtFork, notIzar, electra, getMaxEffectiveBalance, plain]
           using mono
+      · exact .inr (.inr moved)
     · exact absurd source epoch.2.1
     · rw [merge.1] at source; cases source
 
@@ -4769,8 +4827,9 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_sites {x y : ForkedBeaconStat
     during, last, first, across, after, once, credit, same, fork, epoch, pendingEpoch, crossed⟩ :=
     step.balanceEvents_sites_any_fork holds caps replayed e member
   refine ⟨slash, fun source => ?_,
-    fun source i => (excess source i).imp_right fun capped =>
-      ⟨capped.1, capped.2 (Nat.lt_trans before (by decide))⟩,
+    fun source i => (excess source i).imp_right fun changed =>
+      changed.elim (fun capped => ⟨capped.1, capped.2 (Nat.lt_trans before (by decide))⟩)
+        fun moved => absurd moved.1 (Nat.not_le_of_lt (Nat.lt_trans before (by decide))),
     gains, pending, penalised, fun source => (crossing source).resolve_right fun merge => ?_,
     ordered, grown yEarly, during yEarly, last yEarly, first, across, after, once, credit, same,
     fork, epoch, pendingEpoch, fun source => (crossed source).resolve_right notPq⟩
@@ -4783,7 +4842,9 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_sites {x y : ForkedBeaconStat
   · -- A crossing from Izar ends in a step that reaches PQ.
     exact notPq merge.2.2
 
-/-- A consolidation request leaves a balance, or caps it at the activation balance. -/
+/-- An excess event leaves a balance, or caps it at the activation balance.
+
+From Izar a late registration can also move the whole balance to a pending deposit. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_excess_cap {x y : ForkedBeaconState preset}
     -- A step takes `x` to `y`.
     (step : Step config checks x y)
@@ -4803,17 +4864,19 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_excess_cap {x y : ForkedBeaco
         -- Before Izar, the validator at `i` before the event then has a cap at most that.
         (e.before.fork < .izar → ∀ v, e.before.state.validators.data[i]? = some v →
           maxEffectiveBalanceAtFork preset e.before.fork v ≤
-            preset.MIN_ACTIVATION_BALANCE)) := by
+            preset.MIN_ACTIVATION_BALANCE)) ∨
+      -- Or from Izar the event moves the whole balance to a pending deposit.
+      (.pq ≤ e.before.fork ∧ actualBalanceAt e.after i = 0) := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, kind, -⟩ :=
     (intervalLoss_step_sites step holds replayed).1 e member
   rcases kind with crossing | ⟨s, t, atStart, atEnd, -, -, request, -, -⟩ | epoch | merge
   · rw [crossing.1] at source; cases source
-  · obtain ⟨electra, request, ok⟩ := request source
-    rw [atStart, atEnd]
-    rcases consolidationRequest_balance ok i with same | ⟨capped, v, found, eth1⟩
+  · rw [atStart, atEnd]
+    rcases intervalLoss_excess_balance (request source) i with
+      same | ⟨capped, electra, v, found, eth1⟩ | moved
     · exact .inl same
     · -- The request caps a key with execution credentials, whose cap is the activation balance.
-      refine .inr ⟨capped, fun early w located => ?_⟩
+      refine .inr (.inl ⟨capped, fun early w located => ?_⟩)
       rw [found, Option.some.injEq] at located
       subst w
       have plain : hasCompoundingWithdrawalCredential v = false := by
@@ -4822,6 +4885,7 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_excess_cap {x y : ForkedBeaco
           ETH1_ADDRESS_WITHDRAWAL_PREFIX, COMPOUNDING_WITHDRAWAL_PREFIX]
       have notIzar : ¬ Fork.izar ≤ x.fork := Nat.not_le_of_lt early
       simp [maxEffectiveBalanceAtFork, notIzar, electra, getMaxEffectiveBalance, plain]
+    · exact .inr (.inr moved)
   · exact absurd source epoch.2.1
   · rw [merge.1] at source; cases source
 
@@ -6660,7 +6724,7 @@ private theorem funding_deposit_le_churnWindow {g x y : ForkedBeaconState preset
       else 0).sum ≤ depositChurnWindowWith (config := config) gloas x high events :=
   -- The activation churn envelope of the funded window bounds the deposit churn of each epoch.
   funding_deposit_capacity_rate shared tail genesis high endEpoch events replayed
-    (fun pq => absurd (Nat.lt_of_lt_of_le early (by decide)) (Nat.not_lt_of_le pq))
+    (Nat.lt_trans early (by decide)) (fun izar => absurd izar (Nat.not_le_of_lt early))
     (activationRateWith (config := config) gloas x high events)
     (fun _ step contained aFork _ cached reset _ validators slot trace churnOk => by
       obtain ⟨_, read, bound⟩ := Apriori.depositChurn_le_activationChurnFor_of_stages
@@ -7687,7 +7751,7 @@ private theorem newRecent_stake_le_countChurn {g x y : ForkedBeaconState preset}
       scaled
   · -- Each epoch activates at most the count churn of the registry.
     rw [min_eq_right registry]
-    have size := registry_le_window tail high endEpoch
+    have size := registry_le_window tail (Nat.lt_trans early (by decide)) high endEpoch
       (by omega)
     have count : cohortCap config y.state.validators.data.size ≤
         cohortCap config (registryWindow x high) :=

@@ -324,18 +324,6 @@ Or it adds one and records its key.
 Or, from PQ, it adds one that exits at once.
 
 That exit is the new validator's, which had none. -/
-private theorem pqKeep_applyPendingDeposit {f : Fork} {s t : BeaconState preset f}
-    {d : PendingDeposit} (run : applyPendingDeposit config checks s d = .ok t) :
-    PqKeep config s t :=
-  applyPendingDeposit_of (PqKeep config) PqKeep.refl (fun one two => one.trans two)
-    (fun raised => .of_data (congrArg (·.data) (increaseBalance_validators raised)))
-    (fun added => (farWrites_addValidatorToRegistry added).pqKeep)
-    (fun _ added position _ _ written => .setValidator written fun v found assigned => by
-      rw [addValidatorToRegistry_validators_eq_push added, position,
-        Array.getElem?_push_size] at found
-      cases found
-      exact absurd rfl assigned) run
-
 private theorem pqKeep_updateRegistryEntryElectra {f : Fork} {s t : BeaconState preset f}
     {activation : Epoch} {index : Nat}
     (ok : updateRegistryEntryElectra config activation s index = .ok t) : PqKeep config s t := by
@@ -368,9 +356,11 @@ private theorem pqKeep_epochStage {f : Fork} {k : EpochStage} {s t : BeaconState
   case pendingDeposits =>
     simp only [EpochStage.Edge] at edge
     split at edge
-    · simp only [processPendingDepositsAtFork] at edge
-      exact processPendingDeposits_of (PqKeep config) PqKeep.refl (fun one two => one.trans two)
-        (fun step => pqKeep_applyPendingDeposit step) (fun _ _ _ => .of_data rfl) edge
+    · rw [processPendingDepositsAtFork_of_pq _ _ _ _ pq] at edge
+      exact processPendingDepositsIzar_of (PqKeep config) PqKeep.refl
+        (fun one two => one.trans two)
+        (fun added => (farWrites_addValidatorToRegistry added).pqKeep)
+        (fun _ _ _ => .of_data rfl) edge
     · exact edge ▸ .refl _
   case effectiveBalances =>
     refine processEffectiveBalanceUpdates_induction (PqKeep config s)

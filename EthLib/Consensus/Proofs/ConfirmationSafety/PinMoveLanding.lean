@@ -103,6 +103,9 @@ theorem slot_landings_le {g m n : ForkedBeaconState preset} (genesis : Genesis c
         rcases recorded e member with s | s | s <;> simp_all]
     simp [electra, creditAt]
   simp only [EpochStage.Edge, electra, ↓reduceDIte] at depositsEdge landsEdge
+  -- From Izar the pending deposits only add validators.
+  rw [processPendingDepositsAtFork_of_pq _ _ _ _ pq] at depositsEdge
+  have deposits := processPendingDepositsIzar_frame depositsEdge
   obtain ⟨result, passed, balances, -⟩ := processPendingConsolidations_pass landsEdge
   have gain := (passConsolidations_gain passed).2 i
   have after : actualBalanceAt ⟨m.fork, middle⟩ i = actualBalanceAt ⟨m.fork, result.1⟩ i := by
@@ -113,18 +116,21 @@ theorem slot_landings_le {g m n : ForkedBeaconState preset} (genesis : Genesis c
     have one := epoch.trace.transport (fun a b : BeaconState preset m.fork => b.slot = a.slot)
       (fun _ => rfl) (fun one two => Eq.trans two one)
       fun _ _ _ _ done => (EpochStage.action_cases.mp done).slot_eq
-    rw [(frame_processPendingDeposits depositsEdge).slot, one, (frame_processSlot cachedOk).slot]
+    rw [show deposited.slot = reset.slot by rw [deposits.rest], one,
+      (frame_processSlot cachedOk).slot]
   have queue : deposited.pendingConsolidations electra = m.state.pendingConsolidations electra := by
     have one := epoch.trace.transport (fun a b : BeaconState preset m.fork =>
         b.pendingConsolidations = a.pendingConsolidations)
       (fun _ => rfl) (fun one two => Eq.trans two one)
       fun stage member _ _ done => (EpochStage.action_cases.mp done).samePendingQueue (by
         revert member; cases stage <;> decide)
-    rw [processPendingDeposits_pendingConsolidations depositsEdge, one, cachedEq]
+    rw [show deposited.pendingConsolidations = reset.pendingConsolidations by rw [deposits.rest],
+      one, cachedEq]
   have kept : ExitedKept m.state deposited :=
     (ExitedKept.of_validators (by rw [cachedEq])).trans <|
       (prefix_kept electra epoch.toEpochPrefix).trans fun i v found _ =>
-        ⟨v, processPendingDeposits_getElem? depositsEdge i v found, rfl, rfl, rfl, rfl,
+        ⟨v, (deposits.getElem? (Array.getElem?_eq_some_iff.mp found).1).trans found, rfl, rfl,
+          rfl, rfl,
           UInt64.le_refl _, fun _ => rfl, rfl⟩
   have assigned := (history.pendingConsolidation_invariant genesis electra delay
     (fun _ => delays)).2
@@ -300,7 +306,7 @@ theorem not_charged (setup : Setup history state) {y : BeaconState preset .pq} {
   unfold pinInflowDue pinInflowCutoff at due
   simp only [read, Option.any_some, Bool.and_eq_true, decide_eq_true_eq,
     UInt64.le_iff_toNat_le] at due
-  obtain ⟨t, -, active, late⟩ := present
+  obtain ⟨⟨t, -, active, late⟩, -⟩ := present
   obtain ⟨w, found, live⟩ := isActiveAt_eq_true_iff.mp active
   obtain rfl : v = w := Option.some.inj (read.symm.trans found)
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at live

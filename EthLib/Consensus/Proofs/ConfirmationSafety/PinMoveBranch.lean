@@ -98,8 +98,8 @@ theorem held_same_epoch (window : RingWindow preset) {a b : BeaconState preset .
 /-- A smaller last epoch asks less. -/
 theorem Present.mono {x : ForkedBeaconState preset} {i last sooner : ℕ}
     (present : Present config x i last) (le : sooner ≤ last) : Present config x i sooner := by
-  obtain ⟨t, fixed, active, late⟩ := present
-  exact ⟨t, fixed, active, by omega⟩
+  obtain ⟨⟨t, fixed, active, late⟩, underived⟩ := present
+  exact ⟨⟨t, fixed, active, by omega⟩, underived⟩
 
 /-- A member of a core that `fin` holds can't withdraw in the window. -/
 theorem core_present (setup : Setup history state) (estimated : Estimated config state fin)
@@ -124,7 +124,9 @@ theorem core_present (setup : Setup history state) (estimated : Estimated config
       omega
   have active := PinBranchDrift.active_of_coreSetAt (Nat.le_refl _) (setup.wellFormed .nil) inCore
   obtain ⟨o, found, -⟩ := isActiveAt_eq_true_iff.mp active
-  refine ⟨(Array.getElem?_eq_some_iff.mp found).1, t, ?_, active, by omega⟩
+  refine ⟨(Array.getElem?_eq_some_iff.mp found).1, ⟨t, ?_, active, by omega⟩,
+    fun v found => setup.derivedExited.unclaimable_of_active (.refl fin)
+      (UInt64.le_iff_toNat_le.mpr (by omega)) active found⟩
   rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
   dsimp only
   omega
@@ -315,15 +317,7 @@ theorem branch_moves (setup : Setup history state) (estimated : Estimated config
   have insideP : ∀ i ∈ P, i < fin.validators.data.size := fun i member => by
     obtain ⟨v, inK, rfl⟩ := ofP i member
     exact (here v inK).1
-  have paid := shared_rest setup estimated pre ok early short P insideP
-    fun i member {k} first second v found => by
-      obtain ⟨w, inK, rfl⟩ := ofP i member
-      have kEpoch := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps second.chainSteps)
-      dsimp only at kEpoch
-      obtain ⟨o, read, later⟩ := ((here w inK).2.1).withdrawable setup.genesis history first
-        (Nat.le_refl _) setup.delays setup.twoSlots (by omega)
-      obtain rfl := Option.some.inj (found.symm.trans read)
-      exact UInt64.lt_iff_toNat_lt.mp later
+  have paid := shared_rest setup estimated pre ok early P insideP
   have tolls := toll_total setup estimated pre ok early short P insideP
   refine ⟨up, down, fun v => runSum (stepDeposit v.toNat) r + runSum (stepReward v.toNat) r +
     runSum (stepWhistle v.toNat) r + runSum (stepToll v.toNat) r, fun v inK => ?_, ?_, ups, downs⟩

@@ -61,7 +61,9 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks} {fork : 
 
 Deposits come with the block before Heze.
 
-Deposit requests come with the block from Electra, and with the payload of its parent from Gloas. -/
+Deposit requests come with the block from Electra, and with the payload of its parent from Gloas.
+
+From Izar a block applies no deposit request, so there the amount is only an upper bound. -/
 def blockDepositAmount (body : BeaconBlockBody preset fork) : Nat :=
   (if before : fork < .hegota then
     ((body.deposits before).data.toList.map (·.data.amount.toNat)).sum
@@ -571,6 +573,24 @@ private theorem rise_consolidationRequest {s t : BeaconState preset fork}
   · exact compounding switched
   · exact (fixed_queueConsolidation queued).rise
 
+/-- A withdrawal request keeps the pending deposits. -/
+theorem pendingDeposits_withdrawalRequest {s t : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {request : WithdrawalRequest}
+    (ok : processWithdrawalRequest config s electra request = .ok t) :
+    t.pendingDeposits = s.pendingDeposits :=
+  (fixed_withdrawalRequest ok).2.1
+
+/-- From Izar a consolidation request switches no validator, so it keeps the pending deposits. -/
+theorem pendingDeposits_consolidationRequest (izar : .izar ≤ fork) {s t : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {request : ConsolidationRequest}
+    (ok : processConsolidationRequest config s electra request = .ok t) :
+    t.pendingDeposits = s.pendingDeposits := by
+  rcases consolidationRequest_cases ok with rfl | ⟨_, _, accepted, -⟩ | ⟨_, _, _, _, _, queued⟩
+  · rfl
+  · have valid := accepted.valid
+    simp [isValidSwitchToCompoundingRequest, izar] at valid
+  · exact (fixed_queueConsolidation queued).2.1
+
 /-- Withdrawals lower the balances and keep the pending deposits. -/
 private theorem rise_withdrawals {s t : BeaconState preset fork} {capella : .shapella ≤ fork}
     {payload : Until .glamsterdam fork (ExecutionPayload preset fork)}
@@ -866,14 +886,34 @@ private theorem Calm.trans {a b c : BeaconState preset fork} (one : Calm a b) (t
 private theorem Fixed.calm {a b : BeaconState preset fork} (fixed : Fixed a b) : Calm a b :=
   ⟨fixed.rise, fixed.2.2.2⟩
 
+/-- A late registration moves a balance to the queue, so it keeps the supply and the flags. -/
+private theorem calm_lateRegistration {pq : .pq ≤ fork} {a b : BeaconState preset fork}
+    {request : ValidatorPQRegistrationRequest} (run : LateRegistration a pq request b) :
+    Calm a b := by
+  obtain ⟨i, inside, pending, rfl, -, held, queue⟩ := run.after_eq
+  refine ⟨Rise.of_le rfl (Nat.le_of_eq ?_), rfl, rfl⟩
+  have moved := balanceSum_putBalance a inside 0
+  have pend := pendingDepositSum_of_push (s := a)
+    (t := { a.putBalance i inside 0 with pendingDeposits := fun _ => pending })
+    (Nat.le_trans (by decide) pq) queue
+  have same : balanceSum { a.putBalance i inside 0 with pendingDeposits := fun _ => pending } =
+      balanceSum (a.putBalance i inside 0) := rfl
+  unfold supply
+  rw [pend, same]
+  rw [held] at moved
+  simp only [lateRegistrationDeposit, UInt64.toNat_zero] at moved ⊢
+  omega
+
 /-- The payload of the parent queues its deposit requests between steps that raise no supply.
 
-The other requests and writes keep the supply and the flags, or lower the supply. -/
+The other requests and writes keep the supply and the flags, or lower the supply.
+
+A late registration moves a balance to the queue, so it keeps the supply too. -/
 private theorem parentPayload_split {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) :
     t = s ∨ ∃ settled deposited, Calm s settled ∧
-      (body.parentExecutionRequests gloas).deposits.data.toList.foldlM
+      (body.parentExecutionRequests gloas).appliedDeposits.toList.foldlM
         (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited ∧
       Calm deposited t := by
   rcases processParentExecutionPayload_cases ok with rfl | applied
@@ -898,9 +938,9 @@ private theorem parentPayload_split {s t : BeaconState preset fork}
   have exits := foldlM_ok_rel Calm Calm.refl Calm.trans (fun _ _ _ ok => by
     obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
     exact Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩) exitsOk
-  have tail : Calm builderExited requested := by
-    obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
-    exact Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩
+  have tail : Calm builderExited requested :=
+    processParentPqRegistrations_of Calm Calm.refl Calm.trans
+      (fun _ _ _ => Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩) calm_lateRegistration last
   exact withdrawals.trans <| consolidations.trans <| builders.trans <| exits.trans <|
     tail.trans (Fixed.calm ⟨rfl, rfl, rfl, rfl, rfl⟩)
 
@@ -914,7 +954,10 @@ private theorem rise_parentPayload {s t : BeaconState preset fork}
   · exact (Rise.refl _).mono (Nat.zero_le _)
   have deposits := Rise.foldlM (amount := fun request : DepositRequest => request.amount.toNat)
     (fun _ _ _ ok => rise_depositRequest ok) depositsOk
-  simpa using (settle.1.trans deposits).trans rest.1
+  refine ((settle.1.trans deposits).trans rest.1).mono ?_
+  -- From Izar no deposit request applies.
+  unfold ExecutionRequests.appliedDeposits
+  split <;> simp
 
 private theorem flags_parentPayload {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}

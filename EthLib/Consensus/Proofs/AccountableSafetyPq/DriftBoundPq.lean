@@ -330,5 +330,6 @@ def CoreBalanceLaw (balance : ForkedBeaconState preset → Nat → Nat) : Prop :
   -- A random-oracle (hash) premise: no two keys of the run derive one legacy key (SHAKE256).
   shared.RegistrationsPossessed → ¬ LegacyKeyCollision shared.legacyKeys →
   -- The upgrade is in the shared prefix, and the tail ends in the window.
-  PqInSharedPrefix x → (getCurrentEpoch u.state).toNat ≤ high + 1 →
+  PqInSharedPrefix x →
+  (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreBalanceDrift tail ≤ balance x high + balanceChargesAt tail high

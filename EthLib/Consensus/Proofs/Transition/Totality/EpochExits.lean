@@ -23,7 +23,7 @@ Before Electra it rises by at most the registry size.
 
 At PQ the same ceiling holds.
 
-The new validator of a legacy deposit exits at once, at the current epoch.
+There a new validator has no exit epoch, and no deposit takes churn.
 
 From spec 0272625d3 no epoch stage books consolidation churn.
 
@@ -552,7 +552,7 @@ theorem EpochStage.Edge.consolidationBalanceToConsume_eq {config : Config}
 
 /-- Each exit epoch that a later state sets is one set before, or at most a given epoch.
 
-From PQ the new validator of a legacy deposit exits at once, at the current epoch. -/
+Before PQ an Izar deposit may exit its new validator at once, at the current epoch. -/
 private def ExitEpochsKept (epoch : Nat) (state after : BeaconState preset fork) : Prop :=
   ∀ validator ∈ after.validators.data, validator.exitEpoch ≠ FAR_FUTURE_EPOCH →
     (∃ old ∈ state.validators.data, old.exitEpoch = validator.exitEpoch) ∨
@@ -670,15 +670,55 @@ private theorem ExitEpochsKept.of_updateEffectiveBalance {index : Nat} {epoch : 
   · exact .inl ⟨validator, kept, rfl⟩
   · exact .inl ⟨old, read ▸ Array.getElem_mem inside, rfl⟩
 
-/-- From Electra, the pending deposits succeed only when the churn of deposits does. -/
-private theorem depositChurnLimit_of_atFork {config : Config} {checks : SignatureChecks}
-    {electra : .pectra ≤ fork}
-    (computed : processPendingDepositsAtFork config checks state electra = .ok after) :
-    ∃ churn, depositChurnLimitAtFork config state = .ok churn := by
-  unfold processPendingDepositsAtFork at computed
-  simp only [processPendingDeposits, bind_ok_iff, liftAccessor_ok] at computed
-  obtain ⟨_, _, churn, churnOk, -⟩ := computed
-  exact ⟨churn, churnOk⟩
+/-- A churn of exits that succeeds has a churn quotient and an increment other than 0. -/
+private theorem churnConstants_ne_zero_of_exitChurnLimitAtFork {config : Config} {churn : Gwei}
+    (computed : exitChurnLimitAtFork config state = .ok churn) :
+    (if .glamsterdam ≤ fork then config.CHURN_LIMIT_QUOTIENT_GLOAS
+      else config.CHURN_LIMIT_QUOTIENT) ≠ 0 ∧ preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0 := by
+  unfold exitChurnLimitAtFork at computed
+  split at computed <;> rename_i gloas <;> simp only [gloas, ↓reduceIte]
+  · obtain ⟨_, -, quotient, rounded⟩ := getExitChurnLimit_ok_iff.mp computed
+    exact ⟨quotient, (roundToIncrement_ok_iff.mp rounded).1⟩
+  · simp only [getActivationExitChurnLimit, bind_ok_iff] at computed
+    obtain ⟨_, wholeOk, -⟩ := computed
+    obtain ⟨_, -, quotient, rounded⟩ := getBalanceChurnLimit_ok_iff.mp wholeOk
+    exact ⟨quotient, (roundToIncrement_ok_iff.mp rounded).1⟩
+
+/-- A write of one validator that keeps its exit epoch keeps the exits. -/
+private theorem ExitsKept.of_setValidatorAt {index : Nat} {old new : Validator}
+    (found : getValidatorAt state index = .ok old)
+    (set : state.setValidatorAt index new = .ok after) (same : new.exitEpoch = old.exitEpoch) :
+    ExitsKept state after := by
+  obtain ⟨_, rfl⟩ := setValidatorAt_ok set
+  refine ⟨rfl, rfl, rfl, fun validator member _ => ?_⟩
+  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
+  rcases Array.mem_or_eq_of_mem_set member with kept | rfl
+  · exact .inl ⟨validator, kept, rfl⟩
+  · exact .inl ⟨old, Array.mem_of_getElem? (getValidatorAt_eq_ok_iff.mp found), same.symm⟩
+
+/-- From Electra, the registry updates keep the exits, or the two constants of the churn are not 0.
+
+A validator that starts to exit reads the churn of exits, which divides by both. -/
+private theorem registryUpdates_exitsKept_or_constants {config : Config}
+    (electra : .pectra ≤ fork) (computed : processRegistryUpdates config state = .ok after) :
+    ExitsKept state after ∨
+      ((if .glamsterdam ≤ fork then config.CHURN_LIMIT_QUOTIENT_GLOAS
+        else config.CHURN_LIMIT_QUOTIENT) ≠ 0 ∧ preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0) := by
+  refine or_iff_not_imp_right.mpr fun zero => ?_
+  obtain ⟨_, -, pass⟩ := processRegistryUpdates_ok_of_electra electra computed
+  refine foldlM_ok_rel ExitsKept ExitsKept.refl (fun one two => one.trans two)
+    (fun _ _ _ step => ?_) pass
+  obtain ⟨_, found, ⟨-, _, -, set⟩ | ⟨-, -, _, -, exited⟩ | ⟨-, -, -, set⟩ | ⟨-, -, -, rfl⟩⟩ :=
+    updateRegistryEntryElectra_steps step
+  · exact .of_setValidatorAt found set rfl
+  · obtain ⟨_, -, ⟨-, rfl⟩ | ⟨-, _, _, _, queue, -⟩⟩ := initiateValidatorExit_ok exited
+    · exact .refl _
+    · simp only [exitEpochAndUpdateChurnAtFork, electra, ↓reduceDIte,
+        computeExitEpochAndUpdateChurn, bind_ok_iff] at queue
+      obtain ⟨_, -, _, churnOk, -⟩ := queue
+      exact absurd (churnConstants_ne_zero_of_exitChurnLimitAtFork churnOk) zero
+  · exact .of_setValidatorAt found set rfl
+  · exact .refl _
 
 /-- Every epoch stage other than the registry updates keeps the slot and the exit queue.
 
@@ -714,6 +754,15 @@ private theorem ExitsKept.of_edge {config : Config} {checks : SignatureChecks}
     simp only [Edge] at edge
     split at edge
     · unfold processPendingDepositsAtFork at edge
+      split at edge
+      · obtain ⟨_, -, registry⟩ := (processPendingDepositsIzar_frame edge).registry
+        intro validator member set
+        rw [registry, Array.mem_append] at member
+        rcases member with old | new
+        · exact .inl ⟨validator, old, rfl⟩
+        · -- A new validator has no exit epoch.
+          obtain ⟨_, _, rfl⟩ := List.mem_map.mp (List.mem_toArray.mp new)
+          exact absurd rfl set
       obtain ⟨run, rfl⟩ := processPendingDeposits_applied edge
       -- The final write sets only the queue and the churn, so it keeps every validator.
       --
@@ -786,19 +835,6 @@ theorem processEpoch_exits_of_electra
         by rintro rfl; simp at member, by rintro rfl; simp at member,
         fun _ => by rintro rfl; simp at member⟩, edge.slot_eq, queue.1, queue.2,
         setsKept_epochStage (by rintro rfl; simp at member) ok⟩
-  -- The pending deposits after the registry updates succeed.
-  --
-  -- So the churn quotient of deposits, which is that of exits, is not 0, and nor is the increment.
-  obtain ⟨quotient, increment⟩ : (if .glamsterdam ≤ fork then config.CHURN_LIMIT_QUOTIENT_GLOAS
-      else config.CHURN_LIMIT_QUOTIENT) ≠ 0 ∧ preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0 := by
-    simp only [List.cons_append, List.nil_append] at tail
-    obtain _ | ⟨_, rest⟩ := tail
-    obtain _ | ⟨_, rest⟩ := rest
-    obtain _ | ⟨deposits, -⟩ := rest
-    simp only [action, electra, ↓reduceDIte] at deposits
-    obtain ⟨_, churnOk⟩ := depositChurnLimit_of_atFork deposits
-    exact ⟨churnQuotient_ne_zero_of_depositChurnLimitAtFork churnOk,
-      increment_ne_zero_of_depositChurnLimitAtFork churnOk⟩
   have costSame : exitCost preset before = exitCost preset state := by
     unfold exitCost
     rw [validators]
@@ -852,6 +888,13 @@ theorem processEpoch_exits_of_electra
   obtain ⟨middle, churned⟩ : ExitsAtMost electra (ceiling + exitCost preset state) next ∧
       (next.exitBalanceToConsume electra).toNat ≤
         max (state.exitBalanceToConsume electra).toNat (exitChurnCeiling config state) := by
+    -- With a churn quotient or an increment of 0 no exit starts, so the old bounds stay.
+    rcases registryUpdates_exitsKept_or_constants electra registryOk with
+      unchanged | ⟨quotient, increment⟩
+    · refine ⟨(ExitsAtMost.of_kept unchanged ⟨queuedBefore, exitsBefore⟩ (by omega)).mono
+        (Nat.le_add_right _ _), ?_⟩
+      rw [unchanged.2.2.1, carry]
+      exact Nat.le_max_left _ _
     by_cases pq : .pq ≤ fork
     · -- From PQ the registry updates are the Electra pass at the computed activation epoch.
       obtain ⟨_, -, folded⟩ := processRegistryUpdates_ok_of_pq pq registryOk
@@ -879,7 +922,7 @@ theorem processEpoch_exits_of_electra
   --
   -- A deposit adds a validator with no exit epoch, so it raises only the cost owed.
   --
-  -- From PQ the new validator of a legacy deposit exits at once, at the current epoch.
+  -- Before PQ an Izar deposit may exit its new validator at once, at the current epoch.
   --
   -- The registry updates keep the slot, so that epoch is below the ceiling.
   have kept := tail.transport ExitsKept ExitsKept.refl (fun one two => one.trans two)
@@ -1204,6 +1247,9 @@ theorem processEpoch_consolidation_eq {config : Config} {checks : SignatureCheck
     simp only [Edge] at edge
     split at edge
     · unfold processPendingDepositsAtFork at edge
+      split at edge
+      · rw [(processPendingDepositsIzar_frame edge).rest]
+        exact ⟨rfl, rfl⟩
       exact processPendingDeposits_of QueueKept (fun _ => ⟨rfl, rfl⟩) QueueKept.trans
         (fun ok => applyPendingDeposit_queue ok) (fun _ _ _ => ⟨rfl, rfl⟩) edge
     · subst edge

@@ -208,7 +208,7 @@ private theorem within_parent {checks : SignatureChecks} {gloas : .glamsterdam �
     BuilderRegistrationsWithin
       (n + preset.MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD.toNat) after heze := by
   rcases processParentExecutionPayload_ok ok with ⟨_, _, rfl⟩ |
-    ⟨_, settled, _, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
+    ⟨_, settled, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
       builders, exits, registrations, _, rfl⟩
   · exact held.trans (Nat.le_add_right _ _)
   have zero : BuilderRegistrationsWithin n settled heze := by

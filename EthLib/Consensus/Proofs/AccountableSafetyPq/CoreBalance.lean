@@ -66,16 +66,18 @@ theorem minWeight_attained {x : ForkedBeaconState preset} :
 
 /-- From PQ, with distinct keys at `x`, a key of `x` is priced at its position at each later state.
 
-The registry keeps each position's key, and its keys stay distinct, along a run from PQ. -/
+The registry keeps each position's key along a run from PQ.
+
+Its keys stay distinct when those of the queued deposits at `x` count too. -/
 theorem effectiveWeight_eq_effectiveAt_of_run {x s : ForkedBeaconState preset}
-    (pq : .pq ≤ x.fork) (run : Run config checks x s) (unique : PubkeysDistinct x.state)
+    (pq : .pq ≤ x.fork) (run : Run config checks x s) (unique : KeysDistinct pq x.state)
     {i : Nat} {v : Validator} (found : x.state.validators.data[i]? = some v) :
     effectiveWeight s.state v.pubkey = effectiveAt s i := by
-  obtain ⟨kept, distinct⟩ :=
+  obtain ⟨kept, -⟩ :=
     validatorKeys_prefix_and_distinct_of_chainSteps run.chainSteps
       (.of_izar_le (Nat.le_trans (by decide) pq))
   obtain ⟨w, located, key⟩ := validators_getElem?_of_validatorKeys_prefix kept found
-  rw [← key, effectiveWeight_of_member (distinct unique)
+  rw [← key, effectiveWeight_of_member (unique.chainSteps run.chainSteps).registry
     (by simpa using Array.mem_of_getElem? located)]
   simp [effectiveAt, located]
 
@@ -259,6 +261,108 @@ theorem _root_.EthLib.Consensus.Run.lastEpochEntry {x : ForkedBeaconState preset
       exact ⟨m, R, first, ok, rest.snoc step, by rw [← split]; rfl, entered,
         epochR.trans same⟩
 
+/-- In the epoch of the upgrade to Izar, a run from genesis reads the epoch before as empty.
+
+The upgrade writes that attesting set empty, and no step of the epoch changes it. -/
+theorem previousSet_of_upgradeEpoch {g a : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (run : Run config checks g a)
+    (pq : .pq ≤ a.fork) (atFork : getCurrentEpoch a.state = config.IZAR_FORK_EPOCH)
+    {attesters : AttestingSet preset}
+    (read : getAttestingSet a.state pq (getCurrentEpoch a.state - 1) = .ok attesters) :
+    attesters = .empty (getCurrentEpoch a.state - 1) := by
+  induction run with
+  | nil =>
+    rw [genesis.phase0] at pq
+    exact absurd pq (by decide)
+  | @snoc middle last pre step ih =>
+    by_cases late : .pq ≤ middle.fork
+    · -- The step stays in the epoch, so it keeps every attesting set.
+      have same : getCurrentEpoch last.state = getCurrentEpoch middle.state :=
+        UInt64.le_antisymm
+          (atFork ▸ pre.izarForkEpoch_le_of_genesis genesis late)
+          step.chainStep.currentEpoch_le
+      rw [(Run.nil.snoc step).setsKept_of_same_epoch same late pq, same] at read
+      rw [same]
+      exact ih late (same.symm.trans atFork) read
+    · cases step with
+      | block engine signed due computed => exact absurd pq late
+      | slot computed =>
+        obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp computed
+        exact processUpgrades_previousSet upgraded (Nat.lt_of_not_le late) pq read
+
+/-- From PQ, no late registration can take a validator whose key a later state `m` holds.
+
+An unslashed holder of a derived key exits by the upgrade epoch.
+
+A held key is active in the epoch of `m`, the next or the previous one.
+
+In the upgrade epoch the previous attesting set is empty, so it holds no key. -/
+theorem unclaimable_of_held {g x m : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
+    (genesis : Genesis (config := config) (checks := checks) g)
+    -- A run goes from `g` to `x` and on to `m`, and `x` is at Izar or later.
+    (history : Run config checks g x) (seg : Run config checks x m) (pq : .pq ≤ x.fork)
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The longest seed lookahead exceeds the least one.
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- No two validators of `m` have the same key.
+    (unique : PubkeysDistinct m.state)
+    -- The registrations of the run to `x` are held by the owners of their keys.
+    (possessed : history.RegistrationsPossessed) {i : Nat}
+    -- The validator at position `i` of `x` is `v`.
+    {v vm : Validator} (found : x.state.validators.data[i]? = some v)
+    -- At `m` it is `vm`, and a core that `m` holds has its key.
+    (foundM : m.state.validators.data[i]? = some vm) (held : vm.pubkey ∈ heldRefKeys m.state) :
+    -- No late registration can take the balance of `v`.
+    Unclaimable v := by
+  classical
+  intro clean derived
+  have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps seg.chainSteps)
+  have sets := Run.attestingSetsWellFormed lookahead (history.append seg)
+    (.of_lt (by rw [genesis.phase0]; decide) _)
+  have reached := UInt64.le_iff_toNat_le.mp (UInt64.le_trans
+    (history.izarForkEpoch_le_of_genesis genesis pq)
+    (currentEpoch_le_of_chainSteps seg.chainSteps))
+  -- The validator has exited by the upgrade epoch, so it is active at no later epoch.
+  have gone : ∀ e, isActiveValidator vm e = true → e.toNat < config.IZAR_FORK_EPOCH.toNat := by
+    intro e active
+    refine Nat.lt_of_not_le fun late => ?_
+    exact (history.derivedKeysExitedBy_of_genesis genesis possessed pq).unclaimable_of_active
+      (seg.registryLifecycle_of_pq (Nat.le_trans (by decide) pq))
+      (UInt64.le_iff_toNat_le.mpr late)
+      (isActiveAt_eq_true_iff.mpr ⟨vm, foundM, active⟩) found clean derived
+  have listed : vm ∈ m.state.validators.data.toList := by
+    simpa using Array.mem_of_getElem? foundM
+  simp only [heldRefKeys, recentRefKeys, nextRefKeys, justificationKeys, Finset.mem_union,
+    Finset.mem_filter] at held
+  rcases held with ⟨(current | previous), -⟩ | ⟨next, -⟩
+  · have := gone _ (active_of_mem_keysAt_voters pqM sets.active unique listed current)
+    omega
+  · have early := gone _ (active_of_mem_keysAt_voters pqM sets.active unique listed previous)
+    have before := getPreviousEpoch_toNat m.state
+    -- So `m` is in the upgrade epoch, where the previous set is empty.
+    have atFork : getCurrentEpoch m.state = config.IZAR_FORK_EPOCH :=
+      UInt64.toNat_inj.mp (by omega)
+    have same : getPreviousEpoch m.state = getCurrentEpoch m.state - 1 := by
+      apply UInt64.toNat_inj.mp
+      rw [before, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by simp; omega))]
+      rfl
+    unfold justificationVoters at previous
+    simp only [pqM, ↓reduceDIte] at previous
+    split at previous
+    · rename_i attesters read
+      rw [same] at read
+      have empty := previousSet_of_upgradeEpoch genesis (history.append seg) pqM atFork read
+      rw [empty] at previous
+      simp [keysAt, AttestingSet.empty] at previous
+    · simp [keysAt] at previous
+  · have := gone _ (active_of_mem_keysAt_voters pqM sets.active unique listed next)
+    have succ := getCurrentEpoch_succ_lt_farFuture twoSlots m.state
+    have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)] at this
+    omega
+
 /-! ## A fall from a state inside an epoch -/
 
 /-- `StakeFall.window_fall_charged` from a start inside an epoch, with its deficit `d`.
@@ -281,12 +385,14 @@ theorem window_fall_charged_of_deficit {g R y : ForkedBeaconState preset}
     -- At `y` it cannot withdraw in full; if it is slashed there, it also exits after the epoch.
     (unwithdrawn : (∀ w, y.state.validators.data[i]? = some w →
       getCurrentEpoch y.state < w.withdrawableEpoch ∧
-        (w.slashed = true → getCurrentEpoch y.state < w.exitEpoch))) :
+        (w.slashed = true → getCurrentEpoch y.state < w.exitEpoch)))
+    -- No late registration can take its balance.
+    (underived : ∀ v, R.state.validators.data[i]? = some v → Unclaimable v) :
     effectiveAt R i ≤ effectiveAt y i + StakeFall.penalties i events +
       StakeFall.partials i events + StakeFall.windowTerm preset + d +
         StakeFall.openingSweepExcessAt R i := by
   have floor := StakeFall.run_floor_of_withdrawable genesis history seg .nil pq caps within inside
-    unwithdrawn (Nat.le_refl _) cover replayed
+    unwithdrawn underived (Nat.le_refl _) cover replayed
   rw [StakeFall.charged_eq] at floor
   have matchedY := ((history.append seg).invariant genesis.invariant).balancesMatch
   have opening := StakeFall.opening_floor (s := R) (i := i)
@@ -322,12 +428,15 @@ theorem position_fall {g x m : ForkedBeaconState preset}
     (inside : i < x.state.validators.data.size)
     {high : Nat} (cover : (getCurrentEpoch m.state).toNat ≤ high + 1)
     -- At the first state of the epoch of `m`, the position is present and cannot withdraw.
+    --
+    -- At `x` no late registration can take its balance.
     (entry : ∀ {R : ForkedBeaconState preset}, Run config checks x R → Run config checks R m →
       getCurrentEpoch R.state = getCurrentEpoch m.state →
       i < R.state.validators.data.size ∧ (∀ w, R.state.validators.data[i]? = some w →
         getCurrentEpoch R.state < w.withdrawableEpoch ∧
           (w.slashed = true → getCurrentEpoch R.state < w.exitEpoch)) ∧
-        R.state.RegistryWithinLimit) :
+        R.state.RegistryWithinLimit ∧
+        ∀ v, x.state.validators.data[i]? = some v → Unclaimable v) :
     ∃ (R : ForkedBeaconState preset) (seg : Run config checks x R) (post : Run config checks R m)
       (events : List (BalanceEvent preset)),
       seg.append post = pre ∧ seg.balanceEvents high = .ok events ∧
@@ -340,9 +449,10 @@ theorem position_fall {g x m : ForkedBeaconState preset}
       genesis high
     have pqM : .pq ≤ m'.fork := Nat.le_trans pq (fork_le_of_chainSteps first.chainSteps)
     have atR := StakeFall.hysteresis_of_pq_boundary ok pqM bands entered
-    obtain ⟨insideR, unwithdrawnR, withinR⟩ := entry (first.snoc (.slot ok)) post epochR
+    obtain ⟨insideR, unwithdrawnR, withinR, underived⟩ := entry (first.snoc (.slot ok)) post epochR
     have fall := window_fall_charged_of_deficit genesis history (first.snoc (.slot ok)) pq caps
       atX atR withinR (by rw [epochR]; exact cover) replayed inside unwithdrawnR
+      underived
     have kept := post.effectiveKept_of_same_epoch epochR.symm i insideR
     refine ⟨R, first.snoc (.slot ok), post, events, split, replayed, ?_⟩
     rw [kept]
@@ -370,20 +480,23 @@ theorem key_fall {g x u : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
     (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
-    (unique : PubkeysDistinct x.state) {i : Nat} {v : Validator}
+    (unique : KeysDistinct pq x.state) {i : Nat} {v : Validator}
     (found : x.state.validators.data[i]? = some v) {w d : Nat}
     (least : minWeight tail v.pubkey = some w)
     {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
     (atX : effectiveAt x i ≤ actualBalanceAt x i + preset.downwardBand + d)
     -- At the first state of the epoch of a state that holds the key, it cannot withdraw.
+    --
+    -- At `x` no late registration can take its balance.
     (entry : ∀ {R m : ForkedBeaconState preset}, Run config checks x R → Run config checks R m →
       Run config checks m u → getCurrentEpoch R.state = getCurrentEpoch m.state →
       v.pubkey ∈ heldRefKeys m.state →
       i < R.state.validators.data.size ∧ (∀ w, R.state.validators.data[i]? = some w →
         getCurrentEpoch R.state < w.withdrawableEpoch ∧
           (w.slashed = true → getCurrentEpoch R.state < w.exitEpoch)) ∧
-        R.state.RegistryWithinLimit) :
+        R.state.RegistryWithinLimit ∧
+        ∀ v, x.state.validators.data[i]? = some v → Unclaimable v) :
     effectiveWeight x.state v.pubkey ≤ w + StakeFall.penalties i events +
       StakeFall.partials i events + StakeFall.windowTerm preset + d +
         StakeFall.openingSweepExcessAt x i := by
@@ -412,48 +525,78 @@ theorem key_fall {g x u : ForkedBeaconState preset}
 
 A held, unslashed key cannot withdraw at the first state of its epoch (`unwithdrawn_of_held`).
 
-The registry stays within its limit up to `horizon` (`AnchorRegistryRoom`). -/
+The registry stays within its limit up to `horizon` (`AnchorRegistryRoom`).
+
+Every holder of a derived key had exited before the epoch of `x`.
+
+So no late registration takes the balance of a held key (`unclaimable_of_held`). -/
 theorem key_fall_of_run {g x u : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- A run goes from `g` to `x` and a tail from `x` to `u`, and `x` is at Izar or later.
     (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    -- The preset orders its caps, and the increment is positive and within the upward band.
     (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawal delays fit the upgrade.
     (fits : config.UpgradeDelayFits)
+    -- The withdrawal delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The longest seed lookahead exceeds the least one.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (unique : PubkeysDistinct x.state) {horizon : Epoch}
+    -- The keys of `x` and of its deposit queue are distinct.
+    (unique : KeysDistinct pq x.state)
+    -- The registrations of the run to `x` are held by the owners of their keys.
+    (possessed : history.RegistrationsPossessed)
+    {horizon : Epoch}
+    -- The registry of `x` leaves room up to the horizon.
     (room : AnchorRegistryRoom preset x.state horizon)
+    -- The current epoch of `u` is at most the horizon.
     (inHorizon : getCurrentEpoch u.state ≤ horizon) {i : Nat} {v : Validator}
+    -- The validator at position `i` of `x` is `v`.
     (found : x.state.validators.data[i]? = some v) {w d : Nat}
+    -- The least weight of the key of `v` where the tail holds it is `w`.
     (least : minWeight tail v.pubkey = some w)
+    -- The current epoch of `u` is at most `high + 1`.
     {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    -- The tail replays to the balance events `events`.
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    -- At `x` the effective balance at `i` exceeds the balance by at most the downward band and `d`.
     (atX : effectiveAt x i ≤ actualBalanceAt x i + preset.downwardBand + d) :
+    -- The effective weight of the key at `x` is at most `w` plus the charges below.
     effectiveWeight x.state v.pubkey ≤ w + StakeFall.penalties i events +
+      -- They are the penalties and partials at `i`, the window term, `d` and the sweep excess.
       StakeFall.partials i events + StakeFall.windowTerm preset + d +
         StakeFall.openingSweepExcessAt x i := by
   refine key_fall genesis history tail pq caps bands unique found least cover replayed atX
     fun {R m} first second rest same held => ?_
   have pqR : .pq ≤ R.fork := Nat.le_trans pq (fork_le_of_chainSteps first.chainSteps)
   -- The key stays at its position, and keys stay distinct.
-  obtain ⟨kept, distinct⟩ := validatorKeys_prefix_and_distinct_of_chainSteps
+  obtain ⟨kept, -⟩ := validatorKeys_prefix_and_distinct_of_chainSteps
     (first.append second).chainSteps (.of_izar_le (Nat.le_trans (by decide) pq))
   obtain ⟨vm, foundM, key⟩ := validators_getElem?_of_validatorKeys_prefix kept found
   have inside : i < x.state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
+  have uniqueM := (unique.chainSteps (first.append second).chainSteps).registry
   refine ⟨Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps first.chainSteps),
     unwithdrawn_of_held genesis (history.append first) second pqR same fits withdrawDelay
-      twoSlots lookahead (distinct unique) foundM (key ▸ held), ?_⟩
+      twoSlots lookahead uniqueM foundM (key ▸ held), ?_, fun w atR => ?_⟩
+  swap
+  · obtain rfl := Option.some.inj (atR.symm.trans found)
+    exact unclaimable_of_held genesis history (first.append second) pq twoSlots lookahead uniqueM
+      possessed atR foundM (key ▸ held)
   -- From PQ the fork stays, so the registry grows by at most the deposits of each epoch.
   have forkLe : R.fork ≤ x.fork := by
     have atR := pqR
+    clear unique
     revert atR pq
     cases R.fork <;> cases x.fork <;> decide
   have size := (run_validators_size_le_of_gloas (Nat.le_trans (by decide) pq) first forkLe).2
   have reachU := currentEpoch_le_of_chainSteps (second.append rest).chainSteps
   have epochs := UInt64.le_iff_toNat_le.mp (UInt64.le_trans reachU inHorizon)
-  have more : preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+  have more : maxPendingDepositsPerEpoch preset *
       ((getCurrentEpoch R.state).toNat - (getCurrentEpoch x.state).toNat) ≤
-      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+      maxPendingDepositsPerEpoch preset *
         (horizon.toNat - (getCurrentEpoch x.state).toNat) :=
     Nat.mul_le_mul_left _ (by omega)
   unfold AnchorRegistryRoom at room
@@ -574,20 +717,38 @@ It pays its penalties and partial withdrawals in the tail's replay, at its first
 
 It also pays the window term and its opening deficit and sweep excess at `x`. -/
 theorem refKey_fall_le {g x u : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- A run goes from `g` to `x` and a tail from `x` to `u`, and `x` is at Izar or later.
     (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    -- The preset orders its caps, and the increment is positive and within the upward band.
     (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawal delays fit the upgrade.
     (fits : config.UpgradeDelayFits)
+    -- The withdrawal delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The longest seed lookahead exceeds the least one.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (unique : PubkeysDistinct x.state) {horizon : Epoch}
+    -- The keys of `x` and of its deposit queue are distinct.
+    (unique : KeysDistinct pq x.state)
+    -- The registrations of the run to `x` are held by the owners of their keys.
+    (possessed : history.RegistrationsPossessed)
+    {horizon : Epoch}
+    -- The registry of `x` leaves room up to the horizon.
     (room : AnchorRegistryRoom preset x.state horizon)
+    -- The current epoch of `u` is at most the horizon.
     (inHorizon : getCurrentEpoch u.state ≤ horizon)
+    -- The current epoch of `u` is at most `high + 1`.
     {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    -- The tail replays to the balance events `events`.
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    -- The key `k` is a reference key of `x`.
     {k : BLSPubkey} (member : k ∈ refKeys x.state) :
+    -- The fall of `k` to its least held weight is at most the charges at its first position.
     effectiveWeight x.state k - (minWeight tail k).getD 0 ≤
+      -- They are its penalties and partials, the window term, its deficit and its sweep excess.
       StakeFall.penalties (keyPosition x.state k) events +
         StakeFall.partials (keyPosition x.state k) events + StakeFall.windowTerm preset +
           openingDeficitAt x (keyPosition x.state k) +
@@ -602,7 +763,7 @@ theorem refKey_fall_le {g x u : ForkedBeaconState preset}
   obtain ⟨v, found, key⟩ := keyPosition_spec present
   obtain ⟨w, least, -⟩ := minWeight_le_start tail (refKeys_subset_heldRefKeys _ member)
   have fall := key_fall_of_run genesis history tail pq caps bands fits withdrawDelay twoSlots
-    lookahead unique room inHorizon found (key ▸ least) cover replayed
+    lookahead unique possessed room inHorizon found (key ▸ least) cover replayed
     (d := openingDeficitAt x (keyPosition x.state k)) (by unfold openingDeficitAt; omega)
   rw [key] at fall
   rw [least, Option.getD_some]
@@ -616,25 +777,42 @@ It pays its penalties and partial withdrawals in the tail's replay.
 
 It also pays the window term and its opening deficit and sweep excess at `x`. -/
 theorem refKeys_fall_le {g x u : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- A run goes from `g` to `x` and a tail from `x` to `u`, and `x` is at Izar or later.
     (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    -- The preset orders its caps, and the increment is positive and within the upward band.
     (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawal delays fit the upgrade.
     (fits : config.UpgradeDelayFits)
+    -- The withdrawal delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The longest seed lookahead exceeds the least one.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (unique : PubkeysDistinct x.state) {horizon : Epoch}
+    -- The keys of `x` and of its deposit queue are distinct.
+    (unique : KeysDistinct pq x.state)
+    -- The registrations of the run to `x` are held by the owners of their keys.
+    (possessed : history.RegistrationsPossessed)
+    {horizon : Epoch}
+    -- The registry of `x` leaves room up to the horizon.
     (room : AnchorRegistryRoom preset x.state horizon)
+    -- The current epoch of `u` is at most the horizon.
     (inHorizon : getCurrentEpoch u.state ≤ horizon)
+    -- The current epoch of `u` is at most `high + 1`.
     {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    -- The tail replays to the balance events `events`.
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    -- The falls of the reference keys of `x` sum to at most the sum of their charges.
     ∑ k ∈ refKeys x.state, (effectiveWeight x.state k - (minWeight tail k).getD 0) ≤
+      -- Each pays its penalties and partials, the window term, its deficit and its sweep excess.
       ∑ k ∈ refKeys x.state, (StakeFall.penalties (keyPosition x.state k) events +
         StakeFall.partials (keyPosition x.state k) events + StakeFall.windowTerm preset +
           openingDeficitAt x (keyPosition x.state k) +
           StakeFall.openingSweepExcessAt x (keyPosition x.state k)) := by
   exact Finset.sum_le_sum fun k member => refKey_fall_le genesis history tail pq caps bands fits
-    withdrawDelay twoSlots lookahead unique room inHorizon cover replayed member
+    withdrawDelay twoSlots lookahead unique possessed room inHorizon cover replayed member
 
 /-! ## The rises of the held keys at the end -/
 
@@ -690,13 +868,21 @@ It pays its credits in the tail's replay, the window term and its opening surplu
 
 The opening surplus already covers recovery after a threshold change. -/
 theorem key_rise {g x u : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- A run goes from `g` to `x` and a tail from `x` to `u`, and `x` is at Izar or later.
     (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    -- The preset orders its caps, and the increment is positive and within the upward band.
     (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
-    (unique : PubkeysDistinct x.state) {k : BLSPubkey} (held : k ∈ heldRefKeys u.state)
+    -- The keys of `x` and of its deposit queue are distinct, and a core held at `u` has `k`.
+    (unique : KeysDistinct pq x.state) {k : BLSPubkey} (held : k ∈ heldRefKeys u.state)
+    -- The current epoch of `u` is at most `high + 1`.
     {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    -- The tail replays to the balance events `events`.
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    -- The rise of `k` from its least held weight is at most its charges at its position at `u`.
     effectiveWeight u.state k - (minWeight tail k).getD 0 ≤
+      -- They are its credits, the window term and its opening surplus at `x`.
       StakeFall.credits (keyPosition u.state k) events + StakeFall.windowTerm preset +
         openingSurplusAt x (keyPosition u.state k) := by
   obtain ⟨w, least⟩ := minWeight_isSome_of_held_end tail held
@@ -704,15 +890,13 @@ theorem key_rise {g x u : ForkedBeaconState preset}
   obtain ⟨j, v, foundM, key⟩ := present_of_held heldM
   subst key
   have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-  have uniqueM :=
-    (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps
-      (.of_izar_le (Nat.le_trans (by decide) pq))).2 unique
-  obtain ⟨keptU, distinctU⟩ :=
+  have uniqueM := unique.chainSteps pre.chainSteps
+  obtain ⟨keptU, -⟩ :=
     validatorKeys_prefix_and_distinct_of_chainSteps rest.chainSteps
       (.of_izar_le (Nat.le_trans (by decide) pqM))
   obtain ⟨vu, foundU, keyU⟩ := validators_getElem?_of_validatorKeys_prefix keptU foundM
   have position : keyPosition u.state v.pubkey = j := by
-    rw [← keyU]; exact keyPosition_eq (distinctU uniqueM) foundU
+    rw [← keyU]; exact keyPosition_eq (uniqueM.chainSteps rest.chainSteps).registry foundU
   rw [position, least, Option.getD_some]
   have atU := effectiveWeight_eq_effectiveAt_of_run pqM rest uniqueM foundM
   have atM :=
@@ -729,13 +913,21 @@ It applies to the recent voters at `u` and to its boundary keys.
 
 Those are the rise sums of `coreBalanceDrift`. -/
 theorem heldKeys_rise_le {g x u : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- A run goes from `g` to `x` and a tail from `x` to `u`, and `x` is at Izar or later.
     (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    -- The preset orders its caps, and the increment is positive and within the upward band.
     (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
-    (unique : PubkeysDistinct x.state) (S : Finset BLSPubkey) (sub : S ⊆ heldRefKeys u.state)
+    -- The keys of `x` and of its deposit queue are distinct, and the cores held at `u` hold `S`.
+    (unique : KeysDistinct pq x.state) (S : Finset BLSPubkey) (sub : S ⊆ heldRefKeys u.state)
+    -- The current epoch of `u` is at most `high + 1`.
     {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    -- The tail replays to the balance events `events`.
     {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    -- The rises of the keys of `S` from their least held weights sum to at most their charges.
     ∑ k ∈ S, (effectiveWeight u.state k - (minWeight tail k).getD 0) ≤
+      -- Each key pays its credits, the window term and its opening surplus at `x`.
       ∑ k ∈ S, (StakeFall.credits (keyPosition u.state k) events + StakeFall.windowTerm preset +
         openingSurplusAt x (keyPosition u.state k)) :=
   Finset.sum_le_sum fun _ member =>
@@ -755,13 +947,13 @@ theorem coreBalanceLaw :
     inHorizon possessed keys upgraded within
   classical
   have pq : .pq ≤ x.fork := upgraded
-  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
+  have unique := shared.keysDistinct_of_noLegacyKeyCollision genesis possessed.applied keys pq
   obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis high
   have tailEv : tailEvents tail high = events := by
     simp [tailEvents, replayed, Except.toOption]
   have inH : getCurrentEpoch u.state ≤ horizon := UInt64.le_iff_toNat_le.mpr (by omega)
   have falls := refKeys_fall_le genesis shared tail pq caps bands delays withdrawDelay twoSlots
-    ring.seedRoom unique room inH within replayed
+    ring.seedRoom unique possessed room inH within replayed
   have recent := heldKeys_rise_le genesis shared tail pq caps bands unique (recentRefKeys u.state)
     (recentRefKeys_subset_heldRefKeys _) within replayed
   have boundary := heldKeys_rise_le genesis shared tail pq caps bands unique

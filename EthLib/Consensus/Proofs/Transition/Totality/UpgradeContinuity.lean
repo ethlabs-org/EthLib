@@ -135,7 +135,7 @@ private theorem upgradeToIzar_registeredKey {pre : BeaconState preset .hegota}
   simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
     Except.ok.injEq] at ok
   obtain ⟨epoch, -, vs, vsOk, ⟨builders, payments, withdrawals⟩, -, first, firstOk, moved,
-    movedOk, pending, -, partials, -, exited, exitedOk, updated, updatedOk, sets, setsOk,
+    movedOk, partials, -, exited, exitedOk, applied, leftoversOk, updated, updatedOk, sets, setsOk,
     lookahead, -, window, -, rfl⟩ := ok
   -- The registry starts as the converted records, and the consolidations move only balances.
   have firstEq : first.validators.data = vs.map IzarUpgrade.record := by
@@ -172,12 +172,14 @@ private theorem upgradeToIzar_registeredKey {pre : BeaconState preset .hegota}
   have mapped : moved.validators.data[i]? = some (IzarUpgrade.record x) := by
     simp [movedEq, firstEq, lookup]
   obtain ⟨inside, atIndex⟩ := Array.getElem?_eq_some_iff.mp mapped
-  -- Neither the legacy exits nor the effective balance updates write a key.
+  -- Neither the leftover deposits, the legacy exits nor the effective balance updates write a key.
   obtain ⟨old, -, keep, leave⟩ := exits i inside
   have exitInside : i < exited.size := by omega
+  have appliedEq := ((IzarUpgrade.processLegacyDeposits_frame leftoversOk).getElem?
+    exitInside).trans (Array.getElem?_eq_getElem exitInside)
   obtain ⟨_, balance, _, _, -, written, -⟩ :=
     (IzarEffectiveBalance.processEffectiveBalanceUpdates_ok updatedOk).2 i
-      (exited[i]'exitInside) (Array.getElem?_eq_getElem exitInside)
+      (exited[i]'exitInside) appliedEq
   obtain rfl := Option.some.inj (read.symm.trans written)
   change (exited[i]'exitInside).xmssPubkey = _
   cases test : IzarUpgrade.legacy old moved.validators.data[i] with
@@ -200,8 +202,7 @@ private theorem upgradeToIzar_enoughActiveAt {pre : BeaconState preset .hegota}
   obtain ⟨v, r, found, clean, live, last, different⟩ := each i member
   have kept := upgradeToIzar1880_validators ok
   have inside : i < post.validators.data.size := by
-    rw [kept.2.1]
-    exact (Array.getElem?_eq_some_iff.mp found).1
+    exact Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1 kept.2.1.1
   have read := Array.getElem?_eq_getElem inside
   have key := upgradeToIzar_registeredKey ok found last read
   have notLegacy : IzarUpgrade.legacy v post.validators.data[i] = false := by

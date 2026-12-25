@@ -3578,7 +3578,7 @@ private theorem pre_cohort_cap (shared : Run config checks g x)
       (fork_le_of_chainSteps tail.chainSteps) early) (by decide)
     exact indices.trans (activeCount_le_refCount shared genesis
       (AttestingSetsWellFormed.of_lt (Nat.lt_trans xEarly (by decide)) _).nodup
-          (shared.registrationsPossessed_of_uncrossed (.inl xEarly)) (.of_lt_pq shared xEarly))
+          (shared.registrationsPossessed_of_lt_izar xEarly) (.of_lt_pq shared xEarly))
   have path := pre_refCount_le_path config x t
   calc _ ≤ (penaltyCohort x).card * preset.MAX_EFFECTIVE_BALANCE.toNat := by
           simpa using Finset.sum_le_sum each
@@ -3764,7 +3764,7 @@ theorem pre_increment_le_ceiling (shared : Run config checks g x)
   have before : x.fork < .izar := Nat.lt_trans
     (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early) (by decide)
   exact (increment_le_reference shared supported.1
-    (shared.registrationsPossessed_of_uncrossed (.inl before)) (.of_lt_pq shared before)
+    (shared.registrationsPossessed_of_lt_izar before) (.of_lt_pq shared before)
     supported.2.2.2.1
     (izarAlignment_of_run_of_lt_pq shared supported.1 (Nat.lt_trans before (by decide)))
     supported.2.2.2.2.2.2).trans

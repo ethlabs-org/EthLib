@@ -194,6 +194,15 @@ private theorem processSyncAggregate {during : .altair ≤ fork ∧ fork < .izar
   · obtain ⟨step, rfl⟩ := applySyncReward_ok_of_signed signed ok
     exact (increaseBalance step.raisedOk).trans (increaseBalance step.paidOk)
 
+/-- The PQ registration requests of a payload keep both. -/
+private theorem processParentPqRegistrations {requests : ExecutionRequests preset fork}
+    (computed : processParentPqRegistrations state requests = .ok after) :
+    QueuesKept state after :=
+  processParentPqRegistrations_of QueuesKept refl trans (fun _ _ _ => ⟨rfl, rfl⟩)
+    (fun run => by
+      obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+      exact ⟨rfl, rfl⟩) computed
+
 /-- From Gloas, the operations of a block keep both. -/
 private theorem processOperations (gloas : .glamsterdam ≤ fork) {body : BeaconBlockBody preset fork}
     {parentSlot : Slot}
@@ -311,8 +320,8 @@ private theorem PartialSumsFit.processParentExecutionPayload {gloas : .glamsterd
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     PartialSumsFit after := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, settled, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, -, rfl⟩
   · exact held
   have fold := fun {α : Type} {step : BeaconState preset fork → α → Except TransitionError _}
       {items : List α} {first last : BeaconState preset fork}
@@ -338,7 +347,7 @@ private theorem PartialSumsFit.processParentExecutionPayload {gloas : .glamsterd
     obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok; rfl)) buildersOk consolidated
   have exited := fold (fun _ _ _ ok kept => kept.of_eq (by
     obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok; rfl)) exitsOk funded
-  exact exited.of_eq rfl
+  exact (exited.of_eq (QueuesKept.processParentPqRegistrations registeredOk).partials).of_eq rfl
 
 /-! ## The withdrawals of a block -/
 
@@ -463,7 +472,8 @@ private theorem upgradeToIzar1880_queues {pre : BeaconState preset .hegota}
   simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
     Except.ok.injEq] at ok
   obtain ⟨_, -, _, -, ⟨builders, payments, withdrawals⟩, -, first, firstOk, moved, movedOk,
-    _, -, partials, partialsOk, _, -, updated, updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
+    partials, partialsOk, _, -, _, leftoversOk, updated, updatedOk, sets, setsOk, _, -, _, -,
+    rfl⟩ := ok
   -- The consolidations of the upgrade move only balances.
   have moves : moved.nextWithdrawalIndex = first.nextWithdrawalIndex := by
     simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at movedOk
@@ -484,16 +494,18 @@ private theorem upgradeToIzar1880_queues {pre : BeaconState preset .hegota}
       exact held
   have drawn := upgradeAttestingSets_frame setsOk
   have raised := processEffectiveBalanceUpdates_frame updatedOk
+  have applied := (IzarUpgrade.processLegacyDeposits_frame leftoversOk).rest
   constructor
   · have queue : sets.pendingPartialWithdrawals (by decide) =
-        ⟨partials, rfl⟩ := by rw [drawn, raised]
+        ⟨partials, rfl⟩ := by rw [drawn, raised, applied]
     dsimp only
     rw [queue]
     rw [← Array.toArray_toList (xs := (pre.pendingPartialWithdrawals (by decide)).data),
       List.filterM_toArray] at partialsOk
     obtain ⟨kept, keptOk, rfl⟩ := map_ok_iff.mp partialsOk
     exact sublist_of_filterM_ok keptOk
-  · have index : sets.nextWithdrawalIndex = moved.nextWithdrawalIndex := by rw [drawn, raised]
+  · have index : sets.nextWithdrawalIndex = moved.nextWithdrawalIndex := by
+      rw [drawn, raised, applied]
     dsimp only
     rw [index, moves]
     unfold IzarUpgrade.initial at firstOk

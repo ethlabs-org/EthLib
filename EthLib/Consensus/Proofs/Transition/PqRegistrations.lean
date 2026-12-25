@@ -82,6 +82,204 @@ theorem processBuilderPqRegistrationRequest_eq {heze : .hegota ≤ fork ∧ fork
   repeat' split at computed
   all_goals first | (cases computed; exact ⟨_, rfl⟩) | cases computed
 
+/-- The request form names one XMSS key. -/
+theorem requestPubkey_injective {a b : XMSSPubkey} (same : requestPubkey a = requestPubkey b) :
+    a = b := by
+  have bytes := congrArg (fun key : Cryptography.Bls.BLSPubkey => key.bytes.toList) same
+  simp only [requestPubkey, Vector.toList_append] at bytes
+  exact Vector.toList_inj.mp (List.append_cancel_left bytes)
+
+/-- The request form of an XMSS key is not legacy: its first 8 bytes are the XMSS prefix. -/
+theorem isLegacyPubkey_requestPubkey (key : XMSSPubkey) :
+    isLegacyPubkey (requestPubkey key).bytes = false := by
+  have prefixLength : XMSS_DEPOSIT_PREFIX.toList.length = 8 := by simp
+  have front : (requestPubkey key).bytes.extract 0 8 = XMSS_DEPOSIT_PREFIX := by
+    apply Vector.toList_inj.mp
+    simp only [requestPubkey, Vector.toList_extract, Vector.toList_append, List.drop_zero]
+    exact List.take_left' prefixLength
+  simp only [isLegacyPubkey, front, bne_self_eq_false]
+
+/-- The last 40 bytes of the request form are the XMSS key. -/
+theorem requestXmssPubkey_requestPubkey (key : XMSSPubkey) :
+    requestXmssPubkey (requestPubkey key).bytes = key := by
+  have prefixLength : XMSS_DEPOSIT_PREFIX.toList.length = 8 := by simp
+  apply Vector.toList_inj.mp
+  simp only [requestXmssPubkey, requestPubkey, Vector.toList_extract, Vector.toList_append]
+  rw [List.drop_left' prefixLength, List.take_of_length_le (by simp)]
+
+/-- `compute_validator_deposit_pubkey` reads the XMSS key back from its request form.
+
+It ignores the withdrawal credentials, since the request form is not legacy. -/
+theorem computeValidatorDepositPubkey_requestPubkey (key : XMSSPubkey)
+    (withdrawalCredentials : Bytes32) :
+    computeValidatorDepositPubkey (requestPubkey key).bytes withdrawalCredentials = key := by
+  simp only [computeValidatorDepositPubkey, isLegacyPubkey_requestPubkey, Bool.false_eq_true,
+    ↓reduceIte, requestXmssPubkey_requestPubkey]
+
+/-- A key that Izar derives from the BLS key of a validator without a registered key.
+
+Its XMSS part is a Keccak-256 digest, so nobody knows a secret key for it. -/
+def DerivedKey (key : Cryptography.Bls.BLSPubkey) : Prop :=
+  ∃ bls : Vector UInt8 48, key = requestPubkey (computeLegacyXmssPubkey bls)
+
+/-- A late registration that takes effect, from `state` to `after`.
+
+The first group of fields is what the request must satisfy, and the last two are the writes. -/
+structure LateRegistration (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (request : ValidatorPQRegistrationRequest) (after : BeaconState preset fork) where
+  /-- The position of the old validator, the first with the key derived from the BLS key. -/
+  position : Fin state.validators.data.size
+  /-- Its index. -/
+  index : ValidatorIndex
+  /-- Its balance, which moves. -/
+  balance : Gwei
+  /-- The state with that balance at zero. -/
+  zeroed : BeaconState preset fork
+  found : findValidatorByPubkey state
+    (requestPubkey (computeLegacyXmssPubkey request.validatorPubkey.bytes)) = some position
+  index_eq : index.toNat = position.val
+  sender : state.validators.data[position].executionAddress = request.sourceAddress
+  notSlashed : state.validators.data[position].slashed = false
+  held : getBalance state index = .ok balance
+  enough : preset.MIN_ACTIVATION_BALANCE ≤ balance
+  threshold : state.validators.data[position].effectiveBalance.toNat ≤
+    request.sweepThreshold.toNat * preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+  notConsolidation : pqConsolidation request.pqData = false
+  fresh : findValidatorByPubkey state (requestPubkey (pqKey request.pqData)) = none
+  unqueued : ∀ d ∈ (state.pendingDeposits (Nat.le_trans (by decide) pq)).data,
+    d.pubkey ≠ requestPubkey (pqKey request.pqData)
+  zeroedOk : state.setBalance index 0 = .ok zeroed
+  queuedOk : addPendingDeposit zeroed (Nat.le_trans (by decide) pq)
+    (lateRegistrationDeposit request state.validators.data[position].executionAddress balance
+      state.slot) = .ok after
+
+/-- From Izar, a validator PQ registration request changes nothing, or it is a late registration. -/
+theorem processValidatorPqRegistrationRequestIzar_cases {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest}
+    (computed : processValidatorPqRegistrationRequestIzar state pq request = .ok after) :
+    after = state ∨ Nonempty (LateRegistration state pq request after) := by
+  unfold processValidatorPqRegistrationRequestIzar at computed
+  split at computed
+  swap
+  · exact .inl (by simpa [pure, Except.pure] using computed.symm)
+  rename_i position found
+  simp only [bind_ok_iff, liftAccessor, liftArith, mapError_ok_iff] at computed
+  obtain ⟨index, indexOk, computed⟩ := computed
+  split at computed
+  swap
+  · exact .inl (by simpa [pure, Except.pure] using computed.symm)
+  rename_i sender
+  split at computed
+  · exact .inl (by simpa [pure, Except.pure] using computed.symm)
+  rename_i notSlashed
+  simp only [bind_ok_iff, mapError_ok_iff] at computed
+  obtain ⟨balance, held, computed⟩ := computed
+  split at computed
+  · exact .inl (by simpa [pure, Except.pure] using computed.symm)
+  rename_i enough
+  simp only [bind_ok_iff, mapError_ok_iff] at computed
+  obtain ⟨threshold, product, computed⟩ := computed
+  repeat' split at computed
+  iterate 4 exact .inl (by simpa [pure, Except.pure] using computed.symm)
+  rename_i reaches notConsolidation fresh unqueued
+  replace computed := bind_ok_iff.mp (mapError_ok_iff.mp computed)
+  obtain ⟨zeroed, zeroedOk, queuedOk⟩ := computed
+  refine .inr ⟨⟨position, index, balance, zeroed, found, ?_, by simpa using sender,
+    by simpa using notSlashed, held, UInt64.not_lt.mp enough, ?_, by simpa using notConsolidation,
+    by simpa [lateRegistrationDeposit] using fresh, ?_, zeroedOk, queuedOk⟩⟩
+  · exact (Uint64.ofNatChecked_ok_iff.mp indexOk).2
+  · have value := (Uint64.mulChecked_ok_iff.mp product).2
+    rw [UInt16.toNat_toUInt64] at value
+    exact value ▸ UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp reaches)
+  · intro d member same
+    apply unqueued
+    simp only [Array.any_eq_true']
+    exact ⟨d, member, by simp [same, lateRegistrationDeposit]⟩
+
+/-- A late registration writes the balance of the old validator and the queue, and nothing else. -/
+theorem LateRegistration.after_eq {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest}
+    (run : LateRegistration state pq request after) :
+    -- The old validator is at index `i`, and `after` writes its balance to zero and the queue.
+    ∃ (i : Nat) (inside : i < state.balances.data.size) (pending : PendingDeposits preset fork),
+      after = { state.putBalance i inside 0 with pendingDeposits := fun _ => pending } ∧
+      -- The index is the position of the run, and the balance there is the one it moves.
+      i = run.position.val ∧ state.balances.data[i] = run.balance ∧
+      -- The new queue is the old one with the deposit of the late registration at its end.
+      pending.data = (state.pendingDeposits (Nat.le_trans (by decide) pq)).data.push
+        (lateRegistrationDeposit request
+          (state.validators.data[run.position]'run.position.isLt).executionAddress run.balance
+          state.slot) := by
+  obtain ⟨inside, zeroed⟩ := setBalance_ok run.zeroedOk
+  have queued := run.queuedOk
+  simp only [addPendingDeposit, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at queued
+  obtain ⟨pending, appended, same⟩ := queued
+  have held := getBalance_eq_ok_iff.mp run.held
+  rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at held
+  refine ⟨run.index.toNat, inside, pending, ?_, run.index_eq, held, ?_⟩
+  · simp only [← same, zeroed]
+  rw [zeroed] at appended
+  unfold appendWithinLimit at appended
+  split at appended
+  · cases appended
+    rfl
+  · cases appended
+
+/-- From Izar, a validator PQ registration request succeeds on a registry with matching balances.
+
+The positions of the registry fit 64 bits, and so does the largest sweep threshold. -/
+theorem processValidatorPqRegistrationRequestIzar_exists_ok {pq : .pq ≤ fork}
+    (request : ValidatorPQRegistrationRequest) (few : state.validators.data.size ≤ 2 ^ 64)
+    (matched : state.balances.data.size = state.validators.data.size)
+    (threshold : 65535 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64) :
+    ∃ after, processValidatorPqRegistrationRequestIzar state pq request = .ok after := by
+  unfold processValidatorPqRegistrationRequestIzar
+  split
+  swap
+  · exact ⟨_, rfl⟩
+  rename_i position _
+  have small : position.val < 2 ^ 64 := Nat.lt_of_lt_of_le position.isLt few
+  have index : (position.val.toUInt64).toNat = position.val := by
+    simpa using Nat.mod_eq_of_lt small
+  have inside : (position.val.toUInt64).toNat < state.balances.data.size := by
+    rw [index, matched]; exact position.isLt
+  have held : getBalance state position.val.toUInt64 =
+      .ok (state.balances.data[position.val.toUInt64.toNat]'inside) :=
+    getBalance_eq_ok_iff.mpr (Array.getElem?_eq_getElem inside)
+  have product :
+      Uint64.mulChecked request.sweepThreshold.toUInt64 preset.EFFECTIVE_BALANCE_INCREMENT =
+      .ok (request.sweepThreshold.toUInt64 * preset.EFFECTIVE_BALANCE_INCREMENT) := by
+    apply Uint64.mulChecked_of_lt
+    rw [UInt16.toNat_toUInt64]
+    have := request.sweepThreshold.toNat_lt
+    exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (by omega)) threshold
+  have set : state.setBalance position.val.toUInt64 0 = .ok (state.putBalance _ inside 0) :=
+    dite_eq_left_of_eq_true (eq_true inside)
+  have append := appendWithinLimit_of_fits (list := (state.putBalance _ inside 0).pendingDeposits
+    (Nat.le_trans (by decide) pq)) (Serialization.Ssz.withinBound_forkLimit_none fun before =>
+      absurd before (Nat.not_lt.mpr (Nat.le_trans (by decide : Fork.glamsterdam ≤ .pq) pq)))
+  simp only [Uint64.ofNatChecked_of_lt small, held, product, set, addPendingDeposit,
+    append, liftAccessor, liftArith,
+    Except.mapError, bind, Except.bind, pure, Except.pure]
+  repeat' split
+  all_goals exact ⟨_, rfl⟩
+
+/-- From Izar, a request keeps a relation that holds across a late registration. -/
+theorem processValidatorPqRegistrationRequestIzar_of
+    (R : BeaconState preset fork → BeaconState preset fork → Prop) (refl : ∀ s, R s s)
+    -- The fork is Izar or later.
+    {pq : .pq ≤ fork}
+    -- The relation holds across each late registration.
+    (late : ∀ {s t : BeaconState preset fork} {request : ValidatorPQRegistrationRequest},
+      LateRegistration s pq request t → R s t)
+    {request : ValidatorPQRegistrationRequest}
+    -- The request takes `state` to `after`.
+    (computed : processValidatorPqRegistrationRequestIzar state pq request = .ok after) :
+    -- The relation holds from `state` to `after`.
+    R state after := by
+  rcases processValidatorPqRegistrationRequestIzar_cases computed with rfl | ⟨⟨run⟩⟩
+  · exact refl _
+  · exact late run
+
 /-- A validator PQ registration request succeeds when the positions of the registry fit 64 bits. -/
 private theorem processValidatorPqRegistrationRequest_exists_ok
     {heze : .hegota ≤ fork ∧ fork < .izar} (request : ValidatorPQRegistrationRequest)
@@ -113,14 +311,39 @@ private theorem processBuilderPqRegistrationRequest_exists_ok
 
 A request that fails a condition changes nothing. -/
 theorem processParentPqRegistrations_exists_ok (requests : ExecutionRequests preset fork)
-    -- The positions of the validators and of the builders fit 64 bits.
+    -- The positions of the validators fit 64 bits.
     (validators : state.validators.data.size ≤ 2 ^ 64)
-    (builders : ∀ gloas : .glamsterdam ≤ fork, (state.builders gloas).data.size ≤ 2 ^ 64) :
+    -- From Gloas the positions of the builders fit 64 bits.
+    (builders : ∀ gloas : .glamsterdam ≤ fork, (state.builders gloas).data.size ≤ 2 ^ 64)
+    -- From Izar a request reads a balance and computes a sweep threshold.
+    (late : .pq ≤ fork → state.balances.data.size = state.validators.data.size ∧
+      65535 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64) :
     ∃ after, processParentPqRegistrations state requests = .ok after := by
   unfold processParentPqRegistrations
   split
   rotate_left
-  · exact ⟨state, rfl⟩
+  · split
+    swap
+    · exact ⟨state, rfl⟩
+    rename_i pq
+    obtain ⟨matched, threshold⟩ := late pq
+    simp only [← Array.foldlM_toList]
+    generalize (requests.validatorPqRegistrations _).data.toList = items
+    clear late builders
+    induction items generalizing state with
+    | nil => exact ⟨state, rfl⟩
+    | cons one rest ih =>
+      obtain ⟨next, ok⟩ := processValidatorPqRegistrationRequestIzar_exists_ok (pq := pq) one
+        validators matched threshold
+      have kept : next.validators = state.validators ∧
+          next.balances.data.size = state.balances.data.size := by
+        rcases processValidatorPqRegistrationRequestIzar_cases ok with rfl | ⟨⟨run⟩⟩
+        · exact ⟨rfl, rfl⟩
+        · obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+          exact ⟨rfl, by simp [BeaconState.putBalance]⟩
+      obtain ⟨after, restOk⟩ := ih (state := next) (by rw [kept.1]; exact validators)
+        (by rw [kept.1, kept.2]; exact matched)
+      exact ⟨after, by rw [List.foldlM_cons, ok]; exact restOk⟩
   rename_i heze
   have first : ∀ (items : List ValidatorPQRegistrationRequest) (s : BeaconState preset fork),
       s.validators = state.validators → s.builders = state.builders → ∃ after,
@@ -155,8 +378,11 @@ theorem processParentPqRegistrations_exists_ok (requests : ExecutionRequests pre
   obtain ⟨after, secondOk⟩ := second _ middle kept
   exact ⟨after, bind_ok_iff.mpr ⟨middle, firstOk, secondOk⟩⟩
 
-/-- The PQ registration requests of a payload write only the two lists of registrations. -/
-theorem processParentPqRegistrations_eq {requests : ExecutionRequests preset fork}
+/-- Before Izar the PQ registration requests of a payload write only the two lists of registrations.
+
+From Izar a request can move a balance to the queue (`processParentPqRegistrations_of`). -/
+theorem processParentPqRegistrations_eq (before : fork < .pq)
+    {requests : ExecutionRequests preset fork}
     (computed : processParentPqRegistrations state requests = .ok after) :
     ∃ validatorRegistrations builderRegistrations, after = { state with
       validatorPqRegistrations := validatorRegistrations
@@ -181,9 +407,38 @@ theorem processParentPqRegistrations_eq {requests : ExecutionRequests preset for
       obtain ⟨b, rfl⟩ := processBuilderPqRegistrationRequest_eq step
       exact ⟨s.validatorPqRegistrations, b, rfl⟩) builders
     exact trans first second
-  · simp only [pure, Except.pure, Except.ok.injEq] at computed
-    subst computed
-    exact refl _
+  · split at computed
+    · rename_i pq
+      exact absurd pq (Nat.not_le_of_lt before)
+    · cases computed
+      exact refl _
+
+/-- The PQ registration requests of a payload keep a relation that holds across their writes.
+
+Before Izar they write the two lists of registrations, and from Izar they are late registrations. -/
+theorem processParentPqRegistrations_of
+    (R : BeaconState preset fork → BeaconState preset fork → Prop)
+    -- The relation is reflexive and transitive.
+    (refl : ∀ s, R s s) (trans : ∀ {s m t}, R s m → R m t → R s t)
+    -- It holds across a write of the two lists of registrations.
+    (write : ∀ s validatorRegistrations builderRegistrations, R s { s with
+      validatorPqRegistrations := validatorRegistrations
+      builderPqRegistrations := builderRegistrations })
+    -- It holds across each late registration.
+    (late : ∀ {pq : .pq ≤ fork} {s t : BeaconState preset fork}
+      {request : ValidatorPQRegistrationRequest}, LateRegistration s pq request t → R s t)
+    {requests : ExecutionRequests preset fork}
+    -- The requests take `state` to `after`, and then the relation holds across them.
+    (computed : processParentPqRegistrations state requests = .ok after) : R state after := by
+  by_cases pq : .pq ≤ fork
+  · unfold processParentPqRegistrations at computed
+    rw [dite_eq_right fun heze => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt heze.2),
+      dite_eq_left pq,
+      ← Array.foldlM_toList] at computed
+    exact foldlM_ok_rel R refl trans
+      (fun _ _ _ ok => processValidatorPqRegistrationRequestIzar_of R refl late ok) computed
+  · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq (Nat.lt_of_not_le pq) computed
+    exact write _ _ _
 
 /-- A key outside a list of entries is the key of no entry, when no entry has that key. -/
 private theorem key_not_mem {α β : Type} [BEq β] [LawfulBEq β] {keys : α → β} {list : Array α}
@@ -432,19 +687,32 @@ private theorem nodup_map_push_missing {α β : Type} [BEq β] [LawfulBEq β] {k
   obtain ⟨index, inside⟩ := Array.any_iff_exists.mp hit
   exact miss list[index] (Array.getElem_mem inside.2.2.1) inside.2.2.2
 
-/-- Writing a validator's registration keeps at most one registration for each validator. -/
-theorem writeValidatorPqRegistration_indices_nodup {heze : .hegota ≤ fork ∧ fork < .izar}
+/-- The registrations after one is written: it replaces that of its owner, or joins the end. -/
+def writtenRegistrations (registrations : Array ValidatorPQRegistration)
+    (registration : ValidatorPQRegistration) : Array ValidatorPQRegistration :=
+  match registrations.findFinIdx? (·.validatorIndex == registration.validatorIndex) with
+  | some found => registrations.set found registration
+  | none => registrations.push registration
+
+/-- A written registration keeps at most one registration for each validator. -/
+theorem writtenRegistrations_indices_nodup {registrations : Array ValidatorPQRegistration}
     {registration : ValidatorPQRegistration}
-    (distinct : ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup) :
-    (((writeValidatorPqRegistration state heze registration).validatorPqRegistrations
-      heze).data.toList.map (·.validatorIndex)).Nodup := by
-  unfold writeValidatorPqRegistration
-  dsimp only
+    (distinct : (registrations.toList.map (·.validatorIndex)).Nodup) :
+    ((writtenRegistrations registrations registration).toList.map (·.validatorIndex)).Nodup := by
+  unfold writtenRegistrations
   split
   · exact nodup_map_set_found (keys := fun r : ValidatorPQRegistration => r.validatorIndex)
       distinct (by assumption)
   · exact nodup_map_push_missing (keys := fun r : ValidatorPQRegistration => r.validatorIndex)
       distinct (by assumption)
+
+/-- Writing a validator's registration keeps at most one registration for each validator. -/
+theorem writeValidatorPqRegistration_indices_nodup {heze : .hegota ≤ fork ∧ fork < .izar}
+    {registration : ValidatorPQRegistration}
+    (distinct : ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup) :
+    (((writeValidatorPqRegistration state heze registration).validatorPqRegistrations
+      heze).data.toList.map (·.validatorIndex)).Nodup :=
+  writtenRegistrations_indices_nodup distinct
 
 /-- A validator PQ registration request keeps at most one registration for each validator. -/
 theorem processValidatorPqRegistrationRequest_indices_nodup {heze : .hegota ≤ fork ∧ fork < .izar}

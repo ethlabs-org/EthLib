@@ -489,7 +489,7 @@ def parentPayloadDebt (state : BeaconState preset fork) (gloas : .glamsterdam �
 
 /-- What the parent payload of a body deposits to a builder.
 
-A block that does not build on that payload deposits nothing.
+A block that does not build on that payload deposits nothing, and from Izar no block does.
 
 The deposits go to the first builder with their key. -/
 def parentPayloadTopUps (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
@@ -497,7 +497,7 @@ def parentPayloadTopUps (state : BeaconState preset fork) (gloas : .glamsterdam 
   if (body.signedExecutionPayloadBid gloas).message.parentBlockHash =
         (state.latestExecutionPayloadBid gloas).blockHash ∧
       (findBuilderByPubkey state gloas builder.pubkey).map (·.val) = some index.toNat
-  then (((body.parentExecutionRequests gloas).builderDeposits gloas).data.toList.map
+  then (((body.parentExecutionRequests gloas).appliedBuilderDeposits gloas).toList.map
     (builderTopUp fork builder)).sum else 0
 
 /-- The parent payload keeps what a builder can pay, with the deposits to that builder.
@@ -524,8 +524,8 @@ theorem BuilderCanPay.processParentExecutionPayload
     -- The builder can then pay the amount.
     BuilderCanPay after gloas index builder amount := by
   rcases processParentExecutionPayload_ok computed with ⟨empty, -, rfl⟩ |
-    ⟨full, settled, _, _, consolidated, funded, exited, _, _, _, settledOk, depositsOk,
-      withdrawalsOk, consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
+    ⟨full, settled, _, _, consolidated, funded, exited, _, _, settledOk, depositsOk,
+      withdrawalsOk, consolidationsOk, buildersOk, exitsOk, registeredOk, -, rfl⟩
   · obtain ⟨balance, found, enough⟩ := pays
     simp only [parentPayloadDebt, parentPayloadTopUps, empty, false_and, ↓reduceIte] at enough
     exact ⟨balance, found, by omega⟩
@@ -596,8 +596,9 @@ theorem BuilderCanPay.processParentExecutionPayload
   have exitSize := foldlM_ok_rel (fun s t : BeaconState preset fork =>
       (t.builders gloas).data.size = (s.builders gloas).data.size) (fun _ => rfl)
     (fun one two => two.trans one) (fun _ _ _ ok => sizes ok) exitsOk
+  have last := builderFrame_parentPqRegistrations registeredOk
   have few : (funded.builders gloas).data.size < 2 ^ 64 := by
-    rw [← exitSize]
+    rw [← exitSize, ← last.builders]
     exact size
   have walk : ∀ (requests : List BuilderExitRequest) {s t : BeaconState preset fork},
       (∀ request ∈ requests, request.pubkey = builder.pubkey →
@@ -619,7 +620,7 @@ theorem BuilderCanPay.processParentExecutionPayload
         (by rw [sizes step]; exact size)
         (pays.processBuilderExitRequest size (apart request List.mem_cons_self) step) ok
   exact (walk _ (fun request member => other request (Array.mem_toList_iff.mp member)) few
-    deposited exitsOk).of_eq rfl rfl rfl
+    deposited exitsOk).of_eq last.builders last.payments last.withdrawals
 
 /-! ## The bid -/
 

@@ -44,7 +44,7 @@ theorem increment_le_ceiling_of_guard {g x : ForkedBeaconState preset} {high : N
     (Nat.le_add_right (referenceCount x) (scheduledActivationCount x))
   rw [first]
   exact (increment_le_reference shared genesis
-    (shared.registrationsPossessed_of_uncrossed (.inl beforeIzar)) (.of_lt_pq shared beforeIzar)
+    (shared.registrationsPossessed_of_lt_izar beforeIzar) (.of_lt_pq shared beforeIzar)
     aligned (izarAlignment_of_run_of_lt_pq shared genesis (Nat.lt_trans beforeIzar (by decide)))
     guard).trans
     (reference.trans (cap.trans scheduled))

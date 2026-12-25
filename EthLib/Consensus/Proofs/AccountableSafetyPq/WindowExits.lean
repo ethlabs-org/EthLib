@@ -26,15 +26,15 @@ open Base Uint64 Cryptography.Bls Models.Network
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- A tail starting at or after Izar adds no registration check to the shared prefix. -/
-theorem registrationsPossessed_append_of_izar {g x y : ForkedBeaconState preset}
+/-- A tail starting at or after Izar applies no registration at an upgrade. -/
+theorem appliedKeysPossessed_append_of_izar {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (tail : Run config checks x y) (izar : .izar ≤ x.fork)
-    (possessed : shared.RegistrationsPossessed) : (shared.append tail).RegistrationsPossessed := by
-  have suffix := tail.registrationsPossessed_of_uncrossed (.of_izar_le izar)
+    (possessed : shared.RegistrationsPossessed) : (shared.append tail).AppliedKeysPossessed := by
+  have suffix := tail.appliedKeysPossessed_of_uncrossed (.of_izar_le izar)
   induction tail with
-  | nil => exact possessed
+  | nil => exact possessed.applied
   | snoc pre step ih =>
-    rw [Run.RegistrationsPossessed] at suffix
+    rw [Run.AppliedKeysPossessed] at suffix
     exact ⟨ih suffix.1, suffix.2⟩
 
 /-- A key that a tail prices keeps a price, at most that one, on any longer tail. -/
@@ -1231,7 +1231,7 @@ theorem Run.booked_held_or_popped (window : RingWindow preset)
   -- Distinct keys at `ms`: the run to `ms` derives a part of the legacy keys.
   have unique : PubkeysDistinct ms := by
     refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis
-      (registrationsPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq) possessed)
+      (appliedKeysPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq) possessed)
       fun bad => ?_
     refine clear (LegacyKeyCollision.mono ?_ bad)
     rw [← split, Run.append_assoc, Run.legacyKeys_append _ rest]
@@ -1300,7 +1300,8 @@ theorem Run.bookedKeys_held_or_popped (window : RingWindow preset)
       w.exitEpoch = FAR_FUTURE_EPOCH → keyOf v ∈ heldRefKeys ms
   -- The keys at `x` are distinct, so `keyOf` tells the members apart.
   have uniqueX : PubkeysDistinct x := by
-    refine Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed fun bad => ?_
+    refine Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed.applied fun bad =>
+      ?_
     refine clear (LegacyKeyCollision.mono ?_ bad)
     rw [Run.legacyKeys_append]
     exact List.subset_append_left _ _
@@ -2360,7 +2361,7 @@ theorem minWeight_le_updateRead (window : RingWindow preset)
   -- Distinct keys at `n`: the run to `n` derives a part of the legacy keys.
   have unique : PubkeysDistinct n := by
     refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis
-      (registrationsPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq) possessed)
+      (appliedKeysPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq) possessed)
       fun bad => ?_
     refine clear (LegacyKeyCollision.mono ?_ bad)
     rw [← split, Run.append_assoc, Run.legacyKeys_append _ post]
@@ -2612,7 +2613,7 @@ theorem minWeight_le_updateWritten (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNa
   rw [split] at priced
   have unique : PubkeysDistinct n := by
     refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis
-      (registrationsPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq) possessed)
+      (appliedKeysPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq) possessed)
       fun bad => ?_
     refine clear (LegacyKeyCollision.mono ?_ bad)
     rw [← split, Run.append_assoc, Run.legacyKeys_append _ post]
@@ -3093,7 +3094,8 @@ theorem bookedHeld_sum_le (window : RingWindow preset) {fork : Fork} (caps : Cap
     Run.windowExitsPartials_le genesis caps raised order fits pq shared tail post fresh
   -- The keys at `x` are distinct, so `keyOf` tells the members apart.
   have uniqueX : PubkeysDistinct x := by
-    refine Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed fun bad => ?_
+    refine Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed.applied fun bad =>
+      ?_
     refine clear (LegacyKeyCollision.mono ?_ bad)
     rw [Run.legacyKeys_append]
     exact List.subset_append_left _ _
@@ -3123,7 +3125,7 @@ theorem bookedHeld_sum_le (window : RingWindow preset) {fork : Fork} (caps : Cap
     cases readMs
     refine ⟨by rw [keyMs, keyOfMember k inB, key k inB], ?_, ?_⟩
     · refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis
-        (registrationsPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq)
+        (appliedKeysPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq)
           possessed)
         fun bad => clear (LegacyKeyCollision.mono ?_ bad)
       rw [← split, Run.append_assoc, Run.legacyKeys_append _ rest]
@@ -3219,7 +3221,8 @@ theorem bookedHeld_charged (window : RingWindow preset)
     exact ⟨charge, charged', index, by omega, by omega⟩
   -- The keys at `x` are distinct, so `keyOf` tells the members apart.
   have uniqueX : PubkeysDistinct x := by
-    refine Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed fun bad => ?_
+    refine Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis possessed.applied fun bad =>
+      ?_
     refine clear (LegacyKeyCollision.mono ?_ bad)
     rw [Run.legacyKeys_append]
     exact List.subset_append_left _ _
@@ -3249,7 +3252,7 @@ theorem bookedHeld_charged (window : RingWindow preset)
     cases readMs
     refine ⟨by rw [keyMs, keyOfMember k inB, key k inB], ?_, ?_⟩
     · refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis
-        (registrationsPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq)
+        (appliedKeysPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq)
           possessed)
         fun bad => clear (LegacyKeyCollision.mono ?_ bad)
       rw [← split, Run.append_assoc, Run.legacyKeys_append _ rest]
@@ -4390,7 +4393,7 @@ theorem admitted_held_at_step (window : RingWindow preset)
   cases readY
   refine ⟨key.symm, ?_, heldAfter ms pre restRun w splitM atM unexited later⟩
   refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis
-    (registrationsPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq) possessed)
+    (appliedKeysPossessed_append_of_izar shared pre (Nat.le_trans (by decide) pq) possessed)
     fun bad => ?_
   refine clear (LegacyKeyCollision.mono ?_ bad)
   rw [← splitM, Run.append_assoc, Run.legacyKeys_append _ restRun]
@@ -4432,7 +4435,7 @@ theorem admittedBooked_sum_le (window : RingWindow preset)
   -- The keys at `y` are distinct, so `keyOf` tells the positions apart.
   have uniqueY : PubkeysDistinct y :=
     Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append tail) genesis
-      (registrationsPossessed_append_of_izar shared tail (Nat.le_trans (by decide) pq) possessed)
+      (appliedKeysPossessed_append_of_izar shared tail (Nat.le_trans (by decide) pq) possessed)
       clear
   have distinct : ∀ a ∈ post, ∀ b ∈ post, keyOf a = keyOf b → a = b := by
     intro a inA b inB same

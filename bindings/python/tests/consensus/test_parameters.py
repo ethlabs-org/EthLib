@@ -65,6 +65,7 @@ def pq_preset(name: str) -> dict[str, JsonValue]:
         "MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK": {"mainnet": "128", "minimal": "16"}[name],
         "MAX_ATTESTER_SLASHINGS_PQ": {"mainnet": "64", "minimal": "32"}[name],
         "MAX_EFFECTIVE_BALANCE_IZAR": "8192000000000",
+        "MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR": {"mainnet": "128", "minimal": "32"}[name],
     }
 
 

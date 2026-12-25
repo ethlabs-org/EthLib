@@ -365,8 +365,11 @@ private theorem epochStage {stage : EpochStage}
     simp only [EpochStage.Edge] at edge
     split at edge
     · unfold processPendingDepositsAtFork at edge
-      exact processPendingDeposits_of Kept refl trans applyPendingDeposit
-        (fun _ _ _ => of_data rfl) edge
+      split at edge
+      · exact processPendingDepositsIzar_of Kept refl trans addValidatorToRegistry
+          (fun _ _ _ => of_data rfl) edge
+      · exact processPendingDeposits_of Kept refl trans applyPendingDeposit
+          (fun _ _ _ => of_data rfl) edge
     · exact edge ▸ refl _
   case pendingConsolidations =>
     simp only [EpochStage.Edge] at edge

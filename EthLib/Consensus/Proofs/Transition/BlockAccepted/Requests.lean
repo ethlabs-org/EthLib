@@ -736,7 +736,7 @@ theorem ParentRequestsRoom.requested (gloas : .glamsterdam ≤ fork)
     -- Settling the parent payment gives `settled`.
     (settledOk : settleParentPayment state gloas = .ok settled)
     -- The deposit requests take `settled` to `deposited`.
-    (depositedOk : (body.parentExecutionRequests gloas).deposits.data.toList.foldlM
+    (depositedOk : (body.parentExecutionRequests gloas).appliedDeposits.toList.foldlM
       (processDepositRequest · electra ·) settled = .ok deposited)
     -- The withdrawal requests take `deposited` to `withdrawn`.
     (withdrawnOk : (body.parentExecutionRequests gloas).withdrawals.data.toList.foldlM

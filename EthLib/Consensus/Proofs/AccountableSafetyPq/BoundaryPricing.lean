@@ -143,37 +143,37 @@ theorem Run.balanceChargesMin_le_boundary {g x u : ForkedBeaconState preset}
   omega
 
 open DirectSafety.Apriori.Internal in
-/-- Recent keys, including new keys, share one activation-churn charge for their credits.
+/-- The recent keys rise by at most their rewards, the deposits of the new keys and two pools.
 
-Rewards, consolidations and slashing credits remain separate sources. -/
-theorem Run.recentCreditRises_le_depositChurn {g x u : ForkedBeaconState preset}
+A key that is in the registry at `x` has no deposit credits.
+
+A key that joined after `x` has the credits of the deposit that created it.
+
+`Run.newDepositCredits_le` bounds those by the queue, and no churn limits them. -/
+theorem Run.recentCreditRises_le_newDeposits {g x u : ForkedBeaconState preset}
+    -- The state `g` is a genesis state, and a run goes from `g` to `x`.
     (genesis : Genesis config checks g) (history : Run config checks g x)
-    (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (unique : PubkeysDistinct x.state)
-    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    {high : Nat} (within : (getCurrentEpoch u.state).toNat ≤ high + 1)
-    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    -- A tail goes from `x` to `u`, and `x` is at Izar or later.
+    (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    {high : Nat} {events : List (BalanceEvent preset)}
+    -- The tail replays to the balance events `events`.
+    (replayed : tail.balanceEvents high = .ok events)
+    -- The keys of `C` are recent keys at `u`.
     (C : Finset BLSPubkey) (sub : C ⊆ recentRefKeys u.state) :
+    -- The credit rises of the keys of `C` over the events are at most the following sum.
     ∑ k ∈ C, creditRiseAt x (keyPosition u.state k) events ≤
+      -- The rewards of those keys.
       ∑ j ∈ C.image (keyPosition u.state), (events.map (rewardCredit j)).sum +
-        (x.state.depositBalanceToConsume (Nat.le_trans (by decide) pq)).toNat +
-        (epochAt u - epochAt x) * depositChurnCap config .pq +
+        -- The credits of the deposits that created those keys after `x`.
+        newDepositCredits x (C.image (keyPosition u.state)) events +
+        -- What the slashing and the consolidation events credit.
         sourceCredits .slashings events + sourceCredits .consolidations events +
+        -- A window term for each key.
         C.card * StakeFall.windowTerm preset +
+        -- The opening surplus of each key at `x`.
         ∑ k ∈ C, openingSurplusAt x (keyPosition u.state k) := by
-  classical
-  have sources := Run.creditRises_le_sources genesis history tail pq replayed C sub
-  have uniqueU :=
-    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_izar_le (Nat.le_trans
-      (by decide) pq))).2 unique
-  have pqU : .pq ≤ u.fork := Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)
-  have deposits := Run.depositCredits_le genesis history tail Run.nil pq caps within replayed
-    delay (C.image (keyPosition u.state)) (by
-      intro j member
-      obtain ⟨k, inC, rfl⟩ := Finset.mem_image.mp member
-      exact live_of_recentRefKeys genesis (history.append tail) pqU lookahead uniqueU (sub inC))
-  omega
+  rw [← Run.depositCredits_eq_new genesis history tail pq replayed]
+  exact Run.creditRises_le_sources genesis history tail pq replayed C sub
 
 /-! ## Conditional capped-mainnet rows
 
@@ -187,9 +187,11 @@ Present keys have zero initial headroom; absent keys use the credit form.
 
 All recent keys are allowed both the penalty price and the reward price, conservatively.
 
-Deposits pay the activation churn once; `D` retains the other observed charges.
+Deposits take no term of the row: from Izar they credit no key present at the start.
 
-Those include deposit carry, block rewards, and consolidation and slashing credits.
+`D` retains the observed charges, with the deposits of recent keys that joined after the start.
+
+Those also include block rewards, and consolidation and slashing credits.
 
 Partials, opening deficits and surpluses, and any nonzero present headroom also remain in `D`.
 
@@ -202,7 +204,7 @@ def boundaryRowMainnet (n L B D : Nat) : Nat :=
     leakPenaltySum Preset.mainnet Config.mainnet (flagRowMainnet 10 14336)
       (14336 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR.toNat) 0 n L +
     14336 * StakeFall.windowTerm Preset.mainnet + n * rewardRowMainnet 10 14336 +
-    n * depositChurnCap Config.mainnet .pq + 2 * B + D
+    2 * B + D
 
 /-- **Arithmetic for a ring where every member holds the maximum, 8,192 ETH, not a guarantee.**
 
@@ -212,12 +214,11 @@ At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodR
 
 At W = 860 without leaks, the unlabelled remainder is exactly `4 * B + 2 * D`. -/
 theorem boundaryRowMainnet_noLeak (B D : Nat) :
-    2 * boundaryRowMainnet 860 0 B D = 760564266265920 + 4 * B + 2 * D := by
+    2 * boundaryRowMainnet 860 0 B D = 320244266265920 + 4 * B + 2 * D := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   have reward := rewardRowMainnet_values.1
-  have fixed : 2 * boundaryRowMainnet 860 0 0 0 = 760564266265920 := by
-    simp only [boundaryRowMainnet, one, two, reward, depositChurnCap_pq_mainnet,
-      leakPenaltySum_eq_rec]
+  have fixed : 2 * boundaryRowMainnet 860 0 0 0 = 320244266265920 := by
+    simp only [boundaryRowMainnet, one, two, reward, leakPenaltySum_eq_rec]
     decide +kernel
   simp only [boundaryRowMainnet] at fixed ⊢
   omega
@@ -231,7 +232,7 @@ At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodR
 The W = 860 row fits exactly when its two observed remainders fit this allowance. -/
 theorem boundaryRowMainnet_fits_iff (B D : Nat) :
     2 * boundaryRowMainnet 860 0 B D ≤ 3368139 * 10 ^ 9 ↔
-      4 * B + 2 * D ≤ 2607574733734080 := by
+      4 * B + 2 * D ≤ 3047894733734080 := by
   rw [boundaryRowMainnet_noLeak]
   omega
 
@@ -245,10 +246,10 @@ With the other observed terms zero, the boundary allowance is sharp to one Gwei.
 
 This is a sensitivity row, not a protocol bound on the boundary. -/
 theorem boundaryRowMainnet_boundary_limit :
-    2 * boundaryRowMainnet 860 0 651893683433520 0 ≤ 3368139 * 10 ^ 9 ∧
-      3368139 * 10 ^ 9 < 2 * boundaryRowMainnet 860 0 651893683433521 0 ∧
+    2 * boundaryRowMainnet 860 0 761973683433520 0 ≤ 3368139 * 10 ^ 9 ∧
+      3368139 * 10 ^ 9 < 2 * boundaryRowMainnet 860 0 761973683433521 0 ∧
       ∀ B, 2 * boundaryRowMainnet 860 0 B 0 ≤ 3368139 * 10 ^ 9 ↔
-        B ≤ 651893683433520 := by
+        B ≤ 761973683433520 := by
   simp only [boundaryRowMainnet_noLeak]
   refine ⟨by omega, by omega, ?_⟩
   intro B
@@ -262,7 +263,7 @@ The boundary minimum remains an observed term; it is not replaced by a third glo
 
 This comparison retains the zero absent-headroom label of the earlier queue rows.
 
-It does not also price the absent keys' deposits, as the preceding row does. -/
+The deposits of absent keys are left out too. -/
 
 /-- The partials row at rise weight one, plus the boundary's observed minimum. -/
 def boundaryPartialsRowMainnet (W B : Nat) : Nat :=

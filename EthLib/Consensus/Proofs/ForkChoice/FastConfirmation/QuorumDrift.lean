@@ -924,8 +924,9 @@ theorem Execution.quorumDriftWithin_of_genesisRoom
     (genesisRoom : .glamsterdam ≤ fork → g.state.validators.data.size +
         preset.MAX_DEPOSITS.toNat *
           (((getCurrentEpoch anchorState).toNat + 1) * preset.SLOTS_PER_EPOCH.toNat) +
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-          max horizon.toNat (getCurrentEpoch anchorState).toNat ≤
+        maxPendingDepositsPerEpoch preset *
+          max horizon.toNat (getCurrentEpoch anchorState).toNat +
+        history.leftovers ≤
       preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     -- The least inclusion delay is positive, as on mainnet and minimal.
     (delay : preset.InclusionDelayPositive)
@@ -1020,6 +1021,8 @@ theorem Execution.quorumDriftWithin_of_pq
     -- The next consensus fork, if any, starts after the horizon.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g limit)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -1053,9 +1056,14 @@ theorem Execution.quorumDriftWithin_of_pq
   -- The counting state ends a run from the anchor within the horizon, so its registry fits.
   have within := Run.registryWithinLimit_of_room (toMiddle.append toState) inside fun _ => room
   rw [← pulledEpoch] at counted later near
+  -- The run to the call's state passes the boundary state.
+  have exited : DerivedKeysExited boundary :=
+    toBoundary.derivedKeysExited_of_genesis genesis
+      (registered u caller n head pulled callTime pulledOk
+        (toBoundary.append (edge.append tail))).of_append pq
   exact quorumDrift_le_quorumReserve_of_pq pq genesis toBoundary edge tail toState within bands
     withdrawDelay caps maxLookahead window twoSlots izarCap fits delays
-    banded single counted queue
+    banded single exited counted queue
     (middleEpoch.trans boundaryEpoch.symm) (pulledEpoch.trans boundaryEpoch.symm) later near
     voting totalOk pulledTotalOk
 
@@ -1077,14 +1085,17 @@ theorem Execution.quorumDriftWithin_of_pq_of_genesisRoom
     (genesisRoom : g.state.validators.data.size +
         preset.MAX_DEPOSITS.toNat *
           (((getCurrentEpoch anchorState).toNat + 1) * preset.SLOTS_PER_EPOCH.toNat) +
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-          max horizon.toNat (getCurrentEpoch anchorState).toNat ≤
+        maxPendingDepositsPerEpoch preset *
+          max horizon.toNat (getCurrentEpoch anchorState).toNat +
+        history.leftovers ≤
       preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     -- The anchor's epoch is after the PQ fork epoch.
     (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The next consensus fork, if any, starts after the horizon.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g limit)
     (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -1101,7 +1112,8 @@ theorem Execution.quorumDriftWithin_of_pq_of_genesisRoom
   Execution.quorumDriftWithin_of_pq
     (room := AnchorRegistryRoom.of_genesis genesis history positive genesisRoom)
     pq anchored start anchorSlot slots positive genesis history upgraded forkWindow bounded
-    maxLookahead bands withdrawDelay caps activation window twoSlots izarCap fits delays
+    registered maxLookahead bands withdrawDelay caps activation window twoSlots izarCap fits
+    delays
 
 /-! ## The run from a call's source to a near receiver's justified state -/
 

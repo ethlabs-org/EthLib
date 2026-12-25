@@ -1110,12 +1110,12 @@ private theorem time_le_following {u : ValidatorIndex} {events : List ℕ} {firs
 theorem anchorRegistryRoom_of_next {horizon : Epoch}
     -- The registry leaves room for a full deposit pass in each epoch through the next one.
     (room : anchorState.validators.data.size +
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+        maxPendingDepositsPerEpoch preset *
           (horizon.toNat + 1 - (getCurrentEpoch anchorState).toNat) ≤
         preset.VALIDATOR_REGISTRY_LIMIT.toNat) :
     AnchorRegistryRoom preset anchorState horizon := by
   unfold AnchorRegistryRoom
-  have := Nat.mul_le_mul_left preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat
+  have := Nat.mul_le_mul_left (maxPendingDepositsPerEpoch preset)
     (show horizon.toNat - (getCurrentEpoch anchorState).toNat ≤
       horizon.toNat + 1 - (getCurrentEpoch anchorState).toNat by omega)
   omega
@@ -1461,7 +1461,7 @@ theorem Execution.callInvariant_of_run [DecidablePred (· ∈ J)] {Δ : ℕ} {an
           PinPresetFacts preset ∧
           -- And from Gloas the anchor's room covers one more epoch, the one after the horizon.
           (.glamsterdam ≤ fork → anchorState.validators.data.size +
-            preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+            maxPendingDepositsPerEpoch preset *
               (horizon.toNat + 1 - (getCurrentEpoch anchorState).toNat) ≤
             preset.VALIDATOR_REGISTRY_LIMIT.toNat)))
     -- An assumption the anchor store does not check: the latest header has the block's slot.
@@ -1942,7 +1942,7 @@ theorem Execution.confirmedRoot_covers [DecidablePred (· ∈ J)] {Δ : ℕ} {an
           PinPresetFacts preset ∧
           -- And from Gloas the anchor's room covers one more epoch, the one after the horizon.
           (.glamsterdam ≤ fork → anchorState.validators.data.size +
-            preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+            maxPendingDepositsPerEpoch preset *
               (horizon.toNat + 1 - (getCurrentEpoch anchorState).toNat) ≤
             preset.VALIDATOR_REGISTRY_LIMIT.toNat)))
     -- An assumption the anchor store does not check: the latest header has the block's slot.
@@ -2156,7 +2156,7 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
           PinPresetFacts preset ∧
           -- And from Gloas the anchor's room covers one more epoch, the one after the horizon.
           (.glamsterdam ≤ fork → anchorState.validators.data.size +
-            preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+            maxPendingDepositsPerEpoch preset *
               (horizon.toNat + 1 - (getCurrentEpoch anchorState).toNat) ≤
             preset.VALIDATOR_REGISTRY_LIMIT.toNat)))
     -- An assumption on the run: the anchor's latest header is the anchor block's.
@@ -2229,7 +2229,7 @@ theorem Execution.confirmedRoot_covers_of_lt_pq [DecidablePred (· ∈ J)] {Δ :
   -- With the anchor before PQ, the anchor is then before Izar.
   have before : fork < .izar := Nat.lt_of_not_le fun izar => Nat.not_le_of_lt early (atPq izar)
   exact (e.confirmedRoot_covers pre
-      (pre.registrationsPossessed_of_uncrossed (.of_lt_izar before)) bls anchorGenesis sync
+      (pre.registrationsPossessed_of_lt_izar before) bls anchorGenesis sync
       slots minLookahead exitWindow ring
     room weights supply ringWindow
     -- The windows and the counts are given for every parent, those from the anchor on among them.

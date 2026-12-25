@@ -69,8 +69,8 @@ theorem processBlock_balance_rise_le {fork : Fork} (pq : .pq ≤ fork)
         if i = block.proposerIndex.toNat then credit + newlySlashedShare s t else 0 := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
-  obtain ⟨paid, conv, slashed, keys, sync, other, slash, deposit, proposer, credit, share,
-    ledger, -, -, credited, undeposited, keysCount, -, -, newly, syncs, -, noShare, -,
+  obtain ⟨paid, late, conv, slashed, keys, sync, other, slash, deposit, proposer, credit, share,
+    ledger, -, -, -, -, credited, undeposited, keysCount, -, -, newly, syncs, -, noShare, -,
     flagged, -, -, -⟩ := BlockCredits.block_balances sets matched ok
   refine ⟨credit, flagged, fun i => ?_⟩
   split

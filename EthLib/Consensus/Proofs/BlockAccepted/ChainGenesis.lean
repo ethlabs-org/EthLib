@@ -61,7 +61,9 @@ structure ValidNextBlockOfHistory {fork : Fork} (config : Config) (limits : Bloc
       -- When the transition validates its result, the signature and the state root count too.
       (validateResult = true → ValidEnvelope config .bls engine state signed) ∧
       -- From PQ the candidates of the orbit are within the active stake.
-      (.pq ≤ fork → TotalActiveFloor config state)
+      (.pq ≤ fork → TotalActiveFloor config state) ∧
+      -- From Izar the slashings name no validator with a derived key, for which nobody can sign.
+      SlashesUnderived state signed.message.body
 
 /-- Each block of a list is valid after the ones before it, on a history from genesis. -/
 def ValidBlocksOfHistory (config : Config) (limits : BlockLimits) (least : Nat)
@@ -193,19 +195,25 @@ private theorem validBlocks_of_history {engine : ∀ fork, ExecutionEngine Prese
       ⟨(grows _ _).1.trans spentLe.1, (grows _ _).2.trans spentLe.2⟩
     refine ⟨next.validNextBlock member numbers genesis run holds chain priorLe
       (within ⟨fork, signed⟩ List.mem_cons_self), fun after ok => ?_⟩
-    refine ih (.block chain next.bounded next.ends (fun pq advanced advancedOk => ?_) ok) spentLe
-      (fun other member => within other (List.mem_cons_of_mem _ member)) (later after ok)
     -- The slots before the block reach the state on which the block is valid.
-    have slotsOk : processSlotsAcross config .bls reached signed.message.slot =
-        .ok ⟨fork, advanced⟩ := by
+    have slotsOk {advanced : BeaconState Preset.mainnet fork}
+        (advancedOk : advanceSlotsAcross config .bls
+          (signed.message.slot.toNat - reached.state.slot.toNat) reached = .ok ⟨fork, advanced⟩) :
+        processSlotsAcross config .bls reached signed.message.slot = .ok ⟨fork, advanced⟩ := by
       have ensured : ensure (reached.state.slot < signed.message.slot)
           (TransitionError.slotNotAfter signed.message.slot reached.state.slot) = .ok () :=
         ensure_ok_iff.mpr next.later
       simp only [processSlotsAcross, ensured, bind, Except.bind]
       exact advancedOk
-    obtain ⟨-, state, same, -, -, floor⟩ := next.valid _ slotsOk
-    cases same
-    exact floor pq
+    refine ih (.block chain next.bounded next.ends (fun pq advanced advancedOk => ?_)
+      (fun _ advanced advancedOk => ?_) ok) spentLe
+      (fun other member => within other (List.mem_cons_of_mem _ member)) (later after ok)
+    · obtain ⟨-, state, same, -, -, floor, -⟩ := next.valid _ (slotsOk advancedOk)
+      cases same
+      exact floor pq
+    · obtain ⟨-, state, same, -, -, -, underived⟩ := next.valid _ (slotsOk advancedOk)
+      cases same
+      exact underived
 
 /-- The bounds on the numbers of a state where a window of 4015 epochs starts, and of its blocks.
 

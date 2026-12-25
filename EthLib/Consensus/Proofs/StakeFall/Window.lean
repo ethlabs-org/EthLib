@@ -52,17 +52,29 @@ The floor is the smaller of the balance and the cap.
 
 Only penalties and queued partial withdrawals can lower that floor after the change.
 
-At `y` the validator cannot withdraw in full. It may have exited, unless it is slashed. -/
+At `y` the validator cannot withdraw in full. It may have exited, unless it is slashed.
+
+No late registration may be able to take it, as `run_floor_of_withdrawable` asks. -/
 theorem run_effective_le_level_of_withdrawable {g R z y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- A run goes from `g` to `R`, then to `z`, then to `y`.
     (history : Run config checks g R) (pre : Run config checks R z) (after : Run config checks z y)
+    -- The state `R` is at Izar or later, the preset orders its caps, and the registry of `y` fits.
     (pq : .pq ≤ R.fork) (caps : CapOrder preset) (within : y.state.RegistryWithinLimit)
+    -- The position `i` is in the registry of `R`.
     {i : Nat} (inside : i < R.state.validators.data.size)
+    -- At `y` the validator at `i` cannot withdraw yet, and if it is slashed it has not exited yet.
     (unwithdrawn : ∀ w, y.state.validators.data[i]? = some w →
       getCurrentEpoch y.state < w.withdrawableEpoch ∧
         (w.slashed = true → getCurrentEpoch y.state < w.exitEpoch))
+    -- No late registration can take the balance of the validator at `i` of `R`.
+    (underived : ∀ v, R.state.validators.data[i]? = some v → Unclaimable v)
+    -- The current epoch of `z` is at most `high + 1`.
     {high : Nat} (cover : (getCurrentEpoch z.state).toNat ≤ high + 1)
+    -- The run from `R` to `z` replays to the balance events `events`.
     {events : List (BalanceEvent preset)} (replayed : pre.balanceEvents high = .ok events) :
+    -- The effective balance at `z` is at most the one at `R`, or the floor at `z` plus the charges.
     effectiveAt z i ≤ max (effectiveAt R i)
       (min (actualBalanceAt z i) (capAt z i) + charged i events) := by
   induction pre generalizing events with
@@ -80,29 +92,50 @@ theorem run_effective_le_level_of_withdrawable {g R z y : ForkedBeaconState pres
       obtain ⟨earlier, earlierOk, added, addedOk, rfl⟩ := replayed
       have prior := ih ((Run.nil.snoc step).append after) covered earlierOk
       have floor := run_floor_of_withdrawable genesis (history.append pre) (Run.nil.snoc step)
-        after forkM caps within insideM unwithdrawn (Nat.le_refl _) cover (events := added)
+        after forkM caps within insideM unwithdrawn (fun v found => by
+          obtain ⟨start, atStart⟩ : ∃ start, R.state.validators.data[i]? = some start :=
+            ⟨_, Array.getElem?_eq_getElem inside⟩
+          exact (underived start atStart).of_run pre (Nat.le_trans (by decide) pq) atStart found)
+        (Nat.le_refl _) cover (events := added)
         (by simp [Run.balanceEvents, covered, addedOk, bind, Except.bind, pure, Except.pure])
       rw [charged_append]
       omega
     · -- The step sets the effective balance within the floor.
       exact Nat.le_trans funded (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_max_right _ _))
 
-/-- `run_effective_le_level_of_withdrawable` for a stayer, which exits after the epoch of `y`. -/
+/-- `run_effective_le_level_of_withdrawable` for a stayer, which exits after the epoch of `y`.
+
+At `R` every unslashed holder of a derived key has exited, as `run_floor` asks. -/
 theorem run_effective_le_level {g R z y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- A run goes from `g` to `R`, then to `z`, then to `y`.
     (history : Run config checks g R) (pre : Run config checks R z) (after : Run config checks z y)
+    -- The state `R` is at Izar or later, the preset orders its caps, and the registry of `y` fits.
     (pq : .pq ≤ R.fork) (caps : CapOrder preset) (within : y.state.RegistryWithinLimit)
+    -- The position `i` is in the registry of `R`.
     {i : Nat} (inside : i < R.state.validators.data.size)
+    -- At `y` the validator at `i` has not exited yet.
     (stays : ∀ w, y.state.validators.data[i]? = some w → getCurrentEpoch y.state < w.exitEpoch)
+    -- At `R` each unslashed holder of a derived key has exited.
+    (derivedExited : DerivedKeysExited R.state)
+    -- The current epoch of `z` is at most `high + 1`.
     {high : Nat} (cover : (getCurrentEpoch z.state).toNat ≤ high + 1)
+    -- The run from `R` to `z` replays to the balance events `events`.
     {events : List (BalanceEvent preset)} (replayed : pre.balanceEvents high = .ok events) :
+    -- The effective balance at `z` is at most the one at `R`, or the floor at `z` plus the charges.
     effectiveAt z i ≤ max (effectiveAt R i)
+      -- The charges are the penalties and the partial withdrawals of `i`.
       (min (actualBalanceAt z i) (capAt z i) + (penalties i events + partials i events)) := by
   rw [← charged_eq]
   have orderedY := ((history.append (pre.append after)).invariant genesis.invariant).exitsOrdered
   exact run_effective_le_level_of_withdrawable genesis history pre after pq caps within inside
     (fun w read => ⟨UInt64.lt_of_lt_of_le (stays w read)
-      (orderedY w (Array.mem_of_getElem? read)), fun _ => stays w read⟩) cover replayed
+      (orderedY w (Array.mem_of_getElem? read)), fun _ => stays w read⟩)
+    (fun v found => derivedExited.unclaimable found (UInt64.lt_of_le_of_lt
+      (currentEpoch_le_of_chainSteps (pre.append after).chainSteps)
+      (exit_after (pre.append after) pq stays found)))
+    cover replayed
 
 /-- What recorded passes take from position `i` beyond penalties and queued partial withdrawals.
 
@@ -314,16 +347,28 @@ The excess is not zero only if the effective balance at `R` exceeds its cap.
 
 At `y` the effective balance is at least the floor less the upward band, or at least its cap.
 
-The registry at `y` must be within its limit, as the sweep reads it. -/
+The registry at `y` must be within its limit, as the sweep reads it.
+
+At `R` every holder of a derived key has exited, as `run_floor` asks. -/
 theorem window_fall_charged {g R y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- A run goes from `g` to `R` and on to `y`, and `R` is at Izar or later.
     (history : Run config checks g R) (seg : Run config checks R y) (pq : .pq ≤ R.fork)
+    -- The preset orders its caps, and both `R` and `y` are within the bands of hysteresis.
     (caps : CapOrder preset) (atR : Hysteresis R.state) (atY : Hysteresis y.state)
+    -- The registry of `y` is within its limit.
     (within : y.state.RegistryWithinLimit)
     {events : List (BalanceEvent preset)}
+    -- The run from `R` to `y` replays to the balance events `events`.
     (replayed : seg.balanceEvents (getCurrentEpoch y.state).toNat = .ok events)
+    -- At `R` each unslashed holder of a derived key has exited.
+    (derivedExited : DerivedKeysExited R.state)
+    -- The position `i` is in the registry of `R`, and it is active at `y`.
     {i : Nat} (inside : i < R.state.validators.data.size) (stays : activeAt y i) :
+    -- The effective balance at `i` falls from `R` to `y` by at most the charges below.
     effectiveAt R i ≤
+      -- They are its penalties, its partials, the window term and its sweep excess at `R`.
       effectiveAt y i + penalties i events + partials i events + windowTerm preset +
         openingSweepExcessAt R i := by
   have exits : ∀ w, y.state.validators.data[i]? = some w →
@@ -331,8 +376,8 @@ theorem window_fall_charged {g R y : ForkedBeaconState preset}
     simp only [activeAt, read, Option.any_some, isActiveValidator, Bool.and_eq_true,
       decide_eq_true_eq] at stays
     exact stays.2
-  have floor := run_floor genesis history seg .nil pq caps within inside exits (Nat.le_refl _)
-    (by omega) replayed
+  have floor := run_floor genesis history seg .nil pq caps within inside exits derivedExited
+    (Nat.le_refl _) (by omega) replayed
   rw [charged_eq] at floor
   have matchedR := (history.invariant genesis.invariant).balancesMatch
   have matchedY := ((history.append seg).invariant genesis.invariant).balancesMatch
@@ -377,22 +422,35 @@ A faller that ends at its cap must be active at `y`, and adds its sweep excess a
 
 Its credits do not enter: they can stay above a lowered cap, where the effective balance ends.
 
-Each faller adds the two bands once, whatever the number of epochs. -/
+Each faller adds the two bands once, whatever the number of epochs.
+
+At `R` every holder of a derived key has exited, as `run_floor` asks. -/
 theorem window_fall_sum {g R y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- A run goes from `g` to `R` and on to `y`, and `R` is at Izar or later.
     (history : Run config checks g R) (seg : Run config checks R y) (pq : .pq ≤ R.fork)
+    -- The preset orders its caps, and both `R` and `y` are within the bands of hysteresis.
     (caps : CapOrder preset) (atR : Hysteresis R.state) (atY : Hysteresis y.state)
+    -- The registry of `y` is within its limit.
     (within : y.state.RegistryWithinLimit)
     {events : List (BalanceEvent preset)}
+    -- The run from `R` to `y` replays to the balance events `events`.
     (replayed : seg.balanceEvents (getCurrentEpoch y.state).toNat = .ok events)
-    (S : Finset Nat)
+    -- At `R` each unslashed holder of a derived key has exited, and `S` is a set of positions.
+    (derivedExited : DerivedKeysExited R.state) (S : Finset Nat)
+    -- Each faller of `S` that is at its cap at `y` is active at `y`.
     (members : ∀ i ∈ fallersIn S R y, capAt y i ≤ effectiveAt y i → activeAt y i) :
+    -- On the left: the balances of `S` at `R`, and the credits of fallers below their cap at `y`.
     ∑ i ∈ S, effectiveAt R i +
         ∑ i ∈ fallersIn S R y, (if effectiveAt y i < capAt y i then credits i events else 0) ≤
+      -- They are at most the balances of `S` at `y` and the charges of the fallers.
       ∑ i ∈ S, effectiveAt y i +
+        -- Each faller pays its penalties, its partials, and its other debits or its sweep excess.
         ∑ i ∈ fallersIn S R y, (penalties i events + partials i events +
           (if effectiveAt y i < capAt y i then otherDebits i events
             else openingSweepExcessAt R i)) +
+        -- Each faller also pays the window term.
         windowTerm preset * (fallersIn S R y).card := by
   have fallen : ∑ i ∈ fallersIn S R y,
         (effectiveAt R i + (if effectiveAt y i < capAt y i then credits i events else 0)) ≤
@@ -411,8 +469,8 @@ theorem window_fall_sum {g R y : ForkedBeaconState preset}
           have : effectiveAt R i = 0 := by
             simp [effectiveAt, Array.getElem?_eq_none (Nat.le_of_not_lt outside)]
           omega
-        have one := window_fall_charged genesis history seg pq caps atR atY within replayed inside
-          (members i member (Nat.le_of_not_lt atCap))
+        have one := window_fall_charged genesis history seg pq caps atR atY within replayed
+          derivedExited inside (members i member (Nat.le_of_not_lt atCap))
         omega
   have kept : ∑ i ∈ S.filter (fun i => ¬ effectiveAt y i < effectiveAt R i), effectiveAt R i ≤
       ∑ i ∈ S.filter (fun i => ¬ effectiveAt y i < effectiveAt R i), effectiveAt y i :=
@@ -482,19 +540,31 @@ theorem window_rise_sum {g R y : ForkedBeaconState preset}
 
 Each faller also adds its sweep excess at `R`.
 
-Neither credits nor other debits enter: this is the form for the stayers of a core. -/
+Neither credits nor other debits enter: this is the form for the stayers of a core.
+
+At `R` every holder of a derived key has exited, as `run_floor` asks. -/
 theorem window_fall_charged_sum {g R y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state.
     (genesis : Genesis (config := config) (checks := checks) g)
+    -- A run goes from `g` to `R` and on to `y`, and `R` is at Izar or later.
     (history : Run config checks g R) (seg : Run config checks R y) (pq : .pq ≤ R.fork)
+    -- The preset orders its caps, and both `R` and `y` are within the bands of hysteresis.
     (caps : CapOrder preset) (atR : Hysteresis R.state) (atY : Hysteresis y.state)
+    -- The registry of `y` is within its limit.
     (within : y.state.RegistryWithinLimit)
     {events : List (BalanceEvent preset)}
+    -- The run from `R` to `y` replays to the balance events `events`.
     (replayed : seg.balanceEvents (getCurrentEpoch y.state).toNat = .ok events)
-    (S : Finset Nat)
+    -- At `R` each unslashed holder of a derived key has exited, and `S` is a set of positions.
+    (derivedExited : DerivedKeysExited R.state) (S : Finset Nat)
+    -- Each member of `S` is in the registry of `R` and active at `y`.
     (members : ∀ i ∈ S, i < R.state.validators.data.size ∧ activeAt y i) :
+    -- The effective balances of `S` fall from `R` to `y` by at most the charges of its fallers.
     ∑ i ∈ S, effectiveAt R i ≤
       ∑ i ∈ S, effectiveAt y i +
+        -- Each faller pays its penalties and its partials.
         ∑ i ∈ fallersIn S R y, (penalties i events + partials i events) +
+        -- Each faller also pays the window term and its sweep excess at `R`.
         windowTerm preset * (fallersIn S R y).card +
         ∑ i ∈ fallersIn S R y, openingSweepExcessAt R i := by
   have fallen : ∑ i ∈ fallersIn S R y, effectiveAt R i ≤
@@ -504,7 +574,7 @@ theorem window_fall_charged_sum {g R y : ForkedBeaconState preset}
     Finset.sum_le_sum fun i member => by
       obtain ⟨inS, -⟩ := Finset.mem_filter.mp member
       have one := window_fall_charged genesis history seg pq caps atR atY within replayed
-        (members i inS).1 (members i inS).2
+        derivedExited (members i inS).1 (members i inS).2
       omega
   have kept : ∑ i ∈ S.filter (fun i => ¬ effectiveAt y i < effectiveAt R i), effectiveAt R i ≤
       ∑ i ∈ S.filter (fun i => ¬ effectiveAt y i < effectiveAt R i), effectiveAt y i :=

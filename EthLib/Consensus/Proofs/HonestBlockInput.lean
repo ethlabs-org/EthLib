@@ -359,7 +359,8 @@ private theorem processParentExecutionPayload_honest
   -- A full parent checks the root of its requests, which are empty, then settles its payment.
   · unfold processParentExecutionPayload applyParentExecutionPayload processParentRequests
     by_cases heze : .hegota ≤ fork <;>
-      simp [full, honest.parentRequestsRoot gloas full,
+      simp [full, honest.parentRequestsRoot gloas full, ExecutionRequests.appliedDeposits,
+        ExecutionRequests.appliedBuilderDeposits,
         processParentPqRegistrations, heze, (fun h => (pqEmpty h).1),
         (fun h => (pqEmpty h).2), ensure, deposits, withdrawals, consolidations,
         builderDeposits, exits, settledOk, liftAccessor, writeCircular, sphr,

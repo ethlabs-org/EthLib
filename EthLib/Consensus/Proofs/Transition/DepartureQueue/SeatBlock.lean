@@ -347,8 +347,8 @@ private theorem parentPayload_calls_pq {fork : Fork}
       (∀ called ∈ cons, getConsolidationChurnLimit config s = .ok called.call.rate) := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
     ⟨-, settled, deposited, withdrawn, consolidated, builderDeposited, exited,
-      validatorRegistrations, builderRegistrations, bits, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, -, -, rfl⟩
+      registered, bits, settledOk, depositsOk, withdrawalsOk, consolidationsOk, buildersOk, exitsOk,
+      registeredOk, -, rfl⟩
   -- An empty parent runs no request.
   · exact ⟨[], [], .refl _, .of_data rfl, .nil _ _, .nil _ _, by simp, by simp⟩
   -- The payment, the deposit requests and the withdrawal requests.
@@ -398,13 +398,20 @@ private theorem parentPayload_calls_pq {fork : Fork}
     .fold (fun _ _ _ step => by
       obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders step
       exact .of_same electra rfl rfl rfl ⟨rfl, rfl⟩) exitsOk
-  have recordedSites : IndexedPqExitSites config electra exited { exited with
-      validatorPqRegistrations := validatorRegistrations
-      builderPqRegistrations := builderRegistrations
+  -- A late registration writes one balance and the queue of pending deposits.
+  have registeredSites : IndexedPqExitSites config electra exited registered :=
+    processParentPqRegistrations_of (IndexedPqExitSites config electra) IndexedPqExitSites.refl
+      (fun one two => one.trans two)
+      (fun _ _ _ => .of_same electra rfl rfl rfl ⟨rfl, rfl⟩)
+      (fun run => by
+        obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+        exact .of_same electra rfl rfl rfl ⟨rfl, rfl⟩) registeredOk
+  have recordedSites : IndexedPqExitSites config electra registered { registered with
       executionPayloadAvailability := fun _ => ⟨bits⟩
       latestBlockHash := fun _ => (s.latestExecutionPayloadBid gloas).blockHash } :=
     .of_same electra rfl rfl rfl ⟨rfl, rfl⟩
-  obtain ⟨second, -⟩ := (builderSites.trans (builderExitSites.trans recordedSites)) consIndexable
+  obtain ⟨second, -⟩ := (builderSites.trans (builderExitSites.trans
+    (registeredSites.trans recordedSites))) consIndexable
   obtain ⟨early, earlyTrace, earlyCoverage, earlyRates⟩ := first.calls
   obtain ⟨late, lateTrace, lateCoverage, lateRates⟩ := second.calls
   have toConsolidated := first.kept.trans consPrefix

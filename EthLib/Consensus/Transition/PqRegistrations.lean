@@ -106,6 +106,62 @@ def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
   return writeValidatorPqRegistration state heze
     ⟨validatorIndex, Vector.replicate 80 0, targetIndex, request.sweepThreshold, state.slot⟩
 
+/-- The withdrawal credentials of the pending deposit of a late registration.
+
+They are the compounding prefix, the sweep threshold in little-endian order and 9 zero bytes.
+
+The execution address of the old validator ends them. -/
+def lateRegistrationCredentials (sweepThreshold : UInt16) (address : ExecutionAddress) : Bytes32 :=
+  COMPOUNDING_WITHDRAWAL_PREFIX ++ #v[sweepThreshold.toUInt8, (sweepThreshold >>> 8).toUInt8] ++
+    Vector.replicate 9 (0 : UInt8) ++ address
+
+/-- The pending deposit that moves a balance to a late registration's key, at a slot.
+
+Its signature field holds the VRF root of the new validator and 56 zero bytes. -/
+def lateRegistrationDeposit (request : ValidatorPQRegistrationRequest) (address : ExecutionAddress)
+    (balance : Gwei) (slot : Slot) : PendingDeposit where
+  pubkey := requestPubkey (pqKey request.pqData)
+  withdrawalCredentials := lateRegistrationCredentials request.sweepThreshold address
+  amount := balance
+  signature := request.pqData.extract 40 80 ++ Vector.replicate 56 (0 : UInt8)
+  slot := slot
+
+/-- Izar `process_validator_pq_registration_request`: the state after a late registration.
+
+It serves a validator that the upgrade left without a registered key, and so exited.
+
+The whole balance moves to a pending deposit for the new key, which later creates a validator.
+
+A request that fails a condition changes nothing. -/
+def processValidatorPqRegistrationRequestIzar (state : BeaconState preset fork)
+    (pq : .pq ≤ fork) (request : ValidatorPQRegistrationRequest) :
+    Except TransitionError (BeaconState preset fork) := do
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+  -- Only a validator without a registered key holds the key derived from its BLS key.
+  let some position := findValidatorByPubkey state
+      (requestPubkey (computeLegacyXmssPubkey request.validatorPubkey.bytes))
+    | return state
+  let validatorIndex ← liftAccessor (liftArith (ofNatChecked position.val))
+  let validator := state.validators.data[position]
+  -- The request comes from the execution address of the validator.
+  unless validator.executionAddress == request.sourceAddress do return state
+  -- The validator is not slashed.
+  if validator.slashed then return state
+  -- Its balance can activate the new validator.
+  let balance ← liftAccessor (getBalance state validatorIndex)
+  if balance < preset.MIN_ACTIVATION_BALANCE then return state
+  -- The sweep cannot withdraw effective balance.
+  let sweepThreshold ← liftAccessor (liftArith
+    (mulChecked request.sweepThreshold.toUInt64 preset.EFFECTIVE_BALANCE_INCREMENT))
+  if sweepThreshold < validator.effectiveBalance then return state
+  -- The request is not a consolidation.
+  if pqConsolidation request.pqData then return state
+  -- No validator and no pending deposit holds the new key.
+  let deposit := lateRegistrationDeposit request validator.executionAddress balance state.slot
+  if (findValidatorByPubkey state deposit.pubkey).isSome then return state
+  if (state.pendingDeposits electra).data.any (·.pubkey == deposit.pubkey) then return state
+  liftAccessor do addPendingDeposit (← state.setBalance validatorIndex 0) electra deposit
+
 /-- From Heze: the state after a builder PQ registration request.
 
 The builder must not have started to exit.

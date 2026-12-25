@@ -645,6 +645,8 @@ private theorem queuedKeys_processEpoch (early : fork < .glamsterdam)
     case justification => simp [EpochStage.middleStages, EpochStage.tailStages] at member
     case pendingDeposits =>
       simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
+      rw [processPendingDepositsAtFork_of_before config checks _ _
+        (Nat.lt_trans early (by decide))] at edge
       refine ⟨(frame_processPendingDeposits edge).finalized, ?_,
         queuedKeys_processPendingDeposits (Nat.lt_trans early (by decide)) edge⟩
       obtain ⟨run, rfl⟩ := processPendingDeposits_applied edge

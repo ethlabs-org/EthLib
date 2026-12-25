@@ -342,8 +342,14 @@ private theorem of_epochStageEdge {stage : EpochStage}
   case pendingDeposits =>
     simp only [EpochStage.Edge] at ok
     split at ok
-    · exact processPendingDeposits_of (CredentialMoves P) refl (fun one two => one.trans two)
-        (fun ok => of_applyPendingDeposit ok) (fun _ _ _ => of_data rfl) ok
+    · unfold processPendingDepositsAtFork at ok
+      split at ok
+      · exact processPendingDepositsIzar_of (CredentialMoves P) refl
+          (fun one two => one.trans two)
+          (fun added => of_push (addValidatorToRegistry_validators_eq_push added))
+          (fun _ _ _ => of_data rfl) ok
+      · exact processPendingDeposits_of (CredentialMoves P) refl (fun one two => one.trans two)
+          (fun ok => of_applyPendingDeposit ok) (fun _ _ _ => of_data rfl) ok
     · exact ok ▸ refl _
   case effectiveBalances => exact of_processEffectiveBalanceUpdates ok
   case pendingConsolidations =>

@@ -1081,6 +1081,17 @@ private theorem DownZ.foldlM {index : Nat} {α ε : Type}
     (computed : items.foldlM step state = .ok after) : DownZ index state after :=
   foldlM_ok_rel (DownZ index) (DownZ.refl index) DownZ.trans each computed
 
+/-- A late registration sets one balance to zero, so it keeps every balance from rising. -/
+theorem down_lateRegistration {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest}
+    (run : LateRegistration state pq request after) (index : Nat) :
+    BalanceDown index state after := by
+  have lowered := down_setBalance run.zeroedOk (fun _ _ => UInt64.zero_le) index
+  obtain ⟨_, zeroed⟩ := setBalance_ok run.zeroedOk
+  obtain ⟨_, queued⟩ := addPendingDeposit_eq run.queuedOk
+  rw [zeroed] at lowered queued
+  rw [queued]
+  exact lowered
+
 /-- From Gloas, the payload of the parent keeps a balance from rising and keeps the fields.
 
 It also writes a score only as a zero. -/
@@ -1112,8 +1123,60 @@ private theorem fixedZ_processParentExecutionPayload {gloas : .glamsterdam ≤ f
     exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
   · obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
     exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
-  obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
-  exact ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩
+  -- A late registration sets one balance to zero.
+  exact processParentPqRegistrations_of (DownZ index) (DownZ.refl index) DownZ.trans
+    (fun _ _ _ => ⟨BalanceDown.of_balances rfl, FixedZ.of_eq⟩) (fun run =>
+      ⟨down_lateRegistration run index, by
+        obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+        exact FixedZ.of_eq⟩) last
+
+/-- No PQ registration request of a payload can take the balance of a validator with a key.
+
+From Izar such a request names a validator by the key derived from its BLS key.
+
+Before Izar no registration moves a balance, so nothing is asked. -/
+def ExecutionRequests.NoLateRegistration (key : Cryptography.Bls.BLSPubkey)
+    (requests : ExecutionRequests preset fork) : Prop :=
+  ∀ pq : .pq ≤ fork,
+    ∀ request ∈ (requests.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data,
+      requestPubkey (computeLegacyXmssPubkey request.validatorPubkey.bytes) ≠ key
+
+/-- The PQ registration requests of a payload keep a balance whose validator none of them names.
+
+They keep that of a slashed validator too, since a late registration needs an unslashed one.
+
+A position without a validator keeps its balance too. -/
+theorem processParentPqRegistrations_balance {requests : ExecutionRequests preset fork}
+    (computed : processParentPqRegistrations state requests = .ok after) {index : Nat}
+    (unnamed : ∀ validator, state.validators.data[index]? = some validator →
+      validator.slashed = false → requests.NoLateRegistration validator.pubkey) :
+    after.balances.data[index]? = state.balances.data[index]? := by
+  by_cases pq : .pq ≤ fork
+  · unfold processParentPqRegistrations at computed
+    rw [dite_eq_right fun heze => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt heze.2),
+      dite_eq_left pq, ← Array.foldlM_toList] at computed
+    refine (foldlM_ok_invariant_of_mem (fun s => s.validators = state.validators ∧
+      s.balances.data[index]? = state.balances.data[index]?) (fun s request t member held ok => ?_)
+      ⟨rfl, rfl⟩ computed).2
+    rcases processValidatorPqRegistrationRequestIzar_cases ok with rfl | ⟨⟨run⟩⟩
+    · exact held
+    refine ⟨run.validators_eq.trans held.1, Eq.trans ?_ held.2⟩
+    have other : run.position.val ≠ index := by
+      rintro rfl
+      have found := run.found
+      simp only [findValidatorByPubkey] at found
+      have named : s.validators.data[run.position].pubkey =
+          requestPubkey (computeLegacyXmssPubkey request.validatorPubkey.bytes) := by
+        simpa using (Array.findFinIdx?_eq_some_iff.mp found).1
+      have atState : state.validators.data[run.position.val]? =
+          some s.validators.data[run.position] := by
+        rw [← held.1]
+        exact Array.getElem?_eq_getElem run.position.isLt
+      exact unnamed _ atState run.notSlashed pq request (Array.mem_toList_iff.mp member) named.symm
+    obtain ⟨i, inside, _, rfl, same, -⟩ := run.after_eq
+    exact Array.getElem?_set_ne inside (same ▸ other)
+  · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq (Nat.lt_of_not_le pq) computed
+    rfl
 
 /-- From Gloas, the payload of the parent keeps a balance from rising, and keeps the fields. -/
 theorem down_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}

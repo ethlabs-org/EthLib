@@ -4404,8 +4404,8 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (Â
     sound caller callerUpToDate headNode slotOk beginOk timeEq blockOk parentOk
     sourceOk boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned
     increment supportOk discountOk adversaryOk margin callerTime sourceReads reserve bounded roots
-    unslashed ceiling parameters genesis pre (pre.registrationsPossessed_of_uncrossed
-      (.of_lt_izar (Nat.lt_trans preGloas (by decide)))) heldEarly enough terminal rootCovers
+    unslashed ceiling parameters genesis pre (pre.registrationsPossessed_of_lt_izar
+      ((Nat.lt_trans preGloas (by decide)))) heldEarly enough terminal rootCovers
       headDescends
     historicalBelow callerEpochOk historicalEpochOk near epochStartOk epochStartTimeOk historyCovers
     receiver atTime upToDate known finality receiverHeadOk receiverParent stateOk currentOk

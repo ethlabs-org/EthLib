@@ -8,6 +8,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.Supporters
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.DutySupport
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Sets
 public import EthLib.Consensus.Proofs.Transition.FfgJustification
+public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
 
 /-!
 # Observations for historical-anchor transport
@@ -134,6 +135,23 @@ theorem SourceWindowReadsAbove.of_le {parentRoot : Root} {parent : BeaconBlock p
 def HonestStoreEpochsBounded (horizon : Epoch) (last : Nat) : Prop :=
   ∀ w ∈ J, ∀ k epoch, (e.world k).time ≤ last →
     ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch → epoch ≤ horizon
+
+/-- **No chain that an honest call reads applies a registration for a Keccak digest.**
+
+Take the head state that an honest store pulls up by `last`, and any run from `g` to it.
+
+Every registration that the run applies satisfies `Run.RegistrationsPossessed`.
+
+The registration contract (EIP-8483) checks a proof of possession, which gives this.
+
+It extends the premise on the run to the anchor to the blocks after it.
+
+So no late registration takes the balance of a validator with duties. -/
+def HonestRegistrationsPossessed (g : ForkedBeaconState preset) (last : Nat) : Prop :=
+  ∀ u ∈ J, ∀ (n : Nat) (head : Root) (pulled : BeaconState preset fork),
+    (e.world n).time ≤ last →
+    ((e.world n).state u).getPulledUpHeadState config head = .ok pulled →
+    ∀ run : Run config checks g ⟨fork, pulled⟩, run.RegistrationsPossessed
 
 /-- A vote below a known block, with a slot in the window of the store's head after that block.
 

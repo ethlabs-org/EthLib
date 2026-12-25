@@ -155,6 +155,10 @@ structure StartRoom (config : Config) (state : BeaconState preset fork)
   /-- The slots of that period fit 64 bits. -/
   period : fork < .hegota →
     preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64
+  /-- From Izar the largest sweep threshold of a late registration fits 64 bits, in Gwei.
+
+  On mainnet that threshold is 65,535 ETH, far below the limit. -/
+  threshold : .pq ≤ fork → 65535 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64
 
 /-- **The steps of a valid block before its operations succeed**, once its requests do. -/
 theorem operationsInput_exists_of_valid [LawfulSszType (BeaconBlockBody preset fork)]
@@ -182,6 +186,7 @@ theorem operationsInput_exists_of_valid [LawfulSszType (BeaconBlockBody preset f
     ∃ input, OperationsInput config checks engine state block input := by
   obtain ⟨parented, parentOk, hash⟩ := processParentExecutionPayload_exists_ok (checks := checks)
     slots parent room.builders requests room.validators
+    (fun pq => ⟨room.invariant.balancesMatch, room.threshold pq⟩)
   obtain ⟨headed, headedOk⟩ := processBlockHeader_exists_ok header parentOk
   obtain ⟨_, found, -⟩ := header.unslashed
   have nonempty : 0 < state.validators.data.size := Nat.lt_of_le_of_lt (Nat.zero_le _)

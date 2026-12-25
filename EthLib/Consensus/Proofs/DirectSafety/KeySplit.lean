@@ -524,14 +524,14 @@ private theorem call_pair_bound {g x a b : ForkedBeaconState preset}
       positionDrift x ⟨one.before.fork, one.cached⟩ +
       positionDrift x ⟨two.before.fork, two.cached⟩ := by
   have uniqueX : PubkeysDistinct x.state := shared.pubkeysDistinct_of_keys genesis
-    possessedA.of_append
+    possessedA.applied.of_append
     keysA.of_append
   have uniqueA : PubkeysDistinct one.cached :=
-    one.toEpochCall.pubkeysDistinct_of_keys genesis possessedA keysA
+    one.toEpochCall.pubkeysDistinct_of_keys genesis possessedA.applied keysA
   have uniqueB : PubkeysDistinct two.cached :=
-    two.toEpochCall.pubkeysDistinct_of_keys genesis possessedB keysB
-  have recentA := quorum_voters_recent _ parameters genesis one possessedA keysA
-  have recentB := quorum_voters_recent _ parameters genesis two possessedB keysB
+    two.toEpochCall.pubkeysDistinct_of_keys genesis possessedB.applied keysB
+  have recentA := quorum_voters_recent _ parameters genesis one possessedA.applied keysA
+  have recentB := quorum_voters_recent _ parameters genesis two possessedB.applied keysB
   -- Removing slashed keys from the denominator keeps a quorum, and positions weigh as their keys.
   have quorumA : 2 * Models.stake (positionWeight one.cached)
       (positionsOf one.cached (refKeys one.cached)) ≤
@@ -541,7 +541,7 @@ private theorem call_pair_bound {g x a b : ForkedBeaconState preset}
       stake_positionsOf uniqueA (keys := one.voters) fun key member =>
         present_of_mem_keysAt member]
     exact (Nat.mul_le_mul_left 2 (Models.stake_mono (refKeys_subset_justificationKeys _))).trans
-      (quorum_count _ genesis enoughA one withinOne possessedA keysA)
+      (quorum_count _ genesis enoughA one withinOne possessedA.applied keysA)
   have quorumB : 2 * Models.stake (positionWeight two.cached)
       (positionsOf two.cached (refKeys two.cached)) ≤
       3 * Models.stake (positionWeight two.cached) (positionsOf two.cached two.voters) := by
@@ -550,7 +550,7 @@ private theorem call_pair_bound {g x a b : ForkedBeaconState preset}
       stake_positionsOf uniqueB (keys := two.voters) fun key member =>
         present_of_mem_keysAt member]
     exact (Nat.mul_le_mul_left 2 (Models.stake_mono (refKeys_subset_justificationKeys _))).trans
-      (quorum_count _ genesis enoughB two withinTwo possessedB keysB)
+      (quorum_count _ genesis enoughB two withinTwo possessedB.applied keysB)
   -- A position that both calls count cast a vote for each link, and the two links conflict.
   have doubled : ∀ i ∈ positionsOf one.cached one.voters ∩ positionsOf two.cached two.voters,
       EvidenceAt shared left right i ∨ KeySplitAt shared left right i := by
@@ -961,8 +961,8 @@ theorem accountable_safety_or_keySplit {g x a b : ForkedBeaconState preset}
       -- Or the stake form holds: evidence under one key and votes under two keys reach the bound.
       KeySplitStake shared left right b.state.finalizedCheckpoint.epoch.toNat := by
   by_cases upgraded : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x
-  · rcases accountable_safety shared left right parameters genesis upgraded possessedA.of_append
-      enoughA enoughB
+  · rcases accountable_safety shared left right parameters genesis upgraded
+      possessedA.of_append enoughA enoughB
       ordered conflict with result | collision
     · exact .inl result
     · exact .inr (.inl (.inl (collision_append left collision)))

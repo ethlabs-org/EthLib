@@ -56,7 +56,9 @@ At each pre-PQ epoch end crossed on the way to a block, the signers hold at most
 
 At each PQ epoch end on that advance, the cached state meets `PqEpochSupplyOpenAt` at `epochOrbit`.
 
-From PQ each block's orbit charge is within `orbit` (`PqBlockCharge`). -/
+From PQ each block's orbit charge is within `orbit` (`PqBlockCharge`).
+
+From Izar no slashing names a validator with a derived key (`BlockSlashesUnderived`). -/
 inductive ChainReaches (config : Config) (checks : SignatureChecks) (limits : BlockLimits)
     (budget orbit epochOrbit : Nat) (forked : ForkedBeaconState preset) :
     Nat → ChainSpend → ForkedBeaconState preset → Prop where
@@ -74,6 +76,8 @@ inductive ChainReaches (config : Config) (checks : SignatureChecks) (limits : Bl
         (signed.message.slot.toNat - reached.state.slot.toNat))
       -- From PQ the orbit's charge before and after the block is within the orbit bound.
       (orbitCharge : PqBlockCharge config checks orbit reached signed after)
+      -- From Izar the slashings name no validator with a derived key, for which nobody can sign.
+      (underived : BlockSlashesUnderived config checks reached signed)
       (computed :
         stateTransitionAcross config checks engine reached signed validateResult = .ok after) :
       ChainReaches config checks limits budget orbit epochOrbit forked (count + 1)
@@ -88,7 +92,7 @@ theorem fork_le_of_chainReaches {limits : BlockLimits} {budget orbit epochOrbit 
     forked.fork ≤ reached.fork := by
   induction reaches with
   | start => exact Nat.le_refl _
-  | block _ _ _ _ _ computed earlier =>
+  | block _ _ _ _ _ _ computed earlier =>
     exact Nat.le_trans earlier (fork_le_of_chainSteps (stateTransitionAcross_chainSteps computed))
 
 /-- The first of two amounts spent is within what their sum is within. -/
@@ -152,7 +156,7 @@ theorem ChainHolds.of_chainReaches
     rw [RunStart.spend_zero, BlockStep.spend_zero]
     exact holds
   | @block count prior reached fork engine signed validateResult after earlier bounded
-      signers pqOpen orbitCharge computed priorHolds =>
+      signers pqOpen orbitCharge underived computed priorHolds =>
     obtain ⟨later, afterSlot⟩ := stateTransitionAcross_slot computed
     have blockWithin :
         signed.message.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs := by
@@ -177,7 +181,7 @@ theorem ChainHolds.of_chainReaches
         ((Nat.div_le_div_right later.le).trans blockWithin))
       (fun pq => ⟨fun advanced ok => ((orbitCharge pq).1 advanced ok).trans orbitLe,
         ((orbitCharge pq).2).trans orbitLe⟩)
-      bounded blockLe blockWithin signers (pqOpen.mono epochOrbitLe) computed
+      underived bounded blockLe blockWithin signers (pqOpen.mono epochOrbitLe) computed
     rw [RunStart.spend_spend, BlockStep.spend_spend] at next
     rw [← Nat.add_assoc]
     exact next
@@ -375,6 +379,7 @@ theorem ChainHolds.of_run
         -- Before PQ the block pays no uplift of the orbit.
         (fun pq => absurd (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)
           (Nat.not_le_of_lt early))
+        (.of_lt_pq (Nat.lt_trans early (by decide)) _ _)
         (bounded (.block engine signed due ok) (.last pre _)) blockLe
         (by rw [← afterSlot]; exact within) counted blockOk
       rw [RunStart.spend_spend, BlockStep.spend_spend] at next
@@ -2145,6 +2150,8 @@ inductive ScenarioChainWithin (limits : BlockLimits) (least : Nat) (checks : Sig
       (floor : .pq ≤ fork → ∀ advanced, advanceSlotsAcross Config.mainnet checks
         (signed.message.slot.toNat - r.state.slot.toNat) r = .ok ⟨fork, advanced⟩ →
         TotalActiveFloor Config.mainnet advanced)
+      -- From Izar the slashings name no validator with a derived key, for which nobody can sign.
+      (underived : BlockSlashesUnderived Config.mainnet checks r signed)
       (ok : stateTransitionAcross Config.mainnet checks engine r signed validateResult =
         .ok after) :
       ScenarioChainWithin limits least checks f (count + 1)
@@ -2170,6 +2177,8 @@ inductive ScenarioChainWithinAt (config : Config) (limits : BlockLimits) (least 
       (floor : .pq ≤ fork → ∀ advanced, advanceSlotsAcross config checks
         (signed.message.slot.toNat - r.state.slot.toNat) r = .ok ⟨fork, advanced⟩ →
         TotalActiveFloor config advanced)
+      -- From Izar the slashings name no validator with a derived key, for which nobody can sign.
+      (underived : BlockSlashesUnderived config checks r signed)
       (ok : stateTransitionAcross config checks engine r signed validateResult =
         .ok after) :
       ScenarioChainWithinAt config limits least checks f (count + 1)
@@ -2192,6 +2201,8 @@ inductive ScenarioChainAboveFloor (config : Config) (limits : BlockLimits) (leas
       (floor : .pq ≤ fork → ∀ advanced, advanceSlotsAcross config checks
         (signed.message.slot.toNat - r.state.slot.toNat) r = .ok ⟨fork, advanced⟩ →
         TotalActiveFloor config advanced)
+      -- From Izar the slashings name no validator with a derived key, for which nobody can sign.
+      (underived : BlockSlashesUnderived config checks r signed)
       (ok : stateTransitionAcross config checks engine r signed validateResult =
         .ok after) :
       ScenarioChainAboveFloor config limits least checks f (count + 1)
@@ -2203,7 +2214,8 @@ theorem ScenarioChainWithinAt.aboveFloor {count f r}
     ScenarioChainAboveFloor config limits least checks f count spent r := by
   induction chain with
   | start => exact .start
-  | block _ bounded ends floor ok ih => exact .block ih bounded ends.aboveFloor floor ok
+  | block _ bounded ends floor underived ok ih =>
+    exact .block ih bounded ends.aboveFloor floor underived ok
 
 /-- Mainnet histories record bounded blocks and the floors where the orbit reads the curve. -/
 inductive ScenarioChain (checks : SignatureChecks) (f : ForkedBeaconState Preset.mainnet) :
@@ -2217,6 +2229,8 @@ inductive ScenarioChain (checks : SignatureChecks) (f : ForkedBeaconState Preset
       (floor : .pq ≤ fork → ∀ advanced, advanceSlotsAcross Config.mainnet checks
         (signed.message.slot.toNat - r.state.slot.toNat) r = .ok ⟨fork, advanced⟩ →
         TotalActiveFloor Config.mainnet advanced)
+      -- From Izar the slashings name no validator with a derived key, for which nobody can sign.
+      (underived : BlockSlashesUnderived Config.mainnet checks r signed)
       (ok : stateTransitionAcross Config.mainnet checks engine r signed validateResult =
         .ok after) :
       ScenarioChain checks f (count + 1) (spent + blockSpend signed.message.body) ⟨fork, after⟩
@@ -2235,7 +2249,7 @@ private theorem ScenarioChain.within {count f r} (chain : ScenarioChain checks f
     ScenarioChainWithin BlockLimits.mainnet (13 * 10 ^ 9) checks f count spent r := by
   induction chain with
   | start => exact .start
-  | block _ bounded ends floor ok ih => exact .block ih bounded ends floor ok
+  | block _ bounded ends floor underived ok ih => exact .block ih bounded ends floor underived ok
 
 /-- A history within the limits is the same history under `Config.mainnet`. -/
 private theorem ScenarioChainWithin.toAt {count f r}
@@ -2243,7 +2257,7 @@ private theorem ScenarioChainWithin.toAt {count f r}
     ScenarioChainWithinAt Config.mainnet limits least checks f count spent r := by
   induction chain with
   | start => exact .start
-  | block _ bounded ends floor ok ih => exact .block ih bounded ends floor ok
+  | block _ bounded ends floor underived ok ih => exact .block ih bounded ends floor underived ok
 
 /-- A mainnet history with the condition on the signers at any stake has it below the floor. -/
 theorem ScenarioChainWithin.aboveFloor {count f r}
@@ -2266,7 +2280,8 @@ private theorem ScenarioChainAboveFloor.holds {count : Nat}
       (blocks + count) r.state := by
   induction chain with
   | start => simpa only [RunStart.spend_zero, BlockStep.spend_zero, Nat.add_zero] using holds
-  | @block count prior r fork engine signed validateResult after _ bounded ends floor ok ih =>
+  | @block count prior r fork engine signed validateResult after _ bounded ends floor underived
+      ok ih =>
     obtain ⟨advanced, later, advancedOk, advancedSlot, blockOk⟩ := stateTransitionAcross_advanced ok
     have blockWithin : signed.message.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤
         startEpoch + epochs := by rwa [← (stateTransitionAcross_slot ok).2]
@@ -2328,7 +2343,7 @@ private theorem ScenarioChainAboveFloor.holds {count : Nat}
       (fun pq => by
         rw [numbers.orbitAt member (Nat.le_trans pq reachedLe)] at charge
         exact charge pq)
-      bounded blockLe blockWithin signers supply ok
+      underived bounded blockLe blockWithin signers supply ok
     rwa [RunStart.spend_spend, BlockStep.spend_spend, Nat.add_assoc] at next
 
 /-- The charge of each block, from the condition on the signers at any stake. -/

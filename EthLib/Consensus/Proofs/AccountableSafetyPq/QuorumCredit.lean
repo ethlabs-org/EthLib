@@ -72,7 +72,7 @@ theorem coreBalance_credited {g x u : ForkedBeaconState preset}
       voterCredit excluded Q x u + creditedChargesAt excluded Q tail high := by
   classical
   have pq : .pq ≤ x.fork := upgraded
-  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
+  have unique := shared.keysDistinct_of_noLegacyKeyCollision genesis possessed.applied keys pq
   obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis high
   have tailEv : tailEvents tail high = events := by
     simp [tailEvents, replayed, Except.toOption]
@@ -125,7 +125,8 @@ theorem coreBalance_credited {g x u : ForkedBeaconState preset}
       ∑ k ∈ S, (effectiveWeight x.state k - (minWeight tail k).getD 0) ≤
         fallChargesOn x S events :=
     Finset.sum_le_sum fun k member => refKey_fall_le genesis shared tail pq caps bands delays
-      withdrawDelay twoSlots ring.seedRoom unique room inH within replayed (sub member)
+      withdrawDelay twoSlots ring.seedRoom unique possessed room inH within replayed (sub
+      member)
   have outside := fallOn (refKeys x.state \ Q) Finset.sdiff_subset
   have excludedFalls := fallOn Ve
     ((Finset.filter_subset _ _).trans Finset.inter_subset_left)
@@ -210,21 +211,39 @@ theorem derivedCreditedDrift_le_of_prefixes (excluded : Finset BLSPubkey)
 
 The charges are the credited charges that the tail observes. -/
 theorem derivedCreditedDrift_le_budget {g x y : ForkedBeaconState preset}
+    -- A quorum credits the fall of a key of `excluded` once, and not three times.
     (excluded : Finset BLSPubkey)
+    -- A shared run goes to `x` and a tail to `y`, and the window ends at epoch `high + 1`.
     (shared : Run config checks g x) (tail : Run config checks x y) (high : Nat)
+    -- The state `g` is a genesis state, and the preset orders its effective-balance caps.
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    -- From Izar, the largest effective balance of Electra is at most that of Izar.
     (raised : .izar ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
+    -- The ring window holds, and the configuration orders its churn constants.
+    (ring : RingWindow preset) (order : ExitChurnOrder config)
+    -- A full core and a full orbit at the Izar maximum fit `2 * 10^17` Gwei.
+    (fits : RingStakeFits config preset)
+    -- The increment is positive and within the upward band, and the delays fit the upgrade.
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
+    -- The withdrawal delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
+    -- The registry of `x` leaves room up to the horizon, and the window ends by the horizon.
     (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    -- The registrations of the shared run are held by the owners of their keys.
     (possessed : shared.RegistrationsPossessed)
+    -- No two keys of the shared run derive one legacy key at the upgrade to Izar.
     (keys : ¬ LegacyKeyCollision shared.legacyKeys)
-    (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
+    -- The state `x` is at Izar or later.
+    (upgraded : PqInSharedPrefix x)
+    -- The current epoch of `x` is at most `high + 1`.
+    (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
+    -- The tail's credited drift is at most the membership budget, the opening and twice the carry.
     derivedCreditedDrift excluded high tail ≤
       coreMembershipBudgetPq (config := config) x high + openingRotation x +
+        -- It also pays the credited charges that the tail observes.
         2 * pinCarryExcess (config := config) x.state +
         derivedCreditedCharges excluded high tail := by
   refine derivedCreditedDrift_le_of_prefixes excluded high start
@@ -243,7 +262,8 @@ theorem derivedCreditedDrift_le_budget {g x y : ForkedBeaconState preset}
     Finset.mem_powerset.mp (Finset.mem_filter.mp quorum).1
   have split := stateDrift_le_coreMembershipDrift_add pre
   have balanced := coreBalance_credited shared pre high genesis caps ring bands delays
-    withdrawDelay twoSlots room inHorizon possessed keys upgraded within excluded Q recentQ
+    withdrawDelay twoSlots room inHorizon possessed keys upgraded within excluded Q
+    recentQ
   have least : creditedChargesAt excluded Q pre high ≤ creditedCharges excluded pre high :=
     Finset.le_sup (f := fun Q => creditedChargesAt excluded Q pre high) quorum
   omega

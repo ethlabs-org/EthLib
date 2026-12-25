@@ -5,7 +5,12 @@ public import EthLib.Consensus.Proofs.Transition.IzarThresholds
 public import EthLib.Consensus.Proofs.Transition.IzarEffectiveBalance
 public import EthLib.Consensus.Proofs.Transition.LegacyValidatorExits
 public import EthLib.Consensus.Proofs.Transition.IzarConsolidations
+public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 import EthLib.Consensus.Proofs.Transition.UpgradeAttestingSetsTotal
+import EthLib.Consensus.Proofs.Transition.ForkBoundary
+import EthLib.Consensus.Proofs.Transition.IzarCapAtDeposit
+import EthLib.Consensus.Proofs.Transition.LegacyDeposits
+import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
 import Mathlib.Data.List.Nodup
 import Mathlib.Data.List.Perm.Subperm
 import EthLib.Base.Proofs.Toolchain.ListControl
@@ -35,6 +40,9 @@ Core ranking fails only on an effective balance above `MAX_EFFECTIVE_BALANCE_IZA
 * `RunBounded.supply` and `RunConditions.supplyRoom` bound the initial balances.
 * Transfers add at most the target's remaining capacity and preserve registry length.
 * Deposit positions therefore stay in range and the two exit arrays have equal lengths.
+* `RunBounded.supply` counts the pending deposits, so no balance of a leftover deposit overflows.
+* `RunBounded.load` counts them too, so the validators that they create fit.
+* `RunConditions.exitRoom` covers the withdrawable epoch of those validators.
 * `pqDelayRoom` covers the addition in legacy exits.
 * `Shaped.capped` and `caps.compounding` bound old effective balances for hysteresis.
 * Core ranking uses the stored cap for changed balances and the Heze bound otherwise.
@@ -89,18 +97,16 @@ def IzarUpgrade.beforeDraws (config : Config) (pre : BeaconState preset .hegota)
     let v ← getValidator s i
     return ⟨v.activationEpoch, v.slashed, v.exitEpoch, legacy (← getValidator pre i) v⟩)
     (fun s i => return (← getValidator s i).maxEffectiveBalance) post)
-  let pending ← deposits pre post.validators.data
   let partials ← (pre.pendingPartialWithdrawals (by decide)).data.filterM fun w => do
     return !(← isLegacyValidator LegacyKeccak.computeLegacyXmssPubkey pre vs w.validatorIndex)
   let exited ← liftAccessor (initiateLegacyValidatorExits legacy epoch
     config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre.validators.data post.validators.data)
-  let post ← processEffectiveBalanceUpdates { post with
+  let post ← processLegacyDeposits config pre { post with
     validators := .ofData exited
       (withinBound_forkLimit_none fun before => absurd before (by decide))
-    pendingDeposits := fun _ => ⟨pending,
-      withinBound_forkLimit_none fun before => absurd before (by decide)⟩
     pendingPartialWithdrawals := fun _ => ⟨partials,
       withinBound_forkLimit_none fun before => absurd before (by decide)⟩ }
+  let post ← processEffectiveBalanceUpdates post
   liftAccessor (upgradeAttestingSets config { post with
     builderPendingPayments := fun _ => payments
     builderPendingWithdrawals := fun _ => withdrawals })
@@ -124,11 +130,17 @@ def IzarPqUpgradeDrawsEnd (config : Config) (pre : BeaconState preset .hegota) :
 /-- The facts of the Heze state that the upgrade needs. `IzarUpgradeContext.of_run` gives them. -/
 structure Izar1880RunFacts (config : Config) (pre : BeaconState preset .hegota) : Prop where
   finalized : pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64
-  few : pre.validators.data.size ≤ 2 ^ 40
+  few : pre.validators.data.size + (pre.pendingDeposits (by decide)).data.size ≤ 2 ^ 40
+  room : pre.validators.data.size + (pre.pendingDeposits (by decide)).data.size ≤
+    preset.VALIDATOR_REGISTRY_LIMIT.toNat
+  supply : balanceSum pre + pendingAmount (pre.pendingDeposits (by decide)).data.toList < 2 ^ 63
+  flags : ParticipationMatches pre
+  scores : InactivityScoresMatch pre
+  leftoverDelay : (getCurrentEpoch pre).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat <
+    2 ^ 64
   effective : (pre.validators.data.toList.map (·.effectiveBalance.toNat)).sum < 2 ^ 64
   capped : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA
   balances : pre.balances.data.size = pre.validators.data.size
-  low : ∀ b ∈ pre.balances.data, b.toNat < 2 ^ 63
   registrations : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
     r.validatorIndex.toNat < pre.validators.data.size ∧
       r.targetIndex.toNat < pre.validators.data.size
@@ -145,8 +157,8 @@ structure Izar1880RunFacts (config : Config) (pre : BeaconState preset .hegota) 
   seed : (getCurrentEpoch pre).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64
   slots : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
     preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64
-  committees : pre.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
-    preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64
+  committees : (pre.validators.data.size + (pre.pendingDeposits (by decide)).data.size) *
+    (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64
 
 /-- The conditions on the preset and the configuration that the upgrade needs. -/
 structure Izar1880PresetFacts (preset : Preset) (config : Config) : Prop where
@@ -185,7 +197,6 @@ theorem upgradeToIzar1880_bad_partial {pre : BeaconState Preset.mainnet .hegota}
   obtain ⟨⟨_, _, _⟩, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
-  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨_, failed, -⟩ := bind_ok_iff.mp ok
   rw [queue] at failed
   have miss : pre.validators.data[(32 : UInt64).toNat]? = none :=
@@ -203,14 +214,22 @@ variable {pre : BeaconState preset .hegota}
 The legacy test compares the final key, even if several registrations name the same owner. -/
 theorem EnoughRegistered.afterUpdates (enough : EnoughRegistered config pre)
     {vs : Array IzarValidator} {threshold : Validator → ValidatorPQRegistration → Gwei}
+    -- Converting the validators of `pre` with the thresholds `threshold` gives `vs`.
     (converted : upgradeValidatorsToIzar LegacyKeccak.computeLegacyXmssPubkey
       LegacyKeccak.computeLegacyVrfRoot threshold pre = .ok vs)
-    {epoch delay : Epoch} {a b : BeaconState preset .pq}
+    {epoch delay : Epoch} {out : Array Validator} {a b : BeaconState preset .pq}
+    -- The legacy exits of the converted records give the registry `out`.
     (exits : initiateLegacyValidatorExits legacy epoch delay pre.validators.data (vs.map record) =
-      .ok a.validators.data)
+      .ok out)
+    -- The state `a` holds the validators of `out`.
+    (kept : ∀ i < out.size, a.validators.data[i]? = out[i]?)
+    -- The update of the effective balances takes `a` to `b`.
     (updated : processEffectiveBalanceUpdates a = .ok b)
+    -- The offset is at most the least seed lookahead.
     (offset : Nat) (within : offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat) :
+    -- Some distinct positions number at least the slots of an epoch.
     ∃ indices : List Nat, indices.Nodup ∧ preset.SLOTS_PER_EPOCH.toNat ≤ indices.length ∧
+      -- Each is a validator of `b`, unslashed and active at the epoch of `pre` plus the offset.
       ∀ i ∈ indices, ∃ v, b.validators.data[i]? = some v ∧ v.slashed = false ∧
         isActiveValidator v (getCurrentEpoch pre + offset.toUInt64) = true := by
   obtain ⟨indices, distinct, count, each⟩ := enough offset within
@@ -237,11 +256,20 @@ theorem EnoughRegistered.afterUpdates (enough : EnoughRegistered config pre)
     rw [atIndex]
     simp [legacy, record, key, different]
   have after : a.validators.data[i]? = some (record w) := by
-    rw [Array.getElem?_eq_getElem (by omega), keep notLegacy, atIndex]
+    rw [kept i (by omega), Array.getElem?_eq_getElem (by omega), keep notLegacy, atIndex]
   obtain ⟨_, balance, _, _, -, read, -⟩ :=
     (IzarEffectiveBalance.processEffectiveBalanceUpdates_ok updated).2 i _ after
   exact ⟨_, read, flag.trans clean, by simpa [isActiveValidator, record, activation, exit] using
     active⟩
+
+/-- Each balance of the old state is below `2^63`. -/
+theorem Izar1880RunFacts.low (facts : Izar1880RunFacts config pre) :
+    ∀ b ∈ pre.balances.data, b.toNat < 2 ^ 63 := by
+  intro b member
+  obtain ⟨i, hi, rfl⟩ := Array.getElem_of_mem member
+  have := balance_le_balanceSum pre hi
+  have := facts.supply
+  omega
 
 namespace IzarUpgrade
 
@@ -294,50 +322,179 @@ private theorem partials_ok (facts : Izar1880RunFacts config pre) {vs : Array Iz
   rw [isLegacyValidator_eq (Array.getElem?_eq_getElem h) (Array.getElem?_eq_getElem (by omega))]
   exact ⟨_, rfl⟩
 
-private theorem position_bound (vs : Array Validator) (key : Cryptography.Bls.BLSPubkey)
-    {i : Nat} (found : (firstKeyPositions vs)[key]? = some i) : i < vs.size := by
-  unfold firstKeyPositions at found
-  rw [← Array.foldl_toList, Array.toList_zipIdx] at found
-  suffices ∀ (xs : List (Validator × Nat)) (m : Std.TreeMap Cryptography.Bls.BLSPubkey Nat),
-      (∀ x ∈ xs, x.2 < vs.size) → (m[key]? = some i → i < vs.size) →
-      (xs.foldl (fun m x => m.insertIfNew x.1.pubkey x.2) m)[key]? = some i → i < vs.size by
-    apply this _ _ _ (by simp) found
-    rintro ⟨v, j⟩ mem
-    simpa using (List.getElem?_eq_some_iff.mp (List.mk_mem_zipIdx_iff_getElem?.mp mem)).1
-  intro xs
-  induction xs with
-  | nil => exact fun _ _ h => h
-  | cons x xs ih =>
-    intro m all prev
-    rw [List.foldl_cons]
-    refine ih _ (fun y hy => all y (List.mem_cons_of_mem _ hy)) ?_
-    rw [Std.TreeMap.getElem?_insertIfNew]
-    split
-    · intro eq
-      exact Option.some.inj eq ▸ all x List.mem_cons_self
-    · exact prev
-
-private theorem deposits_ok {vs : Array Validator} (same : vs.size = pre.validators.data.size) :
-    ∃ out, deposits pre vs = .ok out := by
-  unfold deposits
-  dsimp only
-  rw [← Array.toArray_toList (xs := (pre.pendingDeposits (by decide)).data),
-    List.filterMapM_toArray]
-  suffices ∀ {α β : Type} {xs : List α} {f : α → Except TransitionError (Option β)},
-      (∀ x ∈ xs, ∃ y, f x = .ok y) → ∃ out, (List.toArray <$> xs.filterMapM f) = .ok out by
-    apply this
-    intro d _
-    split
-    · exact ⟨_, rfl⟩
-    · rename_i i found
-      obtain ⟨j, hit, rfl⟩ := Option.map_eq_some_iff.mp found
-      have h := position_bound _ _ hit
-      rw [Array.size_reverse] at h
-      rw [Array.getElem?_eq_getElem (by omega)]
-      exact ⟨_, rfl⟩
-  intro _ _ _ _ each
-  obtain ⟨ys, mapped⟩ := filterMapM_ok_of_forall each
-  exact ⟨_, by rw [mapped]; rfl⟩
+/-- The leftover deposits succeed when every amount and every new validator fits. -/
+private theorem leftovers_ok (facts : Izar1880RunFacts config pre)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0) {s : BeaconState preset .pq}
+    (slot : s.slot = pre.slot) (size : s.validators.data.size = pre.validators.data.size)
+    (matched : BalancesMatch s) (flags : ParticipationMatches s) (scores : InactivityScoresMatch s)
+    (sum : balanceSum s = balanceSum pre) :
+    ∃ t, processLegacyDeposits config pre s = .ok t := by
+  have known : ∀ (key : Cryptography.Bls.BLSPubkey) (position : Nat),
+      (knownKeys pre)[key]? = some position →
+      position < pre.validators.data.size := by
+    intro key position
+    unfold knownKeys
+    rw [← Array.foldl_toList, Array.toList_zipIdx]
+    suffices ∀ (xs : List (Validator × Nat)) (m : Std.TreeMap Cryptography.Bls.BLSPubkey Nat),
+        (∀ x ∈ xs, x.2 < pre.validators.data.size) →
+        (m[key]? = some position → position < pre.validators.data.size) →
+        (xs.foldl (fun m x => m.insert x.1.pubkey x.2) m)[key]? = some position →
+          position < pre.validators.data.size by
+      refine this _ _ ?_ (by simp)
+      rintro ⟨v, j⟩ member
+      simpa using (List.getElem?_eq_some_iff.mp (List.mk_mem_zipIdx_iff_getElem?.mp member)).1
+    intro xs
+    induction xs with
+    | nil => exact fun _ _ held => held
+    | cons x xs ih =>
+      intro m all prior
+      refine ih _ (fun y member => all y (List.mem_cons_of_mem _ member)) ?_
+      rw [Std.TreeMap.getElem?_insert]
+      split
+      · intro eq
+        exact Option.some.inj eq ▸ all x List.mem_cons_self
+      · exact prior
+  have load := facts.room
+  have funded := facts.supply
+  have delay := facts.leftoverDelay
+  rw [← Array.length_toList (xs := (pre.pendingDeposits (by decide)).data), ← size] at load
+  rw [← sum] at funded
+  rw [← size] at known
+  suffices ∀ (queue : List PendingDeposit) (mid : BeaconState preset .pq)
+      (created : Std.TreeMap XMSSPubkey ValidatorIndex), mid.slot = pre.slot →
+      s.validators.data.size ≤ mid.validators.data.size → BalancesMatch mid →
+      ParticipationMatches mid → InactivityScoresMatch mid →
+      balanceSum mid + pendingAmount queue < 2 ^ 63 →
+      mid.validators.data.size + queue.length ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat →
+      (∀ key (index : ValidatorIndex), created[key]? = some index →
+        index.toNat < mid.validators.data.size) →
+      ∃ out, queue.foldlM (applyLegacyDeposit config (knownKeys pre)) (mid, created) = .ok out by
+    obtain ⟨out, ok⟩ := this _ s {} slot (Nat.le_refl _) matched flags scores funded load
+      (fun _ _ found => by rw [Std.TreeMap.getElem?_emptyc] at found; cases found)
+    refine ⟨out.1, ?_⟩
+    simp only [processLegacyDeposits, ← Array.foldlM_toList]
+    exact bind_ok_iff.mpr ⟨out, ok, rfl⟩
+  intro queue
+  induction queue with
+  | nil => exact fun mid created _ _ _ _ _ _ _ _ => ⟨_, rfl⟩
+  | cons d queue ih =>
+    intro mid created slot le matched flags scores funded load indexed
+    have limit := preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
+    simp only [pendingAmount, List.map_cons, List.sum_cons, List.length_cons] at funded load
+    rw [List.foldlM_cons]
+    -- One deposit succeeds, and the facts hold again after it.
+    have raise {index : ValidatorIndex} (inside : index.toNat < mid.validators.data.size) :
+        ∃ next, increaseBalance mid index d.amount = .ok next := by
+      have there : index.toNat < mid.balances.data.size := by
+        rw [show mid.balances.data.size = _ from matched]
+        exact inside
+      have := balance_le_balanceSum mid there
+      exact ⟨_, increaseBalance_eq_ok_iff.mpr ⟨there, by omega, rfl⟩⟩
+    have after {index : ValidatorIndex} {next : BeaconState preset .pq}
+        (raised : increaseBalance mid index d.amount = .ok next) :
+        ∃ out, queue.foldlM (applyLegacyDeposit config (knownKeys pre)) (next, created) =
+          .ok out := by
+      have sum := balanceSum_increaseBalance raised
+      obtain ⟨_, -, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+      refine ih _ created slot le ?_ flags scores
+        (by simp only [pendingAmount]; omega) (by change mid.validators.data.size + _ ≤ _; omega)
+        indexed
+      exact balancesMatch_of_sameSizes (sameSizes_increaseBalance raised) matched
+    have step (out) (ok : applyLegacyDeposit config (knownKeys pre) (mid, created) d = .ok out)
+        (rest : ∃ last, queue.foldlM (applyLegacyDeposit config (knownKeys pre)) out = .ok last) :
+        ∃ last, (applyLegacyDeposit config (knownKeys pre) (mid, created) d >>= fun out =>
+          queue.foldlM (applyLegacyDeposit config (knownKeys pre)) out) = .ok last := by
+      rw [ok]
+      exact rest
+    cases held : (knownKeys pre)[d.pubkey]? with
+    | some position =>
+      have inside := known _ _ held
+      have fits : position < 2 ^ 64 := by omega
+      have nat := toNat_toUInt64 fits
+      obtain ⟨next, raised⟩ := raise (index := position.toUInt64) (by omega)
+      refine step (next, created) ?_ (after raised)
+      unfold applyLegacyDeposit
+      simp only [held, liftAccessor, liftArith, ofNatChecked_of_lt fits, raised, Except.mapError,
+        bind, Except.bind, pure, Except.pure]
+    | none =>
+      by_cases bls : d.withdrawalCredentials[0] = BLS_WITHDRAWAL_PREFIX[0]
+      · refine step (mid, created) ?_ (ih mid created slot le matched flags scores
+          (by simp only [pendingAmount]; omega) (by omega) indexed)
+        unfold applyLegacyDeposit
+        simp only [held, bls, ↓reduceIte, pure, Except.pure]
+      cases again : created[leftoverKey d]? with
+      | some index =>
+        obtain ⟨next, raised⟩ := raise (indexed _ _ again)
+        refine step (next, created) ?_ (after raised)
+        unfold leftoverKey at again
+        unfold applyLegacyDeposit
+        simp only [held, bls, again, liftAccessor, raised, Except.mapError, ↓reduceIte,
+          bind, Except.bind, pure, Except.pure]
+      | none =>
+        have small : mid.validators.data.size < 2 ^ 64 := by omega
+        obtain ⟨added, addedOk⟩ := addValidatorToRegistry_exists_ok
+          (xmssPubkey := leftoverKey d) (vrfRoot := computeLegacyVrfRoot d.pubkey.bytes)
+          increment matched flags scores (by omega) (requestPubkey (leftoverKey d))
+          d.withdrawalCredentials d.amount
+        have epoch : getCurrentEpoch added = getCurrentEpoch pre := by
+          simp only [getCurrentEpoch, addValidatorToRegistry_slot addedOk, slot]
+        have late := addChecked_of_lt (a := getCurrentEpoch added)
+          (b := config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY) (by rw [epoch]; exact delay)
+        have nat := toNat_toUInt64 small
+        have grown := addValidatorToRegistry_push addedOk matched
+        have pushed := addValidatorToRegistry_validators_eq_push addedOk
+        have inside : mid.validators.data.size.toUInt64.toNat < added.validators.data.size := by
+          rw [nat, pushed, Array.size_push]
+          exact Nat.lt_succ_self _
+        obtain ⟨v, read⟩ : ∃ v, getValidator added mid.validators.data.size.toUInt64 = .ok v :=
+          ⟨_, getValidator_eq_ok_iff.mpr (Array.getElem?_eq_getElem inside)⟩
+        let exited := { v with
+          exitEpoch := getCurrentEpoch added
+          withdrawableEpoch := getCurrentEpoch added + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY }
+        have written : added.setValidator mid.validators.data.size.toUInt64 exited = .ok
+            (added.putValidator mid.validators.data.size.toUInt64.toNat inside exited) := by
+          simp only [BeaconState.setValidator, inside, ↓reduceDIte]
+        have newSize : (added.putValidator mid.validators.data.size.toUInt64.toNat inside
+            exited).validators.data.size = mid.validators.data.size + 1 := by
+          simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set, pushed]
+        refine step (added.putValidator _ inside exited,
+          created.insert (leftoverKey d) mid.validators.data.size.toUInt64) ?_ (ih _ _ ?_ ?_ ?_ ?_
+            ?_ ?_ ?_ ?_)
+        · unfold leftoverKey at again addedOk
+          unfold applyLegacyDeposit leftoverKey
+          simp only [held, bls, again, liftAccessor, liftArith, getIndexForNewValidator,
+            ofNatChecked_of_lt small, addedOk, late, read, ↓reduceIte, Except.mapError,
+            bind, Except.bind, pure, Except.pure]
+          rw [written]
+        · exact (addValidatorToRegistry_slot addedOk).trans slot
+        · omega
+        · exact balancesMatch_of_sameSizes (sameSizes_setValidator written)
+            (balancesMatch_addValidatorToRegistry addedOk matched)
+        · have := (addValidatorToRegistry_matches addedOk flags scores).1
+          intro altair
+          have := this altair
+          rw [pushed, Array.size_push] at this
+          rw [newSize]
+          exact this
+        · have := (addValidatorToRegistry_matches addedOk flags scores).2
+          intro altair
+          have := this altair
+          rw [pushed, Array.size_push] at this
+          rw [newSize]
+          exact this
+        · change balanceSum added + pendingAmount queue < _
+          have : balanceSum added = balanceSum mid + d.amount.toNat := by
+            simp [balanceSum, grown.2]
+          simp only [pendingAmount]
+          omega
+        · omega
+        · intro key index found
+          rw [Std.TreeMap.getElem?_insert] at found
+          split at found
+          · cases found
+            omega
+          · have := indexed key index found
+            omega
 
 private theorem pairs_ok (facts : Izar1880RunFacts config pre) :
     ∃ pairs, consolidationPairs pre = .ok pairs ∧ ∀ p ∈ pairs,
@@ -701,22 +858,34 @@ def Ready (s : BeaconState preset .pq) : Prop :=
         isActiveValidator v (getCurrentEpoch s + offset.toUInt64) = true
 
 private theorem initial_ok (p : Izar1880PresetFacts preset config)
+    -- The upgrade starts from the Heze state `pre`.
     (pre : BeaconState preset .hegota)
     (vs : Array Validator) (builders : Builders .pq) :
+    -- Building the state before any transfer succeeds, and it holds the validators `vs`.
     ∃ s, initial config pre vs builders = .ok s ∧ s.validators.data = vs ∧
+      -- It has the slot and the balances of `pre`.
       s.slot = pre.slot ∧ s.balances.data = pre.balances.data ∧
-      s.attestingSets = fun _ => Vector.replicate _ default := by
+      -- Its attesting sets are empty.
+      (s.attestingSets = fun _ => Vector.replicate _ default) ∧
+      -- If `vs` has one validator per old one, the flags and the scores still match the registry.
+      (vs.size = pre.validators.data.size → ParticipationMatches pre → InactivityScoresMatch pre →
+        ParticipationMatches s ∧ InactivityScoresMatch s) := by
   unfold initial
   dsimp only
   rw [dite_eq_left p.ptc]
-  exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩
+  exact ⟨_, rfl, rfl, rfl, rfl, rfl, fun size flags scores =>
+    ⟨fun _ => by
+      obtain ⟨previous, current⟩ := flags (by decide)
+      exact ⟨previous.trans size.symm, current.trans size.symm⟩,
+      fun _ => (scores (by decide)).trans size.symm⟩⟩
 
 /-- The upgrade builds both attesting sets and preserves the candidates before the draws. -/
 theorem beforeDraws_ok (facts : Izar1880RunFacts config pre)
     (p : Izar1880PresetFacts preset config) (enough : EnoughRegistered config pre) :
     ∃ s t, beforeDraws config pre = .ok t ∧ upgradeAttestingSets config s = .ok t ∧
       (s.attestingSets = fun _ => Vector.replicate _ default) ∧
-      t.slot = pre.slot ∧ t.validators.data.size = pre.validators.data.size ∧ Ready t := by
+      t.slot = pre.slot ∧ t.validators.data.size ≤
+        pre.validators.data.size + (pre.pendingDeposits (by decide)).data.size ∧ Ready t := by
   have nz : preset.SLOTS_PER_EPOCH ≠ 0 := fun eq => by have := p.slots; simp [eq] at this
   have epoch : liftAccessor (liftArith (divChecked pre.slot preset.SLOTS_PER_EPOCH)) =
       .ok (getCurrentEpoch pre) := by rw [divChecked, ite_eq_right nz]; rfl
@@ -735,7 +904,8 @@ theorem beforeDraws_ok (facts : Izar1880RunFacts config pre)
     exact UInt64.le_trans (UInt64.le_of_eq eq) (old _ (Array.getElem_mem h))
   obtain ⟨q, quorum⟩ := quorum_ok facts p
   obtain ⟨⟨builders, payments, withdrawals⟩, paid⟩ := builders_ok facts quorum
-  obtain ⟨s, built, registry, slot, balances, empty⟩ := initial_ok p pre (vs.map record) builders
+  obtain ⟨s, built, registry, slot, balances, empty, lists⟩ :=
+    initial_ok p pre (vs.map record) builders
   have length : s.validators.data.size = pre.validators.data.size := by simp [registry, size]
   obtain ⟨m, moved, same, time, ring, count, low⟩ := consolidate_ok (s := s)
     (epoch := getCurrentEpoch pre) facts length (balances ▸ facts.balances)
@@ -744,43 +914,92 @@ theorem beforeDraws_ok (facts : Izar1880RunFacts config pre)
       exact fun v h => Nat.lt_of_le_of_lt (UInt64.le_iff_toNat_le.mp (valid v h).2) p.small)
   have reg : m.validators.data = vs.map record := by rw [same, registry]
   have len : m.validators.data.size = pre.validators.data.size := by rw [same, length]
-  obtain ⟨pending, deposited⟩ := deposits_ok len
   obtain ⟨partials, filtered⟩ := partials_ok facts size
   obtain ⟨exited, exits⟩ := exits_ok len facts
   have written := exits
   rw [reg] at written
   obtain ⟨n, caps⟩ := exit_bounds valid written
-  let a := { m with
+  let a : BeaconState preset .pq := { m with
     validators := .ofData exited
       (withinBound_forkLimit_none fun before => absurd before (by decide))
-    pendingDeposits := fun _ => ⟨pending,
-      withinBound_forkLimit_none fun before => absurd before (by decide)⟩
     pendingPartialWithdrawals := fun _ => ⟨partials,
       withinBound_forkLimit_none fun before => absurd before (by decide)⟩ }
   have an : a.validators.data.size = pre.validators.data.size := by
     change exited.size = _
     rw [n, Array.size_map, size]
-  obtain ⟨b, updated, bs, br, bn, bounds⟩ := update_ok (s := a) p (count.trans an.symm) low caps
+  have others := (processConsolidations_fields moved).1
+  have sum : balanceSum a = balanceSum pre := by
+    change balanceSum m = _
+    rw [processConsolidations_balanceSum moved, balanceSum, balanceSum, balances]
+  obtain ⟨startFlags, startScores⟩ := lists (by rw [Array.size_map, size]) facts.flags facts.scores
+  have flags : ParticipationMatches a := by
+    intro altair
+    rw [an, ← length]
+    change (m.previousEpochParticipation altair).data.size = _ ∧
+      (m.currentEpochParticipation altair).data.size = _
+    rw [others]
+    exact startFlags altair
+  have scores : InactivityScoresMatch a := by
+    intro altair
+    rw [an, ← length]
+    change (m.inactivityScores altair).data.size = _
+    rw [others]
+    exact startScores altair
+  -- The leftover deposits fit, since the supply and the registry load count them.
+  obtain ⟨d, deposited⟩ := leftovers_ok facts p.increment (s := a) (time.trans slot) an
+    (count.trans an.symm) flags scores sum
+  have leftover := processLegacyDeposits_frame deposited
+  have grown := processLegacyDeposits_size_le deposited
+  have matched : d.balances.data.size = d.validators.data.size :=
+    leftover.balancesSize (count.trans an.symm)
+  obtain ⟨_, applied⟩ := processLegacyDeposits_applied
+    (show BalancesMatch a from count.trans an.symm) deposited
+  have lowAfter : ∀ b ∈ d.balances.data, b.toNat < 2 ^ 63 := by
+    intro b member
+    obtain ⟨i, hi, rfl⟩ := Array.getElem_of_mem member
+    have := balance_le_balanceSum d hi
+    have := applied.ether
+    have := facts.supply
+    omega
+  have capsAfter : ∀ v ∈ d.validators.data, bounded preset v := by
+    obtain ⟨fresh, eq, new⟩ := leftover.registry
+    intro v member
+    rw [eq] at member
+    rcases Array.mem_append.mp member with old | added
+    · exact caps v old
+    · obtain ⟨w, e, -, -, rfl⟩ := new v added
+      have cap : (leftoverValidator preset (getCurrentEpoch a) w e).maxEffectiveBalance ≤
+        preset.MAX_EFFECTIVE_BALANCE_IZAR := getDepositMaxEffectiveBalance_le_izar
+      exact ⟨UInt64.le_trans Std.min_le_right cap, cap⟩
+  obtain ⟨b, updated, bs, br, bn, bounds⟩ := update_ok (s := d) p matched lowAfter capsAfter
   let c := { b with builderPendingPayments := fun _ => payments
                     builderPendingWithdrawals := fun _ => withdrawals }
-  have cs : c.slot = pre.slot := bs.trans (time.trans slot)
-  have cn : c.validators.data.size = pre.validators.data.size := bn.trans an
+  have cs : c.slot = pre.slot := bs.trans (leftover.slot.trans (time.trans slot))
+  have cn : c.validators.data.size ≤
+      pre.validators.data.size + (pre.pendingDeposits (by decide)).data.size := by
+    change b.validators.data.size ≤ _
+    rw [bn, ← an]
+    exact grown
+  have ringKept : d.attestingSets = a.attestingSets := by rw [leftover.rest]
   obtain ⟨t, made⟩ := upgradeAttestingSets_exists_ok (post := c)
     (by simpa only [getCurrentEpoch, cs] using facts.seed) p.lookahead
-    (by rw [cn]; exact facts.few) p.rounds p.fits (fun v mem => (bounds v mem).1)
+    (Nat.le_trans cn facts.few) p.rounds p.fits (fun v mem => (bounds v mem).1)
     (by rw [p.three]; decide)
   have frame := upgradeAttestingSets_frame made
   have tv : t.validators = c.validators := by rw [frame]
   have ts : t.slot = c.slot := by rw [frame]
   have result := ts.trans cs
-  refine ⟨c, t, ?_, made, br.trans (ring.trans empty), result, by rw [tv, cn], ?_⟩
+  refine ⟨c, t, ?_, made, br.trans (ringKept.trans (ring.trans empty)), result,
+    by rw [tv]; exact cn, ?_⟩
   · unfold beforeDraws
     simp only [bind_ok_iff]
-    exact ⟨_, epoch, _, converted, _, paid, _, built, _, mapError_ok_iff.mpr moved, _, deposited,
-      _, filtered, _, mapError_ok_iff.mpr exits, _, updated, mapError_ok_iff.mpr made⟩
+    exact ⟨_, epoch, _, converted, _, paid, _, built, _, mapError_ok_iff.mpr moved,
+      _, filtered, _, mapError_ok_iff.mpr exits, _, deposited, _, updated,
+      mapError_ok_iff.mpr made⟩
   · unfold Ready
     rw [tv, show getCurrentEpoch t = getCurrentEpoch pre by simp [getCurrentEpoch, result]]
-    exact enough.afterUpdates (a := a) (b := b) converted written updated
+    exact enough.afterUpdates (a := d) (b := b) converted written
+      (fun i inside => leftover.getElem? inside) updated
 
 private theorem range_ok {α : Type} {n : Nat} {f : Nat → Except AccessorError α}
     (each : ∀ i < n, ∃ x, f i = .ok x) : ∃ xs, (Vector.range n).mapM f = .ok xs := by
@@ -1233,13 +1452,22 @@ private theorem members (preset : Preset) (config : Config) :
   exact ⟨members, found, Nat.ne_of_gt (size_slotCommitteeMembers_pos nz big found)⟩
 
 private theorem window_ok
+    -- The run facts of `pre` and the facts of the preset and configuration hold.
     (facts : Izar1880RunFacts config pre) (p : Izar1880PresetFacts preset config)
+    -- The random selections of the upgrade finish.
     (draws : IzarPqUpgradeDrawsEnd config pre) {s t : BeaconState preset .pq}
+    -- The state `t` is the one before the draws, and drawing the attesting sets of `s` gives it.
     (made : beforeDraws config pre = .ok t) (sets : upgradeAttestingSets config s = .ok t)
+    -- The attesting sets of `s` are empty.
     (empty : s.attestingSets = fun _ => Vector.replicate _ default)
+    -- The state `t` is in the epoch of `pre`.
     (epoch : getCurrentEpoch t = getCurrentEpoch pre)
-    (size : t.validators.data.size = pre.validators.data.size) (ready : Ready t)
+    -- The registry of `t` is at most the old one plus the pending deposits, and `t` is ready.
+    (size : t.validators.data.size ≤
+      pre.validators.data.size + (pre.pendingDeposits (by decide)).data.size) (ready : Ready t)
+    -- Initializing the proposer lookahead of `t` gives `l`.
     {l} (look : initializeProposerLookahead t = .ok l) :
+    -- Initializing the window of the payload timeliness committee then succeeds.
     ∃ window, initializePtcWindow { t with proposerLookahead := fun _ => l } = .ok window := by
   let u := { t with proposerLookahead := fun _ => l }
   have current : getCurrentEpoch u = getCurrentEpoch pre := epoch
@@ -1273,7 +1501,8 @@ private theorem window_ok
     exact mapError_ok_iff.mpr (bind_ok_iff.mpr ⟨_, add, bind_ok_iff.mpr ⟨_, mul, sum⟩⟩)
   obtain ⟨seed, seeded⟩ := seed_ok p u DOMAIN_PTC_ATTESTER room
   obtain ⟨xs, read, ne⟩ := members preset config s t sets empty p ready
-    (by rw [size]; exact facts.few) (by rw [size]; exact facts.committees)
+    (Nat.le_trans size facts.few) (Nat.lt_of_le_of_lt
+      (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ size)) facts.committees)
     (by rw [epoch]; exact facts.seed) l i hi slot (by rw [epoch]; exact atEpoch)
   obtain ⟨c, selected⟩ := (draws t made i hi).2 l look seed seeded slot atEpoch xs read ne
   change slotCommitteeMembers u slot = .ok xs at read
@@ -1298,7 +1527,7 @@ theorem upgradeToIzar1880_ok
     ∃ post, upgradeToIzar1880 config pre = .ok post := by
   obtain ⟨s, t, made, written, empty, slot, size, ready⟩ := beforeDraws_ok facts p enough
   have epoch : getCurrentEpoch t = getCurrentEpoch pre := by simp [getCurrentEpoch, slot]
-  obtain ⟨l, look⟩ := proposers_ok facts p draws made epoch (by rw [size]; exact facts.few) ready
+  obtain ⟨l, look⟩ := proposers_ok facts p draws made epoch (Nat.le_trans size facts.few) ready
   obtain ⟨window, drawn⟩ := window_ok facts p draws made written empty epoch size ready look
   have eq : upgradeToIzar1880 config pre = (do
       let a ← beforeDraws config pre

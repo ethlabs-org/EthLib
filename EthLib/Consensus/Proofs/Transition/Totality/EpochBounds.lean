@@ -110,8 +110,15 @@ private theorem ScoresAtMost.of_action {altair : .altair ≤ fork} {bound : Nat}
       exact scored
   case pendingDeposits =>
     split at edge
-    · -- From PQ the stage applies the same `applyPendingDeposit` as before it.
-      unfold processPendingDepositsAtFork at edge
+    · unfold processPendingDepositsAtFork at edge
+      split at edge
+      · -- From Izar each new validator has a score of zero.
+        intro score member
+        obtain ⟨j, read⟩ := Array.mem_iff_getElem?.mp member
+        rcases ((processPendingDepositsIzar_frame edge).scores altair).above j score read with
+          old | ⟨rfl, -⟩
+        · exact scored score (Array.mem_of_getElem? old)
+        · exact Nat.zero_le _
       obtain ⟨run, rfl⟩ := processPendingDeposits_applied edge
       have kept := foldlM_ok_invariant (g := applyPendingDeposit config checks)
         (ScoresAtMost altair bound) (fun _ _ _ prior step => prior.of_applyPendingDeposit step)
@@ -258,6 +265,12 @@ private theorem ScoreAtMost.of_action {altair : .altair ≤ fork} {j bound : Nat
   case pendingDeposits =>
     split at edge
     · unfold processPendingDepositsAtFork at edge
+      split at edge
+      · intro score read
+        rcases ((processPendingDepositsIzar_frame edge).scores altair).above j score read with
+          old | ⟨rfl, -⟩
+        · exact scored score old
+        · exact Nat.zero_le _
       obtain ⟨run, rfl⟩ := processPendingDeposits_applied edge
       have kept := foldlM_ok_invariant (g := applyPendingDeposit config checks)
         (ScoreAtMost altair j bound) (fun _ _ _ prior step => prior.of_applyPendingDeposit step)
@@ -467,7 +480,11 @@ private theorem processPendingDepositsAtFork_carry_le {config : Config}
       cases zero
       cases written
       simp
-  exact carry computed
+  split at computed
+  · -- From Izar the carry stays.
+    rw [(processPendingDepositsIzar_frame computed).rest]
+    exact Nat.le_add_right _ _
+  · exact carry computed
 
 /-- From Electra, one epoch raises the churn carried for deposits by at most the cap of its fork.
 
@@ -651,11 +668,11 @@ private theorem processPendingDeposits_validators_size_le {fork : Base.Fork}
   dsimp only
   omega
 
-/-- An epoch adds at most `MAX_PENDING_DEPOSITS_PER_EPOCH` validators, at every fork. -/
+/-- An epoch adds at most `maxPendingDepositsPerEpoch` validators, at every fork. -/
 private theorem processEpoch_validators_size_le {fork : Base.Fork} {s t : BeaconState preset fork}
     (ok : processEpoch config checks s = .ok t) :
     t.validators.data.size ≤ s.validators.data.size +
-      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
+      maxPendingDepositsPerEpoch preset := by
   obtain ⟨reset, deposited, head, depositedOk, rest⟩ := processEpoch_cut .pendingDeposits ok
   -- Every stage other than the pending deposits keeps the size of the registry.
   have same {ks : List EpochStage} {a b : BeaconState preset fork}
@@ -682,22 +699,32 @@ private theorem processEpoch_validators_size_le {fork : Base.Fork} {s t : Beacon
   have after := same rest (by decide)
   have edge := EpochStage.action_cases.mp depositedOk
   have middle : deposited.validators.data.size ≤ reset.validators.data.size +
-      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
+      maxPendingDepositsPerEpoch preset := by
     simp only [EpochStage.Edge] at edge
     split at edge
     · unfold processPendingDepositsAtFork at edge
-      exact processPendingDeposits_validators_size_le
-        (fun _ _ _ step => (applyPendingDeposit_validators_size_le_and_mem step).1) edge
+      split at edge
+      · -- From Izar the ready deposits each add one validator.
+        obtain ⟨slot, -, registry, -⟩ := processPendingDepositsIzar_registry edge
+        rw [registry, Array.size_append]
+        simp only [List.size_toArray, List.length_map]
+        have := (readyPendingDeposits_length_le (state := reset) (electra := ‹_›)
+          (finalizedSlot := slot)).trans
+          (Nat.le_max_right preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat _)
+        exact Nat.add_le_add_left this _
+      · exact (processPendingDeposits_validators_size_le
+          (fun _ _ _ step => (applyPendingDeposit_validators_size_le_and_mem step).1) edge).trans
+          (Nat.add_le_add_left (Nat.le_max_left _ _) _)
     · subst edge
       omega
   omega
 
-/-- One slot adds at most `MAX_PENDING_DEPOSITS_PER_EPOCH` validators for each epoch it starts. -/
+/-- One slot adds at most `maxPendingDepositsPerEpoch` validators for each epoch it starts. -/
 theorem advanceSlot_validators_size_le {fork : Base.Fork} {s t : BeaconState preset fork}
     (ok : advanceSlot config checks s = .ok t) :
     t.validators.data.size ≤ s.validators.data.size +
         ((getCurrentEpoch t).toNat - (getCurrentEpoch s).toNat) *
-          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
+          maxPendingDepositsPerEpoch preset := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps ok
   obtain ⟨_, cacheEq⟩ := processSlot_ok run.cachedOk
   have cacheSize : run.cached.validators.data.size = s.validators.data.size := by rw [cacheEq]
@@ -723,7 +750,7 @@ theorem advanceSlots_validators_size_le :
       (getCurrentEpoch s).toNat ≤ (getCurrentEpoch t).toNat ∧
         t.validators.data.size ≤ s.validators.data.size +
           ((getCurrentEpoch t).toNat - (getCurrentEpoch s).toNat) *
-            preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat
+            maxPendingDepositsPerEpoch preset
   | 0, s, t, ok => by
     simp only [advanceSlots, pure, Except.pure, Except.ok.injEq] at ok
     subst ok
@@ -750,7 +777,7 @@ theorem processSlots_validators_size_le {s t : BeaconState preset fork} {slot : 
     (getCurrentEpoch s).toNat ≤ (getCurrentEpoch t).toNat ∧
       t.validators.data.size ≤ s.validators.data.size +
         ((getCurrentEpoch t).toNat - (getCurrentEpoch s).toNat) *
-          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
+          maxPendingDepositsPerEpoch preset := by
   obtain ⟨_, advanced⟩ := processSlots_ok_iff.mp ok
   exact advanceSlots_validators_size_le _ advanced
 
@@ -766,10 +793,10 @@ theorem stateTransition_validators_size_le
     (ok : stateTransition config checks engine s signed validateResult = .ok t) :
     -- The current epoch does not go back.
     (getCurrentEpoch s).toNat ≤ (getCurrentEpoch t).toNat ∧
-      -- The registry grows by at most `MAX_PENDING_DEPOSITS_PER_EPOCH` per epoch crossed.
+      -- The registry grows by at most `maxPendingDepositsPerEpoch` per epoch crossed.
       t.validators.data.size ≤ s.validators.data.size +
         ((getCurrentEpoch t).toNat - (getCurrentEpoch s).toNat) *
-          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
+          maxPendingDepositsPerEpoch preset := by
   obtain ⟨run, rfl⟩ := stateTransition_steps ok
   obtain ⟨later, grow⟩ := processSlots_validators_size_le run.advancedOk
   have block := processBlock_validators_size_le_of_gloas gloas run.block.processedOk
@@ -791,7 +818,7 @@ theorem ChainStep.validators_size_le_of_gloas (gloas : .glamsterdam ≤ fork)
     (getCurrentEpoch state).toNat ≤ (getCurrentEpoch after).toNat ∧
       after.validators.data.size ≤ state.validators.data.size +
         ((getCurrentEpoch after).toNat - (getCurrentEpoch state).toNat) *
-          preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat := by
+          maxPendingDepositsPerEpoch preset := by
   rcases step.slot_or_block with computed | ⟨_, block, computed⟩
   · refine ⟨?_, advanceSlot_validators_size_le computed⟩
     rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, advanceSlot_slot computed]

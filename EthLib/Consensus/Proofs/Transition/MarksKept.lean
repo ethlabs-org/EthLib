@@ -224,29 +224,6 @@ private theorem marksKept_processBuilderExitRequest {gloas : .glamsterdam ≤ fo
     obtain ⟨_, rfl⟩ := setBuilder_ok set
     exact MarksKept.of_data
 
-private theorem marksKept_processValidatorPqRegistrationRequest
-    {heze : .hegota ≤ fork ∧ fork < .izar}
-    {request : ValidatorPQRegistrationRequest}
-    (computed : processValidatorPqRegistrationRequest state heze request = .ok after) :
-    MarksKept state after := by
-  unfold processValidatorPqRegistrationRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact MarksKept.of_data)
-
-private theorem marksKept_processBuilderPqRegistrationRequest {heze : .hegota ≤ fork ∧ fork < .izar}
-    {request : BuilderPQRegistrationRequest}
-    (computed : processBuilderPqRegistrationRequest state heze request = .ok after) :
-    MarksKept state after := by
-  unfold processBuilderPqRegistrationRequest at computed
-  simp only [bind, Except.bind, pure, Except.pure] at computed
-  repeat' split at computed
-  all_goals first
-    | (cases computed; done)
-    | (cases computed; exact MarksKept.of_data)
-
 private theorem marksKept_processParentRequests {gloas : .glamsterdam ≤ fork}
     {requests : ExecutionRequests preset fork}
     (computed : processParentRequests config checks state gloas requests = .ok after) :
@@ -263,16 +240,11 @@ private theorem marksKept_processParentRequests {gloas : .glamsterdam ≤ fork}
     (MarksKept.foldlM (fun _ _ _ ok => marksKept_processBuilderDepositRequest ok)
       buildersOk).trans <|
     (MarksKept.foldlM (fun _ _ _ ok => marksKept_processBuilderExitRequest ok) exitsOk).trans ?_
-  unfold processParentPqRegistrations at computed
-  split at computed
-  · simp only [bind_ok_iff, ← Array.foldlM_toList] at computed
-    obtain ⟨_, validatorsOk, buildersOk⟩ := computed
-    exact (MarksKept.foldlM (fun _ _ _ ok => marksKept_processValidatorPqRegistrationRequest ok)
-      validatorsOk).trans
-      (MarksKept.foldlM (fun _ _ _ ok => marksKept_processBuilderPqRegistrationRequest ok)
-        buildersOk)
-  · cases computed
-    exact MarksKept.refl _
+  exact processParentPqRegistrations_of MarksKept MarksKept.refl (fun one two => one.trans two)
+    (fun _ _ _ => MarksKept.of_data)
+    (fun run => by
+      obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+      exact MarksKept.of_data) computed
 
 /-- The parent execution payload keeps the marks. -/
 theorem marksKept_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}

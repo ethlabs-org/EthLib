@@ -618,7 +618,7 @@ theorem Execution.honestHeadsExist_or_evidence {Δ : ℕ}
   -- The store holds the state of its justified checkpoint, through an honest vote for it.
   rcases e.justifiedState_or_evidence dutyCtx votes anchorCtx
       signed roots absent bounded parameters genesis pre
-      (pre.registrationsPossessed_of_uncrossed (.of_lt_izar (Nat.lt_trans preGloas (by decide))))
+      (pre.registrationsPossessed_of_lt_izar ((Nat.lt_trans preGloas (by decide))))
       (.of_lt_pq pre (Nat.lt_trans preGloas (by decide))) heldEarly
       enough terminal with states | alternative
   · left

@@ -1873,8 +1873,9 @@ theorem Execution.isAncestor_getHead_of_duty_epoch_or_accountable_of_genesisRoom
     (genesisRoom : .glamsterdam ≤ fork → g.state.validators.data.size +
         preset.MAX_DEPOSITS.toNat *
           (((getCurrentEpoch anchorState).toNat + 1) * preset.SLOTS_PER_EPOCH.toNat) +
-        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
-          max horizon.toNat (getCurrentEpoch anchorState).toNat ≤
+        maxPendingDepositsPerEpoch preset *
+          max horizon.toNat (getCurrentEpoch anchorState).toNat +
+        pre.leftovers ≤
       preset.VALIDATOR_REGISTRY_LIMIT.toNat)
     (nonzero : ∀ w ∈ J, ∀ k, (e.world k).time ≤ time →
       ∀ (r : Root) (b : BeaconBlock preset fork),

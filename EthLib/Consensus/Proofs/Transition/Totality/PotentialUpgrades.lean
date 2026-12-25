@@ -79,8 +79,8 @@ private def upgradeTerms {fork : Fork} (state : BeaconState preset fork) (epoch 
   ((List.range state.validators.data.size).map (upgradeTermAt state epoch)).sum
 
 /-- The potential plus the queued slashed balances splits into the queues and the terms. -/
-private theorem supplyPotential_add_slashedExcess {fork : Fork} (state : BeaconState preset fork)
-    (epoch : Nat) :
+private theorem supplyPotential_add_slashedExcess {fork : Fork} (early : fork < .pq)
+    (state : BeaconState preset fork) (epoch : Nat) :
     supplyPotential state epoch + slashedExcess state =
       slashedBalanceSum state + pendingDepositSum state + upgradeTerms state epoch := by
   unfold supplyPotential slashedExcess upgradeTerms
@@ -88,17 +88,29 @@ private theorem supplyPotential_add_slashedExcess {fork : Fork} (state : BeaconS
   congr 2
   refine List.map_congr_left fun j _ => ?_
   unfold upgradeTermAt upgradeTerm
+  simp only [forkShare_of_lt_pq early]
   cases state.validators.data[j]? <;> rfl
 
 /-- The same registry, balances and slashings, with no more queued, give no more potential. -/
 private theorem supplyPotential_le_of_kept {fork post : Fork} {state : BeaconState preset fork}
-    {after : BeaconState preset post} (validators : after.validators.data = state.validators.data)
+    {after : BeaconState preset post} (later : fork ≤ post)
+    (validators : after.validators.data = state.validators.data)
     (balances : after.balances.data = state.balances.data)
     (slashings : after.slashings = state.slashings)
     (pending : pendingDepositSum after ≤ pendingDepositSum state) (epoch : Nat) :
     supplyPotential after epoch ≤ supplyPotential state epoch := by
   unfold supplyPotential
   rw [validators, balances, slashedBalanceSum_eq_of_slashings slashings]
+  -- The shares do not grow from a fork to a later one.
+  have shares := sum_map_le_sum_map (xs := List.range state.validators.data.size)
+    (f := fun j => ((state.validators.data[j]?).map fun validator =>
+      forkShare post validator ((state.balances.data[j]?).map (·.toNat) |>.getD 0) epoch).getD 0)
+    (g := fun j => ((state.validators.data[j]?).map fun validator =>
+      forkShare fork validator ((state.balances.data[j]?).map (·.toNat) |>.getD 0) epoch).getD 0)
+    (fun j _ => by
+      cases state.validators.data[j]? with
+      | none => exact Nat.le_refl _
+      | some validator => exact forkShare_le_of_fork_le later validator _ epoch)
   omega
 
 /-- A state with the same registry and balances queues the same slashed balances. -/
@@ -216,7 +228,8 @@ private theorem queuePreActivation_step {state after : BeaconState preset .pectr
       List.sum_append, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
   clear shape set₂ inside₂
   refine ⟨?_, fun j => ?_, fun member mem => ?_⟩
-  · rw [supplyPotential_add_slashedExcess, supplyPotential_add_slashedExcess,
+  · rw [supplyPotential_add_slashedExcess (by decide),
+      supplyPotential_add_slashedExcess (by decide),
       slashedBalanceSum_eq_of_slashings slashings, pendingSum]
     have terms := upgradeTerms_add_le (after := after) (state := state) (epoch := epoch)
       (amount := balance.toNat) (by rw [validators, Array.size_set]) inside
@@ -283,7 +296,8 @@ private theorem queueCompoundingExcess_step {state after : BeaconState preset .p
           pendingAmount, List.map_append, List.sum_append, List.map_cons, List.map_nil,
           List.sum_cons, List.sum_nil, Nat.add_zero]
         rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt above)]
-      rw [supplyPotential_add_slashedExcess, supplyPotential_add_slashedExcess, pendingSum]
+      rw [supplyPotential_add_slashedExcess (by decide),
+        supplyPotential_add_slashedExcess (by decide), pendingSum]
       have terms := upgradeTerms_add_le (state := state) (epoch := epoch) (index := index)
         (after := { state.putBalance _ insideBalance preset.MIN_ACTIVATION_BALANCE
           with pendingDeposits := fun _ => run.pending })
@@ -401,7 +415,8 @@ private theorem upgradeToElectra_supplyPotential_le {pre : BeaconState preset .d
   have second := queueCompoundingExcesses_le epoch compounded first.2
   -- The fields carry over, with no pending deposit yet.
   refine (Nat.le_add_right _ _).trans (second.trans (first.1.trans (Nat.add_le_add
-    (supplyPotential_le_of_kept rfl rfl rfl ?_ epoch) (slashedExcess_eq_of_kept rfl rfl).le)))
+    (supplyPotential_le_of_kept (by decide) rfl rfl rfl ?_ epoch)
+    (slashedExcess_eq_of_kept rfl rfl).le)))
   exact Nat.le_of_eq rfl
 
 /-- The balances sum position by position over a registry of the same size. -/
@@ -428,35 +443,57 @@ def izarPotentialRise (preset : Preset) (count : Nat) : Nat :=
   count * ((preset.EFFECTIVE_BALANCE_INCREMENT / preset.HYSTERESIS_QUOTIENT).toNat *
     preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat)
 
-/-- The upgrade to Izar raises the supply potential by at most the band of each validator. -/
+/-- The upgrade to Izar raises the supply potential by at most the band of each old validator.
+
+A pending deposit moves its amount to a balance, or loses it. -/
 private theorem upgradeToIzar1880_supplyPotential_le {config : Config}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (matched : BalancesMatch pre) (ok : upgradeToIzar1880 config pre = .ok post) (epoch : Nat) :
     supplyPotential post epoch ≤
       supplyPotential pre epoch + izarPotentialRise preset pre.validators.data.size := by
   have kept := IzarUpgradeCarried.of_ok ok
-  have deposits := kept.deposits
-  have total := kept.balances
+  have total := kept.supply matched
   have postMatched : BalancesMatch post :=
     ((upgradeFrame_upgradeNext (config := config) (checks := .bls) (pre := ⟨.hegota, pre⟩)
       (post := ⟨⟨.pq, post⟩, (by decide : Fork.hegota < .pq)⟩)
       (by simp [upgradeNext, ok, bind, Except.bind, pure, Except.pure])).balancesMatch matched)
+  obtain ⟨extra, grown⟩ := Nat.exists_eq_add_of_le kept.registry
   rw [balanceSum_eq_sum_positions matched, balanceSum_eq_sum_positions postMatched,
-    kept.registry] at total
+    grown, List.range_add, List.map_append, List.sum_append_nat] at total
   unfold supplyPotential izarPotentialRise
-  rw [slashedBalanceSum_eq_of_slashings kept.slashings, kept.registry]
+  rw [slashedBalanceSum_eq_of_slashings kept.slashings, grown, List.range_add, List.map_append,
+    List.sum_append_nat]
+  -- The share of a new validator is at most its balance.
+  have added : ((List.map (pre.validators.data.size + ·) (List.range extra)).map fun j =>
+        ((post.validators.data[j]?).map fun validator =>
+          forkShare .pq validator ((post.balances.data[j]?).map (·.toNat) |>.getD 0) epoch).getD
+            0).sum ≤
+      ((List.map (pre.validators.data.size + ·) (List.range extra)).map fun j =>
+        ((post.balances.data[j]?).map (·.toNat)).getD 0).sum := by
+    refine sum_map_le_sum_map fun j member => ?_
+    obtain ⟨q, -, rfl⟩ := List.mem_map.mp member
+    cases found : post.validators.data[pre.validators.data.size + q]? with
+    | none => exact Nat.zero_le _
+    | some w =>
+      obtain ⟨clean, low⟩ := kept.added _ w (Nat.le_add_right _ _) found
+      simp only [Option.map_some, Option.getD_some]
+      refine (forkShare_le .pq w _ epoch).trans ?_
+      simp only [potentialShare, clean, Bool.false_eq_true, ↓reduceIte]
+      split_ifs <;> omega
   generalize band : (preset.EFFECTIVE_BALANCE_INCREMENT / preset.HYSTERESIS_QUOTIENT).toNat *
     preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat = width at *
-  -- At each position, the share and the old balance rise by at most the new balance and the band.
+  -- At each old position, the share and the old balance rise by at most the new balance.
+  --
+  -- The band comes on top.
   suffices shares : ((List.range pre.validators.data.size).map fun j =>
         ((post.validators.data[j]?).map fun validator =>
-          potentialShare validator ((post.balances.data[j]?).map (·.toNat) |>.getD 0) epoch).getD
+          forkShare .pq validator ((post.balances.data[j]?).map (·.toNat) |>.getD 0) epoch).getD
             0).sum +
       ((List.range pre.validators.data.size).map fun j =>
         ((pre.balances.data[j]?).map (·.toNat)).getD 0).sum ≤
       ((List.range pre.validators.data.size).map fun j =>
         ((pre.validators.data[j]?).map fun validator =>
-          potentialShare validator ((pre.balances.data[j]?).map (·.toNat) |>.getD 0) epoch).getD
+          forkShare .hegota validator ((pre.balances.data[j]?).map (·.toNat) |>.getD 0) epoch).getD
             0).sum +
       ((List.range pre.validators.data.size).map fun j =>
         ((post.balances.data[j]?).map (·.toNat)).getD 0).sum +
@@ -472,6 +509,10 @@ private theorem upgradeToIzar1880_supplyPotential_le {config : Config}
   rw [found, balance, old]
   generalize ((pre.balances.data[j]?).map (·.toNat)).getD 0 = before at *
   simp only [Option.map_some, Option.getD_some]
+  -- The share after the upgrade is at most the one that reads no key.
+  have share := forkShare_le .pq w b.toNat epoch
+  rw [forkShare_of_lt_pq (fork := .hegota) (by decide)]
+  refine (Nat.add_le_add_right share _).trans ?_
   unfold potentialShare
   rw [slashed]
   cases flag : v.slashed with
@@ -507,13 +548,15 @@ theorem upgradeNext_supplyPotential_le {pre : ForkedBeaconState preset}
     obtain ⟨validators, balances, -⟩ := upgradeToAltair_spec upgraded
     obtain ⟨middle, folded, committee, shape⟩ := upgradeToAltair_ok upgraded
     obtain ⟨participation, rfl, -⟩ := foldlM_translateAttestation folded
-    refine (supplyPotential_le_of_kept validators balances (by subst shape; rfl) ?_ epoch).trans
+    refine (supplyPotential_le_of_kept (by decide) validators balances (by subst shape; rfl) ?_
+      epoch).trans
       (Nat.le_add_right _ _)
     rw [pendingDepositSum_of_lt (by decide), pendingDepositSum_of_lt (by decide)]
   case altair | bellatrix | shapella =>
     simp only [upgradeNext, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
-    exact (supplyPotential_le_of_kept rfl rfl rfl (Nat.le_of_eq rfl) epoch).trans
+    exact (supplyPotential_le_of_kept (by dsimp only; decide) rfl rfl rfl (Nat.le_of_eq rfl)
+      epoch).trans
       (Nat.le_add_right _ _)
   -- The upgrade to Electra queues balances, and only those of slashed validators are new.
   case dencun =>
@@ -525,7 +568,8 @@ theorem upgradeNext_supplyPotential_le {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     simp only [upgradeToFulu, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at upgraded
     obtain ⟨_, -, rfl⟩ := upgraded
-    exact (supplyPotential_le_of_kept rfl rfl rfl (Nat.le_of_eq rfl) epoch).trans
+    exact (supplyPotential_le_of_kept (by dsimp only; decide) rfl rfl rfl (Nat.le_of_eq rfl)
+      epoch).trans
       (Nat.le_add_right _ _)
   -- The upgrade to Gloas can only remove pending deposits, when it funds builders from them.
   case fusaka =>
@@ -534,7 +578,7 @@ theorem upgradeNext_supplyPotential_le {pre : ForkedBeaconState preset}
     obtain ⟨root, window, builders, pending, rfl, funded⟩ := upgradeToGloas_steps upgraded
     refine Nat.le_trans ?_ (Nat.le_add_right _ _)
     obtain ⟨validators, balances, -⟩ := upgradeGloasFields_lists (config := config) state root
-    refine supplyPotential_le_of_kept (state := state) ?_ ?_ ?_ ?_ epoch
+    refine supplyPotential_le_of_kept (state := state) (by dsimp only; decide) ?_ ?_ ?_ ?_ epoch
     · exact validators
     · exact balances
     · rfl
@@ -546,7 +590,8 @@ theorem upgradeNext_supplyPotential_le {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     obtain ⟨validators, balances, -⟩ := upgradeHezeFields_lists (config := config) state
-    exact (supplyPotential_le_of_kept validators balances rfl (Nat.le_of_eq rfl) epoch).trans
+    exact (supplyPotential_le_of_kept (by decide) validators balances rfl (Nat.le_of_eq rfl)
+      epoch).trans
       (Nat.le_add_right _ _)
   -- The upgrade moves balances, and a source can keep its effective balance within the band.
   case hegota =>

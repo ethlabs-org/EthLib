@@ -340,7 +340,7 @@ private theorem initialOwnership_weight {g x : ForkedBeaconState preset}
   -- The run starts at genesis, before PQ, so its attesting sets stay in the registry.
   have inRange := shared.attestingSetsInRange
     (.of_lt (by rw [genesis.phase0]; decide) _)
-  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
+  have unique := shared.pubkeysDistinct_of_keys genesis possessed.applied keys
   have member := Array.mem_toList_iff.mpr (Array.mem_of_getElem? found)
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   have back := toNat_toUInt64_of_indexable indexable inside
@@ -384,7 +384,7 @@ theorem initialOwnership_exists {g x : ForkedBeaconState preset}
   -- The run starts at genesis, before PQ, so its attesting sets stay in the registry.
   have inRange := shared.attestingSetsInRange
     (.of_lt (by rw [genesis.phase0]; decide) _)
-  have unique := shared.pubkeysDistinct_of_keys genesis possessed keys
+  have unique := shared.pubkeysDistinct_of_keys genesis possessed.applied keys
   -- The capped excess of an active key is held at its endpoint.
   have excess : ∀ i v, x.state.validators.data[i]? = some v →
       isActiveValidator v (getCurrentEpoch x.state) = true →

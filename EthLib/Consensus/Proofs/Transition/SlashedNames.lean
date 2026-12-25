@@ -209,7 +209,12 @@ theorem Step.slashed_of_slashed {x y : ForkedBeaconState preset}
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
     have back : FlagsBack x.state y.state := (FlagsBack.of_advanceSlot advancedOk).trans <|
       processUpgrades_induction (property := fun z => FlagsBack advanced z.state)
-        (fun held ok => held.trans (FlagsBack.of_flags (upgradeFrame_upgradeNext ok).slashed))
+        (fun held ok => held.trans fun position marked => by
+          -- The upgrade adds no slashed validator.
+          rcases (upgradeFrame_upgradeNext ok).slashed position with same | ⟨-, clean⟩
+          · exact same ▸ marked
+          · rw [clean] at marked
+            cases marked)
         (FlagsBack.refl _) upgraded
     exact .inl (back position marked)
   | block engine signed due ok =>

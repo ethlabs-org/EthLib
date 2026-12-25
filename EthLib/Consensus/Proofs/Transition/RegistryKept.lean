@@ -149,9 +149,12 @@ theorem EpochStage.Edge.registryKept {fork : Fork} {k : EpochStage} {s t : Beaco
     · rename_i electra
       have frame := (mutatorEpochFrameLaws.processPendingDepositsAtFork edge).toFrame
       refine RegistryKept.of_withdrawable life (.of_frame frame) ?_
-      -- At every fork one applicator serves, and it keeps each existing validator.
+      -- Both rules keep each existing validator.
       unfold processPendingDepositsAtFork at edge
-      exact fun i v found => ⟨v, processPendingDeposits_getElem? edge i v found, rfl⟩
+      split at edge
+      · exact fun i v found => ⟨v, ((processPendingDepositsIzar_frame edge).getElem?
+          (Array.getElem?_eq_some_iff.mp found).1).trans found, rfl⟩
+      · exact fun i v found => ⟨v, processPendingDeposits_getElem? edge i v found, rfl⟩
     · exact edge ▸ RegistryKept.of_data rfl
   case effectiveBalances =>
     simp only [EpochStage.Edge] at edge

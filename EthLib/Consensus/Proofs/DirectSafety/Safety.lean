@@ -244,7 +244,8 @@ private theorem view_pair_reference_bound_credited {g x a b : ForkedBeaconState 
           (effectiveWeight call.state.state) k) := by
     -- Removing slashed keys from the denominator keeps a quorum.
     have tailKeys := keys.append tail uncrossed
-    have tailPossessed := possessed.append (tail.registrationsPossessed_of_uncrossed uncrossed)
+    have tailPossessed := possessed.applied.append (tail.appliedKeysPossessed_of_uncrossed
+      uncrossed)
     refine ⟨view_voters_recent _ parameters genesis call tailPossessed tailKeys,
       (Nat.mul_le_mul_left 2 (Models.stake_mono (refKeys_subset_justificationKeys _))).trans
         (view_quorum_count _ genesis enough terminal call within tailPossessed tailKeys), ?_⟩
@@ -981,7 +982,7 @@ theorem accountable_safety_of_lt_pq {g x a b : ForkedBeaconState preset}
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) earlyA
   (accountable_safety shared left right parameters genesis
     (pqInSharedPrefix_of_lt_izar earlyA earlyB)
-    (shared.registrationsPossessed_of_uncrossed (.inl sharedEarly))
+    (shared.registrationsPossessed_of_lt_izar sharedEarly)
     enoughA enoughB ordered conflict).resolve_right
     (NoLegacyKeyCollision.of_lt_pq shared sharedEarly)
 
@@ -1096,7 +1097,7 @@ theorem accountable_safety_third_of_lt_pq {g x a b : ForkedBeaconState preset}
     Nat.lt_of_le_of_lt (fork_le_of_chainSteps left.chainSteps) earlyA
   (accountable_safety_third shared left right parameters genesis
     (pqInSharedPrefix_of_lt_izar earlyA earlyB)
-    (shared.registrationsPossessed_of_uncrossed (.inl sharedEarly)) enoughA enoughB ordered
+    (shared.registrationsPossessed_of_lt_izar sharedEarly) enoughA enoughB ordered
     conflict stableA stableB).imp_right fun result =>
       result.resolve_right (NoLegacyKeyCollision.of_lt_pq shared sharedEarly)
 
@@ -1468,7 +1469,8 @@ private theorem view_pair_voting {g x a b : ForkedBeaconState preset}
         3 * Models.stake (effectiveWeight call.state.state) call.voters ∧
       ∀ k ∈ reference \ bad, ¬ SlashedAt call.state.state k := by
     have tailKeys := keys.append tail uncrossed
-    have tailPossessed := possessed.append (tail.registrationsPossessed_of_uncrossed uncrossed)
+    have tailPossessed := possessed.applied.append (tail.appliedKeysPossessed_of_uncrossed
+      uncrossed)
     refine ⟨view_voters_recent _ parameters genesis call tailPossessed tailKeys,
       (Nat.mul_le_mul_left 2 (Models.stake_mono (refKeys_subset_justificationKeys _))).trans
         (view_quorum_count _ genesis enough terminal call within tailPossessed tailKeys), ?_⟩

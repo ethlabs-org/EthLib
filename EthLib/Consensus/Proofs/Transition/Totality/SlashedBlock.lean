@@ -172,8 +172,8 @@ private theorem same_parentPayload {s t : BeaconState preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) :
     t.slashings = s.slashings := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, settled, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, -, rfl⟩
   · rfl
   have settledSame : settled.slashings = s.slashings := by
     rw [settleParentPayment_eq settledOk]
@@ -183,7 +183,11 @@ private theorem same_parentPayload {s t : BeaconState preset fork}
   have exits := same_foldlM (fun _ _ _ ok => by
     obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
     rfl) exitsOk
-  exact exits.trans <| builders.trans <|
+  have registered := processParentPqRegistrations_of (fun a b => b.slashings = a.slashings)
+    (fun _ => rfl) (fun one two => two.trans one) (fun _ _ _ => rfl) (fun run => by
+      obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+      rfl) registeredOk
+  exact registered.trans <| exits.trans <| builders.trans <|
     (same_foldlM (fun _ _ _ => same_consolidationRequest) consolidationsOk).trans <|
     (same_foldlM (fun _ _ _ => same_withdrawalRequest) withdrawalsOk).trans <|
     (same_foldlM (fun _ _ _ => same_depositRequest) depositsOk).trans settledSame

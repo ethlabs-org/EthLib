@@ -106,11 +106,11 @@ theorem replayRewards_level {fork : Fork} (i : Nat) {pre post : BalanceReplay pr
 
 /-- From Gloas, the payload of the parent books every move of a balance in its events.
 
-Each consolidation request records an event.
+Each consolidation request records an event, and from Izar so does each late registration.
 
 The payment of the builder, the deposit, withdrawal and builder requests keep the balances.
 
-So do the PQ registrations and the record of the payload. -/
+So does the record of the payload. -/
 theorem parent_level {fork : Fork} {gloas : .glamsterdam ≤ fork} (i : Nat)
     {body : BeaconBlockBody preset fork} {pre post : BalanceReplay preset fork}
     (ok : parentBalanceReplay (config := config) (checks := checks) gloas body pre = .ok post) :
@@ -137,18 +137,22 @@ theorem parent_level {fork : Fork} {gloas : .glamsterdam ≤ fork} (i : Nat)
         depositedOk,
       settleParentPayment_eq settledOk]
   have two := foldlM_level i (fun _ _ _ computed => record_level i _ computed) p2ok
+  obtain ⟨p3, p3ok, p4, p4ok, p5ok⟩ := p3ok
   have three := carry_level i p3ok fun u acted => by
-    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at acted
-    obtain ⟨deposited, depositedOk, exited, exitedOk, registered, registeredOk, -, -, rfl⟩ := acted
-    obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq registeredOk
-    show exited.balances = p2.1.balances
+    obtain ⟨deposited, depositedOk, exitedOk⟩ := bind_ok_iff.mp acted
     rw [foldlM_balances (fun _ _ _ computed => by
         obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders computed
         rfl) exitedOk,
       foldlM_balances (fun _ _ _ computed => by
         obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders computed
         rfl) depositedOk]
-  rw [three, two, one]
+  have four := registrationBalanceReplay_induction (fun p => level i p = level i p3)
+    (fun _ _ _ kept => kept) (fun kept step => (record_level i _ step).trans kept) rfl p4ok
+  have five := carry_level i p5ok fun u acted => by
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at acted
+    obtain ⟨_, -, rfl⟩ := acted
+    rfl
+  rw [five, four, three, two, one]
 
 /-- From PQ, the replay of a block books every move of a balance in its events.
 

@@ -404,6 +404,10 @@ structure Preset where
 
   Source: izar/beacon-chain.md. -/
   MAX_EFFECTIVE_BALANCE_IZAR : Gwei
+  /-- From Izar: the most pending deposits that one epoch processes.
+
+  Source: izar/beacon-chain.md, Pending deposits processing. -/
+  MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR : UInt64
   /-- EthLib requires at least one slot in an epoch, which its sources do not state.
 
   So the epoch of a slot never divides by 0. -/
@@ -520,6 +524,7 @@ def mainnet : Preset where
   MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 7
   MAX_ATTESTER_SLASHINGS_PQ := 2 ^ 6
   MAX_EFFECTIVE_BALANCE_IZAR := 2 ^ 13 * 10 ^ 9
+  MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR := 2 ^ 7
 
 /-- The minimal preset, which shrinks the mainnet preset for tests. -/
 def minimal : Preset :=
@@ -550,6 +555,7 @@ def minimal : Preset :=
     MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 4
     MAX_ATTESTER_SLASHINGS_PQ := 2 ^ 5
     MAX_BUILDERS_PER_WITHDRAWALS_SWEEP := 2 ^ 4
+    MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR := 2 ^ 5
     SLOTS_PER_EPOCH_ne_zero := by decide
     EPOCHS_PER_SYNC_COMMITTEE_PERIOD_ne_zero := by decide }
 

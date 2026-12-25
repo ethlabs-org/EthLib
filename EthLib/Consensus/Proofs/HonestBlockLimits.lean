@@ -52,9 +52,20 @@ theorem HonestBlock.blockRequestCount_eq_zero (honest : HonestBlock config state
     simp [(honest.requests electra).1, (honest.requests electra).2.2]
   · split
     · rename_i gloas
-      obtain ⟨deposits, -, consolidations, -⟩ :=
+      obtain ⟨deposits, -, consolidations, -, -, counted⟩ :=
         ExecutionRequests.isEmpty_iff.mp (honest.parentRequests gloas)
-      simp [deposits, consolidations]
+      -- From Heze the two lists of PQ registrations are empty too.
+      have registrations (pq : .pq ≤ fork) :
+          ((block.body.parentExecutionRequests gloas).validatorPqRegistrations
+            (Nat.le_trans (by decide) pq)).data.size = 0 := by
+        have heze : Fork.hegota ≤ fork := Nat.le_trans (by decide) pq
+        simp only [ExecutionRequests.pqCount, heze, ↓reduceDIte] at counted
+        omega
+      simp only [deposits, consolidations, List.size_toArray, List.length_nil, Nat.add_zero]
+      split
+      · rename_i pq
+        exact registrations pq
+      · rfl
     · rfl
 
 /-- From Fulu, an honest block brings in no Gwei of deposits. -/

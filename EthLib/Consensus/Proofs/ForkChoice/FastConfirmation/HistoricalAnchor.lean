@@ -339,8 +339,8 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     aligned increment supportOk discountOk adversaryOk (by omega) callerTime sourceReads drift
     reads
     reserve bounded roots unslashed ceiling parameters genesis pre
-    (pre.registrationsPossessed_of_uncrossed
-      (.of_lt_izar (Nat.lt_trans preGloas (by decide))))
+    (pre.registrationsPossessed_of_lt_izar
+      ((Nat.lt_trans preGloas (by decide))))
     heldEarly enough terminal
     rootCovers headDescends historicalBelow callerEpochOk historicalEpochOk near epochStartOk
     epochStartTimeOk historyCovers receiver atTime upToDate known finality receiverHeadOk

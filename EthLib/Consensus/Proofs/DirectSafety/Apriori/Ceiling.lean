@@ -2084,12 +2084,14 @@ theorem FloorTrace.excess {x y : ForkedBeaconState preset}
     FloorTrace low base quotient a { b with balance := actualBalanceAt event.after i } := by
   obtain ⟨_, _, excess, _⟩ :=
     step.balanceEvents_sites_any_fork holds caps replayed event member
-  rcases excess source i with unchanged | ⟨paid, cap⟩
+  rcases excess source i with unchanged | ⟨paid, cap⟩ | ⟨late, -⟩
   · exact trace.credit (by omega)
   · have upper := UInt64.le_iff_toNat_le.mp (cap early v found)
     by_cases enough : b.balance ≤ preset.MIN_ACTIVATION_BALANCE.toNat
     · exact trace.credit (by omega)
     · exact trace.sweep (by omega)
+  · -- Before Izar no request is a late registration.
+    exact absurd late (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
 
 /-- An assigned exit is fixed; an unassigned exit is at least every later exit. -/
 theorem floor_exit_le {v w : Validator} (kept : ValidatorLifecycle v w) :

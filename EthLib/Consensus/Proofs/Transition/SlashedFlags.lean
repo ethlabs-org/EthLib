@@ -160,7 +160,7 @@ theorem slashedFlagAt_advanceSlotAcross {m n : ForkedBeaconState preset}
     (property := fun z => (slashedFlagAt z.state i).getD false =
       (slashedFlagAt advanced i).getD false)
     (fun {pre post} held stepOk => by
-      rw [(upgradeFrame_upgradeNext stepOk).slashed i]
+      rw [(upgradeFrame_upgradeNext stepOk).slashed_getD i]
       exact held)
     (forked := (⟨_, advanced⟩ : ForkedBeaconState preset)) rfl upgraded
   exact same.trans (slashedFlagAt_advanceSlot advancedOk i)

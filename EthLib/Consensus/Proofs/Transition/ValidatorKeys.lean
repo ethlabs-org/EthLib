@@ -308,16 +308,16 @@ theorem isValidIndexedAttestation_of_common_keys
   subst foundOne
   exact ⟨atOther, getValidator_eq_ok_iff.mpr foundOther, keyOther.trans keyOne.symm⟩
 
-/-- One slot keeps the public keys as a prefix, and keeps distinct keys distinct. -/
+/-- One slot keeps the public keys as a prefix, and before Izar keeps distinct keys distinct. -/
 theorem keys_advanceSlot {state after : BeaconState preset fork}
     (computed : advanceSlot config checks state = .ok after) :
     validatorKeys state <+: validatorKeys after ∧
-      (PubkeysDistinct state → PubkeysDistinct after) := by
+      (fork < .pq → PubkeysDistinct state → PubkeysDistinct after) := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   have first := frame_processSlot run.cachedOk
   -- The epoch step is justification, which keeps the registry, then an epoch frame.
   have second : validatorKeys run.cached <+: validatorKeys run.epoched ∧
-      (PubkeysDistinct run.cached → PubkeysDistinct run.epoched) := by
+      (fork < .pq → PubkeysDistinct run.cached → PubkeysDistinct run.epoched) := by
     obtain ⟨_, epochedOk⟩ | ⟨_, unchanged⟩ := processEpochIfLastSlot_cases run.epochedOk
     · obtain ⟨justified, justifiedOk, frame⟩ := processEpoch_frame epochedOk
       have same : validatorKeys justified = validatorKeys run.cached := by
@@ -330,8 +330,9 @@ theorem keys_advanceSlot {state after : BeaconState preset fork}
       rw [same] at distinct
       exact ⟨kept, distinct⟩
     · rw [unchanged]
-      exact ⟨List.prefix_refl _, id⟩
-  exact ⟨first.pubkeysPrefix.trans second.1, second.2 ∘ first.pubkeysDistinct⟩
+      exact ⟨List.prefix_refl _, fun _ => id⟩
+  exact ⟨first.pubkeysPrefix.trans second.1,
+    fun early => second.2 early ∘ first.pubkeysDistinct early⟩
 
 /-- One slot keeps the key fields of the registry as a prefix. -/
 theorem keyFields_advanceSlot {state after : BeaconState preset fork}
@@ -354,13 +355,15 @@ theorem keyFields_advanceSlot {state after : BeaconState preset fork}
 
 /-- One step of a chain that does not cross into Izar keeps the public keys as a prefix.
 
-It keeps distinct keys distinct.
+Before Izar it keeps distinct keys distinct.
+
+From Izar the queue of late registrations matters too, as in `KeysDistinct`.
 
 A step that reaches Izar rewrites every key field, so it keeps neither. -/
 theorem keys_chainStep {forked after : ForkedBeaconState preset}
     (step : ChainStep config checks forked after) (within : IzarUncrossed forked.fork after.fork) :
     validatorKeys forked.state <+: validatorKeys after.state ∧
-      (PubkeysDistinct forked.state → PubkeysDistinct after.state) := by
+      (after.fork < .pq → PubkeysDistinct forked.state → PubkeysDistinct after.state) := by
   -- The prefix and the distinct keys hold for slots, epochs, blocks and upgrades.
   --
   -- Each of them must not cross into Izar.
@@ -385,7 +388,9 @@ theorem keys_chainStep {forked after : ForkedBeaconState preset}
           exact holds)
       ⟨List.prefix_refl _, id⟩ upgraded within
     obtain ⟨first, firstDistinct⟩ := keys_advanceSlot advancedOk
-    exact ⟨first.trans kept, distinct ∘ firstDistinct⟩
+    exact ⟨first.trans kept, fun early => distinct ∘ firstDistinct
+      (Nat.lt_of_le_of_lt (processUpgrades_fork_le (forked := ⟨forked.fork, advanced⟩) upgraded)
+        early)⟩
   | block engine signed validateResult computed =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
     have blockOk := blockRun.processedOk
@@ -409,7 +414,7 @@ theorem keys_chainStep {forked after : ForkedBeaconState preset}
 
 /-- Along a run of steps of a chain, the public keys of the first state are a prefix of the last.
 
-Keys that are distinct in the first state are distinct in the last.
+Before Izar, keys that are distinct in the first state are distinct in the last.
 
 So a chain from a later state keeps its keys distinct when they are distinct in that state.
 
@@ -418,16 +423,17 @@ theorem validatorKeys_prefix_and_distinct_of_chainSteps {first last : ForkedBeac
     (steps : Relation.ReflTransGen (ChainStep config checks) first last)
     (within : IzarUncrossed first.fork last.fork) :
     validatorKeys first.state <+: validatorKeys last.state ∧
-      (PubkeysDistinct first.state → PubkeysDistinct last.state) := by
+      (last.fork < .pq → PubkeysDistinct first.state → PubkeysDistinct last.state) := by
   induction steps with
-  | refl => exact ⟨List.prefix_refl _, id⟩
+  | refl => exact ⟨List.prefix_refl _, fun _ => id⟩
   | @tail middle last steps step more =>
     -- The fork never goes back along the run, so each step stays on one side of Izar.
     obtain ⟨before, stepWithin⟩ :=
       within_izar_split (fork_le_of_chainSteps steps) step.fork_le within
     obtain ⟨kept, distinct⟩ := keys_chainStep step stepWithin
     obtain ⟨keptBefore, distinctBefore⟩ := more before
-    exact ⟨keptBefore.trans kept, distinct ∘ distinctBefore⟩
+    exact ⟨keptBefore.trans kept, fun early =>
+      distinct early ∘ distinctBefore (Nat.lt_of_le_of_lt step.fork_le early)⟩
 
 /-- Along a chain from genesis, the keys of the validators stay a prefix and stay distinct. -/
 theorem validatorKeys_prefix_and_distinct_of_genesis_chainSteps
@@ -456,9 +462,9 @@ theorem validatorKeys_prefix_and_distinct_of_genesis_chainSteps
       eth1BlockHash deposits.size.toUInt64 bodyRoot) := by
     simp [PubkeysDistinct, validatorKeys, emptyGenesisState]
   -- The genesis state has distinct keys, since it is built from the empty registry by deposits.
-  have distinct := frame.pubkeysDistinct empty
+  have distinct := frame.pubkeysDistinct (Nat.lt_trans before (by decide)) empty
   obtain ⟨kept, carried⟩ := validatorKeys_prefix_and_distinct_of_chainSteps steps (.inl early)
-  exact ⟨kept, carried distinct⟩
+  exact ⟨kept, carried (Nat.lt_trans early (by decide)) distinct⟩
 
 /-- The key at a registry position, or the default key past the end. -/
 def keyAt (state : BeaconState preset fork) (i : Nat) : Cryptography.Bls.BLSPubkey :=

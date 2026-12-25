@@ -266,7 +266,7 @@ private theorem reachable_parent {checks : SignatureChecks} {gloas : .glamsterda
     (ok : processParentExecutionPayload config checks state gloas body = .ok after)
     (held : RegistrationsReachable state heze) : RegistrationsReachable after heze := by
   rcases processParentExecutionPayload_ok ok with ⟨_, _, rfl⟩ |
-    ⟨_, settled, _, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
+    ⟨_, settled, _, _, _, _, _, _, _, pay, deposits, withdrawals, consolidations,
       builders, exits, registrations, _, rfl⟩
   · exact held
   have zero : RegistrationsReachable settled heze := by

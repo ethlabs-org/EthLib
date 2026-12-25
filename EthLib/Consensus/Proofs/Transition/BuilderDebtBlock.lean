@@ -329,7 +329,7 @@ private theorem upgradeToIzar1880_payloadFields {pre : BeaconState preset .hegot
   simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
     Except.ok.injEq] at ok
   obtain ⟨_, -, _, -, ⟨builders, payments, withdrawals⟩, paid, first, firstOk, moved, movedOk,
-    _, -, _, -, _, -, updated, updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
+    _, -, _, -, _, leftoversOk, updated, updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
   -- The consolidations of the upgrade move only balances.
   have movedEq : moved = { first with balances := moved.balances } := by
     simp only [processConsolidations, processConsolidationsWith, bind_ok_iff] at movedOk
@@ -347,7 +347,8 @@ private theorem upgradeToIzar1880_payloadFields {pre : BeaconState preset .hegot
       exact swap _
     · cases step
       exact held
-  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk, movedEq]
+  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk,
+    (IzarUpgrade.processLegacyDeposits_frame leftoversOk).rest, movedEq]
   unfold IzarUpgrade.initial at firstOk
   dsimp only at firstOk
   split at firstOk
@@ -634,7 +635,7 @@ private theorem builders_size_parentSteps {requests : ExecutionRequests preset f
     -- The settlement of the parent payment takes `state` to `settled`.
     (settledOk : settleParentPayment state gloas = .ok settled)
     -- The deposit requests take `settled` to `deposited`.
-    (depositsOk : requests.deposits.data.toList.foldlM
+    (depositsOk : requests.appliedDeposits.toList.foldlM
       (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
     -- The withdrawal requests take `deposited` to `withdrawn`.
     (withdrawalsOk : requests.withdrawals.data.toList.foldlM
@@ -645,7 +646,7 @@ private theorem builders_size_parentSteps {requests : ExecutionRequests preset f
       (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
       .ok consolidated)
     -- The builder deposit requests take `consolidated` to `builderDeposited`.
-    (buildersOk : (requests.builderDeposits gloas).data.toList.foldlM
+    (buildersOk : (requests.appliedBuilderDeposits gloas).toList.foldlM
       (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
     -- The builder exit requests take `builderDeposited` to `exited`.
     (exitsOk : (requests.builderExits gloas).data.toList.foldlM
@@ -672,7 +673,12 @@ private theorem builders_size_parentSteps {requests : ExecutionRequests preset f
     (fun _ _ _ before ok => Nat.le_trans before (processBuilderExitRequest_buildersGrow ok))
     grown exitsOk
   -- A payload holds at most its limit of builder deposit requests.
-  have few := (requests.builderDeposits gloas).bound
+  have few : (requests.appliedBuilderDeposits gloas).size ≤
+      preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat := by
+    unfold ExecutionRequests.appliedBuilderDeposits
+    split
+    · exact Nat.zero_le _
+    · exact (requests.builderDeposits gloas).bound
   simp only [List.map_const', List.sum_replicate_nat, Nat.mul_one, Nat.mul_zero, Nat.add_zero,
     Array.length_toList] at deposited exited
   rw [frame.builders, paid] at deposited
@@ -688,11 +694,12 @@ private theorem builders_size_processParentExecutionPayload {gloas : .glamsterda
       (after.builders gloas).data.size ≤ (state.builders gloas).data.size +
         preset.MAX_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD.toNat := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, -, rfl⟩
   · exact ⟨Nat.le_refl _, Nat.le_add_right _ _⟩
   · have grows := builders_size_parentSteps settledOk depositsOk withdrawalsOk consolidationsOk
       buildersOk exitsOk
+    rw [← (builderFrame_parentPqRegistrations registeredOk).builders] at grows
     exact grows
 
 /-- The sync aggregate keeps the builder fields, the slot and the slot of the latest block. -/

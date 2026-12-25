@@ -163,7 +163,9 @@ theorem pinUpcomingAt_active {state : BeaconState preset fork} {windowEnd : Epoc
 
 A riser may still be pending, which covers a key that departs a core it enters later.
 
-The window must end within the epoch that the epoch's start already fixes. -/
+The window must end within the epoch that the epoch's start already fixes.
+
+No late registration can take the balance of a riser. -/
 theorem pinEndRise_le_keptRise {g y : ForkedBeaconState preset}
     {start z anc : BeaconState preset fork} {windowEnd : Epoch} (pq : .pq ≤ fork)
     (genesis : Genesis config checks g) (history : Run config checks g ⟨fork, start⟩)
@@ -176,6 +178,9 @@ theorem pinEndRise_le_keptRise {g y : ForkedBeaconState preset}
     -- From Izar the largest cap of Electra is at most that of Izar.
     (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (hysteresis : Hysteresis start)
+    -- No late registration can take the balance at `start` of a riser of the pin.
+    (underived : ∀ i, pinUpcomingAt z windowEnd i = true → ∀ v : Validator,
+      start.validators.data[i]? = some v → Unclaimable v)
     (zEpoch : getCurrentEpoch z = getCurrentEpoch start)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch start).toNat + 1)
     -- The blocks up to `z` number at most one per slot of the epoch so far.
@@ -228,9 +233,9 @@ theorem pinEndRise_le_keptRise {g y : ForkedBeaconState preset}
         (by have := (getCurrentEpoch y.state).toNat_lt; rw [zEpoch]; omega) riser
       exact ⟨ep, low, UInt64.le_trans high fixed, active⟩)
     (debitedCard.trans (Nat.mul_le_mul_left _ counted))
-    (fun v off => by
+    (fun v off riser => by
       -- From PQ no validator has a sync seat.
-      have gain := (gainSide v off).trans
+      have gain := (gainSide v off fun _ => underived _ riser).trans
         (Nat.add_le_add_left (Nat.mul_le_mul_right _ counted) _)
       simp only [altair, notIzar, and_false, ↓reduceIte, ↓reduceDIte, syncSeats,
         Nat.mul_zero, Nat.zero_mul] at gain ⊢

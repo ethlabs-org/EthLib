@@ -316,7 +316,7 @@ private theorem activatedEligible_stage_prePq (before : fork < .pq) {k : EpochSt
     · subst edge; exact h
   case pendingDeposits =>
     split at edge
-    · simp only [processPendingDepositsAtFork] at edge
+    · rw [processPendingDepositsAtFork_of_before _ _ _ _ before] at edge
       exact processPendingDeposits_of (fun a b => ActivatedEligible a → ActivatedEligible b)
         (fun _ => id) (fun one two => two ∘ one)
         (fun step => activatedEligible_applyPendingDeposit step) (fun _ _ _ => qOfData rfl)

@@ -214,13 +214,14 @@ private theorem CompoundingSwitch.of_kept {index : Nat} (fits : index.toUInt64.t
   · exact .inl (same'.trans same)
   · exact .inr ⟨by rw [← same]; exact plain, low⟩
 
-/-- A ledger that moves no balance but conversions keeps the validator, or switches it.
+/-- A ledger that credits no balance keeps the validator, or switches it.
 
 A converted validator did not compound, and ends at most at the activation balance.
 
 The position must fit a validator index. -/
 private theorem CompoundingSwitch.of_ledger {index : Nat} (fits : index.toUInt64.toNat = index)
-    {conv : Finset ValidatorIndex} (ledger : BlockLedger.Ledger state after ∅ conv 0 0 0) :
+    {paid conv : Finset ValidatorIndex}
+    (ledger : BlockLedger.Ledger state after paid conv 0 0 0) :
     CompoundingSwitch index state after := by
   intro validator found
   have up := ledger.up index.toUInt64
@@ -308,7 +309,7 @@ theorem switch_processBlock
   -- From Gloas the payload of the parent runs the requests, and may switch the validator.
   have parentStep : CompoundingSwitch index state run.input.parented := by
     by_cases gloas : .glamsterdam ≤ fork
-    · obtain ⟨_, ledger, -⟩ :=
+    · obtain ⟨_, _, ledger, -⟩ :=
         BlockLedger.ledger_processParentExecutionPayload (run.input.parentedOk gloas)
       exact .of_ledger fits ledger
     · rw [run.input.parentedBefore (Nat.lt_of_not_le gloas)]

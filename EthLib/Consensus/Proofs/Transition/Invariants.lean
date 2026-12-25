@@ -161,7 +161,11 @@ structure Frame (state after : BeaconState preset fork) : Prop where
   -- The public keys of the validators before it are a prefix of the public keys after it.
   pubkeysPrefix : validatorKeys state <+: validatorKeys after
   -- When no two validators share a key before it, none share a key after it.
-  pubkeysDistinct : PubkeysDistinct state → PubkeysDistinct after
+  --
+  -- From Izar a pending deposit creates its validator with no lookup of the key.
+  --
+  -- There the keys stay distinct by an invariant of the queue, and not by a frame.
+  pubkeysDistinct : fork < .pq → PubkeysDistinct state → PubkeysDistinct after
   -- A validator that is slashed before it is still slashed after it, at the same position.
   slashed : ∀ (position : Nat) (old validator : Validator),
     state.validators.data[position]? = some old →
@@ -188,7 +192,7 @@ structure Frame (state after : BeaconState preset fork) : Prop where
   keyFieldsPrefix : validatorKeyFields state <+: validatorKeyFields after
 
 theorem Frame.refl (state : BeaconState preset fork) : Frame state state :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _, List.prefix_refl _, id,
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _, List.prefix_refl _, fun _ => id,
     fun _ _ _ old found => by cases old.symm.trans found; exact id, id, id,
     fun _ _ => id, id, id, id, id, List.prefix_refl _⟩
 
@@ -212,7 +216,8 @@ theorem Frame.trans {first second third : BeaconState preset fork} (one : Frame 
     two.forkVersions.trans one.forkVersions,
     two.genesisValidatorsRoot.trans one.genesisValidatorsRoot,
     Nat.le_trans one.registryGrows two.registryGrows,
-    one.pubkeysPrefix.trans two.pubkeysPrefix, two.pubkeysDistinct ∘ one.pubkeysDistinct, ?_,
+    one.pubkeysPrefix.trans two.pubkeysPrefix,
+    fun before => two.pubkeysDistinct before ∘ one.pubkeysDistinct before, ?_,
     two.balancesMatch ∘ one.balancesMatch, two.exitsOrdered ∘ one.exitsOrdered,
     fun caps izar => two.aligned caps izar ∘ one.aligned caps izar,
     two.sweepStartInside ∘ one.sweepStartInside,
@@ -264,7 +269,7 @@ theorem Frame.of_registry
   ⟨slot, finalized, previousJustified, currentJustified, justificationBits, genesisTime,
     forkVersions, genesisValidatorsRoot, by rw [validators]; exact Nat.le_refl _,
     by rw [validatorKeys, validatorKeys, validators]; exact List.prefix_refl _,
-    by unfold PubkeysDistinct validatorKeys; rw [validators]; exact id,
+    by unfold PubkeysDistinct validatorKeys; rw [validators]; exact fun _ => id,
     fun _ _ _ old found => by rw [validators, old] at found; cases found; exact id,
     balancesMatch_of_sameSizes sizes,
     fun ordered => by rw [ExitsOrdered, validators]; exact ordered,
@@ -627,7 +632,8 @@ theorem frame_setValidatorAt_of_whole {position : Nat} {validator old : Validato
   have oldEq : state.validators.data[position] = old := by
     simpa [getValidatorAt, inside] using found
   refine ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_of_eq sizes.1.symm,
-    by rw [keys]; exact List.prefix_refl _, by unfold PubkeysDistinct; rw [keys]; exact id, ?_,
+    by rw [keys]; exact List.prefix_refl _,
+    by unfold PubkeysDistinct; rw [keys]; exact fun _ => id, ?_,
     balancesMatch_of_sameSizes sizes,
     fun ordered => ordered.putValidator inside (le ordered),
     fun caps _ holds => holds.setValidatorAt set (whole caps holds).1 (whole caps holds).2,
@@ -874,8 +880,8 @@ theorem frame_addValidatorToRegistry {pubkey : BLSPubkey}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after)
-    -- The key must be one that no validator has.
-    (fresh : pubkey ∉ validatorKeys state) :
+    -- Before Izar the key must be one that no validator has.
+    (fresh : fork < .pq → pubkey ∉ validatorKeys state) :
     MutatorFrame state after := by
   have keys : validatorKeys after = validatorKeys state ++ [pubkey] := by
     simp [validatorKeys, addValidatorToRegistry_validators_eq_push computed,
@@ -889,14 +895,14 @@ theorem frame_addValidatorToRegistry {pubkey : BLSPubkey}
       Array.toList_push, List.map_append]
     exact List.prefix_append _ _
   -- Distinct keys stay distinct.
-  have distinct : PubkeysDistinct state → PubkeysDistinct after := by
+  have distinct : fork < .pq → PubkeysDistinct state → PubkeysDistinct after := by
     unfold PubkeysDistinct
-    intro unique
+    intro before unique
     simp only [keys, List.nodup_append]
     refine ⟨unique, by simp, ?_⟩
     intro a member b equal same
     have eq : b = pubkey := List.mem_singleton.mp equal
-    exact fresh (eq ▸ same ▸ member)
+    exact fresh before (eq ▸ same ▸ member)
   have slashed : ∀ (position : Nat) (old validator : Validator),
       state.validators.data[position]? = some old →
       after.validators.data[position]? = some validator →
@@ -1034,7 +1040,8 @@ structure EpochFrameCoreLaws (R : BeaconState preset fork → BeaconState preset
   addValidatorToRegistry : ∀ {state after pubkey withdrawalCredentials amount xmssPubkey vrfRoot},
     addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot =
       .ok after →
-    pubkey ∉ validatorKeys state → R state after
+    -- Before Izar no validator holds the key.
+    (fork < .pq → pubkey ∉ validatorKeys state) → R state after
   pendingDeposits : ∀ state deposits carried, R state
     { state with pendingDeposits := deposits, depositBalanceToConsume := carried }
 
@@ -1259,9 +1266,9 @@ theorem applyPendingDeposit {deposit : PendingDeposit}
     ⟨⟨fresh, -⟩, added, add, rfl | ⟨_, _, _, -, -, read, delay, set⟩⟩
   · exact laws.refl _
   · exact laws.increaseBalance raised
-  · exact laws.addValidatorToRegistry add fresh
+  · exact laws.addValidatorToRegistry add fun _ => fresh
   -- From PQ a legacy deposit exits its new validator at once, with the delay.
-  · refine laws.trans (laws.addValidatorToRegistry add fresh) ?_
+  · refine laws.trans (laws.addValidatorToRegistry add fun _ => fresh) ?_
     exact laws.setValidator_of_sameBalance set read rfl rfl fun _ =>
       UInt64.le_iff_toNat_le.mpr (by dsimp only; have := (addChecked_ok_iff.mp delay).2; omega)
 
@@ -1291,7 +1298,8 @@ theorem applyDepositElectra {electra : .pectra ≤ fork} {pubkey : BLSPubkey}
     · simp only [bind_ok_iff, liftAccessor_ok] at computed
       obtain ⟨_, added, pushed⟩ := computed
       obtain ⟨_, rfl⟩ := addPendingDeposit_eq pushed
-      exact laws.trans (laws.addValidatorToRegistry added fresh) (laws.pendingDeposits _ _ _)
+      exact laws.trans (laws.addValidatorToRegistry added fun _ => fresh)
+        (laws.pendingDeposits _ _ _)
     · cases computed
       exact laws.refl _
   · obtain ⟨_, rfl⟩ := addPendingDeposit_eq (liftAccessor_ok.mp computed)
@@ -2001,6 +2009,22 @@ theorem frame_settleParentPayment {gloas : .glamsterdam ≤ fork}
   rw [settleParentPayment_eq computed]
   exact BlockFrame.of_validators ⟨rfl, rfl⟩
 
+/-- A late registration keeps the registry. -/
+theorem LateRegistration.validators_eq {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest}
+    (run : LateRegistration state pq request after) : after.validators = state.validators := by
+  obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+  rfl
+
+/-- A late registration writes one balance and the queue, so it forms a mutator frame. -/
+theorem LateRegistration.mutatorFrame {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest}
+    (run : LateRegistration state pq request after) : MutatorFrame state after := by
+  obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+  exact ⟨EpochFrame.of_validators ⟨rfl, by simp [BeaconState.putBalance]⟩, .of_eq rfl rfl⟩
+
+theorem LateRegistration.frame {pq : .pq ≤ fork} {request : ValidatorPQRegistrationRequest}
+    (run : LateRegistration state pq request after) : BlockFrame state after :=
+  run.mutatorFrame.toBlockFrame
+
 /-- A relation holds across the parent payload when it holds across each validator request. -/
 theorem processParentExecutionPayload_step_of
     -- `step` is a relation between two states.
@@ -2025,8 +2049,8 @@ theorem processParentExecutionPayload_step_of
     -- The relation holds from `state` to `after`.
     step state after := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, -, rfl⟩
   · exact refl _
   -- The other steps pay the builder, queue the deposits, serve the builders and record the payload.
   · exact trans (keep (frame_settleParentPayment settledOk)
@@ -2042,6 +2066,9 @@ theorem processParentExecutionPayload_step_of
       trans (foldlM_ok_rel step refl trans (fun _ _ _ ok => keep
         (frame_processBuilderExitRequest ok)
         (by obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok; rfl)) exitsOk) <|
+      trans (processParentPqRegistrations_of step refl trans
+        (fun _ _ _ => keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
+        (fun run => keep run.frame run.validators_eq) registeredOk) <|
       keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl
 
 theorem frame_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
@@ -3320,11 +3347,22 @@ theorem processPendingDeposits {electra : .pectra ≤ fork}
   processPendingDeposits_of R laws.refl laws.trans (fun ok => laws.applyPendingDeposit ok)
     laws.pendingDeposits computed
 
-/-- The pending deposits of an epoch carry the relation, with one applicator at every fork. -/
+/-- Izar's step on the pending deposits carries the relation. -/
+theorem processPendingDepositsIzar {electra : .pectra ≤ fork} (pq : .pq ≤ fork)
+    (computed : Consensus.processPendingDepositsIzar state electra = .ok after) : R state after :=
+  processPendingDepositsIzar_of R laws.refl laws.trans
+    (fun ok => laws.addValidatorToRegistry ok fun before => absurd pq (Nat.not_le_of_lt before))
+    laws.pendingDeposits computed
+
+/-- The pending deposits of an epoch carry the relation, at every fork. -/
 theorem processPendingDepositsAtFork {electra : .pectra ≤ fork}
     (computed : Consensus.processPendingDepositsAtFork config checks state electra = .ok after) :
-    R state after :=
-  laws.processPendingDeposits computed
+    R state after := by
+  unfold Consensus.processPendingDepositsAtFork at computed
+  split at computed
+  · rename_i pq
+    exact laws.processPendingDepositsIzar pq computed
+  · exact laws.processPendingDeposits computed
 
 end EpochFrameCoreLaws
 

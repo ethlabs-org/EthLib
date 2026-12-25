@@ -39,9 +39,9 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks} {fork : 
 /-- The share of the validator at a position of the registry, at an epoch.
 
 A position past the registry has none. -/
-def potentialShareAt (state : BeaconState preset fork) (epoch j : Nat) : Nat :=
+noncomputable def potentialShareAt (state : BeaconState preset fork) (epoch j : Nat) : Nat :=
   ((state.validators.data[j]?).map fun validator =>
-    potentialShare validator ((state.balances.data[j]?).map (·.toNat) |>.getD 0) epoch).getD 0
+    forkShare fork validator ((state.balances.data[j]?).map (·.toNat) |>.getD 0) epoch).getD 0
 
 /-- The supply potential is the slashed balances, the pending deposits and the shares. -/
 theorem supplyPotential_eq (state : BeaconState preset fork) (epoch : Nat) :
@@ -56,6 +56,15 @@ theorem potentialShare_le_add (validator : Validator) (balance raised epoch : Na
   split
   · omega
   · split <;> omega
+
+/-- A share at a fork rises by at most the rise of its balance. -/
+theorem forkShare_le_add (fork : Fork) (validator : Validator) (balance raised epoch : Nat) :
+    forkShare fork validator raised epoch ≤
+      forkShare fork validator balance epoch + (raised - balance) := by
+  unfold forkShare
+  split
+  · split <;> omega
+  · exact potentialShare_le_add validator balance raised epoch
 
 /-- A sum over the first positions, where all but one term fall, and that one moves by a bound.
 
@@ -118,7 +127,7 @@ theorem supplyPotential_putBalance (s : BeaconState preset fork) {i : Nat}
         Option.getD_some, Array.getElem?_eq_getElem inside, Nat.add_zero]
       cases s.validators.data[i]? with
       | none => exact Nat.zero_le _
-      | some validator => exact potentialShare_le_add validator _ _ epoch)
+      | some validator => exact forkShare_le_add fork validator _ _ epoch)
     (.inr rfl)
   have same : slashedBalanceSum (s.putBalance i inside balance) + pendingDepositSum
       (s.putBalance i inside balance) = slashedBalanceSum s + pendingDepositSum s := rfl
@@ -237,7 +246,7 @@ theorem PotentialRise.of_same {epoch : Nat} {a b : BeaconState preset fork}
   · exact shape.exiting.of_validators_eq (by rw [validators])
   · rw [← shape.current]
     simp only [getCurrentEpoch, slot]
-  · unfold supplyPotential slashedBalanceSum pendingDepositSum potentialShare
+  · unfold supplyPotential slashedBalanceSum pendingDepositSum
     rw [validators, balances, slashings, pending, Nat.add_zero]
 
 /-! ## Balances -/
@@ -282,8 +291,8 @@ theorem PotentialShape.of_capStep {epoch : Nat} {a b : BeaconState preset fork}
 /-- Replacing a validator by one with a share at most as large does not raise the potential. -/
 theorem supplyPotential_putValidator (s : BeaconState preset fork) {i : Nat}
     (inside : i < s.validators.data.size) (validator : Validator) (epoch : Nat)
-    (le : ∀ balance, potentialShare validator balance epoch ≤
-      potentialShare s.validators.data[i] balance epoch) :
+    (le : ∀ balance, forkShare fork validator balance epoch ≤
+      forkShare fork s.validators.data[i] balance epoch) :
     supplyPotential (s.putValidator i inside validator) epoch ≤ supplyPotential s epoch := by
   rw [supplyPotential_eq, supplyPotential_eq]
   have shares := shares_le_of_one (a := s) (b := s.putValidator i inside validator)
@@ -368,8 +377,11 @@ theorem initiateValidatorExit_facts {s t : BeaconState preset fork} {i : Validat
     have same : ({ s with exitBalanceToConsume := left, earliestExitEpoch := earliest } :
         BeaconState preset fork).validators.data[i.toNat] = validator := stored
     rw [same]
-    exact potentialShare_le_of_far (new := { validator with exitEpoch, withdrawableEpoch }) far rfl
-      rfl balance epoch
+    refine forkShare_le_of ?_ ?_ ?_
+    · rfl
+    · rfl
+    · exact potentialShare_le_of_far (new := { validator with exitEpoch, withdrawableEpoch }) far
+        rfl rfl balance epoch
 
 /-- Raising a balance keeps the registry and the slashings, and raises the potential by the amount.
 -/
@@ -425,6 +437,8 @@ theorem slashValidator_potential {a b : BeaconState preset fork} {i : ValidatorI
     (found : getValidator a i = .ok validator)
     -- The validator is slashable at the current epoch.
     (slashable : isSlashableValidator validator (getCurrentEpoch a) = true)
+    -- From Izar the key of the validator is not derived, so somebody can sign for it.
+    (underived : .pq ≤ fork → ¬ DerivedKey validator.pubkey)
     -- The slashing takes `a` to `b`.
     (ok : slashValidator config a i whistleblower = .ok b) :
     -- The slashed balances do not shrink.
@@ -455,9 +469,11 @@ theorem slashValidator_potential {a b : BeaconState preset fork} {i : ValidatorI
     exact UInt64.lt_iff_toNat_lt.mp early
   -- Its share covers its effective balance.
   have covers : validator.effectiveBalance.toNat ≤ potentialShareAt a epoch i.toNat := by
-    unfold potentialShareAt potentialShare
+    unfold potentialShareAt
     rw [Array.getElem?_eq_getElem inside, stored]
-    simp only [Option.map_some, Option.getD_some, unslashed, Bool.false_eq_true, ↓reduceIte]
+    simp only [Option.map_some, Option.getD_some, forkShare_of_not_derived underived]
+    unfold potentialShare
+    simp only [unslashed, Bool.false_eq_true, ↓reduceIte]
     have notWithdrawable : ¬ (validator.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
         validator.withdrawableEpoch.toNat ≤ epoch) := fun ⟨_, late⟩ => by omega
     simp only [notWithdrawable, ↓reduceIte]
@@ -479,7 +495,7 @@ theorem slashValidator_potential {a b : BeaconState preset fork} {i : ValidatorI
         unfold potentialShareAt
         rw [markedEq]
         simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-          Array.getElem?_set_self markedInside, potentialShare]
+          Array.getElem?_set_self markedInside, forkShare_of_slashed]
       rw [zero]
       omega
   -- The slashed balances rise by the effective balance of the validator.
@@ -565,12 +581,13 @@ theorem slashValidator_potentialRise {a b : BeaconState preset fork} {i : Valida
     {whistleblower : Option ValidatorIndex} {validator : Validator} {epoch : Nat}
     (found : getValidator a i = .ok validator)
     (slashable : isSlashableValidator validator (getCurrentEpoch a) = true)
+    (underived : .pq ≤ fork → ¬ DerivedKey validator.pubkey)
     (ok : slashValidator config a i whistleblower = .ok b) :
     PotentialRiseOn (fun s => (getCurrentEpoch s).toNat = epoch) epoch 0 a b := by
   intro current
   have slot := (frame_slashValidator ok).toBlockFrame.slot
   refine ⟨by rw [← current]; simp only [getCurrentEpoch, slot], ?_⟩
-  simpa using slashValidator_potential current found slashable ok
+  simpa using slashValidator_potential current found slashable underived ok
 
 /-- A step that holds at the epoch of a block, and keeps the facts of a block, holds with them. -/
 theorem PotentialRise.of_epoch {epoch amount : Nat} {a b : BeaconState preset fork}
@@ -578,29 +595,67 @@ theorem PotentialRise.of_epoch {epoch amount : Nat} {a b : BeaconState preset fo
     (shape : PotentialShape epoch a → PotentialShape epoch b) : PotentialRise epoch amount a b :=
   fun held => ⟨shape held, (rise held.current).2⟩
 
+/-- From Izar, the key at a position of the registry is not derived from a BLS key.
+
+Nobody can sign for a derived key, so no slashing should name such a position. -/
+def UnderivedAt (state : BeaconState preset fork) (index : ValidatorIndex) : Prop :=
+  .pq ≤ fork → ∀ key, (validatorKeys state)[index.toNat]? = some key → ¬ DerivedKey key
+
+/-- The key of a validator read at such a position is not derived. -/
+theorem UnderivedAt.not_derived {state : BeaconState preset fork} {index : ValidatorIndex}
+    {validator : Validator} (underived : UnderivedAt state index)
+    (found : getValidator state index = .ok validator) :
+    .pq ≤ fork → ¬ DerivedKey validator.pubkey :=
+  fun pq => underived pq _ (by
+    simp [validatorKeys, getValidator_eq_ok_iff.mp found])
+
+/-- A step that keeps the keys and adds no validator keeps the position underived. -/
+theorem UnderivedAt.of_frame {a b : BeaconState preset fork} {index : ValidatorIndex}
+    (underived : UnderivedAt a index) (frame : Frame a b)
+    (size : b.validators.data.size = a.validators.data.size) : UnderivedAt b index := by
+  unfold UnderivedAt
+  rw [validatorKeys_eq_of_prefix_size frame.pubkeysPrefix size]
+  exact underived
+
 /-- A proposer slashing moves the share of its proposer to the slashed balances. -/
 theorem potentialRise_proposerSlashing {epoch : Nat} {a b : BeaconState preset fork}
     {slashing : ProposerSlashing fork}
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (underived : UnderivedAt a slashing.signedHeader1.message.proposerIndex)
     (ok : processProposerSlashing config checks a slashing = .ok b) :
     PotentialRise epoch 0 a b := by
   refine PotentialRise.of_epoch ?_ (PotentialShape.of_capStep
     (frame_processProposerSlashing ok).toFrame (CapStep.proposerSlashing ok).1 delay)
   obtain ⟨run, rfl⟩ := processProposerSlashing_steps ok
-  exact slashValidator_potentialRise run.proposerOk run.slashable run.nextOk
+  exact slashValidator_potentialRise run.proposerOk run.slashable
+    (underived.not_derived run.proposerOk) run.nextOk
 
 /-- An attester slashing moves the shares of the validators it slashes to the slashed balances. -/
 theorem potentialRise_attesterSlashing {epoch : Nat} {a b : BeaconState preset fork}
     {slashing : AttesterSlashing preset fork}
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (underived : ∀ index ∈ slashingIndices slashing, UnderivedAt a index)
     (ok : processAttesterSlashing config checks a slashing = .ok b) :
     PotentialRise epoch 0 a b := by
   refine PotentialRise.of_epoch ?_ (PotentialShape.of_capStep
     (frame_processAttesterSlashing ok).toFrame (CapStep.attesterSlashing ok).1 delay)
-  exact foldlM_slashIfSlashable_rel (PotentialRiseOn _ epoch 0) (PotentialRiseOn.refl epoch)
-    (fun one two => by simpa using one.trans two)
-    (fun found slashable slashed => slashValidator_potentialRise found slashable slashed)
-    (foldlM_slashIfSlashable_of_processAttesterSlashing ok)
+  -- Each step keeps the keys, so each index still names an underived key at its turn.
+  refine (foldlM_ok_invariant_of_mem (fun s : BeaconState preset fork × Bool =>
+      PotentialRiseOn (fun s => (getCurrentEpoch s).toNat = epoch) epoch 0 a s.1 ∧
+        ∀ index ∈ slashingIndices slashing, UnderivedAt s.1 index)
+    (fun s index t member ⟨rise, held⟩ step => ?_) ⟨PotentialRiseOn.refl epoch a, underived⟩
+    (foldlM_slashIfSlashable_of_processAttesterSlashing ok)).1
+  obtain ⟨state, slashedAny⟩ := s
+  obtain ⟨run, rfl⟩ := slashIfSlashable_steps step
+  rcases run.result_cases slashedAny with ⟨slashable, -⟩ | ⟨unslashable, -⟩
+  · simp only [SlashIfSlashableRun.result, slashable, ↓reduceIte]
+    have slashed := run.nextOk slashable
+    refine ⟨by simpa using rise.trans (slashValidator_potentialRise run.validatorOk slashable
+      ((held index member).not_derived run.validatorOk) slashed), fun other named =>
+      (held other named).of_frame (frame_slashValidator slashed).toBlockFrame.toFrame
+        (sameSizes_slashValidator slashed).1⟩
+  · simp only [SlashIfSlashableRun.result, unslashable, Bool.false_eq_true, ↓reduceIte]
+    exact ⟨rise, held⟩
 
 /-- A step that keeps the caps keeps the facts, and with the slashings it rises by the bound. -/
 theorem PotentialRise.of_capStep {epoch amount : Nat} {a b : BeaconState preset fork}
@@ -651,8 +706,10 @@ theorem potentialRise_blsChange {epoch : Nat} {s t : BeaconState preset fork}
     refine (supplyPotential_putValidator _ inside _ epoch fun balance => ?_).trans
       (Nat.le_add_right _ _)
     rw [stored]
-    apply Nat.le_of_eq
-    apply potentialShare_congr <;> rfl
+    refine forkShare_le_of ?_ ?_ (Nat.le_of_eq ?_)
+    · rfl
+    · rfl
+    · apply potentialShare_congr <;> rfl
 
 /-! ## Requests -/
 
@@ -742,7 +799,10 @@ theorem queueConsolidation_potential {s t : BeaconState preset fork}
   rw [written]
   refine (supplyPotential_putValidator _ inside _ epoch fun balance => ?_).trans (Nat.le_of_eq rfl)
   rw [stored]
-  apply potentialShare_le_of_far stays <;> rfl
+  refine forkShare_le_of ?_ ?_ ?_
+  · rfl
+  · rfl
+  · apply potentialShare_le_of_far stays <;> rfl
 
 /-- A switch to compounding credentials of a validator without an exit keeps the potential down.
 
@@ -752,6 +812,8 @@ Its effective balance is at most that least balance, so its share falls by the e
 -/
 theorem switchToCompounding_potential {s t : BeaconState preset fork} {electra : .pectra ≤ fork}
     {index : ValidatorIndex} {validator : Validator}
+    -- From Izar no request makes a switch.
+    (early : fork < .pq)
     (found : s.validators.data[index.toNat]? = some validator)
     (unslashed : validator.slashed = false) (far : validator.exitEpoch = FAR_FUTURE_EPOCH)
     (small : validator.effectiveBalance.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat)
@@ -805,8 +867,9 @@ theorem switchToCompounding_potential {s t : BeaconState preset fork} {electra :
   -- The share of the validator before is the larger of its balance and its stake.
   have before : potentialShareAt s epoch index.toNat =
       max queue.balance.toNat run.validator.effectiveBalance.toNat := by
-    unfold potentialShareAt potentialShare
-    simp [found, balanceRead, unslashed, far]
+    unfold potentialShareAt
+    simp only [found, balanceRead, Option.map_some, Option.getD_some, forkShare_of_lt_pq early]
+    simp [potentialShare, unslashed, far]
   by_cases above : preset.MIN_ACTIVATION_BALANCE < queue.balance
   · have pushed := appendWithinLimit_data (queue.pendingOk above)
     have pending := pendingDepositSum_of_push (s := run.switched) (t := queue.result) electra (by
@@ -829,8 +892,9 @@ theorem switchToCompounding_potential {s t : BeaconState preset fork} {electra :
         rw [before]
         unfold potentialShareAt
         rw [validators, read, queue.getElem?_balances_result, ite_eq_left rfl]
-        simp only [Option.map_some, Option.getD_some, potentialShare, switchedRecord, unslashed,
-          far, Bool.false_eq_true, ↓reduceIte, ne_eq, not_true_eq_false, false_and]
+        simp only [Option.map_some, Option.getD_some, forkShare_of_lt_pq early, potentialShare,
+          switchedRecord, unslashed, far, Bool.false_eq_true, ↓reduceIte, ne_eq,
+          not_true_eq_false, false_and]
         have low : (min queue.balance preset.MIN_ACTIVATION_BALANCE).toNat =
             preset.MIN_ACTIVATION_BALANCE.toNat := by
           rw [UInt64.min_def, ite_eq_right_iff.mpr fun le => absurd above (UInt64.not_lt.mpr le)]
@@ -844,8 +908,10 @@ theorem switchToCompounding_potential {s t : BeaconState preset fork} {electra :
     rw [switched]
     refine supplyPotential_putValidator _ switchedInside _ epoch fun balance => ?_
     rw [stored]
-    apply Nat.le_of_eq
-    apply potentialShare_congr <;> rfl
+    refine forkShare_le_of ?_ ?_ (Nat.le_of_eq ?_)
+    · rfl
+    · rfl
+    · apply potentialShare_congr <;> rfl
 
 /-- A consolidation request switches credentials, queues a consolidation, or does nothing.
 
@@ -875,7 +941,9 @@ theorem consolidationRequest_potential {epoch : Nat} {s t : BeaconState preset f
       simp only [maxEffectiveBalanceAtFork, late, electra, ↓reduceIte, getMaxEffectiveBalance,
         hasCompoundingWithdrawalCredential_eq_false_of_eth1 eth1, Bool.false_eq_true] at bound
       exact UInt64.le_iff_toNat_le.mp bound
-    exact switchToCompounding_potential accepted.found unslashed far small switched epoch
+    exact switchToCompounding_potential
+      (Nat.lt_trans (Nat.lt_of_not_le late) (by decide)) accepted.found unslashed far small
+      switched epoch
   · exact queueConsolidation_potential accepted.sourceStays accepted.sourceAt queued epoch
 
 /-- A consolidation request keeps the facts of a block and does not raise the potential. -/
@@ -921,6 +989,53 @@ theorem potentialRise_blockExecution {epoch : Nat} {engine : ExecutionEngine pre
     (fun one two => by simpa using one.trans two) potentialRise_withdrawals
     (fun _ _ => PotentialRise.of_same rfl rfl rfl rfl rfl) ok
 
+/-- A late registration moves a balance to the queue, and does not raise the potential.
+
+It names a validator with a derived key, whose share is its balance. -/
+theorem potentialRise_lateRegistration {epoch : Nat} {pq : .pq ≤ fork}
+    {s t : BeaconState preset fork} {request : ValidatorPQRegistrationRequest}
+    (run : LateRegistration s pq request t) : PotentialRise epoch 0 s t := by
+  have frame := run.frame.toFrame
+  have validators := run.validators_eq
+  have found := run.found
+  simp only [findValidatorByPubkey] at found
+  have derived : DerivedKey s.validators.data[run.position].pubkey :=
+    ⟨_, by simpa using (Array.findFinIdx?_eq_some_iff.mp found).1⟩
+  have readAt : ∀ i, i = run.position.val →
+      s.validators.data[i]? = some s.validators.data[run.position] := by
+    rintro _ rfl
+    exact Array.getElem?_eq_getElem run.position.isLt
+  obtain ⟨i, inside, pending, rfl, position, held, queue⟩ := run.after_eq
+  have queued := pendingDepositSum_of_push (s := s)
+    (t := { s.putBalance i inside 0 with pendingDeposits := fun _ => pending })
+    (Nat.le_trans (by decide) pq) queue
+  refine PotentialRiseOn.of_le rfl fun shape => ⟨shape.of_frame frame validators, ?_⟩
+  rw [supplyPotential_eq, supplyPotential_eq, queued]
+  -- The share of the named validator falls from its balance to zero.
+  have shares := shares_le_of_one (a := s)
+    (b := { s.putBalance i inside 0 with pendingDeposits := fun _ => pending })
+    (epoch := epoch) (i := i) (c := run.balance.toNat) (d := 0) rfl
+    (fun j apart => by
+      unfold potentialShareAt
+      simp only [BeaconState.putBalance, Array.getElem?_set_ne inside (Ne.symm apart)]
+      exact Nat.le_refl _)
+    (by
+      unfold potentialShareAt
+      have read := readAt i position
+      simp only [BeaconState.putBalance, Array.getElem?_set_self inside, read,
+        Array.getElem?_eq_getElem inside, held, Option.map_some, Option.getD_some,
+        forkShare_of_derived pq derived run.notSlashed, UInt64.toNat_zero, Nat.zero_add,
+        Nat.add_zero, Nat.le_refl])
+    (.inl (Array.getElem?_eq_some_iff.mp (readAt i position)).1)
+  have slashed : slashedBalanceSum { s.putBalance i inside 0 with
+      pendingDeposits := fun _ => pending } = slashedBalanceSum s := rfl
+  rw [slashed]
+  have amount : (lateRegistrationDeposit request
+      (s.validators.data[run.position]'run.position.isLt).executionAddress run.balance
+      s.slot).amount = run.balance := rfl
+  rw [amount]
+  omega
+
 /-- The payload of the parent brings the amounts of its deposit requests. -/
 theorem potentialRise_parentPayload {epoch : Nat} {s t : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
@@ -929,8 +1044,8 @@ theorem potentialRise_parentPayload {epoch : Nat} {s t : BeaconState preset fork
     PotentialRise epoch (((body.parentExecutionRequests gloas).deposits.data.toList.map
       (·.amount.toNat)).sum) s t := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, settled, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, registeredOk, -, rfl⟩
   · exact (PotentialRiseOn.refl epoch _).mono (Nat.zero_le _)
   have settle : PotentialRise epoch 0 s settled := by
     rw [settleParentPayment_eq settledOk]
@@ -951,9 +1066,18 @@ theorem potentialRise_parentPayload {epoch : Nat} {s t : BeaconState preset fork
     (fun _ _ _ ok => by
       obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
       exact PotentialRise.of_same rfl rfl rfl rfl rfl) exitsOk
+  have registrations := processParentPqRegistrations_of (PotentialRise epoch 0)
+    (fun a => PotentialRiseOn.refl epoch a) (fun one two => by simpa using one.trans two)
+    (fun _ _ _ => PotentialRise.of_same rfl rfl rfl rfl rfl) potentialRise_lateRegistration
+    registeredOk
+  have applied : ((body.parentExecutionRequests gloas).appliedDeposits.toList.map
+      (·.amount.toNat)).sum ≤ ((body.parentExecutionRequests gloas).deposits.data.toList.map
+        (·.amount.toNat)).sum := by
+    unfold ExecutionRequests.appliedDeposits
+    split <;> simp
   refine ((settle.trans deposits).trans <| withdrawals.trans <| consolidations.trans <|
-    builders.trans <| exits.trans (PotentialRise.of_same (epoch := epoch) ?_ ?_ ?_ ?_ ?_)).mono
-      (by simp)
+    builders.trans <| exits.trans <| registrations.trans
+      (PotentialRise.of_same (epoch := epoch) ?_ ?_ ?_ ?_ ?_)).mono (by omega)
   all_goals rfl
 
 /-- The header of a block does not move the potential. -/
@@ -1024,12 +1148,14 @@ theorem addValidatorToRegistry_potential {s t : BeaconState preset fork}
       rw [addValidatorToRegistry_balance ok below read, Array.getElem?_eq_getElem below]
   -- The new share is at most the amount.
   have last : potentialShareAt t epoch s.validators.data.size ≤ amount.toNat := by
-    unfold potentialShareAt potentialShare
+    unfold potentialShareAt
     rw [pushed, Array.getElem?_push_size, fresh]
     have effective := UInt64.le_iff_toNat_le.mp
       (validatorOfDeposit_effectiveBalance_le (preset := preset) (fork := fork)
         (xmssPubkey := xmssPubkey) (vrfRoot := vrfRoot) key credentials amount)
     simp only [Option.map_some, Option.getD_some]
+    refine (forkShare_le fork _ _ _).trans ?_
+    unfold potentialShare
     split
     · exact Nat.zero_le _
     · split <;> omega

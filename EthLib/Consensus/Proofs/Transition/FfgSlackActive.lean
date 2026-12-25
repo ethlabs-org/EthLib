@@ -1237,7 +1237,7 @@ private theorem upgradeToIzar1880_previousSet {pre : BeaconState preset .hegota}
 /-- Upgrades that reach PQ from a fork before it leave the epoch before the current one empty.
 
 A successful read of that epoch is the empty set of it. -/
-private theorem processUpgrades_previousSet {forked after : ForkedBeaconState preset}
+theorem processUpgrades_previousSet {forked after : ForkedBeaconState preset}
     (computed : processUpgrades config checks forked = .ok after) (early : forked.fork < .pq)
     (pq : .pq ≤ after.fork) {attestingSet : AttestingSet preset}
     (read : getAttestingSet after.state pq (getCurrentEpoch after.state - 1) = .ok attestingSet) :

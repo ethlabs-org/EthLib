@@ -75,13 +75,15 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
       y.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs →
       run.DepositBudget limits step.allowance → run.SignersAtEnds →
       run.PqSupplyOpenAtEnds budget step.epochOrbit → run.PqBlocksFloored config →
+      -- From Izar, no slashing names a validator with a derived key.
+      run.SlashesUnderived →
       run.PqBlocksCharged step.orbit := by
   intro y run
   -- The floor bound at the PQ cap and the budget is within the step's orbit bound (`bound`).
   induction run with
-  | nil => intro _ _ _ _ _ _ _ _ _; trivial
+  | nil => intro _ _ _ _ _ _ _ _ _ _; trivial
   | @snoc m _ run step ih =>
-    intro covers delays izarAligned order within budgeted signers opened floored
+    intro covers delays izarAligned order within budgeted signers opened floored underived
     have boundedBefore : run.BlocksBounded limits := (Run.blocksBounded_snoc.mp budgeted.1).1
     have signersBefore : run.SignersAtEnds := (Run.signersAtEnds_snoc.mp signers).1
     cases step with
@@ -94,7 +96,7 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
         (fun izar => izarAligned (Nat.le_trans izar forkLe))
         (fun early izar => order early (Nat.le_trans izar forkLe))
         ((Nat.div_le_div_right (by omega)).trans within) ⟨boundedBefore, budgeted.2⟩
-          signersBefore opened.1 floored.1,
+          signersBefore opened.1 floored.1 underived.1,
         trivial⟩
     | @block fork before after engine signed due okBlock =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps okBlock
@@ -111,12 +113,12 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
         exact within
       have charged :=
         ih covers delays izarAligned order prefixWithin prefixBudget signersBefore opened
-          floored.1
+          floored.1 underived.1
       refine ⟨charged, fun pq => ?_⟩
       -- The prefix keeps the facts of the chain, so the state before the block keeps them.
       obtain ⟨count, beforeHolds⟩ := Run.chainHolds_of_inputs (y := ⟨fork, before⟩) conditions fits
         covers inclusion activationIncrement delays izarAligned order consensus fresh holds run
-        prefixWithin prefixBudget signersBefore opened charged
+        prefixWithin prefixBudget signersBefore opened charged underived.1
       have cond := conditions.spend spentLe
       have time : (getCurrentEpoch before).toNat ≤ startEpoch + epochs := by
         rwa [getCurrentEpoch_toNat]

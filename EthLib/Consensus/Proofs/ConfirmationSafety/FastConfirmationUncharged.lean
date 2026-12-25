@@ -406,6 +406,8 @@ theorem Execution.confirmedWalk_mainnet_windowsRead_uncharged
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom Preset.mainnet anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
     (scoreFits : config.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
@@ -489,8 +491,9 @@ theorem Execution.confirmedWalk_mainnet_windowsRead_uncharged
       scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
       exitWindow ring long parameters half maxAligned increment band delay caps activation
-      forkWindow room bounded roots absent unslashed scoreFits enough terminal deepBalance
-      byzantine included windowsRead reference caller counts confirmationEpoch anchorEpochBefore
+      forkWindow room bounded registered roots absent unslashed scoreFits enough terminal
+      deepBalance byzantine included windowsRead reference caller counts confirmationEpoch
+      anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
     safe | over | deep | collision
@@ -561,6 +564,8 @@ theorem Execution.confirmedWalk_mainnet_uncharged [DecidablePred (· ∈ J)]
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom Preset.mainnet anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
     (scoreFits : config.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
@@ -637,8 +642,9 @@ theorem Execution.confirmedWalk_mainnet_uncharged [DecidablePred (· ∈ J)]
       scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
       exitWindow ring long parameters half maxAligned increment band delay caps activation
-      forkWindow room bounded roots absent unslashed scoreFits enough terminal deepBalance
-      byzantine included heldAdvance reference caller confirmationEpoch anchorEpochBefore
+      forkWindow room bounded registered roots absent unslashed scoreFits enough terminal
+      deepBalance byzantine included heldAdvance reference caller confirmationEpoch
+      anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
     safe | over | deep | collision
@@ -725,6 +731,8 @@ theorem Execution.confirmedWalk_minimal_windowsRead_uncharged
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom Preset.minimal anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
     (scoreFits : config.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
@@ -808,8 +816,9 @@ theorem Execution.confirmedWalk_minimal_windowsRead_uncharged
       scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
       exitWindow ring long parameters half maxAligned increment band delay caps activation
-      forkWindow room bounded roots absent unslashed scoreFits enough terminal deepBalance
-      byzantine included windowsRead reference caller counts confirmationEpoch anchorEpochBefore
+      forkWindow room bounded registered roots absent unslashed scoreFits enough terminal
+      deepBalance byzantine included windowsRead reference caller counts confirmationEpoch
+      anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
     safe | over | deep | collision
@@ -880,6 +889,8 @@ theorem Execution.confirmedWalk_minimal_uncharged [DecidablePred (· ∈ J)]
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom Preset.minimal anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- No registration on the chains of the calls names a Keccak digest as its key.
+    (registered : HonestRegistrationsPossessed (e := e) g limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
     (scoreFits : config.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
@@ -956,8 +967,9 @@ theorem Execution.confirmedWalk_minimal_uncharged [DecidablePred (· ∈ J)]
       scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
       exitWindow ring long parameters half maxAligned increment band delay caps activation
-      forkWindow room bounded roots absent unslashed scoreFits enough terminal deepBalance
-      byzantine included heldAdvance reference caller confirmationEpoch anchorEpochBefore
+      forkWindow room bounded registered roots absent unslashed scoreFits enough terminal
+      deepBalance byzantine included heldAdvance reference caller confirmationEpoch
+      anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
     safe | over | deep | collision

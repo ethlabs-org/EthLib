@@ -425,7 +425,11 @@ private theorem Kept.processParentExecutionPayload {gloas : .glamsterdam ≤ for
     rest⟩ := requestedOk
   have one := Kept.foldlM (inputs := inputs) (config := config) (checks := checks)
     (fun _ request _ member ok => .processDepositRequest ok
-      (sub _ (.inr (.inr ⟨gloas, request, Array.mem_toList_iff.mp member, rfl⟩)))) depositsOk
+      (sub _ (.inr (.inr ⟨gloas, request, by
+        unfold ExecutionRequests.appliedDeposits at member
+        split at member
+        · simp at member
+        · exact Array.mem_toList_iff.mp member, rfl⟩)))) depositsOk
   have two := Kept.foldlM (inputs := inputs) (config := config) (checks := checks)
     (fun _ _ _ _ ok => .processWithdrawalRequest ok) withdrawalsOk
   have three := Kept.foldlM (inputs := inputs) (config := config) (checks := checks)
@@ -438,10 +442,15 @@ private theorem Kept.processParentExecutionPayload {gloas : .glamsterdam ≤ for
     (fun _ _ _ _ ok => by
       obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
       exact .of_validators) exitsOk
-  -- The last requests, then the marks of the payload, keep the keys and the queue.
-  have six : Kept config checks inputs exited requested := by
-    obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq rest
-    exact .of_validators
+  -- The last requests keep the keys.
+  --
+  -- A late registration also queues a deposit, but only from Izar, where the queue has no witness.
+  have six : Kept config checks inputs exited requested :=
+    processParentPqRegistrations_of (Kept config checks inputs) .refl .trans
+      (fun _ _ _ => .of_validators) (fun {pq _ _ _} run =>
+        ⟨fun _ member => by unfold validatorKeys; rw [run.validators_eq]; exact member,
+          fun early => absurd (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)
+            (Nat.not_le_of_lt early), Nat.le_refl _⟩) rest
   exact zero.trans (one.trans (two.trans (three.trans (four.trans (five.trans
     (six.trans .of_validators))))))
 
@@ -549,6 +558,11 @@ private theorem Kept.processPendingDepositsAtFork {electra : .pectra ≤ fork}
     (mutatorEpochFrameLaws.toEpochFrameBaseLaws.processPendingDepositsAtFork
       computed).pubkeysPrefix.subset member
   unfold Consensus.processPendingDepositsAtFork at computed
+  split at computed
+  · -- From Izar the relation asks only that the keys stay.
+    rename_i pq
+    exact ⟨grows, fun early => absurd (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)
+      (Nat.not_le_of_lt early), Nat.le_refl _⟩
   exact .processPendingDeposits (fun ok => Kept.applyPendingDeposit ok) grows computed
 
 /-- Each stage of an epoch keeps the relation. -/

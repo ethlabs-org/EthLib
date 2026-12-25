@@ -592,8 +592,7 @@ The sources are distinct and withdraw in queue order, unless slashed.
 
 A counted source that is not slashed earns nothing of its own in the epoch.
 
-It is ineligible for rewards, and it cannot withdraw before the next epoch, so its deposits wait.
--/
+It is ineligible for rewards, and no pending deposit credits an old validator. -/
 theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState preset fork}
     (ok : processEpoch config checks c = .ok t) (indexable : c.RegistryIndexable)
     (counted : ℕ → Prop) [DecidablePred counted] {T : ℕ} (notCounted : ¬ counted T)
@@ -730,11 +729,10 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
       case eth1Reset =>
         exact .of_validators (edge.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩).1
       all_goals exact absurd member (by decide)
-  have rEpoch : getCurrentEpoch r = getCurrentEpoch c := by
-    simp only [getCurrentEpoch, rKept.2.2.1, bSlot, headKept.2.2.1]
-  -- The pending deposits keep every validator.
-  have depEdge : processPendingDeposits config checks r electra = .ok d := by
-    simpa [EpochStage.action, electra, processPendingDepositsAtFork] using depOk
+  -- The pending deposits keep every validator and its balance.
+  have depEdge : processPendingDepositsIzar r electra = .ok d := by
+    simpa [EpochStage.action, electra, pq, processPendingDepositsAtFork] using depOk
+  have deposits := processPendingDepositsIzar_frame depEdge
   have depEdge' := EpochStage.action_cases.mp depOk
   have dSlot : d.slot = c.slot := by rw [depEdge'.slot_eq, rKept.2.2.1, bSlot, headKept.2.2.1]
   have dEpoch : getCurrentEpoch d = getCurrentEpoch c := by simp only [getCurrentEpoch, dSlot]
@@ -750,26 +748,20 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
     (ExitedKept.of_validators headKept.1).trans
       ((ExitedKept.of_validators bValidators).trans rKept.2.1)
   have cdKept : ExitedKept c d := crKept.trans fun i v found _ =>
-    ⟨v, processPendingDeposits_getElem? depEdge i v found, rfl, rfl, rfl, rfl,
-      UInt64.le_iff_toNat_le.mpr le_rfl, fun _ => rfl, rfl⟩
+    ⟨v, (deposits.getElem? (Array.getElem?_eq_some_iff.mp found).1).trans found, rfl, rfl, rfl,
+      rfl, UInt64.le_iff_toNat_le.mpr le_rfl, fun _ => rfl, rfl⟩
   -- A counted, unslashed source keeps its balance up to the pass.
   have dLe : ∀ e ∈ (c.pendingConsolidations electra).data.toList, counted e.sourceIndex.toNat →
       ∀ v, c.validators.data[e.sourceIndex.toNat]? = some v → v.slashed = false →
         actualBalanceAt ⟨fork, d⟩ e.sourceIndex.toNat ≤
           actualBalanceAt ⟨fork, c⟩ e.sourceIndex.toNat := by
     intro e member counts v found clear
-    obtain ⟨ineligible, held⟩ := quiet e member counts v found clear
+    obtain ⟨ineligible, -⟩ := quiet e member counts v found clear
     obtain ⟨v', found', exited⟩ := sources e member
     obtain rfl : v = v' := Option.some.inj (found.symm.trans found')
-    obtain ⟨w, wFound, -, -, -, wExit, -, wHeld, -⟩ := crKept _ v found exited
+    obtain ⟨w, wFound, -⟩ := crKept _ v found exited
     have dBalance : d.balances.data[e.sourceIndex.toNat]? = r.balances.data[e.sourceIndex.toNat]? :=
-      PinDrift.Internal.processPendingDeposits_exited_balance depEdge wFound
-        (by
-          rw [wExit]
-          have : v.exitEpoch.toNat ≠ 2 ^ 64 - 1 := fun h => exited (UInt64.toNat_inj.mp h)
-          have := v.exitEpoch.toNat_lt
-          omega)
-        (by rw [rEpoch, wHeld clear]; exact held)
+      deposits.balances _ (Array.getElem?_eq_some_iff.mp wFound).1
     have dr : actualBalanceAt ⟨fork, d⟩ e.sourceIndex.toNat =
         actualBalanceAt ⟨fork, r⟩ e.sourceIndex.toNat := by
       simp only [actualBalanceAt, dBalance]

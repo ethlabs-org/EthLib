@@ -516,7 +516,7 @@ theorem Execution.finalized_ancestor_of_heads_or_apriori
       AnchorAprioriEvidence (e := e) pre horizon last := by
   -- Before Izar no run crosses the Izar upgrade, so no legacy keys collide there.
   rcases (e.finalized_ancestor_of_heads_or_evidence pre genesis
-      (pre.registrationsPossessed_of_uncrossed (.inl beforeIzar)) parameters sync admitted fits
+      (pre.registrationsPossessed_of_lt_izar beforeIzar) parameters sync admitted fits
       anchored start anchorSlot boundary slots bounded roots absent early enough terminal caller
       receiver beginOk atStart nextOk followingOk afterNext byLast ready headOk).resolve_right
         (NoLegacyKeyCollision.of_lt_pq pre beforeIzar) with
@@ -544,7 +544,8 @@ theorem Execution.finalized_ancestor_of_heads_or_apriori_of_genesisRoom
     -- The fork is before Izar.
     (beforeIzar : fork < .izar)
     -- From Gloas, the registry of genesis leaves room for the deposits through the horizon.
-    (genesisRoom : .glamsterdam ≤ fork → GenesisRegistryRoom preset g.state horizon.toNat)
+    (genesisRoom : .glamsterdam ≤ fork →
+      GenesisRegistryRoom preset g.state pre.leftovers horizon.toNat)
     -- From Gloas, the registry limit of the preset is at most `2^40`, as on mainnet and minimal.
     (small : .glamsterdam ≤ fork → preset.VALIDATOR_REGISTRY_LIMIT.toNat ≤ 2 ^ 40)
     -- The execution is synchronous with delay `Δ`.
@@ -696,7 +697,7 @@ theorem Execution.observedRestart_covers_or_apriori
   have long : 1 < preset.SLOTS_PER_EPOCH := UInt64.lt_iff_toNat_lt.mpr (by simp; omega)
   -- Before Izar no run crosses the Izar upgrade, so no legacy keys collide there.
   rcases (e.observedRestart_covers_or_evidence pre
-      (pre.registrationsPossessed_of_uncrossed (.inl beforeIzar)) genesis parameters sync admitted
+      (pre.registrationsPossessed_of_lt_izar beforeIzar) genesis parameters sync admitted
       fits anchored start anchorSlot anchorBoundary slots long roots absent bounded heldEarly
       enough terminal signedAll caller anchorBefore atSlots calls nBound slotOk
       replaces).resolve_right (NoLegacyKeyCollision.of_lt_pq pre beforeIzar) with
@@ -726,7 +727,8 @@ theorem Execution.observedRestart_covers_or_apriori_of_genesisRoom
     -- The fork is before Izar.
     (beforeIzar : fork < .izar)
     -- From Gloas, the registry of genesis leaves room for the deposits through the horizon.
-    (genesisRoom : .glamsterdam ≤ fork → GenesisRegistryRoom preset g.state horizon.toNat)
+    (genesisRoom : .glamsterdam ≤ fork →
+      GenesisRegistryRoom preset g.state pre.leftovers horizon.toNat)
     -- From Gloas, the registry limit of the preset is at most `2^40`, as on mainnet and minimal.
     (small : .glamsterdam ≤ fork → preset.VALIDATOR_REGISTRY_LIMIT.toNat ≤ 2 ^ 40)
     -- The execution is synchronous with delay `Δ`.

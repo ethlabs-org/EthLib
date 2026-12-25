@@ -105,7 +105,8 @@ None of them assumes that the block, or a whole slot, succeeds.
 Some conditions are stricter than the protocol:
 
 - `bounded` caps the deposits and the requests of the block, where the protocol has no such cap;
-- `ends` and the last part of `valid` ask for floors of active stake;
+- `ends` and a part of `valid` ask for floors of active stake;
+- the last part of `valid` forbids slashings of keys that nobody holds;
 - `ValidBid.outside` is stricter for a builder that asks to exit. -/
 structure ValidNextBlock {fork : Base.Fork} (config : Config) (limits : BlockLimits) (least : Nat)
     (checks : SignatureChecks) (engine : ExecutionEngine Preset.mainnet fork)
@@ -150,7 +151,9 @@ structure ValidNextBlock {fork : Base.Fork} (config : Config) (limits : BlockLim
       -- From PQ the count of orbit candidates, times 16 ETH, is within the active stake.
       --
       -- It holds for the previous and the current epoch.
-      (.pq ≤ fork → TotalActiveFloor config state)
+      (.pq ≤ fork → TotalActiveFloor config state) ∧
+      -- From Izar the slashings name no validator with a derived key, for which nobody can sign.
+      SlashesUnderived state signed.message.body
 
 /-- **A valid block after a chain of accepted blocks is accepted**, slots included.
 
@@ -221,7 +224,7 @@ theorem ScenarioChainAboveFloor.exists_next_of_valid {fork : Base.Fork} {ether :
       reachedNumbers holds chain priorLe next.later within next.ends
       (member.drawsEnd next.enough next.draws) next.sized
       (fun early => absurd early altair) next.indices next.izarInputs
-  obtain ⟨gloas, state, rfl, valid, envelope, floor⟩ := next.valid advanced advancedOk
+  obtain ⟨gloas, state, rfl, valid, envelope, floor, underived⟩ := next.valid advanced advancedOk
   have slotsOk : advanceSlotsAcross config checks
       (signed.message.slot.toNat - reached.state.slot.toNat) reached = .ok ⟨fork, state⟩ := by
     simp only [processSlotsAcross, bind_ok_iff, ensure_ok_iff] at advancedOk
@@ -248,7 +251,7 @@ theorem ScenarioChainAboveFloor.exists_next_of_valid {fork : Base.Fork} {ether :
   have stored := stored_advanceSlotsAcross _ before.shaped anchor.stored slotsOk
   have named : fork ≤ .pq := by cases fork <;> decide
   obtain ⟨after, ok, extended⟩ := chain.exists_block_of_valid scheduled (numbers.mono named) holds
-    next.bounded spentLe within advancedOk next.ends floor (rewards fork gloas)
+    next.bounded spentLe within advancedOk next.ends floor underived (rewards fork gloas)
     ⟨stateRoom, stored⟩ buildersFit indexFits
     (.of_sum (Nat.lt_of_le_of_lt (Nat.add_le_add_right held _) etherFits)) valid envelope
   -- The block keeps the room, with its own payload added.

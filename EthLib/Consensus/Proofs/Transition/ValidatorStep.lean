@@ -4334,7 +4334,11 @@ private theorem CapStep.execution
   exact ⟨whole.1, whole.2.1, whole.2.2.2.2.1, whole.2.2.1, whole.2.2.2.1,
     whole.2.2.2.2.2⟩
 
-/-- From Gloas, the payload of the parent keeps the caps, the queues and the reserves. -/
+/-- From Gloas, the payload of the parent keeps the caps, the queues and the reserves.
+
+At Izar a late registration sets the balance of a validator to 0.
+
+So there the payload keeps no reserve of an unassigned or scheduled key by itself. -/
 private theorem CapStepR.parentPayload
     -- The states `s` and `t` are of the fork `f`.
     {f : Fork} {s t : BeaconState preset f}
@@ -4346,24 +4350,33 @@ private theorem CapStepR.parentPayload
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) :
     -- The step keeps the facts of every validator and of the ends of the queued consolidations.
     CapStepR config s t ∧
-      -- It keeps the funding and threshold of unassigned keys.
-      (UnassignedEligibleBalance s → UnassignedEligibleBalance t) ∧
+      -- Before Izar, it keeps the funding and threshold of unassigned keys.
+      (f < .pq → UnassignedEligibleBalance s → UnassignedEligibleBalance t) ∧
       -- It keeps the queued partial withdrawals assigned, and reached when `c` holds.
       (∀ c, PartialsAt c s → PartialsAt c t) ∧
       -- No charge grows.
       (∀ candidate i, preKeyCharge candidate t i ≤ preKeyCharge candidate s i) ∧
-      -- It keeps the activation reserve of each key scheduled after the current epoch.
-      (ScheduledFree s → ScheduledFree t) := by
+      -- Before Izar, it keeps the activation reserve of each key scheduled after this epoch.
+      (f < .pq → ScheduledFree s → ScheduledFree t) := by
   let R := fun (a b : BeaconState preset f) => CapStepR config a b ∧
-    (UnassignedEligibleBalance a → UnassignedEligibleBalance b) ∧
+    (f < .pq → UnassignedEligibleBalance a → UnassignedEligibleBalance b) ∧
     (∀ c, PartialsAt c a → PartialsAt c b) ∧
     (∀ candidate i, preKeyCharge candidate b i ≤ preKeyCharge candidate a i) ∧
-    (ScheduledFree a → ScheduledFree b)
-  have refl (a) : R a a := ⟨CapStepR.refl a, id, fun _ => id, fun _ _ => Nat.le_refl _, id⟩
+    (f < .pq → ScheduledFree a → ScheduledFree b)
+  have refl (a) : R a a :=
+    ⟨CapStepR.refl a, fun _ => id, fun _ => id, fun _ _ => Nat.le_refl _, fun _ => id⟩
   have trans {a b c} (one : R a b) (two : R b c) : R a c :=
-    ⟨one.1.trans two.1, two.2.1 ∘ one.2.1, fun c => two.2.2.1 c ∘ one.2.2.1 c,
+    ⟨one.1.trans two.1, fun early => two.2.1 early ∘ one.2.1 early,
+      fun c => two.2.2.1 c ∘ one.2.2.1 c,
       fun candidate i => (two.2.2.2.1 candidate i).trans (one.2.2.2.1 candidate i),
-      two.2.2.2.2 ∘ one.2.2.2.2⟩
+      fun early => two.2.2.2.2 early ∘ one.2.2.2.2 early⟩
+  -- A request of the operations before Gloas keeps the reserves at every fork.
+  have always {a b : BeaconState preset f} (kept : CapStepR config a b ∧
+      (UnassignedEligibleBalance a → UnassignedEligibleBalance b) ∧
+      (∀ c, PartialsAt c a → PartialsAt c b) ∧
+      (∀ candidate i, preKeyCharge candidate b i ≤ preKeyCharge candidate a i) ∧
+      (ScheduledFree a → ScheduledFree b)) : R a b :=
+    ⟨kept.1, fun _ => kept.2.1, kept.2.2.1, kept.2.2.2.1, fun _ => kept.2.2.2.2⟩
   -- A step that writes no validator, balance or queue of the validators keeps everything.
   have plain {a b : BeaconState preset f} (validators : b.validators = a.validators)
       (balances : b.balances = a.balances) (slot : b.slot = a.slot)
@@ -4376,33 +4389,50 @@ private theorem CapStepR.parentPayload
       exact UInt64.le_refl _
     ⟨CapStepR.data data slot cache
       (fun fwd _ held => held.transfer (.of_data data) fwd (fun _ _ member => queue ▸ member)),
-      fun held => held.transfer data
+      fun _ held => held.transfer data
         (fun _ _ amount _ _ read low => ⟨amount, by rw [balances]; exact read, low⟩),
       fun _ held => held.transfer (.of_data data) forward (fun _ _ member => partials ▸ member),
       fun candidate i => Nat.le_of_eq (by simp only [preKeyCharge, validators, balances]),
-      fun held => held.reframe (by simp only [getCurrentEpoch, slot, Nat.le_refl])
+      fun _ held => held.reframe (by simp only [getCurrentEpoch, slot, Nat.le_refl])
         (by simp only [getCurrentEpoch, slot, Nat.le_refl]) data (congrArg (·.data) balances)⟩
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, -, rfl⟩
   · exact refl _
   · have settled := settleParentPayment_eq settledOk
+    -- A late registration keeps the registry and lowers one balance, so no charge grows.
+    have registrations := processParentPqRegistrations_of R refl trans
+      (fun _ _ _ => plain rfl rfl rfl rfl rfl rfl)
+      (fun {pq a b _} run => by
+        have data := congrArg (·.data) run.validators_eq
+        obtain ⟨index, inside, _, after, -⟩ := run.after_eq
+        have low (i : Nat) : ((b.balances.data[i]?.map UInt64.toNat).getD 0) ≤
+            ((a.balances.data[i]?.map UInt64.toNat).getD 0) + 0 := by
+          by_cases same : index = i
+          · subst same
+            simp [after, BeaconState.putBalance, inside]
+          · simp [after, BeaconState.putBalance, same]
+        exact ⟨by rw [after]; exact CapStepR.data rfl,
+          fun early => absurd pq (Nat.not_le_of_lt early),
+          by rw [after]; exact fun _ => id,
+          fun candidate => preKeyCharge_balance candidate data (fun _ => 0) low,
+          fun early => absurd pq (Nat.not_le_of_lt early)⟩) registeredOk
     exact trans (plain (by rw [settled]) (by rw [settled]) (by rw [settled]) (by rw [settled])
         (by rw [settled]) (by rw [settled])) <|
       -- The requests run through the steps that the operations ran before Gloas.
-      trans (foldlM_ok_rel R refl trans (fun _ _ _ ok => CapStep.depositRequest ok)
+      trans (foldlM_ok_rel R refl trans (fun _ _ _ ok => always (CapStep.depositRequest ok))
         depositsOk) <|
-      trans (foldlM_ok_rel R refl trans (fun _ _ _ ok => CapStepR.withdrawalRequest ok)
+      trans (foldlM_ok_rel R refl trans (fun _ _ _ ok => always (CapStepR.withdrawalRequest ok))
         withdrawalsOk) <|
-      trans (foldlM_ok_rel R refl trans (fun _ _ _ ok => CapStepR.consolidationRequest caps ok)
-        consolidationsOk) <|
+      trans (foldlM_ok_rel R refl trans
+        (fun _ _ _ ok => always (CapStepR.consolidationRequest caps ok)) consolidationsOk) <|
       trans (foldlM_ok_rel R refl trans (fun _ _ _ ok => by
         obtain ⟨_, rfl⟩ := processBuilderDepositRequest_builders ok
         exact plain rfl rfl rfl rfl rfl rfl) buildersOk) <|
       trans (foldlM_ok_rel R refl trans (fun _ _ _ ok => by
         obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
-        exact plain rfl rfl rfl rfl rfl rfl) exitsOk)
-        (plain rfl rfl rfl rfl rfl rfl)
+        exact plain rfl rfl rfl rfl rfl rfl) exitsOk) <|
+      trans registrations (plain rfl rfl rfl rfl rfl rfl)
 
 private theorem CapStepR.block
     -- Two states, an execution engine and a block.
@@ -4567,7 +4597,8 @@ private theorem CapStepR.block
         registryLifecycle_processParentExecutionPayload_atFork paid,
         fun held => ActivationExitOrder.processParentExecutionPayload
           early held paid,
-        fun _ _ _ _ _ => funded, charge, fun _ _ _ _ => scheduled⟩⟩
+        fun _ _ _ _ _ => funded (Nat.lt_trans early (by decide)), charge,
+        fun _ _ _ _ => scheduled (Nat.lt_trans early (by decide))⟩⟩
     header := fun headed => by
       have frame := frame_processBlockHeader headed
       obtain ⟨_, _, rfl⟩ := processBlockHeader_eq headed
@@ -4704,6 +4735,7 @@ private theorem CapStepR.block
     tail.2 c ∘ operations.2.1 c ∘ (head early).2.1 c, ?_, ?_, ?_⟩
   rotate_left
   · intro electra early proposers matched unique assigned
+    have beforePq : f < .pq := Nat.lt_trans early (by decide)
     obtain ⟨-, -, -, -, -, -, -, charge, -⟩ := head early
     have inputMatched := (frame_operationsInput started).balancesMatch matched
     have operatedCharge := operations.2.2.2.2.1 electra early
@@ -4715,11 +4747,12 @@ private theorem CapStepR.block
         (operations.2.2.1 inputMatched) ?_
         (operations.1.proposers early (headStep.proposers early proposers)) synced i)
       exact property_of_key_provenance (fun v => v.activationEpoch ≠ FAR_FUTURE_EPOCH)
-        ((frame_processOperations operated).pubkeysDistinct
-          ((frame_operationsInput started).pubkeysDistinct unique))
+        ((frame_processOperations operated).pubkeysDistinct beforePq
+          ((frame_operationsInput started).pubkeysDistinct beforePq unique))
         (processOperations_syncCommittee_activation_assigned _ (toInput assigned _) operated)
     · cases synced; exact Nat.le_refl _
   · intro early activation exits partials capped matched unique bounded held
+    have beforePq : f < .pq := Nat.lt_trans early (by decide)
     obtain ⟨slot, -, committee, -, -, -, -, -, scheduled⟩ := head early
     have inputHeld := scheduled activation exits partials capped held
     have lastHeld := operations.2.2.2.2.2.1
@@ -4751,22 +4784,83 @@ private theorem CapStepR.block
         using bound
     split at synced
     · exact lastHeld.sync
-        ((frame_processOperations operated).pubkeysDistinct
-          ((frame_operationsInput started).pubkeysDistinct unique)) (lastBounded _) synced
+        ((frame_processOperations operated).pubkeysDistinct beforePq
+          ((frame_operationsInput started).pubkeysDistinct beforePq unique)) (lastBounded _) synced
     · cases synced; exact lastHeld
   intro early activation exits partials finite capped matched unique assigned held
+  have beforePq : f < .pq := Nat.lt_trans early (by decide)
   obtain ⟨-, -, -, -, -, -, funded, -, -⟩ := head early
   have inputFunded := funded activation exits partials finite capped held
   have lastFunded := operations.2.2.2.1 (frame_operationsInput started |>.balancesMatch matched)
     inputFunded
   split at synced
   · exact lastFunded.sync_of_provenance
-      ((frame_processOperations operated).pubkeysDistinct
-        ((frame_operationsInput started).pubkeysDistinct unique))
+      ((frame_processOperations operated).pubkeysDistinct beforePq
+        ((frame_operationsInput started).pubkeysDistinct beforePq unique))
       (processOperations_syncCommittee_activation_assigned _ (toInput assigned _) operated)
       synced
   · cases synced
     exact lastFunded
+
+/-- What a step of the pending deposits stage keeps, in a form that composes.
+
+No balance falls, so the growth of the balances adds up along the stage. -/
+private def PendingKept (config : Config) {f : Fork} (a b : BeaconState preset f) : Prop :=
+  CapStepR config a b ∧
+    (BalancesMatch a → BalancesMatch b) ∧
+    (BalancesMatch a → UnassignedEligibleBalance a → UnassignedEligibleBalance b) ∧
+    (∀ c, PartialsAt c a → PartialsAt c b) ∧
+    (BalancesMatch a → ∀ (candidate : Nat → Bool) j,
+      ((a.balances.data[j]?.map UInt64.toNat).getD 0) ≤
+          ((b.balances.data[j]?.map UInt64.toNat).getD 0) ∧
+        preKeyCharge candidate b j ≤ preKeyCharge candidate a j +
+          (((b.balances.data[j]?.map UInt64.toNat).getD 0) -
+            ((a.balances.data[j]?.map UInt64.toNat).getD 0))) ∧
+    (BalancesMatch a → ScheduledFree a → ScheduledFree b)
+
+private theorem PendingKept.refl {f : Fork} (a : BeaconState preset f) : PendingKept config a a :=
+  ⟨CapStepR.refl a, id, fun _ => id, fun _ => id, fun _ _ _ => ⟨Nat.le_refl _, by simp⟩,
+    fun _ => id⟩
+
+private theorem PendingKept.trans {f : Fork} {a b c : BeaconState preset f}
+    (one : PendingKept config a b) (two : PendingKept config b c) : PendingKept config a c := by
+  refine ⟨one.1.trans two.1, two.2.1 ∘ one.2.1,
+    (fun matched held => two.2.2.1 (one.2.1 matched) (one.2.2.1 matched held)),
+    fun c => two.2.2.2.1 c ∘ one.2.2.2.1 c, ?_,
+    fun matched held => two.2.2.2.2.2 (one.2.1 matched) (one.2.2.2.2.2 matched held)⟩
+  intro matched candidate j
+  obtain ⟨first, paid⟩ := one.2.2.2.2.1 matched candidate j
+  obtain ⟨second, paid'⟩ := two.2.2.2.2.1 (one.2.1 matched) candidate j
+  exact ⟨first.trans second, by omega⟩
+
+/-- The write of the queue and of the churn left keeps every fact. -/
+private theorem PendingKept.queues {f : Fork} (a : BeaconState preset f) (pending carried) :
+    PendingKept config a
+      { a with pendingDeposits := pending, depositBalanceToConsume := carried } := by
+  refine ⟨CapStepR.data rfl, id, ?_, fun _ => id,
+    fun _ _ _ => ⟨Nat.le_refl _, by simp [preKeyCharge]⟩, ?_⟩
+  · exact fun _ held => held.transfer rfl (fun _ _ b _ _ read low => ⟨b, read, low⟩)
+  · exact fun _ held => held.transfer (UInt64.le_refl _) rfl
+      (fun _ _ b _ _ _ read low => ⟨b, read, low⟩)
+
+private theorem PendingKept.facts {f : Fork} {s t : BeaconState preset f}
+    -- The step from `s` to `t` keeps the facts of the pending-deposits stage.
+    (kept : PendingKept config s t) :
+    -- It is a cap step.
+    CapStepR config s t ∧
+      -- With one balance per validator, unassigned validators keep their funding and eligibility.
+      (BalancesMatch s → UnassignedEligibleBalance s → UnassignedEligibleBalance t) ∧
+      -- The queued partial withdrawals stay assigned, and reached when they were.
+      (∀ c, PartialsAt c s → PartialsAt c t) ∧
+      -- With one balance per validator, a charge rises by at most the rise of its balance.
+      (BalancesMatch s → ∀ (candidate : Nat → Bool) j,
+        preKeyCharge candidate t j ≤ preKeyCharge candidate s j +
+          (((t.balances.data[j]?.map UInt64.toNat).getD 0) -
+            ((s.balances.data[j]?.map UInt64.toNat).getD 0))) ∧
+      -- With one balance per validator, a scheduled key keeps its activation reserve.
+      (BalancesMatch s → ScheduledFree s → ScheduledFree t) :=
+  ⟨kept.1, kept.2.2.1, kept.2.2.2.1,
+    fun matched candidate j => (kept.2.2.2.2.1 matched candidate j).2, kept.2.2.2.2.2⟩
 
 private theorem CapStep.pending
     -- The states `s` and `t` are of the fork `f`.
@@ -4787,45 +4881,14 @@ private theorem CapStep.pending
           (((t.balances.data[j]?.map UInt64.toNat).getD 0) -
             ((s.balances.data[j]?.map UInt64.toNat).getD 0))) ∧
       -- If the balances match the registry, it keeps the reserve of each scheduled key.
-      (BalancesMatch s → ScheduledFree s → ScheduledFree t) := by
-  let R := fun (a b : BeaconState preset f) => CapStepR config a b ∧
-    (BalancesMatch a → BalancesMatch b) ∧
-    (BalancesMatch a → UnassignedEligibleBalance a → UnassignedEligibleBalance b) ∧
-    (∀ c, PartialsAt c a → PartialsAt c b) ∧
-    (BalancesMatch a → ∀ (candidate : Nat → Bool) j,
-      ((a.balances.data[j]?.map UInt64.toNat).getD 0) ≤
-          ((b.balances.data[j]?.map UInt64.toNat).getD 0) ∧
-        preKeyCharge candidate b j ≤ preKeyCharge candidate a j +
-          (((b.balances.data[j]?.map UInt64.toNat).getD 0) -
-            ((a.balances.data[j]?.map UInt64.toNat).getD 0))) ∧
-    (BalancesMatch a → ScheduledFree a → ScheduledFree b)
-  have refl (a) : R a a :=
-    ⟨CapStepR.refl a, id, fun _ => id, fun _ => id, fun _ _ _ => ⟨Nat.le_refl _, by simp⟩,
-      fun _ => id⟩
-  have trans {a b c} (one : R a b) (two : R b c) : R a c := by
-    refine ⟨one.1.trans two.1, two.2.1 ∘ one.2.1,
-      (fun matched held => two.2.2.1 (one.2.1 matched) (one.2.2.1 matched held)),
-      fun c => two.2.2.2.1 c ∘ one.2.2.2.1 c, ?_,
-      fun matched held => two.2.2.2.2.2 (one.2.1 matched) (one.2.2.2.2.2 matched held)⟩
-    intro matched candidate j
-    obtain ⟨first, paid⟩ := one.2.2.2.2.1 matched candidate j
-    obtain ⟨second, paid'⟩ := two.2.2.2.2.1 (one.2.1 matched) candidate j
-    exact ⟨first.trans second, by omega⟩
-  have passed : R s t := processPendingDeposits_of R refl (fun one two => trans one two)
+      (BalancesMatch s → ScheduledFree s → ScheduledFree t) :=
+  (processPendingDeposits_of (PendingKept config) PendingKept.refl (fun one two => one.trans two)
     (fun credited => ⟨(CapStep.deposit credited).1,
       (applyPendingDeposit_kept credited).1, (CapStep.deposit credited).2.1,
       (CapStep.deposit (config := config) credited).2.2.1,
       fun matched candidate => preKeyCharge_deposit_growth candidate matched credited,
-      (CapStep.deposit (config := config) credited).2.2.2⟩) (fun _ _ _ => by
-      refine ⟨CapStepR.data rfl, id, ?_, fun _ => id,
-        fun _ _ _ => ⟨Nat.le_refl _, by simp [preKeyCharge]⟩,
-        ?_⟩
-      · exact fun _ held => held.transfer rfl (fun _ _ b _ _ read low => ⟨b, read, low⟩)
-      · exact fun _ held => held.transfer (UInt64.le_refl _) rfl
-          (fun _ _ b _ _ _ read low => ⟨b, read, low⟩)) ok
-  exact ⟨passed.1, passed.2.2.1,
-    passed.2.2.2.1, fun matched candidate j => (passed.2.2.2.2.1 matched candidate j).2,
-    passed.2.2.2.2.2⟩
+      (CapStep.deposit (config := config) credited).2.2.2⟩)
+    PendingKept.queues ok).facts
 
 /-- Rounding an effective balance cannot raise the capped Pre potential. -/
 private theorem pre_effective_le {largest balance effective result : Gwei}
@@ -5033,19 +5096,33 @@ private theorem preKeyCharge_epochEdge
 
 /-- The pending deposit stage, from Electra.
 
-From Electra, the same pass serves both sides of PQ. -/
+At Izar each deposit adds a validator, which has no activation epoch. -/
 private theorem CapStep.pendingAtFork {f : Fork} {s t : BeaconState preset f}
+    -- The pending-deposits stage of the fork takes `s` to `t`.
     {electra : .pectra ≤ f} (ok : processPendingDepositsAtFork config checks s electra = .ok t) :
+    -- It is a cap step.
     CapStepR config s t ∧
+      -- With one balance per validator, unassigned validators keep their funding and eligibility.
       (BalancesMatch s → UnassignedEligibleBalance s → UnassignedEligibleBalance t) ∧
+      -- The queued partial withdrawals stay assigned, and reached when they were.
       (∀ c, PartialsAt c s → PartialsAt c t) ∧
+      -- With one balance per validator, a charge rises by at most the rise of its balance.
       (BalancesMatch s → ∀ (candidate : Nat → Bool) j,
         preKeyCharge candidate t j ≤ preKeyCharge candidate s j +
           (((t.balances.data[j]?.map UInt64.toNat).getD 0) -
             ((s.balances.data[j]?.map UInt64.toNat).getD 0))) ∧
-      (BalancesMatch s → ScheduledFree s → ScheduledFree t) :=
-  -- From the deposit port one applicator serves every fork, so the stage is the pass itself.
-  CapStep.pending ok
+      -- With one balance per validator, a scheduled key keeps its activation reserve.
+      (BalancesMatch s → ScheduledFree s → ScheduledFree t) := by
+  unfold processPendingDepositsAtFork at ok
+  split at ok
+  · exact (processPendingDepositsIzar_of (PendingKept config) PendingKept.refl
+      (fun one two => one.trans two)
+      (fun added => ⟨(CapStep.add added).1, balancesMatch_addValidatorToRegistry added,
+        (CapStep.add (config := config) added).2.1, (CapStep.add (config := config) added).2.2,
+        fun matched candidate => preKeyCharge_add_growth candidate matched added,
+        fun matched held => held.add matched added⟩)
+      PendingKept.queues ok).facts
+  · exact CapStep.pending ok
 
 /-- From PQ, the pending consolidations keep each validator within its largest effective balance.
 
@@ -5956,12 +6033,18 @@ A legacy exit is lowered to the fork epoch.
 
 A legacy withdrawal due at the fork epoch can move later at this step. -/
 private theorem CapStepR.upgradeToIzar1880_parts {pre : BeaconState preset .hegota}
+    -- The preset orders its effective-balance caps.
     {post : BeaconState preset .pq} (caps : CapOrder preset)
+    -- The direct upgrade from Heze takes `pre` to `post`.
     (ok : upgradeToIzar1880 config pre = .ok post)
+    -- The state `pre` is at the Izar fork epoch, and the upgrade keeps the slot.
     (due : getCurrentEpoch pre = config.IZAR_FORK_EPOCH) (slot : post.slot = pre.slot)
-    (size : post.validators.data.size = pre.validators.data.size)
+    -- The upgrade keeps every validator of `pre`.
+    (size : pre.validators.data.size ≤ post.validators.data.size)
+    -- Each old validator keeps its slashed flag and its activation epochs.
     (each : ∀ (i : Nat) (v w : Validator), pre.validators.data[i]? = some v →
       post.validators.data[i]? = some w →
+      -- A legacy validator takes the exit dates of the upgrade, and any other keeps its own.
       let dates := if IzarUpgrade.legacy v w then
         legacyValidatorExit (getCurrentEpoch pre)
           (getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) v v
@@ -5970,7 +6053,9 @@ private theorem CapStepR.upgradeToIzar1880_parts {pre : BeaconState preset .hego
         w.activationEligibilityEpoch = v.activationEligibilityEpoch ∧
         w.activationEpoch = v.activationEpoch ∧
         w.exitEpoch = dates.exitEpoch ∧ w.withdrawableEpoch = dates.withdrawableEpoch) :
+    -- The upgrade is a date step: the registry grows, the epoch rises, and the dates follow.
     DateStep config pre post ∧
+      -- With the Electra cap at most the Izar cap, it is also a cap step.
       (preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR →
         CapStepR config pre post) := by
   have early : Fork.hegota < .izar := by decide
@@ -5979,7 +6064,7 @@ private theorem CapStepR.upgradeToIzar1880_parts {pre : BeaconState preset .hego
   have read (i : Nat) (v : Validator) (found : pre.validators.data[i]? = some v) :
       ∃ w, post.validators.data[i]? = some w := by
     have inside := (Array.getElem?_eq_some_iff.mp found).1
-    exact ⟨_, Array.getElem?_eq_getElem (size ▸ inside)⟩
+    exact ⟨_, Array.getElem?_eq_getElem (Nat.lt_of_lt_of_le inside size)⟩
   -- An assigned exit is kept or lowered to the fork epoch, and the slashing flag stays.
   have dates (i : Nat) (v w : Validator) (before : pre.validators.data[i]? = some v)
       (after : post.validators.data[i]? = some w) :
@@ -6061,9 +6146,10 @@ private theorem CapStepR.upgradeToIzar1880_parts {pre : BeaconState preset .hego
       · obtain ⟨exit, withdraw⟩ := kept flag
         exact ⟨slashed.trans flag, exit ▸ assigned, withdraw⟩
       · exact absurd (slashed.symm.trans flag) (by simp [unslashed])
-    · intro _ j w outside after _
-      have inside := (Array.getElem?_eq_some_iff.mp after).1
-      omega
+    · -- A validator that the upgrade adds is not slashed.
+      intro _ j w outside after flag
+      obtain ⟨_, _, _, -, -, rfl⟩ := upgradeToIzar1880_new ok outside after
+      cases flag
     · intro i v w before after assigned
       obtain ⟨-, exits, -⟩ := dates i v w before after
       refine ⟨?_, fun compounding => ?_⟩
@@ -6111,13 +6197,20 @@ private theorem CapStepR.upgradeToIzar1880_parts {pre : BeaconState preset .hego
 
 It needs `MAX_EFFECTIVE_BALANCE_ELECTRA ≤ MAX_EFFECTIVE_BALANCE_IZAR`. -/
 private theorem CapStepR.upgradeToIzar1880 {pre : BeaconState preset .hegota}
+    -- The preset orders its effective-balance caps.
     {post : BeaconState preset .pq} (caps : CapOrder preset)
+    -- The largest effective balance of Electra is at most that of Izar.
     (order : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The direct upgrade from Heze takes `pre` to `post`.
     (ok : upgradeToIzar1880 config pre = .ok post)
+    -- The state `pre` is at the Izar fork epoch, and the upgrade keeps the slot.
     (due : getCurrentEpoch pre = config.IZAR_FORK_EPOCH) (slot : post.slot = pre.slot)
-    (size : post.validators.data.size = pre.validators.data.size)
+    -- The upgrade keeps every validator of `pre`.
+    (size : pre.validators.data.size ≤ post.validators.data.size)
+    -- Each old validator keeps its slashed flag and its activation epochs.
     (each : ∀ (i : Nat) (v w : Validator), pre.validators.data[i]? = some v →
       post.validators.data[i]? = some w →
+      -- A legacy validator takes the exit dates of the upgrade, and any other keeps its own.
       let dates := if IzarUpgrade.legacy v w then
         legacyValidatorExit (getCurrentEpoch pre)
           (getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) v v
@@ -6126,6 +6219,7 @@ private theorem CapStepR.upgradeToIzar1880 {pre : BeaconState preset .hegota}
         w.activationEligibilityEpoch = v.activationEligibilityEpoch ∧
         w.activationEpoch = v.activationEpoch ∧
         w.exitEpoch = dates.exitEpoch ∧ w.withdrawableEpoch = dates.withdrawableEpoch) :
+    -- The upgrade is a cap step.
     CapStepR config pre post :=
   (CapStepR.upgradeToIzar1880_parts caps ok due slot size each).2 order
 
@@ -6135,12 +6229,18 @@ A legacy exit is lowered to the fork epoch.
 
 A legacy withdrawal due at the fork epoch can move later at this step. -/
 private theorem DateStep.upgradeToIzar1880 {pre : BeaconState preset .hegota}
+    -- The preset orders its effective-balance caps.
     {post : BeaconState preset .pq} (caps : CapOrder preset)
+    -- The direct upgrade from Heze takes `pre` to `post`.
     (ok : upgradeToIzar1880 config pre = .ok post)
+    -- The state `pre` is at the Izar fork epoch, and the upgrade keeps the slot.
     (due : getCurrentEpoch pre = config.IZAR_FORK_EPOCH) (slot : post.slot = pre.slot)
-    (size : post.validators.data.size = pre.validators.data.size)
+    -- The upgrade keeps every validator of `pre`.
+    (size : pre.validators.data.size ≤ post.validators.data.size)
+    -- Each old validator keeps its slashed flag and its activation epochs.
     (each : ∀ (i : Nat) (v w : Validator), pre.validators.data[i]? = some v →
       post.validators.data[i]? = some w →
+      -- A legacy validator takes the exit dates of the upgrade, and any other keeps its own.
       let dates := if IzarUpgrade.legacy v w then
         legacyValidatorExit (getCurrentEpoch pre)
           (getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) v v
@@ -6149,6 +6249,7 @@ private theorem DateStep.upgradeToIzar1880 {pre : BeaconState preset .hegota}
         w.activationEligibilityEpoch = v.activationEligibilityEpoch ∧
         w.activationEpoch = v.activationEpoch ∧
         w.exitEpoch = dates.exitEpoch ∧ w.withdrawableEpoch = dates.withdrawableEpoch) :
+    -- The upgrade is a date step: the registry grows, the epoch rises, and the dates follow.
     DateStep config pre post :=
   (CapStepR.upgradeToIzar1880_parts caps ok due slot size each).1
 
@@ -6399,7 +6500,7 @@ private theorem CapStepR.upgrade
     obtain ⟨st, same, -, size, each⟩ := pqDates (by simp +decide)
     obtain rfl := eq_of_heq (ForkedBeaconState.mk.inj same).2
     exact CapStepR.upgradeToIzar1880 caps (order (by simp +decide) (by simp +decide)) upgraded
-      (due (by simp +decide) (by simp +decide)) frame.slot size each
+      (due (by simp +decide) (by simp +decide)) frame.slot size.1 each
 
 private theorem preKeyCharge_upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
@@ -7081,10 +7182,12 @@ private theorem preKeyCharge_upgrades
     (charge : ∀ i, preKeyCharge candidate t.state i = preKeyCharge candidate s.state i)
     -- The upgrades due at the slot of `s` take it to `t`.
     (ok : processUpgrades config checks s = .ok t) :
-    -- The charges plus the deposit balance to consume stay.
+    -- The charges plus the deposit balance to consume do not rise.
+    --
+    -- The upgrade to Izar drops that balance, and any other keeps it.
     (∑ i ∈ Finset.range t.state.validators.data.size, preKeyCharge candidate t.state i) +
       (t.state.depositBalanceToConsume (Nat.le_trans electra
-        (processUpgrades_fork_le ok))).toNat =
+        (processUpgrades_fork_le ok))).toNat ≤
         (∑ i ∈ Finset.range s.state.validators.data.size, preKeyCharge candidate s.state i) +
           (s.state.depositBalanceToConsume electra).toNat := by
   have total :
@@ -7097,7 +7200,8 @@ private theorem preKeyCharge_upgrades
   have carry := depositCarry_processUpgrades ok
   have later : .pectra ≤ t.fork := Nat.le_trans electra (processUpgrades_fork_le ok)
   simp only [electra, later, ↓reduceDIte] at carry
-  rw [total, carry]
+  rw [total]
+  exact Nat.add_le_add_left carry _
 
 private theorem preKeyCharge_step
     -- Two states, possibly at two different forks.
@@ -7153,7 +7257,7 @@ private theorem preKeyCharge_step
     have later : Fork.pectra ≤ t.fork :=
       Nat.le_trans electra (processUpgrades_fork_le (forked := ⟨s.fork, advanced⟩) upgrades)
     simp only [later, ↓reduceDIte]
-    rw [unchanged]
+    refine unchanged.trans ?_
     simpa only [getCurrentEpoch, slot] using bound
 
 theorem preKeyCharge_run
@@ -7649,7 +7753,7 @@ private theorem DateStep.upgrade {s : ForkedBeaconState preset}
            | (obtain ⟨st, same, -, size, each⟩ := pqDates (by simp +decide)
               obtain rfl := eq_of_heq (ForkedBeaconState.mk.inj same).2
               exact DateStep.upgradeToIzar1880 caps upgraded (due cross.1 cross.2) frame.slot
-                size each)
+                size.1 each)
            | simp +decide at cross)
   · have none : s.fork < .izar → .izar ≤ t.val.fork → False := fun early late => cross ⟨early, late⟩
     exact (CapStep.upgrade caps (fun early late => (none early late).elim) ok due).1.toDate
@@ -7895,7 +7999,7 @@ private theorem RetiredStrict.upgrade {s : ForkedBeaconState preset}
         ∃ w, t.val.state.validators.data[i]? = some w := by
       subst sEq
       have inside := (Array.getElem?_eq_some_iff.mp found).1
-      exact ⟨_, Array.getElem?_eq_getElem (size ▸ inside)⟩
+      exact ⟨_, Array.getElem?_eq_getElem (Nat.lt_of_lt_of_le inside size.1)⟩
     refine ⟨reads, fun i v w before after exited clean withdrawn => ?_⟩
     subst sEq
     obtain ⟨slashed, -, -, exit, withdraw⟩ := each i v w before after

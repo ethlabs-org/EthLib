@@ -817,11 +817,15 @@ theorem FlagsActive.previous_of_upgradeToIzar1880 {pre : BeaconState preset .heg
   have slot := (upgradeFrame_upgradeToIzar1880 computed).slot
   have previousEq : getPreviousEpoch post = getPreviousEpoch pre := by
     simp only [getPreviousEpoch, getCurrentEpoch, slot]
-  obtain ⟨-, size, each⟩ := upgradeToIzar1880_validators computed
-  have inside : j < pre.validators.data.size :=
-    size ▸ (Array.getElem?_eq_some_iff.mp present).1
+  obtain ⟨-, -, each⟩ := upgradeToIzar1880_validators computed
+  -- A validator that the upgrade adds starts with no flag.
+  have flagged := (upgradeToIzar1880_participation computed).1
+  have inside : j < pre.validators.data.size := by
+    refine Nat.lt_of_not_le fun new => nonzero ?_
+    have zero := flagged.fresh j new (Array.getElem?_eq_some_iff.mp present).1
+    exact Option.some.inj (found.symm.trans zero)
   have old := Array.getElem?_eq_getElem inside
-  rw [(upgradeToIzar1880_participation computed).1] at found
+  rw [flagged.below j inside] at found
   have active := (holds (by decide) j flags _ old nonzero).1 found
   -- The epoch before the upgrade is below it.
   have below : getPreviousEpoch pre < getCurrentEpoch pre := by
@@ -859,9 +863,9 @@ theorem FlagsActive.of_upgradeToIzar1880 {pre : BeaconState preset .hegota}
   intro altair j flags validator present nonzero
   refine ⟨fun found => holds.previous_of_upgradeToIzar1880 started computed j flags validator
     present nonzero found, fun found => ?_⟩
-  rw [show (post.currentEpochParticipation altair).data = _ from
-    (upgradeToIzar1880_participation computed).2] at found
-  exact absurd (fresh _ (Array.mem_of_getElem? found)) nonzero
+  rcases (upgradeToIzar1880_participation computed).2.above j flags found with old | ⟨zero, -⟩
+  · exact absurd (fresh _ (Array.mem_of_getElem? old)) nonzero
+  · exact absurd zero nonzero
 
 /-- An unregistered validator with the given credentials, active from genesis with no exit. -/
 private abbrev controlValidator (credentials : Bytes32) : Validator :=

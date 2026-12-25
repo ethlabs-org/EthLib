@@ -29,6 +29,8 @@ In Electra and Fulu the requests come from the payload of the block itself.
 
 From Gloas they come from the payload of its parent.
 
+From Izar no deposit request applies, and a late registration of a validator adds a pending deposit.
+
 A withdrawal request and every other operation of a block add no validator and no pending deposit.
 
 So a block raises the count by at most its deposits, twice from Electra, plus those requests.
@@ -60,13 +62,19 @@ def blockDepositCount (body : BeaconBlockBody preset fork) : Nat :=
 
 In Electra and Fulu they are the requests of its own payload.
 
-From Gloas they are the requests of the payload of its parent. -/
+From Gloas they are the requests of the payload of its parent.
+
+From Izar no deposit request applies, and the PQ registration requests of validators count instead.
+-/
 def blockRequestCount (body : BeaconBlockBody preset fork) : Nat :=
   if electra : .pectra ≤ fork ∧ fork < .glamsterdam then
     (body.executionRequests electra).deposits.data.size +
       (body.executionRequests electra).consolidations.data.size
   else if gloas : .glamsterdam ≤ fork then
-    (body.parentExecutionRequests gloas).deposits.data.size +
+    (if pq : .pq ≤ fork then
+      ((body.parentExecutionRequests gloas).validatorPqRegistrations
+        (Nat.le_trans (by decide) pq)).data.size
+    else (body.parentExecutionRequests gloas).deposits.data.size) +
       (body.parentExecutionRequests gloas).consolidations.data.size
   else 0
 
@@ -74,7 +82,9 @@ def blockRequestCount (body : BeaconBlockBody preset fork) : Nat :=
 
 It counts each deposit once, or twice from Electra.
 
-It also counts each deposit request and each consolidation request. -/
+It also counts each deposit request, or from Izar each PQ registration request of a validator.
+
+It also counts each consolidation request. -/
 def blockLoadBound (body : BeaconBlockBody preset fork) : Nat :=
   (if .pectra ≤ fork then 2 else 1) * blockDepositCount body + blockRequestCount body
 
@@ -399,18 +409,61 @@ private theorem processExecutionRequests_registryLoad_le {body : BeaconBlockBody
   simp only [Array.length_toList, Nat.one_mul] at one three
   omega
 
+/-- A late registration adds one pending deposit and no validator. -/
+private theorem LateRegistration.registryLoad_eq {pq : .pq ≤ fork}
+    {request : ValidatorPQRegistrationRequest} (run : LateRegistration state pq request after) :
+    registryLoad after = registryLoad state + 1 := by
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨_, _, _, rfl, -, -, queue⟩ := run.after_eq
+  simp only [registryLoad, electra, ↓reduceDIte, queue, Array.size_push, BeaconState.putBalance]
+  omega
+
+/-- The deposits and the PQ registrations of a payload raise the count by at most their number.
+
+Before Izar only the deposits count, and from Izar only the registrations of validators.
+
+The statement holds from the state before the registrations, with the deposits already added. -/
+private theorem parentPqRegistrations_registryLoad_le {requests : ExecutionRequests preset fork}
+    (computed : processParentPqRegistrations state requests = .ok after) :
+    requests.appliedDeposits.size + registryLoad after ≤ registryLoad state +
+      (if pq : .pq ≤ fork then
+        (requests.validatorPqRegistrations (Nat.le_trans (by decide) pq)).data.size
+      else requests.deposits.data.size) := by
+  unfold ExecutionRequests.appliedDeposits
+  by_cases pq : .pq ≤ fork
+  · unfold processParentPqRegistrations at computed
+    rw [dite_eq_right fun heze => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt heze.2),
+      dite_eq_left pq, ← Array.foldlM_toList] at computed
+    have bound := foldlM_registryLoad_le (bound := 1) (fun _ _ _ ok => by
+      rcases processValidatorPqRegistrationRequestIzar_cases ok with rfl | ⟨⟨run⟩⟩
+      · exact Nat.le_succ _
+      · exact Nat.le_of_eq run.registryLoad_eq) _ computed
+    simp only [Array.length_toList, Nat.one_mul] at bound
+    simpa [pq] using bound
+  · obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq (Nat.lt_of_not_le pq) computed
+    simp only [pq, ↓reduceIte, ↓reduceDIte]
+    exact Nat.le_of_eq (Nat.add_comm _ _)
+
 /-- From Gloas the parent payload raises the count by at most its requests.
 
-Only its deposit and consolidation requests count. -/
+Only its consolidation requests and its deposit requests count.
+
+From Izar the PQ registration requests of validators count in place of the deposit requests. -/
 private theorem processParentExecutionPayload_registryLoad_le {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
+    -- Processing the parent payload of `body` takes `state` to `after`.
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
+    -- The registry load rises by at most the payload's consolidation requests and one more count.
     registryLoad after ≤ registryLoad state +
-      ((body.parentExecutionRequests gloas).deposits.data.size +
+      -- From Izar that count is its validator PQ registrations, and before it its deposits.
+      ((if pq : .pq ≤ fork then
+        ((body.parentExecutionRequests gloas).validatorPqRegistrations
+          (Nat.le_trans (by decide) pq)).data.size
+      else (body.parentExecutionRequests gloas).deposits.data.size) +
         (body.parentExecutionRequests gloas).consolidations.data.size) := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, settled, _, _, _, _, exited, _, _, _, settledOk, depositsOk, withdrawalsOk,
-      consolidationsOk, buildersOk, exitsOk, -, -, final⟩
+    ⟨-, settled, _, _, _, _, _, registered, _, settledOk, depositsOk, withdrawalsOk,
+      consolidationsOk, buildersOk, exitsOk, registeredOk, -, final⟩
   · omega
   have zero : LoadKept state settled := by
     rw [settleParentPayment_eq settledOk]
@@ -429,7 +482,8 @@ private theorem processParentExecutionPayload_registryLoad_le {gloas : .glamster
     exact LoadKept.of_validators) exitsOk).registryLoad_eq
   have seven := zero.registryLoad_eq
   simp only [Array.length_toList, Nat.one_mul] at one three
-  have six : LoadKept exited after := by
+  have added := parentPqRegistrations_registryLoad_le registeredOk
+  have six : LoadKept registered after := by
     rw [final]
     exact LoadKept.of_validators
   have eight := six.registryLoad_eq

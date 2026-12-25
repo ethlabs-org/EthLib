@@ -589,7 +589,21 @@ private theorem credited_processPendingDepositsAtFork {electra : .pectra ≤ for
       validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials ≠
           validator.pubkey) index state after := by
   unfold processPendingDepositsAtFork at computed
-  exact credited_processPendingDeposits computed found
+  split at computed
+  · -- From Izar a deposit raises no balance: it only adds a validator.
+    have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
+    exact ((processPendingDepositsIzar_of
+      (fun a b => index < a.validators.data.size →
+        index < b.validators.data.size ∧ Credited True index a b)
+      (fun _ inside => ⟨inside, .refl index _⟩)
+      (fun one two inside => ⟨(two (one inside).1).1,
+        ((one inside).2.trans (two (one inside).1).2).mono fun _ => ⟨trivial, trivial⟩⟩)
+      (fun added inside => ⟨by
+        rw [addValidatorToRegistry_validators_eq_push added, Array.size_push]
+        exact Nat.lt_succ_of_lt inside, credited_addValidatorToRegistry altair added inside⟩)
+      (fun s _ _ inside => ⟨inside, .refl index s⟩) computed)
+      (Array.getElem?_eq_some_iff.mp found).1).2.mono fun _ => trivial
+  · exact credited_processPendingDeposits computed found
 
 /-- From Electra, the pending deposits raise no balance of a validator whose key none carries.
 
@@ -826,7 +840,10 @@ private theorem scoresKeptOrZero_processPendingDepositsAtFork {electra : .pectra
     (found : (after.inactivityScores altair).data[i]? = some v) :
     (state.inactivityScores altair).data[i]? = some v ∨ v = 0 := by
   unfold processPendingDepositsAtFork at computed
-  exact scoresKeptOrZero_processPendingDeposits computed altair i v found
+  split at computed
+  · exact (((processPendingDepositsIzar_frame computed).scores altair).above i v found).imp id
+      And.left
+  · exact scoresKeptOrZero_processPendingDeposits computed altair i v found
 
 /-- From Altair, a successful epoch runs its steps in order, each with its effect on a validator. -/
 private theorem processEpochAltair_walk

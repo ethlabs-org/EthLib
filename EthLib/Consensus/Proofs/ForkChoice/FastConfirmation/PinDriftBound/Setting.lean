@@ -198,7 +198,7 @@ structure Setting (config : Config) (checks : SignatureChecks) (g : ForkedBeacon
   --
   -- With those keys it stays within `2^40` through the epoch after the call.
   room : .glamsterdam ≤ fork → fin.validators.data.size +
-    preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+    maxPendingDepositsPerEpoch preset *
       ((getCurrentEpoch pulled).toNat + 1 - (getCurrentEpoch fin).toNat) ≤ 2 ^ 40
   bands : preset.IncrementWithinUpwardBand
   caps : CapOrder preset
@@ -321,9 +321,9 @@ theorem Setting.small (h : Setting config checks g split fin pulled anc counted 
   have gloasFork : .glamsterdam ≤ fork := Nat.le_trans gloas kept
   obtain ⟨-, size⟩ := run_validators_size_le_of_gloas (x := ⟨fork, fin⟩) gloasFork toM kept
   have room := h.room gloasFork
-  have more : preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+  have more : maxPendingDepositsPerEpoch preset *
       ((getCurrentEpoch m.state).toNat - (getCurrentEpoch fin).toNat) ≤
-      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+      maxPendingDepositsPerEpoch preset *
         ((getCurrentEpoch pulled).toNat + 1 - (getCurrentEpoch fin).toNat) :=
     Nat.mul_le_mul_left _ (by omega)
   simp only at size

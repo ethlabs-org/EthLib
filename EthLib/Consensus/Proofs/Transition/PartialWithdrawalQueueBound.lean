@@ -172,8 +172,8 @@ private theorem pendingPartialsKept_parentPayload {gloas : .glamsterdam ≤ fork
     (computed : processParentExecutionPayload config checks s gloas body = .ok t) :
     PendingPartialsKept electra s t := by
   rcases processParentExecutionPayload_ok computed with ⟨-, -, rfl⟩ |
-    ⟨-, a, b, c, d, f, l, _, _, _, settled, deposits, withdrawals, consolidations, builders,
-      leaving, -, -, rfl⟩
+    ⟨-, a, b, c, d, f, l, _, _, settled, deposits, withdrawals, consolidations, builders,
+      leaving, registeredOk, -, rfl⟩
   · exact pendingPartialsKept_refl _
   have start : PendingPartialsKept electra s a := by
     rw [settleParentPayment_eq settled]
@@ -196,11 +196,15 @@ private theorem pendingPartialsKept_parentPayload {gloas : .glamsterdam ≤ fork
     pendingPartialsKept_trans (fun _ _ _ call => by
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders call
       exact id) leaving
+  have six := processParentPqRegistrations_of (PendingPartialsKept electra)
+    pendingPartialsKept_refl pendingPartialsKept_trans (fun _ _ _ => id) (fun run => by
+      obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+      exact id) registeredOk
   exact pendingPartialsKept_trans start
     (pendingPartialsKept_trans one
       (pendingPartialsKept_trans two
         (pendingPartialsKept_trans three
-          (pendingPartialsKept_trans four five))))
+          (pendingPartialsKept_trans four (pendingPartialsKept_trans five six)))))
 
 /-- The withdrawals of a block only remove entries from the front of the queue. -/
 private theorem pendingPartialsKept_processWithdrawals {capella : .shapella ≤ fork}
@@ -290,10 +294,11 @@ theorem upgradeToIzar1880_pendingPartialWithdrawals {pre : BeaconState preset .h
       (pre.pendingPartialWithdrawals (by decide)).data.toList := by
   simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
     Except.ok.injEq] at ok
-  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, _, -, _, -, _, -, partials, filtered, _, -, updated, updatedOk,
-    sets, setsOk, _, -, _, -, rfl⟩ := ok
+  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, _, -, _, -, partials, filtered, _, -, _, leftoversOk, updated,
+    updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
   have queue : (sets.pendingPartialWithdrawals (by decide)).data = partials := by
-    rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk]
+    rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk,
+      (IzarUpgrade.processLegacyDeposits_frame leftoversOk).rest]
   change (sets.pendingPartialWithdrawals (by decide)).data.toList.Sublist _
   rw [queue]
   rw [← Array.toArray_toList (xs := (pre.pendingPartialWithdrawals (by decide)).data),

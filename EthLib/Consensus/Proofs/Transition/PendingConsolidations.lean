@@ -247,8 +247,12 @@ private theorem deposit {d : PendingDeposit} {s t : BeaconState preset f}
 private theorem atFork {electra : .pectra ≤ f} {s t : BeaconState preset f}
     (ok : processPendingDepositsAtFork config checks s electra = .ok t) : DepositKept s t := by
   unfold processPendingDepositsAtFork at ok
-  exact processPendingDeposits_of DepositKept refl (fun one two => one.trans two)
-    (fun step => deposit step) (fun _ _ _ => of_eq rfl rfl) ok
+  split at ok
+  · exact processPendingDepositsIzar_of DepositKept refl (fun one two => one.trans two)
+      (fun added => append (addValidatorToRegistry_validators_eq_push added)
+        (QueueKept.addValidator added).queue) (fun _ _ _ => of_eq rfl rfl) ok
+  · exact processPendingDeposits_of DepositKept refl (fun one two => one.trans two)
+      (fun step => deposit step) (fun _ _ _ => of_eq rfl rfl) ok
 
 end DepositKept
 
@@ -436,8 +440,11 @@ private theorem parentPayload_of
       have frame := frame_processBuilderExitRequest ok
       obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders ok
       exact keep rfl frame rfl) exitsOk) ?_
-  obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq last
-  exact keep rfl (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl
+  exact processParentPqRegistrations_of step refl trans
+    (fun _ _ _ => keep rfl (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
+    (fun run => keep (by
+      obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+      rfl) run.frame run.validators_eq) last
 
 end QueueKept
 
@@ -500,7 +507,8 @@ private theorem upgradeToIzar1880_queue {pre : BeaconState preset .hegota}
     (electra : .pectra ≤ Fork.pq) : (post.pendingConsolidations electra).data.toList = [] := by
   simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
     Except.ok.injEq] at ok
-  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, first, firstOk, moved, movedOk, _, -, _, -, _, -, updated,
+  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, first, firstOk, moved, movedOk, _, -, _, -, _,
+    leftoversOk, updated,
     updatedOk, sets, setsOk, _, -, _, -, rfl⟩ := ok
   have firstEq : (first.pendingConsolidations electra).data.toList = [] := by
     unfold IzarUpgrade.initial at firstOk
@@ -525,7 +533,8 @@ private theorem upgradeToIzar1880_queue {pre : BeaconState preset .hegota}
     · cases step
       exact held
   change (sets.pendingConsolidations electra).data.toList = []
-  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk]
+  rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk,
+    (IzarUpgrade.processLegacyDeposits_frame leftoversOk).rest]
   exact (congrArg (fun q => (q electra).data.toList) movedEq).trans firstEq
 
 /-- A property of the pending consolidation queue crosses an upgrade. -/
@@ -2306,8 +2315,7 @@ theorem upgradeNext_pq_assigned {pre : ForkedBeaconState preset}
   obtain ⟨state, rfl, -, size, dates⟩ :=
     upgradeNext_validators_of_pq ok (upgradeNext_pq_of_izar_le ok late)
   have inside : i < post.val.state.validators.data.size := by
-    rw [size]
-    exact (Array.getElem?_eq_some_iff.mp found).1
+    exact Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1 size.1
   have read := Array.getElem?_eq_getElem inside
   obtain ⟨slashed, -, activation, exit, -⟩ := dates i v _ found read
   refine ⟨_, read, activation, slashed, fun far => ?_⟩

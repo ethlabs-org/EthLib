@@ -1153,6 +1153,292 @@ theorem processPendingDeposits_of
     processPendingDeposits_of_mem R refl trans (fun _ ok => admit ok) computed
   exact trans kept (finish _ _ _)
 
+/-! ## Izar's pending deposits -/
+
+/-- The validator that a pending deposit creates from Izar joins the registry with these fields. -/
+def addPendingValidator (state : BeaconState preset fork) (deposit : PendingDeposit) :
+    Except TransitionError (BeaconState preset fork) :=
+  addValidatorToRegistry state (requestPubkey (requestXmssPubkey deposit.pubkey.bytes))
+    deposit.withdrawalCredentials deposit.amount (requestXmssPubkey deposit.pubkey.bytes)
+    (deposit.signature.extract 0 40)
+
+/-- From Izar the ready deposits each add a validator in order, and the queue keeps the rest. -/
+theorem processPendingDepositsIzar_ok {electra : .pectra ≤ fork}
+    -- The pending-deposits step of Izar takes `state` to `after`.
+    (computed : processPendingDepositsIzar state electra = .ok after) :
+    -- The finalized epoch of `state` starts at the slot `finalizedSlot`.
+    ∃ (finalizedSlot : Slot) (applied : BeaconState preset fork)
+      (pending : PendingDeposits preset fork),
+      computeStartSlotAtEpoch preset state.finalizedCheckpoint.epoch = .ok finalizedSlot ∧
+      -- Adding a validator for each ready deposit, in order, gives `applied`.
+      (readyPendingDeposits state electra finalizedSlot).foldlM addPendingValidator state =
+        .ok applied ∧
+      -- The queue `pending` holds the deposits past the ready ones.
+      pending.data = (state.pendingDeposits electra).data.extract
+        (readyPendingDeposits state electra finalizedSlot).length ∧
+      -- The state `after` is `applied` with the queue `pending`.
+      after = { applied with pendingDeposits := fun _ => pending } := by
+  simp only [processPendingDepositsIzar, bind_ok_iff, liftAccessor_ok, liftArith,
+    mapError_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+  obtain ⟨finalizedSlot, start, applied, fold, rfl⟩ := computed
+  exact ⟨finalizedSlot, applied, _, start, fold, rfl, rfl⟩
+
+/-- The ready deposits are a prefix of the queue. -/
+theorem readyPendingDeposits_prefix {electra : .pectra ≤ fork} {finalizedSlot : Slot} :
+    readyPendingDeposits state electra finalizedSlot <+:
+      (state.pendingDeposits electra).data.toList :=
+  (List.take_prefix _ _).trans (List.takeWhile_prefix _)
+
+/-- The queue is the ready deposits, then the queue that stays. -/
+theorem readyPendingDeposits_append {electra : .pectra ≤ fork} {finalizedSlot : Slot} :
+    readyPendingDeposits state electra finalizedSlot ++
+        ((state.pendingDeposits electra).data.extract
+          (readyPendingDeposits state electra finalizedSlot).length).toList =
+      (state.pendingDeposits electra).data.toList := by
+  obtain ⟨rest, split⟩ := readyPendingDeposits_prefix (state := state) (electra := electra)
+    (finalizedSlot := finalizedSlot)
+  have size : (state.pendingDeposits electra).data.size =
+      (readyPendingDeposits state electra finalizedSlot).length + rest.length := by
+    rw [← Array.length_toList, ← split, List.length_append]
+  rw [Array.toList_extract, List.extract_eq_take_drop, size, ← split]
+  simp
+
+/-- An epoch reads at most `MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR` ready deposits. -/
+theorem readyPendingDeposits_length_le {electra : .pectra ≤ fork} {finalizedSlot : Slot} :
+    (readyPendingDeposits state electra finalizedSlot).length ≤
+      preset.MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR.toNat :=
+  List.length_take_le _ _
+
+/-- The most pending deposits that one epoch processes, at any fork.
+
+The limit is 16 on mainnet before Izar and 128 from Izar. -/
+def maxPendingDepositsPerEpoch (preset : Preset) : Nat :=
+  max preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat preset.MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR.toNat
+
+/-- Each ready deposit entered the queue at or before the first slot of the finalized epoch. -/
+theorem slot_le_of_mem_readyPendingDeposits {electra : .pectra ≤ fork} {finalizedSlot : Slot}
+    {deposit : PendingDeposit}
+    (member : deposit ∈ readyPendingDeposits state electra finalizedSlot) :
+    deposit.slot ≤ finalizedSlot := by
+  have kept := List.all_takeWhile (p := (·.slot ≤ finalizedSlot))
+    (l := (state.pendingDeposits electra).data.toList)
+  simpa using List.all_eq_true.mp kept deposit (List.mem_of_mem_take member)
+
+/-- Izar's step on the pending deposits keeps a relation that holds across a new validator.
+
+The relation must also hold across the write of the queue. -/
+theorem processPendingDepositsIzar_of (R : BeaconState preset fork → BeaconState preset fork → Prop)
+    (refl : ∀ s, R s s) (trans : ∀ {s m t}, R s m → R m t → R s t)
+    -- The relation holds across the addition of a validator for a deposit.
+    (add : ∀ {s t : BeaconState preset fork} {d : PendingDeposit},
+      addPendingValidator s d = .ok t → R s t)
+    -- It holds across a write of the queue and of the carried balance.
+    (finish : ∀ s pending carried,
+      R s { s with pendingDeposits := pending, depositBalanceToConsume := carried })
+    -- The fork is Electra or later.
+    {electra : .pectra ≤ fork}
+    -- The pending-deposits step of Izar takes `state` to `after`, and the relation holds across it.
+    (computed : processPendingDepositsIzar state electra = .ok after) : R state after := by
+  obtain ⟨_, applied, pending, -, fold, -, rfl⟩ := processPendingDepositsIzar_ok computed
+  exact trans (foldlM_ok_rel R refl trans (fun _ _ _ ok => add ok) fold)
+    (finish applied (fun _ => pending) applied.depositBalanceToConsume)
+
+/-- The validator that a pending deposit creates from Izar. -/
+def pendingValidator (preset : Preset) (fork : Base.Fork) (deposit : PendingDeposit) : Validator :=
+  validatorOfDeposit preset fork (requestPubkey (requestXmssPubkey deposit.pubkey.bytes))
+    deposit.withdrawalCredentials deposit.amount (requestXmssPubkey deposit.pubkey.bytes)
+    (deposit.signature.extract 0 40)
+
+/-- From Izar the registry gains one validator for each ready deposit, in order. -/
+theorem processPendingDepositsIzar_registry {electra : .pectra ≤ fork}
+    -- The pending-deposits step of Izar takes `state` to `after`.
+    (computed : processPendingDepositsIzar state electra = .ok after) :
+    -- The finalized epoch of `state` starts at the slot `finalizedSlot`.
+    ∃ finalizedSlot, computeStartSlotAtEpoch preset state.finalizedCheckpoint.epoch =
+        .ok finalizedSlot ∧
+      -- The registry gains one validator for each ready deposit, in order.
+      after.validators.data = state.validators.data ++
+        ((readyPendingDeposits state electra finalizedSlot).map
+          (pendingValidator preset fork)).toArray ∧
+      -- The queue keeps the deposits past the ready ones.
+      (after.pendingDeposits electra).data = (state.pendingDeposits electra).data.extract
+        (readyPendingDeposits state electra finalizedSlot).length := by
+  obtain ⟨finalizedSlot, applied, pending, start, fold, rest, rfl⟩ :=
+    processPendingDepositsIzar_ok computed
+  refine ⟨finalizedSlot, start, ?_, rest⟩
+  dsimp only
+  clear rest start computed
+  generalize readyPendingDeposits state electra finalizedSlot = ready at fold
+  induction ready generalizing state with
+  | nil => cases fold; simp
+  | cons d ready ih =>
+    rw [List.foldlM_cons] at fold
+    obtain ⟨next, added, fold⟩ := bind_ok_iff.mp fold
+    rw [ih fold, addValidatorToRegistry_validators_eq_push added]
+    exact Array.toList_inj.mp (by simp [pendingValidator])
+
+/-- A list with one entry for each of `n` validators grows to one for each of `m`.
+
+The first `n` entries stay, and each later entry is an old one or zero. -/
+structure Appended {α : Type} [Zero α] (n m : Nat) (before after : Array α) : Prop where
+  below : ∀ i < n, after[i]? = before[i]?
+  above : ∀ i x, after[i]? = some x → before[i]? = some x ∨ (x = 0 ∧ n ≤ i)
+  size : before.size = n → after.size = m
+  fresh : ∀ i, n ≤ i → i < m → after[i]? = some 0
+
+theorem Appended.refl {α : Type} [Zero α] (n : Nat) (a : Array α) : Appended n n a a :=
+  ⟨fun _ _ => rfl, fun _ _ found => .inl found, id,
+    fun _ low high => absurd high (Nat.not_lt_of_le low)⟩
+
+theorem Appended.trans {α : Type} [Zero α] {n m k : Nat} {a b c : Array α} (le : n ≤ m)
+    (one : Appended n m a b) (two : Appended m k b c) : Appended n k a c := by
+  refine ⟨fun i lt => (two.below i (by omega)).trans (one.below i lt), fun i x found => ?_,
+    two.size ∘ one.size, fun i low high => ?_⟩
+  rcases two.above i x found with old | ⟨zero, above⟩
+  · exact one.above i x old
+  · exact .inr ⟨zero, by omega⟩
+  by_cases inside : i < m
+  · exact (two.below i inside).trans (one.fresh i low inside)
+  · exact two.fresh i (Nat.le_of_not_lt inside) high
+
+/-- An entry for one new validator, at the end of the registry. -/
+theorem Appended.of_entry {α : Type} [Zero α] {n : Nat} {a b : Array α}
+    (entry : ∀ i : Nat, b[i]? = if i = n then some 0 else a[i]?) : Appended n (n + 1) a b := by
+  refine ⟨fun i lt => by rw [entry, ite_eq_right (by omega)], fun i x found => ?_, fun size => ?_,
+    fun i low high => by rw [entry, ite_eq_left (by omega)]⟩
+  · rw [entry] at found
+    split at found
+    · exact .inr ⟨(Option.some.inj found).symm, by omega⟩
+    · exact .inl found
+  · have last := entry n
+    have next := entry (n + 1)
+    rw [ite_eq_left rfl] at last
+    rw [ite_eq_right (by omega), show a[n + 1]? = none from
+      Array.getElem?_eq_none (by omega)] at next
+    have := (Array.getElem?_eq_some_iff.mp last).1
+    have := Array.getElem?_eq_none_iff.mp next
+    omega
+
+/-- What Izar's step on the pending deposits keeps of the state.
+
+It writes only the queue and the lists with one entry for each validator.
+
+Every old validator keeps its record, its balance, its flags and its score. -/
+structure IzarPendingFrame (state after : BeaconState preset fork) (electra : .pectra ≤ fork) :
+    Prop where
+  rest : after = { state with
+    validators := after.validators
+    balances := after.balances
+    previousEpochParticipation := after.previousEpochParticipation
+    currentEpochParticipation := after.currentEpochParticipation
+    inactivityScores := after.inactivityScores
+    pendingDeposits := after.pendingDeposits }
+  /-- The registry gains one validator for each deposit that left the front of the queue. -/
+  registry : ∃ ready : List PendingDeposit,
+    ready ++ (after.pendingDeposits electra).data.toList =
+      (state.pendingDeposits electra).data.toList ∧
+    after.validators.data = state.validators.data ++
+      (ready.map (pendingValidator preset fork)).toArray
+  previous : ∀ altair, Appended state.validators.data.size after.validators.data.size
+    (state.previousEpochParticipation altair).data (after.previousEpochParticipation altair).data
+  current : ∀ altair, Appended state.validators.data.size after.validators.data.size
+    (state.currentEpochParticipation altair).data (after.currentEpochParticipation altair).data
+  scores : ∀ altair, Appended state.validators.data.size after.validators.data.size
+    (state.inactivityScores altair).data (after.inactivityScores altair).data
+  /-- Every old validator keeps its balance. -/
+  balances : ∀ i < state.validators.data.size, after.balances.data[i]? = state.balances.data[i]?
+
+theorem IzarPendingFrame.size_le {electra : .pectra ≤ fork}
+    (frame : IzarPendingFrame state after electra) :
+    state.validators.data.size ≤ after.validators.data.size := by
+  obtain ⟨_, -, eq⟩ := frame.registry
+  rw [eq, Array.size_append]
+  exact Nat.le_add_right _ _
+
+/-- Izar's step on the pending deposits keeps every validator at its position. -/
+theorem IzarPendingFrame.getElem? {electra : .pectra ≤ fork}
+    (frame : IzarPendingFrame state after electra) {i : Nat}
+    (inside : i < state.validators.data.size) :
+    after.validators.data[i]? = state.validators.data[i]? := by
+  obtain ⟨_, -, eq⟩ := frame.registry
+  rw [eq, Array.getElem?_append_left inside]
+
+/-- Izar's step on the pending deposits forms this frame. -/
+theorem processPendingDepositsIzar_frame {electra : .pectra ≤ fork}
+    (computed : processPendingDepositsIzar state electra = .ok after) :
+    IzarPendingFrame state after electra := by
+  obtain ⟨slot, -, registry, queue⟩ := processPendingDepositsIzar_registry computed
+  obtain ⟨_, applied, pending, -, fold, -, rfl⟩ := processPendingDepositsIzar_ok computed
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) electra
+  have kept : applied = { state with
+      validators := applied.validators
+      balances := applied.balances
+      previousEpochParticipation := applied.previousEpochParticipation
+      currentEpochParticipation := applied.currentEpochParticipation
+      inactivityScores := applied.inactivityScores } ∧
+      state.validators.data.size ≤ applied.validators.data.size ∧
+      (∀ altair, Appended state.validators.data.size applied.validators.data.size
+        (state.previousEpochParticipation altair).data
+        (applied.previousEpochParticipation altair).data) ∧
+      (∀ altair, Appended state.validators.data.size applied.validators.data.size
+        (state.currentEpochParticipation altair).data
+        (applied.currentEpochParticipation altair).data) ∧
+      (∀ altair, Appended state.validators.data.size applied.validators.data.size
+        (state.inactivityScores altair).data (applied.inactivityScores altair).data) ∧
+      ∀ i < state.validators.data.size, applied.balances.data[i]? = state.balances.data[i]? := by
+    refine foldlM_ok_rel (fun s t : BeaconState preset fork => t = { s with
+        validators := t.validators
+        balances := t.balances
+        previousEpochParticipation := t.previousEpochParticipation
+        currentEpochParticipation := t.currentEpochParticipation
+        inactivityScores := t.inactivityScores } ∧
+        s.validators.data.size ≤ t.validators.data.size ∧
+        (∀ altair, Appended s.validators.data.size t.validators.data.size
+          (s.previousEpochParticipation altair).data
+          (t.previousEpochParticipation altair).data) ∧
+        (∀ altair, Appended s.validators.data.size t.validators.data.size
+          (s.currentEpochParticipation altair).data
+          (t.currentEpochParticipation altair).data) ∧
+        (∀ altair, Appended s.validators.data.size t.validators.data.size
+          (s.inactivityScores altair).data (t.inactivityScores altair).data) ∧
+        ∀ i < s.validators.data.size, t.balances.data[i]? = s.balances.data[i]?)
+      (fun _ => ⟨rfl, Nat.le_refl _, fun _ => .refl _ _, fun _ => .refl _ _, fun _ => .refl _ _,
+        fun _ _ => rfl⟩) ?_ ?_ fold
+    · intro s m t ⟨one, le, p, c, x, b⟩ ⟨two, le', p', c', x', b'⟩
+      rw [one] at two
+      exact ⟨two, Nat.le_trans le le', fun h => (p h).trans le (p' h),
+        fun h => (c h).trans le (c' h), fun h => (x h).trans le (x' h),
+        fun i lt => (b' i (Nat.lt_of_lt_of_le lt le)).trans (b i lt)⟩
+    · intro s d t ok
+      obtain ⟨run, rfl⟩ := addValidatorToRegistry_ok ok
+      have size : run.validators.data.size = s.validators.data.size + 1 := by
+        rw [run.validatorsOk, Array.size_push]
+      refine ⟨rfl, by dsimp only; omega, fun h => ?_, fun h => ?_, fun h => ?_, fun i lt => ?_⟩
+      · dsimp only
+        rw [size]
+        exact .of_entry (run.previousOk h)
+      · dsimp only
+        rw [size]
+        exact .of_entry (run.currentOk h)
+      · dsimp only
+        rw [size]
+        exact .of_entry (run.scoresOk h)
+      · exact (run.balancesOk i).trans (ite_eq_right (by rw [run.positionOk altair]; omega))
+  obtain ⟨rest, -, previous, current, scores, balances⟩ := kept
+  refine ⟨?_, ⟨_, ?_, registry⟩, previous, current, scores, balances⟩
+  · dsimp only
+    rw [rest]
+  · rw [queue]
+    exact readyPendingDeposits_append
+
+/-- Izar's step on the pending deposits keeps one balance for each validator. -/
+theorem balancesMatch_processPendingDepositsIzar {electra : .pectra ≤ fork}
+    (computed : processPendingDepositsIzar state electra = .ok after)
+    (holds : BalancesMatch state) : BalancesMatch after :=
+  processPendingDepositsIzar_of (fun s t => BalancesMatch s → BalancesMatch t)
+    (fun _ holds => holds) (fun one two holds => two (one holds))
+    (fun ok => balancesMatch_addValidatorToRegistry ok) (fun _ _ _ holds => holds) computed holds
+
 /-- A pass over the pending deposits keeps one balance for each validator. -/
 theorem balancesMatch_passPendingDeposits {stop : PendingDeposit → Bool} {nextEpoch : Epoch}
     {available : Gwei} :

@@ -226,22 +226,33 @@ private theorem keepsLaws {fork : Fork} :
 
 /-- From Gloas, the requests of a full parent keep the invariant. -/
 private theorem keeps_parentRequests {fork : Fork}
-    {s settled deposited withdrawn consolidated builderDeposited exited : BeaconState preset fork}
+    {s settled deposited withdrawn consolidated builderDeposited exited registered :
+      BeaconState preset fork}
+    -- The fork is Gloas or later.
     {gloas : .glamsterdam ≤ fork} {requests : ExecutionRequests preset fork}
+    -- Settling the parent's payment takes `s` to `settled`.
     (settledOk : settleParentPayment s gloas = .ok settled)
-    (depositsOk : requests.deposits.data.toList.foldlM
+    -- The deposit requests then give `deposited`.
+    (depositsOk : requests.appliedDeposits.toList.foldlM
       (processDepositRequest · (Nat.le_trans (by decide) gloas) ·) settled = .ok deposited)
+    -- The withdrawal requests give `withdrawn`.
     (withdrawalsOk : requests.withdrawals.data.toList.foldlM
       (processWithdrawalRequest config · (Nat.le_trans (by decide) gloas) ·) deposited =
       .ok withdrawn)
+    -- The consolidation requests give `consolidated`.
     (consolidationsOk : requests.consolidations.data.toList.foldlM
       (processConsolidationRequest config · (Nat.le_trans (by decide) gloas) ·) withdrawn =
       .ok consolidated)
-    (buildersOk : (requests.builderDeposits gloas).data.toList.foldlM
+    -- The builder deposit requests give `builderDeposited`.
+    (buildersOk : (requests.appliedBuilderDeposits gloas).toList.foldlM
       (processBuilderDepositRequest config checks · gloas ·) consolidated = .ok builderDeposited)
+    -- The builder exit requests give `exited`.
     (exitsOk : (requests.builderExits gloas).data.toList.foldlM
-      (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited) :
-    Keeps s exited := by
+      (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited)
+    -- The PQ registrations give `registered`.
+    (registeredOk : processParentPqRegistrations exited requests = .ok registered) :
+    -- The requests keep the slot, the lifecycle of the registry and the invariant.
+    Keeps s registered := by
   have settledEq := settleParentPayment_eq settledOk
   have first : Keeps s settled :=
     .of_fields (by rw [settledEq]) (fun _ => by rw [settledEq]) (by rw [settledEq])
@@ -261,8 +272,14 @@ private theorem keeps_parentRequests {fork : Fork}
   have exits := Keeps.foldlM (fun _ _ _ called => by
     obtain ⟨_, rfl⟩ := processBuilderExitRequest_builders called
     exact .of_fields rfl (fun _ => rfl) rfl) exitsOk
+  -- A late registration writes one balance and the queue of deposits.
+  have registrations := processParentPqRegistrations_of Keeps .refl (fun one two => one.trans two)
+    (fun _ _ _ => .of_fields rfl (fun _ => rfl) rfl)
+    (fun run => by
+      obtain ⟨_, _, _, rfl, -⟩ := run.after_eq
+      exact .of_fields rfl (fun _ => rfl) rfl) registeredOk
   exact first.trans (deposits.trans (withdrawals.trans (consolidations.trans
-    (builders.trans exits))))
+    (builders.trans (exits.trans registrations)))))
 
 /-- **From Gloas, the parent's payload keeps the invariant.**
 
@@ -271,11 +288,11 @@ private theorem keeps_parentPayload {fork : Fork} {s t : BeaconState preset fork
     {gloas : .glamsterdam ≤ fork} {body : BeaconBlockBody preset fork}
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) : Keeps s t := by
   rcases processParentExecutionPayload_ok ok with ⟨-, -, rfl⟩ |
-    ⟨-, _, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
-      buildersOk, exitsOk, -, -, rfl⟩
+    ⟨-, _, _, _, _, _, _, _, _, settledOk, depositsOk, withdrawalsOk, consolidationsOk,
+      buildersOk, exitsOk, registeredOk, -, rfl⟩
   · exact .refl _
   · exact (keeps_parentRequests settledOk depositsOk withdrawalsOk consolidationsOk buildersOk
-      exitsOk).trans (.of_fields rfl (fun _ => rfl) rfl)
+      exitsOk registeredOk).trans (.of_fields rfl (fun _ => rfl) rfl)
 
 /-- The withdrawals pass drops a prefix of the queue and keeps the registry. -/
 private theorem keeps_processBlockExecution {fork : Fork} {s t : BeaconState preset fork}
