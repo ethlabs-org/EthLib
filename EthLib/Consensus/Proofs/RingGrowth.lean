@@ -62,6 +62,8 @@ structure StakeSeen where
   registry : Nat
   /-- The backed stake of the validators that are active, unslashed and not exiting. -/
   steady : Nat
+  /-- The effective stake of the same validators, which the inactivity penalties read. -/
+  steadyEffective : Nat
   /-- The count of those validators. -/
   steadyCount : Nat
   /-- The count of the validators that can still be drawn. -/
@@ -139,6 +141,7 @@ noncomputable def stakeSeen (config : Config) (x : ForkedBeaconState preset) (pq
       reserveOf x (orbitPositions x pq now)
     registry := reserveOf x all
     steady := ∑ i ∈ steady x, min (effectiveAt x i) (min (actualBalanceAt x i) (capAt x i))
+    steadyEffective := ∑ i ∈ steady x, effectiveAt x i
     steadyCount := (steady x).card
     drawable := (drawable x).card
     heldUplift := max (upliftAt x pq (getPreviousEpoch x.state))
@@ -245,7 +248,8 @@ def keptBeforeFlags (config : Config) (preset : Preset) (o : StakeSeen) (W A : N
   let D := config.INACTIVITY_SCORE_BIAS.toNat * preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat
   let leak := min D (W * o.maxScore + config.INACTIVITY_SCORE_BIAS.toNat * (W * (W + 1) / 2))
   if preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2 ≤ W then 0 else
-    o.steady * (D - leak) / D -
+    -- The leak is charged on effective balances, which can run ahead of the balances.
+    o.steady - o.steadyEffective * leak / D -
       2 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat * o.steadyCount -
       o.exitBacklog - W * exitChurnAt config preset (UInt64.ofNat A) -
       leftWithin config preset o W A

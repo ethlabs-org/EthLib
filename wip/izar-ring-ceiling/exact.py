@@ -27,6 +27,11 @@ for surplus in (35800, 71600):
     w = longest(o)
     print(f'exact, held 2 x seats, surplus {surplus:6d} ETH            longest {w}, A {fix(o, w) // G}',
           [(W, fix(o, W) // G, round(sh(o, W), 2)) for W in (860, 967)])
+for extra in (0, G // 4, G):
+    o = real(held=2 * seats, surplus=35800 * G, steadyEff=41559499 * G + 605603 * extra, **common)
+    w = longest(o)
+    print(f'surplus 35800, steadyEffective = steady + {extra / G} ETH a key   longest {w}, A {fix(o, w) // G}',
+          [(W, fix(o, W) // G, round(sh(o, W), 2)) for W in (860, 967)])
 o = real(held=2 * seats, surplus=35800 * G, **common)
 for W in (860, 967):
     a = fix(o, W); p, T = parts(o, W, a)

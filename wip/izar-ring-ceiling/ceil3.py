@@ -13,7 +13,7 @@ def parts(o,W,A):
     def paid(r): return 2**64 if r<=cut else ((W+2)*F*B+xt*orb+2*F*(up-1)*o['held']+al*(B//q+1))//(r-cut)
     sl=lambda r:(B+paid(r))//q
     D=4*2**24; leak=min(D,W*o['score']+4*(W*(W+1)//2))
-    kept=0 if 4096<=W else max(0,o['steady']*(D-leak)//D-2*G*o['count']-o['back']-W*ex(A)-left)
+    kept=0 if 4096<=W else max(0,o['steady']-o.get('steadyEff',o['steady'])*leak//D-2*G*o['count']-o['back']-W*ex(A)-left)
     r=isqrt(kept//4); lost=paid(r)+sl(r); T=0 if r<=cut or kept//2<lost else kept//4
     r=isqrt(T); return dict(ring=o['ring'],band=5*G//4*CORE,entries=ent,funded=fund,slash=sl(r),paid=paid(r)),T
 def g(o,W,A):

@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingCeiling
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsPeriod
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalancePricing
 
 /-!
 # The ring ceiling bounds every window, given its parts
@@ -86,6 +87,17 @@ theorem FlooredBefore.nil {x : ForkedBeaconState preset} {T : Nat} :
   intro _ _ p st rest eq
   cases rest <;> simp [Run.append] at eq
 
+/-- From PQ, every state of a run within the horizon of a registry room is within the limit. -/
+theorem registryWithinLimit_of_window {x m : ForkedBeaconState preset} (px : .pq ≤ x.fork)
+    (pre : Run config checks x m) {horizon : Epoch}
+    (room : AnchorRegistryRoom preset x.state horizon)
+    (inside : getCurrentEpoch m.state ≤ horizon) : m.state.RegistryWithinLimit := by
+  obtain ⟨xf, xs⟩ := x
+  obtain ⟨mf, ms⟩ := m
+  obtain rfl : xf = .pq := fork_eq_pq_of_le px
+  obtain rfl : mf = .pq := fork_eq_pq_of_le (fork_le_of_chainSteps pre.chainSteps)
+  exact pre.registryWithinLimit_of_room inside fun _ => room
+
 /-- The growth is at least one increment, as every total balance is. -/
 theorem increment_le_ringGrowth (o : StakeSeen) (W A : Nat) :
     preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ ringGrowth config preset o W A := by
@@ -108,7 +120,9 @@ theorem windowCeiling_ringCeiling_of_parts (split : RingSplit config checks pres
     (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (px : .pq ≤ x.fork)
-    (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat) :
+    {horizon : Epoch} (room : AnchorRegistryRoom preset x.state horizon)
+    (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat)
+    (inHorizon : high + 1 ≤ horizon.toNat) :
     WindowCeiling tail high
       (UInt64.ofNat (ringCeiling config preset (stakeSeen config x px) (windowEpochs x high))) := by
   -- The Izar maximum is at least the Electra one, since `x` is at PQ.
@@ -122,7 +136,12 @@ theorem windowCeiling_ringCeiling_of_parts (split : RingSplit config checks pres
     UInt64.toNat_ofNat_of_lt' fitsC
   rcases ringCeiling_spec config preset (stakeSeen config x px) (windowEpochs x high) with
     held | ⟨atRoom, -⟩
-  · by_cases early : (getCurrentEpoch x.state).toNat ≤ high + 1
+  · rcases Nat.lt_or_ge (high + 1) (getCurrentEpoch x.state).toNat with late | early
+    · -- No state of the tail is in the window, since epochs do not fall along a run.
+      intro m pre _ _ within
+      have := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+      exfalso
+      omega
     · -- At a run `tail'` from `x` whose strict prefixes are bounded, every state it ends on is.
       have bound : ∀ {b : ForkedBeaconState preset} (tail' : Run config checks x b),
           (getCurrentEpoch b.state).toNat ≤ high + 1 →
@@ -158,8 +177,11 @@ theorem windowCeiling_ringCeiling_of_parts (split : RingSplit config checks pres
             intro _ _ p' st' rest' eq'
             refine bounded p' st' (rest'.append ((Run.nil.snoc st).append rest)) ?_
             rw [Run.append_assoc, eq', whole]
+          -- The registry of `m` is within its limit, since `m` is within the horizon.
+          have registry := registryWithinLimit_of_window px p room
+            (UInt64.le_iff_toNat_le.mpr (by omega))
           exact floored genesis shared p px pm high _ before fitsC coverM replayedP boundedP
-            floorDivisor (by unfold floorDivisor; decide) total ok
+            registry floorDivisor (by unfold floorDivisor; decide) total ok
         refine ⟨fun total ok => ?_, fun s ps before input total ok => ?_⟩
         · obtain ⟨lt, eq⟩ := getTotalActiveBalance_ringOf pb ok
           have grows := ringStake_le_growth split funded paid caps rise window bands delays
@@ -198,11 +220,6 @@ theorem windowCeiling_ringCeiling_of_parts (split : RingSplit config checks pres
         exact inputs ⟨fork, update⟩ ps events
           ⟨_, _, pre, s, .nil, rfl, ⟨_, ⟨slotRun, next, computed, member, rest⟩⟩, replayed⟩
           total ok
-    · -- No state of the tail is in the window, since epochs do not fall along a run.
-      intro m pre _ _ within
-      have := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
-      exfalso
-      omega
   · -- At the room of the ring the ceiling is `pinCoreTotal`.
     rw [atRoom]
     show WindowCeiling tail high (UInt64.ofNat (pinCoreTotal config preset).toNat)
@@ -244,13 +261,22 @@ theorem accountable_share_at_ceiling_of_parts (split : RingSplit config checks p
           directObservedPqAt (config := config) x b.state.finalizedCheckpoint.epoch.toNat A left
             right ∨
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
-    LegacyKeyCollision shared.legacyKeys :=
-  accountable_share_directAt shared left right parameters genesis possessed caps raised window
-    order fits bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered
-    conflict core _
+    LegacyKeyCollision shared.legacyKeys := by
+  intro A
+  -- The horizon `fin(b) + 1` does not overflow: `fin(b)` is at most `b`'s current epoch.
+  have finLe := UInt64.le_iff_toNat_le.mp
+    ((shared.append right).finalized_le_currentEpoch genesis.invariant)
+  have notFar := getCurrentEpoch_succ_lt_farFuture twoSlots b.state
+  have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have inHorizon : b.state.finalizedCheckpoint.epoch.toNat + 1 ≤
+      (b.state.finalizedCheckpoint.epoch + 1).toNat := by
+    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+  exact accountable_share_directAt shared left right parameters genesis possessed caps raised
+    window order fits bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB
+    ordered conflict core A
     (windowCeiling_ringCeiling_of_parts split funded paid floored genesis caps raised window fits
-      bands delays withdrawDelay twoSlots upgraded shared left _)
+      bands delays withdrawDelay twoSlots upgraded room shared left _ inHorizon)
     (windowCeiling_ringCeiling_of_parts split funded paid floored genesis caps raised window fits
-      bands delays withdrawDelay twoSlots upgraded shared right _)
+      bands delays withdrawDelay twoSlots upgraded room shared right _ inHorizon)
 
 end EthLib.Consensus.DirectSafety
