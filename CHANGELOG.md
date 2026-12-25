@@ -35,6 +35,12 @@ PQ-FORK.md describes the model and its limits.
 - Added: theorems on what the crossing checks read, in `Proofs/Gossip/Crossing.lean`.
 - Added: `LawfulSszType SingleAttestationPq`.
 
+### Changed: the reason for ignoring an attestation from before the Izar upgrade
+
+Izar gossip ignores an attestation whose target epoch is before the upgrade.
+The reason is now "attestation epoch is before the izar upgrade", as in the specification.
+It was "attestation epoch is before the PQ upgrade", so a caller that compares the text must change it.
+
 ### Changed: the subnet of an attestation takes the fork of its topic
 
 `computeSubnetForAttestation` takes the fork of the topic after the configuration.
