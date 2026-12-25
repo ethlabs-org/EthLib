@@ -64,7 +64,7 @@ directories = ["tests/consensus/pq"]
 # The cases of tests/consensus/pq/pyspec and tests/consensus/pq/unittests.
 # They are local outputs of the specification's own tests at consensus-specs v1.7.4 and PR 6090.
 # Upstream publishes no Izar vectors for them.
-[repositories."ethereum/consensus-specs (Izar reference tests)"]
+[repositories."ethereum/consensus-specs, Izar reference tests"]
 commit = "df787fc2e6dd3d4d7ee11612c9204b76f5da542f"
 directories = ["tests/consensus/pq"]
 

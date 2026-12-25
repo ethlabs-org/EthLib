@@ -135,7 +135,7 @@ Then copy `$OUT/minimal/izar` to `minimal/izar` and `$OUT/mainnet/izar` to `main
 ## Reference tests at df787fc2e
 
 `pyspec/` holds files that the specification's own tests write, unchanged.
-They come from ethereum/consensus-specs (Izar reference tests) at `df787fc2e6dd3d4d7ee11612c9204b76f5da542f`.
+They come from the entry `ethereum/consensus-specs, Izar reference tests` of tests/sources.toml, at `df787fc2e6dd3d4d7ee11612c9204b76f5da542f`.
 The layout is that of consensus-specs, `<preset>/<fork>/<runner>/<handler>/<suite>/<case>/`.
 `lake exe known-answers` prints one family for each handler, and runs each case through EthLib's definitions.
 A case agrees when EthLib gives what the files give, and rejects a step that has no state after it.
