@@ -12,6 +12,7 @@ import EthLib.Consensus.Proofs.DirectSafety.Apriori.Issuance
 import EthLib.Consensus.Proofs.DirectSafety.Apriori.Whistleblower
 import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 import EthLib.Consensus.Proofs.Transition.Totality.OrbitRewards
+import EthLib.Consensus.Proofs.AccountableSafetyPq.TailChargesPricing
 
 /-!
 # The whistleblower payments of a window, from the per-key funding parts
@@ -456,5 +457,90 @@ theorem orbitEffective_le_price (funded : CreditsFunded config checks preset)
     _ = ∑ j ∈ orbitPositions m pm epoch, ob epoch j +
           ∑ j ∈ orbitPositions m pm epoch, credits j before := Finset.sum_add_distrib
     _ ≤ _ := by omega
+
+/-! ## The rewards pass, one price per epoch crossed -/
+
+open Apriori.Internal in
+/-- **From PQ, a run's reward credits over `S`: its blocks' rewards and one price per epoch.**
+
+Each epoch crossed pays the price of the weights at the slot that crosses it.
+
+So the price may change from one epoch to the next.
+
+Only the inputs of steps are read, never the end of the run. -/
+theorem Run.rewardCredits_le_epochs {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {high : Nat} {events : List (BalanceEvent preset)}
+    (replayed : run.balanceEvents high = .ok events)
+    (S : Finset Nat) (wellFormed : AttestingSetsWellFormed x.state)
+    (E O : Nat → Nat) {T U : Nat} (positive : 0 < T)
+    (reads : ∀ {m n : ForkedBeaconState preset} (pre : Run config checks x m)
+      (step : Step config checks m n) (rest : Run config checks n y),
+      (pre.snoc step).append rest = run →
+      (m.state.RegistryIndexable ∧ BalancesMatch m.state) ∧
+      ∑ j ∈ S, eligibleWeight m.state j ≤ E (epochAt m) ∧
+      (∀ (late : .pq ≤ m.fork) set,
+        getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+          orbitWeight m.state set S ≤ O (epochAt m) ∧
+            set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) ∧
+      ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat) :
+    ∑ j ∈ S, (events.map (rewardCredit j)).sum ≤
+      Run.blockRewardCredits S run +
+        ∑ e ∈ Finset.Ico (epochAt x) (epochAt y), epochRewardPrice preset (E e) (O e) T U := by
+  induction run generalizing events with
+  | nil =>
+    cases replayed
+    simp
+  | @snoc m z pre step ih =>
+    have forkM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have xm := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have mz := UInt64.le_iff_toNat_le.mp
+      (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨earlier, earlierOk, last⟩ := replayed
+    have prior := ih earlierOk fun pre' step' rest' same =>
+      reads pre' step' (rest'.snoc step) (by rw [← same]; rfl)
+    obtain ⟨⟨indexable, matched⟩, weight, orbit, floor⟩ := reads pre step .nil rfl
+    have grow : ∑ e ∈ Finset.Ico (epochAt x) (epochAt m), epochRewardPrice preset (E e) (O e) T U ≤
+        ∑ e ∈ Finset.Ico (epochAt x) (epochAt z), epochRewardPrice preset (E e) (O e) T U :=
+      Finset.sum_le_sum_of_subset (Finset.Ico_subset_Ico_right (by simp only [epochAt]; omega))
+    have blocks : Run.blockRewardCredits S (pre.snoc step) =
+        Run.blockRewardCredits S pre + Step.blockRewardCredits S step := rfl
+    rw [blocks]
+    split at last
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at last
+      obtain ⟨added, addedOk, rfl⟩ := last
+      simp only [List.map_append, List.sum_append, Finset.sum_add_distrib]
+      cases step with
+      | block engine signed due ok =>
+        have equal : ∑ j ∈ S, (added.map (rewardCredit j)).sum =
+            Step.blockRewardCredits S (Step.block engine signed due ok) := by
+          rw [sum_rewardCredit_eq]
+          simp only [Step.blockRewardCredits, addedOk, Except.toOption, Option.getD_some]
+        rw [equal]
+        omega
+      | slot ok =>
+        have zero : Step.blockRewardCredits S (Step.slot ok) = 0 := rfl
+        rw [zero, Nat.add_zero]
+        rcases slot_events_pq ok forkM addedOk with
+          rfl | ⟨cached, post, cachedOk, replayOk, rfl, next⟩
+        · simp only [List.map_nil, List.sum_nil, Finset.sum_const_zero, Nat.add_zero]
+          omega
+        · have wellM := pre.attestingSetsWellFormed lookahead wellFormed
+          have priced := epochReplay_rewardCredits_priced_of_matched (checks := checks) forkM
+            lookahead cachedOk replayOk wellM indexable matched S weight
+            (fun set read => (orbit forkM set read).1) floor positive
+            (fun set read => (orbit forkM set read).2)
+          have top : ∑ e ∈ Finset.Ico (epochAt x) (epochAt z),
+                epochRewardPrice preset (E e) (O e) T U =
+              ∑ e ∈ Finset.Ico (epochAt x) (epochAt m), epochRewardPrice preset (E e) (O e) T U +
+                epochRewardPrice preset (E (epochAt m)) (O (epochAt m)) T U := by
+            rw [← next]
+            exact Finset.sum_Ico_succ_top (by simp only [epochAt]; omega) _
+          omega
+    · simp only [pure, Except.pure, Except.ok.injEq] at last
+      subst last
+      omega
 
 end EthLib.Consensus.DirectSafety
