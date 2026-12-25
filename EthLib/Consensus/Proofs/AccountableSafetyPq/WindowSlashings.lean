@@ -48,7 +48,7 @@ abbrev NewlySlashed {a b : ForkedBeaconState preset} (i : Nat) : Prop :=
 /-- From PQ, a position that a step newly slashes held an unslashed validator before the step.
 
 A slot step sets no slashed flag, and a block appends no validator. -/
-theorem Step.newlySlashed_held {a b : ForkedBeaconState preset} (step : Step config checks a b)
+theorem newlySlashed_held {a b : ForkedBeaconState preset} (step : Step config checks a b)
     (pa : .pq ≤ a.fork) {i : Nat} (flip : NewlySlashed (a := a) (b := b) i) :
     ∃ v w, a.state.validators.data[i]? = some v ∧ v.slashed = false ∧
       b.state.validators.data[i]? = some w ∧ w.slashed = true := by
@@ -67,7 +67,8 @@ theorem Step.newlySlashed_held {a b : ForkedBeaconState preset} (step : Step con
     cases this
   | @block fork s t engine signed due ok =>
     obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
-    have size := processBlock_validators_size pa run.processedOk
+    have size : run.result.validators.data.size = s.validators.data.size :=
+      processBlock_validators_size pa run.processedOk
     obtain ⟨v, found⟩ : ∃ v, s.validators.data[i]? = some v :=
       ⟨_, Array.getElem?_eq_getElem (by simp only at inside; omega)⟩
     exact ⟨v, w, found, by simpa [found] using before, later, slashed⟩
@@ -87,7 +88,7 @@ theorem newlySlashed_mem_unwithdrawn {x y : ForkedBeaconState preset}
     {i : Nat} (flip : NewlySlashed (a := a) (b := b) i) : i ∈ unwithdrawn y := by
   obtain ⟨pre, post, rfl⟩ := tail.contains_split step member
   have pa : .pq ≤ a.fork := Nat.le_trans px (fork_le_of_chainSteps pre.chainSteps)
-  obtain ⟨v, w, found, unslashed, later, slashed⟩ := step.newlySlashed_held pa flip
+  obtain ⟨v, w, found, unslashed, later, slashed⟩ := newlySlashed_held step pa flip
   obtain ⟨assigned, delayed⟩ := (Run.nil.snoc step).newly_slashed_withdrawableEpoch_of_caps caps
     delay i v w found later unslashed slashed
   have grows := registryGrows_of_chainSteps post.chainSteps
@@ -179,7 +180,7 @@ theorem slashings_recurrence {g x y : ForkedBeaconState preset}
   -- The recorded slashing credits are within their limits.
   obtain ⟨found, foundOk, limited⟩ := shared.balanceEvents_bounded tail genesis high
   rw [replayed] at foundOk
-  obtain rfl := (Except.ok.inj foundOk).symm
+  rw [← Except.ok.inj foundOk] at limited
   have observed : creditsOf .slashings events ≤
       (events.map fun e => if e.source = .slashings then e.creditLimit else 0).sum := by
     unfold creditsOf
@@ -338,8 +339,7 @@ theorem eligibleWeight_le_funded (newKeys : NewKeysCredited config checks preset
   have coverM : (getCurrentEpoch m.state).toNat ≤ high + 1 :=
     Nat.le_trans (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)) cover
   obtain ⟨found, foundOk, prefix_⟩ := Run.balanceEvents_prefix pre rest high events replayed
-  rw [beforeOk] at foundOk
-  obtain rfl : before = found := Except.ok.inj foundOk
+  rw [Except.ok.inj (foundOk.symm.trans beforeOk)] at prefix_
   have boundedPre : BoundedBefore pre (UInt64.ofNat A) := fun pre' step' rest' same =>
     bounded pre' step' (rest'.append rest) (by rw [Run.append_assoc, same])
   -- Each key counts at most its reserve at `x` and its credits before `m`.
