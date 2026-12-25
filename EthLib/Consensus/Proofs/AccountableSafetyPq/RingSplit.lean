@@ -272,7 +272,7 @@ theorem written_set (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) {fork : Fork} {p
 That state `n` holds the validators the update read, one epoch on.
 
 It reads every set as the update's output does, and its balances are within their bands. -/
-theorem updateAt_written (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+theorem updateAt_written (bands : preset.IncrementWithinUpwardBand)
     {first last : ForkedBeaconState preset} {run : Run config checks first last} {fork : Fork}
     (pq : .pq ≤ fork) {m u : BeaconState preset fork} (input : Run.UpdateAt run m u) :
     ∃ n after : BeaconState preset fork,
@@ -449,7 +449,7 @@ theorem Run.CoreLedger.entrant_le (window : RingWindow preset)
       effectiveBalanceNat updates[i] v + preset.upwardBand + credits v.toNat events := by
   obtain ⟨mid, input, -, -⟩ := ledger.onRun i hi
   obtain ⟨n, after, computed, valsEq, -, setsN, held, slot, contains⟩ :=
-    updateAt_written window bands pq input
+    updateAt_written bands pq input
   obtain ⟨-, S, readAfter, coreEq, -⟩ := written_set window.lookahead computed
   obtain ⟨pre, post, hsplit⟩ := Run.contains_split run (Step.slot slot) contains
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
@@ -555,12 +555,12 @@ theorem toNat_lt_of_heldCore {fork : Fork} {pq : .pq ≤ fork} {s : BeaconState 
 /-- A sum splits over three tests applied in turn. -/
 theorem sum_split_four {α : Type} (M : Finset α) (p q r : α → Prop) [DecidablePred p]
     [DecidablePred q] [DecidablePred r] (f : α → Nat) :
-    ∑ v ∈ M, f v = ∑ v ∈ M.filter p, f v + ∑ v ∈ (M.filter (¬ p ·)).filter q, f v +
-      ∑ v ∈ ((M.filter (¬ p ·)).filter (¬ q ·)).filter r, f v +
-      ∑ v ∈ ((M.filter (¬ p ·)).filter (¬ q ·)).filter (¬ r ·), f v := by
-  rw [← Finset.sum_filter_add_sum_filter_not M p (fun v => f v),
-    ← Finset.sum_filter_add_sum_filter_not (M.filter (¬ p ·)) q (fun v => f v),
-    ← Finset.sum_filter_add_sum_filter_not ((M.filter (¬ p ·)).filter (¬ q ·)) r (fun v => f v)]
+    ∑ v ∈ M, f v = ∑ v ∈ M with p v, f v + ∑ v ∈ {v ∈ M | ¬ p v} with q v, f v +
+      ∑ v ∈ {v ∈ {v ∈ M | ¬ p v} | ¬ q v} with r v, f v +
+      ∑ v ∈ {v ∈ {v ∈ M | ¬ p v} | ¬ q v} with ¬ r v, f v := by
+  rw [← Finset.sum_filter_add_sum_filter_not M p f,
+    ← Finset.sum_filter_add_sum_filter_not {v ∈ M | ¬ p v} q f,
+    ← Finset.sum_filter_add_sum_filter_not {v ∈ {v ∈ M | ¬ p v} | ¬ q v} r f]
   omega
 
 /-- A pointwise bound by two terms bounds the sum by the two sums. -/
@@ -687,7 +687,7 @@ theorem ring_le_of_read (window : RingWindow preset) (bands : preset.IncrementWi
     obtain ⟨mid, input, -, -⟩ := ledger.onRun _ hjlt
     have epochJ := ledger.epochAt _ hjlt
     obtain ⟨n, after, computed, valsEq, epochN, setsN, -, slot, contains⟩ :=
-      updateAt_written window bands pq input
+      updateAt_written bands pq input
     obtain ⟨-, S', readAfter, coreEq, orbitCand⟩ := written_set window.lookahead computed
     have eIs : getCurrentEpoch updates[e.toNat - 2 - (getCurrentEpoch xs).toNat] + 2 = e := by
       apply UInt64.toNat_inj.mp
@@ -756,7 +756,9 @@ theorem ring_le_of_read (window : RingWindow preset) (bands : preset.IncrementWi
     have admittedLe := sum_le_coreAdmittedSum pq updates _ σ fun v h => ⟨hσ v h, hadm v h⟩
     have churned := Run.CoreLedger.admitted_le_churn ledger (T := UInt64.ofNat A)
       fun input => ceiling input
-    have threeCard := coreCard _ fun v h => (Finset.mem_filter.mp h).2
+    have threeCard := coreCard ((S.members.toFinset.filter
+        (¬ · ∈ heldCore pq xs (getCurrentEpoch xs + 1))).filter (· ∈ S.core.data.toList))
+      fun v h => (Finset.mem_filter.mp h).2
     have bandCard : Finset.card ((S.members.toFinset.filter
         (¬ · ∈ heldCore pq xs (getCurrentEpoch xs + 1))).filter (· ∈ S.core.data.toList)) *
           preset.upwardBand ≤ preset.upwardBand * config.CORE_SIZE.toNat := by
@@ -877,13 +879,12 @@ theorem ringSplit (window : RingWindow preset) (bands : preset.IncrementWithinUp
     obtain ⟨fs, ss⟩ := s
     obtain rfl : fs = .pq := fork_eq_pq ps
     obtain ⟨epochEq, setsEq, -, -, -⟩ := upd.facts ps
-    obtain ⟨n, -, -, valsEq, -, -, -, slot, contains⟩ := updateAt_written window bands ps upd
+    obtain ⟨n, -, -, valsEq, -, -, -, slot, contains⟩ := updateAt_written bands ps upd
     obtain ⟨pre', post', hsplit'⟩ := Run.contains_split _ (Step.slot slot) contains
     -- The prefix up to the update's slot, and the rest of the tail.
     have prefixEq : ((pre.append pre').snoc (Step.slot slot)).append post' = pre.snoc step := by
       have single : pre.snoc step = pre.append (Run.nil.snoc step) := rfl
       rw [single, hsplit', Run.append_assoc]
-      try rfl
     have tailEq :
         ((pre.append pre').snoc (Step.slot slot)).append (post'.append rest) = tail := by
       rw [← hsplit, ← prefixEq, Run.append_assoc]
