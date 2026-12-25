@@ -9,6 +9,13 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, the check for supported opcodes of a code stored as one number can read every byte from that number.
+  `supportedCode_ofNat` (new, `Execution/Proofs/Evm/Logic/MeterReach.lean`) states that `SupportedCode` of such a code is that check on the positions of `NatCode.positionsFrom`.
+  `NatCode.positionsFrom` (new, `Execution/Proofs/Evm/Logic/NatCode.lean`) walks the opcodes on the number.
+  `NatCode.opcodePositionsFrom_ofNat` (new, same file) states that they are the opcode positions of the code.
+  The four request contracts prove their `supportedCode_CODE` through it.
+  No existing statement changes.
+
 - In Lean, builder withhold safety of EIP-7732 now covers both ways to pay for a late block ([#7303](https://github.com/ethereum/EthLib/pull/7303), part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
   `Execution.paymentNotReleased_of_withheld` (new, `Consensus/Proofs/ForkChoice/BuilderWithhold.lean`) covers a run within one fork, from the late block through the end of the next epoch.
   No slot step and no block of the run releases the payment, and neither does the slot step that ends the next epoch.
