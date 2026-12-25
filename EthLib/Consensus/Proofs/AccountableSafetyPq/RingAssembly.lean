@@ -298,7 +298,8 @@ theorem ringParameters_mainnet :
       3 ≤ Preset.mainnet.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat ∧
       Preset.mainnet.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1 ≤
         Preset.mainnet.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat ∧
-      StakeFall.windowTerm Preset.mainnet ≤ 2 * Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+      StakeFall.windowTerm Preset.mainnet ≤
+        2 * Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat := by
   unfold StakeFall.windowTerm
   decide
 
@@ -315,7 +316,8 @@ theorem ringParameters_minimal :
       3 ≤ Preset.minimal.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat ∧
       Preset.minimal.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1 ≤
         Preset.minimal.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat ∧
-      StakeFall.windowTerm Preset.minimal ≤ 2 * Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+      StakeFall.windowTerm Preset.minimal ≤
+        2 * Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat := by
   unfold StakeFall.windowTerm
   decide
 
