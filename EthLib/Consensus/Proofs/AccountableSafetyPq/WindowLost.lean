@@ -683,4 +683,100 @@ theorem Step.inactivityPenalty_mul_le {g m z : ForkedBeaconState preset}
     rw [zero]
     simp
 
+/-- The inactivity penalties a run charges one position. -/
+noncomputable def Run.keyInactivity {x y : ForkedBeaconState preset} (j : Nat)
+    (run : Run config checks x y) : Nat :=
+  Run.stepSum (fun _ _ step => Step.inactivityPenalty j step) run
+
+/-- The scores over `k` epochs from a bound `b`, each epoch adding the bias: the leak term. -/
+def leakSum (config : Config) (b k : Nat) : Nat :=
+  k * b + config.INACTIVITY_SCORE_BIAS.toNat * (k * (k + 1) / 2)
+
+theorem leakSum_mono {b k k' : Nat} (le : k ≤ k') : leakSum config b k ≤ leakSum config b k' := by
+  unfold leakSum
+  exact Nat.add_le_add (Nat.mul_le_mul_right _ le)
+    (Nat.mul_le_mul_left _ (Nat.div_le_div_right (Nat.mul_le_mul le (Nat.add_le_add_right le 1))))
+
+theorem leakSum_succ (b k : Nat) :
+    leakSum config b (k + 1) =
+      leakSum config b k + (b + config.INACTIVITY_SCORE_BIAS.toNat * (k + 1)) := by
+  unfold leakSum
+  have halves : (k + 1) * (k + 1 + 1) / 2 = k * (k + 1) / 2 + (k + 1) := by
+    rw [show (k + 1) * (k + 1 + 1) = k * (k + 1) + (k + 1) * 2 by ring,
+      Nat.add_mul_div_right _ _ (by decide)]
+  rw [halves]
+  ring
+
+/-- Every score at `x` is at most the largest score that `x` shows. -/
+theorem scoresAtMost_maxScore {x : ForkedBeaconState preset} (px : .pq ≤ x.fork) :
+    ScoresAtMost (stakeSeen config x px).maxScore x := by
+  intro altair score member
+  unfold stakeSeen
+  dsimp only
+  exact Base.le_foldr_max (List.mem_map.mpr ⟨score, by simpa using member, rfl⟩)
+
+/-- **From PQ, one position's inactivity penalties, times the quotient, fit the leak term.**
+
+Each epoch charges at most the effective balance at its input times the score after its update.
+
+The effective balance is at most `M` at the input of each step.
+
+The scores start at most at `b` and grow by at most the bias per epoch. -/
+theorem Run.keyInactivity_mul_le {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {j : Nat} (inside : j < x.state.validators.data.size) {b : Nat} (scored : ScoresAtMost b x)
+    {M : Nat}
+    (peak : ∀ {m n : ForkedBeaconState preset} (pre : Run config checks x m)
+      (step : Step config checks m n) (rest : Run config checks n y),
+      (pre.snoc step).append rest = tail → effectiveAt m j ≤ M) :
+    tail.keyInactivity j * inactivityQuotient preset config ≤
+      M * leakSum config b (epochAt y - epochAt x) := by
+  induction tail with
+  | nil => simp [Run.keyInactivity, Run.stepSum]
+  | @snoc m z pre step ih =>
+    have prior := ih (fun pre' s rest' same => peak pre' s (rest'.snoc step) (by subst same; rfl))
+    have xm := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have mz := UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le
+    have sumSnoc : (pre.snoc step).keyInactivity j =
+        pre.keyInactivity j + Step.inactivityPenalty j step := rfl
+    rw [sumSnoc, Nat.add_mul]
+    have grow : M * leakSum config b (epochAt m - epochAt x) ≤
+        M * leakSum config b (epochAt z - epochAt x) :=
+      Nat.mul_le_mul_left _ (leakSum_mono (by simp only [epochAt]; omega))
+    -- A step charges nothing unless it is a slot that crosses an epoch.
+    have quiet : Step.inactivityPenalty j step = 0 ∨
+        ∃ ok : advanceSlotAcross config checks m = .ok z, step = Step.slot ok ∧
+          epochAt z = epochAt m + 1 := by
+      cases step with
+      | block => exact .inl rfl
+      | slot ok =>
+        by_cases succ : epochAt z = epochAt m + 1
+        · exact .inr ⟨ok, rfl, succ⟩
+        · exact .inl (by simp [Step.inactivityPenalty, succ])
+    rcases quiet with zero | ⟨ok, rfl, succ⟩
+    · rw [zero, Nat.zero_mul, Nat.add_zero]
+      exact prior.trans grow
+    · have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+      have insideM : j < m.state.validators.data.size :=
+        Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
+      have held := (Run.scoresAtMost pq pre scored).2.2
+      have entry := Step.inactivityPenalty_mul_le genesis (history.append pre) pqM lookahead ok
+        insideM (b := b + config.INACTIVITY_SCORE_BIAS.toNat * (epochAt m - epochAt x))
+        (fun altair s found => held altair s (Array.mem_of_getElem? found))
+      have top := peak pre (Step.slot ok) .nil rfl
+      have steps : epochAt z - epochAt x = (epochAt m - epochAt x) + 1 := by
+        simp only [epochAt] at succ xm ⊢
+        omega
+      rw [steps, leakSum_succ, Nat.mul_add]
+      have scaled := Nat.mul_le_mul_right
+        (b + config.INACTIVITY_SCORE_BIAS.toNat * (epochAt m - epochAt x) +
+          config.INACTIVITY_SCORE_BIAS.toNat) top
+      have same : b + config.INACTIVITY_SCORE_BIAS.toNat * (epochAt m - epochAt x) +
+          config.INACTIVITY_SCORE_BIAS.toNat =
+          b + config.INACTIVITY_SCORE_BIAS.toNat * (epochAt m - epochAt x + 1) := by ring
+      rw [same] at scaled entry
+      omega
+
 end EthLib.Consensus.DirectSafety
