@@ -1,0 +1,6 @@
+preset: minimal
+fork: izar
+runner: fast_confirmation
+handler: revert_finality
+suite: pyspec_tests
+case: fcr_reverts_when_reconfirmation_fails_at_epoch_start_due_to_late_equivocations

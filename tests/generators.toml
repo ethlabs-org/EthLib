@@ -370,7 +370,7 @@ cases = ["minimal/izar/transition/**"]
 generator = "pq pyspec Izar transitions"
 
 [[directories."tests/consensus/pq"]]
-cases = ["pyspec/*/*/*/*/pyspec_tests/**"]
+cases = ["pyspec/*/*/*/*/pyspec_tests/**", "pyspec/*/*/ssz_static/**"]
 generator = "izar pyspec reference tests"
 
 [[directories."tests/consensus/pq"]]

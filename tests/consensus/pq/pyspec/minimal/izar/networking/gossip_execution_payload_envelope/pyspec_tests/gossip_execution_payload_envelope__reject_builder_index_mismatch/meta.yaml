@@ -1,0 +1,11 @@
+topic: execution_payload
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+- {block: 
+    block_0xc185f5f72810cd84728e01bcb89d05cd78c72c49d48efd8f0a14f0161253cb39}
+messages:
+- {message: 
+    execution_payload_envelope_0xbdc8f917474a3d6650bc8162dd078f5e75007bb32d1fd93775e72a0b16267abb,
+  expected: reject, reason: envelope's builder index does not match the bid's 
+    builder index}

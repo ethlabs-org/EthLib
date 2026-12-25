@@ -1,0 +1,10 @@
+topic: payload_attestation_message
+blocks:
+- {block: 
+    block_0x8f1ce20566d7878edda70edfc926aee9597d43b35cc355edd3cdf6b765d24cb5}
+- {block: 
+    block_0xba6885330d7079919da3a15efbf8841a692b7d5ebc1b19e2f89cfbad3045dd7b}
+messages:
+- {current_time_ms: 6100, message: 
+    payload_attestation_message_0x64787ffd154cf15f874634c63662d0b18a2e80969a37b84bc204f37a85926486,
+  expected: reject, reason: validator index out of range}
