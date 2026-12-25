@@ -1155,13 +1155,13 @@ theorem proposerSlashing_accept_iff {slashing : ProposerSlashing .pq}
 
 The registry, the keys and the epoch are those of the head state. -/
 theorem attesterSlashing_accept_iff {slashing : AttesterSlashing preset .pq}
-    {state : BeaconState preset .pq} {valid1 valid2 : Bool} {paused : Bool}
-    (clock : view.izar.attesterSlashingsPaused config currentTimeMs = .ok paused)
+    {state : BeaconState preset .pq} {valid1 valid2 opened : Bool}
+    (clock : attesterSlashingsOpen config view.izar currentTimeMs = .ok opened)
     (stateOf : view.headState config = .ok state)
     (first : isValidIndexedAttestation config checks state slashing.attestation1 = .ok valid1)
     (second : isValidIndexedAttestation config checks state slashing.attestation2 = .ok valid2) :
     view.validateAttesterSlashing config checks seen slashing currentTimeMs = .ok accept ↔
-      paused = false ∧ attesterSlashingSignaturesFit slashing = true ∧
+      opened = true ∧ attesterSlashingSignaturesFit slashing = true ∧
         (slashableIndices slashing).any (!seen.attesterSlashingIndices.contains ·) = true ∧
         isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true ∧
         indicesInRange state slashing.attestation1 = true ∧

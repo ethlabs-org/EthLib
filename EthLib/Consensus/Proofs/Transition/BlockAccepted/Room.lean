@@ -149,6 +149,8 @@ structure SlashingRoom (config : Config) (state : BeaconState preset fork) : Pro
   window : (getCurrentEpoch state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat < 2 ^ 64
   /-- The slashings vector has a nonzero length. -/
   vector : preset.EPOCHS_PER_SLASHINGS_VECTOR ≠ 0
+  /-- The quotient of the first penalty is not zero. -/
+  penalty : (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT ≠ 0
   /-- The whistleblower quotient is at least the weight of the proposer. -/
   reward : PROPOSER_WEIGHT.toNat ≤ (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
   /-- The slashed balances fit with every effective balance not yet slashed. -/
@@ -171,7 +173,7 @@ theorem slashValidator_others {fork : Fork} {state after : BeaconState preset fo
   obtain ⟨inside, marked⟩ := setValidator_ok run.markedOk
   have lowered := decreaseBalance_potential run.loweredOk 0
   have raised := increaseBalance_potential run.raisedOk 0
-  have last := increaseBalance_potential run.lastOk 0
+  have last := increaseBalance_potential run.whistleblowerPaidOk 0
   rw [done, run.result_writes]
   refine ⟨?_, fun other apart => ?_⟩
   · show run.last.pendingDeposits = _
@@ -212,7 +214,11 @@ theorem SlashingRoom.slashValidator_exists_ok {state : BeaconState preset fork}
   unfold BalancesMatch at matched
   have proposerHeld : proposer.toNat < state.balances.data.size := by omega
   have held : index.toNat < state.balances.data.size := by omega
-  refine slashValidator_total_of_room found
+  -- From Gloas the share of the proposer divides by no quotient of its own.
+  have divisors : preset.SlashingDivisorsPositive fork :=
+    ⟨room.penalty, fun zero => absurd room.reward (by rw [zero]; decide),
+      fun early => absurd gloas (Nat.not_le.mpr (Nat.lt_trans early (by decide)))⟩
+  refine slashValidator_total_of_room divisors found
     ⟨room.exits.initiateValidatorExit_exists_ok gloas inside, room.window, room.vector, ?_,
       fun _ => ?_, ⟨proposer, _, proposerOk,
         getBalance_eq_ok_iff.mpr (Array.getElem?_eq_getElem proposerHeld),
@@ -270,7 +276,8 @@ theorem SlashingRoom.slashValidator {state after : BeaconState preset fork}
   obtain ⟨proposer, proposerOk, proposerInside⟩ := room.proposer
   refine ⟨ExitRoom.of_moves (cost := 0) (by simpa using room.exits)
       (fun _ => moves_slash room.exits.rates ok) size effective ?_ frame.slot,
-    frame.balancesMatch room.matched, ?_, room.vector, room.reward, ?_, ?_, proposer, ?_, ?_⟩
+    frame.balancesMatch room.matched, ?_, room.vector, room.penalty, room.reward,
+    ?_, ?_, proposer, ?_, ?_⟩
   · exact (setsSame_slashValidator ok).setsKept
   · simpa only [getCurrentEpoch, frame.slot] using room.window
   · rw [size]

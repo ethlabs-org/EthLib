@@ -60,7 +60,7 @@ theorem mem_gossipTopics_izar_iff {topic : GossipTopic} :
           .executionPayloadBid, .executionPayload, .payloadAttestationMessage,
           .proposerPreferences] ∨
         topic ∈ subnetTopics config.DATA_COLUMN_SIDECAR_SUBNET_COUNT .dataColumnSidecar := by
-  cases topic <;> simp [Config.gossipTopics, GossipTopic.gloas, subnetTopics]
+  cases topic <;> simp [Config.gossipTopics, GossipTopic.gloasTopics, subnetTopics]
 
 /-- The topics that Heze lists. -/
 theorem mem_gossipTopics_heze_iff {topic : GossipTopic} :
@@ -76,7 +76,7 @@ theorem mem_gossipTopics_heze_iff {topic : GossipTopic} :
   have blobs : config.blobSidecarSubnetCount .hegota = 0 := by
     simp (config := { decide := true }) [Config.blobSidecarSubnetCount]
   cases topic <;>
-    simp (config := { decide := true }) [Config.gossipTopics, GossipTopic.gloas, blobs,
+    simp (config := { decide := true }) [Config.gossipTopics, GossipTopic.gloasTopics, blobs,
       subnetTopics]
 
 /-- Every topic of Izar is a topic of Heze too, so Izar adds no name. -/
@@ -132,7 +132,7 @@ theorem decode_hezeDigest (identify : digestsIdentify config genesisValidatorsRo
       data = .ok (found, decoded, payload)) :
     found = .hegota ∧ decoded = topic := by
   obtain ⟨at_, same⟩ := Decode.decodeGossipAtTopic_fork_of_digest identify computed h
-  exact ⟨at_.trans ((Config.forkAtEpoch_eq_hegota_iff epoch).mpr ⟨heze, before⟩), same⟩
+  exact ⟨at_.trans ((Config.consensusForkAtEpoch_eq_hegota_iff epoch).mpr ⟨heze, before⟩), same⟩
 
 /-- **Under an Izar digest, the name of a removed topic is refused as unknown.**
 
@@ -244,7 +244,7 @@ def FollowsIzarTopics (config : Config) (ahead : Nat) (epoch : Epoch) : Prop :=
 theorem follows_current {ahead : Nat} {epoch : Epoch} (heze : config.HEZE_FORK_EPOCH ≤ epoch) :
     (config.consensusForkAtEpoch epoch = .hegota ∧ FollowsHezeTopics config epoch) ∨
       (config.consensusForkAtEpoch epoch = .pq ∧ FollowsIzarTopics config ahead epoch) := by
-  rw [Config.forkAtEpoch_eq_hegota_iff, Config.forkAtEpoch_eq_pq_iff]
+  rw [Config.consensusForkAtEpoch_eq_hegota_iff, Config.forkAtEpoch_eq_pq_iff]
   unfold FollowsHezeTopics FollowsIzarTopics
   rw [UInt64.le_iff_toNat_le] at heze
   simp only [UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt]
@@ -615,6 +615,12 @@ theorem hezeVote_accept {electra : .pectra ≤ fork} {vote : SingleAttestation}
   obtain ⟨fresh, accepted⟩ := andThenM_eq_ok_accept.mp accepted
   obtain ⟨index, accepted⟩ := andThenM_eq_ok_accept.mp accepted
   obtain ⟨voted, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  -- The head state gives the committee count and the subnet before the clock is read.
+  obtain ⟨_, -, accepted⟩ := bind_ok_iff.mp accepted
+  obtain ⟨_, -, accepted⟩ := bind_ok_iff.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+  obtain ⟨_, -, accepted⟩ := bind_ok_iff.mp accepted
+  obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
   obtain ⟨time, timeOf, accepted⟩ := bind_ok_iff.mp accepted
   obtain ⟨timeAccept, accepted⟩ := andThenM_eq_ok_accept.mp accepted
   subst timeAccept
@@ -747,6 +753,8 @@ theorem hezeAggregate_not_late {signed : SignedAggregateAndProof preset fork}
     obtain ⟨root, -, accepted⟩ := bind_ok_iff.mp accepted
     obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
     obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+    obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
+    obtain ⟨_, -, accepted⟩ := bind_ok_iff.mp accepted
     obtain ⟨-, accepted⟩ := andThenM_eq_ok_accept.mp accepted
     obtain ⟨time, timeOf, accepted⟩ := bind_ok_iff.mp accepted
     obtain ⟨timeAccept, accepted⟩ := andThenM_eq_ok_accept.mp accepted
@@ -901,7 +909,7 @@ theorem noSwitchPreferences_izar {pqStore : Store preset .pq}
     exact validated.2 ▸ without
   | true =>
     obtain rfl : outcome = accept := by cases outcome <;> simp_all [isAccept]
-    obtain ⟨recorded, recordedOf⟩ := GossipMessage.record_of_accept verdict
+    obtain ⟨recorded, recordedOf⟩ := GossipMessage.recordSeen_of_accept verdict
     rw [validateGossipMessage_of_accept verdict recordedOf, Except.ok.injEq,
       Prod.mk.injEq] at validated
     obtain rfl := validated.2
@@ -975,15 +983,17 @@ end Preferences
 /-- **ASL: the pause of attester slashings on the Izar topic, in clock time.**
 
 It runs from the disable epoch until `S`, and the disparity moves both ends earlier. -/
-theorem attesterSlashingsPaused_iff {paused : Bool} (epochs : 0 < preset.SLOTS_PER_EPOCH)
-    (clock : store.attesterSlashingsPaused config currentTimeMs = .ok paused) :
-    paused = true ↔
+theorem attesterSlashingsOpen_eq_false_iff {opened : Bool} (izar : .izar ≤ fork)
+    (epochs : 0 < preset.SLOTS_PER_EPOCH)
+    (clock : attesterSlashingsOpen config store currentTimeMs = .ok opened) :
+    opened = false ↔
       epochStartMs preset config store.genesisTimeMs
             config.ATTESTER_SLASHINGS_DISABLED_EPOCH.toNat ≤
           currentTimeMs.toNat + config.MAXIMUM_GOSSIP_CLOCK_DISPARITY.toNat ∧
         currentTimeMs.toNat + config.MAXIMUM_GOSSIP_CLOCK_DISPARITY.toNat <
           switchMs preset config store.genesisTimeMs := by
-  unfold Store.attesterSlashingsPaused at clock
+  have fulu : .fusaka ≤ fork := Nat.le_trans (by decide) izar
+  simp only [attesterSlashingsOpen, fulu, izar, ↓reduceIte, and_true] at clock
   obtain ⟨early, earlyOf, clock⟩ := bind_ok_iff.mp clock
   have start := isFutureEpoch_eq_false_iff epochs earlyOf
   cases early with
@@ -992,17 +1002,20 @@ theorem attesterSlashingsPaused_iff {paused : Bool} (epochs : 0 < preset.SLOTS_P
     simp only [reduceCtorEq, false_iff] at start
     simp [start]
   | false =>
-    have stop := isFutureEpoch_eq_false_iff epochs clock
+    obtain ⟨before, beforeOf, opens⟩ := bind_ok_iff.mp clock
+    cases opens
+    have stop := isFutureEpoch_eq_false_iff epochs beforeOf
     rw [and_iff_right (start.mp rfl), ← Nat.not_le, switchMs, ← stop]
     simp
 
 /-- **ASL: a disable epoch at `F` or later gives no pause**, as on the minimal configuration.
 
 So an attester slashing just before `S` goes on to the other checks of the Izar topic. -/
-theorem attesterSlashings_never_paused {paused : Bool} (epochs : 0 < preset.SLOTS_PER_EPOCH)
+theorem attesterSlashings_never_paused {opened : Bool} (izar : .izar ≤ fork)
+    (epochs : 0 < preset.SLOTS_PER_EPOCH)
     (none : config.IZAR_FORK_EPOCH ≤ config.ATTESTER_SLASHINGS_DISABLED_EPOCH)
-    (clock : store.attesterSlashingsPaused config currentTimeMs = .ok paused) : paused = false := by
-  rw [← Bool.not_eq_true, attesterSlashingsPaused_iff epochs clock, switchMs]
+    (clock : attesterSlashingsOpen config store currentTimeMs = .ok opened) : opened = true := by
+  rw [← Bool.not_eq_false, attesterSlashingsOpen_eq_false_iff izar epochs clock, switchMs]
   have := epochStartMs_mono (preset := preset) (config := config)
     (genesisTimeMs := store.genesisTimeMs) (UInt64.le_iff_toNat_le.mp none)
   omega

@@ -270,8 +270,8 @@ theorem processDepositRequest_exists_ok (gloas : .glamsterdam ≤ fork) (electra
   unfold processDepositRequest
   split
   · exact ⟨state, rfl⟩
-  · have unlimited : ¬ fork < .glamsterdam := Nat.not_lt_of_le gloas
-    simp [liftAccessor, addPendingDeposit, appendWithinLimit, unlimited, bind, Except.bind, pure,
+  · simp [liftAccessor, addPendingDeposit, appendWithinLimit, Serialization.Ssz.forkLimit,
+      Serialization.Ssz.withinBound, gloas, bind, Except.bind, pure,
       Except.pure, Except.mapError]
 
 /-- From Gloas a list of deposit requests succeeds. -/

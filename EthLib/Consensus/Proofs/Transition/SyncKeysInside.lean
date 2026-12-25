@@ -42,7 +42,7 @@ theorem SyncKeysInside.of_kept (inside : SyncKeysInside state)
     fun key member => keys.subset ((inside during).2 key member)⟩
 
 /-- A committee whose keys belong to activated validators has only keys of validators. -/
-private theorem SyncKeysInside.of_assigned (assigned : SyncCommitteeKeys state) :
+private theorem SyncKeysInside.of_assigned (assigned : SyncCommitteeKeys (fun _ => True) state) :
     SyncKeysInside state := by
   have project (key) (bound : Nat) (found : ∃ (i : Nat) (v : Validator),
       state.validators.data[i]? = some v ∧ v.pubkey = key ∧
@@ -51,7 +51,7 @@ private theorem SyncKeysInside.of_assigned (assigned : SyncCommitteeKeys state) 
     obtain ⟨i, v, read, rfl, _⟩ := found
     exact List.mem_map.mpr ⟨v, by simpa using Array.mem_of_getElem? read, rfl⟩
   exact fun during => ⟨fun key member => project key _ ((assigned during).1 key member),
-    fun key member => project key _ ((assigned during).2 key member)⟩
+    fun key member => project key _ ((assigned during).2.1 key member)⟩
 
 /-- A stage of an epoch keeps the property: only one stage changes a committee, by a draw. -/
 private theorem SyncKeysInside.epochStage {stage : EpochStage}
@@ -106,7 +106,8 @@ private theorem syncKeysInside_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (inside : SyncKeysInside pre.state) (ok : upgradeNext config checks pre = .ok post) :
     SyncKeysInside post.val.state := by
-  obtain ⟨assigned, same⟩ := SyncCommitteeKeys.upgradeNextStep ok
+  obtain ⟨assigned, same⟩ := SyncCommitteeKeys.upgradeNextStep (P := fun _ => True)
+    (fun _ _ _ _ => trivial) ok
   by_cases altair : .altair ≤ pre.fork
   · intro during
     have before : .altair ≤ pre.fork ∧ pre.fork < .izar :=

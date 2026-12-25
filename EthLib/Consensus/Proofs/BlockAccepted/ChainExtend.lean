@@ -129,7 +129,7 @@ theorem ChainHolds.blockRoom {engine : ExecutionEngine Preset.mainnet fork}
           capRoom := by decide }
       nodup := holds.sets.nodup
       slashings := holds.slashingRoom gloas conditions (Nat.le_refl _) covers (by decide)
-        (by decide) (by cases fork <;> decide) raised within proposer
+        (by decide) (by cases fork <;> decide) (by cases fork <;> decide) raised within proposer
       attesting := fun _ turned => ChainHolds.attestationRoom gloas (start := start.spend spent)
         (step := step.spend spent) conditions (Nat.le_refl _) holds raised within
         bounded (by omega)

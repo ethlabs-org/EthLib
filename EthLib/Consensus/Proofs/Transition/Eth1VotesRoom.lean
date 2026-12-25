@@ -152,6 +152,8 @@ private theorem processEpoch_votes (before : fork < .hegota)
       ((getCurrentEpoch state).toNat + 1) % preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat = 0 := by
     rw [← epochEq, ← UInt64.toNat_inj, UInt64.toNat_mod, UInt64.toNat_zero]
   split at edge
+  · cases edge
+  split at edge
   · rename_i period
     cases edge
     exact .inl ⟨starts.mp period, by rw [last.2]; rfl⟩
@@ -298,7 +300,7 @@ private theorem genesis_votes {g : ForkedBeaconState preset} (genesis : Genesis 
   exact foldlM_ok_invariant (fun s => (s.eth1DataVotes before).data.size = 0)
     (fun _ _ _ empty ok => by
       simp only [activateAtGenesis, bind_ok_iff, liftAccessor_ok] at ok
-      obtain ⟨_, _, _, _, set⟩ := ok
+      obtain ⟨_, _, _, _, _, _, set⟩ := ok
       exact (writesRegistry_setValidatorAt set).keeps
         (R := fun a b => (a.eth1DataVotes before).data.size = 0 →
           (b.eth1DataVotes before).data.size = 0) (fun _ _ => id) empty) deposited activatedOk

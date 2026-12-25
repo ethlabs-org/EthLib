@@ -365,7 +365,7 @@ theorem voteSubnet_lt {data : AttestationData} {index : CommitteeIndex}
     cases counted : getCommitteeCountPerSlotChecked state data.target.epoch with
     | error => simpa [counted] using positive
     | ok committees =>
-      cases computed : computeSubnetForAttestation preset context.config committees data.slot
+      cases computed : computeSubnetForAttestation preset context.config fork committees data.slot
           index with
       | error => simpa [counted, computed, Except.toOption] using positive
       | ok subnet =>
@@ -392,7 +392,7 @@ theorem validateItem_voteSubnet_beacon {early : fork < .pectra}
       -- The committee index lies below the committee count of that state.
       attestation.data.index < getCommitteeCountPerSlot state attestation.data.target.epoch ∧
       -- The chosen subnet is the one computed from that state.
-      computeSubnetForAttestation preset context.config
+      computeSubnetForAttestation preset context.config fork
         (getCommitteeCountPerSlot state attestation.data.target.epoch)
         attestation.data.slot attestation.data.index =
         .ok (voteSubnet context attestation.data attestation.data.index) := by
@@ -416,7 +416,7 @@ theorem validateItem_voteSubnet_single {electra : .pectra ≤ fork}
       -- The committee index lies below the committee count of that state.
       attestation.committeeIndex < getCommitteeCountPerSlot state attestation.data.target.epoch ∧
       -- The chosen subnet is the one computed from that state.
-      computeSubnetForAttestation preset context.config
+      computeSubnetForAttestation preset context.config fork
         (getCommitteeCountPerSlot state attestation.data.target.epoch)
         attestation.data.slot attestation.committeeIndex =
         .ok (voteSubnet context attestation.data attestation.committeeIndex) := by
@@ -440,7 +440,7 @@ theorem submitPool_attestations_subnet {early : fork < .pectra}
       -- The committee index lies below the committee count of that state.
       attestation.data.index < getCommitteeCountPerSlot state attestation.data.target.epoch ∧
       -- The chosen subnet is the one computed from that state.
-      computeSubnetForAttestation preset context.config
+      computeSubnetForAttestation preset context.config fork
         (getCommitteeCountPerSlot state attestation.data.target.epoch)
         attestation.data.slot attestation.data.index =
         .ok (voteSubnet context attestation.data attestation.data.index) := by
@@ -461,7 +461,7 @@ theorem submitPool_singleAttestations_subnet {electra : .pectra ≤ fork}
       -- The committee index lies below the committee count of that state.
       attestation.committeeIndex < getCommitteeCountPerSlot state attestation.data.target.epoch ∧
       -- The chosen subnet is the one computed from that state.
-      computeSubnetForAttestation preset context.config
+      computeSubnetForAttestation preset context.config fork
         (getCommitteeCountPerSlot state attestation.data.target.epoch)
         attestation.data.slot attestation.committeeIndex =
         .ok (voteSubnet context attestation.data attestation.committeeIndex) := by

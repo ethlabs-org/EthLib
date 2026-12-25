@@ -274,7 +274,7 @@ theorem SlashingRoom.operationsInput (gloas : .glamsterdam ≤ fork)
   refine ⟨ExitRoom.of_moves (cost := partialExitCost preset (balanceSum state) block.body)
       (by simpa using exits) (fun ceiling => ?_) size effective (setsKept_operationsInput started)
       frame.slot, frame.balancesMatch room.matched, by rw [epoch]; exact room.window, room.vector,
-    room.reward, by omega, by omega, block.proposerIndex, proposer, ?_⟩
+    room.penalty, room.reward, by omega, by omega, block.proposerIndex, proposer, ?_⟩
   · have moves := moves_operationsInput (start := state) (ceiling := ceiling) exits.rates
       (Nat.le_refl (balanceSum state)) started
     rwa [ite_eq_left gloas] at moves

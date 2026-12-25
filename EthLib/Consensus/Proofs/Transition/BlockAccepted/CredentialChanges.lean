@@ -56,10 +56,10 @@ theorem processBlsToExecutionChange_exists_ok_of_valid {signed : SignedBLSToExec
   have inside := (Array.getElem?_eq_some_iff.mp (getValidator_eq_ok_iff.mp found)).1
   let next := state.putValidator signed.message.validatorIndex.toNat inside
     { validator with
-      withdrawalCredentials := executionCredentials signed.message.toExecutionAddress }
+      withdrawalCredentials := eth1WithdrawalCredentials signed.message.toExecutionAddress }
   have written : state.setValidator signed.message.validatorIndex
       { validator with
-        withdrawalCredentials := executionCredentials signed.message.toExecutionAddress } =
+        withdrawalCredentials := eth1WithdrawalCredentials signed.message.toExecutionAddress } =
       .ok next := by
     simp only [BeaconState.setValidator, inside, ↓reduceDIte, next]
   refine ⟨next, processBlsToExecutionChange_eq_result ⟨validator, domain, root, next, found,
@@ -141,7 +141,7 @@ private theorem blsKept_initiateValidatorExit {index : ValidatorIndex}
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨-, queued, _, _, queue, _, set⟩⟩ :=
     initiateValidatorExit_ok ok
   · exact .refl _
-  · have same := (exitQueue_validators queue).1
+  · have same := (exitEpochAndUpdateChurnAtFork_validators queue).1
     exact (BlsKept.of_validators same).trans
       (.setValidator ((getValidator_of_validators_eq same index).trans found) set fun _ => rfl)
 
@@ -154,7 +154,7 @@ private theorem blsKept_slashValidator {index : ValidatorIndex}
   exact (blsKept_initiateValidatorExit run.exitedOk).trans <|
     (BlsKept.setValidator run.validatorOk run.markedOk fun _ => rfl).trans
       (.of_validators (by
-        rw [done, run.validators_result, increaseBalance_validators run.lastOk,
+        rw [done, run.validators_result, increaseBalance_validators run.whistleblowerPaidOk,
           increaseBalance_validators run.raisedOk, lowered]))
 
 private theorem blsKept_processWithdrawalRequest {electra : .pectra ≤ fork}

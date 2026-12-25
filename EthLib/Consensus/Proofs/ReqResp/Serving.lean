@@ -579,7 +579,7 @@ theorem verify_requestPubkey (key : XMSSPubkey) (message : ByteArray)
     unfold Cryptography.Bls.G1.keyValidatePoint Cryptography.Bls.G1.uncompress
     simp [first, bind, Except.bind]
   unfold Cryptography.Bls.Signatures.verify Cryptography.Bls.Signatures.coreVerify
-  simp only [exactBytes?_packBytes, invalid]
+  simp only [exactBytes?_bytesOfVector, invalid]
   split <;> simp
 
 /-- Each backfilled block passed the checks of one block, the signature of its proposer among them.

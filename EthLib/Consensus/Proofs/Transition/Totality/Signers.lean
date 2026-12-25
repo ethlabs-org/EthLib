@@ -310,7 +310,7 @@ theorem measure_le_of_head_of_signers_or_stake {config : Config} {checks : Signa
   obtain ⟨total, active, -, -⟩ := getTotalActiveBalance_exists_ok_of_lt early within summed
   choose indices listed inside using fun flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length =>
     getUnslashedParticipatingIndices_exists_ok_of_lt early within altair flagIndex.val.toUInt64
-      (Or.inl rfl) sized
+      (flagIndex_lt_eight flagIndex) (Or.inl rfl) sized
   choose participatingBalance weighed few using fun flagIndex =>
     getTotalBalance_exists_ok (inside flagIndex) summed
   exact measure_le_of_head_of_signed raise reads altair early within increment perIncrement active

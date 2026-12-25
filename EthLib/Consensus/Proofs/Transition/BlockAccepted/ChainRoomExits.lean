@@ -110,6 +110,8 @@ theorem ChainHolds.slashingRoom (gloas : .glamsterdam ≤ fork)
     (activation : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE)
     -- The slashings vector is not empty, and the slashed balances count at least once.
     (vector : preset.EPOCHS_PER_SLASHINGS_VECTOR ≠ 0)
+    -- The quotient of the first penalty is not zero.
+    (penalty : (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT ≠ 0)
     (multiplier : 1 ≤ (parameters preset fork).PROPORTIONAL_SLASHING_MULTIPLIER.toNat)
     (holds : ChainHolds config start step budget startEpoch blocks state)
     -- One more block is within the most blocks of the chain.
@@ -134,6 +136,7 @@ theorem ChainHolds.slashingRoom (gloas : .glamsterdam ≤ fork)
   have quotient := covers.quotient fork
   have weight : PROPOSER_WEIGHT.toNat = 8 := rfl
   exact ⟨holds.exitRoom gloas conditions fits covers activation raised within (Nat.zero_le _),
-    holds.invariant.balancesMatch, by omega, vector, by omega, by omega, by omega, proposer⟩
+    holds.invariant.balancesMatch, by omega, vector, penalty, by omega, by omega, by omega,
+    proposer⟩
 
 end EthLib.Consensus

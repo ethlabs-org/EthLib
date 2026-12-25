@@ -233,7 +233,9 @@ theorem BeaconCommitteeSubscription.subnet_of_attesterDuties
          committeesAtSlot := duty.committeesAtSlot
          slot := duty.slot
          isAggregator } : BeaconCommitteeSubscription).subnet preset config =
+        -- Gossip reads the count of subnets at the fork of the slot.
         computeSubnetForAttestation preset config
+          (config.consensusForkAtEpoch (computeEpochAtSlot preset duty.slot))
           (getCommitteeCountPerSlot headState (computeEpochAtSlot preset duty.slot)) duty.slot
           duty.committeeIndex := by
   rw [← AttesterDuty.committeesAtSlot_eq_of_chainSteps dutyRead listed toDuty toHead fixed

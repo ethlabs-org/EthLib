@@ -123,8 +123,11 @@ def BeaconCommitteeSubscription.subnet (preset : Preset) (config : Config)
   -- The attestation subnet rule does not check the committee index against the committee count.
   --
   -- So an index at or above the count is accepted, as the source gives no rule for it.
-  computeSubnetForAttestation preset config subscription.committeesAtSlot subscription.slot
-    subscription.committeeIndex
+  --
+  -- The fork at the epoch of the slot decides the count of subnets.
+  computeSubnetForAttestation preset config
+    (config.consensusForkAtEpoch (computeEpochAtSlot preset subscription.slot))
+    subscription.committeesAtSlot subscription.slot subscription.committeeIndex
 
 /-- The subnets that a node joins to aggregate, each with the slot of its duty, in order.
 

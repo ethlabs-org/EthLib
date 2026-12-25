@@ -803,7 +803,7 @@ def hezeStoreBeforeIzar (case : System.FilePath) (count : Nat) (slot : Consensus
   let setup ← run "the trusted setup does not load" Cryptography.Kzg.TrustedSetup.ofHex
   let sources : Consensus.BlockSources .minimal .hegota :=
     { engine := .constant true, powBlock := fun _ => none, blobsAndProofs := fun _ => none
-      columns := fun _ => none, setup }
+      columns := fun _ => none, sampled := fun _ => [], setup }
   let mut store ← run "the anchor gives no store"
     (Consensus.getForkchoiceStore izarTestConfig pre anchor)
   let startMs (slot : Consensus.Slot) :=

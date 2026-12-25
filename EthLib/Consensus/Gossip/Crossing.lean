@@ -681,8 +681,8 @@ The registry, the keys and the current epoch come from `headState`. -/
 def validateAttesterSlashing (seen : Seen) (slashing : AttesterSlashing preset .pq)
     (currentTimeMs : UInt64) : Except ForkChoiceError ValidationResult := do
   -- IGNORE during the pause of attester slashings, which ends at Izar.
-  let paused ← view.izar.attesterSlashingsPaused config currentTimeMs
-  (ignoreUnless (!paused) "attester slashings are disabled").andThenM fun _ =>
+  let opened ← attesterSlashingsOpen config view.izar currentTimeMs
+  (ignoreUnless opened "attester slashings are disabled").andThenM fun _ =>
   let slashable := slashableIndices slashing
   -- REJECT when both attestations together carry more signatures than a block can.
   (rejectUnless (attesterSlashingSignaturesFit slashing)

@@ -100,7 +100,7 @@ private theorem PtcMembersInside.advanceSlot (early : fork < .pq) (inside : PtcM
   suffices epoched : PtcMembersInside run.epoched from epoched.of_kept rfl (Nat.le_refl _)
   obtain ⟨-, epochOk⟩ | ⟨-, same⟩ := processEpochIfLastSlot_cases run.epochedOk
   · intro gloas
-    obtain ⟨before, window, moved⟩ := processEpoch_ptcWindow_cut gloas epochOk
+    obtain ⟨before, -, window, moved⟩ := processEpoch_ptcWindow_cut gloas epochOk
     have registry : run.epoched.validators = before.validators := by
       have shape := moved
       simp only [Consensus.processPtcWindow, bind_ok_iff, pure, Except.pure,
