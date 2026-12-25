@@ -7201,6 +7201,15 @@ Not yet released.
 
 ### Changes that break callers
 
+- In Lean, the theorem on the queue of builder withdrawals along a run now says exactly which entries are left (part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
+  The conclusion of `Run.builderPendingWithdrawals_drop_fullParentCount` (`Consensus/Proofs/Transition/WithdrawalRun.lean`, added earlier in 0.4.0) changes, and its premises stay.
+  It gave the last queue as the rest of the first queue and some list `later`, which could be any list once the blocks have places for the whole first queue.
+  It now gives the last queue as the first queue and all appended entries, without the first `taken` ones, bounds `taken`, and gives one charged withdrawal for each entry that left.
+  With `left`, `most` and `places` for its first, third and fourth part, this proves the earlier conclusion:
+  `⟨_, left.trans (List.drop_append.trans (congrArg (· ++ _) (List.drop_eq_drop_iff.mpr (by simp only [Array.length_toList]; omega))))⟩`.
+  `Step.builderPendingWithdrawals_eq_drop` (new, same file) states what one step does to the queue, so it covers a block that appends an entry and charges it at once.
+  `Step.queuedBuilderWithdrawals` (new, same file) lists the entries that a step appends.
+
 - In Lean and in the Python bindings, the events of the fork choice no longer fail on the old head block when an invalid payload removes it ([#7285](https://github.com/ethereum/EthLib/pull/7285)).
   The depth of the reorganization is measured on the blocks of the earlier store.
   On the pinned case `bellatrix/sync/optimistic/pyspec_tests/from_syncing_to_invalid` they give a head event and a reorganization of depth 3, which the Python suite checks.
