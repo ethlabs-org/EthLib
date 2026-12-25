@@ -116,7 +116,7 @@ theorem totalFloored_of_lost
       d two mTotal mOk
     unfold totalFloor at prior
     dsimp only at prior
-    rwa [if_neg open_] at prior
+    rwa [ite_eq_right open_] at prior
   have loss := lost quotients genesis shared tail px py high A events fits cover replayed bounded _
     (Nat.lt_of_not_le enough) floor total totalOk
   have := Nat.div_le_div_left two (by omega)
