@@ -197,10 +197,14 @@ def fundedWithin (config : Config) (preset : Preset) (o : StakeSeen) (W A : Nat)
   o.depositCarry + W * depositChurnCap config .pq + o.queuedBy W +
     landedWithin config preset o W A + sourceRise config preset W + o.surplus
 
-/-- The candidates per orbit seat, at most. -/
+/-- The candidates per orbit seat, at most.
+
+From Gloas the registry grows by at most `MAX_PENDING_DEPOSITS_PER_EPOCH` validators an epoch.
+
+So the window adds at most `W` times that to the candidates that `x` can draw. -/
 def upliftWithin (config : Config) (preset : Preset) (o : StakeSeen) (W : Nat) : Nat :=
-  max (max 1 o.heldUplift) ((o.drawable + (o.depositCarry + W * depositChurnCap config .pq) /
-    preset.MIN_ACTIVATION_BALANCE.toNat + config.ORBIT_SIZE.toNat - 1) / config.ORBIT_SIZE.toNat)
+  max (max 1 o.heldUplift) ((o.drawable + W * preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat +
+    config.ORBIT_SIZE.toNat - 1) / config.ORBIT_SIZE.toNat)
 
 /-- The part of the root of the total stake that rewards on earlier rewards use up.
 

@@ -2,6 +2,8 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.PqQueues
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
+public import EthLib.Consensus.Proofs.Transition.EffectiveKept
+public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.PqQueues
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatBlock
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Frames
@@ -56,11 +58,63 @@ private theorem ConsAppended.append {fork : Fork} {electra : .pectra ≤ fork}
     ConsAppended electra s u (first ++ second) (a ++ b) :=
   ⟨by rw [two.1, one.1, List.append_assoc], by rw [List.map_append, List.map_append, one.2, two.2]⟩
 
+/-- Each call books its source at the source's effective balance at `s`, or the source is new.
+
+Unless the call's epoch is the far future, the source exits at it in `t`.
+
+The withdrawal delay after the call's epoch fits an epoch. -/
+def ConsBooked (config : Config) {fork : Fork} (s t : BeaconState preset fork)
+    (calls : List (IndexedDepartureCall preset config)) : Prop :=
+  ∀ called ∈ calls, ∀ i, called.index = some i →
+    (effectiveAt ⟨fork, s⟩ i = called.call.amount.toNat ∨ s.validators.data.size ≤ i) ∧
+    (called.call.epoch ≠ FAR_FUTURE_EPOCH →
+      ∃ w, t.validators.data[i]? = some w ∧ w.exitEpoch = called.call.epoch) ∧
+    called.call.epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64
+
+/-- Bookings stay booked over a later part that keeps assigned exits. -/
+private theorem ConsBooked.after {fork : Fork} {s t u : BeaconState preset fork}
+    {calls : List (IndexedDepartureCall preset config)} (booked : ConsBooked config s t calls)
+    (life : RegistryLifecycle t u) : ConsBooked config s u calls := by
+  intro called member i named
+  obtain ⟨amount, exit, fits⟩ := booked called member i named
+  refine ⟨amount, fun far => ?_, fits⟩
+  obtain ⟨w, found, same⟩ := exit far
+  obtain ⟨later, read, kept⟩ := life.validators i w found
+  exact ⟨later, read, (kept.exitEpoch (by rw [same]; exact far)).trans same⟩
+
+/-- Bookings stay booked after an earlier part that keeps effective balances. -/
+private theorem ConsBooked.before {fork : Fork} {s t u : BeaconState preset fork}
+    {calls : List (IndexedDepartureCall preset config)} (booked : ConsBooked config t u calls)
+    (grows : s.validators.data.size ≤ t.validators.data.size) (effective : EffectiveKept s t) :
+    ConsBooked config s u calls := by
+  intro called member i named
+  obtain ⟨amount, exit, fits⟩ := booked called member i named
+  refine ⟨?_, exit, fits⟩
+  by_cases inside : i < s.validators.data.size
+  · rcases amount with amount | beyond
+    · exact .inl ((effective i inside).symm.trans amount)
+    · omega
+  · exact .inr (Nat.le_of_not_lt inside)
+
+private theorem ConsBooked.append {fork : Fork} {s t : BeaconState preset fork}
+    {first second : List (IndexedDepartureCall preset config)}
+    (one : ConsBooked config s t first) (two : ConsBooked config s t second) :
+    ConsBooked config s t (first ++ second) := by
+  intro called member
+  rcases List.mem_append.mp member with member | member
+  · exact one called member
+  · exact two called member
+
+private theorem ConsBooked.nil {fork : Fork} {s t : BeaconState preset fork} :
+    ConsBooked config s t [] := fun _ member => by cases member
+
 /-- From `s` to `t` the activity, the attesting sets and the registry size are kept.
 
 The consolidation calls trace the consolidation queue, and append their entries.
 
-Each reads the consolidation churn and the epoch of `s`. -/
+Each reads the consolidation churn and the epoch of `s`, and books its source (`ConsBooked`).
+
+Each validator keeps an assigned activation and exit. -/
 private structure PqConsSites (config : Config) {fork : Fork} (electra : .pectra ≤ fork)
     (s t : BeaconState preset fork) : Prop where
   kept : SitePrefix s t
@@ -70,17 +124,20 @@ private structure PqConsSites (config : Config) {fork : Fork} (electra : .pectra
       (s.consolidationBalanceToConsume electra) (calls.map (·.call))
       (t.earliestConsolidationEpoch electra) (t.consolidationBalanceToConsume electra) ∧
     ConsAppended electra s t calls added ∧
-    ∀ called ∈ calls, getConsolidationChurnLimit config s = .ok called.call.rate ∧
-      computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first
+    (∀ called ∈ calls, getConsolidationChurnLimit config s = .ok called.call.rate ∧
+      computeActivationExitEpoch preset (getCurrentEpoch s) = .ok called.call.first) ∧
+    ConsBooked config s t calls
+  life : RegistryLifecycle s t
 
 /-- A step that keeps the queue of pending consolidations and its churn makes no call. -/
 private theorem PqConsSites.of_kept {fork : Fork} {electra : .pectra ≤ fork}
     {s t : BeaconState preset fork} (kept : SitePrefix s t) (frame : SiteFrame s t)
     (queue : SamePendingQueue s t)
     (epoch : t.earliestConsolidationEpoch electra = s.earliestConsolidationEpoch electra)
-    (balance : t.consolidationBalanceToConsume electra = s.consolidationBalanceToConsume electra) :
+    (balance : t.consolidationBalanceToConsume electra = s.consolidationBalanceToConsume electra)
+    (life : RegistryLifecycle s t) :
     PqConsSites config electra s t := by
-  refine ⟨kept, frame, [], [], ?_, ⟨?_, rfl⟩, by simp⟩
+  refine ⟨kept, frame, ⟨[], [], ?_, ⟨?_, rfl⟩, by simp, .nil⟩, life⟩
   · rw [epoch, balance]
     exact .nil _ _
   · unfold SamePendingQueue at queue
@@ -88,20 +145,21 @@ private theorem PqConsSites.of_kept {fork : Fork} {electra : .pectra ≤ fork}
 
 private theorem PqConsSites.refl {fork : Fork} {electra : .pectra ≤ fork}
     (s : BeaconState preset fork) : PqConsSites config electra s s :=
-  .of_kept (.refl s) ⟨SetsKept.refl s, rfl⟩ rfl rfl rfl
+  .of_kept (.refl s) ⟨SetsKept.refl s, rfl⟩ rfl rfl rfl (.refl s)
 
 /-- The second part's calls read the churn and the epoch of its input, which the first keeps. -/
 private theorem PqConsSites.trans {fork : Fork} {electra : .pectra ≤ fork}
     {s t u : BeaconState preset fork}
     (one : PqConsSites config electra s t) (two : PqConsSites config electra t u) :
     PqConsSites config electra s u := by
-  obtain ⟨first, a, firstTrace, firstAppended, firstRates⟩ := one.calls
-  obtain ⟨later, b, laterTrace, laterAppended, laterRates⟩ := two.calls
+  obtain ⟨first, a, firstTrace, firstAppended, firstRates, firstBooked⟩ := one.calls
+  obtain ⟨later, b, laterTrace, laterAppended, laterRates, laterBooked⟩ := two.calls
   have churn := (churns_of_prefix (config := config) one.kept one.frame).2
   have epoch : getCurrentEpoch t = getCurrentEpoch s := by
     simp only [getCurrentEpoch, one.kept.active.1]
-  refine ⟨one.kept.trans two.kept, one.frame.trans two.frame, first ++ later, a ++ b, ?_,
-    firstAppended.append laterAppended, ?_⟩
+  refine ⟨one.kept.trans two.kept, one.frame.trans two.frame, ⟨first ++ later, a ++ b, ?_,
+    firstAppended.append laterAppended, ?_, (firstBooked.after two.life).append
+      (laterBooked.before one.kept.grows one.kept.effective)⟩, one.life.trans two.life⟩
   · simpa only [List.map_append] using firstTrace.append laterTrace
   · intro called member
     rcases List.mem_append.mp member with member | member
@@ -131,6 +189,7 @@ private theorem PqConsSites.of_same {fork : Fork} {electra : .pectra ≤ fork}
       effectiveKept_data (congrArg (·.data) validators)⟩
     ⟨frame, congrArg (·.data.size) validators⟩ queue
     (congrArg (·.2.2.1) queues) (congrArg (·.2.2.2.1) queues)
+    (.of_data (congrArg (·.data) validators))
 
 private theorem PqConsSites.slash {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) {index : ValidatorIndex} {whistleblower : Option ValidatorIndex}
@@ -141,6 +200,7 @@ private theorem PqConsSites.slash {fork : Fork} {s t : BeaconState preset fork}
       effectiveKept_slash ok⟩
     ⟨(setsSame_slashValidator ok).setsKept, (sameSizes_slashValidator ok).1⟩
     (QueueKept.slash ok).queue (congrArg Prod.fst frame) (congrArg (·.2.1) frame)
+    (registryLifecycle_slashValidator ok)
 
 private theorem PqConsSites.exit {fork : Fork} {s t : BeaconState preset fork}
     (electra : .pectra ≤ fork) {index : ValidatorIndex}
@@ -150,7 +210,7 @@ private theorem PqConsSites.exit {fork : Fork} {s t : BeaconState preset fork}
       activeStep_initiateValidatorExit ok, effectiveKept_exit ok⟩
     ⟨(setsSame_initiateValidatorExit ok).setsKept, (sameSizes_initiateValidatorExit ok).1⟩
     (initiateValidatorExit_balances_eq_and_pendingConsolidations_eq ok).2
-    (congrArg Prod.fst frame) (congrArg (·.2.1) frame)
+    (congrArg Prod.fst frame) (congrArg (·.2.1) frame) (registryLifecycle_initiateValidatorExit ok)
 
 /-- From PQ, the operations of a block keep the queue of pending consolidations and its churn. -/
 private theorem pqConsSitesLaws {fork : Fork} (pq : .pq ≤ fork) (electra : .pectra ≤ fork) :
@@ -171,7 +231,7 @@ private theorem pqConsSitesLaws {fork : Fork} (pq : .pq ≤ fork) (electra : .pe
       .of_kept (sites.attestation ok)
         ⟨setsKept_processAttestation ok, (sameSizes_processAttestation ok).1⟩
         (SamePendingQueue.attestation electra ok) (congrArg (·.2.2.1) queues)
-        (congrArg (·.2.2.2.1) queues)
+        (congrArg (·.2.2.2.1) queues) (registryLifecycle_processAttestation ok)
     -- From Heze a block holds no deposit.
     deposit := fun {_ _ before} _ =>
       absurd before (Nat.not_lt_of_le (Nat.le_trans (by decide) pq))
@@ -182,7 +242,9 @@ private theorem pqConsSitesLaws {fork : Fork} (pq : .pq ≤ fork) (electra : .pe
         ⟨by obtain ⟨_, rfl⟩ := setValidatorAt_ok written; exact ⟨rfl, rfl⟩,
           (sameSizes_setValidatorAt written).1⟩
         (QueueKept.setValidatorAt written).queue (congrArg (·.2.2.1) queues)
-        (congrArg (·.2.2.2.1) queues) }
+        (congrArg (·.2.2.2.1) queues)
+        (RegistryLifecycle.setValidatorAt found written
+          (by subst credentials; exact ⟨fun _ => rfl, fun _ => rfl⟩)) }
 
 /-- Queueing a consolidation appends its entry, naming its source and target. -/
 private theorem queueConsolidation_queue {fork : Fork} {s t : BeaconState preset fork}
@@ -206,16 +268,17 @@ private theorem PqConsSites.request {fork : Fork} (electra : .pectra ≤ fork)
     activeStep_processConsolidationRequest ok, effectiveKept_consolidationRequest ok⟩
   have frame : SiteFrame s t := ⟨(setsSame_processConsolidationRequest ok).setsKept,
     (sameSizes_processConsolidationRequest ok).1⟩
+  have life := registryLifecycle_processConsolidationRequest ok
   rcases consolidationRequest_cases ok with rfl | ⟨_, _, _, switched⟩ |
-    ⟨sourceIndex, source, targetIndex, _, -, queued⟩
+    ⟨sourceIndex, source, targetIndex, _, accepted, queued⟩
   · exact .refl _
   · have queues := switchToCompounding_departureQueues electra switched
     exact .of_kept kept frame (SamePendingQueue.compounding switched)
-      (congrArg (·.2.2.1) queues) (congrArg (·.2.2.2.1) queues)
-  · obtain ⟨call, -, earliest, available, placed, left, rate, firstOk, -⟩ :=
-      queueConsolidation_call electra queued
-    refine ⟨kept, frame, [⟨some sourceIndex.toNat, call, none, by simp, nofun⟩],
-      [⟨sourceIndex, targetIndex⟩], ?_, ⟨queueConsolidation_queue queued, rfl⟩, ?_⟩
+      (congrArg (·.2.2.1) queues) (congrArg (·.2.2.2.1) queues) life
+  · obtain ⟨call, amount, earliest, available, placed, left, rate, firstOk, next, nextRead,
+      nextExit⟩ := queueConsolidation_call electra queued
+    refine ⟨kept, frame, ⟨[⟨some sourceIndex.toNat, call, none, by simp, nofun⟩],
+      [⟨sourceIndex, targetIndex⟩], ?_, ⟨queueConsolidation_queue queued, rfl⟩, ?_, ?_⟩, life⟩
     · change DepartureQueueTrace _ _ [call] _ _
       rw [← earliest, ← available, ← placed, ← left]
       exact .cons call (.nil _ _)
@@ -223,6 +286,22 @@ private theorem PqConsSites.request {fork : Fork} (electra : .pectra ≤ fork)
       rw [List.mem_singleton] at member
       subst member
       exact ⟨rate, firstOk⟩
+    · intro called member i named
+      rw [List.mem_singleton] at member
+      subst member
+      obtain rfl : sourceIndex.toNat = i := Option.some.inj named
+      -- The source's exit and the checked withdrawal delay come from the queueing run.
+      have nextAt := getValidator_eq_ok_iff.mp nextRead
+      obtain ⟨run, rfl⟩ := queueConsolidation_steps queued
+      have written := getValidator_eq_ok_iff.mp (getValidator_setValidator_self run.writtenOk)
+      have same : run.result.validators = run.written.validators := rfl
+      rw [same, written, Option.some.injEq] at nextAt
+      subst nextAt
+      refine ⟨.inl ?_, fun _ => ⟨_, getValidator_eq_ok_iff.mp nextRead, nextExit⟩, ?_⟩
+      · simp [effectiveAt, accepted.sourceAt, amount]
+      · have fits := (Uint64.addChecked_ok_iff.mp run.withdrawalOk).1
+        rw [← nextExit]
+        exact fits
 
 /-- From PQ, the parent payload's consolidation calls append their entries to the queue.
 
@@ -250,7 +329,7 @@ private theorem parentPayload_cons_pq {fork : Fork}
         ⟨(setsSame_processDepositRequest step).setsKept,
           by rw [(processDepositRequest_registry_balances step).1]⟩
         (SamePendingQueue.depositRequest step) (congrArg (·.2.2.1) queues)
-        (congrArg (·.2.2.2.1) queues)) depositsOk
+        (congrArg (·.2.2.2.1) queues) (registryLifecycle_processDepositRequest step)) depositsOk
   have withdrawnSites : PqConsSites config electra deposited withdrawn :=
     .fold (fun _ _ _ step => by
       have frame := withdrawalRequest_consolidationFrame electra step
@@ -259,7 +338,8 @@ private theorem parentPayload_cons_pq {fork : Fork}
         ⟨(setsSame_processWithdrawalRequest step).setsKept,
           (sameSizes_processWithdrawalRequest step).1⟩
         (SamePendingQueue.withdrawalRequest step) (congrArg Prod.fst frame)
-        (congrArg Prod.snd frame)) withdrawalsOk
+        (congrArg Prod.snd frame) (registryLifecycle_processWithdrawalRequest_atFork step))
+      withdrawalsOk
   have consolidatedSites : PqConsSites config electra withdrawn consolidated :=
     .fold (fun _ _ _ step => .request electra step) consolidationsOk
   have builderSites : PqConsSites config electra consolidated builderDeposited :=
@@ -329,10 +409,21 @@ private theorem block_cons_pq {fork : Fork} (pq : .pq ≤ fork)
   obtain ⟨opsRun, rfl⟩ := processOperations_steps_of_gloas gloas operated
   have opsSites :=
     operationsGloas_rel (pqConsSitesLaws (checks := checks) pq electra) opsRun
-  obtain ⟨parentCalls, a, parentTrace, parentAppended, parentRates⟩ := parentSites.calls
-  obtain ⟨opCalls, b, opTrace, opAppended, opRates⟩ := opsSites.calls
-  refine ⟨toResult.trans opsSites.kept, inputFrame.trans opsSites.frame, parentCalls ++ opCalls,
-    a ++ b, ?_, ⟨?_, ?_⟩, ?_⟩
+  obtain ⟨parentCalls, a, parentTrace, parentAppended, parentRates, parentBooked⟩ :=
+    parentSites.calls
+  obtain ⟨opCalls, b, opTrace, opAppended, opRates, opBooked⟩ := opsSites.calls
+  -- The header, the execution and the randao keep every validator; the vote is skipped.
+  have headLife : RegistryLifecycle run.parented run.result := by
+    have header := registryLifecycle_processBlockHeader run.headedOk
+    have executed : RegistryLifecycle run.headed run.executed :=
+      .of_data (congrArg (·.data) (processBlockExecution_validators (run.executedOk bellatrix)))
+    have revealed := registryLifecycle_processRandao run.revealedOk
+    rw [StateBeforeOperationsRun.result, run.votedSkipped heze]
+    exact header.trans (executed.trans revealed)
+  refine ⟨toResult.trans opsSites.kept, inputFrame.trans opsSites.frame, ⟨parentCalls ++ opCalls,
+    a ++ b, ?_, ⟨?_, ?_⟩, ?_, (parentBooked.after (headLife.trans opsSites.life)).append
+      (opBooked.before toResult.grows toResult.effective)⟩,
+    parentSites.life.trans (headLife.trans opsSites.life)⟩
   · rw [headFields.1, headFields.2] at opTrace
     rw [List.map_append]
     exact parentTrace.append opTrace
@@ -396,8 +487,13 @@ private theorem step_cons_pq {x y : ForkedBeaconState preset}
       removed ++ (y.state.pendingConsolidations targetElectra).data.toList =
         (x.state.pendingConsolidations electra).data.toList ++ added ∧
       calls.map (·.index) = added.map (fun c => some c.sourceIndex.toNat) ∧
-      ∀ called ∈ calls, getConsolidationChurnLimit config x.state = .ok called.call.rate ∧
-        computeActivationExitEpoch preset (getCurrentEpoch x.state) = .ok called.call.first := by
+      (∀ called ∈ calls, getConsolidationChurnLimit config x.state = .ok called.call.rate ∧
+        computeActivationExitEpoch preset (getCurrentEpoch x.state) = .ok called.call.first) ∧
+      ∀ called ∈ calls, ∀ i, called.index = some i →
+        (effectiveAt x i = called.call.amount.toNat ∨ x.state.validators.data.size ≤ i) ∧
+        (called.call.epoch ≠ FAR_FUTURE_EPOCH →
+          ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch = called.call.epoch) ∧
+        called.call.epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 := by
   cases step with
   | slot ok =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
@@ -407,7 +503,7 @@ private theorem step_cons_pq {x y : ForkedBeaconState preset}
     obtain ⟨_, epoched⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
     · rw [cachedEq] at epoched
       obtain ⟨⟨removed, queue⟩, epoch, balance⟩ := epoch_cons electra epoched
-      refine ⟨[], [], removed, ?_, ?_, rfl, by simp⟩
+      refine ⟨[], [], removed, ?_, ?_, rfl, by simp, fun _ member => by cases member⟩
       · change DepartureQueueTrace _ _ []
           (run.epoched.earliestConsolidationEpoch electra)
           (run.epoched.consolidationBalanceToConsume electra)
@@ -417,7 +513,7 @@ private theorem step_cons_pq {x y : ForkedBeaconState preset}
         rw [List.append_nil]
         exact queue
     · have kept : run.epoched = writes.apply x.state := same.trans cachedEq
-      refine ⟨[], [], [], ?_, ?_, rfl, by simp⟩
+      refine ⟨[], [], [], ?_, ?_, rfl, by simp, fun _ member => by cases member⟩
       · change DepartureQueueTrace _ _ []
           (run.epoched.earliestConsolidationEpoch electra)
           (run.epoched.consolidationBalanceToConsume electra)
@@ -427,8 +523,119 @@ private theorem step_cons_pq {x y : ForkedBeaconState preset}
         simp only [kept, List.nil_append, List.append_nil]
   | block engine signed due ok =>
     obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
-    obtain ⟨-, -, calls, added, trace, appended, rates⟩ := block_cons_pq pq run.processedOk
-    exact ⟨calls, added, [], trace, by rw [List.nil_append]; exact appended.1, appended.2, rates⟩
+    obtain ⟨-, -, ⟨calls, added, trace, appended, rates, booked⟩, -⟩ :=
+      block_cons_pq pq run.processedOk
+    exact ⟨calls, added, [], trace, by rw [List.nil_append]; exact appended.1, appended.2, rates,
+      booked⟩
+
+/-- **From PQ, a run's consolidation calls book their sources.**
+
+It is `Run.consolidationQueue_pq` with one more fact for each call that names a source `i`.
+
+- Some step of the run books it: the call's amount is `i`'s effective balance at the step's
+  input, or `i` is not yet in the registry there.
+- Unless the call's epoch is the far future, `i` exits at it at the end of the run.
+- The withdrawal delay after the call's epoch fits an epoch. -/
+theorem _root_.EthLib.Consensus.Run.consolidationQueue_pq_booked {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (cap : Nat)
+    (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → ∀ rate : Gwei,
+        getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
+    ∃ (removed added : List PendingConsolidation)
+      (cons : List (IndexedDepartureCall preset config)),
+      removed ++ (y.state.pendingConsolidations (Nat.le_trans (Nat.le_trans (by decide) pq)
+          (fork_le_of_chainSteps tail.chainSteps))).data.toList =
+        (x.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList ++ added ∧
+      cons.map (·.index) = added.map (fun c => some c.sourceIndex.toNat) ∧
+      DepartureQueueTrace (x.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
+        (x.state.consolidationBalanceToConsume (Nat.le_trans (by decide) pq))
+        (cons.map (·.call))
+        (y.state.earliestConsolidationEpoch (Nat.le_trans (Nat.le_trans (by decide) pq)
+          (fork_le_of_chainSteps tail.chainSteps)))
+        (y.state.consolidationBalanceToConsume (Nat.le_trans (Nat.le_trans (by decide) pq)
+          (fork_le_of_chainSteps tail.chainSteps))) ∧
+      DepartureCallsFrom ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
+        cons ∧
+      (∀ called ∈ cons, called.call.rate.toNat ≤ cap) ∧
+      ∀ called ∈ cons, ∀ i, called.index = some i →
+        (∃ (a b : ForkedBeaconState preset) (pre : Run config checks x a)
+          (step : Step config checks a b) (rest : Run config checks b y),
+          (pre.snoc step).append rest = tail ∧
+            (effectiveAt a i = called.call.amount.toNat ∨ a.state.validators.data.size ≤ i)) ∧
+        (called.call.epoch ≠ FAR_FUTURE_EPOCH →
+          ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch = called.call.epoch) ∧
+        called.call.epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 := by
+  suffices each : ∀ {y : ForkedBeaconState preset} (tail : Run config checks x y)
+      (targetElectra : .pectra ≤ y.fork),
+      (∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+        tail.Contains step → ∀ rate : Gwei,
+          getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) →
+      ∃ (removed added : List PendingConsolidation)
+        (cons : List (IndexedDepartureCall preset config)),
+        removed ++ (y.state.pendingConsolidations targetElectra).data.toList =
+          (x.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList ++ added ∧
+        cons.map (·.index) = added.map (fun c => some c.sourceIndex.toNat) ∧
+        DepartureQueueTrace (x.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
+          (x.state.consolidationBalanceToConsume (Nat.le_trans (by decide) pq))
+          (cons.map (·.call)) (y.state.earliestConsolidationEpoch targetElectra)
+          (y.state.consolidationBalanceToConsume targetElectra) ∧
+        DepartureCallsFrom
+          ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) cons ∧
+        (∀ called ∈ cons, called.call.rate.toNat ≤ cap) ∧
+        ∀ called ∈ cons, ∀ i, called.index = some i →
+          (∃ (a b : ForkedBeaconState preset) (pre : Run config checks x a)
+            (step : Step config checks a b) (rest : Run config checks b y),
+            (pre.snoc step).append rest = tail ∧
+              (effectiveAt a i = called.call.amount.toNat ∨ a.state.validators.data.size ≤ i)) ∧
+          (called.call.epoch ≠ FAR_FUTURE_EPOCH →
+            ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch = called.call.epoch) ∧
+          called.call.epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64
+    from each tail _ rates
+  intro y tail
+  induction tail with
+  | nil =>
+    intro _ _
+    exact ⟨[], [], [], by simp, rfl, .nil _ _, by simp [DepartureCallsFrom], by simp,
+      fun _ member => by cases member⟩
+  | @snoc middle last pre step ih =>
+    intro targetElectra rates
+    have middlePq := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have middleElectra := Nat.le_trans (Nat.le_trans (show Fork.pectra ≤ Fork.pq by decide) pq)
+      (fork_le_of_chainSteps pre.chainSteps)
+    obtain ⟨firstRemoved, firstAdded, firstCons, firstQueue, firstIndex, firstTrace, firstFrom,
+      firstRates, firstBooked⟩ :=
+      ih middleElectra (fun step' contained => rates step' (.earlier contained step))
+    obtain ⟨lastCons, lastAdded, lastRemoved, lastTrace, lastQueue, lastIndex, lastSites,
+      lastBooked⟩ := step_cons_pq step middlePq middleElectra targetElectra
+    have toMiddle := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    -- The step keeps every assigned exit, since it starts at PQ.
+    have stepLife := (Run.nil.snoc step).registryLifecycle_of_pq
+      (Nat.le_trans (by decide) middlePq)
+    refine ⟨firstRemoved ++ lastRemoved, firstAdded ++ lastAdded, firstCons ++ lastCons, ?_, ?_,
+      ?_, ?_, ?_, ?_⟩
+    · rw [List.append_assoc, lastQueue, ← List.append_assoc, firstQueue, List.append_assoc]
+    · rw [List.map_append, List.map_append, firstIndex, lastIndex]
+    · simpa only [List.map_append] using firstTrace.append lastTrace
+    · intro called member
+      rcases List.mem_append.mp member with member | member
+      · exact firstFrom called member
+      · have bound := (computeActivationExitEpoch_ok_iff.mp (lastSites called member).2).2
+        omega
+    · intro called member
+      rcases List.mem_append.mp member with member | member
+      · exact firstRates called member
+      · exact rates step (.last pre step) _ (lastSites called member).1
+    · intro called member i named
+      rcases List.mem_append.mp member with member | member
+      · obtain ⟨⟨a, b, pre', step', rest', split, amount⟩, exit, fits⟩ :=
+          firstBooked called member i named
+        refine ⟨⟨a, b, pre', step', rest'.snoc step, congrArg (fun r => r.snoc step) split,
+          amount⟩, fun far => ?_, fits⟩
+        obtain ⟨w, found, same⟩ := exit far
+        obtain ⟨later, read, kept⟩ := stepLife.validators i w found
+        exact ⟨later, read, (kept.exitEpoch (by rw [same]; exact far)).trans same⟩
+      · obtain ⟨amount, exit, fits⟩ := lastBooked called member i named
+        exact ⟨⟨middle, last, pre, step, .nil, rfl, amount⟩, exit, fits⟩
 
 /-- **From PQ, a run's consolidation calls tie the queue of pending consolidations to the run.**
 
@@ -464,51 +671,8 @@ theorem _root_.EthLib.Consensus.Run.consolidationQueue_pq {x y : ForkedBeaconSta
       DepartureCallsFrom ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
         cons ∧
       ∀ called ∈ cons, called.call.rate.toNat ≤ cap := by
-  suffices each : ∀ {y : ForkedBeaconState preset} (tail : Run config checks x y)
-      (targetElectra : .pectra ≤ y.fork),
-      (∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
-        tail.Contains step → ∀ rate : Gwei,
-          getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) →
-      ∃ (removed added : List PendingConsolidation)
-        (cons : List (IndexedDepartureCall preset config)),
-        removed ++ (y.state.pendingConsolidations targetElectra).data.toList =
-          (x.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList ++ added ∧
-        cons.map (·.index) = added.map (fun c => some c.sourceIndex.toNat) ∧
-        DepartureQueueTrace (x.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
-          (x.state.consolidationBalanceToConsume (Nat.le_trans (by decide) pq))
-          (cons.map (·.call)) (y.state.earliestConsolidationEpoch targetElectra)
-          (y.state.consolidationBalanceToConsume targetElectra) ∧
-        DepartureCallsFrom
-          ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) cons ∧
-        ∀ called ∈ cons, called.call.rate.toNat ≤ cap from each tail _ rates
-  intro y tail
-  induction tail with
-  | nil =>
-    intro _ _
-    exact ⟨[], [], [], by simp, rfl, .nil _ _, by simp [DepartureCallsFrom], by simp⟩
-  | @snoc middle last pre step ih =>
-    intro targetElectra rates
-    have middlePq := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-    have middleElectra := Nat.le_trans (Nat.le_trans (show Fork.pectra ≤ Fork.pq by decide) pq)
-      (fork_le_of_chainSteps pre.chainSteps)
-    obtain ⟨firstRemoved, firstAdded, firstCons, firstQueue, firstIndex, firstTrace, firstFrom,
-      firstRates⟩ := ih middleElectra (fun step' contained => rates step' (.earlier contained step))
-    obtain ⟨lastCons, lastAdded, lastRemoved, lastTrace, lastQueue, lastIndex, lastSites⟩ :=
-      step_cons_pq step middlePq middleElectra targetElectra
-    have toMiddle := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
-    refine ⟨firstRemoved ++ lastRemoved, firstAdded ++ lastAdded, firstCons ++ lastCons, ?_, ?_,
-      ?_, ?_, ?_⟩
-    · rw [List.append_assoc, lastQueue, ← List.append_assoc, firstQueue, List.append_assoc]
-    · rw [List.map_append, List.map_append, firstIndex, lastIndex]
-    · simpa only [List.map_append] using firstTrace.append lastTrace
-    · intro called member
-      rcases List.mem_append.mp member with member | member
-      · exact firstFrom called member
-      · have bound := (computeActivationExitEpoch_ok_iff.mp (lastSites called member).2).2
-        omega
-    · intro called member
-      rcases List.mem_append.mp member with member | member
-      · exact firstRates called member
-      · exact rates step (.last pre step) _ (lastSites called member).1
+  obtain ⟨removed, added, cons, queue, index, trace, firsts, bounded, -⟩ :=
+    tail.consolidationQueue_pq_booked pq cap rates
+  exact ⟨removed, added, cons, queue, index, trace, firsts, bounded⟩
 
 end EthLib.Consensus.DirectSafety
