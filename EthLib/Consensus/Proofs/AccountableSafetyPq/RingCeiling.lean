@@ -62,13 +62,6 @@ def ringOf (s : ForkedBeaconState preset) (pq : .pq ≤ s.fork) : Finset Nat :=
   | .ok set => set.members.toFinset.image (·.toNat)
   | .error _ => ∅
 
-/-- **K1.** A key created after `x` counts at most its credits since `x`.
-
-It is S1 for positions past the registry of `x`, where the reserve at `x` is zero. -/
-def NewKeysCredited (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
-  OnWindow config checks preset fun {x y} _ _ _ _ _ _ events =>
-    ∀ j, x.state.validators.data.size ≤ j → effectiveAt y j ≤ credits j events
-
 /-- `s` is an update input of the last step of a prefix of the tail.
 
 The prefix ends with that step, and `before` is its replay.
@@ -137,6 +130,13 @@ def OnWindow (config : Config) (checks : SignatureChecks) (preset : Preset)
       A < 2 ^ 64 → (getCurrentEpoch y.state).toNat ≤ high + 1 →
       tail.balanceEvents high = .ok events → BoundedBefore tail (UInt64.ofNat A) →
       claim tail px py high (high + 1 - (getCurrentEpoch x.state).toNat) A events
+
+/-- **K1.** A key created after `x` counts at most its credits since `x`.
+
+It is S1 for positions past the registry of `x`, where the reserve at `x` is zero. -/
+def NewKeysCredited (config : Config) (checks : SignatureChecks) (preset : Preset) : Prop :=
+  OnWindow config checks preset fun {x y} _ _ _ _ _ _ events =>
+    ∀ j, x.state.validators.data.size ≤ j → effectiveAt y j ≤ credits j events
 
 /-- **S2.** The ring of a later state splits into the ring at `x`, entrants and credits.
 
@@ -246,7 +246,7 @@ def CreditsFunded (config : Config) (checks : SignatureChecks) (preset : Preset)
 While `x` holds the orbit it is the orbit's reserves at `x`.
 
 A later orbit is priced at the seats, the displaced core members, and their bands. -/
-def orbitSeatPrice (config : Config) (preset : Preset) (x : ForkedBeaconState preset)
+noncomputable def orbitSeatPrice (config : Config) (preset : Preset) (x : ForkedBeaconState preset)
     (px : .pq ≤ x.fork) (W A : Nat) (epoch : Epoch) : Nat :=
   if epoch.toNat ≤ (getCurrentEpoch x.state).toNat then reserveOf x (orbitPositions x px epoch)
   else (stakeSeen config x px).seats + entriesWithin config preset (stakeSeen config x px) W A / 2 +
