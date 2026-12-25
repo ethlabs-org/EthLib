@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingCeiling
 public import EthLib.Consensus.Proofs.StakeFall.Window
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.InactivityPerKey
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowExitsTied
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsUnwithdrawn
 -- The exit bound at a ceiling reuses the private window bounds of the departure traces.
 import all EthLib.Consensus.Proofs.AccountableSafetyPq.WindowExitsTied
 import all EthLib.Consensus.Proofs.AccountableSafetyPq.WindowExits
@@ -1304,5 +1305,125 @@ theorem key_floor_leak {g x z : ForkedBeaconState preset}
     (max (effectiveAt x j) (effectiveAt z j + charged j events + preset.upwardBand)) leakLe
   exact key_leak_le (Nat.min_le_left _ _) floor (Nat.le_refl _)
     (liveLe.trans (inactivity.trans leakScaled)) leakD
+
+/-! ## Which keys still count -/
+
+/-- Whether position `j` holds a validator without an exit. -/
+def exitFar (s : ForkedBeaconState preset) (j : Nat) : Bool :=
+  (s.state.validators.data[j]?).any (·.exitEpoch == FAR_FUTURE_EPOCH)
+
+/-- A key counts while it stays to the end, `T`, or has no exit yet. -/
+def countsIn (T : Finset Nat) (s : ForkedBeaconState preset) (j : Nat) : Bool :=
+  decide (j ∈ T) || exitFar s j
+
+/-- From Izar an assigned exit stays assigned along a run. -/
+theorem exit_set_persists {a b : ForkedBeaconState preset} (run : Run config checks a b)
+    (izar : .izar ≤ a.fork) {j : Nat} {u : Validator}
+    (atA : a.state.validators.data[j]? = some u) (set : u.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    ∃ w, b.state.validators.data[j]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
+  obtain ⟨w, found, life⟩ := (run.registryLifecycle_of_pq izar).validators j u atA
+  exact ⟨w, found, by rw [life.exitEpoch set]; exact set⟩
+
+/-- A key outside `T` whose exit is set at a run's start counts at none of its steps. -/
+theorem Run.liveEntries_eq_zero_of_set {n y : ForkedBeaconState preset}
+    (run : Run config checks n y) (izar : .izar ≤ n.fork) (T : Finset Nat) {j : Nat}
+    (outside : j ∉ T) {u : Validator} (atN : n.state.validators.data[j]? = some u)
+    (set : u.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    run.liveEntries (countsIn T) j = 0 := by
+  induction run with
+  | nil => rfl
+  | @snoc m o pre step ih =>
+    obtain ⟨w, atO, setO⟩ := exit_set_persists (pre.snoc step) izar atN set
+    have dead : countsIn T o j = false := by
+      simp [countsIn, exitFar, outside, atO, setO]
+    simp [Run.liveEntries, ih, dead]
+
+open Apriori.Internal in
+/-- On a run to a state where `j` has no exit, every step counts `j`. -/
+theorem Run.liveDebits_of_far {x z : ForkedBeaconState preset} (high : Nat)
+    (T : Finset Nat) (j : Nat) (run : Run config checks x z) (izar : .izar ≤ x.fork)
+    (inside : j < x.state.validators.data.size)
+    {v : Validator} (atZ : z.state.validators.data[j]? = some v)
+    (far : v.exitEpoch = FAR_FUTURE_EPOCH)
+    {before : List (BalanceEvent preset)} (ok : run.balanceEvents high = .ok before) :
+    run.liveDebits high (countsIn T) j = (before.map (penaltyDebit j)).sum := by
+  induction run generalizing v before with
+  | nil =>
+    cases ok
+    rfl
+  | @snoc m n pre step ih =>
+    have izarM : .izar ≤ m.fork := Nat.le_trans izar (fork_le_of_chainSteps pre.chainSteps)
+    -- No exit at `n`, so none at `m` either.
+    obtain ⟨u, atM⟩ : ∃ u, m.state.validators.data[j]? = some u :=
+      ⟨_, Array.getElem?_eq_getElem
+        (Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps))⟩
+    have farM : u.exitEpoch = FAR_FUTURE_EPOCH := by
+      by_contra set
+      obtain ⟨w, atN, setN⟩ := exit_set_persists (Run.nil.snoc step) izarM atM set
+      rw [atZ, Option.some.injEq] at atN
+      subst atN
+      exact setN far
+    simp only [Run.balanceEvents, bind_ok_iff] at ok
+    obtain ⟨prior, priorOk, last⟩ := ok
+    have prev := ih atM farM priorOk
+    have here : countsIn T n j = true := by
+      simp [countsIn, exitFar, atZ, far]
+    simp only [Run.liveDebits, prev, here, true_and]
+    split at last
+    · rename_i within
+      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at last
+      obtain ⟨added, addedOk, rfl⟩ := last
+      simp [within, Step.penaltyDebitAt, addedOk, List.map_append, List.sum_append]
+    · rename_i outside
+      simp only [pure, Except.pure, Except.ok.injEq] at last
+      subst last
+      simp [outside]
+
+theorem partials_append (i : Nat) (one two : List (BalanceEvent preset)) :
+    StakeFall.partials i (one ++ two) = StakeFall.partials i one + StakeFall.partials i two := by
+  simp [StakeFall.partials, List.map_append, List.sum_append]
+
+/-- A steady key at `x` is a validator there: active, unslashed and without an exit. -/
+theorem mem_steady {x : ForkedBeaconState preset} {j : Nat} (member : j ∈ steady x) :
+    j < x.state.validators.data.size ∧ ∃ v, x.state.validators.data[j]? = some v ∧
+      isActiveValidator v (getCurrentEpoch x.state) = true ∧ v.slashed = false ∧
+      v.exitEpoch = FAR_FUTURE_EPOCH := by
+  obtain ⟨range, held⟩ := Finset.mem_filter.mp member
+  refine ⟨Finset.mem_range.mp range, ?_⟩
+  cases found : x.state.validators.data[j]? with
+  | none => simp [found] at held
+  | some v =>
+    simp only [found, Option.any_some, Bool.and_eq_true, Bool.not_eq_true',
+      beq_iff_eq] at held
+    exact ⟨v, rfl, held.1.1, held.1.2, held.2⟩
+
+/-- A steady key at `x` that is not active at `y` has an exit there, by the epoch of `y`.
+
+The exit lands after the epoch of `x` and the lookahead. -/
+theorem steady_leaver_exit (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {fork : Fork} (pq : .pq ≤ fork)
+    {xs ys : BeaconState preset fork} (tail : Run config checks ⟨fork, xs⟩ ⟨fork, ys⟩)
+    {j : Nat} (member : j ∈ steady ⟨fork, xs⟩) (leaves : activeAt ⟨fork, ys⟩ j = false) :
+    ∃ v w, xs.validators.data[j]? = some v ∧ v.exitEpoch = FAR_FUTURE_EPOCH ∧
+      ys.validators.data[j]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      (getCurrentEpoch xs).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < w.exitEpoch.toNat ∧
+      w.exitEpoch.toNat ≤ (getCurrentEpoch ys).toNat := by
+  obtain ⟨inside, v, atX, active, -, far⟩ := mem_steady member
+  have leaver : j ∈ leavers ⟨fork, xs⟩ ⟨fork, ys⟩ := by
+    refine Finset.mem_filter.mpr ⟨Finset.mem_range.mpr inside, ?_, by simp [leaves]⟩
+    simp [activeAt, atX, active]
+  obtain ⟨w, atY, exitLe⟩ := leaver_exit tail pq leaver
+  have bound := getCurrentEpoch_succ_lt_farFuture twoSlots ys
+  have set : w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
+    intro same
+    have := UInt64.le_iff_toNat_le.mp exitLe
+    rw [same] at this
+    omega
+  have activated : v.activationEpoch ≤ getCurrentEpoch xs := by
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+    exact active.1
+  exact ⟨v, w, atX, far, atY, set,
+    exit_after_lookahead window twoSlots pq tail atX far activated atY set,
+    UInt64.le_iff_toNat_le.mp exitLe⟩
 
 end EthLib.Consensus.DirectSafety
