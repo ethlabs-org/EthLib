@@ -2625,6 +2625,70 @@ theorem Run.pendingConsolidation_sources {g x : ForkedBeaconState preset}
     PendingSources x.state :=
   (run.queueInside genesis delay).2
 
+/-- Kept withdrawable epochs compose when the first part keeps each assigned exit. -/
+private theorem WithdrawalKept.trans_finite {f g h : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset g} {u : BeaconState preset h} (one : WithdrawalKept s t)
+    (two : WithdrawalKept t u) (life : FiniteExitLifecycle s t) : WithdrawalKept s u := by
+  intro i v found assigned
+  obtain ⟨w, middle, bound, exact⟩ := one i v found assigned
+  obtain ⟨w', middle', kept⟩ := life.validators i v found assigned
+  have same : w' = w := Option.some.inj (middle'.symm.trans middle)
+  subst w'
+  obtain ⟨z, final, bound', exact'⟩ :=
+    two i w middle (by rw [kept.exitEpoch assigned]; exact assigned)
+  refine ⟨z, final, UInt64.le_trans bound bound', fun unslashed => ?_⟩
+  obtain ⟨between, later⟩ := exact' unslashed
+  obtain ⟨first, earlier⟩ := exact between
+  exact ⟨first, later.trans earlier⟩
+
+/-- **From PQ, a slot keeps the withdrawable epoch of each validator with an assigned exit.**
+
+The epoch may only raise it, and then the validator is slashed at the slot's end.
+
+A validator unslashed at the end was unslashed at the start, with the same withdrawable epoch. -/
+theorem _root_.EthLib.Consensus.Step.slot_withdrawalKept {m n : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks m = .ok n) (pq : .pq ≤ m.fork) :
+    ∀ (i : Nat) (v : Validator), m.state.validators.data[i]? = some v →
+      v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+      ∃ w, n.state.validators.data[i]? = some w ∧ v.withdrawableEpoch ≤ w.withdrawableEpoch ∧
+        (w.slashed = false → v.slashed = false ∧ w.withdrawableEpoch = v.withdrawableEpoch) := by
+  have electra : .pectra ≤ m.fork := Nat.le_trans (by decide) pq
+  obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+  obtain rfl := processUpgrades_eq_of_pq (forked := ⟨m.fork, advanced⟩) pq upgraded
+  obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
+  obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+  -- Each epoch stage keeps the withdrawable epochs and the assigned exits.
+  have epochKept : WithdrawalKept run.cached run.epoched ∧
+      FiniteExitLifecycle run.cached run.epoched := by
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := processEpochIfLastSlot_cases run.epochedOk
+    · refine (processEpoch_trace epochedOk).transport
+        (fun a b => WithdrawalKept a b ∧ FiniteExitLifecycle a b)
+        (fun _ => ⟨.of_data, .refl _⟩)
+        (fun one two => ⟨one.1.trans_finite two.1 one.2, one.2.trans two.2⟩) ?_
+      intro k _ a b computed
+      have edge := EpochStage.action_cases.mp computed
+      by_cases pass : k = .pendingConsolidations
+      · subst pass
+        simp only [EpochStage.Edge, electra, ↓reduceDIte] at edge
+        -- The pass keeps every field of the registry but the effective balance.
+        have registry := (processPendingConsolidations_kept edge).1
+        refine ⟨fun i v found _ => ?_, Nat.le_of_eq (by rw [registry.size_eq]),
+          fun i v found _ => ?_⟩
+        · obtain ⟨w, read, same⟩ := registry.lookup found
+          obtain ⟨-, -, withdrawable, slashed⟩ := fields_of_withoutEffective same
+          exact ⟨w, read, UInt64.le_of_eq withdrawable.symm,
+            fun unslashed => ⟨by rw [← slashed]; exact unslashed, withdrawable⟩⟩
+        · obtain ⟨w, read, same⟩ := registry.lookup found
+          obtain ⟨activation, exit, -, -⟩ := fields_of_withoutEffective same
+          exact ⟨w, read, ⟨fun _ => activation, fun _ => exit⟩⟩
+      · have frame := edge.withdrawalFrame electra pass
+        exact ⟨frame.2.2.1, frame.2.1⟩
+    · rw [same]
+      exact ⟨.of_data, .refl _⟩
+  intro i v found assigned
+  have atCached : run.cached.validators.data[i]? = some v := by rw [cachedEq]; exact found
+  exact epochKept.1 i v atCached assigned
+
 /-- From Electra, registry updates preserve the withdrawable epoch of an assigned exit. -/
 theorem processRegistryUpdates_withdrawableEpoch_of_assigned
     -- A preset, a fork, a configuration, and the states before and after.
