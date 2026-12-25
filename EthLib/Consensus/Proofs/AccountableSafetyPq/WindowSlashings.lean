@@ -556,6 +556,86 @@ theorem Run.rewardCredits_le_epochs {x y : ForkedBeaconState preset}
 
 /-! ## The proposer credits of a block, at any weight per target epoch -/
 
+/-! ## Proposer credits over a run, one drop per epoch crossed -/
+
+/-- **From PQ, a step quantity paid by a block's flags telescopes, one drop per epoch.**
+
+It is `Run.stepSum_le_flags_of` with a drop bound that depends on the epoch it leaves.
+
+The previous list that a slot drops is bounded at the slot's input, by the epoch of that input.
+
+Only the inputs of steps are read. -/
+theorem Run.stepSum_le_flags_epochs {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork)
+    (q : (z y : ForkedBeaconState preset) → Step config checks z y → Nat)
+    (base : ForkedBeaconState preset → Epoch → Nat → Nat) (count : Nat) (L : Nat → Nat)
+    (slotZero : ∀ {z w : ForkedBeaconState preset} (ok : advanceSlotAcross config checks z = .ok w),
+      q z w (Step.slot ok) = 0)
+    (reads : ForkedBeaconState preset → Prop)
+    (paid : ∀ {f : Fork} {s t : BeaconState preset f} {engine : ExecutionEngine preset f}
+      {signed : SignedBeaconBlock preset f} {due : upgradeDue config ⟨f, s⟩ = false}
+      {ok : applySignedBlock config checks engine s signed true = .ok t} (_pqF : .pq ≤ f),
+      reads ⟨f, s⟩ →
+      q ⟨f, s⟩ ⟨f, t⟩ (Step.block engine signed due ok) * 448 +
+          flagPotential base ⟨f, s⟩ count ≤ flagPotential base ⟨f, t⟩ count)
+    (slot : ∀ {z w : ForkedBeaconState preset}
+      (_ok : advanceSlotAcross config checks z = .ok w) (_pqZ : .pq ≤ z.fork),
+      reads z → ParticipationMatches z.state →
+      ∃ d, flagPotential base z count ≤ flagPotential base w count + d ∧
+        d ≤ previousFlagPotential base z count ∧ (epochAt w = epochAt z → d = 0))
+    (held : ∀ {m n : ForkedBeaconState preset} (pre : Run config checks x m)
+      (step : Step config checks m n) (rest : Run config checks n y),
+      (pre.snoc step).append rest = run →
+      reads m ∧ ParticipationMatches m.state ∧ previousFlagPotential base m count ≤ L (epochAt m)) :
+    Run.stepSum q run * 448 + flagPotential base x count ≤
+      flagPotential base y count +
+        ∑ k ∈ Finset.range (epochAt y - epochAt x), L (epochAt x + k) := by
+  induction run with
+  | nil => simp [Run.stepSum]
+  | @snoc z w pre step ih =>
+    have prior := ih fun pre' step' rest' same =>
+      held pre' step' (rest'.snoc step) (by rw [← same]; rfl)
+    have pqZ : .pq ≤ z.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    obtain ⟨readsZ, sizedZ, boundZ⟩ := held pre step .nil rfl
+    have xz := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have zwEpoch := UInt64.le_iff_toNat_le.mp
+      (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
+    simp only [Run.stepSum]
+    cases step with
+    | @block f s t engine signed due ok =>
+      have paidStep := @paid f s t engine signed due ok pqZ readsZ
+      have same : epochAt (⟨f, t⟩ : ForkedBeaconState preset) = epochAt ⟨f, s⟩ := by
+        obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+        simp only [epochAt, getCurrentEpoch, (frame_processBlock blockRun.processedOk).slot]
+      rw [same]
+      generalize q _ _ (Step.block engine signed due ok) = A at paidStep ⊢
+      generalize flagPotential base (⟨f, s⟩ : ForkedBeaconState preset) count = R0 at paidStep prior
+      generalize flagPotential base (⟨f, t⟩ : ForkedBeaconState preset) count = R1 at paidStep ⊢
+      generalize Run.stepSum q pre = B at prior ⊢
+      generalize ∑ k ∈ Finset.range (epochAt (⟨f, s⟩ : ForkedBeaconState preset) - epochAt x),
+        L (epochAt x + k) = E at prior ⊢
+      generalize flagPotential base x count = F at prior ⊢
+      calc (B + A) * 448 + F = (B * 448 + F) + A * 448 := by ring
+        _ ≤ (R0 + E) + A * 448 := Nat.add_le_add_right prior _
+        _ = (A * 448 + R0) + E := by ring
+        _ ≤ R1 + E := Nat.add_le_add_right paidStep _
+    | slot ok =>
+      obtain ⟨d, drop, small, zero⟩ := slot ok pqZ readsZ sizedZ
+      have succ := (Step.slot ok).chainStep.epoch_le_succ
+      rw [slotZero ok, Nat.add_zero]
+      by_cases moved : epochAt w = epochAt z
+      · rw [zero moved] at drop
+        rw [moved]
+        omega
+      · have before : epochAt x ≤ epochAt z := xz
+        have count' : epochAt w - epochAt x = (epochAt z - epochAt x) + 1 := by
+          have : epochAt w = epochAt z + 1 := by simp only [epochAt] at moved succ ⊢; omega
+          omega
+        have more : ∑ k ∈ Finset.range (epochAt w - epochAt x), L (epochAt x + k) =
+            ∑ k ∈ Finset.range (epochAt z - epochAt x), L (epochAt x + k) + L (epochAt z) := by
+          simp only [count', Finset.sum_range_succ, Nat.add_sub_cancel' before]
+        omega
+
 end EthLib.Consensus.DirectSafety
 
 namespace EthLib.Consensus
@@ -768,5 +848,85 @@ namespace EthLib.Consensus.DirectSafety
 open Base StakeFall Models.Network
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+
+/-! ## Proposer credits over a run, one drop per epoch crossed -/
+
+/-- **From PQ, a step quantity paid by a block's flags telescopes, one drop per epoch.**
+
+It is `Run.stepSum_le_flags_of` with a drop bound that depends on the epoch it leaves.
+
+The previous list that a slot drops is bounded at the slot's input, by the epoch of that input.
+
+Only the inputs of steps are read. -/
+theorem Run.stepSum_le_flags_epochs {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork)
+    (q : (z y : ForkedBeaconState preset) → Step config checks z y → Nat)
+    (base : ForkedBeaconState preset → Epoch → Nat → Nat) (count : Nat) (L : Nat → Nat)
+    (slotZero : ∀ {z w : ForkedBeaconState preset} (ok : advanceSlotAcross config checks z = .ok w),
+      q z w (Step.slot ok) = 0)
+    (reads : ForkedBeaconState preset → Prop)
+    (paid : ∀ {f : Fork} {s t : BeaconState preset f} {engine : ExecutionEngine preset f}
+      {signed : SignedBeaconBlock preset f} {due : upgradeDue config ⟨f, s⟩ = false}
+      {ok : applySignedBlock config checks engine s signed true = .ok t} (_pqF : .pq ≤ f),
+      reads ⟨f, s⟩ →
+      q ⟨f, s⟩ ⟨f, t⟩ (Step.block engine signed due ok) * 448 +
+          flagPotential base ⟨f, s⟩ count ≤ flagPotential base ⟨f, t⟩ count)
+    (slot : ∀ {z w : ForkedBeaconState preset}
+      (_ok : advanceSlotAcross config checks z = .ok w) (_pqZ : .pq ≤ z.fork),
+      reads z → ParticipationMatches z.state →
+      ∃ d, flagPotential base z count ≤ flagPotential base w count + d ∧
+        d ≤ previousFlagPotential base z count ∧ (epochAt w = epochAt z → d = 0))
+    (held : ∀ {m n : ForkedBeaconState preset} (pre : Run config checks x m)
+      (step : Step config checks m n) (rest : Run config checks n y),
+      (pre.snoc step).append rest = run →
+      reads m ∧ ParticipationMatches m.state ∧ previousFlagPotential base m count ≤ L (epochAt m)) :
+    Run.stepSum q run * 448 + flagPotential base x count ≤
+      flagPotential base y count +
+        ∑ k ∈ Finset.range (epochAt y - epochAt x), L (epochAt x + k) := by
+  induction run with
+  | nil => simp [Run.stepSum]
+  | @snoc z w pre step ih =>
+    have prior := ih fun pre' step' rest' same =>
+      held pre' step' (rest'.snoc step) (by rw [← same]; rfl)
+    have pqZ : .pq ≤ z.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    obtain ⟨readsZ, sizedZ, boundZ⟩ := held pre step .nil rfl
+    have xz := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have zwEpoch := UInt64.le_iff_toNat_le.mp
+      (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
+    simp only [Run.stepSum]
+    cases step with
+    | @block f s t engine signed due ok =>
+      have paidStep := @paid f s t engine signed due ok pqZ readsZ
+      have same : epochAt (⟨f, t⟩ : ForkedBeaconState preset) = epochAt ⟨f, s⟩ := by
+        obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+        simp only [epochAt, getCurrentEpoch, (frame_processBlock blockRun.processedOk).slot]
+      rw [same]
+      generalize q _ _ (Step.block engine signed due ok) = A at paidStep ⊢
+      generalize flagPotential base (⟨f, s⟩ : ForkedBeaconState preset) count = R0 at paidStep prior
+      generalize flagPotential base (⟨f, t⟩ : ForkedBeaconState preset) count = R1 at paidStep ⊢
+      generalize Run.stepSum q pre = B at prior ⊢
+      generalize ∑ k ∈ Finset.range (epochAt (⟨f, s⟩ : ForkedBeaconState preset) - epochAt x),
+        L (epochAt x + k) = E at prior ⊢
+      generalize flagPotential base x count = F at prior ⊢
+      calc (B + A) * 448 + F = (B * 448 + F) + A * 448 := by ring
+        _ ≤ (R0 + E) + A * 448 := Nat.add_le_add_right prior _
+        _ = (A * 448 + R0) + E := by ring
+        _ ≤ R1 + E := Nat.add_le_add_right paidStep _
+    | slot ok =>
+      obtain ⟨d, drop, small, zero⟩ := slot ok pqZ readsZ sizedZ
+      have succ := (Step.slot ok).chainStep.epoch_le_succ
+      rw [slotZero ok, Nat.add_zero]
+      by_cases moved : epochAt w = epochAt z
+      · rw [zero moved] at drop
+        rw [moved]
+        omega
+      · have before : epochAt x ≤ epochAt z := xz
+        have count' : epochAt w - epochAt x = (epochAt z - epochAt x) + 1 := by
+          have : epochAt w = epochAt z + 1 := by simp only [epochAt] at moved succ ⊢; omega
+          omega
+        have more : ∑ k ∈ Finset.range (epochAt w - epochAt x), L (epochAt x + k) =
+            ∑ k ∈ Finset.range (epochAt z - epochAt x), L (epochAt x + k) + L (epochAt z) := by
+          simp only [count', Finset.sum_range_succ, Nat.add_sub_cancel' before]
+        omega
 
 end EthLib.Consensus.DirectSafety
