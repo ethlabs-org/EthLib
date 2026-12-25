@@ -1253,4 +1253,56 @@ theorem Run.slashingFalls_le_flip {g x y : ForkedBeaconState preset}
       · exact .inl zero
       · exact .inr ⟨a, b, s, .earlier inPre step, flip, le⟩
 
+/-! ## One key from `x` to a state where it still counts -/
+
+/-- The quotient of the inactivity penalty from PQ is the one the floor reads. -/
+theorem inactivityQuotient_eq :
+    inactivityQuotient preset config =
+      config.INACTIVITY_SCORE_BIAS.toNat * preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat :=
+  rfl
+
+/-- **A key's floor at `x`, net of its leak, fits its value at a later state `z`.**
+
+The key still exits after `z`, whose registry is within its limit.
+
+Its value at `z` is its effective balance there, its charges on the way and one upward band.
+
+Its live inactivity penalties come off the floor, and the leak on its effective balance at `x`
+comes on top. -/
+theorem key_floor_leak {g x z : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (run : Run config checks x z) (pq : .pq ≤ x.fork)
+    (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (within : z.state.RegistryWithinLimit) {high : Nat}
+    (cover : (getCurrentEpoch z.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events)
+    (live : ForkedBeaconState preset → Nat → Bool)
+    {j : Nat} (inside : j < x.state.validators.data.size)
+    (stays : ∀ w, z.state.validators.data[j]? = some w → getCurrentEpoch z.state < w.exitEpoch)
+    {b L : Nat} (scored : ScoresAtMost b x)
+    (leakLe : leakSum config b (epochAt z - epochAt x) ≤ L)
+    (leakD : L ≤ inactivityQuotient preset config) :
+    min (effectiveAt x j) (min (actualBalanceAt x j) (capAt x j)) *
+        inactivityQuotient preset config +
+      run.liveEntries live j * inactivityQuotient preset config ≤
+    (effectiveAt z j + charged j events + preset.upwardBand) * inactivityQuotient preset config +
+      effectiveAt x j * L := by
+  have floor := steady_floor genesis history run pq caps bands within cover replayed inside stays
+  have peak : ∀ {m n : ForkedBeaconState preset} (pre : Run config checks x m)
+      (step : Step config checks m n) (rest : Run config checks n z),
+      (pre.snoc step).append rest = run →
+        effectiveAt m j ≤
+          max (effectiveAt x j) (effectiveAt z j + charged j events + preset.upwardBand) := by
+    intro m n pre step rest same
+    exact effectiveAt_le_peak genesis history pre ((Run.nil.snoc step).append rest) pq caps bands
+      within cover (by rw [← Run.snoc_append_eq, same]; exact replayed) inside stays
+  have inactivity := Run.keyInactivity_mul_le genesis history run pq lookahead inside scored peak
+  have liveLe := Nat.mul_le_mul_right (inactivityQuotient preset config)
+    (Run.liveEntries_le_keyInactivity live j run)
+  have leakScaled := Nat.mul_le_mul_left
+    (max (effectiveAt x j) (effectiveAt z j + charged j events + preset.upwardBand)) leakLe
+  exact key_leak_le (Nat.min_le_left _ _) floor (Nat.le_refl _)
+    (liveLe.trans (inactivity.trans leakScaled)) leakD
+
 end EthLib.Consensus.DirectSafety
