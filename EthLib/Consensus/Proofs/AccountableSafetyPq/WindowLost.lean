@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingCeiling
 public import EthLib.Consensus.Proofs.StakeFall.Window
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.InactivityPerKey
 
 /-!
 # What the total active stake of a window can lose
@@ -230,5 +231,114 @@ theorem le_paidWithin_of_penalties {P Q S root : Nat} {o : StakeSeen} {W A : Nat
     ring
   have more := Nat.mul_le_mul_right (all + all / q + 1) (Nat.le_of_succ_le big)
   omega
+
+open Apriori.Internal in
+/-- **`Run.penaltyDebits_inactivity` with the floor on the total only before the end.**
+
+Each step reads the total at its input, so the end of the run never prices a debit.
+
+So `FlooredBefore`, which leaves out the end, is enough. -/
+theorem Run.penaltyDebits_inactivity_before {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {high : Nat} {events : List (BalanceEvent preset)}
+    (replayed : run.balanceEvents high = .ok events)
+    (S : Finset Nat) (inside : ∀ j ∈ S, j < x.state.validators.data.size)
+    (wellFormed : AttestingSetsWellFormed x.state)
+    {E O T U : Nat} (positive : 0 < T)
+    (indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest → m.state.RegistryIndexable)
+    (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest →
+      ∑ j ∈ S, eligibleWeight m.state j ≤ E)
+    (orbitLe : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        orbitWeight m.state set S ≤ O)
+    (floor : FlooredBefore run T)
+    (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    ∑ j ∈ S, (events.map (penaltyDebit j)).sum ≤
+      (epochAt y - epochAt x) *
+          (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) +
+        run.inactivityPenalties S := by
+  induction run generalizing events with
+  | nil =>
+    cases replayed
+    simp
+  | @snoc m z pre step ih =>
+    have forkM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have xm := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have mz := UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨earlier, earlierOk, last⟩ := replayed
+    -- The step reads the total at `m`, the end of a strict prefix.
+    have floorM : ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat :=
+      floor pre step .nil rfl
+    have prior := ih earlierOk (fun pre' rest' same => indexable pre' (rest'.snoc step)
+      (by rw [same]; rfl)) (fun pre' rest' same => weight pre' (rest'.snoc step)
+      (by rw [same]; rfl)) (fun pre' rest' same => orbitLe pre' (rest'.snoc step)
+      (by rw [same]; rfl)) (fun pre' s rest' same => floor pre' s (rest'.snoc step)
+      (by subst same; rfl)) (fun pre' rest' same => uplift pre' (rest'.snoc step)
+      (by rw [same]; rfl))
+    have sumSnoc : (pre.snoc step).inactivityPenalties S =
+        pre.inactivityPenalties S + ∑ j ∈ S, Step.inactivityPenalty j step := rfl
+    rw [sumSnoc]
+    have grow : (epochAt m - epochAt x) *
+          (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) ≤
+        (epochAt z - epochAt x) *
+          (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) :=
+      Nat.mul_le_mul_right _ (by simp only [epochAt]; omega)
+    split at last
+    swap
+    · simp only [pure, Except.pure, Except.ok.injEq] at last
+      subst last
+      omega
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at last
+    obtain ⟨added, addedOk, rfl⟩ := last
+    simp only [List.map_append, List.sum_append, Finset.sum_add_distrib]
+    cases step with
+    | block engine signed due ok =>
+      have free := Step.block_balanceEvents_no_penalties addedOk
+      have zero : ∀ j, (added.map (penaltyDebit j)).sum = 0 := fun j =>
+        List.sum_eq_zero fun _ member => by
+          obtain ⟨e, inside, rfl⟩ := List.mem_map.mp member
+          simp [penaltyDebit, (free e inside).1, (free e inside).2]
+      simp only [zero, Finset.sum_const_zero, Nat.add_zero]
+      omega
+    | slot ok =>
+      rcases slot_events_pq ok forkM addedOk with
+        rfl | ⟨cached, post, cachedOk, replayOk, rfl, next⟩
+      · simp only [List.map_nil, List.sum_nil, Finset.sum_const_zero, Nat.add_zero]
+        omega
+      have split : pre.snoc (Step.slot ok) = pre.append (Run.nil.snoc (Step.slot ok)) := rfl
+      have sizes := registryGrows_of_chainSteps pre.chainSteps
+      have wellM := pre.attestingSetsWellFormed lookahead wellFormed
+      have priced := epochReplay_penaltyDebits_entries (checks := checks) forkM lookahead
+        cachedOk replayOk wellM (indexable pre _ split) S
+        (fun j member => Nat.lt_of_lt_of_le (inside j member) sizes)
+        (weight pre _ split) (orbitLe pre _ split forkM) floorM positive
+        (uplift pre _ split forkM)
+      obtain ⟨weights, -⟩ := pq_penalty_constants (preset := preset) (config := config) forkM
+      simp only [weights] at priced
+      have key : ∑ j ∈ S, (post.2.map (penaltyDebit j)).sum ≤
+          flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T +
+            ∑ j ∈ S, inactivityEntryAt config cached j := priced
+      have entries : ∑ j ∈ S, Step.inactivityPenalty j (Step.slot ok) =
+          ∑ j ∈ S, inactivityEntryAt config cached j := by
+        simp [Step.inactivityPenalty, ← next, cachedOk]
+      have more : (epochAt m - epochAt x) *
+            (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) +
+            (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) =
+          (epochAt z - epochAt x) *
+            (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) := by
+        rw [← Nat.succ_mul]
+        congr 1
+        rw [← next]
+        simp only [epochAt] at xm ⊢
+        omega
+      omega
 
 end EthLib.Consensus.DirectSafety
