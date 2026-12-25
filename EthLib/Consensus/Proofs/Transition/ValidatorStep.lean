@@ -2128,8 +2128,7 @@ private theorem CapStepR.exit {f : Fork} {s t : BeaconState preset f}
         rfl
       obtain ⟨old, read, assigned, active⟩ := held witness entry
         (by simpa [BeaconState.putValidator, queueSame] using member)
-      have epochSame : getCurrentEpoch queued = getCurrentEpoch s := by
-        rw [getCurrentEpoch, getCurrentEpoch, (frame_exitEpochAndUpdateChurnAtFork queue).slot]
+      have epochSame := (frame_exitEpochAndUpdateChurnAtFork queue).epochs.1
       have later := fun reach => UInt64.le_trans (active reach) (UInt64.le_of_eq epochSame.symm)
       by_cases equal : entry.validatorIndex.toNat = i.toNat
       · have eq := Option.some.inj ((getValidator_eq_ok_iff.mp found).symm.trans (equal ▸ read))
@@ -2233,16 +2232,14 @@ private theorem CapStep.slash
       (fun slashed _ => Bool.noConfusion (slashed.symm.trans unslashed))
       (fun delay _ _ => ⟨assigned delay, by
         have sum := Base.Uint64.addChecked_ok_iff.mp summed
-        have epoch : getCurrentEpoch exitedState = getCurrentEpoch s := by
-          rw [getCurrentEpoch, getCurrentEpoch, (frame_initiateValidatorExit exited).slot]
+        have epoch := (frame_initiateValidatorExit exited).epochs.1
         change (getCurrentEpoch exitedState).toNat + _ ≤
           (max v.withdrawableEpoch withdrawal).toNat
         rw [epoch, UInt64.toNat_max]
         omega⟩)
       (retired := by
         intro assigned flag withdrawn
-        have epochSame : getCurrentEpoch exitedState = getCurrentEpoch s := by
-          rw [getCurrentEpoch, getCurrentEpoch, (frame_initiateValidatorExit exited).slot]
+        have epochSame := (frame_initiateValidatorExit exited).epochs.1
         rw [epochSame] at withdrawn
         obtain ⟨old, read, unchanged | ⟨far, queued, epoch, withdrawal', queue, add, written⟩⟩ :=
           initiateValidatorExit_ok exited
@@ -2662,12 +2659,9 @@ private theorem CapStep.registryElectra
       -- Under those two conditions, the scheduled keys keep their activation reserve.
       (s.finalizedCheckpoint.epoch < FAR_FUTURE_EPOCH → UnassignedEligibleBalance s →
         ScheduledFree s → ScheduledFree t) := by
-  simp only [updateRegistryEntryElectra, bind_ok_iff, liftAccessor_ok] at ok
-  obtain ⟨v, found, ok⟩ := ok
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor_ok] at ok
-    obtain ⟨_, _, set⟩ := ok
-    refine ⟨CapStep.setValidatorAt found (by exact UInt64.le_refl _)
+  obtain ⟨v, found, ⟨queued, _, -, set⟩ | ⟨-, -, _, -, exited⟩ | ⟨-, -, eligible, set⟩ |
+      ⟨-, -, -, rfl⟩⟩ := updateRegistryEntryElectra_steps ok
+  · refine ⟨CapStep.setValidatorAt found (by exact UInt64.le_refl _)
       (by exact id) set, ?_, (fun _ held =>
         held.transfer (.setValidatorAt found set ⟨fun _ => rfl, fun _ => rfl⟩)
           (by obtain ⟨_, rfl⟩ := setValidatorAt_ok set; exact UInt64.le_refl _)
@@ -2678,7 +2672,6 @@ private theorem CapStep.registryElectra
       intro pending
       obtain ⟨_, _, unslashed⟩ := held i v (getValidatorAt_eq_ok_iff.mp found) pending
       refine ⟨pending, UInt64.le_refl _, fun _ => ?_, unslashed⟩
-      have queued : isEligibleForActivationQueue preset f v = true := by assumption
       simp only [isEligibleForActivationQueue, Bool.and_eq_true, beq_iff_eq] at queued
       split at queued
       · exact UInt64.le_trans activation (of_decide_eq_true queued.2)
@@ -2686,31 +2679,25 @@ private theorem CapStep.registryElectra
     · intro _ _ candidate
       exact preKeyCharge_setValidatorAt candidate found set rfl rfl id
         (fun pending assigned => (assigned pending).elim)
-  split at ok
-  · simp only [bind_ok_iff, liftAccessor_ok] at ok
-    obtain ⟨_, _, exited⟩ := ok
-    exact ⟨(CapStepR.exit exited).1, (fun _ => (CapStepR.exit exited).2.1),
+  · exact ⟨(CapStepR.exit exited).1, (fun _ => (CapStepR.exit exited).2.1),
       (CapStepR.exit (config := config) exited).2.2.1,
       fun _ _ => (CapStepR.exit (config := config) exited).2.2.2.1,
       fun _ _ => (CapStepR.exit (config := config) exited).2.2.2.2⟩
-  split at ok
-  · have set := liftAccessor_ok.mp ok
-    refine ⟨CapStep.setValidatorAt found (by exact UInt64.le_refl _) (by exact id) set
+  · refine ⟨CapStep.setValidatorAt found (by exact UInt64.le_refl _) (by exact id) set
       (assigned := fun assigned => (assigned (activationEpoch_of_isEligibleForActivation
-        (by assumption))).elim), ?_, (fun _ held =>
+        eligible)).elim), ?_, (fun _ held =>
           held.transfer (.setValidatorAt found set
             ⟨fun assigned => (assigned (activationEpoch_of_isEligibleForActivation
-              (by assumption))).elim, fun _ => rfl⟩)
+              eligible)).elim, fun _ => rfl⟩)
             (by obtain ⟨_, rfl⟩ := setValidatorAt_ok set; exact UInt64.le_refl _)
             (by obtain ⟨_, rfl⟩ := setValidatorAt_ok set; exact fun _ _ => id)), ?_, ?_⟩
     · intro _ held
       apply held.setValidatorAt found set
       intro _
-      have pending := activationEpoch_of_isEligibleForActivation (by assumption)
+      have pending := activationEpoch_of_isEligibleForActivation eligible
       obtain ⟨_, eligible, unslashed⟩ := held i v (getValidatorAt_eq_ok_iff.mp found) pending
       exact ⟨pending, UInt64.le_refl _, eligible, unslashed⟩
     · intro held finite candidate
-      have eligible : isEligibleForActivation s v = true := by assumption
       have pending := activationEpoch_of_isEligibleForActivation eligible
       apply preKeyCharge_setValidatorAt candidate found set rfl rfl
         (fun assigned => (assigned pending).elim)
@@ -2724,7 +2711,6 @@ private theorem CapStep.registryElectra
       rw [equal] at strict
       omega
     · intro finite funded held
-      have eligible : isEligibleForActivation s v = true := by assumption
       have pending := activationEpoch_of_isEligibleForActivation eligible
       apply held.setValidatorAt set
       intro _ _
@@ -2739,7 +2725,7 @@ private theorem CapStep.registryElectra
         rw [equal] at strict
         omega
       exact ⟨minimum notFar, fun _ => ⟨b, read, low⟩, unslashed⟩
-  · cases ok; exact ⟨CapStepR.refl _, fun _ => id, fun _ => id, fun _ _ _ _ => Nat.le_refl _,
+  · exact ⟨CapStepR.refl _, fun _ => id, fun _ => id, fun _ _ _ _ => Nat.le_refl _,
       fun _ _ => id⟩
 
 private theorem CapStepR.registry
@@ -3184,9 +3170,7 @@ private theorem CapStep.consolidate
         (fun _ assigned => False.elim (assigned far))
         (retired := by
           intro assigned _ _
-          have sourceEpoch : getCurrentEpoch churned = getCurrentEpoch s := by
-            rw [getCurrentEpoch, getCurrentEpoch,
-              (frame_computeConsolidationEpochAndUpdateChurn churn).slot]
+          have sourceEpoch := (frame_computeConsolidationEpochAndUpdateChurn churn).epochs.1
           have bound := UInt64.le_iff_toNat_le.mp assigned
           rw [sourceEpoch, far] at bound
           obtain ⟨run, -⟩ := computeConsolidationEpochAndUpdateChurn_steps churn
@@ -4902,10 +4886,7 @@ private theorem CapStep.preActivation {f : Fork} {s t : BeaconState preset f}
     (ok : queuePreActivation s electra i = .ok t) :
     CapStepR config s t ∧ (UnassignedEligibleBalance s → UnassignedEligibleBalance t) ∧
       t.pendingPartialWithdrawals = s.pendingPartialWithdrawals := by
-  simp only [queuePreActivation, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨v, found, _, _, _, _, _, balance, _, validator, rfl⟩ := ok
-  obtain ⟨_, rfl⟩ := setBalance_ok balance
+  obtain ⟨v, _, _, _, _, found, _, _, validator, rfl⟩ := queuePreActivation_steps ok
   refine ⟨?_, ?_, ?_⟩
   · have changed := CapStep.setValidator (config := config) (v := v)
       (by simpa only [getValidator, BeaconState.putBalance] using found)
@@ -4962,10 +4943,7 @@ private theorem queuePreActivation_assigned
           -- If that epoch is assigned, the validator and its balance stay.
           (v.activationEpoch ≠ FAR_FUTURE_EPOCH →
             w = v ∧ b.balances.data[j]? = a.balances.data[j]?) := by
-  simp only [queuePreActivation, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-    Except.ok.injEq] at ok
-  obtain ⟨v, found, _, _, _, _, _, balance, _, validator, rfl⟩ := ok
-  obtain ⟨_, rfl⟩ := setBalance_ok balance
+  obtain ⟨v, _, _, _, _, found, _, _, validator, rfl⟩ := queuePreActivation_steps ok
   obtain ⟨inside, rfl⟩ := setValidator_ok validator
   have read : a.validators.data[index.toNat]? = some v := by
     unfold getValidator at found
@@ -5167,10 +5145,7 @@ private theorem CapStepR.upgrade
           (fun _ => (CapStep.preActivation (config := config) computed).2.1),
           (CapStep.preActivation (config := config) computed).2.2⟩
         intro bound
-        simp only [queuePreActivation, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
-          Except.ok.injEq] at computed
-        obtain ⟨v, _, _, _, _, _, middle, balance, last, validator, rfl⟩ := computed
-        obtain ⟨_, rfl⟩ := setBalance_ok balance
+        obtain ⟨v, _, _, _, last, _, _, _, validator, rfl⟩ := queuePreActivation_steps computed
         obtain ⟨inside, rfl⟩ := setValidator_ok validator
         intro w member
         rcases Array.mem_or_eq_of_mem_set (w := inside) member with old | rfl
