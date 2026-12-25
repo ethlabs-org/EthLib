@@ -285,4 +285,38 @@ theorem accountable_share_at_ceiling_of_parts (split : RingSplit config checks p
     (windowCeiling_ringCeiling_of_parts split funded paid floored genesis caps raised window fits
       bands delays withdrawDelay twoSlots upgraded room shared right _ inHorizon)
 
+/-- Mainnet meets the four parameter facts that the ring ceiling's parts read.
+
+`accountable_share_directAt` does not take them, so the final theorem does.
+
+- S4 needs a nonempty orbit, since an empty orbit leaves the candidate count positive.
+- WindowPaid and WindowLost divide the slashing share by `q - 2`.
+- WindowLost sets the initial slashing penalty against the whistleblower reward.
+- WindowLost charges the two hysteresis bands as twice the increment per key. -/
+theorem ringParameters_mainnet :
+    0 < Config.mainnet.ORBIT_SIZE.toNat ∧
+      3 ≤ Preset.mainnet.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat ∧
+      Preset.mainnet.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1 ≤
+        Preset.mainnet.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat ∧
+      StakeFall.windowTerm Preset.mainnet ≤ 2 * Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+  unfold StakeFall.windowTerm
+  decide
+
+/-- Minimal meets the four parameter facts that the ring ceiling's parts read.
+
+`accountable_share_directAt` does not take them, so the final theorem does.
+
+- S4 needs a nonempty orbit, since an empty orbit leaves the candidate count positive.
+- WindowPaid and WindowLost divide the slashing share by `q - 2`.
+- WindowLost sets the initial slashing penalty against the whistleblower reward.
+- WindowLost charges the two hysteresis bands as twice the increment per key. -/
+theorem ringParameters_minimal :
+    0 < Config.minimal.ORBIT_SIZE.toNat ∧
+      3 ≤ Preset.minimal.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat ∧
+      Preset.minimal.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1 ≤
+        Preset.minimal.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat ∧
+      StakeFall.windowTerm Preset.minimal ≤ 2 * Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+  unfold StakeFall.windowTerm
+  decide
+
 end EthLib.Consensus.DirectSafety
