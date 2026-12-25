@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.StakeChurn
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
 public import EthLib.Consensus.Proofs.StakeFall.RunPath
+public import EthLib.Consensus.Proofs.StakeFall.Rise
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreChain
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumReserve
 public import Mathlib.Data.Finset.Powerset
@@ -81,6 +82,10 @@ structure StakeSeen where
   exitBacklog : Nat
   /-- The largest inactivity score. -/
   maxScore : Nat
+  /-- The balances above the effective balance plus the upward band, over the registry.
+
+  A source booked before its next effective-balance update moves this part without a credit. -/
+  surplus : Nat
 
 /-- The reserves of a finite set of registry positions. -/
 def reserveOf (x : ForkedBeaconState preset) (S : Finset Nat) : Nat := ∑ i ∈ S, reserveAt x i
@@ -150,7 +155,8 @@ noncomputable def stakeSeen (config : Config) (x : ForkedBeaconState preset) (pq
     consolidationCarry := (x.state.consolidationBalanceToConsume electra).toNat
     exitBacklog := ((x.state.pendingPartialWithdrawals electra).data.toList.map
       (·.amount.toNat)).sum + (x.state.exitBalanceToConsume electra).toNat
-    maxScore := ((x.state.inactivityScores altair).data.toList.map (·.toNat)).foldr max 0 }
+    maxScore := ((x.state.inactivityScores altair).data.toList.map (·.toNat)).foldr max 0
+    surplus := ∑ i ∈ all, StakeFall.surplus preset (StakeFall.pointAt x i) }
 
 /-! ## The growth -/
 
@@ -186,7 +192,7 @@ def sourceRise (config : Config) (preset : Preset) (W : Nat) : Nat :=
 /-- What deposits and consolidations credit in the window, at most, apart from passed rewards. -/
 def fundedWithin (config : Config) (preset : Preset) (o : StakeSeen) (W A : Nat) : Nat :=
   o.depositCarry + W * depositChurnCap config .pq + o.queuedBy W +
-    landedWithin config preset o W A + sourceRise config preset W
+    landedWithin config preset o W A + sourceRise config preset W + o.surplus
 
 /-- The candidates per orbit seat, at most. -/
 def upliftWithin (config : Config) (preset : Preset) (o : StakeSeen) (W : Nat) : Nat :=
@@ -296,7 +302,8 @@ theorem leftWithin_mono (le : A ≤ A') (fits : A' < 2 ^ 64) :
 
 theorem fundedWithin_mono (le : A ≤ A') (fits : A' < 2 ^ 64) :
     fundedWithin config preset o W A ≤ fundedWithin config preset o W A' :=
-  Nat.add_le_add_right (Nat.add_le_add_left (landedWithin_mono le fits) _) _
+  Nat.add_le_add_right
+    (Nat.add_le_add_right (Nat.add_le_add_left (landedWithin_mono le fits) _) _) _
 
 theorem rewardBase_mono (le : A ≤ A') (fits : A' < 2 ^ 64) :
     rewardBase config preset o W A ≤ rewardBase config preset o W A' := by
@@ -487,7 +494,7 @@ theorem totalFloor_le_of_lost {d total : Nat} {o : StakeSeen} {W A : Nat} (two :
 
 So at the room the ceiling is the one that `windowCeiling_pinCoreTotal` proves. -/
 def ringRoom (config : Config) (preset : Preset) : Nat :=
-  (pinCoreTotal config preset).toNat
+  (Models.Network.pinCoreTotal config preset).toNat
 
 /-- The least stake that the growth does not pass, or the room of the ring. -/
 noncomputable def ringCeiling (config : Config) (preset : Preset) (o : StakeSeen) (W : Nat) :
