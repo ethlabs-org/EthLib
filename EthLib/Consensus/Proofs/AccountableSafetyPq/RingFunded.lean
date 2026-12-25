@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveLanding
 public import EthLib.Consensus.Proofs.Transition.BranchLedger
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.PqConsolidations
+public import EthLib.Consensus.Proofs.Transition.SlashedExit
 
 /-!
 # Proofs: the ring's members are credited at most what the window funds
@@ -845,5 +846,51 @@ theorem Run.gains_le_sources {g x m : ForkedBeaconState preset}
           exact previous.trans (Finset.sum_le_sum_of_subset older)
       · simp only [Nat.add_zero]
         exact previous.trans (Finset.sum_le_sum_of_subset older)
+
+/-! ## A withdrawable validator keeps its withdrawable epoch -/
+
+/-- The withdrawable epoch at a registry position, or the far future past the end. -/
+def withdrawableAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
+  ((s.state.validators.data[i]?).map (·.withdrawableEpoch.toNat)).getD FAR_FUTURE_EPOCH.toNat
+
+open _root_.EthLib.Consensus.Internal in
+/-- **From PQ, a validator that can withdraw at a run state keeps its withdrawable epoch.**
+
+It has an exit, so its epoch only rises, and only for a newly slashed validator.
+
+A validator that can withdraw is never newly slashed. -/
+theorem withdrawable_frozen {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (run : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) {i : Nat}
+    (inside : i < x.state.validators.data.size)
+    (ready : withdrawableAt x i ≤ (getCurrentEpoch x.state).toNat) :
+    withdrawableAt y i = withdrawableAt x i := by
+  obtain ⟨v, found⟩ : ∃ v, x.state.validators.data[i]? = some v :=
+    ⟨_, Array.getElem?_eq_getElem inside⟩
+  simp only [withdrawableAt, found, Option.map_some, Option.getD_some] at ready ⊢
+  have holds := history.invariant genesis.invariant
+  -- The validator has an exit, since its withdrawable epoch is not the far future.
+  have assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH := by
+    intro far
+    have := history.withdrawable_far_of_exit_far genesis v (Array.mem_of_getElem? found) far
+    rw [this] at ready
+    have top := (getCurrentEpoch x.state).toNat_lt
+    have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    rw [far] at ready
+    omega
+  have exitLe := UInt64.le_iff_toNat_le.mp (holds.exitsOrdered v (Array.mem_of_getElem? found))
+  obtain ⟨w, read, le, kept⟩ := run.withdrawableKept_pq pq i v found assigned
+  simp only [read, Option.map_some, Option.getD_some]
+  cases hw : w.slashed
+  · exact congrArg UInt64.toNat (kept hw).2
+  · cases hv : v.slashed
+    · -- A newly slashed validator could not withdraw at the start.
+      have late := run.newly_slashed_initial_exited_unwithdrawable caps (fun _ => delay) i v w
+        found read hv hw (UInt64.le_iff_toNat_le.mpr (by omega))
+      have := UInt64.lt_iff_toNat_lt.mp late
+      omega
+    · exact congrArg UInt64.toNat
+        (run.slashed_withdrawable_eq_of_assigned caps i v w found read hv assigned).2
 
 end EthLib.Consensus.DirectSafety
