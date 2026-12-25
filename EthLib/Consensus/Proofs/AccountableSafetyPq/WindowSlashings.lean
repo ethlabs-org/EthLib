@@ -510,7 +510,7 @@ theorem Run.rewardCredits_le_epochs {x y : ForkedBeaconState preset}
           epochRewardPrice preset (E (epochAt x + k)) (O (epochAt x + k)) T U ≤
         ∑ k ∈ Finset.range (epochAt z - epochAt x),
           epochRewardPrice preset (E (epochAt x + k)) (O (epochAt x + k)) T U :=
-      Finset.sum_le_sum_of_subset (Finset.range_subset.mpr (by simp only [epochAt]; omega))
+      Finset.sum_le_sum_of_subset (Finset.range_mono (by simp only [epochAt]; omega))
     have blocks : Run.blockRewardCredits S (pre.snoc step) =
         Run.blockRewardCredits S pre + Step.blockRewardCredits S step := rfl
     rw [blocks]
