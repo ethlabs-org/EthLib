@@ -7,11 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Corrected: the mainnet figures of the honest core quorum
+
+PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar allows 8,192 ETH.
+A core of 32 ETH members needs a 79.85% honest share with no core entry carry, not 76.58%, and 86.90% at the largest carry, not 78.33%.
+The theorems keep their statements.
+
 ### Changed: theorems on slashings ask for a nonzero penalty quotient
 
 `slashValidator` gives an error when `MIN_SLASHING_PENALTY_QUOTIENT` is zero, so a theorem that a slashing succeeds needs a nonzero one.
 
-- Added: the field `penalty` of `SlashingRoom`, and the premise `penalty` of `ChainHolds.slashingRoom`. The mainnet preset meets both, so the mainnet chain theorems keep their statements.
+- Added: the field `penalty` of `SlashingRoom`, and the premise `penalty` of `ChainHolds.slashingRoom`. The mainnet preset meets both, so this change adds no premise to the mainnet chain and list theorems.
 - Removed: the premise `increment` of `RunBounded.of_processEpoch`, which no proof step used.
 
 ### Added: mainnet slot theorems at Izar that admit every past mainnet block, for 4,015 epochs
@@ -76,14 +82,14 @@ The historical `computePendingDepositsWith` still takes the first match.
 
 The chain theorems took the success of each block as a premise.
 These theorems prove it from conditions on the block and on the state before it.
-A list of blocks from Gloas on, across the upgrades to Heze and Izar, is accepted by the state transition when each block is valid.
+A list of blocks from Gloas on, across the upgrades to Heze and Izar, is accepted by the state transition when each block is valid and the premises on the chain hold.
 No condition assumes that a block, or a whole slot, succeeds.
 The theorems do assume that the random draws of proposers and committees return a result, that each state has a root, and that the epoch ends meet the floors of active stake.
 The fork choice has rules of its own, which these theorems do not cover.
 
 - Added: `ValidNextBlock` and `ValidBlocks`, the conditions on the next block of a chain and on a list of blocks, in `BlockAccepted/ChainBlocks.lean`. They keep the premises on the slots before each block: the epoch-end floors, the draws, a root for each state and the inputs of a due Izar upgrade. Some conditions are stricter than the protocol, and PQ-FORK.md lists them.
 - Added: `ScenarioChainAboveFloor.exists_next_of_valid`, that a valid block after a chain is accepted, slots included, and `exists_scenarioChain_of_valid` for a list of blocks. The state before the first block has the room of `AnchorRoom`, at Fulu or later. From Fulu, the list can start with the first block of Gloas, at the slot of the upgrade.
-- Added: the premise `etherFits` of the list forms. The Gwei that the builders can hold at the start plus all builder deposits of the blocks fit 64 bits. At Fulu, the budget of the chain stands for the builders that the upgrade makes. It is a strengthening of a condition on each block, which it implies, but it can be checked on the start state and the list.
+- Added: the premise `etherFits` of the list forms. The Gwei that the builders can hold at the start plus all builder deposits of the blocks fit 64 bits. At Fulu, the budget of the chain stands for the builders that the upgrade makes. It is stronger than the condition on each block (`BuilderDepositsFit`), not equivalent to it, but it can be checked on the start state and the list.
 - Added: `exists_scenarioChain_of_valid_pqMainnetObserved`, the list form with numbers that each mainnet block so far has met, over 4,015 epochs. In `BlockAccepted/ChainObserved.lean`.
 - Added: `BlockLimits.mainnetObserved`, `RunStart.mainnetObserved` and `BlockStep.pqMainnetObserved`, in `Totality/ChainRunObserved.lean`. The slashings of a block may name 131,088 validators before Izar and 144 from Izar, which the block types and the signature cap give. The wide limits allow 1,024, which real blocks have passed. `ValidBlock.blockBounded_mainnetObserved` leaves only the deposit requests to check.
 - Changed: `BlockBounded.slashings` reads `BlockLimits.slashingsAt` at the fork of the block, and `BlockLimits` gains `slashingsIzar`, equal to `slashings` by default. Migration: `BlockLimits.slashingsAt` unfolds to the old limit where the default applies.
@@ -129,7 +135,7 @@ The draws, the validators they pick from and the upgrade's registrations stay pr
 
 - Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_start`, from any bounded start. Before Izar the start state meets `IzarUpgradeStart`, four facts that can be checked on it. In `Totality/ChainRunEmpty.lean`.
 - Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetWideScheduled_of_genesis`, from a start at Altair or later that a run from genesis with BLS checks reaches. It asks for the numbers of the start state (`RunBounded`) and derives every other fact, so it needs no epoch limit. In `Totality/ChainRunGenesis.lean`.
-- Added: `EnoughActiveAtEnds`, a premise of all three forms and of the theorems on valid blocks, in `Totality/CandidateDraws.lean`. From Izar, at each epoch end `E`, at least 32 unslashed validators are active in `E + 2`. `DrawsEnd` contained this condition without naming it. An exit booked before the upgrade can break it at the third epoch of Izar, which `EnoughRegistered` does not cover.
+- Added: `EnoughActiveAtEnds`, a premise of all three forms and of the theorems on valid blocks, in `Totality/CandidateDraws.lean`. From Izar, at each epoch end `E`, at least 32 distinct unslashed validators are active in `E + 2`. With `DrawsEndOfCandidates` it is sufficient for `DrawsEnd`, and stronger than what `DrawsEnd` needs, so these forms ask more here than a form with `DrawsEnd`. An exit booked before the upgrade can break it at the third epoch of Izar, which `EnoughRegistered` does not cover on mainnet.
 - Added: `DrawsEndOfKeys`, the draws premise of the genesis form. It says that each search ends once it has a validator to pick (`DrawsEndOfCandidates`), and may take each BLS key that a draw reads as valid. `DrawsEndOfKeys.drawsEndOfCandidates` proves the keys from genesis.
 - Added: `ChainHolds.of_genesis`, that the numbers of a state on a run from genesis make it the start of a chain, with `Run.justifiedEarly` and `Run.flagsActive`.
 - Added: `processSlotsAcross_exists_ok_of_chain_pqMainnetWide_of_start`, the same under `Config.mainnet`, for a chain already at Izar.

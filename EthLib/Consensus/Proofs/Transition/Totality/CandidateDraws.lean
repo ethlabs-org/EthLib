@@ -638,11 +638,21 @@ def CandidatesFillAtEnds (config : Config) (checks : SignatureChecks)
 
 On mainnet these are 32 unslashed validators, active in `E + 2`.
 
-A proposer draw needs one validator, but each slot has a payload committee of its own.
+With `DrawsEndOfCandidates` this is sufficient for `DrawsEnd`, not necessary.
 
-It is drawn from the slot's attesters, so the 32 slots need 32 validators.
+`DrawsEnd` does not imply it.
 
-`DrawsEnd` contains the same condition, wherever its bounds on balances and the registry hold.
+A proposer draw needs only one unslashed candidate.
+
+The draw of a payload committee needs a member of the committees of its slot.
+
+They come from the attesting set, which can keep slashed core members until they exit.
+
+So 32 attesters need not be 32 unslashed candidates.
+
+`DrawsEnd` also asks for its draws only where the stages and reads before them succeed.
+
+It asks only within its bounds on the balances and the registry too.
 
 The upgrade at `U` exits every validator with no registration, so those left are registered.
 
@@ -650,7 +660,7 @@ An exit booked before the upgrade can take effect at `U + 2`.
 
 If all registered validators have one, the upgrade succeeds and the end of `U` finds no candidate.
 
-`EnoughRegistered` covers only `U` and `U + 1`. -/
+With a seed lookahead of 1, as on mainnet, `EnoughRegistered` covers only `U` and `U + 1`. -/
 def EnoughActiveAtEnds (config : Config) (checks : SignatureChecks)
     (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
   ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
