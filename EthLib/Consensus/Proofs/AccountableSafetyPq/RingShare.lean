@@ -5,17 +5,18 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingSplit
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.SeatsUplifted
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowPaid
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowLostParts
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.NewKeysCredited
 
 /-!
 # The accountable share at the ring ceiling, with the proved parts discharged
 
 `accountable_share_at_ceiling_of_parts` takes four parts of the ring ceiling as hypotheses.
 
-Here `RingSplit`, `SeatsUplifted`, `WindowPaid` (from its recurrence), `WindowLost` and
-`TotalFloored` come from their proofs.
+Here `RingSplit`, `SeatsUplifted`, `NewKeysCredited`, `WindowPaid` (from its recurrence),
+`WindowLost` and `TotalFloored` come from their proofs.
 
-The hypotheses left are the parts still open: `RingFunded`, `WindowRecurrence`,
-`NewKeysCredited`, `CreditsFunded` and `OrbitKeys`.
+The hypotheses left are the parts still open: `RingFunded`, `WindowRecurrence`, `CreditsFunded`
+and `OrbitKeys`.
 
 Five parameter facts are new to the headline.
 
@@ -40,7 +41,6 @@ The five premises after the open parts are the parameter facts that `accountable
 does not take. -/
 theorem accountable_share_at_ceiling_of_open (funded : RingFunded config checks preset)
     (recurrence : WindowRecurrence config checks preset)
-    (newKeys : NewKeysCredited config checks preset)
     (credits : CreditsFunded config checks preset) (orbitKeys : OrbitKeys config checks preset)
     -- S4 needs a nonempty orbit.
     (orbit : 0 < config.ORBIT_SIZE.toNat)
@@ -89,6 +89,8 @@ theorem accountable_share_at_ceiling_of_open (funded : RingFunded config checks 
   -- Each part is an `OnWindow` claim, so `@` keeps Lean from filling its implicit states.
   have paid : WindowPaid config checks preset :=
     @windowPaid_of_recurrence preset config checks three recurrence
+  have newKeys : NewKeysCredited config checks preset :=
+    @newKeysCredited preset config checks withdrawDelay
   have seats : SeatsUplifted config checks preset :=
     @seatsUplifted preset config checks window orbit
   have lost : WindowLost config checks preset :=
