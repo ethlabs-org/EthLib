@@ -7132,6 +7132,21 @@ Not yet released.
 
 ### Changes that break callers
 
+- In Lean, the mainnet bounds on a run of slots and on a chain of blocks cover the current mainnet state.
+  Mainnet has held more than 36 million ETH since July 2025, so the mainnet slot theorems said nothing about it.
+  `RunStart.mainnet` (`Consensus/Proofs/Transition/Totality/RunStep.lean`) allows 53 million ETH in balances and pending deposits, where it allowed 36 million.
+  It allows inactivity scores up to `2^12`, where it allowed only zero.
+  `BlockLimits.mainnet` (`Consensus/Proofs/Transition/Totality/ChainRun.lean`) allows a block to deposit 200,000 ETH, where it allowed 10,000.
+  `BlockStep.mainnet` (same file) allows the chain to deposit 8 million ETH, where it allowed a million, and reserves 200,000 ETH for one more block.
+  `processSlotsAcross_exists_ok_mainnet` still covers 2,250,000 epochs and `processSlotsAcross_exists_ok_of_chain_mainnet` still covers 6,500, with the same text.
+  A state or chain within the old bounds is within the new ones, but the facts that these theorems return name the new bounds.
+  As before, they assume that the signers of an epoch hold at most the active stake.
+  They also assume that the committee and proposer draws end, and that states from Gloas have a root.
+  A proof that unfolds one of the three definitions must use the new numbers.
+  The slashings of a block may name 131,088 validators, where they could name 1,024, and `BlockStep.mainnet` has larger whistle and slashed bounds for them.
+  `blockSlashingCount_le_mainnet` (new, same file) proves that no mainnet block body passes that limit, at any fork.
+  `BlockBounded.mainnet` (same file) takes deposits of at most `2 * 10^14` Gwei, where it took `10^13`, and no longer takes a premise on the slashings.
+
 - In Lean and in the Python bindings, the events of the fork choice no longer fail on the old head block when an invalid payload removes it ([#7285](https://github.com/ethereum/EthLib/pull/7285)).
   The depth of the reorganization is measured on the blocks of the earlier store.
   On the pinned case `bellatrix/sync/optimistic/pyspec_tests/from_syncing_to_invalid` they give a head event and a reorganization of depth 3, which the Python suite checks.
