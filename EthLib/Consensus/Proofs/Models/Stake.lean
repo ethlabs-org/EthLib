@@ -345,11 +345,27 @@ theorem stake_le_accountable_add_change_credited_voting [DecidableEq ν]
   have refU : reference ⊆ u := by intro k hk; simp [u, hk]
   have oneU : s₁ ⊆ u := by intro k hk; simp [u, hk]
   have twoU : s₂ ⊆ u := by intro k hk; simp [u, hk]
-  have sub_supported (s t : Finset ν) (w v : ν → ℕ) (k : ν) :
-      supported s (fun k => w k - supported t v k) k =
-        supported s w k - supported t v k := by
-    by_cases h : k ∈ s <;> simp [supported, h]
-  -- The credited per-key inequality, by the key's memberships.
+  -- At a key, one quorum's vote and credited falls fit in the reference weight and its charges.
+  --
+  -- At a key that is neither accountable nor a voter, the charges pay the reference weight twice.
+  have side (q s active : Finset ν) (w : ν → ℕ) (votersInside : q ⊆ s) (k : ν) :
+      let vote := 3 * supported q w k +
+        3 * supported ((reference ∩ q) \ accountable) (fun k => old k - w k) k +
+        supported (reference ∩ q ∩ accountable) (fun k => old k - w k) k
+      let charge := 2 * supported (reference \ accountable) (fun k => old k - supported s w k) k +
+        supported s (fun k => w k - supported reference old k) k +
+        2 * supported (active ∪ (s \ active) \ (accountable \ q)) w k
+      vote ≤ supported reference old k + charge ∧
+        (k ∉ accountable → k ∉ q → vote + 2 * supported reference old k ≤ charge) := by
+    by_cases hq : k ∈ q <;> by_cases hs : k ∈ s <;> by_cases ha : k ∈ active <;>
+      by_cases hb : k ∈ accountable <;> by_cases hr : k ∈ reference <;>
+      first
+      | exact absurd (votersInside hq) hs
+      | simp only [supported, Finset.mem_inter, Finset.mem_sdiff, Finset.mem_union, hq, hs, ha, hb,
+          hr, and_true, and_false, or_true, or_false, not_true_eq_false, not_false_eq_true,
+          true_implies, false_implies, ↓reduceIte]
+        omega
+  -- The credited per-key inequality, from the two quorums.
   have localBound : ∀ k, supported reference old k +
       3 * supported q₁ w₁ k + 3 * supported q₂ w₂ k +
       3 * supported ((reference ∩ q₁) \ accountable) (fun k => old k - w₁ k) k +
@@ -364,23 +380,18 @@ theorem stake_le_accountable_add_change_credited_voting [DecidableEq ν]
         2 * supported (active₁ ∪ (s₁ \ active₁) \ (accountable \ q₁)) w₁ k +
         2 * supported (active₂ ∪ (s₂ \ active₂) \ (accountable \ q₂)) w₂ k := by
     intro k
-    rw [sub_supported s₁ reference, sub_supported s₂ reference]
-    by_cases hb : k ∈ accountable <;> by_cases hr : k ∈ reference <;>
-      by_cases h₁ : k ∈ q₁ <;> by_cases h₂ : k ∈ q₂
-    all_goals
-      try exact absurd (overlap (Finset.mem_inter.mpr ⟨‹k ∈ q₁›, ‹k ∈ q₂›⟩)) ‹k ∉ accountable›
-    all_goals
-      have s₁k := fun h : k ∈ q₁ => votersInside₁ h
-      have s₂k := fun h : k ∈ q₂ => votersInside₂ h
-      by_cases hs₁ : k ∈ s₁ <;> by_cases hs₂ : k ∈ s₂ <;>
-        by_cases ha₁ : k ∈ active₁ <;> by_cases ha₂ : k ∈ active₂ <;>
-        simp only [supported, Finset.mem_inter, Finset.mem_sdiff, Finset.mem_union, hb, hr, h₁,
-          h₂, hs₁, hs₂, ha₁, ha₂, and_true, and_false, or_true, or_false,
-          not_true_eq_false, not_false_eq_true, ↓reduceIte] <;>
-        first
-        | omega
-        | exact absurd (s₁k ‹_›) ‹_›
-        | exact absurd (s₂k ‹_›) ‹_›
+    obtain ⟨one, oneOut⟩ := side q₁ s₁ active₁ w₁ votersInside₁ k
+    obtain ⟨two, twoOut⟩ := side q₂ s₂ active₂ w₂ votersInside₂ k
+    by_cases hb : k ∈ accountable
+    · have both : supported (reference ∩ accountable) old k = supported reference old k := by
+        simp [supported, hb]
+      omega
+    · -- Outside the accountable set the key votes in at most one quorum.
+      by_cases h₁ : k ∈ q₁
+      · have := twoOut hb fun h₂ => hb (overlap (Finset.mem_inter.mpr ⟨h₁, h₂⟩))
+        omega
+      · have := oneOut hb h₁
+        omega
   have total := Finset.sum_le_sum (s := u) (fun k _ => localBound k)
   simp only [Finset.sum_add_distrib, ← Finset.mul_sum] at total
   have refQ₁ : (reference ∩ q₁) \ accountable ⊆ u :=
