@@ -7,6 +7,20 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: slashings across two branches, and metadata versions around the switch to Izar
+
+At the switch one branch can give a validator its registered leanXMSS key while another gives the derived one (`izar/fork.md` from line 538 at `df787fc2e`).
+A slashing signed under one key can then fail on the other branch, and the text rejects it there (`izar/p2p-interface.md` lines 561-613 and 679-766).
+That a signature fails under the second key is a premise, since no theorem here excludes that it verifies.
+
+- Added: `CrossingView.attesterSlashing_reject_of_signerFails` and `CrossingView.proposerSlashing_reject_of_proposerFails`, in `Proofs/Gossip/SlashingBranchKeys.lean`. Gossip rejects such a slashing by the head state of the receiver. For an attester slashing, the topic is open and some validator named by both attestations has no attester slashing seen. For a proposer slashing, none was seen of that proposer.
+- Added: `processAttesterSlashing_ne_ok_of_signerFails` and `processProposerSlashing_ne_ok_of_proposerFails`. The operation of a block gives no state for it.
+- Added: `CrossingView.attesterSlashing_reject_of_unknownSigner`, `CrossingView.proposerSlashing_reject_of_unknownProposer`, `processAttesterSlashing_ne_ok_of_unknownSigner` and `processProposerSlashing_ne_ok_of_unknownProposer`, for a validator that the state does not hold.
+- Added: `CrossingView.signers_inside_of_attesterSlashing_accept`. An accepted slashing names only validators of the head state of the node.
+- Added: `isValidIndexedAttestation_eq_of_common` and `isValidHeaderSignature_eq_of_common`. Two branches that extend one Izar state check a signature alike when that state holds the signers.
+- Added: `agreedVersion_isSome_iff`, `agreedVersion_eq_none_of_dropped`, `agreedVersion_versions` and `metadata_v3_ne_v4`, in `Proofs/ReqResp/MetadataVersions.lean`. The Izar text (`izar/p2p-interface.md` lines 1803-1821) does not say for how long a node serves metadata version 3. It does not say either whether a node serves version 4 before the switch. The first theorem takes both times as parameters, which are policies of the nodes, with one `lead` for both nodes.
+- Unchanged: every existing definition and theorem.
+
 ### Corrected: the mainnet figures of the honest core quorum
 
 PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar allows 8,192 ETH.
