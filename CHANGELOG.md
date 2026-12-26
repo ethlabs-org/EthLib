@@ -114,7 +114,7 @@ The single must also have the proposer's justified checkpoint as its source, a r
 The block then holds the vote of each such single in a prefix of the proposer's list that fits its limits.
 
 - Added: `Store.ForwardReachableWith.collectCheck_of_gossip_accept`, in `Consensus/Proofs/Gossip/CollectorAccepts.lean`. The other outcome is two different blocks at one root in the two stores.
-- Added: `Store.ForwardReachableWith.computeBlockAttestations_covers_of_gossip` (same file). It can also end in two singles of the list with different data and one data root.
+- Added: `Store.ForwardReachableWith.computeBlockAttestations_covers_of_gossip` (same file). For each vote of the prefix, an attestation of the block has its data, passes the committee check, has a valid indexed form and names the voter among its signers. The theorem can also end in two singles of the list with different data and one data root.
 - For a nonzero index, both also assume the anchor's transition invariant, that the anchor state does not hash to zero, and that the vote is after the anchor state. When that vote is at or after the parent's slot, the parent state must not hash to zero either.
 - Added: `Store.ForwardReachableWith.blockStates_eq_or_collision`, in `Consensus/Proofs/ForkChoice/StoreAgreement.lean`: two stores from one anchor hold one state at a shared root, or different blocks at one root.
 - Added: `AttestingSetsNodup.of_processSlots` and `Store.Reachable.attestingSetsNodup_of_blockState`, in `Consensus/Proofs/ForkChoice/AttestingSetsHold.lean`.

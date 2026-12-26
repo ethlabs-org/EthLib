@@ -708,9 +708,14 @@ theorem Store.ForwardReachableWith.computeBlockAttestations_covers_of_gossip
     -- The orbit singles of the prefix, repeats counted, fit the orbit cap.
     (orbitLimit : (pre.filter (isOrbitSingle state)).length ≤
       preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) :
-    -- The collector's groups hold the vote of every single of the prefix.
-    (∃ groups, CollectedGroups config checks state (pre ++ suf) attesterSlashings groups out ∧
-      ∀ v ∈ pre, ∃ g ∈ groups, g.1 = v.data ∧ ∃ m ∈ g.2, m.attesterIndex = v.attesterIndex) ∨
+    -- For every single of the prefix, an attestation of the block has its data.
+    (∀ v ∈ pre, ∃ a ∈ out, a.data = v.data ∧
+      -- The attestation passes the committee check, and its indexed form is valid.
+      checkAttestationCommittees state a = .ok () ∧
+      (∃ indexed, getIndexedAttestation state a = .ok indexed ∧
+        isValidIndexedAttestation config checks state indexed = .ok true) ∧
+      -- The state reads the attester of the single among its signers.
+      ∃ signers, getAttestingIndices state a = .ok signers ∧ v.attesterIndex ∈ signers) ∨
     -- Or a gossip store and the proposer's store hold different blocks at one root.
     (∃ v ∈ pre, ∃ root collision,
       Store.findBlockCollision (gossip v) store [root] = some collision) ∨
@@ -745,8 +750,8 @@ theorem Store.ForwardReachableWith.computeBlockAttestations_covers_of_gossip
     (reached.reachable.attestingSetsNodup_of_blockState nodup parentHeld).of_processSlots slotsOk
   obtain ⟨groups, collected, covered⟩ := computeBlockAttestations_covers computed within
     unrepeated inRange room signatures groupLimit orbitLimit sameData
-  refine ⟨groups, collected, fun v member => ?_⟩
+  intro v member
   obtain ⟨root, checked⟩ := eligible v member
-  exact covered v member root checked
+  exact collected.exists_attestation (covered v member root checked)
 
 end EthLib.Consensus
