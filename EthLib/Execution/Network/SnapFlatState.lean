@@ -5,13 +5,13 @@ public import EthLib.Execution.Blocks.ApplyAccessList
 /-!
 # `Execution.Network.SnapFlatState`
 
-The flat state of a node on snap/2, and a block access list applied to it.
+A node on snap/2 applies block access lists, writes downloads and computes its state root.
 
 A range of snap has accounts and slots under hashes, and a full node need not know the addresses.
 
-EthLib takes these hashes as the keys of the flat state, and writes each list under them.
+EthLib takes these hashes as the keys of the flat state, and writes lists and parts under them.
 
-Sources: Synchronization Algorithm of [EIP-8189][eip8189], and of [snap][snap-sync] (steps 2 and 3).
+See Synchronization Algorithm in [EIP-8189][eip8189] (steps 3 to 7) and [snap][snap-sync] (2 to 5).
 
 The keys are hashes, as in [GetAccountRange][snap-accounts] and [StorageRanges][snap-slots].
 
@@ -28,7 +28,8 @@ namespace EthLib.Execution.Network
 open EthLib.Base
 open EthLib.Cryptography.Hash.Keccak (keccak256)
 open EthLib.Execution.Blocks (AccountChanges BlockAccessList)
-open EthLib.Execution.State (Account BlockState EMPTY_ACCOUNT State)
+open EthLib.Execution.State (Account BlockState EMPTY_ACCOUNT State encodeAccount storageEntries)
+open EthLib.Execution.Trie (TrieError root)
 
 /-- The state that a node on snap/2 holds: accounts and slots under hashes, and codes.
 
@@ -61,6 +62,37 @@ def ofState (state : State) : FlatState where
   storage := underHashes (state.storage.map fun _ slots => underHashes slots)
   code := state.code
 
+/-! ## Reconstruct the tries
+
+The node computes the state root and compares it with the last header.
+
+This is snap step 5 and EIP-8189 step 7.
+
+Both tries take Keccak-256 hashes as keys, as in [Yellow Paper §4.1][yp].
+
+[yp]: https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex#L257-L299
+-/
+
+/-- The storage root from slot hashes and words, omitting zero words. -/
+def storageRoot (slots : Std.ExtTreeMap Hash32 U256) : Except TrieError Hash32 := do
+  -- In `L_I(k, v) = (KEC(k), RLP(v))`, the key is already `KEC(k)`.
+  let entries ← (storageEntries slots).mapError TrieError.rlp
+  root keccak256 { secured := false, data := entries }
+
+/-- The state root from the accounts and their storage, without the preimages of the keys. -/
+def stateRoot (flat : FlatState) : Except TrieError Hash32 := do
+  -- Each account contributes one entry, even when it has no storage.
+  let entries ← flat.accounts.toList.mapM fun (hash, account) => do
+    -- `sigma[a]_s = TRIE(L_I*(S))` for the storage `S` at `KEC(a)`, or the empty trie.
+    let storageHash ← storageRoot (flat.storage.getD hash ∅)
+    -- `p(a) = (KEC(a), RLP((sigma[a]_n, sigma[a]_b, sigma[a]_s, sigma[a]_c)))`.
+    let encoded ← (encodeAccount account storageHash).mapError TrieError.rlp
+    return (⟨hash.toArray⟩, encoded)
+  -- `TRIE(L_S(sigma))` with each address already hashed.
+  root keccak256 { secured := false, data := entries }
+
+/-! ## Apply block access lists -/
+
 /-- The flat state after the changes of one entry of a block access list.
 
 It writes under hashes what the same entry writes to a state by address and key. -/
@@ -88,6 +120,31 @@ def applyAccountChanges (flat : FlatState) (changes : AccountChanges) : FlatStat
 It takes one pass over the list, and does not check the list. -/
 def applyAccessList (flat : FlatState) (bal : BlockAccessList) : FlatState :=
   bal.foldl applyAccountChanges flat
+
+/-- Write a downloaded part over the flat state, keeping every entry that the part omits.
+
+Each supplied account replaces the one held, since a range gives the whole account at the pivot.
+
+EthLib chooses to merge the storage of an account one slot at a time. -/
+def writePart (held part : FlatState) : FlatState where
+  -- A downloaded account gives the code hash even if the code has yet to arrive.
+  accounts := held.accounts ∪ part.accounts
+  storage := part.storage.foldl (fun acc hash slots =>
+    -- A zero word removes its slot.
+    let merged := BlockState.applySlots (acc.getD hash ∅) slots
+    -- Drop the storage at this hash if no slots remain.
+    if merged.isEmpty then acc.erase hash else acc.insert hash merged) held.storage
+  -- Keep each supplied code under its hash, without checking it here.
+  code := part.code.foldl (fun acc hash code => acc.insert hash code) held.code
+
+/-- The flat state after the pivot moves, given each list and the part downloaded at its block. -/
+def snapSync (held : FlatState) (moves : List (BlockAccessList × FlatState)) : FlatState :=
+  -- Each list comes decoded and checked against its header, as the catch-up of EIP-8189 does.
+  --
+  -- Step 3 of EIP-8189 gives the initial part, and steps 4 to 6 repeat in block order.
+  moves.foldl (fun flat (bal, part) =>
+    -- Apply the list to the partial state before writing the part at the new pivot.
+    (flat.applyAccessList bal).writePart part) held
 
 end FlatState
 
