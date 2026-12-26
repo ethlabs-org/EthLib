@@ -1270,11 +1270,21 @@ theorem Run.chargedWithdrawal_of_queue_position
   | block engine signed due ok =>
     simp only [Step.onFullParent, gloas, ↓reduceDIte, decide_eq_true_eq] at full
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-    obtain ⟨more, -, paid, within, pays⟩ :=
-      (queueMoves_block (gloas := gloas) blockRun.processedOk).1 full
-    obtain ⟨later, left⟩ := pre.builderPendingWithdrawals_drop_fullParentCount (gloas := gloas)
+    obtain ⟨_, -, moves, -⟩ := queueMoves_block (gloas := gloas) blockRun.processedOk
+    obtain ⟨-, paid, within, pays⟩ := moves full
+    generalize List.drop _ _ = more at pays
+    obtain ⟨taken, left, -, least, most, -⟩ :=
+      pre.builderPendingWithdrawals_drop_fullParentCount (gloas := gloas)
+    rw [count] at least most
+    -- The entry is in the first queue, so the earlier blocks took exactly as many as they can.
+    have fits : capacity * (i / capacity) ≤ (first.builderPendingWithdrawals gloas).data.size :=
+      Nat.le_trans (Nat.mul_div_le i capacity)
+        (Nat.le_of_lt (List.getElem?_eq_some_iff.mp queued).1)
+    obtain rfl : taken = capacity * (i / capacity) :=
+      Nat.le_antisymm most (Nat.le_trans (Nat.le_min.mpr ⟨Nat.le_refl _, fits⟩) least)
+    generalize Run.stepList _ _ = later at left
     -- Entries added along the prefix or by the parent follow the remaining initial entries.
-    rw [left, count, List.append_assoc] at pays
+    rw [left, List.drop_append_of_le_length fits, List.append_assoc] at pays
     -- Dropping one batch per earlier full parent leaves the entry at the remainder.
     rw [← Nat.div_add_mod i capacity, ← List.getElem?_drop] at queued
     have remaining := (List.getElem?_eq_some_iff.mp queued).1
