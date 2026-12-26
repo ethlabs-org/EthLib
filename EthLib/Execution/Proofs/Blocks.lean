@@ -37,12 +37,14 @@ public import EthLib.Execution.Proofs.Blocks.Funded
 public import EthLib.Execution.Proofs.Blocks.Genesis
 public import EthLib.Execution.Proofs.Blocks.GenesisFile
 public import EthLib.Execution.Proofs.Blocks.Halts
+public import EthLib.Execution.Proofs.Blocks.JoinedAccessList
 public import EthLib.Execution.Proofs.Blocks.NeverAborts
 public import EthLib.Execution.Proofs.Blocks.NoAccount
 public import EthLib.Execution.Proofs.Blocks.NoEmptyAccount
 public import EthLib.Execution.Proofs.Blocks.Overflow
 public import EthLib.Execution.Proofs.Blocks.ProofOfWork
 public import EthLib.Execution.Proofs.Blocks.Header
+public import EthLib.Execution.Proofs.Blocks.GasAdmission
 public import EthLib.Execution.Proofs.Blocks.GasLimitChain
 public import EthLib.Execution.Proofs.Blocks.History
 public import EthLib.Execution.Proofs.Blocks.Ommers

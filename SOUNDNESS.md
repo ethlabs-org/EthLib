@@ -86,14 +86,14 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1502 | 102 |
-| altair | 1522 | 104 |
-| bellatrix | 1531 | 104 |
-| shapella | 1542 | 104 |
-| dencun | 1554 | 104 |
-| pectra | 1581 | 104 |
-| fusaka | 1588 | 104 |
-| glamsterdam | 1700 | 111 |
+| phase0 | 1503 | 102 |
+| altair | 1523 | 104 |
+| bellatrix | 1532 | 104 |
+| shapella | 1543 | 104 |
+| dencun | 1555 | 104 |
+| pectra | 1582 | 104 |
+| fusaka | 1589 | 104 |
+| glamsterdam | 1703 | 113 |
 <!-- end generated -->
 
 ### Merkle trees
@@ -3567,7 +3567,20 @@ From Berlin the set includes the sender, the recipient or created address, each 
 From Shapella it also includes the beneficiary, by EIP-3651.
 `processTransactionWith_inv_of_startAddressesWarm` gives this guarantee at every step of a successful run of the transaction, at both gas meters.
 For a creation the target address uses the sender's nonce before the transaction increments it.
-It does not cover the authorities or a delegate, which join the accessed addresses only when the first frame is prepared.
+This initial set alone does not account for addresses that join during preparation.
+
+`mem_accessedAddresses_prepareFirstFrame_iff` (`Execution/Proofs/Transactions/Process.lean`) gives the exact set after successful preparation.
+`WarmAtFirstFrame` describes that set, which for a creation is the starting set.
+A call also warms the authorities recovered from tuples in scope.
+From Pectra, it then reads the recipient's code and warms the delegate that code names, if any.
+In a simulation that runs a precompile over a delegation at the recipient, no delegate joins (`delegateOf`).
+If two accepted tuples change the recipient's delegation, only the target named by the final code joins by this rule.
+The earlier target can still be warm for another reason.
+
+`mem_accessedAddresses_and_warm_of_warmAtFirstFrame` (`Execution/Proofs/Transactions/AccessListWarm.lean`) proves that every reached frame holds these addresses and prices each access as warm.
+`processTransactionWith_inv_of_warmAtFirstFrame` gives this guarantee at every observed step of a transaction that returns an output, at both gas meters.
+This includes steps in nested calls and in callers that resume after a revert.
+The set can grow during execution.
 
 `RunReaches.runStack` (`Execution/Proofs/Transactions/RefundStack.lean`) turns a reached frame into one reached with its callers.
 The reached frame has a warm access list by `accessListWarm_of_runReaches` through `RunStack.runReaches`, and `accessListWarm_caller_of_runStack` (`AccessListWarm.lean`) shows that each caller that waits for a message in that run has one too.
@@ -3816,6 +3829,11 @@ Step 7 of [its behavior](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910
 `refund_applyAuthorization_of_not_empty` (`Execution/Proofs/Transactions/NoEmptyAccount.lean`) proves that the two agree for an accepted authorization, from Paris on.
 It assumes that the authority holds no empty account before the first authorization of the list.
 
+When the authorization fold succeeds, `mem_accessed_foldlM_applyAuthorization_iff` gives the input addresses plus exactly the authorities recovered from tuples in scope.
+A tuple is in scope if it names chain zero or the current chain and its nonce is below `2^64 - 1`.
+A tuple out of scope, or whose recovery fails, adds nothing.
+A refusal on code or current nonce leaves the recovered authority warm because [step 4](https://eips.ethereum.org/EIPS/eip-7702#behavior) precedes those checks.
+
 Real code is neither empty nor a delegation indicator.
 `authorityAccepts_of_code` proves that an authority with real code refuses every authorization.
 `foldlM_applyAuthorization_keeps` proves that the authorizations keep the account, storage, transient storage and code of an address with real code.
@@ -3879,6 +3897,12 @@ Otherwise the first trie is secured, and `findPathCollision` returns two of its 
 This construction is the path of Python `trie.root`, through `Execution/Exports/Trie.lean`.
 `root_of_rootExport` (`Execution/Proofs/Exports/Trie.lean`) proves that the export returns the root of this trie, built from its decoded pairs.
 `rootExport_of_root` proves the converse, so the two variants apply to the output of Python `trie.root`.
+
+Every storage map and every execution state has a root for any hash function (`storageRoot_exists_ok` and `stateRoot_exists_ok`, `Execution/Proofs/State/Root.lean`).
+Every word and every account has a nonempty RLP encoding.
+Each key and each encoded value has fewer than `2^32` bytes, so `root_exists_ok_iff` (`Execution/Proofs/Trie/Total.lean`) gives a root.
+This needs no bound on the number of entries.
+
 The state and storage roots in `Execution/State/Root.lean` build tries directly, and `stateEntries_nodup` and `storageEntries_nodup` (`Execution/Proofs/State/Root.lean`) supply their distinct keys.
 `root_binding_secured` (`Execution/Proofs/Trie/Binding.lean`) applies `root_binding` to two secured tries with distinct keys and one root.
 The two tries give every key one value, or `findSecuredCollision` returns a collision in the proofs of the key or among the keys.
@@ -3966,7 +3990,7 @@ With the state, `servesStorageRanges_of_some` states that the answer holds at mo
 Its ranges are whole, but the last one may stop early.
 It must hold a slot unless none is wanted, as the section asks.
 [StorageRanges (0x03)](https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#storageranges-0x03) has one list per account, so EthLib asks for the list of the first account, even an empty one.
-`servesStorageRanges_nil_of_some` states that a node with the state therefore never sends the empty reply, which the range check above reads as `noState`.
+For a nonempty request, a node with the requested state and all the requested accounts cannot send the empty reply under this rule (`servesStorageRanges_nil_of_some`).
 `length_le_of_servesStorageRanges` states that no answer holds more ranges than requested accounts, and `servesStorageRanges_wanted` that the wanted ranges themselves pass.
 `le_of_servesStorageRanges_single` states that a single account is never served below the starting hash.
 The prefix form above keeps the answer from skipping a slot after it.
@@ -3975,6 +3999,72 @@ It serves several accounts as whole ranges, the same reading as the range check 
 The rule leaves out the proof, which the range check judges, and the byte limit, which is soft.
 It reads the limit hash as binding no answer, so a slot past it counts as one that exists.
 It judges one answer, so it cannot express that a node must always respond.
+
+`accountRangeOfState` (`Execution/Network/SnapServing.lean`) builds the answer of a node to GetAccountRange from a state: the accounts and the proof.
+For a state with a root, the answer follows `servesAccountRange`, the rule for accounts (`servesAccountRange_accountRangeOfState`, `Execution/Proofs/Network/SnapServing.lean`).
+The function takes its accounts from `accountRangeWanted`, the list of that rule, so this holds largely by construction.
+The rule leaves the proof to the range check above.
+The function answers every request from every state (`accountRangeOfState_ok`, same file).
+Its proof takes the root of the state from `stateRoot_exists_ok` (`Execution/Proofs/State/Root.lean`).
+If the root of the state is the root of the request, the range check accepts the answer (`verifyAccountRange_accountRangeOfState`, same file).
+The check then says whether the state has more accounts after those sent.
+It does not read the limit hash, so only the rule covers that hash.
+The only other cases of the last theorem are Keccak-256 collisions: two addresses of the state, or two nodes of the proof, with one hash.
+A search over the addresses, or over the nodes, returns the pair.
+That theorem also covers the entire state without a proof, by `verifyAccountRange_whole` (`Execution/Proofs/Network/SnapRangeComplete.lean`).
+All three theorems hold at every fork, since they read no rule of a fork.
+[GetAccountRange (0x00)](https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#getaccountrange-0x00) caps the "response size in bytes", with a soft limit.
+EthLib chooses to count the accounts alone, and not the proof.
+Each account counts 32 bytes for its hash, and the encoding of its slim body.
+EthLib chooses to send the account that reaches the limit, so an answer can pass the limit with its last account.
+The section requires at least one account, if the state has one from the starting hash on, and a byte limit of 0 gives one.
+It calls the limit hash the "Account hash after which to stop serving data".
+If no account lies between the two hashes of the request, the node must still send the first one after the limit hash, if any.
+EthLib's reading is that a node may send that account after others too, since no MUST of the section forbids it.
+The function does so when the bytes allow it.
+[AccountRange (0x01)](https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#accountrange-0x01) says that the entire state, from the zero hash on, should go without a proof.
+So it does here, unless the state is empty.
+EthLib chooses to keep the proof for an empty state: it is the root node of the empty trie.
+Without it, the answer would be the empty reply, which says that the node lacks the state.
+The function reads a whole state and builds its trie for each answer.
+A node reads a store that keeps accounts under their hashes, such as `FlatState` (`Execution/Network/SnapFlatState.lean`).
+No theorem says that such a store gives this answer.
+No theorem covers the byte limit: an answer that always stops after one account would follow the rule too.
+No theorem states that the account past the limit hash goes after others, or that the entire state goes without a proof.
+No theorem states that an AccountRange proof has no other node.
+
+`storageRangesOfState` (`Execution/Network/SnapServing.lean`) builds the answer to GetStorageRanges from a state.
+Every state gives an answer to every request (`storageRangesOfState_ok`, `Execution/Proofs/Network/SnapServing.lean`).
+The answer follows the serving rule above (`servesStorageRanges_storageRangesOfState`, same file).
+The node checks the requested root and requires every account hash to be present before it cuts the answer.
+A different root or a missing account anywhere gives no ranges and no proof (`storageRangesOfState_missing` for a missing account).
+An empty request also gives that reply.
+An account with no nonzero word has an empty range and counts as present if it is in the account map.
+
+For each account, `slotsByHash` (`Execution/Network/SnapServing.lean`) lists the nonzero words in order of the Keccak-256 hashes of their keys.
+A single account starts at the requested hash, inclusive.
+Several accounts start at zero, even if the response holds only one range.
+The limit hash binds no answer and is omitted from the arguments.
+EthLib counts the 32 bytes of each slot hash and the RLP encoding of its word.
+It excludes the proof and list framing, and keeps the slot that reaches or passes the soft byte limit.
+Even at zero bytes, the node sends empty ranges until it reaches a slot if one is wanted.
+When the root and all accounts are present, the serving theorem guarantees at least one slot if any is wanted.
+It does not specify the byte count.
+
+`storageRangesOfState_proof` (`Execution/Proofs/Network/SnapServing.lean`) gives the exact proof of every answer that has a range.
+If the last range is the whole trie, the proof is empty.
+Otherwise it contains the nodes of the path to the start and, when a slot was sent, the path to the last slot, with duplicates removed.
+Both paths belong to the last account served.
+For one account with a nonempty trie, a start past every slot gives one empty range with the proof of the start.
+This differs from the empty reply, which the check reads as `noState`.
+
+For a nonempty list of addresses present in the state, `verifyStorageRanges_storageRangesOfState` (same file) takes a request for their hashes at the state's root.
+It takes the storage roots of all requested accounts from that state, and the ranges that the node holds for them.
+The check accepts and says whether a slot follows the last one in the last account served (`moreStorageSlots`, same file).
+It can report the end of that trie even when the answer omits later accounts.
+Alternatively, a search returns two distinct inputs with the same Keccak-256 hash.
+These are two addresses of the state, two keys of nonzero slots of one requested account or two nodes of the proof.
+The results use no fork rule and assume no link between the state root and a canonical chain.
 
 An answer of `eth_getProof` (EIP-1186) is checked against a state root by `AccountProof.verify` (`Execution/State/AccountProof.lean`).
 It checks the account proof, then each slot proof against the storage root of the answer.
@@ -3999,24 +4089,31 @@ The keys must match in order, including repetitions and the [return form](https:
 `verifyAccountProofFor_eq_error_iff` gives the first failure among the address, the keys and the proof.
 The caller must trust the root of the chosen block.
 
-The node's side is `AccountProof.ofState`: the answer that a state gives, with the proofs of its own tries.
-For an address with no account it reads no storage, and gives the answer that the text fixes.
+The node builds the answer from the tries of its state with `AccountProof.ofState`.
+`AccountProof.ofState_exists_ok` (`Execution/Proofs/State/AccountProofOfState.lean`) proves that every state gives an answer for any address and any list of storage keys.
+For a missing account the node ignores any storage at that address and gives the answer that the method specifies.
 Each slot gives back its key in the form of the request: 32 bytes for a key of 63 or 64 hex digits, and a number otherwise.
 `ChainView.accountProof` (`Execution/Rpc/Proof.lean`) serves it as `eth_getProof` at the block that the parameter names.
-It prepares the storage trie once, and takes the proof of each slot from it.
+For an account in the state, it prepares the storage trie once and takes the proof of each slot from it.
 `getProof_of_prepareProof` (`Execution/Proofs/Trie/Proof.lean`) shows that this proof is the one that `getProof` gives.
-A request with more than 1024 storage keys gets `-32602` before any trie is read (`accountProof_tooManyKeys`), and one with at most 1024 is served (`accountProof_of_le`).
+
+A request with more than 1024 storage keys gets `-32602` before block resolution (`accountProof_tooManyKeys`).
+A request with at most 1024 keys proceeds to block resolution (`accountProof_of_le`).
+If the parameter resolves to a block, the node returns an answer (`accountProof_exists_ok`, `Execution/Proofs/Rpc/Proof.lean`).
+Repeated keys count separately and appear in request order (`accountProof_agree`).
 The method requires a node to take at least 1024 keys, and lets it limit the number above that.
 So the limit of 1024 is a choice of EthLib, the least that the method allows.
-`verify_ofState` (`Execution/Proofs/State/AccountProofOfState.lean`) proves completeness: the answer passes the check against the state root.
-It reports the account present exactly when the state has it, and, for a present account, each slot set exactly when its word is not zero.
+
+That the node gives an answer says nothing about the root that the caller checks it against.
+`verify_ofState` (`Execution/Proofs/State/AccountProofOfState.lean`) proves that the answer passes the check against the root of the same state unless the hash collides.
+The check reports the account present exactly when the state has it, and, for a present account, each slot set exactly when its word is not zero.
 The theorem does not assume distinct key hashes.
 When the answer does not pass, the search `findAnswerCollision` returns two keys with one hash.
 It reads the address, the addresses of the state, the slots asked for and the storage keys of the address.
 `Valid.verify_accountProof` applies it to a canonical block of a valid view, against the state root of its header.
 `verifyAccountProofFor_accountProof` proves that, for the answer of a node, only the proof check can fail.
 Rewriting `Valid.verify_accountProof` with it gives the same result when the client also checks the request.
-An answer at the pending block or at a block off the canonical chain is not covered, since the view does not check their states.
+This guarantee about the header excludes pending and noncanonical blocks, since the view does not check their states.
 `accountProof_agree` proves that the balance and the nonce of the answer are those of `eth_getBalance` and `eth_getTransactionCount` at the same block.
 For an account in the state, it proves that the words are those of `eth_getStorageAt`.
 `accountProof_absent` proves that for an address with no account, the answer has zero hashes and each slot the word 0 with an empty proof.
@@ -5396,6 +5493,29 @@ The rule does not bound the size of the response itself, which is a limit of the
 `receiptsResponse_of_fits` states that a set flag fails when that message fits in 10 MiB, and `receiptsResponse_serveReceipts` that, from eth/70, every prefix of the complete answer passes with the flag clear.
 A cut last list may be empty, and a first index past the end of the first list leaves that list empty; the sources say nothing of either case.
 
+From eth/70, `Message.boundedReceipts` (`Execution/Network/Message.lean`) builds a size-limited answer.
+The answer passes the rule and encodes to at most `RECEIPTS_SIZE_LIMIT` bytes (`receiptsResponse_boundedReceipts` and `encode_boundedReceipts`, `Execution/Proofs/Network/Message.lean`).
+The size is the one that the rule measures: the request ID, the flag and the RLP list prefixes.
+It is measured before Snappy compression and without the message ID, which is EthLib's reading of [Message Encoding](https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/transport/rlpx.md#message-encoding) in `rlpx.md`.
+A complete answer that fits goes out whole with the flag clear, even at exactly 10 MiB (`boundedReceipts_of_fits`).
+An answer with the flag clear stops before a block only when that block, cut to its first receipt, would take it past 10 MiB (`boundedReceipts_stop`).
+A cut list stops only where its first missing receipt would take the answer past 10 MiB (`boundedReceipts_cut`).
+[Receipts (0x10)](https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/eth.md#receipts-0x10) recommends a soft limit of 2 MiB for the response, and the constructor leaves it to the caller.
+The caller can send a shorter prefix of whole lists with the flag clear (`receiptsResponse_serveReceipts`).
+
+A receipt too large to fit even alone ends the answer before its block with the flag clear, as for a block the node does not have.
+The sources say nothing of this case, so it is EthLib's choice.
+The [Rationale of EIP-7975](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7975.md#rationale) says that, under the gas cap of EIP-7825, "a transaction can produce at most 16777216/8 = 2MiB of log data".
+
+A set flag from the constructor means the last list contains at least one receipt (`boundedReceipts_part_ne_nil`) and lacks at least one.
+The next request skips the whole blocks and advances the index of the last block by the number of receipts sent for it.
+If the cut list is the first requested block, the receipts sent add to the original index; otherwise the count starts at 0.
+With the same stored lists, the next request starts at the missing tail and keeps all later available lists (`boundedReceipts_resume`).
+If the next receipt fits alone in the new answer, the constructor sends it (`boundedReceipts_progress`).
+For one stored block, `boundedReceipts_reconstruct` shows that a finite sequence of answers recovers the requested suffix in order.
+Each remaining receipt must fit alone with the request ID chosen for its index.
+The 10 MiB limit does not bound the memory used to encode candidate answers.
+
 `receiveReceiptsPart` (`Execution/Network/Receipts.lean`) is the side of the node that asks for a list in parts.
 It holds the receipts of a block received so far, each with the size of its encoding in the answer, and adds each new part after them.
 The sizes are those that `receiptSizes` reads from the answer, and the rule trusts them, as `checkPartialReceipts` does.
@@ -5946,7 +6066,7 @@ That bid is the latest bid of the genesis state, and its parent hash is the late
 The bid of `BeaconBlock.genesis` (`Consensus/Containers/Block.lean`) names the zero hash twice.
 So a genesis state whose latest block hash is not zero does not name hashes of that bid.
 A store holds the blocks of one fork, so no theorem covers a chain that crosses into Gloas.
-A node that backfills also serves payloads of blocks below the anchor block, which no theorem covers.
+This store theorem stops at the anchor, even when the node also serves envelopes from below it.
 
 Each item in a range answer has a message that the store holds at its beacon block root, and that message names the same root.
 Above the anchor, the slot, the parent hash and the block hash of the item also agree with that message.
@@ -5958,6 +6078,30 @@ The store links the anchor state to the anchor block only by its state root, not
 So nothing justifies the comparison of those three fields at the anchor.
 A range answer carries only the four fields that a block fixes.
 So no theorem says that the rest of the served envelope, or its signature, is the one that the store holds.
+
+### Backfilling payload envelopes below the anchor
+
+A node [must check each Gloas envelope it backfills](https://github.com/ethereum/consensus-specs/blob/2c9db45badf116acf6b96fb256cdeb47c04a9b1a/specs/gloas/p2p-interface.md#L1555-L1635).
+The caller supplies the full block and its child in the canonical chain, which can be the anchor itself.
+`verifyBackfilledExecutionPayloadEnvelope` (`Consensus/ReqResp/EnvelopeServing.lean`) does not check that the child names the block as its parent, since the specification leaves that to the caller.
+The bid of the child must build on the payload.
+The envelope must match the slot, both beacon roots, both execution hashes, builder, gas limit, RANDAO mix and requests root.
+The execution engine must accept the block hash for this payload, parent beacon root and encoded requests.
+This check does not execute the payload.
+
+`verifyBackfilledExecutionPayloadEnvelope_ok_iff` (`Consensus/Proofs/ReqResp/EnvelopeServing.lean`) states these conditions.
+A passing envelope then gives the response fields that its block fixes (`ofBlock_eq_ok_ofSigned_of_verifyBackfilledExecutionPayloadEnvelope`, same file).
+When the entries of the two blocks are adjacent in a chain, its payloads include those fields (`mem_chainPayloads_of_verifyBackfilledExecutionPayloadEnvelope`, same file).
+The check cannot establish that the caller chose the canonical chain.
+No theorem connects storage of the signed envelope to a later range answer.
+
+A later state can have a different builder at the same index.
+`verifyBackfilledExecutionPayloadEnvelopeSignature` checks the signature separately using a state at or after the block.
+For a self-build it requires the key of the block proposer.
+Otherwise it checks the key at the builder index only if the entry exists and the deposit epoch is strictly before the block epoch.
+The signing domain uses the fork version at the block epoch and the genesis validators root of the supplied state.
+`verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff` (same proof file) states when the check passes for the supplied signature verifier.
+If the builder is unknown, success says nothing about the signature.
 
 ### Serving payload envelopes by root
 
@@ -15165,8 +15309,33 @@ The system calls at the start have position 0, and the transactions have the pos
 No run reads a write of another one, so a client can run them at the same time.
 The check of the gas that the block has left goes from run to run, in the order of the block.
 The model also passes one builder of the list from run to run.
-A client can give each run a builder of its own and join the records, since each run writes only at its own position.
-No theorem says that the joined records are those of the model.
+
+A client can instead give each transaction its own builder and join the records in block order.
+The join keeps every accessed address and collects the read keys and the changes at each position.
+Only when the builder produces the list does it omit a read key that has a change anywhere in the block.
+For example, suppose the transactions at positions 1 and 3 read a slot and the one at position 2 changes it.
+The list shows only the change at 2.
+
+After the system calls at position 0, the two models give the same transaction output or the same error for any claimed list (`applyTransactionsWithSeparateBuilders_eq`, `Execution/Proofs/Blocks/JoinedAccessList.lean`).
+This needs fewer than `2^32` transactions so that their positions fit.
+From Glamsterdam, the transition of a block with separate builders then equals the one with the shared builder, on any claimed list (`stateTransitionBy_separateBuilders`, same file).
+Calls at the same position still share a builder, and both models check gas in order.
+
+A client can also check the gas of the block after the runs, by combining summaries of consecutive groups in block order.
+A run of the model passes the gas checks in order and ends with its final counts (`admitted_of_applyTransactionsFromAccessList`, `Execution/Proofs/Blocks/GasAdmission.lean`).
+Each transaction there runs on the state that the claimed list gives at its position.
+From Glamsterdam, take results whose inclusion check and run each pass on their own starting state with the full block budgets.
+They pass in order exactly when the combined summary fits (`exists_admittedInOrder_flatten_iff`, same file).
+That converse covers only the inclusion checks and the runs.
+The model also joins each run into its builder, which can fail, and no theorem says that a fitting summary makes the model succeed.
+This says nothing about whether the claimed list gives the right starting states.
+
+From Glamsterdam, a transaction reserves its gas limit for state gas, and at most `2^24` of that limit for execution gas ([EIP-8037](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8037.md#transaction-validation), with the cap of [EIP-7825](https://eips.ethereum.org/EIPS/eip-7825#specification)).
+For execution and state gas, the group needs the largest sum of a reservation and the charges before it.
+Execution charges are at least the call data floor and count gas before refunds ([EIP-8037](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8037.md#integration-with-eip-7778)).
+State charges subtract refills (same section).
+Blob gas has its own limit, from the blob schedule of [EIP-7840](https://eips.ethereum.org/EIPS/eip-7840#specification), and the group needs the sum of its blob charges ([EIP-4844](https://eips.ethereum.org/EIPS/eip-4844#execution-layer-validation)).
+With initial counts within the limits, `admittedInOrder_iff` (same file) gives the final counts by adding the group's charges.
 
 The list is a claim, so these runs can start from wrong values.
 The type of a list allows any claim, and the protocol gives a client a list whose hash is in the header ([EIP-7928](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7928.md#block-structure-modification)).
@@ -15501,9 +15670,10 @@ So an accepted answer with a proof and no entry shows that the trie has no key f
 An answer with no proof and no entry is the empty reply of a peer without the state, and it covers nothing.
 The refusal of an answer is no way out of these facts.
 The check accepts an honest answer, or a search returns a Keccak-256 collision.
-These theorems take a trie with the root, as a list of accounts sorted by hash, and not a state.
-No theorem builds that list from a state.
-Such an answer has the first entries from the requested hash on, with the proofs of that hash and of the last entry (`verifyAccountRange_complete` and `verifyStorageRanges_complete`, `Execution/Proofs/Network/SnapRangeComplete.lean`).
+The completeness theorems for individual tries take entries sorted by hash and the corresponding roots and boundary proofs.
+`verifyAccountRange_accountRangeOfState` and `verifyStorageRanges_storageRangesOfState` (`Execution/Proofs/Network/SnapServing.lean`) start from a state with the requested root.
+The storage result uses a nonempty request for accounts present in the state.
+An honest answer has the first entries from the requested hash on, with the proofs of that hash and of the last entry (`verifyAccountRange_complete` and `verifyStorageRanges_complete`, `Execution/Proofs/Network/SnapRangeComplete.lean`).
 If no key follows, it has only the proof of the requested hash (`verifyAccountRange_complete_nil` and `verifyStorageRanges_complete_nil`, same file).
 It can also be a whole trie with no proof (`verifyAccountRange_whole` and `verifyStorageRanges_whole`, same file).
 The parts of several answers at one pivot, written one over the other, are one part of the state (`partOf_writePart`, `Execution/Proofs/Network/SnapSync.lean`).

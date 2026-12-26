@@ -9,6 +9,50 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, from Glamsterdam, a builder deposit that carries the builder prefix, names the key of a known builder and succeeds changes only that builder.
+  Its balance grows by the amount.
+  A builder that has exited with no balance gets the withdrawable epoch of the current epoch plus `MIN_BUILDER_WITHDRAWABILITY_DELAY`, and any other builder keeps its epoch (`processBuilderDepositRequest_known_eq`, new, `Consensus/Proofs/Transition/BuilderRequests.lean`, [#7376](https://github.com/ethereum/EthLib/pull/7376)).
+
+- In Lean, the upgrade to Gloas draws the same first window of payload timeliness committees as the Fulu state it starts from, so the window can be drawn before the upgrade copies the fields (`initializePtcWindow_upgradeGloasFields`, new, `Consensus/Proofs/Transition/Totality/Upgrades.lean`).
+  It rests on a general fact: two states with the same slot, validators and RANDAO mixes, on forks on the same side of Electra, have the same first window (`initializePtcWindow_eq_of_eq`, new, `Consensus/Proofs/Transition/Totality/PtcWindow.lean`).
+
+- In Lean, callers can determine exactly which addresses are accessed when the first frame starts ([#7369](https://github.com/ethereum/EthLib/pull/7369)).
+  A successful authorization fold adds exactly the authorities recovered from tuples in scope, even when a later check refuses the tuple (`mem_accessed_applyAuthorization_iff` and `mem_accessed_foldlM_applyAuthorization_iff`, new, `Execution/Proofs/Transactions/Authorization.lean`).
+  From Pectra, a call also warms the delegate named by the recipient's code after the fold, if any.
+  A creation keeps just the starting set (`WarmAtFirstFrame` and `mem_accessedAddresses_prepareFirstFrame_iff`, new, `Execution/Proofs/Transactions/Process.lean`).
+  `runTransactionWith_inv_of_firstFrameInputs` (new, same file) gives the observer proof the recipient, the state after the sender buys gas and the reservoir of state gas.
+  These addresses stay warm in nested calls and in callers that resume after a revert (`mem_accessedAddresses_and_warm_of_warmAtFirstFrame`, new, `Execution/Proofs/Transactions/AccessListWarm.lean`).
+  Every observed step of a transaction that returns an output sees them warm, at both gas meters (`processTransactionWith_inv_of_warmAtFirstFrame`, new, same file).
+
+- In Lean, from Glamsterdam, the gas checks of transactions run alone pass in block order exactly when a combined summary of their groups fits ([#7370](https://github.com/ethereum/EthLib/pull/7370)).
+  A run of the access-list model passes the gas checks in order (`admitted_of_applyTransactionsFromAccessList`, new, `Execution/Proofs/Blocks/GasAdmission.lean`).
+  Results that each pass on their own starting state with the full block budgets then pass in order exactly when the combined summary fits (`exists_admittedInOrder_flatten_iff`, new, same file).
+  The summary keeps the block charges and the largest reservations including earlier charges.
+  Regrouping and partitioning leave the summary unchanged (`GasSummary.combine_assoc`, `GasSummary.ofList_append` and `GasSummary.ofList_flatten`, new, same file).
+  With initial counts within the limits, `admittedInOrder_iff` (new, same file) also gives the final execution, state and blob gas counts.
+
+- In Lean, a weighted selection that shuffles each draw equals the selection in turn over the candidates shuffled once in advance.
+  When each candidate names a validator and the shuffle of all positions succeeds, the shuffled selection equals the unshuffled one over the shuffled list (`computeBalanceWeightedSelection_eq_preshuffled`, new, `Consensus/Proofs/PayloadTimeliness.lean`).
+  The proposer draw before Gloas is the search in turn over the shuffled candidates, errors included (`computeProposerIndex_eq_preshuffled`, new, `Consensus/Proofs/Accessors.lean`).
+  The next sync committee is the selection in turn over the shuffled active validators (`getNextSyncCommitteeIndices_eq_preshuffled`, new, `Consensus/Proofs/SyncCommittee.lean`).
+  The three rest on a reordering lemma for each search (`balanceWeightedSearch_reorder` and `proposerSearch_reorder`, new).
+
+- In Lean, for any positive count of committees per slot whose committee bounds fit in 64 bits, the members of a slot are one contiguous slice of the attester shuffle.
+  With `L` active validators, slot `s` and `P` slots per epoch, the slice runs from `L * (s mod P) / P` up to `L * (s mod P + 1) / P` (`slotCommitteeMembersOf_eq_slice` and `slotCommitteeMembers_eq_slice`, new, `Consensus/Proofs/Accessors.lean`).
+  The payload timeliness committee of a slot is the weighted selection over that slice (`computePtc_eq_slice`, new, `Consensus/Proofs/PayloadTimeliness.lean`).
+
+- In Lean, each transaction that runs on a claimed block access list can use its own builder ([#7367](https://github.com/ethereum/EthLib/pull/7367)).
+  `AccessListBuilder.combine` (new, `Execution/Proofs/Blocks/JoinedAccessList.lean`) joins the records from separate positions.
+  `applyTransactionsWithSeparateBuilders` and `runTransactionsWithSeparateBuilders` (new, same file) run each transaction with its own builder.
+  After the initial system calls, with fewer than `2^32` transactions, the joined output equals that of the shared builder, error included (`applyTransactionsWithSeparateBuilders_eq`, new, same file).
+  From Glamsterdam, with fewer than `2^32` transactions, the transition of a block with separate builders equals the one with the shared builder (`stateTransitionBy_separateBuilders`, new, same file).
+
+- In Lean, `eth_getProof` returns an answer whenever the block resolves and the request has at most 1024 storage keys (`ChainView.accountProof_exists_ok`, new, `Execution/Proofs/Rpc/Proof.lean`) ([#7364](https://github.com/ethereum/EthLib/pull/7364)).
+  Every storage map and every execution state has a root (`storageRoot_exists_ok` and `stateRoot_exists_ok`, new, `Execution/Proofs/State/Root.lean`).
+  Every account has an RLP encoding, of at most 141 bytes (`encodeAccount_exists_ok`, new, same file).
+  The state itself gives an answer for any address and any list of keys (`AccountProof.ofState_exists_ok`, new, `Execution/Proofs/State/AccountProofOfState.lean`).
+  Constructing the answer does not establish that the state root matches the block header.
+
 - In Lean, from Berlin to before Glamsterdam, a call that sends no value of its own halts out of gas below the price of its accesses and memory growth, when the state holds the code along its route ([#7356](https://github.com/ethereum/EthLib/pull/7356)).
   `price_shortG_of_callStep_of_routes` (new, `Execution/Proofs/Evm/Logic/FaultTables.lean`) gives this rule over the steps from frames monotone in gas, so the step also fails with less gas.
   `price_short_of_callStep_of_routes` (new, same file) gives the plain triple; both use one counter of gas.
@@ -7404,6 +7448,56 @@ Not yet released.
 
 ### Additions
 
+- In Lean, `Message.boundedReceipts` (new, `Execution/Network/Message.lean`) builds a Receipts answer from the request ID, first index, block hashes and stored lists ([#7365](https://github.com/ethereum/EthLib/pull/7365)).
+  It cuts the answer with `splitReceiptPrefix` (new, `Execution/Network/Receipts.lean`), a bisection that stops where the next block or receipt would overflow.
+  From eth/70 the answer passes `receiptsResponse`, so only its last list can be partial.
+  It encodes to at most 10 MiB, measured as that rule measures (`receiptsResponse_boundedReceipts` and `encode_boundedReceipts`, new, `Execution/Proofs/Network/Message.lean`).
+  A complete answer of exactly 10 MiB keeps the flag clear (`boundedReceipts_of_fits`, new, same file).
+  The answer stops before a block or cuts a list only where the next block or receipt would not fit (`boundedReceipts_stop` and `boundedReceipts_cut`, new, same file).
+  A cut list holds at least one receipt, and if the next receipt fits alone, a fresh answer starts with it (`boundedReceipts_part_ne_nil` and `boundedReceipts_progress`, new, same file).
+  If each remaining receipt fits alone with its request ID and framing, repeated requests for one stored block recover the requested suffix (`boundedReceipts_reconstruct`, new, same file).
+  After a cut, the next request starts at the missing receipts (`boundedReceipts_resume`, new, same file, from `serveReceipts_resume`, new, `Execution/Proofs/Network/Receipts.lean`).
+
+- In Lean, `storageRangesOfState` (new, `Execution/Network/SnapServing.lean`) builds the ranges and proof of a node's answer to GetStorageRanges (0x02) of snap.md from a state ([#7368](https://github.com/ethereum/EthLib/pull/7368)).
+  A node answers every request from every state and follows the serving rule (`storageRangesOfState_ok` and `servesStorageRanges_storageRangesOfState`, new, `Execution/Proofs/Network/SnapServing.lean`).
+  A different root or any missing account gives no ranges and no proof, even if the account comes after the byte limit (`storageRangesOfState_missing` for the account case).
+  A single account starts at the requested hash, inclusive.
+  Several accounts start at zero.
+  The limit hash imposes no restriction.
+  EthLib counts each 32-byte slot hash and its encoded word, keeps the slot that reaches or passes the soft limit and excludes proof bytes.
+  Only a partial last range carries a proof, including an empty suffix of a nonempty trie (`storageRangesOfState_proof`).
+  For a nonempty request for present accounts at the state's root, the verifier reports whether another slot follows in the last account served (`verifyStorageRanges_storageRangesOfState`).
+  The alternatives are Keccak-256 collisions between addresses, between slot keys of one requested account or between proof nodes.
+  `storageRangeEntries` moves unchanged from `Execution/Proofs/Network/SnapRangeComplete.lean` to `Execution/Network/SnapServing.lean` and remains available through its original import.
+
+- In Lean, from Gloas, `verifyBackfilledExecutionPayloadEnvelope` (new, `Consensus/ReqResp/EnvelopeServing.lean`) checks a payload envelope below the weak subjectivity checkpoint against its block and the next block of the canonical chain ([#7366](https://github.com/ethereum/EthLib/pull/7366)).
+  The next bid must build on the payload, the envelope must match the block and the engine must accept the block hash (`verifyBackfilledExecutionPayloadEnvelope_ok_iff`, new, `Consensus/Proofs/ReqResp/EnvelopeServing.lean`).
+  `verifyBackfilledExecutionPayloadEnvelopeSignature` (new, `Consensus/ReqResp/EnvelopeServing.lean`) checks the signature separately for a self-build or a builder whose deposit predates the block epoch (`verifyBackfilledExecutionPayloadEnvelopeSignature_ok_iff`, new, same proof file).
+  A passing envelope gives the response fields that its block fixes, and its payload belongs to a chain that holds the block and the next block (`ofBlock_eq_ok_ofSigned_of_verifyBackfilledExecutionPayloadEnvelope` and `mem_chainPayloads_of_verifyBackfilledExecutionPayloadEnvelope`, new, same proof file).
+
+- In Lean, `accountRangeOfState` (new, `Execution/Network/SnapServing.lean`) builds the answer of a node to GetAccountRange (0x00) of snap.md from a state: the accounts and the proof ([#7336](https://github.com/ethereum/EthLib/pull/7336)).
+  At every fork, for a state with a root, the answer follows the rule `servesAccountRange` (`servesAccountRange_accountRangeOfState`, new, `Execution/Proofs/Network/SnapServing.lean`).
+  The function answers every request from such a state (`accountRangeOfState_ok`, new, same file).
+  If the root of the state is the root of the request, `verifyAccountRange` accepts the answer (`verifyAccountRange_accountRangeOfState`, new, same file).
+  The check then says whether the state has more accounts after those sent.
+  The only other cases of the last theorem are Keccak-256 collisions: two addresses of the state, or two nodes of the proof, with one hash.
+  With another root, the answer is the empty reply.
+  The source caps the response size in bytes, with a soft limit.
+  EthLib chooses to count the accounts alone, and not the proof.
+  Each account counts 32 bytes for its hash, and the encoding of its slim body.
+  EthLib chooses to send the account that reaches the byte limit.
+  EthLib's reading: the first account past the limit hash goes after others too, when the bytes allow it.
+  No MUST of the section forbids it.
+  The entire state, from the zero hash on, goes without a proof, as AccountRange (0x01) recommends, unless the state is empty.
+  EthLib chooses to keep the proof for an empty state, since no account and no proof would be the empty reply.
+  `accountsByHash` (new, `Execution/Network/SnapServing.lean`) lists the accounts of a state sorted by the hash of the address.
+  `accountsUpToBytes` (new, same file) cuts such a list at the byte limit.
+  `accountsByHash_eq_witnesses` (new, `Execution/Proofs/Network/SnapServing.lean`) says that this list builds the state trie, by strictly increasing hash, unless two addresses have one Keccak-256 hash.
+  `bytesToNibbleList_lt_iff` and `bytesToNibbleList_le_iff` (new, `Execution/Proofs/Trie/HexPrefix.lean`) say that the nibbles of two byte strings compare as their bytes do.
+  `findCrossCollision_self_of_subset` (new, `Execution/Proofs/Trie/RangeComplete.lean`) turns a collision between some nodes of a proof and the proof into one within the proof.
+  `eq_filter_append` is now public in `Base/Proofs/List.lean`, moved from `Base/Proofs/ChainConfig/File.lean`.
+  No existing statement changes.
+
 - In Lean, `FlatState.stateRoot` (new, `Execution/Network/SnapFlatState.lean`) computes the state root on snap/2 without the original addresses or slot keys ([#7348](https://github.com/ethereum/EthLib/pull/7348)).
   `FlatState.storageRoot` (new, same file) computes each account's storage root from the slot hashes and nonzero words.
   Setting a word to zero has the same effect on the storage root as removing the slot (`FlatState.storageRoot_insert_zero`, new, `Execution/Proofs/Network/SnapFlatState.lean`).
@@ -7689,8 +7783,14 @@ Not yet released.
   Without it the theorem would be false: a later block then runs a precompile over a delegation, which the transition follows.
   `checkBlock_simulateBlock` (same file) holds for either flag, and so do `processTransaction_gasUsed_of_glamsterdam`, `processTransaction_blockGas_execution_le_of_lt` and `processTransaction_blockGas_state_of_lt` (`Execution/Proofs/Transactions/Process.lean`) and `processTransaction_blockGas_execution_le_of_glamsterdam` and `processTransaction_blockGas_state_le_of_glamsterdam` (`Execution/Proofs/Transactions/StateGas.lean`); their old callers still type-check.
   The other theorems about `simulateBlock` and `fillCall` in `Execution/Proofs/Rpc/SimulateBlocks.lean` and `Execution/Proofs/Rpc/SimulateCalls.lean` take the flag as one more argument, and `simulateBlocks_forall` and `simulateBlocks_mem_exists` quantify over it.
+  `WarmAtFirstFrame` (`Execution/Proofs/Transactions/Process.lean`) takes the transaction environment after the chain, and states the delegate that joins with `delegateOf`; `mem_accessedAddresses_prepareFirstFrame_iff` (same file) passes `message.txEnv`, and `mem_accessedAddresses_and_warm_of_warmAtFirstFrame` and `processTransactionWith_inv_of_warmAtFirstFrame` (`Execution/Proofs/Transactions/AccessListWarm.lean`) pass the message's and the run's environment.
+  The hypothesis `runs` of `runTransactionWith_inv_of_firstFrameInputs` (same file as the first) gains one more argument, `message.txEnv` equal to the environment of the run, after the reservoir; a caller's `runs` takes it, as `processTransactionWith_inv_of_warmAtFirstFrame` does.
+  `txEnv_transactionMessage` (new, same file) states that environment.
   `runTransaction_unfold` (`Execution/Proofs/Transactions/Unfold.lean`), `runTransaction_eq_ok_iff` and `runTransaction_state_error_cases` (`Execution/Proofs/Transactions/Process.lean`) set the new field of the transaction environment from the lifted rules; the anonymous environments in `processTransaction_gasUsed`, `processTransaction_gasUsed_of_lt_london` and `processTransaction_gasUsed_of_london_of_lt_pectra` (same file) end with `false`.
   The regression test `test_precompile_runs_again_after_delegation` (`bindings/python/tests/rpc/test_simulate.py`), reported by trackoor (fuzzing, https://ucsbplse.github.io/), checks both calls of the issue, and `test_moved_precompile_follows_delegation` (same file) checks a moved precompile.
+
+- `accountRangeOfState_ok` (`Execution/Proofs/Network/SnapServing.lean`) takes the state explicitly and no longer assumes that it has a root ([#7364](https://github.com/ethereum/EthLib/pull/7364)).
+  Drop the root argument from callers.
 
 - `eth_feeHistory` selects each reward at the integer gas threshold of its percentile ([#7354](https://github.com/ethereum/EthLib/pull/7354)).
   For the gas `G` of the receipts and a percentile `p`, the threshold is `G * p / 100` in binary64 arithmetic, truncated (`Percentile.gasThreshold`, new, `Execution/Rpc/Fees.lean`).
