@@ -299,6 +299,44 @@ At Izar it gives Izar's layouts of `Validator`, `Builder` and `SingleAttestation
 Python callers can't ask those exports for Izar's containers yet.
 Those exports reject the names `pq` and `izar`, since Izar is still a draft.
 
+## VRF trees at df787fc2e
+
+`general/izar/vrf/` holds answers of `compute_vrf_proof`, `compute_vrf_root` and `is_valid_vrf_proof`.
+`generator/izar_vrf_vectors.py` calls them in ethereum/consensus-specs at `df787fc2e6dd3d4d7ee11612c9204b76f5da542f`.
+
+A VRF tree has `2^32` leaves, so neither the specification nor EthLib can compute a whole one in a test.
+The script therefore replaces `compute_vrf_node` from height 8 up.
+There it returns a label in place of the node: the height and the index in 8 little-endian bytes each, then 24 zero bytes.
+So a proof holds the secret and the 8 lowest siblings as the specification computes them.
+Its 24 other entries say which node of the tree the specification asks for.
+
+`proof/`, for the family `izar-vrf-proof`, holds a seed, a slot, that proof, the node over the slot at height 8 and the root.
+The root is a label too: the node at height 32 and index 0.
+The Lean test runner calls `computeVrfSecret` and `computeVrfNode` for the real entries and for the node at height 8.
+The runner itself orders the entries, writes the labels for heights 8 to 31 and supplies the root label.
+It does not call `computeVrfProof` or `computeVrfRoot`, which hash whole trees.
+The theorems `computeVrfProof_zero`, `computeVrfNode_branch` and `computeVrfNode_root` cover their layout.
+No case compares a real root, or a real node from height 9 up.
+
+The slots are the first and the last of the tree, and slot `2^32`, past it.
+Two more are the last slot of a batch of 1,024 secrets and the first slot of the next batch.
+The two seeds are 32 zero bytes, and the bytes 0 to 31.
+
+`verify/`, for the family `izar-vrf-verify`, holds a root, a slot, a proof of 33 entries and the verdict of the specification.
+Each proof of `proof/` is valid under the root that it climbs to.
+That root is neither the root label nor the real root of the seed's tree.
+Slot `2^32` takes the path of slot 0.
+The cases `invalid_*_slot_past_tree` present the proof and the root of slot 0 for it, so only the index in the leaf rejects them.
+
+In a checkout of that commit, with `$ETHLIB` the root of an EthLib checkout and `$OUT` an empty directory:
+
+```bash
+make build
+uv run python "$ETHLIB/tests/consensus/pq/generator/izar_vrf_vectors.py" "$OUT"
+```
+
+Then copy `$OUT/general/izar/vrf` to `general/izar/vrf`; two runs give the same bytes.
+
 ## XMSS cases of py-lean-pq 0.26.0
 
 `general/izar/xmss/` comes from py-lean-pq 0.26.0, which is built from leanVM `5693a0f899bf77f02e59c567e88c8ac22302555a` (`bindings-v0.26.0`).

@@ -61,8 +61,9 @@ directories = ["tests/consensus/pq"]
 commit = "6490624dadf655cbf52ea87a17d33854e78152a8"
 directories = ["tests/consensus/pq"]
 
-# The cases of tests/consensus/pq/pyspec and tests/consensus/pq/unittests.
-# They are local outputs of the specification's own tests at consensus-specs v1.7.4 and PR 6090.
+# The cases of tests/consensus/pq/pyspec, tests/consensus/pq/unittests and tests/consensus/pq/general/izar/vrf.
+# The first two are local outputs of the specification's own tests at consensus-specs v1.7.4 and PR 6090.
+# A script of EthLib calls the same specification for the VRF cases.
 # Upstream publishes no Izar vectors for them.
 [repositories."ethereum/consensus-specs, Izar reference tests"]
 commit = "df787fc2e6dd3d4d7ee11612c9204b76f5da542f"

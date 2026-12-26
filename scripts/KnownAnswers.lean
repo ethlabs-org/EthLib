@@ -15,6 +15,7 @@ import EthLib.Consensus.Gossip.ProposerPreferences
 import EthLib.Consensus.HonestBuilder
 import EthLib.Consensus.HonestProposer
 import EthLib.Consensus.HonestValidator
+import EthLib.Consensus.HonestVrf
 import EthLib.Consensus.ReqResp.Chunk
 import EthLib.Consensus.Transition.Basic
 import EthLib.Consensus.Transition.Payload
@@ -1116,6 +1117,75 @@ def pqXmssSign (root : System.FilePath) : IO Tally := do
     tally := tally.add case.toString ok
   return tally
 
+/-- The label of a tree node above the cut of a VRF case.
+
+It is the height and the index in 8 little-endian bytes each, then 24 zero bytes. -/
+def vrfLabel (height index : Nat) : ByteArray :=
+  Base.bytesOfVector (Base.ByteOrder.toLE 8 height) ++
+    Base.bytesOfVector (Base.ByteOrder.toLE 8 index) ++ ⟨Array.replicate 24 0⟩
+
+/-- The VRF proof of a seed for a slot, with labels in place of the nodes from the cut up.
+
+A full tree has `2 ^ 32` leaves, so nobody can run `computeVrfProof` as a test.
+
+Its entries are the secret, then the sibling at each height `h`, at index `floor(slot / 2^h) XOR 1`.
+
+This function places them itself; `computeVrfNode_branch` proves that `computeVrfProof` does too. -/
+def cutVrfProof (seed : Base.Bytes32) (slot : UInt64) (cut : Nat) : Option ByteArray := do
+  let mut proof := Base.bytesOfVector (Consensus.computeVrfSecret seed slot)
+  for height in List.range Consensus.VRF_TREE_DEPTH.toNat do
+    let index := (slot.toNat / 2 ^ height) ^^^ 1
+    if height < cut then
+      let node ← (Consensus.computeVrfNode seed height.toUInt64 index.toUInt64).toOption
+      proof := proof ++ Base.bytesOfVector node
+    else
+      proof := proof ++ vrfLabel height index
+  return proof
+
+/-- `compute_vrf_proof` and `compute_vrf_root`, with labels for the nodes from `cut_height` up.
+
+The proof must be the case's, byte for byte, and so must the node over the slot at the cut.
+
+The root is the label of the top node at index 0, as `computeVrfNode_root` proves. -/
+def izarVrfProof (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  for case in ← caseDirs (root / "tests/consensus/pq/general/izar/vrf/proof") do
+    let yaml ← IO.FS.readFile (case / "data.yaml")
+    let bytes (key : String) : Option ByteArray := (field yaml key).bind hexBytes
+    let ok := Id.run do
+      let some seed := (bytes "vrf_seed").bind (Base.exactBytes? 32) | return false
+      let some slot := (field yaml "slot").bind String.toNat? | return false
+      let some cut := (field yaml "cut_height").bind String.toNat? | return false
+      let subtree := (Consensus.computeVrfNode seed cut.toUInt64 (slot / 2 ^ cut).toUInt64).toOption
+      return (cutVrfProof seed slot.toUInt64 cut).isSome &&
+        cutVrfProof seed slot.toUInt64 cut == bytes "proof" &&
+        subtree.map Base.bytesOfVector == bytes "subtree" &&
+        some (vrfLabel Consensus.VRF_TREE_DEPTH.toNat 0) == bytes "root"
+    tally := tally.add case.toString ok
+  return tally
+
+/-- `is_valid_vrf_proof`: each case gives a root, a slot, a proof and the verdict. -/
+def izarVrfVerify (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  for case in ← caseDirs (root / "tests/consensus/pq/general/izar/vrf/verify") do
+    let yaml ← IO.FS.readFile (case / "data.yaml")
+    let bytes (key : String) : Option ByteArray := (field yaml key).bind hexBytes
+    let ok := Id.run do
+      let some vrfRoot := (bytes "vrf_root").bind (Base.exactBytes? 40) | return false
+      let some slot := (field yaml "slot").bind String.toNat? | return false
+      let some valid := field yaml "valid" | return false
+      let some data := bytes "proof" | return false
+      let size := Consensus.VRF_TREE_DEPTH.toNat + 1
+      if data.size != 40 * size then return false
+      let some entries := (List.range size).mapM fun entry =>
+        Base.exactBytes? 40 (data.extract (40 * entry) (40 * entry + 40)) | return false
+      if sized : entries.toArray.size = size then
+        let verdict := Consensus.isValidVrfProof vrfRoot slot.toUInt64 ⟨entries.toArray, sized⟩
+        return toString verdict == valid
+      else return false
+    tally := tally.add case.toString ok
+  return tally
+
 /-- The signature of an Izar signing duty, from the state and the object of a case.
 
 It is none when they do not decode. -/
@@ -1299,6 +1369,8 @@ public def main (args : List String) : IO UInt32 := do
       ("izar-ptc-message-signature", KnownAnswers.izarPtcMessageSignature root),
       ("izar-proposer-preferences-signature", KnownAnswers.izarProposerPreferencesSignature root),
       ("izar-signing", KnownAnswers.izarSigning root),
+      ("izar-vrf-proof", KnownAnswers.izarVrfProof root),
+      ("izar-vrf-verify", KnownAnswers.izarVrfVerify root),
       ("izar-block-attestations", KnownAnswers.izarBlockAttestations
         .minimal KnownAnswers.izarTestConfig
         (root / "tests/consensus/pq/minimal/izar/validator/block_attestations")),
