@@ -2,7 +2,9 @@ module
 
 public import EthLib.Base.Proofs.Fork
 public import EthLib.Consensus.ForkSchedule
+public import EthLib.Consensus.Time
 public import Mathlib.Data.List.Nodup
+import EthLib.Consensus.Proofs.Time
 
 /-!
 # Proofs: the fork at an epoch
@@ -34,6 +36,11 @@ theorem consensus_eq_self_iff (f : Fork) :
 
 /-- The consensus fork in force at a fork is a consensus fork. -/
 theorem consensus_consensus (f : Fork) : f.consensus.consensus = f.consensus := by
+  cases f <;> decide
+
+/-- From PQ each fork is its own consensus fork. -/
+theorem consensus_eq_self_of_pq {f : Fork} (from_pq : pq ≤ f) : f.consensus = f := by
+  revert from_pq
   cases f <;> decide
 
 /-- From Phase 0, the consensus fork in force at a fork comes at or before it. -/
@@ -262,6 +269,114 @@ theorem ScheduledFrom.exists_epoch_after_izar (scheduled : config.ScheduledFrom 
     ∃ epoch : Epoch, config.IZAR_FORK_EPOCH < epoch :=
   ⟨FAR_FUTURE_EPOCH, scheduled.2.1⟩
 
+/-! ### The other settings of a scheduled configuration -/
+
+/-- On a scheduled mainnet configuration, a slot has a positive duration. -/
+theorem ScheduledFrom.slotDuration_pos_mainnet
+    (scheduled : config.ScheduledFrom Config.mainnet) :
+    0 < config.SLOT_DURATION_MS := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := scheduled.eq
+  dsimp only [withForkEpochs]
+  decide
+
+/-- On a scheduled minimal configuration, a slot has a positive duration. -/
+theorem ScheduledFrom.slotDuration_pos_minimal
+    (scheduled : config.ScheduledFrom Config.minimal) :
+    0 < config.SLOT_DURATION_MS := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := scheduled.eq
+  dsimp only [withForkEpochs]
+  decide
+
+/-- On a scheduled mainnet configuration, the Byzantine threshold is at most 50 percent. -/
+theorem ScheduledFrom.byzantineThreshold_le_half_mainnet
+    (scheduled : config.ScheduledFrom Config.mainnet) :
+    2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100 := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := scheduled.eq
+  dsimp only [withForkEpochs]
+  decide
+
+/-- On a scheduled minimal configuration, the Byzantine threshold is at most 50 percent. -/
+theorem ScheduledFrom.byzantineThreshold_le_half_minimal
+    (scheduled : config.ScheduledFrom Config.minimal) :
+    2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100 := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := scheduled.eq
+  dsimp only [withForkEpochs]
+  decide
+
+/-- On a scheduled mainnet configuration, the withdrawal delay is at least three epochs. -/
+theorem ScheduledFrom.withdrawabilityDelay_ge_three_mainnet
+    (scheduled : config.ScheduledFrom Config.mainnet) :
+    3 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := scheduled.eq
+  dsimp only [withForkEpochs]
+  decide
+
+/-- On a scheduled minimal configuration, the withdrawal delay is at least three epochs. -/
+theorem ScheduledFrom.withdrawabilityDelay_ge_three_minimal
+    (scheduled : config.ScheduledFrom Config.minimal) :
+    3 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := scheduled.eq
+  dsimp only [withForkEpochs]
+  decide
+
+/-- On a scheduled mainnet configuration, the least churn is at least one increment. -/
+theorem ScheduledFrom.increment_le_minChurn_mainnet
+    (scheduled : config.ScheduledFrom Config.mainnet) :
+    Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := scheduled.eq
+  dsimp only [withForkEpochs]
+  decide
+
+/-- On a scheduled minimal configuration, the least churn is at least one increment. -/
+theorem ScheduledFrom.increment_le_minChurn_minimal
+    (scheduled : config.ScheduledFrom Config.minimal) :
+    Preset.minimal.EFFECTIVE_BALANCE_INCREMENT ≤ config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := scheduled.eq
+  dsimp only [withForkEpochs]
+  decide
+
+/-- On a scheduled mainnet configuration, the activation and exit churn cap covers an increment. -/
+theorem ScheduledFrom.increment_le_maxActivationExitChurn_mainnet
+    (scheduled : config.ScheduledFrom Config.mainnet) :
+    Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT ≤
+      config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := scheduled.eq
+  dsimp only [withForkEpochs]
+  decide
+
+/-- On a scheduled minimal configuration, the activation and exit churn cap covers an increment. -/
+theorem ScheduledFrom.increment_le_maxActivationExitChurn_minimal
+    (scheduled : config.ScheduledFrom Config.minimal) :
+    Preset.minimal.EFFECTIVE_BALANCE_INCREMENT ≤
+      config.MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := scheduled.eq
+  dsimp only [withForkEpochs]
+  decide
+
+/-- On a scheduled mainnet configuration, the time at which an attestation is due computes.
+
+It is 4000 ms into the slot before Gloas, and 3000 ms from Gloas. -/
+theorem ScheduledFrom.exists_attestationDueMs_mainnet
+    (scheduled : config.ScheduledFrom Config.mainnet) (fork : Fork) :
+    ∃ due, getAttestationDueMs config fork = .ok due := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := scheduled.eq
+  unfold getAttestationDueMs
+  split
+  · exact ⟨3000, getSlotComponentDurationMs_ok_iff.mpr (by dsimp only [withForkEpochs]; decide)⟩
+  · exact ⟨4000, getSlotComponentDurationMs_ok_iff.mpr (by dsimp only [withForkEpochs]; decide)⟩
+
+/-- On a scheduled minimal configuration, the time at which an attestation is due computes.
+
+It is 2000 ms into the slot before Gloas, and 1500 ms from Gloas. -/
+theorem ScheduledFrom.exists_attestationDueMs_minimal
+    (scheduled : config.ScheduledFrom Config.minimal) (fork : Fork) :
+    ∃ due, getAttestationDueMs config fork = .ok due := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := scheduled.eq
+  unfold getAttestationDueMs
+  split
+  · exact ⟨1500, getSlotComponentDurationMs_ok_iff.mpr (by dsimp only [withForkEpochs]; decide)⟩
+  · exact ⟨2000, getSlotComponentDurationMs_ok_iff.mpr (by dsimp only [withForkEpochs]; decide)⟩
+
 /-- When the forks start in order, a later consensus fork never starts earlier. -/
 theorem activationEpoch_le_of_le (ordered : config.ForkEpochsOrdered) {earlier later : Fork}
     {start finish : Epoch} (first : config.activationEpoch earlier = some start)
@@ -288,6 +403,13 @@ theorem nextConsensusFork_activationEpoch {fork next : Fork} {first : Epoch}
 
 /-- PQ has no next consensus fork. -/
 theorem nextConsensusFork_pq : config.nextConsensusFork .pq = none := rfl
+
+/-- From PQ no later consensus fork exists, so every horizon is before the next one. -/
+theorem lt_nextConsensusFork_of_pq {fork : Fork} (pq : .pq ≤ fork) {horizon : Epoch} :
+    ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat := by
+  revert pq
+  cases fork <;> intro pq <;>
+    first | exact absurd pq (by decide) | simp [nextConsensusFork]
 
 /-- A consensus fork before another one has a next consensus fork, at or before the other. -/
 theorem exists_nextConsensusFork_le {fork later : Fork} {start finish : Epoch}

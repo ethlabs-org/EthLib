@@ -30,6 +30,14 @@ structure Parameters (preset : Preset) : Prop where
   roots : 4 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat
   lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat
 
+/-- The mainnet preset meets the conditions of the direct safety proof. -/
+theorem Parameters.mainnet : Parameters Preset.mainnet :=
+  ⟨by decide, by decide, by decide⟩
+
+/-- The minimal preset meets the conditions of the direct safety proof. -/
+theorem Parameters.minimal : Parameters Preset.minimal :=
+  ⟨by decide, by decide, by decide⟩
+
 /-- The header of a block, with the state root that the block supplies. -/
 def blockHeader {fork : Fork} (block : BeaconBlock preset fork) : Option BeaconBlockHeader := do
   let bodyRoot ← (hashTreeRoot block.body).toOption
