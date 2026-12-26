@@ -131,6 +131,12 @@ def ChainWitness (config : Config) (start : RunStart) (step : BlockStep)
 
 Each field follows from the other premises of the headlines that take `HeldHeadAdvanceInputs`. -/
 structure HeldHeadAdvanceSetting : Prop where
+  /-- The state type has a lawful SSZ projection at every fork, as on mainnet and minimal. -/
+  projection : ∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)
+  /-- The orbit is at least as large as the slots of an epoch, as on mainnet and minimal. -/
+  orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat
+  /-- The increment is at most the least balance to activate, as on mainnet and minimal. -/
+  activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE
   /-- The vector of slashed balances is not empty. -/
   slashingsNonzero : NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat
   /-- An upgrade to PQ needs a positive unregistered delay, at least the withdrawal delay.
@@ -161,18 +167,12 @@ Each field is an input of `ChainHolds.processSlotsAcross_exists_ok` or of `Draws
 PQ-FORK states how each is discharged. -/
 structure HeldHeadAdvanceInputs (start : RunStart) (step : BlockStep) (limits : BlockLimits)
     (budget epochs lastEpoch : Nat) (horizon : Epoch) (limit : Nat) : Prop where
-  /-- The state type has a lawful SSZ projection at every fork, as on mainnet and minimal. -/
-  projection : ∀ fork, Serialization.Ssz.LawfulSszProjection (BeaconState preset fork)
-  /-- The orbit is at least as large as the slots of an epoch, as on mainnet and minimal. -/
-  orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat
   /-- The conditions of the chain hold. -/
   conditions : ChainConditions preset config start step budget epochs lastEpoch
   /-- The candidates fill the slots at each epoch end that a held honest state reaches. -/
   floor : HeldCandidatesFloor (e := e) horizon limit
   /-- The step covers the limits of a block at each fork up to the store's. -/
   covers : ∀ f, f ≤ fork → step.Covers preset limits start budget epochs f
-  /-- The increment is at most the least balance to activate, as on mainnet and minimal. -/
-  activationIncrement : preset.EFFECTIVE_BALANCE_INCREMENT ≤ preset.MIN_ACTIVATION_BALANCE
   /-- The anchor state keeps the facts of the chain, whose epochs reach the horizon. -/
   anchorChain : ∃ startEpoch blocks,
     ChainHolds config start step budget startEpoch blocks anchorState ∧
@@ -243,7 +243,7 @@ theorem HeldHeadAdvanceInputs.chainWitness {start : RunStart} {step : BlockStep}
     intro s heldS withinS run opened
     have budgeted := inputs.depositBudget s heldS run
     obtain ⟨count, chain⟩ := run.chainHolds_of_inputs inputs.conditions fits inputs.covers
-      setting.inclusion inputs.activationIncrement (fun _ => setting.delays) setting.params
+      setting.inclusion setting.activationIncrement (fun _ => setting.delays) setting.params
       (fun early izar => by exact absurd izar (Nat.not_le_of_lt early))
       setting.consensus setting.fresh anchorHolds
       (show s.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs by omega)
@@ -339,7 +339,7 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
       -- The registry of the result is within its limit.
       shuffled.RegistryWithinLimit := by
   obtain ⟨rootsNonzero, mixesNonzero, lookahead, positive⟩ := inputs.conditions.advanceFacts
-  have := inputs.projection
+  have := setting.projection
   have := setting.slashingsNonzero
   have stateWithin : state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ horizon.toNat := by
     have behindNat := UInt64.lt_iff_toNat_lt.mp behind
@@ -461,7 +461,7 @@ theorem HeldHeadAdvanceInputs.advance {start : RunStart} {step : BlockStep}
     | refl => exact absurd (notDue.symm.trans due) Bool.false_ne_true
     | step stepDue => exact absurd (notDue.symm.trans stepDue) Bool.false_ne_true
   have draws : DrawsEnd config .bls ⟨fork, state⟩ count :=
-    DrawsEnd.of_candidates lookahead positive inputs.orbit fill ofCandidates
+    DrawsEnd.of_candidates lookahead positive setting.orbit fill ofCandidates
   -- The states on the way are sized, from the run bounds of the chain.
   have sized : StatesSized config .bls ⟨fork, state⟩ count :=
     ChainHolds.statesSized conditions fits setting.delays

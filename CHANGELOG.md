@@ -82,6 +82,17 @@ The new headlines from PQ imply the old ones, and their conclusions are the same
 - Changed: `HeldHeadAdvanceInputs`, in `FastConfirmation/HeldHeadAdvance.lean`, loses the fields `slashingsNonzero`, `delays`, `params`, `checksBls`, `inclusion`, `consensus`, `stores` and `fresh`.
 - Added: `HeldHeadAdvanceSetting` holds those fields. The theorems on `HeldHeadAdvanceInputs` take it as `setting`, and the headlines prove it.
 
+### Changed: the mainnet and minimal fast confirmation headlines ask for no network setting
+
+They assumed facts about the preset and the configuration that `scheduled` gives.
+They now ask only about the anchor, the run, the calls and the chain parameters of `heldAdvance`.
+The new headlines imply the old ones, and their conclusions are the same.
+
+- Changed: the mainnet and minimal headlines from PQ, charged and uncharged, lose `fit`, `exitWindow`, `ring`, `long`, `parameters`, `half`, `maxAligned`, `increment`, `band`, `delay`, `caps`, `activation` and `scoreFits`.
+- Changed: these headlines take `delaySmall` in place of `fits : DelayFits …`. It is `Δ < 9000` milliseconds on mainnet and `Δ < 4500` on minimal.
+- Changed: `projection`, `orbit` and `activationIncrement` move from `HeldHeadAdvanceInputs` to `HeldHeadAdvanceSetting`. The headlines at every preset that take `heldAdvance` ask for them as premises of their own.
+- Added: `delayFits_of_lt`, `Config.ScheduledFrom.delayFits_mainnet` and `Config.ScheduledFrom.delayFits_minimal` prove `DelayFits` from such a bound.
+
 ### Added: mainnet slot theorems at Izar that admit every past mainnet block, for 4,015 epochs
 
 The 4,441-epoch theorems start from at most 48 million ETH and let the slashings of a block name 1,024 validators.

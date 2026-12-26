@@ -380,28 +380,17 @@ theorem Execution.confirmedWalk_mainnet_windowsRead_uncharged
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
       SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
-    (sync : e.Synchronous Δ)
-    (fits : DelayFits fork config genesisTimeMs Δ) (admitted : BlocksAdmitted e 0 Δ limit)
+    -- Messages arrive within `Δ` milliseconds.
+    --
+    -- So a vote sent when attestations are due arrives before the next slot starts.
+    (sync : e.Synchronous Δ) (delaySmall : Δ < 9000) (admitted : BlocksAdmitted e 0 Δ limit)
     (votes : ValidatedDutyVotes (e := e) limit) (prompt : Prompt e limit)
     (windows : AssignmentWindowAgreement (e := e) limit)
-    (fit : config.CommitteeWindowsFit Preset.mainnet)
-    (exitWindow : Preset.mainnet.SeedLookaheadAtLeastThree)
-    (ring : Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat + 3 <
-      Preset.mainnet.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (long : 1 < Preset.mainnet.SLOTS_PER_EPOCH)
-    (parameters : DirectSafety.Parameters Preset.mainnet)
-    (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
-    (maxAligned : MaxEffectiveBalancesAligned Preset.mainnet)
-    (increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
-    (band : Preset.mainnet.IncrementWithinUpwardBand)
-    (delay : Preset.mainnet.InclusionDelayPositive)
-    (caps : CapOrder Preset.mainnet) (activation : ActivationWithinMaxEffective Preset.mainnet)
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom Preset.mainnet anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
-    (scoreFits : config.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -465,14 +454,13 @@ theorem Execution.confirmedWalk_mainnet_windowsRead_uncharged
     (callTime_le_following atSlots calls.1 slotOk nextOk followingOk).trans (Nat.le_of_not_lt late)
   obtain ⟨never, cut, cutSlots, charged⟩ :=
     Execution.charged_of_uncharged pq pre genesis anchored anchorSlot initial
-      scheduled.slotDuration_pos_mainnet fit.positive parameters
+      scheduled.slotDuration_pos_mainnet (by decide) DirectSafety.Parameters.mainnet
       (Config.lt_nextConsensusFork_of_pq pq) bounded roots slashed caller atSlots calls callTime
       obligations
   rcases Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead (margin := 0)
       scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
-      initial anchorHeader anchorZero sync fits admitted votes prompt windows fit
-      exitWindow ring long parameters half maxAligned increment band delay caps activation
-      room bounded roots absent unslashed scoreFits enough terminal
+      initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows
+      room bounded roots absent unslashed enough terminal
       byzantine included windowsRead reference caller counts anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
@@ -521,28 +509,17 @@ theorem Execution.confirmedWalk_mainnet_uncharged [DecidablePred (· ∈ J)]
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
       SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
-    (sync : e.Synchronous Δ)
-    (fits : DelayFits fork config genesisTimeMs Δ) (admitted : BlocksAdmitted e 0 Δ limit)
+    -- Messages arrive within `Δ` milliseconds.
+    --
+    -- So a vote sent when attestations are due arrives before the next slot starts.
+    (sync : e.Synchronous Δ) (delaySmall : Δ < 9000) (admitted : BlocksAdmitted e 0 Δ limit)
     (votes : ValidatedDutyVotes (e := e) limit) (prompt : Prompt e limit)
     (windows : AssignmentWindowAgreement (e := e) limit)
-    (fit : config.CommitteeWindowsFit Preset.mainnet)
-    (exitWindow : Preset.mainnet.SeedLookaheadAtLeastThree)
-    (ring : Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat + 3 <
-      Preset.mainnet.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (long : 1 < Preset.mainnet.SLOTS_PER_EPOCH)
-    (parameters : DirectSafety.Parameters Preset.mainnet)
-    (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
-    (maxAligned : MaxEffectiveBalancesAligned Preset.mainnet)
-    (increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
-    (band : Preset.mainnet.IncrementWithinUpwardBand)
-    (delay : Preset.mainnet.InclusionDelayPositive)
-    (caps : CapOrder Preset.mainnet) (activation : ActivationWithinMaxEffective Preset.mainnet)
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom Preset.mainnet anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
-    (scoreFits : config.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -599,14 +576,13 @@ theorem Execution.confirmedWalk_mainnet_uncharged [DecidablePred (· ∈ J)]
     (callTime_le_following atSlots calls.1 slotOk nextOk followingOk).trans (Nat.le_of_not_lt late)
   obtain ⟨never, cut, cutSlots, charged⟩ :=
     Execution.charged_of_uncharged pq pre genesis anchored anchorSlot initial
-      scheduled.slotDuration_pos_mainnet fit.positive parameters
+      scheduled.slotDuration_pos_mainnet (by decide) DirectSafety.Parameters.mainnet
       (Config.lt_nextConsensusFork_of_pq pq) bounded roots slashed caller atSlots calls callTime
       obligations
   rcases Execution.confirmedWalk_end_on_honest_heads_pq_mainnet (margin := 0)
       scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
-      initial anchorHeader anchorZero sync fits admitted votes prompt windows fit
-      exitWindow ring long parameters half maxAligned increment band delay caps activation
-      room bounded roots absent unslashed scoreFits enough terminal
+      initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows
+      room bounded roots absent unslashed enough terminal
       byzantine included heldAdvance reference caller anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
@@ -671,28 +647,17 @@ theorem Execution.confirmedWalk_minimal_windowsRead_uncharged
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
       SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
-    (sync : e.Synchronous Δ)
-    (fits : DelayFits fork config genesisTimeMs Δ) (admitted : BlocksAdmitted e 0 Δ limit)
+    -- Messages arrive within `Δ` milliseconds.
+    --
+    -- So a vote sent when attestations are due arrives before the next slot starts.
+    (sync : e.Synchronous Δ) (delaySmall : Δ < 4500) (admitted : BlocksAdmitted e 0 Δ limit)
     (votes : ValidatedDutyVotes (e := e) limit) (prompt : Prompt e limit)
     (windows : AssignmentWindowAgreement (e := e) limit)
-    (fit : config.CommitteeWindowsFit Preset.minimal)
-    (exitWindow : Preset.minimal.SeedLookaheadAtLeastThree)
-    (ring : Preset.minimal.MIN_SEED_LOOKAHEAD.toNat + 3 <
-      Preset.minimal.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (long : 1 < Preset.minimal.SLOTS_PER_EPOCH)
-    (parameters : DirectSafety.Parameters Preset.minimal)
-    (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
-    (maxAligned : MaxEffectiveBalancesAligned Preset.minimal)
-    (increment : Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
-    (band : Preset.minimal.IncrementWithinUpwardBand)
-    (delay : Preset.minimal.InclusionDelayPositive)
-    (caps : CapOrder Preset.minimal) (activation : ActivationWithinMaxEffective Preset.minimal)
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom Preset.minimal anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
-    (scoreFits : config.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -756,14 +721,13 @@ theorem Execution.confirmedWalk_minimal_windowsRead_uncharged
     (callTime_le_following atSlots calls.1 slotOk nextOk followingOk).trans (Nat.le_of_not_lt late)
   obtain ⟨never, cut, cutSlots, charged⟩ :=
     Execution.charged_of_uncharged pq pre genesis anchored anchorSlot initial
-      scheduled.slotDuration_pos_minimal fit.positive parameters
+      scheduled.slotDuration_pos_minimal (by decide) DirectSafety.Parameters.minimal
       (Config.lt_nextConsensusFork_of_pq pq) bounded roots slashed caller atSlots calls callTime
       obligations
   rcases Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead (margin := 0)
       scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
-      initial anchorHeader anchorZero sync fits admitted votes prompt windows fit
-      exitWindow ring long parameters half maxAligned increment band delay caps activation
-      room bounded roots absent unslashed scoreFits enough terminal
+      initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows
+      room bounded roots absent unslashed enough terminal
       byzantine included windowsRead reference caller counts anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
@@ -812,28 +776,17 @@ theorem Execution.confirmedWalk_minimal_uncharged [DecidablePred (· ∈ J)]
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
       SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
-    (sync : e.Synchronous Δ)
-    (fits : DelayFits fork config genesisTimeMs Δ) (admitted : BlocksAdmitted e 0 Δ limit)
+    -- Messages arrive within `Δ` milliseconds.
+    --
+    -- So a vote sent when attestations are due arrives before the next slot starts.
+    (sync : e.Synchronous Δ) (delaySmall : Δ < 4500) (admitted : BlocksAdmitted e 0 Δ limit)
     (votes : ValidatedDutyVotes (e := e) limit) (prompt : Prompt e limit)
     (windows : AssignmentWindowAgreement (e := e) limit)
-    (fit : config.CommitteeWindowsFit Preset.minimal)
-    (exitWindow : Preset.minimal.SeedLookaheadAtLeastThree)
-    (ring : Preset.minimal.MIN_SEED_LOOKAHEAD.toNat + 3 <
-      Preset.minimal.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (long : 1 < Preset.minimal.SLOTS_PER_EPOCH)
-    (parameters : DirectSafety.Parameters Preset.minimal)
-    (half : 2 * config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat ≤ 100)
-    (maxAligned : MaxEffectiveBalancesAligned Preset.minimal)
-    (increment : Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
-    (band : Preset.minimal.IncrementWithinUpwardBand)
-    (delay : Preset.minimal.InclusionDelayPositive)
-    (caps : CapOrder Preset.minimal) (activation : ActivationWithinMaxEffective Preset.minimal)
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom Preset.minimal anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
     (roots : HeldBlockStateRootsNonzero (e := e) limit) (absent : AnchorParentAbsent (e := e) limit)
     (unslashed : HonestCountedStatesUnslashed (e := e) limit)
-    (scoreFits : config.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
@@ -890,14 +843,13 @@ theorem Execution.confirmedWalk_minimal_uncharged [DecidablePred (· ∈ J)]
     (callTime_le_following atSlots calls.1 slotOk nextOk followingOk).trans (Nat.le_of_not_lt late)
   obtain ⟨never, cut, cutSlots, charged⟩ :=
     Execution.charged_of_uncharged pq pre genesis anchored anchorSlot initial
-      scheduled.slotDuration_pos_minimal fit.positive parameters
+      scheduled.slotDuration_pos_minimal (by decide) DirectSafety.Parameters.minimal
       (Config.lt_nextConsensusFork_of_pq pq) bounded roots slashed caller atSlots calls callTime
       obligations
   rcases Execution.confirmedWalk_end_on_honest_heads_pq_minimal (margin := 0)
       scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
-      initial anchorHeader anchorZero sync fits admitted votes prompt windows fit
-      exitWindow ring long parameters half maxAligned increment band delay caps activation
-      room bounded roots absent unslashed scoreFits enough terminal
+      initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows
+      room bounded roots absent unslashed enough terminal
       byzantine included heldAdvance reference caller anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
