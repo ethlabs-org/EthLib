@@ -939,7 +939,7 @@ theorem effective_rise {x a u : ForkedBeaconState preset} (pre : Run config chec
   obtain ⟨a₁, le₁, path₁⟩ := run_balancePath pre pq (by omega) first i inside
   obtain ⟨a₂, le₂, path₂⟩ := run_balancePath tail pqA cover second i insideA
   have rise := rise_from_any_start bands path₁ path₂
-  simp only [pointAt] at rise
+  simp only [pointAt] at rise ⊢
   omega
 
 end EthLib.Consensus.DirectSafety
