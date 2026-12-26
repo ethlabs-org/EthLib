@@ -1596,7 +1596,7 @@ theorem funded_core {g x y : ForkedBeaconState preset} (genesis : Genesis config
   have matched := (history.invariant genesis.invariant).balancesMatch
   -- The ledger of the window's consolidation calls, at the churn of the ceiling.
   obtain ⟨removed, added, cons, queue, index, trace, fromX, ratesC, exitC, total, books,
-    prefixes⟩ := tail.consLedger px (consolidationChurnAt config preset (UInt64.ofNat A))
+    prefixes⟩ := Run.consLedger px (consolidationChurnAt config preset (UInt64.ofNat A)) tail
       (boundedBefore_rates px bounded)
   set W := high + 1 - (getCurrentEpoch x.state).toNat with hW
   set H := high + 1 - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat with hH
