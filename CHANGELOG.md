@@ -63,10 +63,11 @@ The obligations with and without it are equivalent, and every conclusion stays t
 - Changed: `Execution.isAncestor_getHead_of_historical_anchor_with`, `Execution.honestHeadsCover_of_viableAt`, `Execution.honestHeadsCover_of_checked_call` and `Execution.rootViable_of_checked_call` take the margin without `2 * B`, and no longer take `lossBound`.
 - Removed: `VoterLossWithin`, `VoterLossWithin.mono` and `surplus_of_charged`.
 
-### Changed: the fast confirmation headlines no longer speak about calls past depth 4
+### Changed: the fast confirmation headlines drop a premise and an alternative that cover no depth
 
 The headlines from PQ assumed a balance drift past depth 4 and allowed a slashing there as an alternative.
-The reserve admits no call past depth 4, since `pinDeepLimit` is 4, so the premise always held and the alternative never did.
+Both covered only depths above 4 and at most `pinDeepLimit`, which is 4, so the premise always held and the alternative never did.
+A call can still be made deeper, but its reserve is three times its core, so no votes reach its count.
 The new headlines imply the old ones, and their conclusion is stronger.
 
 - Changed: the headlines from PQ in `FastConfirmationSafety.lean` and `FastConfirmationUncharged.lean` lose the premise `deepBalance` and the alternative `PinDeepCoreSlashed`. The forms at every preset also lose `order : ExitChurnOrder config`, which only the deep pin read.
