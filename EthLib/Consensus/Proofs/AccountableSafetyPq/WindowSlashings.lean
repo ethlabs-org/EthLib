@@ -1569,6 +1569,7 @@ theorem previousEpoch_eq_ofNat (m : ForkedBeaconState preset) :
     getPreviousEpoch m.state = UInt64.ofNat (epochAt m - 1) := by
   apply UInt64.toNat_inj.mp
   have small : (getCurrentEpoch m.state).toNat < 2 ^ 64 := (getCurrentEpoch m.state).toNat_lt
+  have size : UInt64.size = 2 ^ 64 := rfl
   rw [getPreviousEpoch_toNat, UInt64.toNat_ofNat_of_lt' (by simp only [epochAt]; omega)]
 
 /-- The current epoch of a state, as the epoch one below the next one. -/
@@ -2086,8 +2087,8 @@ theorem windowRecurrence_of_parts (newKeys : NewKeysCredited config checks prese
               creditsOf .rewards events + creditsOf .slashings events))))
     (conv.trans epochs) props (fun k => epochRewardPrice_mul_root_le _ _ T _)
     (fun k => ringDrop_mul_root_le config x px _ A T _ _ (epochAt x + k))
-    (by dsimp only; rw [ey]; exact ringDrop_mul_root_le config x px _ A T _ _ (epochAt y))
-    (by dsimp only; rw [ey']; exact ringDrop_mul_root_le config x px _ A T _ _ (epochAt y + 1))
+    (by rw [ey]; exact ringDrop_mul_root_le config x px _ A T _ _ (epochAt y))
+    (by rw [ey']; exact ringDrop_mul_root_le config x px _ A T _ _ (epochAt y + 1))
   refine arith.trans ?_
   -- The seat prices of the window's epochs: two held orbits, then the later seats.
   have seatsLe : ∑ k ∈ Finset.range (epochAt y - epochAt x + 2),
@@ -2108,19 +2109,31 @@ theorem windowRecurrence_of_parts (newKeys : NewKeysCredited config checks prese
           config.ORBIT_SIZE.toNat * preset.upwardBand := by
       intro k member
       have small := Finset.mem_range.mp member
+      have size : UInt64.size = 2 ^ 64 := rfl
+      have bound : epochAt x + (k + 1 + 1) - 1 < UInt64.size := by
+        simp only [epochAt] at small xy yFits ⊢
+        omega
+      have notHeld : ¬ (UInt64.ofNat (epochAt x + (k + 1 + 1) - 1)).toNat ≤
+          (getCurrentEpoch x.state).toNat := by
+        rw [UInt64.toNat_ofNat_of_lt' bound]
+        simp only [epochAt]
+        omega
       unfold ringSeatPrice orbitSeatPrice
-      rw [if_neg (by rw [UInt64.toNat_ofNat_of_lt' (by omega)]; omega)]
+      simp only [notHeld, ↓reduceIte]
     rw [Finset.sum_congr rfl later, Finset.sum_const, Finset.card_range, smul_eq_mul]
     have first : ringSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A
         (epochAt x + 0) = reserveOf x (orbitPositions x px (getPreviousEpoch x.state)) := by
       unfold ringSeatPrice orbitSeatPrice
       rw [Nat.add_zero, ← previousEpoch_eq_ofNat]
-      rw [if_pos (by rw [getPreviousEpoch_toNat]; omega)]
+      have held0 : (getPreviousEpoch x.state).toNat ≤ (getCurrentEpoch x.state).toNat := by
+        rw [getPreviousEpoch_toNat]
+        omega
+      simp only [held0, ↓reduceIte]
     have second : ringSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A
         (epochAt x + (0 + 1)) = reserveOf x (orbitPositions x px (getCurrentEpoch x.state)) := by
       unfold ringSeatPrice orbitSeatPrice
       rw [show epochAt x + (0 + 1) - 1 = epochAt x + 1 - 1 by rfl, ← currentEpoch_eq_ofNat]
-      rw [if_pos (le_refl _)]
+      simp only [le_refl, ↓reduceIte]
     have held : (stakeSeen config x px).heldOrbits =
         reserveOf x (orbitPositions x px (getPreviousEpoch x.state)) +
           reserveOf x (orbitPositions x px (getCurrentEpoch x.state)) := rfl
@@ -2146,9 +2159,7 @@ theorem windowRecurrence_of_parts (newKeys : NewKeysCredited config checks prese
     Finset.card_range, smul_eq_mul]
   unfold earned
   dsimp only
-  have assoc : ∀ a b c d : Nat, a + (b + c + d) = a + b + (c + d) := by intros; ring
-  have assoc' : ∀ b c d : Nat, b + c + d = b + (c + d) := by intros; ring
-  rw [assoc, assoc']
-  exact total
+  refine le_of_eq_of_le ?_ total
+  ring
 
 end EthLib.Consensus.DirectSafety
