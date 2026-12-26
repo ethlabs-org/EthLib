@@ -11,9 +11,12 @@ Not yet released.
 
 The theorems from PQ asked for an anchor after the Izar fork epoch.
 The upgrade updates every effective balance, so they hold for an anchor in that epoch too.
-Each new statement gives its old one: drop the argument `upgraded`.
+Each new statement gives its old one.
+A caller drops the argument `upgraded`.
 
-- Changed: the headlines from PQ in `FastConfirmationSafety.lean` and `FastConfirmationUncharged.lean`, `Execution.quorumDriftWithin_of_pq` and its `_of_genesisRoom` form, `PinMove.pinBalanceDriftWithin_of_pq` and `pinJointWithin_of_run` lose `upgraded`. `PinBranchDrift.boundary_of_run` loses the same condition on its last state.
+- Changed: the headlines from PQ in `FastConfirmationSafety.lean` and `FastConfirmationUncharged.lean`, `Execution.quorumDriftWithin_of_pq` and its `_of_genesisRoom` form, `PinMove.pinBalanceDriftWithin_of_pq` and `pinJointWithin_of_run` lose `upgraded`.
+- Changed: `justifiedPinnedAt_of_setting.mainnet` and `justifiedPinnedAt_of_setting.minimal` lose `upgraded` too.
+- Changed: `PinBranchDrift.boundary_of_run` loses the same condition on its last state.
 - Added: `Run.epoch_pos_of_altair`, in `Proofs/Transition/EpochPositive.lean`: a state that a run from genesis reaches at Altair or later is past epoch 0.
 - Removed: `PinUpgradeWindow.pqForkEpoch_lt_fin`, `PinUpgradeWindow.pqForkEpoch_succ_le_fin` and `Config.ScheduledFrom.exists_epoch_after_izar`, which only served that premise.
 
