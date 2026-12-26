@@ -1363,9 +1363,9 @@ theorem runFallWithin_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOO
     -- Each of those updates has a churn of at most `churn`.
     (churns : RunCoreChurnWithin config checks source churn)
     -- At each of them, the core stake that left the candidates is at most `departed`.
-    (departs : RunCoreDepartedWithin config checks source departed)
+    (departs : RunCoreDepartedWithin config checks J source departed)
     -- At each of them, the source's window voters have lost at most `updateFall`.
-    (updateFalls : RunUpdateFallWithin config checks source updateFall)
+    (updateFalls : RunUpdateFallWithin config checks J source updateFall)
     -- Within four epochs, any set of honest validators loses at most `fall` of effective balance.
     (falls : RunHonestBalanceFallWithin (config := config) (checks := checks) (J := J) source
       fall)
@@ -1418,7 +1418,7 @@ theorem runFallWithin_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOO
     · rename_i now final nowOk finalOk
       obtain ⟨next, nextOk⟩ := nextHeld
       exact Run.coreOmitted_le_four lookahead three pq run.some nowOk nextOk finalOk low
-        (by omega) room openings churns departs updateFalls sized nodup
+        (by omega) room openings churns departs updateFalls clean sized nodup
     · simp [stake]
   have effective := falls state run gap clean p honest
   omega
@@ -1727,9 +1727,9 @@ theorem runDriftReserve_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_L
     -- Each of those updates has a churn of at most `churn`.
     (churns : RunCoreChurnWithin config checks source churn)
     -- At each of them, the core stake that left the candidates is at most `departed`.
-    (departs : RunCoreDepartedWithin config checks source departed)
+    (departs : RunCoreDepartedWithin config checks J source departed)
     -- At each of them, the source's window voters have lost at most `updateFall`.
-    (updateFalls : RunUpdateFallWithin config checks source updateFall)
+    (updateFalls : RunUpdateFallWithin config checks J source updateFall)
     -- Within four epochs, any set of honest validators loses at most `fall` of effective balance.
     (falls : RunHonestBalanceFallWithin (config := config) (checks := checks) (J := J) source
       fall)
