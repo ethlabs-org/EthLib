@@ -1211,4 +1211,65 @@ theorem landed_le {earliest last : Epoch} {available left : Gwei}
     exact Nat.le_refl _
   · exact Nat.zero_le _
 
+/-! ## The churn under the ceiling, and credits on a prefix of the replay -/
+
+/-- From Gloas, a consolidation churn read at a state whose total is at most `A` is at most the
+churn at `A`. -/
+theorem consolidationChurn_le {f : Fork} {state : BeaconState preset f} (gloas : .glamsterdam ≤ f)
+    {A : Gwei} {churn : Gwei} (computed : getConsolidationChurnLimit config state = .ok churn)
+    (bound : ∀ total, getTotalActiveBalance state = .ok total → total.toNat ≤ A.toNat) :
+    churn.toNat ≤ consolidationChurnAt config preset A := by
+  obtain ⟨total, totalOk, -, -⟩ := (getConsolidationChurnLimit_ok_iff_of_gloas gloas).mp computed
+  rw [getConsolidationChurnLimit_eq_consolidationChurnAt gloas totalOk computed]
+  exact consolidationChurnAt_mono config (bound total totalOk)
+
+/-- **From PQ, under `BoundedBefore`, each step of a tail reads at most the churn at the
+ceiling.** -/
+theorem boundedBefore_rates {x u : ForkedBeaconState preset} {tail : Run config checks x u}
+    (pq : .pq ≤ x.fork) {A : Gwei} (bounded : BoundedBefore tail A) :
+    ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b), tail.Contains step →
+      ∀ rate : Gwei, getConsolidationChurnLimit config a.state = .ok rate →
+        rate.toNat ≤ consolidationChurnAt config preset A := by
+  intro a b step member rate computed
+  obtain ⟨pre, post, same⟩ := tail.contains_split step member
+  have ceiling := bounded pre step post same.symm
+  have gloas : .glamsterdam ≤ a.fork :=
+    Nat.le_trans (by decide) (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))
+  exact consolidationChurn_le gloas computed fun total ok => ceiling.1 pre .nil rfl total ok
+
+theorem creditsAtOf_append (source : BalanceSource) (j : Nat)
+    (one two : List (BalanceEvent preset)) :
+    creditsAtOf source j (one ++ two) = creditsAtOf source j one + creditsAtOf source j two := by
+  simp [creditsAtOf, List.map_append, List.sum_append]
+
+theorem creditsAtOf_le_of_prefix (source : BalanceSource) (j : Nat)
+    {one two : List (BalanceEvent preset)} (prefix_ : one <+: two) :
+    creditsAtOf source j one ≤ creditsAtOf source j two := by
+  obtain ⟨rest, rfl⟩ := prefix_
+  rw [creditsAtOf_append]
+  exact Nat.le_add_right _ _
+
+theorem consolidationCreditsAt_le_of_prefix (j : Nat) {one two : List (BalanceEvent preset)}
+    (prefix_ : one <+: two) : consolidationCreditsAt j one ≤ consolidationCreditsAt j two := by
+  obtain ⟨rest, rfl⟩ := prefix_
+  rw [consolidationCreditsAt_append]
+  exact Nat.le_add_right _ _
+
+theorem creditsOf_le_of_prefix (source : BalanceSource) {one two : List (BalanceEvent preset)}
+    (prefix_ : one <+: two) : creditsOf source one ≤ creditsOf source two := by
+  obtain ⟨rest, rfl⟩ := prefix_
+  simp [creditsOf, List.map_append, List.sum_append]
+
+/-- The consolidation credits of a position, as `creditsAtOf` reads them. -/
+theorem creditsAtOf_consolidations (j : Nat) (events : List (BalanceEvent preset)) :
+    creditsAtOf .consolidations j events = consolidationCreditsAt j events := by
+  induction events with
+  | nil => rfl
+  | cons e rest ih =>
+    simp only [creditsAtOf, consolidationCreditsAt, List.map_cons, List.sum_cons,
+      List.filter_cons] at ih ⊢
+    by_cases h : e.source = .consolidations
+    · simp [h, ih]
+    · simp [h, ih]
+
 end EthLib.Consensus.DirectSafety
