@@ -24,6 +24,7 @@ import EthLib.Consensus.WeakSubjectivity
 import EthLib.Consensus.Exports.Transition
 import EthLib.Networking.Snappy.Block
 import KnownAnswers.Common
+import KnownAnswers.FuluNetworking
 import KnownAnswers.Reftests
 
 /-!
@@ -48,6 +49,8 @@ The PQ, Heze and Izar families read `tests/consensus/pq`.
 The Heze and Izar specifications wrote its cases.
 
 `KnownAnswers.Reftests` runs the files of the specification's own reference tests.
+
+`KnownAnswers.FuluNetworking` runs its data column tests that write no file.
 -/
 
 open EthLib
@@ -1267,7 +1270,8 @@ public def main (args : List String) : IO UInt32 := do
       ("izar-unittest-block-attestations", KnownAnswers.izarBlockAttestations
         (root / "tests/consensus/pq/unittests/minimal/izar/validator/block_attestations")),
       ("izar-ssz-static", KnownAnswers.izarSszStatic root),
-      ("izar-ws-period", KnownAnswers.izarWsPeriod root)] do
+      ("izar-ws-period", KnownAnswers.izarWsPeriod root),
+      ("izar-fulu-networking", KnownAnswers.FuluNetworking.family root)] do
     -- Every family runs, also after one that disagrees.
     let agrees ← KnownAnswers.report name family
     ok := ok && agrees

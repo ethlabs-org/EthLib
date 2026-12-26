@@ -187,6 +187,26 @@ Those tests write no vectors, so `generator/izar_unittest_vectors.py` records th
 
 `fulu/`, `gloas/` and `heze/` hold the EIP-8560 boundary of PRs 6081 and 6090, in gossip and in `on_block`.
 
+### Data column tests that write no file
+
+`test/fulu/unittests/test_networking.py` asserts its results and writes no vectors.
+Of its 25 tests, 21 run at Izar, and `scripts/KnownAnswers/FuluNetworking.lean` copies them under their names.
+They cover the shape and the KZG proofs of a column sidecar, its subnet, and the custody requirement of a node with validators.
+The family `izar-fulu-networking` runs them on both presets, so it counts 42 cases.
+The expected values are the assertions of the tests.
+The other four tests run only from Fulu up to Gloas: the limit on blobs and the three inclusion proofs.
+
+`data_columns/<preset>/gossip_data_column_sidecar__valid/` holds the inputs, a case of the gossip tests, unchanged.
+It has a sidecar of 15 cells, its block and a state.
+The tests of the specification build a sidecar of two cells from a random block instead.
+Each test here makes the same change to the sidecar, or sets the same balances in the state.
+The minimal case is in the archive above.
+The mainnet case comes from the same commit, where this command writes it:
+
+```bash
+make test reftests=true preset=mainnet k=gossip_data_column_sidecar__valid
+```
+
 ### What no case covers
 
 - `genesis`, `light_client`, `merkle_proof` and `sync`: the specification writes no Izar case for them.
