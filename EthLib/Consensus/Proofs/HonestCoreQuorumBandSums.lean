@@ -671,7 +671,6 @@ theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
     {x : BeaconState preset .pq} (shared : Run config .bls g ⟨.pq, x⟩)
     (honest : Finset ValidatorIndex)
     (room : AnchorRegistryRoom preset x (getCurrentEpoch x + 2))
-    (unslashed : HonestUnslashed config .bls x honest)
     {Cred Pen Par : Nat}
     (credits : CreditsWithin config .bls x (2 * config.CORE_SIZE.toNat) Cred)
     (penalties : PenaltiesWithin config .bls x config.CORE_SIZE.toNat Pen)
@@ -702,6 +701,8 @@ theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
     ∀ (t : BeaconState preset .pq) (_ : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
       (getCurrentEpoch x).toNat < (getCurrentEpoch t).toNat →
       (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      -- No honest validator is slashed in the state that reads the core.
+      (∀ v ∈ honest, ∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false) →
       ∀ (attestingSet : AttestingSet preset),
         getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet →
       ∀ committees : List (Array ValidatorIndex), (List.range
@@ -712,7 +713,7 @@ theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
           (honest.filter (· ∈ attestingSet.core.data) \
             (committees.flatMap Array.toList).toFinset) := by
   classical
-  intro t run after within attestingSet read committees committeesOk
+  intro t run after within unslashed attestingSet read committees committeesOk
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
   have order := lookahead_order lookahead seedLookahead
   have sized : AttestingSetsSized config x := shared.attestingSetsSized_of_lt early
@@ -744,7 +745,7 @@ theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
   have cardW : W.card ≤ config.CORE_SIZE.toNat := card_le_coreSize sizedT read (fun _ h => h)
   have cardHT : (H ∩ T).card ≤ N := (Finset.card_le_card Finset.inter_subset_right).trans count
   have unslashedH : ∀ v ∈ H, ∀ w', t.validators.data[v.toNat]? = some w' → w'.slashed = false :=
-    fun v member => unslashed t ⟨run⟩ within v (Finset.mem_filter.mp member).1
+    fun v member => unslashed v (Finset.mem_filter.mp member).1
   have disjointUp : ∀ S : Finset ValidatorIndex, (∀ v ∈ S, v ∉ H) → Disjoint S (H ∩ T) :=
     fun S out => Finset.disjoint_left.mpr fun v inS both => out v inS (Finset.mem_inter.mp both).1
   by_cases next : (getCurrentEpoch t).toNat = (getCurrentEpoch x).toNat + 1

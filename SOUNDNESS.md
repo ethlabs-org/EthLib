@@ -6343,11 +6343,24 @@ The theorem asks nothing at the end of `e` on the voters' activity and slashing.
 Each included voter is active in its epoch, since it attests in a committee of the epoch (`Run.active_of_included`), and a slashed flag never clears.
 `VoteCoverage.included` supplies the two inclusion premises separately under the network and chain conditions below.
 It leaves the bounds on missed stake and the slashing conditions to the caller.
-`PlausibleLivenessLeak.lean` covers the second case, from Altair (`finality_after_leakRun`).
+At Izar, with the tag `.pq`, `finalized_of_leakRun_included_pq` (`Consensus/Proofs/LeakFinalityPq.lean`) joins the leak with the honest core quorum.
+Either some epoch of the leak run does not leak or raises the finalized epoch, or at some epoch transition no member of the core of the next epoch is active in the epoch after it, or two epochs finalize the first.
+**Those are the two epochs right after the epoch in which the leak run ends**, since the quorum covers no later one.
+Before Izar the two epochs may come later, at the price of a larger margin.
+The honest validators outside the committees of the last slot of each epoch must have their votes in its blocks.
+The caller chooses the honest set, and a validator in it must have its vote included unless it is in those committees.
+A core member that may miss its vote can be left out of that set, and its stake then counts in `removed` if it is not absent.
+`SingleVoteCoverage.included` supplies the included votes separately, under its own conditions on the network and the proposers.
+The theorem also takes the premises of `quorum_of_genesis_band_sums` at the end of the run: bounds on credits, penalties and partial withdrawals, and room in the registry.
+The bounds hold on every run over the next two epochs, not only on the one that finalizes.
+No honest validator may be slashed at the end of the second epoch.
+The honest members of the core must also be active two epochs later, by the exits booked at the end of the run.
+No theorem shows that one run meets all these premises.
+Before Izar, `PlausibleLivenessLeak.lean` covers a leak run that ends with two thirds for the voters, from Altair (`finality_after_leakRun`).
 Either some epoch of the run does not leak or raises the finalized epoch, or an honest run of the voters from its end finalizes the next epoch.
 No voter becomes slashable in that honest run.
 This is plausible liveness: some honest run finalizes, not every run.
-It applies `plausible_liveness_beacon_fork`, so it holds at every fork from Altair, Gloas included, for a leak run that stays within one fork.
+It applies `plausible_liveness_beacon_fork`, so it holds at every fork from Altair up to Heze, for a leak run that stays within one fork.
 It assumes that the voters' stake at the end covers twice the number of absent validators times the threshold, the margin of plausible liveness and three times `removed`.
 Here `removed` bounds the voters' stake in any set of `bound` validators.
 Each removal of plausible liveness takes at most `bound` validators.

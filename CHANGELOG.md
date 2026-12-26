@@ -7,6 +7,18 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: finality resumes after an inactivity leak at Izar too
+
+The theorem that a long leak lets the voters finalize again stopped before Izar, where justification weighs only the core.
+A new one covers the complete Izar state, for the two epochs right after the leak.
+It joins the bound on the absent members of the core with the honest core quorum.
+As before Izar, it assumes that blocks include the honest votes.
+
+- Added: `finalized_of_leakRun_included_pq`, in `Consensus/Proofs/LeakFinalityPq.lean`.
+- Added: `AbsentCoreLeakRun` and `core_effectiveBalance_le_of_leakRun`, in `Consensus/Proofs/Transition/InactivityLeakCore.lean`. A long leak brings each absent member of the core to the threshold, and no premise says that the member is eligible for penalties.
+- Changed: `quorum_of_genesis_band_sums`, in `Consensus/Proofs/HonestCoreQuorumBandSums.lean`, drops `HonestUnslashed`. It asks instead that no honest validator be slashed at the state that it concludes on.
+- Changed: `coreFrozen_of_kept` and `coreFrozen_of_leakRun`, in `Consensus/Proofs/Transition/InactivityLeakCore.lean`, also say that the cores of the last state are nested. A caller that matched `⟨final, read, chain⟩` now matches `⟨nested, final, read, chain⟩`.
+
 ### Changed: a validator's withdrawals pay its set address at Izar too
 
 The theorem on the address of later withdrawals asked for a last state before Izar.

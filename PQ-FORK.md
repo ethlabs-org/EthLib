@@ -512,6 +512,37 @@ A run that starts in Heze and crosses into Izar must have `PqKeysDistinct` at it
 The draw reads the validator of each candidate, so it needs no fact on the attesting sets that give the candidates from the tag `.pq` on.
 The upgrade keeps the committees of the epoch before, each cut to its first `PTC_SIZE_IZAR` members, and draws the others again.
 
+### Finality resumes after a leak
+
+`finalized_of_leakRun_included` (`Proofs/LeakFinality.lean`) shows that a long leak lets the remaining voters finalize again.
+It stops before Izar, and `finalized_of_leakRun_included_pq` (`Proofs/LeakFinalityPq.lean`) is its form at the tag `.pq`.
+
+The property holds, and what it weighs changes on purpose: Izar justifies with the core alone.
+A leak admits no one to a core that keeps an active member, so each later core is part of the one before.
+An absent member that is still in the core at the end was therefore in every core of the leak, so it was eligible for the leak's penalties throughout.
+The bound counts only those members, since one that left no longer weighs.
+As before Izar, blocks must include the honest votes, except those of the last slot of each epoch.
+
+Three things differ from the theorem before Izar:
+
+- **The two epochs that finalize are the two right after the leak run.** The honest core quorum covers only those, because later cores may admit members that the state at the end of the leak cannot name.
+- **There is one more outcome.** At an epoch transition of the leak, it can happen that no member of the core already drawn for the next epoch is active in the epoch after that. The core of that later epoch can then admit new members, so the bound no longer applies. That core need not be empty.
+- **The margin is that of `quorum_of_genesis_band_sums`**, with its premises. It covers rewards, penalties and withdrawals in the two epochs, what may enter the core, and three times the stake of one slot's committees.
+
+The margin asks for a longer leak than two thirds alone.
+Take a core of 7,168 members with 2,048 ETH each, half of them absent.
+Two thirds need the absent members at 1,024 ETH, which the bound reaches after 5,789 epochs.
+At 768 ETH, which the bound reaches after 7,473 epochs or about 33 days, the sum below leaves 143,611 ETH of the honest stake.
+Most of the margin, 1,572,864 ETH, is for the committees of the last slot.
+This is a sum over the terms of the premise `strong` on mainnet's preset, not a Lean result, and it does not show that a run meets the premises.
+It takes the inputs of [the honest-core figures](#the-honest-core-figures-at-the-izar-balance-maximum), with the largest carry.
+Its price of penalties leaves out those of the leak, which the rest must also cover.
+They are about 13,000 ETH over the two epochs, if every member holds 2,048 ETH and has the score that 7,473 missed epochs add.
+The premise asks for more than that.
+Its bound must hold for every set of 7,168 unslashed validators and on every run over those two epochs, and the scores at the start of the leak add to it.
+
+`finality_after_leakRun` (`Proofs/PlausibleLivenessLeak.lean`), which shows that some honest run finalizes, still stops before Izar.
+
 ### The bound on the payment of a withheld block
 
 `Execution.slotPaymentWeight_le_of_withheld_endCommittees` and `Execution.slotPaymentNotReleased_of_withheld` (`Proofs/ForkChoice/BuilderWithhold.lean`) also hold for a run that starts from Izar on.
@@ -2739,7 +2770,7 @@ Old → new: no existing statement changes; `quorum_of_genesis_top` keeps its st
 
 ## The band form of the honest core quorum reads its movement along the run (pq-orbit-swarm task 497)
 
-**Status: proved with open premises; a sibling of `quorum_of_genesis_band` and `quorum_of_genesis_top`, which are unchanged; `CreditsWithin` and `PartialsWithin` are premises: task 494 (landed at pq-ring 44502c802) produces neither, and leaves the partial withdrawals and consolidation credits to task 495; `PenaltiesWithin` and `BlockCreditWithin` have task 459's producers under their pricing inputs, and task 492's price is not yet a producer of `BlockCreditWithin`; `AnchorRegistryRoom` is a premise, shared with task 381; `HonestUnslashed` is the honesty model; `active`, that the honest members of `x`'s core of `e + 1` are active at `e + 2`, is a premise; the margin is a premise checked at `x`; not witnessed.**
+**Status: proved with open premises; a sibling of `quorum_of_genesis_band` and `quorum_of_genesis_top`, which are unchanged; `CreditsWithin` and `PartialsWithin` are premises: task 494 (landed at pq-ring 44502c802) produces neither, and leaves the partial withdrawals and consolidation credits to task 495; `PenaltiesWithin` and `BlockCreditWithin` have task 459's producers under their pricing inputs, and task 492's price is not yet a producer of `BlockCreditWithin`; `AnchorRegistryRoom` is a premise, shared with task 381; that no honest validator is slashed at the state that reads the core is the honesty model; `active`, that the honest members of `x`'s core of `e + 1` are active at `e + 2`, is a premise; the margin is a premise checked at `x`; not witnessed.**
 Spec: pq-orbit eda0e51e7; no spec change and no new fixture.
 `Proofs/HonestCoreQuorumBandSums.lean` (new) adds `quorum_of_genesis_band_sums`, which discharges the movement premise of the band form with the priced terms of task 457, read along the run.
 
