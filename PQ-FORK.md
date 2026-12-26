@@ -437,6 +437,18 @@ From `.pq` the late voters must be in the core of their target epoch.
 Their stake, with the balances at the end of the next epoch, must be at least two thirds of the stake of that next epoch's own core.
 The specification weighs both epochs against the current core.
 
+### The committee count of an attester duty
+
+`getActiveValidatorIndices_eq_of_chainSteps` and `getCommitteeCountPerSlot_eq_of_chainSteps` (`Proofs/Transition/RunKept.lean`) compare two states that chains reach from one state.
+`AttesterDuty.committeesAtSlot_eq_of_chainSteps` and `BeaconCommitteeSubscription.subnet_of_attesterDuties` (`Proofs/BeaconApi/Preparation.lean`) read them for a validator's duty and a node's head state.
+They held only for two states before Izar, and now also hold for two chains that start from Izar on.
+
+From the tag `.pq` the count reads the attesting set of the epoch, which a state keeps in a ring.
+So the premise `ring` asks that no epoch step of either chain writes over that set.
+`RingApart.of_window` proves it for mainnet and minimal, when the epoch is at most one after the current epoch of the common state and both chains end at most one epoch after it.
+The step out of the epoch after it can already overwrite the set.
+A chain across the upgrade stays out, since the upgrade exits validators and draws new sets.
+
 ### The payload committees name only validators
 
 `Run.ptcMembersInside` (`Proofs/Transition/PtcMembers.lean`) holds at every fork from Gloas.

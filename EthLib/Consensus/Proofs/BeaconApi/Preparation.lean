@@ -3,7 +3,7 @@ module
 public import EthLib.Consensus.BeaconApi.Preparation
 public import EthLib.Consensus.Proofs.BeaconApi.Duties
 public import EthLib.Consensus.Proofs.BuilderApi.Registration
-public import EthLib.Consensus.Proofs.Transition.ActiveKept
+public import EthLib.Consensus.Proofs.Transition.RunKept
 import EthLib.Consensus.Proofs.HonestProposer
 
 /-!
@@ -167,7 +167,9 @@ theorem syncSelectionsAnswerMatches_iff {request answer : List SyncCommitteeSele
 
 That state is any state that chain steps reach from an ancestor of the duty state.
 
-Validator activity for the duty epoch must already be fixed at that ancestor. -/
+Neither chain may cross into Izar or, from PQ, write over the attesting set of the epoch.
+
+Before PQ, validator activity for the duty epoch must already be fixed at that ancestor. -/
 theorem AttesterDuty.committeesAtSlot_eq_of_chainSteps
     -- The configuration `config`, the checks `checks` and the ancestor `shared`.
     {config : Config} {checks : SignatureChecks} {shared : ForkedBeaconState preset}
@@ -185,21 +187,27 @@ theorem AttesterDuty.committeesAtSlot_eq_of_chainSteps
     (toDuty : Relation.ReflTransGen (ChainStep config checks) shared ⟨dutyFork, dutyState⟩)
     -- A chain of steps leads from `shared` to `headState`.
     (toHead : Relation.ReflTransGen (ChainStep config checks) shared ⟨headFork, headState⟩)
-    -- Validator activity for `epoch` is already fixed at `shared`.
-    (fixed : epoch ≤ activityFixedEpoch shared.state)
-    -- Both states are before Izar, whose upgrade can exit validators at once.
-    (dutyBefore : dutyFork < .izar) (headBefore : headFork < .izar) :
+    -- Before PQ, validator activity for `epoch` is already fixed at `shared`.
+    (fixed : shared.fork < .pq → epoch ≤ activityFixedEpoch shared.state)
+    -- Each chain ends before Izar or starts from Izar, whose upgrade can exit validators at once.
+    (dutyUncrossed : IzarUncrossed shared.fork dutyFork)
+    (headUncrossed : IzarUncrossed shared.fork headFork)
+    -- From PQ, no epoch transition of either chain writes over the attesting set of `epoch`.
+    (ring : .pq ≤ shared.fork →
+      RingApart shared.state dutyState epoch ∧ RingApart shared.state headState epoch) :
     -- The count of the duty is that of `headState` at the epoch of the duty slot.
     duty.committeesAtSlot =
       getCommitteeCountPerSlot headState (computeEpochAtSlot preset duty.slot) := by
   obtain ⟨slotEpoch, dutyCount, -⟩ := attesterDuties_epoch dutyRead listed
-  -- The duty state and `headState` give the same count, since activity is fixed at `shared`.
-  rw [slotEpoch, getCommitteeCountPerSlot_eq_of_chainSteps fixed toDuty toHead dutyBefore
-    headBefore, dutyCount]
+  -- The duty state and `headState` give the same count for the epoch.
+  rw [slotEpoch, getCommitteeCountPerSlot_eq_of_chainSteps fixed toDuty toHead dutyUncrossed
+    headUncrossed ring, dutyCount]
 
 /-- On a related state, a duty subscription meets the gossip count check and its subnet result.
 
 That state is any state that chain steps reach from an ancestor of the duty state.
+
+Neither chain may cross into Izar or, from PQ, write over the attesting set of the epoch.
 
 Gossip reads its head state, so the theorem applies to gossip when that head is such a state. -/
 theorem BeaconCommitteeSubscription.subnet_of_attesterDuties
@@ -220,10 +228,14 @@ theorem BeaconCommitteeSubscription.subnet_of_attesterDuties
     (toDuty : Relation.ReflTransGen (ChainStep config checks) shared ⟨dutyFork, dutyState⟩)
     -- A chain of steps leads from `shared` to `headState`.
     (toHead : Relation.ReflTransGen (ChainStep config checks) shared ⟨headFork, headState⟩)
-    -- Validator activity for `epoch` is already fixed at `shared`.
-    (fixed : epoch ≤ activityFixedEpoch shared.state)
-    -- Both states are before Izar, whose upgrade can exit validators at once.
-    (dutyBefore : dutyFork < .izar) (headBefore : headFork < .izar) :
+    -- Before PQ, validator activity for `epoch` is already fixed at `shared`.
+    (fixed : shared.fork < .pq → epoch ≤ activityFixedEpoch shared.state)
+    -- Each chain ends before Izar or starts from Izar, whose upgrade can exit validators at once.
+    (dutyUncrossed : IzarUncrossed shared.fork dutyFork)
+    (headUncrossed : IzarUncrossed shared.fork headFork)
+    -- From PQ, no epoch transition of either chain writes over the attesting set of `epoch`.
+    (ring : .pq ≤ shared.fork →
+      RingApart shared.state dutyState epoch ∧ RingApart shared.state headState epoch) :
     -- The index is below the head-state count at the slot epoch, which gossip requires as target.
     duty.committeeIndex <
         getCommitteeCountPerSlot headState (computeEpochAtSlot preset duty.slot) ∧
@@ -239,7 +251,7 @@ theorem BeaconCommitteeSubscription.subnet_of_attesterDuties
           (getCommitteeCountPerSlot headState (computeEpochAtSlot preset duty.slot)) duty.slot
           duty.committeeIndex := by
   rw [← AttesterDuty.committeesAtSlot_eq_of_chainSteps dutyRead listed toDuty toHead fixed
-    dutyBefore headBefore]
+    dutyUncrossed headUncrossed ring]
   exact ⟨(attesterDuties_epoch dutyRead listed).2.2, rfl⟩
 
 /-- The custody requirement applies the validator rule to the subscribers, each once. -/

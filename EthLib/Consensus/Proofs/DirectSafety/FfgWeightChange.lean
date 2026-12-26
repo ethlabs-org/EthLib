@@ -220,8 +220,8 @@ private theorem loss_le {epoch : Epoch}
       (mem_getActiveValidatorIndices_of_beforePq xPq indexableX).mp (List.mem_toFinset.mp active)
     obtain ⟨vy, atY, same⟩ := validators_getElem?_of_validatorKeys_prefix kept atX
     have fixed := getActiveValidatorIndices_eq_of_chainSteps .refl steps
-      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps steps) beforeIzar) beforeIzar
-      (getCurrentEpoch_le_activityFixedEpoch x.state)
+      (.refl _) (.inl beforeIzar) (fun _ => getCurrentEpoch_le_activityFixedEpoch x.state)
+      fun pq => absurd pq (Nat.not_le_of_lt xPq)
     rw [fixed] at active
     obtain ⟨u, atYu, activeY⟩ :=
       (mem_getActiveValidatorIndices_of_beforePq yPq indexable).mp (List.mem_toFinset.mp active)

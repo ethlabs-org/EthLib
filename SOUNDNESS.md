@@ -7852,7 +7852,7 @@ The index of the aggregate is then below the count of its target epoch.
 `target_epoch_eq_of_getCommitteeAssignment` shows that the target epoch of that data is the epoch of the assignment.
 The count is read in the state of the assignment, while block processing reads it in its own state.
 The two states give the same count when chain steps reach both of them from one common state.
-`getCommitteeCountPerSlot_eq_of_chainSteps` shows this, through `ActiveKept.getCommitteeCountPerSlot_eq`.
+`getCommitteeCountPerSlot_eq_of_chainSteps` (`Consensus/Proofs/Transition/RunKept.lean`) shows this, when neither chain crosses into Izar and, from PQ, neither writes over the attesting set of the epoch.
 A step keeps the active validators of each epoch up to the current epoch plus `MAX_SEED_LOOKAHEAD` of the state it starts from.
 So the theorems ask that the target epoch be at most the current epoch of the common state plus `MAX_SEED_LOOKAHEAD`.
 For an honest validator the common state can be the head state from which the duty state is computed.
@@ -9549,7 +9549,8 @@ Two branches can justify the same checkpoint in different states; its set of wei
 `activeSetAt_eq_of_chainSteps` (`Consensus/Proofs/Transition/FfgSlackActive.lean`) shows it for two branches that are runs of steps of a chain from one shared state.
 Both read one active set in each epoch up to the current epoch of the shared state plus `MAX_SEED_LOOKAHEAD`, capped at `2^64 - 1`.
 A step sets an activation or an exit epoch only after that bound, through [`compute_activation_exit_epoch`](https://github.com/ethereum/consensus-specs/blob/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs/phase0/beacon-chain.md#compute_activation_exit_epoch), so each branch keeps the activity of the shared state up to it (`activeKept_of_chainSteps`).
-`getActiveValidatorIndices_eq_of_chainSteps` (`Consensus/Proofs/Transition/ActiveKept.lean`) states the same for the lists of active indices, and the theorem on the model's sets follows from it.
+`getActiveValidatorIndices_eq_of_chainSteps` (`Consensus/Proofs/Transition/RunKept.lean`) states the same for the lists of active indices.
+It also covers two branches that start from Izar on, when from PQ, the tag of the complete Izar state, neither writes over the attesting set of the epoch.
 For a checkpoint of epoch `e`, a caller discharges the shared state with the run that both branches share, up to a state at or after the first slot of epoch `e - MAX_SEED_LOOKAHEAD`.
 The theorem takes no premise on the checkpoint, and it covers neither its justification, its weights nor the votes of its links.
 It covers the second set of the checkpoint, the active set of epoch `e + 1`, only when that epoch is within the bound too.
@@ -11830,7 +11831,10 @@ Its sync request must hold only selections of the current slot, and the answer o
 When an answer repeats a validator at a slot, EthLib reads the first selection, since the source gives no rule.
 A sync committee subscription with a seat outside the committee is refused with code 400, a choice of EthLib, since the source gives no rule for it.
 `BeaconCommitteeSubscription.subnet_of_attesterDuties` (`Consensus/Proofs/BeaconApi/Preparation.lean`) covers the subnet of a subscription built from an attester duty.
-Take a duty state and another state, both reached by chain steps from one state at which activity of the duty epoch is fixed.
+Take a duty state and another state, both reached by chain steps from one state.
+Before PQ, activity of the duty epoch must be fixed at that state.
+Neither chain may cross into Izar, whose upgrade exits validators and draws new attesting sets.
+From PQ, the tag of the complete Izar state, neither may write over the attesting set of the duty epoch either.
 `AttesterDuty.committeesAtSlot_eq_of_chainSteps` (same file) shows that the duty has the count of committees per slot of the other state.
 The committee index of the duty is then below that count, and the subscription gives the subnet result that gossip computes from it.
 This applies to gossip when its head state is reached in that way, which no theorem shows for a store.

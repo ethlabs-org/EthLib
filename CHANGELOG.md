@@ -18,6 +18,15 @@ It now holds for a last state at every fork from Capella, also when the upgrade 
 - Added: `withdrawalAddress_of_chainSteps` (same file). Along any chain, a validator keeps the address that its withdrawals pay, if it has an execution credential or the chain starts from Izar on.
 - Added: `recordKept_advanceSlot`, in `Consensus/Proofs/Transition/BoundKeySteps.lean`. From Izar, a slot keeps the position, the key and the execution address of each validator.
 
+### Changed: an attester duty keeps its committee count at Izar too
+
+A validator reads its duty on one state, and a node checks its vote on another.
+The theorems that both states give one committee count held only before Izar.
+They now also hold for two chains that start from Izar on.
+
+- Changed: `getActiveValidatorIndices_eq_of_chainSteps` and `getCommitteeCountPerSlot_eq_of_chainSteps` move from `Consensus/Proofs/Transition/ActiveKept.lean` to `Consensus/Proofs/Transition/RunKept.lean`. They take `IzarUncrossed` for each chain in place of a fork before Izar, and `ring`: from PQ, no epoch step of either chain writes over the attesting set of the epoch. Before Izar a caller passes `.inl early` and discards `ring`. They ask `fixed` only before PQ, so a caller passes `fun _ => fixed`.
+- Changed: `AttesterDuty.committeesAtSlot_eq_of_chainSteps` and `BeaconCommitteeSubscription.subnet_of_attesterDuties`, in `Consensus/Proofs/BeaconApi/Preparation.lean`, in the same way.
+
 ### Changed: a consolidation request read twice changes nothing at Izar too
 
 A block can hold the same consolidation request twice.

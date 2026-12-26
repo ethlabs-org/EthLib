@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.AttestingKept
 public import EthLib.Consensus.Proofs.Transition.Chain
+public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 public import EthLib.Consensus.Proofs.Transition.MixesKept
 import EthLib.Consensus.Proofs.Transition.Invariants
 import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
@@ -21,6 +22,10 @@ The run must end within the ring of mixes.
 The run stays within one fork, as the states of a store do.
 
 Two runs from one state agree on the committees of a nearby epoch and on their count.
+
+Two chains from one state agree on the count when neither crosses into Izar.
+
+From PQ, neither may write over the attesting set of the epoch.
 -/
 
 @[expose] public section
@@ -585,5 +590,78 @@ theorem RunKept.committees_agree {common other : BeaconState preset fork}
     (recent pq).2
   exact ⟨fun slot index inside => (keptTwo slot index inside).trans
     (keptOne slot index inside).symm, countTwo.trans countOne.symm⟩
+
+/-- A chain that does not cross into Izar keeps the active validators of an epoch.
+
+Before PQ the epoch must be fixed, and from PQ the chain must not write over its attesting set. -/
+private theorem getActiveValidatorIndices_of_chainSteps {first last : ForkedBeaconState preset}
+    (steps : Relation.ReflTransGen (ChainStep config checks) first last)
+    (uncrossed : IzarUncrossed first.fork last.fork) {epoch : Epoch}
+    (fixed : first.fork < .pq → epoch ≤ activityFixedEpoch first.state)
+    (ring : .pq ≤ first.fork → RingApart first.state last.state epoch) :
+    getActiveValidatorIndices last.state epoch = getActiveValidatorIndices first.state epoch := by
+  rcases uncrossed with early | izar
+  · have lastPq : last.fork < .pq := Nat.lt_trans early (by decide)
+    have firstPq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps steps) lastPq
+    exact (activeKept_of_chainSteps_of_beforePq steps early).getActiveValidatorIndices_eq
+      (fixed firstPq) firstPq lastPq
+  · -- From Izar the chain stays within one fork.
+    have same := fork_eq_of_chainSteps_of_izar steps izar
+    obtain ⟨_, first⟩ := first
+    obtain ⟨_, last⟩ := last
+    dsimp only at same fixed ring
+    subst same
+    have run := runKept_of_chainSteps steps
+    rcases Nat.lt_or_ge _ _ with before | pq
+    · exact (run.activeIndices (fixed before) ring).1
+    · have sets := run.attesting pq epoch (ring pq)
+      exact (getActiveValidatorIndices_eq_of_getAttestingSet pq sets).1
+
+/-- Two runs of chain steps from one shared state list the same active validators.
+
+Before PQ that holds in each epoch up to the fixed epoch of the shared state.
+
+That epoch is its current epoch plus `MAX_SEED_LOOKAHEAD`, capped at `2^64 - 1`.
+
+From PQ it holds while neither run writes over the attesting set of the epoch.
+
+Neither run may cross into Izar, whose upgrade exits validators and draws new attesting sets. -/
+theorem getActiveValidatorIndices_eq_of_chainSteps {shared left right : ForkedBeaconState preset}
+    -- Chain steps reach `left` and `right` from `shared`.
+    (toLeft : Relation.ReflTransGen (ChainStep config checks) shared left)
+    (toRight : Relation.ReflTransGen (ChainStep config checks) shared right)
+    -- Each run ends before Izar or starts from Izar.
+    (leftUncrossed : IzarUncrossed shared.fork left.fork)
+    (rightUncrossed : IzarUncrossed shared.fork right.fork) {epoch : Epoch}
+    -- Before PQ, the activity of the epoch is fixed at `shared`.
+    (fixed : shared.fork < .pq → epoch ≤ activityFixedEpoch shared.state)
+    -- From PQ, no epoch transition of either run writes over the attesting set of the epoch.
+    (ring : .pq ≤ shared.fork →
+      RingApart shared.state left.state epoch ∧ RingApart shared.state right.state epoch) :
+    -- Both states list the same active validators.
+    getActiveValidatorIndices left.state epoch = getActiveValidatorIndices right.state epoch :=
+  (getActiveValidatorIndices_of_chainSteps toLeft leftUncrossed fixed fun pq => (ring pq).1).trans
+    (getActiveValidatorIndices_of_chainSteps toRight rightUncrossed fixed fun pq =>
+      (ring pq).2).symm
+
+/-- Two states that chain steps reach from one state have the same count of committees per slot.
+
+The premises are those of `getActiveValidatorIndices_eq_of_chainSteps`. -/
+theorem getCommitteeCountPerSlot_eq_of_chainSteps {base duty last : ForkedBeaconState preset}
+    -- Before PQ, the activity of the epoch is fixed at `base`.
+    {epoch : Epoch} (fixed : base.fork < .pq → epoch ≤ activityFixedEpoch base.state)
+    -- Chain steps reach `duty` and `last` from `base`.
+    (toDuty : Relation.ReflTransGen (ChainStep config checks) base duty)
+    (toLast : Relation.ReflTransGen (ChainStep config checks) base last)
+    -- Each run ends before Izar or starts from Izar.
+    (dutyUncrossed : IzarUncrossed base.fork duty.fork)
+    (lastUncrossed : IzarUncrossed base.fork last.fork)
+    -- From PQ, no epoch transition of either run writes over the attesting set of the epoch.
+    (ring : .pq ≤ base.fork →
+      RingApart base.state duty.state epoch ∧ RingApart base.state last.state epoch) :
+    -- Both states give the same count.
+    getCommitteeCountPerSlot last.state epoch = getCommitteeCountPerSlot duty.state epoch := by
+  rw [getCommitteeCountPerSlot, getCommitteeCountPerSlot,
+    getActiveValidatorIndices_eq_of_chainSteps toDuty toLast dutyUncrossed lastUncrossed fixed ring]
 
 end EthLib.Consensus

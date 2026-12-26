@@ -1984,47 +1984,6 @@ theorem activeKept_of_chainSteps_of_pq {first last : ForkedBeaconState preset}
     exact (step.activeKept_of_pq pq).trans
       ((more (Nat.le_trans pq step.fork_le)).mono (activityFixedEpoch_mono later))
 
-/-- Before Izar, two runs of chain steps from one shared state list the same active validators.
-
-That holds in each epoch up to the fixed epoch of the shared state.
-
-That epoch is its current epoch plus `MAX_SEED_LOOKAHEAD`, capped at `2^64 - 1`. -/
-theorem getActiveValidatorIndices_eq_of_chainSteps {shared left right : ForkedBeaconState preset}
-    (toLeft : Relation.ReflTransGen (ChainStep config checks) shared left)
-    (toRight : Relation.ReflTransGen (ChainStep config checks) shared right)
-    (leftBefore : left.fork < .izar) (rightBefore : right.fork < .izar) {epoch : Epoch}
-    (fixed : epoch ≤ activityFixedEpoch shared.state) :
-    getActiveValidatorIndices left.state epoch = getActiveValidatorIndices right.state epoch := by
-  have leftPq : left.fork < .pq := Nat.lt_trans leftBefore (by decide)
-  have rightPq : right.fork < .pq := Nat.lt_trans rightBefore (by decide)
-  have shared : shared.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps toLeft) leftPq
-  -- Each run keeps the activity of the shared state up to its fixed epoch.
-  rw [(activeKept_of_chainSteps_of_beforePq toLeft leftBefore).getActiveValidatorIndices_eq fixed
-      shared leftPq,
-    (activeKept_of_chainSteps_of_beforePq toRight rightBefore).getActiveValidatorIndices_eq fixed
-      shared rightPq]
-
-/-- Two states that chain steps reach from one state have the same count of committees per slot.
-
-Both states are before Izar, since from PQ the count reads the attesting sets.
-
-The epoch must be at most the current epoch of the common state plus `MAX_SEED_LOOKAHEAD`.
-
-That bound is capped at `2^64 - 1`. -/
-theorem getCommitteeCountPerSlot_eq_of_chainSteps {base duty last : ForkedBeaconState preset}
-    {epoch : Epoch} (fixed : epoch ≤ activityFixedEpoch base.state)
-    (toDuty : Relation.ReflTransGen (ChainStep config checks) base duty)
-    (toLast : Relation.ReflTransGen (ChainStep config checks) base last)
-    (dutyBefore : duty.fork < .izar) (lastBefore : last.fork < .izar) :
-    getCommitteeCountPerSlot last.state epoch = getCommitteeCountPerSlot duty.state epoch := by
-  have dutyPq : duty.fork < .pq := Nat.lt_trans dutyBefore (by decide)
-  have lastPq : last.fork < .pq := Nat.lt_trans lastBefore (by decide)
-  have basePq : base.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps toDuty) dutyPq
-  exact ((activeKept_of_chainSteps_of_beforePq toLast lastBefore).getCommitteeCountPerSlot_eq
-      fixed basePq lastPq).trans
-    ((activeKept_of_chainSteps_of_beforePq toDuty dutyBefore).getCommitteeCountPerSlot_eq
-      fixed basePq dutyPq).symm
-
 /-- One step of a chain does not move the current epoch back. -/
 theorem ChainStep.currentEpoch_le {forked after : ForkedBeaconState preset}
     (step : ChainStep config checks forked after) :
