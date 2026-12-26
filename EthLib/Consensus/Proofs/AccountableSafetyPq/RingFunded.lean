@@ -1797,7 +1797,6 @@ A source that gained has exited by then, so the core bound applies to the ring. 
 theorem ringFunded : RingFunded config checks preset := by
   intro caps _ window bands delays delay twoSlots g x y genesis history tail px py high A events
     _ cover replayed bounded
-  beta_reduce
   have delayPos : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by omega
   have start : AttestingSetsWellFormed g.state := .of_lt (by rw [genesis.phase0]; decide) _
   refine ⟨?_, ?_⟩
