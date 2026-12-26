@@ -27,11 +27,14 @@ open Base Uint64 Models
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks} {fork : Fork}
 
-/-- The current target balance reaches two thirds of the active one, each at least one increment. -/
+/-- The current target balance reaches two thirds of the total, each at least one increment.
+
+Before PQ both balances are over the active validators, and from PQ over the core. -/
 def CurrentTargetQuorum (state : BeaconState preset fork) : Prop :=
   ∃ (indices : List ValidatorIndex) (total balance : Gwei),
-    targetIndices state (getCurrentEpoch state) = .ok indices ∧
-    getTotalActiveBalance state = .ok total ∧
+    justificationTargetIndices state (getCurrentEpoch state) = .ok indices ∧
+    (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) =
+      .ok total ∧
     getTotalBalance state indices = .ok balance ∧
     2 * total.toNat ≤ 3 * balance.toNat
 
@@ -44,18 +47,19 @@ private theorem weighing_step {x y : ForkedBeaconState preset}
     -- The epoch is past the genesis exceptions.
     (late : GENESIS_EPOCH + 1 < getCurrentEpoch x.state)
     -- The fork is Altair or later, so caching roots keeps the participation flags.
-    (altair : .altair ≤ x.fork)
-    -- The fork is before PQ, where justification counts every target voter.
-    (early : x.fork < .pq) :
+    (altair : .altair ≤ x.fork) :
     -- The step caches roots, then weighs three balances.
     ∃ (writes : SlotWrites preset x.fork) (justified : BeaconState preset x.fork)
         (indices : List ValidatorIndex) (total previous current : Gwei),
       processSlot x.state = .ok (writes.apply x.state) ∧
       weighJustificationAndFinalization (writes.apply x.state) total previous current =
         .ok justified ∧
-      -- It compares the previous target balance with the current active balance.
-      targetIndices x.state (getPreviousEpoch x.state) = .ok indices ∧
-      getTotalActiveBalance x.state = .ok total ∧
+      -- It compares the previous target balance with the total for the current epoch.
+      --
+      -- That total is the active balance before PQ, and the balance of the core from PQ.
+      justificationTargetIndices x.state (getPreviousEpoch x.state) = .ok indices ∧
+      (if pq : .pq ≤ x.fork then getTotalCoreBalance x.state pq
+        else getTotalActiveBalance x.state) = .ok total ∧
       getTotalBalance x.state indices = .ok previous ∧
       -- The current test uses the entire set of current target voters.
       (CurrentTargetQuorum x.state ↔ 2 * total.toNat ≤ 3 * current.toNat) ∧
@@ -70,20 +74,18 @@ private theorem weighing_step {x y : ForkedBeaconState preset}
   rcases processJustificationAndFinalization_reads computed with ⟨tooEarly, -⟩ | ⟨-, indices,
     voters, total, previous, current, prevOk, currOk, totalOk, previousOk, currentOk, weighed⟩
   · exact absurd tooEarly (UInt64.not_le.mpr late)
-  have targets : targetIndices (writes.apply x.state) = targetIndices x.state := by
+  have targets : justificationTargetIndices (writes.apply x.state) =
+      justificationTargetIndices x.state := by
     funext epoch
-    unfold targetIndices
+    unfold justificationTargetIndices targetIndices
     simp only [altair, ↓reduceDIte]
     rfl
-  -- Before PQ justification reads all target indices and the total active balance.
-  have notPq : ¬ .pq ≤ x.fork := Nat.not_le_of_lt early
-  simp only [justificationTargetIndices, notPq, ↓reduceDIte, bind_pure]
-    at prevOk currOk totalOk
   rw [targets] at prevOk currOk
   refine ⟨writes, justified, indices, total, previous, current, cachedOk, weighed, prevOk,
     totalOk, previousOk, ?_, kept⟩
-  change targetIndices x.state (getCurrentEpoch x.state) = .ok voters at currOk
-  change getTotalActiveBalance x.state = .ok total at totalOk
+  change justificationTargetIndices x.state (getCurrentEpoch x.state) = .ok voters at currOk
+  change (if pq : .pq ≤ x.fork then getTotalCoreBalance x.state pq
+    else getTotalActiveBalance x.state) = .ok total at totalOk
   change getTotalBalance x.state voters = .ok current at currentOk
   simp [CurrentTargetQuorum, currOk, totalOk, currentOk]
 
@@ -221,8 +223,6 @@ private theorem Run.counted_previous {first last : ForkedBeaconState preset}
     (run : Run config checks first last) (same : last.fork = first.fork)
     -- That fork has participation flags.
     (altair : .altair ≤ last.fork)
-    -- It is before PQ.
-    (early : last.fork < .pq)
     -- The target is one epoch back.
     {epoch : Epoch} (next : (getCurrentEpoch last.state).toNat = epoch.toNat + 1)
     -- The last state reads its root.
@@ -233,9 +233,11 @@ private theorem Run.counted_previous {first last : ForkedBeaconState preset}
     -- No voter is slashed at the end of the run.
     (unslashed : ∀ v ∈ voters,
       (last.state.validators.data[v.toNat]?).map (·.slashed) = some false)
+    -- From PQ, each voter is in the core of the target epoch, read on the last state.
+    (core : .pq ≤ last.fork → ∀ v ∈ voters, v ∈ justificationVoters last.state epoch)
     {indices : List ValidatorIndex}
     -- The previous target indices are those that justification reads.
-    (computed : targetIndices last.state (getPreviousEpoch last.state) = .ok indices) :
+    (computed : justificationTargetIndices last.state (getPreviousEpoch last.state) = .ok indices) :
     -- Those indices include all the voters.
     voters ⊆ indices.toFinset := by
   have prev : epoch = getPreviousEpoch last.state := by
@@ -247,19 +249,36 @@ private theorem Run.counted_previous {first last : ForkedBeaconState preset}
     intro eq
     rw [eq] at next
     omega
+  obtain ⟨targets, targetsOk, kept⟩ := bind_ok_iff.mp computed
   have readFlags : getUnslashedParticipatingIndices last.state altair TIMELY_TARGET_FLAG_INDEX
-      (getPreviousEpoch last.state) = .ok indices := by
-    unfold targetIndices at computed
-    rw [dite_eq_left altair] at computed
-    exact liftAccessor_ok.mp computed
+      (getPreviousEpoch last.state) = .ok targets := by
+    unfold targetIndices at targetsOk
+    rw [dite_eq_left altair] at targetsOk
+    exact liftAccessor_ok.mp targetsOk
   intro voter member
-  obtain ⟨active, flagged⟩ := run.targetFlag_of_included apart same altair early next.le read
+  have flagged := run.hasTargetFlag_of_included apart same altair next.le read
     (included voter member)
   rw [beq_eq_false_iff_ne.mpr differ] at flagged
   obtain ⟨flags, found, set⟩ := flagged
   obtain ⟨validator, ok, clean⟩ := Option.map_eq_some_iff.mp (unslashed voter member)
-  exact List.mem_toFinset.mpr (mem_getUnslashedParticipatingIndices_of_recent_flag false
-    readFlags differ active (getValidator_eq_ok_iff.mpr ok) clean found set)
+  -- An active voter with the flag of the target epoch is among the targets of that epoch.
+  have listed (active : voter ∈ getActiveValidatorIndices last.state
+      (getPreviousEpoch last.state)) : voter ∈ targets :=
+    mem_getUnslashedParticipatingIndices_of_recent_flag false readFlags differ active
+      (getValidator_eq_ok_iff.mpr ok) clean found set
+  by_cases pq : .pq ≤ last.fork
+  · -- From PQ justification keeps the targets in the core, which is part of the attesting set.
+    have weighed := core pq voter member
+    have member := listed (mem_active_of_mem_justificationVoters pq weighed)
+    simp only [pq, ↓reduceDIte, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+      Except.ok.injEq] at kept
+    obtain ⟨attestingSet, setOk, rfl⟩ := kept
+    simp only [justificationVoters, pq, ↓reduceDIte, setOk] at weighed
+    exact List.mem_toFinset.mpr (List.mem_filter.mpr ⟨member, by simpa using weighed⟩)
+  · simp only [pq, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at kept
+    subst indices
+    exact List.mem_toFinset.mpr (listed (run.targetFlag_of_included apart same altair
+      (Nat.lt_of_not_le pq) next.le read (included voter member)).1)
 
 open scoped Classical in
 /-- The second step keeps the first checkpoint and records whether the second replaces it. -/
@@ -270,8 +289,6 @@ private theorem middle_step {x y : ForkedBeaconState preset}
     (lastSlot : (x.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
     -- Justification runs and uses participation flags.
     (late : GENESIS_EPOCH + 1 < getCurrentEpoch x.state) (altair : .altair ≤ x.fork)
-    -- The fork is before PQ.
-    (early : x.fork < .pq)
     -- Both roots are still in the history.
     (window : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
     -- The previous root agrees with the current justified checkpoint.
@@ -291,7 +308,7 @@ private theorem middle_step {x y : ForkedBeaconState preset}
         { epoch := getCurrentEpoch x.state, root := nextRoot }
       else x.state.currentJustifiedCheckpoint := by
   obtain ⟨writes, justified, _, _, _, _, cached, weighed, -, -, -, test, prev, curr, bits, -⟩ :=
-    weighing_step step lastSlot late altair early
+    weighing_step step lastSlot late altair
   have keep {e : Epoch} (near : (getCurrentEpoch x.state).toNat ≤ e.toNat + 1) :=
     getBlockRoot_processSlot cached
       (slot_lt_epoch_add_historical_of_le preset.slotsPerEpoch_toNat_pos 1 window near)
@@ -331,9 +348,14 @@ theorem Run.finalized_of_delayed_included
     -- No voter is slashed at its last state.
     (unslashed : ∀ v ∈ voters,
       (last.state.validators.data[v.toNat]?).map (·.slashed) = some false)
-    -- The voters hold two thirds of the active stake of the epoch, with effective balances.
+    -- From PQ, each voter is in the core of the epoch, read on the last state.
+    (core : .pq ≤ last.fork → ∀ v ∈ voters,
+      v ∈ justificationVoters last.state (getCurrentEpoch last.state))
+    -- The voters hold two thirds of the stake that justification weighs for the epoch.
+    --
+    -- That is the active stake before PQ and the core stake from PQ.
     (quorum : 2 * stake (fun index => balanceAt last.state index.toNat)
-        (getActiveValidatorIndices last.state (getCurrentEpoch last.state)).toFinset ≤
+        (justificationVoters last.state (getCurrentEpoch last.state)).toFinset ≤
       3 * stake (fun index => balanceAt last.state index.toNat) voters)
     -- The slot step at its last slot starts the next epoch.
     (advanced : advanceSlotAcross config checks last = .ok midFirst)
@@ -356,8 +378,6 @@ theorem Run.finalized_of_delayed_included
     (thirdSlot : (third.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
     -- The two runs in which the second votes can arrive stay on one fork.
     (sameFork : third.fork = midFirst.fork)
-    -- That fork is before PQ, from which only the core of the attesting set justifies.
-    (beforePq : third.fork < .pq)
     {nextVoters : Finset ValidatorIndex}
     -- For each voter, a block in either epoch includes a vote for the second checkpoint.
     (delayed : ∀ v ∈ nextVoters, ((middle.snoc (.slot midStep)).append tail).IncludesTargetVote
@@ -365,9 +385,14 @@ theorem Run.finalized_of_delayed_included
     -- The voters are unslashed at the end of the third epoch.
     (clean : ∀ v ∈ nextVoters,
       (third.state.validators.data[v.toNat]?).map (·.slashed) = some false)
-    -- Their effective balances then cover at least two thirds of the third epoch's active balance.
+    -- From PQ, they are in the core of the second epoch, read at the end of the third.
+    (nextCore : .pq ≤ third.fork → ∀ v ∈ nextVoters,
+      v ∈ justificationVoters third.state (getCurrentEpoch mid.state))
+    -- Their effective balances cover two thirds of the stake weighed for the third epoch.
+    --
+    -- That is its active stake before PQ and the stake of its own core from PQ.
     (enough : 2 * stake (fun index => balanceAt third.state index.toNat)
-        (getActiveValidatorIndices third.state (getCurrentEpoch third.state)).toFinset ≤
+        (justificationVoters third.state (getCurrentEpoch third.state)).toFinset ≤
       3 * stake (fun index => balanceAt third.state index.toNat) nextVoters)
     -- The third epoch ends successfully.
     (thirdStep : advanceSlotAcross config checks third = .ok after) :
@@ -387,16 +412,12 @@ theorem Run.finalized_of_delayed_included
   have toThird := (Run.nil.snoc (Step.slot midStep)).append tail
   have midAltair := Nat.le_trans altair (fork_le_of_chainSteps toMid.chainSteps)
   have thirdAltair := Nat.le_trans midAltair (fork_le_of_chainSteps toThird.chainSteps)
-  have midEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps toThird.chainSteps) beforePq
-  have lastEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps toMid.chainSteps) midEarly
   have past : 1 < (getCurrentEpoch last.state).toNat := late
   have midLate : 1 < (getCurrentEpoch mid.state).toNat := by omega
   have thirdLate : 1 < (getCurrentEpoch third.state).toNat := by omega
   -- The first step justifies the first checkpoint and the second run keeps it.
   obtain ⟨bit, epoch, read⟩ := advanceSlotAcross_justifiesCurrent altair advanced lastSlot late
-    (run.counted_of_included apart altair sameEpoch rootOk included unslashed
-      fun pq => absurd pq (Nat.not_le_of_lt lastEarly))
-    (by rw [justificationVoters_eq_of_lt lastEarly]; exact quorum)
+    (run.counted_of_included apart altair sameEpoch rootOk included unslashed core) quorum
   rw [rootOk, Except.ok.injEq] at read
   obtain ⟨midKept, midBits⟩ := middle.justification_of_same_epoch midSame.symm
   have firstCheckpoint : mid.state.currentJustifiedCheckpoint =
@@ -407,21 +428,19 @@ theorem Run.finalized_of_delayed_included
     omega
   -- Even a fresh justification of the first epoch must use its original root.
   have firstRoot := toMid.keeps_recent_root window second.le rootOk
-  obtain ⟨old, shifted, newest⟩ := middle_step midStep midSlot midLate midAltair midEarly
-    window
+  obtain ⟨old, shifted, newest⟩ := middle_step midStep midSlot midLate midAltair window
     (by rw [prev, firstCheckpoint]; exact firstRoot) nextRootOk (by rw [midBits]; exact bit)
     (by rw [firstCheckpoint, prev])
   rw [firstCheckpoint] at old newest
   -- At the third step the second votes are previous votes, with the same target root.
   obtain ⟨writes, justified, indices, total, previous, current, -, weighed, targetOk, totalOk,
     balanceOk, test, -, -, -, finalized⟩ := weighing_step thirdStep thirdSlot thirdLate thirdAltair
-      beforePq
   have counted := ((middle.snoc (.slot midStep)).append tail).counted_previous apart sameFork
-    thirdAltair beforePq finalEpoch (toThird.keeps_recent_root window finalEpoch.le nextRootOk)
-    delayed clean targetOk
+    thirdAltair finalEpoch (toThird.keeps_recent_root window finalEpoch.le nextRootOk)
+    delayed clean nextCore targetOk
   have passed : 2 * total.toNat ≤ 3 * previous.toNat := by
     have more := stake_mono (w := fun index => balanceAt third.state index.toNat) counted
-    obtain ⟨-, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok totalOk)
+    obtain ⟨-, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp (justificationBalance_ok totalOk)
     obtain ⟨-, -, balanceEq⟩ := getTotalBalance_ok_iff_stake.mp balanceOk
     rw [totalEq, balanceEq]
     omega

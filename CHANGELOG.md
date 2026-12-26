@@ -18,6 +18,16 @@ It now holds for a last state at every fork from Capella, also when the upgrade 
 - Added: `withdrawalAddress_of_chainSteps` (same file). Along any chain, a validator keeps the address that its withdrawals pay, if it has an execution credential or the chain starts from Izar on.
 - Added: `recordKept_advanceSlot`, in `Consensus/Proofs/Transition/BoundKeySteps.lean`. From Izar, a slot keeps the position, the key and the execution address of each validator.
 
+### Changed: finality with votes that arrive late holds at Izar too
+
+The theorem on votes for the second epoch that arrive in the third asked for a fork before PQ.
+It now holds at every fork from Altair, and the first epoch may end just before the upgrade to Izar.
+The epochs in which the late votes can arrive still share one fork.
+
+- Changed: `Run.finalized_of_delayed_included`, in `Consensus/Proofs/Transition/DelayedFinality.lean`, drops the premise `beforePq` and takes `core` and `nextCore`. Before PQ a caller discards both. It states `quorum` and `enough` on `justificationVoters`, which `justificationVoters_eq_of_lt` turns into the active validators before PQ.
+- Changed: `CurrentTargetQuorum` (same file) counts from PQ only the core, as justification does. Before PQ it means the same as before.
+- Now public: `mem_active_of_mem_justificationVoters`, in `Consensus/Proofs/Transition/IncludedJustification.lean`.
+
 ### Changed: an included vote sets its flag without a premise on the registry
 
 A block checks each vote, and that check accepts only signers in the registry.

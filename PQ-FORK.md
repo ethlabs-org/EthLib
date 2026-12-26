@@ -432,6 +432,11 @@ The complete Izar state has the tag `.pq`, so from `.pq` the theorems ask that t
 Before `.pq` both statements say the same as the old ones.
 At the tag `.izar`, which no run from genesis reaches, the library still weighs the active validators.
 
+`Run.finalized_of_delayed_included` (`Proofs/Transition/DelayedFinality.lean`) changes in the same way, for votes that arrive one epoch late.
+From `.pq` the late voters must be in the core of their target epoch.
+Their stake, with the balances at the end of the next epoch, must be at least two thirds of the stake of that next epoch's own core.
+The specification weighs both epochs against the current core.
+
 ### The payload committees name only validators
 
 `Run.ptcMembersInside` (`Proofs/Transition/PtcMembers.lean`) holds at every fork from Gloas.

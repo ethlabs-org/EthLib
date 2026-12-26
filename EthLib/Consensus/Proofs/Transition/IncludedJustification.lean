@@ -455,7 +455,7 @@ theorem justificationVoters_eq_of_lt {fork : Fork} (early : fork < .pq)
   simp only [justificationVoters, notPq, ↓reduceDIte]
 
 /-- From PQ, each validator that justification weighs for an epoch is active in it. -/
-private theorem mem_active_of_mem_justificationVoters {fork : Fork} (pq : .pq ≤ fork)
+theorem mem_active_of_mem_justificationVoters {fork : Fork} (pq : .pq ≤ fork)
     {state : BeaconState preset fork} {epoch : Epoch} {voter : ValidatorIndex}
     (weighed : voter ∈ justificationVoters state epoch) :
     voter ∈ getActiveValidatorIndices state epoch := by
