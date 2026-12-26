@@ -465,6 +465,20 @@ These shares, and those of this core in the entries below, assume no opening sur
 Counted by Izar's rule, mainnet had 37,375 ETH of opening surplus at the first state of epoch 498755, so the shares do not apply to that state as they stand.
 The theorems keep their statements.
 
+### Added: what the Izar upgrade computes, from the Heze state before it
+
+A client team can compare its upgrade with these definitions one by one, since each names its specification function.
+They read only the Heze state, and the theorems show that `upgradeToIzar1880` produces their values.
+They cover the registry, the attesting sets, the committees and the balance totals of the first Izar epoch.
+The specification has three totals.
+The base reward counts every active validator, and justification counts the core.
+The churn limits and the slashing penalties count the core and the orbit.
+
+- Added: the definitions, in `Proofs/Transition/IzarFirstEpoch/Reference.lean`.
+- Added: `registry`, `candidates_eq`, `attestingSet_eq`, `committee_eq`, `committee_ok`, `totals`, `churn_eq` and `baseRewardPerIncrement_eq`, in `Proofs/Transition/IzarFirstEpoch.lean`.
+- Added: `attestingSet_previous`, `committee_previous` and `coreTarget_previous`, in the same file. Nobody attests in the last Heze epoch after the upgrade.
+- Added: `kept_in_epoch`, `proposerLookahead_eq` and `ptcWindow_eq`, in the same file.
+
 ### Changed: the minimal configuration has smaller attesting sets
 
 `Config.minimal` follows consensus-specs `f01f20046`, which sets `CORE_SIZE` to 224 and `ORBIT_SIZE` to 32.
