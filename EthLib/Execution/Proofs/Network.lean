@@ -13,9 +13,15 @@ public import EthLib.Execution.Proofs.Network.ReceiptBinding
 public import EthLib.Execution.Proofs.Network.Receipts
 public import EthLib.Execution.Proofs.Network.Session
 public import EthLib.Execution.Proofs.Network.Snap
+public import EthLib.Execution.Proofs.Network.SnapCatchUp
+public import EthLib.Execution.Proofs.Network.SnapDownload
+public import EthLib.Execution.Proofs.Network.SnapFlatState
 public import EthLib.Execution.Proofs.Network.SnapRange
 public import EthLib.Execution.Proofs.Network.SnapRangeBinding
 public import EthLib.Execution.Proofs.Network.SnapRangeComplete
+public import EthLib.Execution.Proofs.Network.SnapRangePart
+public import EthLib.Execution.Proofs.Network.SnapServing
+public import EthLib.Execution.Proofs.Network.SnapSync
 public import EthLib.Execution.Proofs.Network.Status
 public import EthLib.Execution.Proofs.Network.Transactions
 
