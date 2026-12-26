@@ -216,9 +216,11 @@ def TotalFloored (config : Config) (checks : SignatureChecks) (preset : Preset) 
     ∀ d, 2 ≤ d → ∀ total, getBaseRewardTotal config y.state = .ok total →
       totalFloor config preset d (stakeSeen config x px) W A ≤ total.toNat
 
-/-- The positions whose validator becomes withdrawable at this epoch or later.
+/-- The positions whose validator becomes withdrawable after this epoch.
 
 No deposit pass before this state treated such a validator as withdrawn.
+
+A consolidation source that moved at the last pass is already out of this set.
 
 A position leaves this set for good, since the epoch only grows.
 
@@ -226,7 +228,7 @@ A withdrawable epoch that has passed is never moved. -/
 def unwithdrawn (y : ForkedBeaconState preset) : Finset Nat :=
   (Finset.range y.state.validators.data.size).filter fun j =>
     (y.state.validators.data[j]?).any fun v =>
-      decide (getCurrentEpoch y.state ≤ v.withdrawableEpoch)
+      decide (getCurrentEpoch y.state < v.withdrawableEpoch)
 
 /-- **K2.** The keys that cannot withdraw yet were credited at most what the window funds and pays.
 
