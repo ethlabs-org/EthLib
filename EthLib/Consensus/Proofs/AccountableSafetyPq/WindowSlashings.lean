@@ -1023,19 +1023,45 @@ theorem Run.telescope_epochs {x y : ForkedBeaconState preset} (run : Run config 
       UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
     have zw : epochAt z ≤ epochAt w :=
       UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
-    have succ := step.chainStep.epoch_le_succ
+    have succ : epochAt w ≤ epochAt z + 1 := step.chainStep.epoch_le_succ
     have sumSnoc : Run.stepSum q (pre.snoc step) = Run.stepSum q pre + q z w step := rfl
     rw [sumSnoc]
     by_cases moved : epochAt w = epochAt z
-    · rw [zero moved] at paid
+    · rw [zero moved, Nat.add_zero] at paid
       rw [moved]
-      omega
-    · have count' : epochAt w - epochAt x = (epochAt z - epochAt x) + 1 := by
-        have : epochAt w = epochAt z + 1 := by simp only [epochAt] at moved succ ⊢; omega
-        omega
+      calc (Run.stepSum q pre + q z w step) * 448 + Φ (Run.nil : Run config checks x x)
+          = (Run.stepSum q pre * 448 + Φ (Run.nil : Run config checks x x)) +
+              q z w step * 448 := by rw [Nat.add_mul]; ac_rfl
+        _ ≤ (Φ pre + ∑ k ∈ Finset.range (epochAt z - epochAt x), L (epochAt x + k)) +
+              q z w step * 448 := Nat.add_le_add_right prior _
+        _ = (q z w step * 448 + Φ pre) +
+              ∑ k ∈ Finset.range (epochAt z - epochAt x), L (epochAt x + k) := by ac_rfl
+        _ ≤ Φ (pre.snoc step) +
+              ∑ k ∈ Finset.range (epochAt z - epochAt x), L (epochAt x + k) :=
+            Nat.add_le_add_right paid _
+    · have next : epochAt w = epochAt z + 1 := by
+        have := Nat.lt_of_le_of_ne zw (Ne.symm moved)
+        exact Nat.le_antisymm succ this
+      have count' : epochAt w - epochAt x = (epochAt z - epochAt x) + 1 := by
+        rw [next, Nat.sub_add_comm xz]
       have more : ∑ k ∈ Finset.range (epochAt w - epochAt x), L (epochAt x + k) =
           ∑ k ∈ Finset.range (epochAt z - epochAt x), L (epochAt x + k) + L (epochAt z) := by
-        simp only [count', Finset.sum_range_succ, Nat.add_sub_cancel' xz]
-      omega
+        rw [count', Finset.sum_range_succ, Nat.add_sub_cancel' xz]
+      rw [more]
+      calc (Run.stepSum q pre + q z w step) * 448 + Φ (Run.nil : Run config checks x x)
+          = (Run.stepSum q pre * 448 + Φ (Run.nil : Run config checks x x)) +
+              q z w step * 448 := by rw [Nat.add_mul]; ac_rfl
+        _ ≤ (Φ pre + ∑ k ∈ Finset.range (epochAt z - epochAt x), L (epochAt x + k)) +
+              q z w step * 448 := Nat.add_le_add_right prior _
+        _ = (q z w step * 448 + Φ pre) +
+              ∑ k ∈ Finset.range (epochAt z - epochAt x), L (epochAt x + k) := by ac_rfl
+        _ ≤ (Φ (pre.snoc step) + d) +
+              ∑ k ∈ Finset.range (epochAt z - epochAt x), L (epochAt x + k) :=
+            Nat.add_le_add_right paid _
+        _ ≤ (Φ (pre.snoc step) + L (epochAt z)) +
+              ∑ k ∈ Finset.range (epochAt z - epochAt x), L (epochAt x + k) :=
+            Nat.add_le_add_right (Nat.add_le_add_left small _) _
+        _ = Φ (pre.snoc step) + (∑ k ∈ Finset.range (epochAt z - epochAt x),
+              L (epochAt x + k) + L (epochAt z)) := by ac_rfl
 
 end EthLib.Consensus.DirectSafety
