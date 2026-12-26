@@ -9,7 +9,7 @@ Not yet released.
 
 ### Added: what the payload checks give for each payload status
 
-- Added: `Store.onExecutionPayloadEnvelope_valid_eq_notValidated`, `Store.onExecutionPayloadEnvelope_withPayloadStatus_ok_iff`, `Store.shouldExtendPayload_valid_eq_notValidated`, `Store.shouldExtendPayload_of_invalidated` and `Store.shouldExtendPayload_of_removeFullDescendants`, in `Consensus/Proofs/ForkChoice/OptimisticSync.lean`. In these checks a payload not yet validated counts as a valid one, and an invalidated payload does not enter the store.
+- Added: `Store.onExecutionPayloadEnvelope_valid_eq_notValidated`, `Store.onExecutionPayloadEnvelope_withPayloadStatus_ok_iff`, `Store.shouldExtendPayload_valid_eq_notValidated`, `Store.shouldExtendPayload_of_invalidated` and `Store.shouldExtendPayload_of_removeFullDescendants`, in `Consensus/Proofs/ForkChoice/OptimisticSync.lean`. In these checks a payload not yet validated counts as a valid one, and an invalidated payload does not enter the store, or leaves it when it is invalidated later.
 - Unchanged: every definition.
 
 ### Corrected: the mainnet figures of the honest core quorum
