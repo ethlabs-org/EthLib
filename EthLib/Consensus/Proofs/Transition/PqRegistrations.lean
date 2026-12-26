@@ -122,12 +122,20 @@ Its XMSS part is a Keccak-256 digest, so nobody knows a secret key for it. -/
 def DerivedKey (key : Cryptography.Bls.BLSPubkey) : Prop :=
   ∃ bls : Vector UInt8 48, key = requestPubkey (computeLegacyXmssPubkey bls)
 
+/-- The last validator found for a key has that key. -/
+theorem pubkey_of_findLastValidatorByPubkey {pubkey : Cryptography.Bls.BLSPubkey}
+    {position : Fin state.validators.data.size}
+    (found : findLastValidatorByPubkey state pubkey = some position) :
+    state.validators.data[position].pubkey = pubkey := by
+  rw [findLastValidatorByPubkey, Array.findRev?_eq_find?_reverse] at found
+  simpa using Array.find?_some found
+
 /-- A late registration that takes effect, from `state` to `after`.
 
 The first group of fields is what the request must satisfy, and the last two are the writes. -/
 structure LateRegistration (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (request : ValidatorPQRegistrationRequest) (after : BeaconState preset fork) where
-  /-- The position of the old validator, the first with the key derived from the BLS key. -/
+  /-- The position of the old validator, the last with the key derived from the BLS key. -/
   position : Fin state.validators.data.size
   /-- Its index. -/
   index : ValidatorIndex
@@ -135,11 +143,12 @@ structure LateRegistration (state : BeaconState preset fork) (pq : .pq ≤ fork)
   balance : Gwei
   /-- The state with that balance at zero. -/
   zeroed : BeaconState preset fork
-  found : findValidatorByPubkey state
+  found : findLastValidatorByPubkey state
     (requestPubkey (computeLegacyXmssPubkey request.validatorPubkey.bytes)) = some position
   index_eq : index.toNat = position.val
   sender : state.validators.data[position].executionAddress = request.sourceAddress
   notSlashed : state.validators.data[position].slashed = false
+  inTime : getCurrentEpoch state < state.validators.data[position].withdrawableEpoch
   held : getBalance state index = .ok balance
   enough : preset.MIN_ACTIVATION_BALANCE ≤ balance
   threshold : state.validators.data[position].effectiveBalance.toNat ≤
@@ -160,33 +169,35 @@ theorem processValidatorPqRegistrationRequestIzar_cases {pq : .pq ≤ fork}
     after = state ∨ Nonempty (LateRegistration state pq request after) := by
   unfold processValidatorPqRegistrationRequestIzar at computed
   split at computed
+  · exact .inl (by simpa [pure, Except.pure] using computed.symm)
+  rename_i notConsolidation
+  split at computed
   swap
   · exact .inl (by simpa [pure, Except.pure] using computed.symm)
   rename_i position found
   simp only [bind_ok_iff, liftAccessor, liftArith, mapError_ok_iff] at computed
   obtain ⟨index, indexOk, computed⟩ := computed
   split at computed
+  · exact .inl (by simpa [pure, Except.pure] using computed.symm)
+  rename_i notSlashed
+  split at computed
   swap
   · exact .inl (by simpa [pure, Except.pure] using computed.symm)
   rename_i sender
   split at computed
   · exact .inl (by simpa [pure, Except.pure] using computed.symm)
-  rename_i notSlashed
+  rename_i inTime
   simp only [bind_ok_iff, mapError_ok_iff] at computed
-  obtain ⟨balance, held, computed⟩ := computed
-  split at computed
-  · exact .inl (by simpa [pure, Except.pure] using computed.symm)
-  rename_i enough
-  simp only [bind_ok_iff, mapError_ok_iff] at computed
-  obtain ⟨threshold, product, computed⟩ := computed
+  obtain ⟨balance, held, threshold, product, computed⟩ := computed
   repeat' split at computed
   iterate 4 exact .inl (by simpa [pure, Except.pure] using computed.symm)
-  rename_i reaches notConsolidation fresh unqueued
+  rename_i enough reaches fresh unqueued
   replace computed := bind_ok_iff.mp (mapError_ok_iff.mp computed)
   obtain ⟨zeroed, zeroedOk, queuedOk⟩ := computed
   refine .inr ⟨⟨position, index, balance, zeroed, found, ?_, by simpa using sender,
-    by simpa using notSlashed, held, UInt64.not_lt.mp enough, ?_, by simpa using notConsolidation,
-    by simpa [lateRegistrationDeposit] using fresh, ?_, zeroedOk, queuedOk⟩⟩
+    by simpa using notSlashed, UInt64.not_le.mp inTime, held, UInt64.not_lt.mp enough, ?_,
+    by simpa using notConsolidation, by simpa [lateRegistrationDeposit] using fresh, ?_, zeroedOk,
+    queuedOk⟩⟩
   · exact (Uint64.ofNatChecked_ok_iff.mp indexOk).2
   · have value := (Uint64.mulChecked_ok_iff.mp product).2
     rw [UInt16.toNat_toUInt64] at value
@@ -233,6 +244,8 @@ theorem processValidatorPqRegistrationRequestIzar_exists_ok {pq : .pq ≤ fork}
     (threshold : 65535 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64) :
     ∃ after, processValidatorPqRegistrationRequestIzar state pq request = .ok after := by
   unfold processValidatorPqRegistrationRequestIzar
+  split
+  · exact ⟨_, rfl⟩
   split
   swap
   · exact ⟨_, rfl⟩

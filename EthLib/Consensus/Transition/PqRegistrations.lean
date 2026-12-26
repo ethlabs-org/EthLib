@@ -126,38 +126,50 @@ def lateRegistrationDeposit (request : ValidatorPQRegistrationRequest) (address 
   signature := request.pqData.extract 40 80 ++ Vector.replicate 56 (0 : UInt8)
   slot := slot
 
+/-- The position of the last validator with a key in the registry, if any.
+
+A dictionary from keys to positions gives it, since a later entry replaces an earlier one. -/
+def findLastValidatorByPubkey (state : BeaconState preset fork)
+    (pubkey : Cryptography.Bls.BLSPubkey) : Option (Fin state.validators.data.size) :=
+  (Array.finRange state.validators.data.size).findRev? fun i =>
+    state.validators.data[i].pubkey == pubkey
+
 /-- Izar `process_validator_pq_registration_request`: the state after a late registration.
 
 It serves a validator that the upgrade left without a registered key, and so exited.
 
 The whole balance moves to a pending deposit for the new key, which later creates a validator.
 
-A request that fails a condition changes nothing. -/
+A request that fails a condition changes nothing, and so does one after the deadline.
+
+The deadline is the epoch from which the old validator is withdrawable. -/
 def processValidatorPqRegistrationRequestIzar (state : BeaconState preset fork)
     (pq : .pq ≤ fork) (request : ValidatorPQRegistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
   have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+  -- The request is not a consolidation.
+  if pqConsolidation request.pqData then return state
   -- Only a validator without a registered key holds the key derived from its BLS key.
-  let some position := findValidatorByPubkey state
+  let some position := findLastValidatorByPubkey state
       (requestPubkey (computeLegacyXmssPubkey request.validatorPubkey.bytes))
     | return state
   let validatorIndex ← liftAccessor (liftArith (ofNatChecked position.val))
   let validator := state.validators.data[position]
-  -- The request comes from the execution address of the validator.
-  unless validator.executionAddress == request.sourceAddress do return state
   -- The validator is not slashed.
   if validator.slashed then return state
-  -- Its balance can activate the new validator.
+  -- The request comes from the execution address of the validator.
+  unless validator.executionAddress == request.sourceAddress do return state
+  -- The deadline has not passed: the validator is not withdrawable yet.
+  if validator.withdrawableEpoch ≤ getCurrentEpoch state then return state
   let balance ← liftAccessor (getBalance state validatorIndex)
-  if balance < preset.MIN_ACTIVATION_BALANCE then return state
-  -- The sweep cannot withdraw effective balance.
   let sweepThreshold ← liftAccessor (liftArith
     (mulChecked request.sweepThreshold.toUInt64 preset.EFFECTIVE_BALANCE_INCREMENT))
-  if sweepThreshold < validator.effectiveBalance then return state
-  -- The request is not a consolidation.
-  if pqConsolidation request.pqData then return state
-  -- No validator and no pending deposit holds the new key.
   let deposit := lateRegistrationDeposit request validator.executionAddress balance state.slot
+  -- The balance can activate the new validator.
+  if balance < preset.MIN_ACTIVATION_BALANCE then return state
+  -- The sweep cannot withdraw effective balance.
+  if sweepThreshold < validator.effectiveBalance then return state
+  -- No validator and no pending deposit holds the new key.
   if (findValidatorByPubkey state deposit.pubkey).isSome then return state
   if (state.pendingDeposits electra).data.any (·.pubkey == deposit.pubkey) then return state
   liftAccessor do addPendingDeposit (← state.setBalance validatorIndex 0) electra deposit

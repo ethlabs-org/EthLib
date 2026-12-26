@@ -12333,6 +12333,16 @@ touched fusaka EthLib.Consensus.findCommitteeOf
 touched glamsterdam EthLib.Consensus.findCommitteeOf
 touched hegota EthLib.Consensus.findCommitteeOf
 touched pq EthLib.Consensus.findCommitteeOf
+touched phase0 EthLib.Consensus.findLastValidatorByPubkey
+touched altair EthLib.Consensus.findLastValidatorByPubkey
+touched bellatrix EthLib.Consensus.findLastValidatorByPubkey
+touched shapella EthLib.Consensus.findLastValidatorByPubkey
+touched dencun EthLib.Consensus.findLastValidatorByPubkey
+touched pectra EthLib.Consensus.findLastValidatorByPubkey
+touched fusaka EthLib.Consensus.findLastValidatorByPubkey
+touched glamsterdam EthLib.Consensus.findLastValidatorByPubkey
+touched hegota EthLib.Consensus.findLastValidatorByPubkey
+touched pq EthLib.Consensus.findLastValidatorByPubkey
 touched glamsterdam EthLib.Consensus.findPtcSlot
 touched hegota EthLib.Consensus.findPtcSlot
 touched pq EthLib.Consensus.findPtcSlot

@@ -165,9 +165,7 @@ theorem LateStakeOwned.lateRegistration {pq : .pq ≤ fork}
       depositExecutionAddress_lateRegistration _ _⟩
     · rw [run.validators_eq]
       exact Array.getElem?_eq_getElem run.position.isLt
-    · have found := run.found
-      simp only [findValidatorByPubkey] at found
-      simpa using (Array.findFinIdx?_eq_some_iff.mp found).1
+    · exact pubkey_of_findLastValidatorByPubkey run.found
 
 theorem LateStakeOwned.processPendingDepositsIzar {pq : .pq ≤ fork} {electra : .pectra ≤ fork}
     (holds : LateStakeOwned pq state)

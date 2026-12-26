@@ -158,7 +158,7 @@ private theorem DerivedKeysExitedBy.carry {epoch : Epoch} {state after : BeaconS
 /-- A slot at Izar adds validators only from the queue, so it adds no derived key.
 
 The rest of the queue still names none. -/
-private theorem advanceSlot_added (pq : .pq ≤ fork) {state after : BeaconState preset fork}
+theorem advanceSlot_added (pq : .pq ≤ fork) {state after : BeaconState preset fork}
     (possessed : QueuedKeysPossessed state)
     (computed : advanceSlot config checks state = .ok after) :
     QueuedKeysPossessed after ∧ ∀ (i : Nat) (v : Validator), state.validators.data.size ≤ i →

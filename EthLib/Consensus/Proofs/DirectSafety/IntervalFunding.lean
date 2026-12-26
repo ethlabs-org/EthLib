@@ -253,7 +253,7 @@ def blockBalanceReplay {fork : Fork} (early : fork < .glamsterdam)
 A late registration debits at most the whole balance of the validator that it names. -/
 def lateRegistrationLimits {fork : Fork} (request : ValidatorPQRegistrationRequest)
     (s : BeaconState preset fork) : Except TransitionError (Nat × Nat) :=
-  pure (0, match findValidatorByPubkey s
+  pure (0, match findLastValidatorByPubkey s
       (requestPubkey (computeLegacyXmssPubkey request.validatorPubkey.bytes)) with
     | none => 0
     | some i => actualBalanceAt ⟨fork, s⟩ i.val)

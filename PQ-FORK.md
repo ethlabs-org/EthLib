@@ -101,10 +101,11 @@ The backfill still stops there, since the source has the signature checked: a no
 ## Late registration in Izar
 
 A validator that registered no XMSS key before Izar can register one after it.
-The model follows [`izar-late-registration` at 3c62d1ab7](https://github.com/ethlabs-org/consensus-specs/tree/3c62d1ab78cc9f016540ca4bcbbae6f805238b11/specs/izar).
+The model follows [`izar-late-registration` at 2471fee58](https://github.com/ethlabs-org/consensus-specs/tree/2471fee582de72f3471b05d8d864a621015abe48/specs/izar), the head of consensus-specs PR 6104.
 
 - **The upgrade settles the Heze deposit queue** (`processLegacyDeposits`). A deposit for a known BLS key tops up its validator. A deposit for an unknown key creates a validator that has already exited, so its amount is withdrawn later. With `0x00` credentials the amount is lost, since nobody could withdraw it.
 - **A late registration moves the whole balance** of an unregistered validator to a pending deposit for its new key (`processValidatorPqRegistrationRequestIzar`).
+- **Late registration has a deadline.** A request is ignored from the epoch in which the old validator is withdrawable. For a validator that the upgrade exits, that is `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs after the upgrade, or its earlier withdrawable epoch if that is later. A validator that the upgrade creates for a leftover deposit cannot register late unless Keccak-256 has a collision, since its key hashes other input. A validator that was withdrawable before the upgrade epoch cannot register at all.
 - **An epoch creates one validator for each finalized pending deposit** (`processPendingDepositsIzar`), at most 128 on mainnet, and no churn limits it.
 - **Deposit and builder deposit requests change nothing from Izar.**
 
@@ -120,6 +121,57 @@ The model follows [`izar-late-registration` at 3c62d1ab7](https://github.com/eth
 | A late registration gets the same index and key on every later state that has its validator | `lateRegistration_index_eq` |
 | Of two branches at Izar, one with nothing new finalized, one registry order extends the other | `validatorKeys_prefix_or_prefix_of_izarBranches` |
 | From Izar each validator with a derived key is slashed or has exited | `Run.derivedKeysExited_of_genesis` |
+| After the upgrade of a state that meets two conditions, every epoch that meets three bounds is a deadline for all derived keys, and a run from Izar keeps it | `upgradeToIzar1880_derivedKeysWithdrawable`, `Run.derivedKeysWithdrawableBy` |
+| From the deadline on, a request that succeeds changes nothing, and a block adds no validator and queues no deposit | `processValidatorPqRegistrationRequestIzar_eq_of_deadline`, `loadKept_processBlock_of_deadline` |
+| From the deadline on, no new key registers: the registry and then the queue name the same keys in the same order | `Run.registrationOrder_eq_of_deadline` |
+
+### What the deadline changed
+
+The model followed `3c62d1ab7` before, which had no deadline.
+`DerivedKeysWithdrawableBy deadline state` says that each unslashed validator with a derived key has exited and is withdrawable by `deadline`.
+The theorem on the upgrade gives it, and the other theorems of the last three rows take it as a premise.
+`Run.registrationOrder_eq_of_deadline` also assumes that no registration queued at the start of the run names a digest (`QueuedKeysPossessed`).
+`Run.derivedKeysWithdrawableBy` assumes that too, and the same of the registrations of the run (`Run.RegistrationsPossessed`).
+
+The theorem on the upgrade is for an upgrade that succeeds, from a state `pre` with two conditions.
+No validator of `pre` exits after it is withdrawable (`ExitsOrdered pre`), and no registration that the upgrade applies names a digest (`AppliedKeysPossessed pre`).
+Then `DerivedKeysWithdrawableBy` holds after the upgrade when `deadline` is at least each of three epochs:
+
+- the upgrade epoch plus `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`;
+- the upgrade epoch plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, the delay of a validator created for a leftover deposit;
+- the withdrawable epoch of each unslashed validator that had started to exit.
+
+So `deadline` is an upper bound: the last late registration can come earlier, or there can be none.
+
+Three bounds get simpler for a run that starts at or after the deadline.
+All three also assume `QueuedKeysPossessed` at its start.
+The bound on deposits keeps the other premises of `Run.newDepositCredits_le`: a run from genesis to the start, a replay that succeeds and a bound on the last epoch.
+
+| Before the deadline | After it |
+|---|---|
+| Two branches from Izar register validators in one order if one of them has finalized nothing new (`validatorKeys_prefix_or_prefix_of_izarBranches`) | They do so whatever they finalize (`validatorKeys_prefix_or_prefix_of_deadline`) |
+| `newDepositCredits x P events + pendingDepositSum y.state ≤ pendingDepositSum x.state + tail.queuedDeposits` (`Run.newDepositCredits_le`) | `newDepositCredits x P events + pendingDepositSum y.state ≤ pendingDepositSum x.state` (`Run.newDepositCredits_le_of_deadline`) |
+| The registry grows by at most `maxPendingDepositsPerEpoch` for each epoch, `MAX_DEPOSITS` for each slot and the leftover deposits of the upgrade (`Run.validators_size_le`) | It grows by at most the validators still queued (`Run.validators_size_le_of_deadline`) |
+
+The theorems on the left stay, since most runs start before the deadline.
+
+These statements changed:
+
+| Declaration | Before | After |
+|---|---|---|
+| `processValidatorPqRegistrationRequestIzar` | no check of the withdrawable epoch | returns the state when `validator.withdrawableEpoch ≤ getCurrentEpoch state` |
+| the same | reads the first validator with the derived key, `findValidatorByPubkey` | reads the last one, `findLastValidatorByPubkey`, as the dictionary of the specification does |
+| the same | checks the form of a consolidation late | checks it first, then the slashed flag, then the address |
+| `LateRegistration` | no such field | `inTime : getCurrentEpoch state < state.validators.data[position].withdrawableEpoch` |
+| `LateRegistration.found` | `findValidatorByPubkey state … = some position` | `findLastValidatorByPubkey state … = some position` |
+| `lateRegistrationLimits` | the balance at `findValidatorByPubkey` | the balance at `findLastValidatorByPubkey` |
+
+On a run from genesis whose applied registrations name no digest, two validators share a key only if Keccak-256 has a collision (`Run.keysDistinct_or_legacyKeyCollision`).
+Without a collision the first and the last validator with a derived key are the same one.
+Where every read and every multiplication succeeds, the order of the checks changes no result, since each failed check returns the same state.
+On a malformed state it can change whether a request returns that state or an error, such as for a validator without a balance.
+No other theorem changes its text, and those that read a request now cover the deadline too.
+`advanceSlot_added` was private and is now public.
 
 ### What is assumed
 

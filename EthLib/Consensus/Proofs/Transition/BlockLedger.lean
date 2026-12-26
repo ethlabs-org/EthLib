@@ -1738,11 +1738,7 @@ private theorem ledger_lateRegistration {pq : .pq ≤ fork}
         validator.pubkey =
           requestPubkey (computeLegacyXmssPubkey request.validatorPubkey.bytes) := by
   have validators := run.validators_eq
-  have found := run.found
-  simp only [findValidatorByPubkey] at found
-  have named : s.validators.data[run.position].pubkey =
-      requestPubkey (computeLegacyXmssPubkey request.validatorPubkey.bytes) := by
-    simpa using (Array.findFinIdx?_eq_some_iff.mp found).1
+  have named := pubkey_of_findLastValidatorByPubkey run.found
   have down := fun v : ValidatorIndex => down_lateRegistration run v.toNat
   obtain ⟨i, inside, _, eq, same, -⟩ := run.after_eq
   have others : ∀ v : ValidatorIndex, v ≠ run.index →

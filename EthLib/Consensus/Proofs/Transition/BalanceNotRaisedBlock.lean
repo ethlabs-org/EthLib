@@ -1163,11 +1163,7 @@ theorem processParentPqRegistrations_balance {requests : ExecutionRequests prese
     refine ⟨run.validators_eq.trans held.1, Eq.trans ?_ held.2⟩
     have other : run.position.val ≠ index := by
       rintro rfl
-      have found := run.found
-      simp only [findValidatorByPubkey] at found
-      have named : s.validators.data[run.position].pubkey =
-          requestPubkey (computeLegacyXmssPubkey request.validatorPubkey.bytes) := by
-        simpa using (Array.findFinIdx?_eq_some_iff.mp found).1
+      have named := pubkey_of_findLastValidatorByPubkey run.found
       have atState : state.validators.data[run.position.val]? =
           some s.validators.data[run.position] := by
         rw [← held.1]

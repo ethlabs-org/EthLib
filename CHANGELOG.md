@@ -9,10 +9,13 @@ Not yet released.
 
 ### Changed: Izar lets an unregistered validator register late
 
-The model of Izar follows consensus-specs `izar-late-registration` at `3c62d1ab7`.
+The model of Izar follows consensus-specs `izar-late-registration` at `2471fee58`, the head of PR 6104.
 PQ-FORK.md describes the rules, what is proved and what is assumed.
 
 - Changed: from Izar a validator PQ registration request moves the whole balance of an unregistered validator to a pending deposit for its new key.
+- Changed: such a request is ignored from the epoch in which the old validator is withdrawable.
+- Added: `DerivedKeysWithdrawableBy`, the deadline of a state, and `Run.registrationOrder_eq_of_deadline`: after it no new validator registers. PQ-FORK.md lists the theorems that get simpler then.
+- Changed: `LateRegistration` has the field `inTime`, and it and `lateRegistrationLimits` read `findLastValidatorByPubkey`.
 - Changed: at Izar an epoch creates one validator for each finalized pending deposit, at most `MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR`, without churn or top-ups.
 - Changed: the upgrade to Izar applies the whole Heze queue of pending deposits, so it can add validators. The upgraded queue is empty and `depositBalanceToConsume` is 0.
 - Changed: from Izar the deposit requests and builder deposit requests of a payload change nothing.

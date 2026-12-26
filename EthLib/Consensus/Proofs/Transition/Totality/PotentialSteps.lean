@@ -997,10 +997,8 @@ theorem potentialRise_lateRegistration {epoch : Nat} {pq : .pq ≤ fork}
     (run : LateRegistration s pq request t) : PotentialRise epoch 0 s t := by
   have frame := run.frame.toFrame
   have validators := run.validators_eq
-  have found := run.found
-  simp only [findValidatorByPubkey] at found
   have derived : DerivedKey s.validators.data[run.position].pubkey :=
-    ⟨_, by simpa using (Array.findFinIdx?_eq_some_iff.mp found).1⟩
+    ⟨_, pubkey_of_findLastValidatorByPubkey run.found⟩
   have readAt : ∀ i, i = run.position.val →
       s.validators.data[i]? = some s.validators.data[run.position] := by
     rintro _ rfl

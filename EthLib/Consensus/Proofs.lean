@@ -599,6 +599,7 @@ public import EthLib.Consensus.Proofs.Transition.RandaoRun
 public import EthLib.Consensus.Proofs.Transition.RegisteredDeposits
 public import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 public import EthLib.Consensus.Proofs.Transition.RegistrationOwners
+public import EthLib.Consensus.Proofs.Transition.RegistrationDeadline
 public import EthLib.Consensus.Proofs.Transition.RegistrationKeys
 public import EthLib.Consensus.Proofs.Transition.RegistrationsRetained
 public import EthLib.Consensus.Proofs.Transition.RegisteredValidators
