@@ -292,8 +292,9 @@ new: coreTurnoverNext source + 2 · (opening + churn + 2 · departed + fall)
 
 ### How much dishonest stake the premises allow
 
-**In this epoch, dishonest stake spread evenly over the slots may reach between about 23.4% and 24.8% of the core.**
-That takes the joint target count of the last part of this section.
+**In this epoch, dishonest stake spread evenly over the slots may reach about 24.7% to 24.8% of the core.**
+That takes the joint target count and the whole-epoch window reserve of the last two parts of this section.
+It counts those two premises only.
 The shares of the target count before it are those of `TargetCountBounds`, whose last slot allowed between about 17.4% and 20.0%.
 The figures here are for mainnet epoch 498,453 (25 December 2026), with Izar's rules applied to its validators.
 They are arithmetic from the Lean definitions, not Lean results.
@@ -393,6 +394,71 @@ The headlines have other conditions, and in other runs those can be the limit.
 
 In the first row a call with too few votes for the target allows 24.66%.
 Dishonest members that sit in few slots gain less, since the window reserve limits each slot.
+
+**Only a window that holds a whole epoch pays the reserve.**
+`SourceWindowReserveWith` charged the reserve on every window, single slots included.
+
+```text
+old: each window:                         100 · dishonest + 50 · reserve ≤ 25 · counted
+new: each window:                         100 · dishonest ≤ 25 · counted
+     each window that holds a whole epoch: 100 · dishonest + 50 · reserve ≤ 25 · counted
+```
+
+The reserve pays for core stake that a later store may no longer count.
+The proof needs it only if the receiver's window from the parent holds a whole epoch.
+Otherwise the larger of one increment and the counted stake bounds the weight of that window, and no allowance enters.
+With a whole epoch, the window that pays runs from the adversary's first slot to the end of the epoch after the parent's.
+The adversary's range starts by the first slot of that epoch, so the window holds all of it (`reserve_window_covered`).
+The old premise gives both lines of the new one, so no run is lost and every conclusion stays the same.
+
+The same illustration, with the joint bound in both columns.
+These figures come from the target count and the window reserve alone, for this epoch and dishonest stake spread evenly:
+
+| This epoch's own queues | Reserve on every window | Reserve on whole epochs | The limit now |
+|---|---|---|---|
+| Empty entry carry | 24.84% | 24.84% | the target count |
+| Tied validators wait, carry 5,573 ETH | about 23.4% to 23.65% | about 24.76% to 24.78% | the target count |
+| Largest entry carry, 11,907 ETH | about 22.0% to 22.2% | about 24.69% to 24.70% | the target count |
+
+A call with too few votes for the target allows 24.66%, 24.52% and 24.37% in these rows.
+A window shorter than an epoch still allows at most 25%, so a single slot does too.
+
+### What the premises ask on minimal
+
+**No ordinary run on minimal is shown to meet every premise of the four minimal headlines.**
+They are `Execution.confirmedWalk_end_on_honest_heads_pq_minimal`, its `_of_windowsRead` form, `Execution.confirmedWalk_minimal_uncharged` and `Execution.confirmedWalk_minimal_windowsRead_uncharged`.
+Four of their premises depend on sizes that are small on minimal:
+
+- **The target count** (`TargetCountJointBounds`) is needed at each call that confirms a root after the first slot of an epoch. Honest stake has to cover the votes that the rule counts and a third of `pinReserve`. The two uncharged forms take `CallObligationsUncharged` and the smaller `pinReserveUncharged`. Both reserves price core churn at 8,192 ETH a seat, whatever the validators hold.
+- **The drift reserve** (`RunDriftReserve`) is needed at each confirmed root. The margin of its votes has to exceed three times the honest stake that any run from the source can lose in four epochs, plus what the window and the boost can gain.
+- **The window reserve** (`SourceWindowReserveWith`) is needed at each confirmed root. Dishonest stake has to stay within 25% of each window. In a window that holds a whole epoch, half of `nonExitOmitted` comes off that limit.
+- **The held-head advance** (`HeldHeadAdvanceInputs`) is taken by the two forms without `windowsRead`. No instance is proved for minimal.
+
+**In this example the target count fails.**
+**The drift reserve fails there for a window of one slot with 28 core members, if a run from the source can displace one honest member of the source's core.**
+It takes 224 core and 32 orbit members, each with 32 ETH, so 7,168 ETH in the core.
+Those are the sizes of consensus-specs f01f20046; EthLib's minimal configuration still has 7,168 and 1,024.
+At EthLib's sizes the same core churn is 16,777,216 ETH, and three quarters of a full core of 32 ETH members is 172,032 ETH, so the count fails there too.
+Finality is two epochs behind the call (depth 4), three cores are equal, nobody is slashed or exits, the entry carry is empty, and no stake is dishonest.
+The figures are arithmetic from the Lean definitions, not Lean results, and the example is not a run.
+
+| Premise | Asked | Available |
+|---|---|---|
+| Target count, charged forms | `pinReserve`, about 542,900 ETH, of which 524,288 ETH is core churn | 5,376 ETH, three quarters of the core |
+| Target count, uncharged forms | `pinReserveUncharged`, at least the same 524,288 ETH of core churn | 5,376 ETH |
+| Drift reserve, a window of one slot with 28 core members, if a run can displace one honest member | 96 ETH | at most 89.6 ETH |
+
+The window reserve is not settled by the example.
+Churn is at least 512 ETH an update, so `nonExitOmitted` is at least 1,024 ETH.
+The ceiling on dishonest stake over a whole epoch is therefore at most 5/28 (about 17.86%), and it equals 5/28 when `nonExitOmitted` is exactly 1,024 ETH.
+This is a ceiling, and whole members of 32 ETH may not reach it.
+That it holds in every later window of a run is not shown.
+
+The numbers depend on the example:
+
+- One epoch after the anchor the depth can be 3. The core term is then one churn, 131,072 ETH, still too much for 32 ETH members. With members of 2,048 ETH the count can hold there.
+- A slot can hold more than 28 core members, and then its margin is larger.
+- A validator that waits for a seat does not always displace an honest member. A run in which none does is not enough either, since the reserve covers every run from the source.
 
 ## The call pays for what balances can move
 

@@ -617,7 +617,13 @@ The reserve still prices the rewards and debits that possible slashings can caus
 
 The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
 
-It follows from the charged form at margin `0`. -/
+It follows from the charged form at margin `0`.
+
+No ordinary minimal run is shown to meet every premise.
+
+In the example of PQ-FORK.md the count bounds of `CallObligationsUncharged` fail.
+
+Its drift reserve can fail there too. -/
 theorem Execution.confirmedWalk_minimal_windowsRead_uncharged
     [DecidablePred (· ∈ J)]
     {Δ limit : ℕ} {horizon : Epoch} {anchor : Store Preset.minimal fork}
@@ -746,7 +752,13 @@ The reserve still prices the rewards and debits that possible slashings can caus
 
 The theorem says nothing about a run once one core member is slashed (`PinCoreSlashed`).
 
-It follows from the charged form at margin `0`. -/
+It follows from the charged form at margin `0`.
+
+No ordinary minimal run is shown to meet every premise.
+
+In the example of PQ-FORK.md the count bounds of `CallObligationsUncharged` fail.
+
+Its drift reserve can fail there too. -/
 theorem Execution.confirmedWalk_minimal_uncharged [DecidablePred (· ∈ J)]
     {Δ limit : ℕ} {horizon : Epoch} {anchor : Store Preset.minimal fork}
     {g : ForkedBeaconState Preset.minimal}

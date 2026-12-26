@@ -94,6 +94,17 @@ The new headlines imply the old ones, and their conclusions are the same.
 - Changed: `projection`, `orbit` and `activationIncrement` move from `HeldHeadAdvanceInputs` to `HeldHeadAdvanceSetting`. The headlines at every preset that take `heldAdvance` ask for them as premises of their own.
 - Added: `delayFits_of_lt`, `Config.ScheduledFrom.delayFits_mainnet` and `Config.ScheduledFrom.delayFits_minimal` prove `DelayFits` from such a bound.
 
+### Changed: only a window that holds a whole epoch pays the source window reserve
+
+The premise reads windows of the caller's store, up to the last slot before a later store's current one.
+It charged the reserve on each of them, and a short window has little stake to pay it with.
+The proofs need it only on a window that holds a whole epoch.
+The old premise implies the new one, and every conclusion stays the same.
+PQ-FORK.md gives the shares of dishonest stake for one mainnet epoch.
+
+- Changed: `SourceWindowReserveWith`, in `FastConfirmation/HistoricalStatements.lean`, is a pair for each window: dishonest stake within the threshold share, and with half the reserve only if `isFullValidatorSetCovered` holds of the window. `SourceWindowReserve` and `MemberObligations` ask less through it, at every fork. From a proof `old` of the former bound for a window, the pair is `⟨(Nat.le_add_right _ _).trans old, fun _ => old⟩`.
+- Changed: `Store.adversaryRange_start`, in `FastConfirmation/SourceWindowMargin.lean`, also says that the range starts by the first slot of the block's epoch, unless that epoch is the parent's or earlier.
+
 ### Added: mainnet slot theorems at Izar that admit every past mainnet block, for 4,015 epochs
 
 The 4,441-epoch theorems start from at most 48 million ETH and let the slashings of a block name 1,024 validators.

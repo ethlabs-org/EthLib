@@ -1817,7 +1817,13 @@ That is `confirmedWalk_minimal_windowsRead_uncharged`.
 
 The other premises are those of the `windowsRead` form at every preset that are about the run.
 
-The alternatives are the same. -/
+The alternatives are the same.
+
+No ordinary minimal run is shown to meet every premise.
+
+In the example of PQ-FORK.md the count bounds of `CallObligations` fail.
+
+Its drift reserve can fail there too. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     [DecidablePred (· ∈ J)]
     {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store Preset.minimal fork}
@@ -2067,7 +2073,13 @@ That is `confirmedWalk_minimal_uncharged`.
 
 The other premises are those of the theorem at every preset that are about the run.
 
-The alternatives are the same. -/
+The alternatives are the same.
+
+No ordinary minimal run is shown to meet every premise.
+
+In the example of PQ-FORK.md the count bounds of `CallObligations` fail.
+
+Its drift reserve can fail there too. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (· ∈ J)]
     {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store Preset.minimal fork}
     {g : ForkedBeaconState Preset.minimal}
