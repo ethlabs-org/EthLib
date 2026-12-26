@@ -1285,7 +1285,7 @@ theorem sum_index_le (S : Finset Nat) (f : IndexedDepartureCall preset config �
         (if c.index = some j then f c else 0) +
           ((rest.filter fun c' => decide (c'.index = some j)).map f).sum := by
       intro j
-      by_cases h : c.index = some j <;> simp [List.filter_cons, h]
+      by_cases h : c.index = some j <;> simp [h]
     have one : ∑ j ∈ S, (if c.index = some j then f c else 0) ≤ f c := by
       cases h : c.index with
       | none => simp
@@ -1322,7 +1322,7 @@ def queuedEntries (x : ForkedBeaconState preset) (px : .pq ≤ x.fork) (W : Nat)
 
 /-- **The reserves of the sources that `queuedBy W` counts, at any positions, are at most
 `queuedBy W`, when the queue names each source once.** -/
-theorem queued_sum_le {x : ForkedBeaconState preset} (px : .pq ≤ x.fork) (W : Nat)
+theorem queuedReserves_le {x : ForkedBeaconState preset} (px : .pq ≤ x.fork) (W : Nat)
     (nodup : ((x.state.pendingConsolidations (Nat.le_trans (by decide) px)).data.toList.map
       (·.sourceIndex.toNat)).Nodup) (S : Finset Nat) :
     ∑ j ∈ S, (if j ∈ (queuedEntries x px W).map (·.sourceIndex.toNat) then reserveAt x j
