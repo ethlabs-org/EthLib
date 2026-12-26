@@ -809,8 +809,10 @@ theorem onChainAggregate_checks_of_gossip_of_runKept
     have := (computeEpochAtSlot preset data.slot).toNat_lt
     omega
   rw [← attestationData] at final fixed voteInRing blockInRing
-  exact voteRun.attestationChecks electra.1 (Nat.lt_trans electra.2 (by decide)) blockRun
-    voteContext blockContext final fixed voteInRing blockInRing slotEpoch checked valid
+  have before : fork < .pq := Nat.lt_trans electra.2 (by decide)
+  exact voteRun.attestationChecks electra.1 blockRun voteContext blockContext final fixed
+    voteInRing blockInRing (fun pq => absurd pq (Nat.not_le_of_lt before)) (.of_lt before _)
+    slotEpoch checked valid
 
 /-- **In one fork from Electra, the step accepts the on-chain aggregate of accepted aggregates.** -/
 theorem processAttestation_onChainAggregate_of_gossip

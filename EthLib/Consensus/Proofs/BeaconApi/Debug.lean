@@ -804,12 +804,16 @@ theorem ptcCounts_preGloas_block {root : Root} {block : BeaconBlock preset fork}
   have below : ¬ .glamsterdam ≤ blockFork config block := Nat.not_le.mpr early
   simp [ptcCounts, isGloasBlock, found, below]
 
-/-- Before PQ, with no justified state, the answer fails with code 500 once a block is held.
+/-- With no justified state, the answer fails with code 500 once a block is held.
 
-The weight of each pending node of the answer reads the votes of that state. -/
+The weight of each pending node of the answer reads the votes of that state.
+
+From PQ the justified checkpoint must be at the upgrade epoch or later.
+
+`Store.Reachable.justified_upgraded` gives this when the anchor state is at that epoch or later. -/
 theorem forkChoiceResponse_eq_error_iff_of_missing_justified
-    -- The fork is before PQ.
-    (early : fork < .pq)
+    -- From PQ the justified checkpoint is at the upgrade epoch or later.
+    (upgraded : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ store.justifiedCheckpoint.epoch)
     -- The store lacks the justified checkpoint state.
     (missing : store.checkpointStates[store.justifiedCheckpoint]? = none) :
     -- The answer fails with code 500 exactly when the store holds a block.
@@ -837,7 +841,7 @@ theorem forkChoiceResponse_eq_error_iff_of_missing_justified
         refine ⟨⟨root, Std.TreeMap.mem_keys.mpr known, ?_⟩, by simp [isViewNode]⟩
         unfold blockNodes
         split <;> simp
-      rw [nodeViews, Store.justifiedTally_of_missing_justified early missing] at views
+      rw [nodeViews, Store.justifiedTally_of_missing_justified upgraded missing] at views
       obtain ⟨v, hv⟩ := mapM_ok_of_mem views _ mem
       simp only [nodeView, bind_ok_iff] at hv
       obtain ⟨_, -, _, -, w, hw, -⟩ := hv

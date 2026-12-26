@@ -682,6 +682,19 @@ theorem Store.Reachable.justified_epoch_ge_anchor
     getCurrentEpoch anchorState ≤ store.justifiedCheckpoint.epoch := by
   exact reachable.tracked.justified.epoch_le
 
+/-- A store built from an anchor at the upgrade epoch or later has its justified checkpoint there.
+
+The theorems on a missing justified state take this as `upgraded`.
+
+An example is `Store.getHead_eq_error_of_missing_justified_of_gloas`. -/
+theorem Store.Reachable.justified_upgraded
+    (reachable : Store.Reachable config anchorState anchorBlock store)
+    -- From PQ the anchor state is at the upgrade epoch or later.
+    (anchor : .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ getCurrentEpoch anchorState) :
+    -- From PQ the justified checkpoint is at the upgrade epoch or later.
+    .pq ≤ fork → config.IZAR_FORK_EPOCH ≤ store.justifiedCheckpoint.epoch :=
+  fun pq => UInt64.le_trans (anchor pq) reachable.justified_epoch_ge_anchor
+
 /-- A reachable store's unrealized justified checkpoint is at the anchor state's epoch or later. -/
 theorem Store.Reachable.unrealizedJustified_epoch_ge_anchor
     (reachable : Store.Reachable config anchorState anchorBlock store) :
@@ -700,8 +713,8 @@ theorem Store.Reachable.getCheckpointState_justified
       store.checkpointState store.justifiedCheckpoint := by
   by_cases pq : Fork.pq ≤ fork
   · -- The justified checkpoint is no earlier than the anchor, which is no earlier than the upgrade.
-    exact Store.getCheckpointState_of_ge fun lt => absurd
-      (UInt64.le_trans (upgraded pq) reachable.justified_epoch_ge_anchor) (UInt64.not_le.mpr lt)
+    exact Store.getCheckpointState_of_ge
+      (UInt64.not_lt.mpr (reachable.justified_upgraded upgraded pq))
   · exact Store.getCheckpointState_of_lt_pq (Nat.lt_of_not_le pq)
 
 /-- In a reachable store, each unrealized justification comes from the state of its own block. -/
