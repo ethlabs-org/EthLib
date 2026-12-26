@@ -27,6 +27,14 @@ So the theorem now covers every fork from Electra.
 
 - Changed: `processConsolidationRequest_replay_noop`, in `Consensus/Proofs/Transition/ConsolidationReplay.lean`, drops the premise `early`. A caller drops the argument.
 
+### Changed: the decoding of a vote on an attestation subnet covers Izar
+
+The theorems stopped before Izar, where a vote carries an XMSS signature.
+From the tag `.izar` it has 2,408 bytes instead of 240.
+From the tag `.pq`, which holds the complete Izar state, a node also accepts only subnet 0.
+
+- Changed: `topicPayloadBound_beaconAttestation_of_electra`, in `Consensus/Proofs/Gossip/Bounds.lean`, and `decodeGossipAtTopic_beaconAttestation_eq_ok_iff`, in `Consensus/Proofs/Gossip/Decode.lean`, drop the premise `early`. The subnet test and the size now depend on the fork. For a fork before Izar, `Nat.not_le_of_lt early` gives `¬.izar ≤ fork`, and `Nat.not_le_of_lt (Nat.lt_trans early (by decide))` gives `¬.pq ≤ fork`. These two facts remove both tests.
+
 ### Changed: finality with votes that arrive late holds at Izar too
 
 The theorem on votes for the second epoch that arrive in the third asked for a fork before PQ.
