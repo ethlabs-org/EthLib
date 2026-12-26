@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, five steps of the epoch transition change only their own fields of the state, and a frame lemma now states this for each.
+  They are `processHistoricalRootsUpdate_frame` before Capella, `processHistoricalSummariesUpdate_frame` from Capella, `processSyncCommitteeUpdates_frame` from Altair, `processProposerLookahead_frame` from Fulu and `processPtcWindow_frame` from Gloas (new, `Consensus/Proofs/Transition/EpochUpdates.lean`).
+  21 proofs rewrite with them in place of unfolding the steps or splitting their cases.
+  No existing statement changes.
+
 - In Lean, from Berlin to before Glamsterdam, a call that sends no value of its own halts out of gas below the price of its accesses and memory growth, when the state holds the code along its route ([#7356](https://github.com/ethereum/EthLib/pull/7356)).
   `price_shortG_of_callStep_of_routes` (new, `Execution/Proofs/Evm/Logic/FaultTables.lean`) gives this rule over the steps from frames monotone in gas, so the step also fails with less gas.
   `price_short_of_callStep_of_routes` (new, same file) gives the plain triple; both use one counter of gas.
