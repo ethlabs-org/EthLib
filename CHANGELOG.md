@@ -18,6 +18,20 @@ It now holds for a last state at every fork from Capella, also when the upgrade 
 - Added: `withdrawalAddress_of_chainSteps` (same file). Along any chain, a validator keeps the address that its withdrawals pay, if it has an execution credential or the chain starts from Izar on.
 - Added: `recordKept_advanceSlot`, in `Consensus/Proofs/Transition/BoundKeySteps.lean`. From Izar, a slot keeps the position, the key and the execution address of each validator.
 
+### Changed: votes in blocks justify and finalize at Izar too
+
+The theorems on the target votes that blocks include asked for a fork before PQ.
+They now hold at every fork from Altair, and the two epochs of finality may lie on either side of the upgrade to Izar.
+Izar's justification weighs only the core, so there the voters must be in the core, and a quorum is two thirds of its stake.
+The code tags the complete Izar state `.pq`, so the new premises ask for the core from `.pq`.
+
+- Changed: `Run.counted_of_included`, in `Consensus/Proofs/Transition/IncludedJustification.lean`, drops the premise `early` and takes `core`. Before PQ a caller passes `fun pq => absurd pq (Nat.not_le_of_lt early)`.
+- Changed: `Run.currentJustified_of_included` (same file) makes the same change, and states `quorum` on `justificationVoters`. Before PQ, `justificationVoters_eq_of_lt early` turns that into the active validators.
+- Changed: `Run.finalized_of_included` (same file) drops the premise `nextEarly`. It takes `core` and `quorum` for the first epoch, and `nextCore` and `nextQuorum` for the second. A caller with `nextEarly` gets the bound on the first epoch from it, since a run never moves the fork back.
+- Now public: `justificationVoters_eq_of_lt` (same file).
+- Added: `Run.validators_size_of_same_epoch`, in `Consensus/Proofs/Transition/EpochReads.lean`. From Izar, a run within one epoch keeps the size of the registry.
+- Removed: `PinBranchDrift.size_of_same_epoch`, the same fact from PQ. Use `Run.validators_size_of_same_epoch`.
+
 ### Corrected: the mainnet figures of the honest core quorum
 
 PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar allows 8,192 ETH.

@@ -6319,8 +6319,9 @@ A switch from a balance at most the activation balance queues nothing.
 Either some epoch of the run does not leak or raises the finalized epoch, or the voters hold two thirds of the active stake at the end.
 The first case is the expected one on mainnet when the voters vote: they should reach two thirds before the bound, and finality should resume.
 `twoThirds_of_leakRun` reads the balance of the voters in the final state.
-From Altair, `Run.finalized_of_included` finalizes an epoch when the blocks of that epoch and of the next include votes for their own epoch from unslashed voters with two thirds of the active stake, read with effective balances at the end of each epoch.
-`finalized_of_leakRun_included` (`Consensus/Proofs/LeakFinality.lean`) joins the two, the leak part of [#6516](https://github.com/ethereum/EthLib/issues/6516).
+From Altair, `Run.finalized_of_included` finalizes an epoch when the blocks of that epoch and of the next include votes for their own epoch from unslashed voters with two thirds of the stake that justification weighs, read with effective balances at the end of each epoch.
+That is the active stake before PQ, and the core stake from PQ, the tag of the complete Izar state.
+Before Izar, `finalized_of_leakRun_included` (`Consensus/Proofs/LeakFinality.lean`) joins the two, the leak part of [#6516](https://github.com/ethereum/EthLib/issues/6516).
 Either some epoch of the leak run does not leak or raises the finalized epoch, or the slot step at the end of `e + 1` finalizes `(e, C)`.
 Here `e` and `e + 1` are two epochs in a row, the first at or after the epoch of the end of the run, and `C` is the block root of `e`.
 The blocks of each epoch must include a vote for it from every voter outside a missed set, which may differ between the two epochs.
@@ -9237,18 +9238,21 @@ That form starts at Altair because plausible liveness starts at Altair; before A
 `Run.currentJustified_of_included` (`Consensus/Proofs/Transition/IncludedJustification.lean`) derives the vote hypothesis of one such step from the blocks of the epoch, Part 2 of [#6516](https://github.com/ethereum/EthLib/issues/6516).
 Take a run that stays in one epoch `e` from Altair and ends at its last slot, whose last state reads `C` as the block root of `e`.
 Assume that each voter is an attester of an attestation with target `(e, C)` that a block of the run includes.
-Assume also that the voters are not slashed at the last state, and hold two thirds of its active stake with effective balances.
-Each voter is then active in `e`, since it attests in a committee of `e`.
+Assume also that the voters are not slashed at the last state, and hold two thirds of the stake that justification weighs, with effective balances.
+Before PQ that is the active stake, and each voter is active in `e`, since it attests in a committee of `e`.
+From PQ, the tag of the complete Izar state, it is the stake of the core of `e`, and the theorem asks that each voter is in that core.
+A vote of an orbit member can be included, but justification does not count it.
 Then the slot step at the last slot makes `(e, C)` the current justified checkpoint.
 The run may hold any other blocks, which keep the flags; it needs no honest proposer.
 A block accepts an attestation only when its source is the justified checkpoint that the state holds for its target epoch.
 The attesters of the last slot of `e` are not included in `e`, so the voters must hold two thirds without them, as above.
-For an anchored epoch, `VoteCoverage.included` gives the inclusion hypothesis under the delivery, aggregation, proposal and chain conditions of [Inactivity leak](#inactivity-leak).
+Before Izar, for an anchored epoch, `VoteCoverage.included` gives the inclusion hypothesis under the delivery, aggregation, proposal and chain conditions of [Inactivity leak](#inactivity-leak).
 
 `Run.finalized_of_included` (same file) chains two such epochs `e` and `e + 1`, the first half of Part 3 of [#6516](https://github.com/ethereum/EthLib/issues/6516).
 The run of `e + 1` starts at the state after the slot step that ends `e`.
 Its voters meet the same assumptions at its own last state, with its own root `C'`.
-The two sets of voters need not overlap, and each set and its active set are read at the last state of its own epoch.
+The two sets of voters need not overlap, and each set and the stake it is held against are read at the last state of its own epoch.
+The upgrade from Heze to PQ may come between the two epochs.
 Then the slot step at the end of `e + 1` finalizes `(e, C)`.
 It applies the rule of the specification that finalizes the old current justified checkpoint when the last two epochs are justified.
 `Run.justification_of_same_epoch` (`Consensus/Proofs/Transition/EpochReads.lean`) shows that the run of `e + 1` keeps the justified checkpoint and the bits that the end of `e` left.
@@ -9259,7 +9263,7 @@ That checkpoint is then the current justified checkpoint of the first state of t
 So the votes for `e` that blocks of `e + 1` include cannot replace the first quorum: they justify `e` only at the end of `e + 1`, and then `e` is not finalized at the end of `e + 1`.
 
 `Run.finalized_of_delayed_included` (`Consensus/Proofs/Transition/DelayedFinality.lean`) gives the finalized checkpoint at the end of `e + 2` when the votes for `(e + 1, C')` arrive in `e + 1` or `e + 2`.
-Keep the first quorum above, with `e` past the first two epochs and the fork at Altair or later.
+Keep the first quorum above, with `e` past the first two epochs, and all three runs from Altair and before PQ.
 Add a run inside `e + 2`, and connect the three runs by successful slot steps at the ends of the epochs.
 The last two runs stay on one fork, a limit of the proof: the spec's upgrades from Altair keep the participation flags.
 The committee seed needs `MIN_SEED_LOOKAHEAD + 2 < EPOCHS_PER_HISTORICAL_VECTOR`.

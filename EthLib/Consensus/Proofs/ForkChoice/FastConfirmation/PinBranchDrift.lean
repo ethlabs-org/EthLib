@@ -110,21 +110,6 @@ private theorem le_attesterScaleAt (pq : .pq ≤ fork) {state : BeaconState pres
     · exact (Nat.le_max_right _ _).trans (hit.trans (Nat.le_max_right _ _))
   exact (le_ceil_mul positive).trans (Nat.mul_le_mul_right _ factor)
 
-/-- From PQ, a run inside one epoch keeps the size of the registry: a PQ block appends none. -/
-theorem size_of_same_epoch {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    (pq : .pq ≤ x.fork) (same : getCurrentEpoch y.state = getCurrentEpoch x.state) :
-    y.state.validators.data.size = x.state.validators.data.size := by
-  refine Run.induction_of_same_epoch
-    (fun z _ => z.state.validators.data.size = x.state.validators.data.size) rfl ?_ ?_ tail same
-  · intro _ _ _ _ _ _ ok pre prior
-    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
-    exact (processBlock_validators_size (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))
-      run.processedOk).trans prior
-  · intro _ _ _ _ _ _ lastEq cachedOk _ prior
-    subst lastEq
-    obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
-    exact prior
-
 /-- A riser of the pin is active at some epoch from the state's on, up to the window's end.
 
 The state's epoch is below the largest epoch, so its successor does not wrap. -/
@@ -216,7 +201,8 @@ theorem pinEndRise_le_keptRise {g y : ForkedBeaconState preset}
   have bound := effectiveRise_le_pq_risers_inside genesis history toZ (toZ.snoc (Step.slot ok))
     caps withdrawDelay bands hysteresis (fun run same _ => by
       show _ ≤ _
-      rw [size_of_same_epoch run pq same, ← size_of_same_epoch toZ pq zEpoch]
+      rw [run.validators_size_of_same_epoch izar same,
+        ← toZ.validators_size_of_same_epoch izar zEpoch]
       exact within) altair (fun _ => window.seedRoom) (fun _ => delays) (fun _ => order) zEpoch
     next (.of_izar_le izar) toZ ok .nil rfl (congrArg UInt64.toNat zEpoch) next
     (n := z.slot.toNat - (getCurrentEpoch z).toNat * preset.SLOTS_PER_EPOCH.toNat + 1)
@@ -404,7 +390,7 @@ theorem effectiveAt_of_same_epoch {x y : ForkedBeaconState preset} (tail : Run c
     effectiveAt y i = effectiveAt x i := by
   by_cases inside : i < x.state.validators.data.size
   · exact tail.effectiveKept_of_same_epoch same i inside
-  · have size := size_of_same_epoch tail pq same
+  · have size := tail.validators_size_of_same_epoch (Nat.le_trans (by decide) pq) same
     simp only [effectiveAt, Array.getElem?_eq_none (show x.state.validators.data.size ≤ i by omega),
       Array.getElem?_eq_none (show y.state.validators.data.size ≤ i by omega), Option.map_none,
       Option.getD_none]

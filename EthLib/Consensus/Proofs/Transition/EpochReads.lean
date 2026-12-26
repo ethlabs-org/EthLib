@@ -13,6 +13,7 @@ import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.InactivityLeak
 import EthLib.Consensus.Proofs.Transition.Slot
 import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
+import EthLib.Consensus.Proofs.Transition.EligibilityAppended
 import Batteries.Data.UInt
 
 /-!
@@ -881,6 +882,24 @@ theorem Run.fork_eq_of_same_epoch {x y : ForkedBeaconState preset}
     | slot ok =>
       obtain ⟨cached, next, -, rfl⟩ := advanceSlotAcross_of_same_epoch ok (same.trans midEpoch.symm)
       exact prior
+
+/-- From Izar, a run within one epoch keeps the size of the registry.
+
+An Izar block adds no validator, and only the end of an epoch applies pending deposits. -/
+theorem Run.validators_size_of_same_epoch {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (izar : .izar ≤ x.fork)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) :
+    y.state.validators.data.size = x.state.validators.data.size := by
+  refine Run.induction_of_same_epoch
+    (fun z _ => z.state.validators.data.size = x.state.validators.data.size) rfl ?_ ?_ tail same
+  · intro _ _ _ _ _ _ ok pre prior
+    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+    exact (processBlock_validators_size_of_izar
+      (Nat.le_trans izar (fork_le_of_chainSteps pre.chainSteps)) run.processedOk).trans prior
+  · intro _ _ _ _ _ _ lastEq cachedOk _ prior
+    subst lastEq
+    obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
+    exact prior
 
 /-- A run inside one epoch keeps the current justified checkpoint and the justification bits. -/
 theorem Run.justification_of_same_epoch {x y : ForkedBeaconState preset}

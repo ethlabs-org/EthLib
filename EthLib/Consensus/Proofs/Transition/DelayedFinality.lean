@@ -389,14 +389,14 @@ theorem Run.finalized_of_delayed_included
   have thirdAltair := Nat.le_trans midAltair (fork_le_of_chainSteps toThird.chainSteps)
   have midEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps toThird.chainSteps) beforePq
   have lastEarly := Nat.lt_of_le_of_lt (fork_le_of_chainSteps toMid.chainSteps) midEarly
-  have notPq : ¬ .pq ≤ last.fork := Nat.not_le_of_lt lastEarly
   have past : 1 < (getCurrentEpoch last.state).toNat := late
   have midLate : 1 < (getCurrentEpoch mid.state).toNat := by omega
   have thirdLate : 1 < (getCurrentEpoch third.state).toNat := by omega
   -- The first step justifies the first checkpoint and the second run keeps it.
   obtain ⟨bit, epoch, read⟩ := advanceSlotAcross_justifiesCurrent altair advanced lastSlot late
-    (run.counted_of_included apart altair lastEarly sameEpoch rootOk included unslashed)
-    (by simpa only [justificationVoters, notPq, ↓reduceDIte] using quorum)
+    (run.counted_of_included apart altair sameEpoch rootOk included unslashed
+      fun pq => absurd pq (Nat.not_le_of_lt lastEarly))
+    (by rw [justificationVoters_eq_of_lt lastEarly]; exact quorum)
   rw [rootOk, Except.ok.injEq] at read
   obtain ⟨midKept, midBits⟩ := middle.justification_of_same_epoch midSame.symm
   have firstCheckpoint : mid.state.currentJustifiedCheckpoint =

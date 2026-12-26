@@ -421,6 +421,17 @@ A validator with BLS credentials at the upgrade gets the zero address, and Izar 
 So the theorem still asks for an execution credential when the first state is before Izar.
 The specification states this limit in a note on `upgrade_validators_to_izar`.
 
+### Votes in blocks justify and finalize
+
+`Run.currentJustified_of_included` and `Run.finalized_of_included` (`Proofs/Transition/IncludedJustification.lean`) hold at every fork from Altair.
+The two epochs of finality may lie on either side of the upgrade.
+
+The electorate changes on purpose: from Izar `process_justification_and_finalization` weighs only the core.
+A vote of an orbit member can be included and sets its flag, but it does not count.
+The complete Izar state has the tag `.pq`, so from `.pq` the theorems ask that the voters are in the core and hold two thirds of its stake.
+Before `.pq` both statements say the same as the old ones.
+At the tag `.izar`, which no run from genesis reaches, the library still weighs the active validators.
+
 ## Izar ends the pause of attester slashings
 
 [EIP-8560, Activation and End](https://github.com/ethereum/EIPs/blob/ac34b0a5761332f33805f910d6aab52ccc495954/EIPS/eip-8560.md#activation-and-end) sets `ATTESTER_SLASHINGS_DISABLED_EPOCH` to 501248 on mainnet, 373880 on Sepolia and 148672 on Hoodi.

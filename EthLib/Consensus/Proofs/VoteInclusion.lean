@@ -422,9 +422,11 @@ theorem VoteCoverage.next_source
     -- The vote links the justified checkpoint of the first epoch to the next boundary.
     att.data.source = { epoch := getCurrentEpoch last, root } ∧
       att.data.target = { epoch := getCurrentEpoch nextLast, root := nextRoot } := by
-  have justified := run.currentJustified_of_included apart altair
-    (Nat.lt_trans early (by decide)) coverage.anchored.same
-    lastSlot late rootOk (coverage.included apart) unslashed quorum advanced
+  have beforePq : fork < .pq := Nat.lt_trans early (by decide)
+  have justified := run.currentJustified_of_included apart altair coverage.anchored.same
+    lastSlot late rootOk (coverage.included apart) unslashed
+    (fun pq => absurd pq (Nat.not_le_of_lt beforePq))
+    (by rw [justificationVoters_eq_of_lt beforePq]; exact quorum) advanced
   obtain ⟨-, target, source, -⟩ := anchored.link_of_vote nextEarly apart honest vote inside due
   exact ⟨source.trans justified, target⟩
 
