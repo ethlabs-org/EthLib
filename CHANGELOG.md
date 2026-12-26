@@ -7,6 +7,18 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: when a validator that exited can withdraw, at Izar too
+
+Before Izar, a validator that is not slashed can withdraw exactly `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs after its exit.
+From Izar that is false for some legacy validators, so `Run.withdrawable_eq_exit_delay` keeps its premise.
+The upgrade can move the withdrawable epoch of such a validator to the Izar fork epoch plus `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`, unless it is already as late.
+It leaves the dates of a validator that is not legacy, that is slashed, or whose withdrawable epoch is before the fork epoch.
+
+- Added: `Run.withdrawable_eq_exit_delay_or_upgrade`, in `Consensus/Proofs/Transition/UpgradeDates.lean`. From genesis, at every fork, a validator that is not slashed has no exit, the exact delay, or dates that the upgrade computed. In the last case the theorem names the validator's own record just before the upgrade, and gives the dates from it. It takes no premise on the delays of the configuration.
+- Added: `Run.dates_of_izarUpgrade` (same file). In a run that crosses the upgrade, from any state, the final dates of a legacy validator come from its own record just before the upgrade, if that record is not withdrawable before the fork epoch and the validator is not slashed. It takes no premise on the delays either.
+- Added: `Run.exactExitDates`, in `Consensus/Proofs/Transition/ActivationExitOrder.lean`. Take a run from Izar on whose first state satisfies `Invariant`. It keeps the exact delay of a validator (`ExactExitDates`), and an exit assigned in the run has it, as long as the validator is not slashed in the last state.
+- Added: `Run.withdrawableEpoch_kept_or_upgrade`, in `Consensus/Proofs/Transition/RegistryKept.lean`. Along any run, also one that crosses the upgrade, the withdrawable epoch of a validator with an assigned exit never falls. If it changes, the validator is slashed in the last state, or the run crosses the upgrade and the new date is the one above.
+
 ### Changed: a validator's withdrawals pay its set address at Izar too
 
 The theorem on the address of later withdrawals asked for a last state before Izar.

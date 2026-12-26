@@ -1214,17 +1214,21 @@ EthLib's `upgradeToIzar` does not transfer consolidations yet; that rule is task
 - `Run.mergeLoss_eq_zero` and `Run.mergeGain_eq_zero`. The merge ghosts `Step.mergeLoss` and `Step.mergeGain` now sit on the Izar crossing;
 - `intervalGain_existing_funding`, through `effective_gain_from_balance_of_lt`, which counts the upgrade edge: the upgrade to Izar keeps every effective balance.
 
-EthLib's upgrade also keeps an older rule for the withdrawable epoch (U3); that rule is task 529's too.
-Let `F` be the fork epoch and `D` be `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`.
-EthLib gives an unslashed validator without a valid self-registration the withdrawable epoch `min(W, F + D)`, as spec 0272625d3 did (pq/fork.md:253).
-The current spec sets it to exactly `F + D`, even for a validator that is already withdrawable but not yet swept ([pq-orbit 707e09e5f izar/fork.md:266](https://github.com/ethlabs-org/consensus-specs/blob/707e09e5f081b6c12173a15c9b326fd4863a524f/specs/izar/fork.md?plain=1#L266)).
-So the statements below describe the `min` rule, and task 529 must restate them when it ports the exact date:
+The rule for the withdrawable epoch (U3) has changed twice. The pinned rule comes first below, and the two older ones after it are history.
+Let `F` be the fork epoch, `D` be `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`, and `W` the old withdrawable epoch.
+The pinned rule is `initiate_legacy_validator_exits` (izar/fork.md at df787fc2e, the same rule as at 1880af939), which EthLib's direct upgrade follows (`legacyValidatorExit`).
+It skips a validator that is not legacy, is slashed, or has `W < F`.
+Any other validator takes the exit `F` and the withdrawable epoch `F + D` if it has no exit, and otherwise `min(exit, F)` and `max(W, F + D)`.
+When this section was written, EthLib gave an unslashed validator without a valid self-registration the withdrawable epoch `min(W, F + D)`, as spec 0272625d3 did (pq/fork.md:253).
+The spec at 707e09e5f set it to exactly `F + D`, even for a validator that is already withdrawable but not yet swept ([pq-orbit 707e09e5f izar/fork.md:266](https://github.com/ethlabs-org/consensus-specs/blob/707e09e5f081b6c12173a15c9b326fd4863a524f/specs/izar/fork.md?plain=1#L266)).
+So the statements below described the `min` rule, and task 529 had to restate them for the exact date:
 
 - `upgradedValidator` and `upgradeToIzar_source_withdrawable`, which state `min W (F + D)`.
 - `Run.withdrawable_eq_exit_delay` (ActivationExitOrder).
-  Under the exact date it fails for an unregistered, unslashed validator that exited before `F` with `W = exit + MIN_VALIDATOR_WITHDRAWABILITY_DELAY < F + D`.
-  The spec gives that validator `F + D`, which is not `exit + delay`.
+  Under the exact date, and under the pinned rule if also `F ≤ W`, it fails for an unregistered, unslashed validator that exited before `F` with `W = exit + MIN_VALIDATOR_WITHDRAWABILITY_DELAY < F + D`.
+  Both rules give that validator `F + D`, which is not `exit + delay`.
   An activated validator whose exit is below `F` meets no case of `PqUnqueuedExit` either.
+  So it keeps its premise that the run ends before Izar, and `Run.withdrawable_eq_exit_delay_or_upgrade` (UpgradeDates) gives the dates at every fork, from the validator's own record just before the upgrade.
 - The upgrade line under "New lemmas" below, which says the upgrade lowers the withdrawable epoch.
 
 `intervalGain_carry_cases` keeps `< .pq` through the new `Run.registryActivationsKept` with `Run.registryLifecycleTo`: along any run an assigned activation stays, and an assigned exit never rises.
