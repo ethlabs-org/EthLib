@@ -723,6 +723,78 @@ theorem SingleVoteCoverage.next_source
   obtain ⟨-, target, source, -⟩ := anchored.link_of_vote chain.mixes honest vote inside due
   exact ⟨source.trans justified, target⟩
 
+/-- **From PQ, honest votes of two epochs in a row finalize the first one.**
+
+`Run.finalized_of_included` takes the premises `included` and `nextIncluded`, and this one does not.
+
+That proposers pack the votes is an assumption, `PacksSingleVote`.
+
+The covered voters must still be unslashed core members with two thirds of the core's stake. -/
+theorem SingleVoteCoverage.finalized
+    -- The first epoch covers every voter outside its missed set.
+    (coverage : SingleVoteCoverage e run votes root voters missed)
+    -- The preset and the chain leave room.
+    (chain : SingleVoteRoom anchorState first last)
+    -- No two votes of one list have different data with one root.
+    (distinct : ¬VoteDataCollision e run votes)
+    -- The epoch ends at its last slot.
+    (lastSlot : (last.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
+    -- It is past the first two epochs.
+    (late : GENESIS_EPOCH + 1 < getCurrentEpoch last)
+    -- Its last state reads the root.
+    (rootOk : getBlockRoot last (getCurrentEpoch last) = .ok root)
+    -- The covered voters are unslashed.
+    (unslashed : ∀ v ∈ voters \ missed,
+      (last.validators.data[v.toNat]?).map (·.slashed) = some false)
+    -- They are in the core of the epoch.
+    (core : ∀ v ∈ voters \ missed, v ∈ justificationVoters last (getCurrentEpoch last))
+    -- They hold two thirds of the stake of the core.
+    (quorum : 2 * stake (fun index => balanceAt last index.toNat)
+        (justificationVoters last (getCurrentEpoch last)).toFinset ≤
+      3 * stake (fun index => balanceAt last index.toNat) (voters \ missed))
+    -- The slot step that ends the epoch starts the next run.
+    {nextFirst nextLast : BeaconState preset .pq}
+    (advanced : advanceSlotAcross config checks { fork := .pq, state := last } =
+      .ok { fork := .pq, state := nextFirst })
+    {nextRun : Run config checks { fork := .pq, state := nextFirst }
+      { fork := .pq, state := nextLast }}
+    {sources' : BlockSources preset .pq} {anchorState' : BeaconState preset .pq}
+    {anchorBlock' : BeaconBlock preset .pq} {assignment' : Assignment preset}
+    {J' : Set ValidatorIndex} {e' : Execution (honestForkChoice config checks sources'
+      anchorState' anchorBlock' assignment' genesisTimeMs) J'}
+    {votes' : ℕ → List SingleAttestationPq} {nextRoot : Root}
+    {nextVoters nextMissed : Finset ValidatorIndex}
+    -- The next epoch covers its own voters in the same way.
+    (nextCoverage : SingleVoteCoverage e' nextRun votes' nextRoot nextVoters nextMissed)
+    (nextChain : SingleVoteRoom anchorState' nextFirst nextLast)
+    -- No two votes of one list there have different data with one root.
+    (nextDistinct : ¬VoteDataCollision e' nextRun votes')
+    -- It ends at its last slot.
+    (nextLastSlot : (nextLast.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
+    -- Its last state reads its root.
+    (nextRootOk : getBlockRoot nextLast (getCurrentEpoch nextLast) = .ok nextRoot)
+    -- Its covered voters are unslashed.
+    (nextUnslashed : ∀ v ∈ nextVoters \ nextMissed,
+      (nextLast.validators.data[v.toNat]?).map (·.slashed) = some false)
+    -- They are in the core of that epoch.
+    (nextCore : ∀ v ∈ nextVoters \ nextMissed,
+      v ∈ justificationVoters nextLast (getCurrentEpoch nextLast))
+    -- They hold two thirds of the stake of that core.
+    (nextQuorum : 2 * stake (fun index => balanceAt nextLast index.toNat)
+        (justificationVoters nextLast (getCurrentEpoch nextLast)).toFinset ≤
+      3 * stake (fun index => balanceAt nextLast index.toNat) (nextVoters \ nextMissed))
+    -- The slot step at its last slot ends the next epoch.
+    {after : ForkedBeaconState preset}
+    (nextAdvanced : advanceSlotAcross config checks { fork := .pq, state := nextLast } =
+      .ok after) :
+    -- The first epoch at `root` is finalized after it.
+    after.state.finalizedCheckpoint = { epoch := getCurrentEpoch last, root } :=
+  run.finalized_of_included chain.mixes (show Fork.altair ≤ .pq by decide) coverage.anchored.same
+    lastSlot late rootOk ((coverage.included chain).resolve_right distinct) unslashed
+    (fun _ => core) quorum advanced nextRun nextCoverage.anchored.same nextLastSlot nextRootOk
+    ((nextCoverage.included nextChain).resolve_right nextDistinct) nextUnslashed (fun _ => nextCore)
+    nextQuorum nextAdvanced
+
 end Models.Network
 
 end EthLib.Consensus

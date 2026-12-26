@@ -471,16 +471,18 @@ On mainnet a slot has 256 seats, so the 896 signatures that full slashings leave
 
 `compute_block_attestations` groups votes by the root of their data.
 So the theorems have a second outcome: two votes in one proposer's list have different data with the same root.
-Only the result on the next epoch's source excludes that case, with a premise.
+Only the results on finality, on the next epoch's source and on the builder payment exclude that case, with a premise.
 
 A vote of epoch 1 in a block of epoch 2 needs one more fact.
 Epochs 0 and 1 end without justification, so the state must start with two equal justified checkpoints, as every run from genesis has.
 Otherwise the block asks for another source than the vote names.
-The theorem on one slot takes that as a premise; the others stay within one epoch and need none.
+The theorem on one slot and the one on the builder payment take that as a premise; the others stay within one epoch and need none.
 
 | Izar theorem | premise it no longer needs | what stays |
 | --- | --- | --- |
 | `SingleVoteCoverage.next_source` | that blocks include the votes, `included` | the anchored epochs, and unslashed core members with two thirds of the core's stake |
+| `SingleVoteCoverage.finalized` | `included` and `nextIncluded` | the same, for each of the two epochs |
+| `Execution.slotPaymentReleased_of_packed_singles` | `included` | the anchored epoch, the voters' flags and balances, that their votes in the run were sent, the funded payment and the quorum; it asks for the voters' head at the deadline directly, in place of the synchronous proposal that gave it |
 
 ### The payload committees name only validators
 

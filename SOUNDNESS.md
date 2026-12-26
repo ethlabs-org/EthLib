@@ -6467,8 +6467,8 @@ Those epochs end without justification, so a block of the next epoch would other
 Every run from genesis meets that (`Run.justifiedEarly`).
 Until the last slot of the run, honest stores must also hold nonzero state roots, and no two of them may hold different blocks at one root.
 Within one epoch the anchored epoch already gives both.
-`SingleVoteCoverage.next_source` (same file) rules out the collision and gives the source of the next epoch's votes.
-It needs no premise that blocks include the votes.
+`SingleVoteCoverage.next_source` and `SingleVoteCoverage.finalized` (same file) rule out the collision and give the source of the next epoch's votes and finality.
+They need no premise that blocks include the votes.
 The covered voters must still be unslashed members of the core with two thirds of its stake, and each epoch must be anchored.
 
 ### Fast confirmation rule
@@ -14284,6 +14284,16 @@ Validation puts the vote in the current or previous epoch of the block.
 The chain goes from the boundary to the state just before that block.
 Along it, the active indices and the shuffle seed of the voting epoch stay fixed.
 So the block reads the same signers, even across the epoch step.
+
+From Izar, `Execution.slotPaymentReleased_of_packed_singles` (`Consensus/Proofs/ForkChoice/ProposerPayment.lean`) needs neither the inclusion premise nor an aggregator.
+`AnchoredEpoch.included_of_packed_singles` gives the inclusion, under the conditions of [Inactivity leak](#inactivity-leak) for Izar.
+So the proposer's choice and order of votes, and that each vote fits, are assumptions there too.
+It also assumes that no two votes in one proposer's list have different data with one data root.
+It asks directly that the voters' stores head the block at the deadline, where the older theorem derives that from a synchronous proposal.
+`Execution.headAtDeadline_of_synchronous_proposal` still proves it from those premises.
+The voters need no premise on their committees, since each has one in the slot that it votes in.
+The other premises of the payment stay.
+Among them, the voters start with no flags, their balances have a lower bound, every tracked vote of the epoch in the run was sent, the payment is still funded, and the stake reaches the quorum.
 
 The initial weight plus the voters' stake must reach the quorum, even with full honest participation.
 The network model alone derives neither the packing conditions nor the quorum ([#6515](https://github.com/ethereum/EthLib/issues/6515)).

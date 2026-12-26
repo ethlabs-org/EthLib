@@ -29,7 +29,7 @@ A quorum of an epoch before Izar can also fix the source of the votes in a next 
 - Changed: `Run.getAttestingIndices_eq_of_recent`, in `Consensus/Proofs/Transition/EpochAttesters.lean`, replaces the premise `early` by `ring`: from PQ, no epoch transition of the run writes over the attesting set of the vote's epoch. Before PQ a caller discards it.
 - Changed: `Run.getAttestingIndices_eq_of_same_epoch` (same file) drops the premise `early`.
 
-### Added: Izar votes reach a block without aggregators
+### Added: Izar votes reach a block without aggregators, and finalize
 
 Izar has no aggregators, so the theorems on the inclusion of honest votes stopped before it.
 The new ones follow each vote alone, from its voter to an honest proposer to a block of the chain.
@@ -38,8 +38,9 @@ The guide's order of priority does not guarantee either.
 
 - Added: `SingleVoteCoverage.included` and `AnchoredEpoch.included_of_packed_singles`, in `Consensus/Proofs/SingleVoteInclusion.lean`. Blocks include the honest votes of an epoch or of a slot that proposers pack. The other outcome is `VoteDataCollision`: two votes in one proposer's list have different data with the same root.
 - Added: `CollectsVotes`, `PacksSingleVote`, `FitsBlock` and `SingleVoteRoom` (same file), the assumptions of these theorems.
-- Added: `SingleVoteCoverage.next_source` (same file). It needs no premise that blocks include the votes, and excludes the collision. The voters must still hold two thirds of the core's stake.
-- Added: `Run.previousJustified_of_next_epoch` (same file).
+- Added: `SingleVoteCoverage.next_source` and `SingleVoteCoverage.finalized` (same file). They need no premise that blocks include the votes, and exclude the collision. The voters must still hold two thirds of the core's stake.
+- Added: `Execution.slotPaymentReleased_of_packed_singles`, in `Consensus/Proofs/ForkChoice/ProposerPayment.lean`. It drops the same premise for the builder payment, and asks for the voters' head at the deadline in place of a synchronous proposal. The premises on flags, balances, sent votes, the payment and the quorum stay.
+- Added: `Run.flagged_of_included` (same file) and `Run.previousJustified_of_next_epoch`, in `Consensus/Proofs/SingleVoteInclusion.lean`.
 
 ### Added: the Izar collector takes a vote that its voter's chain read as valid
 
