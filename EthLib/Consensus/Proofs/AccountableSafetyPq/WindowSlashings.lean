@@ -5,6 +5,8 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailChargesPricing
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalancePricing
 public import EthLib.Consensus.Proofs.CoreEntryProgress
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.ProposerCreditTight
+public import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
+public import EthLib.Consensus.Proofs.Transition.RunKept
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Chain
 import EthLib.Consensus.Proofs.Transition.ChainRoots
@@ -784,7 +786,10 @@ theorem slot_flagSum_base {z w : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks z = .ok w) (pq : .pq ≤ z.fork)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (before after : Epoch → Nat → Nat) (count : Nat)
-    (sized : ParticipationMatches z.state) (mono : ∀ e j, before e j ≤ after e j) :
+    (sized : ParticipationMatches z.state)
+    (rot : ∀ j, before (getCurrentEpoch z.state) j ≤ after (getCurrentEpoch z.state) j)
+    (stay : epochAt w = epochAt z →
+      ∀ j, before (getPreviousEpoch z.state) j ≤ after (getPreviousEpoch z.state) j) :
     ∃ d, flagPotential (fun _ => before) z count ≤ flagPotential (fun _ => after) w count + d ∧
       d ≤ previousFlagPotential (fun _ => before) z count ∧
       (epochAt w = epochAt z → d = 0) := by
@@ -849,7 +854,7 @@ theorem slot_flagSum_base {z w : ForkedBeaconState preset}
     -- The new previous list weighs the old current one, at a weight no lighter.
     have rotZ := processEpoch_flagSum_ge altair epochOk sizedC (before (getCurrentEpoch zs)) count
     rw [cachedFlags.2] at rotZ
-    have heavier := flagSumOf_mono_base (fun j => mono (getCurrentEpoch zs) j) count
+    have heavier := flagSumOf_mono_base (fun j => rot j) count
       (run.epoched.previousEpochParticipation altair)
     refine ⟨previousFlagPotential (fun _ => before) ⟨fork, zs⟩ count, ?_, Nat.le_refl _, ?_⟩
     · simp only [flagPotential, previousFlagPotential, altair, ↓reduceDIte]
@@ -889,8 +894,11 @@ theorem slot_flagSum_base {z w : ForkedBeaconState preset}
     change _ ≤ flagSumOf _ _ (run.result.previousEpochParticipation altair) +
       flagSumOf _ _ (run.result.currentEpochParticipation altair)
     rw [prevSame, sameEpoch, prevFlags, currFlags]
-    exact Nat.add_le_add (flagSumOf_mono_base (fun j => mono _ j) _ _)
-      (flagSumOf_mono_base (fun j => mono _ j) _ _)
+    have epochs : epochAt (⟨fork, run.result⟩ : ForkedBeaconState preset) =
+        epochAt (⟨fork, zs⟩ : ForkedBeaconState preset) := by
+      simp only [epochAt, sameEpoch]
+    exact Nat.add_le_add (flagSumOf_mono_base (fun j => stay epochs j) _ _)
+      (flagSumOf_mono_base (fun j => rot j) _ _)
 
 
 /-- The weight of a position of an attesting set: `coreB` for a member, and `U - 1` times `orbB`
@@ -987,6 +995,102 @@ theorem reads_ring {fork : Fork} (pq : .pq ≤ fork) {s : BeaconState preset for
       _ = baseReward.toNat * U := by
           rw [← Nat.mul_assoc, Nat.mul_div_cancel _ seatsPos]
       _ ≤ _ := scaled
+
+
+/-- A heavier ring weight weighs each position at least as much. -/
+theorem ringWeight_mono {U : Nat} {c c' o o' : Nat → Nat} (hc : ∀ j, c j ≤ c' j)
+    (ho : ∀ j, o j ≤ o' j) (set : AttestingSet preset) (j : Nat) :
+    ringWeight U c o set j ≤ ringWeight U c' o' set j := by
+  unfold ringWeight
+  refine Nat.add_le_add ?_ ?_
+  · split
+    · exact hc j
+    · exact Nat.le_refl _
+  · split
+    · exact Nat.mul_le_mul_left _ (ho j)
+    · exact Nat.le_refl _
+
+/-- Two states that read the same set for an epoch weigh it the same, up to heavier weights. -/
+theorem ringBase_le_of_set {fork : Fork} {s t : BeaconState preset fork} {e : Epoch}
+    (same : ∀ pq : .pq ≤ fork, getAttestingSet t pq e = getAttestingSet s pq e)
+    {U : Nat} {c c' : Nat → Nat} {o o' : Epoch → Nat → Nat} (hc : ∀ j, c j ≤ c' j)
+    (ho : ∀ j, o e j ≤ o' e j) (j : Nat) :
+    ringBase U c o s e j ≤ ringBase U c' o' t e j := by
+  unfold ringBase
+  by_cases pq : .pq ≤ fork
+  · simp only [pq, ↓reduceDIte]
+    rw [same pq]
+    cases getAttestingSet s pq e with
+    | error => exact Nat.le_refl _
+    | ok set => exact ringWeight_mono hc ho set j
+  · simp only [pq, ↓reduceDIte]
+    exact Nat.le_refl _
+
+open DirectSafety in
+/-- **From PQ, a block's proposer credits, times 448, are paid by its flags at the ring weight.**
+
+The weight after the block may be heavier, since the credits it reads only grow. -/
+theorem block_ring_step {checks : SignatureChecks} (S : Finset Nat)
+    (fits : ∀ i ∈ S, i < 2 ^ 64) {count : Nat} (big : 2 ^ 64 ≤ count)
+    {U : Nat} {c c' : Nat → Nat} {o o' : Epoch → Nat → Nat} (hc : ∀ j, c j ≤ c' j)
+    (ho : ∀ e j, o e j ≤ o' e j)
+    {f : Fork} {s t : BeaconState preset f} {engine : ExecutionEngine preset f}
+    {signed : SignedBeaconBlock preset f} {due : upgradeDue config ⟨f, s⟩ = false}
+    {ok : applySignedBlock config checks engine s signed true = .ok t} (pqF : .pq ≤ f)
+    (reads : BlockCredits.ReadsAttesting s pqF (ringBase U c o s))
+    (sized : ParticipationMatches s) :
+    Step.blockRewardCredits S (Step.block engine signed due ok) * 448 +
+        flagPotential (fun m => ringBase U c o m.state) ⟨f, s⟩ count ≤
+      flagPotential (fun m => ringBase U c' o' m.state) ⟨f, t⟩ count := by
+  have gloas : .glamsterdam ≤ f := Nat.le_trans (by decide) pqF
+  have altair : .altair ≤ f := Nat.le_trans (by decide) pqF
+  obtain ⟨events, replayed⟩ := (Step.block engine signed due ok).balanceEvents_ok_any_fork
+  have replay := Step.balanceEvents_block_gloas gloas replayed
+  have credit : Step.blockRewardCredits S (Step.block engine signed due ok) =
+      (((events.filter fun e => decide (e.source = .rewards)).map
+        fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum) := by
+    simp only [Step.blockRewardCredits, replayed, Except.toOption, Option.getD_some]
+  have main := block_rewards_le_flags_base pqF gloas engine signed.message replay S fits
+    (ringBase U c o s) big reads sized
+  have sets : SetsKept s t := by
+    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+    exact setsKept_processBlock run.processedOk
+  have up : BlockCredits.recentFlagSumEpoch t altair (ringBase U c o s) count ≤
+      BlockCredits.recentFlagSumEpoch t altair (ringBase U c' o' t) count := by
+    unfold BlockCredits.recentFlagSumEpoch
+    exact Nat.add_le_add
+      (flagSumOf_mono_base (fun j =>
+        ringBase_le_of_set (fun pq => sets.getAttestingSet_eq pq _) hc (ho _) j) _ _)
+      (flagSumOf_mono_base (fun j =>
+        ringBase_le_of_set (fun pq => sets.getAttestingSet_eq pq _) hc (ho _) j) _ _)
+  rw [credit]
+  have total := main.trans up
+  simpa only [flagPotential, BlockCredits.recentFlagSumEpoch, dite_eq_left altair] using total
+
+/-- **From PQ, a slot drops at most the previous list at the ring weight.**
+
+The current epoch's set is the same after the slot, since the slot moves at most one epoch.
+
+Inside an epoch every set is kept. -/
+theorem slot_ring_step {z w : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks z = .ok w) (pq : .pq ≤ z.fork)
+    (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {U : Nat} {c c' : Nat → Nat} {o o' : Epoch → Nat → Nat} (hc : ∀ j, c j ≤ c' j)
+    (ho : ∀ e j, o e j ≤ o' e j) (count : Nat) (sized : ParticipationMatches z.state) :
+    ∃ d, flagPotential (fun m => ringBase U c o m.state) z count ≤
+        flagPotential (fun m => ringBase U c' o' m.state) w count + d ∧
+      d ≤ previousFlagPotential (fun m => ringBase U c o m.state) z count ∧
+      (epochAt w = epochAt z → d = 0) := by
+  have succ := (Step.slot ok).chainStep.epoch_le_succ
+  obtain ⟨after, afterOk, rfl⟩ := advanceSlotAcross_of_pq pq ok
+  have kept := runKept_advanceSlot afterOk
+  have apart : RingApart z.state after (getCurrentEpoch z.state) :=
+    RingApart.of_window window.lookahead window.three (by omega) succ
+  exact slot_flagSum_base ok pq twoSlots (ringBase U c o z.state) (ringBase U c' o' after) count
+    sized (fun j => ringBase_le_of_set (fun pq' => kept.attesting pq' _ apart) hc (ho _) j)
+    (fun same j => ringBase_le_of_set
+      (fun pq' => (kept.sameEpoch (UInt64.toNat_inj.mp same)).1.getAttestingSet_eq pq' _)
+      hc (ho _) j)
 
 end EthLib.Consensus
 
