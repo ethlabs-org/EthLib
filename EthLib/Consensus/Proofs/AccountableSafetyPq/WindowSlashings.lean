@@ -1971,4 +1971,193 @@ theorem ringDrop_mul_root_le (config : Config) (x : ForkedBeaconState preset) (p
             T.sqrt)) := by ring
     _ ≤ _ := Nat.mul_le_mul_left _ (Nat.add_le_add first second)
 
+/-! ## The recurrences of a window -/
+
+open Apriori.Internal in
+/-- **The recurrences of the window, from the per-key funding parts, S4 and the parameter facts.**
+
+The rewards are the epoch passes' and the blocks' proposer credits.
+
+A pass pays `7 / 8` of an epoch's charge and the proposers `1 / 8`.
+
+The charges of the window's epochs fit `earned`, with the window's own payments on top. -/
+theorem windowRecurrence_of_parts (newKeys : NewKeysCredited config checks preset)
+    (funded : CreditsFunded config checks preset) (orbitKeys : OrbitKeys config checks preset)
+    (uplifted : SeatsUplifted config checks preset) (caps : CapOrder preset)
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (quotient : 3 ≤ preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) :
+    WindowRecurrence config checks preset := by
+  intro g x y genesis shared tail px py high A events fits cover replayed bounded
+  dsimp only
+  intro short T enough floor
+  have positive : 0 < T := Nat.sqrt_pos.mp (by omega)
+  refine ⟨?_, slashings_recurrence newKeys caps (by omega) quotient genesis shared tail px fits
+    cover replayed bounded short (funded caps raised window bands delays delay twoSlots genesis
+      shared tail px py high A events fits cover replayed bounded)⟩
+  have conv := creditsOf_rewards_le (Run.rewardEvents_high tail px replayed)
+  have wellX : AttestingSetsWellFormed x.state :=
+    shared.attestingSetsWellFormed window.seedRoom (.of_lt (by rw [genesis.phase0]; decide) _)
+  have epochs := Run.rewardCredits_le_epochs tail px window.seedRoom replayed
+    (Finset.range (2 ^ 64)) wellX
+    (fun _ => (stakeSeen config x px).registry +
+      (fundedWithin config preset (stakeSeen config x px)
+          (high + 1 - (getCurrentEpoch x.state).toNat) A +
+        creditsOf .rewards events + creditsOf .slashings events))
+    (fun e => ringSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A e +
+      (fundedWithin config preset (stakeSeen config x px)
+          (high + 1 - (getCurrentEpoch x.state).toNat) A +
+        creditsOf .rewards events + creditsOf .slashings events))
+    (T := T) (U := upliftWithin config preset (stakeSeen config x px)
+      (high + 1 - (getCurrentEpoch x.state).toNat)) positive
+    (fun {m n} pre step rest split => by
+      have split' : pre.append ((Run.nil.snoc step).append rest) = tail := by
+        rw [← Run.snoc_append_eq]
+        exact split
+      obtain ⟨before, beforeOk, -⟩ := Run.balanceEvents_prefix pre _ high events
+        (by rw [split']; exact replayed)
+      obtain ⟨pm, coverM, boundedPre, -, -⟩ := prefix_facts newKeys genesis shared tail px
+        fits cover replayed bounded pre _ split' beforeOk
+      have inv := Run.invariant (Genesis.invariant genesis) (shared.append pre)
+      refine ⟨⟨inv.registryIndexable, inv.balancesMatch⟩, ?_, fun late set read => ⟨?_, ?_⟩,
+        floor pre step rest split⟩
+      · have whole := eligibleWeight_le_funded newKeys funded caps raised window bands delays
+          delay twoSlots genesis shared tail px fits cover replayed bounded pre _ split' beforeOk
+        have restrict : ∑ j ∈ Finset.range (2 ^ 64), eligibleWeight m.state j ≤
+            ∑ j ∈ Finset.range m.state.validators.data.size, eligibleWeight m.state j :=
+          Finset.sum_le_sum_of_ne_zero fun j _ nonzero => Finset.mem_range.mpr (by
+            by_contra outside
+            exact nonzero (by
+              simp [eligibleWeight, Array.getElem?_eq_none (Nat.le_of_not_lt outside)]))
+        omega
+      · have positions : orbitPositions m late (getPreviousEpoch m.state) =
+            (set.orbit.data.toList.map (·.toNat)).toFinset := by
+          simp only [orbitPositions, read]
+        have toPositions : orbitWeight m.state set (Finset.range (2 ^ 64)) ≤
+            ∑ j ∈ orbitPositions m late (getPreviousEpoch m.state), effectiveAt m j := by
+          unfold orbitWeight
+          rw [← Finset.sum_filter, positions]
+          refine (Finset.sum_le_sum_of_subset fun j member =>
+            List.mem_toFinset.mpr (Finset.mem_filter.mp member).2).trans ?_
+          exact Finset.sum_le_sum fun j _ => eligibleWeight_le_effectiveAt m j
+        have price := orbitEffective_le_price funded orbitKeys caps raised window bands delays
+          delay twoSlots window.seedRoom genesis shared tail px py fits cover replayed bounded pre
+          _ split' late beforeOk (getPreviousEpoch m.state) (Or.inl rfl)
+        have seat : orbitSeatPrice config preset x px
+            (high + 1 - (getCurrentEpoch x.state).toNat) A (getPreviousEpoch m.state) =
+            ringSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A
+              (epochAt m) := by
+          unfold ringSeatPrice
+          rw [← previousEpoch_eq_ofNat]
+        rw [seat] at price
+        omega
+      · exact uplifted genesis shared pre px late high A before fits coverM beforeOk boundedPre
+          _ set read)
+  have props := Run.proposerCredits_le_window newKeys funded orbitKeys uplifted caps raised window
+    bands delays delay twoSlots genesis shared tail px py fits cover replayed bounded positive floor
+  have xy : epochAt x ≤ epochAt y :=
+    UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
+  have yFits := (getCurrentEpoch y.state).toNat_lt
+  have ey : epochAt x + (epochAt y - epochAt x) = epochAt y := by omega
+  have ey' : epochAt x + (epochAt y - epochAt x + 1) = epochAt y + 1 := by omega
+  have arith := rewards_arith (r := T.sqrt) (c := epochAt y - epochAt x)
+    (p := fun k => epochRewardPrice preset ((stakeSeen config x px).registry +
+        (fundedWithin config preset (stakeSeen config x px)
+            (high + 1 - (getCurrentEpoch x.state).toNat) A +
+          creditsOf .rewards events + creditsOf .slashings events))
+      (ringSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A
+          (epochAt x + k) +
+        (fundedWithin config preset (stakeSeen config x px)
+            (high + 1 - (getCurrentEpoch x.state).toNat) A +
+          creditsOf .rewards events + creditsOf .slashings events)) T
+      (upliftWithin config preset (stakeSeen config x px)
+        (high + 1 - (getCurrentEpoch x.state).toNat)))
+    (D := fun k => ringDrop config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A T
+      (upliftWithin config preset (stakeSeen config x px)
+        (high + 1 - (getCurrentEpoch x.state).toNat))
+      (fundedWithin config preset (stakeSeen config x px)
+          (high + 1 - (getCurrentEpoch x.state).toNat) A +
+        creditsOf .rewards events + creditsOf .slashings events) (epochAt x + k))
+    (Y := fun k => preset.BASE_REWARD_FACTOR.toNat * ((stakeSeen config x px).registry +
+        (fundedWithin config preset (stakeSeen config x px)
+            (high + 1 - (getCurrentEpoch x.state).toNat) A +
+          creditsOf .rewards events + creditsOf .slashings events)) +
+      (upliftWithin config preset (stakeSeen config x px)
+          (high + 1 - (getCurrentEpoch x.state).toNat) - 1) *
+        (preset.BASE_REWARD_FACTOR.toNat *
+          (ringSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A
+              (epochAt x + k) +
+            (fundedWithin config preset (stakeSeen config x px)
+                (high + 1 - (getCurrentEpoch x.state).toNat) A +
+              creditsOf .rewards events + creditsOf .slashings events))))
+    (conv.trans epochs) props (fun k => epochRewardPrice_mul_root_le _ _ T _)
+    (fun k => ringDrop_mul_root_le config x px _ A T _ _ (epochAt x + k))
+    (by dsimp only; rw [ey]; exact ringDrop_mul_root_le config x px _ A T _ _ (epochAt y))
+    (by dsimp only; rw [ey']; exact ringDrop_mul_root_le config x px _ A T _ _ (epochAt y + 1))
+  refine arith.trans ?_
+  -- The seat prices of the window's epochs: two held orbits, then the later seats.
+  have seatsLe : ∑ k ∈ Finset.range (epochAt y - epochAt x + 2),
+      ringSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A
+        (epochAt x + k) ≤
+      (stakeSeen config x px).heldOrbits + (epochAt y - epochAt x + 2) *
+        ((stakeSeen config x px).seats +
+          entriesWithin config preset (stakeSeen config x px)
+            (high + 1 - (getCurrentEpoch x.state).toNat) A / 2 +
+          config.ORBIT_SIZE.toNat * preset.upwardBand) := by
+    rw [Finset.sum_range_succ', Finset.sum_range_succ']
+    have later : ∀ k ∈ Finset.range (epochAt y - epochAt x),
+        ringSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A
+          (epochAt x + (k + 1 + 1)) =
+        (stakeSeen config x px).seats +
+          entriesWithin config preset (stakeSeen config x px)
+            (high + 1 - (getCurrentEpoch x.state).toNat) A / 2 +
+          config.ORBIT_SIZE.toNat * preset.upwardBand := by
+      intro k member
+      have small := Finset.mem_range.mp member
+      unfold ringSeatPrice orbitSeatPrice
+      rw [if_neg (by rw [UInt64.toNat_ofNat_of_lt' (by omega)]; omega)]
+    rw [Finset.sum_congr rfl later, Finset.sum_const, Finset.card_range, smul_eq_mul]
+    have first : ringSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A
+        (epochAt x + 0) = reserveOf x (orbitPositions x px (getPreviousEpoch x.state)) := by
+      unfold ringSeatPrice orbitSeatPrice
+      rw [Nat.add_zero, ← previousEpoch_eq_ofNat]
+      rw [if_pos (by rw [getPreviousEpoch_toNat]; omega)]
+    have second : ringSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A
+        (epochAt x + (0 + 1)) = reserveOf x (orbitPositions x px (getCurrentEpoch x.state)) := by
+      unfold ringSeatPrice orbitSeatPrice
+      rw [show epochAt x + (0 + 1) - 1 = epochAt x + 1 - 1 by rfl, ← currentEpoch_eq_ofNat]
+      rw [if_pos (le_refl _)]
+    have held : (stakeSeen config x px).heldOrbits =
+        reserveOf x (orbitPositions x px (getPreviousEpoch x.state)) +
+          reserveOf x (orbitPositions x px (getCurrentEpoch x.state)) := rfl
+    rw [first, second, held]
+    have more := Nat.mul_le_mul_right ((stakeSeen config x px).seats +
+        entriesWithin config preset (stakeSeen config x px)
+          (high + 1 - (getCurrentEpoch x.state).toNat) A / 2 +
+        config.ORBIT_SIZE.toNat * preset.upwardBand)
+      (show epochAt y - epochAt x ≤ epochAt y - epochAt x + 2 by omega)
+    omega
+  have total := window_arith (c := epochAt y - epochAt x)
+    (W := high + 1 - (getCurrentEpoch x.state).toNat) (F := preset.BASE_REWARD_FACTOR.toNat)
+    (U := upliftWithin config preset (stakeSeen config x px)
+      (high + 1 - (getCurrentEpoch x.state).toNat))
+    (reg := (stakeSeen config x px).registry)
+    (fund := fundedWithin config preset (stakeSeen config x px)
+      (high + 1 - (getCurrentEpoch x.state).toNat) A)
+    (RS := creditsOf .rewards events + creditsOf .slashings events)
+    (by simp only [epochAt] at xy ⊢; omega)
+    (by unfold upliftWithin; exact le_max_of_le_left (le_max_left _ _)) seatsLe
+  rw [Finset.sum_add_distrib, Finset.sum_const, Finset.card_range, smul_eq_mul,
+    ← Finset.mul_sum, ← Finset.mul_sum, Finset.sum_add_distrib, Finset.sum_const,
+    Finset.card_range, smul_eq_mul]
+  unfold earned
+  dsimp only
+  have assoc : ∀ a b c d : Nat, a + (b + c + d) = a + b + (c + d) := by intros; ring
+  have assoc' : ∀ b c d : Nat, b + c + d = b + (c + d) := by intros; ring
+  rw [assoc, assoc']
+  exact total
+
 end EthLib.Consensus.DirectSafety
