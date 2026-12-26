@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.Trace
 import EthLib.Consensus.Proofs.Transition.BlockStep
 import EthLib.Consensus.Proofs.Transition.BuilderDebtBlock
 import EthLib.Consensus.Proofs.Transition.BuilderPayments
+import EthLib.Consensus.Proofs.Transition.BuilderRegistry
 import EthLib.Consensus.Proofs.Transition.PayloadInputs
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.RegistryWrites
@@ -23,6 +24,8 @@ From Gloas, a block on a full parent counts as charged the list it records for t
 Slots, upgrades and blocks on an empty parent keep that record, so it is a suffix of the charges.
 
 A block on a full parent first charges the front of the queue of builder withdrawals, in order.
+
+Its builder sweep pays a builder funded before the parent requests at its earlier address.
 -/
 
 @[expose] public section
@@ -582,6 +585,22 @@ theorem payloadExpectedWithdrawals_advanceSlotAcross
   Array.toList_inj.mp
     (by simpa only [recordedList, one, two, ↓reduceDIte] using (ledgerCarried_slot ok).2)
 
+/-- From Gloas, a block on an empty parent keeps the recorded expected withdrawals. -/
+theorem payloadExpectedWithdrawals_processBlock_of_parentEmpty
+    -- The execution engine, the states before and after the block, and the block.
+    {engine : ExecutionEngine preset fork} {before after : BeaconState preset fork}
+    {block : BeaconBlock preset fork}
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    -- The bid does not build on the payload of the parent.
+    (empty : (block.body.signedExecutionPayloadBid gloas).message.parentBlockHash ≠
+      (before.latestExecutionPayloadBid gloas).blockHash)
+    -- Processing the block succeeds.
+    (ok : processBlock config checks engine before block = .ok after) :
+    -- The recorded expected withdrawals are unchanged.
+    after.payloadExpectedWithdrawals gloas = before.payloadExpectedWithdrawals gloas :=
+  (((chargesIndices_block (Nat.le_trans (by decide) gloas) ok).2 gloas).2 empty).2
+
 /-- From Gloas, an accepted block on an empty parent keeps the recorded expected withdrawals. -/
 theorem payloadExpectedWithdrawals_applySignedBlock_of_parentEmpty
     -- The execution engine, the states before and after, the signed block and the validation flag.
@@ -596,9 +615,9 @@ theorem payloadExpectedWithdrawals_applySignedBlock_of_parentEmpty
     (ok : applySignedBlock config checks engine before signed validateResult = .ok after) :
     -- The recorded expected withdrawals are unchanged.
     after.payloadExpectedWithdrawals gloas = before.payloadExpectedWithdrawals gloas := by
-  have capella : Base.Fork.shapella ≤ fork := Nat.le_trans (by decide) gloas
   obtain ⟨blockRun, same⟩ := applySignedBlock_steps ok
-  have kept := (((chargesIndices_block capella blockRun.processedOk).2 gloas).2 empty).2
+  have kept :=
+    payloadExpectedWithdrawals_processBlock_of_parentEmpty gloas empty blockRun.processedOk
   have result : blockRun.processed = blockRun.result := rfl
   rw [result, ← same] at kept
   exact kept
@@ -671,6 +690,116 @@ theorem Run.payloadExpectedWithdrawals_suffix
   · exact .inr ⟨none, ‹_›, Array.toList_inj.mp same⟩
   · rw [same]
     exact .inl List.nil_suffix
+
+/-! ## The sweep of builders in a block
+
+[EIP-7732] first pays queued builder withdrawals, then pending partial withdrawals, then the sweep.
+
+Under [EIP-8282], a top-up keeps the registered payout address.
+
+[EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#state-transition
+[EIP-8282]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8282.md#one-request-for-deposits-and-top-ups
+-/
+
+/-- From Gloas, the sweep after the parent requests pays a funded builder at its earlier address. -/
+theorem getBuildersSweepWithdrawals_address_of_processParentExecutionPayload
+    -- The states before and after the parent payload and the header, and the block.
+    {before parented headed : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
+    {block : BeaconBlock preset fork}
+    -- Processing the parent payload, with any requests and builder top-ups, succeeds.
+    (parentOk : processParentExecutionPayload config checks before gloas block.body = .ok parented)
+    -- The header gives the state that the withdrawals read.
+    (headerOk : processBlockHeader parented block = .ok headed)
+    -- The sweep starts at withdrawal index `start`, after the withdrawals `prior`.
+    {start : WithdrawalIndex} {prior swept : Array Withdrawal} {next : WithdrawalIndex}
+    {processed : Nat}
+    -- The builder sweep of that state gives `swept`, the next index and the count processed.
+    (computed : getBuildersSweepWithdrawals headed gloas start prior =
+      .ok { withdrawals := swept, withdrawalIndex := next, processedCount := processed })
+    -- A withdrawal of the sweep.
+    {withdrawal : Withdrawal} (member : withdrawal ∈ swept) :
+    -- It names a builder index, with the builder flag set.
+    ∃ index, withdrawal.validatorIndex = convertBuilderIndexToValidatorIndex index ∧
+      -- If that position held a builder with a nonzero balance before, it pays that address.
+      ∀ builder, getBuilder before gloas index = .ok builder → builder.balance ≠ 0 →
+        withdrawal.address = builder.executionAddress := by
+  obtain ⟨index, holder, named, read, pays⟩ :=
+    getBuildersSweepWithdrawals_address computed withdrawal member
+  refine ⟨index, named, fun builder prior funded => ?_⟩
+  -- The header keeps the registry that the requests produced.
+  obtain ⟨_, -, header⟩ := processBlockHeader_eq headerOk
+  have held := getBuilder_eq_ok_iff.mp read
+  rw [header] at held
+  have old := getBuilder_eq_ok_iff.mp prior
+  rcases (builderRegistryStep_processParentExecutionPayload parentOk).kept_or_joined held with
+    ⟨original, lookup, same⟩ | ⟨-, spent⟩
+  · cases Option.some.inj (lookup.symm.trans old)
+    have address := congrArg Builder.executionAddress same
+    exact pays.trans address
+  · -- Only a position with zero balance could have changed hands.
+    exact absurd (spent builder old).1.1 funded
+
+/-- From Gloas, a block on a full parent records its withdrawals in four parts.
+
+Its builder sweep pays the address that a builder with a nonzero balance had before the block. -/
+theorem getBuildersSweepWithdrawals_address_of_processBlock
+    -- The execution engine, the states before and after the block, and the block.
+    {engine : ExecutionEngine preset fork} {before after : BeaconState preset fork}
+    {block : BeaconBlock preset fork}
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ fork)
+    -- The bid builds on the payload of the parent.
+    (full : (block.body.signedExecutionPayloadBid gloas).message.parentBlockHash =
+      (before.latestExecutionPayloadBid gloas).blockHash)
+    -- Processing the block succeeds.
+    (ok : processBlock config checks engine before block = .ok after) :
+    -- The states after the parent payload and the header, and the four parts in order.
+    ∃ parented headed, ∃ queued partials swept validators : WithdrawalsPart,
+      -- The parent payload runs its requests, including builder top-ups.
+      processParentExecutionPayload config checks before gloas block.body = .ok parented ∧
+      -- The header gives the state that the withdrawals read.
+      processBlockHeader parented block = .ok headed ∧
+      -- Queued builder withdrawals come first.
+      getBuilderWithdrawals headed gloas
+        (headed.nextWithdrawalIndex (Nat.le_trans (by decide) gloas)) #[] = .ok queued ∧
+      -- Pending partial withdrawals follow the queue.
+      getPendingPartialWithdrawals headed (Nat.le_trans (by decide) gloas)
+        queued.withdrawalIndex queued.withdrawals = .ok partials ∧
+      -- The builder sweep reads both earlier parts.
+      getBuildersSweepWithdrawals headed gloas partials.withdrawalIndex
+        (queued.withdrawals ++ partials.withdrawals) = .ok swept ∧
+      -- The validator sweep reads all three.
+      getValidatorsSweepWithdrawals headed (Nat.le_trans (by decide) gloas) swept.withdrawalIndex
+        (queued.withdrawals ++ partials.withdrawals ++ swept.withdrawals) = .ok validators ∧
+      -- The block records exactly these withdrawals for the next payload.
+      (after.payloadExpectedWithdrawals gloas).data =
+        queued.withdrawals ++ partials.withdrawals ++ swept.withdrawals ++ validators.withdrawals ∧
+      -- Each withdrawal of the builder sweep names a builder index, with the builder flag set.
+      ∀ withdrawal ∈ swept.withdrawals,
+        ∃ index, withdrawal.validatorIndex = convertBuilderIndexToValidatorIndex index ∧
+          -- If that position held a builder with a nonzero balance before, it pays that address.
+          ∀ builder, getBuilder before gloas index = .ok builder → builder.balance ≠ 0 →
+            withdrawal.address = builder.executionAddress := by
+  obtain ⟨parented, headed, withdrawn, _, parentOk, headerOk, withdrawalsOk, -, -, recorded⟩ :=
+    payloadExpectedWithdrawals_processBlock gloas ok
+  obtain ⟨_, -, header⟩ := processBlockHeader_eq headerOk
+  -- The parent step records the hash of the payload and keeps the bid that names it.
+  have known : isParentBlockFull headed gloas = true := by
+    have bid : parented.latestExecutionPayloadBid = before.latestExecutionPayloadBid :=
+      (payloadInputs_processParentExecutionPayload parentOk).latestExecutionPayloadBid
+    simp only [header, isParentBlockFull, beq_iff_eq, bid]
+    exact latestBlockHash_of_parentFull parentOk full
+  obtain ⟨expected, found, -, charged⟩ := processWithdrawals_recorded gloas known withdrawalsOk
+  obtain ⟨queued, partials, swept, validators, i1, i2, i3, i4, n1, n2, n3, n4, whole, -,
+    queueOk, -, partialsOk, -, sweptOk, -, validatorsOk⟩ := getExpectedWithdrawals_parts found
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) gloas
+  refine ⟨parented, headed, ⟨queued, i1, n1⟩, ⟨partials, i2, n2⟩, ⟨swept, i3, n3⟩,
+    ⟨validators, i4, n4⟩, parentOk, headerOk, queueOk gloas, partialsOk electra,
+    sweptOk gloas, validatorsOk, ?_, fun _ member =>
+      getBuildersSweepWithdrawals_address_of_processParentExecutionPayload parentOk headerOk
+        (sweptOk gloas) member⟩
+  rw [recorded, charged]
+  exact whole
 
 /-! ## Queued builder withdrawals -/
 
@@ -1051,5 +1180,114 @@ theorem Run.chargedWithdrawals_of_queued
   rw [List.take_take, Nat.min_eq_left most, ← Array.length_toList,
     List.take_append_of_le_length (Nat.min_le_right _ _), ← List.take_eq_take_min] at front
   exact ⟨_, (List.take_sublist _ _).trans charged, front⟩
+
+/-- Split a run at the block on a full parent with zero-based number `n`. -/
+private theorem Run.split_onFullParent
+    -- A run of slots and accepted blocks.
+    {first last : ForkedBeaconState preset} (run : Run config checks first last)
+    -- The run contains more than `n` blocks on a full parent.
+    {n : Nat} (enough : n < run.fullParentCount) :
+    -- The prefix, the step and the suffix make up the given run.
+    ∃ (x y : ForkedBeaconState preset) (pre : Run config checks first x)
+      (step : Step config checks x y) (post : Run config checks y last),
+      run = (pre.snoc step).append post ∧
+      -- Exactly `n` blocks on a full parent precede the step.
+      pre.fullParentCount = n ∧
+      -- The step itself is a block on a full parent.
+      step.onFullParent = true := by
+  induction run with
+  | nil => simp [Run.fullParentCount] at enough
+  | snoc pre step ih =>
+    by_cases earlier : n < pre.fullParentCount
+    · obtain ⟨x, y, start, block, rest, split, count, full⟩ := ih earlier
+      exact ⟨x, y, start, block, rest.snoc step, by rw [split, Run.append], count, full⟩
+    -- Only a block on a full parent can raise the count above `n`.
+    rw [Run.fullParentCount] at enough
+    cases full : step.onFullParent <;> simp [full] at enough
+    · exact absurd enough earlier
+    · exact ⟨_, _, pre, step, .nil, rfl, by omega, full⟩
+
+/-- Locate the charging block, offset and withdrawal index of an initial queue entry.
+
+The run stays within one fork, Gloas or later. -/
+theorem Run.chargedWithdrawal_of_queue_position
+    -- The run stays within one fork from Gloas on.
+    {gloas : .glamsterdam ≤ fork} {first last : BeaconState preset fork}
+    (run : Run config checks { fork, state := first } { fork, state := last })
+    -- The position and the queued builder withdrawal.
+    {i : Nat} {pending : BuilderPendingWithdrawal}
+    -- The initial queue holds this entry at zero-based position `i`.
+    (queued : (first.builderPendingWithdrawals gloas).data.toList[i]? = some pending)
+    -- Enough blocks build on a full parent to reach that position.
+    (enough : i < (preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat - 1) * run.fullParentCount) :
+    -- The charging step splits the given run into a prefix and a suffix, all in the same fork.
+    ∃ (x y : BeaconState preset fork)
+      (pre : Run config checks { fork, state := first } { fork, state := x })
+      (step : Step config checks { fork, state := x } { fork, state := y })
+      (post : Run config checks { fork, state := y } { fork, state := last }),
+      run = (pre.snoc step).append post ∧
+      -- The quotient counts the earlier blocks on a full parent.
+      pre.fullParentCount = i / (preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat - 1) ∧
+      -- The charging block also builds on a full parent.
+      step.onFullParent = true ∧
+      -- The remainder is the offset in the withdrawals that this block charges.
+      ∃ w, step.chargedWithdrawals[i % (preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat - 1)]? =
+          some w ∧
+        -- The withdrawal names the builder, recipient and amount of the entry.
+        PaysBuilderPendingWithdrawal w pending ∧
+        -- The start index, plus the charges of earlier steps (sweeps included), plus the offset.
+        w.index.toNat = nextWithdrawalIndexOrZero { fork, state := first } +
+          (pre.stepList Step.chargedWithdrawals).length +
+            i % (preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat - 1) := by
+  -- Each block on a full parent takes at most this many entries from the queue.
+  set capacity := preset.MAX_WITHDRAWALS_PER_PAYLOAD.toNat - 1
+  have positive : 0 < capacity :=
+    Nat.pos_of_mul_pos_right (Nat.lt_of_le_of_lt (Nat.zero_le i) enough)
+  have reached : i / capacity < run.fullParentCount :=
+    (Nat.div_lt_iff_lt_mul positive).mpr (by rw [Nat.mul_comm]; exact enough)
+  obtain ⟨⟨before, x⟩, ⟨after, y⟩, pre, step, post, split, count, full⟩ :=
+    run.split_onFullParent reached
+  -- The forks along a run never decrease, so both ends of the step are in the same fork.
+  obtain rfl : before = fork := Fork.ctorIdx_injective (Nat.le_antisymm
+    (Nat.le_trans step.chainStep.fork_le (fork_le_of_chainSteps post.chainSteps))
+    (fork_le_of_chainSteps pre.chainSteps))
+  obtain rfl : after = before := Fork.ctorIdx_injective (Nat.le_antisymm
+    (fork_le_of_chainSteps post.chainSteps) step.chainStep.fork_le)
+  refine ⟨x, y, pre, step, post, split, count, full, ?_⟩
+  -- Find the entry in the charged prefix before reading its index.
+  suffices located : ∃ w, step.chargedWithdrawals[i % capacity]? = some w ∧
+      PaysBuilderPendingWithdrawal w pending by
+    obtain ⟨w, atOffset, pays⟩ := located
+    refine ⟨w, atOffset, pays, ?_⟩
+    -- The block counts from the index reached after all charges of the prefix.
+    have indices := congrArg (fun l => l[i % capacity]?) (withdrawalLedger_step step).1
+    rw [List.getElem?_map, atOffset,
+      List.getElem?_range' (List.getElem?_eq_some_iff.mp atOffset).1,
+      (withdrawalLedger_run pre).2.1, Nat.one_mul] at indices
+    exact Option.some.inj indices
+  cases step with
+  | slot => simp [Step.onFullParent] at full
+  | block engine signed due ok =>
+    simp only [Step.onFullParent, gloas, ↓reduceDIte, decide_eq_true_eq] at full
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+    obtain ⟨more, -, paid, within, pays⟩ :=
+      (queueMoves_block (gloas := gloas) blockRun.processedOk).1 full
+    obtain ⟨later, left⟩ := pre.builderPendingWithdrawals_drop_fullParentCount (gloas := gloas)
+    -- Entries added along the prefix or by the parent follow the remaining initial entries.
+    rw [left, count, List.append_assoc] at pays
+    -- Dropping one batch per earlier full parent leaves the entry at the remainder.
+    rw [← Nat.div_add_mod i capacity, ← List.getElem?_drop] at queued
+    have remaining := (List.getElem?_eq_some_iff.mp queued).1
+    rw [← List.getElem?_append_left (l₂ := later ++ more) remaining,
+      ← List.getElem?_take_of_lt (Nat.mod_lt i positive)] at queued
+    -- The queued withdrawals start at offset zero, before partial withdrawals and sweeps.
+    obtain ⟨inside, entry⟩ := List.getElem?_eq_some_iff.mp queued
+    have paidAt : i % capacity < paid.length := pays.length_eq.symm ▸ inside
+    refine ⟨paid[i % capacity], ?_, ?_⟩
+    · have capella : Base.Fork.shapella ≤ _ := Nat.le_trans (by decide) gloas
+      simp only [Step.chargedWithdrawals, capella, gloas, ↓reduceDIte, full, ↓reduceIte]
+      exact List.getElem?_eq_some_iff.mpr ⟨_, (within.getElem paidAt).symm⟩
+    · rw [← entry]
+      exact pays.get paidAt inside
 
 end EthLib.Consensus
