@@ -135,7 +135,7 @@ A caller on a reached run discharges the premise through `Run.attestingSetsWellF
 
 That needs the lookahead bound.
 
-`Run.omitted_le_nonExitOmitted` does not need the premise. -/
+`Run.omitted_le_attesterOmitted` does not need the premise. -/
 theorem Run.activated_of_source {config : Config} {checks : SignatureChecks}
     {source state : BeaconState preset fork} (pq : .pq ≤ fork)
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩) {S : Finset ValidatorIndex}
@@ -162,7 +162,7 @@ theorem Run.activated_of_source {config : Config} {checks : SignatureChecks}
 
 It is 0 before PQ, and 0 when the source does not hold that set.
 
-`nonExitOmitted` reads it at `c` and `c + 1` for the redrawn voters.
+`attesterOmitted` reads it at `c` and `c + 1` for the redrawn voters.
 
 `staleCharge` (`MarginDrift.lean`) reads it at the same two epochs.
 
@@ -435,7 +435,7 @@ From PQ that is a premise, not a consequence of attesting-set membership on an a
 
 On a reached run it follows from `Run.attestingSetsWellFormed`, with the lookahead bound.
 
-`Run.omitted_le_nonExitOmitted` does not need it. -/
+`Run.omitted_le_attesterOmitted` does not need it. -/
 theorem Run.stake_exitedBy_le {config : Config} {checks : SignatureChecks}
     {source state : BeaconState preset fork} (pq : .pq ≤ fork)
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩) {S : Finset ValidatorIndex}
@@ -558,9 +558,11 @@ The reserves are `opening` (`RunCoreOpeningWithin`) and `churn` (`RunCoreChurnWi
 
 They are also `departed` (`RunCoreDepartedWithin`) and `fall` (`RunUpdateFallWithin`).
 
-This is the term of `omitted ≤ exitReserveWithin + nonExitOmitted`.
+It counts every attester of the source, in its core or its orbit (`Run.omitted_le_attesterOmitted`).
 
-Despite its name it bounds every omission, exits included (`Run.omitted_le_nonExitOmitted`).
+From PQ the fork choice counts the core alone, so the fast confirmation rule reads `nonExitOmitted`.
+
+It bounds every omission, exits included.
 
 Each of the window's two updates removes at most its opening balance, churn and departed stake.
 
@@ -568,10 +570,8 @@ The departed stake counts twice: once as voters that leave, once as budget that 
 
 Carrying that to the source's weights costs the fall.
 
-It is 0 before PQ, where every omission is an exit.
-
-So readers keep their pre-PQ text through `nonExitOmitted_of_lt`. -/
-def nonExitOmitted (source : BeaconState preset fork) (opening churn departed fall : ℕ) : ℕ :=
+It is 0 before PQ, where every omission is an exit. -/
+def attesterOmitted (source : BeaconState preset fork) (opening churn departed fall : ℕ) : ℕ :=
   if .pq ≤ fork then
     turnoverNext source + orbitStakeAt source (getCurrentEpoch source) +
       orbitStakeAt source (getCurrentEpoch source + 1) +
@@ -579,11 +579,11 @@ def nonExitOmitted (source : BeaconState preset fork) (opening churn departed fa
   else 0
 
 /-- Before PQ there is no non-exit omission. -/
-theorem nonExitOmitted_of_lt (before : fork < .pq) (source : BeaconState preset fork)
+theorem attesterOmitted_of_lt (before : fork < .pq) (source : BeaconState preset fork)
     (opening churn departed fall : ℕ) :
-    nonExitOmitted source opening churn departed fall = 0 := by
+    attesterOmitted source opening churn departed fall = 0 := by
   have late : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
-  simp only [nonExitOmitted, late, ↓reduceIte]
+  simp only [attesterOmitted, late, ↓reduceIte]
 
 /-! ## The core chain of the window -/
 
@@ -932,7 +932,7 @@ It reads the set of `E + 1` that the state at `E` holds.
 
 The result of its slot holds the set of `E + 2` that it writes.
 
-What it removes from source voters in the core it reads is at most its share of `nonExitOmitted`.
+What it removes from source voters in the core it reads is at most its share of `attesterOmitted`.
 -/
 private theorem Run.windowUpdate {config : Config} {checks : SignatureChecks}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
@@ -985,7 +985,7 @@ private theorem Run.windowUpdate {config : Config} {checks : SignatureChecks}
 
 A state that a run from the source reaches at an epoch `e` of the window `c .. c + 3` omits little.
 
-It omits at most `nonExitOmitted` of the source's voters there, with the window's run reserves.
+It omits at most `attesterOmitted` of the source's voters there, with the window's run reserves.
 - At `c` the state holds the source's set.
 - At `c + 1` it holds the set that the source holds for it, which omits the turnover.
 - At `c + 2` and `c + 3`, a voter of the source's set of `c + 1` is in its orbit, or in its core.
@@ -995,9 +995,9 @@ Every omission counts here, exits included.
 
 An exiting core voter leaves the candidates, and the departed reserve pays for it.
 
-So the bound implies `omitted ≤ exitReserveWithin + nonExitOmitted`.
+So the bound implies `omitted ≤ exitReserveWithin + attesterOmitted`.
 -/
-theorem Run.omitted_le_nonExitOmitted {config : Config} {checks : SignatureChecks}
+theorem Run.omitted_le_attesterOmitted {config : Config} {checks : SignatureChecks}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
     (pq : .pq ≤ fork) {source state : BeaconState preset fork}
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩)
@@ -1015,13 +1015,13 @@ theorem Run.omitted_le_nonExitOmitted {config : Config} {checks : SignatureCheck
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
     stake (fun v => balanceAt source v.toNat)
         {v ∈ sourceVoters source | v ∉ getActiveValidatorIndices state e} ≤
-      nonExitOmitted source opening churn departed fall := by
+      attesterOmitted source opening churn departed fall := by
   obtain ⟨next, nextOk⟩ := nextHeld
-  have total : nonExitOmitted source opening churn departed fall =
+  have total : attesterOmitted source opening churn departed fall =
       turnoverNext source + orbitStakeAt source (getCurrentEpoch source) +
         orbitStakeAt source (getCurrentEpoch source + 1) +
         2 * (opening + churn + 2 * departed + fall) := by
-    simp only [nonExitOmitted, pq, ↓reduceIte]
+    simp only [attesterOmitted, pq, ↓reduceIte]
   rw [total]
   subst atState
   have eLt := (getCurrentEpoch state).toNat_lt
@@ -1129,10 +1129,10 @@ theorem Run.omitted_le_nonExitOmitted {config : Config} {checks : SignatureCheck
 
 The voters are those of `c` and `c + 1`, and the state's epoch `e` is from `c + 1` to `c + 3`.
 
-Those that the state omits from its set of `e` weigh at most `nonExitOmitted`.
+Those that the state omits from its set of `e` weigh at most `attesterOmitted`.
 
 That set alone is the reference of a full epoch of a PQ committee window. -/
-theorem Run.windowOmittedAt_le_nonExitOmitted {config : Config} {checks : SignatureChecks}
+theorem Run.windowOmittedAt_le_attesterOmitted {config : Config} {checks : SignatureChecks}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
     (pq : .pq ≤ fork) {source state : BeaconState preset fork}
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩)
@@ -1150,13 +1150,13 @@ theorem Run.windowOmittedAt_le_nonExitOmitted {config : Config} {checks : Signat
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
     stake (fun v => balanceAt source v.toNat)
         {v ∈ windowVoters source | v ∉ getActiveValidatorIndices state e} ≤
-      nonExitOmitted source opening churn departed fall := by
+      attesterOmitted source opening churn departed fall := by
   obtain ⟨next, nextOk⟩ := nextHeld
-  have total : nonExitOmitted source opening churn departed fall =
+  have total : attesterOmitted source opening churn departed fall =
       turnoverNext source + orbitStakeAt source (getCurrentEpoch source) +
         orbitStakeAt source (getCurrentEpoch source + 1) +
         2 * (opening + churn + 2 * departed + fall) := by
-    simp only [nonExitOmitted, pq, ↓reduceIte]
+    simp only [attesterOmitted, pq, ↓reduceIte]
   rw [total]
   subst atState
   have eLt := (getCurrentEpoch state).toNat_lt
@@ -1262,7 +1262,7 @@ theorem Run.windowOmittedAt_le_nonExitOmitted {config : Config} {checks : Signat
 
 The voters are those of `c` and `c + 1` (`windowVoters`).
 
-Those that a reached state omits from its sets of `e` and `e + 1` weigh at most `nonExitOmitted`.
+Those that a reached state omits from its sets of `e` and `e + 1` weigh at most `attesterOmitted`.
 
 The run reserves are the same.
 
@@ -1272,8 +1272,8 @@ At `c` the state holds both sets of the source.
 
 From `c + 1` on, it bounds omission from the set of `e` alone.
 
-`Run.omitted_le_nonExitOmitted` does the same. -/
-theorem Run.windowOmitted_le_nonExitOmitted {config : Config} {checks : SignatureChecks}
+`Run.omitted_le_attesterOmitted` does the same. -/
+theorem Run.windowOmitted_le_attesterOmitted {config : Config} {checks : SignatureChecks}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
     (pq : .pq ≤ fork) {source state : BeaconState preset fork}
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩)
@@ -1292,7 +1292,7 @@ theorem Run.windowOmitted_le_nonExitOmitted {config : Config} {checks : Signatur
     stake (fun v => balanceAt source v.toNat)
         {v ∈ windowVoters source | v ∉ getActiveValidatorIndices state e ∧
           v ∉ getActiveValidatorIndices state (e + 1)} ≤
-      nonExitOmitted source opening churn departed fall := by
+      attesterOmitted source opening churn departed fall := by
   obtain ⟨next, nextOk⟩ := nextHeld
   subst atState
   -- The epoch of the state is `c`, or from `c + 1` on.
@@ -1325,7 +1325,7 @@ theorem Run.windowOmitted_le_nonExitOmitted {config : Config} {checks : Signatur
       fun v member => by
         obtain ⟨inW, gone, -⟩ := Finset.mem_filter.mp member
         exact Finset.mem_filter.mpr ⟨inW, gone⟩) ?_
-    exact Run.windowOmittedAt_le_nonExitOmitted lookahead three pq run ⟨next, nextOk⟩ rfl onward
+    exact Run.windowOmittedAt_le_attesterOmitted lookahead three pq run ⟨next, nextOk⟩ rfl onward
       high room openings churns departs falls sized nodup
 
 /-! ## The core-to-core form -/
@@ -1348,6 +1348,31 @@ def coreTurnoverNext (source : BeaconState preset fork) : ℕ :=
         {v ∈ now.core.data.toList.toFinset | v ∉ next.core.data.toList}
     | _, _ => 0
   else 0
+
+/-- The source's core omissions over the near window `c .. c + 3`, with the window's run reserves.
+
+From PQ the fork choice counts only the core of the source, so no orbit stake is charged here.
+
+`coreTurnoverNext` pays for a core member of `c` that the core of `c + 1` lacks.
+
+The two updates of the window pay for the rest: opening balance, churn, departed stake and fall.
+
+It bounds every core omission, exits included (`Run.coreOmittedAt_le_nonExitOmitted`).
+
+It is 0 before PQ, where every omission is an exit.
+
+So readers keep their pre-PQ text through `nonExitOmitted_of_lt`. -/
+def nonExitOmitted (source : BeaconState preset fork) (opening churn departed fall : ℕ) : ℕ :=
+  if .pq ≤ fork then
+    coreTurnoverNext source + 2 * (opening + churn + 2 * departed + fall)
+  else 0
+
+/-- Before PQ there is no non-exit omission. -/
+theorem nonExitOmitted_of_lt (before : fork < .pq) (source : BeaconState preset fork)
+    (opening churn departed fall : ℕ) :
+    nonExitOmitted source opening churn departed fall = 0 := by
+  have late : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [nonExitOmitted, late, ↓reduceIte]
 
 /-- **The near window bound, core to core, for stale reads.**
 
@@ -1488,6 +1513,50 @@ theorem Run.coreOmitted_le {config : Config} {checks : SignatureChecks}
       have := union (S.filter (· ∉ written.core.data.toList))
         (S'.filter (· ∉ final.core.data.toList))
       omega
+
+/-- **The near window bound for the core of the source, against a whole set.**
+
+A run from the source reaches a state at an epoch `e` of the window `c .. c + 3`.
+
+The part of the source's core outside the state's set of `e` weighs at most `nonExitOmitted`.
+
+A core member that the later draw puts in the orbit still attests, so it is not omitted. -/
+theorem Run.coreOmittedAt_le_nonExitOmitted {config : Config} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {source state : BeaconState preset fork}
+    (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩)
+    -- The source holds the sets of the window of its epoch, so each state of the run does.
+    (ring : RingHolds source (getCurrentEpoch source).toNat)
+    {now : AttestingSet preset}
+    (nowOk : getAttestingSet source pq (getCurrentEpoch source) = .ok now)
+    {e : Epoch} (atState : getCurrentEpoch state = e)
+    (low : (getCurrentEpoch source).toNat ≤ e.toNat)
+    (high : e.toNat ≤ (getCurrentEpoch source).toNat + 3)
+    -- The window's epochs fit 64 bits.
+    (room : (getCurrentEpoch source).toNat + 3 < 2 ^ 64)
+    {opening churn departed fall : ℕ}
+    (openings : RunCoreOpeningWithin config checks source opening)
+    (churns : RunCoreChurnWithin config checks source churn)
+    (departs : RunCoreDepartedWithin config checks source departed)
+    (falls : RunUpdateFallWithin config checks source fall)
+    (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
+    stake (fun v => balanceAt source v.toNat)
+        {v ∈ now.core.data.toList.toFinset | v ∉ getActiveValidatorIndices state e} ≤
+      nonExitOmitted source opening churn departed fall := by
+  subst atState
+  have c1 : (getCurrentEpoch source + 1).toNat = (getCurrentEpoch source).toNat + 1 := by
+    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+  obtain ⟨next, nextOk⟩ := (ring pq (getCurrentEpoch source + 1)).mpr ⟨by omega, by omega⟩
+  obtain ⟨final, finalOk⟩ := (run.ringHolds lookahead three ring pq (getCurrentEpoch state)).mpr
+    ⟨Nat.le_succ _, Nat.le_succ _⟩
+  have core := Run.coreOmitted_le lookahead three pq run nowOk nextOk finalOk low high room
+    openings churns departs falls sized nodup
+  simp only [nonExitOmitted, pq, ↓reduceIte]
+  refine Nat.le_trans (stake_mono (w := fun v : ValidatorIndex => balanceAt source v.toNat)
+    fun v member => ?_) core
+  obtain ⟨inCore, gone⟩ := Finset.mem_filter.mp member
+  exact Finset.mem_filter.mpr ⟨inCore, fun stays =>
+    gone ((mem_getActiveValidatorIndices_of_held pq finalOk).mpr (.inl stays))⟩
 
 /-! ## The window to `c + 4`
 
@@ -1633,10 +1702,10 @@ private theorem Run.chainTo {config : Config} {checks : SignatureChecks}
 
 /-- The source's omissions over the window `c .. c + 4`, with three update budgets.
 
-It is `nonExitOmitted` with the budgets of the updates at the end of `c`, `c + 1` and `c + 2`.
+It is `attesterOmitted` with the budgets of the updates at the end of `c`, `c + 1` and `c + 2`.
 
 It is 0 before PQ. -/
-def nonExitOmittedFour (source : BeaconState preset fork) (opening churn departed fall : ℕ) :
+def attesterOmittedFour (source : BeaconState preset fork) (opening churn departed fall : ℕ) :
     ℕ :=
   if .pq ≤ fork then
     turnoverNext source + orbitStakeAt source (getCurrentEpoch source) +
@@ -1645,11 +1714,11 @@ def nonExitOmittedFour (source : BeaconState preset fork) (opening churn departe
   else 0
 
 /-- Before PQ there is no non-exit omission. -/
-theorem nonExitOmittedFour_of_lt (before : fork < .pq) (source : BeaconState preset fork)
+theorem attesterOmittedFour_of_lt (before : fork < .pq) (source : BeaconState preset fork)
     (opening churn departed fall : ℕ) :
-    nonExitOmittedFour source opening churn departed fall = 0 := by
+    attesterOmittedFour source opening churn departed fall = 0 := by
   have late : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt before
-  simp only [nonExitOmittedFour, late, ↓reduceIte]
+  simp only [attesterOmittedFour, late, ↓reduceIte]
 
 /-- At `c` a reached state holds the source's sets of `c` and `c + 1`. -/
 private theorem Run.sets_at_start {config : Config} {checks : SignatureChecks}
@@ -1663,8 +1732,8 @@ private theorem Run.sets_at_start {config : Config} {checks : SignatureChecks}
 
 /-- **The near window bound to `c + 4` from PQ**.
 
-It is `Run.omitted_le_nonExitOmitted` over one more epoch and one more update. -/
-theorem Run.omitted_le_nonExitOmittedFour {config : Config} {checks : SignatureChecks}
+It is `Run.omitted_le_attesterOmitted` over one more epoch and one more update. -/
+theorem Run.omitted_le_attesterOmittedFour {config : Config} {checks : SignatureChecks}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
     (pq : .pq ≤ fork) {source state : BeaconState preset fork}
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩)
@@ -1682,13 +1751,13 @@ theorem Run.omitted_le_nonExitOmittedFour {config : Config} {checks : SignatureC
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
     stake (fun v => balanceAt source v.toNat)
         {v ∈ sourceVoters source | v ∉ getActiveValidatorIndices state e} ≤
-      nonExitOmittedFour source opening churn departed fall := by
+      attesterOmittedFour source opening churn departed fall := by
   obtain ⟨next, nextOk⟩ := nextHeld
-  have total : nonExitOmittedFour source opening churn departed fall =
+  have total : attesterOmittedFour source opening churn departed fall =
       turnoverNext source + orbitStakeAt source (getCurrentEpoch source) +
         orbitStakeAt source (getCurrentEpoch source + 1) +
         3 * (opening + churn + 2 * departed + fall) := by
-    simp only [nonExitOmittedFour, pq, ↓reduceIte]
+    simp only [attesterOmittedFour, pq, ↓reduceIte]
   rw [total]
   subst atState
   rcases Nat.lt_or_ge (getCurrentEpoch state).toNat ((getCurrentEpoch source).toNat + 1) with
@@ -1716,8 +1785,8 @@ theorem Run.omitted_le_nonExitOmittedFour {config : Config} {checks : SignatureC
 
 /-- **The near window bound to `c + 4` over the voters of a fresh source**.
 
-It is `Run.windowOmitted_le_nonExitOmitted` over one more epoch and one more update. -/
-theorem Run.windowOmitted_le_nonExitOmittedFour {config : Config} {checks : SignatureChecks}
+It is `Run.windowOmitted_le_attesterOmitted` over one more epoch and one more update. -/
+theorem Run.windowOmitted_le_attesterOmittedFour {config : Config} {checks : SignatureChecks}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
     (pq : .pq ≤ fork) {source state : BeaconState preset fork}
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩)
@@ -1736,13 +1805,13 @@ theorem Run.windowOmitted_le_nonExitOmittedFour {config : Config} {checks : Sign
     stake (fun v => balanceAt source v.toNat)
         {v ∈ windowVoters source | v ∉ getActiveValidatorIndices state e ∧
           v ∉ getActiveValidatorIndices state (e + 1)} ≤
-      nonExitOmittedFour source opening churn departed fall := by
+      attesterOmittedFour source opening churn departed fall := by
   obtain ⟨next, nextOk⟩ := nextHeld
-  have total : nonExitOmittedFour source opening churn departed fall =
+  have total : attesterOmittedFour source opening churn departed fall =
       turnoverNext source + orbitStakeAt source (getCurrentEpoch source) +
         orbitStakeAt source (getCurrentEpoch source + 1) +
         3 * (opening + churn + 2 * departed + fall) := by
-    simp only [nonExitOmittedFour, pq, ↓reduceIte]
+    simp only [attesterOmittedFour, pq, ↓reduceIte]
   rw [total]
   subst atState
   rcases Nat.lt_or_ge (getCurrentEpoch state).toNat ((getCurrentEpoch source).toNat + 1) with

@@ -475,16 +475,17 @@ Each slot of the epoch reads its committees in a source that agrees with it.
 
 The prefix's committees then hold the reference's set of the epoch.
 
-A counted member that the prefix lacks is a window voter outside that set.
+A counted member that the prefix lacks is a core member of the source outside that set.
 
-`Run.windowOmittedAt_le_nonExitOmitted` bounds those.
+`Run.coreOmittedAt_le_nonExitOmitted` bounds those.
 
 The pre-PQ clause holds vacuously. -/
 private theorem windowExitBoundWith_of_pq {config : Config} {checks : SignatureChecks}
     (store : Store preset fork) (source : BeaconState preset fork) (head : Root) (first last : Slot)
     (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
-    (nextHeld : ∃ next, getAttestingSet source pq (getCurrentEpoch source + 1) = .ok next)
+    -- The source holds the sets of the window of its epoch.
+    (sourceRing : RingHolds source (getCurrentEpoch source).toNat)
     (room : (getCurrentEpoch source).toNat + 3 < 2 ^ 64)
     {opening churn departed fall : ℕ}
     (openings : RunCoreOpeningWithin config checks source opening)
@@ -551,16 +552,19 @@ private theorem windowExitBoundWith_of_pq {config : Config} {checks : SignatureC
   obtain ⟨reference, referenceOk, -⟩ := exists_slotShufflingSource_committees pq startRead
   obtain ⟨⟨run⟩, atReference, lowEpoch, highEpoch, agree⟩ :=
     near epoch _ reference low (by omega) startOk referenceOk
+  obtain ⟨now, nowOk⟩ := (sourceRing pq (getCurrentEpoch source)).mpr ⟨by omega, by omega⟩
   refine Nat.le_trans (stake_mono (w := fun v : ValidatorIndex => balanceAt source v.toNat)
-    (T := {v ∈ windowVoters source | v ∉ getActiveValidatorIndices reference epoch}) ?_)
-    (Run.windowOmittedAt_le_nonExitOmitted lookahead three pq run nextHeld atReference lowEpoch
-      highEpoch room openings churns departs falls sized nodup)
-  -- A counted member that the prefix lacks is a window voter outside the reference's set.
+    (T := {v ∈ now.core.data.toList.toFinset | v ∉ getActiveValidatorIndices reference epoch}) ?_)
+    (Run.coreOmittedAt_le_nonExitOmitted lookahead three pq run sourceRing nowOk atReference
+      (by omega) highEpoch room openings churns departs falls sized nodup)
+  -- A counted member that the prefix lacks is a core member outside the reference's set.
   intro v member
   rw [Finset.mem_sdiff, Store.mem_countedMembers, Store.mem_countedMembers] at member
   obtain ⟨⟨-, held, voter⟩, notCounted⟩ := member
   obtain ⟨indices, read, inside⟩ := voter pq
-  refine Finset.mem_filter.mpr ⟨mem_windowVoters_of_getForkChoiceIndices pq read inside,
+  obtain ⟨set, setOk, rfl⟩ := getForkChoiceIndices_cases pq read
+  obtain rfl : now = set := Except.ok.inj (nowOk.symm.trans setOk)
+  refine Finset.mem_filter.mpr ⟨List.mem_toFinset.mpr inside,
     fun active => notCounted ⟨?_, held, voter⟩⟩
   exact Store.mem_getCommitteesBetweenSlots_of_attesting pq positive membersOk low high
     (fun slot shuffled _ _ inEpoch sourceOk => agree slot shuffled inEpoch sourceOk) active
@@ -915,16 +919,12 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
       receiver same sourceOk parentOk onChain descends
   have forward := e.forwardReachableWith
     (fun a ha => (start a ha) ▸ Store.ForwardReachableWith.anchor anchored) k w receiver
-  -- The source holds the window of its epoch, so its set of `c + 1`.
+  -- The source holds the window of its epoch, so each state of a run from it does.
   have sourceRing := (e.reachable (fun a ha => (start a ha) ▸ Store.Reachable.anchor anchored)
     n u caller).ringHolds_of_checkpointState window anchorRing
     (Store.checkpointState_ok_iff.mp sourceOk)
-  have nextHeld : ∃ next, getAttestingSet source pq (getCurrentEpoch source + 1) = .ok next := by
-    have next : (getCurrentEpoch source + 1).toNat = (getCurrentEpoch source).toNat + 1 := by
-      rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by rw [sourceEpoch]; omega)]
-    exact (sourceRing pq _).mpr ⟨by omega, by omega⟩
   refine windowExitBoundWith_of_pq _ source head.root first finish pq window.lookahead window.three
-    positive nextHeld (by rw [sourceEpoch]; omega) openings churns departs falls sourceSized
+    positive sourceRing (by rw [sourceEpoch]; omega) openings churns departs falls sourceSized
     sourceNodup
     ?_
   intro epoch epochStart reference firstLe lastLe startOk referenceOk
