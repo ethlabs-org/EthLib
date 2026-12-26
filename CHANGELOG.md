@@ -12,7 +12,7 @@ Not yet released.
 The theorems from PQ asked for an anchor after the Izar fork epoch.
 The upgrade updates every effective balance, so they hold for an anchor in that epoch too.
 Each new statement gives its old one.
-A caller drops the argument `upgraded`.
+Callers of these theorems drop the argument `upgraded`.
 
 - Changed: the headlines from PQ in `FastConfirmationSafety.lean` and `FastConfirmationUncharged.lean`, `Execution.quorumDriftWithin_of_pq` and its `_of_genesisRoom` form, `PinMove.pinBalanceDriftWithin_of_pq` and `pinJointWithin_of_run` lose `upgraded`.
 - Changed: `justifiedPinnedAt_of_setting.mainnet` and `justifiedPinnedAt_of_setting.minimal` lose `upgraded` too.
