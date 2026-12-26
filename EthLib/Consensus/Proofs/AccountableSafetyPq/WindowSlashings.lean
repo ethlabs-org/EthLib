@@ -1896,20 +1896,21 @@ theorem window_arith {c W F U reg fund RS late held seats : Nat} (cW : c ≤ W) 
 A pass pays `7 / 8` of its epoch's charge, and the proposers `1 / 8` of each list they drop.
 
 The end holds two lists, each charged in full here. -/
-theorem rewards_arith {R B r c : Nat} {p D Y : Nat → Nat}
+theorem rewards_arith {R B r c E1 E2 : Nat} {p D Y : Nat → Nat}
     (rewards : R ≤ B + ∑ k ∈ Finset.range c, p k)
-    (proposers : B * 448 ≤ D c + D (c + 1) + ∑ k ∈ Finset.range c, D k)
-    (passes : ∀ k, p k * r ≤ 7 * Y k / 8) (drops : ∀ k, D k * r ≤ 56 * Y k) :
+    (proposers : B * 448 ≤ E1 + E2 + ∑ k ∈ Finset.range c, D k)
+    (passes : ∀ k, p k * r ≤ 7 * Y k / 8) (drops : ∀ k, D k * r ≤ 56 * Y k)
+    (end1 : E1 * r ≤ 56 * Y c) (end2 : E2 * r ≤ 56 * Y (c + 1)) :
     R * r ≤ ∑ k ∈ Finset.range (c + 2), Y k := by
   have passSum : (∑ k ∈ Finset.range c, p k) * r ≤ 7 * (∑ k ∈ Finset.range c, Y k) / 8 := by
     rw [Finset.sum_mul]
     refine (Finset.sum_le_sum fun k _ => passes k).trans ?_
     refine (Apriori.Internal.sum_div_le _ _ _).trans (Nat.div_le_div_right ?_)
     rw [Finset.mul_sum]
-  have dropSum : (D c + D (c + 1) + ∑ k ∈ Finset.range c, D k) * r ≤
+  have dropSum : (E1 + E2 + ∑ k ∈ Finset.range c, D k) * r ≤
       56 * (Y c + Y (c + 1) + ∑ k ∈ Finset.range c, Y k) := by
     rw [Nat.add_mul, Nat.add_mul, Finset.sum_mul, Nat.mul_add, Nat.mul_add, Finset.mul_sum]
-    exact Nat.add_le_add (Nat.add_le_add (drops c) (drops (c + 1)))
+    exact Nat.add_le_add (Nat.add_le_add end1 end2)
       (Finset.sum_le_sum fun k _ => drops k)
   have blocks : B * r ≤ (Y c + Y (c + 1) + ∑ k ∈ Finset.range c, Y k) / 8 := by
     refine (Nat.le_div_iff_mul_le (by decide)).mpr ?_
@@ -1924,5 +1925,50 @@ theorem rewards_arith {R B r c : Nat} {p D Y : Nat → Nat}
     exact Nat.mul_le_mul_right r rewards
   rw [Finset.sum_range_succ, Finset.sum_range_succ]
   omega
+
+/-- One epoch pass's reward price, times the root, is at most `7 / 8` of its epoch's charge. -/
+theorem epochRewardPrice_mul_root_le (E O T U : Nat) :
+    epochRewardPrice preset E O T U * T.sqrt ≤
+      7 * (preset.BASE_REWARD_FACTOR.toNat * E +
+        (U - 1) * (preset.BASE_REWARD_FACTOR.toNat * O)) / 8 := by
+  unfold epochRewardPrice
+  rw [Nat.add_mul, Nat.mul_assoc]
+  have first := flagRewardPrice_mul_root_le (preset := preset) E T
+  have second := Nat.mul_le_mul_left (U - 1) (flagRewardPrice_mul_root_le (preset := preset) O T)
+  have inner := Nat.mul_div_le_mul_div_assoc (U - 1)
+    (7 * (preset.BASE_REWARD_FACTOR.toNat * O)) 8
+  have spread : 7 * (preset.BASE_REWARD_FACTOR.toNat * E +
+      (U - 1) * (preset.BASE_REWARD_FACTOR.toNat * O)) =
+      7 * (preset.BASE_REWARD_FACTOR.toNat * E) +
+        (U - 1) * (7 * (preset.BASE_REWARD_FACTOR.toNat * O)) := by ring
+  rw [spread]
+  generalize (U - 1) * (7 * (preset.BASE_REWARD_FACTOR.toNat * O)) = Q at inner ⊢
+  generalize (U - 1) * (flagRewardPrice preset O T * T.sqrt) = Z at second ⊢
+  generalize (U - 1) * (7 * (preset.BASE_REWARD_FACTOR.toNat * O) / 8) = Z' at second inner
+  generalize flagRewardPrice preset E T * T.sqrt = X at first ⊢
+  generalize preset.BASE_REWARD_FACTOR.toNat * E = P at first ⊢
+  omega
+
+/-- One drop, times the root, is at most 56 times its epoch's charge. -/
+theorem ringDrop_mul_root_le (config : Config) (x : ForkedBeaconState preset) (px : .pq ≤ x.fork)
+    (W A T U F e : Nat) :
+    ringDrop config preset x px W A T U F e * T.sqrt ≤
+      56 * (preset.BASE_REWARD_FACTOR.toNat * ((stakeSeen config x px).registry + F) +
+        (U - 1) * (preset.BASE_REWARD_FACTOR.toNat *
+          (ringSeatPrice config preset x px W A e + F))) := by
+  unfold ringDrop
+  have weight : flagWeightTotal Fork.pq = 56 := by decide
+  rw [weight]
+  have first := balanceRewardAt_mul_root_le (preset := preset) T
+    ((stakeSeen config x px).registry + F)
+  have second := Nat.mul_le_mul_left (U - 1) (balanceRewardAt_mul_root_le (preset := preset) T
+    (ringSeatPrice config preset x px W A e + F))
+  calc (balanceRewardAt preset T ((stakeSeen config x px).registry + F) +
+          (U - 1) * balanceRewardAt preset T (ringSeatPrice config preset x px W A e + F)) * 56 *
+        T.sqrt
+      = 56 * (balanceRewardAt preset T ((stakeSeen config x px).registry + F) * T.sqrt +
+          (U - 1) * (balanceRewardAt preset T (ringSeatPrice config preset x px W A e + F) *
+            T.sqrt)) := by ring
+    _ ≤ _ := Nat.mul_le_mul_left _ (Nat.add_le_add first second)
 
 end EthLib.Consensus.DirectSafety
