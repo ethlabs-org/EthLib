@@ -11,9 +11,11 @@ From PQ the direct-safety drift reads the core.
 
 This file bounds what each update displaces up to any horizon, from the core's spend.
 
-A slashed member keeps its seat until its exit epoch, and a departure funds nothing.
+A slashing alone does not remove a member, and a departure frees no budget.
 
-So no term here charges the stake that departs, and exits are left to the caller.
+So no term here charges the stake that departs.
+
+The bound leaves out the members inactive at the epoch written.
 
 Each update spends the entry budget it opens with, so the budget left at its end opens the next.
 
@@ -76,11 +78,11 @@ theorem UpdateInputUpTo.nodup {config : Config} {checks : SignatureChecks}
 
 The budget is the entry balance that it opens with and its churn, less the balance that it keeps.
 
-A core member leaves only by its exit or by displacement, slashed or not.
+A core member that the update drops was displaced, or is inactive at the epoch written.
 
-So the bound counts the members that leave while still active at the epoch written.
+The bound counts the displaced ones, slashed or not.
 
-An exit frees no budget, and the statement leaves the exiting members out.
+A departure frees no budget, and the statement leaves the inactive members out.
 
 Carrying the stake to the source's weights costs the fall. -/
 theorem UpdateInputUpTo.removed_carry_le {config : Config} {checks : SignatureChecks}

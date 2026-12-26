@@ -14826,7 +14826,7 @@ Before PQ the statement is unchanged.
 ## PQ root viability is conditional on bounded core drift
 
 The caller supplies `QuorumDriftWithin` for the current core totals and the same target voters at both endpoints.
-[CoreDrift](EthLib/Consensus/Proofs/ForkChoice/FastConfirmation/CoreDrift.lean) prices displacements under two run assumptions, on the churn and on the balance fall; exits and retained balance gains remain unbounded by those assumptions.
+[CoreDrift](EthLib/Consensus/Proofs/ForkChoice/FastConfirmation/CoreDrift.lean) prices displacements under two run assumptions, on the churn and on the balance fall; the members inactive at the epoch written and retained balance gains remain unbounded by those assumptions.
 `TargetIncluded` uses two thirds of the current core at PQ and requires target-core signers.
 With active stake 96, core stake 48 and signed stake 32, the core threshold holds at equality while the active threshold fails.
 Before PQ the inclusion condition is unchanged.
@@ -14837,10 +14837,12 @@ At mainnet's Izar maximum the opening is at most 24,576 ETH and the churn at mos
 Thus one update displaces at most 13,312 ETH plus the fall, ignoring the nonnegative closing budget.
 
 **No term charges the stake that departs.**
-The core rule keeps a slashed member until its exit epoch, and a departure frees no budget for others.
-So a slashing removes nobody from the core before the exit that it books, and the bound needs no allowance for slashed stake.
-It leaves out the members that are inactive at the epoch written, which reached their exit epoch, so a caller must bound those exits itself.
-From PQ an exit booked after a state lands later than the current epoch plus `MAX_SEED_LOOKAHEAD`, so up to that epoch the state already shows every exit.
+The core rule tests a member's activity, not its slashed flag, and a departure frees no entry budget.
+So a slashing alone does not remove a member, though the update can still displace it before its exit, like any other member.
+The bound counts that displacement and needs no allowance for slashed stake that leaves.
+The penalties of a slashed voter still count in the balance fall.
+It leaves out every member that is inactive at the epoch written, so a bound on the total turnover must add those separately.
+For a validator active at a state, `Run.exit_of_exitedBy` helps: if a run from that state shows it exited by an epoch up to the current one plus `MAX_SEED_LOOKAHEAD`, the state already held that exit.
 
 The 13,312 ETH do not bound the increase in effective balance of validators that stay in the core.
 If one retained nonvoter gains `x` and all other balances and the core stay fixed, removals and forward fall are zero, but the drift inequality needs `2*x` of reserve.
