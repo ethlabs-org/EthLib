@@ -292,7 +292,9 @@ new: coreTurnoverNext source + 2 · (opening + churn + 2 · departed + fall)
 
 ### How much dishonest stake the premises allow
 
-**The last slot of an epoch allows between about 17.4% and 20.0% dishonest stake.**
+**In this epoch, dishonest stake spread evenly over the slots may reach between about 23.4% and 24.8% of the core.**
+That takes the joint target count of the last part of this section.
+The shares of the target count before it are those of `TargetCountBounds`, whose last slot allowed between about 17.4% and 20.0%.
 The figures here are for mainnet epoch 498,453 (25 December 2026), with Izar's rules applied to its validators.
 They are arithmetic from the Lean definitions, not Lean results.
 Two premises of a confirming call hold the dishonest stake below 25%.
@@ -302,8 +304,8 @@ It allows about 9.4% in the mean slot of this epoch, with an empty entry carry, 
 With the core alone it allows 24.85% there, and about 22.0% to 22.2% while an entrant waits with the largest entry carry below.
 The tied validators below take it to about 23.4% at the lowest.
 
-**The target count is the lower limit late in an epoch.**
-`TargetCountBounds` is needed for a call at every slot except the first of an epoch.
+**With separate bounds, the target count is the lower limit late in an epoch.**
+`TargetCountBounds` was needed for a call at every slot except the first of an epoch.
 The share that it allows is 25% − `pinReserve` / (3 × the core stake still to vote).
 The reserve stays the same through the epoch and that stake shrinks, so **the last slot sets the share to remember**.
 This drop isn't new: the window reserve was lower at every slot and hid it.
@@ -363,6 +365,34 @@ Two inputs are assumptions: inactivity scores of 0, and a stored maximum of 32 E
 The rows leave out two small costs.
 A due withdrawal can lower a validator's bound so far that it counts as one more entrant, at about 54 ETH.
 And 28 core members are so close to the upward band that they can rise, at most about 105 ETH in all.
+
+**The joint target count.**
+`CallObligations` takes `TargetCountJointBounds` instead of `TargetCountBounds`.
+
+```text
+old: dishonest stake so far ≤ 25% of the committees so far, and
+     count to come + (margin + pinReserve) / 3 ≤ honest stake to come
+new: count to come + (margin + pinReserve) / 3
+       ≤ (25% of the committees so far − dishonest stake so far) + honest stake to come
+```
+
+So the 25% that the rule deducts from the votes so far also pays for the reserve, where dishonest members do not hold it.
+If the target's votes weigh less than the deduction, the rule counts nothing for them, and the second old bound still applies.
+That is asked only if the rule can still pass a test, so while the committees so far weigh at most 5/9 of the core.
+`TargetCountBounds.joint` proves that the old premise implies the new one, so no run is lost.
+
+The next table is an illustration for this epoch.
+It takes dishonest stake spread evenly over slots of equal stake, no margin, no slashed member still to vote, and only the target count and the window reserve.
+The headlines have other conditions, and in other runs those can be the limit.
+
+| This epoch's own queues | Separate bounds | Joint bound | The limit |
+|---|---|---|---|
+| Empty entry carry | 19.96% | 24.84% | the target count |
+| Tied validators wait, carry 5,573 ETH | 17.85% | about 23.4% to 23.65% | the window reserve |
+| Largest entry carry, 11,907 ETH | 15.51% | about 22.0% to 22.2% | the window reserve |
+
+In the first row a call with too few votes for the target allows 24.66%.
+Dishonest members that sit in few slots gain less, since the window reserve limits each slot.
 
 ## The call pays for what balances can move
 
@@ -5884,7 +5914,7 @@ new: fork < .pq → StaleHeadVotersInWindow (e := e) limit
   The one reader, `segmentMembers_cover`, applies both to a parent that the caller's store holds, and a held block is at or after the anchor block (`Store.Reachable.anchorSlot_le`).
   The premises still leave `parentRoot` and `parent` unrelated, as the two definitions do.
 - **`stale` is asked only before PQ.**
-  Its one reader, `Execution.honestTargetVotes_of_byzantineStakeAtMost`, takes `fork < .pq → StaleHeadVotersInWindow …`, and `walk_inputs` passed it `fun _ => ctx.stale`.
+  Its one reader, `Execution.honestTargetVotes_of_jointBounds`, takes `fork < .pq → StaleHeadVotersInWindow …`, and `walk_inputs` passed it `fun _ => ctx.stale`.
   From PQ the premise was asked and never read.
 
 The PQ headline and its two corollaries take `windowsRead` and `counts` in the new form, without the fork gate, and take no `stale`.
@@ -9444,8 +9474,8 @@ TargetCountBounds (Proofs/ForkChoice/FastConfirmation/TargetCount.lean), the hyp
 
 The reason: the rule now reads that weight at every fork, so the bound on the slots to come is stated for the weight the rule subtracts.
 Its conclusions still read `Store.ffgPastMembers`.
-The proof of `Execution.honestTargetVotes_of_byzantineStakeAtMost` takes the PQ case through the same path as before PQ, and the build checks it.
-`Execution.honestTargetVotes_of_byzantineStakeAtMost`, `quorum_of_count` and the readers of `willCurrentTargetBeJustified` keep their statements; their PQ instances now speak of the new support.
+The proof of `Execution.honestTargetVotes_of_jointBounds` takes the PQ case through the same path as before PQ, and the build checks it.
+`Execution.honestTargetVotes_of_jointBounds`, `quorum_of_count` and the readers of `willCurrentTargetBeJustified` keep their statements; their PQ instances now speak of the new support.
 
 ## Orbit redraw can charge the source's entire orbit stake
 
@@ -10027,7 +10057,7 @@ These transition laws change statement at PQ (R3, `work/fradamt/pq-ring-r718`; R
     With `OrbitScaleFitAt` for both recent epochs, the `_of_fit` corollaries instead use `max 1 scale * preset.creditBound .pq budget leavers`.
     At a mainnet budget of `2^57` Gwei and zero leaver stake, the base credit bound is 5,857,072,447 Gwei before PQ and 6,074,001,057 Gwei at PQ.
   - `RingWindow preset` (`ForkChoice.CommitteeAgreement`) is `MIN_SEED_LOOKAHEAD = 1 ∧ ATTESTING_SET_EPOCHS = 3`, with `RingWindow.mainnet` and `.minimal`. `Execution.exists_sent_of_votesBelow` takes it, and a PQ-guarded `AttestingSetsInRange anchorState`, in place of `sound`. `HistoricalSigners.justifiedSigned_at` and `justifiedHonestlySigned` take `window : .pq ≤ fork → RingWindow preset`. ConfirmedCallStep and PinJustified discharge it by contradiction, since they run before PQ. HistoricalCoverage is generic over the fork, so it threads the guard as `ringWindow` through `honestHeadsCover_of_byzantine_bound`, `honestHeadsCover_of_checked_call` and `rootViable_of_checked_call`. None of these three has a caller outside the file.
-  - `FastConfirmation.TargetCount`: `TargetCountBounds` names the read of the unslashed active balances, now an `Except`: `∀ balances, unslashedActiveBalances state = .ok balances → …`, same meaning. Every reader takes its balances from `unslashedActiveBalances_ok_of_getTotalActiveBalance`, so none relies on a failed read. `getCurrentTargetScore_eq_stake` takes `AttestingSetsNodup` in place of `AttesterRecordsUnique`. **Closed:** `honestTargetVotes_of_byzantineStakeAtMost` replaces the interim `early : fork < .pq` guard with `pqInputs : .pq ≤ fork → checks = .bls ∧ RingWindow preset ∧ AttestingSetsWellFormed anchorState ∧ MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, whose `checks` conjunct is the real signature checks (`SignatureChecks.bls`), and asks `StaleHeadVotersInWindow` only before PQ (`stale : fork < .pq → …`). `walk_inputs` takes only `.pq ≤ fork → RingWindow preset`: `StepCtx.bls` gives the checks, the ring window with `exitWindow` gives the lookahead, and `AttestingSetsWellFormed.of_run_of_lt` on the run from genesis gives the anchor's sets. `callInvariant_step` (ConfirmedCallStep) holds at every fork and passes the ring window of the step context, `ctx.ringWindow`. The PQ cases the guard supplied are now proved:
+  - `FastConfirmation.TargetCount`: `TargetCountBounds` names the read of the unslashed active balances, now an `Except`: `∀ balances, unslashedActiveBalances state = .ok balances → …`, same meaning. Every reader takes its balances from `unslashedActiveBalances_ok_of_getTotalActiveBalance`, so none relies on a failed read. `getCurrentTargetScore_eq_stake` takes `AttestingSetsNodup` in place of `AttesterRecordsUnique`. **Closed:** `honestTargetVotes_of_byzantineStakeAtMost` (now `honestTargetVotes_of_jointBounds`) replaces the interim `early : fork < .pq` guard with `pqInputs : .pq ≤ fork → checks = .bls ∧ RingWindow preset ∧ AttestingSetsWellFormed anchorState ∧ MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, whose `checks` conjunct is the real signature checks (`SignatureChecks.bls`), and asks `StaleHeadVotersInWindow` only before PQ (`stale : fork < .pq → …`). `walk_inputs` takes only `.pq ≤ fork → RingWindow preset`: `StepCtx.bls` gives the checks, the ring window with `exitWindow` gives the lookahead, and `AttestingSetsWellFormed.of_run_of_lt` on the run from genesis gives the anchor's sets. `callInvariant_step` (ConfirmedCallStep) holds at every fork and passes the ring window of the step context, `ctx.ringWindow`. The PQ cases the guard supplied are now proved:
     - the committees the rule reads: `mem_window_of_target_pq` reads the vote's slot in its shuffling source (another lane's `SlotShufflingSource`, `mem_getCommitteesBetweenSlots_of_pq` and the new `exists_slotShufflingSource_of_getSlotCommittee`), which keeps the target state's committees (`committeesKept_of_slotShufflingSource`). From PQ this holds for every head, so `StaleHeadVotersInWindow` is asked only before PQ;
     - nodup and in-range of the pulled-up head state's sets: from `attestingSetsWellFormed_of_getPulledUpHeadState` on the anchor premise;
     - `ForkChoiceVotersCover`: the pulled-up state is in the store's current epoch (`getCurrentEpoch_getPulledUpHeadState`), so `ForkChoiceVotersCover.of_onTime` gives it;

@@ -86,7 +86,8 @@ def CallObligationsUncharged [DecidablePred (· ∈ J)] (limit : ℕ) (u : Valid
       (getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
         ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin) →
       (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) →
-      TargetCountBounds (e := e) (pinReserveUncharged config pulled anc fin) u n head.root) ∧
+      TargetCountJointBounds (e := e) (pinReserveUncharged config pulled anc fin) u n
+        head.root) ∧
     -- The other parts are those of `CallObligations`.
     AcceptedRealizedRecent ((e.world n).state u) (chain ++ [after.confirmedRoot]) ∧
     AcceptedRealizedHead ((e.world n).state u) config head.root (chain ++ [after.confirmedRoot]) ∧

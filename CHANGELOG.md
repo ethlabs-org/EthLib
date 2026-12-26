@@ -40,6 +40,19 @@ The first name of each line is the declaration to use instead, if there is one.
 - `pinDue_bridge_allocation` replaces the allowance within depth 4 for keys with a partial due, which neither side charges: `pinDueCoeff`, `pinDueLanded`, `pinDueReachOf`, `pinDueCallReach`, `pinDueUplift`, `pinDueRise`, `Run.peakAbove` and their lemmas.
 - `Run.consolidationsDue_subset_of_pq` remains for the consolidation queue. `Run.consolidationLanded_of_pq` only justified `pinDueLanded`.
 
+### Changed: the target count of fast confirmation takes one joint bound
+
+The premise on the target count bounded dishonest stake so far and honest stake to come separately.
+Late in an epoch little stake is left to vote, and it had to cover the whole pin reserve.
+Now honest stake beyond the 25% that the rule deducts so far covers it too.
+The old premise implies the new one, so the theorems that take it hold for more runs.
+
+- Added: `TargetCountJointBounds` and `TargetCountBounds.joint`, in `FastConfirmation/TargetCount.lean`.
+- Changed: `CallObligations` and `CallObligationsUncharged` take `TargetCountJointBounds` in place of `TargetCountBounds`, at every fork.
+- Changed: `HonestTargetVotes` also reads the total and asks for the count only if `total ≤ 3 * support`, which both tests of the rule imply. `ReservedTargetVotes` asks less through it.
+- Changed: `quorum_of_count`, in `FastConfirmation/TargetVotes.lean`, takes the total and `total ≤ 3 * support`.
+- Renamed: `Execution.honestTargetVotes_of_byzantineStakeAtMost` to `Execution.honestTargetVotes_of_jointBounds`, which takes `TargetCountJointBounds`. A caller with `bounds : TargetCountBounds` passes `bounds.joint`.
+
 ### Added: mainnet slot theorems at Izar that admit every past mainnet block, for 4,015 epochs
 
 The 4,441-epoch theorems start from at most 48 million ETH and let the slashings of a block name 1,024 validators.

@@ -6931,8 +6931,16 @@ Three times their stake is at least three times the computed support plus the ma
 `quorum_of_no_conflicting_checkpoint` takes that count as a hypothesis and, when the one-third test passes, applies it; it does not show that the target is justified.
 `quorum_of_current_target` applies the count in the same way when the two-thirds test passes.
 Then three times the voters' stake is at least twice the total active balance plus the margin of the count.
-`Execution.honestTargetVotes_of_byzantineStakeAtMost` (`Consensus/Proofs/ForkChoice/FastConfirmation/TargetCount.lean`) derives the count from `TargetCountBounds`.
-`TargetCountBounds` is stated for the pulled-up state of the head.
+The count is asked only when three times the support reaches the total, which both tests need.
+`Execution.honestTargetVotes_of_jointBounds` (`Consensus/Proofs/ForkChoice/FastConfirmation/TargetCount.lean`) derives the count from `TargetCountJointBounds`.
+That premise adds up what the committees so far and the slots still to come contribute.
+The rule deducts the threshold share of the committees so far, and part of it can belong to honest validators.
+That part and the honest stake still to come must cover what the rule counts for the slots to come, plus a third of the margin.
+If the votes for the target weigh less than the deduction, the rule counts nothing for the committees so far.
+Then the honest stake still to come must cover the same amount alone, if the rule can still pass a test.
+
+`TargetCountBounds` asks for the two parts separately, and `TargetCountBounds.joint` derives the joint premise from it.
+It is stated for the pulled-up state of the head.
 It assumes that the Byzantine stake is at most the threshold share of the active members of the committees so far, as in Assumption 2.
 Those are the committees of the epoch so far.
 It also assumes that the honest validators of the slots still to come hold the share that the rule counts for them.
@@ -6978,7 +6986,7 @@ Both premises use the same total, excess and margin.
 The two theorems differ in their other premises: `TargetCountBounds.of_remaining` also applies when the head state is further behind.
 The rule checks neither stake bound, and Assumption 2 of [arXiv 2405.00549v4, §3.2](https://arxiv.org/pdf/2405.00549v4#page=8) remains an assumption.
 
-`Execution.honestTargetVotes_of_byzantineStakeAtMost` takes an anchored store from an anchor state with `Invariant` and a positive slot duration, at every fork.
+`Execution.honestTargetVotes_of_jointBounds` takes an anchored store from an anchor state with `Invariant` and a positive slot duration, at every fork.
 It takes two seed lookaheads of at least one epoch, and a ring of mixes longer than the minimum lookahead plus one.
 It takes an increment that is a whole number of 100 Gwei, and `MaxEffectiveBalancesAligned`.
 From the second it derives the aligned balances of the head's pulled-up state.
@@ -7209,7 +7217,7 @@ From Gloas it takes three premises, each saying nothing before Gloas.
 `supply` is a `CheckpointHeadWeightCeiling`: each weight of the weak-head test at an honest justified state through the limit is at most 2·10^17 Gwei.
 A private step of the same file shows that each call keeps the call invariant, given the invariant at every earlier call.
 The call invariant and the walk of a call are in `ConfirmedCalls.lean`.
-Before PQ the step derives quorum drift with `Execution.quorumDriftWithin`; at every fork it derives the honest target count with `Execution.honestTargetVotes_of_byzantineStakeAtMost`.
+Before PQ the step derives quorum drift with `Execution.quorumDriftWithin`; at every fork it derives the honest target count with `Execution.honestTargetVotes_of_jointBounds`.
 The endpoint assumes quorum drift only from PQ, and does not assume the honest target count.
 Its parameter facts include `CapOrder` and `ActivationWithinMaxEffective`, which the drift bound reads.
 For the seed lookahead it takes `Preset.SeedLookaheadAtLeastThree` instead, a lookahead of at least three epochs.
@@ -7218,7 +7226,7 @@ The endpoint derives `HeldStatesBeforeUpgrade` itself, with `Execution.heldState
 
 The endpoint assumes `CallObligations` of each call.
 They apply when a call walks from its head to the start it selected.
-Then they assume `TargetCountBounds` with the call's pin reserve, and the realized guards `AcceptedRealizedRecent` and `AcceptedRealizedHead`.
+Then they assume `TargetCountJointBounds` with the call's pin reserve, and the realized guards `AcceptedRealizedRecent` and `AcceptedRealizedHead`.
 The rule checks neither the count bounds nor the realized guards; they are assumptions on the run.
 They do not include the source reads of the later windows (`SourceWindowReadsAbove`).
 The step derives them through `Execution.sourceWindowReadsAbove_of_sourceOnParentChain`, up to a collision of two honest stores.

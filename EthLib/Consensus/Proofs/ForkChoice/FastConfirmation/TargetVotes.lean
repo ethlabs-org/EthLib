@@ -44,13 +44,19 @@ Each counted honest validator is active.
 
 It either signs the target or lies outside the past committee set.
 
-Three times their stake covers three times the computed support plus `margin`. -/
+Three times their stake covers three times the computed support plus `margin`.
+
+It is asked only for a support that meets a necessary condition of both tests of the rule. -/
 def HonestTargetVotes
     (e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
       genesisTimeMs) J) (margin : ℕ) (u : ValidatorIndex) (n : ℕ) (head : Root) : Prop :=
-  ∀ state support target slot epochStart participants,
+  ∀ state total support target slot epochStart participants,
     ((e.world n).state u).getPulledUpHeadState config head = .ok state →
+    (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) =
+      .ok total →
     ((e.world n).state u).computeHonestFfgSupportForCurrentTarget config head = .ok support →
+    -- Each test of the rule needs this: `total < 3 * support`, or `2 * total ≤ 3 * support`.
+    total.toNat ≤ 3 * support.toNat →
     ((e.world n).state u).getCurrentTarget config head = .ok target →
     ((e.world n).state u).getCurrentSlot config = .ok slot →
     computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok epochStart →
@@ -68,12 +74,17 @@ theorem quorum_of_count
     {u : ValidatorIndex} {n margin : ℕ} {head : Root}
     -- The honest count for `head` holds in the store of `u` after `n` events.
     (count : HonestTargetVotes e margin u n head)
-    {state : BeaconState preset fork} {support : Gwei}
+    {state : BeaconState preset fork} {total support : Gwei}
     -- The pulled-up state of `head` is computed as `state`.
     (stateOk : ((e.world n).state u).getPulledUpHeadState config head = .ok state)
     -- The honest support for the current target is computed as `support`.
     (supportOk : ((e.world n).state u).computeHonestFfgSupportForCurrentTarget config head =
-      .ok support) :
+      .ok support)
+    -- The core balance of `state` from PQ, and its total active balance before, is `total`.
+    (totalOk : (if pq : .pq ≤ fork then getTotalCoreBalance state pq
+      else getTotalActiveBalance state) = .ok total)
+    -- The support meets a necessary condition of both tests of the rule.
+    (accepted : total.toNat ≤ 3 * support.toNat) :
     -- A target, slots, a set of committee members and a set of voters exist.
     ∃ target slot first participants, ∃ voters : Finset ValidatorIndex,
       -- The current target in the chain of `head` is `target`.
@@ -99,7 +110,7 @@ theorem quorum_of_count
   have supportRead := supportOk
   simp only [Store.computeHonestFfgSupportForCurrentTarget, bind_ok_iff, mapError_ok_iff]
     at supportRead
-  obtain ⟨slot, slotOk, readState, stateRead, total, totalOk, score, scoreOk, first, firstOk,
+  obtain ⟨slot, slotOk, readState, stateRead, _, _, score, scoreOk, first, firstOk,
     last, lastOk, weight, weightOk, rest⟩ := supportRead
   have stateEq := Except.ok.inj (stateRead.symm.trans stateOk)
   subst readState
@@ -130,13 +141,12 @@ theorem quorum_of_count
   simp only [Store.getCurrentTarget, epochOk, Store.getCheckpointForBlock, bind_ok_iff,
     pure, Except.pure, Except.ok.injEq] at targetRead
   obtain ⟨_, rfl, root, checkpointOk, rfl⟩ := targetRead
-  obtain ⟨voters, members, bound⟩ := count state support
+  obtain ⟨voters, members, bound⟩ := count state total support
     ⟨computeEpochAtSlot preset slot, root⟩ slot first participants
-    stateOk supportOk targetOk slotOk firstOk participantsOk
+    stateOk totalOk supportOk accepted targetOk slotOk firstOk participantsOk
   exact ⟨_, slot, first, participants, voters, targetOk,
     slotOk, epochOk, firstOk, participantsOk, checkpointOk, members, bound⟩
 
-/-- An accepted no-conflict test names the unrealized target or the honest set of the count. -/
 theorem quorum_of_no_conflicting_checkpoint
     -- A validator `u`, an event count `n`, a margin and a head.
     {u : ValidatorIndex} {n margin : ℕ} {head : Root}
@@ -179,18 +189,17 @@ theorem quorum_of_no_conflicting_checkpoint
   rcases (Store.willNoConflictingCheckpointBeJustified_eq_ok_true_iff targetOk).mp checked with
     same | ⟨state, total, support, thrice, stateOk, totalOk, supportOk, productOk, lt⟩
   · exact .inl (same ▸ targetOk)
-  · obtain ⟨target', slot, first, participants, voters, targetOk', slotOk, epochOk,
-      firstOk, participantsOk, checkpointOk, members, bound⟩ :=
-      quorum_of_count count stateOk supportOk
-    have productNat := (mulChecked_ok_iff.mp productOk).2
+  · have productNat := (mulChecked_ok_iff.mp productOk).2
     have less := UInt64.lt_iff_toNat_lt.mp lt
+    simp only [UInt64.toNat_ofNat] at productNat
+    obtain ⟨target', slot, first, participants, voters, targetOk', slotOk, epochOk,
+      firstOk, participantsOk, checkpointOk, members, bound⟩ :=
+      quorum_of_count count stateOk supportOk totalOk (by omega)
     refine .inr ⟨state, total, target', slot, first, participants, voters,
       stateOk, totalOk, targetOk', slotOk, epochOk, firstOk, participantsOk,
       checkpointOk, members, ?_⟩
-    simp only [UInt64.toNat_ofNat] at productNat
     omega
 
-/-- An accepted current-target test names the honest set of the count. -/
 theorem quorum_of_current_target
     -- A validator `u`, an event count `n`, a margin and a head.
     {u : ValidatorIndex} {n margin : ℕ} {head : Root}
@@ -231,7 +240,7 @@ theorem quorum_of_current_target
     supportOk justified
   obtain ⟨target, slot, first, participants, voters, targetOk, slotOk, epochOk, firstOk,
     participantsOk, checkpointOk, members, bound⟩ :=
-    quorum_of_count count stateOk supportOk
+    quorum_of_count count stateOk supportOk totalOk (by omega)
   exact ⟨state, total, target, slot, first, participants, voters, stateOk, totalOk, targetOk,
     slotOk, epochOk, firstOk, participantsOk, checkpointOk, members, by omega⟩
 

@@ -173,7 +173,7 @@ def CallObligations [DecidablePred (· ∈ J)] (margin limit : ℕ) (u : Validat
       (getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
         ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin) →
       (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) →
-      TargetCountBounds (e := e) (margin + pinReserve config pulled anc fin) u n
+      TargetCountJointBounds (e := e) (margin + pinReserve config pulled anc fin) u n
         head.root) ∧
     -- They include the realized justification guards of the accepted roots.
     AcceptedRealizedRecent ((e.world n).state u) (chain ++ [after.confirmedRoot]) ∧
@@ -1810,7 +1810,7 @@ theorem walk_inputs [DecidablePred (· ∈ J)]
       have three : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := ctx.exitWindow
       rw [(window pq).1, UInt64.toNat_one]
       omega
-    exact Execution.honestTargetVotes_of_byzantineStakeAtMost ctx.anchored ctx.start
+    exact Execution.honestTargetVotes_of_jointBounds ctx.anchored ctx.start
       (UInt64.le_of_eq ctx.anchorSlot) ctx.sound ctx.maxAligned ctx.params ctx.slots
       (fun pq => ⟨ctx.bls, window pq,
         AttestingSetsWellFormed.of_run_of_lt (lookahead pq) pre
