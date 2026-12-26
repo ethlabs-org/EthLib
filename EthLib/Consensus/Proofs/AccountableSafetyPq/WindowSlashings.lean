@@ -846,6 +846,59 @@ theorem block_rewardEvents_high {f : Fork} (pq : .pq ≤ f) {checks : SignatureC
     rw [processAttestation_balance_high pq computed high]
     exact Nat.sub_self _
 
+/-- The base reward at the floor grows with the balance. -/
+theorem balanceRewardAt_mono {T b b' : Nat} (le : b ≤ b') :
+    balanceRewardAt preset T b ≤ balanceRewardAt preset T b' :=
+  Nat.mul_le_mul_right _ (Nat.div_le_div_right le)
+
+/-- The base rewards of some balances are at most the base reward of their sum. -/
+theorem sum_balanceRewardAt_le {ι : Type} (M : Finset ι) (b : ι → Nat) (T : Nat) :
+    ∑ j ∈ M, balanceRewardAt preset T (b j) ≤ balanceRewardAt preset T (∑ j ∈ M, b j) := by
+  unfold balanceRewardAt
+  rw [← Finset.sum_mul]
+  exact Nat.mul_le_mul_right _ (DirectSafety.Apriori.Internal.sum_div_le M b _)
+
+/-- A list of flags weighs at most the ring weights of its set's members and orbit. -/
+theorem flagSumOf_ringWeight_le {fork : Fork} (U : Nat) (c o : Nat → Nat)
+    (set : AttestingSet preset) (count : Nat) (p : EpochParticipation preset fork) :
+    flagSumOf (ringWeight U c o set) count p ≤
+      (∑ j ∈ (set.members.map (·.toNat)).toFinset, c j +
+          (U - 1) * ∑ j ∈ (set.orbit.data.toList.map (·.toNat)).toFinset, o j) *
+        flagWeightTotal fork := by
+  refine (flagSumOf_le _ count p).trans (Nat.mul_le_mul_right _ ?_)
+  have finset (g : Nat → Nat) : ((List.range count).map g).sum =
+      ∑ j ∈ Finset.range count, g j := by
+    simp [Finset.sum, Finset.range, Multiset.range]
+  rw [finset]
+  have indicator (l : List Nat) (g : Nat → Nat) :
+      ∑ j ∈ Finset.range count, (if j ∈ l then g j else 0) ≤ ∑ j ∈ l.toFinset, g j := by
+    rw [← Finset.sum_filter]
+    exact Finset.sum_le_sum_of_subset fun j member =>
+      List.mem_toFinset.mpr (Finset.mem_filter.mp member).2
+  unfold ringWeight
+  rw [Finset.sum_add_distrib, Finset.mul_sum]
+  refine Nat.add_le_add (indicator _ c) ?_
+  calc ∑ j ∈ Finset.range count,
+        (if j ∈ set.orbit.data.toList.map (·.toNat) then (U - 1) * o j else 0)
+      ≤ ∑ j ∈ (set.orbit.data.toList.map (·.toNat)).toFinset, (U - 1) * o j :=
+        indicator _ (fun j => (U - 1) * o j)
+    _ = _ := le_refl _
+
+/-- The ring weight of an epoch's set weighs a list at most its members' and orbit's weights. -/
+theorem flagSumOf_ringBase_le {fork : Fork} (pq : .pq ≤ fork) (U : Nat) (c : Nat → Nat)
+    (o : Epoch → Nat → Nat) (s : BeaconState preset fork) (epoch : Epoch) (count : Nat)
+    (p : EpochParticipation preset fork) {set : AttestingSet preset}
+    (read : getAttestingSet s pq epoch = .ok set) :
+    flagSumOf (ringBase U c o s epoch) count p ≤
+      (∑ j ∈ (set.members.map (·.toNat)).toFinset, c j +
+          (U - 1) * ∑ j ∈ (set.orbit.data.toList.map (·.toNat)).toFinset, o epoch j) *
+        flagWeightTotal fork := by
+  have same : ringBase U c o s epoch = ringWeight U c (o epoch) set := by
+    funext j
+    simp only [ringBase, dite_eq_left pq, read]
+  rw [same]
+  exact flagSumOf_ringWeight_le U c (o epoch) set count p
+
 /-- A heavier weight weighs a list of flags at least as much. -/
 theorem flagSumOf_mono_base {fork : Fork} {low high : Nat → Nat}
     (le : ∀ j, low j ≤ high j) (count : Nat) (participation : EpochParticipation preset fork) :
@@ -1411,5 +1464,69 @@ theorem creditsOf_rewards_le {events : List (BalanceEvent preset)}
               exact member.2
     · simp only [source, ↓reduceIte, decide_false, Nat.zero_add]
       exact tail
+
+/-! ## The ring weight of a list, at the funded stake -/
+
+/-- **A member of a recent attesting set cannot withdraw yet.**
+
+It is active at its epoch, so it exits at the current epoch or later, and withdraws no earlier. -/
+theorem members_subset_unwithdrawn {m : ForkedBeaconState preset}
+    (wellFormed : AttestingSetsWellFormed m.state) (ordered : ExitsOrdered m.state)
+    (pm : .pq ≤ m.fork) {epoch : Epoch}
+    (recent : epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state)
+    {set : AttestingSet preset} (read : getAttestingSet m.state pm epoch = .ok set) :
+    (set.members.map (·.toNat)).toFinset ⊆ unwithdrawn m := by
+  intro j member
+  simp only [List.mem_toFinset, List.mem_map] at member
+  obtain ⟨i, inMembers, rfl⟩ := member
+  have inside := wellFormed.inRange pm epoch set read i inMembers
+  obtain ⟨v, found⟩ : ∃ v, m.state.validators.data[i.toNat]? = some v :=
+    ⟨_, Array.getElem?_eq_getElem inside⟩
+  have active := wellFormed.active pm epoch set read i inMembers v found
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+  have exits := UInt64.lt_iff_toNat_lt.mp active.2
+  have orderedV := UInt64.le_iff_toNat_le.mp (ordered v (Array.mem_of_getElem? found))
+  have previous := getPreviousEpoch_toNat m.state
+  simp only [unwithdrawn, Finset.mem_filter, Finset.mem_range, found, Option.any_some,
+    decide_eq_true_eq]
+  refine ⟨inside, UInt64.le_iff_toNat_le.mpr ?_⟩
+  rcases recent with rfl | rfl <;> omega
+
+/-- **The credits of keys that cannot withdraw yet, at a prefix, are funded or paid.**
+
+It is `CreditsFunded` at the prefix, and the credits of the prefix grow to those of the tail. -/
+theorem credits_le_funded (funded : CreditsFunded config checks preset) (caps : CapOrder preset)
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
+    {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
+    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    (replayed : tail.balanceEvents high = .ok events)
+    (bounded : BoundedBefore tail (UInt64.ofNat A))
+    {m : ForkedBeaconState preset} (pre : Run config checks x m) (rest : Run config checks m y)
+    (split : pre.append rest = tail) {before : List (BalanceEvent preset)}
+    (beforeOk : pre.balanceEvents high = .ok before) {M : Finset Nat} (sub : M ⊆ unwithdrawn m) :
+    ∑ j ∈ M, credits j before ≤
+      fundedWithin config preset (stakeSeen config x px)
+          (high + 1 - (getCurrentEpoch x.state).toNat) A +
+        creditsOf .rewards events + creditsOf .slashings events := by
+  subst split
+  have pm : .pq ≤ m.fork := Nat.le_trans px (fork_le_of_chainSteps pre.chainSteps)
+  have coverM : (getCurrentEpoch m.state).toNat ≤ high + 1 :=
+    Nat.le_trans (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)) cover
+  obtain ⟨found, foundOk, prefix_⟩ := Run.balanceEvents_prefix pre rest high events replayed
+  rw [Except.ok.inj (foundOk.symm.trans beforeOk)] at prefix_
+  have boundedPre : BoundedBefore pre (UInt64.ofNat A) := fun pre' step' rest' same =>
+    bounded pre' step' (rest'.append rest) (by rw [Run.append_assoc, same])
+  have credited := funded caps raised window bands delays delay twoSlots genesis shared pre px pm
+    high A before fits coverM beforeOk boundedPre
+  have rewards := creditsOf_le_of_prefix .rewards prefix_
+  have slashings := creditsOf_le_of_prefix .slashings prefix_
+  have members := Finset.sum_le_sum_of_subset (f := fun j => credits j before) sub
+  omega
 
 end EthLib.Consensus.DirectSafety
