@@ -113,7 +113,7 @@ theorem newlySlashed_mem_unwithdrawn {x y : ForkedBeaconState preset}
   have strict : (getCurrentEpoch y.state).toNat < u.withdrawableEpoch.toNat := by
     rw [same]
     omega
-  exact ⟨inside, UInt64.le_iff_toNat_le.mpr (Nat.le_of_lt strict)⟩
+  exact ⟨inside, UInt64.lt_iff_toNat_lt.mpr strict⟩
 
 /-- **A key slashed in the window counts at most its reserve at `x` and its credits.**
 
@@ -270,22 +270,54 @@ theorem eligibleWeight_le_effectiveAt (m : ForkedBeaconState preset) (j : Nat) :
     simp only [Option.map_some, Option.getD_some]
     split <;> omega
 
+/-- **A validator active at the previous or the current epoch withdraws after the current epoch.**
+
+It exits at the current epoch or later, and withdraws at least the withdrawal delay later.
+
+An unassigned exit has the far future as its withdrawable epoch, which is after every epoch. -/
+theorem withdrawable_after_of_active {m : ForkedBeaconState preset}
+    (ordered : ExitsOrdered m.state)
+    (delayed : ∀ (i : Nat) (v : Validator), m.state.validators.data[i]? = some v →
+      v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+        v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
+          v.withdrawableEpoch.toNat)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {i : Nat} {v : Validator} (found : m.state.validators.data[i]? = some v) {epoch : Epoch}
+    (recent : epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state)
+    (exits : epoch.toNat < v.exitEpoch.toNat) :
+    (getCurrentEpoch m.state).toNat < v.withdrawableEpoch.toNat := by
+  have previous := getPreviousEpoch_toNat m.state
+  have orderedV := UInt64.le_iff_toNat_le.mp (ordered v (Array.mem_of_getElem? found))
+  have top := getCurrentEpoch_succ_lt_farFuture twoSlots m.state
+  by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
+  · rw [far] at orderedV
+    omega
+  · have waits := delayed i v found far
+    rcases recent with rfl | rfl <;> omega
+
 /-- **An eligible key cannot withdraw yet.**
 
-It is active at the previous epoch, so it exits at the current epoch or later and withdraws no
-earlier. Or it is slashed with a withdrawable epoch after the previous epoch. -/
+It is active at the previous epoch, so it exits at the current epoch or later and withdraws at
+least the withdrawal delay later. Or it is slashed with a withdrawable epoch after the previous
+epoch. -/
 theorem mem_unwithdrawn_of_eligibleWeight {m : ForkedBeaconState preset}
-    (ordered : ExitsOrdered m.state) {j : Nat}
+    (ordered : ExitsOrdered m.state)
+    (delayed : ∀ (i : Nat) (v : Validator), m.state.validators.data[i]? = some v →
+      v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+        v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
+          v.withdrawableEpoch.toNat)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {j : Nat}
     (nonzero : Apriori.Internal.eligibleWeight m.state j ≠ 0) : j ∈ unwithdrawn m := by
   have previous := getPreviousEpoch_toNat m.state
   cases found : m.state.validators.data[j]? with
   | none => simp [Apriori.Internal.eligibleWeight, found] at nonzero
   | some v =>
     have inside := (Array.getElem?_eq_some_iff.mp found).1
-    have orderedV := UInt64.le_iff_toNat_le.mp (ordered v (Array.mem_of_getElem? found))
     simp only [unwithdrawn, Finset.mem_filter, Finset.mem_range, found, Option.any_some,
       decide_eq_true_eq]
-    refine ⟨inside, UInt64.le_iff_toNat_le.mpr ?_⟩
+    refine ⟨inside, UInt64.lt_iff_toNat_lt.mpr ?_⟩
     cases eligible : isEligibleValidator m.fork (getPreviousEpoch m.state) v with
     | error e => simp [Apriori.Internal.eligibleWeight, found, eligible] at nonzero
     | ok b =>
@@ -297,8 +329,8 @@ theorem mem_unwithdrawn_of_eligibleWeight {m : ForkedBeaconState preset}
         · rename_i active
           simp only [isActiveValidatorAtFork, isActiveValidator, Bool.and_eq_true,
             decide_eq_true_eq] at active
-          have exits := UInt64.lt_iff_toNat_lt.mp active.2
-          omega
+          exact withdrawable_after_of_active ordered delayed delay twoSlots found (.inl rfl)
+            (UInt64.lt_iff_toNat_lt.mp active.2)
         · split at eligible
           · cases next : Uint64.addChecked (getPreviousEpoch m.state) 1 with
             | error e =>
@@ -355,6 +387,7 @@ theorem eligibleWeight_le_funded (newKeys : NewKeysCredited config checks preset
         (Nat.le_of_not_lt inside)
       omega
   have orderedM := (Run.invariant (Genesis.invariant genesis) (shared.append pre)).exitsOrdered
+  have delayedM := (shared.append pre).exit_withdrawable_delay_all genesis delays
   have matched := (Run.invariant (Genesis.invariant genesis) shared).balancesMatch
   have credited := funded caps raised window bands delays delay twoSlots genesis shared pre px pm
     high A before fits coverM beforeOk boundedPre
@@ -364,7 +397,7 @@ theorem eligibleWeight_le_funded (newKeys : NewKeysCredited config checks preset
   calc ∑ j ∈ Finset.range m.state.validators.data.size, Apriori.Internal.eligibleWeight m.state j
       ≤ ∑ j ∈ unwithdrawn m, Apriori.Internal.eligibleWeight m.state j :=
         Finset.sum_le_sum_of_ne_zero fun j _ nonzero =>
-          mem_unwithdrawn_of_eligibleWeight orderedM nonzero
+          mem_unwithdrawn_of_eligibleWeight orderedM delayedM delay twoSlots nonzero
     _ ≤ ∑ j ∈ unwithdrawn m, (reserveAt x j + credits j before) :=
         Finset.sum_le_sum fun j _ => (eligibleWeight_le_effectiveAt m j).trans (keyBound j)
     _ = ∑ j ∈ unwithdrawn m, reserveAt x j + ∑ j ∈ unwithdrawn m, credits j before :=
@@ -375,9 +408,16 @@ theorem eligibleWeight_le_funded (newKeys : NewKeysCredited config checks preset
 
 /-- **An orbit member of the previous or the current epoch cannot withdraw yet.**
 
-It is active at its epoch, so it exits at the current epoch or later, and withdraws no earlier. -/
+It is active at its epoch, so it exits at the current epoch or later, and withdraws at least the
+withdrawal delay later. -/
 theorem orbitPositions_subset_unwithdrawn {m : ForkedBeaconState preset}
     (wellFormed : AttestingSetsWellFormed m.state) (ordered : ExitsOrdered m.state)
+    (delayed : ∀ (i : Nat) (v : Validator), m.state.validators.data[i]? = some v →
+      v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+        v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
+          v.withdrawableEpoch.toNat)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (pm : .pq ≤ m.fork) {epoch : Epoch}
     (recent : epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) :
     orbitPositions m pm epoch ⊆ unwithdrawn m := by
@@ -399,13 +439,10 @@ theorem orbitPositions_subset_unwithdrawn {m : ForkedBeaconState preset}
       ⟨_, Array.getElem?_eq_getElem inside⟩
     have active := wellFormed.active pm epoch set read i inMembers v found
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
-    have exits := UInt64.lt_iff_toNat_lt.mp active.2
-    have orderedV := UInt64.le_iff_toNat_le.mp (ordered v (Array.mem_of_getElem? found))
-    have previous := getPreviousEpoch_toNat m.state
     simp only [unwithdrawn, Finset.mem_filter, Finset.mem_range, found, Option.any_some,
       decide_eq_true_eq]
-    refine ⟨inside, UInt64.le_iff_toNat_le.mpr ?_⟩
-    rcases recent with rfl | rfl <;> omega
+    exact ⟨inside, UInt64.lt_iff_toNat_lt.mpr (withdrawable_after_of_active ordered delayed delay
+      twoSlots found recent (UInt64.lt_iff_toNat_lt.mp active.2))⟩
 
 /-- **O. The orbit stake at a prefix is at most its seat price and the window's credits.**
 
@@ -452,11 +489,12 @@ theorem orbitEffective_le_price (funded : CreditsFunded config checks preset)
   have rewards := creditsOf_le_of_prefix .rewards prefix_
   have slashings := creditsOf_le_of_prefix .slashings prefix_
   have orderedM := (Run.invariant (Genesis.invariant genesis) (shared.append pre)).exitsOrdered
+  have delayedM := (shared.append pre).exit_withdrawable_delay_all genesis delays
   have wellFormed : AttestingSetsWellFormed m.state :=
     (shared.append pre).attestingSetsWellFormed lookahead
       (.of_lt (by rw [genesis.phase0]; decide) _)
   have members := Finset.sum_le_sum_of_subset (f := fun j => credits j before)
-    (orbitPositions_subset_unwithdrawn wellFormed orderedM pm recent)
+    (orbitPositions_subset_unwithdrawn wellFormed orderedM delayedM delay twoSlots pm recent)
   calc ∑ j ∈ orbitPositions m pm epoch, effectiveAt m j
       ≤ ∑ j ∈ orbitPositions m pm epoch, (ob epoch j + credits j before) :=
         Finset.sum_le_sum perKey
@@ -1466,9 +1504,16 @@ theorem creditsOf_rewards_le {events : List (BalanceEvent preset)}
 
 /-- **A member of a recent attesting set cannot withdraw yet.**
 
-It is active at its epoch, so it exits at the current epoch or later, and withdraws no earlier. -/
+It is active at its epoch, so it exits at the current epoch or later, and withdraws at least the
+withdrawal delay later. -/
 theorem members_subset_unwithdrawn {m : ForkedBeaconState preset}
     (wellFormed : AttestingSetsWellFormed m.state) (ordered : ExitsOrdered m.state)
+    (delayed : ∀ (i : Nat) (v : Validator), m.state.validators.data[i]? = some v →
+      v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+        v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
+          v.withdrawableEpoch.toNat)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (pm : .pq ≤ m.fork) {epoch : Epoch}
     (recent : epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state)
     {set : AttestingSet preset} (read : getAttestingSet m.state pm epoch = .ok set) :
@@ -1481,13 +1526,10 @@ theorem members_subset_unwithdrawn {m : ForkedBeaconState preset}
     ⟨_, Array.getElem?_eq_getElem inside⟩
   have active := wellFormed.active pm epoch set read i inMembers v found
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
-  have exits := UInt64.lt_iff_toNat_lt.mp active.2
-  have orderedV := UInt64.le_iff_toNat_le.mp (ordered v (Array.mem_of_getElem? found))
-  have previous := getPreviousEpoch_toNat m.state
   simp only [unwithdrawn, Finset.mem_filter, Finset.mem_range, found, Option.any_some,
     decide_eq_true_eq]
-  refine ⟨inside, UInt64.le_iff_toNat_le.mpr ?_⟩
-  rcases recent with rfl | rfl <;> omega
+  exact ⟨inside, UInt64.lt_iff_toNat_lt.mpr (withdrawable_after_of_active ordered delayed delay
+    twoSlots found recent (UInt64.lt_iff_toNat_lt.mp active.2))⟩
 
 /-- **The credits of keys that cannot withdraw yet, at a prefix, are funded or paid.**
 
@@ -1533,6 +1575,12 @@ The members of the epoch's set cannot withdraw yet, so their stake is at most `E
 The orbit's stake is at most `Ob`. -/
 theorem flagSum_ring_le {m : ForkedBeaconState preset} (pm : .pq ≤ m.fork)
     (wellFormed : AttestingSetsWellFormed m.state) (ordered : ExitsOrdered m.state)
+    (delayed : ∀ (i : Nat) (v : Validator), m.state.validators.data[i]? = some v →
+      v.exitEpoch ≠ FAR_FUTURE_EPOCH →
+        v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
+          v.withdrawableEpoch.toNat)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (U T count : Nat) (bc : Nat → Nat) (bo : Epoch → Nat → Nat) {epoch : Epoch}
     (recent : epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state)
     {Eb Ob : Nat} (core : ∀ M, M ⊆ unwithdrawn m → ∑ j ∈ M, bc j ≤ Eb)
@@ -1555,7 +1603,7 @@ theorem flagSum_ring_le {m : ForkedBeaconState preset} (pm : .pq ≤ m.fork)
     refine (flagSumOf_ringBase_le pm U _ _ m.state epoch count p read).trans
       (Nat.mul_le_mul_right _ (Nat.add_le_add ?_ (Nat.mul_le_mul_left _ ?_)))
     · refine (sum_balanceRewardAt_le _ bc T).trans (balanceRewardAt_mono (core _ ?_))
-      exact members_subset_unwithdrawn wellFormed ordered pm recent read
+      exact members_subset_unwithdrawn wellFormed ordered delayed delay twoSlots pm recent read
     · refine (sum_balanceRewardAt_le _ (bo epoch) T).trans (balanceRewardAt_mono ?_)
       have same : (set.orbit.data.toList.map (·.toNat)).toFinset = orbitPositions m pm epoch := by
         simp only [orbitPositions, read]
@@ -1651,6 +1699,7 @@ theorem prefix_flagSum_le (funded : CreditsFunded config checks preset) (caps : 
             (high + 1 - (getCurrentEpoch x.state).toNat) A +
           creditsOf .rewards events + creditsOf .slashings events) e := by
   have ordered := (Run.invariant (Genesis.invariant genesis) (shared.append pre)).exitsOrdered
+  have delayedM := (shared.append pre).exit_withdrawable_delay_all genesis delays
   have wellFormed : AttestingSetsWellFormed m.state :=
     (shared.append pre).attestingSetsWellFormed window.seedRoom
       (.of_lt (by rw [genesis.phase0]; decide) _)
@@ -1665,7 +1714,7 @@ theorem prefix_flagSum_le (funded : CreditsFunded config checks preset) (caps : 
         ringSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A e := by
     unfold ringSeatPrice
     rw [named]
-  refine (flagSum_ring_le pm wellFormed ordered U T count
+  refine (flagSum_ring_le pm wellFormed ordered delayedM delay twoSlots U T count
     (fun j => reserveAt x j + credits j before) (fun e j => ob e j + credits j before) recent
     (Eb := (stakeSeen config x px).registry +
       (fundedWithin config preset (stakeSeen config x px)
@@ -1681,7 +1730,8 @@ theorem prefix_flagSum_le (funded : CreditsFunded config checks preset) (caps : 
     have := credited sub
     omega
   · rw [Finset.sum_add_distrib, ← price]
-    have := credited (orbitPositions_subset_unwithdrawn wellFormed ordered pm recent)
+    have := credited
+      (orbitPositions_subset_unwithdrawn wellFormed ordered delayedM delay twoSlots pm recent)
     omega
   · unfold ringDrop
     rw [weight]
