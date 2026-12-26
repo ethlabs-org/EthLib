@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Basic
 public import EthLib.Consensus.Proofs.Transition.Totality.PtcWindow
 public import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 public import EthLib.Consensus.Proofs.ForkChoice.CheckpointAncestry
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowReads
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
 /-!
@@ -36,13 +37,120 @@ open Base
 
 variable {preset : Preset} {fork : Fork} {config : Config} {store : Store preset fork}
 
+/-- The committees of an epoch are at most its active validators, or one for each slot. -/
+private theorem count_mul_slots_le (preset : Preset) (active : UInt64) :
+    (committeeCountOf preset active).toNat * preset.SLOTS_PER_EPOCH.toNat ≤
+      max preset.SLOTS_PER_EPOCH.toNat active.toNat := by
+  have bound : (committeeCountOf preset active).toNat ≤
+      max 1 (active.toNat / preset.SLOTS_PER_EPOCH.toNat) := by
+    have cut := Nat.div_le_self (active.toNat / preset.SLOTS_PER_EPOCH.toNat)
+      preset.TARGET_COMMITTEE_SIZE.toNat
+    rw [committeeCountOf, UInt64.toNat_max, UInt64.toNat_min, UInt64.toNat_div, UInt64.toNat_div,
+      show (1 : UInt64).toNat = 1 from rfl]
+    omega
+  refine (Nat.mul_le_mul_right _ bound).trans ?_
+  rcases max_choice 1 (active.toNat / preset.SLOTS_PER_EPOCH.toNat) with one | many
+  · rw [one, Nat.one_mul]
+    exact le_max_left _ _
+  · rw [many]
+    exact (Nat.div_mul_le_self _ _).trans (le_max_right _ _)
+
+/-- A slot whose first committee reads has a shuffle of its epoch, even if the committee is empty.
+
+An empty first committee means fewer active validators than committees in the epoch. -/
+private theorem shuffle_ok_of_first_read
+    -- The shuffle runs at most 256 rounds.
+    (rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256)
+    -- An epoch has at most `2 ^ 40` slots.
+    (slots : preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 40)
+    {state : BeaconState preset fork} {slot : Slot}
+    -- The first committee of the slot reads.
+    {committee : Array ValidatorIndex} (read : getBeaconCommittee state slot 0 = .ok committee) :
+    -- The shuffle of the epoch has a value.
+    ∃ active shuffled,
+      attesterShuffle state (computeEpochAtSlot preset slot) = .ok (active, shuffled) := by
+  -- A committee with a member read the shuffle.
+  by_cases nonempty : 0 < committee.size
+  · exact attesterShuffle_ok_of_getBeaconCommittee read nonempty
+  obtain ⟨checked, fits, seed, seedOk, -, -, -⟩ := getBeaconCommittee_eq_ok_iff.mp read
+  -- With more than `2 ^ 40` active validators, the first committee has a member.
+  have few :
+      (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).length ≤ 2 ^ 40 := by
+    by_contra big
+    apply nonempty
+    obtain ⟨_, position, count, -, -, countEq, cut⟩ := getBeaconCommittee_ok read
+    have whole := count_mul_slots_le preset
+      (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).length.toUInt64
+    rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits, ← Nat.toUInt64_eq] at whole
+    have one := UInt64.le_iff_toNat_le.mp
+      (one_le_getCommitteeCountPerSlot state (computeEpochAtSlot preset slot))
+    have slotsPos : 0 < preset.SLOTS_PER_EPOCH.toNat :=
+      Nat.pos_of_ne_zero fun zero => preset.SLOTS_PER_EPOCH_ne_zero (UInt64.toNat_inj.mp zero)
+    have countPos : 0 < count.toNat := by
+      rw [countEq]
+      exact Nat.mul_pos (Nat.lt_of_lt_of_le Nat.zero_lt_one one) slotsPos
+    have enough : count.toNat ≤
+        (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).length := by
+      rw [countEq]
+      change (committeeCountOf preset _).toNat * _ ≤ _
+      omega
+    rw [size_of_computeCommittee cut, Shuffle.committeeSize, List.size_toArray]
+    generalize (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).length = n at *
+    have step : n * position.toNat / count.toNat + 1 ≤ n * (position.toNat + 1) / count.toNat := by
+      rw [← Nat.add_div_right _ countPos]
+      exact Nat.div_le_div_right (by rw [Nat.mul_succ]; omega)
+    omega
+  -- So the shuffle is within its two limits, on the count and on the rounds.
+  have sizeFits : (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).toArray.size <
+      2 ^ 64 := by simpa using fits
+  have countNat := UInt64.toNat_ofNat_of_lt' sizeFits
+  have permuted := computeShuffledPermutation_eq (preset := preset) (seed := seed)
+    (count :=
+      UInt64.ofNat (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).toArray.size)
+    (by rw [countNat]; exact .inr (by simpa using few)) rounds
+  refine ⟨(getActiveValidatorIndices state (computeEpochAtSlot preset slot)).toArray,
+    Shuffle.shuffledPositions preset.SHUFFLE_ROUND_COUNT.toNat seed
+      (UInt64.ofNat
+        (getActiveValidatorIndices state (computeEpochAtSlot preset slot)).toArray.size).toNat,
+    ?_⟩
+  simp only [attesterShuffle, seedOk, checked, liftArith, bind, Except.bind, Except.mapError,
+    Base.Uint64.ofNatChecked_of_lt sizeFits, Nat.toUInt64_eq, permuted, pure, Except.pure]
+
+/-- Within the shuffle's limits, the members of a slot read when each of its committees does.
+
+An empty committee reads no shuffle, but the members of the slot always do.
+
+So the claim fails above 256 rounds, for a state without active validators. -/
+theorem slotCommitteeMembers_ok_of_reads
+    -- The shuffle runs at most 256 rounds.
+    (rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256)
+    -- An epoch has at most `2 ^ 40` slots.
+    (slots : preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 40)
+    {state : BeaconState preset fork} {slot : Slot}
+    -- Each committee of the slot reads.
+    (each : ∀ index ∈ List.range
+      (getCommitteeCountPerSlot state (computeEpochAtSlot preset slot)).toNat,
+      ∃ committee, getBeaconCommittee state slot index.toUInt64 = .ok committee) :
+    -- The members of the slot read.
+    ∃ arr, slotCommitteeMembers state slot = .ok arr := by
+  have one := UInt64.le_iff_toNat_le.mp
+    (one_le_getCommitteeCountPerSlot state (computeEpochAtSlot preset slot))
+  obtain ⟨_, first⟩ := each 0 (List.mem_range.mpr (Nat.lt_of_lt_of_le Nat.zero_lt_one one))
+  obtain ⟨_, _, shuffleOk⟩ := shuffle_ok_of_first_read rounds slots first
+  rw [slotCommitteeMembers_eq_of_attesterShuffle shuffleOk]
+  refine foldlM_exists_ok_of_invariant (P := fun _ => True) (fun acc index inside _ => ?_) _ trivial
+  obtain ⟨committee, read⟩ := each index inside
+  exact ⟨acc ++ committee, by simp [read, bind, Except.bind, pure, Except.pure], trivial⟩
+
 /-- Take the members that a store reads for a slot.
 
 From PQ there are none, or they are among the members of the slot's committees.
 
 Those committees come from the shuffling source of the slot, and their read then succeeds.
 
-When every committee is empty, the store reads no shuffle, so the shuffle may fail. -/
+When every committee is empty, the store reads no shuffle, so the shuffle may fail.
+
+`Store.getSlotCommittee_subset_slotCommitteeMembers_of_preset` rules that out on mainnet. -/
 theorem Store.getSlotCommittee_subset_slotCommitteeMembers {head : Root} {slot : Slot}
     {members : Std.TreeSet ValidatorIndex} (pq : .pq ≤ fork)
     (computed : store.getSlotCommittee config head slot = .ok members) :
@@ -126,6 +234,40 @@ theorem Store.getSlotCommittee_subset_slotCommitteeMembers {head : Root} {slot :
     obtain ⟨shuffled, rfl, count, countOk, folded⟩ := branch
     exact ⟨source, ⟨ancestor, source, ancestorOk, stateOk, .inl ⟨notBehind, rfl⟩⟩,
       fold source count countOk folded⟩
+
+/-- For a preset within the shuffle's limits, the members that a store reads are of the committees.
+
+This is `Store.getSlotCommittee_subset_slotCommitteeMembers` without its empty case.
+
+There the committees have no member, and the shuffle still succeeds.
+
+Mainnet and minimal meet both limits, so a caller there needs no further premise. -/
+theorem Store.getSlotCommittee_subset_slotCommitteeMembers_of_preset
+    -- The shuffle runs at most 256 rounds.
+    (rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256)
+    -- An epoch has at most `2 ^ 40` slots.
+    (slots : preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 40)
+    {head : Root} {slot : Slot} {members : Std.TreeSet ValidatorIndex}
+    -- The fork is PQ or later, and the store reads the members of the slot.
+    (pq : .pq ≤ fork) (computed : store.getSlotCommittee config head slot = .ok members) :
+    -- The slot has a shuffling source, whose committees read, and each member is in one of them.
+    ∃ shuffled arr, store.SlotShufflingSource config head slot shuffled ∧
+      slotCommitteeMembers shuffled slot = .ok arr ∧ ∀ v ∈ members, v ∈ arr := by
+  obtain ⟨shuffled, source, none | ⟨arr, arrOk, sub⟩⟩ :=
+    Store.getSlotCommittee_subset_slotCommitteeMembers pq computed
+  · rw [Store.getSlotCommittee_eq_of_source pq source] at computed
+    obtain ⟨count, countOk, folded⟩ := bind_ok_iff.mp computed
+    obtain rfl := getCommitteeCountPerSlotChecked_ok (mapError_ok_iff.mp countOk)
+    have each := foldlM_forall_of_ok
+      (P := fun index : Nat =>
+        ∃ committee, getBeaconCommittee shuffled slot index.toUInt64 = .ok committee)
+      (fun _ _ _ stepOk => by
+        obtain ⟨committee, read, -⟩ := bind_ok_iff.mp stepOk
+        exact ⟨committee, mapError_ok_iff.mp read⟩)
+      _ _ _ folded
+    obtain ⟨arr, arrOk⟩ := slotCommitteeMembers_ok_of_reads rounds slots each
+    exact ⟨shuffled, arr, source, arrOk, fun v member => absurd member (none v)⟩
+  · exact ⟨shuffled, arr, source, arrOk, sub⟩
 
 /-- Take a slot and its shuffling source.
 

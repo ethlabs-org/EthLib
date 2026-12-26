@@ -20,6 +20,17 @@ The theorems keep their statements.
 - Added: the field `penalty` of `SlashingRoom`, and the premise `penalty` of `ChainHolds.slashingRoom`. The mainnet preset meets both, so this change adds no premise to the mainnet chain and list theorems.
 - Removed: the premise `increment` of `RunBounded.of_processEpoch`, which no proof step used.
 
+### Added: the members of a slot's committees read whenever the committees do
+
+A slot whose committees are all empty reads no shuffle, so the read of its members can fail there.
+It does not fail when the preset has at most 256 shuffle rounds and at most `2^40` slots in an epoch.
+Mainnet and minimal meet both limits, so callers there need no further premise.
+A preset with 257 rounds and a state without active validators is a counterexample without the first limit.
+
+- Added: `committees_card_le_slotCommitteeMembers_of_preset`, in `Consensus/Proofs/HonestCoreQuorum.lean`, and `Store.getSlotCommittee_subset_slotCommitteeMembers_of_preset`, in `Consensus/Proofs/ForkChoice/FastConfirmation/WindowCapacity.lean`. Each takes the two limits and drops the empty case from the conclusion of the theorem without `_of_preset`.
+- Added: `slotCommitteeMembers_ok_of_reads`, in `WindowCapacity.lean`: under the two limits, the members of a slot read when each of its committees does.
+- Unchanged: `committees_card_le_slotCommitteeMembers` and `Store.getSlotCommittee_subset_slotCommitteeMembers`.
+
 ### Added: mainnet slot theorems at Izar that admit every past mainnet block, for 4,015 epochs
 
 The 4,441-epoch theorems start from at most 48 million ETH and let the slashings of a block name 1,024 validators.
