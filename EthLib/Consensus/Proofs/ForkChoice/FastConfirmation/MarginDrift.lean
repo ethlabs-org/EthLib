@@ -1286,9 +1286,7 @@ private theorem mem_unslashedBalancesOf_of_mem {state : BeaconState preset fork}
 
 /-- Take an unslashed voter that a store counts in the source and not in a later state of a run.
 
-From PQ it is omitted there from the sets of the state's epoch and the next.
-
-Or the store is more than one epoch past both states, and it is omitted from the state's core. -/
+From PQ the fork choice counts the core alone, so the state's core omits it. -/
 private theorem omitted_of_dropped (pq : .pq ≤ fork)
     -- The state can follow the source by slots and blocks.
     {source state : BeaconState preset fork} (kept : RunKept source state)
@@ -1303,16 +1301,12 @@ private theorem omitted_of_dropped (pq : .pq ≤ fork)
     (unslashed : (slashedFlagAt state v.toNat).getD false = false)
     -- It is not a voter of fork choice in the state.
     (dropped : v ∉ balances.map (·.1)) :
-    -- Either `v` is a voter of the source's window, and not active in the epoch of the state.
-    (v ∈ windowVoters source ∧ v ∉ getActiveValidatorIndices state (getCurrentEpoch state) ∧
-        -- It is not active in the next epoch either.
-        v ∉ getActiveValidatorIndices state (getCurrentEpoch state + 1)) ∨
-      -- Or the attesting set of the source at its epoch is `now`.
-      ∃ now final, getAttestingSet source pq (getCurrentEpoch source) = .ok now ∧
-        -- The attesting set of the state at its epoch is `final`.
-        getAttestingSet state pq (getCurrentEpoch state) = .ok final ∧
-        -- The validator `v` is in the core of `now`, and not in that of `final`.
-        v ∈ now.core.data.toList ∧ v ∉ final.core.data.toList := by
+    -- The attesting set of the source at its epoch is `now`.
+    ∃ now final, getAttestingSet source pq (getCurrentEpoch source) = .ok now ∧
+      -- The attesting set of the state at its epoch is `final`.
+      getAttestingSet state pq (getCurrentEpoch state) = .ok final ∧
+      -- The validator `v` is in the core of `now`, and not in that of `final`.
+      v ∈ now.core.data.toList ∧ v ∉ final.core.data.toList := by
   -- The source counts the voter, so its read succeeded and names it.
   cases sourceRead : Store.forkChoiceBalances source with
   | error => simp [Except.toOption, sourceRead] at counted
@@ -1338,7 +1332,7 @@ private theorem omitted_of_dropped (pq : .pq ≤ fork)
   -- From PQ both reads are cores of the current epoch.
   obtain ⟨now, nowOk, rfl⟩ := getForkChoiceIndices_cases pq sourceIndicesOk
   obtain ⟨final, finalOk, rfl⟩ := getForkChoiceIndices_cases pq stateIndicesOk
-  exact .inr ⟨now, final, nowOk, finalOk, sourceMember, notIn⟩
+  exact ⟨now, final, nowOk, finalOk, sourceMember, notIn⟩
 
 /-- An assumption on the runs from a source:
 
@@ -1365,42 +1359,46 @@ private def coreOmittedSet (pq : .pq ≤ fork) (source state : BeaconState prese
 
 Take an honest voter that a store counts in the source.
 
-It either keeps its count, and falls by its effective balance, or is omitted:
+It either keeps its count, and falls by its effective balance, or the later state's core omits it.
 
-from the later state's sets (group 1's window bound).
-
-Or, behind the store, it is omitted from its core (group 1's core bound).
+`Run.coreOmitted_le_four` bounds those omissions.
 
 The ring holds three epochs written one ahead, and the source holds its set of the next epoch.
 
 The window's epochs fit 64 bits, and the run reserves of the window bound the updates. -/
 theorem runFallWithin_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) {source : BeaconState preset fork}
+    -- The source's registry is within its limit.
     (sourceWithin : source.RegistryWithinLimit)
+    -- The source holds its attesting set of the next epoch.
     (nextHeld : ∃ next, getAttestingSet source pq (getCurrentEpoch source + 1) = .ok next)
+    -- The window's epochs fit 64 bits.
     (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64)
     {opening churn departed updateFall fall : ℕ}
+    -- Each core update in the source's epoch or the two after it opens with at most `opening`.
     (openings : RunCoreOpeningWithin config checks source opening)
+    -- Each of those updates has a churn of at most `churn`.
     (churns : RunCoreChurnWithin config checks source churn)
+    -- At each of them, the core stake that left the candidates is at most `departed`.
     (departs : RunCoreDepartedWithin config checks source departed)
+    -- At each of them, the source's window voters have lost at most `updateFall`.
     (updateFalls : RunUpdateFallWithin config checks source updateFall)
+    -- Within four epochs, any set of honest validators loses at most `fall` of effective balance.
     (falls : RunHonestBalanceFallWithin (config := config) (checks := checks) (J := J) source
       fall)
+    -- The source's attesting sets are within their sizes and repeat no member.
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
+    -- The honest fall is at most the core turnover, three update budgets and `fall`.
     RunFallWithin (config := config) (checks := checks) (J := J) source
-      (nonExitOmittedFour source opening churn departed updateFall +
-        (coreTurnoverNext source + 3 * (opening + churn + 2 * departed + updateFall)) + fall) := by
+      (coreTurnoverNext source + 3 * (opening + churn + 2 * departed + updateFall) + fall) := by
   intro store state ⟨balances, read⟩ run gap clean p honest
   have kept := runKept_of_chainSteps run.some.chainSteps
   have low := UInt64.le_iff_toNat_le.mp kept.later
-  set O := {v ∈ windowVoters source | v ∉ getActiveValidatorIndices state (getCurrentEpoch state) ∧
-    v ∉ getActiveValidatorIndices state (getCurrentEpoch state + 1)}
   set C := coreOmittedSet pq source state
   -- Each honest voter falls by its effective balance, or is omitted.
   have pointwise : ∀ v ∈ p, voterBalanceAt (config := config) store source v -
       voterBalanceAt (config := config) store state v ≤
-      (if v ∈ O then balanceAt source v.toNat else 0) +
-        (if v ∈ C then balanceAt source v.toNat else 0) +
+      (if v ∈ C then balanceAt source v.toNat else 0) +
         (balanceAt source v.toNat - balanceAt state v.toNat) := by
     intro v member
     unfold voterBalanceAt
@@ -1412,35 +1410,24 @@ theorem runFallWithin_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOO
       · omega
       · rename_i dropped
         have dropped' : v ∉ balances.map (·.1) := fun mem => dropped (List.mem_toFinset.mpr mem)
-        rcases omitted_of_dropped pq kept read sourceWithin.indexable counted'
-          (clean v (honest v member)) dropped' with
-          ⟨inWindow, now, next⟩ | ⟨nowSet, final, nowOk, finalOk, inNow, notFinal⟩
-        · have : v ∈ O := Finset.mem_filter.mpr ⟨inWindow, now, next⟩
-          simp only [this, ↓reduceIte]
-          omega
-        · have : v ∈ C := by
-            simp only [C, coreOmittedSet, nowOk, finalOk, Finset.mem_filter, List.mem_toFinset]
-            exact ⟨inNow, notFinal⟩
-          simp only [this, ↓reduceIte]
-          omega
+        obtain ⟨nowSet, final, nowOk, finalOk, inNow, notFinal⟩ := omitted_of_dropped pq kept read
+          sourceWithin.indexable counted' (clean v (honest v member)) dropped'
+        have : v ∈ C := by
+          simp only [C, coreOmittedSet, nowOk, finalOk, Finset.mem_filter, List.mem_toFinset]
+          exact ⟨inNow, notFinal⟩
+        simp only [this, ↓reduceIte]
+        omega
     · omega
   have summed : stake (fun v => voterBalanceAt (config := config) store source v -
       voterBalanceAt (config := config) store state v) p ≤
-      stake (fun v => balanceAt source v.toNat) O + stake (fun v => balanceAt source v.toNat) C +
+      stake (fun v => balanceAt source v.toNat) C +
         stake (fun v => balanceAt source v.toNat - balanceAt state v.toNat) p := by
     refine (Finset.sum_le_sum pointwise).trans ?_
-    rw [Finset.sum_add_distrib, Finset.sum_add_distrib]
-    refine Nat.add_le_add_right (Nat.add_le_add ?_ ?_) _
-    · rw [← Finset.sum_filter]
-      exact Finset.sum_le_sum_of_subset fun v mem => (Finset.mem_filter.mp mem).2
-    · rw [← Finset.sum_filter]
-      exact Finset.sum_le_sum_of_subset fun v mem => (Finset.mem_filter.mp mem).2
-  -- Group 1's window bound pays for the omitted window voters.
-  have window : stake (fun v => balanceAt source v.toNat) O ≤
-      nonExitOmittedFour source opening churn departed updateFall :=
-    Run.windowOmitted_le_nonExitOmittedFour lookahead three pq run.some nextHeld rfl low
-      (by omega) room openings churns departs updateFalls sized nodup
-  -- Group 1's core bound pays for the omitted core voters, when both cores read.
+    rw [Finset.sum_add_distrib]
+    refine Nat.add_le_add_right ?_ _
+    rw [← Finset.sum_filter]
+    exact Finset.sum_le_sum_of_subset fun v mem => (Finset.mem_filter.mp mem).2
+  -- The core bound pays for the omitted core voters, when both cores read.
   have core : stake (fun v => balanceAt source v.toNat) C ≤
       coreTurnoverNext source + 3 * (opening + churn + 2 * departed + updateFall) := by
     simp only [C, coreOmittedSet]
@@ -1745,25 +1732,38 @@ The honest fall, the window rise and the score's stake rise give the reserve.
 Before PQ, `runDriftReserve_of_balances` gives it. -/
 theorem runDriftReserve_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) {source : BeaconState preset fork}
+    -- The source's registry is within its limit.
     (sourceWithin : source.RegistryWithinLimit)
+    -- The source holds its attesting set of the next epoch.
     (nextHeld : ∃ next, getAttestingSet source pq (getCurrentEpoch source + 1) = .ok next)
+    -- The window's epochs fit 64 bits.
     (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64)
     {opening churn departed updateFall fall arrive stale rise scoreRise : ℕ}
+    -- Each core update in the source's epoch or the two after it opens with at most `opening`.
     (openings : RunCoreOpeningWithin config checks source opening)
+    -- Each of those updates has a churn of at most `churn`.
     (churns : RunCoreChurnWithin config checks source churn)
+    -- At each of them, the core stake that left the candidates is at most `departed`.
     (departs : RunCoreDepartedWithin config checks source departed)
+    -- At each of them, the source's window voters have lost at most `updateFall`.
     (updateFalls : RunUpdateFallWithin config checks source updateFall)
+    -- Within four epochs, any set of honest validators loses at most `fall` of effective balance.
     (falls : RunHonestBalanceFallWithin (config := config) (checks := checks) (J := J) source
       fall)
+    -- The source's attesting sets are within their sizes and repeat no member.
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source)
+    -- At a reached state, a window's voters outside the source's weigh at most `arrive` there.
     (arrivals : RunArrivalsWithin (config := config) (checks := checks) (J := J) source arrive)
+    -- Window voters that only the reached state counts weighed at most `stale` at the source.
     (stales : RunStaleWithin (config := config) (checks := checks) (J := J) source stale)
+    -- The window voters that a reached state counts rise by at most `rise`.
     (rises : RunVoterRiseWithin (config := config) (checks := checks) (J := J) source rise)
+    -- The stake that the proposer score totals rises by at most `scoreRise`.
     (scoreRises : RunScoreRiseWithin (config := config) (checks := checks) (J := J) source
       scoreRise) :
+    -- The reserve is three times the honest fall, plus the window rise and the score's rise.
     RunDriftReserve (config := config) (checks := checks) (J := J) source
-      (3 * (nonExitOmittedFour source opening churn departed updateFall +
-          (coreTurnoverNext source + 3 * (opening + churn + 2 * departed + updateFall)) + fall) +
+      (3 * (coreTurnoverNext source + 3 * (opening + churn + 2 * departed + updateFall) + fall) +
         (arrive + stale + rise) + scoreRiseBound preset config scoreRise) :=
   runDriftReserve_of_within
     (runFallWithin_of_pq pq lookahead three sourceWithin nextHeld room openings churns departs

@@ -390,6 +390,96 @@ Let F be the first Izar epoch. `EnoughRegistered` covers F and F+1. A booked exi
 
 The [historical floor check](scripts/xmss-review/README.md) and [two-step boundary control](review/pq-ring/README.md) do not cover this model. Their direct replacements are [pending](https://github.com/ethlabs-org/pq-orbit-swarm/issues/582).
 
+## The source window reserve counts only the core
+
+From PQ the fork choice counts votes of the core alone.
+The reserve of `SourceWindowReserveWith` still charged for orbit members whose seats are drawn again.
+Now it charges only for the core stake that a window can lose.
+
+```text
+nonExitOmitted source opening churn departed fall, from PQ:
+old: turnoverNext source + orbitStakeAt source c + orbitStakeAt source (c + 1)
+       + 2 · (opening + churn + 2 · departed + fall)
+new: coreTurnoverNext source + 2 · (opening + churn + 2 · departed + fall)
+```
+
+The old amount keeps its lemmas under the name `attesterOmitted`.
+`runFallWithin_of_pq` and `runDriftReserve_of_pq` drop the same amount over one more epoch, and keep their charge for the core.
+
+### How much dishonest stake the premises allow
+
+**The last slot of an epoch allows between about 17.4% and 20.0% dishonest stake.**
+The figures here are for mainnet epoch 498,453 (25 December 2026), with Izar's rules applied to its validators.
+They are arithmetic from the Lean definitions, not Lean results.
+Two premises of a confirming call hold the dishonest stake below 25%.
+
+**The window reserve is the lower limit before this change.**
+It allows about 9.4% in the mean slot of this epoch, with an empty entry carry, no departed stake and no balance falls.
+With the core alone it allows 24.85% there, and about 22.0% to 22.2% while an entrant waits with the largest entry carry below.
+The tied validators below take it to about 23.4% at the lowest.
+
+**The target count is the lower limit late in an epoch.**
+`TargetCountBounds` is needed for a call at every slot except the first of an epoch.
+The share that it allows is 25% − `pinReserve` / (3 × the core stake still to vote).
+The reserve stays the same through the epoch and that stake shrinks, so **the last slot sets the share to remember**.
+This drop isn't new: the window reserve was lower at every slot and hid it.
+
+**Busy queues are the real case.**
+In this epoch 67,317 validators were exiting.
+The last slot then allows between about 17.4% and 20.0%, depending on the entry carry.
+The empty queues in the last row are only a comparison.
+
+| Finality two epochs behind the call | `pinReserve` | Second slot | 17th slot | Last slot | Last slot, largest entry carry |
+|---|---|---|---|---|---|
+| The epoch's own queues | 67,431 ETH | 24.84% | 24.68% | 19.96% | 15.51% |
+| Full churn, every withdrawal due outside the core | 77,575 ETH | 24.81% | 24.64% | 19.20% | 14.75% |
+| Full churn, the same amount due in small withdrawals from core members | 117,766 ETH | 24.72% | 24.45% | 16.19% | 11.74% |
+| Empty queues, for comparison | 46,442 ETH | 24.89% | 24.78% | 21.53% | 17.08% |
+
+All rows take three equal cores, so no core turnover, and an empty entry carry except in the last column.
+
+**The epoch's own queues.**
+In the three epochs of the window, 64 validators of 32 ETH leave, 2,048 ETH in all, and 40 consolidations of 32 ETH land, 1,280 ETH in all.
+No withdrawal falls due.
+The reserve charges the stake that leaves eight times (`pinCohort`).
+
+**Full churn** means 436 ETH of exits and 218 ETH of consolidations in each of the three epochs, under Izar's limits.
+Then 1,962 ETH leaves, 654 ETH of consolidations land and 1,308 ETH of withdrawals fall due.
+The withdrawals and consolidations were booked at least 256 epochs earlier, so they come on top of the new exits.
+The two rows differ only in who withdraws:
+
+- outside the core, each ETH costs 10 ETH;
+- a core member that withdraws more than 0.25 ETH also pays 1 ETH of rounding at each of the three epoch ends, at a weight of 9. The row takes 1,536 withdrawals, each from another member.
+
+Neither row is a bound.
+A backlog of due withdrawals counts too, and it can exceed three epochs of churn.
+
+**This epoch's withdrawals are closer to the first of the two.**
+Its queue holds 2,372 withdrawals with 96,639 ETH.
+Only 59 of them are from core members, and they are large: 39,166 ETH.
+The three epochs of that queue that cost most would take the last slot to 18.44%, or 14.00% with the carry.
+
+**The entry carry** is what the core's entry budget keeps while an entrant waits.
+It stays below the cost of the first entrant that waits.
+An entrant of 8,192 ETH that displaces the smallest member here costs 8,192 + 2 × 1,858 = 11,908 ETH, so the column takes 11,907 ETH.
+That limit belongs to this core: a core whose smallest member holds more can keep a larger carry.
+
+**The carry isn't empty in this epoch.**
+169 validators hold 1,858 ETH, and the core takes 75 of them.
+A hash that changes each epoch breaks the ties, so in practice some of the other 94 always wait.
+One of them enters at a cost of 3 × 1,858 = 5,574 ETH, which 436 ETH of churn an epoch pays about every 13 epochs.
+So the carry moves between 0 and 5,573 ETH, and the first row allows between 19.96% and 17.85% at the last slot.
+Around a swap, `pinTurnover` adds 5,574 ETH and takes it to 17.43%.
+
+The data is from xatu: `canonical_beacon_validators` and the two tables of pending withdrawals and pending consolidations.
+The epoch has 671,025 active validators with 44.2 million ETH.
+The core is the 7,168 largest that aren't exiting, with 14.26 million ETH and 1,858 ETH in the smallest.
+The queues are those of the finalized state, two epochs earlier.
+Two inputs are assumptions: inactivity scores of 0, and a stored maximum of 32 ETH, or 2,048 ETH for a validator that holds more.
+The rows leave out two small costs.
+A due withdrawal can lower a validator's bound so far that it counts as one more entrant, at about 54 ETH.
+And 28 core members are so close to the upward band that they can rise, at most about 105 ETH in all.
+
 ## The call pays for what balances can move
 
 **Status: approved, built and reviewed.**
@@ -443,12 +533,27 @@ They take a core of 7,168 members at 2,048 ETH, 34 million ETH active and an emp
 
 | Depth | Old part | New part |
 |---|---|---|
-| 2 | 28,167 ETH | 18,877 ETH |
-| 3 | 103,317 ETH | 22,840 ETH |
-| 4 | 178,468 ETH | 37,558 ETH |
+| 2 | 28,167 ETH | 18,984 ETH |
+| 3 | 103,317 ETH | 22,768 ETH |
+| 4 | 178,468 ETH | 36,154 ETH |
 
-Every carry stays below 24,576 ETH, and with that amount the new part is about 80,900 ETH at depth 4.
-With an empty carry but full exit and consolidation queues it is about 53,400 ETH.
+The new part is the larger of `quorumReserve`, read at the last slot of an epoch, and `pinMoveCharge`.
+At depth 2 the first is larger, and at depths 3 and 4 the second.
+At depth 4, `pinMoveCharge` is the sum of these amounts:
+
+- 5 × 5,779 ETH for credits to anyone: 2,009 ETH of deposits and proposer rewards, 3,589 ETH of slashing rewards and 180 ETH of rounding.
+- 5 × 574 ETH for the rises and 10 × 439 ETH for the falls of at most 133 entrants. Two epochs of churn, 4,096 ETH, pay for 133 validators of 32 ETH.
+- Nothing for the core members' own rewards and penalties, which are too small to cross a rounding band.
+
+An earlier estimate gave 37,558 ETH.
+It priced all 7,680 validators that the blocks of three epochs can slash at 2,048 ETH, though only 7,168 hold that much here.
+It also charged the core members' own rewards and penalties.
+
+**The carry can't come near 24,576 ETH with these inputs.**
+That is the limit for every core, and it needs an entrant of 8,192 ETH that waits to displace a member of 8,192 ETH.
+Here the lowest member holds 2,048 ETH, so the carry stays below 8,192 + 2 × 2,048 = 12,288 ETH.
+With 12,287 ETH the new part is about 57,800 ETH at depth 4.
+With an empty carry but full withdrawal and consolidation queues it is about 52,100 ETH.
 One validator with a maximum of 8,192 ETH and far more in queued withdrawals raises both parts, the new one to about 284,000 ETH.
 `SOUNDNESS.md` names the chains where the new part costs more than the old one.
 
@@ -484,6 +589,7 @@ The carry at the split is not visible to the call. It is at most the finalized o
 | 4 | 364,544 ETH | 81,920 ETH | 8,192 ETH |
 
 The middle column is a conservative bound: every carry stays strictly below that limit.
+A core whose lowest member holds 2,048 ETH stays below 12,288 ETH, and at depth 4 its charge stays below 45,056 ETH.
 A zero carry is a value read in the finalized state. It does not say that no entrant waits.
 
 The rule's budget pays once for an entrant and twice for a member that it displaces.

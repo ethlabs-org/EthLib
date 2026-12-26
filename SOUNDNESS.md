@@ -7130,8 +7130,9 @@ The bounds are cautious, so this doesn't mean that the validators can really los
 
 The rest are estimates from scripts, not theorems, for the part of the reserve that `pinMoveCharge` replaced.
 They take 7,168 core members at 2,048 ETH and 34 million ETH active, on a quiet chain at depth 4.
-With an empty carry of core entry balance the new part is about 38,000 ETH.
-With 24,576 ETH, a limit that every carry stays below, it is about 81,000 ETH.
+With an empty carry of core entry balance the new part is about 36,000 ETH.
+With this core the carry stays below 12,288 ETH, the cost of an entrant of 8,192 ETH that displaces a member of 2,048 ETH.
+With that carry the new part is about 58,000 ETH.
 The old part was about 178,000 ETH.
 There are chains where the new part costs more than the old one.
 One is a mass slashing, from about 3,300 slashed members still in the core at depth 2.

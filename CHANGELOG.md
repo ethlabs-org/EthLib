@@ -53,6 +53,16 @@ A preset with 257 rounds and a state without active validators is a counterexamp
 - Added: `slotCommitteeMembers_ok_of_reads`, in `WindowCapacity.lean`: under the two limits, the members of a slot read when each of its committees does.
 - Unchanged: `committees_card_le_slotCommitteeMembers` and `Store.getSlotCommittee_subset_slotCommitteeMembers`.
 
+### Changed: the source window reserve counts only the core from PQ
+
+The fork choice counts only votes of the core, so orbit members whose seats are drawn again cost nothing.
+PQ-FORK.md gives the shares of dishonest stake that the premises allow.
+
+- Changed: `nonExitOmitted`, in `FastConfirmation/CoreWindow.lean`, charges `coreTurnoverNext` and the two core updates of the window, and no orbit stake. `SourceWindowReserveWith` asks less through it.
+- Changed: `runFallWithin_of_pq` and `runDriftReserve_of_pq`, in `FastConfirmation/MarginDrift.lean`, drop the term `nonExitOmittedFour` from the bound.
+- Added: `Run.coreOmittedAt_le_nonExitOmitted`, in `CoreWindow.lean`.
+- Renamed: the old `nonExitOmitted` and `nonExitOmittedFour` are `attesterOmitted` and `attesterOmittedFour`, and their lemmas follow, with the same statements.
+
 ### Added: mainnet slot theorems at Izar that admit every past mainnet block, for 4,015 epochs
 
 The 4,441-epoch theorems start from at most 48 million ETH and let the slashings of a block name 1,024 validators.
