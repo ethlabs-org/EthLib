@@ -10,13 +10,17 @@ public import EthLib.Consensus.Xmss
 /-!
 # `Consensus.ReqResp.Serving`
 
-What a node serves to a request for blocks by range, and how it backfills the blocks it serves.
+What a node serves to a request for blocks or column sidecars by range.
+
+It also says how a node backfills the blocks that it serves.
 
 A node holds the blocks of its chain from its earliest available slot.
 
 It answers a request that starts below that slot with the error ResourceUnavailable.
 
 It must hold the blocks of the recent epochs of block requests, and those from its finalized epoch.
+
+From Fulu, it serves the column sidecars that it holds in a range, for whole blocks.
 
 A node that starts from a checkpoint backfills the blocks before it, down from the anchor block.
 
@@ -87,6 +91,113 @@ def requiredEarliestSlot (config : Config) (fork : Base.Fork)
   let finalizedStart ← computeStartSlotAtEpoch preset finalizedEpoch
   -- The lower of the two first slots.
   return if windowStart ≤ finalizedStart then windowStart else finalizedStart
+
+/-! ## Serving data columns by range -/
+
+/-- What a node needs to answer a request for column sidecars by range.
+
+The model assumes the blocks in increasing order of slot; the theorems take it as a hypothesis. -/
+structure ColumnHistory where
+  /-- The blocks with blobs of the chain of the node's head, assumed in increasing order of slot.
+
+  It names a block even when the node no longer holds its columns. -/
+  blobBlocks : List ResponseBlock
+  /-- The column sidecars that the node holds. -/
+  sidecars : List ResponseSidecar
+  deriving DecidableEq, Repr
+
+/-- Whether the node holds each requested column of a block. -/
+def ColumnHistory.holds (history : ColumnHistory) (columns : Array DataAvailability.ColumnIndex)
+    (block : ResponseBlock) : Bool :=
+  columns.all fun index =>
+    history.sidecars.contains { slot := block.slot, blockRoot := block.root, index }
+
+/-- The blocks with blobs in the requested slots, whether the node holds their columns or not. -/
+def ColumnHistory.requestedBlocks (history : ColumnHistory)
+    (request : DataColumnSidecarsByRangeRequest preset) : List ResponseBlock :=
+  history.blobBlocks.filter fun block =>
+    decide (InCountRange request.startSlot request.count block.slot)
+
+/-- The requested blocks of which the node holds each requested column.
+
+The node skips the other blocks, since it MUST skip a slot whose columns it does not know. -/
+def ColumnHistory.servableBlocks (history : ColumnHistory)
+    (request : DataColumnSidecarsByRangeRequest preset) : List ResponseBlock :=
+  (history.requestedBlocks request).filter (history.holds request.columns.data)
+
+/-- The requested column sidecars of some blocks, by block, then by increasing column index. -/
+def requestedColumnSidecars (request : DataColumnSidecarsByRangeRequest preset)
+    (blocks : List ResponseBlock) : List ResponseSidecar :=
+  -- The requested columns among `0, ..., NUMBER_OF_COLUMNS - 1`, each once and in order.
+  let columns := ((List.range preset.NUMBER_OF_COLUMNS.toNat).map UInt64.ofNat).filter
+    request.columns.data.contains
+  blocks.flatMap fun block =>
+    columns.map fun index => { slot := block.slot, blockRoot := block.root, index }
+
+/-- Whether an epoch is in the range for which a node MUST keep and serve column sidecars.
+
+That range runs from `max(e - m, FULU_FORK_EPOCH)` to `e`, for the current epoch `e`.
+
+Here `m` is `MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS`, and `e - m` stops at 0. -/
+def inDataColumnServeRange (config : Config) (currentEpoch epoch : Epoch) : Bool :=
+  saturatingSub currentEpoch config.MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS ≤ epoch &&
+    config.FULU_FORK_EPOCH ≤ epoch && epoch ≤ currentEpoch
+
+/-- Whether a list of sidecars follows EthLib's rule for a server of column sidecars by range.
+
+The source asks for the first block with blobs that exists in the range, if the node has it.
+
+When the node has pruned that block, the source can be read to allow ResourceUnavailable instead.
+
+EthLib takes the stricter reading for its own server, so failing this rule need not break it. -/
+def FollowsDataColumnServeRule (config : Config) (history : ColumnHistory)
+    (request : DataColumnSidecarsByRangeRequest preset) (sidecars : List ResponseSidecar) : Prop :=
+  -- The served blocks are the first ones that the node can serve.
+  --
+  -- They MUST be from the chain of the head, and a block that lacks a column MUST be skipped.
+  --
+  -- The node MAY stop after any block but the first, so any prefix will do.
+  ∃ blocks, blocks <+: history.servableBlocks request ∧
+    -- The response MUST NOT pass the request limit.
+    blocks.length ≤ config.MAX_REQUEST_BLOCKS_DENEB.toNat ∧
+    -- The first block that the node can serve MUST be in the response.
+    (history.servableBlocks request ≠ [] → blocks ≠ []) ∧
+    -- Each served block MUST have each requested column, by slot and then by column index.
+    sidecars = requestedColumnSidecars request blocks
+
+/-- What a node answers to a request for column sidecars by range. -/
+inductive DataColumnSidecarsByRangeAnswer where
+  /-- The sidecars of the response. -/
+  | sidecars (sidecars : List ResponseSidecar)
+  /-- The error ResourceUnavailable: the node lacks what it is asked for in the serve range. -/
+  | resourceUnavailable
+  deriving DecidableEq, Repr
+
+/-- The answer of a node to a request for column sidecars by range, at a current epoch.
+
+It sends the blocks that it can serve, even when it has pruned the start of the range.
+
+`serveBlocksByRange` differs: it refuses a range that starts below the earliest available slot.
+
+For columns, the source also says to skip each slot whose columns the node does not know.
+
+So a requester cannot tell a slot without blobs from a slot whose columns the node lacks. -/
+def serveDataColumnSidecarsByRange (config : Config) (currentEpoch : Epoch)
+    (history : ColumnHistory) (request : DataColumnSidecarsByRangeRequest preset) :
+    DataColumnSidecarsByRangeAnswer :=
+  -- The node can serve no requested block, and one of them is in the epochs that it MUST serve.
+  --
+  -- It then SHOULD answer ResourceUnavailable.
+  if (history.servableBlocks request).isEmpty &&
+      (history.requestedBlocks request).any (fun block =>
+        inDataColumnServeRange config currentEpoch (computeEpochAtSlot preset block.slot)) then
+    .resourceUnavailable
+  else
+    -- The requested columns of the first blocks that it can serve, up to the request limit.
+    --
+    -- With no such block, none is due and the response is empty.
+    .sidecars (requestedColumnSidecars request
+      ((history.servableBlocks request).take config.MAX_REQUEST_BLOCKS_DENEB.toNat))
 
 /-! ## Backfill -/
 

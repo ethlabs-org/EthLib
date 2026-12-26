@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: what a node serves to a request for data columns by range
+
+A node sends the columns that it still holds, even when the range starts before its retained columns.
+SOUNDNESS.md gives the two readings of the source in that case, and the one that EthLib takes.
+
+- Added: `ColumnHistory`, `FollowsDataColumnServeRule`, `DataColumnSidecarsByRangeAnswer`, `inDataColumnServeRange` and `serveDataColumnSidecarsByRange`, in `ReqResp/Serving.lean`.
+- Added: `isValidDataColumnSidecarsByRangeResponse_of_follows`, that each response within the rule passes the requester check, and theorems on the server's answers, in `Proofs/ReqResp/Serving.lean`.
+- Unchanged: `serveBlocksByRange` and its theorems.
+
 ### Corrected: the mainnet figures of the honest core quorum
 
 PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar allows 8,192 ETH.

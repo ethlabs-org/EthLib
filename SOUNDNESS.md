@@ -5684,6 +5684,42 @@ For a node that lacks blocks of that period the source sets no rule, and EthLib 
 `le_advertisedEarliestSlot` shows that a node never gives a slot below its earliest block, and `serveBlocksByRange_of_advertised` that a request from the slot it gives never gets ResourceUnavailable.
 `advertisedEarliestSlot_of_le` shows that a node that serves all sidecars of the period gives the slot of its earliest block.
 
+### Serving data columns by range
+
+`Consensus/ReqResp/Serving.lean` also models a node that serves column sidecars by range, from the [Fulu networking specification](https://github.com/ethereum/consensus-specs/blob/df787fc2e6dd3d4d7ee11612c9204b76f5da542f/specs/fulu/p2p-interface.md#datacolumnsidecarsbyrange-v1), at lines 707 to 777.
+The text is the same in the release v1.7.0.
+A `ColumnHistory` has the blocks with blobs of the chain of the head, and the sidecars that the node holds.
+The caller gives both: nothing in the type ties the blocks to the head of the fork choice, or to the commitments in their bodies.
+
+`FollowsDataColumnServeRule` states the rules that a list of sidecars must meet.
+The sidecars come from requested blocks of the chain, in order of slot and then of column.
+Each served block has every requested column, and a block of which the node lacks one is skipped.
+The list stays within the request limit and holds the first block that the node can serve; it may stop after any later block.
+`isValidDataColumnSidecarsByRangeResponse_of_follows` (`Consensus/Proofs/ReqResp/Serving.lean`) shows that each such list passes the requester check of `Consensus/ReqResp/Validity.lean`.
+It takes two hypotheses: the blocks are in order of slot, and each held sidecar has an index below the number of columns.
+
+The source leaves one case open: a range that starts before the retained columns and ends inside them.
+It says that clients "MUST support serving requests of data columns" in the retention window (lines 728 to 731), and that slots without known columns "MUST be skipped" (lines 757 to 759).
+It also says that clients "MUST respond with at least the data column sidecars of the first blob-carrying block that exists in the range, if they have it" (lines 747 to 749).
+When the node has pruned that first block, those last lines can be read as allowing ResourceUnavailable.
+EthLib takes the stricter reading for its own server: the node sends the blocks that it still holds.
+So a refusal in this case fails the rule of EthLib, and EthLib does not claim that it breaks the specification.
+
+`serveDataColumnSidecarsByRange` is that server, and its sidecars follow the rule (`follows_serveDataColumnSidecarsByRange`).
+Its answer meets the duty to send a first block in both readings.
+`serveDataColumnSidecarsByRange_of_head?_requestedBlocks` covers the first block of the range, when the node holds it, and `serveDataColumnSidecarsByRange_of_head?_servableBlocks` the first block that the node holds.
+`serveDataColumnSidecarsByRange_of_pruned` states the open case: the node sends the first retained block of the range, and no sidecar of the pruned part.
+`serveDataColumnSidecarsByRange_eq_of_count_le` shows that a request within the limit gets every block that the node can serve.
+
+A node that lacks columns in the retention window SHOULD answer ResourceUnavailable.
+EthLib's server does so exactly when it can serve no requested block and one with blobs is in the window (`serveDataColumnSidecarsByRange_eq_resourceUnavailable_iff`).
+When it can serve some other block of the range, it sends that block instead.
+When no requested block with blobs is in the window and it holds none, it sends an empty response, since the source gives the error only inside the window.
+
+This differs from `serveBlocksByRange`, which refuses each range that starts below the earliest available slot.
+A partial answer reads as empty slots there, and here too: a requester cannot tell a slot without blobs from a slot whose columns the node lacks.
+For columns the source asks for the skip in words, so EthLib accepts that cost.
+
 ### The response stream of req/resp
 
 A response of a req/resp protocol is zero or more response chunks, written one after the other on one stream.

@@ -442,6 +442,27 @@ private theorem columnKeys_of_isColumnJoinResponse {J : Sort u}
 
 end Helpers
 
+/-- The join of blocks in order of slot is a valid reply, within the block limit of a request. -/
+theorem isValidDataColumnSidecarsByRangeResponse_joinColumnSidecars {preset : Preset}
+    {config : Config} {request : DataColumnSidecarsByRangeRequest preset}
+    {keys : List (Slot × Root)}
+    -- The slots of the blocks increase.
+    (sorted : keys.Pairwise (fun u v => u.1 < v.1))
+    -- The request names a column.
+    {column : DataAvailability.ColumnIndex} (requested : column ∈ request.columns.data)
+    -- Each block lies in the requested slots.
+    (inRange : ∀ key ∈ keys, InCountRange request.startSlot request.count key.1)
+    -- Each requested index is below the number of columns.
+    (bounded : ∀ index ∈ request.columns.data, index < preset.NUMBER_OF_COLUMNS)
+    -- There are at most as many blocks as the request limit.
+    (fits : keys.length ≤ config.MAX_REQUEST_BLOCKS_DENEB.toNat) :
+    -- The requested columns of the blocks are a valid reply.
+    isValidDataColumnSidecarsByRangeResponse preset config request
+      (joinColumnSidecars request keys) = true := by
+  refine valid_joinColumnSidecars sorted requested inRange (fun _ _ => bounded) ?_
+  refine Nat.mul_le_mul fits (Nat.le_trans (List.dedup_sublist _).length_le ?_)
+  simpa only [Array.length_toList] using request.columns.bound
+
 /-- A valid reply is the join of the slots and block roots of any column that the request names. -/
 theorem joinColumnSidecars_columnKeys {preset : Preset} {config : Config}
     {request : DataColumnSidecarsByRangeRequest preset} {sidecars : List ResponseSidecar}
