@@ -978,6 +978,17 @@ theorem mem_requestedBlocks_iff {block : EnvelopeBlock} :
         block.slot.toNat < request.startSlot.toNat + request.count.toNat := by
   rw [EnvelopeHistory.requestedBlocks, List.mem_filter, decide_eq_true_iff, InCountRange]
 
+/-- The status of a payload is full or empty, as the bid of the next block says. -/
+theorem payloadStatus_iff {block next : EnvelopeBlock} {status : PayloadStatus} :
+    -- The payload of the block has this status, given the next block.
+    block.payloadStatus next = status ↔
+      -- It is full, and the bid of the next block builds on the payload.
+      (status = .full ∧ next.parentBlockHash = block.blockHash) ∨
+      -- Or it is empty, and that bid does not.
+      (status = .empty ∧ next.parentBlockHash ≠ block.blockHash) := by
+  unfold EnvelopeBlock.payloadStatus
+  split <;> simp_all [eq_comm]
+
 /-- The payload status that a node reads from two blocks is that of the fork choice. -/
 theorem payloadStatus_eq_parentPayloadStatus {gloas : .glamsterdam ≤ fork}
     {parent child : SignedBeaconBlock preset fork}

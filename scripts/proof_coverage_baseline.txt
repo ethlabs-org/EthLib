@@ -4730,6 +4730,13 @@ touched pq EthLib.Consensus.EXECUTION_PAYLOAD_GINDEX
 characterized glamsterdam EthLib.Consensus.EnvelopeBlock.ofSigned
 characterized hegota EthLib.Consensus.EnvelopeBlock.ofSigned
 characterized pq EthLib.Consensus.EnvelopeBlock.ofSigned
+characterized phase0 EthLib.Consensus.EnvelopeBlock.payloadStatus
+characterized altair EthLib.Consensus.EnvelopeBlock.payloadStatus
+characterized bellatrix EthLib.Consensus.EnvelopeBlock.payloadStatus
+characterized shapella EthLib.Consensus.EnvelopeBlock.payloadStatus
+characterized dencun EthLib.Consensus.EnvelopeBlock.payloadStatus
+characterized pectra EthLib.Consensus.EnvelopeBlock.payloadStatus
+characterized fusaka EthLib.Consensus.EnvelopeBlock.payloadStatus
 characterized glamsterdam EthLib.Consensus.EnvelopeBlock.payloadStatus
 characterized hegota EthLib.Consensus.EnvelopeBlock.payloadStatus
 characterized pq EthLib.Consensus.EnvelopeBlock.payloadStatus
