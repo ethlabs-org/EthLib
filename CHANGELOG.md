@@ -18,6 +18,17 @@ It now holds for a last state at every fork from Capella, also when the upgrade 
 - Added: `withdrawalAddress_of_chainSteps` (same file). Along any chain, a validator keeps the address that its withdrawals pay, if it has an execution credential or the chain starts from Izar on.
 - Added: `recordKept_advanceSlot`, in `Consensus/Proofs/Transition/BoundKeySteps.lean`. From Izar, a slot keeps the position, the key and the execution address of each validator.
 
+### Changed: the link of an honest vote in an anchored epoch holds at Izar too
+
+In an anchored epoch, all up-to-date honest heads descend from one block at the first slot of the epoch.
+Each honest vote then names that block as its target, and the justified checkpoint of its state as its source.
+The theorem for a run of the chain stopped before Izar, and now holds at every fork.
+A quorum of an epoch before Izar can also fix the source of the votes in a next epoch at Izar.
+
+- Changed: `AnchoredRun.link_of_vote`, in `Consensus/Proofs/VoteInclusion.lean`, drops the premise `early`, and `VoteCoverage.next_source` (same file) drops `nextEarly`. A caller drops the argument.
+- Changed: `Run.getAttestingIndices_eq_of_recent`, in `Consensus/Proofs/Transition/EpochAttesters.lean`, replaces the premise `early` by `ring`: from PQ, no epoch transition of the run writes over the attesting set of the vote's epoch. Before PQ a caller discards it.
+- Changed: `Run.getAttestingIndices_eq_of_same_epoch` (same file) drops the premise `early`.
+
 ### Added: a vote that the Izar collector groups is in the block
 
 An honest proposer groups the votes it received by their data, and builds one attestation from each group.

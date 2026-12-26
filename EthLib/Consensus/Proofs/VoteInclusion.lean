@@ -162,8 +162,6 @@ variable {root : Root} {Δ : ℕ}
 theorem AnchoredRun.link_of_vote
     -- The run visits the boundary state of the anchored epoch.
     (anchored : AnchoredRun e run root)
-    -- Before Izar attestations carry BLS signatures, which an aggregator joins.
-    (early : fork < .izar)
     -- The buffer of mixes leaves room for the seed lookahead.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- The voter is honest.
@@ -190,8 +188,7 @@ theorem AnchoredRun.link_of_vote
         anchored.same.symm
   rw [(toBoundary.justification_of_same_epoch boundaryEpoch).1] at source
   refine ⟨slotEq, target, source, ?_⟩
-  rw [← toBoundary.getAttestingIndices_eq_of_same_epoch
-    (Nat.lt_trans early (by decide)) apart boundaryEpoch
+  rw [← toBoundary.getAttestingIndices_eq_of_same_epoch apart boundaryEpoch
     (a := att) (by rw [slotEq, inside, anchored.same]), single]
 
 /-- Follow the same vote from the committee state to a block of the run after that state. -/
@@ -255,8 +252,10 @@ private theorem PacksVote.included {state : BeaconState preset fork}
     · rw [current]
       exact Nat.le_succ _
   -- Read the joined aggregate just before this step, along the chain from the committee state.
-  have sameIndices := (toFirst.append pre).getAttestingIndices_eq_of_recent
-    (Nat.lt_trans early (by decide)) apart inEpoch bound
+  have sameIndices := (toFirst.append pre).getAttestingIndices_eq_of_recent apart
+    -- Before Izar no state has attesting sets.
+    (fun pq => absurd (Nat.lt_of_lt_of_le early (Nat.le_trans (by decide) pq)) (Nat.lt_irrefl _))
+    inEpoch bound
   refine ⟨⟨fork, before, _, engine, signed, dueUpgrade, ok, applied, a, listed,
     by rw [dataEq], indices, sameIndices.trans read, includes⟩, later, ?_, ?_⟩
   · -- The two deliveries put the proposal strictly after the voting deadline.
@@ -297,7 +296,7 @@ theorem AnchoredRun.included {v : ValidatorIndex} {att : Attestation preset fork
       ∃ later, att.data.slot < later ∧ computeEpochAtSlot preset later = getCurrentEpoch last := by
   obtain ⟨honest, slot, committee, deadline, n, indexed, vote, due, inside, packed⟩ := covered
   obtain ⟨slotEq, target, source, single⟩ :=
-    anchored.link_of_vote early apart honest vote inside due
+    anchored.link_of_vote apart honest vote inside due
   have epoch : computeEpochAtSlot preset att.data.slot = getCurrentEpoch first := by
     rw [slotEq, inside, anchored.same]
   obtain ⟨included, later, lt, low, high⟩ :=
@@ -394,8 +393,6 @@ theorem VoteCoverage.next_source
         (getActiveValidatorIndices last (getCurrentEpoch last)).toFinset ≤
       3 * stake (fun index => balanceAt last index.toNat) (voters \ missed))
     {nextConsensusFork : Fork} {nextFirst nextLast : BeaconState preset nextConsensusFork}
-    -- The next fork is before Izar too.
-    (nextEarly : nextConsensusFork < .izar)
     -- The slot step that ends the first epoch starts the next run.
     (advanced : advanceSlotAcross config checks { fork, state := last } =
       .ok { fork := nextConsensusFork, state := nextFirst })
@@ -427,7 +424,7 @@ theorem VoteCoverage.next_source
     lastSlot late rootOk (coverage.included apart) unslashed
     (fun pq => absurd pq (Nat.not_le_of_lt beforePq))
     (by rw [justificationVoters_eq_of_lt beforePq]; exact quorum) advanced
-  obtain ⟨-, target, source, -⟩ := anchored.link_of_vote nextEarly apart honest vote inside due
+  obtain ⟨-, target, source, -⟩ := anchored.link_of_vote apart honest vote inside due
   exact ⟨source.trans justified, target⟩
 
 end EthLib.Consensus.Models.Network

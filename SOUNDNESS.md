@@ -6406,6 +6406,7 @@ The committee aggregate it sends reaches an honest proposer within a further del
 The aggregator must select the vote and successfully construct the aggregate using the committees at the start of the run.
 The voter's cached target state is the boundary state because the boundary block is at the first slot of the epoch.
 The committees stay fixed through the run, so its first state reads the same voter in the message.
+`AnchoredRun.link_of_vote` (same file) states this for a vote at every fork, together with its slot, target and source.
 From Electra the aggregator reads the voter and committee from each received message it uses as a single attestation.
 The result concerns attestation messages in the network model and assumes the aggregator's participation.
 The aggregator is any honest validator that sends the aggregate after that delay, from any pool of messages that holds the vote.
@@ -6429,6 +6430,7 @@ The proposal comes strictly after the vote's slot and still in the same epoch.
 A last-slot vote can only be included in the next epoch, where it counts toward justification only at the end of that epoch, too late for this result.
 
 From Altair, `VoteCoverage.next_source` links consecutive anchored epochs.
+The first epoch is before Izar, and the second may be at Izar.
 The first run must end at its last slot past the first two epochs and read `C` as its epoch root.
 If the covered voters are unslashed and hold two thirds of the active stake there, the slot step justifies `(e, C)`.
 The next run starts at the result of that step, which may upgrade the state.

@@ -449,6 +449,13 @@ So the premise `ring` asks that no epoch step of either chain writes over that s
 The step out of the epoch after it can already overwrite the set.
 A chain across the upgrade stays out, since the upgrade exits validators and draws new sets.
 
+### The target and source of an honest vote
+
+`AnchoredRun.link_of_vote` (`Proofs/VoteInclusion.lean`) gives the slot, target, source and signer of an honest vote on a run within one epoch.
+It assumes that all up-to-date honest heads of that epoch descend from one block at its first slot.
+The rule is the same at Izar, and the theorem needs no new premise.
+The run stays in the epoch of the vote, so no epoch step writes over the attesting set that gives the vote's committee.
+
 ### The payload committees name only validators
 
 `Run.ptcMembersInside` (`Proofs/Transition/PtcMembers.lean`) holds at every fork from Gloas.
