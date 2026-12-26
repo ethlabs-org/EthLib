@@ -1559,4 +1559,189 @@ theorem source_gain_le {g x y u n : ForkedBeaconState preset}
       inLanding)
     omega
 
+/-! ## The core: positions apart from the sources are funded -/
+
+/-- What the calls of a list move, with one band each, is what they move and the bands. -/
+theorem sum_price_band (L : List (IndexedDepartureCall preset config)) (band : Nat) :
+    (L.map fun c => c.call.amount.toNat + band).sum =
+      (L.map fun c => c.call.amount.toNat).sum + L.length * band := by
+  induction L with
+  | nil => simp
+  | cons c rest ih =>
+    simp only [List.map_cons, List.sum_cons, List.length_cons, ih]
+    ring
+
+open _root_.EthLib.Consensus.Internal in
+/-- **From PQ, positions live at the end of a tail and apart from its moving consolidation sources
+are credited at most what the window funds, with the rewards and slashing rewards.** -/
+theorem funded_core {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (history : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
+    (caps : CapOrder preset) (window : RingWindow preset)
+    (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {high A : Nat}
+    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1) {events : List (BalanceEvent preset)}
+    (replayed : tail.balanceEvents high = .ok events)
+    (bounded : BoundedBefore tail (UInt64.ofNat A)) (P : Finset Nat)
+    (live : ∀ j ∈ P, ∃ v, y.state.validators.data[j]? = some v ∧
+      (v.exitEpoch = FAR_FUTURE_EPOCH ∨ (getCurrentEpoch y.state).toNat ≤ v.exitEpoch.toNat))
+    (apart : ∀ j ∈ P, ¬ SourceGains tail j) :
+    ∑ j ∈ P, credits j events ≤
+      fundedWithin config preset (stakeSeen config x px)
+          (high + 1 - (getCurrentEpoch x.state).toNat) A +
+        creditsOf .rewards events + creditsOf .slashings events := by
+  classical
+  have delayPos : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by omega
+  have xy := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
+  have matched := (history.invariant genesis.invariant).balancesMatch
+  -- The ledger of the window's consolidation calls, at the churn of the ceiling.
+  obtain ⟨removed, added, cons, queue, index, trace, fromX, ratesC, exitC, total, books,
+    prefixes⟩ := tail.consLedger px (consolidationChurnAt config preset (UInt64.ofNat A))
+      (boundedBefore_rates px bounded)
+  set W := high + 1 - (getCurrentEpoch x.state).toNat with hW
+  set H := high + 1 - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat with hH
+  set Src := (Finset.range y.state.validators.data.size).filter (SourceGains tail) with hSrc
+  have disjoint : Disjoint P Src := Finset.disjoint_left.mpr fun j inP inS =>
+    apart j inP (Finset.mem_filter.mp inS).2
+  -- What each source can gain.
+  let qpart := fun j => if j ∈ (queuedEntries x px W).map (·.sourceIndex.toNat) then
+    reserveAt x j else 0
+  let landpart := fun j => (((landingCalls cons H).filter
+    fun c => decide (c.index = some j)).map fun c => c.call.amount.toNat + preset.upwardBand).sum
+  let B := fun j => qpart j + landpart j + openingSurplusAt x j +
+    sourceCredits (withdrawableAt y j) j events
+  have gains := Run.gains_le_sources genesis history tail px delayPos delays B
+    fun first ok second split pqU cross e member positive => by
+      obtain ⟨k, -, removedFirst, queueFirst, -, -, booksFirst⟩ :=
+        prefixes first ((Run.nil.snoc (.slot ok)).append second)
+          (by rw [← Run.snoc_append_eq]; exact split)
+      exact source_gain_le genesis history tail px caps bands delay delays twoSlots cover replayed
+        index exitC first ok second split queueFirst booksFirst pqU cross member positive
+  have consK := Run.consolidations_le_gains genesis history tail px delayPos delays replayed
+    (P ∪ Src)
+  rw [Finset.sum_union disjoint] at consK
+  -- The credits of the positions, by source.
+  obtain ⟨boundedE, sourcesE⟩ := events_pq genesis history tail px replayed
+  have fourP : ∑ j ∈ P, credits j events ≤
+      ∑ j ∈ P, creditsAtOf .rewards j events + ∑ j ∈ P, creditsAtOf .slashings j events +
+        ∑ j ∈ P, creditsAtOf .deposits j events + ∑ j ∈ P, consolidationCreditsAt j events := by
+    have each := Finset.sum_le_sum (s := P) fun j _ => credits_le_four j events boundedE sourcesE
+    simp only [Finset.sum_add_distrib, creditsAtOf_consolidations] at each
+    exact each
+  -- The deposits of the positions and the sources, each up to its own cutoff.
+  let Wk := fun j => if j ∈ P then high + 3 else withdrawableAt y j
+  have depAll := Run.depositCreditsBefore_le genesis history tail px cover replayed delay (P ∪ Src)
+    Wk fun pre ok rest split j memK early crossed v found => by
+      have pqM : .pq ≤ _ := Nat.le_trans px (fork_le_of_chainSteps pre.chainSteps)
+      by_cases inP : j ∈ P
+      · exact unwithdrawn_of_live genesis (history.append pre) ok rest pqM caps (live j inP)
+          crossed v found
+      · by_contra notLate
+        have pqN : .pq ≤ _ := Nat.le_trans pqM (Step.slot ok).chainStep.fork_le
+        have insideN := (Array.getElem?_eq_some_iff.mp found).1
+        have readyN : withdrawableAt _ j ≤ (getCurrentEpoch _).toNat := by
+          simp only [withdrawableAt, found, Option.map_some, Option.getD_some]
+          omega
+        have frozen := withdrawable_frozen genesis ((history.append pre).snoc (.slot ok)) rest
+          pqN caps delayPos twoSlots insideN readyN
+        simp only [Wk, inP, ↓reduceIte] at early
+        rw [frozen] at early
+        simp only [withdrawableAt, found, Option.map_some, Option.getD_some] at early
+        omega
+  rw [Finset.sum_union disjoint] at depAll
+  have depP : ∑ j ∈ P, creditsAtOf .deposits j events =
+      ∑ j ∈ P, depositCreditsBefore (Wk j) j events := by
+    have epochs := Run.deposit_epochs genesis history tail px replayed
+    refine Finset.sum_congr rfl fun j inP => ?_
+    simp only [Wk, inP, ↓reduceIte]
+    exact (depositCreditsBefore_eq_of_all _ j events fun e member source => by
+      have := epochs e member source
+      omega).symm
+  have depS : ∑ j ∈ Src, depositCreditsBefore (Wk j) j events =
+      ∑ j ∈ Src, depositCreditsBefore (withdrawableAt y j) j events :=
+    Finset.sum_congr rfl fun j inS => by
+      have outside : j ∉ P := Finset.disjoint_right.mp disjoint inS
+      simp only [Wk, outside, ↓reduceIte]
+  -- The rewards and slashing rewards of the positions and the sources.
+  have rewK := sum_creditsAtOf_le .rewards (P ∪ Src) events
+  have slashK := sum_creditsAtOf_le .slashings (P ∪ Src) events
+  rw [Finset.sum_union disjoint] at rewK slashK
+  -- What the sources gain, by term.
+  have Bsplit : ∑ j ∈ Src, B j = ∑ j ∈ Src, qpart j + ∑ j ∈ Src, landpart j +
+      ∑ j ∈ Src, openingSurplusAt x j + ∑ j ∈ Src, creditsAtOf .rewards j events +
+      ∑ j ∈ Src, creditsAtOf .slashings j events +
+      ∑ j ∈ Src, consolidationCreditsAt j events +
+      ∑ j ∈ Src, depositCreditsBefore (withdrawableAt y j) j events := by
+    simp only [B, sourceCredits, Finset.sum_add_distrib, creditsAtOf_consolidations]
+    ring
+  -- The queued reserves.
+  have nodupX : ((x.state.pendingConsolidations (Nat.le_trans (by decide) px)).data.toList.map
+      (·.sourceIndex.toNat)).Nodup := by
+    have invX := (history.pendingConsolidation_invariant genesis (Nat.le_trans (by decide) px)
+      delayPos (fun _ => delays)).1
+    have mapped := List.Nodup.map (f := UInt64.toNat) (fun _ _ same => UInt64.toNat_inj.mp same)
+      invX
+    simpa [List.map_map, Function.comp_def] using mapped
+  have qS := queuedReserves_le (config := config) px W nodupX Src
+  -- The landing calls: their prices and their bands.
+  have landS := sum_index_le Src (fun c => c.call.amount.toNat + preset.upwardBand)
+    (landingCalls cons H)
+  rw [sum_price_band] at landS
+  have lower : ∀ call ∈ cons.map (·.call),
+      (getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ call.first.toNat := by
+    intro call member
+    obtain ⟨called, inCons, rfl⟩ := List.mem_map.mp member
+    exact fromX called inCons
+  have rated : ∀ call ∈ cons.map (·.call),
+      call.rate.toNat ≤ consolidationChurnAt config preset (UInt64.ofNat A) := by
+    intro call member
+    obtain ⟨called, inCons, rfl⟩ := List.mem_map.mp member
+    exact ratesC called inCons
+  have moved := landed_le trace _ H _ lower rated
+  have sameMoved : (((cons.map (·.call)).filter fun call => decide (call.epoch.toNat ≤ H)).map
+      (·.amount.toNat)).sum = ((landingCalls cons H).map fun c => c.call.amount.toNat).sum := by
+    simp [landingCalls, List.filter_map, List.map_map, Function.comp_def]
+  rw [sameMoved] at moved
+  have epochsFit := landed_epochs_le high (getCurrentEpoch x.state).toNat
+    config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat preset.MAX_SEED_LOOKAHEAD.toNat
+    (x.state.earliestConsolidationEpoch (Nat.le_trans (by decide) px)).toNat
+  have landedFit : ((landingCalls cons H).map fun c => c.call.amount.toNat).sum ≤
+      landedWithin config preset (stakeSeen config x px) W A := by
+    refine moved.trans ?_
+    show _ ≤ (x.state.consolidationBalanceToConsume (Nat.le_trans (by decide) px)).toNat +
+      preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat + (W + 1 -
+        (max (x.state.earliestConsolidationEpoch (Nat.le_trans (by decide) px)).toNat
+          ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat) +
+            config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat - (getCurrentEpoch x.state).toNat)) *
+        consolidationChurnAt config preset (UInt64.ofNat A)
+    have scaled := Nat.mul_le_mul_right (consolidationChurnAt config preset (UInt64.ofNat A))
+      epochsFit
+    omega
+  have lookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := by
+    have := window.seedRoom
+    omega
+  have counted := landing_count_le tail cons H (by omega) lookahead fromX total
+    fun first second split => by
+      obtain ⟨k, -, -, -, count, late, -⟩ := prefixes first second split
+      exact ⟨k, count, late⟩
+  have bandsFit :
+      (landingCalls cons H).length * preset.upwardBand ≤ sourceRise config preset W := by
+    unfold sourceRise
+    have room : H - (getCurrentEpoch x.state).toNat =
+        W - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by omega
+    rw [room] at counted
+    exact Nat.mul_le_mul_right _ counted
+  -- The surpluses.
+  have surplusS := surplus_sum_le (config := config) px matched Src
+  -- The deposit churn over the window.
+  have depositWindow : ((getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat) *
+      depositChurnCap config .pq ≤ W * depositChurnCap config .pq :=
+    Nat.mul_le_mul_right _ (by omega)
+  have depositCarry : (stakeSeen config x px).depositCarry =
+      (x.state.depositBalanceToConsume (Nat.le_trans (by decide) px)).toNat := rfl
+  rw [Bsplit] at gains
+  unfold fundedWithin
+  rw [depositCarry]
+  omega
+
 end EthLib.Consensus.DirectSafety
