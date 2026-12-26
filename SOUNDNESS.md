@@ -5677,6 +5677,31 @@ Before PQ the key is the BLS key of the state (`..._ok_iff_of_not_pq`).
 From PQ a block before `IZAR_FORK_EPOCH` is not checked, since the state holds no BLS key for it (`..._of_before_pq`), and a later block is checked against the XMSS key of the state (`..._ok_iff_of_pq`).
 The PQ branch reads the Heze registration lists for that key until the key model changes, so an original builder with no registration reads the zero key and its envelope fails.
 
+From Gloas, the same module models a node that serves payload envelopes by range, from the [Gloas networking specification](https://github.com/ethereum/consensus-specs/blob/df787fc2e6dd3d4d7ee11612c9204b76f5da542f/specs/gloas/p2p-interface.md#executionpayloadenvelopesbyrange-v1), at lines 1545 to 1558.
+The text is the same in the release v1.7.0.
+It applies the rules of blocks by range, and adds which envelopes belong in a response.
+They MUST be of payloads that are part of the chain of the head, and MUST NOT be of blocks that the chain leaves empty.
+A payload is part of the chain when the bid of the next block builds on it; for the head block, the node of the fork choice is full.
+An `EnvelopeHistory` is that chain with the payload status of its head, and `EnvelopeHistory.fullBlocks` gives the blocks whose payloads are part of it (`mem_fullBlocks_iff`).
+`payloadStatus_eq_parentPayloadStatus` shows that the status read from two blocks is the one of the fork choice.
+
+`FollowsEnvelopeServeRule` states when a response follows the rule.
+Its envelopes are consecutive in that chain, in range and within the limits, and start with the first one that is due, if the node has it.
+The node MAY stop after any later envelope.
+`isValidExecutionPayloadEnvelopesByRangeResponse_of_follows` shows that each such response passes the requester check.
+Its hypothesis `EnvelopesLinked` says that the slots increase, that each bid builds on the payload of the block before it or on the parent of that payload, and that each held envelope matches its block.
+The state transition asks this of each bid, and `envelope_eq_of_matchesBlock` draws the last part from the check of an envelope; EthLib does not derive the first two from a store.
+
+`not_mem_of_follows_of_next` and `not_mem_of_follows_of_head` show that no response within the rule has the envelope of an empty block, before the head or at it.
+The requester check cannot see this for the last envelope of a response, since only the next block of the chain decides.
+`valid_and_not_follows_of_next` states it: a response that ends with the payload of the head follows the rule, and passes the check.
+Once the chain grows by a block that does not build on that payload, the same response still passes and no longer follows the rule.
+
+`serveExecutionPayloadEnvelopesByRange` is a server that follows the rule.
+It refuses a range that starts below its earliest available slot, as `serveBlocksByRange` does, and a range whose first envelope due is missing.
+This is EthLib's reading, as for blocks: the source gives ResourceUnavailable as a SHOULD, for the window of block requests only.
+It stops before the next envelope that it lacks: to skip it would leave two payloads that do not link, which the requester check rejects.
+
 From Fulu, the status of a node gives its earliest available slot: the slot of its earliest block.
 The source adds that a node that serves all blocks of the retention period of sidecars, but not all sidecars, gives the earliest slot from which it serves all sidecars.
 `advertisedEarliestSlot` takes that rule, with the start of the retention period as an input that the caller computes: the earlier first slot of the blob and column retention periods.

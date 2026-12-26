@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Accessors
+public import EthLib.Consensus.ForkChoice.Store
 public import EthLib.Consensus.ForkSchedule
 public import EthLib.Consensus.ReqResp.Validity
 public import EthLib.Consensus.Transition.Basic
@@ -21,6 +22,10 @@ It must hold the blocks of the recent epochs of block requests, and those from i
 A node that starts from a checkpoint backfills the blocks before it, down from the anchor block.
 
 Each backfilled block is the parent of the block after it, and carries its proposer's signature.
+
+From Gloas, a node serves the envelopes of the payloads that are part of its chain.
+
+The next block of the chain, or the status of the head, says whether a payload is part of it.
 
 From Fulu, the status of a node gives the earliest slot that it serves.
 -/
@@ -296,6 +301,130 @@ def backfillFromAnchor (config : Config) (checks : SignatureChecks)
     Except BackfillError (List ResponseBlock) :=
   let anchor := anchorState.latestBlockHeader
   backfillBlocks config checks anchorState anchor.parentRoot anchor.slot blocks
+
+/-! ## Serving payload envelopes by range -/
+
+/-- What a node reads from one block of its chain to serve payload envelopes, from Gloas. -/
+structure EnvelopeBlock where
+  /-- The slot of the block. -/
+  slot : Slot
+  /-- The root of the block, without its signature. -/
+  root : Root
+  /-- The hash of the parent execution block, from the bid of the block. -/
+  parentBlockHash : Hash32
+  /-- The hash of the execution block that the bid of the block commits to. -/
+  blockHash : Hash32
+  /-- The envelope of the block, when the node holds it. -/
+  envelope : Option ResponseEnvelope
+  deriving DecidableEq, Repr
+
+/-- What a node reads from a signed block and the envelope that it holds for that block.
+
+It fails when the root of the block cannot be computed. -/
+def EnvelopeBlock.ofSigned (gloas : .glamsterdam ≤ fork) (block : SignedBeaconBlock preset fork)
+    (envelope : Option (SignedExecutionPayloadEnvelope preset fork)) :
+    Except Err EnvelopeBlock := do
+  let bid := (block.message.body.signedExecutionPayloadBid gloas).message
+  let root ← SszType.hashTreeRoot block.message
+  return { slot := block.message.slot
+           root
+           parentBlockHash := bid.parentBlockHash
+           blockHash := bid.blockHash
+           envelope := envelope.map (ResponseEnvelope.ofSigned gloas) }
+
+/-- The status of the payload of a block in a chain, given the next block of that chain.
+
+It is full exactly when the bid of the next block builds on the payload of the block. -/
+def EnvelopeBlock.payloadStatus (block next : EnvelopeBlock) : PayloadStatus :=
+  if next.parentBlockHash = block.blockHash then .full else .empty
+
+/-- The chain of a node from Gloas, up to its head, with the envelopes that the node holds.
+
+The model assumes the blocks in increasing order of slot; the theorems take it as a hypothesis. -/
+structure EnvelopeHistory where
+  /-- The slot from which the node holds every block of its chain. -/
+  earliestAvailableSlot : Slot
+  /-- The blocks of the chain that the node holds, from the oldest to the head. -/
+  blocks : List EnvelopeBlock
+  /-- The payload status of the head node of the fork choice. -/
+  headStatus : PayloadStatus
+  deriving DecidableEq, Repr
+
+/-- The blocks of a chain whose payloads are part of it, given the payload status of its head.
+
+A block before the head is one when the next block builds on its payload.
+
+The head is one when its node is full. -/
+def EnvelopeHistory.fullBlocks (headStatus : PayloadStatus) :
+    List EnvelopeBlock → List EnvelopeBlock
+  | [] => []
+  -- No block follows the head, so the fork choice gives its status.
+  | [head] => if headStatus = .full then [head] else []
+  -- The next block of the chain decides, even when it is past the requested slots.
+  | block :: next :: rest =>
+    if block.payloadStatus next = .full then block :: fullBlocks headStatus (next :: rest)
+    else fullBlocks headStatus (next :: rest)
+
+/-- The blocks in the requested slots whose payloads are part of the chain of the node.
+
+It names a block even when the node does not hold its envelope. -/
+def EnvelopeHistory.requestedBlocks (history : EnvelopeHistory)
+    (request : ExecutionPayloadEnvelopesByRangeRequest) : List EnvelopeBlock :=
+  (fullBlocks history.headStatus history.blocks).filter fun block =>
+    decide (InCountRange request.startSlot request.count block.slot)
+
+/-- Whether a list of envelopes follows the rule for a server of payload envelopes by range.
+
+The rule covers a response of envelopes, and reads the chain of the server.
+
+The requester check cannot tell whether the last envelope of a response belongs to that chain. -/
+def FollowsEnvelopeServeRule (config : Config) (fork : Base.Fork) (history : EnvelopeHistory)
+    (request : ExecutionPayloadEnvelopesByRangeRequest) (envelopes : List ResponseEnvelope) :
+    Prop :=
+  -- The envelopes MUST be of payloads of the chain, in the requested slots.
+  --
+  -- So the response MUST NOT have the envelope of a block that the chain leaves empty.
+  --
+  -- They MUST be consecutive in that chain, with no payload left out between two of them.
+  ∃ blocks, blocks <:+: history.requestedBlocks request ∧
+    -- They are the envelopes that the node holds for these blocks.
+    blocks.map (·.envelope) = envelopes.map some ∧
+    -- The response MUST NOT pass the request limits.
+    blocks.length ≤ (config.maxRequestBlocks fork).toNat ∧
+    blocks.length ≤ config.MAX_REQUEST_PAYLOADS.toNat ∧
+    -- The response MUST start with the first payload of the range, if the node has its envelope.
+    --
+    -- The node MAY stop after any later envelope.
+    ∀ first, (history.requestedBlocks request).head? = some first → first.envelope.isSome →
+      blocks.head? = some first
+
+/-- What a node answers to a request for payload envelopes by range. -/
+inductive ExecutionPayloadEnvelopesByRangeAnswer where
+  /-- The envelopes of the response. -/
+  | envelopes (envelopes : List ResponseEnvelope)
+  /-- The error ResourceUnavailable: the node does not hold the start of the range. -/
+  | resourceUnavailable
+  deriving DecidableEq, Repr
+
+/-- The answer of a node to a request for payload envelopes by range, at a fork.
+
+The source applies the rules of blocks by range, so the node refuses when `serveBlocksByRange` does.
+
+It also refuses when it lacks the envelope of the first payload of the range.
+
+It stops at the next envelope that it lacks, since the payload after it would not link. -/
+def serveExecutionPayloadEnvelopesByRange (config : Config) (fork : Base.Fork)
+    (history : EnvelopeHistory) (request : ExecutionPayloadEnvelopesByRangeRequest) :
+    ExecutionPayloadEnvelopesByRangeAnswer :=
+  let requested := history.requestedBlocks request
+  -- The node does not hold the blocks before its earliest slot, or the first envelope due.
+  if request.startSlot < history.earliestAvailableSlot ||
+      requested.head?.any (·.envelope.isNone) then .resourceUnavailable
+  else
+    -- The envelopes from the first one on, up to one that it lacks and up to the request limits.
+    let held := requested.takeWhile (·.envelope.isSome)
+    .envelopes ((held.take (min (config.maxRequestBlocks fork).toNat
+      config.MAX_REQUEST_PAYLOADS.toNat)).filterMap (·.envelope))
 
 /-! ## The earliest available slot of a status -/
 

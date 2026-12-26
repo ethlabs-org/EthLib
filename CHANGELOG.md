@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: what a node serves to a request for payload envelopes by range
+
+A response has the envelopes of the payloads that are part of the chain of the server, and none of a block that this chain leaves empty.
+The requester check cannot see this for the last envelope of a response, so the rule reads the chain of the server.
+
+- Added: `EnvelopeBlock`, `EnvelopeHistory`, `FollowsEnvelopeServeRule`, `ExecutionPayloadEnvelopesByRangeAnswer` and `serveExecutionPayloadEnvelopesByRange`, in `ReqResp/Serving.lean`.
+- Added: `isValidExecutionPayloadEnvelopesByRangeResponse_of_follows`, that each response within the rule passes the requester check, in `Proofs/ReqResp/Serving.lean`.
+- Added: `valid_and_not_follows_of_next`, a response that passes the check and breaks the rule by its last envelope, in the same file.
+
 ### Corrected: the mainnet figures of the honest core quorum
 
 PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar allows 8,192 ETH.
