@@ -1102,4 +1102,93 @@ theorem booked_rise {g x a b u : ForkedBeaconState preset} (genesis : Genesis co
     simp [effectiveAt, atB]
   omega
 
+/-! ## How many booked calls can land in the window -/
+
+/-- A call is placed no earlier than its first epoch. -/
+theorem call_first_le (call : DepartureQueueCall) : call.first.toNat ≤ call.epoch.toNat := by
+  have placed := UInt64.le_iff_toNat_le.mp (placeInChurnQueue_spend call.computed).1
+  rw [UInt64.toNat_max] at placed
+  omega
+
+/-- Calls that all start after `H` add no call placed by `H`. -/
+theorem landing_le_take (cons : List (IndexedDepartureCall preset config)) (k H : Nat)
+    (late : ∀ called ∈ cons.drop k, H + 1 ≤ called.call.first.toNat) :
+    (cons.filter fun called => decide (called.call.epoch.toNat ≤ H)).length ≤ k := by
+  have split := List.take_append_drop k cons
+  have none : (cons.drop k).filter (fun called => decide (called.call.epoch.toNat ≤ H)) = [] := by
+    rw [List.filter_eq_nil_iff]
+    intro called member placed
+    have first := call_first_le called.call
+    have after := late called member
+    simp only [decide_eq_true_eq] at placed
+    omega
+  rw [← split, List.filter_append, none, List.append_nil]
+  exact (List.length_filter_le _ _).trans (List.length_take_le _ _)
+
+/-- **The calls of a run placed by epoch `H` are at most the requests of one payload for each
+slot from the run's start through `H - 1`.**
+
+Calls booked from epoch `H - 1` on start after `H`, since a call starts one epoch and the seed
+lookahead after its booking. -/
+theorem landing_count_le {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    (cons : List (IndexedDepartureCall preset config)) (H : Nat)
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (lookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (fromX : ∀ called ∈ cons,
+      (getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
+        called.call.first.toNat)
+    (total : cons.length ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * tail.blockCount)
+    (prefixes : ∀ {u : ForkedBeaconState preset} (first : Run config checks x u)
+      (second : Run config checks u y), first.append second = tail →
+      ∃ k, k ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * first.blockCount ∧
+        ∀ called ∈ cons.drop k,
+          (getCurrentEpoch u.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
+            called.call.first.toNat) :
+    (cons.filter fun called => decide (called.call.epoch.toNat ≤ H)).length ≤
+      preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * preset.SLOTS_PER_EPOCH.toNat *
+        (H - (getCurrentEpoch x.state).toNat) := by
+  have xy := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
+  by_cases early : H ≤ (getCurrentEpoch x.state).toNat
+  · -- Every call starts after `H`.
+    have zero := landing_le_take cons 0 H fun called member => by
+      have := fromX called (by simpa using member)
+      omega
+    omega
+  by_cases short : (getCurrentEpoch y.state).toNat + 1 ≤ H
+  · -- The whole run ends before `H`, so it has few blocks.
+    have blocks := Run.blockCount_le_epochs tail positive
+    have filtered := List.length_filter_le
+      (fun called : IndexedDepartureCall preset config => decide (called.call.epoch.toNat ≤ H))
+      cons
+    have room : ((getCurrentEpoch y.state).toNat + 1 - (getCurrentEpoch x.state).toNat) ≤
+        H - (getCurrentEpoch x.state).toNat := by omega
+    calc (cons.filter fun called => decide (called.call.epoch.toNat ≤ H)).length
+        ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * tail.blockCount :=
+          filtered.trans total
+      _ ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat *
+          (((getCurrentEpoch y.state).toNat + 1 - (getCurrentEpoch x.state).toNat) *
+            preset.SLOTS_PER_EPOCH.toNat) := Nat.mul_le_mul_left _ blocks
+      _ ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat *
+          ((H - (getCurrentEpoch x.state).toNat) * preset.SLOTS_PER_EPOCH.toNat) :=
+          Nat.mul_le_mul_left _ (Nat.mul_le_mul_right _ room)
+      _ = _ := by rw [Nat.mul_assoc, Nat.mul_comm preset.SLOTS_PER_EPOCH.toNat]
+  · -- Split the run at epoch `H - 1`; the calls after it start after `H`.
+    obtain ⟨z, pre, post, at_, split⟩ := tail.exists_epoch_split (H - 1) (by omega) (by omega)
+    obtain ⟨k, small, late⟩ := prefixes pre post split.symm
+    have counted := landing_le_take cons k H fun called member => by
+      have := late called member
+      omega
+    have blocks := Run.blockCount_le_epochs pre positive
+    have room : ((getCurrentEpoch z.state).toNat + 1 - (getCurrentEpoch x.state).toNat) ≤
+        H - (getCurrentEpoch x.state).toNat := by omega
+    calc (cons.filter fun called => decide (called.call.epoch.toNat ≤ H)).length
+        ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * pre.blockCount :=
+          counted.trans small
+      _ ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat *
+          (((getCurrentEpoch z.state).toNat + 1 - (getCurrentEpoch x.state).toNat) *
+            preset.SLOTS_PER_EPOCH.toNat) := Nat.mul_le_mul_left _ blocks
+      _ ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat *
+          ((H - (getCurrentEpoch x.state).toNat) * preset.SLOTS_PER_EPOCH.toNat) :=
+          Nat.mul_le_mul_left _ (Nat.mul_le_mul_right _ room)
+      _ = _ := by rw [Nat.mul_assoc, Nat.mul_comm preset.SLOTS_PER_EPOCH.toNat]
+
 end EthLib.Consensus.DirectSafety
