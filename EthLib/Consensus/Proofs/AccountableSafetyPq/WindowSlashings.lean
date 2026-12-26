@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingCeiling
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowPaid
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailChargesPricing
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalancePricing
 public import EthLib.Consensus.Proofs.CoreEntryProgress
@@ -1567,7 +1568,7 @@ theorem flagSum_ring_le {m : ForkedBeaconState preset} (pm : .pq ≤ m.fork)
 theorem previousEpoch_eq_ofNat (m : ForkedBeaconState preset) :
     getPreviousEpoch m.state = UInt64.ofNat (epochAt m - 1) := by
   apply UInt64.toNat_inj.mp
-  have small := (getCurrentEpoch m.state).toNat_lt
+  have small : (getCurrentEpoch m.state).toNat < 2 ^ 64 := (getCurrentEpoch m.state).toNat_lt
   rw [getPreviousEpoch_toNat, UInt64.toNat_ofNat_of_lt' (by simp only [epochAt]; omega)]
 
 /-- The current epoch of a state, as the epoch one below the next one. -/
@@ -1622,8 +1623,7 @@ theorem prefix_facts (newKeys : NewKeysCredited config checks preset)
     omega
 
 /-- **A recent flag list of a prefix, at the prefix's ring weight, is at most one drop.** -/
-theorem prefix_flagSum_le (newKeys : NewKeysCredited config checks preset)
-    (funded : CreditsFunded config checks preset) (caps : CapOrder preset)
+theorem prefix_flagSum_le (funded : CreditsFunded config checks preset) (caps : CapOrder preset)
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
     (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
     (delays : config.UpgradeDelayFits)
@@ -1784,7 +1784,7 @@ theorem Run.proposerCredits_le_window (newKeys : NewKeysCredited config checks p
         simp only [effectiveAt, found, Option.map_some, Option.getD_some] at key
         exact balanceRewardAt_mono key
       · simp only [previousFlagPotential, dite_eq_left altairM]
-        exact prefix_flagSum_le newKeys funded caps raised window bands delays delay twoSlots
+        exact prefix_flagSum_le funded caps raised window bands delays delay twoSlots
           genesis shared tail px fits cover replayed bounded ob _ T (2 ^ 64) pre _ split' pm
           beforeOk (Or.inl rfl) (previousEpoch_eq_ofNat m)
           (priced pre _ split' pm before beforeOk _ (Or.inl rfl)).1 _)
@@ -1793,32 +1793,23 @@ theorem Run.proposerCredits_le_window (newKeys : NewKeysCredited config checks p
   rw [hpe] at main
   have altairY : Fork.altair ≤ y.fork := Nat.le_trans (by decide) py
   have endBound := Nat.add_le_add
-    (prefix_flagSum_le newKeys funded caps raised window bands delays delay twoSlots genesis
+    (prefix_flagSum_le funded caps raised window bands delays delay twoSlots genesis
       shared tail px fits cover replayed bounded ob
       (upliftWithin config preset (stakeSeen config x px)
         (high + 1 - (getCurrentEpoch x.state).toNat)) T (2 ^ 64) tail .nil rfl py replayed
       (Or.inl rfl) (previousEpoch_eq_ofNat y)
       (priced tail .nil rfl py events replayed _ (Or.inl rfl)).1
       (y.state.previousEpochParticipation altairY))
-    (prefix_flagSum_le newKeys funded caps raised window bands delays delay twoSlots genesis
+    (prefix_flagSum_le funded caps raised window bands delays delay twoSlots genesis
       shared tail px fits cover replayed bounded ob
       (upliftWithin config preset (stakeSeen config x px)
         (high + 1 - (getCurrentEpoch x.state).toNat)) T (2 ^ 64) tail .nil rfl py replayed
       (Or.inr rfl) (currentEpoch_eq_ofNat y)
       (priced tail .nil rfl py events replayed _ (Or.inr rfl)).1
       (y.state.currentEpochParticipation altairY))
-  have atEnd : flagPotential (fun m' => ringBase
-      (upliftWithin config preset (stakeSeen config x px)
-        (high + 1 - (getCurrentEpoch x.state).toNat))
-      (fun j => balanceRewardAt preset T (reserveAt x j + credits j events))
-      (fun e j => balanceRewardAt preset T (ob e j + credits j events)) m'.state) y (2 ^ 64) ≤
-        _ := by
-    simp only [flagPotential, dite_eq_left altairY]
-    exact endBound
-  calc Run.blockRewardCredits (Finset.range (2 ^ 64)) tail * 448
-      ≤ Run.blockRewardCredits (Finset.range (2 ^ 64)) tail * 448 + _ := Nat.le_add_right _ _
-    _ ≤ _ := main
-    _ ≤ _ := Nat.add_le_add_right atEnd _
+  refine (Nat.le_add_right _ _).trans (main.trans (Nat.add_le_add_right ?_ _))
+  simp only [flagPotential, dite_eq_left altairY]
+  exact endBound
 
 /-! ## The arithmetic of the window's rewards -/
 
@@ -2060,7 +2051,7 @@ theorem windowRecurrence_of_parts (newKeys : NewKeysCredited config checks prese
     bands delays delay twoSlots genesis shared tail px py fits cover replayed bounded positive floor
   have xy : epochAt x ≤ epochAt y :=
     UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
-  have yFits := (getCurrentEpoch y.state).toNat_lt
+  have yFits : (getCurrentEpoch y.state).toNat < 2 ^ 64 := (getCurrentEpoch y.state).toNat_lt
   have ey : epochAt x + (epochAt y - epochAt x) = epochAt y := by omega
   have ey' : epochAt x + (epochAt y - epochAt x + 1) = epochAt y + 1 := by omega
   have arith := rewards_arith (r := T.sqrt) (c := epochAt y - epochAt x)
