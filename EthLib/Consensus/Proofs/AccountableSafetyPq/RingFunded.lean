@@ -942,4 +942,79 @@ theorem effective_rise {x a u : ForkedBeaconState preset} (pre : Run config chec
   simp only [pointAt] at rise ⊢
   omega
 
+/-! ## Deposit events come from epochs before the end of a run -/
+
+/-- **From PQ, each deposit event of a run is of an epoch before the run's end.**
+
+A slot records its deposits only when it ends an epoch, at that epoch. -/
+theorem Run.deposit_epochs {g x u : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (r : Run config checks x u) (pq : .pq ≤ x.fork) {high : Nat}
+    {events : List (BalanceEvent preset)} (replayed : r.balanceEvents high = .ok events) :
+    ∀ e ∈ events, e.source = .deposits →
+      (getCurrentEpoch e.before.state).toNat + 1 ≤ (getCurrentEpoch u.state).toNat := by
+  induction r generalizing events with
+  | nil =>
+    cases replayed
+    intro e member
+    cases member
+  | @snoc m z pre step ih =>
+    have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have mz := UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨prior, priorOk, last⟩ := replayed
+    have earlier : ∀ e ∈ prior, e.source = .deposits →
+        (getCurrentEpoch e.before.state).toNat + 1 ≤ (getCurrentEpoch z.state).toNat :=
+      fun e member source => Nat.le_trans (ih priorOk e member source) mz
+    split at last
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at last
+      obtain ⟨added, addedOk, rfl⟩ := last
+      intro e member source
+      rcases List.mem_append.mp member with old | new
+      · exact earlier e old source
+      cases step with
+      | @block f s t engine signed due ok =>
+        exact absurd source (Step.block_balanceEvents_no_deposits_gloas
+          (Nat.le_trans (by decide) pqM) addedOk e new)
+      | slot ok =>
+        have holds := (history.append pre).invariant genesis.invariant
+        rcases slot_deposits_pq ok pqM holds addedOk with ⟨none, -⟩ |
+          ⟨_, reset, deposited, final, -, filtered, -, -, slot, -⟩
+        · exact absurd source (none e new)
+        have kept : e ∈ added.filter (fun e => e.source = .deposits) :=
+          List.mem_filter.mpr ⟨new, decide_eq_true source⟩
+        rw [filtered, List.mem_singleton] at kept
+        subst kept
+        rcases slot_events_pq ok pqM addedOk with empty | ⟨_, _, _, _, _, next⟩
+        · subst empty
+          cases new
+        · simp only [epochAt] at next
+          simp only [getCurrentEpoch, slot]
+          simp only [getCurrentEpoch] at next
+          omega
+    · simp only [pure, Except.pure, Except.ok.injEq] at last
+      subst last
+      exact earlier
+
+/-- Deposit credits counted before a cutoff that every deposit event meets are all of them. -/
+theorem depositCreditsBefore_eq_of_all (W j : Nat) :
+    ∀ events : List (BalanceEvent preset),
+      (∀ e ∈ events, e.source = .deposits → (getCurrentEpoch e.before.state).toNat + 1 < W) →
+      depositCreditsBefore W j events = creditsAtOf .deposits j events
+  | [], _ => by simp [depositCreditsBefore, creditsAtOf]
+  | e :: rest, all => by
+    have ih := depositCreditsBefore_eq_of_all W j rest fun e member => all e (.tail _ member)
+    simp only [depositCreditsBefore, creditsAtOf, List.map_cons, List.sum_cons] at ih ⊢
+    rw [ih]
+    by_cases d : e.source = .deposits
+    · simp [d, all e (.head _) d]
+    · simp [d]
+
+/-- Counted before a cutoff, the deposit credits of a list are at most those of a longer one. -/
+theorem depositCreditsBefore_le_of_prefix (W j : Nat) {one two : List (BalanceEvent preset)}
+    (prefix_ : one <+: two) : depositCreditsBefore W j one ≤ depositCreditsBefore W j two := by
+  obtain ⟨rest, rfl⟩ := prefix_
+  rw [depositCreditsBefore_append]
+  exact Nat.le_add_right _ _
+
 end EthLib.Consensus.DirectSafety
