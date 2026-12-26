@@ -1902,4 +1902,22 @@ theorem funded_unwithdrawn {g x y : ForkedBeaconState preset}
       have := late j member
       omega
 
+
+/-- **K2. From PQ, the keys that cannot withdraw yet were credited at most what the window funds,
+with the rewards and the slashing rewards.**
+
+Each such key can withdraw only after the end's epoch, so `funded_unwithdrawn` applies to them. -/
+theorem creditsFunded : CreditsFunded config checks preset := by
+  intro caps _ window bands delays delay twoSlots g x y genesis history tail px _ high A events
+    _ cover replayed bounded
+  refine funded_unwithdrawn genesis history tail px caps window bands delays delay twoSlots cover
+    replayed bounded _ fun j member => ?_
+  simp only [unwithdrawn, Finset.mem_filter, Finset.mem_range] at member
+  obtain ⟨inside, later⟩ := member
+  obtain ⟨v, found⟩ : ∃ v, y.state.validators.data[j]? = some v :=
+    ⟨_, Array.getElem?_eq_getElem inside⟩
+  simp only [found, Option.any_some, decide_eq_true_eq] at later
+  simp only [withdrawableAt, found, Option.map_some, Option.getD_some]
+  exact UInt64.lt_iff_toNat_lt.mp later
+
 end EthLib.Consensus.DirectSafety
