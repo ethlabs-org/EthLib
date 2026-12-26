@@ -2582,6 +2582,20 @@ The rule leaves out a creation that pays the price and then fails: init code ove
 `Logic.create_halts_of_isStatic` and `Logic.create2_halts_of_isStatic` (`Proofs/Evm/Logic/Static.lean`) state that a step from any static frame at CREATE or CREATE2 halts it with an error, whatever its gas.
 The halt tactic does not apply this rule, since it has no case for an opcode that sends a message.
 A creation pops three or four words and pushes one, so it cannot overflow the stack.
+
+From Berlin to before Glamsterdam, with the one-counter meter, `Logic.price_short_of_callStep_of_routes` (`Proofs/Evm/Logic/FaultTables.lean`) covers CALL and CALLCODE with value zero, DELEGATECALL and STATICCALL.
+The state must hold the code of the target and, from Pectra, of any delegate it names.
+Before passing on gas the call must cover the target access (EIP-2929 §Specification) and any delegate access (EIP-7702 §Gas Costs).
+The price also includes memory growth for both ranges.
+Each cold access costs 2600 (`COLD_ACCOUNT_ACCESS_COST`) and each warm access costs 100 (`WARM_STORAGE_READ_COST`), by EIP-2929 §Parameters.
+The call accesses the target first, so a cold target that delegates to itself costs 2600 then 100.
+If the gas falls short of that price, the frame halts out of gas without sending a message.
+`Logic.price_shortG_of_callStep_of_routes` (same file) also shows that the step fails from any smaller gas.
+`Logic.callStep_halts_of_routes` (`Proofs/Evm/Logic/CallSteps.lean`) gives the frame after the operands are popped, before memory grows.
+Its state records the account reads of the target and any delegate, and its substate adds those addresses to the accessed set.
+Those reads are the ones that the block access list of EIP-7928 holds, and no block carries that list before Glamsterdam.
+These facts describe the halted frame before rollback.
+
 `Logic.price_short_of_callStep` (`Proofs/Evm/Logic/FaultTables.lean`) is the rule for CALL, CALLCODE, DELEGATECALL and STATICCALL from Glamsterdam with less gas than the price they know before they read the callee, with the one-counter meter.
 That price is the access to the address, 3000 when cold and 100 when warm, plus 11300 for a nonzero value at CALL and CALLCODE, plus the growth of memory.
 The access is cold or warm by EIP-2929 §Specification.
@@ -2687,7 +2701,9 @@ Below 375 gas plus 375 for each topic at LOGn, `Logic.gas_short` covers LOG too,
 The halt tactic does not apply these rules, since its gas case compares the gas with the constant price, and this price depends on the range and on the size of memory.
 LOGn pops two words and its topics, and RETURN and REVERT pop two words, and none of them pushes, so they cannot overflow the stack.
 At the other instructions, no rule covers too little gas above the constant price.
-Before Glamsterdam, no rule covers too little gas at SELFDESTRUCT or at a call.
+Before Glamsterdam, no rule covers too little gas at SELFDESTRUCT or at a call that sends a nonzero value of its own.
+Before Berlin, no rule covers too little gas above the constant price at any call.
+From Berlin to before Glamsterdam, the rule covers a call without value only when the state holds the code along its route.
 `Logic.push_of_readFrame` is the rule for an opcode whose instruction pushes a word that the code, the message, the program counter and the memory fix.
 `Logic.callvalue`, `Logic.address`, `Logic.origin`, `Logic.caller`, `Logic.calldatasize`, `Logic.codesize`, `Logic.pc_rule` and `Logic.msize` are its cases.
 A size is pushed modulo 2^256, as the instruction pushes it.
@@ -3957,6 +3973,40 @@ It serves several accounts as whole ranges, the same reading as the range check 
 The rule leaves out the proof, which the range check judges, and the byte limit, which is soft.
 It reads the limit hash as binding no answer, so a slot past it counts as one that exists.
 It judges one answer, so it cannot express that a node must always respond.
+
+`accountRangeOfState` (`Execution/Network/SnapServing.lean`) builds the answer of a node to GetAccountRange from a state: the accounts and the proof.
+For a state with a root, the answer follows `servesAccountRange`, the rule for accounts (`servesAccountRange_accountRangeOfState`, `Execution/Proofs/Network/SnapServing.lean`).
+The function takes its accounts from `accountRangeWanted`, the list of that rule, so this holds largely by construction.
+The rule leaves the proof to the range check above.
+The function answers every request from such a state (`accountRangeOfState_ok`, same file).
+No theorem proves that every state has a root, so the three theorems keep it as a hypothesis.
+If its root is the root of the request, the range check accepts the answer (`verifyAccountRange_accountRangeOfState`, same file).
+The check then says whether the state has more accounts after those sent.
+It does not read the limit hash, so only the rule covers that hash.
+The only other cases of the last theorem are Keccak-256 collisions: two addresses of the state, or two nodes of the proof, with one hash.
+A search over the addresses, or over the nodes, returns the pair.
+That theorem also covers the entire state without a proof, by `verifyAccountRange_whole` (`Execution/Proofs/Network/SnapRangeComplete.lean`).
+All three theorems hold at every fork, since they read no rule of a fork.
+[GetAccountRange (0x00)](https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#getaccountrange-0x00) caps the "response size in bytes", with a soft limit.
+EthLib chooses to count the accounts alone, and not the proof.
+Each account counts 32 bytes for its hash, and the encoding of its slim body.
+EthLib chooses to send the account that reaches the limit, so an answer can pass the limit with its last account.
+The section requires at least one account, if the state has one from the starting hash on, and a byte limit of 0 gives one.
+It calls the limit hash the "Account hash after which to stop serving data".
+If no account lies between the two hashes of the request, the node must still send the first one after the limit hash, if any.
+EthLib's reading is that a node may send that account after others too, since no MUST of the section forbids it.
+The function does so when the bytes allow it.
+[AccountRange (0x01)](https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#accountrange-0x01) says that the entire state, from the zero hash on, should go without a proof.
+So it does here, unless the state is empty.
+EthLib chooses to keep the proof for an empty state: it is the root node of the empty trie.
+Without it, the answer would be the empty reply, which says that the node lacks the state.
+The function reads a whole state and builds its trie for each answer.
+A node reads a store that keeps accounts under their hashes, such as `FlatState` (`Execution/Network/SnapFlatState.lean`).
+No theorem says that such a store gives this answer.
+No theorem covers the byte limit: an answer that always stops after one account would follow the rule too.
+No theorem states that the account past the limit hash goes after others, or that the entire state goes without a proof.
+No theorem states that a proof has no other node.
+EthLib builds no answer to GetStorageRanges.
 
 An answer of `eth_getProof` (EIP-1186) is checked against a state root by `AccountProof.verify` (`Execution/State/AccountProof.lean`).
 It checks the account proof, then each slot proof against the storage root of the answer.
@@ -15490,8 +15540,9 @@ An answer with no proof and no entry is the empty reply of a peer without the st
 The refusal of an answer is no way out of these facts.
 The check accepts an honest answer, or a search returns a Keccak-256 collision.
 These theorems take a trie with the root, as a list of accounts sorted by hash, and not a state.
-No theorem builds that list from a state.
-Such an answer has the first entries from the requested hash on, with the proofs of that hash and of the last entry (`verifyAccountRange_complete` and `verifyStorageRanges_complete`, `Execution/Proofs/Network/SnapRangeComplete.lean`).
+For an AccountRange answer, `verifyAccountRange_accountRangeOfState` (`Execution/Proofs/Network/SnapServing.lean`) starts from a state.
+No theorem does so for a StorageRanges answer.
+An honest answer has the first entries from the requested hash on, with the proofs of that hash and of the last entry (`verifyAccountRange_complete` and `verifyStorageRanges_complete`, `Execution/Proofs/Network/SnapRangeComplete.lean`).
 If no key follows, it has only the proof of the requested hash (`verifyAccountRange_complete_nil` and `verifyStorageRanges_complete_nil`, same file).
 It can also be a whole trie with no proof (`verifyAccountRange_whole` and `verifyStorageRanges_whole`, same file).
 The parts of several answers at one pivot, written one over the other, are one part of the state (`partOf_writePart`, `Execution/Proofs/Network/SnapSync.lean`).
