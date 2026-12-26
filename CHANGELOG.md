@@ -20,6 +20,8 @@ Both were the mainnet values, 7,168 and 1,024.
 Two slots of attestations then need 64 signatures, which fit a block beside its attester slashings.
 
 - Changed: `Config.minimal`, and the minimal parameters of the C exports and the Python package.
+- Changed: `Run.admits_minimal` requires fewer than 224 retained core members instead of fewer than 7,168.
+  Updates that retain 224 to 7,167 members no longer meet this premise.
 - Removed: `minimal_attestationFloor_lt_twoSlots`, which said that two slots do not fit. It is false at the new sizes.
 
 ### Changed: theorems on slashings ask for a nonzero penalty quotient
@@ -2670,7 +2672,8 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
   `tests/generators.toml` files them under their own generator, `pq pyspec block attestations`.
 - In Lean, `slashingSignatureCount_le_of_processBlock` (`Consensus/Proofs/HonestBlockAttestationCap.lean`) proves from the `has_valid_signature_counts` check of the operations (ring `55b1cd6c3`, ruling on pq-orbit-swarm task 132) that every PQ block that a state accepts has attester slashings within `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures and `MAX_ATTESTER_SLASHINGS_PQ` entries.
   `computeBlockAttestations_ok_of_processBlock` is `computeBlockAttestations_ok` on the slashings of such a block, without `slashingsFit`.
-  `attestationBudget_floor_of_processBlock` bounds the collector's budget below by `MAX_ATTESTATION_SIGNATURES_PER_BLOCK - MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` for those slashings; `attestationBudget_floor_mainnet` gives 896, which holds two slots of the attesting set (512), and `attestationBudget_floor_minimal` gives 64, which `minimal_attestationFloor_lt_twoSlots` shows is below two slots there (2,048).
+  `attestationBudget_floor_of_processBlock` bounds the collector's budget below by `MAX_ATTESTATION_SIGNATURES_PER_BLOCK - MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` for those slashings; `attestationBudget_floor_mainnet` gives 896, which holds two slots of the attesting set (512), and `attestationBudget_floor_minimal` gives 64.
+  That was below two slots (2,048) at that pin and equals two slots (64) under the current minimal configuration.
 - In Lean, `Run.scheduledCap_kept` proves that a PQ validator with an assigned exit keeps its effective-balance cap.
 - `nearExitCore` reads the members of a core scheduled to exit in the next `d` epochs.
 - `Run.splitCore_exitWeights_le` bounds distinct departing members of the current split core by the cohort's cap sum for `d <= 4`.

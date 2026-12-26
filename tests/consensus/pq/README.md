@@ -171,13 +171,20 @@ The archive is `izar-reftests-df787fc2e-minimal.tar.gz`, 131,219,425 bytes, with
 It is not published, so no test fetches it yet.
 To run it, unpack it into `$FULL` and run `lake exe known-answers . "$FULL/pyspec"`.
 
-To build both again, in a checkout of `df787fc2e`, with `$ETHLIB` the root of an EthLib checkout:
+To rebuild the archive and the base of the selected tree, start in a clean consensus-specs checkout at `df787fc2e`.
+Use absolute paths for the EthLib checkout (`$ETHLIB`) and two empty directories (`$OUT` and `$COVERAGE`).
+The selector checks the files it finds against the archive, so give it a copy with the archive's post-state for the case below.
 
 ```bash
+set -e
 make build
-generator="$ETHLIB/tests/consensus/pq/generator"
+pq="$ETHLIB/tests/consensus/pq"
+generator="$pq/generator"
 python3 "$generator/izar_reftests.py" . "$OUT" --coverage "$COVERAGE"
-python3 "$generator/izar_select.py" "$OUT/tree" "$COVERAGE" "$ETHLIB/tests/consensus/pq/pyspec"
+casepath=minimal/izar/fork/fork/pyspec_tests/fork_random_large_validator_set
+cp -R "$pq/pyspec" "$OUT/selected"
+cp "$OUT/tree/pyspec/$casepath/post.ssz_snappy" "$OUT/selected/$casepath/"
+python3 "$generator/izar_select.py" "$OUT/tree" "$COVERAGE" "$OUT/selected"
 ```
 
 ### One case has the new minimal sizes
@@ -188,6 +195,39 @@ The fork cases have no such file and take the sizes of `Config.minimal`.
 Of the 48, only `fork_random_large_validator_set` has more candidates than a core holds.
 Its `post.ssz_snappy` comes from `f01f20046`, and `pre.ssz_snappy` is the same at both commits.
 The archive below `$FULL` still holds the older file, so that case disagrees there.
+
+In the same shell, change to a separate consensus-specs checkout at `f01f20046ebee9803b9bdbbdb79b3b323854a358`.
+Set `$NEW` to an empty absolute output directory.
+The first run generates 46 fork cases.
+The second generates the two Heze-to-Izar deactivation cases outside the Izar test directory.
+
+```bash
+uv sync --frozen --all-extras -p 3.14 -q
+uv run --frozen python -m pysetup.generate_specs --all-forks
+tests=tests/core/pyspec/eth_consensus_specs/test
+PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest -p no:cacheprovider \
+  --preset=minimal --fork=izar --reftests --reftests-output="$NEW/izar" \
+  -n 8 -k 'fork_random or test_fork' "$tests/izar/fork"
+PYTHONDONTWRITEBYTECODE=1 uv run --frozen pytest -p no:cacheprovider \
+  --preset=minimal --fork=izar --reftests --reftests-output="$NEW/deactivation" \
+  -n 4 -k after_fork_deactivate_validators "$tests/"
+```
+
+Check that the pre-state matches and copy only the new post-state into the selected tree.
+Compare all 48 generated cases with that tree and check its files against the repository checksums.
+
+```bash
+cmp "$NEW/izar/$casepath/pre.ssz_snappy" "$OUT/selected/$casepath/pre.ssz_snappy"
+post="$OUT/selected/$casepath/post.ssz_snappy"
+cp "$NEW/izar/$casepath/post.ssz_snappy" "$post"
+echo "2c59783b0331abee5a6e0085fc959a60b1fb175e2f28c4cd59605671697cddf5  $post" | sha256sum -c -
+forkdir=${casepath%/*}
+cp -R "$NEW/izar/$forkdir" "$NEW/forks"
+cp -R "$NEW/deactivation/$forkdir"/after_fork_deactivate*heze_to_izar "$NEW/forks/"
+diff -r "$NEW/forks" "$OUT/selected/$forkdir"
+diff -r "$OUT/selected" "$pq/pyspec"
+(cd "$pq" && sha256sum -c SHA256SUMS)
+```
 
 ### What is in the tree besides
 

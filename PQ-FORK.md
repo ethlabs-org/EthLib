@@ -122,7 +122,9 @@ Mainnet is unchanged.
 
 - **`minimal_attestationFloor_lt_twoSlots` is removed**, because it is false at the new sizes. It said that two slots of attestations do not fit a block that carries the most slashing signatures. Now they fit exactly, 64 of 64 (`attestationBudget_floor_minimal`). One slot is 32 of the whole 128. No theorem used the removed one.
 - **`Run.admits_minimal` covers fewer runs.** It asks that the update retains fewer than `CORE_SIZE` members, which is now 224 and was 7,168. Its text does not change.
-- **No other theorem changes its statement.** `HonestCoreQuorumMinimalControl.lean` and its [entry](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal-pq-orbit-swarm-task-465) still use the old sizes.
+- **The other theorem declarations keep their text.**
+  Their coverage can still depend on the configuration.
+  `HonestCoreQuorumMinimalControl.lean` and its [entry](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal-pq-orbit-swarm-task-465) still use the old sizes.
 
 ## The anchor's registry room follows from bounded growth since genesis
 
@@ -12919,7 +12921,8 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   - Minimal, `attestationBudget_floor_minimal`: `128 - 64 = 64 ≤ cap - c`.
     Since `CORE_SIZE` is 224 and `ORBIT_SIZE` 32 on minimal, two slots need `2 × 256 / 8 = 64` signatures, so they fit exactly. Before, they needed 2,048 ([entry](#the-minimal-configuration-has-224-core-and-32-orbit-seats)).
     At `fcf6be687` the minimal cap of 128 was below one slot of its configured attesting set, since the minimal preset lowered the cap for tests and kept the mainnet `CORE_SIZE` and `ORBIT_SIZE`.
-    The spec's note that the cap must exceed the slashing limit by two slots ([beacon-chain.md:500–504](https://github.com/ethlabs-org/consensus-specs/blob/55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495/specs/_features/pq/beacon-chain.md#L500-L504)) holds on mainnet only; it is a statement about the mainnet values, and the library states it for them alone.
+    At [consensus-specs `f01f20046`](https://github.com/ethereum/consensus-specs/blob/f01f20046ebee9803b9bdbbdb79b3b323854a358/specs/izar/beacon-chain.md#L446-L450) the budget must cover at least two slots.
+    Both presets meet that requirement: mainnet leaves 896 signatures for 512, and minimal leaves exactly 64 for 64.
 - **Merge of `55b1cd6c3`:** `getAttestationSignatureCount` now adds `getAttesterSlashingSignatureCount`, so `CollectedGroups.signatureCount_le` is re-proved through `getAttesterSlashingSignatureCount_eq`; its statement is unchanged.
 - **Additions:** `CollectedGroups.signatureCount_le` (`Proofs/HonestBlockAttestationCap`): a body with the emitted groups and the slashings they were collected for has `getAttestationSignatureCount body ≤ cap`.
   `slashingSignatureCount_le_of_computeBlockAttestations`: a successful run has `c ≤ cap`.
