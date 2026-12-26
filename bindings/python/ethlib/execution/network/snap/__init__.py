@@ -36,6 +36,33 @@ def access_lists_answer(request: bytes, response: bytes, expected: Sequence[byte
     return _native.snap_access_lists_answer(request, response, expected)
 
 
+def catch_up(state: bytes, response: bytes, expected: Sequence[bytes]) -> tuple[bytes, bytes, int]:
+    """Apply the lists of a BlockAccessLists `response` to a state, up to the first absent one."""
+    # The state is the one before the first requested block, with no empty account.
+    # Any other state passes every check, and can give a wrong root with no error.
+    # On a part of the state, the root is that of the part, so it can differ from the header's.
+    # The result is the state root, the state after these lists, and their number.
+    # Ask again from the block after the last list applied.
+    # The caller checks the headers that hold the `expected` hashes, and the request ID.
+    # A wrong list, or an entry before the gap that is no list, raises SnapError: nothing applies.
+    return _native.snap_catch_up(state, response, list(expected))
+
+
+def entries_to_fetch(
+    old: Sequence[bytes], new: Sequence[bytes]
+) -> tuple[list[bytes], list[tuple[bytes, bytes]]]:
+    """Give the accounts and the slots to fetch after a reorganization past the pivot block."""
+    # The access lists of each fork start after the common ancestor, and end at that fork's pivot.
+    # The caller checks each list against its header, and fetches before the lists of `new` apply.
+    # An account is here for its nonce, balance and code, and a slot has its address and its key.
+    # Both forks can write such an account, if only the old one writes one of these fields.
+    # Delete each slot first, since one that is absent at the new pivot comes in no answer.
+    # To check a slot, ask for its account at the new pivot too, for the storage root.
+    # An account that does not exist there goes with its storage: drop its slots from the request.
+    # An account holds the hash of its code, so a code that is not held needs its own request.
+    return _native.snap_entries_to_fetch(list(old), list(new))
+
+
 def trie_nodes_answer(request: bytes, response: bytes) -> bool:
     """Whether the snap/1 TrieNodes data `response` answers the GetTrieNodes data `request`."""
     return _native.snap_trie_nodes_answer(request, response)
@@ -90,8 +117,10 @@ __all__ = [
     "TRIE_NODES",
     "SnapError",
     "access_lists_answer",
+    "catch_up",
     "codes_answer",
     "decode_message",
+    "entries_to_fetch",
     "full_account",
     "trie_nodes_answer",
     "verify_account_range",
