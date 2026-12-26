@@ -938,10 +938,45 @@ structure EnvelopesLinked (blocks : List EnvelopeBlock) : Prop where
   /-- Each bid builds on the payload of the block before it, or on the parent of that payload. -/
   built : blocks.IsChain (fun a b =>
     b.parentBlockHash = a.blockHash ∨ b.parentBlockHash = a.parentBlockHash)
-  /-- Each held envelope has the slot of its block and the two hashes of its bid. -/
+  /-- Each held envelope names its block, and has its slot and the two hashes of its bid. -/
   matching : ∀ block ∈ blocks, ∀ envelope, block.envelope = some envelope →
-    envelope.slot = block.slot ∧ envelope.parentHash = block.parentBlockHash ∧
-      envelope.blockHash = block.blockHash
+    envelope.beaconBlockRoot = block.root ∧ envelope.slot = block.slot ∧
+      envelope.parentHash = block.parentBlockHash ∧ envelope.blockHash = block.blockHash
+
+/-- What a node reads from a signed block and the envelope that it holds for that block. -/
+theorem ofSigned_eq_ok_iff {gloas : .glamsterdam ≤ fork} {block : SignedBeaconBlock preset fork}
+    {envelope : Option (SignedExecutionPayloadEnvelope preset fork)} {read : EnvelopeBlock} :
+    -- The read succeeds with this result.
+    EnvelopeBlock.ofSigned gloas block envelope = .ok read ↔
+      -- The root is that of the message of the block.
+      Serialization.Ssz.SszType.hashTreeRoot block.message = .ok read.root ∧
+      -- The slot is that of the block.
+      read.slot = block.message.slot ∧
+      -- The two hashes are those of the bid of the block.
+      read.parentBlockHash =
+        (block.message.body.signedExecutionPayloadBid gloas).message.parentBlockHash ∧
+      read.blockHash = (block.message.body.signedExecutionPayloadBid gloas).message.blockHash ∧
+      -- The envelope is what a response check reads from the held one.
+      read.envelope = envelope.map (ResponseEnvelope.ofSigned gloas) := by
+  simp only [EnvelopeBlock.ofSigned, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
+  constructor
+  · rintro ⟨root, rooted, rfl⟩
+    exact ⟨rooted, rfl, rfl, rfl, rfl⟩
+  · rintro ⟨rooted, slot, parentHash, blockHash, held⟩
+    refine ⟨read.root, rooted, ?_⟩
+    cases read
+    simp_all
+
+/-- The requested blocks are those in the requested slots whose payloads are part of the chain. -/
+theorem mem_requestedBlocks_iff {block : EnvelopeBlock} :
+    -- The block is a requested one.
+    block ∈ history.requestedBlocks request ↔
+      -- Its payload is part of the chain.
+      block ∈ EnvelopeHistory.fullBlocks history.headStatus history.blocks ∧
+      -- It lies in the requested slots.
+      request.startSlot.toNat ≤ block.slot.toNat ∧
+        block.slot.toNat < request.startSlot.toNat + request.count.toNat := by
+  rw [EnvelopeHistory.requestedBlocks, List.mem_filter, decide_eq_true_iff, InCountRange]
 
 /-- The payload status that a node reads from two blocks is that of the fork choice. -/
 theorem payloadStatus_eq_parentPayloadStatus {gloas : .glamsterdam ≤ fork}
@@ -961,10 +996,12 @@ theorem payloadStatus_eq_parentPayloadStatus {gloas : .glamsterdam ≤ fork}
   obtain ⟨_, -, rfl⟩ := readChild
   simp [EnvelopeBlock.payloadStatus, Store.parentPayloadStatus, gloas]
 
-/-- An envelope that matches its block has the slot of the block and the two hashes of its bid. -/
+/-- An envelope that matches its block names it, and has its slot and the two hashes of its bid. -/
 theorem envelope_eq_of_matchesBlock {gloas : .glamsterdam ≤ fork}
     {block : SignedBeaconBlock preset fork} {signed : SignedExecutionPayloadEnvelope preset fork}
     {blockRoot : Root} {read : EnvelopeBlock}
+    -- The root of the block.
+    (rooted : Serialization.Ssz.SszType.hashTreeRoot block.message = .ok blockRoot)
     -- The envelope passes the check against its block and the bid of its block.
     (agrees : executionPayloadEnvelopeMatchesBlock gloas signed.message blockRoot
       block.message.slot block.message.parentRoot
@@ -974,6 +1011,8 @@ theorem envelope_eq_of_matchesBlock {gloas : .glamsterdam ≤ fork}
     (readBlock : EnvelopeBlock.ofSigned gloas block (some signed) = .ok read) :
     -- The node holds what a response check reads from the envelope.
     ∃ envelope, read.envelope = some envelope ∧
+      -- It names the root of the block.
+      envelope.beaconBlockRoot = read.root ∧
       -- Its slot is that of the block.
       envelope.slot = read.slot ∧
       -- Its parent hash is that of the bid.
@@ -982,11 +1021,13 @@ theorem envelope_eq_of_matchesBlock {gloas : .glamsterdam ≤ fork}
       envelope.blockHash = read.blockHash := by
   simp only [EnvelopeBlock.ofSigned, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
     at readBlock
-  obtain ⟨_, -, rfl⟩ := readBlock
+  obtain ⟨root, rootOk, rfl⟩ := readBlock
+  rw [rooted, Except.ok.injEq] at rootOk
+  subst rootOk
   unfold executionPayloadEnvelopeMatchesBlock at agrees
   simp only [bind_ok_iff, ensure_ok_iff, exists_const] at agrees
-  obtain ⟨-, -, slot, -, -, -, blockHash, parentHash, -⟩ := agrees
-  exact ⟨_, rfl, slot, parentHash, blockHash⟩
+  obtain ⟨-, -, slot, named, -, -, blockHash, parentHash, -⟩ := agrees
+  exact ⟨_, rfl, named, slot, parentHash, blockHash⟩
 
 /-- A block has its payload in the chain in one of two cases. -/
 theorem mem_fullBlocks_iff {status : PayloadStatus} {block : EnvelopeBlock} :
@@ -1041,8 +1082,10 @@ theorem mem_fullBlocks_iff {status : PayloadStatus} {block : EnvelopeBlock} :
         | cons _ before => exact .inr (.inr ⟨before, (List.cons.inj eq).2, full⟩)
 
 /-- The blocks whose payloads are part of a chain keep the order of the chain. -/
-private theorem fullBlocks_sublist {status : PayloadStatus} :
+theorem fullBlocks_sublist {status : PayloadStatus} :
+    -- For each chain, with that status at its head.
     ∀ blocks : List EnvelopeBlock,
+      -- Those blocks are the chain with some blocks left out.
       (EnvelopeHistory.fullBlocks status blocks).Sublist blocks
   | [] => List.Sublist.slnil
   | [head] => by
@@ -1158,6 +1201,19 @@ private theorem map_eq_map_some_filterMap {blocks : List EnvelopeBlock}
     rw [List.map_cons, List.filterMap_cons_some eq, List.map_cons,
       ih fun block mem => held block (List.mem_cons_of_mem _ mem), eq]
 
+/-- On blocks whose envelopes are held and name them, the envelopes name the blocks in order. -/
+private theorem map_root_filterMap {blocks : List EnvelopeBlock}
+    (held : ∀ block ∈ blocks, block.envelope.isSome = true ∧ ∀ envelope,
+      block.envelope = some envelope → envelope.beaconBlockRoot = block.root) :
+    (blocks.filterMap (·.envelope)).map (·.beaconBlockRoot) = blocks.map (·.root) := by
+  induction blocks with
+  | nil => rfl
+  | cons first rest ih =>
+    obtain ⟨some, named⟩ := held first List.mem_cons_self
+    obtain ⟨envelope, eq⟩ := Option.isSome_iff_exists.mp some
+    rw [List.filterMap_cons_some eq, List.map_cons, List.map_cons, named envelope eq,
+      ih fun block mem => held block (List.mem_cons_of_mem _ mem)]
+
 /-- Each envelope of a response within the server rule is of a payload of the chain, in range. -/
 theorem exists_fullBlock_of_follows {envelopes : List ResponseEnvelope}
     -- The response follows the server rule.
@@ -1168,14 +1224,20 @@ theorem exists_fullBlock_of_follows {envelopes : List ResponseEnvelope}
     ∃ block ∈ EnvelopeHistory.fullBlocks history.headStatus history.blocks,
       -- The node holds the envelope for that block.
       block.envelope = some envelope ∧
+      -- The envelope names the root of that block.
+      envelope.beaconBlockRoot = block.root ∧
       -- The block lies in the requested slots.
       InCountRange request.startSlot request.count block.slot := by
-  obtain ⟨blocks, part, same, -, -, -⟩ := follows
-  have inMap : some envelope ∈ blocks.map (·.envelope) :=
-    same ▸ List.mem_map_of_mem mem
-  obtain ⟨block, inBlocks, eq⟩ := List.mem_map.mp inMap
-  obtain ⟨full, inRange⟩ := List.mem_filter.mp (part.subset inBlocks)
-  exact ⟨block, full, eq, of_decide_eq_true inRange⟩
+  obtain ⟨blocks, part, same, named, -, -, -⟩ := follows
+  -- The envelope and its block are at one place of the two lists.
+  obtain ⟨i, inEnvelopes, rfl⟩ := List.mem_iff_getElem.mp mem
+  have length : blocks.length = envelopes.length := by simpa using congrArg List.length same
+  have inBlocks : i < blocks.length := length ▸ inEnvelopes
+  have held := congrArg (·[i]?) same
+  have root := congrArg (·[i]?) named
+  obtain ⟨full, inRange⟩ := List.mem_filter.mp (part.subset (List.getElem_mem inBlocks))
+  exact ⟨blocks[i], full, by simpa [inBlocks, inEnvelopes] using held,
+    by simpa [inBlocks, inEnvelopes] using root, of_decide_eq_true inRange⟩
 
 /-- **A response that follows the server rule for payload envelopes passes the requester check.** -/
 theorem isValidExecutionPayloadEnvelopesByRangeResponse_of_follows
@@ -1187,7 +1249,7 @@ theorem isValidExecutionPayloadEnvelopesByRangeResponse_of_follows
     -- It is a valid response to the request at the fork.
     isValidExecutionPayloadEnvelopesByRangeResponse config servedFork request envelopes =
       true := by
-  obtain ⟨blocks, part, same, belowBlocks, belowPayloads, -⟩ := id follows
+  obtain ⟨blocks, part, same, -, belowBlocks, belowPayloads, -⟩ := id follows
   have length : blocks.length = envelopes.length := by simpa using congrArg List.length same
   have sub := part.sublist.trans (List.filter_sublist.trans (fullBlocks_sublist history.blocks))
   have ordered := linked.ascending.sublist sub
@@ -1203,7 +1265,7 @@ theorem isValidExecutionPayloadEnvelopesByRangeResponse_of_follows
         envelopes[i].parentHash = blocks[i].parentBlockHash ∧
         envelopes[i].blockHash = blocks[i].blockHash := by
     intro i inBlocks inEnvelopes
-    refine linked.matching _ (sub.subset (List.getElem_mem inBlocks)) _ ?_
+    refine (linked.matching _ (sub.subset (List.getElem_mem inBlocks)) _ ?_).2
     have at_ := congrArg (·[i]?) same
     simpa [inBlocks, inEnvelopes] using at_
   refine (Validity.isValidExecutionPayloadEnvelopesByRangeResponse_iff _ _ _ _).mpr
@@ -1214,8 +1276,8 @@ theorem isValidExecutionPayloadEnvelopesByRangeResponse_of_follows
         of_decide_eq_true (List.mem_filter.mp (part.subset mem)).2)
     omega
   · intro envelope mem
-    obtain ⟨block, full, held, inRange⟩ := exists_fullBlock_of_follows follows mem
-    rw [(linked.matching block ((fullBlocks_sublist _).subset full) envelope held).1]
+    obtain ⟨block, full, held, -, inRange⟩ := exists_fullBlock_of_follows follows mem
+    rw [(linked.matching block ((fullBlocks_sublist _).subset full) envelope held).2.1]
     exact inRange
   · intro i h
     have first := read i (by omega) (by omega)
@@ -1230,6 +1292,9 @@ theorem follows_serveExecutionPayloadEnvelopesByRange {envelopes : List Response
     (positiveBlocks : 0 < (config.maxRequestBlocks servedFork).toNat)
     -- The limit of the list of the response is positive.
     (positivePayloads : 0 < config.MAX_REQUEST_PAYLOADS.toNat)
+    -- Each envelope that the node holds names the root of its block.
+    (named : ∀ block ∈ history.blocks, ∀ envelope, block.envelope = some envelope →
+      envelope.beaconBlockRoot = block.root)
     -- The node answers the request with the list of envelopes.
     (served : serveExecutionPayloadEnvelopesByRange config servedFork history request =
       .envelopes envelopes) :
@@ -1242,7 +1307,7 @@ theorem follows_serveExecutionPayloadEnvelopesByRange {envelopes : List Response
   cases served
   refine ⟨((history.requestedBlocks request).takeWhile (·.envelope.isSome)).take
     (min (config.maxRequestBlocks servedFork).toNat config.MAX_REQUEST_PAYLOADS.toNat),
-    ((List.take_prefix _ _).trans (List.takeWhile_prefix _)).isInfix, ?_, ?_, ?_, ?_⟩
+    ((List.take_prefix _ _).trans (List.takeWhile_prefix _)).isInfix, ?_, ?_, ?_, ?_, ?_⟩
   · -- Each block before the first missing envelope has its envelope.
     have held : ∀ block ∈ ((history.requestedBlocks request).takeWhile
         (·.envelope.isSome)).take (min (config.maxRequestBlocks servedFork).toNat
@@ -1250,6 +1315,12 @@ theorem follows_serveExecutionPayloadEnvelopesByRange {envelopes : List Response
       fun block mem => List.mem_takeWhile_imp (p := fun block : EnvelopeBlock =>
         block.envelope.isSome) (List.mem_of_mem_take mem)
     exact map_eq_map_some_filterMap held
+  · refine map_root_filterMap fun block mem => ?_
+    have member := List.mem_of_mem_take mem
+    refine ⟨List.mem_takeWhile_imp (p := fun block : EnvelopeBlock => block.envelope.isSome) member,
+      named block ?_⟩
+    exact (fullBlocks_sublist _).subset
+      (List.mem_filter.mp ((List.takeWhile_prefix _).subset member)).1
   · exact Nat.le_trans (List.length_take_le _ _) (Nat.min_le_left _ _)
   · exact Nat.le_trans (List.length_take_le _ _) (Nat.min_le_right _ _)
   · intro first found held
@@ -1272,7 +1343,8 @@ theorem isValidExecutionPayloadEnvelopesByRangeResponse_of_serveExecutionPayload
     -- The list is a valid response to the request at the fork.
     isValidExecutionPayloadEnvelopesByRangeResponse config servedFork request envelopes = true :=
   isValidExecutionPayloadEnvelopesByRangeResponse_of_follows linked
-    (follows_serveExecutionPayloadEnvelopesByRange positiveBlocks positivePayloads served)
+    (follows_serveExecutionPayloadEnvelopesByRange positiveBlocks positivePayloads
+      (fun block mem envelope held => (linked.matching block mem envelope held).1) served)
 
 /-- A node refuses exactly when it lacks the start of the range, or the first envelope due. -/
 theorem serveExecutionPayloadEnvelopesByRange_eq_resourceUnavailable_iff :
@@ -1305,9 +1377,9 @@ theorem not_mem_of_follows_of_next {before rest : List EnvelopeBlock} {block nex
     -- The response does not have it.
     envelope ∉ envelopes := by
   intro mem
-  obtain ⟨full, inFull, held, -⟩ := exists_fullBlock_of_follows follows mem
+  obtain ⟨full, inFull, held, -, -⟩ := exists_fullBlock_of_follows follows mem
   have inChain := (fullBlocks_sublist _).subset inFull
-  have slot : full.slot = block.slot := (linked.matching full inChain envelope held).1 ▸ atSlot
+  have slot : full.slot = block.slot := (linked.matching full inChain envelope held).2.1 ▸ atSlot
   -- One block of the chain has that slot, so the full block is the empty one.
   have same : full = block := eq_of_slot_eq linked.ascending inChain (by simp [chain]) slot
   subst same
@@ -1335,9 +1407,9 @@ theorem not_mem_of_follows_of_head {before : List EnvelopeBlock} {head : Envelop
     -- The response does not have it.
     envelope ∉ envelopes := by
   intro mem
-  obtain ⟨full, inFull, held, -⟩ := exists_fullBlock_of_follows follows mem
+  obtain ⟨full, inFull, held, -, -⟩ := exists_fullBlock_of_follows follows mem
   have inChain := (fullBlocks_sublist _).subset inFull
-  have slot : full.slot = head.slot := (linked.matching full inChain envelope held).1 ▸ atSlot
+  have slot : full.slot = head.slot := (linked.matching full inChain envelope held).2.1 ▸ atSlot
   have same : full = head := eq_of_slot_eq linked.ascending inChain (by simp [chain]) slot
   subst same
   rcases mem_fullBlocks_iff.mp inFull with ⟨init, after, tail, eq, -⟩ | ⟨-, -, isFull⟩
@@ -1377,7 +1449,7 @@ theorem valid_and_not_follows_of_next {before rest : List EnvelopeBlock}
     ⟨linked.ascending.sublist shorter.sublist, linked.built.infix shorter.isInfix,
       fun b inB => linked.matching b (shorter.subset inB)⟩ follows, fun later => ?_⟩
   exact not_mem_of_follows_of_next linked rfl empty later
-    (linked.matching block (by simp) last held).1 mem
+    (linked.matching block (by simp) last held).2.1 mem
 
 end Envelopes
 

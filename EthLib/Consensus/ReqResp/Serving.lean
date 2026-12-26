@@ -389,6 +389,8 @@ def FollowsEnvelopeServeRule (config : Config) (fork : Base.Fork) (history : Env
   ∃ blocks, blocks <:+: history.requestedBlocks request ∧
     -- They are the envelopes that the node holds for these blocks.
     blocks.map (·.envelope) = envelopes.map some ∧
+    -- Each of them names the root of its block.
+    envelopes.map (·.beaconBlockRoot) = blocks.map (·.root) ∧
     -- The response MUST NOT pass the request limits.
     blocks.length ≤ (config.maxRequestBlocks fork).toNat ∧
     blocks.length ≤ config.MAX_REQUEST_PAYLOADS.toNat ∧
@@ -408,9 +410,9 @@ inductive ExecutionPayloadEnvelopesByRangeAnswer where
 
 /-- The answer of a node to a request for payload envelopes by range, at a fork.
 
-The source applies the rules of blocks by range, so the node refuses when `serveBlocksByRange` does.
+It refuses when `serveBlocksByRange` does, and when it lacks the first envelope of the range.
 
-It also refuses when it lacks the envelope of the first payload of the range.
+These refusals are a choice of this server: the source gives the error as a SHOULD.
 
 It stops at the next envelope that it lacks, since the payload after it would not link. -/
 def serveExecutionPayloadEnvelopesByRange (config : Config) (fork : Base.Fork)

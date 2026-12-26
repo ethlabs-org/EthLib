@@ -86,16 +86,16 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1629 | 100 |
-| altair | 1648 | 102 |
-| bellatrix | 1656 | 102 |
-| shapella | 1667 | 102 |
-| dencun | 1680 | 103 |
-| pectra | 1707 | 102 |
-| fusaka | 1714 | 102 |
-| glamsterdam | 1848 | 108 |
-| hegota | 1866 | 107 |
-| pq | 1871 | 106 |
+| phase0 | 1633 | 100 |
+| altair | 1652 | 102 |
+| bellatrix | 1660 | 102 |
+| shapella | 1671 | 102 |
+| dencun | 1684 | 103 |
+| pectra | 1711 | 102 |
+| fusaka | 1718 | 102 |
+| glamsterdam | 1854 | 110 |
+| hegota | 1872 | 109 |
+| pq | 1877 | 108 |
 <!-- end generated -->
 
 ### Merkle trees
@@ -5687,9 +5687,10 @@ An `EnvelopeHistory` is that chain with the payload status of its head, and `Env
 
 `FollowsEnvelopeServeRule` states when a response follows the rule.
 Its envelopes are consecutive in that chain, in range and within the limits, and start with the first one that is due, if the node has it.
+Each names the root of its block, which the requester check does not compare.
 The node MAY stop after any later envelope.
 `isValidExecutionPayloadEnvelopesByRangeResponse_of_follows` shows that each such response passes the requester check.
-Its hypothesis `EnvelopesLinked` says that the slots increase, that each bid builds on the payload of the block before it or on the parent of that payload, and that each held envelope matches its block.
+Its hypothesis `EnvelopesLinked` says that the slots increase, that each bid builds on the payload of the block before it or on the parent of that payload, and that each held envelope names the root of its block, with its slot and the two hashes of its bid.
 The state transition asks this of each bid, and `envelope_eq_of_matchesBlock` draws the last part from the check of an envelope; EthLib does not derive the first two from a store.
 
 `not_mem_of_follows_of_next` and `not_mem_of_follows_of_head` show that no response within the rule has the envelope of an empty block, before the head or at it.
@@ -5697,9 +5698,9 @@ The requester check cannot see this for the last envelope of a response, since o
 `valid_and_not_follows_of_next` states it: a response that ends with the payload of the head follows the rule, and passes the check.
 Once the chain grows by a block that does not build on that payload, the same response still passes and no longer follows the rule.
 
-`serveExecutionPayloadEnvelopesByRange` is a server that follows the rule.
+`serveExecutionPayloadEnvelopesByRange` is a server that follows the rule, when each envelope that it holds names the root of its block.
 It refuses a range that starts below its earliest available slot, as `serveBlocksByRange` does, and a range whose first envelope due is missing.
-This is EthLib's reading, as for blocks: the source gives ResourceUnavailable as a SHOULD, for the window of block requests only.
+Both refusals are choices of this server, as for blocks: the source gives ResourceUnavailable as a SHOULD, for the window of block requests only.
 It stops before the next envelope that it lacks: to skip it would leave two payloads that do not link, which the requester check rejects.
 
 From Fulu, the status of a node gives its earliest available slot: the slot of its earliest block.
