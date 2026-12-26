@@ -710,42 +710,6 @@ public theorem callerEpochWindowsRead_of_lt {time : ℕ} (before : fork < .pq) :
     CallerEpochWindowsRead (e := e) time :=
   fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ pq => absurd pq (Nat.not_le_of_lt before)
 
-/-- From PQ a bound `B` on the caller's voters of the source that a near honest receiver loses.
-
-Take each up-to-date receiver whose head descends from the parent and whose reads succeed.
-
-Each such receiver is taken at times from the call to `time`, with the guards of `NearWindowCounts`.
-
-The bound is on SourceWindowMargin's `voterLossIn` on that receiver's window.
-
-`B` is fixed before the receivers.
-
-The caller's margin pays `2 * B` out of its slack (`surplus_of_charged`).
-
-`voterLossIn_eq_zero` discharges it with `B := 0`. -/
-@[expose] public def VoterLossWithin (parentRoot : Root) (parent : BeaconBlock preset fork)
-    (u : ValidatorIndex) (call : ℕ) (source : BeaconState preset fork) (B time : ℕ) : Prop :=
-  ∀ w ∈ J, ∀ k (head : ForkChoiceNode) (current first last : Slot) (epoch : Epoch),
-    (e.world call).time ≤ (e.world k).time → (e.world k).time ≤ time →
-    UpToDate config checks sources (e.world k).time ((e.world k).view w) ((e.world k).state w) →
-    ((e.world k).state w).getHead config = .ok head →
-    ((e.world k).state w).isAncestor head ⟨parentRoot, .pending⟩ = .ok true →
-    ((e.world k).state w).getCurrentSlot config = .ok current →
-    ((e.world k).state w).getCurrentStoreEpoch config = .ok epoch →
-    epoch.toNat ≤ (computeEpochAtSlot preset parent.slot).toNat + 2 →
-    addChecked parent.slot 1 = .ok first → subChecked current 1 = .ok last →
-    ∀ window, ((e.world k).state w).getCommitteesBetweenSlots config head.root first last =
-      .ok window →
-    voterLossIn ((e.world call).state u) ((e.world k).state w) config source window ≤ B
-
-/-- The loss bound up to a time also holds up to an earlier one. -/
-public theorem VoterLossWithin.mono {parentRoot : Root} {parent : BeaconBlock preset fork}
-    {u : ValidatorIndex} {call : ℕ} {source : BeaconState preset fork} {B time earlier : ℕ}
-    (loss : VoterLossWithin (e := e) parentRoot parent u call source B time)
-    (le : earlier ≤ time) : VoterLossWithin (e := e) parentRoot parent u call source B earlier :=
-  fun w hw k head current first last epoch low high =>
-    loss w hw k head current first last epoch low (high.trans le)
-
 /-- Before PQ no vote needs the premise on active voters. -/
 public theorem activeVoters_of_beforePq {parentRoot : Root} {first last : ℕ} (before : fork < .pq) :
     ActiveVotersInHeadWindow (e := e) parentRoot first last := by
@@ -809,9 +773,8 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
       .ok discount)
     (adversaryOk : ((e.world n).state u).getAdversarialWeight config head source root =
       .ok adversary)
-    -- The margin pays twice the receivers' voter loss bound `B` on top of the drift's `shift`.
-    {B : ℕ}
-    (chargedMargin : maximum.toNat + boost.toNat + 2 * adversary.toNat + (shift + 2 * B) <
+    -- The maximum, boost, twice the adversary and `shift` sum below discount plus twice support.
+    (margin : maximum.toNat + boost.toNat + 2 * adversary.toNat + shift <
       discount.toNat + 2 * support.toNat)
     (callerTime : (e.world n).time ≤ time)
     (sourceReads : SourceWindowReadsAbove (e := e) block.parentRoot parent n time source)
@@ -873,9 +836,7 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
       ReceiverCommitteeWindowsRead (e := e) block.parentRoot parent n time)
     -- From PQ SourceWindowMargin's reads of the near windows' counts.
     (counts : .pq ≤ fork →
-      NearWindowCounts (e := e) block.parentRoot parent u n head time)
-    -- From PQ the receivers lose at most `B` of the caller's voters of the source.
-    (lossBound : .pq ≤ fork → VoterLossWithin (e := e) block.parentRoot parent u n source B time) :
+      NearWindowCounts (e := e) block.parentRoot parent u n head time) :
     (HonestHeadsCover (e := e) root (e.world n).time (time + 1) ∨
       HonestCollision (e := e) time ∨
       HistoricalDirectSafetyEvidence (e := e) pre time) ∨
@@ -888,8 +849,6 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
   have ⟨sync, slots, admitted, fits, prompt⟩ := dutyCtx
   have ⟨anchored, anchorSlot, anchorBoundary, start⟩ := anchorCtx
   classical
-  have margin : maximum.toNat + boost.toNat + 2 * adversary.toNat + shift <
-      discount.toNat + 2 * support.toNat := by omega
   have positive := fit.positive
   by_cases clear : HonestCollision (e := e) time
   · exact .inr (.inl clear)
@@ -1097,7 +1056,7 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
           anchorCtx sound caller callerUpToDate headNode slotOk
           beginOk timeEq blockOk parentOk sourceOk boostOk firstOk lastOk beforeOk maximumOk
           parentParticipantsOk registry aligned increment supportOk discountOk adversaryOk
-          chargedMargin low
+          margin low
           (sourceReads.of_le (by omega))
           (drift.of_le (by omega)) (reads.of_le (by omega) clear)
           (receiverLast := receiverLast)
@@ -1121,14 +1080,7 @@ public theorem Execution.honestHeadsCover_of_viableAt [DecidablePred (· ∈ J)]
           (fun _ => fit)
           (fun pq => counts pq w receiver k receiverHead current first receiverLast receiverEpoch
             lowK highK upToDate receiverHeadOk receiverParent currentOk receiverEpochOk nearParent
-            firstOk receiverLastOk pq)
-          (by
-            by_cases pq : Fork.pq ≤ fork
-            · exact lossBound pq w receiver k receiverHead current first receiverLast receiverEpoch
-                lowK highK upToDate receiverHeadOk receiverParent currentOk receiverEpochOk
-                nearParent firstOk receiverLastOk window windowOk
-            · rw [voterLossIn_of_lt (Nat.lt_of_not_le pq)]
-              exact Nat.zero_le _)).resolve_right keys
+            firstOk receiverLastOk pq)).resolve_right keys
         exact step
       · -- Duty-epoch step at time `T`, with the late majority's complete epoch after the call.
         obtain ⟨epoch, epochBegin, epochNext, beginTime, endTime, beginOk', nextOk, beginTimeOk,
@@ -1326,8 +1278,6 @@ public theorem Execution.honestHeadsCover_of_historical_anchor [DecidablePred (�
     (ringWindow := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
     (windowsRead := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
     (counts := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
-    (B := 0) (chargedMargin := by omega)
-    (lossBound := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
     minLookahead
     maxLookahead ring
     half votes dutyCtx windows
@@ -1338,7 +1288,7 @@ public theorem Execution.honestHeadsCover_of_historical_anchor [DecidablePred (�
     anchorCtx sound caller callerUpToDate headNode slotOk beginOk timeEq blockOk parentOk sourceOk
     boostOk
     firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned increment supportOk
-    discountOk adversaryOk callerTime sourceReads drift reserve reference referenceTime
+    discountOk adversaryOk margin callerTime sourceReads drift reserve reference referenceTime
     referenceUpToDate referenceSlotOk finishOk bounded roots unslashed ceiling scoreFits
     parameters genesis pre (pre.registrationsPossessed_of_uncrossed
       (.of_lt_izar (Nat.lt_trans preGloas (by decide)))) heldEarly enough terminal headDescends
@@ -1490,8 +1440,6 @@ public theorem Execution.honestHeadsCover_of_signed_justification [DecidablePred
     (ringWindow := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
     (windowsRead := fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
     (counts := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
-    (B := 0) (chargedMargin := by omega)
-    (lossBound := fun pq => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt preGloas))
     minLookahead maxLookahead ring
     half votes dutyCtx windows
     (Execution.votersInHeadWindow_of_newlyActive anchored start (UInt64.le_of_eq anchorSlot)
@@ -1501,7 +1449,7 @@ public theorem Execution.honestHeadsCover_of_signed_justification [DecidablePred
     anchorCtx sound caller callerUpToDate headNode slotOk beginOk timeEq blockOk parentOk sourceOk
     boostOk
     firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned increment supportOk
-    discountOk adversaryOk callerTime sourceReads drift reserve reference referenceTime
+    discountOk adversaryOk margin callerTime sourceReads drift reserve reference referenceTime
     referenceUpToDate referenceSlotOk finishOk bounded roots unslashed ceiling scoreFits
     parameters genesis pre (pre.registrationsPossessed_of_uncrossed
       (.of_lt_izar (Nat.lt_trans preGloas (by decide)))) heldEarly enough terminal headDescends
@@ -2005,9 +1953,8 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
       .ok discount)
     (adversaryOk : ((e.world n).state u).getAdversarialWeight config head source root =
       .ok adversary)
-    -- The margin pays twice the receivers' voter loss bound `B` on top of the drift's `shift`.
-    {B : ℕ}
-    (chargedMarginLt : maximum.toNat + boost.toNat + 2 * adversary.toNat + (shift + 2 * B) <
+    -- The maximum, boost, twice the adversary and `shift` sum below discount plus twice support.
+    (marginLt : maximum.toNat + boost.toNat + 2 * adversary.toNat + shift <
       discount.toNat + 2 * support.toNat)
     (callerTime : (e.world n).time ≤ time)
     (sourceReads : SourceWindowReadsAbove (e := e) block.parentRoot parent n time source)
@@ -2103,9 +2050,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
     (activeVoters : ActiveVotersInHeadWindow (e := e) block.parentRoot (e.world n).time time)
     -- From PQ SourceWindowMargin's reads of the near windows' counts.
     (counts : .pq ≤ fork →
-      NearWindowCounts (e := e) block.parentRoot parent u n head time)
-    -- From PQ the receivers lose at most `B` of the caller's voters of the source.
-    (lossBound : .pq ≤ fork → VoterLossWithin (e := e) block.parentRoot parent u n source B time) :
+      NearWindowCounts (e := e) block.parentRoot parent u n head time) :
     (HonestHeadsCover (e := e) root (e.world n).time (time + 1) ∨
       HonestCollision (e := e) time ∨
       HistoricalDirectSafetyEvidence (e := e) pre time ∨
@@ -2119,8 +2064,6 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
   refine .inl ?_
   have ⟨sync, slots, admitted, fits, prompt⟩ := dutyCtx
   have ⟨anchored, anchorSlot, anchorBoundary, start⟩ := anchorCtx
-  have marginLt : maximum.toNat + boost.toNat + 2 * adversary.toNat + shift <
-      discount.toNat + 2 * support.toNat := by omega
   subst headEq
   rcases viableAt_or_alternative_of_checked_call (ringWindow := ringWindow) (room := room)
       (weights := weights)
@@ -2140,8 +2083,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
   · exact .inr alternatives
   rcases (Execution.honestHeadsCover_of_viableAt
     (room := room) (ringWindow := ringWindow)
-    (windowsRead := windowsRead) (counts := counts) (lossBound :=
-    lossBound)
+    (windowsRead := windowsRead) (counts := counts)
     minLookahead
       maxLookahead ring
       half votes dutyCtx windows
@@ -2150,7 +2092,7 @@ public theorem Execution.honestHeadsCover_of_checked_call [DecidablePred (· ∈
       anchorCtx sound caller callerUpToDate ⟨_, headOk, rfl⟩ slotOk
       beginOk timeEq blockOk parentOk sourceOk boostOk firstOk lastOk beforeOk maximumOk
       parentParticipantsOk registry aligned increment supportOk discountOk adversaryOk
-        chargedMarginLt
+        marginLt
       callerTime sourceReads drift reserve reference referenceTime referenceUpToDate
       referenceSlotOk finishOk bounded roots unslashed ceiling scoreFits parameters genesis pre
       possessed
@@ -2214,9 +2156,8 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
       .ok discount)
     (adversaryOk : ((e.world n).state u).getAdversarialWeight config head source root =
       .ok adversary)
-    -- The margin pays twice the receivers' voter loss bound `B` on top of the drift's `shift`.
-    {B : ℕ}
-    (chargedMarginLt : maximum.toNat + boost.toNat + 2 * adversary.toNat + (shift + 2 * B) <
+    -- The maximum, boost, twice the adversary and `shift` sum below discount plus twice support.
+    (marginLt : maximum.toNat + boost.toNat + 2 * adversary.toNat + shift <
       discount.toNat + 2 * support.toNat)
     (callerTime : (e.world n).time ≤ time)
     (sourceReads : SourceWindowReadsAbove (e := e) block.parentRoot parent n time source)
@@ -2312,9 +2253,7 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
     (activeVoters : ActiveVotersInHeadWindow (e := e) block.parentRoot (e.world n).time time)
     -- From PQ SourceWindowMargin's reads of the near windows' counts.
     (counts : .pq ≤ fork →
-      NearWindowCounts (e := e) block.parentRoot parent u n head time)
-    -- From PQ the receivers lose at most `B` of the caller's voters of the source.
-    (lossBound : .pq ≤ fork → VoterLossWithin (e := e) block.parentRoot parent u n source B time) :
+      NearWindowCounts (e := e) block.parentRoot parent u n head time) :
     (RootViable (e := e) root (e.world n).time time ∨
       HonestCollision (e := e) time ∨
       HistoricalDirectSafetyEvidence (e := e) pre time ∨
@@ -2328,17 +2267,15 @@ public theorem Execution.rootViable_of_checked_call [DecidablePred (· ∈ J)] {
   refine .inl ?_
   have ⟨sync, slots, admitted, fits, prompt⟩ := dutyCtx
   have ⟨anchored, anchorSlot, anchorBoundary, start⟩ := anchorCtx
-  have marginLt : maximum.toNat + boost.toNat + 2 * adversary.toNat + shift <
-      discount.toNat + 2 * support.toNat := by omega
   rcases (e.honestHeadsCover_of_checked_call (ringWindow := ringWindow) (room := room)
       (weights := weights) (lookahead := lookahead)
       (windowsRead := windowsRead) (activeVoters := activeVoters)
-      (counts := counts) (lossBound := lossBound) (callerWindows := callerWindows)
+      (counts := counts) (callerWindows := callerWindows)
       (supply := supply)
       minLookahead maxLookahead ring half votes dutyCtx windows newVoters
       anchorCtx sound caller callerUpToDate slotOk beginOk timeEq blockOk parentOk
       sourceOk boostOk firstOk lastOk beforeOk maximumOk parentParticipantsOk registry aligned
-      increment supportOk discountOk adversaryOk chargedMarginLt callerTime sourceReads drift
+      increment supportOk discountOk adversaryOk marginLt callerTime sourceReads drift
         reserve
       reference referenceTime referenceUpToDate referenceSlotOk finishOk bounded roots unslashed
       ceiling scoreFits parameters genesis pre possessed heldEarly enough terminal headDescends

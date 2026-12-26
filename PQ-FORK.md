@@ -10181,10 +10181,9 @@ These transition laws change statement at PQ (R3, `work/fradamt/pq-ring-r718`; R
   - `isAncestor_getHead_of_historical_anchor_with` passes `ringWindow`, `pqWindows` and `callerAdvances` to `source_surplus_or_historical_evidence_with`. It passed `voterTotals` too until leaf L5.
   - `isAncestor_getHead_of_historical_anchor` holds before Gloas and discharges all three with `fork < .pq`.
   - HistoricalCoverage supplies `pqWindows` from `fit`. Its `NearWindowCounts` gives `callerAdvances` for each near up-to-date receiver from the call to the horizon. `StepCtx` and `callInvariant_*` carry `counts`.
-  - The interfaces still allow a loss bound `B`.
-    HistoricalAnchor charges `2 * B` in the margin and uses `surplus_of_charged`.
-    HistoricalCoverage and `MemberObligations` carry the PQ-gated `VoterLossWithin` bound.
-    Callers can use `B := 0` because `voterLossIn` compares identical voter lists.
+  - No theorem asks for a bound on the voter loss.
+    `voterLossIn` compares identical voter lists, so `voterLossIn_eq_zero` proves that it is zero at every fork.
+    HistoricalAnchor uses it once, so the margin of a member carries only the drift's `shift`.
 - `ForkChoice.RingStore`: from PQ every block state and checkpoint state of a reachable store holds the `RingHolds` window of its current epoch.
   The anchor must hold it. This replaces HeadTotality's `headsHeld` and the held part of `next` with theorems: `Store.Reachable.attestingSetHeld_of_blockState` and `attestingSetHeld_next_of_checkpointState`.
   - **The anchor block's epoch is a premise, `anchorHeld`, and it is necessary** (`attestingSetHeld_anchor_of_blockStates`): at the anchor root the conclusion is that premise. The public anchor relation stays `anchorBlock.slot ≤ anchorState.slot`.

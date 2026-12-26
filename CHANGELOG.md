@@ -35,7 +35,7 @@ PQ-FORK.md gives the shares of dishonest stake that the premises allow.
 No theorem outside these groups used them, and no remaining statement changes.
 The first name of each line is the declaration to use instead, if there is one.
 
-- `voterLossIn_eq_zero`, new, replaces every bound on the voter loss, with `B := 0`: `voterLossBound`, `orbitTurnover`, `windowTurnover`, `voterLoss_le`, `voterLoss_le_voterLossBound`, `voterLoss_eq_zero_of_sameDelay`, `voterLossIn_eq_zero_of_sameDelay`, `voterLossIn_le_voterLossBound`, `voterLossIn_le_windowTurnover`, `voterLossIn_le_capacity`, `voterLossIn_le_capacity_mainnet`, and the module `ForkChoice/VoterTurnover.lean`.
+- `voterLossIn_eq_zero`, new, replaces every bound on the voter loss: `voterLossBound`, `orbitTurnover`, `windowTurnover`, `voterLoss_le`, `voterLoss_le_voterLossBound`, `voterLoss_eq_zero_of_sameDelay`, `voterLossIn_eq_zero_of_sameDelay`, `voterLossIn_le_voterLossBound`, `voterLossIn_le_windowTurnover`, `voterLossIn_le_capacity`, `voterLossIn_le_capacity_mainnet`, and the module `ForkChoice/VoterTurnover.lean`.
 - `BridgeFits` and `pinBranchEnds` replace the form with the extra end weights: `BridgeFitsJoint`, `BridgeFits.of_joint`, `pinBranchExtras`, `Step.pinEndExtras` and `Run.pinEndExtras`.
 - `pinDue_bridge_allocation` replaces the allowance within depth 4 for keys with a partial due, which neither side charges: `pinDueCoeff`, `pinDueLanded`, `pinDueReachOf`, `pinDueCallReach`, `pinDueUplift`, `pinDueRise`, `Run.peakAbove` and their lemmas.
 - `Run.consolidationsDue_subset_of_pq` remains for the consolidation queue. `Run.consolidationLanded_of_pq` only justified `pinDueLanded`.
@@ -52,6 +52,16 @@ The old premise implies the new one, so the theorems that take it hold for more 
 - Changed: `HonestTargetVotes` also reads the total and asks for the count only if `total ≤ 3 * support`, which both tests of the rule imply. `ReservedTargetVotes` asks less through it.
 - Changed: `quorum_of_count`, in `FastConfirmation/TargetVotes.lean`, takes the total and `total ≤ 3 * support`.
 - Renamed: `Execution.honestTargetVotes_of_byzantineStakeAtMost` to `Execution.honestTargetVotes_of_jointBounds`, which takes `TargetCountJointBounds`. A caller with `bounds : TargetCountBounds` passes `bounds.joint`.
+
+### Changed: fast confirmation no longer asks for a bound on the voter loss
+
+A call's obligations asked for a bound `B` on the voters that a later store loses, and charged `2 * B` to the margin.
+Two stores count the same voters of one source, so nothing is lost and the bound always holds with `B := 0`.
+The obligations with and without it are equivalent, and every conclusion stays the same.
+
+- Changed: `MemberObligations`, and `CallObligations` through it, ask for `shift` alone. A caller drops `B` and the `VoterLossWithin` part. A margin above `shift + 2 * B` is also above `shift`.
+- Changed: `Execution.isAncestor_getHead_of_historical_anchor_with`, `Execution.honestHeadsCover_of_viableAt`, `Execution.honestHeadsCover_of_checked_call` and `Execution.rootViable_of_checked_call` take the margin without `2 * B`, and no longer take `lossBound`.
+- Removed: `VoterLossWithin`, `VoterLossWithin.mono` and `surplus_of_charged`.
 
 ### Added: mainnet slot theorems at Izar that admit every past mainnet block, for 4,015 epochs
 

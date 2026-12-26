@@ -79,13 +79,8 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
       .ok discount)
     (adversaryOk : ((e.world n).state u).getAdversarialWeight config head source root =
       .ok adversary)
-    -- The margin carries twice a bound `B` on the voters the receiver loses (`voterLossIn`).
-    --
-    -- That is on top of the drift's `shift`:
-    --
-    -- the charge comes out of the caller's slack.
-    {B : ℕ}
-    (margin : maximum.toNat + boost.toNat + 2 * adversary.toNat + (shift + 2 * B) <
+    -- The maximum, boost, twice the adversary and `shift` sum below discount plus twice support.
+    (margin : maximum.toNat + boost.toNat + 2 * adversary.toNat + shift <
       discount.toNat + 2 * support.toNat)
     (callerTime : (e.world n).time ≤ time)
     (sourceReads : SourceWindowReadsAbove (e := e) block.parentRoot parent n time source)
@@ -158,12 +153,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     (ringWindow : .pq ≤ fork → RingWindow preset)
     (pqWindows : .pq ≤ fork → config.CommitteeWindowsFit preset)
     (callerAdvances : .pq ≤ fork →
-      ((e.world n).state u).ShufflingSourcesAdvance config head first receiverLast)
-    -- The receiver loses at most `B` of the caller's voters of the source in its window.
-    --
-    -- `voterLossIn_eq_zero` gives it with `B := 0`.
-    (lossBound : voterLossIn ((e.world n).state u) ((e.world k).state w) config source window ≤
-      B) :
+      ((e.world n).state u).ShufflingSourcesAdvance config head first receiverLast) :
     -- One of the cases below holds.
     (
     -- The receiver's head descends from the block, or honest stores collide, or evidence exists.
@@ -199,10 +189,12 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
   · rcases route with justified | ⟨viable, boundLe⟩
     · exact .inl (applyHead (.inl justified))
     · obtain ⟨receiverMaximum, sourceMaximum, sourceScore, receiverOk, sourceMaximumOk,
-        sourceScoreOk, charged⟩ := surplus
+        sourceScoreOk, surplus⟩ := surplus
+      -- The receiver counts all of the caller's voters of the source.
+      rw [voterLossIn_eq_zero, Nat.mul_zero, Nat.add_zero] at surplus
       exact .inl (applyHead (.inr ⟨viable, receiverParent, boundLe, receiverMaximum,
         sourceMaximum, sourceScore, receiverOk, sourceMaximumOk, sourceScoreOk,
-        surplus_of_charged lossBound charged⟩))
+        surplus⟩))
   · exact .inl (.inr collision)
   · exact .inr evidence
 
@@ -348,7 +340,6 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     participantsOk exit absent tree route
     (fun gloas => absurd gloas (Nat.not_le_of_lt preGloas))
     (fun pq => absurd pq noPq) (fun pq => absurd pq noPq) (fun pq => absurd pq noPq)
-    (B := 0) (Nat.le_of_eq (voterLossIn_of_lt (Nat.lt_of_not_le noPq) _ _ _ _))
     ).resolve_right (NoLegacyKeyCollision.of_lt_pq pre (Nat.lt_trans preGloas (by decide)))
 
 end EthLib.Consensus.Models.Network

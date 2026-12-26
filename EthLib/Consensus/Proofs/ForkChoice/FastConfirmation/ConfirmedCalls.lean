@@ -86,18 +86,9 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
     -- The member's margin then exceeds the committee weight, the boost and the adversary's weight.
     --
     -- With a positive `shift`, the margin asks more than the rule's one-confirmation test.
-    --
-    -- It also pays twice a bound `B` on the caller's voters of the source that a receiver loses.
-    ∃ shift B opening churn departed fall,
-      maximum.toNat + boost.toNat + 2 * adversary.toNat + (shift + 2 * B) <
+    ∃ shift opening churn departed fall,
+      maximum.toNat + boost.toNat + 2 * adversary.toNat + shift <
         discount.toNat + 2 * support.toNat ∧
-      -- From PQ the receivers lose at most `B` of those voters.
-      --
-      -- That is an assumption on the run.
-      --
-      -- `voterLoss_le_voterLossBound` discharges it with `B := voterLossBound source`.
-      (.pq ≤ fork → VoterLossWithin (e := e) block.parentRoot parent u n
-        source B limit) ∧
       -- The excess `shift` pays for the drift of each later window from the source's balances.
       --
       -- An assumption on the runs from the source: the excess covers their drift over four epochs.
@@ -2073,7 +2064,7 @@ theorem walk_holds [DecidablePred (· ∈ J)]
     Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk
       firstOk (voters_of_adversarialWeight adversaryOk) discountOk
   -- The source window's reserve, at the reference store.
-  obtain ⟨_, _, _, _, _, _, -, -, -, -, -, reserveAll, -, -⟩ :=
+  obtain ⟨_, _, _, _, _, -, -, -, -, reserveAll, -, -⟩ :=
     members _ rootMem block parent first last beforeBlock boost maximum support discount adversary
       parentParticipants blockOk parentOk boostOk firstOk lastOk beforeOk maximumOk
       parentParticipantsOk supportOk discountOk adversaryOk
@@ -2371,7 +2362,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   obtain ⟨beforeBlock, participants, -, beforeOk, participantsOk, -, -⟩ :=
     Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk
       firstOk (voters_of_adversarialWeight adversaryOk) discountOk
-  obtain ⟨shift, B, opening, churn, departed, fall, margin, lossBound, runReserve, earlyReads,
+  obtain ⟨shift, opening, churn, departed, fall, margin, runReserve, earlyReads,
     omitted, reserveAll, late, newlyActive⟩ :=
     obligations m hm block parent first last beforeBlock boost maximum support discount
       adversary participants blockOk parentOk boostOk firstOk lastOk beforeOk maximumOk
@@ -2490,7 +2481,6 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       (room := ctx.room) (ringWindow := ctx.ringWindow)
       (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _ parentAbove).mono hT)
       (counts := fun pq => (ctx.counts pq _ _ _ _ parentAbove).mono hT)
-      (lossBound := fun pq => (lossBound pq).mono hT)
       ctx.minLookahead maxLookahead ctx.ring ctx.half
       (fun v hv s c d a b early le => ctx.votes v hv s c d a b early (le.trans hT))
       ⟨ctx.sync, ctx.slots, fun v hv w hw n k le => ctx.admitted v hv w hw n k (le.trans hT),

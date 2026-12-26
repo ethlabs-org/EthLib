@@ -1389,17 +1389,6 @@ private theorem increment_le_weight {store : Store preset fork} {head : Root}
     rw [(getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok totalOk)).2.2]
     exact le_max_left _ _
 
-/-- **A charge on the shift gives the uncharged surplus.**
-
-Take a surplus with `2 · voterLoss` on its right, read at a shift that already holds `2 · B`.
-
-Let `voterLoss ≤ B`.
-
-Then it implies the surplus with no charge at the shift without `2 · B`. -/
-public theorem surplus_of_charged {weight credit shift loss B : ℕ} (le : loss ≤ B)
-    (charged : weight + (shift + 2 * B) < credit + 2 * loss) : weight + shift < credit := by
-  omega
-
 /-- Both stores read their voter balances from the same source state. -/
 @[expose] public def voterLoss (_caller _receiver : Store preset fork) (_config : Config)
     (source : BeaconState preset fork) : ℕ :=
