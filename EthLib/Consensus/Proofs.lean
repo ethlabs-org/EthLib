@@ -43,7 +43,6 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsCertified
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsPeriod
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsSlashable
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsUnwithdrawn
-public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingShare
 public import EthLib.Consensus.Proofs.AttestingSetUpdate
 public import EthLib.Consensus.Proofs.CoreDisplacement
 public import EthLib.Consensus.Proofs.CoreRankedUpdate
@@ -252,6 +251,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 public import EthLib.Consensus.Proofs.ForkChoice.ConsecutiveConfirmations
 public import EthLib.Consensus.Proofs.ForkChoice.CoreVoteReads
 public import EthLib.Consensus.Proofs.ConfirmationSafety.FastConfirmation
+public import EthLib.Consensus.Proofs.ConfirmationSafety.RingShare
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SharedNextCore
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.VoteReads

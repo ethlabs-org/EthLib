@@ -7,7 +7,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowSlashings
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowLostParts
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.NewKeysCredited
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.OrbitKeys
-public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingFunded
+public import EthLib.Consensus.Proofs.ConfirmationSafety.RingFunded
 
 /-!
 # The accountable share at the ring ceiling, with every part proved

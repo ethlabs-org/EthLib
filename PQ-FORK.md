@@ -5,7 +5,7 @@ Older entries are a dated record: they may name declarations that have since bee
 ## The direct share holds at a ceiling that the shared state shows
 
 `accountable_share_directAt` charges churn at a ceiling `A` on the attesting stake of each branch, and takes that ceiling as two premises.
-[`accountable_share_at_ceiling`](EthLib/Consensus/Proofs/AccountableSafetyPq/RingShare.lean) proves them for `A = ringCeiling config preset (stakeSeen config x upgraded) W`, with `W` the window that the theorem reads.
+[`accountable_share_at_ceiling`](EthLib/Consensus/Proofs/ConfirmationSafety/RingShare.lean) proves them for `A = ringCeiling config preset (stakeSeen config x upgraded) W`, with `W` the window that the theorem reads.
 
 The ceiling reads only the shared state `x`, the configuration and the window.
 Nothing is read from the branches.
