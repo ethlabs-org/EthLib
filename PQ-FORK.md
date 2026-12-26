@@ -484,6 +484,28 @@ The theorem on one slot and the one on the builder payment take that as a premis
 | `SingleVoteCoverage.finalized` | `included` and `nextIncluded` | the same, for each of the two epochs |
 | `Execution.slotPaymentReleased_of_packed_singles` | `included` | the anchored epoch, the voters' flags and balances, that their votes in the run were sent, the funded payment and the quorum; it asks for the voters' head at the deadline directly, in place of the synchronous proposal that gave it |
 
+### No two builders share a key
+
+`Run.builderKeysDistinct` (`Proofs/Transition/BuilderKeys.lean`) stopped before Izar and now also covers a run that starts from Izar on or crosses into it.
+From Izar a new builder needs no signature, but its key must still be that of no builder.
+
+The upgrade rewrites every builder key, so a run across it needs two facts on the keys.
+**No builder registration may name the key that the upgrade derives for another builder** (`Run.BuilderRegistrationsPossessed`).
+The upgrade writes a registered key without comparing it with the derived ones.
+So two builders would share a key if one took a registered key and the other took the same key as its derived one.
+The premise asks more than that: it covers every registration, also one that the upgrade ignores because its builder has started to exit.
+The specification states this limit only for validators, in the note on `is_legacy_validator` in izar/fork.md.
+It says that a registered key can never be a derived one, because the registration contract checks a proof of possession.
+For builders the same reason holds: EIP-8483 has the builder contract check a proof of possession for every request.
+
+The other fact is that no two BLS keys derive one key (`NoLegacyKeyCollision`), as for validators.
+Its list of keys already holds the builder keys that the upgrade reads.
+A run from before Gloas must also not reach Gloas and Izar at the same slot, since that list reads the builders of the state before the upgrades of the slot.
+
+`PqKeysDistinct` (`Proofs/Transition/RegistrationKeys.lean`) now also says that the registrations of builders hold distinct keys.
+Heze refuses a registration whose key another one holds, so a run keeps that, and a run from genesis has it.
+A run that starts in Heze and crosses into Izar must have `PqKeysDistinct` at its start.
+
 ### The payload committees name only validators
 
 `Run.ptcMembersInside` (`Proofs/Transition/PtcMembers.lean`) holds at every fork from Gloas.

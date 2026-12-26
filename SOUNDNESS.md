@@ -14095,17 +14095,33 @@ In the upgrade it does not read whether the key names a validator or a pending d
 No theorem proves the converse: that a builder registry whose keys pass validation comes from such a run.
 
 `BuilderKeysDistinct` (same file) states that no two builders of the registry share a key.
-`Run.builderKeysDistinct` (same file) proves it at the end of a run with any signature checks whose start has distinct builder keys.
+`Run.builderKeysDistinct` (same file) proves it at the end of a run, at any fork and with any signature checks, whose start has distinct builder keys.
 A start before Gloas has no builder registry, so it meets that premise (`BuilderKeysDistinct.of_lt`).
+A run that crosses into Izar must meet the conditions below.
 Both steps that add a builder look the key up first, and add it only when `findBuilderByPubkey` finds no builder.
 `findBuilderByPubkey_eq_none_iff` (`Consensus/Proofs/Transition/BuilderRequests.lean`) shows that the lookup finds none exactly when no position of the registry holds the key.
 So the new key differs from every key of the registry, whether it takes a reused position or comes at the end.
 A reused position drops the key it held, so the keys are distinct within each state but not tied to positions.
 Along a run, a position may hold several keys in turn.
-A dropped key may return at another position, through a new deposit whose signature the check accepts.
-This proof does not read the signature check, so it holds with every setting of the checks.
-Both results come from one induction over the run, `Run.builderKeysHold`, for any law of the list of keys that the empty list meets and a new key keeps (`BuilderKeyLaw`).
-A new key is one that the list lacks, with a deposit signature that the check accepts.
+A dropped key may return at another position, through a new deposit.
+This proof does not read the signature check, so it holds with every setting of the checks, and from Izar, where a new builder needs no signature.
+
+The upgrade to Izar rewrites every builder key.
+A builder with a registration takes its registered key, if a builder with that BLS key has not started to exit.
+Any other builder takes a key derived from its BLS key.
+So the theorem assumes four things of a run that crosses into Izar.
+No registration names the key derived for another builder (`Run.BuilderRegistrationsPossessed`).
+The registration contract for builders checks a proof of possession for each registered key ([EIP-8483](https://eips.ethereum.org/EIPS/eip-8483)), and a proof for a derived key would need a secret key whose public key equals a hash.
+No two BLS keys that the upgrade reads derive one key (`NoLegacyKeyCollision`), which would be a collision of Keccak-256.
+Gloas and Izar do not start in the same epoch, if the run starts before Gloas; mainnet meets that.
+Two registered keys differ because Heze refuses a registration whose key another builder registration holds.
+A run keeps that (`PqKeysDistinct`), and a run from genesis has it (`Run.validatorPqKeysDistinct`).
+A run that starts in Heze must have it at its start, where it also speaks of the registrations of validators.
+A builder may still register the key of a validator.
+
+On a run that does not cross into Izar, both results come from one induction, `Run.builderKeysHold`.
+It holds for any law of the list of keys that the empty list meets and a new key keeps (`BuilderKeyLaw`).
+A new key is one that the list lacks, before Izar with a deposit signature that the check accepts.
 No theorem outside `Consensus/Proofs/Transition/BuilderKeys.lean` uses `BuilderKeysValid` or `BuilderKeysDistinct`: the run theorems still read only `KeysValid`.
 A builder key may equal the key of a validator, and no theorem relates the keys of the two registries.
 After the fork to Gloas, [EIP-8282](https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-8282.md#motivation) keys the two registries independently.

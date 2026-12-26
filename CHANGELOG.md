@@ -29,6 +29,20 @@ A quorum of an epoch before Izar can also fix the source of the votes in a next 
 - Changed: `Run.getAttestingIndices_eq_of_recent`, in `Consensus/Proofs/Transition/EpochAttesters.lean`, replaces the premise `early` by `ring`: from PQ, no epoch transition of the run writes over the attesting set of the vote's epoch. Before PQ a caller discards it.
 - Changed: `Run.getAttestingIndices_eq_of_same_epoch` (same file) drops the premise `early`.
 
+### Changed: no two builders share a key at Izar too
+
+The theorem that a run keeps the builder keys distinct stopped before Izar.
+It now also covers a run that starts from Izar on or crosses into it.
+Across the upgrade it assumes that no builder registration names a key that the upgrade derives for another builder.
+The registration contract's proof of possession supports that.
+
+- Changed: `Run.builderKeysDistinct`, in `Consensus/Proofs/Transition/BuilderKeys.lean`, drops the premise `early` and takes `registered`, `possessed`, `clear` and `separate`. For a run that does not cross into Izar, `run.builderKeysHold BuilderKeyLaw.nodup uncrossed (fun _ => JoinsLaw.nodup)` needs none of them.
+- Changed: `Run.builderKeysHold` (same file) takes `uncrossed` in place of `early`, and `unsigned`: from Izar, a new key keeps the law without a signature. A caller with `early` passes `.inl early`, and proves `unsigned` by contradiction, as `Run.builderKeysValid` does. The theorems of `BuilderKeysHold` for a block and its parts take `unsigned` in place of `early`.
+- Changed: `BuilderKeyLaw` (same file) keeps `nil`, and has one field `joins` in place of `replaced` and `appended`.
+- Added: `Run.BuilderRegistrationsPossessed` and `upgradeToIzar1880_builderKeysDistinct` (same file).
+- Changed: `PqKeysDistinct`, in `Consensus/Proofs/Transition/RegistrationKeys.lean`, also says that the registrations of builders hold distinct keys. A caller that read its second part as `held.2` now reads `held.2.1`. So the theorems on validator keys that take `PqKeysDistinct`, such as `upgradeToIzar1880_pubkeysDistinct`, now ask for that too. Every run from genesis has it (`Run.validatorPqKeysDistinct`).
+- Added: `Run.pqKeysDistinct` (same file), which gives `PqKeysDistinct` from any start that has it.
+
 ### Added: Izar votes reach a block without aggregators, and finalize
 
 Izar has no aggregators, so the theorems on the inclusion of honest votes stopped before it.
