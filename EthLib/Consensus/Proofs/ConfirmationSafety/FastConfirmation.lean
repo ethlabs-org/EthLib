@@ -105,6 +105,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.StakeCeiling
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.StakeCeilingPq
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Supporters
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetCount
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetCountPq
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetScore
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetVotes
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowCapacity

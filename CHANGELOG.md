@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: the target count theorems of fast confirmation from PQ
+
+The six theorems of `TargetCount.lean` on the committees so far and to come stop before PQ, and they keep their statements.
+Their companions are in `Proofs/ForkChoice/FastConfirmation/TargetCountPq.lean`.
+
+- Added: `Store.not_mem_iff_mem_getCommitteesBetweenSlots_of_active_of_pq`, `Store.not_mem_iff_mem_getCommitteesBetweenSlots_of_pulledUp_of_pq` and `Store.remaining_stake_bound_iff_committees_to_come_of_pq`. Each takes a store built from its anchor.
+- Added: `TargetCountBounds.of_remaining_core` and `TargetCountBounds.of_committees_to_come_core`. Their bounds read the core, where the theorems before PQ read the active validators.
+- Added: `Store.mem_getActiveValidatorIndices_of_getPulledUpHeadState_of_le_add_one`, at every fork, for a head at most one epoch behind the store.
+
 ### Corrected: the mainnet figures of the honest core quorum
 
 PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar allows 8,192 ETH.
