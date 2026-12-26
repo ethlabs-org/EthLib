@@ -561,7 +561,7 @@ theorem Run.consLedger {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (cap
     have pqMid : .pq ≤ mid.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
     obtain ⟨removedP, addedP, consP, queueP, indexP, traceP, fromP, ratesP, exitP, bookP,
       prefixP⟩ := ih (fun step' contained => rates step' (.earlier contained step))
-    obtain ⟨removedS, addedS, consS, queueS, indexS, traceS, fromS, ratesS, bookedS⟩ :=
+    obtain ⟨removedS, addedS, consS, queueS, indexS, traceS, fromS, ratesS, -, bookedS⟩ :=
       Run.consolidationQueue_pq_booked ((Run.nil (first := mid)).snoc step) pqMid cap
         (fun step' contained => rates step' (contains_single contained))
     have stepLife := ((Run.nil (first := mid)).snoc step).registryLifecycle_of_pq
