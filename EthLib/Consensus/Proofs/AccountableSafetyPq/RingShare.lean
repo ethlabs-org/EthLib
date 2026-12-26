@@ -7,16 +7,17 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowSlashings
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowLostParts
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.NewKeysCredited
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.OrbitKeys
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingFunded
 
 /-!
 # The accountable share at the ring ceiling, with the proved parts discharged
 
 `accountable_share_at_ceiling_of_parts` takes four parts of the ring ceiling as hypotheses.
 
-Here `RingSplit`, `SeatsUplifted`, `NewKeysCredited`, `OrbitKeys`, `WindowPaid`, `WindowLost`
-and `TotalFloored` come from their proofs.
+Here `RingSplit`, `RingFunded`, `SeatsUplifted`, `NewKeysCredited`, `OrbitKeys`, `WindowPaid`,
+`WindowLost` and `TotalFloored` come from their proofs.
 
-The hypotheses left are the two parts still open: `RingFunded` and `CreditsFunded`.
+The one hypothesis left is the part still open: `CreditsFunded`.
 
 Five parameter facts are new to the headline.
 
@@ -39,8 +40,7 @@ The parts that are proved are discharged here.
 
 The five premises after the open parts are the parameter facts that `accountable_share_directAt`
 does not take. -/
-theorem accountable_share_at_ceiling_of_open (funded : RingFunded config checks preset)
-    (credits : CreditsFunded config checks preset)
+theorem accountable_share_at_ceiling_of_open (credits : CreditsFunded config checks preset)
     -- S4 needs a nonempty orbit.
     (orbit : 0 < config.ORBIT_SIZE.toNat)
     -- The slashing and reward divisors are `q - 2`.
@@ -102,6 +102,7 @@ theorem accountable_share_at_ceiling_of_open (funded : RingFunded config checks 
       delays withdrawDelay twoSlots three positive
   have floored : TotalFloored config checks preset :=
     @totalFloored_of_lost preset config checks quotients caps bands order term lost
+  have funded : RingFunded config checks preset := @ringFunded preset config checks
   have split : RingSplit config checks preset :=
     @ringSplit preset config checks window bands withdrawDelay
   exact accountable_share_at_ceiling_of_parts split funded paid floored shared left right
