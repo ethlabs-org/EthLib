@@ -75,42 +75,11 @@ theorem isSuffixOf?_append {α : Type} [BEq α] [LawfulBEq α] (start suf : List
     suf.isSuffixOf? (start ++ suf) = some start :=
   List.isSuffixOf?_eq_some_iff_append_eq.mpr rfl
 
-/-- Removing the duplicates of a list leaves a list in which each element comes once. -/
-theorem nodup_eraseDups {α : Type} [BEq α] [LawfulBEq α] (l : List α) : l.eraseDups.Nodup := by
-  -- The recursion removes the head from the tail, so it runs on the length.
-  suffices ∀ n, ∀ l : List α, l.length ≤ n → l.eraseDups.Nodup from this _ l (Nat.le_refl _)
-  intro n
-  induction n with
-  | zero =>
-    intro l short
-    rw [List.eq_nil_of_length_eq_zero (Nat.le_zero.mp short)]
-    exact List.nodup_nil
-  | succ n ih =>
-    intro l short
-    cases l with
-    | nil => exact List.nodup_nil
-    | cons head tail =>
-      rw [List.eraseDups_cons]
-      refine List.nodup_cons.mpr ⟨fun mem => ?_, ih _ ?_⟩
-      · rw [List.mem_eraseDups, List.mem_filter] at mem
-        simp at mem
-      · exact Nat.le_trans (List.length_filter_le _ _) (by simpa using short)
-
 /-- Removing the duplicates of a list with one more last element adds it at the end if it is new. -/
 theorem eraseDups_append_singleton {α : Type} [BEq α] [LawfulBEq α] (l : List α) (a : α) :
     (l ++ [a]).eraseDups = if a ∈ l then l.eraseDups else l.eraseDups ++ [a] := by
   rw [List.eraseDups_append]
   by_cases mem : a ∈ l <;> simp [List.removeAll, mem, List.eraseDups_cons]
-
-/-- Removing the duplicates of a list by a test keeps a part of it, in order. -/
-theorem eraseDupsBy_sublist {α : Type} (r : α → α → Bool) :
-    ∀ l : List α, (l.eraseDupsBy r).Sublist l
-  | [] => List.Sublist.slnil
-  | head :: tail => by
-    rw [List.eraseDupsBy_cons]
-    exact ((eraseDupsBy_sublist r _).trans List.filter_sublist).cons_cons head
-termination_by l => l.length
-decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le _ _)
 
 /-- Two lists related item by item have the same length. -/
 theorem length_eq_of_forall₂ {α β : Type} {R : α → β → Prop} :
@@ -152,6 +121,23 @@ theorem eq_append_cons_of_filter {α : Type} {p : α → Bool} {l before after :
     · exact .inl (first ▸ List.mem_filter.2 ⟨early, keep⟩)
     · exact .inr (by simpa using keep)
   · exact .inr (by simpa using dropped x late)
+
+/-- A list where no element failing a test precedes one passing it splits by the test. -/
+theorem eq_filter_append {α : Type} {R : α → α → Prop} {p : α → Bool}
+    (hR : ∀ x y, p x = false → p y = true → ¬R x y) :
+    ∀ {l : List α}, l.Pairwise R → l = l.filter p ++ l.filter (fun x => !p x)
+  | [], _ => rfl
+  | x :: l, hl => by
+    rw [List.pairwise_cons] at hl
+    have ih := eq_filter_append hR hl.2
+    cases hx : p x
+    · have : l.filter p = [] := List.filter_eq_nil_iff.2 fun y hy hpy =>
+        hR x y hx (by simpa using hpy) (hl.1 y hy)
+      rw [this] at ih
+      simp [hx, this]
+      exact ih
+    · simp [hx]
+      exact ih
 
 /-- Each element that removing repeated keys keeps is the first of its key in the list. -/
 theorem eq_append_cons_of_mem_eraseDupsBy {α β : Type} [BEq β] [LawfulBEq β] (key : α → β)
