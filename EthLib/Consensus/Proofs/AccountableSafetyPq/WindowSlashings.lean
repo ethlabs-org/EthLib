@@ -1685,4 +1685,139 @@ theorem prefix_flagSum_le (newKeys : NewKeysCredited config checks preset)
   · unfold ringDrop
     rw [weight]
 
+/-- **The proposer credits of a window, times 448, are at most one drop per epoch and two more.**
+
+Each epoch crossed drops its previous list, and the end holds two lists.
+
+The weight of a prefix reads the reserves at `x`, the orbit seat prices and the credits so far. -/
+theorem Run.proposerCredits_le_window (newKeys : NewKeysCredited config checks preset)
+    (funded : CreditsFunded config checks preset) (orbitKeys : OrbitKeys config checks preset)
+    (uplifted : SeatsUplifted config checks preset) (caps : CapOrder preset)
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
+    (py : .pq ≤ y.fork) {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
+    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    (replayed : tail.balanceEvents high = .ok events)
+    (bounded : BoundedBefore tail (UInt64.ofNat A)) {T : Nat} (positive : 0 < T)
+    (floor : FlooredBefore tail T) :
+    Run.blockRewardCredits (Finset.range (2 ^ 64)) tail * 448 ≤
+      ringDrop config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A T
+          (upliftWithin config preset (stakeSeen config x px)
+            (high + 1 - (getCurrentEpoch x.state).toNat))
+          (fundedWithin config preset (stakeSeen config x px)
+              (high + 1 - (getCurrentEpoch x.state).toNat) A +
+            creditsOf .rewards events + creditsOf .slashings events) (epochAt y) +
+        ringDrop config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A T
+          (upliftWithin config preset (stakeSeen config x px)
+            (high + 1 - (getCurrentEpoch x.state).toNat))
+          (fundedWithin config preset (stakeSeen config x px)
+              (high + 1 - (getCurrentEpoch x.state).toNat) A +
+            creditsOf .rewards events + creditsOf .slashings events) (epochAt y + 1) +
+        ∑ k ∈ Finset.range (epochAt y - epochAt x),
+          ringDrop config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A T
+            (upliftWithin config preset (stakeSeen config x px)
+              (high + 1 - (getCurrentEpoch x.state).toNat))
+            (fundedWithin config preset (stakeSeen config x px)
+                (high + 1 - (getCurrentEpoch x.state).toNat) A +
+              creditsOf .rewards events + creditsOf .slashings events) (epochAt x + k) := by
+  obtain ⟨ob, priced⟩ := orbitKeys bands genesis shared tail px py high A events fits cover
+    replayed bounded
+  have main := Run.proposerCredits_le_ring tail px window twoSlots (Finset.range (2 ^ 64))
+    (fun _ member => Finset.mem_range.mp member) (count := 2 ^ 64) (le_refl _)
+    (upliftWithin config preset (stakeSeen config x px)
+      (high + 1 - (getCurrentEpoch x.state).toNat))
+    (fun {_} pre j => balanceRewardAt preset T
+      (reserveAt x j + credits j ((pre.balanceEvents high).toOption.getD [])))
+    (fun {_} pre e j => balanceRewardAt preset T
+      (ob e j + credits j ((pre.balanceEvents high).toOption.getD [])))
+    (fun e => ringDrop config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A T
+      (upliftWithin config preset (stakeSeen config x px)
+        (high + 1 - (getCurrentEpoch x.state).toNat))
+      (fundedWithin config preset (stakeSeen config x px)
+          (high + 1 - (getCurrentEpoch x.state).toNat) A +
+        creditsOf .rewards events + creditsOf .slashings events) e)
+    (fun {m n} pre step rest split => by
+      obtain ⟨later, laterOk, -⟩ := Run.balanceEvents_prefix (pre.snoc step) rest high events
+        (by rw [split]; exact replayed)
+      obtain ⟨earlier, earlierOk, pref⟩ :=
+        Run.balanceEvents_prefix pre (Run.nil.snoc step) high later laterOk
+      have one : (pre.balanceEvents high).toOption.getD [] = earlier := by
+        simp [earlierOk, Except.toOption]
+      have two : ((pre.snoc step).balanceEvents high).toOption.getD [] = later := by
+        simp [laterOk, Except.toOption]
+      rw [one, two]
+      exact ⟨fun j => balanceRewardAt_mono (Nat.add_le_add_left (credits_le_of_prefix j pref) _),
+        fun _ j => balanceRewardAt_mono (Nat.add_le_add_left (credits_le_of_prefix j pref) _)⟩)
+    (fun {m n} pre step rest split => by
+      have split' : pre.append ((Run.nil.snoc step).append rest) = tail := by
+        rw [← Run.snoc_append_eq]
+        exact split
+      obtain ⟨before, beforeOk, -⟩ := Run.balanceEvents_prefix pre _ high events
+        (by rw [split']; exact replayed)
+      obtain ⟨pm, coverM, boundedPre, -, keyBound⟩ := prefix_facts newKeys genesis shared tail px
+        fits cover replayed bounded pre _ split' beforeOk
+      have hpe : (pre.balanceEvents high).toOption.getD [] = before := by
+        simp [beforeOk, Except.toOption]
+      rw [hpe]
+      have wellFormed : AttestingSetsWellFormed m.state :=
+        (shared.append pre).attestingSetsWellFormed window.seedRoom
+          (.of_lt (by rw [genesis.phase0]; decide) _)
+      have altairM : Fork.altair ≤ m.fork := Nat.le_trans (by decide) pm
+      refine ⟨fun pqM => ⟨wellFormed.inRange, reads_ring pqM positive _ _
+          (fun _ total ok => floor pre step rest split total ok)
+          (fun epoch set _ read _ => uplifted genesis shared pre px pm high A before fits coverM
+            beforeOk boundedPre epoch set read)
+          (fun index v found => ?_) (fun epoch set recent read index inOrbit v found => ?_)⟩,
+        ((shared.append pre).shaped genesis caps (fun _ => raised)).participationMatches, ?_⟩
+      · have key := keyBound index.toNat
+        simp only [effectiveAt, found, Option.map_some, Option.getD_some] at key
+        exact balanceRewardAt_mono key
+      · have member : index.toNat ∈ orbitPositions m pm epoch := by
+          simp only [orbitPositions, read, List.mem_toFinset, List.mem_map]
+          exact ⟨index, inOrbit, rfl⟩
+        have key := (priced pre _ split' pm before beforeOk epoch recent).2 index.toNat member
+        simp only [effectiveAt, found, Option.map_some, Option.getD_some] at key
+        exact balanceRewardAt_mono key
+      · simp only [previousFlagPotential, dite_eq_left altairM]
+        exact prefix_flagSum_le newKeys funded caps raised window bands delays delay twoSlots
+          genesis shared tail px fits cover replayed bounded ob _ T (2 ^ 64) pre _ split' pm
+          beforeOk (Or.inl rfl) (previousEpoch_eq_ofNat m)
+          (priced pre _ split' pm before beforeOk _ (Or.inl rfl)).1 _)
+  have hpe : (tail.balanceEvents high).toOption.getD [] = events := by
+    simp [replayed, Except.toOption]
+  rw [hpe] at main
+  have altairY : Fork.altair ≤ y.fork := Nat.le_trans (by decide) py
+  have endBound := Nat.add_le_add
+    (prefix_flagSum_le newKeys funded caps raised window bands delays delay twoSlots genesis
+      shared tail px fits cover replayed bounded ob
+      (upliftWithin config preset (stakeSeen config x px)
+        (high + 1 - (getCurrentEpoch x.state).toNat)) T (2 ^ 64) tail .nil rfl py replayed
+      (Or.inl rfl) (previousEpoch_eq_ofNat y)
+      (priced tail .nil rfl py events replayed _ (Or.inl rfl)).1
+      (y.state.previousEpochParticipation altairY))
+    (prefix_flagSum_le newKeys funded caps raised window bands delays delay twoSlots genesis
+      shared tail px fits cover replayed bounded ob
+      (upliftWithin config preset (stakeSeen config x px)
+        (high + 1 - (getCurrentEpoch x.state).toNat)) T (2 ^ 64) tail .nil rfl py replayed
+      (Or.inr rfl) (currentEpoch_eq_ofNat y)
+      (priced tail .nil rfl py events replayed _ (Or.inr rfl)).1
+      (y.state.currentEpochParticipation altairY))
+  have atEnd : flagPotential (fun m' => ringBase
+      (upliftWithin config preset (stakeSeen config x px)
+        (high + 1 - (getCurrentEpoch x.state).toNat))
+      (fun j => balanceRewardAt preset T (reserveAt x j + credits j events))
+      (fun e j => balanceRewardAt preset T (ob e j + credits j events)) m'.state) y (2 ^ 64) ≤
+        _ := by
+    simp only [flagPotential, dite_eq_left altairY]
+    exact endBound
+  calc Run.blockRewardCredits (Finset.range (2 ^ 64)) tail * 448
+      ≤ Run.blockRewardCredits (Finset.range (2 ^ 64)) tail * 448 + _ := Nat.le_add_right _ _
+    _ ≤ _ := main
+    _ ≤ _ := Nat.add_le_add_right atEnd _
+
 end EthLib.Consensus.DirectSafety
