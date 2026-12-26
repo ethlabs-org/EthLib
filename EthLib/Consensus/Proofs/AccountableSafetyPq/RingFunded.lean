@@ -1632,12 +1632,12 @@ theorem funded_core {g x y : ForkedBeaconState preset} (genesis : Genesis config
   let Wk := fun j => if j ∈ P then high + 3 else withdrawableAt y j
   have depAll := Run.depositCreditsBefore_le genesis history tail px cover replayed delay (P ∪ Src)
     Wk fun pre ok rest split j memK early crossed v found => by
-      have pqM : .pq ≤ _ := Nat.le_trans px (fork_le_of_chainSteps pre.chainSteps)
+      have pqM : Fork.pq ≤ _ := Nat.le_trans px (fork_le_of_chainSteps pre.chainSteps)
       by_cases inP : j ∈ P
       · exact unwithdrawn_of_live genesis (history.append pre) ok rest pqM caps (live j inP)
           crossed v found
       · by_contra notLate
-        have pqN : .pq ≤ _ := Nat.le_trans pqM (Step.slot ok).chainStep.fork_le
+        have pqN : Fork.pq ≤ _ := Nat.le_trans pqM (Step.slot ok).chainStep.fork_le
         have insideN := (Array.getElem?_eq_some_iff.mp found).1
         have readyN : withdrawableAt _ j ≤ (getCurrentEpoch _).toNat := by
           simp only [withdrawableAt, found, Option.map_some, Option.getD_some]
@@ -1682,11 +1682,16 @@ theorem funded_core {g x y : ForkedBeaconState preset} (genesis : Genesis config
     have mapped := List.Nodup.map (f := UInt64.toNat) (fun _ _ same => UInt64.toNat_inj.mp same)
       invX
     simpa [List.map_map, Function.comp_def] using mapped
-  have qS := queuedReserves_le (config := config) px W nodupX Src
+  have qS : ∑ j ∈ Src, qpart j ≤ (stakeSeen config x px).queuedBy W :=
+    queuedReserves_le (config := config) px W nodupX Src
   -- The landing calls: their prices and their bands.
-  have landS := sum_index_le Src (fun c => c.call.amount.toNat + preset.upwardBand)
-    (landingCalls cons H)
-  rw [sum_price_band] at landS
+  have landS : ∑ j ∈ Src, landpart j ≤
+      ((landingCalls cons H).map fun c => c.call.amount.toNat).sum +
+        (landingCalls cons H).length * preset.upwardBand := by
+    have each := sum_index_le Src (fun c => c.call.amount.toNat + preset.upwardBand)
+      (landingCalls cons H)
+    rw [sum_price_band] at each
+    exact each
   have lower : ∀ call ∈ cons.map (·.call),
       (getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤ call.first.toNat := by
     intro call member
@@ -1705,6 +1710,7 @@ theorem funded_core {g x y : ForkedBeaconState preset} (genesis : Genesis config
   have epochsFit := landed_epochs_le high (getCurrentEpoch x.state).toNat
     config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat preset.MAX_SEED_LOOKAHEAD.toNat
     (x.state.earliestConsolidationEpoch (Nat.le_trans (by decide) px)).toNat
+  rw [← hW, ← hH] at epochsFit
   have landedFit : ((landingCalls cons H).map fun c => c.call.amount.toNat).sum ≤
       landedWithin config preset (stakeSeen config x px) W A := by
     refine moved.trans ?_
@@ -1720,7 +1726,10 @@ theorem funded_core {g x y : ForkedBeaconState preset} (genesis : Genesis config
   have lookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := by
     have := window.seedRoom
     omega
-  have counted := landing_count_le tail cons H (by omega) lookahead fromX total
+  have counted : (landingCalls cons H).length ≤
+      preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * preset.SLOTS_PER_EPOCH.toNat *
+        (H - (getCurrentEpoch x.state).toNat) :=
+    landing_count_le tail cons H (by omega) lookahead fromX total
     fun first second split => by
       obtain ⟨k, -, -, -, count, late, -⟩ := prefixes first second split
       exact ⟨k, count, late⟩
