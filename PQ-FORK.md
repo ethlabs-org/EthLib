@@ -555,7 +555,8 @@ The bounds on rises, falls, movements and credits ask only of runs whose last st
 A slashed flag never clears, so every earlier state of such a run meets it too.
 `RunDriftReserve` and the bounds next to it (`Proofs/ForkChoice/FastConfirmation/MarginDrift.lean`) already had this form.
 The core window bounds `RunCoreDepartedWithin`, `RunUpdateFallWithin` and `RunEffectiveFallWithin` (`CoreWindow.lean`, same folder) now have it too.
-A slashed core member counts as departed stake, so a run that slashes honest members could raise `departed` toward a full core.
+So does `RunUpdateFallUpTo` (`CoreDrift.lean`), which runs up to any epoch and serves no headline theorem yet.
+`RunCoreDepartedWithin` counts a slashed core member as departed stake, so a run that slashes honest members could raise `departed` toward a full core.
 The fast confirmation theorems need no new premise for this: they already assume that no honest store counts a state where an honest validator is slashed.
 
 The other premises still range over every run.
@@ -9973,8 +9974,9 @@ For a source that a run from genesis reaches, `FastConfirmation/CoreReserves.lea
 
 No churn limits the core stake that leaves the candidates in one update, since one block can slash many core validators, so a tighter departed bound needs a premise on the run.
 `RunCoreDepartedWithin` and `RunUpdateFallWithin` ask only of updates where no honest validator is slashed.
-So such a bound must cover only the slashing of others.
-Each is a proof, not a changed statement.
+So from slashings, such a bound must cover only those of other validators.
+The departed stake still counts every core member that is inactive at the epoch of the update's candidates, and the fall still counts balance losses with other causes.
+The three producers prove the bounds as the definitions state them.
 `RunUpdateFallWithin` stays an assumption; whether the drift `fall` may stay one is open.
 The only proved balance-fall bound, `runFallWithin_of_drift`, needs a fork before Glamsterdam, and no PQ counterpart exists.
 `UpdateInputWithin` reaches the update inputs by `c + 2`, so the `c .. c + 3` forms assume their reserves at the end of `c + 2`, although only the `c .. c + 4` forms read that update.
@@ -14824,17 +14826,23 @@ Before PQ the statement is unchanged.
 ## PQ root viability is conditional on bounded core drift
 
 The caller supplies `QuorumDriftWithin` for the current core totals and the same target voters at both endpoints.
-[CoreDrift](EthLib/Consensus/Proofs/ForkChoice/FastConfirmation/CoreDrift.lean) prices removals under three run assumptions; retained balance gains remain unbounded by those assumptions.
+[CoreDrift](EthLib/Consensus/Proofs/ForkChoice/FastConfirmation/CoreDrift.lean) prices displacements under two run assumptions, on the churn and on the balance fall; exits and retained balance gains remain unbounded by those assumptions.
 `TargetIncluded` uses two thirds of the current core at PQ and requires target-core signers.
 With active stake 96, core stake 48 and signed stake 32, the core threshold holds at equality while the active threshold fails.
 Before PQ the inclusion condition is unchanged.
 
-`removed_carry_le` bounds removed stake plus the closing entry budget by the opening budget plus churn, twice departed stake, and balance fall.
+`removed_carry_le` bounds what one update displaces: twice the stake of the source's voters that it drops while they are still active, plus the closing entry budget, is at most the opening budget, the churn and twice the balance fall.
 Summing consecutive updates charges the opening budget once, provided each closing budget is the next opening budget.
-At the mainnet seat cap the opening is at most 8,192 ETH and churn is at most 512 ETH per update (67,108,864 / 65,536 / 2).
-The 19,456 ETH departure allowance per update is an explicit, unproved `RunCoreDepartedUpTo` assumption: (2,048 + 8,192) for exits plus (1,024 + 8,192) for consolidations.
-Thus one update allows up to 47,616 ETH plus fall for removed stake, ignoring the nonnegative closing budget.
-That number does not bound the increase in effective balance of validators that stay in the core.
+At mainnet's Izar maximum the opening is at most 24,576 ETH and the churn at most 2,048 ETH per update ([the honest-core figures](#the-honest-core-figures-at-the-izar-balance-maximum)).
+Thus one update displaces at most 13,312 ETH plus the fall, ignoring the nonnegative closing budget.
+
+**No term charges the stake that departs.**
+The core rule keeps a slashed member until its exit epoch, and a departure frees no budget for others.
+So a slashing removes nobody from the core before the exit that it books, and the bound needs no allowance for slashed stake.
+It leaves out the members that are inactive at the epoch written, which reached their exit epoch, so a caller must bound those exits itself.
+From PQ an exit booked after a state lands later than the current epoch plus `MAX_SEED_LOOKAHEAD`, so up to that epoch the state already shows every exit.
+
+The 13,312 ETH do not bound the increase in effective balance of validators that stay in the core.
 If one retained nonvoter gains `x` and all other balances and the core stay fixed, removals and forward fall are zero, but the drift inequality needs `2*x` of reserve.
 This separates the two inequalities; it does not establish a reachable violation of `pinReserve` or a mainnet margin.
 
