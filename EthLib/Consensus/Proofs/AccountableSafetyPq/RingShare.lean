@@ -3,21 +3,21 @@ module
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingAssembly
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingSplit
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.SeatsUplifted
-public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowPaid
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowSlashings
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowLostParts
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.NewKeysCredited
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.OrbitKeys
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingFunded
 
 /-!
 # The accountable share at the ring ceiling, with the proved parts discharged
 
 `accountable_share_at_ceiling_of_parts` takes four parts of the ring ceiling as hypotheses.
 
-Here `RingSplit`, `SeatsUplifted`, `NewKeysCredited`, `OrbitKeys`, `WindowPaid` (from its
-recurrence), `WindowLost` and `TotalFloored` come from their proofs.
+Here `RingSplit`, `RingFunded`, `SeatsUplifted`, `NewKeysCredited`, `OrbitKeys`, `WindowPaid`,
+`WindowLost` and `TotalFloored` come from their proofs.
 
-The hypotheses left are the parts still open: `RingFunded`, `WindowRecurrence` and
-`CreditsFunded`.
+The one hypothesis left is the part still open: `CreditsFunded`.
 
 Five parameter facts are new to the headline.
 
@@ -40,9 +40,7 @@ The parts that are proved are discharged here.
 
 The five premises after the open parts are the parameter facts that `accountable_share_directAt`
 does not take. -/
-theorem accountable_share_at_ceiling_of_open (funded : RingFunded config checks preset)
-    (recurrence : WindowRecurrence config checks preset)
-    (credits : CreditsFunded config checks preset)
+theorem accountable_share_at_ceiling_of_open (credits : CreditsFunded config checks preset)
     -- S4 needs a nonempty orbit.
     (orbit : 0 < config.ORBIT_SIZE.toNat)
     -- The slashing and reward divisors are `q - 2`.
@@ -88,19 +86,23 @@ theorem accountable_share_at_ceiling_of_open (funded : RingFunded config checks 
   -- The Izar maximum is at least the Electra one, since `x` is at PQ.
   have rise := raised (Nat.le_trans (by decide) upgraded)
   -- Each part is an `OnWindow` claim, so `@` keeps Lean from filling its implicit states.
-  have paid : WindowPaid config checks preset :=
-    @windowPaid_of_recurrence preset config checks three recurrence
   have newKeys : NewKeysCredited config checks preset :=
     @newKeysCredited preset config checks withdrawDelay
   have orbitKeys : OrbitKeys config checks preset :=
     @DirectSafety.orbitKeys preset config checks window withdrawDelay
   have seats : SeatsUplifted config checks preset :=
     @seatsUplifted preset config checks window orbit
+  have recurrence : WindowRecurrence config checks preset :=
+    @windowRecurrence_of_parts preset config checks newKeys credits orbitKeys seats caps rise window
+      bands delays withdrawDelay twoSlots three
+  have paid : WindowPaid config checks preset :=
+    @windowPaid_of_recurrence preset config checks three recurrence
   have lost : WindowLost config checks preset :=
     @windowLost_of_parts preset config checks paid newKeys credits orbitKeys seats rise window
       delays withdrawDelay twoSlots three positive
   have floored : TotalFloored config checks preset :=
     @totalFloored_of_lost preset config checks quotients caps bands order term lost
+  have funded : RingFunded config checks preset := @ringFunded preset config checks
   have split : RingSplit config checks preset :=
     @ringSplit preset config checks window bands withdrawDelay
   exact accountable_share_at_ceiling_of_parts split funded paid floored shared left right
