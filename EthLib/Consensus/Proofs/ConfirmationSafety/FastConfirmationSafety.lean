@@ -1893,7 +1893,13 @@ Without one, margin `0` gives the uncharged statement, with `PinCoreSlashed` as 
 
 That is `confirmedWalk_minimal_windowsRead_uncharged`.
 
-The other premises and the alternatives are those of the `windowsRead` form at every preset. -/
+The other premises and the alternatives are those of the `windowsRead` form at every preset.
+
+No ordinary minimal run is shown to meet every premise.
+
+In the example of PQ-FORK.md the count bounds of `CallObligations` fail.
+
+Its drift reserve can fail there too. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     [DecidablePred (· ∈ J)]
     {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store Preset.minimal fork}
@@ -2193,7 +2199,13 @@ Without one, margin `0` gives the uncharged statement, with `PinCoreSlashed` as 
 
 That is `confirmedWalk_minimal_uncharged`.
 
-The other premises and the alternatives are those of the theorem at every preset. -/
+The other premises and the alternatives are those of the theorem at every preset.
+
+No ordinary minimal run is shown to meet every premise.
+
+In the example of PQ-FORK.md the count bounds of `CallObligations` fail.
+
+Its drift reserve can fail there too. -/
 theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (· ∈ J)]
     {Δ limit margin : ℕ} {horizon : Epoch} {anchor : Store Preset.minimal fork}
     {g : ForkedBeaconState Preset.minimal}
