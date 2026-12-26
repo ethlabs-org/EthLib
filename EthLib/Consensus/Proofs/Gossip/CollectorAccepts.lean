@@ -4,6 +4,9 @@ public import EthLib.Consensus.Proofs.HonestBlockAttestations
 public import EthLib.Consensus.Proofs.ForkChoice.SharedAncestry
 public import EthLib.Consensus.Proofs.ForkChoice.ReachableRules
 public import EthLib.Consensus.Proofs.Transition.Invariants
+public import EthLib.Consensus.Proofs.Transition.RunKept
+public import EthLib.Consensus.Proofs.Transition.SigningContextKept
+public import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 public import EthLib.Consensus.Proofs.Gossip.Attestation
 import EthLib.Base.Except
 import EthLib.Consensus.Proofs.ForkChoice.AttestingSetsHold
@@ -16,9 +19,6 @@ import EthLib.Consensus.Proofs.Preset
 import EthLib.Consensus.Proofs.Time
 import EthLib.Consensus.Proofs.Transition.AttestationAccepted
 import EthLib.Consensus.Proofs.Transition.BlockRoots
-import EthLib.Consensus.Proofs.Transition.RunKept
-import EthLib.Consensus.Proofs.Transition.SigningContextKept
-import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 import EthLib.Networking.Proofs.Gossip.Validation
 import EthLib.Serialization.Proofs.Ssz.Typed.Root
 
@@ -118,8 +118,8 @@ private theorem SinglePqChecksPass.of_accept {gossip : Store preset .pq} {seen :
 
 /-! ## What a run keeps of what the collector reads -/
 
-/-- What a run keeps of committees, signing context and the keys of validators. -/
-private structure Carried (s t : BeaconState preset .pq) : Prop where
+/-- What a run keeps of the reads of a vote: committees, signing context and validator keys. -/
+structure VoteReadsKept (s t : BeaconState preset .pq) : Prop where
   /-- The committees. -/
   run : RunKept s t
   /-- What a signature check reads. -/
@@ -127,25 +127,43 @@ private structure Carried (s t : BeaconState preset .pq) : Prop where
   /-- The keys of the validators. -/
   keys : validatorKeyFields s <+: validatorKeyFields t
 
-private theorem Carried.refl (s : BeaconState preset .pq) : Carried s s :=
+theorem VoteReadsKept.refl (s : BeaconState preset .pq) : VoteReadsKept s s :=
   ⟨RunKept.refl s, SigningContextKept.refl s, List.prefix_refl _⟩
 
-private theorem Carried.trans {s m t : BeaconState preset .pq} (one : Carried s m)
-    (two : Carried m t) : Carried s t :=
+theorem VoteReadsKept.trans {s m t : BeaconState preset .pq} (one : VoteReadsKept s m)
+    (two : VoteReadsKept m t) : VoteReadsKept s t :=
   ⟨one.run.trans two.run, one.signing.trans two.signing, one.keys.trans two.keys⟩
 
-private theorem carried_processSlots {s t : BeaconState preset .pq} {slot : Slot}
-    (ok : processSlots config checks s slot = .ok t) : Carried s t :=
+theorem voteReadsKept_processSlots {s t : BeaconState preset .pq} {slot : Slot}
+    (ok : processSlots config checks s slot = .ok t) : VoteReadsKept s t :=
   ⟨runKept_processSlots ok, signingContextKept_processSlots ok,
     relation_of_advanceSlots (fun s t => validatorKeyFields s <+: validatorKeyFields t)
       (fun _ => List.prefix_refl _) (fun one two => one.trans two)
       (fun ok => keyFields_advanceSlot ok) (processSlots_ok_iff.mp ok).2⟩
 
-private theorem carried_processBlock {s t : BeaconState preset .pq}
+theorem voteReadsKept_processBlock {s t : BeaconState preset .pq}
     {engine : ExecutionEngine preset .pq} {block : BeaconBlock preset .pq}
-    (ok : processBlock config checks engine s block = .ok t) : Carried s t :=
+    (ok : processBlock config checks engine s block = .ok t) : VoteReadsKept s t :=
   ⟨runKept_processBlock ok, signingContextKept_processBlock ok,
     (frame_processBlock ok).keyFieldsPrefix⟩
+
+/-- A chain between two states from PQ keeps the reads of a vote. -/
+theorem VoteReadsKept.of_chainSteps {s t : BeaconState preset .pq}
+    (steps : Relation.ReflTransGen (ChainStep config checks) ⟨.pq, s⟩ ⟨.pq, t⟩) :
+    VoteReadsKept s t := by
+  generalize last : (⟨.pq, t⟩ : ForkedBeaconState preset) = y at steps
+  induction steps generalizing t with
+  | refl =>
+    simp only [ForkedBeaconState.mk.injEq, heq_eq_eq, true_and] at last
+    subst last
+    exact .refl _
+  | tail rest step ih =>
+    subst last
+    obtain ⟨m, rfl⟩ := fork_eq_of_chainSteps rest step
+    rcases ChainStep.slot_or_block step with slot | ⟨_, _, block⟩
+    · exact (ih rfl).trans ⟨runKept_advanceSlot slot, signingContextKept_advanceSlot slot,
+        keyFields_advanceSlot slot⟩
+    · exact (ih rfl).trans (voteReadsKept_processBlock block)
 
 /-! ## The state that gossip reads -/
 
@@ -177,7 +195,7 @@ private theorem lookaheadState_of_gossipStateAtEpoch {head state : BeaconState p
 /-! ## The same-slot read of the proposer -/
 
 /-- A vote that the proposer's state reads as same-slot is for a block at that slot. -/
-private theorem slot_eq_of_sameSlot {parentRoot : Root}
+theorem Store.Reachable.votedSlot_eq_of_sameSlot {parentRoot : Root}
     {parent state : BeaconState preset .pq} {slot : Slot} {data : AttestationData}
     (reachable : Store.Reachable config anchorState anchorBlock store)
     -- The anchor state keeps the transition invariant, with its block at or before its slot.
@@ -473,13 +491,17 @@ theorem Store.ForwardReachableWith.collectCheck_of_gossip_accept
       (UInt64.le_iff_toNat_le.mp startLe) (UInt64.le_iff_toNat_le.mp gossipLate))) stateLate
     activity (by omega) (by omega) (fun _ => by omega) (fun _ => by omega)
   -- The same common state runs to both, and keeps committees, signing context and keys.
-  obtain ⟨common, commonOk, toGossip⟩ := built.relation_of_dependentRoot Carried Carried.refl
-    Carried.trans (fun ok => carried_processSlots ok) (fun ok => carried_processBlock ok)
+  obtain ⟨common, commonOk, toGossip⟩ := built.relation_of_dependentRoot VoteReadsKept
+    VoteReadsKept.refl
+    VoteReadsKept.trans (fun ok => voteReadsKept_processSlots ok)
+    (fun ok => voteReadsKept_processBlock ok)
     anchorSlot gossipDependent startOk baseFound headState gossipRun
     (UInt64.le_iff_toNat_le.mpr (Nat.le_trans (UInt64.le_iff_toNat_le.mp startLe)
       (UInt64.le_iff_toNat_le.mp gossipLate)))
-  obtain ⟨common', commonOk', toState⟩ := reached.relation_of_dependentRoot Carried Carried.refl
-    Carried.trans (fun ok => carried_processSlots ok) (fun ok => carried_processBlock ok)
+  obtain ⟨common', commonOk', toState⟩ := reached.relation_of_dependentRoot VoteReadsKept
+    VoteReadsKept.refl
+    VoteReadsKept.trans (fun ok => voteReadsKept_processSlots ok)
+    (fun ok => voteReadsKept_processBlock ok)
     anchorSlot dependent startOk baseFound' parentHeld parentRun stateLate
   obtain rfl := Except.ok.inj (commonOk.symm.trans commonOk')
   -- The attester is in the registry of the common state.
@@ -564,9 +586,9 @@ theorem Store.ForwardReachableWith.collectCheck_of_gossip_accept
     intro same
     by_cases zero : single.data.index = 0
     · exact zero
-    obtain ⟨voted, votedFound, atSlot⟩ := slot_eq_of_sameSlot reached.reachable (anchor zero)
-      anchorSlot (anchorRoot zero) (parentHash zero) (afterAnchor zero) parentHeld slotsOk window
-      slotRoom delayNat same
+    obtain ⟨voted, votedFound, atSlot⟩ := reached.reachable.votedSlot_eq_of_sameSlot
+      (anchor zero) anchorSlot (anchorRoot zero) (parentHash zero) (afterAnchor zero)
+      parentHeld slotsOk window slotRoom delayNat same
     obtain ⟨other, otherFound⟩ : ∃ other, gossip.blocks[single.data.beaconBlockRoot]? =
         some other := ⟨_, Std.TreeMap.getElem?_eq_some_getElem pass.voted.1⟩
     have shared : other = voted := Classical.byContradiction fun different =>

@@ -60,8 +60,10 @@ structure AnchoredEpoch
 variable {e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
   genesisTimeMs) J}
 
-/-- An honest vote at its deadline in an anchored epoch has the link of the boundary block. -/
-theorem AnchoredEpoch.link_of_vote {epoch : Epoch} {root : Root}
+/-- The boundary state reads an honest vote of an anchored epoch as its voter's store does.
+
+The vote also has the link of the boundary block. -/
+theorem AnchoredEpoch.reads_of_vote {epoch : Epoch} {root : Root}
     {boundaryState : BeaconState preset fork}
     -- All up-to-date honest heads descend from the boundary block throughout the voting period.
     (anchored : AnchoredEpoch e epoch root boundaryState)
@@ -81,8 +83,10 @@ theorem AnchoredEpoch.link_of_vote {epoch : Epoch} {root : Root}
       att.data.target = { epoch, root } ∧
       -- Its source is the justified checkpoint of that block's state.
       att.data.source = boundaryState.currentJustifiedCheckpoint ∧
-      -- The boundary state reads the voter alone in the original message.
-      getAttestingIndices boundaryState att = .ok [v] := by
+      -- The boundary state reads the original message in the indexed form of the voter's store.
+      getIndexedAttestation boundaryState att = .ok indexed ∧
+      -- That form is valid there, signature included.
+      isValidIndexedAttestation config checks boundaryState indexed = .ok true := by
   obtain ⟨anchor, initial, start⟩ := anchored.start
   obtain ⟨offset, offsetOk, inSlot, cover⟩ := anchored.coverage
   obtain ⟨time, horizon, roots, noCollision, u, holder, m, observed, held⟩ :=
@@ -131,7 +135,7 @@ theorem AnchoredEpoch.link_of_vote {epoch : Epoch} {root : Root}
     rw [offsetOk, Except.ok.injEq] at dueOk
     rw [vote.atTime, atSend, ← startOk, ← dueOk, atDeadline]
   -- The voter's cached target comes from the same boundary block.
-  obtain ⟨cached, checkpoint, saved, cachedOk, indexedOk, -⟩ := vote.reads
+  obtain ⟨cached, checkpoint, saved, cachedOk, indexedOk, validOk⟩ := vote.reads
   obtain ⟨base, first, stored, firstOk, look⟩ :=
     Execution.targetState_fixedChecks initial start honest saved cachedOk
   rw [target] at stored firstOk
@@ -145,9 +149,35 @@ theorem AnchoredEpoch.link_of_vote {epoch : Epoch} {root : Root}
   have eq := ((lookaheadState_eq_ok_iff.mp look).resolve_left
     (fun h => (UInt64.lt_irrefl _) h.1)).2
   subst checkpoint
+  exact ⟨indexedOk, validOk⟩
+
+/-- An honest vote at its deadline in an anchored epoch has the link of the boundary block. -/
+theorem AnchoredEpoch.link_of_vote {epoch : Epoch} {root : Root}
+    {boundaryState : BeaconState preset fork}
+    -- All up-to-date honest heads descend from the boundary block throughout the voting period.
+    (anchored : AnchoredEpoch e epoch root boundaryState)
+    -- The voter is honest.
+    {v : ValidatorIndex} (honest : v ∈ J)
+    -- The voter sends its attestation at event `n`.
+    {slot : Slot} {committee : CommitteeIndex} {deadline n : ℕ}
+    {att : Attestation preset fork} {indexed : IndexedAttestation preset fork}
+    (vote : VoteAt e v slot committee deadline n att indexed)
+    -- The duty slot falls in the epoch.
+    (inside : computeEpochAtSlot preset slot = epoch)
+    -- The send time is the attestation deadline of that slot.
+    (due : IsAttestationDeadline fork config genesisTimeMs slot deadline) :
+    -- The vote names the duty slot.
+    att.data.slot = slot ∧
+      -- Its target is the boundary block.
+      att.data.target = { epoch, root } ∧
+      -- Its source is the justified checkpoint of that block's state.
+      att.data.source = boundaryState.currentJustifiedCheckpoint ∧
+      -- The boundary state reads the voter alone in the original message.
+      getAttestingIndices boundaryState att = .ok [v] := by
+  obtain ⟨slotEq, target, source, indexedOk, -⟩ := anchored.reads_of_vote honest vote inside due
   obtain ⟨signers, read, array⟩ := getAttestingIndices_of_getIndexedAttestation indexedOk
   have alone := vote.alone
   simp only [array] at alone
-  rw [read, alone]
+  exact ⟨slotEq, target, source, by rw [read, alone]⟩
 
 end EthLib.Consensus.Models.Network

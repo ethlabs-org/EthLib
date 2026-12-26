@@ -29,6 +29,15 @@ A quorum of an epoch before Izar can also fix the source of the votes in a next 
 - Changed: `Run.getAttestingIndices_eq_of_recent`, in `Consensus/Proofs/Transition/EpochAttesters.lean`, replaces the premise `early` by `ring`: from PQ, no epoch transition of the run writes over the attesting set of the vote's epoch. Before PQ a caller discards it.
 - Changed: `Run.getAttestingIndices_eq_of_same_epoch` (same file) drops the premise `early`.
 
+### Added: the Izar collector takes a vote that its voter's chain read as valid
+
+Take a state in the epoch of a vote that reads the vote as valid.
+A proposer on the same chain, in that epoch or the next, then passes the vote through its collector, if the block can include the vote's data.
+
+- Added: `collectCheck_of_isSingleOf` and `IsSingleOf`, in `Consensus/Proofs/SingleVoteInclusion.lean`.
+- Added: `AnchoredEpoch.reads_of_vote`, in `Consensus/Proofs/ForkChoice/AnchoredVote.lean`. The boundary state of an anchored epoch reads an honest vote as its voter's store does.
+- Now public: `VoteReadsKept` and `Store.Reachable.votedSlot_eq_of_sameSlot`, in `Consensus/Proofs/Gossip/CollectorAccepts.lean`.
+
 ### Added: a vote that the Izar collector groups is in the block
 
 An honest proposer groups the votes it received by their data, and builds one attestation from each group.
