@@ -7,6 +7,11 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: the payload vote of a payload committee member, from the arrival time
+
+- Added: `isPayloadPresent` and `getPayloadAttestationData`, in `Consensus/HonestValidator.lean`. A payload is present when its envelope was seen before the payload deadline of the slot, and one seen exactly at the deadline is late.
+- Unchanged: `producePayloadAttestationData` and the Python API still take the flag from the caller.
+
 ### Corrected: the mainnet figures of the honest core quorum
 
 PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar allows 8,192 ETH.

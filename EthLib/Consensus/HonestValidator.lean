@@ -347,6 +347,44 @@ def computeSubnetsForSyncCommittee (state : BeaconState preset fork) (altair : .
   -- The subnets form a set, given here once each, in increasing order.
   return (syncSubnetsOfPubkey syncCommittee targetPubkey).mergeSort (· ≤ ·)
 
+/-! ## The data of a payload attestation -/
+
+/-- From Gloas: whether a member of the payload committee votes that the payload is present.
+
+`seenMs` is when the member first saw an envelope for the block of its vote, none if it saw none.
+
+Times are in milliseconds since the Unix epoch, and a deadline past 64 bits is an error.
+
+[EIP-7732 §Honest validator and builder changes][eip-7732] gives the rule.
+
+[eip-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#honest-validator-and-builder-changes -/
+def isPayloadPresent (config : Config) (genesisTimeMs : UInt64) (slot : Slot)
+    (seenMs : Option UInt64) : Except ArithError Bool := do
+  -- Without an envelope, the payload is not present.
+  let some seen := seenMs | return false
+  -- The deadline is `x + d`, for the start `x` of the slot and the payload deadline `d` into it.
+  let start ← computeTimeAtSlotMs config genesisTimeMs slot
+  let deadline ← addChecked start (← getPayloadDueMs config)
+  -- The envelope came before the deadline: one seen exactly at the deadline is late.
+  --
+  -- Seeing it is not executing its payload, so the vote says nothing of its validity.
+  return seen < deadline
+
+/-- From Gloas: the data that a member of the payload committee signs, for a block of its slot.
+
+`envelopesSeenMs` gives, by block root, when the member first saw an envelope for that block.
+
+The caller says whether the blob data of the block is available.
+
+It fails as `isPayloadPresent` does. -/
+def getPayloadAttestationData (config : Config) (genesisTimeMs : UInt64)
+    (envelopesSeenMs : Std.TreeMap Root UInt64) (beaconBlockRoot : Root) (slot : Slot)
+    (blobDataAvailable : Bool) : Except ArithError PayloadAttestationData := do
+  -- The payload is present when an envelope for this very block came before the deadline.
+  let payloadPresent ← isPayloadPresent config genesisTimeMs slot envelopesSeenMs[beaconBlockRoot]?
+  -- The data names the block and its slot, with the two votes.
+  return { beaconBlockRoot, slot, payloadPresent, blobDataAvailable }
+
 /-! ## Signatures -/
 
 /-- The aggregate of some signatures, or none when it is the point at infinity.

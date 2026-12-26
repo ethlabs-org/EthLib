@@ -7762,6 +7762,13 @@ From Gloas, a validator also finds the slot of its payload timeliness committee 
 `not_mem_of_getPtcAssignment_none` shows that no committee of the epoch holds a validator without one, when an epoch has a slot.
 `getUpcomingProposalSlots_spec` shows which slots are the upcoming proposal slots, in increasing order.
 They are exactly the slots after the slot of the state whose proposer in the lookahead is the validator.
+`isPayloadPresent` decides the vote of a member on the payload from the time at which the member first saw an envelope for the block.
+`getPayloadAttestationData` puts that vote into the data that the member signs.
+`getPayloadAttestationData_of_before` shows that an envelope seen before the payload deadline of the slot gives the vote that the payload is present.
+`getPayloadAttestationData_of_deadline_le` shows that an envelope seen exactly at the deadline, or later, gives the other vote.
+`getPayloadAttestationData_of_unseen` gives that other vote too when the member saw no envelope for the block.
+`isPayloadPresent_mainnet` puts the deadline at 6,000 milliseconds into a slot on mainnet.
+The caller gives the arrival times, and whether the blob data is available.
 `validatePtcMessage_getPayloadAttestationMessageSignature` covers a payload attestation message for the current slot that its validator signed.
 It shows that the message passes the wire checks of the fork choice: its slot and its signature.
 It rests on `fastAggregateVerify_sign`: an honest signature passes the fast aggregate verification under its one key.
@@ -11838,6 +11845,7 @@ The answers that hand a validator its data are in `Consensus/BeaconApi/Validator
 `produceAttestationData_head` (`Consensus/Proofs/BeaconApi/ValidatorData.lean`) shows that the attestation data votes for the head of the store, at the requested slot, and that the head is not optimistic.
 `produceAttestationData_index` shows that for a store in Electra or Fulu the index of the data is 0.
 `producePayloadAttestationData_block` shows that the payload attestation data names the block of its slot on the chain of the head, with the two flags given.
+`producePayloadAttestationData_eq_getPayloadAttestationData` shows that it is the data of an honest member when the payload flag comes from the arrival times.
 `aggregateAttestation_matching` shows that an aggregate has the requested data root and slot, and that its block is not optimistic.
 `aggregateAttestation_construct_of_lt_electra` and `aggregateAttestation_construct_of_electra` show that an aggregate is the honest aggregate of the guide, over the messages with its data.
 These aggregate contracts hold before PQ only: the constructions join BLS signatures, and an aggregate from Electra comes with a witness that the fork is before PQ.

@@ -1345,6 +1345,109 @@ theorem getUpcomingProposalSlots_spec {state : BeaconState preset fork}
       rw [UInt64.lt_iff_toNat_lt, toNat a, toNat b]
       exact Nat.add_lt_add_left lt _
 
+/-- Without an envelope for the block, the vote is that the payload is not present. -/
+theorem isPayloadPresent_of_unseen {config : Config} {genesisTimeMs : UInt64} {slot : Slot} :
+    isPayloadPresent config genesisTimeMs slot none = .ok false := rfl
+
+/-- With an envelope, the payload is present exactly when the envelope came before the deadline. -/
+theorem isPayloadPresent_of_seen {config : Config} {genesisTimeMs start due seen : UInt64}
+    {slot : Slot}
+    -- The slot starts at `start`.
+    (startOk : computeTimeAtSlotMs config genesisTimeMs slot = .ok start)
+    -- The payload is due `due` milliseconds into the slot.
+    (dueOk : getPayloadDueMs config = .ok due)
+    -- The deadline is a 64-bit time.
+    (fits : start.toNat + due.toNat < 2 ^ 64) :
+    -- The comparison is strict, on natural numbers.
+    isPayloadPresent config genesisTimeMs slot (some seen) =
+      .ok (decide (seen.toNat < start.toNat + due.toNat)) := by
+  simp [isPayloadPresent, startOk, dueOk, addChecked_of_lt fits, UInt64.lt_iff_toNat_lt,
+    toNat_add_of_lt fits, bind, Except.bind, pure, Except.pure]
+
+/-- On mainnet the payload is present when its envelope came in the first 6,000 ms of the slot.
+
+An envelope seen exactly 6,000 ms into the slot is late, and so is any later one. -/
+theorem isPayloadPresent_mainnet {genesisTimeMs seen : UInt64} {slot : Slot}
+    -- The deadline is a 64-bit time.
+    (fits : genesisTimeMs.toNat + slot.toNat * 12000 + 6000 < 2 ^ 64) :
+    -- The deadline is 6,000 ms after the start of the slot.
+    isPayloadPresent .mainnet genesisTimeMs slot (some seen) =
+      .ok (decide (seen.toNat < genesisTimeMs.toNat + slot.toNat * 12000 + 6000)) := by
+  have duration : Config.mainnet.SLOT_DURATION_MS.toNat = 12000 := by decide
+  have offset : slot.toNat * Config.mainnet.SLOT_DURATION_MS.toNat < 2 ^ 64 := by
+    rw [duration]
+    omega
+  have product := (mulChecked_ok_iff.mp (mulChecked_of_lt offset)).2
+  rw [duration] at product
+  have sum : genesisTimeMs.toNat + (slot * Config.mainnet.SLOT_DURATION_MS).toNat < 2 ^ 64 := by
+    omega
+  have startOk : computeTimeAtSlotMs .mainnet genesisTimeMs slot =
+      .ok (genesisTimeMs + slot * Config.mainnet.SLOT_DURATION_MS) := by
+    simp [computeTimeAtSlotMs, mulChecked_of_lt offset, addChecked_of_lt sum, bind, Except.bind]
+  -- Half of a slot of 12,000 ms.
+  have dueOk : getPayloadDueMs .mainnet = .ok 6000 :=
+    getSlotComponentDurationMs_ok_iff.mpr (by decide)
+  have start := toNat_add_of_lt sum
+  rw [product] at start
+  have due : (6000 : UInt64).toNat = 6000 := rfl
+  rw [isPayloadPresent_of_seen startOk dueOk (by omega), start, due]
+
+/-- An envelope seen before the deadline gives the vote that the payload is present. -/
+theorem getPayloadAttestationData_of_before {config : Config}
+    {genesisTimeMs start due seen : UInt64} {envelopesSeenMs : Std.TreeMap Root UInt64}
+    {root : Root} {slot : Slot} {blobDataAvailable : Bool}
+    -- The slot starts at `start`.
+    (startOk : computeTimeAtSlotMs config genesisTimeMs slot = .ok start)
+    -- The payload is due `due` milliseconds into the slot.
+    (dueOk : getPayloadDueMs config = .ok due)
+    -- The deadline is a 64-bit time.
+    (fits : start.toNat + due.toNat < 2 ^ 64)
+    -- The member first saw an envelope for the block at `seen`.
+    (arrived : envelopesSeenMs[root]? = some seen)
+    -- That is before the deadline.
+    (before : seen.toNat < start.toNat + due.toNat) :
+    -- The data names the block and its slot, with the vote that the payload is present.
+    getPayloadAttestationData config genesisTimeMs envelopesSeenMs root slot blobDataAvailable =
+      .ok { beaconBlockRoot := root, slot, payloadPresent := true, blobDataAvailable } := by
+  simp [getPayloadAttestationData, arrived, isPayloadPresent_of_seen startOk dueOk fits, before,
+    bind, Except.bind, pure, Except.pure]
+
+/-- An envelope seen after the deadline gives the vote that the payload is not present.
+
+So does one seen exactly at the deadline. -/
+theorem getPayloadAttestationData_of_deadline_le {config : Config}
+    {genesisTimeMs start due seen : UInt64} {envelopesSeenMs : Std.TreeMap Root UInt64}
+    {root : Root} {slot : Slot} {blobDataAvailable : Bool}
+    -- The slot starts at `start`.
+    (startOk : computeTimeAtSlotMs config genesisTimeMs slot = .ok start)
+    -- The payload is due `due` milliseconds into the slot.
+    (dueOk : getPayloadDueMs config = .ok due)
+    -- The deadline is a 64-bit time.
+    (fits : start.toNat + due.toNat < 2 ^ 64)
+    -- The member first saw an envelope for the block at `seen`.
+    (arrived : envelopesSeenMs[root]? = some seen)
+    -- That is at the deadline or later.
+    (late : start.toNat + due.toNat ≤ seen.toNat) :
+    -- The data names the block and its slot, with the vote that the payload is not present.
+    getPayloadAttestationData config genesisTimeMs envelopesSeenMs root slot blobDataAvailable =
+      .ok { beaconBlockRoot := root, slot, payloadPresent := false, blobDataAvailable } := by
+  simp [getPayloadAttestationData, arrived, isPayloadPresent_of_seen startOk dueOk fits, late,
+    bind, Except.bind, pure, Except.pure]
+
+/-- Without an envelope for the block, the vote is that its payload is not present.
+
+An envelope for another block of the slot does not count. -/
+theorem getPayloadAttestationData_of_unseen {config : Config} {genesisTimeMs : UInt64}
+    {envelopesSeenMs : Std.TreeMap Root UInt64} {root : Root} {slot : Slot}
+    {blobDataAvailable : Bool}
+    -- The member has seen no envelope for the block.
+    (unseen : envelopesSeenMs[root]? = none) :
+    -- The data names the block and its slot, with the vote that the payload is not present.
+    getPayloadAttestationData config genesisTimeMs envelopesSeenMs root slot blobDataAvailable =
+      .ok { beaconBlockRoot := root, slot, payloadPresent := false, blobDataAvailable } := by
+  simp [getPayloadAttestationData, unseen, isPayloadPresent_of_unseen, bind, Except.bind, pure,
+    Except.pure]
+
 /-- From Gloas: a signed payload attestation message passes the check at the epoch of its slot. -/
 theorem isValidSignatureAtSlot_getPayloadAttestationMessageSignature
     {config : Config} {state : BeaconState preset fork}
