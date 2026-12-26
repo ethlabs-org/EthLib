@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.PtcWindow
 public import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 public import EthLib.Consensus.Proofs.ForkChoice.CheckpointAncestry
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowReads
+import Batteries.Data.UInt
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
 /-!
