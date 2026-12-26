@@ -657,8 +657,9 @@ Four of five windows had no payment due.
 
 No headline text changes.
 `CallObligations` asks less of each call, so the headlines are stronger.
-`BridgeFits`, `BridgeFitsJoint` and `PinBalanceDriftWithin` read the allowance too, so they say more than before.
-Neither `BridgeFits` nor `BridgeFitsJoint` is a headline premise: the headlines derive `PinBalanceDriftWithin` from `PinEndsTransport`.
+`BridgeFits`, `BridgeFitsJoint` and `PinBalanceDriftWithin` then read the allowance too, so they said more than before.
+Neither `BridgeFits` nor `BridgeFitsJoint` was a headline premise: the headlines then derived `PinBalanceDriftWithin` from `PinEndsTransport`.
+They now derive it from the run (`PinMove.pinBalanceDriftWithin_of_pq`), and `BridgeFitsJoint` and `PinEndsTransport` have since been removed.
 
 `pinBridgeBound` is deleted, with the lemmas that only compared it with the ledgers.
 `pinSeparatorTerm` stays for `pinDeepAllowance`, past depth 4, which no call reaches while `pinDeepLimit` is 4.
@@ -699,7 +700,8 @@ The two general forms need the vector premise even in a run without a slashing.
 
 **The transport premise covers more runs.**
 `PinEndsTransport` used to exempt branches with a slashed core member.
-Now it asks today's bounds of them too, plus `pinSlashSlack` for the newly slashed.
+At that stage it required today's bounds of them too, plus `pinSlashSlack` for the newly slashed.
+`PinEndsTransport` has since been removed, and no headline takes it.
 
 ### Statement changes
 
@@ -755,6 +757,8 @@ These bounds changed earlier, and the pin proofs read them:
 
 Three theorems of `PinBranchDrift.lean` were removed when a maximum could fall.
 They have not been proved again for fixed maxima, and nothing reads them.
+Two of the replacements named below, `PinJointRun.jointDrift_le_inflowEnds` and `PinJointRun.pinBalanceDriftWithin_of_transport`, have since been removed too, with the premise `PinEndsTransport`.
+The headlines now derive `PinBalanceDriftWithin` from the run (`PinMove.pinBalanceDriftWithin_of_pq`).
 
 - **`branch_ends`** bounded the falls of any set of validators on a branch by the ends' falls.
   `PinBranchDrift.end_bounds` and `PinJointRun.jointDrift_le_ends` replace it.
@@ -812,6 +816,7 @@ The `LeakWitness` files build.
 ## Earlier specifications and proof statements
 
 The entries below record earlier pins. References to a separate `PQ_FORK_EPOCH`, a two-step upgrade or a registration that rules out a booked exit apply only to those versions.
+They name declarations and files as they were then, some of them on other branches; many have since been renamed or removed.
 
 **Spec pin:** `pq-orbit` at [eda0e51e7](https://github.com/ethlabs-org/consensus-specs/tree/eda0e51e7ff0411b57e2947a285225c4f5ad059a/specs/_features/pq), which scales the orbit signature cap to the orbit size, after 160-bit leanXMSS at e956b70f8 (the migration upstream consensus-specs PR 6005 merged) and `CORE_SIZE` 7,168 / `ORBIT_SIZE` 1,024 at fb56b74f1; the PQ known answers are generated there (pq-orbit-swarm task 452).
 Before those three commits the pin was c9ff9d9a8, on the line of [ab9d310cc](https://github.com/ethlabs-org/consensus-specs/tree/ab9d310cc46eaeaf88d643bf84853e96185a856a/specs/_features/pq), which drops unfinalized validator and builder registrations at the upgrade, after the removal of the mass consolidation at `dcf80de99`; that line merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
@@ -6044,7 +6049,7 @@ The premises that were gated on a fork are stated without the gate.
 | `withdrawDelay : 3 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat` | a charged consolidation source is inactive through the window at depth 4 | generic headlines only, [strengthened from `1 ≤`](#from-pq-within-depth-4-the-generic-headlines-take-a-withdrawal-delay-of-at-least-3); `decide` discharges it on mainnet and minimal | P-balance 4a (task 349) |
 | ~~`ledger : PinCoreLedgerLaw (fork := fork) config .bls g`~~ | each branch's core updates since the split admit and displace at most the bank, the churn and the departure credits, at the prices of each update's input | no longer a premise: [restated and proved](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge) by `pinCoreLedgerLaw_of_genesis` | L8(i′) |
 | ~~`exits : PinExitEnvelopeLaw (fork := fork) config .bls g`~~ | each branch's unslashed core departures since the split are within the exit envelope and the near-exit cohort | [proved](#the-split-cores-scheduled-exits) by `pinExitEnvelopeLaw_of_run` | L8(iii) |
-| ~~`balance : PinBalanceDriftWithin (e := e) g limit`~~ | the pin's sets keep their stake from the split state to the pulled-up and counted states, and the ledger bridge `pinLedgerBridge` is paid, within the call's allowance `pinCallAllowance` | no longer a premise: [derived from the run and `BridgeFits`](#from-pq-within-depth-4-the-run-gives-pinbranchdriftwithin-and-the-headlines-take-bridgefits) | P-balance 4c (task 324) |
+| ~~`balance : PinBalanceDriftWithin (e := e) g limit`~~ | the pin's sets keep their stake from the split state to the pulled-up and counted states, and the ledger bridge `pinLedgerBridge` is paid, within the call's allowance `pinCallAllowance` | no longer a premise: derived under the remaining headline hypotheses, without a separate bridge or transport premise, by `PinMove.pinBalanceDriftWithin_of_pq` (it was first [derived from the run and `BridgeFits`](#from-pq-within-depth-4-the-run-gives-pinbranchdriftwithin-and-the-headlines-take-bridgefits)) | P-balance 4c (task 324) |
 | ~~`bridge : BridgeFits (e := e) g limit`~~ | the bridge from each branch's core ledger to the pin's prices fits in the call's allowance | no longer a premise: [replaced by the transport](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow), with `PinJointRun.pinBalanceDriftWithin_of_transport` | P-balance 4a (tasks 319, 322) |
 | ~~`transport : PinEndsTransport (e := e) g limit`~~ | each branch end's kept rise and falls are at most the call's | no longer a premise: [the call pays for what balances can move](#the-call-pays-for-what-balances-can-move) | P-balance 4a (task 349) |
 | ~~`deepBalance : PinDeepBalanceDriftWithin (e := e) g limit`~~ | the same past depth 4 up to `pinDeepLimit` | no longer a premise: `pinDeepLimit` is 4, so no depth is in that range and every run meets it | L8(v), P-balance |
@@ -6315,7 +6320,8 @@ From PQ only the core votes, and each branch rewrites the core at every epoch bo
 Before this change `pinReserve` had no term for that.
 One `update_core` on the counted branch can admit 8,192 + 512 ETH of entrants outside the call's voters, and no term charged them.
 Now the reserve has a core term from PQ, and `justifiedPinned_of_pq_setting` (`FastConfirmation/PinJustifiedPq.lean`) derives the pin from three named premises.
-The PQ headline and its two corollaries take the ledger and balance premises and prove the exit premise.
+When this change landed, the PQ headline and its two corollaries took the ledger and balance premises and proved the exit premise.
+Both premises have since been proved from the run (`pinCoreLedgerLaw_of_genesis`, `PinMove.pinBalanceDriftWithin_of_pq`).
 
 #### Statement changes
 
@@ -6471,7 +6477,9 @@ A later core is a branch's, and its ledger accounts for it.
 Each set is priced at `pinPrice`: the effective balance at `S`, or at least the cap at `P` for a member of the cohort.
 So a consolidation that raises an exiting member after the split costs nothing more.
 
-#### The ledger and balance premises remain open
+#### The ledger and balance premises, open when this entry was written
+
+Both are now proved from the run, and the PQ headline takes neither (`pinCoreLedgerLaw_of_genesis`, `PinMove.pinBalanceDriftWithin_of_pq`).
 
 - **`PinCoreLedgerLaw` (L8(i), [#190](https://github.com/ethlabs-org/pq-orbit-swarm/issues/190)).**
   Restated at the prices of each update's input and proved from the run ([entry](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge)).
@@ -6491,7 +6499,7 @@ So a consolidation that raises an exiting member after the split costs nothing m
   Substituting leaves `(T_P - T_C) + quorumReserve`: a fall of the core's total between `P` and `C`, which it does not bound.
   Halved, it bounds the voters' fall at weight 3/2, half the weight the pin needs.
   Its prices are also the call's, not the split's.
-  So the premise stays OPEN, and the producer route is L11 ([#165](https://github.com/ethlabs-org/pq-orbit-swarm/issues/165)): its PQ balance laws, extended to branches that part before the target's epoch and to a fall bound of the core's total.
+  So the premise stayed open then, and the producer route was L11 ([#165](https://github.com/ethlabs-org/pq-orbit-swarm/issues/165)): its PQ balance laws, extended to branches that part before the target's epoch and to a fall bound of the core's total.
 
 #### The slashed-core alternative
 
@@ -10996,20 +11004,18 @@ The readers need a key shared through the checkpoint registry, so a weaker concl
 
 Head totality does not break this way on one chain.
 `isHeadWeak` (`is_head_weak`) reads the justified registry only for indices in `equivocatingIndices`.
-`onAttesterSlashing` validates the slashing against the justified state, and at PQ an index with no registration there has the zero XMSS key, so a late entrant never becomes an equivocator.
-The PQ proof of `ActiveEquivocatorsRegistered` uses that store invariant instead of the registry transport above, keeping the statements at every fork.
-The invariant needs a cryptographic assumption, `SignatureChecks.XmssZeroKeyRejectsOn`: no XMSS check the run made accepts a signature under the zero key.
-It also needs a proved run invariant: at PQ every registration names an index inside the registry.
+`onAttesterSlashing` validates the slashing against the justified state, and at PQ an index with no registration there has the zero XMSS key.
+So if no XMSS check of the run accepts a signature under the zero key, a late entrant never becomes an equivocator.
+The plan for the PQ proof of `ActiveEquivocatorsRegistered` used that store invariant instead of the registry transport above, with that condition as a cryptographic assumption.
+EthLib declares no such assumption.
+`activeEquivocatorsRegistered_or_evidence` (`ForkChoice/FastConfirmation/HonestHeads.lean`) proves the property for honest justified states from their finalized checkpoints, or gives evidence for direct safety.
 
 A justified switch is a PQ-specific break.
 Take a late entrant registered on branch A whose slashing was validated against A's justified state, then a switch of the justified checkpoint to branch B with a shorter registry.
 A boosted block whose parent is on A, at an epoch at or after the entrant's activation, makes `isHeadWeak` read an index outside the justified registry.
 Before PQ this cannot happen, because `isHeadWeak` reads only committee members, which are active and so inside the finalized registry.
 At PQ, after such a switch, head totality is proved only while the read epoch is less than `F + 1 + MAX_SEED_LOOKAHEAD`, with `F` the common finalized checkpoint.
-Control: the conditional kernel lemma `isHeadWeak_error_of_late_equivocator`; reachability of the switch is a spec trace.
-The zero-key law is restricted to the calls of the run.
-A law over every input could be false for the concrete `leanXmssVerify`, since a preimage chain may exist.
-The honest-head theorems take it on the attester-slashing calls of the run, at PQ only.
+EthLib has no Lean control for this, and reachability of the switch is unverified.
 The question of a guard in `is_head_weak` went to the pq-cl Space.
 
 Revision guide: `6f16c01c` contains the upgrade role and field proofs.
