@@ -106,12 +106,13 @@ def sidecarTests (preset : Consensus.Preset) (config : Consensus.Config)
   let shape (sidecar : Consensus.DataColumnSidecar preset .pq)
       (commitments : Consensus.BlobKZGCommitments preset .pq) : Bool :=
     Consensus.verifyDataColumnSidecar preset config sidecar fun _ => commitments
-  -- The setup must load, so a false verdict comes from the check of the proofs.
-  let .ok setup := Cryptography.Kzg.TrustedSetup.ofHex
-    | throw (IO.userError "the trusted setup does not load")
+  -- A setup that does not load is an error, so a false verdict comes from the check of the proofs.
   let proofs (sidecar : Consensus.DataColumnSidecar preset .pq)
-      (commitments : Consensus.BlobKZGCommitments preset .pq) : Bool :=
-    Consensus.verifyDataColumnSidecarKzgProofs setup sidecar fun _ => commitments
+      (commitments : Consensus.BlobKZGCommitments preset .pq) : IO Bool :=
+    match Cryptography.Kzg.Exports.runKzgWithSetup fun setup =>
+        .ok (Consensus.verifyDataColumnSidecarKzgProofs setup sidecar fun _ => commitments) with
+    | .ok verdict => return verdict
+    | .error (_, reason) => throw (IO.userError reason)
   let noColumn := { sidecar with
     column := ← edit sidecar.column fun _ => .empty
     kzgProofs := ← edit sidecar.kzgProofs fun _ => .empty }
@@ -131,13 +132,13 @@ def sidecarTests (preset : Consensus.Preset) (config : Consensus.Config)
       !shape sidecar (← edit commitments (dropFirst pointBytes))),
     ("verify_data_column_sidecar__invalid_mismatch_len_kzg_proofs",
       !shape shortProofs commitments),
-    ("verify_data_column_sidecar_kzg_proofs__valid", proofs sidecar commitments),
+    ("verify_data_column_sidecar_kzg_proofs__valid", ← proofs sidecar commitments),
     ("verify_data_column_sidecar_kzg_proofs__invalid_wrong_column",
-      !proofs wrongColumn commitments),
+      !(← proofs wrongColumn commitments)),
     ("verify_data_column_sidecar_kzg_proofs__invalid_wrong_commitment",
-      !proofs sidecar (← edit commitments (firstIsSecond pointBytes))),
+      !(← proofs sidecar (← edit commitments (firstIsSecond pointBytes)))),
     ("verify_data_column_sidecar_kzg_proofs__invalid_wrong_proof",
-      !proofs wrongProof commitments)]
+      !(← proofs wrongProof commitments))]
 
 /-- The subnets of the first 128 columns are distinct, and column 128 has the subnet of column 0. -/
 def subnetTest (config : Consensus.Config) : String × Bool :=
