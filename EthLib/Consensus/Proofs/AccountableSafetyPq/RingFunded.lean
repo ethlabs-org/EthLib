@@ -1017,4 +1017,40 @@ theorem depositCreditsBefore_le_of_prefix (W j : Nat) {one two : List (BalanceEv
   rw [depositCreditsBefore_append]
   exact Nat.le_add_right _ _
 
+/-! ## A source that gains has left the active set -/
+
+/-- **From PQ, a source that can move at a slot is inactive from that slot on.**
+
+Its exit is at least the withdrawal delay before its withdrawable epoch, which is at most the
+next epoch, so it is at most the slot's epoch, and an assigned exit stays. -/
+theorem gainer_inactive {g u z : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (history : Run config checks g u) (pq : .pq ≤ u.fork)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits) (rest : Run config checks u z) {e : PendingConsolidation}
+    (member : e ∈ (u.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList)
+    (positive : 0 < consolidationGain u.state (getCurrentEpoch u.state + 1) e) {v : Validator}
+    (found : z.state.validators.data[e.sourceIndex.toNat]? = some v) :
+    isActiveValidator v (getCurrentEpoch z.state) = false := by
+  obtain ⟨w, read, -, ready, -⟩ := gain_pos positive
+  obtain ⟨w', read', -, delayed, assigned⟩ := (history.pendingConsolidation_invariant genesis
+    (Nat.le_trans (by decide) pq) delay (fun _ => delays)).2 e member
+  have same : w' = w := Option.some.inj (read'.symm.trans read)
+  rw [same] at delayed assigned
+  obtain ⟨later, readZ, kept⟩ :=
+    (rest.registryLifecycle_of_pq (Nat.le_trans (by decide) pq)).validators _ w read
+  have sameV : later = v := Option.some.inj (readZ.symm.trans found)
+  rw [sameV] at kept
+  have exitEq := kept.exitEpoch assigned
+  have reached := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
+  -- The withdrawable epoch is at most the slot's epoch plus one.
+  have readyNat : w.withdrawableEpoch.toNat ≤ (getCurrentEpoch u.state).toNat + 1 :=
+    Nat.le_trans (UInt64.le_iff_toNat_le.mp ready)
+      (by rw [UInt64.toNat_add, UInt64.toNat_one]; exact Nat.mod_le _ _)
+  cases active : isActiveValidator v (getCurrentEpoch z.state)
+  · rfl
+  · simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le,
+      UInt64.lt_iff_toNat_lt] at active
+    rw [exitEq] at active
+    omega
+
 end EthLib.Consensus.DirectSafety
