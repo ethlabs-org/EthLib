@@ -106,6 +106,21 @@ The code tags the complete Izar state `.pq`, so the new premises ask for the cor
 - Added: `Run.validators_size_of_same_epoch`, in `Consensus/Proofs/Transition/EpochReads.lean`. From Izar, a run within one epoch keeps the size of the registry.
 - Removed: `PinBranchDrift.size_of_same_epoch`, the same fact from PQ. Use `Run.validators_size_of_same_epoch`.
 
+### Added: an honest proposer's collector accepts the votes that gossip accepted elsewhere
+
+From PQ, take a gossip store and the proposer's store that the handlers build from one anchor.
+A single that gossip accepted passes the proposer's collector when both chains have one dependent root for the epoch of the vote.
+The single must also have the proposer's justified checkpoint as its source, a recent enough target and the inclusion delay behind it.
+The block then holds the vote of each such single in a prefix of the proposer's list that fits its limits.
+
+- Added: `Store.ForwardReachableWith.collectCheck_of_gossip_accept`, in `Consensus/Proofs/Gossip/CollectorAccepts.lean`. The other outcome is two different blocks at one root in the two stores.
+- Added: `Store.ForwardReachableWith.computeBlockAttestations_covers_of_gossip` (same file). It can also end in two singles of the list with different data and one data root.
+- For a nonzero index, both also assume the anchor's transition invariant, that the anchor state does not hash to zero, and that the vote is after the anchor state. When that vote is at or after the parent's slot, the parent state must not hash to zero either.
+- Added: `Store.ForwardReachableWith.blockStates_eq_or_collision`, in `Consensus/Proofs/ForkChoice/StoreAgreement.lean`: two stores from one anchor hold one state at a shared root, or different blocks at one root.
+- Added: `AttestingSetsNodup.of_processSlots` and `Store.Reachable.attestingSetsNodup_of_blockState`, in `Consensus/Proofs/ForkChoice/AttestingSetsHold.lean`.
+- Now public: `Store.ForwardReachableWith.held_of_dependentRoot` and `start_of_dependentRoot`, in `Consensus/Proofs/ForkChoice/DependentRoot.lean`.
+- No existing statement changes.
+
 ### Corrected: the mainnet figures of the honest core quorum
 
 PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar allows 8,192 ETH.
@@ -122,6 +137,16 @@ Two slots of attestations then need 64 signatures, which fit a block beside its 
 - Changed: `Run.admits_minimal` requires fewer than 224 retained core members instead of fewer than 7,168.
   Updates that retain 224 to 7,167 members no longer meet this premise.
 - Removed: `minimal_attestationFloor_lt_twoSlots`, which said that two slots do not fit. It is false at the new sizes.
+
+### Added: one dependent root fixes the committees of an epoch
+
+Two blocks of one store with one shuffling dependent root for an epoch run on from one state, at or after the start of its lookahead.
+
+- `Store.ForwardReachableWith.relation_of_dependentRoot` (`Consensus/Proofs/ForkChoice/BlockRuns.lean`) gives that state, for any relation that slots and blocks keep.
+- `Store.ForwardReachableWith.committees_agree_of_dependentRoot` (`Consensus/Proofs/ForkChoice/DependentRoot.lean`) gives the epoch the same committees after both blocks.
+  It also compares two stores that hold one state at that root.
+  From PQ it needs that no epoch step has overwritten the attesting set of the epoch.
+- `Store.ForwardReachableWith.getPtc_of_dependentRoot` (same file) gives a slot the same payload committee, from Gloas.
 
 ### Changed: theorems on slashings ask for a nonzero penalty quotient
 
