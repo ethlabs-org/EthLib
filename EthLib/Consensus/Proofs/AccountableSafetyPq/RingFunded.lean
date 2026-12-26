@@ -1355,4 +1355,205 @@ theorem landed_epochs_le (high now delay L e : Nat) :
   simp only [Nat.max_def]
   split <;> split <;> omega
 
+/-! ## A source that moves gains at most its budget -/
+
+/-- The calls of a ledger that land by `H`. -/
+def landingCalls (cons : List (IndexedDepartureCall preset config)) (H : Nat) :
+    List (IndexedDepartureCall preset config) :=
+  cons.filter fun called => decide (called.call.epoch.toNat ≤ H)
+
+/-- What a source's credits over a replay can fund: its rewards, slashing rewards, consolidation
+credits, and its deposits before a cutoff. -/
+def sourceCredits (W j : Nat) (events : List (BalanceEvent preset)) : Nat :=
+  creditsAtOf .rewards j events + creditsAtOf .slashings j events +
+    creditsAtOf .consolidations j events + depositCreditsBefore W j events
+
+/-- A source's credits up to a slot are what its credits can fund, when the slot's deposits come
+before the cutoff. -/
+theorem credits_le_sourceCredits {g x u : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (first : Run config checks x u) (px : .pq ≤ x.fork) {high : Nat}
+    {before events : List (BalanceEvent preset)} (beforeOk : first.balanceEvents high = .ok before)
+    (prefix_ : before <+: events) (j W : Nat) (late : (getCurrentEpoch u.state).toNat < W) :
+    credits j before ≤ sourceCredits W j events := by
+  obtain ⟨boundedB, sourcesB⟩ := events_pq genesis history first px beforeOk
+  have four := credits_le_four j before boundedB sourcesB
+  have epochs := Run.deposit_epochs genesis history first px beforeOk
+  have deposits : creditsAtOf .deposits j before = depositCreditsBefore W j before :=
+    (depositCreditsBefore_eq_of_all W j before fun e member source => by
+      have := epochs e member source
+      omega).symm
+  have r := creditsAtOf_le_of_prefix .rewards j prefix_
+  have sl := creditsAtOf_le_of_prefix .slashings j prefix_
+  have c := creditsAtOf_le_of_prefix .consolidations j prefix_
+  have d := depositCreditsBefore_le_of_prefix W j prefix_
+  unfold sourceCredits
+  omega
+
+open _root_.EthLib.Consensus.Internal in
+/-- **From PQ, a source that moves at a slot gains at most its budget.**
+
+If the queue at `x` holds it, the budget is its reserve at `x`.
+
+Else a call of the ledger booked it, and that call lands; the budget is that call's price and one
+band, with its opening surplus.
+
+Either way its credits up to the slot add to it, with its deposits before its withdrawable epoch at
+the end of the run. -/
+theorem source_gain_le {g x y u n : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (px : .pq ≤ x.fork) (caps : CapOrder preset)
+    (bands : preset.IncrementWithinUpwardBand)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {high : Nat} (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    {cons : List (IndexedDepartureCall preset config)} {added : List PendingConsolidation}
+    (index : cons.map (·.index) = added.map (fun c => some c.sourceIndex.toNat))
+    (exitC : ∀ called ∈ cons, ∀ i, called.index = some i →
+      (called.call.epoch ≠ FAR_FUTURE_EPOCH →
+        ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch = called.call.epoch) ∧
+      called.call.epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
+    (first : Run config checks x u) (ok : advanceSlotAcross config checks u = .ok n)
+    (second : Run config checks n y) (split : (first.snoc (.slot ok)).append second = tail)
+    {k : Nat} {removedFirst : List PendingConsolidation}
+    (queueFirst : removedFirst ++ (u.state.pendingConsolidations (Nat.le_trans
+        (Nat.le_trans (by decide) px) (fork_le_of_chainSteps first.chainSteps))).data.toList =
+      (x.state.pendingConsolidations (Nat.le_trans (by decide) px)).data.toList ++ added.take k)
+    (booksFirst : ∀ p < k, ∀ called : IndexedDepartureCall preset config, cons[p]? = some called →
+      ∀ i, called.index = some i →
+      ∃ (a b : ForkedBeaconState preset) (pre : Run config checks x a)
+        (step : Step config checks a b) (mid : Run config checks b u),
+        (pre.snoc step).append mid = first ∧
+          ((∃ v, b.state.validators.data[i]? = some v ∧
+              v.effectiveBalance.toNat = called.call.amount.toNat) ∧
+            ∀ v, a.state.validators.data[i]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH))
+    (pqU : .pq ≤ u.fork) (cross : (u.state.slot + 1) % preset.SLOTS_PER_EPOCH = 0)
+    {e : PendingConsolidation}
+    (member : e ∈ (u.state.pendingConsolidations (Nat.le_trans (by decide) pqU)).data.toList)
+    (positive : 0 < consolidationGain u.state (getCurrentEpoch u.state + 1) e) :
+    consolidationGain u.state (getCurrentEpoch u.state + 1) e ≤
+      (if e.sourceIndex.toNat ∈ (queuedEntries x px (high + 1 -
+          (getCurrentEpoch x.state).toNat)).map (·.sourceIndex.toNat) then
+        reserveAt x e.sourceIndex.toNat else 0) +
+      (((landingCalls cons (high + 1 - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)).filter
+          fun c => decide (c.index = some e.sourceIndex.toNat)).map
+        fun c => c.call.amount.toNat + preset.upwardBand).sum +
+      openingSurplusAt x e.sourceIndex.toNat +
+      sourceCredits (withdrawableAt y e.sourceIndex.toNat) e.sourceIndex.toNat events := by
+  have delayPos : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by omega
+  obtain ⟨w, read, unslashed, ready, gainEq⟩ := gain_pos positive
+  rw [gainEq]
+  -- The run splits at the slot, and the replay up to the slot is a prefix of the whole.
+  have tailEq : tail = first.append ((Run.nil.snoc (.slot ok)).append second) := by
+    rw [← split, Run.snoc_append_eq]
+  obtain ⟨before, beforeOk, prefix_⟩ := Run.balanceEvents_prefix first
+    ((Run.nil.snoc (.slot ok)).append second) high events (by rw [← tailEq]; exact replayed)
+  have stepped := crossing_epoch ok cross
+  have ny := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps second.chainSteps)
+  have xu := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps first.chainSteps)
+  have coverU : (getCurrentEpoch u.state).toNat ≤ high + 1 := by omega
+  have reach := history.append first
+  -- The source has an assigned exit, at least the delay before its withdrawable epoch.
+  have electraU : .pectra ≤ u.fork := Nat.le_trans (by decide) pqU
+  obtain ⟨w', read', -, delayed, assigned⟩ :=
+    (reach.pendingConsolidation_invariant genesis electraU delayPos (fun _ => delays)).2 e member
+  have sameW : w' = w := Option.some.inj (read'.symm.trans read)
+  rw [sameW] at delayed assigned
+  -- At the slot every queued source withdraws after the epoch.
+  have queuedLate := ((reach.pendingConsolidationsOrdered genesis delayPos
+    (fun _ => delays.delay)).2 electraU).2.1 e member w read
+  have lateU : (getCurrentEpoch u.state).toNat < w.withdrawableEpoch.toNat := queuedLate.2.2
+  have readyNat : w.withdrawableEpoch.toNat ≤ (getCurrentEpoch u.state).toNat + 1 :=
+    Nat.le_trans (UInt64.le_iff_toNat_le.mp ready)
+      (by rw [UInt64.toNat_add, UInt64.toNat_one]; exact Nat.mod_le _ _)
+  -- The slot keeps its withdrawable epoch, and from there to the end it is frozen.
+  obtain ⟨wn, readN, -, keptN⟩ := Step.slot_withdrawalKept ok pqU _ w read assigned
+  have flag := slashedFlagAt_advanceSlotAcross ok e.sourceIndex.toNat
+  simp only [slashedFlagAt, readN, read, Option.map_some, Option.getD_some] at flag
+  obtain ⟨-, sameN⟩ := keptN (by rw [flag]; exact unslashed)
+  have pqN : .pq ≤ n.fork := Nat.le_trans pqU (Step.slot ok).chainStep.fork_le
+  have insideN := (Array.getElem?_eq_some_iff.mp readN).1
+  have frozen := withdrawable_frozen genesis (reach.snoc (.slot ok)) second pqN caps delayPos
+    twoSlots insideN (by simp only [withdrawableAt, readN, Option.map_some, Option.getD_some,
+      sameN]; omega)
+  have cutoff : withdrawableAt y e.sourceIndex.toNat = w.withdrawableEpoch.toNat := by
+    rw [frozen]
+    simp [withdrawableAt, readN, sameN]
+  have funded := credits_le_sourceCredits genesis history first px beforeOk prefix_
+    e.sourceIndex.toNat (withdrawableAt y e.sourceIndex.toNat) (by rw [cutoff]; exact lateU)
+  have effU : effectiveAt u e.sourceIndex.toNat = w.effectiveBalance.toNat := by
+    simp [effectiveAt, read]
+  -- The entry was queued at `x`, or a call of the ledger booked it.
+  have mem : e ∈ (x.state.pendingConsolidations (Nat.le_trans (by decide) px)).data.toList ++
+      added.take k := by
+    rw [← queueFirst]
+    exact List.mem_append_right _ member
+  rcases List.mem_append.mp mem with inX | inAdded
+  · -- Queued at `x`: the source counts at its reserve there.
+    have inside :=
+      history.pendingConsolidation_sources genesis delayPos (Nat.le_trans (by decide) px) e inX
+    have s1 := effectiveAt_le_reserveAt_add_credits first px coverU beforeOk inside
+    obtain ⟨vx, readX, -, -, assignedX⟩ :=
+      (history.pendingConsolidation_invariant genesis (Nat.le_trans (by decide) px) delayPos
+        (fun _ => delays)).2 e inX
+    obtain ⟨wu, readU, -, keptU⟩ := first.withdrawableKept_pq px _ vx readX assignedX
+    have sameU : wu = w := Option.some.inj (readU.symm.trans read)
+    rw [sameU] at keptU
+    obtain ⟨-, sameX⟩ := keptU unslashed
+    have counted : e.sourceIndex.toNat ∈ (queuedEntries x px (high + 1 -
+        (getCurrentEpoch x.state).toNat)).map (·.sourceIndex.toNat) := by
+      refine List.mem_map.mpr ⟨e, List.mem_filter.mpr ⟨inX, ?_⟩, rfl⟩
+      simp only [readX, Option.any_some, decide_eq_true_eq]
+      rw [← sameX]
+      omega
+    simp only [counted, ↓reduceIte]
+    omega
+  · -- Booked in the run: the source moves at most its price, one band and its surplus.
+    obtain ⟨p, at'⟩ := List.mem_iff_getElem?.mp inAdded
+    have lt : p < (added.take k).length := (List.getElem?_eq_some_iff.mp at').1
+    have small : p < k := Nat.lt_of_lt_of_le lt (List.length_take_le _ _)
+    have at_ : added[p]? = some e := by rw [← List.getElem?_take_of_lt small]; exact at'
+    obtain ⟨called, found, named⟩ : ∃ called, cons[p]? = some called ∧
+        called.index = some e.sourceIndex.toNat := by
+      have mapped := congrArg (·[p]?) index
+      simp only [List.getElem?_map, at_, Option.map_some] at mapped
+      cases foundC : cons[p]? with
+      | none => simp [foundC] at mapped
+      | some called =>
+        simp only [foundC, Option.map_some, Option.some.injEq] at mapped
+        exact ⟨called, rfl, mapped⟩
+    obtain ⟨a, b, pre, step, mid, split', ⟨v, atB, amount⟩, -⟩ :=
+      booksFirst p small called found _ named
+    have rise := booked_rise genesis history pre step mid px bands coverU
+      (by rw [split']; exact beforeOk) atB
+    -- The call lands: the source's exit is the call's epoch, at least the delay before the slot.
+    have calledIn := List.mem_of_getElem? found
+    obtain ⟨exitY, fits⟩ := exitC called calledIn _ named
+    have notFar : called.call.epoch ≠ FAR_FUTURE_EPOCH := by
+      intro far
+      rw [far] at fits
+      have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+      omega
+    obtain ⟨wy, readY, exitEq⟩ := exitY notFar
+    obtain ⟨later, readL, keptL⟩ :=
+      (((Run.nil (first := u)).snoc (.slot ok)).append second).registryLifecycle_of_pq
+        (Nat.le_trans (by decide) pqU) |>.validators _ w read
+    have sameL : later = wy := Option.some.inj (readL.symm.trans readY)
+    rw [sameL] at keptL
+    have exitSame := keptL.exitEpoch assigned
+    have lands : called.call.epoch.toNat ≤
+        high + 1 - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
+      rw [← exitEq, exitSame]
+      omega
+    have inLanding : called ∈ (landingCalls cons
+        (high + 1 - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)).filter
+          fun c => decide (c.index = some e.sourceIndex.toNat) :=
+      List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨calledIn, decide_eq_true lands⟩,
+        decide_eq_true named⟩
+    have priced := List.le_sum_of_mem (List.mem_map_of_mem
+      (f := fun c : IndexedDepartureCall preset config => c.call.amount.toNat + preset.upwardBand)
+      inLanding)
+    omega
+
 end EthLib.Consensus.DirectSafety
