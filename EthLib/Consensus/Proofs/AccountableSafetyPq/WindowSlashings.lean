@@ -1820,4 +1820,109 @@ theorem Run.proposerCredits_le_window (newKeys : NewKeysCredited config checks p
     _ ≤ _ := main
     _ ≤ _ := Nat.add_le_add_right atEnd _
 
+/-! ## The arithmetic of the window's rewards -/
+
+/-- The flag rewards price, times the root it divides by, is at most `7 / 8` of the stake's reward.
+-/
+theorem flagRewardPrice_mul_root_le (E T : Nat) :
+    flagRewardPrice preset E T * T.sqrt ≤ 7 * (preset.BASE_REWARD_FACTOR.toNat * E) / 8 := by
+  unfold flagRewardPrice
+  have weights : (participationFlagWeight .pq ⟨0, by decide⟩).toNat +
+      (participationFlagWeight .pq ⟨1, by decide⟩).toNat +
+      (participationFlagWeight .pq ⟨2, by decide⟩).toNat = 56 := by decide
+  have denominator : WEIGHT_DENOMINATOR.toNat = 64 := by decide
+  rw [weights, denominator]
+  have exact : 56 * preset.BASE_REWARD_FACTOR.toNat * E / 64 =
+      7 * (preset.BASE_REWARD_FACTOR.toNat * E) / 8 := by
+    rw [show 56 * preset.BASE_REWARD_FACTOR.toNat * E =
+      8 * (7 * (preset.BASE_REWARD_FACTOR.toNat * E)) by ring,
+      show (64 : Nat) = 8 * 8 from rfl, Nat.mul_div_mul_left _ _ (by decide)]
+  rw [← exact]
+  rcases Nat.eq_zero_or_pos T.sqrt with zero | positive
+  · rw [zero, Nat.mul_zero]
+    exact Nat.zero_le _
+  · refine (Nat.le_div_iff_mul_le (by decide)).mpr ?_
+    calc 56 * preset.BASE_REWARD_FACTOR.toNat * E / (64 * T.sqrt) * T.sqrt * 64
+        = 56 * preset.BASE_REWARD_FACTOR.toNat * E / (64 * T.sqrt) * (64 * T.sqrt) := by ring
+      _ ≤ 56 * preset.BASE_REWARD_FACTOR.toNat * E := Nat.div_mul_le_self _ _
+
+/-- The base reward of a balance at the floor, times the root of the floor, is at most the factor
+times the balance. -/
+theorem balanceRewardAt_mul_root_le (T b : Nat) :
+    balanceRewardAt preset T b * T.sqrt ≤ preset.BASE_REWARD_FACTOR.toNat * b := by
+  unfold balanceRewardAt
+  calc b / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
+        (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat / T.sqrt) *
+        T.sqrt
+      = b / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
+          (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat / T.sqrt *
+            T.sqrt) := Nat.mul_assoc _ _ _
+    _ ≤ b / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
+          (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat) :=
+        Nat.mul_le_mul_left _ (Nat.div_mul_le_self _ _)
+    _ = b / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
+          preset.BASE_REWARD_FACTOR.toNat := by ring
+    _ ≤ b * preset.BASE_REWARD_FACTOR.toNat :=
+        Nat.mul_le_mul_right _ (Nat.div_mul_le_self _ _)
+    _ = preset.BASE_REWARD_FACTOR.toNat * b := Nat.mul_comm _ _
+
+/-- **The charges of `c + 2` epochs fit `earned`.**
+
+Each epoch is charged its members' stake and `U - 1` times its orbit's.
+
+Two orbits are held at `x` and priced at their reserves, and the later ones at the seats. -/
+theorem window_arith {c W F U reg fund RS late held seats : Nat} (cW : c ≤ W) (U1 : 1 ≤ U)
+    (seatsLe : seats ≤ held + (c + 2) * late) :
+    (c + 2) * (F * (reg + fund + RS)) + (U - 1) * (F * (seats + (c + 2) * (fund + RS))) ≤
+      (W + 2) * F * (reg + fund) + (W + 2) * F * (U - 1) * (late + fund) +
+        2 * F * (U - 1) * held + (W + 2) * F * U * RS := by
+  obtain ⟨u, rfl⟩ : ∃ u, U = u + 1 := ⟨U - 1, by omega⟩
+  obtain ⟨d, rfl⟩ : ∃ d, W = c + d := ⟨W - c, by omega⟩
+  simp only [Nat.add_sub_cancel]
+  calc (c + 2) * (F * (reg + fund + RS)) + u * (F * (seats + (c + 2) * (fund + RS)))
+      ≤ (c + 2) * (F * (reg + fund + RS)) +
+          u * (F * (held + (c + 2) * late + (c + 2) * (fund + RS))) :=
+        Nat.add_le_add_left (Nat.mul_le_mul_left _ (Nat.mul_le_mul_left _
+          (Nat.add_le_add_right seatsLe _))) _
+    _ ≤ (c + 2) * (F * (reg + fund + RS)) +
+          u * (F * (held + (c + 2) * late + (c + 2) * (fund + RS))) +
+        (d * F * (reg + fund) + d * F * u * (late + fund) + F * u * held + d * F * u * RS +
+          d * F * RS) := Nat.le_add_right _ _
+    _ = (c + d + 2) * F * (reg + fund) + (c + d + 2) * F * u * (late + fund) +
+          2 * F * u * held + (c + d + 2) * F * (u + 1) * RS := by ring
+
+/-- **The epoch passes and the proposers together charge each epoch once.**
+
+A pass pays `7 / 8` of its epoch's charge, and the proposers `1 / 8` of each list they drop.
+
+The end holds two lists, each charged in full here. -/
+theorem rewards_arith {R B r c : Nat} {p D Y : Nat → Nat}
+    (rewards : R ≤ B + ∑ k ∈ Finset.range c, p k)
+    (proposers : B * 448 ≤ D c + D (c + 1) + ∑ k ∈ Finset.range c, D k)
+    (passes : ∀ k, p k * r ≤ 7 * Y k / 8) (drops : ∀ k, D k * r ≤ 56 * Y k) :
+    R * r ≤ ∑ k ∈ Finset.range (c + 2), Y k := by
+  have passSum : (∑ k ∈ Finset.range c, p k) * r ≤ 7 * (∑ k ∈ Finset.range c, Y k) / 8 := by
+    rw [Finset.sum_mul]
+    refine (Finset.sum_le_sum fun k _ => passes k).trans ?_
+    refine (Apriori.Internal.sum_div_le _ _ _).trans (Nat.div_le_div_right ?_)
+    rw [Finset.mul_sum]
+  have dropSum : (D c + D (c + 1) + ∑ k ∈ Finset.range c, D k) * r ≤
+      56 * (Y c + Y (c + 1) + ∑ k ∈ Finset.range c, Y k) := by
+    rw [Nat.add_mul, Nat.add_mul, Finset.sum_mul, Nat.mul_add, Nat.mul_add, Finset.mul_sum]
+    exact Nat.add_le_add (Nat.add_le_add (drops c) (drops (c + 1)))
+      (Finset.sum_le_sum fun k _ => drops k)
+  have blocks : B * r ≤ (Y c + Y (c + 1) + ∑ k ∈ Finset.range c, Y k) / 8 := by
+    refine (Nat.le_div_iff_mul_le (by decide)).mpr ?_
+    have := Nat.mul_le_mul_right r proposers
+    have : B * r * 8 * 56 ≤ 56 * (Y c + Y (c + 1) + ∑ k ∈ Finset.range c, Y k) := by
+      calc B * r * 8 * 56 = B * 448 * r := by ring
+        _ ≤ _ := Nat.mul_le_mul_right r proposers
+        _ ≤ _ := dropSum
+    omega
+  have total : R * r ≤ B * r + (∑ k ∈ Finset.range c, p k) * r := by
+    rw [← Nat.add_mul]
+    exact Nat.mul_le_mul_right r rewards
+  rw [Finset.sum_range_succ, Finset.sum_range_succ]
+  omega
+
 end EthLib.Consensus.DirectSafety
