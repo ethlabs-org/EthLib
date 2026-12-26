@@ -54,7 +54,7 @@ With those two deducted, the shares are 23.51% over 860 epochs and 21.98% over 9
 The other observed charges of the theorem can lower these figures further.
 
 The starting surplus is an estimate, 35,800 ETH from an earlier state, not a measurement.
-The script is `scripts/ring_ceiling.py`; its docstring lists the inputs and the assumptions.
+The script is `scripts/ring_ceiling.py`; the comments at its top list the inputs and the assumptions.
 
 ## Gossip around the switch to Izar
 

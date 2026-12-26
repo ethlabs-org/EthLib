@@ -1,41 +1,39 @@
-"""
-Mainnet figures for `accountable_share_at_ceiling`.
+"""Mainnet figures for `accountable_share_at_ceiling`."""
 
-This is arithmetic on the Lean definitions, not a Lean result.
-
-It evaluates `ringCeiling` (EthLib/Consensus/Proofs/RingGrowth.lean) at one mainnet state.
-Then it prices `directChargesPqAt` at that ceiling and reads the accountable share.
-
-The state is the beacon state at slot 15,935,584, the first slot of epoch 497,987.
-
-Izar's rules are applied to it.
-Its amounts were read from that state and are written below, in Gwei.
-
-These inputs are assumptions, not measurements:
-
-- The core entry bank is full, at 24,576 ETH, since the bank does not exist before Izar.
-- The opening surplus is 35,800 ETH, an estimate from an earlier state before Izar.
-- The two orbits that the state holds are priced at twice the seats.
-The share is (core - charges) / (3 * core).
-
-A window passes when the charges are at most 30% of the core.
-
-The script prints two sets of figures, and neither is a guaranteed share.
-
-The first takes every charge that the theorem observes at the shared state or on a branch as zero.
-
-So it covers the fixed charges only.
-
-The second also deducts two observed charges that are positive at this state with no events.
-
-One is the `windowTerm` of each recent unslashed reference key, for a full core, doubled.
-
-The other is the consolidation carry above the cap at the ceiling, counted four times.
-
-The theorem's other observed charges can lower both sets further.
-
-Run it with Python 3.10 or later, and only the standard library.
-"""
+# This is arithmetic on the Lean definitions, not a Lean result.
+#
+# It evaluates `ringCeiling` (EthLib/Consensus/Proofs/RingGrowth.lean) at one mainnet state.
+# Then it prices `directChargesPqAt` at that ceiling and reads the accountable share.
+#
+# The state is the beacon state at slot 15,935,584, the first slot of epoch 497,987.
+#
+# Izar's rules are applied to it.
+# Its amounts were read from that state and are written below, in Gwei.
+#
+# These inputs are assumptions, not measurements:
+#
+# - The core entry bank is full, at 24,576 ETH, since the bank does not exist before Izar.
+# - The opening surplus is 35,800 ETH, an estimate from an earlier state before Izar.
+# - The two orbits that the state holds are priced at twice the seats.
+# The share is (core - charges) / (3 * core).
+#
+# A window passes when the charges are at most 30% of the core.
+#
+# The script prints two sets of figures, and neither is a guaranteed share.
+#
+# The first takes every charge that the theorem observes at the shared state or on a branch as zero.
+#
+# So it covers the fixed charges only.
+#
+# The second also deducts two observed charges that are positive at this state with no events.
+#
+# One is the `windowTerm` of each recent unslashed reference key, for a full core, doubled.
+#
+# The other is the consolidation carry above the cap at the ceiling, counted four times.
+#
+# The theorem's other observed charges can lower both sets further.
+#
+# Run it with Python 3.10 or later, and only the standard library.
 
 from math import isqrt
 
