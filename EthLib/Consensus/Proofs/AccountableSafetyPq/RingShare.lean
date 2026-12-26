@@ -39,6 +39,10 @@ It is `accountable_share_directAt` at that ceiling, without its two ceiling prem
 
 The ceiling reads only `x`, the configuration and the window.
 
+Only the ceiling is determined by the shared state and the window.
+
+The accountable-stake inequality also deducts observed charges from the shared state and both tails.
+
 The first five premises are the parameter facts that `accountable_share_directAt` does not take.
 
 The others are its own premises, unchanged. -/

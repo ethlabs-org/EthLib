@@ -16,11 +16,23 @@ These inputs are assumptions, not measurements:
 - The core entry bank is full, at 24,576 ETH, since the bank does not exist before Izar.
 - The opening surplus is 35,800 ETH, an estimate from an earlier state before Izar.
 - The two orbits that the state holds are priced at twice the seats.
-- Every charge that the theorem observes at the shared state or on a branch is zero.
-
 The share is (core - charges) / (3 * core).
 
 A window passes when the charges are at most 30% of the core.
+
+The script prints two sets of figures, and neither is a guaranteed share.
+
+The first takes every charge that the theorem observes at the shared state or on a branch as zero.
+
+So it covers the fixed charges only.
+
+The second also deducts two observed charges that are positive at this state with no events.
+
+One is the `windowTerm` of each recent unslashed reference key, for a full core, doubled.
+
+The other is the consolidation carry above the cap at the ceiling, counted four times.
+
+The theorem's other observed charges can lower both sets further.
 
 Run it with Python 3.10 or later, and only the standard library.
 """
@@ -87,6 +99,14 @@ def consolidation_churn(stake: int) -> int:
     return stake // 65536 // GWEI * GWEI
 
 
+def known_observed(window: int) -> int:
+    """Two observed charges that are positive at this state even with no events."""
+    stake = ring_ceiling(window)
+    carry = 4 * max(0, CONSOLIDATION_CARRY - consolidation_churn(stake))
+    rises = 2 * CORE_SIZE * (3 * GWEI // 2)
+    return carry + rises
+
+
 def direct_charges(window: int, stake: int) -> int:
     """`directChargesPqAt`: six exit and four consolidation churns an epoch, and a fixed part."""
     rate = 6 * exit_churn(stake) + 4 * consolidation_churn(stake)
@@ -149,27 +169,38 @@ def ring_ceiling(window: int) -> int:
         stake = grown
 
 
-def share(window: int) -> float:
-    """The accountable share of the core over a window, in percent."""
-    return 100 * (CORE - direct_charges(window, ring_ceiling(window))) / (3 * CORE)
+def share(window: int, observed: bool = False) -> float:
+    """The share of the core over a window, in percent, with or without the known charges."""
+    charges = direct_charges(window, ring_ceiling(window))
+    if observed:
+        charges += known_observed(window)
+    return 100 * (CORE - charges) / (3 * CORE)
 
 
-def passes(window: int) -> bool:
+def passes(window: int, observed: bool = False) -> bool:
     """Whether the charges of a window are at most 30% of the core."""
-    return 10 * direct_charges(window, ring_ceiling(window)) <= 3 * CORE
+    charges = direct_charges(window, ring_ceiling(window))
+    if observed:
+        charges += known_observed(window)
+    return 10 * charges <= 3 * CORE
 
 
-def longest_window() -> int:
+def longest_window(observed: bool = False) -> int:
     """The longest window that passes, by bisection."""
     low, high = 1, 2000
     while low < high:
         middle = (low + high + 1) // 2
-        low, high = (middle, high) if passes(middle) else (low, middle - 1)
+        low, high = (middle, high) if passes(middle, observed) else (low, middle - 1)
     return low
 
 
 if __name__ == "__main__":
+    print("Fixed charges only, every observed charge at zero:")
     for window in (860, 967):
         ceiling = ring_ceiling(window) // GWEI
-        print(f"{window} epochs: ceiling {ceiling:,} ETH, share {share(window):.2f}%")
-    print(f"longest window with charges at most 30% of the core: {longest_window()} epochs")
+        print(f"  {window} epochs: ceiling {ceiling:,} ETH, share {share(window):.2f}%")
+    print(f"  longest window with charges at most 30% of the core: {longest_window()} epochs")
+    print("With the two known observed charges deducted:")
+    for window in (860, 967):
+        print(f"  {window} epochs: share {share(window, observed=True):.2f}%")
+    print(f"  longest window with charges at most 30% of the core: {longest_window(True)} epochs")

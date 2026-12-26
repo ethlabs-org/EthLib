@@ -36,13 +36,23 @@ The parts, each a theorem:
 | The floor on the total | `totalFloored_of_lost` | WindowPaid |
 | The ceiling bounds every window, by first failure | `windowCeiling_ringCeiling_of_parts` | RingAssembly |
 
-**The mainnet figure is a calculation, not a Lean result.**
-Take the state at slot 15,935,584 (epoch 497,987), with Izar's rules applied, a full core entry bank, the two held orbits priced at twice the seats, and every observed charge at zero.
-Then the charges leave 23.56% of the core accountable over 860 epochs, and at most 30% of the core is charged up to 874 epochs.
-Over 967 epochs the share is 22.03%.
+**The mainnet figures are a calculation, not a Lean result, and they are not guaranteed shares.**
+Take the state at slot 15,935,584 (epoch 497,987), with Izar's rules applied, a full core entry bank and the two held orbits priced at twice the seats.
+
+With the fixed charges alone, and every observed charge at zero, 23.56% of the core is left accountable over 860 epochs and 22.03% over 967.
+At most 30% of the core is charged up to 874 epochs.
+These figures cover the fixed charges only.
+
+Two observed charges are positive in this example even when nothing happens on either branch:
+
+- `derivedBalanceCharges` includes `windowTerm` for each recent unslashed reference key, even with no events. For a full core of 7,168 keys, doubled in `directObservedPqAt`, that is at least 21,504 ETH.
+- The consolidation carry of 378 ETH exceeds the consolidation cap at the ceiling. Counted four times, that adds 344 ETH at 860 epochs and 304 ETH at 967.
+
+With those two deducted, the shares are 23.51% over 860 epochs and 21.98% over 967, and at most 30% of the core is charged up to 870 epochs.
+The other observed charges of the theorem can lower these figures further.
+
 The starting surplus is an estimate, 35,800 ETH from an earlier state, not a measurement.
 The script is `scripts/ring_ceiling.py`; its docstring lists the inputs and the assumptions.
-Every observed charge that the theorem keeps lowers the share.
 
 ## Gossip around the switch to Izar
 
