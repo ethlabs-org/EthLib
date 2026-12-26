@@ -293,48 +293,6 @@ theorem ringOf_active {s : ForkedBeaconState preset} (ps : .pq ≤ s.fork)
   obtain ⟨set, read, index, listed, rfl⟩ := mem_ringOf member
   exact set_active ps sets read listed
 
-open _root_.EthLib.Consensus.Internal in
-/-- **A key live at a later state could not withdraw at any earlier slot that crosses an epoch.**
-
-Live means unexited, or exiting no earlier than the later state's epoch. -/
-theorem unwithdrawn_of_live {g m n u : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (history : Run config checks g m)
-    (ok : advanceSlotAcross config checks m = .ok n) (rest : Run config checks n u)
-    (pq : .pq ≤ m.fork) (caps : CapOrder preset) {j : Nat}
-    (live : ∃ v, u.state.validators.data[j]? = some v ∧
-      (v.exitEpoch = FAR_FUTURE_EPOCH ∨ (getCurrentEpoch u.state).toNat ≤ v.exitEpoch.toNat))
-    (crossed : (getCurrentEpoch m.state).toNat < (getCurrentEpoch n.state).toNat)
-    (w : Validator) (atN : n.state.validators.data[j]? = some w) :
-    (getCurrentEpoch m.state).toNat < w.withdrawableEpoch.toNat := by
-  by_contra withdrawn
-  have nu := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
-  have forkEpoch := UInt64.le_iff_toNat_le.mp
-    (history.izarForkEpoch_le genesis (Nat.le_trans (by decide) pq))
-  have top : (getCurrentEpoch u.state).toNat ≤ FAR_FUTURE_EPOCH.toNat :=
-    Nat.le_of_lt_succ (getCurrentEpoch u.state).toNat_lt
-  have exitLe := UInt64.le_iff_toNat_le.mp
-    (((history.snoc (.slot ok)).invariant genesis.invariant).exitsOrdered w
-      (Array.mem_of_getElem? atN))
-  have assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH := fun far => by
-    rw [far] at exitLe
-    omega
-  obtain ⟨v, atU, exitU⟩ := live
-  -- The rest of the run starts at PQ, so it does not cross into Izar.
-  have uncrossed := CapStep.run rest caps fun early _ =>
-    absurd (Nat.le_trans (by decide) (Nat.le_trans pq (Step.slot ok).chainStep.fork_le))
-      (Nat.not_le_of_lt early)
-  rcases (uncrossed.1.frozen j w v atN atU assigned).1 with same | ⟨-, lowered⟩
-  · rcases exitU with far | late
-    · exact assigned (same ▸ far)
-    · rw [same] at late
-      omega
-  · rcases exitU with far | late
-    · rw [lowered] at far
-      rw [far] at forkEpoch
-      omega
-    · rw [lowered] at late
-      omega
-
 /-! ## Consolidations, one slot at a time -/
 
 /-- What the queue of pending consolidations at a slot's start can move, if the slot runs an
@@ -1583,8 +1541,9 @@ theorem sum_price_band (L : List (IndexedDepartureCall preset config)) (band : N
     ring
 
 open _root_.EthLib.Consensus.Internal in
-/-- **From PQ, positions live at the end of a tail and apart from its moving consolidation sources
-are credited at most what the window funds, with the rewards and slashing rewards.** -/
+/-- **From PQ, positions that cannot withdraw before the end of a tail and are apart from its moving
+consolidation sources are credited at most what the window funds, with the rewards and slashing
+rewards.** -/
 theorem funded_core {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (history : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
     (caps : CapOrder preset) (window : RingWindow preset)
@@ -1594,8 +1553,7 @@ theorem funded_core {g x y : ForkedBeaconState preset} (genesis : Genesis config
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1) {events : List (BalanceEvent preset)}
     (replayed : tail.balanceEvents high = .ok events)
     (bounded : BoundedBefore tail (UInt64.ofNat A)) (P : Finset Nat)
-    (live : ∀ j ∈ P, ∃ v, y.state.validators.data[j]? = some v ∧
-      (v.exitEpoch = FAR_FUTURE_EPOCH ∨ (getCurrentEpoch y.state).toNat ≤ v.exitEpoch.toNat))
+    (unwithdrawn : ∀ j ∈ P, (getCurrentEpoch y.state).toNat ≤ withdrawableAt y j)
     (apart : ∀ j ∈ P, ¬ SourceGains tail j) :
     ∑ j ∈ P, credits j events ≤
       fundedWithin config preset (stakeSeen config x px)
@@ -1644,20 +1602,22 @@ theorem funded_core {g x y : ForkedBeaconState preset} (genesis : Genesis config
   have depAll := Run.depositCreditsBefore_le genesis history tail px cover replayed delay (P ∪ Src)
     Wk fun {m' n'} pre ok rest split j memK early crossed v found => by
       have pqM : Fork.pq ≤ m'.fork := Nat.le_trans px (fork_le_of_chainSteps pre.chainSteps)
+      -- A key that could withdraw by the slot's epoch keeps that withdrawable epoch to the end.
+      by_contra notLate
+      have pqN : Fork.pq ≤ n'.fork := Nat.le_trans pqM (Step.slot ok).chainStep.fork_le
+      have insideN := (Array.getElem?_eq_some_iff.mp found).1
+      have readyN : withdrawableAt n' j ≤ (getCurrentEpoch n'.state).toNat := by
+        simp only [withdrawableAt, found, Option.map_some, Option.getD_some]
+        omega
+      have frozen := withdrawable_frozen genesis ((history.append pre).snoc (.slot ok)) rest
+        pqN caps delayPos twoSlots insideN readyN
+      have atN : withdrawableAt n' j = v.withdrawableEpoch.toNat := by
+        simp only [withdrawableAt, found, Option.map_some, Option.getD_some]
       by_cases inP : j ∈ P
-      · exact unwithdrawn_of_live genesis (history.append pre) ok rest pqM caps (live j inP)
-          crossed v found
-      · by_contra notLate
-        have pqN : Fork.pq ≤ n'.fork := Nat.le_trans pqM (Step.slot ok).chainStep.fork_le
-        have insideN := (Array.getElem?_eq_some_iff.mp found).1
-        have readyN : withdrawableAt n' j ≤ (getCurrentEpoch n'.state).toNat := by
-          simp only [withdrawableAt, found, Option.map_some, Option.getD_some]
-          omega
-        have frozen := withdrawable_frozen genesis ((history.append pre).snoc (.slot ok)) rest
-          pqN caps delayPos twoSlots insideN readyN
-        simp only [Wk, inP, ↓reduceIte] at early
-        rw [frozen] at early
-        simp only [withdrawableAt, found, Option.map_some, Option.getD_some] at early
+      · have late := unwithdrawn j inP
+        have ny := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
+        omega
+      · simp only [Wk, inP, ↓reduceIte] at early
         omega
   rw [Finset.sum_union disjoint] at depAll
   have depP : ∑ j ∈ P, creditsAtOf .deposits j events =
@@ -1767,6 +1727,16 @@ theorem funded_core {g x y : ForkedBeaconState preset} (genesis : Genesis config
 
 /-! ## The ring of the end and of each update input -/
 
+/-- From genesis, a validator that exits after an epoch can withdraw only after it. -/
+theorem withdrawable_after_exit {g z : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g z) {j : Nat}
+    {v : Validator} (found : z.state.validators.data[j]? = some v) {E : Nat}
+    (alive : E < v.exitEpoch.toNat) : E < withdrawableAt z j := by
+  have ordered := UInt64.le_iff_toNat_le.mp
+    ((history.invariant genesis.invariant).exitsOrdered v (Array.mem_of_getElem? found))
+  simp only [withdrawableAt, found, Option.map_some, Option.getD_some]
+  omega
+
 /-- **A key that exits after an epoch of a run's last state, or the one before, gained no slot.**
 
 A source that gained at a slot exited by that slot's epoch, which is before the last state's. -/
@@ -1811,7 +1781,7 @@ theorem ringFunded : RingFunded config checks preset := by
     refine funded_core genesis history tail px caps window bands delays delay twoSlots cover
       replayed bounded _ (fun j member => ?_) (fun j member => ?_)
     · obtain ⟨v, found, later⟩ := alive j member
-      exact ⟨v, found, .inr (Nat.le_of_lt later)⟩
+      exact Nat.le_of_lt (withdrawable_after_exit genesis (history.append tail) found later)
     · obtain ⟨v, found, later⟩ := alive j member
       exact not_sourceGains genesis history tail delayPos delays found (Nat.le_succ _) later
   · -- An update input: its ring is the set its step's input reads, which the step's end keeps.
@@ -1830,7 +1800,8 @@ theorem ringFunded : RingFunded config checks preset := by
     have kept : getAttestingSet m.state pqM (getCurrentEpoch mid) =
         getAttestingSet mid ps (getCurrentEpoch mid) :=
       Models.Network.Run.getAttestingSet_kept window.lookahead window.three
-        ((Run.nil.snoc (Step.slot computed)).append back) ps pqM (hi := (getCurrentEpoch mid).toNat + 1)
+        ((Run.nil.snoc (Step.slot computed)).append back) ps pqM
+        (hi := (getCurrentEpoch mid).toNat + 1)
         (fun E low high => by
           have low' : (getCurrentEpoch mid).toNat ≤ E := low
           omega) (by omega)
@@ -1855,7 +1826,8 @@ theorem ringFunded : RingFunded config checks preset := by
       twoSlots (by omega) priorOk boundedP (ringOf s ps)
       (fun j member => by
         obtain ⟨v, found, later⟩ := alive j member
-        exact ⟨v, found, .inr (by omega)⟩)
+        have after := withdrawable_after_exit genesis ((history.append pre).snoc step) found later
+        omega)
       (fun j member => by
         obtain ⟨v, found, later⟩ := alive j member
         exact not_sourceGains genesis history (pre.snoc step) delayPos delays found (by omega)
@@ -1863,5 +1835,71 @@ theorem ringFunded : RingFunded config checks preset := by
     have rewards := creditsOf_le_of_prefix .rewards initial
     have slashings := creditsOf_le_of_prefix .slashings initial
     omega
+
+
+/-! ## The keys that cannot withdraw yet -/
+
+open _root_.EthLib.Consensus.Internal in
+/-- **From PQ, a source that gained at a slot of a tail can withdraw by the tail's end.**
+
+The pass moves it only when it can withdraw by the next epoch.
+
+The slot keeps its slashed flag, so its withdrawable epoch stays, and then it is frozen. -/
+theorem gainer_withdrawable {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (caps : CapOrder preset)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {j : Nat}
+    (gains : SourceGains tail j) :
+    withdrawableAt y j ≤ (getCurrentEpoch y.state).toNat := by
+  obtain ⟨u, n, first, ok, second, -, pqU, cross, e, inQueue, rfl, positive⟩ := gains
+  obtain ⟨w, read, unslashed, ready, -⟩ := gain_pos positive
+  obtain ⟨w', read', -, -, assigned⟩ := ((history.append first).pendingConsolidation_invariant
+    genesis (Nat.le_trans (by decide) pqU) delay (fun _ => delays)).2 e inQueue
+  obtain rfl : w' = w := Option.some.inj (read'.symm.trans read)
+  obtain ⟨z, atN, -, kept⟩ := Step.slot_withdrawalKept ok pqU _ w read assigned
+  -- The slot keeps the slashed flag, so the withdrawable epoch stays.
+  have flag := slashedFlagAt_advanceSlotAcross ok e.sourceIndex.toNat
+  simp only [slashedFlagAt, read, atN, Option.map_some, Option.getD_some] at flag
+  rw [unslashed] at flag
+  obtain ⟨-, same⟩ := kept flag
+  have crossed := crossing_epoch ok cross
+  have readyNat : w.withdrawableEpoch.toNat ≤ (getCurrentEpoch u.state).toNat + 1 :=
+    Nat.le_trans (UInt64.le_iff_toNat_le.mp ready)
+      (by rw [UInt64.toNat_add, UInt64.toNat_one]; exact Nat.mod_le _ _)
+  have pqN : Fork.pq ≤ n.fork := Nat.le_trans pqU (Step.slot ok).chainStep.fork_le
+  have insideN := (Array.getElem?_eq_some_iff.mp atN).1
+  have readyN : withdrawableAt n e.sourceIndex.toNat ≤ (getCurrentEpoch n.state).toNat := by
+    simp only [withdrawableAt, atN, Option.map_some, Option.getD_some, same]
+    omega
+  have frozen := withdrawable_frozen genesis ((history.append first).snoc (.slot ok)) second
+    pqN caps delay twoSlots insideN readyN
+  have ny := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps second.chainSteps)
+  omega
+
+/-- **From PQ, keys that can withdraw only after the end of a tail are credited at most what the
+window funds, with the rewards and slashing rewards.**
+
+No source that gained is among them, since each such source can withdraw by the end. -/
+theorem funded_unwithdrawn {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (px : .pq ≤ x.fork) (caps : CapOrder preset)
+    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {high A : Nat}
+    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1) {events : List (BalanceEvent preset)}
+    (replayed : tail.balanceEvents high = .ok events)
+    (bounded : BoundedBefore tail (UInt64.ofNat A)) (P : Finset Nat)
+    (late : ∀ j ∈ P, (getCurrentEpoch y.state).toNat < withdrawableAt y j) :
+    ∑ j ∈ P, credits j events ≤
+      fundedWithin config preset (stakeSeen config x px)
+          (high + 1 - (getCurrentEpoch x.state).toNat) A +
+        creditsOf .rewards events + creditsOf .slashings events :=
+  funded_core genesis history tail px caps window bands delays delay twoSlots cover replayed
+    bounded P (fun j member => Nat.le_of_lt (late j member)) fun j member gains => by
+      have early := gainer_withdrawable genesis history tail caps (by omega) delays twoSlots gains
+      have := late j member
+      omega
 
 end EthLib.Consensus.DirectSafety
