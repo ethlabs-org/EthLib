@@ -86,16 +86,16 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1629 | 100 |
-| altair | 1648 | 102 |
-| bellatrix | 1656 | 102 |
-| shapella | 1667 | 102 |
-| dencun | 1680 | 103 |
-| pectra | 1707 | 102 |
-| fusaka | 1714 | 102 |
-| glamsterdam | 1848 | 108 |
-| hegota | 1866 | 107 |
-| pq | 1871 | 106 |
+| phase0 | 1636 | 102 |
+| altair | 1655 | 104 |
+| bellatrix | 1663 | 104 |
+| shapella | 1674 | 104 |
+| dencun | 1687 | 105 |
+| pectra | 1714 | 104 |
+| fusaka | 1721 | 104 |
+| glamsterdam | 1855 | 110 |
+| hegota | 1873 | 109 |
+| pq | 1878 | 108 |
 <!-- end generated -->
 
 ### Merkle trees
@@ -5694,18 +5694,26 @@ The caller gives both: nothing in the type ties the blocks to the head of the fo
 `FollowsDataColumnServeRule` states the rules that a list of sidecars must meet.
 The sidecars come from requested blocks of the chain, in order of slot and then of column.
 Each served block has every requested column, and a block of which the node lacks one is skipped.
-The list stays within the request limit and holds the first block that the node can serve; it may stop after any later block.
+The list holds the first block that the node can serve, and may leave out any later one: the source lets a node limit its response, and asks for an order but not for blocks without a gap.
+The request limit counts sidecars, not blocks, so a request for few columns may get more than `MAX_REQUEST_BLOCKS_DENEB` blocks.
 `isValidDataColumnSidecarsByRangeResponse_of_follows` (`Consensus/Proofs/ReqResp/Serving.lean`) shows that each such list passes the requester check of `Consensus/ReqResp/Validity.lean`.
-It takes two hypotheses: the blocks are in order of slot, and each held sidecar has an index below the number of columns.
+It takes two hypotheses: the blocks are in order of slot, and each requested index is below the number of columns.
+A higher index names no column, so the server ignores it and serves the other columns.
+The requester check asks for every requested index, so it rejects each response with a sidecar to such a request; the source has no rule for it.
 
 The source leaves one case open: a range that starts before the retained columns and ends inside them.
 It says that clients "MUST support serving requests of data columns" in the retention window (lines 728 to 731), and that slots without known columns "MUST be skipped" (lines 757 to 759).
 It also says that clients "MUST respond with at least the data column sidecars of the first blob-carrying block that exists in the range, if they have it" (lines 747 to 749).
-When the node has pruned that first block, those last lines can be read as allowing ResourceUnavailable.
+The words "if they have it" qualify this duty alone.
+So when the node has pruned that first block, the lines can be read to end the duty for the whole range, and a node that then sends no block breaks none of them.
+ResourceUnavailable is a separate rule, a SHOULD for a node that cannot serve data inside the window (lines 733 to 735), and no line gives the error for this case.
 EthLib takes the stricter reading for its own server: the node sends the blocks that it still holds.
 So a refusal in this case fails the rule of EthLib, and EthLib does not claim that it breaks the specification.
 
 `serveDataColumnSidecarsByRange` is that server, and its sidecars follow the rule (`follows_serveDataColumnSidecarsByRange`).
+It sends the first blocks that it can serve, leaves none out between them, and stops at `MAX_REQUEST_BLOCKS_DENEB` blocks.
+Both are choices of this server, not rules of the source.
+`pairwise_requestedColumnSidecars` shows that the sidecars are in order of slot, then of column.
 Its answer meets the duty to send a first block in both readings.
 `serveDataColumnSidecarsByRange_of_head?_requestedBlocks` covers the first block of the range, when the node holds it, and `serveDataColumnSidecarsByRange_of_head?_servableBlocks` the first block that the node holds.
 `serveDataColumnSidecarsByRange_of_pruned` states the open case: the node sends the first retained block of the range, and no sidecar of the pruned part.

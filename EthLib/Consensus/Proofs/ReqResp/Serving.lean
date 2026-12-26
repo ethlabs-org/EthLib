@@ -408,13 +408,40 @@ variable {config : Config} {currentEpoch : Epoch} {history : ColumnHistory}
   {request : DataColumnSidecarsByRangeRequest preset}
 
 /-- A node holds the requested columns of a block exactly when it holds each such sidecar. -/
-theorem holds_iff {columns : Array DataAvailability.ColumnIndex} {block : ResponseBlock} :
-    history.holds columns block = true ↔
-      -- The node holds the sidecar of the block at each of the columns.
-      ∀ index ∈ columns, { slot := block.slot, blockRoot := block.root, index } ∈
-        history.sidecars := by
+theorem holds_iff {block : ResponseBlock} :
+    -- The node holds the requested columns of the block.
+    history.holds request block = true ↔
+      -- It holds the sidecar of the block at each requested index below the number of columns.
+      ∀ index ∈ request.columns.data, index < preset.NUMBER_OF_COLUMNS →
+        { slot := block.slot, blockRoot := block.root, index } ∈ history.sidecars := by
   rw [ColumnHistory.holds, Array.all_eq_true']
-  simp
+  simp [← UInt64.not_lt, imp_iff_not_or]
+
+/-- The requested blocks are the blocks with blobs of the chain in the requested slots. -/
+theorem mem_requestedBlocks_iff {block : ResponseBlock} :
+    -- The block is a requested one.
+    block ∈ history.requestedBlocks request ↔
+      -- It is a block with blobs of the chain.
+      block ∈ history.blobBlocks ∧
+      -- It lies in the requested slots.
+      request.startSlot.toNat ≤ block.slot.toNat ∧
+        block.slot.toNat < request.startSlot.toNat + request.count.toNat := by
+  rw [ColumnHistory.requestedBlocks, List.mem_filter, decide_eq_true_iff, InCountRange]
+
+/-- The serve range runs from the later of `e - m` and `FULU_FORK_EPOCH` to the current epoch `e`.
+
+Here `m` is `MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS`, and the difference stops at 0. -/
+theorem inDataColumnServeRange_iff {epoch : Epoch} :
+    -- The epoch is in the serve range.
+    inDataColumnServeRange config currentEpoch epoch = true ↔
+      -- It is not before the range, in natural numbers.
+      max (currentEpoch.toNat - config.MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS.toNat)
+        config.FULU_FORK_EPOCH.toNat ≤ epoch.toNat ∧
+      -- It is not after the current epoch.
+      epoch.toNat ≤ currentEpoch.toNat := by
+  simp only [inDataColumnServeRange, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le,
+    Uint64.toNat_saturatingSub]
+  omega
 
 /-- A block can be served exactly when it has blobs, is requested, and its columns are held. -/
 theorem mem_servableBlocks_iff {block : ResponseBlock} :
@@ -426,7 +453,7 @@ theorem mem_servableBlocks_iff {block : ResponseBlock} :
       (request.startSlot.toNat ≤ block.slot.toNat ∧
         block.slot.toNat < request.startSlot.toNat + request.count.toNat) ∧
       -- The node holds each of its requested columns.
-      ∀ index ∈ request.columns.data,
+      ∀ index ∈ request.columns.data, index < preset.NUMBER_OF_COLUMNS →
         { slot := block.slot, blockRoot := block.root, index } ∈ history.sidecars := by
   rw [ColumnHistory.servableBlocks, List.mem_filter, holds_iff, ColumnHistory.requestedBlocks,
     List.mem_filter, decide_eq_true_iff, InCountRange, and_assoc]
@@ -461,6 +488,17 @@ theorem mem_requestedColumnSidecars_iff {blocks : List ResponseBlock} {sidecar :
   · rintro ⟨small, requested, block, mem, slot, root⟩
     exact ⟨block, mem, sidecar.index, ⟨small, requested⟩, by rw [← slot, ← root]⟩
 
+/-- The indices that `requestedColumnSidecars` reads are in strictly increasing order. -/
+private theorem pairwise_requestedColumns :
+    (((List.range preset.NUMBER_OF_COLUMNS.toNat).map UInt64.ofNat).filter
+      request.columns.data.contains).Pairwise (· < ·) := by
+  refine (List.pairwise_map.mpr (List.pairwise_lt_range.imp_of_mem
+    fun {a b} _ inB less => ?_)).filter _
+  have small := Nat.lt_trans (List.mem_range.mp inB) preset.NUMBER_OF_COLUMNS.toNat_lt
+  rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_ofNat_of_lt' (Nat.lt_trans less small),
+    UInt64.toNat_ofNat_of_lt' small]
+  exact less
+
 /-- The requested sidecars of blocks in order of slot are those of the join of these blocks. -/
 private theorem requestedColumnSidecars_eq_join {blocks : List ResponseBlock}
     (bounded : ∀ index ∈ request.columns.data, index < preset.NUMBER_OF_COLUMNS) :
@@ -470,14 +508,7 @@ private theorem requestedColumnSidecars_eq_join {blocks : List ResponseBlock}
   have columns : ((List.range preset.NUMBER_OF_COLUMNS.toNat).map UInt64.ofNat).filter
       request.columns.data.contains =
         request.columns.data.toList.dedup.mergeSort (fun i j => decide (i ≤ j)) := by
-    have ranged : ((List.range preset.NUMBER_OF_COLUMNS.toNat).map UInt64.ofNat).Pairwise
-        (· < ·) := by
-      refine List.pairwise_map.mpr (List.pairwise_lt_range.imp_of_mem fun {a b} _ inB less => ?_)
-      have small := Nat.lt_trans (List.mem_range.mp inB) preset.NUMBER_OF_COLUMNS.toNat_lt
-      rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_ofNat_of_lt' (Nat.lt_trans less small),
-        UInt64.toNat_ofNat_of_lt' small]
-      exact less
-    have ordered := ranged.filter request.columns.data.contains
+    have ordered := pairwise_requestedColumns (request := request)
     have sorted := List.pairwise_mergeSort (le := fun i j : UInt64 => decide (i ≤ j))
       (by simp only [decide_eq_true_eq]; exact fun _ _ _ => UInt64.le_trans)
       (by simp only [Bool.or_eq_true, decide_eq_true_eq]; exact UInt64.le_total)
@@ -493,10 +524,39 @@ private theorem requestedColumnSidecars_eq_join {blocks : List ResponseBlock}
     List.map_map, Function.comp_def]
 
 /-- The blocks that a node can serve are in increasing order of slot, as its blocks are. -/
-private theorem pairwise_servableBlocks
+theorem pairwise_servableBlocks
+    -- The blocks with blobs are in strictly increasing order of slot.
     (ascending : ResponseBlock.slotsAscending history.blobBlocks = true) :
+    -- So are the blocks that the node can serve.
     (history.servableBlocks request).Pairwise (fun a b => a.slot < b.slot) :=
   ((Validity.pairwise_of_slotsAscending ascending).filter _).filter _
+
+/-- The requested sidecars of blocks in order of slot are in order of slot, then of column. -/
+theorem pairwise_requestedColumnSidecars {blocks : List ResponseBlock}
+    -- The blocks are in strictly increasing order of slot.
+    (ordered : blocks.Pairwise (fun a b => a.slot < b.slot)) :
+    -- Each sidecar comes before each later one.
+    (requestedColumnSidecars request blocks).Pairwise ResponseSidecar.Before := by
+  refine List.pairwise_flatMap.mpr ⟨fun block _ => ?_, ordered.imp fun {a b} less => ?_⟩
+  · exact List.pairwise_map.mpr (pairwise_requestedColumns.imp fun less => .inr ⟨rfl, rfl, less⟩)
+  · intro first inFirst second inSecond
+    obtain ⟨_, -, rfl⟩ := List.mem_map.mp inFirst
+    obtain ⟨_, -, rfl⟩ := List.mem_map.mp inSecond
+    exact .inl less
+
+/-- The requested sidecars of some blocks are at most as many as the columns of these blocks. -/
+private theorem length_requestedColumnSidecars_le {blocks : List ResponseBlock} :
+    (requestedColumnSidecars request blocks).length ≤
+      blocks.length * preset.NUMBER_OF_COLUMNS.toNat := by
+  have columns := List.length_filter_le request.columns.data.contains
+    ((List.range preset.NUMBER_OF_COLUMNS.toNat).map UInt64.ofNat)
+  rw [List.length_map, List.length_range] at columns
+  induction blocks with
+  | nil => simp [requestedColumnSidecars]
+  | cons block rest ih =>
+    simp only [requestedColumnSidecars, List.flatMap_cons, List.length_append, List.length_map,
+      List.length_cons, Nat.succ_mul] at ih ⊢
+    omega
 
 /-- An empty response passes the requester check for column sidecars by range. -/
 private theorem isValidDataColumnSidecarsByRangeResponse_nil :
@@ -508,30 +568,25 @@ private theorem isValidDataColumnSidecarsByRangeResponse_nil :
 theorem isValidDataColumnSidecarsByRangeResponse_of_follows {sidecars : List ResponseSidecar}
     -- The blocks with blobs are in strictly increasing order of slot.
     (ascending : ResponseBlock.slotsAscending history.blobBlocks = true)
-    -- Each sidecar that the node holds has an index below the number of columns.
-    (bounded : ∀ sidecar ∈ history.sidecars, sidecar.index < preset.NUMBER_OF_COLUMNS)
+    -- Each requested index is below the number of columns.
+    (bounded : ∀ index ∈ request.columns.data, index < preset.NUMBER_OF_COLUMNS)
     -- The list of sidecars follows the server rule.
     (follows : FollowsDataColumnServeRule config history request sidecars) :
     -- It is a valid response to the request.
     isValidDataColumnSidecarsByRangeResponse preset config request sidecars = true := by
-  obtain ⟨blocks, part, fits, -, rfl⟩ := follows
+  obtain ⟨blocks, part, -, rfl, fits⟩ := follows
   -- With no block or no requested column, the response is empty.
   rcases blocks.eq_nil_or_concat with rfl | ⟨init, last, rfl⟩
   · exact isValidDataColumnSidecarsByRangeResponse_nil
   by_cases some : ∃ index, index ∈ request.columns.data
   · obtain ⟨index, requested⟩ := some
-    -- A held block shows that each requested index is below the number of columns.
-    have small : ∀ index ∈ request.columns.data, index < preset.NUMBER_OF_COLUMNS :=
-      fun index mem => bounded _
-        ((mem_servableBlocks_iff.mp (part.subset (by simp : last ∈ _))).2.2 index mem)
-    rw [requestedColumnSidecars_eq_join small]
+    rw [requestedColumnSidecars_eq_join bounded] at fits ⊢
     refine ColumnJoin.isValidDataColumnSidecarsByRangeResponse_joinColumnSidecars ?_ requested ?_
-      small ?_
-    · exact List.pairwise_map.mpr ((pairwise_servableBlocks ascending).sublist part.sublist)
+      bounded fits
+    · exact List.pairwise_map.mpr ((pairwise_servableBlocks ascending).sublist part)
     · intro key mem
       obtain ⟨block, inBlocks, rfl⟩ := List.mem_map.mp mem
       exact (mem_servableBlocks_iff.mp (part.subset inBlocks)).2.1
-    · rwa [List.length_map]
   · have empty : requestedColumnSidecars request (init ++ [last]) = [] :=
       List.eq_nil_iff_forall_not_mem.mpr fun sidecar mem =>
         some ⟨_, (mem_requestedColumnSidecars_iff.mp mem).2.1⟩
@@ -551,8 +606,10 @@ theorem follows_serveDataColumnSidecarsByRange {sidecars : List ResponseSidecar}
   split at served
   · cases served
   cases served
-  refine ⟨_, List.take_prefix _ _, List.length_take_le _ _, fun some none => some ?_, rfl⟩
-  exact (List.take_eq_nil_iff.mp none).resolve_left (Nat.pos_iff_ne_zero.mp positive)
+  refine ⟨_, List.take_sublist _ _, ?_, rfl, ?_⟩
+  · rw [List.head?_take, ite_eq_right (Nat.pos_iff_ne_zero.mp positive)]
+  · exact Nat.le_trans length_requestedColumnSidecars_le
+      (Nat.mul_le_mul_right _ (List.length_take_le _ _))
 
 /-- **The sidecars that a node serves for a range pass the requester check.** -/
 theorem isValidDataColumnSidecarsByRangeResponse_of_serveDataColumnSidecarsByRange
@@ -561,8 +618,8 @@ theorem isValidDataColumnSidecarsByRangeResponse_of_serveDataColumnSidecarsByRan
     (positive : 0 < config.MAX_REQUEST_BLOCKS_DENEB.toNat)
     -- The blocks with blobs are in strictly increasing order of slot.
     (ascending : ResponseBlock.slotsAscending history.blobBlocks = true)
-    -- Each sidecar that the node holds has an index below the number of columns.
-    (bounded : ∀ sidecar ∈ history.sidecars, sidecar.index < preset.NUMBER_OF_COLUMNS)
+    -- Each requested index is below the number of columns.
+    (bounded : ∀ index ∈ request.columns.data, index < preset.NUMBER_OF_COLUMNS)
     -- The node answers the request with the list of sidecars.
     (served : serveDataColumnSidecarsByRange config currentEpoch history request =
       .sidecars sidecars) :
@@ -590,9 +647,10 @@ theorem serveDataColumnSidecarsByRange_eq_resourceUnavailable_iff :
 theorem mem_sidecars_of_follows {sidecars : List ResponseSidecar}
     (follows : FollowsDataColumnServeRule config history request sidecars)
     {sidecar : ResponseSidecar} (mem : sidecar ∈ sidecars) : sidecar ∈ history.sidecars := by
-  obtain ⟨blocks, part, -, -, rfl⟩ := follows
-  obtain ⟨-, requested, block, inBlocks, slot, root⟩ := mem_requestedColumnSidecars_iff.mp mem
-  have held := (mem_servableBlocks_iff.mp (part.subset inBlocks)).2.2 _ requested
+  obtain ⟨blocks, part, -, rfl, -⟩ := follows
+  obtain ⟨small, requested, block, inBlocks, slot, root⟩ :=
+    mem_requestedColumnSidecars_iff.mp mem
+  have held := (mem_servableBlocks_iff.mp (part.subset inBlocks)).2.2 _ requested small
   rwa [← slot, ← root] at held
 
 /-- The strict reading: a node serves the first requested block of which it holds the columns.
@@ -601,22 +659,19 @@ Blocks before it whose columns the node has pruned do not end the duty to serve 
 theorem serveDataColumnSidecarsByRange_of_head?_servableBlocks {first : ResponseBlock}
     -- The request limit is positive.
     (positive : 0 < config.MAX_REQUEST_BLOCKS_DENEB.toNat)
-    -- Each sidecar that the node holds has an index below the number of columns.
-    (bounded : ∀ sidecar ∈ history.sidecars, sidecar.index < preset.NUMBER_OF_COLUMNS)
     -- The first requested block with blobs whose requested columns the node holds.
     (found : (history.servableBlocks request).head? = some first) :
     -- The node answers with a list of sidecars.
     ∃ sidecars, serveDataColumnSidecarsByRange config currentEpoch history request =
         .sidecars sidecars ∧
       -- The list has each requested column of that block.
-      ∀ index ∈ request.columns.data,
+      ∀ index ∈ request.columns.data, index < preset.NUMBER_OF_COLUMNS →
         { slot := first.slot, blockRoot := first.root, index } ∈ sidecars := by
   obtain ⟨rest, eq⟩ := List.head?_eq_some_iff.mp found
-  have held := (mem_servableBlocks_iff.mp (eq ▸ List.mem_cons_self : first ∈ _)).2.2
   refine ⟨_, by simp only [serveDataColumnSidecarsByRange, eq, List.isEmpty_cons,
-    Bool.false_and, Bool.false_eq_true, ↓reduceIte]; rfl, fun index requested => ?_⟩
+    Bool.false_and, Bool.false_eq_true, ↓reduceIte]; rfl, fun index requested small => ?_⟩
   refine mem_requestedColumnSidecars_iff.mpr
-    ⟨bounded _ (held index requested), requested, first, ?_, rfl, rfl⟩
+    ⟨small, requested, first, ?_, rfl, rfl⟩
   obtain ⟨limit, eqLimit⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.pos_iff_ne_zero.mp positive)
   simp [eqLimit]
 
@@ -626,19 +681,17 @@ This is the least that the source asks for in either reading. -/
 theorem serveDataColumnSidecarsByRange_of_head?_requestedBlocks {first : ResponseBlock}
     -- The request limit is positive.
     (positive : 0 < config.MAX_REQUEST_BLOCKS_DENEB.toNat)
-    -- Each sidecar that the node holds has an index below the number of columns.
-    (bounded : ∀ sidecar ∈ history.sidecars, sidecar.index < preset.NUMBER_OF_COLUMNS)
     -- The first requested block with blobs, whether the node holds its columns or not.
     (found : (history.requestedBlocks request).head? = some first)
     -- The node holds its requested columns.
-    (held : history.holds request.columns.data first = true) :
+    (held : history.holds request first = true) :
     -- The node answers with a list of sidecars.
     ∃ sidecars, serveDataColumnSidecarsByRange config currentEpoch history request =
         .sidecars sidecars ∧
       -- The list has each requested column of that block.
-      ∀ index ∈ request.columns.data,
+      ∀ index ∈ request.columns.data, index < preset.NUMBER_OF_COLUMNS →
         { slot := first.slot, blockRoot := first.root, index } ∈ sidecars := by
-  refine serveDataColumnSidecarsByRange_of_head?_servableBlocks positive bounded ?_
+  refine serveDataColumnSidecarsByRange_of_head?_servableBlocks positive ?_
   obtain ⟨rest, eq⟩ := List.head?_eq_some_iff.mp found
   simp [ColumnHistory.servableBlocks, eq, held]
 
@@ -648,26 +701,26 @@ The case of interest is a range that starts before `retainedFrom` and ends after
 
 The node then answers with sidecars, and not with ResourceUnavailable.
 
-This is EthLib's strict reading; the source can be read to allow the error here. -/
+This is EthLib's strict reading: the source can be read to end the duty to send a block here. -/
 theorem serveDataColumnSidecarsByRange_of_pruned {retainedFrom : Slot} {first : ResponseBlock}
     -- The request limit is positive.
     (positive : 0 < config.MAX_REQUEST_BLOCKS_DENEB.toNat)
-    -- Each sidecar that the node holds has an index below the number of columns.
-    (bounded : ∀ sidecar ∈ history.sidecars, sidecar.index < preset.NUMBER_OF_COLUMNS)
     -- The node has pruned each sidecar below the slot `retainedFrom`.
     (pruned : ∀ sidecar ∈ history.sidecars, retainedFrom ≤ sidecar.slot)
     -- The request names a column.
     {column : DataAvailability.ColumnIndex} (requested : column ∈ request.columns.data)
+    -- That index is below the number of columns.
+    (small : column < preset.NUMBER_OF_COLUMNS)
     -- The first requested block with blobs from the slot `retainedFrom` on.
     (found : ((history.requestedBlocks request).filter
       (fun block => decide (retainedFrom ≤ block.slot))).head? = some first)
     -- The node holds its requested columns.
-    (held : history.holds request.columns.data first = true) :
+    (held : history.holds request first = true) :
     -- The node answers with a list of sidecars.
     ∃ sidecars, serveDataColumnSidecarsByRange config currentEpoch history request =
         .sidecars sidecars ∧
       -- The list has each requested column of that block.
-      (∀ index ∈ request.columns.data,
+      (∀ index ∈ request.columns.data, index < preset.NUMBER_OF_COLUMNS →
         { slot := first.slot, blockRoot := first.root, index } ∈ sidecars) ∧
       -- It has no sidecar of the pruned part.
       ∀ sidecar ∈ sidecars, retainedFrom ≤ sidecar.slot := by
@@ -675,17 +728,17 @@ theorem serveDataColumnSidecarsByRange_of_pruned {retainedFrom : Slot} {first : 
   have same : history.servableBlocks request =
       ((history.requestedBlocks request).filter
         (fun block => decide (retainedFrom ≤ block.slot))).filter
-          (history.holds request.columns.data) := by
+          (history.holds request) := by
     rw [List.filter_filter, ColumnHistory.servableBlocks]
     refine List.filter_congr fun block _ => ?_
-    by_cases holds : history.holds request.columns.data block = true
-    · have late := pruned _ (holds_iff.mp holds column requested)
+    by_cases holds : history.holds request block = true
+    · have late := pruned _ (holds_iff.mp holds column requested small)
       simp [holds, late]
     · simp [holds]
   obtain ⟨rest, eq⟩ := List.head?_eq_some_iff.mp found
   obtain ⟨sidecars, served, has⟩ :=
     serveDataColumnSidecarsByRange_of_head?_servableBlocks (currentEpoch := currentEpoch)
-      positive bounded (by rw [same, eq, List.filter_cons_of_pos held, List.head?_cons])
+      positive (by rw [same, eq, List.filter_cons_of_pos held, List.head?_cons])
   exact ⟨sidecars, served, has, fun sidecar mem =>
     pruned _ (mem_sidecars_of_follows (follows_serveDataColumnSidecarsByRange positive served) mem)⟩
 
