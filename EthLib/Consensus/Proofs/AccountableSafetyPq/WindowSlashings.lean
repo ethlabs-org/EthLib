@@ -1209,12 +1209,7 @@ theorem flagSumOf_ringWeight_le {fork : Fork} (U : Nat) (c o : Nat → Nat)
       List.mem_toFinset.mpr (Finset.mem_filter.mp member).2
   unfold ringWeight
   rw [Finset.sum_add_distrib, Finset.mul_sum]
-  refine Nat.add_le_add (indicator _ c) ?_
-  calc ∑ j ∈ Finset.range count,
-        (if j ∈ set.orbit.data.toList.map (·.toNat) then (U - 1) * o j else 0)
-      ≤ ∑ j ∈ (set.orbit.data.toList.map (·.toNat)).toFinset, (U - 1) * o j :=
-        indicator _ (fun j => (U - 1) * o j)
-    _ = _ := le_refl _
+  exact Nat.add_le_add (indicator _ c) (indicator _ (fun j => (U - 1) * o j))
 
 /-- The ring weight of an epoch's set weighs a list at most its members' and orbit's weights. -/
 theorem flagSumOf_ringBase_le {fork : Fork} (pq : .pq ≤ fork) (U : Nat) (c : Nat → Nat)
@@ -1529,5 +1524,41 @@ theorem credits_le_funded (funded : CreditsFunded config checks preset) (caps : 
   have slashings := creditsOf_le_of_prefix .slashings prefix_
   have members := Finset.sum_le_sum_of_subset (f := fun j => credits j before) sub
   omega
+
+/-- **A recent flag list at the ring weight, at funded stake.**
+
+The members of the epoch's set cannot withdraw yet, so their stake is at most `Eb`.
+
+The orbit's stake is at most `Ob`. -/
+theorem flagSum_ring_le {m : ForkedBeaconState preset} (pm : .pq ≤ m.fork)
+    (wellFormed : AttestingSetsWellFormed m.state) (ordered : ExitsOrdered m.state)
+    (U T count : Nat) (bc : Nat → Nat) (bo : Epoch → Nat → Nat) {epoch : Epoch}
+    (recent : epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state)
+    {Eb Ob : Nat} (core : ∀ M, M ⊆ unwithdrawn m → ∑ j ∈ M, bc j ≤ Eb)
+    (orb : ∑ j ∈ orbitPositions m pm epoch, bo epoch j ≤ Ob)
+    (p : EpochParticipation preset m.fork) :
+    flagSumOf (ringBase U (fun j => balanceRewardAt preset T (bc j))
+        (fun e j => balanceRewardAt preset T (bo e j)) m.state epoch) count p ≤
+      (balanceRewardAt preset T Eb + (U - 1) * balanceRewardAt preset T Ob) *
+        flagWeightTotal m.fork := by
+  cases read : getAttestingSet m.state pm epoch with
+  | error e =>
+    have zero : ringBase U (fun j => balanceRewardAt preset T (bc j))
+        (fun e j => balanceRewardAt preset T (bo e j)) m.state epoch = fun _ => 0 := by
+      funext j
+      simp only [ringBase, dite_eq_left pm, read]
+    rw [zero]
+    refine (flagSumOf_le _ count p).trans ?_
+    simp
+  | ok set =>
+    refine (flagSumOf_ringBase_le pm U _ _ m.state epoch count p read).trans
+      (Nat.mul_le_mul_right _ (Nat.add_le_add ?_ (Nat.mul_le_mul_left _ ?_)))
+    · refine (sum_balanceRewardAt_le _ bc T).trans (balanceRewardAt_mono (core _ ?_))
+      exact members_subset_unwithdrawn wellFormed ordered pm recent read
+    · refine (sum_balanceRewardAt_le _ (bo epoch) T).trans (balanceRewardAt_mono ?_)
+      have same : (set.orbit.data.toList.map (·.toNat)).toFinset = orbitPositions m pm epoch := by
+        simp only [orbitPositions, read]
+      rw [same]
+      exact orb
 
 end EthLib.Consensus.DirectSafety
