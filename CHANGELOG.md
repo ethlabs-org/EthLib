@@ -465,6 +465,15 @@ These shares, and those of this core in the entries below, assume no opening sur
 Counted by Izar's rule, mainnet had 37,375 ETH of opening surplus at the first state of epoch 498755, so the shares do not apply to that state as they stand.
 The theorems keep their statements.
 
+### Added: the duties of the first Izar epoch, before the upgrade
+
+A node can compute the attesters, the proposers and the payload timeliness committees of that epoch during the last Heze epoch.
+It runs its head state through empty slots, the upgrade included, and reads them there.
+They hold on each branch that adds no other Heze block to that head.
+The proposers and the payload timeliness committees that the Heze state holds for that epoch do not matter.
+
+- Added: `duties_from_projection`, in `Proofs/Transition/IzarFirstEpoch/Duties.lean`.
+
 ### Added: what the Izar upgrade computes, from the Heze state before it
 
 A client team can compare its upgrade with these definitions one by one, since each names its specification function.
