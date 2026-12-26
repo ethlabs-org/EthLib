@@ -1835,6 +1835,14 @@ def snap_access_lists_answer(request: bytes, response: bytes, expected: Sequence
     """Whether `response` answers a GetBlockAccessLists `request`, given each block's access list hash."""
     ...
 
+def snap_catch_up(state: bytes, response: bytes, expected: list[bytes] | tuple[bytes, ...], /) -> tuple[bytes, bytes, int]:
+    """Apply the block access lists of a snap/2 answer to a state, up to the first absent one."""
+    ...
+
+def snap_entries_to_fetch(old: list[bytes] | tuple[bytes, ...], new: list[bytes] | tuple[bytes, ...], /) -> tuple[list[bytes], list[tuple[bytes, bytes]]]:
+    """Give the accounts and the slots that a node on snap/2 fetches after a reorganization."""
+    ...
+
 def snap_trie_nodes_answer(request: bytes, response: bytes, /) -> bool:
     """Whether the snap/1 TrieNodes data `response` answers the GetTrieNodes data `request`."""
     ...
@@ -2329,6 +2337,10 @@ def block_dao_extra_data_valid(dao_block: int, fork: str, header: bytes, /) -> b
 
 def state_transition(config: dict[str, Any], state: bytes, recent: list[tuple[str, bytes, list[bytes]]] | tuple[tuple[str, bytes, list[bytes] | tuple[bytes, ...]], ...], fork: str, block: bytes, check_seal: bool, /) -> tuple[bytes, bytes]:
     """Run the state transition of a block on a chain, and give the state after it."""
+    ...
+
+def apply_block_access_list(state: bytes, block_access_list: bytes, /) -> tuple[bytes, bytes]:
+    """Apply the block access list of a block from Glamsterdam to the state before the block."""
     ...
 
 def genesis_block(fork: str, params: tuple[bytes, int, int, int, bytes, bytes, bytes, int, int, int], state: bytes, /) -> bytes:
