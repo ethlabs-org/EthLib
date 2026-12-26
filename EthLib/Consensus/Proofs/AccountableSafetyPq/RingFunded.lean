@@ -524,6 +524,7 @@ theorem Run.consLedger {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (cap
         (called.call.epoch ≠ FAR_FUTURE_EPOCH →
           ∃ w, m.state.validators.data[i]? = some w ∧ w.exitEpoch = called.call.epoch) ∧
         called.call.epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64) ∧
+      cons.length ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * r.blockCount ∧
       (∀ (p : Nat) (called : IndexedDepartureCall preset config), cons[p]? = some called →
         ∀ i, called.index = some i →
         ∃ (a b : ForkedBeaconState preset) (pre : Run config checks x a)
@@ -539,6 +540,9 @@ theorem Run.consLedger {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (cap
               (Nat.le_trans (by decide) pq) (fork_le_of_chainSteps first.chainSteps))).data.toList =
             (x.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList ++
               added.take k ∧
+          k ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * first.blockCount ∧
+          DepartureCallsFrom ((getCurrentEpoch u.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
+            (cons.drop k) ∧
           ∀ p < k, ∀ called : IndexedDepartureCall preset config, cons[p]? = some called →
             ∀ i, called.index = some i →
             ∃ (a b : ForkedBeaconState preset) (pre : Run config checks x a)
@@ -550,18 +554,19 @@ theorem Run.consLedger {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (cap
   induction r with
   | nil =>
     refine ⟨[], [], [], by simp, rfl, .nil _ _, (fun _ member => by cases member),
-      (fun _ member => by cases member), (fun _ member => by cases member),
+      (fun _ member => by cases member), (fun _ member => by cases member), by simp,
       (fun p called found => by simp at found), ?_⟩
     intro u first second split
-    refine ⟨0, Nat.le_refl _, [], ?_, fun p small => absurd small (Nat.not_lt_zero _)⟩
+    refine ⟨0, Nat.le_refl _, [], ?_, Nat.zero_le _, (fun _ member => by simp at member),
+      fun p small => absurd small (Nat.not_lt_zero _)⟩
     cases second with
     | nil => simp
     | snoc second last => simp [Run.append] at split
   | @snoc mid m pre step ih =>
     have pqMid : .pq ≤ mid.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-    obtain ⟨removedP, addedP, consP, queueP, indexP, traceP, fromP, ratesP, exitP, bookP,
-      prefixP⟩ := ih (fun step' contained => rates step' (.earlier contained step))
-    obtain ⟨removedS, addedS, consS, queueS, indexS, traceS, fromS, ratesS, -, bookedS⟩ :=
+    obtain ⟨removedP, addedP, consP, queueP, indexP, traceP, fromP, ratesP, exitP, countP,
+      bookP, prefixP⟩ := ih (fun step' contained => rates step' (.earlier contained step))
+    obtain ⟨removedS, addedS, consS, queueS, indexS, traceS, fromS, ratesS, countS, bookedS⟩ :=
       Run.consolidationQueue_pq_booked ((Run.nil (first := mid)).snoc step) pqMid cap
         (fun step' contained => rates step' (contains_single contained))
     have stepLife := ((Run.nil (first := mid)).snoc step).registryLifecycle_of_pq
@@ -597,8 +602,16 @@ theorem Run.consLedger {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (cap
         (x.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList ++
           (addedP ++ addedS) := by
       rw [List.append_assoc, queueS, ← List.append_assoc, queueP, List.append_assoc]
+    -- The blocks of the run are those of its prefix and of its last step.
+    have blocks : (pre.snoc step).blockCount =
+        pre.blockCount + ((Run.nil (first := mid)).snoc step).blockCount := by
+      cases step <;> rfl
+    have count : (consP ++ consS).length ≤
+        preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * (pre.snoc step).blockCount := by
+      rw [List.length_append, blocks, Nat.mul_add]
+      omega
     refine ⟨removedP ++ removedS, addedP ++ addedS, consP ++ consS, whole, ?_, ?_, ?_, ?_, ?_,
-      books, ?_⟩
+      count, books, ?_⟩
     · rw [List.map_append, List.map_append, indexP, indexS]
     · simpa only [List.map_append] using traceP.append traceS
     · intro called member
@@ -624,7 +637,8 @@ theorem Run.consLedger {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (cap
       | nil =>
         simp only [Run.append] at split
         subst split
-        refine ⟨(consP ++ consS).length, Nat.le_refl _, removedP ++ removedS, ?_, ?_⟩
+        refine ⟨(consP ++ consS).length, Nat.le_refl _, removedP ++ removedS, ?_, count,
+          (fun _ member => by simp at member), ?_⟩
         · have lengths : (consP ++ consS).length = (addedP ++ addedS).length := by
             have := congrArg List.length (show (consP ++ consS).map (·.index) =
               (addedP ++ addedS).map (fun c => some c.sourceIndex.toNat) by
@@ -637,13 +651,20 @@ theorem Run.consLedger {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (cap
       | snoc second last =>
         simp only [Run.append, Run.snoc.injEq] at split
         obtain ⟨rfl, joined, -⟩ := split
-        obtain ⟨k, small, removedFirst, queueFirst, booksFirst⟩ :=
+        obtain ⟨k, small, removedFirst, queueFirst, countFirst, fromFirst, booksFirst⟩ :=
           prefixP first second (eq_of_heq joined)
-        refine ⟨k, Nat.le_trans small (by simp), removedFirst, ?_, ?_⟩
+        have toEnd := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps second.chainSteps)
+        refine ⟨k, Nat.le_trans small (by simp), removedFirst, ?_, countFirst, ?_, ?_⟩
         · have lengths : consP.length = addedP.length := by
             simpa using congrArg List.length indexP
           rw [List.take_append_of_le_length (by omega)]
           exact queueFirst
+        · rw [List.drop_append_of_le_length small]
+          intro called member
+          rcases List.mem_append.mp member with member | member
+          · exact fromFirst called member
+          · have bound := fromS called member
+            omega
         · intro p below called found i named
           rw [List.getElem?_append_left (by omega)] at found
           exact booksFirst p below called found i named
