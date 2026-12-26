@@ -13,6 +13,16 @@ PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar
 A core of 32 ETH members needs a 79.85% honest share with no core entry carry, not 76.58%, and 86.90% at the largest carry, not 78.33%.
 The theorems keep their statements.
 
+### Added: one dependent root fixes the committees of an epoch
+
+Two blocks of one store with one shuffling dependent root for an epoch run on from one state, at or after the start of its lookahead.
+
+- `Store.ForwardReachableWith.relation_of_dependentRoot` (`Consensus/Proofs/ForkChoice/BlockRuns.lean`) gives that state, for any relation that slots and blocks keep.
+- `Store.ForwardReachableWith.committees_agree_of_dependentRoot` (`Consensus/Proofs/ForkChoice/DependentRoot.lean`) gives the epoch the same committees after both blocks.
+  It also compares two stores that hold one state at that root.
+  From PQ it needs that no epoch step has overwritten the attesting set of the epoch.
+- `Store.ForwardReachableWith.getPtc_of_dependentRoot` (same file) gives a slot the same payload committee, from Gloas.
+
 ### Changed: theorems on slashings ask for a nonzero penalty quotient
 
 `slashValidator` gives an error when `MIN_SLASHING_PENALTY_QUOTIENT` is zero, so a theorem that a slashing succeeds needs a nonzero one.
