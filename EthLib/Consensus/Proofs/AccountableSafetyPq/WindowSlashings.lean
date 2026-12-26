@@ -1369,7 +1369,7 @@ theorem Run.rewardEvents_high {x y : ForkedBeaconState preset} (run : Run config
         · simp
         · have altair : .altair ≤ m.fork := Nat.le_trans (by decide) forkM
           obtain ⟨just, pass, rewarded, later, -, -, rewardedOk, split, laterSources, -⟩ :=
-            epochReplay_events altair (epochBalanceReplay_trace replayOk)
+            Apriori.Internal.epochReplay_events altair (epochBalanceReplay_trace replayOk)
           intro e member source i high
           rw [split] at member
           rcases List.mem_append.mp member with early | late
