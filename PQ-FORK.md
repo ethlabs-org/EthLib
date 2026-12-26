@@ -41,7 +41,7 @@ Take the state at slot 15,935,584 (epoch 497,987), with Izar's rules applied, a 
 Then the charges leave 23.56% of the core accountable over 860 epochs, and at most 30% of the core is charged up to 874 epochs.
 Over 967 epochs the share is 22.03%.
 The starting surplus is an estimate, 35,800 ETH from an earlier state, not a measurement.
-The scripts are in the [Ethlabs workbench at `ddb2a4456`](https://github.com/ethlabs-org/workbench/tree/ddb2a4456224e021d9c1c30a8533625c04d10dfc/repos/ethlib/notes/spec-changes/izar-cap/ring-ceiling).
+The script is `scripts/ring_ceiling.py`; its docstring lists the inputs and the assumptions.
 Every observed charge that the theorem keeps lowers the share.
 
 ## Gossip around the switch to Izar
