@@ -1053,4 +1053,32 @@ theorem gainer_inactive {g u z : ForkedBeaconState preset} (genesis : Genesis co
     rw [exitEq] at active
     omega
 
+/-! ## A booked source moves at most its price and what it gained since -/
+
+/-- **From PQ, a source booked in a step ends at most at its booked effective balance, its credits,
+one band and its opening surplus.**
+
+The credits are those of the whole run, from `x`; the booked balance is read at the step's end. -/
+theorem booked_rise {g x a b u : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (history : Run config checks g x) (pre : Run config checks x a)
+    (step : Step config checks a b) (rest : Run config checks b u) (pq : .pq ≤ x.fork)
+    (bands : preset.IncrementWithinUpwardBand) {high : Nat}
+    (cover : (getCurrentEpoch u.state).toNat ≤ high + 1) {events : List (BalanceEvent preset)}
+    (replayed : ((pre.snoc step).append rest).balanceEvents high = .ok events) {i : Nat}
+    {v : Validator} (atB : b.state.validators.data[i]? = some v) :
+    effectiveAt u i ≤ v.effectiveBalance.toNat + credits i events + preset.upwardBand +
+      openingSurplusAt x i := by
+  obtain ⟨one, oneOk, -⟩ := history.balanceEvents_bounded (pre.snoc step) genesis high
+  obtain ⟨two, twoOk, -⟩ :=
+    (history.append (pre.snoc step)).balanceEvents_bounded rest genesis high
+  have whole := Run.balanceEvents_append (pre.snoc step) rest high oneOk twoOk
+  rw [replayed] at whole
+  obtain rfl := Except.ok.inj whole
+  have matched := (history.invariant genesis.invariant).balancesMatch
+  have inside := (Array.getElem?_eq_some_iff.mp atB).1
+  have rise := run_rise (pre.snoc step) rest pq matched bands cover oneOk twoOk inside
+  have atBEff : effectiveAt b i = v.effectiveBalance.toNat := by
+    simp [effectiveAt, atB]
+  omega
+
 end EthLib.Consensus.DirectSafety
