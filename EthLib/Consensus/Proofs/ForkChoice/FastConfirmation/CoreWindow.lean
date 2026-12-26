@@ -1522,15 +1522,21 @@ The part of the source's core outside the state's set of `e` weighs at most `non
 
 A core member that the later draw puts in the orbit still attests, so it is not omitted. -/
 theorem Run.coreOmittedAt_le_nonExitOmitted {config : Config} {checks : SignatureChecks}
+    -- The preset draws seeds one epoch ahead and holds the attesting sets of three epochs.
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    -- The fork is PQ or later.
     (pq : .pq ≤ fork) {source state : BeaconState preset fork}
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩)
     -- The source holds the sets of the window of its epoch, so each state of the run does.
     (ring : RingHolds source (getCurrentEpoch source).toNat)
     {now : AttestingSet preset}
+    -- The attesting set of the source at its own epoch is `now`.
     (nowOk : getAttestingSet source pq (getCurrentEpoch source) = .ok now)
+    -- The state is at epoch `e`.
     {e : Epoch} (atState : getCurrentEpoch state = e)
+    -- That epoch is not before the source's epoch.
     (low : (getCurrentEpoch source).toNat ≤ e.toNat)
+    -- It is at most three epochs after it.
     (high : e.toNat ≤ (getCurrentEpoch source).toNat + 3)
     -- The window's epochs fit 64 bits.
     (room : (getCurrentEpoch source).toNat + 3 < 2 ^ 64)
@@ -1540,6 +1546,7 @@ theorem Run.coreOmittedAt_le_nonExitOmitted {config : Config} {checks : Signatur
     (departs : RunCoreDepartedWithin config checks source departed)
     (falls : RunUpdateFallWithin config checks source fall)
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
+    -- The source's core members outside the state's set of `e` hold at most the reserve.
     stake (fun v => balanceAt source v.toNat)
         {v ∈ now.core.data.toList.toFinset | v ∉ getActiveValidatorIndices state e} ≤
       nonExitOmitted source opening churn departed fall := by

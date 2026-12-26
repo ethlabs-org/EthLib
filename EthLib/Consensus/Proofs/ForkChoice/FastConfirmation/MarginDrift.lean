@@ -1368,17 +1368,27 @@ The ring holds three epochs written one ahead, and the source holds its set of t
 The window's epochs fit 64 bits, and the run reserves of the window bound the updates. -/
 theorem runFallWithin_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) {source : BeaconState preset fork}
+    -- The source's registry is within its limit.
     (sourceWithin : source.RegistryWithinLimit)
+    -- The source holds its attesting set of the next epoch.
     (nextHeld : ∃ next, getAttestingSet source pq (getCurrentEpoch source + 1) = .ok next)
+    -- The window's epochs fit 64 bits.
     (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64)
     {opening churn departed updateFall fall : ℕ}
+    -- Each core update of a run from the source opens with at most `opening`.
     (openings : RunCoreOpeningWithin config checks source opening)
+    -- Each has a churn of at most `churn`.
     (churns : RunCoreChurnWithin config checks source churn)
+    -- At each, the core stake that left the candidates is at most `departed`.
     (departs : RunCoreDepartedWithin config checks source departed)
+    -- At each, the source's window voters have lost at most `updateFall`.
     (updateFalls : RunUpdateFallWithin config checks source updateFall)
+    -- At each reached state, honest validators have lost at most `fall`.
     (falls : RunHonestBalanceFallWithin (config := config) (checks := checks) (J := J) source
       fall)
+    -- The source's attesting sets are within their sizes and repeat no member.
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
+    -- The honest fall is at most the core stake that the window omits, plus the lost balances.
     RunFallWithin (config := config) (checks := checks) (J := J) source
       (coreTurnoverNext source + 3 * (opening + churn + 2 * departed + updateFall) + fall) := by
   intro store state ⟨balances, read⟩ run gap clean p honest
@@ -1722,22 +1732,36 @@ The honest fall, the window rise and the score's stake rise give the reserve.
 Before PQ, `runDriftReserve_of_balances` gives it. -/
 theorem runDriftReserve_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) {source : BeaconState preset fork}
+    -- The source's registry is within its limit.
     (sourceWithin : source.RegistryWithinLimit)
+    -- The source holds its attesting set of the next epoch.
     (nextHeld : ∃ next, getAttestingSet source pq (getCurrentEpoch source + 1) = .ok next)
+    -- The window's epochs fit 64 bits.
     (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64)
     {opening churn departed updateFall fall arrive stale rise scoreRise : ℕ}
+    -- Each core update of a run from the source opens with at most `opening`.
     (openings : RunCoreOpeningWithin config checks source opening)
+    -- Each has a churn of at most `churn`.
     (churns : RunCoreChurnWithin config checks source churn)
+    -- At each, the core stake that left the candidates is at most `departed`.
     (departs : RunCoreDepartedWithin config checks source departed)
+    -- At each, the source's window voters have lost at most `updateFall`.
     (updateFalls : RunUpdateFallWithin config checks source updateFall)
+    -- At each reached state, honest validators have lost at most `fall`.
     (falls : RunHonestBalanceFallWithin (config := config) (checks := checks) (J := J) source
       fall)
+    -- The source's attesting sets are within their sizes and repeat no member.
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source)
+    -- Voters of a reached state that are not window voters of the source weigh at most `arrive`.
     (arrivals : RunArrivalsWithin (config := config) (checks := checks) (J := J) source arrive)
+    -- Window voters that only the reached state counts weighed at most `stale` at the source.
     (stales : RunStaleWithin (config := config) (checks := checks) (J := J) source stale)
+    -- The window voters that a reached state counts rise by at most `rise`.
     (rises : RunVoterRiseWithin (config := config) (checks := checks) (J := J) source rise)
+    -- The stake that the proposer score totals rises by at most `scoreRise`.
     (scoreRises : RunScoreRiseWithin (config := config) (checks := checks) (J := J) source
       scoreRise) :
+    -- The reserve is three times the honest fall, plus the window rise and the score's rise.
     RunDriftReserve (config := config) (checks := checks) (J := J) source
       (3 * (coreTurnoverNext source + 3 * (opening + churn + 2 * departed + updateFall) + fall) +
         (arrive + stale + rise) + scoreRiseBound preset config scoreRise) :=
