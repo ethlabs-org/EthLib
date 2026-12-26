@@ -457,39 +457,6 @@ theorem active_of_coreSetAt (pq : .pq ≤ fork) {state : BeaconState preset fork
     exact isActiveAt_eq_true_iff.mpr ⟨w, found, wf.active pq _ set read v inMembers w found⟩
   · simp at member
 
-/-- Upgrades that cross into PQ run at the first slot of the PQ fork epoch.
-
-This is the private `processUpgrades_epoch_of_crossing` of `QuorumDrift.lean`, restated here. -/
-private theorem upgrades_epoch_of_crossing {forked after : ForkedBeaconState preset}
-    (computed : processUpgrades config checks forked = .ok after) (early : forked.fork < .pq)
-    (late : .pq ≤ after.fork) :
-    computeEpochAtSlot preset forked.state.slot = config.IZAR_FORK_EPOCH := by
-  obtain ⟨-, crossed⟩ := processUpgrades_induction_due
-    (property := fun s => s.state.slot = forked.state.slot ∧
-      (s.fork < .pq ∨ computeEpochAtSlot preset forked.state.slot = config.IZAR_FORK_EPOCH))
-    (fun {pre post} due ⟨slot, held⟩ stepOk => by
-      refine ⟨(upgradeFrame_upgradeNext stepOk).slot.trans slot, ?_⟩
-      by_cases below : post.val.fork < .pq
-      · exact .inl below
-      · -- An upgrade that reaches PQ starts at Heze, whose next fork is PQ.
-        right
-        have reached := upgradeNext_fork stepOk
-        have start := fork_lt_pq_of_upgradeNext stepOk
-        obtain ⟨fork, state⟩ := pre
-        dsimp only at slot reached start
-        cases fork <;> simp only [Config.nextConsensusFork, Option.map_some, Option.map_none,
-          Option.some.injEq, reduceCtorEq] at reached <;>
-          first
-            | exact absurd (reached ▸ (by decide : _ < Fork.pq)) below
-            | (simp only [upgradeDue, Config.nextConsensusFork, Option.any_some, Bool.and_eq_true,
-                beq_iff_eq] at due
-               rw [← slot]
-               exact due.2))
-    ⟨rfl, .inl early⟩ computed
-  rcases crossed with below | epoch
-  · exact absurd late (Nat.not_le_of_lt below)
-  · exact epoch
-
 /-- From PQ after its fork epoch, a run from genesis passes the first state of its last epoch.
 
 That state is right after the epoch transition, so the bands of hysteresis hold there. -/

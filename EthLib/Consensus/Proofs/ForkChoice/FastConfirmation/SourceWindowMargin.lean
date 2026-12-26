@@ -5,8 +5,6 @@ public import EthLib.Consensus.Proofs.ForkSchedule
 import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 import EthLib.Consensus.Proofs.ForkChoice.HonestEquivocators
 import EthLib.Consensus.Proofs.ForkChoice.RingStore
-public import EthLib.Consensus.Proofs.ForkChoice.VoterTurnover
-import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowCapacity
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowReads
 import EthLib.Consensus.Proofs.HonestAggregation
 import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
@@ -297,19 +295,6 @@ private theorem countedMembers_mono_of_window {store : Store preset fork} {head 
   obtain ⟨s, sLow, sHigh, more⟩ := (Store.mem_getCommitteesBetweenSlots_iff readA v).mp inA
   exact Store.mem_countedMembers.mpr ⟨(Store.mem_getCommitteesBetweenSlots_iff readB v).mpr
     ⟨s, UInt64.le_trans low sLow, UInt64.le_trans sHigh high, more⟩, rest⟩
-
-/-- From PQ a nonempty window's weight read the voters of fork choice in the source. -/
-private theorem forkChoiceIndices_of_weight (pq : .pq ≤ fork) {store : Store preset fork}
-    {head : Root} {source : BeaconState preset fork} {first last : Slot} {weight : Gwei}
-    (nonempty : first ≤ last)
-    (weightOk : store.computeCommitteeWeightBetweenSlots config head source first last = .ok weight) :
-    ∃ indices, getForkChoiceIndices source pq = .ok indices := by
-  have notGt : ¬ first > last := UInt64.not_lt.mpr nonempty
-  simp only [Store.computeCommitteeWeightBetweenSlots, Store.computeCommitteeWeightAndMembers,
-    notGt, ↓reduceIte, pq, ↓reduceDIte, bind_ok_iff, mapError_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at weightOk
-  obtain ⟨_, ⟨-, -, indices, indicesOk, -⟩, -⟩ := weightOk
-  exact ⟨indices, indicesOk⟩
 
 /-- Two heads that descend from one parent state agree on the committees near that parent. -/
 private theorem committeesKept_of_parentState
@@ -1404,50 +1389,6 @@ private theorem increment_le_weight {store : Store preset fork} {head : Root}
     rw [(getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok totalOk)).2.2]
     exact le_max_left _ _
 
-/-- The active members of a window inside another are active members of the other. -/
-private theorem activeMembers_mono_of_window {store : Store preset fork} {head : Root}
-    {source : BeaconState preset fork} {lowA highA lowB highB : Slot}
-    {A B : Std.TreeSet ValidatorIndex}
-    (readA : store.getCommitteesBetweenSlots config head lowA highA = .ok A)
-    (readB : store.getCommitteesBetweenSlots config head lowB highB = .ok B)
-    (low : lowB ≤ lowA) (high : highA ≤ highB) :
-    Store.activeMembers source A ⊆ Store.activeMembers source B := by
-  intro v member
-  obtain ⟨inA, active⟩ := Store.mem_activeMembers.mp member
-  obtain ⟨s, sLow, sHigh, rest⟩ := (Store.mem_getCommitteesBetweenSlots_iff readA v).mp inA
-  exact Store.mem_activeMembers.mpr ⟨(Store.mem_getCommitteesBetweenSlots_iff readB v).mpr
-    ⟨s, UInt64.le_trans low sLow, UInt64.le_trans sHigh high, rest⟩, active⟩
-
-/-- The orbits of two attesting sets and the core members of the second that the first lacks.
-
-This is the stake a later store can drop of the voters of a source whose sets are these. -/
-@[expose] public def orbitTurnover (source : BeaconState preset fork) (S T : AttestingSet preset) : ℕ :=
-  stake (fun v => balanceAt source v.toNat) S.orbit.data.toList.toFinset +
-    stake (fun v => balanceAt source v.toNat) T.orbit.data.toList.toFinset +
-    stake (fun v => balanceAt source v.toNat)
-      {v ∈ T.core.data.toList.toFinset | v ∉ S.core.data.toList}
-
-/-- A bound on `voterLoss` that reads only the source:
-
-from PQ, `orbitTurnover` of the sets of its epoch and the next, and 0 before PQ.
-
-It is 0 when a set read fails.
-
-`voterLoss_le_voterLossBound` shows the reads succeed for a checkpoint state of a reachable store.
-
-A consumer charges `2 * voterLossBound source` to the caller's `shift`.
-
-It recovers the uncharged surplus by `surplus_of_charged`. -/
-@[expose] public def voterLossBound (source : BeaconState preset fork) : ℕ :=
-  if pq : .pq ≤ fork then
-    match addChecked (getCurrentEpoch source) 1 with
-    | .ok next =>
-      match getAttestingSet source pq (getCurrentEpoch source), getAttestingSet source pq next with
-      | .ok S, .ok T => orbitTurnover source S T
-      | _, _ => 0
-    | .error _ => 0
-  else 0
-
 /-- **A charge on the shift gives the uncharged surplus.**
 
 Take a surplus with `2 · voterLoss` on its right, read at a shift that already holds `2 · B`.
@@ -1480,65 +1421,6 @@ public theorem voterLoss_of_lt (_before : fork < .pq) (caller receiver : Store p
     (source : BeaconState preset fork) : voterLoss caller receiver config source = 0 :=
   voterLoss_eq_zero
 
-/-- Same-source voter loss is zero for every pair of store delays.
-
-The equal-delay hypotheses preserve the statement for callers that compare store epochs. -/
-public theorem voterLoss_eq_zero_of_sameDelay {caller receiver : Store preset fork}
-    {source : BeaconState preset fork} {callerEpoch receiverEpoch next : Epoch}
-    (_callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
-    (_receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
-    (_nextOk : addChecked (getCurrentEpoch source) 1 = .ok next)
-    (_same : next < callerEpoch ↔ next < receiverEpoch) :
-    voterLoss caller receiver config source = 0 := by
-  exact voterLoss_eq_zero
-
-/-- The orbit turnover bound holds because both stores count the same source voters. -/
-public theorem voterLoss_le (pq : .pq ≤ fork) {caller receiver : Store preset fork}
-    {source : BeaconState preset fork} (_within : source.RegistryWithinLimit)
-    {callerEpoch receiverEpoch next : Epoch}
-    (_callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
-    (_receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
-    -- The later store is not earlier than the first.
-    (_later : callerEpoch ≤ receiverEpoch)
-    (_nextOk : addChecked (getCurrentEpoch source) 1 = .ok next)
-    {S T : AttestingSet preset}
-    (_currentSet : getAttestingSet source pq (getCurrentEpoch source) = .ok S)
-    (_nextSet : getAttestingSet source pq next = .ok T) :
-    voterLoss caller receiver config source ≤ orbitTurnover source S T := by
-  rw [voterLoss_eq_zero]
-  exact Nat.zero_le _
-
-/-- **From PQ the reads succeed for a checkpoint state of a reachable store, so the bound holds.**
-
-The source holds the window of its epoch (`ringHolds_of_checkpointState`).
-
-So the sets of its epoch and the next read.
-
-Then a later store loses at most `voterLossBound source`. -/
-public theorem voterLoss_le_voterLossBound (window : RingWindow preset)
-    {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
-    {store caller receiver : Store preset fork}
-    (reachable : Store.Reachable config anchorState anchorBlock store)
-    (anchor : RingHolds anchorState (getCurrentEpoch anchorState).toNat)
-    {checkpoint : Checkpoint} {source : BeaconState preset fork}
-    (sourceOk : store.checkpointState checkpoint = .ok source)
-    (within : source.RegistryWithinLimit) {callerEpoch receiverEpoch next : Epoch}
-    (callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
-    (receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
-    (later : callerEpoch ≤ receiverEpoch)
-    (nextOk : addChecked (getCurrentEpoch source) 1 = .ok next) :
-    voterLoss caller receiver config source ≤ voterLossBound source := by
-  by_cases pq : .pq ≤ fork
-  · obtain ⟨S, currentSet⟩ :=
-      (reachable.ringHolds_of_checkpointState window anchor
-        (Store.checkpointState_ok_iff.mp sourceOk)).held_current pq
-    obtain ⟨T, nextSet⟩ :=
-      reachable.attestingSetHeld_next_of_checkpointState window anchor sourceOk nextOk pq
-    have bound := voterLoss_le pq within callerOk receiverOk later nextOk currentSet nextSet
-    simpa only [voterLossBound, pq, ↓reduceDIte, nextOk, currentSet, nextSet] using bound
-  · rw [voterLoss_of_lt (Nat.lt_of_not_le pq)]
-    exact Nat.zero_le _
-
 /-- Same-source voter loss restricted to the committees of a window.
 
 Both stores read the same balance list, so no validator contributes to the loss in any window. -/
@@ -1549,56 +1431,6 @@ Both stores read the same balance list, so no validator contributes to the loss 
       v ∈ window ∧
         v ∉ (((Store.forkChoiceBalances source).toOption.getD []).map (·.1)).toFinset}
 
-/-- Each lost voter belongs to the receiver's window and contributes at most `maxBalance`. -/
-public theorem voterLossIn_le_capacity {caller receiver : Store preset fork}
-    {source : BeaconState preset fork} {head : Root} {first finish : Slot}
-    {window : Std.TreeSet ValidatorIndex} {n c maxBalance : ℕ}
-    (short : WindowWithin n first finish)
-    (perSlot : ∀ slot, first ≤ slot → slot ≤ finish → ∀ members,
-      receiver.getSlotCommittee config head slot = .ok members → members.toList.toFinset.card ≤ c)
-    (read : receiver.getCommitteesBetweenSlots config head first finish = .ok window)
-    (balances : ∀ v : ValidatorIndex, balanceAt source v.toNat ≤ maxBalance) :
-    voterLossIn caller receiver config source window ≤ n * c * maxBalance := by
-  classical
-  -- Counting the union charges a repeated seat at most once.
-  have size := Store.card_getCommitteesBetweenSlots_le perSlot read
-  have slots : finish.toNat + 1 - first.toNat ≤ n := by unfold WindowWithin at short; omega
-  have card := size.trans (Nat.mul_le_mul_left c slots)
-  rw [Nat.mul_comm c n] at card
-  -- Restrict the sum to distinct window members before applying the balance ceiling.
-  unfold voterLossIn
-  refine (stake_mono (T := window.toList.toFinset) fun v h =>
-    List.mem_toFinset.mpr (Std.TreeSet.mem_toList.mpr (Finset.mem_filter.mp h).2.1)).trans ?_
-  exact (Finset.sum_le_card_nsmul _ _ _ fun v _ => balances v).trans
-    (Nat.mul_le_mul_right maxBalance card)
-
-/-- PQ runs on a mainnet configuration with a finite schedule supply the 256 seats per slot.
-
-No state needs a size premise. -/
-public theorem voterLossIn_le_capacity_mainnet {caller receiver : Store Preset.mainnet .pq}
-    {anchor source : BeaconState Preset.mainnet .pq} {block : BeaconBlock Preset.mainnet .pq}
-    {g : ForkedBeaconState Preset.mainnet} {checks : SignatureChecks} {config : Config}
-    (scheduled : config.ScheduledFrom Config.mainnet)
-    (pre : Run config checks g ⟨.pq, anchor⟩) (early : g.fork < .pq)
-    (reachable : Store.Reachable config anchor block receiver)
-    (imported : receiver.BlockStatesFromParents config (· = checks) anchor block)
-    {head : Root} {first finish : Slot} {window : Std.TreeSet ValidatorIndex} {n maxBalance : ℕ}
-    (short : WindowWithin n first finish)
-    (read : receiver.getCommitteesBetweenSlots config head first finish = .ok window)
-    (balances : ∀ v : ValidatorIndex, balanceAt source v.toNat ≤ maxBalance) :
-    voterLossIn caller receiver config source window ≤ n * 256 * maxBalance := by
-  -- The member keeps mainnet's core and orbit sizes, so its slot share is 256.
-  have share : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat +
-      (Preset.mainnet.SLOTS_PER_EPOCH.toNat - 1)) / Preset.mainnet.SLOTS_PER_EPOCH.toNat = 256 := by
-    obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
-    exact mainnet_slotShare
-  refine voterLossIn_le_capacity short (fun slot _ _ members computed => ?_) read balances
-  -- The upgrade bounds the anchor's sets; later imports and slot processing preserve that bound.
-  rw [← share]
-  exact Store.card_getSlotCommittee_le_of_sized (Nat.le_refl _) (fun {_ _} held =>
-    reachable.attestingSetsSized_of_blockState_of_last imported rfl
-      (pre.attestingSetsSized_of_lt early) held) computed
-
 /-- The restricted loss is at most the whole loss. -/
 public theorem voterLossIn_le_voterLoss (caller receiver : Store preset fork)
     (source : BeaconState preset fork) (window : Std.TreeSet ValidatorIndex) :
@@ -1607,79 +1439,19 @@ public theorem voterLossIn_le_voterLoss (caller receiver : Store preset fork)
     obtain ⟨voter, -, notReceiver⟩ := Finset.mem_filter.mp member
     exact Finset.mem_filter.mpr ⟨voter, notReceiver⟩
 
+/-- No voter is lost from any window, since both stores count the same voters of the source. -/
+public theorem voterLossIn_eq_zero (caller receiver : Store preset fork)
+    (source : BeaconState preset fork) (window : Std.TreeSet ValidatorIndex) :
+    voterLossIn caller receiver config source window = 0 :=
+  Nat.eq_zero_of_le_zero ((voterLossIn_le_voterLoss caller receiver source window).trans
+    voterLoss_eq_zero.le)
+
 /-- Before PQ no voter is lost from any window. -/
 public theorem voterLossIn_of_lt (before : fork < .pq) (caller receiver : Store preset fork)
     (source : BeaconState preset fork) (window : Std.TreeSet ValidatorIndex) :
     voterLossIn caller receiver config source window = 0 :=
   Nat.eq_zero_of_le_zero ((voterLossIn_le_voterLoss caller receiver source window).trans
     (voterLoss_of_lt before caller receiver source).le)
-
-/-- The equal-delay compatibility case of zero same-source loss in every window. -/
-public theorem voterLossIn_eq_zero_of_sameDelay {caller receiver : Store preset fork}
-    {source : BeaconState preset fork} {callerEpoch receiverEpoch next : Epoch}
-    (callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
-    (receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
-    (nextOk : addChecked (getCurrentEpoch source) 1 = .ok next)
-    (same : next < callerEpoch ↔ next < receiverEpoch) (window : Std.TreeSet ValidatorIndex) :
-    voterLossIn caller receiver config source window = 0 :=
-  Nat.eq_zero_of_le_zero ((voterLossIn_le_voterLoss caller receiver source window).trans
-    (voterLoss_eq_zero_of_sameDelay callerOk receiverOk nextOk same).le)
-
-/-- A receiver-uniform bound on the restricted loss, from the source alone. -/
-public theorem voterLossIn_le_voterLossBound (window : RingWindow preset)
-    {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
-    {store caller receiver : Store preset fork}
-    (reachable : Store.Reachable config anchorState anchorBlock store)
-    (anchor : RingHolds anchorState (getCurrentEpoch anchorState).toNat)
-    {checkpoint : Checkpoint} {source : BeaconState preset fork}
-    (sourceOk : store.checkpointState checkpoint = .ok source)
-    (within : source.RegistryWithinLimit) {callerEpoch receiverEpoch next : Epoch}
-    (callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
-    (receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
-    (later : callerEpoch ≤ receiverEpoch)
-    (nextOk : addChecked (getCurrentEpoch source) 1 = .ok next)
-    (members : Std.TreeSet ValidatorIndex) :
-    voterLossIn caller receiver config source members ≤ voterLossBound source :=
-  (voterLossIn_le_voterLoss caller receiver source members).trans
-    (voterLoss_le_voterLossBound window reachable anchor sourceOk within callerOk receiverOk
-      later nextOk)
-
-/-- The members of a set that are in an orbit of `S` or `T`, or in the core of `T` and not of `S`.
-
-Their stake bounds the restricted loss from that set (`voterLossIn_le_windowTurnover`).
-
-Split a window by the epoch of each slot.
-
-Its part in epoch `e` meets only two sets.
-
-They are the orbit of `e`, and the core turnover when `e` is the source's next epoch. -/
-@[expose] public def windowTurnover (source : BeaconState preset fork) (S T : AttestingSet preset)
-    (window : Std.TreeSet ValidatorIndex) : ℕ :=
-  stake (fun v => balanceAt source v.toNat)
-    {v ∈ window.toList.toFinset | v ∈ S.orbit.data.toList ∨ v ∈ T.orbit.data.toList ∨
-      (v ∈ T.core.data.toList ∧ v ∉ S.core.data.toList)}
-
-/-- **From PQ the restricted loss is at most the turnover inside the set.**
-
-A lost voter of the set is a voter of the earlier store, on time, so a member of `S` or `T`.
-
-It is not a voter of the later one, delayed.
-
-So it is not in the core of `S` (`mem_turnover_of_not_core`). -/
-public theorem voterLossIn_le_windowTurnover (pq : .pq ≤ fork) {caller receiver : Store preset fork}
-    {source : BeaconState preset fork} (_within : source.RegistryWithinLimit)
-    {callerEpoch receiverEpoch next : Epoch}
-    (_callerOk : caller.getCurrentStoreEpoch config = .ok callerEpoch)
-    (_receiverOk : receiver.getCurrentStoreEpoch config = .ok receiverEpoch)
-    (_later : callerEpoch ≤ receiverEpoch)
-    (_nextOk : addChecked (getCurrentEpoch source) 1 = .ok next)
-    {S T : AttestingSet preset}
-    (_currentSet : getAttestingSet source pq (getCurrentEpoch source) = .ok S)
-    (_nextSet : getAttestingSet source pq next = .ok T) (window : Std.TreeSet ValidatorIndex) :
-    voterLossIn caller receiver config source window ≤ windowTurnover source S T window := by
-  have zero := voterLossIn_le_voterLoss (config := config) caller receiver source window
-  rw [voterLoss_eq_zero] at zero
-  exact zero.trans (Nat.zero_le _)
 
 open Serialization.Ssz SszType
 
@@ -3814,7 +3586,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
           --
           -- The stake of those in its window is charged.
           --
-          -- `voterLossIn_le_windowTurnover` and `voterLossIn_le_voterLossBound` give the charge.
+          -- `voterLossIn_eq_zero` shows that this charge is zero.
           2 * voterLossIn ((e.world n).state u) ((e.world k).state w) config source window) ∨
       HonestCollision (e := e) time ∨ HistoricalDirectSafetyEvidence (e := e) pre time) ∨
     LegacyKeyCollision pre.legacyKeys := by

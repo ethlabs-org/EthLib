@@ -28,7 +28,17 @@ PQ-FORK.md gives the shares of dishonest stake that the premises allow.
 - Changed: `nonExitOmitted`, in `FastConfirmation/CoreWindow.lean`, charges `coreTurnoverNext` and the two core updates of the window, and no orbit stake. `SourceWindowReserveWith` asks less through it.
 - Changed: `runFallWithin_of_pq` and `runDriftReserve_of_pq`, in `FastConfirmation/MarginDrift.lean`, drop the term `nonExitOmittedFour` from the bound.
 - Added: `Run.coreOmittedAt_le_nonExitOmitted`, in `CoreWindow.lean`.
-- Renamed: the old `nonExitOmitted` and `nonExitOmittedFour` are `attesterOmitted` and `attesterOmittedFour`, and their lemmas follow, with the same statements.
+- Removed: `nonExitOmittedFour`, `turnoverNext` and the lemmas that bound the omissions of the orbit too. Use `nonExitOmitted` with `Run.coreOmittedAt_le_nonExitOmitted` for the window to `c + 3`, and `Run.coreOmitted_le_four` for the window to `c + 4`.
+
+### Removed: fast confirmation charges that nothing reads
+
+No theorem outside these groups used them, and no remaining statement changes.
+The first name of each line is the declaration to use instead, if there is one.
+
+- `voterLossIn_eq_zero`, new, replaces every bound on the voter loss, with `B := 0`: `voterLossBound`, `orbitTurnover`, `windowTurnover`, `voterLoss_le`, `voterLoss_le_voterLossBound`, `voterLoss_eq_zero_of_sameDelay`, `voterLossIn_eq_zero_of_sameDelay`, `voterLossIn_le_voterLossBound`, `voterLossIn_le_windowTurnover`, `voterLossIn_le_capacity`, `voterLossIn_le_capacity_mainnet`, and the module `ForkChoice/VoterTurnover.lean`.
+- `BridgeFits` and `pinBranchEnds` replace the form with the extra end weights: `BridgeFitsJoint`, `BridgeFits.of_joint`, `pinBranchExtras`, `Step.pinEndExtras` and `Run.pinEndExtras`.
+- `pinDue_bridge_allocation` replaces the allowance within depth 4 for keys with a partial due, which neither side charges: `pinDueCoeff`, `pinDueLanded`, `pinDueReachOf`, `pinDueCallReach`, `pinDueUplift`, `pinDueRise`, `Run.peakAbove` and their lemmas.
+- `Run.consolidationsDue_subset_of_pq` remains for the consolidation queue. `Run.consolidationLanded_of_pq` only justified `pinDueLanded`.
 
 ### Added: mainnet slot theorems at Izar that admit every past mainnet block, for 4,015 epochs
 

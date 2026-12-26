@@ -288,7 +288,6 @@ old: turnoverNext source + orbitStakeAt source c + orbitStakeAt source (c + 1)
 new: coreTurnoverNext source + 2 · (opening + churn + 2 · departed + fall)
 ```
 
-The old amount keeps its lemmas under the name `attesterOmitted`.
 `runFallWithin_of_pq` and `runDriftReserve_of_pq` drop the same amount over one more epoch, and keep their charge for the core.
 
 ### How much dishonest stake the premises allow

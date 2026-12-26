@@ -161,7 +161,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
       ((e.world n).state u).ShufflingSourcesAdvance config head first receiverLast)
     -- The receiver loses at most `B` of the caller's voters of the source in its window.
     --
-    -- `voterLossIn_le_voterLossBound` gives one such `B`.
+    -- `voterLossIn_eq_zero` gives it with `B := 0`.
     (lossBound : voterLossIn ((e.world n).state u) ((e.world k).state w) config source window ≤
       B) :
     -- One of the cases below holds.

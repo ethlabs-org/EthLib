@@ -722,7 +722,7 @@ The bound is on SourceWindowMargin's `voterLossIn` on that receiver's window.
 
 The caller's margin pays `2 * B` out of its slack (`surplus_of_charged`).
 
-Under its hypotheses, `voterLossIn_le_voterLossBound` is one possible discharge. -/
+`voterLossIn_eq_zero` discharges it with `B := 0`. -/
 @[expose] public def VoterLossWithin (parentRoot : Root) (parent : BeaconBlock preset fork)
     (u : ValidatorIndex) (call : ℕ) (source : BeaconState preset fork) (B time : ℕ) : Prop :=
   ∀ w ∈ J, ∀ k (head : ForkChoiceNode) (current first last : Slot) (epoch : Epoch),
