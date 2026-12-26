@@ -31,12 +31,12 @@ variable {config : Config} {store : Store preset fork}
 
 /-- A validator active in the pulled-up state is active in a head state at most one epoch behind.
 
-For a head further behind, `not_mem_iff_mem_getCommitteesBetweenSlots_of_pulledUp_of_pq` applies.
+From PQ, `not_mem_iff_mem_getCommitteesBetweenSlots_of_pulledUp_of_pq` covers a head further behind.
 
 It places the validators active in the pulled-up state directly, without the head state. -/
 theorem mem_getActiveValidatorIndices_of_getPulledUpHeadState_of_le_add_one {head : Root}
     {headState state : BeaconState preset fork} {epoch : Epoch}
-    -- A state keeps the attesting sets of its previous, current and next epochs.
+    -- The least seed lookahead is one epoch, the longest is longer, and the ring has three slots.
     (window : RingWindow preset)
     -- The pulled-up state of the head is `state`.
     (stateOk : store.getPulledUpHeadState config head = .ok state)
@@ -204,7 +204,7 @@ theorem not_mem_iff_mem_getCommitteesBetweenSlots_of_active_of_pq
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The store comes from its anchor by handlers with the real signature checks.
     (reached : Store.ForwardReachableWith config .bls anchorState anchorBlock store)
-    -- A state keeps the attesting sets of its previous, current and next epochs.
+    -- The least seed lookahead is one epoch, the longest is longer, and the ring has three slots.
     (window : RingWindow preset)
     -- The ring of mixes is longer than the minimum lookahead plus two epochs.
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -260,7 +260,7 @@ private theorem pulledUpCommittees_of_shufflingSource
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The store comes from its anchor by handlers with the real signature checks.
     (reached : Store.ForwardReachableWith config .bls anchorState anchorBlock store)
-    -- A state keeps the attesting sets of its previous, current and next epochs.
+    -- The least seed lookahead is one epoch, the longest is longer, and the ring has three slots.
     (window : RingWindow preset)
     -- The ring of mixes is longer than the minimum lookahead plus two epochs.
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -334,7 +334,7 @@ theorem not_mem_iff_mem_getCommitteesBetweenSlots_of_pulledUp_of_pq
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The store comes from its anchor by handlers with the real signature checks.
     (reached : Store.ForwardReachableWith config .bls anchorState anchorBlock store)
-    -- A state keeps the attesting sets of its previous, current and next epochs.
+    -- The least seed lookahead is one epoch, the longest is longer, and the ring has three slots.
     (window : RingWindow preset)
     -- The ring of mixes is longer than the minimum lookahead plus two epochs.
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -389,7 +389,7 @@ theorem remaining_stake_bound_iff_committees_to_come_of_pq
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
     -- The store comes from its anchor by handlers with the real signature checks.
     (reached : Store.ForwardReachableWith config .bls anchorState anchorBlock store)
-    -- A state keeps the attesting sets of its previous, current and next epochs.
+    -- The least seed lookahead is one epoch, the longest is longer, and the ring has three slots.
     (window : RingWindow preset)
     -- The ring of mixes is longer than the minimum lookahead plus two epochs.
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -565,7 +565,7 @@ theorem TargetCountBounds.of_committees_to_come_core [DecidablePred (· ∈ J)]
     (start : ∀ w ∈ J, e.start w = anchor) (caller : u ∈ J)
     -- The anchor block is not after its state.
     (anchorSlot : anchorBlock.slot ≤ anchorState.slot)
-    -- A state keeps the attesting sets of its previous, current and next epochs.
+    -- The least seed lookahead is one epoch, the longest is longer, and the ring has three slots.
     (window : RingWindow preset)
     -- The ring of mixes is longer than the minimum lookahead plus two epochs.
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
