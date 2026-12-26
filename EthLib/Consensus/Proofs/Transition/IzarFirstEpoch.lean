@@ -214,8 +214,11 @@ private theorem processConsolidations_eq {slot : Slot}
     -- The consolidations take `s` to `t`.
     (ok : processConsolidations pre (getCurrentEpoch pre) (fun s i => do
       let v ← getValidator s i
-      return ⟨v.activationEpoch, v.slashed, v.exitEpoch,
-        IzarUpgrade.legacy (← getValidator pre i) v⟩)
+      return {
+        activationEpoch := v.activationEpoch
+        slashed := v.slashed
+        exitEpoch := v.exitEpoch
+        legacy := IzarUpgrade.legacy (← getValidator pre i) v })
       (fun s i => return (← getValidator s i).maxEffectiveBalance) s = .ok t) :
     -- They change only the balances, to those of the reference.
     t = { s with balances := t.balances } ∧ balances t = balance pre := by
