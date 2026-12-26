@@ -534,6 +534,7 @@ def write_registration_requests():
     validator = state.validators[late]
     assert validator.pubkey == izar.compute_legacy_xmss_pubkey(HEZE.validators[late].pubkey)
     assert validator.exit_epoch != FAR and not validator.slashed
+    epoch = izar.get_current_epoch(state)
     effective = int(validator.effective_balance) // ETH
     pq_data = bytes(LATE_KEY) + b"\x5a" * 40
     request = registration(late, pq_data, effective)
@@ -565,6 +566,8 @@ def write_registration_requests():
         ("registered_validator", "ignored", {"validator_pubkey": HEZE.validators[3].pubkey}, None),
         ("wrong_address", "ignored", {"source_address": OTHER_ADDRESS}, None),
         ("slashed", "ignored", {}, set_validator(late, slashed=True)),
+        ("last_epoch", "applied", {}, set_validator(late, withdrawable_epoch=epoch + 1)),
+        ("withdrawable", "ignored", {}, set_validator(late, withdrawable_epoch=epoch)),
         ("consolidation", "ignored", {"pq_data": bytes(32) + b"\x01" * 48}, None),
         ("key_of_a_validator", "ignored", {"pq_data": used}, None),
         ("key_of_a_pending_deposit", "ignored", {}, pending),

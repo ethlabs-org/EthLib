@@ -51,7 +51,7 @@ directories = ["tests/consensus/pq"]
 # It wrote the cases of tests/consensus/pq: minimal and mainnet, apart from
 # tests/consensus/pq/minimal/izar/transition, and pyspec, unittests and minimal/heze.
 [repositories."ethlabs-org/consensus-specs, Izar late registration"]
-commit = "3c62d1ab78cc9f016540ca4bcbbae6f805238b11"
+commit = "2471fee582de72f3471b05d8d864a621015abe48"
 directories = ["tests/consensus/pq"]
 
 # The two Izar transition cases of tests/consensus/pq/minimal/izar/transition, from consensus-specs PR 6080.
