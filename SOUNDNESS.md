@@ -14159,6 +14159,8 @@ It reads the voters on the end state of a run that starts in the epoch of the sl
 Each voter then sits in a committee of the slot on that end state, and weighs at most the larger of its effective balances at the start and at the end.
 The committees agree along the run because their seed and active set are fixed at its start.
 The effective balances of the validators of the start state change only at an epoch step, and the run crosses at most one.
+The run ends before Izar or starts from Izar on, so it does not cross the upgrade.
+From PQ, the tag of the complete Izar state, no epoch step of the run may write over the attesting set of the slot's epoch, which `RingApart.of_window` shows for mainnet and minimal.
 `Execution.slotPaymentNotReleased_of_withheld` (same file) puts that bound against the quorum of the slot step that ends the epoch after the slot.
 Take a set that holds each committee member of the slot outside the honest set, on the end state.
 If the weight at the start plus the stake of that set, each member at its larger balance, is below the quorum, that step does not release the payment.

@@ -432,6 +432,24 @@ The complete Izar state has the tag `.pq`, so from `.pq` the theorems ask that t
 Before `.pq` both statements say the same as the old ones.
 At the tag `.izar`, which no run from genesis reaches, the library still weighs the active validators.
 
+### The bound on the payment of a withheld block
+
+`Execution.slotPaymentWeight_le_of_withheld_endCommittees` and `Execution.slotPaymentNotReleased_of_withheld` (`Proofs/ForkChoice/BuilderWithhold.lean`) also hold for a run that starts from Izar on.
+A withheld block gets no honest vote of its slot, so only dishonest committee members add weight to its payment.
+If the weight at the start plus their stake is below the quorum, the slot step that ends the epoch after the slot's epoch does not release the payment.
+
+From the tag `.pq`, the committees and the quorum read the attesting sets.
+A state keeps these sets in a ring, and an epoch step of the run must not write over the set of the slot's epoch.
+The new premise `ring` says so, and a run within one epoch meets it at once.
+A run into the next epoch would lose that set in a ring of two sets with a lookahead of one epoch.
+Mainnet and minimal keep three sets, and `RingApart.of_window` proves the premise for them.
+
+A run across the upgrade stays out.
+The upgrade exits validators without a registration, leaves the previous epoch with an empty attesting set, and draws new sets for the current and next epochs.
+It also settles the payments of builders without a registration (izar/fork.md).
+For unregistered builders, `compute_builder_pending_withdrawals` queues a withdrawal for each nonzero payment that reached the Heze quorum.
+`compute_builder_pending_payments` clears every nonzero payment of those builders, whether or not it reached the quorum.
+
 ## Izar ends the pause of attester slashings
 
 [EIP-8560, Activation and End](https://github.com/ethereum/EIPs/blob/ac34b0a5761332f33805f910d6aab52ccc495954/EIPS/eip-8560.md#activation-and-end) sets `ATTESTER_SLASHINGS_DISABLED_EPOCH` to 501248 on mainnet, 373880 on Sepolia and 148672 on Hoodi.

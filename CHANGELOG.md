@@ -18,6 +18,20 @@ It now holds for a last state at every fork from Capella, also when the upgrade 
 - Added: `withdrawalAddress_of_chainSteps` (same file). Along any chain, a validator keeps the address that its withdrawals pay, if it has an execution credential or the chain starts from Izar on.
 - Added: `recordKept_advanceSlot`, in `Consensus/Proofs/Transition/BoundKeySteps.lean`. From Izar, a slot keeps the position, the key and the execution address of each validator.
 
+### Changed: the bound on the payment of a withheld block holds at Izar too
+
+Only dishonest committee members add weight to the payment of a block withheld from the honest ones.
+If the weight at the start plus their stake is below the quorum, the slot step that ends the epoch after the slot's epoch does not release that payment.
+The theorems that say so asked for a run that ends before Izar, and now also cover a run that starts from Izar on.
+A run across the upgrade stays out: the upgrade changes the committees, and it settles the payments of builders without a registration.
+
+- Changed: `Execution.slotPaymentWeight_le_of_withheld_endCommittees` and `Execution.slotPaymentNotReleased_of_withheld`, in `Consensus/Proofs/ForkChoice/BuilderWithhold.lean`, replace the premise `beforeIzar` by `uncrossed` and `ring`.
+  A caller with `beforeIzar` passes `.of_lt_izar beforeIzar`, and shows that the start is before PQ to discard `ring`.
+  From PQ, `ring` says that no epoch transition of the run writes over the attesting set of the slot's epoch. `RingApart.of_window` gives it for mainnet and minimal.
+- Changed: `RingApart.of_window`, in `Consensus/Proofs/Transition/RunKept.lean`, allows the two states to have different forks.
+- Added: `fork_eq_of_chainSteps_of_izar` (same file). A chain that starts from Izar on keeps its fork.
+- Now public: `runKept_of_chainSteps` (same file).
+
 ### Changed: votes in blocks justify and finalize at Izar too
 
 The theorems on the target votes that blocks include asked for a fork before PQ.
