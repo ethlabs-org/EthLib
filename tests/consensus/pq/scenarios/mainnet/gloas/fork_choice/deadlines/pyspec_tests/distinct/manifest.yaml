@@ -1,0 +1,6 @@
+preset: mainnet
+fork: gloas
+runner: fork_choice
+handler: deadlines
+suite: pyspec_tests
+case: distinct

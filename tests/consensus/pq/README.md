@@ -303,7 +303,7 @@ Those exports reject the names `pq` and `izar`, since Izar is still a draft.
 
 `scenarios/` holds cases of rules that the specification's own tests leave out.
 The test functions of `generator/scenarios/` run on the specification at `df787fc2e`.
-They change no rule of it, and replace only the request for data columns, which the specification leaves to the node.
+They change no rule of it, and replace only what the specification leaves to the node: the request for data columns and the answer of the execution engine.
 Each expected value is an answer of the specification, or a verdict that a test states and the specification must give.
 No script imports EthLib.
 `scripts/KnownAnswers/Scenarios.lean` runs them in the family `izar-scenarios`.
@@ -335,6 +335,49 @@ After each step the head has the status empty or full.
 So `one_column_names_another_block` is accepted.
 That says nothing of how a node asks its peers for columns, or of the gossip rules for them.
 
+### Envelopes that a node backfills
+
+`networking/backfilled_envelope/` tests the two checks that a node runs on an envelope from before its checkpoint.
+No test of the specification calls either one.
+`calls.yaml` lists the calls of a case, each with the files that it reads and its verdict in `valid`.
+
+`envelope` holds calls of `verify_backfilled_execution_payload_envelope`.
+One envelope agrees with its block and the block's child, and is accepted.
+Each of the other eleven calls fails one condition.
+These are the parent hash of the child, each of the nine fields that the envelope shares with its block, and the answer of the execution layer.
+For the block hash of the bid, the child changes too, so that it still builds on the payload.
+`requests_list.yaml` holds the list of requests that the specification gives the execution layer, and EthLib must give the same.
+
+`signature` holds calls of `verify_backfilled_execution_payload_envelope_signature`, with a block and a state of one fork.
+A proposer signs for its own payload, and a wrong key or a wrong domain is rejected.
+A builder's signature is checked only when its deposit is from an epoch before the block's.
+So a wrong signature is rejected for such a builder.
+It is accepted for a builder from the epoch of the block, and for an index past the registry.
+
+`signature_across_fork`, for Heze and Izar, has the fork at epoch 2 and a state at the first slot after it.
+One block is in the last slot before the fork, and one in the first slot from it.
+Heze checks the Gloas envelope under the version of Gloas, the fork of its block, so one signed under Heze's version is rejected.
+Izar's state holds no BLS key, so this check passes each Heze envelope, also with a wrong signature.
+The other check of a backfilled envelope does not depend on the signature.
+Both forks check the envelope of the first slot from the fork.
+
+### Deadlines of a slot
+
+`fork_choice/deadlines/` holds each `get_*_due_ms` function and the cutoff of proposer reorgs, from Fulu to Izar on both presets.
+A deadline that the specification does not define at a fork is left out, such as that of an aggregate at Izar.
+Several duties share a deadline in the configurations of `configured`.
+In `distinct` each constant has its own value, so a function that reads another duty's constant gives another number.
+Some of these values round up to a millisecond and others round down.
+
+### Signed proposer preferences
+
+`fork_choice/signed_proposer_preferences/two_branches`, from Gloas, holds calls of `get_signed_proposer_preferences`.
+The store has blocks at slots 5, 6 and 9, and a branch from slot 5 with a block at slot 7.
+The five calls sign for slots of epochs 1 to 3, on both branches, and their dependent roots name four blocks.
+In `versions_of_two_forks` the fork is at epoch 2, so a call for epoch 1 signs under the version of the fork before.
+Its states have the layout of the later fork from genesis, which no real chain has.
+The signed preferences must be the same, byte for byte, with a BLS key before Izar and an XMSS key from it.
+
 ### How the scenarios were produced
 
 In a checkout of `df787fc2e`, with `$ETHLIB` the root of an EthLib checkout and `$OUT` an empty directory:
@@ -345,9 +388,11 @@ tests=tests/core/pyspec/eth_consensus_specs/test
 ln -s "$ETHLIB/tests/consensus/pq/generator/scenarios" "$tests/ethlib_scenarios"
 PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal \
   --reftests --reftests-output="$OUT" "$tests/ethlib_scenarios"
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=mainnet \
+  --reftests --reftests-output="$OUT" "$tests/ethlib_scenarios/fork_choice/test_deadlines.py"
 ```
 
-Then copy `$OUT/minimal` to `scenarios/minimal`; two runs give the same bytes.
+Then copy `$OUT/minimal` and `$OUT/mainnet` to `scenarios/`; two runs give the same bytes.
 
 ## XMSS cases of py-lean-pq 0.26.0
 

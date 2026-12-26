@@ -1,0 +1,24 @@
+- {name: matches, child: child, envelope: envelope_matches, valid_block_hash: 
+    true, valid: true}
+- {name: child_of_empty, child: child_of_empty, envelope: 
+    envelope_child_of_empty, valid_block_hash: true, valid: false}
+- {name: builder_index, child: child, envelope: envelope_builder_index, 
+    valid_block_hash: true, valid: false}
+- {name: gas_limit, child: child, envelope: envelope_gas_limit, valid_block_hash: 
+    true, valid: false}
+- {name: slot_number, child: child, envelope: envelope_slot_number, 
+    valid_block_hash: true, valid: false}
+- {name: beacon_block_root, child: child, envelope: envelope_beacon_block_root, 
+    valid_block_hash: true, valid: false}
+- {name: parent_beacon_block_root, child: child, envelope: 
+    envelope_parent_beacon_block_root, valid_block_hash: true, valid: false}
+- {name: prev_randao, child: child, envelope: envelope_prev_randao, 
+    valid_block_hash: true, valid: false}
+- {name: block_hash, child: child_of_other_hash, envelope: envelope_block_hash, 
+    valid_block_hash: true, valid: false}
+- {name: parent_hash, child: child, envelope: envelope_parent_hash, 
+    valid_block_hash: true, valid: false}
+- {name: execution_requests, child: child, envelope: envelope_execution_requests,
+  valid_block_hash: true, valid: false}
+- {name: invalid_block_hash, child: child, envelope: envelope_invalid_block_hash,
+  valid_block_hash: false, valid: false}
