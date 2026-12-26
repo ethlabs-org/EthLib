@@ -1042,18 +1042,19 @@ theorem depositCreditsBefore_le_of_prefix (W j : Nat) {one two : List (BalanceEv
 
 /-! ## A source that gains has left the active set -/
 
-/-- **From PQ, a source that can move at a slot is inactive from that slot on.**
+/-- **From PQ, a source that can move at a slot has exited by that slot's epoch, at every later
+state.**
 
 Its exit is at least the withdrawal delay before its withdrawable epoch, which is at most the
 next epoch, so it is at most the slot's epoch, and an assigned exit stays. -/
-theorem gainer_inactive {g u z : ForkedBeaconState preset} (genesis : Genesis config checks g)
+theorem gainer_exited {g u z : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (history : Run config checks g u) (pq : .pq ≤ u.fork)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (delays : config.UpgradeDelayFits) (rest : Run config checks u z) {e : PendingConsolidation}
     (member : e ∈ (u.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList)
     (positive : 0 < consolidationGain u.state (getCurrentEpoch u.state + 1) e) {v : Validator}
     (found : z.state.validators.data[e.sourceIndex.toNat]? = some v) :
-    isActiveValidator v (getCurrentEpoch z.state) = false := by
+    v.exitEpoch.toNat ≤ (getCurrentEpoch u.state).toNat := by
   obtain ⟨w, read, -, ready, -⟩ := gain_pos positive
   obtain ⟨w', read', -, delayed, assigned⟩ := (history.pendingConsolidation_invariant genesis
     (Nat.le_trans (by decide) pq) delay (fun _ => delays)).2 e member
@@ -1064,17 +1065,12 @@ theorem gainer_inactive {g u z : ForkedBeaconState preset} (genesis : Genesis co
   have sameV : later = v := Option.some.inj (readZ.symm.trans found)
   rw [sameV] at kept
   have exitEq := kept.exitEpoch assigned
-  have reached := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
   -- The withdrawable epoch is at most the slot's epoch plus one.
   have readyNat : w.withdrawableEpoch.toNat ≤ (getCurrentEpoch u.state).toNat + 1 :=
     Nat.le_trans (UInt64.le_iff_toNat_le.mp ready)
       (by rw [UInt64.toNat_add, UInt64.toNat_one]; exact Nat.mod_le _ _)
-  cases active : isActiveValidator v (getCurrentEpoch z.state)
-  · rfl
-  · simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le,
-      UInt64.lt_iff_toNat_lt] at active
-    rw [exitEq] at active
-    omega
+  rw [exitEq]
+  omega
 
 /-! ## A booked source moves at most its price and what it gained since -/
 
@@ -1631,15 +1627,15 @@ theorem funded_core {g x y : ForkedBeaconState preset} (genesis : Genesis config
   -- The deposits of the positions and the sources, each up to its own cutoff.
   let Wk := fun j => if j ∈ P then high + 3 else withdrawableAt y j
   have depAll := Run.depositCreditsBefore_le genesis history tail px cover replayed delay (P ∪ Src)
-    Wk fun pre ok rest split j memK early crossed v found => by
-      have pqM : Fork.pq ≤ _ := Nat.le_trans px (fork_le_of_chainSteps pre.chainSteps)
+    Wk fun {m' n'} pre ok rest split j memK early crossed v found => by
+      have pqM : Fork.pq ≤ m'.fork := Nat.le_trans px (fork_le_of_chainSteps pre.chainSteps)
       by_cases inP : j ∈ P
       · exact unwithdrawn_of_live genesis (history.append pre) ok rest pqM caps (live j inP)
           crossed v found
       · by_contra notLate
-        have pqN : Fork.pq ≤ _ := Nat.le_trans pqM (Step.slot ok).chainStep.fork_le
+        have pqN : Fork.pq ≤ n'.fork := Nat.le_trans pqM (Step.slot ok).chainStep.fork_le
         have insideN := (Array.getElem?_eq_some_iff.mp found).1
-        have readyN : withdrawableAt _ j ≤ (getCurrentEpoch _).toNat := by
+        have readyN : withdrawableAt n' j ≤ (getCurrentEpoch n'.state).toNat := by
           simp only [withdrawableAt, found, Option.map_some, Option.getD_some]
           omega
         have frozen := withdrawable_frozen genesis ((history.append pre).snoc (.slot ok)) rest
