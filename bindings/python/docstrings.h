@@ -1334,6 +1334,12 @@
 #define DOC_snap_access_lists_answer \
   "Whether `response` answers a GetBlockAccessLists `request`, given each block's access list hash."
 
+#define DOC_snap_catch_up \
+  "Apply the block access lists of a snap/2 answer to a state, up to the first absent one."
+
+#define DOC_snap_entries_to_fetch \
+  "Give the accounts and the slots that a node on snap/2 fetches after a reorganization."
+
 #define DOC_snap_trie_nodes_answer \
   "Whether the snap/1 TrieNodes data `response` answers the GetTrieNodes data `request`."
 
