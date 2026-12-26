@@ -88,6 +88,30 @@ theorem minSeedLookahead_lt_minimal :
       Preset.minimal.EPOCHS_PER_HISTORICAL_VECTOR.toNat := by
   decide
 
+/-- On the mainnet preset the seed lookahead plus two epochs is shorter than the mix history. -/
+theorem minSeedLookahead_add_two_lt_mainnet :
+    Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat + 2 <
+      Preset.mainnet.EPOCHS_PER_HISTORICAL_VECTOR.toNat := by
+  decide
+
+/-- On the minimal preset the seed lookahead plus two epochs is shorter than the mix history. -/
+theorem minSeedLookahead_add_two_lt_minimal :
+    Preset.minimal.MIN_SEED_LOOKAHEAD.toNat + 2 <
+      Preset.minimal.EPOCHS_PER_HISTORICAL_VECTOR.toNat := by
+  decide
+
+/-- On the mainnet preset the seed lookahead plus three epochs is shorter than the mix history. -/
+theorem minSeedLookahead_add_three_lt_mainnet :
+    Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat + 3 <
+      Preset.mainnet.EPOCHS_PER_HISTORICAL_VECTOR.toNat := by
+  decide
+
+/-- On the minimal preset the seed lookahead plus three epochs is shorter than the mix history. -/
+theorem minSeedLookahead_add_three_lt_minimal :
+    Preset.minimal.MIN_SEED_LOOKAHEAD.toNat + 3 <
+      Preset.minimal.EPOCHS_PER_HISTORICAL_VECTOR.toNat := by
+  decide
+
 /-- A registered index of a Heze state is the index of one of its registrations. -/
 theorem mem_pqRegisteredIndices {pre : BeaconState preset .hegota} {index : Nat}
     (registered : (pqRegisteredIndices pre).contains index = true) :
