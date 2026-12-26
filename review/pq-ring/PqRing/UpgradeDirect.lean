@@ -12,7 +12,7 @@ import EthLib.Consensus.Proofs.Transition.ForkBoundary
 
 The upgrade is `upgradeToIzar1880` (izar/fork.md, `upgrade_to_izar`, at consensus-specs 1880af939).
 
-It replaces the two-step crossing of `PqRing.Upgrade`, which this file does not read.
+It replaces the two-step crossing of `PqRing.Upgrade` (historical snapshot).
 
 `directKeyOf` is the key the upgrade gives an index of the Heze state.
 

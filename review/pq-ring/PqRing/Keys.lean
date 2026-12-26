@@ -45,9 +45,9 @@ The statements, over `KChain r s L₀ L`, a PQ segment of stamped steps from the
   K0 on the stamped segment then puts a proposer drawn for an epoch from `F` outside the legacy set.
 
   This gives neither a full-run nor a cross-branch result.
-- **K1** for the upgrade cohort is in `PqRing.Upgrade`, with the base of `LegacyExited`.
+- **K1** for the upgrade cohort is in `PqRing.UpgradeDirect`, with the base of `LegacyExited`.
 
-  So are the headlines from the upgrade, `upgrade_legacy_not_active` and `upgrade_depositKey`.
+  The two-step headlines `upgrade_legacy_not_active` and `upgrade_depositKey` are historical.
 
 `KStep` is an abstract stamped step: the fields are the laws a PQ step keeps.
 
