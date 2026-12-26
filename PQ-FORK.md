@@ -15,7 +15,7 @@ The theorem drops the two ceiling premises of `accountable_share_directAt` and k
 It adds five parameter facts.
 `ringParameters_mainnet` and `ringParameters_minimal` prove all five for both presets by `decide`.
 
-- `0 < ORBIT_SIZE`: S4 needs a nonempty orbit, since `ORBIT_SIZE = 0` makes the candidate count positive with an empty orbit.
+- `0 < ORBIT_SIZE`: `SeatsUplifted` needs a nonempty orbit, since `ORBIT_SIZE = 0` makes the candidate count positive with an empty orbit.
 - `3 ≤ WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA`: the slashing and reward divisors are `q - 2`.
 - `WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA - 1 ≤ MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA`: the initial slashing penalty is set against the whistleblower credit.
 - `windowTerm ≤ 2 * EFFECTIVE_BALANCE_INCREMENT`: the per-key hysteresis is twice the increment.
@@ -41,7 +41,7 @@ Take the state at slot 15,935,584 (epoch 497,987), with Izar's rules applied, a 
 Then the charges leave 23.56% of the core accountable over 860 epochs, and at most 30% of the core is charged up to 874 epochs.
 Over 967 epochs the share is 22.03%.
 The starting surplus is an estimate, 35,800 ETH from an earlier state, not a measurement.
-The script is `wip/izar-ring-ceiling/exact.py` on the branch.
+The scripts are in the [Ethlabs workbench at `ddb2a4456`](https://github.com/ethlabs-org/workbench/tree/ddb2a4456224e021d9c1c30a8533625c04d10dfc/repos/ethlib/notes/spec-changes/izar-cap/ring-ceiling).
 Every observed charge that the theorem keeps lowers the share.
 
 ## Gossip around the switch to Izar
