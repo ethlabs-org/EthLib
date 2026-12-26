@@ -1660,7 +1660,8 @@ theorem prefix_flagSum_le (newKeys : NewKeysCredited config checks preset)
   have weight : flagWeightTotal m.fork = flagWeightTotal Fork.pq := by
     simp [flagWeightTotal, pm]
   have price : orbitSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A
-      epoch = ringSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A e := by
+      epoch =
+        ringSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A e := by
     unfold ringSeatPrice
     rw [named]
   refine (flagSum_ring_le pm wellFormed ordered U T count
