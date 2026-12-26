@@ -18,6 +18,16 @@ It now holds for a last state at every fork from Capella, also when the upgrade 
 - Added: `withdrawalAddress_of_chainSteps` (same file). Along any chain, a validator keeps the address that its withdrawals pay, if it has an execution credential or the chain starts from Izar on.
 - Added: `recordKept_advanceSlot`, in `Consensus/Proofs/Transition/BoundKeySteps.lean`. From Izar, a slot keeps the position, the key and the execution address of each validator.
 
+### Changed: the payload committees name only validators at Izar too
+
+On a run, each member of a payload timeliness committee in the state is a validator of the registry.
+The theorem started at genesis and stopped before Izar.
+It now covers every fork from Gloas, and any start whose committees name only validators, so also every start before Gloas.
+
+- Changed: `Run.ptcMembersInside`, in `Consensus/Proofs/Transition/PtcMembers.lean`, drops the premise `early` and takes `start : PtcMembersInside x.state` in place of `genesis`. From genesis the caller proves it from `genesis.phase0`, since no state before Gloas has a committee.
+- Removed: the premise `early` of `Step.ptcMembersInside` and `PtcMembersInside.advanceSlotAcross` (same file). A caller drops the argument.
+- Now public: `processConsolidations_fields`, in `Consensus/Proofs/Transition/ForkBoundary.lean`. The consolidations of the upgrade to Izar write only the balances.
+
 ### Changed: the bound on the payment of a withheld block holds at Izar too
 
 Only dishonest committee members add weight to the payment of a block withheld from the honest ones.

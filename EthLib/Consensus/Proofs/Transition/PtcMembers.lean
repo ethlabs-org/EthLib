@@ -2,8 +2,11 @@ module
 
 public import EthLib.Consensus.Proofs.PayloadTimeliness
 public import EthLib.Consensus.Proofs.Transition.Trace
-import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
+import EthLib.Consensus.Proofs.Transition.ActiveKept
+import EthLib.Consensus.Proofs.Transition.DepositBinding
+import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
+import EthLib.Consensus.Proofs.Transition.Totality.SyncCommittee
 import EthLib.Consensus.Proofs.Transition.Upgrade
 
 /-!
@@ -11,11 +14,15 @@ import EthLib.Consensus.Proofs.Transition.Upgrade
 
 From Gloas the state keeps a window of payload timeliness committees, as [EIP-7732] specifies.
 
-The committees are drawn from the active validators, when an epoch ends or at the fork.
+The committees are drawn when an epoch ends, or at the upgrades to Gloas and Izar.
+
+The draw reads the validator of each candidate, so each member is in the registry.
 
 The registry never shrinks, so each member stays in it.
 
-At the fork the committees of the previous epoch hold validator 0 in each seat.
+At the upgrade to Gloas, the committees of the previous epoch hold validator 0 in each seat.
+
+The upgrade to Izar keeps those of the previous epoch, each cut to its first members.
 
 [EIP-7732]: https://github.com/ethereum/EIPs/blob/edba685d7f9a99910c0b5bb5d8c99ffd58e9f56d/EIPS/eip-7732.md#beacon-chain-changes
 -/
@@ -55,19 +62,20 @@ theorem PtcMembersInside.of_kept (inside : PtcMembersInside state)
   rw [window] at listed
   exact Nat.lt_of_lt_of_le (inside gloas committee listed member seated) grows
 
-/-- Each member of a computed committee is a validator. -/
-private theorem lt_size_of_computePtc (inRange : AttestingSetsInRange state) {slot : Slot}
+/-- Each member of a computed committee is a validator, since the draw reads each candidate. -/
+private theorem lt_size_of_computePtc {slot : Slot}
     {committee : PayloadTimelinessCommittee preset fork}
     (computed : computePtc state slot = .ok committee) :
     ∀ member ∈ committee.toList, member.toNat < state.validators.data.size := by
-  obtain ⟨members, found, drawn⟩ := mem_of_computePtc computed
+  simp only [computePtc, computePtcOf, bind_ok_iff] at computed
+  obtain ⟨_, -, _, -, _, -, _, -, selected⟩ := computed
   intro member seated
-  obtain ⟨_, -, _, read, listed⟩ := (mem_slotCommitteeMembers found).mp (drawn member seated)
-  exact lt_size_of_mem_getActiveValidatorIndices inRange
-    (mem_getActiveValidatorIndices_of_getBeaconCommittee read listed)
+  obtain ⟨_, found⟩ := (reads_of_computeBalanceWeightedSelection selected).2 member
+    (mem_of_computeBalanceWeightedSelection selected member seated)
+  exact (Array.getElem?_eq_some_iff.mp found).1
 
 /-- The end of an epoch drops the oldest committees, and draws new ones from the registry. -/
-private theorem PtcMembersInside.processPtcWindow (inRange : AttestingSetsInRange state)
+private theorem PtcMembersInside.processPtcWindow
     {gloas : .glamsterdam ≤ fork} (inside : PtcMembersInside state)
     (computed : processPtcWindow state gloas = .ok after) : PtcMembersInside after := by
   have registry : after.validators = state.validators := by
@@ -87,10 +95,10 @@ private theorem PtcMembersInside.processPtcWindow (inRange : AttestingSetsInRang
     rw [same] at seated
     exact inside gloas _ (Vector.mem_toList_iff.mpr (Vector.getElem_mem _)) member seated
   · obtain ⟨_, -, ptc⟩ := drawn position lt (Nat.le_of_not_lt kept)
-    exact lt_size_of_computePtc inRange ptc member seated
+    exact lt_size_of_computePtc ptc member seated
 
 /-- A slot keeps the members of the window in the registry. -/
-private theorem PtcMembersInside.advanceSlot (early : fork < .pq) (inside : PtcMembersInside state)
+private theorem PtcMembersInside.advanceSlot (inside : PtcMembersInside state)
     (computed : advanceSlot config checks state = .ok after) : PtcMembersInside after := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   have cached : PtcMembersInside run.cached := by
@@ -100,23 +108,25 @@ private theorem PtcMembersInside.advanceSlot (early : fork < .pq) (inside : PtcM
   suffices epoched : PtcMembersInside run.epoched from epoched.of_kept rfl (Nat.le_refl _)
   obtain ⟨-, epochOk⟩ | ⟨-, same⟩ := processEpochIfLastSlot_cases run.epochedOk
   · intro gloas
+    have altair : .altair ≤ fork := Nat.le_trans (by decide) gloas
     obtain ⟨before, -, window, moved⟩ := processEpoch_ptcWindow_cut gloas epochOk
+    -- The last stage keeps the registry, and the epoch does not shrink it.
     have registry : run.epoched.validators = before.validators := by
       have shape := moved
       simp only [Consensus.processPtcWindow, bind_ok_iff, pure, Except.pure,
         Except.ok.injEq] at shape
       obtain ⟨_, -, _, -, same⟩ := shape
       rw [← same]
-    have grows := (registryLifecycle_processEpoch early epochOk).size_le
+    have grows := (stepKeeps_epochTrace altair (processEpoch_trace epochOk)).1
     rw [registry] at grows
-    exact (cached.of_kept window grows).processPtcWindow (.of_lt early _) moved gloas
+    exact (cached.of_kept window grows).processPtcWindow moved gloas
   · rw [same]
     exact cached
 
 /-- The window at the fork holds validator 0 in the past seats, and drawn validators elsewhere.
 
 A drawn committee with a seat shows that the registry has a validator. -/
-private theorem lt_size_of_initializePtcWindow (inRange : AttestingSetsInRange state)
+private theorem lt_size_of_initializePtcWindow
     {window : PayloadTimelinessCommitteeWindow preset fork}
     (computed : initializePtcWindow state = .ok window) :
     ∀ committee ∈ window.elements.toList, ∀ member ∈ committee.toList,
@@ -133,7 +143,7 @@ private theorem lt_size_of_initializePtcWindow (inRange : AttestingSetsInRange s
     have here := entry position lt
     simp only [past, ↓reduceIte, bind_ok_iff] at here
     obtain ⟨_, -, ptc⟩ := here
-    exact lt_size_of_computePtc inRange ptc
+    exact lt_size_of_computePtc ptc
   intro committee listed member seated
   obtain ⟨position, lt, rfl⟩ := Vector.mem_iff_getElem.mp (Vector.mem_toList_iff.mp listed)
   by_cases past : position < preset.SLOTS_PER_EPOCH.toNat
@@ -154,11 +164,59 @@ private theorem lt_size_of_initializePtcWindow (inRange : AttestingSetsInRange s
     omega
   · exact later position lt past member seated
 
-/-- An upgrade before Izar keeps the members of the window in the registry. -/
+/-- The upgrade to Izar keeps the members of the window in the registry.
+
+It cuts the committees of the epoch before, and draws the others again. -/
+private theorem ptcMembersInside_upgradeToIzar {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (inside : PtcMembersInside pre)
+    (upgraded : upgradeToIzar1880 config pre = .ok post) : PtcMembersInside post := by
+  obtain ⟨_, -, size, -⟩ := upgradeToIzar1880_keys upgraded
+  simp only [upgradeToIzar1880, bind_ok_iff, liftAccessor_ok, pure, Except.pure,
+    Except.ok.injEq] at upgraded
+  obtain ⟨_, -, _, -, ⟨_, _, _⟩, -, first, firstOk, moved, movedOk, _, -, _, -, _, -, updated,
+    updatedOk, sets, setsOk, lookahead, -, window, windowOk, rfl⟩ := upgraded
+  -- Between the cut and the draw, no step writes the window.
+  have kept : sets.ptcWindow = first.ptcWindow := by
+    have movedEq : moved.ptcWindow = first.ptcWindow := by
+      rw [(processConsolidations_fields movedOk).1]
+    rw [upgradeAttestingSets_frame setsOk, processEffectiveBalanceUpdates_frame updatedOk]
+    exact movedEq
+  have cut : ∀ position (lt : position < (preset.MIN_SEED_LOOKAHEAD.toNat + 2) *
+      preset.SLOTS_PER_EPOCH.toNat), ∀ member ∈
+        (first.ptcWindow (by decide)).elements[position].toList,
+      member ∈ ((pre.ptcWindow (by decide)).elements[position]).toList := by
+    intro position lt member seated
+    unfold IzarUpgrade.initial at firstOk
+    dsimp only at firstOk
+    split at firstOk
+    · cases firstOk
+      simp only [Serialization.Ssz.RootedVector.elements_ofVector, Vector.getElem_map] at seated
+      have taken : ∀ {m k : Nat} (v : Vector ValidatorIndex m) (n : Nat) (h : min n m = k),
+          member ∈ (Vector.cast h (v.take n)).toList → member ∈ v.toList := fun v n h listed => by
+        rw [Vector.toList_cast, Vector.toList_take] at listed
+        exact List.mem_of_mem_take listed
+      exact taken _ _ _ seated
+    · cases firstOk
+  obtain ⟨drawn, drawnOk, windowEq⟩ := bind_ok_iff.mp windowOk
+  simp only [pure, Except.pure, Except.ok.injEq] at windowEq
+  subst windowEq
+  intro _ committee listed member seated
+  obtain ⟨position, lt, rfl⟩ := Vector.mem_iff_getElem.mp (Vector.mem_toList_iff.mp listed)
+  simp only [Serialization.Ssz.RootedVector.elements_ofVector, Vector.getElem_ofFn] at seated
+  split at seated
+  · rw [size]
+    change member ∈ ((sets.ptcWindow _).elements[position]).toList at seated
+    rw [kept] at seated
+    exact inside (by decide) _ (Vector.mem_toList_iff.mpr (Vector.getElem_mem lt)) member
+      (cut position lt member seated)
+  · exact lt_size_of_initializePtcWindow (state := { sets with proposerLookahead := _ })
+      drawnOk _ (Vector.mem_toList_iff.mpr (Vector.getElem_mem lt)) member seated
+
+/-- An upgrade keeps the members of the window in the registry. -/
 private theorem ptcMembersInside_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (inside : PtcMembersInside pre.state) (ok : upgradeNext config checks pre = .ok post)
-    (early : post.val.fork < .izar) : PtcMembersInside post.val.state := by
+    (inside : PtcMembersInside pre.state) (ok : upgradeNext config checks pre = .ok post) :
+    PtcMembersInside post.val.state := by
   obtain ⟨fork, state⟩ := pre
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
@@ -180,28 +238,23 @@ private theorem ptcMembersInside_upgradeNext {pre : ForkedBeaconState preset}
     obtain ⟨root, -, upgraded⟩ := bind_ok_iff.mp upgraded
     obtain ⟨window, windowOk, onboarded⟩ := bind_ok_iff.mp upgraded
     obtain ⟨⟨builders, deposits, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
-    have before : Fork.glamsterdam < .pq := by decide
-    exact fun _ => lt_size_of_initializePtcWindow (.of_lt before _) (liftAccessor_ok.mp windowOk)
+    exact fun _ => lt_size_of_initializePtcWindow (liftAccessor_ok.mp windowOk)
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact fun _ committee listed => inside (by decide : Fork.glamsterdam ≤ .glamsterdam)
       committee listed
-  · obtain ⟨_, -, rfl⟩ := ok
-    exact absurd early (by dsimp only; decide)
+  · obtain ⟨_, upgraded, rfl⟩ := ok
+    exact ptcMembersInside_upgradeToIzar inside upgraded
 
-/-- **A slot that ends before Izar keeps the members of the window in the registry.** -/
+/-- **A slot keeps the members of the window in the registry, with its upgrades.** -/
 theorem PtcMembersInside.advanceSlotAcross {x y : ForkedBeaconState preset}
-    (inside : PtcMembersInside x.state) (early : y.fork < .izar)
+    (inside : PtcMembersInside x.state)
     (computed : Consensus.advanceSlotAcross config checks x = .ok y) :
     PtcMembersInside y.state := by
   obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp computed
-  have start : x.fork < .izar := Nat.lt_of_le_of_lt
-    (processUpgrades_fork_le (forked := ⟨x.fork, advanced⟩) upgrades) early
-  refine processUpgrades_induction (property := fun s : ForkedBeaconState preset =>
-    s.fork < .izar → PtcMembersInside s.state) ?_ (fun _ => ?_) upgrades early
-  · intro pre post held ok late
-    exact ptcMembersInside_upgradeNext (held (Nat.lt_trans post.property late)) ok late
-  · exact inside.advanceSlot (Nat.lt_trans start (by decide : Fork.izar < .pq)) slotOk
+  exact processUpgrades_induction (forked := ⟨x.fork, advanced⟩)
+    (property := fun s : ForkedBeaconState preset => PtcMembersInside s.state)
+    ptcMembersInside_upgradeNext (inside.advanceSlot slotOk) upgrades
 
 /-- A block keeps the members of the window in the registry. -/
 theorem PtcMembersInside.processBlock {engine : ExecutionEngine preset fork}
@@ -210,26 +263,24 @@ theorem PtcMembersInside.processBlock {engine : ExecutionEngine preset fork}
     PtcMembersInside after :=
   inside.of_kept (processBlock_ptcWindow computed) (frame_processBlock computed).registryGrows
 
-/-- **Before Izar, each step of a run keeps the members of the window in the registry.** -/
+/-- **Each step of a run keeps the members of the window in the registry.** -/
 theorem Step.ptcMembersInside {x y : ForkedBeaconState preset} (step : Step config checks x y)
-    (early : y.fork < .izar) (inside : PtcMembersInside x.state) : PtcMembersInside y.state := by
+    (inside : PtcMembersInside x.state) : PtcMembersInside y.state := by
   cases step with
-  | slot ok => exact inside.advanceSlotAcross early ok
+  | slot ok => exact inside.advanceSlotAcross ok
   | block engine signed due ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     exact inside.processBlock blockRun.processedOk
 
-/-- **Before Izar, a state that a run from genesis reaches has only validators in its committees.**
+/-- **A run keeps the members of the payload committees in the registry.**
 
-These are the payload timeliness committees of the window, from Gloas on. -/
-theorem Run.ptcMembersInside {g x : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (run : Run config checks g x) (early : x.fork < .izar) : PtcMembersInside x.state := by
+These are the payload timeliness committees of the window, at every fork from Gloas.
+
+A state before Gloas has no window, so a run from it needs nothing of its start. -/
+theorem Run.ptcMembersInside {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (start : PtcMembersInside x.state) : PtcMembersInside y.state := by
   induction run with
-  | nil =>
-    intro gloas
-    rw [genesis.phase0] at gloas
-    exact absurd gloas (by decide)
-  | snoc _ step ih =>
-    exact step.ptcMembersInside early (ih (Nat.lt_of_le_of_lt step.chainStep.fork_le early))
+  | nil => exact start
+  | snoc _ step ih => exact step.ptcMembersInside ih
 
 end EthLib.Consensus

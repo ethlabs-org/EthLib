@@ -432,6 +432,12 @@ The complete Izar state has the tag `.pq`, so from `.pq` the theorems ask that t
 Before `.pq` both statements say the same as the old ones.
 At the tag `.izar`, which no run from genesis reaches, the library still weighs the active validators.
 
+### The payload committees name only validators
+
+`Run.ptcMembersInside` (`Proofs/Transition/PtcMembers.lean`) holds at every fork from Gloas.
+The draw reads the validator of each candidate, so it needs no fact on the attesting sets that give the candidates from the tag `.pq` on.
+The upgrade keeps the committees of the epoch before, each cut to its first `PTC_SIZE_IZAR` members, and draws the others again.
+
 ### The bound on the payment of a withheld block
 
 `Execution.slotPaymentWeight_le_of_withheld_endCommittees` and `Execution.slotPaymentNotReleased_of_withheld` (`Proofs/ForkChoice/BuilderWithhold.lean`) also hold for a run that starts from Izar on.
