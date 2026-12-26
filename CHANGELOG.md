@@ -9,6 +9,56 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, a top-level EIP-2935 read without authorizations, from the state before a transaction of an accepted block, agrees with BLOCKHASH for each written ancestor up to 256 blocks old ([#7381](https://github.com/ethereum/EthLib/pull/7381)).
+  `HistoryStorage.opening_of_reaches` (new, `Execution/Proofs/Blocks/SystemCall/HistoryTransition.lean`) derives the stored hashes from accepted blocks from Pectra and before Glamsterdam.
+  It needs an ordered history, the installed code, block numbers below `2^256`, `BlockApart` (assumed: no frame or authorization outputs other code with the hash of the history code) and `NoOtherSystemWrite`, which excludes other nonstatic history calls by the system address.
+  The resulting `HistoryStorage.Opening` also shows that the state before each transaction keeps the history of the opening (`HistoryStorage.SameHistory`).
+  `HistoryStorage.Opening.response_eq_blockHash` (new, `Execution/Proofs/Blocks/SystemCall/HistoryAgreement.lean`) gives the returned bytes for a direct read from such a state in the block environment.
+  The caller is not the system address and sends a 32-byte big-endian block number, no value, no authorizations and at least 5,000 gas.
+  The call targets the history address for both code and storage, and its precompile table maps that address to itself.
+  The same file covers older hashes through 8191 blocks, unwritten slots during activation and the revert outside the contract window.
+  Existing theorem statements stay the same.
+  Proofs that unfold `CallGood`, `CreateGood`, `FramesKeepCode` or `BodyApart` may also need to unfold `CallGoodOn`, `CreateGoodOn`, `FramesKeepCodeOn` or `BodyChecks`, respectively.
+
+- In Lean, callers can derive both Gloas removals from the latest valid hash of an invalid reply, without supplying the first invalid root ([#7380](https://github.com/ethereum/EthLib/pull/7380)).
+  `OptimisticStore.AncestorClosed.firstInvalidPayload_eq_find?_payloadChain` (new, `Consensus/Proofs/ForkChoice/OptimisticSync.lean`) shows that the Gloas walk returns the first root of the payload chain whose bid builds on the hash, skipping each parent whose payload its child did not build on.
+  `OptimisticStore.Interleaved.removals_of_invalid_reply` (new, `Consensus/Proofs/ForkChoice/OptimisticInterleave.lean`) shows that the fork choice handler and the optimistic store then remove at that root, or at the reported block when no root builds on the hash.
+  `OptimisticStore.Interleaved.root` (new, same file) shows that each block of the fork choice store sits at its own root.
+
+- In Lean, callers can apply the RPC theorems for valid views to the chain view of a reachable Engine node (`Node.valid_of_chainView`, new, `Engine/Proofs/Node/ValidView.lean`) ([#7379](https://github.com/ethereum/EthLib/pull/7379)).
+  The starting block must have its active fork, and its state must match the state root in its header.
+  The node must know no block under the starting block's parent hash.
+  The view is valid with or without the proof of work check, since every later block is from Paris.
+  `ancestors_eq_take_of_le` and `ancestors_parentHash_eq_take` (new, `Engine/Proofs/ForkchoiceUpdated.lean`) relate walks of different fuel, and a walk to the walk from a parent.
+
+- In Lean, a timely payload stays in the chain of an honest proposal two slots after its block, whatever the proposer of the slot between does ([#7377](https://github.com/ethereum/EthLib/pull/7377), part of [#6515](https://github.com/ethereum/EthLib/issues/6515)).
+  `ProposalAt.payload_included_of_next_slot_votes` (new, `Consensus/Proofs/ForkChoice/BuilderRevealNextSlot.lean`) says that the proposal builds on the block and its payload, or on a block of the slot between that does.
+  It assumes that the heads of the honest voters of the slot between, and the head of the proposer, go through the block.
+  EthLib does not derive these heads.
+  If the block's empty node is viable, the stake of these voters must cover its weight, including any proposer boost it receives.
+  `ProposalAt.latestNode_full_of_next_slot_votes` (new, same file) shows that the proposer counts each of these votes for the full node or for a node below it.
+  `ProposalAt.currentSlot`, `VoteAt.latestNode_at_proposal` and `not_epoch_lt_of_lt_next` (`Consensus/Proofs/ForkChoice/BuilderReveal.lean`) are now public.
+  `head_eq_full_or_child_of_isAncestor_full` (new, same file) shows that a head above the full node of the previous slot is that node or a child built on it.
+  No existing statement changes.
+
+- In Lean, callers can tell when any fork choice store computes a head and which error it returns on failure ([#7374](https://github.com/ethereum/EthLib/pull/7374)).
+  `Store.getHead_ok_iff` and `Store.getHead_eq_error_iff` (new, `Consensus/Proofs/ForkChoice/HeadFailure.lean`) hold at every fork.
+  They require weights and tiebreakers only for the viable children that the walk compares.
+  `Store.HeadPath` and `Store.HeadFailure` (new, `Consensus/Proofs/ForkChoice/Head.lean`) describe the walk and its first error.
+  `Store.getHeadFrom_eq_error_iff` and `Store.heaviestChild_eq_error_iff` (new, same file) give the error of one walk and of one comparison over any list of nodes.
+  From Gloas, `getHead_eq_error_of_missing_payload_votes` (new, `Consensus/Proofs/ForkChoice/HeadTotality.lean`) gives the head error at a block of the previous slot that the walk reaches.
+  It needs a viable full node and a store without the payload timeliness votes of the block; stores that the handlers build always hold them.
+  `payloadAttestationDataResponse_internal_iff` (new, `Consensus/Proofs/BeaconApi/ValidatorData.lean`) shows that the payload attestation data response gives code 500 exactly when the fork is Gloas or later and the head fails.
+
+- In Lean, from Fulu, the theorems on served columns also cover runs that remove invalid payloads at any point ([#7371](https://github.com/ethereum/EthLib/pull/7371)).
+  `Store.ReachableWithSourcesAndRemovals` (new, `Consensus/Proofs/ForkChoice/InvalidPayloadRuns.lean`) is such a run, with allowed sources for each data check.
+  `Store.ReachableWithSourcesAndRemovals.sampled_of_block` and `Store.ReachableWithSourcesAndRemovals.sampled_of_serveColumnsByRange` (new, `Consensus/Proofs/ReqResp/ColumnServingReachable.lean`) keep the premises of [#7320](https://github.com/ethereum/EthLib/pull/7320) and read the store after the run.
+  For each item served by range, some allowed sources also sampled its index.
+  From Gloas a removal can keep a block and drop its payload, so the store must still hold the verified payload of each listed block.
+  A removal keeps a verified payload only with its block (`isPayloadVerified_of_onInvalidPayload`, new, `Consensus/Proofs/ForkChoice/Optimistic.lean`, and `Store.ReachableWithInvalidPayloads.known_of_isPayloadVerified`, new, `Consensus/Proofs/ReqResp/ColumnServingReachable.lean`).
+  From Gloas the state of each kept block but the anchor block holds the bid of that block (`Store.ReachableWithInvalidPayloads.blockState_latestBid`, new, `Consensus/Proofs/ForkChoice/InvalidPayloadRuns.lean`).
+  `Store.ReachableWithInvalidPayloads.known_of_blockState`, `Store.ReachableWithSources.reachableWithSourcesAndRemovals` and `Store.ReachableWithSourcesAndRemovals.reachableWithInvalidPayloads` (new, same file) complete the API of these runs.
+
 - In Lean, from Glamsterdam, a builder deposit that carries the builder prefix, names the key of a known builder and succeeds changes only that builder.
   Its balance grows by the amount.
   A builder that has exited with no balance gets the withdrawable epoch of the current epoch plus `MIN_BUILDER_WITHDRAWABILITY_DELAY`, and any other builder keeps its epoch (`processBuilderDepositRequest_known_eq`, new, `Consensus/Proofs/Transition/BuilderRequests.lean`, [#7376](https://github.com/ethereum/EthLib/pull/7376)).
@@ -7448,6 +7498,8 @@ Not yet released.
 
 ### Additions
 
+- In Python, `ethlib.consensus.api_chain_event_batches` returns the Beacon API events between successive step counts of one fork choice replay.
+  Each count must exceed the previous one and be at most the number of steps.
 - In Lean, `Message.boundedReceipts` (new, `Execution/Network/Message.lean`) builds a Receipts answer from the request ID, first index, block hashes and stored lists ([#7365](https://github.com/ethereum/EthLib/pull/7365)).
   It cuts the answer with `splitReceiptPrefix` (new, `Execution/Network/Receipts.lean`), a bisection that stops where the next block or receipt would overflow.
   From eth/70 the answer passes `receiptsResponse`, so only its last list can be partial.
@@ -7534,6 +7586,8 @@ Not yet released.
   `FlatState.keyHash` (new, same file) is the hash of an address or of a slot key, and `FlatState.underHashes` (new, same file) puts a map under such hashes.
   No existing statement changes.
 
+- In Lean, `servesCodes` (new, `Execution/Network/Snap.lean`) checks a GetByteCodes answer against the codes that the node holds.
+  If each stored code hashes to its key, the requester accepts the codes of such an answer (`codesAnswer_of_servesCodes`, new, `Execution/Proofs/Network/Snap.lean`).
 - In Lean, `servesAccessLists` (new, `Execution/Network/Snap.lean`) says whether the entries of a BlockAccessLists answer follow the rule of GetBlockAccessLists, on eth/71 and on snap/2 ([#7332](https://github.com/ethereum/EthLib/pull/7332)).
   It reads the access lists that are available at the node, by block hash.
   `accessListsWanted` (new, same file) gives the entries that a request asks for.
@@ -7783,11 +7837,24 @@ Not yet released.
   Without it the theorem would be false: a later block then runs a precompile over a delegation, which the transition follows.
   `checkBlock_simulateBlock` (same file) holds for either flag, and so do `processTransaction_gasUsed_of_glamsterdam`, `processTransaction_blockGas_execution_le_of_lt` and `processTransaction_blockGas_state_of_lt` (`Execution/Proofs/Transactions/Process.lean`) and `processTransaction_blockGas_execution_le_of_glamsterdam` and `processTransaction_blockGas_state_le_of_glamsterdam` (`Execution/Proofs/Transactions/StateGas.lean`); their old callers still type-check.
   The other theorems about `simulateBlock` and `fillCall` in `Execution/Proofs/Rpc/SimulateBlocks.lean` and `Execution/Proofs/Rpc/SimulateCalls.lean` take the flag as one more argument, and `simulateBlocks_forall` and `simulateBlocks_mem_exists` quantify over it.
-  `WarmAtFirstFrame` (`Execution/Proofs/Transactions/Process.lean`) takes the transaction environment after the chain, and states the delegate that joins with `delegateOf`; `mem_accessedAddresses_prepareFirstFrame_iff` (same file) passes `message.txEnv`, and `mem_accessedAddresses_and_warm_of_warmAtFirstFrame` and `processTransactionWith_inv_of_warmAtFirstFrame` (`Execution/Proofs/Transactions/AccessListWarm.lean`) pass the message's and the run's environment.
+  `WarmAtFirstFrame` (`Execution/Proofs/Transactions/Process.lean`) takes the transaction environment after the chain ID, and states the delegate that joins with `delegateOf`; `mem_accessedAddresses_prepareFirstFrame_iff` (same file) passes `message.txEnv`, and `mem_accessedAddresses_and_warm_of_warmAtFirstFrame` and `processTransactionWith_inv_of_warmAtFirstFrame` (`Execution/Proofs/Transactions/AccessListWarm.lean`) pass the message's and the run's environment.
   The hypothesis `runs` of `runTransactionWith_inv_of_firstFrameInputs` (same file as the first) gains one more argument, `message.txEnv` equal to the environment of the run, after the reservoir; a caller's `runs` takes it, as `processTransactionWith_inv_of_warmAtFirstFrame` does.
   `txEnv_transactionMessage` (new, same file) states that environment.
   `runTransaction_unfold` (`Execution/Proofs/Transactions/Unfold.lean`), `runTransaction_eq_ok_iff` and `runTransaction_state_error_cases` (`Execution/Proofs/Transactions/Process.lean`) set the new field of the transaction environment from the lifted rules; the anonymous environments in `processTransaction_gasUsed`, `processTransaction_gasUsed_of_lt_london` and `processTransaction_gasUsed_of_london_of_lt_pectra` (same file) end with `false`.
   The regression test `test_precompile_runs_again_after_delegation` (`bindings/python/tests/rpc/test_simulate.py`), reported by trackoor (fuzzing, https://ucsbplse.github.io/), checks both calls of the issue, and `test_moved_precompile_follows_delegation` (same file) checks a moved precompile.
+
+- In Lean, an Engine node stores the builder's blobs, commitments and proofs with the first build under a payload ID ([#7382](https://github.com/ethereum/EthLib/pull/7382)).
+  `BuildChoices` (`Engine/BuildPayload.lean`) gains a `bundle` field that defaults to an empty bundle.
+  Use named fields or pass a fourth argument to the constructor, and add a fourth field to positional patterns.
+  `BlobsBundle` moves from `Engine/GetPayload.lean` to `Engine/BuildPayload.lean` and remains available through the original import.
+  `Node.payloadStore_of_buildPayloadOnChain` (new, `Engine/Proofs/Node/Proposal.lean`) shows that a fresh ID holds the build with the builder's bundle.
+  `Node.getPayloadStep_of_buildPayloadOnChain` (new, same file) gives, from version 3, that exact bundle or its validation error, for a version that accepts the fork, a payload form and a value under 2^256.
+  The build's requests pass the check for their fork (`requestsFitFork_of_buildPayload`, new, `Engine/Proofs/BuildPayload.lean`).
+
+- In Lean, the theorems on served columns take a run that may remove invalid payloads ([#7371](https://github.com/ethereum/EthLib/pull/7371)).
+  `Store.ReachableWithSourcesAndRemovals.sampled_of_block` and `Store.ReachableWithSourcesAndRemovals.sampled_of_serveColumnsByRange` (`Consensus/Proofs/ReqResp/ColumnServingReachable.lean`) replace the theorems of the same suffix on `Store.ReachableWithSources`.
+  Call them on `reached.reachableWithSourcesAndRemovals` for a run with allowed sources.
+  The conclusion of the range theorem also has `item.index ∈ sources.sampled item.blockRoot` before the sidecar, so add one name to patterns that take it apart.
 
 - `accountRangeOfState_ok` (`Execution/Proofs/Network/SnapServing.lean`) takes the state explicitly and no longer assumes that it has a root ([#7364](https://github.com/ethereum/EthLib/pull/7364)).
   Drop the root argument from callers.

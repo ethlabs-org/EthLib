@@ -3346,6 +3346,32 @@ So `HistoryStorage.framesKeepCode` holds under every lawful meter: the one-count
 From Cancun onward, every slot at or above 16382 reads 0 in every state that a chain reaches from a state where the contract holds its code and that property.
 `BeaconRoots.framesKeepCode` covers every lawful gas meter.
 
+### History reads and BLOCKHASH
+
+From Pectra and before Glamsterdam, `HistoryStorage.opening_of_reaches` (`Execution/Proofs/Blocks/SystemCall/HistoryTransition.lean`) derives the contents of the history slots after the opening calls of an accepted block.
+It starts from a chain with `HistoryOk` and the EIP-2935 code installed under its hash.
+Each block must pass its transition, have a number below `2^256` and meet `BlockApart` for that code.
+It assumes that no frame or authorization outputs other code with its hash, a Keccak-256 collision.
+The ring bound alone does not exclude a second write to the slot of the parent.
+So `NoOtherSystemWrite` excludes nonstatic calls by the system address at the history contract in the beacon call, transactions and request calls, including nested frames.
+It is an assumption: such a call needs code or a key at the system address.
+Ordinary reads are allowed.
+The state before each transaction keeps the code and storage of the opening (`SameHistory`).
+
+In block `n`, `HistoryStorage.Opening.response_eq_blockHash` (`Execution/Proofs/Blocks/SystemCall/HistoryAgreement.lean`) proves agreement for written ancestors from `n - 1` through `n - 256`.
+The direct call is a top-level call without authorizations, in the block environment, from a state with that code and storage.
+The state before each transaction is such a state.
+The theorems do not cover the state after the purchase of gas, a call with authorizations or a nested call.
+A caller other than the system address sends the block number in 32 big-endian bytes, no value and no authorizations, with at least 5,000 gas.
+The call targets the history address for both code and storage, and its precompile table maps that address to itself.
+
+The first block of the run writes only its parent hash.
+An earlier number in range returns the initial word of its slot, zero if the slot started empty.
+BLOCKHASH still reads its own window during this fill.
+For written ancestors from `n - 257` through `n - 8191`, the call returns the hash and BLOCKHASH gives 0.
+The write for `n - 1` reuses the slot of `n - 8192` when that number exists.
+For a number that old or older, or at least `n`, the call reverts with no output and BLOCKHASH gives 0.
+
 ### SHA-256 precompile
 
 The precompile reuses the SHA-256 of the cryptography layer, so its theorems are about the gas and the failure.
@@ -6194,11 +6220,12 @@ At Fulu the handler of blocks runs the data check on the sampled columns, and fr
 So at Fulu each block of the store but the anchor block has passed that check.
 From Gloas each block whose payload the store has verified has passed it.
 For such a block with blobs, some allowed sources returned a valid sidecar of each column that they sample for it.
-`Store.ReachableWithSources.sampled_of_block` (`Consensus/Proofs/ReqResp/ColumnServingReachable.lean`) states this, and leaves the anchor block out at every fork.
-Its proof uses that a reachable store verifies a payload only for a known block (`Store.Reachable.known_of_isPayloadVerified`, same file).
+`Store.ReachableWithSourcesAndRemovals.sampled_of_block` (`Consensus/Proofs/ReqResp/ColumnServingReachable.lean`) states this, and leaves the anchor block out at every fork.
+Its run may also remove invalid payloads (`Store.ReachableWithSourcesAndRemovals`, `Consensus/Proofs/ForkChoice/InvalidPayloadRuns.lean`).
+Each run with allowed sources is such a run (`Store.ReachableWithSources.reachableWithSourcesAndRemovals`, same file).
 
-`Store.ReachableWithSources.sampled_of_serveColumnsByRange` (`Consensus/Proofs/ReqResp/ColumnServingReachable.lean`) is about the items that `serveColumnsByRange` names.
-For each item, some allowed sources returned a valid sidecar of that block, with the index of the item.
+`Store.ReachableWithSourcesAndRemovals.sampled_of_serveColumnsByRange` (`Consensus/Proofs/ReqResp/ColumnServingReachable.lean`) is about the items that `serveColumnsByRange` names.
+For each item, some allowed sources sampled the index of the item and returned a valid sidecar of that block with that index.
 The premises read only the listed blocks in the range of the request.
 Each of them must be a block of the store with blobs, at the listed slot, and not the anchor block.
 From Gloas the store must also have verified its payload.
@@ -6212,6 +6239,15 @@ A node whose custody count grows SHOULD set its earliest available slot to the s
 Its older sources sample fewer columns.
 The premise reads every allowed source of the run, so it holds only if they return no column for a later listed block.
 
+Both theorems read the store after the last step of the run, after any removal.
+
+From Gloas the store can remove an invalid payload and keep its block.
+The block alone gives no evidence of a data check.
+The store must still hold a verified payload for each listed block in range.
+A removal cannot leave a verified payload without its block (`Store.ReachableWithInvalidPayloads.known_of_isPayloadVerified`, `Consensus/Proofs/ReqResp/ColumnServingReachable.lean`).
+When the store accepts the envelope of such a block, it checks the sampled columns against the bid in the state at that root.
+For a block other than the anchor, this is the bid of the block that the store keeps at that root (`Store.ReachableWithInvalidPayloads.blockState_latestBid`, `Consensus/Proofs/ForkChoice/InvalidPayloadRuns.lean`).
+
 So a node that keeps what it gets has each sidecar that such an answer names.
 EthLib does not model the storage of a node, so no theorem says that the node keeps them.
 The [Fulu networking text](https://github.com/ethereum/consensus-specs/blob/2c9db45badf116acf6b96fb256cdeb47c04a9b1a/specs/fulu/p2p-interface.md#datacolumnsidecarsbyrange-v1) asks this of a client for a range of recent epochs.
@@ -6221,7 +6257,7 @@ It says that "Clients MUST keep a record of data column sidecars seen on the epo
 At Fulu the list has exactly the blocks of that chain above the anchor block that have blobs, each at its slot.
 From Gloas it has exactly those of them whose payload is part of the chain.
 Whether a list has a block whose payload the chain skipped is the choice of the caller, and this list has none.
-`Store.ReachableWithSources.sampled_of_serveColumnsByRange` covers such a block too, once the store has verified its payload.
+`Store.ReachableWithSourcesAndRemovals.sampled_of_serveColumnsByRange` covers such a block too, once the store has verified its payload.
 From Gloas, when the fork choice node has a full payload, the theorem needs that payload verified, as a full head has (`isPayloadVerified_of_getHead`, `Consensus/Proofs/ForkChoice/Head.lean`).
 The theorem on the list needs an anchor block that is not after the anchor state.
 The theorem on the chain needs this too (`Store.Reachable.getAncestorRoots_chain`, `Consensus/Proofs/ReqResp/ServingReachable.lean`).
@@ -6234,7 +6270,7 @@ At Fulu no handler checks the columns of the anchor block.
 From Gloas the handler of envelopes checks them against the bid in the anchor state, and no premise ties that bid to the anchor block.
 No theorem covers the columns that a node backfills below the anchor block, or adds to older blocks when its custody count grows.
 A store holds the blocks of one fork, so no theorem covers a chain that crosses from Fulu into Gloas.
-Nor does one cover a store after the removal of an invalid payload (`Store.ReachableWithInvalidPayloads`, `Consensus/Proofs/ForkChoice/InvalidPayloadRuns.lean`).
+`Store.Reachable.getAncestorRoots_columnBlocks` takes a run without removals, so no theorem gives the list of the chain of a store after a removal.
 No theorem says that the slot in a returned sidecar is that of the item.
 At Fulu the root of its header is that of the block, which fixes the slot up to a SHA-256 collision.
 From Gloas the data check reads neither the slot nor the root that a sidecar names.
@@ -6785,6 +6821,9 @@ The envelope route charges exits two rates per epoch and lets deposits and the c
 This route charges exits and consolidations alike as departures, four times each over the window, and charges no deposits, so it keeps the validators waiting at `x` in its excess, and the theorem bounds them by no churn.
 The drop also stays in the excess, since the inactivity leak and penalties lower effective balances outside any churn.
 The theorem keeps the premise that each justified set is an active set of a run from `x`, so it does not take the sets from the chain.
+The 23.3% of `source_safety_of_weakSubjectivityPeriod_of_guard` is what remains with no excess, and its excess includes a loss budget.
+By an estimate outside Lean, that budget makes the conclusion say nothing on mainnet at any stake, far earlier than the Electra window condition allows from `2^23` ether of total active balance.
+The Casper FFG section gives the figures.
 
 `departure_charges_le_funded_window` (`Consensus/Proofs/DirectSafety/IntervalBounds.lean`) derives `consolidationCap` instead of assuming it.
 It applies `departure_charges_le_window_from` with a cap computed from the funded window, a bound on the active balance.
@@ -9096,6 +9135,17 @@ The caller then runs `Store.onInvalidPayload` for that hash, which handles the z
 The Gloas guide says so, and before Gloas the unit itself is then the first invalid block, which the store does not hold.
 A status outside the three of the guide counts as an error, a choice of EthLib, so it never invalidates a payload.
 The caller runs the import, the rejection and the invalidation; no theorem relates the action to the handlers.
+
+From Gloas, `OptimisticStore.Interleaved.removals_of_invalid_reply` takes the latest valid hash of an invalid reply.
+It assumes that the anchor block sits at or before the slot of the anchor state, and that the anchor state names hashes of the anchor's bid.
+The fork choice store must hold the reported block, and the hash must not name the payload of that block.
+The first invalid root is then the first root of the block's payload chain whose bid builds on the hash, or the block itself when there is none.
+The fork choice handler removes at that root, both removals succeed there, and the stores stay interleaved.
+The caller still identifies the block that the reply concerns.
+A null hash at envelope import is the case of the rejection above, and runs neither removal.
+The theorem does not check the execution verdict.
+The removals follow only the chain of the reported block, so another block whose bid names the same payload keeps it until a reply concerns that block.
+
 From Gloas a builder of an optimistic node submits no bid; `mayBuilderSubmitBid_eq_ok_iff` shows that its node lets it bid exactly when the node is not optimistic.
 The rule restricts bids, not the builder domain, since a builder also signs its envelope under that domain and the guide forbids only the bid.
 
@@ -9163,6 +9213,10 @@ For a block in the store, when every known block sits at a later slot than its k
 Otherwise take the nearest block of the chain that builds on the hash.
 `firstInvalidPayload_of_chain_full` shows that the walk returns the earliest block, from that block on, whose payload the chain builds on.
 `firstInvalidPayload_of_chain_empty` shows that, when the chain builds on no such payload, the walk returns its starting candidate, the block itself.
+With ancestor closure, linked bids and each known parent below its child, `AncestorClosed.firstInvalidPayload_eq_find?_payloadChain` states the walk as a search of the payload chain of the optimistic store.
+The walk returns the first root of that chain, from the block down, whose bid builds on the hash, and none when no root does.
+`payloadChain_links` shows that on that chain each bid builds on the payload of the next root, so the root returned builds on the payload that the hash names, and is its child when that payload is on the chain, as the Gloas guide asks.
+A block whose child was built without its payload is skipped, since it builds on the same payload as that child.
 `onInvalidPayload_of_gloas_self`, `onInvalidPayload_of_gloas_unnamed`, `onInvalidPayload_of_gloas_parent` and `onInvalidPayload_of_gloas_full_parent` give the removal for a latest valid hash.
 `onInvalidPayload_eq` shows that, at every fork, an invalid payload leaves the store as it was or applies the removal of its fork.
 `Linked.onInvalidPayload` shows that the removal keeps the store linked at every fork.
@@ -10468,6 +10522,18 @@ One part of it can be large: the losses include the inactivity leak, which no ch
 `source_safety_of_weakSubjectivityPeriod_of_guard` (same file) puts the loss budget in place of the losses, under `aprioriGuardAt` at `high + 1`, the guard of the window through `high + 2`, where `high` is the later finalized epoch.
 The guard is one epoch longer than the events, because the last step that the events read may end in epoch `high + 2`: each run is cut after that step.
 `source_safety_of_weakSubjectivityPeriod_before_electra_of_guard` does the same before Electra.
+The loss budget charges an inactivity leak in every epoch from `x`, so its leak part grows with the square of the window.
+Let `H` count the epochs from that of `x` to one past the later finalized epoch, both included, and `T` be the total active balance at `x`.
+On mainnet each margin from Electra or Gloas with this budget or its flagged form then has an excess of at least `14 * sum_(t < H+2) 4 (t+1) T / 2^26`, in Gwei with each quotient rounded down.
+The excess counts the budget twice, and the budget counts the penalties seven times on mainnet, hence 14.
+The 4 is `INACTIVITY_SCORE_BIAS` ([Altair](https://github.com/ethereum/consensus-specs/blob/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs/altair/beacon-chain.md#inactivity-penalties)), and `2^26` is that bias times the `2^24` of `INACTIVITY_PENALTY_QUOTIENT_BELLATRIX` ([Bellatrix](https://github.com/ethereum/consensus-specs/blob/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs/bellatrix/beacon-chain.md#rewards-and-penalties)).
+Such a margin says nothing once its excess reaches 35% of `T`, since `3 SAFETY_DECAY` is 30 ([Phase 0](https://github.com/ethereum/consensus-specs/blob/36888ee87b0faa6ad7804b017a0184e8e6e6a1c6/specs/phase0/weak-subjectivity.md#configs)) and the unslashed stake is at most `T`.
+So by an estimate outside Lean, each such margin says nothing from an `H` of 914 on at the latest, at any stake.
+The budget also counts the exit churn of the epochs after the exit queue at `x`, up to a withdrawal delay before the window ends.
+As an example with that churn, take a million keys, inactivity scores of zero, no balance below the effective balance, no pending partial withdrawals and an exit queue of 200 epochs with no exit balance left, at 34 to 44 million ether.
+There `source_safety_of_weakSubjectivityPeriod_of_guard` says nothing once `H` passes about 855.
+Its window condition allows an `H` of at least 3276 once the total active balance is at least `2^23` ether: `le_computeWeakSubjectivityPeriodElectra_mainnet` gives at least 3532 epochs, less the withdrawal delay of 256.
+No theorem in Lean states the bound on the excess or the figures 914, 855 and 730.
 The envelope rate is the activation and exit churn plus the consolidation rate of the funded window, so its part above `c` is the growth of the balance churn over the window.
 The pending deposits charge the same activation and exit churn of the funded window per epoch.
 The funded window adds `MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT` of deposits per epoch to the stake at `x`, so that part stays small.
@@ -10565,7 +10631,10 @@ Each of the six churns adds at most one increment of rounding, and `3 c` is at m
 On mainnet the Gloas envelopes bound the Electra ones, so the Electra churns add nothing.
 `source_safety_of_weakSubjectivityPeriod_gloasEnvelope_mainnet` (same file) is the margin on mainnet with this bound in the excess; it keeps the losses, the carries, the credits and the consolidation charge of the events.
 `source_safety_of_weakSubjectivityPeriod_gloasEnvelope_mainnet_of_guard` (same file) also puts the flagged loss budget in place of the losses, under the same flagged guard and registry bound.
+The flagged budget counts the larger exit churn of EIP-8061, so this margin says nothing on shorter windows.
+In the same example, it says nothing once `H` passes about 730.
 The funded window adds the deposit cap with the flag, 256 ether on mainnet, of deposits per epoch to the stake at `x`, so the rate term grows with the square of the window.
+The next estimate is for `source_safety_of_weakSubjectivityPeriod_gloasEnvelope_mainnet`, which keeps the losses of the events, not for the guarded form.
 An estimate outside Lean at 34 million ether, with a period of 1569 epochs and 1313 epochs of churn, takes every term of the excess.
 It assumes no inactivity leak, a balance above the effective balance of 0.1% of the stake, 2500 ether of pending activations, 12 ether of rewards per epoch and one churn of each queue in the carries and the exit cohort.
 Then, from the drift bound rather than the period theorem, which always takes off two thirds of the excess, the drift stays within `3 SAFETY_DECAY / 200` of the stake for about 1278 of the 1313 epochs of churn, and the excess at the end of the period is about 0.40% of the stake.
@@ -10948,7 +11017,21 @@ A build that fails stores nothing, so a request for its ID answers `-38001`, alt
 From Glamsterdam, a build also gives its block access list: the RLP form of the list that the run of its body records.
 `blockAccessList_of_buildPayload` (`Proofs/BuildPayload.lean`) shows that the header of the built block commits to that list.
 The update stores a build at every fork.
-The stored build has no blobs, so a request from version 3 fails for a build with blob transactions.
+
+The node stores the bundle that the builder supplies with its transactions.
+The bundle defaults to empty, and the builder of the Python export still supplies no transactions.
+For a fresh ID, `payloadStore_of_buildPayloadOnChain` (`Proofs/Node/Proposal.lean`) shows that a successful build on the known valid head of the update is stored with that bundle.
+From version 3, the node checks the bundle when it serves the payload.
+`getPayloadStep_of_buildPayloadOnChain` (same file) gives that response.
+The requested version must accept the fork, the block must have a payload form and its value must fit in 256 bits.
+The build itself gives requests that fit the fork (`requestsFitFork_of_buildPayload`, `Proofs/BuildPayload.lean`).
+If the bundle passes the count, hash and KZG checks with the supplied setup, the node returns that exact bundle.
+`getPayload_bundle` and the proof count lemmas then give the hash order and the counts of that bundle.
+If a check fails, the request returns the corresponding bundle error and leaves the build in place.
+The source requires the node to return a matching bundle, while EthLib leaves the bundle to the builder and checks it only on retrieval.
+No theorem shows that a builder's bundle passes the check.
+A builder whose bundle does not match its transactions gets the error for that ID.
+
 `newPayloadStep_of_getPayloadStep` (`Proofs/Node/Proposal.lean`) composes the update, the request for its payload ID and `engine_newPayload` into one `VALID` answer, with the payload's own hash.
 The payload sits on the head of the update, and carries the timestamp, the RANDAO mix, the withdrawals, the parent beacon block root and the slot of its attributes.
 The theorem asks that the node be consistent, with each known block under its own hash and sound totals of proof of work.
@@ -10998,6 +11081,16 @@ Such a node has a view under any network ID and trusted setup (`chainView_isSome
 These theorems assume that the last node they read knows no block under the parent hash of its starting block.
 The node records a block only when it knows its parent, so a block under that hash would close a cycle of block hashes, which EthLib cannot rule out without an assumption on Keccak.
 The assumption also excludes a starting block whose header hash is its own parent hash, as `chainView_of_ofAnchor` does.
+
+Suppose also that the starting block has its active fork and its state matches the state root in its header.
+Then the view satisfies `ChainView.Valid` under either seal setting (`Node.valid_of_chainView`, `Engine/Proofs/Node/ValidView.lean`).
+The node validates each later canonical block on the last 255 blocks of the chain up to its parent, or all of them if fewer.
+BLOCKHASH reads only the 256 most recent blocks ([Yellow Paper](https://github.com/ethereum/yellowpaper/blob/efc5f9a1f356cba376c978eedb63cb0363c2aa85/Paper.tex), Appendix H.2), and those 255 blocks give all 256 hashes.
+Every block that the node validates is from Paris.
+From Paris, the transition and the body give the same results on the full prefix that the view uses, and the seal check reads nothing.
+This also covers a payload that the node first accepts and later validates when a forkchoice update changes the head.
+The RPC theorem `Valid.stateRoot_eq` therefore applies to every canonical record, including the starting block.
+
 Step 4 of payload validation asks that validation be idempotent: a payload answered `VALID` never becomes `INVALID`, nor the reverse.
 Each step keeps every block that the node knows as valid or invalid, and the configuration (`newPayloadStep_lookup`, `forkchoiceUpdatedStep_lookup`, `newPayloadStep_config`).
 So every node that the steps reach from a node keeps them too (`Reachable.lookup`, `Reachable.validPostState`, `Reachable.invalid`, `Reachable.config`).
@@ -12487,9 +12580,28 @@ The viable tree or the first comparison at the justified block decides: a deeper
 `getWeight_ok_iff_of_lt_gloas` (same file) states exactly when a weight is computed before Gloas.
 `Store.getCurrentSlot_ok_iff` (`Consensus/Proofs/ForkChoice/Store.lean`) states exactly when the store has a current slot: the store time is not before genesis and the slot duration is positive.
 The slot is then the time since genesis divided by the slot duration, rounded down.
-No theorem states exactly when `getHead` fails from Gloas.
+
+At every fork, `Store.getHead_ok_iff` and `Store.getHead_eq_error_iff` (`Consensus/Proofs/ForkChoice/HeadFailure.lean`) state exactly when `getHead` succeeds on any store, and which error it returns otherwise.
+The head computation first builds the viable tree and returns any error of that step.
+From Gloas, an empty tree gives the empty node of the justified block without computing the vote tally.
+Otherwise the walk starts at the pending node of that block.
+It succeeds exactly when every viable child it compares has a weight and a tiebreaker.
+
+`Store.HeadPath` (`Consensus/Proofs/ForkChoice/Head.lean`) follows the chosen child of each successful comparison while the rank falls.
+On an arbitrary list of nodes the walk can also fail when it lists the children or checks the rank of its choice.
+Building the viable tree already checks both at every node the walk can reach.
+At each such node EthLib checks the viable children in order, the weight before the tiebreaker of each child.
+`Store.HeadFailure` (same file) gives the tree error or the first error in that order.
+From Gloas, a comparison on the walk can read keys that the first comparison never reads.
+For instance, a viable full child from the previous slot weighs zero.
+If the walk compares that child, its tiebreaker needs the entry for the payload timeliness votes (`getHead_eq_error_of_missing_payload_votes`, `Consensus/Proofs/ForkChoice/HeadTotality.lean`).
+The theorem allows earlier successful comparisons on the walk, but no theorem exhibits a store where the first comparison succeeds and a later one fails.
+A store that the handlers build always holds that entry for each known block (`Store.Reachable.payloadTimelinessVote_isSome`, `Consensus/Proofs/ForkChoice/StoreEntries.lean`).
+
+The payload attestation data response gives code 500 exactly when the fork is Gloas or later and `getHead` fails (`payloadAttestationDataResponse_internal_iff`, `Consensus/Proofs/BeaconApi/ValidatorData.lean`).
+
 `processSlots_ok_iff` (`Consensus/Proofs/Transition/StateTransition.lean`) reduces the success of `processSlots` to that of its slot steps, but no theorem states exactly which states make a slot step fail.
-So no theorem states exactly which stores make the two answers refuse with code 500.
+So for ordinary attestation data the condition for code 500 still depends on the success of those steps.
 `produceAttestationData_ne_internal_of_forwardReachable` (`Consensus/Proofs/BeaconApi/ValidatorDataReachable.lean`) excludes code 500 from the attestation data answer on a store that the handlers build with a forward clock.
 It holds for every request.
 It takes two hypotheses on the store: its head, and the success of the empty slots from the state of the head up to the requested slot.
@@ -13018,8 +13130,9 @@ The event covers Bellatrix to Gloas, and these gaps remain:
 - At the first slot of Gloas the head block is of Fulu, and the guide of the Gloas proposer gives no rule for its parent payload, so the event follows the Gloas rule as written there.
 - How often the event is sent may depend on the node, so only its content is specified.
 
-The Python suite (`bindings/python/tests/consensus/test_beacon_api_chain_events.py`) compares the events between two checks of the head in five pinned fork choice cases, from Capella to Gloas, with the events that the checks call for.
-A case with more than 20 checks of the head compares only the pairs of checks that call for an event, and the first pair without an event after them.
+The Python suite (`bindings/python/tests/consensus/test_beacon_api_chain_events.py`) checks the events between every consecutive pair of head reads in six pinned fork choice cases, from Bellatrix to Gloas.
+It reads all intervals in one replay, including intervals with no events.
+For cases with at most 20 head reads it also checks each interval in a separate replay.
 It works out the dependent roots, the reorganization depth and the state roots from the blocks of the case.
 It also checks the event of each run of the fast confirmation rule in three pinned cases against the confirmed root and the clock of the checks, also when the clock moves on after the run.
 The Python suite (`bindings/python/tests/engine/test_payload_attributes_event.py`) checks the event of the payload attributes from Bellatrix to Fulu, before and after the merge, and at Gloas on the full and the empty parent of a pinned fork choice case.
@@ -15060,9 +15173,31 @@ The proposal names the block at slot 100 as its parent and builds on the block h
 This result still assumes the ancestry of the pending node and the votes of the payload committee in the voters' stores.
 For one skipped slot, the proposal itself supplies the up-to-date event (`ProposalAt.extendsPayload_of_skipped_slot`).
 
+`ProposalAt.payload_included_of_next_slot_votes` (`Consensus/Proofs/ForkChoice/BuilderRevealNextSlot.lean`) covers a dishonest or missing proposal in the slot after the block.
+For example, take a block at slot 100 with a timely payload, honest votes at the deadline of slot 101 and an honest proposal at slot 102.
+The proposer of slot 101 may build on the block without its payload, send two blocks or send none.
+No premise names its blocks.
+They matter only through the assumed heads, the checkpoints that the proposer reads on the voted blocks, and the weight of the empty node.
+A missing proposal is the case of one skipped slot (`ProposalAt.extendsPayload_of_skipped_slot`).
+This theorem covers that case too, without the premise that the voters hold no child of the block from slot 101.
+If the proposer holds no such child either, the proposal names the block at slot 100 itself as its parent.
+
+The theorem assumes that each voter's head at slot 101 goes through the block at slot 100.
+It also requires a viable full node and both payload committee majorities in the voter's store.
+Each vote then names the block with index 1, or a block of slot 101 that builds on its payload (`VoteAt.head_full_of_timely`).
+So the proposer of slot 102 counts each of these votes for the full node or for a node below it (`ProposalAt.latestNode_full_of_next_slot_votes`, same file).
+The delivery, agreement and committee conditions are those of the skipped slots above, except that the proposer reads each target checkpoint on the voted block.
+
+The theorem also assumes that the proposer's head at slot 102 goes through the block at slot 100.
+The full node must also be viable in the proposer's store.
+EthLib does not derive these heads of the voters and of the proposer.
+If the empty node is viable, the stake of the voters must cover its weight, including any proposer boost it receives.
+The voters must be active and unslashed in the proposer's justified state, and the proof shows that the proposer reads that state.
+The proposal then builds on the block and its payload, or on a block of slot 101 that does.
+
 No theorem states these remaining cases of reveal safety:
 
-- A dishonest proposal in the next slot.
+- A dishonest or missing proposal in the next slot without the heads of the voters and of the proposer assumed above.
 - Several skipped slots after the block when a selected voter has a duty in a later epoch before the proposal.
 - Several skipped slots after the block when the proposer is not up to date with the block in the slot after the first skipped slot.
 - The child staying in the chain at later slots from an honest stake fraction alone, without a stake lead assumed in each later store.
@@ -15708,6 +15843,13 @@ Suppose that each code read at the start and in each part matches the hash it is
 Then every code the node reads after sync matches its hash (`keccak256_eq_of_getCode_snapSync`, same file).
 This holds even for code that no account uses.
 
+A node that answers [GetByteCodes](https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#getbytecodes-0x04) must skip the codes it lacks.
+Of the codes it has, it must send a prefix in request order and include at least one if it can (`servesCodes`, `Execution/Network/Snap.lean`).
+The byte limit is soft, so the rule leaves the choice of prefix to the node.
+The node may send all available codes (`servesCodes_filterMap`, `Execution/Proofs/Network/Snap.lean`).
+It can send none exactly when it has none of the requested codes (`servesCodes_nil_iff`, same file).
+If each stored code hashes to its key, an answer by this rule passes the requester's check of the codes (`codesAnswer_of_servesCodes`, same file).
+
 A [ByteCodes answer](https://github.com/ethereum/devp2p/blob/9a2eb4d5b9f652063eb28e55753fb877a311e07d/execution/snap.md#bytecodes-0x05) can skip a requested hash or end early.
 `CodeDownload` (`Execution/Proofs/Network/SnapDownload.lean`) requires the node to check each answer against its request and store the returned bytes under their own Keccak-256 hashes.
 Take a hash other than the hash of empty code.
@@ -16188,12 +16330,12 @@ A proof is unaffected unless it uses one of the tactics of C2.
 Between the Lean exports and Python sits a layer of hand-written C.
 
 <!-- generated: exports -->
-Lean exports 625 operations and 27 size constants.
-The Python extension calls 625 of the operations and 27 of the constants.
+Lean exports 626 operations and 27 size constants.
+The Python extension calls 626 of the operations and 27 of the constants.
 <!-- end generated -->
 
 <!-- generated: c-lines -->
-12857 lines of hand-written C sit between them and Python: `aes.c` (119), `blocks.c` (386), `bls.c` (545), `chacha20_poly1305.c` (75), `chain.c` (97), `consensus.c` (2870), `crc32.c` (34), `crc32c.c` (34), `deposit_tree.c` (84), `devp2p.c` (79), `discv4.c` (89), `discv5.c` (407), `dnsdisc.c` (86), `e2hs.c` (30), `engine.c` (225), `enr.c` (203), `era.c` (12), `era1.c` (30), `ere.c` (39), `eth.c` (258), `ethash.c` (65), `evm.c` (114), `fees.c` (56), `forkid.c` (86), `gossip.c` (213), `header_proof.c` (57), `hmac.c` (130), `keccak.c` (113), `keystore.c` (39), `kzg.c` (511), `libp2p.c` (241), `module.c` (1541), `noise.c` (111), `password_kdf.c` (145), `pow.c` (73), `precompile.c` (85), `pyvalue.c` (418), `quic.c` (271), `reqresp.c` (158), `rlp.c` (205), `rlpx.c` (184), `rpc.c` (136), `secp256k1.c` (169), `secp256r1.c` (42), `sha256.c` (68), `snap.c` (170), `snappy.c` (146), `ssz.c` (151), `state.c` (108), `transactions.c` (268), `trie.c` (128), `wrappers.h` (932), `x25519.c` (21).
+12871 lines of hand-written C sit between them and Python: `aes.c` (119), `blocks.c` (386), `bls.c` (545), `chacha20_poly1305.c` (75), `chain.c` (97), `consensus.c` (2881), `crc32.c` (34), `crc32c.c` (34), `deposit_tree.c` (84), `devp2p.c` (79), `discv4.c` (89), `discv5.c` (407), `dnsdisc.c` (86), `e2hs.c` (30), `engine.c` (225), `enr.c` (203), `era.c` (12), `era1.c` (30), `ere.c` (39), `eth.c` (258), `ethash.c` (65), `evm.c` (114), `fees.c` (56), `forkid.c` (86), `gossip.c` (213), `header_proof.c` (57), `hmac.c` (130), `keccak.c` (113), `keystore.c` (39), `kzg.c` (511), `libp2p.c` (241), `module.c` (1543), `noise.c` (111), `password_kdf.c` (145), `pow.c` (73), `precompile.c` (85), `pyvalue.c` (418), `quic.c` (271), `reqresp.c` (158), `rlp.c` (205), `rlpx.c` (184), `rpc.c` (136), `secp256k1.c` (169), `secp256r1.c` (42), `sha256.c` (68), `snap.c` (170), `snappy.c` (146), `ssz.c` (151), `state.c` (108), `transactions.c` (268), `trie.c` (128), `wrappers.h` (933), `x25519.c` (21).
 <!-- end generated -->
 
 That C converts arguments, owns and frees Lean objects, and turns errors into Python exceptions.
