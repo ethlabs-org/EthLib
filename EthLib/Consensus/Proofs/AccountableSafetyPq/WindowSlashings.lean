@@ -854,8 +854,11 @@ theorem slot_flagSum_base {z w : ForkedBeaconState preset}
     -- The new previous list weighs the old current one, at a weight no lighter.
     have rotZ := processEpoch_flagSum_ge altair epochOk sizedC (before (getCurrentEpoch zs)) count
     rw [cachedFlags.2] at rotZ
-    have heavier := flagSumOf_mono_base (fun j => rot j) count
-      (run.epoched.previousEpochParticipation altair)
+    have heavier : flagSumOf (before (getCurrentEpoch zs)) count
+          (run.epoched.previousEpochParticipation altair) ≤
+        flagSumOf (after (getCurrentEpoch zs)) count
+          (run.epoched.previousEpochParticipation altair) :=
+      flagSumOf_mono_base (fun j => rot j) count _
     refine ⟨previousFlagPotential (fun _ => before) ⟨fork, zs⟩ count, ?_, Nat.le_refl _, ?_⟩
     · simp only [flagPotential, previousFlagPotential, altair, ↓reduceDIte]
       rw [prevEq]
