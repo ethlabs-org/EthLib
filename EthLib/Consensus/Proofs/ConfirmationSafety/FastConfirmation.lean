@@ -58,6 +58,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointWithin
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepKeyPath
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepJoint
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveActivation
+public import EthLib.Consensus.Proofs.ConfirmationSafety.JustifiedPin
 public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveActive
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveBand
 public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveBranch

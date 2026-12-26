@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: the pin of the justified checkpoint at every fork from Altair
+
+`justifiedPinned_of_setting.mainnet` and `.minimal` stop before Izar and keep their statements.
+The new theorems also hold from PQ, with weaker conclusions and more premises.
+
+- Added: `justifiedPinnedAt_of_setting.mainnet` and `justifiedPinnedAt_of_setting.minimal`, in `Proofs/ConfirmationSafety/JustifiedPin.lean`. Each concludes `JustifiedPinnedAt` for one call, or `PinSlashOverAt`, or `LegacyKeyCollision`.
+- They ask for `PinGuarded` only before Izar. From PQ they ask for a scheduled configuration, an anchor after the Izar fork epoch and `RegistrationsPossessed`.
+
 ### Corrected: the mainnet figures of the honest core quorum
 
 PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar allows 8,192 ETH.
