@@ -122,9 +122,11 @@ Mainnet is unchanged.
 
 - **`minimal_attestationFloor_lt_twoSlots` is removed**, because it is false at the new sizes. It said that two slots of attestations do not fit a block that carries the most slashing signatures. Now they fit exactly, 64 of 64 (`attestationBudget_floor_minimal`). One slot is 32 of the whole 128. No theorem used the removed one.
 - **`Run.admits_minimal` covers fewer runs.** It asks that the update retains fewer than `CORE_SIZE` members, which is now 224 and was 7,168. Its text does not change.
+- **The [minimal quorum controls](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal-pq-orbit-swarm-task-465) give weaker absolute lower bounds.**
+  The top form needs at least 80 balance caps instead of 2,560 and the cap form needs 128 instead of 4,096.
+  As shares of the full core at maximum balance, the bounds stay at 80/224 (35.7%) and 128/224 (57.1%).
 - **The other theorem declarations keep their text.**
   Their coverage can still depend on the configuration.
-  `HonestCoreQuorumMinimalControl.lean` and its [entry](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal-pq-orbit-swarm-task-465) still use the old sizes.
 
 ## The anchor's registry room follows from bounded growth since genesis
 
@@ -2511,13 +2513,13 @@ Spec: pq-orbit eda0e51e7; no spec change and no new fixture.
 ### The genesis forms read `N` and `C` from the config
 
 `quorum_of_genesis` and `quorum_of_genesis_top` charge `N = ⌈(CORE_SIZE + ORBIT_SIZE) / SLOTS_PER_EPOCH⌉` slot members and the churn cap `C = coreEntryChurnCap`, both read from the config.
-On a member of the minimal `Config.ScheduledFrom` family they are 1,024 members and 4,194,304 ETH (`minimal_constants`).
+On a member of the minimal `Config.ScheduledFrom` family they are 32 members and 131,072 ETH (`minimal_constants`).
 The honest members are part of the core, so the margin bounds the core stake `B` at `x` from below:
 
-- `quorum_of_genesis_top` needs `B ≥ 5C`, 2,560 times `MAX_EFFECTIVE_BALANCE_IZAR` (`genesisTop_margin_needs`);
-- `quorum_of_genesis` needs `B ≥ 2C + 3NM`, 4,096 times the cap (`genesis_margin_needs`).
+- `quorum_of_genesis_top` needs `B ≥ 5C`, 80 times `MAX_EFFECTIVE_BALANCE_IZAR` (`genesisTop_margin_needs`);
+- `quorum_of_genesis` needs `B ≥ 2C + 3NM`, 128 times the cap (`genesis_margin_needs`).
 
-A member's weight, its effective balance, is at most the cap on runs from genesis (`balanceAt_le_pq`), so such a core has at least 2,560 or 4,096 members.
+A member's weight, its effective balance, is at most the cap on runs from genesis (`balanceAt_le_pq`), so such a core has at least 80 or 128 members.
 The only kernel crossing measured so far holds 8 validators (task 443), so neither margin is met on minimal by a state of that size.
 
 ### The x-level forms take `N` and `C` from the run, but 64 ETH of churn is too much for 8 light validators

@@ -9,19 +9,19 @@ This is the first control of pq-orbit-swarm task 465.
 
 `quorum_of_genesis` and `quorum_of_genesis_top` read `N` and `C` from the config.
 
-On a member of the minimal `Config.ScheduledFrom` family, `N` is 1,024 slot members.
+On a member of the minimal `Config.ScheduledFrom` family, `N` is 32 slot members.
 
-`C`, `coreEntryChurnCap`, is 4,194,304 ETH there, from 8,192 seats at the cap over the quotient 16.
+`C`, `coreEntryChurnCap`, is 131,072 ETH there, from 256 seats at the cap over the quotient 16.
 
 The honest members are part of the core, so the margin bounds the core stake `B` at `x` from below.
 
-`quorum_of_genesis_top` needs `B ≥ 5C`, which is `2,560 · MAX_EFFECTIVE_BALANCE_IZAR`.
+`quorum_of_genesis_top` needs `B ≥ 5C`, which is `80 · MAX_EFFECTIVE_BALANCE_IZAR`.
 
-`quorum_of_genesis` needs `B ≥ 2C + 3NM`, which is `4,096 · MAX_EFFECTIVE_BALANCE_IZAR`.
+`quorum_of_genesis` needs `B ≥ 2C + 3NM`, which is `128 · MAX_EFFECTIVE_BALANCE_IZAR`.
 
 A member's weight is at most the cap on runs from genesis (`balanceAt_le_pq`).
 
-So the core has at least 2,560 or 4,096 members, far above the 8 measured in the kernel.
+So the core has at least 80 or 128 members, far above the 8 measured in the kernel.
 
 The x-level forms `quorum_of_x` and `quorum_two_epochs_top` take `N` and `C` as parameters.
 
@@ -66,26 +66,26 @@ theorem minimal_constants_base :
     let N := (Config.minimal.CORE_SIZE.toNat + Config.minimal.ORBIT_SIZE.toNat +
       (Preset.minimal.SLOTS_PER_EPOCH.toNat - 1)) / Preset.minimal.SLOTS_PER_EPOCH.toNat
     let M := Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR.toNat
-    C = 4194304 * 10 ^ 9 ∧ N = 1024 ∧ 5 * C = 2560 * M ∧ 2 * C + 3 * (N * M) = 4096 * M := by
+    C = 131072 * 10 ^ 9 ∧ N = 32 ∧ 5 * C = 80 * M ∧ 2 * C + 3 * (N * M) = 128 * M := by
   decide +kernel
 
 /-- The core churn cap, slot members and cap of a member of the minimal family.
 
 They are read from `Config.minimal`.
 
-`5C` is 2,560 caps and `2C + 3NM` is 4,096 caps. -/
+`5C` is 80 caps and `2C + 3NM` is 128 caps. -/
 theorem minimal_constants {config : Config} (scheduled : config.ScheduledFrom Config.minimal) :
     let C := Models.Network.coreEntryChurnCap config Preset.minimal
     let N := (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat +
       (Preset.minimal.SLOTS_PER_EPOCH.toNat - 1)) / Preset.minimal.SLOTS_PER_EPOCH.toNat
     let M := Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR.toNat
-    C = 4194304 * 10 ^ 9 ∧ N = 1024 ∧ 5 * C = 2560 * M ∧ 2 * C + 3 * (N * M) = 4096 * M := by
+    C = 131072 * 10 ^ 9 ∧ N = 32 ∧ 5 * C = 80 * M ∧ 2 * C + 3 * (N * M) = 128 * M := by
   obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := scheduled.eq
   exact minimal_constants_base
 
 /-- **The margin of `quorum_of_genesis_top` on the minimal family needs a core stake of `5C`.**
 
-`C` is `coreEntryChurnCap`, 512 caps, so `5C` is 2,560 caps by `minimal_constants`. -/
+`C` is `coreEntryChurnCap`, 16 caps, so `5C` is 80 caps by `minimal_constants`. -/
 theorem genesisTop_margin_needs {config : Config} (scheduled : config.ScheduledFrom Config.minimal)
     -- `x` is a state on the minimal preset, from PQ.
     {x : BeaconState Preset.minimal .pq} (honest : Finset ValidatorIndex) {R F : Nat}
@@ -106,8 +106,8 @@ theorem genesisTop_margin_needs {config : Config} (scheduled : config.ScheduledF
     5 * Models.Network.coreEntryChurnCap config Preset.minimal ≤
         stake (fun v => balanceAt x v.toNat)
           (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) ∧
-      -- In balance caps, that is 2,560.
-      2560 * Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤
+      -- In balance caps, that is 80.
+      80 * Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤
         stake (fun v => balanceAt x v.toNat)
           (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) := by
   have constants := minimal_constants scheduled
@@ -119,7 +119,7 @@ theorem genesisTop_margin_needs {config : Config} (scheduled : config.ScheduledF
 
 /-- **The margin of `quorum_of_genesis` on the minimal family needs a core stake of `2C + 3NM`.**
 
-That is 4,096 caps by `minimal_constants`. -/
+That is 128 caps by `minimal_constants`. -/
 theorem genesis_margin_needs {config : Config} (scheduled : config.ScheduledFrom Config.minimal)
     -- `x` is a state on the minimal preset, from PQ.
     {x : BeaconState Preset.minimal .pq} (honest : Finset ValidatorIndex) {R F : Nat}
@@ -133,8 +133,8 @@ theorem genesis_margin_needs {config : Config} (scheduled : config.ScheduledFrom
             Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR.toNat)) ≤
       3 * stake (fun v => balanceAt x v.toNat)
         (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)))) :
-    -- The core stake is at least 4,096 balance caps.
-    4096 * Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤
+    -- The core stake is at least 128 balance caps.
+    128 * Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR.toNat ≤
       stake (fun v => balanceAt x v.toNat)
         (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) := by
   have constants := minimal_constants scheduled
