@@ -13353,7 +13353,7 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - **Additions:** `CollectedGroups.signatureCount_le` (`Proofs/HonestBlockAttestationCap`): a body with the emitted groups and the slashings they were collected for has `getAttestationSignatureCount body ≤ cap`.
   `slashingSignatureCount_le_of_computeBlockAttestations`: a successful run has `c ≤ cap`.
 - **Readers:** `exists_honestBlock_gathersVotesPq` (`LivenessBlock`) keeps its statement; its proof passes no slashing, so `slashingsFit` is `0 ≤ cap` there.
-  `processAttestation_collectedGroup` and `CollectedGroup.reads` keep `few : members.length ≤ cap`, which the budget still gives.
+  `processAttestation_collectedGroup` and `CollectedGroup.reads` ask no bound on the members of a group, since the signature list of the emitted attestation already bounds them.
 - **Control:** the known answers `minimal/pq/validator/block_attestations`, run by `lake exe known-answers` as `pq-block-attestations`.
   The specification at `55b1cd6c3` wrote all eleven; `compute_block_attestations` and its unit tests are unchanged since `fcf6be687`, and the ten cases first written there come out with the same bytes.
   Seven are the calls of the specification's own unit tests, and four are scenarios that EthLib wrote; the executable specification gave every expected result.

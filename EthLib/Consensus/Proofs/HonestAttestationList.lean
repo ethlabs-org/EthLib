@@ -956,8 +956,6 @@ theorem foldlM_processAttestation_collected {budget scoreBound scale : Nat}
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     (scaled : preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat < 2 ^ 64)
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (signatureBudget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
-      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
     (holds : WithinBudget budget scoreBound state)
     -- Each stored maximum is at most the largest one that a request can set.
     (storedBound : ∀ v ∈ state.validators.data,
@@ -1011,7 +1009,6 @@ theorem foldlM_processAttestation_collected {budget scoreBound scale : Nat}
   have twoSlots := roots.twoSlots
   have reach := roots.reach
   have fitsRoots := preset.SLOTS_PER_HISTORICAL_ROOT.toNat_lt
-  have few := collected.length_le
   -- The target set of each group meets the orbit scaling.
   have targetFit : ∀ g ∈ groups, OrbitScaleFitAt state (by decide) g.1.target.epoch scale := by
     intro g member
@@ -1037,7 +1034,7 @@ theorem foldlM_processAttestation_collected {budget scoreBound scale : Nat}
       obtain ⟨_, _, _, _, rfl⟩ := shaped
       -- Each member earns at most `max B (B * C / K) ≤ B * max 1 scale` at the target set.
       obtain ⟨middle, processed, indicesOk, flags⟩ := processAttestation_collectedGroup parentSlot
-        group kept positions signatureBudget (few g member) (indexed g member).1 roots gloasRoots
+        group kept positions (indexed g member).1 roots gloasRoots
         slotRoom increment scaled holds storedBound inRange participation pqRoom
         (fun _ _ read _ _ => (targetFit g member).product_lt read wide)
         (fun _ read => by

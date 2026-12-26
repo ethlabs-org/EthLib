@@ -1440,8 +1440,6 @@ Its index, the payload vote, is below 2, and 0 on a block of its own slot.
 
 The base reward curve has room, and the preset has a committee position per slot.
 
-Its signature cap is within the attesters of one slot.
-
 The other conditions are those of `processBlock_honestBlock_honestSlotAggregate` that bind at PQ.
 
 The attesting sets are well formed, and those of the previous and the current epoch are held.
@@ -1492,8 +1490,6 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
       payment.weight.toNat + budget < 2 ^ 64)
     (pqRoom : BaseRewardRoom state)
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (signatureBudget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
-      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
     {singles : List SingleAttestationPq}
     {groups : List (AttestationData × List SingleAttestationPq)}
     -- An honest block carries no attester slashing, so the collector takes none.
@@ -1635,7 +1631,7 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
           exact fitCurrent set read
       obtain ⟨attested, attestedOk, budgetA, flagged⟩ := foldlM_processAttestation_collected
         (state := input) state.latestBlockHeader.slot roots gloasRoots
-        (by rw [slotI]; exact slotRoom) increment scaled positions signatureBudget holdsI
+        (by rw [slotI]; exact slotRoom) increment scaled positions holdsI
         (by rw [validatorsI]; exact storedBound) inRangeI heldI setsActiveI previousHeldI
         fitPreviousI fitCurrentI wide
         participationI (paymentRoom_of_kept kept (fun _ => paymentRoom) (by decide)) pqRoomI
@@ -1653,7 +1649,7 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
       obtain ⟨spent, -, holdsA, participationA⟩ := budgetA
       -- The attestation steps keep what the orbit count reads, so it is that of the input state.
       obtain ⟨count, counted, capped⟩ := CollectedGroups.orbitSignatureCount_le (body := block.body)
-        collectedI holdsI.within positions signatureBudget
+        collectedI positions
         (fun g member => by
           rcases recent g member with same | same <;> rw [same]
           · rw [← previousI]; exact previousHeldI (by decide)

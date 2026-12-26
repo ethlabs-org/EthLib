@@ -69,7 +69,7 @@ The step premises on `t` are those of `processAttestation_exists_ok`.
 
 The group discharges its committee and signature checks.
 
-The preset has a committee position per slot, and a signature cap within the attesters of one.
+The preset has a committee position per slot.
 
 The data index is below 2.
 
@@ -83,9 +83,6 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
     (group : CollectedGroup config checks s singles data members a)
     (kept : AttesterReadsKept config (computeEpochAtSlot preset data.slot) s t)
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (signatureBudget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
-      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (few : members.length ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
     (payload : data.index < 2)
     (roots : preset.RootsReachPreviousEpoch)
     (gloasRoots : 2 * preset.SLOTS_PER_EPOCH.toNat ≤ preset.SLOTS_PER_HISTORICAL_ROOT.toNat)
@@ -137,8 +134,7 @@ theorem processAttestation_collectedGroup {budget scoreBound : Nat} {config : Co
           (data.target.epoch == getCurrentEpoch t)) m.attesterIndex.toNat) := by
   have sameData := group.1
   obtain ⟨committeesOk, indicesOk, valid⟩ :=
-    (group.transport kept).reads holds.within positions signatureBudget few slotEpoch
-      payload
+    (group.transport kept).reads positions slotEpoch payload
   subst sameData
   -- The attesters are members of the attesting set, so validators of the registry.
   have attestersInside : ∀ attesters, getAttestingIndices t a = .ok attesters →

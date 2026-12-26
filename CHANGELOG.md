@@ -29,6 +29,18 @@ A quorum of an epoch before Izar can also fix the source of the votes in a next 
 - Changed: `Run.getAttestingIndices_eq_of_recent`, in `Consensus/Proofs/Transition/EpochAttesters.lean`, replaces the premise `early` by `ring`: from PQ, no epoch transition of the run writes over the attesting set of the vote's epoch. Before PQ a caller discards it.
 - Changed: `Run.getAttestingIndices_eq_of_same_epoch` (same file) drops the premise `early`.
 
+### Changed: the theorems on collected attestations drop premises that they never used
+
+An attestation that the Izar collector emits holds its members' signatures, and its type bounds their number.
+So the theorems that read it need no bound on the registry, on the signature cap or on the size of the group.
+A caller drops the arguments.
+
+- Changed: `CollectedGroup.reads`, in `Consensus/Proofs/HonestBlockAttestations.lean`, drops the registry limit, the signature cap and the size of the group. `processAttestation_collectedGroup`, in `Consensus/Proofs/HonestBlockAttestationStep.lean`, drops the last two.
+- Changed: `CollectedGroups.orbitSignatureCount_le`, in `Consensus/Proofs/HonestBlockAttestationCap.lean`, drops `within` and `budget`.
+- Changed: `foldlM_processAttestation_collected`, `processBlock_honestBlock_collected` and `processBlock_honestBlock_gathersTimely` drop `signatureBudget`.
+- Changed: `CollectedGroup.validAttestation`, `CollectedGroups.validAttestations` and `CollectedGroups.orbitCount`, in `Consensus/Proofs/BlockAccepted/HonestAttestations.lean`, drop `within` and `budget`, and the first also drops `few`.
+- Changed: `HonestBlock.validIzarBlock` and `HonestIzarBlock.validIzarBlock`, in `Consensus/Proofs/BlockAccepted`, drop `within` and `budget`.
+
 ### Changed: no two builders share a key at Izar too
 
 The theorem that a run keeps the builder keys distinct stopped before Izar.

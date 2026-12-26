@@ -2623,7 +2623,7 @@ private theorem sortedSet_eq_self' {indices : List ValidatorIndex}
 They are its committees, its signers in order of index, and its signatures.
 
 The slot has at least one committee position, and the target is the epoch of the slot. -/
-private theorem CollectedGroup.reads_of_positions {config : Config} {checks : SignatureChecks}
+theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
     {data : AttestationData} {members : List SingleAttestationPq}
     {a : Attestation preset .pq}
@@ -2795,43 +2795,6 @@ private theorem CollectedGroup.reads_of_positions {config : Config} {checks : Si
     simp only [signatures, List.getElem_toArray, List.getElem_map]
   rw [slice _ size, verified]
 
-/-- From PQ, an emitted group passes the reads of its attestation step on its collection state.
-
-They are its committees, its signers in order of index, and its signatures.
-
-The registry stays within its limit, and the slot has at least one committee position.
-
-The signature cap fits an attestation, and the target is the epoch of the slot. -/
-theorem CollectedGroup.reads {config : Config} {checks : SignatureChecks}
-    {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
-    {data : AttestationData} {members : List SingleAttestationPq}
-    {a : Attestation preset .pq}
-    -- The collector emits `a` for the group of `members` with the data `data`.
-    (group : CollectedGroup config checks state singles data members a)
-    -- The registry stays within its limit.
-    (_within : state.RegistryWithinLimit)
-    -- A slot has a committee position.
-    (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    -- The signature cap of a block fits one attestation.
-    (_budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
-      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    -- The group has at most that many members.
-    (_few : members.length ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
-    -- The target is the epoch of the slot.
-    (slotEpoch : data.target.epoch = computeEpochAtSlot preset data.slot)
-    -- The data index is 0 or 1.
-    (payload : data.index < 2) :
-    -- The attestation passes the committee check.
-    checkAttestationCommittees state a = .ok () ∧
-      -- Its signers are the attesters of the members, in order of index.
-      getAttestingIndices state a =
-        .ok ((members.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex).map
-          (·.attesterIndex)) ∧
-      -- Its indexed form is valid.
-      ∃ indexed, getIndexedAttestation state a = .ok indexed ∧
-        isValidIndexedAttestation config checks state indexed = .ok true :=
-  group.reads_of_positions positions slotEpoch payload
-
 /-- **Each vote that the collector groups is in an attestation of the block.**
 
 That attestation passes the reads of its attestation step on the collection state. -/
@@ -2870,7 +2833,7 @@ theorem CollectedGroups.exists_attestation {config : Config} {checks : Signature
     simp [zero] at bound
     simp [bound] at some
   obtain ⟨committees, signers, valid⟩ :=
-    group.reads_of_positions positions facts.slotEpoch facts.indexed.1
+    group.reads positions facts.slotEpoch facts.indexed.1
   exact ⟨a, Array.mem_toList_iff.mp aIn, group.1, committees, valid, _, signers,
     List.mem_map.mpr ⟨m, List.mem_mergeSort.mpr mIn, rfl⟩⟩
 
