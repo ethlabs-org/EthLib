@@ -1561,4 +1561,127 @@ theorem flagSum_ring_le {m : ForkedBeaconState preset} (pm : .pq ≤ m.fork)
       rw [same]
       exact orb
 
+/-! ## The proposer credits of a window -/
+
+/-- The previous epoch of a state, as the epoch numbered one below its own. -/
+theorem previousEpoch_eq_ofNat (m : ForkedBeaconState preset) :
+    getPreviousEpoch m.state = UInt64.ofNat (epochAt m - 1) := by
+  apply UInt64.toNat_inj.mp
+  have small := (getCurrentEpoch m.state).toNat_lt
+  rw [getPreviousEpoch_toNat, UInt64.toNat_ofNat_of_lt' (by simp only [epochAt]; omega)]
+
+/-- The current epoch of a state, as the epoch one below the next one. -/
+theorem currentEpoch_eq_ofNat (m : ForkedBeaconState preset) :
+    getCurrentEpoch m.state = UInt64.ofNat (epochAt m + 1 - 1) := by
+  rw [Nat.add_sub_cancel]
+  exact UInt64.ofNat_toNat.symm
+
+/-- The seat price of the orbit that a state of epoch `e` reads as its previous epoch. -/
+noncomputable def ringSeatPrice (config : Config) (preset : Preset) (x : ForkedBeaconState preset)
+    (px : .pq ≤ x.fork) (W A e : Nat) : Nat :=
+  orbitSeatPrice config preset x px W A (UInt64.ofNat (e - 1))
+
+/-- What one previous list at the ring weight can pay a proposer at epoch `e`, times 448.
+
+The members hold at most the registry and `F`, and the orbit its seat price and `F`. -/
+noncomputable def ringDrop (config : Config) (preset : Preset) (x : ForkedBeaconState preset)
+    (px : .pq ≤ x.fork) (W A T U F e : Nat) : Nat :=
+  (balanceRewardAt preset T ((stakeSeen config x px).registry + F) +
+      (U - 1) * balanceRewardAt preset T (ringSeatPrice config preset x px W A e + F)) *
+    flagWeightTotal Fork.pq
+
+/-- **At each prefix of a tail, the facts that its reads need.**
+
+A key counts at most its reserve at `x` and its credits, by S1 or by `NewKeysCredited`. -/
+theorem prefix_facts (newKeys : NewKeysCredited config checks preset)
+    {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
+    {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
+    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    (replayed : tail.balanceEvents high = .ok events)
+    (bounded : BoundedBefore tail (UInt64.ofNat A))
+    {m : ForkedBeaconState preset} (pre : Run config checks x m) (rest : Run config checks m y)
+    (split : pre.append rest = tail) {before : List (BalanceEvent preset)}
+    (beforeOk : pre.balanceEvents high = .ok before) :
+    .pq ≤ m.fork ∧ (getCurrentEpoch m.state).toNat ≤ high + 1 ∧
+      BoundedBefore pre (UInt64.ofNat A) ∧ before <+: events ∧
+      ∀ j, effectiveAt m j ≤ reserveAt x j + credits j before := by
+  subst split
+  have pm : .pq ≤ m.fork := Nat.le_trans px (fork_le_of_chainSteps pre.chainSteps)
+  have coverM : (getCurrentEpoch m.state).toNat ≤ high + 1 :=
+    Nat.le_trans (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)) cover
+  obtain ⟨found, foundOk, prefix_⟩ := Run.balanceEvents_prefix pre rest high events replayed
+  rw [Except.ok.inj (foundOk.symm.trans beforeOk)] at prefix_
+  have boundedPre : BoundedBefore pre (UInt64.ofNat A) := fun pre' step' rest' same =>
+    bounded pre' step' (rest'.append rest) (by rw [Run.append_assoc, same])
+  refine ⟨pm, coverM, boundedPre, prefix_, fun j => ?_⟩
+  by_cases inside : j < x.state.validators.data.size
+  · exact effectiveAt_le_reserveAt_add_credits pre px coverM beforeOk inside
+  · have := newKeys genesis shared pre px pm high A before fits coverM beforeOk boundedPre j
+      (Nat.le_of_not_lt inside)
+    omega
+
+/-- **A recent flag list of a prefix, at the prefix's ring weight, is at most one drop.** -/
+theorem prefix_flagSum_le (newKeys : NewKeysCredited config checks preset)
+    (funded : CreditsFunded config checks preset) (caps : CapOrder preset)
+    (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
+    {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
+    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    (replayed : tail.balanceEvents high = .ok events)
+    (bounded : BoundedBefore tail (UInt64.ofNat A)) (ob : Epoch → Nat → Nat) (U T count : Nat)
+    {m : ForkedBeaconState preset} (pre : Run config checks x m) (rest : Run config checks m y)
+    (split : pre.append rest = tail) (pm : .pq ≤ m.fork) {before : List (BalanceEvent preset)}
+    (beforeOk : pre.balanceEvents high = .ok before) {epoch : Epoch}
+    (recent : epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) {e : Nat}
+    (named : epoch = UInt64.ofNat (e - 1))
+    (prices : ∑ j ∈ orbitPositions m pm epoch, ob epoch j ≤
+      orbitSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A epoch)
+    (p : EpochParticipation preset m.fork) :
+    flagSumOf (ringBase U (fun j => balanceRewardAt preset T (reserveAt x j + credits j before))
+        (fun e j => balanceRewardAt preset T (ob e j + credits j before)) m.state epoch) count p ≤
+      ringDrop config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A T U
+        (fundedWithin config preset (stakeSeen config x px)
+            (high + 1 - (getCurrentEpoch x.state).toNat) A +
+          creditsOf .rewards events + creditsOf .slashings events) e := by
+  have ordered := (Run.invariant (Genesis.invariant genesis) (shared.append pre)).exitsOrdered
+  have wellFormed : AttestingSetsWellFormed m.state :=
+    (shared.append pre).attestingSetsWellFormed window.seedRoom
+      (.of_lt (by rw [genesis.phase0]; decide) _)
+  have matched := (Run.invariant (Genesis.invariant genesis) shared).balancesMatch
+  have credited := fun {M : Finset Nat} (sub : M ⊆ unwithdrawn m) =>
+    credits_le_funded funded caps raised window bands delays delay twoSlots genesis shared tail px
+      fits cover replayed bounded pre rest split beforeOk sub
+  have weight : flagWeightTotal m.fork = flagWeightTotal Fork.pq := by
+    simp [flagWeightTotal, pm]
+  have price : orbitSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A
+      epoch = ringSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A e := by
+    unfold ringSeatPrice
+    rw [named]
+  refine (flagSum_ring_le pm wellFormed ordered U T count
+    (fun j => reserveAt x j + credits j before) (fun e j => ob e j + credits j before) recent
+    (Eb := (stakeSeen config x px).registry +
+      (fundedWithin config preset (stakeSeen config x px)
+          (high + 1 - (getCurrentEpoch x.state).toNat) A +
+        creditsOf .rewards events + creditsOf .slashings events))
+    (Ob := ringSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A e +
+      (fundedWithin config preset (stakeSeen config x px)
+          (high + 1 - (getCurrentEpoch x.state).toNat) A +
+        creditsOf .rewards events + creditsOf .slashings events))
+    (fun M sub => ?_) ?_ p).trans ?_
+  · rw [Finset.sum_add_distrib]
+    have := reserve_sum_le_registry (config := config) px matched M
+    have := credited sub
+    omega
+  · rw [Finset.sum_add_distrib, ← price]
+    have := credited (orbitPositions_subset_unwithdrawn wellFormed ordered pm recent)
+    omega
+  · unfold ringDrop
+    rw [weight]
+
 end EthLib.Consensus.DirectSafety
