@@ -436,7 +436,7 @@ The headlines have other conditions, and in other runs those can be the limit.
 | Largest entry carry, 11,907 ETH | 15.51% | about 22.0% to 22.2% | the window reserve |
 
 In the first row a call with too few votes for the target allows 24.66%.
-Dishonest members that sit in few slots gain less, since the window reserve limits each slot.
+At this step, dishonest members that sit in few slots gain less, since the window reserve still limits each slot.
 
 **Only a window that holds a whole epoch pays the reserve.**
 `SourceWindowReserveWith` charged the reserve on every window, single slots included.
@@ -464,7 +464,50 @@ These figures come from the target count and the window reserve alone, for this 
 | Largest entry carry, 11,907 ETH | about 22.0% to 22.2% | about 24.69% to 24.70% | the target count |
 
 A call with too few votes for the target allows 24.66%, 24.52% and 24.37% in these rows.
-A window shorter than an epoch still allows at most 25%, so a single slot does too.
+A window shorter than an epoch still allows at most 25%.
+
+**The premise asks only for the windows that the proof reads.**
+`SourceWindowReserveWith` asked for every window from the slot after the parent to a later store's last slot, so one slot with more than 25% dishonest stake broke it.
+The reason for the change is that the proof reads only two kinds of window of a block:
+
+```text
+old: every window [low, high] with first ≤ low ≤ high ≤ last
+new: only those of them with
+       low = first and high = the slot before the block, or
+       low = the start of the block's adversary range and high ≥ the call's last slot
+         (and, if high is later than that slot, epoch high ≤ epoch parent + 1)
+both: 100 · dishonest ≤ 25 · counted, and with 50 · reserve added on a whole epoch
+```
+
+Here `first` is the slot after the parent, and `last` is the later store's last slot.
+The adversary range starts at the block, or at the first slot of its epoch if the parent is in an earlier one (`getAdversarialWeight`).
+A window of the second kind may end later than the call, at the latest with the epoch after the parent's.
+`SourceWindowReserveWith.of_every_window` proves that the old premise implies the new one, with no fact about the run.
+
+**With dishonest stake spread evenly over the slots this gains nothing.**
+Every window then has the same share, and the shares of the table above stay: 24.84% with an empty entry carry.
+
+**It matters when committees are drawn unevenly.**
+One slot can then hold far more than its share, although a longer window around it does not.
+A simulation shows the effect; it is not a Lean result.
+It takes the core balances of this epoch, picks dishonest members at random up to a share of the stake, and draws the committees of two epochs, 1,000 times for each share.
+The first epoch has a block in every slot.
+The columns do not count the same thing:
+
+- The old premise counts a draw if one of the 64 slots alone has more than 25% dishonest stake. Longer windows can fail too, so the figure is a lower bound. It takes a later store whose last slot is at the end of the second epoch or after it.
+- The new premise counts a draw if a block among the first 32 fails in a window that it asks for. Those windows end at the slot where the modeled threshold first passes, or later within the limit. The later store is the same.
+
+| Dishonest share of the core | Old premise, at least | New premise, dishonest members offline | New premise, they vote normally until they attack |
+|---|---|---|---|
+| 17% | 5.5% | 0 of 1,000 | 2.8% |
+| 18% | 20.9% | 0 of 1,000 | 10.3% |
+| 20% | 90.2% | 0 of 1,000 | 66.6% |
+| 22% | 100% | 0 of 1,000 | 99.9% |
+
+If dishonest members are offline, their votes are missing and the modeled threshold passes later, so the premise asks for longer windows.
+If they vote normally, the threshold passes after one slot, so that slot alone is one of the windows that the premise asks for.
+The simulation uses the main inequality of the rule, not the full rule, and no empty slots, equivocations or margin `shift`.
+A failure means that the theorem says nothing about that run, not that a block is unsafe.
 
 ### What the premises ask on minimal
 
@@ -474,7 +517,7 @@ Four of their premises depend on sizes that are small on minimal:
 
 - **The target count** (`TargetCountJointBounds`) is needed at each call that confirms a root after the first slot of an epoch. Honest stake has to cover the votes that the rule counts and a third of `pinReserve`. The two uncharged forms take `CallObligationsUncharged` and the smaller `pinReserveUncharged`. Both reserves price core churn at 8,192 ETH a seat, whatever the validators hold.
 - **The drift reserve** (`RunDriftReserve`) is needed at each confirmed root. The margin of its votes has to exceed three times the honest stake that any run from the source can lose in four epochs, plus what the window and the boost can gain.
-- **The window reserve** (`SourceWindowReserveWith`) is needed at each confirmed root. Dishonest stake has to stay within 25% of each window. In a window that holds a whole epoch, half of `nonExitOmitted` comes off that limit.
+- **The window reserve** (`SourceWindowReserveWith`) is needed at each confirmed root. Dishonest stake has to stay within 25% of each window of the block that the proof reads. In a window that holds a whole epoch, half of `nonExitOmitted` comes off that limit.
 - **The held-head advance** (`HeldHeadAdvanceInputs`) is taken by the two forms without `windowsRead`. No instance is proved for minimal.
 
 **In this example the target count fails.**

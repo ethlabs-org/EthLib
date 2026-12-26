@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: the source window reserve asks only for the windows that the proof reads
+
+The premise bounded dishonest stake in every window after a block's parent, single slots included.
+The proof reads only two kinds of window of each block, so the premise now asks for those.
+The old premise implies the new one (`SourceWindowReserveWith.of_every_window`), and no theorem that takes the premise changes its conclusion.
+PQ-FORK.md says what this gains when committees are drawn unevenly.
+
+- Changed: `SourceWindowReserveWith` and `SourceWindowReserve`, in `FastConfirmation/HistoricalStatements.lean`, take the slots of the block and its parent and the call's last slot. They ask for the empty slots before the block, and for the windows from the start of its adversary range to the call's last slot or later, at most one epoch after the parent's if later. `MemberObligations` asks less through them, at every fork.
+- Added: `AdversaryRangeStart`, `WindowWithinReserve` and `SourceWindowReserveWith.of_every_window`, in the same file. A caller with the former premise passes it to the last one.
+- Changed: `Store.adversaryRange_start`, in `FastConfirmation/SourceWindowMargin.lean`, gives the exact start of the range as `AdversaryRangeStart`, in place of a bound on it.
+
 ### Changed: the anchor of fast confirmation can be in the first Izar epoch
 
 The theorems from PQ asked for an anchor after the Izar fork epoch.

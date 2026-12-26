@@ -107,7 +107,7 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
         RunUpdateFallWithin config checks source fall) ∧
       -- From PQ the omission bound already includes exits; before PQ only near exits count.
       --
-      -- The reserve of the later windows is an assumption on the run too.
+      -- The reserve of the member's windows is an assumption on the run too.
       --
       -- Only windows that hold a whole epoch pay it.
       (∀ x ∈ J, ∀ m (referenceSlot finish : Slot), limit ≤ (e.world m).time →
@@ -116,7 +116,7 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
         ((e.world m).state x).getCurrentSlot config = .ok referenceSlot →
         subChecked referenceSlot 1 = .ok finish →
         SourceWindowReserveWith (J := J) (config := config) ((e.world n).state u) head source
-          first finish
+          block.slot parent.slot first last finish
           (if .pq ≤ fork then nonExitOmitted source opening churn departed fall
            else exitReserveNear source)) ∧
       -- The late duty majority of the parent's epoch holds from the call to the horizon.
@@ -2079,7 +2079,7 @@ theorem walk_holds [DecidablePred (· ∈ J)]
   -- The range of the adversary and its committees.
   have lower := reached.parentsBelow anchorLe (ctx.absent u ctx.caller n nBound)
     after.confirmedRoot block parent blockFound (Store.block_ok_iff.mp parentOk)
-  obtain ⟨startSlot, firstLe, startLe, startEpochLe, -, rangeOk⟩ :=
+  obtain ⟨startSlot, firstLe, startLe, startEpochLe, rangeStart, rangeOk⟩ :=
     Store.adversaryRange_start slotOk blockOk parentOk firstOk lastOk lower adversaryOk
   obtain ⟨weight, equivocation, -, equivocationOk⟩ :=
     Store.computeAdversarialWeight_eq_ok rangeOk
@@ -2090,7 +2090,9 @@ theorem walk_holds [DecidablePred (· ∈ J)]
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100 := by
     by_cases ordered : startSlot ≤ last
     · exact ⟨by norm_num,
-        (reserve startSlot last participants firstLe ordered lastLe participantsOk).1⟩
+        (reserve startSlot last participants firstLe ordered lastLe
+          (.inr ⟨rangeStart, UInt64.le_refl last,
+            fun later => absurd later (UInt64.lt_irrefl last)⟩) participantsOk).1⟩
     · have empty : last < startSlot := by
         rw [UInt64.lt_iff_toNat_lt]
         rw [UInt64.le_iff_toNat_le] at ordered

@@ -7236,7 +7236,9 @@ They do not include the head read at each rollover (`CallRolloverRead`).
 The step derives it through `Execution.callRolloverRead_or_evidence`, up to a collision of two honest stores or `HistoricalDirectSafetyEvidence`.
 For each walked member they assume `MemberObligations`.
 One part is the member's margin over its committee weight, which pays for the drift of each later window.
-The other part is a condition on windows of the caller's store, which end by a later store's last slot (`SourceWindowReserveWith`).
+The other part is a condition on some windows of the caller's store, which end by a later store's last slot (`SourceWindowReserveWith`).
+They are the empty slots before the block, and the windows from the start of its adversary range to the call's last slot or later.
+A window that ends after the call's last slot ends at most one epoch after the parent's.
 Each such window keeps its dishonest stake within the threshold share, and only a window that holds a whole epoch pays a reserve too.
 Before PQ that reserve is `exitReserveNear`, the active source stake already scheduled to exit within three epochs, not `exitReserve`.
 Before PQ, under `Preset.SeedLookaheadAtLeastThree`, `Execution.receiverWindowExitsNear_of_sourceOnParentChain` bounds each near receiver's exits by `exitReserveNear`.

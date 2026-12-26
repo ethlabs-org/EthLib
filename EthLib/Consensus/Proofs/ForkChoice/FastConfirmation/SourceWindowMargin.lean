@@ -862,11 +862,8 @@ public theorem Store.adversaryRange_start {store : Store preset fork} {head root
     ∃ startSlot, first ≤ startSlot ∧ startSlot ≤ block.slot ∧
       (computeEpochAtSlot preset block.slot).toNat ≤
         (computeEpochAtSlot preset startSlot).toNat ∧
-      -- The range starts by the first slot of the block's epoch, or that is the parent's epoch.
-      (startSlot.toNat ≤ (computeEpochAtSlot preset block.slot).toNat *
-          preset.SLOTS_PER_EPOCH.toNat ∨
-        (computeEpochAtSlot preset block.slot).toNat ≤
-          (computeEpochAtSlot preset parent.slot).toNat) ∧
+      -- It starts at the first slot of the block's epoch or at the block, as the rule reads it.
+      Models.Network.AdversaryRangeStart preset block.slot parent.slot startSlot ∧
       store.computeAdversarialWeight config head source startSlot last = .ok adversary := by
   have next := (addChecked_ok_iff.mp firstOk).2
   simp only [UInt64.toNat_one] at next
@@ -892,18 +889,18 @@ public theorem Store.adversaryRange_start {store : Store preset fork} {head root
     have startBelow : start.toNat ≤ block.slot.toNat := by
       rw [startValue]
       exact Nat.div_mul_le_self _ _
-    refine ⟨start, ?_, UInt64.le_iff_toNat_le.mpr startBelow, ?_, .inl ?_, ?_⟩
+    refine ⟨start, ?_, UInt64.le_iff_toNat_le.mpr startBelow, ?_, ?_, ?_⟩
     · rw [UInt64.le_iff_toNat_le]
       omega
     · simp only [computeEpochAtSlot, UInt64.toNat_div]
       rw [startValue, Nat.mul_div_cancel _ positive]
-    · simp only [computeEpochAtSlot, UInt64.toNat_div]
-      exact startValue.le
+    · rw [Models.Network.AdversaryRangeStart, ite_eq_left later]
+      exact startOk
     · rw [← Store.getAdversarialWeight_of_lt slotOk blockOk blockEpoch parentEpoch later startOk
         lastOk]
       exact adversaryOk
   · refine ⟨block.slot, ?_, UInt64.le_refl _, le_rfl,
-      .inr (UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp later)), ?_⟩
+      by rw [Models.Network.AdversaryRangeStart, ite_eq_right later], ?_⟩
     · have := UInt64.lt_iff_toNat_lt.mp lower
       rw [UInt64.le_iff_toNat_le]
       omega
@@ -964,6 +961,8 @@ private theorem caller_margin_sets
     ∃ startSlot advParticipants, ∃ I : Finset ValidatorIndex,
       -- The range starts at or after `first`.
       first ≤ startSlot ∧
+      -- It starts at the slot that the rule reads.
+      Models.Network.AdversaryRangeStart preset block.slot parent.slot startSlot ∧
       -- The range starts at or before `last`, or it has no member active in `source`.
       (startSlot ≤ last ∨ Store.countedMembers source advParticipants = ∅) ∧
       -- A nonempty range starts by the first slot of the epoch after the parent's.
@@ -989,7 +988,7 @@ private theorem caller_margin_sets
   classical
   have lower := reached.reachable.parentsBelow anchorSlot absent root block parent
     (Store.block_ok_iff.mp blockOk) (Store.block_ok_iff.mp parentOk)
-  obtain ⟨start, firstLe, startLe, startEpochLe, startCases, rangeOk⟩ :=
+  obtain ⟨start, firstLe, startLe, startEpochLe, rangeStart, rangeOk⟩ :=
     Store.adversaryRange_start slotOk blockOk parentOk firstOk lastOk lower adversaryOk
   obtain ⟨weight, equivocation, weightOk, equivocationOk⟩ :=
     Store.computeAdversarialWeight_eq_ok rangeOk
@@ -1015,8 +1014,8 @@ private theorem caller_margin_sets
   have cover := Store.threshold_mul_stake_le_of_computeAdversarialWeight weightOk equivocationOk
     rangeOk weighed whole
   rw [← equivocators] at cover
-  refine ⟨start, participants, store.equivocatorsOf source participants, firstLe, ?_, ?_,
-    participantsOk, (Store.stake_supportersOf indexable supportOk).symm, ?_,
+  refine ⟨start, participants, store.equivocatorsOf source participants, firstLe, rangeStart,
+    ?_, ?_, participantsOk, (Store.stake_supportersOf indexable supportOk).symm, ?_,
     Finset.filter_subset _ _, ?_,
     Store.disjoint_supportersOf_equivocatorsOf, cover⟩
   · by_cases ordered : start ≤ last
@@ -1036,9 +1035,12 @@ private theorem caller_margin_sets
     simp only [UInt64.toNat_one] at lastNat
     have orderedNat := UInt64.le_iff_toNat_le.mp ordered
     have startNear := epoch_le_of_slot_le (preset := preset) start slot (by omega)
-    rcases startCases with low | same
-    · exact low.trans (Nat.mul_le_mul_right _ (by omega))
-    · have startNat := UInt64.le_iff_toNat_le.mp startLe
+    unfold Models.Network.AdversaryRangeStart at rangeStart
+    split at rangeStart
+    · exact (computeStartSlotAtEpoch_ok_iff.mp rangeStart).2.le.trans
+        (Nat.mul_le_mul_right _ (by omega))
+    · have same := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp ‹_›)
+      have startNat := UInt64.le_iff_toNat_le.mp startLe
       simp only [computeEpochAtSlot, UInt64.toNat_div] at same ⊢
       have := Nat.lt_div_mul_add (a := block.slot.toNat) positive
       have := Nat.mul_le_mul_right preset.SLOTS_PER_EPOCH.toNat same
@@ -3288,10 +3290,15 @@ private theorem window_reserve_and_weight [DecidablePred (· ∈ J)]
     -- The receiver's store and its head.
     {receiverStore : Store preset fork} {receiverHead : Root}
     -- The slots that bound the windows, and the allowance for exits.
-    {first last slot startSlot finish receiverLast : Slot} {exitAllowance : ℕ}
-    -- The caller windows from `first` to `receiverLast` meet the reserve `exitAllowance`.
+    {blockSlot parentSlot first last slot startSlot finish receiverLast : Slot} {exitAllowance : ℕ}
+    -- The block's windows in the caller, up to `receiverLast`, meet the reserve `exitAllowance`.
     (reserve : SourceWindowReserveWith (J := J) (config := config) ((e.world n).state u)
-      callerHead source first receiverLast exitAllowance)
+      callerHead source blockSlot parentSlot first last receiverLast exitAllowance)
+    -- The slot `startSlot` is where the block's adversary range starts.
+    (rangeStart : AdversaryRangeStart preset blockSlot parentSlot startSlot)
+    -- The epoch of `finish` is at most one after the parent's.
+    (finishNear : (computeEpochAtSlot preset finish).toNat ≤
+      (computeEpochAtSlot preset parentSlot).toNat + 1)
     -- The two weights.
     {maximum sourceMaximum : Gwei}
     -- The members of the windows.
@@ -3416,8 +3423,9 @@ private theorem window_reserve_and_weight [DecidablePred (· ∈ J)]
           (UInt64.le_trans ordered (UInt64.le_iff_toNat_le.mpr (by omega)))]
       exact or_and_right
     have bounds := reserve startSlot finish vParticipants firstStart
-      (UInt64.le_trans ordered (UInt64.le_of_lt longer)) finishLe vCaller
-    rw [vEq] at bounds
+      (UInt64.le_trans ordered (UInt64.le_of_lt longer)) finishLe
+      (.inr ⟨rangeStart, UInt64.le_of_lt longer, fun _ => finishNear⟩) vCaller
+    rw [WindowWithinReserve, vEq] at bounds
     rcases weightCases with bound | ⟨covered, bound⟩
     -- Without a whole epoch the receiver counts all that it weighs, and nothing pays a reserve.
     · exact ⟨0, bounds.1, weightLe bound⟩
@@ -3437,7 +3445,9 @@ private theorem window_reserve_and_weight [DecidablePred (· ∈ J)]
     rcases weightCases with bound | ⟨covered, -⟩
     · refine ⟨0, ?_, weightLe bound⟩
       rw [xEmpty, Finset.union_empty]
-      exact (reserve startSlot last advParticipants firstStart ordered lastLe advOk).1
+      exact (reserve startSlot last advParticipants firstStart ordered lastLe
+        (.inr ⟨rangeStart, UInt64.le_refl last, fun later => absurd later (UInt64.lt_irrefl last)⟩)
+        advOk).1
     · exact absurd (whole covered).1 longer
 
 /-- A caller's guarded margin gives a receiver its own source surplus, at any one reserve value.
@@ -3499,7 +3509,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     {receiverLast : Slot} {exitAllowance : ℕ}
     -- The caller's window reserve and the receiver's exit bound read one reserve value.
     (reserve : SourceWindowReserveWith (J := J) (config := config) ((e.world n).state u) head
-      source first receiverLast exitAllowance) {horizon : Epoch}
+      source block.slot parent.slot first last receiverLast exitAllowance) {horizon : Epoch}
     (bounded : HonestStoreEpochsBounded (e := e) horizon time)
     (roots : HeldBlockStateRootsNonzero (e := e) time)
     (unslashed : HonestCountedStatesUnslashed (e := e) time)
@@ -3785,8 +3795,8 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     · exact (early pq).elim
     · exact ⟨indices, ok, (Store.mem_unslashedBalancesOf registry (List.mem_toFinset.mp listed)).choose_spec.2.2⟩
   -- The caller's reads, in sets.
-  obtain ⟨startSlot, advParticipants, I, firstStart, -, startBy, advOk, supportEq, supIn,
-    equivocatorsIn, equivocators, apart, cover⟩ :=
+  obtain ⟨startSlot, advParticipants, I, firstStart, rangeStart, -, startBy, advOk, supportEq,
+    supIn, equivocatorsIn, equivocators, apart, cover⟩ :=
     caller_margin_sets (UInt64.le_of_eq anchorSlot) (forward u caller n) callerAbsent
       minLookahead maxLookahead ring slotOk blockOk parentOk firstOk lastOk
       headDescends callerNear registry aligned increment supportOk adversaryOk ringWindow
@@ -3794,35 +3804,34 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
   have equivocatorsDishonest : ∀ v ∈ I, v ∉ J := fun v member =>
     e.equivocatingIndices_honest slots
       (fun a ha b hb => by simp [start a ha, anchorEmpty] at hb) n caller v (equivocators v member)
-  -- The Byzantine stake of a caller window is within its share.
-  have byzantineOf : ∀ {low high : Slot} {A : Std.TreeSet ValidatorIndex},
-      first ≤ low → high ≤ receiverLast →
-      callerStore.getCommitteesBetweenSlots config callerHead.root low high = .ok A →
-      (low ≤ high ∨ Store.countedMembers source A = ∅) →
-      100 * stake (fun v => balanceAt source v.toNat)
-          {v ∈ Store.countedMembers source A | v ∉ J} ≤
-        config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
-          stake (fun v => balanceAt source v.toNat) (Store.countedMembers source A) := by
-    intro low high A lowLe highLe read cases
-    rcases cases with ordered | empty
-    · exact (reserve low high A lowLe ordered highLe read).1
-    · simp [empty]
+  -- The Byzantine stake of the empty slots before the block is within its share.
+  have parentByzantine : 100 * stake (fun v => balanceAt source v.toNat)
+        {v ∈ Store.countedMembers source parentParticipants | v ∉ J} ≤
+      config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
+        stake (fun v => balanceAt source v.toNat)
+          (Store.countedMembers source parentParticipants) := by
+    by_cases ordered : first ≤ beforeBlock
+    · have beforeNat := subChecked_ok_iff.mp beforeOk
+      simp only [UInt64.toNat_one] at beforeNat
+      have beforeNext : addChecked beforeBlock 1 = .ok block.slot :=
+        addChecked_ok_iff.mpr ⟨by have := block.slot.toNat_lt; simp only [UInt64.toNat_one]; omega,
+          by simp only [UInt64.toNat_one]; omega⟩
+      exact (reserve first beforeBlock parentParticipants (UInt64.le_refl first) ordered
+        (UInt64.le_trans beforeLast lastBefore) (.inl ⟨rfl, beforeNext⟩) parentParticipantsOk).1
+    · have empty : Store.countedMembers source parentParticipants = ∅ := by
+        rw [Store.getCommitteesBetweenSlots_of_gt (UInt64.not_le.mp ordered),
+          Except.ok.injEq] at parentParticipantsOk
+        subst parentParticipantsOk
+        ext v
+        simp [Store.mem_countedMembers]
+      simp [empty]
   -- The caller's discount is at most its honest parent voters.
   have discountHonest := le_honest_parentVotersOf_of_counted
     (J := J) blockOk parentOk firstOk beforeOk parentParticipantsOk discountOk
     aligned increment
     (fun v member => e.equivocatingIndices_honest slots
       (fun a ha b hb => by simp [start a ha, anchorEmpty] at hb) n caller v member)
-    ⟨by norm_num, byzantineOf (UInt64.le_refl first) (UInt64.le_trans beforeLast lastBefore)
-      parentParticipantsOk (by
-      by_cases ordered : first ≤ beforeBlock
-      · exact .inl ordered
-      · right
-        rw [Store.getCommitteesBetweenSlots_of_gt (UInt64.not_le.mp ordered),
-          Except.ok.injEq] at parentParticipantsOk
-        subst parentParticipantsOk
-        ext v
-        simp [Store.mem_countedMembers])⟩
+    ⟨by norm_num, parentByzantine⟩
   -- The receiver's window weighs at most its first epochs, with the exit reserve if covered.
   obtain ⟨finish, members, finishLe, finishNear, membersOk, weightCases⟩ :=
     window_weight_le positive firstOk windowOk sourceMaximumOk exit
@@ -3952,7 +3961,8 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     rw [supportEq, noSupport] at margin
     omega
   -- The reserve and the weight, with the exit reserve only past a whole epoch.
-  obtain ⟨X, reserveV, weight⟩ := window_reserve_and_weight reserve slotNext nonempty firstStart
+  obtain ⟨X, reserveV, weight⟩ := window_reserve_and_weight reserve rangeStart finishNear
+    slotNext nonempty firstStart
     advOrdered lastBefore finishLe
     (reserve_window_covered positive firstOk slotNext callerNear (startBy positive advOrdered))
     advOk wcCaller xCaller wcReceiver xReceiver membersOk
@@ -3965,7 +3975,9 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
   have genesisEq : receiverStore.genesisTimeMs = genesisTimeMs := by
     rcases honest_vote_of_margin (J := J) (w := fun v => balanceAt source v.toNat)
         (by rw [← supportEq]; exact margin) supIn equivocatorsIn apart equivocatorsDishonest cover
-        discountHonest (.inr (byzantineOf firstStart lastBefore advOk (.inl advOrdered))) with
+        discountHonest (.inr (reserve startSlot last _ firstStart advOrdered lastBefore
+          (.inr ⟨rangeStart, UInt64.le_refl last,
+            fun later => absurd later (UInt64.lt_irrefl last)⟩) advOk).1) with
       ⟨v, supporter, honest⟩ | ⟨v, voter⟩
     · obtain ⟨message, -, latest, -⟩ :=
         callerStore.exists_of_voteCountsFor (Store.voteCountsFor_of_mem_supportersOf supporter)
@@ -4085,7 +4097,7 @@ public theorem Execution.source_surplus_or_historical_evidence [DecidablePred (�
     (sourceReads : SourceWindowReadsAbove (e := e) block.parentRoot parent n time source)
     {receiverLast : Slot}
     (reserve : SourceWindowReserve (J := J) (config := config) ((e.world n).state u) head source
-      first receiverLast) {horizon : Epoch}
+      block.slot parent.slot first last receiverLast) {horizon : Epoch}
     (bounded : HonestStoreEpochsBounded (e := e) horizon time)
     (roots : HeldBlockStateRootsNonzero (e := e) time)
     (unslashed : HonestCountedStatesUnslashed (e := e) time)
@@ -4216,7 +4228,7 @@ public theorem Execution.honest_vote_of_caller_margin [DecidablePred (· ∈ J)]
     (callerTime : (e.world n).time ≤ time)
     {finish : Slot}
     (reserve : SourceWindowReserve (J := J) (config := config) ((e.world n).state u) head source
-      first finish)
+      block.slot parent.slot first last finish)
     {x : ValidatorIndex} (reference : x ∈ J) {m : ℕ} (referenceTime : time ≤ (e.world m).time)
     (referenceUpToDate : UpToDate config checks sources (e.world m).time ((e.world m).view x)
       ((e.world m).state x))
@@ -4265,8 +4277,9 @@ public theorem Execution.honest_vote_of_caller_margin [DecidablePred (· ∈ J)]
   -- The adversary's window ends by the reserve's end.
   have lastLe : last ≤ finish := e.previousSlot_le_of_time_le start caller reference
     (callerTime.trans referenceTime) referenceUpToDate slotOk referenceSlotOk lastOk finishOk
-  obtain ⟨startSlot, advParticipants, I, firstLe, ordered, -, advOk, supportEq, supIn, equivIn,
-    equivAre, apart, cover⟩ := caller_margin_sets (UInt64.le_of_eq anchorSlot) reached
+  obtain ⟨startSlot, advParticipants, I, firstLe, rangeStart, ordered, -, advOk, supportEq,
+    supIn, equivIn, equivAre, apart, cover⟩ :=
+    caller_margin_sets (UInt64.le_of_eq anchorSlot) reached
       (absent u caller n callerTime) minLookahead maxLookahead ring slotOk blockOk
       parentOk firstOk lastOk headDescends nearParent registry aligned increment supportOk
       adversaryOk ringWindow
@@ -4278,7 +4291,9 @@ public theorem Execution.honest_vote_of_caller_margin [DecidablePred (· ∈ J)]
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
         stake (fun v => balanceAt source v.toNat) (Store.countedMembers source advParticipants) := by
     rcases ordered with ordered | empty
-    · exact .inr (reserve startSlot last advParticipants firstLe ordered lastLe advOk).1
+    · exact .inr (reserve startSlot last advParticipants firstLe ordered lastLe
+        (.inr ⟨rangeStart, UInt64.le_refl last, fun later => absurd later (UInt64.lt_irrefl last)⟩)
+        advOk).1
     · left
       rw [empty]
       rfl

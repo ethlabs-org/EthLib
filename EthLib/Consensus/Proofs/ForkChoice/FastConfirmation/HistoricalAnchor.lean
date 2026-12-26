@@ -90,7 +90,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor_with [Decidable
     (reads : NearJustifiedReadsSource (e := e) block.parentRoot parent n time checkpoint bound)
     {receiverLast : Slot} {exitAllowance : ℕ}
     (reserve : SourceWindowReserveWith (J := J) (config := config) ((e.world n).state u) head
-      source first receiverLast exitAllowance) {horizon : Epoch}
+      source block.slot parent.slot first last receiverLast exitAllowance) {horizon : Epoch}
     (bounded : HonestStoreEpochsBounded (e := e) horizon time)
     (roots : HeldBlockStateRootsNonzero (e := e) time)
     (unslashed : HonestCountedStatesUnslashed (e := e) time)
@@ -258,7 +258,7 @@ public theorem Execution.isAncestor_getHead_of_historical_anchor [DecidablePred 
     (reads : NearJustifiedReadsSource (e := e) block.parentRoot parent n time checkpoint bound)
     {receiverLast : Slot}
     (reserve : SourceWindowReserve (J := J) (config := config) ((e.world n).state u) head source
-      first receiverLast) {horizon : Epoch}
+      block.slot parent.slot first last receiverLast) {horizon : Epoch}
     (bounded : HonestStoreEpochsBounded (e := e) horizon time)
     (roots : HeldBlockStateRootsNonzero (e := e) time)
     (unslashed : HonestCountedStatesUnslashed (e := e) time)
