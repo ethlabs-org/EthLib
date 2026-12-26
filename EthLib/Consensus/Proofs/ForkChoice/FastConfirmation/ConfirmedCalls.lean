@@ -110,10 +110,12 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
       (∀ target, ((e.world n).state u).getCurrentTarget config head = .ok target →
         EarlyJustifiedReadsSource (e := e) block.parentRoot parent n limit checkpoint target) ∧
       -- From PQ the source's runs bound voters omitted when a set changes without an exit.
+      --
+      -- The last two bounds ask only of updates where no honest validator is slashed.
       (.pq ≤ fork → RunCoreOpeningWithin config checks source opening ∧
         RunCoreChurnWithin config checks source churn ∧
-        RunCoreDepartedWithin config checks source departed ∧
-        RunUpdateFallWithin config checks source fall) ∧
+        RunCoreDepartedWithin config checks J source departed ∧
+        RunUpdateFallWithin config checks J source fall) ∧
       -- From PQ the omission bound already includes exits; before PQ only near exits count.
       --
       -- The reserve of each later window is an assumption on the run too.
@@ -2415,6 +2417,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
         ctx.anchored ctx.start ctx.anchorSlot pq ctx.bls ctx.positive window
         (by have := ctx.ring; omega) anchorRing ctx.caller callerTime sourceOk
         parentOk firstOk onChain parentCovers room o c d f
+        (fun w hw k s le => ctx.unslashed w hw k s (le.trans hT))
         (sourceRun.some.attestingSetsSized_of_lt early)
         (sourceRun.some.attestingSetsNodup_of_lt early)).resolve_right noCollision
     · have before : fork < .pq := Nat.lt_of_not_le pq

@@ -554,8 +554,9 @@ The theorems now ask it only of the state that reads the core (`HonestUnslashed`
 The bounds on rises, falls, movements and credits ask only of runs whose last state meets it.
 A slashed flag never clears, so every earlier state of such a run meets it too.
 `RunDriftReserve` and the bounds next to it (`Proofs/ForkChoice/FastConfirmation/MarginDrift.lean`) already had this form.
-The core window bounds `RunCoreDepartedWithin`, `RunUpdateFallWithin` and `RunEffectiveFallWithin` (`CoreWindow.lean`, same folder) do not.
-They still cover runs that slash honest validators, and a slashed core member counts as departed stake.
+The core window bounds `RunCoreDepartedWithin`, `RunUpdateFallWithin` and `RunEffectiveFallWithin` (`CoreWindow.lean`, same folder) now have it too.
+A slashed core member counts as departed stake, so a run that slashes honest members could raise `departed` toward a full core.
+The fast confirmation theorems need no new premise for this: they already assume that no honest store counts a state where an honest validator is slashed.
 
 The other premises still range over every run.
 `bounded`, `count` and `churns` bound weights, committees and churn, and runs from genesis meet them.
@@ -9865,6 +9866,8 @@ For a source that a run from genesis reaches, `FastConfirmation/CoreReserves.lea
 - `runCoreDepartedWithin_of_run` gives `RunCoreDepartedWithin` at `CORE_SIZE · MAX_EFFECTIVE_BALANCE_PQ`, a full core (58,720,256 ETH on mainnet at 7,168 seats).
 
 No churn limits the core stake that leaves the candidates in one update, since one block can slash many core validators, so a tighter departed bound needs a premise on the run.
+`RunCoreDepartedWithin` and `RunUpdateFallWithin` ask only of updates where no honest validator is slashed.
+So such a bound must cover only the slashing of others.
 Each is a proof, not a changed statement.
 `RunUpdateFallWithin` stays an assumption; whether the drift `fall` may stay one is open.
 The only proved balance-fall bound, `runFallWithin_of_drift`, needs a fork before Glamsterdam, and no PQ counterpart exists.

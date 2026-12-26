@@ -8,6 +8,8 @@ public import EthLib.Consensus.Proofs.Transition.RingHolds
 public import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.RunKept
+import EthLib.Consensus.Proofs.Transition.SlashedFlags
+import EthLib.Consensus.Proofs.Transition.SlashedPersistence
 public import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 
 /-!
@@ -54,27 +56,37 @@ theorem balanceDrift_mono {fork' : Fork} (first : BeaconState preset fork)
 
 It reads the states that the runs reach within four epochs, as `RunFallWithin` does.
 
-Unlike `RunFallWithin`, it counts every voter of the source, slashed in the later state or not. -/
-def RunEffectiveFallWithin (config : Config) (checks : SignatureChecks)
+It also asks only of a state where no honest validator is slashed.
+
+Unlike `RunFallWithin`, it counts every voter of the source, honest or not. -/
+def RunEffectiveFallWithin (config : Config) (checks : SignatureChecks) (J : Set ValidatorIndex)
     (source : BeaconState preset fork) (fall : ℕ) : Prop :=
   ∀ state : BeaconState preset fork,
     Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
     (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4 →
+    (∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false) →
     balanceDrift source state (sourceVoters source) ≤ fall
 
 /-- A bound charged at a state that a run reaches carries to the source's weights at a cost.
 
 Each set of source voters weighs at the source at most its weight there plus `fall`. -/
 theorem stake_source_le_add_fall {config : Config} {checks : SignatureChecks}
-    {source state : BeaconState preset fork} {fall : ℕ}
-    (falls : RunEffectiveFallWithin config checks source fall)
+    {source state : BeaconState preset fork} {fall : ℕ} {J : Set ValidatorIndex}
+    -- The source's voters lose at most `fall` along its runs.
+    (falls : RunEffectiveFallWithin config checks J source fall)
+    -- A run leads from the source to the state.
     (run : Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩))
+    -- It is at most four epochs long.
     (gap : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4)
+    -- No honest validator is slashed in the state.
+    (clean : ∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false)
+    -- The set holds voters of the source.
     {S : Finset ValidatorIndex} (voters : S ⊆ sourceVoters source) :
+    -- Its weight at the source is at most its weight in the state plus `fall`.
     stake (fun v => balanceAt source v.toNat) S ≤
       stake (effectiveBalanceNat state) S + fall := by
   have carried := stake_le_add_drift source state S
-  have dropped := (balanceDrift_mono source state voters).trans (falls state run gap)
+  have dropped := (balanceDrift_mono source state voters).trans (falls state run gap clean)
   have weights : stake (effectiveBalanceNat source) S =
       stake (fun v => balanceAt source v.toNat) S := by
     unfold stake
@@ -524,10 +536,15 @@ def RunCoreChurnWithin (config : Config) (checks : SignatureChecks)
 
 The departed stake is the core stake that left the candidates, at the update's effective balances.
 
-The update at epoch `E` reads the core of `E + 1` and the candidates of `E + 2`. -/
-def RunCoreDepartedWithin (config : Config) (checks : SignatureChecks)
+The update at epoch `E` reads the core of `E + 1` and the candidates of `E + 2`.
+
+It asks only of an update where no honest validator is slashed.
+
+A run alone could slash them, and a slashed core member counts as departed. -/
+def RunCoreDepartedWithin (config : Config) (checks : SignatureChecks) (J : Set ValidatorIndex)
     (source : BeaconState preset fork) (departed : ℕ) : Prop :=
   ∀ update, UpdateInputWithin config checks source update →
+    (∀ v ∈ J, (slashedFlagAt update v.toNat).getD false = false) →
     ∀ (pq : .pq ≤ fork) (previous : AttestingSet preset),
       getAttestingSet update pq (getCurrentEpoch update + 1) = .ok previous →
       stake (effectiveBalanceNat update)
@@ -547,10 +564,13 @@ The window voters are those of `c` and `c + 1` (`windowVoters`).
 
 `RunEffectiveFallWithin` reads the states that runs reach.
 
-This reads the update inputs, after the epoch's effective-balance update. -/
-def RunUpdateFallWithin (config : Config) (checks : SignatureChecks)
+This reads the update inputs, after the epoch's effective-balance update.
+
+It too asks only of an update where no honest validator is slashed. -/
+def RunUpdateFallWithin (config : Config) (checks : SignatureChecks) (J : Set ValidatorIndex)
     (source : BeaconState preset fork) (fall : ℕ) : Prop :=
   ∀ update, UpdateInputWithin config checks source update →
+    (∀ v ∈ J, (slashedFlagAt update v.toNat).getD false = false) →
     balanceDrift source update (windowVoters source) ≤ fall
 
 /-- The source's omissions over the near window `c .. c + 3`, with the window's run reserves.
@@ -686,11 +706,13 @@ theorem UpdateInputWithin.removed_le {config : Config} {checks : SignatureChecks
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (pq : .pq ≤ fork)
     {source update : BeaconState preset fork}
     (input : UpdateInputWithin config checks source update)
-    {opening churn departed fall : ℕ}
+    {opening churn departed fall : ℕ} {J : Set ValidatorIndex}
     (openings : RunCoreOpeningWithin config checks source opening)
     (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall)
+    (departs : RunCoreDepartedWithin config checks J source departed)
+    (falls : RunUpdateFallWithin config checks J source fall)
+    -- No honest validator is slashed at the update.
+    (clean : ∀ v ∈ J, (slashedFlagAt update v.toNat).getD false = false)
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
     ∃ (after : BeaconState preset fork) (previous written : AttestingSet preset),
       EpochStage.action config checks .attestingSetUpdate update = .ok after ∧
@@ -724,7 +746,7 @@ theorem UpdateInputWithin.removed_le {config : Config} {checks : SignatureChecks
     fun S voters inside => ?_⟩
   have bound := removed S inside
   have opened := openings update input pq
-  have gone := departs update input pq previous previousOk
+  have gone := departs update input clean pq previous previousOk
   -- The voters of `S` that left the candidates are departed core stake.
   have leftLe : stake (effectiveBalanceNat update)
       (S.filter (leftCandidates update (getCurrentEpoch update + 2) · = true)) ≤
@@ -736,7 +758,7 @@ theorem UpdateInputWithin.removed_le {config : Config} {checks : SignatureChecks
   have carried := stake_le_add_drift source update (S.filter (· ∉ written.core.data.toList))
   have dropped := (balanceDrift_mono source update
     ((Finset.filter_subset (· ∉ written.core.data.toList) S).trans voters)).trans
-      (falls update input)
+      (falls update input clean)
   have weights : stake (effectiveBalanceNat source) (S.filter (· ∉ written.core.data.toList)) =
       stake (fun v => balanceAt source v.toNat) (S.filter (· ∉ written.core.data.toList)) := by
     unfold stake
@@ -933,11 +955,13 @@ private theorem Run.windowUpdate {config : Config} {checks : SignatureChecks}
     (run : Run config checks ⟨fork, first⟩ last)
     (startNat : (getCurrentEpoch first).toNat ≤ (getCurrentEpoch source).toNat + 2)
     (past : (getCurrentEpoch first).toNat < (getCurrentEpoch last.state).toNat)
-    {opening churn departed fall : ℕ}
+    {opening churn departed fall : ℕ} {J : Set ValidatorIndex}
     (openings : RunCoreOpeningWithin config checks source opening)
     (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall)
+    (departs : RunCoreDepartedWithin config checks J source departed)
+    (falls : RunUpdateFallWithin config checks J source fall)
+    -- No honest validator is slashed in the last state.
+    (clean : ∀ v ∈ J, (slashedFlagAt last.state v.toNat).getD false = false)
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
     ∃ (result : BeaconState preset fork) (previous written : AttestingSet preset),
       getAttestingSet first pq (getCurrentEpoch first + 1) = .ok previous ∧
@@ -956,8 +980,25 @@ private theorem Run.windowUpdate {config : Config} {checks : SignatureChecks}
     Run.update_of_epoch_lt pq run (E := (getCurrentEpoch first).toNat) le_rfl past
   have input : UpdateInputWithin config checks source update :=
     ⟨mid, slotRun, next, ⟨reach.append toMid⟩, by omega, epochOk, head, updated⟩
+  -- An epoch step keeps every slashed flag, and no later step clears one.
+  have cleanUpdate : ∀ v ∈ J, (slashedFlagAt update v.toNat).getD false = false := by
+    intro v honest
+    have epoched : (slashedFlagAt slotRun.result v.toNat).getD false =
+        (slashedFlagAt slotRun.cached v.toNat).getD false :=
+      (processEpoch_trace epochOk).slashedFlagAt_eq v.toNat
+    rw [head.slashedFlagAt_eq v.toNat, ← epoched]
+    have later := clean v honest
+    unfold slashedFlagAt at later ⊢
+    cases found : slotRun.result.validators.data[v.toNat]? with
+    | none => rfl
+    | some validator =>
+      cases flag : validator.slashed
+      · simp [flag]
+      · obtain ⟨kept, read, marked⟩ := rest.slashedPersistence _ _ found flag
+        rw [read] at later
+        simp [marked] at later
   obtain ⟨after, previous, written, actionOk, previousOk, writtenOk, fits, removed⟩ :=
-    input.removed_le lookahead pq openings churns departs falls sized nodup
+    input.removed_le lookahead pq openings churns departs falls cleanUpdate sized nodup
   obtain rfl : after = next := Except.ok.inj (actionOk.symm.trans updated)
   have midEq : getCurrentEpoch mid = getCurrentEpoch first := UInt64.toNat_inj.mp midEpoch
   rw [updateEpoch, midEq] at previousOk writtenOk fits
@@ -999,11 +1040,13 @@ theorem Run.omitted_le_attesterOmitted {config : Config} {checks : SignatureChec
     (high : e.toNat ≤ (getCurrentEpoch source).toNat + 3)
     -- The window's epochs fit 64 bits.
     (room : (getCurrentEpoch source).toNat + 3 < 2 ^ 64)
-    {opening churn departed fall : ℕ}
+    {opening churn departed fall : ℕ} {J : Set ValidatorIndex}
     (openings : RunCoreOpeningWithin config checks source opening)
     (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall)
+    (departs : RunCoreDepartedWithin config checks J source departed)
+    (falls : RunUpdateFallWithin config checks J source fall)
+    -- No honest validator is slashed in the last state.
+    (clean : ∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false)
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
     stake (fun v => balanceAt source v.toNat)
         {v ∈ sourceVoters source | v ∉ getActiveValidatorIndices state e} ≤
@@ -1051,7 +1094,7 @@ theorem Run.omitted_le_attesterOmitted {config : Config} {checks : SignatureChec
   · -- The update at the end of `c` writes the set of `c + 2`.
     obtain ⟨result, previous, written, previousOk, writtenOk, resultEpoch, fits, reachResult,
       ⟨rest⟩, removed⟩ := Run.windowUpdate lookahead three pq ⟨.nil⟩ run (by omega)
-        (by dsimp only; omega) openings churns departs falls sized nodup
+        (by dsimp only; omega) openings churns departs falls clean sized nodup
     rw [nextOk] at previousOk
     obtain rfl : next = previous := Except.ok.inj previousOk
     have c2' : (getCurrentEpoch source + 2).toNat = (getCurrentEpoch source).toNat + 2 := by
@@ -1083,7 +1126,7 @@ theorem Run.omitted_le_attesterOmitted {config : Config} {checks : SignatureChec
     · -- At `c + 3` the state holds the set that the second update writes, from the first's core.
       obtain ⟨result', previous', written', previousOk', writtenOk', resultEpoch', -, -, ⟨rest'⟩,
         removed'⟩ := Run.windowUpdate lookahead three pq reachResult rest (by omega)
-          (by dsimp only; omega) openings churns departs falls sized nodup
+          (by dsimp only; omega) openings churns departs falls clean sized nodup
       have resultNext : getCurrentEpoch result + 1 = getCurrentEpoch source + 2 :=
         UInt64.toNat_inj.mp (by rw [UInt64.toNat_add, UInt64.toNat_one,
           Nat.mod_eq_of_lt (by omega)]; omega)
@@ -1134,11 +1177,13 @@ theorem Run.windowOmittedAt_le_attesterOmitted {config : Config} {checks : Signa
     (high : e.toNat ≤ (getCurrentEpoch source).toNat + 3)
     -- The window's epochs fit 64 bits.
     (room : (getCurrentEpoch source).toNat + 3 < 2 ^ 64)
-    {opening churn departed fall : ℕ}
+    {opening churn departed fall : ℕ} {J : Set ValidatorIndex}
     (openings : RunCoreOpeningWithin config checks source opening)
     (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall)
+    (departs : RunCoreDepartedWithin config checks J source departed)
+    (falls : RunUpdateFallWithin config checks J source fall)
+    -- No honest validator is slashed in the last state.
+    (clean : ∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false)
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
     stake (fun v => balanceAt source v.toNat)
         {v ∈ windowVoters source | v ∉ getActiveValidatorIndices state e} ≤
@@ -1185,7 +1230,7 @@ theorem Run.windowOmittedAt_le_attesterOmitted {config : Config} {checks : Signa
     -- The update at the end of `c` writes the set of `c + 2`.
     obtain ⟨result, previous, written, previousOk, writtenOk, resultEpoch, fits, reachResult,
       ⟨rest⟩, removed⟩ := Run.windowUpdate lookahead three pq ⟨.nil⟩ run (by omega)
-        (by dsimp only; omega) openings churns departs falls sized nodup
+        (by dsimp only; omega) openings churns departs falls clean sized nodup
     rw [nextOk] at previousOk
     obtain rfl : next = previous := Except.ok.inj previousOk
     have c2' : (getCurrentEpoch source + 2).toNat = (getCurrentEpoch source).toNat + 2 := by
@@ -1216,7 +1261,7 @@ theorem Run.windowOmittedAt_le_attesterOmitted {config : Config} {checks : Signa
     · -- At `c + 3` the state holds the set that the second update writes, from the first's core.
       obtain ⟨result', previous', written', previousOk', writtenOk', resultEpoch', -, -, ⟨rest'⟩,
         removed'⟩ := Run.windowUpdate lookahead three pq reachResult rest (by omega)
-          (by dsimp only; omega) openings churns departs falls sized nodup
+          (by dsimp only; omega) openings churns departs falls clean sized nodup
       have resultNext : getCurrentEpoch result + 1 = getCurrentEpoch source + 2 :=
         UInt64.toNat_inj.mp (by rw [UInt64.toNat_add, UInt64.toNat_one,
           Nat.mod_eq_of_lt (by omega)]; omega)
@@ -1275,11 +1320,13 @@ theorem Run.windowOmitted_le_attesterOmitted {config : Config} {checks : Signatu
     (high : e.toNat ≤ (getCurrentEpoch source).toNat + 3)
     -- The window's epochs fit 64 bits.
     (room : (getCurrentEpoch source).toNat + 3 < 2 ^ 64)
-    {opening churn departed fall : ℕ}
+    {opening churn departed fall : ℕ} {J : Set ValidatorIndex}
     (openings : RunCoreOpeningWithin config checks source opening)
     (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall)
+    (departs : RunCoreDepartedWithin config checks J source departed)
+    (falls : RunUpdateFallWithin config checks J source fall)
+    -- No honest validator is slashed in the last state.
+    (clean : ∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false)
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
     stake (fun v => balanceAt source v.toNat)
         {v ∈ windowVoters source | v ∉ getActiveValidatorIndices state e ∧
@@ -1318,7 +1365,7 @@ theorem Run.windowOmitted_le_attesterOmitted {config : Config} {checks : Signatu
         obtain ⟨inW, gone, -⟩ := Finset.mem_filter.mp member
         exact Finset.mem_filter.mpr ⟨inW, gone⟩) ?_
     exact Run.windowOmittedAt_le_attesterOmitted lookahead three pq run ⟨next, nextOk⟩ rfl onward
-      high room openings churns departs falls sized nodup
+      high room openings churns departs falls clean sized nodup
 
 /-! ## The core-to-core form -/
 
@@ -1385,11 +1432,13 @@ theorem Run.coreOmitted_le {config : Config} {checks : SignatureChecks}
     (high : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 3)
     -- The window's epochs fit 64 bits.
     (room : (getCurrentEpoch source).toNat + 3 < 2 ^ 64)
-    {opening churn departed fall : ℕ}
+    {opening churn departed fall : ℕ} {J : Set ValidatorIndex}
     (openings : RunCoreOpeningWithin config checks source opening)
     (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall)
+    (departs : RunCoreDepartedWithin config checks J source departed)
+    (falls : RunUpdateFallWithin config checks J source fall)
+    -- No honest validator is slashed in the last state.
+    (clean : ∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false)
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
     stake (fun v => balanceAt source v.toNat)
         {v ∈ now.core.data.toList.toFinset | v ∉ final.core.data.toList} ≤
@@ -1431,7 +1480,7 @@ theorem Run.coreOmitted_le {config : Config} {checks : SignatureChecks}
       omega
   · obtain ⟨result, previous, written, previousOk, writtenOk, resultEpoch, fits, reachResult,
       ⟨rest⟩, removed⟩ := Run.windowUpdate lookahead three pq ⟨.nil⟩ run (by omega)
-        (by dsimp only; omega) openings churns departs falls sized nodup
+        (by dsimp only; omega) openings churns departs falls clean sized nodup
     rw [nextOk] at previousOk
     obtain rfl : next = previous := Except.ok.inj previousOk
     let S := K.filter (· ∈ next.core.data.toList)
@@ -1467,7 +1516,7 @@ theorem Run.coreOmitted_le {config : Config} {checks : SignatureChecks}
       omega
     · obtain ⟨result', previous', written', previousOk', writtenOk', resultEpoch', -, -, ⟨rest'⟩,
         removed'⟩ := Run.windowUpdate lookahead three pq reachResult rest (by omega)
-          (by dsimp only; omega) openings churns departs falls sized nodup
+          (by dsimp only; omega) openings churns departs falls clean sized nodup
       have resultNext : getCurrentEpoch result + 1 = getCurrentEpoch source + 2 :=
         UInt64.toNat_inj.mp (by rw [UInt64.toNat_add, UInt64.toNat_one,
           UInt64.toNat_add, show (2 : UInt64).toNat = 2 from rfl,
@@ -1532,11 +1581,13 @@ theorem Run.coreOmittedAt_le_nonExitOmitted {config : Config} {checks : Signatur
     (high : e.toNat ≤ (getCurrentEpoch source).toNat + 3)
     -- The window's epochs fit 64 bits.
     (room : (getCurrentEpoch source).toNat + 3 < 2 ^ 64)
-    {opening churn departed fall : ℕ}
+    {opening churn departed fall : ℕ} {J : Set ValidatorIndex}
     (openings : RunCoreOpeningWithin config checks source opening)
     (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall)
+    (departs : RunCoreDepartedWithin config checks J source departed)
+    (falls : RunUpdateFallWithin config checks J source fall)
+    -- No honest validator is slashed in the last state.
+    (clean : ∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false)
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
     -- The source's core members outside the state's set of `e` hold at most the reserve.
     stake (fun v => balanceAt source v.toNat)
@@ -1549,7 +1600,7 @@ theorem Run.coreOmittedAt_le_nonExitOmitted {config : Config} {checks : Signatur
   obtain ⟨final, finalOk⟩ := (run.ringHolds lookahead three ring pq (getCurrentEpoch state)).mpr
     ⟨Nat.le_succ _, Nat.le_succ _⟩
   have core := Run.coreOmitted_le lookahead three pq run nowOk nextOk finalOk low high room
-    openings churns departs falls sized nodup
+    openings churns departs falls clean sized nodup
   simp only [nonExitOmitted, pq, ↓reduceIte]
   refine Nat.le_trans (stake_mono (w := fun v : ValidatorIndex => balanceAt source v.toNat)
     fun v member => ?_) core
@@ -1584,11 +1635,13 @@ private theorem Run.chainNext {config : Config} {checks : SignatureChecks}
     (held : getAttestingSet r pq (getCurrentEpoch r + 1) = .ok W)
     {V removed : Finset ValidatorIndex} (window : V ⊆ windowVoters source)
     (charged : ∀ v ∈ V, v ∈ next.core.data.toList → v ∉ W.core.data.toList → v ∈ removed)
-    {opening churn departed fall : ℕ}
+    {opening churn departed fall : ℕ} {J : Set ValidatorIndex}
     (openings : RunCoreOpeningWithin config checks source opening)
     (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall)
+    (departs : RunCoreDepartedWithin config checks J source departed)
+    (falls : RunUpdateFallWithin config checks J source fall)
+    -- No honest validator is slashed in the last state.
+    (clean : ∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false)
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
     ∃ (r' : BeaconState preset fork) (W' : AttestingSet preset) (removed' : Finset ValidatorIndex),
       Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, r'⟩) ∧
@@ -1601,7 +1654,7 @@ private theorem Run.chainNext {config : Config} {checks : SignatureChecks}
           (opening + churn + 2 * departed + fall) := by
   obtain ⟨result, previous, written, previousOk, writtenOk, resultEpoch, fits, reachResult,
     ⟨rest'⟩, bound⟩ := Run.windowUpdate lookahead three pq reach rest rEpoch (by dsimp only; omega)
-      openings churns departs falls sized nodup
+      openings churns departs falls clean sized nodup
   rw [held] at previousOk
   obtain rfl : W = previous := Except.ok.inj previousOk
   have nextEq : getCurrentEpoch result + 1 = getCurrentEpoch r + 2 :=
@@ -1637,11 +1690,13 @@ private theorem Run.chainTo {config : Config} {checks : SignatureChecks}
     (high : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4)
     (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64)
     {V : Finset ValidatorIndex} (window : V ⊆ windowVoters source)
-    {opening churn departed fall : ℕ}
+    {opening churn departed fall : ℕ} {J : Set ValidatorIndex}
     (openings : RunCoreOpeningWithin config checks source opening)
     (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall)
+    (departs : RunCoreDepartedWithin config checks J source departed)
+    (falls : RunUpdateFallWithin config checks J source fall)
+    -- No honest validator is slashed in the last state.
+    (clean : ∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false)
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
     ∃ (final : AttestingSet preset) (removed : Finset ValidatorIndex),
       getAttestingSet state pq (getCurrentEpoch state) = .ok final ∧
@@ -1674,7 +1729,7 @@ private theorem Run.chainTo {config : Config} {checks : SignatureChecks}
   · exact ⟨next, ∅, finish run (by omega) nextOk, empty, by simp [stake]⟩
   obtain ⟨r1, W1, removed1, reach1, ⟨rest1⟩, epoch1, held1, charged1, bound1⟩ :=
     Run.chainNext lookahead three pq ⟨.nil⟩ run (by omega) (by omega) nextOk window empty
-      openings churns departs falls sized nodup
+      openings churns departs falls clean sized nodup
   have zero : stake (fun v : ValidatorIndex => balanceAt source v.toNat) ∅ = 0 := by simp [stake]
   rcases Nat.lt_or_ge (getCurrentEpoch state).toNat ((getCurrentEpoch source).toNat + 3) with
     two | more
@@ -1684,7 +1739,7 @@ private theorem Run.chainTo {config : Config} {checks : SignatureChecks}
     omega
   obtain ⟨r2, W2, removed2, reach2, ⟨rest2⟩, epoch2, held2, charged2, bound2⟩ :=
     Run.chainNext lookahead three pq reach1 rest1 (by omega) (by omega) held1 window charged1
-      openings churns departs falls sized nodup
+      openings churns departs falls clean sized nodup
   rcases Nat.lt_or_ge (getCurrentEpoch state).toNat ((getCurrentEpoch source).toNat + 4) with
     three' | four
   · refine ⟨W2, removed2, finish rest2 (by omega) held2, charged2, ?_⟩
@@ -1693,7 +1748,7 @@ private theorem Run.chainTo {config : Config} {checks : SignatureChecks}
     omega
   obtain ⟨r3, W3, removed3, -, ⟨rest3⟩, epoch3, held3, charged3, bound3⟩ :=
     Run.chainNext lookahead three pq reach2 rest2 (by omega) (by omega) held2 window charged2
-      openings churns departs falls sized nodup
+      openings churns departs falls clean sized nodup
   refine ⟨W3, removed3, finish rest3 (by omega) held3, charged3, ?_⟩
   have : (getCurrentEpoch state).toNat - (getCurrentEpoch source).toNat - 1 = 3 := by omega
   rw [this]
@@ -1742,11 +1797,13 @@ theorem Run.omitted_le_attesterOmittedFour {config : Config} {checks : Signature
     (high : e.toNat ≤ (getCurrentEpoch source).toNat + 4)
     -- The window's epochs fit 64 bits.
     (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64)
-    {opening churn departed fall : ℕ}
+    {opening churn departed fall : ℕ} {J : Set ValidatorIndex}
     (openings : RunCoreOpeningWithin config checks source opening)
     (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall)
+    (departs : RunCoreDepartedWithin config checks J source departed)
+    (falls : RunUpdateFallWithin config checks J source fall)
+    -- No honest validator is slashed in the last state.
+    (clean : ∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false)
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
     stake (fun v => balanceAt source v.toNat)
         {v ∈ sourceVoters source | v ∉ getActiveValidatorIndices state e} ≤
@@ -1772,7 +1829,7 @@ theorem Run.omitted_le_attesterOmittedFour {config : Config} {checks : Signature
     simp [stake]
   · obtain ⟨final, removed, finalOk, charged, bound⟩ := Run.chainTo lookahead three pq run nextOk
       onward high room (V := sourceVoters source) Finset.subset_union_left
-      openings churns departs falls sized nodup
+      openings churns departs falls clean sized nodup
     have omitted := stake_omitted_le_of_core pq nextOk (sourceVoters source)
       Finset.subset_union_left (getActiveValidatorIndices state (getCurrentEpoch state)) removed
       fun v voter core gone => charged v voter core fun stays =>
@@ -1795,11 +1852,13 @@ theorem Run.windowOmitted_le_attesterOmittedFour {config : Config} {checks : Sig
     (high : e.toNat ≤ (getCurrentEpoch source).toNat + 4)
     -- The window's epochs fit 64 bits.
     (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64)
-    {opening churn departed fall : ℕ}
+    {opening churn departed fall : ℕ} {J : Set ValidatorIndex}
     (openings : RunCoreOpeningWithin config checks source opening)
     (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall)
+    (departs : RunCoreDepartedWithin config checks J source departed)
+    (falls : RunUpdateFallWithin config checks J source fall)
+    -- No honest validator is slashed in the last state.
+    (clean : ∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false)
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
     stake (fun v => balanceAt source v.toNat)
         {v ∈ windowVoters source | v ∉ getActiveValidatorIndices state e ∧
@@ -1836,8 +1895,8 @@ theorem Run.windowOmitted_le_attesterOmittedFour {config : Config} {checks : Sig
         obtain ⟨inW, gone, -⟩ := Finset.mem_filter.mp member
         exact Finset.mem_filter.mpr ⟨inW, gone⟩) ?_
     obtain ⟨final, removed, finalOk, charged, bound⟩ := Run.chainTo lookahead three pq run nextOk
-      onward high room (V := windowVoters source) subset_rfl openings churns departs falls sized
-      nodup
+      onward high room (V := windowVoters source) subset_rfl openings churns departs falls clean
+      sized nodup
     have omitted := stake_omitted_le_of_core pq nextOk (windowVoters source) subset_rfl
       (getActiveValidatorIndices state (getCurrentEpoch state)) removed
       fun v voter core gone => charged v voter core fun stays =>
@@ -1862,11 +1921,13 @@ theorem Run.coreOmitted_le_four {config : Config} {checks : SignatureChecks}
     (high : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4)
     -- The window's epochs fit 64 bits.
     (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64)
-    {opening churn departed fall : ℕ}
+    {opening churn departed fall : ℕ} {J : Set ValidatorIndex}
     (openings : RunCoreOpeningWithin config checks source opening)
     (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall)
+    (departs : RunCoreDepartedWithin config checks J source departed)
+    (falls : RunUpdateFallWithin config checks J source fall)
+    -- No honest validator is slashed in the last state.
+    (clean : ∀ v ∈ J, (slashedFlagAt state v.toNat).getD false = false)
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
     stake (fun v => balanceAt source v.toNat)
         {v ∈ now.core.data.toList.toFinset | v ∉ final.core.data.toList} ≤
@@ -1891,7 +1952,7 @@ theorem Run.coreOmitted_le_four {config : Config} {checks : SignatureChecks}
     rw [empty]
     simp [stake]
   · obtain ⟨final', removed, finalOk', charged, bound⟩ := Run.chainTo lookahead three pq run
-      nextOk onward high room voters openings churns departs falls sized nodup
+      nextOk onward high room voters openings churns departs falls clean sized nodup
     rw [finalOk] at finalOk'
     obtain rfl : final = final' := Except.ok.inj finalOk'
     have covered : {v ∈ K | v ∉ final.core.data.toList} ⊆
