@@ -1171,4 +1171,52 @@ theorem Run.telescope_epochs {x y : ForkedBeaconState preset} (run : Run config 
         _ = Φ (pre.snoc step) + (∑ k ∈ Finset.range (epochAt z - epochAt x),
               L (epochAt x + k) + L (epochAt z)) := by ac_rfl
 
+/-- **From PQ, a run's proposer credits, times 448, at a ring weight read from each prefix.**
+
+The weight of a prefix only grows along the run, as the credits it reads do.
+
+At each step's input the weight bounds the attester rewards, and the previous list is at most `L`
+of its epoch. -/
+theorem Run.proposerCredits_le_ring {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork) (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64)
+    {count : Nat} (big : 2 ^ 64 ≤ count) (U : Nat)
+    (cw : ∀ {m : ForkedBeaconState preset}, Run config checks x m → Nat → Nat)
+    (ow : ∀ {m : ForkedBeaconState preset}, Run config checks x m → Epoch → Nat → Nat)
+    (L : Nat → Nat)
+    (grows : ∀ {m n : ForkedBeaconState preset} (pre : Run config checks x m)
+      (step : Step config checks m n) (rest : Run config checks n y),
+      (pre.snoc step).append rest = run →
+      (∀ j, cw pre j ≤ cw (pre.snoc step) j) ∧ ∀ e j, ow pre e j ≤ ow (pre.snoc step) e j)
+    (held : ∀ {m n : ForkedBeaconState preset} (pre : Run config checks x m)
+      (step : Step config checks m n) (rest : Run config checks n y),
+      (pre.snoc step).append rest = run →
+      (∀ pqM : .pq ≤ m.fork, BlockCredits.ReadsAttesting m.state pqM
+        (ringBase U (cw pre) (ow pre) m.state)) ∧
+      ParticipationMatches m.state ∧
+      previousFlagPotential (fun m' => ringBase U (cw pre) (ow pre) m'.state) m count ≤
+        L (epochAt m)) :
+    Run.blockRewardCredits S run * 448 +
+        flagPotential (fun m' => ringBase U (cw (Run.nil : Run config checks x x))
+          (ow (Run.nil : Run config checks x x)) m'.state) x count ≤
+      flagPotential (fun m' => ringBase U (cw run) (ow run) m'.state) y count +
+        ∑ k ∈ Finset.range (epochAt y - epochAt x), L (epochAt x + k) := by
+  refine Run.telescope_epochs run (fun _ _ step => Step.blockRewardCredits S step)
+    (fun {m} pre => flagPotential (fun m' => ringBase U (cw pre) (ow pre) m'.state) m count) L ?_
+  intro m n pre step rest split
+  obtain ⟨hc, ho⟩ := grows pre step rest split
+  obtain ⟨reads, sized, bound⟩ := held pre step rest split
+  have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+  cases step with
+  | @block f s t engine signed due ok =>
+    refine ⟨0, ?_, Nat.zero_le _, fun _ => rfl⟩
+    rw [Nat.add_zero]
+    exact block_ring_step S fits big hc ho pqM (reads pqM) sized
+  | slot ok =>
+    obtain ⟨d, drop, small, zero⟩ := slot_ring_step ok pqM window twoSlots hc ho count sized
+    refine ⟨d, ?_, small.trans bound, zero⟩
+    show Step.blockRewardCredits S (Step.slot ok) * 448 + _ ≤ _
+    rw [show Step.blockRewardCredits S (Step.slot ok) = 0 from rfl, Nat.zero_mul, Nat.zero_add]
+    exact drop
+
 end EthLib.Consensus.DirectSafety
