@@ -9,13 +9,14 @@ Not yet released.
 
 ### Changed: the core window bounds of fast confirmation skip runs that slash honest validators
 
-Three assumptions of the fast confirmation rule bound stake on every run from a source state.
+Some assumptions of the fast confirmation rule bound stake on every run from a source state.
 A run can slash an honest validator, and a slashed core member counts as departed stake.
 They now ask only of states where no honest validator is slashed, as `RunDriftReserve` does.
 The headline theorems keep their premises, and what they assume of a call gets weaker.
 
 - Changed: `RunCoreDepartedWithin`, `RunUpdateFallWithin` and `RunEffectiveFallWithin`, in `Consensus/Proofs/ForkChoice/FastConfirmation/CoreWindow.lean`, take the honest set `J` after `checks`, and skip states where one of its members is slashed. A caller with the old bound discards the new hypothesis.
 - Changed: the theorems of that file that take them, and `stake_source_le_add_fall`, also take `clean`: no honest validator is slashed in the state that they conclude on.
+- Changed: `RunCoreDepartedUpTo` and `RunUpdateFallUpTo`, in `CoreDrift.lean` (same folder), are the same bounds up to any epoch and change in the same way. `UpdateInputUpTo.removed_carry_le` (same file) takes `clean` for the update.
 - Changed: `runCoreDepartedWithin_of_run`, in `CoreReserves.lean` (same folder), gives the bound for any `J`, at the same full core.
 - Changed: `runFallWithin_of_pq` and `runDriftReserve_of_pq`, in `MarginDrift.lean` (same folder), take `departs` and `updateFalls` for `J`. They take no new argument.
 - Changed: `Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq`, in `ReceiverExits.lean` (same folder), takes `unslashed : HonestCountedStatesUnslashed time`.

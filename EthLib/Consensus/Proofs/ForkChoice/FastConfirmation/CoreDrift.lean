@@ -47,10 +47,13 @@ def RunCoreChurnUpTo (config : Config) (checks : SignatureChecks)
 
 At an update by `high` it is at most the update's `departed` share.
 
-The share is a function of the update's epoch, so the window sums it. -/
-def RunCoreDepartedUpTo (config : Config) (checks : SignatureChecks)
+The share is a function of the update's epoch, so the window sums it.
+
+It asks only of an update where no honest validator is slashed, as `RunCoreDepartedWithin` does. -/
+def RunCoreDepartedUpTo (config : Config) (checks : SignatureChecks) (J : Set ValidatorIndex)
     (source : BeaconState preset fork) (high : ℕ) (departed : ℕ → ℕ) : Prop :=
   ∀ update, UpdateInputUpTo config checks source update high →
+    (∀ v ∈ J, (slashedFlagAt update v.toNat).getD false = false) →
     ∀ (pq : .pq ≤ fork) (previous : AttestingSet preset),
       getAttestingSet update pq (getCurrentEpoch update + 1) = .ok previous →
       stake (effectiveBalanceNat update)
@@ -60,10 +63,11 @@ def RunCoreDepartedUpTo (config : Config) (checks : SignatureChecks)
 
 /-- An assumption on the runs from a source: its window voters lose at most `fall` by each update.
 
-It reads the update inputs up to `high`. -/
-def RunUpdateFallUpTo (config : Config) (checks : SignatureChecks)
+It reads the update inputs up to `high` where no honest validator is slashed. -/
+def RunUpdateFallUpTo (config : Config) (checks : SignatureChecks) (J : Set ValidatorIndex)
     (source : BeaconState preset fork) (high fall : ℕ) : Prop :=
   ∀ update, UpdateInputUpTo config checks source update high →
+    (∀ v ∈ J, (slashedFlagAt update v.toNat).getD false = false) →
     balanceDrift source update (windowVoters source) ≤ fall
 
 /-- An update input of a run from a source with sized sets reads sized sets. -/
@@ -88,14 +92,23 @@ The bound keeps the entry budget it opens with and the one it leaves.
 
 Its share is that opening, its churn, twice its departed stake and the fall. -/
 theorem UpdateInputUpTo.removed_carry_le {config : Config} {checks : SignatureChecks}
+    -- Seeds are fixed one epoch ahead, and the fork is PQ.
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (pq : .pq ≤ fork)
     {source update : BeaconState preset fork} {high : ℕ}
+    -- A run from the source reaches the update by `high`.
     (input : UpdateInputUpTo config checks source update high)
-    {churn fall : ℕ} {departed : ℕ → ℕ}
+    {churn fall : ℕ} {departed : ℕ → ℕ} {J : Set ValidatorIndex}
+    -- Each update by `high` has a churn of at most `churn`.
     (churns : RunCoreChurnUpTo config checks source high churn)
-    (departs : RunCoreDepartedUpTo config checks source high departed)
-    (falls : RunUpdateFallUpTo config checks source high fall)
+    -- At each of them, the core stake that left the candidates is at most its share.
+    (departs : RunCoreDepartedUpTo config checks J source high departed)
+    -- At each of them, the source's window voters have lost at most `fall`.
+    (falls : RunUpdateFallUpTo config checks J source high fall)
+    -- No honest validator is slashed at the update.
+    (clean : ∀ v ∈ J, (slashedFlagAt update v.toNat).getD false = false)
+    -- The source's attesting sets are within their sizes and repeat no member.
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
+    -- The update writes the set of two epochs later, and removes at most the bound from the voters.
     ∃ (after : BeaconState preset fork) (previous written : AttestingSet preset),
       EpochStage.action config checks .attestingSetUpdate update = .ok after ∧
       getAttestingSet update pq (getCurrentEpoch update + 1) = .ok previous ∧
@@ -129,7 +142,7 @@ theorem UpdateInputUpTo.removed_carry_le {config : Config} {checks : SignatureCh
   refine ⟨next, previous, written, actionOk, previousOk, writtenOk, fits,
     fun S voters inside => ?_⟩
   have bound := removed S inside
-  have gone := departs update input pq previous previousOk
+  have gone := departs update input clean pq previous previousOk
   -- The voters of `S` that left the candidates are departed core stake.
   have leftLe : stake (effectiveBalanceNat update)
       (S.filter (leftCandidates update (getCurrentEpoch update + 2) · = true)) ≤
@@ -141,7 +154,7 @@ theorem UpdateInputUpTo.removed_carry_le {config : Config} {checks : SignatureCh
   have carried := stake_le_add_drift source update (S.filter (· ∉ written.core.data.toList))
   have dropped := (balanceDrift_mono source update
     ((Finset.filter_subset (· ∉ written.core.data.toList) S).trans voters)).trans
-      (falls update input)
+      (falls update input clean)
   have weights : stake (effectiveBalanceNat source) (S.filter (· ∉ written.core.data.toList)) =
       stake (fun v => balanceAt source v.toNat) (S.filter (· ∉ written.core.data.toList)) := by
     unfold stake

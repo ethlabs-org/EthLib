@@ -555,6 +555,7 @@ The bounds on rises, falls, movements and credits ask only of runs whose last st
 A slashed flag never clears, so every earlier state of such a run meets it too.
 `RunDriftReserve` and the bounds next to it (`Proofs/ForkChoice/FastConfirmation/MarginDrift.lean`) already had this form.
 The core window bounds `RunCoreDepartedWithin`, `RunUpdateFallWithin` and `RunEffectiveFallWithin` (`CoreWindow.lean`, same folder) now have it too.
+So do `RunCoreDepartedUpTo` and `RunUpdateFallUpTo` (`CoreDrift.lean`), which run up to any epoch and serve no headline theorem yet.
 A slashed core member counts as departed stake, so a run that slashes honest members could raise `departed` toward a full core.
 The fast confirmation theorems need no new premise for this: they already assume that no honest store counts a state where an honest validator is slashed.
 
@@ -14729,6 +14730,7 @@ Before PQ the inclusion condition is unchanged.
 Summing consecutive updates charges the opening budget once, provided each closing budget is the next opening budget.
 At the mainnet seat cap the opening is at most 8,192 ETH and churn is at most 512 ETH per update (67,108,864 / 65,536 / 2).
 The 19,456 ETH departure allowance per update is an explicit, unproved `RunCoreDepartedUpTo` assumption: (2,048 + 8,192) for exits plus (1,024 + 8,192) for consolidations.
+It leaves nothing for slashings. The assumption skips updates where an honest validator is slashed, but a slashed core member that is not honest still counts.
 Thus one update allows up to 47,616 ETH plus fall for removed stake, ignoring the nonnegative closing budget.
 That number does not bound the increase in effective balance of validators that stay in the core.
 If one retained nonvoter gains `x` and all other balances and the core stay fixed, removals and forward fall are zero, but the drift inequality needs `2*x` of reserve.
