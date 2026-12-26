@@ -242,7 +242,9 @@ theorem producePayloadAttestationData_block {config : Config} {store : Store pre
       subst produced
       exact ⟨head, rfl, hb, rfl, rfl, rfl⟩
 
-/-- The endpoint gives the data of the honest member, when its flag comes from the arrival times. -/
+/-- From Gloas: the endpoint gives the data of an honest member of the payload committee.
+
+The caller must take the flag of the payload from the arrival times. -/
 theorem producePayloadAttestationData_eq_getPayloadAttestationData {config : Config}
     {store : Store preset fork} {envelopesSeenMs : Std.TreeMap Root UInt64} {slot : Slot}
     {head root : Root} {blobDataAvailable : Bool} {data : PayloadAttestationData}
