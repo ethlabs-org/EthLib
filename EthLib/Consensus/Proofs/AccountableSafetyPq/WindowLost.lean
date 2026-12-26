@@ -1268,8 +1268,9 @@ The key still exits after `z`, whose registry is within its limit.
 
 Its value at `z` is its effective balance there, its charges on the way and one upward band.
 
-Its live inactivity penalties come off the floor, and the leak on its effective balance at `x`
-comes on top. -/
+Its live inactivity penalties come off the floor.
+
+The leak on its effective balance at `x` comes on top. -/
 theorem key_floor_leak {g x z : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (run : Run config checks x z) (pq : .pq ≤ x.fork)

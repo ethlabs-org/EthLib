@@ -247,8 +247,9 @@ theorem orbitPrice_eq_reserve {pq : (Fork.pq) ≤ .pq} {xs : BeaconState preset 
 
 /-- **K3 at one state of the tail and one of its two epochs.**
 
-The prices of the orbit sum to at most `orbitSeatPrice`, and each key counts at most its price
-and its credits over the prefix replay. -/
+The prices of the orbit sum to at most `orbitSeatPrice`.
+
+Each key counts at most its price and its credits over the prefix replay. -/
 theorem orbit_keys_at (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
@@ -590,8 +591,9 @@ theorem orbit_keys_at (window : RingWindow preset) (bands : preset.IncrementWith
 
 /-- **K3: each orbit seat of the tail has a price, within `orbitSeatPrice` per orbit.**
 
-The preset reads the seed one epoch ahead and keeps three sets, and the withdrawal delay is
-positive. -/
+The preset reads the seed one epoch ahead and keeps three sets.
+
+The withdrawal delay is positive. -/
 theorem orbitKeys (window : RingWindow preset)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
     OrbitKeys config checks preset := by

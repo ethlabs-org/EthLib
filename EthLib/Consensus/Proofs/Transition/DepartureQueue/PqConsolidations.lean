@@ -601,8 +601,8 @@ private theorem step_cons_pq {x y : ForkedBeaconState preset}
 
 It is `Run.consolidationQueue_pq` with one more fact for each call that names a source `i`.
 
-- Some step of the run books it: `i` has no exit set at the step's input, and at the step's
-  end it is in the registry with the call's amount as its effective balance.
+- Some step of the run books it: `i` has no exit set at the step's input.
+  At the step's end, `i` is in the registry with the call's amount as its effective balance.
 - Unless the call's epoch is the far future, `i` exits at it at the end of the run.
 - The withdrawal delay after the call's epoch fits an epoch.
 
@@ -758,8 +758,11 @@ theorem _root_.EthLib.Consensus.Run.consolidationQueue_pq {x y : ForkedBeaconSta
     tail.consolidationQueue_pq_booked pq cap rates
   exact ⟨removed, added, cons, queue, index, trace, firsts, bounded⟩
 
-/-- **From PQ, a step makes at most `MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD` consolidation calls if
-it is a block, and none if it is a slot.**
+/-- **From PQ, a step makes a bounded number of consolidation calls.**
+
+A step that is a block makes at most `MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD` of them.
+
+A step that is a slot makes none.
 
 It is the count clause of `Run.consolidationQueue_pq_booked` on a one-step run. -/
 theorem _root_.EthLib.Consensus.Step.block_consCalls_le {x y : ForkedBeaconState preset}

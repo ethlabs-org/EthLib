@@ -23,11 +23,13 @@ import EthLib.Consensus.Proofs.Transition.Totality.OrbitRewards
 /-!
 # The whistleblower payments of a window, from the per-key funding parts
 
-A key slashed in the window still cannot withdraw at its end, and it counts at most its reserve at
-`x` and its credits.
+A key slashed in the window still cannot withdraw at its end.
 
-So the whistleblower payments, times the quotient less two, are at most the registry, the funded
-credits and the window's rewards.
+It counts at most its reserve at `x` and its credits.
+
+So consider the whistleblower payments times the quotient less two.
+
+That product is at most the registry, the funded credits and the window's rewards.
 -/
 
 @[expose] public section
@@ -153,14 +155,17 @@ theorem reserveAt_eq_zero {x : ForkedBeaconState preset} (matched : BalancesMatc
 
 /-- **The whistleblower half of the recurrence.**
 
-Each newly slashed key pays at most its effective balance over the quotient, its whistleblower and
-proposer shares together.
+Each newly slashed key pays at most its effective balance over the quotient.
 
-That effective balance is at most the key's reserve at `x` and its credits, and the key cannot
-withdraw at the end of the window.
+That counts its whistleblower and proposer shares together.
 
-So the payments, times the quotient, are at most the registry, the funded credits and the window's
-rewards and payments. -/
+That effective balance is at most the key's reserve at `x` and its credits.
+
+The key cannot withdraw at the end of the window.
+
+So consider the payments times the quotient.
+
+That product is at most the registry, the funded credits and the window's rewards and payments. -/
 theorem slashings_recurrence {g x y : ForkedBeaconState preset}
     (newKeys : NewKeysCredited config checks preset) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -298,9 +303,9 @@ theorem withdrawable_after_of_active {m : ForkedBeaconState preset}
 
 /-- **An eligible key cannot withdraw yet.**
 
-It is active at the previous epoch, so it exits at the current epoch or later and withdraws at
-least the withdrawal delay later. Or it is slashed with a withdrawable epoch after the previous
-epoch. -/
+It is active at the previous epoch, so it exits at the current epoch or later.
+It withdraws at least the withdrawal delay after that exit.
+Or it is slashed with a withdrawable epoch after the previous epoch. -/
 theorem mem_unwithdrawn_of_eligibleWeight {m : ForkedBeaconState preset}
     (ordered : ExitsOrdered m.state)
     (delayed : ∀ (i : Nat) (v : Validator), m.state.validators.data[i]? = some v →
@@ -408,8 +413,9 @@ theorem eligibleWeight_le_funded (newKeys : NewKeysCredited config checks preset
 
 /-- **An orbit member of the previous or the current epoch cannot withdraw yet.**
 
-It is active at its epoch, so it exits at the current epoch or later, and withdraws at least the
-withdrawal delay later. -/
+It is active at its epoch, so it exits at the current epoch or later.
+
+It withdraws at least the withdrawal delay after that exit. -/
 theorem orbitPositions_subset_unwithdrawn {m : ForkedBeaconState preset}
     (wellFormed : AttestingSetsWellFormed m.state) (ordered : ExitsOrdered m.state)
     (delayed : ∀ (i : Nat) (v : Validator), m.state.validators.data[i]? = some v →
@@ -1025,8 +1031,9 @@ theorem slot_flagSum_base {z w : ForkedBeaconState preset}
       (flagSumOf_mono_base (fun j => rot j) _ _)
 
 
-/-- The weight of a position of an attesting set: `coreB` for a member, and `U - 1` times `orbB`
-more for an orbit member. -/
+/-- The weight of a position of an attesting set.
+
+It is `coreB` for a member, and `U - 1` times `orbB` more for an orbit member. -/
 def ringWeight (U : Nat) (coreB orbB : Nat → Nat) (set : AttestingSet preset) (j : Nat) : Nat :=
   (if j ∈ set.members.map (·.toNat) then coreB j else 0) +
     (if j ∈ set.orbit.data.toList.map (·.toNat) then (U - 1) * orbB j else 0)
@@ -1345,8 +1352,9 @@ theorem Run.telescope_epochs {x y : ForkedBeaconState preset} (run : Run config 
 
 The weight of a prefix only grows along the run, as the credits it reads do.
 
-At each step's input the weight bounds the attester rewards, and the previous list is at most `L`
-of its epoch. -/
+At each step's input the weight bounds the attester rewards.
+
+At each step's input the previous list is also at most `L` of its epoch. -/
 theorem Run.proposerCredits_le_ring {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (pq : .pq ≤ x.fork) (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64)
@@ -1504,8 +1512,9 @@ theorem creditsOf_rewards_le {events : List (BalanceEvent preset)}
 
 /-- **A member of a recent attesting set cannot withdraw yet.**
 
-It is active at its epoch, so it exits at the current epoch or later, and withdraws at least the
-withdrawal delay later. -/
+It is active at its epoch, so it exits at the current epoch or later.
+
+It withdraws at least the withdrawal delay after that exit. -/
 theorem members_subset_unwithdrawn {m : ForkedBeaconState preset}
     (wellFormed : AttestingSetsWellFormed m.state) (ordered : ExitsOrdered m.state)
     (delayed : ∀ (i : Nat) (v : Validator), m.state.validators.data[i]? = some v →
@@ -1888,8 +1897,9 @@ theorem flagRewardPrice_mul_root_le (E T : Nat) :
         = 56 * preset.BASE_REWARD_FACTOR.toNat * E / (64 * T.sqrt) * (64 * T.sqrt) := by ring
       _ ≤ 56 * preset.BASE_REWARD_FACTOR.toNat * E := Nat.div_mul_le_self _ _
 
-/-- The base reward of a balance at the floor, times the root of the floor, is at most the factor
-times the balance. -/
+/-- Take the base reward of a balance at the floor, times the root of the floor.
+
+That product is at most the factor times the balance. -/
 theorem balanceRewardAt_mul_root_le (T b : Nat) :
     balanceRewardAt preset T b * T.sqrt ≤ preset.BASE_REWARD_FACTOR.toNat * b := by
   unfold balanceRewardAt

@@ -6,8 +6,9 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowSlashings
 /-!
 # `WindowLost` from the parts of the ring ceiling
 
-`windowLost_of_parts` proves `WindowLost` from the rewards bound `WindowPaid` and the funding parts
-K1 (`NewKeysCredited`), K2 (`CreditsFunded`) and K3 (`OrbitKeys`), and from `SeatsUplifted`.
+`windowLost_of_parts` proves `WindowLost` from the rewards bound `WindowPaid` and `SeatsUplifted`.
+
+It also uses the funding parts K1 (`NewKeysCredited`), K2 (`CreditsFunded`) and K3 (`OrbitKeys`).
 
 `steady_le_losses` bounds the steady stake by the total at `y` and the window's losses.
 
@@ -134,8 +135,11 @@ Each slashed steady key pays at most its stake at the slashing over the penalty 
 
 That stake is its reserve at `x` and its credits, and the key cannot withdraw at `y`.
 
-So the slashings are at most the registry, the funded credits, the rewards and the whistleblower
-rewards, over the quotient less one; the whistleblower recurrence gives `slashingWithin`. -/
+So the slashings are at most a sum over the quotient less one.
+
+That sum is the registry, the funded credits, the rewards and the whistleblower rewards.
+
+The whistleblower recurrence gives `slashingWithin`. -/
 theorem slashings_le_window (newKeys : NewKeysCredited config checks preset)
     (funded : CreditsFunded config checks preset) (caps : CapOrder preset)
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
@@ -206,8 +210,9 @@ theorem slashings_le_window (newKeys : NewKeysCredited config checks preset)
 
 /-- **`WindowLost` from the parts.**
 
-The steady stake at `x`, net of the leak, is the total at `y` and the window's losses
-(`steady_le_losses`).
+The steady stake at `x`, net of the leak, is the total at `y` and the window's losses.
+
+`steady_le_losses` gives this.
 
 The exits and partial withdrawals fit what the kept stake takes off (`exits_le_window`).
 

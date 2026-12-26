@@ -6,8 +6,9 @@ public import EthLib.Consensus.Proofs.StakeFall.Ledger
 /-!
 # K1: a key created after `x` counts at most its credits
 
-`joining_growth_from_admission` bounds the effective balance of a key created after `x` by the
-balance increases along the run's balance path.
+`joining_growth_from_admission` bounds the effective balance of a key created after `x`.
+
+The bound is the balance increases along the run's balance path.
 
 From PQ each step's increases are within its recorded credits (`slot_level`, `block_level`).
 
@@ -88,8 +89,11 @@ theorem Run.pathCredits_le_credits {x y : ForkedBeaconState preset} (run : Run c
 
 /-- **K1.** A key created after `x` counts at most its credits since `x`.
 
-Its effective balance is at most its balance increases along the run
-(`joining_growth_from_admission`), which are within the replay's credits. -/
+Its effective balance is at most its balance increases along the run.
+
+`joining_growth_from_admission` gives this bound.
+
+Those increases are within the replay's credits. -/
 theorem newKeysCredited (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
     NewKeysCredited config checks preset := by
   intro g x y genesis shared tail px _ high _ events _ cover replayed _ j large

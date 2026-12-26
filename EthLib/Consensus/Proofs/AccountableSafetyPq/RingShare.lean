@@ -14,8 +14,11 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingFunded
 
 `accountable_share_at_ceiling_of_parts` takes four parts of the ring ceiling as hypotheses.
 
-Here every part comes from its proof: `RingSplit`, `RingFunded`, `SeatsUplifted`,
-`NewKeysCredited`, `CreditsFunded`, `OrbitKeys`, `WindowPaid`, `WindowLost` and `TotalFloored`.
+Here every part comes from its proof.
+
+The parts are `RingSplit`, `RingFunded`, `SeatsUplifted`, `NewKeysCredited` and `CreditsFunded`.
+
+`OrbitKeys`, `WindowPaid`, `WindowLost` and `TotalFloored` come from their proofs too.
 
 Five parameter facts are new to the headline.
 

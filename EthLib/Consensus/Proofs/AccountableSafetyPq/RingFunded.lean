@@ -97,8 +97,9 @@ theorem creditsAtOf_deposits (j : Nat) (events : List (BalanceEvent preset)) :
 
 /-! ## The events of a prefix from PQ -/
 
-/-- **From PQ, each event of a tail's replay stays within its credit limit and has one of four
-sources when it has credit.** -/
+/-- **From PQ, each event of a tail's replay stays within its credit limit.**
+
+From PQ, each such event that has credit also has one of four sources. -/
 theorem events_pq {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
     {high : Nat} {events : List (BalanceEvent preset)}
@@ -114,8 +115,9 @@ theorem events_pq {g x y : ForkedBeaconState preset} (genesis : Genesis config c
 
 /-! ## Deposits, each key up to its own epoch -/
 
-/-- What deposit events credit position `j`, counting an event only if its epoch is before
-`W - 1`.
+/-- What deposit events credit position `j`.
+
+It counts an event only if its epoch is before `W - 1`.
 
 A consolidation source counts its deposits only before the slot that moves it. -/
 def depositCreditsBefore (W j : Nat) (events : List (BalanceEvent preset)) : Nat :=
@@ -295,8 +297,9 @@ theorem ringOf_active {s : ForkedBeaconState preset} (ps : .pq ≤ s.fork)
 
 /-! ## Consolidations, one slot at a time -/
 
-/-- What the queue of pending consolidations at a slot's start can move, if the slot runs an
-epoch: the effective balance of each unslashed source that can withdraw by the next epoch. -/
+/-- What the queue of pending consolidations at a slot's start can move, if the slot runs an epoch.
+
+It is the effective balance of each unslashed source that can withdraw by the next epoch. -/
 noncomputable def slotGains {u w : ForkedBeaconState preset} (step : Step config checks u w) :
     Nat :=
   match step with
@@ -406,8 +409,9 @@ theorem Run.consolidations_le_gains {g x y : ForkedBeaconState preset}
 
 /-- **From PQ, a run keeps the withdrawable epoch of each validator with an assigned exit.**
 
-The epoch only rises, and a validator unslashed at the end was unslashed at the start, with the
-same withdrawable epoch. -/
+The epoch only rises.
+
+A validator unslashed at the end was unslashed at the start, with the same withdrawable epoch. -/
 theorem _root_.EthLib.Consensus.Run.withdrawableKept_pq {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (pq : .pq ≤ x.fork) :
     ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
@@ -677,8 +681,11 @@ theorem crossing_epoch {u n : ForkedBeaconState preset}
   rw [UInt64.toNat_mod, succ] at value
   simpa using value
 
-/-- Source `j` gains at a slot of `r`: the slot ends an epoch, and `j`'s entry in the queue at
-the slot's start can move. -/
+/-- Source `j` gains at a slot of `r` when two things hold.
+
+The slot ends an epoch.
+
+The entry of `j` in the queue at the slot's start can move. -/
 def SourceGains {x m : ForkedBeaconState preset} (r : Run config checks x m) (j : Nat) : Prop :=
   ∃ (u n : ForkedBeaconState preset) (first : Run config checks x u)
     (ok : advanceSlotAcross config checks u = .ok n) (second : Run config checks n m),
@@ -917,8 +924,9 @@ theorem _root_.EthLib.Consensus.Run.balanceEvents_append {x m y : ForkedBeaconSt
       subst added
       simp [Run.balanceEvents, Run.append, whole, selected, bind, Except.bind, pure, Except.pure]
 
-/-- **From PQ, a position's effective balance rises after an intermediate state by at most its
-credits, one band and its opening surplus.**
+/-- **From PQ, the rise of a position's effective balance after an intermediate state is bounded.**
+
+The rise is at most its credits, one band and its opening surplus.
 
 The credits are those of the run up to the intermediate state and those after it. -/
 theorem effective_rise {x a u : ForkedBeaconState preset} (pre : Run config checks x a)
@@ -1015,11 +1023,15 @@ theorem depositCreditsBefore_le_of_prefix (W j : Nat) {one two : List (BalanceEv
 
 /-! ## A source that gains has left the active set -/
 
-/-- **From PQ, a source that can move at a slot has exited by that slot's epoch, at every later
-state.**
+/-- **From PQ, a source that can move at a slot has exited by that slot's epoch.**
 
-Its exit is at least the withdrawal delay before its withdrawable epoch, which is at most the
-next epoch, so it is at most the slot's epoch, and an assigned exit stays. -/
+This holds at every later state.
+
+Its exit is at least the withdrawal delay before its withdrawable epoch.
+
+That withdrawable epoch is at most the next epoch, so the exit is at most the slot's epoch.
+
+An assigned exit stays. -/
 theorem gainer_exited {g u z : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (history : Run config checks g u) (pq : .pq ≤ u.fork)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -1047,8 +1059,11 @@ theorem gainer_exited {g u z : ForkedBeaconState preset} (genesis : Genesis conf
 
 /-! ## A booked source moves at most its price and what it gained since -/
 
-/-- **From PQ, a source booked in a step ends at most at its booked effective balance, its credits,
-one band and its opening surplus.**
+/-- **From PQ, a source booked in a step ends with a bounded effective balance.**
+
+Its effective balance at the end is at most its booked effective balance and its credits.
+
+One band and its opening surplus add to that bound.
 
 The credits are those of the whole run, from `x`; the booked balance is read at the step's end. -/
 theorem booked_rise {g x a b u : ForkedBeaconState preset} (genesis : Genesis config checks g)
@@ -1096,11 +1111,13 @@ theorem landing_le_take (cons : List (IndexedDepartureCall preset config)) (k H 
   rw [← split, List.filter_append, none, List.append_nil]
   exact (List.length_filter_le _ _).trans (List.length_take_le _ _)
 
-/-- **The calls of a run placed by epoch `H` are at most the requests of one payload for each
-slot from the run's start through `H - 1`.**
+/-- **The calls of a run placed by epoch `H` are bounded by the requests of the payloads.**
 
-Calls booked from epoch `H - 1` on start after `H`, since a call starts one epoch and the seed
-lookahead after its booking. -/
+They are at most the requests of one payload for each slot from the run's start through `H - 1`.
+
+Calls booked from epoch `H - 1` on start after `H`.
+
+That is because a call starts one epoch and the seed lookahead after its booking. -/
 theorem landing_count_le {x y : ForkedBeaconState preset} (tail : Run config checks x y)
     (cons : List (IndexedDepartureCall preset config)) (H : Nat)
     (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (lookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -1164,8 +1181,11 @@ theorem landing_count_le {x y : ForkedBeaconState preset} (tail : Run config che
 
 /-! ## What the booked calls that land can move -/
 
-/-- **The calls of a queue trace placed by epoch `H` move at most the carry and one churn `cap`
-for each epoch from `lower`, after the queue's first open epoch, through `H`.** -/
+/-- **The calls of a queue trace placed by epoch `H` move a bounded amount.**
+
+They move at most the carry and one churn `cap` for each epoch from `lower` through `H`.
+
+Those epochs also come after the queue's first open epoch. -/
 theorem landed_le {earliest last : Epoch} {available left : Gwei}
     {calls : List DepartureQueueCall}
     (trace : DepartureQueueTrace earliest available calls last left) (lower H cap : Nat)
@@ -1183,8 +1203,9 @@ theorem landed_le {earliest last : Epoch} {available left : Gwei}
 
 /-! ## The churn under the ceiling, and credits on a prefix of the replay -/
 
-/-- From Gloas, a consolidation churn read at a state whose total is at most `A` is at most the
-churn at `A`. -/
+/-- From Gloas, take a consolidation churn read at a state whose total is at most `A`.
+
+It is at most the churn at `A`. -/
 theorem consolidationChurn_le {f : Fork} {state : BeaconState preset f} (gloas : .glamsterdam ≤ f)
     {A : Gwei} {churn : Gwei} (computed : getConsolidationChurnLimit config state = .ok churn)
     (bound : ∀ total, getTotalActiveBalance state = .ok total → total.toNat ≤ A.toNat) :
@@ -1193,8 +1214,7 @@ theorem consolidationChurn_le {f : Fork} {state : BeaconState preset f} (gloas :
   rw [getConsolidationChurnLimit_eq_consolidationChurnAt gloas totalOk computed]
   exact consolidationChurnAt_mono config (bound total totalOk)
 
-/-- **From PQ, under `BoundedBefore`, each step of a tail reads at most the churn at the
-ceiling.** -/
+/-- **From PQ, under `BoundedBefore`, each tail step reads at most the churn at the ceiling.** -/
 theorem boundedBefore_rates {x u : ForkedBeaconState preset} {tail : Run config checks x u}
     (pq : .pq ≤ x.fork) {A : Gwei} (bounded : BoundedBefore tail A) :
     ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b), tail.Contains step →
@@ -1290,8 +1310,11 @@ def queuedEntries (x : ForkedBeaconState preset) (px : .pq ≤ x.fork) (W : Nat)
     (x.state.validators.data[entry.sourceIndex.toNat]?).any fun v =>
       decide (v.withdrawableEpoch.toNat ≤ (getCurrentEpoch x.state).toNat + W)
 
-/-- **The reserves of the sources that `queuedBy W` counts, at any positions, are at most
-`queuedBy W`, when the queue names each source once.** -/
+/-- **The reserves of the sources that `queuedBy W` counts are at most `queuedBy W`.**
+
+The reserves may be summed over any positions.
+
+This needs the queue to name each source once. -/
 theorem queuedReserves_le {x : ForkedBeaconState preset} (px : .pq ≤ x.fork) (W : Nat)
     (nodup : ((x.state.pendingConsolidations (Nat.le_trans (by decide) px)).data.toList.map
       (·.sourceIndex.toNat)).Nodup) (S : Finset Nat) :
@@ -1332,14 +1355,16 @@ def landingCalls (cons : List (IndexedDepartureCall preset config)) (H : Nat) :
     List (IndexedDepartureCall preset config) :=
   cons.filter fun called => decide (called.call.epoch.toNat ≤ H)
 
-/-- What a source's credits over a replay can fund: its rewards, slashing rewards, consolidation
-credits, and its deposits before a cutoff. -/
+/-- What a source's credits over a replay can fund.
+
+They are its rewards, slashing rewards, consolidation credits, and its deposits before a cutoff. -/
 def sourceCredits (W j : Nat) (events : List (BalanceEvent preset)) : Nat :=
   creditsAtOf .rewards j events + creditsAtOf .slashings j events +
     creditsAtOf .consolidations j events + depositCreditsBefore W j events
 
-/-- A source's credits up to a slot are what its credits can fund, when the slot's deposits come
-before the cutoff. -/
+/-- Take a slot whose deposits come before the cutoff.
+
+A source's credits up to that slot are what its credits can fund. -/
 theorem credits_le_sourceCredits {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (first : Run config checks x u) (px : .pq ≤ x.fork) {high : Nat}
@@ -1365,11 +1390,13 @@ open _root_.EthLib.Consensus.Internal in
 
 If the queue at `x` holds it, the budget is its reserve at `x`.
 
-Else a call of the ledger booked it, and that call lands; the budget is that call's price and one
-band, with its opening surplus.
+Else a call of the ledger booked it, and that call lands.
 
-Either way its credits up to the slot add to it, with its deposits before its withdrawable epoch at
-the end of the run. -/
+Then the budget is that call's price and one band, with its opening surplus.
+
+Either way, its credits up to the slot add to the budget.
+
+They count its deposits before its withdrawable epoch at the end of the run. -/
 theorem source_gain_le {g x y u n : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (px : .pq ≤ x.fork) (caps : CapOrder preset)
@@ -1541,9 +1568,13 @@ theorem sum_price_band (L : List (IndexedDepartureCall preset config)) (band : N
     ring
 
 open _root_.EthLib.Consensus.Internal in
-/-- **From PQ, positions that cannot withdraw before the end of a tail and are apart from its moving
-consolidation sources are credited at most what the window funds, with the rewards and slashing
-rewards.** -/
+/-- **From PQ, some positions of a tail are credited at most what the window funds.**
+
+These are the positions that cannot withdraw before the end of the tail.
+
+They are also apart from the tail's moving consolidation sources.
+
+The bound adds the rewards and slashing rewards. -/
 theorem funded_core {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (history : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
     (caps : CapOrder preset) (window : RingWindow preset)
@@ -1755,11 +1786,15 @@ theorem not_sourceGains {g x z : ForkedBeaconState preset} (genesis : Genesis co
   omega
 
 open _root_.EthLib.Consensus.Internal in
-/-- **S3. From PQ, the ring's members are credited at most what the window funds, with the rewards
-and the slashing rewards.**
+/-- **S3. From PQ, the ring's members are credited at most what the window funds.**
 
-This holds for the ring of the tail's end, and for the ring of each update input inside the tail,
-whose credits are read on the replay up to its step.
+The bound adds the rewards and the slashing rewards.
+
+This holds for the ring of the tail's end.
+
+It also holds for the ring of each update input inside the tail.
+
+The credits of such a ring are read on the replay up to its step.
 
 Each member is active at its ring's epoch, so it exits after that epoch.
 
@@ -1877,8 +1912,11 @@ theorem gainer_withdrawable {g x y : ForkedBeaconState preset}
   have ny := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps second.chainSteps)
   omega
 
-/-- **From PQ, keys that can withdraw only after the end of a tail are credited at most what the
-window funds, with the rewards and slashing rewards.**
+/-- **From PQ, some keys of a tail are credited at most what the window funds.**
+
+These are the keys that can withdraw only after the end of the tail.
+
+The bound adds the rewards and slashing rewards.
 
 No source that gained is among them, since each such source can withdraw by the end. -/
 theorem funded_unwithdrawn {g x y : ForkedBeaconState preset}
@@ -1903,8 +1941,9 @@ theorem funded_unwithdrawn {g x y : ForkedBeaconState preset}
       omega
 
 
-/-- **K2. From PQ, the keys that cannot withdraw yet were credited at most what the window funds,
-with the rewards and the slashing rewards.**
+/-- **K2. From PQ, the keys that cannot withdraw yet were credited at most what the window funds.**
+
+The bound adds the rewards and the slashing rewards.
 
 Each such key can withdraw only after the end's epoch, so `funded_unwithdrawn` applies to them. -/
 theorem creditsFunded : CreditsFunded config checks preset := by
