@@ -22,6 +22,7 @@ Two blocks of one store with one shuffling dependent root for an epoch run on fr
   It also compares two stores that hold one state at that root.
   From PQ it needs that no epoch step has overwritten the attesting set of the epoch.
 - `Store.ForwardReachableWith.getPtc_of_dependentRoot` (same file) gives a slot the same payload committee, from Gloas.
+- `Store.ForwardReachableWith.onPayloadAttestationMessage_of_getPtcAssignment` (`Consensus/Proofs/HonestPtcSeat.lean`) takes a member's message across two such blocks, from Gloas to Heze, up to recording its votes.
 
 ### Changed: theorems on slashings ask for a nonzero penalty quotient
 
