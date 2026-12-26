@@ -1818,7 +1818,7 @@ theorem ringFunded : RingFunded config checks preset := by
   · -- An update input: its ring is the set its step's input reads, which the step's end keeps.
     rintro s ps before ⟨a, m, pre, step, rest, split, ⟨mid, upd⟩, replayedB⟩
     subst split
-    obtain ⟨epochS, setsS, -, -, -⟩ := Run.UpdateAt.facts ps upd
+    obtain ⟨epochS, setsS, -, -, -⟩ := Models.Network.Run.UpdateAt.facts ps upd
     obtain ⟨slotRun, next, computed, contains, -⟩ := upd
     obtain ⟨front, back, -⟩ := Run.contains_split _ _ contains
     have pqA : Fork.pq ≤ a.fork := Nat.le_trans px (fork_le_of_chainSteps pre.chainSteps)
@@ -1830,8 +1830,8 @@ theorem ringFunded : RingFunded config checks preset := by
     -- The step's end still reads the set of the input's epoch.
     have kept : getAttestingSet m.state pqM (getCurrentEpoch mid) =
         getAttestingSet mid ps (getCurrentEpoch mid) :=
-      ((Run.nil.snoc (Step.slot computed)).append back).getAttestingSet_kept
-        window.lookahead window.three ps pqM (hi := (getCurrentEpoch mid).toNat + 1)
+      Models.Network.Run.getAttestingSet_kept window.lookahead window.three
+        ((Run.nil.snoc (Step.slot computed)).append back) ps pqM (hi := (getCurrentEpoch mid).toNat + 1)
         (fun E low high => by
           have low' : (getCurrentEpoch mid).toNat ≤ E := low
           omega) (by omega)
