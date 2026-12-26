@@ -1465,7 +1465,7 @@ Each change removes a premise, a disjunct or a summand that is always absent or 
   old: balanceDrift_upgrades_active ok i v found activated (unmerged : ∀ heze, UpgradesReach config checks s ⟨.hegota, heze⟩ → upgradeDue config ⟨.hegota, heze⟩ = true → MergeKeepsAt heze i)
   new: balanceDrift_upgrades_active ok i v found activated
   ```
-- **Removed:** `MergeKeepsAt`, `mergeKeepsAt_always`, `upgradeToPq_effectiveBalance_of_mergeKeepsAt`, `upgradeToPq_effectiveBalance_rounded` and `upgradeToPq_effectiveBalance_cases`; `upgradeToPq_effectiveBalance` states the kept effective balance.
+- **Removed:** `MergeKeepsAt`, `mergeKeepsAt_always`, `upgradeToPq_effectiveBalance_of_mergeKeepsAt`, `upgradeToPq_effectiveBalance_rounded` and `upgradeToPq_effectiveBalance_cases`; `upgradeToPq_effectiveBalance` states the kept effective balance of the former step to PQ.
 - **Statement change:** the cap-step lemmas drop the registration premise, which no branch read since task 391.
 
   ```text
@@ -1819,7 +1819,7 @@ The statement changes fall into three groups, and each line below names its grou
 - Moved: `Proofs/Transition/UpgradeMergeFacts.lean` is `Proofs/Transition/UpgradeFilterFacts.lean`, and its `mergeConsolidationRegistrations_*` facts are `removeUnfinalizedRegistrations_*` facts about the filter (`positions`, `epoch`, `shape`, `queues`, `registrations`, `pubkeys`, `exits`, `exit`, `consolidations`, `retarget`, `rounded`); `removeUnfinalizedRegistrations_frame` is in `Proofs/Transition/UpgradePq.lean`.
   `MergeKeepsAt pre i` compares the reads across the filter.
   Removed with the merge: `UpgradeMergeTotal` (`MergeKeeps`, `MergeKept`, `mergeConsolidationRegistrations_exists_ok`, `mergeConsolidationRegistrations_keeps`), `mergeConsolidationRegistrations_within`, `mergeConsolidationRegistrations_exit_of_keyOnly`, `mergeConsolidationRegistrations_registrations_eq`, `upgradeValidatorRegistrations_merge`, and in `Proofs/Transition/UpgradePq.lean` the merge facts `applyUpgradeConsolidation_ok`, `applyUpgradeConsolidation_slot`, `applyUpgradeConsolidations_invariant`, `getConsolidationTargets_compounding`, `getConsolidationTargets_mem`, `mem_setConsolidationTarget`, `mergeConsolidationRegistrations_epoch`, `_eq_self`, `_frame` and `_ok`.
-- New: `mergeKeepsAt_always` and `upgradeToPq_effectiveBalance` (`UpgradeFilterFacts.lean`): the upgrade keeps every effective balance.
+- New: `mergeKeepsAt_always` and `upgradeToPq_effectiveBalance` (`UpgradeFilterFacts.lean`): the former step to PQ keeps every effective balance.
 - New: `Run.not_reserveOn` and `processUpgrades_effectiveAt_le` (`EffectiveKept.lean`): no run is in `Run.ReserveOn`, and no upgrade raises an effective balance.
 - New: `Step.mergeGain_eq_zero` and `Run.mergeGain_eq_zero_always` (`EffectiveRise.lean`): the rise estimate's merge term is always 0.
 - New: `Step.mergeLoss_eq_zero` and `Run.mergeLoss_eq_zero_always` (`EffectiveFall.lean`): the fall estimate's merge term is always 0 too.
