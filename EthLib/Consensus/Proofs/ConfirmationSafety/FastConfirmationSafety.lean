@@ -1393,9 +1393,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
   obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
   have fit := Config.committeeWindowsFit_mainnet
   exact Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq
-    ⟨Config.upgradeDelayFits_mainnet.1, Config.upgradeDelayFits_mainnet.2⟩ pre possessed genesis
-    anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync fits
-    admitted votes prompt windows ⟨fit.1, fit.2, fit.3, fit.4, fit.5, fit.6⟩
+    (by exact ⟨Config.upgradeDelayFits_mainnet.1, Config.upgradeDelayFits_mainnet.2⟩)
+    pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader
+    anchorZero sync fits admitted votes prompt windows
+    ⟨fit.1, fit.2, fit.3, fit.4, fit.5, fit.6⟩
     Preset.seedLookaheadAtLeastThree_mainnet minSeedLookahead_add_three_lt_mainnet
     Preset.one_lt_slotsPerEpoch_mainnet DirectSafety.Parameters.mainnet half
     maxEffectiveBalancesAligned_mainnet (fun _ => ⟨by decide, by decide⟩)
@@ -1901,9 +1902,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
   obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
   have fit := Config.committeeWindowsFit_minimal
   exact Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq
-    ⟨Config.upgradeDelayFits_minimal.1, Config.upgradeDelayFits_minimal.2⟩ pre possessed genesis
-    anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync fits
-    admitted votes prompt windows ⟨fit.1, fit.2, fit.3, fit.4, fit.5, fit.6⟩
+    (by exact ⟨Config.upgradeDelayFits_minimal.1, Config.upgradeDelayFits_minimal.2⟩)
+    pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader
+    anchorZero sync fits admitted votes prompt windows
+    ⟨fit.1, fit.2, fit.3, fit.4, fit.5, fit.6⟩
     Preset.seedLookaheadAtLeastThree_minimal minSeedLookahead_add_three_lt_minimal
     Preset.one_lt_slotsPerEpoch_minimal DirectSafety.Parameters.minimal half
     maxEffectiveBalancesAligned_minimal (fun _ => ⟨by decide, by decide⟩)
