@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.BranchLedger
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.PqConsolidations
 public import EthLib.Consensus.Proofs.Transition.SlashedExit
+public import EthLib.Consensus.Proofs.Transition.SlashedFlags
 import Batteries.Data.UInt
 
 /-!
@@ -1474,9 +1475,11 @@ theorem source_gain_le {g x y u n : ForkedBeaconState preset}
   obtain ⟨-, sameN⟩ := keptN (by rw [flag]; exact unslashed)
   have pqN : .pq ≤ n.fork := Nat.le_trans pqU (Step.slot ok).chainStep.fork_le
   have insideN := (Array.getElem?_eq_some_iff.mp readN).1
+  have readyN : withdrawableAt n e.sourceIndex.toNat ≤ (getCurrentEpoch n.state).toNat := by
+    simp only [withdrawableAt, readN, Option.map_some, Option.getD_some, sameN]
+    omega
   have frozen := withdrawable_frozen genesis (reach.snoc (.slot ok)) second pqN caps delayPos
-    twoSlots insideN (by simp only [withdrawableAt, readN, Option.map_some, Option.getD_some,
-      sameN]; omega)
+    twoSlots insideN readyN
   have cutoff : withdrawableAt y e.sourceIndex.toNat = w.withdrawableEpoch.toNat := by
     rw [frozen]
     simp [withdrawableAt, readN, sameN]
