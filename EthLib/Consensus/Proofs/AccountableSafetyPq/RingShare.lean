@@ -10,14 +10,12 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.OrbitKeys
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingFunded
 
 /-!
-# The accountable share at the ring ceiling, with the proved parts discharged
+# The accountable share at the ring ceiling, with every part proved
 
 `accountable_share_at_ceiling_of_parts` takes four parts of the ring ceiling as hypotheses.
 
-Here `RingSplit`, `RingFunded`, `SeatsUplifted`, `NewKeysCredited`, `OrbitKeys`, `WindowPaid`,
-`WindowLost` and `TotalFloored` come from their proofs.
-
-The one hypothesis left is the part still open: `CreditsFunded`.
+Here every part comes from its proof: `RingSplit`, `RingFunded`, `SeatsUplifted`,
+`NewKeysCredited`, `CreditsFunded`, `OrbitKeys`, `WindowPaid`, `WindowLost` and `TotalFloored`.
 
 Five parameter facts are new to the headline.
 
@@ -32,15 +30,16 @@ open Base StakeFall Models.Network
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- **The accountable share at the ring ceiling that `x` shows, given the open parts.**
+/-- **The accountable share at the ring ceiling that `x` shows.**
 
 It is `accountable_share_directAt` at that ceiling, without its two ceiling premises.
 
-The parts that are proved are discharged here.
+The ceiling reads only `x`, the configuration and the window.
 
-The five premises after the open parts are the parameter facts that `accountable_share_directAt`
-does not take. -/
-theorem accountable_share_at_ceiling_of_open (credits : CreditsFunded config checks preset)
+The first five premises are the parameter facts that `accountable_share_directAt` does not take.
+
+The others are its own premises, unchanged. -/
+theorem accountable_share_at_ceiling
     -- S4 needs a nonempty orbit.
     (orbit : 0 < config.ORBIT_SIZE.toNat)
     -- The slashing and reward divisors are `q - 2`.
@@ -86,6 +85,7 @@ theorem accountable_share_at_ceiling_of_open (credits : CreditsFunded config che
   -- The Izar maximum is at least the Electra one, since `x` is at PQ.
   have rise := raised (Nat.le_trans (by decide) upgraded)
   -- Each part is an `OnWindow` claim, so `@` keeps Lean from filling its implicit states.
+  have credits : CreditsFunded config checks preset := @creditsFunded preset config checks
   have newKeys : NewKeysCredited config checks preset :=
     @newKeysCredited preset config checks withdrawDelay
   have orbitKeys : OrbitKeys config checks preset :=

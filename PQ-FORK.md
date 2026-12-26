@@ -1,5 +1,49 @@
 # Minimal PQ fork
 
+## The direct share holds at a ceiling that the shared state shows
+
+`accountable_share_directAt` charges churn at a ceiling `A` on the attesting stake of each branch, and takes that ceiling as two premises.
+[`accountable_share_at_ceiling`](EthLib/Consensus/Proofs/AccountableSafetyPq/RingShare.lean) proves them for `A = ringCeiling config preset (stakeSeen config x upgraded) W`, with `W` the window that the theorem reads.
+
+The ceiling reads only the shared state `x`, the configuration and the window.
+Nothing is read from the branches.
+It is the least stake that `ringGrowth` does not pass, or `pinCoreTotal` when there is none.
+`ringGrowth` adds to the ring at `x` what can enter it in `W` epochs: core entries, deposits, consolidations that can land, rewards and whistleblower payments.
+Rewards and whistleblower payments are read at the root of a floor on the total stake.
+
+The theorem drops the two ceiling premises of `accountable_share_directAt` and keeps all its other premises.
+It adds five parameter facts.
+`ringParameters_mainnet` and `ringParameters_minimal` prove all five for both presets by `decide`.
+
+- `0 < ORBIT_SIZE`: S4 needs a nonempty orbit, since `ORBIT_SIZE = 0` makes the candidate count positive with an empty orbit.
+- `3 ≤ WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA`: the slashing and reward divisors are `q - 2`.
+- `WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA - 1 ≤ MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA`: the initial slashing penalty is set against the whistleblower credit.
+- `windowTerm ≤ 2 * EFFECTIVE_BALANCE_INCREMENT`: the per-key hysteresis is twice the increment.
+- `0 < INACTIVITY_SCORE_BIAS * INACTIVITY_PENALTY_QUOTIENT_BELLATRIX`: WindowLost scales each key's leak inequality by `D`.
+
+The parts, each a theorem:
+
+| Part | Theorem | File |
+| --- | --- | --- |
+| The ring splits into the ring at `x`, entrants and credits | `ringSplit` | RingSplit |
+| The ring's members gain at most the funded and paid credits | `ringFunded` | RingFunded |
+| A key created after `x` counts at most its credits | `newKeysCredited` | NewKeysCredited |
+| Keys not withdrawable yet gain at most the funded and paid credits | `creditsFunded` | RingFunded |
+| Candidates per orbit seat | `seatsUplifted` | SeatsUplifted |
+| A price per orbit seat | `orbitKeys` | OrbitKeys |
+| The reward and whistleblower recurrences | `windowRecurrence_of_parts` | WindowSlashings |
+| What the total can lose | `windowLost_of_parts` | WindowLostParts |
+| The floor on the total | `totalFloored_of_lost` | WindowPaid |
+| The ceiling bounds every window, by first failure | `windowCeiling_ringCeiling_of_parts` | RingAssembly |
+
+**The mainnet figure is a calculation, not a Lean result.**
+Take the state at slot 15,935,584 (epoch 497,987), with Izar's rules applied, a full core entry bank, and every observed charge at zero.
+Then the charges leave 23.56% of the core accountable over 860 epochs, and at most 30% of the core is charged up to 874 epochs.
+Over 967 epochs the share is 22.03%.
+The starting surplus is an estimate, 35,800 ETH from an earlier state, not a measurement.
+The script is `wip/izar-ring-ceiling/exact.py` on the branch.
+Every observed charge that the theorem keeps lowers the share.
+
 ## Gossip around the switch to Izar
 
 `Proofs/Gossip/IzarSwitch.lean` states what the Izar and Heze topics say of a message just before, during and after the switch.
