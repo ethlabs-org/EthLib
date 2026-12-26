@@ -862,7 +862,8 @@ A validator that can withdraw is never newly slashed. -/
 theorem withdrawable_frozen {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (run : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
-    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) {i : Nat}
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {i : Nat}
     (inside : i < x.state.validators.data.size)
     (ready : withdrawableAt x i ≤ (getCurrentEpoch x.state).toNat) :
     withdrawableAt y i = withdrawableAt x i := by
@@ -875,9 +876,8 @@ theorem withdrawable_frozen {g x y : ForkedBeaconState preset}
     intro far
     have := history.withdrawable_far_of_exit_far genesis v (Array.mem_of_getElem? found) far
     rw [this] at ready
-    have top := (getCurrentEpoch x.state).toNat_lt
-    have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-    rw [far] at ready
+    -- The current epoch stays below the far future.
+    have below := getCurrentEpoch_succ_lt_farFuture twoSlots x.state
     omega
   have exitLe := UInt64.le_iff_toNat_le.mp (holds.exitsOrdered v (Array.mem_of_getElem? found))
   obtain ⟨w, read, le, kept⟩ := run.withdrawableKept_pq pq i v found assigned
