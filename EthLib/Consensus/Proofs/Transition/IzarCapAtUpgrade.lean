@@ -326,7 +326,9 @@ theorem upgradeToIzar1880_effectiveBalance_le {pre : BeaconState preset .hegota}
 
 Each effective balance is then at most `MAX_EFFECTIVE_BALANCE_IZAR`, if the Heze ones are.
 
-The effective balance needs the stored maxima bounded too, which `capsBounded` gives. -/
+The effective balance needs the stored maxima bounded too.
+
+`upgradeToIzar1880_capsBounded` bounds them. -/
 theorem upgradeToIzar1880_credentials_effective {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} {config : Config}
     (ok : upgradeToIzar1880 config pre = .ok post) :

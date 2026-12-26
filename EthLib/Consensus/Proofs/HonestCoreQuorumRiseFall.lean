@@ -642,7 +642,7 @@ def PenaltiesWithin (config : Config) (checks : SignatureChecks) (x : BeaconStat
       (∀ v ∈ S, ∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false) →
       ∑ v ∈ S, StakeFall.penalties v.toNat events ≤ Pen
 
-/-- Task 459's `Run.partials_sum_le`: the partial withdrawals paid to `S` are at most `Par`. -/
+/-- The partial withdrawals paid to `S` are at most `Par`. -/
 def PartialsWithin (config : Config) (checks : SignatureChecks) (x : BeaconState preset .pq)
     (K Par : Nat) : Prop :=
   ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩) {high : Nat}
@@ -650,7 +650,7 @@ def PartialsWithin (config : Config) (checks : SignatureChecks) (x : BeaconState
     (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
     ∀ S : Finset ValidatorIndex, S.card ≤ K → ∑ v ∈ S, StakeFall.partials v.toNat events ≤ Par
 
-/-- Task 459's `Run.credits_sum_le`: the credits of `S` are at most `Cred`.
+/-- The credits of `S` are at most `Cred`.
 
 They are every balance increase that the replay books, so they include block rewards.
 

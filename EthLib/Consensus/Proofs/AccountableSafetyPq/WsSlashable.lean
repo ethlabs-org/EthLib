@@ -189,7 +189,9 @@ At 860 and 967 epochs no room is left for a core of 14,680,064 ETH (`fullPeriodR
 
 The direct reading keeps 23.33% accountable while its weighted observed terms fit a room.
 
-The room is `3 · C / 10` less the fixed charges, which `2 · maxTailBalanceCharges` must fit.
+The room is `3 · C / 10` less the fixed charges.
+
+Twice the larger tail balance charges must fit in it.
 
 It is about 3,368,139 ETH at W = 860 and 1,615,051 ETH at W = 967.
 

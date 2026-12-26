@@ -45,18 +45,6 @@ The epoch transition at that slot has just unset the current flags.
 
 So `ChainStep.flagsActive` and `flagsActive_of_chainSteps` need no premise about the upgrade.
 
-The partial result at an upgrade from an arbitrary state is retired.
-
-It was `FlagsActive.of_upgradeNext_except`, with `FlagsActiveExcept` and `PqDeactivated`.
-
-Its exception `PqExitCapped` is retired too, though the upgrade can still cap an exit.
-
-Two slot results are retired with it: `FlagsActive.of_advanceSlot_except` and `_of_unflagged`.
-
-So are `FlagsActive.except`, `FlagsActiveExcept.flagsActive`, `HandedOver` and `SlotExcepted`.
-
-So are `SlotActivityKept` and `slotActivityKept_of_beforePq`.
-
 Two controls show that each part of a fresh start is needed.
 
 Each uses an unregistered validator with BLS credentials, active from genesis with no exit:

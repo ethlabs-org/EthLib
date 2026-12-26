@@ -153,7 +153,7 @@ theorem proposer_price_mainnet :
 
 #print axioms proposer_price_mainnet
 
-/-- **A sensitivity assuming `BlockCreditWithin` at 380 ETH: a 32 ETH core needs 97.1%.**
+/-- **A sensitivity taking `blockCredits` at most 380 ETH: a 32 ETH core needs 97.1%.**
 
 That is at no carry.
 

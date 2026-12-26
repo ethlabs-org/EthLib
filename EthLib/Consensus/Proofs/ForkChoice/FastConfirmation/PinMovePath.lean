@@ -26,7 +26,9 @@ Its own losses are its penalties at the end of an epoch and its partial withdraw
 
 What a slashing takes is a debit.
 
-`Run.movePath` puts these amounts on a path of `PinMoveBand`, one end for each epoch end.
+From PQ, `followed` puts the moves of a present validator on a path of `PinMoveBand`.
+
+The path has one end for each epoch end.
 -/
 
 @[expose] public section

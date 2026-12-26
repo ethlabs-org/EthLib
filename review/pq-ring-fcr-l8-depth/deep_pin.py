@@ -42,7 +42,7 @@ def rises_extra(depth):
 
 
 def ends(depth):
-    """`pinDeepEnds`: the call's end reserves that pay the branches' ends, 14 at depth 5."""
+    """The call's end reserves that pay the branches' ends, 14 at depth 5."""
     return max((9 * depth - 17 + 1) // 2, (6 * depth - 10 + falls_extra(depth) + 2) // 3)
 
 
@@ -57,7 +57,7 @@ def core_charge(depth):
 
 
 def interim(groups, churn, core_joining, depth):
-    """`pinDeepAllowance` as it lands: `pinDeepEnds` quorum reserves of the call's epoch end."""
+    """The interim allowance: `ends(depth)` quorum reserves of the call's epoch end."""
     reserve = PA.quorum_reserve(groups, churn, core_joining)
     return max(reserve, ends(depth) * reserve)
 

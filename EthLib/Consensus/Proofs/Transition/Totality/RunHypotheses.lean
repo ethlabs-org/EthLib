@@ -432,9 +432,11 @@ def DrawsEnd (config : Config) (checks : SignatureChecks) (forked : ForkedBeacon
       ∀ cached, processSlot reached.state = .ok cached → EpochDrawsEnd config checks cached) ∧
     -- The upgrades due at the next slot read the states they pass through.
     --
-    -- The upgrades to Izar and to PQ are not among them.
+    -- The upgrades from Heze and from the tag `.izar` are not among them.
     --
-    -- A run reads their success from `PqUpgradesOk`.
+    -- A run reads the success of the upgrade from Heze to Izar from `IzarUpgradeInputs`.
+    --
+    -- No upgrade is due from the tag `.izar`.
     ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
