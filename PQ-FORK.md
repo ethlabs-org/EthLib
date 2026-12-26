@@ -406,6 +406,21 @@ It takes a scheduled configuration, an anchor epoch after `IZAR_FORK_EPOCH` and 
 Its conclusion gains two alternatives, `PinSlashOverAt` and `LegacyKeyCollision`.
 Whether the present statement is false from PQ is not settled.
 
+## Theorems extended to Izar
+
+Each theorem here stopped before Izar and now covers it.
+
+### A validator's withdrawals pay its set address
+
+`getExpectedWithdrawals_address_of_chainSteps` (`Proofs/Transition/WithdrawalCredentials.lean`) holds for a last state at every fork from Capella, and across the upgrade.
+The rule moves at Izar, and the property holds.
+Izar stores an execution address in place of the credentials.
+The upgrade copies the address from execution credentials, and no later step writes it.
+
+A validator with BLS credentials at the upgrade gets the zero address, and Izar processes no change of credentials.
+So the theorem still asks for an execution credential when the first state is before Izar.
+The specification states this limit in a note on `upgrade_validators_to_izar`.
+
 ## Izar ends the pause of attester slashings
 
 [EIP-8560, Activation and End](https://github.com/ethereum/EIPs/blob/ac34b0a5761332f33805f910d6aab52ccc495954/EIPS/eip-8560.md#activation-and-end) sets `ATTESTER_SLASHINGS_DISABLED_EPOCH` to 501248 on mainnet, 373880 on Sepolia and 148672 on Hoodi.

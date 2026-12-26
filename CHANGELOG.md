@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: a validator's withdrawals pay its set address at Izar too
+
+The theorem on the address of later withdrawals asked for a last state before Izar.
+It now holds for a last state at every fork from Capella, also when the upgrade to Izar comes between the two states.
+
+- Changed: `getExpectedWithdrawals_address_of_chainSteps`, in `Consensus/Proofs/Transition/WithdrawalCredentials.lean`, drops the premise `early`.
+  It asks for an execution credential only when the first state is before Izar, so a caller passes `fun _ => executes`.
+  It concludes with `withdrawalAddress first.fork v`, which before Izar is by definition the address in the credentials.
+- Added: `withdrawalAddress_of_chainSteps` (same file). Along any chain, a validator keeps the address that its withdrawals pay, if it has an execution credential or the chain starts from Izar on.
+- Added: `recordKept_advanceSlot`, in `Consensus/Proofs/Transition/BoundKeySteps.lean`. From Izar, a slot keeps the position, the key and the execution address of each validator.
+
 ### Corrected: the mainnet figures of the honest core quorum
 
 PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar allows 8,192 ETH.
