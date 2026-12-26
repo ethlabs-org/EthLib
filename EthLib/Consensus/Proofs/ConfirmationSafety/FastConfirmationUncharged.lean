@@ -359,8 +359,6 @@ theorem Execution.confirmedWalk_mainnet_windowsRead_uncharged
     (scheduled : config.ScheduledFrom Config.mainnet)
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
-    -- An assumption on the anchor: its epoch is after the Izar fork epoch.
-    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
@@ -458,7 +456,7 @@ theorem Execution.confirmedWalk_mainnet_windowsRead_uncharged
       (Config.lt_nextConsensusFork_of_pq pq) bounded roots slashed caller atSlots calls callTime
       obligations
   rcases Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead (margin := 0)
-      scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
+      scheduled pq pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows
       room bounded roots absent unslashed enough terminal
       byzantine included windowsRead reference caller counts anchorEpochBefore
@@ -488,8 +486,6 @@ theorem Execution.confirmedWalk_mainnet_uncharged [DecidablePred (· ∈ J)]
     (scheduled : config.ScheduledFrom Config.mainnet)
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
-    -- An assumption on the anchor: its epoch is after the Izar fork epoch.
-    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
@@ -580,7 +576,7 @@ theorem Execution.confirmedWalk_mainnet_uncharged [DecidablePred (· ∈ J)]
       (Config.lt_nextConsensusFork_of_pq pq) bounded roots slashed caller atSlots calls callTime
       obligations
   rcases Execution.confirmedWalk_end_on_honest_heads_pq_mainnet (margin := 0)
-      scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
+      scheduled pq pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows
       room bounded roots absent unslashed enough terminal
       byzantine included heldAdvance reference caller anchorEpochBefore
@@ -632,8 +628,6 @@ theorem Execution.confirmedWalk_minimal_windowsRead_uncharged
     (scheduled : config.ScheduledFrom Config.minimal)
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
-    -- An assumption on the anchor: its epoch is after the Izar fork epoch.
-    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
@@ -731,7 +725,7 @@ theorem Execution.confirmedWalk_minimal_windowsRead_uncharged
       (Config.lt_nextConsensusFork_of_pq pq) bounded roots slashed caller atSlots calls callTime
       obligations
   rcases Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead (margin := 0)
-      scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
+      scheduled pq pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows
       room bounded roots absent unslashed enough terminal
       byzantine included windowsRead reference caller counts anchorEpochBefore
@@ -767,8 +761,6 @@ theorem Execution.confirmedWalk_minimal_uncharged [DecidablePred (· ∈ J)]
     (scheduled : config.ScheduledFrom Config.minimal)
     -- PQ and every later fork.
     (pq : .pq ≤ fork)
-    -- An assumption on the anchor: its epoch is after the Izar fork epoch.
-    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The run starts from genesis, verifies signatures and reaches the anchor state.
     --
     -- The signatures are BLS before PQ and leanXMSS from PQ.
@@ -859,7 +851,7 @@ theorem Execution.confirmedWalk_minimal_uncharged [DecidablePred (· ∈ J)]
       (Config.lt_nextConsensusFork_of_pq pq) bounded roots slashed caller atSlots calls callTime
       obligations
   rcases Execution.confirmedWalk_end_on_honest_heads_pq_minimal (margin := 0)
-      scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
+      scheduled pq pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync delaySmall admitted votes prompt windows
       room bounded roots absent unslashed enough terminal
       byzantine included heldAdvance reference caller anchorEpochBefore
