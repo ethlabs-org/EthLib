@@ -291,6 +291,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.SharedAncestry
 public import EthLib.Consensus.Proofs.ForkChoice.SiblingCap
 public import EthLib.Consensus.Proofs.ForkChoice.VoterTurnover
 public import EthLib.Consensus.Proofs.ForkChoice.StaticValidators
+public import EthLib.Consensus.Proofs.ForkChoice.StoreAgreement
 public import EthLib.Consensus.Proofs.ForkChoice.Supporters
 public import EthLib.Consensus.Proofs.ForkChoice.Store
 public import EthLib.Consensus.Proofs.ForkChoice.StoreEntries
@@ -316,6 +317,7 @@ public import EthLib.Consensus.Proofs.Gossip.BlockHandler
 public import EthLib.Consensus.Proofs.Gossip.LightClient
 public import EthLib.Consensus.Proofs.Gossip.Bounds
 public import EthLib.Consensus.Proofs.Gossip.ClockReads
+public import EthLib.Consensus.Proofs.Gossip.CollectorAccepts
 public import EthLib.Consensus.Proofs.Gossip.CrossSeed
 public import EthLib.Consensus.Proofs.Gossip.Crossing
 public import EthLib.Consensus.Proofs.Gossip.CrossingPayload

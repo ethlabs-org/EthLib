@@ -7,6 +7,21 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: an honest proposer's collector accepts the votes that gossip accepted elsewhere
+
+From PQ, take a gossip store and the proposer's store that the handlers build from one anchor.
+A single that gossip accepted passes the proposer's collector when both chains have one dependent root for the epoch of the vote.
+The single must also have the proposer's justified checkpoint as its source, a recent enough target and the inclusion delay behind it.
+The block then holds the vote of each such single in a prefix of the proposer's list that fits its limits.
+
+- Added: `Store.ForwardReachableWith.collectCheck_of_gossip_accept`, in `Consensus/Proofs/Gossip/CollectorAccepts.lean`. The other outcome is two different blocks at one root in the two stores.
+- Added: `Store.ForwardReachableWith.computeBlockAttestations_covers_of_gossip` (same file). It can also end in two singles of the list with different data and one data root.
+- For a nonzero index, both also assume the anchor's transition invariant, that the anchor state does not hash to zero, and that the vote is after the anchor state. When that vote is at or after the parent's slot, the parent state must not hash to zero either.
+- Added: `Store.ForwardReachableWith.blockStates_eq_or_collision`, in `Consensus/Proofs/ForkChoice/StoreAgreement.lean`: two stores from one anchor hold one state at a shared root, or different blocks at one root.
+- Added: `AttestingSetsNodup.of_processSlots` and `Store.Reachable.attestingSetsNodup_of_blockState`, in `Consensus/Proofs/ForkChoice/AttestingSetsHold.lean`.
+- Now public: `Store.ForwardReachableWith.held_of_dependentRoot` and `start_of_dependentRoot`, in `Consensus/Proofs/ForkChoice/DependentRoot.lean`.
+- No existing statement changes.
+
 ### Corrected: the mainnet figures of the honest core quorum
 
 PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar allows 8,192 ETH.

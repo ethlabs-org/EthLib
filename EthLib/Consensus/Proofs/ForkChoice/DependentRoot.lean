@@ -32,7 +32,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
   {store : Store preset fork}
 
 /-- The dependent root that a store finds is the root of a held block. -/
-private theorem Store.ForwardReachableWith.held_of_dependentRoot
+theorem Store.ForwardReachableWith.held_of_dependentRoot
     (reached : Store.ForwardReachableWith config checks anchorState anchorBlock store)
     {root dependent : Root} {epoch : Epoch}
     (dependentOk : store.getShufflingDependentRoot root epoch = .ok dependent) :
@@ -44,7 +44,7 @@ private theorem Store.ForwardReachableWith.held_of_dependentRoot
   exact ⟨base, rooted ▸ baseFound⟩
 
 /-- An epoch with a dependent root has a first slot of its lookahead. -/
-private theorem start_of_dependentRoot {root dependent : Root} {epoch : Epoch}
+theorem start_of_dependentRoot {root dependent : Root} {epoch : Epoch}
     (dependentOk : store.getShufflingDependentRoot root epoch = .ok dependent) :
     ∃ start, computeShufflingLookaheadStartSlot preset epoch = .ok start := by
   obtain ⟨_, slotOk, -⟩ := bind_ok_iff.mp dependentOk

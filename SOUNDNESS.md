@@ -9313,6 +9313,16 @@ With the BLS checks, the signature verifies when the secret keys of the honest m
 Each honest member of the committee then holds the timely target flag, under the same condition on the target root.
 If the secret keys summed to zero, the aggregate key would be the point at infinity, which key validation rejects.
 
+From PQ, `Store.ForwardReachableWith.collectCheck_of_gossip_accept` (`Consensus/Proofs/Gossip/CollectorAccepts.lean`) shows that the collector of a proposer accepts a single that gossip accepted at another node, or that the two stores hold different blocks at one root.
+The handlers build both stores from one anchor, whose attesting sets name validators of its registry.
+The head of the gossip store and the parent of the block have one shuffling dependent root for the epoch of the vote.
+The source of the vote, its target epoch and its inclusion delay stay premises, since gossip does not check them against the state of the block.
+For a vote with a nonzero index, it also assumes that the anchor state keeps the transition invariant and does not hash to the zero root, and that the vote is after the anchor state.
+When such a vote is at or after the slot of the parent, the parent state must not hash to the zero root either.
+`Store.ForwardReachableWith.computeBlockAttestations_covers_of_gossip` (same file) puts in the block the vote of each attester for each data of a prefix of the list that fits the limits of the block.
+It also assumes that no attesting set of the anchor state names a validator twice.
+Its other outcomes are different blocks at one root in two stores, and two singles of the list with different data and one data root.
+
 `processAttestation_honestSlotAggregate` (`Consensus/Proofs/HonestSlotAggregate.lean`) covers a whole slot with one attestation, from Electra.
 From Electra a block holds at most 8 attestations on mainnet, so it carries one attestation over several committees, as EIP-7549 allows.
 The honest aggregate of a slot joins the honest attestation of each committee of the slot that has an honest member, as an honest proposer joins network aggregates.
