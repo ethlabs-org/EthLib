@@ -18,6 +18,15 @@ It now holds for a last state at every fork from Capella, also when the upgrade 
 - Added: `withdrawalAddress_of_chainSteps` (same file). Along any chain, a validator keeps the address that its withdrawals pay, if it has an execution credential or the chain starts from Izar on.
 - Added: `recordKept_advanceSlot`, in `Consensus/Proofs/Transition/BoundKeySteps.lean`. From Izar, a slot keeps the position, the key and the execution address of each validator.
 
+### Changed: a consolidation request read twice changes nothing at Izar too
+
+A block can hold the same consolidation request twice.
+The theorem that the copy changes nothing stopped before Izar, which adds a cap on the consolidated balance.
+A copy that finds the queue full returns before the cap, and a copy that reaches the cap reads the same balances and the same cap.
+So the theorem now covers every fork from Electra.
+
+- Changed: `processConsolidationRequest_replay_noop`, in `Consensus/Proofs/Transition/ConsolidationReplay.lean`, drops the premise `early`. A caller drops the argument.
+
 ### Changed: finality with votes that arrive late holds at Izar too
 
 The theorem on votes for the second epoch that arrive in the third asked for a fork before PQ.
