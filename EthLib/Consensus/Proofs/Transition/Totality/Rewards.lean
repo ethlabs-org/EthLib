@@ -2025,7 +2025,7 @@ theorem processRewardsAndPenalties_total_of_root {config : Config}
 /-- With room for orbit scaling, the budget increments bound the PQ scale.
 Before PQ the unscaled ceiling still applies.
 
-Room is `scale ≤ budgetIncrements budget` (OrbitScaleRoom). -/
+Room is `scale ≤ budgetIncrements budget`. -/
 theorem processRewardsAndPenalties_total_of_room {config : Config} {cap budget scoreBound : Nat}
     (altair : .altair ≤ fork) (positive : preset.DivisorsPositive)
     (configPositive : config.DivisorsPositive)

@@ -186,7 +186,7 @@ def gain_loss(
 
 
 def churn_gloas(attesting):
-    """`depositChurnLimit` from Gloas on mainnet, at an attesting total in Gwei."""
+    """`depositChurnLimitAtFork` from Gloas on mainnet, at an attesting total in Gwei."""
     churn = min(256 * GWEI, max(128 * GWEI, attesting // 32768))
     return churn - churn % INC
 
@@ -296,7 +296,7 @@ def allowance(reserve, depth, overlay):
         # It is added, not recomputed; penalties and rounding are not modelled.
         reserve += 3 * TRACE_KEYS * (64 if depth >= 3 else 2048) * GWEI
     if overlay and TRACE_DUE <= TERMS_WINDOW:
-        # `pinBridgeBound` is three times the amounts due.
+        # The bridge term is three times the amounts due.
         # `pinSeparatorTerm` is six times their validators' effective balances at `fin`.
         bridge = 3 * TRACE_KEYS * TRACE_AMOUNT
         separator = 6 * TRACE_KEYS * TRACE_BALANCE

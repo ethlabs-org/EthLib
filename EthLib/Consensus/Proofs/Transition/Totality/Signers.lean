@@ -276,7 +276,7 @@ So signers that left the active set can earn more than the budget once little st
 
 The signers have at most `budget` Gwei, and the rewards may take `rise` Gwei.
 
-On mainnet 3 million ETH of active stake is enough (`stakeCovers_mainnetWide`). -/
+Under the numbers of a scenario, 3 million ETH is enough (`ScenarioNumbers.signersOrStake`). -/
 def StakeCovers (budget rise : Nat) (state : BeaconState preset fork) : Prop :=
   .altair ≤ fork ∧ ∀ total, getTotalActiveBalance state = .ok total →
     54 * (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat /

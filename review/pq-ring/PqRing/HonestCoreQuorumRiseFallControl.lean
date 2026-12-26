@@ -164,7 +164,7 @@ theorem proposer_price_mainnet :
 
 #print axioms proposer_price_mainnet
 
-/-- **A sensitivity assuming `BlockCreditWithin` at 1,518.01 ETH: a 32 ETH core gets no share.**
+/-- **A sensitivity taking `blockCredits` at most 1,518.01 ETH: a 32 ETH core gets no share.**
 
 That holds even with no carry.
 

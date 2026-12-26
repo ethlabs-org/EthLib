@@ -577,7 +577,7 @@ A validator that joins the receiver's core can be one that the call's branch rem
 
 A validator counted only through the receiver's previous core can be one both branches removed.
 
-`PinDeepCoefficients.regions_deep` checks the same bound on every membership by `decide`. -/
+`PinDeep.regions_deep` checks the same bound on every membership by `decide`. -/
 theorem turnover_le_ledgers_deep (weight : ν → ℕ)
     {curC prevC curP admA admB remA remB T1 T2 T3 : Finset ν}
     (joined : ∀ v ∈ curC, v ∉ curP → v ∈ admB ∨ v ∈ remA ∨ v ∈ T1 ∨ v ∈ T3)

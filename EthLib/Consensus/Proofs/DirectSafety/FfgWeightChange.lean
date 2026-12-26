@@ -42,6 +42,15 @@ section Bridge
 
 variable {x y : ForkedBeaconState preset}
   (steps : Relation.ReflTransGen (ChainStep config checks) x y)
+  -- `change_le_stateDrift` is false from PQ on.
+  --
+  -- There its left side counts the core and the orbit, while the drift counts only the core.
+  --
+  -- Take the test case `izar/sanity/slots/entrant_waits_for_budget`, on the minimal preset.
+  --
+  -- From epoch 3 to epoch 4, the left side is 2,950 ETH and the right side 600 ETH.
+  --
+  -- This failure is computed from the stored states, not proved in Lean.
   (beforeIzar : y.fork < .izar)
   (unique : PubkeysDistinct y.state) (indexable : y.state.RegistryIndexable)
 include steps beforeIzar unique indexable

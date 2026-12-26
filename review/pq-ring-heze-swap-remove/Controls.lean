@@ -24,9 +24,7 @@ theorem removes_first_and_moves_last :
 
 /-- With two entries for one owner, the second survives the removal.
 
-This refutes the old preservation of `RegisteredValidatorsEligible` through an exit.
-
-That preservation had no premise of distinct owners.
+So a proof that an exit leaves no registration of its validator needs distinct owners.
 
 The surviving entry names the validator that has just exited. -/
 theorem duplicate_owner_survives :
