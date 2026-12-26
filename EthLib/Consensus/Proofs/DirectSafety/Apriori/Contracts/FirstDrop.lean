@@ -2367,7 +2367,7 @@ theorem adjacent_decrease_step
         by simp only [Run.append, split], offset, found, next⟩
     · exact ⟨m, n, pre, step, Run.nil, j - pre.balancePath.length,
         rfl, by omega, latest.2.1, latest.2.2⟩
-/-- From Electra, one upgrade keeps the effective balance at every registry position. -/
+/-- From Electra until Izar, one upgrade keeps each effective balance by registry position. -/
 private theorem effectiveAt_upgradeNext_of_electra {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}} (electra : .pectra ≤ s.fork)
     (early : t.val.fork < .pq) (ok : upgradeNext config checks s = .ok t) (i : Nat) :
@@ -2385,7 +2385,7 @@ private theorem effectiveAt_upgradeNext_of_electra {s : ForkedBeaconState preset
         | (obtain rfl := upgradeToHeze_ok_iff.mp upgraded; rfl)
         | (dsimp only at early; exact absurd early (by decide))
 
-/-- From Electra, the upgrades of a slot keep the effective balance at every registry position. -/
+/-- From Electra until Izar, the upgrades of a slot keep each effective balance. -/
 private theorem effectiveAt_processUpgrades_of_electra {s t : ForkedBeaconState preset}
     (electra : .pectra ≤ s.fork) (early : t.fork < .pq)
     (ok : processUpgrades config checks s = .ok t) (i : Nat) :

@@ -597,7 +597,7 @@ theorem upgradeToIzarMerged_builderFields {config : Config} {pre : BeaconState p
     upgradeToIzarMerged_steps ok
   exact ⟨slot, header, builders, paid ▸ payments, withdrawn ▸ withdrawals, bid⟩
 
-/-- At the upgrade to Izar, a validator keeps its slashed flag and effective balance.
+/-- At the former step to Izar, a validator keeps its slashed flag and effective balance.
 
 Its exit and withdrawable epochs can only fall, and a new exit is at most the epoch. -/
 theorem upgradePqValidator_bounds {v w : Validator} {epoch delay : Epoch} {registered : Bool}
