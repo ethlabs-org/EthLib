@@ -9137,11 +9137,13 @@ The nine reads of the spec route through it.
 In Lean the phase0 and Gloas forms share one definition, so seven shared sites cover them, five in fork choice and two in fast confirmation:
 `getProposerScore`, `justifiedTally` (the source of `getWeight`) and `isHeadWeak` (`ForkChoice/Head.lean`) for `get_proposer_score`, `get_weight` and `is_head_weak`, the phase0 and Gloas forms of each;
 `isParentStrong` (`ForkChoice/ProposerHead.lean`) for `is_parent_strong`;
-`validateOnAttesterSlashing` (`ForkChoice/Handlers.lean`) for `on_attester_slashing`;
+`validateOnAttesterSlashing` (`ForkChoice/Handlers.lean`) for `on_attester_slashing`, from Izar only at `df787fc2e`;
 and the two balance sources of the fast confirmation walk (`ForkChoice/FastConfirmation.lean`) for `get_previous_balance_source` and `get_current_balance_source`.
 
-`on_attester_slashing` reads the justified checkpoint instead of the state of its block, which phase0 changed at `f7dcb5cba` as well.
-The two attestations are valid in the state at the start of the justified epoch, not in the state right after the checkpoint's block.
+From Izar `on_attester_slashing` reads the justified checkpoint instead of the state of its block.
+At `f7dcb5cba` phase0 read the checkpoint too, but the pinned `df787fc2e` keeps the state of the block before Izar.
+So `validateOnAttesterSlashing` reads `blockState` of the justified root before Izar, and `getCheckpointState` from Izar.
+From Izar the two attestations are valid in the state at the start of the justified epoch, not in the state right after the checkpoint's block.
 An empty first slot of the epoch tells the two apart: the block state is the state of the last block of the previous epoch, and the checkpoint state has the empty slots of the epoch start processed.
 Indexed attestation validation reads the validators' keys and the signing domain of that state, not its committees, so the acceptance of a slashing follows the keys and fork of the checkpoint state, as the spec reads.
 
@@ -9177,7 +9179,7 @@ The lazy read and the held read `checkpointState` differ only from PQ at a check
 There the lazy read gives the state of the checkpoint's block advanced to the upgrade epoch, which no state of the run built.
 
 Statements about what the rule computes quote the lazy read, since the rule reads it.
-They are `justifiedTally_of_state`, `getAttestationScore_ok_of_getHead` and `checkpointState_justified_of_getHead` (`Proofs/ForkChoice/Head.lean`), `isHeadWeak_ok_iff` and `isParentStrong_ok_iff` (`ProposerHead.lean`), `onAttesterSlashing_eq_ok_iff` (`Handlers.lean`), `getHead_exists`, `getHead_exists_of_gloas`, `getWeight_exists` and `getWeight_exists_of_gloas` (`HeadTotality.lean`), the Gloas head theorems of `PayloadGhost.lean`, `ProposerBoost.lean` and `Reachable.lean`, `getHead_eq_of_proposal` and its three variants (`HonestProposalHead.lean`), the two `Linked.getHead_eq_ghost*_of_onInvalidPayload` (`Optimistic.lean`), `isAncestor_getHead_of_duty_support` (`FastConfirmation/Supporters.lean`), and the three walk theorems of `FastConfirmation/ConfirmedRoot.lean`.
+They are `justifiedTally_of_state`, `getAttestationScore_ok_of_getHead` and `checkpointState_justified_of_getHead` (`Proofs/ForkChoice/Head.lean`), `isHeadWeak_ok_iff` and `isParentStrong_ok_iff` (`ProposerHead.lean`), `onAttesterSlashing_eq_ok_iff` (`Handlers.lean`, from Izar), `getHead_exists`, `getHead_exists_of_gloas`, `getWeight_exists` and `getWeight_exists_of_gloas` (`HeadTotality.lean`), the Gloas head theorems of `PayloadGhost.lean`, `ProposerBoost.lean` and `Reachable.lean`, `getHead_eq_of_proposal` and its three variants (`HonestProposalHead.lean`), the two `Linked.getHead_eq_ghost*_of_onInvalidPayload` (`Optimistic.lean`), `isAncestor_getHead_of_duty_support` (`FastConfirmation/Supporters.lean`), and the three walk theorems of `FastConfirmation/ConfirmedRoot.lean`.
 
 ```text
 old: (justifiedState : store.checkpointState store.justifiedCheckpoint = .ok state)

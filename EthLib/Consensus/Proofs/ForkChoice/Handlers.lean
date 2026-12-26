@@ -985,8 +985,11 @@ theorem onAttesterSlashing_eq_ok_iff {checks : SignatureChecks}
     store.onAttesterSlashing config checks slashing = .ok after ↔
       -- The data of the two attestations are slashable together.
       isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true ∧
-      -- The store holds the state after the justified block.
-      (∃ state, store.getCheckpointState config store.justifiedCheckpoint = .ok state ∧
+      -- Before Izar the store holds the state after the justified block.
+      --
+      -- From Izar it gives the state of the justified checkpoint.
+      (∃ state, (if .pq ≤ fork then store.getCheckpointState config store.justifiedCheckpoint
+          else store.blockState store.justifiedCheckpoint.root) = .ok state ∧
         -- In that state, the first attestation is valid.
         isValidIndexedAttestation config checks state slashing.attestation1 = .ok true ∧
         -- In that state, the second attestation is valid.
@@ -997,7 +1000,8 @@ theorem onAttesterSlashing_eq_ok_iff {checks : SignatureChecks}
   cases slashable : isSlashableAttestationData slashing.attestation1.data
     slashing.attestation2.data <;>
     simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure, Except.pure]
-  cases found : store.getCheckpointState config store.justifiedCheckpoint with
+  cases found : (if .pq ≤ fork then store.getCheckpointState config store.justifiedCheckpoint
+    else store.blockState store.justifiedCheckpoint.root) with
   | error _ => simp
   | ok state =>
     simp only [Except.ok.injEq, exists_eq_left']

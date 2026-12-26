@@ -16,6 +16,8 @@ public import KnownAnswers.Yaml
 
 The cases under `tests/consensus/pq/pyspec` are the files that the specification's own tests write.
 
+The suite `ethlib_tests` holds the files of tests that EthLib wrote and the specification ran.
+
 Their layout is that of consensus-specs:
 
 ```text

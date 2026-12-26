@@ -13,7 +13,9 @@ So is the parent of a block, whose payload status the block and the parent fix.
 
 An attester slashing passes its check when its two votes are slashable together.
 
-Both votes must also be valid in the state of the justified block.
+Before Izar both votes must also be valid in the state after the justified block.
+
+From Izar they must be valid in the state of the justified checkpoint.
 -/
 
 @[expose] public section
@@ -31,20 +33,26 @@ variable {config : Config} {store : Store preset fork}
 /-- An attester slashing passes its check exactly when:
 
 - its two votes break a slashing condition of Casper FFG together;
-- the state of the justified checkpoint can be read;
-- and both votes are valid in that state. -/
+- the state of the fork's rule can be read;
+- and both votes are valid in that state.
+
+Before Izar that is the state after the justified block.
+
+From Izar it is the state of the justified checkpoint. -/
 theorem validateOnAttesterSlashing_eq_ok_iff {checks : SignatureChecks}
     {slashing : AttesterSlashing preset fork} :
     store.validateOnAttesterSlashing config checks slashing = .ok () ↔
       isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data = true ∧
-      ∃ state, store.getCheckpointState config store.justifiedCheckpoint = .ok state ∧
+      ∃ state, (if .pq ≤ fork then store.getCheckpointState config store.justifiedCheckpoint
+          else store.blockState store.justifiedCheckpoint.root) = .ok state ∧
         isValidIndexedAttestation config checks state slashing.attestation1 = .ok true ∧
         isValidIndexedAttestation config checks state slashing.attestation2 = .ok true := by
   unfold validateOnAttesterSlashing
   cases slashable : isSlashableAttestationData slashing.attestation1.data
     slashing.attestation2.data <;>
     simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind, pure, Except.pure]
-  cases found : store.getCheckpointState config store.justifiedCheckpoint with
+  cases found : (if .pq ≤ fork then store.getCheckpointState config store.justifiedCheckpoint
+    else store.blockState store.justifiedCheckpoint.root) with
   | error _ => simp
   | ok state =>
     simp only [Except.ok.injEq, exists_eq_left']

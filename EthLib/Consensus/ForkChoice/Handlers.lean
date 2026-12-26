@@ -526,10 +526,11 @@ def validateOnAttesterSlashing (checks : SignatureChecks)
   -- The data of the two attestations break a slashing condition of Casper FFG.
   unless isSlashableAttestationData slashing.attestation1.data slashing.attestation2.data do
     throw (.notSlashable slashing.attestation1.data slashing.attestation2.data)
-  -- Both attestations are valid in the state of the justified checkpoint.
+  -- Before Izar both attestations are valid in the state after the justified block.
   --
-  -- The phase0 attester slashing handler at spec f7dcb5cba reads it through the checkpoint state.
-  let state ← store.getCheckpointState config store.justifiedCheckpoint
+  -- From Izar they are valid in the state of the justified checkpoint, at the start of its epoch.
+  let state ← (if .pq ≤ fork then store.getCheckpointState config store.justifiedCheckpoint
+    else store.blockState store.justifiedCheckpoint.root)
   unless ← (isValidIndexedAttestation config checks state slashing.attestation1).mapError
       .transition do
     throw (.invalidIndexedAttestation slashing.attestation1.data)
