@@ -76,9 +76,9 @@ version = "ethereum/consensus-specs df787fc2e, package eth-consensus-specs 1.7.4
 source = "tests/consensus/pq/README.md"
 
 [generators."izar pyspec unit tests, recorded"]
-computes = "the Izar Python specification of ethereum/consensus-specs, unchanged, run by pytest on its own unit tests, while a plugin that EthLib wrote records the inputs and the results of two calls"
+computes = "the Izar Python specification of ethereum/consensus-specs, unchanged, run by pytest on its own unit tests, while two plugins that EthLib wrote record the inputs and the results"
 version = "ethereum/consensus-specs df787fc2e, package eth-consensus-specs 1.7.4, py-lean-pq 0.26.0, with the libraries of its uv.lock"
-source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/izar_unittest_vectors.py"
+source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/izar_unittest_vectors.py and izar_unittest_inputs.py"
 imports = ["eth_consensus_specs", "pytest", "snappy"]
 
 [generators."pq pyspec Heze registrations"]

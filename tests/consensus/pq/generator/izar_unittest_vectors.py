@@ -4,20 +4,27 @@
 # The inputs and the expected values are those of the specification's test and of its functions.
 # Nothing is restated here.
 # It records `compute_block_attestations`, in the layout of `validator/block_attestations/`.
+# When the test then applies a block with the result, the case holds that signed block too.
 # It records `run_validate_gossip`, in the layout of the reference tests of gossip validation.
 # A test that fails writes nothing.
 
+import importlib
 import os
 import sys
 from pathlib import Path
 
 import pytest
-from eth_consensus_specs.izar import minimal as izar
 
 import snappy
 
 OUT = Path(os.environ["ETHLIB_VECTORS"])
-WATCHED = {"compute_block_attestations", "get_forkchoice_store", "on_block", "run_validate_gossip"}
+WATCHED = {
+    "compute_block_attestations",
+    "get_forkchoice_store",
+    "on_block",
+    "run_validate_gossip",
+    "state_transition_and_sign_block",
+}
 LIMITS = {
     "max_attestation_signatures_per_block": "MAX_ATTESTATION_SIGNATURES_PER_BLOCK",
     "max_attestations": "MAX_ATTESTATIONS_IZAR",
@@ -28,6 +35,16 @@ TOPICS = {
     "payload_attestation_message": "payload_attestation_message",
     "signed_proposer_preferences": "proposer_preferences",
 }
+
+
+izar = None
+
+
+def pytest_configure(config):
+    # The limits of the preset of the run, before any test lowers them.
+    global izar
+    (preset,) = config.getoption("--preset")
+    izar = importlib.import_module(f"eth_consensus_specs.izar.{preset}")
 
 
 def write(path, data):
@@ -58,6 +75,8 @@ class Recorder:
                 self.blocks = []
             elif name == "on_block":
                 self.pending[frame] = values["signed_block"].copy()
+            elif name == "state_transition_and_sign_block":
+                self.pending[frame] = values["spec"]
             else:
                 self.pending[frame] = values
         elif frame in self.pending:
@@ -67,6 +86,8 @@ class Recorder:
                 self.collections.append((spec, given, arg))
             elif name == "on_block":
                 self.blocks.append((spec, given))
+            elif name == "state_transition_and_sign_block":
+                self.applied(given, arg)
             else:
                 self.gossip(given, arg)
 
@@ -83,6 +104,16 @@ class Recorder:
             ),
         }
         return data, files
+
+    def applied(self, spec, signed):
+        # A block before the first collector call only builds the state of the test.
+        if signed is None or not self.collections:
+            return
+        _, (data, files), result = self.collections[-1]
+        assert "block" not in files, "a second block after one collector call"
+        assert list(signed.message.body.attestations) == list(result)
+        files["block"] = spec.ssz_serialize(signed)
+        data["block_applied"] = "true"
 
     def gossip(self, values, returned):
         spec, anchor_state, anchor_block = self.anchor

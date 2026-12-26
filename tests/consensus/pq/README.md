@@ -182,8 +182,16 @@ python3 "$generator/izar_select.py" "$OUT/tree" "$COVERAGE" "$ETHLIB/tests/conse
 
 ### What is in the tree besides
 
-`izar/networking/*/unittests/` and `unittests/minimal/izar/validator/block_attestations/` hold calls of PRs 6086 and 6087.
+`izar/networking/*/unittests/` and `unittests/<preset>/izar/validator/block_attestations/` hold calls of PRs 6086 and 6087.
 Those tests write no vectors, so `generator/izar_unittest_vectors.py` records the calls while they run.
+Minimal has a case for each of the 21 tests, and mainnet for the 19 that run there.
+
+The cases of `block_attestations` cover the collector `compute_block_attestations`.
+`is_valid_single_attestation_for_block` has no function of its own in EthLib, so its verdict is read from the collector's result.
+A case shows that the collector takes or leaves out a vote, and not which check left it out.
+Nine tests on minimal and seven on mainnet then apply a block with the result, and `block.ssz_snappy` holds that block.
+EthLib must accept its signature, apply it to the state of its slot, and reach the state root that the specification computed.
+The slots before the block are not run again, since `pre.ssz_snappy` is the state after them.
 
 `fulu/`, `gloas/` and `heze/` hold the EIP-8560 boundary of PRs 6081 and 6090, in gossip and in `on_block`.
 
@@ -207,11 +215,64 @@ The mainnet case comes from the same commit, where this command writes it:
 make test reftests=true preset=mainnet k=gossip_data_column_sidecar__valid
 ```
 
+### Other unit tests that write no file
+
+`scripts/KnownAnswers/UnitTests.lean` copies the other unit tests that run at Izar and check a function of EthLib.
+The family `izar-unit-tests` runs them under their names, 58 on minimal and 54 on mainnet.
+The expected values are the assertions of the tests, and the constants are written out from the tests or the presets.
+
+| Test file, under `test/` | Minimal | Mainnet |
+| --- | --- | --- |
+| `phase0/unittests/fork_choice/test_on_attestation.py` | 13 | 13 |
+| `phase0/unittests/fork_choice/test_on_tick.py` | 2 | 2 |
+| `phase0/unittests/validator/test_validator_unittest.py` | 12 | 12 |
+| `phase0/unittests/test_p2p_time_helpers.py` | 2 | 2 |
+| `fulu/unittests/das/test_das.py` | 6 | 6 |
+| `fulu/unittests/test_custody.py` | 5 | 5 |
+| `fulu/validator/test_compute_fork_digest.py` | 1 | 1 |
+| `gloas/unittests/test_churn_limits.py` | 7 | 3 |
+| `gloas/unittests/validator/test_prepare_execution_payload.py` | 5 | 5 |
+| `gloas/unittests/validator/test_validator.py` | 5 | 5 |
+
+`generator/izar_unittest_inputs.py` records the states, blocks and attestations that the tests build.
+It also records two answers that the tests take from the specification.
+They are whether `on_attestation` must fail, and the state root of `test_compute_new_state_root`.
+`unittests/<preset>/izar/` holds them, without the genesis state that most tests start from.
+That state is the one of `data_columns/<preset>/`.
+
+Those two answers are independent of EthLib.
+Most other tests relate two results of the specification, and their copies relate the same two results of EthLib.
+That holds for the committees, the proposers, the matrix, the sidecars, the churn limits and the payload committees.
+Such a test finds two answers that disagree, but not an error that both share.
+At the scaled churn states, the test takes the period from the active stake and leaves out the entry churn of the core.
+EthLib uses the core stake and that churn, so the copy shows only that both give the same number for this state.
+
+These things differ from the tests:
+
+- The tests of `test_das.py` draw random blobs, and one draws the cells it keeps; the copies use fixed ones.
+- `check_if_validator_active` adds a validator with zero keys, which its result does not read.
+- `compute_new_state_root` leaves its state as it was, which holds for every function here.
+- `prepare_execution_payload__extend_payload_does_not_mutate_state` asserts the same, and nothing else.
+  Its copy asserts that the payload builds on the block, which the test does not.
+- The copies leave out assertions that only check the setup of a test.
+- The specification runs the custody tests and four churn tests with every fork in the far future.
+  The copies run them with every fork at epoch 0, like the others.
+
+To record them again, in a checkout of `df787fc2e`, with `$PRESET` and an empty directory `$OUT`:
+
+```bash
+pq="$ETHLIB/tests/consensus/pq"
+ETHLIB_GENESIS="$pq/data_columns/$PRESET/gossip_data_column_sidecar__valid/state.ssz_snappy" \
+  ETHLIB_VECTORS="$OUT" PYTHONPATH="$pq/generator" \
+  .venv/bin/pytest -p izar_unittest_inputs --preset="$PRESET" --fork=izar \
+  tests/core/pyspec/eth_consensus_specs/test/{phase0/unittests/fork_choice,phase0/unittests/validator,gloas/unittests}
+```
+
 ### What no case covers
 
 - `genesis`, `light_client`, `merkle_proof` and `sync`: the specification writes no Izar case for them.
 - The fork choice compliance tests: their generator has no Izar configuration.
-- The mainnet preset.
+- The mainnet preset, except for the unit tests above.
 - Fork choice across the upgrade.
   PR 6085's unit tests build a store that holds Heze and Izar blocks, and EthLib's store holds one fork's blocks.
 

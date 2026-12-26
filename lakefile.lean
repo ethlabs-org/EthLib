@@ -167,7 +167,7 @@ lean_exe «known-answers» where
 lean_lib «KnownAnswersSupport» where
   srcDir := "scripts"
   roots := #[`KnownAnswers.Common, `KnownAnswers.Yaml, `KnownAnswers.Reftests,
-    `KnownAnswers.FuluNetworking]
+    `KnownAnswers.FuluNetworking, `KnownAnswers.UnitTests]
 
 /-- The reader of the private Izar fork fixtures of consensus-specs 1880af939. -/
 lean_lib «IzarForkFixtures» where
