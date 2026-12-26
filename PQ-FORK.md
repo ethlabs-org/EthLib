@@ -543,6 +543,26 @@ Its bound must hold for every set of 7,168 unslashed validators and on every run
 
 `finality_after_leakRun` (`Proofs/PlausibleLivenessLeak.lean`), which shows that some honest run finalizes, still stops before Izar.
 
+### The honest core quorum asks for unslashed honest validators at one state
+
+The honest core quorum bounds balances on every run from a state `x`, not only on the chain that happens.
+A run checks that signatures verify, and it does not know what an honest validator signed.
+So it can carry conflicting messages signed with an honest key, although the honest validator never signs them.
+If such a block fits the chain after `x`, a premise that no run slashes an honest validator is false.
+
+The theorems now ask it only of the state that reads the core (`HonestUnslashed`).
+The bounds on rises, falls, movements and credits ask only of runs whose last state meets it.
+A slashed flag never clears, so every earlier state of such a run meets it too.
+`RunDriftReserve` and the bounds next to it (`Proofs/ForkChoice/FastConfirmation/MarginDrift.lean`) already had this form.
+The core window bounds `RunCoreDepartedWithin`, `RunUpdateFallWithin` and `RunEffectiveFallWithin` (`CoreWindow.lean`, same folder) do not.
+They still cover runs that slash honest validators, and a slashed core member counts as departed stake.
+
+The other premises still range over every run.
+`bounded`, `count` and `churns` bound weights, committees and churn, and runs from genesis meet them.
+`PenaltiesWithin` counts only validators unslashed at the end, and `PartialsWithin` counts withdrawals, which a slashing does not pay.
+The bound on credits still covers runs that slash other validators, so it must cover the rewards of their reporters.
+No theorem here gives a number for those rewards.
+
 ### The bound on the payment of a withheld block
 
 `Execution.slotPaymentWeight_le_of_withheld_endCommittees` and `Execution.slotPaymentNotReleased_of_withheld` (`Proofs/ForkChoice/BuilderWithhold.lean`) also hold for a run that starts from Izar on.
@@ -2940,7 +2960,7 @@ With the priced terms read along the run, `quorum_of_genesis_band_sums` needs 79
 - `PenaltiesWithin` bounds the penalties of any `K` registry positions unslashed at the end. `penaltiesWithin_of_genesis` gives it from task 459's `Run.penalties_sum_le_of_room` at `Pen = 2 · epochPenaltyPrice E O T U bound 2`. Its inputs are the scores at `x`, the base-reward floor `T`, the orbit uplift `U`, the eligible weight `E` of any `K` positions, their weight `O` in the previous orbit, and `AnchorRegistryRoom` at a horizon two epochs past `x`. `penaltiesWithin_card` discharges `E` at `K · MAX_EFFECTIVE_BALANCE_IZAR` and the orbit weight `O` at `ORBIT_SIZE · MAX_EFFECTIVE_BALANCE_IZAR`, through task 459's `eligibleWeight_le_max` and `orbitWeight_le_orbitSize`.
 - `PartialsWithin` and `CreditsWithin` bound the window sums over any `K` core members. They are premises: `PartialsWithin` is owned by task 495 ([entry](#the-partial-withdrawals-of-a-tail-from-pq-are-tied-to-the-run-and-priced-by-the-exit-churn-pq-orbit-swarm-task-495-part-1)), and `CreditsWithin` by task 495, part 2. `BlockCreditWithin` bounds the window's block credits. `blockCreditWithin_of_window` gives it from a flag bound and a whistleblower bound. `flagCreditsWithin_of_orbit` gives the flag bound from task 459's `Run.stepSum_le_window_orbit`, with its floor, uplift, registry size and orbit-union inputs. `blockWhistleblower_le` gives the whistleblower bound: at most `MAX_EFFECTIVE_BALANCE_ELECTRA / WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA` per position in task 459's `newlySlashed x t`, proved on the block ledger's states from `Run.slashedPersistence` and the cap on effective balances. The window's count of newly slashed stays an input.
 - `AnchorRegistryRoom`: premise, shared with task 381. Task 448 [derives it on a run from genesis](#the-anchors-registry-room-follows-from-a-run-from-genesis), but adds no form of this theorem that uses it.
-- `HonestUnslashed`: honesty model: honest validators are never slashed; not a protocol fact. It covers only the honest set. `quorum_of_x` and `quorum_of_genesis_top` do not imply it, since their `active` premise allows a slashed validator.
+- `HonestUnslashed`: honesty model: no honest validator is slashed in the state that reads the core; not a protocol fact. It covers only the honest set. The conclusions of `quorum_of_x`, `quorum_of_genesis`, `quorum_of_genesis_top`, `quorum_of_genesis_band` and the two sum forms ask it of that state, and their premises on rises, falls, movements and credits ask only of runs that end with it.
 
 Old → new: no existing statement changes.
 

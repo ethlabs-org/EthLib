@@ -6,7 +6,6 @@ public import EthLib.Consensus.Proofs.Transition.InactivityLeakCore
 public import EthLib.Consensus.Proofs.Transition.IncludedJustification
 import EthLib.Consensus.Proofs.Transition.Invariants
 import EthLib.Consensus.Proofs.Transition.RootLinks
-import EthLib.Consensus.Proofs.Transition.SlashedPersistence
 import EthLib.Consensus.Proofs.Transition.UpgradeActiveExit
 
 /-!
@@ -76,7 +75,9 @@ This is the PQ form of `finalized_of_leakRun_included`.
 
 The blocks of each epoch hold a vote of each honest core member outside its last slot.
 
-The bounds on balances hold on every run from `x` over those two epochs. -/
+The bounds on balances hold on every run from `x` over those two epochs.
+
+The bound on credits leaves out the runs that slash an honest validator. -/
 theorem finalized_of_leakRun_included_pq
     -- The caps of the preset are in order.
     (caps : CapOrder preset)
@@ -121,7 +122,9 @@ theorem finalized_of_leakRun_included_pq
     (room : AnchorRegistryRoom preset x (getCurrentEpoch x + 2))
     {Cred Pen Par : Nat}
     -- On every run over those epochs, any set of two cores' size gains at most `Cred`.
-    (credits : CreditsWithin config .bls x (2 * config.CORE_SIZE.toNat) Cred)
+    --
+    -- That leaves out the runs that slash an honest validator.
+    (credits : CreditsWithin config .bls x honest (2 * config.CORE_SIZE.toNat) Cred)
     -- Any unslashed set of a core's size loses at most `Pen` to penalties.
     (penalties : PenaltiesWithin config .bls x config.CORE_SIZE.toNat Pen)
     -- Any set of a core's size withdraws at most `Par` in part.
@@ -187,7 +190,7 @@ theorem finalized_of_leakRun_included_pq
       v ∉ nextCommittees.flatMap Array.toList →
       nextRun.IncludesTargetVote { epoch := getCurrentEpoch nextLast, root := nextRoot } v)
     -- No honest validator is slashed in its last state.
-    (unslashed : ∀ v ∈ honest, ∀ w, nextLast.validators.data[v.toNat]? = some w → w.slashed = false)
+    (unslashed : HonestUnslashed honest nextLast)
     -- The slot step at its last slot ends the next epoch.
     (nextAdvanced : advanceSlotAcross config .bls ⟨.pq, nextLast⟩ = .ok after) :
     -- Then some state of the leak run does not leak, or the finalized epoch rises in it.
@@ -274,11 +277,7 @@ theorem finalized_of_leakRun_included_pq
           3 * stake (fun index => balanceAt t index.toNat) voters := by
     intro t next committees run rest ok lastSlot late after within committeesOk
     -- A slashed flag persists, so the honest validators are not slashed here either.
-    have clean : ∀ v ∈ honest, ∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false := by
-      intro v member w found
-      by_contra flag
-      obtain ⟨w', read, marked⟩ := rest.slashedPersistence _ _ found (by simpa using flag)
-      exact absurd (unslashed v member w' read) (by simp [marked])
+    have clean : HonestUnslashed honest t := unslashed.of_run rest
     -- The slot step reads the core of the epoch.
     obtain ⟨indices, read⟩ :=
       justificationTargetIndices_ok_of_advance (z := ⟨.pq, t⟩) altair ok lastSlot late

@@ -6353,6 +6353,7 @@ A core member that may miss its vote can be left out of that set, and its stake 
 `SingleVoteCoverage.included` supplies the included votes separately, under its own conditions on the network and the proposers.
 The theorem also takes the premises of `quorum_of_genesis_band_sums` at the end of the run: bounds on credits, penalties and partial withdrawals, and room in the registry.
 The bounds hold on every run over the next two epochs, not only on the one that finalizes.
+The bound on credits leaves out the runs that slash an honest validator.
 No honest validator may be slashed at the end of the second epoch.
 The honest members of the core must also be active two epochs later, by the exits booked at the end of the run.
 No theorem shows that one run meets all these premises.

@@ -7,6 +7,21 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Changed: the honest core quorum asks for unslashed honest validators at one state
+
+The theorems bound balances on every run from a state.
+A run checks that signatures verify, and it does not know what an honest validator signed.
+So a premise that no run slashes an honest validator can be false.
+The conclusions now ask it only of the state that reads the core.
+The premises on rises, falls, movements and credits ask only of runs that end in such a state.
+
+- Changed: `HonestUnslashed` moves to `Consensus/Proofs/HonestCoreQuorum.lean` and speaks of one state: `HonestUnslashed honest state`.
+- Changed: `quorum_of_margins`, `quorum_of_x`, `quorum_of_genesis`, `quorum_of_genesis_top`, `quorum_of_genesis_band` and `quorum_of_genesis_sums` (`Consensus/Proofs/HonestCoreQuorum*.lean`) take `HonestUnslashed honest t` for the state `t` that they conclude on. Their premises `rises`, `subsetRises`, `falls`, `moves`, `dLater` and `atUpdate` get it as a hypothesis, which a caller can discard. `quorum_of_genesis_sums` drops the premise over every run.
+- Changed: `falls_of_sums` and `subsetRises_of_sums` take it for the later state `u`, and `falls_of_sums` drops the premise over every run.
+- Changed: `updateMargin_of_x`, `quorum_two_epochs_top` and `sum_riseCharge_le` take `clean`, the same for the last state of the run.
+- Changed: `CreditsWithin` takes the honest set, and bounds only runs that end with it unslashed. That changes the type of `credits` in `subsetRises_of_sums`, `sum_riseCharge_le`, `quorum_of_genesis_sums`, `quorum_of_genesis_band_sums` and `finalized_of_leakRun_included_pq`.
+- Added: `HonestUnslashed.of_run`. If no honest validator is slashed at the end of a run, none is at its start.
+
 ### Added: finality resumes after an inactivity leak at Izar too
 
 The theorem that a long leak lets the voters finalize again stopped before Izar, where justification weighs only the core.
