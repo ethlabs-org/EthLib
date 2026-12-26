@@ -263,20 +263,35 @@ theorem Run.depositCreditsBefore_le {g x y : ForkedBeaconState preset}
 
 /-! ## The ring's members are live -/
 
+/-- A member of a state's ring is a member of the set that the state reads for its epoch. -/
+theorem mem_ringOf {s : ForkedBeaconState preset} {ps : .pq ≤ s.fork} {i : Nat}
+    (member : i ∈ ringOf s ps) :
+    ∃ set, getAttestingSet s.state ps (getCurrentEpoch s.state) = .ok set ∧
+      ∃ index ∈ set.members, index.toNat = i := by
+  unfold ringOf at member
+  split at member
+  · rename_i set read
+    obtain ⟨index, listed, rfl⟩ := Finset.mem_image.mp member
+    exact ⟨set, read, index, List.mem_toFinset.mp listed, rfl⟩
+  · simp at member
+
+/-- A member of a set that a well-formed state reads is a validator active at the set's epoch. -/
+theorem set_active {t : ForkedBeaconState preset} (pt : .pq ≤ t.fork)
+    (sets : AttestingSetsWellFormed t.state) {e : Epoch} {set : AttestingSet preset}
+    (read : getAttestingSet t.state pt e = .ok set) {index : ValidatorIndex}
+    (listed : index ∈ set.members) :
+    ∃ v, t.state.validators.data[index.toNat]? = some v ∧ isActiveValidator v e = true := by
+  have inside := sets.inRange pt e set read index listed
+  exact ⟨_, Array.getElem?_eq_getElem inside,
+    sets.active pt e set read index listed _ (Array.getElem?_eq_getElem inside)⟩
+
 /-- A member of a state's ring is a validator active at the state's epoch. -/
 theorem ringOf_active {s : ForkedBeaconState preset} (ps : .pq ≤ s.fork)
     (sets : AttestingSetsWellFormed s.state) {i : Nat} (member : i ∈ ringOf s ps) :
     ∃ v, s.state.validators.data[i]? = some v ∧
       isActiveValidator v (getCurrentEpoch s.state) = true := by
-  unfold ringOf at member
-  split at member
-  · rename_i set read
-    obtain ⟨index, listed, rfl⟩ := Finset.mem_image.mp member
-    have inList := List.mem_toFinset.mp listed
-    have inside := sets.inRange ps _ set read index inList
-    exact ⟨_, Array.getElem?_eq_getElem inside,
-      sets.active ps _ set read index inList _ (Array.getElem?_eq_getElem inside)⟩
-  · simp at member
+  obtain ⟨set, read, index, listed, rfl⟩ := mem_ringOf member
+  exact set_active ps sets read listed
 
 open _root_.EthLib.Consensus.Internal in
 /-- **A key live at a later state could not withdraw at any earlier slot that crosses an epoch.**
@@ -1748,5 +1763,106 @@ theorem funded_core {g x y : ForkedBeaconState preset} (genesis : Genesis config
   unfold fundedWithin
   rw [depositCarry]
   omega
+
+
+/-! ## The ring of the end and of each update input -/
+
+/-- **A key that exits after an epoch of a run's last state, or the one before, gained no slot.**
+
+A source that gained at a slot exited by that slot's epoch, which is before the last state's. -/
+theorem not_sourceGains {g x z : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (history : Run config checks g x) (r : Run config checks x z)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits) {j : Nat} {v : Validator}
+    (found : z.state.validators.data[j]? = some v) {E : Nat}
+    (late : (getCurrentEpoch z.state).toNat ≤ E + 1) (alive : E < v.exitEpoch.toNat) :
+    ¬ SourceGains r j := by
+  rintro ⟨u, n, first, ok, second, -, pqU, cross, e, inQueue, rfl, positive⟩
+  have exited := gainer_exited genesis (history.append first) pqU delay delays
+    ((Run.nil.snoc (.slot ok)).append second) inQueue positive found
+  have crossed := crossing_epoch ok cross
+  have nz := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps second.chainSteps)
+  omega
+
+open _root_.EthLib.Consensus.Internal in
+/-- **S3. From PQ, the ring's members are credited at most what the window funds, with the rewards
+and the slashing rewards.**
+
+This holds for the ring of the tail's end, and for the ring of each update input inside the tail,
+whose credits are read on the replay up to its step.
+
+Each member is active at its ring's epoch, so it exits after that epoch.
+
+A source that gained has exited by then, so the core bound applies to the ring. -/
+theorem ringFunded : RingFunded config checks preset := by
+  intro caps _ window bands delays delay twoSlots g x y genesis history tail px py high A events
+    _ cover replayed bounded
+  beta_reduce
+  have delayPos : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by omega
+  have start : AttestingSetsWellFormed g.state := .of_lt (by rw [genesis.phase0]; decide) _
+  refine ⟨?_, ?_⟩
+  · -- The ring of the end: its members are active at the end's epoch.
+    have sets := (history.append tail).attestingSetsWellFormed window.seedRoom start
+    have alive : ∀ j ∈ ringOf y py, ∃ v, y.state.validators.data[j]? = some v ∧
+        (getCurrentEpoch y.state).toNat < v.exitEpoch.toNat := fun j member => by
+      obtain ⟨v, found, active⟩ := ringOf_active py sets member
+      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
+        UInt64.lt_iff_toNat_lt] at active
+      exact ⟨v, found, active.2⟩
+    refine funded_core genesis history tail px caps window bands delays delay twoSlots cover
+      replayed bounded _ (fun j member => ?_) (fun j member => ?_)
+    · obtain ⟨v, found, later⟩ := alive j member
+      exact ⟨v, found, .inr (Nat.le_of_lt later)⟩
+    · obtain ⟨v, found, later⟩ := alive j member
+      exact not_sourceGains genesis history tail delayPos delays found (Nat.le_succ _) later
+  · -- An update input: its ring is the set its step's input reads, which the step's end keeps.
+    rintro s ps before ⟨a, m, pre, step, rest, split, ⟨mid, upd⟩, replayedB⟩
+    subst split
+    obtain ⟨epochS, setsS, -, -, -⟩ := Run.UpdateAt.facts ps upd
+    obtain ⟨slotRun, next, computed, contains, -⟩ := upd
+    obtain ⟨front, back, -⟩ := Run.contains_split _ _ contains
+    have pqA : Fork.pq ≤ a.fork := Nat.le_trans px (fork_le_of_chainSteps pre.chainSteps)
+    have pqM : Fork.pq ≤ m.fork := Nat.le_trans pqA step.chainStep.fork_le
+    have am : (getCurrentEpoch a.state).toNat ≤ (getCurrentEpoch mid).toNat :=
+      UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps front.chainSteps)
+    have up := step.chainStep.epoch_le_succ
+    have my := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
+    -- The step's end still reads the set of the input's epoch.
+    have kept : getAttestingSet m.state pqM (getCurrentEpoch mid) =
+        getAttestingSet mid ps (getCurrentEpoch mid) :=
+      ((Run.nil.snoc (Step.slot computed)).append back).getAttestingSet_kept
+        window.lookahead window.three ps pqM (hi := (getCurrentEpoch mid).toNat + 1)
+        (fun E low high => by
+          have low' : (getCurrentEpoch mid).toNat ≤ E := low
+          omega) (by omega)
+    have sets := ((history.append pre).snoc step).attestingSetsWellFormed window.seedRoom start
+    have alive : ∀ j ∈ ringOf s ps, ∃ v, m.state.validators.data[j]? = some v ∧
+        (getCurrentEpoch mid).toNat < v.exitEpoch.toNat := fun j member => by
+      obtain ⟨set, read, index, listed, rfl⟩ := mem_ringOf member
+      rw [setsS, epochS, ← kept] at read
+      obtain ⟨v, found, active⟩ := set_active pqM sets read listed
+      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
+        UInt64.lt_iff_toNat_lt] at active
+      exact ⟨v, found, active.2⟩
+    -- The replay up to the step is a prefix of the tail's replay.
+    obtain ⟨prior, priorOk, initial⟩ := (pre.snoc step).balanceEvents_prefix rest high events
+      replayed
+    obtain rfl : prior = before := by
+      exact Except.ok.inj (priorOk.symm.trans replayedB)
+    have boundedP : BoundedBefore (pre.snoc step) (UInt64.ofNat A) :=
+      fun pre' step' rest' split' =>
+        bounded pre' step' (rest'.append rest) (by rw [Run.append_assoc, split'])
+    have core := funded_core genesis history (pre.snoc step) px caps window bands delays delay
+      twoSlots (by omega) priorOk boundedP (ringOf s ps)
+      (fun j member => by
+        obtain ⟨v, found, later⟩ := alive j member
+        exact ⟨v, found, .inr (by omega)⟩)
+      (fun j member => by
+        obtain ⟨v, found, later⟩ := alive j member
+        exact not_sourceGains genesis history (pre.snoc step) delayPos delays found (by omega)
+          later)
+    have rewards := creditsOf_le_of_prefix .rewards initial
+    have slashings := creditsOf_le_of_prefix .slashings initial
+    omega
 
 end EthLib.Consensus.DirectSafety
