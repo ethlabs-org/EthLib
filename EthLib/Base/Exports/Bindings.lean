@@ -2313,6 +2313,13 @@ def bindings : List Binding := [
   ⟨"snap_access_lists_answer", `EthLib.Execution.Network.Snap.Exports.accessListsAnswerExport,
     "(request: bytes, response: bytes, expected: Sequence[bytes]) -> bool",
     [`EthLib.Execution.Network.SnapError], some "SnapError"⟩,
+  ⟨"snap_catch_up", `EthLib.Execution.Network.Snap.Exports.catchUpExport,
+    "(state: bytes, response: bytes, expected: list[bytes]) -> tuple[bytes, bytes, int]",
+    [`EthLib.Execution.Network.SnapError, `EthLib.Execution.Network.CatchUpError],
+    some "SnapError"⟩,
+  ⟨"snap_entries_to_fetch", `EthLib.Execution.Network.Snap.Exports.entriesToFetchExport,
+    "(old: list[bytes], new: list[bytes]) -> tuple[list[bytes], list[tuple[bytes, bytes]]]",
+    [`EthLib.Execution.Network.CatchUpError], some "SnapError"⟩,
   ⟨"snap_trie_nodes_answer", `EthLib.Execution.Network.Snap.Exports.trieNodesAnswerExport,
     "(request: bytes, response: bytes) -> bool",
     [`EthLib.Execution.Network.SnapError], some "SnapError"⟩,
@@ -2750,6 +2757,9 @@ def bindings : List Binding := [
     "(config: dict[str, Any], state: bytes, recent: list[tuple[str, bytes, list[bytes]]], " ++
       "fork: str, block: bytes, check_seal: bool) -> tuple[bytes, bytes]",
     [`EthLib.Execution.Blocks.BlockError], some "BlockError"⟩,
+  ⟨"apply_block_access_list", `EthLib.Execution.Blocks.Exports.applyBlockAccessListExport,
+    "(state: bytes, block_access_list: bytes) -> tuple[bytes, bytes]",
+    [`EthLib.Serialization.Rlp.RlpError], some "BlockError"⟩,
   ⟨"genesis_block", `EthLib.Execution.Blocks.Exports.genesisExport,
     "(fork: str, params: tuple[bytes, int, int, int, bytes, bytes, bytes, int, int, int], " ++
       "state: bytes) -> bytes",
