@@ -1192,4 +1192,23 @@ theorem landing_count_le {x y : ForkedBeaconState preset} (tail : Run config che
           Nat.mul_le_mul_left _ (Nat.mul_le_mul_right _ room)
       _ = _ := by rw [Nat.mul_assoc, Nat.mul_comm preset.SLOTS_PER_EPOCH.toNat]
 
+/-! ## What the booked calls that land can move -/
+
+/-- **The calls of a queue trace placed by epoch `H` move at most the carry and one churn `cap`
+for each epoch from `lower`, after the queue's first open epoch, through `H`.** -/
+theorem landed_le {earliest last : Epoch} {available left : Gwei}
+    {calls : List DepartureQueueCall}
+    (trace : DepartureQueueTrace earliest available calls last left) (lower H cap : Nat)
+    (starts : ∀ call ∈ calls, lower ≤ call.first.toNat)
+    (rates : ∀ call ∈ calls, call.rate.toNat ≤ cap) :
+    ((calls.filter fun call => decide (call.epoch.toNat ≤ H)).map (·.amount.toNat)).sum ≤
+      available.toNat + (H + 1 - max lower (earliest.toNat + 1)) * cap := by
+  have spent := trace_window_envelope_from trace (fun _ => cap) lower H starts
+    fun call member _ _ _ _ => rates call member
+  refine spent.trans ?_
+  split
+  · simp only [Finset.sum_const, Nat.card_Ico, smul_eq_mul]
+    exact Nat.le_refl _
+  · exact Nat.zero_le _
+
 end EthLib.Consensus.DirectSafety
