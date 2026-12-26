@@ -255,7 +255,7 @@ theorem removeUnfinalizedPqRegistrations_retarget {pre merged : BeaconState pres
   subst ok
   exact ⟨id, (Array.map_id _).symm, fun _ => .inl rfl⟩
 
-/-! ## The upgrade keeps an effective balance -/
+/-! ## The former upgrade steps keep an effective balance -/
 
 /-- The effective balance at a registry position, or zero past its end. -/
 private def ebAt {f : Fork} (s : BeaconState preset f) (i : Nat) : Nat :=
@@ -265,7 +265,7 @@ private def ebAt {f : Fork} (s : BeaconState preset f) (i : Nat) : Nat :=
 private def balAt {f : Fork} (s : BeaconState preset f) (i : Nat) : Nat :=
   ((s.balances.data[i]?).map (·.toNat)).getD 0
 
-/-- The upgrade to Izar carries the effective balances and the balances of the filtered state. -/
+/-- The former step to Izar carries the effective balances and balances of the filtered state. -/
 private theorem ebAt_balAt_upgradeToPq {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) (i : Nat) :
     ebAt post i = ebAt pre i ∧ balAt post i = balAt pre i := by
@@ -283,7 +283,7 @@ private theorem ebAt_balAt_upgradeToPq {config : Config} {pre : BeaconState pres
   · have outside : post.validators.data.size ≤ i := by omega
     simp [ebAt, Array.getElem?_eq_none outside, Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
 
-/-- The upgrade to Izar keeps every effective balance. -/
+/-- The former step from Heze to Izar keeps every effective balance. -/
 theorem upgradeToIzar_effectiveBalance {config : Config}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .izar}
     (ok : upgradeToIzar config pre = .ok post) (i : Nat) :
@@ -308,7 +308,7 @@ theorem upgradeToIzar_activationEpoch {config : Config} {pre : BeaconState prese
   refine ⟨_, Array.getElem?_eq_getElem ho, ?_⟩
   rw [eq, upgradePqKeys_activationEpoch, upgradePqValidator_activationEpoch computedOne]
 
-/-- The upgrade from Izar to PQ keeps every effective balance: it carries the registry. -/
+/-- The former step from Izar to PQ keeps every effective balance: it carries the registry. -/
 theorem upgradeToPq_effectiveBalance {config : Config}
     {pre : BeaconState preset .izar} {post : BeaconState preset .pq}
     (ok : upgradeToPq config pre = .ok post) (i : Nat) :

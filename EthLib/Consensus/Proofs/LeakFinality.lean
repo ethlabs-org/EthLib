@@ -214,7 +214,10 @@ theorem finalized_of_leakRun_included
     (fun v member => activeBefore v (nextOutside member))
     (fun i active => noSlashing i (.inr active)) (held nextMissed nextMissedLe)
   exact Run.finalized_of_included apart epochRun altairLast sameEpoch lastSlot late rootOk included
-    unslashedLast quorum advanced nextRun nextPq nextSame nextLastSlot nextRootOk nextIncluded
-    (fun v member => unslashed v (nextOutside member)) nextQuorum nextAdvanced
+    unslashedLast (fun pq => absurd pq (Nat.not_le_of_lt lastPq))
+    (by rw [justificationVoters_eq_of_lt lastPq]; exact quorum) advanced nextRun nextSame
+    nextLastSlot nextRootOk nextIncluded (fun v member => unslashed v (nextOutside member))
+    (fun pq => absurd pq (Nat.not_le_of_lt nextPq))
+    (by rw [justificationVoters_eq_of_lt nextPq]; exact nextQuorum) nextAdvanced
 
 end EthLib.Consensus

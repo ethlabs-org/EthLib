@@ -403,14 +403,11 @@ theorem HonestIzarBlock.validIzarBlock (honest : HonestIzarBlock config checks s
     -- The proposer is a validator that is not slashed.
     (unslashed : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
       validator.slashed = false)
-    (sized : Sized block.body) (within : state.RegistryWithinLimit)
+    (sized : Sized block.body)
     -- The slot is a leaf of the VRF tree of the proposer.
     (inTree : state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
-    -- A slot has a committee position, and one attestation has room for the signature cap.
-    (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    -- The signature cap of a block is at most the seats of the committees of one slot.
-    (budget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
-      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat) :
+    -- A slot has at least one committee position.
+    (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat) :
     -- The block is valid in the state.
     ValidBlock config checks state (by decide) block := by
   obtain ⟨seed, root, reveal⟩ := honest.vrfReveal
@@ -421,8 +418,8 @@ theorem HonestIzarBlock.validIzarBlock (honest : HonestIzarBlock config checks s
       proposerSlashings := honest.proposerSlashings
       proposersApart := honest.proposersApart
       attesterSlashings := honest.attesterSlashings
-      attestations := collected.validAttestations within positions budget
-      orbitCount := fun _ => collected.orbitCount within positions budget }
+      attestations := collected.validAttestations positions
+      orbitCount := fun _ => collected.orbitCount positions }
   rw [root, reveal, honest.slot]
   exact isValidVrfProof_computeVrfProof seed inTree
 

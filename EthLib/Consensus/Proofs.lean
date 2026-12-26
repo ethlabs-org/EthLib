@@ -43,6 +43,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsCertified
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsPeriod
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsSlashable
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsUnwithdrawn
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.RingShare
 public import EthLib.Consensus.Proofs.AttestingSetUpdate
 public import EthLib.Consensus.Proofs.CoreDisplacement
 public import EthLib.Consensus.Proofs.CoreRankedUpdate
@@ -182,6 +183,7 @@ public import EthLib.Consensus.Proofs.KeymanagerApi.Types
 public import EthLib.Consensus.Proofs.KeymanagerApi.VoluntaryExit
 public import EthLib.Consensus.Proofs.Frames
 public import EthLib.Consensus.Proofs.LeakFinality
+public import EthLib.Consensus.Proofs.LeakFinalityPq
 public import EthLib.Consensus.Proofs.Mutators
 public import EthLib.Consensus.Proofs.Networks
 public import EthLib.Consensus.Proofs.Participation
@@ -239,6 +241,7 @@ public import EthLib.Consensus.Proofs.DepositTreeParts
 public import EthLib.Consensus.Proofs.ForkChoice.AncestorRoots
 public import EthLib.Consensus.Proofs.ForkChoice.AttestationScores
 public import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
+public import EthLib.Consensus.Proofs.ForkChoice.DependentRoot
 public import EthLib.Consensus.Proofs.ForkChoice.StoreRuns
 public import EthLib.Consensus.Proofs.ForkChoice.BlockStates
 public import EthLib.Consensus.Proofs.ForkChoice.BuilderReveal
@@ -289,6 +292,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.Sampling
 public import EthLib.Consensus.Proofs.ForkChoice.SharedAncestry
 public import EthLib.Consensus.Proofs.ForkChoice.SiblingCap
 public import EthLib.Consensus.Proofs.ForkChoice.StaticValidators
+public import EthLib.Consensus.Proofs.ForkChoice.StoreAgreement
 public import EthLib.Consensus.Proofs.ForkChoice.Supporters
 public import EthLib.Consensus.Proofs.ForkChoice.Store
 public import EthLib.Consensus.Proofs.ForkChoice.StoreEntries
@@ -314,6 +318,7 @@ public import EthLib.Consensus.Proofs.Gossip.BlockHandler
 public import EthLib.Consensus.Proofs.Gossip.LightClient
 public import EthLib.Consensus.Proofs.Gossip.Bounds
 public import EthLib.Consensus.Proofs.Gossip.ClockReads
+public import EthLib.Consensus.Proofs.Gossip.CollectorAccepts
 public import EthLib.Consensus.Proofs.Gossip.CrossSeed
 public import EthLib.Consensus.Proofs.Gossip.Crossing
 public import EthLib.Consensus.Proofs.Gossip.CrossingPayload
@@ -353,6 +358,8 @@ public import EthLib.Consensus.Proofs.HonestCoreQuorumRiseFall
 public import EthLib.Consensus.Proofs.HonestSlotAggregate
 public import EthLib.Consensus.Proofs.OnChainAggregate
 public import EthLib.Consensus.Proofs.OnChainAggregateStore
+public import EthLib.Consensus.Proofs.SingleVoteInclusion
+public import EthLib.Consensus.Proofs.SingleVotePayment
 public import EthLib.Consensus.Proofs.VoteInclusion
 public import EthLib.Consensus.Proofs.HonestValidator
 public import EthLib.Consensus.Proofs.HonestXmssSigner

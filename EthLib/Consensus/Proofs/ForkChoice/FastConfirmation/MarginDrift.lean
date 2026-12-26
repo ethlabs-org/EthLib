@@ -984,23 +984,6 @@ def RunSlashedRiseWithin (source : BeaconState preset fork) (rise : ℕ) : Prop 
       (if (state.validators.data[i]?).any (·.slashed) then
         attestingBalanceAt state i - balanceAt source i else 0) ≤ rise
 
-/-- A run between two states of one fork is a run step. -/
-private theorem runKept_of_chainSteps {s t : BeaconState preset fork}
-    (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, s⟩ ⟨fork, t⟩) :
-    RunKept s t := by
-  generalize last : (⟨fork, t⟩ : ForkedBeaconState preset) = y at steps
-  induction steps generalizing t with
-  | refl =>
-    simp only [ForkedBeaconState.mk.injEq, heq_eq_eq, true_and] at last
-    subst last
-    exact .refl _
-  | tail rest step ih =>
-    subst last
-    obtain ⟨m, rfl⟩ := fork_eq_of_chainSteps rest step
-    rcases ChainStep.slot_or_block step with slot | ⟨_, _, block⟩
-    · exact (ih rfl).trans (runKept_advanceSlot slot)
-    · exact (ih rfl).trans (runKept_processBlock block)
-
 /-- Before PQ, a position attests at an epoch when its validator is active. -/
 private theorem any_attestingAtPosition_lt (early : fork < .pq) (state : BeaconState preset fork)
     (epoch : Epoch) (i : ℕ) :
@@ -1380,9 +1363,9 @@ theorem runFallWithin_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOO
     -- Each of those updates has a churn of at most `churn`.
     (churns : RunCoreChurnWithin config checks source churn)
     -- At each of them, the core stake that left the candidates is at most `departed`.
-    (departs : RunCoreDepartedWithin config checks source departed)
+    (departs : RunCoreDepartedWithin config checks J source departed)
     -- At each of them, the source's window voters have lost at most `updateFall`.
-    (updateFalls : RunUpdateFallWithin config checks source updateFall)
+    (updateFalls : RunUpdateFallWithin config checks J source updateFall)
     -- Within four epochs, any set of honest validators loses at most `fall` of effective balance.
     (falls : RunHonestBalanceFallWithin (config := config) (checks := checks) (J := J) source
       fall)
@@ -1435,7 +1418,7 @@ theorem runFallWithin_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOO
     · rename_i now final nowOk finalOk
       obtain ⟨next, nextOk⟩ := nextHeld
       exact Run.coreOmitted_le_four lookahead three pq run.some nowOk nextOk finalOk low
-        (by omega) room openings churns departs updateFalls sized nodup
+        (by omega) room openings churns departs updateFalls clean sized nodup
     · simp [stake]
   have effective := falls state run gap clean p honest
   omega
@@ -1744,9 +1727,9 @@ theorem runDriftReserve_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_L
     -- Each of those updates has a churn of at most `churn`.
     (churns : RunCoreChurnWithin config checks source churn)
     -- At each of them, the core stake that left the candidates is at most `departed`.
-    (departs : RunCoreDepartedWithin config checks source departed)
+    (departs : RunCoreDepartedWithin config checks J source departed)
     -- At each of them, the source's window voters have lost at most `updateFall`.
-    (updateFalls : RunUpdateFallWithin config checks source updateFall)
+    (updateFalls : RunUpdateFallWithin config checks J source updateFall)
     -- Within four epochs, any set of honest validators loses at most `fall` of effective balance.
     (falls : RunHonestBalanceFallWithin (config := config) (checks := checks) (J := J) source
       fall)

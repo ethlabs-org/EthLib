@@ -360,8 +360,6 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
       payment.weight.toNat + budget < 2 ^ 64)
     (pqRoom : BaseRewardRoom state)
     (positions : 0 < preset.MAX_COMMITTEES_PER_SLOT.toNat)
-    (signatureBudget : preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ≤
-      preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
     -- The attesting sets are well formed, the recent ones are held and meet the orbit scaling.
     (sets : AttestingSetsWellFormed state) (held : AttestingSetHeld state (getCurrentEpoch state))
     (previousHeld : AttestingSetHeld state (getPreviousEpoch state))
@@ -419,8 +417,7 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
   have shares := Nat.div_le_div_right (c := 448) signers
   obtain ⟨after, processed, flagged⟩ := processBlock_honestBlock_collected apart honestBlock
     owned fresh inTree periodFits scores sized withdraws roots gloasRoots slotRoom increment
-    scaled incrementLe holds participation storedBound paymentRoom pqRoom positions signatureBudget
-    collected
+    scaled incrementLe holds participation storedBound paymentRoom pqRoom positions collected
     sets held previousHeld fitPrevious fitCurrent wide (by omega)
     (fun g gIn => by obtain ⟨m, -, eq, facts⟩ := groupData g gIn; rw [← eq]; exact facts.recent)
     (fun g gIn => by obtain ⟨m, -, eq, facts⟩ := groupData g gIn; rw [← eq]; exact facts.slotEpoch)

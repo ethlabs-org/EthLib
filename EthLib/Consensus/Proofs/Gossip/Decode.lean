@@ -172,7 +172,7 @@ theorem decodeGossipAtTopic_topicString_eq_ok_iff
     cases hd : decodePayload config.MAX_PAYLOAD_SIZE bound data <;>
       simp [hd, pure, Except.pure, eq_comm]
 
-/-- The exact conditions for decoding a message on an attestation subnet from Electra to Heze.
+/-- The exact conditions for decoding a message on an attestation subnet from Electra.
 
 It assumes that the payload cap fits the length of one Snappy block.
 
@@ -188,8 +188,6 @@ theorem decodeGossipAtTopic_beaconAttestation_eq_ok_iff
     (found : forkOfScheduledDigest config genesisValidatorsRoot digest true = .ok selected)
     -- The selected fork is Electra or later.
     (electra : .pectra ≤ selected)
-    -- The selected fork is before Izar, where the topic carries another message.
-    (early : selected < .izar)
     -- The cap is at most `2^32 - 1`, the largest length that a Snappy block declares.
     (hcap : config.MAX_PAYLOAD_SIZE.toNat ≤ Networking.Snappy.maxUncompressedLength) :
     -- The decoder returns this triple exactly when all of the following hold.
@@ -200,19 +198,24 @@ theorem decodeGossipAtTopic_beaconAttestation_eq_ok_iff
       fork = selected ∧
       -- The returned topic names the same attestation subnet.
       topic = .beaconAttestation subnet ∧
-      -- The subnet number is in range.
-      subnet < config.ATTESTATION_SUBNET_COUNT ∧
+      -- The fork lists the subnet: from PQ, the tag of the complete Izar state, only subnet 0.
+      (if .pq ≤ selected then subnet = 0 else subnet < config.ATTESTATION_SUBNET_COUNT) ∧
       -- The compressed bytes fit the worst-case compression of the payload cap.
       data.size ≤ 32 + config.MAX_PAYLOAD_SIZE.toNat + config.MAX_PAYLOAD_SIZE.toNat / 6 ∧
       -- The payload is what these bytes decompress to.
       Networking.Snappy.decompress data = .ok payload ∧
-      -- The payload has at most 240 bytes and fits the cap, even if too short to be read.
-      payload.size ≤ min 240 config.MAX_PAYLOAD_SIZE.toNat := by
+      -- The payload has at most the size of one vote and fits the cap.
+      --
+      -- It may be too short to be read.
+      payload.size ≤ min (if .izar ≤ selected then 2408 else 240)
+        config.MAX_PAYLOAD_SIZE.toNat := by
   rw [decodeGossipAtTopic_topicString_eq_ok_iff found,
-    Bounds.topicPayloadBound_beaconAttestation_of_electra electra early]
-  by_cases below : subnet < config.ATTESTATION_SUBNET_COUNT
+    Bounds.topicPayloadBound_beaconAttestation_of_electra electra]
+  by_cases below : if .pq ≤ selected then subnet = 0 else subnet < config.ATTESTATION_SUBNET_COUNT
   · -- The payload decoder applies the cap again, which leaves the subnet bound unchanged.
-    simp [below, Networking.Proofs.Gossip.Payload.decodePayload_eq_ok_iff hcap,
+    have size : (if .izar ≤ selected then 2408 else 240 : UInt64).toNat =
+        if .izar ≤ selected then 2408 else 240 := by split <;> rfl
+    simp [below, size, Networking.Proofs.Gossip.Payload.decodePayload_eq_ok_iff hcap,
       UInt64.toNat_min]
   · simp [below]
 

@@ -642,7 +642,7 @@ def PenaltiesWithin (config : Config) (checks : SignatureChecks) (x : BeaconStat
       (∀ v ∈ S, ∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false) →
       ∑ v ∈ S, StakeFall.penalties v.toNat events ≤ Pen
 
-/-- Task 459's `Run.partials_sum_le`: the partial withdrawals paid to `S` are at most `Par`. -/
+/-- The partial withdrawals paid to `S` are at most `Par`. -/
 def PartialsWithin (config : Config) (checks : SignatureChecks) (x : BeaconState preset .pq)
     (K Par : Nat) : Prop :=
   ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩) {high : Nat}
@@ -650,16 +650,19 @@ def PartialsWithin (config : Config) (checks : SignatureChecks) (x : BeaconState
     (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
     ∀ S : Finset ValidatorIndex, S.card ≤ K → ∑ v ∈ S, StakeFall.partials v.toNat events ≤ Par
 
-/-- Task 459's `Run.credits_sum_le`: the credits of `S` are at most `Cred`.
+/-- The credits of `S` are at most `Cred`.
 
 They are every balance increase that the replay books, so they include block rewards.
 
-Those are the proposer's rewards for attestations and the rewards of a slashing's reporter. -/
+Those are the proposer's rewards for attestations and the rewards of a slashing's reporter.
+
+It asks only of tails that end with no honest validator slashed. -/
 def CreditsWithin (config : Config) (checks : SignatureChecks) (x : BeaconState preset .pq)
-    (K Cred : Nat) : Prop :=
+    (honest : Finset ValidatorIndex) (K Cred : Nat) : Prop :=
   ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩) {high : Nat}
     {events : List (BalanceEvent preset)}, tail.balanceEvents high = .ok events →
     (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+    HonestUnslashed honest t →
     ∀ S : Finset ValidatorIndex, S.card ≤ K → ∑ v ∈ S, StakeFall.credits v.toNat events ≤ Cred
 
 /-- **From PQ, `PenaltiesWithin` on a run from genesis.**
@@ -789,21 +792,30 @@ theorem lookahead_order (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
 
 A change of a cap adds nothing: it lets a balance count that the surplus or the credits charge. -/
 theorem subsetRises_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
-    (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) (caps : CapOrder preset)
+    -- An exit takes effect at least two epochs later.
+    (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The increment is at most the upward band.
     (bands : preset.IncrementWithinUpwardBand) {g : ForkedBeaconState preset}
+    -- The run from genesis starts at `g`.
     (genesis : Genesis (config := config) (checks := checks) g) {x : BeaconState preset .pq}
-    (history : Run config checks g ⟨.pq, x⟩) {Cred : Nat}
-    (credits : CreditsWithin config checks x config.CORE_SIZE.toNat Cred) :
+    -- It reaches `x`.
+    (history : Run config checks g ⟨.pq, x⟩) {honest : Finset ValidatorIndex} {Cred : Nat}
+    -- The credits of a core's size of validators are at most `Cred`.
+    (credits : CreditsWithin config checks x honest config.CORE_SIZE.toNat Cred) :
+    -- Then each part of the core rises by at most the sum of these terms.
     ∀ (s u : BeaconState preset .pq), Nonempty (Run config checks ⟨.pq, x⟩ ⟨.pq, s⟩) →
       Nonempty (Run config checks ⟨.pq, s⟩ ⟨.pq, u⟩) →
       (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      HonestUnslashed honest u →
       ∀ attestingSet : AttestingSet preset,
         getAttestingSet u (by decide) (getCurrentEpoch u) = .ok attestingSet →
       ∀ S ⊆ attestingSet.core.data.toList.toFinset,
         stake (fun v => balanceAt u v.toNat) S ≤ stake (fun v => balanceAt s v.toNat) S +
           (Cred + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
             openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset)) := by
-  intro s u ⟨pre⟩ ⟨rest⟩ within attestingSet read S sub
+  intro s u ⟨pre⟩ ⟨rest⟩ within clean attestingSet read S sub
   have order := lookahead_order lookahead seedLookahead
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
   have reach := history.append (pre.append rest)
@@ -819,7 +831,7 @@ theorem subsetRises_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   -- Each member of the core of `u` is a position of `x`'s registry.
   have inside : ∀ v ∈ S, v.toNat < x.validators.data.size := fun v member =>
     (pre.append rest).core_lt_size seedLookahead sets within read (by simpa using sub member)
-  have creditSum := credits (pre.append rest) replayed within S card
+  have creditSum := credits (pre.append rest) replayed within clean S card
   have surplus : ∑ v ∈ S, openingSurplusAt (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat ≤
       openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset) :=
     sum_toNat_le_range _ inside
@@ -828,39 +840,37 @@ theorem subsetRises_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   rw [Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_const, smul_eq_mul] at rise
   omega
 
-/-- The honest validators are unslashed at every state of the window from `x` to epoch `x + 2`.
-
-This is a premise of the honesty model, not a protocol fact.
-
-An honest validator signs no slashable message, and `Run` has no notion of honesty.
-
-It covers only the honest set. -/
-def HonestUnslashed (config : Config) (checks : SignatureChecks) (x : BeaconState preset .pq)
-    (honest : Finset ValidatorIndex) : Prop :=
-  ∀ (t : BeaconState preset .pq), Nonempty (Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩) →
-    (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
-    ∀ v ∈ honest, ∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false
-
 /-- **The premise `falls` of `quorum_of_genesis_top`, from the window sums.**
 
 `F` is the penalties `Pen`, the partials `Par`, and the deficits and sweep excess of `x`.
 
 It adds the window term of each of `CORE_SIZE` members.
 
-The honest members are unslashed at every state of the window, and `x` has the registry room. -/
+The honest members are unslashed at the later state, and `x` has the registry room. -/
 theorem falls_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
-    (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) (caps : CapOrder preset)
+    -- An exit takes effect at least two epochs later.
+    (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The increment is at most the upward band.
     (bands : preset.IncrementWithinUpwardBand) {g : ForkedBeaconState preset}
+    -- The run from genesis starts at `g`.
     (genesis : Genesis (config := config) (checks := checks) g) {x : BeaconState preset .pq}
+    -- It reaches `x`.
     (history : Run config checks g ⟨.pq, x⟩) (honest : Finset ValidatorIndex)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The registry of `x` has room for the deposits of the next two epochs.
     (room : AnchorRegistryRoom preset x (getCurrentEpoch x + 2))
-    (unslashed : HonestUnslashed config checks x honest)
+    -- A core's size of unslashed validators pays at most `Pen` in penalties.
     {Pen Par : Nat} (penalties : PenaltiesWithin config checks x config.CORE_SIZE.toNat Pen)
+    -- A core's size of validators withdraws at most `Par` in part.
     (partials : PartialsWithin config checks x config.CORE_SIZE.toNat Par) :
+    -- Then the honest members of the core fall by at most the sum of these terms.
     ∀ (s u : BeaconState preset .pq), Nonempty (Run config checks ⟨.pq, x⟩ ⟨.pq, s⟩) →
       Nonempty (Run config checks ⟨.pq, s⟩ ⟨.pq, u⟩) →
       (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      HonestUnslashed honest u →
       ∀ attestingSet : AttestingSet preset,
         getAttestingSet u (by decide) (getCurrentEpoch u) = .ok attestingSet →
         stake (fun v => balanceAt s v.toNat) (honest.filter (· ∈ attestingSet.core.data)) ≤
@@ -868,7 +878,7 @@ theorem falls_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
             (Pen + Par + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
               positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) +
               StakeFall.registrySweepExcess (⟨.pq, x⟩ : ForkedBeaconState preset)) := by
-  intro s u ⟨pre⟩ ⟨rest⟩ within attestingSet read
+  intro s u ⟨pre⟩ ⟨rest⟩ within clean attestingSet read
   set S := honest.filter (· ∈ attestingSet.core.data) with hS
   have order := lookahead_order lookahead seedLookahead
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
@@ -895,7 +905,7 @@ theorem falls_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   have inside : ∀ v ∈ S, v.toNat < x.validators.data.size := fun v member =>
     (pre.append rest).core_lt_size seedLookahead sets within read (inCore v member)
   have penaltySum := penalties (pre.append rest) replayed within S card inside fun v member =>
-    unslashed u ⟨pre.append rest⟩ within v (Finset.mem_filter.mp member).1
+    clean v (Finset.mem_filter.mp member).1
   have partialSum := partials (pre.append rest) replayed within S card
   have deficit : ∑ v ∈ S, openingDeficitAt (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat ≤
       positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) :=
@@ -922,7 +932,9 @@ They are task 459's sums (`CreditsWithin`, `PenaltiesWithin` and `PartialsWithin
 
 It also bounds the deficits and the sweep excess of `x`.
 
-The honest members are unslashed through the window, and `x` has the registry room to `e + 2`. -/
+The honest members are unslashed at the state that reads the core.
+
+`x` has the registry room to `e + 2`. -/
 theorem quorum_of_genesis_sums (caps : CapOrder preset)
     -- Balances at `x` are within Izar's maximum only if that is at least Electra's.
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
@@ -933,9 +945,8 @@ theorem quorum_of_genesis_sums (caps : CapOrder preset)
     {x : BeaconState preset .pq} (shared : Run config .bls g ⟨.pq, x⟩)
     (honest : Finset ValidatorIndex)
     (room : AnchorRegistryRoom preset x (getCurrentEpoch x + 2))
-    (unslashed : HonestUnslashed config .bls x honest)
     {Cred Pen Par R F : Nat}
-    (credits : CreditsWithin config .bls x config.CORE_SIZE.toNat Cred)
+    (credits : CreditsWithin config .bls x honest config.CORE_SIZE.toNat Cred)
     (penalties : PenaltiesWithin config .bls x config.CORE_SIZE.toNat Pen)
     (partials : PartialsWithin config .bls x config.CORE_SIZE.toNat Par)
     (riseBound : Cred + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
@@ -961,6 +972,7 @@ theorem quorum_of_genesis_sums (caps : CapOrder preset)
     ∀ (t : BeaconState preset .pq) (_ : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
       (getCurrentEpoch x).toNat < (getCurrentEpoch t).toNat →
       (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      HonestUnslashed honest t →
       ∀ (attestingSet : AttestingSet preset),
         getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet →
       ∀ committees : List (Array ValidatorIndex), (List.range
@@ -971,12 +983,12 @@ theorem quorum_of_genesis_sums (caps : CapOrder preset)
           (honest.filter (· ∈ attestingSet.core.data) \
             (committees.flatMap Array.toList).toFinset) :=
   quorum_of_genesis_top caps raised lookahead three seedLookahead genesis shared honest
-    (fun s u first second within set read S sub =>
+    (fun s u first second within clean set read S sub =>
       (subsetRises_of_sums lookahead seedLookahead caps bands genesis shared credits
-        s u first second within set read S sub).trans (Nat.add_le_add_left riseBound _))
-    (fun s u first second within set read =>
+        s u first second within clean set read S sub).trans (Nat.add_le_add_left riseBound _))
+    (fun s u first second within clean set read =>
       (falls_of_sums lookahead seedLookahead caps bands genesis shared honest twoSlots room
-        unslashed penalties partials s u first second within set read).trans
+        penalties partials s u first second within clean set read).trans
         (Nat.add_le_add_left fallBound _))
     active margin
 

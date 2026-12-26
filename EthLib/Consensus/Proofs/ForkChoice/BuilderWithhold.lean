@@ -5,10 +5,12 @@ public import EthLib.Consensus.Proofs.PaymentWeight
 public import EthLib.Consensus.Proofs.Transition.ChainRoots
 public import EthLib.Consensus.Proofs.ProposerPayment
 public import EthLib.Consensus.Proofs.Transition.EffectiveKept
+public import EthLib.Consensus.Proofs.Transition.RunKept
 
 import EthLib.Consensus.Proofs.HonestAggregation
+import EthLib.Consensus.Proofs.Transition.EpochReads
 import EthLib.Consensus.Proofs.Transition.RandaoRun
-import EthLib.Consensus.Proofs.Transition.RunKept
+import EthLib.Consensus.Proofs.Transition.SigningContextKept
 
 /-!
 # Proofs: builder withhold safety
@@ -149,8 +151,10 @@ private theorem slotCommitteeAgreement_run (run : Run config checks x y)
     -- The seed of the slot's epoch is already fixed at `x`.
     (final : (computeEpochAtSlot preset slot).toNat ≤
       (getCurrentEpoch x.state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
-    -- The run ends before Izar, whose upgrade can exit validators at once.
-    (beforeIzar : y.fork < .izar)
+    -- The run ends before Izar or starts from Izar, so it does not cross the upgrade.
+    (uncrossed : IzarUncrossed x.fork y.fork)
+    -- From PQ, no epoch transition of the run writes over the attesting set of the slot's epoch.
+    (ring : .pq ≤ x.fork → RingApart x.state y.state (computeEpochAtSlot preset slot))
     -- The active set of the slot's epoch is already fixed at `x`.
     (fixed : computeEpochAtSlot preset slot ≤ activityFixedEpoch x.state)
     -- The RANDAO ring has not wrapped around the seed read by `y`.
@@ -158,22 +162,33 @@ private theorem slotCommitteeAgreement_run (run : Run config checks x y)
       (computeEpochAtSlot preset slot).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat) :
     -- The committees and committee count of `slot` agree at `x` and `y`.
     SlotCommitteeAgreement slot x y := by
-  have active := activeKept_of_chainSteps_of_beforePq run.chainSteps beforeIzar
-  have lastPq : y.fork < .pq := Nat.lt_trans beforeIzar (by decide)
-  have firstPq : x.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps run.chainSteps) lastPq
-  have seed := getSeed_eq_of_mixes_apart (state := x.state) (other := y.state)
-    run.readCircular_randaoMixes final inRing DOMAIN_BEACON_ATTESTER
-  exact ⟨CommitteesKept.of_seed
-      (active.getActiveValidatorIndicesChecked_eq fixed firstPq lastPq) seed,
-    (active.getCommitteeCountPerSlot_eq fixed firstPq lastPq).symm⟩
+  rcases uncrossed with beforeIzar | izar
+  · have active := activeKept_of_chainSteps_of_beforePq run.chainSteps beforeIzar
+    have lastPq : y.fork < .pq := Nat.lt_trans beforeIzar (by decide)
+    have firstPq : x.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps run.chainSteps) lastPq
+    have seed := getSeed_eq_of_mixes_apart (state := x.state) (other := y.state)
+      run.readCircular_randaoMixes final inRing DOMAIN_BEACON_ATTESTER
+    exact ⟨CommitteesKept.of_seed
+        (active.getActiveValidatorIndicesChecked_eq fixed firstPq lastPq) seed,
+      (active.getCommitteeCountPerSlot_eq fixed firstPq lastPq).symm⟩
+  · have same := fork_eq_of_chainSteps_of_izar run.chainSteps izar
+    obtain ⟨f, first⟩ := x
+    obtain ⟨_, last⟩ := y
+    dsimp only at same
+    subst same
+    obtain ⟨committees, count⟩ :=
+      (runKept_of_chainSteps run.chainSteps).committees_count final fixed inRing ring
+    exact ⟨committees, count.symm⟩
 
 -- Splitting at any contained step gives committee agreement from before that step to the end.
 private theorem slotCommitteeAgreement_contains (run : Run config checks x y)
     -- The seed of the slot's epoch is already fixed at `x`.
     (final : (computeEpochAtSlot preset slot).toNat ≤
       (getCurrentEpoch x.state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat)
-    -- The run ends before Izar, whose upgrade can exit validators at once.
-    (beforeIzar : y.fork < .izar)
+    -- The run ends before Izar or starts from Izar, so it does not cross the upgrade.
+    (uncrossed : IzarUncrossed x.fork y.fork)
+    -- From PQ, no epoch transition of the run writes over the attesting set of the slot's epoch.
+    (ring : .pq ≤ x.fork → RingApart x.state y.state (computeEpochAtSlot preset slot))
     -- The active set of the slot's epoch is already fixed at `x`.
     (fixed : computeEpochAtSlot preset slot ≤ activityFixedEpoch x.state)
     -- The RANDAO ring has not wrapped around the seed read by `y`.
@@ -183,14 +198,22 @@ private theorem slotCommitteeAgreement_contains (run : Run config checks x y)
     SlotCommitteeAgreement slot x y ∧
       ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
         run.Contains step → SlotCommitteeAgreement slot u y := by
-  refine ⟨slotCommitteeAgreement_run run final beforeIzar fixed inRing, ?_⟩
+  refine ⟨slotCommitteeAgreement_run run final uncrossed ring fixed inRing, ?_⟩
   intro u w step member
   obtain ⟨pre, post, -⟩ := run.contains_split step member
   have suffix := (Run.snoc .nil step).append post
   have later := currentEpoch_le_of_chainSteps pre.chainSteps
+  -- A run that does not cross the upgrade and reaches PQ starts there.
+  have startsPq : .pq ≤ u.fork → .pq ≤ x.fork := fun pq => by
+    rcases uncrossed with early | izar
+    · exact absurd (Nat.le_trans pq (fork_le_of_chainSteps suffix.chainSteps))
+        (Nat.not_le_of_lt (Nat.lt_trans early (by decide)))
+    · rwa [fork_eq_of_chainSteps_of_izar pre.chainSteps izar] at pq
   exact slotCommitteeAgreement_run suffix
     (Nat.le_trans final (Nat.add_le_add_right (UInt64.le_iff_toNat_le.mp later) _))
-    beforeIzar (UInt64.le_trans fixed (activityFixedEpoch_mono later)) inRing
+    (uncrossed.suffix (fork_le_of_chainSteps pre.chainSteps))
+    (fun pq epoch low => ring (startsPq pq) epoch (UInt64.le_trans later low))
+    (UInt64.le_trans fixed (activityFixedEpoch_mono later)) inRing
 
 -- A successful attestation check certifies that its committee index is below the slot count.
 private theorem committeeIndex_lt_of_processAttestation {f : Fork}
@@ -220,8 +243,6 @@ private theorem committeeIndex_lt_of_processAttestation {f : Fork}
 private theorem committeeIndex_lt_of_processBlock {f : Fork}
     {engine : ExecutionEngine preset f} {state next : BeaconState preset f}
     {block : BeaconBlock preset f} {attestation : Attestation preset f} {index : CommitteeIndex}
-    -- The fork is before PQ.
-    (beforePq : f < .pq)
     -- The block succeeds.
     (processed : processBlock config checks engine state block = .ok next)
     -- The attestation is listed in the block body.
@@ -238,15 +259,19 @@ private theorem committeeIndex_lt_of_processBlock {f : Fork}
   obtain ⟨mid, earlierOk, rest⟩ := bind_ok_iff.mp attested
   rw [List.foldlM_cons] at rest
   obtain ⟨_, applied, -⟩ := bind_ok_iff.mp rest
-  obtain ⟨frame, active, -⟩ := kept_attestationsPrefix started proposers slashings earlierOk
+  obtain ⟨kept, -⟩ := runKept_attestationsPrefix started proposers slashings earlierOk
+  have slot := (kept_attestationsPrefix started proposers slashings earlierOk).1.slot
   have recent : computeEpochAtSlot preset attestation.data.slot ≤ getCurrentEpoch mid := by
     rcases processAttestation_slotEpoch applied with previous | current
     · exact UInt64.le_trans (UInt64.le_of_eq previous) (getPreviousEpoch_le mid)
     · exact UInt64.le_of_eq current
   have fixed := UInt64.le_trans recent (getCurrentEpoch_le_activityFixedEpoch mid)
-  rw [activityFixedEpoch_eq_of_slot frame.slot] at fixed
-  rw [← active.getCommitteeCountPerSlot_eq fixed beforePq beforePq]
-  exact committeeIndex_lt_of_processAttestation applied named
+  rw [activityFixedEpoch_eq_of_slot slot] at fixed
+  -- The steps before the attestation stay in the epoch, so they keep the count.
+  have indices := kept.activeIndices_of_sameEpoch (by simp only [getCurrentEpoch, slot]) fixed
+  have below := committeeIndex_lt_of_processAttestation applied named
+  unfold getCommitteeCountPerSlot at below ⊢
+  rwa [indices.1] at below
 
 -- Validator `i` sits in a committee of `slot` on state `s`, at an index below the count.
 private def SeatedAt (s : ForkedBeaconState preset) (slot : Slot) (i : ValidatorIndex) : Prop :=
@@ -256,7 +281,6 @@ private def SeatedAt (s : ForkedBeaconState preset) (slot : Slot) (i : Validator
 
 -- A voter in a block step sits in a committee of the slot of its vote, read before the block.
 private theorem seatedAt_of_vote {i : ValidatorIndex} {data : AttestationData}
-    (beforePq : x.fork < .pq)
     (step : Step config checks x y) (vote : (i, data) ∈ step.votes) (atSlot : data.slot = slot) :
     SeatedAt x slot i := by
   cases step with
@@ -269,7 +293,7 @@ private theorem seatedAt_of_vote {i : ValidatorIndex} {data : AttestationData}
     have slotEq : attestation.data.slot = slot :=
       (show data = attestation.data from dataEq) ▸ atSlot
     rw [← slotEq]
-    exact ⟨index, committee, committeeIndex_lt_of_processBlock beforePq run.processedOk listed
+    exact ⟨index, committee, committeeIndex_lt_of_processBlock run.processedOk listed
       named, read, inside⟩
 
 -- Two states that agree on the committees of a slot seat the same validators in them.
@@ -295,8 +319,9 @@ private theorem effectiveBalance_le_max_of_near {u : ForkedBeaconState preset}
     (pre : Run config checks x u) (rest : Run config checks u y)
     -- The run spans at most one epoch transition.
     (near : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch x.state).toNat + 1)
-    -- The validator already existed at `x`.
-    {i : ValidatorIndex} (initial : i.toNat < x.state.validators.data.size)
+    -- If `u` is in the epoch of `x`, the validator already existed at `x`.
+    {i : ValidatorIndex} (initial : getCurrentEpoch u.state = getCurrentEpoch x.state →
+      i.toNat < x.state.validators.data.size)
     -- The validator record at `u`.
     {validator : Validator} (found : u.state.validators.data[i.toNat]? = some validator) :
     -- The effective balance at `u` is at most the larger of those at `x` and at `y`.
@@ -308,7 +333,7 @@ private theorem effectiveBalance_le_max_of_near {u : ForkedBeaconState preset}
   rw [← value]
   -- The state `u` is in the epoch of `x` or in that of `y`, which keeps its effective balances.
   by_cases same : getCurrentEpoch u.state = getCurrentEpoch x.state
-  · rw [pre.effectiveKept_of_same_epoch same i.toNat initial]
+  · rw [pre.effectiveKept_of_same_epoch same i.toNat (initial same)]
     exact Nat.le_max_left _ _
   · have different := mt UInt64.toNat_inj.mp same
     have last : getCurrentEpoch y.state = getCurrentEpoch u.state :=
@@ -319,7 +344,11 @@ private theorem effectiveBalance_le_max_of_near {u : ForkedBeaconState preset}
 
 /-- A withheld block gains payment weight only from dishonest members of its end committees.
 
-Each of them weighs at most the larger of its effective balances at the start and at the end. -/
+Each of them weighs at most the larger of its effective balances at the start and at the end.
+
+The run lies before Izar or from Izar on, since the upgrade changes the committees.
+
+`RingApart.of_window` gives the premise `ring` for the mainnet and minimal presets. -/
 theorem Execution.slotPaymentWeight_le_of_withheld_endCommittees {x y : ForkedBeaconState preset}
     -- The execution of the honest stores.
     (e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
@@ -343,8 +372,10 @@ theorem Execution.slotPaymentWeight_le_of_withheld_endCommittees {x y : ForkedBe
       ((e.world k).state v).blocks[root]? = none)
     -- An assumption on signatures: each honest vote for the block at its slot was sent.
     (signedVotes : HonestVotesSent e run slot root)
-    -- The run ends before Izar, whose upgrade can exit validators at once.
-    (beforeIzar : y.fork < .izar) :
+    -- The run ends before Izar or starts from Izar, so it does not cross the upgrade.
+    (uncrossed : IzarUncrossed x.fork y.fork)
+    -- From PQ, no epoch transition of the run writes over the attesting set of the slot's epoch.
+    (ring : .pq ≤ x.fork → RingApart x.state y.state (computeEpochAtSlot preset slot)) :
     -- Some voters, each not honest.
     ∃ voters : Finset ValidatorIndex,
       (∀ i ∈ voters, i ∉ J ∧
@@ -357,9 +388,8 @@ theorem Execution.slotPaymentWeight_le_of_withheld_endCommittees {x y : ForkedBe
         Models.stake (fun i => max (effectiveAt x i.toNat) (effectiveAt y i.toNat)) voters := by
   have near : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch x.state).toNat + 1 := by
     rwa [startEpoch]
-  have lastPq : y.fork < .pq := Nat.lt_trans beforeIzar (by decide)
   have agreement := slotCommitteeAgreement_contains (slot := slot) run
-    (startEpoch ▸ Nat.le_add_right _ _) beforeIzar
+    (startEpoch ▸ Nat.le_add_right _ _) uncrossed ring
     (startEpoch ▸ getCurrentEpoch_le_activityFixedEpoch x.state) (by omega)
   obtain ⟨voters, balance, origin, growth⟩ :=
     e.slotPaymentWeight_le_of_withheld run apart nonzero atSlot withheld signedVotes
@@ -372,10 +402,15 @@ theorem Execution.slotPaymentWeight_le_of_withheld_endCommittees {x y : ForkedBe
     obtain ⟨pre, post, -⟩ := run.contains_split step included
     have rest := (Run.snoc .nil step).append post
     have seat := seatedAt_of_agreement (agreement.2 step included)
-      (seatedAt_of_vote (Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps) lastPq) step
-        vote atData)
-    have initial := lt_size_of_seatedAt
-      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps run.chainSteps) lastPq) agreement.1 seat
+      (seatedAt_of_vote step vote atData)
+    have initial : getCurrentEpoch u.state = getCurrentEpoch x.state →
+        i.toNat < x.state.validators.data.size := fun same => by
+      rcases uncrossed with early | izar
+      · exact lt_size_of_seatedAt (Nat.lt_of_le_of_lt (fork_le_of_chainSteps run.chainSteps)
+          (Nat.lt_trans early (by decide))) agreement.1 seat
+      · -- From Izar the registry keeps its size within the epoch.
+        rw [← pre.validators_size_of_same_epoch izar same]
+        exact (Array.getElem?_eq_some_iff.mp found).1
     exact ⟨⟨dishonest, seat⟩,
       weight.symm ▸ effectiveBalance_le_max_of_near pre rest near initial found⟩
   have sumLe : Models.stake balance voters ≤
@@ -385,7 +420,11 @@ theorem Execution.slotPaymentWeight_le_of_withheld_endCommittees {x y : ForkedBe
 
 /-- A withheld block misses the quorum when its start weight plus its dishonest stake is below it.
 
-So the slot step that ends the epoch after its slot does not release its payment. -/
+So the slot step that ends the epoch after its slot does not release its payment.
+
+The run lies before Izar or from Izar on.
+
+The upgrade itself settles the payments of builders without a registration. -/
 theorem Execution.slotPaymentNotReleased_of_withheld {x y : ForkedBeaconState preset}
     -- The execution of the honest stores.
     (e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
@@ -411,8 +450,10 @@ theorem Execution.slotPaymentNotReleased_of_withheld {x y : ForkedBeaconState pr
     (signedVotes : HonestVotesSent e run slot root)
     -- The fork of the end state is Gloas or later.
     (gloas : .glamsterdam ≤ y.fork)
-    -- The run ends before Izar, whose upgrade can exit validators at once.
-    (beforeIzar : y.fork < .izar)
+    -- The run ends before Izar or starts from Izar, so it does not cross the upgrade.
+    (uncrossed : IzarUncrossed x.fork y.fork)
+    -- From PQ, no epoch transition of the run writes over the attesting set of the slot's epoch.
+    (ring : .pq ≤ x.fork → RingApart x.state y.state (computeEpochAtSlot preset slot))
     -- The preset has a payment quorum of at least one gwei.
     (positive : preset.PaymentQuorumPositive)
     -- The parent payment is fresh, as the builder debt invariant gives.
@@ -444,10 +485,9 @@ theorem Execution.slotPaymentNotReleased_of_withheld {x y : ForkedBeaconState pr
       -- The weight of the payment is below the quorum, and the list does not hold the slot.
       y.slotPaymentWeight slot < quorum.toNat ∧ slot ∉ released := by
   obtain ⟨voters, seated, bound⟩ := e.slotPaymentWeight_le_of_withheld_endCommittees run apart
-    nonzero startEpoch (Nat.le_of_eq endEpoch.symm) atSlot withheld signedVotes beforeIzar
+    nonzero startEpoch (Nat.le_of_eq endEpoch.symm) atSlot withheld signedVotes uncrossed ring
   obtain ⟨quorum, released, read, release, pays⟩ :=
-    advanceSlot_paymentRelease_iff gloas (Nat.lt_trans beforeIzar (by decide)) positive fresh paid
-      genesis computed ends endEpoch
+    advanceSlot_paymentRelease_iff gloas positive fresh paid genesis computed ends endEpoch
   -- The voters are dishonest committee members, so their stake is at most that of the set.
   have subset : voters ⊆ dishonest := fun i member =>
     covers i (seated i member).2 (seated i member).1

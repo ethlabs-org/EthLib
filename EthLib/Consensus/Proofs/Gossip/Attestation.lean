@@ -663,7 +663,7 @@ From PQ, once that key is in the seen keys, the same attestation is ignored.
 
 This is about validation after the key is inserted.
 
-Recording it is the caller's step (`GossipMessage.record`), not part of the validation. -/
+Recording it is the caller's step (`GossipMessage.recordSeen`), not part of the validation. -/
 theorem validateSingleAttestationPq_recordAttestation {pq : .pq ≤ fork}
     {attestation : SingleAttestationPq} :
     validateSingleAttestationPq config checks

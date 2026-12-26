@@ -1470,7 +1470,7 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
     fresh inTree periodFits conditions.scores (bodySized (by decide))
     (withdraws (by decide)) roots gloasRoots conditions.slotRoom increment scaled incrementLe
     conditions.holds conditions.participation storedBound (conditions.paymentRoom (by decide))
-    pqRoom positions signatureBudget collected sets held previousHeld fitPrevious fitCurrent wide
+    pqRoom positions collected sets held previousHeld fitPrevious fitCurrent wide
     (Nat.lt_of_le_of_lt (Nat.add_le_add (Nat.add_le_add_left shares _) signers) signerRoom)
     (fun g gIn => by
       obtain ⟨slot, -, eq⟩ := groupSlot g gIn
@@ -1522,9 +1522,7 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
     have payload : g.1.index < 2 := by
       rw [eq, voteDataEq]
       exact (conditions.payloadVotes (by decide) slot sameEpoch before within).1
-    obtain ⟨-, attestingOk, -⟩ := CollectedGroup.reads group conditions.holds.within positions
-      signatureBudget
-      (collected.length_le g gIn) slotEpoch payload
+    obtain ⟨-, attestingOk, -⟩ := CollectedGroup.reads group positions slotEpoch payload
     rw [attestingOk, Except.ok.injEq] at indicesOk
     subst indicesOk
     obtain ⟨m, mIn, rfl⟩ := List.mem_map.mp attesting

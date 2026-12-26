@@ -2,7 +2,9 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.Checkpoints
 public import EthLib.Consensus.Proofs.Transition.RunAttestingSets
+import EthLib.Consensus.Proofs.ForkChoice.BlockStates
 import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
+import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 
 /-!
 # Proofs: the block states of a reachable store have well formed attesting sets
@@ -305,5 +307,39 @@ theorem Store.Reachable.attestingSetsInRange_of_getPulledUpHeadState
   · simp only [pure, Except.pure, Except.ok.injEq] at pulled
     subst pulled
     exact held
+
+/-! ## Sets without repeats
+
+Readers that need only that no set names a validator twice take these. -/
+
+/-- Advancing to a later slot keeps the attesting sets without repeats. -/
+theorem AttestingSetsNodup.of_processSlots {slot : Slot}
+    (computed : processSlots config checks state slot = .ok after)
+    (nodup : AttestingSetsNodup state) : AttestingSetsNodup after := by
+  by_cases pq : .pq ≤ fork
+  swap
+  · exact (AttestingSetsWellFormed.of_lt (Nat.lt_of_not_le pq) _).nodup
+  exact relation_of_advanceSlots
+    (fun s t : BeaconState preset fork => AttestingSetsNodup s → AttestingSetsNodup t)
+    (fun _ held => held) (fun one two held => two (one held))
+    (fun ok held => AttestingSetsNodup.of_advanceSlot pq ok held)
+    (processSlots_ok_iff.mp computed).2 nodup
+
+/-- Take a reachable store whose anchor state has its attesting sets without repeats.
+
+Then the block states of the store have their attesting sets without repeats. -/
+theorem Store.Reachable.attestingSetsNodup_of_blockState
+    {anchorState : BeaconState preset fork} {anchorBlock : BeaconBlock preset fork}
+    {store : Store preset fork}
+    (reachable : Store.Reachable config anchorState anchorBlock store)
+    (anchor : AttestingSetsNodup anchorState) {root : Root}
+    {state : BeaconState preset fork} (found : store.blockStates[root]? = some state) :
+    AttestingSetsNodup state :=
+  reachable.blockState_induction reachable.blockStatesFromParents
+    (fun _ state => AttestingSetsNodup state) (fun _ _ => anchor)
+    (fun _ _ _ _ _ _ _ _ _ _ _ _ _ transition previous => by
+      obtain ⟨run, rfl⟩ := stateTransition_steps transition
+      exact (previous.of_processSlots run.advancedOk).of_kept
+        (setsKept_processBlock run.block.processedOk)) found
 
 end EthLib.Consensus

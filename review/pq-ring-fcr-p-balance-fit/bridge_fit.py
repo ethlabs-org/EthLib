@@ -44,7 +44,7 @@ def core_charge(depth, cohort=0):
     return 5 * (CAP_PQ + depth * CORE_CHURN) + 7 * (exit_envelope(depth) + cohort)
 
 
-# The kernel checks `pinCoreCharge_mainnet_four` and `pinCoreCharge_mainnet_stress` give these.
+# These check the script's own core charge at depths 4 and 0, not a figure that Lean proves.
 assert core_charge(4) == 251904
 assert core_charge(0) == 155648
 

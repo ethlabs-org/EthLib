@@ -51,7 +51,7 @@ Core ranking fails only on an effective balance above `MAX_EFFECTIVE_BALANCE_IZA
 * `RunConditions.slots`, `ptcPq` and `bands` cover division, committee width and hysteresis.
 * The Izar maximum must dominate Electra and fit below `2^63`.
 * `lookahead` and `ring` cover seed subtraction, circular writes and reads of both epochs.
-* `RunConditions.setFits` bounds the lists and `PqUpgradePreset.orbit` gives enough seats.
+* `RunConditions.setFits` bounds the lists and `Izar1880PresetFacts.orbit` gives enough seats.
 * No payment quorum assumption is needed to show that the payment loop succeeds.
 -/
 

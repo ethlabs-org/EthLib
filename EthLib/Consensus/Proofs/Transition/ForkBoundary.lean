@@ -254,7 +254,8 @@ theorem stateTransitionAcross_of_before {fork : Fork} {engine : ExecutionEngine 
 
 open IzarUpgrade
 
-private theorem transfer_fields {pre : BeaconState preset .hegota} {epoch : Epoch}
+/-- The consolidations of the upgrade to Izar write only the balances, and keep their number. -/
+theorem processConsolidations_fields {pre : BeaconState preset .hegota} {epoch : Epoch}
     {party : BeaconState preset .pq → ValidatorIndex → Except AccessorError ConsolidationParty}
     {cap : BeaconState preset .pq → ValidatorIndex → Except AccessorError Gwei}
     {s t : BeaconState preset .pq} (ok : processConsolidations pre epoch party cap s = .ok t) :
@@ -531,7 +532,7 @@ private theorem direct_upgrade_fields {pre : BeaconState preset .hegota}
   cases result
   obtain ⟨first, registry, amounts, empty⟩ := initial_carried (builders_size paid) built
   -- The transfers change only the balances, and keep their count.
-  obtain ⟨transferred, count⟩ := transfer_fields (liftAccessor_ok.mp transfers)
+  obtain ⟨transferred, count⟩ := processConsolidations_fields (liftAccessor_ok.mp transfers)
   have carried : Carried config pre moved := by
     rw [transferred]
     exact ⟨first.slot, first.finalized, first.previousJustified, first.currentJustified,
@@ -647,7 +648,7 @@ theorem upgradeToIzar1880_effective_le {pre : BeaconState preset .hegota}
   obtain ⟨balanceKept, each⟩ := IzarEffectiveBalance.processEffectiveBalanceUpdates_ok balances
   replace exits := liftAccessor_ok.mp exits
   obtain ⟨first, registry, amounts, -⟩ := initial_carried (builders_size paid) built
-  obtain ⟨transferred, count⟩ := transfer_fields (liftAccessor_ok.mp transfers)
+  obtain ⟨transferred, count⟩ := processConsolidations_fields (liftAccessor_ok.mp transfers)
   have converts : moved.validators.data = vs.map record := by
     rw [transferred]
     exact registry
@@ -710,7 +711,7 @@ theorem upgradeToIzar1880_update {pre : BeaconState preset .hegota}
   have drawnFrame := upgradeAttestingSets_frame (liftAccessor_ok.mp drawn)
   replace exits := liftAccessor_ok.mp exits
   obtain ⟨first, registry, amounts, -⟩ := initial_carried (builders_size paid) built
-  obtain ⟨transferred, count⟩ := transfer_fields (liftAccessor_ok.mp transfers)
+  obtain ⟨transferred, count⟩ := processConsolidations_fields (liftAccessor_ok.mp transfers)
   have converts : moved.validators.data = vs.map record := by
     rw [transferred]
     exact registry

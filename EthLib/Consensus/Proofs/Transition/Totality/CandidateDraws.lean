@@ -605,7 +605,7 @@ theorem orbitFillsSlots_mainnet :
     Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ Config.mainnet.ORBIT_SIZE.toNat := by
   decide
 
-/-- On minimal the orbit, 1024, is at least the 8 slots of an epoch. -/
+/-- On minimal the orbit, 32, is at least the 8 slots of an epoch. -/
 theorem orbitFillsSlots_minimal :
     Preset.minimal.SLOTS_PER_EPOCH.toNat ≤ Config.minimal.ORBIT_SIZE.toNat := by
   decide

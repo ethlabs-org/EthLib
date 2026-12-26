@@ -65,7 +65,7 @@ There `omitted_exceeds_reserve` omits 32 ETH at a window epoch while this reserv
 
 Not shown: that a run state at that epoch holds the set the update wrote.
 
-Not shown either: the same redraw at the minimal and mainnet orbit size of 1024.
+Not shown either: the same redraw at the orbit size of minimal, 32, or of mainnet, 1024.
 
 A redraw drops an orbit member only when the candidates outside the core outnumber `ORBIT_SIZE`.
 
@@ -487,11 +487,11 @@ private theorem windowExitBoundWith_of_pq {config : Config} {checks : SignatureC
     -- The source holds the sets of the window of its epoch.
     (sourceRing : RingHolds source (getCurrentEpoch source).toNat)
     (room : (getCurrentEpoch source).toNat + 3 < 2 ^ 64)
-    {opening churn departed fall : ℕ}
+    {opening churn departed fall : ℕ} {J : Set ValidatorIndex}
     (openings : RunCoreOpeningWithin config checks source opening)
     (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall)
+    (departs : RunCoreDepartedWithin config checks J source departed)
+    (falls : RunUpdateFallWithin config checks J source fall)
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source)
     (near : ∀ (epoch : Epoch) (start : Slot) (reference : BeaconState preset fork),
       first.toNat ≤ epoch.toNat * preset.SLOTS_PER_EPOCH.toNat →
@@ -502,6 +502,7 @@ private theorem windowExitBoundWith_of_pq {config : Config} {checks : SignatureC
         getCurrentEpoch reference = epoch ∧
         (getCurrentEpoch source).toNat + 1 ≤ epoch.toNat ∧
         epoch.toNat ≤ (getCurrentEpoch source).toNat + 3 ∧
+        (∀ v ∈ J, (slashedFlagAt reference v.toNat).getD false = false) ∧
         ∀ (slot : Slot) (shuffled : BeaconState preset fork),
           computeEpochAtSlot preset slot = epoch →
           store.SlotShufflingSource config head slot shuffled →
@@ -550,13 +551,13 @@ private theorem windowExitBoundWith_of_pq {config : Config} {checks : SignatureC
     (UInt64.le_iff_toNat_le.mpr (by omega))
     (UInt64.le_iff_toNat_le.mpr (by rw [Nat.succ_mul] at high; omega))
   obtain ⟨reference, referenceOk, -⟩ := exists_slotShufflingSource_committees pq startRead
-  obtain ⟨⟨run⟩, atReference, lowEpoch, highEpoch, agree⟩ :=
+  obtain ⟨⟨run⟩, atReference, lowEpoch, highEpoch, clean, agree⟩ :=
     near epoch _ reference low (by omega) startOk referenceOk
   obtain ⟨now, nowOk⟩ := (sourceRing pq (getCurrentEpoch source)).mpr ⟨by omega, by omega⟩
   refine Nat.le_trans (stake_mono (w := fun v : ValidatorIndex => balanceAt source v.toNat)
     (T := {v ∈ now.core.data.toList.toFinset | v ∉ getActiveValidatorIndices reference epoch}) ?_)
     (Run.coreOmittedAt_le_nonExitOmitted lookahead three pq run sourceRing nowOk atReference
-      (by omega) highEpoch room openings churns departs falls sized nodup)
+      (by omega) highEpoch room openings churns departs falls clean sized nodup)
   -- A counted member that the prefix lacks is a core member outside the reference's set.
   intro v member
   rw [Finset.mem_sdiff, Store.mem_countedMembers, Store.mem_countedMembers] at member
@@ -886,8 +887,10 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
     {opening churn departed fall : ℕ}
     (openings : RunCoreOpeningWithin config checks source opening)
     (churns : RunCoreChurnWithin config checks source churn)
-    (departs : RunCoreDepartedWithin config checks source departed)
-    (falls : RunUpdateFallWithin config checks source fall)
+    (departs : RunCoreDepartedWithin config checks J source departed)
+    (falls : RunUpdateFallWithin config checks J source fall)
+    -- No honest validator is slashed in a state that an honest store counts by the horizon.
+    (unslashed : HonestCountedStatesUnslashed (e := e) time)
     -- The source's sets are within `CORE_SIZE` and `ORBIT_SIZE` and repeat no member.
     --
     -- Every run from before PQ gives both.
@@ -1002,7 +1005,13 @@ theorem Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq
   -- PQ is the last fork, so the run reaches the reference.
   have last : config.nextConsensusFork fork = none := by
     cases fork <;> first | rfl | exact absurd pq (by decide)
-  refine ⟨runsTo.2 (by simp [last]), atReference, lowEpoch, highEpoch, ?_⟩
+  have clean : ∀ v ∈ J, (slashedFlagAt reference v.toNat).getD false = false := by
+    intro v honest
+    have held := unslashed w receiver k ancestorState highK ⟨_, _, ancestorFound, .inl rfl⟩ v honest
+    rcases reach with rfl | ⟨_, processed⟩
+    · exact held
+    · exact (slashedFlagAt_processSlots processed v.toNat).trans held
+  refine ⟨runsTo.2 (by simp [last]), atReference, lowEpoch, highEpoch, clean, ?_⟩
   -- Each slot of the epoch reads its committees in a source that agrees with the reference.
   intro slot shuffled slotEpoch shuffledOk
   obtain ⟨kept, count⟩ := forward.committeesKept_of_slotShufflingSource_of_lookahead

@@ -246,15 +246,21 @@ A full core weighs `CORE_SIZE` times `MAX_EFFECTIVE_BALANCE_IZAR`.
 The departed validators are members of the core that the update reads.
 
 That core has at most `CORE_SIZE` members. -/
-theorem runCoreDepartedWithin_of_run (caps : CapOrder preset) {g : ForkedBeaconState preset}
+theorem runCoreDepartedWithin_of_run
+    -- The caps of the preset are in order.
+    (caps : CapOrder preset) {g : ForkedBeaconState preset}
+    -- The run from genesis starts at `g`.
     (genesis : Genesis config checks g)
+    -- The largest effective balance does not fall at Izar.
     (order : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    {source : BeaconState preset fork}
+    {source : BeaconState preset fork} {J : Set ValidatorIndex}
+    -- It reaches the source.
     (pre : Run config checks g ⟨fork, source⟩) :
-    RunCoreDepartedWithin config checks source
+    -- Each update of a run from the source loses at most a full core.
+    RunCoreDepartedWithin config checks J source
       (config.CORE_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat) := by
-  intro update input pq previous readOk
+  intro update input _ pq previous readOk
   have sized := input.sized (pre.attestingSetsSized_of_lt (by rw [genesis.phase0]; decide))
   have capped := input.capped caps genesis order pre
   have count : (previous.core.data.toList.toFinset.filter

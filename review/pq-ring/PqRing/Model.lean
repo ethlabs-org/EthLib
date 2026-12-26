@@ -123,7 +123,9 @@ def RingConfig.Valid (rc : RingConfig) : Prop :=
 These are 7,168 and 1,024, the values of configs/mainnet.yaml at pq-orbit fb56b74f1. -/
 def RingConfig.mainnet : RingConfig := ⟨7168, 2 ^ 10⟩
 
-/-- The minimal ring configuration (configs/minimal.yaml), the same as mainnet. -/
+/-- The minimal ring configuration of configs/minimal.yaml at that commit, the same as mainnet.
+
+`Config.minimal` follows the current specification, with 224 and 32. -/
 def RingConfig.minimal : RingConfig := ⟨7168, 2 ^ 10⟩
 
 /-- The mainnet ring configuration meets the spec's requirement: 7168 + 1024 ≤ 16384. -/

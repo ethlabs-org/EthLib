@@ -41,9 +41,9 @@ PRESET_FORKS = tuple(fork for fork in FORKS if fork != "izar")
 # From configs/{name}.yaml of pq-fast/gloas-min-ring at bc90a2e25.
 def pq_config(name: str) -> dict[str, JsonValue]:
     return {
-        # From configs/{name}.yaml of pq-orbit at eda0e51e7.
-        "CORE_SIZE": "7168",
-        "ORBIT_SIZE": "1024",
+        # From configs/{name}.yaml of consensus-specs at f01f20046.
+        "CORE_SIZE": {"mainnet": "7168", "minimal": "224"}[name],
+        "ORBIT_SIZE": {"mainnet": "1024", "minimal": "32"}[name],
         # From configs/{name}.yaml of the PQ spec at 2536cc1d6.
         "SUBNETS_PER_NODE_PQ": "1",
     }

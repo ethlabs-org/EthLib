@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.PaymentWeight
 public import EthLib.Consensus.Proofs.Transition.PaymentReleaseRun
 import EthLib.Consensus.Proofs.Preset
+import EthLib.Consensus.Proofs.Transition.ActiveTotal
 import EthLib.Consensus.Proofs.Transition.EffectiveKept
 
 /-!
@@ -11,6 +12,10 @@ import EthLib.Consensus.Proofs.Transition.EffectiveKept
 From Gloas, the builder of a block owes the proposer the value of its bid.
 
 When the payload is not delivered, the epoch transition releases the payment on a quorum of votes.
+
+The quorum comes from the total active balance of the epoch that ends, the one after the slot.
+
+From PQ that balance is of the attesting set of that epoch, not of the committees of the slot.
 
 [EIP-7732] states this property as proposer unconditional payment.
 
@@ -25,14 +30,32 @@ open Base
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
-/-- Before PQ, the end of an epoch releases a payment of the previous epoch iff it has the quorum.
+/-- At every fork, the payments stage reads the quorum that the state before the slot step reads. -/
+private theorem quorum_kept {fork : Fork} {state cached pending : BeaconState preset fork}
+    (cachedOk : processSlot state = .ok cached)
+    (pendingOk : epochBeforePayments config checks cached = .ok pending) :
+    getBuilderPaymentQuorumThreshold pending = getBuilderPaymentQuorumThreshold state := by
+  by_cases early : fork < .pq
+  · exact getBuilderPaymentQuorumThreshold_processSlot_epochBeforePayments cachedOk pendingOk early
+  have pq : .pq ≤ fork := Nat.le_of_not_lt early
+  -- The slot step writes neither the registry nor the attesting sets.
+  obtain ⟨w, rfl⟩ := processSlot_ok cachedOk
+  have slotStep : getTotalActiveBalance (w.apply state) = getTotalActiveBalance state := by
+    unfold getTotalActiveBalance getActiveValidatorIndicesChecked getTotalBalance
+    rfl
+  -- From PQ the stages before the payments keep the total of the attesting set.
+  rw [epochBeforePayments_eq_run] at pendingOk
+  have kept := (EpochTrace.run_ok_iff.mp pendingOk).totalActive_eq_of_pq (pq := pq)
+    ⟨[.payments], rfl⟩
+  unfold getBuilderPaymentQuorumThreshold
+  rw [kept, slotStep]
+
+/-- From Gloas, the end of an epoch releases a payment of the previous epoch iff it has the quorum.
 
 The quorum is the one that the state before the slot step reads. -/
 theorem advanceSlot_paymentRelease_iff {fork : Fork} {state after : BeaconState preset fork}
     -- The fork is Gloas or later.
     (gloas : .glamsterdam ≤ fork)
-    -- The fork of the state is before PQ, where the quorum reads no attesting set.
-    (early : fork < .pq)
     -- The preset has a payment quorum of at least one gwei.
     (positive : preset.PaymentQuorumPositive)
     -- The parent payment is fresh, as the builder debt invariant gives.
@@ -61,8 +84,7 @@ theorem advanceSlot_paymentRelease_iff {fork : Fork} {state after : BeaconState 
   · exact absurd ends inside
   obtain ⟨quorum, quorumOk, -⟩ := processBuilderPendingPayments_spec paidOk
   -- Neither the slot step nor a stage before the payments changes the quorum, so `state` reads it.
-  have same := getBuilderPaymentQuorumThreshold_processSlot_epochBeforePayments cachedOk pendingOk
-    early
+  have same := quorum_kept cachedOk pendingOk
   -- The slot is of the previous epoch, so its payment is in the first half of the window.
   have previous : computeEpochAtSlot preset slot = getPreviousEpoch state := by
     apply UInt64.toNat_inj.mp
@@ -94,7 +116,7 @@ theorem advanceSlot_paymentRelease_iff {fork : Fork} {state after : BeaconState 
   · exact fun enough => ⟨cached, pending, quorum, _, cachedOk, pendingOk, quorumOk, located, below,
       enough⟩
 
-/-- From Gloas and before PQ, a payment that new same-slot voters bring to the quorum is released.
+/-- From Gloas, a payment that new same-slot voters bring to the quorum is released.
 
 The release comes at the end of the epoch after the slot, and queues a withdrawal to the proposer.
 
@@ -113,8 +135,6 @@ theorem Run.slotPaymentReleased_of_quorum
     (gloasStart : .glamsterdam ≤ x.fork)
     -- The fork of `middle` is Gloas or later.
     {gloas : .glamsterdam ≤ fork}
-    -- The fork of the state is before PQ, where the quorum reads no attesting set.
-    (early : fork < .pq)
     -- The run starts after the slot, so no block of the run writes the bid of the slot.
     (started : slot < x.state.slot)
     -- The payment still has an amount at `middle`: no payload paid it and no slashing cancelled it.
@@ -150,7 +170,7 @@ theorem Run.slotPaymentReleased_of_quorum
     -- The slot step releases the payments of a list that holds the slot.
     ∃ released, PaymentRelease middle next gloas released ∧ slot ∈ released := by
   obtain ⟨quorum, released, quorumOk, release, pays⟩ := advanceSlot_paymentRelease_iff gloas
-    early positive holds.covered.parentFresh holds.funded holds.genesis computed ends following
+    positive holds.covered.parentFresh holds.funded holds.genesis computed ends following
   -- The new voters bring the weight of the payment up to the quorum.
   have bound := run.slotPaymentWeight_ge slot apart gloasStart started funded voters balance
     unflagged flagged sameSlot balanceLe

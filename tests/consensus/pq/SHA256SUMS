@@ -1,3 +1,4 @@
+# Source: ethereum/consensus-specs, attesting set sizes at f01f20046ebee9803b9bdbbdb79b3b323854a358
 # Source: ethereum/consensus-specs, Izar reference tests at df787fc2e6dd3d4d7ee11612c9204b76f5da542f
 # Source: ethlabs-org/consensus-specs (Heze consolidation registrations) at 9950691c45feacf496351dd5f2710cb014d21669
 # Source: ethlabs-org/consensus-specs (Izar transitions) at 6490624dadf655cbf52ea87a17d33854e78152a8
@@ -3363,7 +3364,7 @@ ba3c8d15f47a6e5df2a874f19d53ba40356859cb9c8d9f6a4690703a9371c933  pyspec/minimal
 0203bd6f1e16e258a70d320ec263d91b763c0606f4e4d380cfc46ba51e0d394c  pyspec/minimal/izar/fork/fork/pyspec_tests/fork_ptc_window_matches_smaller_selection/pre.ssz_snappy
 9d3aa4975e53f32a182184405af596b658996a09fd638c3c731405f0d2773542  pyspec/minimal/izar/fork/fork/pyspec_tests/fork_random_large_validator_set/manifest.yaml
 5dedea3707d1bfb3b51b26cece169cb3b5c6d22c58cdc4ff129e965148c3214f  pyspec/minimal/izar/fork/fork/pyspec_tests/fork_random_large_validator_set/meta.yaml
-16a21884dc2c2eaabb0b0b56a877bf3d1a8075a12fa1a4dc4880dec3e3ad6ecf  pyspec/minimal/izar/fork/fork/pyspec_tests/fork_random_large_validator_set/post.ssz_snappy
+2c59783b0331abee5a6e0085fc959a60b1fb175e2f28c4cd59605671697cddf5  pyspec/minimal/izar/fork/fork/pyspec_tests/fork_random_large_validator_set/post.ssz_snappy
 744881c856de24af325c0f34afc5652290790c70c08a7e4875a2e5de1e01d783  pyspec/minimal/izar/fork/fork/pyspec_tests/fork_random_large_validator_set/pre.ssz_snappy
 4dd8dfb6e0bb00830251cf3bcaa9739a6cafbf4e68781a7d32e47cf25727ebf6  pyspec/minimal/izar/fork/fork/pyspec_tests/fork_random_low_balances/manifest.yaml
 5dedea3707d1bfb3b51b26cece169cb3b5c6d22c58cdc4ff129e965148c3214f  pyspec/minimal/izar/fork/fork/pyspec_tests/fork_random_low_balances/meta.yaml

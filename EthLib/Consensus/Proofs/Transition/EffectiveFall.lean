@@ -698,7 +698,7 @@ The registry is bounded.
 
 A slot that ends that epoch lowers its effective balance by at most what `epoch_fall` allows.
 
-The upgrades after the transition keep the effective balance of a validator that was activated. -/
+The upgrades after it lower an activated validator's effective balance by at most their loss. -/
 private theorem crossing_fall {z z' : ForkedBeaconState preset}
     -- One slot, with its upgrades, takes `z` to `z'`.
     (ok : advanceSlotAcross config checks z = .ok z')

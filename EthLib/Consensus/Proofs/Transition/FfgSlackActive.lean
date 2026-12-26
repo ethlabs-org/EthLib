@@ -743,23 +743,6 @@ private theorem read_before_chain {s t : BeaconState preset .pq} {e : Epoch} {se
     · exact read_before_slot slot (UInt64.le_trans old (currentEpoch_le_of_chainSteps rest)) read
     · rwa [getAttestingSet_processBlock (by decide) block] at read
 
-/-- Steps of a chain between two states of one fork are a run step. -/
-private theorem runKept_of_chainSteps {fork : Fork} {s t : BeaconState preset fork}
-    (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, s⟩ ⟨fork, t⟩) :
-    RunKept s t := by
-  generalize last : (⟨fork, t⟩ : ForkedBeaconState preset) = y at steps
-  induction steps generalizing t with
-  | refl =>
-    simp only [ForkedBeaconState.mk.injEq, heq_eq_eq, true_and] at last
-    subst last
-    exact .refl _
-  | tail rest step ih =>
-    subst last
-    obtain ⟨m, rfl⟩ := fork_eq_of_chainSteps rest step
-    rcases ChainStep.slot_or_block step with slot | ⟨_, _, block⟩
-    · exact (ih rfl).trans (runKept_advanceSlot slot)
-    · exact (ih rfl).trans (runKept_processBlock block)
-
 omit [Preorder β] in
 /-- From PQ, two justifying steps of a checkpoint, the first before the second, read one set. -/
 private theorem justifyingAtOn_agree_of_pq {block : Root → β}

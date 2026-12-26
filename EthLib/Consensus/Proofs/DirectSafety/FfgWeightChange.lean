@@ -42,6 +42,15 @@ section Bridge
 
 variable {x y : ForkedBeaconState preset}
   (steps : Relation.ReflTransGen (ChainStep config checks) x y)
+  -- `change_le_stateDrift` is false from PQ on.
+  --
+  -- There its left side counts the core and the orbit, while the drift counts only the core.
+  --
+  -- Take the test case `izar/sanity/slots/entrant_waits_for_budget`, on the minimal preset.
+  --
+  -- From epoch 3 to epoch 4, the left side is 2,950 ETH and the right side 600 ETH.
+  --
+  -- This failure is computed from the stored states, not proved in Lean.
   (beforeIzar : y.fork < .izar)
   (unique : PubkeysDistinct y.state) (indexable : y.state.RegistryIndexable)
 include steps beforeIzar unique indexable
@@ -211,8 +220,8 @@ private theorem loss_le {epoch : Epoch}
       (mem_getActiveValidatorIndices_of_beforePq xPq indexableX).mp (List.mem_toFinset.mp active)
     obtain ⟨vy, atY, same⟩ := validators_getElem?_of_validatorKeys_prefix kept atX
     have fixed := getActiveValidatorIndices_eq_of_chainSteps .refl steps
-      (Nat.lt_of_le_of_lt (fork_le_of_chainSteps steps) beforeIzar) beforeIzar
-      (getCurrentEpoch_le_activityFixedEpoch x.state)
+      (.refl _) (.inl beforeIzar) (fun _ => getCurrentEpoch_le_activityFixedEpoch x.state)
+      fun pq => absurd pq (Nat.not_le_of_lt xPq)
     rw [fixed] at active
     obtain ⟨u, atYu, activeY⟩ :=
       (mem_getActiveValidatorIndices_of_beforePq yPq indexable).mp (List.mem_toFinset.mp active)
