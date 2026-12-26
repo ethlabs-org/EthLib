@@ -14115,7 +14115,7 @@ On mainnet that room lasts `2^34 - 2^21` slots after the slot of that header.
 The room of the validators stays a premise there: the upgrade keeps the Fulu registry, whose type allows up to `2^40` validators, so the upgrade guarantees no spare validator capacity.
 The "at least once" half is stated for a chain split at the epoch step, which fixes the step that pays.
 The quorum is read on the state that the epoch transition reaches before its step of the payments.
-`getBuilderPaymentQuorumThreshold_processSlot_epochBeforePayments` shows that it equals the quorum read before the slot step.
+It equals the quorum read before the slot step, and `advanceSlot_paymentRelease_iff` reads it there, at every fork from Gloas.
 A bid whose payment a slashing cancels may still be paid by the late path of the bid, and then the run releases it once.
 
 `Run.slotPaymentWeight_le` (`Consensus/Proofs/PaymentWeight.lean`) bounds where the weight of a payment comes from.
@@ -14180,7 +14180,10 @@ The run must start after the slot, because the bid of the block of the slot writ
 `Run.slotPaymentReleased_of_quorum` (`Consensus/Proofs/ProposerPayment.lean`) states the state half of proposer unconditional payment of EIP-7732.
 It takes the lower bound on a run that ends at the last slot of the epoch after the slot.
 The premise reads the quorum on the state before the slot step.
-`getBuilderPaymentQuorumThreshold_processSlot_epochBeforePayments` shows that this quorum equals the quorum read before the step of the payments, as `ReachesQuorum` reads it.
+It equals the quorum read before the step of the payments, as `ReachesQuorum` reads it.
+Before PQ, `getBuilderPaymentQuorumThreshold_processSlot_epochBeforePayments` shows this.
+From PQ the quorum reads the attesting set of the epoch that ends, the one after the slot.
+No stage before the payments writes that set or the effective balances of its members (`EpochTrace.totalActive_eq_of_pq`, `Consensus/Proofs/Transition/ActiveTotal.lean`).
 That quorum must be at most the weight at the start of the run plus the stake of the voters.
 Then the slot step that ends that epoch releases the payment: it appends the payment to the builder pending withdrawals.
 A later payload then pays that withdrawal; no theorem here states that the queue drains.
@@ -14203,7 +14206,9 @@ It takes a nonzero participation byte for each voter at the end of the run.
 Each voter must start with no flags for the proposal epoch.
 A block of the run must include that voter's attestation to the root that the last state reads for the proposal epoch.
 The authenticity and committee assumptions still apply to every vote of that epoch by a tracked voter in the run.
-`Run.targetFlag_of_included` (`Consensus/Proofs/Transition/IncludedJustification.lean`) gives the target flag on a run that stays on one fork from Altair on.
+`Run.targetFlag_of_included_of_registered` (`Consensus/Proofs/Transition/IncludedJustification.lean`) gives the target flag on a run that stays on one fork from Altair on.
+It asks that the voter is in the registry at the start of the run, which the premise on the starting flags gives.
+Before PQ, `Run.targetFlag_of_included` (same file) needs no such premise, and it also gives that the voter is active in the target epoch.
 The target epoch must still be current or previous at the last state.
 If the block includes the vote in the proposal epoch, the epoch step copies the flag to the previous epoch's list.
 If a block of the following epoch first includes the vote, the vote sets the flag in that list directly.
@@ -14227,6 +14232,8 @@ So the block reads the same signers, even across the epoch step.
 The initial weight plus the voters' stake must reach the quorum, even with full honest participation.
 The network model alone derives neither the packing conditions nor the quorum ([#6515](https://github.com/ethereum/EthLib/issues/6515)).
 The quorum is 60% of the active balance divided by the slots of an epoch, and the committees of a slot can hold less.
+That balance is read in the epoch after the proposal.
+From PQ it is the stake of the attesting set of that epoch, core and orbit together.
 The payment must also stay open.
 When its payload is delivered, a block already queues the payment through the parent payload step instead.
 When its proposer is slashed, the payment is cancelled, as the specification defines.

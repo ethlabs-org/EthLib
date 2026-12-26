@@ -2079,7 +2079,7 @@ private theorem slotEpochFlags_eq {forked : ForkedBeaconState preset} {slot : Sl
       cases side
 
 /-- A validator with flags in the epoch of a slot is in the registry. -/
-private theorem inside_of_slotEpochFlags {forked : ForkedBeaconState preset} {slot : Slot}
+theorem inside_of_slotEpochFlags {forked : ForkedBeaconState preset} {slot : Slot}
     {v : ValidatorIndex} {flags : ParticipationFlags}
     (found : forked.slotEpochFlags slot v = some flags) :
     v.toNat < forked.state.validators.data.size := by

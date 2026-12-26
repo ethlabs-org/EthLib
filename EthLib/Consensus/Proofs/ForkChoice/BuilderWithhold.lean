@@ -446,8 +446,7 @@ theorem Execution.slotPaymentNotReleased_of_withheld {x y : ForkedBeaconState pr
   obtain ⟨voters, seated, bound⟩ := e.slotPaymentWeight_le_of_withheld_endCommittees run apart
     nonzero startEpoch (Nat.le_of_eq endEpoch.symm) atSlot withheld signedVotes beforeIzar
   obtain ⟨quorum, released, read, release, pays⟩ :=
-    advanceSlot_paymentRelease_iff gloas (Nat.lt_trans beforeIzar (by decide)) positive fresh paid
-      genesis computed ends endEpoch
+    advanceSlot_paymentRelease_iff gloas positive fresh paid genesis computed ends endEpoch
   -- The voters are dishonest committee members, so their stake is at most that of the set.
   have subset : voters ⊆ dishonest := fun i member =>
     covers i (seated i member).2 (seated i member).1
