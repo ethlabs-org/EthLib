@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.BranchLedger
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.PqConsolidations
 public import EthLib.Consensus.Proofs.Transition.SlashedExit
+import Batteries.Data.UInt
 
 /-!
 # Proofs: the ring's members are credited at most what the window funds
