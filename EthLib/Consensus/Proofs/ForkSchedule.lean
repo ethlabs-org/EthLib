@@ -2,8 +2,9 @@ module
 
 public import EthLib.Base.Proofs.Fork
 public import EthLib.Consensus.ForkSchedule
-public import EthLib.Consensus.Proofs.Time
+public import EthLib.Consensus.Time
 public import Mathlib.Data.List.Nodup
+import EthLib.Consensus.Proofs.Time
 
 /-!
 # Proofs: the fork at an epoch
