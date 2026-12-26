@@ -1856,7 +1856,7 @@ theorem gainer_withdrawable {g x y : ForkedBeaconState preset}
   obtain ⟨w, read, unslashed, ready, -⟩ := gain_pos positive
   obtain ⟨w', read', -, -, assigned⟩ := ((history.append first).pendingConsolidation_invariant
     genesis (Nat.le_trans (by decide) pqU) delay (fun _ => delays)).2 e inQueue
-  obtain rfl : w' = w := Option.some.inj (read'.symm.trans read)
+  rw [Option.some.inj (read'.symm.trans read)] at assigned
   obtain ⟨z, atN, -, kept⟩ := Step.slot_withdrawalKept ok pqU _ w read assigned
   -- The slot keeps the slashed flag, so the withdrawable epoch stays.
   have flag := slashedFlagAt_advanceSlotAcross ok e.sourceIndex.toNat
