@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: the deposit of the Izar validator guide
+
+From Izar no signature is checked on a deposit, so a new validator takes the keys that its deposit holds.
+
+- Added: `honestDepositRequest` and `honestDepositSignature`, in `Consensus/HonestDeposit.lean`. They build the request that the validator guide prescribes.
+- Added: `honestDepositRequest_registers`, in `Proofs/HonestDeposit.lean`. If no validator has the key and the credentials do not start with `0x00`, successful application registers the depositor's keys, address and sweep threshold. If a validator has the key, it gets the amount.
+- Added: `applyPendingDeposit_vrf_iff`, in the same file. It covers a validator newly added by a deposit that names an XMSS key, and a slot in the tree of a seed. The seed's proof verifies exactly when the first 40 bytes of the signature field are its root.
+- Added: `isValidVrfProof_computeVrfProof_iff`, in `Proofs/HonestVrf.lean`.
+
 ### Corrected: the mainnet figures of the honest core quorum
 
 PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar allows 8,192 ETH.

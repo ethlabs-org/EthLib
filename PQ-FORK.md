@@ -11638,6 +11638,8 @@ Their BLS reveal argument and the `HonestBlock.syncBits` projection do not cover
 **Rule.** The PQ case of `processRandao` checks the slot and the registered root.
 The honest construction uses the same seed for `computeVrfProof` and `computeVrfRoot`.
 `isValidVrfProof_computeVrfProof` proves the opening for indices below `2^VRF_TREE_DEPTH`.
+`honestDepositRequest_registers` (`Proofs/HonestDeposit.lean`) gives the registered root for a validator that joins after the upgrade.
+It needs credentials that do not start with `0x00`, and no validator with the key when the deposit is applied. If one has the key, it gets the amount.
 Spec `f90eeb4c2` sets the depth to 32 and uses 36-byte SHAKE256 hashes.
 `computeVrfNode_succ` takes 36-byte children, and `computeVrfNode_branch` covers all 32 heights.
 `computeVrfSecret` reads a 36-byte slice of the SHAKE256 stream for its batch of 1024 leaves.

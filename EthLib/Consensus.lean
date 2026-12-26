@@ -106,6 +106,7 @@ public import EthLib.Consensus.HonestBuilder
 public import EthLib.Consensus.HonestAggregation
 public import EthLib.Consensus.HonestValidator
 public import EthLib.Consensus.HonestVrf
+public import EthLib.Consensus.HonestDeposit
 public import EthLib.Consensus.HonestProposer
 public import EthLib.Consensus.KeymanagerApi.BuilderConfig
 public import EthLib.Consensus.KeymanagerApi.Client
