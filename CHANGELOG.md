@@ -63,6 +63,17 @@ The obligations with and without it are equivalent, and every conclusion stays t
 - Changed: `Execution.isAncestor_getHead_of_historical_anchor_with`, `Execution.honestHeadsCover_of_viableAt`, `Execution.honestHeadsCover_of_checked_call` and `Execution.rootViable_of_checked_call` take the margin without `2 * B`, and no longer take `lossBound`.
 - Removed: `VoterLossWithin`, `VoterLossWithin.mono` and `surplus_of_charged`.
 
+### Changed: the fast confirmation headlines no longer speak about calls past depth 4
+
+The headlines from PQ assumed a balance drift past depth 4 and allowed a slashing there as an alternative.
+The reserve admits no call past depth 4, since `pinDeepLimit` is 4, so the premise always held and the alternative never did.
+The new headlines imply the old ones, and their conclusion is stronger.
+
+- Changed: the headlines from PQ in `FastConfirmationSafety.lean` and `FastConfirmationUncharged.lean` lose the premise `deepBalance` and the alternative `PinDeepCoreSlashed`. The forms at every preset also lose `order : ExitChurnOrder config`, which only the deep pin read.
+- Changed: `justifiedPinnedAt_of_pq_setting` and `walkPinned_of_pq_setting` lose `deepLedger`, `deepExits`, `deepBalance` and the alternative. `Execution.charged_of_uncharged` loses the last part of its conclusion, on that alternative.
+- Removed: `PinDeepBalanceDriftWithin`, `PinDeepCoreSlashedAt`, `PinDeepCoreSlashed` with its lemmas, `pinSlashWindow` and `pinSlashWindow_values`.
+- Unchanged: `quorum_outside_lt_of_deep_pin` and the lemmas below it stay for a later limit past depth 4.
+
 ### Added: mainnet slot theorems at Izar that admit every past mainnet block, for 4,015 epochs
 
 The 4,441-epoch theorems start from at most 48 million ETH and let the slashings of a block name 1,024 validators.

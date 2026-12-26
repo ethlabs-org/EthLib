@@ -197,7 +197,7 @@ A key displaced and not admitted spends `2` on the displacement.
 
 Either rest is below the `5` at which `pinDeepCoreCharge` weighs B's departures.
 
-So `PinDeepBalanceDriftWithin` states the repricing on its own. -/
+So the `drift` premise of `quorum_outside_lt_of_deep_pin` states the repricing on its own. -/
 theorem bookingRepricing_exceeds_falls (d e : ℕ) :
     (2 + PinDeepGeneric.fallExtraB d e : ℤ) - -PinJoint.weightB false false -
         1 * PinJoint.bit true < 5 ∧

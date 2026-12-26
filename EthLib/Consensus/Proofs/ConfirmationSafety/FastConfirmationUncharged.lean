@@ -316,20 +316,15 @@ theorem Execution.charged_of_uncharged [DecidablePred (· ∈ J)] {limit : ℕ} 
         (e.world m).time = begin.toNat) ∧
       -- Each call of the cut list has its charged obligations at margin `0`.
       (∀ j m input out, CallAt (e := e) u optimistic (events.take (i + 1)) first j m input out →
-        CallObligations (e := e) 0 limit u optimistic m input out) ∧
-      -- The deep slashing alternative on the cut list gives the one on the whole list.
-      (PinDeepCoreSlashed (e := e) g limit u (events.take (i + 1)) i →
-        PinDeepCoreSlashed (e := e) g limit u events i) := by
+        CallObligations (e := e) 0 limit u optimistic m input out) := by
   obtain ⟨never, -⟩ := slashCharge_of_unslashed none
   refine ⟨never u caller _ _, (callAt_take (Nat.le_refl i)).mpr calls,
-    fun j m listed => atSlots j m (listed_of_take listed).2, fun j m input out call => ?_, ?_⟩
-  · obtain ⟨within, early⟩ := listed_of_take call.1
-    exact Execution.callObligations_of_uncharged pq pre genesis anchored anchorSlot initial slots
-      positive parameters forkWindow bounded roots none caller
-      ((callTime_mono atSlots early calls.1 within).trans callTime)
-      (obligations j m input out ((callAt_take within).mp call))
-  · rintro ⟨j, within, m, listed, slashed⟩
-    exact ⟨j, within, m, (listed_of_take listed).2, slashed⟩
+    fun j m listed => atSlots j m (listed_of_take listed).2, fun j m input out call => ?_⟩
+  obtain ⟨within, early⟩ := listed_of_take call.1
+  exact Execution.callObligations_of_uncharged pq pre genesis anchored anchorSlot initial slots
+    positive parameters forkWindow bounded roots none caller
+    ((callTime_mono atSlots early calls.1 within).trans callTime)
+    (obligations j m input out ((callAt_take within).mp call))
 
 section
 variable {sources : BlockSources Preset.mainnet fork}
@@ -412,10 +407,6 @@ theorem Execution.confirmedWalk_mainnet_windowsRead_uncharged
     (scoreFits : config.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
-    --
-    -- The limit is 4, so it holds of every run.
-    (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -468,10 +459,6 @@ theorem Execution.confirmedWalk_mainnet_windowsRead_uncharged
         HeldStateFinalityEvidence (e := e) pre limit) ∨
     -- Otherwise a core member was slashed near a state that an honest store reads.
     PinCoreSlashed (e := e) g limit ∨
-    -- Otherwise core stake on a run past depth 4 was slashed near such a state.
-    --
-    -- It asks for a call past depth 4 and up to `pinDeepLimit`, which is 4, so it never holds.
-    PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
   by_cases slashed : PinCoreSlashed (e := e) g limit
@@ -482,7 +469,7 @@ theorem Execution.confirmedWalk_mainnet_windowsRead_uncharged
       absurd (low.trans high) (Nat.not_le_of_lt late))
   have callTime : T n ≤ limit :=
     (callTime_le_following atSlots calls.1 slotOk nextOk followingOk).trans (Nat.le_of_not_lt late)
-  obtain ⟨never, cut, cutSlots, charged, deeper⟩ :=
+  obtain ⟨never, cut, cutSlots, charged⟩ :=
     Execution.charged_of_uncharged pq pre genesis anchored anchorSlot initial slots fit.positive
       parameters forkWindow bounded roots slashed caller atSlots calls callTime
       obligations
@@ -490,15 +477,14 @@ theorem Execution.confirmedWalk_mainnet_windowsRead_uncharged
       scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
       exitWindow ring long parameters half maxAligned increment band delay caps activation
-      forkWindow room bounded roots absent unslashed scoreFits enough terminal deepBalance
+      forkWindow room bounded roots absent unslashed scoreFits enough terminal
       byzantine included windowsRead reference caller counts confirmationEpoch anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
-    safe | over | deep | collision
+    safe | over | collision
   · exact .inl safe
   · exact absurd over never
-  · exact .inr (.inr (.inl (deeper deep)))
-  · exact .inr (.inr (.inr collision))
+  · exact .inr (.inr collision)
 
 /-- On mainnet, the headline without a charge for slashed core members.
 
@@ -567,10 +553,6 @@ theorem Execution.confirmedWalk_mainnet_uncharged [DecidablePred (· ∈ J)]
     (scoreFits : config.ProposerScoreFits Preset.mainnet (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
-    --
-    -- The limit is 4, so it holds of every run.
-    (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -616,10 +598,6 @@ theorem Execution.confirmedWalk_mainnet_uncharged [DecidablePred (· ∈ J)]
         HeldStateFinalityEvidence (e := e) pre limit) ∨
     -- Otherwise a core member was slashed near a state that an honest store reads.
     PinCoreSlashed (e := e) g limit ∨
-    -- Otherwise core stake on a run past depth 4 was slashed near such a state.
-    --
-    -- It asks for a call past depth 4 and up to `pinDeepLimit`, which is 4, so it never holds.
-    PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
   by_cases slashed : PinCoreSlashed (e := e) g limit
@@ -630,7 +608,7 @@ theorem Execution.confirmedWalk_mainnet_uncharged [DecidablePred (· ∈ J)]
       absurd (low.trans high) (Nat.not_le_of_lt late))
   have callTime : T n ≤ limit :=
     (callTime_le_following atSlots calls.1 slotOk nextOk followingOk).trans (Nat.le_of_not_lt late)
-  obtain ⟨never, cut, cutSlots, charged, deeper⟩ :=
+  obtain ⟨never, cut, cutSlots, charged⟩ :=
     Execution.charged_of_uncharged pq pre genesis anchored anchorSlot initial slots fit.positive
       parameters forkWindow bounded roots slashed caller atSlots calls callTime
       obligations
@@ -638,15 +616,14 @@ theorem Execution.confirmedWalk_mainnet_uncharged [DecidablePred (· ∈ J)]
       scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
       exitWindow ring long parameters half maxAligned increment band delay caps activation
-      forkWindow room bounded roots absent unslashed scoreFits enough terminal deepBalance
+      forkWindow room bounded roots absent unslashed scoreFits enough terminal
       byzantine included heldAdvance reference caller confirmationEpoch anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
-    safe | over | deep | collision
+    safe | over | collision
   · exact .inl safe
   · exact absurd over never
-  · exact .inr (.inr (.inl (deeper deep)))
-  · exact .inr (.inr (.inr collision))
+  · exact .inr (.inr collision)
 
 end
 
@@ -731,10 +708,6 @@ theorem Execution.confirmedWalk_minimal_windowsRead_uncharged
     (scoreFits : config.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
-    --
-    -- The limit is 4, so it holds of every run.
-    (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -787,10 +760,6 @@ theorem Execution.confirmedWalk_minimal_windowsRead_uncharged
         HeldStateFinalityEvidence (e := e) pre limit) ∨
     -- Otherwise a core member was slashed near a state that an honest store reads.
     PinCoreSlashed (e := e) g limit ∨
-    -- Otherwise core stake on a run past depth 4 was slashed near such a state.
-    --
-    -- It asks for a call past depth 4 and up to `pinDeepLimit`, which is 4, so it never holds.
-    PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
   by_cases slashed : PinCoreSlashed (e := e) g limit
@@ -801,7 +770,7 @@ theorem Execution.confirmedWalk_minimal_windowsRead_uncharged
       absurd (low.trans high) (Nat.not_le_of_lt late))
   have callTime : T n ≤ limit :=
     (callTime_le_following atSlots calls.1 slotOk nextOk followingOk).trans (Nat.le_of_not_lt late)
-  obtain ⟨never, cut, cutSlots, charged, deeper⟩ :=
+  obtain ⟨never, cut, cutSlots, charged⟩ :=
     Execution.charged_of_uncharged pq pre genesis anchored anchorSlot initial slots fit.positive
       parameters forkWindow bounded roots slashed caller atSlots calls callTime
       obligations
@@ -809,15 +778,14 @@ theorem Execution.confirmedWalk_minimal_windowsRead_uncharged
       scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
       exitWindow ring long parameters half maxAligned increment band delay caps activation
-      forkWindow room bounded roots absent unslashed scoreFits enough terminal deepBalance
+      forkWindow room bounded roots absent unslashed scoreFits enough terminal
       byzantine included windowsRead reference caller counts confirmationEpoch anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
-    safe | over | deep | collision
+    safe | over | collision
   · exact .inl safe
   · exact absurd over never
-  · exact .inr (.inr (.inl (deeper deep)))
-  · exact .inr (.inr (.inr collision))
+  · exact .inr (.inr collision)
 
 /-- On minimal, the headline without a charge for slashed core members.
 
@@ -886,10 +854,6 @@ theorem Execution.confirmedWalk_minimal_uncharged [DecidablePred (· ∈ J)]
     (scoreFits : config.ProposerScoreFits Preset.minimal (2 * 10 ^ 17))
     (enough : HeldRunStakeFloor (e := e) pre horizon limit)
     (terminal : HeldTerminalStakeFloor (e := e) horizon limit)
-    -- The deep balance drift, past depth 4 and up to `pinDeepLimit`.
-    --
-    -- The limit is 4, so it holds of every run.
-    (deepBalance : PinDeepBalanceDriftWithin (e := e) g limit)
     -- An assumption on the run: Byzantine stake is under two thirds in each vote-counting state.
     --
     -- From PQ the total is the balance of the core.
@@ -935,10 +899,6 @@ theorem Execution.confirmedWalk_minimal_uncharged [DecidablePred (· ∈ J)]
         HeldStateFinalityEvidence (e := e) pre limit) ∨
     -- Otherwise a core member was slashed near a state that an honest store reads.
     PinCoreSlashed (e := e) g limit ∨
-    -- Otherwise core stake on a run past depth 4 was slashed near such a state.
-    --
-    -- It asks for a call past depth 4 and up to `pinDeepLimit`, which is 4, so it never holds.
-    PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
   by_cases slashed : PinCoreSlashed (e := e) g limit
@@ -949,7 +909,7 @@ theorem Execution.confirmedWalk_minimal_uncharged [DecidablePred (· ∈ J)]
       absurd (low.trans high) (Nat.not_le_of_lt late))
   have callTime : T n ≤ limit :=
     (callTime_le_following atSlots calls.1 slotOk nextOk followingOk).trans (Nat.le_of_not_lt late)
-  obtain ⟨never, cut, cutSlots, charged, deeper⟩ :=
+  obtain ⟨never, cut, cutSlots, charged⟩ :=
     Execution.charged_of_uncharged pq pre genesis anchored anchorSlot initial slots fit.positive
       parameters forkWindow bounded roots slashed caller atSlots calls callTime
       obligations
@@ -957,15 +917,14 @@ theorem Execution.confirmedWalk_minimal_uncharged [DecidablePred (· ∈ J)]
       scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
       initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
       exitWindow ring long parameters half maxAligned increment band delay caps activation
-      forkWindow room bounded roots absent unslashed scoreFits enough terminal deepBalance
+      forkWindow room bounded roots absent unslashed scoreFits enough terminal
       byzantine included heldAdvance reference caller confirmationEpoch anchorEpochBefore
       (fun m member => upToDate m (List.mem_of_mem_take member)) cutSlots cut charged slotOk nextOk
       followingOk with
-    safe | over | deep | collision
+    safe | over | collision
   · exact .inl safe
   · exact absurd over never
-  · exact .inr (.inr (.inl (deeper deep)))
-  · exact .inr (.inr (.inr collision))
+  · exact .inr (.inr collision)
 
 end
 

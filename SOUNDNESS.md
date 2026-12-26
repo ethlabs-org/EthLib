@@ -7148,7 +7148,8 @@ Another is an inactivity leak of about 32,000 epochs, with a third of the core o
 Those are crossover points, not points where the guarantee ends, and a smaller crossover may exist.
 That drift bound also pays the bridge from the ledgers' update-input prices to the pin's.
 No call passes depth 4 today, since `pinDeepLimit` is 4 on both presets.
-Past it, up to a higher `pinDeepLimit`, the proof derives the pin from `PinRunLedgerLaw` and `PinRunExitLaw`, which it proves, and the open premise `PinDeepBalanceDriftWithin`, which pays the deep bridge, with `PinDeepCoreSlashedAt` as a further alternative.
+So the headlines assume nothing about deeper calls, and no alternative of their conclusion is about one.
+A higher `pinDeepLimit` would need a proof of the balance drift past depth 4, which `quorum_outside_lt_of_deep_pin` takes as a premise.
 The reserve's other fork branches are not proved to bound cross-state drift.
 No figure in the repository measures the cost of the named terms on mainnet; PQ-FORK gives the core term's and estimates the charge for balance moves.
 

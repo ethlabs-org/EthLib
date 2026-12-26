@@ -19,7 +19,9 @@ The near-exit cohort's uplift weighs at most 11, and a due key's at most 12, at 
 
 Each bound is a statement about prices and membership bits, as in `PinJointCoefficients.lean`.
 
-Tying them to reached runs is the producer's work for `PinDeepBalanceDriftWithin`.
+No theorem ties them to reached runs yet.
+
+A pin past depth 4 needs that, for the `drift` premise of `quorum_outside_lt_of_deep_pin`.
 -/
 
 @[expose] public section
