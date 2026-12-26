@@ -99,6 +99,38 @@ theorem Preset.divisorsPositive_mainnet : Preset.mainnet.DivisorsPositive := by
 theorem Preset.divisorsPositive_minimal : Preset.minimal.DivisorsPositive := by
   constructor <;> decide
 
+/-- The downward hysteresis multiplier of the mainnet preset is below the quotient. -/
+theorem Preset.hysteresisDownward_lt_quotient_mainnet :
+    Preset.mainnet.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat <
+      Preset.mainnet.HYSTERESIS_QUOTIENT.toNat := by
+  decide
+
+/-- The downward hysteresis multiplier of the minimal preset is below the quotient. -/
+theorem Preset.hysteresisDownward_lt_quotient_minimal :
+    Preset.minimal.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat <
+      Preset.minimal.HYSTERESIS_QUOTIENT.toNat := by
+  decide
+
+/-- The whistleblower quotient of the mainnet preset is at least 512 at every fork. -/
+theorem Preset.whistleblowerQuotient_ge_mainnet (fork : Base.Fork) :
+    512 ≤ (parameters Preset.mainnet fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat := by
+  cases fork <;> decide
+
+/-- The whistleblower quotient of the minimal preset is at least 512 at every fork. -/
+theorem Preset.whistleblowerQuotient_ge_minimal (fork : Base.Fork) :
+    512 ≤ (parameters Preset.minimal fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat := by
+  cases fork <;> decide
+
+/-- The vector of slashed balances of the mainnet preset covers at least five epochs. -/
+theorem Preset.slashingsVector_ge_five_mainnet :
+    5 ≤ Preset.mainnet.EPOCHS_PER_SLASHINGS_VECTOR.toNat := by
+  decide
+
+/-- The vector of slashed balances of the minimal preset covers at least five epochs. -/
+theorem Preset.slashingsVector_ge_five_minimal :
+    5 ≤ Preset.minimal.EPOCHS_PER_SLASHINGS_VECTOR.toNat := by
+  decide
+
 /-- An epoch has two slots at least, and the buffer of block roots reaches the epoch before.
 
 The epoch steps run at the last slot of an epoch.
@@ -121,6 +153,18 @@ theorem Preset.rootsReachPreviousEpoch_mainnet : Preset.mainnet.RootsReachPrevio
 /-- The buffer of block roots of the minimal preset reaches the epoch before. -/
 theorem Preset.rootsReachPreviousEpoch_minimal : Preset.minimal.RootsReachPreviousEpoch := by
   constructor <;> decide
+
+/-- An epoch of the mainnet preset has more than one slot. -/
+theorem Preset.one_lt_slotsPerEpoch_mainnet : 1 < Preset.mainnet.SLOTS_PER_EPOCH := by decide
+
+/-- An epoch of the minimal preset has more than one slot. -/
+theorem Preset.one_lt_slotsPerEpoch_minimal : 1 < Preset.minimal.SLOTS_PER_EPOCH := by decide
+
+/-- An epoch of the mainnet preset has at least six slots. -/
+theorem Preset.slotsPerEpoch_ge_six_mainnet : 6 ≤ Preset.mainnet.SLOTS_PER_EPOCH.toNat := by decide
+
+/-- An epoch of the minimal preset has at least six slots. -/
+theorem Preset.slotsPerEpoch_ge_six_minimal : 6 ≤ Preset.minimal.SLOTS_PER_EPOCH.toNat := by decide
 
 /-- Each constant of a configuration that a run of slots divides by is positive.
 
@@ -178,6 +222,46 @@ theorem CapOrder.mainnet : CapOrder Preset.mainnet :=
 /-- The minimal preset orders its effective-balance caps. -/
 theorem CapOrder.minimal : CapOrder Preset.minimal :=
   ⟨by decide, by decide⟩
+
+/-- The Electra cap of the mainnet preset is at most its Izar cap. -/
+theorem Preset.electraCap_le_izarCap_mainnet :
+    Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ Preset.mainnet.MAX_EFFECTIVE_BALANCE_IZAR := by
+  decide
+
+/-- The Electra cap of the minimal preset is at most its Izar cap. -/
+theorem Preset.electraCap_le_izarCap_minimal :
+    Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ Preset.minimal.MAX_EFFECTIVE_BALANCE_IZAR := by
+  decide
+
+/-- The Electra cap of the mainnet preset is below `2^63` Gwei. -/
+theorem Preset.electraCap_lt_mainnet :
+    Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 63 := by
+  decide
+
+/-- The Electra cap of the minimal preset is below `2^63` Gwei. -/
+theorem Preset.electraCap_lt_minimal :
+    Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 63 := by
+  decide
+
+/-- The increment of the mainnet preset is at most the least balance to activate. -/
+theorem Preset.increment_le_minActivationBalance_mainnet :
+    Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT ≤ Preset.mainnet.MIN_ACTIVATION_BALANCE := by
+  decide
+
+/-- The increment of the minimal preset is at most the least balance to activate. -/
+theorem Preset.increment_le_minActivationBalance_minimal :
+    Preset.minimal.EFFECTIVE_BALANCE_INCREMENT ≤ Preset.minimal.MIN_ACTIVATION_BALANCE := by
+  decide
+
+/-- The increment of the mainnet preset is a multiple of 100 Gwei, so its percentages are exact. -/
+theorem Preset.increment_mod_hundred_mainnet :
+    Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0 := by
+  decide
+
+/-- The increment of the minimal preset is a multiple of 100 Gwei, so its percentages are exact. -/
+theorem Preset.increment_mod_hundred_minimal :
+    Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0 := by
+  decide
 
 /-- The largest cap on an effective balance at a fork, for any credentials.
 
