@@ -1118,8 +1118,6 @@ theorem headWeightAtMost_of_activeStake_le (pq : .pq ≤ fork) {cap : ℕ}
 
 /-- Effective balances that sum to at most a cap bound the unslashed members of the next set.
 
-So they suffice for `nextStake`, as `headWeightAtMost_of_effectiveBalanceSum_le` does for `heads`.
-
 The cap on the effective balances is an assumption on the run, as `RunBounded` takes it. -/
 theorem nextStake_of_effectiveBalanceSum_le {state : BeaconState preset fork} {cap : ℕ}
     (supply : effectiveBalanceSum state ≤ cap) :

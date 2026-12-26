@@ -90,15 +90,15 @@ theorem table :
   rw [hB, hPen]
   decide +kernel
 
-/-- **A sensitivity assuming `BlockCreditWithin x 1518006697984`: a 32 ETH core needs 77.27%.**
+/-- **Sensitivity, `blockCredits` at most 1518006697984 Gwei: a 32 ETH core needs 77.27%.**
 
 The figure is `Run.proposerCredits_le_attesting_cap` over two epochs at `U = 1,036`, 1,518.01 ETH.
 
-That bounds actual reward events, while `BlockCreditWithin` bounds task 457's `flagCredit`.
+That bounds actual reward events, while `blockCredits` sums task 457's `flagCredit`.
 
-The proved comparison is `credit ≤ flagCredit`, so this price is not yet a producer of the premise.
+The proved comparison is `credit ≤ flagCredit`, so this price does not bound `blockCredits`.
 
-It assumes the premise directly, so it does not use task 459's four-orbit coverage.
+The row takes the figure as given, so it does not use task 459's four-orbit coverage.
 
 Read as a proposer price alone, it takes no position newly slashed.
 

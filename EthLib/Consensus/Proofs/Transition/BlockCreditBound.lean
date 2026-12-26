@@ -23,8 +23,6 @@ The third is the share of the validators it newly slashes.
 Within an epoch the band then holds with that bound for each block the position proposes.
 
 The band is that of `HysteresisBand`.
-
-The block bound comes from ReservePotentialSteps at cb7ff52e4^, which does not read the reserve.
 -/
 
 @[expose] public section
