@@ -2665,6 +2665,181 @@ theorem Store.onExecutionPayloadEnvelope_ne_ok_of_invalidated {config : Config}
   rw [BlockSources.withPayloadStatus_engine_of_ne sources (by decide)] at verified
   exact verifyExecutionPayloadEnvelope_constant_false verified
 
+/-- From Gloas: a payload not yet validated imports exactly as a valid one does.
+
+Both imports give the same store, or fail with the same error. -/
+theorem Store.onExecutionPayloadEnvelope_valid_eq_notValidated {config : Config}
+    {store : Store preset fork} {checks : SignatureChecks} {sources : BlockSources preset fork}
+    -- The fork is Gloas or later.
+    {gloas : .glamsterdam ≤ fork} {signed : SignedExecutionPayloadEnvelope preset fork}
+    -- The execution layer accepts the request of the envelope, which is what a valid status says.
+    (accepts : ∀ commitments bound, sources.engine.verifyAndNotifyNewPayload
+      (signed.message.newPayloadRequest commitments bound) = .ok true) :
+    -- The import with the valid status is the import with the status not validated.
+    store.onExecutionPayloadEnvelope config checks
+        (sources.withPayloadStatus PAYLOAD_STATUS_VALID) gloas signed =
+      store.onExecutionPayloadEnvelope config checks
+        (sources.withPayloadStatus PAYLOAD_STATUS_NOT_VALIDATED) gloas signed := by
+  -- The checks of the envelope read the execution layer only through its answer to the request.
+  have same (state : BeaconState preset fork) :
+      verifyExecutionPayloadEnvelope config checks sources.engine state gloas signed =
+        verifyExecutionPayloadEnvelope config checks (.constant true) state gloas signed := by
+    simp only [verifyExecutionPayloadEnvelope, accepts, ExecutionEngine.constant]
+  have distinct : PAYLOAD_STATUS_NOT_VALIDATED ≠ PAYLOAD_STATUS_VALID := by decide
+  simp only [Store.onExecutionPayloadEnvelope, BlockSources.withPayloadStatus, distinct,
+    ↓reduceIte, decide_true, same]
+  rfl
+
+/-- From Gloas: an envelope enters the store exactly with a valid or a not validated payload.
+
+It must also pass every check that is not the execution layer's. -/
+theorem Store.onExecutionPayloadEnvelope_withPayloadStatus_ok_iff {config : Config}
+    {store after : Store preset fork} {checks : SignatureChecks}
+    {sources : BlockSources preset fork}
+    -- The fork is Gloas or later.
+    {gloas : .glamsterdam ≤ fork}
+    {signed : SignedExecutionPayloadEnvelope preset fork} {status : PayloadValidationStatus}
+    -- With a valid status, the execution layer accepts the request of the envelope.
+    (accepts : status = PAYLOAD_STATUS_VALID → ∀ commitments bound,
+      sources.engine.verifyAndNotifyNewPayload
+        (signed.message.newPayloadRequest commitments bound) = .ok true) :
+    -- The import of the envelope with that status gives the store `after` exactly when all hold.
+    store.onExecutionPayloadEnvelope config checks (sources.withPayloadStatus status) gloas
+        signed = .ok after ↔
+      -- The payload is valid or not yet validated, so an invalidated one never enters.
+      (status = PAYLOAD_STATUS_VALID ∨ status = PAYLOAD_STATUS_NOT_VALIDATED) ∧
+      -- The store holds the state after the block that the envelope names.
+      ∃ state, store.blockStates[signed.message.beaconBlockRoot]? = some state ∧
+        -- The data of the payload is available.
+        validatePayloadData config sources signed.message.beaconBlockRoot
+          (state.latestExecutionPayloadBid gloas) = .ok () ∧
+        -- The envelope passes its checks with an execution layer that accepts every payload.
+        verifyExecutionPayloadEnvelope config checks (.constant true) state gloas signed =
+          .ok () ∧
+        -- The new store holds the envelope at the root of its block, and nothing else changes.
+        after = { store with payloads := fun _ =>
+          (store.payloads gloas).insert signed.message.beaconBlockRoot signed.message } := by
+  -- The status decides only the execution layer, so the data check is that of the sources.
+  have optimistic : store.onExecutionPayloadEnvelope config checks
+      (sources.withPayloadStatus PAYLOAD_STATUS_NOT_VALIDATED) gloas signed = .ok after ↔
+      ∃ state, store.blockStates[signed.message.beaconBlockRoot]? = some state ∧
+        validatePayloadData config sources signed.message.beaconBlockRoot
+          (state.latestExecutionPayloadBid gloas) = .ok () ∧
+        verifyExecutionPayloadEnvelope config checks (.constant true) state gloas signed =
+          .ok () ∧
+        after = { store with payloads := fun _ =>
+          (store.payloads gloas).insert signed.message.beaconBlockRoot signed.message } := by
+    have distinct : PAYLOAD_STATUS_NOT_VALIDATED ≠ PAYLOAD_STATUS_VALID := by decide
+    have engine := BlockSources.withPayloadStatus_engine_of_ne sources distinct
+    rw [decide_eq_true rfl] at engine
+    have data (state : BeaconState preset fork) : validatePayloadData config
+        (sources.withPayloadStatus PAYLOAD_STATUS_NOT_VALIDATED) signed.message.beaconBlockRoot
+          (state.latestExecutionPayloadBid gloas) =
+        validatePayloadData config sources signed.message.beaconBlockRoot
+          (state.latestExecutionPayloadBid gloas) := by
+      simp only [BlockSources.withPayloadStatus, distinct, ↓reduceIte, validatePayloadData,
+        isSampledPayloadDataAvailable, sampledColumnsAvailable]
+    constructor
+    · intro accepted
+      obtain ⟨state, found, available, verified, rfl⟩ :=
+        Store.onExecutionPayloadEnvelope_ok accepted
+      rw [data] at available
+      rw [engine] at verified
+      exact ⟨state, found, available, verified, rfl⟩
+    · rintro ⟨state, found, available, verified, rfl⟩
+      rw [← data] at available
+      rw [← engine] at verified
+      exact Store.onExecutionPayloadEnvelope_of_ok found available verified
+  by_cases valid : status = PAYLOAD_STATUS_VALID
+  · subst valid
+    rw [Store.onExecutionPayloadEnvelope_valid_eq_notValidated (accepts rfl), optimistic]
+    simp
+  by_cases notValidated : status = PAYLOAD_STATUS_NOT_VALIDATED
+  · subst notValidated
+    simp [optimistic]
+  · -- Any other status gives an execution layer that rejects every payload.
+    simp only [valid, notValidated, or_self, false_and, iff_false]
+    intro accepted
+    obtain ⟨_, _, _, verified, _⟩ := Store.onExecutionPayloadEnvelope_ok accepted
+    rw [BlockSources.withPayloadStatus_engine_of_ne sources valid, decide_eq_false notValidated]
+      at verified
+    exact verifyExecutionPayloadEnvelope_constant_false verified
+
+/-- From Gloas: the checks to extend a payload treat a not validated payload as a valid one.
+
+This lets nobody propose on it: a validator of an optimistic node must not sign a block.
+
+That is a separate rule, from Bellatrix, which `isOptimisticRestrictedDomain` states. -/
+theorem Store.shouldExtendPayload_valid_eq_notValidated {config : Config}
+    {store afterValid afterNotValidated : Store preset fork} {checks : SignatureChecks}
+    {sources : BlockSources preset fork}
+    -- The fork is Gloas or later.
+    {gloas : .glamsterdam ≤ fork}
+    {signed : SignedExecutionPayloadEnvelope preset fork}
+    -- The execution layer accepts the request of the envelope, which is what a valid status says.
+    (accepts : ∀ commitments bound, sources.engine.verifyAndNotifyNewPayload
+      (signed.message.newPayloadRequest commitments bound) = .ok true)
+    -- The store after the envelope, when its payload is valid.
+    (validOk : store.onExecutionPayloadEnvelope config checks
+      (sources.withPayloadStatus PAYLOAD_STATUS_VALID) gloas signed = .ok afterValid)
+    -- The store after the envelope, when its payload is not yet validated.
+    (notValidatedOk : store.onExecutionPayloadEnvelope config checks
+      (sources.withPayloadStatus PAYLOAD_STATUS_NOT_VALIDATED) gloas signed =
+        .ok afterNotValidated) :
+    -- For every block, the check whether to extend its payload gives the same result.
+    (∀ root, afterNotValidated.shouldExtendPayload config gloas root =
+        afterValid.shouldExtendPayload config gloas root) ∧
+      -- For every head and slot, so does the check of a proposer whether to build on the full node.
+      ∀ head slot, afterNotValidated.shouldBuildOnFull gloas head slot =
+        afterValid.shouldBuildOnFull gloas head slot := by
+  rw [Store.onExecutionPayloadEnvelope_valid_eq_notValidated accepts, notValidatedOk] at validOk
+  cases validOk
+  exact ⟨fun _ => rfl, fun _ _ => rfl⟩
+
+/-- From Gloas: a payload that is invalidated on arrival is not extended. -/
+theorem Store.shouldExtendPayload_of_invalidated {config : Config} {store : Store preset fork}
+    {checks : SignatureChecks} {sources : BlockSources preset fork}
+    -- The fork is Gloas or later.
+    {gloas : .glamsterdam ≤ fork}
+    {signed : SignedExecutionPayloadEnvelope preset fork} {block : BeaconBlock preset fork}
+    {next : Slot}
+    -- The store holds the block that the envelope names.
+    (found : store.blocks[signed.message.beaconBlockRoot]? = some block)
+    -- The slot after the block is `next`, with no overflow.
+    (nextOk : Uint64.addChecked block.slot 1 = .ok next)
+    -- The current slot is `next`, so the block is of the previous slot.
+    (current : store.getCurrentSlot config = .ok next)
+    -- The store holds no payload of the block yet.
+    (absent : store.isPayloadVerified gloas signed.message.beaconBlockRoot = false) :
+    -- The import of the envelope fails, so the store stays as it is.
+    (∀ after, store.onExecutionPayloadEnvelope config checks
+        (sources.withPayloadStatus PAYLOAD_STATUS_INVALIDATED) gloas signed ≠ .ok after) ∧
+      -- The check in that store does not extend the payload.
+      store.shouldExtendPayload config gloas signed.message.beaconBlockRoot = .ok false :=
+  ⟨Store.onExecutionPayloadEnvelope_ne_ok_of_invalidated,
+    Store.shouldExtendPayload_of_not_verified found nextOk current absent⟩
+
+/-- From Gloas: a payload that is invalidated after its import is not extended. -/
+theorem Store.shouldExtendPayload_of_removeFullDescendants {config : Config}
+    {store after : Store preset fork}
+    -- The fork is Gloas or later.
+    {gloas : .glamsterdam ≤ fork} {first : Root}
+    {block : BeaconBlock preset fork} {next : Slot}
+    -- The payload of the block `first` is found invalid, and the store becomes `after`.
+    (removed : store.removeFullDescendants gloas first = .ok after)
+    -- The store holds that block.
+    (found : store.blocks[first]? = some block)
+    -- The slot after the block is `next`, with no overflow.
+    (nextOk : Uint64.addChecked block.slot 1 = .ok next)
+    -- The current slot is `next`, so the block is of the previous slot.
+    (current : after.getCurrentSlot config = .ok next) :
+    -- The check does not extend the payload.
+    after.shouldExtendPayload config gloas first = .ok false := by
+  have known : store.blocks.contains first := by
+    simp [Std.TreeMap.contains_eq_isSome_getElem?, found]
+  obtain ⟨kept, dropped⟩ := Store.removeFullDescendants_self removed known
+  exact Store.shouldExtendPayload_of_not_verified (kept.trans found) nextOk current dropped
+
 /-- From Gloas, the optimism of its node lets a builder bid exactly when the node is not optimistic.
 -/
 theorem mayBuilderSubmitBid_eq_ok_iff {config : Config} {optimistic : OptimisticStore preset fork}

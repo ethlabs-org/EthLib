@@ -8416,6 +8416,13 @@ The theorems are in `Consensus/Proofs/ForkChoice/OptimisticSync.lean`, and most 
 The same theorem shows that this ancestor is not optimistic, or has the zero parent root.
 `onValidPayload_spec` shows that a valid payload removes exactly the roots of its payload chain from the optimistic set.
 `onInvalidatedPayload_spec` shows that the first invalid block removes exactly the optimistic roots whose payload chain holds it.
+
+From Gloas, the check whether to extend a payload reads only the store of payloads, not the status of the payload.
+`Store.onExecutionPayloadEnvelope_withPayloadStatus_ok_iff` shows that an envelope enters that store exactly when its payload is valid or not yet validated, and every other check passes.
+`Store.shouldExtendPayload_valid_eq_notValidated` shows that the check then gives the same result for both, as does the check of a proposer whether to build on the full node.
+Both take it that the execution layer of the sources accepts the request of a valid payload.
+`Store.shouldExtendPayload_of_invalidated` and `Store.shouldExtendPayload_of_removeFullDescendants` show that the check refuses a payload that is invalidated on arrival or after its import.
+None of these lets a validator propose on a payload not yet validated: a validator of an optimistic node must not sign a block (`isOptimisticRestrictedDomain_iff`).
 `payloadChain_of_lt_glamsterdam` shows that before Gloas the payload chain of a block is its whole chain, so these are its known ancestors and descendants.
 `isOptimisticRestrictedDomain_iff` lists the seven domain types under which an optimistic validator may not sign.
 

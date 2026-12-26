@@ -7,6 +7,11 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Added: what the payload checks give for each payload status
+
+- Added: `Store.onExecutionPayloadEnvelope_valid_eq_notValidated`, `Store.onExecutionPayloadEnvelope_withPayloadStatus_ok_iff`, `Store.shouldExtendPayload_valid_eq_notValidated`, `Store.shouldExtendPayload_of_invalidated` and `Store.shouldExtendPayload_of_removeFullDescendants`, in `Consensus/Proofs/ForkChoice/OptimisticSync.lean`. A payload not yet validated counts as a valid one, and an invalidated payload is not extended.
+- Unchanged: every definition.
+
 ### Corrected: the mainnet figures of the honest core quorum
 
 PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar allows 8,192 ETH.
