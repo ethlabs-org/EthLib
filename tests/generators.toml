@@ -82,7 +82,7 @@ source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/izar_un
 imports = ["eth_consensus_specs", "pytest", "snappy"]
 
 [generators."izar pyspec, EthLib test functions"]
-computes = "the Python specifications of ethereum/consensus-specs, with only the data columns that the node holds and the answer of the execution engine replaced, run by pytest with --reftests on test functions that EthLib wrote, with the verification of BLS and XMSS signatures on"
+computes = "the Python specifications of ethereum/consensus-specs, with only the data columns that the node holds and the answer of the execution engine replaced, run by pytest with --reftests on test functions that EthLib wrote, with the verification of BLS and XMSS signatures on, except in the cases of proposer_head, whose meta.yaml has bls_setting 2"
 version = "ethereum/consensus-specs df787fc2e, package eth-consensus-specs 1.7.4, py-lean-pq 0.26.0, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/scenarios"
 imports = ["eth_consensus_specs", "eth_utils"]

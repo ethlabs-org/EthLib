@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.ForkChoice.ProposerHead
 public import EthLib.Consensus.HonestValidator
 public import EthLib.Consensus.ReqResp.Serving
 public import KnownAnswers.UnitTests
@@ -235,6 +236,40 @@ def Suite.signedProposerPreferences (s : Suite) (case : System.FilePath) : IO Un
     claim (bytes == (← bytesOf case (← some! "signed" (str? call "signed"))))
       "the signed preferences are those of the specification"
 
+/-! ## `fork_choice/proposer_head` -/
+
+/-- The root and the number of the payload status of a node of a case. -/
+def nodeOf (json : Lean.Json) (key : String) : IO (Consensus.Root × Nat) := do
+  let node ← some! key (get? json key)
+  keysAre node ["root", "payload_status"]
+  return (← value node "root" (fixedHex 32), ← some! "payload_status" (nat? node "payload_status"))
+
+/-- A case of `fork_choice/proposer_head`: calls of `get_proposer_head` on one store.
+
+The node of the answer must have the root and the payload status of the specification's node. -/
+def Suite.proposerHead (s : Suite) (case : System.FilePath) : IO Unit := do
+  let config ← configOf s.presetName case s.config
+  let steps ← must "steps.yaml" (← yamlOf case "steps").getArr?
+  let store ← s.storeOf case config (checksOf (← yamlOf case "meta")) steps.toList
+  calls case fun call => do
+    let raises := (get? call "proposer_head").isNone
+    -- A call has an answer or raises, and never both.
+    keysAre call ["name", "head", "slot", if raises then "raises" else "proposer_head"]
+    let (root, status) ← nodeOf call "head"
+    let statuses : List Consensus.PayloadStatus := [.empty, .full, .pending]
+    let payloadStatus ← some! "the payload status" (statuses.find? (·.code.toNat == status))
+    let got := store.getProposerHead config { root, payloadStatus } (← uint64 call "slot")
+    if raises then
+      claim (← verdict call "raises") "the call has an answer"
+      match got with
+      | .error (.boostNotWornOff boosted) => claim (boosted == root) "the head has the boost"
+      | .error error => throw (IO.userError s!"rejected for another reason: {error}")
+      | .ok _ => throw (IO.userError "accepted, and the specification rejects")
+    else
+      let node ← must "get_proposer_head" got
+      claim ((node.root, node.payloadStatus.code.toNat) == (← nodeOf call "proposer_head"))
+        "the node is that of the specification"
+
 /-! ## `networking/backfilled_envelope` -/
 
 /-- The case `envelope`: calls of `verify_backfilled_execution_payload_envelope`.
@@ -299,6 +334,7 @@ def Suite.run (s : Suite) (handler : String) (case : System.FilePath) : IO Unit 
     match handler, case.fileName with
     | "fork_choice/payload_columns", _ => s.payloadColumns gloas case
     | "fork_choice/signed_proposer_preferences", _ => s.signedProposerPreferences case
+    | "fork_choice/proposer_head", _ => s.proposerHead case
     | "networking/backfilled_envelope", some "envelope" => s.backfilledEnvelope gloas case
     | "networking/backfilled_envelope", _ => s.backfilledSignature case
     | _, _ => throw (IO.userError s!"no runner for {handler}")

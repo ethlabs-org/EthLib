@@ -1,0 +1,8 @@
+- name: call
+  head:
+    root: '0xaa9d76142227db05c02bfc0e5d9ff7877e46360ac7222c4f6cadad96531060d4'
+    payload_status: 0
+  slot: 8
+  proposer_head:
+    root: '0xd64320bce78a8611a2252cbb8b63eb73e95afb903b831af2fc35424d3f3dbf39'
+    payload_status: 0

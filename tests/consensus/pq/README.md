@@ -304,6 +304,7 @@ Those exports reject the names `pq` and `izar`, since Izar is still a draft.
 `scenarios/` holds cases of rules that the specification's own tests leave out.
 The test functions of `generator/scenarios/` run on the specification at `df787fc2e`.
 They change no rule of it, and replace only what the specification leaves to the node: the request for data columns and the answer of the execution engine.
+Signature verification is on in every case that has a signature, except in `proposer_head`, where `bls_setting: 2` marks placeholders that nothing checks.
 Each expected value is an answer of the specification, or a verdict that a test states and the specification must give.
 No script imports EthLib.
 `scripts/KnownAnswers/Scenarios.lean` runs them in the family `izar-scenarios`.
@@ -360,6 +361,44 @@ Heze checks the Gloas envelope under the version of Gloas, the fork of its block
 Izar's state holds no BLS key, so this check passes each Heze envelope, also with a wrong signature.
 The other check of a backfilled envelope does not depend on the signature.
 Both forks check the envelope of the first slot from the fork.
+
+### The node that a proposer builds on
+
+`fork_choice/proposer_head/`, from Gloas, holds calls of `get_proposer_head`, one in each case.
+The specification's own tests of it stop before Gloas, where the parent gets a payload status.
+
+In the baseline the head is late and weak, one slot after a strong parent and one slot before the proposal.
+The proposer then builds on the parent.
+The other cases depart from it, and the test states which conditions of the function must fail.
+A committee has 8 members, so the head stops being weak at two votes, and the parent is strong from 13 votes.
+In the two `proposer_*_cutoff` cases the cutoff is 2,000 ms, past the 1,500 ms at which votes are due.
+
+| Cases | Answer |
+| --- | --- |
+| `empty_parent`, `full_parent` | the parent, with the status that the head builds on |
+| `proposal_starts_epoch`, `finalized_two_epochs_ago`, `proposer_at_cutoff` | the parent |
+| `head_with_one_vote`, `parent_with_thirteen_votes`, `parent_votes_for_other_status` | the parent |
+| `head_on_time`, `full_head_on_time` | the head, with the status that the call gives |
+| `finalized_three_epochs_ago`, `proposer_after_cutoff` | the head |
+| `empty_slot_before_head`, `empty_slot_after_head`, `head_with_better_justification` | the head |
+| `head_with_two_votes`, `parent_with_twelve_votes`, `equivocating_voter` | the head |
+| `boosted_head` | none: the call raises while the head has the proposer boost |
+
+When the proposer of the head also proposed another block in its slot, only two conditions count after the boost has worn off.
+The head must be weak, and in the slot before the proposal.
+
+| Cases | Answer |
+| --- | --- |
+| `equivocation_on_time`, `equivocation_and_empty_slot_before_head`, `equivocation_and_weak_parent` | the parent |
+| `equivocation_and_late_proposer`, `equivocation_and_old_finality` | the parent |
+| `equivocation_with_better_justification` | the parent |
+| `equivocation_with_two_votes`, `equivocation_and_empty_slot` | the head |
+| `other_proposer_of_slot`, `proposer_of_two_slots` | the head: the two blocks differ in proposer or in slot |
+
+Four more cases run only at Izar, with a core of 40 and an orbit of 16.
+A voter of the core that equivocates counts for the head, so the answer is the head.
+A voter of the orbit does not count, so the answer is the parent.
+There 160% of a slot of the core is 8 votes, so the parent is not strong with 8 votes and is strong with 9.
 
 ### Deadlines of a slot
 
