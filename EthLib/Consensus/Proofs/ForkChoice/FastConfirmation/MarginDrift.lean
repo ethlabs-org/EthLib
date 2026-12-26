@@ -1375,20 +1375,20 @@ theorem runFallWithin_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOO
     -- The window's epochs fit 64 bits.
     (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64)
     {opening churn departed updateFall fall : ℕ}
-    -- Each core update of a run from the source opens with at most `opening`.
+    -- Each core update in the source's epoch or the two after it opens with at most `opening`.
     (openings : RunCoreOpeningWithin config checks source opening)
-    -- Each has a churn of at most `churn`.
+    -- Each of those updates has a churn of at most `churn`.
     (churns : RunCoreChurnWithin config checks source churn)
-    -- At each, the core stake that left the candidates is at most `departed`.
+    -- At each of them, the core stake that left the candidates is at most `departed`.
     (departs : RunCoreDepartedWithin config checks source departed)
-    -- At each, the source's window voters have lost at most `updateFall`.
+    -- At each of them, the source's window voters have lost at most `updateFall`.
     (updateFalls : RunUpdateFallWithin config checks source updateFall)
-    -- At each reached state, honest validators have lost at most `fall`.
+    -- Within four epochs, any set of honest validators loses at most `fall` of effective balance.
     (falls : RunHonestBalanceFallWithin (config := config) (checks := checks) (J := J) source
       fall)
     -- The source's attesting sets are within their sizes and repeat no member.
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source) :
-    -- The honest fall is at most the core stake that the window omits, plus the lost balances.
+    -- The honest fall is at most the core turnover, three update budgets and `fall`.
     RunFallWithin (config := config) (checks := checks) (J := J) source
       (coreTurnoverNext source + 3 * (opening + churn + 2 * departed + updateFall) + fall) := by
   intro store state ⟨balances, read⟩ run gap clean p honest
@@ -1739,20 +1739,20 @@ theorem runDriftReserve_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_L
     -- The window's epochs fit 64 bits.
     (room : (getCurrentEpoch source).toNat + 4 < 2 ^ 64)
     {opening churn departed updateFall fall arrive stale rise scoreRise : ℕ}
-    -- Each core update of a run from the source opens with at most `opening`.
+    -- Each core update in the source's epoch or the two after it opens with at most `opening`.
     (openings : RunCoreOpeningWithin config checks source opening)
-    -- Each has a churn of at most `churn`.
+    -- Each of those updates has a churn of at most `churn`.
     (churns : RunCoreChurnWithin config checks source churn)
-    -- At each, the core stake that left the candidates is at most `departed`.
+    -- At each of them, the core stake that left the candidates is at most `departed`.
     (departs : RunCoreDepartedWithin config checks source departed)
-    -- At each, the source's window voters have lost at most `updateFall`.
+    -- At each of them, the source's window voters have lost at most `updateFall`.
     (updateFalls : RunUpdateFallWithin config checks source updateFall)
-    -- At each reached state, honest validators have lost at most `fall`.
+    -- Within four epochs, any set of honest validators loses at most `fall` of effective balance.
     (falls : RunHonestBalanceFallWithin (config := config) (checks := checks) (J := J) source
       fall)
     -- The source's attesting sets are within their sizes and repeat no member.
     (sized : AttestingSetsSized config source) (nodup : AttestingSetsNodup source)
-    -- Voters of a reached state that are not window voters of the source weigh at most `arrive`.
+    -- At a reached state, a window's voters outside the source's weigh at most `arrive` there.
     (arrivals : RunArrivalsWithin (config := config) (checks := checks) (J := J) source arrive)
     -- Window voters that only the reached state counts weighed at most `stale` at the source.
     (stales : RunStaleWithin (config := config) (checks := checks) (J := J) source stale)
