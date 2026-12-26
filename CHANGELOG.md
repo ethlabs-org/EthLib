@@ -65,8 +65,8 @@ The guide's order of priority does not guarantee either.
 - Added: `SingleVoteCoverage.included` and `AnchoredEpoch.included_of_packed_singles`, in `Consensus/Proofs/SingleVoteInclusion.lean`. Blocks include the honest votes of an epoch or of a slot that proposers pack. The other outcome is `VoteDataCollision`: two votes in one proposer's list have different data with the same root.
 - Added: `CollectsVotes`, `PacksSingleVote`, `FitsBlock` and `SingleVoteRoom` (same file), the assumptions of these theorems.
 - Added: `SingleVoteCoverage.next_source` and `SingleVoteCoverage.finalized` (same file). They need no premise that blocks include the votes, and exclude the collision. The voters must still hold two thirds of the core's stake.
-- Added: `Execution.slotPaymentReleased_of_packed_singles`, in `Consensus/Proofs/ForkChoice/ProposerPayment.lean`. It drops the same premise for the builder payment, and asks for the voters' head at the deadline in place of a synchronous proposal. The premises on flags, balances, sent votes, the payment and the quorum stay.
-- Added: `Run.flagged_of_included` (same file) and `Run.previousJustified_of_next_epoch`, in `Consensus/Proofs/SingleVoteInclusion.lean`.
+- Added: `Execution.slotPaymentReleased_of_packed_singles`, in `Consensus/Proofs/SingleVotePayment.lean`. It drops the same premise for the builder payment, and asks for the voters' head at the deadline in place of a synchronous proposal. The premises on flags, balances, sent votes, the payment and the quorum stay.
+- Added: `Run.flagged_of_included`, in `Consensus/Proofs/ForkChoice/ProposerPayment.lean`, and `Run.previousJustified_of_next_epoch`, in `Consensus/Proofs/SingleVoteInclusion.lean`.
 
 ### Added: the Izar collector takes a vote that its voter's chain read as valid
 

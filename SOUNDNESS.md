@@ -14301,7 +14301,7 @@ The chain goes from the boundary to the state just before that block.
 Along it, the active indices and the shuffle seed of the voting epoch stay fixed.
 So the block reads the same signers, even across the epoch step.
 
-From Izar, `Execution.slotPaymentReleased_of_packed_singles` (`Consensus/Proofs/ForkChoice/ProposerPayment.lean`) needs neither the inclusion premise nor an aggregator.
+From Izar, `Execution.slotPaymentReleased_of_packed_singles` (`Consensus/Proofs/SingleVotePayment.lean`) needs neither the inclusion premise nor an aggregator.
 `AnchoredEpoch.included_of_packed_singles` gives the inclusion, under the conditions of [Inactivity leak](#inactivity-leak) for Izar.
 So the proposer's choice and order of votes, and that each vote fits, are assumptions there too.
 It also assumes that no two votes in one proposer's list have different data with one data root.

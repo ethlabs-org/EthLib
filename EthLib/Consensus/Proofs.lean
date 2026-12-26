@@ -359,6 +359,7 @@ public import EthLib.Consensus.Proofs.HonestSlotAggregate
 public import EthLib.Consensus.Proofs.OnChainAggregate
 public import EthLib.Consensus.Proofs.OnChainAggregateStore
 public import EthLib.Consensus.Proofs.SingleVoteInclusion
+public import EthLib.Consensus.Proofs.SingleVotePayment
 public import EthLib.Consensus.Proofs.VoteInclusion
 public import EthLib.Consensus.Proofs.HonestValidator
 public import EthLib.Consensus.Proofs.HonestXmssSigner
