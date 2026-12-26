@@ -60,6 +60,10 @@ PQ-FORK.md gives the shares of dishonest stake that the premises allow.
 - Added: `Run.coreOmittedAt_le_nonExitOmitted`, in `CoreWindow.lean`.
 - Removed: `nonExitOmittedFour`, `turnoverNext` and the lemmas that bound the omissions of the orbit too. Use `nonExitOmitted` with `Run.coreOmittedAt_le_nonExitOmitted` for the window to `c + 3`, and `Run.coreOmitted_le_four` for the window to `c + 4`.
 
+### Removed: a bound on rises that nothing reads
+
+- Removed: `effectiveRise_le_pq_credits`, in `Proofs/Transition/EffectiveRiseCredits.lean`. The charge for keys with a partial due was its intended reader and does not need it. Within depth 4, `pinDue_bridge_allocation` bounds each admission or displacement of such a key by its positive fall, before the bridge weights it. So a rise makes no positive charge. `effectiveRise_le_pq` remains as the general bound on rises, without the refinement for landed consolidations and processed deposits.
+
 ### Removed: fast confirmation charges that nothing reads
 
 No theorem outside these groups used them, and no remaining statement changes.
