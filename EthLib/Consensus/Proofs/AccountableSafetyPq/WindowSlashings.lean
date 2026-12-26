@@ -846,59 +846,6 @@ theorem block_rewardEvents_high {f : Fork} (pq : .pq ≤ f) {checks : SignatureC
     rw [processAttestation_balance_high pq computed high]
     exact Nat.sub_self _
 
-/-- The base reward at the floor grows with the balance. -/
-theorem balanceRewardAt_mono {T b b' : Nat} (le : b ≤ b') :
-    balanceRewardAt preset T b ≤ balanceRewardAt preset T b' :=
-  Nat.mul_le_mul_right _ (Nat.div_le_div_right le)
-
-/-- The base rewards of some balances are at most the base reward of their sum. -/
-theorem sum_balanceRewardAt_le {ι : Type} (M : Finset ι) (b : ι → Nat) (T : Nat) :
-    ∑ j ∈ M, balanceRewardAt preset T (b j) ≤ balanceRewardAt preset T (∑ j ∈ M, b j) := by
-  unfold balanceRewardAt
-  rw [← Finset.sum_mul]
-  exact Nat.mul_le_mul_right _ (DirectSafety.Apriori.Internal.sum_div_le M b _)
-
-/-- A list of flags weighs at most the ring weights of its set's members and orbit. -/
-theorem flagSumOf_ringWeight_le {fork : Fork} (U : Nat) (c o : Nat → Nat)
-    (set : AttestingSet preset) (count : Nat) (p : EpochParticipation preset fork) :
-    flagSumOf (ringWeight U c o set) count p ≤
-      (∑ j ∈ (set.members.map (·.toNat)).toFinset, c j +
-          (U - 1) * ∑ j ∈ (set.orbit.data.toList.map (·.toNat)).toFinset, o j) *
-        flagWeightTotal fork := by
-  refine (flagSumOf_le _ count p).trans (Nat.mul_le_mul_right _ ?_)
-  have finset (g : Nat → Nat) : ((List.range count).map g).sum =
-      ∑ j ∈ Finset.range count, g j := by
-    simp [Finset.sum, Finset.range, Multiset.range]
-  rw [finset]
-  have indicator (l : List Nat) (g : Nat → Nat) :
-      ∑ j ∈ Finset.range count, (if j ∈ l then g j else 0) ≤ ∑ j ∈ l.toFinset, g j := by
-    rw [← Finset.sum_filter]
-    exact Finset.sum_le_sum_of_subset fun j member =>
-      List.mem_toFinset.mpr (Finset.mem_filter.mp member).2
-  unfold ringWeight
-  rw [Finset.sum_add_distrib, Finset.mul_sum]
-  refine Nat.add_le_add (indicator _ c) ?_
-  calc ∑ j ∈ Finset.range count,
-        (if j ∈ set.orbit.data.toList.map (·.toNat) then (U - 1) * o j else 0)
-      ≤ ∑ j ∈ (set.orbit.data.toList.map (·.toNat)).toFinset, (U - 1) * o j :=
-        indicator _ (fun j => (U - 1) * o j)
-    _ = _ := le_refl _
-
-/-- The ring weight of an epoch's set weighs a list at most its members' and orbit's weights. -/
-theorem flagSumOf_ringBase_le {fork : Fork} (pq : .pq ≤ fork) (U : Nat) (c : Nat → Nat)
-    (o : Epoch → Nat → Nat) (s : BeaconState preset fork) (epoch : Epoch) (count : Nat)
-    (p : EpochParticipation preset fork) {set : AttestingSet preset}
-    (read : getAttestingSet s pq epoch = .ok set) :
-    flagSumOf (ringBase U c o s epoch) count p ≤
-      (∑ j ∈ (set.members.map (·.toNat)).toFinset, c j +
-          (U - 1) * ∑ j ∈ (set.orbit.data.toList.map (·.toNat)).toFinset, o epoch j) *
-        flagWeightTotal fork := by
-  have same : ringBase U c o s epoch = ringWeight U c (o epoch) set := by
-    funext j
-    simp only [ringBase, dite_eq_left pq, read]
-  rw [same]
-  exact flagSumOf_ringWeight_le U c (o epoch) set count p
-
 /-- A heavier weight weighs a list of flags at least as much. -/
 theorem flagSumOf_mono_base {fork : Fork} {low high : Nat → Nat}
     (le : ∀ j, low j ≤ high j) (count : Nat) (participation : EpochParticipation preset fork) :
@@ -1229,6 +1176,60 @@ theorem slot_ring_step {z w : ForkedBeaconState preset}
     (fun same j => ringBase_le_of_set
       (fun pq' => (kept.sameEpoch (UInt64.toNat_inj.mp same)).1.getAttestingSet_eq pq' _)
       hc (ho _) j)
+
+
+/-- The base reward at the floor grows with the balance. -/
+theorem balanceRewardAt_mono {T b b' : Nat} (le : b ≤ b') :
+    balanceRewardAt preset T b ≤ balanceRewardAt preset T b' :=
+  Nat.mul_le_mul_right _ (Nat.div_le_div_right le)
+
+/-- The base rewards of some balances are at most the base reward of their sum. -/
+theorem sum_balanceRewardAt_le {ι : Type} (M : Finset ι) (b : ι → Nat) (T : Nat) :
+    ∑ j ∈ M, balanceRewardAt preset T (b j) ≤ balanceRewardAt preset T (∑ j ∈ M, b j) := by
+  unfold balanceRewardAt
+  rw [← Finset.sum_mul]
+  exact Nat.mul_le_mul_right _ (DirectSafety.Apriori.Internal.sum_div_le M b _)
+
+/-- A list of flags weighs at most the ring weights of its set's members and orbit. -/
+theorem flagSumOf_ringWeight_le {fork : Fork} (U : Nat) (c o : Nat → Nat)
+    (set : AttestingSet preset) (count : Nat) (p : EpochParticipation preset fork) :
+    flagSumOf (ringWeight U c o set) count p ≤
+      (∑ j ∈ (set.members.map (·.toNat)).toFinset, c j +
+          (U - 1) * ∑ j ∈ (set.orbit.data.toList.map (·.toNat)).toFinset, o j) *
+        flagWeightTotal fork := by
+  refine (flagSumOf_le _ count p).trans (Nat.mul_le_mul_right _ ?_)
+  have finset (g : Nat → Nat) : ((List.range count).map g).sum =
+      ∑ j ∈ Finset.range count, g j := by
+    simp [Finset.sum, Finset.range, Multiset.range]
+  rw [finset]
+  have indicator (l : List Nat) (g : Nat → Nat) :
+      ∑ j ∈ Finset.range count, (if j ∈ l then g j else 0) ≤ ∑ j ∈ l.toFinset, g j := by
+    rw [← Finset.sum_filter]
+    exact Finset.sum_le_sum_of_subset fun j member =>
+      List.mem_toFinset.mpr (Finset.mem_filter.mp member).2
+  unfold ringWeight
+  rw [Finset.sum_add_distrib, Finset.mul_sum]
+  refine Nat.add_le_add (indicator _ c) ?_
+  calc ∑ j ∈ Finset.range count,
+        (if j ∈ set.orbit.data.toList.map (·.toNat) then (U - 1) * o j else 0)
+      ≤ ∑ j ∈ (set.orbit.data.toList.map (·.toNat)).toFinset, (U - 1) * o j :=
+        indicator _ (fun j => (U - 1) * o j)
+    _ = _ := le_refl _
+
+/-- The ring weight of an epoch's set weighs a list at most its members' and orbit's weights. -/
+theorem flagSumOf_ringBase_le {fork : Fork} (pq : .pq ≤ fork) (U : Nat) (c : Nat → Nat)
+    (o : Epoch → Nat → Nat) (s : BeaconState preset fork) (epoch : Epoch) (count : Nat)
+    (p : EpochParticipation preset fork) {set : AttestingSet preset}
+    (read : getAttestingSet s pq epoch = .ok set) :
+    flagSumOf (ringBase U c o s epoch) count p ≤
+      (∑ j ∈ (set.members.map (·.toNat)).toFinset, c j +
+          (U - 1) * ∑ j ∈ (set.orbit.data.toList.map (·.toNat)).toFinset, o epoch j) *
+        flagWeightTotal fork := by
+  have same : ringBase U c o s epoch = ringWeight U c (o epoch) set := by
+    funext j
+    simp only [ringBase, dite_eq_left pq, read]
+  rw [same]
+  exact flagSumOf_ringWeight_le U c (o epoch) set count p
 
 end EthLib.Consensus
 
