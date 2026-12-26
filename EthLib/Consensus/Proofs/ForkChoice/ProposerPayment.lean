@@ -485,8 +485,8 @@ theorem Execution.slotPaymentReleased_of_included_votes
   have altair : .altair ≤ endFork := Nat.le_trans (by decide) gloas
   -- Wherever the vote is included, its target flag is in the previous epoch's list at the end.
   have registered := inside_of_slotEpochFlags (unflagged i member)
-  obtain ⟨flags, found, set⟩ := run.targetFlag_of_included_of_registered apart same altair
-    following.symm.le target (included i member) registered
+  obtain ⟨flags, found, set⟩ := run.hasTargetFlag_of_included apart same altair
+    following.symm.le target (included i member)
   have inside := Nat.lt_of_lt_of_le registered (registryGrows_of_chainSteps run.chainSteps)
   have earlier : computeEpochAtSlot preset slot ≠ getCurrentEpoch middle :=
     UInt64.ne_of_lt (UInt64.lt_iff_toNat_lt.mpr following.le)

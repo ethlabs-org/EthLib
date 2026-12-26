@@ -18,6 +18,13 @@ It now holds for a last state at every fork from Capella, also when the upgrade 
 - Added: `withdrawalAddress_of_chainSteps` (same file). Along any chain, a validator keeps the address that its withdrawals pay, if it has an execution credential or the chain starts from Izar on.
 - Added: `recordKept_advanceSlot`, in `Consensus/Proofs/Transition/BoundKeySteps.lean`. From Izar, a slot keeps the position, the key and the execution address of each validator.
 
+### Changed: an included vote sets its flag without a premise on the registry
+
+A block checks each vote, and that check accepts only signers in the registry.
+So a voter is in the registry when a block includes its vote, which is all the proof needs.
+
+- Renamed: `Run.targetFlag_of_included_of_registered` is now `Run.hasTargetFlag_of_included`, in `Consensus/Proofs/Transition/IncludedJustification.lean`. It drops the premise `registered`, so a caller drops the argument.
+
 ### Changed: the payload committees name only validators at Izar too
 
 On a run, each member of a payload timeliness committee in the state is a validator of the registry.
@@ -88,7 +95,7 @@ From PQ the quorum reads the attesting set of the epoch after the slot, not the 
 
 - Removed: the premise `early` of `advanceSlot_paymentRelease_iff` and `Run.slotPaymentReleased_of_quorum`, in `Consensus/Proofs/ProposerPayment.lean`. A caller drops the argument.
 - Removed: the premise `beforePq` of `Execution.slotPaymentReleased_of_headAtDeadline`, `Execution.slotPaymentReleased_of_synchronous_proposal` and `Execution.slotPaymentReleased_of_included_votes`, in `Consensus/Proofs/ForkChoice/ProposerPayment.lean`. A caller drops the argument.
-- Added: `Run.targetFlag_of_included_of_registered`, in `Consensus/Proofs/Transition/IncludedJustification.lean`. It gives the target flag of an included vote at every fork from Altair, for a voter in the registry at the start of the run.
+- Added: `Run.hasTargetFlag_of_included`, in `Consensus/Proofs/Transition/IncludedJustification.lean`. It gives the target flag of an included vote at every fork from Altair.
 - Changed: `inside_of_slotEpochFlags`, in `Consensus/Proofs/PaymentWeight.lean`, is now public.
 
 ### Added: the members of a slot's committees read whenever the committees do

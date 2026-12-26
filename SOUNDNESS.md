@@ -14213,9 +14213,8 @@ It takes a nonzero participation byte for each voter at the end of the run.
 Each voter must start with no flags for the proposal epoch.
 A block of the run must include that voter's attestation to the root that the last state reads for the proposal epoch.
 The authenticity and committee assumptions still apply to every vote of that epoch by a tracked voter in the run.
-`Run.targetFlag_of_included_of_registered` (`Consensus/Proofs/Transition/IncludedJustification.lean`) gives the target flag on a run that stays on one fork from Altair on.
-It asks that the voter is in the registry at the start of the run, which the premise on the starting flags gives.
-Before PQ, `Run.targetFlag_of_included` (same file) needs no such premise, and it also gives that the voter is active in the target epoch.
+`Run.hasTargetFlag_of_included` (`Consensus/Proofs/Transition/IncludedJustification.lean`) gives the target flag on a run that stays on one fork from Altair on.
+Before PQ, `Run.targetFlag_of_included` (same file) also gives that the voter is active in the target epoch.
 The target epoch must still be current or previous at the last state.
 If the block includes the vote in the proposal epoch, the epoch step copies the flag to the previous epoch's list.
 If a block of the following epoch first includes the vote, the vote sets the flag in that list directly.

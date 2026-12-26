@@ -59,11 +59,11 @@ private theorem processBlock_targetFlag {fork : Fork}
     -- The attesters of the vote, read at the state before the block, are `attesters`.
     (attestersOk : getAttestingIndices state attestation = .ok attesters)
     -- The voter is among its attesters at the state before the block.
-    {voter : ValidatorIndex} (member : voter ∈ attesters)
-    -- The voter is in the registry before the block.
-    (inside : voter.toNat < state.validators.data.size) :
-    -- The target epoch is the epoch of the slot of the vote.
-    attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot ∧
+    {voter : ValidatorIndex} (member : voter ∈ attesters) :
+    -- The voter is in the registry after the block: the check of the vote accepts no other signer.
+    voter.toNat < after.validators.data.size ∧
+      -- The target epoch is the epoch of the slot of the vote.
+      attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot ∧
       -- The state reads a root of the epoch.
       ∃ root, getBlockRoot state attestation.data.target.epoch = .ok root ∧
         -- A vote that names it sets the voter's target flag.
@@ -123,7 +123,17 @@ private theorem processBlock_targetFlag {fork : Fork}
         UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega))]
       omega
   obtain ⟨blockRoot, blockRootOk⟩ := getAttestationParticipationFlagIndices_rootOk run.earnedOk
-  refine ⟨run.slotEpochOk, blockRoot, ?_, fun same => ?_⟩
+  -- The later attestations, the rest of the operations and the sync aggregate keep each flag.
+  have kept := laws.trans tail (BlockRun.syncedStep_of BlockCredits.FlagKeeps laws.refl
+    (fun _ ok => laws.processSyncAggregate ok) blockRun)
+  -- The check of the vote names only validators, and no step after it shrinks the registry.
+  have signer : voter.toNat < mid.validators.data.size := by
+    obtain ⟨_, namedOk, indices⟩ := getAttestingIndices_of_getIndexedAttestation run.indexedOk
+    rw [run.attestersOk, Except.ok.injEq, sameAttesters] at namedOk
+    subst namedOk
+    exact isValidIndexedAttestation_lt_size run.validOk voter (by rw [indices]; simpa using member)
+  have bound := Nat.lt_of_lt_of_le (midSteps.1 ▸ signer) attestedFrame.registryGrows
+  refine ⟨Nat.lt_of_lt_of_le bound kept.1, run.slotEpochOk, blockRoot, ?_, fun same => ?_⟩
   · -- The state before the block has the slot and the roots of the state of the attestation.
     unfold getBlockRoot at blockRootOk ⊢
     simpa only [getBlockRootAtSlot_congr midSlot (midSteps.2.blockRoots.trans
@@ -135,12 +145,7 @@ private theorem processBlock_targetFlag {fork : Fork}
   rw [midEpoch] at written
   have nextFlag := run.targetFlag_of_earned earned (sameAttesters ▸ member)
   rw [← written] at nextFlag
-  -- The later attestations, the rest of the operations and the sync aggregate keep that flag.
   have held := foldlM_processAttestation_targetFlag altair _ voter.toNat laterOk nextFlag
-  have kept := laws.trans tail (BlockRun.syncedStep_of BlockCredits.FlagKeeps laws.refl
-    (fun _ ok => laws.processSyncAggregate ok) blockRun)
-  have bound := Nat.lt_of_lt_of_le inside (Nat.le_trans headFrame.registryGrows
-    attestedFrame.registryGrows)
   exact targetFlagAt_iff.mpr (kept.2 altair _ _ _ bound (targetFlagAt_iff.mp held))
 
 /-! ## Target flags through the following epoch -/
@@ -303,9 +308,8 @@ theorem Run.active_of_included {first last : ForkedBeaconState preset}
     Run.fork_eq_of_same_epoch post (by rw [afterEpoch, beforeEpoch])
   -- The block reads the voter as active in the epoch of the vote, which is the target epoch.
   have activeBefore := mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk attests
-  obtain ⟨voteEpoch, -⟩ := processBlock_targetFlag apart processed (sameFork ▸ altair) listed
+  obtain ⟨-, voteEpoch, -⟩ := processBlock_targetFlag apart processed (sameFork ▸ altair) listed
     attestersOk attests
-    (lt_size_of_mem_getActiveValidatorIndices (.of_lt (sameFork ▸ early) before) activeBefore)
   rw [← voteEpoch, target] at activeBefore
   -- The voter stays active in the epoch until the last state.
   have fixed : getCurrentEpoch last.state ≤ activityFixedEpoch before :=
@@ -344,9 +348,7 @@ private theorem Run.targetFlag_of_block {first last : ForkedBeaconState preset}
     -- The attesters of the vote, read before the block, are `attesters`.
     (attestersOk : getAttestingIndices before attestation = .ok attesters)
     -- The voter is among them.
-    {voter : ValidatorIndex} (attests : voter ∈ attesters)
-    -- The voter is in the registry before the block.
-    (inside : voter.toNat < before.validators.data.size) :
+    {voter : ValidatorIndex} (attests : voter ∈ attesters) :
     -- The target epoch is the epoch of the slot of the vote, and it has started.
     epoch = computeEpochAtSlot preset attestation.data.slot ∧ epoch ≤ getCurrentEpoch before ∧
       -- At the end of the run, the voter's target flag is set in the list for that epoch.
@@ -358,8 +360,8 @@ private theorem Run.targetFlag_of_block {first last : ForkedBeaconState preset}
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     exact blockRun.processedOk
   -- The block sets the flag if the target root agrees with its own history.
-  obtain ⟨voteEpoch, blockRoot, read, flagIf⟩ := processBlock_targetFlag apart processed
-    (Nat.le_trans altair stays) listed attestersOk attests inside
+  obtain ⟨inside, voteEpoch, blockRoot, read, flagIf⟩ := processBlock_targetFlag apart processed
+    (Nat.le_trans altair stays) listed attestersOk attests
   rw [target] at voteEpoch read flagIf
   dsimp only at voteEpoch read flagIf
   have started : epoch ≤ getCurrentEpoch before := by
@@ -374,20 +376,15 @@ private theorem Run.targetFlag_of_block {first last : ForkedBeaconState preset}
   have eq := run.records_unique ⟨_, run.last_mem, finalRead⟩
     ⟨_, Run.mem_states_of_contains contained, recorded⟩
   -- The flag persists through the rest of the run.
-  have step := (Step.block engine signed due ok).chainStep
   have afterEpoch : getCurrentEpoch blockAfter = getCurrentEpoch before := by
     simp only [getCurrentEpoch, processBlock_slot processed]
   refine ⟨voteEpoch, started, ?_⟩
   apply TargetFlagAt.of_run post stays altair (afterEpoch.symm ▸ started) recent
-    (Nat.lt_of_lt_of_le inside step.registryGrows)
+    inside
   simpa only [afterEpoch] using flagIf eq
 
-/-- On one fork, an included vote of a registered voter for a recent epoch root gives its flag.
-
-It has no activity conclusion, so it holds at every fork from Altair.
-
-The voter must be in the registry at the start of the run. -/
-theorem Run.targetFlag_of_included_of_registered {first last : ForkedBeaconState preset}
+/-- On one fork from Altair, an included vote for a recent epoch root gives the voter its flag. -/
+theorem Run.hasTargetFlag_of_included {first last : ForkedBeaconState preset}
     -- The seed lookahead leaves room in the buffer of RANDAO mixes.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- The run stays on one fork.
@@ -399,17 +396,14 @@ theorem Run.targetFlag_of_included_of_registered {first last : ForkedBeaconState
     -- The last state reads the target root at the first slot of the epoch.
     {root : Root} (rootOk : getBlockRoot last.state epoch = .ok root)
     -- A block of this run includes the voter's attestation for the target.
-    {voter : ValidatorIndex} (included : run.IncludesTargetVote { epoch, root } voter)
-    -- The voter is in the registry at the start of the run.
-    (registered : voter.toNat < first.state.validators.data.size) :
+    {voter : ValidatorIndex} (included : run.IncludesTargetVote { epoch, root } voter) :
     -- Its target flag is set in the list for that epoch.
     TargetFlagAt (recentParticipation last.state altair
       (epoch == getCurrentEpoch last.state)) voter.toNat := by
   obtain ⟨fork, before, blockAfter, engine, signed, due, ok, contained, attestation, listed,
     target, attesters, attestersOk, attests⟩ := included
-  obtain ⟨pre, -, -⟩ := run.contains_split _ contained
   exact (run.targetFlag_of_block apart same altair recent rootOk contained listed target attestersOk
-    attests (Nat.lt_of_lt_of_le registered (registryGrows_of_chainSteps pre.chainSteps))).2.2
+    attests).2.2
 
 /-- On one fork before PQ, an included vote for a recent epoch root gives a voter and its flag. -/
 theorem Run.targetFlag_of_included {first last : ForkedBeaconState preset}
@@ -438,11 +432,10 @@ theorem Run.targetFlag_of_included {first last : ForkedBeaconState preset}
   have stays : last.fork ≤ fork := same.symm ▸ fork_le_of_chainSteps pre.chainSteps
   have blockEarly : fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps
     ((Run.nil.snoc (Step.block engine signed due ok)).append post).chainSteps) early
-  -- The block reads the voter as active in the epoch of the vote, so it is in the registry.
+  -- The block reads the voter as active in the epoch of the vote.
   have active := mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk attests
   obtain ⟨voteEpoch, started, flagged⟩ := run.targetFlag_of_block apart same altair recent rootOk
     contained listed target attestersOk attests
-    (lt_size_of_mem_getActiveValidatorIndices (.of_lt blockEarly before) active)
   rw [← voteEpoch] at active
   -- Activity in the target epoch persists through the rest of the run.
   have step := (Step.block engine signed due ok).chainStep
@@ -519,14 +512,8 @@ theorem Run.counted_of_included {first last : ForkedBeaconState preset}
       participating active (unslashed voter member) flagged)
   · have pq : .pq ≤ last.fork := Nat.le_of_not_lt early
     have weighed := core pq voter member
-    -- The voter is in the last registry, and a run within one epoch from PQ adds no validator.
-    obtain ⟨_, found, -⟩ := Option.map_eq_some_iff.mp (unslashed voter member)
-    have registered : voter.toNat < first.state.validators.data.size := by
-      rw [← run.validators_size_of_same_epoch (Nat.le_trans (by decide) (same ▸ pq))
-        sameEpoch.symm]
-      exact (Array.getElem?_eq_some_iff.mp found).1
-    have flagged := run.targetFlag_of_included_of_registered apart same altair (Nat.le_succ _)
-      rootOk (included voter member) registered
+    have flagged := run.hasTargetFlag_of_included apart same altair (Nat.le_succ _) rootOk
+      (included voter member)
     rw [beq_self_eq_true] at flagged
     simp only [justificationTargetIndices, pq, ↓reduceDIte, bind_ok_iff] at computed
     obtain ⟨targets, targetsOk, attestingSet, setOk, filtered⟩ := computed
