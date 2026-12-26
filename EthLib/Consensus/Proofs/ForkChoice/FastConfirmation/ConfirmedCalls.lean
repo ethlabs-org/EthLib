@@ -107,7 +107,9 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
         RunUpdateFallWithin config checks source fall) ∧
       -- From PQ the omission bound already includes exits; before PQ only near exits count.
       --
-      -- The reserve of each later window is an assumption on the run too.
+      -- The reserve of the later windows is an assumption on the run too.
+      --
+      -- Only windows that hold a whole epoch pay it.
       (∀ x ∈ J, ∀ m (referenceSlot finish : Slot), limit ≤ (e.world m).time →
         UpToDate config checks sources (e.world m).time ((e.world m).view x)
           ((e.world m).state x) →
@@ -2077,7 +2079,7 @@ theorem walk_holds [DecidablePred (· ∈ J)]
   -- The range of the adversary and its committees.
   have lower := reached.parentsBelow anchorLe (ctx.absent u ctx.caller n nBound)
     after.confirmedRoot block parent blockFound (Store.block_ok_iff.mp parentOk)
-  obtain ⟨startSlot, firstLe, startLe, startEpochLe, rangeOk⟩ :=
+  obtain ⟨startSlot, firstLe, startLe, startEpochLe, -, rangeOk⟩ :=
     Store.adversaryRange_start slotOk blockOk parentOk firstOk lastOk lower adversaryOk
   obtain ⟨weight, equivocation, -, equivocationOk⟩ :=
     Store.computeAdversarialWeight_eq_ok rangeOk
@@ -2087,8 +2089,8 @@ theorem walk_holds [DecidablePred (· ∈ J)]
       (Store.countedMembers source participants) J
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100 := by
     by_cases ordered : startSlot ≤ last
-    · exact ⟨by norm_num, le_trans (Nat.le_add_right _ _)
-        (reserve startSlot last participants firstLe ordered lastLe participantsOk)⟩
+    · exact ⟨by norm_num,
+        (reserve startSlot last participants firstLe ordered lastLe participantsOk).1⟩
     · have empty : last < startSlot := by
         rw [UInt64.lt_iff_toNat_lt]
         rw [UInt64.le_iff_toNat_le] at ordered

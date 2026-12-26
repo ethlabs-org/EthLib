@@ -7233,11 +7233,15 @@ The step derives them through `Execution.sourceWindowReadsAbove_of_sourceOnParen
 They do not include the head read at each rollover (`CallRolloverRead`).
 The step derives it through `Execution.callRolloverRead_or_evidence`, up to a collision of two honest stores or `HistoricalDirectSafetyEvidence`.
 For each walked member they assume `MemberObligations`.
-That is the member's margin over its committee weight, which pays for the drift of each later window, and the reserve of each later window.
-That reserve is `exitReserveNear`, the active source stake already scheduled to exit within three epochs, not `exitReserve`.
-Under `Preset.SeedLookaheadAtLeastThree`, `Execution.receiverWindowExitsNear_of_sourceOnParentChain` bounds each near receiver's exits by it.
+One part is the member's margin over its committee weight, which pays for the drift of each later window.
+The other part is a condition on windows of the caller's store, which end by a later store's last slot (`SourceWindowReserveWith`).
+Each such window keeps its dishonest stake within the threshold share, and only a window that holds a whole epoch pays a reserve too.
+Before PQ that reserve is `exitReserveNear`, the active source stake already scheduled to exit within three epochs, not `exitReserve`.
+Before PQ, under `Preset.SeedLookaheadAtLeastThree`, `Execution.receiverWindowExitsNear_of_sourceOnParentChain` bounds each near receiver's exits by `exitReserveNear`.
 An exit that starts at the source's epoch or later lands at least `MAX_SEED_LOOKAHEAD + 1` epochs after it.
 The near window reaches three epochs past the source, so the proof needs a lookahead of three to keep each such exit out of it.
+From PQ the reserve is `nonExitOmitted`, which bounds the core stake that the near window omits, exits included.
+`Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` proves that bound from the four run bounds that `MemberObligations` assumes.
 The margin's drift bound, `WindowMarginDriftNear`, compares the source's stakes with those of a near receiver's justified state.
 Outside the call step it remains an assumption on the run; the call step derives it below.
 It asks the bound only of the receivers that the proof reads, for every pair of honest sets.

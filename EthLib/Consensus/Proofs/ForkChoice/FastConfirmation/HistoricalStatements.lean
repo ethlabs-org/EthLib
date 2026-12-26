@@ -385,16 +385,22 @@ An assumption on the run: the rule does not check the Byzantine stake of later w
 
 It buys each later window's margin over its adversary.
 
-The reserve is the charge for exits.
+The reserve is the charge for the counted stake that a later store no longer counts.
 
-At the near exit reserve a theorem bounds those exits, so they are not assumed.
+Only a window that holds a whole epoch pays it.
 
-On minimal at the near exit reserve, it fails at full churn of exits, even with no adversary. -/
+The proof needs the charge only for a receiver whose window from the parent holds a whole epoch.
+
+Then the window that pays holds the whole epoch after the parent's.
+
+For other receivers the larger of one increment and the counted stake bounds the weight.
+
+At the reserve that `MemberObligations` passes a theorem bounds that stake, so it is not assumed. -/
 def SourceWindowReserveWith (store : Store preset fork) (head : Root)
     (source : BeaconState preset fork) (first last : Slot) (reserve : ℕ) : Prop :=
   ∀ low high participants, first ≤ low → low ≤ high → high ≤ last →
     store.getCommitteesBetweenSlots config head low high = .ok participants →
-    -- Each window's Byzantine stake plus half the reserve is within its threshold share.
+    -- Each window's Byzantine stake is within its threshold share.
     --
     -- That share is of the window's counted stake:
     --
@@ -404,13 +410,21 @@ def SourceWindowReserveWith (store : Store preset fork) (head : Root)
     --
     -- Stakes are the source state's balances.
     100 * stake (fun v => balanceAt source v.toNat)
-        {v ∈ Store.countedMembers source participants | v ∉ J} +
-      50 * reserve ≤ config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
-        stake (fun v => balanceAt source v.toNat) (Store.countedMembers source participants)
+        {v ∈ Store.countedMembers source participants | v ∉ J} ≤
+      config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
+        stake (fun v => balanceAt source v.toNat) (Store.countedMembers source participants) ∧
+    -- A window that holds a whole epoch also fits half the reserve in that share.
+    (isFullValidatorSetCovered preset low high = .ok true →
+      100 * stake (fun v => balanceAt source v.toNat)
+          {v ∈ Store.countedMembers source participants | v ∉ J} +
+        50 * reserve ≤ config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
+          stake (fun v => balanceAt source v.toNat) (Store.countedMembers source participants))
 
 /-- Each nonempty window of the head between the two slots has little Byzantine stake.
 
-Its Byzantine stake plus half the exit reserve is within the threshold share of its counted stake.
+Its Byzantine stake is within the threshold share of its counted stake.
+
+In a window that holds a whole epoch, that stake plus half the exit reserve is within the share.
 
 Stakes are the source state's balances of the window's members that the store counts there. -/
 def SourceWindowReserve (store : Store preset fork) (head : Root)

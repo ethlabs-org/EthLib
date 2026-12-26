@@ -292,8 +292,9 @@ new: coreTurnoverNext source + 2 · (opening + churn + 2 · departed + fall)
 
 ### How much dishonest stake the premises allow
 
-**In this epoch, dishonest stake spread evenly over the slots may reach between about 23.4% and 24.8% of the core.**
-That takes the joint target count of the last part of this section.
+**In this epoch, dishonest stake spread evenly over the slots may reach about 24.7% to 24.8% of the core.**
+That takes the joint target count and the whole-epoch window reserve of the last two parts of this section.
+It counts those two premises only.
 The shares of the target count before it are those of `TargetCountBounds`, whose last slot allowed between about 17.4% and 20.0%.
 The figures here are for mainnet epoch 498,453 (25 December 2026), with Izar's rules applied to its validators.
 They are arithmetic from the Lean definitions, not Lean results.
@@ -393,6 +394,34 @@ The headlines have other conditions, and in other runs those can be the limit.
 
 In the first row a call with too few votes for the target allows 24.66%.
 Dishonest members that sit in few slots gain less, since the window reserve limits each slot.
+
+**Only a window that holds a whole epoch pays the reserve.**
+`SourceWindowReserveWith` charged the reserve on every window, single slots included.
+
+```text
+old: each window:                         100 · dishonest + 50 · reserve ≤ 25 · counted
+new: each window:                         100 · dishonest ≤ 25 · counted
+     each window that holds a whole epoch: 100 · dishonest + 50 · reserve ≤ 25 · counted
+```
+
+The reserve pays for core stake that a later store may no longer count.
+The proof needs it only if the receiver's window from the parent holds a whole epoch.
+Otherwise the larger of one increment and the counted stake bounds the weight of that window, and no allowance enters.
+With a whole epoch, the window that pays runs from the adversary's first slot to the end of the epoch after the parent's.
+The adversary's range starts by the first slot of that epoch, so the window holds all of it (`reserve_window_covered`).
+The old premise gives both lines of the new one, so no run is lost and every conclusion stays the same.
+
+The same illustration, with the joint bound in both columns.
+These figures come from the target count and the window reserve alone, for this epoch and dishonest stake spread evenly:
+
+| This epoch's own queues | Reserve on every window | Reserve on whole epochs | The limit now |
+|---|---|---|---|
+| Empty entry carry | 24.84% | 24.84% | the target count |
+| Tied validators wait, carry 5,573 ETH | about 23.4% to 23.65% | about 24.76% to 24.78% | the target count |
+| Largest entry carry, 11,907 ETH | about 22.0% to 22.2% | about 24.69% to 24.70% | the target count |
+
+A call with too few votes for the target allows 24.66%, 24.52% and 24.37% in these rows.
+A window shorter than an epoch still allows at most 25%, so a single slot does too.
 
 ## The call pays for what balances can move
 
