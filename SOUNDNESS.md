@@ -6440,6 +6440,37 @@ The theorem does not construct a network execution across a fork upgrade, and an
 Honest votes at their deadlines in the next epoch then have source `(e, C)` and target the next boundary block.
 Synchrony alone supplies neither a whole epoch of common heads nor a proposer with room.
 
+From Izar no aggregator joins votes, so the theorems above on inclusion do not apply.
+`SingleVoteCoverage.included` (`Consensus/Proofs/SingleVoteInclusion.lean`) gives `Run.IncludesTargetVote` there, for a run at the tag `.pq` of the complete Izar state.
+Each covered voter sends its vote at its deadline, and it reaches an honest proposer within one network delay instead of two.
+The anchored epoch, the first sender of a block and the slot that the run records are as above.
+
+`CollectsVotes` says what the proposer does.
+It computes the state for its block from the parent state in its store, and the run applies the block on that state.
+It has one list of votes for the block, and the body holds what `computeBlockAttestations` gives for that list.
+`PacksSingleVote` adds that a vote that reached the proposer is in a front part of the list that fits the block.
+The front part must fit the caps on signatures, on different data and on signatures of orbit members.
+The proposer's choice and order of votes, and that a vote fits in the block, are assumptions.
+The guide's order of priority does not guarantee them.
+The vote must have one committee and one signature, as gossip requires of a single attestation.
+
+The collector groups votes by the root of their data, so two data with one root can share a group.
+The theorem keeps that case in its conclusion: `VoteDataCollision` names such a pair in the list of one proposal.
+That the collector takes the vote is proved, not assumed (`collectCheck_of_isSingleOf`).
+The voter's store read the vote with a valid signature on the boundary state, and the chain keeps the committees, the signing domain and the key up to the block.
+`SingleVoteRoom` lists what the theorem asks of the preset and the chain: mainnet and minimal meet its conditions on the preset.
+It asks that the attesting sets of the first state name validators of its registry, each once, which the upgrade to Izar and every later run give.
+
+`AnchoredEpoch.included_of_packed_singles` (same file) covers the votes of one slot, whose block may be in the next epoch.
+For a run into the next epoch, it also asks that the boundary state has two equal justified checkpoints if it is in one of the first two epochs.
+Those epochs end without justification, so a block of the next epoch would otherwise ask for another source than the vote names.
+Every run from genesis meets that (`Run.justifiedEarly`).
+Until the last slot of the run, honest stores must also hold nonzero state roots, and no two of them may hold different blocks at one root.
+Within one epoch the anchored epoch already gives both.
+`SingleVoteCoverage.next_source` (same file) rules out the collision and gives the source of the next epoch's votes.
+It needs no premise that blocks include the votes.
+The covered voters must still be unslashed members of the core with two thirds of its stake, and each epoch must be anchored.
+
 ### Fast confirmation rule
 
 `Consensus/ForkChoice/FastConfirmation.lean` holds the fast confirmation rule of [arXiv 2405.00549v4](https://arxiv.org/abs/2405.00549v4).
@@ -9249,6 +9280,7 @@ The run may hold any other blocks, which keep the flags; it needs no honest prop
 A block accepts an attestation only when its source is the justified checkpoint that the state holds for its target epoch.
 The attesters of the last slot of `e` are not included in `e`, so the voters must hold two thirds without them, as above.
 Before Izar, for an anchored epoch, `VoteCoverage.included` gives the inclusion hypothesis under the delivery, aggregation, proposal and chain conditions of [Inactivity leak](#inactivity-leak).
+From Izar, `SingleVoteCoverage.included` gives it under the conditions listed there, without an aggregator.
 
 `Run.finalized_of_included` (same file) chains two such epochs `e` and `e + 1`, the first half of Part 3 of [#6516](https://github.com/ethereum/EthLib/issues/6516).
 The run of `e + 1` starts at the state after the slot step that ends `e`.

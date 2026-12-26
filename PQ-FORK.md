@@ -456,6 +456,32 @@ It assumes that all up-to-date honest heads of that epoch descend from one block
 The rule is the same at Izar, and the theorem needs no new premise.
 The run stays in the epoch of the vote, so no epoch step writes over the attesting set that gives the vote's committee.
 
+### Honest votes reach a block without aggregators
+
+Before Izar, `VoteCoverage.included` and `AnchoredEpoch.included_of_packed_votes` (`Proofs/VoteInclusion.lean`) show that honest votes reach a block.
+They join BLS aggregates, so they stop before Izar on purpose: Izar has no aggregators, and each vote travels alone.
+`SingleVoteCoverage.included` and `AnchoredEpoch.included_of_packed_singles` (`Proofs/SingleVoteInclusion.lean`) replace them at the tag `.pq`.
+A vote then reaches the proposer in one network delay instead of two.
+
+**The proposer's choice and order of votes, and that a vote fits in the block, are assumptions.**
+The definition `PacksSingleVote` states them, and the guide's order of priority does not guarantee them.
+The guide leaves out a vote that earns its voter no new flag.
+Earlier votes with 16 different data can also block a later one.
+On mainnet a slot has 256 seats, so the 896 signatures that full slashings leave cover the votes of three slots, if the caps on data and on orbit signatures allow it.
+
+`compute_block_attestations` groups votes by the root of their data.
+So the theorems have a second outcome: two votes in one proposer's list have different data with the same root.
+Only the result on the next epoch's source excludes that case, with a premise.
+
+A vote of epoch 1 in a block of epoch 2 needs one more fact.
+Epochs 0 and 1 end without justification, so the state must start with two equal justified checkpoints, as every run from genesis has.
+Otherwise the block asks for another source than the vote names.
+The theorem on one slot takes that as a premise; the others stay within one epoch and need none.
+
+| Izar theorem | premise it no longer needs | what stays |
+| --- | --- | --- |
+| `SingleVoteCoverage.next_source` | that blocks include the votes, `included` | the anchored epochs, and unslashed core members with two thirds of the core's stake |
+
 ### The payload committees name only validators
 
 `Run.ptcMembersInside` (`Proofs/Transition/PtcMembers.lean`) holds at every fork from Gloas.
