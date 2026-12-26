@@ -893,4 +893,53 @@ theorem withdrawable_frozen {g x y : ForkedBeaconState preset}
     · exact congrArg UInt64.toNat
         (run.slashed_withdrawable_eq_of_assigned caps i v w found read hv assigned).2
 
+/-! ## What a source rises by after its booking -/
+
+/-- The replay of two runs one after the other is the two replays one after the other. -/
+theorem _root_.EthLib.Consensus.Run.balanceEvents_append {x m y : ForkedBeaconState preset}
+    (pre : Run config checks x m) (rest : Run config checks m y) (high : Nat)
+    {one two : List (BalanceEvent preset)} (first : pre.balanceEvents high = .ok one)
+    (second : rest.balanceEvents high = .ok two) :
+    (pre.append rest).balanceEvents high = .ok (one ++ two) := by
+  induction rest generalizing two with
+  | nil =>
+    simp only [Run.balanceEvents, pure, Except.pure, Except.ok.injEq] at second
+    subst second
+    simpa [Run.append] using first
+  | @snoc mid last rest step ih =>
+    simp only [Run.balanceEvents, bind_ok_iff] at second
+    obtain ⟨prior, priorOk, added⟩ := second
+    have whole := ih priorOk
+    split at added
+    · rename_i selected
+      simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at added
+      obtain ⟨events, eventsOk, rfl⟩ := added
+      simp [Run.balanceEvents, Run.append, whole, selected, eventsOk, bind, Except.bind, pure,
+        Except.pure]
+    · rename_i selected
+      simp only [pure, Except.pure, Except.ok.injEq] at added
+      subst added
+      simp [Run.balanceEvents, Run.append, whole, selected, bind, Except.bind, pure, Except.pure]
+
+/-- **From PQ, a position's effective balance rises after an intermediate state by at most its
+credits, one band and its opening surplus.**
+
+The credits are those of the run up to the intermediate state and those after it. -/
+theorem effective_rise {x a u : ForkedBeaconState preset} (pre : Run config checks x a)
+    (tail : Run config checks a u) (pq : .pq ≤ x.fork) (bands : preset.IncrementWithinUpwardBand)
+    {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    {one two : List (BalanceEvent preset)} (first : pre.balanceEvents high = .ok one)
+    (second : tail.balanceEvents high = .ok two) {i : Nat}
+    (inside : i < x.state.validators.data.size) :
+    effectiveAt u i ≤ effectiveAt a i + credits i one + credits i two + preset.upwardBand +
+      surplus preset (pointAt x i) := by
+  have pqA : .pq ≤ a.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+  have toU := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
+  have insideA := Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
+  obtain ⟨a₁, le₁, path₁⟩ := run_balancePath pre pq (by omega) first i inside
+  obtain ⟨a₂, le₂, path₂⟩ := run_balancePath tail pqA cover second i insideA
+  have rise := rise_from_any_start bands path₁ path₂
+  simp only [pointAt] at rise
+  omega
+
 end EthLib.Consensus.DirectSafety
