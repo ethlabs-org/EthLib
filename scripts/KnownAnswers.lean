@@ -26,6 +26,7 @@ import EthLib.Networking.Snappy.Block
 import KnownAnswers.Common
 import KnownAnswers.FuluNetworking
 import KnownAnswers.Reftests
+import KnownAnswers.Scenarios
 import KnownAnswers.UnitTests
 
 /-!
@@ -1312,7 +1313,8 @@ public def main (args : List String) : IO UInt32 := do
       ("izar-ssz-static", KnownAnswers.izarSszStatic root),
       ("izar-ws-period", KnownAnswers.izarWsPeriod root),
       ("izar-fulu-networking", KnownAnswers.FuluNetworking.family root),
-      ("izar-unit-tests", KnownAnswers.UnitTests.family root)] do
+      ("izar-unit-tests", KnownAnswers.UnitTests.family root),
+      ("izar-scenarios", KnownAnswers.Scenarios.family root)] do
     -- Every family runs, also after one that disagrees.
     let agrees ← KnownAnswers.report name family
     ok := ok && agrees

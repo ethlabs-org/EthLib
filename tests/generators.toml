@@ -81,6 +81,12 @@ version = "ethereum/consensus-specs df787fc2e, package eth-consensus-specs 1.7.4
 source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/izar_unittest_vectors.py and izar_unittest_inputs.py"
 imports = ["eth_consensus_specs", "pytest", "snappy"]
 
+[generators."izar pyspec, EthLib test functions"]
+computes = "the Python specifications of ethereum/consensus-specs, with only the data columns that the node holds replaced, run by pytest with --reftests on test functions that EthLib wrote, with the verification of BLS and XMSS signatures on"
+version = "ethereum/consensus-specs df787fc2e, package eth-consensus-specs 1.7.4, py-lean-pq 0.26.0, with the libraries of its uv.lock"
+source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/scenarios"
+imports = ["eth_consensus_specs", "eth_utils"]
+
 [generators."pq pyspec Heze registrations"]
 computes = "the Heze Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its tests of the two PQ registration requests"
 version = "ethlabs-org/consensus-specs pq-orbit 9950691c4, with the libraries of its uv.lock"
@@ -392,6 +398,10 @@ generator = "izar pyspec reference tests"
 [[directories."tests/consensus/pq"]]
 cases = ["pyspec/*/*/*/*/unittests/**", "unittests/**"]
 generator = "izar pyspec unit tests, recorded"
+
+[[directories."tests/consensus/pq"]]
+cases = ["scenarios/**"]
+generator = "izar pyspec, EthLib test functions"
 
 [[directories."tests/consensus/light_client"]]
 cases = ["**"]

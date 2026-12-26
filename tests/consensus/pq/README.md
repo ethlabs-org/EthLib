@@ -299,6 +299,56 @@ At Izar it gives Izar's layouts of `Validator`, `Builder` and `SingleAttestation
 Python callers can't ask those exports for Izar's containers yet.
 Those exports reject the names `pq` and `izar`, since Izar is still a draft.
 
+## Scenarios that EthLib adds at df787fc2e
+
+`scenarios/` holds cases of rules that the specification's own tests leave out.
+The test functions of `generator/scenarios/` run on the specification at `df787fc2e`.
+They change no rule of it, and replace only the request for data columns, which the specification leaves to the node.
+Each expected value is an answer of the specification, or a verdict that a test states and the specification must give.
+No script imports EthLib.
+`scripts/KnownAnswers/Scenarios.lean` runs them in the family `izar-scenarios`.
+The `checks` of a step are compared as in a reference test.
+
+### Data columns before a payload
+
+`fork_choice/payload_columns/`, for Gloas, Heze and Izar, tests `is_data_available` in `on_execution_payload_envelope`.
+The specification leaves open how a node gets the columns, and by default its Python answers with no column.
+The vectors of its own tests keep that default, so none of them reaches the check of a column.
+
+Here the block has two blobs, and the node samples eight columns, which the custody functions select from one node ID.
+A step gives the envelope, the indices to sample in `sampled` and the columns that the node holds in `columns`.
+The request for the columns raises when one to sample is not held, as the specification asks.
+
+| Case | The columns that the node holds | Verdict |
+| --- | --- | --- |
+| `every_sampled_column` | the eight that it samples | accepted |
+| `one_column_missing` | seven of the eight, and another valid column | rejected |
+| `one_wrong_proof` | the fourth has the first cell's proof for its second cell | rejected |
+| `one_cell_short` | the fifth lacks the cell and the proof of the second blob | rejected |
+| `one_column_of_another_block` | the first is a valid column of another block | rejected |
+| `one_column_names_another_block` | the last has the right cells and names another block | accepted |
+| `wrong_proof_outside_the_sample` | the eight, and a column outside the sample with a wrong proof | accepted |
+
+A rejected envelope comes again with every column, and is then accepted, so nothing else rejected it.
+After each step the head has the status empty or full.
+`is_data_available` does not compare the block root of a column with the root that it asked for.
+So `one_column_names_another_block` is accepted.
+That says nothing of how a node asks its peers for columns, or of the gossip rules for them.
+
+### How the scenarios were produced
+
+In a checkout of `df787fc2e`, with `$ETHLIB` the root of an EthLib checkout and `$OUT` an empty directory:
+
+```bash
+make build
+tests=tests/core/pyspec/eth_consensus_specs/test
+ln -s "$ETHLIB/tests/consensus/pq/generator/scenarios" "$tests/ethlib_scenarios"
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal \
+  --reftests --reftests-output="$OUT" "$tests/ethlib_scenarios"
+```
+
+Then copy `$OUT/minimal` to `scenarios/minimal`; two runs give the same bytes.
+
 ## XMSS cases of py-lean-pq 0.26.0
 
 `general/izar/xmss/` comes from py-lean-pq 0.26.0, which is built from leanVM `5693a0f899bf77f02e59c567e88c8ac22302555a` (`bindings-v0.26.0`).
