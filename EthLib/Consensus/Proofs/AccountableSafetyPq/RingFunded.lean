@@ -1272,4 +1272,87 @@ theorem creditsAtOf_consolidations (j : Nat) (events : List (BalanceEvent preset
     · simp [h, ih]
     · simp [h, ih]
 
+/-! ## The budget of the sources, one term of `fundedWithin` at a time -/
+
+/-- A list of calls summed by index, over any indices, is at most its whole sum. -/
+theorem sum_index_le (S : Finset Nat) (f : IndexedDepartureCall preset config → Nat) :
+    ∀ calls : List (IndexedDepartureCall preset config),
+      ∑ j ∈ S, ((calls.filter fun c => decide (c.index = some j)).map f).sum ≤ (calls.map f).sum
+  | [] => by simp
+  | c :: rest => by
+    have ih := sum_index_le S f rest
+    have expand : ∀ j, (((c :: rest).filter fun c' => decide (c'.index = some j)).map f).sum =
+        (if c.index = some j then f c else 0) +
+          ((rest.filter fun c' => decide (c'.index = some j)).map f).sum := by
+      intro j
+      by_cases h : c.index = some j <;> simp [List.filter_cons, h]
+    have one : ∑ j ∈ S, (if c.index = some j then f c else 0) ≤ f c := by
+      cases h : c.index with
+      | none => simp
+      | some a =>
+        simp only [Option.some.injEq]
+        rw [Finset.sum_ite_eq]
+        split <;> omega
+    simp only [expand, Finset.sum_add_distrib, List.map_cons, List.sum_cons]
+    omega
+
+/-- **The opening surpluses of any positions are at most the surplus that `x` shows.** -/
+theorem surplus_sum_le {x : ForkedBeaconState preset} (px : .pq ≤ x.fork)
+    (matched : BalancesMatch x.state) (S : Finset Nat) :
+    ∑ j ∈ S, openingSurplusAt x j ≤ (stakeSeen config x px).surplus := by
+  have value : (stakeSeen config x px).surplus = ∑ i ∈ Finset.range x.state.validators.data.size,
+      surplus preset (pointAt x i) := rfl
+  have izar : .izar ≤ x.fork := Nat.le_trans (by decide) px
+  have opening : ∀ j, openingSurplusAt x j = surplus preset (pointAt x j) := fun j => by
+    simp [openingSurplusAt, izar]
+  rw [value]
+  simp only [opening]
+  apply Finset.sum_le_sum_of_ne_zero
+  intro j _ positive
+  refine Finset.mem_range.mpr (Nat.lt_of_not_le fun beyond => positive ?_)
+  have outside : x.state.balances.data.size ≤ j := by rw [matched]; exact beyond
+  simp [surplus, pointAt, actualBalanceAt, Array.getElem?_eq_none outside]
+
+/-- The entries of the queue at `x` that `queuedBy W` counts. -/
+def queuedEntries (x : ForkedBeaconState preset) (px : .pq ≤ x.fork) (W : Nat) :
+    List PendingConsolidation :=
+  (x.state.pendingConsolidations (Nat.le_trans (by decide) px)).data.toList.filter fun entry =>
+    (x.state.validators.data[entry.sourceIndex.toNat]?).any fun v =>
+      decide (v.withdrawableEpoch.toNat ≤ (getCurrentEpoch x.state).toNat + W)
+
+/-- **The reserves of the sources that `queuedBy W` counts, at any positions, are at most
+`queuedBy W`, when the queue names each source once.** -/
+theorem queued_sum_le {x : ForkedBeaconState preset} (px : .pq ≤ x.fork) (W : Nat)
+    (nodup : ((x.state.pendingConsolidations (Nat.le_trans (by decide) px)).data.toList.map
+      (·.sourceIndex.toNat)).Nodup) (S : Finset Nat) :
+    ∑ j ∈ S, (if j ∈ (queuedEntries x px W).map (·.sourceIndex.toNat) then reserveAt x j
+      else 0) ≤ (stakeSeen config x px).queuedBy W := by
+  have value : (stakeSeen config x px).queuedBy W =
+      ((queuedEntries x px W).map fun entry => reserveAt x entry.sourceIndex.toNat).sum := rfl
+  have nodupQ : ((queuedEntries x px W).map (·.sourceIndex.toNat)).Nodup :=
+    nodup.sublist (List.filter_sublist.map _)
+  have whole := List.sum_toFinset (reserveAt x) nodupQ
+  rw [List.map_map] at whole
+  rw [value]
+  calc ∑ j ∈ S, (if j ∈ (queuedEntries x px W).map (·.sourceIndex.toNat) then reserveAt x j
+        else 0)
+      ≤ ∑ j ∈ ((queuedEntries x px W).map (·.sourceIndex.toNat)).toFinset,
+          (if j ∈ (queuedEntries x px W).map (·.sourceIndex.toNat) then reserveAt x j
+            else 0) := by
+        apply Finset.sum_le_sum_of_ne_zero
+        intro j _ positive
+        by_cases inside : j ∈ (queuedEntries x px W).map (·.sourceIndex.toNat)
+        · exact List.mem_toFinset.mpr inside
+        · simp [inside] at positive
+    _ = ∑ j ∈ ((queuedEntries x px W).map (·.sourceIndex.toNat)).toFinset, reserveAt x j :=
+        Finset.sum_congr rfl fun j member => by simp [List.mem_toFinset.mp member]
+    _ = _ := whole
+
+/-- The epochs that the landing calls can use are at most those that `landedWithin` reads. -/
+theorem landed_epochs_le (high now delay L e : Nat) :
+    high + 1 - delay + 1 - max (now + 1 + L) (e + 1) ≤
+      high + 1 - now + 1 - (max e (now + 1 + L) + delay - now) := by
+  simp only [Nat.max_def]
+  split <;> split <;> omega
+
 end EthLib.Consensus.DirectSafety
