@@ -764,6 +764,88 @@ theorem block_rewards_le_flags_base {f : Fork} (pq : .pq ≤ f) {checks : Signat
     _ ≤ R2 := paidFlags
 
 
+/-- From PQ, an attestation raises no balance past the 64-bit positions.
+
+It raises only the proposer's balance, and a proposer is a 64-bit index. -/
+theorem processAttestation_balance_high {f : Fork} (pq : .pq ≤ f) {checks : SignatureChecks}
+    {s t : BeaconState preset f} {att : Attestation preset f} {parent : Slot}
+    (ok : processAttestation config checks s parent att = .ok t) {i : Nat} (high : 2 ^ 64 ≤ i) :
+    actualBalanceAt ⟨f, t⟩ i = actualBalanceAt ⟨f, s⟩ i := by
+  have altair : .altair ≤ f := Nat.le_trans (by decide) pq
+  rw [processAttestation_of_altair altair] at ok
+  obtain ⟨updated, proposer, reward, raised, raisedOk, written⟩ :=
+    processAttestationAltair_writes ok
+  have one := actualBalanceAt_increaseBalance raisedOk i
+  have apart : proposer.toNat ≠ i := by
+    have := proposer.toNat_lt
+    omega
+  simp only [apart, ↓reduceIte, Nat.add_zero] at one
+  have kept : (setEpochParticipation s (att.data.target.epoch == getCurrentEpoch s)
+      updated).balances = s.balances := by
+    unfold setEpochParticipation
+    split <;> rfl
+  have balances : t.balances = raised.balances := by rw [written]
+  simp only [actualBalanceAt] at one ⊢
+  rw [kept] at one
+  rw [balances]
+  exact one
+
+open DirectSafety in
+/-- **From PQ, a block's reward events credit no position past the 64-bit ones.**
+
+They are its attestations' proposer rewards. -/
+theorem block_rewardEvents_high {f : Fork} (pq : .pq ≤ f) {checks : SignatureChecks}
+    (gloas : .glamsterdam ≤ f) (engine : ExecutionEngine preset f) {s : BeaconState preset f}
+    (block : BeaconBlock preset f) {post : BalanceReplay preset f}
+    (ok : gloasBlockBalanceReplay (config := config) (checks := checks) gloas engine s block =
+      .ok post) :
+    ∀ e ∈ post.2, e.source = .rewards → ∀ i, 2 ^ 64 ≤ i → StakeFall.creditAt i e = 0 := by
+  simp only [gloasBlockBalanceReplay, bind_ok_iff] at ok
+  obtain ⟨paid, paidOk, headed, headedOk, executed, executedOk, randao, randaoOk, voted,
+    votedOk, proposed, proposedOk, attested, attestedOk, rewarded, rewardedOk, rest⟩ := ok
+  have notEarly : ¬ f < .izar := fun izar => Nat.not_lt_of_le pq (Nat.lt_trans izar (by decide))
+  simp only [notEarly, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at rest
+  subst rest
+  simp only [carryBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at headedOk randaoOk
+  obtain ⟨headedState, headerOk, rfl⟩ := headedOk
+  obtain ⟨randaoState, revealOk, rfl⟩ := randaoOk
+  simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at executedOk
+  obtain ⟨⟨wCredit, wDebit⟩, -, executedState, executionOk, rfl⟩ := executedOk
+  have notHeze : ¬ f < .hegota := Nat.not_lt_of_le (Nat.le_trans (by decide) pq)
+  simp only [notHeze, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at votedOk
+  subst votedOk
+  obtain ⟨-, addedP, splitP, sourcesP⟩ := recordFold_rel .slashings _ _ (fun _ _ => True)
+    (fun _ => trivial) (fun _ _ => trivial) (fun _ _ _ _ => trivial) _ proposedOk
+  obtain ⟨-, addedA, splitA, sourcesA⟩ := recordFold_rel .slashings _ _ (fun _ _ => True)
+    (fun _ => trivial) (fun _ _ => trivial) (fun _ _ _ _ => trivial) _ attestedOk
+  have quiet : ∀ e ∈ attested.2, e.source ≠ .rewards := by
+    intro e member
+    rw [splitA, splitP] at member
+    simp only [List.mem_append] at member
+    rcases member with ((parentEv | withdrawal) | slashing) | slashing
+    · rcases parentBalanceReplay_sources paidOk e parentEv with none | excess
+      · cases none
+      · rw [excess]; decide
+    · simp only [List.mem_singleton] at withdrawal
+      subst withdrawal
+      simp
+    · rw [sourcesP e slashing]; decide
+    · rw [sourcesA e slashing]; decide
+  refine foldlM_ok_invariant
+    (fun p : BalanceReplay preset f => ∀ e ∈ p.2, e.source = .rewards →
+      ∀ i, 2 ^ 64 ≤ i → StakeFall.creditAt i e = 0)
+    (fun p att p' prior step => ?_) (fun e member source => absurd source (quiet e member))
+    rewardedOk
+  simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at step
+  obtain ⟨⟨credit, debit⟩, -, after, computed, rfl⟩ := step
+  intro e member source i high
+  rcases List.mem_append.mp member with old | new
+  · exact prior e old source i high
+  · obtain rfl := List.mem_singleton.mp new
+    simp only [StakeFall.creditAt]
+    rw [processAttestation_balance_high pq computed high]
+    exact Nat.sub_self _
+
 /-- A heavier weight weighs a list of flags at least as much. -/
 theorem flagSumOf_mono_base {fork : Fork} {low high : Nat → Nat}
     (le : ∀ j, low j ≤ high j) (count : Nat) (participation : EpochParticipation preset fork) :
@@ -1218,5 +1300,116 @@ theorem Run.proposerCredits_le_ring {x y : ForkedBeaconState preset}
     show Step.blockRewardCredits S (Step.slot ok) * 448 + _ ≤ _
     rw [show Step.blockRewardCredits S (Step.slot ok) = 0 from rfl, Nat.zero_mul, Nat.zero_add]
     exact drop
+
+/-! ## The reward credits of a run lie at its 64-bit positions -/
+
+/-- The rewards pass credits no position past the 64-bit ones.
+
+Each reward raises the balance of one validator index. -/
+theorem replayRewards_rewardEvents_high {f : Fork} {pass : BeaconState preset f}
+    {rewarded : BalanceReplay preset f}
+    (ok : replayRewards (config := config) (pass, []) = .ok rewarded) :
+    ∀ e ∈ rewarded.2, e.source = .rewards → ∀ i, 2 ^ 64 ≤ i → StakeFall.creditAt i e = 0 := by
+  refine replayRewards_induction (config := config)
+    (fun p : BalanceReplay preset f => ∀ e ∈ p.2, e.source = .rewards →
+      ∀ i, 2 ^ 64 ≤ i → StakeFall.creditAt i e = 0)
+    (fun {pre post index reward} prior ok' => ?_)
+    (fun {source pre post index penalty} penalty prior ok' => ?_) (by simp) ok
+  · simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok'
+    obtain ⟨_, _, after, afterOk, rfl⟩ := ok'
+    intro e member source i high
+    rcases List.mem_append.mp member with old | new
+    · exact prior e old source i high
+    · obtain rfl := List.mem_singleton.mp new
+      simp only [StakeFall.creditAt]
+      have apart : index.toNat ≠ i := by
+        have := index.toNat_lt
+        omega
+      rw [actualBalanceAt_increaseBalance (liftAccessor_ok.mp afterOk) i]
+      simp [apart]
+  · simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok'
+    obtain ⟨_, _, after, afterOk, rfl⟩ := ok'
+    intro e member source' i high
+    rcases List.mem_append.mp member with old | new
+    · exact prior e old source' i high
+    · obtain rfl := List.mem_singleton.mp new
+      rcases penalty with same | same <;> rw [same] at source' <;> cases source'
+
+/-- **From PQ, the reward events of a run credit no position past the 64-bit ones.** -/
+theorem Run.rewardEvents_high {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (pq : .pq ≤ x.fork) {high : Nat} {events : List (BalanceEvent preset)}
+    (replayed : run.balanceEvents high = .ok events) :
+    ∀ e ∈ events, e.source = .rewards → ∀ i, 2 ^ 64 ≤ i → StakeFall.creditAt i e = 0 := by
+  induction run generalizing events with
+  | nil =>
+    cases replayed
+    simp
+  | @snoc m z pre step ih =>
+    have forkM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨earlier, earlierOk, last⟩ := replayed
+    have prior := ih earlierOk
+    split at last
+    swap
+    · simp only [pure, Except.pure, Except.ok.injEq] at last
+      subst last
+      exact prior
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at last
+    obtain ⟨added, addedOk, rfl⟩ := last
+    have fresh : ∀ e ∈ added, e.source = .rewards → ∀ i, 2 ^ 64 ≤ i →
+        StakeFall.creditAt i e = 0 := by
+      cases step with
+      | @block f s t engine signed due ok =>
+        have gloas : .glamsterdam ≤ f := Nat.le_trans (by decide) forkM
+        exact block_rewardEvents_high forkM gloas engine signed.message
+          (Step.balanceEvents_block_gloas gloas addedOk)
+      | slot ok =>
+        rcases slot_events_pq ok forkM addedOk with
+          rfl | ⟨cached, post, cachedOk, replayOk, rfl, -⟩
+        · simp
+        · have altair : .altair ≤ m.fork := Nat.le_trans (by decide) forkM
+          obtain ⟨just, pass, rewarded, later, -, -, rewardedOk, split, laterSources, -⟩ :=
+            epochReplay_events altair (epochBalanceReplay_trace replayOk)
+          intro e member source i high
+          rw [split] at member
+          rcases List.mem_append.mp member with early | late
+          · exact replayRewards_rewardEvents_high rewardedOk e early source i high
+          · rcases laterSources e late with s | s | s | ⟨_, s⟩ <;> rw [s] at source <;>
+              cases source
+    intro e member source i high
+    rcases List.mem_append.mp member with old | new
+    · exact prior e old source i high
+    · exact fresh e new source i high
+
+open Apriori.Internal in
+/-- **The reward credits of some events are their reward credits at the 64-bit positions.**
+
+It holds when no reward event credits a position past them. -/
+theorem creditsOf_rewards_le {events : List (BalanceEvent preset)}
+    (high : ∀ e ∈ events, e.source = .rewards → ∀ i, 2 ^ 64 ≤ i →
+      StakeFall.creditAt i e = 0) :
+    creditsOf .rewards events ≤
+      ∑ j ∈ Finset.range (2 ^ 64), (events.map (rewardCredit j)).sum := by
+  rw [sum_rewardCredit_eq]
+  induction events with
+  | nil => simp [creditsOf]
+  | cons e rest ih =>
+    have tail := ih fun e' member => high e' (.tail _ member)
+    simp only [creditsOf, List.map_cons, List.sum_cons, List.filter_cons] at tail ⊢
+    by_cases source : e.source = .rewards
+    · simp only [source, ↓reduceIte, decide_true, List.map_cons, List.sum_cons]
+      refine Nat.add_le_add ?_ tail
+      unfold BalanceEvent.credits
+      calc ∑ i ∈ Finset.range e.after.state.balances.data.size, StakeFall.creditAt i e
+          = ∑ i ∈ (Finset.range e.after.state.balances.data.size).filter (· < 2 ^ 64),
+              StakeFall.creditAt i e := by
+            refine (Finset.sum_filter_of_ne fun i _ positive => ?_).symm
+            exact Nat.lt_of_not_le fun beyond => positive (high e (.head _) source i beyond)
+        _ ≤ ∑ i ∈ Finset.range (2 ^ 64), StakeFall.creditAt i e :=
+            Finset.sum_le_sum_of_subset fun i member => by
+              simp only [Finset.mem_filter, Finset.mem_range] at member ⊢
+              exact member.2
+    · simp only [source, ↓reduceIte, decide_false, Nat.zero_add]
+      exact tail
 
 end EthLib.Consensus.DirectSafety
