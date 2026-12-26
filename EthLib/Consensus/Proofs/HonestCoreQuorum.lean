@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.CoreDisplacement
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreChain
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinKeyPath
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreReserves
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowCapacity
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
 /-!
@@ -406,7 +407,9 @@ theorem stake_le_sdiff_add_card {w : ValidatorIndex → Nat} {M : Nat} (bounded 
 
 So their distinct members are at most `slotCommitteeMembers`'s size.
 
-Committees with no member read no shuffle, so then `slotCommitteeMembers` can fail. -/
+Committees with no member read no shuffle, so then `slotCommitteeMembers` can fail.
+
+`committees_card_le_slotCommitteeMembers_of_preset` rules that out on mainnet. -/
 theorem committees_card_le_slotCommitteeMembers {state : BeaconState preset fork}
     {committees : List (Array ValidatorIndex)}
     (read : (List.range (getCommitteeCountPerSlot state (getCurrentEpoch state)).toNat).mapM
@@ -430,6 +433,29 @@ theorem committees_card_le_slotCommitteeMembers {state : BeaconState preset fork
     apply le_of_eq
     rw [List.length_flatMap, Array.size_flatten, ← Array.sum_toList, Array.toList_map]
     simp
+
+/-- For a preset within the shuffle's limits, the committees have at most the slot's member count.
+
+This is `committees_card_le_slotCommitteeMembers` without its empty case.
+
+Mainnet and minimal meet both limits, so a caller there needs no further premise. -/
+theorem committees_card_le_slotCommitteeMembers_of_preset
+    -- The shuffle runs at most 256 rounds.
+    (rounds : preset.SHUFFLE_ROUND_COUNT.toNat ≤ 256)
+    -- An epoch has at most `2 ^ 40` slots.
+    (slots : preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 40)
+    {state : BeaconState preset fork} {committees : List (Array ValidatorIndex)}
+    -- Every committee of the state's slot reads.
+    (read : (List.range (getCommitteeCountPerSlot state (getCurrentEpoch state)).toNat).mapM
+      (fun position => getBeaconCommittee state state.slot position.toUInt64) = .ok committees) :
+    -- The members of the slot read, and the committees have at most that many distinct members.
+    ∃ members, slotCommitteeMembers state state.slot = .ok members ∧
+      (committees.flatMap Array.toList).toFinset.card ≤ members.size := by
+  rcases committees_card_le_slotCommitteeMembers read with empty | found
+  · obtain ⟨arr, arrOk⟩ := slotCommitteeMembers_ok_of_reads (slot := state.slot) rounds slots
+      (mapM_ok_of_mem read)
+    exact ⟨arr, arrOk, by rw [empty, Finset.card_empty]; exact Nat.zero_le _⟩
+  · exact found
 
 /-- **The quorum at a later state, from a margin at an earlier one.**
 
