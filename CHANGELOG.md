@@ -18,6 +18,13 @@ It now holds for a last state at every fork from Capella, also when the upgrade 
 - Added: `withdrawalAddress_of_chainSteps` (same file). Along any chain, a validator keeps the address that its withdrawals pay, if it has an execution credential or the chain starts from Izar on.
 - Added: `recordKept_advanceSlot`, in `Consensus/Proofs/Transition/BoundKeySteps.lean`. From Izar, a slot keeps the position, the key and the execution address of each validator.
 
+### Added: a vote that the Izar collector groups is in the block
+
+An honest proposer groups the votes it received by their data, and builds one attestation from each group.
+Each grouped vote is then in an attestation of the block, and the state reads its attester there.
+
+- Added: `CollectedGroups.exists_attestation`, in `Consensus/Proofs/HonestBlockAttestations.lean`. The attestation also passes the committee check, and its indexed form is valid.
+
 ### Changed: an attester duty keeps its committee count at Izar too
 
 A validator reads its duty on one state, and a node checks its vote on another.
