@@ -5965,6 +5965,12 @@ The run premises that the theorem before Gloas also takes stay premises:
 The conclusion is `(the conclusion before Gloas) ∨ PinSlashOver (e := e) g limit margin u events i ∨ LegacyKeyCollision pre.legacyKeys`.
 The collision alternative is there for the reason above, and [the slashed-core alternative](#the-slashed-core-alternative) is the pin's.
 
+The headlines from PQ do not take four premises of the theorem before Gloas, which follow from the others:
+- `forkWindow`: no later consensus fork exists from PQ (`Config.lt_nextConsensusFork_of_pq`);
+- `confirmationEpoch`: the anchor's epoch is past `IZAR_FORK_EPOCH` and before the first call's, so that one is at least two;
+- `slots`: `weights` asks for slots longer than one millisecond;
+- `minLookahead`: `ringWindow` fixes the lookahead at one epoch.
+
 `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet` and `…_pq_minimal` fix the preset and the configuration and drop `ringWindow`, `pqFits`, `weights` and `stakeFits`.
 Their other preset and configuration facts stay premises, as in the theorem before Gloas.
 
@@ -8183,11 +8189,13 @@ The `heldAdvance` headlines take this structure in place of `windowsRead` ([L3](
 | `depositBudget` | each run from the anchor state to a held honest state is within the deposit budget (`Run.DepositBudget`) | open: the specification does not cap the deposits of a run, as before PQ |
 | `charged` | on each such run, each block's orbit charge is within the step's orbit bound (`Run.PqBlocksCharged`) | open; `Run.pqBlocksCharged_of_floored` proves it on each run that meets its inputs, under `TotalActiveFloor` after each block ([below](#the-orbit-charge-of-held-runs-follows-from-the-active-floor)) |
 | `epochsOpen` | `PqEpochsOpen` up to the horizon, from each held state and each of its chain witnesses | open (see [the PQ run supply bound](#the-pq-run-supply-bound-is-open)). Previously one chosen `ChainWitness` per held state had to satisfy `PqEpochsOpen`; now every `ChainWitness` of that state must, for the same counts up to the same horizon. It also gives `Run.PqSupplyOpenAtEnds` on the ancestry run |
-| `stores`, `fresh`, `consensus`, `checksBls`, `covers`, `inclusion`, `activationIncrement` | the honest stores start at the anchor with the BLS checks, the anchor header is fresh, and the facts `Run.chainHolds_of_inputs` reads | `Store.ForwardReachableWith.anchor` with the headline's `anchored` and `initial`; the headline's anchor premises; `blockStep_covers_pqMainnet` and the preset facts on mainnet. The headlines take the whole structure as one premise and construct none of its fields. A caller can construct `stores` from `anchored` and `initial`, and `fresh` from the anchor premises. `blockStep_covers_pqMainnet` (`Transition/Totality/ChainRun.lean`) gives `covers` only for `BlockLimits.mainnet`, `BlockStep.pqMainnet`, `RunStart.mainnet startEpoch`, `2 ^ 57` and 1894 epochs, not for an arbitrary `limits`. The standalone `Store.Reachable.chainHolds_of_blockState_pqMainnet` still takes `reachable`, `imported` and `fresh` |
+| `covers`, `activationIncrement` | the step covers the limits of a block, and the increment is at most the least balance to activate | `blockStep_covers_pqMainnet` (`Transition/Totality/ChainRun.lean`) gives `covers` only for `BlockLimits.mainnet`, `BlockStep.pqMainnet`, `RunStart.mainnet startEpoch`, `2 ^ 57` and 1894 epochs, not for an arbitrary `limits`; the preset gives `activationIncrement` |
 | `conditions : ChainConditions` | the bounds of the chain | on mainnet, `chainConditions_pqMainnet` (`Transition/Totality/ChainRun.lean`) proves it only for `start = RunStart.mainnet startEpoch`, `step = BlockStep.pqMainnet`, `budget = 2 ^ 57`, `epochs = 1894` and `lastEpoch = startEpoch + 1894`, with `startEpoch ≤ 2 ^ 40`; the other fields must then hold at those same parameters. No producer on minimal |
 | `orbit` | `SLOTS_PER_EPOCH ≤ ORBIT_SIZE` | `orbitFillsSlots_mainnet`, `_minimal` |
-| `delays : config.UpgradeDelayFits` | an input of the chain law, which `ChainHolds.of_advanceSlotAcross` asks at every slot that ends at PQ, with or without an upgrade | `Config.upgradeDelayFits_mainnet` and `Config.upgradeDelayFits_minimal` (`Transition/PqUnqueuedExit.lean`), so it costs nothing on the shipped presets |
-| `projection`, `slashingsNonzero` | the SSZ projection and the slashings-vector instance that the chain law reads, as fields | the instances of `Proofs/Containers/State.lean` on mainnet and minimal |
+| `projection` | the SSZ projection that the chain law reads | the instances of `Proofs/Containers/State.lean` on mainnet and minimal |
+
+The advance also reads `HeldHeadAdvanceSetting`, which is no premise of a headline: each of its fields follows from the headline's other premises.
+It holds `slashingsNonzero` (from `vector`), `delays`, `params`, `inclusion` (from `delay`), `checksBls` (by definition, since a headline fixes `.bls`), `consensus` (from `pq`), `stores` (from `anchored` and `initial`) and `fresh` (from `anchorHeader` and `anchorSlot`).
 
 `HeldHeadAdvanceInputs.chainWitness` derives each held state's `ChainWitness`, which the field `chain` assumed before.
 It gives a witness only for a held state within the horizon, while `chain` gave one for every held state; but the epoch clause of `chain` said nothing beyond the horizon, and `advance` reads only states within it.
@@ -8205,8 +8213,7 @@ These fields of `HeldHeadAdvanceInputs` stay named, and no task plans to dischar
 - `depositBudget`: the specification does not cap the deposits of a run, as before PQ.
 - `anchorChain` is an assumption on the anchor, like `room`. A corollary for anchors reached from genesis is possible, but no task is filed for it.
 - `epochsOpen` stays named here, as an input for each chain witness of a held state and each count up to the horizon. Its supply input is not derived from the run: pq-orbit-swarm task 124 gave an arithmetic obstruction at three numerical bounds, and derivability and reachability stay open ([entry](#the-pq-run-supply-bound-is-open)).
-- The preset facts `projection`, `slashingsNonzero`, `orbit`, `delays`, `inclusion`, `activationIncrement` and `consensus` are fields so that the structure covers any preset. Each holds on mainnet and minimal: the instances of `Proofs/Containers/State.lean`, `orbitFillsSlots_mainnet` and `_minimal`, `Config.upgradeDelayFits_mainnet` and `_minimal` (`Transition/PqUnqueuedExit.lean`), `decide` for `inclusion` and `activationIncrement` on each preset, and `decide` for `consensus` at `.pq`.
-- `checksBls`, `stores` and `fresh` describe the execution that the theorem is about. Its stores verify with the BLS checks and start at the anchor, whose state is at the slot of its latest block header.
+- The preset facts `projection`, `orbit` and `activationIncrement` are fields so that the structure covers any preset. Each holds on mainnet and minimal: the instances of `Proofs/Containers/State.lean`, `orbitFillsSlots_mainnet` and `_minimal`, and `Preset.increment_le_minActivationBalance_mainnet` and `_minimal`.
 
 `conditions` and `covers` are the chain's parameters, discharged on mainnet at fixed parameters (table above), with no producer on minimal.
 
@@ -8384,8 +8391,8 @@ So the `windowsRead` forms stay public, and a caller picks either.
 All three `heldAdvance` headlines need the open fields `floor`, `draws`, `anchorChain`, `depositBudget`, `charged` and `epochsOpen`.
 When L3 was reviewed, the chain part was one field, `chain`: a `ChainWitness` for each held state plus `PqEpochsOpen` for it.
 The bridge above replaced it with `anchorChain`, `depositBudget` and `charged`, and `epochsOpen` now asks `PqEpochsOpen` of every witness of a held state.
-The generic form also needs `projection`, `slashingsNonzero`, `orbit`, `delays` and `conditions`, and the store and run facts of the bridge (`stores`, `fresh`, `consensus`, `checksBls`, `covers`, `inclusion`, `activationIncrement`).
-Preset laws cover `projection`, `slashingsNonzero`, `orbit` and `delays` on mainnet and minimal.
+The generic form also needs `projection`, `orbit`, `activationIncrement`, `conditions` and `covers`.
+Preset laws cover `projection`, `orbit` and `activationIncrement` on mainnet and minimal.
 `conditions` has a mainnet producer only for one choice of the chain parameters, and none on minimal ([the field table above](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor)).
 The `heldAdvance` headlines no longer take `counts` ([L4, below](#the-callers-near-window-counts-are-proved-from-the-held-head-advance)); they still take the held stake floors `enough` and `terminal`, and the candidate floor bounds the candidates at the epoch ends of held states, not those stake floors.
 No counterexample to the old read was found.

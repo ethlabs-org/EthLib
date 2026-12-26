@@ -542,11 +542,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
       SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
-    (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
+    (sync : e.Synchronous Δ)
     (fits : DelayFits fork config genesisTimeMs Δ) (admitted : BlocksAdmitted e 0 Δ limit)
     (votes : ValidatedDutyVotes (e := e) limit) (prompt : Prompt e limit)
     (windows : AssignmentWindowAgreement (e := e) limit) (fit : config.CommitteeWindowsFit preset)
-    (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (exitWindow : preset.SeedLookaheadAtLeastThree)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (long : 1 < preset.SLOTS_PER_EPOCH) (parameters : DirectSafety.Parameters preset)
@@ -572,8 +571,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
     -- The head weights of the configuration fit, as they do on mainnet and minimal.
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17))
-    -- The horizon precedes the next scheduled fork.
-    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom preset anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
@@ -609,10 +606,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
       NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     {events : List ℕ} {firstSlot : Slot}
-    -- An assumption on the run: the first slot's epoch is at least two.
-    --
-    -- It is also after the epoch of the anchor state.
-    (confirmationEpoch : 2 ≤ computeEpochAtSlot preset firstSlot)
+    -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot preset firstSlot)
     (upToDate : ∀ n ∈ events, Ready n u)
     -- The calls are at the starts of consecutive slots from the first slot.
@@ -642,6 +636,17 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     PinSlashOver (e := e) g limit margin u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys := by
+  -- The other premises give the slot duration, the seed lookahead, the fork and the epoch facts.
+  have slots : 0 < config.SLOT_DURATION_MS := UInt64.lt_trans (by decide) weights.slots
+  have minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat := by
+    rw [ringWindow.lookahead]
+    decide
+  have forkWindow := Config.lt_nextConsensusFork_of_pq (config := config) pq (horizon := horizon)
+  have confirmationEpoch : 2 ≤ computeEpochAtSlot preset firstSlot := by
+    rw [UInt64.lt_iff_toNat_lt] at upgraded anchorEpochBefore
+    rw [UInt64.le_iff_toNat_le]
+    exact Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt (Nat.zero_lt_of_lt upgraded))
+      anchorEpochBefore)
   -- From PQ the run gives the quorum drift bound, since the anchor is past the Izar fork epoch.
   have drift : QuorumDriftWithin (e := e) horizon limit :=
     e.quorumDriftWithin_of_pq pq anchored initial anchorSlot slots fit.positive genesis pre room
@@ -755,11 +760,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead_of_genesis
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
       SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
-    (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
+    (sync : e.Synchronous Δ)
     (fits : DelayFits fork config genesisTimeMs Δ) (admitted : BlocksAdmitted e 0 Δ limit)
     (votes : ValidatedDutyVotes (e := e) limit) (prompt : Prompt e limit)
     (windows : AssignmentWindowAgreement (e := e) limit) (fit : config.CommitteeWindowsFit preset)
-    (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (exitWindow : preset.SeedLookaheadAtLeastThree)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (long : 1 < preset.SLOTS_PER_EPOCH) (parameters : DirectSafety.Parameters preset)
@@ -785,8 +789,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead_of_genesis
     (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
     -- The head weights of the configuration fit, as they do on mainnet and minimal.
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17))
-    -- The horizon precedes the next scheduled fork.
-    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- The genesis registry plus the run's growth up to the horizon fits the limit.
     (genesisRoom : g.state.validators.data.size +
         preset.MAX_DEPOSITS.toNat *
@@ -827,10 +829,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead_of_genesis
     (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
       NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     {events : List ℕ} {firstSlot : Slot}
-    -- An assumption on the run: the first slot's epoch is at least two.
-    --
-    -- It is also after the epoch of the anchor state.
-    (confirmationEpoch : 2 ≤ computeEpochAtSlot preset firstSlot)
+    -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot preset firstSlot)
     (upToDate : ∀ n ∈ events, Ready n u)
     -- The calls are at the starts of consecutive slots from the first slot.
@@ -863,12 +862,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead_of_genesis
   Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead
     (room := AnchorRegistryRoom.of_genesis genesis pre fit.positive genesisRoom)
     pq upgraded delays pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
-    initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
-    exitWindow ring long parameters half maxAligned params increment band delay withdrawDelay caps
-    activation ringWindow pqFits izarCap vector weights forkWindow bounded roots absent unslashed
-    stakeFits scoreFits enough terminal byzantine included windowsRead reference
-    caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations slotOk
-    nextOk followingOk
+    initial anchorHeader anchorZero sync fits admitted votes prompt windows fit exitWindow ring
+    long parameters half maxAligned params increment band delay withdrawDelay caps activation
+    ringWindow pqFits izarCap vector weights bounded roots absent unslashed stakeFits scoreFits
+    enough terminal byzantine included windowsRead reference caller counts anchorEpochBefore
+    upToDate atSlots calls obligations slotOk nextOk followingOk
 
 /-- From PQ, the root stored by an honest call lies on each up-to-date honest head.
 
@@ -959,11 +957,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
       SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
-    (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
+    (sync : e.Synchronous Δ)
     (fits : DelayFits fork config genesisTimeMs Δ) (admitted : BlocksAdmitted e 0 Δ limit)
     (votes : ValidatedDutyVotes (e := e) limit) (prompt : Prompt e limit)
     (windows : AssignmentWindowAgreement (e := e) limit) (fit : config.CommitteeWindowsFit preset)
-    (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (exitWindow : preset.SeedLookaheadAtLeastThree)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (long : 1 < preset.SLOTS_PER_EPOCH) (parameters : DirectSafety.Parameters preset)
@@ -989,8 +986,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
     -- The head weights of the configuration fit, as they do on mainnet and minimal.
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17))
-    -- The horizon precedes the next scheduled fork.
-    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom preset anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
@@ -1019,10 +1014,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
     {events : List ℕ} {firstSlot : Slot}
-    -- An assumption on the run: the first slot's epoch is at least two.
-    --
-    -- It is also after the epoch of the anchor state.
-    (confirmationEpoch : 2 ≤ computeEpochAtSlot preset firstSlot)
+    -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot preset firstSlot)
     (upToDate : ∀ n ∈ events, Ready n u)
     -- The calls are at the starts of consecutive slots from the first slot.
@@ -1051,23 +1043,31 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     -- Otherwise the new slashings near a call cost more than the margin.
     PinSlashOver (e := e) g limit margin u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
-    LegacyKeyCollision pre.legacyKeys :=
-  Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded delays pre possessed
-  genesis
-    anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
-    admitted
-    votes prompt windows fit minLookahead exitWindow ring long parameters
-    half maxAligned params increment
-    band delay withdrawDelay caps activation ringWindow pqFits izarCap vector weights forkWindow
-    room bounded roots absent unslashed stakeFits scoreFits enough terminal
+    LegacyKeyCollision pre.legacyKeys := by
+  have slots : 0 < config.SLOT_DURATION_MS := UInt64.lt_trans (by decide) weights.slots
+  have forkWindow := Config.lt_nextConsensusFork_of_pq (config := config) pq (horizon := horizon)
+  -- The premises give what an advance reads of the preset, the configuration and the anchor.
+  have setting : HeldHeadAdvanceSetting (e := e) :=
+    { slashingsNonzero := ⟨by omega⟩
+      delays := delays
+      params := params
+      checksBls := rfl
+      inclusion := delay.delay
+      consensus := Fork.consensus_eq_self_of_pq pq
+      stores := fun w member => initial w member ▸ Store.ForwardReachableWith.anchor anchored
+      fresh := anchorHeader.1.trans anchorSlot }
+  exact Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded delays pre
+    possessed genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader
+    anchorZero sync fits admitted votes prompt windows fit exitWindow ring long parameters half
+    maxAligned params increment band delay withdrawDelay caps activation ringWindow pqFits izarCap
+    vector weights room bounded roots absent unslashed stakeFits scoreFits enough terminal
     byzantine included
-    (heldAdvance.receiverCommitteeWindowsRead forkWindow pq ringWindow fit slots pre genesis
-      anchored initial anchorSlot bounded room absent)
+    (heldAdvance.receiverCommitteeWindowsRead setting forkWindow pq ringWindow fit
+      slots pre genesis anchored initial anchorSlot bounded room absent)
     reference caller
     (fun parentRoot parent n callerHead _ =>
-      heldAdvance.nearWindowCounts forkWindow bounded caller parentRoot parent n callerHead)
-    confirmationEpoch anchorEpochBefore upToDate atSlots calls
-    obligations slotOk nextOk followingOk
+      heldAdvance.nearWindowCounts setting forkWindow bounded caller parentRoot parent n callerHead)
+    anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 
 /-- This form derives the anchor's registry room from the run from genesis.
 
@@ -1105,11 +1105,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_genesisRoom [Decidable
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
       SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
-    (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
+    (sync : e.Synchronous Δ)
     (fits : DelayFits fork config genesisTimeMs Δ) (admitted : BlocksAdmitted e 0 Δ limit)
     (votes : ValidatedDutyVotes (e := e) limit) (prompt : Prompt e limit)
     (windows : AssignmentWindowAgreement (e := e) limit) (fit : config.CommitteeWindowsFit preset)
-    (minLookahead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (exitWindow : preset.SeedLookaheadAtLeastThree)
     (ring : preset.MIN_SEED_LOOKAHEAD.toNat + 3 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (long : 1 < preset.SLOTS_PER_EPOCH) (parameters : DirectSafety.Parameters preset)
@@ -1135,8 +1134,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_genesisRoom [Decidable
     (vector : 5 ≤ preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
     -- The head weights of the configuration fit, as they do on mainnet and minimal.
     (weights : config.HeadWeightsFit preset (2 * 10 ^ 17))
-    -- The horizon precedes the next scheduled fork.
-    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- The genesis registry plus the run's growth up to the horizon fits the limit.
     (genesisRoom : g.state.validators.data.size +
         preset.MAX_DEPOSITS.toNat *
@@ -1170,10 +1167,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_genesisRoom [Decidable
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
     {events : List ℕ} {firstSlot : Slot}
-    -- An assumption on the run: the first slot's epoch is at least two.
-    --
-    -- It is also after the epoch of the anchor state.
-    (confirmationEpoch : 2 ≤ computeEpochAtSlot preset firstSlot)
+    -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot preset firstSlot)
     (upToDate : ∀ n ∈ events, Ready n u)
     -- The calls are at the starts of consecutive slots from the first slot.
@@ -1206,12 +1200,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_genesisRoom [Decidable
   Execution.confirmedWalk_end_on_honest_heads_pq
     (room := AnchorRegistryRoom.of_genesis genesis pre fit.positive genesisRoom)
     pq upgraded delays pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
-    initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
-    exitWindow ring long parameters half maxAligned params increment band delay withdrawDelay caps
-    activation ringWindow pqFits izarCap vector weights forkWindow bounded roots absent unslashed
-    stakeFits scoreFits enough terminal byzantine included heldAdvance reference
-    caller confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk
-    followingOk
+    initial anchorHeader anchorZero sync fits admitted votes prompt windows fit exitWindow ring
+    long parameters half maxAligned params increment band delay withdrawDelay caps activation
+    ringWindow pqFits izarCap vector weights bounded roots absent unslashed stakeFits scoreFits
+    enough terminal byzantine included heldAdvance reference caller anchorEpochBefore upToDate
+    atSlots calls obligations slotOk nextOk followingOk
 end
 
 section
@@ -1280,12 +1273,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
       SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
-    (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
+    (sync : e.Synchronous Δ)
     (fits : DelayFits fork config genesisTimeMs Δ) (admitted : BlocksAdmitted e 0 Δ limit)
     (votes : ValidatedDutyVotes (e := e) limit) (prompt : Prompt e limit)
     (windows : AssignmentWindowAgreement (e := e) limit)
     (fit : config.CommitteeWindowsFit Preset.mainnet)
-    (minLookahead : 1 ≤ Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat)
     (exitWindow : Preset.mainnet.SeedLookaheadAtLeastThree)
     (ring : Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat + 3 <
       Preset.mainnet.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -1297,8 +1289,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     (band : Preset.mainnet.IncrementWithinUpwardBand)
     (delay : Preset.mainnet.InclusionDelayPositive)
     (caps : CapOrder Preset.mainnet) (activation : ActivationWithinMaxEffective Preset.mainnet)
-    -- The horizon precedes the next scheduled fork.
-    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom Preset.mainnet anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
@@ -1327,10 +1317,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
       NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     {events : List ℕ} {firstSlot : Slot}
-    -- An assumption on the run: the first slot's epoch is at least two.
-    --
-    -- It is also after the epoch of the anchor state.
-    (confirmationEpoch : 2 ≤ computeEpochAtSlot Preset.mainnet firstSlot)
+    -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot Preset.mainnet firstSlot)
     (upToDate : ∀ n ∈ events, Ready n u)
     -- The calls are at the starts of consecutive slots from the first slot.
@@ -1365,20 +1352,14 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
   obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
   exact Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded
     ⟨Config.upgradeDelayFits_mainnet.1, Config.upgradeDelayFits_mainnet.2⟩ pre possessed genesis
-    anchorGenesis
-    anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits admitted
-    votes prompt windows fit minLookahead exitWindow ring long parameters
-    half maxAligned (fun _ => ⟨by decide, by decide⟩) increment
-    band delay (by dsimp only [Config.withForkEpochs]; decide)
-    caps activation RingWindow.mainnet windowVoterStakeFits_mainnet (fun _ => by decide)
-    (by decide)
-    ⟨Config.headWeightsFit_mainnet.1, Config.headWeightsFit_mainnet.2⟩ forkWindow room bounded roots
-    absent unslashed
-    checkpointStakeFits_mainnet
-    scoreFits enough terminal byzantine
-    included windowsRead
-    reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
-    slotOk nextOk followingOk
+    anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync fits
+    admitted votes prompt windows fit exitWindow ring long parameters half maxAligned (fun _ => ⟨by
+    decide, by decide⟩) increment band delay (by dsimp only [Config.withForkEpochs]; decide) caps
+    activation RingWindow.mainnet windowVoterStakeFits_mainnet (fun _ => by decide) (by decide)
+    ⟨Config.headWeightsFit_mainnet.1, Config.headWeightsFit_mainnet.2⟩ room bounded roots absent
+    unslashed checkpointStakeFits_mainnet scoreFits enough terminal byzantine included windowsRead
+    reference caller counts anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk
+    followingOk
 
 /-- This form derives the anchor's registry room from the run from genesis.
 
@@ -1416,12 +1397,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead_of
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
       SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
-    (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
+    (sync : e.Synchronous Δ)
     (fits : DelayFits fork config genesisTimeMs Δ) (admitted : BlocksAdmitted e 0 Δ limit)
     (votes : ValidatedDutyVotes (e := e) limit) (prompt : Prompt e limit)
     (windows : AssignmentWindowAgreement (e := e) limit)
     (fit : config.CommitteeWindowsFit Preset.mainnet)
-    (minLookahead : 1 ≤ Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat)
     (exitWindow : Preset.mainnet.SeedLookaheadAtLeastThree)
     (ring : Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat + 3 <
       Preset.mainnet.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -1433,8 +1413,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead_of
     (band : Preset.mainnet.IncrementWithinUpwardBand)
     (delay : Preset.mainnet.InclusionDelayPositive)
     (caps : CapOrder Preset.mainnet) (activation : ActivationWithinMaxEffective Preset.mainnet)
-    -- The horizon precedes the next scheduled fork.
-    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- The genesis registry has at most `2^20` validators.
     (genesisSize : g.state.validators.data.size ≤ 2 ^ 20)
     -- The anchor is within the horizon, which is below `2^30` epochs.
@@ -1465,10 +1443,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead_of
     (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
       NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     {events : List ℕ} {firstSlot : Slot}
-    -- An assumption on the run: the first slot's epoch is at least two.
-    --
-    -- It is also after the epoch of the anchor state.
-    (confirmationEpoch : 2 ≤ computeEpochAtSlot Preset.mainnet firstSlot)
+    -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot Preset.mainnet firstSlot)
     (upToDate : ∀ n ∈ events, Ready n u)
     -- The calls are at the starts of consecutive slots from the first slot.
@@ -1502,11 +1477,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead_of
   Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     (room := AnchorRegistryRoom.of_genesis_mainnet genesis pre genesisSize anchorWithin small)
     scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
-    initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
-    exitWindow ring long parameters half maxAligned increment band delay caps activation forkWindow
-    bounded roots absent unslashed scoreFits enough terminal byzantine included
-    windowsRead reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls
-    obligations slotOk nextOk followingOk
+    initial anchorHeader anchorZero sync fits admitted votes prompt windows fit exitWindow ring
+    long parameters half maxAligned increment band delay caps activation bounded roots absent
+    unslashed scoreFits enough terminal byzantine included windowsRead reference caller counts
+    anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 
 /-- On mainnet, from PQ the root stored by an honest call lies on each up-to-date honest head.
 
@@ -1562,12 +1536,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
       SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
-    (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
+    (sync : e.Synchronous Δ)
     (fits : DelayFits fork config genesisTimeMs Δ) (admitted : BlocksAdmitted e 0 Δ limit)
     (votes : ValidatedDutyVotes (e := e) limit) (prompt : Prompt e limit)
     (windows : AssignmentWindowAgreement (e := e) limit)
     (fit : config.CommitteeWindowsFit Preset.mainnet)
-    (minLookahead : 1 ≤ Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat)
     (exitWindow : Preset.mainnet.SeedLookaheadAtLeastThree)
     (ring : Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat + 3 <
       Preset.mainnet.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -1579,8 +1552,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     (band : Preset.mainnet.IncrementWithinUpwardBand)
     (delay : Preset.mainnet.InclusionDelayPositive)
     (caps : CapOrder Preset.mainnet) (activation : ActivationWithinMaxEffective Preset.mainnet)
-    -- The horizon precedes the next scheduled fork.
-    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom Preset.mainnet anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
@@ -1602,10 +1573,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
     {events : List ℕ} {firstSlot : Slot}
-    -- An assumption on the run: the first slot's epoch is at least two.
-    --
-    -- It is also after the epoch of the anchor state.
-    (confirmationEpoch : 2 ≤ computeEpochAtSlot Preset.mainnet firstSlot)
+    -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot Preset.mainnet firstSlot)
     (upToDate : ∀ n ∈ events, Ready n u)
     -- The calls are at the starts of consecutive slots from the first slot.
@@ -1635,22 +1603,33 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     -- Otherwise the new slashings near a call cost more than the margin.
     PinSlashOver (e := e) g limit margin u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
-    LegacyKeyCollision pre.legacyKeys :=
-  Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead scheduled pq upgraded pre
-  possessed
-    genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync
-    slots fits
-    admitted votes prompt windows fit minLookahead exitWindow ring long parameters
-    half maxAligned
-    increment band delay caps activation forkWindow room bounded roots absent
-    unslashed scoreFits enough terminal byzantine included
-    (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.mainnet fit slots pre
-      genesis anchored initial anchorSlot bounded room absent)
+    LegacyKeyCollision pre.legacyKeys := by
+  have slots : 0 < config.SLOT_DURATION_MS := scheduled.slotDuration_pos_mainnet
+  have forkWindow := Config.lt_nextConsensusFork_of_pq (config := config) pq (horizon := horizon)
+  have delays : config.UpgradeDelayFits := by
+    obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
+    exact ⟨Config.upgradeDelayFits_mainnet.1, Config.upgradeDelayFits_mainnet.2⟩
+  -- The premises give what an advance reads of the preset, the configuration and the anchor.
+  have setting : HeldHeadAdvanceSetting (e := e) :=
+    { slashingsNonzero := inferInstance
+      delays := delays
+      params := fun _ => ⟨by decide, by decide⟩
+      checksBls := rfl
+      inclusion := delay.delay
+      consensus := Fork.consensus_eq_self_of_pq pq
+      stores := fun w member => initial w member ▸ Store.ForwardReachableWith.anchor anchored
+      fresh := anchorHeader.1.trans anchorSlot }
+  exact Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead scheduled pq upgraded
+    pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader
+    anchorZero sync fits admitted votes prompt windows fit exitWindow ring long parameters half
+    maxAligned increment band delay caps activation room bounded roots absent unslashed scoreFits
+    enough terminal byzantine included
+    (heldAdvance.receiverCommitteeWindowsRead setting forkWindow pq RingWindow.mainnet fit
+      slots pre genesis anchored initial anchorSlot bounded room absent)
     reference caller
     (fun parentRoot parent n callerHead _ =>
-      heldAdvance.nearWindowCounts forkWindow bounded caller parentRoot parent n callerHead)
-    confirmationEpoch anchorEpochBefore upToDate atSlots calls
-    obligations slotOk nextOk followingOk
+      heldAdvance.nearWindowCounts setting forkWindow bounded caller parentRoot parent n callerHead)
+    anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 
 /-- This form derives the anchor's registry room from the run from genesis.
 
@@ -1689,12 +1668,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_genesisRoom
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
       SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
-    (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
+    (sync : e.Synchronous Δ)
     (fits : DelayFits fork config genesisTimeMs Δ) (admitted : BlocksAdmitted e 0 Δ limit)
     (votes : ValidatedDutyVotes (e := e) limit) (prompt : Prompt e limit)
     (windows : AssignmentWindowAgreement (e := e) limit)
     (fit : config.CommitteeWindowsFit Preset.mainnet)
-    (minLookahead : 1 ≤ Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat)
     (exitWindow : Preset.mainnet.SeedLookaheadAtLeastThree)
     (ring : Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat + 3 <
       Preset.mainnet.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -1706,8 +1684,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_genesisRoom
     (band : Preset.mainnet.IncrementWithinUpwardBand)
     (delay : Preset.mainnet.InclusionDelayPositive)
     (caps : CapOrder Preset.mainnet) (activation : ActivationWithinMaxEffective Preset.mainnet)
-    -- The horizon precedes the next scheduled fork.
-    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- The genesis registry has at most `2^20` validators.
     (genesisSize : g.state.validators.data.size ≤ 2 ^ 20)
     -- The anchor is within the horizon, which is below `2^30` epochs.
@@ -1731,10 +1707,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_genesisRoom
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
     {events : List ℕ} {firstSlot : Slot}
-    -- An assumption on the run: the first slot's epoch is at least two.
-    --
-    -- It is also after the epoch of the anchor state.
-    (confirmationEpoch : 2 ≤ computeEpochAtSlot Preset.mainnet firstSlot)
+    -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot Preset.mainnet firstSlot)
     (upToDate : ∀ n ∈ events, Ready n u)
     -- The calls are at the starts of consecutive slots from the first slot.
@@ -1768,11 +1741,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_genesisRoom
   Execution.confirmedWalk_end_on_honest_heads_pq_mainnet
     (room := AnchorRegistryRoom.of_genesis_mainnet genesis pre genesisSize anchorWithin small)
     scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
-    initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
-    exitWindow ring long parameters half maxAligned increment band delay caps activation forkWindow
-    bounded roots absent unslashed scoreFits enough terminal byzantine included
-    heldAdvance reference caller confirmationEpoch anchorEpochBefore upToDate atSlots calls
-    obligations slotOk nextOk followingOk
+    initial anchorHeader anchorZero sync fits admitted votes prompt windows fit exitWindow ring
+    long parameters half maxAligned increment band delay caps activation bounded roots absent
+    unslashed scoreFits enough terminal byzantine included heldAdvance reference caller
+    anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 end
 
 section
@@ -1841,12 +1813,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
       SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
-    (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
+    (sync : e.Synchronous Δ)
     (fits : DelayFits fork config genesisTimeMs Δ) (admitted : BlocksAdmitted e 0 Δ limit)
     (votes : ValidatedDutyVotes (e := e) limit) (prompt : Prompt e limit)
     (windows : AssignmentWindowAgreement (e := e) limit)
     (fit : config.CommitteeWindowsFit Preset.minimal)
-    (minLookahead : 1 ≤ Preset.minimal.MIN_SEED_LOOKAHEAD.toNat)
     (exitWindow : Preset.minimal.SeedLookaheadAtLeastThree)
     (ring : Preset.minimal.MIN_SEED_LOOKAHEAD.toNat + 3 <
       Preset.minimal.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -1858,8 +1829,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     (band : Preset.minimal.IncrementWithinUpwardBand)
     (delay : Preset.minimal.InclusionDelayPositive)
     (caps : CapOrder Preset.minimal) (activation : ActivationWithinMaxEffective Preset.minimal)
-    -- The horizon precedes the next scheduled fork.
-    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom Preset.minimal anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
@@ -1888,10 +1857,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
       NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     {events : List ℕ} {firstSlot : Slot}
-    -- An assumption on the run: the first slot's epoch is at least two.
-    --
-    -- It is also after the epoch of the anchor state.
-    (confirmationEpoch : 2 ≤ computeEpochAtSlot Preset.minimal firstSlot)
+    -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot Preset.minimal firstSlot)
     (upToDate : ∀ n ∈ events, Ready n u)
     -- The calls are at the starts of consecutive slots from the first slot.
@@ -1926,20 +1892,14 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
   obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
   exact Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead pq upgraded
     ⟨Config.upgradeDelayFits_minimal.1, Config.upgradeDelayFits_minimal.2⟩ pre possessed genesis
-    anchorGenesis
-    anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits admitted
-    votes prompt windows fit minLookahead exitWindow ring long parameters
-    half maxAligned (fun _ => ⟨by decide, by decide⟩) increment
-    band delay (by dsimp only [Config.withForkEpochs]; decide)
-    caps activation RingWindow.minimal windowVoterStakeFits_minimal (fun _ => by decide)
-    (by decide)
-    ⟨Config.headWeightsFit_minimal.1, Config.headWeightsFit_minimal.2⟩ forkWindow room bounded roots
-    absent unslashed
-    checkpointStakeFits_minimal
-    scoreFits enough terminal byzantine
-    included windowsRead
-    reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
-    slotOk nextOk followingOk
+    anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync fits
+    admitted votes prompt windows fit exitWindow ring long parameters half maxAligned (fun _ => ⟨by
+    decide, by decide⟩) increment band delay (by dsimp only [Config.withForkEpochs]; decide) caps
+    activation RingWindow.minimal windowVoterStakeFits_minimal (fun _ => by decide) (by decide)
+    ⟨Config.headWeightsFit_minimal.1, Config.headWeightsFit_minimal.2⟩ room bounded roots absent
+    unslashed checkpointStakeFits_minimal scoreFits enough terminal byzantine included windowsRead
+    reference caller counts anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk
+    followingOk
 
 /-- This form derives the anchor's registry room from the run from genesis.
 
@@ -1977,12 +1937,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead_of
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
       SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
-    (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
+    (sync : e.Synchronous Δ)
     (fits : DelayFits fork config genesisTimeMs Δ) (admitted : BlocksAdmitted e 0 Δ limit)
     (votes : ValidatedDutyVotes (e := e) limit) (prompt : Prompt e limit)
     (windows : AssignmentWindowAgreement (e := e) limit)
     (fit : config.CommitteeWindowsFit Preset.minimal)
-    (minLookahead : 1 ≤ Preset.minimal.MIN_SEED_LOOKAHEAD.toNat)
     (exitWindow : Preset.minimal.SeedLookaheadAtLeastThree)
     (ring : Preset.minimal.MIN_SEED_LOOKAHEAD.toNat + 3 <
       Preset.minimal.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -1994,8 +1953,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead_of
     (band : Preset.minimal.IncrementWithinUpwardBand)
     (delay : Preset.minimal.InclusionDelayPositive)
     (caps : CapOrder Preset.minimal) (activation : ActivationWithinMaxEffective Preset.minimal)
-    -- The horizon precedes the next scheduled fork.
-    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- The genesis registry has at most `2^20` validators.
     (genesisSize : g.state.validators.data.size ≤ 2 ^ 20)
     -- The anchor is within the horizon, which is below `2^30` epochs.
@@ -2026,10 +1983,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead_of
     (counts : ∀ parentRoot parent n callerHead, anchorBlock.slot ≤ parent.slot →
       NearWindowCounts (e := e) parentRoot parent u n callerHead limit)
     {events : List ℕ} {firstSlot : Slot}
-    -- An assumption on the run: the first slot's epoch is at least two.
-    --
-    -- It is also after the epoch of the anchor state.
-    (confirmationEpoch : 2 ≤ computeEpochAtSlot Preset.minimal firstSlot)
+    -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot Preset.minimal firstSlot)
     (upToDate : ∀ n ∈ events, Ready n u)
     -- The calls are at the starts of consecutive slots from the first slot.
@@ -2063,11 +2017,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead_of
   Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     (room := AnchorRegistryRoom.of_genesis_minimal genesis pre genesisSize anchorWithin small)
     scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
-    initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
-    exitWindow ring long parameters half maxAligned increment band delay caps activation forkWindow
-    bounded roots absent unslashed scoreFits enough terminal byzantine included
-    windowsRead reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls
-    obligations slotOk nextOk followingOk
+    initial anchorHeader anchorZero sync fits admitted votes prompt windows fit exitWindow ring
+    long parameters half maxAligned increment band delay caps activation bounded roots absent
+    unslashed scoreFits enough terminal byzantine included windowsRead reference caller counts
+    anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 
 /-- On minimal, from PQ the root stored by an honest call lies on each up-to-date honest head.
 
@@ -2123,12 +2076,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
       SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
-    (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
+    (sync : e.Synchronous Δ)
     (fits : DelayFits fork config genesisTimeMs Δ) (admitted : BlocksAdmitted e 0 Δ limit)
     (votes : ValidatedDutyVotes (e := e) limit) (prompt : Prompt e limit)
     (windows : AssignmentWindowAgreement (e := e) limit)
     (fit : config.CommitteeWindowsFit Preset.minimal)
-    (minLookahead : 1 ≤ Preset.minimal.MIN_SEED_LOOKAHEAD.toNat)
     (exitWindow : Preset.minimal.SeedLookaheadAtLeastThree)
     (ring : Preset.minimal.MIN_SEED_LOOKAHEAD.toNat + 3 <
       Preset.minimal.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -2140,8 +2092,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     (band : Preset.minimal.IncrementWithinUpwardBand)
     (delay : Preset.minimal.InclusionDelayPositive)
     (caps : CapOrder Preset.minimal) (activation : ActivationWithinMaxEffective Preset.minimal)
-    -- The horizon precedes the next scheduled fork.
-    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- An assumption on the anchor: its registry leaves room up to the horizon.
     (room : AnchorRegistryRoom Preset.minimal anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
@@ -2163,10 +2113,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
     {events : List ℕ} {firstSlot : Slot}
-    -- An assumption on the run: the first slot's epoch is at least two.
-    --
-    -- It is also after the epoch of the anchor state.
-    (confirmationEpoch : 2 ≤ computeEpochAtSlot Preset.minimal firstSlot)
+    -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot Preset.minimal firstSlot)
     (upToDate : ∀ n ∈ events, Ready n u)
     -- The calls are at the starts of consecutive slots from the first slot.
@@ -2196,22 +2143,33 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     -- Otherwise the new slashings near a call cost more than the margin.
     PinSlashOver (e := e) g limit margin u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
-    LegacyKeyCollision pre.legacyKeys :=
-  Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead scheduled pq upgraded pre
-  possessed
-    genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync
-    slots fits
-    admitted votes prompt windows fit minLookahead exitWindow ring long parameters
-    half maxAligned
-    increment band delay caps activation forkWindow room bounded roots absent
-    unslashed scoreFits enough terminal byzantine included
-    (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.minimal fit slots pre
-      genesis anchored initial anchorSlot bounded room absent)
+    LegacyKeyCollision pre.legacyKeys := by
+  have slots : 0 < config.SLOT_DURATION_MS := scheduled.slotDuration_pos_minimal
+  have forkWindow := Config.lt_nextConsensusFork_of_pq (config := config) pq (horizon := horizon)
+  have delays : config.UpgradeDelayFits := by
+    obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
+    exact ⟨Config.upgradeDelayFits_minimal.1, Config.upgradeDelayFits_minimal.2⟩
+  -- The premises give what an advance reads of the preset, the configuration and the anchor.
+  have setting : HeldHeadAdvanceSetting (e := e) :=
+    { slashingsNonzero := inferInstance
+      delays := delays
+      params := fun _ => ⟨by decide, by decide⟩
+      checksBls := rfl
+      inclusion := delay.delay
+      consensus := Fork.consensus_eq_self_of_pq pq
+      stores := fun w member => initial w member ▸ Store.ForwardReachableWith.anchor anchored
+      fresh := anchorHeader.1.trans anchorSlot }
+  exact Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead scheduled pq upgraded
+    pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader
+    anchorZero sync fits admitted votes prompt windows fit exitWindow ring long parameters half
+    maxAligned increment band delay caps activation room bounded roots absent unslashed scoreFits
+    enough terminal byzantine included
+    (heldAdvance.receiverCommitteeWindowsRead setting forkWindow pq RingWindow.minimal fit
+      slots pre genesis anchored initial anchorSlot bounded room absent)
     reference caller
     (fun parentRoot parent n callerHead _ =>
-      heldAdvance.nearWindowCounts forkWindow bounded caller parentRoot parent n callerHead)
-    confirmationEpoch anchorEpochBefore upToDate atSlots calls
-    obligations slotOk nextOk followingOk
+      heldAdvance.nearWindowCounts setting forkWindow bounded caller parentRoot parent n callerHead)
+    anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 
 /-- This form derives the anchor's registry room from the run from genesis.
 
@@ -2250,12 +2208,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_genesisRoom
       anchorState.latestBlockHeader.parentRoot = anchorBlock.parentRoot ∧
       SszType.hashTreeRoot anchorBlock.body = .ok anchorState.latestBlockHeader.bodyRoot)
     (anchorZero : anchorState.latestBlockHeader.stateRoot = Vector.replicate 32 0)
-    (sync : e.Synchronous Δ) (slots : 0 < config.SLOT_DURATION_MS)
+    (sync : e.Synchronous Δ)
     (fits : DelayFits fork config genesisTimeMs Δ) (admitted : BlocksAdmitted e 0 Δ limit)
     (votes : ValidatedDutyVotes (e := e) limit) (prompt : Prompt e limit)
     (windows : AssignmentWindowAgreement (e := e) limit)
     (fit : config.CommitteeWindowsFit Preset.minimal)
-    (minLookahead : 1 ≤ Preset.minimal.MIN_SEED_LOOKAHEAD.toNat)
     (exitWindow : Preset.minimal.SeedLookaheadAtLeastThree)
     (ring : Preset.minimal.MIN_SEED_LOOKAHEAD.toNat + 3 <
       Preset.minimal.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -2267,8 +2224,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_genesisRoom
     (band : Preset.minimal.IncrementWithinUpwardBand)
     (delay : Preset.minimal.InclusionDelayPositive)
     (caps : CapOrder Preset.minimal) (activation : ActivationWithinMaxEffective Preset.minimal)
-    -- The horizon precedes the next scheduled fork.
-    (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- The genesis registry has at most `2^20` validators.
     (genesisSize : g.state.validators.data.size ≤ 2 ^ 20)
     -- The anchor is within the horizon, which is below `2^30` epochs.
@@ -2292,10 +2247,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_genesisRoom
       (S m x).getCurrentSlot config = .ok ref ∧ subChecked ref 1 = .ok finish)
     {u : ValidatorIndex} (caller : u ∈ J)
     {events : List ℕ} {firstSlot : Slot}
-    -- An assumption on the run: the first slot's epoch is at least two.
-    --
-    -- It is also after the epoch of the anchor state.
-    (confirmationEpoch : 2 ≤ computeEpochAtSlot Preset.minimal firstSlot)
+    -- An assumption on the run: the first slot's epoch is after the epoch of the anchor state.
     (anchorEpochBefore : getCurrentEpoch anchorState < computeEpochAtSlot Preset.minimal firstSlot)
     (upToDate : ∀ n ∈ events, Ready n u)
     -- The calls are at the starts of consecutive slots from the first slot.
@@ -2329,11 +2281,10 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_genesisRoom
   Execution.confirmedWalk_end_on_honest_heads_pq_minimal
     (room := AnchorRegistryRoom.of_genesis_minimal genesis pre genesisSize anchorWithin small)
     scheduled pq upgraded pre possessed genesis anchorGenesis anchored anchorSlot anchorBoundary
-    initial anchorHeader anchorZero sync slots fits admitted votes prompt windows fit minLookahead
-    exitWindow ring long parameters half maxAligned increment band delay caps activation forkWindow
-    bounded roots absent unslashed scoreFits enough terminal byzantine included
-    heldAdvance reference caller confirmationEpoch anchorEpochBefore upToDate atSlots calls
-    obligations slotOk nextOk followingOk
+    initial anchorHeader anchorZero sync fits admitted votes prompt windows fit exitWindow ring
+    long parameters half maxAligned increment band delay caps activation bounded roots absent
+    unslashed scoreFits enough terminal byzantine included heldAdvance reference caller
+    anchorEpochBefore upToDate atSlots calls obligations slotOk nextOk followingOk
 end
 
 end EthLib.Consensus.Models.Network

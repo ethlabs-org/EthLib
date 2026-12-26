@@ -74,6 +74,14 @@ The new headlines imply the old ones, and their conclusion is stronger.
 - Removed: `PinDeepBalanceDriftWithin`, `PinDeepCoreSlashedAt`, `PinDeepCoreSlashed` with its lemmas, `pinSlashWindow` and `pinSlashWindow_values`.
 - Unchanged: `quorum_outside_lt_of_deep_pin` and the lemmas below it stay for a later limit past depth 4.
 
+### Changed: the fast confirmation headlines drop premises that follow from the others
+
+The new headlines from PQ imply the old ones, and their conclusions are the same.
+
+- Changed: the headlines from PQ lose `forkWindow`, `confirmationEpoch`, `slots` and `minLookahead`. PQ is the last fork, the anchor is past the Izar fork epoch, `weights` bounds the slot duration, and `ringWindow` fixes the lookahead.
+- Changed: `HeldHeadAdvanceInputs`, in `FastConfirmation/HeldHeadAdvance.lean`, loses the fields `slashingsNonzero`, `delays`, `params`, `checksBls`, `inclusion`, `consensus`, `stores` and `fresh`.
+- Added: `HeldHeadAdvanceSetting` holds those fields. The theorems on `HeldHeadAdvanceInputs` take it as `setting`, and the headlines prove it.
+
 ### Added: mainnet slot theorems at Izar that admit every past mainnet block, for 4,015 epochs
 
 The 4,441-epoch theorems start from at most 48 million ETH and let the slashings of a block name 1,024 validators.
