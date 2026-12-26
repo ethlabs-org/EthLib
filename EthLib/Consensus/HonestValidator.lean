@@ -353,7 +353,9 @@ def computeSubnetsForSyncCommittee (state : BeaconState preset fork) (altair : .
 
 `seenMs` is when the member first saw an envelope for the block of its vote, none if it saw none.
 
-Times are in milliseconds since the Unix epoch, and a deadline past 64 bits is an error.
+Times are in milliseconds since the Unix epoch.
+
+When an envelope was seen, a deadline past 64 bits is an error.
 
 [EIP-7732 §Honest validator and builder changes][eip-7732] gives the rule.
 

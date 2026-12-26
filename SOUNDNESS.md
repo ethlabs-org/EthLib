@@ -11845,7 +11845,10 @@ The answers that hand a validator its data are in `Consensus/BeaconApi/Validator
 `produceAttestationData_head` (`Consensus/Proofs/BeaconApi/ValidatorData.lean`) shows that the attestation data votes for the head of the store, at the requested slot, and that the head is not optimistic.
 `produceAttestationData_index` shows that for a store in Electra or Fulu the index of the data is 0.
 `producePayloadAttestationData_block` shows that the payload attestation data names the block of its slot on the chain of the head, with the two flags given.
-`producePayloadAttestationData_eq_getPayloadAttestationData` shows that it is the data of an honest member when the payload flag comes from the arrival times.
+`producePayloadAttestationData_eq_getPayloadAttestationData` shows that it is the data of `getPayloadAttestationData` when the block of the slot is on the chain of the head and the payload flag comes from the arrival times.
+The endpoint gives no data for a block of the slot off that chain, where an honest member would still attest.
+The theorem takes the blob data flag as given.
+An honest member votes that the blob data is missing only once the payload attestation deadline has passed, and EthLib does not check that time here.
 `aggregateAttestation_matching` shows that an aggregate has the requested data root and slot, and that its block is not optimistic.
 `aggregateAttestation_construct_of_lt_electra` and `aggregateAttestation_construct_of_electra` show that an aggregate is the honest aggregate of the guide, over the messages with its data.
 These aggregate contracts hold before PQ only: the constructions join BLS signatures, and an aggregate from Electra comes with a witness that the fork is before PQ.
