@@ -8417,12 +8417,20 @@ The same theorem shows that this ancestor is not optimistic, or has the zero par
 `onValidPayload_spec` shows that a valid payload removes exactly the roots of its payload chain from the optimistic set.
 `onInvalidatedPayload_spec` shows that the first invalid block removes exactly the optimistic roots whose payload chain holds it.
 
-From Gloas, the check whether to extend a payload reads only the store of payloads, not the status of the payload.
+From Gloas, the check whether to extend a payload never reads the status that the execution layer gave it.
+It asks whether the fork choice store holds the payload, then reads the slot, the votes of the payload committee and the boosted block.
+The theorems below are about that store and its handler of envelopes, not about the optimistic store.
+They leave out the other rules of an optimistic import, such as that the payload that the block builds on must not be invalidated.
 `Store.onExecutionPayloadEnvelope_withPayloadStatus_ok_iff` shows that an envelope enters that store exactly when its payload is valid or not yet validated, and every other check passes.
 `Store.shouldExtendPayload_valid_eq_notValidated` shows that the check then gives the same result for both, as does the check of a proposer whether to build on the full node.
 Both take it that the execution layer of the sources accepts the request of a valid payload.
-`Store.shouldExtendPayload_of_invalidated` and `Store.shouldExtendPayload_of_removeFullDescendants` show that the check refuses a payload that is invalidated on arrival or after its import.
-None of these lets a validator propose on a payload not yet validated: a validator of an optimistic node must not sign a block (`isOptimisticRestrictedDomain_iff`).
+`Store.shouldExtendPayload_of_invalidated` shows that an envelope invalidated on arrival does not enter the store, and that the check refuses its payload when the store held none for that block before.
+A rejected envelope does not remove one that the store already holds.
+`Store.shouldExtendPayload_of_removeFullDescendants` shows that the check refuses a payload once `Store.removeFullDescendants` has dropped it.
+Dropping it is how EthLib keeps the full node of an invalidated payload out of the head.
+None of these lets a validator propose on a payload not yet validated.
+A head that builds on such a payload is optimistic, and a validator of an optimistic node must not sign a block (`isOptimisticRestrictedDomain_iff`).
+EthLib does not prove the link between the two here.
 `payloadChain_of_lt_glamsterdam` shows that before Gloas the payload chain of a block is its whole chain, so these are its known ancestors and descendants.
 `isOptimisticRestrictedDomain_iff` lists the seven domain types under which an optimistic validator may not sign.
 

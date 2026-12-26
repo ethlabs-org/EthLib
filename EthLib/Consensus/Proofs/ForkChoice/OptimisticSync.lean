@@ -2692,7 +2692,9 @@ theorem Store.onExecutionPayloadEnvelope_valid_eq_notValidated {config : Config}
 
 /-- From Gloas: an envelope enters the store exactly with a valid or a not validated payload.
 
-It must also pass every check that is not the execution layer's. -/
+It must also pass every other check of the handler.
+
+The other rules of an optimistic import, such as those on the parent payload, are not covered. -/
 theorem Store.onExecutionPayloadEnvelope_withPayloadStatus_ok_iff {config : Config}
     {store after : Store preset fork} {checks : SignatureChecks}
     {sources : BlockSources preset fork}
@@ -2796,7 +2798,9 @@ theorem Store.shouldExtendPayload_valid_eq_notValidated {config : Config}
   cases validOk
   exact ⟨fun _ => rfl, fun _ _ => rfl⟩
 
-/-- From Gloas: a payload that is invalidated on arrival is not extended. -/
+/-- From Gloas: a payload invalidated on arrival is not extended, when the store held none before.
+
+The rejected envelope does not remove one that the store already holds. -/
 theorem Store.shouldExtendPayload_of_invalidated {config : Config} {store : Store preset fork}
     {checks : SignatureChecks} {sources : BlockSources preset fork}
     -- The fork is Gloas or later.
