@@ -31,6 +31,17 @@ Two slots of attestations then need 64 signatures, which fit a block beside its 
 - Added: the field `penalty` of `SlashingRoom`, and the premise `penalty` of `ChainHolds.slashingRoom`. The mainnet preset meets both, so this change adds no premise to the mainnet chain and list theorems.
 - Removed: the premise `increment` of `RunBounded.of_processEpoch`, which no proof step used.
 
+### Changed: the payment of a proposer whose builder withholds is released from PQ too
+
+The theorems on the release of a builder payment asked for a fork before PQ.
+They now hold at every fork from Gloas.
+From PQ the quorum reads the attesting set of the epoch after the slot, not the committees of the slot.
+
+- Removed: the premise `early` of `advanceSlot_paymentRelease_iff` and `Run.slotPaymentReleased_of_quorum`, in `Consensus/Proofs/ProposerPayment.lean`. A caller drops the argument.
+- Removed: the premise `beforePq` of `Execution.slotPaymentReleased_of_headAtDeadline`, `Execution.slotPaymentReleased_of_synchronous_proposal` and `Execution.slotPaymentReleased_of_included_votes`, in `Consensus/Proofs/ForkChoice/ProposerPayment.lean`. A caller drops the argument.
+- Added: `Run.targetFlag_of_included_of_registered`, in `Consensus/Proofs/Transition/IncludedJustification.lean`. It gives the target flag of an included vote at every fork from Altair, for a voter in the registry at the start of the run.
+- Changed: `inside_of_slotEpochFlags`, in `Consensus/Proofs/PaymentWeight.lean`, is now public.
+
 ### Added: mainnet slot theorems at Izar that admit every past mainnet block, for 4,015 epochs
 
 The 4,441-epoch theorems start from at most 48 million ETH and let the slashings of a block name 1,024 validators.

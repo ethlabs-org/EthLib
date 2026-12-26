@@ -128,8 +128,6 @@ theorem Execution.slotPaymentReleased_of_headAtDeadline
     (gloasStart : .glamsterdam ≤ x.fork)
     -- The fork of `middle` is Gloas or later.
     {gloas : .glamsterdam ≤ endFork}
-    -- The fork of `middle` is before PQ, where the quorum reads no attesting set.
-    (beforePq : endFork < .pq)
     -- The run starts after the slot, so no block of the run writes the bid of the slot.
     (started : slot < x.state.slot)
     -- The payment still has an amount at `middle`: no payload paid it and no slashing cancelled it.
@@ -175,7 +173,7 @@ theorem Execution.slotPaymentReleased_of_headAtDeadline
       quorum.toNat ≤ x.slotPaymentWeight slot + Models.stake balance voters) :
     -- The slot step releases the payments of a list that holds the slot.
     ∃ released, PaymentRelease middle next gloas released ∧ slot ∈ released :=
-  run.slotPaymentReleased_of_quorum positive apart slot gloasStart beforePq started funded voters
+  run.slotPaymentReleased_of_quorum positive apart slot gloasStart started funded voters
     balance unflagged flagged
     (fun i member u w step contains data vote epochEq =>
       have voted := e.sameSlot_of_headAtDeadline run atSlot voters honest assigned heads
@@ -394,8 +392,6 @@ variable
     (gloasStart : .glamsterdam ≤ x.fork)
     -- It ends at Gloas or later.
     {gloas : .glamsterdam ≤ endFork}
-    -- The fork of `middle` is before PQ, where the quorum reads no attesting set.
-    (beforePq : endFork < .pq)
     -- The run starts after the proposal slot.
     (started : slot < x.state.slot)
     -- No payload paid the bid and no slashing cancelled it.
@@ -440,17 +436,27 @@ variable
     (reaches : ∀ quorum, getBuilderPaymentQuorumThreshold middle = .ok quorum →
       quorum.toNat ≤ x.slotPaymentWeight slot + Models.stake balance voters)
 
-include positive apart run gloasStart beforePq started funded atSlot assigned unflagged balance
+include positive apart run gloasStart started funded atSlot assigned unflagged balance
   balanceLe signedVotes holds computed ends following reaches
 
 include flagged in
-/-- The end of the next epoch queues the funded payment once its weight reaches the quorum. -/
+/-- From Gloas, the step ending the epoch after the proposal queues the payment at quorum.
+
+It queues the withdrawal of the still-funded payment, and does not yet charge the builder.
+
+The tracked voters must acquire participation flags, on a run that may cross an upgrade.
+
+Their balance bounds plus the starting weight must reach the release quorum.
+
+The quorum is read in the epoch after the proposal, not from the committees of the slot.
+
+From PQ it is computed from the end state's current core and orbit. -/
 theorem Execution.slotPaymentReleased_of_synchronous_proposal :
     -- The step queues the withdrawals of the released slots.
     ∃ released, PaymentRelease middle next gloas released ∧
       -- Those slots include the proposal slot.
       slot ∈ released :=
-  e.slotPaymentReleased_of_headAtDeadline positive apart run gloasStart beforePq started funded
+  e.slotPaymentReleased_of_headAtDeadline positive apart run gloasStart started funded
     atSlot voters balance honest assigned
     (e.headAtDeadline_of_synchronous_proposal network anchored start sound anchorSlot
       nonzeroState window anchorEarly proposer proposal rooted nonzero uniqueSend unforged sync
@@ -458,7 +464,13 @@ theorem Execution.slotPaymentReleased_of_synchronous_proposal :
     unflagged flagged balanceLe signedVotes holds computed ends following reaches
 
 include target included in
-/-- In one fork, votes included by the end of the next epoch queue the funded payment at quorum. -/
+/-- Within one Gloas-or-later fork, tracked target votes in blocks of the run release the payment.
+
+The step ending the epoch after the proposal queues its still-funded withdrawal at quorum.
+
+It does not yet charge the builder.
+
+The quorum is that of `Execution.slotPaymentReleased_of_synchronous_proposal`. -/
 theorem Execution.slotPaymentReleased_of_included_votes
     -- No upgrade separates the votes from the end of the run.
     (same : endFork = x.fork) :
@@ -467,14 +479,15 @@ theorem Execution.slotPaymentReleased_of_included_votes
   refine e.slotPaymentReleased_of_synchronous_proposal network anchored start sound anchorSlot
     nonzeroState window anchorEarly proposer proposal rooted nonzero uniqueSend unforged sync
     dueOk inSlot clear voters honest processed ancestry atDeadline positive apart run gloasStart
-    beforePq started funded atSlot assigned unflagged ?_ balance balanceLe signedVotes holds
+    started funded atSlot assigned unflagged ?_ balance balanceLe signedVotes holds
     computed ends following reaches
   intro i member
   have altair : .altair ≤ endFork := Nat.le_trans (by decide) gloas
   -- Wherever the vote is included, its target flag is in the previous epoch's list at the end.
-  obtain ⟨active, flags, found, set⟩ := run.targetFlag_of_included apart same altair
-    beforePq following.symm.le target (included i member)
-  have inside := lt_size_of_mem_getActiveValidatorIndices (.of_lt beforePq middle) active
+  have registered := inside_of_slotEpochFlags (unflagged i member)
+  obtain ⟨flags, found, set⟩ := run.targetFlag_of_included_of_registered apart same altair
+    following.symm.le target (included i member) registered
+  have inside := Nat.lt_of_lt_of_le registered (registryGrows_of_chainSteps run.chainSteps)
   have earlier : computeEpochAtSlot preset slot ≠ getCurrentEpoch middle :=
     UInt64.ne_of_lt (UInt64.lt_iff_toNat_lt.mpr following.le)
   have previous : computeEpochAtSlot preset slot = getPreviousEpoch middle := by
