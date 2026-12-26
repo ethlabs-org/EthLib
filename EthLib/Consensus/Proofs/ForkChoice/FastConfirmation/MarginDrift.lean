@@ -984,23 +984,6 @@ def RunSlashedRiseWithin (source : BeaconState preset fork) (rise : ℕ) : Prop 
       (if (state.validators.data[i]?).any (·.slashed) then
         attestingBalanceAt state i - balanceAt source i else 0) ≤ rise
 
-/-- A run between two states of one fork is a run step. -/
-private theorem runKept_of_chainSteps {s t : BeaconState preset fork}
-    (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, s⟩ ⟨fork, t⟩) :
-    RunKept s t := by
-  generalize last : (⟨fork, t⟩ : ForkedBeaconState preset) = y at steps
-  induction steps generalizing t with
-  | refl =>
-    simp only [ForkedBeaconState.mk.injEq, heq_eq_eq, true_and] at last
-    subst last
-    exact .refl _
-  | tail rest step ih =>
-    subst last
-    obtain ⟨m, rfl⟩ := fork_eq_of_chainSteps rest step
-    rcases ChainStep.slot_or_block step with slot | ⟨_, _, block⟩
-    · exact (ih rfl).trans (runKept_advanceSlot slot)
-    · exact (ih rfl).trans (runKept_processBlock block)
-
 /-- Before PQ, a position attests at an epoch when its validator is active. -/
 private theorem any_attestingAtPosition_lt (early : fork < .pq) (state : BeaconState preset fork)
     (epoch : Epoch) (i : ℕ) :

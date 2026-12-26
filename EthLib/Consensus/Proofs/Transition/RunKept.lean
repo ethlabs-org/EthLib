@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.AttestingKept
+public import EthLib.Consensus.Proofs.Transition.Chain
 public import EthLib.Consensus.Proofs.Transition.MixesKept
 import EthLib.Consensus.Proofs.Transition.Invariants
 import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
@@ -47,7 +48,8 @@ def RingApart {endFork : Base.Fork} (state : BeaconState preset fork)
 Take an epoch at most one after the start of a run that ends at most one epoch after it.
 
 Then the run keeps the slot of that epoch. -/
-theorem RingApart.of_window {other : BeaconState preset fork} {epoch : Epoch}
+theorem RingApart.of_window {endFork : Base.Fork} {other : BeaconState preset endFork}
+    {epoch : Epoch}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (slots : preset.ATTESTING_SET_EPOCHS = 3)
     (high : epoch.toNat ≤ (getCurrentEpoch state).toNat + 1)
     (ends : (getCurrentEpoch other).toNat ≤ epoch.toNat + 1) : RingApart state other epoch := by
@@ -229,6 +231,43 @@ theorem runKept_processBlock {block : BeaconBlock preset fork}
     RunKept state after :=
   .of_frame (frame_processBlock computed) (setsKept_processBlock computed)
     (forkActiveKept_processBlock computed) (mixesKeptBut_processBlock computed)
+
+/-- No upgrade starts at Izar or later, so a chain from there keeps its fork. -/
+theorem fork_eq_of_chainSteps_of_izar {first last : ForkedBeaconState preset}
+    (steps : Relation.ReflTransGen (ChainStep config checks) first last)
+    (izar : .izar ≤ first.fork) : last.fork = first.fork := by
+  have none : ∀ f : Fork, .izar ≤ f → config.nextConsensusFork f = none := fun f late => by
+    cases f <;> first | rfl | exact absurd late (by decide)
+  induction steps with
+  | refl => rfl
+  | tail _ step ih =>
+    cases step with
+    | block => exact ih
+    | slot ok =>
+      obtain ⟨advanced, -, upgrades⟩ := bind_ok_iff.mp ok
+      refine processUpgrades_induction (forked := ⟨_, advanced⟩)
+        (property := fun reached => reached.fork = first.fork)
+        (fun {pre _} held upgraded => ?_) ih upgrades
+      have next := upgradeNext_fork upgraded
+      rw [none pre.fork (held ▸ izar)] at next
+      cases next
+
+/-- A chain between two states of one fork keeps what `RunKept` lists. -/
+theorem runKept_of_chainSteps {s t : BeaconState preset fork}
+    (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, s⟩ ⟨fork, t⟩) :
+    RunKept s t := by
+  generalize last : (⟨fork, t⟩ : ForkedBeaconState preset) = y at steps
+  induction steps generalizing t with
+  | refl =>
+    simp only [ForkedBeaconState.mk.injEq, heq_eq_eq, true_and] at last
+    subst last
+    exact .refl _
+  | tail rest step ih =>
+    subst last
+    obtain ⟨m, rfl⟩ := fork_eq_of_chainSteps rest step
+    rcases ChainStep.slot_or_block step with slot | ⟨_, _, block⟩
+    · exact (ih rfl).trans (runKept_advanceSlot slot)
+    · exact (ih rfl).trans (runKept_processBlock block)
 
 /-- Advancing to a later slot is a run step. -/
 theorem runKept_processSlots {slot : Slot}
