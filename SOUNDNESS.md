@@ -5705,7 +5705,8 @@ The source leaves one case open: a range that starts before the retained columns
 It says that clients "MUST support serving requests of data columns" in the retention window (lines 728 to 731), and that slots without known columns "MUST be skipped" (lines 757 to 759).
 It also says that clients "MUST respond with at least the data column sidecars of the first blob-carrying block that exists in the range, if they have it" (lines 747 to 749).
 The words "if they have it" qualify this duty alone.
-So when the node has pruned that first block, the lines can be read to end the duty for the whole range, and a node that then sends no block breaks none of them.
+So when the node has pruned that first block, the lines can be read to end that duty for the whole range.
+A node that then sends no block breaks none of lines 747 to 749, though it may still fail to serve the window (lines 728 to 731).
 ResourceUnavailable is a separate rule, a SHOULD for a node that cannot serve data inside the window (lines 733 to 735), and no line gives the error for this case.
 EthLib takes the stricter reading for its own server: the node sends the blocks that it still holds.
 So a refusal in this case fails the rule of EthLib, and EthLib does not claim that it breaks the specification.
