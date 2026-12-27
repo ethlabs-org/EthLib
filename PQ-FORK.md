@@ -712,8 +712,9 @@ The turnover and the exits are read at the source.
 `runCoreOpeningWithin_of_run` and `runCoreChurnWithin_of_run` bound `opening` and `churn` for a source reached from genesis.
 
 **One assumption is left: `RunUpdateFallWithin`.**
-It asks that the source's voters lose at most `fall` of effective balance, summed over all of them, by each successful core update at the next three epoch ends.
-The voters are the core and the orbit of the source's epoch and of the next one, honest or not.
+It asks that the source's core lose at most `fall` of effective balance, summed over its members, by each successful core update at the next three epoch ends.
+The core is that of the source's epoch, honest members or not (`sourceCore`).
+Orbit members and members of the next core alone don't count, since the window bounds only the core of the source (`Run.coreOmitted_le`).
 It asks this of every run from the source that slashes no honest validator, so also of runs that slash all the others.
 A gain of one validator does not offset the loss of another.
 A balance can fall by a slashing, by missed duties, by a withdrawal that was already queued, or by rounding when it crosses a band.

@@ -1366,7 +1366,7 @@ theorem runFallWithin_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOO
     (openings : RunCoreOpeningWithin config checks source opening)
     -- Each of those updates has a churn of at most `churn`.
     (churns : RunCoreChurnWithin config checks source churn)
-    -- At each of them, the source's window voters have lost at most `updateFall`.
+    -- At each of them, the source's core has lost at most `updateFall`.
     (updateFalls : RunUpdateFallWithin config checks J source updateFall)
     -- Within four epochs, any set of honest validators loses at most `fall` of effective balance.
     (falls : RunHonestBalanceFallWithin (config := config) (checks := checks) (J := J) source
@@ -1734,7 +1734,7 @@ theorem runDriftReserve_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_L
     (openings : RunCoreOpeningWithin config checks source opening)
     -- Each of those updates has a churn of at most `churn`.
     (churns : RunCoreChurnWithin config checks source churn)
-    -- At each of them, the source's window voters have lost at most `updateFall`.
+    -- At each of them, the source's core has lost at most `updateFall`.
     (updateFalls : RunUpdateFallWithin config checks J source updateFall)
     -- Within four epochs, any set of honest validators loses at most `fall` of effective balance.
     (falls : RunHonestBalanceFallWithin (config := config) (checks := checks) (J := J) source

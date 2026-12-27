@@ -514,9 +514,15 @@ abbrev windowVoters (source : BeaconState preset fork) : Finset ValidatorIndex :
   sourceVoters source ∪
     (getActiveValidatorIndices source (getCurrentEpoch source + 1)).toFinset
 
-/-- An assumption on the runs from a source: its window voters lose at most `fall` at each update.
+/-- The voters that justification reads at the source's epoch: from PQ its core of `c`. -/
+abbrev sourceCore (source : BeaconState preset fork) : Finset ValidatorIndex :=
+  (justificationVoters source (getCurrentEpoch source)).toFinset
 
-The window voters are those of `c` and `c + 1` (`windowVoters`).
+/-- An assumption on the runs from a source: its core loses at most `fall` by each update.
+
+The core is that of the source's epoch `c` (`sourceCore`), honest or not.
+
+No bound of the window reads the fall of an orbit member, or of a member of a later core only.
 
 `RunEffectiveFallWithin` reads the states that runs reach.
 
@@ -527,7 +533,7 @@ def RunUpdateFallWithin (config : Config) (checks : SignatureChecks) (J : Set Va
     (source : BeaconState preset fork) (fall : ℕ) : Prop :=
   ∀ update, UpdateInputWithin config checks source update →
     (∀ v ∈ J, (slashedFlagAt update v.toNat).getD false = false) →
-    balanceDrift source update (windowVoters source) ≤ fall
+    balanceDrift source update (sourceCore source) ≤ fall
 
 /-! ## The core chain of the window -/
 
@@ -652,7 +658,8 @@ theorem UpdateInputWithin.removed_le {config : Config} {checks : SignatureChecks
       getAttestingSet update pq (getCurrentEpoch update + 1) = .ok previous ∧
       getAttestingSet after pq (getCurrentEpoch update + 2) = .ok written ∧
       (getCurrentEpoch update).toNat + 2 < 2 ^ 64 ∧
-      ∀ S : Finset ValidatorIndex, S ⊆ windowVoters source →
+      -- Take members of the source's core that the update reads, active where it writes.
+      ∀ S : Finset ValidatorIndex, S ⊆ sourceCore source →
         (∀ v ∈ S, v ∈ previous.core.data.toList) →
         (∀ v ∈ S, isActiveAt source (getCurrentEpoch update + 2) v.toNat = true) →
         stake (fun v => balanceAt source v.toNat) (S.filter (· ∉ written.core.data.toList)) ≤
@@ -847,7 +854,8 @@ private theorem Run.windowUpdate {config : Config} {checks : SignatureChecks}
       (getCurrentEpoch first).toNat + 2 < 2 ^ 64 ∧
       Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, result⟩) ∧
       Nonempty (Run config checks ⟨fork, result⟩ last) ∧
-      ∀ S : Finset ValidatorIndex, S ⊆ windowVoters source →
+      -- Take members of the source's core that the update reads, active where it writes.
+      ∀ S : Finset ValidatorIndex, S ⊆ sourceCore source →
         (∀ v ∈ S, v ∈ previous.core.data.toList) →
         (∀ v ∈ S, isActiveAt source (getCurrentEpoch first + 2) v.toNat = true) →
         stake (fun v => balanceAt source v.toNat) (S.filter (· ∉ written.core.data.toList)) ≤
@@ -996,7 +1004,8 @@ private theorem Run.chainNext {config : Config} {checks : SignatureChecks}
     (past : (getCurrentEpoch r).toNat + 1 < (getCurrentEpoch state).toNat)
     {next W : AttestingSet preset}
     (held : getAttestingSet r pq (getCurrentEpoch r + 1) = .ok W)
-    {V removed : Finset ValidatorIndex} (window : V ⊆ windowVoters source)
+    -- `V` holds members of the source's core.
+    {V removed : Finset ValidatorIndex} (window : V ⊆ sourceCore source)
     -- The source fixes the activity at the epoch that the update writes for.
     (fixed : (getCurrentEpoch r).toNat + 2 ≤ (activityFixedEpoch source).toNat)
     -- Each voter of `V` is active there.
@@ -1060,7 +1069,8 @@ private theorem Run.chainTo {config : Config} {checks : SignatureChecks}
     (nextOk : getAttestingSet source pq (getCurrentEpoch source + 1) = .ok next)
     (low : (getCurrentEpoch source).toNat + 1 ≤ (getCurrentEpoch state).toNat)
     (high : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + 4)
-    {V : Finset ValidatorIndex} (window : V ⊆ windowVoters source)
+    -- `V` holds members of the source's core.
+    {V : Finset ValidatorIndex} (window : V ⊆ sourceCore source)
     -- The source fixes the activity at the state's epoch.
     (fixed : (getCurrentEpoch state).toNat ≤ (activityFixedEpoch source).toNat)
     -- Each voter of `V` is active at the source from its epoch to the state's.
@@ -1198,9 +1208,9 @@ theorem Run.coreOmitted_le {config : Config} {checks : SignatureChecks}
       Nat.mod_eq_of_lt (by omega)]
     omega
   set K := now.core.data.toList.toFinset
-  have voters : K ⊆ windowVoters source := fun v member =>
-    Finset.mem_union_left _ (List.mem_toFinset.mpr
-      ((mem_getActiveValidatorIndices_of_held pq nowOk).mpr (.inl (List.mem_toFinset.mp member))))
+  have voters : K ⊆ sourceCore source := by
+    simp only [sourceCore, justificationVoters, pq, ↓reduceDIte, nowOk]
+    exact subset_rfl
   -- Each core member of the source is active at the source's epoch.
   have active : ∀ v ∈ K, isActiveAt source (getCurrentEpoch source) v.toNat = true := by
     intro v member

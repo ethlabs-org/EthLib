@@ -105,7 +105,7 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
       --
       -- The first two bound the budget that each update opens with and its churn.
       --
-      -- The third bounds the effective balance that the source's voters lose by an update.
+      -- The third bounds the effective balance that the source's core loses by an update.
       --
       -- It asks only of updates where no honest validator is slashed.
       (.pq ≤ fork → RunCoreOpeningWithin config checks source opening ∧

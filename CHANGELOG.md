@@ -74,7 +74,9 @@ The headline theorems keep their premises, and what they assume of a call gets w
 
 - Changed: `RunUpdateFallWithin` and `RunEffectiveFallWithin`, in `Consensus/Proofs/ForkChoice/FastConfirmation/CoreWindow.lean`, take the honest set `J` after `checks`, and skip states where one of its members is slashed. A caller with the old bound discards the new hypothesis.
 - Changed: the theorems of that file that take them, and `stake_source_le_add_fall`, also take `clean`: no honest validator is slashed in the state that they conclude on.
-- Changed: `RunUpdateFallUpTo`, in `CoreDrift.lean` (same folder), is the same bound up to any epoch and changes in the same way.
+- Changed: `RunUpdateFallWithin` counts only the source's core at its own epoch, not its orbit or its next core. A caller with the old bound has the new one, by `balanceDrift_mono`.
+- Added: `sourceCore`, in `CoreWindow.lean`, that core as a set.
+- Changed: `RunUpdateFallUpTo`, in `CoreDrift.lean` (same folder), bounds the fall of the core and orbit members of the source up to any epoch, and skips those states too.
 - Changed: `UpdateInputUpTo.removed_carry_le` (same file) drops `departs`, and asks with `clean` that no honest validator is slashed at the update. It now bounds twice the stake that an update drops while still active, with no term for the stake that departs. The fall counts twice too, since the stake does. A caller that needs the total turnover bounds the members inactive at the epoch written separately. It states the cores with `updateRead` and `updateWritten`.
 - Removed: `RunCoreDepartedUpTo` (same file). The core rule tests a member's activity, not its slashed flag, and a departure frees no entry budget.
 - Changed: `runFallWithin_of_pq` and `runDriftReserve_of_pq`, in `MarginDrift.lean` (same folder), take `updateFalls` for `J`.
