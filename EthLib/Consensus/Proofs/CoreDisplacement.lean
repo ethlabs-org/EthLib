@@ -379,15 +379,19 @@ A member still active leaves only when an entrant displaces it.
 
 The budget pays twice for each displaced balance, and the balance kept comes off it. -/
 theorem computeCoreIndicesFrom_active_removed {state after : BeaconState preset fork}
-    {pq : .pq ≤ fork} {epoch previousEpoch : Epoch} {previousSet : AttestingSet preset}
+    -- The fork is PQ or later.
+    {pq : .pq ≤ fork}
+    {epoch previousEpoch : Epoch} {previousSet : AttestingSet preset}
     {candidates core : List ValidatorIndex}
     -- The update at `state` writes `core`, and leaves the state `after`.
     (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
-    -- It reads the set of the epoch before.
+    -- The epoch before the written one is `previousEpoch`.
     (previousEpochOk : liftArith (Uint64.subChecked epoch 1) = .ok previousEpoch)
+    -- The state holds `previousSet` for it.
     (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
-    -- Take members of that core that are active at the epoch written, slashed or not.
+    -- Take members `S` of the core of that set.
     (S : Finset ValidatorIndex) (inside : ∀ v ∈ S, v ∈ previousSet.core.data.toList)
+    -- They are active at the epoch written, slashed or not.
     (stays : ∀ v ∈ S, isActiveAt state epoch v.toNat = true)
     -- The core entry churn is at most `churn`.
     {churn : ℕ} (churnLe : ∀ limit, getCoreEntryChurnLimit config state = .ok limit →

@@ -15,7 +15,9 @@ A set that a later state reads is held at `x`, or an update of the tail wrote it
 
 A held set has at most `heldUplift` candidates per seat.
 
-A written set draws from candidates of the registry of `x`, which `x` could draw too, and from new validators.
+A written set draws from candidates of the registry of `x`, which `x` could draw too.
+
+It also draws from new validators.
 
 From Gloas the registry grows by at most `MAX_PENDING_DEPOSITS_PER_EPOCH` validators per epoch.
 
@@ -38,13 +40,24 @@ theorem le_ceilDiv_mul {c k : Nat} (positive : 0 < k) : c ≤ (c + k - 1) / k * 
   omega
 
 /-- **The set that an update writes counts at most the candidates of its epoch.** -/
-theorem written_count (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) {fork : Fork}
-    {pq : .pq ≤ fork} {u after : BeaconState preset fork}
+theorem written_count
+    -- The shortest seed lookahead is one epoch.
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    {fork : Fork}
+    -- The fork is PQ or later.
+    {pq : .pq ≤ fork}
+    {u after : BeaconState preset fork}
+    -- The attesting-set update at `u` succeeds and gives `after`.
     (computed : processAttestingSetUpdate config u pq = .ok after) :
+    -- The epoch that the update writes fits 64 bits.
     (getCurrentEpoch u).toNat + 2 < 2 ^ 64 ∧
+    -- There are a set `S` and a list of candidates for that epoch.
     ∃ (S : AttestingSet preset) (candidates : List ValidatorIndex),
+      -- The output holds `S` for that epoch.
       getAttestingSet after pq (getCurrentEpoch u + 2) = .ok S ∧
+      -- The candidates are those that the update input gives.
       getAttestingCandidates u (getCurrentEpoch u + 2) = .ok candidates ∧
+      -- The candidate count of `S` is at most the length of that list.
       S.orbitCandidateCount.toNat ≤ candidates.length := by
   rw [processAttestingSetUpdate_eq] at computed
   obtain ⟨epoch, epochOk, computed⟩ := bind_ok_iff.mp computed
@@ -93,14 +106,23 @@ private theorem epochTrace_unique' {fork : Fork} {stages : List EpochStage}
 /-- An update of a run, seen from the state after its slot, without its bands.
 
 That state holds the validators the update read, one epoch on, and reads its sets as its output. -/
-theorem updateAt_after {first last : ForkedBeaconState preset}
-    {run : Run config checks first last} {fork : Fork} (pq : .pq ≤ fork)
-    {m u : BeaconState preset fork} (input : Run.UpdateAt run m u) :
+theorem updateAt_after {first last : ForkedBeaconState preset} {run : Run config checks first last}
+    {fork : Fork}
+    -- The fork is PQ or later.
+    (pq : .pq ≤ fork)
+    {m u : BeaconState preset fork}
+    -- `u` is the input of the attesting-set update in the slot step from `m`.
+    (input : Run.UpdateAt run m u) :
+    -- The update succeeds with `after`, and `n` is the state after its slot step.
     ∃ n after : BeaconState preset fork,
       processAttestingSetUpdate config u pq = .ok after ∧
+      -- That state holds the validators that the update read.
       n.validators = u.validators ∧
+      -- It is one epoch later.
       (getCurrentEpoch n).toNat = (getCurrentEpoch u).toNat + 1 ∧
+      -- It reads every attesting set as the update's output does.
       (∀ e, getAttestingSet n pq e = getAttestingSet after pq e) ∧
+      -- The run contains that slot step.
       ∃ computed : advanceSlotAcross config checks ⟨fork, m⟩ = .ok ⟨fork, n⟩,
         run.Contains (Step.slot computed) := by
   obtain ⟨epochEq, -, -, -, -⟩ := input.facts pq
@@ -170,12 +192,24 @@ theorem candidates_le {xs n u : BeaconState preset .pq}
 /-- **S4 for one set**, with the uplift written out.
 
 `y` is a state of a tail from `x`, which reads a set of some epoch. -/
-theorem count_le_uplift (window : RingWindow preset) (orbit : 0 < config.ORBIT_SIZE.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+theorem count_le_uplift
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    -- The orbit has at least one seat.
+    (orbit : 0 < config.ORBIT_SIZE.toNat)
+    {g : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
     {xs ys : BeaconState preset .pq} (shared : Run config checks g ⟨.pq, xs⟩)
     (tail : Run config checks ⟨.pq, xs⟩ ⟨.pq, ys⟩) {high : Nat}
-    (cover : (getCurrentEpoch ys).toNat ≤ high + 1) {pq : (Fork.pq) ≤ .pq} {e : Epoch}
-    {S : AttestingSet preset} (read : getAttestingSet ys pq e = .ok S) :
+    -- The epoch of `ys` is at most `high + 1`.
+    (cover : (getCurrentEpoch ys).toNat ≤ high + 1)
+    -- The fork is PQ or later.
+    {pq : (Fork.pq) ≤ .pq}
+    {e : Epoch} {S : AttestingSet preset}
+    -- The attesting set that `ys` holds for `e` is `S`.
+    (read : getAttestingSet ys pq e = .ok S) :
+    -- The set has at most the uplift of the window times its orbit size in candidates.
     S.orbitCandidateCount.toNat ≤
       max (max 1 (stakeSeen config ⟨.pq, xs⟩ pq).heldUplift)
         (((stakeSeen config ⟨.pq, xs⟩ pq).drawable +

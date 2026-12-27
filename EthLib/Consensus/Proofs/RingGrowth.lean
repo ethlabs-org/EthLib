@@ -433,14 +433,20 @@ A slashing pays a fixed share of a stake that the payments can have raised.
 
 That stake can hold earlier whistleblower rewards, so the share is read at `q - 2`. -/
 theorem le_paidWithin_of_recurrence {paid slashed root : Nat} {o : StakeSeen} {W A : Nat}
+    -- The whistleblower quotient is above 2.
     (quotientTwo : 0 < preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2)
+    -- The root of the total exceeds what rewards on earlier rewards use up.
     (enough : rootSpend config preset o W < root)
+    -- The rewards times the root fit what the window earned and what it paid.
     (rewards : paid * root ≤ earned config preset o W A +
       (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W *
         (paid + slashed))
+    -- Whistleblower rewards times `q - 2` fit the registry, the funded credits and the payments.
     (slashings : slashed * (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2) ≤
       o.registry + fundedWithin config preset o W A + paid) :
+    -- The rewards fit `paidWithin` at that root.
     paid ≤ paidWithin config preset o W A root ∧
+      -- The whistleblower rewards fit `slashingWithin` at that root.
       slashed ≤ slashingWithin config preset o W A root := by
   have quotient : 0 < preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2 := quotientTwo
   have first : paid ≤ paidWithin config preset o W A root := by

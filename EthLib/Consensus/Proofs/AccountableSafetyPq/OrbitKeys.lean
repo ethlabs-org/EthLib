@@ -9,7 +9,9 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.SeatsUplifted
 
 An orbit up to the next epoch of `x` is held at `x`: each key is priced at its reserve at `x`.
 
-A later orbit draws keys that `x` could draw, and keys that a core update popped from `x`'s next core.
+A later orbit draws keys that `x` could draw.
+
+It also draws keys that a core update popped from `x`'s next core.
 
 A popped key is priced at its stake at the update that popped it, and one upward band.
 
@@ -31,14 +33,25 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 /-! ## Ledgers of a run and of its prefix -/
 
 /-- The updates of a prefix's ledger are the first updates of the whole run's ledger. -/
-theorem Run.CoreLedger.get_eq_of_prefix {fork : Fork} {pq : .pq ≤ fork}
+theorem Run.CoreLedger.get_eq_of_prefix {fork : Fork}
+    -- The fork is PQ or later.
+    {pq : .pq ≤ fork}
     {x m y : BeaconState preset fork} {pre : Run config checks ⟨fork, x⟩ ⟨fork, m⟩}
     {rest : Run config checks ⟨fork, m⟩ ⟨fork, y⟩} {tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩}
-    (split : pre.append rest = tail) {churn churn' : Nat}
-    {short long : List (BeaconState preset fork)}
+    -- The prefix and the rest make up the tail.
+    (split : pre.append rest = tail)
+    {churn churn' : Nat} {short long : List (BeaconState preset fork)}
+    -- `short` lists the inputs of the core updates of the prefix.
     (ledgerShort : Run.CoreLedger pq pre m churn short)
-    (ledgerLong : Run.CoreLedger pq tail y churn' long) {i : Nat} (hi : i < short.length)
-    (hj : i < long.length) : short[i] = long[i] := by
+    -- `long` lists the inputs of the core updates of the whole run.
+    (ledgerLong : Run.CoreLedger pq tail y churn' long)
+    {i : Nat}
+    -- The prefix has an update `i`.
+    (hi : i < short.length)
+    -- The whole run has an update `i`.
+    (hj : i < long.length) :
+    -- The two updates have the same input.
+    short[i] = long[i] := by
   obtain ⟨mid, onRun, -, -⟩ := ledgerShort.onRun i hi
   have input : Run.UpdateAt tail mid short[i] := by
     obtain ⟨slotRun, next, computed, contains, more⟩ := onRun
@@ -51,13 +64,19 @@ theorem Run.CoreLedger.get_eq_of_prefix {fork : Fork} {pq : .pq ≤ fork}
 /-- **A ledger pops at most half of the source's bank and one exit churn at `T` per update.**
 
 `T` bounds the total at each update input of the ledger's run. -/
-theorem Run.CoreLedger.popped_le_churn {fork : Fork} {pq : .pq ≤ fork}
+theorem Run.CoreLedger.popped_le_churn {fork : Fork}
+    -- The fork is PQ or later.
+    {pq : .pq ≤ fork}
     {source state : BeaconState preset fork} {last : ForkedBeaconState preset}
     {run : Run config checks ⟨fork, source⟩ last} {churn : Nat}
     {updates : List (BeaconState preset fork)}
-    (ledger : Run.CoreLedger pq run state churn updates) {T : Gwei}
+    -- `updates` are the inputs of the core updates that `run` holds up to `state`.
+    (ledger : Run.CoreLedger pq run state churn updates)
+    {T : Gwei}
+    -- The total active balance is at most `T` at each update input of the run.
     (ceiling : ∀ {mid u : BeaconState preset fork}, Run.UpdateAt run mid u →
       ∀ total, getTotalActiveBalance u = .ok total → total.toNat ≤ T.toNat) :
+    -- Twice the popped stake fits the entry balance of the source and one churn per update.
     2 * corePoppedSum config pq updates ≤
       (source.coreEntryBalance pq).toNat + updates.length * exitChurnAt config preset T := by
   have spent := ledger.popped
@@ -103,12 +122,18 @@ theorem sum_le_corePoppedSum {fork : Fork} (pq : .pq ≤ fork)
 /-- **A key in a ledger's first read core and out of a later written core departed in between.**
 
 Some update up to the later one read it and did not write it. -/
-theorem Run.CoreLedger.departed_at {fork : Fork} {pq : .pq ≤ fork}
+theorem Run.CoreLedger.departed_at {fork : Fork}
+    -- The fork is PQ or later.
+    {pq : .pq ≤ fork}
     {source state : BeaconState preset fork} {last : ForkedBeaconState preset}
     {run : Run config checks ⟨fork, source⟩ last} {churn : Nat}
     {updates : List (BeaconState preset fork)}
-    (ledger : Run.CoreLedger pq run state churn updates) {v : ValidatorIndex}
+    -- `updates` are the inputs of the core updates that `run` holds up to `state`.
+    (ledger : Run.CoreLedger pq run state churn updates)
+    {v : ValidatorIndex}
+    -- `v` is in the core that the source holds for its next epoch.
     (start : v ∈ heldCore pq source (getCurrentEpoch source + 1)) :
+    -- If `v` is not in the core that update `k` writes, some update up to `k` dropped it.
     ∀ k (hk : k < updates.length), v ∉ updateWritten config pq updates[k] →
       ∃ i, ∃ hi : i < updates.length, i ≤ k ∧ v ∈ updateRead pq updates[i] ∧
         v ∉ updateWritten config pq updates[i] := by
@@ -150,16 +175,31 @@ theorem Run.CoreLedger.departed_at {fork : Fork} {pq : .pq ≤ fork}
 /-- **A key that an update read counts at most its stake there, one upward band and its credits.**
 
 The state after the update's slot is within its bands, with the update's effective balances. -/
-theorem update_member_le (bands : preset.IncrementWithinUpwardBand)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+theorem update_member_le
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    {g : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
     {xs zs : BeaconState preset .pq} {w : ForkedBeaconState preset}
     (shared : Run config checks g ⟨.pq, xs⟩) {run : Run config checks ⟨.pq, xs⟩ ⟨.pq, zs⟩}
     (more : Run config checks ⟨.pq, zs⟩ w) {high : Nat}
-    (cover : (getCurrentEpoch w.state).toNat ≤ high + 1) {events : List (BalanceEvent preset)}
-    (replayed : (run.append more).balanceEvents high = .ok events) {pq : (Fork.pq) ≤ .pq}
-    {mid u : BeaconState preset .pq} (input : Run.UpdateAt run mid u) {v : ValidatorIndex}
+    -- The epoch of `w` is at most `high + 1`.
+    (cover : (getCurrentEpoch w.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)}
+    -- The balance events of `run` and `more` together are `events`.
+    (replayed : (run.append more).balanceEvents high = .ok events)
+    -- The fork is PQ or later.
+    {pq : (Fork.pq) ≤ .pq}
+    {mid u : BeaconState preset .pq}
+    -- `u` is the input of the attesting-set update in the slot step from `mid`.
+    (input : Run.UpdateAt run mid u)
+    {v : ValidatorIndex}
+    -- The validator `v` is in the registry of the update input `u`.
     (present : v.toNat < u.validators.data.size) :
-    effectiveAt w v.toNat ≤ effectiveBalanceNat u v + preset.upwardBand + credits v.toNat events := by
+    -- The effective balance at `w` is at most the update's, one band and the credits.
+    effectiveAt w v.toNat ≤
+      effectiveBalanceNat u v + preset.upwardBand + credits v.toNat events := by
   obtain ⟨n, -, -, valsEq, -, -, held, slot, contains⟩ := updateAt_written bands pq input
   obtain ⟨pre, post, hsplit⟩ := Run.contains_split run (Step.slot slot) contains
   have reach := shared.append (pre.snoc (Step.slot slot))
@@ -213,7 +253,7 @@ theorem not_core_of_orbit {S : AttestingSet preset} (nodup : S.members.Nodup)
 
 /-! ## The price -/
 
-/-- **The price of a key of the orbit of an epoch, for a tail from `x` with core updates `updates`.**
+/-- **The price of a key of an epoch's orbit, for a tail from `x` with core updates `updates`.**
 
 Up to the next epoch of `x`, and for a key outside `x`'s next core: its reserve at `x`, or nothing.
 
@@ -250,23 +290,44 @@ theorem orbitPrice_eq_reserve {pq : (Fork.pq) ≤ .pq} {xs : BeaconState preset 
 The prices of the orbit sum to at most `orbitSeatPrice`.
 
 Each key counts at most its price and its credits over the prefix replay. -/
-theorem orbit_keys_at (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+theorem orbit_keys_at
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {g : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
     {xs ys : BeaconState preset .pq} (shared : Run config checks g ⟨.pq, xs⟩)
     {tail : Run config checks ⟨.pq, xs⟩ ⟨.pq, ys⟩} {high A : Nat}
+    -- The epoch of `ys` is at most `high + 1`.
     (cover : (getCurrentEpoch ys).toNat ≤ high + 1)
-    (bounded : BoundedBefore tail (UInt64.ofNat A)) {pq : (Fork.pq) ≤ .pq}
+    -- `A` bounds the total active balance in every part of the tail before its end.
+    (bounded : BoundedBefore tail (UInt64.ofNat A))
+    -- The fork is PQ or later.
+    {pq : (Fork.pq) ≤ .pq}
     {updates : List (BeaconState preset .pq)}
-    (ledgerT : Run.CoreLedger pq tail ys (2 ^ 64) updates) {ms : BeaconState preset .pq}
-    (pre : Run config checks ⟨.pq, xs⟩ ⟨.pq, ms⟩) (rest : Run config checks ⟨.pq, ms⟩ ⟨.pq, ys⟩)
-    (split : pre.append rest = tail) {before : List (BalanceEvent preset)}
-    (beforeOk : pre.balanceEvents high = .ok before) {e : Epoch}
+    -- `updates` are the inputs of the core updates of the tail.
+    (ledgerT : Run.CoreLedger pq tail ys (2 ^ 64) updates)
+    {ms : BeaconState preset .pq} (pre : Run config checks ⟨.pq, xs⟩ ⟨.pq, ms⟩)
+    (rest : Run config checks ⟨.pq, ms⟩ ⟨.pq, ys⟩)
+    -- The prefix and the rest make up the tail.
+    (split : pre.append rest = tail)
+    {before : List (BalanceEvent preset)}
+    -- The balance events of the prefix are `before`.
+    (beforeOk : pre.balanceEvents high = .ok before)
+    {e : Epoch}
+    -- `e` is the previous or the current epoch of `ms`.
     (which : e = getPreviousEpoch ms ∨ e = getCurrentEpoch ms) :
+    -- The prices of the orbit members sum to at most the price of the seats.
     (∑ j ∈ orbitPositions ⟨.pq, ms⟩ pq e, orbitPrice (config := config) pq xs updates e j ≤
         orbitSeatPrice config preset ⟨.pq, xs⟩ pq (high + 1 - (getCurrentEpoch xs).toNat) A e) ∧
+      -- Each member counts at most its price and its credits over the prefix.
       ∀ j ∈ orbitPositions ⟨.pq, ms⟩ pq e,
-        effectiveAt ⟨.pq, ms⟩ j ≤ orbitPrice (config := config) pq xs updates e j + credits j before := by
+        effectiveAt ⟨.pq, ms⟩ j ≤
+          orbitPrice (config := config) pq xs updates e j + credits j before := by
   classical
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
   have epochXM := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
@@ -437,7 +498,8 @@ theorem orbit_keys_at (window : RingWindow preset) (bands : preset.IncrementWith
         have nextNat : (getCurrentEpoch xs + 1).toNat = (getCurrentEpoch xs).toNat + 1 := by
           have := e.toNat_lt
           rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
-        have twoNat : (getCurrentEpoch short[i] + 2).toNat = (getCurrentEpoch short[i]).toNat + 2 := by
+        have twoNat : (getCurrentEpoch short[i] + 2).toNat =
+            (getCurrentEpoch short[i]).toNat + 2 := by
           rw [UInt64.toNat_add, show (2 : UInt64).toNat = 2 from rfl, Nat.mod_eq_of_lt fitsI]
         rcases Run.split_order (preI.snoc (Step.slot slotI)) postI (preK.snoc (Step.slot slotK))
             postK (hsplitI.symm.trans hsplitK) with ⟨R, -, -⟩ | ⟨R, -, -⟩

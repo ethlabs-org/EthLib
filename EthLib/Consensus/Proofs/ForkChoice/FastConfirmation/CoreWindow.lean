@@ -543,18 +543,30 @@ def RunUpdateFallWithin (config : Config) (checks : SignatureChecks) (J : Set Va
 
 The update keeps the registry, and the entry balance is the one that this computation leaves. -/
 theorem processAttestingSetUpdate_core {config : Config}
-    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) {update after : BeaconState preset fork}
-    {pq : .pq ≤ fork} (computed : processAttestingSetUpdate config update pq = .ok after) :
+    -- The shortest seed lookahead is one epoch.
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    {update after : BeaconState preset fork}
+    -- The fork is PQ or later.
+    {pq : .pq ≤ fork}
+    -- The attesting-set update at `update` succeeds and gives `after`.
+    (computed : processAttestingSetUpdate config update pq = .ok after) :
+    -- These are the epochs, sets, candidates and middle state of the update.
     ∃ (previousEpoch epoch : Epoch) (previous written : AttestingSet preset)
       (candidates : List ValidatorIndex) (middle : BeaconState preset fork),
+      -- The previous epoch is the next one of the input, and the written epoch follows it.
       previousEpoch.toNat = (getCurrentEpoch update).toNat + 1 ∧
       epoch.toNat = (getCurrentEpoch update).toNat + 2 ∧
+      -- The checked subtraction gives that previous epoch.
       liftArith (Uint64.subChecked epoch 1) = .ok previousEpoch ∧
+      -- The input holds the previous set, and the output the written one.
       getAttestingSet update pq previousEpoch = .ok previous ∧
       getAttestingSet after pq epoch = .ok written ∧
+      -- The candidates are those of the input for the written epoch.
       getAttestingCandidates update epoch = .ok candidates ∧
+      -- The core computation gives the written core and the middle state.
       computeCoreIndicesFrom config update pq epoch candidates =
         .ok (middle, written.core.data.toList) ∧
+      -- The output keeps the entry balance of the middle state and the registry of the input.
       after.coreEntryBalance pq = middle.coreEntryBalance pq ∧
       after.validators = update.validators := by
   rw [processAttestingSetUpdate_eq] at computed
@@ -1161,7 +1173,9 @@ theorem Run.coreOmitted_le {config : Config} {checks : SignatureChecks}
     (finalOk : getAttestingSet state pq (getCurrentEpoch state) = .ok final)
     -- The window holds at most three updates, as the run reserves do.
     {updates : ℕ} (few : updates ≤ 3)
+    -- The state is not before the source.
     (low : (getCurrentEpoch source).toNat ≤ (getCurrentEpoch state).toNat)
+    -- The state is at most `updates + 1` epochs after the source.
     (high : (getCurrentEpoch state).toNat ≤ (getCurrentEpoch source).toNat + updates + 1)
     -- The source fixes the activity of its validators to the end of the window.
     (seed : updates + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)

@@ -58,14 +58,29 @@ At `n` the effective balance is at least that, less the upward band, or it is at
 
 It stays until `y`. -/
 theorem steady_floor {g x y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
-    (history : Run config checks g x) (tail : Run config checks x y) (pq : .pq ≤ x.fork)
-    (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
-    (within : y.state.RegistryWithinLimit) {high : Nat}
+    (history : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The registry of `y` is within the limit of the preset.
+    (within : y.state.RegistryWithinLimit)
+    {high : Nat}
+    -- The epoch of `y` is at most `high + 1`.
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
-    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
-    {i : Nat} (inside : i < x.state.validators.data.size)
+    {events : List (BalanceEvent preset)}
+    -- The balance events of `tail` are `events`.
+    (replayed : tail.balanceEvents high = .ok events)
+    {i : Nat}
+    -- The position `i` is in the registry of `x`.
+    (inside : i < x.state.validators.data.size)
+    -- The validator at `i` has not exited at `y`.
     (stays : ∀ w, y.state.validators.data[i]? = some w → getCurrentEpoch y.state < w.exitEpoch) :
+    -- The floor at `x` is at most the effective balance at `y`, the charges and one band.
     min (effectiveAt x i) (min (actualBalanceAt x i) (capAt x i)) ≤
       effectiveAt y i + charged i events + preset.upwardBand := by
   have epochs := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
@@ -123,14 +138,30 @@ theorem sum_le_activeStakeSum {y : ForkedBeaconState preset} (S : Finset Nat)
 
 Each keeps its floor at `x`, less its charges and one upward band. -/
 theorem steady_stayers_le {g x y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
-    (history : Run config checks g x) (tail : Run config checks x y) (pq : .pq ≤ x.fork)
-    (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
-    (within : y.state.RegistryWithinLimit) {high : Nat}
+    (history : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The registry of `y` is within the limit of the preset.
+    (within : y.state.RegistryWithinLimit)
+    {high : Nat}
+    -- The epoch of `y` is at most `high + 1`.
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
-    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
-    (S : Finset Nat) (inside : ∀ i ∈ S, i < x.state.validators.data.size)
-    {total : Gwei} (totalOk : getTotalActiveStake y.state = .ok total) :
+    {events : List (BalanceEvent preset)}
+    -- The balance events of `tail` are `events`.
+    (replayed : tail.balanceEvents high = .ok events)
+    (S : Finset Nat)
+    -- Each position of `S` is in the registry of `x`.
+    (inside : ∀ i ∈ S, i < x.state.validators.data.size)
+    {total : Gwei}
+    -- The total active stake of `y` is `total`.
+    (totalOk : getTotalActiveStake y.state = .ok total) :
+    -- The floors at `x` of the positions still active at `y` fit the total, the charges and bands.
     ∑ i ∈ S.filter (fun i => activeAt y i),
         min (effectiveAt x i) (min (actualBalanceAt x i) (capAt x i)) ≤
       total.toNat + ∑ i ∈ S.filter (fun i => activeAt y i), charged i events +
@@ -165,13 +196,19 @@ That is the form of the rewards' own recurrence.
 
 Then the penalties, over the root less what the payments use up, fit the reward base. -/
 theorem le_paidWithin_of_penalties {P Q S root : Nat} {o : StakeSeen} {W A : Nat}
+    -- The whistleblower quotient is above 2.
     (quotient : 0 < preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2)
+    -- The root of the total exceeds what rewards on earlier rewards use up.
     (enough : rootSpend config preset o W < root)
+    -- The penalties times the root fit what the window earned and what it paid.
     (penalties : P * root ≤ earned config preset o W A +
       (W + 2) * preset.BASE_REWARD_FACTOR.toNat * upliftWithin config preset o W * (Q + S))
+    -- The rewards fit `paidWithin` at that root.
     (rewards : Q ≤ paidWithin config preset o W A root)
+    -- Whistleblower rewards times `q - 2` fit the registry, the funded credits and the payments.
     (slashings : S * (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2) ≤
       o.registry + fundedWithin config preset o W A + paidWithin config preset o W A root) :
+    -- The penalties fit `paidWithin` at that root.
     P ≤ paidWithin config preset o W A root := by
   have open_ : ¬ root ≤ rootSpend config preset o W := Nat.not_le.mpr enough
   have paidEq : paidWithin config preset o W A root =
@@ -238,27 +275,42 @@ Each step reads the total at its input, so the end of the run never prices a deb
 
 So `FlooredBefore`, which leaves out the end, is enough. -/
 theorem Run.penaltyDebits_inactivity_before {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (pq : .pq ≤ x.fork)
+    (run : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    -- The longest seed lookahead exceeds the shortest one.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {high : Nat} {events : List (BalanceEvent preset)}
+    -- The balance events of `run` are `events`.
     (replayed : run.balanceEvents high = .ok events)
-    (S : Finset Nat) (inside : ∀ j ∈ S, j < x.state.validators.data.size)
+    (S : Finset Nat)
+    -- Each position of `S` is in the registry of `x`.
+    (inside : ∀ j ∈ S, j < x.state.validators.data.size)
+    -- The attesting sets of `x` are well formed.
     (wellFormed : AttestingSetsWellFormed x.state)
-    {E O T U : Nat} (positive : 0 < T)
+    {E O T U : Nat}
+    -- The floor `T` is positive.
+    (positive : 0 < T)
+    -- Every registry position fits 64 bits at each state of the run.
     (indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), run = pre.append rest → m.state.RegistryIndexable)
+    -- The eligible weight of `S` is at most `E` at each state of the run.
     (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), run = pre.append rest →
       ∑ j ∈ S, eligibleWeight m.state j ≤ E)
+    -- The orbit weight of `S` in the previous set is at most `O` at each state of the run.
     (orbitLe : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), run = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
       getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
         orbitWeight m.state set S ≤ O)
+    -- The total active stake is at least `T` at each state of `run` before its end.
     (floor : FlooredBefore run T)
+    -- The previous set has at most `U` orbit candidates per seat at each state of the run.
     (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), run = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
       getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
         set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    -- The penalties of `S` fit one flag penalty price per epoch and the inactivity penalties.
     ∑ j ∈ S, (events.map (penaltyDebit j)).sum ≤
       (epochAt y - epochAt x) *
           (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) +
@@ -349,28 +401,43 @@ The consolidation queue fits `consolidationCap` with one overshoot of a maximal 
 
 The carry above the two caps counts once. -/
 theorem Run.bookingsPartials_le_jointAt {g : ForkedBeaconState preset} {fork : Fork}
-    (genesis : Genesis config checks g) (caps : CapOrder preset)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- If the fork is Izar or later, the Electra cap is at most the Izar cap.
     (raised : .izar ≤ fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (pq : .pq ≤ fork) {x u : BeaconState preset fork}
-    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
-    (exitCap consolidationCap : ℕ)
+    -- The fork is PQ or later.
+    (pq : .pq ≤ fork)
+    {x u : BeaconState preset fork} (shared : Run config checks g ⟨fork, x⟩)
+    (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩) (exitCap consolidationCap : ℕ)
+    -- Every exit churn limit that a step of the tail reads is at most `exitCap`.
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ exitCap)
+    -- Every consolidation churn limit that a step of the tail reads is at most `consolidationCap`.
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
     (post : Finset ValidatorIndex)
+    -- Each key of `post` has a charge in the tail, for an exit after the lookahead, by the end.
     (charged : ∀ v ∈ post, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
       (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
       charge.epoch ≤ (getCurrentEpoch u).toNat)
     {high : ℕ} {events : List (BalanceEvent preset)}
+    -- The balance events of `tail` are `events`.
     (replayed : tail.balanceEvents high = .ok events)
-    (P : Finset ℕ) (small : ∀ i ∈ P, i < 2 ^ 64) :
+    (P : Finset ℕ)
+    -- Each position of `P` fits 64 bits.
+    (small : ∀ i ∈ P, i < 2 ^ 64) :
+    -- `booked` gives each key of `post` the price that its exit booked in the tail.
     ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail post booked ∧
+      -- `c` is the first epoch at which such an exit can land, less one.
       let c := (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat
+      -- `H` is the last epoch of the tail.
       let H := (getCurrentEpoch u).toNat
+      -- The booked exits and the partial withdrawals of `P` share the opened exit capacity.
       Models.stake booked post + ∑ i ∈ P, StakeFall.partials i events ≤
         (((x.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList.filter
             fun entry => entry.withdrawableEpoch.toNat ≤ H).map (·.amount.toNat)).sum +
@@ -566,11 +633,17 @@ theorem Run.bookingsPartials_le_jointAt {g : ForkedBeaconState preset} {fork : F
 /-- **Under `BoundedBefore`, each step of a tail reads the churns at `A` or less.**
 
 A step reads its churns at its input, the end of a strict prefix, where the ceiling holds. -/
-theorem BoundedBefore.rates (order : ExitChurnOrder config) {x u : ForkedBeaconState preset}
-    {tail : Run config checks x u} {A : Nat} (bounded : BoundedBefore tail (UInt64.ofNat A)) :
+theorem BoundedBefore.rates
+    -- The churn constants of the configuration are in order.
+    (order : ExitChurnOrder config)
+    {x u : ForkedBeaconState preset} {tail : Run config checks x u} {A : Nat}
+    -- `A` bounds the total active balance in every part of the tail before its end.
+    (bounded : BoundedBefore tail (UInt64.ofNat A)) :
+    -- Every exit churn limit that a step of the tail reads is at most the churn at `A`.
     (∀ {a b : ForkedBeaconState preset} (step : Step config checks a b), tail.Contains step →
       ∀ rate : Gwei, exitChurnLimitAtFork config a.state = .ok rate →
         rate.toNat ≤ exitChurnAt config preset (UInt64.ofNat A)) ∧
+    -- The same holds for every consolidation churn limit from Electra.
     (∀ {a b : ForkedBeaconState preset} (step : Step config checks a b), tail.Contains step →
       .pectra ≤ a.fork → ∀ rate : Gwei, getConsolidationChurnLimit config a.state = .ok rate →
         rate.toNat ≤ consolidationChurnAt config preset (UInt64.ofNat A)) := by
@@ -619,12 +692,22 @@ It is at most the effective balance at the slot's input times the score bound th
 
 The pass reads the registry of the slot's input and the scores after one update. -/
 theorem Step.inactivityPenalty_mul_le {g m z : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (history : Run config checks g m) (pq : .pq ≤ m.fork)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (history : Run config checks g m)
+    -- The state `m` is at PQ or later.
+    (pq : .pq ≤ m.fork)
+    -- The longest seed lookahead exceeds the shortest one.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (ok : advanceSlotAcross config checks m = .ok z) {j b : Nat}
+    -- The slot step from `m` succeeds and gives `z`.
+    (ok : advanceSlotAcross config checks m = .ok z)
+    {j b : Nat}
+    -- The position `j` is in the registry of `m`.
     (inside : j < m.state.validators.data.size)
+    -- The inactivity score of `j` at `m` is at most `b`.
     (scored : ∀ (altair : .altair ≤ m.fork) s,
       (m.state.inactivityScores altair).data[j]? = some s → s.toNat ≤ b) :
+    -- The penalty times the quotient is at most the effective balance times the new score bound.
     Step.inactivityPenalty j (Step.slot ok) * inactivityQuotient preset config ≤
       effectiveAt m j * (b + config.INACTIVITY_SCORE_BIAS.toNat) := by
   have altair : .altair ≤ m.fork := Nat.le_trans (by decide) pq
@@ -724,14 +807,25 @@ The effective balance is at most `M` at the input of each step.
 
 The scores start at most at `b` and grow by at most the bias per epoch. -/
 theorem Run.keyInactivity_mul_le {g x y : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (history : Run config checks g x)
-    (tail : Run config checks x y) (pq : .pq ≤ x.fork)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (history : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    -- The longest seed lookahead exceeds the shortest one.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    {j : Nat} (inside : j < x.state.validators.data.size) {b : Nat} (scored : ScoresAtMost b x)
+    {j : Nat}
+    -- The position `j` is in the registry of `x`.
+    (inside : j < x.state.validators.data.size)
+    {b : Nat}
+    -- Every inactivity score of `x` is at most `b`.
+    (scored : ScoresAtMost b x)
     {M : Nat}
+    -- The effective balance at `j` is at most `M` at each step input of the tail.
     (peak : ∀ {m n : ForkedBeaconState preset} (pre : Run config checks x m)
       (step : Step config checks m n) (rest : Run config checks n y),
       (pre.snoc step).append rest = tail → effectiveAt m j ≤ M) :
+    -- The penalties at `j` times the quotient are at most `M` times the leak over the run.
     tail.keyInactivity j * inactivityQuotient preset config ≤
       M * leakSum config b (epochAt y - epochAt x) := by
   induction tail with
@@ -790,16 +884,29 @@ Above its opening value, the effective balance at `m` is funded by the floor at 
 
 That floor reaches `z`, less the charges and one upward band. -/
 theorem effectiveAt_le_peak {g x z m : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
     (genesis : Genesis (config := config) (checks := checks) g)
-    (history : Run config checks g x) (pre : Run config checks x m)
-    (after : Run config checks m z) (pq : .pq ≤ x.fork)
-    (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
-    (within : z.state.RegistryWithinLimit) {high : Nat}
+    (history : Run config checks g x) (pre : Run config checks x m) (after : Run config checks m z)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The registry of `z` is within the limit of the preset.
+    (within : z.state.RegistryWithinLimit)
+    {high : Nat}
+    -- The epoch of `z` is at most `high + 1`.
     (cover : (getCurrentEpoch z.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)}
+    -- The balance events of the whole run are `events`.
     (replayed : (pre.append after).balanceEvents high = .ok events)
-    {i : Nat} (inside : i < x.state.validators.data.size)
+    {i : Nat}
+    -- The position `i` is in the registry of `x`.
+    (inside : i < x.state.validators.data.size)
+    -- The validator at `i` has not exited at `z`.
     (stays : ∀ w, z.state.validators.data[i]? = some w → getCurrentEpoch z.state < w.exitEpoch) :
+    -- At `m` it counts at most its value at `x`, or its value at `z`, the charges and one band.
     effectiveAt m i ≤
       max (effectiveAt x i) (effectiveAt z i + charged i events + preset.upwardBand) := by
   obtain ⟨first, firstOk⟩ := pre.balanceEvents_ok_any_fork high
@@ -883,33 +990,46 @@ A key counts at a step while its output still counts it, so keys can leave at di
 Each epoch's flag price reads the weights of the whole set `S`, which bound those of the part.
 
 The two passes from the epoch of `x` read orbits that `x` holds, priced at `Oh`, the rest at `O`. -/
-theorem Run.liveDebits_le {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (pq : .pq ≤ x.fork)
+theorem Run.liveDebits_le {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    -- The longest seed lookahead exceeds the shortest one.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    {high : Nat} (live : ForkedBeaconState preset → Nat → Bool)
-    (S : Finset Nat) (inside : ∀ j ∈ S, j < x.state.validators.data.size)
+    {high : Nat} (live : ForkedBeaconState preset → Nat → Bool) (S : Finset Nat)
+    -- Each position of `S` is in the registry of `x`.
+    (inside : ∀ j ∈ S, j < x.state.validators.data.size)
+    -- The attesting sets of `x` are well formed.
     (wellFormed : AttestingSetsWellFormed x.state)
-    {E O Oh T U : Nat} (positive : 0 < T)
+    {E O Oh T U : Nat}
+    -- The floor `T` is positive.
+    (positive : 0 < T)
+    -- Every registry position fits 64 bits at each state of the run.
     (indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), run = pre.append rest → m.state.RegistryIndexable)
+    -- The eligible weight of `S` is at most `E` at each state of the run.
     (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), run = pre.append rest →
       ∑ j ∈ S, eligibleWeight m.state j ≤ E)
+    -- Up to one epoch after `x`, the orbit weight of `S` in the previous set is at most `Oh`.
     (orbitHeld : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), run = pre.append rest → epochAt m ≤ epochAt x + 1 →
       ∀ (late : .pq ≤ m.fork) set,
       getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
         orbitWeight m.state set S ≤ Oh)
+    -- More than one epoch after `x`, the orbit weight of `S` in the previous set is at most `O`.
     (orbitLe : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), run = pre.append rest → epochAt x + 1 < epochAt m →
       ∀ (late : .pq ≤ m.fork) set,
       getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
         orbitWeight m.state set S ≤ O)
+    -- The total active stake is at least `T` at each state of `run` before its end.
     (floor : FlooredBefore run T)
+    -- The previous set has at most `U` orbit candidates per seat at each state of the run.
     (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), run = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
       getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
         set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    -- The live penalties of `S` fit the flag prices, by the epoch of the orbit, and the leak.
     ∑ j ∈ S, run.liveDebits high live j ≤
       (epochAt y - epochAt x) *
           (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) +
@@ -1110,12 +1230,19 @@ The validator has no exit at the step's input and one at its output.
 
 The charge reads its effective balance at the input, and the exit at the output. -/
 theorem Run.split_of_mem_departureCharges {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) {c : DepartureCharge} (mem : c ∈ tail.departureCharges) :
+    (tail : Run config checks x y) {c : DepartureCharge}
+    -- `c` is a departure charge of the tail.
+    (mem : c ∈ tail.departureCharges) :
+    -- A step from `b` to `n` books the charge.
     ∃ (b n : ForkedBeaconState preset) (pre : Run config checks x b)
       (step : Step config checks b n) (rest : Run config checks n y),
+      -- The tail is the run to `b`, that step and the rest.
       (pre.snoc step).append rest = tail ∧ ∃ v w,
+        -- The validator is `v` before the step and `w` after it.
         b.state.validators.data[c.index]? = some v ∧ n.state.validators.data[c.index]? = some w ∧
+        -- It has no exit epoch before the step, and it has one after.
         v.exitEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+        -- The charge holds its effective balance and its new exit epoch.
         c.amount = v.effectiveBalance.toNat ∧ c.epoch = w.exitEpoch.toNat := by
   induction tail with
   | nil => simp [Run.departureCharges] at mem
@@ -1154,19 +1281,36 @@ Then they take at most its effective balance at that step's input over the quoti
 
 The tail ends short of half a slashings vector, so no correlation penalty lands. -/
 theorem Run.slashingFalls_le_flip {g x y : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (history : Run config checks g x)
-    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (history : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- If `x` is at Izar or later, the Electra cap is at most the Izar cap.
     (raised : .izar ≤ x.fork →
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The tail is shorter than half the slashings vector.
     (short : (getCurrentEpoch y.state).toNat + (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
       (getCurrentEpoch x.state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
     {high : Nat} {events : List (BalanceEvent preset)}
+    -- The balance events of `tail` are `events`.
     (replayed : tail.balanceEvents high = .ok events)
-    {j : Nat} {v : Validator} (atX : x.state.validators.data[j]? = some v)
-    (unslashed : v.slashed = false) (fits : j < 2 ^ 64) :
+    {j : Nat} {v : Validator}
+    -- The validator at `j` in `x` is `v`.
+    (atX : x.state.validators.data[j]? = some v)
+    -- It is not slashed.
+    (unslashed : v.slashed = false)
+    -- The position `j` fits 64 bits.
+    (fits : j < 2 ^ 64) :
+    -- Either no slashing takes from `j`, or one step of the tail slashes it.
     slashingFalls j events = 0 ∨ ∃ (a b : ForkedBeaconState preset) (step : Step config checks a b),
+      -- The tail contains that step.
       tail.Contains step ∧ slashFlip a b j = true ∧
+      -- The loss is at most the initial slashing penalty on its balance at that step.
       slashingFalls j events ≤
         effectiveAt a j / preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat := by
   induction tail generalizing events with
@@ -1272,19 +1416,38 @@ Its live inactivity penalties come off the floor.
 
 The leak on its effective balance at `x` comes on top. -/
 theorem key_floor_leak {g x z : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (history : Run config checks g x)
-    (run : Run config checks x z) (pq : .pq ≤ x.fork)
-    (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (history : Run config checks g x) (run : Run config checks x z)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The longest seed lookahead exceeds the shortest one.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (within : z.state.RegistryWithinLimit) {high : Nat}
+    -- The registry of `z` is within the limit of the preset.
+    (within : z.state.RegistryWithinLimit)
+    {high : Nat}
+    -- The epoch of `z` is at most `high + 1`.
     (cover : (getCurrentEpoch z.state).toNat ≤ high + 1)
-    {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events)
-    (live : ForkedBeaconState preset → Nat → Bool)
-    {j : Nat} (inside : j < x.state.validators.data.size)
+    {events : List (BalanceEvent preset)}
+    -- The balance events of `run` are `events`.
+    (replayed : run.balanceEvents high = .ok events)
+    (live : ForkedBeaconState preset → Nat → Bool) {j : Nat}
+    -- The position `j` is in the registry of `x`.
+    (inside : j < x.state.validators.data.size)
+    -- The validator at `j` has not exited at `z`.
     (stays : ∀ w, z.state.validators.data[j]? = some w → getCurrentEpoch z.state < w.exitEpoch)
-    {b L : Nat} (scored : ScoresAtMost b x)
+    {b L : Nat}
+    -- Every inactivity score of `x` is at most `b`.
+    (scored : ScoresAtMost b x)
+    -- The leak over the run, from the score bound `b`, is at most `L`.
     (leakLe : leakSum config b (epochAt z - epochAt x) ≤ L)
+    -- The leak bound `L` is at most the inactivity quotient.
     (leakD : L ≤ inactivityQuotient preset config) :
+    -- The floor at `x` and the live leak fit the value at `z`, the charges, one band and `L`.
     min (effectiveAt x j) (min (actualBalanceAt x j) (capAt x j)) *
         inactivityQuotient preset config +
       run.liveEntries live j * inactivityQuotient preset config ≤
@@ -1401,13 +1564,26 @@ theorem mem_steady {x : ForkedBeaconState preset} {j : Nat} (member : j ∈ stea
 /-- A steady key at `x` that is not active at `y` has an exit there, by the epoch of `y`.
 
 The exit lands after the epoch of `x` and the lookahead. -/
-theorem steady_leaver_exit (window : RingWindow preset)
-    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {fork : Fork} (pq : .pq ≤ fork)
-    {xs ys : BeaconState preset fork} (tail : Run config checks ⟨fork, xs⟩ ⟨fork, ys⟩)
-    {j : Nat} (member : j ∈ steady ⟨fork, xs⟩) (leaves : activeAt ⟨fork, ys⟩ j = false) :
+theorem steady_leaver_exit
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {fork : Fork}
+    -- The fork is PQ or later.
+    (pq : .pq ≤ fork)
+    {xs ys : BeaconState preset fork} (tail : Run config checks ⟨fork, xs⟩ ⟨fork, ys⟩) {j : Nat}
+    -- At the start `j` is active, unslashed and not exiting.
+    (member : j ∈ steady ⟨fork, xs⟩)
+    -- At the end `j` is not active.
+    (leaves : activeAt ⟨fork, ys⟩ j = false) :
+    -- The validator has no exit epoch at `xs`.
     ∃ v w, xs.validators.data[j]? = some v ∧ v.exitEpoch = FAR_FUTURE_EPOCH ∧
+      -- It has one at `ys`.
       ys.validators.data[j]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      -- The exit is after the epoch of `xs` and the lookahead.
       (getCurrentEpoch xs).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < w.exitEpoch.toNat ∧
+      -- The exit is at or before the epoch of `ys`.
       w.exitEpoch.toNat ≤ (getCurrentEpoch ys).toNat := by
   obtain ⟨inside, v, atX, active, -, far⟩ := mem_steady member
   have leaver : j ∈ leavers ⟨fork, xs⟩ ⟨fork, ys⟩ := by
@@ -1457,59 +1633,96 @@ That is `Run.bookingsPartials_le_jointAt`.
 The flag penalties are priced per epoch (`Run.liveDebits_le`); the inactivity penalties cancel.
 
 The slashings come on top. Everything is scaled by the inactivity quotient. -/
-theorem steady_le_losses (window : RingWindow preset)
-    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {g x y : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (caps : CapOrder preset)
+theorem steady_le_losses
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g x y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The Electra cap is at most the Izar cap.
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
+    -- The balance increment is positive and at most the upward hysteresis band.
     (bands : preset.IncrementWithinUpwardBand)
-    (history : Run config checks g x) (tail : Run config checks x y) (pq : .pq ≤ x.fork)
-    (within : y.state.RegistryWithinLimit) {high : Nat}
+    (history : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    -- The registry of `y` is within the limit of the preset.
+    (within : y.state.RegistryWithinLimit)
+    {high : Nat}
+    -- The epoch of `y` is at most `high + 1`.
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
-    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    {events : List (BalanceEvent preset)}
+    -- The balance events of `tail` are `events`.
+    (replayed : tail.balanceEvents high = .ok events)
     (e k : Nat)
+    -- Every exit churn limit that a step of the tail reads is at most `e`.
     (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → ∀ rate : Gwei,
         exitChurnLimitAtFork config a.state = .ok rate → rate.toNat ≤ e)
+    -- Every consolidation churn limit that a step of the tail reads is at most `k`.
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ k)
-    {b L : Nat} (scored : ScoresAtMost b x)
+    {b L : Nat}
+    -- Every inactivity score of `x` is at most `b`.
+    (scored : ScoresAtMost b x)
+    -- The leak over the run, from the score bound `b`, is at most `L`.
     (leakLe : leakSum config b (epochAt y - epochAt x) ≤ L)
+    -- The leak bound `L` is at most the inactivity quotient.
     (leakD : L ≤ inactivityQuotient preset config)
-    {E O Oh T U : Nat} (positive : 0 < T)
+    {E O Oh T U : Nat}
+    -- The floor `T` is positive.
+    (positive : 0 < T)
+    -- The eligible weight of the steady stake is at most `E` at each state of the tail.
     (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), tail = pre.append rest →
       ∑ j ∈ steady x, Apriori.Internal.eligibleWeight m.state j ≤ E)
+    -- Up to one epoch after `x`, the steady orbit weight in the previous set is at most `Oh`.
     (orbitHeld : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), tail = pre.append rest → epochAt m ≤ epochAt x + 1 →
       ∀ (late : .pq ≤ m.fork) set,
       getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
         orbitWeight m.state set (steady x) ≤ Oh)
+    -- More than one epoch after `x`, the steady orbit weight in the previous set is at most `O`.
     (orbitLe : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), tail = pre.append rest → epochAt x + 1 < epochAt m →
       ∀ (late : .pq ≤ m.fork) set,
       getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
         orbitWeight m.state set (steady x) ≤ O)
+    -- The total active stake is at least `T` at each state of `tail` before its end.
     (floor : FlooredBefore tail T)
+    -- The previous set has at most `U` orbit candidates per seat at each state of the run.
     (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
       getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
         set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
-    {total : Gwei} (totalOk : getTotalActiveStake y.state = .ok total) :
+    {total : Gwei}
+    -- The total active stake of `y` is `total`.
+    (totalOk : getTotalActiveStake y.state = .ok total) :
+    -- The steady stake, times the quotient, fits the total and every loss, times the quotient.
     (∑ j ∈ steady x, min (effectiveAt x j) (min (actualBalanceAt x j) (capAt x j))) *
         inactivityQuotient preset config ≤
       (total.toNat +
+          -- What leaves: partial withdrawals, one Izar cap, the churns and what the queues carry.
           ((x.state.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList.map
             (·.amount.toNat)).sum +
           preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
           (epochAt y + 1 - (epochAt x + preset.MAX_SEED_LOOKAHEAD.toNat)) * e +
           (epochAt y - (epochAt x + preset.MAX_SEED_LOOKAHEAD.toNat)) * k +
           queueCarryExcess e k x.state +
+          -- One upward band for each steady key.
           (steady x).card * preset.upwardBand +
+          -- The flag penalties, with the orbits that `x` holds priced at `Oh`.
           ((epochAt y - epochAt x) *
               (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T) +
             min (epochAt y - epochAt x) 2 * ((U - 1) * flagPenaltyPrice preset Oh T)) +
+          -- The slashing penalties.
           ∑ j ∈ steady x, slashingFalls j events) * inactivityQuotient preset config +
+        -- The leak takes at most `L` on each effective balance, unscaled.
         (∑ j ∈ steady x, effectiveAt x j) * L := by
   obtain ⟨xf, xs⟩ := x
   obtain ⟨yf, ys⟩ := y
@@ -1755,11 +1968,17 @@ Each of at most `W` epochs prices the eligible weight `E` and the orbit uplift o
 The two passes that read orbits `x` holds price `Oh` instead.
 
 Each weight is a funded amount and the window's rewards `R` and whistleblower rewards `S`. -/
-theorem flagPrice_mul_le {o : StakeSeen} {W A k T R S E O Oh : Nat} (epochs : k ≤ W)
+theorem flagPrice_mul_le {o : StakeSeen} {W A k T R S E O Oh : Nat}
+    -- The run has at most `W` epochs.
+    (epochs : k ≤ W)
+    -- `E` is at most the registry, the funded credits and the payments.
     (eligible : E ≤ o.registry + fundedWithin config preset o W A + R + S)
+    -- `O` is at most the seats, half the entries, a band per seat, funded credits and payments.
     (late : O ≤ o.seats + entriesWithin config preset o W A / 2 +
       config.ORBIT_SIZE.toNat * preset.upwardBand + fundedWithin config preset o W A + R + S)
+    -- `Oh` is at most the orbits that `x` holds, the funded credits and the payments.
     (held : Oh ≤ o.heldOrbits + fundedWithin config preset o W A + R + S) :
+    -- The flag penalties, times the root of `T`, fit what the window earned and what it paid.
     (k * (flagPenaltyPrice preset E T +
           (upliftWithin config preset o W - 1) * flagPenaltyPrice preset O T) +
         min k 2 * ((upliftWithin config preset o W - 1) * flagPenaltyPrice preset Oh T)) *
@@ -1802,9 +2021,17 @@ theorem flagPrice_mul_le {o : StakeSeen} {W A k T R S E O Oh : Nat} (epochs : k 
 The queues' carries above the churns are within the carries that `x` shows.
 
 Each churn counts at most once per epoch of the window, as the lookahead is at least one. -/
-theorem exits_le_window (window : RingWindow preset) {x : ForkedBeaconState preset}
-    (px : .pq ≤ x.fork) {high : Nat} {y : ForkedBeaconState preset}
-    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1) (A : Nat) :
+theorem exits_le_window
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    {x : ForkedBeaconState preset}
+    -- The state `x` is at PQ or later.
+    (px : .pq ≤ x.fork)
+    {high : Nat} {y : ForkedBeaconState preset}
+    -- The epoch of `y` is at most `high + 1`.
+    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    (A : Nat) :
+    -- What leaves by the end of the tail fits the backlog, the exit churn and `leftWithin`.
     ((x.state.pendingPartialWithdrawals (Nat.le_trans (by decide) px)).data.toList.map
           (·.amount.toNat)).sum +
         preset.MAX_EFFECTIVE_BALANCE_IZAR.toNat +
@@ -1846,11 +2073,15 @@ theorem exits_le_window (window : RingWindow preset) {x : ForkedBeaconState pres
 
 At or above the quotient the leak takes the whole steady stake, so nothing is kept. -/
 theorem kept_le_of_losses {o : StakeSeen} {W A total X F Z count paid slashed : Nat}
+    -- The inactivity score bias and the inactivity penalty quotient are positive.
     (positive : 0 < config.INACTIVITY_SCORE_BIAS.toNat *
       preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat)
+    -- The window is shorter than half the slashings vector.
     (short : W < preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2)
+    -- The steady stake is at most its effective balance.
     (steadyLe : o.steady ≤ o.steadyEffective)
     {Y : Nat}
+    -- If the leak is below the quotient, the steady stake is at most `Y` and the leak's share.
     (main : leakSum config o.maxScore W <
         config.INACTIVITY_SCORE_BIAS.toNat * preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat →
       o.steady * (config.INACTIVITY_SCORE_BIAS.toNat *
@@ -1858,12 +2089,19 @@ theorem kept_le_of_losses {o : StakeSeen} {W A total X F Z count paid slashed : 
         Y * (config.INACTIVITY_SCORE_BIAS.toNat *
               preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat) +
           o.steadyEffective * leakSum config o.maxScore W)
+    -- `Y` is at most the total, the exits, the bands, the flag penalties and the slashings.
     (split : Y ≤ total + X + count * preset.upwardBand + F + Z)
+    -- The bands of the steady keys are at most two increments for each.
     (bands : count * preset.upwardBand ≤
       2 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat * o.steadyCount)
+    -- The exits fit the backlog, the exit churn of the window and what else can leave.
     (exits : X ≤ o.exitBacklog + W * exitChurnAt config preset (UInt64.ofNat A) +
       leftWithin config preset o W A)
-    (flags : F ≤ paid) (slashings : Z ≤ slashed) :
+    -- The flag penalties are at most `paid`.
+    (flags : F ≤ paid)
+    -- The slashing penalties are at most `slashed`.
+    (slashings : Z ≤ slashed) :
+    -- What the window keeps fits the total, the flag penalties and the slashings.
     keptBeforeFlags config preset o W A ≤ total + paid + slashed := by
   unfold keptBeforeFlags
   dsimp only

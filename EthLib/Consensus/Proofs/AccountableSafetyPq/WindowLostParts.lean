@@ -140,27 +140,55 @@ So the slashings are at most a sum over the quotient less one.
 That sum is the registry, the funded credits, the rewards and the whistleblower rewards.
 
 The whistleblower recurrence gives `slashingWithin`. -/
-theorem slashings_le_window (newKeys : NewKeysCredited config checks preset)
-    (funded : CreditsFunded config checks preset) (caps : CapOrder preset)
+theorem slashings_le_window
+    -- K1: a key created after the window starts counts at most its credits since.
+    (newKeys : NewKeysCredited config checks preset)
+    -- K2: keys that cannot withdraw yet are credited at most what the window funds and pays.
+    (funded : CreditsFunded config checks preset)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The Electra cap is at most the Izar cap.
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawability delays of the configuration fit the upgrade to PQ.
     (delays : config.UpgradeDelayFits)
+    -- The withdrawability delay is at least one epoch.
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The whistleblower quotient less one is at most the minimum slashing penalty quotient.
     (quotients : preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 1 ≤
       preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat)
+    -- The whistleblower quotient is at least 3.
     (three : 3 ≤ preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat)
-    {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
-    (py : .pq ≤ y.fork) {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
+    {g x y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (shared : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (px : .pq ≤ x.fork)
+    -- The state `y` is at PQ or later.
+    (py : .pq ≤ y.fork)
+    {high A : Nat} {events : List (BalanceEvent preset)}
+    -- The bound `A` fits 64 bits.
+    (fits : A < 2 ^ 64)
+    -- The epoch of `y` is at most `high + 1`.
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    -- The balance events of `tail` are `events`.
     (replayed : tail.balanceEvents high = .ok events)
+    -- `A` bounds the total active balance in every part of the tail before its end.
     (bounded : BoundedBefore tail (UInt64.ofNat A))
+    -- The window is shorter than half the slashings vector.
     (short : high + 1 - (getCurrentEpoch x.state).toNat <
       preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2)
     {root : Nat}
+    -- The rewards fit `paidWithin` at that root.
     (rewards : creditsOf .rewards events ≤ paidWithin config preset (stakeSeen config x px)
       (high + 1 - (getCurrentEpoch x.state).toNat) A root) :
+    -- The slashing penalties of the steady keys fit `slashingWithin` at that root.
     ∑ j ∈ steady x, slashingFalls j events ≤ slashingWithin config preset (stakeSeen config x px)
       (high + 1 - (getCurrentEpoch x.state).toNat) A root := by
   have after := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
@@ -217,17 +245,33 @@ The steady stake at `x`, net of the leak, is the total at `y` and the window's l
 The exits and partial withdrawals fit what the kept stake takes off (`exits_le_window`).
 
 The flag price fits `paidWithin` and the slashings fit `slashingWithin`. -/
-theorem windowLost_of_parts (paid : WindowPaid config checks preset)
+theorem windowLost_of_parts
+    -- S5 and S6: the floor on the total bounds the rewards and whistleblower payments.
+    (paid : WindowPaid config checks preset)
+    -- K1: a key created after the window starts counts at most its credits since.
     (newKeys : NewKeysCredited config checks preset)
-    (funded : CreditsFunded config checks preset) (orbitKeys : OrbitKeys config checks preset)
+    -- K2: keys that cannot withdraw yet are credited at most what the window funds and pays.
+    (funded : CreditsFunded config checks preset)
+    -- K3: an orbit member counts at most the price of its seat and its credits.
+    (orbitKeys : OrbitKeys config checks preset)
+    -- S4: each later orbit has a bounded number of candidates per seat.
     (seats : SeatsUplifted config checks preset)
+    -- The Electra cap is at most the Izar cap.
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (window : RingWindow preset) (delays : config.UpgradeDelayFits)
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    -- The withdrawability delays of the configuration fit the upgrade to PQ.
+    (delays : config.UpgradeDelayFits)
+    -- The withdrawability delay is at least one epoch.
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The whistleblower quotient is at least 3.
     (three : 3 ≤ preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat)
+    -- The inactivity score bias and the inactivity penalty quotient are positive.
     (positive : 0 < config.INACTIVITY_SCORE_BIAS.toNat *
       preset.INACTIVITY_PENALTY_QUOTIENT_BELLATRIX.toNat) :
+    -- `WindowLost` holds for the preset and the configuration.
     WindowLost config checks preset := by
   intro quotients caps bands order windowBands g x y genesis shared tail px py high A events fits
     cover replayed bounded
@@ -336,6 +380,7 @@ theorem windowLost_of_parts (paid : WindowPaid config checks preset)
   obtain ⟨exitRates, consolidationRates⟩ := BoundedBefore.rates order bounded
   have scored := scoresAtMost_maxScore (config := config) px
   -- The flag price fits the rewards bound.
+  --
   -- The payments, read through the abbreviations of the window.
   have rewardsAt : creditsOf .rewards events ≤ paidWithin config preset o W A (Nat.sqrt T) :=
     rewardsLe

@@ -166,12 +166,21 @@ At each such slot that crosses an epoch, the key must not be able to withdraw by
 
 Its credits and the carry at `y` are at most the carry at `x` and the cap per epoch. -/
 theorem Run.depositCreditsBefore_le {g x y : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (history : Run config checks g x)
-    (tail : Run config checks x y) (pq : .pq ≤ x.fork) {high : Nat}
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (history : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    {high : Nat}
+    -- The epoch of `y` is at most `high + 1`.
     (within : (getCurrentEpoch y.state).toNat ≤ high + 1)
-    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
-    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) (S : Finset Nat)
-    (W : Nat → Nat)
+    {events : List (BalanceEvent preset)}
+    -- The balance events of `tail` are `events`.
+    (replayed : tail.balanceEvents high = .ok events)
+    -- The withdrawability delay is at least one epoch.
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (S : Finset Nat) (W : Nat → Nat)
+    -- Before the bound `W j`, a position `j` of `S` cannot withdraw yet when a slot ends an epoch.
     (held : ∀ {m n : ForkedBeaconState preset} (pre : Run config checks x m)
       (ok : advanceSlotAcross config checks m = .ok n) (rest : Run config checks n y),
       (pre.snoc (.slot ok)).append rest = tail → ∀ j ∈ S,
@@ -179,6 +188,7 @@ theorem Run.depositCreditsBefore_le {g x y : ForkedBeaconState preset}
         (getCurrentEpoch m.state).toNat < (getCurrentEpoch n.state).toNat →
         ∀ v, n.state.validators.data[j]? = some v →
           (getCurrentEpoch m.state).toNat < v.withdrawableEpoch.toNat) :
+    -- The deposits to `S` and the carry at `y` fit the carry at `x` and one churn cap per epoch.
     ∑ j ∈ S, depositCreditsBefore (W j) j events +
         (y.state.depositBalanceToConsume (Nat.le_trans (by decide)
           (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)))).toNat ≤
@@ -314,7 +324,9 @@ noncomputable def slotGains {u w : ForkedBeaconState preset} (step : Step config
 
 /-- The gains of a slot step, read without the match on the step. -/
 theorem slotGains_slot {u w : ForkedBeaconState preset}
+    -- The slot step from `u` succeeds and gives `w`.
     (ok : advanceSlotAcross config checks u = .ok w) :
+    -- The gains are those of the queued consolidations if the slot from PQ ends an epoch, else 0.
     slotGains (Step.slot (checks := checks) ok) =
       if pq : .pq ≤ u.fork then
         if (u.state.slot + 1) % preset.SLOTS_PER_EPOCH = 0 then
@@ -367,12 +379,20 @@ theorem consolidationCreditsAt_append (j : Nat) (one two : List (BalanceEvent pr
 
 /-- **From PQ, a tail's consolidation events credit any positions at most its slots' gains.** -/
 theorem Run.consolidations_le_gains {g x y : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (history : Run config checks g x)
-    (tail : Run config checks x y) (pq : .pq ≤ x.fork)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (history : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (delays : config.UpgradeDelayFits) {high : Nat}
-    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    -- The withdrawability delays of the configuration fit the upgrade to PQ.
+    (delays : config.UpgradeDelayFits)
+    {high : Nat} {events : List (BalanceEvent preset)}
+    -- The balance events of `tail` are `events`.
+    (replayed : tail.balanceEvents high = .ok events)
     (K : Finset Nat) :
+    -- The consolidation credits of `K` are at most the gains of the tail.
     ∑ j ∈ K, consolidationCreditsAt j events ≤ tail.gains := by
   induction tail generalizing events with
   | nil =>
@@ -478,17 +498,24 @@ It is `Run.consolidationQueue_pq_booked` with one list of calls for the whole ru
 Each prefix ends with the queue at `x` and the first `k` entries the run appends, less a prefix.
 
 Each of those `k` calls books its source within that prefix. -/
-theorem Run.consLedger {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (cap : Nat)
-    {m : ForkedBeaconState preset} (r : Run config checks x m)
+theorem Run.consLedger {x : ForkedBeaconState preset}
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    (cap : Nat) {m : ForkedBeaconState preset} (r : Run config checks x m)
+    -- Every consolidation churn limit that a step of the run reads is at most `cap`.
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       r.Contains step → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
+    -- There are entries `removed` and `added`, and calls `cons`.
     ∃ (removed added : List PendingConsolidation)
       (cons : List (IndexedDepartureCall preset config)),
+      -- The queue of `m` is what is left of the queue of `x` and `added`.
       removed ++ (m.state.pendingConsolidations (Nat.le_trans (Nat.le_trans (by decide) pq)
           (fork_le_of_chainSteps r.chainSteps))).data.toList =
         (x.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList ++ added ∧
+      -- The calls are those of the added entries, in order.
       cons.map (·.index) = added.map (fun c => some c.sourceIndex.toNat) ∧
+      -- The calls take the consolidation churn of `x` to that of `m`.
       DepartureQueueTrace (x.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
         (x.state.consolidationBalanceToConsume (Nat.le_trans (by decide) pq))
         (cons.map (·.call))
@@ -496,32 +523,45 @@ theorem Run.consLedger {x : ForkedBeaconState preset} (pq : .pq ≤ x.fork) (cap
           (fork_le_of_chainSteps r.chainSteps)))
         (m.state.consolidationBalanceToConsume (Nat.le_trans (Nat.le_trans (by decide) pq)
           (fork_le_of_chainSteps r.chainSteps))) ∧
+      -- Each call starts after the epoch of `x` and the lookahead.
       DepartureCallsFrom ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
         cons ∧
+      -- Each call reads a churn of at most `cap`.
       (∀ called ∈ cons, called.call.rate.toNat ≤ cap) ∧
+      -- Each assigned call epoch is the exit of its validator at `m`, and the delay fits after it.
       (∀ called ∈ cons, ∀ i, called.index = some i →
         (called.call.epoch ≠ FAR_FUTURE_EPOCH →
           ∃ w, m.state.validators.data[i]? = some w ∧ w.exitEpoch = called.call.epoch) ∧
         called.call.epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64) ∧
+      -- The calls are at most the request limit for each block of the run.
       cons.length ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * r.blockCount ∧
+      -- A step of the run books each call.
       (∀ (p : Nat) (called : IndexedDepartureCall preset config), cons[p]? = some called →
         ∀ i, called.index = some i →
         ∃ (a b : ForkedBeaconState preset) (pre : Run config checks x a)
           (step : Step config checks a b) (rest : Run config checks b m),
           (pre.snoc step).append rest = r ∧
+            -- The call's amount is the effective balance after the step.
             ((∃ v, b.state.validators.data[i]? = some v ∧
                 v.effectiveBalance.toNat = called.call.amount.toNat) ∧
+              -- The validator has no exit epoch before the step.
               ∀ v, a.state.validators.data[i]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH)) ∧
+      -- Take a split of the run at a state `u`.
       ∀ {u : ForkedBeaconState preset} (first : Run config checks x u)
         (second : Run config checks u m), first.append second = r →
+        -- The first `k` calls are booked by `u`.
         ∃ k ≤ cons.length, ∃ removedFirst : List PendingConsolidation,
+          -- The queue of `u` is what is left of the queue of `x` and the first `k` added entries.
           removedFirst ++ (u.state.pendingConsolidations (Nat.le_trans
               (Nat.le_trans (by decide) pq) (fork_le_of_chainSteps first.chainSteps))).data.toList =
             (x.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList ++
               added.take k ∧
+          -- `k` is at most the request limit for each block up to `u`.
           k ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * first.blockCount ∧
+          -- The other calls start after the epoch of `u` and the lookahead.
           DepartureCallsFrom ((getCurrentEpoch u.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
             (cons.drop k) ∧
+          -- A step before `u` books each of the first `k` calls, as above.
           ∀ p < k, ∀ called : IndexedDepartureCall preset config, cons[p]? = some called →
             ∀ i, called.index = some i →
             ∃ (a b : ForkedBeaconState preset) (pre : Run config checks x a)
@@ -699,15 +739,29 @@ def SourceGains {x m : ForkedBeaconState preset} (r : Run config checks x m) (j 
 Its withdrawable epoch stays, so it is at most the epoch after that slot's.
 
 Every queued source can withdraw only after the current epoch. -/
-theorem gains_once {g x mid : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (history : Run config checks g x) (pre : Run config checks x mid) (pq : .pq ≤ x.fork)
+theorem gains_once {g x mid : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (history : Run config checks g x) (pre : Run config checks x mid)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (delays : config.UpgradeDelayFits) {j : Nat} (before : SourceGains pre j)
+    -- The withdrawability delays of the configuration fit the upgrade to PQ.
+    (delays : config.UpgradeDelayFits)
+    {j : Nat}
+    -- The source `j` already gained at a slot of the run to `mid`.
+    (before : SourceGains pre j)
     {e : PendingConsolidation}
+    -- `e` is in the consolidation queue of `mid`.
     (member : e ∈ (mid.state.pendingConsolidations (Nat.le_trans (Nat.le_trans (by decide) pq)
       (fork_le_of_chainSteps pre.chainSteps))).data.toList)
+    -- The source of `e` is `j`.
     (named : e.sourceIndex.toNat = j)
-    (positive : 0 < consolidationGain mid.state (getCurrentEpoch mid.state + 1) e) : False := by
+    -- The next epoch step from `mid` moves a balance for `e`.
+    (positive : 0 < consolidationGain mid.state (getCurrentEpoch mid.state + 1) e) :
+    -- That is impossible.
+    False := by
   obtain ⟨u, n, first, ok, second, split, pqU, cross, e', member', named', positive'⟩ := before
   obtain ⟨v, read, -, ready, -⟩ := gain_pos positive'
   obtain ⟨w, readMid, unslashed, -, -⟩ := gain_pos positive
@@ -769,10 +823,17 @@ open Classical in
 
 Each source gains in one slot at most (`gains_once`), and each queue names it once. -/
 theorem Run.gains_le_sources {g x m : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (history : Run config checks g x)
-    (r : Run config checks x m) (pq : .pq ≤ x.fork)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (history : Run config checks g x) (r : Run config checks x m)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (delays : config.UpgradeDelayFits) (B : Nat → Nat)
+    -- The withdrawability delays of the configuration fit the upgrade to PQ.
+    (delays : config.UpgradeDelayFits)
+    (B : Nat → Nat)
+    -- `B` bounds what each entry moves at every slot of the run that ends an epoch.
     (bound : ∀ {u n : ForkedBeaconState preset} (first : Run config checks x u)
       (ok : advanceSlotAcross config checks u = .ok n) (second : Run config checks n m),
       (first.snoc (.slot ok)).append second = r → ∀ (pqU : .pq ≤ u.fork),
@@ -780,6 +841,7 @@ theorem Run.gains_le_sources {g x m : ForkedBeaconState preset}
         ∀ e ∈ (u.state.pendingConsolidations (Nat.le_trans (by decide) pqU)).data.toList,
           0 < consolidationGain u.state (getCurrentEpoch u.state + 1) e →
           consolidationGain u.state (getCurrentEpoch u.state + 1) e ≤ B e.sourceIndex.toNat) :
+    -- The gains of the run are at most the sum of `B` over the sources that gained.
     r.gains ≤
       ∑ j ∈ (Finset.range m.state.validators.data.size).filter (SourceGains r), B j := by
   induction r with
@@ -863,12 +925,23 @@ It has an exit, so its epoch only rises, and only for a newly slashed validator.
 
 A validator that can withdraw is never newly slashed. -/
 theorem withdrawable_frozen {g x y : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (history : Run config checks g x)
-    (run : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (history : Run config checks g x) (run : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {i : Nat}
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {i : Nat}
+    -- The position `i` is in the registry of `x`.
     (inside : i < x.state.validators.data.size)
+    -- The validator at `i` can withdraw at `x`.
     (ready : withdrawableAt x i ≤ (getCurrentEpoch x.state).toNat) :
+    -- Its withdrawable epoch is the same at `y`.
     withdrawableAt y i = withdrawableAt x i := by
   obtain ⟨v, found⟩ : ∃ v, x.state.validators.data[i]? = some v :=
     ⟨_, Array.getElem?_eq_getElem inside⟩
@@ -930,11 +1003,23 @@ The rise is at most its credits, one band and its opening surplus.
 
 The credits are those of the run up to the intermediate state and those after it. -/
 theorem effective_rise {x a u : ForkedBeaconState preset} (pre : Run config checks x a)
-    (tail : Run config checks a u) (pq : .pq ≤ x.fork) (bands : preset.IncrementWithinUpwardBand)
-    {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
-    {one two : List (BalanceEvent preset)} (first : pre.balanceEvents high = .ok one)
-    (second : tail.balanceEvents high = .ok two) {i : Nat}
+    (tail : Run config checks a u)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    {high : Nat}
+    -- The epoch of `u` is at most `high + 1`.
+    (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    {one two : List (BalanceEvent preset)}
+    -- The balance events up to `a` are `one`.
+    (first : pre.balanceEvents high = .ok one)
+    -- The balance events after `a` are `two`.
+    (second : tail.balanceEvents high = .ok two)
+    {i : Nat}
+    -- The position `i` is in the registry of `x`.
     (inside : i < x.state.validators.data.size) :
+    -- The effective balance at `u` fits that at `a`, the credits, one band and the surplus at `x`.
     effectiveAt u i ≤ effectiveAt a i + credits i one + credits i two + preset.upwardBand +
       surplus preset (pointAt x i) := by
   have pqA : .pq ≤ a.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
@@ -1032,13 +1117,25 @@ Its exit is at least the withdrawal delay before its withdrawable epoch.
 That withdrawable epoch is at most the next epoch, so the exit is at most the slot's epoch.
 
 An assigned exit stays. -/
-theorem gainer_exited {g u z : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (history : Run config checks g u) (pq : .pq ≤ u.fork)
+theorem gainer_exited {g u z : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (history : Run config checks g u)
+    -- The state `u` is at PQ or later.
+    (pq : .pq ≤ u.fork)
+    -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (delays : config.UpgradeDelayFits) (rest : Run config checks u z) {e : PendingConsolidation}
+    -- The withdrawability delays of the configuration fit the upgrade to PQ.
+    (delays : config.UpgradeDelayFits)
+    (rest : Run config checks u z) {e : PendingConsolidation}
+    -- `e` is in the consolidation queue of `u`.
     (member : e ∈ (u.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList)
-    (positive : 0 < consolidationGain u.state (getCurrentEpoch u.state + 1) e) {v : Validator}
+    -- The next epoch step from `u` moves a balance for `e`.
+    (positive : 0 < consolidationGain u.state (getCurrentEpoch u.state + 1) e)
+    {v : Validator}
+    -- The source of `e` is the validator `v` at `z`.
     (found : z.state.validators.data[e.sourceIndex.toNat]? = some v) :
+    -- It exited by the epoch of `u`.
     v.exitEpoch.toNat ≤ (getCurrentEpoch u.state).toNat := by
   obtain ⟨w, read, -, ready, -⟩ := gain_pos positive
   obtain ⟨w', read', -, delayed, assigned⟩ := (history.pendingConsolidation_invariant genesis
@@ -1066,13 +1163,25 @@ Its effective balance at the end is at most its booked effective balance and its
 One band and its opening surplus add to that bound.
 
 The credits are those of the whole run, from `x`; the booked balance is read at the step's end. -/
-theorem booked_rise {g x a b u : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (history : Run config checks g x) (pre : Run config checks x a)
-    (step : Step config checks a b) (rest : Run config checks b u) (pq : .pq ≤ x.fork)
-    (bands : preset.IncrementWithinUpwardBand) {high : Nat}
-    (cover : (getCurrentEpoch u.state).toNat ≤ high + 1) {events : List (BalanceEvent preset)}
-    (replayed : ((pre.snoc step).append rest).balanceEvents high = .ok events) {i : Nat}
-    {v : Validator} (atB : b.state.validators.data[i]? = some v) :
+theorem booked_rise {g x a b u : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (history : Run config checks g x) (pre : Run config checks x a) (step : Step config checks a b)
+    (rest : Run config checks b u)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    {high : Nat}
+    -- The epoch of `u` is at most `high + 1`.
+    (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)}
+    -- The balance events of the whole run are `events`.
+    (replayed : ((pre.snoc step).append rest).balanceEvents high = .ok events)
+    {i : Nat} {v : Validator}
+    -- The validator at `i` in `b` is `v`.
+    (atB : b.state.validators.data[i]? = some v) :
+    -- The value at `u` fits that at `b`, the credits, one band and the opening surplus at `x`.
     effectiveAt u i ≤ v.effectiveBalance.toNat + credits i events + preset.upwardBand +
       openingSurplusAt x i := by
   obtain ⟨one, oneOk, -⟩ := history.balanceEvents_bounded (pre.snoc step) genesis high
@@ -1120,17 +1229,24 @@ Calls booked from epoch `H - 1` on start after `H`.
 That is because a call starts one epoch and the seed lookahead after its booking. -/
 theorem landing_count_le {x y : ForkedBeaconState preset} (tail : Run config checks x y)
     (cons : List (IndexedDepartureCall preset config)) (H : Nat)
-    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat) (lookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- An epoch has at least one slot.
+    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    -- The longest seed lookahead is at least one epoch.
+    (lookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- Every call starts after the epoch of `x` and the lookahead.
     (fromX : ∀ called ∈ cons,
       (getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
         called.call.first.toNat)
+    -- The calls are at most the request limit for each block of the tail.
     (total : cons.length ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * tail.blockCount)
+    -- At a state `u`, all calls but the request limit per block so far start after its lookahead.
     (prefixes : ∀ {u : ForkedBeaconState preset} (first : Run config checks x u)
       (second : Run config checks u y), first.append second = tail →
       ∃ k, k ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * first.blockCount ∧
         ∀ called ∈ cons.drop k,
           (getCurrentEpoch u.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
             called.call.first.toNat) :
+    -- The calls that land by `H` are at most one full epoch of requests for each epoch after `x`.
     (cons.filter fun called => decide (called.call.epoch.toNat ≤ H)).length ≤
       preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * preset.SLOTS_PER_EPOCH.toNat *
         (H - (getCurrentEpoch x.state).toNat) := by
@@ -1398,25 +1514,47 @@ Either way, its credits up to the slot add to the budget.
 
 They count its deposits before its withdrawable epoch at the end of the run. -/
 theorem source_gain_le {g x y u n : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (history : Run config checks g x)
-    (tail : Run config checks x y) (px : .pq ≤ x.fork) (caps : CapOrder preset)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (history : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (px : .pq ≤ x.fork)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The balance increment is positive and at most the upward hysteresis band.
     (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawability delay is at least one epoch.
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (delays : config.UpgradeDelayFits) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {high : Nat} (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
-    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    -- The withdrawability delays of the configuration fit the upgrade to PQ.
+    (delays : config.UpgradeDelayFits)
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {high : Nat}
+    -- The epoch of `y` is at most `high + 1`.
+    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)}
+    -- The balance events of `tail` are `events`.
+    (replayed : tail.balanceEvents high = .ok events)
     {cons : List (IndexedDepartureCall preset config)} {added : List PendingConsolidation}
+    -- The calls are those of the added entries, in order.
     (index : cons.map (·.index) = added.map (fun c => some c.sourceIndex.toNat))
+    -- Each assigned call epoch is the exit of its validator at `y`, and the delay fits after it.
     (exitC : ∀ called ∈ cons, ∀ i, called.index = some i →
       (called.call.epoch ≠ FAR_FUTURE_EPOCH →
         ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch = called.call.epoch) ∧
       called.call.epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
-    (first : Run config checks x u) (ok : advanceSlotAcross config checks u = .ok n)
-    (second : Run config checks n y) (split : (first.snoc (.slot ok)).append second = tail)
+    (first : Run config checks x u)
+    -- The slot step from `u` succeeds and gives `n`.
+    (ok : advanceSlotAcross config checks u = .ok n)
+    (second : Run config checks n y)
+    -- The tail is the run to `u`, this slot step and the rest.
+    (split : (first.snoc (.slot ok)).append second = tail)
     {k : Nat} {removedFirst : List PendingConsolidation}
+    -- The queue of `u` is what is left of the queue of `x` and the first `k` added entries.
     (queueFirst : removedFirst ++ (u.state.pendingConsolidations (Nat.le_trans
         (Nat.le_trans (by decide) px) (fork_le_of_chainSteps first.chainSteps))).data.toList =
       (x.state.pendingConsolidations (Nat.le_trans (by decide) px)).data.toList ++ added.take k)
+    -- Each of the first `k` calls books its validator at a step of the run to `u`.
     (booksFirst : ∀ p < k, ∀ called : IndexedDepartureCall preset config, cons[p]? = some called →
       ∀ i, called.index = some i →
       ∃ (a b : ForkedBeaconState preset) (pre : Run config checks x a)
@@ -1425,18 +1563,28 @@ theorem source_gain_le {g x y u n : ForkedBeaconState preset}
           ((∃ v, b.state.validators.data[i]? = some v ∧
               v.effectiveBalance.toNat = called.call.amount.toNat) ∧
             ∀ v, a.state.validators.data[i]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH))
-    (pqU : .pq ≤ u.fork) (cross : (u.state.slot + 1) % preset.SLOTS_PER_EPOCH = 0)
+    -- The state `u` is at PQ or later.
+    (pqU : .pq ≤ u.fork)
+    -- The slot from `u` ends an epoch.
+    (cross : (u.state.slot + 1) % preset.SLOTS_PER_EPOCH = 0)
     {e : PendingConsolidation}
+    -- `e` is in the consolidation queue of `u`.
     (member : e ∈ (u.state.pendingConsolidations (Nat.le_trans (by decide) pqU)).data.toList)
+    -- The next epoch step from `u` moves a balance for `e`.
     (positive : 0 < consolidationGain u.state (getCurrentEpoch u.state + 1) e) :
+    -- What `e` moves is at most the sum of these four parts.
     consolidationGain u.state (getCurrentEpoch u.state + 1) e ≤
+      -- Its reserve at `x`, if `x` already had the source in its queue for the window.
       (if e.sourceIndex.toNat ∈ (queuedEntries x px (high + 1 -
           (getCurrentEpoch x.state).toNat)).map (·.sourceIndex.toNat) then
         reserveAt x e.sourceIndex.toNat else 0) +
+      -- The booked price and one band of each of its calls that can land.
       (((landingCalls cons (high + 1 - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)).filter
           fun c => decide (c.index = some e.sourceIndex.toNat)).map
         fun c => c.call.amount.toNat + preset.upwardBand).sum +
+      -- Its opening surplus at `x`.
       openingSurplusAt x e.sourceIndex.toNat +
+      -- Its own credits, with deposits only before it can withdraw.
       sourceCredits (withdrawableAt y e.sourceIndex.toNat) e.sourceIndex.toNat events := by
   have delayPos : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by omega
   obtain ⟨w, read, unslashed, ready, gainEq⟩ := gain_pos positive
@@ -1575,17 +1723,38 @@ These are the positions that cannot withdraw before the end of the tail.
 They are also apart from the tail's moving consolidation sources.
 
 The bound adds the rewards and slashing rewards. -/
-theorem funded_core {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (history : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
-    (caps : CapOrder preset) (window : RingWindow preset)
-    (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
+theorem funded_core {g x y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (history : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (px : .pq ≤ x.fork)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawability delays of the configuration fit the upgrade to PQ.
+    (delays : config.UpgradeDelayFits)
+    -- The withdrawability delay is at least one epoch.
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {high A : Nat}
-    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1) {events : List (BalanceEvent preset)}
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {high A : Nat}
+    -- The epoch of `y` is at most `high + 1`.
+    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)}
+    -- The balance events of `tail` are `events`.
     (replayed : tail.balanceEvents high = .ok events)
-    (bounded : BoundedBefore tail (UInt64.ofNat A)) (P : Finset Nat)
+    -- `A` bounds the total active balance in every part of the tail before its end.
+    (bounded : BoundedBefore tail (UInt64.ofNat A))
+    (P : Finset Nat)
+    -- No position of `P` can withdraw before the epoch of `y`.
     (unwithdrawn : ∀ j ∈ P, (getCurrentEpoch y.state).toNat ≤ withdrawableAt y j)
+    -- No position of `P` is a consolidation source that gained in the tail.
     (apart : ∀ j ∈ P, ¬ SourceGains tail j) :
+    -- The credits of `P` fit what the window funds, the rewards and the whistleblower rewards.
     ∑ j ∈ P, credits j events ≤
       fundedWithin config preset (stakeSeen config x px)
           (high + 1 - (getCurrentEpoch x.state).toNat) A +
@@ -1920,16 +2089,35 @@ The bound adds the rewards and slashing rewards.
 
 No source that gained is among them, since each such source can withdraw by the end. -/
 theorem funded_unwithdrawn {g x y : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (history : Run config checks g x)
-    (tail : Run config checks x y) (px : .pq ≤ x.fork) (caps : CapOrder preset)
-    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (history : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (px : .pq ≤ x.fork)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawability delays of the configuration fit the upgrade to PQ.
     (delays : config.UpgradeDelayFits)
+    -- The withdrawability delay is at least one epoch.
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {high A : Nat}
-    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1) {events : List (BalanceEvent preset)}
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {high A : Nat}
+    -- The epoch of `y` is at most `high + 1`.
+    (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)}
+    -- The balance events of `tail` are `events`.
     (replayed : tail.balanceEvents high = .ok events)
-    (bounded : BoundedBefore tail (UInt64.ofNat A)) (P : Finset Nat)
+    -- `A` bounds the total active balance in every part of the tail before its end.
+    (bounded : BoundedBefore tail (UInt64.ofNat A))
+    (P : Finset Nat)
+    -- No position of `P` can withdraw yet at the end of the tail.
     (late : ∀ j ∈ P, (getCurrentEpoch y.state).toNat < withdrawableAt y j) :
+    -- The credits of `P` fit what the window funds, the rewards and the whistleblower rewards.
     ∑ j ∈ P, credits j events ≤
       fundedWithin config preset (stakeSeen config x px)
           (high + 1 - (getCurrentEpoch x.state).toNat) A +

@@ -312,23 +312,50 @@ theorem window_lt_of_totalFloor {d : Nat} {o : StakeSeen} {W A : Nat}
     · omega
 
 /-- **The parts fit the growth** at the end of a tail whose earlier totals stay above the floor. -/
-theorem ringStake_le_growth (split : RingSplit config checks preset)
-    (funded : RingFunded config checks preset) (paid : WindowPaid config checks preset)
+theorem ringStake_le_growth
+    -- S2: the ring of a later state splits into the ring at `x`, entrants and credits.
+    (split : RingSplit config checks preset)
+    -- S3: the ring gains at most deposits, consolidations and new payments.
+    (funded : RingFunded config checks preset)
+    -- S5 and S6: the floor on the total bounds the rewards and whistleblower payments.
+    (paid : WindowPaid config checks preset)
+    -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
+    -- The Electra cap is at most the Izar cap.
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawability delays of the configuration fit the upgrade to PQ.
     (delays : config.UpgradeDelayFits)
+    -- The withdrawability delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
-    (py : .pq ≤ y.fork) {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
+    {g x y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (shared : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (px : .pq ≤ x.fork)
+    -- The state `y` is at PQ or later.
+    (py : .pq ≤ y.fork)
+    {high A : Nat} {events : List (BalanceEvent preset)}
+    -- The bound `A` fits 64 bits.
+    (fits : A < 2 ^ 64)
+    -- The epoch of `y` is at most `high + 1`.
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    -- The balance events of `tail` are `events`.
     (replayed : tail.balanceEvents high = .ok events)
+    -- `A` bounds the total active balance in every part of the tail before its end.
     (bounded : BoundedBefore tail (UInt64.ofNat A))
+    -- The total active stake is at least `totalFloor` at each state before the end of the tail.
     (floor : FlooredBefore tail (totalFloor config preset floorDivisor (stakeSeen config x px)
       (high + 1 - (getCurrentEpoch x.state).toNat) A))
+    -- The effective balances of the ring of `y` sum to less than `2^64`.
     (total : ∑ i ∈ ringOf y py, effectiveAt y i < 2 ^ 64) :
+    -- The effective balances of the ring of `y` sum to at most the growth over the window.
     ∑ i ∈ ringOf y py, effectiveAt y i ≤
       ringGrowth config preset (stakeSeen config x px)
         (high + 1 - (getCurrentEpoch x.state).toNat) A := by
@@ -363,25 +390,56 @@ theorem ringStake_le_growth (split : RingSplit config checks preset)
 /-- **The parts fit the growth** at an update input of the last step of a prefix of the tail.
 
 The ring there reads the replay up to its step, and the payments read the replay of the tail. -/
-theorem ringStake_le_growth_update (split : RingSplit config checks preset)
-    (funded : RingFunded config checks preset) (paid : WindowPaid config checks preset)
+theorem ringStake_le_growth_update
+    -- S2: the ring of a later state splits into the ring at `x`, entrants and credits.
+    (split : RingSplit config checks preset)
+    -- S3: the ring gains at most deposits, consolidations and new payments.
+    (funded : RingFunded config checks preset)
+    -- S5 and S6: the floor on the total bounds the rewards and whistleblower payments.
+    (paid : WindowPaid config checks preset)
+    -- The effective-balance caps of the preset are in order.
     (caps : CapOrder preset)
+    -- The Electra cap is at most the Izar cap.
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawability delays of the configuration fit the upgrade to PQ.
     (delays : config.UpgradeDelayFits)
+    -- The withdrawability delay is at least one epoch.
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
-    (py : .pq ≤ y.fork) {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
+    {g x y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (shared : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (px : .pq ≤ x.fork)
+    -- The state `y` is at PQ or later.
+    (py : .pq ≤ y.fork)
+    {high A : Nat} {events : List (BalanceEvent preset)}
+    -- The bound `A` fits 64 bits.
+    (fits : A < 2 ^ 64)
+    -- The epoch of `y` is at most `high + 1`.
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    -- The balance events of `tail` are `events`.
     (replayed : tail.balanceEvents high = .ok events)
+    -- `A` bounds the total active balance in every part of the tail before its end.
     (bounded : BoundedBefore tail (UInt64.ofNat A))
+    -- The total active stake is at least `totalFloor` at each state before the end of the tail.
     (floor : FlooredBefore tail (totalFloor config preset floorDivisor (stakeSeen config x px)
       (high + 1 - (getCurrentEpoch x.state).toNat) A))
-    (s : ForkedBeaconState preset) (ps : .pq ≤ s.fork) {before : List (BalanceEvent preset)}
+    (s : ForkedBeaconState preset)
+    -- The state `s` is at PQ or later.
+    (ps : .pq ≤ s.fork)
+    {before : List (BalanceEvent preset)}
+    -- `s` is an update input of the tail, and `before` the replay up to its step.
     (input : UpdateInput tail high s before)
+    -- The effective balances of the ring of `s` sum to less than `2^64`.
     (total : ∑ i ∈ ringOf s ps, effectiveAt s i < 2 ^ 64) :
+    -- The effective balances of the ring of `s` sum to at most the growth over the window.
     ∑ i ∈ ringOf s ps, effectiveAt s i ≤
       ringGrowth config preset (stakeSeen config x px)
         (high + 1 - (getCurrentEpoch x.state).toNat) A := by

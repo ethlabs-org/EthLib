@@ -89,14 +89,27 @@ theorem newlySlashed_held {a b : ForkedBeaconState preset} (step : Step config c
 A slashing delays the withdrawal by the slashings vector from the epoch of the step.
 
 The window is shorter than that vector, and a slashed key keeps its withdrawable epoch. -/
-theorem newlySlashed_mem_unwithdrawn {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (px : .pq ≤ x.fork) (caps : CapOrder preset)
-    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) {high : Nat}
+theorem newlySlashed_mem_unwithdrawn {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (px : .pq ≤ x.fork)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The withdrawability delay is positive.
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {high : Nat}
+    -- The epoch of `y` is at most `high + 1`.
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    -- The window is shorter than the slashings vector.
     (short : high + 1 - (getCurrentEpoch x.state).toNat <
       preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
-    {a b : ForkedBeaconState preset} (step : Step config checks a b) (member : tail.Contains step)
-    {i : Nat} (flip : NewlySlashed (a := a) (b := b) i) : i ∈ unwithdrawn y := by
+    {a b : ForkedBeaconState preset} (step : Step config checks a b)
+    -- The tail contains the step.
+    (member : tail.Contains step)
+    {i : Nat}
+    -- The step slashes the validator at `i`.
+    (flip : NewlySlashed (a := a) (b := b) i) :
+    -- That validator cannot withdraw yet at `y`.
+    i ∈ unwithdrawn y := by
   obtain ⟨pre, post, rfl⟩ := tail.contains_split step member
   have pa : .pq ≤ a.fork := Nat.le_trans px (fork_le_of_chainSteps pre.chainSteps)
   obtain ⟨v, w, found, unslashed, later, slashed⟩ := newlySlashed_held step pa flip
@@ -121,14 +134,28 @@ theorem newlySlashed_mem_unwithdrawn {x y : ForkedBeaconState preset}
 
 It is S1 for a key of the registry of `x`, and `NewKeysCredited` for a later one. -/
 theorem newlySlashed_effective_le {g x y : ForkedBeaconState preset}
-    (newKeys : NewKeysCredited config checks preset) (genesis : Genesis config checks g)
-    (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
-    {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
+    -- K1: a key created after the window starts counts at most its credits since.
+    (newKeys : NewKeysCredited config checks preset)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (shared : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (px : .pq ≤ x.fork)
+    {high A : Nat} {events : List (BalanceEvent preset)}
+    -- The bound `A` fits 64 bits.
+    (fits : A < 2 ^ 64)
+    -- The epoch of `y` is at most `high + 1`.
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    -- The balance events of `tail` are `events`.
     (replayed : tail.balanceEvents high = .ok events)
+    -- `A` bounds the total active balance in every part of the tail before its end.
     (bounded : BoundedBefore tail (UInt64.ofNat A))
-    {a b : ForkedBeaconState preset} (step : Step config checks a b) (member : tail.Contains step)
-    (i : Nat) : effectiveAt a i ≤ reserveAt x i + credits i events := by
+    {a b : ForkedBeaconState preset} (step : Step config checks a b)
+    -- The tail contains the step.
+    (member : tail.Contains step)
+    (i : Nat) :
+    -- The effective balance at `a` is at most the reserve at `x` and the credits.
+    effectiveAt a i ≤ reserveAt x i + credits i events := by
   obtain ⟨pre, post, rfl⟩ := tail.contains_split step member
   have pa : .pq ≤ a.fork := Nat.le_trans px (fork_le_of_chainSteps pre.chainSteps)
   have coverA : (getCurrentEpoch a.state).toNat ≤ high + 1 := Nat.le_trans
@@ -167,21 +194,37 @@ So consider the payments times the quotient.
 
 That product is at most the registry, the funded credits and the window's rewards and payments. -/
 theorem slashings_recurrence {g x y : ForkedBeaconState preset}
-    (newKeys : NewKeysCredited config checks preset) (caps : CapOrder preset)
+    -- K1: a key created after the window starts counts at most its credits since.
+    (newKeys : NewKeysCredited config checks preset)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The whistleblower quotient is at least 3.
     (quotient : 3 ≤ preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat)
-    (genesis : Genesis config checks g) (shared : Run config checks g x)
-    (tail : Run config checks x y) (px : .pq ≤ x.fork)
-    {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (shared : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (px : .pq ≤ x.fork)
+    {high A : Nat} {events : List (BalanceEvent preset)}
+    -- The bound `A` fits 64 bits.
+    (fits : A < 2 ^ 64)
+    -- The epoch of `y` is at most `high + 1`.
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    -- The balance events of `tail` are `events`.
     (replayed : tail.balanceEvents high = .ok events)
+    -- `A` bounds the total active balance in every part of the tail before its end.
     (bounded : BoundedBefore tail (UInt64.ofNat A))
+    -- The window is shorter than the slashings vector.
     (short : high + 1 - (getCurrentEpoch x.state).toNat <
       preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
+    -- The credits of the keys that cannot withdraw yet fit what the window funds and pays.
     (funded : ∑ j ∈ unwithdrawn y, credits j events ≤
       fundedWithin config preset (stakeSeen config x px)
           (high + 1 - (getCurrentEpoch x.state).toNat) A +
         creditsOf .rewards events + creditsOf .slashings events) :
+    -- Whistleblower rewards times `q - 2` fit the registry, the funded credits and the rewards.
     creditsOf .slashings events * (preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat - 2) ≤
       (stakeSeen config x px).registry +
         fundedWithin config preset (stakeSeen config x px)
@@ -281,16 +324,26 @@ It exits at the current epoch or later, and withdraws at least the withdrawal de
 
 An unassigned exit has the far future as its withdrawable epoch, which is after every epoch. -/
 theorem withdrawable_after_of_active {m : ForkedBeaconState preset}
+    -- No validator of `m` can withdraw before it exits.
     (ordered : ExitsOrdered m.state)
+    -- Each assigned exit of `m` is at least the withdrawal delay before the withdrawable epoch.
     (delayed : ∀ (i : Nat) (v : Validator), m.state.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
           v.withdrawableEpoch.toNat)
+    -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {i : Nat} {v : Validator} (found : m.state.validators.data[i]? = some v) {epoch : Epoch}
+    {i : Nat} {v : Validator}
+    -- The validator at `i` in `m` is `v`.
+    (found : m.state.validators.data[i]? = some v)
+    {epoch : Epoch}
+    -- `epoch` is the previous or the current epoch of `m`.
     (recent : epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state)
+    -- It exits after `epoch`.
     (exits : epoch.toNat < v.exitEpoch.toNat) :
+    -- It can withdraw only after the current epoch of `m`.
     (getCurrentEpoch m.state).toNat < v.withdrawableEpoch.toNat := by
   have previous := getPreviousEpoch_toNat m.state
   have orderedV := UInt64.le_iff_toNat_le.mp (ordered v (Array.mem_of_getElem? found))
@@ -304,17 +357,27 @@ theorem withdrawable_after_of_active {m : ForkedBeaconState preset}
 /-- **An eligible key cannot withdraw yet.**
 
 It is active at the previous epoch, so it exits at the current epoch or later.
+
 It withdraws at least the withdrawal delay after that exit.
+
 Or it is slashed with a withdrawable epoch after the previous epoch. -/
 theorem mem_unwithdrawn_of_eligibleWeight {m : ForkedBeaconState preset}
+    -- No validator of `m` can withdraw before it exits.
     (ordered : ExitsOrdered m.state)
+    -- Each assigned exit of `m` is at least the withdrawal delay before the withdrawable epoch.
     (delayed : ∀ (i : Nat) (v : Validator), m.state.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
           v.withdrawableEpoch.toNat)
+    -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {j : Nat}
-    (nonzero : Apriori.Internal.eligibleWeight m.state j ≠ 0) : j ∈ unwithdrawn m := by
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {j : Nat}
+    -- The validator at `j` has eligible weight at `m`.
+    (nonzero : Apriori.Internal.eligibleWeight m.state j ≠ 0) :
+    -- That validator cannot withdraw yet at `m`.
+    j ∈ unwithdrawn m := by
   have previous := getPreviousEpoch_toNat m.state
   cases found : m.state.validators.data[j]? with
   | none => simp [Apriori.Internal.eligibleWeight, found] at nonzero
@@ -355,22 +418,47 @@ theorem mem_unwithdrawn_of_eligibleWeight {m : ForkedBeaconState preset}
 A key counts its reserve at `x` and its credits by S1, or its credits by `NewKeysCredited`.
 
 An eligible key cannot withdraw yet, so `CreditsFunded` at the prefix bounds those credits. -/
-theorem eligibleWeight_le_funded (newKeys : NewKeysCredited config checks preset)
-    (funded : CreditsFunded config checks preset) (caps : CapOrder preset)
+theorem eligibleWeight_le_funded
+    -- K1: a key created after the window starts counts at most its credits since.
+    (newKeys : NewKeysCredited config checks preset)
+    -- K2: keys that cannot withdraw yet are credited at most what the window funds and pays.
+    (funded : CreditsFunded config checks preset)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The Electra cap is at most the Izar cap.
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawability delays of the configuration fit the upgrade to PQ.
     (delays : config.UpgradeDelayFits)
+    -- The withdrawability delay is at least one epoch.
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
-    {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
+    {g x y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (shared : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (px : .pq ≤ x.fork)
+    {high A : Nat} {events : List (BalanceEvent preset)}
+    -- The bound `A` fits 64 bits.
+    (fits : A < 2 ^ 64)
+    -- The epoch of `y` is at most `high + 1`.
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    -- The balance events of `tail` are `events`.
     (replayed : tail.balanceEvents high = .ok events)
+    -- `A` bounds the total active balance in every part of the tail before its end.
     (bounded : BoundedBefore tail (UInt64.ofNat A))
     {m : ForkedBeaconState preset} (pre : Run config checks x m) (rest : Run config checks m y)
-    (split : pre.append rest = tail) {before : List (BalanceEvent preset)}
+    -- The prefix and the rest make up the tail.
+    (split : pre.append rest = tail)
+    {before : List (BalanceEvent preset)}
+    -- The balance events of the prefix are `before`.
     (beforeOk : pre.balanceEvents high = .ok before) :
+    -- The eligible weight at `m` fits the registry of `x`, the funded credits and the payments.
     ∑ j ∈ Finset.range m.state.validators.data.size, Apriori.Internal.eligibleWeight m.state j ≤
       (stakeSeen config x px).registry +
         fundedWithin config preset (stakeSeen config x px)
@@ -417,15 +505,25 @@ It is active at its epoch, so it exits at the current epoch or later.
 
 It withdraws at least the withdrawal delay after that exit. -/
 theorem orbitPositions_subset_unwithdrawn {m : ForkedBeaconState preset}
-    (wellFormed : AttestingSetsWellFormed m.state) (ordered : ExitsOrdered m.state)
+    -- The attesting sets of `m` are well formed.
+    (wellFormed : AttestingSetsWellFormed m.state)
+    -- No validator of `m` can withdraw before it exits.
+    (ordered : ExitsOrdered m.state)
+    -- Each assigned exit of `m` is at least the withdrawal delay before the withdrawable epoch.
     (delayed : ∀ (i : Nat) (v : Validator), m.state.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
           v.withdrawableEpoch.toNat)
+    -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    (pm : .pq ≤ m.fork) {epoch : Epoch}
+    -- The state `m` is at PQ or later.
+    (pm : .pq ≤ m.fork)
+    {epoch : Epoch}
+    -- `epoch` is the previous or the current epoch of `m`.
     (recent : epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) :
+    -- No member of the orbit of `epoch` can withdraw yet at `m`.
     orbitPositions m pm epoch ⊆ unwithdrawn m := by
   intro j member
   rw [orbitPositions] at member
@@ -457,24 +555,56 @@ theorem orbitPositions_subset_unwithdrawn {m : ForkedBeaconState preset}
 An orbit member cannot withdraw yet, so `CreditsFunded` at the prefix bounds those credits.
 
 The price splits the orbits that `x` holds from the later ones, by the epoch. -/
-theorem orbitEffective_le_price (funded : CreditsFunded config checks preset)
-    (orbitKeys : OrbitKeys config checks preset) (caps : CapOrder preset)
+theorem orbitEffective_le_price
+    -- K2: keys that cannot withdraw yet are credited at most what the window funds and pays.
+    (funded : CreditsFunded config checks preset)
+    -- K3: an orbit member counts at most the price of its seat and its credits.
+    (orbitKeys : OrbitKeys config checks preset)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The Electra cap is at most the Izar cap.
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawability delays of the configuration fit the upgrade to PQ.
     (delays : config.UpgradeDelayFits)
+    -- The withdrawability delay is at least one epoch.
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The longest seed lookahead exceeds the shortest one.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
-    (py : .pq ≤ y.fork) {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
+    {g x y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (shared : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (px : .pq ≤ x.fork)
+    -- The state `y` is at PQ or later.
+    (py : .pq ≤ y.fork)
+    {high A : Nat} {events : List (BalanceEvent preset)}
+    -- The bound `A` fits 64 bits.
+    (fits : A < 2 ^ 64)
+    -- The epoch of `y` is at most `high + 1`.
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    -- The balance events of `tail` are `events`.
     (replayed : tail.balanceEvents high = .ok events)
+    -- `A` bounds the total active balance in every part of the tail before its end.
     (bounded : BoundedBefore tail (UInt64.ofNat A))
     {m : ForkedBeaconState preset} (pre : Run config checks x m) (rest : Run config checks m y)
-    (split : pre.append rest = tail) (pm : .pq ≤ m.fork) {before : List (BalanceEvent preset)}
-    (beforeOk : pre.balanceEvents high = .ok before) (epoch : Epoch)
+    -- The prefix and the rest make up the tail.
+    (split : pre.append rest = tail)
+    -- The state `m` is at PQ or later.
+    (pm : .pq ≤ m.fork)
+    {before : List (BalanceEvent preset)}
+    -- The balance events of the prefix are `before`.
+    (beforeOk : pre.balanceEvents high = .ok before)
+    (epoch : Epoch)
+    -- `epoch` is the previous or the current epoch of `m`.
     (recent : epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) :
+    -- The orbit counts at most the price of its seats, the funded credits and the payments.
     ∑ j ∈ orbitPositions m pm epoch, effectiveAt m j ≤
       orbitSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A epoch +
         fundedWithin config preset (stakeSeen config x px)
@@ -518,13 +648,21 @@ Each epoch crossed pays the price of the weights at the slot that crosses it.
 So the price may change from one epoch to the next.
 
 Only the inputs of steps are read, never the end of the run. -/
-theorem Run.rewardCredits_le_epochs {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (pq : .pq ≤ x.fork)
+theorem Run.rewardCredits_le_epochs {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    -- The longest seed lookahead exceeds the shortest one.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {high : Nat} {events : List (BalanceEvent preset)}
+    -- The balance events of `run` are `events`.
     (replayed : run.balanceEvents high = .ok events)
-    (S : Finset Nat) (wellFormed : AttestingSetsWellFormed x.state)
-    (E O : Nat → Nat) {T U : Nat} (positive : 0 < T)
+    (S : Finset Nat)
+    -- The attesting sets of `x` are well formed.
+    (wellFormed : AttestingSetsWellFormed x.state)
+    (E O : Nat → Nat) {T U : Nat}
+    -- The floor `T` is positive.
+    (positive : 0 < T)
+    -- At each step input, `E`, `O` and `U` bound the weights and candidates, and `T` is a floor.
     (reads : ∀ {m n : ForkedBeaconState preset} (pre : Run config checks x m)
       (step : Step config checks m n) (rest : Run config checks n y),
       (pre.snoc step).append rest = run →
@@ -535,6 +673,7 @@ theorem Run.rewardCredits_le_epochs {x y : ForkedBeaconState preset}
           orbitWeight m.state set S ≤ O (epochAt m) ∧
             set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) ∧
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat) :
+    -- The reward credits of `S` fit those of the blocks and one reward price per epoch.
     ∑ j ∈ S, (events.map (rewardCredit j)).sum ≤
       Run.blockRewardCredits S run +
         ∑ k ∈ Finset.range (epochAt y - epochAt x),
@@ -649,21 +788,32 @@ open DirectSafety in
 /-- **From PQ, a block's attestation events credit `S` at most the flag growth over 448.**
 
 Only the members of the target epoch's attesting set are weighed. -/
-theorem attestations_rises_le_flags_base {f : Fork} (pq : .pq ≤ f) {checks : SignatureChecks}
-    (parent : Slot)
+theorem attestations_rises_le_flags_base {f : Fork}
+    -- The fork is PQ or later.
+    (pq : .pq ≤ f)
+    {checks : SignatureChecks} (parent : Slot)
     (limits : Attestation preset f → BeaconState preset f → Except TransitionError (Nat × Nat))
-    (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) (base : Epoch → Nat → Nat) {count : Nat}
+    (S : Finset Nat)
+    -- Each position of `S` fits 64 bits.
+    (fits : ∀ i ∈ S, i < 2 ^ 64)
+    (base : Epoch → Nat → Nat) {count : Nat}
+    -- The count `count` covers every 64-bit position.
     (big : 2 ^ 64 ≤ count) :
+    -- Take a list of attestations that succeeds from `pre` and gives `post`.
     ∀ (atts : List (Attestation preset f)) {pre post : BalanceReplay preset f},
       atts.foldlM (fun pre att => recordBalance .rewards (limits att)
         (processAttestation config checks · parent att) pre) pre = .ok post →
+      -- `base` bounds the rewards that the members of each recent attesting set read.
       BlockCredits.ReadsAttesting pre.1 pq base →
+      -- The replay appends the events `added`.
       ∃ added, post.2 = pre.2 ++ added ∧
+        -- Their credits to `S`, times 448, fit the growth of the recent flag sums.
         (added.map fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum * 448 +
             BlockCredits.recentFlagSumEpoch pre.1 (Nat.le_trans (by decide) pq)
               base count ≤
           BlockCredits.recentFlagSumEpoch post.1 (Nat.le_trans (by decide) pq)
               base count ∧
+        -- The validators, the slot and the attesting sets stay the same.
         post.1.validators = pre.1.validators ∧ post.1.slot = pre.1.slot ∧ SetsKept pre.1 post.1
   | [], pre, post, ok, _ => by
     cases ok
@@ -707,16 +857,29 @@ set_option maxHeartbeats 1000000 in
 /-- **From PQ, a block's reward events credit `S` at most the growth of the flags over 448.**
 
 Only the members of the target epoch's attesting set are weighed. -/
-theorem block_rewards_le_flags_base {f : Fork} (pq : .pq ≤ f) {checks : SignatureChecks}
-    (gloas : .glamsterdam ≤ f) (engine : ExecutionEngine preset f) {s : BeaconState preset f}
-    (block : BeaconBlock preset f) {post : BalanceReplay preset f}
+theorem block_rewards_le_flags_base {f : Fork}
+    -- The fork is PQ or later.
+    (pq : .pq ≤ f)
+    {checks : SignatureChecks}
+    -- The fork is Gloas or later.
+    (gloas : .glamsterdam ≤ f)
+    (engine : ExecutionEngine preset f) {s : BeaconState preset f} (block : BeaconBlock preset f)
+    {post : BalanceReplay preset f}
+    -- The block succeeds, and its replay gives `post`.
     (ok : gloasBlockBalanceReplay (config := config) (checks := checks) gloas engine s block =
       .ok post)
-    (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) (base : Epoch → Nat → Nat) {count : Nat}
+    (S : Finset Nat)
+    -- Each position of `S` fits 64 bits.
+    (fits : ∀ i ∈ S, i < 2 ^ 64)
+    (base : Epoch → Nat → Nat) {count : Nat}
+    -- The count `count` covers every 64-bit position.
     (big : 2 ^ 64 ≤ count)
+    -- `base` bounds the rewards that the members of each recent attesting set read at `s`.
     (reads : BlockCredits.ReadsAttesting s pq
       base)
+    -- The participation lists of `s` have one entry for each validator.
     (sized : ParticipationMatches s) :
+    -- The reward credits of the block to `S`, times 448, fit the growth of the recent flag sums.
     ((post.2.filter fun e => decide (e.source = .rewards)).map
         fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum * 448 +
         BlockCredits.recentFlagSumEpoch s (Nat.le_trans (by decide) pq)
@@ -910,15 +1073,25 @@ At an epoch boundary the old current list becomes the previous one, weighed no l
 
 Inside an epoch nothing drops. -/
 theorem slot_flagSum_base {z w : ForkedBeaconState preset}
-    (ok : advanceSlotAcross config checks z = .ok w) (pq : .pq ≤ z.fork)
+    -- The slot step from `z` succeeds and gives `w`.
+    (ok : advanceSlotAcross config checks z = .ok w)
+    -- The state `z` is at PQ or later.
+    (pq : .pq ≤ z.fork)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (before after : Epoch → Nat → Nat) (count : Nat)
+    -- The participation lists of `z` have one entry for each validator.
     (sized : ParticipationMatches z.state)
+    -- The first weight of the current epoch is at most the second one's.
     (rot : ∀ j, before (getCurrentEpoch z.state) j ≤ after (getCurrentEpoch z.state) j)
+    -- Inside an epoch, that also holds for the previous epoch.
     (stay : epochAt w = epochAt z →
       ∀ j, before (getPreviousEpoch z.state) j ≤ after (getPreviousEpoch z.state) j) :
+    -- The flag potential of `z` is at most that of `w` and a drop `d`.
     ∃ d, flagPotential (fun _ => before) z count ≤ flagPotential (fun _ => after) w count + d ∧
+      -- The drop is at most the potential of the previous flag list.
       d ≤ previousFlagPotential (fun _ => before) z count ∧
+      -- Inside an epoch the drop is zero.
       (epochAt w = epochAt z → d = 0) := by
   obtain ⟨fork, zs⟩ := z
   obtain ⟨after, afterOk, rfl⟩ := advanceSlotAcross_of_pq pq ok
@@ -1054,20 +1227,30 @@ A member reads the base reward of its effective balance, which `coreB` bounds.
 An orbit member reads that reward scaled by candidates over seats, at most `U` times.
 
 The first time is in `coreB`, and the other `U - 1` times are in `orbB`. -/
-theorem reads_ring {fork : Fork} (pq : .pq ≤ fork) {s : BeaconState preset fork}
-    {T U : Nat} (positive : 0 < T) (coreB : Nat → Nat) (orbB : Epoch → Nat → Nat)
+theorem reads_ring {fork : Fork}
+    -- The fork is PQ or later.
+    (pq : .pq ≤ fork)
+    {s : BeaconState preset fork} {T U : Nat}
+    -- The floor `T` is positive.
+    (positive : 0 < T)
+    (coreB : Nat → Nat) (orbB : Epoch → Nat → Nat)
+    -- The base reward total of `s` is at least `T`.
     (floor : ∀ (config : Config) total, getBaseRewardTotal config s = .ok total →
       T ≤ total.toNat)
+    -- A recent set with a nonempty orbit has at most `U` candidates per seat.
     (uplift : ∀ epoch set, (epoch = getPreviousEpoch s ∨ epoch = getCurrentEpoch s) →
       getAttestingSet s pq epoch = .ok set →
         0 < set.orbit.data.size →
           set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+    -- `coreB` bounds the base reward of each validator at the floor `T`.
     (coreLe : ∀ (index : ValidatorIndex) v, s.validators.data[index.toNat]? = some v →
       balanceRewardAt preset T v.effectiveBalance.toNat ≤ coreB index.toNat)
+    -- `orbB` bounds the base reward of each orbit member of a recent set at the floor `T`.
     (orbLe : ∀ epoch set, (epoch = getPreviousEpoch s ∨ epoch = getCurrentEpoch s) →
       getAttestingSet s pq epoch = .ok set →
         ∀ index ∈ set.orbit.data.toList, ∀ v, s.validators.data[index.toNat]? = some v →
           balanceRewardAt preset T v.effectiveBalance.toNat ≤ orbB epoch index.toNat) :
+    -- The ring weight bounds the rewards that members of the recent attesting sets read at `s`.
     BlockCredits.ReadsMembers s pq (ringBase U coreB orbB s) := by
   intro index total reward target set recent read listed totalOk rewardOk
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
@@ -1162,14 +1345,29 @@ open DirectSafety in
 
 The weight after the block may be heavier, since the credits it reads only grow. -/
 theorem block_ring_step {checks : SignatureChecks} (S : Finset Nat)
-    (fits : ∀ i ∈ S, i < 2 ^ 64) {count : Nat} (big : 2 ^ 64 ≤ count)
-    {U : Nat} {c c' : Nat → Nat} {o o' : Epoch → Nat → Nat} (hc : ∀ j, c j ≤ c' j)
+    -- Each position of `S` fits 64 bits.
+    (fits : ∀ i ∈ S, i < 2 ^ 64)
+    {count : Nat}
+    -- The count `count` covers every 64-bit position.
+    (big : 2 ^ 64 ≤ count)
+    {U : Nat} {c c' : Nat → Nat} {o o' : Epoch → Nat → Nat}
+    -- The core weight grows from `c` to `c'`.
+    (hc : ∀ j, c j ≤ c' j)
+    -- The orbit weight grows from `o` to `o'`.
     (ho : ∀ e j, o e j ≤ o' e j)
     {f : Fork} {s t : BeaconState preset f} {engine : ExecutionEngine preset f}
-    {signed : SignedBeaconBlock preset f} {due : upgradeDue config ⟨f, s⟩ = false}
-    {ok : applySignedBlock config checks engine s signed true = .ok t} (pqF : .pq ≤ f)
+    {signed : SignedBeaconBlock preset f}
+    -- No upgrade is due at `s`.
+    {due : upgradeDue config ⟨f, s⟩ = false}
+    -- The signed block succeeds at `s` and gives `t`.
+    {ok : applySignedBlock config checks engine s signed true = .ok t}
+    -- The fork is PQ or later.
+    (pqF : .pq ≤ f)
+    -- The ring weight bounds the rewards that members of each recent attesting set read at `s`.
     (reads : BlockCredits.ReadsAttesting s pqF (ringBase U c o s))
+    -- The participation lists of `s` have one entry for each validator.
     (sized : ParticipationMatches s) :
+    -- The reward credits of the block, times 448, fit the growth of the ring potential.
     Step.blockRewardCredits S (Step.block engine signed due ok) * 448 +
         flagPotential (fun m => ringBase U c o m.state) ⟨f, s⟩ count ≤
       flagPotential (fun m => ringBase U c' o' m.state) ⟨f, t⟩ count := by
@@ -1204,13 +1402,28 @@ The current epoch's set is the same after the slot, since the slot moves at most
 
 Inside an epoch every set is kept. -/
 theorem slot_ring_step {z w : ForkedBeaconState preset}
-    (ok : advanceSlotAcross config checks z = .ok w) (pq : .pq ≤ z.fork)
-    (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {U : Nat} {c c' : Nat → Nat} {o o' : Epoch → Nat → Nat} (hc : ∀ j, c j ≤ c' j)
-    (ho : ∀ e j, o e j ≤ o' e j) (count : Nat) (sized : ParticipationMatches z.state) :
+    -- The slot step from `z` succeeds and gives `w`.
+    (ok : advanceSlotAcross config checks z = .ok w)
+    -- The state `z` is at PQ or later.
+    (pq : .pq ≤ z.fork)
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {U : Nat} {c c' : Nat → Nat} {o o' : Epoch → Nat → Nat}
+    -- The core weight grows from `c` to `c'`.
+    (hc : ∀ j, c j ≤ c' j)
+    -- The orbit weight grows from `o` to `o'`.
+    (ho : ∀ e j, o e j ≤ o' e j)
+    (count : Nat)
+    -- The participation lists of `z` have one entry for each validator.
+    (sized : ParticipationMatches z.state) :
+    -- The ring potential of `z` is at most that of `w` and a drop `d`.
     ∃ d, flagPotential (fun m => ringBase U c o m.state) z count ≤
         flagPotential (fun m => ringBase U c' o' m.state) w count + d ∧
+      -- The drop is at most the potential of the previous flag list.
       d ≤ previousFlagPotential (fun m => ringBase U c o m.state) z count ∧
+      -- Inside an epoch the drop is zero.
       (epochAt w = epochAt z → d = 0) := by
   have succ := (Step.slot ok).chainStep.epoch_le_succ
   obtain ⟨after, afterOk, rfl⟩ := advanceSlotAcross_of_pq pq ok
@@ -1258,10 +1471,14 @@ theorem flagSumOf_ringWeight_le {fork : Fork} (U : Nat) (c o : Nat → Nat)
   exact Nat.add_le_add (indicator _ c) (indicator _ (fun j => (U - 1) * o j))
 
 /-- The ring weight of an epoch's set weighs a list at most its members' and orbit's weights. -/
-theorem flagSumOf_ringBase_le {fork : Fork} (pq : .pq ≤ fork) (U : Nat) (c : Nat → Nat)
-    (o : Epoch → Nat → Nat) (s : BeaconState preset fork) (epoch : Epoch) (count : Nat)
-    (p : EpochParticipation preset fork) {set : AttestingSet preset}
+theorem flagSumOf_ringBase_le {fork : Fork}
+    -- The fork is PQ or later.
+    (pq : .pq ≤ fork)
+    (U : Nat) (c : Nat → Nat) (o : Epoch → Nat → Nat) (s : BeaconState preset fork) (epoch : Epoch)
+    (count : Nat) (p : EpochParticipation preset fork) {set : AttestingSet preset}
+    -- The attesting set that `s` holds for `epoch` is `set`.
     (read : getAttestingSet s pq epoch = .ok set) :
+    -- The flag sum fits the core weight of the members and `U - 1` times the orbit weight.
     flagSumOf (ringBase U c o s epoch) count p ≤
       (∑ j ∈ (set.members.map (·.toNat)).toFinset, c j +
           (U - 1) * ∑ j ∈ (set.orbit.data.toList.map (·.toNat)).toFinset, o epoch j) *
@@ -1290,11 +1507,13 @@ The drop is zero inside an epoch, and at most `L` of the epoch that a step leave
 theorem Run.telescope_epochs {x y : ForkedBeaconState preset} (run : Run config checks x y)
     (q : (z y : ForkedBeaconState preset) → Step config checks z y → Nat)
     (Φ : ∀ {m : ForkedBeaconState preset}, Run config checks x m → Nat) (L : Nat → Nat)
+    -- Each step costs at most the growth of `Φ` and a drop up to `L`, zero inside an epoch.
     (each : ∀ {m n : ForkedBeaconState preset} (pre : Run config checks x m)
       (step : Step config checks m n) (rest : Run config checks n y),
       (pre.snoc step).append rest = run →
       ∃ d, q m n step * 448 + Φ pre ≤ Φ (pre.snoc step) + d ∧ d ≤ L (epochAt m) ∧
         (epochAt n = epochAt m → d = 0)) :
+    -- The steps cost at most the growth of `Φ` and one drop per epoch.
     Run.stepSum q run * 448 + Φ (Run.nil : Run config checks x x) ≤
       Φ run + ∑ k ∈ Finset.range (epochAt y - epochAt x), L (epochAt x + k) := by
   induction run with
@@ -1355,17 +1574,28 @@ The weight of a prefix only grows along the run, as the credits it reads do.
 At each step's input the weight bounds the attester rewards.
 
 At each step's input the previous list is also at most `L` of its epoch. -/
-theorem Run.proposerCredits_le_ring {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (pq : .pq ≤ x.fork) (window : RingWindow preset)
-    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64)
-    {count : Nat} (big : 2 ^ 64 ≤ count) (U : Nat)
-    (cw : ∀ {m : ForkedBeaconState preset}, Run config checks x m → Nat → Nat)
+theorem Run.proposerCredits_le_ring {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    -- An epoch has at least two slots.
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (S : Finset Nat)
+    -- Each position of `S` fits 64 bits.
+    (fits : ∀ i ∈ S, i < 2 ^ 64)
+    {count : Nat}
+    -- The count `count` covers every 64-bit position.
+    (big : 2 ^ 64 ≤ count)
+    (U : Nat) (cw : ∀ {m : ForkedBeaconState preset}, Run config checks x m → Nat → Nat)
     (ow : ∀ {m : ForkedBeaconState preset}, Run config checks x m → Epoch → Nat → Nat)
     (L : Nat → Nat)
+    -- Each step of the run can only raise the weights `cw` and `ow`.
     (grows : ∀ {m n : ForkedBeaconState preset} (pre : Run config checks x m)
       (step : Step config checks m n) (rest : Run config checks n y),
       (pre.snoc step).append rest = run →
       (∀ j, cw pre j ≤ cw (pre.snoc step) j) ∧ ∀ e j, ow pre e j ≤ ow (pre.snoc step) e j)
+    -- At each step input, the weights bound the rewards, and `L` bounds the previous flag list.
     (held : ∀ {m n : ForkedBeaconState preset} (pre : Run config checks x m)
       (step : Step config checks m n) (rest : Run config checks n y),
       (pre.snoc step).append rest = run →
@@ -1374,6 +1604,7 @@ theorem Run.proposerCredits_le_ring {x y : ForkedBeaconState preset}
       ParticipationMatches m.state ∧
       previousFlagPotential (fun m' => ringBase U (cw pre) (ow pre) m'.state) m count ≤
         L (epochAt m)) :
+    -- The block reward credits of `S`, times 448, fit the last potential and one drop per epoch.
     Run.blockRewardCredits S run * 448 +
         flagPotential (fun m' => ringBase U (cw (Run.nil : Run config checks x x))
           (ow (Run.nil : Run config checks x x)) m'.state) x count ≤
@@ -1516,16 +1747,28 @@ It is active at its epoch, so it exits at the current epoch or later.
 
 It withdraws at least the withdrawal delay after that exit. -/
 theorem members_subset_unwithdrawn {m : ForkedBeaconState preset}
-    (wellFormed : AttestingSetsWellFormed m.state) (ordered : ExitsOrdered m.state)
+    -- The attesting sets of `m` are well formed.
+    (wellFormed : AttestingSetsWellFormed m.state)
+    -- No validator of `m` can withdraw before it exits.
+    (ordered : ExitsOrdered m.state)
+    -- Each assigned exit of `m` is at least the withdrawal delay before the withdrawable epoch.
     (delayed : ∀ (i : Nat) (v : Validator), m.state.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
           v.withdrawableEpoch.toNat)
+    -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    (pm : .pq ≤ m.fork) {epoch : Epoch}
+    -- The state `m` is at PQ or later.
+    (pm : .pq ≤ m.fork)
+    {epoch : Epoch}
+    -- `epoch` is the previous or the current epoch of `m`.
     (recent : epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state)
-    {set : AttestingSet preset} (read : getAttestingSet m.state pm epoch = .ok set) :
+    {set : AttestingSet preset}
+    -- The attesting set that `m` holds for `epoch` is `set`.
+    (read : getAttestingSet m.state pm epoch = .ok set) :
+    -- No member of the set can withdraw yet at `m`.
     (set.members.map (·.toNat)).toFinset ⊆ unwithdrawn m := by
   intro j member
   simp only [List.mem_toFinset, List.mem_map] at member
@@ -1543,21 +1786,48 @@ theorem members_subset_unwithdrawn {m : ForkedBeaconState preset}
 /-- **The credits of keys that cannot withdraw yet, at a prefix, are funded or paid.**
 
 It is `CreditsFunded` at the prefix, and the credits of the prefix grow to those of the tail. -/
-theorem credits_le_funded (funded : CreditsFunded config checks preset) (caps : CapOrder preset)
+theorem credits_le_funded
+    -- K2: keys that cannot withdraw yet are credited at most what the window funds and pays.
+    (funded : CreditsFunded config checks preset)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The Electra cap is at most the Izar cap.
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawability delays of the configuration fit the upgrade to PQ.
     (delays : config.UpgradeDelayFits)
+    -- The withdrawability delay is at least one epoch.
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
-    {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
+    {g x y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (shared : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (px : .pq ≤ x.fork)
+    {high A : Nat} {events : List (BalanceEvent preset)}
+    -- The bound `A` fits 64 bits.
+    (fits : A < 2 ^ 64)
+    -- The epoch of `y` is at most `high + 1`.
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    -- The balance events of `tail` are `events`.
     (replayed : tail.balanceEvents high = .ok events)
+    -- `A` bounds the total active balance in every part of the tail before its end.
     (bounded : BoundedBefore tail (UInt64.ofNat A))
     {m : ForkedBeaconState preset} (pre : Run config checks x m) (rest : Run config checks m y)
-    (split : pre.append rest = tail) {before : List (BalanceEvent preset)}
-    (beforeOk : pre.balanceEvents high = .ok before) {M : Finset Nat} (sub : M ⊆ unwithdrawn m) :
+    -- The prefix and the rest make up the tail.
+    (split : pre.append rest = tail)
+    {before : List (BalanceEvent preset)}
+    -- The balance events of the prefix are `before`.
+    (beforeOk : pre.balanceEvents high = .ok before)
+    {M : Finset Nat}
+    -- No validator of `M` can withdraw yet at `m`.
+    (sub : M ⊆ unwithdrawn m) :
+    -- The credits of `M` up to `m` fit what the window funds and pays.
     ∑ j ∈ M, credits j before ≤
       fundedWithin config preset (stakeSeen config x px)
           (high + 1 - (getCurrentEpoch x.state).toNat) A +
@@ -1582,19 +1852,32 @@ theorem credits_le_funded (funded : CreditsFunded config checks preset) (caps : 
 The members of the epoch's set cannot withdraw yet, so their stake is at most `Eb`.
 
 The orbit's stake is at most `Ob`. -/
-theorem flagSum_ring_le {m : ForkedBeaconState preset} (pm : .pq ≤ m.fork)
-    (wellFormed : AttestingSetsWellFormed m.state) (ordered : ExitsOrdered m.state)
+theorem flagSum_ring_le {m : ForkedBeaconState preset}
+    -- The state `m` is at PQ or later.
+    (pm : .pq ≤ m.fork)
+    -- The attesting sets of `m` are well formed.
+    (wellFormed : AttestingSetsWellFormed m.state)
+    -- No validator of `m` can withdraw before it exits.
+    (ordered : ExitsOrdered m.state)
+    -- Each assigned exit of `m` is at least the withdrawal delay before the withdrawable epoch.
     (delayed : ∀ (i : Nat) (v : Validator), m.state.validators.data[i]? = some v →
       v.exitEpoch ≠ FAR_FUTURE_EPOCH →
         v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
           v.withdrawableEpoch.toNat)
+    -- The withdrawability delay is positive.
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (U T count : Nat) (bc : Nat → Nat) (bo : Epoch → Nat → Nat) {epoch : Epoch}
+    -- `epoch` is the previous or the current epoch of `m`.
     (recent : epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state)
-    {Eb Ob : Nat} (core : ∀ M, M ⊆ unwithdrawn m → ∑ j ∈ M, bc j ≤ Eb)
+    {Eb Ob : Nat}
+    -- The core weight of validators that cannot withdraw yet is at most `Eb`.
+    (core : ∀ M, M ⊆ unwithdrawn m → ∑ j ∈ M, bc j ≤ Eb)
+    -- The orbit weight of the members of the orbit of `epoch` is at most `Ob`.
     (orb : ∑ j ∈ orbitPositions m pm epoch, bo epoch j ≤ Ob)
     (p : EpochParticipation preset m.fork) :
+    -- The flag sum of `epoch` fits the prices of the two weight bounds.
     flagSumOf (ringBase U (fun j => balanceRewardAt preset T (bc j))
         (fun e j => balanceRewardAt preset T (bo e j)) m.state epoch) count p ≤
       (balanceRewardAt preset T Eb + (U - 1) * balanceRewardAt preset T Ob) *
@@ -1652,18 +1935,35 @@ noncomputable def ringDrop (config : Config) (preset : Preset) (x : ForkedBeacon
 /-- **At each prefix of a tail, the facts that its reads need.**
 
 A key counts at most its reserve at `x` and its credits, by S1 or by `NewKeysCredited`. -/
-theorem prefix_facts (newKeys : NewKeysCredited config checks preset)
-    {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
-    {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
+theorem prefix_facts
+    -- K1: a key created after the window starts counts at most its credits since.
+    (newKeys : NewKeysCredited config checks preset)
+    {g x y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (shared : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (px : .pq ≤ x.fork)
+    {high A : Nat} {events : List (BalanceEvent preset)}
+    -- The bound `A` fits 64 bits.
+    (fits : A < 2 ^ 64)
+    -- The epoch of `y` is at most `high + 1`.
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    -- The balance events of `tail` are `events`.
     (replayed : tail.balanceEvents high = .ok events)
+    -- `A` bounds the total active balance in every part of the tail before its end.
     (bounded : BoundedBefore tail (UInt64.ofNat A))
     {m : ForkedBeaconState preset} (pre : Run config checks x m) (rest : Run config checks m y)
-    (split : pre.append rest = tail) {before : List (BalanceEvent preset)}
+    -- The prefix and the rest make up the tail.
+    (split : pre.append rest = tail)
+    {before : List (BalanceEvent preset)}
+    -- The balance events of the prefix are `before`.
     (beforeOk : pre.balanceEvents high = .ok before) :
+    -- The state `m` is at PQ or later, and its epoch is at most `high + 1`.
     .pq ≤ m.fork ∧ (getCurrentEpoch m.state).toNat ≤ high + 1 ∧
+      -- The bound `A` holds in the prefix, and its events are the first events of the tail.
       BoundedBefore pre (UInt64.ofNat A) ∧ before <+: events ∧
+      -- Each key counts at most its reserve at `x` and its credits so far.
       ∀ j, effectiveAt m j ≤ reserveAt x j + credits j before := by
   subst split
   have pm : .pq ≤ m.fork := Nat.le_trans px (fork_le_of_chainSteps pre.chainSteps)
@@ -1681,26 +1981,58 @@ theorem prefix_facts (newKeys : NewKeysCredited config checks preset)
     omega
 
 /-- **A recent flag list of a prefix, at the prefix's ring weight, is at most one drop.** -/
-theorem prefix_flagSum_le (funded : CreditsFunded config checks preset) (caps : CapOrder preset)
+theorem prefix_flagSum_le
+    -- K2: keys that cannot withdraw yet are credited at most what the window funds and pays.
+    (funded : CreditsFunded config checks preset)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The Electra cap is at most the Izar cap.
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawability delays of the configuration fit the upgrade to PQ.
     (delays : config.UpgradeDelayFits)
+    -- The withdrawability delay is at least one epoch.
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
-    {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
+    {g x y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (shared : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (px : .pq ≤ x.fork)
+    {high A : Nat} {events : List (BalanceEvent preset)}
+    -- The bound `A` fits 64 bits.
+    (fits : A < 2 ^ 64)
+    -- The epoch of `y` is at most `high + 1`.
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    -- The balance events of `tail` are `events`.
     (replayed : tail.balanceEvents high = .ok events)
-    (bounded : BoundedBefore tail (UInt64.ofNat A)) (ob : Epoch → Nat → Nat) (U T count : Nat)
-    {m : ForkedBeaconState preset} (pre : Run config checks x m) (rest : Run config checks m y)
-    (split : pre.append rest = tail) (pm : .pq ≤ m.fork) {before : List (BalanceEvent preset)}
-    (beforeOk : pre.balanceEvents high = .ok before) {epoch : Epoch}
-    (recent : epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) {e : Nat}
+    -- `A` bounds the total active balance in every part of the tail before its end.
+    (bounded : BoundedBefore tail (UInt64.ofNat A))
+    (ob : Epoch → Nat → Nat) (U T count : Nat) {m : ForkedBeaconState preset}
+    (pre : Run config checks x m) (rest : Run config checks m y)
+    -- The prefix and the rest make up the tail.
+    (split : pre.append rest = tail)
+    -- The state `m` is at PQ or later.
+    (pm : .pq ≤ m.fork)
+    {before : List (BalanceEvent preset)}
+    -- The balance events of the prefix are `before`.
+    (beforeOk : pre.balanceEvents high = .ok before)
+    {epoch : Epoch}
+    -- `epoch` is the previous or the current epoch of `m`.
+    (recent : epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state)
+    {e : Nat}
+    -- `epoch` is the epoch before `e`.
     (named : epoch = UInt64.ofNat (e - 1))
+    -- The orbit prices of `epoch` sum to at most the price of its seats.
     (prices : ∑ j ∈ orbitPositions m pm epoch, ob epoch j ≤
       orbitSeatPrice config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A epoch)
     (p : EpochParticipation preset m.fork) :
+    -- The flag sum of `epoch` at `m` is at most one drop at `e`.
     flagSumOf (ringBase U (fun j => balanceRewardAt preset T (reserveAt x j + credits j before))
         (fun e j => balanceRewardAt preset T (ob e j + credits j before)) m.state epoch) count p ≤
       ringDrop config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A T U
@@ -1750,21 +2082,52 @@ theorem prefix_flagSum_le (funded : CreditsFunded config checks preset) (caps : 
 Each epoch crossed drops its previous list, and the end holds two lists.
 
 The weight of a prefix reads the reserves at `x`, the orbit seat prices and the credits so far. -/
-theorem Run.proposerCredits_le_window (newKeys : NewKeysCredited config checks preset)
-    (funded : CreditsFunded config checks preset) (orbitKeys : OrbitKeys config checks preset)
-    (uplifted : SeatsUplifted config checks preset) (caps : CapOrder preset)
+theorem Run.proposerCredits_le_window
+    -- K1: a key created after the window starts counts at most its credits since.
+    (newKeys : NewKeysCredited config checks preset)
+    -- K2: keys that cannot withdraw yet are credited at most what the window funds and pays.
+    (funded : CreditsFunded config checks preset)
+    -- K3: an orbit member counts at most the price of its seat and its credits.
+    (orbitKeys : OrbitKeys config checks preset)
+    -- S4: each later orbit has a bounded number of candidates per seat.
+    (uplifted : SeatsUplifted config checks preset)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The Electra cap is at most the Izar cap.
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawability delays of the configuration fit the upgrade to PQ.
     (delays : config.UpgradeDelayFits)
+    -- The withdrawability delay is at least one epoch.
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (shared : Run config checks g x) (tail : Run config checks x y) (px : .pq ≤ x.fork)
-    (py : .pq ≤ y.fork) {high A : Nat} {events : List (BalanceEvent preset)} (fits : A < 2 ^ 64)
+    {g x y : ForkedBeaconState preset}
+    -- The state `g` is a genesis state built from deposits.
+    (genesis : Genesis config checks g)
+    (shared : Run config checks g x) (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (px : .pq ≤ x.fork)
+    -- The state `y` is at PQ or later.
+    (py : .pq ≤ y.fork)
+    {high A : Nat} {events : List (BalanceEvent preset)}
+    -- The bound `A` fits 64 bits.
+    (fits : A < 2 ^ 64)
+    -- The epoch of `y` is at most `high + 1`.
     (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    -- The balance events of `tail` are `events`.
     (replayed : tail.balanceEvents high = .ok events)
-    (bounded : BoundedBefore tail (UInt64.ofNat A)) {T : Nat} (positive : 0 < T)
+    -- `A` bounds the total active balance in every part of the tail before its end.
+    (bounded : BoundedBefore tail (UInt64.ofNat A))
+    {T : Nat}
+    -- The floor `T` is positive.
+    (positive : 0 < T)
+    -- The total active stake is at least `T` at each state of `tail` before its end.
     (floor : FlooredBefore tail T) :
+    -- All block reward credits, times 448, fit a drop at the end, one after it and one per epoch.
     Run.blockRewardCredits (Finset.range (2 ^ 64)) tail * 448 ≤
       ringDrop config preset x px (high + 1 - (getCurrentEpoch x.state).toNat) A T
           (upliftWithin config preset (stakeSeen config x px)
@@ -2033,15 +2396,32 @@ The rewards are the epoch passes' and the blocks' proposer credits.
 A pass pays `7 / 8` of an epoch's charge and the proposers `1 / 8`.
 
 The charges of the window's epochs fit `earned`, with the window's own payments on top. -/
-theorem windowRecurrence_of_parts (newKeys : NewKeysCredited config checks preset)
-    (funded : CreditsFunded config checks preset) (orbitKeys : OrbitKeys config checks preset)
-    (uplifted : SeatsUplifted config checks preset) (caps : CapOrder preset)
+theorem windowRecurrence_of_parts
+    -- K1: a key created after the window starts counts at most its credits since.
+    (newKeys : NewKeysCredited config checks preset)
+    -- K2: keys that cannot withdraw yet are credited at most what the window funds and pays.
+    (funded : CreditsFunded config checks preset)
+    -- K3: an orbit member counts at most the price of its seat and its credits.
+    (orbitKeys : OrbitKeys config checks preset)
+    -- S4: each later orbit has a bounded number of candidates per seat.
+    (uplifted : SeatsUplifted config checks preset)
+    -- The effective-balance caps of the preset are in order.
+    (caps : CapOrder preset)
+    -- The Electra cap is at most the Izar cap.
     (raised : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_IZAR)
-    (window : RingWindow preset) (bands : preset.IncrementWithinUpwardBand)
+    -- The preset has the seed lookaheads and the set window that the PQ rules need.
+    (window : RingWindow preset)
+    -- The balance increment is positive and at most the upward hysteresis band.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawability delays of the configuration fit the upgrade to PQ.
     (delays : config.UpgradeDelayFits)
+    -- The withdrawability delay is at least one epoch.
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- An epoch has at least two slots.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    -- The whistleblower quotient is at least 3.
     (quotient : 3 ≤ preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) :
+    -- `WindowRecurrence` holds for the preset and the configuration.
     WindowRecurrence config checks preset := by
   intro g x y genesis shared tail px py high A events fits cover replayed bounded
   dsimp only

@@ -538,28 +538,43 @@ private theorem epoch_cons {fork : Fork} {s t : BeaconState preset fork}
 The step removes a prefix of the queue.
 
 Each call reads the consolidation churn and the epoch of the step's input. -/
-private theorem step_cons_pq {x y : ForkedBeaconState preset}
-    (step : Step config checks x y) (pq : .pq ≤ x.fork) (electra : .pectra ≤ x.fork)
+private theorem step_cons_pq {x y : ForkedBeaconState preset} (step : Step config checks x y)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    -- The state `x` is at Electra or later.
+    (electra : .pectra ≤ x.fork)
+    -- The state `y` is at Electra or later.
     (targetElectra : .pectra ≤ y.fork) :
+    -- There are calls, and entries `added` and `removed`.
     ∃ (calls : List (IndexedDepartureCall preset config))
       (added removed : List PendingConsolidation),
+      -- The calls take the consolidation churn of `x` to that of `y`.
       DepartureQueueTrace (x.state.earliestConsolidationEpoch electra)
         (x.state.consolidationBalanceToConsume electra) (calls.map (·.call))
         (y.state.earliestConsolidationEpoch targetElectra)
         (y.state.consolidationBalanceToConsume targetElectra) ∧
+      -- The queue of `y` is what is left of the queue of `x` and `added`.
       removed ++ (y.state.pendingConsolidations targetElectra).data.toList =
         (x.state.pendingConsolidations electra).data.toList ++ added ∧
+      -- The calls are those of the added entries, in order.
       calls.map (·.index) = added.map (fun c => some c.sourceIndex.toNat) ∧
+      -- Each call reads the consolidation churn and the activation exit epoch of `x`.
       (∀ called ∈ calls, getConsolidationChurnLimit config x.state = .ok called.call.rate ∧
         computeActivationExitEpoch preset (getCurrentEpoch x.state) = .ok called.call.first) ∧
+      -- The calls are at most the request limit if the step is a block, and none otherwise.
       calls.length ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat *
         ((Run.nil (first := x)).snoc step).blockCount ∧
+      -- Take a call and its validator `i`.
       ∀ called ∈ calls, ∀ i, called.index = some i →
+        -- The call's amount is the effective balance at `y`.
         (∃ v, y.state.validators.data[i]? = some v ∧
           v.effectiveBalance.toNat = called.call.amount.toNat) ∧
+        -- The validator has no exit epoch at `x`.
         (∀ v, x.state.validators.data[i]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH) ∧
+        -- An assigned call epoch is its exit epoch at `y`.
         (called.call.epoch ≠ FAR_FUTURE_EPOCH →
           ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch = called.call.epoch) ∧
+        -- The withdrawal delay after the call epoch fits 64 bits.
         called.call.epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 := by
   cases step with
   | slot ok =>
@@ -608,16 +623,24 @@ It is `Run.consolidationQueue_pq` with one more fact for each call that names a 
 
 The calls are at most `MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD` for each block of the run. -/
 theorem _root_.EthLib.Consensus.Run.consolidationQueue_pq_booked {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (cap : Nat)
+    (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    (cap : Nat)
+    -- Every consolidation churn limit that a step of the run reads is at most `cap`.
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
+    -- There are entries `removed` and `added`, and calls `cons`.
     ∃ (removed added : List PendingConsolidation)
       (cons : List (IndexedDepartureCall preset config)),
+      -- The queue of `y` is what is left of the queue of `x` and `added`.
       removed ++ (y.state.pendingConsolidations (Nat.le_trans (Nat.le_trans (by decide) pq)
           (fork_le_of_chainSteps tail.chainSteps))).data.toList =
         (x.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList ++ added ∧
+      -- The calls are those of the added entries, in order.
       cons.map (·.index) = added.map (fun c => some c.sourceIndex.toNat) ∧
+      -- The calls take the consolidation churn of `x` to that of `y`.
       DepartureQueueTrace (x.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
         (x.state.consolidationBalanceToConsume (Nat.le_trans (by decide) pq))
         (cons.map (·.call))
@@ -625,19 +648,27 @@ theorem _root_.EthLib.Consensus.Run.consolidationQueue_pq_booked {x y : ForkedBe
           (fork_le_of_chainSteps tail.chainSteps)))
         (y.state.consolidationBalanceToConsume (Nat.le_trans (Nat.le_trans (by decide) pq)
           (fork_le_of_chainSteps tail.chainSteps))) ∧
+      -- Each call starts after the epoch of `x` and the lookahead.
       DepartureCallsFrom ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
         cons ∧
+      -- Each call reads a churn of at most `cap`.
       (∀ called ∈ cons, called.call.rate.toNat ≤ cap) ∧
+      -- The calls are at most the request limit for each block of the tail.
       cons.length ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * tail.blockCount ∧
+      -- Take a call and its validator `i`: a step from `a` to `b` books it.
       ∀ called ∈ cons, ∀ i, called.index = some i →
         (∃ (a b : ForkedBeaconState preset) (pre : Run config checks x a)
           (step : Step config checks a b) (rest : Run config checks b y),
           (pre.snoc step).append rest = tail ∧
+            -- The call's amount is the effective balance after the step.
             (∃ v, b.state.validators.data[i]? = some v ∧
               v.effectiveBalance.toNat = called.call.amount.toNat) ∧
+            -- The validator has no exit epoch before the step.
             ∀ v, a.state.validators.data[i]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH) ∧
+        -- An assigned call epoch is its exit epoch at `y`.
         (called.call.epoch ≠ FAR_FUTURE_EPOCH →
           ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch = called.call.epoch) ∧
+        -- The withdrawal delay after the call epoch fits 64 bits.
         called.call.epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64 := by
   suffices each : ∀ {y : ForkedBeaconState preset} (tail : Run config checks x y)
       (targetElectra : .pectra ≤ y.fork),
@@ -734,16 +765,24 @@ Each starts at or after the epoch of `x` plus one plus `MAX_SEED_LOOKAHEAD`.
 
 Each spends at most `cap` an epoch, the bound on the consolidation churn at every step's input. -/
 theorem _root_.EthLib.Consensus.Run.consolidationQueue_pq {x y : ForkedBeaconState preset}
-    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (cap : Nat)
+    (tail : Run config checks x y)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    (cap : Nat)
+    -- Every consolidation churn limit that a step of the run reads is at most `cap`.
     (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → ∀ rate : Gwei,
         getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
+    -- There are entries `removed` and `added`, and calls `cons`.
     ∃ (removed added : List PendingConsolidation)
       (cons : List (IndexedDepartureCall preset config)),
+      -- The queue of `y` is what is left of the queue of `x` and `added`.
       removed ++ (y.state.pendingConsolidations (Nat.le_trans (Nat.le_trans (by decide) pq)
           (fork_le_of_chainSteps tail.chainSteps))).data.toList =
         (x.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList ++ added ∧
+      -- The calls are those of the added entries, in order.
       cons.map (·.index) = added.map (fun c => some c.sourceIndex.toNat) ∧
+      -- The calls take the consolidation churn of `x` to that of `y`.
       DepartureQueueTrace (x.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pq))
         (x.state.consolidationBalanceToConsume (Nat.le_trans (by decide) pq))
         (cons.map (·.call))
@@ -751,8 +790,10 @@ theorem _root_.EthLib.Consensus.Run.consolidationQueue_pq {x y : ForkedBeaconSta
           (fork_le_of_chainSteps tail.chainSteps)))
         (y.state.consolidationBalanceToConsume (Nat.le_trans (Nat.le_trans (by decide) pq)
           (fork_le_of_chainSteps tail.chainSteps))) ∧
+      -- Each call starts after the epoch of `x` and the lookahead.
       DepartureCallsFrom ((getCurrentEpoch x.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat)
         cons ∧
+      -- Each call reads a churn of at most `cap`.
       ∀ called ∈ cons, called.call.rate.toNat ≤ cap := by
   obtain ⟨removed, added, cons, queue, index, trace, firsts, bounded, -, -⟩ :=
     tail.consolidationQueue_pq_booked pq cap rates
@@ -766,15 +807,23 @@ A step that is a slot makes none.
 
 It is the count clause of `Run.consolidationQueue_pq_booked` on a one-step run. -/
 theorem _root_.EthLib.Consensus.Step.block_consCalls_le {x y : ForkedBeaconState preset}
-    (step : Step config checks x y) (pq : .pq ≤ x.fork) (cap : Nat)
+    (step : Step config checks x y)
+    -- The state `x` is at PQ or later.
+    (pq : .pq ≤ x.fork)
+    (cap : Nat)
+    -- The consolidation churn limit at `x` is at most `cap`.
     (rates : ∀ rate : Gwei, getConsolidationChurnLimit config x.state = .ok rate →
       rate.toNat ≤ cap) :
+    -- There are entries `removed` and `added`, and calls `cons`.
     ∃ (removed added : List PendingConsolidation)
       (cons : List (IndexedDepartureCall preset config)),
+      -- The queue of `y` is what is left of the queue of `x` and `added`.
       removed ++ (y.state.pendingConsolidations (Nat.le_trans (Nat.le_trans (by decide) pq)
           step.chainStep.fork_le)).data.toList =
         (x.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList ++ added ∧
+      -- The calls are those of the added entries, in order.
       cons.map (·.index) = added.map (fun c => some c.sourceIndex.toNat) ∧
+      -- The calls are at most the request limit if the step is a block, and none otherwise.
       cons.length ≤ preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat *
         ((Run.nil (first := x)).snoc step).blockCount := by
   obtain ⟨removed, added, cons, queue, index, -, -, -, count, -⟩ :=
