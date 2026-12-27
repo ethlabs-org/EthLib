@@ -35,6 +35,14 @@ They now end two epochs after the state.
 
 - Changed: `penaltiesWithin_of_genesis` and `penaltiesWithin_card`, in `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`. `floor` and `uplift` ask only of states whose epoch is at most two after `x`'s, and in the first theorem so do `weight` and `orbitLe`. A caller with the old premises discards the new hypothesis.
 
+### Removed: the separate price of a core's flag credits
+
+`flagCreditsWithin_of_orbit` priced the attestation rewards that blocks can pay in the two epochs after a state.
+It served a premise that the honest core quorum no longer has, and no theorem used it.
+The credit bound of a core now counts the rewards that blocks pay, so `coreCreditsWithin_of_genesis` takes its place.
+
+- Removed: `flagCreditsWithin_of_orbit`, in `Consensus/Proofs/HonestCoreQuorumRiseFall.lean`, and the lemmas that only it used: `flagCredit_paid`, `blockFlagCredits_eq_stepSum` and `stepFlagCredit_flagPaid`. For the rewards of a run's blocks, use `Run.blockRewardCredits_le_price`, in `Consensus/Proofs/AccountableSafetyPq/RefillTargets.lean`.
+
 ### Changed: the core window bounds of fast confirmation skip runs that slash honest validators
 
 Some assumptions of the fast confirmation rule bound stake on every run from a source state.

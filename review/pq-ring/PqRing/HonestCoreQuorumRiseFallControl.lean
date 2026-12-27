@@ -129,11 +129,13 @@ theorem penHeadline_eq : penHeadline = 3901156385886 := by
 
 `B` charges the window's flag credits at task 459's two-epoch price, 7,533.27 ETH.
 
-That is `flagCreditsWithin_of_orbit` with the union of four orbits (`proposerWindow_mainnet`).
+That is the price of `Run.stepSum_le_window_orbit` for the union of four orbits.
+
+`proposerWindow_mainnet` decides it.
 
 The four-orbit size assumes that `Orb` covers the tail's orbits with `4 · ORBIT_SIZE` positions.
 
-That coverage is an input of `flagCreditsWithin_of_orbit`, not proved here.
+That coverage is an input of `Run.stepSum_le_window_orbit`, not proved here.
 
 The window has no slashing, so `B` has no whistleblower part.
 
