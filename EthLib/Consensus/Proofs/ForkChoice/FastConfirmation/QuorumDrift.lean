@@ -56,10 +56,6 @@ private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
     (activation : ActivationWithinMaxEffective preset) :
     -- Take a run from genesis to a last state `x`.
     ∀ {x : ForkedBeaconState preset}, Run config checks g x →
-      -- The last state is before PQ, or its epoch is after the PQ fork epoch.
-      --
-      -- So the step into that epoch does not cross into PQ, and the bands of hysteresis hold.
-      (x.fork < .pq ∨ config.IZAR_FORK_EPOCH < getCurrentEpoch x.state) →
       -- A boundary state is genesis, or follows the transition and upgrades of the first slot.
       ∃ boundary : BeaconState preset x.fork,
         -- A last state at the first slot of an epoch has the boundary state at its own slot.
@@ -76,10 +72,8 @@ private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
   induction run with
   | nil =>
     -- Genesis is its own boundary state: it is within the bands.
-    intro _
     exact ⟨g.state, fun _ => rfl, rfl, genesis.hysteresis bands, ⟨.nil⟩, ⟨.nil⟩⟩
   | @snoc middle last pre step ih =>
-    intro settled
     cases step with
     | slot ok =>
       by_cases first : last.state.slot % preset.SLOTS_PER_EPOCH = 0
@@ -98,9 +92,7 @@ private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
           rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, next, Nat.succ_div]
           simp [notFirst]
         obtain ⟨_, _, -, kept⟩ := advanceSlotAcross_of_same_epoch ok same
-        have keptFork : last.fork = middle.fork := by rw [kept]
-        obtain ⟨boundary, -, epoch, banded, toBoundary, ⟨rest⟩⟩ :=
-          ih (settled.imp (fun h => keptFork ▸ h) (fun h => same ▸ h))
+        obtain ⟨boundary, -, epoch, banded, toBoundary, ⟨rest⟩⟩ := ih
         have extended := rest.snoc (.slot ok)
         have epochLast := epoch.trans same.symm
         subst kept
@@ -109,8 +101,7 @@ private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
     | block engine signed due ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       have kept := processBlock_slot blockRun.processedOk
-      obtain ⟨boundary, atSlot, epoch, banded, first, ⟨rest⟩⟩ :=
-        ih (by simpa only [getCurrentEpoch, kept] using settled)
+      obtain ⟨boundary, atSlot, epoch, banded, first, ⟨rest⟩⟩ := ih
       exact ⟨boundary, fun atStart => (atSlot (kept ▸ atStart)).trans kept.symm,
         epoch.trans (by simp only [getCurrentEpoch, kept]), banded, first,
         ⟨rest.snoc (.block engine signed due ok)⟩⟩
@@ -127,8 +118,6 @@ private theorem run_boundaryState {g : ForkedBeaconState preset}
     (activation : ActivationWithinMaxEffective preset) :
     -- Take a run from genesis to a last state `x`.
     ∀ {x : ForkedBeaconState preset}, Run config checks g x →
-      -- The last state is before PQ, or its epoch is after the PQ fork epoch.
-      (x.fork < .pq ∨ config.IZAR_FORK_EPOCH < getCurrentEpoch x.state) →
       -- The last state is at the first slot of an epoch.
       x.state.slot % preset.SLOTS_PER_EPOCH = 0 →
       -- A boundary state follows the epoch transition and the upgrades of the slot.
@@ -141,12 +130,12 @@ private theorem run_boundaryState {g : ForkedBeaconState preset}
         Nonempty (Run config checks g ⟨x.fork, boundary⟩) ∧
         -- Only blocks at that slot lead from the boundary state to the last state.
         Nonempty (Run config checks ⟨x.fork, boundary⟩ x) := by
-  intro x run settled atStart
+  intro x run atStart
   -- Genesis is within the bands, and so is the end of the epoch transition of a slot step.
   --
   -- An upgrade keeps them, since every effective balance is at most its cap.
   obtain ⟨boundary, atSlot, -, banded, toBoundary, fromBoundary⟩ :=
-    run_boundaryEpoch genesis bands caps activation run settled
+    run_boundaryEpoch genesis bands caps activation run
   exact ⟨boundary, atSlot atStart, banded, toBoundary, fromBoundary⟩
 
 /-! ## Runs along the chains of a store -/
@@ -252,8 +241,6 @@ private theorem boundary_of_lookahead {g : ForkedBeaconState preset}
     -- The state `g` is a genesis state, and a run leads from it to the anchor state.
     (genesis : Genesis config checks g) (history : Run config checks g ⟨fork, anchorState⟩)
     {start : Slot}
-    -- The fork is before PQ, or the start's epoch is after the PQ fork epoch.
-    (settled : fork < .pq ∨ config.IZAR_FORK_EPOCH < computeEpochAtSlot preset start)
     -- The increment is positive and at most the upward band of hysteresis.
     (bands : preset.IncrementWithinUpwardBand)
     -- The effective-balance caps of the preset are in order.
@@ -305,7 +292,6 @@ private theorem boundary_of_lookahead {g : ForkedBeaconState preset}
     subst middle
     obtain ⟨boundary, atSlot, banded, first, ⟨edge⟩⟩ :=
       run_boundaryState genesis bands caps activation (history.append baseRun)
-        (by simpa only [getCurrentEpoch, same] using settled)
         (show base.slot % preset.SLOTS_PER_EPOCH = 0 from same ▸ atStart)
     have counted := edge.blocks_le_slots (a := start.toNat) (b := start.toNat)
       (by rw [atSlot, same]) (by rw [same])
@@ -456,9 +442,7 @@ private theorem call_runs
     -- The caller's current target in the chain of `head` is `target`.
     (targetOk : ((e.world n).state u).getCurrentTarget config head = .ok target)
     -- The caller holds the state `anc` of the target's block.
-    (held : ((e.world n).state u).blockStates[target.root]? = some anc)
-    -- The fork is before PQ, or the target's epoch is after the PQ fork epoch.
-    (settled : fork < .pq ∨ config.IZAR_FORK_EPOCH < target.epoch) :
+    (held : ((e.world n).state u).blockStates[target.root]? = some anc) :
     -- The pulled-up state is in the target's epoch.
     getCurrentEpoch pulled = target.epoch ∧
       -- Each slot whose epoch is at most the target's epoch is before the next fork.
@@ -502,9 +486,8 @@ private theorem call_runs
   have boundaryBefore :=
     epochBoundaryOk boundary (by rw [boundaryNat, Nat.mul_div_cancel _ positive])
   obtain ⟨middleBoundary, start, startSlot, banded, first, edge, single, queue⟩ :=
-    boundary_of_lookahead genesis history
-      (by rw [computeEpochAtSlot_computeStartSlotAtEpoch (UInt64.lt_iff_toNat_lt.mpr positive)
-        boundaryOk]; exact settled) bands caps activation atStart boundaryBefore ancRun ancLe lookOk
+    boundary_of_lookahead genesis history bands caps activation atStart boundaryBefore ancRun
+      ancLe lookOk
   have counted := (edge.append tail).blocks_le_slots (a := boundary.toNat)
     (b := pulled.slot.toNat) (by rw [startSlot]) (Nat.le_refl _)
   rw [Run.blockCount_append, boundaryNat] at counted
@@ -571,9 +554,7 @@ private theorem runs_of_call
     -- The receiver state is at or after the target's epoch.
     (later : target.epoch ≤ getCurrentEpoch state)
     -- The receiver state's epoch is at most the horizon.
-    (inside : getCurrentEpoch state ≤ horizon)
-    -- The fork is before PQ, or the target's epoch is after the PQ fork epoch.
-    (settled : fork < .pq ∨ config.IZAR_FORK_EPOCH < target.epoch) :
+    (inside : getCurrentEpoch state ≤ horizon) :
     -- The pulled-up head state is in the target's epoch.
     getCurrentEpoch pulled = target.epoch ∧
       -- There are a boundary state and a middle state.
@@ -602,7 +583,7 @@ private theorem runs_of_call
   obtain ⟨pulledEpoch, epochBefore, start', startOk, -, boundary, middle, lookOk, middleSlot,
     boundarySlot, banded, first, queue, edge, tail, single, counted⟩ :=
     call_runs anchored start anchorSlot positive genesis history window bounded
-      bands caps activation caller callTime pulledOk targetOk held settled
+      bands caps activation caller callTime pulledOk targetOk held
   have startNat := (computeStartSlotAtEpoch_ok_iff.mp startOk).2
   have epochAt {s : BeaconState preset fork} (atSlot : s.slot = start') :
       getCurrentEpoch s = target.epoch := by
@@ -888,7 +869,7 @@ theorem Execution.quorumDriftWithin
     queue, edge, tail, single, counted, ⟨toState⟩, ⟨toMiddle⟩⟩ :=
     runs_of_call anchored start anchorSlot slots positive genesis history
       forkWindow bounded agree bands caps activation caller callTime pulledOk targetOk held
-      receiver receiveTime stored read reach later inside (.inl early)
+      receiver receiveTime stored read reach later inside
   -- The counting state ends a run from the anchor within the horizon, so its registry fits.
   have within := Run.registryWithinLimit_of_room (toMiddle.append toState) inside room
   rw [← pulledEpoch] at counted later near
@@ -960,50 +941,13 @@ theorem Execution.quorumDriftWithin_of_genesisRoom
 
 /-! ## The drift from PQ -/
 
-/-- A call's target is at or after the anchor state's epoch.
-
-The anchor runs to the target block's state, whose slot is at most the target epoch's start. -/
-private theorem anchorEpoch_le_target
-    {e : Execution (honestForkChoice config .bls sources anchorState anchorBlock assignment
-      genesisTimeMs) J}
-    {limit : ℕ} {anchor : Store preset fork} {horizon : Epoch}
-    -- The anchor store is the store of the anchor state and block.
-    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
-    -- Honest stores start at the anchor store, and the anchor block is at the anchor state's slot.
-    (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
-    -- An epoch has at least one slot.
-    (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
-    -- The next consensus fork, if any, starts after the horizon.
-    (window : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
-    -- Up to the limit, the current epoch of each honest store is at most the horizon.
-    (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
-    -- The caller `u` is honest, and its call is at the limit or before.
-    {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ} (callTime : (e.world n).time ≤ limit)
-    {head : Root} {pulled anc : BeaconState preset fork} {target : Checkpoint}
-    -- The pulled-up state of the head is `pulled`.
-    (pulledOk : ((e.world n).state u).getPulledUpHeadState config head = .ok pulled)
-    -- The current target in the chain of the head is `target`.
-    (targetOk : ((e.world n).state u).getCurrentTarget config head = .ok target)
-    -- The caller's store holds the block state `anc` at the target root.
-    (held : ((e.world n).state u).blockStates[target.root]? = some anc) :
-    -- The epoch of the anchor state is at most the epoch of the target.
-    getCurrentEpoch anchorState ≤ target.epoch := by
-  obtain ⟨-, -, boundary, boundaryOk, ancLe, -, -, ⟨ancRun⟩, -⟩ :=
-    call_lookahead_run anchored start anchorSlot positive window bounded caller callTime pulledOk
-      targetOk held
-  have toAnc := currentEpoch_le_of_chainSteps ancRun.chainSteps
-  have boundaryNat := (computeStartSlotAtEpoch_ok_iff.mp boundaryOk).2
-  refine UInt64.le_trans toAnc (UInt64.le_iff_toNat_le.mpr ?_)
-  rw [getCurrentEpoch_toNat]
-  have low := UInt64.le_iff_toNat_le.mp ancLe
-  rw [boundaryNat] at low
-  exact (Nat.div_le_div_right low).trans (Nat.mul_div_cancel _ positive).le
-
 /-- From PQ, the quorum of each call of an honest store drifts by at most its reserve.
 
 The bound holds at every receiver, or two honest stores collide.
 
-The anchor is past the PQ fork epoch, so no boundary state of a call is at the upgrade slot. -/
+The anchor may be in the first PQ epoch.
+
+The upgrade updates every effective balance, so the bands of hysteresis hold at its slot too. -/
 theorem Execution.quorumDriftWithin_of_pq
     {e : Execution (honestForkChoice config .bls sources anchorState anchorBlock assignment
       genesisTimeMs) J}
@@ -1015,8 +959,6 @@ theorem Execution.quorumDriftWithin_of_pq
     (genesis : Genesis config .bls g) (history : Run config .bls g ⟨fork, anchorState⟩)
     -- Up to the horizon, the anchor's registry has room for an epoch of pending deposits per epoch.
     (room : AnchorRegistryRoom preset anchorState horizon)
-    -- The anchor's epoch is after the PQ fork epoch.
-    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The next consensus fork, if any, starts after the horizon.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
@@ -1041,15 +983,11 @@ theorem Execution.quorumDriftWithin_of_pq
   swap
   · exact .inr collision
   left
-  -- Every target is at or after the anchor's epoch, so after the PQ fork epoch.
-  have settled : config.IZAR_FORK_EPOCH < target.epoch :=
-    UInt64.lt_of_lt_of_le upgraded (anchorEpoch_le_target anchored start anchorSlot positive
-      forkWindow bounded caller callTime pulledOk targetOk held)
   obtain ⟨pulledEpoch, boundary, middle, boundaryEpoch, middleEpoch, banded, ⟨toBoundary⟩,
     queue, edge, tail, single, counted, ⟨toState⟩, ⟨toMiddle⟩⟩ :=
     runs_of_call anchored start anchorSlot slots positive genesis history
       forkWindow bounded agree bands caps activation caller callTime pulledOk targetOk held
-      receiver receiveTime stored read reach later inside (.inr settled)
+      receiver receiveTime stored read reach later inside
   -- The counting state ends a run from the anchor within the horizon, so its registry fits.
   have within := Run.registryWithinLimit_of_room (toMiddle.append toState) inside fun _ => room
   rw [← pulledEpoch] at counted later near
@@ -1080,8 +1018,6 @@ theorem Execution.quorumDriftWithin_of_pq_of_genesisRoom
         preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
           max horizon.toNat (getCurrentEpoch anchorState).toNat ≤
       preset.VALIDATOR_REGISTRY_LIMIT.toNat)
-    -- The anchor's epoch is after the PQ fork epoch.
-    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The next consensus fork, if any, starts after the horizon.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
@@ -1100,7 +1036,7 @@ theorem Execution.quorumDriftWithin_of_pq_of_genesisRoom
     QuorumDriftWithin (e := e) horizon limit :=
   Execution.quorumDriftWithin_of_pq
     (room := AnchorRegistryRoom.of_genesis genesis history positive genesisRoom)
-    pq anchored start anchorSlot slots positive genesis history upgraded forkWindow bounded
+    pq anchored start anchorSlot slots positive genesis history forkWindow bounded
     maxLookahead bands withdrawDelay caps activation window twoSlots izarCap fits delays
 
 /-! ## The run from a call's source to a near receiver's justified state -/

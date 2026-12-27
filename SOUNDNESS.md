@@ -6965,8 +6965,16 @@ Three times their stake is at least three times the computed support plus the ma
 `quorum_of_no_conflicting_checkpoint` takes that count as a hypothesis and, when the one-third test passes, applies it; it does not show that the target is justified.
 `quorum_of_current_target` applies the count in the same way when the two-thirds test passes.
 Then three times the voters' stake is at least twice the total active balance plus the margin of the count.
-`Execution.honestTargetVotes_of_byzantineStakeAtMost` (`Consensus/Proofs/ForkChoice/FastConfirmation/TargetCount.lean`) derives the count from `TargetCountBounds`.
-`TargetCountBounds` is stated for the pulled-up state of the head.
+The count is asked only when three times the support reaches the total, which both tests need.
+`Execution.honestTargetVotes_of_jointBounds` (`Consensus/Proofs/ForkChoice/FastConfirmation/TargetCount.lean`) derives the count from `TargetCountJointBounds`.
+That premise adds up what the committees so far and the slots still to come contribute.
+The rule deducts the threshold share of the committees so far, and part of it can belong to honest validators.
+That part and the honest stake still to come must cover what the rule counts for the slots to come, plus a third of the margin.
+If the votes for the target weigh less than the deduction, the rule counts nothing for the committees so far.
+Then the honest stake still to come must cover the same amount alone, if the rule can still pass a test.
+
+`TargetCountBounds` asks for the two parts separately, and `TargetCountBounds.joint` derives the joint premise from it.
+It is stated for the pulled-up state of the head.
 It assumes that the Byzantine stake is at most the threshold share of the active members of the committees so far, as in Assumption 2.
 Those are the committees of the epoch so far.
 It also assumes that the honest validators of the slots still to come hold the share that the rule counts for them.
@@ -7012,7 +7020,7 @@ Both premises use the same total, excess and margin.
 The two theorems differ in their other premises: `TargetCountBounds.of_remaining` also applies when the head state is further behind.
 The rule checks neither stake bound, and Assumption 2 of [arXiv 2405.00549v4, §3.2](https://arxiv.org/pdf/2405.00549v4#page=8) remains an assumption.
 
-`Execution.honestTargetVotes_of_byzantineStakeAtMost` takes an anchored store from an anchor state with `Invariant` and a positive slot duration, at every fork.
+`Execution.honestTargetVotes_of_jointBounds` takes an anchored store from an anchor state with `Invariant` and a positive slot duration, at every fork.
 It takes two seed lookaheads of at least one epoch, and a ring of mixes longer than the minimum lookahead plus one.
 It takes an increment that is a whole number of 100 Gwei, and `MaxEffectiveBalancesAligned`.
 From the second it derives the aligned balances of the head's pulled-up state.
@@ -7111,7 +7119,8 @@ The headlines and `Execution.confirmedRoot_covers` derive it through `Execution.
 Its alternative is a collision of two honest stores.
 `Execution.quorumDriftWithin` proves it for an honest fork choice with BLS checks, at every fork before PQ.
 It reads a positive least inclusion delay (`InclusionDelayPositive`), as on mainnet and minimal.
-From PQ `Execution.quorumDriftWithin_of_pq` requires the same premises, the ring window and the PQ fits, and two more: the anchor's epoch is strictly after Izar starts (`config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState`), and `config.UpgradeDelayFits`.
+From PQ `Execution.quorumDriftWithin_of_pq` requires the same premises, the ring window and the PQ fits, and `config.UpgradeDelayFits`.
+The anchor can be in the first Izar epoch, since the upgrade updates every effective balance.
 From Gloas it takes `room`: the anchor's registry leaves room for the pending deposits of each epoch up to the horizon.
 Its anchor store comes from a successful `getForkchoiceStore`, every honest participant starts at it, and `anchorBlock.slot = anchorState.slot`.
 `SLOT_DURATION_MS` is positive, and an epoch has at least one slot.
@@ -7123,10 +7132,10 @@ The withdrawal delay is at least one epoch, and the preset satisfies `CapOrder` 
 Together these make `MAX_EFFECTIVE_BALANCE` equal to `MIN_ACTIVATION_BALANCE`, as on both presets.
 The theorem bounds the drift by the reserve, but whether the reserve is small enough against the confirmation margin on mainnet is not established.
 `Execution.rootViable_of_checked_call` and `Execution.honestHeadsCover_of_checked_call` take `QuorumDriftWithin` as a premise at every fork.
-Before PQ a caller with BLS checks discharges it with `Execution.quorumDriftWithin`, passing `room` from Gloas, and from PQ with `Execution.quorumDriftWithin_of_pq`, under the strict anchor premise and `config.UpgradeDelayFits`.
+Before PQ a caller with BLS checks discharges it with `Execution.quorumDriftWithin`, passing `room` from Gloas, and from PQ with `Execution.quorumDriftWithin_of_pq`, under `config.UpgradeDelayFits`.
 `Execution.heldStatesBeforeUpgrade_of_bounded` likewise discharges `HeldStatesBeforeUpgrade` from the horizon and `HonestStoreEpochsBounded`.
 `Execution.confirmedRoot_covers` derives quorum drift at every fork before PQ and assumes it from PQ; it does not assume `HeldStatesBeforeUpgrade`.
-The PQ headline `Execution.confirmedWalk_end_on_honest_heads_pq` does not take it: it proves drift with `Execution.quorumDriftWithin_of_pq` and passes it to `Execution.confirmedRoot_covers`, so it takes the strict anchor premise and `config.UpgradeDelayFits` instead; `…_pq_mainnet` and `…_pq_minimal` take the anchor premise and supply `UpgradeDelayFits`.
+The PQ headline `Execution.confirmedWalk_end_on_honest_heads_pq` does not take it: it proves drift with `Execution.quorumDriftWithin_of_pq` and passes it to `Execution.confirmedRoot_covers`, so it takes `config.UpgradeDelayFits` instead; `…_pq_mainnet` and `…_pq_minimal` supply it.
 The model's genesis time must be the anchor state's (`secondsToMilliseconds anchorState.genesisTime = genesisTimeMs`), a fact of the configuration that holds for every real anchor.
 
 `JustifiedPinned` is a further premise, absent from the signed-justification headline.
@@ -7173,8 +7182,9 @@ One is a mass slashing, from about 3,300 slashed members still in the core at de
 Another is an inactivity leak of about 32,000 epochs, with a third of the core offline and its balances held fixed.
 Those are crossover points, not points where the guarantee ends, and a smaller crossover may exist.
 That drift bound also pays the bridge from the ledgers' update-input prices to the pin's.
-No call passes depth 4 today, since `pinDeepLimit` is 4 on both presets.
-Past it, up to a higher `pinDeepLimit`, the proof derives the pin from `PinRunLedgerLaw` and `PinRunExitLaw`, which it proves, and the open premise `PinDeepBalanceDriftWithin`, which pays the deep bridge, with `PinDeepCoreSlashedAt` as a further alternative.
+A call can be made past depth 4, which is `pinDeepLimit` on both presets, but its reserve is three times its core.
+So no votes reach its count, and the pin holds there with no further assumption.
+A higher `pinDeepLimit` would need a proof of the balance drift past depth 4, which `quorum_outside_lt_of_deep_pin` takes as a premise.
 The reserve's other fork branches are not proved to bound cross-state drift.
 No figure in the repository measures the cost of the named terms on mainnet; PQ-FORK gives the core term's and estimates the charge for balance moves.
 
@@ -7243,7 +7253,7 @@ From Gloas it takes three premises, each saying nothing before Gloas.
 `supply` is a `CheckpointHeadWeightCeiling`: each weight of the weak-head test at an honest justified state through the limit is at most 2·10^17 Gwei.
 A private step of the same file shows that each call keeps the call invariant, given the invariant at every earlier call.
 The call invariant and the walk of a call are in `ConfirmedCalls.lean`.
-Before PQ the step derives quorum drift with `Execution.quorumDriftWithin`; at every fork it derives the honest target count with `Execution.honestTargetVotes_of_byzantineStakeAtMost`.
+Before PQ the step derives quorum drift with `Execution.quorumDriftWithin`; at every fork it derives the honest target count with `Execution.honestTargetVotes_of_jointBounds`.
 The endpoint assumes quorum drift only from PQ, and does not assume the honest target count.
 Its parameter facts include `CapOrder` and `ActivationWithinMaxEffective`, which the drift bound reads.
 For the seed lookahead it takes `Preset.SeedLookaheadAtLeastThree` instead, a lookahead of at least three epochs.
@@ -7252,18 +7262,24 @@ The endpoint derives `HeldStatesBeforeUpgrade` itself, with `Execution.heldState
 
 The endpoint assumes `CallObligations` of each call.
 They apply when a call walks from its head to the start it selected.
-Then they assume `TargetCountBounds` with the call's pin reserve, and the realized guards `AcceptedRealizedRecent` and `AcceptedRealizedHead`.
+Then they assume `TargetCountJointBounds` with the call's pin reserve, and the realized guards `AcceptedRealizedRecent` and `AcceptedRealizedHead`.
 The rule checks neither the count bounds nor the realized guards; they are assumptions on the run.
 They do not include the source reads of the later windows (`SourceWindowReadsAbove`).
 The step derives them through `Execution.sourceWindowReadsAbove_of_sourceOnParentChain`, up to a collision of two honest stores.
 They do not include the head read at each rollover (`CallRolloverRead`).
 The step derives it through `Execution.callRolloverRead_or_evidence`, up to a collision of two honest stores or `HistoricalDirectSafetyEvidence`.
 For each walked member they assume `MemberObligations`.
-That is the member's margin over its committee weight, which pays for the drift of each later window, and the reserve of each later window.
-That reserve is `exitReserveNear`, the active source stake already scheduled to exit within three epochs, not `exitReserve`.
-Under `Preset.SeedLookaheadAtLeastThree`, `Execution.receiverWindowExitsNear_of_sourceOnParentChain` bounds each near receiver's exits by it.
+One part is the member's margin over its committee weight, which pays for the drift of each later window.
+The other part is a condition on some windows of the caller's store, which end by a later store's last slot (`SourceWindowReserveWith`).
+They are the empty slots before the block, and the windows from the start of its adversary range to the call's last slot or later.
+A window that ends after the call's last slot ends at most one epoch after the parent's.
+Each such window keeps its dishonest stake within the threshold share, and only a window that holds a whole epoch pays a reserve too.
+Before PQ that reserve is `exitReserveNear`, the active source stake already scheduled to exit within three epochs, not `exitReserve`.
+Before PQ, under `Preset.SeedLookaheadAtLeastThree`, `Execution.receiverWindowExitsNear_of_sourceOnParentChain` bounds each near receiver's exits by `exitReserveNear`.
 An exit that starts at the source's epoch or later lands at least `MAX_SEED_LOOKAHEAD + 1` epochs after it.
 The near window reaches three epochs past the source, so the proof needs a lookahead of three to keep each such exit out of it.
+From PQ the reserve is `nonExitOmitted`, which bounds the core stake that the near window omits, exits included.
+`Execution.receiverWindowExitsNear_of_sourceOnParentChain_of_pq` proves that bound from the four run bounds that `MemberObligations` assumes.
 The margin's drift bound, `WindowMarginDriftNear`, compares the source's stakes with those of a near receiver's justified state.
 Outside the call step it remains an assumption on the run; the call step derives it below.
 It asks the bound only of the receivers that the proof reads, for every pair of honest sets.

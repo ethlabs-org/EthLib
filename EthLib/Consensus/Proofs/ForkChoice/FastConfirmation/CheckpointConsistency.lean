@@ -423,12 +423,12 @@ private theorem pinned_count {u : ValidatorIndex} {n margin : ℕ} {head : Root}
         M = margin + pinReserve config pulled anc fin := by
   cases pulledOk : ((e.world n).state u).getPulledUpHeadState config head with
   | error _ =>
-    refine ⟨0, fun _ _ _ _ _ _ stateOk => ?_, fun stateOk => ?_⟩ <;>
+    refine ⟨0, fun _ _ _ _ _ _ _ stateOk => ?_, fun stateOk => ?_⟩ <;>
       simp only [pulledOk, reduceCtorEq] at stateOk
   | ok pulled =>
     cases targetOk : ((e.world n).state u).getCurrentTarget config head with
     | error _ =>
-      refine ⟨0, fun _ _ _ _ _ _ _ _ targetOk' => ?_, fun _ targetOk' => ?_⟩ <;>
+      refine ⟨0, fun _ _ _ _ _ _ _ _ _ _ _ targetOk' => ?_, fun _ targetOk' => ?_⟩ <;>
         simp only [targetOk, reduceCtorEq] at targetOk'
     | ok target =>
       obtain ⟨anc, ancOk⟩ := exists_blockState_of_currentTarget reachable targetOk
@@ -996,7 +996,7 @@ private theorem justified_comparable_of_pin {anchor : Store preset fork} {Δ tim
       supportOk check
     obtain ⟨target', slot', first, participants, voters, targetOk, slotOk', targetEpochOk,
       firstOk, participantsOk, read, members, bound⟩ :=
-      quorum_of_count count stateOk supportOk
+      quorum_of_count count stateOk supportOk totalOk (by omega)
     cases Except.ok.inj (slotOk'.symm.trans slotOk)
     have floor := UInt64.le_iff_toNat_le.mp (le_getTotalBalance (justificationBalance_ok totalOk))
     exact numeric stateOk totalOk targetOk targetEpochOk firstOk participantsOk read members
@@ -1016,13 +1016,13 @@ private theorem justified_comparable_of_pin {anchor : Store preset fork} {Δ tim
         (by rw [eq, cpEpoch]) cpHorizon
       rw [same, eq] at jk ⊢
       exact comparable_of_target_read anchorSlot sr rr common known jk onChain read
-    · obtain ⟨target', slot', first, participants, voters, targetOk, slotOk', targetEpochOk,
-        firstOk, participantsOk, read, members, bound⟩ :=
-        quorum_of_count count stateOk supportOk
-      cases Except.ok.inj (slotOk'.symm.trans slotOk)
-      have productNat := (mulChecked_ok_iff.mp productOk).2
+    · have productNat := (mulChecked_ok_iff.mp productOk).2
       have less := UInt64.lt_iff_toNat_lt.mp lt
       simp only [UInt64.toNat_ofNat] at productNat
+      obtain ⟨target', slot', first, participants, voters, targetOk, slotOk', targetEpochOk,
+        firstOk, participantsOk, read, members, bound⟩ :=
+        quorum_of_count count stateOk supportOk totalOk (by omega)
+      cases Except.ok.inj (slotOk'.symm.trans slotOk)
       exact numeric stateOk totalOk targetOk targetEpochOk firstOk participantsOk read
         members (by omega) bound
 

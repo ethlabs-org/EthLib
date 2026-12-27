@@ -28,6 +28,8 @@ public theorem HeldHeadAdvanceInputs.nearWindowCounts {start : RunStart} {step :
     -- The inputs to advance a held honest state through the horizon hold.
     (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
       limit)
+    -- The preset, the configuration and the anchor meet what the advance reads of them.
+    (setting : HeldHeadAdvanceSetting (e := e))
     -- The next consensus fork, if any, starts after the horizon.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- Up to the limit, the current epoch of each honest store is at most the horizon.
@@ -40,7 +42,7 @@ public theorem HeldHeadAdvanceInputs.nearWindowCounts {start : RunStart} {step :
     NearWindowCounts (e := e) parentRoot parent u n callerHead limit := by
   intro w hw k _ current _ last epoch low high _ _ _ currentOk epochOk _ _ lastOk pq
   -- The caller's store is honest and held at the call, a time up to the limit.
-  refine inputs.shufflingSourcesAdvance forkWindow pq caller (low.trans high) ?_
+  refine inputs.shufflingSourcesAdvance setting forkWindow pq caller (low.trans high) ?_
   -- The window ends before the receiver's current slot, whose epoch is in the horizon.
   refine UInt64.le_trans ?_ (bounded w hw k epoch high epochOk)
   rw [Store.getCurrentStoreEpoch_eq currentOk epochOk, UInt64.le_iff_toNat_le]

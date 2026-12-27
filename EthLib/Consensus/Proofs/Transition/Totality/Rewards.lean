@@ -199,6 +199,22 @@ theorem orbitDeltaFit_mainnet :
   simp only [Preset.baseRewardCeiling, root]
   decide
 
+/-- On the mainnet preset, at the largest cap of each fork, the scaled flag deltas fit. -/
+theorem orbitDeltaFit_capMaxAt_mainnet (fork : Base.Fork) :
+    Preset.mainnet.baseRewardCeiling (capMaxAt Preset.mainnet fork).toNat * 26 < 2 ^ 38 * 64 := by
+  have root : (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  simp only [Preset.baseRewardCeiling, root]
+  cases fork <;> decide
+
+/-- On the minimal preset, at the largest cap of each fork, the scaled flag deltas fit. -/
+theorem orbitDeltaFit_capMaxAt_minimal (fork : Base.Fork) :
+    Preset.minimal.baseRewardCeiling (capMaxAt Preset.minimal fork).toNat * 26 < 2 ^ 38 * 64 := by
+  have root : (Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  simp only [Preset.baseRewardCeiling, root]
+  cases fork <;> decide
+
 /-- Each flag weight is at most 26, the weight of the target flag. -/
 private theorem flag_weight_le (flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length) :
     PARTICIPATION_FLAG_WEIGHTS[flagIndex].toNat ≤ 26 := by

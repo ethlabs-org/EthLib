@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveCall
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveJoint
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinReserve
+import EthLib.Consensus.Proofs.Transition.EpochPositive
 
 /-!
 # The balance side of the PQ pin
@@ -136,7 +137,6 @@ theorem pinBalanceDriftWithin_of_pq {anchor : Store preset fork}
     (genesis : Genesis config checks g)
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
     (initial : ∀ x ∈ J, e.start x = anchor)
-    (upgraded : config.IZAR_FORK_EPOCH < getCurrentEpoch anchorState)
     (room : AnchorRegistryRoom preset anchorState horizon)
     (bounded : HonestStoreEpochsBounded (e := e) horizon last)
     (long : 1 < preset.SLOTS_PER_EPOCH) (exitWindow : preset.SeedLookaheadAtLeastThree)
@@ -189,12 +189,9 @@ theorem pinBalanceDriftWithin_of_pq {anchor : Store preset fork}
         PinBranchDrift.eq_pq_of_le (fork_le_of_chainSteps run.chainSteps)
       exact Run.registryWithinLimit_of_room (anchorState := anchorState) (anchorToFin.append run)
         (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr le) pulledInside) fun _ => room
-  have positive : 0 < (getCurrentEpoch fin).toNat := by
-    have past := UInt64.lt_iff_toNat_lt.mp upgraded
-    have reached := UInt64.le_iff_toNat_le.mp
-      (currentEpoch_le_of_chainSteps anchorToFin.chainSteps)
-    dsimp only at reached
-    omega
+  -- The run to the finalized state has left Phase 0, so it is past epoch 0.
+  have positive : 0 < (getCurrentEpoch fin).toNat :=
+    toFin.epoch_pos_of_altair genesis (show Fork.altair ≤ Fork.pq by decide)
   have setup : Setup toFin pulled :=
     { genesis, caps, activation, order, window := ringWindow, bands, delays, delay := withdrawDelay
       twoSlots, seed := exitWindow, vector, apart := by omega, positive, call := finPulled

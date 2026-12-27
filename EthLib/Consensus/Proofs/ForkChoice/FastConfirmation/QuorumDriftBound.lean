@@ -432,14 +432,6 @@ private theorem le_ceil_mul {C K : ℕ} (positive : 0 < K) : C ≤ (C + K - 1) /
   rw [Nat.mul_comm] at split
   omega
 
-/-- A floor of a base reward scaled by `C / K` is at most the base reward times `⌈C / K⌉`. -/
-private theorem scaled_le_ceil {b C K : ℕ} : b * C / K ≤ b * ((C + K - 1) / K) := by
-  rcases Nat.eq_zero_or_pos K with zero | positive
-  · simp [zero]
-  refine Nat.div_le_of_le_mul ?_
-  calc b * C ≤ b * ((C + K - 1) / K * K) := Nat.mul_le_mul_left _ (le_ceil_mul positive)
-    _ = K * (b * ((C + K - 1) / K)) := by ac_rfl
-
 /-- The orbit factor of the reserve is at least one. -/
 private theorem one_le_orbitScaleAt (state : BeaconState preset fork) (i : ℕ) :
     1 ≤ orbitScaleAt state i := by

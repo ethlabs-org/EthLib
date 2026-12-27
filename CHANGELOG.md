@@ -179,6 +179,46 @@ The block then holds the vote of each such single in a prefix of the proposer's 
 - Added: `AttestingSetsNodup.of_processSlots` and `Store.Reachable.attestingSetsNodup_of_blockState`, in `Consensus/Proofs/ForkChoice/AttestingSetsHold.lean`.
 - Now public: `Store.ForwardReachableWith.held_of_dependentRoot` and `start_of_dependentRoot`, in `Consensus/Proofs/ForkChoice/DependentRoot.lean`.
 - No existing statement changes.
+### Changed: the source window reserve asks only for the windows that the proof reads
+
+The premise bounded dishonest stake in every window after a block's parent, single slots included.
+The proof reads only two kinds of window of each block, so the premise now asks for those.
+The old premise implies the new one (`SourceWindowReserveWith.of_every_window`), and no theorem that takes the premise changes its conclusion.
+PQ-FORK.md says what this gains when committees are drawn unevenly.
+
+- Changed: `SourceWindowReserveWith` and `SourceWindowReserve`, in `FastConfirmation/HistoricalStatements.lean`, take the slots of the block and its parent and the call's last slot. They ask for the empty slots before the block, and for the windows from the start of its adversary range to the call's last slot or later, at most one epoch after the parent's if later. `MemberObligations` asks less through them, at every fork.
+- Added: `AdversaryRangeStart`, `WindowWithinReserve` and `SourceWindowReserveWith.of_every_window`, in the same file. A caller with the former premise passes it to the last one.
+- Changed: `Store.adversaryRange_start`, in `FastConfirmation/SourceWindowMargin.lean`, gives the exact start of the range as `AdversaryRangeStart`, in place of a bound on it.
+
+### Changed: the anchor of fast confirmation can be in the first Izar epoch
+
+The theorems from PQ asked for an anchor after the Izar fork epoch.
+The upgrade updates every effective balance, so they hold for an anchor in that epoch too.
+Each new statement gives its old one.
+Callers of these theorems drop the argument `upgraded`.
+
+- Changed: the headlines from PQ in `FastConfirmationSafety.lean` and `FastConfirmationUncharged.lean`, `Execution.quorumDriftWithin_of_pq` and its `_of_genesisRoom` form, `PinMove.pinBalanceDriftWithin_of_pq` and `pinJointWithin_of_run` lose `upgraded`.
+- Changed: `justifiedPinnedAt_of_setting.mainnet` and `justifiedPinnedAt_of_setting.minimal` lose `upgraded` too.
+- Changed: `PinBranchDrift.boundary_of_run` loses the same condition on its last state.
+- Added: `Run.epoch_pos_of_altair`, in `Proofs/Transition/EpochPositive.lean`: a state that a run from genesis reaches at Altair or later is past epoch 0.
+- Removed: `PinUpgradeWindow.pqForkEpoch_lt_fin`, `PinUpgradeWindow.pqForkEpoch_succ_le_fin` and `Config.ScheduledFrom.exists_epoch_after_izar`, which only served that premise.
+
+### Added: the pin of the justified checkpoint at every fork from Altair
+
+`justifiedPinned_of_setting.mainnet` and `.minimal` stop before Izar and keep their statements.
+The new theorems also hold from PQ, with weaker conclusions and more premises.
+
+- Added: `justifiedPinnedAt_of_setting.mainnet` and `justifiedPinnedAt_of_setting.minimal`, in `Proofs/ConfirmationSafety/JustifiedPin.lean`. Each concludes `JustifiedPinnedAt` for one call, or `PinSlashOverAt`, or `LegacyKeyCollision`.
+- They ask for `PinGuarded` only before Izar. From PQ they ask for a scheduled configuration and `RegistrationsPossessed`.
+
+### Added: the target count theorems of fast confirmation from PQ
+
+The six theorems of `TargetCount.lean` on the committees so far and to come stop before PQ, and they keep their statements.
+Their companions are in `Proofs/ForkChoice/FastConfirmation/TargetCountPq.lean`.
+
+- Added: `Store.not_mem_iff_mem_getCommitteesBetweenSlots_of_active_of_pq`, `Store.not_mem_iff_mem_getCommitteesBetweenSlots_of_pulledUp_of_pq` and `Store.remaining_stake_bound_iff_committees_to_come_of_pq`. Each takes a store built from its anchor.
+- Added: `TargetCountBounds.of_remaining_core` and `TargetCountBounds.of_committees_to_come_core`. Their bounds read the core, where the theorems before PQ read the active validators.
+- Added: `Store.mem_getActiveValidatorIndices_of_getPulledUpHeadState_of_le_add_one`, at every fork, for a head at most one epoch behind the store.
 
 ### Corrected: the mainnet figures of the honest core quorum
 
@@ -244,7 +284,82 @@ PQ-FORK.md gives the shares of dishonest stake that the premises allow.
 - Changed: `nonExitOmitted`, in `FastConfirmation/CoreWindow.lean`, charges `coreTurnoverNext` and the two core updates of the window, and no orbit stake. `SourceWindowReserveWith` asks less through it.
 - Changed: `runFallWithin_of_pq` and `runDriftReserve_of_pq`, in `FastConfirmation/MarginDrift.lean`, drop the term `nonExitOmittedFour` from the bound.
 - Added: `Run.coreOmittedAt_le_nonExitOmitted`, in `CoreWindow.lean`.
-- Renamed: the old `nonExitOmitted` and `nonExitOmittedFour` are `attesterOmitted` and `attesterOmittedFour`, and their lemmas follow, with the same statements.
+- Removed: `nonExitOmittedFour`, `turnoverNext` and the lemmas that bound the omissions of the orbit too. Use `nonExitOmitted` with `Run.coreOmittedAt_le_nonExitOmitted` for the window to `c + 3`, and `Run.coreOmitted_le_four` for the window to `c + 4`.
+
+### Removed: fast confirmation charges that nothing reads
+
+No theorem outside these groups used them, and no remaining statement changes.
+The first name of each line is the declaration to use instead, if there is one.
+
+- `voterLossIn_eq_zero`, new, replaces every bound on the voter loss: `voterLossBound`, `orbitTurnover`, `windowTurnover`, `voterLoss_le`, `voterLoss_le_voterLossBound`, `voterLoss_eq_zero_of_sameDelay`, `voterLossIn_eq_zero_of_sameDelay`, `voterLossIn_le_voterLossBound`, `voterLossIn_le_windowTurnover`, `voterLossIn_le_capacity`, `voterLossIn_le_capacity_mainnet`, and the module `ForkChoice/VoterTurnover.lean`.
+- `BridgeFits` and `pinBranchEnds` replace the form with the extra end weights: `BridgeFitsJoint`, `BridgeFits.of_joint`, `pinBranchExtras`, `Step.pinEndExtras` and `Run.pinEndExtras`.
+- `pinDue_bridge_allocation` replaces the allowance within depth 4 for keys with a partial due, which neither side charges: `pinDueCoeff`, `pinDueLanded`, `pinDueReachOf`, `pinDueCallReach`, `pinDueUplift`, `pinDueRise`, `Run.peakAbove` and their lemmas.
+- `Run.consolidationsDue_subset_of_pq` remains for the consolidation queue. `Run.consolidationLanded_of_pq` only justified `pinDueLanded`.
+
+### Changed: the target count of fast confirmation takes one joint bound
+
+The premise on the target count bounded dishonest stake so far and honest stake to come separately.
+Late in an epoch little stake is left to vote, and it had to cover the whole pin reserve.
+Now honest stake beyond the 25% that the rule deducts so far covers it too.
+The old premise implies the new one, so the theorems that take it hold for more runs.
+
+- Added: `TargetCountJointBounds` and `TargetCountBounds.joint`, in `FastConfirmation/TargetCount.lean`.
+- Changed: `CallObligations` and `CallObligationsUncharged` take `TargetCountJointBounds` in place of `TargetCountBounds`, at every fork.
+- Changed: `HonestTargetVotes` also reads the total and asks for the count only if `total ≤ 3 * support`, which both tests of the rule imply. `ReservedTargetVotes` asks less through it.
+- Changed: `quorum_of_count`, in `FastConfirmation/TargetVotes.lean`, takes the total and `total ≤ 3 * support`.
+- Renamed: `Execution.honestTargetVotes_of_byzantineStakeAtMost` to `Execution.honestTargetVotes_of_jointBounds`, which takes `TargetCountJointBounds`. A caller with `bounds : TargetCountBounds` passes `bounds.joint`.
+
+### Changed: fast confirmation no longer asks for a bound on the voter loss
+
+A call's obligations asked for a bound `B` on the voters that a later store loses, and charged `2 * B` to the margin.
+Two stores count the same voters of one source, so nothing is lost and the bound always holds with `B := 0`.
+The obligations with and without it are equivalent, and every conclusion stays the same.
+
+- Changed: `MemberObligations`, and `CallObligations` through it, ask for `shift` alone. A caller drops `B` and the `VoterLossWithin` part. A margin above `shift + 2 * B` is also above `shift`.
+- Changed: `Execution.isAncestor_getHead_of_historical_anchor_with`, `Execution.honestHeadsCover_of_viableAt`, `Execution.honestHeadsCover_of_checked_call` and `Execution.rootViable_of_checked_call` take the margin without `2 * B`, and no longer take `lossBound`.
+- Removed: `VoterLossWithin`, `VoterLossWithin.mono` and `surplus_of_charged`.
+
+### Changed: the fast confirmation headlines drop a premise and an alternative that cover no depth
+
+The headlines from PQ assumed a balance drift past depth 4 and allowed a slashing there as an alternative.
+Both covered only depths above 4 and at most `pinDeepLimit`, which is 4, so the premise always held and the alternative never did.
+A call can still be made deeper, but its reserve is three times its core, so no votes reach its count.
+The new headlines imply the old ones, and their conclusion is stronger.
+
+- Changed: the headlines from PQ in `FastConfirmationSafety.lean` and `FastConfirmationUncharged.lean` lose the premise `deepBalance` and the alternative `PinDeepCoreSlashed`. The forms at every preset also lose `order : ExitChurnOrder config`, which only the deep pin read.
+- Changed: `justifiedPinnedAt_of_pq_setting` and `walkPinned_of_pq_setting` lose `deepLedger`, `deepExits`, `deepBalance` and the alternative. `Execution.charged_of_uncharged` loses the last part of its conclusion, on that alternative.
+- Removed: `PinDeepBalanceDriftWithin`, `PinDeepCoreSlashedAt`, `PinDeepCoreSlashed` with its lemmas, `pinSlashWindow` and `pinSlashWindow_values`.
+- Unchanged: `quorum_outside_lt_of_deep_pin` and the lemmas below it stay for a later limit past depth 4.
+
+### Changed: the fast confirmation headlines drop premises that follow from the others
+
+The new headlines from PQ imply the old ones, and their conclusions are the same.
+
+- Changed: the headlines from PQ lose `forkWindow`, `confirmationEpoch`, `slots` and `minLookahead`. PQ is the last fork, an anchor at PQ is past epoch 0, `weights` bounds the slot duration, and `ringWindow` fixes the lookahead.
+- Changed: `HeldHeadAdvanceInputs`, in `FastConfirmation/HeldHeadAdvance.lean`, loses the fields `slashingsNonzero`, `delays`, `params`, `checksBls`, `inclusion`, `consensus`, `stores` and `fresh`.
+- Added: `HeldHeadAdvanceSetting` holds those fields. The theorems on `HeldHeadAdvanceInputs` take it as `setting`, and the headlines prove it.
+
+### Changed: the mainnet and minimal fast confirmation headlines ask for no network setting
+
+They assumed facts about the preset and the configuration that `scheduled` gives.
+They now ask only about the anchor, the run, the calls and the chain parameters of `heldAdvance`.
+The new headlines imply the old ones, and their conclusions are the same.
+
+- Changed: the mainnet and minimal headlines from PQ, charged and uncharged, lose `fit`, `exitWindow`, `ring`, `long`, `parameters`, `half`, `maxAligned`, `increment`, `band`, `delay`, `caps`, `activation` and `scoreFits`.
+- Changed: these headlines take `delaySmall` in place of `fits : DelayFits …`. It is `Δ < 9000` milliseconds on mainnet and `Δ < 4500` on minimal.
+- Changed: `projection`, `orbit` and `activationIncrement` move from `HeldHeadAdvanceInputs` to `HeldHeadAdvanceSetting`. The headlines at every preset that take `heldAdvance` ask for them as premises of their own.
+- Added: `delayFits_of_lt`, `Config.ScheduledFrom.delayFits_mainnet` and `Config.ScheduledFrom.delayFits_minimal` prove `DelayFits` from such a bound.
+
+### Changed: only a window that holds a whole epoch pays the source window reserve
+
+The premise reads windows of the caller's store, up to the last slot before a later store's current one.
+It charged the reserve on each of them, and a short window has little stake to pay it with.
+The proofs need it only on a window that holds a whole epoch.
+The old premise implies the new one, and every conclusion stays the same.
+PQ-FORK.md gives the shares of dishonest stake for one mainnet epoch.
+
+- Changed: `SourceWindowReserveWith`, in `FastConfirmation/HistoricalStatements.lean`, is a pair for each window: dishonest stake within the threshold share, and with half the reserve only if `isFullValidatorSetCovered` holds of the window. `SourceWindowReserve` and `MemberObligations` ask less through it, at every fork. From a proof `old` of the former bound for a window, the pair is `⟨(Nat.le_add_right _ _).trans old, fun _ => old⟩`.
+- Changed: `Store.adversaryRange_start`, in `FastConfirmation/SourceWindowMargin.lean`, also says that the range starts by the first slot of the block's epoch, unless that epoch is the parent's or earlier.
 
 ### Added: mainnet slot theorems at Izar that admit every past mainnet block, for 4,015 epochs
 
@@ -2853,7 +2968,7 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
   **Statement change:** `Execution.confirmedWalk_end_on_honest_heads_pq` drops `drift` and takes `upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState` and `delays : config.UpgradeDelayFits`; `…_pq_mainnet` and `…_pq_minimal` drop `drift` and take `upgraded`.
   The `_of_windowsRead` forms of the three headlines change the same way.
   `quorumReserve` reads the base reward at `getBaseRewardTotal`, which before PQ is the total active balance as before.
-  `upgraded` is strict because this proof reads the hysteresis band, which fails at the upgrade slot; the non-strict form is not shown false. The control `review/pq-b002-upgrade-band/UpgradeCapBandControl.lean` shows the band's arithmetic: a cap raised from 2,048 ETH to 8,192 ETH lifts a 2,048 ETH effective balance with 2,049.25 ETH and one Gwei of balance to 2,049 ETH.
+  `upgraded` was asked because this proof reads the hysteresis band, which then failed at the upgrade slot; a later change drops it. The control `review/pq-b002-upgrade-band/UpgradeCapBandControl.lean` shows the band's arithmetic: a cap raised from 2,048 ETH to 8,192 ETH lifts a 2,048 ETH effective balance with 2,049.25 ETH and one Gwei of balance to 2,049 ETH.
   The lower base also strengthens `PinBalanceDriftWithin`, which reads `quorumReserve` through `pinTerms.total`: from PQ its budget falls by the drop of the `quorum` term, 1,828.79 ETH at the mainnet separator state of PQ-FORK's ledger-bridge entry; whether the bridge fits stays open.
   `review/pq-b002-upgrade-band/CapCrossingControl.lean` is ported to the current state and records, so `raised_hysteresis_fails` elaborates again; from PQ it reads validator 1's 100 ETH stored cap as 2048 ETH.
   The PQ support rule these headlines read is the current one, `pq-orbit` c9f305954's, ported by pq-orbit-swarm task 311.

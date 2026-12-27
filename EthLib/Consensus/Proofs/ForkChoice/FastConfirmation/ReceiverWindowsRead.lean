@@ -42,6 +42,8 @@ theorem HeldHeadAdvanceInputs.receiverCommitteeWindowsRead {start : RunStart} {s
     -- The inputs for advancing a held honest state through the horizon hold up to `limit`.
     (inputs : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon
       limit)
+    -- The preset, the configuration and the anchor meet what the advance reads of them.
+    (setting : HeldHeadAdvanceSetting (e := e))
     -- The horizon is before the epoch of the next fork, if there is one.
     (forkWindow : ∀ next ∈ config.nextConsensusFork fork, horizon.toNat < next.2.toNat)
     -- The fork is PQ or later, with the ring window and the bounds that let committee windows read.
@@ -99,6 +101,6 @@ theorem HeldHeadAdvanceInputs.receiverCommitteeWindowsRead {start : RunStart} {s
     (pre.attestingSetsWellFormed ringWindow.seedRoom (.of_lt early _))
     (reachable.parentsBelow (UInt64.le_of_eq anchorSlot) (absent w receiver k high))
     (registries w receiver k high).1 headKnown anchorFirst currentOk ended
-    (inputs.shufflingSourcesAdvance forkWindow pq receiver high inHorizon)
+    (inputs.shufflingSourcesAdvance setting forkWindow pq receiver high inHorizon)
 
 end EthLib.Consensus.Models.Network

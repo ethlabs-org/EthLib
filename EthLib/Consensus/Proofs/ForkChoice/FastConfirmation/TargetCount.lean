@@ -468,6 +468,68 @@ def TargetCountBounds [DecidablePred (· ∈ J)] (margin : ℕ) (u : ValidatorIn
         3 * stake (fun v => balanceAt state v.toNat)
           {v ∈ counted.toFinset | v ∉ participants ∧ v ∈ J}
 
+/-- The stake that the count of a call assumes, as one bound over the whole epoch.
+
+A second bound applies when the rule deducts more than the target's votes.
+
+An assumption on the run: the rule does not check it.
+
+It buys the honest target count of a call, and `TargetCountBounds` implies it. -/
+def TargetCountJointBounds [DecidablePred (· ∈ J)] (margin : ℕ) (u : ValidatorIndex) (n : ℕ)
+    (head : Root) : Prop :=
+  ∀ (state : BeaconState preset fork) (total soFar score adversary : Gwei)
+    (slot epochStart : Slot) (participants : Std.TreeSet ValidatorIndex),
+    -- The state is the pulled-up state of the head.
+    ((e.world n).state u).getPulledUpHeadState config head = .ok state →
+    (if pq : .pq ≤ fork then getTotalCoreBalance state pq else getTotalActiveBalance state) =
+      .ok total →
+    ((e.world n).state u).getCurrentSlot config = .ok slot →
+    computeStartSlotAtEpoch preset (computeEpochAtSlot preset slot) = .ok epochStart →
+    pastFfgParticipants ((e.world n).state u) config head epochStart slot = .ok participants →
+    -- The committees of the epoch so far weigh `soFar`, and the rule deducts `adversary` for them.
+    (∃ last, subChecked slot 1 = .ok last ∧
+      ((e.world n).state u).computeCommitteeWeightBetweenSlots config head state epochStart last =
+        .ok soFar ∧
+      ((e.world n).state u).computeAdversarialWeight config head state epochStart last =
+        .ok adversary) →
+    -- The votes for the target so far weigh `score`.
+    ((e.world n).state u).getCurrentTargetScore config head = .ok score →
+    -- The list `counted` holds the unslashed voters.
+    ∀ counted, (justificationVoters state (getCurrentEpoch state)).filterM
+        (fun i => return !(← validatorAt state i).slashed) =
+          (Except.ok counted : Except ForkChoiceError (List ValidatorIndex)) →
+      let weight := fun v : ValidatorIndex => balanceAt state v.toNat
+      let threshold := config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat
+      -- The members of the committees so far, and the honest unslashed voters still to come.
+      let past := Store.ffgPastMembers state participants
+      let toCome := {v ∈ counted.toFinset | v ∉ participants ∧ v ∈ J}
+      -- What the rule counts for the slots still to come.
+      let share := (total.toNat - soFar.toNat) / 100 * (100 - threshold)
+      -- Take the threshold share of the committees so far, less what dishonest members hold there.
+      --
+      -- With the honest stake to come it covers the count to come and a third of the margin.
+      300 * stake weight {v ∈ past | v ∉ J} + 300 * share + 100 * margin ≤
+          3 * (threshold * stake weight past) + 300 * stake weight toCome ∧
+        -- Say the rule deducts more than the target's votes.
+        --
+        -- Then the stake to come covers the count to come and a third of the margin alone.
+        --
+        -- That is asked only if the count to come meets a necessary condition of both tests.
+        (score.toNat < adversary.toNat → total.toNat ≤ 3 * share →
+          3 * share + margin ≤ 3 * stake weight toCome)
+
+/-- The two separate bounds give the joint one, at every fork and with no other premise. -/
+theorem TargetCountBounds.joint [DecidablePred (· ∈ J)] {margin : ℕ} {u : ValidatorIndex} {n : ℕ}
+    {head : Root} (bounds : TargetCountBounds (e := e) margin u n head) :
+    TargetCountJointBounds (e := e) margin u n head := by
+  intro state total soFar score adversary slot epochStart participants stateOk totalOk slotOk
+    startOk participantsOk ⟨last, lastOk, weightOk, _⟩ _ counted countedOk
+  obtain ⟨⟨-, past⟩, toCome⟩ := bounds state total soFar slot epochStart participants stateOk
+    totalOk slotOk startOk participantsOk ⟨last, lastOk, weightOk⟩
+  have toCome := toCome counted countedOk
+  dsimp only
+  exact ⟨by omega, fun _ _ => toCome⟩
+
 /-- The honest count of the rule from a bound on the weight still to vote.
 
 The rule rounds that weight down to a whole percent before it takes the honest share.
@@ -1041,7 +1103,7 @@ private theorem Execution.mem_window_of_target_or_stale
 
 /-- Honest validators hold the count that the rule makes for the target, with a margin.
 
-The count follows from a bound on the Byzantine stake.
+The count follows from the joint bound on the stake of the epoch.
 
 From Izar the aligned balances also need `params`, the alignment of Izar's maximum balance.
 
@@ -1052,7 +1114,7 @@ At `.pq`, take an increment of 3 ETH, earlier maximums of 33, 33 and 2,049 ETH, 
 Then `maxAligned` holds, but 8,192 ETH is not a whole number of increments.
 
 Mainnet and minimal prove `params`: `izarAlignment_mainnet` and `izarAlignment_minimal`. -/
-theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· ∈ J)]
+theorem Execution.honestTargetVotes_of_jointBounds [DecidablePred (· ∈ J)]
     {anchor : Store preset fork}
     -- The anchor's store is built from the anchor state and block.
     (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
@@ -1101,21 +1163,22 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
     {head : Root}
     -- At event `n`, the store of `u` has a head whose root is `head`.
     (headOk : ∃ node, ((e.world n).state u).getHead config = .ok node ∧ node.root = head)
-    -- The count's bounds hold: Byzantine stake so far, and the honest share to come plus margin.
-    (bounds : TargetCountBounds (e := e) margin u n head) :
+    -- The joint bound of the count holds.
+    (bounds : TargetCountJointBounds (e := e) margin u n head) :
     -- Three times the honest voters' stake covers three times the rule's count, plus the margin.
     HonestTargetVotes e margin u n head := by
   classical
-  intro state support target slot epochStart participants stateOk supportOk targetOk
-    slotOk startOk windowOk
+  intro state total support target slot epochStart participants stateOk totalOk supportOk accepted
+    targetOk slotOk startOk windowOk
   obtain ⟨node, headRead, rfl⟩ := headOk
   have forward := e.forwardReachableWith
     (fun w honest => (start w honest) ▸ Store.ForwardReachableWith.anchor anchored) n u caller
   have sameEpoch := forward.getCurrentEpoch_getPulledUpHeadState slotOk stateOk
-  obtain ⟨total, soFar, score, adversary, last, totalOk, scoreOk, lastOk, weightOk, adversaryOk,
+  obtain ⟨total', soFar, score, adversary, last, totalOk', scoreOk, lastOk, weightOk, adversaryOk,
     supportEq⟩ := Store.computeHonestFfgSupportForCurrentTarget_eq stateOk slotOk startOk supportOk
-  obtain ⟨byzantine, remaining⟩ := bounds state total soFar slot epochStart participants
-    stateOk totalOk slotOk startOk windowOk ⟨last, lastOk, weightOk⟩
+  obtain rfl := Except.ok.inj (totalOk'.symm.trans totalOk)
+  have bounds := bounds state total' soFar score adversary slot epochStart participants
+    stateOk totalOk slotOk startOk windowOk ⟨last, lastOk, weightOk, adversaryOk⟩ scoreOk
   have pulled := (e.reachable (fun w honest => (start w honest) ▸ Store.Reachable.anchor anchored)
     n u caller).getPulledUpHeadState_invariant sound stateOk
   have aligned := (pulled.aligned maxAligned params).1
@@ -1141,7 +1204,7 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
           (getLatestMessageEpoch preset message)).toOption = some target)) = true
   let outside := {v ∈ counted.toFinset |
     v ∉ participants ∧ v ∈ J}
-  have remaining := remaining counted countedOk
+  obtain ⟨joint, alone⟩ := bounds counted countedOk
   let honest := scored.filter (· ∈ J)
   have countedActive : ∀ v ∈ counted,
       v ∈ (justificationVoters state (getCurrentEpoch state)).toFinset := by
@@ -1307,13 +1370,6 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
       (Finset.mem_filter.mp equiv).2
   have badBound := stake_mono (w := fun v => balanceAt state v.toNat) badIn
   rw [stake, Finset.sum_union apart, ← stake, ← stake] at badBound
-  have badLe : stake (fun v => balanceAt state v.toNat) (scored.filter (· ∉ J)) ≤
-      adversary.toNat := by
-    have byzantineBound := byzantine.2
-    change 100 * stake w (members.filter (· ∉ J)) ≤ _ * stake w members at byzantineBound
-    change stake w (scored.filter (· ∉ J)) + stake w equivs ≤ stake w (members.filter (· ∉ J)) at badBound
-    change stake w (scored.filter (· ∉ J)) ≤ _
-    nlinarith
   have splitStake : stake (fun v => balanceAt state v.toNat) honest +
       stake (fun v => balanceAt state v.toNat) (scored.filter (· ∉ J)) =
       stake (fun v => balanceAt state v.toNat) scored :=
@@ -1339,9 +1395,21 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
         stake (fun v => balanceAt state v.toNat) honest +
         stake (fun v => balanceAt state v.toNat) outside := Finset.sum_union disjoint
     change score.toNat = stake (fun v => balanceAt state v.toNat) scored at scoreEq
-    rw [unionStake, supportEq]
-    change 3 * _ + margin ≤ 3 * stake _ outside at remaining
-    omega
+    rw [unionStake]
+    change stake w (scored.filter (· ∉ J)) + stake w equivs ≤ stake w (members.filter (· ∉ J))
+      at badBound
+    change stake w honest + stake w (scored.filter (· ∉ J)) = stake w scored at splitStake
+    change score.toNat = stake w scored at scoreEq
+    change 300 * stake w (members.filter (· ∉ J)) + _ + _ ≤ 3 * (_ * stake w members) +
+      300 * stake w outside at joint
+    change _ → _ → _ ≤ 3 * stake w outside at alone
+    change _ ≤ 3 * (stake w honest + stake w outside)
+    by_cases low : score.toNat < adversary.toNat
+    · -- The rule counts nothing so far, so the stake to come carries the margin.
+      have := alone low (by omega)
+      omega
+    · -- What the adversary leaves of its share so far carries the margin too.
+      omega
 
 end Models.Network
 

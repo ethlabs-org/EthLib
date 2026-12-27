@@ -38,7 +38,6 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginRise
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.MarginSlashedRise
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBalanceDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBranchDrift
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinUpgradeWindow
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDueBridge
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinKeyPath
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinKeyEnds
@@ -58,6 +57,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointWithin
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepKeyPath
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepJoint
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveActivation
+public import EthLib.Consensus.Proofs.ConfirmationSafety.JustifiedPin
 public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveActive
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinMoveBand
 public import EthLib.Consensus.Proofs.ConfirmationSafety.PinMoveBranch
@@ -105,6 +105,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.StakeCeiling
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.StakeCeilingPq
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Supporters
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetCount
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetCountPq
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetScore
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.TargetVotes
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.WindowCapacity

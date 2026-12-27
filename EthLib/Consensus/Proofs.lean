@@ -290,7 +290,6 @@ public import EthLib.Consensus.Proofs.ForkChoice.RingStore
 public import EthLib.Consensus.Proofs.ForkChoice.Sampling
 public import EthLib.Consensus.Proofs.ForkChoice.SharedAncestry
 public import EthLib.Consensus.Proofs.ForkChoice.SiblingCap
-public import EthLib.Consensus.Proofs.ForkChoice.VoterTurnover
 public import EthLib.Consensus.Proofs.ForkChoice.StaticValidators
 public import EthLib.Consensus.Proofs.ForkChoice.StoreAgreement
 public import EthLib.Consensus.Proofs.ForkChoice.Supporters

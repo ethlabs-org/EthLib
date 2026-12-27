@@ -86,18 +86,9 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
     -- The member's margin then exceeds the committee weight, the boost and the adversary's weight.
     --
     -- With a positive `shift`, the margin asks more than the rule's one-confirmation test.
-    --
-    -- It also pays twice a bound `B` on the caller's voters of the source that a receiver loses.
-    ∃ shift B opening churn departed fall,
-      maximum.toNat + boost.toNat + 2 * adversary.toNat + (shift + 2 * B) <
+    ∃ shift opening churn departed fall,
+      maximum.toNat + boost.toNat + 2 * adversary.toNat + shift <
         discount.toNat + 2 * support.toNat ∧
-      -- From PQ the receivers lose at most `B` of those voters.
-      --
-      -- That is an assumption on the run.
-      --
-      -- `voterLoss_le_voterLossBound` discharges it with `B := voterLossBound source`.
-      (.pq ≤ fork → VoterLossWithin (e := e) block.parentRoot parent u n
-        source B limit) ∧
       -- The excess `shift` pays for the drift of each later window from the source's balances.
       --
       -- An assumption on the runs from the source: the excess covers their drift over four epochs.
@@ -116,14 +107,16 @@ def MemberObligations [DecidablePred (· ∈ J)] (u : ValidatorIndex) (n : ℕ) 
         RunUpdateFallWithin config checks source fall) ∧
       -- From PQ the omission bound already includes exits; before PQ only near exits count.
       --
-      -- The reserve of each later window is an assumption on the run too.
+      -- The reserve of the member's windows is an assumption on the run too.
+      --
+      -- Only windows that hold a whole epoch pay it.
       (∀ x ∈ J, ∀ m (referenceSlot finish : Slot), limit ≤ (e.world m).time →
         UpToDate config checks sources (e.world m).time ((e.world m).view x)
           ((e.world m).state x) →
         ((e.world m).state x).getCurrentSlot config = .ok referenceSlot →
         subChecked referenceSlot 1 = .ok finish →
         SourceWindowReserveWith (J := J) (config := config) ((e.world n).state u) head source
-          first finish
+          block.slot parent.slot first last finish
           (if .pq ≤ fork then nonExitOmitted source opening churn departed fall
            else exitReserveNear source)) ∧
       -- The late duty majority of the parent's epoch holds from the call to the horizon.
@@ -173,7 +166,7 @@ def CallObligations [DecidablePred (· ∈ J)] (margin limit : ℕ) (u : Validat
       (getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
         ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin) →
       (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) →
-      TargetCountBounds (e := e) (margin + pinReserve config pulled anc fin) u n
+      TargetCountJointBounds (e := e) (margin + pinReserve config pulled anc fin) u n
         head.root) ∧
     -- They include the realized justification guards of the accepted roots.
     AcceptedRealizedRecent ((e.world n).state u) (chain ++ [after.confirmedRoot]) ∧
@@ -1810,7 +1803,7 @@ theorem walk_inputs [DecidablePred (· ∈ J)]
       have three : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := ctx.exitWindow
       rw [(window pq).1, UInt64.toNat_one]
       omega
-    exact Execution.honestTargetVotes_of_byzantineStakeAtMost ctx.anchored ctx.start
+    exact Execution.honestTargetVotes_of_jointBounds ctx.anchored ctx.start
       (UInt64.le_of_eq ctx.anchorSlot) ctx.sound ctx.maxAligned ctx.params ctx.slots
       (fun pq => ⟨ctx.bls, window pq,
         AttestingSetsWellFormed.of_run_of_lt (lookahead pq) pre
@@ -2073,7 +2066,7 @@ theorem walk_holds [DecidablePred (· ∈ J)]
     Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk
       firstOk (voters_of_adversarialWeight adversaryOk) discountOk
   -- The source window's reserve, at the reference store.
-  obtain ⟨_, _, _, _, _, _, -, -, -, -, -, reserveAll, -, -⟩ :=
+  obtain ⟨_, _, _, _, _, -, -, -, -, reserveAll, -, -⟩ :=
     members _ rootMem block parent first last beforeBlock boost maximum support discount adversary
       parentParticipants blockOk parentOk boostOk firstOk lastOk beforeOk maximumOk
       parentParticipantsOk supportOk discountOk adversaryOk
@@ -2086,7 +2079,7 @@ theorem walk_holds [DecidablePred (· ∈ J)]
   -- The range of the adversary and its committees.
   have lower := reached.parentsBelow anchorLe (ctx.absent u ctx.caller n nBound)
     after.confirmedRoot block parent blockFound (Store.block_ok_iff.mp parentOk)
-  obtain ⟨startSlot, firstLe, startLe, startEpochLe, rangeOk⟩ :=
+  obtain ⟨startSlot, firstLe, startLe, startEpochLe, rangeStart, rangeOk⟩ :=
     Store.adversaryRange_start slotOk blockOk parentOk firstOk lastOk lower adversaryOk
   obtain ⟨weight, equivocation, -, equivocationOk⟩ :=
     Store.computeAdversarialWeight_eq_ok rangeOk
@@ -2096,8 +2089,10 @@ theorem walk_holds [DecidablePred (· ∈ J)]
       (Store.countedMembers source participants) J
       config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat 100 := by
     by_cases ordered : startSlot ≤ last
-    · exact ⟨by norm_num, le_trans (Nat.le_add_right _ _)
-        (reserve startSlot last participants firstLe ordered lastLe participantsOk)⟩
+    · exact ⟨by norm_num,
+        (reserve startSlot last participants firstLe ordered lastLe
+          (.inr ⟨rangeStart, UInt64.le_refl last,
+            fun later => absurd later (UInt64.lt_irrefl last)⟩) participantsOk).1⟩
     · have empty : last < startSlot := by
         rw [UInt64.lt_iff_toNat_lt]
         rw [UInt64.le_iff_toNat_le] at ordered
@@ -2371,7 +2366,7 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
   obtain ⟨beforeBlock, participants, -, beforeOk, participantsOk, -, -⟩ :=
     Store.exists_stake_parentVotersOf_of_computeEmptySlotSupportDiscount blockOk parentOk
       firstOk (voters_of_adversarialWeight adversaryOk) discountOk
-  obtain ⟨shift, B, opening, churn, departed, fall, margin, lossBound, runReserve, earlyReads,
+  obtain ⟨shift, opening, churn, departed, fall, margin, runReserve, earlyReads,
     omitted, reserveAll, late, newlyActive⟩ :=
     obligations m hm block parent first last beforeBlock boost maximum support discount
       adversary participants blockOk parentOk boostOk firstOk lastOk beforeOk maximumOk
@@ -2490,7 +2485,6 @@ theorem segmentMembers_cover [DecidablePred (· ∈ J)] {Δ : ℕ} {anchor : Sto
       (room := ctx.room) (ringWindow := ctx.ringWindow)
       (windowsRead := fun gloas => (ctx.windowsRead gloas _ _ _ parentAbove).mono hT)
       (counts := fun pq => (ctx.counts pq _ _ _ _ parentAbove).mono hT)
-      (lossBound := fun pq => (lossBound pq).mono hT)
       ctx.minLookahead maxLookahead ctx.ring ctx.half
       (fun v hv s c d a b early le => ctx.votes v hv s c d a b early (le.trans hT))
       ⟨ctx.sync, ctx.slots, fun v hv w hw n k le => ctx.admitted v hv w hw n k (le.trans hT),

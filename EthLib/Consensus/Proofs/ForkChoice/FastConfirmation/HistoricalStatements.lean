@@ -379,44 +379,105 @@ theorem Execution.honestRegistries_of_room
 
 variable [DecidablePred (· ∈ J)]
 
-/-- Each nonempty window of the head between the two slots has little Byzantine stake.
+/-- The slot at which the adversary range of a block starts, as in `getAdversarialWeight`.
+
+It is the first slot of the block's epoch if the parent is in an earlier one.
+
+Otherwise it is the block's slot. -/
+def AdversaryRangeStart (preset : Preset) (blockSlot parentSlot start : Slot) : Prop :=
+  if computeEpochAtSlot preset parentSlot < computeEpochAtSlot preset blockSlot then
+    computeStartSlotAtEpoch preset (computeEpochAtSlot preset blockSlot) = .ok start
+  else start = blockSlot
+
+/-- The members of the window between two slots have little Byzantine stake.
+
+It is within the threshold share of the window's counted stake.
+
+In a window that holds a whole epoch, that stake plus half the reserve is within the share. -/
+def WindowWithinReserve (source : BeaconState preset fork)
+    (participants : Std.TreeSet ValidatorIndex) (low high : Slot) (reserve : ℕ) : Prop :=
+  -- The window's Byzantine stake is within its threshold share.
+  --
+  -- That share is of the window's counted stake:
+  --
+  -- the members that the store counts in the source.
+  --
+  -- They are active there before PQ and voters of fork choice there from PQ.
+  --
+  -- Stakes are the source state's balances.
+  100 * stake (fun v => balanceAt source v.toNat)
+      {v ∈ Store.countedMembers source participants | v ∉ J} ≤
+    config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
+      stake (fun v => balanceAt source v.toNat) (Store.countedMembers source participants) ∧
+  -- A window that holds a whole epoch also fits half the reserve in that share.
+  (isFullValidatorSetCovered preset low high = .ok true →
+    100 * stake (fun v => balanceAt source v.toNat)
+        {v ∈ Store.countedMembers source participants | v ∉ J} +
+      50 * reserve ≤ config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
+        stake (fun v => balanceAt source v.toNat) (Store.countedMembers source participants))
+
+/-- The windows of a block that the proof reads have little Byzantine stake.
 
 An assumption on the run: the rule does not check the Byzantine stake of later windows.
 
 It buys each later window's margin over its adversary.
 
-The reserve is the charge for exits.
+It asks nothing of other windows, such as one slot inside a longer window.
 
-At the near exit reserve a theorem bounds those exits, so they are not assumed.
+That matters when the committees are drawn unevenly, so that one slot can hold too much.
 
-On minimal at the near exit reserve, it fails at full churn of exits, even with no adversary. -/
+With dishonest stake spread evenly over the slots it allows the same share as before.
+
+With the target count that share stays 24.84% in the epoch of PQ-FORK.md, if no entrant waits.
+
+The reserve is the charge for the counted stake that a later store no longer counts.
+
+Only a window that holds a whole epoch pays it.
+
+The proof needs the charge only for a receiver whose window from the parent holds a whole epoch.
+
+Then the window that pays holds the whole epoch after the parent's.
+
+For other receivers the larger of one increment and the counted stake bounds the weight.
+
+At the reserve that `MemberObligations` passes a theorem bounds that stake, so it is not assumed. -/
 def SourceWindowReserveWith (store : Store preset fork) (head : Root)
-    (source : BeaconState preset fork) (first last : Slot) (reserve : ℕ) : Prop :=
+    (source : BeaconState preset fork) (blockSlot parentSlot first callLast last : Slot)
+    (reserve : ℕ) : Prop :=
   ∀ low high participants, first ≤ low → low ≤ high → high ≤ last →
+    -- The window is the empty slots from `first` to the slot before the block.
+    (low = first ∧ addChecked high 1 = .ok blockSlot ∨
+      -- Or it starts with the block's adversary range and ends at the call's last slot or later.
+      AdversaryRangeStart preset blockSlot parentSlot low ∧ callLast ≤ high ∧
+        -- One that ends later ends at most one epoch after the parent's.
+        (callLast < high → (computeEpochAtSlot preset high).toNat ≤
+          (computeEpochAtSlot preset parentSlot).toNat + 1)) →
     store.getCommitteesBetweenSlots config head low high = .ok participants →
-    -- Each window's Byzantine stake plus half the reserve is within its threshold share.
-    --
-    -- That share is of the window's counted stake:
-    --
-    -- the members that the store counts in the source.
-    --
-    -- They are active there before PQ and voters of fork choice there from PQ.
-    --
-    -- Stakes are the source state's balances.
-    100 * stake (fun v => balanceAt source v.toNat)
-        {v ∈ Store.countedMembers source participants | v ∉ J} +
-      50 * reserve ≤ config.CONFIRMATION_BYZANTINE_THRESHOLD.toNat *
-        stake (fun v => balanceAt source v.toNat) (Store.countedMembers source participants)
+    WindowWithinReserve (J := J) (config := config) source participants low high reserve
 
-/-- Each nonempty window of the head between the two slots has little Byzantine stake.
+/-- A bound on every window between the two slots gives the bound on the windows of a block.
 
-Its Byzantine stake plus half the exit reserve is within the threshold share of its counted stake.
+It reads no fact about the run. -/
+theorem SourceWindowReserveWith.of_every_window {store : Store preset fork} {head : Root}
+    {source : BeaconState preset fork} {blockSlot parentSlot first callLast last : Slot}
+    {reserve : ℕ}
+    -- Every nonempty window from `first` to `last` has little Byzantine stake.
+    (every : ∀ low high participants, first ≤ low → low ≤ high → high ≤ last →
+      store.getCommitteesBetweenSlots config head low high = .ok participants →
+      WindowWithinReserve (J := J) (config := config) source participants low high reserve) :
+    -- So have the windows of the block.
+    SourceWindowReserveWith (J := J) (config := config) store head source blockSlot parentSlot
+      first callLast last reserve :=
+  fun low high participants above ordered below _ read =>
+    every low high participants above ordered below read
 
-Stakes are the source state's balances of the window's members that the store counts there. -/
+/-- The windows of a block that the proof reads have little Byzantine stake.
+
+It is `SourceWindowReserveWith` at the exit reserve of the source. -/
 def SourceWindowReserve (store : Store preset fork) (head : Root)
-    (source : BeaconState preset fork) (first last : Slot) : Prop :=
-  SourceWindowReserveWith (J := J) (config := config) store head source first last
-    (exitReserve config source)
+    (source : BeaconState preset fork) (blockSlot parentSlot first callLast last : Slot) : Prop :=
+  SourceWindowReserveWith (J := J) (config := config) store head source blockSlot parentSlot
+    first callLast last (exitReserve config source)
 
 /-- A window omits at most the reserve of the source's counted stake.
 
