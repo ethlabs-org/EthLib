@@ -1853,10 +1853,10 @@ private theorem late_current_receiver_source {anchor : Store preset fork} {Δ ti
         fun t lo hi => covers t lo (by omega)⟩
     -- The start's record serves for the root above it.
     subst sameStart
-    obtain ⟨q, qLe, origin, -, originEpoch, startAbove, arm, originCover⟩ :=
+    obtain ⟨_, q, qLe, origin, -, originEpoch, startAbove, arm, originCover⟩ :=
       inputs.2.2.2.1 _ epochOk startEpochOk
-    rcases arm with anchorOrigin | ⟨headQ, readyQ, epochQ, headQOk, checkQ, originBelow, countQ,
-      atSlotQ⟩
+    rcases arm with anchorOrigin | ⟨headQ, -, readyQ, epochQ, headQOk, checkQ, originBelow,
+      countQ, atSlotQ⟩
     · exfalso
       obtain ⟨anchorKey, anchorHash, anchorKnown⟩ := reachedN.anchor_known
       obtain ⟨anchorRun⟩ := getForkchoiceStore_ok anchorStore
