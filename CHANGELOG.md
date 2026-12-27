@@ -16,6 +16,8 @@ A core member cannot withdraw yet, so its credits have a proved bound, and new f
 The new forms assume less, and they may need a larger honest share of the core.
 In the example of `PQ-FORK.md`, a core of 32 ETH members needs 80.25% if the 7,680 largest balances of the registry are 32 ETH each, and 86.82% if each slashed validator is priced at 8,192 ETH.
 The 79.85% on record took the credits as given.
+These shares assume no opening surplus: no validator's balance is more than 1.25 ETH above its effective balance at the start.
+Counted by Izar's rule, mainnet had 37,375 ETH of opening surplus at the first state of epoch 498755, so the shares do not apply to that state as they stand.
 
 - Added: `coreCreditsWithin_of_genesis`, in `Consensus/Proofs/CoreCredits.lean`, bounds the credits of validators whose exit epoch is the last epoch or later, on a run from genesis. For the states of the two epochs it takes a floor on the total stake and a bound on the candidates for each orbit seat. It also takes a bound on the slashing rewards, which the next two theorems prove.
 - Added: `coreCreditsWithin_card` (same file) prices each slashed validator at the cap, 15,360 ETH of rewards on mainnet. `coreCreditsWithin_of_reserves` prices them at the 7,680 largest balances of the first state, plus what they are credited later.
@@ -263,6 +265,8 @@ The block then holds the vote of each such single in a prefix of the proposer's 
 
 PQ-FORK.md and the entries below priced the core at 2,048 ETH a member, and Izar allows 8,192 ETH.
 A core of 32 ETH members needs a 79.85% honest share with no core entry carry, not 76.58%, and 86.90% at the largest carry, not 78.33%.
+These shares, and those of this core in the entries below, assume no opening surplus: no validator's balance is more than 1.25 ETH above its effective balance at the start.
+Counted by Izar's rule, mainnet had 37,375 ETH of opening surplus at the first state of epoch 498755, so the shares do not apply to that state as they stand.
 The theorems keep their statements.
 
 ### Changed: the minimal configuration has smaller attesting sets
